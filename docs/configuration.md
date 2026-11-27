@@ -772,6 +772,8 @@ reads two or three siblings and reports each convention all of them share that t
 (a guard, a role check, validation, a documentation annotation), naming the sibling compared. A
 missing access check is at least `Fix`, a missing documentation annotation `Consider`.
 
+It costs more: the reviewer makes extra read calls and turns per batch, and reports on files the diff does not touch.
+
 ### Path rules (`paths`)
 
 A repository can name the places a person should always look at. The built-in path heuristic

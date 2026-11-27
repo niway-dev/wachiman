@@ -335,6 +335,13 @@ describe("readInputFile", () => {
     );
     expect(() => readInputFile(file({ ...fixture(), commentsPointToDocs: "yes" }))).toThrow(UsageError);
   });
+
+  test("siblingConventions is optional and must be true when present", () => {
+    expect(readInputFile(file(fixture())).siblingConventions).toBeUndefined();
+    expect(readInputFile(file({ ...fixture(), siblingConventions: true })).siblingConventions).toBe(true);
+    expect(() => readInputFile(file({ ...fixture(), siblingConventions: false }))).toThrow("siblingConventions must be true when present");
+    expect(() => readInputFile(file({ ...fixture(), siblingConventions: "yes" }))).toThrow(UsageError);
+  });
 });
 
 describe("wachiman local with WACHIMAN_LEDGER_URL set (the laptop read side's setting)", () => {
