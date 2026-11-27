@@ -85,6 +85,12 @@ export interface ReviewInput {
    * or a tool directive. Set by the connector; absent when the setting is off or unset.
    */
   commentsPointToDocs?: true;
+  /**
+   * `review.sibling_conventions` is on in `.wachiman.yml` at `change.base.sha`, never the head
+   * (ADR 0064): the review compares a new member of a group with its siblings. Set by the
+   * connector; absent when the setting is off or unset.
+   */
+  siblingConventions?: true;
 }
 
 /** Which Claude Code profile ran the review; every GitHub-mode run is "ci". */

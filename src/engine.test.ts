@@ -1293,8 +1293,24 @@ describe("buildBatchPrompt", () => {
     expect(text.trimEnd().endsWith("</diff>")).toBe(true);
   });
 
-  test("the sibling-conventions paragraph is always in the prompt, between the risk paragraph and the flow questions, and keeps its guard", () => {
+  test("without the sibling-conventions setting the prompt does not mention siblings and is the one before the setting existed (ADR 0064)", () => {
     const text = prompt();
+    expect(text).not.toContain(SIBLING_CONVENTIONS_PARAGRAPH);
+    expect(text).not.toContain("Conventions the siblings share");
+    expect(text).not.toContain("sibling");
+    const off = buildBatchPrompt(
+      { ...ctx, siblingConventions: undefined },
+      files,
+      false,
+      { index: 1, total: 2 },
+      "/tmp/d",
+      ctx.instructions,
+    );
+    expect(off).toBe(text);
+  });
+
+  test("with the sibling-conventions setting on, the paragraph sits between the risk paragraph and the flow questions, and keeps its guard", () => {
+    const text = buildBatchPrompt({ ...ctx, siblingConventions: true }, files, false, { index: 1, total: 2 }, "/tmp/d", ctx.instructions);
     expect(text).toContain(SIBLING_CONVENTIONS_PARAGRAPH);
     expect(text.indexOf(SIBLING_CONVENTIONS_PARAGRAPH)).toBeGreaterThan(text.indexOf("## Risk facts and judgement"));
     expect(text.indexOf(SIBLING_CONVENTIONS_PARAGRAPH)).toBeLessThan(text.indexOf("## What the change does to the running product"));

@@ -64,9 +64,11 @@ const MEMORY_KEYS = {
 export interface ReviewSettings {
   /** Report comments added in the diff that are not a pointer to a document or a tool directive. */
   commentsPointToDocs?: boolean;
+  /** Compare a new member of a group with its siblings and report a convention it lacks. */
+  siblingConventions?: boolean;
 }
 
-const REVIEW_KEYS = { comments_point_to_docs: "commentsPointToDocs" } as const;
+const REVIEW_KEYS = { comments_point_to_docs: "commentsPointToDocs", sibling_conventions: "siblingConventions" } as const;
 
 export interface RepoSettings {
   /** `monorepo` or `single` when `init` wrote it; any text a person typed otherwise. Metadata only. */
@@ -257,6 +259,7 @@ export interface ReviewPolicy {
   pathRules?: PathRule[];
   /** True only when the file says so; absent means off. */
   commentsPointToDocs?: true;
+  siblingConventions?: true;
 }
 
 /** `settings` as a `ReviewPolicy`; `warn` gets the notices for ignored `review` values. Undefined settings are an empty policy. */
@@ -265,6 +268,7 @@ export function reviewPolicyOf(settings: RepoSettings | undefined, warn: (line: 
   return {
     ...(settings?.paths ? { pathRules: settings.paths } : {}),
     ...(settings?.review?.commentsPointToDocs === true ? { commentsPointToDocs: true as const } : {}),
+    ...(settings?.review?.siblingConventions === true ? { siblingConventions: true as const } : {}),
   };
 }
 

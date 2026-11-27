@@ -645,6 +645,7 @@ paths:                  # optional: places a person should always look at, see "
 # Optional. Opt-in review behaviors, each off unless set to true (see "The review key" below).
 # review:
 #   comments_point_to_docs: true
+#   sibling_conventions: true
 # Optional. Line budget of the repository memory (see "The memory key" below).
 # memory:
 #   min_evidence: 2
@@ -681,6 +682,7 @@ the behavior stays off.
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `review.comments_point_to_docs` | `false` | The [comment rule](#the-comment-rule-reviewcomments_point_to_docs), described after the `memory` key below. |
+| `review.sibling_conventions` | `false` | [Sibling conventions](#sibling-conventions-reviewsibling_conventions): a new route, handler or similar is compared with its siblings. |
 
 **The `memory` key ([ADR 0056](adr/0056-repository-memory-lives-in-wachiman-memory-and-changes-only-through-one-draft-pull-request.md)).**
 It sets the line budget of the [repository memory](cli.md#memory), a folder of Markdown files in
@@ -753,6 +755,22 @@ starts with `Comment (<category>):`, and its body names the action:
 The reviewer is a language model, so the categories are a judgement, not a lint rule. A repository
 that wants every prose comment rejected mechanically needs a linter; this setting asks for a review
 opinion on new comments only.
+
+#### Sibling conventions (`review.sibling_conventions`)
+
+Off by default. With nothing set, or `false`, the prompt sent to the model is the one it was before
+this setting existed. To turn it on, commit this to `.wachiman.yml` on your default branch:
+
+```yaml
+review:
+  sibling_conventions: true
+```
+
+It applies from the next review after the merge (the file is read at the base commit). When on and a
+change adds a new member to a group of siblings (a route, controller, handler, use case), the reviewer
+reads two or three siblings and reports each convention all of them share that the new member lacks
+(a guard, a role check, validation, a documentation annotation), naming the sibling compared. A
+missing access check is at least `Fix`, a missing documentation annotation `Consider`.
 
 ### Path rules (`paths`)
 

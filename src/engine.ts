@@ -3678,6 +3678,7 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
     instructions: renderInstructions(input.instructions) + renderConventions(options.memory),
     ...(input.pathRules?.length ? { pathRules: input.pathRules } : {}),
     ...(input.commentsPointToDocs ? { commentsPointToDocs: true as const } : {}),
+    ...(input.siblingConventions ? { siblingConventions: true as const } : {}),
     costTags: { repo: change.repository.name, ...(number ? { pr: Number(number) } : {}) },
   };
 
@@ -4447,6 +4448,8 @@ export function githubReviewInput(p: {
   pathPolicyChanged?: boolean;
   /** `review.comments_point_to_docs` is on at the base commit. */
   commentsPointToDocs?: boolean;
+  /** `review.sibling_conventions` is on at the base commit. */
+  siblingConventions?: boolean;
 }): ReviewInput {
   return {
     format: REVIEW_INPUT_FORMAT,
@@ -4480,6 +4483,7 @@ export function githubReviewInput(p: {
     ...(p.pathRules?.length ? { pathRules: p.pathRules } : {}),
     ...(p.pathPolicyChanged ? { pathPolicyChanged: true as const } : {}),
     ...(p.commentsPointToDocs ? { commentsPointToDocs: true as const } : {}),
+    ...(p.siblingConventions ? { siblingConventions: true as const } : {}),
   };
 }
 
@@ -4845,7 +4849,7 @@ export async function review(deps: Deps, repo: string, pr: number, words: string
   // The path rules come from the base commit whatever the model and effort inputs say; they reorder
   // the batches, so the estimate is made with them.
   const base = baseSha(gh, repo, pr);
-  const { pathRules: baseRules, commentsPointToDocs } = readBasePolicy(gh, repo, base, deps.warn);
+  const { pathRules: baseRules, commentsPointToDocs, siblingConventions } = readBasePolicy(gh, repo, base, deps.warn);
   // A pull request that edits the rules is reviewed under the base's, and `.wachiman.yml` itself is
   // a critical path for that review: the head's rules are never applied, only compared.
   const pathPolicyChanged = touchesSettingsFile(prFiles) && headEditsPathRules(gh, repo, headSha, baseRules);
@@ -4943,6 +4947,7 @@ export async function review(deps: Deps, repo: string, pr: number, words: string
     pathRules,
     pathPolicyChanged,
     commentsPointToDocs,
+    siblingConventions,
   });
   // Everything the run reads from GitHub is read by now. The ledger is asked last, just before the
   // first paid step, so a failing read cannot leave a reservation that nobody settles.
@@ -5464,6 +5469,8 @@ export interface ReviewContext {
   pathRules?: readonly PathRule[];
   /** `review.comments_point_to_docs` is on at the base commit: the prompt carries `COMMENT_PARAGRAPH`. Absent: the prompt is as it was before the rule. */
   commentsPointToDocs?: true;
+  /** `review.sibling_conventions` is on at the base commit: the prompt carries `SIBLING_CONVENTIONS_PARAGRAPH`. Absent: the prompt is as it was before the rule. */
+  siblingConventions?: true;
   /** PR Confidence on: the claims the batches assign their files to, as the claims call listed them. */
   claims?: readonly string[];
   /** How the cost log line names the change; absent for a change with no repository or number. */
@@ -5499,7 +5506,8 @@ must decide: direction (whether this is the right approach), pattern-others-will
 empty list is normal. Do not state a risk level.`;
 
 /**
- * The sibling-conventions paragraph (issue 330). A defect can be what a new member of a group leaves
+ * The sibling-conventions paragraph (issue 330; `review.sibling_conventions`, ADR 0064), added to the batch prompt only
+ * for a repository that turned it on. A defect can be what a new member of a group leaves
  * out, so no line of the diff is wrong. The model reads the siblings itself (it has read tools on the
  * head); the engine passes no extra file. Only a convention every compared sibling shares counts.
  */
@@ -5621,9 +5629,7 @@ finding that already has an open thread.
 `
       : ""
   }
-${RISK_PARAGRAPH}
-
-${SIBLING_CONVENTIONS_PARAGRAPH}${ctx.claims ? `\n\n${claimsParagraph(ctx.claims)}` : ""}${ctx.commentsPointToDocs ? `\n\n${COMMENT_PARAGRAPH}` : ""}
+${RISK_PARAGRAPH}${ctx.siblingConventions ? `\n\n${SIBLING_CONVENTIONS_PARAGRAPH}` : ""}${ctx.claims ? `\n\n${claimsParagraph(ctx.claims)}` : ""}${ctx.commentsPointToDocs ? `\n\n${COMMENT_PARAGRAPH}` : ""}
 
 ${FLOW_QUESTIONS}${renderDataPathQuestions(questions)}
 
