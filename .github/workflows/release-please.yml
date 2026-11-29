@@ -130,6 +130,10 @@ jobs:
           test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
           test "$(node -p "require('./package.json').version")" = "$EXPECTED_VERSION"
           test "$(node -p "require('./package.json').name")" = "wachiman"
+      # The differential test (src/evidence-search.test.ts) needs the pinned ripgrep, and a test
+      # fails on CI without it, so this job installs it the way ci.yml does.
+      - name: Install ripgrep
+        run: bun --no-env-file --config=bunfig.toml src/install-ripgrep.ts
       # The shard count comes from the matrix itself (strategy.job-total), so the split cannot
       # disagree with the number of jobs.
       - name: Every test file is in exactly one shard
