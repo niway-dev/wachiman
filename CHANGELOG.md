@@ -5,6 +5,13 @@
 > (`FSL-1.1-ALv2`). The `LICENSE` file in each release tag says which applies. See the README and
 > [ADR 0013](docs/adr/0013-license-fsl-1-1-alv2.md).
 
+## [1.22.2](https://github.com/niway-dev/wachiman/compare/v1.22.1...v1.22.2) (2026-11-29)
+
+
+### Bug Fixes
+
+* **release:** install ripgrep before testing the tagged commit ([#337](https://github.com/niway-dev/wachiman/issues/337)) ([d2237eb](https://github.com/niway-dev/wachiman/commit/d2237eb4821063a602c916b0f3dc3d48535574d6))
+
 ## [1.22.1](https://github.com/niway-dev/wachiman/compare/v1.22.0...v1.22.1) (2026-11-29)
 
 
