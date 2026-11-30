@@ -312,9 +312,32 @@ Languages: tested on TypeScript, JavaScript and Go. Python and Rust have rules w
 Swift and Java lack the second and third lookup. A per-language rule table with one test per language
 is being built on the same branch; the block will say when a language has no rule.
 
-Not known yet: whether a review finds more with the block. Two checks are pending: how often the
-block names the decisive file on the catalogue's public cases (no model), and reviews from the
-branch's commit on five agent-orchestrator events, three runs each.
+**Result on the catalogue (no model, 2026-11-29): the block named the decisive site in 0 of 21
+cases.** The cases are the public ones (t3code and agent-orchestrator) of the classes
+fact-outside-hunks, sibling-inconsistency, part-whole-invariant and stale-or-cached-state. The engine's
+own batching and `collectImpact` were run on each reviewed range; the decisive location was
+identified by reading the code, and bug presence at each head was not re-confirmed.
+
+| Verdict | Cases | What it means |
+| --- | --- | --- |
+| Inside the diff | 11 | The decisive code is in the change or in a file of the same part. No lookup of other files can help: the reviewer had it and did not see it |
+| Not found | 9 | 6: an unchanged function, store or service that the changed code **uses**. 2: the same rule written on client and server, tied by a literal. 1: an event between two processes |
+| Found, cut | 1 | The site was site 372 of 761 for a name used everywhere (`aoBridge`), behind a cap of 8 |
+| Named | 0 | |
+
+What this says:
+
+- The lookup goes from a changed definition to its users. The real cases need the other direction:
+  from the changed code to the **definition** of what it uses (6 of the 9). Today's evidence step
+  lists other call sites of those names, never their definition or body.
+- Half of the cases counted as "the reviewer did not look elsewhere" were in the diff. For these the
+  remedy is not more files.
+- Noise is high on large repositories: 420 of 625 listed sites were under names with 50 or more
+  matches (`layer` 11,209, `New` 6,767, `settings` 5,174). Vendored directories came first because
+  sites are in path order. A name that matches hundreds of lines needs to be dropped, not capped.
+
+Decision: no paid runs for this lookup as it is. It stays off by default. The coupon example stays
+valid for the list lookup, which no catalogue case exercised.
 
 ### Situations of the same shape, and which lookup covers them
 
@@ -385,3 +408,5 @@ four diff-shape questions. Against this diagnosis:
 - **2026-11-29.** Impact lookups implemented (draft pull request 347, off by default). Recorded the
   six situations, the batch-size answer, and the owner's rule that each change is checked by reviews
   from its own commit. The four diff-shape questions were discarded and their pull request closed.
+- **2026-11-29.** Catalogue check of the impact lookups: 0 of 21 decisive sites named; 11 were inside
+  the diff, 6 needed the definition of something the change uses. Paid runs for it cancelled.
