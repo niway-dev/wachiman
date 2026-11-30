@@ -238,3 +238,80 @@ export function mergeContracts(contracts: Contract[]): Contract[] {
   }
   return [...kept.values()];
 }
+
+/** What one contract that dismissed its own defect looks like to the caller. */
+export interface ContractLapse {
+  contract: Contract;
+  /** The sentences of the entry that name the defect, as the model wrote them. */
+  defect: string;
+  /** The sentence that waves it away. */
+  dismissal: string;
+}
+
+/** A way state is lost, left inconsistent or an action dropped, as the model words it. */
+const DEFECT =
+  /\b(?:lost|loses|loss of|never (?!blocks?\b)\w+|no longer|stale|orphan\w*|inconsistent|dropped|drops|duplicates?|overwrit\w+|overwrites|silently|corrupt\w*|out of sync|stuck|leaks?|leaked|leaves? \S+(?: \S+){0,3} but|deletes (?:the|an?) entry|is not (?:returned|restored|saved|persisted|cleaned|released|delivered|shown)|are not (?:returned|restored|saved|persisted|cleaned|released|delivered|shown)|not (?:returned|restored|saved|persisted|delivered) to)\b/i;
+
+/** The words with which the entry calls that defect unimportant. */
+const DISMISSAL =
+  /\b(?:brief|narrow|small|tiny|short|rare(?:ly)?|unlikely|improbable|negligible|acceptable|harmless|benign|minor|edge case|same as|pre-existing|no (?:data|state|input) is lost|nothing is lost)\b/i;
+
+/** `No data is lost` says the opposite of a loss: it is removed before `DEFECT` reads a sentence. */
+const NO_LOSS = /\b(?:no \w+(?: \w+)? (?:is|are) lost|nothing (?:is )?lost)\b/gi;
+
+/** The prose fields of an entry, where a defect is named or waved away. */
+const PROSE = ["before_after", "visible_effect", "failure_mode"] as const;
+
+const sentencesOf = (text: string) =>
+  text
+    .split(/(?<=[.!?])\s+(?=[A-Z`"(])/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+/** Words long enough to name the thing, so that a finding about the same thing shares one. */
+const STOP = new Set(["which", "there", "their", "after", "before", "where", "while", "would", "could", "other", "again", "being"]);
+const termsOf = (text: string) => {
+  const words = text.toLowerCase().match(/[a-z_][a-z0-9_.]{5,}/g) ?? [];
+  return new Set(words.map((w) => w.replace(/[.]+$/, "")).filter((w) => !STOP.has(w)));
+};
+
+/** The files an entry rests on: where it is, and every citation. */
+function contractFiles(c: Contract) {
+  const files = new Set<string>();
+  for (const cite of [c.location, ...c.evidence]) {
+    const m = cite.match(CITATION);
+    if (m) files.add(m[1]);
+  }
+  return files;
+}
+
+/**
+ * Closed contracts that describe a defect and wave it away, with no finding about it. An entry
+ * qualifies when its text names a way state is lost or left inconsistent (`DEFECT`) and also calls
+ * it brief, narrow, rare or the same as existing code (`DISMISSAL`): the model saw the defect and
+ * decided not to file it. An entry that only describes a failure and its handling does not. A finding covers
+ * the entry when it sits in a file the entry rests on and shares at least two of its defect's
+ * distinctive words, so a finding about something else in the same file does not hide the lapse.
+ * Open entries are already questions for the author.
+ */
+export function contractLapses(contracts: Contract[], findings: { path: string; title: string; body: string }[]): ContractLapse[] {
+  const lapses: ContractLapse[] = [];
+  for (const contract of contracts) {
+    if (contract.status !== "closed") continue;
+    const sentences = PROSE.flatMap((k) => sentencesOf(contract[k] ?? ""));
+    const defect = sentences.filter((s) => DEFECT.test(s.replace(NO_LOSS, "")));
+    const dismissal = sentences.find((s) => DISMISSAL.test(s));
+    if (defect.length === 0 || dismissal === undefined) continue;
+    const files = contractFiles(contract);
+    const terms = termsOf(defect.join(" "));
+    const covered = findings.some((f) => {
+      if (!files.has(f.path)) return false;
+      const theirs = termsOf(`${f.title} ${f.body}`);
+      let shared = 0;
+      for (const t of terms) if (theirs.has(t) && ++shared >= 2) return true;
+      return false;
+    });
+    if (!covered) lapses.push({ contract, defect: defect.join(" "), dismissal });
+  }
+  return lapses;
+}

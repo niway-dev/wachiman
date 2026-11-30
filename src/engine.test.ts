@@ -6,6 +6,7 @@ import {
   attempt,
   checkOutput,
   CONTRACTS_SUMMARY,
+  contractLapseFindings,
   countLine,
   dedupeFindings,
   enforceConfidenceRule,
@@ -1429,6 +1430,19 @@ describe("buildBatchPrompt", () => {
     expect(flat).toContain("not that your answer is true");
   });
 
+  test("a contract is not where a defect is dismissed: a named loss is filed, however brief the window", () => {
+    const flat = FLOW_QUESTIONS.replace(/\s+/g, " ");
+    expect(flat).toContain("An entry is not where a defect goes to be dismissed");
+    expect(flat).toContain("lost, corrupted or left inconsistent, a user action can be dropped");
+    expect(flat).toContain("file it as a finding at the severity of its impact");
+    expect(flat).toContain(
+      'Calling the window brief, narrow or rare, saying "no data is lost", or saying it is the same as existing code does not close it',
+    );
+    expect(flat).toContain('says "filed as a finding"');
+    // The old one-line instruction is replaced, not kept beside it.
+    expect(flat).not.toContain("report it as a finding as well");
+  });
+
   test("defines confidence apart from severity, and makes a low-confidence fix a question", () => {
     expect(RULES).toContain("Confidence is separate from severity");
     for (const level of ["high", "medium", "low"]) expect(RULES).toContain(`- "${level}":`);
@@ -2254,5 +2268,55 @@ describe("buildReview with unreviewable files, commits and the running total", (
   test("an operator's run (not automatic) shows no running total", () => {
     const review = buildReview({ ...base, priorSpend: { spent: 0.66, runs: 2 } });
     expect(review.body).not.toContain("PR so far");
+  });
+});
+
+describe("contractLapseFindings", () => {
+  const lapse = (over: Partial<Contract> = {}): Contract => ({
+    action: "Two calls in flight: restoresInFlight map written by concurrent resume mutations",
+    location: "src/hooks/useConversation.ts:1258",
+    status: "closed",
+    evidence: ["src/hooks/useConversation.ts:1258-1263"],
+    before_after: "The first to finish deletes the entry the second set, so a stager no longer waits. The window is brief.",
+    ...over,
+  });
+
+  test("a question at consider and low confidence, on the contract's own line, quoting the reviewer", () => {
+    const [f] = contractLapseFindings([lapse()], []);
+    expect(f).toMatchObject({
+      path: "src/hooks/useConversation.ts",
+      line: 1258,
+      severity: "consider",
+      topic: "question",
+      confidence: "low",
+    });
+    expect(f.title).toContain("restoresInFlight map written by concurrent resume mutations");
+    expect(f.body).toContain('"The first to finish deletes the entry the second set, so a stager no longer waits."');
+    expect(f.body).toContain('"The window is brief."');
+    expect(f.body).toContain("No finding was filed for it. Is that outcome acceptable");
+  });
+
+  test("states one sentence once when the same sentence names the defect and dismisses it", () => {
+    const same = lapse({
+      before_after: undefined,
+      failure_mode: "Focus is not returned to the trigger after the dialog closes (same as the share items).",
+    });
+    const [f] = contractLapseFindings([same], []);
+    expect(f.body.match(/Focus is not returned/g)).toHaveLength(1);
+    expect(f.body).not.toContain("set this aside");
+  });
+
+  test("nothing for a contract that is covered, closed cleanly or not anchored", () => {
+    const covering: Finding = {
+      path: "src/hooks/useConversation.ts",
+      line: 1262,
+      severity: "fix",
+      topic: "bug",
+      title: "restoresInFlight entry deleted by the wrong call",
+      body: "The finally block deletes the entry that the second resume set.",
+    };
+    expect(contractLapseFindings([lapse()], [covering])).toEqual([]);
+    expect(contractLapseFindings([lapse({ before_after: "It does the same as the copy action." })], [])).toEqual([]);
+    expect(contractLapseFindings([lapse({ location: "see the hook" })], [])).toEqual([]);
   });
 });

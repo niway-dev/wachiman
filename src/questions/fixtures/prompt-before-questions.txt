@@ -74,7 +74,13 @@ repository-relative, for every claim in the entry), and a `status`. It is "close
 read the code that answers every part that applies; otherwise "open", with an `open_question` and
 the files you would read as `candidates`. A field that does not apply is an empty string or an
 empty list. Cite only lines you read: the engine checks that each cited line exists, not that your
-answer is true. When an answer shows a defect, report it as a finding as well.
+answer is true.
+
+An entry is not where a defect goes to be dismissed. When an answer names a concrete way state can
+be lost, corrupted or left inconsistent, a user action can be dropped, or a result can reach the
+user wrong or not at all, file it as a finding at the severity of its impact. Calling the window
+brief, narrow or rare, saying "no data is lost", or saying it is the same as existing code does
+not close it. The entry then says "filed as a finding" in the field that names the defect.
 
 Every finding has a severity, which tells the author when to act, and a topic, which says
 what it is about. Pick the severity by its test, not by how serious the finding feels:
@@ -227,7 +233,13 @@ repository-relative, for every claim in the entry), and a `status`. It is "close
 read the code that answers every part that applies; otherwise "open", with an `open_question` and
 the files you would read as `candidates`. A field that does not apply is an empty string or an
 empty list. Cite only lines you read: the engine checks that each cited line exists, not that your
-answer is true. When an answer shows a defect, report it as a finding as well.
+answer is true.
+
+An entry is not where a defect goes to be dismissed. When an answer names a concrete way state can
+be lost, corrupted or left inconsistent, a user action can be dropped, or a result can reach the
+user wrong or not at all, file it as a finding at the severity of its impact. Calling the window
+brief, narrow or rare, saying "no data is lost", or saying it is the same as existing code does
+not close it. The entry then says "filed as a finding" in the field that names the defect.
 
 Every finding has a severity, which tells the author when to act, and a topic, which says
 what it is about. Pick the severity by its test, not by how serious the finding feels:
@@ -372,7 +384,13 @@ repository-relative, for every claim in the entry), and a `status`. It is "close
 read the code that answers every part that applies; otherwise "open", with an `open_question` and
 the files you would read as `candidates`. A field that does not apply is an empty string or an
 empty list. Cite only lines you read: the engine checks that each cited line exists, not that your
-answer is true. When an answer shows a defect, report it as a finding as well.
+answer is true.
+
+An entry is not where a defect goes to be dismissed. When an answer names a concrete way state can
+be lost, corrupted or left inconsistent, a user action can be dropped, or a result can reach the
+user wrong or not at all, file it as a finding at the severity of its impact. Calling the window
+brief, narrow or rare, saying "no data is lost", or saying it is the same as existing code does
+not close it. The entry then says "filed as a finding" in the field that names the defect.
 
 Every finding has a severity, which tells the author when to act, and a topic, which says
 what it is about. Pick the severity by its test, not by how serious the finding feels:
@@ -519,7 +537,13 @@ repository-relative, for every claim in the entry), and a `status`. It is "close
 read the code that answers every part that applies; otherwise "open", with an `open_question` and
 the files you would read as `candidates`. A field that does not apply is an empty string or an
 empty list. Cite only lines you read: the engine checks that each cited line exists, not that your
-answer is true. When an answer shows a defect, report it as a finding as well.
+answer is true.
+
+An entry is not where a defect goes to be dismissed. When an answer names a concrete way state can
+be lost, corrupted or left inconsistent, a user action can be dropped, or a result can reach the
+user wrong or not at all, file it as a finding at the severity of its impact. Calling the window
+brief, narrow or rare, saying "no data is lost", or saying it is the same as existing code does
+not close it. The entry then says "filed as a finding" in the field that names the defect.
 
 Every finding has a severity, which tells the author when to act, and a topic, which says
 what it is about. Pick the severity by its test, not by how serious the finding feels:
@@ -659,7 +683,13 @@ repository-relative, for every claim in the entry), and a `status`. It is "close
 read the code that answers every part that applies; otherwise "open", with an `open_question` and
 the files you would read as `candidates`. A field that does not apply is an empty string or an
 empty list. Cite only lines you read: the engine checks that each cited line exists, not that your
-answer is true. When an answer shows a defect, report it as a finding as well.
+answer is true.
+
+An entry is not where a defect goes to be dismissed. When an answer names a concrete way state can
+be lost, corrupted or left inconsistent, a user action can be dropped, or a result can reach the
+user wrong or not at all, file it as a finding at the severity of its impact. Calling the window
+brief, narrow or rare, saying "no data is lost", or saying it is the same as existing code does
+not close it. The entry then says "filed as a finding" in the field that names the defect.
 
 Every finding has a severity, which tells the author when to act, and a topic, which says
 what it is about. Pick the severity by its test, not by how serious the finding feels:
@@ -806,7 +836,13 @@ repository-relative, for every claim in the entry), and a `status`. It is "close
 read the code that answers every part that applies; otherwise "open", with an `open_question` and
 the files you would read as `candidates`. A field that does not apply is an empty string or an
 empty list. Cite only lines you read: the engine checks that each cited line exists, not that your
-answer is true. When an answer shows a defect, report it as a finding as well.
+answer is true.
+
+An entry is not where a defect goes to be dismissed. When an answer names a concrete way state can
+be lost, corrupted or left inconsistent, a user action can be dropped, or a result can reach the
+user wrong or not at all, file it as a finding at the severity of its impact. Calling the window
+brief, narrow or rare, saying "no data is lost", or saying it is the same as existing code does
+not close it. The entry then says "filed as a finding" in the field that names the defect.
 
 Every finding has a severity, which tells the author when to act, and a topic, which says
 what it is about. Pick the severity by its test, not by how serious the finding feels:

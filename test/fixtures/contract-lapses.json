@@ -1,0 +1,147 @@
+{
+  "note": "Contracts and findings quoted from three public reviews of OrchestratorInc/agent-orchestrator (events 9055-r1, 8714-r1, 9086-r1), plus the Reaper contract of 9086-r1 as a closed contract that names no loss.",
+  "cases": {
+    "9055-r1": {
+      "contract": {
+        "action": "Two calls in flight: restoresInFlight map written by concurrent resume mutations",
+        "location": "frontend/src/renderer/hooks/useConversation.ts:1258",
+        "status": "closed",
+        "evidence": [
+          "frontend/src/renderer/hooks/useConversation.ts:1258-1263",
+          "frontend/src/renderer/hooks/useConversation.ts:1695",
+          "frontend/src/renderer/hooks/useConversation.ts:1764",
+          "frontend/src/renderer/hooks/useConversation.ts:1779"
+        ],
+        "equivalent_path": "`claimConversationDispatch` serializes sends per session (useConversation.ts:1695), but `resumeAgent` and `chooseStartSettings` call `resume.mutateAsync()` without that claim (useConversation.ts:1764, 1779).",
+        "before_after": "Each mutation sets `restoresInFlight[key]` and deletes it in `finally`. With two overlapping restores on one key, the first to finish deletes the entry the second set, so a stager arriving after that no longer waits on the second. The second restore comes after a successful first one and would normally answer SESSION_NOT_RESTORABLE, which is treated as already live, so the window is brief.",
+        "visible_effect": "Only a staging POST racing a restore that is still running could hit a worktree that is not back yet. This is unlikely, since sends are serialized and the second restore is normally a no-op.",
+        "failure_mode": "The staging POST fails and the user sees an attachment error; they can retry. No data is lost."
+      },
+      "findings": [
+        {
+          "path": "frontend/src/renderer/components/chat/ChatComposer.optimistic.test.tsx",
+          "line": 108,
+          "severity": "consider",
+          "topic": "tests",
+          "title": "Only the happy path of attaching during an optimistic send is covered",
+          "body": "The `optimisticSend` relaxation (`attachBlocked`, `acceptsFiles`, `onDragOver`, the disabled attach controls) applies to every optimistic send, not just archived-session restores. The new test only covers a send that lands first. It does not cover a send the daemon definitively refuses (e.g. `SESSION_RESTORE_FAILED`) while a next-message file is already staged or staging. In that case `clearRejectedChatComposerDelivery` (frontend/src/renderer/lib/chat-drafts.ts:1150) keeps the delivery beside the newer attachments instead of restoring the refused draft. That is the exact failure the PR's feature (restore failing) produces, so a test for it would be worth having."
+        }
+      ]
+    },
+    "8714-r1": {
+      "contract": {
+        "action": "Menu item \"Add to GitHub issue\" opens the dialog and, on confirm, reads the artifact's full content",
+        "location": "frontend/src/renderer/components/ArtifactActionsMenu.tsx:251",
+        "status": "closed",
+        "evidence": [
+          "frontend/src/renderer/components/ArtifactActionsMenu.tsx:251-258",
+          "frontend/src/renderer/components/ArtifactActionsMenu.tsx:228-239",
+          "frontend/src/renderer/hooks/useSessionWorkspaceFiles.ts:360-377",
+          "frontend/src/renderer/components/GitHubIssueArtifactDialog.tsx:49-55",
+          "frontend/src/renderer/components/GitHubIssueArtifactDialog.tsx:102"
+        ],
+        "equivalent_path": "The Copy action in the same component (`copy`, line 228) reads the artifact via `sessionArtifactFileQueryOptions` and `fetchSessionArtifactFile`.",
+        "before_after": "Copy goes through `fetchSessionArtifactFile`, which maps cloud 401/403/404 to specific messages, caps text via `readArtifactTextResponse`, and rejects binary content with `artifacts.notText`. The new `readIssueContent` fetches directly, collapses every non-ok status to `files.error.loadArtifact`, has no size cap, and throws a raw TypeError on invalid UTF-8. It returns the whole file, which is intended so the post is not truncated. The item shows only when `!iconOnly && owner && !session.cloud?.shared` and the extension is html, htm, md or markdown.",
+        "visible_effect": "The dialog opens from the menu. The mutation error renders in a role=alert paragraph. After success the title and description change and \"View on GitHub\" appears.",
+        "failure_mode": "A failed read rejects the mutation. The error is visible in the dialog and the user can retry. `sharing.current = true` is reset by the menu's `onCloseAutoFocus`, so focus is not returned to the trigger after the dialog closes (same as the share items)."
+      },
+      "findings": [
+        {
+          "path": "frontend/src/main/github-issue-artifact.ts",
+          "line": 48,
+          "severity": "consider",
+          "topic": "bug",
+          "title": "Published artifact URL is returned unchecked; \"View on GitHub\" can silently do nothing",
+          "body": "The POST uses `--jq .html_url` and returns `result.trim()` as is. If the response has no `html_url`, jq prints `null` and the dialog still shows \"Added to GitHub issue\". The \"View on GitHub\" button then calls `aoBridge.app.openExternal(add.data)` with `void` (GitHubIssueArtifactDialog.tsx:74). The main-process handler rejects anything `isAllowedAppExternalURL` refuses (`frontend/src/main/external-open.ts:23-24`), so the click is an unhandled rejection and the button does nothing. Check that the result is an https github.com URL before returning, and throw a visible error otherwise. Also `.catch` the `openExternal` calls at lines 74 and 89. I could not confirm the shape of the artifacts endpoint's response from this repo, which is why this is only \"consider\"."
+        },
+        {
+          "path": "frontend/src/renderer/components/GitHubIssueArtifactDialog.tsx",
+          "line": 77,
+          "severity": "consider",
+          "topic": "rules",
+          "title": "Label wired to GitHubRepoPicker's hard-coded id; raw <label> instead of the ui Label primitive",
+          "body": "`htmlFor=\"cloneRepositoryUrl\"` works only because `GitHubRepoPicker.tsx:109` hard-codes `id=\"cloneRepositoryUrl\"`. If the picker's id changes, or it is mounted next to `CloneRepositoryDialog`, the label points at the wrong control or two elements share one id. CLAUDE.md asks for new UI built from `components/ui/*` primitives where one fits. `ui/label.tsx` exists and `CloneRepositoryDialog.tsx:376` uses `Label`, but this dialog uses bare `<label>` (lines 77 and 82) with no styling. Use `Label`, and give the picker an `id` prop instead of reusing the clone dialog's id."
+        },
+        {
+          "path": "frontend/src/renderer/components/ArtifactActionsMenu.tsx",
+          "line": 257,
+          "severity": "consider",
+          "topic": "bug",
+          "title": "Non-UTF-8 content surfaces a raw TypeError; read has no size bound",
+          "body": "`new TextDecoder(\"utf-8\", { fatal: true }).decode(...)` throws a TypeError, \"The encoded data was not valid utf-8\", for an `.html`/`.md` file in another encoding. The dialog shows that message verbatim through `add.error.message` (GitHubIssueArtifactDialog.tsx:102). The Copy action handles the same case with the localized `artifacts.notText` (line 234). The whole file is also read with `arrayBuffer()` and sent over IPC and `gh` stdin with no size check, unlike the capped `readArtifactTextResponse` used by `copy`. A very large file only fails after GitHub rejects it. Map the decode error to a translated message, and consider a size cap before reading."
+        },
+        {
+          "path": "frontend/src/main/github-issue-artifact.test.ts",
+          "line": 38,
+          "severity": "consider",
+          "topic": "tests",
+          "title": "Search path, repo filter and error handling are untested",
+          "body": "The tests cover publishing and the PR-by-number case only. Nothing exercises the `search/issues` branch (lines 33-38), including the `repository_url` filter that stops a `repo:other/x` qualifier in the query from returning issues from another repository. Nothing covers the plain issue-by-number success case, the `gh` failure and stderr mapping, or an invalid `repo` passed to `findArtifactIssues`. Add cases for a mixed-repository search result, a failing `gh` (non-empty and empty stderr), and a number lookup that returns an issue."
+        },
+        {
+          "path": "frontend/src/main.ts",
+          "line": 3889,
+          "severity": "consider",
+          "topic": "rules",
+          "title": "New IPC handlers trust their argument types",
+          "body": "The sibling `app:listGitHubRepos` handler coerces its input (`typeof query === \"string\" ? query : \"\"`, line 3897). The new handlers pass `repo`, `query` and `input` straight through. A non-string `query` throws a TypeError at `query.trim()`, and a null `input` throws at `input.repository`. `issuePath` and `publishIssueArtifact` do validate `repo`, `name`, `issue` and `body`, so this only affects the error text. Validating the shape at the handler boundary, as the sibling does, would keep it uniform."
+        }
+      ]
+    },
+    "9086-r1": {
+      "contract": {
+        "action": "finishRelease parks an owned device under the releasing session instead of leaving it only in owned",
+        "location": "backend/internal/devices/service.go:228",
+        "status": "closed",
+        "evidence": [
+          "backend/internal/devices/service.go:228-257",
+          "backend/internal/devices/service.go:918-922",
+          "backend/internal/devices/service.go:1122-1132",
+          "backend/internal/devices/service.go:767-769"
+        ],
+        "equivalent_path": "All callers now pass the session id: pruneEnded, Open (replaced lease), releaseIfGone, LiveLease, HubTarget and Close. releaseIfGone deletes owned first, so a vanished device is not parked.",
+        "before_after": "Before: finishRelease returned after releaseControl and an optional Shutdown. After: it also deletes owned and parked on a successful shutdown, and parks the device when owned. The saveLocked call and the releasing delete (deferred) both happen under s.mu, so nobody can take the device between those steps.",
+        "visible_effect": "`ao device close` without --shutdown still leaves the device on for reuse, but it is now powered off when the releasing session ends. With --shutdown, AO's claim is dropped.",
+        "failure_mode": "A failed shutdown on an owned device is parked, so it is retried later, and the error is still returned to the caller as DEVICE_SHUTDOWN_FAILED. A crash between endLeaseLocked's save and finishRelease's save leaves the device owned but unparked, and it is never powered off. This is a narrow window."
+      },
+      "findings": [
+        {
+          "path": "backend/internal/devices/service.go",
+          "line": 295,
+          "severity": "consider",
+          "topic": "perf",
+          "title": "A slow power-off pass holds up lease pruning in the reaper loop for up to 2 minutes",
+          "body": "`reap` runs `pruneEnded` and then `retireParked` in one goroutine, so `retireParked` (bounded only by `retireTimeout`, 2 minutes, covering the session lookups, `List` and every sequential `Shutdown`) delays the next `pruneEnded` by up to that long. The ticker drops the missed ticks. `Open` and `Status` still call `pruneEnded` themselves, so leases are not stuck. But the idle-daemon guarantee in the comment at line 273 and in `device.md` (\"within half a minute\") no longer holds while a simulator is slow to shut down. Running `retireParked` in its own goroutine, or on its own ticker, would keep the two bounds independent. If you keep it sequential, loosen the wording."
+        }
+      ]
+    }
+  },
+  "stays_closed": {
+    "contract": {
+      "action": "Reaper powers off a parked device (retireParked) once the session that last held it has ended",
+      "location": "backend/internal/devices/service.go:306",
+      "status": "closed",
+      "evidence": [
+        "backend/internal/devices/service.go:306-385",
+        "backend/internal/devices/service.go:389-395",
+        "backend/internal/devices/service.go:282-300",
+        "backend/internal/devices/service.go:696-718",
+        "backend/internal/adapters/device/local/provider.go:1057-1063"
+      ],
+      "equivalent_path": "Open's failed-boot rollback (service.go:696-718) and Close(shutdown=true) via finishRelease (service.go:237-246) are the existing paths that call Provider.Shutdown.",
+      "before_after": "Before: the lease was pruned and the device kept running forever. After: finishRelease parks owned devices under the session, and retireParked checks idleLocked, looks up the session, lists the provider, re-checks under s.mu, clears owned and parked, marks releasing, shuts down, and on failure re-parks. Open's rollback does not check idleLocked and does not mark releasing. retireParked does both, so it is stricter.",
+      "visible_effect": "A simulator or emulator AO booted stops running after its session ends. Devices that were already running when the session took them are left on. Status lists drop the device after the next list.",
+      "failure_mode": "List error: devices stay parked and the pass retries on the next tick, logged at Debug. Shutdown error: the device is re-parked and owned again, retried every 30s, logged at Warn. Setup not ready: the pass returns early and the devices wait. Service.Shutdown cancels the reaper context, so an in-flight shutdown fails and is re-parked and saved. The state is persisted in leases.json, so a restart resumes the retry. The pass is bounded by retireTimeout (2 min) via ctx, which Provider.Shutdown passes to hubJSON (provider.go:1057-1063)."
+    },
+    "findings": [
+      {
+        "path": "backend/internal/devices/service.go",
+        "line": 295,
+        "severity": "consider",
+        "topic": "perf",
+        "title": "A slow power-off pass holds up lease pruning in the reaper loop for up to 2 minutes",
+        "body": "`reap` runs `pruneEnded` and then `retireParked` in one goroutine, so `retireParked` (bounded only by `retireTimeout`, 2 minutes, covering the session lookups, `List` and every sequential `Shutdown`) delays the next `pruneEnded` by up to that long. The ticker drops the missed ticks. `Open` and `Status` still call `pruneEnded` themselves, so leases are not stuck. But the idle-daemon guarantee in the comment at line 273 and in `device.md` (\"within half a minute\") no longer holds while a simulator is slow to shut down. Running `retireParked` in its own goroutine, or on its own ticker, would keep the two bounds independent. If you keep it sequential, loosen the wording."
+      }
+    ]
+  }
+}
