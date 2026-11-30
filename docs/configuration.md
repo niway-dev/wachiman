@@ -776,8 +776,8 @@ opinion on new comments only.
 
 #### The rewritten-assertion rule (`review.rewritten_assertions`)
 
-Off by default. With nothing set, or `false`, the prompt and the review are the ones they were before
-this setting existed.
+Off by default. With nothing set, or `false`, the prompt carries neither the rule nor the hint, so the
+review is the same as it was before this setting existed.
 
 To turn it on, commit this to `.wachiman.yml` on your default branch:
 
@@ -793,7 +793,11 @@ existing assertion in the test that covers it (`toBe(true)` becomes `toBe(false)
 at `Fix` at least: does the new expectation match the documented behavior? The reviewer is told to ask it as a
 question, and to cap it at `Fix` when the pull request documents the change; that is
 an instruction to the model, which the engine does not enforce. The prompt also names the assertion's file and
-line, found by a text match on the diff; a diff that only adds test cases does not trigger it.
+line, found by a text match on the diff; a diff that only adds test cases does not trigger it. The match
+compares the whole assertion line, so a rename or an added `await` inside an assertion also counts, and
+an assertion split over several lines, a table row or `test.each` is not seen. A comment-only change to a
+source file counts as a source change. The hint says "changes an existing assertion", never that it knows the
+expected value moved.
 
 #### The lockfile check (`review.lockfile_check`)
 
