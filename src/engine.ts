@@ -3721,6 +3721,7 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
     instructions: renderInstructions(input.instructions) + renderConventions(options.memory),
     ...(input.pathRules?.length ? { pathRules: input.pathRules } : {}),
     ...(input.commentsPointToDocs ? { commentsPointToDocs: true as const } : {}),
+    ...(input.siblingConventions ? { siblingConventions: true as const } : {}),
     ...(input.rewrittenAssertions ? { rewrittenAssertions: true as const } : {}),
     costTags: { repo: change.repository.name, ...(number ? { pr: Number(number) } : {}) },
   };
@@ -4499,6 +4500,8 @@ export function githubReviewInput(p: {
   pathPolicyChanged?: boolean;
   /** `review.comments_point_to_docs` is on at the base commit. */
   commentsPointToDocs?: boolean;
+  /** `review.sibling_conventions` is on at the base commit. */
+  siblingConventions?: boolean;
   /** `review.rewritten_assertions` is on at the base commit. */
   rewrittenAssertions?: boolean;
   /** `review.lockfile_check` is on at the base commit. */
@@ -4536,6 +4539,7 @@ export function githubReviewInput(p: {
     ...(p.pathRules?.length ? { pathRules: p.pathRules } : {}),
     ...(p.pathPolicyChanged ? { pathPolicyChanged: true as const } : {}),
     ...(p.commentsPointToDocs ? { commentsPointToDocs: true as const } : {}),
+    ...(p.siblingConventions ? { siblingConventions: true as const } : {}),
     ...(p.rewrittenAssertions ? { rewrittenAssertions: true as const } : {}),
     ...(p.lockfileCheck ? { lockfileCheck: true as const } : {}),
   };
@@ -4974,7 +4978,7 @@ export async function review(deps: Deps, repo: string, pr: number, words: string
   // the batches, so the estimate is made with them.
   const {
     base,
-    policy: { pathRules: baseRules, commentsPointToDocs, rewrittenAssertions, lockfileCheck },
+    policy: { pathRules: baseRules, commentsPointToDocs, siblingConventions, rewrittenAssertions, lockfileCheck },
   } = policyAtBase();
   // A pull request that edits the rules is reviewed under the base's, and `.wachiman.yml` itself is
   // a critical path for that review: the head's rules are never applied, only compared.
@@ -5073,6 +5077,7 @@ export async function review(deps: Deps, repo: string, pr: number, words: string
     pathRules,
     pathPolicyChanged,
     commentsPointToDocs,
+    siblingConventions,
     rewrittenAssertions,
     lockfileCheck,
   });
@@ -5596,6 +5601,8 @@ export interface ReviewContext {
   pathRules?: readonly PathRule[];
   /** `review.comments_point_to_docs` is on at the base commit: the prompt carries `COMMENT_PARAGRAPH`. Absent: the prompt is as it was before the rule. */
   commentsPointToDocs?: true;
+  /** `review.sibling_conventions` is on at the base commit: the prompt carries `SIBLING_CONVENTIONS_PARAGRAPH`. Absent: the prompt is as it was before the rule. */
+  siblingConventions?: true;
   /** `review.rewritten_assertions` is on at the base commit: the prompt carries `REWRITTEN_ASSERTION_RULE` and the engine's hint. Absent: the prompt omits both, so the review is the same as before the setting existed. */
   rewrittenAssertions?: true;
   /** PR Confidence on: the claims the batches assign their files to, as the claims call listed them. */
@@ -5648,6 +5655,33 @@ line; an empty list is the normal answer for most changes.
 In \`judgement\`, report at most three places where the code cannot settle the question and a person
 must decide: direction (whether this is the right approach), pattern-others-will-copy, tradeoff. An
 empty list is normal. Do not state a risk level.`;
+
+/**
+ * The sibling-conventions paragraph (issue 330; `review.sibling_conventions`, ADR 0064), added to the batch prompt only
+ * for a repository that turned it on. A defect can be what a new member of a group leaves
+ * out, so no line of the diff is wrong. The model reads the siblings itself (it has read tools on the
+ * head); the engine passes no extra file. Only a convention every compared sibling shares counts.
+ */
+export const SIBLING_CONVENTIONS_PARAGRAPH = `## Conventions the siblings share
+
+When this part ADDS a new member to a group of siblings (a route, controller, handler, use case,
+command or similar, in the same file or directory), read two or three of its siblings in this
+repository, even when the diff does not touch them. Here "siblings" means the neighbouring members
+of that group, never the other repositories of a workspace that may be listed after the diff. List the conventions ALL the compared siblings
+share: decorators and annotations, guards, role or permission checks, input validation, versioning,
+documentation annotations, error handling, logging. Report each one the new member lacks as a
+finding anchored on the line in the diff where the new member is declared (never on a sibling's
+line), and name in the body the sibling you compared against (\`path:line\`). A convention that only
+some siblings follow is not one: report nothing for it, and report nothing where the new member
+differs on purpose and the diff shows why.
+
+Severity: a missing access, role or permission check is at least "fix" (the missing call is the
+bug, even though no added line is wrong). A missing documentation annotation (Swagger, an API tag)
+is "consider". A missing validation or error handling is judged by what it lets through.
+
+A forced cast between a contract type and its implementation at a boundary (\`as X\`,
+\`as unknown as X\`) where the siblings pass a checked type is also a signal: it can hide a field
+that was renamed on one side. Read both types and report the mismatch if there is one.`;
 
 /**
  * The comment rule (`review.comments_point_to_docs`, ADR 0064), added to the batch prompt only
@@ -5750,7 +5784,7 @@ finding that already has an open thread.
 `
       : ""
   }
-${RISK_PARAGRAPH}${ctx.claims ? `\n\n${claimsParagraph(ctx.claims)}` : ""}${ctx.commentsPointToDocs ? `\n\n${COMMENT_PARAGRAPH}` : ""}${rewrittenParagraph}
+${RISK_PARAGRAPH}${ctx.siblingConventions ? `\n\n${SIBLING_CONVENTIONS_PARAGRAPH}` : ""}${ctx.claims ? `\n\n${claimsParagraph(ctx.claims)}` : ""}${ctx.commentsPointToDocs ? `\n\n${COMMENT_PARAGRAPH}` : ""}${rewrittenParagraph}
 
 ${FLOW_QUESTIONS}${renderDataPathQuestions(questions)}
 

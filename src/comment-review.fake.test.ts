@@ -214,6 +214,29 @@ describe("the cap on a comment finding", () => {
   });
 });
 
+describe("the sibling-conventions setting", () => {
+  const SIBLING_HEADING = "## Conventions the siblings share";
+
+  test("reviewChange carries it into the prompt only when the input says so", async () => {
+    const on = new FakeProvider();
+    await reviewChange(input({ siblingConventions: true }), options(), coreDeps(on));
+    expect(on.requests[0].prompt).toContain(SIBLING_HEADING);
+    const off = new FakeProvider();
+    await reviewChange(input(), options(), coreDeps(off));
+    expect(off.requests[0].prompt).not.toContain(SIBLING_HEADING);
+  });
+
+  test("a pull request in Actions: off without the file, on from the base, never from the head alone", async () => {
+    const yml = "review:\n  sibling_conventions: true\n";
+    expect((await github({})).provider.requests[0].prompt).not.toContain(SIBLING_HEADING);
+    expect((await github({ base: yml })).provider.requests[0].prompt).toContain(SIBLING_HEADING);
+    expect((await github({ head: yml })).provider.requests[0].prompt).not.toContain(SIBLING_HEADING);
+    expect((await github({ base: yml, head: "review:\n  sibling_conventions: false\n" })).provider.requests[0].prompt).toContain(
+      SIBLING_HEADING,
+    );
+  });
+});
+
 describe("a pull request in Actions", () => {
   test("no .wachiman.yml: the rule is off", async () => {
     const { provider } = await github({});

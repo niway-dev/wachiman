@@ -624,6 +624,15 @@ describe("the comment rule in buildLocalInput (ADR 0064)", () => {
     expect(build(repoWith(ON, undefined)).input.commentsPointToDocs).toBe(true);
   });
 
+  test("sibling_conventions follows the same rule: the merge-base turns it on, the branch's own copy never does", () => {
+    const sib = "review:\n  sibling_conventions: true\n";
+    expect(build(repoWith(sib, undefined)).input.siblingConventions).toBe(true);
+    expect(build(repoWith(sib, OFF)).input.siblingConventions).toBe(true);
+    expect(build(repoWith(undefined, sib)).input).not.toHaveProperty("siblingConventions");
+    expect(build(repoWith(ON, undefined)).input).not.toHaveProperty("siblingConventions");
+    expect(build(repoWith(undefined, undefined)).input).not.toHaveProperty("siblingConventions");
+  });
+
   test("an invalid value is ignored with one warning and the rule stays off", () => {
     const { input, warnings } = build(repoWith("review:\n  comments_point_to_docs: yes please\n", undefined));
     expect(input).not.toHaveProperty("commentsPointToDocs");

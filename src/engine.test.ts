@@ -20,6 +20,7 @@ import {
   SEVERITY,
   TOPIC,
   COMMENT_PARAGRAPH,
+  SIBLING_CONVENTIONS_PARAGRAPH,
   buildBatchPrompt,
   type ReviewContext,
   resolveScope,
@@ -1290,6 +1291,47 @@ describe("buildBatchPrompt", () => {
     expect(text).toContain("- a.ts +1 −0");
     expect(text.indexOf("<diff>")).toBeGreaterThan(text.indexOf("Review every file of this part"));
     expect(text.trimEnd().endsWith("</diff>")).toBe(true);
+  });
+
+  test("without the sibling-conventions setting the prompt does not mention siblings and is the one before the setting existed (ADR 0064)", () => {
+    const text = prompt();
+    expect(text).not.toContain(SIBLING_CONVENTIONS_PARAGRAPH);
+    expect(text).not.toContain("Conventions the siblings share");
+    expect(text).not.toContain("sibling");
+    const off = buildBatchPrompt(
+      { ...ctx, siblingConventions: undefined },
+      files,
+      false,
+      { index: 1, total: 2 },
+      "/tmp/d",
+      ctx.instructions,
+    );
+    expect(off).toBe(text);
+  });
+
+  test("with the sibling-conventions setting on, the paragraph sits between the risk paragraph and the flow questions", () => {
+    const text = buildBatchPrompt({ ...ctx, siblingConventions: true }, files, false, { index: 1, total: 2 }, "/tmp/d", ctx.instructions);
+    expect(text).toContain(SIBLING_CONVENTIONS_PARAGRAPH);
+    expect(text.indexOf(SIBLING_CONVENTIONS_PARAGRAPH)).toBeGreaterThan(text.indexOf("## Risk facts and judgement"));
+    expect(text.indexOf(SIBLING_CONVENTIONS_PARAGRAPH)).toBeLessThan(text.indexOf("## What the change does to the running product"));
+
+    // The wording that keeps the rule safe, checked in the built prompt: an edit that drops one fails here.
+    // Whitespace is collapsed so rewrapping the paragraph does not break the check.
+    const flat = text.replace(/\s+/g, " ");
+    for (const phrase of [
+      "in this repository",
+      "never the other repositories of a workspace",
+      "ALL the compared siblings",
+      "where the new member is declared",
+      "never on a sibling's",
+      "differs on purpose",
+      'at least "fix"',
+      '"consider"',
+      "as unknown as X",
+      "name in the body the sibling",
+    ]) {
+      expect(flat).toContain(phrase);
+    }
   });
 
   test("without the comment rule the prompt does not mention comments or any category", () => {

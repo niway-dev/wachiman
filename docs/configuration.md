@@ -663,6 +663,7 @@ paths:                  # optional: places a person should always look at, see "
 # Optional. Opt-in review behaviors, each off unless set to true (see "The review key" below).
 # review:
 #   comments_point_to_docs: true
+#   sibling_conventions: true
 #   rewritten_assertions: true
 #   lockfile_check: true
 # Optional. Line budget of the repository memory (see "The memory key" below).
@@ -701,6 +702,7 @@ the behavior stays off.
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `review.comments_point_to_docs` | `false` | The [comment rule](#the-comment-rule-reviewcomments_point_to_docs), described after the `memory` key below. |
+| `review.sibling_conventions` | `false` | [Sibling conventions](#sibling-conventions-reviewsibling_conventions): a new route, handler or similar is compared with its siblings. |
 | `review.rewritten_assertions` | `false` | The [rewritten-assertion rule](#the-rewritten-assertion-rule-reviewrewritten_assertions), described after the comment rule below. |
 | `review.lockfile_check` | `false` | The [lockfile check](#the-lockfile-check-reviewlockfile_check), described after the comment rule below. |
 
@@ -843,6 +845,24 @@ normal review (it moves the review marker like any complete review and costs not
 review" notice. When the pull request also changes reviewable files, the findings join that review.
 If that review is skipped for its size ([ADR 0062](adr/0062-a-review-the-run-cannot-pay-for-in-full-is-skipped-and-the-operator-approves-a-budget-for-one-head.md)),
 the lockfile findings are skipped with it.
+
+#### Sibling conventions (`review.sibling_conventions`)
+
+Off by default. With nothing set, or `false`, the prompt sent to the model is the one it was before
+this setting existed. To turn it on, commit this to `.wachiman.yml` on your default branch:
+
+```yaml
+review:
+  sibling_conventions: true
+```
+
+It applies from the next review after the merge (the file is read at the base commit). When on and a
+change adds a new member to a group of siblings (a route, controller, handler, use case), the reviewer
+reads two or three siblings and reports each convention all of them share that the new member lacks
+(a guard, a role check, validation, a documentation annotation), naming the sibling compared. A
+missing access check is at least `Fix`, a missing documentation annotation `Consider`.
+
+It costs more: the reviewer makes extra read calls and turns per batch to read the siblings.
 
 ### Path rules (`paths`)
 

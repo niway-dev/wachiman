@@ -404,6 +404,18 @@ describe("the review key (ADR 0064)", () => {
     expect(reviewPolicyOf(settings, () => {})).toEqual({ commentsPointToDocs: true });
   });
 
+  test("sibling_conventions: true turns the sibling rule on, and false or absent leaves it off", () => {
+    const on = parse("review:\n  sibling_conventions: true\n");
+    expect(on.review).toEqual({ siblingConventions: true });
+    expect(reviewPolicyOf(on, () => {})).toEqual({ siblingConventions: true });
+    const off = parse("review:\n  sibling_conventions: false\n");
+    expect(reviewPolicyOf(off, () => {})).toEqual({});
+    expect(reviewPolicyOf(parse("review:\n  comments_point_to_docs: true\n"), () => {})).toEqual({ commentsPointToDocs: true });
+    const bad = parse("review:\n  sibling_conventions: yes please\n");
+    expect(bad.reviewNotices![0]).toContain(".wachiman.yml: review.sibling_conventions must be true or false, got ");
+    expect(reviewPolicyOf(bad, () => {})).toEqual({});
+  });
+
   test("false is the same as absent for the policy", () => {
     const settings = parse("review:\n  comments_point_to_docs: false\n");
     expect(settings.review).toEqual({ commentsPointToDocs: false });

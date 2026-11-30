@@ -345,6 +345,13 @@ describe("readInputFile", () => {
     expect(() => readInputFile(file({ ...fixture(), commentsPointToDocs: "yes" }))).toThrow(UsageError);
   });
 
+  test("siblingConventions is optional and must be true when present", () => {
+    expect(readInputFile(file(fixture())).siblingConventions).toBeUndefined();
+    expect(readInputFile(file({ ...fixture(), siblingConventions: true })).siblingConventions).toBe(true);
+    expect(() => readInputFile(file({ ...fixture(), siblingConventions: false }))).toThrow("siblingConventions must be true when present");
+    expect(() => readInputFile(file({ ...fixture(), siblingConventions: "yes" }))).toThrow(UsageError);
+  });
+
   test("lockfileCheck is optional and must be true when present", () => {
     expect(readInputFile(file(fixture())).lockfileCheck).toBeUndefined();
     expect(readInputFile(file({ ...fixture(), lockfileCheck: true })).lockfileCheck).toBe(true);

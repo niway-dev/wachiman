@@ -64,6 +64,8 @@ const MEMORY_KEYS = {
 export interface ReviewSettings {
   /** Report comments added in the diff that are not a pointer to a document or a tool directive. */
   commentsPointToDocs?: boolean;
+  /** Compare a new member of a group with its siblings and report a convention it lacks. */
+  siblingConventions?: boolean;
   /** Ask about a test whose expected value changed together with the source it covers. */
   rewrittenAssertions?: boolean;
   /** Check a changed `bun.lock` or `package-lock.json` for undeclared packages and install-script allowances, with no model call. */
@@ -74,6 +76,7 @@ const REVIEW_KEYS = {
   comments_point_to_docs: "commentsPointToDocs",
   rewritten_assertions: "rewrittenAssertions",
   lockfile_check: "lockfileCheck",
+  sibling_conventions: "siblingConventions",
 } as const;
 
 export interface RepoSettings {
@@ -265,6 +268,7 @@ export interface ReviewPolicy {
   pathRules?: PathRule[];
   /** True only when the file says so; absent means off. */
   commentsPointToDocs?: true;
+  siblingConventions?: true;
   rewrittenAssertions?: true;
   /** True only when the file says so; absent means off. */
   lockfileCheck?: true;
@@ -276,6 +280,7 @@ export function reviewPolicyOf(settings: RepoSettings | undefined, warn: (line: 
   return {
     ...(settings?.paths ? { pathRules: settings.paths } : {}),
     ...(settings?.review?.commentsPointToDocs === true ? { commentsPointToDocs: true as const } : {}),
+    ...(settings?.review?.siblingConventions === true ? { siblingConventions: true as const } : {}),
     ...(settings?.review?.rewrittenAssertions === true ? { rewrittenAssertions: true as const } : {}),
     ...(settings?.review?.lockfileCheck === true ? { lockfileCheck: true as const } : {}),
   };
