@@ -14,7 +14,6 @@ import { parseLabel, parseModel } from "../precision";
 import { readReviews } from "../pr-state";
 import { REVIEW_STATE_FORMAT, encodeStateBlock } from "../review-state";
 import { realReviews } from "./fixtures/real";
-import { missingSettingsNotice } from "../repo-settings";
 import { fitted, scenarios } from "./fixtures/scenarios";
 import { blankBeforeLists, firstParagraph, renderReviewBody } from "./render";
 import { buildView, refusedView, type ViewInput } from "./view";
@@ -109,7 +108,10 @@ describe("size-trimmed and 422 goldens: what must survive", () => {
   }
 
   test("no rendered review carries the missing-settings notice, which goes to the log and the job summary only", () => {
-    for (const [name, body] of Object.entries(bodies)) expect(body, name).not.toContain(missingSettingsNotice("").slice(0, 8));
+    for (const [name, body] of Object.entries(bodies)) {
+      expect(body, name).not.toContain("path rules and opt-in review rules are off");
+      expect(body, name).not.toContain("the-settings-file-wachimanyml");
+    }
   });
 
   test("size-trimmed: slots 12, 11 and 13 are gone, the Blocker and Fix rows are there", () => {
