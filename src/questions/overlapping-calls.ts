@@ -3,28 +3,47 @@ import type { DataPathQuestion } from "./types";
 /**
  * Trigger rule. The question applies to a batch only when ALL of these hold for one file:
  *
- * 1. The file is source code (ts, tsx, js, jsx, mjs, cjs, mts, cts, py) and not a test, a
- *    declaration file or a story: tests set up caches and stores on purpose.
- * 2. The added lines contain a suspension point: `await` (outside a comment line).
+ * 1. The file is source code and not a test, a declaration file, generated code or a story: tests
+ *    set up caches and stores on purpose. Two language families are known:
+ *    - ts, tsx, js, jsx, mjs, cjs, mts, cts, py;
+ *    - go (`_test.go` and `.pb.go` are skipped).
+ * 2. The added lines contain a suspension point (outside a comment line), the place where another
+ *    call can run in between:
+ *    - ts, js, py: `await`;
+ *    - go: `go func` or `go x.y(`, a channel send or receive (`<-`), `select {`, `.Lock()` or
+ *      `.Unlock()` (and the `R` forms), `.Wait()`, `sync.WaitGroup`, `time.Sleep`, `time.After`.
  * 3. The added lines also write shared state that outlives one call:
  *    - a field of the instance: `this.reads.set(...)`, `this.key.activeId = id`, `this.cache = {...}`
  *      (a plain constructor injection such as `this.deps = deps` or `this.x = new Map()` does not count);
  *    - a store-like name mutated by call or index: `cache.set(...)`, `registry.delete(...)`,
  *      `workspaceGate().rebind(...)`, `pendingByKey[key] = ...`;
  *    - a file or persistent write: `writeFile`, `appendFile`, `rename`, `unlink`, `Bun.write`,
- *      `writeSomething(...)`, `persist(...)`, `write_text`.
+ *      `writeSomething(...)`, `persist(...)`, `write_text`;
+ *    - go, a field or map entry of the method receiver: `s.field = v`, `s.m[key] = v`,
+ *      `delete(s.m, k)`; the receiver is the name in an added `func (s *T)` line, or a name of one
+ *      or two letters. A short name declared in the added lines (`cfg := ...`) is a local, never
+ *      shared, unless it is also a receiver. Also `os.WriteFile`, `os.Rename`, `os.Remove`, `save...(`/`persist...(` calls,
+ *      and state-changing helpers: `...Locked(`, `.store...(`, `.record...(`, `.forget...(`.
  *
  * What keeps it narrow: a React component that awaits `fetch` and calls `setState` or `setData`
- * has no store-like write; a pure async helper only assigns local variables; CSS, markdown and
- * JSON files are rejected by the extension. The order of the await and the write is not checked,
- * because both "read, await, write back" and "write, await, roll back" are exposed.
+ * has no store-like write; a pure async helper only assigns local variables; a Go function that
+ * fills a struct it just declared, or that locks around a local, has no receiver write; CSS,
+ * markdown and JSON files are rejected by the extension. The order of the suspension and the
+ * write is not checked, because both "read, await, write back" and "write, await, roll back" are
+ * exposed.
  */
-const CODE_FILE = /\.(?:[cm]?[jt]s|[jt]sx|py)$/i;
-const SKIPPED_FILE = /(?:\.d\.ts$|\.(?:test|spec|stories)\.[a-z]+$|(?:^|\/)(?:__tests__|__mocks__|tests?)\/)/i;
+const SCRIPT_FILE = /\.(?:[cm]?[jt]s|[jt]sx|py)$/i;
+const GO_FILE = /\.go$/i;
+const SKIPPED_FILE = /(?:\.d\.ts$|\.(?:test|spec|stories)\.[a-z]+$|_test\.go$|\.pb\.go$|(?:^|\/)(?:__tests__|__mocks__|tests?)\/)/i;
 const COMMENT_LINE = /^\s*(?:\/\/|\/\*|\*|#)/;
 const AWAIT = /\bawait\b/;
 
 const STORE_WORD = "(?:cache|store|registry|gate|map|queue|pending|inflight|memo|reads|sessions|tokens)";
+// cache.set(...), workspaceGate().rebind(...), store.delete(...); in Go also m.cache.Delete(...)
+const STORE_CALL = new RegExp(
+  `\\b[\\w$]*${STORE_WORD}[\\w$]*(?:\\(\\))?\\s*\\.(?:set|delete|clear|add|push|splice|update|commit|rebind|remove|reset)\\(`,
+  "i",
+);
 const SHARED_WRITES: RegExp[] = [
   // this.reads.set(...), this.items.push(...), this.machine.update(...)
   /\bthis\.[\w$]+(?:\.[\w$]+)*\.(?:set|delete|clear|add|push|unshift|splice|pop|shift|update|commit|rebind)\(/,
@@ -32,11 +51,7 @@ const SHARED_WRITES: RegExp[] = [
   /\bthis\.[\w$]+(?:\.[\w$]+|\[[^\]\n]+\])+\s*(?:[-+*|&?]{0,2}=)(?![=>])/,
   // this.cache = {}, this.last = compute(); not this.deps = deps, not this.x = new Map()
   /\bthis\.[\w$]+\s*(?:[-+*|&?]{0,2}=)(?![=>])\s*(?!new\b)(?![\w$]+\s*;?\s*$)\S/,
-  // cache.set(...), workspaceGate().rebind(...), store.delete(...)
-  new RegExp(
-    `\\b[\\w$]*${STORE_WORD}[\\w$]*(?:\\(\\))?\\s*\\.(?:set|delete|clear|add|push|splice|update|commit|rebind|remove|reset)\\(`,
-    "i",
-  ),
+  STORE_CALL,
   // pendingByKey[key] = ..., cache[id] = ...
   new RegExp(`\\b[\\w$]*${STORE_WORD}[\\w$]*\\[[^\\]\\n]+\\]\\s*(?:[-+*|&?]{0,2}=)(?![=>])`, "i"),
   // files and persistent writes
@@ -45,19 +60,73 @@ const SHARED_WRITES: RegExp[] = [
   /\bwrite[A-Z][\w$]*\s*\(/,
 ];
 
+const GO_SUSPENSIONS: RegExp[] = [
+  /\bgo\s+(?:func\b|[\w.]+\()/,
+  /<-/,
+  /\bselect\s*\{/,
+  /\.(?:R?Lock|R?Unlock|Wait)\(\)/,
+  /\bsync\.(?:WaitGroup|Mutex|RWMutex|Cond)\b/,
+  /\btime\.(?:Sleep|After|AfterFunc|NewTimer|NewTicker)\(/,
+  /\.Go\(\s*func\b/,
+];
+
+// s.field = v, s.m[key] = v, s.total += n, s.a.b = v; the operators <=, >=, != and == are not writes.
+const GO_FIELD_WRITE = /\b([A-Za-z_]\w*)\.[A-Za-z_]\w*(?:\.[A-Za-z_]\w*|\[[^\]\n]+\])*\s*(?:[-+*/|&^%]|<<|>>)?=(?!=)/g;
+const GO_DELETE = /\bdelete\(\s*([A-Za-z_]\w*)\.[A-Za-z_]\w*/g;
+const GO_OTHER_WRITES: RegExp[] = [
+  STORE_CALL,
+  // sync.Map and atomic.Value
+  /\.(?:Store|LoadOrStore|LoadAndDelete|Swap|CompareAndSwap)\(/,
+  /\b(?:os|ioutil)\.(?:WriteFile|Rename|Remove|RemoveAll|Truncate|Chmod)\(/,
+  /\b(?:[sS]ave|[pP]ersist)\w*\(/,
+  /\.[wW]rite[A-Z]\w*\(/,
+  // helpers that change state their caller shares: storeBootsLocked(...), s.recordBoots(...), s.forgetStopped(...)
+  /\b\w+Locked\(/,
+  /\.(?:[sS]tore|[rR]ecord|[fF]orget)[A-Z]\w*\(/,
+];
+const GO_RECEIVER = /\bfunc\s*\(\s*([A-Za-z_]\w*)\s+\*?[\w.]+(?:\[[^\]]*\])?\s*\)/;
+const GO_LOCAL_DECLARATION = /\b([A-Za-z_]\w*(?:\s*,\s*[A-Za-z_]\w*)*)\s*:=|\bvar\s+([A-Za-z_]\w*)/g;
+
+function goHasSharedWrite(code: string[]): boolean {
+  const receivers = new Set<string>();
+  const locals = new Set<string>();
+  for (const line of code) {
+    const receiver = GO_RECEIVER.exec(line);
+    if (receiver) receivers.add(receiver[1]);
+    for (const m of line.matchAll(GO_LOCAL_DECLARATION)) {
+      for (const name of (m[1] ?? m[2]).split(",")) locals.add(name.trim());
+    }
+  }
+  // A detected receiver wins over a same-named local of another function (a constructor's `p := &T{}`).
+  const sharedBase = (base: string) => receivers.has(base) || (!locals.has(base) && /^[A-Za-z]{1,2}$/.test(base));
+  for (const line of code) {
+    for (const m of line.matchAll(GO_FIELD_WRITE)) if (sharedBase(m[1])) return true;
+    for (const m of line.matchAll(GO_DELETE)) if (sharedBase(m[1])) return true;
+    if (GO_OTHER_WRITES.some((write) => write.test(line))) return true;
+  }
+  return false;
+}
+
 export const QUESTION: DataPathQuestion = {
   id: "overlapping-calls",
   title: "Two calls in flight at once",
-  text: `For each async function here that reads shared state (a cache, map, file or store), awaits, and
-then writes it back, run two calls for the same key that overlap: A starts, B starts, then the awaits
-resume. Does B's write drop A's change, does an older read land after a newer write, or does a record
-end up out of order (a file left "pending")? Is there a per-key lock, queue or serialized tail, and
-do all writers and refreshers of that state go through it, or only this one? A check made before an
-await: is it still true after it? Answer from the code and cite the lines.`,
+  text: `For each function here that reads shared state (map, file, field), then awaits, unlocks or starts a
+goroutine, and writes it back, run two overlapping calls on one key. Does B's write drop A's change, or an
+older read land after a newer write? Does one lock cover every writer? Also: a value read before a lock and
+used after it; a check and its record in separate critical sections; an in-flight entry removed when it
+settles (does cleanup delete only its own entry; does every reader look it up before any other await?); a
+continuation after an await or retry acting after the user moved on; an in-progress flag that returns early,
+losing the event instead of deferring it.`,
   applies(addedLines, filename) {
-    if (!CODE_FILE.test(filename) || SKIPPED_FILE.test(filename)) return false;
+    if (SKIPPED_FILE.test(filename)) return false;
+    const script = SCRIPT_FILE.test(filename);
+    if (!script && !GO_FILE.test(filename)) return false;
     const code = addedLines.filter((line) => !COMMENT_LINE.test(line));
-    if (!code.some((line) => AWAIT.test(line))) return false;
-    return code.some((line) => SHARED_WRITES.some((write) => write.test(line)));
+    if (script) {
+      if (!code.some((line) => AWAIT.test(line))) return false;
+      return code.some((line) => SHARED_WRITES.some((write) => write.test(line)));
+    }
+    if (!code.some((line) => GO_SUSPENSIONS.some((s) => s.test(line)))) return false;
+    return goHasSharedWrite(code);
   },
 };
