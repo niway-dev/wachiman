@@ -1,6 +1,6 @@
-# Close the gap with CodeRabbit on agent-orchestrator, one cause at a time
+# Close the gap with CodeRabbit on agent-orchestrator, one missed defect at a time
 
-- **Status:** draft (2026-11-29). Tracker: [NIW2-924](https://linear.app/niway/issue/NIW2-924/wachiman-close-the-gap-with-coderabbit-on-agent-orchestrator-measured). Nothing in this spec is implemented; it is the starting point of the design conversation.
+- **Status:** draft (2026-11-29). Tracker: [NIW2-924](https://linear.app/niway/issue/NIW2-924/wachiman-close-the-gap-with-coderabbit-on-agent-orchestrator-measured). Four engine units are built on their own branches and pull requests; none is a default until the scoring in AC3 says so.
 - **ADRs:** none yet.
 
 ## Summary (one minute)
@@ -8,90 +8,76 @@
 On 24 CodeRabbit review events of OrchestratorInc/agent-orchestrator (React + Go), CodeRabbit raised
 about twice the real defects Wachiman did, and v1.4.0, v1.9.0 and v1.17.0 are level, so the gap is old,
 not a regression ([analysis](https://github.com/niway-dev/wachiman-benchmarks/blob/main/agent-orchestrator/why-coderabbit-found-more.md)).
-The 47 defects only CodeRabbit raised fall into four patterns. This spec freezes those events and their
-judged defects as a regression set, scores every next version on it with several runs, and tests one
-cause per experiment: a larger context pack, repository memory, a timing check, and less style noise.
-A change ships only if it moves its own pattern without losing serious bugs on Martian and kaipu.
+Instead of large experiments, this spec takes the 47 defects only CodeRabbit raised one by one, finds
+why Wachiman missed each, and fixes the causes that repeat. Root-cause analysis of 37 of them (10 held
+out) found that the code was nearly always reachable: no question made the model reason about that
+class of defect, the evidence pack on Go code is filled with `Lock`, `Unlock` and `Fatalf`, and three
+times the model wrote the defect into a closed contract and filed nothing. Four units fix those causes.
+Each is scored against the 47 with three runs, the held-out 10 included, before it becomes a default.
 
 ## What changes
 
 | Thing | Today | After |
 | --- | --- | --- |
-| agent-orchestrator data | Four run sets, one run per version, each judged in its own pass | A frozen answer key of every judged real defect, each tagged with its pattern |
-| Comparing a new version | Re-judge everything by hand | Score a version's runs against the key; a judge rules only on findings not already matched |
-| Runs per version | 1 (one run is a sample: 9 defects in all three versions, 45 in their union) | 3, reported as median and union |
-| Context pack | `evidence.json` capped at 16 KB, 6 KB inlined; truncated in 23 of 24 runs | Tested larger, behind an option, before any default changes |
-| Repository memory | None for agent-orchestrator | Tested with a short memory written before the PRs it is scored on |
-| Style findings | 47% to 63% of Wachiman's findings | Measured per experiment; a cut is its own experiment |
+| How a missed defect is studied | A pattern count over all 47 | One row per defect: where the decisive fact was, what Wachiman said nearby, the cause, the unit that targets it |
+| Evidence pack on Go | Ranks member calls first, stop lists are JS-centric, receiver methods missed, call sites in path order | Go stop list, receiver methods, ranking by usefulness and rarity, call sites by locality |
+| Two-calls-in-flight question | Fires only on ts/js/py lines with `await` | Fires on Go lines too (goroutines, locks, `*Locked` helpers) |
+| Closed contract that names a loss | Dismissed as "brief" or "narrow window" | Filed as a low-confidence question when no finding covers it |
+| Questions for diff shapes | Five data-path questions | Plus guard symmetry, reset on key change, wait-guard liveness, crash window |
+| Runs per version | 1 | 3, reported as median and union |
 
 ## Decisions
 
-| # | Decision | Why | ADR |
-| --- | --- | --- | --- |
-| 1 | Freeze the 24 events and the judged defects as a regression set in wachiman-benchmarks | The next version needs a fixed target; without one each comparison is a new judging pass | — |
-| 2 | Score recall per pattern, not only in total | Each experiment targets one pattern; a total hides which one moved | — |
-| 3 | Three runs per version and per experiment | One run is a sample; the three versions agree on only 9 defects | — |
-| 4 | One cause per experiment, behind an option, in the order of the patterns' size | A combined change cannot say which cause mattered | — |
-| 5 | A change becomes a default only if Martian High/Critical recall and kaipu Medium+ known bugs do not drop | This set rewards volume of small defects; the other two guard the serious ones | — |
+| # | Decision | Options considered | Chosen, and why | Assumed? | ADR |
+| --- | --- | --- | --- | --- | --- |
+| 1 | How to study the gap | Four large experiments (context, memory, timing, noise); one defect at a time | One defect at a time: each case names its cause, and re-running one event costs about $0.35, not $8.50 | No, the owner chose it | — |
+| 2 | Guard against learning the answers | Use all 47; hold out a random 10 | Hold out 10 (seed 20261129), never read during analysis, scored apart | Yes | — |
+| 3 | Shape of the fixes | One combined change; one branch per cause | One branch per cause, each its own pull request off `main`, so each can be kept or dropped alone | Yes | — |
+| 4 | Runs per version | 1; 3 | 3, because one run is a sample: the three earlier versions agree on only 9 defects | Yes | — |
+| 5 | When a unit becomes a default | When it merges; when it is scored | The units merge as code paths; a later release note claims a gain only after the scoring in AC3, and only if Martian High/Critical and kaipu Medium+ do not drop | Yes | — |
+| 6 | Pull requests stacked on this design | Stacked with `gh stack`; independent off `main` | Independent: the four units do not touch the same lines and the spec changes no code | Yes | — |
 
 ## Layers
 
 | # | What it builds | Criteria | Risk | Depends on |
 | --- | --- | --- | --- | --- |
-| 1 | The regression set: answer key, pattern tags, scorer, baseline of v1.22.x | AC1, AC2, AC3 | 🟢 Low | — |
-| 2 | Experiment A, context pack (pattern 1) | AC4 | 🟡 Medium | 1 |
-| 3 | Experiment B, repository memory (patterns 1 and 4) | AC5 | 🟡 Medium | 1 |
-| 4 | Experiment C, timing check (pattern 2) | AC6 | 🟡 Medium | 1 |
-| 5 | Experiment D, style noise | AC7 | 🟡 Medium | 1 |
-| 6 | Second judge on the 4 doubtful pairs | AC8 | 🟢 Low | 1 |
+| 1 | Per-defect root-cause table and holdout | AC1 | 🟢 Low | — |
+| 2 | Evidence pack ranking for Go | AC2 | 🟡 Medium | 1 |
+| 3 | Two-calls-in-flight question on Go | AC2 | 🔴 High | 1 |
+| 4 | Contract lapses become findings | AC2 | 🟡 Medium | 1 |
+| 5 | Four diff-shape questions | AC2 | 🟡 Medium | 1 |
+| 6 | Baseline and integrated scoring, three runs each | AC3, AC4 | 🟢 Low | 2 to 5 |
 
 ## Open questions
 
-1. **What the key holds.** Only the defects the judged pass found (CodeRabbit's real ones plus Wachiman's
-   real ones), or also new real defects a later run finds, judged once and appended? Default: frozen key
-   per date, new defects listed apart as "real, not in key", so totals stay comparable across versions.
-2. **Which judge.** The same blind brief and model as the 2026-11-26 pass, or a cheaper one checked against
-   it on a sample? Default: the same brief and model.
-3. **Budget.** One run over the 24 events is about $8.50 on Sonnet 5.5 high (API-price estimate). The
-   criteria need 18 runs: 3 for the baseline (AC3), 6 for experiment A at 2x and 4x (AC4), and 3 each for
-   B, C and D (the baseline serves as their "without"). That is about $150 plus judging. Default: run the
-   baseline and experiment A first (9 runs, about $77), and decide the rest on A's result.
-4. **How large a context pack.** The cap that would have kept the decisive files in is unknown, because the
-   run records do not list which files the model read. Default: log the files the pack kept and cut, then
-   try 2x and 4x.
-5. **Memory leakage.** A memory written today knows the answers. Default: write it only from PRs merged
-   before the earliest scored event, and score only later events.
-6. **Timing check shape.** A prompt question, a separate pass, or a flow question? Default: decide after A
-   and B, because a separate pass costs turns on every review.
-7. **Go.** A Go-only set is a separate piece of work. Default: out of scope here; count Go and TypeScript
-   recall apart on this set.
+1. **Judge.** The same blind brief and model as the 2026-11-26 pass. A reworded Wachiman finding may be
+   matched to the wrong defect; the judge records its match and its reason, so a wrong match can be read.
+2. **Noise.** New questions can raise style or false findings. The scoring counts them per run.
+3. **Go knowledge.** One case (9095-r2-i05) needs knowledge outside the repository and is not fixable by
+   the engine.
 
 ## Out of scope
 
-- Changing a published figure or the website before an experiment is scored.
+- Changing a published figure or the website before the scoring is done.
 - Matching CodeRabbit's volume of low-severity comments as a goal in itself.
 - A Go-only benchmark set.
-- Learning memory automatically from review replies.
+- A question that needs the removed lines (replaced predicate), filter asymmetry, and type-assertion
+  call sites: follow-up issues.
 
 ## Failures this must protect against
 
-- A larger context pack raises cost or turns per batch past the budget gate, and the review is skipped.
-- More findings that are mostly style or false, which raises the count and lowers the share of real ones.
-- A memory that leaks the answer of a scored event, so the recall gain is not real.
-- The judge matching a reworded Wachiman finding to the wrong defect, or failing to match the same one.
+- New questions that raise the count with style or false findings.
+- A gain on the analyzed 37 that does not appear on the held-out 10, which would mean the fixes learned
+  the answers.
 - A gain on this set that costs High/Critical recall on Martian or Medium+ known bugs on kaipu.
 - Run-to-run spread read as an improvement.
 
 ## Acceptance criteria
 
-- [ ] **AC1** wachiman-benchmarks holds the answer key for the 24 events: one row per distinct real defect, with event, severity, every pattern it fits (1 to 4, or none for shared and Wachiman-only defects), language and the source comment.
-- [ ] **AC2** One command scores a directory of Wachiman runs against the key and prints recall total, per pattern, per severity and per language, plus the findings it could not match.
-- [ ] **AC3** v1.22.x has three scored runs on the set, recorded in `agent-orchestrator/history.md`, as the baseline for every experiment.
-- [ ] **AC4** Experiment A reports pattern 1 recall, cost and turns for 2x and 4x context against the baseline, with three runs each.
-- [ ] **AC5** Experiment B reports recall on events after the memory's cut-off date, with and without the memory, with three runs each.
-- [ ] **AC6** Experiment C reports pattern 2 recall and cost per review against the baseline.
-- [ ] **AC7** Experiment D reports the share of style findings and total real recall against the baseline.
-- [ ] **AC8** A second judge has ruled on the 4 doubtful pairs, and the key records the ruling.
+- [ ] **AC1** A per-defect table lists every analyzed CodeRabbit-only defect with the cause and the unit that targets it; the 10 held-out defects are listed and were not analyzed.
+- [ ] **AC2** Each unit has its own pull request with tests, offline evidence on the targeted events, and no new noise on Wachiman's own pull requests.
+- [ ] **AC3** v1.20.1 (one run), v1.22.2 (three runs) and the integrated branch (three runs) are judged against the CodeRabbit-only and shared defects, reported per pattern, severity, language and holdout, with noise and cost, in `agent-orchestrator/history.md`.
+- [ ] **AC4** The report says, for each unit, whether its targeted defects moved, and which defects are still missed and why.
 
 ---
 
@@ -105,23 +91,28 @@ A change ships only if it moves its own pattern without losing serious bugs on M
 - The events: `agent-orchestrator/replays/events.tsv` in wachiman-benchmarks (24 rows, base and head of the range CodeRabbit reviewed).
 - The CodeRabbit-only defects with their pattern: `agent-orchestrator/replays/judging-2026-11-26/coderabbit-only-why.tsv`.
 
-### The four patterns and the experiment each one gets
+### The four patterns and the unit that targets each
 
-The counts add up to 65, not 47: one defect can fit more than one pattern (for example, a fact outside
-the changed lines that Wachiman also stated more weakly). The key in AC1 records every pattern a defect
-fits, and per-pattern recall counts a defect once in each of them.
+The counts add up to 65, not 47: one defect can fit more than one pattern.
 
-| Pattern | Count | Example | Cause (hypothesis) | Experiment |
+| Pattern | Count | Example | Cause found | Unit |
 | --- | --- | --- | --- | --- |
-| 1. Decisive fact outside the changed lines | 20 | [#9148](https://github.com/OrchestratorInc/agent-orchestrator/pull/9148#discussion_r4709941353): a new list is not cleared on harness change; the cleanup is in a file the PR did not touch | The context pack (`EVIDENCE_CAPS` in `src/evidence.ts`: 16 KB file, 6 KB slice) was truncated in 23 of 24 runs | A |
-| 2. Two async steps interleave | 16 | [#8764](https://github.com/OrchestratorInc/agent-orchestrator/pull/8764#discussion_r4642390054): expiry checked before a long wait, not after | No step follows the order of events on purpose | C |
-| 3. Outside rule, or failure between two steps | 12 | [#9086](https://github.com/OrchestratorInc/agent-orchestrator/pull/9086#discussion_r4698550172): state deleted and saved before the provider call | Platform knowledge and crash windows are not asked about | none yet |
-| 4. Same function, weaker statement | 17 | [#9086](https://github.com/OrchestratorInc/agent-orchestrator/pull/9086#discussion_r4698550180): CodeRabbit saw a stopped device; Wachiman saw only that it was slow | Attention goes to tests and wording (38 of 64 findings) | B and D |
+| 1. Decisive fact outside the changed lines | 20 | [#9148](https://github.com/OrchestratorInc/agent-orchestrator/pull/9148#discussion_r4709941353): a new list is not cleared on harness change; the cleanup is in a file the PR did not touch | On Go the evidence pack is filled with lock and test helpers; call sites are picked in path order and only two are inlined | Evidence pack ranking |
+| 2. Two async steps interleave | 16 | [#8764](https://github.com/OrchestratorInc/agent-orchestrator/pull/8764#discussion_r4642390054): expiry checked before a long wait, not after | The two-calls-in-flight question matched only ts/js/py with `await`, so it never fired on Go | Two-calls question on Go, wait-guard liveness |
+| 3. Outside rule, or failure between two steps | 12 | [#9086](https://github.com/OrchestratorInc/agent-orchestrator/pull/9086#discussion_r4698550172): state deleted and saved before the provider call | No question asks what happens if the process stops between two writes | Crash-window question |
+| 4. Same function, weaker statement | 17 | [#9086](https://github.com/OrchestratorInc/agent-orchestrator/pull/9086#discussion_r4698550180): CodeRabbit saw a stopped device; Wachiman saw only that it was slow | The model wrote the loss into a closed contract and called it "brief" or "narrow" (3 verified) | Contract lapses, guard symmetry, reset on key change |
+
+### What the root-cause analysis ruled out
+
+- **Budget and turns.** The runs used 4 to 30 turns of a 40-turn limit, and every one ended in success.
+- **Finding caps and dedupe.** No missed defect was raised and then dropped.
+- **Judge artifacts.** Four cases (8764-r1-i06, 8764-r1-i03, 9036-r1-i02, 9055-r5-i06) were found by
+  Wachiman in a reworded form the judge did not merge; they are not engine misses.
 
 ### Memory
 
 3 of CodeRabbit's real, CodeRabbit-only defects say "Source: Learnings". Wachiman already reads team
-memory from `.wachiman/memory/` (`src/engine.ts`, `src/cli.ts`), and agent-orchestrator had none, so
-experiment B needs no engine change: it writes the memory file into the replay repository. The
+memory from `.wachiman/memory/` (`src/engine.ts`, `src/cli.ts`). Memory is not one of the four units: the root-cause analysis gave every analyzed miss a cause in the
+review itself (questions, evidence, contracts), so whether memory would add recall is not measured here. The
 [repository memory ADR](../adr/0056-repository-memory-lives-in-wachiman-memory-and-changes-only-through-one-draft-pull-request.md)
 status line still says "Not implemented"; that line is stale and is not changed here.
