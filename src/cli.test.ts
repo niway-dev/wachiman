@@ -270,7 +270,10 @@ describe("exit code 3: the spend ledger stopped the run", () => {
     // A limit stop ends the run before any model call, after the notice is decided.
     const limit = { LEDGER_STATUS: "402", LEDGER_BODY: LIMIT, GITHUB_STEP_SUMMARY: summary };
     const summaryText = () => (existsSync(summary) ? readFileSync(summary, "utf8") : "");
-    const reset = () => rmSync(join(w.bin, "gh-calls"), { force: true }) ?? rmSync(summary, { force: true });
+    const reset = () => {
+      rmSync(join(w.bin, "gh-calls"), { force: true });
+      rmSync(summary, { force: true });
+    };
     try {
       // Two reads are the review's own (the model and effort, then the review policy); the notice adds none by default.
       const missing = run(["review", "1"], w.env(limit));
