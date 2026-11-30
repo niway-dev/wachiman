@@ -425,6 +425,14 @@ Measured on agent-orchestrator and not worth more tokens unless the engine's pro
 - Both together: same catch rate, 3.4 times the cost.
 - More repository text in the prompt by name matching (impact lookups, evidence ranking, contracts
   as findings): no gain beyond run-to-run spread.
+- Lens calls, one extra call per defect shape (v1 three lenses, v2 five): 3 to 4 times the cost. A
+  fixer-view audit of all 280 findings (GPT-6.1 Sol) found no new merge-blocking finding on the
+  held-out set (baseline 1 per run, v1 1, v2 0); the extra findings are true but minor. The gains on
+  the target set (8 new merge-blocking defects for v2) are the defects the lenses were written from.
+- State pass (`exp/state-pass`: an inventory of shared state, then one investigation per state
+  group): missed both kill-test defects (9076-r3-i02, ao-9055-C4) at 1.5 to 5.8 times the cost. On
+  9076-r3 the inventory named the exact state and sites and the investigation still closed in four
+  turns with no finding.
 
 ### Lens calls: one extra call per defect shape (2026-11-30)
 
@@ -555,3 +563,4 @@ four diff-shape questions. Against this diagnosis:
 - 2026-11-30: lens calls (branch `exp/lens-hunters`): target set 12/21 in one run against 17.5% before; held-out set 9/20 against 5/20 in each of three baseline runs, at about 2.8 times the cost. Section "Lens calls" added; v2 lenses running.
 - 2026-11-30: v2 lenses: target set 15/21, held-out 10/20 (v1 9/20, baseline 5 to 6 per run); union of the two lens runs on the held-out set 14/20 against 8/20 for three baseline runs.
 - 2026-11-30: independent second review (GPT-6.1 Sol, high effort): v1's credit for ao-9086-C4 was wrong (different transition), so v1 on the target set is 11/21; ao-9086-C4 was caught once by a 150-line-batch run. The lens lift tracks the rise in finding count (31 against 19 per run on the held-out set), so catches per finding barely improve and cost per catch roughly doubles. On 9076-r3 the main call cited the decisive lines and still closed the case: a reasoning failure, not missing context. Proposed next: an engine pre-pass that inventories shared state (readers, writers, deleters, locks, awaits, defers) and assigns one investigation per connected state, checked first on 9076-r3-i02 and ao-9055-C4.
+- 2026-11-30: fixer-view audit of 280 findings and the state-pass kill test, both by GPT-6.1 Sol: lens calls add no merge-blocking finding on unseen changes; the state pass missed both defects it was built for. Both added to "Settled, do not rerun".
