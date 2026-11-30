@@ -245,6 +245,8 @@ describe("wachiman ask", () => {
     const r = run(["ask", "Why does b change?", "--format", "json"], { repo });
     expect(r.code).toBe(0);
     expect(existsSync(r.canary)).toBe(false);
+    // The repository has no .wachiman.yml, and ask is not a review: no notice about it.
+    expect(r.stderr).not.toContain("No .wachiman.yml");
     const prompt = r.read("prompt") ?? "";
     expect(prompt).toContain("The developer asked about their local change:\n\n<request>\nWhy does b change?\n</request>");
     expect(prompt).not.toContain("The repository operator asked");
@@ -402,6 +404,7 @@ describe("wachiman ask", () => {
     const r = run(["ask", "What is new?", "--working-tree", "all", "--format", "json"], { repo });
     expect(r.code).toBe(0);
     expect(r.read("ask.diff")).toContain("+export const uncommitted = true;");
+    expect(r.stderr).not.toContain("No .wachiman.yml");
     expect(json(r.stdout).hasReview).toBe(false);
   }, 60_000);
 

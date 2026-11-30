@@ -40,7 +40,7 @@
  */
 import { existsSync, readFileSync, statSync, writeSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { MISSING_SETTINGS_NOTICE, wantsRepoSettings } from "./repo-settings";
+import { missingSettingsNotice, wantsRepoSettings } from "./repo-settings";
 import { writeStepSummary, type CallCost } from "./cost";
 import { loadConfig, UsageError } from "./config";
 import { runTelemetry } from "./telemetry/command";
@@ -556,8 +556,9 @@ export async function main(argv: string[], env: Record<string, string | undefine
     const settingsNotices: string[] = [];
     // `withBaseSettings` already read the file unless model and effort were set explicitly; only then read it here.
     if (effective === "review" && (settingsMissing ?? (!wantsRepoSettings(routed) && settingsFileMissing(defaultGh, repo, pr)))) {
-      settingsNotices.push(MISSING_SETTINGS_NOTICE);
-      console.log(MISSING_SETTINGS_NOTICE);
+      const notice = missingSettingsNotice("the base commit");
+      settingsNotices.push(notice);
+      console.log(notice);
     }
     const deps: Deps = {
       costs,

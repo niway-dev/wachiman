@@ -501,6 +501,8 @@ export function localScopeInput(p: {
   warn: (line: string) => void;
   /** The refs `openLocalSession` already resolved for these same flags (its `resolved.refs`), so they are not resolved twice. */
   refs?: LocalRefs;
+  /** True for `wachiman ask`: it is not a review, so a missing `.wachiman.yml` gets no notice. */
+  quietMissingSettings?: boolean;
 }): { input: ReviewInput; release: () => void } {
   if (p.workingTree) {
     const built = workingTreeInput({
@@ -509,6 +511,7 @@ export function localScopeInput(p: {
       paths: p.paths,
       log: p.log,
       warn: p.warn,
+      quietMissingSettings: p.quietMissingSettings,
     });
     p.log(`mode: working tree (${p.workingTree})`);
     p.log(`base: HEAD (${short(built.input.change.base.sha)})`);
@@ -526,6 +529,7 @@ export function localScopeInput(p: {
     log: p.log,
     warn: p.warn,
     refs: p.refs,
+    quietMissingSettings: p.quietMissingSettings,
   });
   const { refs } = built;
   const commits = `${refs.depth} commit${refs.depth === 1 ? "" : "s"}`;

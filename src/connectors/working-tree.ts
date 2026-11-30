@@ -63,6 +63,8 @@ export function workingTreeInput(p: {
   spawn?: Spawn;
   afterCapture?: () => void;
   afterManifest?: () => void;
+  /** True where the run is not a review (`wachiman ask`): no notice for a missing `.wachiman.yml`. */
+  quietMissingSettings?: boolean;
 }): { input: ReviewInput; release: () => void } {
   const source = p.git ?? spawnGit;
   const runSource = (args: string[]) => {
@@ -279,7 +281,7 @@ export function workingTreeInput(p: {
     const name = basename(top);
     // The instruction files and the settings file at the base commit come from one listing of its tree.
     const atBase = blobReader(top, base, git);
-    const policy = localReviewPolicy(top, base, "HEAD", p.warn, git, atBase);
+    const policy = localReviewPolicy(top, base, "HEAD", p.warn, git, atBase, !p.quietMissingSettings);
     const { pathRules, pathPolicyChanged } = localPathPolicy(
       () => {
         // The snapshot holds the working tree's blobs as plain files, so a link is its target text.

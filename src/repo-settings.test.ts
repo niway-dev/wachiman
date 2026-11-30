@@ -6,7 +6,7 @@ import {
   effectiveSettings,
   fileSettingsNote,
   matchPathRule,
-  MISSING_SETTINGS_NOTICE,
+  missingSettingsNotice,
   parsePathRules,
   parseRepoSettings,
   resolveMemorySettings,
@@ -560,14 +560,17 @@ describe("the notice for a repository with no .wachiman.yml", () => {
   });
 
   test("the notice names the file, what is off and the reference page, on one line", () => {
-    expect(MISSING_SETTINGS_NOTICE).toContain("No .wachiman.yml at the base commit");
-    expect(MISSING_SETTINGS_NOTICE).toContain("docs/configuration.md#the-settings-file-wachimanyml");
-    expect(MISSING_SETTINGS_NOTICE).not.toContain("\n");
+    const notice = missingSettingsNotice("the base commit");
+    expect(notice).toContain("No .wachiman.yml at the base commit");
+    expect(notice).toContain("docs/configuration.md#the-settings-file-wachimanyml");
+    expect(notice).not.toContain("\n");
+    // The wording follows where the file was read.
+    expect(missingSettingsNotice("the merge-base abc1234")).toContain("at the merge-base abc1234:");
   });
 
   test("the review comment never carries it: the engine and the formats do not reference it", async () => {
     for (const file of ["./engine.ts", "./formats.ts"]) {
-      expect(await Bun.file(new URL(file, import.meta.url)).text()).not.toContain("MISSING_SETTINGS_NOTICE");
+      expect(await Bun.file(new URL(file, import.meta.url)).text()).not.toContain("missingSettingsNotice");
     }
   });
 });

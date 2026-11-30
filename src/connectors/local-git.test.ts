@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { UsageError } from "../config";
 import { MAX_INSTRUCTION_BYTES } from "../engine";
-import { MISSING_SETTINGS_NOTICE, POLICY_EDIT_RULE } from "../repo-settings";
+import { missingSettingsNotice, POLICY_EDIT_RULE } from "../repo-settings";
 import { spawnGit, type GitRunner } from "../evidence";
 import { validate } from "../../test/support/json-schema";
 import { A_HEAD, branchRepo, commit, emptyRepo, git, removeTempRepos } from "../../test/support/temp-repo";
@@ -309,7 +309,11 @@ describe("localInstructions", () => {
       return warned;
     };
     const none = dirOf({ "a.txt": "x\n" });
-    expect(run(none.dir, none.base)).toEqual([MISSING_SETTINGS_NOTICE]);
+    expect(run(none.dir, none.base)).toEqual([missingSettingsNotice(`the merge-base ${none.base.slice(0, 7)}`)]);
+    // A command that is not a review (`wachiman ask`) asks for no notice.
+    const quiet: string[] = [];
+    localReviewPolicy(none.dir, none.base, "the merge-base", (l) => quiet.push(l), spawnGit, undefined, false);
+    expect(quiet).toEqual([]);
     const empty = dirOf({ ".wachiman.yml": "" });
     expect(run(empty.dir, empty.base)).toEqual([]);
     const comments = dirOf({ ".wachiman.yml": "# nothing yet\n" });

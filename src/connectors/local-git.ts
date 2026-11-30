@@ -30,7 +30,7 @@ import { GIT_BASE_ARGS, gitEnv, spawnGit, type GitRunner } from "../evidence";
 import {
   ignoredSettingsNote,
   parseRepoSettings,
-  MISSING_SETTINGS_NOTICE,
+  missingSettingsNotice,
   pathsEdited,
   reviewPolicyOf,
   SETTINGS_PATH,
@@ -509,6 +509,8 @@ export function localReviewPolicy(
   warn: (line: string) => void,
   git: GitRunner = spawnGit,
   read?: BlobReader,
+  /** False for a command that is not a review (`wachiman ask`): a missing file is then not worth a notice. */
+  noticeMissing = true,
 ): ReviewPolicy {
   try {
     // The notice is for a file the read found absent; a read that failed says nothing (as on Actions).
@@ -519,7 +521,7 @@ export function localReviewPolicy(
       if (bytes === null && path === SETTINGS_PATH) absent = true;
       return bytes;
     });
-    if (absent) warn(MISSING_SETTINGS_NOTICE);
+    if (absent && noticeMissing) warn(missingSettingsNotice(`${where} ${short(sha)}`));
     return reviewPolicyOf(settings, warn);
   } catch (error) {
     if (!(error instanceof UsageError)) throw error;
@@ -796,6 +798,8 @@ export function buildLocalInput(p: {
   git?: GitRunner;
   /** Refs the caller already resolved for these same flags (`localSettingsCommit` leaves them); resolved here when absent. */
   refs?: LocalRefs;
+  /** True where the run is not a review (`wachiman ask`): no notice for a missing `.wachiman.yml`. */
+  quietMissingSettings?: boolean;
 }): { input: ReviewInput; snapshotDir: string; refs: LocalRefs } {
   const git = p.git ?? spawnGit;
   const refs = p.refs ?? resolveRefs(p.repoDir, p.base, git, p.maxDepth, { commit: p.commit, from: p.from });
@@ -808,7 +812,7 @@ export function buildLocalInput(p: {
   // The instruction files and the settings file at the merge-base come from one listing of its tree.
   const atStart = blobReader(p.repoDir, refs.mergeBase, git);
   const instructions = localInstructions(p.repoDir, refs.mergeBase, p.warn, git, atStart);
-  const policy = localReviewPolicy(p.repoDir, refs.mergeBase, "the merge-base", p.warn, git, atStart);
+  const policy = localReviewPolicy(p.repoDir, refs.mergeBase, "the merge-base", p.warn, git, atStart, !p.quietMissingSettings);
   const { pathRules, pathPolicyChanged } = localPathPolicy(
     () => blobAt(p.repoDir, refs.headSha, SETTINGS_PATH, git),
     files,
