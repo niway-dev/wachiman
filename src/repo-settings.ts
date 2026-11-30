@@ -315,7 +315,7 @@ export function resolveMemorySettings(settings: RepoSettings | undefined): { set
 
 /**
  * The one-line notice for a repository with no `.wachiman.yml` at the base commit. It goes to the job
- * summary, the job log and the local command's stderr, never to the review comment (ADR 0064).
+ * summary, the job log and the local command's stderr, never to the review comment, which a consumer's tooling parses.
  */
 export const MISSING_SETTINGS_NOTICE = `No ${SETTINGS_PATH} at the base commit: path rules and opt-in review rules are off. See https://github.com/niway-dev/wachiman/blob/main/docs/configuration.md#the-settings-file-wachimanyml`;
 
