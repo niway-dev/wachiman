@@ -1,6 +1,6 @@
 /**
  * A cheap, deterministic hint for the batch prompt: the batch changes logic in a source file and,
- * in the same diff, rewrites the expected value of an assertion in a test. A test edited to match
+ * in the same diff, changes an existing assertion line in a test. A test edited to match
  * new behavior is the classic way a regression gets approved, so the reviewer is told where it is
  * and asked whether the new expectation matches the documented behavior. It is a text match on the
  * diff, never a verdict: it cannot tell a deliberate change from a masked bug.

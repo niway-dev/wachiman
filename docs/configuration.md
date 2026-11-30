@@ -796,7 +796,7 @@ an instruction to the model, which the engine does not enforce. The prompt also 
 line, found by a text match on the diff; a diff that only adds test cases does not trigger it. The match
 compares the whole assertion line, so a rename or an added `await` inside an assertion also counts, and
 an assertion split over several lines, a table row or `test.each` is not seen. A comment-only change to a
-source file counts as a source change. The hint says "changes an assertion", never that it knows the
+source file counts as a source change. The hint says "changes an existing assertion", never that it knows the
 expected value moved.
 
 #### The lockfile check (`review.lockfile_check`)
