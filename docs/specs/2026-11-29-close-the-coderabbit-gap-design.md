@@ -83,7 +83,7 @@ A change ships only if it moves its own pattern without losing serious bugs on M
 
 ## Acceptance criteria
 
-- [ ] **AC1** wachiman-benchmarks holds the answer key for the 24 events: one row per distinct real defect, with event, severity, pattern (1 to 4, or none for shared and Wachiman-only defects), language and the source comment.
+- [ ] **AC1** wachiman-benchmarks holds the answer key for the 24 events: one row per distinct real defect, with event, severity, every pattern it fits (1 to 4, or none for shared and Wachiman-only defects), language and the source comment.
 - [ ] **AC2** One command scores a directory of Wachiman runs against the key and prints recall total, per pattern, per severity and per language, plus the findings it could not match.
 - [ ] **AC3** v1.22.x has three scored runs on the set, recorded in `agent-orchestrator/history.md`, as the baseline for every experiment.
 - [ ] **AC4** Experiment A reports pattern 1 recall, cost and turns for 2x and 4x context against the baseline, with three runs each.
@@ -105,6 +105,10 @@ A change ships only if it moves its own pattern without losing serious bugs on M
 - The CodeRabbit-only defects with their pattern: `agent-orchestrator/replays/judging-2026-11-26/coderabbit-only-why.tsv`.
 
 ### The four patterns and the experiment each one gets
+
+The counts add up to 65, not 47: one defect can fit more than one pattern (for example, a fact outside
+the changed lines that Wachiman also stated more weakly). The key in AC1 records every pattern a defect
+fits, and per-pattern recall counts a defect once in each of them.
 
 | Pattern | Count | Example | Cause (hypothesis) | Experiment |
 | --- | --- | --- | --- | --- |
