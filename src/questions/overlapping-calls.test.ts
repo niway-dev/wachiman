@@ -162,6 +162,274 @@ describe("overlapping-calls: applies to real shared-state writes around an await
   });
 });
 
+// Go fixtures. They are small synthetic shapes (illustrative, not copied from a repository) of the
+// concurrency defects the question targets in Go code.
+
+// A goroutine records a boot under one lock after the value was read under another.
+const GO_GOROUTINE_FIELD = [
+  "func (p *Provider) recordBoots(id string) {",
+  "\tgo func() {",
+  "\t\tboot := p.probe(id)",
+  "\t\tp.mu.Lock()",
+  "\t\tdefer p.mu.Unlock()",
+  "\t\tp.bootIDs[id] = boot",
+  "\t}()",
+  "}",
+];
+
+// An in-progress flag makes the handler return early: the boot event is dropped, not deferred.
+const GO_FLAG_DROPS_EVENT = [
+  "func (p *Provider) NoteBooted(device Device) {",
+  "\tif p.replacingHub {",
+  "\t\treturn",
+  "\t}",
+  "\tp.replacingHub = true",
+  "\tgo p.restartHub(device)",
+  "}",
+];
+
+// A value is read before the lock and used after it; the check and the record are separate sections.
+const GO_STALE_READ_THEN_LOCK = [
+  "func (s *Service) Open(key string) error {",
+  "\tdevices := s.provider.List()",
+  "\ts.mu.Lock()",
+  "\tdefer s.mu.Unlock()",
+  "\tdelete(s.owned, staleKey(devices))",
+  "\treturn nil",
+  "}",
+];
+
+// A channel hand-off with a map write, a select with a persisted record, and a sleep-then-write.
+const GO_CHANNEL_MAP_WRITE = [
+  "func (r *Registry) loop() {",
+  "\tfor id := range r.work {",
+  "\t\tr.inFlight[id] = true",
+  "\t\tr.done <- id",
+  "\t}",
+  "}",
+];
+const GO_SELECT_PERSIST = [
+  "func (j *Journal) run(ctx context.Context) {",
+  "\tselect {",
+  "\tcase <-ctx.Done():",
+  "\t\treturn",
+  "\tcase ev := <-j.events:",
+  "\t\tj.saveLocked(ev)",
+  "\t}",
+  "}",
+];
+const GO_SLEEP_FILE_WRITE = [
+  "func flushLater(path string, data []byte) {",
+  "\ttime.Sleep(time.Second)",
+  "\t_ = os.WriteFile(path, data, 0o600)",
+  "}",
+];
+
+describe("overlapping-calls: applies to Go", () => {
+  test("a goroutine writing a map entry of the receiver under a mutex", () => {
+    expect(QUESTION.applies(GO_GOROUTINE_FIELD, "internal/device/provider.go")).toBe(true);
+  });
+
+  test("an in-progress flag that drops an event", () => {
+    expect(QUESTION.applies(GO_FLAG_DROPS_EVENT, "internal/device/provider.go")).toBe(true);
+  });
+
+  test("a value read before a lock and a delete on the receiver map after it", () => {
+    expect(QUESTION.applies(GO_STALE_READ_THEN_LOCK, "internal/devices/service.go")).toBe(true);
+  });
+
+  test("a channel send next to a map write, a select with a persisted record, a sleep then a file write", () => {
+    expect(QUESTION.applies(GO_CHANNEL_MAP_WRITE, "internal/registry.go")).toBe(true);
+    expect(QUESTION.applies(GO_SELECT_PERSIST, "internal/journal.go")).toBe(true);
+    expect(QUESTION.applies(GO_SLEEP_FILE_WRITE, "internal/flush.go")).toBe(true);
+  });
+
+  test("a lock section that calls a state-changing helper", () => {
+    const lines = [
+      "func (p *Provider) Boot(ctx context.Context, id string) {",
+      "\tboot := p.currentBoots(ctx)[id]",
+      "\tp.mu.Lock()",
+      "\tp.storeBootsLocked(map[string]string{id: boot})",
+      "\tp.mu.Unlock()",
+      "}",
+    ];
+    expect(QUESTION.applies(lines, "internal/provider.go")).toBe(true);
+  });
+
+  test("a receiver with a longer name is recognised from the added func line", () => {
+    const lines = [
+      "func (manager *Manager) mark(id string) {",
+      "\tmanager.mu.Lock()",
+      "\tmanager.active[id] = true",
+      "\tmanager.mu.Unlock()",
+      "}",
+    ];
+    expect(QUESTION.applies(lines, "internal/manager.go")).toBe(true);
+  });
+});
+
+describe("overlapping-calls: Go stays quiet without a suspension or a shared write", () => {
+  test("a goroutine that only touches locals", () => {
+    const lines = [
+      "func sum(xs []int) int {",
+      "\tvar total int",
+      "\tch := make(chan int)",
+      "\tgo func() { ch <- len(xs) }()",
+      "\ttotal = <-ch",
+      "\treturn total",
+      "}",
+    ];
+    expect(QUESTION.applies(lines, "internal/sum.go")).toBe(false);
+  });
+
+  test("a function that fills a struct it just declared, with a lock around a local", () => {
+    const lines = [
+      "func build(name string) *Config {",
+      "\tcfg := &Config{}",
+      "\tcfg.Name = name",
+      "\tcfg.Retries = 3",
+      "\tvar mu sync.Mutex",
+      "\tmu.Lock()",
+      "\tdefer mu.Unlock()",
+      "\treturn cfg",
+      "}",
+    ];
+    expect(QUESTION.applies(lines, "internal/config.go")).toBe(false);
+  });
+
+  test("a receiver write with no suspension point", () => {
+    const lines = ["func (s *Service) SetName(name string) {", "\ts.name = name", "\ts.names[name] = true", "}"];
+    expect(QUESTION.applies(lines, "internal/service.go")).toBe(false);
+  });
+
+  test("comparisons are not writes", () => {
+    const lines = ["\ttime.Sleep(d)", "\tif s.count >= 3 && s.state != idle && s.ready == true {", "\t\treturn", "\t}"];
+    expect(QUESTION.applies(lines, "internal/service.go")).toBe(false);
+  });
+
+  test("comments that mention the pattern", () => {
+    const lines = ["// go func() { s.mu.Lock(); s.m[k] = v }()", "// delete(s.m, k) after time.Sleep"];
+    expect(QUESTION.applies(lines, "internal/service.go")).toBe(false);
+  });
+
+  test("the same Go code in a test file or a generated file", () => {
+    expect(QUESTION.applies(GO_GOROUTINE_FIELD, "internal/device/provider_test.go")).toBe(false);
+    expect(QUESTION.applies(GO_GOROUTINE_FIELD, "internal/api/service.pb.go")).toBe(false);
+  });
+
+  test("the same Go code in a non-code file", () => {
+    expect(QUESTION.applies(GO_GOROUTINE_FIELD, "docs/concurrency.md")).toBe(false);
+  });
+});
+
+describe("overlapping-calls: TypeScript stays narrow", () => {
+  test("a React component that awaits fetch, retries and calls setState", () => {
+    const lines = [
+      "export function Files({ id }: Props) {",
+      "  const [files, setFiles] = useState<string[]>([]);",
+      "  const reload = useCallback(async () => {",
+      "    for (let attempt = 0; attempt < 3; attempt += 1) {",
+      "      const res = await fetch(`/api/files/${id}`);",
+      "      if (res.ok) {",
+      "        setFiles(await res.json());",
+      "        return;",
+      "      }",
+      "    }",
+      "  }, [id]);",
+      "  return <List items={files} onReload={reload} />;",
+      "}",
+    ];
+    expect(QUESTION.applies(lines, "src/components/Files.tsx")).toBe(false);
+  });
+
+  test("Go syntax in a TypeScript file does not count as a goroutine", () => {
+    const lines = ["ch <- v", "s.field = 2"];
+    // The same lines are a suspension plus a shared write for Go, so only the extension keeps the TS file quiet.
+    expect(QUESTION.applies(["func (s *T) run() {", ...lines, "}"], "src/x.go")).toBe(true);
+    expect(QUESTION.applies(["function run() {", ...lines, "}"], "src/x.ts")).toBe(false);
+  });
+});
+
+describe("overlapping-calls: Go parameters and read-only helpers", () => {
+  test("a short function parameter is a local, not a shared receiver", () => {
+    const lines = ["func fill(p *Config, ch chan int) {", "  ch <- 1", '  p.name = "x"', "}"];
+    expect(QUESTION.applies(lines, "pkg/fill.go")).toBe(false);
+  });
+
+  test("a closure parameter is a local", () => {
+    const lines = ["go func(p *Job) {", "  p.done = true", "}(job)"];
+    expect(QUESTION.applies(lines, "pkg/run.go")).toBe(false);
+  });
+
+  test("grouped parameters are all locals", () => {
+    const lines = ["func fill(a, b *Config) {", "  mu.Lock()", "  b.name = a.name", "}"];
+    expect(QUESTION.applies(lines, "pkg/fill.go")).toBe(false);
+  });
+
+  test("a method receiver stays shared even with other parameters", () => {
+    const lines = ["func (s *Svc) set(p *Job) {", "  mu.Lock()", "  s.job = p", "}"];
+    expect(QUESTION.applies(lines, "pkg/svc.go")).toBe(true);
+  });
+
+  test("a read-only ...Locked helper does not count as a write", () => {
+    const lines = ["  mu.Lock()", "  v := getLocked(key)", "  mu.Unlock()"];
+    expect(QUESTION.applies(lines, "pkg/svc.go")).toBe(false);
+    expect(QUESTION.applies(["  mu.Lock()", "  storeBootsLocked(key)", "  mu.Unlock()"], "pkg/svc.go")).toBe(true);
+  });
+});
+
+describe("overlapping-calls: Go skipped files", () => {
+  const lines = ["func (s *Svc) set() {", "  mu.Lock()", "  s.job = 1", "}"];
+  test("the same lines fire in a plain Go file", () => {
+    expect(QUESTION.applies(lines, "pkg/svc.go")).toBe(true);
+  });
+  test.each(["vendor/x/y.go", "pkg/vendor/y.go", "pkg/svc_gen.go", "pkg/svc_mock.go", "pkg/mock_svc.go", "pkg/svc.pb.go"])(
+    "%s is skipped",
+    (file) => expect(QUESTION.applies(lines, file)).toBe(false),
+  );
+  test("a Code generated header skips the file", () => {
+    expect(QUESTION.applies(["// Code generated by mockgen. DO NOT EDIT.", ...lines], "pkg/svc.go")).toBe(false);
+  });
+});
+
+describe("overlapping-calls: Go write paths", () => {
+  const fires = (write: string) =>
+    QUESTION.applies(["func (s *Svc) run() {", "  mu.Lock()", `  ${write}`, "  mu.Unlock()", "}"], "pkg/svc.go");
+  test.each([
+    "s.job = j",
+    "s.jobs[id] = j",
+    "s.total += n",
+    "delete(s.jobs, id)",
+    "s.cache.Delete(id)",
+    "sessions.Store(id, j)",
+    "s.byID.LoadOrStore(id, j)",
+    "s.v.Swap(j)",
+    "s.v.CompareAndSwap(a, b)",
+    "os.WriteFile(path, data, 0o600)",
+    "os.Rename(a, b)",
+    "os.Remove(path)",
+    "saveState(j)",
+    "persistJob(j)",
+    "s.storeBoot(j)",
+    "s.recordBoot(j)",
+    "s.forgetStopped(id)",
+    "s.out.WriteString(line)",
+  ])("%s is a shared write", (write) => expect(fires(write)).toBe(true));
+
+  test.each(["data := compute()", "v := getLocked(id)", "buf.WriteString(line)", "p.out.WriteString(line)"])(
+    "%s is not a shared write",
+    (write) => {
+      const lines = ["func (s *Svc) run(p *Out) {", "  mu.Lock()", "  buf := newBuf()", `  ${write}`, "  mu.Unlock()", "}"];
+      expect(QUESTION.applies(lines, "pkg/svc.go")).toBe(false);
+    },
+  );
+
+  test("a receiver writer counts, a local writer does not", () => {
+    expect(fires("s.WriteHeader(code)")).toBe(true);
+    expect(fires("buf.WriteString(line)")).toBe(false);
+  });
+});
+
 describe("overlapping-calls: stays quiet when there is no shared-state write", () => {
   test("a React component with await fetch and setState", () => {
     const component = [
@@ -269,6 +537,19 @@ describe("overlapping-calls: the question itself", () => {
     expect(QUESTION.text).not.toMatch(/^\s*#/m);
   });
 
+  test("text covers each concurrency shape the trigger now reaches", () => {
+    for (const phrase of [
+      "before a lock",
+      "separate critical",
+      "only its own entry",
+      "before any other await",
+      "moved on",
+      "losing the event",
+    ]) {
+      expect(QUESTION.text.replace(/\s+/g, " ")).toContain(phrase);
+    }
+  });
+
   test("applies is pure and fast on a large batch", () => {
     const big = Array.from({ length: 20000 }, (_, i) => `  const value${i} = compute(${i}, "some text to scan");`);
     const before = [...big];
@@ -276,5 +557,18 @@ describe("overlapping-calls: the question itself", () => {
     QUESTION.applies(big, "src/big.ts");
     expect(performance.now() - start).toBeLessThan(500);
     expect(big).toEqual(before);
+  });
+
+  test("applies stays fast on a large Go batch", () => {
+    const big = [
+      "func (s *T) run() {",
+      ...Array.from({ length: 20000 }, (_, i) => `  v${i} := compute(${i}, "some text to scan") // x := y`),
+      "  ch <- 1",
+      "  s.total = 1",
+      "}",
+    ];
+    const start = performance.now();
+    expect(QUESTION.applies(big, "src/big.go")).toBe(true);
+    expect(performance.now() - start).toBeLessThan(500);
   });
 });
