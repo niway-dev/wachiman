@@ -313,6 +313,13 @@ export function resolveMemorySettings(settings: RepoSettings | undefined): { set
   return { settings: merged, notices };
 }
 
+/**
+ * The one-line notice for a repository with no `.wachiman.yml` where the run read it (`where`: the base commit, the merge-base or HEAD). It goes to the job
+ * summary, the job log and the local command's stderr, never to the review comment, which a consumer's tooling parses.
+ */
+export const missingSettingsNotice = (where: string) =>
+  `No ${SETTINGS_PATH} at ${where}: path rules and opt-in review rules are off. See https://github.com/niway-dev/wachiman/blob/main/docs/configuration.md#the-settings-file-wachimanyml`;
+
 /** The warning for a broken file that a run ignores (it never blocks a review): what was wrong, and that defaults apply. */
 export const ignoredSettingsNote = (reason: string, where: string) =>
   `ignored ${SETTINGS_PATH} at ${where}: ${reason.trim().replace(/\.$/, "")}; using defaults`;

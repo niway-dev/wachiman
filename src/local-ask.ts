@@ -187,6 +187,7 @@ export async function runAsk(
       log: io.stderr,
       warn: io.stderr,
       refs: resolved.refs,
+      quietMissingSettings: true,
     });
     release = scope.release;
     const { input } = scope;

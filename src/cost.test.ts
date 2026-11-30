@@ -197,6 +197,14 @@ describe("the job summary", () => {
     expect(table).toContain("$0.75 together");
   });
 
+  test("settings notices are written under their own heading, with or without model calls", () => {
+    const written: string[] = [];
+    const append = (_p: string, t: string) => void written.push(t);
+    expect(writeStepSummary([], { GITHUB_STEP_SUMMARY: "/tmp/s" }, append, [], ["No .wachiman.yml at the base commit."])).toBe(true);
+    expect(written[0]).toBe("### Wachiman settings\n\n- No .wachiman.yml at the base commit.\n");
+    expect(writeStepSummary([], { GITHUB_STEP_SUMMARY: "/tmp/s" }, append, [], [])).toBe(false);
+  });
+
   test("renders nothing when no model was called", () => {
     expect(renderCostSummary([])).toBe("");
   });

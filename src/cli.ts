@@ -40,6 +40,7 @@
  */
 import { existsSync, readFileSync, statSync, writeSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { missingSettingsNotice, wantsRepoSettings } from "./repo-settings";
 import { writeStepSummary, type CallCost } from "./cost";
 import { loadConfig, UsageError } from "./config";
 import { runTelemetry } from "./telemetry/command";
@@ -58,6 +59,7 @@ import {
   isThreadQuestion,
   review,
   threadReplies,
+  settingsFileMissing,
   withBaseSettings,
   type Deps,
   type GhFn,
@@ -523,6 +525,7 @@ export async function main(argv: string[], env: Record<string, string | undefine
     // Where no workflow input or WACHIMAN_* set them, the model and the effort come from the base
     // commit's `.wachiman.yml` (never the head's, ADR 0049), so the estimate, the size gate and every
     // call agree. The adapters are rebuilt only when the file changed one of them.
+    let settingsMissing: boolean | undefined;
     let config = withBaseSettings(
       routed,
       defaultGh,
@@ -530,6 +533,7 @@ export async function main(argv: string[], env: Record<string, string | undefine
       pr,
       (line) => console.log(line),
       (line) => console.error(line),
+      () => void (settingsMissing = true),
     );
     if (config.model !== routed.model || config.effort !== routed.effort) {
       // Settings never change the verifier (own model, effort high), so only the main provider is rebuilt.
@@ -548,6 +552,14 @@ export async function main(argv: string[], env: Record<string, string | undefine
     }
     const costs: CallCost[] = [];
     const ledgerNotes: string[] = [];
+    // No `.wachiman.yml` at the base commit: say so in the log and the job summary, never in the review comment.
+    const settingsNotices: string[] = [];
+    // `withBaseSettings` already read the file unless model and effort were set explicitly; only then read it here.
+    if (effective === "review" && (settingsMissing ?? (!wantsRepoSettings(routed) && settingsFileMissing(defaultGh, repo, pr)))) {
+      const notice = missingSettingsNotice("the base commit");
+      settingsNotices.push(notice);
+      console.log(notice);
+    }
     const deps: Deps = {
       costs,
       ledgerNotes,
@@ -566,7 +578,7 @@ export async function main(argv: string[], env: Record<string, string | undefine
       else await comment(deps, repo, pr, request, env.WACHIMAN_COMMENT_AUTHOR || undefined, commentLine);
     } finally {
       // Also after a failed run: the calls it made were paid for.
-      writeStepSummary(costs, env, undefined, ledgerNotes);
+      writeStepSummary(costs, env, undefined, ledgerNotes, settingsNotices);
     }
     return 0;
   } catch (error) {

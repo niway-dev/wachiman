@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { UsageError } from "../config";
 import { MAX_INSTRUCTION_BYTES } from "../engine";
-import { POLICY_EDIT_RULE } from "../repo-settings";
+import { missingSettingsNotice, POLICY_EDIT_RULE } from "../repo-settings";
 import { spawnGit, type GitRunner } from "../evidence";
 import { validate } from "../../test/support/json-schema";
 import { A_HEAD, branchRepo, commit, emptyRepo, git, removeTempRepos } from "../../test/support/temp-repo";
@@ -18,6 +18,7 @@ import {
   localMemory,
   localMemorySource,
   localRepoSettings,
+  localReviewPolicy,
   removeSnapshot,
   resolveRefs,
   snapshotHead,
@@ -295,6 +296,41 @@ describe("localInstructions", () => {
     const dir = emptyRepo();
     const base = commit(dir, { "CLAUDE.md/inner.md": "not a file\n" }, "base");
     expect(localInstructions(dir, base, () => {}).files).toEqual([]);
+  });
+
+  test("a local review says when the base has no .wachiman.yml, and stays quiet for an empty or commented file", () => {
+    const dirOf = (files: Record<string, string>) => {
+      const dir = emptyRepo();
+      return { dir, base: commit(dir, files, "base") };
+    };
+    const run = (dir: string, sha: string) => {
+      const warned: string[] = [];
+      localReviewPolicy(dir, sha, "the merge-base", (l) => warned.push(l));
+      return warned;
+    };
+    const none = dirOf({ "a.txt": "x\n" });
+    expect(run(none.dir, none.base)).toEqual([missingSettingsNotice(`the merge-base ${none.base.slice(0, 7)}`)]);
+    // A command that is not a review (`wachiman ask`) asks for no notice.
+    const quiet: string[] = [];
+    localReviewPolicy(none.dir, none.base, "the merge-base", (l) => quiet.push(l), spawnGit, undefined, false);
+    expect(quiet).toEqual([]);
+    const empty = dirOf({ ".wachiman.yml": "" });
+    expect(run(empty.dir, empty.base)).toEqual([]);
+    const comments = dirOf({ ".wachiman.yml": "# nothing yet\n" });
+    expect(run(comments.dir, comments.base)).toEqual([]);
+    // A read that fails is not a missing file.
+    const failing: string[] = [];
+    localReviewPolicy(
+      none.dir,
+      none.base,
+      "the merge-base",
+      (l) => failing.push(l),
+      spawnGit,
+      () => {
+        throw new Error("ls-tree failed");
+      },
+    );
+    expect(failing).toEqual([]);
   });
 
   test("one listing of the tree serves every instruction file and the settings file, with the same answers", () => {

@@ -216,10 +216,13 @@ export function writeStepSummary(
   append: (path: string, text: string) => void = appendFileSync,
   /** What the spend ledger did or could not do in this run, one line each (`### Wachiman spend limit`). */
   ledgerNotes: string[] = [],
+  /** Plain notices for the reader of the job, one line each (`### Wachiman settings`). */
+  settingsNotices: string[] = [],
 ) {
   const path = env.GITHUB_STEP_SUMMARY;
   const notes = ledgerNotes.length === 0 ? "" : ["### Wachiman spend limit", "", ...ledgerNotes.map((n) => `- ${n}`)].join("\n");
-  const text = [renderCostSummary(calls), notes].filter(Boolean).join("\n\n");
+  const settings = settingsNotices.length === 0 ? "" : ["### Wachiman settings", "", ...settingsNotices.map((n) => `- ${n}`)].join("\n");
+  const text = [renderCostSummary(calls), notes, settings].filter(Boolean).join("\n\n");
   if (!path || !text) return false;
   try {
     append(path, `${text}\n`);

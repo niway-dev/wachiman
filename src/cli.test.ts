@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { chmodSync, existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { canAskOnTerminal, extractRepoDir, runResetConfidence } from "./cli";
@@ -117,11 +117,14 @@ describe("exit code 3: the spend ledger stopped the run", () => {
     script(
       "gh",
       [
+        `echo "$*" >> "${bin}/gh-calls"`,
         'case "$*" in',
         `  "pr view"*) printf '%s\\n' '{"headRefOid":"head1234567","title":"t","body":"b","author":{"login":"u"}}';;`,
         `  *pulls/1/files*) printf '%s\\n' '{"filename":"a.ts","additions":1,"deletions":0,"patch":"@@ -0,0 +1 @@\\n+x"}';;`,
         "  *pulls/1/reviews*|*pulls/1/comments*) ;;",
         // What the engine reads before it asks the ledger: the base commit and the repository's instructions (none: 404).
+        // `SETTINGS_FILE` set: the base commit has a `.wachiman.yml` with those contents; otherwise it has none.
+        `  *contents/.wachiman.yml*) [ -n "$SETTINGS_FILE" ] && printf '{"type":"file","encoding":"base64","content":"%s"}\\n' "$(printf '%s\\n' "$SETTINGS_FILE" | base64 | tr -d '\\n')" && exit 0; echo 'gh: Not Found (HTTP 404)' >&2; exit 1;;`,
         "  *contents*) echo 'gh: Not Found (HTTP 404)' >&2; exit 1;;",
         `  "api repos/o/r/pulls/1 "*) printf '%s\\n' bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb;;`,
         "  *) exit 1;;",
@@ -151,7 +154,12 @@ describe("exit code 3: the spend ledger stopped the run", () => {
       ACTIONS_ID_TOKEN_REQUEST_TOKEN: "bearer",
       ...extra,
     });
-    return { bin, env, modelCalled: () => existsSync(modelCalls) };
+    /** How many times the run asked GitHub for the base commit's `.wachiman.yml`. */
+    const settingsReads = () =>
+      (existsSync(join(bin, "gh-calls")) ? readFileSync(join(bin, "gh-calls"), "utf8") : "")
+        .split("\n")
+        .filter((l) => l.includes("contents/.wachiman.yml?ref=bbbb")).length;
+    return { bin, env, modelCalled: () => existsSync(modelCalls), settingsReads };
   }
 
   const LIMIT = JSON.stringify({ reason: "limit", accountSpentUsd: 6.12, accountLimitUsd: 6, day: "2026-11-06" });
@@ -250,6 +258,51 @@ describe("exit code 3: the spend ledger stopped the run", () => {
       expect(laptop.code).not.toBe(3);
       expect(laptop.stderr.match(/not a GitHub Actions run/g)).toHaveLength(1);
       expect(w.modelCalled()).toBe(true);
+    } finally {
+      rmSync(w.bin, { recursive: true, force: true });
+    }
+  });
+
+  test("the missing-settings notice: printed for a review only, from one read of the file, unless model and effort are explicit", () => {
+    const w = world();
+    const notice = "No .wachiman.yml at the base commit";
+    const summary = join(w.bin, "summary.md");
+    // A limit stop ends the run before any model call, after the notice is decided.
+    const limit = { LEDGER_STATUS: "402", LEDGER_BODY: LIMIT, GITHUB_STEP_SUMMARY: summary };
+    const summaryText = () => (existsSync(summary) ? readFileSync(summary, "utf8") : "");
+    const reset = () => {
+      rmSync(join(w.bin, "gh-calls"), { force: true });
+      rmSync(summary, { force: true });
+    };
+    try {
+      // Two reads are the review's own (the model and effort, then the review policy); the notice adds none by default.
+      const missing = run(["review", "1"], w.env(limit));
+      expect(missing.stdout).toContain(notice);
+      expect(summaryText()).toContain("### Wachiman settings");
+      expect(summaryText()).toContain(notice);
+      expect(w.settingsReads()).toBe(2);
+      // Model and effort explicit: the first read is skipped, so the notice reads once in its place: still two.
+      reset();
+      const explicit = run(["review", "1"], w.env({ ...limit, WACHIMAN_MODEL: "claude-opus-5-5", WACHIMAN_EFFORT: "high" }));
+      expect(explicit.stdout).toContain(notice);
+      expect(summaryText()).toContain(notice);
+      expect(w.settingsReads()).toBe(2);
+      // A file that exists, even with only comments, gets no notice.
+      reset();
+      const present = run(["review", "1"], w.env({ ...limit, SETTINGS_FILE: "# nothing yet" }));
+      expect(present.stdout).not.toContain(notice);
+      expect(summaryText()).not.toContain("### Wachiman settings");
+      reset();
+      const presentExplicit = run(
+        ["review", "1"],
+        w.env({ ...limit, SETTINGS_FILE: "# nothing yet", WACHIMAN_MODEL: "claude-opus-5-5", WACHIMAN_EFFORT: "high" }),
+      );
+      expect(presentExplicit.stdout).not.toContain(notice);
+      // Not a review (a comment request): no notice, whatever the file.
+      reset();
+      const asked = run(["comment", "1"], w.env({ ...limit, REQUEST: "why?" }));
+      expect(asked.stdout).not.toContain(notice);
+      expect(summaryText()).not.toContain("### Wachiman settings");
     } finally {
       rmSync(w.bin, { recursive: true, force: true });
     }

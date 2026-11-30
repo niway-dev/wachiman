@@ -1,11 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import { loadConfig, UsageError } from "./config";
-import { GhError, readBaseSettings, withBaseSettings, type GhFn } from "./engine";
+import { GhError, readBaseSettings, settingsFileMissing, withBaseSettings, type GhFn } from "./engine";
 import {
   applyRepoSettings,
   effectiveSettings,
   fileSettingsNote,
   matchPathRule,
+  missingSettingsNotice,
   parsePathRules,
   parseRepoSettings,
   resolveMemorySettings,
@@ -519,5 +520,57 @@ describe("the memory key", () => {
     expect(resolved.settings.maxLoadedLines).toBe(1000);
     expect(resolved.notices).toHaveLength(1);
     expect(resolved.notices[0]).toContain("above the limit");
+  });
+});
+
+describe("the notice for a repository with no .wachiman.yml", () => {
+  test("the file is missing only when the base has none; an empty file or one of comments is present", () => {
+    expect(settingsFileMissing(fakeGh({ head: "effort: max\n" }).gh, "o/r", 5)).toBe(true);
+    expect(settingsFileMissing(fakeGh({ base: "effort: low\n" }).gh, "o/r", 5)).toBe(false);
+    expect(settingsFileMissing(fakeGh({ base: "" }).gh, "o/r", 5)).toBe(false);
+    expect(settingsFileMissing(fakeGh({ base: "# nothing yet\n" }).gh, "o/r", 5)).toBe(false);
+  });
+
+  test("withBaseSettings reports a missing file without a second read, and not for an empty or commented one", () => {
+    const seen = (files: { base?: string }) => {
+      let missing = 0;
+      const { gh, calls } = fakeGh(files);
+      withBaseSettings(
+        loadConfig({}),
+        gh,
+        "o/r",
+        5,
+        () => {},
+        () => {},
+        () => void missing++,
+      );
+      return { missing, calls: calls() };
+    };
+    expect(seen({})).toEqual({ missing: 1, calls: 2 });
+    expect(seen({ base: "" }).missing).toBe(0);
+    expect(seen({ base: "# nothing yet\n" }).missing).toBe(0);
+    expect(seen({ base: "effort: low\n" }).missing).toBe(0);
+  });
+
+  test("a GitHub error is not a missing file: no notice, no failure", () => {
+    const gh: GhFn = () => {
+      throw new GhError("gh api failed: HTTP 502", 502, "Bad Gateway");
+    };
+    expect(settingsFileMissing(gh, "o/r", 5)).toBe(false);
+  });
+
+  test("the notice names the file, what is off and the reference page, on one line", () => {
+    const notice = missingSettingsNotice("the base commit");
+    expect(notice).toContain("No .wachiman.yml at the base commit");
+    expect(notice).toContain("docs/configuration.md#the-settings-file-wachimanyml");
+    expect(notice).not.toContain("\n");
+    // The wording follows where the file was read.
+    expect(missingSettingsNotice("the merge-base abc1234")).toContain("at the merge-base abc1234:");
+  });
+
+  test("the review comment never carries it: the engine and the formats do not reference it", async () => {
+    for (const file of ["./engine.ts", "./formats.ts"]) {
+      expect(await Bun.file(new URL(file, import.meta.url)).text()).not.toContain("missingSettingsNotice");
+    }
   });
 });
