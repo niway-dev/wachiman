@@ -293,6 +293,62 @@ real, CodeRabbit-only defects cite "Source: Learnings"; whether that is the same
 - One gap at a time, each with its own experiment, scored on held-out cases and repeated runs, with
   wrong alarms and cost reported.
 
+## Experiments in progress
+
+### Impact lookups (gap 1, first experiment)
+
+Built in the [impact lookups pull request](https://github.com/niway-dev/wachiman/pull/347), off by
+default (`WACHIMAN_IMPACT_LOOKUPS=1`). Three text searches with ripgrep, no parser: users of a changed
+definition; a changed type, the field that carries it and that field's readers; a new member of a
+literal list and the files that name its siblings.
+
+On the illustrative coupon change, where the evidence step returns nothing, the block names the three
+files that needed the new value (`checkout-errors.ts:8`, `api-contract/src/index.ts:120` and `:189`)
+and the readers of the field `couponRejection`. 4.7 KB, about 200 ms, no model.
+
+Known noise: a type name also matches prose (`Coupon` matched "Coupon code" in a page).
+
+Languages: tested on TypeScript, JavaScript and Go. Python and Rust have rules with no tests. Kotlin,
+Swift and Java lack the second and third lookup. A per-language rule table with one test per language
+is being built on the same branch; the block will say when a language has no rule.
+
+Not known yet: whether a review finds more with the block. Two checks are pending: how often the
+block names the decisive file on the catalogue's public cases (no model), and reviews from the
+branch's commit on five agent-orchestrator events, three runs each.
+
+### Situations of the same shape, and which lookup covers them
+
+| # | The change | What breaks, in a file the change does not touch | Covered |
+| --- | --- | --- | --- |
+| 1 | A new value in a list | Code that enumerates the old values | Yes, lookup 3 |
+| 2 | A new field in a type | Code that builds, copies or resets the type | Partly: readers of a carrying field, not builders |
+| 3 | A function returns something else | Its callers | Yes, lookup 1 |
+| 4 | New state is written | Code that should delete it | No |
+| 5 | One of two twin paths changes (create, update) | The twin | No. Proposed: files that changed together in git history |
+| 6 | A new configuration key | The other environments | No |
+
+### Batch size
+
+The 1,000 changed lines per part (`WACHIMAN_BATCH_LINES`) has no study behind it. Cost is not the
+limit: a 42,000-character diff is about 12,000 tokens, about $0.02 on Sonnet 5.5; a review costs
+$0.35 to $0.66 because of the turn loop that re-reads its context. Halving the parts would mean more
+calls, more related files split apart, and the $3 run budget reached sooner. Parts of 244 and 285
+lines still found 15 and 26 symbols, over the cap of 12. Decision: not changed now; to be tested
+alone, never together with another change.
+
+### The four changes from the spec, and how each is checked
+
+The owner's rule (2026-11-29): no change merges on "checks are green". Each one gets reviews run
+from its own commit on the events it targets, three runs, compared with the three v1.22.2 runs that
+exist, and the result is written in its pull request.
+
+| Change | State | Offline evidence | Check from its commit |
+| --- | --- | --- | --- |
+| [Closed contracts that name a loss become a question](https://github.com/niway-dev/wachiman/pull/345) | Open | 4 of 67 contracts flagged, the 3 targets among them | Running: 9055-r1, 8714-r1, 9086-r1 |
+| [Evidence ranking, repository helpers before library calls](https://github.com/niway-dev/wachiman/pull/342) | Open | On the demo shop with ripgrep: 36 names planned instead of 12, 5 left unsearched instead of 29, `getTime` and `randomUUID` gone; `priceCart` still not shown, the 6 KB slice is the limit | Queued: 8714-r1, 9055-r1, 9086-r1, 9095-r1 |
+| [The two-calls question on Go](https://github.com/niway-dev/wachiman/pull/344) | Open | The question fires on 4 Go events where it did not | Queued: 8720-r1, 9076-r1, 9076-r3, 9086-r1 |
+| [Four diff-shape questions](https://github.com/niway-dev/wachiman/pull/343) | Closed by the owner | Triggers fire; three earlier experiments showed questions do not move gaps 1 and 2 | None |
+
 ## What this means for the spec
 
 The spec studies the 47 defects only CodeRabbit raised on agent-orchestrator, and builds four
@@ -326,3 +382,6 @@ four diff-shape questions. Against this diagnosis:
   it, because changed definitions are never looked up.
 - **2026-11-29.** Saved the proposed prompt block, the one-hop and two-hop lookups, and how a pull
   request is split into parts with what each part carries.
+- **2026-11-29.** Impact lookups implemented (draft pull request 347, off by default). Recorded the
+  six situations, the batch-size answer, and the owner's rule that each change is checked by reviews
+  from its own commit. The four diff-shape questions were discarded and their pull request closed.
