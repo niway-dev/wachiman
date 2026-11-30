@@ -293,6 +293,21 @@ real, CodeRabbit-only defects cite "Source: Learnings"; whether that is the same
 - One gap at a time, each with its own experiment, scored on held-out cases and repeated runs, with
   wrong alarms and cost reported.
 
+### Mistakes already made, and the check that prevents each
+
+Each row is a mistake an experiment on this set has made. Read this table and "Settled, do not rerun"
+before starting the next experiment, and add a row when a new mistake is found.
+
+| Mistake | What it cost | Check |
+| --- | --- | --- |
+| Started an experiment without reading this document | 2026-11-30: consumer evidence was built a second time and run 36 times, repeating the impact lookups verdict | Read "Settled, do not rerun" and the log first; search open pull requests and branches for the idea |
+| Scored retrieval by a file name appearing in the block | "4 of 13 targets reached" was 0 of 4 once the decisive lines were checked | Score retrieval by the decisive lines, read from the block that was actually sent |
+| Said the engine misses a defect without running it | On the coupon example, the claimed miss was found by the model's own search | Run the engine before stating a miss |
+| Read held-out cases during analysis | 8832-r1-i05 and 9055-r2-i02 entered a target list; 8832-r1-i05's text shaped a hypothesis | Remove the held-out list from any target list before reading the cases |
+| Read a difference between two runs per arm as a change | Nothing yet; it was caught before a claim | Report run-to-run spread; three runs per version (spec decision 4) |
+| Built an answer key without checking each comment loaded | 9086-r1-i02 was a 404 page, so four verdicts were not judgments | Check every key item has its text before judging |
+| Trusted a capability claim in an issue | The [issue on readers of extended types](https://github.com/niway-dev/wachiman/issues/314) speaks of an existing tree-sitter layer; there is none (open decision 1) | Check a capability claim against `src/` |
+
 ## Experiments in progress
 
 ### Impact lookups (gap 1, first experiment)
@@ -523,6 +538,7 @@ CodeRabbit raised that an independent read rated merge-blocking or fix-soon; hel
 | v1 lenses at effort medium (`exp/lens-cheap`) | 4 important held-out; lenses close in 2 to 4 turns | 2.1 times | No |
 | v1 lenses on Haiku 5.5 (`exp/lens-cheap`) | 6, 6 per run, but union 7 against 6 for the baseline: re-finds what the normal call finds | 1.4 times | No |
 | GPT-6.1 Sol as the whole engine (`exp/codex-local`) | 4 of 14 reviews finished before the account's usage limit; missed the 8714 redirect blocker | About 3 times | Unfinished |
+| Consumers of changed names in the prompt, scoped by imports, plus sibling places (local branch `feat/impact-evidence`, never published) | Targets 5 of 26 against 7 of 26, two runs per arm, blind judges; the block held the decisive fact in 0 of 4 checked cases ([data](https://github.com/niway-dev/wachiman-benchmarks/pull/58)) | 0.93 times | No |
 | Lens v1 (`exp/lens-hunters`): three Sonnet lenses | 7, 8 important held-out against 4, 6, 4; union 10 against 6 | 2.8 times | **The one that works** |
 
 ### What lens v1 would cost on real pull requests (2026-11-30, estimate)
@@ -684,3 +700,4 @@ four diff-shape questions. Against this diagnosis:
 - 2026-11-30: v2 lenses: target set 15/21, held-out 10/20 (v1 9/20, baseline 5 to 6 per run); union of the two lens runs on the held-out set 14/20 against 8/20 for three baseline runs.
 - 2026-11-30: independent second review (GPT-6.1 Sol, high effort): v1's credit for ao-9086-C4 was wrong (different transition), so v1 on the target set is 11/21; ao-9086-C4 was caught once by a 150-line-batch run. The lens lift tracks the rise in finding count (31 against 19 per run on the held-out set), so catches per finding barely improve and cost per catch roughly doubles. On 9076-r3 the main call cited the decisive lines and still closed the case: a reasoning failure, not missing context. Proposed next: an engine pre-pass that inventories shared state (readers, writers, deleters, locks, awaits, defers) and assigns one investigation per connected state, checked first on 9076-r3-i02 and ao-9055-C4.
 - 2026-11-30: fixer-view audit of 280 findings and the state-pass kill test, both by GPT-6.1 Sol: lens calls add no merge-blocking finding on unseen changes; the state pass missed both defects it was built for. Both added to "Settled, do not rerun".
+- 2026-11-30: paid A/B of consumer evidence (consumers of changed names scoped by imports, plus sibling places; local branch, never published) on nine events, two runs per arm, blind judges: targets 5/26 against 7/26 at 0.93 times the cost; the block held the decisive fact in 0 of 4 checked cases. Same verdict as the impact lookups, now with paid runs ([data](https://github.com/niway-dev/wachiman-benchmarks/pull/58)). Section "Mistakes already made" added.
