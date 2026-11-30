@@ -142,6 +142,34 @@ Limits of this measurement:
 - One small TypeScript project. It shows the caps bite even there; it is not a rate for all
   repositories.
 
+### A change the pack says nothing about (2026-11-29, illustrative change, real engine output)
+
+The pack answers "who else calls what this change calls". It never answers "who uses what this
+change changed": `planEvidence` takes only call-like names from added lines and drops every name the
+added lines define.
+
+An illustrative change to the demo shop, not a real pull request: a fifth coupon rejection reason,
+`"below_minimum"`, added to the `CouponRejection` type and to `validateCoupon` in
+`packages/domain/src/coupon.ts`, with the subtotal passed in from `pricing.ts` (18 added lines, 2
+files). Two files it does not touch list the reasons by hand:
+
+- `packages/api-contract/src/index.ts:120` and `:189`:
+  `z.enum(["not_found", "expired", "exhausted", "already_applied"])`, the output schema of the quote
+  and the data of the checkout error.
+- `apps/shop-web/src/lib/checkout-errors.ts:7-12`: the message for each reason.
+
+Run through the engine's evidence step: **0 symbols planned, an empty slice, status `complete`**.
+The added lines contain no call the step recognises, and the changed type is a definition, so it
+is dropped. Whether the quote then fails output validation at run time was not run; the type
+checker may also catch part of it, and the reviewer does not run the type checker.
+
+Two lookups would have named both files, and neither needs a parser:
+
+- **Look up what the change defines or modifies**, not only what it calls: readers of
+  `CouponRejection` and of the `couponRejection` field.
+- **For a new member of a union, enum or literal list, search where its siblings appear.** A text
+  search for `already_applied` returns exactly the two files above.
+
 ### The "truncated in 23 of 24 runs" figure
 
 It comes from
@@ -160,6 +188,8 @@ range from 5 to 72, so up to 60 symbols in one run were never searched. The same
 
 Cheap, and it does not need a new dependency. To be tried one change at a time:
 
+- Look up what the change defines or modifies, and the siblings of a new union or enum member
+  (see the illustrative change above). Today a change with no recognised call gets an empty pack.
 - Rank symbols by how informative they are: defined in the repository, rare, not on a stop list,
   domain names before generic method names. The spec's evidence-ranking unit does this for Go; the
   measurement shows the same problem on TypeScript.
@@ -244,3 +274,5 @@ four diff-shape questions. Against this diagnosis:
 
 - **2026-11-29.** Document created from the conversation's diagnosis. Added the evidence-pack
   measurement on wachiman-demo-shop and the recount of the "23 of 24" figure. No experiment run yet.
+- **2026-11-29.** Added the illustrative coupon-reason change: the evidence step returns nothing for
+  it, because changed definitions are never looked up.
