@@ -213,6 +213,32 @@ leaves out documents and the batch's own files, and names what a cap cut. It is 
 to open, not a verdict: a match can be a different thing with the same name. See
 [configuration.md](configuration.md).
 
+The rules for each language live in one table, `src/impact-languages.ts`, and each language has
+tests. A lookup the table has no rule for is not guessed: when a changed file of that language is in
+the batch, the block ends with a sentence such as `No list lookup for Kotlin files (src/A.kt).`
+
+| Language (extensions) | Definitions | Carrying fields | Literal lists |
+| --- | --- | --- | --- |
+| TypeScript and JavaScript (`ts`, `tsx`, `js`, `jsx`, `mjs`, `cjs`, `vue`, `svelte`) | yes | yes | yes |
+| Go (`go`) | yes | yes | yes |
+| Python (`py`) | yes | yes | yes |
+| Rust (`rs`) | yes | yes | yes |
+| Kotlin (`kt`) | yes | yes | yes |
+| Swift (`swift`) | yes | yes | yes |
+| Java (`java`) | yes | yes | yes |
+
+What "yes" covers: a definition is a function, type or constant, found on an added line or in the
+hunk header, and a name that is private (`_name`, `private`, `internal`, `fileprivate`, no `pub`,
+no capital in Go) is kept only when another file names it. A field is a line that declares a
+member of the changed type, plain, optional or in a list (`name: Type`, `pub name: Type`,
+`val name: Type?`, `let name: [Type]`, `private Type name;`), including constructor and record
+components in Kotlin and Java. A list is a union, a literal array, a map's keys, a const block,
+a Python `Enum` or `Literal`, or the bare-identifier entries of a Rust, Kotlin, Swift or Java
+enum; those entries are matched in other files only in a list-like position (`Enum::Name`,
+`Enum.NAME`, `case NAME`, `case .name`, `NAME ->`), never as a bare word. Not covered inside a
+"yes": Java readers that go through a getter (`getTotal()`), an enum entry with a body, and a
+field or entry in a single-line declaration other than constructor, record and `case a, b` lists.
+
 ## Coverage: what "reviewed" means
 
 The first line of the review says whether everything was covered:

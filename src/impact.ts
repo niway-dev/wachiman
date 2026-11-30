@@ -26,11 +26,15 @@ import {
   gitSymbolSearch,
   isCommentLine,
   isSourceFile,
-  isTestFile,
+  isTestFile as isTestByName,
   type EvidenceIo,
   type Match,
   type SymbolSearch,
 } from "./evidence";
+import { L, languageOf, unsupportedOf, unsupportedSentences, type Language, type ListRules, type Unsupported } from "./impact-languages";
+
+/** `isTestFile` plus the test-file pattern of the file's language (`Tests.swift`, `src/test/`). */
+const isTestFile = (path: string) => isTestByName(path) || (languageOf(path)?.testFile?.test(path) ?? false);
 
 /** Caps, in one place so docs and tests can name them. */
 export const IMPACT_CAPS = {
@@ -114,21 +118,52 @@ const addedOf = (hunks: Hunk[]) => hunks.flatMap((h) => h.lines.filter((l) => l.
 // Names a change defines or modifies
 // ---------------------------------------------------------------------------------------------
 
-const TYPE_KEYWORDS = /^(?:class|interface|type|enum|struct)$/;
-
 /** The declaration a hunk header names: `export function priceCart(`, `func (r *Repo) Load(`, `type Money struct {`. */
-function declarationOf(text: string): { name: string; typeLike: boolean } | undefined {
-  const go = text.match(new RegExp(`\\bfunc\\s*\\([^)]*\\)\\s*(${IDENT})\\s*\\(`));
-  if (go) return { name: go[1], typeLike: false };
-  const keyword = text.match(new RegExp(`\\b(function\\*?|class|interface|type|enum|def|fn|func|struct|trait)\\s+(${IDENT})`));
-  if (keyword) return { name: keyword[2], typeLike: TYPE_KEYWORDS.test(keyword[1]) };
-  const variable = text.match(new RegExp(`\\b(?:const|let|var|val)\\s+(${IDENT})`));
-  if (variable) return { name: variable[1], typeLike: false };
-  const method = text.match(
-    new RegExp(`^\\s*(?:(?:public|private|protected|static|async|override|readonly|get|set|export|default)\\s+)*\\*?\\s*(${IDENT})\\s*(?:<[^>()]*>)?\\(`),
-  );
+function declarationOf(text: string, lang: Language): { name: string; typeLike: boolean } | undefined {
+  const rules = lang.declarations;
+  if (rules.receiverMethod) {
+    const receiver = text.match(rules.receiverMethod);
+    if (receiver) return { name: receiver[1], typeLike: false };
+  }
+  const keyword = text.match(new RegExp(`\\b(${rules.keywords})\\s+(${IDENT})`));
+  if (keyword) return { name: keyword[2], typeLike: new RegExp(`^(?:${rules.typeKeywords})$`).test(keyword[1]) };
+  if (rules.variables) {
+    const variable = text.match(new RegExp(`\\b(?:${rules.variables})\\s+(${IDENT})`));
+    if (variable) return { name: variable[1], typeLike: false };
+  }
+  for (const extra of rules.extra) {
+    const m = text.match(extra.re);
+    if (m) return { name: m[1], typeLike: extra.typeLike };
+  }
+  const method = rules.method && text.match(rules.method);
   if (method && !KEYWORDS.has(method[1])) return { name: method[1], typeLike: false };
   return undefined;
+}
+
+/** The names the added lines define: what `evidence.ts` reads, plus the declarations the language adds, and whether each is a type. */
+function definedIn(added: string[], lang: Language): Map<string, boolean> {
+  const names = new Map<string, boolean>();
+  const joined = added.join("\n");
+  for (const name of definedSymbols(added)) {
+    names.set(name, new RegExp(`\\b(?:${lang.declarations.typeKeywords}|struct)\\s+${escapeRe(name)}\\b`).test(joined));
+  }
+  const rules = lang.declarations;
+  const keyword = new RegExp(`\\b(${rules.keywords})\\s+(${IDENT})`, "g");
+  const typeKeyword = new RegExp(`^(?:${rules.typeKeywords})$`);
+  const variable = rules.variables ? new RegExp(`\\b(?:${rules.variables})\\s+(${IDENT})`, "g") : undefined;
+  for (const raw of added) {
+    if (isCommentLine(raw)) continue;
+    const line = raw.replace(STRING, '""');
+    const note = (name: string, typeLike: boolean) => names.set(name, (names.get(name) ?? false) || typeLike);
+    // The keywords of this language, which `definedSymbols` knows only in part (`protocol`, `record`, `object`).
+    for (const m of line.matchAll(keyword)) note(m[2], typeKeyword.test(m[1]));
+    if (variable) for (const m of line.matchAll(variable)) note(m[1], false);
+    for (const extra of rules.extra) {
+      const m = line.match(extra.re);
+      if (m) note(m[1], extra.typeLike);
+    }
+  }
+  return names;
 }
 
 const STRING = /"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'/g;
@@ -155,22 +190,6 @@ function localNamesOf(lines: string[]): Set<string> {
   return locals;
 }
 
-/** Whether `name`, defined in `file`, can be reached from another file: an `export`, a Go capital, a Python top-level name, a Rust `pub`. */
-function isExported(name: string, file: string, text: string[]): boolean {
-  const n = escapeRe(name);
-  if (/\.go$/.test(file)) {
-    return /^[A-Z]/.test(name) && text.some((l) => new RegExp(`^\\s*(?:(?:func\\s+(?:\\([^)]*\\)\\s*)?|type\\s+|var\\s+|const\\s+)${n}\\b|${n}\\b)`).test(l));
-  }
-  if (/\.py$/.test(file)) return !name.startsWith("_") && text.some((l) => new RegExp(`^(?:async\\s+)?(?:def|class)\\s+${n}\\b|^${n}\\s*[=:]`).test(l));
-  const res = [
-    new RegExp(`^\\s*export\\s+(?:declare\\s+)?(?:default\\s+)?(?:abstract\\s+)?(?:async\\s+)?(?:function\\*?|class|interface|type|enum|const|let|var|namespace)\\s+${n}\\b`),
-    new RegExp(`^\\s*export\\s*\\{[^}]*\\b${n}\\b`),
-    new RegExp(`^\\s*export\\s+default\\s+${n}\\b`),
-    new RegExp(`^\\s*pub(?:\\([^)]*\\))?\\s+(?:async\\s+)?(?:unsafe\\s+)?(?:fn|struct|enum|trait|type|const|static)\\s+${n}\\b`),
-  ];
-  return text.some((l) => res.some((re) => re.test(l)));
-}
-
 interface Candidate {
   name: string;
   /** The batch file that defines or modifies it. */
@@ -195,12 +214,14 @@ interface FileHunks {
 function candidatesOf(files: FileHunks[], headOf: (path: string) => string[] | null, plan = false): Candidate[] {
   const found = new Map<string, Candidate>();
   for (const { file, hunks } of files) {
+    const lang = languageOf(file);
+    if (!lang) continue;
     const added = addedOf(hunks);
     const locals = localNamesOf(added);
     const head = headOf(file) ?? added;
     const note = (name: string, typeLike: boolean, fromHeader: boolean) => {
       if (name.length < 3 || KEYWORDS.has(name)) return;
-      const exported = plan ? false : isExported(name, file, head);
+      const exported = plan ? false : lang.exported(name, head);
       if (!exported && !fromHeader && locals.has(name)) return;
       if (!exported && GENERIC_FIELDS.has(name)) return;
       const known = found.get(name);
@@ -214,13 +235,10 @@ function candidatesOf(files: FileHunks[], headOf: (path: string) => string[] | n
     const headerNames = new Map<string, boolean>();
     for (const hunk of hunks) {
       if (!hunk.lines.some((l) => l.kind !== " ")) continue;
-      const decl = declarationOf(hunk.context);
+      const decl = declarationOf(hunk.context, lang);
       if (decl) headerNames.set(decl.name, decl.typeLike);
     }
-    for (const name of definedSymbols(added)) {
-      const typeLike = new RegExp(`\\b(?:type|interface|enum|class|struct)\\s+${escapeRe(name)}\\b`).test(added.join("\n"));
-      note(name, typeLike, false);
-    }
+    for (const [name, typeLike] of definedIn(added, lang)) note(name, typeLike, false);
     for (const [name, typeLike] of headerNames) note(name, typeLike, true);
   }
   return [...found.values()].sort((a, b) => Number(b.exported) - Number(a.exported));
@@ -242,16 +260,12 @@ export function planImpactNames(files: ImpactFileInput[]): string[] {
 // Carrying fields
 // ---------------------------------------------------------------------------------------------
 
-/** A line that declares a field of `type`: `couponRejection?: CouponRejection | null`, `readonly items: Money[]`, or in Go `Total Money`. */
-function fieldDeclaration(type: string, file: string): RegExp {
-  const t = escapeRe(type);
-  if (/\.go$/.test(file)) {
-    return new RegExp(`^\\s*(${IDENT})\\s+(?:\\*|\\[\\]\\*?|\\*\\[\\])?(?:\\w+\\.)?${t}\\b(?:\\s+\`[^\`]*\`)?\\s*(?://.*)?$`);
-  }
-  return new RegExp(
-    `^\\s*(?:(?:public|private|protected|readonly|static|declare|pub(?:\\([^)]*\\))?)\\s+)*(${IDENT})[?!]?\\s*:\\s*(?:(?:null|undefined)\\s*\\|\\s*)?(?:readonly\\s+)?(?:Array<|ReadonlyArray<|Optional\\[|List\\[|\\[)?${t}\\b`,
-  );
-}
+/** A line that declares a field of `type`: `couponRejection?: CouponRejection | null`, `readonly items: Money[]`, or in Go `Total Money`; `undefined` when the file's language has no rule. */
+const fieldDeclaration = (type: string, file: string): RegExp | undefined => languageOf(file)?.field?.(type);
+
+/** The names of the fields a line declares: the first group of the pattern that matched. */
+const fieldNamesIn = (pattern: RegExp, text: string): string[] =>
+  [...text.matchAll(new RegExp(pattern.source, "g"))].map((m) => m.slice(1).find((g) => g !== undefined)).filter((g): g is string => g !== undefined);
 
 const NOT_FIELD_NAMES = new Set(["type", "var", "const", "func", "return", "let", "case", "default", "export"]);
 
@@ -259,8 +273,6 @@ const NOT_FIELD_NAMES = new Set(["type", "var", "const", "func", "return", "let"
 // Literal lists
 // ---------------------------------------------------------------------------------------------
 
-/** Stands for a string literal in a line's shape, so that a pattern never reads the literal's text. */
-const L = "\u0001";
 const LIT = /"([^"\\\n]*)"|'([^'\\\n]*)'|`([^`\\\n$]*)`/g;
 
 function tokenize(text: string): { shape: string; lits: string[] } {
@@ -275,29 +287,29 @@ function tokenize(text: string): { shape: string; lits: string[] } {
 const MEMBER_LINE = new RegExp(`^\\|?\\s*${L}(?:\\s*\\|\\s*${L})*\\s*[|;,]?$`);
 const ENUM_LINE = new RegExp(`^(${IDENT})(?:\\s+[A-Za-z_$][\\w$.]*)?\\s*=\\s*${L}\\s*[,;]?$`);
 const KEY_LINE = new RegExp(`^(?:${L}|[A-Za-z][A-Za-z0-9]*[_-][\\w-]*|[A-Z][A-Z0-9_]+)\\s*:\\s*\\S`);
-const INLINE_LISTS = [new RegExp(`${L}(?:\\s*\\|\\s*${L})+`), new RegExp(`\\[\\s*${L}(?:\\s*,\\s*${L})+\\s*,?\\s*\\]`)];
+const QUOTED_KEY_LINE = new RegExp(`^${L}\\s*:\\s*\\S`);
 
 type Family = "lit" | "enum" | "key";
 
-/** What kind of list member a whole line is, or `undefined`. */
-function familyOf(raw: string): Family | undefined {
+/** What kind of list member a whole line is in this language, or `undefined`. */
+function familyOf(raw: string, rules: ListRules): Family | undefined {
   const { shape } = tokenize(raw);
-  if (MEMBER_LINE.test(shape)) return "lit";
+  if (rules.literalLines && MEMBER_LINE.test(shape)) return "lit";
   const enumLine = shape.match(ENUM_LINE);
   // An enum or const-block member is indented; `const x = "a"` is a variable, not a member.
-  if (enumLine && /^\s/.test(raw) && !KEYWORDS.has(enumLine[1])) return "enum";
-  if (KEY_LINE.test(shape)) return "key";
+  if (rules.valueLines && enumLine && /^\s/.test(raw) && !KEYWORDS.has(enumLine[1])) return "enum";
+  if (rules.keyLines && (rules.keyLines === "any" ? KEY_LINE : QUOTED_KEY_LINE).test(shape)) return "key";
   return undefined;
 }
 
 /** The string literals a line contributes to a list. */
-function literalsOf(raw: string): string[] {
-  const family = familyOf(raw);
+function literalsOf(raw: string, rules: ListRules): string[] {
+  const family = familyOf(raw, rules);
   const { shape, lits } = tokenize(raw);
   if (family === "lit") return lits;
   if (family === "enum") return lits.slice(-1);
   if (family === "key") return [raw.trim().startsWith('"') || raw.trim().startsWith("'") ? lits[0] : (raw.trim().match(/^[A-Za-z_$][\w$-]*/)?.[0] ?? "")];
-  for (const re of INLINE_LISTS) {
+  for (const re of rules.inline) {
     const m = shape.match(re);
     if (!m || m.index === undefined) continue;
     const before = shape.slice(0, m.index).split(L).length - 1;
@@ -309,17 +321,17 @@ function literalsOf(raw: string): string[] {
 /** What a list is called, read from its opening line or the line itself: `export type X =`, `enum X {`, `key: z.enum([`. */
 function listNameOf(text: string | undefined): string | undefined {
   if (!text) return undefined;
-  const decl = text.match(new RegExp(`\\b(?:type|enum|interface|class)\\s+(${IDENT})`)) ?? text.match(new RegExp(`\\b(?:const|let|var)\\s+(${IDENT})`));
+  const decl = text.match(new RegExp(`\\b(?:type|enum|interface|class)\\s+(${IDENT})`)) ?? text.match(new RegExp(`\\b(?:const|let|var|val)\\s+(${IDENT})`));
   if (decl) return decl[1];
   return text.match(new RegExp(`(${IDENT})\\s*[:=]`))?.[1];
 }
 
 /** The literals of a run of lines, and the ones an added line brings that no removed line had. */
-function runLiterals(lines: string[], start: number, end: number, added: (j: number) => boolean, removed: Set<string>) {
+function runLiterals(lines: string[], start: number, end: number, added: (j: number) => boolean, removed: Set<string>, rules: ListRules) {
   const all: string[] = [];
   const fresh: string[] = [];
   for (let j = start; j <= end; j++) {
-    for (const lit of literalsOf(lines[j]).filter((l) => l !== "")) {
+    for (const lit of literalsOf(lines[j], rules).filter((l) => l !== "")) {
       if (!all.includes(lit)) all.push(lit);
       if (added(j) && !removed.has(lit) && !fresh.includes(lit)) fresh.push(lit);
     }
@@ -332,17 +344,68 @@ interface ListChange {
   name: string;
   members: string[];
   siblings: string[];
+  /** A line of another file that names a sibling the way the list's language writes it; the default reads a string literal or a key. */
+  use?: (sibling: string) => RegExp;
+}
+
+/** The siblings used to recognise a list elsewhere: the longest ones that are not new. */
+const siblingsOf = (all: string[], fresh: string[]) =>
+  all
+    .filter((lit) => !fresh.includes(lit) && lit.length >= MIN_SIBLING_CHARS)
+    .sort((a, b) => b.length - a.length)
+    .slice(0, MAX_SIBLINGS);
+
+/**
+ * The enum an added bare-identifier member belongs to: the run of member lines around `at`, which must
+ * sit right under the line that opens an enum (attributes, annotations, comments and blank lines are skipped).
+ */
+function enumRunAt(lines: string[], at: number, body: NonNullable<ListRules["enumBody"]>) {
+  if (!body.members(lines[at])) return undefined;
+  let start = at;
+  let end = at;
+  let j = at - 1;
+  while (j >= 0) {
+    if (body.members(lines[j])) start = j;
+    else if (!body.skip.test(lines[j])) break;
+    j--;
+  }
+  j = at + 1;
+  while (j < lines.length) {
+    if (body.members(lines[j])) end = j;
+    else if (!body.skip.test(lines[j])) break;
+    j++;
+  }
+  let o = start - 1;
+  while (o >= 0 && body.skip.test(lines[o])) o--;
+  const owner = o >= 0 ? lines[o].match(body.opener)?.[1] : undefined;
+  return owner ? { start, end, owner } : undefined;
+}
+
+/** The bare-identifier members of an enum run, and the ones an added line brings that no removed line had. */
+function enumMembers(lines: string[], start: number, end: number, added: (j: number) => boolean, removed: Set<string>, body: NonNullable<ListRules["enumBody"]>) {
+  const all: string[] = [];
+  const fresh: string[] = [];
+  const names = lines.slice(start, end + 1).map((line, i) => ({ line: start + i, names: body.members(line) ?? [] }));
+  for (const { line, names: found } of names) {
+    for (const name of found.filter((n) => !all.includes(n))) all.push(name);
+    if (added(line)) fresh.push(...found.filter((n) => !removed.has(n) && !fresh.includes(n)));
+  }
+  return { all, fresh };
 }
 
 /** The members the hunks of a file add to literal lists, each with its siblings. */
 function listChangesOf(file: string, hunks: Hunk[], head: string[] | null): ListChange[] {
+  const rules = languageOf(file)?.lists;
+  if (!rules) return [];
   const changes = new Map<string, ListChange>();
   for (const hunk of hunks) {
-    const removed = new Set(hunk.lines.filter((l) => l.kind === "-").flatMap((l) => literalsOf(l.text)));
+    const removed = new Set(hunk.lines.filter((l) => l.kind === "-").flatMap((l) => literalsOf(l.text, rules)));
+    const removedNames = new Set(hunk.lines.filter((l) => l.kind === "-").flatMap((l) => rules.enumBody?.members(l.text) ?? []));
     const view = hunk.lines.filter((l) => l.kind !== "-");
     const hunkText = view.map((l) => l.text);
     const addedNos = new Set(view.filter((v) => v.kind === "+").map((v) => v.line));
     const runs = new Map<string, { lines: string[]; start: number; end: number; inline: boolean; added: (j: number) => boolean }>();
+    const enums = new Map<string, { lines: string[]; start: number; end: number; owner: string; added: (j: number) => boolean }>();
     view.forEach((l, vi) => {
       if (l.kind !== "+") return;
       // The head file gives the whole list; the hunk alone gives what its context lines reach.
@@ -350,29 +413,38 @@ function listChangesOf(file: string, hunks: Hunk[], head: string[] | null): List
       const lines = fromHead ? head : hunkText;
       const at = fromHead ? l.line! - 1 : vi;
       const addedAt = fromHead ? (j: number) => addedNos.has(j + 1) : (j: number) => view[j]?.kind === "+";
-      const family = familyOf(lines[at]);
+      if (rules.enumBody) {
+        const run = enumRunAt(lines, at, rules.enumBody);
+        if (run) {
+          enums.set(`${fromHead}:${run.start}:${run.end}`, { lines, ...run, added: addedAt });
+          return;
+        }
+      }
+      const family = familyOf(lines[at], rules);
       let start = at;
       let end = at;
       if (family) {
-        while (start > 0 && familyOf(lines[start - 1]) === family) start--;
-        while (end < lines.length - 1 && familyOf(lines[end + 1]) === family) end++;
-      } else if (literalsOf(lines[at]).length < 2) return;
+        while (start > 0 && familyOf(lines[start - 1], rules) === family) start--;
+        while (end < lines.length - 1 && familyOf(lines[end + 1], rules) === family) end++;
+      } else if (literalsOf(lines[at], rules).length < 2) return;
       runs.set(`${fromHead}:${start}:${end}`, { lines, start, end, inline: !family, added: addedAt });
     });
-    for (const { lines, start, end, inline, added } of runs.values()) {
-      const { all, fresh } = runLiterals(lines, start, end, added, removed);
-      if (fresh.length === 0) continue;
-      const siblings = all
-        .filter((lit) => !fresh.includes(lit) && lit.length >= MIN_SIBLING_CHARS)
-        .sort((a, b) => b.length - a.length)
-        .slice(0, MAX_SIBLINGS);
-      if (siblings.length < MIN_SIBLINGS) continue;
-      // A list written on one line names itself; a list on several lines is named by the line that opens it.
-      const name = listNameOf(inline ? lines[start] : lines[start - 1]) ?? "a list";
+    const keep = (name: string, members: string[], siblings: string[], use?: ListChange["use"]) => {
+      if (siblings.length < MIN_SIBLINGS) return;
       const key = `${name}\u0000${siblings.join("\u0000")}`;
       const known = changes.get(key);
-      if (known) known.members.push(...fresh.filter((m) => !known.members.includes(m)));
-      else changes.set(key, { file, name, members: fresh, siblings });
+      if (known) known.members.push(...members.filter((m) => !known.members.includes(m)));
+      else changes.set(key, { file, name, members, siblings, use });
+    };
+    for (const { lines, start, end, inline, added } of runs.values()) {
+      const { all, fresh } = runLiterals(lines, start, end, added, removed, rules);
+      if (fresh.length === 0) continue;
+      // A list written on one line names itself; a list on several lines is named by the line that opens it.
+      keep(listNameOf(inline ? lines[start] : lines[start - 1]) ?? "a list", fresh, siblingsOf(all, fresh));
+    }
+    for (const { lines, start, end, owner, added } of enums.values()) {
+      const { all, fresh } = enumMembers(lines, start, end, added, removedNames, rules.enumBody!);
+      if (fresh.length > 0) keep(owner, fresh, siblingsOf(all, fresh), (sibling) => rules.enumBody!.use(sibling, owner));
     }
   }
   return [...changes.values()];
@@ -417,6 +489,8 @@ export interface ImpactDoc {
   groups: ImpactGroup[];
   /** Field names not searched because they are too generic. */
   skippedFields: string[];
+  /** Per lookup the language has no rule for, the changed files of that language in this batch. */
+  unsupported: Unsupported[];
   /** What a cap left unsearched, as sentences. */
   notRun: string[];
   /** A time box, a failed search and the like, as sentences. */
@@ -462,6 +536,7 @@ export function collectImpact(
     batchFiles: ctx.batchFiles,
     groups: [],
     skippedFields: [],
+    unsupported: [],
     notRun: [],
     notes: [],
     stats: { names: 0, fields: 0, siblingSets: 0 },
@@ -522,6 +597,7 @@ export function collectImpact(
 
   const parsed: FileHunks[] = files.filter((f) => definesNames(f.filename)).map((f) => ({ file: f.filename, hunks: parseHunks(f.patch) }));
   const groups: ImpactGroup[] = [];
+  doc.unsupported = unsupportedOf(parsed.map((p) => p.file));
 
   // Lookup 3: a member added to a literal list, and where its siblings appear without it.
   const lists = parsed.flatMap(({ file, hunks }) => listChangesOf(file, hunks, headOf(file)));
@@ -537,7 +613,7 @@ export function collectImpact(
     for (const member of change.members) for (const m of find(member) ?? []) withMember.add(m.file);
     const byFile = new Map<string, Map<number, { text: string; siblings: Set<string> }>>();
     for (const sibling of change.siblings) {
-      const literal = new RegExp(`["'\`]${escapeRe(sibling)}["'\`]|(?<![\\w$.])${escapeRe(sibling)}["']?\\s*:`);
+      const literal = change.use?.(sibling) ?? new RegExp(`["'\`]${escapeRe(sibling)}["'\`]|(?<![\\w$.])${escapeRe(sibling)}["']?\\s*:`);
       for (const m of find(sibling) ?? []) {
         if (!outside(m) || !literal.test(m.text)) continue;
         if (!byFile.has(m.file)) byFile.set(m.file, new Map());
@@ -601,9 +677,12 @@ export function collectImpact(
     if (!candidate.typeLike || stopped) continue;
     const counts = new Map<string, number>();
     const note = (file: string, text: string) => {
-      const m = text.match(fieldDeclaration(candidate.name, file));
-      if (!m || NOT_FIELD_NAMES.has(m[1]) || KEYWORDS.has(m[1])) return;
-      counts.set(m[1], (counts.get(m[1]) ?? 0) + 1);
+      const pattern = fieldDeclaration(candidate.name, file);
+      if (!pattern) return;
+      for (const name of fieldNamesIn(pattern, text)) {
+        if (NOT_FIELD_NAMES.has(name) || KEYWORDS.has(name)) continue;
+        counts.set(name, (counts.get(name) ?? 0) + 1);
+      }
     };
     for (const m of sites) note(m.file, m.text);
     for (const file of ctx.batchFiles) for (const text of definesNames(file) ? (headOf(file) ?? []) : []) note(file, text);
@@ -622,7 +701,7 @@ export function collectImpact(
       fieldsLeft--;
       doc.stats.fields++;
       const read = new RegExp(`\\.\\s*${escapeRe(field)}(?![\\w$])|(?<![\\w$.])${escapeRe(field)}\\s*:`);
-      const readers = found.filter((m) => outside(m) && read.test(m.text) && !fieldDeclaration(candidate.name, m.file).test(m.text));
+      const readers = found.filter((m) => outside(m) && read.test(m.text) && !fieldDeclaration(candidate.name, m.file)?.test(m.text));
       if (readers.length > 0) {
         groups.push(group({ kind: "carried", name: field, type: candidate.name, source: candidate.file }, readers));
       }
@@ -694,6 +773,7 @@ export function renderImpactSlice(doc: ImpactDoc, maxBytes: number = IMPACT_CAPS
     const sentences = [
       ...(kept.length > 0 || cutNote.length > 0 ? [`Not listed: ${[...kept, ...cutNote].join(" ")}`] : []),
       ...(doc.skippedFields.length > 0 ? [`Field names skipped as too generic: ${doc.skippedFields.join(", ")}.`] : []),
+      ...unsupportedSentences(doc.unsupported),
       ...doc.notes,
     ];
     return `${head}${defang(`${body}${sentences.join(" ")}`)}${sentences.length > 0 ? "\n" : ""}</impact>`;

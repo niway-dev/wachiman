@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { escapeRe, isSourceFile, type EvidenceIo, type Match, type SymbolSearch } from "./evidence";
+import { SOURCE_EXTENSIONS, bytesOf, escapeRe, isSourceFile, type EvidenceIo, type Match, type SymbolSearch } from "./evidence";
+import { LANGUAGES, languageOf, unsupportedOf, unsupportedSentences } from "./impact-languages";
 import { IMPACT_CAPS, collectImpact, impactLogLine, planImpactNames, renderImpactSlice, type ImpactFileInput } from "./impact";
 
 /** A repository as `{ path: content }`: the search and the file reader both read it. */
@@ -440,5 +441,321 @@ describe("nothing to look up", () => {
     const { doc } = run([{ filename: COUPON, patch: COUPON_PATCH }], repo);
     const text = renderImpactSlice(doc);
     expect(impactLogLine(doc, Buffer.byteLength(text), 12)).toBe(`impact: 1 name(s), 0 field(s), 1 sibling set(s), 2 site(s), ${Buffer.byteLength(text)} bytes, 12 ms`);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// One table of language rules: what each language supports (docs/reviews.md carries the same table)
+// ---------------------------------------------------------------------------------------------
+
+/** A unified-diff hunk whose first row is line `start` at the head. */
+const hunkOf = (start: number, context: string, ...rows: string[]) =>
+  [`@@ -${start},9 +${start},9 @@${context ? ` ${context}` : ""}`, ...rows].join("\n");
+const textOf = (files: ImpactFileInput[], repo: Repo) => renderImpactSlice(run(files, repo).doc);
+const join = (...rows: string[]) => rows.join("\n");
+
+describe("the language table", () => {
+  test("every supported extension belongs to one language, and each language names its extensions once", () => {
+    for (const ext of SOURCE_EXTENSIONS) expect(languageOf(`src/a.${ext}`)).toBeDefined();
+    expect(languageOf("README.md")).toBeUndefined();
+    expect(languageOf("src/a.kts")).toBeUndefined();
+    const all = LANGUAGES.flatMap((l) => l.extensions);
+    expect(new Set(all).size).toBe(all.length);
+    expect(languageOf("web/App.vue")?.id).toBe("typescript");
+    expect(languageOf("web/App.svelte")?.id).toBe("typescript");
+    expect(LANGUAGES.map((l) => l.id)).toEqual(["typescript", "go", "python", "rust", "kotlin", "swift", "java"]);
+  });
+
+  test("what each language calls exported", () => {
+    const by = (id: string) => LANGUAGES.find((l) => l.id === id)!;
+    expect(by("python").exported("price_cart", ["def price_cart(cart):"])).toBe(true);
+    expect(by("python").exported("_helper", ["def _helper(cart):"])).toBe(false);
+    expect(by("python").exported("MAX_ITEMS", ["MAX_ITEMS = 5"])).toBe(true);
+    expect(by("rust").exported("price_cart", ["pub fn price_cart(c: &Cart) -> u32 {"])).toBe(true);
+    expect(by("rust").exported("price_cart", ["pub(crate) fn price_cart(c: &Cart) -> u32 {"])).toBe(true);
+    expect(by("rust").exported("helper", ["fn helper() {}"])).toBe(false);
+    expect(by("kotlin").exported("priceCart", ["fun priceCart(c: Cart): Int {"])).toBe(true);
+    expect(by("kotlin").exported("Money", ["data class Money("])).toBe(true);
+    expect(by("kotlin").exported("Rejection", ["enum class Rejection {"])).toBe(true);
+    expect(by("kotlin").exported("Shape", ["sealed interface Shape"])).toBe(true);
+    expect(by("kotlin").exported("Registry", ["object Registry {"])).toBe(true);
+    expect(by("kotlin").exported("helper", ["private fun helper() {"])).toBe(false);
+    expect(by("kotlin").exported("helper", ["internal fun helper() {"])).toBe(false);
+    expect(by("kotlin").exported("LIMIT", ["val LIMIT = 5"])).toBe(true);
+    expect(by("kotlin").exported("scratch", ["    val scratch = 5"])).toBe(false);
+    expect(by("swift").exported("priceCart", ["func priceCart(cart: Cart) -> Int {"])).toBe(true);
+    expect(by("swift").exported("Money", ["public struct Money {"])).toBe(true);
+    expect(by("swift").exported("Checkout", ["final class Checkout {"])).toBe(true);
+    expect(by("swift").exported("Priced", ["protocol Priced {"])).toBe(true);
+    expect(by("swift").exported("helper", ["private func helper() {"])).toBe(false);
+    expect(by("swift").exported("helper", ["fileprivate func helper() {"])).toBe(false);
+    expect(by("java").exported("Pricing", ["public class Pricing {"])).toBe(true);
+    expect(by("java").exported("Money", ["public record Money(int amount) {}"])).toBe(true);
+    expect(by("java").exported("priceCart", ["    public Money priceCart(Cart cart) {"])).toBe(true);
+    expect(by("java").exported("priceCart", ["    Money priceCart(Cart cart) {"])).toBe(true);
+    expect(by("java").exported("helper", ["    private int helper(Cart cart) {"])).toBe(false);
+    expect(by("java").exported("LIMIT", ["    public static final int LIMIT = 5;"])).toBe(true);
+    expect(by("java").exported("LIMIT", ["    private static final int LIMIT = 5;"])).toBe(false);
+  });
+});
+
+describe("Python", () => {
+  test("a changed function is looked up by its hunk header and its users are listed", () => {
+    const head = join("def price_cart(cart, now):", "    total = sum(cart)", "    return total - fee");
+    const patch = hunkOf(1, "def price_cart(cart, now):", " def price_cart(cart, now):", "     total = sum(cart)", "-    return total", "+    return total - fee");
+    const repo: Repo = { "pricing/cart.py": head, "shop/checkout.py": "def checkout():\n    priced = price_cart(cart, now)" };
+    const text = textOf([{ filename: "pricing/cart.py", patch }], repo);
+    expect(text).toContain("## This change modifies price_cart (pricing/cart.py). It is used in 1 place outside this part");
+    expect(text).toContain("shop/checkout.py:2\n    priced = price_cart(cart, now)");
+  });
+
+  test("a module constant and an async def on added lines count, and an underscore name does not", () => {
+    const head = join("MAX_ITEMS = 5", "_scratch = 1", "async def load_cart(user):", "    return await fetch(user)");
+    const patch = hunkOf(1, "", "+MAX_ITEMS = 5", "+_scratch = 1", "+async def load_cart(user):", "+    return await fetch(user)");
+    const repo: Repo = { "shop/cart.py": head, "shop/use.py": "limit = MAX_ITEMS\ncart = await load_cart(u)" };
+    const { doc } = run([{ filename: "shop/cart.py", patch }], repo);
+    const names = doc.groups.filter((g) => g.kind === "modified").map((g) => g.name);
+    expect(names).toContain("MAX_ITEMS");
+    expect(names).toContain("load_cart");
+    expect(names).not.toContain("_scratch");
+  });
+
+  test("a type is carried by dataclass and pydantic fields, plain, Optional and list, and their readers are listed", () => {
+    const head = join("@dataclass", "class Money:", "    amount: int", "    rounding: str");
+    const patch = hunkOf(2, "class Money:", " class Money:", "     amount: int", "+    rounding: str");
+    const repo: Repo = {
+      "shop/money.py": head,
+      "shop/invoice.py": join("class Invoice(BaseModel):", "    total: Money", "    fees: list[Money]", "    rebate: Optional[Money] = None", "    note: str"),
+      "shop/report.py": join("print(invoice.total.amount)", "print(len(invoice.fees))", "print(invoice.rebate)"),
+    };
+    const text = textOf([{ filename: "shop/money.py", patch }], repo);
+    expect(text).toContain("## Money is carried by the field total. It is read in 1 place outside this part:");
+    expect(text).toContain("shop/report.py:1\n    print(invoice.total.amount)");
+    expect(text).toContain("## Money is carried by the field fees.");
+    expect(text).toContain("## Money is carried by the field rebate.");
+    // A parameter that ends with a comma is not a field.
+    const param = { ...repo, "shop/invoice.py": "def make(\n    wallet: Money,\n    other: str,\n):\n    pass" };
+    expect(run([{ filename: "shop/money.py", patch }], param).doc.groups.some((g) => g.kind === "carried")).toBe(false);
+  });
+
+  test("a member added to an Enum is found through its values, and a Literal list through its other members", () => {
+    const head = join("class Status(str, Enum):", '    PENDING = "pending"', '    PAID = "paid"', '    SHIPPED = "shipped"', '    REFUNDED = "refunded"');
+    const patch = hunkOf(2, "class Status(str, Enum):", '     PENDING = "pending"', '     PAID = "paid"', '     SHIPPED = "shipped"', '+    REFUNDED = "refunded"');
+    const repo: Repo = {
+      "shop/status.py": head,
+      "shop/labels.py": join("LABELS = {", '    "pending": "Pending",', '    "paid": "Paid",', '    "shipped": "Shipped",', "}"),
+    };
+    const text = textOf([{ filename: "shop/status.py", patch }], repo);
+    expect(text).toContain('adds "refunded" to Status (shop/status.py).');
+    expect(text).toContain('shop/labels.py:2\n    "pending": "Pending",');
+
+    const litHead = 'Mode = Literal["fast", "slow", "eco", "turbo"]';
+    const litPatch = hunkOf(1, "", '-Mode = Literal["fast", "slow", "eco"]', '+Mode = Literal["fast", "slow", "eco", "turbo"]');
+    const lit = textOf([{ filename: "shop/mode.py", patch: litPatch }], { "shop/mode.py": litHead, "shop/cli.py": 'CHOICES = ["fast", "slow", "eco"]' });
+    expect(lit).toContain('adds "turbo" to Mode (shop/mode.py).');
+    expect(lit).toContain("shop/cli.py:1");
+  });
+});
+
+describe("Rust", () => {
+  test("a changed pub fn is looked up by its hunk header and its users are listed", () => {
+    const head = join("pub fn price_cart(cart: &Cart) -> u32 {", "    let total = sum(cart);", "    total + fee", "}");
+    const patch = hunkOf(1, "pub fn price_cart(cart: &Cart) -> u32 {", " pub fn price_cart(cart: &Cart) -> u32 {", "     let total = sum(cart);", "-    total", "+    total + fee");
+    const repo: Repo = { "src/pricing.rs": head, "src/checkout.rs": "fn checkout() {\n    let priced = price_cart(&cart);\n}" };
+    const text = textOf([{ filename: "src/pricing.rs", patch }], repo);
+    expect(text).toContain("## This change modifies price_cart (src/pricing.rs). It is used in 1 place outside this part");
+    expect(text).toContain("src/checkout.rs:2\n    let priced = price_cart(&cart);");
+  });
+
+  test("a type is carried by pub fields, Option and Vec, and their readers are listed", () => {
+    const head = join("pub struct Money {", "    pub amount: u32,", "    pub rounding: String,", "}");
+    const patch = hunkOf(1, "pub struct Money {", " pub struct Money {", "     pub amount: u32,", "+    pub rounding: String,", " }");
+    const repo: Repo = {
+      "src/money.rs": head,
+      "src/invoice.rs": join("pub struct Invoice {", "    pub total: Money,", "    pub fees: Vec<Money>,", "    rebate: Option<Money>,", "}"),
+      "src/report.rs": join("let t = invoice.total.amount;", "let n = invoice.fees.len();", "let p = invoice.rebate;"),
+    };
+    const text = textOf([{ filename: "src/money.rs", patch }], repo);
+    expect(text).toContain("## Money is carried by the field total. It is read in 1 place outside this part:");
+    expect(text).toContain("src/report.rs:1\n    let t = invoice.total.amount;");
+    expect(text).toContain("## Money is carried by the field fees.");
+    expect(text).toContain("## Money is carried by the field rebate.");
+  });
+
+  test("a variant added to an enum is found as Enum::Name in match arms, and a bare word is no sibling", () => {
+    const head = join("pub enum Rejection {", "    NotFound,", "    Expired(u32),", "    Exhausted { limit: u32 },", "    BelowMinimum,", "}");
+    const patch = hunkOf(1, "pub enum Rejection {", " pub enum Rejection {", "     NotFound,", "     Expired(u32),", "     Exhausted { limit: u32 },", "+    BelowMinimum,", " }");
+    const repo: Repo = {
+      "src/rejection.rs": head,
+      "src/message.rs": join("match r {", '    Rejection::NotFound => "a",', '    Rejection::Expired(_) => "b",', '    Rejection::Exhausted { .. } => "c",', "}"),
+      "src/noise.rs": "let NotFound = 1;\nlet Expired = 2;\nlet Exhausted = 3;",
+      "src/done.rs": "match r { Rejection::NotFound => 1, Rejection::Expired(_) => 2, Rejection::BelowMinimum => 3 }",
+    };
+    const text = textOf([{ filename: "src/rejection.rs", patch }], repo);
+    expect(text).toContain('adds "BelowMinimum" to Rejection (src/rejection.rs).');
+    expect(text).toContain("appear in 1 file this part does not touch");
+    expect(text).toContain("src/message.rs:2\n    Rejection::NotFound => ");
+    expect(text).not.toContain("src/noise.rs");
+    // done.rs names the new variant already: it is a user of Rejection, not a missing sibling.
+    const siblings = run([{ filename: "src/rejection.rs", patch }], repo).doc.groups.find((g) => g.kind === "siblings")!;
+    expect(siblings.sites.map((x) => x.file)).toEqual(["src/message.rs"]);
+  });
+});
+
+describe("Kotlin", () => {
+  test("a changed fun is looked up by its hunk header and its users are listed", () => {
+    const head = join("fun priceCart(cart: Cart): Int {", "    val total = sum(cart)", "    return total - fee", "}");
+    const patch = hunkOf(1, "fun priceCart(cart: Cart): Int {", " fun priceCart(cart: Cart): Int {", "     val total = sum(cart)", "-    return total", "+    return total - fee");
+    const repo: Repo = { "src/Pricing.kt": head, "src/Checkout.kt": "fun checkout() {\n    val priced = priceCart(cart)\n}" };
+    const text = textOf([{ filename: "src/Pricing.kt", patch }], repo);
+    expect(text).toContain("## This change modifies priceCart (src/Pricing.kt). It is used in 1 place outside this part");
+    expect(text).toContain("src/Checkout.kt:2\n    val priced = priceCart(cart)");
+  });
+
+  test("a type is carried by val, var and constructor parameters, and their readers are listed", () => {
+    const head = join("data class Money(", "    val amount: Int,", "    val rounding: String,", ")");
+    const patch = hunkOf(1, "data class Money(", " data class Money(", "     val amount: Int,", "+    val rounding: String,", " )");
+    const repo: Repo = {
+      "src/Money.kt": head,
+      "src/Invoice.kt": join("data class Invoice(", "    val total: Money,", "    val fees: List<Money>,", "    var rebate: Money?,", ")"),
+      "src/Report.kt": join("val t = invoice.total.amount", "val n = invoice.fees.size", "val p = invoice.rebate"),
+    };
+    const text = textOf([{ filename: "src/Money.kt", patch }], repo);
+    expect(text).toContain("## Money is carried by the field total. It is read in 1 place outside this part:");
+    expect(text).toContain("src/Report.kt:1\n    val t = invoice.total.amount");
+    expect(text).toContain("## Money is carried by the field fees.");
+    expect(text).toContain("## Money is carried by the field rebate.");
+  });
+
+  test("an entry added to an enum class is found in when branches, and a bare word is no sibling", () => {
+    const head = join("enum class Rejection {", "    NOT_FOUND,", "    EXPIRED,", "    EXHAUSTED,", "    BELOW_MINIMUM", "}");
+    const patch = hunkOf(1, "enum class Rejection {", " enum class Rejection {", "     NOT_FOUND,", "     EXPIRED,", "     EXHAUSTED,", "+    BELOW_MINIMUM", " }");
+    const repo: Repo = {
+      "src/Rejection.kt": head,
+      "src/Messages.kt": join("fun message(r: Rejection) = when (r) {", '    NOT_FOUND -> "a"', '    EXPIRED -> "b"', '    Rejection.EXHAUSTED -> "c"', "}"),
+      "src/Noise.kt": "val NOT_FOUND = 404\nval EXPIRED = 410\nval EXHAUSTED = 1",
+    };
+    const text = textOf([{ filename: "src/Rejection.kt", patch }], repo);
+    expect(text).toContain('adds "BELOW_MINIMUM" to Rejection (src/Rejection.kt).');
+    expect(text).toContain("appear in 1 file this part does not touch");
+    expect(text).toContain("src/Messages.kt:2\n    NOT_FOUND -> ");
+    expect(text).not.toContain("src/Noise.kt");
+  });
+});
+
+describe("Swift", () => {
+  test("a changed func is looked up by its hunk header and its users are listed, and protocol and struct on added lines are names", () => {
+    const head = join("func priceCart(cart: Cart) -> Int {", "    let total = sum(cart)", "    return total - fee", "}");
+    const patch = hunkOf(1, "func priceCart(cart: Cart) -> Int {", " func priceCart(cart: Cart) -> Int {", "     let total = sum(cart)", "-    return total", "+    return total - fee");
+    const repo: Repo = { "Sources/Pricing.swift": head, "Sources/Checkout.swift": "func checkout() {\n    let priced = priceCart(cart: cart)\n}" };
+    const text = textOf([{ filename: "Sources/Pricing.swift", patch }], repo);
+    expect(text).toContain("## This change modifies priceCart (Sources/Pricing.swift). It is used in 1 place outside this part");
+    expect(text).toContain("Sources/Checkout.swift:2\n    let priced = priceCart(cart: cart)");
+    const names = planImpactNames([{ filename: "Sources/H.swift", patch: hunkOf(1, "", "+protocol Priced {", "+struct Money {") }]);
+    expect(names.sort()).toEqual(["Money", "Priced"]);
+  });
+
+  test("a type is carried by let, var, optional and array properties, and their readers are listed", () => {
+    const head = join("struct Money {", "    let amount: Int", "    var rounding: String", "}");
+    const patch = hunkOf(1, "struct Money {", " struct Money {", "     let amount: Int", "+    var rounding: String", " }");
+    const repo: Repo = {
+      "Sources/Money.swift": head,
+      "Sources/Invoice.swift": join("struct Invoice {", "    let total: Money", "    var fees: [Money]", "    private(set) var rebate: Money?", "}"),
+      "Sources/Report.swift": join("let t = invoice.total.amount", "let n = invoice.fees.count", "let p = invoice.rebate"),
+    };
+    const text = textOf([{ filename: "Sources/Money.swift", patch }], repo);
+    expect(text).toContain("## Money is carried by the field total. It is read in 1 place outside this part:");
+    expect(text).toContain("Sources/Report.swift:1\n    let t = invoice.total.amount");
+    expect(text).toContain("## Money is carried by the field fees.");
+    expect(text).toContain("## Money is carried by the field rebate.");
+  });
+
+  test("a case added to an enum is found as .case in switch cases, and a bare word is no sibling", () => {
+    const head = join("enum Rejection {", "    case notFound", "    case expired, exhausted", '    case belowMinimum = "below"', "}");
+    const patch = hunkOf(1, "enum Rejection {", " enum Rejection {", "     case notFound", "     case expired, exhausted", '+    case belowMinimum = "below"', " }");
+    const repo: Repo = {
+      "Sources/Rejection.swift": head,
+      "Sources/Messages.swift": join("switch r {", 'case .notFound: return "a"', 'case .expired: return "b"', 'case .exhausted: return "c"', "}"),
+      "Sources/Noise.swift": "let notFound = 404\nlet expired = 410\nlet exhausted = 1",
+    };
+    const text = textOf([{ filename: "Sources/Rejection.swift", patch }], repo);
+    expect(text).toContain('adds "belowMinimum" to Rejection (Sources/Rejection.swift).');
+    expect(text).toContain("appear in 1 file this part does not touch");
+    expect(text).toContain("Sources/Messages.swift:2\n    case .notFound: return \"a\"");
+    expect(text).not.toContain("Sources/Noise.swift");
+    // A `case` of a switch is not a list of enum members.
+    const sw = hunkOf(1, "", " switch r {", " case .notFound: return 1", "+case .belowMinimum: return 2");
+    expect(textOf([{ filename: "Sources/S.swift", patch: sw }], { "Sources/S.swift": "switch r {\ncase .notFound: return 1\ncase .belowMinimum: return 2", ...repo })).toBe("");
+  });
+});
+
+describe("Java", () => {
+  test("a method added with a return type is looked up and its users are listed", () => {
+    const head = join("public class Pricing {", "    public Money priceCart(Cart cart) {", "        return total;", "    }", "}");
+    const patch = hunkOf(1, "public class Pricing {", " public class Pricing {", "+    public Money priceCart(Cart cart) {", "+        return total;", "+    }", " }");
+    const repo: Repo = { "src/Pricing.java": head, "src/Checkout.java": "class Checkout {\n    Money priced = pricing.priceCart(cart);\n}" };
+    const text = textOf([{ filename: "src/Pricing.java", patch }], repo);
+    expect(text).toContain("## This change modifies priceCart (src/Pricing.java). It is used in 1 place outside this part");
+    expect(text).toContain("src/Checkout.java:2\n    Money priced = pricing.priceCart(cart);");
+  });
+
+  test("a type is carried by private fields, generics and record components, and their readers are listed", () => {
+    const head = "public record Money(int amount, String rounding) {}";
+    const patch = hunkOf(1, "public record Money(int amount, String rounding) {}", "-public record Money(int amount) {}", "+public record Money(int amount, String rounding) {}");
+    const repo: Repo = {
+      "src/Money.java": head,
+      "src/Invoice.java": "public record Invoice(Money total, List<Money> fees) {}",
+      "src/Order.java": join("public class Order {", "    private Money surcharge;", "    protected final List<Money> credits;", "    Money local = null;", "}"),
+      "src/Report.java": join("int t = invoice.total().amount();", "int s = order.surcharge.amount();", "int c = order.credits.size();", "int f = invoice.fees().size();"),
+    };
+    const text = textOf([{ filename: "src/Money.java", patch }], repo);
+    expect(text).toContain("## Money is carried by the field total. It is read in 1 place outside this part:");
+    expect(text).toContain("src/Report.java:1\n    int t = invoice.total().amount();");
+    expect(text).toContain("## Money is carried by the field surcharge.");
+    expect(text).toContain("## Money is carried by the field credits.");
+    expect(text).toContain("## Money is carried by the field fees.");
+    expect(text).not.toContain("field local");
+  });
+
+  test("an enum constant added is found as case NAME or Enum.NAME, and a bare word is no sibling", () => {
+    const head = join("public enum Rejection {", "    NOT_FOUND,", "    EXPIRED,", "    EXHAUSTED,", "    BELOW_MINIMUM;", "}");
+    const patch = hunkOf(1, "public enum Rejection {", " public enum Rejection {", "     NOT_FOUND,", "     EXPIRED,", "-    EXHAUSTED;", "+    EXHAUSTED,", "+    BELOW_MINIMUM;", " }");
+    const repo: Repo = {
+      "src/Rejection.java": head,
+      "src/Messages.java": join("switch (r) {", '    case NOT_FOUND: return "a";', '    case EXPIRED: return "b";', "    default: return Rejection.EXHAUSTED.name();", "}"),
+      "src/Noise.java": "int NOT_FOUND = 404;\nint EXPIRED = 410;\nint EXHAUSTED = 1;",
+    };
+    const text = textOf([{ filename: "src/Rejection.java", patch }], repo);
+    expect(text).toContain('adds "BELOW_MINIMUM" to Rejection (src/Rejection.java).');
+    expect(text).toContain("appear in 1 file this part does not touch");
+    expect(text).toContain("src/Messages.java:2\n    case NOT_FOUND: return \"a\";");
+    expect(text).not.toContain("src/Noise.java");
+  });
+});
+
+describe("what is not covered", () => {
+  const withoutLists = LANGUAGES.map((l) => (l.id === "kotlin" ? { ...l, lists: undefined } : l));
+
+  test("a language with no rule for a lookup is named with the changed files of that language, and only those", () => {
+    const found = unsupportedOf(["src/A.kt", "src/B.kt", "src/c.ts", "README.md", "src/D.swift"], withoutLists);
+    expect(found).toEqual([{ lookup: "lists", language: "Kotlin", files: ["src/A.kt", "src/B.kt"] }]);
+    expect(unsupportedSentences(found)).toEqual(["No list lookup for Kotlin files (src/A.kt, src/B.kt)."]);
+    expect(unsupportedOf(["src/c.ts", "README.md", "notes.txt"], withoutLists)).toEqual([]);
+    expect(unsupportedSentences(unsupportedOf(["a.kt", "b.kt", "c.kt", "d.kt"], withoutLists))).toEqual(["No list lookup for Kotlin files (a.kt, b.kt, c.kt, …)."]);
+    // A file outside the supported extensions stays ignored, and every table language has every lookup today.
+    expect(unsupportedOf(["a.rb", "b.php", "src/a.kt", "x.py", "y.rs", "Z.java", "w.swift", "v.go", "u.ts"])).toEqual([]);
+  });
+
+  test("the slice closes with the sentence only when the batch had such a file, and the byte cap still holds", () => {
+    const repo: Repo = { [COUPON]: COUPON_HEAD, [CONTRACT]: CONTRACT_HEAD, [ERRORS]: ERRORS_HEAD };
+    const { doc } = run([{ filename: COUPON, patch: COUPON_PATCH }], repo);
+    expect(doc.unsupported).toEqual([]);
+    expect(renderImpactSlice(doc)).not.toContain("No list lookup");
+    const flagged = { ...doc, unsupported: unsupportedOf(["src/A.kt"], withoutLists) };
+    const text = renderImpactSlice(flagged);
+    expect(text).toContain("No list lookup for Kotlin files (src/A.kt).\n</impact>");
+    expect(bytesOf(renderImpactSlice(flagged, 900))).toBeLessThanOrEqual(900);
+    // Nothing found: the block stays empty, as it does today.
+    expect(renderImpactSlice({ ...flagged, groups: [] })).toBe("");
   });
 });
