@@ -506,21 +506,53 @@ caught), while the Sonnet lenses find defects no baseline run caught (8764-r1-i0
 
 ### Settled, do not rerun
 
-Measured on agent-orchestrator and not worth more tokens unless the engine's procedure changes:
+Every lever tried against CodeRabbit's defects on agent-orchestrator, and what it gave. Do not spend
+tokens on one of these again unless the engine's procedure changes. "Important" means a defect
+CodeRabbit raised that an independent read rated merge-blocking or fix-soon; held-out has 15.
 
-- Smaller batches (`WACHIMAN_BATCH_LINES=150`): same catch rate, 1.7 times the cost.
-- A stronger model (Opus 5.5): same catch rate or lower.
-- Higher reasoning effort (xhigh): same catch rate.
-- Both together: same catch rate, 3.4 times the cost.
-- More repository text in the prompt by name matching (impact lookups, evidence ranking, contracts
-  as findings): no gain beyond run-to-run spread.
-- Lens v2 (five lenses): costs more than v1 for no gain on the held-out set. (Lens v1 itself is not
-  settled: it is the arm that works; see "The gap, stated once".)
-- The three v1 lenses merged into one call: 5 of 15 important held-out defects against 7.5 for v1.
-- State pass (`exp/state-pass`: an inventory of shared state, then one investigation per state
-  group): missed both kill-test defects (9076-r3-i02, ao-9055-C4) at 1.5 to 5.8 times the cost. On
-  9076-r3 the inventory named the exact state and sites and the investigation still closed in four
-  turns with no finding.
+| Lever (branch or setting) | Result | Cost against the released engine | Verdict |
+| --- | --- | --- | --- |
+| Smaller batches (`WACHIMAN_BATCH_LINES=150`) | Same catch rate | 1.7 times | No |
+| Opus 5.5 instead of Sonnet 5.5 | Same catch rate or lower | Higher | No |
+| Reasoning effort xhigh | Same catch rate | Higher | No |
+| Opus and xhigh together | Same catch rate | 3.4 times | No |
+| Impact lookups, evidence ranking, contracts as findings (more repository text by name) | No gain beyond run-to-run spread | Higher | No |
+| State pass (`exp/state-pass`): inventory of shared state, one investigation per group | Missed both kill-test defects; the inventory named the right state and the investigation still closed in four turns | 1.5 to 5.8 times | No |
+| Lens v2 (`exp/lens-hunters-v2`): five lenses | 7, 7 important held-out; no better than v1 | 4 times | No |
+| Three v1 lenses merged into one call (`exp/lens-combo`) | 5, 5 important held-out | 1.8 times | No |
+| v1 lenses at effort medium (`exp/lens-cheap`) | 4 important held-out; lenses close in 2 to 4 turns | 2.1 times | No |
+| v1 lenses on Haiku 5.5 (`exp/lens-cheap`) | 6, 6 per run, but union 7 against 6 for the baseline: re-finds what the normal call finds | 1.4 times | No |
+| GPT-6.1 Sol as the whole engine (`exp/codex-local`) | 4 of 14 reviews finished before the account's usage limit; missed the 8714 redirect blocker | About 3 times | Unfinished |
+| Lens v1 (`exp/lens-hunters`): three Sonnet lenses | 7, 8 important held-out against 4, 6, 4; union 10 against 6 | 2.8 times | **The one that works** |
+
+### What lens v1 would cost on real pull requests (2026-11-30, estimate)
+
+The lens calls run once per batch, beside the normal call, so their cost grows with the number of
+batches, not with the number of pull requests. Measured: three lens calls cost $0.49 to $0.61 per
+batch (mean about $0.53) on the agent-orchestrator runs.
+
+On the held-out set (7 reviews): $2.10 for 4.7 important defects without lenses, $5.95 for 7.5 with
+them. Each extra important defect costs about $1.38.
+
+Applied to kaipu-record, where the engine ran on every pull request (`wachiman-benchmarks`
+`dataset/reviews.csv`, 2026-10-20 to 2026-11-02, mixed engine versions and models, so a rough
+figure):
+
+| | Without lenses (recorded) | With lens v1 (estimate) |
+| --- | --- | --- |
+| 130 costed reviews on 112 pull requests, 237 batches | $46.43 | about $172 (3.7 times) |
+| Typical pull request: 1 review, 1 batch | $0.21 median | about $0.74 |
+| Largest by lines (+9155 −634, 11 batches, 1 review) | $1.13 | about $7 |
+| Most re-reviewed (5 reviews, 11 batches in total) | $3.49 | about $9.30 |
+
+Would the lenses find something new there? Not measured. Of the 18 kaipu-record bugs a reviewer ran
+on and missed (`kaipu-record-bug-catalogue.md`, `dataset/known-bugs.csv`), 9 have the `between`
+shape (an async result, a crash or a cancel between two steps), 2 the `outside` shape, 3 or 4 the
+`twice` shape and 3 none. A matching shape is not a catch; a replay of those pull requests with
+`WACHIMAN_LENSES=all` is the test.
+
+Ideas to cut the cost, not measured: lenses on the first review of a pull request only, not on
+re-reviews; lenses only on batches with runtime code, not documentation or tests.
 
 ### Lens calls: one extra call per defect shape (2026-11-30)
 
