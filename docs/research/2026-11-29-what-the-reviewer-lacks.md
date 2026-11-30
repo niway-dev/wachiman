@@ -431,6 +431,21 @@ finding per run; CodeRabbit raised fifteen. The goal of this research is to clos
 as these defects caught on unseen changes, not as a count of findings. Labels:
 `/tmp/lens-score/coderabbit-severity.tsv` (local scratch, not committed).
 
+**Measured against the important defects (correction, 2026-11-30).** The fixer-view audit labelled
+our own findings, and called most lens findings minor. Counted instead as CodeRabbit's 15 important
+held-out defects (merge-blocking or fix soon) that a run caught:
+
+| Run | Important held-out defects caught (of 15) |
+| --- | --- |
+| Released engine r1, r2, r3 | 3, 4, 4 (union of the three: 5) |
+| Lens v1, one run | 7 |
+| Lens v2, one run | 7 (union with v1: 11) |
+
+So the lens calls roughly double the important catches on unseen changes, at 3 to 4 times the cost.
+The two audits disagree on how serious the same defect is; this table uses the reference-side labels.
+Repeat runs of both lens versions on the held-out set are in progress, to check this is stable.
+The lens entry under "Settled, do not rerun" is withdrawn until they finish.
+
 ### Settled, do not rerun
 
 Measured on agent-orchestrator and not worth more tokens unless the engine's procedure changes:
