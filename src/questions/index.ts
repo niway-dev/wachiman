@@ -42,8 +42,8 @@ export function renderDataPathQuestions(questions: readonly DataPathQuestion[]):
 
 The added lines of this part contain the patterns the questions below ask about. Answer each from
 the code, reading the unchanged files it points to, and record the answer as one entry of
-\`contracts\`, like the questions above. When an answer shows a defect, report it as a finding as
-well. A question whose pattern turns out not to apply to this code needs no entry.
+\`contracts\`, like the questions above. When an answer shows a defect, file it as a finding at the
+severity of its impact as well; a brief or narrow window does not close it. A question whose pattern turns out not to apply to this code needs no entry.
 
 ${body}`;
 }
