@@ -343,7 +343,38 @@ describe("overlapping-calls: TypeScript stays narrow", () => {
   });
 
   test("Go syntax in a TypeScript file does not count as a goroutine", () => {
-    expect(QUESTION.applies(["const ch = 1;", "if (a <- 1) go(x);", "obj.field = 2;"], "src/x.ts")).toBe(false);
+    const lines = ["ch <- v", "s.field = 2"];
+    // The same lines are a suspension plus a shared write for Go, so only the extension keeps the TS file quiet.
+    expect(QUESTION.applies(["func (s *T) run() {", ...lines, "}"], "src/x.go")).toBe(true);
+    expect(QUESTION.applies(["function run() {", ...lines, "}"], "src/x.ts")).toBe(false);
+  });
+});
+
+describe("overlapping-calls: Go parameters and read-only helpers", () => {
+  test("a short function parameter is a local, not a shared receiver", () => {
+    const lines = ["func fill(p *Config, ch chan int) {", "  ch <- 1", '  p.name = "x"', "}"];
+    expect(QUESTION.applies(lines, "pkg/fill.go")).toBe(false);
+  });
+
+  test("a closure parameter is a local", () => {
+    const lines = ["go func(p *Job) {", "  p.done = true", "}(job)"];
+    expect(QUESTION.applies(lines, "pkg/run.go")).toBe(false);
+  });
+
+  test("grouped parameters are all locals", () => {
+    const lines = ["func fill(a, b *Config) {", "  mu.Lock()", "  b.name = a.name", "}"];
+    expect(QUESTION.applies(lines, "pkg/fill.go")).toBe(false);
+  });
+
+  test("a method receiver stays shared even with other parameters", () => {
+    const lines = ["func (s *Svc) set(p *Job) {", "  mu.Lock()", "  s.job = p", "}"];
+    expect(QUESTION.applies(lines, "pkg/svc.go")).toBe(true);
+  });
+
+  test("a read-only ...Locked helper does not count as a write", () => {
+    const lines = ["  mu.Lock()", "  v := getLocked(key)", "  mu.Unlock()"];
+    expect(QUESTION.applies(lines, "pkg/svc.go")).toBe(false);
+    expect(QUESTION.applies(["  mu.Lock()", "  storeBootsLocked(key)", "  mu.Unlock()"], "pkg/svc.go")).toBe(true);
   });
 });
 
@@ -474,5 +505,18 @@ describe("overlapping-calls: the question itself", () => {
     QUESTION.applies(big, "src/big.ts");
     expect(performance.now() - start).toBeLessThan(500);
     expect(big).toEqual(before);
+  });
+
+  test("applies stays fast on a large Go batch", () => {
+    const big = [
+      "func (s *T) run() {",
+      ...Array.from({ length: 20000 }, (_, i) => `  v${i} := compute(${i}, "some text to scan") // x := y`),
+      "  ch <- 1",
+      "  s.total = 1",
+      "}",
+    ];
+    const start = performance.now();
+    expect(QUESTION.applies(big, "src/big.go")).toBe(true);
+    expect(performance.now() - start).toBeLessThan(500);
   });
 });

@@ -10,8 +10,10 @@ import type { DataPathQuestion } from "./types";
  * 2. The added lines contain a suspension point (outside a comment line), the place where another
  *    call can run in between:
  *    - ts, js, py: `await`;
- *    - go: `go func` or `go x.y(`, a channel send or receive (`<-`), `select {`, `.Lock()` or
- *      `.Unlock()` (and the `R` forms), `.Wait()`, `sync.WaitGroup`, `time.Sleep`, `time.After`.
+ *    - go: `go func` or `go x.y(`, a channel send or receive (`<-`), `select {`, `.Lock()`,
+ *      `.Unlock()` and `.Wait()` (and the `R` forms), `.Go(func`, `sync.WaitGroup`, `sync.Mutex`,
+ *      `sync.RWMutex`, `sync.Cond`, `time.Sleep`, `time.After`, `time.AfterFunc`, `time.NewTimer`,
+ *      `time.NewTicker`.
  * 3. The added lines also write shared state that outlives one call:
  *    - a field of the instance: `this.reads.set(...)`, `this.key.activeId = id`, `this.cache = {...}`
  *      (a plain constructor injection such as `this.deps = deps` or `this.x = new Map()` does not count);
@@ -21,9 +23,13 @@ import type { DataPathQuestion } from "./types";
  *      `writeSomething(...)`, `persist(...)`, `write_text`;
  *    - go, a field or map entry of the method receiver: `s.field = v`, `s.m[key] = v`,
  *      `delete(s.m, k)`; the receiver is the name in an added `func (s *T)` line, or a name of one
- *      or two letters. A short name declared in the added lines (`cfg := ...`) is a local, never
- *      shared, unless it is also a receiver. Also `os.WriteFile`, `os.Rename`, `os.Remove`, `save...(`/`persist...(` calls,
- *      and state-changing helpers: `...Locked(`, `.store...(`, `.record...(`, `.forget...(`.
+ *      or two letters. A short name declared in the added lines (`cfg := ...`) or taken as a
+ *      parameter of a function or closure (`func(p T)`) is a local, never shared, unless it is also
+ *      a receiver. Also a store-like call (`m.cache.Delete(...)`), `sync.Map`/`atomic.Value`
+ *      writes (`.Store(`, `.LoadOrStore(`, `.Swap(`, `.CompareAndSwap(`), `os.`/`ioutil.` writes
+ *      (`WriteFile`, `Rename`, `Remove`, `RemoveAll`, `Truncate`, `Chmod`), `save...(`/`persist...(`
+ *      and `.write...(` calls, and state-changing helpers: a mutating verb plus `Locked(`
+ *      (`storeBootsLocked(`, not `getLocked(`), `.store...(`, `.record...(`, `.forget...(`.
  *
  * What keeps it narrow: a React component that awaits `fetch` and calls `setState` or `setData`
  * has no store-like write; a pure async helper only assigns local variables; a Go function that
@@ -81,24 +87,38 @@ const GO_OTHER_WRITES: RegExp[] = [
   /\b(?:[sS]ave|[pP]ersist)\w*\(/,
   /\.[wW]rite[A-Z]\w*\(/,
   // helpers that change state their caller shares: storeBootsLocked(...), s.recordBoots(...), s.forgetStopped(...)
-  /\b\w+Locked\(/,
+  // a read-only helper such as getLocked( or lookupLocked( does not count
+  /\b(?:[sS]tore|[sS]et|[aA]dd|[rR]emove|[dD]elete|[rR]ecord|[fF]orget|[uU]pdate|[pP]ut|[cC]lear|[rR]eset|[wW]rite|[sS]ave|[pP]ersist|[iI]nsert|[dD]rop|[mM]ark|[rR]egister|[uU]nregister|[eE]vict|[bB]ump)\w*Locked\(/,
   /\.(?:[sS]tore|[rR]ecord|[fF]orget)[A-Z]\w*\(/,
 ];
-const GO_RECEIVER = /\bfunc\s*\(\s*([A-Za-z_]\w*)\s+\*?[\w.]+(?:\[[^\]]*\])?\s*\)/;
+// A method has a name after the receiver; `func(p *T) {` is a closure whose p is a parameter.
+const GO_RECEIVER = /\bfunc\s*\(\s*([A-Za-z_]\w*)\s+\*?[\w.]+(?:\[[^\]]*\])?\s*\)(?=\s*[A-Za-z_]\w*\s*[[(])/;
+// Parameters of `func name(a, b T)` and of a closure `func(p T)`, after the receiver is removed.
+const GO_FUNC_PARAMS = /\bfunc\b\s*[\w$]*\s*(?:\[[^\]]*\])?\(([^()]*)\)/g;
 const GO_LOCAL_DECLARATION = /\b([A-Za-z_]\w*(?:\s*,\s*[A-Za-z_]\w*)*)\s*:=|\bvar\s+([A-Za-z_]\w*)/g;
 
 function goHasSharedWrite(code: string[]): boolean {
   const receivers = new Set<string>();
   const locals = new Set<string>();
+  const params = new Set<string>();
   for (const line of code) {
     const receiver = GO_RECEIVER.exec(line);
     if (receiver) receivers.add(receiver[1]);
+    for (const m of line.replace(GO_RECEIVER, "func ").matchAll(GO_FUNC_PARAMS)) {
+      const parts = m[1].split(",").map((part) => part.trim());
+      // `a, b T` names both; a list of bare types (`int, string`) has no spaced part and names none.
+      if (!parts.some((part) => /\s/.test(part))) continue;
+      for (const part of parts) {
+        const name = /^([A-Za-z_]\w*)(?:\s|$)/.exec(part);
+        if (name) params.add(name[1]);
+      }
+    }
     for (const m of line.matchAll(GO_LOCAL_DECLARATION)) {
       for (const name of (m[1] ?? m[2]).split(",")) locals.add(name.trim());
     }
   }
   // A detected receiver wins over a same-named local of another function (a constructor's `p := &T{}`).
-  const sharedBase = (base: string) => receivers.has(base) || (!locals.has(base) && /^[A-Za-z]{1,2}$/.test(base));
+  const sharedBase = (base: string) => receivers.has(base) || (!locals.has(base) && !params.has(base) && /^[A-Za-z]{1,2}$/.test(base));
   for (const line of code) {
     for (const m of line.matchAll(GO_FIELD_WRITE)) if (sharedBase(m[1])) return true;
     for (const m of line.matchAll(GO_DELETE)) if (sharedBase(m[1])) return true;
