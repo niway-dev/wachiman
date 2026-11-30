@@ -329,7 +329,7 @@ jobs:
       # Before any model call. The concurrency group above cancels this run when a newer push
       # arrives, so a run cancelled here has spent nothing. Only `synchronize` waits.
       - name: Wait for further pushes
-        if: github.event.action == 'synchronize'
+        if: steps.gate.outputs.skip != 'true' && github.event.action == 'synchronize'
         env:
           DEBOUNCE: ${{ inputs.push_debounce_seconds }}
         run: |
