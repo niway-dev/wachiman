@@ -238,6 +238,10 @@ Cheap, and it does not need a new dependency. To be tried one change at a time:
 
 - Look up what the change defines or modifies, and the siblings of a new union or enum member
   (see the illustrative change above). Today a change with no recognised call gets an empty pack.
+  **Tried, no gain (2026-11-30):** the users of changed definitions and the sibling places, as
+  optional context, did not raise the catch rate (see "Settled, do not rerun"). Still open from this
+  item: the other direction, the definition and body of what the changed code uses, and the
+  bullets below.
 - Rank symbols by how informative they are: defined in the repository, rare, not on a stop list,
   domain names before generic method names. The spec's evidence-ranking unit does this for Go; the
   measurement shows the same problem on TypeScript.
@@ -262,6 +266,11 @@ and TSX first, and it was never built.
   what happens there"), not as optional context.
 - The engine checks from the read trace that each site was opened. A site not opened is reported as
   not reviewed instead of silently passing.
+
+Status (2026-11-30): handing the model a list of users as optional context did not help (see
+"Settled, do not rerun"), and in the cases checked the decisive site was not a user of a changed
+definition. Untested: sites given as obligations with enforced opening, and lookups in the other
+direction, from the changed code to what it uses.
 
 Constraint: the [zero-dependencies ADR](../adr/0002-typescript-on-bun-zero-dependencies.md) allows
 a library only when the owner asks for it by name; the flow-questions spec names vendored
