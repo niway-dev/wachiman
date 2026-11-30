@@ -415,6 +415,22 @@ from the point of view of the engineer who has to act on them.
 Limits: model labellers, one reading each; "fix before merging" is a judgement, not a reproduction.
 Whether CodeRabbit also reported the 10 was not checked.
 
+### The gap, stated once (2026-11-30, read this first)
+
+The gap is real and large. Every one of CodeRabbit's 41 reference defects on the two sets was read
+against the code by an independent reviewer (GPT-6.1 Sol, high effort): none is false.
+
+| Set | Merge-blocking | Fix soon | Minor | Not real |
+| --- | --- | --- | --- | --- |
+| Target (21) | 9 | 8 | 4 | 0 |
+| Held-out (20) | 1 | 14 | 5 | 0 |
+
+The released engine missed, in all three of its runs, **6 merge-blocking and 15 fix-soon defects**
+that CodeRabbit raised. On the held-out set the released engine raises about one merge-worthy
+finding per run; CodeRabbit raised fifteen. The goal of this research is to close that gap, measured
+as these defects caught on unseen changes, not as a count of findings. Labels:
+`/tmp/lens-score/coderabbit-severity.tsv` (local scratch, not committed).
+
 ### Settled, do not rerun
 
 Measured on agent-orchestrator and not worth more tokens unless the engine's procedure changes:
