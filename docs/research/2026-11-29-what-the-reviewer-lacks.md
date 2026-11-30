@@ -442,6 +442,20 @@ from the point of view of the engineer who has to act on them.
 Limits: model labellers, one reading each; "fix before merging" is a judgement, not a reproduction.
 Whether CodeRabbit also reported the 10 was not checked.
 
+### Names of the arms (2026-11-30)
+
+The owner named the arms so they can be told apart in conversation. The names are code names, not
+product names.
+
+| Name | Arm |
+| --- | --- |
+| Ronda | The released engine (v1.22.2): one agentic call per batch of about 1,000 lines |
+| Sabueso | Ronda plus three narrow hunter calls per batch (`between`, `outside`, `twice`), branch `exp/lens-hunters`, "lens v1" below. Written after reading the 21 target defects only, so blind on the held-out set |
+| Sabueso v2 | Five hunters (`exp/lens-hunters-v2`), "lens v2" below. Rejected |
+| Sabueso único | The three hunters merged into one call (`exp/lens-combo`). Rejected |
+| Cachorro | Sabueso with the hunters on Haiku (`exp/lens-cheap`). Rejected |
+| Rastreador | The state pass (`exp/state-pass`). Rejected |
+
 ### The gap, stated once (2026-11-30, read this first)
 
 The gap is real and large. Every one of CodeRabbit's 41 reference defects on the two sets was read
