@@ -109,14 +109,18 @@ import {
   addedLinesOf,
   collectEvidence,
   defaultEvidenceIo,
+  gitSymbolSearch,
   emptyEvidence,
   evidenceLogLine,
   fitEvidence,
   planEvidence,
   renderEvidenceSlice,
   type GitRunner,
+  type SymbolSearch,
 } from "./evidence";
 import { renderRewrittenAssertionHint } from "./rewritten-assertion";
+import { evidenceSummaryLine, startEvidenceRun, type EvidenceRun } from "./evidence-search";
+import { resolveRipgrep, type RipgrepResolution } from "./ripgrep";
 import {
   CONTRACT_SCHEMA,
   checkContracts,
@@ -133,6 +137,7 @@ import { defuseDetails, neutralise } from "./review-format/escape";
 import { renderReviewBody } from "./review-format/render";
 import { buildView, refusedView, type ReviewView } from "./review-format/view";
 import { batchDistributed, distributedResultFields, plainText, verifierDistributed, type DistributedContext } from "./distributed";
+import { isCheckedLockfile, lockfileCheckOf } from "./lockfile-check";
 import { settleModelText } from "./sibling-references";
 import { armFor, priorityOf, PRIORITY_GLOSS, PRIORITY_WORD, type Arm, type Priority } from "./priority";
 import {
@@ -2077,6 +2082,11 @@ export interface CoreDeps {
   git?: GitRunner;
   /** The clock of the evidence step's time box, in ms. Default: `Date.now`. */
   now?: () => number;
+  /**
+   * The ripgrep the call-site evidence searches with. Default: `resolveRipgrep(process.env)`, and
+   * `git grep` when none qualifies. Ignored when `git` is set: a fake `git` is the whole search.
+   */
+  ripgrep?: RipgrepResolution;
   /** Every model call of this run, in order: `runProvider` appends to it. The CLI writes the job summary from it. */
   costs?: CallCost[];
   /** `readVersion()` from the CLI; "unknown" when absent. */
@@ -3632,6 +3642,10 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
   const { change } = input;
   const filtered = filterFiles(input.files, [...DEFAULT_EXCLUDE, ...options.exclude], input.scope);
   const { dropped } = filtered;
+  // The lockfiles the exclusion dropped, read without a model (`review.lockfile_check`, ADR 0064).
+  const lockfile = input.lockfileCheck ? lockfileCheckOf(dropped, input.headDir) : { findings: [], unchecked: [] };
+  for (const u of lockfile.unchecked) core.log(`Lockfile check: \`${u.path}\` was not checked: ${u.reason}.`);
+  if (lockfile.findings.length > 0) core.log(`Lockfile check: ${lockfile.findings.length} finding(s), no model call.`);
   const { reviewable: kept, unreviewable } = splitUnreviewable(filtered.kept, input.headDir);
   const totalBudget = options.totalBudgetUsd;
   // The memory exceptions that may act on this diff (ADR 0057). The reserves of the verifier and of
@@ -3664,7 +3678,17 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
   const everyFile = kept.map((f) => `- ${f.filename} +${f.additions} −${f.deletions}`).join("\n");
   // The cost log line names a pull request by its number; a change without one has none.
   const number = change.identifier?.match(/^#(\d+)$/)?.[1];
+  // One search for the whole review: the evidence of every batch is planned now and its names are
+  // searched together, so the batches only read their matches.
+  const evidenceRun = await startEvidenceRun({
+    repoDir: input.headDir,
+    batches: batches.map((b) => b.files),
+    customGit: deps.git !== undefined,
+    ripgrep: () => deps.ripgrep ?? resolveRipgrep(process.env),
+    log: core.log,
+  });
   const context: ReviewContext = {
+    evidenceRun,
     describe: change.describe,
     headSha: change.head.sha,
     headDir: input.headDir,
@@ -3920,6 +3944,7 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
     running.add(task);
   }
   await Promise.all(running);
+  if (evidenceRun.tally.searches > 0) core.log(evidenceSummaryLine(evidenceRun.tally));
   // A batch that threw (not a failed call: those are outcomes) ends the review as it always did,
   // after the ones in flight finished and were counted.
   if (fatal) throw fatal.error;
@@ -3981,6 +4006,10 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
     checked = verified.findings;
     verification = verified.record;
   } else checked = annotateUnverified(merged.findings);
+  // The lockfile check's findings are the engine's own, worded the same every time: the verifier never
+  // sees them, so it cannot refute a comparison that needs no judgement. Memory cannot mute one: they are
+  // fix/security findings, which are protected, and a lockfile is never among the reviewed files.
+  if (lockfile.findings.length > 0) checked = [...checked, ...annotateUnverified(lockfile.findings)];
   // After verification, so the floor applies to the final severity (ADR 0057). Muted findings leave
   // the list here: nothing below, the anchors, the fidelity grade or the posting, ever sees them.
   const memoryStep = await matchExceptions(core, options, context, exceptionPlan, checked, Math.max(totalBudget - spent, 0), refused?.text);
@@ -4001,6 +4030,9 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
 
   // The anchor is decided here, so a sink needs no patch to know which findings sit on a diff line.
   const commentable = new Map(kept.map((f) => [f.filename, commentableLines(f.patch ?? "")]));
+  // A lockfile is not in `kept`, but a finding on one of its diff lines is anchored like any other.
+  for (const f of dropped)
+    if (lockfile.findings.some((x) => x.path === f.filename)) commentable.set(f.filename, commentableLines(f.patch ?? ""));
   // A distributed-repo run (ADR 0043): a reference into a sibling stays only if its line exists in that
   // member's snapshot at that commit, in every text the model wrote that reaches the result. The snapshots
   // are still on disk here; the caller removes them after.
@@ -4451,6 +4483,8 @@ export function githubReviewInput(p: {
   commentsPointToDocs?: boolean;
   /** `review.rewritten_assertions` is on at the base commit. */
   rewrittenAssertions?: boolean;
+  /** `review.lockfile_check` is on at the base commit. */
+  lockfileCheck?: boolean;
 }): ReviewInput {
   return {
     format: REVIEW_INPUT_FORMAT,
@@ -4485,6 +4519,7 @@ export function githubReviewInput(p: {
     ...(p.pathPolicyChanged ? { pathPolicyChanged: true as const } : {}),
     ...(p.commentsPointToDocs ? { commentsPointToDocs: true as const } : {}),
     ...(p.rewrittenAssertions ? { rewrittenAssertions: true as const } : {}),
+    ...(p.lockfileCheck ? { lockfileCheck: true as const } : {}),
   };
 }
 
@@ -4809,7 +4844,77 @@ export async function review(deps: Deps, repo: string, pr: number, words: string
     files = [...files.filter((f) => !unreadNames.has(f.filename)), ...carried];
   }
   const { kept, dropped } = filterFiles(files, [...DEFAULT_EXCLUDE, ...config.exclude], paths);
+  const headDir = deps.repoDir ?? process.cwd();
+  // The base commit and its `.wachiman.yml` policy, read once and only when something needs them.
+  let basePolicy: { base: string; policy: ReviewPolicy } | undefined;
+  const policyAtBase = () => {
+    if (!basePolicy) {
+      const base = baseSha(gh, repo, pr);
+      basePolicy = { base, policy: readBasePolicy(gh, repo, base, deps.warn) };
+    }
+    return basePolicy;
+  };
+  // A push with nothing to send a model that still changed a lockfile (`review.lockfile_check`, ADR 0064):
+  // the check needs no model, so its findings are posted as a review, at no cost. False when the
+  // setting is off, no lockfile of a checked kind changed, or the check found nothing.
+  const postLockfileOnly = async (): Promise<boolean> => {
+    if (!dropped.some((f) => isCheckedLockfile(f.filename) !== null)) return false;
+    // A setting that cannot be read is an absent one: this run keeps the notice it always posted, so a
+    // repository that never opted in cannot fail here on a GitHub read it did not need before.
+    let at: { base: string; policy: ReviewPolicy };
+    try {
+      at = policyAtBase();
+    } catch (error) {
+      deps.warn(
+        `lockfile check skipped: the base commit's settings could not be read (${error instanceof Error ? error.message : String(error)})`,
+      );
+      return false;
+    }
+    const { base, policy } = at;
+    if (!policy.lockfileCheck) return false;
+    const instructions = readBaseInstructions(gh, repo, base, deps.warn);
+    const input = githubReviewInput({
+      repo,
+      pr,
+      headSha,
+      baseSha: base,
+      meta,
+      files,
+      instructions,
+      headDir,
+      scope: paths,
+      since,
+      rebased,
+      commits,
+      carried: resumed,
+      threads: [],
+      lockfileCheck: true,
+    });
+    const result = await reviewChange(input, reviewOptionsOf(config, 0), deps);
+    if (result.findings.length === 0) return false;
+    // Not flagged automatic: the run cost nothing, and a $0.00 automatic run would be counted by the ceiling.
+    const built = githubReview(result, {
+      since,
+      rebased,
+      commits,
+      carried: resumed,
+      tried: paths.length === 0 ? state?.tried : undefined,
+      warn: deps.warn,
+      scoped: paths.length > 0,
+      scopePaths: paths.length,
+      mention: config.mention,
+      repo,
+      earlierThreads: earlierThreadCount(gh, repo, pr),
+      automatic: false,
+      instructionChanges: { files: changedInstructionFiles(prFiles.map((f) => f.filename)), baseSha: instructions.baseSha },
+      estimate: onSubscription(deps),
+    });
+    refuseLeak(deps, [built.body, ...built.comments.map((c) => c.body)]);
+    postReview(deps, repo, pr, headSha, built);
+    return true;
+  };
   if (kept.length === 0) {
+    if (await postLockfileOnly()) return;
     // Signed, with a block: an unsigned notice would leave `pr-state` at `review_missing` for a head
     // the engine decided on purpose has nothing to review. The marker moves unless the request was scoped.
     postReview(deps, repo, pr, headSha, {
@@ -4828,9 +4933,9 @@ export async function review(deps: Deps, repo: string, pr: number, words: string
   // A push whose kept files are all binaries has nothing to send a model: it costs nothing, so it
   // neither consults the ceiling nor records a $0.00 automatic run. The marker moves, as after a
   // rebase with no content change, unless the request was scoped.
-  const headDir = deps.repoDir ?? process.cwd();
   const allBinary = splitUnreviewable(kept, headDir);
   if (allBinary.reviewable.length === 0) {
+    if (await postLockfileOnly()) return;
     const named = allBinary.unreviewable.map((u) => `\`${neutralise(u.path)}\` (${u.reason})`).join(", ");
     deps.log(`Nothing to send a model: every kept file is not reviewable (${named}).`);
     postReview(deps, repo, pr, headSha, {
@@ -4849,8 +4954,10 @@ export async function review(deps: Deps, repo: string, pr: number, words: string
   // review and no marker is written, so the next push sees no marker and gates again.
   // The path rules come from the base commit whatever the model and effort inputs say; they reorder
   // the batches, so the estimate is made with them.
-  const base = baseSha(gh, repo, pr);
-  const { pathRules: baseRules, commentsPointToDocs, rewrittenAssertions } = readBasePolicy(gh, repo, base, deps.warn);
+  const {
+    base,
+    policy: { pathRules: baseRules, commentsPointToDocs, rewrittenAssertions, lockfileCheck },
+  } = policyAtBase();
   // A pull request that edits the rules is reviewed under the base's, and `.wachiman.yml` itself is
   // a critical path for that review: the head's rules are never applied, only compared.
   const pathPolicyChanged = touchesSettingsFile(prFiles) && headEditsPathRules(gh, repo, headSha, baseRules);
@@ -4949,6 +5056,7 @@ export async function review(deps: Deps, repo: string, pr: number, words: string
     pathPolicyChanged,
     commentsPointToDocs,
     rewrittenAssertions,
+    lockfileCheck,
   });
   // Everything the run reads from GitHub is read by now. The ledger is asked last, just before the
   // first paid step, so a failing read cannot leave a reservation that nobody settles.
@@ -5476,6 +5584,8 @@ export interface ReviewContext {
   claims?: readonly string[];
   /** How the cost log line names the change; absent for a change with no repository or number. */
   costTags?: Pick<CallCost, "repo" | "pr">;
+  /** The evidence search of the whole review (ripgrep, one call for every batch); absent: each batch runs `git grep`. */
+  evidenceRun?: EvidenceRun;
 }
 
 /**
@@ -5716,7 +5826,7 @@ function safeRealpath(path: string) {
  * the repository uses the symbols the batch's added lines call. Evidence is a help, never a
  * condition: any failure is a warning, the file then holds an empty document, and the review goes on.
  */
-function gatherEvidence(deps: CoreDeps, headDir: string, files: ReviewFile[], dir: string): string {
+async function gatherEvidence(deps: CoreDeps, headDir: string, files: ReviewFile[], dir: string, run?: EvidenceRun): Promise<string> {
   const batchFiles = files.map((f) => f.filename);
   const now = deps.now ?? Date.now;
   const started = now();
@@ -5725,11 +5835,27 @@ function gatherEvidence(deps: CoreDeps, headDir: string, files: ReviewFile[], di
   try {
     plan = planEvidence(files.map((f) => ({ filename: f.filename, addedLines: addedLinesOf(f.patch) })));
     if (plan.symbols.length > 0) {
-      const found = collectEvidence(
-        plan,
-        { repoDir: headDir, batchFiles },
-        { ...defaultEvidenceIo, ...(deps.git ? { git: deps.git } : {}), now },
-      );
+      // ripgrep's answer is in memory already; a name it has not searched (a retry batch plans a
+      // different set of files) is searched now. If ripgrep failed, this batch searches with git.
+      const searcher = run?.searcher;
+      if (searcher) await searcher.ensure(plan.symbols.map((s) => s.name));
+      const io = { ...defaultEvidenceIo, ...(deps.git ? { git: deps.git } : {}), now };
+      // After a ripgrep failure a name it already answered is still served from memory; only a name
+      // it never searched goes to git grep.
+      let gitSearches = 0;
+      const viaGit = gitSymbolSearch(io, headDir);
+      const search: SymbolSearch | undefined = !searcher
+        ? undefined
+        : searcher.usable
+          ? searcher.search
+          : searcher.withFallback(viaGit, () => (gitSearches += 1));
+      const searchStarted = now();
+      const found = collectEvidence(plan, { repoDir: headDir, batchFiles }, io, undefined, search);
+      if (run && !searcher?.usable && (searcher ? gitSearches > 0 : true)) {
+        run.tally.backend = "git grep";
+        run.tally.searches += searcher ? gitSearches : plan.symbols.length;
+        run.tally.ms += now() - searchStarted;
+      }
       doc = found.doc;
       for (const w of found.warnings) deps.warn(w);
     }
@@ -5769,7 +5895,7 @@ async function reviewBatch(
   try {
     writeFileSync(join(dir, "pr.json"), JSON.stringify({ title: ctx.meta.title, body: ctx.meta.body, author: ctx.meta.author }, null, 2));
     writeFileSync(join(dir, "threads.json"), JSON.stringify(threads, null, 2));
-    const evidence = gatherEvidence(deps, ctx.headDir, files, dir);
+    const evidence = await gatherEvidence(deps, ctx.headDir, files, dir, ctx.evidenceRun);
     const questions = selectQuestions(files);
     deps.log(`Data-path questions for part ${part.index} of ${part.total}: ${questions.map((q) => q.id).join(", ") || "none"}`);
     // The sibling snapshots and their section, only when a file of this call triggered a contract.
