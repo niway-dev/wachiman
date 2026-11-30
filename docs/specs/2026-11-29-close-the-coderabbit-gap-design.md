@@ -55,6 +55,21 @@ Each is scored against the 47 with three runs, the held-out 10 included, before 
 2. **Noise.** New questions can raise style or false findings. The scoring counts them per run.
 3. **Go knowledge.** One case (9095-r2-i05) needs knowledge outside the repository and is not fixable by
    the engine.
+4. **The evidence pack barely reaches the prompt, on TypeScript too.** Measured on 2026-11-29 with the
+   engine's own functions on a small demo project: all 12 batches came out `truncated`, and the slice in
+   the prompt held 2% to 11% of the call-site evidence found. In one batch 29 of 41 symbols were never
+   searched, the pricing function among them. Layer 2 ranks symbols for Go only and leaves the caps of 12
+   symbols, 2 call sites per symbol in the prompt and 6 KB in place. Whether layer 2 widens to every
+   language and to how the prompt budget is spent is not decided. Numbers and limits:
+   [what the reviewer lacks](../research/2026-11-29-what-the-reviewer-lacks.md#the-evidence-pack-what-the-engine-collects-and-what-reaches-the-prompt).
+5. **Capabilities the four units do not add.** A classification of 108 misses across five benchmark sets
+   puts 41 under "the decisive code was never opened" and 21 under "opened and accepted". Three earlier
+   prompt-only experiments did not move those two groups. Three capabilities are proposed and none is
+   decided: a reference map computed by the engine with the sites handed over as obligations (needs the
+   owner's yes, by name, to vendored tree-sitter), execution in local mode so a suspicion is proven, and
+   a repository memory kind "invariant" mined from past fixes. They are tried one at a time, each with its
+   own experiment, after this spec's scoring. The living record is
+   [what the reviewer lacks](../research/2026-11-29-what-the-reviewer-lacks.md).
 
 ## Out of scope
 
@@ -101,6 +116,12 @@ The counts add up to 65, not 47: one defect can fit more than one pattern.
 | 2. Two async steps interleave | 16 | [#8764](https://github.com/OrchestratorInc/agent-orchestrator/pull/8764#discussion_r4642390054): expiry checked before a long wait, not after | The two-calls-in-flight question matched only ts/js/py with `await`, so it never fired on Go | Two-calls question on Go, wait-guard liveness |
 | 3. Outside rule, or failure between two steps | 12 | [#9086](https://github.com/OrchestratorInc/agent-orchestrator/pull/9086#discussion_r4698550172): state deleted and saved before the provider call | No question asks what happens if the process stops between two writes | Crash-window question |
 | 4. Same function, weaker statement | 17 | [#9086](https://github.com/OrchestratorInc/agent-orchestrator/pull/9086#discussion_r4698550180): CodeRabbit saw a stopped device; Wachiman saw only that it was slow | The model wrote the loss into a closed contract and called it "brief" or "narrow" (3 verified) | Contract lapses, guard symmetry, reset on key change |
+
+### The wider diagnosis
+
+This spec covers one set. [What the reviewer lacks](../research/2026-11-29-what-the-reviewer-lacks.md) is the
+living document for all five sets: the capability gaps, the evidence-pack measurement, the proposals that
+are not units here, and a log updated after each experiment.
 
 ### What the root-cause analysis ruled out
 

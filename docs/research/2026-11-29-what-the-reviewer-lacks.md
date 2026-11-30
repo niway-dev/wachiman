@@ -1,0 +1,246 @@
+# What the reviewer lacks: the capability gaps behind the missed defects
+
+- **Date:** 2026-11-29. **Living document:** it is updated after each experiment until the work in
+  the [close-the-CodeRabbit-gap spec](../specs/2026-11-29-close-the-coderabbit-gap-design.md) ends.
+  The log at the bottom says what changed and when.
+- **Status:** diagnosis and proposals. Nothing here is decided or built. A proposal that changes the
+  engine goes through the spec and, where a later reader will ask "why this and not that", an ADR.
+- **Goal it serves:** find at least 50% of the serious defects in one review.
+
+## Summary (one minute)
+
+108 known misses from five benchmark sets were sorted by what the reviewer would have needed to
+catch them. The largest group is not a reasoning failure: in 41 of 108 the decisive code was never
+opened, and in 21 more it was opened and accepted. Three earlier experiments changed the prompt
+(more questions, a second "hunter" call, a judge call) and none moved these classes. So the
+proposals below add capabilities the reviewer does not have, instead of more questions:
+
+1. **A reference map computed by the engine**, handed to the model as a list of sites it must open,
+   with the engine checking from the read trace that each was opened.
+2. **Execution**, so the model can prove a suspicion instead of judging it by reading.
+3. **A repository memory kind "invariant"**, mined from the repository's own past fixes.
+
+A measurement on 2026-11-29 adds a fourth, smaller item that comes first because it is cheap:
+**the call-site evidence the engine already collects barely reaches the prompt** (2% to 11% of it
+on a small demo project). Section "The evidence pack" has the numbers.
+
+## Where we are
+
+Share of known defects found in one review, per set (existing data, no new runs):
+
+| Set | What is counted | Found |
+| --- | --- | --- |
+| Martian | High and Critical, 66 defects, v1.22.0 Sonnet | 82% |
+| kaipu-record, 5 pull requests | 14 Medium+ defects | 52% Opus v1.4.0, 38% Sonnet |
+| kaipu-record, 5 pull requests | 27 known defects, v1.22.0 Sonnet | 48% |
+| Held-out | | 33% |
+| agent-orchestrator | 34 valid CodeRabbit cases | 24% |
+| t3code escaped defects | defects that reached production | 8% |
+
+Repeating the same review and taking the union raises the figure without any engine change: one
+run 40.5%, two 53.6%, three 61.2% across all sets with repeated runs. Mixing models does not beat
+repeating one. The owner asked for solutions, not more passes, so this is recorded as a fact about
+run-to-run spread and not proposed as the fix.
+
+## The gaps
+
+Source: the [miss catalogue](https://github.com/niway-dev/wachiman-benchmarks/pull/55) (108 rows,
+one per missed defect, in review). The capability column is this document's classification of
+those rows. 44 rows have a cause stated by their source; 64 are inferred from the defect's
+description, and the "not looked" group is almost all inferred (1 of 41 source-stated), because run
+records do not list which files the model read.
+
+| # | What the reviewer lacked | Misses | Medium+ | Example (— where none is sourced yet) |
+| --- | --- | --- | --- | --- |
+| 1 | **Did not look at the other side.** The decisive code is outside the changed lines: a sibling path (14), another reader (13), another writer (7), a caller (5), configuration (2) | 41 | 13 | A new list is not cleared when the harness changes; the cleanup lives in a file the pull request did not touch |
+| 2 | **Looked and accepted.** Trusted a guard (5), followed one path only (8), accepted the behavior as intended (3), not stated (5) | 21 | 13 | The model wrote the loss into a closed contract and called the window "brief" |
+| 3 | **Not reached, or unstable.** Found in some runs and not in others, or the batch never got there | 14 | 9 | — |
+| 4 | **A rule from outside the repository** (a library, a platform, a protocol) | 11 | 2 | — |
+| 5 | **Needs execution to see** | 11 | 2 | — |
+| 6 | **Reported badly.** Found, then given the wrong severity or location | 6 | 3 | CodeRabbit saw a stopped device; Wachiman reported only that it was slow |
+| 7 | **Intent unknown.** Only the author knows which behavior is wanted | 3 | 0 | |
+| — | Cannot tell | 1 | | |
+
+Gaps 1 and 2 hold 62 of the 108 misses and 26 of the 42 Medium+ ones. They are the target.
+
+## Why more questions do not close gaps 1 and 2
+
+- **The data-path questions** (five, chosen by the engine) are in the product. The misses above
+  happened with them on.
+- **A judge call** over the first review's notes (2026-11-13) did not reach the bar the owner set,
+  and the owner decided the product does not change. That decision reopens when a second pass,
+  repeated at least twice, reaches 1 in 3 held-out cases with at most one wrong alarm per review.
+- **A hazard-hunter call** with a frozen prompt
+  ([experiment](https://github.com/niway-dev/wachiman-benchmarks/pull/56), in review): 2 of 13
+  escaped defects in each of two repetitions, one of them already caught by the first review. The
+  bar was not met. It raised no wrong alarm in 16 alarm rows, at $0.66 per review. On three of the
+  misses it opened the right code and judged it safe, or said it could not tell.
+
+In all three the model was asked to think harder about code it had, or to go and find code on its
+own. Neither changes what it is handed or what it can do.
+
+## The evidence pack: what the engine collects and what reaches the prompt
+
+The engine already looks for "who else uses this". For each batch it takes the call-like symbols
+in the added lines, searches the repository for them by text, and inlines a slice in the prompt
+(`src/evidence.ts`). The caps:
+
+| Cap | Value |
+| --- | --- |
+| Symbols searched per batch | 12 |
+| Call sites kept per symbol in `evidence.json` | 6 (3 when the file would pass its size cap) |
+| Call sites shown per symbol in the prompt | 2 |
+| Context lines around a call site | 4 |
+| Characters per line | 100 |
+| `evidence.json` | 16 KB |
+| Slice inlined in the prompt | 6 KB |
+
+### Measured on a small project (2026-11-29)
+
+The engine's own functions (`planBatches`, `planEvidence`, `collectEvidence`, `fitEvidence`,
+`renderEvidenceSlice`, v1.22.2) were run on the three largest pull requests of
+[wachiman-demo-shop](https://github.com/niway-dev/wachiman-demo-shop), a small shopping-cart app.
+No model was called. Each pull request passes 1,000 changed lines, so the engine splits it into
+batches; 12 of the 13 batches have source code.
+
+**All 12 batches came out `truncated`.** The slice in the prompt holds 2% to 11% of the bytes of
+call-site evidence that exists in the repository for the batch's symbols.
+
+| Batch | Added source lines | Symbols found / searched / with something in the prompt | Call sites found / in file / in prompt | Bytes: all found → after symbol and site caps → file → prompt |
+| --- | --- | --- | --- | --- |
+| PR 2, 1 of 6 | 814 | 41 / 12 / 10 | 237 / 30 / 17 | 158,004 → 34,785 → 15,771 → 5,905 |
+| PR 2, 2 of 6 | 803 | 26 / 12 / 7 | 136 / 27 / 10 | 88,907 → 20,330 → 14,229 → 5,480 |
+| PR 2, 3 of 6 | 937 | 38 / 12 / 5 | 387 / 32 / 10 | 247,547 → 23,321 → 16,344 → 5,320 |
+| PR 2, 4 of 6 | 946 | 11 / 11 / 8 | 157 / 29 / 2 | 101,634 → 40,056 → 15,310 → 5,696 |
+| PR 2, 5 of 6 | 244 | 15 / 12 / 8 | 128 / 32 / 14 | 80,953 → 21,551 → 15,213 → 6,095 |
+| PR 2, 6 of 6 | 285 | 26 / 12 / 9 | 214 / 26 / 18 | 137,910 → 29,508 → 12,742 → 5,556 |
+| PR 4, 1 of 4 | 426 | 31 / 12 / 8 | 362 / 28 / 10 | 241,372 → 35,322 → 15,962 → 6,121 |
+| PR 4, 2 of 4 | 949 | 14 / 12 / 6 | 104 / 30 / 2 | 69,401 → 20,625 → 15,147 → 5,292 |
+| PR 4, 3 of 4 | 861 | 44 / 12 / 8 | 285 / 28 / 14 | 191,767 → 31,017 → 15,344 → 5,699 |
+| PR 1, 1 of 3 | 726 | 52 / 12 / 4 | 102 / 21 / 8 | 71,221 → 15,922 → 15,922 → 4,143 |
+| PR 1, 2 of 3 | 553 | 24 / 12 / 4 | 48 / 14 / 7 | 34,019 → 11,624 → 11,624 → 3,601 |
+| PR 1, 3 of 3 | 519 | 38 / 12 / 4 | 116 / 12 / 7 | 75,322 → 9,803 → 9,803 → 3,312 |
+
+What the cuts look like inside one batch (PR 2, 1 of 6, a cart, coupons and checkout feature):
+
+- 41 symbols found. 12 searched. 29 never searched, among them `priceCart` (19 uses), `quoteCart`
+  (4) and `formatMoney` (7): the functions that compute and show the total.
+- Among the 12 searched, `getTime` and `randomUUID` are shown in the prompt. `money` (52 uses) was
+  searched and kept in the file, then cut from the prompt by the 6 KB cap: 0 of 52 shown.
+- The ranking puts member calls first (`api.admin.coupons.create`, `x.getTime()`), so a generic
+  method name outranks a domain function written as a plain call.
+- The search is by text. `create`, `update` and `all` each mix several unrelated functions with the
+  same name, so part of the 6 KB is spent on call sites of a different function.
+
+Limits of this measurement:
+
+- It measures what the engine hands the model. The model can still open files with its own tools;
+  how many it opens was not measured, here or in any run record.
+- The search ran on the `git grep` fallback. The engine uses ripgrep when installed; the two match
+  sets were not compared.
+- Diffs came from `git diff` on the pull request's base and head, not from the GitHub API.
+- One small TypeScript project. It shows the caps bite even there; it is not a rate for all
+  repositories.
+
+### The "truncated in 23 of 24 runs" figure
+
+It comes from
+[why CodeRabbit found more](https://github.com/niway-dev/wachiman-benchmarks/blob/main/agent-orchestrator/why-coderabbit-found-more.md):
+"The pack was marked `truncated` (about 15 KB) in 23 of the 24 runs." It is the engine's own status
+in the run logs of agent-orchestrator (`evidence: N symbol(s) found, M call site(s), B bytes,
+truncated|complete`). A recount on 2026-11-29: 24 runs, 25 batch lines, 24 truncated and 1
+complete, so every run had at least one truncated batch. The logs record symbols found, call sites
+kept and bytes; they do not record which cap fired or which symbols were cut. Symbols found per run
+range from 5 to 72, so up to 60 symbols in one run were never searched. The same analysis marks
+"truncation is why those 20 defects were missed" as a hypothesis, and it still is.
+
+## What would close the gaps
+
+### 0. Make the evidence that exists reach the prompt (new, from the measurement)
+
+Cheap, and it does not need a new dependency. To be tried one change at a time:
+
+- Rank symbols by how informative they are: defined in the repository, rare, not on a stop list,
+  domain names before generic method names. The spec's evidence-ranking unit does this for Go; the
+  measurement shows the same problem on TypeScript.
+- Spend the prompt budget on breadth first: one line per call site (file, line, the line itself)
+  for every searched symbol, then context for the top ones, so no searched symbol shows 0.
+- List the symbols that were not searched, by name, in the prompt, so the model knows what it was
+  not told and can search itself. Today the note says only how many.
+- Record in the run log which cap fired and which symbols were cut, so the next analysis can test
+  the hypothesis instead of restating it.
+- Raising the 6 KB and 16 KB caps is the last lever, not the first: it costs tokens on every batch.
+
+### 1. A reference map computed by the engine, and enforced opening (gap 1)
+
+Text search cannot follow an alias or a property-named handler: measured in the
+[flow-questions spec](../specs/2026-10-31-flow-questions-and-evidence-design.md), it found 0 of 2
+consumers of `libraryChanged`. That spec decided on a vendored tree-sitter layer for this, TypeScript
+and TSX first, and it was never built.
+
+- The engine resolves, for each changed definition and each changed write: its other readers, its
+  other writers, its callers, and the sibling paths that do the same job.
+- The model receives them as obligations ("these 7 sites use what you changed; open each and say
+  what happens there"), not as optional context.
+- The engine checks from the read trace that each site was opened. A site not opened is reported as
+  not reviewed instead of silently passing.
+
+Constraint: the [zero-dependencies ADR](../adr/0002-typescript-on-bun-zero-dependencies.md) allows
+a library only when the owner asks for it by name; the flow-questions spec names vendored
+tree-sitter as the first candidate and says it reopens that ADR. **Open: the owner's yes, by name.**
+
+### 2. Execution (gaps 2 and 5)
+
+The model accepts a guard or a "brief window" because it can only read. With a sandbox it can
+write a ten-line script that calls the function with the suspicious input and see the result. A
+finding then carries a reproduction, and a suspicion that does not reproduce is dropped.
+
+Constraints: `SECURITY.md` says the engine never runs inside the reviewed head, and in GitHub
+Actions the pull request's code would run next to the API key. The
+[local tooling ADR](../adr/0053-local-reviews-run-the-repository-formatters-and-linters-it-already-installed.md)
+(proposed, not implemented) already draws the line at local reviews. **Proposal: local mode only
+first. Open: the owner's decision on where execution is allowed.**
+
+### 3. Repository memory kind "invariant" (gaps 2 and 4)
+
+The [repository memory](../adr/0056-repository-memory-lives-in-wachiman-memory-and-changes-only-through-one-draft-pull-request.md)
+holds two kinds today, `convention` and `exception`. Neither says "in this repository, every write
+to X must also clear Y". Past fix commits state exactly that. Mining them into an `invariant` kind
+gives the reviewer the rule a maintainer would apply. On agent-orchestrator, 3 of CodeRabbit's
+real, CodeRabbit-only defects cite "Source: Learnings"; whether that is the same mechanism is not known.
+
+### Rules every proposal follows
+
+- New behavior is [opt-in per repository and off by default](../adr/0064-new-review-behavior-is-opt-in-per-repository-and-off-by-default.md).
+- One gap at a time, each with its own experiment, scored on held-out cases and repeated runs, with
+  wrong alarms and cost reported.
+
+## What this means for the spec
+
+The spec studies the 47 defects only CodeRabbit raised on agent-orchestrator, and builds four
+units: evidence ranking for Go, the two-calls question on Go, contract lapses as findings, and
+four diff-shape questions. Against this diagnosis:
+
+- **Evidence ranking for Go** is the same direction as item 0. The measurement says it should not
+  be Go-only, and that ranking alone leaves the 2-sites-per-symbol and 6 KB cuts in place.
+- **The question units** (two-calls on Go, four diff-shape questions) add prompt questions. The
+  three experiments above did not move gaps 1 and 2 with questions; the spec's own scoring on the
+  held-out 10 is the test, and this document does not prejudge it.
+- **Contract lapses as findings** targets gap 2. An earlier check here found that a rule on *open*
+  contracts would have surfaced 0 of 3 noted-not-reported defects, because the model had marked
+  them closed. The spec's unit reads closed contracts that name a loss, which is the right target.
+- The reference map, execution and invariants are not in the spec's units. They are listed there
+  as open questions for the owner.
+
+## Open decisions
+
+| # | Decision | Owner | Default if not answered |
+| --- | --- | --- | --- |
+| 1 | Vendored tree-sitter, TypeScript and TSX first | Cristian, by name | Not built; item 0 goes first |
+| 2 | Where the reviewer may execute code | Cristian | Local mode only |
+| 3 | Which gap is the first experiment | Cristian | Item 0, the evidence pack |
+
+## Log
+
+- **2026-11-29.** Document created from the conversation's diagnosis. Added the evidence-pack
+  measurement on wachiman-demo-shop and the recount of the "23 of 24" figure. No experiment run yet.
