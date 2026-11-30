@@ -49,7 +49,7 @@ describe("rewrittenAssertionLines", () => {
 });
 
 describe("other languages", () => {
-  test("reads Go and Python test files and Rust macros", () => {
+  test("reads a Go test file and Rust macros", () => {
     const go = {
       filename: "pkg/stock_test.go",
       additions: 1,
@@ -59,6 +59,39 @@ describe("other languages", () => {
     const src = { filename: "pkg/stock.go", additions: 1, deletions: 1, patch: "@@ -1,1 +1,1 @@\n-a\n+b" };
     expect(findRewrittenAssertions([src, go]).assertions).toEqual([{ path: "pkg/stock_test.go", line: 5 }]);
     expect(rewrittenAssertionLines("@@ -2,1 +2,1 @@\n-    assert_eq!(f(1), 2);\n+    assert_eq!(f(1), 3);")).toEqual([2]);
+  });
+});
+
+describe("test file patterns and limits", () => {
+  const src = { filename: "lib/stock.py", additions: 1, deletions: 1, patch: "@@ -1,1 +1,1 @@\n-a\n+b" };
+  const patch = "@@ -5,1 +5,1 @@\n-    assert f() == 1\n+    assert f() == 2";
+  test.each([
+    "tests/test_stock.py",
+    "test_stock.py",
+    "lib/stock_test.py",
+    "src/stock_test.rs",
+    "src/StockTest.java",
+    "src/StockTests.kt",
+    "src/StockTests.swift",
+    "e2e/stock.ts",
+  ])("treats %s as a test file", (filename) => {
+    expect(findRewrittenAssertions([src, { filename, additions: 1, deletions: 1, patch }]).assertions).toEqual([
+      { path: filename, line: 5 },
+    ]);
+  });
+  test("does not treat a source file as a test", () => {
+    expect(findRewrittenAssertions([src, { filename: "lib/latest.py", additions: 1, deletions: 1, patch }]).assertions).toEqual([]);
+  });
+  test("a source file with no added or deleted lines is not a source change", () => {
+    const idle = { filename: "src/stock.ts", additions: 0, deletions: 0, patch: "" };
+    expect(findRewrittenAssertions([idle, REWRITTEN_TEST])).toEqual({ sources: [], assertions: [] });
+  });
+  test("lists at most five assertions and counts the rest", () => {
+    const rows = Array.from({ length: 7 }, (_, i) => `-expect(f(${i})).toBe(1);\n+expect(f(${i})).toBe(2);\n x`).join("\n");
+    const many = { filename: "src/stock.test.ts", additions: 7, deletions: 7, patch: `@@ -1,21 +1,21 @@\n x\n${rows}` };
+    const hint = renderRewrittenAssertionHint([SOURCE, many]);
+    expect(hint).toContain("(and 2 more)");
+    expect(hint.match(/src\/stock\.test\.ts:\d+/g)?.length).toBe(5);
   });
 });
 
@@ -105,7 +138,9 @@ describe("the batch prompt", () => {
   test("on: carries the rule, at severity fix and never a blocker", () => {
     expect(prompt([SOURCE], true)).toContain(REWRITTEN_ASSERTION_RULE);
     expect(REWRITTEN_ASSERTION_RULE).toContain('"fix" at least');
+    expect(REWRITTEN_ASSERTION_RULE).toContain('cap it at "fix"');
     expect(REWRITTEN_ASSERTION_RULE).toContain('never a "blocker"');
+    expect(REWRITTEN_ASSERTION_RULE).toContain('"fix" is the floor');
   });
   test("on: carries the hint only when an assertion was rewritten next to a source change", () => {
     expect(prompt([SOURCE, REWRITTEN_TEST], true)).toContain("src/stock.test.ts:24");

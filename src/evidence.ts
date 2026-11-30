@@ -60,7 +60,7 @@ const SOURCE_FILE = new RegExp(`\\.(?:${SOURCE_EXTENSIONS.join("|")})$`);
 export const isSourceFile = (path: string) => SOURCE_FILE.test(path);
 
 const TEST_FILE = /(^|\/)(__tests__|tests?|e2e|fixtures)\/|\.(test|spec)\.[cm]?[jt]sx?$|_test\.go$|(^|\/)test_[^/]*\.py$/;
-const isTestFile = (path: string) => TEST_FILE.test(path);
+export const isTestFile = (path: string) => TEST_FILE.test(path);
 
 // ---------------------------------------------------------------------------------------------
 // Stop lists. Small on purpose: they cut the noise every diff has (control flow, builtins, test
