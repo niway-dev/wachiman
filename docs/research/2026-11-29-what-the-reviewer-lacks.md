@@ -309,7 +309,7 @@ before starting the next experiment, and add a row when a new mistake is found.
 
 | Mistake | What it cost | Check |
 | --- | --- | --- |
-| Started an experiment without reading this document | 2026-11-30: consumer evidence was built a second time and run 36 times, repeating the impact lookups verdict, which this log and a draft pull request already held | Read "Settled, do not rerun" and the log first; search open pull requests and branches for the idea; add a log line when an experiment starts, not only when it ends, so unpublished work is findable |
+| Started an experiment without reading this document | 2026-11-30: consumer evidence was built a second time and run 36 times, repeating the impact lookups verdict, which this log and the [impact lookups pull request](https://github.com/niway-dev/wachiman/pull/347) already held | Read "Settled, do not rerun" and the log first; search open pull requests and branches for the idea; add a log line when an experiment starts, not only when it ends, so unpublished work is findable |
 | Scored retrieval by a file name appearing in the block | "4 of 13 targets reached" was 0 of 4 once the decisive lines were checked | Score retrieval by the decisive lines, read from the block that was actually sent |
 | Said the engine misses a defect without running it | On the coupon example, the claimed miss was found by the model's own search | Run the engine before stating a miss |
 | Read held-out cases during analysis | 8832-r1-i05 and 9055-r2-i02 entered a target list; 8832-r1-i05's text shaped a hypothesis | Remove the held-out list from any target list before reading the cases |
@@ -360,8 +360,11 @@ What this says:
   matches (`layer` 11,209, `New` 6,767, `settings` 5,174). Vendored directories came first because
   sites are in path order. A name that matches hundreds of lines needs to be dropped, not capped.
 
-Decision: no paid runs for this lookup as it is. (A separate build of the same idea was later run with paid runs, no gain: see "Settled, do not rerun".) It stays off by default. The coupon example stays
+Decision: no paid runs for this lookup as it is. It stays off by default. The coupon example stays
 valid for the list lookup, which no catalogue case exercised.
+
+A different, unpublished build of the same idea (`feat/impact-evidence`) was later run with paid
+runs, with no gain: see "Settled, do not rerun".
 
 ### Situations of the same shape, and which lookup covers them
 
@@ -547,7 +550,7 @@ CodeRabbit raised that an independent read rated merge-blocking or fix-soon; hel
 | v1 lenses at effort medium (`exp/lens-cheap`) | 4 important held-out; lenses close in 2 to 4 turns | 2.1 times | No |
 | v1 lenses on Haiku 5.5 (`exp/lens-cheap`) | 6, 6 per run, but union 7 against 6 for the baseline: re-finds what the normal call finds | 1.4 times | No |
 | GPT-6.1 Sol as the whole engine (`exp/codex-local`) | 4 of 14 reviews finished before the account's usage limit; missed the 8714 redirect blocker | About 3 times | Unfinished |
-| Consumers of changed names in the prompt, scoped by imports, plus sibling places (local branch `feat/impact-evidence`, never published) | With the block 5 of 26, without it 7 of 26 (13 targets outside the hunks on nine events, two runs per arm, blind judges), within run-to-run spread. The "No" rests on the block holding the decisive fact in 0 of 4 checked cases ([data](https://github.com/niway-dev/wachiman-benchmarks/pull/58)) | 0.93 times the same engine without the block (fewer turns per run; within spread) | No |
+| Consumers of changed names in the prompt, scoped by imports, plus sibling places (local branch `feat/impact-evidence`, never published) | No measurable gain at two runs per arm: with the block 5 of 26, without it 7 of 26 (13 targets outside the hunks on nine events, blind judges). The "No" rests on the block holding the decisive fact in 0 of 4 checked cases ([data](https://github.com/niway-dev/wachiman-benchmarks/pull/58)) | 0.93 times the same engine without the block (fewer turns per run; within spread) | No |
 | Lens v1 (`exp/lens-hunters`): three Sonnet lenses | 7, 8 important held-out against 4, 6, 4; union 10 against 6 | 2.8 times | **The one that works** |
 
 ### What lens v1 would cost on real pull requests (2026-11-30, estimate)
