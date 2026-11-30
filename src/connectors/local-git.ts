@@ -511,10 +511,15 @@ export function localReviewPolicy(
   read?: BlobReader,
 ): ReviewPolicy {
   try {
-    const settings = localRepoSettings(repoDir, sha, git, read);
-    // No file at that commit: tell the person running the command, on the same stream as other settings lines.
-    // `localRepoSettings` also returns undefined for a read that failed or a symlink, so those say it too.
-    if (!settings) warn(MISSING_SETTINGS_NOTICE);
+    // The notice is for a file the read found absent; a read that failed says nothing (as on Actions).
+    const reader = read ?? ((path: string) => blobAt(repoDir, sha, path, git));
+    let absent = false;
+    const settings = localRepoSettings(repoDir, sha, git, (path) => {
+      const bytes = reader(path);
+      if (bytes === null && path === SETTINGS_PATH) absent = true;
+      return bytes;
+    });
+    if (absent) warn(MISSING_SETTINGS_NOTICE);
     return reviewPolicyOf(settings, warn);
   } catch (error) {
     if (!(error instanceof UsageError)) throw error;

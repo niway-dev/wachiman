@@ -314,6 +314,19 @@ describe("localInstructions", () => {
     expect(run(empty.dir, empty.base)).toEqual([]);
     const comments = dirOf({ ".wachiman.yml": "# nothing yet\n" });
     expect(run(comments.dir, comments.base)).toEqual([]);
+    // A read that fails is not a missing file.
+    const failing: string[] = [];
+    localReviewPolicy(
+      none.dir,
+      none.base,
+      "the merge-base",
+      (l) => failing.push(l),
+      spawnGit,
+      () => {
+        throw new Error("ls-tree failed");
+      },
+    );
+    expect(failing).toEqual([]);
   });
 
   test("one listing of the tree serves every instruction file and the settings file, with the same answers", () => {
