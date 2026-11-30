@@ -5599,7 +5599,7 @@ assertion in the test that covers it (a new literal after toBe, toEqual, assertE
 not a new test case), rate that test change "fix" at least, topic "tests", and ask whether the new
 expectation matches the documented behavior; do not declare a bug unless you can name the input
 that fails. If the pull request's title or body, or a doc in the diff, documents the behavior
-change, cap it at "fix": it is a question, never a "blocker", even when you cannot name the input.
+change, cap it at "fix": it is a question, never a "blocker", even when you can name the input.
 Without such documentation, "fix" is the floor, and a named failing input is the only reason to
 go higher.`;
 
