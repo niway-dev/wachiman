@@ -38,6 +38,13 @@ export const EVIDENCE_CAPS = {
   wallClockMs: 20_000,
 } as const;
 
+/**
+ * Names planned (and, with ripgrep, searched) per batch before the best `EVIDENCE_CAPS.symbols` are
+ * kept. Matches of every name come from one ripgrep call that already holds them in memory, so
+ * a wider pool costs no extra search; `git grep` runs one process per name and plans only the cap.
+ */
+export const CANDIDATE_POOL = 36;
+
 /** Extensions searched; the same list decides which added lines are read. */
 export const SOURCE_EXTENSIONS = [
   "ts",
@@ -118,6 +125,41 @@ const CHANNEL_CALLEES = words(`
   removeAllListeners postMessage publish subscribe listen dispatchEvent
 `);
 
+/**
+ * Go: standard-library and testing names. A Go repository's own helpers hide among them (`mu.Lock`,
+ * `t.Fatalf` and `t.TempDir` match tens of thousands of lines), so they are dropped before ranking.
+ * Packages are dropped as the head of a call (`fmt.Sprintf`, `os.Getenv`); the member names are the
+ * ones whose head is a variable (`mu.Lock`, `ctx.Done`, `t.Helper`).
+ */
+const GO_PACKAGES = words(`
+  fmt os errors strings strconv filepath path time context sync atomic testing require assert mock
+  suite cmp cmpopts json io ioutil bytes bufio sort slices maps reflect log slog http httptest exec
+  regexp unicode utf8 runtime signal syscall math rand url sha1 sha256 md5 hex base64 binary net
+  tls gob xml flag template csv gzip tar zip big bits heap list ring debug pprof trace embed fs
+  iotest quick
+`);
+
+const GO_MEMBERS = words(`
+  Lock Unlock RLock RUnlock TryLock Fatal Fatalf Error Errorf Helper TempDir Run Cleanup Close Done
+  Err Add Wait Get Set String Log Logf Skip Skipf SkipNow Parallel Setenv Chdir Fail FailNow Failf
+  Name Write WriteString Read Stop Reset Store Load Swap Do Cancel Context Flush Sync Scan Text Next
+  Len Less Unwrap Is As Join New Wrap Wrapf Sprintf Printf Println Print Fprintf Fprintln Sprint
+  Background TODO WithCancel WithTimeout WithDeadline WithValue TrimSpace Trim TrimPrefix TrimSuffix
+  HasPrefix HasSuffix Split Contains Replace ReplaceAll ToLower ToUpper Fields Repeat Index MkdirAll
+  Mkdir ReadFile WriteFile ReadDir Stat Remove RemoveAll Getenv Getwd Marshal Unmarshal Encode Decode
+  Now Since Sleep After Format Parse Atoi Itoa Equal NotEqual NoError Nil NotNil True False Empty
+  Eventually Panics Contains NotContains ElementsMatch
+`);
+
+/** Go builtins and conversions, dropped when called without a qualifier. */
+const GO_BARE = words(`
+  new close copy min max clear recover complex real imag string byte rune int8 int16 int32 int64
+  uint uint8 uint16 uint32 uint64 uintptr float32 float64 error any
+`);
+
+type Language = "go";
+const languageOf = (filename: string | undefined): Language | undefined => (filename?.endsWith(".go") ? "go" : undefined);
+
 // ---------------------------------------------------------------------------------------------
 // Step 1: symbols
 // ---------------------------------------------------------------------------------------------
@@ -157,6 +199,10 @@ export function definedSymbols(addedLines: string[]): Set<string> {
     for (const m of line.matchAll(new RegExp(`\\b(?:function\\*?|class|interface|type|enum|def|fn|func|struct|trait)\\s+(${IDENT})`, "g")))
       add(m[1]);
     for (const m of line.matchAll(new RegExp(`\\b(?:const|let|var|val)\\s+(${IDENT})`, "g"))) add(m[1]);
+    // Go: a receiver method `func (s *Service) Name(`, and short declarations `a, b := ...`.
+    for (const m of line.matchAll(new RegExp(`\\bfunc\\s*\\([^)]*\\)\\s*(${IDENT})\\s*[(\\[]`, "g"))) add(m[1]);
+    const short = line.match(new RegExp(`^\\s*(${IDENT}(?:\\s*,\\s*${IDENT})*)\\s*:=`));
+    if (short) for (const name of short[1].split(",")) add(name.trim());
     for (const m of line.matchAll(/\b(?:const|let|var)\s*\{([^}]*)\}/g)) {
       for (const part of m[1].split(",")) {
         const name = part.split(":").pop()?.split("=")[0].trim();
@@ -188,9 +234,11 @@ export function definedSymbols(addedLines: string[]): Set<string> {
 
 /**
  * The call-like names in `addedLines`, minus keywords, builtins and names those lines define.
- * Order of first appearance; counts are per name.
+ * Order of first appearance; counts are per name. `filename` selects the language's own stop list
+ * (Go: standard library and testing names).
  */
-export function extractCalledSymbols(addedLines: string[]): CalledSymbol[] {
+export function extractCalledSymbols(addedLines: string[], opts: { filename?: string } = {}): CalledSymbol[] {
+  const language = languageOf(opts.filename);
   const defined = definedSymbols(addedLines);
   const found = new Map<string, CalledSymbol>();
   const note = (symbol: Omit<CalledSymbol, "count">) => {
@@ -233,6 +281,12 @@ export function extractCalledSymbols(addedLines: string[]): CalledSymbol[] {
       if (dots > 0 && /^to[A-Z]/.test(name)) continue; // test matchers: toBe, toHaveBeenCalledWith
       if (dots > 0 && dots <= 1 && GENERIC_METHODS.has(name)) continue;
       if (dots > 0 && CHANNEL_CALLEES.has(name)) continue; // the channel string is the symbol
+      if (language === "go") {
+        if (dots === 0 && GO_BARE.has(name)) continue;
+        if (receiver && GO_PACKAGES.has(receiver)) continue;
+        if (dots > 0 && GO_MEMBERS.has(name)) continue;
+        if (dots > 0 && dots <= 1 && GENERIC_METHODS.has(name.toLowerCase())) continue; // Go exports: Start, Update, Save
+      }
       const own = receiver === "this" || receiver === "self" || receiver === "Self" || receiver === "super";
       const qualified = dots > 0 && !own;
       note({ name, kind: "call", qualified, qualifier: qualified ? chain : undefined });
@@ -274,11 +328,17 @@ export interface EvidencePlan {
   omitted: string[];
 }
 
+/** Member accesses in a chain as written: `window.electronAPI.start` is 2, `.then` is 1, `start` is 0. */
+const chainDepth = (chain: string | undefined) => (chain ? chain.split(/!?(?:\?\.|\.|::)/).length - 1 + Number(chain.startsWith(".")) : 0);
+
 /**
- * Merges the symbols of every file of a batch and ranks them: member calls and channel strings
- * first (a connection to code from elsewhere), then by how many of the batch's files use the name,
- * then by files that are not tests, then by occurrences, then by name. A name defined by any
- * added line of the batch is dropped.
+ * Merges the symbols of every file of a batch and ranks them: channel strings and deep member
+ * chains first (a connection to code from elsewhere), then by how many of the batch's files use the
+ * name, then by files that are not tests, then by occurrences, then by name. A one-level member call
+ * (`mu.Lock`, `cfg.Parse`) gets no bonus and ranks below a bare call: it is as likely a library as the
+ * repository, and a bare call to a repository helper must not rank below it. A name defined by any added line of the
+ * batch is dropped. With a search that has match counts, `collectEvidence` then keeps the most
+ * useful of the `maxSymbols` planned.
  */
 export function planEvidence(files: EvidenceFileInput[], opts: { maxSymbols?: number } = {}): EvidencePlan {
   const max = opts.maxSymbols ?? EVIDENCE_CAPS.symbols;
@@ -286,7 +346,7 @@ export function planEvidence(files: EvidenceFileInput[], opts: { maxSymbols?: nu
   const defined = definedSymbols(sources.flatMap((f) => f.addedLines));
   const merged = new Map<string, PlannedSymbol>();
   for (const file of sources) {
-    for (const s of extractCalledSymbols(file.addedLines)) {
+    for (const s of extractCalledSymbols(file.addedLines, { filename: file.filename })) {
       if (s.kind === "call" && defined.has(s.name)) continue;
       const key = `${s.kind}:${s.name}`;
       const known = merged.get(key);
@@ -310,9 +370,11 @@ export function planEvidence(files: EvidenceFileInput[], opts: { maxSymbols?: nu
     }
   }
   const prodFiles = (s: PlannedSymbol) => s.files.filter((f) => !isTestFile(f)).length;
+  const connected = (s: PlannedSymbol) => s.kind === "channel" || chainDepth(s.qualifier) >= 2;
   const ranked = [...merged.values()].sort(
     (a, b) =>
-      Number(b.qualified) - Number(a.qualified) ||
+      Number(connected(b)) - Number(connected(a)) ||
+      Number(a.qualified) - Number(b.qualified) || // a bare call before a one-level member call
       b.files.length - a.files.length ||
       prodFiles(b) - prodFiles(a) ||
       b.occurrences - a.occurrences ||
@@ -512,6 +574,7 @@ function definitionPattern(symbol: string) {
     [
       `\\b(?:function\\*?|class|interface|type|enum|def|fn|func|struct|trait)\\s+${s}\\b`,
       `\\b(?:const|let|var|val)\\s+${s}\\b\\s*[=:]`,
+      `\\bfunc\\s*\\([^)]*\\)\\s*${s}\\s*[(\\[]`, // Go receiver method
       `^\\s*${s}\\s*:\\s*(?:async\\s*)?(?:\\(|function\\b|${IDENT}\\s*=>)`,
       `^\\s*(?:(?:public|private|protected|static|async|override|readonly|export)\\s+)*\\*?\\s*${s}\\s*(?:<[^>()]*>)?\\([^)]*\\)\\s*(?::\\s*[^={;]+)?\\{\\s*$`,
     ].join("|"),
@@ -531,6 +594,47 @@ function excerptOf(lines: string[], line: number): string[] {
   return block.map((l, i) => `${from + i}| ${clip(l.slice(cut))}`);
 }
 
+/** Matches outside the batch up to this many are rare; up to the second, common; above it, very common. */
+const RARE_MATCHES = 40;
+const COMMON_MATCHES = 400;
+
+/** Extensions that share a language, so `.ts` and `.tsx` are neighbours and `.go` is not. */
+const LANGUAGE_FAMILY: Record<string, string> = {
+  ts: "js",
+  tsx: "js",
+  js: "js",
+  jsx: "js",
+  mjs: "js",
+  cjs: "js",
+  vue: "js",
+  svelte: "js",
+  java: "jvm",
+  kt: "jvm",
+};
+const familyOf = (path: string) => {
+  const ext = path.slice(path.lastIndexOf(".") + 1);
+  return LANGUAGE_FAMILY[ext] ?? ext;
+};
+const dirSegments = (path: string) => path.split("/").slice(0, -1);
+
+/**
+ * How near a call site is to the files that use the symbol: tier 0 is the same directory, tier 1 the
+ * same language, tier 2 the rest; `depth` is the shared leading directories, for ordering inside a
+ * tier. In a monorepo this keeps the frontend caller next to a change ahead of a CLI that is path-ordered first.
+ */
+function localityOf(file: string, origins: string[]): { tier: number; depth: number } {
+  const dir = dirSegments(file);
+  let best = { tier: 2, depth: 0 };
+  for (const origin of origins) {
+    const from = dirSegments(origin);
+    let depth = 0;
+    while (depth < dir.length && depth < from.length && dir[depth] === from[depth]) depth++;
+    const tier = dir.length === from.length && depth === dir.length ? 0 : familyOf(file) === familyOf(origin) ? 1 : 2;
+    if (tier < best.tier || (tier === best.tier && depth > best.depth)) best = { tier, depth };
+  }
+  return best;
+}
+
 /**
  * Runs the plan: one `git grep -nwF` per symbol in `repoDir`, then builds the document. It never
  * throws: a failing search is a note, a search past the time box is `not_searched`. Returns the
@@ -540,10 +644,11 @@ export function collectEvidence(
   plan: EvidencePlan,
   ctx: { repoDir: string; batchFiles: string[] },
   io: EvidenceIo = defaultEvidenceIo,
-  caps: { wallClockMs?: number; callSites?: number } = {},
+  caps: { wallClockMs?: number; callSites?: number; symbols?: number } = {},
   search: SymbolSearch = gitSymbolSearch(io, ctx.repoDir),
 ): { doc: EvidenceDoc; warnings: string[] } {
   const wallClockMs = caps.wallClockMs ?? EVIDENCE_CAPS.wallClockMs;
+  const maxSymbols = caps.symbols ?? EVIDENCE_CAPS.symbols;
   const maxSites = caps.callSites ?? EVIDENCE_CAPS.callSites;
   const started = io.now();
   const deadline = started + wallClockMs;
@@ -553,7 +658,8 @@ export function collectEvidence(
   const entries: EvidenceEntry[] = [];
   const noOther: string[] = [];
   const notSearched = [...plan.omitted];
-  if (plan.omitted.length > 0) notes.push(`${plan.omitted.length} more candidate symbol(s) beyond the cap of ${EVIDENCE_CAPS.symbols}.`);
+  if (plan.omitted.length > 0) notes.push(`${plan.omitted.length} more candidate symbol(s) beyond the ${plan.symbols.length} considered.`);
+  const found: { planned: PlannedSymbol; order: number; defMatch?: Match; others: Match[]; outputCut: boolean }[] = [];
   const lineCache = new Map<string, string[] | null>();
   const linesOf = (path: string) => {
     if (!lineCache.has(path)) lineCache.set(path, io.readLines(ctx.repoDir, path));
@@ -591,12 +697,33 @@ export function collectEvidence(
       noOther.push(planned.name);
       continue;
     }
+    found.push({ planned, order: found.length, defMatch, others, outputCut: run.outputCut === true });
+  }
+
+  // Keep the most useful `maxSymbols` of what was found: a name with a call site elsewhere, then one
+  // the repository defines (or a channel string), then the rarer one, then the planned order. With the
+  // plan at the cap this only reorders; with a wider plan it is what lets a repository's own helper
+  // take the slot of a library name.
+  const rarity = (matches: number) => (matches <= RARE_MATCHES ? 0 : matches <= COMMON_MATCHES ? 1 : 2);
+  const ranked = [...found].sort(
+    (a, b) =>
+      Number(a.others.length === 0) - Number(b.others.length === 0) ||
+      Number(!(a.planned.kind === "channel" || a.defMatch)) - Number(!(b.planned.kind === "channel" || b.defMatch)) ||
+      rarity(a.others.length) - rarity(b.others.length) ||
+      a.order - b.order,
+  );
+  for (const left of ranked.slice(maxSymbols)) notSearched.push(left.planned.name);
+  if (ranked.length > maxSymbols)
+    notes.push(`${ranked.length - maxSymbols} searched symbol(s) left out as less useful than the ${maxSymbols} kept.`);
+
+  for (const { planned, defMatch, others, outputCut } of ranked.slice(0, maxSymbols)) {
     const callRe = new RegExp(`${escapeRe(planned.name)}\\s*\\(`);
-    // Production callers before test callers, calls before mere references, then path order.
+    // Closest first (same directory, then same language, then the rest), production callers before
+    // test callers, calls before mere references, then the nearer path, then path order.
     const rank = (m: Match) => Number(isTestFile(m.file)) * 2 + Number(!callRe.test(m.text));
     const picked = others
-      .map((m, i) => ({ m, i }))
-      .sort((a, b) => rank(a.m) - rank(b.m) || a.i - b.i)
+      .map((m, i) => ({ m, i, near: localityOf(m.file, planned.files) }))
+      .sort((a, b) => a.near.tier - b.near.tier || rank(a.m) - rank(b.m) || b.near.depth - a.near.depth || a.i - b.i)
       .slice(0, maxSites)
       .map((x) => x.m);
     const sites: CallSite[] = picked.map((m) => {
@@ -608,7 +735,7 @@ export function collectEvidence(
         excerpt: lines ? excerptOf(lines, m.line) : [`${m.line}| ${clip(m.text)}`],
       };
     });
-    const cutByCap = others.length > sites.length || run.outputCut === true;
+    const cutByCap = others.length > sites.length || outputCut;
     entries.push({
       symbol: planned.name,
       kind: planned.kind,
@@ -620,7 +747,7 @@ export function collectEvidence(
       ...(defMatch ? { definition_guess: { file: defMatch.file, line: defMatch.line, text: clip(defMatch.text.trim()) } } : {}),
       call_sites: sites,
     });
-    if (run.outputCut) notes.push(`The search for ${planned.name} produced more output than the buffer; its list is partial.`);
+    if (outputCut) notes.push(`The search for ${planned.name} produced more output than the buffer; its list is partial.`);
   }
 
   const truncated = notes.length > 0 || entries.some((e) => e.status === "truncated") || notSearched.length > 0;
