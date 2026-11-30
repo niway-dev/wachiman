@@ -20,6 +20,8 @@ import {
   SEVERITY,
   TOPIC,
   COMMENT_PARAGRAPH,
+  IMPACT_PARAGRAPH,
+  reviewOptionsOf,
   buildBatchPrompt,
   type ReviewContext,
   resolveScope,
@@ -1292,6 +1294,29 @@ describe("buildBatchPrompt", () => {
     expect(text.trimEnd().endsWith("</diff>")).toBe(true);
   });
 
+  test("impact lookups: with no slice the prompt is byte for byte what it was; with one, the paragraph and the slice follow the evidence", () => {
+    const slice = '<impact provenance="text_match">\n## This change modifies f (a.ts). It is used in 1 place outside this part.\n</impact>';
+    const none = (evidence: string) => buildBatchPrompt(ctx, files, false, { index: 1, total: 2 }, "/tmp/d", ctx.instructions, evidence);
+    const withImpact = (evidence: string, impact = slice) =>
+      buildBatchPrompt(ctx, files, false, { index: 1, total: 2 }, "/tmp/d", ctx.instructions, evidence, undefined, impact);
+    for (const evidence of ["", "<evidence>\nx\n</evidence>"]) {
+      const off = none(evidence);
+      expect(withImpact(evidence, "")).toBe(off);
+      expect(off).not.toContain(IMPACT_PARAGRAPH);
+      expect(off).not.toContain("<impact");
+      const on = withImpact(evidence);
+      // Removing exactly what the option adds gives the prompt of the option off.
+      expect(on.replace(`\n${IMPACT_PARAGRAPH}\n${slice}\n`, "")).toBe(off);
+      if (evidence) expect(on.indexOf("<impact")).toBeGreaterThan(on.indexOf("</evidence>"));
+      expect(on.indexOf("<impact")).toBeLessThan(on.indexOf("## Risk facts and judgement"));
+    }
+  });
+
+  test("impact lookups are an option of the review that is absent unless the setting is on", () => {
+    expect(reviewOptionsOf(loadConfig({}), 5)).not.toHaveProperty("impactLookups");
+    expect(reviewOptionsOf(loadConfig({ WACHIMAN_IMPACT_LOOKUPS: "1" }), 5).impactLookups).toBe(true);
+  });
+
   test("without the comment rule the prompt does not mention comments or any category", () => {
     expect(prompt()).not.toContain("Comments in the added lines");
     expect(prompt()).not.toContain("tautology");
@@ -1368,7 +1393,7 @@ describe("buildBatchPrompt", () => {
   describe("data-path questions", () => {
     const withPatch = (name: string, patch: string) => [file(name, 1, 0, patch)];
     const destructive = withPatch("src/main/heal.ts", "@@ -0,0 +1 @@\n+  unlinkSync(source);");
-    const ask = (f: ReviewFile[], questions?: Parameters<typeof buildBatchPrompt>[8]) =>
+    const ask = (f: ReviewFile[], questions?: Parameters<typeof buildBatchPrompt>[7]) =>
       buildBatchPrompt(ctx, f, false, { index: 1, total: 1 }, "/tmp/d", ctx.instructions, "", questions);
 
     test("without a pattern in the added lines the prompt is the one from before the questions existed", () => {

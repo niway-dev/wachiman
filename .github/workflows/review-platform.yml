@@ -228,6 +228,14 @@ on:
           See docs/pr-confidence.md
         type: boolean
         default: false
+      impact_lookups:
+        description: >-
+          Trial. Besides the call-site evidence, put into each batch's prompt the places that use what
+          the change modified, found by text search: the users of a changed definition, the readers of a
+          field that carries a changed type, and the files that list a new union or enum member's
+          siblings but not the member. No extra model call; the batch's reading grows. See docs/reviews.md
+        type: boolean
+        default: false
       memory_proposals:
         description: >-
           Let a thread reply propose an entry for the repository's memory (`.wachiman/memory/`) when the
@@ -419,6 +427,7 @@ jobs:
           WACHIMAN_MODEL: ${{ inputs.model }}
           WACHIMAN_EFFORT: ${{ inputs.effort }}
           WACHIMAN_VERIFY: ${{ inputs.verify }}
+          WACHIMAN_IMPACT_LOOKUPS: ${{ inputs.impact_lookups }}
           WACHIMAN_VERIFY_BUDGET_USD: ${{ inputs.verify_budget_usd }}
           WACHIMAN_VERIFIER_MODEL: ${{ inputs.verifier_model }}
           WACHIMAN_MAX_TURNS: ${{ inputs.max_turns }}
@@ -701,6 +710,7 @@ jobs:
           WACHIMAN_MODEL: ${{ inputs.model }}
           WACHIMAN_EFFORT: ${{ inputs.effort }}
           WACHIMAN_VERIFY: ${{ inputs.verify }}
+          WACHIMAN_IMPACT_LOOKUPS: ${{ inputs.impact_lookups }}
           WACHIMAN_VERIFY_BUDGET_USD: ${{ inputs.verify_budget_usd }}
           WACHIMAN_VERIFIER_MODEL: ${{ inputs.verifier_model }}
           WACHIMAN_MAX_TURNS: ${{ inputs.max_turns }}

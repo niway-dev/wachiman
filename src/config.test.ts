@@ -40,11 +40,19 @@ describe("loadConfig", () => {
       confidence: false,
       priorityTrial: false,
       memoryProposals: false,
+      impactLookups: false,
       limitMode: "fail",
       limitBypass: false,
       ledgerUnavailable: "run",
     });
     expect(warnings).toEqual([]);
+  });
+
+  test("impact lookups are off unless the value is 1 or true, and any other value is a usage error", () => {
+    expect(load({}).config.impactLookups).toBe(false);
+    for (const value of ["1", "true"]) expect(load({ WACHIMAN_IMPACT_LOOKUPS: value }).config.impactLookups).toBe(true);
+    for (const value of ["0", "false"]) expect(load({ WACHIMAN_IMPACT_LOOKUPS: value }).config.impactLookups).toBe(false);
+    expect(() => load({ WACHIMAN_IMPACT_LOOKUPS: "yes" })).toThrow("WACHIMAN_IMPACT_LOOKUPS must be 1, true, 0 or false");
   });
 
   test("the priority trial is on only with the exact value 1", () => {

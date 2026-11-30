@@ -203,6 +203,16 @@ textual evidence, not a verdict: it can be incomplete and misses renamed or alia
 full list is in the run's scratch directory as `evidence.json`; caps and limits are in
 [architecture.md](architecture.md#call-site-evidence-evidencejson).
 
+With `impact_lookups` on (off by default, a trial), the prompt also gets a second block that answers
+the other question: who uses what this change **modified**. It lists, by the same kind of text
+search, the places outside the batch that use a name the change defines or edits, the readers of
+a field that carries a type the change edits, and the files that name the other values of a union,
+enum or list that gains a new value but do not name the new one. The model is told to open each listed
+site before it finishes the part. The block is capped at 3 KB, ranks test files after the rest,
+leaves out documents and the batch's own files, and names what a cap cut. It is a list of places
+to open, not a verdict: a match can be a different thing with the same name. See
+[configuration.md](configuration.md).
+
 ## Coverage: what "reviewed" means
 
 The first line of the review says whether everything was covered:

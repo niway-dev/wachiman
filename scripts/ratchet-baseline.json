@@ -130,7 +130,6 @@
     "TS2345": {
       "src/ask.ts": 1,
       "src/engine.fake.test.ts": 1,
-      "src/engine.test.ts": 3,
       "src/engine.ts": 5,
       "src/pr-state-wait.test.ts": 27,
       "src/review-format/view.test.ts": 2
@@ -144,9 +143,6 @@
     },
     "TS2365": {
       "src/pr-template/format.ts": 1
-    },
-    "TS2493": {
-      "src/engine.test.ts": 1
     },
     "TS2532": {
       "src/engine.fake.test.ts": 1

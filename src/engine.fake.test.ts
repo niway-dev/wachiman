@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   GhError,
+  IMPACT_PARAGRAPH,
   changeSignature,
   comment,
   lastEngineMarker,
@@ -1595,6 +1596,84 @@ describe("ownChangeSince", () => {
   test("without both patches nothing can be told apart: the patch is kept", () => {
     expect(ownChangeSince(since, undefined, then)).toBe(since);
     expect(ownChangeSince(undefined, now, then)).toBeUndefined();
+  });
+});
+
+describe("impact lookups reach the batch only when the option is on", () => {
+  const PRICING = "src/pricing.ts";
+  const CALLER = "src/checkout.ts";
+  const files = [
+    {
+      filename: PRICING,
+      additions: 2,
+      deletions: 0,
+      patch: "@@ -1,3 +1,3 @@ export function priceCart(cart) {\n   const x = 1;\n-  return 0;\n+  return 1;\n }",
+    },
+  ];
+
+  const run = async (env: Record<string, string>, git: Deps["git"]) => {
+    const headDir = mkdtempSync(join(tmpdir(), "head-"));
+    mkdirSync(join(headDir, "src"));
+    writeFileSync(join(headDir, PRICING), "export function priceCart(cart) {\n  const x = 1;\n  return 1;\n}\n");
+    const posted: { review?: { body: string; comments: unknown[] } } = {};
+    const provider = new FakeProvider([() => ({ structuredOutput: out({ files_reviewed: [PRICING], summary: "ok" }) })]);
+    // Not about the pinned prompts: the golden files stay as they are.
+    provider.record = false;
+    const warnings: string[] = [];
+    const logs: string[] = [];
+    const deps: Deps = {
+      gh: fakeGh(posted, {}, files),
+      provider,
+      config: loadConfig(env),
+      repoDir: headDir,
+      log: (l) => void logs.push(l),
+      warn: (l) => void warnings.push(l),
+      git,
+    };
+    await review(deps, "o/r", 7, []);
+    return { provider, posted, warnings, logs };
+  };
+  const callers: Deps["git"] = (args) => ({
+    status: 0,
+    stdout: args[args.indexOf("-e") + 1] === "priceCart" ? `${CALLER}:2:  const p = priceCart(cart);` : "",
+  });
+
+  test("on: the prompt carries the paragraph and the slice, after the evidence and before the rules", async () => {
+    const r = await run({ WACHIMAN_IMPACT_LOOKUPS: "1" }, callers);
+    const prompt = r.provider.requests[0].prompt;
+    expect(prompt).toContain(IMPACT_PARAGRAPH);
+    expect(prompt).toContain("## This change modifies priceCart (src/pricing.ts). It is used in 1 place outside this part.");
+    expect(prompt).toContain(`- ${CALLER}:2\n    const p = priceCart(cart);`);
+    expect(prompt.indexOf("<impact")).toBeLessThan(prompt.indexOf("## Risk facts and judgement"));
+    expect(r.logs.some((l) => /^batch 1\/1: impact: 1 name\(s\), 0 field\(s\), 0 sibling set\(s\), 1 site\(s\), \d+ bytes, \d+ ms$/.test(l))).toBe(true);
+  });
+
+  test("off: no impact search runs and the prompt never mentions it", async () => {
+    let searched = false;
+    const r = await run({}, (args) => {
+      searched = true;
+      return callers(args, { cwd: "", timeoutMs: 1 });
+    });
+    expect(searched).toBe(false);
+    const prompt = r.provider.requests[0].prompt;
+    expect(prompt).not.toContain("<impact");
+    expect(prompt).not.toContain(IMPACT_PARAGRAPH);
+  });
+
+  test("a git that throws never fails the review: a warning and no slice", async () => {
+    const r = await run({ WACHIMAN_IMPACT_LOOKUPS: "1" }, () => {
+      throw new Error("boom");
+    });
+    expect(r.posted.review).toBeDefined();
+    expect(r.warnings.join("\n")).toContain("Impact lookups skipped");
+    expect(r.provider.requests[0].prompt).not.toContain("<impact");
+  });
+
+  test("a search that fails is a warning, the review goes on", async () => {
+    const r = await run({ WACHIMAN_IMPACT_LOOKUPS: "1" }, () => ({ status: 128, stdout: "", error: "fatal: not a git repository" }));
+    expect(r.posted.review).toBeDefined();
+    expect(r.warnings.join("\n")).toContain("Impact lookups skipped");
+    expect(r.provider.requests[0].prompt).not.toContain("<impact");
   });
 });
 

@@ -152,6 +152,12 @@ export interface EngineConfig {
    * default; enabled only by `1` or `true`. Read by the thread-only run.
    */
   memoryProposals: boolean;
+  /**
+   * `WACHIMAN_IMPACT_LOOKUPS`: besides the call-site evidence, each batch's prompt lists where the
+   * rest of the repository uses what the change modified (`impact.ts`). Off by default; enabled
+   * only by `1` or `true`.
+   */
+  impactLookups: boolean;
 }
 
 /** The verifier's model when `WACHIMAN_VERIFIER_MODEL` is unset (Claude Code only). */
@@ -239,6 +245,10 @@ export function loadConfig(env: Env, warn: (line: string) => void = console.erro
   if (memoryProposalsRaw !== undefined && !["0", "1", "true", "false"].includes(memoryProposalsRaw)) {
     throw new UsageError(`WACHIMAN_MEMORY_PROPOSALS must be 1, true, 0 or false (unset means off), got "${memoryProposalsRaw}".`);
   }
+  const impactLookupsRaw = get("IMPACT_LOOKUPS");
+  if (impactLookupsRaw !== undefined && !["0", "1", "true", "false"].includes(impactLookupsRaw)) {
+    throw new UsageError(`WACHIMAN_IMPACT_LOOKUPS must be 1, true, 0 or false (unset means off), got "${impactLookupsRaw}".`);
+  }
   const confidenceRaw = get("CONFIDENCE");
   if (confidenceRaw !== undefined && !["0", "1", "true", "false"].includes(confidenceRaw)) {
     throw new UsageError(`WACHIMAN_CONFIDENCE must be 1, true, 0 or false (unset means off), got "${confidenceRaw}".`);
@@ -318,6 +328,7 @@ export function loadConfig(env: Env, warn: (line: string) => void = console.erro
     confidence: confidenceRaw === "1" || confidenceRaw === "true",
     priorityTrial: get("PRIORITY_TRIAL") === "1",
     memoryProposals: memoryProposalsRaw === "1" || memoryProposalsRaw === "true",
+    impactLookups: impactLookupsRaw === "1" || impactLookupsRaw === "true",
     ledgerUrl,
     dailyBudgetUsd: get("DAILY_BUDGET_USD") === undefined ? undefined : number("DAILY_BUDGET_USD", 0),
     weeklyBudgetUsd: get("WEEKLY_BUDGET_USD") === undefined ? undefined : number("WEEKLY_BUDGET_USD", 0),
