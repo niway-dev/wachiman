@@ -60,7 +60,7 @@ const SOURCE_FILE = new RegExp(`\\.(?:${SOURCE_EXTENSIONS.join("|")})$`);
 export const isSourceFile = (path: string) => SOURCE_FILE.test(path);
 
 const TEST_FILE = /(^|\/)(__tests__|tests?|e2e|fixtures)\/|\.(test|spec)\.[cm]?[jt]sx?$|_test\.go$|(^|\/)test_[^/]*\.py$/;
-const isTestFile = (path: string) => TEST_FILE.test(path);
+export const isTestFile = (path: string) => TEST_FILE.test(path);
 
 // ---------------------------------------------------------------------------------------------
 // Stop lists. Small on purpose: they cut the noise every diff has (control flow, builtins, test
@@ -69,7 +69,7 @@ const isTestFile = (path: string) => TEST_FILE.test(path);
 
 const words = (text: string) => new Set(text.split(/\s+/).filter(Boolean));
 
-const KEYWORDS = words(`
+export const KEYWORDS = words(`
   if for while switch catch function return typeof await async new super import require constructor
   void delete throw else do with yield of in instanceof from export default class extends this
   def fn func print len range str int float bool list dict set tuple isinstance super self
@@ -134,7 +134,7 @@ export interface CalledSymbol {
   count: number;
 }
 
-const IDENT = "[A-Za-z_$][\\w$]*";
+export const IDENT = "[A-Za-z_$][\\w$]*";
 /** `a.b.c(`, `a?.b(`, `a!.b(`, `a::b(` and a leading-dot `.b(`; generics between name and paren allowed. */
 const CALL_RE = new RegExp(`(?<![\\w$])(\\.?${IDENT}(?:!?(?:\\?\\.|\\.|::)${IDENT})*)(?:<[^<>()]*>)?\\(`, "g");
 const CHANNEL_SHAPE = "[A-Za-z][\\w]*(?:[-:.][\\w]+)+";
@@ -143,7 +143,7 @@ const CHANNEL_ARG_RE = new RegExp(`(${IDENT})\\s*\\(\\s*(["'])(${CHANNEL_SHAPE})
 const CHANNEL_CONST_RE = new RegExp(`\\b\\w*(?:channel|event)\\w*\\s*[:=]\\s*(["'])(${CHANNEL_SHAPE})\\1`, "gi");
 const STRING_RE = /"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'/g;
 
-const isCommentLine = (line: string) => /^\s*(?:\/\/|\/\*|\*|#)/.test(line);
+export const isCommentLine = (line: string) => /^\s*(?:\/\/|\/\*|\*|#)/.test(line);
 
 /** Names the given added lines define: functions, classes, variables, methods and parameters. */
 export function definedSymbols(addedLines: string[]): Set<string> {
@@ -503,7 +503,7 @@ function parseMatches(stdout: string): Match[] {
   return out;
 }
 
-const escapeRe = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+export const escapeRe = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /** Best effort: lines that read like the definition of `symbol`. */
 function definitionPattern(symbol: string) {
@@ -518,9 +518,9 @@ function definitionPattern(symbol: string) {
   );
 }
 
-const IMPORT_LINE = /^\s*(?:import\b|export\s*(?:\*|\{[^}]*\})\s*from\b|from\s+\S+\s+import\b|use\s+\S+;)/;
+export const IMPORT_LINE = /^\s*(?:import\b|export\s*(?:\*|\{[^}]*\})\s*from\b|from\s+\S+\s+import\b|use\s+\S+;)/;
 
-const clip = (text: string) => text.trimEnd().slice(0, EVIDENCE_CAPS.lineChars);
+export const clip = (text: string) => text.trimEnd().slice(0, EVIDENCE_CAPS.lineChars);
 
 function excerptOf(lines: string[], line: number): string[] {
   const from = Math.max(1, line - EVIDENCE_CAPS.contextLines);
@@ -670,7 +670,7 @@ export function emptyEvidence(batchFiles: string[], reason: string): EvidenceDoc
 // ---------------------------------------------------------------------------------------------
 
 export const serializeEvidence = (doc: EvidenceDoc) => JSON.stringify(doc, null, 1);
-const bytesOf = (text: string) => Buffer.byteLength(text, "utf8");
+export const bytesOf = (text: string) => Buffer.byteLength(text, "utf8");
 
 /**
  * Makes the document fit `maxBytes`, losing the least useful detail first: excerpts of call sites
