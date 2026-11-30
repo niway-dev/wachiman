@@ -359,6 +359,36 @@ calls, more related files split apart, and the $3 run budget reached sooner. Par
 lines still found 15 and 26 symbols, over the cap of 12. Decision: not changed now; to be tested
 alone, never together with another change.
 
+### Compute levers on the released engine (2026-11-30)
+
+Four arms on v1.22.2 with no code change, each changing only environment settings, on the seven
+agent-orchestrator events used for the per-branch checks (21 verified reference defects, three runs
+per arm, scored blind by a Sonnet worker together with the three v1.22.2 runs).
+
+| Arm | Setting | Caught of 63 | Defects caught at least once | Cost per review (API price) |
+| --- | --- | --- | --- | --- |
+| Baseline | Sonnet 5.5, 1,000-line batches, effort high | 11 (17.5%) | 6 of 21 | $0.35 |
+| Small batches | `WACHIMAN_BATCH_LINES=150` | 12, plus 2 partial (19.0%) | 6 of 21 | $0.61 |
+| Opus | `WACHIMAN_MODEL=claude-opus-5-5` | 9 (14.3%) | 5 of 21 | $0.51 |
+| Higher effort | `WACHIMAN_EFFORT=xhigh` | 11 (17.5%) | 4 of 21 | $0.65 |
+| Opus and small batches | both | 11, plus 2 partial (17.5%) | 8 of 21 | $1.19 |
+
+- **No arm moves the rate.** Spending two to three times more on the same procedure finds the same
+  share. This also answers the batch-size question above: 150-line batches do not help.
+- **12 of 21 defects were caught by none of the 12 runs of the first four arms.** The fifth arm
+  caught three of those once each and one more partially, and lost others.
+- The union of all 15 runs reaches 12 of 21. That is run-to-run spread, not a better reviewer.
+- The 12 never-caught defects are mostly of two shapes: something happens between two steps of the
+  changed code (a second caller, a late observation, the process stopping), or the outside thing is
+  not as assumed (a transferred issue, a renamed branch with a leftover ref, two names that collide).
+  Most have the decisive code inside the diff.
+- A plain-reading probe outside the engine (one Sonnet worker per event, the diff and the repository,
+  no engine prompt) caught 0 of 21. A second probe that required written hostile scenarios per changed
+  function did not run: the model's safeguards stopped all seven workers. That hypothesis is untested.
+
+Limits: three runs per arm; a model scorer that did not check findings against the code; the fifth
+arm and the probe were scored in a separate blind package from the first four.
+
 ### The four changes from the spec, and how each is checked
 
 The owner's rule (2026-11-29): no change merges on "checks are green". Each one gets reviews run
@@ -426,3 +456,4 @@ four diff-shape questions. Against this diagnosis:
   show no gain beyond run-to-run noise on their target events. Results written on both pull requests.
 - **2026-11-30.** Check of the Go concurrency question from its commit: one race caught 3 of 3 where
   v1.22.2 caught 0 of 3; six other concurrency defects unchanged. Written on its pull request.
+- 2026-11-30: four compute arms on v1.22.2 (small batches, Opus, higher effort, Opus with small batches): none moved the catch rate on 21 defects; 12 were caught by none of the first 12 runs. Scenario-tracing probe did not run (stopped by model safeguards).
