@@ -1316,8 +1316,10 @@ describe("buildBatchPrompt", () => {
     expect(text.indexOf(SIBLING_CONVENTIONS_PARAGRAPH)).toBeLessThan(text.indexOf("## What the change does to the running product"));
 
     // The wording that keeps the rule safe, checked in the built prompt: an edit that drops one fails here.
+    // Whitespace is collapsed so rewrapping the paragraph does not break the check.
+    const flat = text.replace(/\s+/g, " ");
     for (const phrase of [
-      "in this\nrepository",
+      "in this repository",
       "never the other repositories of a workspace",
       "ALL the compared siblings",
       "where the new member is declared",
@@ -1328,7 +1330,7 @@ describe("buildBatchPrompt", () => {
       "as unknown as X",
       "name in the body the sibling",
     ]) {
-      expect(text).toContain(phrase);
+      expect(flat).toContain(phrase);
     }
   });
 
