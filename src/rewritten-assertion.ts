@@ -1,12 +1,12 @@
 /**
  * A cheap, deterministic hint for the batch prompt: the batch changes logic in a source file and,
- * in the same diff, rewrites the expected value of an assertion in a test. A test edited to match
+ * in the same diff, changes an existing assertion line in a test. A test edited to match
  * new behavior is the classic way a regression gets approved, so the reviewer is told where it is
  * and asked whether the new expectation matches the documented behavior. It is a text match on the
  * diff, never a verdict: it cannot tell a deliberate change from a masked bug.
  */
 import { fileKind } from "./engine";
-import { isSourceFile } from "./evidence";
+import { isSourceFile, isTestFile as isEvidenceTestFile } from "./evidence";
 
 /** One rewritten assertion: the test file and the line of the new expectation at the head. */
 export interface RewrittenAssertion {
@@ -24,9 +24,10 @@ interface BatchFile {
 /** A line that asserts: `expect(...)`, `assertEqual(`, `t.is(`, `should.equal`, a bare `assert x`. */
 const ASSERTION = /\b(?:expect|assert\w*|should|t\.(?:is|equal|deepEqual))\b\s*[(.!]|^\s*assert\s/;
 
-/** Test files `fileKind` does not know: `foo_test.go`, `test_foo.py`, `foo_test.py`, `FooTest.java`, `FooTests.kt`. */
-const OTHER_TEST_FILE = /(?:^|\/)(?:test_[^/]*\.py|[^/]*_test\.(?:go|py|rs)|[^/]*Tests?\.(?:java|kt|swift))$/;
-const isTestFile = (path: string) => fileKind(path) === "test" || OTHER_TEST_FILE.test(path);
+/** Test files neither `fileKind` nor evidence.ts knows: `foo_test.py`, `foo_test.rs`, `FooTest.java`, `FooTests.kt`. */
+const OTHER_TEST_FILE = /(?:^|\/)[^/]*(?:_test\.(?:py|rs)|Tests?\.(?:java|kt|swift))$/;
+/** A test file by any of the engine's definitions, so `e2e/` (evidence.ts) and `fileKind`'s `test` agree here. */
+const isTestFile = (path: string) => fileKind(path) === "test" || isEvidenceTestFile(path) || OTHER_TEST_FILE.test(path);
 
 const squash = (s: string) => s.replace(/\s+/g, "");
 
@@ -92,7 +93,7 @@ export function renderRewrittenAssertionHint(files: readonly BatchFile[]): strin
     .map((a) => `${a.path}:${a.line}`)
     .join(", ");
   const more = assertions.length > MAX_LISTED ? ` (and ${assertions.length - MAX_LISTED} more)` : "";
-  return `The engine noticed that this part changes logic in ${sources.slice(0, MAX_LISTED).join(", ")} and, in the same diff, rewrites
-the expected value of an existing assertion at ${where}${more}. Apply the rule on rewritten
-assertions to it. This is a text match on the diff, not a verdict.`;
+  return `The engine noticed that this part changes logic in ${sources.slice(0, MAX_LISTED).join(", ")} and, in the same diff, changes
+an existing assertion at ${where}${more}. Apply the rule on rewritten
+assertions to it if the expected value moved. This is a text match on the whole assertion line, not a verdict.`;
 }

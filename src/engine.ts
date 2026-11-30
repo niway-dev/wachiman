@@ -5585,7 +5585,7 @@ export interface ReviewContext {
   commentsPointToDocs?: true;
   /** `review.sibling_conventions` is on at the base commit: the prompt carries `SIBLING_CONVENTIONS_PARAGRAPH`. Absent: the prompt is as it was before the rule. */
   siblingConventions?: true;
-  /** `review.rewritten_assertions` is on at the base commit: the prompt carries `REWRITTEN_ASSERTION_RULE` and the engine's hint. Absent: the prompt is as it was before the rule. */
+  /** `review.rewritten_assertions` is on at the base commit: the prompt carries `REWRITTEN_ASSERTION_RULE` and the engine's hint. Absent: the prompt omits both, so the review is the same as before the setting existed. */
   rewrittenAssertions?: true;
   /** PR Confidence on: the claims the batches assign their files to, as the claims call listed them. */
   claims?: readonly string[];
@@ -5598,15 +5598,17 @@ export interface ReviewContext {
 /**
  * The test guidance for a rewritten assertion (`review.rewritten_assertions`, ADR 0064), added to
  * the batch prompt only for a repository that turned it on: a source change and, in the same diff, a changed
- * expected value in the test that covers it. At least "fix", worded as a question; a behavior
- * change the pull request documents is asked about, never a blocker.
+ * expected value in the test that covers it. At least "fix", worded as a question; when the pull
+ * request documents the behavior change, it is capped at "fix" and never a blocker.
  */
 export const REWRITTEN_ASSERTION_RULE = `When the diff changes logic in a source file and also changes the expected value of an existing
 assertion in the test that covers it (a new literal after toBe, toEqual, assertEqual and the like,
 not a new test case), rate that test change "fix" at least, topic "tests", and ask whether the new
 expectation matches the documented behavior; do not declare a bug unless you can name the input
 that fails. If the pull request's title or body, or a doc in the diff, documents the behavior
-change, it is still a question at "fix", never a "blocker".`;
+change, cap it at "fix": it is a question, never a "blocker", even when you can name the input.
+Without such documentation, "fix" is the floor, and a named failing input is the only reason to
+go higher.`;
 
 /** Placed before the evidence slice; the slice itself comes from `renderEvidenceSlice`. */
 const EVIDENCE_PARAGRAPH = `The engine searched the repository head for the symbols this part's added lines call, and lists
