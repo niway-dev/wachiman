@@ -40,6 +40,7 @@
  */
 import { existsSync, readFileSync, statSync, writeSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { MISSING_SETTINGS_NOTICE } from "./repo-settings";
 import { writeStepSummary, type CallCost } from "./cost";
 import { loadConfig, UsageError } from "./config";
 import { runTelemetry } from "./telemetry/command";
@@ -58,6 +59,7 @@ import {
   isThreadQuestion,
   review,
   threadReplies,
+  settingsFileMissing,
   withBaseSettings,
   type Deps,
   type GhFn,
@@ -548,6 +550,12 @@ export async function main(argv: string[], env: Record<string, string | undefine
     }
     const costs: CallCost[] = [];
     const ledgerNotes: string[] = [];
+    // No `.wachiman.yml` at the base commit: say so in the log and the job summary, never in the review comment.
+    const settingsNotices: string[] = [];
+    if (effective === "review" && settingsFileMissing(defaultGh, repo, pr)) {
+      settingsNotices.push(MISSING_SETTINGS_NOTICE);
+      console.log(MISSING_SETTINGS_NOTICE);
+    }
     const deps: Deps = {
       costs,
       ledgerNotes,
@@ -566,7 +574,7 @@ export async function main(argv: string[], env: Record<string, string | undefine
       else await comment(deps, repo, pr, request, env.WACHIMAN_COMMENT_AUTHOR || undefined, commentLine);
     } finally {
       // Also after a failed run: the calls it made were paid for.
-      writeStepSummary(costs, env, undefined, ledgerNotes);
+      writeStepSummary(costs, env, undefined, ledgerNotes, settingsNotices);
     }
     return 0;
   } catch (error) {

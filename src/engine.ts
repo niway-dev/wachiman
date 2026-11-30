@@ -1799,6 +1799,19 @@ export function readBaseSettings(gh: GhFn, repo: string, sha: string): RepoSetti
 }
 
 /**
+ * Whether the base commit has no `.wachiman.yml` at all. A file that exists is present even when it
+ * is empty or only comments. Any read error counts as "unknown", not missing: the notice is never
+ * worth a failed run.
+ */
+export function settingsFileMissing(gh: GhFn, repo: string, pr: number): boolean {
+  try {
+    return fileAtBase(gh, repo, SETTINGS_PATH, baseSha(gh, repo, pr)) === null;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * What the base commit's `.wachiman.yml` says about how the change is reviewed, read in one
  * request: the `paths` rules (ADR 0058) and the opt-in `review` behaviors (ADR 0064). Read on every
  * run, whether or not `model` and `effort` were set explicitly: this is review policy, not a spend

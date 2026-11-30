@@ -30,6 +30,7 @@ import { GIT_BASE_ARGS, gitEnv, spawnGit, type GitRunner } from "../evidence";
 import {
   ignoredSettingsNote,
   parseRepoSettings,
+  MISSING_SETTINGS_NOTICE,
   pathsEdited,
   reviewPolicyOf,
   SETTINGS_PATH,
@@ -510,7 +511,10 @@ export function localReviewPolicy(
   read?: BlobReader,
 ): ReviewPolicy {
   try {
-    return reviewPolicyOf(localRepoSettings(repoDir, sha, git, read), warn);
+    const settings = localRepoSettings(repoDir, sha, git, read);
+    // No file at that commit: tell the person running the command, on the same stream as other settings lines.
+    if (!settings) warn(MISSING_SETTINGS_NOTICE);
+    return reviewPolicyOf(settings, warn);
   } catch (error) {
     if (!(error instanceof UsageError)) throw error;
     warn(ignoredSettingsNote(error.message, `${where} ${short(sha)}`));

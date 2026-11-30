@@ -644,6 +644,8 @@ topics ([cli.md](cli.md#finding-labels)), change a budget, or turn off a check. 
 ### The settings file `.wachiman.yml`
 
 `wachiman init` writes `.wachiman.yml` at the repository root ([ADR 0048](adr/0048-a-repository-settings-file-at-the-root-wachiman-yml.md)).
+A repository with no `.wachiman.yml` at the base commit runs with path rules and every opt-in review rule off; the engine says so once, in the job log and the job summary (and on stderr for `wachiman local`), never in the review comment. A file that exists but is empty or only comments counts as present.
+
 It takes these optional keys; unknown keys are ignored:
 
 ```yaml

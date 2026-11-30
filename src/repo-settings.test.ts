@@ -1,11 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import { loadConfig, UsageError } from "./config";
-import { GhError, readBaseSettings, withBaseSettings, type GhFn } from "./engine";
+import { GhError, readBaseSettings, settingsFileMissing, withBaseSettings, type GhFn } from "./engine";
 import {
   applyRepoSettings,
   effectiveSettings,
   fileSettingsNote,
   matchPathRule,
+  MISSING_SETTINGS_NOTICE,
   parsePathRules,
   parseRepoSettings,
   resolveMemorySettings,
@@ -519,5 +520,33 @@ describe("the memory key", () => {
     expect(resolved.settings.maxLoadedLines).toBe(1000);
     expect(resolved.notices).toHaveLength(1);
     expect(resolved.notices[0]).toContain("above the limit");
+  });
+});
+
+describe("the notice for a repository with no .wachiman.yml", () => {
+  test("the file is missing only when the base has none; an empty file or one of comments is present", () => {
+    expect(settingsFileMissing(fakeGh({ head: "effort: max\n" }).gh, "o/r", 5)).toBe(true);
+    expect(settingsFileMissing(fakeGh({ base: "effort: low\n" }).gh, "o/r", 5)).toBe(false);
+    expect(settingsFileMissing(fakeGh({ base: "" }).gh, "o/r", 5)).toBe(false);
+    expect(settingsFileMissing(fakeGh({ base: "# nothing yet\n" }).gh, "o/r", 5)).toBe(false);
+  });
+
+  test("a GitHub error is not a missing file: no notice, no failure", () => {
+    const gh: GhFn = () => {
+      throw new GhError("gh api failed: HTTP 502", 502, "Bad Gateway");
+    };
+    expect(settingsFileMissing(gh, "o/r", 5)).toBe(false);
+  });
+
+  test("the notice names the file, what is off and the reference page, on one line", () => {
+    expect(MISSING_SETTINGS_NOTICE).toContain("No .wachiman.yml at the base commit");
+    expect(MISSING_SETTINGS_NOTICE).toContain("docs/configuration.md#the-settings-file-wachimanyml");
+    expect(MISSING_SETTINGS_NOTICE).not.toContain("\n");
+  });
+
+  test("the review comment never carries it: the engine and the formats do not reference it", async () => {
+    for (const file of ["./engine.ts", "./formats.ts"]) {
+      expect(await Bun.file(new URL(file, import.meta.url)).text()).not.toContain("MISSING_SETTINGS_NOTICE");
+    }
   });
 });
