@@ -463,6 +463,26 @@ writing the lenses from those defects, which is why the held-out set is the figu
 stops between two saved steps), `race` (another actor between a check and its use) and `late` (a
 result arrives late or out of order), and every lens told to go through each changed function.
 
+**v2 results** (branch `exp/lens-hunters-v2`, five lenses: `stop`, `race`, `late`, `outside`,
+`twice`). Both sets rescored blind together with the baseline runs, so the baseline figures below are
+from that rescoring:
+
+| Set | v1.22.2, per run | v1 lenses | v2 lenses | Cost per review (base, v1, v2) |
+| --- | --- | --- | --- | --- |
+| Target, 21 defects | 3.7 on average | 12 | 15 (13 by a lens) | $0.35, $0.93, $1.33 |
+| Held-out, 20 defects | 5, 6, 6 | 9 | 10 | $0.30, $0.85, $1.19 |
+
+On the target set, v2 caught both crash-between-saves defects (`stop`), the excused outside reboot
+(`race`), the stale boot ID arriving late (`late`) and the plugin deduplication on the derived name
+(`outside`); none had been caught by any earlier run. On the held-out set v2 is no better than v1
+beyond noise, and the two lens runs catch different defects: their union is 14/20 against 8/20 for
+the union of the three baseline runs. v2 also missed two defects every baseline run caught, so the
+lens calls add to the normal call's results but do not make them steadier.
+
+What to take from it: the lift comes from asking for one defect shape per call, not from the exact
+lens wording; v1 gives most of it at lower cost; runs differ, so two cheap lens passes may beat one
+richer one.
+
 ### The four changes from the spec, and how each is checked
 
 The owner's rule (2026-11-29): no change merges on "checks are green". Each one gets reviews run
@@ -533,3 +553,4 @@ four diff-shape questions. Against this diagnosis:
 - 2026-11-30: four compute arms on v1.22.2 (small batches, Opus, higher effort, Opus with small batches): none moved the catch rate on 21 defects; 12 were caught by none of the first 12 runs. Scenario-tracing probe did not run (stopped by model safeguards).
 - 2026-11-30: all 426 findings of the five arms labelled as a fixer would: 10 worth blocking a merge, 207 true and minor, 167 docs or tests, 42 undecidable. Section "Settled, do not rerun" added.
 - 2026-11-30: lens calls (branch `exp/lens-hunters`): target set 12/21 in one run against 17.5% before; held-out set 9/20 against 5/20 in each of three baseline runs, at about 2.8 times the cost. Section "Lens calls" added; v2 lenses running.
+- 2026-11-30: v2 lenses: target set 15/21, held-out 10/20 (v1 9/20, baseline 5 to 6 per run); union of the two lens runs on the held-out set 14/20 against 8/20 for three baseline runs.
