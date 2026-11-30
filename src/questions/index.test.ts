@@ -12,13 +12,17 @@ const file = (filename: string, ...added: string[]): ReviewFile => ({
 const ids = (files: ReviewFile[]) => selectQuestions(files).map((q) => q.id);
 
 describe("the registry", () => {
-  test("holds the five questions once each, in a fixed order", () => {
+  test("holds the nine questions once each, in a fixed order", () => {
     expect(QUESTIONS.map((q) => q.id)).toEqual([
       "destructive-step",
       "read-error-as-empty",
       "overlapping-calls",
       "bounded-wait",
       "stale-write-back",
+      "guard-symmetry",
+      "reset-on-key-change",
+      "wait-guard-liveness",
+      "crash-window",
     ]);
   });
 
@@ -64,6 +68,17 @@ describe("selectQuestions", () => {
     expect(ids([again, heal, wait])).toEqual(["destructive-step", "bounded-wait"]);
   });
 
+  test("a batch that shows several patterns gets every matching question, in registry order, with no cap", () => {
+    const f = file(
+      "src/main/all.ts",
+      "  unlinkSync(source);",
+      "  if (!configResolved) return;",
+      "  s.saveLocked();",
+      "  await provider.shutdown(device);",
+    );
+    expect(ids([f])).toEqual(["destructive-step", "overlapping-calls", "wait-guard-liveness", "crash-window"]);
+  });
+
   test("every question can be selected by a batch (the trigger is wired, not just exported)", () => {
     const shown: Record<string, ReviewFile> = {
       "destructive-step": file("src/main/a.ts", "  unlinkSync(source);"),
@@ -81,6 +96,10 @@ describe("selectQuestions", () => {
       "overlapping-calls": file("src/main/c.ts", "  const v = await load();", "  this.cache.set(key, v);"),
       "bounded-wait": file("src/main/d.ts", "const PROBE_TIMEOUT_MS = 2000;"),
       "stale-write-back": file("src/main/e.ts", "  await writeIdentity(dir, pendingName);"),
+      "guard-symmetry": file("src/lib/bridge.ts", "  list: async () => [],", "  save: async () => { throw new Error('no'); },"),
+      "reset-on-key-change": file("src/main/g.ts", "  if (next.host !== prev.host) {", "    setModels([]);", "    setOptions([]);", "  }"),
+      "wait-guard-liveness": file("src/main/h.ts", "  if (!configResolved) return;"),
+      "crash-window": file("src/main/i.ts", "  s.saveLocked();", "  await provider.shutdown(device);"),
     };
     for (const [id, f] of Object.entries(shown)) expect(ids([f])).toContain(id);
   });

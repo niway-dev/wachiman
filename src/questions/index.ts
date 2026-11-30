@@ -8,16 +8,30 @@
 import type { ReviewFile } from "../engine";
 import { addedLinesOf } from "../evidence";
 import { QUESTION as boundedWait } from "./bounded-wait";
+import { QUESTION as crashWindow } from "./crash-window";
 import { QUESTION as destructiveStep } from "./destructive-step";
+import { QUESTION as guardSymmetry } from "./guard-symmetry";
 import { QUESTION as overlappingCalls } from "./overlapping-calls";
 import { QUESTION as readErrorAsEmpty } from "./read-error-as-empty";
+import { QUESTION as resetOnKeyChange } from "./reset-on-key-change";
 import { QUESTION as staleWriteBack } from "./stale-write-back";
 import type { DataPathQuestion } from "./types";
+import { QUESTION as waitGuardLiveness } from "./wait-guard-liveness";
 
 export type { DataPathQuestion } from "./types";
 
 /** The order here is the order of the prompt section and of the log line: never sort it. */
-export const QUESTIONS: readonly DataPathQuestion[] = [destructiveStep, readErrorAsEmpty, overlappingCalls, boundedWait, staleWriteBack];
+export const QUESTIONS: readonly DataPathQuestion[] = [
+  destructiveStep,
+  readErrorAsEmpty,
+  overlappingCalls,
+  boundedWait,
+  staleWriteBack,
+  guardSymmetry,
+  resetOnKeyChange,
+  waitGuardLiveness,
+  crashWindow,
+];
 
 /**
  * The questions that apply to at least one of `files`, each once, in registry order. A file with
