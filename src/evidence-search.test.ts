@@ -1169,7 +1169,8 @@ describe("differential: ripgrep and git grep give the same evidence", () => {
     expect(duration.status).toBe("truncated");
     expect(duration.call_sites).toHaveLength(6);
     // The batch's own directory ranks first, then path order among equals (both backends agree on it).
-    expect(duration.call_sites[0].file).toBe("src/_u.ts");
+    // src/A.ts exists only on a case-sensitive filesystem (elsewhere it overwrites src/a.ts), and it sorts first by byte.
+    expect(duration.call_sites[0].file).toMatch(/^src\/(A|_u)\.ts$/);
     const popular = (await bothBackends(repo, { symbols: [sym("popular")], omitted: [] }, [], ["popular"])).rg.doc.symbols[0];
     expect(popular.call_sites.some((c) => c.file.includes("test"))).toBe(false);
     expect(popular.total_matches).toBeGreaterThan(9);
