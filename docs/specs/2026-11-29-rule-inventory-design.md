@@ -11,7 +11,8 @@ instruction that reaches a review batch into a record (`id`, `kind`, `source`, `
 `flag`, `extends`, `related`), rendered back into a byte-identical prompt, and generates
 `docs/review-rules.md` from those records with a test that fails when it is stale. CI checks what a
 script can check (missing fields, unknown sources, near-identical texts, instruction text outside a
-record) and warns where only a reviewer can judge (same kind, partial similarity). Every pull request
+record) and, where only a reviewer can judge (same kind, partial similarity), fails until the later
+record names the other in `related` with a reason. Every pull request
 that changes the rendered prompt carries a before/after table: rules added, changed and removed and
 prompt bytes from CI, and replay results on a fixed case set from a local run whose record CI
 checks against the head.
@@ -35,8 +36,8 @@ flowchart LR
 | --- | --- | --- |
 | Prompt rules | Template strings (`RULES`, `FLOW_QUESTIONS`, `EVIDENCE_PARAGRAPH`, `RISK_PARAGRAPH`, `COMMENT_PARAGRAPH`, `claimsParagraph`, inline sentences in the batch template, the data-path questions) | Records with `id`, `kind`, `source`, `text`; the same prompt bytes are rendered from them |
 | Rule list | None | `docs/review-rules.md`, generated; a test fails when stale |
-| Duplicate rules | Nothing notices | CI fails on near-identical text; warns on shared kind or partial similarity and requires `related` |
-| Prompt golden | One fixture set, no question, evidence, claims or comment-rule branch | A frozen matrix covering every conditional fragment |
+| Duplicate rules | Nothing notices | CI fails on near-identical text, and on shared kind or partial similarity until `related` is declared |
+| Prompt golden | One fixture set, no question, evidence, claims or comment-rule branch | A frozen matrix covering every conditional fragment, with every flagged record rendered both off and on |
 | A PR that changes a rule | No evidence required | A before/after table: CI part (rules, bytes) and a replay record CI checks |
 | New check rule | Prompt text, on for everyone | A record behind an off-by-default setting ([ADR 0064](../adr/0064-new-review-behavior-is-opt-in-per-repository-and-off-by-default.md)) |
 | Owner hygiene rule | Unwritten | Written in `docs/review-rules.md` and in `.github/wachiman.md` for self-review |
@@ -48,8 +49,8 @@ flowchart LR
 | 1 | Rule hygiene is an owner rule: a new rule states a kind of check, not a single bug; an overlapping rule updates the existing one; every rule cites what justified it | Owner decision, 2026-11-25 ([issue comment](https://github.com/niway-dev/wachiman/issues/315#issuecomment-7168517558)) | 0066 (new) |
 | 2 | Rules are structured records rendered into a byte-identical prompt, not a sidecar metadata file or parsed strings | One source of truth; ids survive reordering | 0066 (new) |
 | 3 | The inventory covers every engine-owned instruction that reaches a review batch prompt; a residue test fails on instruction text outside a record | A current inventory can still be incomplete; the residue makes omissions visible | 0066 (new) |
-| 4 | Overlap: fail only on what a script can know (missing fields, unknown source, Jaccard ≥ 0.8 with `similarity()` from `src/memory/hygiene.ts`); on shared kind or Jaccard 0.5–0.8, the record that comes later in inventory order must declare `related` with a reason; a reviewer judges semantic overlap and "kind of check, not one bug" | A unique-kind rule rejects distinct checks or misses paraphrases; embeddings need a dependency ([ADR 0002](../adr/0002-typescript-on-bun-zero-dependencies.md)) | 0066 (new) |
-| 5 | Widening an existing rule is a new record with `extends: <id>` and its own off-by-default flag; its text is only the added part, so the 0.8 check still applies to it; the inventory shows it under the rule it extends | "Update instead of add" must not make an always-on rule stricter ([ADR 0064](../adr/0064-new-review-behavior-is-opt-in-per-repository-and-off-by-default.md)) | 0066 (new), reuses 0064 |
+| 4 | Overlap: fail only on what a script can know (missing fields, unknown source, Jaccard ≥ 0.8 with `similarity()` from `src/memory/hygiene.ts`); on shared kind, Jaccard 0.5–0.8, or containment ≥ 0.8 (shared words over the shorter text's words, which catches a short record repeating part of a long one), the record later in the records array must declare `related` naming each earlier record it collides with, or the test fails; `extends` counts as `related` for its parent; a reviewer judges semantic overlap and "kind of check, not one bug" | A unique-kind rule rejects distinct checks or misses paraphrases; embeddings need a dependency ([ADR 0002](../adr/0002-typescript-on-bun-zero-dependencies.md)) | 0066 (new) |
+| 5 | Widening an existing rule is a new record with `extends: <id>` and its own off-by-default flag; its text is only the added part, checked against its parent by containment; the inventory shows it under the rule it extends | "Update instead of add" must not make an always-on rule stricter ([ADR 0064](../adr/0064-new-review-behavior-is-opt-in-per-repository-and-off-by-default.md)) | 0066 (new), reuses 0064 |
 | 6 | Before/after table: CI computes rules and bytes with no model call; the author runs the replay locally and commits a record bound to the head's and the base's rendered-prompt hashes, the case-set version and the model; CI checks that binding. A rebase that leaves the base's rendered prompt unchanged keeps the record valid | Replay costs model calls and needs a key a public repo's CI should not hold for every push | 0066 (new) |
 | 7 | Replay is reported as an observation: 2 runs per arm, every attempt kept, a base-versus-base run once to measure noise; scoring v1 matches by file and the answer key's line range, and findings outside the key are listed, not called false positives | Model output varies run to run; a single run would attribute noise to a rule | 0066 (new) |
 | 8 | `source` has a type: `benchmark`, `adr`, `incident`, `legacy-unrecorded`; new check rules need `benchmark`; `legacy-unrecorded` is a ratchet that may only shrink | Severity and topic definitions came from ADRs; forcing a benchmark citation on them would manufacture provenance | 0066 (new); assumption, see open question 1 |
@@ -115,13 +116,13 @@ Each has the default this spec uses until the owner answers.
 - [ ] **AC3** `docs/review-rules.md` is generated from the records (id, kind, source, text, bytes, flag, extends, related) and a test fails when it differs from a fresh render.
 - [ ] **AC4** A residue test strips every registered text and known dynamic slot from the rendered matrix and compares the rest with a snapshot; adding an instruction sentence outside a record fails it.
 - [ ] **AC5** A test fails on a missing field, an unknown `source` type, a `benchmark` source that is not a URL or path, an `extends` or `related` pointing to an unknown id, or two texts with `similarity()` ≥ 0.8.
-- [ ] **AC6** When two records share a `kind` or have similarity between 0.5 and 0.8, the one later in inventory order must declare `related` with the other's id and a reason, or the test fails; the warning names both ids.
+- [ ] **AC6** When two records share a `kind`, have Jaccard similarity between 0.5 and 0.8, or have containment ≥ 0.8, the one later in the records array must declare `related` with the other's id and a reason (or `extends` it), or the test fails, naming both ids.
 - [ ] **AC7** A ratchet counts `legacy-unrecorded` records and fails when the count grows; the hygiene rule is in `docs/review-rules.md` and `.github/wachiman.md`.
-- [ ] **AC8** On a pull request, a CI job writes a table of rules added, changed and removed and prompt bytes (base, head, delta) over the matrix to the job summary, with no model call.
+- [ ] **AC8** On a pull request, a CI job writes a table of rules added, changed and removed and prompt bytes (base, head, delta) over the matrix, including every flagged record in its on state, to the job summary, with no model call.
 - [ ] **AC9** The same job reports whether the rendered prompt hash changed between base and head.
 - [ ] **AC10** `bun scripts/rule-replay.ts` runs base and head on the case set with 2 runs per arm, keeps every attempt, and writes found, missed and outside-key counts per case and in total.
 - [ ] **AC11** Scoring v1 matches a finding to a case by file and the answer key's line range; its version is in the record; outside-key findings are listed, not labelled false positives.
-- [ ] **AC12** The record carries the head's and the base's rendered-prompt hashes, the base commit (informational), case-set version, model and effort, scorer version and raw-result hashes.
+- [ ] **AC12** The record carries the head's and the base's rendered-prompt hashes (matrix with flags off and on), a hash of the prompt-building sources (the rule records, the renderer and `src/questions/**`, listed in one constant that a test keeps complete against the renderer's imports), the base commit (informational), case-set version, model and effort, scorer version and raw-result hashes.
 - [ ] **AC13** CI fails a pull request whose rendered prompt hash changed and whose record does not match on every bound field; the base commit alone moving (a rebase with the same base prompt) does not fail it.
 - [ ] **AC14** Each candidate rule is replayed against its ao#9068 case and the existing case set; the before/after table is in its PR.
 - [ ] **AC15** A candidate that passes ships as an opt-in record with an off-state test that proves an unconfigured repository gets the same prompt; one that fails is recorded as rejected with its numbers.
@@ -153,7 +154,7 @@ Each has the default this spec uses until the owner answers.
 | Instruction outside a record | Yes (AC4) | — |
 | Fields, source type, ids resolve | Yes (AC5) | — |
 | Near-identical wording | Yes, Jaccard ≥ 0.8 (AC5) | — |
-| Same kind or partial wording overlap | Warns, requires `related` (AC6) | Judges whether the reason holds |
+| Same kind, partial wording overlap, or a short record repeating part of a long one | Fails until `related` is declared (AC6) | Judges whether the reason holds |
 | Same check in different words | No | Yes |
 | "A kind of check, not a single bug" | No | Yes |
 | The cited benchmark case really justifies it | Only that it exists | Yes |

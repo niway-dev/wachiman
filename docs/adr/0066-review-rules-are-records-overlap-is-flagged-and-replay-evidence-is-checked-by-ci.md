@@ -33,18 +33,23 @@ cost about $1.80, per its README).
 3. **Overlap is checked in two strengths.** The test fails on what a script can know: a missing
    field, an unknown source type, an id that does not resolve, or two texts whose word-set Jaccard
    similarity (`similarity()` in `src/memory/hygiene.ts`) is 0.8 or more. When two records share a
-   `kind` or their similarity is between 0.5 and 0.8, the one later in inventory order must declare
-   `related` with the other's id and a reason.
+   `kind`, their Jaccard similarity is between 0.5 and 0.8, or their containment (shared words over
+   the shorter text's words) is 0.8 or more, the one later in the records array must declare `related`
+   with the other's id and a reason, or the test fails; `extends` counts as `related` for its parent.
+   Jaccard alone only catches near-duplicates of similar length; containment catches a short record
+   that repeats part of a long one.
    Whether two rules ask for the same check in different words, and whether a rule states a kind of
    check rather than one bug, is the reviewer's judgement; `.github/wachiman.md` asks for it.
 4. **Widening an existing rule is a new record with `extends: <id>` and its own off-by-default
-   flag.** Its text is only the added part, so the 0.8 check still applies to it. The inventory shows
+   flag.** Its text is only the added part, checked against its parent by containment. The inventory shows
    it under the rule it extends, so "update instead of add" holds for the
    reader without making an always-on rule stricter for every consumer.
 5. **A pull request that changes the rendered prompt carries a before/after table.** CI computes the
    rules added, changed and removed and the prompt bytes, with no model call. The author runs the
    replay locally (2 runs per arm, every attempt kept) and commits a record bound to the
-   head's and the base's rendered-prompt hashes, the case-set version, the model and effort, and the
+   head's and the base's rendered-prompt hashes (the matrix renders every flagged record off and on,
+   so an opt-in rule changes the hash), a hash of the prompt-building sources (records, renderer,
+   question selectors), the case-set version, the model and effort, and the
    scorer version. CI fails when the record does not match. A rebase that leaves the base's rendered
    prompt unchanged keeps the record valid; one that changes it costs a new replay. CI proves the record belongs to the
    code; it does not prove the run was not repeated until it looked good. That is an accepted trust
