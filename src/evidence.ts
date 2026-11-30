@@ -41,7 +41,7 @@ export const EVIDENCE_CAPS = {
 /**
  * Names planned (and, with ripgrep, searched) per batch before the best `EVIDENCE_CAPS.symbols` are
  * kept. Matches of every name come from one ripgrep call that already holds them in memory, so
- * a wider pool costs no extra search; `git grep` runs one process per name and plans only the cap.
+ * a wider pool adds patterns to that one call, not a search; `git grep` runs one process per name and plans only the cap.
  */
 export const CANDIDATE_POOL = 36;
 

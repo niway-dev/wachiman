@@ -471,8 +471,11 @@ names found, call sites kept, bytes and milliseconds.
 
 ### The search
 
-Two backends give the same `evidence.json`; the differential test in `src/evidence-search.test.ts`
-holds them to it.
+Two backends give the same `evidence.json` for the same plan; the differential test in
+`src/evidence-search.test.ts` holds them to it. The plans differ: with ripgrep every batch plans a
+pool of 36 candidate names (`CANDIDATE_POOL`) and keeps the most useful `EVIDENCE_CAPS.symbols`, ranking
+repository-defined and rarer names above common ones; `git grep` plans only the cap, because it runs
+one process per name.
 
 - **ripgrep (default).** Before the first batch runs, `startEvidenceRun` plans the evidence of every
   batch, takes the union of the names (a 156-batch pull request had 475 distinct names) and runs ONE
