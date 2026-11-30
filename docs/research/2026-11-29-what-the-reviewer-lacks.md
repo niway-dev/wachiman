@@ -495,7 +495,14 @@ with their model or effort set apart from the normal call (`WACHIMAN_LENS_MODEL`
 At effort medium the lenses close in two to four turns and find almost nothing: rejected. On Haiku
 the lenses read longer (17 to 26 turns), cost about $0.03 to $0.12 each, and caught two important
 defects for $0.11 per review; they also raise twice as many findings as v1, so their precision has
-to be checked before this counts as a win. A second Haiku run is in progress.
+to be checked before this counts as a win.
+
+Second Haiku run, rescored blind together with the first, the baseline and v1: 6 and 6 important
+defects ($0.41 and $0.45 per review), 2 by a lens in each, from 23 and 22 lens findings. But the
+union of the two Haiku runs is 7 against 6 for the baseline and 10 for v1: the Haiku lenses mostly
+find what the normal call already finds in some runs (8764-r1-i09 twice, which two baseline runs
+caught), while the Sonnet lenses find defects no baseline run caught (8764-r1-i07, 8832 cap,
+9148-r1-i03, 9148-r1-i04). Haiku lenses buy steadiness, not new defects; v1 stays the arm to beat.
 
 ### Settled, do not rerun
 
