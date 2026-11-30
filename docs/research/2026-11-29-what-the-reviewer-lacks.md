@@ -461,6 +461,22 @@ stable across repeats: about 7.5 against 4.7 important defects per review, at 2.
 v1. v2 costs more for no gain over v1. Defects only lens runs caught: 8764-r1-i03, 8764-r1-i07,
 9148-r1-i03, 9148-r1-i04, 9036-r1-i05. Next: the three v1 lenses as one combined call, to cut cost.
 
+**One combined lens call (2026-11-30, rejected).** Branch `exp/lens-combo` puts the three v1 lens
+tasks in one extra call (`WACHIMAN_LENSES=combo`), checked one after the other. Two held-out runs,
+rescored blind together with three baseline runs and two v1 runs (Sonnet scorer, `BRIEF.md` rule):
+
+| Arm | Important held-out defects caught (of 15), per run | Union | Cost per review |
+| --- | --- | --- | --- |
+| Released engine | 4, 4, 4 | 6 | $0.30 |
+| Combined lens, one extra call | 5, 5 | 7 | $0.53 |
+| Lens v1, three extra calls | 7, 8 | 10 | $0.85 |
+
+One call asked for three shapes behaves like the normal call asked for many: it keeps one more
+defect per review, not three. The extra important defect per added dollar is about 4 for the
+combined call and 6 for v1. Separate calls are what buy the lift; v1 stays the arm to beat. This
+rescoring gave the baseline 4, 4, 4 where the earlier one gave 4, 6, 4, and v1 7, 8 against 8, 7:
+the scorer's spread is about one defect per run.
+
 ### Settled, do not rerun
 
 Measured on agent-orchestrator and not worth more tokens unless the engine's procedure changes:
@@ -471,10 +487,9 @@ Measured on agent-orchestrator and not worth more tokens unless the engine's pro
 - Both together: same catch rate, 3.4 times the cost.
 - More repository text in the prompt by name matching (impact lookups, evidence ranking, contracts
   as findings): no gain beyond run-to-run spread.
-- Lens calls, one extra call per defect shape (v1 three lenses, v2 five): 3 to 4 times the cost. A
-  fixer-view audit of all 280 findings (GPT-6.1 Sol) found no new merge-blocking finding on the
-  held-out set (baseline 1 per run, v1 1, v2 0); the extra findings are true but minor. The gains on
-  the target set (8 new merge-blocking defects for v2) are the defects the lenses were written from.
+- Lens v2 (five lenses): costs more than v1 for no gain on the held-out set. (Lens v1 itself is not
+  settled: it is the arm that works; see "The gap, stated once".)
+- The three v1 lenses merged into one call: 5 of 15 important held-out defects against 7.5 for v1.
 - State pass (`exp/state-pass`: an inventory of shared state, then one investigation per state
   group): missed both kill-test defects (9076-r3-i02, ao-9055-C4) at 1.5 to 5.8 times the cost. On
   9076-r3 the inventory named the exact state and sites and the investigation still closed in four
