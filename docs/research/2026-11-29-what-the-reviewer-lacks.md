@@ -367,10 +367,20 @@ exist, and the result is written in its pull request.
 
 | Change | State | Offline evidence | Check from its commit |
 | --- | --- | --- | --- |
-| [Closed contracts that name a loss become a question](https://github.com/niway-dev/wachiman/pull/345) | Open | 4 of 67 contracts flagged, the 3 targets among them | Running: 9055-r1, 8714-r1, 9086-r1 |
-| [Evidence ranking, repository helpers before library calls](https://github.com/niway-dev/wachiman/pull/342) | Open | On the demo shop with ripgrep: 36 names planned instead of 12, 5 left unsearched instead of 29, `getTime` and `randomUUID` gone; `priceCart` still not shown, the 6 KB slice is the limit | Queued: 8714-r1, 9055-r1, 9086-r1, 9095-r1 |
-| [The two-calls question on Go](https://github.com/niway-dev/wachiman/pull/344) | Open | The question fires on 4 Go events where it did not | Queued: 8720-r1, 9076-r1, 9076-r3, 9086-r1 |
+| [Closed contracts that name a loss become a question](https://github.com/niway-dev/wachiman/pull/345) | Open | 4 of 67 contracts flagged, the 3 targets among them | **No gain beyond noise.** 3 events, 39 defect × run slots: v1.22.2 caught 7, the branch 8 and 1 partial. A contract became a question in 2 of 9 runs, never a normal finding |
+| [Evidence ranking, repository helpers before library calls](https://github.com/niway-dev/wachiman/pull/342) | Open | On the demo shop with ripgrep: 36 names planned instead of 12, 5 left unsearched instead of 29, `getTime` and `randomUUID` gone; `priceCart` still not shown, the 6 KB slice is the limit | **No gain beyond noise.** 4 events, 45 slots: 7 caught on both. One defect up (1/3 to 3/3), two down |
+| [The two-calls question on Go](https://github.com/niway-dev/wachiman/pull/344) | Open | The question fires on 4 Go events where it did not | Running: 8720-r1, 9076-r1, 9076-r3, 9086-r1 |
 | [Four diff-shape questions](https://github.com/niway-dev/wachiman/pull/343) | Closed by the owner | Triggers fire; three earlier experiments showed questions do not move gaps 1 and 2 | None |
+| [Impact lookups](https://github.com/niway-dev/wachiman/pull/347) | Draft, off by default | 0 of 21 decisive sites named on the catalogue | None: cancelled after the offline result |
+
+Method of the checks: reviews from the branch's commit, three runs per event, scored blind by a model
+on anonymised packages against the verified reference defects, compared with the three v1.22.2 runs
+of the same events. Caught per run was 2, 2, 3 for v1.22.2, 3, 2, 3 for the contracts branch and
+2, 2, 3 for the ranking branch. With three runs, one defect of difference is not a signal.
+
+What the two results have in common: the mechanism does what it was built to do offline (the
+contract is flagged, the helper reaches the prompt), and the model still does not file the defect.
+Ten of the 15 reference defects on these events were missed in every run of every arm.
 
 ## What this means for the spec
 
@@ -410,3 +420,5 @@ four diff-shape questions. Against this diagnosis:
   from its own commit. The four diff-shape questions were discarded and their pull request closed.
 - **2026-11-29.** Catalogue check of the impact lookups: 0 of 21 decisive sites named; 11 were inside
   the diff, 6 needed the definition of something the change uses. Paid runs for it cancelled.
+- **2026-11-30.** Checks from their own commits: the contracts change and the evidence-ranking change
+  show no gain beyond run-to-run noise on their target events. Results written on both pull requests.
