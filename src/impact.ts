@@ -190,7 +190,7 @@ interface FileHunks {
 
 /**
  * The names the batch defines on added lines or modifies inside a declaration, exported first.
- * `exportedIn` answers whether a name is exported by the file at the head; without it nothing is.
+ * `headOf` reads a file at the head, which decides whether a name is exported; a file it cannot read is judged by its added lines.
  */
 function candidatesOf(files: FileHunks[], headOf: (path: string) => string[] | null, plan = false): Candidate[] {
   const found = new Map<string, Candidate>();
@@ -484,7 +484,12 @@ export function collectImpact(
       stop(`The ${wallClockMs / 1000} s time box ran out`);
       return undefined;
     }
-    const run = search(symbol, Math.max(1, deadline - io.now()));
+    let run: ReturnType<SymbolSearch>;
+    try {
+      run = search(symbol, Math.max(1, deadline - io.now()));
+    } catch (error) {
+      run = { failed: String(error) };
+    }
     if ("timedOut" in run) {
       stop(`Searching for ${symbol} timed out`);
       return undefined;
