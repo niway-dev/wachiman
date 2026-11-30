@@ -328,8 +328,8 @@ export interface EvidencePlan {
   omitted: string[];
 }
 
-/** Member accesses in a chain as written: `window.electronAPI.start` is 2, `.then` is 1, `start` is 0. */
-const chainDepth = (chain: string | undefined) => (chain ? chain.split(/!?(?:\?\.|\.|::)/).length - 1 + Number(chain.startsWith(".")) : 0);
+/** Member accesses in a chain as written: `window.electronAPI.start` is 2, `.then` is 1 (the leading dot is a separator), `start` is 0. */
+const chainDepth = (chain: string | undefined) => (chain ? chain.split(/!?(?:\?\.|\.|::)/).length - 1 : 0);
 
 /**
  * Merges the symbols of every file of a batch and ranks them: channel strings and deep member
@@ -756,7 +756,7 @@ export function collectEvidence(
     provenance: "text_match",
     status: truncated ? "truncated" : "complete",
     caps: {
-      symbols: EVIDENCE_CAPS.symbols,
+      symbols: maxSymbols,
       call_sites_per_symbol: maxSites,
       context_lines: EVIDENCE_CAPS.contextLines,
       file_bytes: EVIDENCE_CAPS.fileBytes,

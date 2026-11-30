@@ -381,6 +381,18 @@ describe("collectEvidence: which names and call sites are kept", () => {
     expect(doc.symbols.map((e) => e.symbol)).toEqual(["rare", "middling"]);
   });
 
+  test("the document reports the symbol cap that was applied", () => {
+    const io = fakeIo({ a: { status: 0, stdout: "a/c.ts:1:  a(1);" } });
+    const { doc } = collectEvidence(planOf("a"), { repoDir: "/head", batchFiles: [] }, io, { symbols: 2 });
+    expect(doc.caps.symbols).toBe(2);
+  });
+
+  test("a leading-dot call is one level deep, so it does not rank as a deep chain", () => {
+    const plan = planEvidence([{ filename: "src/a.ts", addedLines: ["const x = load(id)", "  .finish();"] }]);
+    const names = plan.symbols.map((s) => s.name);
+    expect(names.indexOf("load")).toBeLessThan(names.indexOf("finish"));
+  });
+
   test("a name with a call site elsewhere comes before one that only the batch itself holds", () => {
     const io = fakeIo({
       onlyDefined: { status: 0, stdout: "src/new.tsx:1:function onlyDefined() {" },
