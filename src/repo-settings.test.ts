@@ -531,6 +531,27 @@ describe("the notice for a repository with no .wachiman.yml", () => {
     expect(settingsFileMissing(fakeGh({ base: "# nothing yet\n" }).gh, "o/r", 5)).toBe(false);
   });
 
+  test("withBaseSettings reports a missing file without a second read, and not for an empty or commented one", () => {
+    const seen = (files: { base?: string }) => {
+      let missing = 0;
+      const { gh, calls } = fakeGh(files);
+      withBaseSettings(
+        loadConfig({}),
+        gh,
+        "o/r",
+        5,
+        () => {},
+        () => {},
+        () => void missing++,
+      );
+      return { missing, calls: calls() };
+    };
+    expect(seen({})).toEqual({ missing: 1, calls: 2 });
+    expect(seen({ base: "" }).missing).toBe(0);
+    expect(seen({ base: "# nothing yet\n" }).missing).toBe(0);
+    expect(seen({ base: "effort: low\n" }).missing).toBe(0);
+  });
+
   test("a GitHub error is not a missing file: no notice, no failure", () => {
     const gh: GhFn = () => {
       throw new GhError("gh api failed: HTTP 502", 502, "Bad Gateway");

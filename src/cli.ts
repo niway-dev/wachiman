@@ -40,7 +40,7 @@
  */
 import { existsSync, readFileSync, statSync, writeSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { MISSING_SETTINGS_NOTICE } from "./repo-settings";
+import { MISSING_SETTINGS_NOTICE, wantsRepoSettings } from "./repo-settings";
 import { writeStepSummary, type CallCost } from "./cost";
 import { loadConfig, UsageError } from "./config";
 import { runTelemetry } from "./telemetry/command";
@@ -525,6 +525,7 @@ export async function main(argv: string[], env: Record<string, string | undefine
     // Where no workflow input or WACHIMAN_* set them, the model and the effort come from the base
     // commit's `.wachiman.yml` (never the head's, ADR 0049), so the estimate, the size gate and every
     // call agree. The adapters are rebuilt only when the file changed one of them.
+    let settingsMissing: boolean | undefined;
     let config = withBaseSettings(
       routed,
       defaultGh,
@@ -532,6 +533,7 @@ export async function main(argv: string[], env: Record<string, string | undefine
       pr,
       (line) => console.log(line),
       (line) => console.error(line),
+      () => void (settingsMissing = true),
     );
     if (config.model !== routed.model || config.effort !== routed.effort) {
       // Settings never change the verifier (own model, effort high), so only the main provider is rebuilt.
@@ -552,7 +554,8 @@ export async function main(argv: string[], env: Record<string, string | undefine
     const ledgerNotes: string[] = [];
     // No `.wachiman.yml` at the base commit: say so in the log and the job summary, never in the review comment.
     const settingsNotices: string[] = [];
-    if (effective === "review" && settingsFileMissing(defaultGh, repo, pr)) {
+    // `withBaseSettings` already read the file unless model and effort were set explicitly; only then read it here.
+    if (effective === "review" && (settingsMissing ?? (!wantsRepoSettings(routed) && settingsFileMissing(defaultGh, repo, pr)))) {
       settingsNotices.push(MISSING_SETTINGS_NOTICE);
       console.log(MISSING_SETTINGS_NOTICE);
     }

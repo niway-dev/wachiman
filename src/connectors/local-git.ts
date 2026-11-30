@@ -513,6 +513,7 @@ export function localReviewPolicy(
   try {
     const settings = localRepoSettings(repoDir, sha, git, read);
     // No file at that commit: tell the person running the command, on the same stream as other settings lines.
+    // `localRepoSettings` also returns undefined for a read that failed or a symlink, so those say it too.
     if (!settings) warn(MISSING_SETTINGS_NOTICE);
     return reviewPolicyOf(settings, warn);
   } catch (error) {
