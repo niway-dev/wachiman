@@ -1314,6 +1314,22 @@ describe("buildBatchPrompt", () => {
     expect(text).toContain(SIBLING_CONVENTIONS_PARAGRAPH);
     expect(text.indexOf(SIBLING_CONVENTIONS_PARAGRAPH)).toBeGreaterThan(text.indexOf("## Risk facts and judgement"));
     expect(text.indexOf(SIBLING_CONVENTIONS_PARAGRAPH)).toBeLessThan(text.indexOf("## What the change does to the running product"));
+
+    // The wording that keeps the rule safe, checked in the built prompt: an edit that drops one fails here.
+    for (const phrase of [
+      "in this\nrepository",
+      "never the other repositories of a workspace",
+      "ALL the compared siblings",
+      "where the new member is declared",
+      "never on a sibling's",
+      "differs on purpose",
+      'at least "fix"',
+      '"consider"',
+      "as unknown as X",
+      "name in the body the sibling",
+    ]) {
+      expect(text).toContain(phrase);
+    }
   });
 
   test("without the comment rule the prompt does not mention comments or any category", () => {
