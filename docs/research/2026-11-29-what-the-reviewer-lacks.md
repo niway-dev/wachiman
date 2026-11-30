@@ -389,6 +389,43 @@ per arm, scored blind by a Sonnet worker together with the three v1.22.2 runs).
 Limits: three runs per arm; a model scorer that did not check findings against the code; the fifth
 arm and the probe were scored in a separate blind package from the first four.
 
+### What the findings of those arms are (2026-11-30)
+
+The catch rate above counts only CodeRabbit's reference defects. All 426 findings of the five arms
+were then labelled by Sonnet workers reading the changed code, shuffled and without the arm name,
+from the point of view of the engineer who has to act on them.
+
+| Arm | Findings | Fix before merging | True, minor behaviour | Only docs or tests | Cannot tell |
+| --- | --- | --- | --- | --- | --- |
+| Baseline | 66 | 3 | 35 | 23 | 5 |
+| Small batches | 98 | 2 | 50 | 40 | 6 |
+| Opus | 61 | 0 | 36 | 16 | 9 |
+| Higher effort | 89 | 4 | 41 | 32 | 12 |
+| Opus and small batches | 112 | 1 | 45 | 56 | 10 |
+
+- **The reviewer is rarely wrong and rarely important.** 10 of 426 findings (2%) are worth blocking
+  a merge; 207 are true but small, 167 are about comments, documentation or tests.
+- The 10 are three issues on two events, repeated across runs.
+- Extra compute buys mostly documentation and test findings: 23 at baseline, 56 with Opus and small
+  batches.
+- No finding was labelled false on the first reading, which is not credible alone. A second,
+  adversarial reading of 24 random findings labelled true confirmed 22, found 1 overstated and 1
+  false. 26 findings were labelled twice by different workers by accident; the labels agreed on all.
+
+Limits: model labellers, one reading each; "fix before merging" is a judgement, not a reproduction.
+Whether CodeRabbit also reported the 10 was not checked.
+
+### Settled, do not rerun
+
+Measured on agent-orchestrator and not worth more tokens unless the engine's procedure changes:
+
+- Smaller batches (`WACHIMAN_BATCH_LINES=150`): same catch rate, 1.7 times the cost.
+- A stronger model (Opus 5.5): same catch rate or lower.
+- Higher reasoning effort (xhigh): same catch rate.
+- Both together: same catch rate, 3.4 times the cost.
+- More repository text in the prompt by name matching (impact lookups, evidence ranking, contracts
+  as findings): no gain beyond run-to-run spread.
+
 ### The four changes from the spec, and how each is checked
 
 The owner's rule (2026-11-29): no change merges on "checks are green". Each one gets reviews run
@@ -457,3 +494,4 @@ four diff-shape questions. Against this diagnosis:
 - **2026-11-30.** Check of the Go concurrency question from its commit: one race caught 3 of 3 where
   v1.22.2 caught 0 of 3; six other concurrency defects unchanged. Written on its pull request.
 - 2026-11-30: four compute arms on v1.22.2 (small batches, Opus, higher effort, Opus with small batches): none moved the catch rate on 21 defects; 12 were caught by none of the first 12 runs. Scenario-tracing probe did not run (stopped by model safeguards).
+- 2026-11-30: all 426 findings of the five arms labelled as a fixer would: 10 worth blocking a merge, 207 true and minor, 167 docs or tests, 42 undecidable. Section "Settled, do not rerun" added.
