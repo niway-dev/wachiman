@@ -52,9 +52,10 @@ A change ships only if it moves its own pattern without losing serious bugs on M
    per date, new defects listed apart as "real, not in key", so totals stay comparable across versions.
 2. **Which judge.** The same blind brief and model as the 2026-11-26 pass, or a cheaper one checked against
    it on a sample? Default: the same brief and model.
-3. **Budget per experiment.** One version run is about $8.50 on Sonnet 5.5 high, so three runs cost about
-   $26, and four experiments about $100 plus judging. Default: run experiment A first and decide the rest
-   on its result.
+3. **Budget.** One run over the 24 events is about $8.50 on Sonnet 5.5 high (API-price estimate). The
+   criteria need 18 runs: 3 for the baseline (AC3), 6 for experiment A at 2x and 4x (AC4), and 3 each for
+   B, C and D (the baseline serves as their "without"). That is about $150 plus judging. Default: run the
+   baseline and experiment A first (9 runs, about $77), and decide the rest on A's result.
 4. **How large a context pack.** The cap that would have kept the decisive files in is unknown, because the
    run records do not list which files the model read. Default: log the files the pack kept and cut, then
    try 2x and 4x.
