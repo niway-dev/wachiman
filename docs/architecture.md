@@ -166,7 +166,7 @@ All names are in `src/engine.ts` unless a file is given.
    `evidence_checked: false` on the entry; the engine never judges whether an answer is true.
    One more pass reads the entry's prose without judging it: a closed entry that names a loss or
    inconsistency and calls it brief, narrow, rare or the same as existing code, with no finding
-   about it in the same file, becomes a low-confidence question before verification.
+   about it in a file the entry cites, becomes a low-confidence question before verification.
    *Why:* a structured
    answer is what makes the coverage check possible; limiting the agent to reading is what keeps
    it from running commands in the process that holds the key (see the harness below; this is not

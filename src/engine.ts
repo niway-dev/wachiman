@@ -902,7 +902,7 @@ export function contractLapseFindings(contracts: Contract[], findings: Finding[]
     const at = contract.location.match(/^(.+):(\d+)(?:-\d+)?$/);
     if (!at) return [];
     const said = oneLine(defect, 420);
-    const set = dismissal === defect || defect.includes(dismissal) ? "" : ` It then set this aside: "${oneLine(dismissal, 240)}"`;
+    const set = dismissal === undefined || defect.includes(dismissal) ? "" : ` It then set this aside: "${oneLine(dismissal, 240)}"`;
     return [
       {
         path: at[1],

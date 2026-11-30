@@ -249,6 +249,11 @@ describe("contractLapses: a closed contract that names a defect and sets it asid
     });
     const [lapse] = contractLapses([c], []);
     expect(lapse.dismissal).toBe("A dropped write in the queue is a rare case.");
+    const unrelated = contract({
+      visible_effect: "The panel is a small widget.",
+      failure_mode: "The second write is dropped when the queue is full.",
+    });
+    expect(contractLapses([unrelated], [])[0].dismissal).toBeUndefined();
   });
 
   test("a closed contract that names no loss stays closed, though it describes failures and retries", () => {

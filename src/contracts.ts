@@ -246,8 +246,8 @@ export interface ContractLapse {
   contract: Contract;
   /** The sentences of the entry that name the defect, as the model wrote them. */
   defect: string;
-  /** The sentence that waves it away. */
-  dismissal: string;
+  /** The sentence that waves that defect away; absent when the dismissing words sit in a sentence about something else. */
+  dismissal: string | undefined;
 }
 
 /** A way state is lost, left inconsistent or an action dropped, as the model words it. */
@@ -306,8 +306,12 @@ export function contractLapses(contracts: Contract[], findings: { path: string; 
     if (defect.length === 0 || dismissals.length === 0) continue;
     const files = contractFiles(contract);
     const terms = termsOf(defect.join(" "));
-    // The sentence quoted back is the one about the defect when there is one, else the first.
-    const dismissal = dismissals.find((s) => defect.includes(s) || [...termsOf(s)].some((t) => terms.has(t))) ?? dismissals[0];
+    // The sentence quoted back is one about the defect: it is a defect sentence, sits right next to
+    // one ("The window is brief."), or shares a word with them. With none, the question quotes the defect alone.
+    const dismissal = dismissals.find((s) => {
+      const i = sentences.indexOf(s);
+      return defect.includes(s) || defect.includes(sentences[i - 1]) || [...termsOf(s)].some((t) => terms.has(t));
+    });
     const covered = findings.some((f) => {
       if (!files.has(f.path)) return false;
       const theirs = termsOf(`${f.title} ${f.body}`);
