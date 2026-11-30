@@ -170,6 +170,54 @@ Two lookups would have named both files, and neither needs a parser:
 - **For a new member of a union, enum or literal list, search where its siblings appear.** A text
   search for `already_applied` returns exactly the two files above.
 
+The block the prompt would carry for that change (proposal, liked by the owner on 2026-11-29, not
+built):
+
+```
+## This change adds "below_minimum" to CouponRejection.
+## Its sibling values appear in 2 files the change does not touch.
+## Open each one and say whether it needs the new value:
+
+- packages/api-contract/src/index.ts:120
+    couponRejection: z.enum(["not_found", "expired", "exhausted", "already_applied"]).nullable(),
+- packages/api-contract/src/index.ts:189
+    reason: z.enum(["not_found", "expired", "exhausted", "already_applied"]),
+- apps/shop-web/src/lib/checkout-errors.ts:11
+    already_applied: "Only one coupon can be used per order.",
+```
+
+The engine then checks from the read trace that each listed file was opened, and reports one that
+was not as not reviewed.
+
+**One hop or two.** The sibling search is one hop: it goes from the new value straight to the code
+that lists or compares the old values. It fails when the values are common words. The fallback is
+two hops: who mentions the changed type (finds the type that carries it and the field name), then
+who reads that field. On this change: `CouponRejection` → the field `couponRejection` → 6 lines in
+5 files. A generic field name (`reason`, `type`, `status`) makes the second hop noisy; that limit
+is where a parser would be needed. The cost is prompt bytes, not search time: one line per site,
+about 100 bytes each, capped.
+
+### How a pull request is split, and what one part carries (2026-11-29)
+
+The unit is the file. `planBatches` packs whole files into parts of at most 1,000 changed lines or
+140,000 characters of diff; a file is never cut in two. Each part is one model call that receives:
+the list of every file in the pull request (names only), the diff of its own files, the evidence
+slice (6 KB at most), and about 6 KB of fixed questions and rules. The other parts' diffs are not
+in the prompt; the model can read those files at the head commit with its tools.
+
+Pull request 4 of the demo shop, 11 files, split by the engine:
+
+| Part | Files | Diff in the prompt | Evidence slice |
+| --- | --- | --- | --- |
+| 1 | `ci.yml` +3, `scripts/report.ts` +323, `scripts/reset.ts` +103 | 20,829 chars | 6,116 |
+| 2 | `scripts/scenario-lib.ts` +790, `scripts/scenario.ts` +159 | 41,512 chars | 5,287 |
+| 3 | `scripts/validate.ts` +212, `scripts/scenario-lib.test.ts` +649, a fixture, `.gitignore`, `README.md` | 42,059 chars | 5,694 |
+| 4 | `docs/scenarios.md` +133 | 10,164 chars | 0 |
+
+`scenario-lib.ts` exports 45 names and is imported by `report.ts` and `reset.ts` (part 1),
+`scenario.ts` (part 2), `validate.ts` and its own test (part 3). So the library and its test are
+reviewed by different calls, and parts 1 and 3 see the library's callers without its diff.
+
 ### The "truncated in 23 of 24 runs" figure
 
 It comes from
@@ -276,3 +324,5 @@ four diff-shape questions. Against this diagnosis:
   measurement on wachiman-demo-shop and the recount of the "23 of 24" figure. No experiment run yet.
 - **2026-11-29.** Added the illustrative coupon-reason change: the evidence step returns nothing for
   it, because changed definitions are never looked up.
+- **2026-11-29.** Saved the proposed prompt block, the one-hop and two-hop lookups, and how a pull
+  request is split into parts with what each part carries.
