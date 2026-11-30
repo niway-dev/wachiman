@@ -34,7 +34,7 @@ const TEST_FILE =
   /(?:\.(?:test|spec|stories)\.[a-z]+$|_test\.go$|(?:^|\/)(?:__tests__|__mocks__|tests?|specs?|fixtures?|e2e|mocks?|stories)\/)/i;
 const COMMENT_ONLY = /^\s*(?:\/\/|\/\*|\*|#)/;
 
-const DISABLED_PROP = /\bdisabled=\{(.+)\}/;
+const DISABLED_PROP = /\bdisabled=\{(.+?)\}(?=\s|\/?>|$)/;
 const IF_GUARD = /\bif\s*\((.*)\)/;
 const IDENTIFIER = /[A-Za-z_$][\w$]*/g;
 /** Words that are not a condition's own names: literals, keywords and wrappers. */

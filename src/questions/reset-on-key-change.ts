@@ -36,6 +36,8 @@ const TEST_FILE =
   /(?:\.(?:test|spec|stories)\.[a-z]+$|_test\.go$|(?:^|\/)(?:__tests__|__mocks__|tests?|specs?|fixtures?|e2e|mocks?|stories)\/)/i;
 const COMMENT_ONLY = /^\s*(?:\/\/|\/\*|\*|#)/;
 
+/** `!= nil`, `!== null` and `!= undefined` test presence, not a key change. */
+const PRESENCE_TEST = /!==?\s*(?:nil|null|undefined)\b/g;
 const CHANGE_CHECK_JS = /\bif\s*\(.*(?:!==|!=|\b\w*[Cc]hanged\b)/;
 const CHANGE_CHECK_GO = /^\s*(?:\}\s*else\s*)?if\b.*(?:!=|\b\w*[Cc]hanged\b).*\{\s*$/;
 const EFFECT_END = /^\s*\}\s*,\s*\[\s*[^\]\s][^\]]*\]\s*\)/;
@@ -67,7 +69,7 @@ function applies(addedLines: string[], filename: string): boolean {
   const check = go ? CHANGE_CHECK_GO : CHANGE_CHECK_JS;
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i]!;
-    if (check.test(line) && resetCount(lines, i + 1, i + 1 + BLOCK, go) >= MIN_RESETS) return true;
+    if (check.test(line.replace(PRESENCE_TEST, "")) && resetCount(lines, i + 1, i + 1 + BLOCK, go) >= MIN_RESETS) return true;
     if (!go && EFFECT_END.test(line)) {
       const from = i - BLOCK;
       const start = lines.slice(Math.max(0, from), i).some((l) => EFFECT_START.test(l));

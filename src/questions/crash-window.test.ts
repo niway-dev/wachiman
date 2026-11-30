@@ -40,7 +40,7 @@ describe("crash-window question", () => {
     });
 
     test("the declaration of the save is not a call", () => {
-      const added = ["func (s *Service) saveLocked() {", "\ts.write()", "}", "func (s *Service) saveLocked2() {}"];
+      const added = ["func (s *Service) saveLocked() {", "\ts.write()", "}", "func (s *Mirror) saveLocked() {", "\tm.write()", "}"];
       expect(QUESTION.applies(added, "internal/a.go")).toBe(false);
     });
   });

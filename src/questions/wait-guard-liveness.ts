@@ -39,7 +39,8 @@ const NOT_READY = new RegExp(String.raw`!\s*${READY_WORD}|\b${READY_WORD}\s*(?:=
 const WAIT_WORDING =
   /\bwait(?:s|ing)?\s+(?:for|until|on)\b|\buntil\b|\bnot\s+yet\b|\b(?:isn't|hasn't|haven't|not)\s+(?:ready|loaded|resolved|arrived)\b|\bfirst\s+load\b|\bonce\s+(?:\w+\s+){0,3}(?:is|are|has|have)\s+(?:ready|loaded|resolved|available|known)\b/i;
 
-const GUARD_JS = /\bif\s*\((.*)\)\s*(?:\{\s*)?(?:return|continue)\b(?!\s*<)/;
+/** A guard that returns JSX (`return <Spinner />` or `return (` opening multi-line JSX) renders a spinner. */
+const GUARD_JS = /\bif\s*\((.*)\)\s*(?:\{\s*)?(?:return|continue)\b(?!\s*(?:<|\(\s*$))/;
 const GUARD_GO_OPEN = /^\s*if\b(.*)\{\s*$/;
 const GO_EXIT = /^\s*(?:return|continue)\b/;
 

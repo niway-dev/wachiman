@@ -60,6 +60,8 @@ describe("reset-on-key-change question", () => {
 
   describe("stays off", () => {
     test.each([
+      ["presence tests are not key changes (JS)", ["if (x !== null) {", "  setA(null);", "  setB([]);", "}"]],
+      ["presence tests are not key changes (Go)", ["\tif err != nil {", "\t\ts.models = nil", "\t\ts.options = nil", "\t}"]],
       ["one reset after a change check", ["if (a !== b) {", "  setPage(0);", "}"]],
       ["an effect with one reset", ["useEffect(() => {", "  setPage(0);", "}, [query]);"]],
       ["an effect with an empty dependency list", ["useEffect(() => {", "  setA(null);", "  setB([]);", "}, []);"]],

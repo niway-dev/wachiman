@@ -36,6 +36,7 @@ describe("guard-symmetry question", () => {
     test.each([
       ["a single-name disabled prop", ["<button disabled={busy} onClick={go} />", "if (busy) return;"]],
       ["a compound disabled prop with no guard on its names", ["<button disabled={busy || !ready} />", "if (retries > 3) return;"]],
+      ["a one-name disabled prop followed by more props", ["<button disabled={busy} onClick={() => go(a || b)} />", "if (a && b) return;"]],
       ["a guard with no disabled prop", ["if (busy && !ready) return;"]],
       ["only literals and wrappers shared", ["<button disabled={Boolean(a) || undefined} />", "if (Boolean(b) || null) return;"]],
     ])("stays off for %s", (_name, added) => {
