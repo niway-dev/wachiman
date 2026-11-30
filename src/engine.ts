@@ -5873,7 +5873,7 @@ async function gatherEvidence(deps: CoreDeps, headDir: string, files: ReviewFile
 
 /**
  * The impact slice of a batch (`impact.ts`): where the repository uses what the batch modified.
- * Ripgrep answers the names it already searched; everything else is a `git grep`. Like the evidence
+ * Ripgrep searches every name the lookups need; `git grep` serves only when ripgrep is missing or failed. Like the evidence
  * step it is a help, never a condition: a failure or a timeout is logged and the prompt has no slice.
  */
 async function gatherImpact(deps: CoreDeps, headDir: string, files: ReviewFile[], run?: EvidenceRun): Promise<string> {
@@ -5881,17 +5881,28 @@ async function gatherImpact(deps: CoreDeps, headDir: string, files: ReviewFile[]
   const started = now();
   try {
     const searcher = run?.searcher;
-    if (searcher) await searcher.ensure(planImpactNames(files));
     const io = { ...defaultEvidenceIo, ...(deps.git ? { git: deps.git } : {}), now };
     const viaGit = gitSymbolSearch(io, headDir);
+    const inputs = files.map((f) => ({ filename: f.filename, patch: f.patch }));
+    const ctx = { repoDir: headDir, batchFiles: files.map((f) => f.filename) };
+    if (searcher) {
+      await searcher.ensure(planImpactNames(files));
+      // A list's members and a type's carrying fields are known only while collecting: a dry pass
+      // names what ripgrep has not searched yet, ripgrep searches them together, and the pass
+      // repeats. Two rounds reach the fields; `git grep` then serves only what ripgrep could not.
+      for (let round = 0; round < 3 && searcher.usable; round++) {
+        const unsearched = new Set<string>();
+        const dry = searcher.withFallback((symbol) => {
+          unsearched.add(symbol);
+          return { matches: [] };
+        });
+        collectImpact(inputs, ctx, io, undefined, dry);
+        if (unsearched.size === 0) break;
+        await searcher.ensure([...unsearched]);
+      }
+    }
     const search: SymbolSearch = searcher ? searcher.withFallback(viaGit) : viaGit;
-    const found = collectImpact(
-      files.map((f) => ({ filename: f.filename, patch: f.patch })),
-      { repoDir: headDir, batchFiles: files.map((f) => f.filename) },
-      io,
-      undefined,
-      search,
-    );
+    const found = collectImpact(inputs, ctx, io, undefined, search);
     for (const w of found.warnings) deps.warn(w);
     const slice = renderImpactSlice(found.doc);
     deps.log(impactLogLine(found.doc, Buffer.byteLength(slice), now() - started));
