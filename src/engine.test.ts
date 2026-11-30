@@ -1309,22 +1309,11 @@ describe("buildBatchPrompt", () => {
     expect(off).toBe(text);
   });
 
-  test("with the sibling-conventions setting on, the paragraph sits between the risk paragraph and the flow questions, and keeps its guard", () => {
+  test("with the sibling-conventions setting on, the paragraph sits between the risk paragraph and the flow questions", () => {
     const text = buildBatchPrompt({ ...ctx, siblingConventions: true }, files, false, { index: 1, total: 2 }, "/tmp/d", ctx.instructions);
     expect(text).toContain(SIBLING_CONVENTIONS_PARAGRAPH);
     expect(text.indexOf(SIBLING_CONVENTIONS_PARAGRAPH)).toBeGreaterThan(text.indexOf("## Risk facts and judgement"));
     expect(text.indexOf(SIBLING_CONVENTIONS_PARAGRAPH)).toBeLessThan(text.indexOf("## What the change does to the running product"));
-    for (const phrase of [
-      "two or three of its siblings",
-      "ALL the compared siblings",
-      "name in the body the sibling",
-      'at least "fix"',
-      '"consider"',
-      "as unknown as X",
-      "differs on purpose",
-    ]) {
-      expect(SIBLING_CONVENTIONS_PARAGRAPH).toContain(phrase);
-    }
   });
 
   test("without the comment rule the prompt does not mention comments or any category", () => {

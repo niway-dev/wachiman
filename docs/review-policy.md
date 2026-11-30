@@ -109,11 +109,15 @@ Only three parts of that are held by code:
   would make a downgrade explicit and visible (`severity_overrides`, ADR 0006) is not
   implemented.
 
-When a repository sets `review.sibling_conventions: true` in `.wachiman.yml` ([configuration](configuration.md#sibling-conventions-reviewsibling_conventions); off by default), the prompt also carries a paragraph on sibling conventions. When a part adds a new route, controller, handler or use case, the model
+## An opt-in prompt instruction: sibling conventions
+
+This one is not held by code. When a repository sets `review.sibling_conventions: true` in `.wachiman.yml` ([configuration](configuration.md#sibling-conventions-reviewsibling_conventions); off by default), the prompt also carries a paragraph on sibling conventions. When a part adds a new route, controller, handler or use case, the model
 reads two or three siblings and reports a guard, role check, validation or annotation all of them
 share and the new member lacks, naming the sibling. A missing access check is at least a Fix, a
 missing documentation annotation a Consider, and a forced `as X` cast at a contract boundary is a
-signal. Only a convention every compared sibling follows counts.
+signal. Only a convention every compared sibling follows counts. The model chooses the siblings
+and the conventions, and the finding is anchored on the line that declares the new member; the
+engine does not check any of it.
 
 ## What the instructions are for
 

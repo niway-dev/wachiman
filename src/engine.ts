@@ -5645,11 +5645,13 @@ empty list is normal. Do not state a risk level.`;
 export const SIBLING_CONVENTIONS_PARAGRAPH = `## Conventions the siblings share
 
 When this part ADDS a new member to a group of siblings (a route, controller, handler, use case,
-command or similar, in the same file or directory), read two or three of its siblings in the
-repository, even when the diff does not touch them. List the conventions ALL the compared siblings
+command or similar, in the same file or directory), read two or three of its siblings in this
+repository, even when the diff does not touch them. Here "siblings" means the neighbouring members
+of that group, never the other repositories of a workspace that may be listed after the diff. List the conventions ALL the compared siblings
 share: decorators and annotations, guards, role or permission checks, input validation, versioning,
 documentation annotations, error handling, logging. Report each one the new member lacks as a
-finding, and name in the body the sibling you compared against (\`path:line\`). A convention that only
+finding anchored on the line in the diff where the new member is declared (never on a sibling's
+line), and name in the body the sibling you compared against (\`path:line\`). A convention that only
 some siblings follow is not one: report nothing for it, and report nothing where the new member
 differs on purpose and the diff shows why.
 
