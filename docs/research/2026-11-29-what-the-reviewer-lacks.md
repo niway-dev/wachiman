@@ -456,7 +456,7 @@ The released engine missed, in all three of its runs, **6 merge-blocking and 15 
 that CodeRabbit raised. On the held-out set the released engine raises about one merge-worthy
 finding per run; CodeRabbit raised fifteen. The goal of this research is to close that gap, measured
 as these defects caught on unseen changes, not as a count of findings. Labels:
-`/tmp/lens-score/coderabbit-severity.tsv` (local scratch, not committed).
+`wachiman-benchmarks` `agent-orchestrator/replays/judging-2026-11-30-lenses/coderabbit-severity.tsv`.
 
 **Measured against the important defects (correction, 2026-11-30).** The fixer-view audit labelled
 our own findings, and called most lens findings minor. Counted instead as CodeRabbit's 15 important
@@ -688,6 +688,10 @@ four diff-shape questions. Against this diagnosis:
 | 1 | Vendored tree-sitter, TypeScript and TSX first | Cristian, by name | Not built; item 0 goes first |
 | 2 | Where the reviewer may execute code | Cristian | Local mode only |
 | 3 | Which gap is the first experiment | Cristian | Item 0, the evidence pack |
+
+- An opt-in deep review mode (owner's proposal, 2026-11-30). Lens v1 as an extra mode the user turns on for a risky pull request, with the message that it is experimental and costs more. Estimated on kaipu-record: about $0.74 for a typical pull request against $0.21 today, about $7 for an 11-batch pull request against $1.13. Not the default: 3.7 times the spend for about 60% more important defects per review. Open: where the switch lives (a label, a command, a CLI flag) and whether the engine itself suggests it on a large or risky change.
+- Kaipu replay of the missed bugs (pending, needs tokens). Run lens v1 (`WACHIMAN_LENSES=all`, branch `exp/lens-hunters`) on the pull requests that introduced the 18 kaipu-record bugs a reviewer ran on and missed (`kaipu-record-bug-catalogue.md`, `dataset/known-bugs.csv` in wachiman-benchmarks), with the released engine alongside. Estimated cost about $35. This is the test of whether the lenses find something new on a second repository; 15 of the 18 have a lens shape, which predicts nothing on its own.
+- Contrast the scoring (pending, needs GPT access). Every lens figure was scored by one Sonnet scorer; have GPT-6.1 Sol re-score hold3 to hold6 blind and report disagreements before the deep mode is built.
 
 ## Log
 
