@@ -242,10 +242,20 @@ describe("contractLapses: a closed contract that names a defect and sets it asid
     expect(narrow.dismissal).toBe("This is a narrow window.");
   });
 
+  test("the quoted dismissal is the one about the defect, not an unrelated sentence", () => {
+    const c = contract({
+      visible_effect: "The panel is a small widget. The write is dropped when the queue is full.",
+      failure_mode: "A dropped write in the queue is a rare case.",
+    });
+    const [lapse] = contractLapses([c], []);
+    expect(lapse.dismissal).toBe("A dropped write in the queue is a rare case.");
+  });
+
   test("a closed contract that names no loss stays closed, though it describes failures and retries", () => {
-    const { contract: real, findings } = fixture.stays_closed;
+    const { contract: real } = fixture.stays_closed;
     expect(real.failure_mode).toContain("retried every 30s");
-    expect(contractLapses([real], findings)).toEqual([]);
+    // No finding to hide behind: the contract stays closed on its own words.
+    expect(contractLapses([real], [])).toEqual([]);
   });
 
   test("describing a failure without dismissing it is not a lapse, and neither is dismissing something that is not a defect", () => {

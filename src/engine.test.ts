@@ -1391,7 +1391,7 @@ describe("buildBatchPrompt", () => {
       expect(flat).toContain("### Destructive steps that do not re-verify their target");
       expect(flat).toContain("What proves the target is still what this code means to delete");
       expect(flat).toContain("record the answer as one entry of `contracts`");
-      expect(flat).toContain("report it as a finding as well");
+      expect(flat).toContain("file it as a finding at the severity of its impact as well");
       // Only the selected question is listed.
       expect(flat).not.toContain("### What bounds the whole wait");
     });
@@ -1438,7 +1438,6 @@ describe("buildBatchPrompt", () => {
     expect(flat).toContain(
       'Calling the window brief, narrow or rare, saying "no data is lost", or saying it is the same as existing code does not close it',
     );
-    expect(flat).toContain('says "filed as a finding"');
     // The old one-line instruction is replaced, not kept beside it.
     expect(flat).not.toContain("report it as a finding as well");
   });

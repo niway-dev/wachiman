@@ -1748,7 +1748,7 @@ An entry is not where a defect goes to be dismissed. When an answer names a conc
 be lost, corrupted or left inconsistent, a user action can be dropped, or a result can reach the
 user wrong or not at all, file it as a finding at the severity of its impact. Calling the window
 brief, narrow or rare, saying "no data is lost", or saying it is the same as existing code does
-not close it. The entry then says "filed as a finding" in the field that names the defect.`;
+not close it.`;
 
 export const FOCUS_PATH = ".github/wachiman.md";
 /** The path used before the rename; it is still read when the focus file is absent, with a notice. */
@@ -4021,7 +4021,7 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
     // before verification, so the verifier reads it like any question and can drop it.
     const lapses = contractLapseFindings(merged.contracts ?? [], merged.findings);
     if (lapses.length > 0) {
-      core.log(`Contract lapses: ${lapses.length} contract(s) name a defect and set it aside; posted as questions.`);
+      core.log(`Contract lapses: ${lapses.length} contract(s) name a defect and set it aside; added as questions before verification.`);
       merged.findings = dedupeFindings([...merged.findings, ...lapses]);
     }
   }

@@ -3,10 +3,12 @@
  * ADR 0009). One entry per question: what a new action or call does, which existing path does the
  * same, how the result reaches the user, what happens when it fails, with `file:line` citations.
  *
- * The engine owns two checks and nothing else: the entry has the right shape, and every citation
- * names a file that exists in the checked-out head with a line inside it. It never judges whether
- * the answer is true; a citation that does not resolve is a logged warning and
- * `evidence_checked: false` on the entry, which the review shows.
+ * The engine owns three checks and nothing else: the entry has the right shape, every citation
+ * names a file that exists in the checked-out head with a line inside it, and a closed entry that
+ * names a defect and calls it minor has a finding about it (`contractLapses`, which reads the
+ * entry's prose for those words and nothing more). It never judges whether the answer is true; a
+ * citation that does not resolve is a logged warning and `evidence_checked: false` on the entry,
+ * which the review shows.
  *
  * This module does not import the engine (the engine imports it); rendering lives in the engine,
  * next to `neutralise`.
@@ -300,10 +302,12 @@ export function contractLapses(contracts: Contract[], findings: { path: string; 
     if (contract.status !== "closed") continue;
     const sentences = PROSE.flatMap((k) => sentencesOf(contract[k] ?? ""));
     const defect = sentences.filter((s) => DEFECT.test(s.replace(NO_LOSS, "")));
-    const dismissal = sentences.find((s) => DISMISSAL.test(s));
-    if (defect.length === 0 || dismissal === undefined) continue;
+    const dismissals = sentences.filter((s) => DISMISSAL.test(s));
+    if (defect.length === 0 || dismissals.length === 0) continue;
     const files = contractFiles(contract);
     const terms = termsOf(defect.join(" "));
+    // The sentence quoted back is the one about the defect when there is one, else the first.
+    const dismissal = dismissals.find((s) => defect.includes(s) || [...termsOf(s)].some((t) => terms.has(t))) ?? dismissals[0];
     const covered = findings.some((f) => {
       if (!files.has(f.path)) return false;
       const theirs = termsOf(`${f.title} ${f.body}`);

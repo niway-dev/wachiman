@@ -80,7 +80,7 @@ An entry is not where a defect goes to be dismissed. When an answer names a conc
 be lost, corrupted or left inconsistent, a user action can be dropped, or a result can reach the
 user wrong or not at all, file it as a finding at the severity of its impact. Calling the window
 brief, narrow or rare, saying "no data is lost", or saying it is the same as existing code does
-not close it. The entry then says "filed as a finding" in the field that names the defect.
+not close it.
 
 Every finding has a severity, which tells the author when to act, and a topic, which says
 what it is about. Pick the severity by its test, not by how serious the finding feels:
@@ -239,7 +239,7 @@ An entry is not where a defect goes to be dismissed. When an answer names a conc
 be lost, corrupted or left inconsistent, a user action can be dropped, or a result can reach the
 user wrong or not at all, file it as a finding at the severity of its impact. Calling the window
 brief, narrow or rare, saying "no data is lost", or saying it is the same as existing code does
-not close it. The entry then says "filed as a finding" in the field that names the defect.
+not close it.
 
 Every finding has a severity, which tells the author when to act, and a topic, which says
 what it is about. Pick the severity by its test, not by how serious the finding feels:
@@ -390,7 +390,7 @@ An entry is not where a defect goes to be dismissed. When an answer names a conc
 be lost, corrupted or left inconsistent, a user action can be dropped, or a result can reach the
 user wrong or not at all, file it as a finding at the severity of its impact. Calling the window
 brief, narrow or rare, saying "no data is lost", or saying it is the same as existing code does
-not close it. The entry then says "filed as a finding" in the field that names the defect.
+not close it.
 
 Every finding has a severity, which tells the author when to act, and a topic, which says
 what it is about. Pick the severity by its test, not by how serious the finding feels:
@@ -543,7 +543,7 @@ An entry is not where a defect goes to be dismissed. When an answer names a conc
 be lost, corrupted or left inconsistent, a user action can be dropped, or a result can reach the
 user wrong or not at all, file it as a finding at the severity of its impact. Calling the window
 brief, narrow or rare, saying "no data is lost", or saying it is the same as existing code does
-not close it. The entry then says "filed as a finding" in the field that names the defect.
+not close it.
 
 Every finding has a severity, which tells the author when to act, and a topic, which says
 what it is about. Pick the severity by its test, not by how serious the finding feels:
@@ -689,7 +689,7 @@ An entry is not where a defect goes to be dismissed. When an answer names a conc
 be lost, corrupted or left inconsistent, a user action can be dropped, or a result can reach the
 user wrong or not at all, file it as a finding at the severity of its impact. Calling the window
 brief, narrow or rare, saying "no data is lost", or saying it is the same as existing code does
-not close it. The entry then says "filed as a finding" in the field that names the defect.
+not close it.
 
 Every finding has a severity, which tells the author when to act, and a topic, which says
 what it is about. Pick the severity by its test, not by how serious the finding feels:
@@ -842,7 +842,7 @@ An entry is not where a defect goes to be dismissed. When an answer names a conc
 be lost, corrupted or left inconsistent, a user action can be dropped, or a result can reach the
 user wrong or not at all, file it as a finding at the severity of its impact. Calling the window
 brief, narrow or rare, saying "no data is lost", or saying it is the same as existing code does
-not close it. The entry then says "filed as a finding" in the field that names the defect.
+not close it.
 
 Every finding has a severity, which tells the author when to act, and a topic, which says
 what it is about. Pick the severity by its test, not by how serious the finding feels:
