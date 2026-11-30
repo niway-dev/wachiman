@@ -446,6 +446,21 @@ The two audits disagree on how serious the same defect is; this table uses the r
 Repeat runs of both lens versions on the held-out set are in progress, to check this is stable.
 The lens entry under "Settled, do not rerun" is withdrawn until they finish.
 
+**Repeat runs (2026-11-30).** Two runs of each lens version on the held-out set, rescored blind
+together with the three baseline runs (Sonnet scorer, `BRIEF.md` rule), counted as CodeRabbit's 15
+important held-out defects caught:
+
+| Arm | Run 1 | Run 2 | Run 3 | Cost per review |
+| --- | --- | --- | --- | --- |
+| Released engine | 4 | 6 | 4 | $0.30 |
+| Lens v1 (3 lenses) | 8 | 7 | | $0.85 |
+| Lens v2 (5 lenses) | 7 | 7 | | $1.19 |
+
+Unions: three baseline runs 6, two v1 runs 10, two v2 runs 9, all four lens runs 11. The lift is
+stable across repeats: about 7.5 against 4.7 important defects per review, at 2.8 times the cost for
+v1. v2 costs more for no gain over v1. Defects only lens runs caught: 8764-r1-i03, 8764-r1-i07,
+9148-r1-i03, 9148-r1-i04, 9036-r1-i05. Next: the three v1 lenses as one combined call, to cut cost.
+
 ### Settled, do not rerun
 
 Measured on agent-orchestrator and not worth more tokens unless the engine's procedure changes:
