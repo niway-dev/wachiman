@@ -228,8 +228,8 @@ function candidatesOf(files: FileHunks[], headOf: (path: string) => string[] | n
 
 /**
  * The names `collectImpact` would look up first, in the order it meets them, so the engine can have
- * ripgrep search them together with the evidence names. Cheap and approximate: it cannot tell
- * which names are exported, and a name it misses is simply searched by `git grep` later.
+ * ripgrep search them in one run before collecting. Cheap and approximate: it cannot tell which
+ * names are exported, and a name it misses is found by the engine's dry pass and searched then.
  */
 export function planImpactNames(files: ImpactFileInput[]): string[] {
   const parsed = files.filter((f) => definesNames(f.filename)).map((f) => ({ file: f.filename, hunks: parseHunks(f.patch) }));
