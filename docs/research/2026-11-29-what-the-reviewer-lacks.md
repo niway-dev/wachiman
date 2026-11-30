@@ -477,6 +477,26 @@ combined call and 6 for v1. Separate calls are what buy the lift; v1 stays the a
 rescoring gave the baseline 4, 4, 4 where the earlier one gave 4, 6, 4, and v1 7, 8 against 8, 7:
 the scorer's spread is about one defect per run.
 
+Which call caught each important defect in the two v1 runs: the lens calls 2 and 3, the normal call
+5 and 5 (it caught 4 in each baseline run). So the lenses add about 2.5 important defects per
+review; `outside` caught 2, `between` 2, `twice` 1. Every lens carries part of the lift.
+
+**Cheaper lens calls (2026-11-30, branch `exp/lens-cheap`).** The three v1 lenses as separate calls,
+with their model or effort set apart from the normal call (`WACHIMAN_LENS_MODEL`,
+`WACHIMAN_LENS_EFFORT`). One held-out run each, rescored blind with the baseline and v1 runs:
+
+| Arm | Important held-out defects caught (of 15) | Of those, by a lens | Lens findings | Cost per review |
+| --- | --- | --- | --- | --- |
+| Released engine | 4, 4, 4 | | | $0.30 |
+| Lenses at effort medium | 4 | 0 | 5 | $0.63 |
+| Lenses on Haiku 5.5 | 6 | 2 | 23 | $0.41 |
+| Lenses v1 (Sonnet, high) | 7, 8 | 2, 3 | 13, 12 | $0.85 |
+
+At effort medium the lenses close in two to four turns and find almost nothing: rejected. On Haiku
+the lenses read longer (17 to 26 turns), cost about $0.03 to $0.12 each, and caught two important
+defects for $0.11 per review; they also raise twice as many findings as v1, so their precision has
+to be checked before this counts as a win. A second Haiku run is in progress.
+
 ### Settled, do not rerun
 
 Measured on agent-orchestrator and not worth more tokens unless the engine's procedure changes:
