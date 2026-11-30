@@ -55,21 +55,12 @@ Each is scored against the 47 with three runs, the held-out 10 included, before 
 2. **Noise.** New questions can raise style or false findings. The scoring counts them per run.
 3. **Go knowledge.** One case (9095-r2-i05) needs knowledge outside the repository and is not fixable by
    the engine.
-4. **The evidence pack barely reaches the prompt, on TypeScript too.** Measured on 2026-11-29 with the
-   engine's own functions on a small demo project: all 12 batches came out `truncated`, and the slice in
-   the prompt held 2% to 11% of the call-site evidence found. In one batch 29 of 41 symbols were never
-   searched, the pricing function among them. Layer 2 ranks symbols for Go only and leaves the caps of 12
-   symbols, 2 call sites per symbol in the prompt and 6 KB in place. Whether layer 2 widens to every
-   language and to how the prompt budget is spent is not decided. Numbers and limits:
-   [what the reviewer lacks](../research/2026-11-29-what-the-reviewer-lacks.md#the-evidence-pack-what-the-engine-collects-and-what-reaches-the-prompt).
-5. **Capabilities the four units do not add.** A classification of 108 misses across five benchmark sets
-   puts 41 under "the decisive code was never opened" and 21 under "opened and accepted". Three earlier
-   prompt-only experiments did not move those two groups. Three capabilities are proposed and none is
-   decided: a reference map computed by the engine with the sites handed over as obligations (needs the
-   owner's yes, by name, to vendored tree-sitter), execution in local mode so a suspicion is proven, and
-   a repository memory kind "invariant" mined from past fixes. They are tried one at a time, each with its
-   own experiment, after this spec's scoring. The living record is
-   [what the reviewer lacks](../research/2026-11-29-what-the-reviewer-lacks.md).
+4. **Evidence pack.** On a small TypeScript project the prompt held 2% to 11% of the call-site evidence
+   found. Should layer 2 cover every language and the prompt budget?
+   [Numbers](../research/2026-11-29-what-the-reviewer-lacks.md#the-evidence-pack-what-the-engine-collects-and-what-reaches-the-prompt).
+5. **Capabilities outside the four units.** A reference map (needs vendored tree-sitter, the owner's yes
+   by name), execution in local mode, and invariant memory: proposed, undecided.
+   [Living record](../research/2026-11-29-what-the-reviewer-lacks.md).
 
 ## Out of scope
 
