@@ -50,7 +50,7 @@ function saveCallees(line: string): string[] {
 function applies(addedLines: string[], filename: string): boolean {
   if (!SOURCE_FILE.test(filename) || TEST_FILE.test(filename)) return false;
   const lines = addedLines.map((l) => (l.length > MAX_LINE || COMMENT_ONLY.test(l) ? "" : l));
-  const seen = new Set<string>();
+  const seen = new Map<string, number>();
   const persists: number[] = [];
   const effects: number[] = [];
   for (let i = 0; i < lines.length; i++) {
@@ -58,8 +58,9 @@ function applies(addedLines: string[], filename: string): boolean {
     if (OUTSIDE_EFFECT.test(line) && !DECLARATION.test(line)) effects.push(i);
     const callees = saveCallees(line);
     for (const callee of callees) {
-      if (seen.has(callee)) return true; // rule A
-      seen.add(callee);
+      const previous = seen.get(callee);
+      if (previous !== undefined && i - previous <= WINDOW) return true; // rule A
+      seen.set(callee, i);
     }
     if (callees.length > 0) persists.push(i);
   }

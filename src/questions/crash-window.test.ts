@@ -35,6 +35,11 @@ describe("crash-window question", () => {
       expect(QUESTION.applies(added, "src/queue.ts")).toBe(true);
     });
 
+    test("the same save farther apart than the window stays off", () => {
+      const added = ["  await saveDraft(d);", ...Array.from({ length: 30 }, (_, i) => `  work(${i});`), "  await saveDraft(d);"];
+      expect(QUESTION.applies(added, "src/a.ts")).toBe(false);
+    });
+
     test("different save-like functions called once each stay off", () => {
       expect(QUESTION.applies(["  await saveUser(u);", "  await persistSession(s);"], "src/a.ts")).toBe(false);
     });
@@ -76,7 +81,7 @@ describe("crash-window question", () => {
       ["an outside effect with no save", ["  await instance.terminate();", "  await bus.publish(e);"]],
       ["a plain file write beside a kill (download-then-run)", ["  writeFileSync(archive, bytes);", "  child.kill();"]],
       ["file writes twice", ["  await writeFile(a, x);", "  await writeFile(b, y);"]],
-      ["a spawn beside a save-less flush of a stream", ["  const p = spawn(cmd);", "  p.stdin.end();"]],
+      ["a spawn beside the end of a stream", ["  const p = spawn(cmd);", "  p.stdin.end();"]],
       ["comments naming the calls", ["// save, then shutdown", "// save again"]],
     ])("%s", (_name, added) => {
       expect(QUESTION.applies(added, "src/a.ts")).toBe(false);

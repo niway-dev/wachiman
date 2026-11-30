@@ -32,10 +32,6 @@ describe("wait-guard-liveness question", () => {
       expect(QUESTION.applies(added, "src/jobs.ts")).toBe(true);
     });
 
-    test("a guard that opens multi-line JSX is a spinner, not a wait", () => {
-      expect(QUESTION.applies(["  if (!isReady) return (", "    <Spinner />", "  );"], "src/View.tsx")).toBe(false);
-    });
-
     test("TS: awaiting a readiness promise", () => {
       expect(QUESTION.applies(["  await this.ready;"], "src/client.ts")).toBe(true);
       expect(QUESTION.applies(["  await whenInitialized();"], "src/client.ts")).toBe(true);
@@ -55,6 +51,12 @@ describe("wait-guard-liveness question", () => {
   });
 
   describe("stays off", () => {
+    test("a guard that opens JSX in parentheses is a spinner, not a wait", () => {
+      expect(
+        QUESTION.applies(["  if (!isReady) return (", "    <Spinner />", "  );", "  if (!loaded) return (<Spinner />);"], "src/View.tsx"),
+      ).toBe(false);
+    });
+
     test.each([
       ["a plain null guard with no wording", ["  if (!x) return;"]],
       ["a loading flag that renders a spinner", ["  if (!loaded) return <Spinner />;"]],
