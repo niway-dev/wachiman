@@ -444,17 +444,50 @@ Whether CodeRabbit also reported the 10 was not checked.
 
 ### Names of the arms (2026-11-30)
 
-The owner named the arms so they can be told apart in conversation. The names are code names, not
-product names.
+The owner named the methods after Hunter x Hunter characters, from a lone hunter to a legion, so
+they can be told apart in conversation. They are internal code names, never product names. Model and
+effort keep their real names (for example "Kurapika, Sonnet 5.5 high"), because the engine is meant
+to run on many models.
 
-| Name | Arm |
-| --- | --- |
-| Ronda | The released engine (v1.22.2): one agentic call per batch of about 1,000 lines |
-| Sabueso | Ronda plus three narrow hunter calls per batch (`between`, `outside`, `twice`), branch `exp/lens-hunters`, "lens v1" below. Written after reading the 21 target defects only, so blind on the held-out set |
-| Sabueso v2 | Five hunters (`exp/lens-hunters-v2`), "lens v2" below. Rejected |
-| Sabueso único | The three hunters merged into one call (`exp/lens-combo`). Rejected |
-| Cachorro | Sabueso with the hunters on Haiku (`exp/lens-cheap`). Rejected |
-| Rastreador | The state pass (`exp/state-pass`). Rejected |
+| Name | Former names | What it is | Status |
+| --- | --- | --- | --- |
+| Kite | Ronda, released engine v1.22.2 | One agentic call per batch of about 1,000 lines | In use; the baseline |
+| Kite, 150-line batches | `WACHIMAN_BATCH_LINES=150` | Smaller batches | Rejected |
+| Kite, Opus 5.5 | Opus arm | Stronger model | Rejected |
+| Kite, xhigh | xhigh arm | More reasoning effort | Rejected |
+| Kite with impact lookups | impact lookups, evidence ranking, contracts as findings | More repository text by name | Rejected |
+| Kite, GPT-6.1 Sol | `exp/codex-local` | Another provider as the engine | Unfinished (usage limit) |
+| Kurapika | Sabueso, lens v1, `exp/lens-hunters` | Kite plus three narrow hunter calls per batch (`between`, `outside`, `twice`). Written after reading the 21 target defects only, so blind on the held-out set | Works; candidate for an opt-in deep mode |
+| Kurapika 5 | Sabueso v2, lens v2, `exp/lens-hunters-v2` | Five hunters | Rejected |
+| Kurapika, one chain | Sabueso único, combined lens, `exp/lens-combo` | The three hunters in one call | Rejected |
+| Kurapika, Haiku | Cachorro, `exp/lens-cheap` | Hunters on Haiku 5.5 | Rejected |
+| Kurapika, medium | `exp/lens-cheap` | Hunters at effort medium | Rejected |
+| Knov | Rastreador, state pass, `exp/state-pass` | Inventory of shared state, then one investigation per group | Rejected |
+| Morel | (built separately) | A multi-stage pipeline of many narrow hunters per 200-line unit, a challenge and a verifier | Works, but about $11 per pull request with Opus hunters, and not blind on the held-out set |
+| Light Morel | (built separately) | Morel with every call on Sonnet 5.5 | Not run; the next test |
+
+What the comparison with Morel showed (one run, different judges, so a signal):
+
+- On the 21 target defects, Kurapika and Morel each caught 12 (Morel counting only groups with a
+  Sonnet hunter), but only 7 are the same. Kurapika catches the "outside value" and "one rule twice"
+  shapes; Morel catches state and race defects (all three of 9076, 9086 C1 and C2). Together, 17.
+- In Morel, 25 of the 32 caught defects had a Sonnet hunter in the group; Opus was 74% of the cost and
+  alone added 7. More budget is not what buys the catches; separate narrow questions are.
+- Recall is lost while hunting, not while verifying; reporting everything and verifying afterwards
+  raised the catches. A merge that groups too eagerly loses catches.
+- A hunter that must write one coverage row per changed function before reporting nothing is the
+  direct answer to the 9076-r3 failure (the right lines read, the case closed anyway).
+
+**Correction (2026-11-30).** An earlier note said none of CodeRabbit's important defects were in
+tests. One is: 9036-r1-i05 (should-fix), a test that asserts a property is absent while the code sets
+it to `undefined`, so the normal tests fail. A test that asserts the wrong thing belongs with the
+runtime defects.
+
+**Spend on the important first (idea, not measured).** Run the runtime hunters first, then the normal
+call limited to what they do not cover (contracts, tests that assert the wrong thing), and leave
+documentation, naming and style for last, only if budget remains. What it costs: minor findings are
+dropped when the budget runs out, by design. What it must not cost: tests stay readable as evidence
+for every hunter, and a wrong assertion counts as important.
 
 ### The gap, stated once (2026-11-30, read this first)
 
