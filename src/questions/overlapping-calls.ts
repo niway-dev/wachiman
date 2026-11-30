@@ -6,7 +6,8 @@ import type { DataPathQuestion } from "./types";
  * 1. The file is source code and not a test, a declaration file, generated code or a story: tests
  *    set up caches and stores on purpose. Two language families are known:
  *    - ts, tsx, js, jsx, mjs, cjs, mts, cts, py;
- *    - go (`_test.go` and `.pb.go` are skipped).
+ *    - go (skipped: `_test.go`, `.pb.go`, `_gen.go`, `_mock.go`, `mock_*.go`, anything under `vendor/`,
+ *      and a file whose added lines carry a `// Code generated ... DO NOT EDIT.` header).
  * 2. The added lines contain a suspension point (outside a comment line), the place where another
  *    call can run in between:
  *    - ts, js, py: `await`;
@@ -31,6 +32,12 @@ import type { DataPathQuestion } from "./types";
  *      and `.write...(` calls, and state-changing helpers: a mutating verb plus `Locked(`
  *      (`storeBootsLocked(`, not `getLocked(`), `.store...(`, `.record...(`, `.forget...(`.
  *
+ * Known limits, accepted because the question is a prompt nudge and a miss costs one skipped
+ * question: the Go receiver is only seen when its `func (s *T)` line is among the added lines, so a
+ * hunk from the middle of a method misses receivers of three or more letters; a plain function that
+ * takes the shared object as a parameter is treated as local; a `.WriteXxx(` call counts only on a
+ * field access (`s.out.WriteString(`) or a receiver, never on a bare local.
+ *
  * What keeps it narrow: a React component that awaits `fetch` and calls `setState` or `setData`
  * has no store-like write; a pure async helper only assigns local variables; a Go function that
  * fills a struct it just declared, or that locks around a local, has no receiver write; CSS,
@@ -40,7 +47,8 @@ import type { DataPathQuestion } from "./types";
  */
 const SCRIPT_FILE = /\.(?:[cm]?[jt]s|[jt]sx|py)$/i;
 const GO_FILE = /\.go$/i;
-const SKIPPED_FILE = /(?:\.d\.ts$|\.(?:test|spec|stories)\.[a-z]+$|_test\.go$|\.pb\.go$|(?:^|\/)(?:__tests__|__mocks__|tests?)\/)/i;
+const SKIPPED_FILE =
+  /(?:_gen\.go$|_mock\.go$|(?:^|\/)mock_[^/]*\.go$|(?:^|\/)vendor\/|\.d\.ts$|\.(?:test|spec|stories)\.[a-z]+$|_test\.go$|\.pb\.go$|(?:^|\/)(?:__tests__|__mocks__|tests?)\/)/i;
 const COMMENT_LINE = /^\s*(?:\/\/|\/\*|\*|#)/;
 const AWAIT = /\bawait\b/;
 
@@ -85,13 +93,15 @@ const GO_OTHER_WRITES: RegExp[] = [
   /\.(?:Store|LoadOrStore|LoadAndDelete|Swap|CompareAndSwap)\(/,
   /\b(?:os|ioutil)\.(?:WriteFile|Rename|Remove|RemoveAll|Truncate|Chmod)\(/,
   /\b(?:[sS]ave|[pP]ersist)\w*\(/,
-  /\.[wW]rite[A-Z]\w*\(/,
   // helpers that change state their caller shares: storeBootsLocked(...), s.recordBoots(...), s.forgetStopped(...)
   // a read-only helper such as getLocked( or lookupLocked( does not count
   /\b(?:[sS]tore|[sS]et|[aA]dd|[rR]emove|[dD]elete|[rR]ecord|[fF]orget|[uU]pdate|[pP]ut|[cC]lear|[rR]eset|[wW]rite|[sS]ave|[pP]ersist|[iI]nsert|[dD]rop|[mM]ark|[rR]egister|[uU]nregister|[eE]vict|[bB]ump)\w*Locked\(/,
   /\.(?:[sS]tore|[rR]ecord|[fF]orget)[A-Z]\w*\(/,
 ];
 // A method has a name after the receiver; `func(p *T) {` is a closure whose p is a parameter.
+// s.out.WriteString(...), w.cache.WriteTo(...); the base and the chain are checked in goHasSharedWrite.
+const GO_WRITE_CALL = /\b([A-Za-z_]\w*)((?:\.[A-Za-z_]\w*)*)\.[wW]rite[A-Z]\w*\(/g;
+const GO_GENERATED = /^\s*\/\/\s*Code generated .*DO NOT EDIT\.?\s*$/;
 const GO_RECEIVER = /\bfunc\s*\(\s*([A-Za-z_]\w*)\s+\*?[\w.]+(?:\[[^\]]*\])?\s*\)(?=\s*[A-Za-z_]\w*\s*[[(])/;
 // Parameters of `func name(a, b T)` and of a closure `func(p T)`, after the receiver is removed.
 const GO_FUNC_PARAMS = /\bfunc\b\s*[\w$]*\s*(?:\[[^\]]*\])?\(([^()]*)\)/g;
@@ -122,6 +132,9 @@ function goHasSharedWrite(code: string[]): boolean {
   for (const line of code) {
     for (const m of line.matchAll(GO_FIELD_WRITE)) if (sharedBase(m[1])) return true;
     for (const m of line.matchAll(GO_DELETE)) if (sharedBase(m[1])) return true;
+    for (const m of line.matchAll(GO_WRITE_CALL)) {
+      if (receivers.has(m[1]) || (m[2] !== "" && !locals.has(m[1]) && !params.has(m[1]))) return true;
+    }
     if (GO_OTHER_WRITES.some((write) => write.test(line))) return true;
   }
   return false;
@@ -139,6 +152,7 @@ continuation after an await or retry acting after the user moved on; an in-progr
 losing the event instead of deferring it.`,
   applies(addedLines, filename) {
     if (SKIPPED_FILE.test(filename)) return false;
+    if (GO_FILE.test(filename) && addedLines.some((line) => GO_GENERATED.test(line))) return false;
     const script = SCRIPT_FILE.test(filename);
     if (!script && !GO_FILE.test(filename)) return false;
     const code = addedLines.filter((line) => !COMMENT_LINE.test(line));
