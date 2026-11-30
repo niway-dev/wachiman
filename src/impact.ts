@@ -40,8 +40,10 @@ export const IMPACT_CAPS = {
   fields: 6,
   /** Sites kept per name, field or list. */
   sitesPerName: 8,
+  /** Of those, how many may be in test files: a test names a value without deciding anything about it. */
+  testSitesPerName: 2,
   /** Size of the slice inlined in the prompt. */
-  sliceBytes: 3 * 1024,
+  sliceBytes: 6 * 1024,
   /** Wall clock for the whole impact step of one batch. */
   wallClockMs: 10_000,
 } as const;
@@ -495,10 +497,22 @@ export function collectImpact(
     if (run.outputCut) doc.notes.push(`The search for ${symbol} produced more output than the buffer; its list is partial.`);
     return run.matches;
   };
-  const outside = (m: Match) => !own.has(m.file) && !isDocFile(m.file) && !IMPORT_LINE.test(m.text) && !isCommentLine(m.text);
+  // A line that is only a name and a comma is a member of an import or export list, not a use.
+  const outside = (m: Match) =>
+    !own.has(m.file) && !isDocFile(m.file) && !IMPORT_LINE.test(m.text) && !isCommentLine(m.text) && !/^\s*[\w$]+\s*,?\s*$/.test(m.text);
   const group = (base: Omit<ImpactGroup, "total" | "sites" | "left">, matches: Match[]): ImpactGroup => {
     const ranked = testsLast(matches);
-    return { ...base, total: ranked.length, sites: ranked.slice(0, maxSites).map(toSite), left: ranked.slice(maxSites).map(toSite) };
+    const sites: Match[] = [];
+    const left: Match[] = [];
+    let tests = 0;
+    for (const m of ranked) {
+      const test = isTestFile(m.file);
+      if (sites.length < maxSites && (!test || tests < IMPACT_CAPS.testSitesPerName)) {
+        sites.push(m);
+        if (test) tests++;
+      } else left.push(m);
+    }
+    return { ...base, total: ranked.length, sites: sites.map(toSite), left: left.map(toSite) };
   };
 
   const parsed: FileHunks[] = files.filter((f) => definesNames(f.filename)).map((f) => ({ file: f.filename, hunks: parseHunks(f.patch) }));
@@ -654,8 +668,8 @@ function leftOut(g: ImpactGroup, shown: number): string | undefined {
 }
 
 /**
- * The part of the impact that goes inside the batch prompt, up to `maxBytes`. Sites the byte cap
- * cuts come off the last group first, and every cut is named in the closing line. Empty when no
+ * The part of the impact that goes inside the batch prompt, up to `maxBytes`. The byte cap takes
+ * sites from the group that shows the most, and every cut is named in the closing line. Empty when no
  * lookup found a site, and when not even the closing line fits.
  */
 export function renderImpactSlice(doc: ImpactDoc, maxBytes: number = IMPACT_CAPS.sliceBytes): string {
@@ -682,10 +696,14 @@ export function renderImpactSlice(doc: ImpactDoc, maxBytes: number = IMPACT_CAPS
   const total = groups.length + doc.notRun.length;
   let fragments = total;
   let text = compose(fragments);
-  // Sites go first, from the last group; then the closing line shrinks; past that there is nothing to show.
+  // Sites go first; then the closing line shrinks; past that there is nothing to show.
   while (bytesOf(text) > maxBytes) {
-    let i = shown.length - 1;
-    while (i >= 0 && shown[i] === 0) i--;
+    // The group that shows the most gives up a site, the last one on a tie, so no group is emptied
+    // while another still lists several.
+    // A list's siblings are the sites a reader is least likely to find alone: they are cut last.
+    let i = -1;
+    for (let k = 0; k < shown.length; k++) if (groups[k].kind !== "siblings" && shown[k] > 1 && (i < 0 || shown[k] >= shown[i])) i = k;
+    if (i < 0) for (let k = 0; k < shown.length; k++) if (shown[k] > 0 && (i < 0 || shown[k] >= shown[i])) i = k;
     if (i >= 0) shown[i]--;
     else if (fragments > 0) fragments--;
     else return "";

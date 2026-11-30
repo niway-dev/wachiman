@@ -329,6 +329,36 @@ describe("caps", () => {
     expect(renderImpactSlice(doc, 20)).toBe("");
   });
 
+  test("at most testSitesPerName sites of a name are in test files, and a line that is only the name in an import list is no site", () => {
+    const repo = callers(1);
+    for (let i = 0; i < 5; i++) repo[`src/caller${i}.test.ts`] = `expect(priceCart(c${i})).toBe(1);`;
+    repo["src/reexport.ts"] = "export {\n  priceCart,\n} from './pricing';";
+    const { doc } = run([{ filename: "src/pricing.ts", patch }], repo);
+    const group = doc.groups.find((g) => g.name === "priceCart")!;
+    expect(group.total).toBe(6);
+    expect(group.sites.map((s) => s.file)).toEqual(["src/caller00.ts", "src/caller0.test.ts", "src/caller1.test.ts"]);
+    expect(group.left).toHaveLength(5 - IMPACT_CAPS.testSitesPerName);
+    expect(renderImpactSlice(doc)).toContain("3 more site(s) of priceCart in tests");
+  });
+
+  test("the byte cap takes sites from the largest group and from a list's siblings last", () => {
+    const repo: Repo = {
+      ...callers(8),
+      "src/reason.ts": 'export type Reason =\n  | "not_found"\n  | "expired"\n  | "below_minimum";',
+      "src/labels.ts": 'export const labels = {\n  not_found: "No.",\n  expired: "Late.",\n};',
+      "src/contract.ts": 'export const reason = z.enum(["not_found", "expired"]);',
+    };
+    const reasonPatch = '@@ -1,3 +1,4 @@\n export type Reason =\n   | "not_found"\n-  | "expired";\n+  | "expired"\n+  | "below_minimum";';
+    const { doc } = run([{ filename: "src/pricing.ts", patch }, { filename: "src/reason.ts", patch: reasonPatch }], repo);
+    const full = renderImpactSlice(doc);
+    expect(full).toContain("src/caller07.ts:1");
+    const tight = renderImpactSlice(doc, Buffer.byteLength(full) - 200);
+    expect(tight).toContain("src/labels.ts:2");
+    expect(tight).toContain("src/contract.ts:1");
+    expect(tight).toContain("src/caller00.ts:1");
+    expect(tight).not.toContain("src/caller07.ts:1");
+  });
+
   test("a long line of repository text is clipped to 100 characters", () => {
     const r: Repo = { ...callers(1), "src/caller00.ts": `const p = priceCart(${"x".repeat(300)});` };
     const group = run([{ filename: "src/pricing.ts", patch }], r).doc.groups.find((g) => g.name === "priceCart")!;

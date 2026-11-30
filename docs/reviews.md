@@ -208,7 +208,7 @@ the other question: who uses what this change **modified**. It lists, by the sam
 search, the places outside the batch that use a name the change defines or edits, the readers of
 a field that carries a type the change edits, and the files that name the other values of a union,
 enum or list that gains a new value but do not name the new one. The model is told to open each listed
-site before it finishes the part. The block is capped at 3 KB, ranks test files after the rest,
+site before it finishes the part. The block is capped at 6 KB, ranks test files after the rest and lists at most two of them per name,
 leaves out documents and the batch's own files, and names what a cap cut. It is a list of places
 to open, not a verdict: a match can be a different thing with the same name. See
 [configuration.md](configuration.md).
