@@ -5578,7 +5578,7 @@ export interface ReviewContext {
   pathRules?: readonly PathRule[];
   /** `review.comments_point_to_docs` is on at the base commit: the prompt carries `COMMENT_PARAGRAPH`. Absent: the prompt is as it was before the rule. */
   commentsPointToDocs?: true;
-  /** `review.rewritten_assertions` is on at the base commit: the prompt carries `REWRITTEN_ASSERTION_RULE` and the engine's hint. Absent: the prompt omits both; the rule used to be always on before ADR 0064 made it opt-in. */
+  /** `review.rewritten_assertions` is on at the base commit: the prompt carries `REWRITTEN_ASSERTION_RULE` and the engine's hint. Absent: the prompt omits both, so the review is the same as before the setting existed. */
   rewrittenAssertions?: true;
   /** PR Confidence on: the claims the batches assign their files to, as the claims call listed them. */
   claims?: readonly string[];

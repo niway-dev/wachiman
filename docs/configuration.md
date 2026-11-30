@@ -776,9 +776,8 @@ opinion on new comments only.
 
 #### The rewritten-assertion rule (`review.rewritten_assertions`)
 
-Off by default. With nothing set, or `false`, the prompt carries neither the rule nor the hint. Before
-this setting existed the rule was always in the prompt, so a repository that relied on it must now set
-`rewritten_assertions: true` to keep it.
+Off by default. With nothing set, or `false`, the prompt carries neither the rule nor the hint, so the
+review is the same as it was before this setting existed.
 
 To turn it on, commit this to `.wachiman.yml` on your default branch:
 
