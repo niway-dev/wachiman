@@ -1,2 +1,5 @@
 review:
+  comments_point_to_docs: true
+  lockfile_check: true
+  rewritten_assertions: true
   sibling_conventions: true

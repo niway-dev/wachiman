@@ -57,7 +57,7 @@ describe("push debounce", () => {
     const steps = job.slice(job.indexOf("\n    steps:"));
     const start = steps.indexOf("- name: Wait for further pushes");
     const wait = steps.slice(start, steps.indexOf("\n      - name:", start + 1));
-    expect(wait).toContain("if: github.event.action == 'synchronize'");
+    expect(wait).toContain("if: steps.gate.outputs.skip != 'true' && github.event.action == 'synchronize'");
     expect(wait).toContain("DEBOUNCE: ${{ inputs.push_debounce_seconds }}");
     expect(wait).toContain('sleep "$seconds"');
     expect(wait).toContain("-gt 0");

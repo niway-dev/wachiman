@@ -307,6 +307,8 @@ export function workingTreeInput(p: {
       ...(pathPolicyChanged ? { pathPolicyChanged: true as const } : {}),
       ...(policy.commentsPointToDocs ? { commentsPointToDocs: true as const } : {}),
       ...(policy.siblingConventions ? { siblingConventions: true as const } : {}),
+      ...(policy.rewrittenAssertions ? { rewrittenAssertions: true as const } : {}),
+      ...(policy.lockfileCheck ? { lockfileCheck: true as const } : {}),
     };
     return { input, release };
   } catch (e) {

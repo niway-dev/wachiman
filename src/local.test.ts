@@ -327,6 +327,15 @@ describe("readInputFile", () => {
     expect(() => readInputFile(file({ ...fixture(), pathRules: "src/**" }))).toThrow(UsageError);
   });
 
+  test("rewrittenAssertions is optional and must be true when present", () => {
+    expect(readInputFile(file(fixture())).rewrittenAssertions).toBeUndefined();
+    expect(readInputFile(file({ ...fixture(), rewrittenAssertions: true })).rewrittenAssertions).toBe(true);
+    expect(() => readInputFile(file({ ...fixture(), rewrittenAssertions: false }))).toThrow(
+      "rewrittenAssertions must be true when present",
+    );
+    expect(() => readInputFile(file({ ...fixture(), rewrittenAssertions: "yes" }))).toThrow(UsageError);
+  });
+
   test("commentsPointToDocs is optional and must be true when present", () => {
     expect(readInputFile(file(fixture())).commentsPointToDocs).toBeUndefined();
     expect(readInputFile(file({ ...fixture(), commentsPointToDocs: true })).commentsPointToDocs).toBe(true);
@@ -341,6 +350,13 @@ describe("readInputFile", () => {
     expect(readInputFile(file({ ...fixture(), siblingConventions: true })).siblingConventions).toBe(true);
     expect(() => readInputFile(file({ ...fixture(), siblingConventions: false }))).toThrow("siblingConventions must be true when present");
     expect(() => readInputFile(file({ ...fixture(), siblingConventions: "yes" }))).toThrow(UsageError);
+  });
+
+  test("lockfileCheck is optional and must be true when present", () => {
+    expect(readInputFile(file(fixture())).lockfileCheck).toBeUndefined();
+    expect(readInputFile(file({ ...fixture(), lockfileCheck: true })).lockfileCheck).toBe(true);
+    expect(() => readInputFile(file({ ...fixture(), lockfileCheck: false }))).toThrow("lockfileCheck must be true when present");
+    expect(() => readInputFile(file({ ...fixture(), lockfileCheck: "yes" }))).toThrow(UsageError);
   });
 });
 
