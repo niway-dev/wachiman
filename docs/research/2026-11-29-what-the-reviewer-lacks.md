@@ -426,6 +426,43 @@ Measured on agent-orchestrator and not worth more tokens unless the engine's pro
 - More repository text in the prompt by name matching (impact lookups, evidence ranking, contracts
   as findings): no gain beyond run-to-run spread.
 
+### Lens calls: one extra call per defect shape (2026-11-30)
+
+The first lever that moved the figure. Branch `exp/lens-hunters` (not pushed) adds `src/lenses.ts`
+and, in `reviewBatch`, starts one more model call per lens beside the normal batch call, over the
+same diff and repository. Opt-in through `WACHIMAN_LENSES` (`all` or a comma list of ids). A lens
+asks for one shape of runtime defect only; its prompt forbids documentation, naming, style and test
+findings, and asks for contracts and thread replies as empty lists. Its findings are checked like
+the batch's, kept only on the batch's files, prefixed `[lens <id>]` and appended.
+
+The v1 lenses, written after reading the defects of the seven target changes:
+
+| Lens | What it asks the model to do |
+| --- | --- |
+| `between` | Every two steps where the second relies on the first: a second caller, an outside change, a crash between two saved writes, a late result |
+| `outside` | Every outside value that is valid but not what the code assumes: moved or renamed resource, stale local copy, two sources with one derived key, one item in two roots, one bad field dropping all |
+| `twice` | One rule enforced in two places computed with numbers; a missing dependency giving a silent empty state; focus after a dialog closes |
+
+Results, blind-scored with the same brief as the arms above:
+
+| Set | Engine v1.22.2 | With v1 lenses (one run) | Cost per review |
+| --- | --- | --- | --- |
+| The seven target changes, 21 defects | 11/63 over three runs (17.5%) | 12/21 (57%) | $0.35 → $0.93 |
+| Seven held-out changes whose defects were not read before writing the lenses, 20 defects | 5/20 in each of three runs (25%) | 9/20 (45%), plus 2 partial | $0.30 → $0.85 |
+
+On the target set, six of the twelve defects that no earlier run caught were caught, five of them
+by a lens. On the held-out set, three defects that no baseline run caught were caught: a project's
+own skills stored as the agent-wide list (`outside`), scratch workspaces kept at the old 5000-file
+cap while git workspaces got 20000 (`twice`), and a menu that turns silently empty when the path
+fetch fails (`twice`, partial). The lens findings are few (about three per change) and mostly of the
+kind a fixer would act on.
+
+Caveats: one lens run per set, against three baseline runs; the target-set figure is inflated by
+writing the lenses from those defects, which is why the held-out set is the figure to quote. The
+`between` lens was shallow (3 to 12 turns), which led to v2: `between` split into `stop` (process
+stops between two saved steps), `race` (another actor between a check and its use) and `late` (a
+result arrives late or out of order), and every lens told to go through each changed function.
+
 ### The four changes from the spec, and how each is checked
 
 The owner's rule (2026-11-29): no change merges on "checks are green". Each one gets reviews run
@@ -495,3 +532,4 @@ four diff-shape questions. Against this diagnosis:
   v1.22.2 caught 0 of 3; six other concurrency defects unchanged. Written on its pull request.
 - 2026-11-30: four compute arms on v1.22.2 (small batches, Opus, higher effort, Opus with small batches): none moved the catch rate on 21 defects; 12 were caught by none of the first 12 runs. Scenario-tracing probe did not run (stopped by model safeguards).
 - 2026-11-30: all 426 findings of the five arms labelled as a fixer would: 10 worth blocking a merge, 207 true and minor, 167 docs or tests, 42 undecidable. Section "Settled, do not rerun" added.
+- 2026-11-30: lens calls (branch `exp/lens-hunters`): target set 12/21 in one run against 17.5% before; held-out set 9/20 against 5/20 in each of three baseline runs, at about 2.8 times the cost. Section "Lens calls" added; v2 lenses running.
