@@ -201,11 +201,13 @@ behaves as before. To move a repository to a subscription, pin that release (or 
 
 1. Run `claude setup-token` signed in to the account whose plan should pay.
 2. Run `gh secret set CLAUDE_CODE_OAUTH_TOKEN --repo OWNER/REPO` and paste the token at the prompt.
-3. In the caller, replace the `ANTHROPIC_API_KEY:` line under `secrets:` with
-   `CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}`.
+3. A caller made by `wachiman init` from this release on already passes both secrets, so there is
+   nothing to edit. A caller written before that passes only the key: add
+   `CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}` under `secrets:`.
 
-With both lines in the caller, the token wins and the key never reaches the agent; with neither, the
-run fails before any call. To go back, restore the key line. Details, costs and the limits of the
+With both lines in the caller, the token wins and the key never reaches the agent; with neither
+secret created, the run fails before any call. To go back, delete the token secret
+(`gh secret delete CLAUDE_CODE_OAUTH_TOKEN --repo OWNER/REPO`). Details, costs and the limits of the
 route: [install.md](install.md#review-on-a-claude-subscription) and
 [costs.md](costs.md#when-the-review-runs-on-a-claude-subscription). Delete the old key in the
 Anthropic Console if you no longer need it ([uninstall.md](uninstall.md)).
@@ -225,8 +227,9 @@ Check these as well:
 - **Inputs you overrode.** An explicit `claude_code_version`, `claude_code_sha256` or `bun_version`
   stays in force at any tag, so rolling the tag back does not roll those back.
 - **When it takes effect.** Comment-triggered runs use the file on your default branch, so they
-  follow the change as soon as it merges. The automatic review fires only on `opened` and
-  `ready_for_review`, so an open pull request picks up the change at its next such event.
+  follow the change as soon as it merges. The automatic review fires on `opened`,
+  `ready_for_review` and `synchronize` (a caller that still lists only the first two reviews only on
+  those), so an open pull request picks up the change at its next such event, a push included.
 - **What stays.** Reviews and comments already posted stay on their pull requests. How a release
   older than v1.2.1 reads reviews that a newer one wrote was not tested for this page, so do not
   roll back past v1.2.1 without checking one pull request.

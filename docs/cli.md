@@ -544,7 +544,7 @@ In every mode a last question, "Also install the PR description template?" (defa
 Running `init` again after a failure is safe. If the workflow file already holds what init would
 write (the generated header line, which carries a date, is ignored), init says it is unchanged and
 continues; the same holds without a terminal. If it differs, a terminal shows the new file and asks
-`Replace the existing workflow? A .bak copy is kept.` (default yes: the person is running init again
+`Replace the existing workflow? A .bak copy is kept.` (the copy is named `<file>.bak-<timestamp>`; default yes: the person is running init again
 on purpose and the earlier file is kept); without a terminal it still needs `--force` and exits 2
 without it.
 

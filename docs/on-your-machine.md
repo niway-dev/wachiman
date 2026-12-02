@@ -4,7 +4,7 @@ This page lists everything Wachiman installs, runs, reads, writes and sends over
 you can check it against the code. If the code does something that is not on this list, treat that
 as a bug and report it privately ([SECURITY.md](../SECURITY.md#reporting-a-vulnerability)).
 
-Last checked against the code: 2026-11-23, version 1.20.0. Every statement names the file or
+Last checked against the code: the network table on 2026-12-02 at version 1.22.2 (`test/egress.test.ts` passes, and the opt-in telemetry of 1.22.0, `DO_NOT_TRACK` of 1.21.0 and the ripgrep download are listed). The other sections were last read line by line on 2026-11-23 at version 1.20.0, and the releases since were checked only against `CHANGELOG.md`. Every statement names the file or
 function that shows it. A statement marked **not verified** is one the code alone cannot prove;
 [What is not verified](#what-is-not-verified) collects them.
 
@@ -85,7 +85,7 @@ call: it fails when a source file with a network call site is not cited in the t
 or when a URL host in the source is not named in this section. The test scans `src`, `bin`,
 `scripts` and `templates`; the rows for `.github/workflows` are kept by hand.
 
-`wachiman local` and `wachiman ask` on your laptop use only the first two rows below, plus the usage-summary row if you opted in. They never call GitHub, `gh` or the ledger.
+`wachiman local` and `wachiman ask` on your laptop use only the first two rows below, plus the usage-summary row if you opted in. They never call the GitHub API, `gh` or the ledger. `wachiman setup` (not `local` or `ask`) can download ripgrep from github.com, see the ripgrep row below.
 
 | Destination | When | What is sent | Where in the code |
 | --- | --- | --- | --- |

@@ -1,7 +1,8 @@
 # FAQ and limitations
 
 Short answers to what a developer asks before giving Wachiman an API key. Each one links to the
-page that owns the detail. This page describes `v1.3.0`.
+page that owns the detail. It describes the code on the `main` branch; if your caller holds an
+exact tag, check the linked page at that tag.
 
 ## Trust
 

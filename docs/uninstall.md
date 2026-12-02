@@ -54,8 +54,21 @@ Pick the least disruptive of these.
    one if you still need it.
 5. **Remove optional files you no longer need.** Only if nothing else in the repository uses them:
    - `.github/wachiman.md` (or the older `.github/claude-review.md`): the review focus file.
-     Nothing else reads it. Leave `CLAUDE.md` and `AGENTS.md`: they are yours, and other tools read
-     them.
+     Nothing else reads it.
+   - The pointer block `wachiman init` wrote in `AGENTS.md` or `CLAUDE.md`: the lines from
+     `<!-- wachiman:begin -->` to `<!-- wachiman:end -->`, markers included. Delete only those
+     lines: the rest of the file is yours, and other tools read it. If `init` created `AGENTS.md`
+     and it holds nothing else, delete the file. A `CLAUDE.md` that links to `AGENTS.md` shares
+     the block.
+   - `.wachiman.yml`, the settings file at the repository root, if `init` wrote it or you added
+     one. Nothing but Wachiman reads it.
+   - `.github/pull_request_template.md` and `.github/pr-template.json`, only if Wachiman installed
+     the PR description template ([pr-template.md](pr-template.md)) and you do not want it.
+     Keep them if your team has adopted the template.
+   - A second caller that calls `wachiman-memory.yml` (the opt-in memory recorder), and the
+     `.wachiman/memory/` entries it or `wachiman memory` recorded, if you do not want to keep
+     that memory. See the branches below.
+   - Backups: `<file>.bak-<timestamp>` files next to a workflow that `init --force` replaced.
    - `.github/dependabot.yml`: keep it if it also updates other actions, which is its normal use.
      The `github-actions` entry covers every workflow file, so it is rarely safe to delete.
    - A copied install ([setup-copy.md](setup-copy.md)): the `scripts/wachiman/` folder
@@ -73,6 +86,14 @@ Pick the least disruptive of these.
   cache; `npm cache ls wachiman` lists it and `npm cache clean --force` clears the whole cache.
 - **Installed from a clone:** `scripts/install-local.sh --uninstall` from the clone removes the
   symlinks that script made (the command and the skills) and nothing else.
+- **The skills.** `wachiman skills uninstall` removes the copies `wachiman skills install` made in
+  `~/.agents/skills` and each Claude Code `skills` folder, and only the unedited ones it marked.
+  Run it before you uninstall the package.
+- **Bindings and profiles.** `wachiman project unbind --yes` removes this repository's account
+  binding. `wachiman profile remove <name> --yes` removes a profile registration and every binding
+  that names it; its directory stays unless you pass `--delete-dir`, which also signs that account
+  out on this machine. `wachiman telemetry off` stops the opt-in usage metrics, and
+  `wachiman telemetry reset` makes a new installation ID.
 - **Wachiman's own data** is in `~/.wachiman` (or `$WACHIMAN_HOME`): `config.json` (profiles and
   project bindings), the review history if you turned it on, and one `claude-<name>` directory per
   account profile Wachiman created. A profile directory holds that account's `claude` sign-in, so
@@ -95,22 +116,31 @@ Pick the least disruptive of these.
 - **A record at the provider.** Anthropic keeps its own usage and billing records for the key's
   calls, under its policies, not this project's.
 
-## What the tool never created
+## What the tool does not create
 
-Checked against the code of v1.3.0, the engine's GitHub calls are reads, plus those three kinds of
-POST. So there is nothing else to delete:
+The review workflow's GitHub writes are three kinds of POST (a review, a reply in a review thread,
+a pull request comment). Some optional features write more, and
+[on-your-machine.md](on-your-machine.md) lists everything:
 
-- **No branches, draft pull requests, issues, labels or releases.** [ADR 0007](adr/0007-learned-memory-by-draft-pr.md)
-  proposes a `wachi/learn` branch and a draft pull request for learned memory. Its status line
-  reads "Not implemented", and `src/` contains no code that pushes a branch or opens a pull
-  request. If you see such a branch, it did not come from this release.
+- **Memory branches and draft pull requests, only if you used `wachiman memory propose` or the
+  opt-in `wachiman-memory.yml` workflow.** They push one commit to the branch
+  `wachiman/memory` on `origin` and open a draft pull request. Delete the branch and close the
+  pull request by hand. A repository that never used memory has neither.
+- **Usage metrics, only if you answered yes.** `wachiman init` or `wachiman telemetry on` lets a
+  local review or answer send one usage summary to `usage.wachiman-api.dev`. It never sends from
+  GitHub Actions. `wachiman telemetry off` turns it off.
+- **A spend ledger, only if you set `ledger_url`.** The workflow then calls the ledger you
+  connected, and `wachiman ledger connect` stores a read token in `~/.wachiman/ledger/`. Remove
+  that folder, and the `ledger_url` input, to stop.
+- **No issues, labels or releases.**
 - **No GitHub App, webhook or repository setting.** Comments come from the workflow's own token as
-  `github-actions[bot]`, so no app was installed.
-- **No account with this project.** The engine contacts GitHub (through `gh`), the model provider
-  (through its CLI) and, to install Claude Code, the publisher's download site. Nothing in `src/`
-  calls an endpoint run by this project. The only thing you fetch from the project is the workflow
-  and engine code from its public repository on GitHub, at the ref you pinned. That stops when the
-  caller file is gone.
+  `github-actions[bot]`, so no app was installed. The memory workflow asks you to turn on a
+  repository setting yourself ("Allow GitHub Actions to create and approve pull requests"); turn it
+  off again if you no longer need it.
+- **No account with this project.** Nothing runs on a server of this project unless you opted into
+  the usage metrics or a ledger, both above. The only other thing you fetch from the project is the
+  workflow and engine code from its public repository on GitHub, at the ref you follow (`v1` or the
+  one you pinned). That stops when the caller file is gone.
 
 Your code and pull request text were sent to the model provider while reviews ran, and the provider's
 retention is governed by its own terms. Removing Wachiman does not undo that. See

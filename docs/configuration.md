@@ -3,17 +3,17 @@
 Every setting Wachiman reads, where it comes from, what it defaults to and what it changes. For a
 first install read [install.md](install.md) instead; this page is for looking things up.
 
-This page describes the code on the `main` branch, which release v1.5.0 carries. Some settings
-here are newer than v1.3.0, and each is marked with the release that added it. **New in v1.4.0:**
+This page describes the code on the `main` branch. Some settings here are newer than the first
+release, and each is marked with the release that added it. **New in v1.4.0:**
 [reasoning effort](#reasoning-effort), the turn cap and call timeout, and `review_on_push`.
 **New in v1.5.0:** the per-pull-request ceiling (`auto_budget_usd`), the thread-reply run
-(`threads_budget_usd`) and the `WACHIMAN_TRIGGER` variable. Everything else on this page is
-the same in v1.3.0. If your caller holds an exact tag, check
+(`threads_budget_usd`) and the `WACHIMAN_TRIGGER` variable. Later releases added more; the
+tables name the release where it is known. If your caller holds an exact tag, check
 `src/config.ts` and `.github/workflows/review.yml` at that tag. Wachiman is advisory: no setting
 here makes a review approve, request changes or block a merge.
 
 - [Where settings come from](#where-settings-come-from)
-- [Reusable workflow](#reusable-workflow): [inputs](#inputs), [secret](#secret),
+- [Reusable workflow](#reusable-workflow): [inputs](#inputs), [secret](#secrets),
   [permissions](#permissions), [when each job runs](#when-each-job-runs)
 - [Engine settings](#engine-settings) (`WACHIMAN_*`), including [reasoning effort](#reasoning-effort) and the [turn cap and call timeout](#turn-cap-and-call-timeout)
 - [Other environment variables](#other-environment-variables)

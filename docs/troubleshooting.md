@@ -14,7 +14,7 @@ spent on calls that finished before it.
    expected: the pull request opening, or your comment. Every comment on a pull request starts a
    run of the caller workflow, so a long list of "skipped" runs is normal.
 2. **Read the job status.** The reusable workflow has two jobs, `Wachiman review` (automatic, on
-   `opened` and `ready_for_review`) and `Wachiman on demand` (your comment). GitHub prefixes them
+   `opened`, `ready_for_review` and, by default, `synchronize`, which waits out a short debounce) and `Wachiman on demand` (your comment). GitHub prefixes them
    with the caller job's id.
 
    | Status | Meaning |

@@ -42,26 +42,34 @@ Claude session, so you do not need to find its configuration directory. Both mod
 the workflow and then continues into account setup. Existing project bindings are proposed
 on subsequent runs; existing workflows need `--force` before replacement.
 
-For local reviews only, follow [local setup](local-review.md#configure-this-project).
-The GitHub tutorial below requires an API key; local reviews use your Claude sign-in.
+For local reviews only, follow [local setup](local-review.md#configure-this-project). To keep
+the repository untouched, run `wachiman setup` instead of `init`: it writes the account binding in
+`~/.wachiman` and nothing in the repository.
+The GitHub tutorial below requires an API key or a subscription token; local reviews use your Claude sign-in.
 
 ## Three steps
 
-`wachiman init` prepares steps 1 and 3: it writes the caller file with your operator and the
-workflow ref (`@v1` by default). Adding the secret (step 2) and opening the pull request remain manual
-actions in GitHub:
+`wachiman init` does steps 1 and 2: it writes the caller file with your operator and the
+workflow ref (`@v1` by default). Adding the secret (step 3) and opening the pull request remain manual
+actions in GitHub. Run it with your login, and you edit no file:
 
 ```sh
 wachiman init --mode github --operator <your-github-login>
 ```
 
+In every mode `init` also writes a pointer block between `<!-- wachiman:begin -->` markers in
+`AGENTS.md` or `CLAUDE.md` (with no question when there is no terminal), writes `.wachiman.yml`
+when you give `--project-kind`, and asks whether to install the PR description template (default
+yes). Add `--no-agent-pointer --no-pr-template` to write only the workflow file.
+
 To hold one version instead of following `@v1`, add `--version <tag>` (an exact release tag or a
 full commit SHA).
 
-On a terminal, `wachiman init` asks for whatever the flags leave out: the review mode, your
-operator login and the workflow file path. The workflow ref is not asked: it is `@v1` unless you pass `--version <tag>`. It previews the file before it
+On a terminal, `wachiman init` asks for whatever the flags leave out: the review mode and your
+operator login. The workflow ref and the workflow file path are not asked: the ref is `@v1` unless you
+pass `--version <tag>`, and the path is `.github/workflows/wachiman-review.yml` unless you pass `--path`. It previews the file before it
 writes it. `--dry-run` prints the file and writes nothing; `--force` replaces an existing file
-and keeps a `.bak` copy. It never commits, pushes or opens the pull request. Copying the file by
+and keeps a `<file>.bak-<timestamp>` copy. It never commits, pushes or opens the pull request. Copying the file by
 hand, as below, works the same.
 
 1. **Add the caller file.** Copy
@@ -82,19 +90,33 @@ hand, as below, works the same.
          operator: EDIT-THIS-github-login
        secrets:
          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+         CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
    ```
 
-   The caller owns three decisions: when the workflow runs (`on:`), which secret it passes, and
+   The caller owns three decisions: when the workflow runs (`on:`), which secrets it passes, and
    the permission ceiling (`permissions:`). The reusable workflow cannot exceed that ceiling.
    `pull-requests: write` is what lets it post the review; only the comment job requests
    `issues: read`. [configuration.md](configuration.md) lists every other input.
-2. **Add the secret.** Save the key as the repository secret `ANTHROPIC_API_KEY` (Settings,
-   Secrets and variables, Actions, **Repository secrets**). An organisation secret shared with
-   the repository also works. An *environment* secret does not: the job names no environment.
-3. **Set the operator.** Replace `operator: EDIT-THIS-github-login` with your GitHub login. The
-   jobs fail with an `operator is not set` error while it is empty or still a placeholder
-   (`EDIT…`, `your-github-login`), because anyone could register a placeholder login and become
-   the operator.
+2. **Set the operator.** Replace `operator: EDIT-THIS-github-login` with your GitHub login (`init
+   --operator` does this for you). The jobs fail with an `operator is not set` error while it is
+   empty or still a placeholder (`EDIT…`, `your-github-login`), because anyone could register a
+   placeholder login and become the operator.
+3. **Add one secret.** The caller passes both names, so create only the one you have, and edit
+   nothing (Settings, Secrets and variables, Actions, **Repository secrets**, or the command
+   line). An organisation secret shared with the repository also works. An *environment* secret
+   does not: the job names no environment.
+
+   ```sh
+   # An Anthropic API key (billed per token). gh prompts for the value:
+   gh secret set ANTHROPIC_API_KEY --repo OWNER/REPO
+
+   # Or your Claude subscription: run `claude setup-token` first, signed in to the account
+   # whose plan should pay, then:
+   gh secret set CLAUDE_CODE_OAUTH_TOKEN --repo OWNER/REPO
+   ```
+
+   If both exist, the token is used. More on the subscription route
+   [below](#review-on-a-claude-subscription).
 
 Commit the change on a branch and open a pull request that adds the caller file. Do not turn on
 auto-merge for it: merging puts a workflow that uses your key on the default branch, so read the
@@ -112,7 +134,8 @@ pass it as `CLAUDE_CODE_OAUTH_TOKEN`
    requests.
 2. **Save it as a repository secret.** Run `gh secret set CLAUDE_CODE_OAUTH_TOKEN --repo OWNER/REPO`
    and paste the token at the prompt, so it never lands in your shell history.
-3. **Pass it in the caller.** Under `secrets:`, use the token line instead of the key line:
+3. **Nothing to edit.** The generated caller already passes `CLAUDE_CODE_OAUTH_TOKEN`. A caller
+   written before that change passes only the key: add this line under `secrets:`:
 
    ```yaml
        secrets:
@@ -223,7 +246,7 @@ pull request from then on, including ones opened earlier.
   under itself, with the file and line it was written on. Anyone else's comment starts nothing,
   unless it starts with the command word and `askers` is `write`, which is off by default; then the
   job starts, and the engine answers only a question from someone with write access. A caller
-  without that trigger gets no such answer ([upgrading.md](upgrading.md#answering-thread-replies-without-a-push)).
+  without that trigger gets no such answer ([upgrading.md](upgrading.md#answering-thread-replies-without-a-push-pull_request_review_comment)).
 - **Automatic runs share a ceiling.** The first review, push reviews and thread replies on one pull
   request together spend at most `auto_budget_usd` (default $6); then one notice is posted and
   `/wachiman review` still works ([costs.md](costs.md#the-ceiling-per-pull-request)).
