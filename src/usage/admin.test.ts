@@ -236,8 +236,7 @@ describe("forget against live writers and importers", () => {
     const file = join(spillDir(dir), `${A}.jsonl`);
     writeFileSync(file, `${spillLine("shop-12345678", "m")}\n${spillLine("other-87654321", "o")}\n`);
     const late = spillLine("other-87654321", "late");
-    // A writer appends to its file after forget claimed it and before forget imported it. It would catch a forget that
-    // filters and replaces the file by name, or deletes it by name after importing: the late line would be lost.
+    // Spec, "Forget".
     forgetUsage({ WACHIMAN_HOME: dir }, "shop-12345678", { afterClaim: (plain) => appendFileSync(plain, `${late}\n`) });
     const stored = new Set<string>();
     const db = new Database(join(dir, "usage.sqlite"), { readonly: true });

@@ -135,7 +135,7 @@ export function importHistory(
   }
 }
 
-/** False when a forget ran since `generation` was read. */
+// Spec, "Forget".
 function applied(db: Database, line: SpillLine, generation: number): boolean {
   try {
     applyLine(db, line, generation);
