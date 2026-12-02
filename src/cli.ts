@@ -44,6 +44,7 @@ import { missingSettingsNotice, wantsRepoSettings } from "./repo-settings";
 import { writeStepSummary, type CallCost } from "./cost";
 import { loadConfig, UsageError } from "./config";
 import { runTelemetry } from "./telemetry/command";
+import { runForget, runUsage } from "./usage-admin";
 import { parseHistoryArgs, runHistory } from "./history/command";
 import { parseStatusArgs, runStatus } from "./status/command";
 import { parseDashboardArgs, runDashboard } from "./store/command";
@@ -400,6 +401,10 @@ export async function main(argv: string[], env: Record<string, string | undefine
       // Before extractRepoDir: no repository is read. Only the opt-in choice in the Wachiman home; no request is made here.
       return runTelemetry(argv.slice(1), env, { stdout: (text) => writeAll(1, text), stderr: (line) => console.error(line) });
     }
+    if (mode === "usage") {
+      // Before extractRepoDir: no repository is read. Reads run files under the Wachiman home and writes the local usage log.
+      return await runUsage(argv.slice(1), env, { stdout: (text) => writeAll(1, text), stderr: (line) => console.error(line) });
+    }
     if (mode === "ledger") {
       // Before extractRepoDir: no repository is read. The only command that contacts the ledger (ADR 0039).
       const parsed = parseLedgerArgs(argv.slice(1));
@@ -486,10 +491,9 @@ export async function main(argv: string[], env: Record<string, string | undefine
       return runDashboard(parsed, env, { stdout: (text) => writeAll(1, text), stderr: (line) => console.error(line) });
     }
     if (mode === "history") {
-      return runHistory(parseHistoryArgs(args.slice(1)), repoDir, env, {
-        stdout: (text) => writeAll(1, text),
-        stderr: (line) => console.error(line),
-      });
+      const parsed = parseHistoryArgs(args.slice(1));
+      const io = { stdout: (text: string) => writeAll(1, text), stderr: (line: string) => console.error(line) };
+      return parsed.forget ? await runForget(parsed, repoDir, env, io) : runHistory(parsed, repoDir, env, io);
     }
     if (mode === "reset-confidence") return runResetConfidence(args.slice(1), env);
     const [, prArg, ...rest] = args;

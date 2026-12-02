@@ -323,7 +323,7 @@ const historyPage: Page = {
       "Record your judgement of a finding (the id is in the report and the listing)",
     ],
     ["--reason <text>", "With --verdict: why"],
-    ["--forget [--all]", "Delete this repository's history, or all of it with --all. Takes no --all-repos, --json or --since"],
+    ["--forget [--all]", "Delete this repository's history and usage log rows, or all of them with --all. Takes no --all-repos, --json or --since"],
     REPO_DIR,
   ],
   env: [HOME_ENV],
@@ -427,6 +427,26 @@ const ledgerSubs: Record<string, Page> = {
   ),
 };
 const ledgerPageWithSubs: Page = { ...ledgerRoot, options: undefined, subs: ledgerSubs };
+
+const usageImportPage: Page = {
+  usage: "wachiman usage import",
+  summary:
+    "Copy every run file under ~/.wachiman/history into the local usage log, once each. Imported runs have no credential (shown as unknown) and no calls; what a run file lacks stays empty. A second run adds nothing. Prints a count; the first-run notice goes to standard error when this creates the log.",
+  env: [HOME_ENV],
+  exit: [
+    ["0", "Done, including when there is nothing to import"],
+    ["1", "The usage log could not be opened or written"],
+    ["2", "Usage error"],
+  ],
+  examples: ["wachiman usage import"],
+  docs: `${DOCS}/usage-log.md`,
+};
+const usagePage: Page = {
+  ...usageImportPage,
+  usage: "wachiman usage import",
+  options: undefined,
+  subs: { import: usageImportPage },
+};
 
 const setupPage: Page = {
   usage: setupUsage,
@@ -980,6 +1000,7 @@ const PAGES: Readonly<Record<string, Page>> = {
   status: statusPage,
   dashboard: dashboardPage,
   ledger: ledgerPageWithSubs,
+  usage: usagePage,
   setup: setupPage,
   init: initPage,
   doctor: doctorPage,
@@ -1080,6 +1101,7 @@ export function rootHelp(paint: Paint = plain): string {
       ["status", "Show local usage and estimated cost"],
       ["dashboard", "Export a local usage dashboard"],
       ["ledger", "Download GitHub Actions spend from the ledger"],
+      ["usage", "Import saved runs into the local usage log"],
       ["pr-state", "Read what Wachiman needs next on a pull request"],
     ]),
     "",
