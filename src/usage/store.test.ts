@@ -310,8 +310,9 @@ describe("when the write fails (AC5)", () => {
     const { store, warnings } = open(dir, {}, { busyTimeoutMs, state });
     const holder = new Database(join(dir, "usage.sqlite"));
     holder.run("begin exclusive");
+    const r = repo();
     const t0 = performance.now();
-    const run = store.beginRun(start(repo()));
+    const run = store.beginRun(start(r));
     const first = performance.now() - t0;
     const t1 = performance.now();
     const call = store.beginCall(run, { operation: "review" });
@@ -393,9 +394,10 @@ describe("a stuck lock costs a review at most the busy timeout (spec, 'A lock th
       );
       await proc.stdout.getReader().read();
       try {
+        const r = repo();
         const started = performance.now();
         const { store, warnings } = open(dir, {}, { busyTimeoutMs: BUSY });
-        const run = store.beginRun(start(repo()));
+        const run = store.beginRun(start(r));
         store.endCall(store.beginCall(run, { operation: "review" }), cost());
         store.endRun(run, {});
         store.close();
@@ -429,6 +431,7 @@ describe("one deadline covers every step of the open (spec, 'A lock that does no
     open(dir, {}, { busyTimeoutMs: BUSY }).store.close();
     seedForeignSpill(dir);
     const holder = new Database(join(dir, "usage.sqlite"));
+    const r = repo();
     const started = performance.now();
     const { store, warnings } = open(
       dir,
@@ -441,7 +444,7 @@ describe("one deadline covers every step of the open (spec, 'A lock that does no
         },
       },
     );
-    const run = store.beginRun(start(repo()));
+    const run = store.beginRun(start(r));
     store.endRun(run, {});
     store.close();
     const elapsed = performance.now() - started;
