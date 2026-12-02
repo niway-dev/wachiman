@@ -234,7 +234,7 @@ state get the same. `wachiman ask` therefore records `on-demand`, as its cost li
 
 ## How a run is recorded
 
-1. The entry point opens the store: create the file with mode 0600 if missing, set `busy_timeout = 2000`
+1. The entry point opens the store, loading its module by dynamic import from a path held in a constant, so the root type check (which cannot type the `.sql` imports) does not follow it; the types the entry points use are in `src/usage/types.ts`, and `test/dependencies.test.ts` checks the loader's source for the path. Opening it: create the file with mode 0600 if missing, set `busy_timeout = 2000`
    first (so a second process waits instead of failing), then `journal_mode = WAL` and
    `foreign_keys = ON`, run pending migrations, import spill files, and prune.
    If the file system refuses WAL (some network home folders do), the store keeps SQLite's default
@@ -252,7 +252,7 @@ state get the same. `wachiman ask` therefore records `on-demand`, as its cost li
 3. `runProvider` asks the recorder for a call id before `provider.run`, which inserts a `pending` call.
    After the call, or in the existing catch for a call that throws, it completes the row from the same
    `CallCost` the cost line uses.
-4. At the end the entry point completes the run: state, stop reason, totals, file rows, finding counts.
+4. At the end the entry point completes the run: state, stop reason, totals, file rows, finding counts. Only counts and file names are stored, never a finding's text. The run is `failed` when the review exits non-zero, `complete` otherwise, and keeps the review's stop reason either way.
 5. A process that dies leaves `pending` rows. See "Runs that never finished".
 
 ### Totals when a cost is unknown
@@ -366,7 +366,7 @@ fails, it prints the warning and returns. No path reaches the review's result or
 | AC6 | Two runs in two processes on one home at the same time both end with their rows stored. |
 | AC7 | Two clones and one worktree of the same remote produce one project row; a repository with a `.wachiman.yml` in two folders produces two; a repository with no remote produces one. |
 | AC8 | `wachiman loop` records one run per review it makes, with `command = loop` and the round number; a round the loop retries after a failure leaves two runs with the same round number, the first one `failed`; `wachiman ask` records one run with `command = ask`. |
-| AC9 | The GitHub `review` entry point never loads the store module and creates no file under the home. `test/dependencies.test.ts` already computes the static import closure of a file and uses it to keep `chalk` and `@clack/*` out of what the review paths load; unit 4 adds a case with the same helper: the static import closure of `src/engine.ts` and the providers contains no file under `src/usage/` and no `bun:sqlite`; the laptop entry points load the store by dynamic import. |
+| AC9 | The GitHub `review` entry point never loads the store module and creates no file under the home. `test/dependencies.test.ts` already computes the static import closure of a file and uses it to keep `chalk` and `@clack/*` out of what the review paths load; unit 4 adds a case with the same helper: the static import closure of `src/engine.ts` and the providers contains no file under `src/usage/` and no `bun:sqlite` (the CLI's closure is checked for `src/usage/` only, because the history index already imports `bun:sqlite`); the laptop entry points load the store by dynamic import. |
 | AC10 | `wachiman usage import` reads every run file under `history/`, inserts each once with `imported = 1`, leaves fields the file lacks empty with `credential = 'unknown'`, and a second run inserts nothing. |
 | AC11 | A run older than 365 days (or `WACHIMAN_USAGE_DAYS`) is deleted with its calls on the next open; project and machine rows are never pruned. `history --forget` for a repository deletes every project row of that repository, whatever its root, with its runs, calls, file rows and finding counts. |
 | AC12 | No table holds code, finding titles or finding bodies. |

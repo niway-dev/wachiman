@@ -590,7 +590,6 @@ export async function runLocal(
     engineVersion: string;
   },
   deps: LocalDeps = {},
-  /** Set by `runLoop`: the run is recorded as `loop` with its round. Without it the run is `local`. */
   context?: UsageContext,
 ): Promise<number> {
   const fileInput = args.input === undefined ? undefined : readInputFile(args.input);

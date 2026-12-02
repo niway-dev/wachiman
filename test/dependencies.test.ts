@@ -130,7 +130,7 @@ describe("the usage log stays out of GitHub Actions", () => {
 
   test("nor has the static closure of the CLI, the local commands and the loop: the store loads by dynamic import", () => {
     const roots = [join(SRC, "cli.ts"), join(SRC, "local.ts"), join(SRC, "local-ask.ts"), join(SRC, "loop", "command.ts")];
-    // `bun:sqlite` is excluded here on purpose: the history index (`src/store/`) already imports it statically; only the usage log's own files are kept out.
+    // Why only src/usage/ here: spec, AC9.
     expect([...staticClosure(roots)].filter((f) => f.startsWith(USAGE_DIR)).map(rel)).toEqual([]);
     const loader = readFileSync(join(SRC, "local-usage.ts"), "utf8");
     expect(loader).toContain('"./usage/store.ts"');
