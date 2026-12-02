@@ -9,10 +9,12 @@ The rest of this page is for a caller that holds one version, with an exact tag 
 
 `wachiman upgrade` ([cli.md](cli.md#upgrade)) updates the CLI on your machine and moves an exact pin in
 your caller file to that release. It never commits. It reports a caller on `@v1` as following and leaves
-it alone, and it leaves a pin that is a commit SHA, a branch or a pre-release for you to change by hand.
+it alone while v1 is the major it installs; on an older major it says to edit the line by hand. It
+leaves a pin that is a commit SHA, a branch or a pre-release for you to change by hand.
 There is no uninstall command. The version that runs with your key in Actions is whatever your caller
 file names. `wachiman doctor` has a `workflow-pin` row that warns when an exact pin is older than the
-installed CLI and treats `@v1` as current.
+installed CLI. It treats `@v1` as current while the installed CLI is v1.x, and warns when the installed
+major is newer.
 
 ```sh
 wachiman upgrade --check        # compare the installed and the latest version, change nothing
@@ -199,7 +201,8 @@ the change merges.
 
 The release that adds `CLAUDE_CODE_OAUTH_TOKEN` changes nothing for a caller that passes only
 `ANTHROPIC_API_KEY`: the key stays optional-in-the-workflow, required-by-the-engine, and the run
-behaves as before. To move a repository to a subscription, pin that release (or a later one), then:
+behaves as before. To move a repository to a subscription, make sure its caller runs that release or a
+later one (a caller on `@v1` already does; an exact pin must move up), then:
 
 1. Run `claude setup-token` signed in to the account whose plan should pay.
 2. Run `gh secret set CLAUDE_CODE_OAUTH_TOKEN --repo OWNER/REPO` and paste the token at the prompt.
