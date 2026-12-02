@@ -14,6 +14,9 @@ export interface UsageContext {
 const STORE = "./usage/store.ts";
 type StoreModule = { openUsageStore(env: Record<string, string | undefined>, options?: { warn?: (text: string) => void }): UsageStore };
 
+const TERMINAL_REASONS = ["success", "budget", "turns", "timeout", "error", "no result"];
+const knownReason = (reason: string) => (TERMINAL_REASONS.includes(reason) ? reason : "error");
+
 export interface UsageRun {
   /** Starts the run and returns the recorder `runProvider` takes; undefined when nothing is recorded. */
   begin(start: RunStart): CallRecorder | undefined;
@@ -53,7 +56,7 @@ export async function openUsageRun(
             `wachiman: could not write the usage log (${error instanceof Error ? error.message : String(error)}). The review is not affected.`,
           );
         } catch {
-          // The warning itself failed; nothing more to do.
+          return fallback;
         }
       }
       return fallback;
@@ -74,7 +77,8 @@ export async function openUsageRun(
       runId = id;
       return {
         beginCall: (call) => isolated("", () => store.beginCall(id, call)),
-        endCall: (callId, cost, state) => isolated(undefined, () => store.endCall(callId, cost, state)),
+        endCall: (callId, cost, state) =>
+          isolated(undefined, () => store.endCall(callId, { ...cost, terminalReason: knownReason(cost.terminalReason) }, state)),
       };
     },
     end: finish,

@@ -216,11 +216,18 @@ describe("what reaches the usage log from a failure", () => {
 describe("a store that throws from every method", () => {
   const broken = () => {
     const closed: string[] = [];
+    const ended: string[] = [];
     const fail = () => {
       throw new Error("store down");
     };
-    const store: UsageStore = { beginRun: fail, beginCall: fail, endCall: fail, endRun: fail, close: () => (closed.push("close"), fail()) };
-    return { closed, load: async () => ({ openUsageStore: () => store }) };
+    const store: UsageStore = {
+      beginRun: fail,
+      beginCall: fail,
+      endCall: fail,
+      endRun: () => (ended.push("endRun"), fail()),
+      close: () => (closed.push("close"), fail()),
+    };
+    return { closed, ended, load: async () => ({ openUsageStore: () => store }) };
   };
   const start = () => runStartOf({ command: "local", repoDir: "/r", config, provider, engineVersion: "1", input: input() });
 
@@ -263,8 +270,42 @@ describe("a store that throws from every method", () => {
   });
 
   test("a failure of begin leaves the run unbegun, so the final close does not try to end it", async () => {
-    const { load } = broken();
+    const { ended, load } = broken();
     const usage = await openUsageRun({}, () => {}, load);
     expect(usage.begin(start())).toBeUndefined();
+    usage.close();
+    expect(ended).toEqual([]);
+  });
+});
+
+describe("the terminal reason the recorder stores", () => {
+  const cost = (terminalReason: string) => ({
+    operation: "review" as const,
+    label: "batch 1/1",
+    model: "m",
+    turns: 1,
+    durationMs: 1,
+    usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0 },
+    costUsd: 0.1,
+    terminalReason,
+  });
+
+  test("a value the adapters know is stored as given, and any other text is stored as error", async () => {
+    const home = temp("wachiman-usage-home-");
+    const repo = temp("wachiman-usage-repo-");
+    execFileSync("git", ["init", "-q", repo]);
+    const usage = await openUsageRun({ WACHIMAN_HOME: home }, () => {});
+    const recorder = usage.begin(runStartOf({ command: "local", repoDir: repo, config, provider, engineVersion: "1", input: input() }))!;
+    for (const reason of ["budget", "const PRIVATE_SOURCE = 4471;"]) {
+      recorder.endCall(recorder.beginCall({ operation: "review", label: "l", model: "m" }), cost(reason));
+    }
+    usage.end({ state: "complete", stop: "complete" });
+    usage.close();
+    const db = new Database(join(home, "usage.sqlite"), { readonly: true });
+    expect(db.query("SELECT terminal_reason FROM calls ORDER BY seq").all()).toEqual([
+      { terminal_reason: "budget" },
+      { terminal_reason: "error" },
+    ]);
+    db.close();
   });
 });
