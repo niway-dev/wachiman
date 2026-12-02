@@ -52,7 +52,6 @@ afterAll(() => {
   for (const dir of temps) rmSync(dir, { recursive: true, force: true });
 });
 
-/** What a laptop run may leave under the Wachiman home without history: the usage log's database and its journal files. */
 const USAGE_LOG_FILES = ["usage.sqlite", "usage.sqlite-wal", "usage.sqlite-shm"];
 const beyondUsageLog = (wachimanHome: string) =>
   existsSync(wachimanHome) ? readdirSync(wachimanHome).filter((name) => !USAGE_LOG_FILES.includes(name)) : [];
@@ -75,6 +74,31 @@ const OK_RESULT = JSON.stringify({
     summary: "ok",
   },
 });
+const LEAKY_RESULT = JSON.stringify({
+  is_error: false,
+  subtype: "success",
+  num_turns: 3,
+  total_cost_usd: 0.01,
+  duration_ms: 10,
+  structured_output: {
+    files_reviewed: BRANCH_FILES,
+    files_skipped: [],
+    findings: [
+      {
+        path: "src/a.ts",
+        line: 2,
+        severity: "fix",
+        topic: "bug",
+        confidence: "high",
+        title: "LEAK-TITLE-4471",
+        body: "LEAK-BODY-4471 const leakedSnippet4471 = 9;",
+      },
+    ],
+    contracts: [],
+    thread_replies: [],
+    summary: "LEAK-SUMMARY-4471",
+  },
+});
 const NONE_RESULT = JSON.stringify({
   is_error: false,
   subtype: "success",
@@ -92,7 +116,7 @@ const QUOTA_RESULT = JSON.stringify({
   duration_ms: 1,
 });
 
-type Variant = "ok" | "none" | "quota" | "edit" | "garbage" | "interrupt";
+type Variant = "ok" | "leaky" | "none" | "quota" | "edit" | "garbage" | "interrupt";
 type AuthVariant = "claude.ai" | "api_key" | "signed-out" | "no-directory";
 
 /**
@@ -115,13 +139,15 @@ function stubs(variant: Variant, repoDir: string, auth: AuthVariant = "claude.ai
   const answer =
     variant === "quota"
       ? `cat <<'JSON'\n${QUOTA_RESULT}\nJSON`
-      : variant === "none"
-        ? `cat <<'JSON'\n${NONE_RESULT}\nJSON`
-        : variant === "garbage"
-          ? "echo 'not json at all'; exit 3"
-          : variant === "interrupt"
-            ? "kill -INT $PPID; kill -INT $$"
-            : `cat <<'JSON'\n${OK_RESULT}\nJSON`;
+      : variant === "leaky"
+        ? `cat <<'JSON'\n${LEAKY_RESULT}\nJSON`
+        : variant === "none"
+          ? `cat <<'JSON'\n${NONE_RESULT}\nJSON`
+          : variant === "garbage"
+            ? "echo 'not json at all'; exit 3"
+            : variant === "interrupt"
+              ? "kill -INT $PPID; kill -INT $$"
+              : `cat <<'JSON'\n${OK_RESULT}\nJSON`;
   writeFileSync(
     join(bin, "claude"),
     `#!/bin/sh
@@ -1912,18 +1938,21 @@ describe("the usage log of wachiman local (always on, never on stdout)", () => {
     expect(existsSync(join(home, ".wachiman", "history"))).toBe(false);
   }, 30_000);
 
-  test("no table holds code, a finding title or a finding body (AC12)", () => {
+  test("nothing in the database files holds code, a finding title, a finding body or the summary (AC12)", () => {
     const home = temp("wachiman-home-");
-    expect(local("ok", [], { HOME: home }).code).toBe(0);
-    const db = usageDb(home);
-    const everything = JSON.stringify(
-      (db.query("SELECT name FROM sqlite_master WHERE type = 'table'").all() as { name: string }[]).map((t) =>
-        db.query(`SELECT * FROM ${t.name}`).all(),
-      ),
-    );
-    db.close();
-    expect(everything).not.toContain("export const");
-    expect(everything).not.toContain("T title");
+    const r = local("leaky", ["--format", "json"], { HOME: home });
+    expect(r.code).toBe(0);
+    // The review did produce the finding, so the absence below is not for lack of one.
+    expect(r.stdout).toContain("LEAK-TITLE-4471");
+    const bytes = ["usage.sqlite", "usage.sqlite-wal"]
+      .map((name) => join(home, ".wachiman", name))
+      .filter((path) => existsSync(path))
+      .map((path) => readFileSync(path).toString("latin1"))
+      .join("");
+    expect(bytes.length).toBeGreaterThan(0);
+    for (const text of ["LEAK-TITLE-4471", "LEAK-BODY-4471", "LEAK-SUMMARY-4471", "leakedSnippet4471", "export const b = 20"]) {
+      expect(bytes).not.toContain(text);
+    }
   }, 30_000);
 
   test("a provider that throws leaves its calls failed with an unknown cost, and the run is failed with the stop it reached (AC4)", () => {

@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ASK_SCHEMA, WALKTHROUGH_SECTIONS } from "./ask";
@@ -429,7 +429,9 @@ describe("the usage log of wachiman ask", () => {
       { operation: "on-demand", label: "question", state: "complete" },
     ]);
     db.close();
-    expect(readdirSync(join(r.home, ".wachiman")).filter((n) => !n.startsWith("usage.sqlite"))).toEqual([]);
+    expect(
+      readdirSync(join(r.home, ".wachiman")).filter((n) => !["usage.sqlite", "usage.sqlite-wal", "usage.sqlite-shm"].includes(n)),
+    ).toEqual([]);
   }, 30_000);
 
   test("a question that could not be answered leaves a failed run, and the exit code is the one it was", () => {
@@ -440,5 +442,17 @@ describe("the usage log of wachiman ask", () => {
     expect(db.query("SELECT command, state FROM runs").all()).toEqual([{ command: "ask", state: "failed" }]);
     expect(db.query("SELECT state, cost_known FROM calls").all()).toEqual([{ state: "failed", cost_known: 0 }]);
     db.close();
+  }, 30_000);
+
+  test("--format json on stdout is byte for byte the same whether or not the log can write, and the warning goes to stderr", () => {
+    const repo = branchRepo();
+    const working = run(["ask", "What is b?", "--format", "json"], { repo });
+    const brokenHome = temp("wachiman-ask-home-");
+    mkdirSync(join(brokenHome, ".wachiman", "usage.sqlite"), { recursive: true });
+    const broken = run(["ask", "What is b?", "--format", "json"], { repo, home: brokenHome });
+    expect(broken.code).toBe(working.code);
+    expect(broken.stdout).toBe(working.stdout);
+    expect(broken.stderr).toContain("could not write the usage log");
+    expect(working.stderr).not.toContain("usage log");
   }, 30_000);
 });
