@@ -7,8 +7,8 @@ workflow both run exactly this; anything else that wants to drive a review can t
 it reads is listed in [configuration.md](configuration.md); this page covers the commands, what
 they post and how they exit.
 
-A coding agent that installs or maintains Wachiman for a person reads [agents.md](agents.md) first: it
-maps each wizard question to a flag and shows the non-interactive command sequence.
+A coding agent that installs Wachiman for a person follows [agent-install.md](agent-install.md). For
+the rest, [agents.md](agents.md) maps each wizard question to a flag and shows the non-interactive commands.
 
 ```sh
 bun src/cli.ts review <pr> [paths…] [--repo-dir <dir>]
@@ -489,7 +489,7 @@ wachiman init [--mode github|local|both] [--project-kind monorepo|single] [--ope
 First-time setup of a repository. `--mode github` writes the maintained caller workflow
 (`templates/wachiman-review-caller.yml`) to `.github/workflows/wachiman-review.yml` with your
 `operator:` and the workflow ref (`@v1` by default, or the tag you pass with `--version`), and a one-line header that says Actions is billed through
-the repository secret `ANTHROPIC_API_KEY` while local runs use your signed-in `claude`. `--mode
+the repository secret `ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN` (the file passes both; you create one) while local runs use your signed-in `claude`. `--mode
 local` writes no workflow; on a terminal it continues directly into account selection and saves the
 binding without a second question. `--mode both` writes the workflow and then continues into the same
 account setup. Without prompts, local/both prints the command to run `setup` separately; it does
@@ -554,7 +554,7 @@ run `wachiman init` again or `wachiman doctor`.` For the current session it adds
 or function that sets `CLAUDE_CONFIG_DIR` is invisible to Wachiman and says how to register that
 directory with `wachiman profile add`. The exit code stays 1.
 
-A written workflow is reported as `github: pending`: add `ANTHROPIC_API_KEY` and submit the workflow
+A written workflow is reported as `github: pending`: add the `ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN` secret and submit the workflow
 in GitHub. Init does not check those remote actions. Both mode reports this separately from local
 readiness. If later account setup is cancelled or fails, the confirmed workflow stays and the
 message says so. If that setup ends without saving a binding, init prints the `wachiman setup`

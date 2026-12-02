@@ -44,6 +44,15 @@ separate profile), checks the machine and account, and prints the first review c
 setup writes the workflow file; adding the secret and pushing the workflow stay manual steps.
 See [project setup](docs/local-review.md#configure-this-project).
 
+In every mode `init` also writes a pointer block between `<!-- wachiman:begin -->` markers in
+`AGENTS.md` or `CLAUDE.md` (with no question when there is no terminal), writes `.wachiman.yml`
+when you give a repository kind, and asks whether to install the PR description template (default
+yes). `--no-agent-pointer --no-pr-template` leaves the workflow file as the only file it writes.
+For a local-only setup that changes nothing in the repository, run `wachiman setup` instead of
+`init`.
+
+A coding agent installs it by following [docs/agent-install.md](docs/agent-install.md).
+
 ## What you can do with it
 
 | Way | Where it runs | What you need | Guide |
@@ -55,9 +64,11 @@ A GitHub App is a design only; it is not implemented.
 
 **Review your branch before you push.** `wachiman local` reviews the committed change on your
 branch with your own signed-in `claude` and prints the findings in the terminal, or writes them as
-Markdown or JSON. Nothing is posted, Wachiman makes no GitHub requests and sends no telemetry of
-its own unless you opted in (in `wachiman init` or with `wachiman telemetry on`), and it switches off Claude Code's (not yet verified by a packet capture); your code goes to
-your configured Claude account. Read [docs/local-review.md](docs/local-review.md)
+Markdown or JSON. Nothing is posted, Wachiman makes no GitHub API calls (`wachiman setup` may
+download ripgrep from github.com once) and sends no telemetry of its own unless you opted in (in
+`wachiman init` or with `wachiman telemetry on`). It switches off Claude Code's own telemetry, error
+reports, feedback survey, auto-updater and marketplace auto-install in every call (not yet verified
+by a packet capture); your code goes to your configured Claude account. Read [docs/local-review.md](docs/local-review.md)
 before running it on an employer's code.
 
 ```sh
@@ -85,7 +96,7 @@ skill, which teaches Claude Code or Codex to pick the range from what you ask, r
 and present the findings, and the `wachiman-loop` skill, which fixes between loop rounds ([docs/local-review.md](docs/local-review.md#let-your-coding-agent-run-it)).
 
 **Review every pull request in GitHub Actions.** A short caller file in your repository follows the
-`@v1` tag (or pins an exact release if you want to hold a version), passes your key and names the operator. Start with [docs/install.md](docs/install.md),
+`@v1` tag (or pins an exact release if you want to hold a version), passes your key or subscription token and names the operator. Start with [docs/install.md](docs/install.md),
 from an empty repository to a posted review; the caller file is
 [`templates/wachiman-review-caller.yml`](templates/wachiman-review-caller.yml). Already copied the
 engine into a repository? [docs/setup-copy.md](docs/setup-copy.md) explains how to move to the
@@ -103,7 +114,8 @@ same material, in this repository:
 | I want to… | Read |
 | --- | --- |
 | Get a first review on a repository | [docs/install.md](docs/install.md) |
-| Have my coding agent install, configure, upgrade or remove Wachiman from chat | [docs/agents.md](docs/agents.md) |
+| Have my coding agent install Wachiman | [docs/agent-install.md](docs/agent-install.md) |
+| Have my coding agent configure, diagnose, upgrade or remove it from chat | [docs/agents.md](docs/agents.md) |
 | Know what I am trusting, and what is unverified | [SECURITY.md](SECURITY.md) |
 | Look up an input, a default or an environment setting | [docs/configuration.md](docs/configuration.md) |
 | Find out why there was no review, or an error | [docs/troubleshooting.md](docs/troubleshooting.md) |

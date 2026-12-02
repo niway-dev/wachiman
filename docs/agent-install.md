@@ -1,9 +1,12 @@
 # Install Wachiman: the procedure for a coding agent
 
-You are a coding agent, and a person asked you to install Wachiman in their repository. Before you
-follow this file:
+You are a coding agent, and a person asked you to install Wachiman in their repository. This file is
+the one install procedure for agents. The command reference (configure, diagnose, upgrade) is
+[agents.md](agents.md); the human walkthrough is [install.md](install.md).
 
-1. Resolve the release tag first (step 2 below: two read-only commands, nothing is installed). Then
+## Before you follow this file
+
+1. Resolve the release tag first (step 2 below: read-only commands, nothing is installed). Then
    read [on-your-machine.md](on-your-machine.md) at that tag and check it against the code at that
    tag. It lists everything Wachiman installs, runs, reads, writes and sends over the network.
 2. Give the person your verdict first: what you checked, what you found, and anything you could not
@@ -12,8 +15,9 @@ follow this file:
 
 If the code does something that page does not list, stop and tell the person. Do not install.
 
-This file is the short, gated procedure. The full command reference for agents is
-[agents.md](agents.md); the human walkthrough is [install.md](install.md).
+**If the person arrived from the website prompt**, that prompt already resolved the release, audited
+the code and got a yes. The verdict gate and step 2 are satisfied: use the tag and version it
+gave you, and do not repeat the audit or ask for the yes again. Start at step 1.
 
 Every **Ask** below is a stop. Say what you are about to do, wait for the answer, and do not infer a
 yes from an earlier one.
@@ -28,19 +32,34 @@ yes from an earlier one.
 - [ ] Never merge a pull request and never enable auto-merge.
 - [ ] Stage files by name, never `git add -A`.
 
+## What you need
+
+| For | You need |
+| --- | --- |
+| Both modes | `git`, and Node.js 20 or newer or Bun 1.3 or newer (for the CLI) |
+| Local | Claude Code (`claude`), signed in. It is the person's own install: get it from the [Claude Code documentation](https://code.claude.com/docs). Do not install it for them |
+| Actions | The GitHub CLI `gh`, signed in as an account that can add a secret and a workflow to the repository: step 5b reads the login with `gh api`, and step 6 uses `gh secret` |
+
 ## 1. Choose the mode
 
-**Ask** once, in one message: "Do you want Wachiman to review on your machine with your Claude
-subscription (local), as a GitHub Actions workflow billed to an API key or a subscription token
-(Actions), or both?"
+If the person's request already states the mode (for example "set up local reviews", or "add the
+GitHub workflow"), use it and say so in the plan. Do not ask.
+
+Otherwise **Ask** once, in one message: "Do you want Wachiman to review on your machine with your
+Claude subscription (local), as a GitHub Actions workflow billed to an API key or a subscription
+token (Actions), or both?"
 
 | Mode | What it adds | What it costs |
 | --- | --- | --- |
-| Local | A binding from this repository to a Claude account in `~/.wachiman`. No file in the repository, no GitHub request | Uses the person's Claude plan |
-| Actions | One caller workflow file in the repository (`init` is run with `--no-agent-pointer` and `--no-pr-template`, so it writes nothing else) and one repository secret the person adds | Billed to the key or token owner |
+| Local | A binding from this repository to a Claude account in `~/.wachiman`, written by `wachiman setup`. It may download ripgrep 15.2.0 from github.com into `~/.wachiman/bin` when none is found. No GitHub API call, no file in the repository | Uses the person's Claude plan |
+| Actions | One caller workflow file in the repository and one repository secret the person adds | Billed to the key or token owner |
 | Both | Both of the above | Both |
 
-Do not ask again unless the person changes their mind.
+`wachiman init` writes more than the workflow in every mode, unless told not to: a pointer block in
+`AGENTS.md` or `CLAUDE.md` (written without a question when there is no terminal), `.wachiman.yml`
+when a repository kind is given, and the PR description template. This procedure runs `init` with
+`--no-agent-pointer --no-pr-template` and no kind, so the workflow file is the only file it
+writes. Those extras are optional and listed in step 5.
 
 ## 2. Resolve the release
 
@@ -50,11 +69,12 @@ by default `init` writes the floating major tag `@v1`, which points to the lates
 release, so what you read at `<tag>` is what runs today.
 
 ```sh
-gh release list --repo niway-dev/wachiman --exclude-pre-releases --exclude-drafts --limit 1 --json tagName --jq '.[0].tagName'
 npm view wachiman version
+gh release list --repo niway-dev/wachiman --exclude-pre-releases --exclude-drafts --limit 1 --json tagName --jq '.[0].tagName'
 ```
 
-The tag is `v<version>`, and the npm version is the same number without the `v`. If the two do not
+For a local-only install, the first command is enough. The second needs `gh` (see the table above)
+and cross-checks the release tag: it is `v<version>`, the npm version with a `v`. If the two do not
 match, report both and **Ask** which to use. Call the result `<tag>` and `<version>` below.
 
 ## 3. Look at what exists first
@@ -65,20 +85,30 @@ These commands change nothing:
 git status --short
 git remote            # names only; a remote URL can carry a token, so do not print it
 grep -rn "niway-dev/wachiman" .github/workflows 2>/dev/null
-ls .wachiman.yml .github/wachiman.md 2>/dev/null
+ls .wachiman.yml .github/wachiman.md scripts/wachiman 2>/dev/null
 wachiman --version 2>/dev/null
 ```
 
 - [ ] A workflow in `.github/workflows` that already calls `niway-dev/wachiman` is the caller.
-      Update it. **Never create a second caller.**
-- [ ] A copied install of the engine in the repository (see [setup-copy.md](setup-copy.md)): report
-      it and **Ask** whether to move to the maintained workflow. Do not delete anything on your own.
+      Update it. **Never create a second caller.** Do not use `init --force` for this: it replaces
+      the whole file with a fresh one, so every `with:` customization is lost (the old file is kept
+      as `<file>.bak-<timestamp>`). Instead:
+  - To move an exact pin (`@vX.Y.Z`) to the installed CLI's version, run
+    `wachiman upgrade --repo-only`. It rewrites only the ref on the `uses:` line, never commits,
+    and leaves an `@v1` caller alone (it already follows every stable 1.x release).
+  - Anything else (switch between `@v1` and an exact tag, add the
+    `CLAUDE_CODE_OAUTH_TOKEN` line that a caller from before this procedure lacks) is a hand edit.
+    Show the diff.
+- [ ] A copied install of the engine in the repository (`scripts/wachiman`, see
+      [setup-copy.md](setup-copy.md)): report it and **Ask** whether to move to the maintained
+      workflow. Do not delete anything on your own.
 - [ ] An existing `.wachiman.yml`: keep it. `init` does not overwrite it without `--force`.
 - [ ] A dirty working tree: say so, and work on a new branch so nothing of the person's is mixed in.
 
-## 4. Install the CLI
+## 4. Get the CLI
 
-Show the command, then **Ask** before running it. It changes the person's global packages.
+For a local install, or when the person wants the CLI on their machine, show the command, then
+**Ask** before running it. It changes the person's global packages.
 
 ```sh
 npm i -g wachiman@<version>
@@ -88,32 +118,39 @@ On a machine that uses Bun, `bun add -g wachiman@<version>` is the equivalent. T
 `wachiman --version` and check it prints `<version>`. If the person already has that version,
 skip this step.
 
-Tell the person that npm also installs the `bun` package, whose install script downloads the Bun
-runtime from the npm registry; it is listed in
+For an Actions-only install, the CLI is needed once, to write the workflow file. You may run
+`npx wachiman@<version> init ...` in place of `wachiman init ...` in step 5b and install nothing
+globally. `npx` runs the package's `wachiman` binary; it was not run against this release, so if it
+fails, fall back to the global install. State which of the two you will use in the plan.
+
+Tell the person that installing the package also installs the `bun` package, whose install script
+downloads the Bun runtime from the npm registry; it is listed in
 [on-your-machine.md](on-your-machine.md#what-installing-adds).
 
 ## 5a. Local path
 
 Skip this section if the mode is Actions only.
 
-- [ ] `claude` is installed and signed in: `claude auth status`. If it is not signed in, tell the
-      person to run `claude auth login` themselves.
+- [ ] `claude` is installed and signed in: `claude auth status`. If it is not installed or not
+      signed in, tell the person (install page above; `claude auth login` is theirs to run).
 - [ ] `ANTHROPIC_API_KEY` is **unset** in the shell. Check with `test -z "${ANTHROPIC_API_KEY:-}"`
       and look at the exit code only; never print the variable. If it is set, local runs refuse to
       start. Tell the person, and do not unset it for them.
-- [ ] `wachiman profile list --json` shows the accounts on this machine. **Ask** which account this
-      repository should use, or whether to use their current session (`--profile default`).
-- [ ] **Ask** before writing the binding. Then run, with the person's choice:
+- [ ] `wachiman profile list --json` shows the accounts on this machine. If `profiles` is empty,
+      use their current session (`--profile default`) and say so in the plan. Otherwise the plan
+      must name the account, and the person picks one of the listed names or `default`.
+- [ ] **The plan, one Ask.** Say: the account the repository will bind to, that this writes only
+      `~/.wachiman/config.json` (and may download ripgrep, see step 1), and which optional extras
+      you will add (none, unless the person asked). Wait for the yes. Then run:
 
 ```sh
 wachiman setup --profile <name> --yes --json
 wachiman doctor --json
 ```
 
-Do not run `wachiman init` for local mode. `setup` writes the binding in `~/.wachiman/config.json`
-and nothing in the repository, while `init` would also offer to write `.wachiman.yml`, a pointer
-block in `AGENTS.md` or `CLAUDE.md`, and the PR template. If the person wants those, they are a
-separate **Ask**.
+For local-only setup use `setup`, not `init`: it writes the binding in `~/.wachiman/config.json` and
+nothing in the repository. Run `wachiman init --mode local` only when the person asked for one of
+the extras below.
 
 `doctor` makes no model call. Report each required check. Do not run `wachiman local` unless the
 person asks for a first review; it is a real review that uses their Claude plan.
@@ -124,16 +161,23 @@ Skip this section if the mode is local only.
 
 - [ ] `gh auth status` shows the GitHub account that owns the repository. If it does not, stop and
       tell the person.
-- [ ] The operator is the person's GitHub login, spelled exactly as on GitHub. Detect it with
-      `gh api user --jq .login`, then **Ask** to confirm it.
-- [ ] Preview, writing nothing:
+- [ ] The operator is the person's GitHub login. Detect it with `gh api user --jq .login` and use
+      it. State it in the plan; do not ask for a separate confirmation. If the command fails, **Ask**
+      for the login, spelled exactly as on GitHub.
+- [ ] Preview, writing nothing (use `npx wachiman@<version>` in place of `wachiman` if you chose it
+      in step 4):
 
 ```sh
 wachiman init --mode github --operator <login> --no-agent-pointer --no-pr-template --dry-run --json
 ```
 
-- [ ] Show the plan: each file and its action. It should list the workflow file only; if it lists
-      anything else, say so. **Ask** before the real run.
+- [ ] Check that the plan lists the workflow file only. If it lists anything else, say so.
+- [ ] **The plan, one Ask.** Show the dry-run result and ask once: the operator login, the file and
+      its action, the ref on the `uses:` line, and the branch name. Say plainly what the ref means:
+      `@v1` runs each new stable 1.x release with the person's credentials before they have read
+      it, and an exact tag does not. If the person wants to hold one version, add `--version <tag>`
+      (an exact release tag or a full commit SHA, never a branch) to both `init` commands. Wait for
+      the yes.
 - [ ] Create the branch, then run the same command without `--dry-run`:
 
 ```sh
@@ -142,25 +186,46 @@ wachiman init --mode github --operator <login> --no-agent-pointer --no-pr-templa
 ```
 
 - [ ] Check that **exactly one** workflow file calls `niway-dev/wachiman`, and that its `uses:` line
-      ends in `@v1`: the floating major tag, which is the default. If the person asked to hold one
-      version, add `--version <tag>` to both `init` commands above and check that the line ends in
-      `@<tag>` instead (an exact release tag or a full commit SHA, never a branch). Say plainly
-      which they chose: `@v1` runs each new stable 1.x release with their credentials before they
-      have read it, and an exact tag does not.
+      ends in `@v1` (or in the `--version` value).
+
+### Optional extras
+
+None is installed unless the person said yes, in the plan Ask. To add one, drop the matching flag
+from the `init` commands (and keep the other). In local mode there is no workflow: run
+`wachiman init --mode local --dry-run --json` with the flags for the extras wanted (and the
+`--no-...` flags for the rest) as the plan, then without `--dry-run`, then `wachiman setup`:
+
+- **Agent pointer** (drop `--no-agent-pointer`): two lines between `<!-- wachiman:begin -->` and
+  `<!-- wachiman:end -->` in `AGENTS.md` or `CLAUDE.md` (a new `AGENTS.md` if neither exists). It
+  tells agents that reviews use the `wachiman-loop` skill, so **also run `wachiman skills install`**
+  when you write it. That command copies three skills into `~/.agents/skills` and each Claude Code
+  config directory, outside the repository; say so in the plan.
+- **PR description template** (replace `--no-pr-template` with `--pr-template`): installs
+  `.github/pull_request_template.md` and can adopt an existing one, with a backup.
+- **Repository kind** (`--project-kind monorepo|single`): writes `kind:` in `.wachiman.yml`. Metadata
+  only; it never picks an account.
 
 ## 6. The credential, which is the person's to add
 
-You do not create the secret. Give the person this command to run in their own terminal, and say
-that `gh` will prompt for the value there:
+You do not create the secret. The workflow passes both names, so the person creates **one** of
+them and edits no file. Give them the command to run in their own terminal, and say that `gh` will
+prompt for the value there.
+
+With an Anthropic API key (billed per token):
 
 ```sh
 gh secret set ANTHROPIC_API_KEY --repo <owner>/<repo>
 ```
 
-For a Claude subscription token instead, the name is `CLAUDE_CODE_OAUTH_TOKEN` (see
-[install.md](install.md#review-on-a-claude-subscription)), and the caller passes that name.
+With a Claude subscription token (billed to the person's plan; see
+[install.md](install.md#review-on-a-claude-subscription)). They run `claude setup-token`, signed in
+to the account whose plan should pay, then:
 
-After they say it is done, check the **name** only:
+```sh
+gh secret set CLAUDE_CODE_OAUTH_TOKEN --repo <owner>/<repo>
+```
+
+If both exist, the token is used. After they say it is done, check the **name** only:
 
 ```sh
 gh secret list --repo <owner>/<repo>
@@ -196,3 +261,11 @@ pending.
   nothing was spent."
 - **Not verified:** anything you could not check, including what [on-your-machine.md](on-your-machine.md#what-is-not-verified)
   lists as unverified.
+
+Then tell the person how to see it work, and let them decide:
+
+- **Local:** `wachiman local --repo-dir .` reviews the checked-out branch. It is a real review that
+  uses their Claude plan, so run it only if they ask.
+- **Actions:** the installing pull request gets the automatic review if it is not a draft and the
+  secret exists. `/wachiman review` works once the workflow is on the default branch. What a good
+  first run looks like: [install.md](install.md#how-to-tell-it-worked).
