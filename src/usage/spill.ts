@@ -90,14 +90,15 @@ export function importSpill(db: Database, home: string, state: ProcessState, { n
     if (!match) continue;
     const [, pid, uuid, importing] = match;
     const path = join(dir, name);
-    const age = (() => {
+    const written = (() => {
       try {
-        return now.getTime() - statSync(path).mtimeMs;
+        return statSync(path).mtime;
       } catch {
         return undefined;
       }
     })();
-    if (age === undefined) continue;
+    if (written === undefined) continue;
+    const age = now.getTime() - written.getTime();
     let source = path;
     if (importing) {
       if (age <= ABANDONED_IMPORT_MS) continue;
@@ -122,6 +123,7 @@ export function importSpill(db: Database, home: string, state: ProcessState, { n
       if (!done && source !== path) {
         try {
           renameSync(source, path);
+          utimesSync(path, written, written);
         } catch {
           // spec, "Two importers, or a crash midway"
         }
@@ -133,6 +135,7 @@ export function importSpill(db: Database, home: string, state: ProcessState, { n
   return imported;
 }
 
+/** True when every line was applied or rejected and the file removed. */
 function importFile(db: Database, dir: string, path: string, deadline?: number): boolean {
   let text: string;
   try {

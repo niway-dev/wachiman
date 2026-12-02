@@ -208,7 +208,7 @@ describe("importSpill (AC5, second half)", () => {
     expect(existsSync(spillFile(dir, state))).toBe(false);
   });
 
-  test("an import that fails gives the file its name back, and the ten minutes of a .importing file count from the rename", () => {
+  test("an import that fails gives the file its name and write time back; a crashed importer's .importing file waits ten minutes", () => {
     const dir = home();
     const state = newProcessState(1);
     const db = memory();
@@ -221,9 +221,10 @@ describe("importSpill (AC5, second half)", () => {
     expect(() => importSpill(db, dir, state, { now: NOW_DATE, isAlive: alive([]) })).toThrow();
     db.run("pragma query_only = off");
     expect(readdirSync(spillDir(dir))).toEqual([`500-${UUID}.jsonl`]);
-    expect(Math.abs(statSync(other).mtimeMs - NOW_DATE.getTime())).toBeLessThan(1000);
+    expect(Math.abs(statSync(other).mtimeMs - (NOW_DATE.getTime() - 3_600_000))).toBeLessThan(1000);
     const crashed = `${other}.importing`;
     renameSync(other, crashed);
+    utimesSync(crashed, NOW_DATE, NOW_DATE);
     expect(importSpill(db, dir, state, { now: new Date(NOW_DATE.getTime() + 5 * 60_000), isAlive: alive([]) })).toBe(0);
     expect(importSpill(db, dir, state, { now: new Date(NOW_DATE.getTime() + 11 * 60_000), isAlive: alive([]) })).toBe(1);
     expect(count(db, "runs")).toBe(1);
