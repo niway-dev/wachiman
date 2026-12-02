@@ -1,11 +1,4 @@
-/**
- * The usage store is the one part of the package that is built ahead of time (ADR 0002, amendment
- * 2026-12-02): `scripts/build-usage.ts` turns `src/usage/store-entry.ts`, its `.sql` queries and Reylo's
- * migration runner into one plain module, `src/usage/generated/store.generated.js`. It runs beside a signed-in
- * session on a laptop, so this test checks the built file itself, on every run: it loads nothing but
- * `bun:sqlite` and Node built-ins, it never reads the environment, and it runs alone from an empty
- * folder with an unrelated `DATABASE_URL` set (AC13). No model, no network.
- */
+/** Guards the built usage store module (ADR 0002, amendment 2026-12-02; AC13). */
 import { afterAll, describe, expect, test } from "bun:test";
 import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";

@@ -66,11 +66,9 @@ jobs:
         run: |
           echo "tests: $RESULT"
           [ "$RESULT" = success ]
-  # Format, lint and typecheck run in parallel with the test shards and with each other. Each one
-  # runs the tool through `bunx bun@<exact version>` (see package.json): the test shards and consumers
-  # run Bun 1.4.5, the same version as fmt and check, and only lint adds one canary
-  # until a stable release ships `bun lint` (ADR 0061). The lint and
-  # typecheck jobs are ratchets: they fail when a count rises over scripts/ratchet-baseline.json.
+  # Format, lint and typecheck run in parallel with the test shards, each through `bunx` at an exact version
+  # (ADR 0061 and its 2026-12-02 amendment). The lint and typecheck jobs are ratchets: they fail when a count
+  # rises over scripts/ratchet-baseline.json.
   format:
     runs-on: ubuntu-latest
     timeout-minutes: 5

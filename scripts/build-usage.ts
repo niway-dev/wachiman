@@ -17,7 +17,7 @@ const migrations = join(usage, "schema", "migrations");
 const out = join(usage, "generated");
 const cache = join(usage, "schema", ".cache");
 
-process.chdir(root); // the output records paths relative to the working directory (ADR 0002 amendment)
+process.chdir(root); // ADR 0002, amendment 2026-12-02
 
 const scratch = mkdtempSync(join(tmpdir(), "wachiman-usage-build-"));
 const analysisDb = join(scratch, "analysis.db");
