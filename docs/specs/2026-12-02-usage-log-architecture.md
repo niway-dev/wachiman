@@ -1,0 +1,182 @@
+# Usage log: architecture and flows (draft)
+
+**Status:** draft, 2026-12-02. It draws what the [base decisions](2026-12-02-usage-log-base-decisions.md)
+say. Nothing is built, and the ADRs those decisions change are not written. Where a flow depends on a
+choice still open, the diagram says so.
+
+## Summary
+
+| Where Wachiman runs | Where the log goes |
+| --- | --- |
+| A laptop | Always a local SQLite database. Rows of projects the user enabled are also sent, in batches. |
+| GitHub Actions | No local database. With `telemetry: on` in the workflow the run sends its rows over HTTP; with it off nothing is recorded. |
+
+Two identities per project keep any later change from rewriting rows: a **local id** each machine
+creates and never changes, and a **shared id** committed in `.wachiman.yml` that is linked to it.
+
+## 1. A review on a laptop
+
+The row is written before the model is called, so a run that dies still leaves evidence.
+
+```mermaid
+flowchart TD
+    A[wachiman local, loop or review on a laptop] --> B[Resolve machine, project and root]
+    B --> C[Insert run row: target, sizes, versions, state pending]
+    C --> D[Insert call row, state pending]
+    D --> E[Model call]
+    E -->|ends| F[Complete call row: tokens, cost, duration, reason]
+    E -->|process dies| G[Call row stays pending]
+    F --> H{More batches?}
+    H -->|yes| D
+    H -->|no| I[Complete run row]
+    I --> J{Project enabled to send?}
+    J -->|no| K[Stays local]
+    J -->|yes| L[Upload flow, after the review, never blocking it]
+```
+
+Open: what a run does when the local write fails (disk full, database busy). See the base decisions.
+
+## 2. What a run records as its target
+
+A review of a finished pull request and a review of one commit are different things and are stored as such.
+
+```mermaid
+flowchart LR
+    R[Run] --> T{Target kind}
+    T --> P[Pull request: number, round, head commit]
+    T --> B[Branch against its base]
+    T --> C[One commit]
+    T --> G[A range of commits]
+    R --> S[Size facts: commits, files, lines added and removed, files reviewed, files skipped, files the model opened]
+```
+
+## 3. A run on GitHub Actions
+
+```mermaid
+flowchart TD
+    A[Workflow run] --> B{telemetry input}
+    B -->|off or absent| C[Review runs. Nothing is recorded anywhere]
+    B -->|on| D[Review runs, rows kept in memory]
+    D --> E[Send the run and its calls over HTTP at the end]
+    E -->|accepted| F[Done]
+    E -->|refused or unreachable| G[Log a warning. The review result is unchanged]
+```
+
+The storage library is never loaded here: only the laptop path opens SQLite. An input written in the
+workflow is the repository owner's explicit yes; ADR 0065 decision 1 says CI never counts as one, so it
+must be amended.
+
+## 4. Upload in batches, without duplicates
+
+```mermaid
+sequenceDiagram
+    participant L as Local SQLite
+    participant C as Wachiman client
+    participant S as Receiver
+    C->>L: Select rows with empty uploaded_at, of enabled projects, after the project's send-from date
+    L-->>C: Up to N rows, each with its own UUID
+    C->>S: POST batch
+    alt accepted
+        S->>S: Insert, ignoring ids it already has
+        S-->>C: 200, ids accepted
+        C->>L: Set uploaded_at on those rows
+    else 429 or 503
+        S-->>C: Retry-After
+        C->>C: Wait, then retry later with growing delays
+    else no network
+        C->>C: Leave the rows. The next run tries again
+    end
+```
+
+Sending the same batch twice changes nothing, because the row's UUID is its identity on both sides.
+
+## 5. Project identity
+
+```mermaid
+flowchart TD
+    A[Wachiman runs in a checkout] --> B{Local project row for this checkout?}
+    B -->|no| C[Create local id. Never changes]
+    B -->|yes| D[Use it]
+    C --> E{Shared id in .wachiman.yml?}
+    D --> E
+    E -->|no| F[Rows carry only the local id]
+    E -->|yes| G{Already linked?}
+    G -->|no| H[Link local id to shared id, with the date it starts]
+    G -->|yes| F2[Rows carry the local id, resolved to the shared id]
+    H --> F2
+```
+
+The cases the owner raised:
+
+| Case | What happens | Rows rewritten |
+| --- | --- | --- |
+| A uses it alone, later the company adopts it | A shared id is committed. A's machine links its local id to it. B and C create their local ids and link the same way. | None |
+| A does not want to send earlier data | The project's "send from" date is set to the day of adoption. Older rows stay local. | None |
+| A, B and C share a project | Each has their own local database. The receiver sees one shared id, with each row carrying the installation that made it. | None |
+| `origin` renamed or removed | Deliberate; no special handling for now. | None |
+| A fork or a copied `.wachiman.yml` carries the same shared id | Open: proposed, the shared id together with the remote decides, so a different remote is a different project. | — |
+
+## 6. What may leave the machine
+
+The telemetry model is figures that describe no project: costs, tokens, durations, sizes of changes,
+versions, model, effort, credential kind, target kind. Never code, paths, remotes, branch names, pull
+request titles or the project's name.
+
+```mermaid
+flowchart LR
+    subgraph Machine
+        N[Project name: acme-api] --> M[Local database]
+        M --> D[Local dashboard shows acme-api]
+        M --> P[Placeholder derived from the project id: singing-frog]
+    end
+    P --> R[Receiver stores singing-frog and the figures]
+    R --> O[Niway sees singing-frog]
+```
+
+The placeholder is generated on the machine from the project id, so it is stable and the real name never
+travels. The user's own view resolves the placeholder back to the name locally.
+
+## 7. Backfill
+
+```mermaid
+flowchart TD
+    A[Existing run files, one JSON per review] --> B[Importer]
+    B --> C{Run already in SQLite?}
+    C -->|yes| D[Skip]
+    C -->|no| E[Insert run and calls, marked imported]
+    E --> F[Fields the old file lacks stay empty: credential, size facts]
+```
+
+It runs once per machine and is the first load test of the migrations.
+
+## 8. Reylo: what was measured
+
+Run in a local lab on this date with `reylo@0.9.0` and Bun 1.4.5. The benchmark is illustrative: one
+`SELECT` by primary key on a three-row SQLite file, 200,000 iterations, one machine.
+
+| Layer on `bun:sqlite` | Time per query |
+| --- | --- |
+| `bun:sqlite` used directly, prepared | 2.4 µs |
+| Drizzle, statement prepared once | 2.6 µs |
+| Reylo `runSync` | 4.0 µs |
+| Drizzle, query built on every call | 16.0 µs |
+
+Prisma was not measured. A review makes a handful of writes and takes tens of seconds, so none of these
+differences reaches the developer.
+
+How the `.sql` imports get loaded, tested both ways:
+
+| | Runtime preload (`reylo/register`) | Built ahead of time |
+| --- | --- | --- |
+| Start cost | About 45 ms for the first import, in a worker thread | None at run time |
+| Needs at run time | The analysis cache (`reylo/.cache/`) or a database; with neither, the import throws | Nothing |
+| Reads `DATABASE_URL` from the environment | **Yes.** With the variable set, it tried to open that database before falling back to the cache | No |
+| Ships | The loader, plus a native engine package of about 33 MB per platform | Only the built queries |
+
+The preload row is the risk: a developer's shell often has `DATABASE_URL` set for their own application,
+and Wachiman would point Reylo at it. Building ahead of time avoids it and is the proposed route; it adds
+a build step this package does not have today.
+
+On Cloudflare Workers, Reylo's own example was copied and run locally: type check passes, six tests pass
+inside the Workers runtime, the Durable Object runs its migrations and queries, and the built Worker is
+127 kB. It was not deployed.
