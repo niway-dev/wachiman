@@ -234,3 +234,13 @@ describe("thread replies without a push (ADR 0012)", () => {
     }
   });
 });
+
+describe("the copy template's automatic ceiling", () => {
+  test("starts at the reusable workflow's default, so the two paths cost the same", () => {
+    const reusable = read(".github/workflows/review.yml");
+    const input = reusable.match(/\n {6}auto_budget_usd:\n([\s\S]*?)(?=\n {6}[a-z_]+:\n|\n {4}secrets:)/)?.[1] ?? "";
+    const fallback = input.match(/default: ([0-9.]+)/)?.[1];
+    expect(fallback).toBeDefined();
+    expect(read("templates/caller-workflow.yml")).toContain(`WACHIMAN_AUTO_BUDGET_USD: ${fallback}\n`);
+  });
+});
