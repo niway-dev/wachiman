@@ -40,26 +40,50 @@ export async function openUsageRun(
     );
     return NOTHING;
   }
+  let warned = false;
+  // Spec, "When a write fails": a store that throws costs one warning and never reaches the review (ADR 0066 decision 4).
+  const isolated = <T>(fallback: T, step: () => T): T => {
+    try {
+      return step();
+    } catch (error) {
+      if (!warned) {
+        warned = true;
+        try {
+          warn(
+            `wachiman: could not write the usage log (${error instanceof Error ? error.message : String(error)}). The review is not affected.`,
+          );
+        } catch {
+          // The warning itself failed; nothing more to do.
+        }
+      }
+      return fallback;
+    }
+  };
   let runId: string | undefined;
   let ended = false;
   const finish = (end: RunEnd) => {
     if (runId === undefined || ended) return;
     ended = true;
-    store.endRun(runId, end);
+    const id = runId;
+    isolated(undefined, () => store.endRun(id, end));
   };
   return {
     begin(start) {
-      const id = store.beginRun(start);
+      const id = isolated<string | undefined>(undefined, () => store.beginRun(start));
+      if (id === undefined) return undefined;
       runId = id;
       return {
-        beginCall: (call) => store.beginCall(id, call),
-        endCall: (callId, cost, state) => store.endCall(callId, cost, state),
+        beginCall: (call) => isolated("", () => store.beginCall(id, call)),
+        endCall: (callId, cost, state) => isolated(undefined, () => store.endCall(callId, cost, state)),
       };
     },
     end: finish,
     close() {
-      finish({ state: "failed", stop: "error" });
-      store.close();
+      try {
+        finish({ state: "failed", stop: "error" });
+      } finally {
+        isolated(undefined, () => store.close());
+      }
     },
   };
 }

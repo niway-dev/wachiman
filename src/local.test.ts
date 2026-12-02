@@ -1942,7 +1942,6 @@ describe("the usage log of wachiman local (always on, never on stdout)", () => {
     const home = temp("wachiman-home-");
     const r = local("leaky", ["--format", "json"], { HOME: home });
     expect(r.code).toBe(0);
-    // The review did produce the finding, so the absence below is not for lack of one.
     expect(r.stdout).toContain("LEAK-TITLE-4471");
     const bytes = ["usage.sqlite", "usage.sqlite-wal"]
       .map((name) => join(home, ".wachiman", name))

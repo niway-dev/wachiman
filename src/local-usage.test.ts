@@ -1,12 +1,14 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { LocalRefs } from "./connectors/local-git";
 import type { ReviewInput, ReviewResult } from "./engine";
+import { runProvider } from "./engine";
 import { openUsageRun, runEndOf, runStartOf } from "./local-usage";
+import type { UsageStore } from "./usage/types.ts";
 
 const temps: string[] = [];
 const temp = (prefix: string) => {
@@ -163,5 +165,106 @@ describe("openUsageRun", () => {
     usage.close();
     expect(warnings).toHaveLength(1);
     expect(warnings[0]).toContain("no sqlite");
+  });
+});
+
+describe("what reaches the usage log from a failure", () => {
+  test("a provider error's text, which can quote code, never reaches the database files (AC12)", async () => {
+    const home = temp("wachiman-usage-home-");
+    const repo = temp("wachiman-usage-repo-");
+    execFileSync("git", ["init", "-q", repo]);
+    const usage = await openUsageRun({ WACHIMAN_HOME: home }, () => {});
+    const recorder = usage.begin(runStartOf({ command: "local", repoDir: repo, config, provider, engineVersion: "1", input: input() }));
+    const thrower = {
+      name: "claude-code",
+      auth: "subscription",
+      preflight() {},
+      modelLabel: () => "x",
+      leaksSecret: () => false,
+      run: async () => {
+        throw new Error("claude failed: const PRIVATE_SOURCE = 4471;");
+      },
+    } as const;
+    await expect(
+      runProvider(
+        { provider: thrower, log: () => {}, warn: () => {}, usage: recorder },
+        { model: "m", maxTurns: 1, callTimeoutS: 1, trigger: undefined },
+        repo,
+        { operation: "review", label: "batch 1/1" },
+        "p",
+        repo,
+        1,
+      ),
+    ).rejects.toThrow("PRIVATE_SOURCE");
+    usage.end({ state: "failed", stop: "error" });
+    usage.close();
+    const bytes = ["usage.sqlite", "usage.sqlite-wal"]
+      .map((name) => join(home, name))
+      .filter((path) => existsSync(path))
+      .map((path) => readFileSync(path).toString("latin1"))
+      .join("");
+    expect(bytes.length).toBeGreaterThan(0);
+    expect(bytes).not.toContain("PRIVATE_SOURCE");
+    const db = new Database(join(home, "usage.sqlite"), { readonly: true });
+    expect(db.query("SELECT state, terminal_reason, cost_known FROM calls").all()).toEqual([
+      { state: "failed", terminal_reason: "no result", cost_known: 0 },
+    ]);
+    db.close();
+  });
+});
+
+describe("a store that throws from every method", () => {
+  const broken = () => {
+    const closed: string[] = [];
+    const fail = () => {
+      throw new Error("store down");
+    };
+    const store: UsageStore = { beginRun: fail, beginCall: fail, endCall: fail, endRun: fail, close: () => (closed.push("close"), fail()) };
+    return { closed, load: async () => ({ openUsageStore: () => store }) };
+  };
+  const start = () => runStartOf({ command: "local", repoDir: "/r", config, provider, engineVersion: "1", input: input() });
+
+  test("begin, end and close return normally, print at most one warning, and the store is closed", async () => {
+    const { closed, load } = broken();
+    const warnings: string[] = [];
+    const usage = await openUsageRun({}, (line) => warnings.push(line), load);
+    expect(() => usage.begin(start())).not.toThrow();
+    expect(() =>
+      usage.end(
+        runEndOf(
+          { execution: { stop: "complete" }, coverage: { expected: [], reviewed: [], skipped: [] }, findings: [] } as never,
+          input(),
+          0,
+        ),
+      ),
+    ).not.toThrow();
+    expect(() => usage.close()).not.toThrow();
+    expect(closed).toEqual(["close"]);
+    expect(warnings.length).toBeLessThanOrEqual(1);
+  });
+
+  test("a recorder from a begun run that throws on every call never throws into the engine's path", async () => {
+    const { load } = broken();
+    const usage = await openUsageRun({}, () => {}, load);
+    const recorder = usage.begin(start());
+    expect(() => {
+      const id = recorder?.beginCall({ operation: "review", label: "l", model: "m" });
+      recorder?.endCall(id ?? "x", {
+        operation: "review",
+        label: "l",
+        model: "m",
+        turns: 0,
+        durationMs: 0,
+        usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+        costUsd: 0,
+        terminalReason: "success",
+      });
+    }).not.toThrow();
+  });
+
+  test("a failure of begin leaves the run unbegun, so the final close does not try to end it", async () => {
+    const { load } = broken();
+    const usage = await openUsageRun({}, () => {}, load);
+    expect(usage.begin(start())).toBeUndefined();
   });
 });
