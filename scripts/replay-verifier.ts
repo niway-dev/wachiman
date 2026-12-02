@@ -26,6 +26,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { loadConfig, UsageError } from "../src/config";
 import { reviewOptionsOf, replayVerifier, type CoreDeps, type ReviewFile, type ReviewResult } from "../src/engine";
 import { getProvider } from "../src/providers";
+import { spawnGit } from "../src/evidence";
 import { localFiles, removeSnapshot, snapshotHead } from "../src/connectors/local-git";
 
 export interface ReplayArgs {
@@ -91,6 +92,14 @@ export async function replay(args: ReplayArgs, deps: Partial<CoreDeps> & { provi
   const provider = deps.provider ?? getProvider("claude-code", { ...config, model, effort: "high", dryRun: false, auth: "subscription" });
   provider.preflight();
   const warn = (line: string) => void process.stderr.write(`${line}\n`);
+  const sha = parsed?.change?.head?.sha;
+  if (parsed?.format === "wachiman.review-result/2" && parsed.change.kind !== "working-tree" && typeof sha === "string") {
+    const at = spawnGit(["rev-parse", "HEAD"], { cwd: args.repo, timeoutMs: 10_000 });
+    if (at.stdout.trim() !== sha)
+      throw new UsageError(
+        `--repo is at ${at.stdout.trim().slice(0, 7) || "an unknown commit"}, not the reviewed head ${sha.slice(0, 7)}; check it out first.`,
+      );
+  }
   const files =
     parsed?.format === "wachiman.review-result/2" && Array.isArray(parsed.findings) && typeof parsed.change?.head?.sha === "string"
       ? hunksOf(parsed, args.repo, warn)

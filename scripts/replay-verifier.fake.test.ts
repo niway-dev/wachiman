@@ -183,7 +183,7 @@ describe("replay-verifier", () => {
     const saved: ReviewResult = {
       ...result,
       change: { ...result.change, base: { sha: base }, head: { sha: head } },
-      findings: [{ ...result.findings[0]!, id: "h1" }, ...result.findings.slice(1), lock],
+      findings: [result.findings[0]!, { ...result.findings[1]!, id: "h2" }, ...result.findings.slice(2), lock],
     };
     const file = join(repo, "..", `${base}.json`);
     writeFileSync(file, JSON.stringify(saved));
@@ -193,13 +193,17 @@ describe("replay-verifier", () => {
     expect(hunksOf({ ...saved, change: { ...saved.change, base: { sha: "0".repeat(40) } } }, repo, (l) => warnings.push(l))).toEqual([]);
     expect(warnings).toHaveLength(1);
 
+    git("checkout", "-q", base);
+    await expect(replay({ result: file, repo }, { provider: new FakeProvider([]) })).rejects.toThrow(/not the reviewed head/);
+    git("checkout", "-q", head);
+
     const verifier = new FakeProvider([verdicts]);
     const replayed = await replay({ result: file, repo, verifierModel: "m" }, { provider: verifier });
     const prompt = verifier.requests[0]!.prompt;
     expect(prompt).toContain('<file-diff path="src/a.ts">');
     expect(prompt).not.toContain("lock mismatch");
     expect(replayed.findings.find((f) => f.path === "bun.lock")?.verification.status).toBe("unverified");
-    expect(replayed.findings.find((f) => f.id === "h1")).toBeUndefined(); // c1 was refuted and dropped
+    expect(replayed.findings.find((f) => f.title === "b is kept")?.id).toBe("h2");
     expect(replayed.findings.map((f) => f.title)).toEqual(["b is kept", "c is unanswered", "lock mismatch"]);
   });
 });

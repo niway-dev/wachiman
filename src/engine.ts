@@ -4425,7 +4425,7 @@ export async function replayVerifier(
   }
   if (result.verification)
     throw new UsageError("The result already carries a verification; replay needs a run with the verifier off (--no-verify).");
-  const key = (f: { path: string; line: number }) => `${f.path}:${f.line}`;
+  const key = (f: { path: string; line: number; title: string }) => `${f.path}:${f.line}:${f.title}`;
   const saved = new Map(result.findings.map((f) => [key(f), f]));
   // A lockfile is never reviewed by the model, so a finding on one is the engine's own and is never verified.
   const own = result.findings.filter((f) => isCheckedLockfile(f.path) !== null);
