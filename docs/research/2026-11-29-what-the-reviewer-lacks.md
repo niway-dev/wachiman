@@ -544,6 +544,20 @@ The same Sonnet scorer judged it.
 | Kurapika | Sonnet 5.5 | 5 | 1 | $5.78 | $2.64 | $0.96 | $1.30 | $0.88 |
 | Pullfrog | Opus 5.5 | 2 | 2 | $6.25 | $3.62 | $0.91 | $1.16 | $0.57 |
 
+Wall-clock time per pull request (9194, 9298, 9309, 9265): Kite 165, 87, 97, 53 s; Kurapika 177, 73,
+175, 75 s; Pullfrog 13 min 27 s, 4 min 35 s, 4 min 32 s, 2 min 30 s (GitHub Actions run time,
+including the runner's setup). Pullfrog is slower because one Opus agent does the whole review in
+sequence, turn after turn (64 turns on 9194), on a fresh Actions runner; Wachiman splits the diff
+into batches and runs the batch and lens calls in parallel.
+
+Every Pullfrog run is shown on the default branch in the Actions list because the app dispatches its
+workflow from there; the run title ("Review #N") is the pull request number. Three extra runs titled
+"Run task" were Pullfrog's onboarding demo ("give me a quick tour of this repository"), fired from
+its console during setup ($0.69 together); they are not counted.
+
+CodeRabbit was not paid for: its price is per seat, not per review, so it gives no per-review cost to
+compare, and its findings are already the reference set.
+
 Pullfrog reported 11 issues: 3 real and important, 6 real and minor, none false, 2 unclear. It also
 missed both 9194 defects, and spent most there (64 turns). Kurapika caught more for less on this
 sample. Limits as above: one run each, eight defects, and the arms differ in model.
