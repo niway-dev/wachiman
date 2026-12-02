@@ -109,6 +109,7 @@ Progress (a root `TASKS.md` is not an allowed top-level path, so it is kept here
 - Done: `runAsk` records `ask` (`src/local-ask.test.ts`).
 - Done: the Actions guard cases in `test/dependencies.test.ts`.
 - Done: the `--format json` byte test and the home-touching tests (`src/local.test.ts`, `src/local-ask.test.ts`).
+- Done: startup cost on the `local review` benchmark path cut: stale marking takes no write lock when nothing is stale, and the project identity takes two git calls instead of three. Left: the store import (about 5 ms) and per-statement first-use cost.
 - Left: nothing in unit 4; units 5 and 6 are separate.
 
 ## Unit 5: import
