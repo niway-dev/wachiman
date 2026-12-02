@@ -28,17 +28,23 @@ question.
 | Detective = patrol's call plus one lens call per batch for each defect shape | That is the variant that caught 5 of 8; it reuses the batch, the model and the verifier | ADR 0067 |
 | The mode is read like `model` and `effort`: workflow input or environment, then `.wachiman.yml` at the base commit, then the default | Same precedence and the same protection against a pull request raising its own spend | reuses [ADR 0049](../adr/0049-model-and-effort-in-wachiman-yml-read-from-the-base-commit.md) |
 | The cost estimate counts the lens calls, so the budget gate still holds | A detective review of a big PR must be skipped with a price, not overspend | reuses [ADR 0062](../adr/0062-a-review-the-run-cannot-pay-for-in-full-is-skipped-and-the-operator-approves-a-budget-for-one-head.md) |
+| `/wachiman detective` asks for one detective review on a pull request | The owner tries the mode where it matters without changing the repository's setting | ADR 0067 |
 | The review comment names the mode it ran in | A reader can tell why one review costs four times another | none |
 | Police names in the product; internal code names never appear in it | Wachiman is a watchman; the names explain the mode without a glossary | none |
 
 **Open questions**
 
-1. Repeat both arms on the same four pull requests (about $7) before the release note quotes "5 of
-   8"? Recommended: yes, before the number goes on the website; not needed to ship the flag.
-2. Does the fourth lens (`settle`: a record released before the work it protects is safe) join
-   detective now, or after it catches the one defect nobody caught? Recommended: after.
-3. Should `/wachiman review --mode detective` exist, to run one pull request in detective mode
-   without changing the file? Recommended: yes, it is the cheap way to try the mode.
+1. Does an order of priorities inside patrol's single call (runtime defects first, then contracts
+   and tests that assert the wrong thing, then documentation and style) change the share of
+   important findings at patrol's price? Not measured; it is the next cheap experiment and may
+   narrow the gap between the two modes.
+
+Settled by the owner on 2026-12-02:
+
+- The fourth K9 unit, `settle`, waits for the next version of detective.
+- The four-PR measurement is not repeated before shipping the flag.
+- A pull request can ask for one detective review by command (`/wachiman detective`), as it asks
+  for a review today.
 
 **Out of scope**
 
@@ -55,13 +61,30 @@ The product is a watchman, so the modes and their parts take police names. The a
 used during research (Kite, Kurapika, Morel) stay in research notes and never reach the product,
 the documentation or the comment footer.
 
-| Product name | What it is | Research name |
+| Product name | What it is | Research name | Status |
+| --- | --- | --- | --- |
+| **patrol** | The default mode: one review call per batch, cost-effective | Kite | Released |
+| **detective** | The incisive mode: patrol plus the K9 units, about 4× the cost | Kurapika | This spec |
+| **squad** | A multi-agent mode: many narrow hunters per small unit, a challenge and a verifier | Morel | Reserved, not designed |
+| **K9 unit** | One lens: an extra call that sniffs for a single shape of defect and nothing else | lens, hunter | — |
+| **judge** | The optional verifier (`verify`, off by default) that re-checks findings before they are posted | verifier | Released |
+| **investigator** | A call that looks up who uses a changed function | impact lookups | Reserved |
+
+The K9 units:
+
+| K9 unit | Sniffs for | Status |
 | --- | --- | --- |
-| **patrol** | The default mode: one review call per batch, cost-effective | Kite |
-| **detective** | The incisive mode: patrol plus the K9 units, about 4× the cost | Kurapika |
-| **squad** | Reserved for a future multi-agent mode | Morel |
-| **K9 unit** | One lens: a call that sniffs for a single shape of defect and nothing else | lens |
-| **judge** | The optional verifier (`verify`, off by default) that re-checks findings before they are posted | — |
+| `between` | Something happens between two steps: a second call at the same time, a crash between two writes, a late callback | In detective |
+| `outside` | An outside answer that is valid but not what the code assumes: a redirect, a stale local copy, two sources with the same derived key | In detective |
+| `twice` | One rule enforced in two places that disagree, a missing capability that leaves a silent empty state, focus lost after a dialog | In detective |
+| `settle` | A record deleted or marked done before the work it protects is safe: a journal row, a retry marker, a lock, a temporary file | Next version |
+
+Variants measured and rejected, so nobody runs them again (details in the
+[research note](../research/2026-11-29-what-the-reviewer-lacks.md#names-of-the-arms-2026-11-30)):
+the three K9 tasks in one call (caught 1 more important defect per review instead of 3), K9 units on
+Haiku 5.5 (re-found what patrol already finds, twice the findings), K9 units at effort medium
+(closed in 2 to 4 turns, found almost nothing), five K9 units, smaller batches, Opus 5.5 and xhigh
+effort for patrol.
 
 The `verify` input keeps its name; "judge" is how the documentation describes it. "Investigator"
 is kept for later (for example a call that looks up who uses a changed function) and is not used
@@ -113,7 +136,12 @@ log and the review runs as patrol, the same way a broken file is handled today.
 
 ### Caller workflow
 
+The caller workflow is the file the consumer adds to their own repository when they install
+Wachiman, usually `.github/workflows/wachiman.yml`. It calls Wachiman's reusable workflow, and its
+`with:` block is where every workflow input goes:
+
 ```yaml
+# .github/workflows/wachiman.yml, in the consumer's repository
 jobs:
   review:
     uses: niway-dev/wachiman/.github/workflows/review.yml@v1
@@ -126,10 +154,24 @@ jobs:
 
 The input becomes `WACHIMAN_MODE` for the engine. Precedence, highest first:
 
-1. `/wachiman review --mode detective` on one pull request (open question 3);
+1. a command on one pull request: `/wachiman detective`, short for `/wachiman review --mode detective`;
 2. the workflow input `mode` or `WACHIMAN_MODE`;
 3. `mode` in `.wachiman.yml` at the base commit;
 4. `patrol`.
+
+### One review by command
+
+On any pull request, a comment asks for one review in the chosen mode, without changing any file:
+
+```text
+/wachiman review              # patrol, or the repository's mode
+/wachiman detective           # one detective review of the current head
+/wachiman detective --budget 5 --head <sha>   # approve a detective review the gate skipped
+```
+
+It is the cheap way to try detective: the repository stays on patrol and the owner pays four times
+only on the pull requests they choose. The command keeps the `/wachiman` name; `detective` is a
+subcommand, like `review`.
 
 ### Local CLI
 
@@ -175,7 +217,7 @@ detective on first.
   K9 list becomes fixed per mode instead of read from `WACHIMAN_LENSES`.
 - Config: add `mode` to the `.wachiman.yml` reader (base commit), the `mode` input to
   `review.yml` and `review-platform.yml`, `--mode` to the CLI and to the `/wachiman review`
-  command parser.
+  command parser, and the `/wachiman detective` subcommand.
 - Estimate: multiply the per-batch estimate by `1 + K9 count` in detective.
 - Footer and run record: add the mode.
 - Docs: a "Review modes" section in `docs/configuration.md`, the input row, and the suggested
