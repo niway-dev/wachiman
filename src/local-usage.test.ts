@@ -91,7 +91,7 @@ describe("runEndOf", () => {
     ],
   } as unknown as ReviewResult;
   test("counts files and findings and keeps no finding text", () => {
-    const end = runEndOf(result, input());
+    const end = runEndOf(result, input(), 0);
     expect(end).toMatchObject({ state: "complete", stop: "budget", findings: 3, filesReviewed: 1, filesSkipped: 1 });
     expect(end.files).toEqual([
       { path: "src/a.ts", lines_added: 5, lines_removed: 1, reviewed: 1 },
@@ -102,6 +102,9 @@ describe("runEndOf", () => {
       { severity: "nit", topic: "style", count: 1 },
     ]);
     expect(JSON.stringify(end)).not.toContain("SECRET");
+  });
+  test("a review that exits non-zero is a failed run", () => {
+    expect(runEndOf(result, input(), 1).state).toBe("failed");
   });
 });
 

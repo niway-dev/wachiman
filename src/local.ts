@@ -57,6 +57,7 @@ import {
 } from "./repo-settings";
 import { workingTreeInput, snapshotWorkingTree } from "./connectors/working-tree";
 import { historyRoot, historySettings, saveRun } from "./history";
+import { openUsageRun, runEndOf, runStartOf, type UsageContext } from "./local-usage";
 import { readConfig, wachimanHome } from "./accounts/config";
 import { plainText, withoutControl, type DistributedContext, type ResolvedSibling } from "./distributed";
 import { decideDistributed, homeRelative, prepareDistributed } from "./workspace/run";
@@ -589,6 +590,8 @@ export async function runLocal(
     engineVersion: string;
   },
   deps: LocalDeps = {},
+  /** Set by `runLoop`: the run is recorded as `loop` with its round. Without it the run is `local`. */
+  context?: UsageContext,
 ): Promise<number> {
   const fileInput = args.input === undefined ? undefined : readInputFile(args.input);
   if ((args.workingTree || fileInput?.change.kind === "working-tree") && args.resultVersion === 1) {
@@ -635,6 +638,7 @@ export async function runLocal(
     },
   });
 
+  const usage = await openUsageRun(env, io.stderr);
   let release: (() => void) | undefined;
   // The sibling snapshots of a distributed-repo run; removed with the head snapshot, on every way out.
   let releaseSiblings: (() => void) | undefined;
@@ -743,6 +747,18 @@ export async function runLocal(
     );
     const warning = sizeWarning(estimateFor(kept, config, input.pathRules), config.budgetUsd, config.model, room);
     if (warning) io.stderr(warning);
+    const recorder = usage.begin(
+      runStartOf({
+        command: context?.command ?? "local",
+        round: context?.round,
+        repoDir,
+        input,
+        refs: resolved.refs,
+        config,
+        provider,
+        engineVersion: io.engineVersion,
+      }),
+    );
     const result = await reviewChange(
       input,
       {
@@ -771,8 +787,10 @@ export async function runLocal(
         log: io.stderr,
         warn: io.stderr,
         engineVersion: io.engineVersion,
+        ...(recorder ? { usage: recorder } : {}),
       },
     );
+    usage.end(state.interrupted ? { state: "failed", stop: "interrupted" } : runEndOf(result, input, exitCodeOf(result)));
     if (state.interrupted) {
       io.stderr("Interrupted: the review stopped and its snapshot was removed.");
       return 130;
@@ -850,6 +868,7 @@ export async function runLocal(
     process.off("SIGINT", onSigint);
     releaseSiblings?.();
     release?.();
+    usage.close();
     if (report !== undefined) await reportRun(report, { env, home: () => wachimanHome(env), version: io.engineVersion });
   }
 }

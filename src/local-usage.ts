@@ -95,8 +95,8 @@ export function runStartOf(p: {
   };
 }
 
-/** Counts only: no path rows beyond the file names, no finding title or body (AC12). */
-export function runEndOf(result: ReviewResult, input: ReviewInput): RunEnd {
+/** Counts only: no path rows beyond the file names, no finding title or body (AC12). `exitCode` is the review's: a review that exits non-zero is a `failed` run (AC8). */
+export function runEndOf(result: ReviewResult, input: ReviewInput, exitCode: number): RunEnd {
   const sizes = new Map(input.files.map((f) => [f.filename, f]));
   const reviewed = new Set(result.coverage.reviewed);
   const counts = new Map<string, { severity: string; topic: string; count: number }>();
@@ -107,7 +107,7 @@ export function runEndOf(result: ReviewResult, input: ReviewInput): RunEnd {
     counts.set(key, row);
   }
   return {
-    state: "complete",
+    state: exitCode === 0 ? "complete" : "failed",
     stop: result.execution.stop,
     findings: result.findings.length,
     filesReviewed: result.coverage.reviewed.length,

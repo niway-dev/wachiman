@@ -105,9 +105,10 @@ Progress (a root `TASKS.md` is not an allowed top-level path, so it is kept here
 
 - Done: `CoreDeps.usage` and the `runProvider` begin and end, in the catch too (`src/engine-usage.test.ts`).
 - Done: `src/local-usage.ts` (dynamic load, run mapping), `src/usage/types.ts` (the types the root type check can follow).
-- Left: wire `runLocal`, `runLoop` and `runAsk` to `src/local-usage.ts`; the Actions guard cases; the `--format json` byte test;
+- Done: `runLocal` and `runLoop` record (tests in `src/local.test.ts`, `src/loop/loop.test.ts`).
+- Left: `runAsk` recording; the Actions guard cases; the `--format json` byte test;
   the home-touching tests; the type-check route for the dynamic import.
-- Next: call `openUsageRun` in `runLocal` and `runAsk`, pass `{ command, round }` from `runLoop`.
+- Next: `runAsk` with `command: "ask"`.
 
 ## Unit 5: import
 

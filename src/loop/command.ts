@@ -197,6 +197,7 @@ async function attempt(
   env: Record<string, string | undefined>,
   io: LoopIo,
   deps: LoopDeps,
+  round: number,
 ): Promise<Attempt> {
   let out = "";
   let code: number;
@@ -207,6 +208,7 @@ async function attempt(
       env,
       { stdout: (t) => (out += t), stderr: io.stderr, engineVersion: io.engineVersion },
       deps,
+      { command: "loop", round },
     );
   } catch (error) {
     if (error instanceof UsageError) throw error;
@@ -330,10 +332,10 @@ export async function runLoop(
     ...(args.profile !== undefined ? { profile: args.profile } : {}),
     ...(args.maxDepth !== undefined ? { maxDepth: args.maxDepth } : {}),
   };
-  let made = await attempt(localArgs, repoDir, env, io, deps);
+  let made = await attempt(localArgs, repoDir, env, io, deps, round);
   if ("ok" in made && !made.ok) {
     io.stderr(`loop: the review failed (${made.why}); trying once more.`);
-    made = await attempt(localArgs, repoDir, env, io, deps);
+    made = await attempt(localArgs, repoDir, env, io, deps, round);
   }
   if ("interrupted" in made) return 130;
   if (!made.ok) {
