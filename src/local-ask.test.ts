@@ -1,5 +1,6 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { Database } from "bun:sqlite";
+import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ASK_SCHEMA, WALKTHROUGH_SECTIONS } from "./ask";
@@ -411,4 +412,31 @@ describe("wachiman ask", () => {
   test("the answer schema is the one the GitHub path uses", () => {
     expect(ASK_SCHEMA.required).toEqual(["sections", "not_answered"]);
   });
+});
+
+describe("the usage log of wachiman ask", () => {
+  const usageDb = (home: string) => new Database(join(home, ".wachiman", "usage.sqlite"), { readonly: true });
+
+  test("an answer is recorded as one ask run with its on-demand call, and nothing else is stored under the home", () => {
+    const repo = branchRepo();
+    const r = run(["ask", "What is b?"], { repo });
+    expect(r.code).toBe(0);
+    const db = usageDb(r.home);
+    expect(db.query("SELECT command, state, target_kind, credential FROM runs").all()).toEqual([
+      { command: "ask", state: "complete", target_kind: "branch", credential: "subscription" },
+    ]);
+    expect(db.query("SELECT operation, label, state FROM calls").all()).toEqual([{ operation: "on-demand", label: "question", state: "complete" }]);
+    db.close();
+    expect(readdirSync(join(r.home, ".wachiman")).filter((n) => !n.startsWith("usage.sqlite"))).toEqual([]);
+  }, 30_000);
+
+  test("a question that could not be answered leaves a failed run, and the exit code is the one it was", () => {
+    const repo = branchRepo();
+    const r = run(["ask", "What is b?"], { repo, garbage: true });
+    expect(r.code).toBe(1);
+    const db = usageDb(r.home);
+    expect(db.query("SELECT command, state FROM runs").all()).toEqual([{ command: "ask", state: "failed" }]);
+    expect(db.query("SELECT state, cost_known FROM calls").all()).toEqual([{ state: "failed", cost_known: 0 }]);
+    db.close();
+  }, 30_000);
 });

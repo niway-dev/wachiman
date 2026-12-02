@@ -23,6 +23,7 @@ import type { TelemetryRun } from "./telemetry/summary";
 import type { ResolvedRefs } from "./connectors/local-git";
 import { annotateDiff, DEFAULT_EXCLUDE, filterFiles, renderInstructions, runProvider, type ReviewInput, type ReviewResult } from "./engine";
 import { historyRoot, readRuns, repositoryKey } from "./history/store";
+import { openUsageRun, runStartOf } from "./local-usage";
 import { type LocalArgs, type LocalDeps, localScopeInput, openLocalSession, parseFlags } from "./local";
 import { checkSiblingReferences, countable } from "./sibling-references";
 import { costSentence, manifestText, privateNote } from "./sinks/common";
@@ -166,6 +167,7 @@ export async function runAsk(
     resolved,
     scope: { workingTree: args.workingTree, base: args.base, commit: args.commit, from: args.from, maxDepth: args.maxDepth },
   });
+  const usage = await openUsageRun(env, io.stderr);
   const onSigint = () => {
     state.interrupted = true;
   };
@@ -255,9 +257,12 @@ export async function runAsk(
     // One call, read-only, in the snapshot of the head: the same place the review reads from.
     let result: Awaited<ReturnType<typeof runProvider>> | undefined;
     let failure = "";
+    const recorder = usage.begin(
+      runStartOf({ command: "ask", repoDir, input, refs: resolved.refs, config, provider, engineVersion: io.engineVersion }),
+    );
     try {
       result = await runProvider(
-        { provider, log: io.stderr, warn: io.stderr },
+        { provider, log: io.stderr, warn: io.stderr, ...(recorder ? { usage: recorder } : {}) },
         config,
         input.headDir,
         { operation: "on-demand", label: args.question ? "question" : "walkthrough" },
@@ -271,12 +276,14 @@ export async function runAsk(
       failure = error instanceof Error ? error.message : String(error);
     }
     if (state.interrupted) {
+      usage.end({ state: "failed", stop: "interrupted" });
       io.stderr("Interrupted: the answer was not produced.");
       return 130;
     }
     const parsed = result && !result.isError ? result.structuredOutput : undefined;
     if (!result || !isAskAnswer(parsed, schema)) {
       const reason = result ? (result.isError ? result.terminalReason || "the call failed" : "its output was not an answer") : failure;
+      usage.end({ state: "failed", stop: "error" });
       io.stderr(`Wachiman could not answer (${reason}).`);
       report = () =>
         runOfAsk({
@@ -372,6 +379,7 @@ export async function runAsk(
             ...notes,
             ...(label ? [label] : []),
           ].join("\n\n")}\n\n${costSentence(cost)}\n`;
+    usage.end({ state: "complete", stop: "complete" });
     if (args.output !== undefined) {
       const path = resolve(args.output);
       writeFileSync(path, text);
@@ -386,6 +394,7 @@ export async function runAsk(
     releaseSiblings?.();
     release?.();
     if (material !== undefined) rmSync(material, { recursive: true, force: true });
+    usage.close();
     if (report !== undefined) await reportRun(report, { env, home: () => wachimanHome(env), version: io.engineVersion });
   }
 }
