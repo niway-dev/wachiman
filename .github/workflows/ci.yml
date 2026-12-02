@@ -110,6 +110,28 @@ jobs:
           if [ -f bun.lock ] || [ -f bun.lockb ]; then bun install --frozen-lockfile; else bun install; fi
       - name: Typecheck, and compare with the baseline
         run: bun run check
+  # The usage store is built ahead of time (ADR 0002, amendment 2026-12-02) and the built file is committed:
+  # this job rebuilds it and fails on any difference, then type-checks src/usage with TypeScript 7.1,
+  # because `bun check` cannot type a `.sql` import. Both run `bun scripts/build-usage.ts`.
+  usage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.5
+      - name: Install dependencies
+        run: |
+          if [ -f bun.lock ] || [ -f bun.lockb ]; then bun install --frozen-lockfile; else bun install; fi
+      - name: Rebuild the usage store, and fail if the committed file differs
+        run: |
+          bun run build:usage
+          git diff --exit-code -- src/usage/generated
+      - name: Type-check src/usage
+        run: bun run check:usage
   actionlint:
     runs-on: ubuntu-latest
     timeout-minutes: 5
