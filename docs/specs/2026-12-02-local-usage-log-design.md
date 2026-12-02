@@ -241,7 +241,7 @@ state get the same. `wachiman ask` therefore records `on-demand`, as its cost li
    journal and goes on: writes are then slower under two processes, and one that still fails takes the
    spill path. SQLite ignores `ON DELETE CASCADE` unless `foreign_keys` is turned on for each connection, so without
    it a deleted run would leave its calls, files and finding counts behind.
-   Two processes that open a new database together can each be told it is busy at once, without waiting, before it is in WAL mode, and the second one's migration can fail because the first has already made the tables. So the open retries a busy answer until the busy timeout has passed, and runs the migrations again after any other failure, three attempts in all; the second run finds nothing left to do. The busy timeout is one deadline for the whole open (WAL, migrations, spill import, stale marks and prune together), so a lock that does not clear costs a review at most 2 seconds before the recorder spills. Each step, and each line of an imported spill file, gets what is left of that deadline as its busy timeout; once the deadline has passed the open stops before the next file, line or step, leaves what it did not reach (a file it was importing gets its original name and write time back, so the next open takes it again and the one-day wait of a live process's file does not restart; the stale marks and the prune wait) for the next open, and returns a connection that is set back to the full busy timeout.
+   Two processes that open a new database together can each be told it is busy at once, without waiting, before it is in WAL mode, and the second one's migration can fail because the first has already made the tables. So the open retries a busy answer until the busy timeout has passed, and runs the migrations again after any other failure, three attempts in all; the second run finds nothing left to do. The busy timeout is one deadline for the whole open (WAL, migrations, spill import, stale marks and prune together), so a lock that does not clear costs a review at most 2 seconds before the recorder spills. Each step, and each line of an imported spill file, gets what is left of that deadline as its busy timeout; once the deadline has passed the open stops before the next file, line or step, leaves what it did not reach (a file it was importing stays under its claim name with its write time set old enough for the next open to take it at once, and is never renamed back, because the writer may have created a new file under the old name; the stale marks and the prune wait) for the next open, and returns a connection that is set back to the full busy timeout.
 2. It resolves the machine row (created once) and the project row (by repository key and root), each
    with `INSERT ... ON CONFLICT DO NOTHING` followed by a `SELECT`, so two processes opening a new
    database together end with one row of each and both use it. Then it
@@ -344,11 +344,14 @@ fails, it prints the warning and returns. No path reaches the review's result or
   and root, a spilled machine row by being the one machine row. When the database already has it under
   another id (another process created it while this one could not write), the spilled run is pointed
   at the existing row and the spilled id is dropped. The upload id is never taken from a spill line.
-- **Two importers, or a crash midway:** the rename gives the file a `.importing` suffix. When two
-  processes try, one rename fails and that process skips the file. A process that dies after the
-  rename leaves a `.importing` file; any later open imports those older than ten minutes, counted from
-  the rename (the importer sets the file's modified time when it renames it). Importing a
-  file twice is harmless because of the upsert.
+- **Two importers, or a crash midway:** the rename gives the file a name no other rename can reach,
+  `<pid>-<uuid>.jsonl.<claim-uuid>.importing` with a new random uuid for each claim, so a claim never
+  replaces an earlier one. When two processes try, one rename fails (the file is gone) and that process
+  skips the file. A process that dies after the rename leaves a claimed file; any later open imports
+  those older than ten minutes in place, counted from the rename (the importer sets the file's modified
+  time when it renames it). A claimed file is never renamed back, since the writer may have created a
+  new file under the old name; an import that stops early leaves it where it is with its modified time
+  set back, so the next open takes it at once. Importing a file twice is harmless because of the upsert.
 
 ## Acceptance criteria
 

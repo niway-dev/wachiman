@@ -20,7 +20,7 @@ import type { SpillLine } from "./rows.ts";
 
 const DAY_MS = 86_400_000;
 const ABANDONED_IMPORT_MS = 10 * 60_000;
-const SPILL_NAME = /^(\d+)-([0-9a-f-]{36})\.jsonl(\.importing)?$/;
+const SPILL_NAME = /^(\d+)-([0-9a-f-]{36})\.jsonl(?:\.([0-9a-f-]{36})\.importing)?$/;
 const REJECTED = "rejected.jsonl";
 
 /** What one process keeps across every store it opens: its spill file, what it already warned about, and whether it gave up on the database. */
@@ -88,7 +88,7 @@ export function importSpill(db: Database, home: string, state: ProcessState, { n
     if (deadline !== undefined && Date.now() >= deadline) break;
     const match = SPILL_NAME.exec(name);
     if (!match) continue;
-    const [, pid, uuid, importing] = match;
+    const [, pid, uuid, claim] = match;
     const path = join(dir, name);
     const written = (() => {
       try {
@@ -100,11 +100,11 @@ export function importSpill(db: Database, home: string, state: ProcessState, { n
     if (written === undefined) continue;
     const age = now.getTime() - written.getTime();
     let source = path;
-    if (importing) {
+    if (claim) {
       if (age <= ABANDONED_IMPORT_MS) continue;
     } else if (Number(pid) !== state.pid || uuid !== state.uuid) {
       if (isAlive(Number(pid)) && age <= DAY_MS) continue;
-      source = `${path}.importing`;
+      source = `${path}.${randomUUID()}.importing`;
       try {
         renameSync(path, source);
       } catch {
@@ -120,19 +120,22 @@ export function importSpill(db: Database, home: string, state: ProcessState, { n
     try {
       done = importFile(db, dir, source, deadline);
     } finally {
-      if (!done && source !== path) {
-        try {
-          renameSync(source, path);
-          utimesSync(path, written, written);
-        } catch {
-          // spec, "Two importers, or a crash midway"
-        }
-      }
+      if (!done && source !== path) releaseClaim(source, written, now);
     }
     if (!done) break;
     imported++;
   }
   return imported;
+}
+
+/** Leaves a claimed file where it is and makes it old enough for the next open to import it at once. */
+function releaseClaim(source: string, written: Date, now: Date) {
+  const old = new Date(Math.min(written.getTime(), now.getTime() - ABANDONED_IMPORT_MS - 1));
+  try {
+    utimesSync(source, old, old);
+  } catch {
+    // spec, "Two importers, or a crash midway"
+  }
 }
 
 function importFile(db: Database, dir: string, path: string, deadline?: number): boolean {
