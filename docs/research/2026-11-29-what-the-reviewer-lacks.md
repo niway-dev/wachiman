@@ -610,90 +610,12 @@ Data: `/tmp/fresh4` (events, defects, severity), `/tmp/pr-checks/f4kite-r1`, `f4
 
 ### Priority order in patrol's call (2026-12-02)
 
-The idea "spend on the important first" above, tried in its cheapest form: no extra call, only
-patrol's batch prompt changed. One paragraph tells the call to review everything but in priority
-order: (1) runtime defects, tracing each changed flow first; (2) broken callers and tests that
-assert the wrong thing, a wrong assertion counting as important; (3) documentation, naming and
-style last, never in place of 1 and 2. Engine: the patrol baseline's commit plus that paragraph
-(local branch `exp/priority-order`, not pushed). Same four pull requests, one run, Sonnet 5.5;
-the same kind of Sonnet scorer judged catches and precision blind (it saw one anonymous run).
-
-| Arm | Important caught (of 8) | Partial | Findings | Cost (4 PRs) | Output tokens |
-| --- | --- | --- | --- | --- | --- |
-| Patrol | 2 | 1 | 9 | $1.47 | 56,093 |
-| Priority patrol | 2 | 2 | 11 | $1.59 | 62,599 |
-| Detective | 5 | 1 | 27 | $5.78 | |
-
-| Arm | Real, important | Real, minor | False | Unclear |
-| --- | --- | --- | --- | --- |
-| Patrol | 2 | 7 | 0 | 0 |
-| Priority patrol | 2 | 8 | 0 | 1 |
-
-- Priority patrol caught the same two defects as patrol (9298-r1-i02, 9309-r1-i01). It adds a
-  partial on 9309-r1-i03 (it saw the inconsistent inline-code check, not the double-backtick
-  mechanism). It still misses both 9194 defects and both 9265 defects, which detective caught.
-- The mix did not move: two important findings to eight minor, against two to seven. The
-  instruction did not stop the call from reporting minor findings; it reported one more.
-- One new important finding outside the reference set on 9194: a journal row written before a stop
-  step that can fail and is never deleted, so recovery withholds the live session
-  (`update_when_idle.go:223`). It is a third instance of the 9194 shape (a journal row whose life
-  is not tied to what it protects), but not either reference defect.
-- Cost per PR moved both ways: 9194 spent less ($0.66 to $0.45), 9309 twice as much ($0.29 to
-  $0.61). One run each cannot separate that from run-to-run noise.
-- The precision judge called the 9298 catch "real, minor" (a bounded wait under a mutex), while
-  the catch scorer and CodeRabbit's reference call it important; the same disagreement exists for
-  patrol's finding there.
-
-Verdict: on this sample a priority order in the prompt does not change what patrol finds. It is
-not worth putting into patrol on its own; the extra catches still come from the extra lens calls.
-Limits: one run, eight defects.
-
-Data: `/tmp/pr-checks/f4prio-r1`, `/tmp/f4prio-score` (packages, verdicts.tsv, precision.tsv),
-key kept apart in `/tmp/f4prio-key`.
-
-**Two more runs of each (2026-12-02).** One run could not separate the prompt from run-to-run
-noise, so both arms ran twice more, sequentially, on the same commits. A fresh Sonnet scorer judged
-the four new runs together blind (run labels shuffled per pull request, key kept apart); run 1 of
-each arm keeps its earlier verdicts, from a different scorer instance.
-
-| Arm | Caught, runs 1/2/3 | Mean | Partial | Real important / minor / false / unclear (3 runs) | Cost, mean | Time, mean | Output tokens, mean |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| Patrol | 2 / 3 / 2 | 2.3 | 1 / 2 / 2 | 8 / 20 / 1 / 1 | $1.53 | 437 s | 57,799 |
-| Priority patrol | 2 / 3 / 3 | 2.7 | 2 / 2 / 0 | 8 / 30 / 0 / 1 | $1.59 | 473 s | 63,247 |
-
-- Catches: 8 of 24 against 7 of 24, inside the spread of either arm (patrol's own runs go from 2
-  to 3). The one steady difference is 9309-r1-i02 (the chip not restored after a caret move):
-  priority patrol caught it in runs 2 and 3, patrol only partly in all three. Patrol's run 2 caught
-  9265-r1-i02, which no priority run did.
-- Important findings did not move (8 and 8). Minor findings went up by half (20 to 30): the order
-  made the call report more, not less, of what it was told to leave for last.
-- Cost +4%, time +8%, output tokens +9%, all in the direction of the extra minor findings.
-
-Verdict after three runs: nothing improves without something else getting worse. The catch gain
-is within noise, and noise, cost and time go up. Not worth putting into patrol.
-
-Data: `/tmp/pr-checks/f4kite-r2`, `-r3`, `f4prio-r2`, `-r3`, `/tmp/f4prio-score2` (packages,
-verdicts.tsv, precision-a.tsv, precision-b.tsv), key in `/tmp/f4prio-key/key2.json`.
-
-### Release plan (owner, 2026-12-02)
-
-- **Next release:** review modes only (`mode: detective`, `/wachiman detective`), as in the
-  [review modes spec](../specs/2026-12-02-review-modes-design.md). Patrol stays unchanged.
-- **The release after:** whatever the experiments below prove, measured on the same four events
-  against patrol 2 of 8 and detective 5 of 8: the priority order inside patrol, patrol split into
-  two calls, and the `settle` K9 unit. An idea that adds calls without enough gain is dropped and
-  recorded here as rejected.
-
-### Next experiment: patrol split into two calls (proposed 2026-12-02, not run)
-
-Patrol's single call answers every question at once and spends most of its output on minor
-findings. Split the same work in two calls per batch, at about twice patrol's cost: one for
-runtime defects only, one for contracts, tests that assert the wrong thing, documentation and
-style. Unlike the rejected combined lens (patrol's call kept everything and one extra call took
-the three K9 shapes: one more defect per review), here no call carries both kinds of question.
-Risk: the runtime call is still asked many shapes at once and may behave like the combined lens.
-Run it after the priority-order result, on the same four events and the same blind scorer; report
-it as "split patrol caught X of 8, patrol 2, detective 5", with cost.
+The cheapest form of "spend on the important first" above: no extra call, only a paragraph in
+patrol's batch prompt telling it to review runtime defects first and docs and style last. Three runs
+per arm on the four fresh pull requests: 8 of 24 important defects caught against patrol's 7 of 24,
+within spread; minor findings up from 20 to 30; cost and time not measurably different. Not worth
+shipping. Method, per-defect table and a two-judge read of the prompt's redundancy:
+[a priority order in patrol's prompt](2026-12-02-priority-order-in-patrol.md) (niway-dev/wachiman#356).
 
 ### The gap, stated once (2026-11-30, read this first)
 
@@ -804,7 +726,7 @@ CodeRabbit raised that an independent read rated merge-blocking or fix-soon; hel
 | v1 lenses on Haiku 5.5 (`exp/lens-cheap`) | 6, 6 per run, but union 7 against 6 for the baseline: re-finds what the normal call finds | 1.4 times | No |
 | GPT-6.1 Sol as the whole engine (`exp/codex-local`) | 4 of 14 reviews finished before the account's usage limit; missed the 8714 redirect blocker | About 3 times | Unfinished |
 | Consumers of changed names in the prompt, scoped by imports, plus sibling places (local branch `feat/impact-evidence`, never published) | No measurable gain at two runs per arm: with the block 5 of 26, without it 7 of 26 (13 targets outside the hunks on nine events, blind judges). The "No" rests on the block holding the decisive fact in 0 of 4 checked cases ([data](https://github.com/niway-dev/wachiman-benchmarks/pull/58)) | 0.93 times the same engine without the block (fewer turns per run; within spread) | No |
-| Priority order in patrol's prompt (local branch `exp/priority-order`): runtime first, then contracts and tests, docs and style last | 8 of 24 against 7 of 24 on the four fresh pull requests, three runs per arm, within spread; important findings 8 and 8, minor findings 30 against 20 | 1.04 times, time 1.08 times | No: how the prompt orders the work does not change what the call finds |
+| Priority order in patrol's prompt ([note](2026-12-02-priority-order-in-patrol.md)): runtime first, then contracts and tests, docs and style last | 8 of 24 against 7 of 24 on the four fresh pull requests, three runs per arm, within spread; important findings 8 and 8, minor findings 30 against 20 | Cost and time within spread | No: how the prompt orders the work does not detectably change what the call finds |
 | Lens v1 (`exp/lens-hunters`): three Sonnet lenses | 7, 8 important held-out against 4, 6, 4; union 10 against 6 | 2.8 times | **The one that works** |
 
 ### What lens v1 would cost on real pull requests (2026-11-30, estimate)
