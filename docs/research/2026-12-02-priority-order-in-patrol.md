@@ -5,9 +5,11 @@
   true but minor findings. Does telling that same call to review in priority order (runtime defects
   first, then broken callers and wrong tests, documentation and style last) catch more important
   defects, at patrol's price? And is there redundancy in the prompt worth removing?
-- **Status:** no detectable effect at this sample size (four pull requests, eight defects, three
-  runs per arm). Not worth rerunning as is: only a larger sample could change the answer, and
-  the difference observed here is one catch in 24.
+- **Status:** no detectable effect on catches at this sample size (four pull requests, eight
+  defects, three runs per arm); the difference observed is one catch in 24. The rise in minor
+  findings did show in every run (each priority run above each patrol run), though three runs
+  per arm is still a small sample. Not worth rerunning as is: only a larger sample could change
+  the answer on catches.
 
 ## Summary
 
@@ -15,7 +17,7 @@
 | --- | --- |
 | Result | No. Priority patrol caught **8 of 24** important defects over three runs, patrol **7 of 24**: inside the spread of either arm (patrol's own runs go from 2 to 3). Detective caught 5 of 8 in its one run. |
 | Side effect | Important findings stayed at 8 and 8; minor findings went **up** from 20 to 30 (per run 7, 7, 6 against 8, 11, 11: every priority run above every patrol run). Telling the call to leave docs and style for last did not reduce them. |
-| Cost | Not measurably different: $1.47, $1.53, $1.58 per four pull requests against $1.59, $1.68, $1.49; 386, 464, 461 s against 470, 503, 445 s. The means differ by +4% cost and +8% time, inside that spread. |
+| Cost | Not measurably different. Per four pull requests, patrol $1.47, $1.53, $1.58 and priority patrol $1.59, $1.68, $1.49; time, patrol 386, 464, 461 s and priority patrol 470, 503, 445 s. The means differ by +4% cost and +8% time, inside that spread. |
 | Verdict | Not worth putting into patrol: no measured gain in catches, more minor findings, and cost and time no better. On this sample, how the prompt orders the work does not detectably change what the call finds. |
 | Prompt redundancy | Real but cheap: the fixed text is about 1,900 words (about 2,500 tokens) against about 450,000 cached tokens read and 11,000 to 26,000 tokens written per call. Removing it saves under 1% and, given the result above, is not expected to change catches. |
 | Limits | Four pull requests, eight defects, three runs per arm; one scorer instance for run 1 of each arm and another for runs 2 and 3. |
@@ -114,8 +116,8 @@ not counted as a defect.
 catches or cost. Item 4 is the only prompt lever left that could lower cost: a reporting threshold
 such as "report a finding only if you can name its consequence or an explicit repository rule it
 breaks". It changes behavior, may lose catches, and given the result above (the priority order
-raised minor findings) its effect cannot be predicted; it needs the same three-runs-per-arm test
-before it ships. More catches still come only from the extra lens calls (detective).
+was followed by more minor findings in every run, not fewer) its effect cannot be predicted; it
+needs the same three-runs-per-arm test before it ships. More catches still come only from the extra lens calls (detective).
 
 ## Data
 
