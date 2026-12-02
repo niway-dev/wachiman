@@ -27,6 +27,7 @@ const mode = (path: string) => statSync(path).mode & 0o777;
 const NOW_DATE = new Date(NOW);
 const alive = (pids: number[]) => (pid: number) => pids.includes(pid);
 const UUID = "11111111-1111-4111-8111-111111111111";
+const ABANDONED_MS = 10 * 60_000;
 const CLAIM = "33333333-3333-4333-8333-333333333333";
 const claimed = (pid: number, claim = CLAIM) => `${pid}-${UUID}.jsonl.${claim}.importing`;
 const ago = (path: string, ms: number) => utimesSync(path, new Date(NOW_DATE.getTime() - ms), new Date(NOW_DATE.getTime() - ms));
@@ -181,7 +182,10 @@ describe("importSpill (AC5, second half)", () => {
     writeFileSync(join(spillDir(dir), `500-${UUID}.jsonl`), text(line({ run: { id: "r-ok" }, call: null })));
     expect(importSpill(db, dir, state, { now: NOW_DATE, isAlive: alive([]) })).toBe(1);
     expect(db.query("select id from runs").all()).toEqual([{ id: "r-ok" }]);
-    expect(readdirSync(spillDir(dir))).toHaveLength(1);
+    const [left, ...rest] = readdirSync(spillDir(dir));
+    expect(rest).toEqual([]);
+    expect(left).toMatch(new RegExp(`^400-${UUID}\\.jsonl\\.[0-9a-f-]{36}\\.importing$`));
+    expect(statSync(join(spillDir(dir), left as string)).mtimeMs).toBeLessThanOrEqual(NOW_DATE.getTime() - ABANDONED_MS);
   });
 
   test("a write that fails for a reason other than the row leaves the file for the next import and rejects nothing", () => {
@@ -199,24 +203,29 @@ describe("importSpill (AC5, second half)", () => {
     expect(existsSync(spillFile(dir, state))).toBe(false);
   });
 
-  test("an import that stops leaves the file under its claim name with an old write time, and the next import takes it at once", () => {
-    const dir = home();
-    const state = newProcessState(1);
-    const db = memory();
-    appendSpill(dir, state, line({ call: null }));
-    rmSync(spillFile(dir, state));
-    const other = join(spillDir(dir), `500-${UUID}.jsonl`);
-    writeFileSync(other, text(line({ run: { id: "r-1" }, call: null })));
-    ago(other, 60_000);
-    db.run("pragma query_only = on");
-    expect(() => importSpill(db, dir, state, { now: NOW_DATE, isAlive: alive([]) })).toThrow();
-    db.run("pragma query_only = off");
-    const [left, ...rest] = readdirSync(spillDir(dir));
-    expect(rest).toEqual([]);
-    expect(left).toMatch(new RegExp(`^500-${UUID}\\.jsonl\\.[0-9a-f-]{36}\\.importing$`));
-    expect(importSpill(db, dir, state, { now: NOW_DATE, isAlive: alive([]) })).toBe(1);
-    expect(count(db, "runs")).toBe(1);
-  });
+  for (const written of [60_000, 3 * 3_600_000]) {
+    test(`an import that stops leaves a file written ${written / 60_000} minutes ago under its claim name, written at most ten minutes before now, and the next import takes it at once`, () => {
+      const dir = home();
+      const state = newProcessState(1);
+      const db = memory();
+      appendSpill(dir, state, line({ call: null }));
+      rmSync(spillFile(dir, state));
+      const other = join(spillDir(dir), `500-${UUID}.jsonl`);
+      writeFileSync(other, text(line({ run: { id: "r-1" }, call: null })));
+      ago(other, written);
+      db.run("pragma query_only = on");
+      expect(() => importSpill(db, dir, state, { now: NOW_DATE, isAlive: alive([]) })).toThrow();
+      db.run("pragma query_only = off");
+      const [left, ...rest] = readdirSync(spillDir(dir));
+      expect(rest).toEqual([]);
+      expect(left).toMatch(new RegExp(`^500-${UUID}\\.jsonl\\.[0-9a-f-]{36}\\.importing$`));
+      const kept = statSync(join(spillDir(dir), left as string)).mtimeMs;
+      expect(kept).toBeLessThanOrEqual(NOW_DATE.getTime() - ABANDONED_MS);
+      expect(Math.abs(kept - (NOW_DATE.getTime() - Math.max(written, ABANDONED_MS + 1)))).toBeLessThan(1000);
+      expect(importSpill(db, dir, state, { now: NOW_DATE, isAlive: alive([]) })).toBe(1);
+      expect(count(db, "runs")).toBe(1);
+    });
+  }
 
   test("a live writer that recreates its file while the importer holds the claim loses nothing when the import stops", () => {
     const dir = home();
