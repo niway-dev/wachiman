@@ -146,7 +146,7 @@ type ImportResult = "done" | "unread" | "stopped" | "forgotten";
 interface FileOptions {
   deadline?: number;
   beforeLine?: () => void;
-  /** Absent when `forget` imports: it is the one that moved the generation. */
+  // Spec, "Forget".
   generation?: number;
 }
 
@@ -173,7 +173,7 @@ function importFile(db: Database, dir: string, path: string, { deadline, beforeL
     try {
       applyLine(db, parsed, generation);
     } catch (error) {
-      // Spec, "Forget": a forget began after this file was read; what is left of it belongs to forget now.
+      // Spec, "Forget".
       if (error instanceof ForgetHappened) return "forgotten";
       if (!isBadRow(error)) throw error;
       rejected.push(raw);
