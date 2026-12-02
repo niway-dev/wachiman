@@ -3,11 +3,16 @@
 This page is for repositories that call the reusable workflow. If you copied the files into your
 repository instead, the copy never updates by itself: see [setup-copy.md](setup-copy.md).
 
-`wachiman upgrade` ([cli.md](cli.md#upgrade)) updates the CLI on your machine and moves the pin in your
-caller file to that release. It never commits, and it leaves a pin that is a commit SHA, a branch, a
-floating tag or a pre-release for you to change by hand. There is no uninstall command. The version
-that runs with your key in Actions is whatever your caller file names, so the pin is what decides it.
-`wachiman doctor` has a `workflow-pin` row that warns when a pin is older than the installed CLI.
+A caller that follows the floating major tag, `@v1` (the default), needs no upgrade: each stable 1.x
+release reaches it by itself, and a breaking change ships as v2, which you adopt by editing the line.
+The rest of this page is for a caller that holds one version, with an exact tag or a commit SHA.
+
+`wachiman upgrade` ([cli.md](cli.md#upgrade)) updates the CLI on your machine and moves an exact pin in
+your caller file to that release. It never commits. It reports a caller on `@v1` as following and leaves
+it alone, and it leaves a pin that is a commit SHA, a branch or a pre-release for you to change by hand.
+There is no uninstall command. The version that runs with your key in Actions is whatever your caller
+file names. `wachiman doctor` has a `workflow-pin` row that warns when an exact pin is older than the
+installed CLI and treats `@v1` as current.
 
 ```sh
 wachiman upgrade --check        # compare the installed and the latest version, change nothing
@@ -23,41 +28,38 @@ the pin.
 
 One line in your caller file, usually `.github/workflows/wachiman-review.yml`:
 
-<!-- x-release-please-start-version -->
 ```yaml
 jobs:
   review:
-    uses: niway-dev/wachiman/.github/workflows/review.yml@v1.22.2
+    uses: niway-dev/wachiman/.github/workflows/review.yml@v1
 ```
-<!-- x-release-please-end -->
 
 The part after `@` is the ref. The reusable workflow checks the engine out at the same commit as
 the workflow file itself (`job.workflow_sha`), so the workflow and the engine always match. Each run
 writes `Engine niway-dev/wachiman@<sha>, run from engine/ ...` into its job summary. To see which
-tag that is, compare the SHA with the tag's commit:
+tag that is, compare the SHA with the tag's commit (`v1` for the floating tag, or an exact tag such as
+`v1.22.2`):
 
-<!-- x-release-please-start-version -->
 ```sh
-git ls-remote https://github.com/niway-dev/wachiman 'refs/tags/v1.22.2'
+git ls-remote https://github.com/niway-dev/wachiman 'refs/tags/v1'
 ```
-<!-- x-release-please-end -->
 
-The template in this repository names the release it was last cut with, so to be sure take the tag from
-the [Releases page](https://github.com/niway-dev/wachiman/releases), not from the template.
+The [Releases page](https://github.com/niway-dev/wachiman/releases) lists each release and its tag.
 
 ## What each kind of ref gives you
 
 | Ref | What it is | Consequence |
 | --- | --- | --- |
-| Exact tag, `@v1.22.2` | A release tag. The project's recommendation ([install.md](install.md)). | Readable in your file. It changes only when you edit the file. See the limits below. | <!-- x-release-please-version -->
+| Floating major tag, `@v1` | A tag the maintainer moves to each stable 1.x release. The default and the recommendation ([install.md](install.md)). | Each release, security fixes included, reaches you without a pull request. A release runs with your key before you have read it, and whoever can move the tag changes what runs. A breaking change ships as v2 and needs an edit. |
+| Exact tag, `@v1.22.2` | A release tag. The opt-in to hold one version. | Readable in your file. It changes only when you edit the file. See the limits below. | <!-- x-release-please-version -->
 | Full commit SHA, `@<40 characters>` | A commit. GitHub accepts it. | Does not depend on any tag rule. Unreadable by itself, so keep the version in a trailing comment, such as `# v1.22.2`. | <!-- x-release-please-version -->
-| Floating tag, `@v1` | A tag the maintainer moves to each compatible release. | Not recommended. A release reaches your repository, and runs with your key, before you have read it. |
 
 ### What an exact tag guarantees, and what it does not
 
 This repository protects `v*` tags with a ruleset that forbids moving or deleting them, with one
 exception: a repository admin can bypass it, and the release process itself uses that bypass to move
-the floating `v1` tag ([releasing.md](releasing.md)). So:
+the floating `v1` tag ([releasing.md](releasing.md)). So `@v1` follows whatever the maintainers move it to.
+For an exact pin:
 
 - An exact tag stays where it is only while the ruleset holds and no admin uses the bypass. You
   cannot enforce that from your repository. A commit SHA does not rely on it, which makes it the
@@ -76,7 +78,10 @@ the floating `v1` tag ([releasing.md](releasing.md)). So:
 - Anyone who can push a branch to your repository can edit the `uses:` line in it
   ([SECURITY.md](../SECURITY.md)).
 
-## Moving to a new release
+## Moving a held version to a new release
+
+This section is for a caller that holds an exact tag or a SHA. A caller on `@v1` skips it: read the
+release notes after the tag moves, and use steps 2 and 4 when you want to see what changed.
 
 1. **Read what changed.** Read the release on the Releases page and [CHANGELOG.md](../CHANGELOG.md).
    The changelog lists `feat`, `fix`, `perf`, `revert`, `refactor` and `security` commits. It hides
@@ -207,9 +212,10 @@ Anthropic Console if you no longer need it ([uninstall.md](uninstall.md)).
 
 ## Rolling back
 
-Edit one thing: the ref in the `uses:` line of your caller file, back to the previous release (an
-exact tag or a SHA). Merge it as you would any change. The previous release is still exactly what it
-was, unless the tag was moved (see above), so you do not wait for the maintainer.
+Edit one thing: the ref in the `uses:` line of your caller file, to the previous release (an exact
+tag or a SHA; from `@v1` this is how you hold a version until a fix release reaches `v1`). Merge it
+as you would any change. The previous release is still exactly what it was, unless the tag was moved
+(see above), so you do not wait for the maintainer.
 
 Check these as well:
 

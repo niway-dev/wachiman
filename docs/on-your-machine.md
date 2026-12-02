@@ -63,7 +63,7 @@ repository, apart from temporary folders (below):
 
 Inside the repository, `wachiman init` writes the caller workflow, `.wachiman.yml`, an agent-pointer
 block in `AGENTS.md` or `CLAUDE.md`, and optionally the PR template (`src/init/`);
-`wachiman upgrade` rewrites release pins in files of the repository (`src/upgrade/command.ts`);
+`wachiman upgrade` rewrites exact release pins in files of the repository (`src/upgrade/command.ts`);
 `wachiman memory` edits `.wachiman/memory/` (`src/memory/`). None of them commits or pushes, except
 `memory propose` (see the table below).
 

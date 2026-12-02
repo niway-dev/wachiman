@@ -488,7 +488,7 @@ wachiman init [--mode github|local|both] [--project-kind monorepo|single] [--ope
 
 First-time setup of a repository. `--mode github` writes the maintained caller workflow
 (`templates/wachiman-review-caller.yml`) to `.github/workflows/wachiman-review.yml` with your
-`operator:` and the release tag you pin, and a one-line header that says Actions is billed through
+`operator:` and the workflow ref (`@v1` by default, or the tag you pass with `--version`), and a one-line header that says Actions is billed through
 the repository secret `ANTHROPIC_API_KEY` while local runs use your signed-in `claude`. `--mode
 local` writes no workflow; on a terminal it continues directly into account selection and saves the
 binding without a second question. `--mode both` writes the workflow and then continues into the same
@@ -534,9 +534,9 @@ bytes on stdout are unchanged.
 Questions on a terminal: the repository kind, the review mode, and, for `github` and `both`, your
 GitHub username, prefilled with the account `gh` is signed in as (`gh api user --jq .login`; no
 default when `gh` is missing or fails) and phrased with its profile URL, `https://github.com/<username>`.
-Only that person's `/wachiman` comments start a paid run. The release tag (the version of this CLI,
-`DEFAULT_WORKFLOW_REF`) and the workflow path (`.github/workflows/wachiman-review.yml`) are not asked;
-`--version` and `--path` still override them. The tag is asked only when a build has no bundled release.
+Only that person's `/wachiman` comments start a paid run. The workflow ref (the major tag of this CLI's
+version, `v1`, in `DEFAULT_WORKFLOW_REF`) and the workflow path (`.github/workflows/wachiman-review.yml`) are not asked;
+`--version` and `--path` still override them. The tag is asked only when a build has no bundled ref.
 
 In every mode a last question, "Also install the PR description template?" (default yes), is asked unless
 `--pr-template`, `--no-pr-template` or `--dry-run` settles it.
@@ -565,7 +565,7 @@ command that binds the repository later.
 | `--mode` | Mandatory without a terminal |
 | `--project-kind <kind>` | `monorepo` or `single`; `distributed` is refused as not available yet. Written to `.wachiman.yml` in every mode. Asked on a terminal when absent; without a terminal and without it, the file is not touched |
 | `--operator <login>` | Mandatory for `github` and `both` without a terminal; a GitHub login |
-| `--version <tag>` | `vX.Y.Z` or a 40-character commit SHA, written after `review.yml@`. Default: the release tag bundled in this build (`DEFAULT_WORKFLOW_REF`, moved by release-please at each release commit); the CLI's own version is never used as a tag |
+| `--version <tag>` | The ref written after `review.yml@`, to hold one version: `vX.Y.Z`, a major tag `vX`, or a 40-character commit SHA. Default: the major tag of this build (`DEFAULT_WORKFLOW_REF`, `v1` for 1.x), which follows every stable 1.x release; the CLI's own version is never used as a tag |
 | `--path <file>` | Default `.github/workflows/wachiman-review.yml`, relative to the repository top level (also when run from a subdirectory); a `.yml` or `.yaml` file directly in `.github/workflows/` |
 | `--force` | Replaces an existing workflow after copying it to `<file>.bak-<YYYYMMDD-HHMMSS>` (an existing backup is never overwritten); without it, an existing file that differs is exit 2 (one that is identical is reported unchanged). With `--project-kind` it also lets a run without a terminal change a different `kind:` in `.wachiman.yml` (no backup; only that line changes), and it is accepted in `--mode local` for that |
 | `--dry-run` | Writes nothing. With `--mode github` or `both` it prints the rendered workflow to stdout. With `--mode local` there is no workflow: it reports on stderr that it would write `.wachiman.yml` (when `--project-kind` is given) and that `--pr-template` would install the template, and exits 0. The agent pointer is previewed on stderr in every mode. When there is nothing to write (neither flag, and the pointer is skipped, already in place or turned off with `--no-agent-pointer`) it prints `dry run: nothing would be written` and the `setup` command to run next, on stderr. It writes nothing in the repository or in the Wachiman home |
@@ -679,8 +679,10 @@ The choice lives in `~/.wachiman/telemetry.json` (`WACHIMAN_HOME`), never in a r
 wachiman upgrade [--check] [--repo-only] [--to <version>] [--repo-dir <dir>]
 ```
 
-The caller workflow pins an exact release (`uses: niway-dev/wachiman/.github/workflows/review.yml@v1.22.2`), <!-- x-release-please-version -->
-so a new release never reaches CI without a change you review. `upgrade` makes that change one command, in two steps.
+A caller that follows the major tag (`uses: niway-dev/wachiman/.github/workflows/review.yml@v1`, the default) already
+receives every stable 1.x release in CI, so `upgrade` leaves it alone and reports it as following. A caller that holds
+an exact release (`@v1.22.2`) never gets a new release without a change you review. <!-- x-release-please-version -->
+`upgrade` makes that change one command, in two steps.
 
 1. **The CLI.** It reads the latest version with `npm view wachiman version wachimanDataCollection --json` (one request), then installs it with the package manager
    that owns the global install: `bun add -g wachiman@latest` when the package sits under `~/.bun/install/global`,
@@ -695,8 +697,9 @@ so a new release never reaches CI without a change you review. `upgrade` makes t
 2. **The repository.** In the current git repository it rewrites the `@<tag>` of every such `uses:` line in
    `.github/workflows/*.yml` to the new version and prints the files it changed and the commands to commit them
    (`git add …`, `git commit -m "chore: pin Wachiman to vX.Y.Z"`). The rest of each file stays byte for byte the same,
-   and nothing is committed. A pin that is a commit SHA, a branch, a floating tag or a pre-release is listed and left alone,
-   and a pin newer than the target is never moved down.
+   and nothing is committed. A caller on a major tag (`@v1`) is reported as following it and is not a problem; the output
+   mentions it as something to edit only when the target is a newer major version. A pin that is a commit SHA, a branch
+   or a pre-release is listed and left alone, and a pin newer than the target is never moved down.
 
 If step 1 is skipped (a clone, or an install this command does not drive), step 2 runs only when you pass `--to`;
 otherwise it is skipped and the output says why. If step 1 fails, step 2 does not run, even with `--to`: the pins stay.
@@ -1081,9 +1084,8 @@ in order:
 
 The repository is checked out at its default branch, never at the pull request, and the engine comes from
 this repository at the version of the workflow. Add a second caller file next to the review caller. It
-exists only from the first release that contains `wachiman-memory.yml`, so the pin below must be that release or later:
+exists only from the first release that contains `wachiman-memory.yml`, so an exact pin must be that release or later (`@v1` has it):
 
-<!-- x-release-please-start-version -->
 ```yaml
 name: Wachiman memory
 on:
@@ -1091,11 +1093,10 @@ on:
 permissions: { contents: write, pull-requests: write }
 jobs:
   remember:
-    uses: niway-dev/wachiman/.github/workflows/wachiman-memory.yml@v1.22.2
+    uses: niway-dev/wachiman/.github/workflows/wachiman-memory.yml@v1
     with:
       operator: your-github-login
 ```
-<!-- x-release-please-end -->
 
 Three things to know before you rely on it:
 

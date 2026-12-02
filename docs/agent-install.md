@@ -44,7 +44,10 @@ Do not ask again unless the person changes their mind.
 
 ## 2. Resolve the release
 
-Use the latest **stable** release. Never a prerelease, a branch or a floating tag such as `v1`.
+Use the latest **stable** release. Never a prerelease or a branch. This step names the version of
+the CLI to install and the tag at which to read the docs. The workflow file does not pin that tag:
+by default `init` writes the floating major tag `@v1`, which points to the latest stable 1.x
+release, so what you read at `<tag>` is what runs today.
 
 ```sh
 gh release list --repo niway-dev/wachiman --exclude-pre-releases --exclude-drafts --limit 1 --json tagName --jq '.[0].tagName'
@@ -126,7 +129,7 @@ Skip this section if the mode is local only.
 - [ ] Preview, writing nothing:
 
 ```sh
-wachiman init --mode github --operator <login> --version <tag> --no-agent-pointer --no-pr-template --dry-run --json
+wachiman init --mode github --operator <login> --no-agent-pointer --no-pr-template --dry-run --json
 ```
 
 - [ ] Show the plan: each file and its action. It should list the workflow file only; if it lists
@@ -135,11 +138,15 @@ wachiman init --mode github --operator <login> --version <tag> --no-agent-pointe
 
 ```sh
 git switch -c wachiman-setup
-wachiman init --mode github --operator <login> --version <tag> --no-agent-pointer --no-pr-template --json
+wachiman init --mode github --operator <login> --no-agent-pointer --no-pr-template --json
 ```
 
 - [ ] Check that **exactly one** workflow file calls `niway-dev/wachiman`, and that its `uses:` line
-      ends in `@<tag>`: a release tag, not a branch and not `v1`.
+      ends in `@v1`: the floating major tag, which is the default. If the person asked to hold one
+      version, add `--version <tag>` to both `init` commands above and check that the line ends in
+      `@<tag>` instead (an exact release tag or a full commit SHA, never a branch). Say plainly
+      which they chose: `@v1` runs each new stable 1.x release with their credentials before they
+      have read it, and an exact tag does not.
 
 ## 6. The credential, which is the person's to add
 

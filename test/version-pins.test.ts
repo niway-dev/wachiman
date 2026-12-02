@@ -28,7 +28,7 @@ const ALLOWLIST: { file: string; contains: string; reason: string }[] = [
   },
   {
     file: "docs/releasing.md",
-    contains: "`@v1.2.3` is the recommended pin",
+    contains: "`@v1.2.3` is the opt-in to hold one version",
     reason: "A format example (X.Y.Z), not a version a user copies.",
   },
 ];

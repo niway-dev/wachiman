@@ -8,7 +8,7 @@ here are newer than v1.3.0, and each is marked with the release that added it. *
 [reasoning effort](#reasoning-effort), the turn cap and call timeout, and `review_on_push`.
 **New in v1.5.0:** the per-pull-request ceiling (`auto_budget_usd`), the thread-reply run
 (`threads_budget_usd`) and the `WACHIMAN_TRIGGER` variable. Everything else on this page is
-the same in v1.3.0. If your caller pins a tag, check
+the same in v1.3.0. If your caller holds an exact tag, check
 `src/config.ts` and `.github/workflows/review.yml` at that tag. Wachiman is advisory: no setting
 here makes a review approve, request changes or block a merge.
 

@@ -39,7 +39,7 @@ Detect the answer first (the repository, `git remote`, `gh api user --jq .login`
 | Kind of repository | Workspaces file, several packages | `--project-kind monorepo\|single` | None without a terminal: the file is left alone | Writes `kind:` in `.wachiman.yml`. Metadata only: it never picks an account. "Distributed" has no flag and is not available |
 | Where reviews run | Ask | `--mode github\|local\|both` | Required without a terminal | `local` writes no workflow and uses the person's Claude subscription. `github` writes the Actions workflow; runs are billed to an Anthropic API key held in the repository secret. `both` does both |
 | Operator (GitHub login) | `gh api user --jq .login`, then confirm | `--operator <login>` | Required for `github` and `both` | Written into the workflow. Only this person's `/wachiman` comments start a paid run |
-| Release to pin | Nothing | `--version <vX.Y.Z or 40-character SHA>` | The release bundled in this CLI | Written after `review.yml@` in the workflow. Do not ask unless the person wants another |
+| Workflow ref | Nothing | `--version <vX.Y.Z or 40-character SHA>` | The floating major tag `v1` | Written after `review.yml@` in the workflow. Do not ask unless the person wants to hold one version |
 | Workflow path | Nothing | `--path <file>` | `.github/workflows/wachiman-review.yml` | A `.yml` or `.yaml` file directly in `.github/workflows/`. Do not ask unless needed |
 | PR description template | Does `.github/pull_request_template.md` exist? | `--pr-template` or `--no-pr-template` | None without a terminal | Installs the template (files only). An existing template is adopted and replaced, with a backup. A dry run installs nothing |
 | Replace an existing workflow or `kind:` | Does the file exist? | `--force` | Off: a differing file is exit 2 | Replaces after the person agreed. The workflow is first copied to `<file>.bak-<timestamp>` |
@@ -111,7 +111,7 @@ wachiman setup --profile <name> --yes --json   # change this repository's accoun
 wachiman project unbind --yes                  # remove the binding
 ```
 
-Changing the pinned release, the operator, or the review focus means editing the caller workflow or `.github/wachiman.md`; show the diff first. Settings are in [configuration.md](configuration.md); `.wachiman.yml` holds `kind`, `model` and `effort` only.
+Changing the workflow ref, the operator, or the review focus means editing the caller workflow or `.github/wachiman.md`; show the diff first. Settings are in [configuration.md](configuration.md); `.wachiman.yml` holds `kind`, `model` and `effort` only.
 
 ## Diagnose and repair
 

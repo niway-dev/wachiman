@@ -755,8 +755,9 @@ What this page cannot promise, in the order a reader is most likely to rely on i
   for strings shaped like a provider key, so an encoded key passes
   ([#11](https://github.com/niway-dev/wachiman/issues/11)). One account with repository admin
   rights can move the floating `v1` tag and so change the code every `@v1` consumer runs with its
-  key ([#8](https://github.com/niway-dev/wachiman/issues/8)); exact tags are protected by a
-  ruleset that has an admin bypass ([releasing](releasing.md)).
+  key ([#8](https://github.com/niway-dev/wachiman/issues/8)). `@v1` is the default, so that risk is
+  accepted for consumers who follow it ([ADR 0001](adr/0001-distribution-and-trust.md), amendment of
+  2026-12-02); exact tags are protected by a ruleset that has an admin bypass ([releasing](releasing.md)).
 - **Providers.** Two adapters exist, Claude Code and Codex ([ADR 0004](adr/0004-codex-provider.md)).
   The reusable workflow installs only Claude Code.
 - **Unverified.** [SECURITY.md](../SECURITY.md) lists what has not been verified, including that

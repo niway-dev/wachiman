@@ -84,8 +84,8 @@ verdict and the loop rounds ([docs/local-dashboard.md](docs/local-dashboard.md))
 skill, which teaches Claude Code or Codex to pick the range from what you ask, run a local review
 and present the findings, and the `wachiman-loop` skill, which fixes between loop rounds ([docs/local-review.md](docs/local-review.md#let-your-coding-agent-run-it)).
 
-**Review every pull request in GitHub Actions.** A short caller file in your repository pins a
-release, passes your key and names the operator. Start with [docs/install.md](docs/install.md),
+**Review every pull request in GitHub Actions.** A short caller file in your repository follows the
+`@v1` tag (or pins an exact release if you want to hold a version), passes your key and names the operator. Start with [docs/install.md](docs/install.md),
 from an empty repository to a posted review; the caller file is
 [`templates/wachiman-review-caller.yml`](templates/wachiman-review-caller.yml). Already copied the
 engine into a repository? [docs/setup-copy.md](docs/setup-copy.md) explains how to move to the
@@ -189,7 +189,7 @@ you do:
   destination, each with the file that shows it, is on
   [docs/on-your-machine.md](docs/on-your-machine.md); a test fails when a source file with a network
   call site, or a URL host, is not on the page (it checks per file, not per call). Ask your own agent to check the code against it.
-- **The version you pin decides what runs with your key.** See
+- **The ref you name decides what runs with your key.** The default is `@v1`, which runs each new stable 1.x release; an exact tag or a commit SHA holds one version. See
   [docs/install.md](docs/install.md#what-pinning-a-version-does-and-does-not-guarantee).
 
 This is not a sandbox. What is enforced, what the tests show and what is still unverified:

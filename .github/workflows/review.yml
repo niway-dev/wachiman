@@ -9,8 +9,10 @@ name: Wachiman review (reusable)
 #     the caller file from the pull request's own merge commit, so a person who can push can
 #     edit the caller and read `ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN`, whichever it
 #     passes. Nothing here defends against that.
-#   - The ref of this workflow that the caller pins. A floating tag such as `v1` is a trust
-#     dependency on this repository's maintainers; pin a full commit SHA for immutability.
+#   - The ref of this workflow that the caller names. The default is the floating major tag `@v1`,
+#     which is a trust dependency on this repository's maintainers: each stable 1.x release runs with
+#     the caller's key before the caller has read it. To hold one version, pin an exact tag or, for
+#     immutability, a full commit SHA.
 #
 # What this workflow does about it:
 #   - Fork pull requests are excluded (they get no secrets anyway), and the on-demand path
