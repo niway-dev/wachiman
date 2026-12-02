@@ -49,7 +49,6 @@ export function historySettings(env: Record<string, string | undefined>, flag: b
   return { enabled, days: parseKeepDays("WACHIMAN_HISTORY_DAYS", raw) };
 }
 
-/** A retention setting: a whole number of days, `0` to keep forever. Throws a `UsageError` naming `name` otherwise. */
 export function parseKeepDays(name: string, raw: string): number {
   if (!/^\d+$/.test(raw)) throw new UsageError(`${name} must be 0 (keep forever) or a whole number of days, got "${raw}".`);
   return Number(raw);

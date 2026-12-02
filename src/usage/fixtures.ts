@@ -84,7 +84,6 @@ export const call = (over: Partial<CallRow> = {}): CallRow => ({
   ...over,
 });
 
-/** A line for one call of one run. */
 export const line = (
   over: { run?: Partial<RunRow>; call?: Partial<CallRow> | null; machine?: Partial<MachineRow>; project?: Partial<ProjectRow> } = {},
 ): SpillLine => ({

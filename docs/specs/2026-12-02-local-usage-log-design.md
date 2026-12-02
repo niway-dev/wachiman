@@ -241,7 +241,7 @@ state get the same. `wachiman ask` therefore records `on-demand`, as its cost li
    journal and goes on: writes are then slower under two processes, and one that still fails takes the
    spill path. SQLite ignores `ON DELETE CASCADE` unless `foreign_keys` is turned on for each connection, so without
    it a deleted run would leave its calls, files and finding counts behind.
-   Two processes that open a new database together can each be told it is busy at once, without waiting, before it is in WAL mode, and the second one's migration can fail because the first has already made the tables. So the open retries a busy answer until the busy timeout has passed, and runs the migrations again after a failure, up to three times; the second run finds nothing left to do.
+   Two processes that open a new database together can each be told it is busy at once, without waiting, before it is in WAL mode, and the second one's migration can fail because the first has already made the tables. So the open retries a busy answer until the busy timeout has passed, and runs the migrations again after any other failure, three attempts in all; the second run finds nothing left to do. The busy timeout is one deadline for the whole open (WAL, migrations, spill import, stale marks and prune together), so a lock that does not clear costs a review at most 2 seconds before the recorder spills.
 2. It resolves the machine row (created once) and the project row (by repository key and root), each
    with `INSERT ... ON CONFLICT DO NOTHING` followed by a `SELECT`, so two processes opening a new
    database together end with one row of each and both use it. Then it
@@ -316,9 +316,13 @@ fails, it prints the warning and returns. No path reaches the review's result or
 
 - **A damaged database.** When SQLite reports the file is not a database or is corrupt, the store
   renames it to `usage.sqlite.damaged-<date>`, creates a new one, prints one warning naming the renamed
-  file, and goes on; nothing is deleted, so the user can recover it by hand.
+  file, and goes on; nothing is deleted, so the user can recover it by hand. Two processes can meet
+  the same damaged file: a process renames it only while the file at that path is still the one that
+  failed to open, and otherwise opens the new file the other process made.
 - **An unreadable spill line** (cut short by a crash, or invalid JSON) is copied to
-  `usage-spill/rejected.jsonl` and skipped; the rest of the file imports normally.
+  `usage-spill/rejected.jsonl` and skipped; the rest of the file imports normally. A line that is
+  well formed but fails to write for a reason other than its own content (a lock, a full disk, an
+  I/O error) is not rejected: the import stops, the file stays, and the next open tries it again.
 
 - **One file per process:** `<home>/usage-spill/<pid>-<uuid>.jsonl`, mode 0600, in a directory with
   mode 0700 that is re-applied on every write, as the history store does. No two processes ever
@@ -332,7 +336,8 @@ fails, it prints the warning and returns. No path reaches the review's result or
   a completion whose insert was lost still creates the row, and importing a file twice changes nothing.
 - **Which files:** a process imports its own file, and any other file whose `pid` is not alive or that
   is more than 24 hours old. Another process's file is always renamed first, then imported, then
-  deleted after the transaction commits. The pid check can be wrong (a reused pid, or two containers
+  deleted once every line is in. Each line is its own transaction, because the upsert makes a
+  repeated line harmless and the file is deleted only after its last line. The pid check can be wrong (a reused pid, or two containers
   that share the home folder and number their processes separately), and the rename makes that
   harmless: a writer that is still alive appends by path, so it starts a new file and no line is lost.
 - **A project or machine that already exists:** a spilled project row is matched by repository key
@@ -341,7 +346,8 @@ fails, it prints the warning and returns. No path reaches the review's result or
   at the existing row and the spilled id is dropped. The upload id is never taken from a spill line.
 - **Two importers, or a crash midway:** the rename gives the file a `.importing` suffix. When two
   processes try, one rename fails and that process skips the file. A process that dies after the
-  rename leaves a `.importing` file; any later open imports those older than ten minutes. Importing a
+  rename leaves a `.importing` file; any later open imports those older than ten minutes, counted from
+  the rename (the importer sets the file's modified time when it renames it). Importing a
   file twice is harmless because of the upsert.
 
 ## Acceptance criteria

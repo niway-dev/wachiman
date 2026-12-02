@@ -11,7 +11,6 @@ import type { MachineRow, ProjectRow } from "./rows.ts";
 
 export const newId = () => randomUUID();
 
-/** The facts of this machine that a run row does not carry. */
 export function describeMachine(): Pick<MachineRow, "os" | "arch" | "cpu" | "memory_gb"> {
   return { os: process.platform, arch: process.arch, cpu: cpus()[0]?.model ?? null, memory_gb: Math.round(totalmem() / 2 ** 30) };
 }

@@ -50,7 +50,7 @@ function report(output: string, exitCode: number): number {
   const kept: string[] = [];
   for (const line of output.split("\n")) {
     if (/^\S.*\(\d+,\d+\): /.test(line)) ours = line.startsWith("src/usage/");
-    else if (!/^\s/.test(line)) ours = true; // not a diagnostic: show it
+    else if (!/^\s/.test(line)) ours = true;
     if (ours && line !== "") kept.push(line);
   }
   if (kept.length > 0) console.error(kept.join("\n"));
@@ -74,6 +74,6 @@ async function build() {
   mkdirSync(out, { recursive: true });
   writeFileSync(join(out, "store.generated.js"), store);
   writeFileSync(join(out, "reylo.LICENSE"), licence);
-  writeFileSync(join(out, "store.generated.d.ts"), 'export * from "../store-entry.ts";\n'); // types for src/usage/store.ts only
+  writeFileSync(join(out, "store.generated.d.ts"), 'export * from "../store-entry.ts";\n'); // ADR 0002, amendment 2026-12-02, "How the build runs"
   console.log(`built src/usage/generated/store.generated.js (${result.outputs[0]!.size} bytes)`);
 }

@@ -109,7 +109,7 @@ export function importSpill(db: Database, home: string, state: ProcessState, { n
       try {
         utimesSync(source, now, now);
       } catch {
-        // the ten-minute guard then runs from the earlier write
+        // spec, "Two importers, or a crash midway"
       }
     }
     importFile(db, dir, source);

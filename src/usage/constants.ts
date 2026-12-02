@@ -18,5 +18,5 @@ export type TargetKind = (typeof TARGET_KINDS)[number];
 export const RUN_STATES = ["pending", "failed", "complete"] as const;
 export type RunState = (typeof RUN_STATES)[number];
 
-/** How far along a state is. A write replaces a stored row only from a state at least this far along. */
+/** Spec, "Runs that never finished". */
 export const stateRank = (state: RunState) => RUN_STATES.indexOf(state);

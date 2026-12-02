@@ -104,7 +104,7 @@ export function openUsageStore(env: Record<string, string | undefined>, options:
     try {
       warnLine(text);
     } catch {
-      // a warning that cannot be printed is dropped
+      return;
     }
   };
 
@@ -387,12 +387,13 @@ export function openUsageStore(env: Record<string, string | undefined>, options:
     },
 
     close() {
-      try {
-        db?.close();
-      } catch {
-        // closing a database that is already closed
-      }
+      const open = db;
       db = undefined;
+      try {
+        open?.close();
+      } catch {
+        return;
+      }
     },
   };
 }

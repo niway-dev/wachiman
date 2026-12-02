@@ -153,7 +153,7 @@ reads each query's types from a SQLite database with the migrations applied, so 
 push hook allows no new top-level entry, so the script sets `REYLO_CONFIG` to `src/usage/.reylo.yaml`
 (which sets `dir: schema`) and `DATABASE_URL` to the throwaway database, for its own process only. Only a
 successful build replaces the committed files. `bun run check:usage` runs the same set-up and then `tsc`. `src/usage/` imports a few root modules (`repositoryKey`, the cost constants), so `tsc` also checks them, and the root ratchet's known errors would fail the step: `check:usage` prints and counts only diagnostics of files under `src/usage/`, and the root `bun check` stays the judge of the rest.
-Reylo's licence text is copied next to the built file, as its MIT licence asks.
+Reylo's licence text is copied next to the built file, as its MIT licence asks. The build also writes `store.generated.d.ts` beside it, one line that re-exports `store-entry.ts`, so `src/usage/store.ts` imports the built file with the types Reylo derives from the queries and the compiler never needs a hand-written copy.
 
 | Package | Version | Why | Where it may be imported |
 | --- | --- | --- | --- |

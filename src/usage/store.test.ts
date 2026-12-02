@@ -54,7 +54,6 @@ const read = (dir: string, sql: string) => {
     db.close();
   }
 };
-/** A store whose warnings are collected, with its own process state. */
 const open = (dir: string, env: Record<string, string> = {}, extra: Parameters<typeof openUsageStore>[1] = {}) => {
   const warnings: string[] = [];
   const store = openUsageStore({ WACHIMAN_HOME: dir, ...env }, { warn: (t) => warnings.push(t), state: newProcessState(), ...extra });
