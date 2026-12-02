@@ -97,8 +97,9 @@ CREATE TABLE runs (
   model TEXT, effort TEXT, profile TEXT,
   credential TEXT NOT NULL,           -- api-key | oauth-token | subscription | unknown
   state TEXT NOT NULL,                -- pending | complete | failed
+  pid INTEGER,                        -- the process that owns a pending run
   stop TEXT, risk_level TEXT, findings INTEGER,
-  cost_usd REAL, cost_known INTEGER,
+  cost_usd REAL, cost_known INTEGER,  -- cost_usd is NULL when any call's cost is unknown
   started_at TEXT NOT NULL, ended_at TEXT,
   imported INTEGER NOT NULL DEFAULT 0,
   uploaded_at TEXT
@@ -116,7 +117,8 @@ CREATE TABLE calls (
   state TEXT NOT NULL,                -- pending | complete | failed
   turns INTEGER, duration_ms INTEGER,
   input_tokens INTEGER, output_tokens INTEGER, cache_read_tokens INTEGER, cache_write_tokens INTEGER,
-  cost_usd REAL, cost_known INTEGER, terminal_reason TEXT,
+  cost_usd REAL, cost_known INTEGER, terminal_reason TEXT,  -- cost_usd NULL when unknown; the cap the
+                                      -- engine counts against budgets for such a call is not stored
   started_at TEXT NOT NULL, ended_at TEXT,
   uploaded_at TEXT
 );
@@ -151,13 +153,19 @@ CREATE TABLE run_findings (           -- counts only; titles and bodies stay in 
    After the call, or in the existing catch for a call that throws, it completes the row from the same
    `CallCost` the cost line uses.
 4. At the end the entry point completes the run: state, stop reason, totals, file rows, finding counts.
-5. A process that dies leaves `pending` rows. The next open marks as `failed` any pending run older than
-   one hour whose process is gone.
+5. A process that dies leaves `pending` rows. The next open marks a pending run and its pending calls as
+   `failed` when the run's `pid` is not a live process, or when it started more than 24 hours ago.
 
 When a step throws (cannot open, disk full, still busy after the timeout, damaged file): the recorder
 writes the same row as one JSON line to `usage-spill.jsonl`, prints one warning per process, and returns.
 If the spill write also fails, it prints the warning and returns. No path reaches the review's result or
 exit code.
+
+The spill file is created with mode 0600 and each line is one append, so two processes cannot interleave
+within a line. A line is an insert or a completion of a row, with the row's id. To import, a process
+renames the file to `usage-spill.importing.<pid>` first, so only one process imports it; it applies the
+lines in file order, an insert ignored when the id exists and a completion applied to that id; then it
+deletes the renamed file. A renamed file left by a dead process is imported by the next open.
 
 ## Acceptance criteria
 
@@ -166,12 +174,12 @@ exit code.
 | AC1 | After `wachiman local` with no history flag and an empty home, `usage.sqlite` exists with one machine, one project, one `complete` run and one `complete` call per provider call, and `history/` is absent. |
 | AC2 | The run row carries command, target kind, base and head commit, commits, files changed, lines added and removed, Wachiman version, model, effort, and the credential the provider reported. |
 | AC3 | Each call row's tokens, cost, turns, duration and terminal reason equal the `wachiman-cost` line of that call. |
-| AC4 | A provider that throws leaves a call in state `failed` with `cost_known = 0`; a process killed during a call leaves a `pending` call that the next open turns to `failed`. |
+| AC4 | A provider that throws leaves a call in state `failed` with `cost_known = 0`; a process killed during a call leaves a `pending` run and call that the next open, finding the process gone, turns to `failed` with `cost_usd` empty. |
 | AC5 | With the database path unwritable, the review's output and exit code are identical to a run with a working database, one warning is printed, and the row is in the spill file. The next run with a working database imports it once and empties the file. |
 | AC6 | Two runs in two processes on one home at the same time both end with their rows stored. |
 | AC7 | Two clones and one worktree of the same remote produce one project row. |
 | AC8 | `wachiman loop` records one run per round with `command = loop` and the round number; `wachiman ask` records one run with `command = ask`. |
-| AC9 | The GitHub `review` entry point never imports the store module (checked by the import-closure scan in `test/dependencies.test.ts`) and creates no file under the home. |
+| AC9 | The GitHub `review` entry point never loads the store module and creates no file under the home. Today's scan in `test/dependencies.test.ts` looks only for two package names, so unit 4 adds a case: the static import closure of `src/engine.ts` and the providers contains no file under `src/usage/` and no `bun:sqlite`; the laptop entry points load the store by dynamic import. |
 | AC10 | `wachiman usage import` reads every run file under `history/`, inserts each once with `imported = 1`, leaves fields the file lacks empty with `credential = 'unknown'`, and a second run inserts nothing. |
 | AC11 | A run older than 365 days (or `WACHIMAN_USAGE_DAYS`) is deleted with its calls on the next open; `history --forget` for a project deletes its runs, calls, file rows and finding counts. |
 | AC12 | No table holds code, finding titles or finding bodies. |

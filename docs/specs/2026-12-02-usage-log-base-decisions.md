@@ -140,10 +140,9 @@ Proposed: write the call's row before the model call starts, marked pending, and
 call ends. A run that crashes or is killed leaves a pending row, which is itself information. Writes are
 single short transactions in WAL mode, made by the process that ran the call, before it exits.
 
-Not settled: what happens when the local write fails (disk full, damaged file) or the database is busy.
-WAL allows one writer at a time, so a second process waits or gets `SQLITE_BUSY`; a busy timeout and a
-fallback (for example a line appended to a plain file and imported later) need a decision, and so does
-whether a failed write ever stops a review.
+Settled: WAL allows one writer at a time, so a second process waits up to a busy timeout. A write that
+still fails (busy, disk full, damaged file) never stops a review: the row is appended to a plain spill
+file and imported later. The stage 1 design has the detail.
 
 ## Reylo: what was checked
 
@@ -173,9 +172,6 @@ The laptop part is specified in the [stage 1 design](2026-12-02-local-usage-log-
 
 ## Still open
 
-- Which id the receiver gets for a project. The shared id is committed, so for a public repository anyone
-  can match it to the repository, and a placeholder derived from it hides nothing. See "What may leave the
-  machine" in the architecture document.
 - Which project id an Actions run sends, having no local database.
 - Whether plain Claude Code sessions, which the engine does not see, are ever logged.
 - The ADRs to write: amend ADR 0020 (decisions 1, 2 and 8: opt-in, no upload, 30-day pruning), ADR 0035

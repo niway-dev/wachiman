@@ -20,7 +20,7 @@ The row is written before the model is called, so a run that dies still leaves e
 
 ```mermaid
 flowchart TD
-    A[wachiman local, loop or review on a laptop] --> B[Resolve machine, project and root]
+    A[wachiman local, loop or ask on a laptop] --> B[Resolve machine, project and root]
     B --> C[Insert run row: target, sizes, versions, state pending]
     C --> D[Insert call row, state pending]
     D --> E[Model call]
