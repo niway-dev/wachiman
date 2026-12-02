@@ -60,7 +60,7 @@ export interface UsageStore {
   beginRun(start: RunStart): string;
   /** Inserts a `pending` call of the run and returns its id. */
   beginCall(runId: string, start: CallStart): string;
-  /** Completes the call from the `CallCost` the cost line uses. A call that threw is `failed`: its cost is unknown. */
+  /** Spec, "How a run is recorded", step 3. */
   endCall(callId: string, cost: CallCost, state?: Extract<RunState, "complete" | "failed">): void;
   endRun(runId: string, end: RunEnd): void;
   close(): void;
@@ -170,7 +170,6 @@ export function openUsageStore(env: Record<string, string | undefined>, options:
     }
   }
 
-  /** The row goes to the database, or to this process's spill file, or nowhere; one warning says which. */
   function persist(spill: SpillLine) {
     let reason: unknown = openError ?? (state.spillOnly ? "the database stayed locked" : undefined);
     if (db && !state.spillOnly) {
@@ -410,7 +409,7 @@ export function openUsageStore(env: Record<string, string | undefined>, options:
   };
 }
 
-/** `WACHIMAN_USAGE_DAYS` read like `WACHIMAN_HISTORY_DAYS`; an invalid value warns and keeps 365 (spec, "Retention setting"). */
+/** Spec, "Retention setting". */
 function retentionDays(env: Record<string, string | undefined>, warn: (text: string) => void): number {
   const raw = env.WACHIMAN_USAGE_DAYS;
   if (raw === undefined || raw === "") return DEFAULT_USAGE_DAYS;

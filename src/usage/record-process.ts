@@ -1,4 +1,4 @@
-/** A process for the store tests: records one run the way an entry point does, prints a fixed review output on standard output, and exits. Arguments: a JSON object. */
+/** Run by store.test.ts as a child process, to record from a second process. */
 import { openUsageStore } from "./store.ts";
 
 const {

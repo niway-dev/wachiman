@@ -4,7 +4,6 @@ import { PROVIDER_AUTHS, type ProviderAuth } from "../providers/types.ts";
 
 export { OPERATIONS, type Operation };
 
-/** What paid for a run: the provider's auth, or `unknown` for a run imported from a history file. */
 export const CREDENTIALS = [...PROVIDER_AUTHS, "unknown"] as const;
 export type Credential = ProviderAuth | "unknown";
 
@@ -14,7 +13,7 @@ export type Command = (typeof COMMANDS)[number];
 export const TARGET_KINDS = ["branch", "commit", "range", "working-tree", "pull-request"] as const;
 export type TargetKind = (typeof TARGET_KINDS)[number];
 
-/** The state of a run and of a call, in the order a row moves through them: `pending` to `failed` to `complete`. */
+/** Spec, "Runs that never finished". */
 export const RUN_STATES = ["pending", "failed", "complete"] as const;
 export type RunState = (typeof RUN_STATES)[number];
 

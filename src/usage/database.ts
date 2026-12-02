@@ -118,7 +118,6 @@ const fileId = (path: string) => {
   }
 };
 
-/** Moves a damaged database, and the files SQLite keeps beside it, to `<path>-damaged-<date>`; returns the new name. Nothing is deleted. */
 export function renameDamaged(path: string, now: Date): string {
   const base = `${path}.damaged-${now.toISOString().slice(0, 10)}`;
   let target = base;
@@ -128,7 +127,6 @@ export function renameDamaged(path: string, now: Date): string {
   return target;
 }
 
-/** Writes one line in one write transaction: machine and project first, then the run, then the call, replacing a stored row only from a state at least as far along. */
 export function applyLine(db: Database, spill: SpillLine): void {
   db.transaction(() => {
     const machine = ensureMachine(db, spill.machine);
@@ -152,11 +150,9 @@ export function applyLine(db: Database, spill: SpillLine): void {
   }).immediate();
 }
 
-/** True when there is no stored state, or the incoming one is at least as far along. */
 const forward = (stored: string | undefined, incoming: (typeof RUN_STATES)[number]) =>
   stored === undefined || stateRank(incoming) >= RUN_STATES.indexOf(stored as (typeof RUN_STATES)[number]);
 
-/** Fails the pending runs whose process is gone or whose heartbeat is over six hours old, with their pending calls. */
 export function markStale(db: Database, now: Date, isAlive: (pid: number) => boolean): void {
   db.transaction(() => {
     for (const pending of listPendingRuns.runSync(db, { pending: PENDING })) {
@@ -174,7 +170,6 @@ export function markStale(db: Database, now: Date, isAlive: (pid: number) => boo
   }).immediate();
 }
 
-/** Deletes runs older than `days`, at most once a day; `0` keeps every run. Calls, files and finding counts go with their run. */
 export function pruneOld(db: Database, now: Date, days: number): void {
   if (days === 0) return;
   db.transaction(() => {

@@ -17,7 +17,6 @@ export function describeMachine(): Pick<MachineRow, "os" | "arch" | "cpu" | "mem
   return { os: process.platform, arch: process.arch, cpu: cpus()[0]?.model ?? null, memory_gb: Math.round(totalmem() / 2 ** 30) };
 }
 
-/** The machine row: created once, and every later caller gets that row whatever id it offers. */
 export function ensureMachine(db: Database, row: MachineRow): MachineRow {
   insertMachine.runSync(db, row);
   const stored = getMachine.runSync(db);
@@ -26,7 +25,6 @@ export function ensureMachine(db: Database, row: MachineRow): MachineRow {
 
 export interface ProjectIdentity {
   repoKey: string;
-  /** The folder of the `.wachiman.yml`, relative to the repository, with `/`; empty at the top. */
   root: string;
   name: string;
 }
@@ -41,7 +39,6 @@ export function projectIdentity(repoDir: string, configDir: string, runGit: GitR
   return { repoKey: key, root: root === "." ? "" : root, name };
 }
 
-/** The project row for a repository key and root: created if missing, and the stored row (with its upload id) comes back either way. */
 export function ensureProject(db: Database, row: ProjectRow): ProjectRow {
   insertProject.runSync(db, row);
   const stored = getProject.runSync(db, { repo_key: row.repo_key, root: row.root });

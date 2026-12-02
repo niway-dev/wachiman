@@ -22,7 +22,6 @@ const memory = () => {
 const count = (db: Database, table: string) => (db.query(`select count(*) as n from ${table}`).get() as { n: number }).n;
 const NOW = "2026-12-02T10:00:00.000Z";
 
-/** A repository with `origin` set to `url`, or none. */
 function repo(url?: string) {
   const dir = emptyRepo("wachiman-usage-id-");
   commit(dir, { "a.txt": "a" }, "first");

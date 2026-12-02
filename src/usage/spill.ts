@@ -38,7 +38,6 @@ export const spillDir = (home: string) => join(home, "usage-spill");
 
 export const spillFile = (home: string, state: ProcessState) => join(spillDir(home), `${state.pid}-${state.uuid}.jsonl`);
 
-/** One open, append and close of the whole line, in a directory kept at 0700 and a file kept at 0600. Throws when the write fails. */
 export function appendSpill(home: string, state: ProcessState, line: SpillLine): void {
   const dir = spillDir(home);
   mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -54,7 +53,6 @@ const isRow = (v: unknown, needsId = true): v is Record<string, unknown> =>
   isObject(v) && (!needsId || typeof v.id === "string") && Object.values(v).every(isScalar);
 const isState = (v: unknown) => RUN_STATES.includes(v as never);
 
-/** The line as a `SpillLine`, or undefined when it is not one. The columns of each row are checked by the database. */
 export function parseSpillLine(text: string): SpillLine | undefined {
   let parsed: unknown;
   try {
@@ -79,7 +77,6 @@ export interface ImportOptions {
   deadline?: number;
 }
 
-/** Imports the files this process may import and deletes each after its lines are in. An unreadable line goes to `rejected.jsonl`. Returns the files imported. */
 export function importSpill(db: Database, home: string, state: ProcessState, { now, isAlive, deadline }: ImportOptions): number {
   const dir = spillDir(home);
   if (!existsSync(dir)) return 0;

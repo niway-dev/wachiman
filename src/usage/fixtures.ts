@@ -1,4 +1,3 @@
-/** Rows for the usage log tests. */
 import type { CallRow, MachineRow, ProjectRow, RunRow, SpillLine } from "./rows.ts";
 
 export const NOW = "2026-12-02T10:00:00.000Z";
