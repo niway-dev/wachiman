@@ -6394,7 +6394,7 @@ export async function runProvider(
       terminalReason: `no result: ${String(error).slice(0, 120)}`,
     };
     deps.costs?.push(dead);
-    recordEnd(deps, callId, dead, "failed");
+    recordEnd(deps, callId, { ...dead, terminalReason: "no result" }, "failed");
     deps.log(costLogLine(dead, { trigger: limits.trigger }));
     throw error;
   }

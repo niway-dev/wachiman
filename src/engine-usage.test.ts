@@ -91,8 +91,9 @@ describe("runProvider with a usage recorder", () => {
     await expect(call()).rejects.toThrow("boom");
     expect(ended).toHaveLength(1);
     expect(ended[0]).toMatchObject({ id: "call-9", state: "failed" });
-    expect(ended[0].cost).toBe(costs[0]);
-    expect(ended[0].cost).toMatchObject({ costKnown: false, terminalReason: expect.stringContaining("no result: Error: boom") });
+    expect(ended[0].cost).toEqual({ ...costs[0], terminalReason: "no result" });
+    expect(costs[0].terminalReason).toContain("no result: Error: boom");
+    expect(ended[0].cost).toMatchObject({ costKnown: false });
   });
 
   test("a recorder that throws changes nothing about the call or its result", async () => {
