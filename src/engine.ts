@@ -3161,17 +3161,28 @@ async function settledOnError<T>(deps: Deps, grant: SpendGrant, run: () => Promi
 export const k9UnitsOf = (mode: ReviewMode): K9Unit[] => k9UnitsFor(mode, process.env.WACHIMAN_LENSES);
 
 /**
+ * The K9 units one batch runs: all of `units` when at least one of its files is code, none for a batch
+ * of only tests and documentation, which gets the review call alone. The estimate, the reservation
+ * in `acquire` and the calls in `reviewBatch` all ask this, so they cannot disagree.
+ */
+export function k9UnitsForBatch<U>(files: readonly { filename: string }[], units: readonly U[]): U[] {
+  return files.some((f) => fileKind(f.filename) === "code") ? [...units] : [];
+}
+
+/**
  * The estimate of reviewing `files` with this configuration: the batches `planBatches` makes,
- * priced per batch, times the calls a batch makes in the mode (the review call, and in detective
- * one more for each K9 unit).
+ * priced per batch, times the calls each makes in the mode (the review call, and in detective
+ * one more for each K9 unit, but only in a batch that has code: see `k9UnitsForBatch`).
  */
 export function estimateFor(files: ReviewFile[], config: EngineConfig, rules?: readonly PathRule[]): ReviewEstimate {
-  const batches = planBatches(files, { maxLines: config.batchLines, maxChars: config.batchChars }, rules).length;
+  const planned = planBatches(files, { maxLines: config.batchLines, maxChars: config.batchChars }, rules);
+  const units = k9UnitsOf(config.mode);
   return estimateReview(files, {
-    batches,
+    batches: planned.length,
     batchBudgetUsd: config.batchBudgetUsd,
     model: config.model,
-    callsPerBatch: 1 + k9UnitsOf(config.mode).length,
+    callsPerBatch: 1 + units.length,
+    k9Batches: planned.filter((b) => k9UnitsForBatch(b.files, units).length > 0).length,
   });
 }
 
@@ -3184,6 +3195,9 @@ const count = (n: number) => n.toLocaleString("en-US");
 
 export function estimateTerms(e: ReviewEstimate): string {
   if (e.callsPerBatch === undefined) return `${count(e.batches)} batches × ${usd2(e.perBatchUsd)} a batch`;
+  const k9 = `${e.callsPerBatch} calls (the review and ${e.callsPerBatch - 1} K9 units)`;
+  if (e.k9Batches !== undefined)
+    return `${count(e.batches)} batches: ${count(e.k9Batches)} × ${k9} + ${count(e.batches - e.k9Batches)} × 1 call (no code, no K9 units) × ${usd2(e.perBatchUsd)} a call`;
   return `${count(e.batches)} batches × ${e.callsPerBatch} calls a batch (the review and ${e.callsPerBatch - 1} K9 units) × ${usd2(e.perBatchUsd)} a call`;
 }
 
@@ -3781,7 +3795,6 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
   const batchBudget = options.batchBudgetUsd;
   // A batch starts only with room for about one turn of the model; a retry only needs a call's minimum.
   const startFloor = batchStartFloor(options.model, batchBudget, MIN_BATCH_USD);
-  const launchCalls = 1 + k9Units.length;
   const batches = planBatches(
     kept,
     {
@@ -3791,6 +3804,8 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
     },
     input.pathRules,
   );
+  // The calls a batch makes at launch: the review call, and in a batch with code the K9 units beside it.
+  const launchCallsOf = (id: number) => 1 + k9UnitsForBatch(batches[id].files, k9Units).length;
   // The files this run reviews whole because the previous review did not reach them.
   const keptNames = new Set(kept.map((f) => f.filename));
   const carriedHere = (input.since?.carried ?? []).filter((f) => keptNames.has(f));
@@ -3853,6 +3868,8 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
   // still gave usable output is not a finished review, so PR Confidence cannot grade it.
   let anyLimit = false;
   let k9Dropped = 0;
+  // Whether any batch that started ran K9 units: a run whose batches held no code says nothing of the mode in its footer.
+  let k9Ran = false;
   // The first call the provider refused because the reviewer's account cannot make it (no credit,
   // bad key, rate limit that outlasted its retry): every later call would fail the same way.
   let rejection: { kind: Exclude<ProviderErrorClass, "other">; text: string } | undefined;
@@ -3907,7 +3924,7 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
   ): Promise<{ usd: number; runLimited: boolean } | { why: "rejected" | "budget" | "failed" }> => {
     // A first call of a batch runs beside its K9 units (detective), each capped like the review call,
     // so the batch reserves room for all of them and each gets an equal share. A retry is one call.
-    const calls = launching ? launchCalls : 1;
+    const calls = launching ? launchCallsOf(id) : 1;
     for (;;) {
       if (fatal) return { why: "failed" };
       if (rejection) return { why: "rejected" };
@@ -3940,6 +3957,7 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
       k9Dropped: 0,
       rejections: [],
     };
+    if (k9UnitsForBatch(batch.files, k9Units).length > 0) k9Ran = true;
     core.log(
       `batch ${i + 1}/${batches.length}: started (${inFlight} of ${BATCH_CONCURRENCY} running, $${firstBudget.toFixed(2)} reserved)`,
     );
@@ -3960,6 +3978,18 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
     noteRejection(first.rejection);
     if (first.rejection) out.rejections.push(first.rejection);
     if (first.output) out.parts.push({ label, output: first.output });
+    else if (first.k9.findings.length > 0) {
+      // The review call gave nothing, but the K9 units were paid for. Their findings are posted; the files
+      // are not marked reviewed on their word (`files_reviewed` stays empty), so the retry below, and the
+      // footer's list of files not reached, still cover the batch.
+      core.log(
+        `batch ${i + 1}/${batches.length}: the review call failed or gave no output; ${first.k9.findings.length} K9 finding(s) kept, and the batch's files stay unreviewed.`,
+      );
+      out.parts.push({
+        label: `${label}, K9 units`,
+        output: { files_reviewed: [], files_skipped: [], findings: first.k9.findings, contracts: [], thread_replies: [], summary: "" },
+      });
+    }
     if (first.budget) out.budgetError = true;
     if (first.stopped) out.stopped = first.stopped;
     if (first.budget || first.stopped) out.anyLimit = true;
@@ -4283,7 +4313,7 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
       effort: options.effort,
       profile: options.profile,
       mode,
-      ...(k9Units.length > 0 ? { k9Units: k9Units.map((u) => u.id) } : {}),
+      ...(k9Ran ? { k9Units: k9Units.map((u) => u.id) } : {}),
       ...(k9Dropped > 0 ? { k9Dropped } : {}),
     },
     coverage: {
@@ -5864,6 +5894,31 @@ Pick the category by what the comment does. A comment that fits none of them is 
 /** How `COMMENT_PARAGRAPH` tells the model to title a comment finding. */
 const COMMENT_FINDING_TITLE = /^Comment \((tautology|stale|excuse|decision record)\):/i;
 
+/** Marks a file of the list that the previous review did not reach: it comes with its whole diff. */
+const NOT_REACHED_MARK = " (not reached by the previous review: whole diff)";
+
+/**
+ * What a review covers, in the words every prompt of a batch uses: the whole pull request, or only
+ * what changed since the last reviewed commit, plus the files that review did not reach. The review
+ * call and the K9 units both say it, so a re-review reads the same to both.
+ */
+function scopeOf(ctx: ReviewContext) {
+  const carried = new Set(ctx.carried ?? []);
+  const sinceScope = ctx.since
+    ? ctx.rebased
+      ? `only the files whose changed lines differ from what was reviewed at commit ${ctx.since}, the last reviewed one (the branch was rebased since; a file's diff below is still its whole diff against the base)`
+      : `only the changes since commit ${ctx.since}, the last reviewed one`
+    : "the whole pull request";
+  // A resumed review: the previous one stopped before these files, so they were never reviewed.
+  // They come with their whole diff against the base, changed since or not.
+  const unreached = `${carried.size} file(s) the previous review, at commit ${ctx.since}, did not reach: those files are marked in the lists below and are reviewed whole, because nothing of them was reviewed before, with their whole diff against the base`;
+  return ctx.since && carried.size > 0
+    ? (ctx.changedSince ?? 0) > 0
+      ? `${sinceScope}, and ${unreached}`
+      : `only ${unreached}`
+    : sinceScope;
+}
+
 /** The prompt for one batch: its framing, the rules, the repository's instructions and its diff last. */
 export function buildBatchPrompt(
   ctx: ReviewContext,
@@ -5880,19 +5935,10 @@ export function buildBatchPrompt(
     .map((f) => {
       const rule = matchPathRule(f.filename, ctx.pathRules, f.previous_filename);
       const ruleNote = rule ? ` — ${neutralise(`path rule ${rule.severity} (${rule.match}): ${rule.reason}`)}` : "";
-      return `- ${f.filename} +${f.additions} −${f.deletions}${carried.has(f.filename) ? " (not reached by the previous review: whole diff)" : ""}${ruleNote}`;
+      return `- ${f.filename} +${f.additions} −${f.deletions}${carried.has(f.filename) ? NOT_REACHED_MARK : ""}${ruleNote}`;
     })
     .join("\n");
-  const sinceScope = ctx.since
-    ? ctx.rebased
-      ? `only the files whose changed lines differ from what was reviewed at commit ${ctx.since}, the last reviewed one (the branch was rebased since; a file's diff below is still its whole diff against the base)`
-      : `only the changes since commit ${ctx.since}, the last reviewed one`
-    : "the whole pull request";
-  // A resumed review: the previous one stopped before these files, so they were never reviewed.
-  // They come with their whole diff against the base, changed since or not.
-  const unreached = `${carried.size} file(s) the previous review, at commit ${ctx.since}, did not reach: those files are marked in the lists below and are reviewed whole, because nothing of them was reviewed before, with their whole diff against the base`;
-  const scope =
-    ctx.since && carried.size > 0 ? ((ctx.changedSince ?? 0) > 0 ? `${sinceScope}, and ${unreached}` : `only ${unreached}`) : sinceScope;
+  const scope = scopeOf(ctx);
   const rewrittenHint = ctx.rewrittenAssertions ? renderRewrittenAssertionHint(files) : "";
   const rewrittenParagraph = ctx.rewrittenAssertions ? `\n\n${REWRITTEN_ASSERTION_RULE}${rewrittenHint ? `\n\n${rewrittenHint}` : ""}` : "";
   return `You are reviewing ${ctx.describe}, checked out at its head commit ${ctx.headSha}.
@@ -6111,7 +6157,8 @@ async function reviewBatch(
     const label = `batch ${part.index}/${part.total}${part.retry ? " retry" : ""}`;
     // Detective's K9 units start before the review call so that all of them run side by side. A
     // retry covers only the files the first pass left unread, which is the review call's job.
-    const units = part.retry ? [] : (ctx.k9Units ?? []).filter((unit) => !carried?.settled.has(unit.id));
+    const units = part.retry ? [] : k9UnitsForBatch(files, ctx.k9Units ?? []).filter((unit) => !carried?.settled.has(unit.id));
+    const carriedFiles = new Set(ctx.carried ?? []);
     const k9Diff = units.length > 0 ? annotateDiff(files) : "";
     const k9Calls = units.map((unit) =>
       attempt(
@@ -6126,7 +6173,11 @@ async function reviewBatch(
               headSha: ctx.headSha,
               dir,
               everyFile: ctx.everyFile,
-              fileList: files.map((f) => `- ${f.filename} +${f.additions} −${f.deletions}`).join("\n"),
+              fileList: files
+                .map((f) => `- ${f.filename} +${f.additions} −${f.deletions}${carriedFiles.has(f.filename) ? NOT_REACHED_MARK : ""}`)
+                .join("\n"),
+              // Only a re-review says its scope: a first review's prompt is what it was before.
+              ...(ctx.since ? { scope: scopeOf(ctx) } : {}),
               rules: RULES,
               instructions: ctx.instructions,
               evidence: evidence ? `${EVIDENCE_PARAGRAPH}\n${evidence}` : "",
@@ -6182,8 +6233,9 @@ async function reviewBatch(
         deps.warn,
         ctx.commentsPointToDocs === true,
       );
-    // The K9 findings join the review call's: unlabelled, and only when that call gave an output, so
-    // a batch never counts as reviewed on a K9 unit's word. The merge de-duplicates them with its own.
+    // The K9 findings join the review call's: unlabelled. They never add to `files_reviewed`, so a batch
+    // never counts as reviewed on a K9 unit's word. The merge de-duplicates them with its own. When this
+    // call gave no output they travel on `k9` alone, and `runBatch` keeps them without marking any file reviewed.
     const output = checked && k9.findings.length > 0 ? { ...checked, findings: [...checked.findings, ...k9.findings] } : checked;
     const stopped = result.terminalReason === "turns" || result.terminalReason === "timeout" ? result.terminalReason : undefined;
     if (stopped === "turns")

@@ -119,9 +119,11 @@ export function buildK9Prompt(o: {
   evidence: string;
   diff: string;
   unit: K9Unit;
+  /** What the review covers, when it is not the whole pull request (a re-review): the same words as the review call's prompt. Absent: the prompt says nothing of scope. */
+  scope?: string;
 }): string {
   return `You are reviewing ${o.describe}, checked out at its head commit ${o.headSha}.
-The pull request's title, body and author are in ${o.dir}/pr.json.
+The pull request's title, body and author are in ${o.dir}/pr.json.${o.scope ? `\nThe review covers ${o.scope}.` : ""}
 
 Every file the review covers, for orientation:
 ${o.everyFile}

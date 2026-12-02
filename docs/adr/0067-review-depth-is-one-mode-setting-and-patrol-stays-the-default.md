@@ -11,6 +11,12 @@
   (ADR 0049). ADR 0064 decision 4 (this repository turns a flag on first) is left to the owner: this
   change does not turn detective on in this repository's `.wachiman.yml`.
 - **Date:** 2026-12-02
+- **Amended 2026-12-02:**
+  - K9 units run only on batches that contain at least one code file.
+  - When a batch's review call fails, the K9 findings already paid for are still posted, and the
+    batch's files are carried to the next review.
+  - Budgets are unchanged per mode; the suggestion of 12 and 24 for detective is withdrawn.
+  - A running review is not cancelled by a push; GitHub keeps one pending run.
 
 ## Context
 
@@ -30,7 +36,8 @@ not. Making the deeper review the default would raise every consumer's bill with
 4. `mode` is read like `model` and `effort`: the one-review command, then the workflow input or
    `WACHIMAN_MODE`, then `.wachiman.yml` at the base commit, then `patrol`. An unknown value falls
    back to `patrol` with a warning.
-5. The cost estimate counts every call the mode makes, so the budget gate applies unchanged.
+5. The cost estimate counts every call the mode makes (K9 calls only for batches that will run
+   them), so the budget gate applies unchanged. Budgets are the same in both modes.
 6. The comment footer names the mode.
 7. Product names are police names (patrol, detective, K9 unit, judge; squad reserved). Research code
    names do not appear in the product.
@@ -50,8 +57,9 @@ not. Making the deeper review the default would raise every consumer's bill with
 ## Consequences
 
 - Detective reviews of large pull requests hit the default `budget_usd` more often and are skipped
-  with a priced comment until approved or the budget is raised. The configuration page gives
-  suggested budgets per mode.
+  with a priced comment until approved. The skip comment offers an approval command that keeps the
+  mode. The worst case is the same as patrol's: `budget_usd` per review, `auto_budget_usd` per pull
+  request.
 - A new defect shape joins detective by changing the K9 list, which changes detective's cost and
   findings for every repository that chose it. Each such change gets a changelog line and a
   measurement in the research note.

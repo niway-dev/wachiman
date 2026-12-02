@@ -98,7 +98,7 @@ engine through the environment variable in the third column; those variables are
 | `bun_version` | string | `oven-sh/setup-bun` | `1.3.4` | The Bun version the engine runs on. Not an engine setting. CI in this repository pins Bun separately. |
 | `skip_branch_prefixes` | string | the automatic job's first gate step | `release-please--` | Comma-separated head-branch prefixes whose pull requests the automatic job does not review. Spaces are removed; empty entries are ignored, so an empty value skips nothing. It has no effect on the on-demand job. |
 | `review_on_push` | boolean | the automatic job's `if:` condition | `true` | Review each push (`synchronize`) to an open pull request, only the commits new since the last complete review ([ADR 0011](adr/0011-review-every-push-incrementally.md)). **New in v1.4.0.** It needs `synchronize` in the caller's `pull_request` types (the templates have it); the workflow cannot add a trigger. Each push can spend up to `budget_usd`. Set `false` to review only on open, ready for review and `/wachiman review`. It has no effect on the on-demand job or the thread-reply job. From v1.5.0 each push also counts against `auto_budget_usd`. See [reviews.md](reviews.md#reviews-on-push). |
-| `push_debounce_seconds` | number | the wait step of the `review` job | `180` | Seconds a push (`synchronize`) sleeps before any model call. A newer push cancels this run through the job's concurrency group, so a burst of pushes whose gaps are shorter than the wait pays only for the last one. Cancellation prevents spend only while the earlier run is still waiting: a push that arrives after the sleep ended can cancel a run that already spent. `opened`, `ready_for_review`, the thread-reply job and the on-demand job never wait. `0` disables the wait. The wait counts toward the job's 30 minute limit and uses runner minutes. See [reviews.md](reviews.md#reviews-on-push). |
+| `push_debounce_seconds` | number | the wait step of the `review` job | `180` | Seconds a push (`synchronize`) sleeps before any model call. A newer push does not cancel a running review, because its calls are already paid: GitHub keeps one pending run, which reviews what changed since the last reviewed commit. When the sleep ends, a run whose head was overtaken by a newer push stops before any model call, so a burst of pushes is reviewed once. `opened`, `ready_for_review`, the thread-reply job and the on-demand job never wait. `0` disables the wait. The wait counts toward the job's 30 minute limit and uses runner minutes. See [reviews.md](reviews.md#reviews-on-push). |
 
 The copy-the-files template ([setup-copy.md](setup-copy.md)) has no inputs: its `review` job has the same wait step, driven by the workflow-level variable `WACHIMAN_PUSH_DEBOUNCE_SECONDS` (default `180`, `0` disables). The engine does not read it.
 
@@ -162,13 +162,13 @@ differ. The old name `review-platform.yml` still works: the generator writes it 
 | Skips | A head branch starting with a `skip_branch_prefixes` entry. The job still starts and fails first if `operator` is invalid. | A fork pull request (by its `if:`). It has no draft, Dependabot or branch-prefix gate: a head that was never reviewed has nothing to answer, and the engine exits. | A fork pull request: the job stops with an error before reading the head. It has no draft, Dependabot or branch-prefix gate. |
 | Checks `operator` | Only that it is set | That it is set, the login match above, and again in the engine | That it is set, and the login match above |
 | Time limit | 30 minutes | 30 minutes | 30 minutes |
-| Concurrency | One group per pull request; a new run cancels the earlier run of this job | One group per pull request, **never cancelling**: a reply must not cancel the review of a push. GitHub keeps one pending run per group, and a run answers every pending thread, so a dropped pending run loses nothing | One group per pull request; a new run cancels the earlier run of this job |
+| Concurrency | One group per pull request, **never cancelling** a running review: GitHub keeps one pending run, which reviews what changed since the last reviewed commit | One group per pull request, **never cancelling**: a reply must not cancel the review of a push. GitHub keeps one pending run per group, and a run answers every pending thread, so a dropped pending run loses nothing | One group per pull request; a new run cancels the earlier run of this job |
 
 The three jobs use separate concurrency groups. A comment-started run does not cancel an automatic
 review, and an automatic review does not cancel a comment-started run, so both can run at once on
-the same pull request, each with its own budgets. A cancelled run posts nothing further, but calls
-it had already made may have spent money; that spend is in no footer, so `auto_budget_usd` does not
-count it.
+the same pull request, each with its own budgets. A cancelled run (an on-demand run replaced by a newer comment, or one ended by hand) posts nothing
+further, but calls it had already made may have spent money; that spend is in no footer, so
+`auto_budget_usd` does not count it.
 
 The `threads` job exists only if the caller listens to `pull_request_review_comment: created`. The
 templates do; a caller written earlier must add it ([upgrading.md](upgrading.md)).
@@ -292,8 +292,8 @@ read your own figures in the review footer.
 **Where the mode is set, highest first:**
 
 1. A comment on one pull request: `/wachiman detective`, which is short for
-   `/wachiman review --mode detective`. It asks for one detective review of that pull request and
-   changes no file. It also takes the two approval flags, `--budget N --head <sha>`.
+   `/wachiman review --mode detective`. It runs a full detective review of the current head, within the
+   configured budgets, and changes no file. It also takes the two approval flags, `--budget N --head <sha>`.
 2. The workflow input `mode` (or the variable `WACHIMAN_MODE`). Empty counts as not set.
 3. `mode` in [`.wachiman.yml`](#the-settings-file-wachimanyml) at the pull request's base commit,
    read the same way as `model` and `effort`.
@@ -323,36 +323,40 @@ jobs:
     with:
       operator: your-github-login
       mode: detective
-      budget_usd: 12
-      auto_budget_usd: 24
     secrets:
       ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
 ```
 
 That makes **every automatic review in that repository a detective review**, on open and on every
-push, and the bill is about four times higher. To try detective on one pull request without
-changing anything, comment `/wachiman detective` on it: that one review is detective and the
-next push is a patrol again.
+push, and the bill is about four times higher. On a later push the K9 units run again, but only on
+the new part: every call reads what changed since the last reviewed commit. To try detective on one
+pull request without changing anything, comment `/wachiman detective` on it: that one review is
+detective and the next push is a patrol again.
 
-**Budgets.** The defaults are sized for patrol (`budget_usd` 3, `auto_budget_usd` 6,
-`batch_budget_usd` 0.75). A detective review needs about four times the room, so raise the two
-totals with it:
+**Budgets.** The budgets are the same in both modes, and the mode does not change them:
+`batch_budget_usd` (0.75) caps each call, `budget_usd` (3) caps one review and `auto_budget_usd` (6)
+caps all automatic reviews on one pull request, after which automatic reviews pause until a person
+approves. K9 calls count against all three. Detective is about four times the cost of a patrol
+batch with code, so a large pull request may not fit and is skipped with a priced comment. What a
+detective review bills, what it measured and its worst cases are in
+[costs.md](costs.md#detective-reviews).
 
-| Setting | Patrol (default) | Detective (suggested) |
-| --- | --- | --- |
-| `budget_usd` | 3 | 12 |
-| `auto_budget_usd` | 6 | 24 |
-| `batch_budget_usd` | 0.75 | 0.75 (it caps each call, so it does not need to grow) |
+- K9 units run only on batches that contain at least one code file. A batch of only documentation
+  and tests runs the review call alone. K9 units do not run on replies to review threads.
 
 - The cost estimate behind the [room gate](costs.md#the-room-gate) counts every call, so a large
   detective review is skipped when the estimate is above what the run may spend. The skip comment
-  names the price. Approve it for that one head with `/wachiman review --budget N --head <sha>`, or
-  `/wachiman detective --budget N --head <sha>` to approve and ask for detective at once. When the
+  names the price. Approve it for that one head with `/wachiman detective --budget N --head <sha>`,
+  which keeps the mode. `/wachiman review --budget N --head <sha>` approves the head but, with no
+  mode named, reads the input or the file again. When the
   mode came from the comment, the approving command must name it too (`/wachiman detective ...` or
   `--mode patrol`), because `review` alone would read the input or the file again and could pick a
   different mode, and so a different price, than the one approved.
-- Each K9 call is capped by `batch_budget_usd`, like the review call. A K9 call that fails is
-  dropped and the review call's findings stay, so a bad K9 unit costs you coverage, not the review.
+- Each K9 call is capped by `batch_budget_usd`, like the review call. A K9 unit that fails or is cut
+  at its cap is dropped and its cost still counts, so a bad K9 unit costs you coverage, not the
+  review. When the review call itself fails, returns nothing or is cut at its cap, the K9 findings
+  already paid for are still posted, and the batch's files are carried to the next review for the
+  patrol pass they missed.
 - When `verify` is on, the verifier (the judge) also checks the K9 findings before they are posted.
 - The footer of a detective review names the mode: `Mode: detective (patrol + 3 K9 units)`. A patrol
   review's footer is unchanged. When a K9 call was dropped, the footer says so: `Mode: detective (patrol + 3 K9 units, 1 K9 call dropped)`.
@@ -569,7 +573,7 @@ model writes, and the footer is read only at the very end of the body.
 - `/wachiman review` and `/wachiman <question>` are not limited and not counted. A rebase or merge with
   no change in the pull request's lines is still posted at the ceiling: it costs nothing and moves
   the marker.
-- **What is not counted.** A run cancelled by a newer push posts nothing, so its spend is in no
+- **What is not counted.** A run that is cancelled, or that posts nothing, leaves its spend in no
   footer. A thread-reply run whose replies were all dropped (its citations did not check out, or a
   push landed meanwhile) leaves its cost in the job log only. Footers show cents, so a very small
   cost rounds down. The ceiling is a guard rail on the engine's own accounting, not an invoice

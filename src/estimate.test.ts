@@ -75,6 +75,38 @@ describe("the estimate in detective mode", () => {
     const detective = estimateFor(files, loadConfig({ ...env, WACHIMAN_MODE: "detective" }));
     expect(estimateTerms(detective)).toBe("3 batches × 4 calls a batch (the review and 3 K9 units) × $0.32 a call");
   });
+
+  describe("K9 units run only in a batch with code", () => {
+    const detectiveConfig = loadConfig({ ...env, WACHIMAN_MODE: "detective" });
+    const patrolConfig = loadConfig(env);
+
+    test("a change of only docs and tests costs what patrol costs: one call a batch", () => {
+      const quiet = [file("docs/guide.md", 600), file("src/a.test.ts", 600)];
+      const detective = estimateFor(quiet, detectiveConfig);
+      const patrol = estimateFor(quiet, patrolConfig);
+      expect(detective.batches).toBe(patrol.batches);
+      expect("callsPerBatch" in detective).toBe(false);
+      expect(detective.usd).toBe(patrol.usd);
+      expect(estimateTerms(detective)).toBe(estimateTerms(patrol));
+    });
+
+    test("a code batch and a docs batch count 4 + 1 calls, and the comment says so", () => {
+      const mixed = [file("src/a.ts", 600), file("docs/guide.md", 600)];
+      const detective = estimateFor(mixed, detectiveConfig);
+      const patrol = estimateFor(mixed, patrolConfig);
+      expect(detective.batches).toBe(2);
+      expect(detective.callsPerBatch).toBe(4);
+      expect(detective.k9Batches).toBe(1);
+      expect(detective.usd).toBeCloseTo(patrol.perBatchUsd * (4 + 1), 10);
+      expect(estimateTerms(detective)).toBe(
+        "2 batches: 1 × 4 calls (the review and 3 K9 units) + 1 × 1 call (no code, no K9 units) × $0.32 a call",
+      );
+    });
+
+    test("when every batch has code the estimate is unchanged", () => {
+      expect("k9Batches" in estimateFor(files, detectiveConfig)).toBe(false);
+    });
+  });
 });
 
 describe("batchRoom: what the batches get once the reserves are taken (AC4)", () => {

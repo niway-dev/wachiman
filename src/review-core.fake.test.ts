@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { UsageError, loadConfig } from "./config";
 import { armFor } from "./priority";
 import { providerLine } from "./sinks/common";
@@ -615,20 +615,165 @@ describe("review modes", () => {
     expect(providerLine(whole)).toContain("Mode: detective (patrol + 3 K9 units) ");
   });
 
-  test("a failing review call still pays for the K9 units and the batch is retried by the review call alone", async () => {
-    const provider = byKind(
-      () => {
-        throw new Error("the review call crashed");
-      },
-      () => ({ costUsd: 0.1, structuredOutput: out({ files_reviewed: ["src/a.ts"], findings: [finding("k9 only")] }) }),
-      6,
-    );
-    const result = await reviewChange(branchInput(), detective(), coreDeps(provider).deps);
-    // 3 K9 units and the review call, then a retry: one call and no K9 units.
-    expect(provider.requests.filter(isK9)).toHaveLength(3);
-    expect(provider.requests).toHaveLength(5);
-    expect(result.findings).toEqual([]);
-    expect(result.execution.costUsdEstimate).toBeGreaterThanOrEqual(0.3);
+  /** A change of exactly these files (their size in changed lines is `lines`), with each one on disk at the head. */
+  const inputOf = (paths: string[], over: Partial<ReviewInput> = {}, lines = 2) => {
+    const input = branchInput(over);
+    for (const path of paths) {
+      mkdirSync(dirname(join(input.headDir, path)), { recursive: true });
+      writeFileSync(join(input.headDir, path), "one\ntwo\nthree\n");
+    }
+    input.files = paths.map((filename) => ({ filename, additions: lines, deletions: 0, patch: "@@ -1,1 +1,3 @@\n one\n+two\n+three" }));
+    return input;
+  };
+  /** Answers a review call for exactly the files its prompt lists. */
+  const reviewsItsFiles = (r: ProviderRequest) => ({
+    costUsd: 0.2,
+    structuredOutput: out({ files_reviewed: partFiles(r.prompt), summary: "ok" }),
+  });
+
+  describe("a batch without code", () => {
+    test("a detective review of only docs and tests makes one call and builds no K9 prompt", async () => {
+      const provider = byKind(reviewsItsFiles, () => ({}), 4);
+      const result = await reviewChange(inputOf(["docs/guide.md", "src/a.test.ts"]), detective(), coreDeps(provider).deps);
+      expect(provider.requests).toHaveLength(1);
+      expect(provider.requests.some(isK9)).toBe(false);
+      expect(result.execution.calls).toBe(1);
+      expect(result.coverage.partial).toBe(false);
+      // No K9 unit ran, so the footer names no mode, as in patrol.
+      expect(result.provider.k9Units).toBeUndefined();
+      expect(providerLine(result)).not.toContain("Mode:");
+    });
+
+    test("a code batch and a docs batch make 4 + 1 calls, and the docs batch reserves one call, not four", async () => {
+      const provider = byKind(reviewsItsFiles, () => ({ costUsd: 0.1 }), 8);
+      // Room for exactly 5 full caps: 4 for the code batch, 1 for the docs batch.
+      const result = await reviewChange(
+        inputOf(["src/a.ts", "docs/guide.md"], {}, 600),
+        options({ mode: "detective", totalBudgetUsd: 3.75, batchBudgetUsd: 0.75, batchLines: 1000 }),
+        coreDeps(provider).deps,
+      );
+      expect(result.batches).toHaveLength(2);
+      expect(provider.requests).toHaveLength(5);
+      expect(provider.requests.filter(isK9)).toHaveLength(3);
+      for (const r of provider.requests.filter(isK9)) expect(r.prompt).toContain("src/a.ts");
+      expect(provider.requests.map((r) => r.maxBudgetUsd)).toEqual([0.75, 0.75, 0.75, 0.75, 0.75]);
+      expect(result.provider.k9Units).toEqual(["between", "outside", "twice"]);
+    });
+  });
+
+  describe("a failing review call keeps the K9 findings", () => {
+    const topics = { between: "security", outside: "perf", twice: "cleanup" } as const;
+    const unitOf = (r: ProviderRequest) =>
+      r.prompt.includes("between two steps") ? "between" : r.prompt.includes("The outside answer") ? "outside" : "twice";
+    const k9Answer = (r: ProviderRequest) => ({
+      costUsd: 0.1,
+      structuredOutput: out({
+        // A K9 unit lists files it read; that never counts as the batch reviewed.
+        files_reviewed: ["src/a.ts"],
+        findings: [{ ...finding(`k9 ${unitOf(r)} found this`, 3), topic: topics[unitOf(r)] }],
+      }),
+    });
+    const k9Titles = (titles: string[]) => titles.filter((t) => t.startsWith("k9 ")).sort();
+    const allThree = ["k9 between found this", "k9 outside found this", "k9 twice found this"];
+
+    test.each([
+      [
+        "throws",
+        () => {
+          throw new Error("the review call crashed");
+        },
+      ],
+      ["returns no output", () => ({ costUsd: 0.05, structuredOutput: undefined })],
+    ] as const)("when the review call %s, the K9 findings are posted and the files stay unreviewed", async (_name, failing) => {
+      // The retry of the review call fails the same way: only the K9 units ever gave an answer.
+      const provider = byKind(failing, k9Answer, 6);
+      const { deps, warnings } = coreDeps(provider);
+      const result = await reviewChange(branchInput(), detective(), deps);
+      // 3 K9 units and the review call, then the gap retry: one call and no K9 unit.
+      expect(provider.requests).toHaveLength(5);
+      expect(provider.requests.filter(isK9)).toHaveLength(3);
+      expect(provider.requests.filter((r) => isK9(r) && r.prompt.includes("src/a.ts"))).toHaveLength(3);
+      expect(k9Titles(result.findings.map((f) => f.title))).toEqual(allThree);
+      expect(result.coverage.reviewed).toEqual([]);
+      expect(result.coverage.partial).toBe(true);
+      expect(result.execution.stop).toBe("complete");
+      // The K9 calls that answered are not dropped.
+      expect(result.provider.k9Dropped).toBeUndefined();
+      expect(warnings.some((w) => w.includes("K9 unit"))).toBe(false);
+    });
+
+    test("the log says the review call failed and the K9 findings were kept", async () => {
+      const provider = byKind(() => ({ structuredOutput: undefined }), k9Answer, 6);
+      const logs: string[] = [];
+      const { deps } = coreDeps(provider);
+      const logging = new Proxy(deps, { get: (t, prop) => (prop === "log" ? (l: string) => void logs.push(l) : Reflect.get(t, prop)) });
+      await reviewChange(branchInput(), detective(), logging);
+      expect(logs.some((l) => /review call failed or gave no output; 3 K9 finding\(s\) kept/.test(l))).toBe(true);
+    });
+
+    test("when the gap retry succeeds, its findings and the kept K9 findings both appear, and no K9 call repeats", async () => {
+      let reviews = 0;
+      const provider = byKind(
+        (r) => {
+          if (++reviews === 1) throw new Error("the review call crashed");
+          return {
+            costUsd: 0.2,
+            structuredOutput: out({ files_reviewed: partFiles(r.prompt), findings: [finding("retry found this", 1)] }),
+          };
+        },
+        k9Answer,
+        6,
+      );
+      const result = await reviewChange(branchInput(), detective(), coreDeps(provider).deps);
+      expect(provider.requests).toHaveLength(5);
+      expect(provider.requests.filter(isK9)).toHaveLength(3);
+      const titles = result.findings.map((f) => f.title);
+      expect(titles).toContain("retry found this");
+      expect(k9Titles(titles)).toEqual(allThree);
+      expect(result.coverage.reviewed).toEqual(["src/a.ts"]);
+      expect(result.coverage.partial).toBe(false);
+      expect(result.batches[0].status).toBe("reviewed after a retry");
+    });
+  });
+
+  describe("K9 prompts state the scope", () => {
+    const k9Prompts = (provider: FakeProvider) => provider.requests.filter(isK9).map((r) => r.prompt);
+    const answer = () => ({ costUsd: 0.1, structuredOutput: out({ files_reviewed: ["src/a.ts"] }) });
+
+    test("a re-review says what it covers, in the review call's words", async () => {
+      const provider = byKind(reviewAnswer, answer, 4);
+      await reviewChange(branchInput({ since: { sha: "abc1234", rebased: false } }), detective(), coreDeps(provider).deps);
+      const review = provider.requests.find((r) => !isK9(r))!.prompt;
+      expect(review).toContain("The review covers only the changes since commit abc1234, the last reviewed one");
+      for (const prompt of k9Prompts(provider)) {
+        expect(prompt).toContain("The review covers only the changes since commit abc1234, the last reviewed one.");
+      }
+      expect(k9Prompts(provider)).toHaveLength(3);
+    });
+
+    test("a rebased re-review and the files the previous review did not reach are worded as the review call words them", async () => {
+      const provider = byKind(reviewAnswer, answer, 4);
+      const since = { sha: "abc1234", rebased: true, carried: ["src/a.ts"] };
+      await reviewChange(branchInput({ since }), detective(), coreDeps(provider).deps);
+      const review = provider.requests.find((r) => !isK9(r))!.prompt;
+      const scope = review.match(/The review covers (.*?)\.\nIt is split/s)![1];
+      expect(scope).toContain("1 file(s) the previous review, at commit abc1234, did not reach");
+      for (const prompt of k9Prompts(provider)) {
+        expect(prompt).toContain(`The review covers ${scope}.`);
+        expect(prompt).toContain("- src/a.ts +2 −0 (not reached by the previous review: whole diff)");
+      }
+    });
+
+    test("a first review's K9 prompt carries no scope sentence", async () => {
+      const provider = byKind(reviewAnswer, answer, 4);
+      await reviewChange(branchInput(), detective(), coreDeps(provider).deps);
+      expect(k9Prompts(provider)).toHaveLength(3);
+      for (const prompt of k9Prompts(provider)) {
+        expect(prompt).not.toContain("The review covers");
+        expect(prompt).not.toContain("not reached by the previous review");
+        expect(prompt).toContain("pr.json.\n\nEvery file the review covers, for orientation:");
+      }
+    });
   });
 
   describe("a rate-limited review call", () => {

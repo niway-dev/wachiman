@@ -23,7 +23,7 @@ spent on calls that finished before it.
    | Green, but the later steps are skipped | The branch matched `skip_branch_prefixes`. See the same section. |
    | Red | A step failed. Open it and match its last line against the sections below. |
    | Green, but nothing on the pull request | The engine decided there was nothing to do, or the comment was not a command. See [My command did nothing](#my-command-did-nothing). |
-   | Cancelled | A newer run replaced it, or it hit the 30-minute limit. See [Cancelled and timed-out runs](#cancelled-and-timed-out-runs). |
+   | Cancelled | A newer on-demand run replaced it, or it hit the 30-minute limit. See [Cancelled and timed-out runs](#cancelled-and-timed-out-runs). |
 
 3. **Find the engine version.** The step "Record the engine version" writes
    `Engine niway-dev/wachiman@<sha>, run from engine/ ...` into the job summary. That is the exact
@@ -555,7 +555,8 @@ available from the command line only; see [providers/codex.md](providers/codex.m
   `/wachiman review <paths>` or lower the batch size.
 - A second `/wachiman review` on the same pull request cancels the first run that is still in progress
   (concurrency is per pull request and per job, with `cancel-in-progress`). The automatic review has
-  its own group, so a comment during it does not cancel it, and both run.
+  its own group, so a comment during it does not cancel it, and both run. A push does not cancel a
+  running automatic review either: GitHub keeps one pending run for the new commits.
 
 ## Asking for help
 

@@ -119,10 +119,11 @@ env:
   # The login allowed to command the tool (EDIT THIS). The `on-demand` job `if:` checks the same
   # login, and the CLI checks it again against the comment's author.
   WACHIMAN_OPERATOR: your-github-login
-  # Seconds a push (`synchronize`) waits before any model call. A newer push cancels this run
-  # while it sleeps (the `review` job's concurrency group), so it spends nothing. Only pushes
-  # wait; `opened` and `ready_for_review` start at once. `0` disables the wait. The wait counts
-  # toward the job's 30 minute limit.
+  # Seconds a push (`synchronize`) waits before any model call. A run that a newer push overtakes
+  # during the wait stops before spending, and the queued run (the `review` job's concurrency group)
+  # reviews the newest head, so a burst of pushes is reviewed once. A run that has started its model
+  # calls is never cancelled. Only pushes wait; `opened` and `ready_for_review` start at once. `0`
+  # disables the wait. The wait counts toward the job's 30 minute limit.
   WACHIMAN_PUSH_DEBOUNCE_SECONDS: 180
   # Trial. PR Confidence: after a full review of a pull request, one more small model call grades
   # whether the diff does what the title and body say, and writes it into the pull request
@@ -147,7 +148,9 @@ jobs:
     timeout-minutes: 30 # batches run one after another
     concurrency:
       group: wachiman-review-${{ github.event.pull_request.number }}
-      cancel-in-progress: true
+      # Never cancel a running review: its paid model calls would be lost and not counted against
+      # auto_budget_usd. A burst of pushes queues one more run, which reviews what changed since.
+      cancel-in-progress: false
     permissions:
       contents: read
       pull-requests: write
@@ -165,8 +168,8 @@ jobs:
           bun-version: 1.3.4
 
       # PR Confidence: before the push wait and with no model call, the description block becomes
-      # "cannot say" for the commit under review, so a run that a newer push cancels during the wait
-      # leaves no grade of an older commit. The command does nothing when WACHIMAN_CONFIDENCE is
+      # "cannot say" for the commit under review, so a run that fails later leaves no grade of an
+      # older commit. The command does nothing when WACHIMAN_CONFIDENCE is
       # off, so no condition on it is needed here. Best-effort: it never stops the review.
       - name: Reset PR Confidence for this commit
         if: github.event.action == 'synchronize'
@@ -177,21 +180,40 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: bun --no-env-file --config=scripts/wachiman/bunfig.toml scripts/wachiman/cli.ts reset-confidence "$PR" --commit "$HEAD_SHA"
 
-      # Before any model call: a run cancelled here has spent nothing.
+      # Before any model call. A newer push does not cancel this run; it queues one pending run after
+      # it. A run that a newer push overtakes during the wait stops here, and the queued run reviews
+      # the newest head. A run that has started its model calls is never cancelled.
       - name: Wait for further pushes
+        id: wait
         if: github.event.action == 'synchronize'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           seconds="${WACHIMAN_PUSH_DEBOUNCE_SECONDS//[[:space:]]/}"
           if ! [[ "$seconds" =~ ^[0-9]+$ ]]; then
             echo "::warning title=WACHIMAN_PUSH_DEBOUNCE_SECONDS ignored::'$WACHIMAN_PUSH_DEBOUNCE_SECONDS' is not a whole number of seconds; not waiting."
-            exit 0
+            seconds=0
           fi
           if [ "$seconds" -gt 0 ]; then
-            echo "Waiting ${seconds}s for further pushes; a newer push cancels this run before it spends anything."
+            echo "Waiting ${seconds}s before the review; a newer push queues one pending run instead of cancelling this one."
             sleep "$seconds"
+          fi
+          # The engine reviews the pull request's current head, not this event's commit. If a newer
+          # push arrived, this run stops here, before any model call; the queued run reviews it.
+          if current="$(gh api "repos/$REPO/pulls/$PR" --jq .head.sha)" && [ -n "$current" ]; then
+            if [ "$current" != "$HEAD_SHA" ]; then
+              echo "A newer push ($current) arrived during the wait; its queued run reviews it. This run stops before any model call."
+              echo "superseded=true" >> "$GITHUB_OUTPUT"
+            fi
+          else
+            echo "::warning title=Current head unknown::could not read the pull request's head; reviewing $HEAD_SHA."
           fi
 
       - name: Install Claude Code
+        if: steps.wait.outputs.superseded != 'true'
         env:
           CLAUDE_INSTALL_DIR: ${{ runner.temp }}/claude-bin
           # Optional: pin the binary's SHA-256 yourself. Empty means the publisher's manifest.
@@ -201,6 +223,7 @@ jobs:
           echo "$CLAUDE_INSTALL_DIR" >> "$GITHUB_PATH"
 
       - name: Install ripgrep
+        if: steps.wait.outputs.superseded != 'true'
         # The fast search behind the call-site evidence: the pinned release, checked against the
         # SHA-256 in scripts/wachiman/ripgrep.ts. A mismatch fails the job; a download that
         # cannot be made only warns, and the review searches with `git grep`. A copy of src/ that
@@ -213,6 +236,7 @@ jobs:
           fi
 
       - name: Review the pull request
+        if: steps.wait.outputs.superseded != 'true'
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           # To review on a Claude subscription, use this line instead (docs/install.md): the token wins when both are set.

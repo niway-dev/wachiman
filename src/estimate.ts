@@ -33,8 +33,10 @@ export interface ReviewEstimate {
   batches: number;
   /** What one model call of a batch costs; the batch makes `callsPerBatch` of them. */
   perBatchUsd: number;
-  /** Model calls a batch makes in this mode: 1 + the K9 units of detective. Absent in patrol, where it is 1. */
+  /** Model calls a batch that runs K9 units makes: 1 + the K9 units of detective. Absent in patrol, and when no batch has code, where every batch makes 1. */
   callsPerBatch?: number;
+  /** How many of `batches` run the K9 units (a batch of only docs and tests makes the review call alone). Absent when every batch does. */
+  k9Batches?: number;
   usd: number;
 }
 
@@ -45,16 +47,20 @@ export interface ReviewEstimate {
  */
 export function estimateReview(
   files: ReviewFile[],
-  opts: { batches: number; batchBudgetUsd: number; model: string; callsPerBatch?: number },
+  opts: { batches: number; batchBudgetUsd: number; model: string; callsPerBatch?: number; k9Batches?: number },
 ): ReviewEstimate {
   const perBatchUsd = perBatchFor(opts.model, opts.batchBudgetUsd);
   const calls = opts.callsPerBatch ?? 1;
+  // `k9Batches` defaults to every batch. With none, the run is patrol's, call for call.
+  const k9Batches = calls > 1 ? Math.min(opts.k9Batches ?? opts.batches, opts.batches) : 0;
+  const all = calls > 1 && k9Batches === opts.batches;
   return {
     files: files.length,
     lines: files.reduce((sum, f) => sum + f.additions + f.deletions, 0),
     batches: opts.batches,
     perBatchUsd,
-    ...(calls > 1 ? { callsPerBatch: calls } : {}),
-    usd: opts.batches * calls * perBatchUsd,
+    ...(k9Batches > 0 ? { callsPerBatch: calls } : {}),
+    ...(k9Batches > 0 && !all ? { k9Batches } : {}),
+    usd: (opts.batches + k9Batches * (calls - 1)) * perBatchUsd,
   };
 }

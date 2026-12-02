@@ -16,7 +16,7 @@ approves, never requests changes and never blocks a merge, including when a find
 | Open a pull request, or mark a draft ready for review | The automatic review runs. |
 | Push more commits | If your caller lists `synchronize` (the templates do), a review of only the commits that are new since the last complete review. See [Reviews on push](#reviews-on-push). Otherwise nothing. |
 | Comment `/wachiman review` (as the operator) | A review of what is new since the last complete review, or of the whole pull request if there is none. |
-| Comment `/wachiman detective` (as the operator) | A detective review of the whole pull request, not only what is new since the last review, and it runs even when the head was already reviewed. It is a patrol plus three K9 units per batch, for this pull request only, at about four times patrol's cost. Short for `/wachiman review --mode detective`. Any command that names a mode, such as `/wachiman review --mode patrol`, also reviews the whole pull request and runs on a reviewed head. See [review modes](configuration.md#review-modes). |
+| Comment `/wachiman detective` (as the operator) | A full detective review of the current head, within the configured budgets, not only what is new since the last review, and it runs even when the head was already reviewed. If it does not fit, the skip comment offers an approval command that keeps the mode. It is a patrol plus three K9 units per batch, for this pull request only, at about four times patrol's cost. Short for `/wachiman review --mode detective`. Any command that names a mode, such as `/wachiman review --mode patrol`, also reviews the whole pull request and runs on a reviewed head. See [review modes](configuration.md#review-modes). |
 | Comment `/wachiman review <path> [path…]` | A review of only those paths. See [Limit a review to some paths](#limit-a-review-to-some-paths). |
 | Comment `/wachiman review --budget N --head <sha>` (as the operator) | Approves a budget of `N` dollars for the review of that one head, after a skipped review offered it. See [how to approve a budget](costs.md#how-to-approve-a-budget). |
 | Comment `/wachiman` followed by anything else | The comment is treated as a question and answered. See [Ask a question](#ask-a-question). |
@@ -305,13 +305,15 @@ With `synchronize` in the caller's `pull_request` types (both templates have it)
 `review_on_push` left at `true`, every push to an open pull request starts the automatic review
 job. It is the same incremental review as `/wachiman review`, so it covers only what is new since the
 last complete review ([ADR 0011](adr/0011-review-every-push-incrementally.md)). It still skips
-drafts, forks, Dependabot and the skipped branch prefixes. A burst of pushes runs once: the job's
-concurrency group cancels the older run, and the cancelled run posts nothing.
+drafts, forks, Dependabot and the skipped branch prefixes. A running review is not cancelled by a newer push, because its calls are already paid. GitHub
+keeps one pending run, which reviews what changed since the last reviewed commit.
 
-A cancelled run could already have spent tokens, so a push first waits: for `synchronize` only, the
+For `synchronize` only, the
 first step of the job sleeps `push_debounce_seconds` (default 180, `0` disables) before any model
-call. A newer push cancels the run during the sleep and it spends nothing. Pushes a couple of minutes
-apart (an AI agent committing in steps) are reviewed once, at the last one. `opened`,
+call. When the sleep ends, the run reads the pull request's head again: if a newer push arrived
+meanwhile, the run stops before any model call and the queued run reviews the newest head. Pushes a
+couple of minutes apart (an AI agent committing in steps) are therefore reviewed once, and a run
+that has started its model calls is never cancelled. `opened`,
 `ready_for_review` and comment runs do not wait. The price is that a lone push is reviewed three
 minutes later, plus the runner minutes of the wait. The copy-the-files template waits the same way,
 through its `WACHIMAN_PUSH_DEBOUNCE_SECONDS` variable.

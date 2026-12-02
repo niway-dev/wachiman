@@ -27,8 +27,11 @@ before shipping (see "Settled by the owner").
 | Patrol stays the default, and is today's engine unchanged | Compatibility: no repository pays more or sees different comments without asking | ADR 0067, applies [ADR 0064](../adr/0064-new-review-behavior-is-opt-in-per-repository-and-off-by-default.md) |
 | Detective = patrol's call plus one lens call per batch for each defect shape | That is the variant that caught 5 of 8; it reuses the batch, the model and the verifier | ADR 0067 |
 | The mode is read like `model` and `effort`: workflow input or environment, then `.wachiman.yml` at the base commit, then the default | Same precedence and the same protection against a pull request raising its own spend | reuses [ADR 0049](../adr/0049-model-and-effort-in-wachiman-yml-read-from-the-base-commit.md) |
-| The cost estimate counts the lens calls, so the budget gate still holds | A detective review of a big PR must be skipped with a price, not overspend | reuses [ADR 0062](../adr/0062-a-review-the-run-cannot-pay-for-in-full-is-skipped-and-the-operator-approves-a-budget-for-one-head.md) |
+| The cost estimate counts the K9 calls of the batches that will run them, so the budget gate still holds | A detective review of a big PR must be skipped with a price, not overspend | reuses [ADR 0062](../adr/0062-a-review-the-run-cannot-pay-for-in-full-is-skipped-and-the-operator-approves-a-budget-for-one-head.md) |
 | `/wachiman detective` asks for one detective review on a pull request | The owner tries the mode where it matters without changing the repository's setting | ADR 0067 |
+| K9 units run only on batches that contain code; a failed review call keeps the K9 findings and carries the batch's files to the next review | Docs and tests gain little from K9 calls; paid findings are not thrown away | ADR 0067 (amended) |
+| Budgets are the same in both modes; no suggested detective budgets | One set of limits is easier to reason about; the worst case stays `budget_usd` and `auto_budget_usd` | ADR 0067 (amended) |
+| A running review is not cancelled by a push | Its calls are already paid; GitHub keeps one pending run for what changed since | ADR 0067 (amended) |
 | The review comment names the mode it ran in | A reader can tell why one review costs four times another | none |
 | Police names in the product; internal code names never appear in it | Wachiman is a watchman; the names explain the mode without a glossary | none |
 
@@ -147,8 +150,6 @@ jobs:
     uses: niway-dev/wachiman/.github/workflows/review.yml@v1
     with:
       mode: detective        # overrides .wachiman.yml
-      budget_usd: 12         # detective needs about 4x patrol's budget
-      auto_budget_usd: 24
     secrets: inherit
 ```
 
@@ -165,7 +166,7 @@ On any pull request, a comment asks for one review in the chosen mode, without c
 
 ```text
 /wachiman review              # patrol, or the repository's mode
-/wachiman detective           # one detective review of the current head
+/wachiman detective           # one full detective review of the current head, within the budgets
 /wachiman detective --budget 5 --head <sha>   # approve a detective review the gate skipped
 ```
 
@@ -186,16 +187,33 @@ WACHIMAN_MODE=detective wachiman local   # same
 each reading the changed files. Measured: $1.45 per PR against $0.37. Each extra important defect
 caught cost about $1.44.
 
-**The budget gate.** The estimate that decides whether a review runs (ADR 0062) multiplies the
-per-batch estimate by the number of calls the mode makes. With the default `budget_usd: 3`, a
-detective review of a pull request patrol would review for $0.90 is estimated at about $3.60 and
-is skipped with a priced comment. The owner then approves it with
-`/wachiman review --budget 4 --head <sha>`, or raises `budget_usd`. The configuration page gives
-detective's suggested budgets next to patrol's.
+**Budgets.** Both modes share `batch_budget_usd` (0.75, caps each call), `budget_usd` (3, caps one
+review) and `auto_budget_usd` (6, caps all automatic reviews on a pull request). The mode changes
+none of them, and K9 calls count against all three. The maximum one detective review can cost is
+`budget_usd`, and the maximum for automatic reviews on one pull request is `auto_budget_usd`, as in
+patrol. The earlier suggestion to raise them to 12 and 24 is withdrawn. Measured: $1.45 per pull
+request on average over four, and $2.75 on one large pull request, both under $3.
 
-**Per-call cap.** Each K9 call is capped by `batch_budget_usd`, like the review call. A K9 call that
-hits its cap or fails is dropped with a line in the run log; the batch keeps the review call's
-findings. Detective never posts less than patrol would have.
+**The budget gate.** The estimate that decides whether a review runs (ADR 0062) counts every call,
+K9 included, but counts K9 calls only for batches that will run them. A detective review of a pull
+request patrol would review for $0.90 is estimated at about $3.60 and is skipped with a priced
+comment. The skip comment offers an approval command that keeps the mode,
+`/wachiman detective --budget N --head <sha>`.
+
+**Which batches.** K9 units run only on batches with at least one code file. A batch of only
+documentation and tests runs the review call alone. K9 units do not run on replies to review threads.
+
+**Later pushes.** Every call in a batch reads only what changed since the last reviewed commit, and
+the K9 units run again on that new part. After a rebase, files whose change differs are read with
+their whole pull-request diff; when the last reviewed commit cannot be compared, the whole pull
+request is reviewed. A running review is no longer cancelled by a push: its calls are already paid,
+and GitHub keeps one pending run for what changed since.
+
+**Failures.** Each K9 call is capped by `batch_budget_usd`. A K9 unit that fails or is cut at its cap
+is dropped; its cost still counts and the footer says how many K9 calls were dropped. When a batch's
+review call fails, returns nothing or is cut at its cap, the K9 findings already paid for are still
+posted, and the batch's files do not count as reviewed: they are carried to the next review for the
+patrol pass they missed.
 
 **Time.** The K9 calls run in parallel with the review call, so wall-clock time grows little:
 73–177 s against 53–165 s per pull request in the measurement.
@@ -221,12 +239,23 @@ This sketch was implemented by the change that added review modes.
 - Config: add `mode` to the `.wachiman.yml` reader (base commit), the `mode` input to
   `review.yml` and `review-platform.yml`, `--mode` to the CLI and to the `/wachiman review`
   command parser, and the `/wachiman detective` subcommand.
-- Estimate: multiply the per-batch estimate by `1 + K9 count` in detective.
+- Estimate: in detective, add the K9 calls to the per-batch estimate for batches that will run them.
 - Footer and run record: add the mode.
-- Docs: a "Review modes" section in `docs/configuration.md`, the input row, and the suggested
-  budgets.
+- Docs: a "Review modes" section in `docs/configuration.md`, the input row, and a section on
+  detective reviews in `docs/costs.md`.
 - Tests: the off-state test; precedence (command, input, file, default); an unknown value falls
-  back to patrol with a warning; the estimate in detective is four times patrol's.
+  back to patrol with a warning; the estimate counts K9 calls only on batches with code.
+
+## Known limits
+
+- Nothing records which files each K9 unit covered, so a dropped K9 unit's files are not revisited.
+- A rebase, or a last reviewed commit that cannot be compared, can make a re-review read the whole
+  pull request without warning before it spends.
+- The spend of a run that posts nothing (a failed post) is not counted against `auto_budget_usd`.
+- A call cut at its cap that the gap retry runs again gets a second full cap.
+- A run started by `opened` or `ready_for_review` does not wait, so a push that lands between its
+  checkout and the start of the review leaves it reading the older commit's files. The window is
+  seconds long; it existed before this change.
 
 ## References
 

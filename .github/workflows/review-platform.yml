@@ -188,10 +188,11 @@ on:
         default: true
       push_debounce_seconds:
         description: >-
-          Seconds a push (`synchronize`) waits before any model call, so a newer push cancels this
-          run while it sleeps and spends nothing. Only pushes wait: `opened`, `ready_for_review`
-          and comment runs start at once. `0` disables the wait. The wait counts toward the 30
-          minute job limit.
+          Seconds a push (`synchronize`) waits before any model call. A run that a newer push
+          overtakes during the wait stops before spending, and the queued run reviews the newest
+          head, so a burst of pushes is reviewed once. A run that has started its model calls is
+          never cancelled. Only pushes wait: `opened`, `ready_for_review` and comment runs start at
+          once. `0` disables the wait. The wait counts toward the 30 minute job limit.
         type: number
         default: 180
       ledger_url:
@@ -264,7 +265,9 @@ jobs:
     # matched in an expression). These conditions hold for every `pull_request` action, so a
     # push (`synchronize`) to a draft, a fork or a skipped branch is skipped like an open is.
     # `review_on_push: false` skips the push runs; the trigger itself lives in the caller.
-    # A burst of pushes runs once: the concurrency group below cancels the older run.
+    # A running review is never cancelled, because its model calls are already paid. GitHub keeps
+    # one pending run per group, so a burst of pushes queues one more run, which reviews what
+    # changed since the last reviewed head.
     if: |
       github.event_name == 'pull_request' &&
       (github.event.action != 'synchronize' || inputs.review_on_push) &&
@@ -275,7 +278,9 @@ jobs:
     timeout-minutes: 30 # batches run one after another
     concurrency:
       group: wachiman-review-${{ github.event.pull_request.number }}
-      cancel-in-progress: true
+      # Never cancel a running review: its paid model calls would be lost and not counted against
+      # auto_budget_usd.
+      cancel-in-progress: false
     permissions:
       contents: read
       pull-requests: write
@@ -330,8 +335,8 @@ jobs:
           bun-version: ${{ inputs.bun_version }}
 
       # PR Confidence (ADR 0033 decision 14): before the push wait and with no model call, the
-      # description block becomes "cannot say" for the commit under review. A run that a newer
-      # push cancels during the wait, or that fails later, leaves no grade of an older commit.
+      # description block becomes "cannot say" for the commit under review. A run that fails later
+      # leaves no grade of an older commit.
       # It is best-effort: a failure is a warning and never stops the review.
       - name: Reset PR Confidence for this commit
         if: steps.gate.outputs.skip != 'true' && inputs.pr_confidence && github.event.action == 'synchronize'
@@ -344,21 +349,38 @@ jobs:
         working-directory: engine
         run: bun --no-env-file --config=bunfig.toml src/cli.ts reset-confidence "$PR" --commit "$HEAD_SHA"
 
-      # Before any model call. The concurrency group above cancels this run when a newer push
-      # arrives, so a run cancelled here has spent nothing. Only `synchronize` waits.
+      # Before any model call. A newer push does not cancel this run; it queues one pending run
+      # after it. The wait lets a burst of pushes be reviewed once: a run overtaken during its wait
+      # stops before any model call, and the queued run reviews the newest head. A run that has
+      # started its model calls is never cancelled. Only `synchronize` waits.
       - name: Wait for further pushes
+        id: wait
         if: steps.gate.outputs.skip != 'true' && github.event.action == 'synchronize'
         env:
           DEBOUNCE: ${{ inputs.push_debounce_seconds }}
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           seconds="${DEBOUNCE//[[:space:]]/}"
           if ! [[ "$seconds" =~ ^[0-9]+$ ]]; then
             echo "::warning title=push_debounce_seconds ignored::'$DEBOUNCE' is not a whole number of seconds; not waiting."
-            exit 0
+            seconds=0
           fi
           if [ "$seconds" -gt 0 ]; then
-            echo "Waiting ${seconds}s for further pushes; a newer push cancels this run before it spends anything."
+            echo "Waiting ${seconds}s before the review; a newer push queues one pending run instead of cancelling this one."
             sleep "$seconds"
+          fi
+          # The engine reviews the pull request's current head, not this event's commit. If a newer
+          # push arrived, this run stops here, before any model call; the queued run reviews it.
+          if current="$(gh api "repos/$REPO/pulls/$PR" --jq .head.sha)" && [ -n "$current" ]; then
+            if [ "$current" != "$HEAD_SHA" ]; then
+              echo "A newer push ($current) arrived during the wait; its queued run reviews it. This run stops before any model call."
+              echo "superseded=true" >> "$GITHUB_OUTPUT"
+            fi
+          else
+            echo "::warning title=Current head unknown::could not read the pull request's head; reviewing $HEAD_SHA."
           fi
 
       # The head, not the default merge commit, so the files match the diff's lines. It is
@@ -366,7 +388,7 @@ jobs:
       # its .git, and the engine never runs with it as its working directory, so Bun reads no
       # `bunfig.toml` or `.env` from it.
       - name: Checkout the pull request head
-        if: steps.gate.outputs.skip != 'true'
+        if: steps.gate.outputs.skip != 'true' && steps.wait.outputs.superseded != 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.pull_request.head.sha }}
@@ -375,7 +397,7 @@ jobs:
           persist-credentials: false
 
       - name: Record the engine version
-        if: steps.gate.outputs.skip != 'true'
+        if: steps.gate.outputs.skip != 'true' && steps.wait.outputs.superseded != 'true'
         env:
           ENGINE_REPO: ${{ job.workflow_repository }}
           ENGINE_SHA: ${{ job.workflow_sha }}
@@ -384,7 +406,7 @@ jobs:
           echo "The reviewed head is in head/ and is read as data: its bunfig.toml and .env are never loaded." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Install Claude Code
-        if: steps.gate.outputs.skip != 'true'
+        if: steps.gate.outputs.skip != 'true' && steps.wait.outputs.superseded != 'true'
         env:
           CLAUDE_CODE_VERSION: ${{ inputs.claude_code_version }}
           CLAUDE_CODE_SHA256: ${{ inputs.claude_code_sha256 }}
@@ -398,7 +420,7 @@ jobs:
           echo "$CLAUDE_INSTALL_DIR" >> "$GITHUB_PATH"
 
       - name: Install ripgrep
-        if: steps.gate.outputs.skip != 'true'
+        if: steps.gate.outputs.skip != 'true' && steps.wait.outputs.superseded != 'true'
         # The fast search behind the call-site evidence. The release is pinned and its SHA-256
         # is committed in src/ripgrep.ts, so a download that does not match fails the job; a
         # download that cannot be made only warns, and the review searches with `git grep`.
@@ -406,7 +428,7 @@ jobs:
         run: bun --no-env-file --config=bunfig.toml src/install-ripgrep.ts
 
       - name: Review the pull request
-        if: steps.gate.outputs.skip != 'true'
+        if: steps.gate.outputs.skip != 'true' && steps.wait.outputs.superseded != 'true'
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}

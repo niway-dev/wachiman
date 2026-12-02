@@ -44,12 +44,43 @@ until you raise the limit or ask yourself.
 - `/wachiman review` and `/wachiman <question>` are not limited and not counted.
 - The first review counts. A large first review ($1.36 on a big pull request) uses about a quarter of the default $6 (`auto_budget_usd`);
   once the ceiling is reached the notice tells you how to continue.
-- A run cancelled by a newer push posts nothing, so what it spent is in no footer and is not
-  counted; a thread-reply run that posted no reply is not counted either. The ceiling can
+- A run that posts nothing (a failed post, a cancelled run, or a thread-reply run that posted no
+  reply) leaves its spend in no footer and is not counted. The ceiling can
   under-count them. Footers show cents. [ADR 0012](adr/0012-automatic-thread-replies-and-a-per-pr-ceiling.md)
   says when this is reopened.
 - It bounds the engine's own accounting. For Claude the per-call cap is soft, so a pull request can
   still go past the ceiling by a call's overshoot.
+
+## Detective reviews
+
+[Detective mode](configuration.md#review-modes) is billed like patrol, per call. A batch makes the
+review call plus three K9 units (`between`, `outside`, `twice`) on the same model, in parallel, so a
+batch with code costs about four times a patrol batch. Every K9 call is billed, including one that
+is dropped.
+
+- K9 units run only on batches that contain at least one code file. A batch of only documentation
+  and tests runs the review call alone, and the estimate counts K9 calls only for batches that will
+  run them.
+- On a later push every call in a batch, the review call and the K9 units, reads only what changed
+  since the last reviewed commit, and the K9 units run again on that new part. After a rebase, files
+  whose change differs are read with their whole pull-request diff. When the last reviewed commit
+  cannot be compared, the whole pull request is reviewed.
+- When a batch's review call fails, returns nothing or is cut at its cap, the K9 findings already
+  paid for are still posted. The batch's files do not count as reviewed: the next review carries
+  them for the patrol pass they missed.
+- A K9 unit that fails or is cut at its cap is dropped. Its cost still counts, and the footer says
+  how many K9 calls were dropped.
+- K9 calls count against all three budgets: `batch_budget_usd` caps each call, `budget_usd` caps one
+  review and `auto_budget_usd` caps all automatic reviews on a pull request. K9 units do not run on
+  replies to review threads.
+- Budgets do not change with the mode. One detective review can cost at most `budget_usd` (default
+  $3), and automatic reviews on one pull request at most `auto_budget_usd` (default $6), the same as
+  patrol. A very large pull request may need approval through the skip comment of the
+  [room gate](#the-room-gate).
+
+Measured on four pull requests, one run each: detective cost $1.45 per pull request on average and
+patrol $0.37. On one large pull request detective cost $2.75. Both are under the default $3. Four
+runs show the order of magnitude, not a price to plan on.
 
 ## The room gate
 
@@ -65,7 +96,9 @@ and says so.
 
 Before any model call, the engine takes the files the run would send (after exclusions, scope and
 the binary split) and plans the batches exactly as the review would. It multiplies the number of
-batches by a per-batch figure for the model:
+batches by a per-batch figure for the model, and adds one such figure for every K9 call the mode
+will make on a batch that runs them ([detective reviews](#detective-reviews)). In patrol that is the
+batch count alone:
 
 | Model | Per batch | Sample | Range |
 | --- | --- | --- | --- |
@@ -136,7 +169,7 @@ To review all of it, the operator comments this, which approves a budget of **$1
 
     /wachiman review --budget 15 --head abc1234
 
-The run may pass the approved figure by about one call. A push cancels the approval, and the next automatic run estimates the new head. To review part of it now, comment `/wachiman review <path> [path…]`.
+The run may pass the approved figure by about one call. A push makes the approval void (it names one head), and the next automatic run estimates the new head. To review part of it now, comment `/wachiman review <path> [path…]`.
 
 <sub>Estimated at `abc1234`. A run can pass its budget by about one call. This comment is updated on each push instead of a new one.</sub>
 ```
@@ -352,8 +385,9 @@ the operator approves a budget for its head.
   complete review, so a small fix costs a small review, but a pull request that gets ten pushes pays
   for ten reviews, and a push that changes many files can spend the whole budget again. A rebase
   with no change in the pull request's lines costs no model call (one runner job of a few seconds and
-  one line on the pull request). A burst of pushes runs once, because the older run is cancelled; what
-  a cancelled run had already spent is not verified here. To opt out, remove `synchronize` from the
+  one line on the pull request). A running review is not cancelled by a newer push, because its calls are
+  already paid. GitHub keeps one pending run, which reviews what changed since the last reviewed
+  commit. To opt out, remove `synchronize` from the
   caller or set `review_on_push: false`. Whether the cost per pull request is worth the findings on
   later commits is not measured yet ([ADR 0011](adr/0011-review-every-push-incrementally.md)).
 - **Repeated runs.** A new `/wachiman review` after a change, a pull request that leaves draft,
@@ -365,7 +399,7 @@ the operator approves a budget for its head.
 - **Overlapping jobs.** The automatic job, the thread-reply job and the on-demand job use separate
   concurrency groups (`wachiman-review-<pr>`, `wachiman-review-threads-<pr>` and
   `wachiman-review-on-demand-<pr>`), so one cannot cancel the other. If both are
-  running, both spend. Within one job a newer run cancels the older one (`cancel-in-progress`). Cancellation
+  running, both spend. A newer on-demand run cancels the older one (`cancel-in-progress`); a running automatic review is not cancelled by a push. Cancellation
   before posting leaves no review; cancellation after posting may leave the review and some replies.
   Check the pull request before rerunning. Whether the provider bills the calls that were in flight
   at cancellation is not verified here.
@@ -534,7 +568,7 @@ reservations and settled spend of the period have reached the limit. It is best-
 maximum. A call can exceed its cap (see [How each provider enforces its cap](#how-each-provider-enforces-its-cap)),
 two runs can reserve at the same moment, a run the ledger could not be asked about is not counted
 until it is recorded, and a failed settle leaves the reservation counted at the reserved amount. A run
-cancelled by a newer push is killed before it settles, so the reservation it held stays counted at the
+that is cancelled is killed before it settles, so the reservation it held stays counted at the
 reserved amount too (up to `budget_usd`, $3 by default). How long the ledger keeps it is the service's rule,
 not this repository's; the run posts no footer, so the amount is in no receipt.
 
