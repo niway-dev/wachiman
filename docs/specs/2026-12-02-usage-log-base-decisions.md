@@ -18,7 +18,7 @@ it anywhere is a separate, opt-in step, chosen per project. The query layer is R
 | 3 | What the log holds | Decided | Cost rows, not code. What becomes mandatory is this log; whether the run files, which quote code, stay opt-in is part of decision 6. Plus the size facts of each review (see "What a row holds") and the Wachiman version, model and effort of every run, so figures stay comparable as the product changes. |
 | 4 | Retention | Decided | One year by default, confirmed by the owner, with `--forget` kept. Open: what pruning and `--forget` do with rows not sent yet, and with rows the receiver already has. |
 | 5 | Scope: GitHub Actions | Decided | A runner has no local disk to keep. It has two independent switches. The team store keeps the run for the team's own dashboard, spend analysis and spend limit; it is proposed as the existing spend ledger with more fields. Telemetry sends anonymous figures to Niway. With both off there is no log of the run. Telemetry from Actions reverses ADR 0065's non-goal "telemetry from Actions runs", its decision 1 (CI never counts as a yes) and the CI exclusion in `docs/telemetry-api.md`; a repository says yes with a `telemetry: on` input in its workflow. |
-| 6 | Record or copy | Open | Today the record is one JSON file per review (see "What exists today"). Whether SQLite replaces those files or is written beside them is not decided. |
+| 6 | Record or copy | Decided | Beside. SQLite is the mandatory record of cost and size, with no code. The JSON run files stay as they are, opt-in, because they quote code. |
 | 7 | Row identity and upload | Proposed | See "Upload without duplicates". |
 | 8 | What may be uploaded | Decided, id open | The telemetry decision (ADR 0065) is amended: the usage log may be uploaded after opt-in, for the projects the user enabled. Only figures travel: costs, tokens, durations, sizes of changes, versions. In anonymous telemetry the project's name never does; the receiver gets a generated placeholder name (two words, like `singing-frog`). The user sees real names in their own dashboard. Which id travels with the placeholder is open, and it decides whether the project stays unidentifiable. |
 | 9 | How Reylo enters | Decided, conditions open | The owner trusts and adopts Reylo. Intended shape: queries built ahead of time, so no preload runs beside the key. But this package has no build step today: it publishes and runs `src/` as is, and Actions run it with no `node_modules`. So Reylo needs either a new build step for the package or its runtime preload; that choice is open. ADR 0002 still asks for an exact version, an import location, and nothing beside the key or in Actions; those are not settled, and its runtime size is unconfirmed. |
@@ -162,9 +162,17 @@ whether a failed write ever stops a review.
   figures and the comparison with a build step are in the architecture document.
 - Not confirmed: whether an older Cloudflare test pool works with it.
 
+## Closed on 2026-12-02
+
+- The anonymous stream sends an upload-only project id, random and never committed.
+- A failed local write never stops a review; the row goes to a spill file and is imported later.
+- A local project is identified by its remote, as history does today, so clones and worktrees of one
+  repository are one project.
+
+The laptop part is specified in the [stage 1 design](2026-12-02-local-usage-log-design.md).
+
 ## Still open
 
-- Record or copy (decision 6).
 - Which id the receiver gets for a project. The shared id is committed, so for a public repository anyone
   can match it to the repository, and a placeholder derived from it hides nothing. See "What may leave the
   machine" in the architecture document.
