@@ -570,6 +570,49 @@ sample. Limits as above: one run each, eight defects, and the arms differ in mod
 Data: `/tmp/fresh4` (events, defects, severity), `/tmp/pr-checks/f4kite-r1`, `f4kura-r1`,
 `/tmp/f4score` (packages, verdicts) and the key kept apart; to be copied to the benchmarks repository.
 
+### Priority order in patrol's call (2026-12-02)
+
+The idea "spend on the important first" above, tried in its cheapest form: no extra call, only
+patrol's batch prompt changed. One paragraph tells the call to review everything but in priority
+order: (1) runtime defects, tracing each changed flow first; (2) broken callers and tests that
+assert the wrong thing, a wrong assertion counting as important; (3) documentation, naming and
+style last, never in place of 1 and 2. Engine: the patrol baseline's commit plus that paragraph
+(local branch `exp/priority-order`, not pushed). Same four pull requests, one run, Sonnet 5.5;
+the same kind of Sonnet scorer judged catches and precision blind (it saw one anonymous run).
+
+| Arm | Important caught (of 8) | Partial | Findings | Cost (4 PRs) | Output tokens |
+| --- | --- | --- | --- | --- | --- |
+| Patrol | 2 | 1 | 9 | $1.47 | 56,093 |
+| Priority patrol | 2 | 2 | 11 | $1.59 | 62,599 |
+| Detective | 5 | 1 | 27 | $5.78 | |
+
+| Arm | Real, important | Real, minor | False | Unclear |
+| --- | --- | --- | --- | --- |
+| Patrol | 2 | 7 | 0 | 0 |
+| Priority patrol | 2 | 8 | 0 | 1 |
+
+- Priority patrol caught the same two defects as patrol (9298-r1-i02, 9309-r1-i01). It adds a
+  partial on 9309-r1-i03 (it saw the inconsistent inline-code check, not the double-backtick
+  mechanism). It still misses both 9194 defects and both 9265 defects, which detective caught.
+- The mix did not move: two important findings to eight minor, against two to seven. The
+  instruction did not stop the call from reporting minor findings; it reported one more.
+- One new important finding outside the reference set on 9194: a journal row written before a stop
+  step that can fail and is never deleted, so recovery withholds the live session
+  (`update_when_idle.go:223`). It is a third instance of the 9194 shape (a journal row whose life
+  is not tied to what it protects), but not either reference defect.
+- Cost per PR moved both ways: 9194 spent less ($0.66 to $0.45), 9309 twice as much ($0.29 to
+  $0.61). One run each cannot separate that from run-to-run noise.
+- The precision judge called the 9298 catch "real, minor" (a bounded wait under a mutex), while
+  the catch scorer and CodeRabbit's reference call it important; the same disagreement exists for
+  patrol's finding there.
+
+Verdict: on this sample a priority order in the prompt does not change what patrol finds. It is
+not worth putting into patrol on its own; the extra catches still come from the extra lens calls.
+Limits: one run, eight defects.
+
+Data: `/tmp/pr-checks/f4prio-r1`, `/tmp/f4prio-score` (packages, verdicts.tsv, precision.tsv),
+key kept apart in `/tmp/f4prio-key`.
+
 ### The gap, stated once (2026-11-30, read this first)
 
 The gap is real and large. Every one of CodeRabbit's 41 reference defects on the two sets was read
