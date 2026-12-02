@@ -43,8 +43,11 @@ to it during a review. That is why most machines have almost no data.
 
 ## What a row holds
 
+This is the list of what was asked for. What stage 1 stores is the schema in the
+[stage 1 design](2026-12-02-local-usage-log-design.md); where the two differ, the schema is right.
+
 Per run: project, root, machine, Wachiman version, Claude Code version, model, effort, credential
-(`api-key`, `oauth-token`, `subscription`), command (review, loop, local), trigger, start and end time.
+(`api-key`, `oauth-token`, `subscription`), command (local, loop, ask), trigger, start and end time.
 
 Size facts of the change, with no code:
 
