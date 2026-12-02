@@ -48,7 +48,6 @@ export function estimateReview(
   opts: { batches: number; batchBudgetUsd: number; model: string; callsPerBatch?: number },
 ): ReviewEstimate {
   const perBatchUsd = perBatchFor(opts.model, opts.batchBudgetUsd);
-  // Detective's K9 units read the same files on the same model as the review call, so each is priced like it and the batch costs `calls` times as much.
   const calls = opts.callsPerBatch ?? 1;
   return {
     files: files.length,

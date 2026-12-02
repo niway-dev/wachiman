@@ -179,8 +179,9 @@ export interface SettingsFrom {
 export function providerLine(result: ReviewResult, from: SettingsFrom = {}) {
   const verified = result.verification ? verificationSegment(result.verification) : undefined;
   const file = " (from .wachiman.yml)";
-  const mode = `Mode: ${modeNote(result.provider.mode ?? "patrol", result.provider.k9Units?.length ?? 0)}`;
-  return `${result.provider.label}${from.model ? file : ""} · effort ${result.provider.effort}${from.effort ? file : ""} · ${mode}${from.mode ? file : ""} · profile ${result.provider.profile} · Wachiman ${result.engine.version}${verified ? ` · ${verified}` : ""}`;
+  const note = modeNote(result.provider.mode ?? "patrol", result.provider.k9Units?.length ?? 0);
+  const mode = note ? ` · Mode: ${note}${from.mode ? file : ""}` : "";
+  return `${result.provider.label}${from.model ? file : ""} · effort ${result.provider.effort}${from.effort ? file : ""}${mode} · profile ${result.provider.profile} · Wachiman ${result.engine.version}${verified ? ` · ${verified}` : ""}`;
 }
 
 /** The note on review-instruction files the change edits, or null. */

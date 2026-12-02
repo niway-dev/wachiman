@@ -625,7 +625,6 @@ export function parseCommand(body: string, keyword = DEFAULT_MENTION): Command |
   const match = body.match(new RegExp(`${mentionSource(keyword)}(.*)`));
   if (!match) return null;
   const words = match[1].trim().split(/\s+/).filter(Boolean);
-  // `detective` is short for `review --mode detective`: the same command, with the same flags and paths.
   const word = words[0]?.toLowerCase();
   if (word === "review" || word === "detective") {
     const { rest: unmoded, request } = splitMode(words.slice(1), word === "detective" ? "detective" : undefined);
@@ -1427,7 +1426,7 @@ export function buildReview(input: {
   modelLabel: string;
   /** The reasoning effort the run used, shown in the footer so every review states it. */
   effort?: string;
-  /** What the footer says about the review mode, e.g. `detective (patrol + 3 K9 units)`; shown as `Mode: ...`. */
+  /** What the footer says about the review mode, e.g. `detective (patrol + 3 K9 units)`, shown as `Mode: ...`; empty when no K9 unit ran. */
   modeNote?: string;
   /** An automatic run: its footer gets the flag the pull request's ceiling sums (ADR 0012). */
   automatic?: boolean;
@@ -3257,8 +3256,11 @@ export function sizeGateBody(o: {
   model: string;
   /** The changed files a `critical` path rule matches, from the base commit's rules; none by default. */
   critical?: readonly CriticalPath[];
+  /** The command word that approves in the mode the run had: `review` unless the command named the mode. */
+  approveWith?: string;
 }): string {
   const { estimate: e, room, limit, lift, headSha, mention, model } = o;
+  const approveWith = o.approveWith ?? "review";
   const reserves = limit.usd - room;
   const sha = short(headSha);
   const part = `To review part of it now, comment \`${mention} review <path> [path…]\`.`;
@@ -3272,7 +3274,7 @@ export function sizeGateBody(o: {
     if (lift.approveUsd <= lift.maxUsd) {
       return [
         `To review all of it, the operator comments this, which approves a budget of **${usd0(lift.approveUsd)}** for the head \`${sha}\` and for no other:`,
-        ["```", `${mention} review --budget ${lift.approveUsd} --head ${sha}`, "```"].join("\n"),
+        ["```", `${mention} ${approveWith} --budget ${lift.approveUsd} --head ${sha}`, "```"].join("\n"),
         `The run may pass the approved figure by about one call. A push cancels the approval, and the next automatic run estimates the new head. ${part}`,
       ].join("\n\n");
     }
@@ -3288,6 +3290,15 @@ export function sizeGateBody(o: {
     `<sub>Estimated at \`${sha}\`. A run can pass its budget by about one call. This comment is updated on each push instead of a new one.</sub>`,
     SIZE_GATE_MARKER,
   ].join("\n\n");
+}
+
+/**
+ * The command word that repeats this run's mode. A mode set by the input or the file is read again by
+ * `review`; a mode that came from the command is not, so the command that approves must name it.
+ */
+function modeCommand(config: Pick<EngineConfig, "mode" | "modeSource">): string {
+  if (config.modeSource !== "command") return "review";
+  return config.mode === "detective" ? "detective" : "review --mode patrol";
 }
 
 /**
@@ -3312,6 +3323,7 @@ export function postSizeGateNotice(
     mention: config.mention,
     model: config.model,
     critical,
+    approveWith: modeCommand(config),
   });
   if (config.dryRun) {
     deps.log("--- size gate comment ---\n" + body);
@@ -3777,7 +3789,6 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
   const batchBudget = options.batchBudgetUsd;
   // A batch starts only with room for about one turn of the model; a retry only needs a call's minimum.
   const startFloor = batchStartFloor(options.model, batchBudget, MIN_BATCH_USD);
-  // The calls a batch's first attempt makes: the review call and one per K9 unit.
   const launchCalls = 1 + k9Units.length;
   const batches = planBatches(
     kept,
@@ -3912,7 +3923,6 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
           reserved.set(id, usd);
           // Limited by the run itself: even if every reservation came back unspent, the room would be
           // below the per-call cap. A cap shrunk only by other batches' reservations is not.
-          // `usd` is the cap of each call of the batch: the reservation shared by its calls.
           return { usd: usd / calls, runLimited: batchTotal - spent < batchBudget * calls };
         }
         if (reserved.size === 0) return { why: "budget" };
@@ -4763,8 +4773,13 @@ export function githubReview(
  * of at least 7 characters of the current head, and `N` a plain decimal above 0 and at or below
  * `approve_max_usd`: `NaN`, `Infinity`, `1e3` and `0x10` are not numbers anyone approved.
  */
-export function checkApproval(approve: ApproveRequest, headSha: string, maxUsd: number): { problem: string } | { budgetUsd: number } {
-  const usageHint = "Comment `/wachiman review --budget <dollars> --head <sha>` with the current head.";
+export function checkApproval(
+  approve: ApproveRequest,
+  headSha: string,
+  maxUsd: number,
+  approveWith = "review",
+): { problem: string } | { budgetUsd: number } {
+  const usageHint = `Comment \`/wachiman ${approveWith} --budget <dollars> --head <sha>\` with the current head.`;
   if (approve.problem !== undefined) return { problem: `Not started: ${approve.problem}. ${usageHint}` };
   const head = approve.head ?? "";
   const budget = approve.budget ?? "";
@@ -4806,7 +4821,6 @@ export async function review(
   /** The mode the operator's command asked for (`/wachiman detective`): the highest rung, over `WACHIMAN_MODE` and `.wachiman.yml`. */
   modeRequest?: ModeRequest,
 ) {
-  // The command's mode replaces the configured one for this run only; everything downstream reads `deps.config`.
   if (modeRequest?.mode !== undefined) deps = { ...deps, config: { ...deps.config, mode: modeRequest.mode, modeSource: "command" } };
   const { gh, config } = deps;
   const meta = JSON.parse(gh(["pr", "view", String(pr), "-R", repo, "--json", "headRefOid,baseRefName,title,body,author"]));
@@ -4823,7 +4837,7 @@ export async function review(
   let budgetUsd = config.budgetUsd;
   let approved: number | undefined;
   if (approve) {
-    const checked = checkApproval(approve, headSha, config.approveMaxUsd);
+    const checked = checkApproval(approve, headSha, config.approveMaxUsd, modeCommand(config));
     if ("problem" in checked) {
       deps.log(`Approval refused: ${checked.problem}`);
       bodyOnly(checked.problem);
@@ -4839,8 +4853,12 @@ export async function review(
   );
   if (ignored.length > 0) deps.log(`Not paths in this pull request, ignored: ${ignored.join(" ")}`);
   // A dry run may ask for the whole pull request again (WACHIMAN_FULL_REVIEW): no marker read.
+  // A command that names a mode asks for a review in that mode, whatever the last review of this head
+  // ran in: like a scoped `review <paths>`, it skips the already-reviewed gate, and it reviews the whole
+  // head (as `/wachiman review` does on a new head), never only what changed since the last review.
+  const modeAsked = modeRequest?.mode !== undefined;
   const state = config.fullReview ? null : lastReviewState(gh, repo, pr);
-  const last = state?.sha ?? null;
+  const last = modeAsked ? null : (state?.sha ?? null);
   // What the last review did not reach (ADR 0036), by name. Only an unscoped run carries it over: a
   // request for paths reviews those paths. The files that left the pull request, or are excluded
   // now, are dropped here without a word; the rest are reviewed whole, with the patch the pull

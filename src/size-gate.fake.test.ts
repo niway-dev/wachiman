@@ -587,10 +587,51 @@ describe("the review mode by command, over the environment (precedence rung 1 ov
     expect(w.posted.find((p) => p.kind === "review")?.body).toContain("effort high · review · Mode: detective (patrol + 3 K9 units)");
   });
 
-  test("the footer of a patrol review says `Mode: patrol`", async () => {
+  test("the footer of a patrol review has no Mode segment", async () => {
     const w = world([bigFile(0)]);
     await say(w, "/wachiman review", "owner");
-    expect(w.posted.find((p) => p.kind === "review")?.body).toContain("effort high · review · Mode: patrol");
+    const body = w.posted.find((p) => p.kind === "review")?.body ?? "";
+    expect(body).toContain("effort high · review");
+    expect(body).not.toContain("Mode:");
+  });
+
+  test("`/wachiman detective` on a head already reviewed runs a full detective review, not the already-reviewed answer", async () => {
+    const complete = `👮 review\n\n<sub>m · $1.00</sub>\n\n${SIGNATURE.review}\n\n<!-- wachiman sha=${HEAD} -->`;
+    const w = world([bigFile(0)], [], {}, [complete]);
+    const { provider, logs } = await say(w, "/wachiman detective", "owner");
+    expect(provider.requests).toHaveLength(4);
+    expect(logs).not.toContain("Already reviewed");
+    expect(w.calls.some((c) => c.includes("/compare/"))).toBe(false);
+    expect(w.posted.some((p) => p.body.includes("Already reviewed"))).toBe(false);
+    expect(w.posted.find((p) => p.kind === "review")?.body).toContain("Mode: detective (patrol + 3 K9 units)");
+    // A plain review of the same head still answers that it is reviewed.
+    const again = world([bigFile(0)], [], {}, [complete]);
+    const plain = await say(again, "/wachiman review", "owner");
+    expect(plain.provider.requests).toHaveLength(0);
+    expect(again.posted[0].body).toContain("Already reviewed at `abc1234`");
+  });
+
+  test("the skip of a review asked with `/wachiman detective` offers an approval that stays detective", async () => {
+    const w = world(SIX);
+    await say(w, "/wachiman detective", "owner");
+    expect(w.posted[0].body).toContain("/wachiman detective --budget 12 --head abc1234");
+    expect(w.posted[0].body).not.toContain("/wachiman review --budget");
+    // A refused approval says the same.
+    const refused = world(SIX);
+    await say(refused, "/wachiman detective --budget 8", "owner");
+    expect(refused.posted[0].body).toContain("`/wachiman detective --budget <dollars> --head <sha>`");
+  });
+
+  test("a detective set by the environment keeps `review --budget` in the approval offer, which runs detective too", async () => {
+    const w = world(SIX);
+    await say(w, "/wachiman review", "owner", { WACHIMAN_MODE: "detective" });
+    expect(w.posted[0].body).toMatch(/\/wachiman review --budget \d+ --head abc1234/);
+  });
+
+  test("the skip of `/wachiman review --mode patrol` over a detective environment offers an approval that stays patrol", async () => {
+    const w = world(SIX);
+    await say(w, "/wachiman review --mode patrol", "owner", { WACHIMAN_MODE: "detective", WACHIMAN_BUDGET_USD: "1" });
+    expect(w.posted[0].body).toContain("/wachiman review --mode patrol --budget");
   });
 
   test("a mode the command cannot read is answered, and nothing runs", async () => {

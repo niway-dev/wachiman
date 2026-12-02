@@ -176,8 +176,8 @@ subcommand, like `review`.
 ### Local CLI
 
 ```sh
-wachiman review --mode detective          # this branch against its base
-WACHIMAN_MODE=detective wachiman review   # same
+wachiman local --mode detective          # this branch against its base
+WACHIMAN_MODE=detective wachiman local   # same
 ```
 
 ## What turning it on implies
@@ -190,8 +190,8 @@ caught cost about $1.44.
 per-batch estimate by the number of calls the mode makes. With the default `budget_usd: 3`, a
 detective review of a pull request patrol would review for $0.90 is estimated at about $3.60 and
 is skipped with a priced comment. The owner then approves it with
-`/wachiman review --budget 4 --head <sha>`, or raises `budget_usd`. The configuration page will
-give detective's suggested budgets next to patrol's.
+`/wachiman review --budget 4 --head <sha>`, or raises `budget_usd`. The configuration page gives
+detective's suggested budgets next to patrol's.
 
 **Per-call cap.** Each K9 call is capped by `batch_budget_usd`, like the review call. A K9 call that
 hits its cap or fails is dropped with a line in the run log; the batch keeps the review call's
@@ -200,11 +200,12 @@ findings. Detective never posts less than patrol would have.
 **Time.** The K9 calls run in parallel with the review call, so wall-clock time grows little:
 73–177 s against 53–165 s per pull request in the measurement.
 
-**The comment.** The footer names the mode, for example `Mode: detective (patrol + 3 K9 units)`,
-next to the cost it already shows. Findings are not labelled by which call found them.
+**The comment.** The footer of a detective review names the mode, `Mode: detective (patrol + 3 K9 units)`,
+next to the cost it already shows; a patrol review's footer is unchanged. Findings are not labelled by which call found them.
 
-**Spend ledger.** The run's cost already includes every call. The run record gains the mode, so the
-dashboard can show what detective costs over time.
+**Spend ledger.** The run's cost already includes every call. The review result records the mode
+(`provider.mode` and `provider.k9Units` in the v2 result). Showing the mode in the dashboard and the
+spend ledger, to see what detective costs over time, is follow-up work.
 
 **Compatibility.** A repository that sets nothing runs patrol, which is today's engine. Turning
 detective off is deleting one line. ADR 0064 asks for an off-state test (no `mode` set: exactly one
@@ -212,6 +213,8 @@ model call per batch, no K9 prompt built) and a changelog line; Wachiman's own r
 detective on first.
 
 ## Implementation sketch
+
+This sketch is implemented by the change that adds review modes.
 
 - `src/lenses.ts` already holds the three lenses and the lens prompt on the research branch. The
   K9 list becomes fixed per mode instead of read from `WACHIMAN_LENSES`.

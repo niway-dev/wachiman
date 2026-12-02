@@ -348,7 +348,8 @@ totals with it:
 - Each K9 call is capped by `batch_budget_usd`, like the review call. A K9 call that fails is
   dropped and the review call's findings stay, so a bad K9 unit costs you coverage, not the review.
 - When `verify` is on, the verifier (the judge) also checks the K9 findings before they are posted.
-- The footer of the review names the mode: `Mode: detective (patrol + 3 K9 units)`.
+- The footer of a detective review names the mode: `Mode: detective (patrol + 3 K9 units)`. A patrol
+  review's footer is unchanged.
 
 ### Turn cap and call timeout
 

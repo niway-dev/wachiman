@@ -105,9 +105,9 @@ export function k9UnitsFor(mode: ReviewMode, override?: string): K9Unit[] {
   return K9_UNITS.filter((u) => ids.has(u.id));
 }
 
-/** What the footer says about the mode: `patrol`, or `detective (patrol + 3 K9 units)`. */
+/** What the footer says about the mode: `detective (patrol + 3 K9 units)`, or nothing when no K9 unit ran (patrol's footer is unchanged). */
 export function modeNote(mode: ReviewMode, k9Count: number): string {
-  if (k9Count === 0) return mode;
+  if (k9Count === 0) return "";
   const units = `${k9Count} K9 unit${k9Count === 1 ? "" : "s"}`;
   return mode === "patrol" ? `patrol + ${units}` : `${mode} (patrol + ${units})`;
 }
