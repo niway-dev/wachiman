@@ -2143,6 +2143,12 @@ export const ghWithin =
   };
 
 /** What the review core needs from outside: the agent and the engine's own I/O. No GitHub. */
+/** What the laptop entry points give `runProvider` to record each model call in the usage log (spec, "How a run is recorded", step 3). */
+export interface CallRecorder {
+  beginCall(start: Pick<CallCost, "operation" | "label"> & { model: string }): string;
+  endCall(id: string, cost: CallCost, state?: "complete" | "failed"): void;
+}
+
 export interface CoreDeps {
   provider: ProviderAdapter;
   /** The verifier's adapter, on its own model (ADR 0027). Default: `provider`. */
@@ -2177,6 +2183,8 @@ export interface CoreDeps {
   costs?: CallCost[];
   /** `readVersion()` from the CLI; "unknown" when absent. */
   engineVersion?: string;
+  /** Set only by `local`, `loop` and `ask`; GitHub Actions never sets it (ADR 0066 decision 6). */
+  usage?: CallRecorder;
 }
 
 /** `CoreDeps` plus GitHub and the settings: what `review`, `comment`, `threads` and `answer` need. */
@@ -6357,6 +6365,7 @@ export async function runProvider(
   extraDirs: string[] = [],
 ) {
   const started = Date.now();
+  const callId = recordBegin(deps, { ...what, model: limits.model });
   let result: Awaited<ReturnType<ProviderAdapter["run"]>>;
   try {
     result = await deps.provider.run({
@@ -6385,6 +6394,7 @@ export async function runProvider(
       terminalReason: `no result: ${String(error).slice(0, 120)}`,
     };
     deps.costs?.push(dead);
+    recordEnd(deps, callId, dead, "failed");
     deps.log(costLogLine(dead, { trigger: limits.trigger }));
     throw error;
   }
@@ -6429,8 +6439,27 @@ export async function runProvider(
     terminalReason: result.terminalReason,
   };
   deps.costs?.push(cost);
+  recordEnd(deps, callId, cost);
   deps.log(costLogLine(cost, { trigger: limits.trigger }));
   return result;
+}
+
+/** A recorder that throws is ignored: the log never changes a review (ADR 0066 decision 4). */
+function recordBegin(deps: CoreDeps, start: Parameters<CallRecorder["beginCall"]>[0]): string | undefined {
+  try {
+    return deps.usage?.beginCall(start);
+  } catch {
+    return undefined;
+  }
+}
+
+function recordEnd(deps: CoreDeps, callId: string | undefined, cost: CallCost, state?: "failed") {
+  if (callId === undefined) return;
+  try {
+    deps.usage?.endCall(callId, cost, state);
+  } catch {
+    return;
+  }
 }
 
 /** The link to a line of a file at the head commit, with the path's segments escaped. */

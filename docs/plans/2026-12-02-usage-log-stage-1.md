@@ -101,6 +101,13 @@ The highest risk: it touches the path every review takes.
 
 Covers AC1 to AC4, AC8, AC9, AC12.
 
+Progress (a root `TASKS.md` is not an allowed top-level path, so it is kept here):
+
+- Done: `CoreDeps.usage` and the `runProvider` begin and end, in the catch too (`src/engine-usage.test.ts`).
+- Left: `runLocal`, `runLoop` and `runAsk` recording; the Actions guard cases; the `--format json` byte test;
+  the home-touching tests; the type-check route for the dynamic import.
+- Next: `src/local-usage.ts`, the one place that loads `src/usage/store.ts` dynamically.
+
 ## Unit 5: import
 
 `wachiman usage import`: reads every run file under `history/`, inserts each once with `imported = 1`
