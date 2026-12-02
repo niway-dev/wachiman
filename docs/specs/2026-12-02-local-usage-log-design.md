@@ -11,6 +11,79 @@ change every `wachiman local`, `loop` and `ask` writes its cost, tokens and size
 `~/.wachiman/usage.sqlite`, always, before and after each model call. Nothing is sent anywhere. GitHub
 Actions runs are not touched.
 
+```mermaid
+erDiagram
+    machines ||--o{ runs : "ran on"
+    projects ||--o{ runs : "belongs to"
+    runs ||--o{ calls : "made"
+    runs ||--o{ run_files : "touched"
+    runs ||--o{ run_findings : "found"
+
+    machines {
+        text id PK "random UUID"
+        text os
+        text arch
+        text cpu
+        int memory_gb
+    }
+    projects {
+        text id PK "random UUID"
+        text repo_key UK "from the git remote"
+        text name "editable"
+        text upload_id UK "random, never committed"
+    }
+    runs {
+        text id PK "random UUID"
+        text project_id FK
+        text machine_id FK
+        text command "local, loop, ask"
+        text target_kind "branch, commit, range, working-tree, pull-request"
+        text base_sha
+        text head_sha
+        int commits
+        int files_changed
+        int lines_added
+        int lines_removed
+        text wachiman_version
+        text model
+        text credential "api-key, oauth-token, subscription, unknown"
+        text state "pending, complete, failed"
+        real cost_usd
+        text started_at
+        text ended_at
+    }
+    calls {
+        text id PK "random UUID"
+        text run_id FK
+        text operation
+        text state "pending, complete, failed"
+        int turns
+        int duration_ms
+        int input_tokens
+        int output_tokens
+        int cache_read_tokens
+        int cache_write_tokens
+        real cost_usd
+        text terminal_reason
+    }
+    run_files {
+        text run_id FK
+        text path "local only"
+        int lines_added
+        int lines_removed
+        int reviewed
+    }
+    run_findings {
+        text run_id FK
+        text severity
+        text topic
+        int count
+    }
+```
+
+The diagram shows the main columns; the full statement is under "Schema". Where each fact comes from in
+the code is under "What exists today".
+
 ## Decisions
 
 | # | Decision | Why | ADR |
@@ -33,7 +106,8 @@ Actions runs are not touched.
    built output imports at run time, and the ADR 0002 amendment decides if that is acceptable.
 2. **Files the model opened by itself.** Not available: `claude -p` runs with `--output-format json`
    (`src/providers/claude-code.ts:236`), which reports only a turn count. Counting them needs the stream
-   format. The columns exist and stay empty in this stage.
+   format. No column is created for a fact that cannot be measured; a later migration adds them when
+   it can be.
 3. **The first-run notice.** Proposed: one line the first time the database is created, "Wachiman now
    keeps a local log of what each run costs. Nothing is sent. See docs/usage-log.md." Wording is the owner's.
 
@@ -91,7 +165,7 @@ CREATE TABLE runs (
   pr_number INTEGER, branch TEXT,
   base_sha TEXT, head_sha TEXT,
   commits INTEGER, files_changed INTEGER, lines_added INTEGER, lines_removed INTEGER,
-  files_reviewed INTEGER, files_skipped INTEGER, files_opened INTEGER, searches INTEGER,
+  files_reviewed INTEGER, files_skipped INTEGER,
   wachiman_version TEXT NOT NULL,
   provider TEXT NOT NULL, provider_version TEXT,
   model TEXT, effort TEXT, profile TEXT,
