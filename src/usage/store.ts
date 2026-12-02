@@ -6,6 +6,7 @@ import { wachimanHome } from "../accounts/config.ts";
 import { parseKeepDays } from "../history/store.ts";
 import { applyLine, isBusy, markStale, openDatabase, openOrReplaceDamaged, pruneOld, setBusyTimeout, spendBudget } from "./database.ts";
 import { describeMachine, ensureMachine, ensureProject, newId, projectIdentity, type ProjectIdentity } from "./identity.ts";
+import { claimNotice, NOTICE } from "./notice.ts";
 import type { CallRow, FileRow, FindingRow, MachineRow, ProjectRow, RunRow, SpillLine } from "./rows.ts";
 import type { RunStart, UsageStore } from "./types.ts";
 import { appendSpill, importSpill, newProcessState, spillFile, type ProcessState } from "./spill.ts";
@@ -73,6 +74,15 @@ export function openUsageStore(env: Record<string, string | undefined>, options:
     if (isBusy(error)) state.spillOnly = true;
   };
 
+  // AC14: once per database, on the warning channel (standard error), never on standard output. A failure here costs the notice, not the open.
+  const showNotice = (opened: Database) => {
+    try {
+      if (claimNotice(opened, now())) warnOnce("notice", NOTICE);
+    } catch {
+      return;
+    }
+  };
+
   const busyTimeoutMs = options.busyTimeoutMs ?? BUSY_TIMEOUT_MS;
   const deadline = Date.now() + busyTimeoutMs;
   if (home !== undefined && !state.spillOnly) {
@@ -116,6 +126,7 @@ export function openUsageStore(env: Record<string, string | undefined>, options:
         step();
       }
       setBusyTimeout(opened, busyTimeoutMs);
+      showNotice(opened);
     } catch (error) {
       openError = error;
       giveUpOnLock(error);

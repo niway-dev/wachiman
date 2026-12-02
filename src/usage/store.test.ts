@@ -8,6 +8,7 @@ import { applyLine, openDatabase } from "./database.ts";
 import { line, NOW } from "./fixtures.ts";
 import { newProcessState, spillDir } from "./spill.ts";
 import { spawnGit, type GitRunner } from "../evidence.ts";
+import { NOTICE } from "./notice.ts";
 import { openUsageStore, type RunStart } from "./store.ts";
 
 const temps: string[] = [];
@@ -55,10 +56,22 @@ const read = (dir: string, sql: string) => {
     db.close();
   }
 };
+/** `warnings` leaves the first-run notice out, which the tests of its own read from `all`. */
 const open = (dir: string, env: Record<string, string> = {}, extra: Parameters<typeof openUsageStore>[1] = {}) => {
+  const all: string[] = [];
   const warnings: string[] = [];
-  const store = openUsageStore({ WACHIMAN_HOME: dir, ...env }, { warn: (t) => warnings.push(t), state: newProcessState(), ...extra });
-  return { store, warnings };
+  const store = openUsageStore(
+    { WACHIMAN_HOME: dir, ...env },
+    {
+      warn: (t) => {
+        all.push(t);
+        if (t !== NOTICE) warnings.push(t);
+      },
+      state: newProcessState(),
+      ...extra,
+    },
+  );
+  return { store, all, warnings };
 };
 const script = join(import.meta.dir, "record-process.ts");
 const spawn = (dir: string, args: Record<string, unknown>, env: Record<string, string> = {}) =>
@@ -67,11 +80,12 @@ const spawn = (dir: string, args: Record<string, unknown>, env: Record<string, s
     stdout: "pipe",
     stderr: "pipe",
   });
-const finish = async (proc: ReturnType<typeof spawn>) => ({
-  code: await proc.exited,
-  out: await new Response(proc.stdout).text(),
-  err: await new Response(proc.stderr).text(),
-});
+const finish = async (proc: ReturnType<typeof spawn>) => {
+  const raw = await new Response(proc.stderr).text();
+  const result = { code: await proc.exited, out: await new Response(proc.stdout).text(), err: raw.replace(`${NOTICE}\n`, "") };
+  // `raw` keeps the notice; it stays out of `toEqual`.
+  return Object.defineProperty(result, "raw", { value: raw, enumerable: false }) as typeof result & { raw: string };
+};
 const spillFiles = (dir: string) => (existsSync(spillDir(dir)) ? readdirSync(spillDir(dir)).filter((n) => n !== "rejected.jsonl") : []);
 
 describe("recording a run", () => {
@@ -546,5 +560,42 @@ describe("one deadline covers every step of the open (spec, 'A lock that does no
     expect(read(dir, "select id from runs order by id")).toEqual([{ id: "old" }, { id: "p" }]);
     open(dir, {}, { isAlive: () => true }).store.close();
     expect(read(dir, "select id from runs")).toEqual([{ id: "p" }]);
+  });
+});
+
+describe("the first-run notice (AC14)", () => {
+  test("says what the plan words it", () => {
+    expect(NOTICE).toBe(
+      "Wachiman now keeps a local log of what each run costs, on this machine only. Nothing is sent. See docs/usage-log.md.",
+    );
+  });
+
+  test("is passed to the warning channel once, when the database is first created, and is stored in meta", () => {
+    const dir = home();
+    const first = open(dir);
+    first.store.close();
+    expect(first.all).toEqual([NOTICE]);
+    expect(read(dir, "select key from meta where key = 'notice_shown_at'")).toHaveLength(1);
+    const second = open(dir);
+    second.store.close();
+    expect(second.all).toEqual([]);
+  });
+
+  test("is not repeated by a second store in the same process", () => {
+    const dir = home();
+    const state = newProcessState();
+    const a = open(dir, {}, { state });
+    a.store.close();
+    const b = open(dir, {}, { state });
+    b.store.close();
+    expect(a.all.filter((w) => w === NOTICE)).toHaveLength(1);
+    expect(b.all).toEqual([]);
+  });
+
+  test("goes to standard error of a process, never to standard output", async () => {
+    const dir = home();
+    const out = await finish(spawn(dir, { repoDir: repo(), calls: 1 }));
+    expect(out.out).toBe("REVIEW OUTPUT\n");
+    expect(out.raw).toBe(`${NOTICE}\n`);
   });
 });
