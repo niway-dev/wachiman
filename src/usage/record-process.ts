@@ -1,4 +1,3 @@
-/** Run by store.test.ts as a child process, to record from a second process. */
 import { openUsageStore } from "./store.ts";
 
 const {

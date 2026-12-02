@@ -125,7 +125,6 @@ export function importSpill(db: Database, home: string, state: ProcessState, { n
   return imported;
 }
 
-/** Leaves a claimed file where it is and makes it old enough for the next open to import it at once. */
 function releaseClaim(source: string, written: Date, now: Date) {
   const old = new Date(Math.min(written.getTime(), now.getTime() - ABANDONED_IMPORT_MS - 1));
   try {
