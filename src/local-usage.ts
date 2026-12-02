@@ -4,13 +4,12 @@ import type { CallRecorder, ReviewInput, ReviewResult } from "./engine";
 import type { ProviderAdapter } from "./providers/types";
 import type { RunEnd, RunStart, UsageStore } from "./usage/types.ts";
 
-/** What `runLoop` tells `runLocal` about the review it asks for. */
 export interface UsageContext {
   command: "loop";
   round: number;
 }
 
-// Held in a constant so the root type check does not follow it: spec, "How a run is recorded", step 1.
+// Spec, "How a run is recorded", step 1.
 const STORE = "./usage/store.ts";
 type StoreModule = { openUsageStore(env: Record<string, string | undefined>, options?: { warn?: (text: string) => void }): UsageStore };
 
@@ -18,7 +17,6 @@ const TERMINAL_REASONS = ["success", "budget", "turns", "timeout", "error", "no 
 const knownReason = (reason: string) => (TERMINAL_REASONS.includes(reason) ? reason : "error");
 
 export interface UsageRun {
-  /** Starts the run and returns the recorder `runProvider` takes; undefined when nothing is recorded. */
   begin(start: RunStart): CallRecorder | undefined;
   /** Completes the run once; later calls do nothing. */
   end(end: RunEnd): void;
@@ -28,7 +26,6 @@ export interface UsageRun {
 
 const NOTHING: UsageRun = { begin: () => undefined, end: () => {}, close: () => {} };
 
-/** Opens the store. A failure to load it prints one warning and returns a run that records nothing. */
 export async function openUsageRun(
   env: Record<string, string | undefined>,
   warn: (line: string) => void,
