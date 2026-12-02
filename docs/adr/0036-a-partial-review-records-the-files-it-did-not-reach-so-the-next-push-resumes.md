@@ -1,10 +1,11 @@
 # ADR 0036: A partial review records the files it did not reach, so the next push resumes
 
-- **Status:** proposed 2026-11-12. Implemented by the pull request that adds this line
-  (`fix/resume-after-partial-review`, NIW2-726). Builds on
-  [ADR 0011](0011-review-every-push-incrementally.md) (review every push incrementally) and
-  [ADR 0012](0012-automatic-thread-replies-and-a-per-pr-ceiling.md) (the per-pull-request ceiling).
-  It changes what ADR 0011 says about a partial review: it no longer leaves the marker where it was.
+- **Status:** Accepted (proposed 2026-11-12; accepted in code). Implemented in `src/engine.ts` (the
+  carry of unread files, around line 973) and `src/review-state.ts`, by the pull request
+  `fix/resume-after-partial-review` (NIW2-726). Builds on
+  [review every push incrementally](0011-review-every-push-incrementally.md) and
+  [automatic thread replies and a per-PR ceiling](0012-automatic-thread-replies-and-a-per-pr-ceiling.md) (the per-pull-request ceiling).
+  It changes what that first ADR says about a partial review: it no longer leaves the marker where it was.
 - **Date:** 2026-11-12
 
 ## Context

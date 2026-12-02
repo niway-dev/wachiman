@@ -1,9 +1,10 @@
 # ADR 0038: Remove the agent-review name
 
-- **Status:** accepted 2026-11-12 by the owner. Implemented by the pull request that adds this file
-  (`refactor/remove-agent-review`). Supersedes decisions 1, 2 and 4 of
-  [ADR 0023](0023-one-name-for-every-surface-people-type.md) where they keep `agent-review` alive
-  as an alias, and the non-goal of ADR 0023 that left the `AGENT_REVIEW_*` variables and the
+- **Status:** Accepted (2026-11-12), by owner instruction. Implemented: the old name survives only in
+  test fixtures, not in `src/`, `scripts/`, `.github/`, `templates/` or `package.json` (the only bin is
+  `wachiman`); by the pull request `refactor/remove-agent-review`. **Partly supersedes** [one name for every surface people type](0023-one-name-for-every-surface-people-type.md):
+  decisions 1, 2 and 4 where they keep `agent-review` alive
+  as an alias, and the non-goal of that ADR that left the `AGENT_REVIEW_*` variables and the
   `agent-review sha=` signature unchanged.
 - **Date:** 2026-11-12
 

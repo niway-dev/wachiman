@@ -1,6 +1,6 @@
 # ADR 0057: A memory exception is applied after discovery and every muted finding is shown
 
-- **Status:** proposed 2026-11-18. Not implemented.
+- **Status:** Accepted (proposed 2026-11-18; accepted in code). Implemented in `src/memory/mute.ts` (`applyMatches`, `buildMatchPrompt`, `renderMuting`), wired in `src/engine.ts`.
 - **Date:** 2026-11-18
 - **Issue:** [NIW2-867](https://linear.app/niway/issue/NIW2-867/wachiman-repository-memory-kept-in-git-proposed-from-review-feedback)
 - **Spec:** [repository memory kept in git](../specs/2026-11-18-repository-memory-design.md)

@@ -1,12 +1,6 @@
 # ADR 0006: Repository review policy lives in the repository, read from the base commit
 
-- **Status:** proposed 2026-10-30. The policy folder, `wachi.yml` and severity overrides are not
-  implemented. The `learned/` location is superseded by
-  [ADR 0056](0056-repository-memory-lives-in-wachiman-memory-and-changes-only-through-one-draft-pull-request.md),
-  proposed 2026-11-18: memory lives in `.wachiman/memory/`, and an `exception` entry may mute a
-  Consider or Info finding, which narrows the rule here that a learned lesson has no authority. The prerequisite of this ADR, issue #10, is fixed on `main`: the engine reads the focus file,
-  `CLAUDE.md` and `AGENTS.md` from the pull request's base commit (`readBaseInstructions`), but
-  from `base.sha`, not the merge-base of decision 3.
+- **Status:** Withdrawn (2026-12-02): the policy folder `.github/wachi/`, `wachi.yml` and `severity_overrides` were never built, and the product took other routes ([repository memory ADR](0056-repository-memory-lives-in-wachiman-memory-and-changes-only-through-one-draft-pull-request.md) puts memory in `.wachiman/memory/`; the settings file is `.wachiman.yml` in `src/repo-settings.ts`, with severity rules under `paths`). Was Proposed (2026-10-30). The `learned/` location was superseded by [repository memory ADR](0056-repository-memory-lives-in-wachiman-memory-and-changes-only-through-one-draft-pull-request.md), proposed 2026-11-18: memory lives in `.wachiman/memory/`, and an `exception` entry may mute a Consider or Info finding, which narrows the rule here that a learned lesson has no authority. What survives in code: the base-commit rule for review instructions. Its prerequisite, issue #10, is fixed on `main`: the engine reads the focus file, `CLAUDE.md` and `AGENTS.md` from the pull request's base commit (`readBaseInstructions`, `src/engine.ts`), but from `base.sha`, not the merge-base of decision 3.
 - **Date:** 2026-10-30
 - **Spec:** [2026-10-30-review-memory-and-threads-design.md](../specs/2026-10-30-review-memory-and-threads-design.md)
 
@@ -86,7 +80,7 @@ deliberate and visible, because a downgrade buried in prose silently mutes findi
 - Org-wide shared policy. A consumer can vendor it into each repository.
 - Executable rules or plugins.
 
-## Reopen if
+## Reopen when
 
 - A consumer needs one policy across many repositories and vendoring it per repository proves
   unworkable.

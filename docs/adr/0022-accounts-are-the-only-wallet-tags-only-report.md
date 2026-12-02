@@ -1,11 +1,6 @@
 # ADR 0022: Accounts are the only wallet; tags only report
 
-- **Status:** accepted 2026-11-12 (proposed 2026-11-06, approved in conversation by the owner). Implemented
-  in the hosted ledger, whose source is not in this repository (ADR 0021, Amendment (h); the
-  contract is [`docs/ledger-api.md`](../ledger-api.md)): accounts, the repository and caller limits, the
-  weekly limit and tag reports. Not built: the organization limit (a second reservation in the
-  organization's object).
-  Builds on [ADR 0021](0021-a-daily-spend-limit-kept-by-a-ledger-service.md).
+- **Status:** Accepted (2026-11-12), proposed 2026-11-06 and approved in conversation by the owner. Partly implemented: the hosted ledger holds accounts, the repository and caller limits, the weekly limit and tag reports, but its source is not in this repository ([the ledger ADR](0021-a-daily-spend-limit-kept-by-a-ledger-service.md), Amendment (h)), so that part is not verified here; the contract is [`docs/ledger-api.md`](../ledger-api.md) and the engine reads it in `src/ledger.ts`. Not built: the organization limit (a second reservation in the organization's object). Builds on [the daily spend limit ADR](0021-a-daily-spend-limit-kept-by-a-ledger-service.md).
 - **Spec:** [A daily spend limit across every repository](../specs/2026-11-06-daily-spend-limit-design.md)
 - **Issue:** [#122](https://github.com/niway-dev/wachiman/issues/122)
 

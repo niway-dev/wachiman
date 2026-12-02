@@ -1,11 +1,11 @@
 # ADR 0061: Bun is the development toolchain: `bun fmt`, `bun lint` and `bun check`, with a ratchet for what already exists
 
-- **Status:** accepted 2026-11-21. Implemented by the pull request that adds this file. Extends
-  [ADR 0002](0002-typescript-on-bun-zero-dependencies.md) (TypeScript on Bun): the runtime
+- **Status:** Accepted (2026-11-21). Implemented in `scripts/ratchet.ts`, `scripts/ratchet-baseline.json` and the `fmt`, `lint` and `check` scripts of `package.json`; the amendment of 2026-12-02 below is not implemented (`package.json` still pins `bun` and `@types/bun` to 1.3.4). Extends
+  [the TypeScript-on-Bun ADR](0002-typescript-on-bun-zero-dependencies.md) (TypeScript on Bun): the runtime
   dependencies stay as they are, and the one new package is a development dependency. Leaves
-  [ADR 0028](0028-the-npm-package-installs-bun-itself-behind-a-node-launcher-and-no-windows-executable.md)
+  [the npm-package-installs-Bun ADR](0028-the-npm-package-installs-bun-itself-behind-a-node-launcher-and-no-windows-executable.md)
   (the Bun that consumers receive) untouched; the proposed amendment of 2026-12-02 below changes that. Makes room for
-  [ADR 0053](0053-local-reviews-run-the-repository-formatters-and-linters-it-already-installed.md),
+  [the local-formatters-and-linters ADR](0053-local-reviews-run-the-repository-formatters-and-linters-it-already-installed.md),
   which has local reviews run the formatter and linter a repository already has.
 - **Date:** 2026-11-21
 

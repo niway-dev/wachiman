@@ -1,8 +1,8 @@
 # ADR 0064: New review behavior is opt-in per repository and off by default
 
-- **Status:** accepted by the owner on 2026-11-23. Builds on
-  [ADR 0048](0048-a-repository-settings-file-at-the-root-wachiman-yml.md) (the settings file) and
-  [ADR 0049](0049-model-and-effort-in-wachiman-yml-read-from-the-base-commit.md) (the base-commit
+- **Status:** Accepted (2026-11-23), by owner instruction. A policy with no code of its own; it governs behavior added after it (the `.wachiman.yml` settings file and workflow inputs it names exist in `src/config.ts`). Builds on
+  [the settings-file ADR](0048-a-repository-settings-file-at-the-root-wachiman-yml.md) (the settings file) and
+  [the model-and-effort ADR](0049-model-and-effort-in-wachiman-yml-read-from-the-base-commit.md) (the base-commit
   rule for keys that change what a review costs or does). No code changes with this ADR; it governs
   the behavior added after it.
 - **Date:** 2026-11-22

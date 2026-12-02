@@ -1,9 +1,8 @@
 # ADR 0049: Model and effort in `.wachiman.yml`, read from the base commit
 
-- **Status:** accepted 2026-11-13 by the owner. Implemented by the pull request that adds this
-  file (`feat/settings-model-effort`, stacked on `feat/init-project-kind`). Builds on
-  [ADR 0048](0048-a-repository-settings-file-at-the-root-wachiman-yml.md) (the settings file) and
-  uses the base-commit rule of [ADR 0006](0006-repository-review-policy.md), which reads review instructions from the base commit.
+- **Status:** Accepted (2026-11-13), by owner instruction. Implemented in `src/repo-settings.ts` (`model` and `effort`, read from the base commit by `readBaseSettings` in `src/engine.ts`). Builds on
+  [the repository settings file](0048-a-repository-settings-file-at-the-root-wachiman-yml.md) and
+  uses the base-commit rule of [the repository review policy](0006-repository-review-policy.md), which reads review instructions from the base commit.
 - **Date:** 2026-11-13
 
 ## Context

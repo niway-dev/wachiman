@@ -1,13 +1,13 @@
 # ADR 0043: References into a sibling carry the member and the commit, and every reader sees the same snapshots
 
-- **Status:** proposed 2026-11-13, accepted 2026-11-19. **Implemented** by phase 1 of the
+- **Status:** Accepted (2026-11-19; proposed 2026-11-13). Implemented in `src/distributed.ts`, by phase 1 of the
   [distributed-repo review design](../specs/2026-11-13-distributed-repo-review-design.md), local only
   and behind the explicit mode. It **supersedes, for runs with `--distributed-repo` only,**
-  decision 3 of [ADR 0031](0031-a-risk-map-whose-level-the-engine-computes-from-checked-facts.md)
-  and of [ADR 0032](0032-one-ask-core-for-pull-request-and-laptop-grounded-in-the-review.md), and
-  ADR 0032's non-goal "answering questions about code outside the change's repository"; it
+  decision 3 of [the risk map whose level the engine computes](0031-a-risk-map-whose-level-the-engine-computes-from-checked-facts.md)
+  and of [the one ask core for pull request and laptop](0032-one-ask-core-for-pull-request-and-laptop-grounded-in-the-review.md), and
+  that ADR's non-goal "answering questions about code outside the change's repository"; it
   **amends** decisions 1 and 3 of
-  [ADR 0027](0027-one-verifier-call-per-pull-request-drops-a-finding-only-with-a-checked-disproof.md).
+  [the one verifier call per pull request](0027-one-verifier-call-per-pull-request-drops-a-finding-only-with-a-checked-disproof.md).
   Without the flag those decisions hold unchanged.
 - **Date:** 2026-11-13
 - **Spec:** [Distributed-repo review](../specs/2026-11-13-distributed-repo-review-design.md),
@@ -111,7 +111,7 @@ is a new decision, not a reopen.
 - Reading a sibling's uncommitted changes.
 - A reference into a repository that is not a member of the workspace.
 
-## Reopen if
+## Reopen when
 
 - More than a few sibling references per run are removed by the check on real runs: the format
   or the prompt section is not working.

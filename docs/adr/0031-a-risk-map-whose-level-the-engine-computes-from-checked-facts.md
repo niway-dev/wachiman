@@ -1,14 +1,14 @@
 # ADR 0031: Every review carries a risk map whose level the engine computes from checked facts
 
-- **Status:** proposed 2026-11-11. **Implemented** by the stack starting at branch
-  `feat/risk-map-core`; the thresholds are uncalibrated, and the Martian run of spec open question 6
-  has not been done. **Decision 3 is to be superseded, for runs with `--distributed-repo` only,**
-  by [ADR 0043](0043-sibling-references-carry-the-member-and-the-commit.md) (proposed 2026-11-13,
-  not implemented): a fact may then point into a sibling snapshot as `member@sha:path:line`. Until
-  that is implemented, and always without the flag, decision 3 holds. Reuses
-  [ADR 0009](0009-investigation-is-requested-by-the-model-and-admitted-by-the-engine.md) and
-  [ADR 0016](0016-data-path-questions-chosen-by-the-engine.md) (the model proposes, the engine
-  decides) and [ADR 0030](0030-review-result-2-carries-verification-and-origin-with-an-explicit-downgrade-to-1.md)
+- **Status:** Accepted (proposed 2026-11-11; accepted in code). Implemented in `src/risk.ts` and
+  `src/engine.ts` (`buildRiskMap`), by the stack starting at branch `feat/risk-map-core`; the
+  thresholds are uncalibrated, and the Martian run of spec open question 6 has not been done.
+  **Partly superseded (2026-11-13)** by [sibling references carry the member and the commit](0043-sibling-references-carry-the-member-and-the-commit.md): decision 3, for runs with `--distributed-repo`
+  only; a fact may then point into a sibling snapshot as `member@sha:path:line`. Without the flag,
+  decision 3 holds. Reuses
+  [the model requests, the engine admits, investigation](0009-investigation-is-requested-by-the-model-and-admitted-by-the-engine.md) and
+  [data-path questions chosen by the engine](0016-data-path-questions-chosen-by-the-engine.md) (the model proposes, the engine
+  decides) and [review result 2](0030-review-result-2-carries-verification-and-origin-with-an-explicit-downgrade-to-1.md)
   (result `/2`).
 - **Date:** 2026-11-11
 - **Spec:** [A risk map on every review, and questions about the change](../specs/2026-11-11-risk-map-and-ask-design.md)
@@ -77,7 +77,7 @@ classifier and ties it to approvals
 - Repository-configured risk rules (belongs with ADR 0006).
 - A whole-PR map recomputed on every incremental push (spec, open question 1).
 
-## Reopen if
+## Reopen when
 
 - Over 50 reviewed pull requests on consumer repositories, more than 60% get the same level: the
   rule does not discriminate.

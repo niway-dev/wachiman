@@ -1,12 +1,13 @@
 # ADR 0034: A review loop driven by the CLI, which never edits code
 
-- **Status:** proposed 2026-11-11. Not implemented. Amends
-  [ADR 0020](0020-an-opt-in-on-laptop-review-history-with-deterministic-finding-tracking.md): its
+- **Status:** Accepted (proposed 2026-11-11; accepted in code). Implemented in `src/loop/` and the
+  `loop` mode of `src/cli.ts`; the `wachiman-loop` skill ships in `skills/wachiman-loop`. **Amended (2026-11-11)** by
+  [an opt-in on-laptop review history with deterministic finding tracking](0020-an-opt-in-on-laptop-review-history-with-deterministic-finding-tracking.md): its
   first reopen condition is met, and decision 4 here is the design it asked for. Reuses
-  [ADR 0003](0003-two-axis-finding-labels.md) (severity),
-  [ADR 0019](0019-a-review-core-behind-source-and-sink-ports-and-a-local-subscription-mode.md)
+  [two-axis finding labels](0003-two-axis-finding-labels.md) (severity),
+  [the review core behind ports ADR](0019-a-review-core-behind-source-and-sink-ports-and-a-local-subscription-mode.md)
   (local mode) and
-  [ADR 0030](0030-review-result-2-carries-verification-and-origin-with-an-explicit-downgrade-to-1.md)
+  [review result 2](0030-review-result-2-carries-verification-and-origin-with-an-explicit-downgrade-to-1.md)
   (result `/2`).
 - **Date:** 2026-11-11
 - **Spec:** [PR Confidence, a review loop and a local store](../specs/2026-11-11-pr-confidence-review-loop-and-local-store-design.md)
@@ -89,7 +90,7 @@ named the owner wanting it as a reopen condition. The owner now wants it for the
 - Running tests or builds between rounds.
 - Deciding that a change is ready to merge.
 
-## Reopen if
+## Reopen when
 
 - Loops that converge are later found to hide a defect a full pass would have caught: make the
   final full pass the default.

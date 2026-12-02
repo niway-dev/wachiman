@@ -1,10 +1,10 @@
 # ADR 0033: Every pull request review carries a fidelity grade the engine computes from checked claims
 
-- **Status:** proposed 2026-11-11. Not implemented. Amends
-  [ADR 0031](0031-a-risk-map-whose-level-the-engine-computes-from-checked-facts.md): a grade now
-  reads the risk map; the map itself stays "not a verdict". Reuses ADR 0031's rule (the model
-  proposes facts, the engine decides), [ADR 0003](0003-two-axis-finding-labels.md) (severity) and
-  [ADR 0030](0030-review-result-2-carries-verification-and-origin-with-an-explicit-downgrade-to-1.md)
+- **Status:** Accepted (proposed 2026-11-11; accepted in code). Implemented in `src/fidelity/`
+  (`grade.ts`, `claims.ts`, `sink.ts`) and wired in `src/engine.ts` (`buildFidelity`). **Amended (2026-11-11)** [a risk map whose level the engine computes from checked facts](0031-a-risk-map-whose-level-the-engine-computes-from-checked-facts.md): a grade now
+  reads the risk map; the map itself stays "not a verdict". Reuses that ADR's rule (the model
+  proposes facts, the engine decides), [two-axis finding labels](0003-two-axis-finding-labels.md) (severity) and
+  [review result 2](0030-review-result-2-carries-verification-and-origin-with-an-explicit-downgrade-to-1.md)
   (result `/2`).
 - **Date:** 2026-11-11
 - **Spec:** [PR Confidence, a review loop and a local store](../specs/2026-11-11-pr-confidence-review-loop-and-local-store-design.md)
@@ -102,7 +102,7 @@ top grade; a grade reserved for documentation changes was rejected by the owner.
 - Judging code quality.
 - A grade in `wachiman local`.
 
-## Reopen if
+## Reopen when
 
 - The owner's judgements show A wrong on a serious miss more often than the rate they accept.
 - More than 60% of graded pull requests in 50 reviews land on the same letter: the scale does not

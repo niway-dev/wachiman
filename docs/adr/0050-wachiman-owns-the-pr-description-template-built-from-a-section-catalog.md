@@ -1,6 +1,6 @@
 # ADR 0050: Wachiman owns the PR description template, built from a section catalog
 
-- **Status:** proposed 2026-11-14. Not implemented.
+- **Status:** Accepted (2026-12-02; proposed 2026-11-14; accepted in code). Implemented in `src/pr-template/catalog.ts` and `templates/pr/sections.json`.
 - **Date:** 2026-11-14
 - **Issue:** [NIW2-776](https://linear.app/niway/issue/NIW2-776/wachiman-build-install-check-and-format-the-pr-description-template)
 - **Spec:** [`wachiman pr-template`](../specs/2026-11-14-pr-template-command-design.md)
@@ -79,7 +79,7 @@ picks which optional sections it uses and may add its own, within limits Wachima
   claims.
 - A template language. The catalog is data, not templates with logic.
 
-## Reopen if
+## Reopen when
 
 - Someone wants the template without Wachiman, or the owner's agent tooling becomes public: then a
   separate repository for templates and agent tooling beats this.

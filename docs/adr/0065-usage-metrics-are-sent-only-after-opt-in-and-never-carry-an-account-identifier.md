@@ -1,13 +1,12 @@
 # ADR 0065: Usage metrics are sent only after opt-in, and never carry an account identifier
 
-- **Status:** accepted 2026-11-26, implemented in the release that adds `wachiman telemetry` (the CLI side:
-  `src/telemetry/`, the `init` question and `wachiman telemetry`; the HTTP contract is
-  [telemetry-api.md](../telemetry-api.md)). It amends decision 5 of
-  [ADR 0019](0019-a-review-core-behind-source-and-sink-ports-and-a-local-subscription-mode.md) and the
-  statements of it that [ADR 0039](0039-the-laptop-reads-the-ledger-and-one-report-covers-laptop-and-actions-runs.md)
-  and [ADR 0042](0042-what-a-run-may-read-depends-on-where-its-output-goes.md) rely on, and it
+- **Status:** Accepted (2026-11-26). Implemented on the CLI side in `src/telemetry/`, `src/init/telemetry.ts` (the `init` question) and the `wachiman telemetry` command in `src/cli.ts`; the HTTP contract is
+  [telemetry-api.md](../telemetry-api.md). It amends decision 5 of
+  [the review-core ADR](0019-a-review-core-behind-source-and-sink-ports-and-a-local-subscription-mode.md) and the
+  statements of it that [the ledger-reading ADR](0039-the-laptop-reads-the-ledger-and-one-report-covers-laptop-and-actions-runs.md)
+  and [the run-reads ADR](0042-what-a-run-may-read-depends-on-where-its-output-goes.md) rely on, and it
   supersedes in part the "no hosted service" non-goal of
-  [ADR 0001](0001-distribution-and-trust.md), for the usage receiver only. The
+  [the distribution-and-trust ADR](0001-distribution-and-trust.md), for the usage receiver only. The
   [optional usage telemetry spec](../specs/2026-11-24-optional-usage-telemetry-design.md) is the design it follows.
 - **Date:** 2026-11-25
 

@@ -1,7 +1,6 @@
 # ADR 0004: A second provider, Codex, for reviews by OpenAI models
 
-- **Status:** accepted for the engine; the workflow integration is a follow-up
-- **Date:** 2026-10-26
+- **Status:** Accepted (2026-10-26) for the engine; the workflow integration is a follow-up. Partly implemented: the engine side is in `src/providers/codex.ts`; the follow-up is not built, since the `provider` input of `.github/workflows/review.yml` says only `claude-code` exists and the local review runs only on Claude Code (`src/local.ts`).
 
 ## Context
 

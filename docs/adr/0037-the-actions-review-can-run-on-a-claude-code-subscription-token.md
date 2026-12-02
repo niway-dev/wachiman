@@ -1,7 +1,8 @@
 # ADR 0037: The Actions review can run on a Claude Code subscription token
 
-- **Status:** proposed 2026-11-12; implemented by the pull request that adds this record.
-  Not yet proven with a real token: see "Consequences" and the pull request's "Not proven".
+- **Status:** Accepted (proposed 2026-11-12; accepted in code). Implemented in `src/providers/claude-code.ts`
+  (`OAUTH_TOKEN_VAR`), `src/engine.ts` and `.github/workflows/wachiman-review.yml`, by the pull request that adds this record.
+  Proven with a real token on 2026-12-02: a private repository of the owner whose only secret is `CLAUDE_CODE_OAUTH_TOKEN` ran the review job on a pull request, and it passed.
 - **Date:** 2026-11-12
 - **Relates to:** [ADR 0019](0019-a-review-core-behind-source-and-sink-ports-and-a-local-subscription-mode.md)
   decisions 4 and 6, [ADR 0001](0001-distribution-and-trust.md) (the key reaches the child only
@@ -104,7 +105,7 @@ use of the binary change) is therefore not what reopens this record.
 - Calling Anthropic's API with the token.
 - Any automatic choice between the two credentials beyond "the token wins if present".
 
-## Reopen if
+## Reopen when
 
 - Anthropic changes how `claude -p` treats `CLAUDE_CODE_OAUTH_TOKEN` (precedence, bare mode,
   what the token can do, or its terms for CI use): revisit decisions 1 and 3.

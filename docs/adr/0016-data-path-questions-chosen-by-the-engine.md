@@ -1,7 +1,6 @@
 # ADR 0016: Data-path questions are chosen by the engine from the added lines
 
-- **Status:** accepted 2026-11-03. Implemented by the pull request that adds this file
-  (`src/questions/`, `buildBatchPrompt`).
+- **Status:** Accepted (2026-11-03). Implemented in `src/questions/` and `buildBatchPrompt` (`src/engine.ts`).
 - **Date:** 2026-11-02
 - **Evidence:**
   - [Field run 2026-11-02](https://github.com/niway-dev/wachiman-benchmarks/blob/main/2026-11-02-field/README.md),
@@ -94,7 +93,7 @@ ask what a new action does, not what a delete is aimed at or what bounds a wait.
 - Reading unchanged code in the triggers, or calling the model to classify a file.
 - Changing batching, budgets or the number of calls.
 
-## Reopen if
+## Reopen when
 
 - A replay of the field-run pull requests (#478, #479, #482, #483) with these questions on finds no
   more of their real Medium+ bugs than the same engine without them. Then remove the questions that

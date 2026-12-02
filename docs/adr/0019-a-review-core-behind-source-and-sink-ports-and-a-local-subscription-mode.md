@@ -1,18 +1,6 @@
 # ADR 0019: A review core behind source and sink ports, and a local mode on the developer's own subscription
 
-- **Status:** proposed 2026-11-03; the extraction (decision 1, the GitHub sink of decision 3, the
-  formats of decision 9) is implemented by PR [#111](https://github.com/niway-dev/wachiman/pull/111);
-  decisions 2–9 (the subscription mode, the `local-git` connector, the terminal, Markdown and JSON
-  sinks, the profiles and the `local` command) are implemented by PR
-  [#112](https://github.com/niway-dev/wachiman/pull/112), stacked on #111; neither is merged. Level
-  (c) of the validation (the owner's run on kaipu-record #386) is not yet recorded. Amends
-  [ADR 0001](0001-distribution-and-trust.md) decision 7 (the provider adapter was the only
-  boundary) and its trust model (which assumed a CI job holding an API key).
-  Working-tree non-goal reopened and implemented by CLI slice 6 (`feat/cli-working-tree`):
-  explicit tracked-only `staged|all` snapshots, input/result `/2`, no mutation of the real checkout.
-  The GitHub sink's "unchanged in output" is amended by
-  [ADR 0055](0055-the-review-comment-is-rendered-in-fixed-slots-from-a-view-model.md) (proposed).
-- **Date:** 2026-11-03
+- **Status:** Accepted (proposed 2026-11-03; accepted in code). Implemented in `reviewChange` (`src/engine.ts`), `src/connectors/local-git.ts`, `src/sinks/` and `src/local.ts` (terminal, Markdown and JSON sinks), `src/formats.ts` and `docs/formats/`: the extraction (decision 1, the GitHub sink of decision 3, the formats of decision 9) by PR [#111](https://github.com/niway-dev/wachiman/pull/111); decisions 2 to 9 (the subscription mode, the `local-git` connector, the terminal, Markdown and JSON sinks, the profiles and the `local` command) by PR [#112](https://github.com/niway-dev/wachiman/pull/112), stacked on #111. Level (c) of the validation (the owner's run on kaipu-record #386) was not recorded when written. Amends decision 7 of [the distribution and trust ADR](0001-distribution-and-trust.md) (the provider adapter was the only boundary) and its trust model (which assumed a CI job holding an API key). Working-tree non-goal reopened and implemented by CLI slice 6 (`feat/cli-working-tree`; `src/connectors/working-tree.ts`): explicit tracked-only `staged|all` snapshots, input/result `/2`, no mutation of the real checkout. **Amended** by [the review comment layout ADR](0055-the-review-comment-is-rendered-in-fixed-slots-from-a-view-model.md) (Accepted): the GitHub sink's "unchanged in output".
 - **Spec:** [2026-11-03-local-review-design.md](../specs/2026-11-03-local-review-design.md)
 - **Issue:** [#103](https://github.com/niway-dev/wachiman/issues/103)
 - **Evidence:** research 2026-11-03
@@ -166,7 +154,7 @@ is what `claude -p` bills.
 - Any change to what the model is asked, or to the output schema.
 - A hosted service, a queue or an account of Wachiman's own (ADR 0001).
 
-## Reopen if
+## Reopen when
 
 - A change to either format cannot be additive: publish `/2`, and decide then how long `/1` is
   still read.

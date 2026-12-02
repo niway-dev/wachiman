@@ -1,10 +1,10 @@
 # ADR 0062: A review the run cannot pay for in full is skipped, and the operator approves a budget for one head
 
-- **Status:** proposed 2026-11-21. Amends decisions 3, 4, 5, 6, 7, 8 and 10 and the rejected
+- **Status:** Accepted (proposed 2026-11-21; accepted in code). Implemented by [the budget gate PR](https://github.com/niway-dev/wachiman/pull/295): `checkApproval` and the skip comment in `src/engine.ts`, `approveMaxUsd` in `src/config.ts`, `approve_max_usd` in `.github/workflows/review.yml`. Amends decisions 3, 4, 5, 6, 7, 8 and 10 and the rejected
   alternative "Ask in the pull request before reviewing" of
-  [ADR 0037](0037-a-pull-request-above-the-size-gate-is-not-reviewed.md). Builds on
-  [ADR 0012](0012-automatic-thread-replies-and-a-per-pr-ceiling.md) (the per-pull-request ceiling)
-  and [ADR 0036](0036-a-partial-review-records-the-files-it-did-not-reach-so-the-next-push-resumes.md)
+  [the size-gate ADR](0037-a-pull-request-above-the-size-gate-is-not-reviewed.md). Builds on
+  [the automatic-replies and per-PR ceiling ADR](0012-automatic-thread-replies-and-a-per-pr-ceiling.md) (the per-pull-request ceiling)
+  and [the partial-review ADR](0036-a-partial-review-records-the-files-it-did-not-reach-so-the-next-push-resumes.md)
   (a partial review resumes on the next push).
   Design: [budget gate spec](../specs/2026-11-21-budget-gate-design.md).
 - **Date:** 2026-11-21

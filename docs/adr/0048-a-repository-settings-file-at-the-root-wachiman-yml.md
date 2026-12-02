@@ -1,7 +1,7 @@
 # ADR 0048: A repository settings file at the root, `.wachiman.yml`
 
-- **Status:** accepted 2026-11-13 by the owner. Implemented by the pull request that adds this
-  file (`feat/init-project-kind`). Implements the `wachiman init` step "Project type".
+- **Status:** Accepted (2026-11-13), by owner instruction. Implemented in `src/repo-settings.ts` (the `kind` key) and
+  `src/init/args.ts` (`--project-kind`); it is the `wachiman init` step "Project type".
 - **Date:** 2026-11-13
 
 ## Context

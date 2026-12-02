@@ -1,10 +1,6 @@
 # ADR 0010: The name Wachiman and a brand line on every comment
 
-- **Status:** accepted. Supersedes decision 1 of [ADR 0005](0005-name-wachi-reviewer.md).
-  **Decision 2 amended** (2026-11-18) by the [review comment layout spec](../specs/2026-11-14-review-comment-layout-design.md),
-  recorded in [ADR 0055](0055-the-review-comment-is-rendered-in-fixed-slots-from-a-view-model.md)
-  (proposed, not accepted yet): on an inline finding the brand is the first cell of the table's first row.
-- **Date:** 2026-10-31
+- **Status:** Accepted (2026-10-31). Implemented: `BRAND` in `src/engine.ts` and `src/review-format/status.ts`, `MENTION_ALIASES` in `src/engine.ts`. Supersedes decision 1 of [the Wachi Reviewer name ADR](0005-name-wachi-reviewer.md). **Partly superseded (2026-11-06)** by [the one-name ADR](0023-one-name-for-every-surface-people-type.md): decision 3, `/wachiman` is now the default command and `/wachi` the alias. **Decision 2 amended (2026-11-18)** by the [review comment layout spec](../specs/2026-11-14-review-comment-layout-design.md), recorded in [the review comment layout ADR](0055-the-review-comment-is-rendered-in-fixed-slots-from-a-view-model.md) (Accepted, implemented in `src/review-format/`): on an inline finding the brand is the first cell of the table's first row.
 - **Numbering:** accepted as "ADR 0009" on 2026-10-31. A second record
   ([ADR 0009](0009-investigation-is-requested-by-the-model-and-admitted-by-the-engine.md)) took the
   same number the same day, so this one was renumbered 0010. The comment above `MENTION_ALIASES` in

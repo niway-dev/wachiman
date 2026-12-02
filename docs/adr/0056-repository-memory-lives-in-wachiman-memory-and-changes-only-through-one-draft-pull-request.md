@@ -1,6 +1,6 @@
 # ADR 0056: Repository memory lives in `.wachiman/memory/` and changes only through one draft pull request
 
-- **Status:** proposed 2026-11-18. Not implemented.
+- **Status:** Accepted (proposed 2026-11-18; accepted in code). Implemented in `src/memory/` (`propose.ts` opens the draft pull request from the `wachiman/memory` branch, `load.ts`, `entries.ts`, `command.ts`).
 - **Date:** 2026-11-18
 - **Issue:** [NIW2-867](https://linear.app/niway/issue/NIW2-867/wachiman-repository-memory-kept-in-git-proposed-from-review-feedback)
 - **Spec:** [repository memory kept in git](../specs/2026-11-18-repository-memory-design.md)

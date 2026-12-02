@@ -1,10 +1,10 @@
 # ADR 0035: A rebuildable SQLite index beside the history run files
 
-- **Status:** proposed 2026-11-11. Implemented in `src/store/` (slice 3, #189). Builds on
-  [ADR 0020](0020-an-opt-in-on-laptop-review-history-with-deterministic-finding-tracking.md)
+- **Status:** Accepted (proposed 2026-11-11; accepted in code). Implemented in `src/store/` (slice 3, #189). Builds on
+  [an opt-in on-laptop review history with deterministic finding tracking](0020-an-opt-in-on-laptop-review-history-with-deterministic-finding-tracking.md)
   without changing it: the run files stay the record. Reuses
-  [ADR 0001](0001-distribution-and-trust.md) (no hosted service) and
-  [ADR 0002](0002-typescript-on-bun-zero-dependencies.md) (no libraries unless the owner asks; the engine has none).
+  [distribution and trust](0001-distribution-and-trust.md) (no hosted service) and
+  [TypeScript on Bun with zero dependencies](0002-typescript-on-bun-zero-dependencies.md) (no libraries unless the owner asks; the engine has none).
 - **Date:** 2026-11-11
 - **Spec:** [PR Confidence, a review loop and a local store](../specs/2026-11-11-pr-confidence-review-loop-and-local-store-design.md)
 - **Issue:** #181
@@ -55,7 +55,7 @@ every command depends on.
 - Sending any figure anywhere. (ADR 0039 adds a read of the GitHub-side ledger; it still sends nothing.)
 - Enforcing a spend limit. That is issue #122 and pull request #129.
 
-## Reopen if
+## Reopen when
 
 - Rebuilding the index takes long enough on real histories that it must be updated in place.
 - The owner wants one dashboard for laptop and GitHub reviews: that needs the usage line of the

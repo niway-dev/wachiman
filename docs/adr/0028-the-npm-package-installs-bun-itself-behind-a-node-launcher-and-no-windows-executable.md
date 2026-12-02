@@ -1,24 +1,6 @@
 # ADR 0028: The npm package `wachiman` installs Bun itself and ships the source behind a Node launcher; there is no Windows executable
 
-- **Status:** accepted 2026-11-09, amended 2026-11-09 (the Windows executable was tried and
-  abandoned; Bun now comes with the package). Decisions 1, 2, 4 and 5 (the npm package, the Node
-  launcher with its bundled Bun, the source path, gated publishing) are implemented by the npm
-  packaging slice (branches `feat/npm-package` and `feat/npm-bundled-bun`). Published to
-  npm (the `wachiman` package, version 1.16.0 on 2026-11-15). **Windows is not tested in CI, and is expected to work wherever Node and Bun run:** the `windows-latest` job was removed
-  (see Decision 3).
-  **Amends** draft
-  [ADR 0026 in PR #135](https://github.com/niway-dev/wachiman/pull/135) (PR #135, unmerged): keeps its
-  decisions 1 (package `wachiman`, trusted publishing) and 3 (`skills install`); **replaces** its
-  decision 2 (`npx` unsupported), decision 4 (the source installer goes after one release) and
-  decision 5 (zero dependencies: the package now has the runtime, and since 2026-11-13 the approved terminal packages of ADR 0002). Whichever of #135 and
-  this record merges first, the other's rebase adds the cross-reference in the Status line.
-  Amends [ADR 0001](0001-distribution-and-trust.md) as draft 0026 already does (npm taken up with
-  provenance); **amends** [ADR 0002](0002-typescript-on-bun-zero-dependencies.md) (its "no
-  runtime dependencies" now allows the pinned `bun` package, and, by the amendment of 2026-11-13, the
-  libraries the owner approves one by one; Bun stays the runtime and the engine has no dependency of its own); consistent with
-  [ADR 0023](0023-one-name-for-every-surface-people-type.md). Supersedes
-  decision 3 of the [design spec](../specs/2026-11-09-cli-and-verified-reviews-design.md), which
-  proposed a Windows executable.
+- **Status:** Accepted (2026-11-09), amended 2026-11-09 (the Windows executable was tried and abandoned; Bun now comes with the package). Implemented: decisions 1, 2, 4 and 5 (the npm package, the Node launcher with its bundled Bun, the source path, gated publishing) are in `package.json`, `bin/wachiman.js` and the `verify-tests`, `verify` and `publish` jobs of `.github/workflows/release-please.yml`, from the npm packaging slice (branches `feat/npm-package` and `feat/npm-bundled-bun`). Published to npm (the `wachiman` package, version 1.16.0 on 2026-11-15). **Windows is not tested in CI, and is expected to work wherever Node and Bun run:** the `windows-latest` job was removed (see Decision 3). **Amended (2026-12-02, proposed, not implemented)** by the amendment at the end of this file: the pinned Bun moves to 1.4.5 (`package.json` still pins 1.3.4). **Amends** draft [ADR 0026 in PR #135](https://github.com/niway-dev/wachiman/pull/135) (PR #135, unmerged): keeps its decisions 1 (package `wachiman`, trusted publishing) and 3 (`skills install`); **replaces** its decision 2 (`npx` unsupported), decision 4 (the source installer goes after one release) and decision 5 (zero dependencies: the package now has the runtime, and since 2026-11-13 the approved terminal packages of [the TypeScript on Bun ADR](0002-typescript-on-bun-zero-dependencies.md)). Whichever of #135 and this record merges first, the other's rebase adds the cross-reference in the Status line. Amends [the distribution and trust ADR](0001-distribution-and-trust.md) as draft 0026 already does (npm taken up with provenance); **amends** [the TypeScript on Bun ADR](0002-typescript-on-bun-zero-dependencies.md) (its "no runtime dependencies" now allows the pinned `bun` package, and, by the amendment of 2026-11-13, the libraries the owner approves one by one; Bun stays the runtime and the engine has no dependency of its own); consistent with [the one-name ADR](0023-one-name-for-every-surface-people-type.md). **Supersedes decision 3** of the [design spec](../specs/2026-11-09-cli-and-verified-reviews-design.md), which proposed a Windows executable.
 - **Date:** 2026-11-09
 - **Spec:** [The Wachiman CLI and verified reviews](../specs/2026-11-09-cli-and-verified-reviews-design.md),
   decisions 1–4; [command contract §7](../specs/2026-11-09-cli-command-contract.md).

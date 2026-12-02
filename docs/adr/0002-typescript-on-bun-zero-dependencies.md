@@ -1,7 +1,6 @@
 # ADR 0002: TypeScript on Bun, no runtime dependencies
 
-- **Status:** accepted
-- **Date:** 2026-10-25
+- **Status:** Accepted (2026-10-25). Implemented: `package.json` declares exactly the packages in the amendment table (`bun`, `chalk`, `@clack/prompts`), and `test/dependencies.test.ts` guards where they may be imported. **Amended (2026-10-31, 2026-11-09, 2026-11-13)** below: how a dependency may enter. **Amendment (2026-12-02)** below, a build step and `reylo`, is Proposed and not implemented (no `src/usage/`, no `reylo` in `package.json`). See [the npm package ADR](0028-the-npm-package-installs-bun-itself-behind-a-node-launcher-and-no-windows-executable.md).
 
 ## Context
 
@@ -51,7 +50,7 @@ Reasons:
 - A second implementation language for provider adapters. Adapters are TypeScript modules behind
   the `ProviderAdapter` interface.
 
-## Reopen if
+## Reopen when
 
 - A provider adapter needs a runtime that Bun cannot drive.
 - A second maintainer prefers another stack and is willing to carry the migration.

@@ -1,14 +1,16 @@
 # ADR 0037: A pull request above the size gate is not reviewed, and one comment says how to lift it
 
-- **Status:** accepted 2026-11-12 by the owner. Implemented by the pull request that adds this
-  file (`feat/review-cost-gate`). Builds on [ADR 0012](0012-automatic-thread-replies-and-a-per-pr-ceiling.md)
-  (the per-pull-request ceiling) and [ADR 0036](0036-a-partial-review-records-the-files-it-did-not-reach-so-the-next-push-resumes.md)
+- **Status:** Accepted (2026-11-12), by owner instruction. Partly implemented: the estimate before any
+  model call (decisions 1, 2 and 9) is in `src/estimate.ts`; the gate decisions are replaced in code
+  by the budget gate (`WACHIMAN_SIZE_GATE_USD` is deprecated and no longer gates a review,
+  `src/config.ts:281`). **Partly superseded (2026-11-21)** by [a review the run cannot pay for in full is skipped, and the operator approves a budget for one head](0062-a-review-the-run-cannot-pay-for-in-full-is-skipped-and-the-operator-approves-a-budget-for-one-head.md):
+  decisions 3, 4, 5, 6, 7, 8 and 10 and the rejected alternative "Ask in the pull request before reviewing":
+  the gate becomes the room the run may spend, and the
+  operator approves a budget for one head. The text below is the behaviour before that change.
+  Builds on [automatic thread replies and a per-PR ceiling](0012-automatic-thread-replies-and-a-per-pr-ceiling.md)
+  (the per-pull-request ceiling) and [a partial review records the files it did not reach](0036-a-partial-review-records-the-files-it-did-not-reach-so-the-next-push-resumes.md)
   (a partial review resumes on the next push). It changes what a pull request far larger than one
   run budget gets: no review instead of a partial review of its riskiest batches.
-  Decisions 3, 4, 5, 6, 7, 8 and 10 and the rejected alternative "Ask in the pull request before reviewing" are
-  amended by [ADR 0062](0062-a-review-the-run-cannot-pay-for-in-full-is-skipped-and-the-operator-approves-a-budget-for-one-head.md)
-  (amendment pending implementation): the gate becomes the room the run may spend, and the
-  operator approves a budget for one head. The text below is still the current behaviour.
 - **Date:** 2026-11-12
 
 ## Context
