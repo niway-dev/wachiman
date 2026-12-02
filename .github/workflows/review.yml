@@ -226,7 +226,7 @@ on:
           without that job in the caller a proposal can be shown but not recorded. See docs/cli.md
         type: boolean
         default: false
-    # Pass one or both; the rule for empty and both-set secrets is in docs/install.md, "Review on a Claude subscription".
+    # Pass one or both. Which one wins, and why a run is never retried with the other, is in docs/install.md, "Review on a Claude subscription".
     secrets:
       ANTHROPIC_API_KEY:
         description: Anthropic API key that pays for the review (billed per token)
