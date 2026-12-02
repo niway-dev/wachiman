@@ -6082,6 +6082,8 @@ async function reviewBatch(
   threads: Thread[],
   part: { index: number; total: number; retry?: boolean },
   budgetUsd: number,
+  /** K9 results kept from a rate-limited first attempt: its units are not run again. */
+  carried?: K9Settled,
 ) {
   // Batches run side by side, so every line this one prints names it.
   const deps = attributed(core, part);
@@ -6101,7 +6103,7 @@ async function reviewBatch(
     const label = `batch ${part.index}/${part.total}${part.retry ? " retry" : ""}`;
     // Detective's K9 units start before the review call so that all of them run side by side. A
     // retry covers only the files the first pass left unread, which is the review call's job.
-    const units = part.retry ? [] : (ctx.k9Units ?? []);
+    const units = part.retry ? [] : (ctx.k9Units ?? []).filter((unit) => !carried?.settled.has(unit.id));
     const k9Diff = units.length > 0 ? annotateDiff(files) : "";
     const k9Calls = units.map((unit) =>
       attempt(
@@ -6147,7 +6149,7 @@ async function reviewBatch(
       budgetUsd,
     );
     // Settled before the review call's outcome is looked at, so their cost counts whatever happens to it.
-    const k9 = settleK9Calls(deps, await Promise.all(k9Calls), files, ctx.headDir);
+    const k9 = settleK9Calls(deps, await Promise.all(k9Calls), files, ctx.headDir, carried);
     if (!call.ok) {
       deps.warn(`A batch call failed: ${call.error}`);
       return {
@@ -6159,6 +6161,7 @@ async function reviewBatch(
         usage: k9.usage,
         failed: true,
         rejection: undefined,
+        k9,
       };
     }
     const result = call.value;
@@ -6193,25 +6196,38 @@ async function reviewBatch(
         result.isError && result.terminalReason === "error"
           ? { kind: result.providerError ?? ("other" as ProviderErrorClass), text: result.errorText ?? "" }
           : undefined,
+      k9,
     };
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
 }
 
+/** The findings of the K9 units that answered, and the ids of the units a rate-limit retry must not run again. */
+type K9Settled = { findings: Finding[]; settled: Set<string> };
+
 /**
- * What a batch's K9 units gave: the findings of the units that answered, and the cost of all of them.
- * A unit that failed, returned no output or was cut at its cap is dropped with a log line and the
- * batch keeps the review call's findings; what it spent still counts. A finding on a file outside
- * the batch is dropped: the unit may read the whole checkout, but the batch answers for its own files.
+ * What a batch's K9 units gave: the findings of the units that answered, and the cost of all of them
+ * (`carried` is a first attempt's result: its findings come first and its cost is not counted again).
+ * A unit that returned no output or was cut at its cap is dropped with a log line and the batch keeps
+ * the review call's findings; what it spent still counts. A retry runs again the units that failed or gave no
+ * output, and not the ones that answered or hit their cap (they would hit it again). A finding on a file outside the batch is dropped: the unit may
+ * read the whole checkout, but the batch answers for its own files.
  */
 function settleK9Calls(
   deps: CoreDeps,
   calls: { unit: K9Unit; r: Awaited<ReturnType<typeof attempt<Awaited<ReturnType<typeof runProvider>>>>> }[],
   files: ReviewFile[],
   headDir: string,
+  carried?: K9Settled,
 ) {
-  const total = { findings: [] as Finding[], costUsd: 0, turns: 0, usage: NO_USAGE as TokenUsage };
+  const total = {
+    findings: [...(carried?.findings ?? [])],
+    settled: new Set(carried?.settled),
+    costUsd: 0,
+    turns: 0,
+    usage: NO_USAGE as TokenUsage,
+  };
   const own = new Set(files.map((f) => f.filename));
   for (const { unit, r } of calls) {
     if (!r.ok) {
@@ -6223,6 +6239,7 @@ function settleK9Calls(
     total.turns += r.value.turns;
     total.usage = addUsage(total.usage, r.value.usage ?? NO_USAGE);
     const raw = !r.value.isError ? (r.value.structuredOutput as ReviewOutput | undefined) : undefined;
+    if (raw || r.value.terminalReason === "budget") total.settled.add(unit.id);
     if (!raw || r.value.terminalReason === "budget") {
       deps.warn(`K9 unit ${unit.id} returned no usable output (${r.value.terminalReason}) and is dropped.`);
       continue;
@@ -6259,15 +6276,18 @@ async function pause(deps: CoreDeps, ms: number) {
   else await new Promise<void>((resolve) => setTimeout(resolve, ms));
 }
 
-/** `reviewBatch`, with one retry of the same batch after a backoff when the API rate-limited the call. */
+/**
+ * `reviewBatch`, with one retry after a backoff when the API rate-limited the call. The retry runs the
+ * review call again, and the K9 units that did not answer; the ones that did keep their first result.
+ */
 async function reviewBatchBackingOff(...args: Parameters<typeof reviewBatch>): Promise<BatchResult> {
-  const [deps, , , , , part] = args;
+  const [deps, limits, ctx, files, threads, part, budgetUsd] = args;
   const first = await reviewBatch(...args);
   if (first.rejection?.kind !== "rate_limit") return first;
   const wait = deps.rateLimitBackoffMs ?? RATE_LIMIT_BACKOFF_MS;
   deps.warn(`Batch ${part.index} of ${part.total} was rate-limited; retrying once in ${wait / 1000} s.`);
   await pause(deps, wait);
-  const again = await reviewBatch(...args);
+  const again = await reviewBatch(deps, limits, ctx, files, threads, part, budgetUsd, first.k9);
   return {
     ...again,
     turns: first.turns + again.turns,

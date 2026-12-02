@@ -209,8 +209,8 @@ spend ledger, to see what detective costs over time, is follow-up work.
 
 **Compatibility.** A repository that sets nothing runs patrol, which is today's engine. Turning
 detective off is deleting one line. ADR 0064 asks for an off-state test (no `mode` set: exactly one
-model call per batch, no K9 prompt built) and a changelog line; Wachiman's own repository turns
-detective on first.
+model call per batch, no K9 prompt built) and a changelog line. Whether Wachiman's own repository
+turns detective on first is left to the owner; this change does not.
 
 ## Implementation sketch
 

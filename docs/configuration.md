@@ -497,6 +497,8 @@ How the parser reads a comment, once the job has started:
   covers the whole pull request (not only what is new since the last review) and runs even when the head was already reviewed,
   in [detective mode](#review-modes) for this comment only, at about four times patrol's cost: `/wachiman detective` is short for
   `/wachiman review --mode detective`, and takes the same scope words and `--budget N --head <sha>`.
+  Any command that names a mode does the same, `/wachiman review --mode patrol` included: it reviews the whole
+  pull request, even when the head was already reviewed.
 - If the first word after the command word is `review` (any case), the rest of the line is the
   scope: `review` or `review src docs/api`. The two flags `--budget N` and `--head <sha>` are not
   scope words: they approve a budget for one head, and the operator's comment must carry both

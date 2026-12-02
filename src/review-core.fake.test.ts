@@ -606,6 +606,66 @@ describe("review modes", () => {
     expect(result.execution.costUsdEstimate).toBeGreaterThanOrEqual(0.3);
   });
 
+  describe("a rate-limited review call", () => {
+    const limitedOnce = () => {
+      let n = 0;
+      return () =>
+        ++n === 1
+          ? { costUsd: 0.05, isError: true, terminalReason: "error", providerError: "rate_limit" as const, errorText: "429" }
+          : reviewAnswer();
+    };
+    // Each unit finds a different topic, so the merge keeps all three.
+    const topics = { between: "security", outside: "perf", twice: "cleanup" } as const;
+    const k9Answer = (r: ProviderRequest) => ({
+      costUsd: 0.1,
+      structuredOutput: out({
+        files_reviewed: ["src/a.ts"],
+        findings: [{ ...finding(`k9 ${k9Id(r)} found this`, 3), topic: topics[k9Id(r)] }],
+      }),
+    });
+    const k9Id = (r: ProviderRequest) =>
+      r.prompt.includes("between two steps") ? "between" : r.prompt.includes("The outside answer") ? "outside" : "twice";
+
+    test("the retry pays for the review call alone when every K9 unit already answered", async () => {
+      const provider = byKind(limitedOnce(), k9Answer, 8);
+      const result = await reviewChange(branchInput(), detective(), coreDeps(provider).deps);
+      // Three units and the review call, then the review call again.
+      expect(provider.requests).toHaveLength(5);
+      expect(provider.requests.filter(isK9)).toHaveLength(3);
+      expect(result.batches[0].status).toBe("reviewed");
+      const titles = result.findings.map((f) => f.title);
+      expect(titles).toContain("review found this");
+      expect(titles.filter((t) => t.startsWith("k9 "))).toHaveLength(3);
+      expect(result.execution.calls).toBe(5);
+      expect(result.execution.costUsdEstimate).toBeCloseTo(0.05 + 3 * 0.1 + 0.2, 5);
+    });
+
+    test("the retry runs again only the K9 unit that failed, and keeps the other findings", async () => {
+      let crashed = false;
+      const provider = byKind(
+        limitedOnce(),
+        (r) => {
+          if (!crashed && r.prompt.includes("between two steps")) {
+            crashed = true;
+            throw new Error("the K9 call crashed");
+          }
+          return k9Answer(r);
+        },
+        8,
+      );
+      const result = await reviewChange(branchInput(), detective(), coreDeps(provider).deps);
+      expect(provider.requests).toHaveLength(6);
+      const k9Prompts = provider.requests.filter(isK9);
+      expect(k9Prompts.filter((r) => r.prompt.includes("between two steps"))).toHaveLength(2);
+      expect(k9Prompts).toHaveLength(4);
+      expect(result.findings.map((f) => f.title)).toContain("k9 between found this");
+      expect(result.findings.map((f) => f.title)).toContain("k9 outside found this");
+      expect(result.findings.map((f) => f.title)).toContain("k9 twice found this");
+      // No call, first or retried, is capped above the batch budget.
+      expect(Math.max(...provider.requests.map((r) => r.maxBudgetUsd))).toBeLessThanOrEqual(0.75);
+    });
+  });
+
   test("WACHIMAN_LENSES stays an override: units by id, all, or none", async () => {
     const run = async (value: string, mode: "patrol" | "detective") => {
       const saved = process.env.WACHIMAN_LENSES;

@@ -214,7 +214,7 @@ pull request from then on, including ones opened earlier.
 - **An unchanged head gets no new review.** If the head commit was already reviewed completely
   and you ask again without paths, the reply is a short review saying
   `Already reviewed at abc1234` and nothing is analysed. To look at it again anyway, name a
-  path: `/wachiman review <path>`. Replies in finding threads are not processed in the
+  path: `/wachiman review <path>`, or name a mode (`/wachiman detective`, `/wachiman review --mode patrol`), which reviews the whole pull request. Replies in finding threads are not processed in the
   unchanged-head case either (next point).
 - **Your reply in a finding's thread gets an answer, with conditions.** The template lists
   `pull_request_review_comment`, so your reply (only yours, as `operator`) starts a short job that

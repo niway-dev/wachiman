@@ -624,6 +624,16 @@ describe("the review mode by command, over the environment (precedence rung 1 ov
     expect(again.posted[0].body).toContain("Already reviewed at `abc1234`");
   });
 
+  test("`/wachiman review --mode patrol` on a head already reviewed also runs a full review", async () => {
+    const complete = `👮 review\n\n<sub>m · $1.00</sub>\n\n${SIGNATURE.review}\n\n<!-- wachiman sha=${HEAD} -->`;
+    const w = world([bigFile(0)], [], {}, [complete]);
+    const { provider, logs } = await say(w, "/wachiman review --mode patrol", "owner");
+    expect(provider.requests).toHaveLength(1);
+    expect(logs).not.toContain("Already reviewed");
+    expect(w.posted.some((p) => p.body.includes("Already reviewed"))).toBe(false);
+    expect(w.posted.find((p) => p.kind === "review")).toBeDefined();
+  });
+
   test("the skip of a review asked with `/wachiman detective` offers an approval that stays detective", async () => {
     const w = world(SIX);
     await say(w, "/wachiman detective", "owner");
