@@ -285,7 +285,7 @@ the retention and writes the new time, in one transaction.
 ### Runs that never finished
 
 Every insert or completion of a call also sets the run's `heartbeat_at`. On open, a pending run and its
-pending calls become `failed`, each such call adding one to the run's `unknown_cost_calls`, when
+pending calls become `failed` with `cost_known = 0`, each such call adding one to the run's `unknown_cost_calls`, when
 either holds:
 
 - its `pid` is not a live process; or
@@ -460,6 +460,8 @@ All of them are proposed and take effect when stage 1 merges. The build order is
 | 47 | A killed run's calls were not counted as unknown cost, so it showed $0 as if known | Marking stale calls `failed` adds them to `unknown_cost_calls` |
 | 48 | Two processes opening a new database could create two machine rows | One-row constraint and insert-or-ignore, for machine and project |
 | 49 | Other stale passages (ADR 0066 "no output", ADR 0061 header and non-goals, flow 4 diagram, target kinds, base decision 9, the ledger's storage promise) | Each corrected; the ledger promise is named as a stage 2 change |
+| 56 | Calls failed by the stale rule were not marked `cost_known = 0` | They are |
+| 57 | ADRs linked to the plan, which is deleted when stage 1 ships, and gave different moments for taking effect | ADRs link the design; all take effect with the release that ships stage 1 |
 | 55 | `calls.files` and `calls.lines` had no source: `CallCost` carries neither | Removed, by the owner's rule for facts nothing fills |
 | 53 | Retention setting values, a failed dynamic import and a stuck lock were unspecified | "Retention setting" and "When a write fails" |
 | 54 | Forget did not cover damaged databases and rejected spill lines | It deletes rejected lines and names damaged files |

@@ -115,8 +115,7 @@ terminal screens are no longer worth carrying a dependency tree.
 
 ## Amendment 2026-12-02: a build step for the usage store, and Reylo
 
-**Status:** proposed; takes effect when unit 1 of [the usage log stage 1 plan](../plans/2026-12-02-usage-log-stage-1.md)
-merges. The owner asked for Reylo by name in the design conversation of 2026-12-02 and chose to build it
+**Status:** proposed; takes effect with the release that ships stage 1 of the usage log ([design](../specs/2026-12-02-local-usage-log-design.md)); unit 1 builds it. The owner asked for Reylo by name in the design conversation of 2026-12-02 and chose to build it
 ahead of time rather than load it at run time.
 
 The [always-on usage log](0066-the-usage-log-is-always-on-and-stays-on-the-machine.md) keeps its queries

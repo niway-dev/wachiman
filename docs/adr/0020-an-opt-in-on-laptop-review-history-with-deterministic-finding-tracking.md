@@ -137,7 +137,7 @@ JSON is unchanged.
 
 ## Amendment 2026-12-02: the usage log is not opt-in
 
-**Status:** proposed, with [ADR 0066](0066-the-usage-log-is-always-on-and-stays-on-the-machine.md).
+**Status:** proposed; takes effect with the release that ships stage 1 of the usage log ([design](../specs/2026-12-02-local-usage-log-design.md)), with [ADR 0066](0066-the-usage-log-is-always-on-and-stays-on-the-machine.md).
 Decision 1 ("opt-in, and off means off") keeps covering the run files and everything under
 `~/.wachiman/history`. It no longer means a laptop run writes nothing: every run also writes figures,
 with no code, to `~/.wachiman/usage.sqlite`, with or without `--history`.

@@ -64,7 +64,7 @@ every command depends on.
 
 ## Amendment 2026-12-02
 
-**Status:** proposed, with [ADR 0066](0066-the-usage-log-is-always-on-and-stays-on-the-machine.md).
+**Status:** proposed; takes effect with the release that ships stage 1 of the usage log ([design](../specs/2026-12-02-local-usage-log-design.md)), with [ADR 0066](0066-the-usage-log-is-always-on-and-stays-on-the-machine.md).
 Decision 2 said the run files and `verdicts.jsonl` are the only record. The always-on usage log
 (`usage.sqlite`) is a second record, of figures the run files never held (per-call tokens, cost,
 duration, the run's target and size). It is not part of this index and is never rebuilt; this index

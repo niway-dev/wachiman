@@ -154,7 +154,7 @@ download is 23 MB (macOS arm64) to 42 MB (Windows x64) compressed and 60 to 115 
 
 ## Amendment 2026-12-02
 
-**Status:** proposed, with the usage log stage 1. Two parts of decision 1 change elsewhere: the pinned
+**Status:** proposed; takes effect with the release that ships stage 1 of the usage log ([design](../specs/2026-12-02-local-usage-log-design.md)). Two parts of decision 1 change elsewhere: the pinned
 Bun moves to 1.4.5 ([ADR 0061 amendment](0061-bun-is-the-development-toolchain-with-a-ratchet-for-what-already-exists.md)),
 and the package gains one build step, for the usage store module only
 ([ADR 0002 amendment](0002-typescript-on-bun-zero-dependencies.md)). The floor (`engines.bun >= 1.3`,

@@ -143,9 +143,8 @@ Two facts shape the decision:
 
 ## Amendment 2026-12-02: consumers move to the newest Bun
 
-**Status:** proposed. It is built in unit 1 of [the usage log stage 1 plan](../plans/2026-12-02-usage-log-stage-1.md),
-only if the whole test suite passes on the new version, and reaches consumers with the release that
-ships the whole stage 1 stack, like the rest of that plan.
+**Status:** proposed; takes effect with the release that ships stage 1 of the usage log ([design](../specs/2026-12-02-local-usage-log-design.md)); unit 1 builds it, only if the whole test suite passes on
+the new version.
 
 The owner asked to use the newest Bun ("no reason not to"). Decision 3 is reversed: the `bun_version` default of the reusable workflows consumers call
 (`review.yml`, `review-platform.yml`, `wachiman-platform.yml`) and of `templates/caller-workflow.yml`, the `bun`
