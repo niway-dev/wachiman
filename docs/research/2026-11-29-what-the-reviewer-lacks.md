@@ -510,6 +510,29 @@ run labels, key kept apart).
 - Kite also completed two of these events on GPT-6.2 Sol (medium) through `WACHIMAN_EXP_LOCAL_CODEX`
   before the Codex quota ran out; that arm is not scored.
 
+**Precision (2026-12-02).** A Sonnet judge, blind to the arm, traced all 36 findings at the head:
+
+| Arm | Real, important | Real, minor | False | Unclear |
+| --- | --- | --- | --- | --- |
+| Kite | 2 | 7 | 0 | 0 |
+| Kurapika, normal call | 3 | 6 | 1 | 0 |
+| Kurapika, lens calls | 4 | 11 | 0 | 2 |
+
+Noise is low: one false finding out of 27. The cost of Kurapika is volume, not noise: the lens
+calls return 11 minor findings for 4 important ones, which is what the important-first idea above
+should trim.
+
+**Why 9194 was missed by both arms.** Both defects are the same shape: the new journal deletes its
+row before proving that what the row protects is safe (i01: a crash while a chat is `starting`
+makes the recovery condition true and the row is deleted; i02: the retry path deletes the row even
+when the agent never came up, while a sibling function in the same file checks
+`HasLiveChatController` first). Both reviewers had the files in their first batch and finished
+without budget or turn exhaustion; they reasoned about rows left behind forever and the retry
+budget, never about a row deleted too early. One needed file (`StartChat`) is outside the diff. The
+question that would find both: "before each delete or completion, is it proven that the protected
+thing is safe, the same way on every path?" A candidate fourth lens, to be tested only on pull
+requests other than 9194, so as not to fit the answer.
+
 Data: `/tmp/fresh4` (events, defects, severity), `/tmp/pr-checks/f4kite-r1`, `f4kura-r1`,
 `/tmp/f4score` (packages, verdicts) and the key kept apart; to be copied to the benchmarks repository.
 
