@@ -6,7 +6,7 @@ on:
 permissions:
   contents: read
 jobs:
-  # The tests run in four parallel jobs, because scripts/test-shard.ts splits by file (written when the pinned Bun, 1.3.4, had no `--shard`; Bun 1.4 has one).
+  # The tests run in four parallel jobs, split by scripts/test-shard.ts (why: ADR 0061, amendment 2026-12-02).
   # scripts/test-shard.ts splits the files by recorded time (scripts/test-timings.json) and its
   # --check step fails when a file it finds would be in no shard or in two, or when a tracked test
   # file is outside what it finds; each shard also checks that Bun ran as many files as it listed.
@@ -110,9 +110,7 @@ jobs:
           if [ -f bun.lock ] || [ -f bun.lockb ]; then bun install --frozen-lockfile; else bun install; fi
       - name: Typecheck, and compare with the baseline
         run: bun run check
-  # The usage store is built ahead of time (ADR 0002, amendment 2026-12-02) and the built file is committed:
-  # this job rebuilds it and fails on any difference, then type-checks src/usage with TypeScript 7.1,
-  # because `bun check` cannot type a `.sql` import. Both run `bun scripts/build-usage.ts`.
+  # The built usage store and its type check: ADR 0002, amendment 2026-12-02.
   usage:
     runs-on: ubuntu-latest
     timeout-minutes: 5

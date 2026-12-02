@@ -235,7 +235,7 @@ describe("the toolchain pins", () => {
   test("the typecheck's and the usage build's inputs are exact pins: bun-types asks for any @types/node, so an unpinned one would move the baseline", () => {
     const dev = pkg.devDependencies ?? {};
     expect(Object.keys(dev).sort()).toEqual(["@types/bun", "@types/node", "reylo", "typescript"]);
-    // `typescript` is 7.1.0-beta: the first TypeScript that reads Reylo's `.sql` imports (ADR 0002 amendment 2026-12-02).
+    // Why `reylo` and `typescript` are here: ADR 0002, amendment 2026-12-02.
     for (const version of Object.values(dev)) expect(version).toMatch(/^\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?$/);
     expect(dev["@types/bun"]).toBe(pkg.dependencies["bun"]);
   });

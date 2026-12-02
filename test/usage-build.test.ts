@@ -47,12 +47,12 @@ describe("the built usage store module", () => {
   test("a copy in an empty folder migrates and queries a database, with an unrelated DATABASE_URL set", () => {
     const dir = mkdtempSync(join(tmpdir(), "usage-store-"));
     scratch.push(dir);
-    cpSync(built, join(dir, "store.js"));
+    cpSync(built, join(dir, "store.generated.js"));
     writeFileSync(
       join(dir, "run.js"),
       [
         'import { Database } from "bun:sqlite";',
-        'import { getMeta, migrate } from "./store.js";',
+        'import { getMeta, migrate } from "./store.generated.js";',
         'const db = new Database(":memory:");',
         "const ran = migrate(db);",
         'db.run("insert into meta (key, value) values (?, ?)", ["schema", "1"]);',

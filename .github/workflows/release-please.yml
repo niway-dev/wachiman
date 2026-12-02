@@ -94,8 +94,8 @@ jobs:
           fi
 
   # Mirrors the `tests` job in ci.yml: the tagged commit's tests run in four parallel jobs.
-  # One unsharded `bun test` took most of the verify time, and scripts/test-shard.ts splits
-  # the files, as in CI (written when the pinned Bun, 1.3.4, had no `--shard`; Bun 1.4 has one).
+  # One unsharded `bun test` took most of the verify time, so scripts/test-shard.ts splits
+  # the files, as in CI (ADR 0061, amendment 2026-12-02).
   verify-tests:
     name: Test the tagged commit (shard ${{ matrix.shard }} of ${{ strategy.job-total }})
     needs: release-please

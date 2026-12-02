@@ -3125,6 +3125,21 @@ function define(runtime, def) {
   return query;
 }
 
+// src/usage/sqlite-storage.ts
+var SINGLE_READ = /^\s*(?:select|pragma)\b[^;]*;?\s*$/i;
+function asMigrationStorage(db) {
+  return {
+    sql: {
+      exec(query, ...bindings) {
+        const args = bindings;
+        const rows = SINGLE_READ.test(query) ? db.query(query).all(...args) : (db.run(query, args), []);
+        return { toArray: () => rows };
+      }
+    },
+    transactionSync: (closure) => db.transaction(closure)()
+  };
+}
+
 // src/usage/queries/get_meta.sql
 var sql = `select value
 from meta
@@ -3138,15 +3153,7 @@ var get_meta_default = defineSqliteQuery({ sql: raw, params, cardinality: "maybe
 
 // src/usage/store-entry.ts
 function migrate2(db) {
-  return migrate({
-    sql: {
-      exec(query, ...bindings) {
-        const rows = /^\s*(select|pragma)\b/i.test(query) ? db.query(query).all(...bindings) : (db.run(query, bindings), []);
-        return { toArray: () => rows };
-      }
-    },
-    transactionSync: (closure) => db.transaction(closure)()
-  });
+  return migrate(asMigrationStorage(db));
 }
 export {
   get_meta_default as getMeta,

@@ -145,6 +145,16 @@ Checked in a lab on 2026-12-02 (`reylo@0.9.0`, Bun 1.4.5, Reylo's own Bun exampl
 125 kB, importing only `bun:sqlite`, ran alone with no `node_modules`, the same with `DATABASE_URL`
 unset and set to an unrelated database.
 
+**How the build runs.** `bun run build:usage` (`scripts/build-usage.ts`) builds `src/usage/store-entry.ts`,
+its `.sql` queries and Reylo's migration runner with `Bun.build` and the `reylo/esbuild` plugin. Reylo
+reads each query's types from a SQLite database with the migrations applied, so the script applies
+`src/usage/schema/migrations/*.sql` to a throwaway database in a temp folder and deletes it, and Reylo's
+`.cache`, afterwards. Reylo expects `.reylo.yaml` and its `reylo/` folder beside `package.json`, and the
+push hook allows no new top-level entry, so the script sets `REYLO_CONFIG` to `src/usage/.reylo.yaml`
+(which sets `dir: schema`) and `DATABASE_URL` to the throwaway database, for its own process only. Only a
+successful build replaces the committed files. `bun run check:usage` runs the same set-up and then `tsc`.
+Reylo's licence text is copied next to the built file, as its MIT licence asks.
+
 | Package | Version | Why | Where it may be imported |
 | --- | --- | --- | --- |
 | `reylo` | 0.9.0 | Typed `.sql` queries and migrations for the usage log; the owner's choice. MIT, compatible with the FSL terms of [ADR 0013](0013-license-fsl-1-1-alv2.md); its licence text ships beside the built module | `src/usage/` and the build script that runs its plugin, as a development dependency; its runner reaches users only inside the built store module |
@@ -153,12 +163,19 @@ unset and set to an unrelated database.
 | `typescript` | 7.1.0-beta | `bun check` cannot type a `.sql` import (TS2307, also with `contentMappers` in the tsconfig), and only TypeScript 7.1 can run Reylo's content mapper. It checks `src/usage/` alone, through `bun run check:usage`; the root `tsconfig.json` leaves `src/usage` out of `bun check` and the ratchet. A separate step with one pinned compiler has fewer moving parts than emitting declarations, which would leave the store's own code untyped. Apache-2.0. A beta on this date: its `contentMappers` entry needs `extensions: [".sql"]`, which the 7.1.0-dev snapshot of 2026-11-18 did not | The build script `scripts/build-usage.ts` only, as a development dependency; never in `src/` |
 
 Reylo 0.9.0 embeds migrations in a bundle only for a Durable Object's storage: `migrate(db)` on any other
-connection reads a `reylo/` folder at run time instead. `src/usage/store-entry.ts` therefore shows a `bun:sqlite`
-database to the embedded runner in the storage shape. The built module also imports nothing at all today
+connection reads a `reylo/` folder at run time instead. `src/usage/sqlite-storage.ts` therefore shows a `bun:sqlite`
+database to the embedded runner in the storage shape; it hands a migration's whole text to `db.run`, so a
+multi-statement migration runs every statement, and only the runner's own single `select` or `pragma` returns rows. The built module also imports nothing at all today
 (the caller passes the connection in), so the dependency test requires "no package other than `bun:sqlite`
 and `node:*`", not that `bun:sqlite` appears. Reylo's native engine (`@reylosql/engine-*`, an optional
-dependency of `reylo`) and TypeScript's native compiler (`@typescript/typescript-*`) are installed by those two
+dependency of `reylo`, which 0.9.0 pins to exactly 0.9.0 for every platform) and TypeScript's native compiler (`@typescript/typescript-*`) are installed by those two
 packages for development only; neither is bundled or published.
+
+If the `usage` job's byte comparison fails with no change to `src/usage/`, the compiler is not what drifted:
+`reylo` and its engine are exact pins, and `typescript` takes no part in the build. Suspect the Bun that built it
+(`bun --version` against 1.4.5), then the platform (a build on another operating system is not shown to
+match), then a stale `node_modules/reylo`; `git diff` on the generated file shows which of those moved
+(a path comment, a Reylo helper, or the embedded SQL).
 
 **Reopen if** the built module ever imports anything besides `bun:sqlite`, reads the environment, or
 needs Reylo installed to run; or Reylo stops being maintained.

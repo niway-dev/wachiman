@@ -160,4 +160,6 @@ when the engine runs. Unit 1 repeated it on 1.4.5 (`test/bun-isolation.test.ts`,
 with the shipped config, passes), and repeated the config-flag check the workflows rely on: only
 `--config=<path>` replaces the head's `bunfig.toml`; `-c <path>` and `-c=<path>` do not, on 1.3.4 or 1.4.5
 (the head's `preload` still ran), so the workflows keep the long form. Every Bun pin moved to 1.4.5, and the
-comments that say Bun 1.3.4 has no `--shard` are kept as history: sharding was not refactored.
+`scripts/test-shard.ts` splits the test files by recorded time because the pinned Bun, 1.3.4, had no
+`--shard`; Bun 1.4.5 has one (with `--timings`). Sharding was not refactored in this change, and the comments
+in `ci.yml`, `release-please.yml` and the script itself point here instead of repeating this.

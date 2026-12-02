@@ -1,19 +1,9 @@
 #!/usr/bin/env bun
 /**
- * Builds the usage store (`src/usage/store-entry.ts`, its `.sql` queries and Reylo's migration runner) into
- * one plain module, `src/usage/generated/store.generated.js` (ADR 0002, amendment 2026-12-02). The module is committed,
- * and CI rebuilds it and fails on any difference, so the output must not depend on the machine or the folder.
+ * Builds the usage store into `src/usage/generated/store.generated.js`, or type-checks `src/usage` with
+ * `--check-types`. How and why: ADR 0002, amendment 2026-12-02 ("How the build runs").
  *
- *   bun scripts/build-usage.ts                build src/usage/generated/store.generated.js
- *   bun scripts/build-usage.ts --check-types  type-check src/usage with TypeScript 7.1, which can read the `.sql` imports
- *
- * `bun check` cannot type a `.sql` import (TS2307), so the root tsconfig.json leaves `src/usage` out and
- * `src/usage/tsconfig.json` is checked here with `tsc --runExternalCode`, the flag that lets TypeScript run
- * Reylo's content mapper (ADR 0002, amendment 2026-12-02).
- *
- * Reylo reads each query's types from a SQLite database that has the migrations applied. This script makes a
- * throwaway one in a temp folder, points Reylo at it for this process only, and removes it, with Reylo's
- * `.cache`, afterwards. Reylo is a development dependency; the built file needs none of it to run.
+ *   bun scripts/build-usage.ts [--check-types]
  */
 import { Database } from "bun:sqlite";
 import { mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -27,8 +17,7 @@ const migrations = join(usage, "schema", "migrations");
 const out = join(usage, "generated");
 const cache = join(usage, "schema", ".cache");
 
-// Bun writes each bundled file's path, relative to the working directory, into the output as a comment.
-process.chdir(root);
+process.chdir(root); // the output records paths relative to the working directory (ADR 0002 amendment)
 
 const scratch = mkdtempSync(join(tmpdir(), "wachiman-usage-build-"));
 const analysisDb = join(scratch, "analysis.db");
@@ -40,7 +29,7 @@ try {
     db.run(readFileSync(join(migrations, name), "utf8"));
   db.close();
 
-  // Reylo finds its project file and database through these two variables, read once when the plugin loads.
+  // Where Reylo finds its project file and its analysis database: ADR 0002 amendment.
   process.env.REYLO_CONFIG = join(usage, ".reylo.yaml");
   process.env.DATABASE_URL = `sqlite:${analysisDb}`;
 
@@ -58,8 +47,6 @@ try {
 }
 
 async function build() {
-  rmSync(out, { recursive: true, force: true });
-  mkdirSync(out, { recursive: true });
   const result = await Bun.build({
     entrypoints: [join(usage, "store-entry.ts")],
     outdir: scratch,
@@ -70,8 +57,10 @@ async function build() {
     plugins: [reylo()],
   });
   if (!result.success) throw new Error(result.logs.map(String).join("\n"));
+  // Only a successful build replaces the committed files.
+  rmSync(out, { recursive: true, force: true });
+  mkdirSync(out, { recursive: true });
   writeFileSync(join(out, "store.generated.js"), readFileSync(join(scratch, "store.js")));
-  // Reylo's runner is inside store.generated.js, and its MIT licence asks for the notice to travel with it.
   writeFileSync(join(out, "reylo.LICENSE"), readFileSync(join(root, "node_modules", "reylo", "LICENSE")));
   console.log(`built src/usage/generated/store.generated.js (${result.outputs[0]!.size} bytes)`);
 }
