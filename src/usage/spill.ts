@@ -135,7 +135,6 @@ export function importSpill(db: Database, home: string, state: ProcessState, { n
   return imported;
 }
 
-/** True when every line was applied or rejected and the file removed. */
 function importFile(db: Database, dir: string, path: string, deadline?: number): boolean {
   let text: string;
   try {
