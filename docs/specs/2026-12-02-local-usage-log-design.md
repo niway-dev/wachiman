@@ -248,7 +248,7 @@ state get the same. `wachiman ask` therefore records `on-demand`, as its cost li
    inserts the run as `pending` with its target and size facts. `runLoop` reviews by calling `runLocal`,
    so `runLocal` takes an optional usage context `{ command, round }`: `runLoop` passes `loop` and the
    round, and without it the run is `local`.
-   The git calls that find the repository key and the project root are each capped at 2 seconds, and a store runs them once per repository folder and config folder; a call that times out is a failed step, so the run is not recorded and one warning is printed.
+   The git calls that find the repository key and the project root (the git directory, the `origin` URL and the top-level folder) share one 2-second budget, and a store runs them once per repository folder and config folder. A call that does not finish (a timeout or a spawn failure) leaves the identity unresolved: the run is not recorded, one warning is printed, nothing is cached, and the next run tries again. A call that finishes with "not a repository" or "no remote" is an answer, and the key falls back to the git directory's path.
 3. `runProvider` asks the recorder for a call id before `provider.run`, which inserts a `pending` call.
    After the call, or in the existing catch for a call that throws, it completes the row from the same
    `CallCost` the cost line uses.

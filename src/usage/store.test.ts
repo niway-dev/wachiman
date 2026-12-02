@@ -173,6 +173,22 @@ describe("the project of a folder is resolved once per store", () => {
   });
 });
 
+describe("an unresolved project is not remembered", () => {
+  test("a folder that was not a repository at the first run is resolved at the next", () => {
+    const dir = home();
+    const folder = mkdtempSync(join(tmpdir(), "wachiman-usage-plain-"));
+    temps.push(folder);
+    const { store, warnings } = open(dir);
+    store.endRun(store.beginRun(start(folder)), {});
+    expect(warnings).toHaveLength(1);
+    git(folder, "init", "-q");
+    git(folder, "remote", "add", "origin", "https://github.com/o/shop.git");
+    store.endRun(store.beginRun(start(folder)), {});
+    store.close();
+    expect(read(dir, "select count(*) as n from runs")).toEqual([{ n: 1 }]);
+  });
+});
+
 describe("runs that never finished (AC4, AC16)", () => {
   test("a process killed during a call leaves a pending run and call that the next open turns to failed", async () => {
     const dir = home();

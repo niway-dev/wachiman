@@ -29,9 +29,14 @@ export interface ProjectIdentity {
   name: string;
 }
 
-/** The project of the review in `repoDir` whose `.wachiman.yml` is in `configDir` (ADR 0020 decision 4). Throws when `repoDir` is not a git repository. */
+/** The project of the review in `repoDir` whose `.wachiman.yml` is in `configDir` (ADR 0020 decision 4). Throws when `repoDir` is not a git repository, and when a git call does not finish. */
 export function projectIdentity(repoDir: string, configDir: string, runGit: GitRunner = spawnGit): ProjectIdentity {
-  const git: GitRunner = (args, opts) => runGit(args, { ...opts, timeoutMs: Math.min(opts.timeoutMs, GIT_CAP_MS) });
+  const deadline = Date.now() + GIT_CAP_MS;
+  const git: GitRunner = (args, opts) => {
+    const result = runGit(args, { ...opts, timeoutMs: Math.max(1, Math.min(opts.timeoutMs, deadline - Date.now())) });
+    if (result.status === null) throw new Error(`git ${args.join(" ")} did not finish${result.error ? ` (${result.error})` : ""}`);
+    return result;
+  };
   const { key, name } = repositoryKey(repoDir, git);
   const top = git(["rev-parse", "--show-toplevel"], { cwd: repoDir, timeoutMs: GIT_CAP_MS });
   const topDir = top.status === 0 ? realpathSync(top.stdout.trim()) : realpathSync(repoDir);

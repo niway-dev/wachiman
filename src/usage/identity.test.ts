@@ -105,13 +105,37 @@ describe("the project row (AC7)", () => {
 });
 
 describe("the project identity and git", () => {
-  test("every git call that finds it is capped at two seconds", () => {
-    const seen: (number | undefined)[] = [];
-    projectIdentity(repo("https://github.com/o/shop.git"), ".", (args, opts) => {
-      seen.push(opts?.timeoutMs);
+  const r = () => repo("https://github.com/o/shop.git");
+
+  test("the git calls that find it share two seconds", () => {
+    const seen: number[] = [];
+    projectIdentity(r(), ".", (args, opts) => {
+      seen.push(opts.timeoutMs);
+      Bun.sleepSync(300);
       return spawnGit(args, opts);
     });
-    expect(seen.length).toBeGreaterThanOrEqual(3);
-    expect(seen.every((ms) => ms !== undefined && ms <= 2000)).toBe(true);
+    expect(seen).toHaveLength(3);
+    expect(seen[0]).toBeLessThanOrEqual(2000);
+    expect(seen[1]).toBeLessThanOrEqual((seen[0] as number) - 250);
+    expect(seen[2]).toBeLessThanOrEqual((seen[1] as number) - 250);
+  });
+
+  for (const [name, call] of [
+    ["--git-common-dir", "rev-parse --git-common-dir"],
+    ["remote get-url", "remote get-url origin"],
+    ["--show-toplevel", "rev-parse --show-toplevel"],
+  ] as const) {
+    test(`a timeout on ${name} leaves the identity unresolved instead of falling back to another key or root`, () => {
+      const dir = r();
+      expect(() =>
+        projectIdentity(dir, ".", (args, opts) =>
+          args.join(" ") === call ? { status: null, stdout: "", timedOut: true, error: "timed out" } : spawnGit(args, opts),
+        ),
+      ).toThrow(/did not finish/);
+    });
+  }
+
+  test("a git call that ran and answered no remote keeps the path key", () => {
+    expect(projectIdentity(repo(), ".").repoKey).toMatch(/-[0-9a-f]{8}$/);
   });
 });
