@@ -191,7 +191,7 @@ caught cost about $1.44.
 review) and `auto_budget_usd` (6, caps all automatic reviews on a pull request). The mode changes
 none of them, and K9 calls count against all three. The maximum one detective review can cost is
 `budget_usd`, and the maximum for automatic reviews on one pull request is `auto_budget_usd`, as in
-patrol. The earlier suggestion to raise them to 12 and 24 is withdrawn. Measured: $1.45 per pull
+patrol. Measured: $1.45 per pull
 request on average over four, and $2.75 on one large pull request, both under $3.
 
 **The budget gate.** The estimate that decides whether a review runs (ADR 0062) counts every call,
@@ -238,7 +238,7 @@ This sketch was implemented by the change that added review modes.
 - `src/lenses.ts` holds the K9 units and their prompt. The mode fixes the K9 list; `WACHIMAN_LENSES`
   still replaces it, as an undocumented experiment override.
 - Config: add `mode` to the `.wachiman.yml` reader (base commit), the `mode` input to
-  `review.yml` and `review-platform.yml`, `--mode` to the CLI and to the `/wachiman review`
+  `review.yml`, `review-platform.yml` and the generated `wachiman-platform.yml`, `--mode` to the CLI and to the `/wachiman review`
   command parser, and the `/wachiman detective` subcommand.
 - Estimate: in detective, add the K9 calls to the per-batch estimate for batches that will run them.
 - Footer and run record: add the mode.

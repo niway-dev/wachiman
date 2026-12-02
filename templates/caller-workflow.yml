@@ -243,6 +243,8 @@ jobs:
           # CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
+          # The commit checked out above: the engine stops if the pull request moved on, so files and diff match.
+          WACHIMAN_EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
           # `opened`, `ready_for_review` or `synchronize`: each counts against the automatic ceiling.
           WACHIMAN_TRIGGER: ${{ github.event.action }}
         # `--config=<path>` needs the equals sign: `-c <path>` did not replace the head's config

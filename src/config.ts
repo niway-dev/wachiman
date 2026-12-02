@@ -79,6 +79,11 @@ export interface EngineConfig {
    */
   fullReview: boolean;
   /**
+   * `WACHIMAN_EXPECTED_HEAD`: the commit a workflow checked out for this run. When the pull request's
+   * head no longer starts with it, the run stops before any model call: its files are not the head's.
+   */
+  expectedHead?: string;
+  /**
    * `WACHIMAN_MODEL`, else `model` of the repository's `.wachiman.yml` (`applyRepoSettings`), else the
    * provider's default (`DEFAULT_MODELS`).
    */
@@ -322,6 +327,7 @@ export function loadConfig(env: Env, warn: (line: string) => void = console.erro
     batchChars: number("BATCH_CHARS", 140000, true),
     dryRun,
     fullReview,
+    expectedHead: get("EXPECTED_HEAD"),
     model: modelFromEnv ?? DEFAULT_MODELS[provider as keyof typeof DEFAULT_MODELS] ?? DEFAULT_MODELS["claude-code"],
     modelSource: modelFromEnv === undefined ? "default" : "env",
     provider,

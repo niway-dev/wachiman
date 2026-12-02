@@ -4856,6 +4856,14 @@ export async function review(
   const meta = JSON.parse(gh(["pr", "view", String(pr), "-R", repo, "--json", "headRefOid,baseRefName,title,body,author"]));
   const headSha: string = meta.headRefOid;
   const bodyOnly = (body: string) => postReview(deps, repo, pr, headSha, { body: branded(body), comments: [] });
+  // The workflow checked out `expectedHead`; a push since then means the files read are not this head's.
+  // Stop before any model call or comment: the run queued for the newer push reviews it.
+  if (config.expectedHead && !headSha.toLowerCase().startsWith(config.expectedHead.toLowerCase())) {
+    deps.log(
+      `The pull request moved to ${short(headSha)} after this run checked out ${short(config.expectedHead)}; this run stops before any model call, and the run queued for the newer push reviews it.`,
+    );
+    return;
+  }
   // The budget of this run: `budget_usd`, or what the operator approved for this head. Checked before
   // anything else, so a stale or malformed approval spends nothing and is answered once.
   if (modeRequest?.problem !== undefined) {

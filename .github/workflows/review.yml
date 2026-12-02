@@ -420,6 +420,8 @@ jobs:
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
+          # The commit checked out above: the engine stops if the pull request moved on, so files and diff match.
+          WACHIMAN_EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
           WACHIMAN_BUDGET_USD: ${{ inputs.budget_usd }}
           WACHIMAN_SIZE_GATE_USD: ${{ inputs.size_gate_usd != 0 && inputs.size_gate_usd || '' }}
           WACHIMAN_APPROVE_MAX_USD: ${{ inputs.approve_max_usd }}
