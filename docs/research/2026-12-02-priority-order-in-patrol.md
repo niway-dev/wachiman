@@ -15,8 +15,8 @@
 | --- | --- |
 | Result | No. Priority patrol caught **8 of 24** important defects over three runs, patrol **7 of 24**: inside the spread of either arm (patrol's own runs go from 2 to 3). Detective caught 5 of 8 in its one run. |
 | Side effect | Important findings stayed at 8 and 8; minor findings went **up** from 20 to 30 (per run 7, 7, 6 against 8, 11, 11: every priority run above every patrol run). Telling the call to leave docs and style for last did not reduce them. |
-| Cost | +4% cost ($1.53 to $1.59 per four pull requests), +8% time, +9% output tokens. |
-| Verdict | Not worth putting into patrol: no measured gain in catches, and noise, cost and time go up. On this sample, how the prompt orders the work does not detectably change what the call finds. |
+| Cost | Not measurably different: $1.47, $1.53, $1.58 per four pull requests against $1.59, $1.68, $1.49; 386, 464, 461 s against 470, 503, 445 s. The means differ by +4% cost and +8% time, inside that spread. |
+| Verdict | Not worth putting into patrol: no measured gain in catches, more minor findings, and cost and time no better. On this sample, how the prompt orders the work does not detectably change what the call finds. |
 | Prompt redundancy | Real but cheap: the fixed text is about 1,900 words (about 2,500 tokens) against about 450,000 cached tokens read and 11,000 to 26,000 tokens written per call. Removing it saves under 1% and, given the result above, is not expected to change catches. |
 | Limits | Four pull requests, eight defects, three runs per arm; one scorer instance for run 1 of each arm and another for runs 2 and 3. |
 
@@ -57,16 +57,16 @@
 
 Per defect and run (P is patrol, Q is priority patrol; 9298-r1-i01 is left out as unclear):
 
-| Defect | P1 | P2 | P3 | Q1 | Q2 | Q3 |
-| --- | --- | --- | --- | --- | --- | --- |
-| 9194-r1-i01 | no | no | no | no | no | no |
-| 9194-r1-i02 | no | no | no | no | no | no |
-| 9265-r1-i01 | no | no | no | no | partly | no |
-| 9265-r1-i02 | no | yes | no | no | partly | no |
-| 9298-r1-i02 | yes | yes | yes | yes | yes | yes |
-| 9309-r1-i01 | yes | yes | yes | yes | yes | yes |
-| 9309-r1-i02 | partly | partly | partly | partly | yes | yes |
-| 9309-r1-i03 | no | partly | partly | partly | no | no |
+| Defect | What it is (CodeRabbit's reference, at the head) | P1 | P2 | P3 | Q1 | Q2 | Q3 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 9194-r1-i01 | `version_recovery.go:62`: recovery deletes the journal of a chat still `starting`, before its controller is published | no | no | no | no | no | no |
+| 9194-r1-i02 | `version_refresh.go:319`: the move record is deleted after resume even when no chat controller is live | no | no | no | no | no | no |
+| 9265-r1-i01 | `environmentActions.ts:98`: the machine identity is read once, so a later adoption makes forget act on the wrong machine | no | no | no | no | partly | no |
+| 9265-r1-i02 | `hosts.ts:355`: adoption resolution is not tied to the opened machine, so two empty-id machines can swap | no | yes | no | no | partly | no |
+| 9298-r1-i02 | `provider_catalog.go:139`: the database load waits while holding the shared catalog mutex | yes | yes | yes | yes | yes | yes |
+| 9309-r1-i01 | `ComposerEditor.tsx:913`: a trailing `?` after a pasted URL starts a merge/split transform loop | yes | yes | yes | yes | yes | yes |
+| 9309-r1-i02 | `ComposerEditor.tsx:1023`: a link chip turned to text by arrow keys is not restored when the caret leaves | partly | partly | partly | partly | yes | yes |
+| 9309-r1-i03 | `composerLinks.ts:18`: the inline-code checks do not match double-backtick runs | no | partly | partly | partly | no | no |
 
 - Both arms caught 9298-r1-i02 (a global mutex held across a database load) and 9309-r1-i01 (a
   transform loop on a trailing `?` or `:` after a link chip) in every run.
