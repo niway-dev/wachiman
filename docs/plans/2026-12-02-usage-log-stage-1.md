@@ -95,6 +95,9 @@ The highest risk: it touches the path every review takes.
 - The Actions guard: a case in `test/dependencies.test.ts` that reuses its static-closure helper to keep
   `src/usage/` and `bun:sqlite` out of what `src/engine.ts` and the providers load (AC9).
 - A test that `--format json` output is byte for byte the same with and without the log (AC14 part).
+- Existing tests that assert a laptop run creates nothing under the home (search tests that set
+  `WACHIMAN_HOME` and call `existsSync`, for example in `src/local-ask-distributed.test.ts`): each now
+  allows `usage.sqlite` and still forbids `history/` without `--history`.
 
 Covers AC1 to AC4, AC8, AC9, AC12.
 

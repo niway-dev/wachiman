@@ -71,6 +71,9 @@ flowchart LR
 | Holds | The team tier of the base decisions, with real names | Figures and a placeholder name |
 | Exists today | Partly: the spend ledger ([contract](../ledger-api.md)) already reserves before a run, settles after it with the calls, and enforces the limit | No: telemetry excludes CI today |
 
+ADR 0065 rejected the spend ledger as the route for Niway's telemetry, because the ledger knows
+accounts. That rejection stands for telemetry. The team store is something else: the customer's own
+data, under the customer's account, never read for Niway's figures. Stage 2's ADR says so explicitly.
 The team store is proposed as the spend ledger with more fields, not a third receiver: it already has
 the repository's identity, an idempotent record per run and attempt (version 1 cannot tell apart two jobs of one attempt; see the
 contract's "Limit of version 1"), and the limit. Its contract today
@@ -121,7 +124,8 @@ and only rows in a final state are sent. Because a late completion can still tur
 `complete`, the receiver applies the same forward-only rule: an incoming row replaces a stored one only
 when its state is further along. On the machine, any change to a row after it was sent (a state that
 moves forward, or run totals recomputed by a late call) clears its `uploaded_at`, so the next batch sends
-it again; rows carry an `updated_at`, and for the same state the receiver keeps the later one. Both are stage 2 contract points.
+it again; stage 2 adds an `updated_at` to each row (stage 1 has none), and for the same state the receiver keeps
+the later one. Both are stage 2 contract points.
 
 ## 5. Project identity
 

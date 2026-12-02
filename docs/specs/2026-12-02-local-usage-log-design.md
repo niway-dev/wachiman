@@ -196,7 +196,6 @@ CREATE TABLE calls (
   seq INTEGER NOT NULL,
   operation TEXT NOT NULL,            -- the engine's Operation value, unchanged (src/cost.ts:24)
   label TEXT, model TEXT,
-  files INTEGER, lines INTEGER,
   state TEXT NOT NULL,                -- pending | complete | failed
   turns INTEGER, duration_ms INTEGER,
   input_tokens INTEGER, output_tokens INTEGER, cache_read_tokens INTEGER, cache_write_tokens INTEGER,
@@ -272,7 +271,8 @@ aside as damaged is not opened; forget names it in its output so the user can de
 
 ### Retention setting
 
-`WACHIMAN_USAGE_DAYS` reads like `AGENT_REVIEW_HISTORY_DAYS` of ADR 0020 decision 8: a whole number of
+`WACHIMAN_USAGE_DAYS` reads like `WACHIMAN_HISTORY_DAYS` (`src/history/store.ts`; ADR 0020 decision 8
+still uses its older name): a whole number of
 days, and `0` keeps forever. An invalid value never stops a review, unlike the history setting: the
 store prints one warning and keeps 365.
 
@@ -460,6 +460,7 @@ All of them are proposed and take effect when stage 1 merges. The build order is
 | 47 | A killed run's calls were not counted as unknown cost, so it showed $0 as if known | Marking stale calls `failed` adds them to `unknown_cost_calls` |
 | 48 | Two processes opening a new database could create two machine rows | One-row constraint and insert-or-ignore, for machine and project |
 | 49 | Other stale passages (ADR 0066 "no output", ADR 0061 header and non-goals, flow 4 diagram, target kinds, base decision 9, the ledger's storage promise) | Each corrected; the ledger promise is named as a stage 2 change |
+| 55 | `calls.files` and `calls.lines` had no source: `CallCost` carries neither | Removed, by the owner's rule for facts nothing fills |
 | 53 | Retention setting values, a failed dynamic import and a stuck lock were unspecified | "Retention setting" and "When a write fails" |
 | 54 | Forget did not cover damaged databases and rejected spill lines | It deletes rejected lines and names damaged files |
 | 50 | A late completion left the run's totals wrong | Totals are recomputed from the calls on every change |
