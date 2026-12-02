@@ -106,7 +106,8 @@ Pick the least disruptive of these.
 - **Comments on past pull requests.** Reviews, inline comments, thread replies and answers stay
   where they were posted, written by `github-actions[bot]`. The engine's GitHub writes are three kinds of POST (a
   review, a reply in a review thread, a pull request comment) and one PATCH that updates its own
-  size-gate comment in place. It never deletes what it posted, and it has no cleanup command. They carry hidden HTML
+  size-gate comment in place; opt-in features such as the PR Confidence section write more
+  ([on-your-machine.md](on-your-machine.md)). It never deletes what it posted, and it has no cleanup command. They carry hidden HTML
   comments that markdown does not display: `<!-- wachi:review -->`, `<!-- wachi:finding -->`,
   `<!-- wachi:reply -->`, `<!-- wachi:attempt id=… -->` and `<!-- wachiman sha=… -->`. They do
   nothing once the tool is gone. If you want the comments removed, do it by hand with GitHub's own
