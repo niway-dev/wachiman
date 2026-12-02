@@ -292,7 +292,8 @@ its import begins, and checks it again inside each line's transaction; when it c
 stops the whole import without applying the line (a later file must not be read under the new number),
 and releasing its claim tolerates the file being gone. `wachiman usage import` follows the same rule: it
 reads the number once before it applies any run, and when a forget moved it, stops, says so on standard
-error and exits 1, so that a forgotten run is never inserted again; running the import again finishes it.
+error and exits 1; running the import again finishes it. The check only covers a forget that begins while
+an import runs: an import that starts while a forget is still deleting run files can insert them again.
 `drainSpill` applies without the check, because forget is the one that moved the number. Forget then
 applies every spill file itself, claiming a plain file by rename first so later appends go to a new
 file, importing a claimed file in place (a line applied twice changes nothing), and deleting each file
