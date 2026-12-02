@@ -1,5 +1,4 @@
 #!/usr/bin/env bun
-// Usage: bun scripts/adr-list.ts [filter]. Prints number, state and title for each ADR in docs/adr.
 import { readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
