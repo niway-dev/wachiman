@@ -99,7 +99,7 @@ the code is under "What exists today".
 | 8 | Queries are `.sql` files loaded through Reylo, built before publishing; migrations are Reylo Migrate | Owner's choice. The runtime preload reads `DATABASE_URL` from the user's shell, so it is not used | Amends [ADR 0002](../adr/0002-typescript-on-bun-zero-dependencies.md): a build step, a new dependency line, and its import location |
 | 9 | Rows older than 365 days are pruned; `history --forget` also deletes the project's usage rows | Owner's value. One forget command must forget everything about a project | New ADR; ADR 0020 decision 8 keeps its 30 days for run files |
 | 11 | A value the engine already names (operation, credential, target kind, state) comes from one exported constant that the engine, the recorder and the tests share. The schema does not repeat the list | The first draft of this spec invented operation names the engine does not have. A new value must not need a migration | none |
-| 12 | The package moves to the newest Bun (1.4.5 on this date) | Owner's call: no reason to stay behind. Everything below was measured on it | none |
+| 12 | The package moves to the newest Bun (1.4.5 on this date), as the runtime the consumer gets and the one CI tests on | Owner's call: no reason to stay behind. The lab below ran on it; the engine's own test suite has not been run on it yet, and unit 1 does that first | Amends ADR 0061 decision 3 ("the consumer runtime does not change") and the 1.3.4 pin of ADR 0028 |
 | 10 | Existing run files are imported once, marked `imported` | The owner wants the old data, and it is the first load on the migrations | none |
 
 ## Open questions
@@ -125,7 +125,7 @@ the code is under "What exists today".
 ## What exists today (checked in the code)
 
 - Every model call passes through `runProvider` (`src/engine.ts:6065`), which builds a `CallCost`
-  (`src/cost.ts:59`) and prints the `wachiman-cost` line. Calls that throw are recorded with unknown cost.
+  (`src/cost.ts:60`) and prints the `wachiman-cost` line. Calls that throw are recorded with unknown cost.
 - The credential is already known per call: `provider.auth`, `subscription` in local mode
   (`src/local.ts:463`), `oauth-token` or `api-key` otherwise (`src/providers/claude-code.ts:115`).
 - Laptop entry points: `runLocal` (`src/local.ts:572`), `runLoop` (`src/loop/command.ts:243`, which calls
@@ -133,7 +133,7 @@ the code is under "What exists today".
 - A run knows its base and head commit, the commit count (`LocalRefs.depth`, not stored anywhere) and
   lines added and removed per file (`ReviewFile.additions`, `deletions`).
 - The home directory is `wachimanHome(env)` (`src/accounts/config.ts:124`), overridden by `WACHIMAN_HOME`.
-- Nothing sets WAL or a busy timeout; `index.sqlite` is rebuilt whole by `refreshIndex` (`src/store/index.ts:337`).
+- Nothing sets WAL or a busy timeout; `index.sqlite` is rebuilt whole by `refreshIndex` (`src/store/index.ts:353`).
 - The package has no TypeScript dependency and no build script; it publishes `src/`.
 
 ## Schema
@@ -152,12 +152,12 @@ CREATE TABLE projects (
   repo_key TEXT NOT NULL,             -- ADR 0020 decision 4
   root TEXT NOT NULL DEFAULT '',      -- folder of the .wachiman.yml, relative to the repository
   group_name TEXT,                    -- optional; several projects read as one product
-  UNIQUE (repo_key, root),
   name TEXT NOT NULL,                 -- editable display name; starts as the repository basename
   upload_id TEXT NOT NULL UNIQUE,     -- random; the only project id stage 2 may send anonymously
   shared_id TEXT, shared_since TEXT,  -- stage 2
   send INTEGER NOT NULL DEFAULT 0, send_from TEXT,  -- stage 2
-  created_at TEXT NOT NULL
+  created_at TEXT NOT NULL,
+  UNIQUE (repo_key, root)
 );
 
 CREATE TABLE runs (
@@ -233,7 +233,9 @@ state get the same. `wachiman ask` therefore records `on-demand`, as its cost li
 
 1. The entry point opens the store: create the file with mode 0600 if missing, run pending migrations,
    set `journal_mode = WAL`, `busy_timeout = 2000` and `foreign_keys = ON`, import spill files, and prune.
-   SQLite ignores `ON DELETE CASCADE` unless `foreign_keys` is turned on for each connection, so without
+   If the file system refuses WAL (some network home folders do), the store keeps SQLite's default
+   journal and goes on: writes are then slower under two processes, and one that still fails takes the
+   spill path. SQLite ignores `ON DELETE CASCADE` unless `foreign_keys` is turned on for each connection, so without
    it a deleted run would leave its calls, files and finding counts behind.
 2. It resolves the machine row (created once) and the project row (by repository key and root), then
    inserts the run as `pending` with its target and size facts.
@@ -275,10 +277,11 @@ fails, it prints the warning and returns. No path reaches the review's result or
 - **Import is an upsert by id:** a line whose id is missing inserts the row; a line whose id exists
   replaces it only when its state is further along (rule above). So order between files does not matter,
   a completion whose insert was lost still creates the row, and importing a file twice changes nothing.
-- **Which files:** a process imports its own file and any file whose `pid` is not alive, each deleted
-  after its transaction commits. A file whose pid was reused by a live process waits; once it is more
-  than 24 hours old it is renamed first, then imported and deleted, so a writer that is somehow still
-  alive starts a new file instead of losing lines.
+- **Which files:** a process imports its own file, and any other file whose `pid` is not alive or that
+  is more than 24 hours old. Another process's file is always renamed first, then imported, then
+  deleted after the transaction commits. The pid check can be wrong (a reused pid, or two containers
+  that share the home folder and number their processes separately), and the rename makes that
+  harmless: a writer that is still alive appends by path, so it starts a new file and no line is lost.
 
 ## Acceptance criteria
 
@@ -286,7 +289,7 @@ fails, it prints the warning and returns. No path reaches the review's result or
 | --- | --- |
 | AC1 | After `wachiman local` with no history flag and an empty home, `usage.sqlite` exists with one machine, one project, one `complete` run and one `complete` call per provider call, and `history/` is absent. |
 | AC2 | The run row carries command, target kind, base and head commit, commits, files changed, lines added and removed, Wachiman version, model, effort, and the credential the provider reported. |
-| AC3 | Each call row's tokens, cost, turns, duration and terminal reason equal the `wachiman-cost` line of that call. |
+| AC3 | Each call row's tokens, turns, duration and terminal reason equal the `CallCost` of that call. Its cost equals it too when the cost is known; when it is not, `cost_usd` is NULL and `cost_known` is 0. A call the provider answers with an error result is `complete` with that terminal reason; a call is `failed` only when it throws or its process dies. |
 | AC4 | A provider that throws leaves a call in state `failed` with `cost_known = 0`; a process killed during a call leaves a `pending` run and call that the next open, finding the process gone, turns to `failed` with `cost_usd` empty. |
 | AC5 | With the database path unwritable, the review's output and exit code are identical to a run with a working database, one warning is printed, and the row is in that process's spill file. The next run with a working database imports it once and deletes the file; importing the same file twice leaves one row. |
 | AC6 | Two runs in two processes on one home at the same time both end with their rows stored. |
@@ -355,3 +358,10 @@ after that review.
 | 8 | The announcement said nothing is stored on GitHub Actions | Reworded: no local log on a runner; a configured spend ledger or team store still records the run |
 | 9 | Columns existed for facts nothing can measure | Removed; a later migration adds them when they can be filled |
 | 10 | The build was an unverified gate | Built and run in a lab; results under "Units" |
+| 11 | Moving Bun contradicted two ADRs while the table said "ADR: none" | Decision 12 now names both and what is still untested |
+| 12 | The `projects` statement had a table constraint between columns, which SQLite rejects | Moved to the end |
+| 13 | AC3 required a cost on calls whose cost is unknown, and no rule said when a call is `failed` | AC3 rewritten with both rules |
+| 14 | The base decisions and the architecture still listed facts this design cannot record | Both now say those facts wait for the stream output format |
+| 15 | "pid not alive" assumes every process sees the same pid numbers | Another process's spill file is always renamed before import |
+| 16 | WAL can be refused on a network home folder | Fall back to the default journal; the spill path covers the rest |
+| 17 | Two code line references were off | Corrected against the code |

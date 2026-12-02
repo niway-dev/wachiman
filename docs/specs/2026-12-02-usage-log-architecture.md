@@ -48,7 +48,7 @@ flowchart LR
     T --> B[Branch against its base]
     T --> C[One commit]
     T --> G[A range of commits]
-    R --> S[Size facts: commits, files, lines added and removed, files reviewed, files skipped, files the model opened]
+    R --> S[Size facts: commits, files, lines added and removed, files reviewed, files skipped]
 ```
 
 ## 3. A run on GitHub Actions
@@ -156,7 +156,7 @@ The placeholder is generated on the machine, so the real name never travels, and
 resolves it back to the name locally.
 
 Closed on 2026-12-02: anonymous telemetry sends the upload-only id (second row below), and a team
-project sends the shared id on purpose. The reasoning that led there: The shared id is committed in `.wachiman.yml`, so for a public repository
+project sends the shared id on purpose. The reasoning that led there: the shared id is committed in `.wachiman.yml`, so for a public repository
 anyone, the receiver included, can match a received shared id to the repository; a placeholder derived
 from it hides nothing. Two ways out, each with a cost:
 
@@ -187,7 +187,7 @@ It runs once per machine and is the first load test of the migrations.
 ## 8. Reylo: what was measured
 
 Run in a local lab on this date with `reylo@0.9.0` and Bun 1.4.5; this package pins Bun 1.3.4, where
-none of it was run. The benchmark is illustrative: one
+none of it was run, and the stage 1 design moves it to the newest. The benchmark is illustrative: one
 `SELECT` by primary key on a three-row SQLite file, 200,000 iterations, one machine.
 
 | Layer on `bun:sqlite` | Time per query |
@@ -205,7 +205,7 @@ How the `.sql` imports get loaded, tested both ways:
 | | Runtime preload (`reylo/register`) | Built ahead of time |
 | --- | --- | --- |
 | Start cost | About 45 ms for the first import, in a worker thread | None at run time |
-| Needs at run time | The analysis cache (`reylo/.cache/`) or a database; with neither, the import throws | No cache and no database for analysis. Reylo's query runner is still imported; its size alone was not measured |
+| Needs at run time | The analysis cache (`reylo/.cache/`) or a database; with neither, the import throws | Nothing but `bun:sqlite`: one built file of 125 kB, runner included, ran alone with no `node_modules` |
 | Reads `DATABASE_URL` from the environment | **Yes.** With the variable set, it tried to open that database before falling back to the cache | No |
 | Ships | The loader, plus a native engine package of about 33 MB per platform | The built queries and the query runner |
 

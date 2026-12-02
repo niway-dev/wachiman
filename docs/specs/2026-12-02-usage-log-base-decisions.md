@@ -50,7 +50,8 @@ Size facts of the change, with no code:
 
 - commits in the range, files changed, lines added and removed;
 - the final diff the review received: files and lines actually reviewed, and files skipped and why;
-- what the model went to read on its own: files opened and searches made, as counts;
+- what the model went to read on its own (files opened, searches made): wanted, but not measurable
+  with the output format the engine uses today, so stage 1 has no column for it;
 - batches, turns, findings.
 
 Per model call: tokens in, out, cache read and cache write, cost, whether the cost is known, duration,
@@ -99,8 +100,7 @@ The public telemetry page lists, field by field, what each tier sends and what n
 and it is generated from the same allowlist the client uses, so the page cannot drift from the code.
 
 Fields confirmed for the log beyond what the run files hold today: the credential, tokens and duration
-and terminal reason per call, commits in the range, lines added and removed, the files the model opened
-by itself, and findings counted by severity and topic.
+and terminal reason per call, commits in the range, lines added and removed, and findings counted by severity and topic.
 
 ## Two kinds of sending
 
