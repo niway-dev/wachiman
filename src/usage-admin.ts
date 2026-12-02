@@ -25,7 +25,7 @@ export async function runUsage(argv: string[], env: Env, io: Io): Promise<number
   const { imported, skipped, invalid, interrupted } = (await load()).importHistory(env, { warn: io.stderr });
   const left =
     invalid > 0
-      ? `; ${plural(invalid, "record", "records")} could not be read and ${invalid === 1 ? "was" : "were"} skipped (named above)`
+      ? `; ${plural(invalid, "record", "records")} could not be mapped and ${invalid === 1 ? "was" : "were"} skipped (named above)`
       : "";
   io.stdout(
     `Imported ${plural(imported, "run", "runs")} from history; ${skipped} ${skipped === 1 ? "was" : "were"} already in the log${left}.\n`,

@@ -83,7 +83,7 @@ describe("wachiman usage import", () => {
     const out = run(["usage", "import"], dir);
     expect(out.code).toBe(0);
     expect(out.stdout).toBe(
-      "Imported 1 run from history; 0 were already in the log; 1 record could not be read and was skipped (named above).\n",
+      "Imported 1 run from history; 0 were already in the log; 1 record could not be mapped and was skipped (named above).\n",
     );
     expect(out.stderr).toContain("skipped");
   });
