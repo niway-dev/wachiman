@@ -6,8 +6,8 @@
   first, then broken callers and wrong tests, documentation and style last) catch more important
   defects, at patrol's price? And is there redundancy in the prompt worth removing?
 - **Status:** no detectable effect at this sample size (four pull requests, eight defects, three
-  runs per arm). Not worth rerunning as is: a larger sample is the only thing that could change
-  the answer, and the effect it could find is at most one catch in eight.
+  runs per arm). Not worth rerunning as is: only a larger sample could change the answer, and
+  the difference observed here is one catch in 24.
 
 ## Summary
 
