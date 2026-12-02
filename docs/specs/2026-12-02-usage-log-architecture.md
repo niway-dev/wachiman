@@ -153,6 +153,10 @@ from it hides nothing. Two ways out, each with a cost:
 
 Until this is chosen, the claim "project details never travel" holds only for the second option.
 
+The owner also wants a hosted dashboard where a customer creates a project and their managers see it.
+That needs the rows of every member joined, so it is the first option, chosen on purpose by that team.
+The two are kept apart as "Two kinds of sending" in the base decisions.
+
 ## 7. Backfill
 
 ```mermaid

@@ -14,9 +14,9 @@ it anywhere is a separate, opt-in step, chosen per project. The query layer is R
 | # | Topic | State | Decision |
 | --- | --- | --- | --- |
 | 1 | Project identity | Decided | Two identities. A local id each machine creates for a checkout and never changes, and a shared id generated once and stored in `.wachiman.yml`, so it is committed and survives clones. The local id is linked to the shared id with the date the link starts, so adopting the shared id later rewrites no row, and a "send from" date keeps earlier rows local. If someone renames or removes `origin`, they did it on purpose and live with the result, for now. Open: which command writes the id (today only `wachiman init` writes that file, it is read from the base commit in Actions and from the merge-base locally, and it accepts six keys), and what a run does before the id is merged. |
-| 2 | File layout | Open between two | Never inside the repository: the database is not committed and does not travel with the code. Either one file per machine or one per project under the Wachiman home. See "File layout". |
+| 2 | File layout | Decided | Never inside the repository: the database is not committed and does not travel with the code. One file per machine under the Wachiman home (option A; the owner accepted either). See "File layout". |
 | 3 | What the log holds | Decided | Cost rows, not code. What becomes mandatory is this log; whether the run files, which quote code, stay opt-in is part of decision 6. Plus the size facts of each review (see "What a row holds") and the Wachiman version, model and effort of every run, so figures stay comparable as the product changes. |
-| 4 | Retention | Decided, value open | Six months to a year. It is the user's own local log and small. Proposed default: 12 months, with `--forget` kept. |
+| 4 | Retention | Decided | 12 months by default, with `--forget` kept. The owner gave six months to a year and left the value to the proposal. It is the user's own local log and small. |
 | 5 | Scope: GitHub Actions | Decided | A runner has no local disk to keep. With telemetry on, the run sends its log to the server; with telemetry off it sends nothing and there is no log of that run. This reverses ADR 0065's non-goal "telemetry from Actions runs", its decision 1 (CI never counts as a yes, and turning telemetry on needs a terminal outside CI) and the CI exclusion in `docs/telemetry-api.md`. A repository says yes with a `telemetry: on` input in its workflow. |
 | 6 | Record or copy | Open | Today the record is one JSON file per review (see "What exists today"). Whether SQLite replaces those files or is written beside them is not decided. |
 | 7 | Row identity and upload | Proposed | See "Upload without duplicates". |
@@ -29,6 +29,7 @@ it anywhere is a separate, opt-in step, chosen per project. The query layer is R
 | 14 | Machine | Decided | A machine UUID, with the machine's specs stored beside it (OS, architecture, CPU, memory). ADR 0065 decision 2 bars machine ids, and decision 3 allows only one random installation UUID that is created on yes and can be reset. This UUID is created always and stored with specs, so it and the specs need the ADR 0065 amendment before either is uploaded; how coarse the specs must be is part of it. |
 | 15 | Project shape | Decided in principle | The tool adapts to what the developer has and restricts nothing. Many projects each with Wachiman is fine. Two repositories of one product (an API and a web app) can be linked. See "Hierarchy". |
 | 16 | Losing no call | Proposed | See "Losing no call". |
+| 18 | Team dashboard | Decided, shape open | A customer can create a project in the hosted product and their managers see it there, with real names. This is a second kind of sending, apart from anonymous telemetry to Niway. See "Two kinds of sending". |
 | 17 | Review target | Decided | Each run records what it reviewed: a pull request (number, round, head commit), a branch against its base, one commit, or a range. A review of a finished pull request and a review of one commit are never mixed in the figures. |
 
 The flows these decisions produce are drawn in the [architecture document](2026-12-02-usage-log-architecture.md).
@@ -62,8 +63,7 @@ terminal reason.
 | A. One per machine | `~/.wachiman/usage.sqlite` | One connection, cross-project questions are one query, one place to upload from, one migration | One damaged file affects everything; several processes write at once (SQLite WAL mode handles short writes) |
 | B. One per project | `~/.wachiman/projects/<id>/usage.sqlite` | Deleting a project is deleting a folder; damage stays local | Comparing projects opens N files; every migration runs N times; the upload reads N files |
 
-Proposed: A, with the project as a column and the per-project send flag as a column of the project table.
-The owner accepts A or B.
+Chosen: A, with the project as a column and the per-project send flag as a column of the project table.
 
 ## Hierarchy
 
@@ -75,6 +75,20 @@ The owner accepts A or B.
    an API and a web app in two repositories read as one product. A group name does the same for a
    workspace of repositories. Never required.
 5. **Run**, then **call**.
+
+## Two kinds of sending
+
+| | Anonymous telemetry | Team project |
+| --- | --- | --- |
+| Who reads it | Niway | The customer's own managers, in the hosted dashboard |
+| Who turns it on | Each user, per project | Someone at the customer creates the project and the team joins it |
+| Project identity sent | A placeholder name and an id that cannot be matched to a repository | An id all members share, so their rows join into one project |
+| Real project name | Never sent | Shown to the customer's managers |
+
+Open: whether a team project's real name is stored by the receiver or only an id with the name set by the
+customer in the dashboard; what Niway's own view shows for a team project; and whether the shared id in
+`.wachiman.yml` is this team id. A team that joins a project has chosen to be seen together, so the
+"project details never travel" claim applies to anonymous telemetry only.
 
 ## Upload without duplicates
 
@@ -120,9 +134,7 @@ whether a failed write ever stops a review.
 
 ## Still open
 
-- A or B for the file layout (decision 2).
 - Record or copy (decision 6).
-- The exact retention value (decision 4).
 - Which id the receiver gets for a project. The shared id is committed, so for a public repository anyone
   can match it to the repository, and a placeholder derived from it hides nothing. See "What may leave the
   machine" in the architecture document.
