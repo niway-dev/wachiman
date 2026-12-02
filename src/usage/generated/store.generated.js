@@ -2785,8 +2785,430 @@ function buildTime() {
 }
 
 // node_modules/reylo/src/json-schema.js
+function cloneJson(value) {
+  return value === undefined ? value : JSON.parse(JSON.stringify(value));
+}
+function withDefaults(schema, value) {
+  if (schema === null || typeof schema !== "object" || Array.isArray(schema))
+    return value;
+  const s = schema;
+  let out = value;
+  if (value !== null && typeof value === "object" && !Array.isArray(value)) {
+    const o = { ...value };
+    const properties = s.properties ?? {};
+    for (const [key, sub] of Object.entries(properties)) {
+      if (!holds(o, key) && sub !== null && typeof sub === "object" && "default" in sub)
+        o[key] = cloneJson(sub.default);
+    }
+    const patterns = Object.entries(s.patternProperties ?? {}).map(([p, sub]) => [regex(p), sub]);
+    for (const key of Object.keys(o)) {
+      if (!written(o[key]))
+        continue;
+      let named = false;
+      if (Object.prototype.hasOwnProperty.call(properties, key)) {
+        named = true;
+        o[key] = withDefaults(properties[key], o[key]);
+      }
+      for (const [re, sub] of patterns) {
+        if (re.test(key)) {
+          named = true;
+          o[key] = withDefaults(sub, o[key]);
+        }
+      }
+      if (!named && s.additionalProperties !== undefined)
+        o[key] = withDefaults(s.additionalProperties, o[key]);
+    }
+    if (s.dependentSchemas && typeof s.dependentSchemas === "object") {
+      for (const [key, sub] of Object.entries(s.dependentSchemas))
+        if (holds(o, key))
+          Object.assign(o, withDefaults(sub, o));
+    }
+    out = o;
+  } else if (Array.isArray(value)) {
+    const a = [...value];
+    const prefix = Array.isArray(s.prefixItems) ? s.prefixItems : [];
+    prefix.forEach((sub, i) => {
+      if (i >= a.length && sub !== null && typeof sub === "object" && "default" in sub && a.length === i)
+        a.push(cloneJson(sub.default));
+    });
+    for (let i = 0;i < a.length; i++)
+      a[i] = withDefaults(i < prefix.length ? prefix[i] : s.items ?? true, a[i]);
+    out = a;
+  }
+  if (Array.isArray(s.allOf))
+    for (const sub of s.allOf)
+      out = withDefaults(sub, out);
+  if (s.if !== undefined) {
+    const branch = validate(s.if, out) === undefined ? s.then : s.else;
+    if (branch !== undefined)
+      out = withDefaults(branch, out);
+  }
+  return out;
+}
+function validate(schema, value) {
+  const failures = [];
+  check(schema, value, "", failures);
+  return failures[0];
+}
+function check(schema, value, path, out) {
+  const evaluated = /* @__PURE__ */ new Set;
+  if (schema === true)
+    return evaluated;
+  if (schema === false)
+    return fail(out, path, "no value is allowed here");
+  if (schema === null || typeof schema !== "object" || Array.isArray(schema))
+    return evaluated;
+  const s = schema;
+  if (s.type !== undefined) {
+    const types = Array.isArray(s.type) ? s.type : [s.type];
+    if (!types.some((t) => is(t, value)))
+      return fail(out, path, `must be ${types.join(" or ")}, got ${kind(value)}`);
+  }
+  if (Array.isArray(s.enum) && !s.enum.some((e) => equal(e, value)))
+    return fail(out, path, `must be one of ${s.enum.map((e) => JSON.stringify(e)).join(", ")}`);
+  if ("const" in s && !equal(s.const, value))
+    return fail(out, path, `must be ${JSON.stringify(s.const)}`);
+  if (typeof value === "number") {
+    if (typeof s.multipleOf === "number" && !multiple(value, s.multipleOf))
+      return fail(out, path, `must be a multiple of ${s.multipleOf}`);
+    if (typeof s.maximum === "number" && value > s.maximum)
+      return fail(out, path, `must be at most ${s.maximum}`);
+    if (typeof s.exclusiveMaximum === "number" && value >= s.exclusiveMaximum)
+      return fail(out, path, `must be less than ${s.exclusiveMaximum}`);
+    if (typeof s.minimum === "number" && value < s.minimum)
+      return fail(out, path, `must be at least ${s.minimum}`);
+    if (typeof s.exclusiveMinimum === "number" && value <= s.exclusiveMinimum)
+      return fail(out, path, `must be more than ${s.exclusiveMinimum}`);
+  }
+  if (typeof value === "string") {
+    const length = [...value].length;
+    if (typeof s.maxLength === "number" && length > s.maxLength)
+      return fail(out, path, `must be at most ${s.maxLength} characters long`);
+    if (typeof s.minLength === "number" && length < s.minLength)
+      return fail(out, path, `must be at least ${s.minLength} characters long`);
+    if (typeof s.pattern === "string" && !regex(s.pattern).test(value))
+      return fail(out, path, `must match the pattern ${s.pattern}`);
+    if (typeof s.format === "string" && !format(s.format, value))
+      return fail(out, path, `must be a ${s.format}`);
+  }
+  if (Array.isArray(value)) {
+    if (typeof s.maxItems === "number" && value.length > s.maxItems)
+      return fail(out, path, `must have at most ${s.maxItems} items`);
+    if (typeof s.minItems === "number" && value.length < s.minItems)
+      return fail(out, path, `must have at least ${s.minItems} items`);
+    if (s.uniqueItems === true) {
+      for (let i = 0;i < value.length; i++)
+        for (let j = i + 1;j < value.length; j++)
+          if (equal(item(value[i]), item(value[j])))
+            return fail(out, path, `must have no two equal items (${i} and ${j})`);
+    }
+    const prefix = Array.isArray(s.prefixItems) ? s.prefixItems : [];
+    for (let i = 0;i < Math.min(prefix.length, value.length); i++)
+      if (!check(prefix[i], item(value[i]), `${path}/${i}`, out))
+        return;
+    if (s.items !== undefined) {
+      for (let i = prefix.length;i < value.length; i++)
+        if (!check(s.items, item(value[i]), `${path}/${i}`, out))
+          return;
+    }
+    if (s.contains !== undefined) {
+      let matched = 0;
+      for (let i = 0;i < value.length; i++)
+        if (check(s.contains, item(value[i]), path, []))
+          matched++;
+      const min = typeof s.minContains === "number" ? s.minContains : 1;
+      if (matched < min)
+        return fail(out, path, min === 1 ? "must contain an item that matches its `contains` schema" : `must contain at least ${min} items that match its \`contains\` schema`);
+      if (typeof s.maxContains === "number" && matched > s.maxContains)
+        return fail(out, path, `must contain at most ${s.maxContains} items that match its \`contains\` schema`);
+    }
+  }
+  if (value !== null && typeof value === "object" && !Array.isArray(value)) {
+    const o = value;
+    const keys = Object.keys(o).filter((key) => written(o[key]));
+    if (typeof s.maxProperties === "number" && keys.length > s.maxProperties)
+      return fail(out, path, `must have at most ${s.maxProperties} keys`);
+    if (typeof s.minProperties === "number" && keys.length < s.minProperties)
+      return fail(out, path, `must have at least ${s.minProperties} keys`);
+    const has = (key) => holds(o, key);
+    if (Array.isArray(s.required)) {
+      for (const key of s.required)
+        if (!has(key))
+          return fail(out, path, `must have the key "${key}"`);
+    }
+    if (s.dependentRequired && typeof s.dependentRequired === "object") {
+      for (const [key, needs] of Object.entries(s.dependentRequired)) {
+        if (has(key)) {
+          for (const need of needs)
+            if (!has(need))
+              return fail(out, path, `must have the key "${need}" beside "${key}"`);
+        }
+      }
+    }
+    const properties = s.properties ?? {};
+    const patterns = Object.entries(s.patternProperties ?? {}).map(([p, sub]) => [regex(p), sub]);
+    for (const key of keys) {
+      const at = `${path}/${pointer(key)}`;
+      let named = false;
+      if (Object.prototype.hasOwnProperty.call(properties, key)) {
+        named = true;
+        if (!check(properties[key], o[key], at, out))
+          return;
+      }
+      for (const [re, sub] of patterns) {
+        if (re.test(key)) {
+          named = true;
+          if (!check(sub, o[key], at, out))
+            return;
+        }
+      }
+      if (named)
+        evaluated.add(key);
+      else if (s.additionalProperties !== undefined) {
+        if (!check(s.additionalProperties, o[key], at, out))
+          return s.additionalProperties === false ? fail(out, at, `is a key the schema does not allow`, true) : undefined;
+        evaluated.add(key);
+      }
+      if (s.propertyNames !== undefined && !check(s.propertyNames, key, at, []))
+        return fail(out, at, `is a key whose name the schema does not allow`);
+    }
+    if (s.dependentSchemas && typeof s.dependentSchemas === "object") {
+      for (const [key, sub] of Object.entries(s.dependentSchemas)) {
+        if (!has(key))
+          continue;
+        const e = check(sub, value, path, out);
+        if (!e)
+          return;
+        e.forEach((k) => evaluated.add(k));
+      }
+    }
+  }
+  if (Array.isArray(s.allOf)) {
+    for (const sub of s.allOf) {
+      const e = check(sub, value, path, out);
+      if (!e)
+        return;
+      e.forEach((k) => evaluated.add(k));
+    }
+  }
+  if (Array.isArray(s.anyOf)) {
+    let any = false;
+    for (const sub of s.anyOf) {
+      const e = check(sub, value, path, []);
+      if (e) {
+        any = true;
+        e.forEach((k) => evaluated.add(k));
+      }
+    }
+    if (!any)
+      return fail(out, path, "must match one of its `anyOf` schemas");
+  }
+  if (Array.isArray(s.oneOf)) {
+    let matched = 0;
+    for (const sub of s.oneOf) {
+      const e = check(sub, value, path, []);
+      if (e) {
+        matched++;
+        e.forEach((k) => evaluated.add(k));
+      }
+    }
+    if (matched !== 1)
+      return fail(out, path, matched === 0 ? "must match one of its `oneOf` schemas" : "must match only one of its `oneOf` schemas, and matches more");
+  }
+  if (s.not !== undefined && check(s.not, value, path, []))
+    return fail(out, path, "must not match its `not` schema");
+  if (s.if !== undefined) {
+    const e = check(s.if, value, path, []);
+    const branch = e ? s.then : s.else;
+    if (e)
+      e.forEach((k) => evaluated.add(k));
+    if (branch !== undefined) {
+      const b = check(branch, value, path, out);
+      if (!b)
+        return;
+      b.forEach((k) => evaluated.add(k));
+    }
+  }
+  if (value !== null && typeof value === "object" && !Array.isArray(value)) {
+    const o = value;
+    if (s.unevaluatedProperties === false) {
+      for (const key of Object.keys(o))
+        if (written(o[key]) && !evaluated.has(key))
+          return fail(out, `${path}/${pointer(key)}`, "is a key the schema does not allow");
+    }
+    if (s.unevaluatedProperties === true) {
+      for (const key of Object.keys(o))
+        if (written(o[key]))
+          evaluated.add(key);
+    }
+  }
+  return evaluated;
+}
+function fail(out, path, message, replace = false) {
+  if (replace)
+    out.length = 0;
+  out.push({ path, message });
+  return;
+}
+function is(type, v) {
+  switch (type) {
+    case "null":
+      return v === null;
+    case "boolean":
+      return typeof v === "boolean";
+    case "number":
+      return typeof v === "number" && Number.isFinite(v);
+    case "integer":
+      return typeof v === "number" && Number.isInteger(v);
+    case "string":
+      return typeof v === "string";
+    case "array":
+      return Array.isArray(v);
+    case "object":
+      return v !== null && typeof v === "object" && !Array.isArray(v);
+    default:
+      return false;
+  }
+}
+function kind(v) {
+  if (v === null)
+    return "null";
+  if (Array.isArray(v))
+    return "an array";
+  if (typeof v === "number")
+    return Number.isInteger(v) ? "an integer" : "a number";
+  if (typeof v === "object")
+    return "an object";
+  return `a ${typeof v}`;
+}
+function equal(a, b) {
+  if (a === b)
+    return true;
+  if (typeof a !== typeof b || a === null || b === null || typeof a !== "object")
+    return false;
+  if (Array.isArray(a) !== Array.isArray(b))
+    return false;
+  if (Array.isArray(a)) {
+    if (a.length !== b.length)
+      return false;
+    for (let i = 0;i < a.length; i++)
+      if (!equal(item(a[i]), item(b[i])))
+        return false;
+    return true;
+  }
+  const ka = Object.keys(a).filter((k) => written(a[k]));
+  const kb = Object.keys(b).filter((k) => written(b[k]));
+  return ka.length === kb.length && ka.every((k) => holds(b, k) && equal(a[k], b[k]));
+}
+var written = (v) => v !== undefined && typeof v !== "function" && typeof v !== "symbol";
+var holds = (o, key) => Object.prototype.hasOwnProperty.call(o, key) && written(o[key]);
+var item = (v) => written(v) ? v : null;
+function multiple(value, of) {
+  const q = value / of;
+  if (!Number.isFinite(q))
+    return value % of === 0;
+  const whole = Math.round(q);
+  if (whole === 0)
+    return value === 0;
+  return Math.abs(q - whole) <= Number.EPSILON * 8 * Math.abs(q);
+}
+var regexes = /* @__PURE__ */ new Map;
+function regex(pattern) {
+  let re = regexes.get(pattern);
+  if (re)
+    return re;
+  try {
+    re = new RegExp(pattern, "u");
+  } catch (unicode) {
+    try {
+      re = new RegExp(pattern);
+    } catch {
+      throw unicode;
+    }
+  }
+  regexes.set(pattern, re);
+  return re;
+}
+function pointer(key) {
+  return key.replace(/~/g, "~0").replace(/\//g, "~1");
+}
+var DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
+var TIME = /^(\d{2}):(\d{2}):(\d{2})(?:\.\d+)?(?:z|([+-])(\d{2}):(\d{2}))$/i;
+function date2(v) {
+  const m = DATE.exec(v);
+  if (!m)
+    return false;
+  const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  const days = [31, y % 4 === 0 && (y % 100 !== 0 || y % 400 === 0) ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+  return mo >= 1 && mo <= 12 && d >= 1 && d <= days[mo - 1];
+}
+function time(v) {
+  const m = TIME.exec(v);
+  if (!m)
+    return false;
+  const [h, mi, s] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  if (h > 23 || mi > 59 || s > 60)
+    return false;
+  if (m[4] && (Number(m[5]) > 23 || Number(m[6]) > 59))
+    return false;
+  if (s === 60) {
+    const offset = m[4] ? (m[4] === "+" ? 1 : -1) * (Number(m[5]) * 60 + Number(m[6])) : 0;
+    const utc = ((h * 60 + mi - offset) % 1440 + 1440) % 1440;
+    return utc === 23 * 60 + 59;
+  }
+  return true;
+}
+function format(name, v) {
+  switch (name) {
+    case "date":
+      return date2(v);
+    case "time":
+      return time(v);
+    case "date-time": {
+      const t = v.search(/[tT ]/);
+      return t === 10 && date2(v.slice(0, 10)) && time(v.slice(11));
+    }
+    case "uuid":
+      return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
+    case "email":
+      return email(v);
+    case "ipv4":
+      return /^(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)$/.test(v);
+    case "ipv6":
+      return ipv6(v);
+    case "uri":
+      return uri(v);
+    case "hostname":
+      return hostname(v);
+    case "regex":
+      try {
+        new RegExp(v, "u");
+        return true;
+      } catch {
+        return false;
+      }
+    default:
+      return true;
+  }
+}
 var ATOM = "[A-Za-z0-9!#$%&'*+\\-/=?^_`{|}~]+";
 var DOT_STRING = new RegExp(`^${ATOM}(?:\\.${ATOM})*$`);
+var QUOTED = /^"(?:[\x20\x21\x23-\x5b\x5d-\x7e]|\\[\x20-\x7e])*"$/;
+var LABEL = /^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?$/;
+function email(v) {
+  const at = v.lastIndexOf("@");
+  if (at < 1)
+    return false;
+  const local = v.slice(0, at);
+  const domain = v.slice(at + 1);
+  if (!(DOT_STRING.test(local) || QUOTED.test(local)))
+    return false;
+  if (domain.startsWith("[") && domain.endsWith("]")) {
+    const literal = domain.slice(1, -1);
+    return /^ipv6:/i.test(literal) ? ipv6(literal.slice(5)) : format("ipv4", literal);
+  }
+  return domain.length <= 255 && domain.split(".").every((label) => label.length <= 63 && LABEL.test(label));
+}
 var UNRESERVED = "A-Za-z0-9\\-._~";
 var SUB_DELIMS = "!$&'()*+,;=";
 var PCT = "%[0-9A-Fa-f]{2}";
@@ -2794,7 +3216,169 @@ var PCHAR = `(?:[${UNRESERVED}${SUB_DELIMS}:@]|${PCT})`;
 var URI = new RegExp(`^([A-Za-z][A-Za-z0-9+.-]*):(?://([^/?#]*))?((?:/|${PCHAR})*)(?:\\?((?:${PCHAR}|[/?])*))?(?:#((?:${PCHAR}|[/?])*))?$`);
 var USERINFO = new RegExp(`^(?:[${UNRESERVED}${SUB_DELIMS}:]|${PCT})*$`);
 var REG_NAME = new RegExp(`^(?:[${UNRESERVED}${SUB_DELIMS}]|${PCT})*$`);
+function uri(v) {
+  const m = URI.exec(v);
+  if (!m)
+    return false;
+  const authority = m[2];
+  if (authority === undefined)
+    return !(m[3] ?? "").startsWith("//");
+  const at = authority.lastIndexOf("@");
+  if (at >= 0 && !USERINFO.test(authority.slice(0, at)))
+    return false;
+  const hostport = authority.slice(at + 1);
+  if (hostport.startsWith("[")) {
+    const close = hostport.indexOf("]");
+    if (close < 0)
+      return false;
+    const literal = hostport.slice(1, close);
+    const ok = /^v[0-9a-f]+\.[A-Za-z0-9\-._~!$&'()*+,;=:]+$/i.test(literal) || ipv6(literal);
+    return ok && /^(?::\d*)?$/.test(hostport.slice(close + 1));
+  }
+  const colon = hostport.lastIndexOf(":");
+  const host = colon >= 0 ? hostport.slice(0, colon) : hostport;
+  if (colon >= 0 && !/^\d*$/.test(hostport.slice(colon + 1)))
+    return false;
+  return REG_NAME.test(host);
+}
+function hostname(v) {
+  if (v.length === 0 || v.length > 253)
+    return false;
+  return v.split(".").every((label) => {
+    if (label.length === 0 || label.length > 63 || !/^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?$/.test(label))
+      return false;
+    if (label.slice(2, 4) !== "--")
+      return true;
+    if (label.slice(0, 2).toLowerCase() !== "xn")
+      return false;
+    const u = punycode(label.slice(4).toLowerCase());
+    return u !== undefined && uLabel(u);
+  });
+}
+var VIRAMA = /* @__PURE__ */ new Set([2381, 2509, 2637, 2765, 2893, 3021, 3149, 3277, 3387, 3388, 3405, 3530, 3642, 3770, 3972, 4153, 4154, 5908, 5909, 5940, 6098, 6752, 6980, 7082, 7083, 7154, 7155, 11647, 43014, 43052, 43204, 43347, 43456, 43766, 44013, 68159, 69702, 69744, 69759, 69817, 69939, 69940, 70080, 70197, 70378, 70477, 70722, 70850, 71103, 71231, 71350, 71467, 71737, 71997, 71998, 72160, 72244, 72263, 72345, 72767, 73028, 73029, 73111, 73537, 73538]);
+var DISALLOWED = /* @__PURE__ */ new Set([1600, 2042, 12334, 12335, 12337, 12338, 12339, 12340, 12341, 12347]);
+var JOINING = /[\p{Script=Arabic}\p{Script=Syriac}\p{Script=Nko}\p{Script=Mongolian}\p{Script=Mandaic}\p{Script=Manichaean}\p{Script=Adlam}\p{Script=Hanifi_Rohingya}\p{Script=Sogdian}]/u;
+function uLabel(label) {
+  const cps = [...label];
+  if (cps.length === 0 || /^\p{M}/u.test(label) || label.slice(2, 4) === "--")
+    return false;
+  const at = (i) => cps[i] ?? "";
+  for (let i = 0;i < cps.length; i++) {
+    const c = cps[i].codePointAt(0);
+    if (DISALLOWED.has(c))
+      return false;
+    switch (c) {
+      case 183:
+        if (at(i - 1) !== "l" || at(i + 1) !== "l")
+          return false;
+        break;
+      case 885:
+        if (!/\p{Script=Greek}/u.test(at(i + 1)))
+          return false;
+        break;
+      case 1523:
+      case 1524:
+        if (!/\p{Script=Hebrew}/u.test(at(i - 1)))
+          return false;
+        break;
+      case 12539:
+        if (!cps.some((x) => x !== "\u30FB" && /[\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Han}]/u.test(x)))
+          return false;
+        break;
+      case 8205:
+        if (!VIRAMA.has(at(i - 1).codePointAt(0) ?? -1))
+          return false;
+        break;
+      case 8204: {
+        if (VIRAMA.has(at(i - 1).codePointAt(0) ?? -1))
+          break;
+        let before = i - 1;
+        while (before >= 0 && /\p{Mn}/u.test(at(before)))
+          before--;
+        let after = i + 1;
+        while (after < cps.length && /\p{Mn}/u.test(at(after)))
+          after++;
+        if (!(JOINING.test(at(before)) && JOINING.test(at(after))))
+          return false;
+        break;
+      }
+    }
+  }
+  const arabic = cps.some((x) => /[\u0660-\u0669]/.test(x));
+  const extended = cps.some((x) => /[\u06F0-\u06F9]/.test(x));
+  return !(arabic && extended);
+}
+function punycode(input) {
+  const base = 36, tMin = 1, tMax = 26, skew = 38, damp = 700;
+  const delimiter = input.lastIndexOf("-");
+  const output = delimiter > 0 ? [...input.slice(0, delimiter)].map((c) => c.codePointAt(0)) : [];
+  if (output.some((c) => c >= 128))
+    return;
+  let n = 128, i = 0, bias = 72;
+  const adapt = (delta, points, first) => {
+    delta = first ? Math.floor(delta / damp) : delta >> 1;
+    delta += Math.floor(delta / points);
+    let k = 0;
+    while (delta > (base - tMin) * tMax >> 1) {
+      delta = Math.floor(delta / (base - tMin));
+      k += base;
+    }
+    return k + Math.floor((base - tMin + 1) * delta / (delta + skew));
+  };
+  const digit = (c) => /[a-z]/.test(c) ? c.charCodeAt(0) - 97 : /[0-9]/.test(c) ? c.charCodeAt(0) - 22 : -1;
+  let pos = delimiter > 0 ? delimiter + 1 : 0;
+  if (pos >= input.length && delimiter <= 0)
+    return;
+  while (pos < input.length) {
+    const old = i;
+    let w = 1;
+    for (let k = base;; k += base) {
+      if (pos >= input.length)
+        return;
+      const d = digit(input[pos++]);
+      if (d < 0)
+        return;
+      i += d * w;
+      const t = k <= bias ? tMin : k >= bias + tMax ? tMax : k - bias;
+      if (d < t)
+        break;
+      w *= base - t;
+      if (!Number.isSafeInteger(i) || !Number.isSafeInteger(w))
+        return;
+    }
+    bias = adapt(i - old, output.length + 1, old === 0);
+    n += Math.floor(i / (output.length + 1));
+    i %= output.length + 1;
+    if (n > 1114111)
+      return;
+    output.splice(i++, 0, n);
+  }
+  return String.fromCodePoint(...output);
+}
+function ipv6(v) {
+  if (!/^[0-9a-f:.]+$/i.test(v) || v.includes(":::"))
+    return false;
+  const halves = v.split("::");
+  if (halves.length > 2)
+    return false;
+  const groups = (h) => h === "" ? [] : h.split(":");
+  const parts = halves.flatMap(groups);
+  const last = parts[parts.length - 1] ?? "";
+  const v4 = last.includes(".");
+  if (v4 && !format("ipv4", last))
+    return false;
+  const words = parts.length + (v4 ? 1 : 0);
+  if (parts.slice(0, v4 ? -1 : undefined).some((g) => !/^[0-9a-f]{1,4}$/i.test(g)))
+    return false;
+  return halves.length === 2 ? words < 8 : words === 8;
+}
+
 // node_modules/reylo/src/rows.js
+function rowsOf(type, members) {
+  const record = type.kind === "struct" ? type : type.kind === "array" && type.element.type.kind === "struct" ? type.element.type : undefined;
+  const fields = (record?.fields ?? []).map((f, k) => ({ name: f.name, type: f.type, written: members[k]?.written ?? "", nullable: f.nullable === true, optional: f.optional === true, ...members[k]?.schema === undefined ? {} : { schema: members[k].schema } }));
+  return { one: type.kind === "struct", fields };
+}
 var TWO_63 = BigInt(2) ** BigInt(63);
 var INTEGERS = {
   int2: [BigInt(-32768), BigInt(32767)],
@@ -2802,6 +3386,240 @@ var INTEGERS = {
   int8: [-TWO_63, TWO_63 - BigInt(1)],
   integer: [-TWO_63, TWO_63 - BigInt(1)]
 };
+
+class Raw {
+  text;
+  constructor(text) {
+    this.text = text;
+  }
+}
+function prepareRows(name, type, value, dialect, inserted) {
+  const fail = (message) => {
+    throw new ParameterError(`Parameter "${name}": ${message}`);
+  };
+  if (value === undefined || value === null)
+    fail(type.one ? "pass one object, whose keys the column list names." : "pass an array of objects, whose keys the column list names; an empty array inserts nothing.");
+  const rows = type.one ? [value] : Array.isArray(value) ? value : fail(`pass an array of objects, one per row; got ${describe(value)}.`);
+  const known = new Map(type.fields.map((f) => [f.name, f]));
+  let present;
+  let first = -1;
+  const out = [];
+  rows.forEach((row, i) => {
+    const where = type.one ? "" : `row ${i + 1}: `;
+    if (row === null || typeof row !== "object" || Array.isArray(row) || row instanceof Date)
+      fail(`${where}each row is an object whose keys the column list names; got ${describe(row)}.`);
+    const r = row;
+    for (const key of Object.keys(r)) {
+      if (!known.has(key) && r[key] !== undefined)
+        fail(`${where}the column list names no key "${key}" (it names ${type.fields.map((f) => `"${f.name}"`).join(", ")}).`);
+    }
+    const keys2 = /* @__PURE__ */ new Set;
+    const written = {};
+    const put = (name2, value2) => void Object.defineProperty(written, name2, { value: value2, writable: true, enumerable: true, configurable: true });
+    for (const f of type.fields) {
+      const v = given(r, f.name);
+      if (v === undefined) {
+        if (!f.optional)
+          fail(`${where}"${f.name}" is ${f.written} not null, and the row leaves it out.`);
+        continue;
+      }
+      keys2.add(f.name);
+      if (v === null) {
+        if (!f.nullable)
+          fail(`${where}"${f.name}" is ${f.written} not null, and the row gives null${f.optional ? `; leave the key out for the column's default` : ""}.`);
+        put(f.name, null);
+        continue;
+      }
+      const checked = check2(f.type, f.written, v, dialect, (message) => fail(`${where}"${f.name}" ${message}`));
+      if (f.schema !== undefined) {
+        const filled = withDefaults(f.schema, checked);
+        const failure = validate(f.schema, filled);
+        if (failure)
+          fail(`${where}"${f.name}"${failure.path ? ` at ${failure.path}` : ""} ${failure.message}.`);
+        put(f.name, jsonMember(f, filled, dialect));
+      } else
+        put(f.name, jsonMember(f, checked, dialect));
+    }
+    if (inserted) {
+      if (present === undefined) {
+        present = keys2;
+        first = i;
+      } else {
+        const differ = type.fields.find((f) => present.has(f.name) !== keys2.has(f.name));
+        if (differ)
+          fail(`row ${i + 1} ${keys2.has(differ.name) ? "gives" : "leaves out"} "${differ.name}", which row ${first + 1} ${keys2.has(differ.name) ? "leaves out" : "gives"}. Every row of one call gives the same keys, since one insert writes them all and a key left out takes its column's default: give "${differ.name}" in every row, or in none.`);
+      }
+    }
+    out.push(written);
+  });
+  const keys = present ?? new Set(type.fields.map((f) => f.name));
+  if (inserted && !type.fields.some((f) => keys.has(f.name)))
+    fail("every key is left out, so the insert would name no column; give one at least.");
+  const shaped = type.one ? out[0] : out;
+  return { value: dialect === "postgres" ? shaped : write(shaped), present: keys };
+}
+function jsonMember(f, v, dialect) {
+  return dialect !== "postgres" && f.type.kind === "json" ? new Raw(JSON.stringify(v)) : v;
+}
+function check2(type, written, v, dialect, fail) {
+  switch (type.kind) {
+    case "json":
+      try {
+        if (JSON.stringify(v) === undefined)
+          fail(`is ${written}, which holds a JSON value; got ${describe(v)}.`);
+      } catch (e) {
+        fail(`is ${written}, which holds a JSON value: ${e.message}.`);
+      }
+      return v;
+    case "enum":
+      if (type.type.kind === "text") {
+        const labels = type.values.map((l) => l.value);
+        if (typeof v === "string" && labels.includes(v))
+          return v;
+        return fail(`is the enum ${type.label ?? written}, one of ${labels.map((l) => JSON.stringify(l)).join(", ")}; got ${describe(v)}.`);
+      }
+      return check2(type.type, written, v, dialect, fail);
+    case "array":
+      if (dialect === "postgres" && ["lseg", "polygon"].includes(columnKind(type, dialect)))
+        return postgresLiteral(type, v, (message) => fail(`is ${message}`));
+      if (columnKind(type, dialect).endsWith("[]")) {
+        if (!Array.isArray(v))
+          return fail(`is ${written}, an array; got ${describe(v)}.`);
+        const element = written.replace(/\s*\[\s*\]\s*$/, "");
+        return v.map((e, i) => e === null ? null : check2(type.element.type, element, e, dialect, (message) => fail(`element ${i + 1} ${message}`)));
+      }
+      break;
+    case "struct":
+      if (dialect === "postgres")
+        return postgresLiteral(type, v, (message) => fail(`is ${message}`));
+      return v;
+    case "range":
+    case "multirange":
+      if (dialect === "postgres")
+        return postgresLiteral(type, v, (message) => fail(`is ${message}`));
+      break;
+    case "map":
+    case "unknown":
+      if (columnKind(type, dialect) !== "hstore")
+        return v;
+  }
+  return scalar(type, written, v, dialect, fail);
+}
+function integerRange(type, dialect) {
+  if (type.kind !== "integer")
+    return;
+  const bits = BigInt(dialect === "sqlite" ? 64 : type.bits);
+  return type.unsigned ? [BigInt(0), BigInt(2) ** bits - BigInt(1)] : [-(BigInt(2) ** (bits - BigInt(1))), BigInt(2) ** (bits - BigInt(1)) - BigInt(1)];
+}
+function scalar(type, written, v, dialect, fail) {
+  if (type.kind === "union") {
+    for (const member of type.members) {
+      try {
+        return scalar(member, written, v, dialect, (message) => {
+          throw new TypeError(message);
+        });
+      } catch {}
+    }
+    return fail(`is ${written}; got ${describe(v)}.`);
+  }
+  const kind = columnKind(type, dialect);
+  const range = integerRange(type, dialect);
+  if (range) {
+    const wide = kind === "int8";
+    const n = integer(range, wide, written, v, fail, dialect !== "postgres");
+    if (!wide && dialect !== "sqlite")
+      return Number(n);
+    return dialect === "postgres" ? n.toString() : new Raw(n.toString());
+  }
+  if (type.kind === "uuid") {
+    if (typeof v === "string" && /^\{?[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}\}?$/i.test(v))
+      return v;
+    return fail(`is ${written}, a UUID in hexadecimal; got ${describe(v)}.`);
+  }
+  switch (kind) {
+    case "float":
+      if (typeof v === "number" && Number.isFinite(v))
+        return v;
+      return fail(`is ${written}, a finite number; got ${describe(v)}.`);
+    case "decimal":
+      return decimal(written, v, fail);
+    case "bool":
+      if (typeof v === "boolean")
+        return v;
+      return fail(`is ${written}, true or false; got ${describe(v)}.`);
+    case "text": {
+      if (type.kind !== "text")
+        break;
+      if (typeof v !== "string")
+        return fail(`is ${written}, a string; got ${describe(v)}.`);
+      const n = /\(\s*(\d+)\s*\)/.exec(written)?.[1];
+      if (n !== undefined && [...v].length > Number(n))
+        fail(`is ${written}, at most ${n} characters; got ${[...v].length}, which the database would refuse or cut.`);
+      return v;
+    }
+    case "vector":
+      if (Array.isArray(v) && v.length > 0 && v.every((e) => typeof e === "number" && Number.isFinite(e)))
+        return JSON.stringify(v);
+      if (typeof v === "string")
+        return v;
+      return fail(`is ${written}, an array of finite numbers with one at least; got ${describe(v)}.`);
+    case "hstore":
+      if (v !== null && typeof v === "object")
+        return hstoreText(v, (message) => fail(message.replace(/^is an hstore/, `is ${written}`)));
+      if (typeof v === "string")
+        return v;
+      return fail(`is ${written}, an object of its keys whose values are strings or null; got ${describe(v)}.`);
+    case "timestamptz":
+      if (v instanceof Date)
+        return fail(`is ${written}, which takes the instant as a string that names its zone, not a Date: pass date.toISOString() ("2026-10-12T19:06:48.282Z").`);
+      if (typeof v === "string" && zoned.test(v.trim()))
+        return dialect === "postgres" ? postgresYear(v) : v;
+      return fail(`is ${written}, an instant: a string that names its zone ("2026-10-12T19:06:48.282Z", "2026-10-12 19:06:48+09"); got ${describe(v)}, which the server would read in the session's time zone.`);
+    case "timestamp":
+    case "date":
+      if (typeof v === "string")
+        return dialect === "postgres" ? postgresYear(v) : v;
+      return fail(`is ${written}, a wall-clock reading with no zone, which takes its text ("2026-10-12 19:06:48.282", "2026-10-12"), not a Date: drivers write a Date's time in different zones.${v instanceof Date ? "" : ` Got ${describe(v)}.`}`);
+    case "bytes": {
+      if (!(v instanceof Uint8Array))
+        return fail(`is ${written}, binary data, a Uint8Array; got ${describe(v)}.`);
+      const n = /\(\s*(\d+)\s*\)/.exec(written)?.[1];
+      if (n !== undefined && v.length > Number(n))
+        fail(`is ${written}, at most ${n} bytes; got ${v.length}, which the database would refuse or cut.`);
+      let hex = dialect === "postgres" ? "\\x" : "";
+      for (const byte of v)
+        hex += (byte < 16 ? "0" : "") + byte.toString(16);
+      return hex;
+    }
+    case "interval":
+      if (typeof v === "string")
+        return postgresInterval(v);
+      if (typeof v === "number")
+        return v;
+      return fail(`is ${written}; got ${describe(v)}.`);
+  }
+  if (typeof v === "string" || typeof v === "number" || typeof v === "boolean")
+    return v;
+  return fail(`is ${written}; got ${describe(v)}.`);
+}
+function integer(range, digits, written, v, fail, truth = false) {
+  let n;
+  if (typeof v === "bigint")
+    n = v;
+  else if (typeof v === "boolean" && truth)
+    n = BigInt(v ? 1 : 0);
+  else if (typeof v === "number" && Number.isInteger(v)) {
+    if (!Number.isSafeInteger(v))
+      fail(`is ${written}; ${v} is past 2^53 - 1, where a number stops being exact, so pass it as a BigInt${digits ? " or a string of digits" : ""}.`);
+    n = BigInt(v);
+  } else if (typeof v === "string" && /^[+-]?\d+$/.test(v.trim()) && digits)
+    n = BigInt(v.trim());
+  else
+    return fail(`is ${written}, an integer; got ${describe(v)}.`);
+  if (n < range[0] || n > range[1])
+    fail(`is ${written}, from ${range[0]} to ${range[1]}; got ${n}.`);
+  return n;
+}
 var MYSQL_INTEGERS = {
   tinyint: [BigInt(-128), BigInt(127)],
   smallint: INTEGERS.int2,
@@ -2814,11 +3632,222 @@ var MYSQL_INTEGERS = {
   int8: INTEGERS.int8,
   signed: INTEGERS.int8
 };
+function checkCast(name, written, type, v, dialect) {
+  if (v === null || v === undefined)
+    return;
+  const fail = (message) => {
+    throw new ParameterError(`Parameter "${name}" ${message}`);
+  };
+  const base = written.replace(/\s*\(.*$/, "");
+  const signed = dialect === "sqlite" ? /int/i.test(base) ? INTEGERS.integer : undefined : MYSQL_INTEGERS[base.replace(/\s*unsigned$/, "") || "bigint"];
+  if (signed) {
+    const range = dialect === "mysql" && base.endsWith("unsigned") ? [BigInt(0), signed[1] * BigInt(2) + BigInt(1)] : signed;
+    integer(range, dialect === "mysql" && range[1] >= INTEGERS.int8[1], written, v, fail, true);
+    return;
+  }
+  if (base === "uuid") {
+    scalar({ kind: "uuid" }, written, v, dialect, fail);
+    return;
+  }
+  if (dialect === "mysql" && (base === "date" || base === "time" || base === "datetime" || base === "timestamp")) {
+    wallClock(base, written, v, fail);
+    return;
+  }
+  check2(type, written, v, dialect, fail);
+}
+function wallClock(base, written, v, fail) {
+  const example = base === "date" ? `"2026-10-12"` : base === "time" ? `"19:06:48"` : `"2026-10-12 19:06:48.282"`;
+  if (typeof v !== "string")
+    return void fail(`is ${written}, which takes its text (${example}), not ${describe(v)}${v instanceof Date ? ": drivers write a Date's time in different zones" : ""}.`);
+  const s = v.trim();
+  const keeps = Number(/\(\s*(\d+)\s*\)/.exec(written)?.[1] ?? (base === "time" ? 0 : 6));
+  const m = base === "time" ? /^(-?)(\d{1,3}):(\d{2})(?::(\d{2})(?:\.(\d+))?)?$/.exec(s) : /^(\d{4})-(\d{2})-(\d{2})(?:(?:[T ])(\d{2}):(\d{2})(?::(\d{2})(?:\.(\d+))?)?)?$/.exec(s);
+  const ok = (() => {
+    if (!m)
+      return false;
+    if (base === "time")
+      return Number(m[2]) <= 838 && Number(m[3]) < 60 && Number(m[4] ?? 0) < 60 && (m[5] ?? "").length <= keeps;
+    const [year, month, day] = [Number(m[1]), Number(m[2]), Number(m[3])];
+    const days = new Date(Date.UTC(year, month, 0)).getUTCDate();
+    if (month < 1 || month > 12 || day < 1 || day > days)
+      return false;
+    if (base === "date")
+      return m[4] === undefined;
+    return Number(m[4] ?? 0) < 24 && Number(m[5] ?? 0) < 60 && Number(m[6] ?? 0) < 60 && (m[7] ?? "").length <= keeps;
+  })();
+  if (!ok)
+    fail(`is ${written}, as text like ${example}${keeps > 0 && base !== "date" ? ` with at most ${keeps} digits after the second's point` : base === "time" ? " with no fraction of a second" : ""}; got ${describe(v)}, which MySQL's CAST would make NULL or change.`);
+}
+function decimal(written, v, fail) {
+  let text;
+  if (typeof v === "number") {
+    if (!Number.isFinite(v))
+      return fail(`is ${written}, a finite decimal; got ${v}.`);
+    text = String(v);
+  } else if (typeof v === "string")
+    text = v.trim();
+  else if (typeof v === "bigint")
+    text = v.toString();
+  else
+    return fail(`is ${written}, a decimal: a number or a string of its digits; got ${describe(v)}.`);
+  const m = /^([+-]?)(\d*)(?:\.(\d*))?(?:e([+-]?\d+))?$/i.exec(text);
+  if (!m || m[2] === "" && (m[3] ?? "") === "")
+    return fail(`is ${written}, a decimal: a number or a string of its digits; got ${describe(v)}.`);
+  const mod = /\(\s*(\d+)\s*(?:,\s*(-?\d+)\s*)?\)/.exec(written);
+  if (mod) {
+    const precision = Number(mod[1]);
+    const scale = Number(mod[2] ?? 0);
+    const exponent = Number(m[4] ?? 0);
+    let whole = (m[2] ?? "").replace(/^0+/, "");
+    let fraction = (m[3] ?? "").replace(/0+$/, "");
+    if (exponent > 0) {
+      const moved = fraction.slice(0, exponent).padEnd(exponent, "0");
+      whole = (whole + moved).replace(/^0+/, "");
+      fraction = fraction.slice(exponent);
+    } else if (exponent < 0) {
+      const digits = whole.padStart(-exponent, "0");
+      fraction = (digits.slice(digits.length + exponent) + fraction).replace(/0+$/, "");
+      whole = digits.slice(0, digits.length + exponent).replace(/^0+/, "");
+    }
+    if (fraction.length > scale)
+      fail(`is ${written}, which keeps ${scale} digit${scale === 1 ? "" : "s"} after the point, so ${text} would be rounded.`);
+    if (whole.length > precision - scale)
+      fail(`is ${written}, which holds at most ${precision - scale} digit${precision - scale === 1 ? "" : "s"} before the point; got ${text}.`);
+  }
+  return typeof v === "bigint" ? v.toString() : v;
+}
+function write(v) {
+  if (v instanceof Raw)
+    return v.text;
+  if (Array.isArray(v))
+    return `[${v.map(write).join(",")}]`;
+  if (v !== null && typeof v === "object") {
+    return `{${Object.entries(v).map(([k, x]) => `${JSON.stringify(k)}:${write(x)}`).join(",")}}`;
+  }
+  return JSON.stringify(v);
+}
+function variant(text, marks, structured, fields, present) {
+  const lists = [...structured.lists].sort((a, b) => b.start - a.start);
+  let out = text;
+  const moves = [];
+  for (const list of lists) {
+    const kept = list.entries.filter((_, k) => {
+      const f = fields[k];
+      return f === undefined || !f.optional || present.has(f.name);
+    }).join(", ");
+    out = out.slice(0, list.start) + kept + out.slice(list.end);
+    moves.push([list.end, kept.length - (list.end - list.start)]);
+  }
+  const moved = (at) => at + moves.reduce((by, [end, n]) => at >= end ? by + n : by, 0);
+  return { text: out, marks: marks?.map(([start, end]) => [moved(start), moved(end)]) };
+}
+
+// node_modules/reylo/src/checks.js
+var checks = { cloneJson, validate, withDefaults, checkCast, prepareRows, rowsOf, variant };
 // node_modules/reylo/src/embedded-migrations.js
 var embedded = [{ name: "20261202182246_init.sql", sql: `create table meta (
   key text primary key,
   value text not null
 );
+` }, { name: "20261202185930_tables.sql", sql: `create table machines (
+  id text primary key,
+  one integer not null default 1 unique check (one = 1),
+  created_at text not null,
+  os text,
+  arch text,
+  cpu text,
+  memory_gb integer
+);
+create table projects (
+  id text primary key,
+  repo_key text not null,
+  root text not null default '',
+  group_name text,
+  name text not null,
+  upload_id text not null unique,
+  shared_id text,
+  shared_since text,
+  send integer not null default 0,
+  send_from text,
+  created_at text not null,
+  unique (repo_key, root)
+);
+create table runs (
+  id text primary key,
+  project_id text not null references projects (id),
+  machine_id text not null references machines (id),
+  command text not null,
+  round integer,
+  target_kind text not null,
+  pr_number integer,
+  branch text,
+  base_sha text,
+  head_sha text,
+  commits integer,
+  files_changed integer,
+  lines_added integer,
+  lines_removed integer,
+  files_reviewed integer,
+  files_skipped integer,
+  wachiman_version text not null,
+  provider text not null,
+  provider_version text,
+  model text,
+  effort text,
+  profile text,
+  credential text not null,
+  state text not null,
+  pid integer,
+  heartbeat_at text,
+  stop text,
+  risk_level text,
+  findings integer,
+  cost_usd real not null default 0,
+  unknown_cost_calls integer not null default 0,
+  started_at text not null,
+  ended_at text,
+  imported integer not null default 0,
+  uploaded_at text
+);
+create table calls (
+  id text primary key,
+  run_id text not null references runs (id) on delete cascade,
+  seq integer not null,
+  operation text not null,
+  label text,
+  model text,
+  state text not null,
+  turns integer,
+  duration_ms integer,
+  input_tokens integer,
+  output_tokens integer,
+  cache_read_tokens integer,
+  cache_write_tokens integer,
+  cost_usd real,
+  cost_known integer,
+  terminal_reason text,
+  started_at text not null,
+  ended_at text,
+  uploaded_at text
+);
+create table run_files (
+  run_id text not null references runs (id) on delete cascade,
+  path text not null,
+  lines_added integer,
+  lines_removed integer,
+  reviewed integer not null,
+  primary key (run_id, path)
+);
+create table run_findings (
+  run_id text not null references runs (id) on delete cascade,
+  severity text not null,
+  topic text not null,
+  count integer not null,
+  primary key (run_id, severity, topic)
+);
+create index calls_run on calls (run_id);
+create index runs_head on runs (head_sha);
+create index runs_project_started on runs (project_id, started_at);
 ` }];
 
 // node_modules/reylo/src/migration-text.js
@@ -3140,22 +4169,528 @@ function asMigrationStorage(db) {
   };
 }
 
+// src/usage/queries/delete_run_files.sql
+var sql = `delete from run_files
+where run_id = ?`;
+var raw = `delete from run_files
+where run_id = :run_id
+`;
+var params = ["run_id"];
+var delete_run_files_default = defineSqliteQuery({ sql: raw, params, cardinality: "none", text: sql, order: ["run_id"], inputs: { run_id: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: false } }, columns: [], source: "queries/delete_run_files.sql", sqlcommenter: true, jsonSchema: { input: { $schema: "https://json-schema.org/draft/2020-12/schema", type: "object", properties: { run_id: { type: "string" } }, required: ["run_id"], additionalProperties: false }, output: { $schema: "https://json-schema.org/draft/2020-12/schema", type: "null" } } });
+// src/usage/queries/delete_run_findings.sql
+var sql2 = `delete from run_findings
+where run_id = ?`;
+var raw2 = `delete from run_findings
+where run_id = :run_id
+`;
+var params2 = ["run_id"];
+var delete_run_findings_default = defineSqliteQuery({ sql: raw2, params: params2, cardinality: "none", text: sql2, order: ["run_id"], inputs: { run_id: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: false } }, columns: [], source: "queries/delete_run_findings.sql", sqlcommenter: true, jsonSchema: { input: { $schema: "https://json-schema.org/draft/2020-12/schema", type: "object", properties: { run_id: { type: "string" } }, required: ["run_id"], additionalProperties: false }, output: { $schema: "https://json-schema.org/draft/2020-12/schema", type: "null" } } });
+// src/usage/queries/delete_runs_before.sql
+var sql3 = `delete from runs
+where started_at < ?`;
+var raw3 = `delete from runs
+where started_at < :cutoff
+`;
+var params3 = ["cutoff"];
+var delete_runs_before_default = defineSqliteQuery({ sql: raw3, params: params3, cardinality: "none", text: sql3, order: ["cutoff"], inputs: { cutoff: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: false } }, columns: [], source: "queries/delete_runs_before.sql", sqlcommenter: true, jsonSchema: { input: { $schema: "https://json-schema.org/draft/2020-12/schema", type: "object", properties: { cutoff: { type: "string" } }, required: ["cutoff"], additionalProperties: false }, output: { $schema: "https://json-schema.org/draft/2020-12/schema", type: "null" } } });
+// src/usage/queries/fail_pending_calls.sql
+var sql4 = `update calls
+set state = ?, cost_usd = null, cost_known = 0
+where run_id = ? and state = ?`;
+var raw4 = `update calls
+set state = :failed, cost_usd = null, cost_known = 0
+where run_id = :run_id and state = :pending
+`;
+var params4 = ["failed", "run_id", "pending"];
+var fail_pending_calls_default = defineSqliteQuery({ sql: raw4, params: params4, cardinality: "none", text: sql4, order: ["failed", "run_id", "pending"], inputs: { failed: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: false }, run_id: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: false }, pending: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: false } }, columns: [], source: "queries/fail_pending_calls.sql", sqlcommenter: true, jsonSchema: { input: { $schema: "https://json-schema.org/draft/2020-12/schema", type: "object", properties: { failed: { type: "string" }, run_id: { type: "string" }, pending: { type: "string" } }, required: ["failed", "run_id", "pending"], additionalProperties: false }, output: { $schema: "https://json-schema.org/draft/2020-12/schema", type: "null" } } });
+// src/usage/queries/fail_run.sql
+var sql5 = `update runs
+set state = ?
+where id = ? and state = ?`;
+var raw5 = `update runs
+set state = :failed
+where id = :id and state = :pending
+`;
+var params5 = ["failed", "id", "pending"];
+var fail_run_default = defineSqliteQuery({ sql: raw5, params: params5, cardinality: "none", text: sql5, order: ["failed", "id", "pending"], inputs: { failed: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: false }, id: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: false }, pending: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: false } }, columns: [], source: "queries/fail_run.sql", sqlcommenter: true, jsonSchema: { input: { $schema: "https://json-schema.org/draft/2020-12/schema", type: "object", properties: { failed: { type: "string" }, id: { type: "string" }, pending: { type: "string" } }, required: ["failed", "id", "pending"], additionalProperties: false }, output: { $schema: "https://json-schema.org/draft/2020-12/schema", type: "null" } } });
+// src/usage/queries/get_call_state.sql
+var sql6 = `select state
+from calls
+where id = ?`;
+var raw6 = `select state
+from calls
+where id = :id
+`;
+var params6 = ["id"];
+var get_call_state_default = defineSqliteQuery({ sql: raw6, params: params6, cardinality: "maybeOne", readOnly: true, text: sql6, order: ["id"], inputs: { id: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: false } }, columns: [["state", "text"]], row: (v) => ({ state: v[0] }), source: "queries/get_call_state.sql", sqlcommenter: true, jsonSchema: { input: { $schema: "https://json-schema.org/draft/2020-12/schema", type: "object", properties: { id: { type: "string" } }, required: ["id"], additionalProperties: false }, output: { $schema: "https://json-schema.org/draft/2020-12/schema", anyOf: [{ type: "object", properties: { state: { type: "string" } }, required: ["state"] }, { type: "null" }] } } });
+// src/usage/queries/get_machine.sql
+var sql7 = `select id, created_at, os, arch, cpu, memory_gb
+from machines
+where one = 1`;
+var raw7 = `select id, created_at, os, arch, cpu, memory_gb
+from machines
+where one = 1
+`;
+var params7 = [];
+var get_machine_default = defineSqliteQuery({ sql: raw7, params: params7, cardinality: "maybeOne", readOnly: true, text: sql7, order: [], inputs: {}, columns: [["id", "text"], ["created_at", "text"], ["os", "text"], ["arch", "text"], ["cpu", "text"], ["memory_gb", "int"]], row: (v) => ({ id: v[0], created_at: v[1], os: v[2], arch: v[3], cpu: v[4], memory_gb: v[5] }), source: "queries/get_machine.sql", sqlcommenter: true, jsonSchema: { input: { $schema: "https://json-schema.org/draft/2020-12/schema", type: "object", properties: {}, required: [], additionalProperties: false }, output: { $schema: "https://json-schema.org/draft/2020-12/schema", anyOf: [{ type: "object", properties: { id: { type: ["string", "null"] }, created_at: { type: "string" }, os: { type: ["string", "null"] }, arch: { type: ["string", "null"] }, cpu: { type: ["string", "null"] }, memory_gb: { anyOf: [{ type: "integer", format: "int64" }, { type: "null" }] } }, required: ["id", "created_at", "os", "arch", "cpu", "memory_gb"] }, { type: "null" }] } } });
 // src/usage/queries/get_meta.sql
-var sql = `select value
+var sql8 = `select value
 from meta
 where key = ?`;
-var raw = `select value
+var raw8 = `select value
 from meta
 where key = :key
 `;
-var params = ["key"];
-var get_meta_default = defineSqliteQuery({ sql: raw, params, cardinality: "maybeOne", readOnly: true, text: sql, order: ["key"], inputs: { key: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: false } }, columns: [["value", "text"]], row: (v) => ({ value: v[0] }), source: "queries/get_meta.sql", sqlcommenter: true, jsonSchema: { input: { $schema: "https://json-schema.org/draft/2020-12/schema", type: "object", properties: { key: { type: "string" } }, required: ["key"], additionalProperties: false }, output: { $schema: "https://json-schema.org/draft/2020-12/schema", anyOf: [{ type: "object", properties: { value: { type: "string" } }, required: ["value"] }, { type: "null" }] } } });
+var params8 = ["key"];
+var get_meta_default = defineSqliteQuery({ sql: raw8, params: params8, cardinality: "maybeOne", readOnly: true, text: sql8, order: ["key"], inputs: { key: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: false } }, columns: [["value", "text"]], row: (v) => ({ value: v[0] }), source: "queries/get_meta.sql", sqlcommenter: true, jsonSchema: { input: { $schema: "https://json-schema.org/draft/2020-12/schema", type: "object", properties: { key: { type: "string" } }, required: ["key"], additionalProperties: false }, output: { $schema: "https://json-schema.org/draft/2020-12/schema", anyOf: [{ type: "object", properties: { value: { type: "string" } }, required: ["value"] }, { type: "null" }] } } });
+// src/usage/queries/get_project.sql
+var sql9 = `select id, repo_key, root, group_name, name, upload_id, created_at
+from projects
+where repo_key = ? and root = ?`;
+var raw9 = `select id, repo_key, root, group_name, name, upload_id, created_at
+from projects
+where repo_key = :repo_key and root = :root
+`;
+var params9 = ["repo_key", "root"];
+var get_project_default = defineSqliteQuery({ sql: raw9, params: params9, cardinality: "maybeOne", readOnly: true, text: sql9, order: ["repo_key", "root"], inputs: { repo_key: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: false }, root: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: false } }, columns: [["id", "text"], ["repo_key", "text"], ["root", "text"], ["group_name", "text"], ["name", "text"], ["upload_id", "text"], ["created_at", "text"]], row: (v) => ({ id: v[0], repo_key: v[1], root: v[2], group_name: v[3], name: v[4], upload_id: v[5], created_at: v[6] }), source: "queries/get_project.sql", sqlcommenter: true, jsonSchema: { input: { $schema: "https://json-schema.org/draft/2020-12/schema", type: "object", properties: { repo_key: { type: "string" }, root: { type: "string" } }, required: ["repo_key", "root"], additionalProperties: false }, output: { $schema: "https://json-schema.org/draft/2020-12/schema", anyOf: [{ type: "object", properties: { id: { type: ["string", "null"] }, repo_key: { type: "string" }, root: { type: "string" }, group_name: { type: ["string", "null"] }, name: { type: "string" }, upload_id: { type: "string" }, created_at: { type: "string" } }, required: ["id", "repo_key", "root", "group_name", "name", "upload_id", "created_at"] }, { type: "null" }] } } });
+// src/usage/queries/get_run_state.sql
+var sql10 = `select state
+from runs
+where id = ?`;
+var raw10 = `select state
+from runs
+where id = :id
+`;
+var params10 = ["id"];
+var get_run_state_default = defineSqliteQuery({ sql: raw10, params: params10, cardinality: "maybeOne", readOnly: true, text: sql10, order: ["id"], inputs: { id: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: false } }, columns: [["state", "text"]], row: (v) => ({ state: v[0] }), source: "queries/get_run_state.sql", sqlcommenter: true, jsonSchema: { input: { $schema: "https://json-schema.org/draft/2020-12/schema", type: "object", properties: { id: { type: "string" } }, required: ["id"], additionalProperties: false }, output: { $schema: "https://json-schema.org/draft/2020-12/schema", anyOf: [{ type: "object", properties: { state: { type: "string" } }, required: ["state"] }, { type: "null" }] } } });
+// src/usage/queries/insert_machine.sql
+var sql11 = `insert into machines (id, created_at, os, arch, cpu, memory_gb)
+values (?, ?, ?, ?, ?, ?)
+on conflict do nothing`;
+var raw11 = `insert into machines (id, created_at, os, arch, cpu, memory_gb)
+values (:id, :created_at, :os, :arch, :cpu, :memory_gb)
+on conflict do nothing
+`;
+var params11 = ["id", "created_at", "os", "arch", "cpu", "memory_gb"];
+var insert_machine_default = defineSqliteQuery({ sql: raw11, params: params11, cardinality: "none", text: sql11, order: ["id", "created_at", "os", "arch", "cpu", "memory_gb"], inputs: { id: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: true }, created_at: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: false }, os: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: true }, arch: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: true }, cpu: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: true }, memory_gb: { type: { kind: "integer", bits: 64 }, nullable: true } }, columns: [], source: "queries/insert_machine.sql", sqlcommenter: true, jsonSchema: { input: { $schema: "https://json-schema.org/draft/2020-12/schema", type: "object", properties: { id: { type: ["string", "null"] }, created_at: { type: "string" }, os: { type: ["string", "null"] }, arch: { type: ["string", "null"] }, cpu: { type: ["string", "null"] }, memory_gb: { anyOf: [{ type: "integer", format: "int64" }, { type: "null" }] } }, required: ["created_at"], additionalProperties: false }, output: { $schema: "https://json-schema.org/draft/2020-12/schema", type: "null" } } });
+// src/usage/queries/insert_project.sql
+var sql12 = `insert into projects (id, repo_key, root, name, upload_id, created_at)
+values (?, ?, ?, ?, ?, ?)
+on conflict do nothing`;
+var raw12 = `insert into projects (id, repo_key, root, name, upload_id, created_at)
+values (:id, :repo_key, :root, :name, :upload_id, :created_at)
+on conflict do nothing
+`;
+var params12 = ["id", "repo_key", "root", "name", "upload_id", "created_at"];
+var insert_project_default = defineSqliteQuery({ sql: raw12, params: params12, cardinality: "none", text: sql12, order: ["id", "repo_key", "root", "name", "upload_id", "created_at"], inputs: { id: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: true }, repo_key: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: false }, root: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: false }, name: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: false }, upload_id: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: false }, created_at: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: false } }, columns: [], source: "queries/insert_project.sql", sqlcommenter: true, jsonSchema: { input: { $schema: "https://json-schema.org/draft/2020-12/schema", type: "object", properties: { id: { type: ["string", "null"] }, repo_key: { type: "string" }, root: { type: "string" }, name: { type: "string" }, upload_id: { type: "string" }, created_at: { type: "string" } }, required: ["repo_key", "root", "name", "upload_id", "created_at"], additionalProperties: false }, output: { $schema: "https://json-schema.org/draft/2020-12/schema", type: "null" } } });
+// src/usage/queries/insert_run_file.sql
+var sql13 = `insert into run_files (run_id, path, lines_added, lines_removed, reviewed)
+values (?, ?, ?, ?, ?)`;
+var raw13 = `insert into run_files (run_id, path, lines_added, lines_removed, reviewed)
+values (:run_id, :path, :lines_added, :lines_removed, :reviewed)
+`;
+var params13 = ["run_id", "path", "lines_added", "lines_removed", "reviewed"];
+var insert_run_file_default = defineSqliteQuery({ sql: raw13, params: params13, cardinality: "none", text: sql13, order: ["run_id", "path", "lines_added", "lines_removed", "reviewed"], inputs: { run_id: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: false }, path: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: false }, lines_added: { type: { kind: "integer", bits: 64 }, nullable: true }, lines_removed: { type: { kind: "integer", bits: 64 }, nullable: true }, reviewed: { type: { kind: "integer", bits: 64 }, nullable: false } }, columns: [], source: "queries/insert_run_file.sql", sqlcommenter: true, jsonSchema: { input: { $schema: "https://json-schema.org/draft/2020-12/schema", type: "object", properties: { run_id: { type: "string" }, path: { type: "string" }, lines_added: { anyOf: [{ type: "integer", format: "int64" }, { type: "null" }] }, lines_removed: { anyOf: [{ type: "integer", format: "int64" }, { type: "null" }] }, reviewed: { type: "integer", format: "int64" } }, required: ["run_id", "path", "reviewed"], additionalProperties: false }, output: { $schema: "https://json-schema.org/draft/2020-12/schema", type: "null" } } });
+// src/usage/queries/insert_run_finding.sql
+var sql14 = `insert into run_findings (run_id, severity, topic, count)
+values (?, ?, ?, ?)`;
+var raw14 = `insert into run_findings (run_id, severity, topic, count)
+values (:run_id, :severity, :topic, :count)
+`;
+var params14 = ["run_id", "severity", "topic", "count"];
+var insert_run_finding_default = defineSqliteQuery({ sql: raw14, params: params14, cardinality: "none", text: sql14, order: ["run_id", "severity", "topic", "count"], inputs: { run_id: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: false }, severity: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: false }, topic: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: false }, count: { type: { kind: "integer", bits: 64 }, nullable: false } }, columns: [], source: "queries/insert_run_finding.sql", sqlcommenter: true, jsonSchema: { input: { $schema: "https://json-schema.org/draft/2020-12/schema", type: "object", properties: { run_id: { type: "string" }, severity: { type: "string" }, topic: { type: "string" }, count: { type: "integer", format: "int64" } }, required: ["run_id", "severity", "topic", "count"], additionalProperties: false }, output: { $schema: "https://json-schema.org/draft/2020-12/schema", type: "null" } } });
+// src/usage/queries/list_pending_runs.sql
+var sql15 = `select id, pid, heartbeat_at, started_at
+from runs
+where state = ?`;
+var raw15 = `select id, pid, heartbeat_at, started_at
+from runs
+where state = :pending
+`;
+var params15 = ["pending"];
+var list_pending_runs_default = defineSqliteQuery({ sql: raw15, params: params15, cardinality: "many", readOnly: true, text: sql15, order: ["pending"], inputs: { pending: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: false } }, columns: [["id", "text"], ["pid", "int"], ["heartbeat_at", "text"], ["started_at", "text"]], row: (v) => ({ id: v[0], pid: v[1], heartbeat_at: v[2], started_at: v[3] }), source: "queries/list_pending_runs.sql", sqlcommenter: true, jsonSchema: { input: { $schema: "https://json-schema.org/draft/2020-12/schema", type: "object", properties: { pending: { type: "string" } }, required: ["pending"], additionalProperties: false }, output: { $schema: "https://json-schema.org/draft/2020-12/schema", type: "array", items: { type: "object", properties: { id: { type: ["string", "null"] }, pid: { anyOf: [{ type: "integer", format: "int64" }, { type: "null" }] }, heartbeat_at: { type: ["string", "null"] }, started_at: { type: "string" } }, required: ["id", "pid", "heartbeat_at", "started_at"] } } } });
+// src/usage/queries/recompute_run_totals.sql
+var sql16 = `with input as (select CAST(? AS TEXT) as run_id)
+update runs
+set
+  cost_usd = coalesce((select sum(cost_usd) from calls, input where calls.run_id = input.run_id and cost_known = 1), 0),
+  unknown_cost_calls = (select count(*) from calls, input where calls.run_id = input.run_id and cost_known = 0)
+where id = (select run_id from input)`;
+var raw16 = `with input as (select :run_id::text as run_id)
+update runs
+set
+  cost_usd = coalesce((select sum(cost_usd) from calls, input where calls.run_id = input.run_id and cost_known = 1), 0),
+  unknown_cost_calls = (select count(*) from calls, input where calls.run_id = input.run_id and cost_known = 0)
+where id = (select run_id from input)
+`;
+var params16 = ["run_id"];
+var recompute_run_totals_default = defineSqliteQuery({ sql: raw16, params: params16, cardinality: "none", text: sql16, order: ["run_id"], inputs: { run_id: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, cast: "text", nullable: false } }, columns: [], source: "queries/recompute_run_totals.sql", sqlcommenter: true, jsonSchema: { input: { $schema: "https://json-schema.org/draft/2020-12/schema", type: "object", properties: { run_id: { type: "string" } }, required: ["run_id"], additionalProperties: false }, output: { $schema: "https://json-schema.org/draft/2020-12/schema", type: "null" } }, checks });
+// src/usage/queries/set_meta.sql
+var sql17 = `insert into meta (key, value)
+values (?, ?)
+on conflict (key) do update set value = excluded.value`;
+var raw17 = `insert into meta (key, value)
+values (:key, :value)
+on conflict (key) do update set value = excluded.value
+`;
+var params17 = ["key", "value"];
+var set_meta_default = defineSqliteQuery({ sql: raw17, params: params17, cardinality: "none", text: sql17, order: ["key", "value"], inputs: { key: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: true }, value: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: false } }, columns: [], source: "queries/set_meta.sql", sqlcommenter: true, jsonSchema: { input: { $schema: "https://json-schema.org/draft/2020-12/schema", type: "object", properties: { key: { type: ["string", "null"] }, value: { type: "string" } }, required: ["value"], additionalProperties: false }, output: { $schema: "https://json-schema.org/draft/2020-12/schema", type: "null" } } });
+// src/usage/queries/upsert_call.sql
+var sql18 = `insert into calls (
+  id,
+  run_id,
+  seq,
+  operation,
+  label,
+  model,
+  state,
+  turns,
+  duration_ms,
+  input_tokens,
+  output_tokens,
+  cache_read_tokens,
+  cache_write_tokens,
+  cost_usd,
+  cost_known,
+  terminal_reason,
+  started_at,
+  ended_at
+) values (
+  ?,
+  ?,
+  ?,
+  ?,
+  ?,
+  ?,
+  ?,
+  ?,
+  ?,
+  ?,
+  ?,
+  ?,
+  ?,
+  ?,
+  ?,
+  ?,
+  ?,
+  ?
+)
+on conflict (id) do update set
+  run_id = excluded.run_id,
+  seq = excluded.seq,
+  operation = excluded.operation,
+  label = excluded.label,
+  model = excluded.model,
+  state = excluded.state,
+  turns = excluded.turns,
+  duration_ms = excluded.duration_ms,
+  input_tokens = excluded.input_tokens,
+  output_tokens = excluded.output_tokens,
+  cache_read_tokens = excluded.cache_read_tokens,
+  cache_write_tokens = excluded.cache_write_tokens,
+  cost_usd = excluded.cost_usd,
+  cost_known = excluded.cost_known,
+  terminal_reason = excluded.terminal_reason,
+  started_at = excluded.started_at,
+  ended_at = excluded.ended_at`;
+var raw18 = `insert into calls (
+  id,
+  run_id,
+  seq,
+  operation,
+  label,
+  model,
+  state,
+  turns,
+  duration_ms,
+  input_tokens,
+  output_tokens,
+  cache_read_tokens,
+  cache_write_tokens,
+  cost_usd,
+  cost_known,
+  terminal_reason,
+  started_at,
+  ended_at
+) values (
+  :id,
+  :run_id,
+  :seq,
+  :operation,
+  :label,
+  :model,
+  :state,
+  :turns,
+  :duration_ms,
+  :input_tokens,
+  :output_tokens,
+  :cache_read_tokens,
+  :cache_write_tokens,
+  :cost_usd,
+  :cost_known,
+  :terminal_reason,
+  :started_at,
+  :ended_at
+)
+on conflict (id) do update set
+  run_id = excluded.run_id,
+  seq = excluded.seq,
+  operation = excluded.operation,
+  label = excluded.label,
+  model = excluded.model,
+  state = excluded.state,
+  turns = excluded.turns,
+  duration_ms = excluded.duration_ms,
+  input_tokens = excluded.input_tokens,
+  output_tokens = excluded.output_tokens,
+  cache_read_tokens = excluded.cache_read_tokens,
+  cache_write_tokens = excluded.cache_write_tokens,
+  cost_usd = excluded.cost_usd,
+  cost_known = excluded.cost_known,
+  terminal_reason = excluded.terminal_reason,
+  started_at = excluded.started_at,
+  ended_at = excluded.ended_at
+`;
+var params18 = ["id", "run_id", "seq", "operation", "label", "model", "state", "turns", "duration_ms", "input_tokens", "output_tokens", "cache_read_tokens", "cache_write_tokens", "cost_usd", "cost_known", "terminal_reason", "started_at", "ended_at"];
+var upsert_call_default = defineSqliteQuery({ sql: raw18, params: params18, cardinality: "none", text: sql18, order: ["id", "run_id", "seq", "operation", "label", "model", "state", "turns", "duration_ms", "input_tokens", "output_tokens", "cache_read_tokens", "cache_write_tokens", "cost_usd", "cost_known", "terminal_reason", "started_at", "ended_at"], inputs: { id: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: true }, run_id: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: false }, seq: { type: { kind: "integer", bits: 64 }, nullable: false }, operation: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: false }, label: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: true }, model: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: true }, state: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: false }, turns: { type: { kind: "integer", bits: 64 }, nullable: true }, duration_ms: { type: { kind: "integer", bits: 64 }, nullable: true }, input_tokens: { type: { kind: "integer", bits: 64 }, nullable: true }, output_tokens: { type: { kind: "integer", bits: 64 }, nullable: true }, cache_read_tokens: { type: { kind: "integer", bits: 64 }, nullable: true }, cache_write_tokens: { type: { kind: "integer", bits: 64 }, nullable: true }, cost_usd: { type: { kind: "float", exponent_bits: 11, mantissa_bits: 52, infinity: true }, nullable: true }, cost_known: { type: { kind: "integer", bits: 64 }, nullable: true }, terminal_reason: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: true }, started_at: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: false }, ended_at: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: true } }, columns: [], source: "queries/upsert_call.sql", sqlcommenter: true, jsonSchema: { input: { $schema: "https://json-schema.org/draft/2020-12/schema", type: "object", properties: { id: { type: ["string", "null"] }, run_id: { type: "string" }, seq: { type: "integer", format: "int64" }, operation: { type: "string" }, label: { type: ["string", "null"] }, model: { type: ["string", "null"] }, state: { type: "string" }, turns: { anyOf: [{ type: "integer", format: "int64" }, { type: "null" }] }, duration_ms: { anyOf: [{ type: "integer", format: "int64" }, { type: "null" }] }, input_tokens: { anyOf: [{ type: "integer", format: "int64" }, { type: "null" }] }, output_tokens: { anyOf: [{ type: "integer", format: "int64" }, { type: "null" }] }, cache_read_tokens: { anyOf: [{ type: "integer", format: "int64" }, { type: "null" }] }, cache_write_tokens: { anyOf: [{ type: "integer", format: "int64" }, { type: "null" }] }, cost_usd: { anyOf: [{ type: "number", format: "double" }, { type: "null" }] }, cost_known: { anyOf: [{ type: "integer", format: "int64" }, { type: "null" }] }, terminal_reason: { type: ["string", "null"] }, started_at: { type: "string" }, ended_at: { type: ["string", "null"] } }, required: ["run_id", "seq", "operation", "state", "started_at"], additionalProperties: false }, output: { $schema: "https://json-schema.org/draft/2020-12/schema", type: "null" } } });
+// src/usage/queries/upsert_run.sql
+var sql19 = `insert into runs (
+  id,
+  project_id,
+  machine_id,
+  command,
+  round,
+  target_kind,
+  pr_number,
+  branch,
+  base_sha,
+  head_sha,
+  commits,
+  files_changed,
+  lines_added,
+  lines_removed,
+  files_reviewed,
+  files_skipped,
+  wachiman_version,
+  provider,
+  provider_version,
+  model,
+  effort,
+  profile,
+  credential,
+  state,
+  pid,
+  heartbeat_at,
+  stop,
+  risk_level,
+  findings,
+  cost_usd,
+  unknown_cost_calls,
+  started_at,
+  ended_at,
+  imported
+) values (
+  ?,
+  ?,
+  ?,
+  ?,
+  ?,
+  ?,
+  ?,
+  ?,
+  ?,
+  ?,
+  ?,
+  ?,
+  ?,
+  ?,
+  ?,
+  ?,
+  ?,
+  ?,
+  ?,
+  ?,
+  ?,
+  ?,
+  ?,
+  ?,
+  ?,
+  ?,
+  ?,
+  ?,
+  ?,
+  ?,
+  ?,
+  ?,
+  ?,
+  ?
+)
+on conflict (id) do update set
+  project_id = excluded.project_id,
+  machine_id = excluded.machine_id,
+  command = excluded.command,
+  round = excluded.round,
+  target_kind = excluded.target_kind,
+  pr_number = excluded.pr_number,
+  branch = excluded.branch,
+  base_sha = excluded.base_sha,
+  head_sha = excluded.head_sha,
+  commits = excluded.commits,
+  files_changed = excluded.files_changed,
+  lines_added = excluded.lines_added,
+  lines_removed = excluded.lines_removed,
+  files_reviewed = excluded.files_reviewed,
+  files_skipped = excluded.files_skipped,
+  wachiman_version = excluded.wachiman_version,
+  provider = excluded.provider,
+  provider_version = excluded.provider_version,
+  model = excluded.model,
+  effort = excluded.effort,
+  profile = excluded.profile,
+  credential = excluded.credential,
+  state = excluded.state,
+  pid = excluded.pid,
+  heartbeat_at = excluded.heartbeat_at,
+  stop = excluded.stop,
+  risk_level = excluded.risk_level,
+  findings = excluded.findings,
+  cost_usd = excluded.cost_usd,
+  unknown_cost_calls = excluded.unknown_cost_calls,
+  started_at = excluded.started_at,
+  ended_at = excluded.ended_at,
+  imported = excluded.imported`;
+var raw19 = `insert into runs (
+  id,
+  project_id,
+  machine_id,
+  command,
+  round,
+  target_kind,
+  pr_number,
+  branch,
+  base_sha,
+  head_sha,
+  commits,
+  files_changed,
+  lines_added,
+  lines_removed,
+  files_reviewed,
+  files_skipped,
+  wachiman_version,
+  provider,
+  provider_version,
+  model,
+  effort,
+  profile,
+  credential,
+  state,
+  pid,
+  heartbeat_at,
+  stop,
+  risk_level,
+  findings,
+  cost_usd,
+  unknown_cost_calls,
+  started_at,
+  ended_at,
+  imported
+) values (
+  :id,
+  :project_id,
+  :machine_id,
+  :command,
+  :round,
+  :target_kind,
+  :pr_number,
+  :branch,
+  :base_sha,
+  :head_sha,
+  :commits,
+  :files_changed,
+  :lines_added,
+  :lines_removed,
+  :files_reviewed,
+  :files_skipped,
+  :wachiman_version,
+  :provider,
+  :provider_version,
+  :model,
+  :effort,
+  :profile,
+  :credential,
+  :state,
+  :pid,
+  :heartbeat_at,
+  :stop,
+  :risk_level,
+  :findings,
+  :cost_usd,
+  :unknown_cost_calls,
+  :started_at,
+  :ended_at,
+  :imported
+)
+on conflict (id) do update set
+  project_id = excluded.project_id,
+  machine_id = excluded.machine_id,
+  command = excluded.command,
+  round = excluded.round,
+  target_kind = excluded.target_kind,
+  pr_number = excluded.pr_number,
+  branch = excluded.branch,
+  base_sha = excluded.base_sha,
+  head_sha = excluded.head_sha,
+  commits = excluded.commits,
+  files_changed = excluded.files_changed,
+  lines_added = excluded.lines_added,
+  lines_removed = excluded.lines_removed,
+  files_reviewed = excluded.files_reviewed,
+  files_skipped = excluded.files_skipped,
+  wachiman_version = excluded.wachiman_version,
+  provider = excluded.provider,
+  provider_version = excluded.provider_version,
+  model = excluded.model,
+  effort = excluded.effort,
+  profile = excluded.profile,
+  credential = excluded.credential,
+  state = excluded.state,
+  pid = excluded.pid,
+  heartbeat_at = excluded.heartbeat_at,
+  stop = excluded.stop,
+  risk_level = excluded.risk_level,
+  findings = excluded.findings,
+  cost_usd = excluded.cost_usd,
+  unknown_cost_calls = excluded.unknown_cost_calls,
+  started_at = excluded.started_at,
+  ended_at = excluded.ended_at,
+  imported = excluded.imported
+`;
+var params19 = ["id", "project_id", "machine_id", "command", "round", "target_kind", "pr_number", "branch", "base_sha", "head_sha", "commits", "files_changed", "lines_added", "lines_removed", "files_reviewed", "files_skipped", "wachiman_version", "provider", "provider_version", "model", "effort", "profile", "credential", "state", "pid", "heartbeat_at", "stop", "risk_level", "findings", "cost_usd", "unknown_cost_calls", "started_at", "ended_at", "imported"];
+var upsert_run_default = defineSqliteQuery({ sql: raw19, params: params19, cardinality: "none", text: sql19, order: ["id", "project_id", "machine_id", "command", "round", "target_kind", "pr_number", "branch", "base_sha", "head_sha", "commits", "files_changed", "lines_added", "lines_removed", "files_reviewed", "files_skipped", "wachiman_version", "provider", "provider_version", "model", "effort", "profile", "credential", "state", "pid", "heartbeat_at", "stop", "risk_level", "findings", "cost_usd", "unknown_cost_calls", "started_at", "ended_at", "imported"], inputs: { id: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: true }, project_id: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: false }, machine_id: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: false }, command: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: false }, round: { type: { kind: "integer", bits: 64 }, nullable: true }, target_kind: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: false }, pr_number: { type: { kind: "integer", bits: 64 }, nullable: true }, branch: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: true }, base_sha: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: true }, head_sha: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: true }, commits: { type: { kind: "integer", bits: 64 }, nullable: true }, files_changed: { type: { kind: "integer", bits: 64 }, nullable: true }, lines_added: { type: { kind: "integer", bits: 64 }, nullable: true }, lines_removed: { type: { kind: "integer", bits: 64 }, nullable: true }, files_reviewed: { type: { kind: "integer", bits: 64 }, nullable: true }, files_skipped: { type: { kind: "integer", bits: 64 }, nullable: true }, wachiman_version: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: false }, provider: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: false }, provider_version: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: true }, model: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: true }, effort: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: true }, profile: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: true }, credential: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: false }, state: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: false }, pid: { type: { kind: "integer", bits: 64 }, nullable: true }, heartbeat_at: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: true }, stop: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: true }, risk_level: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: true }, findings: { type: { kind: "integer", bits: 64 }, nullable: true }, cost_usd: { type: { kind: "float", exponent_bits: 11, mantissa_bits: 52, infinity: true }, nullable: false }, unknown_cost_calls: { type: { kind: "integer", bits: 64 }, nullable: false }, started_at: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: false }, ended_at: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: true }, imported: { type: { kind: "integer", bits: 64 }, nullable: false } }, columns: [], source: "queries/upsert_run.sql", sqlcommenter: true, jsonSchema: { input: { $schema: "https://json-schema.org/draft/2020-12/schema", type: "object", properties: { id: { type: ["string", "null"] }, project_id: { type: "string" }, machine_id: { type: "string" }, command: { type: "string" }, round: { anyOf: [{ type: "integer", format: "int64" }, { type: "null" }] }, target_kind: { type: "string" }, pr_number: { anyOf: [{ type: "integer", format: "int64" }, { type: "null" }] }, branch: { type: ["string", "null"] }, base_sha: { type: ["string", "null"] }, head_sha: { type: ["string", "null"] }, commits: { anyOf: [{ type: "integer", format: "int64" }, { type: "null" }] }, files_changed: { anyOf: [{ type: "integer", format: "int64" }, { type: "null" }] }, lines_added: { anyOf: [{ type: "integer", format: "int64" }, { type: "null" }] }, lines_removed: { anyOf: [{ type: "integer", format: "int64" }, { type: "null" }] }, files_reviewed: { anyOf: [{ type: "integer", format: "int64" }, { type: "null" }] }, files_skipped: { anyOf: [{ type: "integer", format: "int64" }, { type: "null" }] }, wachiman_version: { type: "string" }, provider: { type: "string" }, provider_version: { type: ["string", "null"] }, model: { type: ["string", "null"] }, effort: { type: ["string", "null"] }, profile: { type: ["string", "null"] }, credential: { type: "string" }, state: { type: "string" }, pid: { anyOf: [{ type: "integer", format: "int64" }, { type: "null" }] }, heartbeat_at: { type: ["string", "null"] }, stop: { type: ["string", "null"] }, risk_level: { type: ["string", "null"] }, findings: { anyOf: [{ type: "integer", format: "int64" }, { type: "null" }] }, cost_usd: { type: "number", format: "double" }, unknown_cost_calls: { type: "integer", format: "int64" }, started_at: { type: "string" }, ended_at: { type: ["string", "null"] }, imported: { type: "integer", format: "int64" } }, required: ["project_id", "machine_id", "command", "target_kind", "wachiman_version", "provider", "credential", "state", "cost_usd", "unknown_cost_calls", "started_at", "imported"], additionalProperties: false }, output: { $schema: "https://json-schema.org/draft/2020-12/schema", type: "null" } } });
 
 // src/usage/store-entry.ts
 function migrate2(db) {
   return migrate(asMigrationStorage(db));
 }
 export {
+  delete_run_files_default as deleteRunFiles,
+  delete_run_findings_default as deleteRunFindings,
+  delete_runs_before_default as deleteRunsBefore,
+  fail_pending_calls_default as failPendingCalls,
+  fail_run_default as failRun,
+  get_call_state_default as getCallState,
+  get_machine_default as getMachine,
   get_meta_default as getMeta,
-  migrate2 as migrate
+  get_project_default as getProject,
+  get_run_state_default as getRunState,
+  insert_machine_default as insertMachine,
+  insert_project_default as insertProject,
+  insert_run_file_default as insertRunFile,
+  insert_run_finding_default as insertRunFinding,
+  list_pending_runs_default as listPendingRuns,
+  migrate2 as migrate,
+  recompute_run_totals_default as recomputeRunTotals,
+  set_meta_default as setMeta,
+  upsert_call_default as upsertCall,
+  upsert_run_default as upsertRun
 };

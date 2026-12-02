@@ -1,6 +1,6 @@
 /** Guards the built usage store module (ADR 0002, amendment 2026-12-02; AC13). */
 import { afterAll, describe, expect, test } from "bun:test";
-import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -74,7 +74,7 @@ describe("the built usage store module", () => {
     expect(out.stderr.toString()).toBe("");
     expect(out.exitCode).toBe(0);
     expect(JSON.parse(out.stdout.toString())).toEqual({
-      ran: [expect.stringMatching(/^\d{14}_init\.sql$/)],
+      ran: readdirSync(join(root, "src", "usage", "schema", "migrations")).sort(),
       found: { value: "1" },
       missing: null,
     });

@@ -63,5 +63,6 @@ async function build() {
   mkdirSync(out, { recursive: true });
   writeFileSync(join(out, "store.generated.js"), store);
   writeFileSync(join(out, "reylo.LICENSE"), licence);
+  writeFileSync(join(out, "store.generated.d.ts"), 'export * from "../store-entry.ts";\n'); // types for src/usage/store.ts only
   console.log(`built src/usage/generated/store.generated.js (${result.outputs[0]!.size} bytes)`);
 }
