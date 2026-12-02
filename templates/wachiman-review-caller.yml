@@ -6,8 +6,9 @@ name: Wachiman review
 # create reaches the workflow as an empty value, which counts as absent, and the token wins when both exist.
 # With `@v1` on the `uses:` line below (what `wachiman init` writes without --version), this caller
 # follows the floating major tag. Each stable 1.x release, security fixes included, runs here without
-# you editing this file. A breaking change ships as v2 and needs an edit. The cost: a new release runs with your key before you have read it, and a repository
-# admin can move `v1` (see docs/install.md, "What pinning a version does and does not guarantee").
+# you editing this file. A breaking change ships as v2 and needs an edit. The cost: a new release
+# runs with your key before you have read it, and a repository admin can move `v1` (see
+# docs/install.md, "What pinning a version does and does not guarantee").
 # To hold one version, pin an exact release tag, `@vX.Y.Z` with a real release (Dependabot can then open a pull
 # request per release) or a full commit SHA, which cannot be re-pointed. A bad release is undone by
 # pinning the previous exact tag.
