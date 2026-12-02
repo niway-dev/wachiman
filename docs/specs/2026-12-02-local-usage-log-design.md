@@ -290,7 +290,10 @@ Spill files are never rewritten, because their writers may still append. Forget 
 `meta` key `forget_generation` in a write transaction. The spill importer reads that number once, when
 its import begins, and checks it again inside each line's transaction; when it changed, the importer
 stops the whole import without applying the line (a later file must not be read under the new number),
-and releasing its claim tolerates the file being gone. Forget then
+and releasing its claim tolerates the file being gone. `wachiman usage import` follows the same rule: it
+reads the number once before it applies any run, and when a forget moved it, stops, says so on standard
+error and exits 1, so that a forgotten run is never inserted again; running the import again finishes it.
+`drainSpill` applies without the check, because forget is the one that moved the number. Forget then
 applies every spill file itself, claiming a plain file by rename first so later appends go to a new
 file, importing a claimed file in place (a line applied twice changes nothing), and deleting each file
 once applied; lines appended after the claim are new data and are not forgotten. Only then does it

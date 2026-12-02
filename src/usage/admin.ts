@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { wachimanHome } from "../accounts/config.ts";
 import { historyRoot, listKeys, readRunEntries } from "../history/store.ts";
 import type { HistoryRun } from "../history/types.ts";
-import { applyLine, bumpForgetGeneration, openDatabase } from "./database.ts";
+import { applyLine, bumpForgetGeneration, ForgetHappened, forgetGeneration, openDatabase } from "./database.ts";
 import { countForgettable, deleteProjectRuns, deleteProjects, getRunState } from "./generated/store.generated.js";
 import { describeMachine, ensureMachine, newId } from "./identity.ts";
 import { claimNotice, NOTICE } from "./notice.ts";
@@ -95,7 +95,7 @@ export function lineOfHistoryRun(run: HistoryRun, machine: MachineRow): SpillLin
 
 export function importHistory(
   env: Record<string, string | undefined>,
-  io: { warn: (line: string) => void; now?: () => Date },
+  io: { warn: (line: string) => void; now?: () => Date; beforeApply?: () => void },
 ): ImportResult {
   const home = wachimanHome(env);
   const now = io.now ?? (() => new Date());
@@ -105,7 +105,8 @@ export function importHistory(
     if (claimNotice(db, now())) io.warn(NOTICE);
     const machine = machineOf(db, now());
     const root = historyRoot(home);
-    const result: ImportResult = { imported: 0, skipped: 0, invalid: 0 };
+    const result: ImportResult = { imported: 0, skipped: 0, invalid: 0, interrupted: false };
+    const generation = forgetGeneration(db);
     for (const key of listKeys(root)) {
       for (const { path: file, run } of readRunEntries(root, key, io.warn)) {
         let line: SpillLine;
@@ -120,7 +121,14 @@ export function importHistory(
           result.skipped++;
           continue;
         }
-        applyLine(db, line);
+        io.beforeApply?.();
+        try {
+          applyLine(db, line, generation);
+        } catch (error) {
+          if (!(error instanceof ForgetHappened)) throw error;
+          result.interrupted = true;
+          return result;
+        }
         result.imported++;
       }
     }

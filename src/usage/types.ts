@@ -61,6 +61,7 @@ export interface ImportResult {
   imported: number;
   skipped: number;
   invalid: number;
+  interrupted: boolean;
 }
 
 export interface ForgetResult {

@@ -62,7 +62,7 @@ describe("usage import (AC10)", () => {
     writeRun(root, historyRun("2026-11-01T10:00:00.000Z"));
     writeRun(root, historyRun("2026-11-02T10:00:00.000Z", "other-87654321"));
     const first = importHistory({ WACHIMAN_HOME: dir }, { warn: () => {}, now: NOW });
-    expect(first).toEqual({ imported: 2, skipped: 0, invalid: 0 });
+    expect(first).toEqual({ imported: 2, skipped: 0, invalid: 0, interrupted: false });
     const rows = query(
       dir,
       "select imported, credential, state, command, cost_usd, findings, files_reviewed, files_skipped, model, provider, head_sha, target_kind, started_at from runs order by started_at",
@@ -86,7 +86,7 @@ describe("usage import (AC10)", () => {
     ]);
 
     const second = importHistory({ WACHIMAN_HOME: dir }, { warn: () => {}, now: NOW });
-    expect(second).toEqual({ imported: 0, skipped: 2, invalid: 0 });
+    expect(second).toEqual({ imported: 0, skipped: 2, invalid: 0, interrupted: false });
     expect(query(dir, "select count(*) as n from runs")).toEqual([{ n: 2 }]);
   });
 
@@ -109,14 +109,26 @@ describe("usage import (AC10)", () => {
       imported: 1,
       skipped: 0,
       invalid: 1,
+      interrupted: false,
     });
     expect(warnings.some((w) => w.includes(bad))).toBe(true);
-    expect(importHistory({ WACHIMAN_HOME: dir }, { warn: () => {}, now: NOW })).toEqual({ imported: 0, skipped: 1, invalid: 1 });
+    expect(importHistory({ WACHIMAN_HOME: dir }, { warn: () => {}, now: NOW })).toEqual({
+      imported: 0,
+      skipped: 1,
+      invalid: 1,
+      interrupted: false,
+      interrupted: false,
+    });
   });
 
   test("with no history it creates a database and imports nothing", () => {
     const dir = home();
-    expect(importHistory({ WACHIMAN_HOME: dir }, { warn: () => {}, now: NOW })).toEqual({ imported: 0, skipped: 0, invalid: 0 });
+    expect(importHistory({ WACHIMAN_HOME: dir }, { warn: () => {}, now: NOW })).toEqual({
+      imported: 0,
+      skipped: 0,
+      invalid: 0,
+      interrupted: false,
+    });
   });
 });
 
@@ -290,5 +302,27 @@ describe("forget against live writers and importers", () => {
     });
     db.close();
     expect(query(dir, "select repo_key from projects order by repo_key")).toEqual([{ repo_key: "keep-11111111" }]);
+  });
+
+  test("an import paused after it read the history cannot undo a forget that ran meanwhile", () => {
+    const dir = home();
+    const root = historyRoot(dir);
+    writeRun(root, historyRun("2026-11-01T10:00:00.000Z"));
+    writeRun(root, historyRun("2026-11-02T10:00:00.000Z"));
+    let paused = false;
+    const result = importHistory(
+      { WACHIMAN_HOME: dir },
+      {
+        warn: () => {},
+        now: NOW,
+        beforeApply: () => {
+          if (paused) return;
+          paused = true;
+          forgetUsage({ WACHIMAN_HOME: dir }, "shop-12345678");
+        },
+      },
+    );
+    expect(query(dir, "select count(*) as n from runs")).toEqual([{ n: 0 }]);
+    expect(result).toMatchObject({ imported: 0, interrupted: true });
   });
 });

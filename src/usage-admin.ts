@@ -22,7 +22,7 @@ export async function runUsage(argv: string[], env: Env, io: Io): Promise<number
   if (sub !== "import" || extra.length > 0) {
     throw new UsageError(`usage takes ${USAGE_SUBCOMMANDS.join(", ")} and nothing more (got "${extra[0] ?? sub ?? ""}").`);
   }
-  const { imported, skipped, invalid } = (await load()).importHistory(env, { warn: io.stderr });
+  const { imported, skipped, invalid, interrupted } = (await load()).importHistory(env, { warn: io.stderr });
   const left =
     invalid > 0
       ? `; ${plural(invalid, "record", "records")} could not be read and ${invalid === 1 ? "was" : "were"} skipped (named above)`
@@ -30,6 +30,10 @@ export async function runUsage(argv: string[], env: Env, io: Io): Promise<number
   io.stdout(
     `Imported ${plural(imported, "run", "runs")} from history; ${skipped} ${skipped === 1 ? "was" : "were"} already in the log${left}.\n`,
   );
+  if (interrupted) {
+    io.stderr("wachiman: a forget ran during the import, so it stopped; run `wachiman usage import` again if you still want the rest.");
+    return 1;
+  }
   return 0;
 }
 
