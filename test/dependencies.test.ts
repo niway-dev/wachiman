@@ -113,3 +113,46 @@ describe("chalk and @clack/* stay in the terminal screens", () => {
     ]);
   });
 });
+
+/** ADR 0066 decision 6, AC9: GitHub Actions never opens the usage log, so nothing it loads may reach the store or SQLite. */
+describe("the usage log stays out of GitHub Actions", () => {
+  const USAGE_DIR = join(SRC, "usage") + "/";
+  const reviewRoots = () => [join(SRC, "engine.ts"), ...sourceFiles(SRC).filter((f) => /\/providers\//.test(f))];
+  const offenders = (roots: string[]) =>
+    [...staticClosure(roots)]
+      .filter((f) => f.startsWith(USAGE_DIR) || specifiers(f).some(({ spec, kind }) => kind === "static" && spec === "bun:sqlite"))
+      .map(rel);
+
+  test("the static closure of the engine and the providers has no file under src/usage/ and no bun:sqlite", () => {
+    expect(reviewRoots().length).toBeGreaterThan(3);
+    expect(offenders(reviewRoots())).toEqual([]);
+  });
+
+  test("nor has the static closure of the CLI, the local commands and the loop: the store loads by dynamic import", () => {
+    const roots = [join(SRC, "cli.ts"), join(SRC, "local.ts"), join(SRC, "local-ask.ts"), join(SRC, "loop", "command.ts")];
+    // `bun:sqlite` is excluded here on purpose: the history index (`src/store/`) already imports it statically; only the usage log's own files are kept out.
+    expect([...staticClosure(roots)].filter((f) => f.startsWith(USAGE_DIR)).map(rel)).toEqual([]);
+    const loader = readFileSync(join(SRC, "local-usage.ts"), "utf8");
+    expect(loader).toContain('"./usage/store.ts"');
+    expect(specifiers(join(SRC, "local-usage.ts")).filter(({ spec }) => /usage\/store/.test(spec))).toEqual([]);
+  });
+
+  test("only the laptop entry points name the recorder: local.ts and local-ask.ts load local-usage, no other module sets `usage` on the engine's dependencies", () => {
+    const users = sourceFiles(SRC)
+      .filter((f) => !f.startsWith(USAGE_DIR) && f !== join(SRC, "local-usage.ts"))
+      .filter((f) => specifiers(f).some(({ spec }) => /(^|\/)local-usage$/.test(spec)))
+      .map(rel);
+    expect(users.sort()).toEqual(["src/local-ask.ts", "src/local.ts"]);
+    const setters = sourceFiles(SRC)
+      .filter((f) => !f.startsWith(USAGE_DIR) && f !== join(SRC, "local-usage.ts"))
+      .filter((f) => /\bopenUsageRun\b|\busage:\s*recorder\b|\.\.\.\(recorder \? \{ usage/.test(readFileSync(f, "utf8")))
+      .map(rel);
+    expect(setters.sort()).toEqual(["src/local-ask.ts", "src/local.ts"]);
+  });
+
+  test("the scanner finds a src/usage/ file reached through a static import and ignores a type-only one", () => {
+    expect(specifiersOf('import { x } from "./usage/store.ts";\nimport type { Y } from "./usage/types.ts";')).toEqual([
+      { spec: "./usage/store.ts", kind: "static" },
+    ]);
+  });
+});
