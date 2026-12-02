@@ -1,14 +1,5 @@
 #!/usr/bin/env bun
-/**
- * Lists the ADRs in docs/adr from their Status lines. Nothing is indexed or committed: the Status
- * line is the only record of an ADR's state, and this prints it on demand.
- *
- *   bun scripts/adr-list.ts [filter]
- *
- * The filter is matched case-insensitively against the state or the title. Each ADR must have a
- * heading `# ADR NNNN: Title` (or `# NNNN. Title`) on line 1 and a Status line
- * `- **Status:** <State> (` on line 3, where State is Proposed, Accepted, Superseded or Withdrawn.
- */
+// Usage: bun scripts/adr-list.ts [filter]. Prints number, state and title for each ADR in docs/adr.
 import { readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 

@@ -1,7 +1,3 @@
-/**
- * Every ADR in docs/adr is listed from its Status line (scripts/adr-list.ts), so there is no
- * hand-kept index to drift. A file whose Status line cannot be read fails here, by name.
- */
 import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
