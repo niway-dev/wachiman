@@ -115,13 +115,24 @@ export function importSpill(db: Database, home: string, state: ProcessState, { n
         // spec, "Two importers, or a crash midway"
       }
     }
-    if (!importFile(db, dir, source, deadline)) break;
+    let done = false;
+    try {
+      done = importFile(db, dir, source, deadline);
+    } finally {
+      if (!done && source !== path) {
+        try {
+          renameSync(source, path);
+        } catch {
+          // spec, "Two importers, or a crash midway"
+        }
+      }
+    }
+    if (!done) break;
     imported++;
   }
   return imported;
 }
 
-/** False when the deadline stopped the import before the last line; the file is left as it is. */
 function importFile(db: Database, dir: string, path: string, deadline?: number): boolean {
   let text: string;
   try {

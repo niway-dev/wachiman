@@ -1,6 +1,17 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { migrate } from "./generated/store.generated.js";
@@ -113,7 +124,7 @@ describe("importSpill (AC5, second half)", () => {
     expect(count(db, "runs")).toBe(0);
     expect(importSpill(db, dir, state, { now: NOW_DATE, isAlive: alive([]), deadline: Date.now() + 5 })).toBe(0);
     expect(count(db, "runs")).toBeLessThan(3000);
-    expect(readdirSync(spillDir(dir)).sort()).toEqual([`500-${UUID}.jsonl.importing`]);
+    expect(readdirSync(spillDir(dir)).sort()).toEqual([`500-${UUID}.jsonl`]);
     expect(existsSync(join(spillDir(dir), "rejected.jsonl"))).toBe(false);
   });
 
@@ -197,7 +208,7 @@ describe("importSpill (AC5, second half)", () => {
     expect(existsSync(spillFile(dir, state))).toBe(false);
   });
 
-  test("the ten minutes of a .importing file count from the rename, not from the last write", () => {
+  test("an import that fails gives the file its name back, and the ten minutes of a .importing file count from the rename", () => {
     const dir = home();
     const state = newProcessState(1);
     const db = memory();
@@ -209,7 +220,10 @@ describe("importSpill (AC5, second half)", () => {
     db.run("pragma query_only = on");
     expect(() => importSpill(db, dir, state, { now: NOW_DATE, isAlive: alive([]) })).toThrow();
     db.run("pragma query_only = off");
-    expect(readdirSync(spillDir(dir))).toEqual([`500-${UUID}.jsonl.importing`]);
+    expect(readdirSync(spillDir(dir))).toEqual([`500-${UUID}.jsonl`]);
+    expect(Math.abs(statSync(other).mtimeMs - NOW_DATE.getTime())).toBeLessThan(1000);
+    const crashed = `${other}.importing`;
+    renameSync(other, crashed);
     expect(importSpill(db, dir, state, { now: new Date(NOW_DATE.getTime() + 5 * 60_000), isAlive: alive([]) })).toBe(0);
     expect(importSpill(db, dir, state, { now: new Date(NOW_DATE.getTime() + 11 * 60_000), isAlive: alive([]) })).toBe(1);
     expect(count(db, "runs")).toBe(1);

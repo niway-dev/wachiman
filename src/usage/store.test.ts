@@ -292,7 +292,8 @@ describe("when the write fails (AC5)", () => {
   test("after the first lock timeout the process stops waiting and spills every later row", () => {
     const dir = home();
     const state = newProcessState();
-    const { store, warnings } = open(dir, {}, { busyTimeoutMs: 300, state });
+    const busyTimeoutMs = 300;
+    const { store, warnings } = open(dir, {}, { busyTimeoutMs, state });
     const holder = new Database(join(dir, "usage.sqlite"));
     holder.run("begin exclusive");
     const t0 = performance.now();
@@ -307,7 +308,7 @@ describe("when the write fails (AC5)", () => {
     holder.run("rollback");
     holder.close();
     expect(first).toBeGreaterThanOrEqual(250);
-    expect(later).toBeLessThan(first / 2);
+    expect(later).toBeLessThan(busyTimeoutMs / 2);
     expect(state.spillOnly).toBe(true);
     expect(warnings).toHaveLength(1);
     const lines = readFileSync(join(spillDir(dir), spillFiles(dir)[0] as string), "utf8")
@@ -434,7 +435,8 @@ describe("one deadline covers every step of the open (spec, 'A lock that does no
     holder.close();
     expect(elapsed).toBeLessThan(BUSY * 2);
     expect(warnings).toHaveLength(1);
-    expect(spillFiles(dir).filter((n) => n.endsWith(".importing"))).toHaveLength(1);
+    expect(spillFiles(dir).filter((n) => n.endsWith(".importing"))).toHaveLength(0);
+    expect(spillFiles(dir)).toContain(`999999-${"2".repeat(8)}-2222-4222-8222-222222222222.jsonl`);
     expect(read(dir, "select count(*) as n from runs")).toEqual([{ n: 0 }]);
   });
 
