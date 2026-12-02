@@ -159,7 +159,6 @@ Reylo's licence text is copied next to the built file, as its MIT licence asks.
 | --- | --- | --- | --- |
 | `reylo` | 0.9.0 | Typed `.sql` queries and migrations for the usage log; the owner's choice. MIT, compatible with the FSL terms of [ADR 0013](0013-license-fsl-1-1-alv2.md); its licence text ships beside the built module | `src/usage/` and the build script that runs its plugin, as a development dependency; its runner reaches users only inside the built store module |
 | `bun` | 1.4.5 (was 1.3.4) | The runtime, moved to the newest version ([ADR 0061 amendment](0061-bun-is-the-development-toolchain-with-a-ratchet-for-what-already-exists.md)) | Unchanged: nowhere |
-
 | `typescript` | 7.1.0-beta | `bun check` cannot type a `.sql` import (TS2307, also with `contentMappers` in the tsconfig), and only TypeScript 7.1 can run Reylo's content mapper. It checks `src/usage/` alone, through `bun run check:usage`; the root `tsconfig.json` leaves `src/usage` out of `bun check` and the ratchet. A separate step with one pinned compiler has fewer moving parts than emitting declarations, which would leave the store's own code untyped. Apache-2.0. A beta on this date: its `contentMappers` entry needs `extensions: [".sql"]`, which the 7.1.0-dev snapshot of 2026-11-18 did not | The build script `scripts/build-usage.ts` only, as a development dependency; never in `src/` |
 
 Reylo 0.9.0 embeds migrations in a bundle only for a Durable Object's storage: `migrate(db)` on any other

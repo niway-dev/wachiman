@@ -57,10 +57,11 @@ async function build() {
     plugins: [reylo()],
   });
   if (!result.success) throw new Error(result.logs.map(String).join("\n"));
-  // Only a successful build replaces the committed files.
+  const store = readFileSync(join(scratch, "store.js"));
+  const licence = readFileSync(join(root, "node_modules", "reylo", "LICENSE"));
   rmSync(out, { recursive: true, force: true });
   mkdirSync(out, { recursive: true });
-  writeFileSync(join(out, "store.generated.js"), readFileSync(join(scratch, "store.js")));
-  writeFileSync(join(out, "reylo.LICENSE"), readFileSync(join(root, "node_modules", "reylo", "LICENSE")));
+  writeFileSync(join(out, "store.generated.js"), store);
+  writeFileSync(join(out, "reylo.LICENSE"), licence);
   console.log(`built src/usage/generated/store.generated.js (${result.outputs[0]!.size} bytes)`);
 }
