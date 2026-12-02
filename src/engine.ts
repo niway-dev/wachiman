@@ -2142,13 +2142,13 @@ export const ghWithin =
     return runGh(args, input, left, bin);
   };
 
-/** What the review core needs from outside: the agent and the engine's own I/O. No GitHub. */
 /** What the laptop entry points give `runProvider` to record each model call in the usage log (spec, "How a run is recorded", step 3). */
 export interface CallRecorder {
   beginCall(start: Pick<CallCost, "operation" | "label"> & { model: string }): string;
   endCall(id: string, cost: CallCost, state?: "complete" | "failed"): void;
 }
 
+/** What the review core needs from outside: the agent and the engine's own I/O. No GitHub. */
 export interface CoreDeps {
   provider: ProviderAdapter;
   /** The verifier's adapter, on its own model (ADR 0027). Default: `provider`. */
