@@ -114,16 +114,29 @@ describe("the project identity and git", () => {
       Bun.sleepSync(300);
       return spawnGit(args, opts);
     });
-    expect(seen).toHaveLength(3);
+    expect(seen).toHaveLength(2);
     expect(seen[0]).toBeLessThanOrEqual(2000);
     expect(seen[1]).toBeLessThanOrEqual((seen[0] as number) - 250);
-    expect(seen[2]).toBeLessThanOrEqual((seen[1] as number) - 250);
+  });
+
+  test("a repository with a remote takes two git calls", () => {
+    const calls: string[] = [];
+    projectIdentity(r(), ".", (args, opts) => {
+      calls.push(args.join(" "));
+      return spawnGit(args, opts);
+    });
+    expect(calls).toEqual(["rev-parse --git-common-dir --show-toplevel", "remote get-url origin"]);
+  });
+
+  test("a bare repository, which has no top level, still resolves by the common directory", () => {
+    const bare = emptyRepo("wachiman-usage-bare-");
+    git(bare, "config", "core.bare", "true");
+    expect(projectIdentity(bare, ".").repoKey).toMatch(/-[0-9a-f]{8}$/);
   });
 
   for (const [name, call] of [
-    ["--git-common-dir", "rev-parse --git-common-dir"],
+    ["--git-common-dir and --show-toplevel", "rev-parse --git-common-dir --show-toplevel"],
     ["remote get-url", "remote get-url origin"],
-    ["--show-toplevel", "rev-parse --show-toplevel"],
   ] as const) {
     test(`a timeout on ${name} leaves the identity unresolved instead of falling back to another key or root`, () => {
       const dir = r();

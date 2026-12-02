@@ -37,9 +37,14 @@ export function projectIdentity(repoDir: string, configDir: string, runGit: GitR
     if (result.status === null) throw new Error(`git ${args.join(" ")} did not finish${result.error ? ` (${result.error})` : ""}`);
     return result;
   };
-  const { key, name } = repositoryKey(repoDir, git);
-  const top = git(["rev-parse", "--show-toplevel"], { cwd: repoDir, timeoutMs: GIT_CAP_MS });
-  const topDir = top.status === 0 ? realpathSync(top.stdout.trim()) : realpathSync(repoDir);
+  const both = git(["rev-parse", "--git-common-dir", "--show-toplevel"], { cwd: repoDir, timeoutMs: GIT_CAP_MS });
+  const [commonLine = "", topLine = ""] = both.status === 0 ? both.stdout.split("\n") : [];
+  const answer: GitRunner = (args, opts) =>
+    both.status === 0 && args.join(" ") === "rev-parse --git-common-dir" ? { ...both, stdout: commonLine } : git(args, opts);
+  const { key, name } = repositoryKey(repoDir, answer);
+  const top = both.status === 0 ? both : git(["rev-parse", "--show-toplevel"], { cwd: repoDir, timeoutMs: GIT_CAP_MS });
+  const topText = (both.status === 0 ? topLine : top.stdout).trim();
+  const topDir = realpathSync(top.status === 0 ? topText : repoDir);
   const root = relative(topDir, realpathSync(configDir)).split("\\").join("/");
   return { repoKey: key, root: root === "." ? "" : root, name };
 }
