@@ -251,6 +251,12 @@ describe("runUpgrade", () => {
     expect(r.err).toEqual([]);
   });
 
+  test("a file with two jobs on the major tag is reported once", () => {
+    const r = rig({ "a.yml": caller("v1") + caller("v1") });
+    expect(r.go({ repoOnly: true })).toBe(0);
+    expect(r.out.join("").split("a.yml follows v1").length - 1).toBe(1);
+  });
+
   test("a caller on the major tag is only mentioned when a newer major version exists", () => {
     const a = caller("v1");
     const r = rig({ "a.yml": a });

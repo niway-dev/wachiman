@@ -423,7 +423,7 @@ const ledgerPageWithSubs: Page = { ...ledgerRoot, options: undefined, subs: ledg
 const setupPage: Page = {
   usage: setupUsage,
   summary:
-    "Bind this repository to an account profile; written in the Wachiman home, never in the repository. On a terminal without --profile it asks, and can register or create a profile. When no usable ripgrep is found it first downloads ripgrep 15.2.0 from github.com into ~/.wachiman/bin (checked against a pinned SHA-256; a failed download only warns). It makes no GitHub API call.",
+    "Bind this repository to an account profile; written in the Wachiman home, never in the repository. On a terminal without --profile it asks, and can register or create a profile. When no usable ripgrep is found it first downloads ripgrep 15.2.0 from github.com into ~/.wachiman/bin (checked against a pinned SHA-256: a hash mismatch fails setup, while a failed download only warns and reviews fall back to git grep). It makes no GitHub API call.",
   options: [
     ["--profile <name>", "The profile to bind. Without a terminal it is required and must already exist"],
     ["--yes", "No prompts. Requires --profile"],

@@ -369,9 +369,10 @@ function repoStep(opts: UpgradeOptions, target: string, io: Io, deps: UpgradeDep
       for (const o of result.outcomes) {
         const line = o.kind === "major" ? majorLine(file, o.from, target) : undefined;
         const why = leftReason(o, target);
-        if (line?.followed === true) following.push(line.text);
-        else if (line) left.push(line.text);
-        else if (why !== undefined) left.push(`  ${file}: ${why}`);
+        // One file can hold several jobs on the same major tag; report its line once.
+        const list = line?.followed ? following : left;
+        if (line && !list.includes(line.text)) list.push(line.text);
+        else if (!line && why !== undefined) left.push(`  ${file}: ${why}`);
       }
     } catch (error) {
       failed.push(`  ${file}: ${error instanceof Error ? error.message : String(error)}`);
