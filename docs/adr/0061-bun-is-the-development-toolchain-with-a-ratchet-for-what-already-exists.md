@@ -148,6 +148,9 @@ merges, and only if the whole test suite passes on the new version.
 The owner asked to use the newest Bun ("no reason not to"). Decision 3 is reversed: the `bun`
 dependency of the npm package ([ADR 0028](0028-the-npm-package-installs-bun-itself-behind-a-node-launcher-and-no-windows-executable.md)),
 the Bun the CI test shards install, and `@types/bun` move to 1.4.5, the version the development tools
-already use. The first item of "Reopen when" is therefore met: the shards and the tools share one Bun,
+already use. The "Reopen when" item about consumers moving to 1.4 is therefore met: the shards and the tools share one Bun,
 and the `bunx` indirection can go in a later change. The lab that checked the usage store build ran on
-1.4.5; the engine's suite has not run on it yet, and unit 1 does that first.
+1.4.5; the engine's suite has not run on it yet, and unit 1 does that first. Decision 3 also rested
+on a check made on 1.3.4: the `[fmt]` and `[lint]` sections of the shipped `bunfig.toml` are ignored
+when the engine runs. Unit 1 repeats it on 1.4.5, and repeats the `-c=<path>` check the workflows rely
+on; if either fails, this amendment waits.

@@ -113,7 +113,7 @@ the code is under "What exists today".
    format. No column is created for a fact that cannot be measured; a later migration adds them when
    it can be.
 3. **The first-run notice.** Proposed: one line the first time the database is created, "Wachiman now
-   keeps a local log of what each run costs. Nothing is sent. See docs/usage-log.md." It goes to standard
+   keeps a local log of what each run costs, on this machine only. Nothing is sent. See docs/usage-log.md." It goes to standard
    error. Wording is the owner's.
 
 ## Out of scope
@@ -234,8 +234,9 @@ state get the same. `wachiman ask` therefore records `on-demand`, as its cost li
 
 ## How a run is recorded
 
-1. The entry point opens the store: create the file with mode 0600 if missing, run pending migrations,
-   set `journal_mode = WAL`, `busy_timeout = 2000` and `foreign_keys = ON`, import spill files, and prune.
+1. The entry point opens the store: create the file with mode 0600 if missing, set `busy_timeout = 2000`
+   first (so a second process waits instead of failing), then `journal_mode = WAL` and
+   `foreign_keys = ON`, run pending migrations, import spill files, and prune.
    If the file system refuses WAL (some network home folders do), the store keeps SQLite's default
    journal and goes on: writes are then slower under two processes, and one that still fails takes the
    spill path. SQLite ignores `ON DELETE CASCADE` unless `foreign_keys` is turned on for each connection, so without
@@ -290,9 +291,10 @@ fails, it prints the warning and returns. No path reaches the review's result or
   mode 0700 that is re-applied on every write, as the history store does. No two processes ever
   write the same file, so nothing can append to a file another process is importing.
 - **Each line is the whole row** as it stands at that moment, with its id and state, written with one
-  open, append and close. A call's line also carries its run's row, so no line depends on another.
+  open, append and close. A call's line also carries its run's row, and a run's line carries its project and machine rows, so
+  no line depends on another or on what the database already holds.
 - **Import is an upsert by id:** a line whose id is missing inserts the row; a line whose id exists
-  replaces it only when its state is further along (rule above). The run in a line is applied before its call, which keeps the foreign keys satisfied whatever the order
+  replaces it only when its state is further along (rule above). Within a line, the machine and project are applied first, then the run, then the call, which keeps the foreign keys satisfied whatever the order
   of lines and files. So order does not matter,
   a completion whose insert was lost still creates the row, and importing a file twice changes nothing.
 - **Which files:** a process imports its own file, and any other file whose `pid` is not alive or that
@@ -331,7 +333,7 @@ fails, it prints the warning and returns. No path reaches the review's result or
 
 | # | Unit | Covers | Risk | Depends on |
 | --- | --- | --- | --- | --- |
-| 1 | Toolchain: Bun moved to the newest version, Reylo and TypeScript 7.1 as development dependencies, a build that turns the store and its `.sql` files into one plain module, that module added to the published files, the dependency test and the ADR 0002 amendment | AC13 | Medium: first build step of the package, on a beta compiler; the built output itself was checked | — |
+| 1 | Toolchain: Bun moved to the newest version, Reylo as a development dependency (and TypeScript 7.1 only if `bun check` cannot type the `.sql` imports), a build that turns the store and its `.sql` files into one plain module, that module added to the published files, the dependency test and the ADR 0002 amendment | AC13 | Medium: first build step of the package, on a beta compiler; the built output itself was checked | — |
 | 2 | Store module `src/usage/`: migrations, open with WAL, timeout and foreign keys, spill files, prune, stale runs | AC5, AC6, AC11 (prune), AC15, AC16 | Medium | 1 |
 | 3 | Identity: machine row, project row from the repository key and root, upload id; the shared constants | AC7, AC17 | Low | 2 |
 | 4 | Recorder: the optional engine dependency, pending and complete in `runProvider`, run rows in `runLocal`, `runLoop` and `runAsk`, size facts, the Actions guard test | AC1 to AC4, AC8, AC9, AC12 | High: touches the path every review takes | 3 |
@@ -411,3 +413,8 @@ All of them are proposed and take effect when stage 1 merges. The build order is
 | 36 | Open question 1 was already answered by the lab | Marked answered, pointing at the ADR 0002 amendment |
 | 37 | A run's cost turned NULL when one call's cost was unknown, losing the known spend | `cost_usd` keeps the known sum; `unknown_cost_calls` counts the rest |
 | 38 | The spill directory had no permissions | 0700, re-applied on every write |
+| 39 | Migrations ran before the busy timeout was set | Timeout first in the open sequence |
+| 40 | A spilled run referenced project and machine rows the database might lack | A run's line carries them |
+| 41 | Spec and plan disagreed on TypeScript 7.1 and on the notice wording | Both aligned to the plan |
+| 42 | Several stage 2 passages in the base decisions and architecture were stale | Updated: three ids, the root, decision 16, the ADRs written, the ledger's settle-once contract, abandoned rows, and what stays open for team projects |
+| 43 | The plan missed the consumer workflows' Bun pins, the generated file's lint scope, and had an impossible test | Plan, unit 1 and unit 2 corrected |

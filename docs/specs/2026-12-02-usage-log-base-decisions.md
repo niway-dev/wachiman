@@ -2,7 +2,8 @@
 
 **Status:** working list, 2026-12-02. It follows the
 [intake notes](2026-12-01-always-on-usage-log-notes.md). "Decided" means the owner said it; it is not
-built, and the ADRs it changes are not written yet. "Proposed" is a proposal the owner has not accepted.
+built. The ADRs for stage 1 (the local record) are proposed: [ADR 0066](../adr/0066-the-usage-log-is-always-on-and-stays-on-the-machine.md)
+and its amendments. Those for stage 2 (sending) are not written. "Proposed" is a proposal the owner has not accepted.
 
 ## Summary
 
@@ -13,7 +14,7 @@ it anywhere is a separate, opt-in step, chosen per project. The query layer is R
 
 | # | Topic | State | Decision |
 | --- | --- | --- | --- |
-| 1 | Project identity | Decided | Two identities. A local id each machine creates for a project (a repository plus the folder of its `.wachiman.yml`; clones and worktrees of one remote share it) and never changes, and a shared id generated once and stored in `.wachiman.yml`, so it is committed and survives clones. The local id is linked to the shared id with the date the link starts, so adopting the shared id later rewrites no row, and a "send from" date keeps earlier rows local. If someone renames or removes `origin`, they did it on purpose and live with the result, for now. Open: which command writes the id (today only `wachiman init` writes that file, it is read from the base commit in Actions and from the merge-base locally, and it accepts six keys), and what a run does before the id is merged. |
+| 1 | Project identity | Decided | Three ids: the local id and shared id below, and an upload-only id for anonymous telemetry (decision 8). A local id each machine creates for a project (a repository plus the folder of its `.wachiman.yml`; clones and worktrees of one remote share it) and never changes, and a shared id generated once and stored in `.wachiman.yml`, so it is committed and survives clones. The local id is linked to the shared id with the date the link starts, so adopting the shared id later rewrites no row, and a "send from" date keeps earlier rows local. If someone renames or removes `origin`, they did it on purpose and live with the result, for now. Open: which command writes the id (today only `wachiman init` writes that file, it is read from the base commit in Actions and from the merge-base locally, and it accepts six keys), and what a run does before the id is merged. |
 | 2 | File layout | Decided | Never inside the repository: the database is not committed and does not travel with the code. One file per machine under the Wachiman home (option A; the owner accepted either). See "File layout". |
 | 3 | What the log holds | Decided | Cost rows, not code. What becomes mandatory is this log; whether the run files, which quote code, stay opt-in is part of decision 6. Plus the size facts of each review (see "What a row holds") and the Wachiman version, model and effort of every run, so figures stay comparable as the product changes. |
 | 4 | Retention | Decided | One year by default, confirmed by the owner, with `--forget` kept. Open: what pruning and `--forget` do with rows not sent yet, and with rows the receiver already has. |
@@ -28,7 +29,7 @@ it anywhere is a separate, opt-in step, chosen per project. The query layer is R
 | 13 | Telemetry is per project | Decided | Accepting telemetry does not send everything. Each project is marked as allowed to send or not, so a user can send only their own, or only the public ones. |
 | 14 | Machine | Decided | A machine UUID, with the machine's specs stored beside it (OS, architecture, CPU, memory). ADR 0065 decision 2 bars machine ids, and decision 3 allows only one random installation UUID that is created on yes and can be reset. This UUID is created always and stored with specs, so it and the specs need the ADR 0065 amendment before either is uploaded; how coarse the specs must be is part of it. |
 | 15 | Project shape | Decided in principle | The tool adapts to what the developer has and restricts nothing. Many projects each with Wachiman is fine. Two repositories of one product (an API and a web app) can be linked. See "Hierarchy". |
-| 16 | Losing no call | Proposed | See "Losing no call". |
+| 16 | Losing no call | Decided ([ADR 0066](../adr/0066-the-usage-log-is-always-on-and-stays-on-the-machine.md) decisions 3 and 4) | See "Losing no call". |
 | 17 | Review target | Decided | Each run records what it reviewed: a pull request (number, round, head commit), a branch against its base, one commit, or a range. A review of a finished pull request and a review of one commit are never mixed in the figures. |
 | 18 | Team dashboard | Decided, shape open | A customer can create a project in the hosted product and their managers see it there, with real names. This is a second kind of sending, apart from anonymous telemetry to Niway. See "Two kinds of sending". |
 
@@ -72,8 +73,8 @@ Chosen: A, with the project as a column and the per-project send flag as a colum
 ## Hierarchy
 
 1. **Machine:** UUID plus specs.
-2. **Project:** the local id of decision 1, the shared id from `.wachiman.yml` when one is linked, a
-   display name the user can edit, and the send flag.
+2. **Project:** the local id of decision 1, the upload-only id, the shared id from `.wachiman.yml` when
+   one is linked, a display name the user can edit, and the send flag.
 3. **Root:** the folder holding a `.wachiman.yml`. A monorepo with three mini-projects that each have their
    own file is three projects; one file at the top is one project. The tool follows what it finds.
 4. **Link (optional):** "this project connects to that one", with a role (frontend, backend, shared), so
@@ -89,7 +90,7 @@ from the project.
 | Tier | Who reads it | Holds |
 | --- | --- | --- |
 | Local database | The user | Everything in "What a row holds", plus file paths, the branch name and, when it can be resolved, the pull request the branch belongs to |
-| Team project | The customer's managers | What the team chose to share, with real names: figures, paths, the branch, the pull request, and for each finding its title and a reference (path, line, link to the pull request). Never finding bodies, which quote code: GitHub stays the source for them. More can be added if customers ask |
+| Team project | The customer's managers | What the team chose to share, with real names: figures, paths, the branch, the pull request, and for each finding its title and a reference (path, line, link to the pull request). Never finding bodies, which quote code: GitHub stays the source for them. More can be added if customers ask. Stage 1 stores no titles on the laptop (the [stage 1 design](2026-12-02-local-usage-log-design.md), AC12), so titles reach a team store from Actions runs, or from a laptop only after stage 2 adds them; they are the one exception to "only figures travel", and only toward the team's own store, never to Niway |
 | Anonymous telemetry | Niway | Figures only, a placeholder name, and ids that are random UUIDs. No path, branch name, title or finding text |
 
 The two sending tiers are separate streams. Niway's own figures come only from the anonymous one; what a
@@ -168,8 +169,9 @@ file and imported later. The stage 1 design has the detail.
 
 - The anonymous stream sends an upload-only project id, random and never committed.
 - A failed local write never stops a review; the row goes to a spill file and is imported later.
-- A local project is identified by its remote, as history does today, so clones and worktrees of one
-  repository are one project.
+- A local project is identified by its remote, as history does today, and by the folder of its
+  `.wachiman.yml`, so clones and worktrees of one repository are one project and a monorepo can hold
+  several.
 
 The laptop part is specified in the [stage 1 design](2026-12-02-local-usage-log-design.md).
 
@@ -177,8 +179,7 @@ The laptop part is specified in the [stage 1 design](2026-12-02-local-usage-log-
 
 - Which project id an Actions run sends, having no local database.
 - Whether plain Claude Code sessions, which the engine does not see, are ever logged.
-- The ADRs to write: amend ADR 0020 (decisions 1, 2 and 8: opt-in, no upload, 30-day pruning), ADR 0035
-  (decision 2: the index as a cache), ADR 0065 (decisions 1 to 4, the Actions non-goal, and decision 5 if the published local-mode promise changes), ADR 0001
-  (a new receiver), ADR 0002 (no build step, the import rule and the dependency line), ADR 0061 decision 3 and the Bun pin of ADR 0028 (the package moves to the newest Bun), and a row identity in the ledger contract.
-- Whether Reylo and a beta TypeScript 7.1 are worth it against using `bun:sqlite` directly: the owner chose
-  Reylo; the cost is recorded under "Reylo: what was checked".
+- The ADRs for stage 2: ADR 0065 (decisions 1 to 4, the Actions non-goal, and decision 5 if the
+  published local-mode promise changes), ADR 0001 (a new receiver), ADR 0020 decisions 2 and 8 for
+  anything sent, and a row identity in the ledger contract. Stage 1's ADRs are written (see the status line).
+- What a team project sends as its id, and whether the shared id is the team's id.

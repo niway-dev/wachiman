@@ -27,8 +27,13 @@ against its acceptance criteria before it is pushed, and the whole stack before 
 
 Do first, in this order, and stop at the first failure:
 
-1. Move `bun` and `@types/bun` to 1.4.5 in `package.json`, and `bun-version` in every workflow
-   (`ci.yml`, `release-please.yml`, `cli-bench.yml`, `pipeline-bench.yml`). Run the whole suite. If it
+1. Move `bun` and `@types/bun` to 1.4.5 in `package.json`, and every Bun pin: the development workflows
+   (`ci.yml`, `release-please.yml`, `cli-bench.yml`, `pipeline-bench.yml`) and the ones consumers run
+   (the `bun_version` default of `review.yml`, `review-platform.yml` and `wachiman-platform.yml`, and
+   `templates/caller-workflow.yml`). Find them all with `grep -rn '1\.3\.4' .github templates package.json`.
+   Recheck the two behaviors measured on 1.3.4: the `[fmt]` and `[lint]` sections of the shipped
+   `bunfig.toml` are ignored when the engine runs, and the `-c=<path>` form in the workflows still
+   replaces the head's config. Run the whole suite. If it
    fails on 1.4.5 for reasons unrelated to this work, stop and report: the ADR 0061 amendment depends on it.
 2. Add `reylo` 0.9.0 as an exact development dependency. Write `src/usage/schema/` migrations with Reylo
    Migrate and one `.sql` query, and build `src/usage/` into one module with `Bun.build` and the
@@ -36,7 +41,9 @@ Do first, in this order, and stop at the first failure:
 3. **Where the built module lives.** A new top-level folder (`dist/`) is not allowed in this repository
    (the push hook rejects it). Default: commit it as `src/usage/generated/store.js`, and add a CI step
    that rebuilds it and fails if the bytes differ. This keeps `bun test` and the published `src/` working
-   with no build at install or publish time. If the build is not byte-reproducible, build it in the
+   with no build at install or publish time. Add `src/usage/generated/**` to the `ignorePatterns` of
+   `[fmt]` and `[lint]` in `bunfig.toml`, to the scope of `bun check` and the ratchet, and to the paths
+   the repository's own Wachiman review skips, so generated code is never formatted, linted or reviewed. If the build is not byte-reproducible, build it in the
    release workflow instead, keep it out of git, and prove with `npm pack --dry-run` that the tarball
    contains it.
 4. **Type checking `.sql` imports.** The repository type-checks with `bun check`, not `tsc`. Find out if
@@ -59,7 +66,9 @@ Every public function catches and never throws to its caller. Tests use `WACHIMA
 folder (as `fixtureHome()` in `test/support/dashboard-fixture.ts` does). Covers AC5, AC6, AC11 (prune),
 AC15, AC16.
 
-Tests that must exist: an unwritable home (spill written, warning on stderr once, nothing on stdout);
+Tests that must exist: `usage.sqlite` unusable while the home is writable (a directory at that path:
+spill written, warning on stderr once, nothing on stdout); the whole home unwritable (no spill, one
+warning, the review unaffected);
 two processes writing at once (`Bun.spawn`); a spill file imported twice; a call line whose run line
 is in another file; a renamed `.importing` file left by a dead importer; a stale run completed late.
 

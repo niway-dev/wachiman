@@ -74,7 +74,9 @@ the repository's identity, an idempotent record per run and attempt, and the lim
 its contract gains, and whether a run killed between reserve and settle keeps any cost (today its
 reservation stays counted; the real amount is lost).
 
-Each call is sent when it ends, not all at the end, so a cancelled run loses at most the call in flight.
+Proposed for stage 2: each call is sent when it ends, so a cancelled run loses at most the call in
+flight. Today's [ledger contract](../ledger-api.md) settles once, after the run, with all its calls, so
+this needs a contract change; until then a cancelled run loses its calls, as it does today.
 A send that fails logs a warning and never changes the review result.
 
 SQLite is never opened here: only the laptop path does. An input written in the workflow is the
@@ -108,7 +110,10 @@ sequenceDiagram
 
 Sending the same batch twice changes nothing, because the row's UUID is its identity on both sides.
 A row still pending is never sent, since it would be accepted once and its final figures ignored
-afterwards. Open: when a pending row left by a dead process counts as abandoned and is sent as such.
+afterwards. A row left by a dead process becomes `failed` by the stale-run rule of the stage 1 design,
+and only rows in a final state are sent. Because a late completion can still turn `failed` into
+`complete`, the receiver applies the same forward-only rule: an incoming row replaces a stored one only
+when its state is further along. That is a stage 2 contract point.
 
 ## 5. Project identity
 
@@ -156,8 +161,8 @@ flowchart LR
 The placeholder is generated on the machine, so the real name never travels, and the user's own view
 resolves it back to the name locally.
 
-Closed on 2026-12-02: anonymous telemetry sends the upload-only id (second row below), and a team
-project sends the shared id on purpose. The reasoning that led there: the shared id is committed in `.wachiman.yml`, so for a public repository
+Closed on 2026-12-02: anonymous telemetry sends the upload-only id (second row below). Still open, for
+stage 2: what a team project sends, proposed as the shared id on purpose. The reasoning that led there: the shared id is committed in `.wachiman.yml`, so for a public repository
 anyone, the receiver included, can match a received shared id to the repository; a placeholder derived
 from it hides nothing. Two ways out, each with a cost:
 
