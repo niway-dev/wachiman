@@ -20,7 +20,8 @@ Built with `gh stack`, one worktree under `.claude/worktrees/usage-log-stage-1`,
 | 3 | 4 | The recorder in `runProvider`, `runLocal`, `runLoop`, `runAsk`, and the Actions guard. Laptop runs start writing | Sonnet high | Sonnet high |
 | 4 | 5, 6 | `wachiman usage import`, forget, the notice, `docs/usage-log.md`, reference pages. Deletes this plan | Sonnet medium | Sonnet medium |
 
-Units 5 and 6 can run in parallel once layer 3 is green. The main session (Opus) reviews each layer
+Units 5 and 6 can run in parallel once layer 3 is green. The stack merges as one: no release is cut
+between layer 3 and layer 4, so no published version logs runs before the notice and the docs exist. The main session (Opus) reviews each layer
 against its acceptance criteria before it is pushed, and the whole stack before it is marked ready.
 
 ## Unit 1: toolchain

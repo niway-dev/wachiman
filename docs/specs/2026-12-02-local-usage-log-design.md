@@ -289,7 +289,9 @@ either holds:
 
 The pid check can be wrong in one direction that matters: two containers sharing the home folder do not
 see each other's processes, so a live run can look dead. That is why the mark is never final. A completion that arrives for a row already marked `failed` wins: the row becomes `complete` with its
-real figures. A row only moves forward, `pending` to `failed` to `complete`, and never back.
+real figures. A row only moves forward, `pending` to `failed` to `complete`, and never back. A run's
+totals (`cost_usd`, `unknown_cost_calls`, tokens) are never added to in place: every change to one of
+its calls recomputes them from its calls in the same transaction, so a late completion corrects them.
 
 ### When a write fails
 
@@ -297,6 +299,12 @@ When a step throws (cannot open, disk full, still busy after the timeout, damage
 writes the row to a spill file, prints one warning per process on standard error, and returns. Nothing
 the log prints ever goes to standard output, because `loop` parses the review's standard output as JSON. If the spill write also
 fails, it prints the warning and returns. No path reaches the review's result or exit code.
+
+- **A damaged database.** When SQLite reports the file is not a database or is corrupt, the store
+  renames it to `usage.sqlite.damaged-<date>`, creates a new one, prints one warning naming the renamed
+  file, and goes on; nothing is deleted, so the user can recover it by hand.
+- **An unreadable spill line** (cut short by a crash, or invalid JSON) is copied to
+  `usage-spill/rejected.jsonl` and skipped; the rest of the file imports normally.
 
 - **One file per process:** `<home>/usage-spill/<pid>-<uuid>.jsonl`, mode 0600, in a directory with
   mode 0700 that is re-applied on every write, as the history store does. No two processes ever
@@ -439,3 +447,6 @@ All of them are proposed and take effect when stage 1 merges. The build order is
 | 47 | A killed run's calls were not counted as unknown cost, so it showed $0 as if known | Marking stale calls `failed` adds them to `unknown_cost_calls` |
 | 48 | Two processes opening a new database could create two machine rows | One-row constraint and insert-or-ignore, for machine and project |
 | 49 | Other stale passages (ADR 0066 "no output", ADR 0061 header and non-goals, flow 4 diagram, target kinds, base decision 9, the ledger's storage promise) | Each corrected; the ledger promise is named as a stage 2 change |
+| 50 | A late completion left the run's totals wrong | Totals are recomputed from the calls on every change |
+| 51 | No rule for a damaged database or a broken spill line | Renamed aside and recreated; broken lines kept apart |
+| 52 | Layers 3 and 4 could ship in different releases | The plan releases the stack together |

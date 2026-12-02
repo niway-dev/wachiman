@@ -10,7 +10,7 @@ choice still open, the diagram says so.
 | Where Wachiman runs | Where the log goes |
 | --- | --- |
 | A laptop | Always a local SQLite database. Rows of projects the user enabled are also sent, in batches. |
-| GitHub Actions | No local database. Two independent switches: the team's store (dashboard, spend analysis, spend limit) and anonymous telemetry for Niway. With both off nothing is recorded. |
+| GitHub Actions | No local database. Two independent switches: the team's store (dashboard, spend analysis, spend limit) and anonymous telemetry for Niway. With both off, nothing new is recorded; a spend ledger the repository already configured still records the run, as today. |
 
 Three ids per project keep any later change from rewriting rows: a **local id** each machine creates
 and never changes, an **upload-only id** that anonymous telemetry sends and that is never committed, and
@@ -72,7 +72,8 @@ flowchart LR
 | Exists today | Partly: the spend ledger ([contract](../ledger-api.md)) already reserves before a run, settles after it with the calls, and enforces the limit | No: telemetry excludes CI today |
 
 The team store is proposed as the spend ledger with more fields, not a third receiver: it already has
-the repository's identity, an idempotent record per run and attempt, and the limit. Its contract today
+the repository's identity, an idempotent record per run and attempt (version 1 cannot tell apart two jobs of one attempt; see the
+contract's "Limit of version 1"), and the limit. Its contract today
 promises that no pull request title or finding text is sent and that it has no field to store one; the
 team tier's finding titles break that promise, so stage 2 must change the contract openly, as an opt-in
 field, not quietly. Open: which fields
@@ -98,7 +99,7 @@ sequenceDiagram
     participant L as Local SQLite
     participant C as Wachiman client
     participant S as Receiver
-    C->>L: Select completed rows with empty uploaded_at, of enabled projects, after the project's send-from date
+    C->>L: Select rows in a final state (complete or failed) with empty uploaded_at, of enabled projects, after the project's send-from date
     L-->>C: Up to N rows, each with its own UUID
     C->>S: POST batch
     alt accepted
@@ -191,10 +192,11 @@ flowchart TD
     B --> C{Run already in SQLite?}
     C -->|yes| D[Skip]
     C -->|no| E[Insert run and calls, marked imported]
-    E --> F[Fields the old file lacks stay empty: credential, size facts]
+    E --> F[Fields the old file lacks stay empty; credential is 'unknown']
 ```
 
-It runs once per machine and is the first load test of the migrations.
+It is run by hand (`wachiman usage import`) and can run again safely: a run already imported is skipped. It
+is the first load test of the migrations.
 
 ## 8. Reylo: what was measured
 

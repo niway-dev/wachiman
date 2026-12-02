@@ -21,7 +21,7 @@ it anywhere is a separate, opt-in step, chosen per project. The query layer is R
 | 5 | Scope: GitHub Actions | Decided | A runner has no local disk to keep. It has two independent switches. The team store keeps the run for the team's own dashboard, spend analysis and spend limit; it is proposed as the existing spend ledger with more fields. Telemetry sends anonymous figures to Niway. With both off there is no log of the run. Telemetry from Actions reverses ADR 0065's non-goal "telemetry from Actions runs", its decision 1 (CI never counts as a yes) and the CI exclusion in `docs/telemetry-api.md`; a repository says yes with a `telemetry: on` input in its workflow. |
 | 6 | Record or copy | Decided | Beside. SQLite is the mandatory record of cost and size, with no code. The JSON run files stay as they are, opt-in, because they quote code. |
 | 7 | Row identity and upload | Proposed | See "Upload without duplicates". |
-| 8 | What may be uploaded | Decided | The telemetry decision (ADR 0065) is amended: the usage log may be uploaded after opt-in, for the projects the user enabled. Only figures travel: costs, tokens, durations, sizes of changes, versions. In anonymous telemetry the project's name never does; the receiver gets a generated placeholder name (two words, like `singing-frog`). The user sees real names in their own dashboard. The id that travels with the placeholder is an upload-only random id, never committed. |
+| 8 | What may be uploaded | Decided | The telemetry decision (ADR 0065) is to be amended in stage 2 (not written yet): the usage log may be uploaded after opt-in, for the projects the user enabled. Only figures travel: costs, tokens, durations, sizes of changes, versions. In anonymous telemetry the project's name never does; the receiver gets a generated placeholder name (two words, like `singing-frog`). The user sees real names in their own dashboard. The id that travels with the placeholder is an upload-only random id, never committed. |
 | 9 | How Reylo enters | Decided | The owner trusts and adopts Reylo. Queries are built ahead of time into one plain module that the package publishes, so no preload runs beside the key and Actions never load it. A lab build showed the built file imports only `bun:sqlite` and reads no environment variable; see the [stage 1 design](2026-12-02-local-usage-log-design.md). This adds the package's first build step; the proposed [ADR 0002 amendment of 2026-12-02](../adr/0002-typescript-on-bun-zero-dependencies.md) covers it. |
 | 10 | Migrations | Decided | Reylo Migrate. |
 | 11 | Backfill | Decided | Import the existing run files of every machine. It doubles as the first stress test of the migrations. |
@@ -132,8 +132,8 @@ already has. Proposed, the same shape:
 
 - Every run and call gets a UUID when it is created on the machine. That id is the row's identity forever.
 - An outbox: each row has an `uploaded_at` that is empty until the server confirms it.
-- The client sends batches of bounded size. The server inserts with "ignore if the id exists", so a batch
-  sent twice changes nothing.
+- The client sends batches of bounded size. The server inserts a new id and replaces a known one only when
+  its state is further along, so a batch sent twice changes nothing and a late completion still arrives.
 - A batch that fails is sent again later, with growing waits; a 429 or 503 is obeyed. The review never
   waits on the upload and never fails because of it.
 - Only rows of projects marked to send leave the machine.

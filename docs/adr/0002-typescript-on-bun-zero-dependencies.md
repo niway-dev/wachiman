@@ -142,7 +142,7 @@ unset and set to an unrelated database.
 
 | Package | Version | Why | Where it may be imported |
 | --- | --- | --- | --- |
-| `reylo` | 0.9.0 | Typed `.sql` queries and migrations for the usage log; the owner's choice | `src/usage/` only, as a development dependency; its runner reaches users only inside the built store module |
+| `reylo` | 0.9.0 | Typed `.sql` queries and migrations for the usage log; the owner's choice. MIT, compatible with the FSL terms of [ADR 0013](0013-license-fsl-1-1-alv2.md); its licence text ships beside the built module | `src/usage/` only, as a development dependency; its runner reaches users only inside the built store module |
 | `bun` | 1.4.5 (was 1.3.4) | The runtime, moved to the newest version ([ADR 0061 amendment](0061-bun-is-the-development-toolchain-with-a-ratchet-for-what-already-exists.md)) | Unchanged: nowhere |
 
 The TypeScript version Reylo needs to type-check `.sql` imports (7.1, a beta on this date) is a
