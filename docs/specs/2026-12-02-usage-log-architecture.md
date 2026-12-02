@@ -9,7 +9,7 @@ choice still open, the diagram says so.
 | Where Wachiman runs | Where the log goes |
 | --- | --- |
 | A laptop | Always a local SQLite database. Rows of projects the user enabled are also sent, in batches. |
-| GitHub Actions | No local database. With `telemetry: on` in the workflow the run sends its rows over HTTP; with it off nothing is recorded. |
+| GitHub Actions | No local database. Two independent switches: the team's store (dashboard, spend analysis, spend limit) and anonymous telemetry for Niway. With both off nothing is recorded. |
 
 Two identities per project keep any later change from rewriting rows: a **local id** each machine
 creates and never changes, and a **shared id** committed in `.wachiman.yml` that is linked to it.
@@ -52,19 +52,31 @@ flowchart LR
 
 ## 3. A run on GitHub Actions
 
+A runner sends to two places that have nothing to do with each other, each behind its own switch.
+
 ```mermaid
-flowchart TD
-    A[Workflow run] --> B{telemetry input}
-    B -->|off or absent| C[Review runs. Nothing is recorded anywhere]
-    B -->|on| D[Review runs, rows kept in memory]
-    D --> E[Send the run and its calls over HTTP at the end]
-    E -->|accepted| F[Done]
-    E -->|refused or unreachable| G[Log a warning. The review result is unchanged]
+flowchart LR
+    CI[Review on a runner] -->|team store on| T[Team store: the team's dashboard, spend analysis and spend limit]
+    CI -->|telemetry on| N[Anonymous telemetry: Niway's own figures]
+    CI -->|both off| X[Nothing is recorded]
 ```
 
-The storage library is never loaded here: only the laptop path opens SQLite. An input written in the
-workflow is the repository owner's explicit yes; ADR 0065 decision 1 says CI never counts as one, so it
-must be amended.
+| | Team store | Anonymous telemetry |
+| --- | --- | --- |
+| For | The team that owns the repository | Niway |
+| Holds | The team tier of the base decisions, with real names | Figures and a placeholder name |
+| Exists today | Partly: the spend ledger ([contract](../ledger-api.md)) already reserves before a run, settles after it with the calls, and enforces the limit | No: telemetry excludes CI today |
+
+The team store is proposed as the spend ledger with more fields, not a third receiver: it already has
+the repository's identity, an idempotent record per run and attempt, and the limit. Open: which fields
+its contract gains, and whether a run killed between reserve and settle keeps any cost (today its
+reservation stays counted; the real amount is lost).
+
+Each call is sent when it ends, not all at the end, so a cancelled run loses at most the call in flight.
+A send that fails logs a warning and never changes the review result.
+
+SQLite is never opened here: only the laptop path does. An input written in the workflow is the
+repository owner's explicit yes; ADR 0065 decision 1 says CI never counts as one, so it must be amended.
 
 Open for this path: which project id a runner sends, since it has no local database to hold a local id
 or a link. The per-project send flag lives in the local database, so on Actions the workflow input is
