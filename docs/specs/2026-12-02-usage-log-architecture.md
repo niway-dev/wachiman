@@ -11,8 +11,9 @@ choice still open, the diagram says so.
 | A laptop | Always a local SQLite database. Rows of projects the user enabled are also sent, in batches. |
 | GitHub Actions | No local database. Two independent switches: the team's store (dashboard, spend analysis, spend limit) and anonymous telemetry for Niway. With both off nothing is recorded. |
 
-Two identities per project keep any later change from rewriting rows: a **local id** each machine
-creates and never changes, and a **shared id** committed in `.wachiman.yml` that is linked to it.
+Three ids per project keep any later change from rewriting rows: a **local id** each machine creates
+and never changes, an **upload-only id** that anonymous telemetry sends and that is never committed, and
+a **shared id** committed in `.wachiman.yml` when a team adopts the project.
 
 ## 1. A review on a laptop
 

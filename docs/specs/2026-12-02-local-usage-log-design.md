@@ -247,6 +247,13 @@ state get the same. `wachiman ask` therefore records `on-demand`, as its cost li
 4. At the end the entry point completes the run: state, stop reason, totals, file rows, finding counts.
 5. A process that dies leaves `pending` rows. See "Runs that never finished".
 
+### Totals when a cost is unknown
+
+`SUM(cost_usd)` skips the calls whose cost is unknown, so a bare total would read lower than the truth
+with no sign of it. Every query that totals cost also returns how many calls had `cost_known = 0`, and
+the dashboard shows that count beside the figure. One shared `.sql` query does it, so no screen can
+forget.
+
 ### Pruning
 
 Deleting old rows on every run would cost a scan each time, so it runs at most once a day: the open reads
@@ -288,6 +295,10 @@ fails, it prints the warning and returns. No path reaches the review's result or
   deleted after the transaction commits. The pid check can be wrong (a reused pid, or two containers
   that share the home folder and number their processes separately), and the rename makes that
   harmless: a writer that is still alive appends by path, so it starts a new file and no line is lost.
+- **Two importers, or a crash midway:** the rename gives the file a `.importing` suffix. When two
+  processes try, one rename fails and that process skips the file. A process that dies after the
+  rename leaves a `.importing` file; any later open imports those older than ten minutes. Importing a
+  file twice is harmless because of the upsert.
 
 ## Acceptance criteria
 
@@ -301,9 +312,9 @@ fails, it prints the warning and returns. No path reaches the review's result or
 | AC6 | Two runs in two processes on one home at the same time both end with their rows stored. |
 | AC7 | Two clones and one worktree of the same remote produce one project row; a repository with a `.wachiman.yml` in two folders produces two; a repository with no remote produces one. |
 | AC8 | `wachiman loop` records one run per review it makes, with `command = loop` and the round number; a round the loop retries after a failure leaves two runs with the same round number, the first one `failed`; `wachiman ask` records one run with `command = ask`. |
-| AC9 | The GitHub `review` entry point never loads the store module and creates no file under the home. Today `test/dependencies.test.ts` checks only direct imports of `chalk` and `@clack/*` in a named list of files, not what those files reach, so unit 4 adds a case: the static import closure of `src/engine.ts` and the providers contains no file under `src/usage/` and no `bun:sqlite`; the laptop entry points load the store by dynamic import. |
+| AC9 | The GitHub `review` entry point never loads the store module and creates no file under the home. Today `test/dependencies.test.ts` checks, file by file, which files import `chalk` and `@clack/*` directly; it follows no import chain and knows nothing of `src/usage/`, so unit 4 adds a case: the static import closure of `src/engine.ts` and the providers contains no file under `src/usage/` and no `bun:sqlite`; the laptop entry points load the store by dynamic import. |
 | AC10 | `wachiman usage import` reads every run file under `history/`, inserts each once with `imported = 1`, leaves fields the file lacks empty with `credential = 'unknown'`, and a second run inserts nothing. |
-| AC11 | A run older than 365 days (or `WACHIMAN_USAGE_DAYS`) is deleted with its calls on the next open; `history --forget` for a project deletes its runs, calls, file rows and finding counts. |
+| AC11 | A run older than 365 days (or `WACHIMAN_USAGE_DAYS`) is deleted with its calls on the next open; project and machine rows are never pruned. `history --forget` for a repository deletes every project row of that repository, whatever its root, with its runs, calls, file rows and finding counts. |
 | AC12 | No table holds code, finding titles or finding bodies. |
 | AC13 | The published package runs with no database reachable and with `DATABASE_URL` set to an unrelated value, without reading it. |
 | AC14 | The first creation of the database prints the notice once, on standard error; later runs print nothing. With `--format json`, standard output is byte for byte what it was without the log, with the notice and with a write warning. |
@@ -320,7 +331,7 @@ fails, it prints the warning and returns. No path reaches the review's result or
 | 3 | Identity: machine row, project row from the repository key and root, upload id; the shared constants | AC7, AC17 | Low | 2 |
 | 4 | Recorder: the optional engine dependency, pending and complete in `runProvider`, run rows in `runLocal`, `runLoop` and `runAsk`, size facts, the Actions guard test | AC1 to AC4, AC8, AC9, AC12 | High: touches the path every review takes | 3 |
 | 5 | `wachiman usage import` | AC10 | Low | 3 |
-| 6 | Forget, the first-run notice, `docs/usage-log.md`, the new ADR | AC11 (forget), AC14 | Low | 4 |
+| 6 | Forget, the first-run notice, `docs/usage-log.md`, every reference page that says a laptop run stores nothing unless history is on, the new ADR | AC11 (forget), AC14 | Low | 4 |
 
 Unit 1 was first written as a gate with two unknowns. Both were checked in a lab on 2026-12-02, with
 `reylo@0.9.0` on Bun 1.4.5, building Reylo's own Bun example through `Bun.build` and the `reylo/esbuild`
@@ -379,7 +390,12 @@ after that review.
 | 23 | Decision and criteria numbers were out of order | Reordered |
 | 24 | The spec said `ask` writes a run file with history on | It never does; summary and decision 2 corrected |
 | 25 | "A loop that runs for days stays pending" contradicted one run per review | Reworded: a long loop is many runs |
-| 26 | AC9 misdescribed the dependency test | Now says what it checks today and what unit 4 adds |
+| 26 | AC9 misdescribed the dependency test | Now says it checks direct imports of two packages file by file, and what unit 4 adds |
 | 27 | Forget works per repository but a project is a repository plus a root | Decision 9: forget covers every root of the repository |
 | 28 | Paths and branch names are kept a year here, 30 days in run files | Decision 9 states it and why it is accepted |
 | 29 | The base decisions' list of fields no longer matched the schema | That list now defers to this schema |
+| 30 | Forget left the project row, and AC11 disagreed with decision 9 | AC11: forget deletes the project rows too; prune never does |
+| 31 | A sum of costs silently skips calls with unknown cost | "Totals when a cost is unknown": every total carries the count of unknown calls |
+| 32 | Two importers racing, or a crash after the rename, were unspecified | "When a write fails": the `.importing` rule |
+| 33 | The architecture summary said two ids per project; there are three | Corrected |
+| 34 | Reference pages that call history opt-in were not in the update list | Added to unit 6 |
