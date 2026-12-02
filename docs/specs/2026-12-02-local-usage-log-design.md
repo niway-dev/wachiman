@@ -6,7 +6,8 @@ are drawn in the [architecture document](2026-12-02-usage-log-architecture.md).
 
 ## Summary
 
-Today a laptop run leaves a record only when history is on, so most spend was never stored. After this
+Today a laptop run leaves a record only when it writes a run file, which `wachiman loop` always does and
+`local` and `ask` do only with history on, so most spend was never stored. After this
 change every `wachiman local`, `loop` and `ask` writes its cost, tokens and size facts to
 `~/.wachiman/usage.sqlite`, always, before and after each model call. Nothing is sent anywhere. GitHub
 Actions runs are not touched.
@@ -90,17 +91,17 @@ the code is under "What exists today".
 | # | Decision | Why | ADR |
 | --- | --- | --- | --- |
 | 1 | One database per machine at `<home>/usage.sqlite`, opened in WAL mode with a busy timeout | Cross-project questions are one query; several Wachiman processes write short transactions | New: "the usage log is always on" |
-| 2 | The log is mandatory on laptops and holds no code. Run files stay opt-in and unchanged, because they quote code | The owner wants spend never lost; plaintext code on every machine by default was never asked for | New ADR amends [ADR 0020](../adr/0020-an-opt-in-on-laptop-review-history-with-deterministic-finding-tracking.md) (scope of decision 1) and [ADR 0035](../adr/0035-a-rebuildable-sqlite-index-beside-the-run-files.md) decision 2 |
+| 2 | The log is mandatory on laptops and holds no code. Run files stay exactly as they are (written by `loop` always, and by `local` and `ask` only when history is on), because they quote code | The owner wants spend never lost; plaintext code on every machine by default was never asked for | New ADR amends [ADR 0020](../adr/0020-an-opt-in-on-laptop-review-history-with-deterministic-finding-tracking.md) (scope of decision 1) and [ADR 0035](../adr/0035-a-rebuildable-sqlite-index-beside-the-run-files.md) decision 2 |
 | 3 | A call's row is inserted as `pending` before the provider runs and completed after | A killed run still leaves evidence | New ADR |
 | 4 | A failed write never stops or fails a review. The row is appended to a spill file of that process under `<home>/usage-spill/` and imported the next time the database opens | The review is the product; the log must not break it | New ADR |
 | 5 | A project is a repository plus a root: the repository key of ADR 0020 decision 4 (normalised `origin`, else the git directory) and the folder that holds the `.wachiman.yml`. Clones and worktrees of one remote are one project; a monorepo with a file in three folders is three projects; a repository with no remote is still a project. Projects can be grouped later without changing rows | The tool follows whatever shape the developer has. The repository key is what history already uses, so the backfill maps one to one | Reuses ADR 0020 decision 4 |
 | 6 | Each project gets a random upload id, stored only in the database | Stage 2 sends it instead of anything committed; creating it now avoids rewriting rows later | New ADR |
 | 7 | The recorder is an optional dependency of the engine, set only by the laptop entry points | `runProvider` is shared with the Actions path, which must never open SQLite | New ADR |
 | 8 | Queries are `.sql` files loaded through Reylo, built before publishing; migrations are Reylo Migrate | Owner's choice. The runtime preload reads `DATABASE_URL` from the user's shell, so it is not used | Amends [ADR 0002](../adr/0002-typescript-on-bun-zero-dependencies.md): a build step, a new dependency line, and its import location |
-| 9 | Rows older than 365 days are pruned; `history --forget` also deletes the project's usage rows | Owner's value. One forget command must forget everything about a project | New ADR; ADR 0020 decision 8 keeps its 30 days for run files |
+| 9 | Rows older than 365 days are pruned (`WACHIMAN_USAGE_DAYS` changes the number, as `WACHIMAN_HISTORY_DAYS` does for run files); `history --forget` also deletes the project's usage rows | Owner's value. One forget command must forget everything about a project | New ADR; ADR 0020 decision 8 keeps its 30 days for run files |
+| 10 | Existing run files are imported once, marked `imported` | The owner wants the old data, and it is the first load on the migrations | none |
 | 11 | A value the engine already names (operation, credential, target kind, state) comes from one exported constant that the engine, the recorder and the tests share. The schema does not repeat the list | The first draft of this spec invented operation names the engine does not have. A new value must not need a migration | none |
 | 12 | The package moves to the newest Bun (1.4.5 on this date), as the runtime the consumer gets and the one CI tests on | Owner's call: no reason to stay behind. The lab below ran on it; the engine's own test suite has not been run on it yet, and unit 1 does that first | Amends ADR 0061 decision 3 ("the consumer runtime does not change") and the 1.3.4 pin of ADR 0028 |
-| 10 | Existing run files are imported once, marked `imported` | The owner wants the old data, and it is the first load on the migrations | none |
 
 ## Open questions
 
@@ -112,7 +113,8 @@ the code is under "What exists today".
    format. No column is created for a fact that cannot be measured; a later migration adds them when
    it can be.
 3. **The first-run notice.** Proposed: one line the first time the database is created, "Wachiman now
-   keeps a local log of what each run costs. Nothing is sent. See docs/usage-log.md." Wording is the owner's.
+   keeps a local log of what each run costs. Nothing is sent. See docs/usage-log.md." It goes to standard
+   error. Wording is the owner's.
 
 ## Out of scope
 
@@ -261,21 +263,24 @@ pending calls become `failed` when either holds:
   another process. A live run is never caught by it unless one single model call lasts over six hours,
   because every call renews the heartbeat; a loop that runs for days stays pending correctly.
 
-A completion that arrives for a row already marked `failed` wins: the row becomes `complete` with its
+The pid check can be wrong in one direction that matters: two containers sharing the home folder do not
+see each other's processes, so a live run can look dead. That is why the mark is never final. A completion that arrives for a row already marked `failed` wins: the row becomes `complete` with its
 real figures. A row only moves forward, `pending` to `failed` to `complete`, and never back.
 
 ### When a write fails
 
 When a step throws (cannot open, disk full, still busy after the timeout, damaged file) the recorder
-writes the row to a spill file, prints one warning per process, and returns. If the spill write also
+writes the row to a spill file, prints one warning per process on standard error, and returns. Nothing
+the log prints ever goes to standard output, because `loop` parses the review's standard output as JSON. If the spill write also
 fails, it prints the warning and returns. No path reaches the review's result or exit code.
 
 - **One file per process:** `<home>/usage-spill/<pid>-<uuid>.jsonl`, mode 0600. No two processes ever
   write the same file, so nothing can append to a file another process is importing.
 - **Each line is the whole row** as it stands at that moment, with its id and state, written with one
-  open, append and close.
+  open, append and close. A call's line also carries its run's row, so no line depends on another.
 - **Import is an upsert by id:** a line whose id is missing inserts the row; a line whose id exists
-  replaces it only when its state is further along (rule above). So order between files does not matter,
+  replaces it only when its state is further along (rule above). The run in a line is applied before its call, which keeps the foreign keys satisfied whatever the order
+  of lines and files. So order does not matter,
   a completion whose insert was lost still creates the row, and importing a file twice changes nothing.
 - **Which files:** a process imports its own file, and any other file whose `pid` is not alive or that
   is more than 24 hours old. Another process's file is always renamed first, then imported, then
@@ -294,16 +299,16 @@ fails, it prints the warning and returns. No path reaches the review's result or
 | AC5 | With the database path unwritable, the review's output and exit code are identical to a run with a working database, one warning is printed, and the row is in that process's spill file. The next run with a working database imports it once and deletes the file; importing the same file twice leaves one row. |
 | AC6 | Two runs in two processes on one home at the same time both end with their rows stored. |
 | AC7 | Two clones and one worktree of the same remote produce one project row; a repository with a `.wachiman.yml` in two folders produces two; a repository with no remote produces one. |
-| AC8 | `wachiman loop` records one run per round with `command = loop` and the round number; `wachiman ask` records one run with `command = ask`. |
+| AC8 | `wachiman loop` records one run per review it makes, with `command = loop` and the round number; a round the loop retries after a failure leaves two runs with the same round number, the first one `failed`; `wachiman ask` records one run with `command = ask`. |
 | AC9 | The GitHub `review` entry point never loads the store module and creates no file under the home. Today's scan in `test/dependencies.test.ts` looks only for two package names, so unit 4 adds a case: the static import closure of `src/engine.ts` and the providers contains no file under `src/usage/` and no `bun:sqlite`; the laptop entry points load the store by dynamic import. |
 | AC10 | `wachiman usage import` reads every run file under `history/`, inserts each once with `imported = 1`, leaves fields the file lacks empty with `credential = 'unknown'`, and a second run inserts nothing. |
 | AC11 | A run older than 365 days (or `WACHIMAN_USAGE_DAYS`) is deleted with its calls on the next open; `history --forget` for a project deletes its runs, calls, file rows and finding counts. |
+| AC12 | No table holds code, finding titles or finding bodies. |
+| AC13 | The published package runs with no database reachable and with `DATABASE_URL` set to an unrelated value, without reading it. |
+| AC14 | The first creation of the database prints the notice once, on standard error; later runs print nothing. With `--format json`, standard output is byte for byte what it was without the log, with the notice and with a write warning. |
 | AC15 | Deleting a run by prune or forget leaves no row for it in `calls`, `run_files` or `run_findings`. |
 | AC16 | A pending run whose process is gone, or whose heartbeat is over six hours old, is `failed` after the next open; a run in a live process with a fresh heartbeat stays pending; a completion written to a `failed` row leaves it `complete`. |
 | AC17 | Every value of the engine's operation, credential and target-kind constants can be written to and read from the database unchanged. |
-| AC12 | No table holds code, finding titles or finding bodies. |
-| AC13 | The published package runs with no database reachable and with `DATABASE_URL` set to an unrelated value, without reading it. |
-| AC14 | The first creation of the database prints the notice once; later runs print nothing. |
 
 ## Units
 
@@ -365,3 +370,9 @@ after that review.
 | 15 | "pid not alive" assumes every process sees the same pid numbers | Another process's spill file is always renamed before import |
 | 16 | WAL can be refused on a network home folder | Fall back to the default journal; the spill path covers the rest |
 | 17 | Two code line references were off | Corrected against the code |
+| 18 | "One run per round" is false when the loop retries a round | AC8 says one run per review, and what a retry leaves |
+| 19 | A spilled call could arrive before its run and break the foreign key | Each call line carries its run's row |
+| 20 | The stale-run rule trusted a pid check that can be wrong | Stated why the mark is never final: a late completion wins |
+| 21 | The notice and warnings had no output channel, and `loop` parses standard output | Standard error only. AC14 |
+| 22 | "Run files are opt-in" ignored that `loop` always writes them | Summary and decision 2 reworded |
+| 23 | Decision and criteria numbers were out of order | Reordered |
