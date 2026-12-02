@@ -112,7 +112,7 @@ The cases the owner raised:
 | --- | --- | --- |
 | A uses it alone, later the company adopts it | A shared id is committed. A's machine links its local id to it. B and C create their local ids and link the same way. | None |
 | A does not want to send earlier data | The project's "send from" date is set to the day of adoption. Older rows stay local. | None |
-| A, B and C share a project | Each has their own local database. The receiver sees one shared id, with each row carrying the installation that made it. | None |
+| A, B and C share a project | Each has their own local database. Whether the receiver can join their rows depends on which id is sent; see "What may leave the machine". | None |
 | `origin` renamed or removed | Deliberate; no special handling for now. | None |
 | A fork or a copied `.wachiman.yml` carries the same shared id | Open: proposed, the shared id together with the remote decides, so a different remote is a different project. | — |
 
@@ -127,14 +127,25 @@ flowchart LR
     subgraph Machine
         N[Project name: acme-api] --> M[Local database]
         M --> D[Local dashboard shows acme-api]
-        M --> P[Placeholder derived from the project id: singing-frog]
+        M --> P[Placeholder name: singing-frog]
     end
     P --> R[Receiver stores singing-frog and the figures]
     R --> O[Niway sees singing-frog]
 ```
 
-The placeholder is generated on the machine from the project id, so it is stable and the real name never
-travels. The user's own view resolves the placeholder back to the name locally.
+The placeholder is generated on the machine, so the real name never travels, and the user's own view
+resolves it back to the name locally.
+
+Open: which id travels with it. The shared id is committed in `.wachiman.yml`, so for a public repository
+anyone, the receiver included, can match a received shared id to the repository; a placeholder derived
+from it hides nothing. Two ways out, each with a cost:
+
+| Option | Hides the project | Cost |
+| --- | --- | --- |
+| Send the shared id | No, for any repository whose `.wachiman.yml` the receiver can read | None: rows of A, B and C join into one project |
+| Send an upload-only id kept in the local database, never committed | Yes | Each machine has its own, so the receiver cannot tell that A, B and C work on one project unless they share that id some other way |
+
+Until this is chosen, the claim "project details never travel" holds only for the second option.
 
 ## 7. Backfill
 

@@ -26,7 +26,7 @@ it anywhere is a separate, opt-in step, chosen per project. The query layer is R
 | 11 | Backfill | Decided | Import the existing run files of every machine. It doubles as the first stress test of the migrations. |
 | 12 | Announcement | Decided | Say it plainly: everything is stored on your machine and nothing is sent unless you turn it on. Present it as a feature, because local data is what lets the user see their own spend. |
 | 13 | Telemetry is per project | Decided | Accepting telemetry does not send everything. Each project is marked as allowed to send or not, so a user can send only their own, or only the public ones. |
-| 14 | Machine | Decided | A machine UUID, with the machine's specs stored beside it (OS, architecture, CPU, memory). The UUID is random, which ADR 0065 decision 3 already allows; decision 2 bars only identifiers derived from the hostname or hardware. Whether the specs may be uploaded, and how coarse they must be, is part of the ADR 0065 amendment. |
+| 14 | Machine | Decided | A machine UUID, with the machine's specs stored beside it (OS, architecture, CPU, memory). ADR 0065 decision 2 bars machine ids, and decision 3 allows only one random installation UUID that is created on yes and can be reset. This UUID is created always and stored with specs, so it and the specs need the ADR 0065 amendment before either is uploaded; how coarse the specs must be is part of it. |
 | 15 | Project shape | Decided in principle | The tool adapts to what the developer has and restricts nothing. Many projects each with Wachiman is fine. Two repositories of one product (an API and a web app) can be linked. See "Hierarchy". |
 | 16 | Losing no call | Proposed | See "Losing no call". |
 | 17 | Review target | Decided | Each run records what it reviewed: a pull request (number, round, head commit), a branch against its base, one commit, or a range. A review of a finished pull request and a review of one commit are never mixed in the figures. |
@@ -123,9 +123,12 @@ whether a failed write ever stops a review.
 - A or B for the file layout (decision 2).
 - Record or copy (decision 6).
 - The exact retention value (decision 4).
+- Which id the receiver gets for a project. The shared id is committed, so for a public repository anyone
+  can match it to the repository, and a placeholder derived from it hides nothing. See "What may leave the
+  machine" in the architecture document.
 - Whether plain Claude Code sessions, which the engine does not see, are ever logged.
 - The ADRs to write: amend ADR 0020 (decisions 1, 2 and 8: opt-in, no upload, 30-day pruning), ADR 0035
-  (decision 2: the index as a cache), ADR 0065 (decisions 2 to 4 and the Actions non-goal), ADR 0001
+  (decision 2: the index as a cache), ADR 0065 (decisions 1 to 4, the Actions non-goal, and decision 5 if the published local-mode promise changes), ADR 0001
   (a new receiver), ADR 0002 (no build step, the import rule and the dependency line), and a row identity in the ledger contract.
 - Whether Reylo and a beta TypeScript 7.1 are worth it against using `bun:sqlite` directly: the owner chose
   Reylo; the cost is recorded under "Reylo: what was checked".

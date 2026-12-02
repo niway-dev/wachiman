@@ -131,4 +131,4 @@ Status of the ADRs below: ADR 0035 is `proposed`; check each one's status before
 ## Next step
 
 Opus review when credit is available, answer the open questions, then write the real spec and the ADRs it
-amends or reverses (0020 decisions 1, 2 and 8, 0035 decision 2, 0065 decisions 2 to 4, and the 0002 import rule), and one tracker issue.
+amends or reverses (0020 decisions 1, 2 and 8, 0035 decision 2, 0065 decisions 1 to 4 and its Actions non-goal, and the 0002 import rule), and one tracker issue.
