@@ -60,7 +60,6 @@
     },
     "no-regex-spaces": {
       "src/history/command.test.ts": 2,
-      "src/init/render.test.ts": 1,
       "src/local.test.ts": 5,
       "src/repo-settings.test.ts": 1,
       "src/workflow-askers.test.ts": 4

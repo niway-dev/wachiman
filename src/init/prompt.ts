@@ -92,7 +92,7 @@ export async function promptForInit(
       (v) => operatorProblem(v),
     ));
   if (operator === null) return null;
-  // The release this CLI was published as, and the standard workflow path: neither is asked. `--version` and `--path` still override them.
+  // The major tag this CLI follows, and the standard workflow path: neither is asked. `--version` and `--path` still override them.
   const version = flags.version ?? ctx.defaultWorkflowRef ?? (await prompter.text("Release tag to pin", undefined, (v) => tagProblem(v)));
   if (version === null) return null;
   const path = flags.path ?? DEFAULT_WORKFLOW_PATH;

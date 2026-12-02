@@ -19,7 +19,7 @@ import { buildChildEnv } from "../providers/claude-code";
 import { effectiveSettings, OLD_SETTINGS_PATH, parseRepoSettings, SETTINGS_PATH } from "../repo-settings";
 import { UsageError } from "../config";
 import { RIPGREP_MIN_MAJOR, RIPGREP_VERSION, rejectionReasons, resolveRipgrep } from "../ripgrep";
-import { classifyRef, compareVersions, parseTag, scanWorkflows } from "../upgrade/pin";
+import { classifyRef, compareVersions, parseMajor, parseTag, scanWorkflows } from "../upgrade/pin";
 
 export type CheckLevel = "required" | "optional";
 export type CheckStatus = "ok" | "fail" | "warn" | "skip";
@@ -561,7 +561,10 @@ export const CHECKS: DoctorCheck[] = [
         return row("skip", `the installed version "${version}" is not a release version, so pins cannot be compared`);
       const older = pins.filter((p) => classifyRef(p.ref) === "tag" && compareVersions(parseTag(p.ref)!, installed) < 0);
       const fixed = pins.filter((p) => classifyRef(p.ref) === "tag");
-      const other = pins.filter((p) => classifyRef(p.ref) !== "tag");
+      // A major tag (`@v1`) is the default of ADR 0001: it follows every release of that major version.
+      const followers = pins.filter((p) => classifyRef(p.ref) === "major");
+      const behind = followers.filter((p) => parseMajor(p.ref)! < installed[0]);
+      const other = pins.filter((p) => !["tag", "major"].includes(classifyRef(p.ref)));
       const list = (items: typeof pins) =>
         items.map((p) => `${p.file} @${classifyRef(p.ref) === "sha" ? p.ref.slice(0, 12) : p.ref}`).join(", ");
       const detail = { pins: pins.length, older: older.length, notReleaseTag: other.length, unreadable: unreadable.length };
@@ -575,14 +578,33 @@ export const CHECKS: DoctorCheck[] = [
           },
         );
       }
+      if (behind.length > 0) {
+        return row(
+          "warn",
+          `${list(behind)} follows an older major version than the installed v${version}: edit the line by hand to move to v${installed[0]}${unreadableNote}`,
+          { detail },
+        );
+      }
       const note = (other.length > 0 ? `; ${list(other)} is a commit or branch, which is not compared` : "") + unreadableNote;
+      if (followers.length > 0 && fixed.length === 0)
+        return row(
+          unreadable.length > 0 ? "warn" : "ok",
+          `${list(followers)} follows ${followers[0].ref}, which receives every stable ${parseMajor(followers[0].ref)}.x release${note}`,
+          { detail },
+        );
       if (fixed.length === 0)
         return row(
           unreadable.length > 0 ? "warn" : "skip",
           `${list(other)} is a commit or branch, not a release tag, so it is not compared${unreadableNote}`,
           { detail },
         );
-      return row(unreadable.length > 0 ? "warn" : "ok", `${list(fixed)} is not older than the installed v${version}${note}`, { detail });
+      return row(
+        unreadable.length > 0 ? "warn" : "ok",
+        `${list([...fixed, ...followers])} is not older than the installed v${version}${note}`,
+        {
+          detail,
+        },
+      );
     },
   },
   {

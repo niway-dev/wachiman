@@ -36,11 +36,11 @@ describe("rewritePins", () => {
     expect(out.outcomes).toEqual([{ kind: "rewritten", from: "v1.2.0" }]);
   });
 
-  test("leaves a commit SHA, a branch, a floating tag and a newer tag alone", () => {
+  test("leaves a commit SHA, a branch, a major tag and a newer tag alone", () => {
     for (const [ref, kind] of [
       ["a".repeat(40), "sha"],
       ["main", "other"],
-      ["v1", "other"],
+      ["v1", "major"],
       ["v1.2.0-rc.1", "other"],
       ["v2.0.0", "newer"],
     ] as const) {
@@ -50,6 +50,8 @@ describe("rewritePins", () => {
       expect(out.outcomes[0].kind).toBe(kind);
     }
     expect(classifyRef("v1.3.0")).toBe("tag");
+    expect(classifyRef("v1")).toBe("major");
+    expect(classifyRef("v1.3")).toBe("other");
   });
 
   test("an equal pin is current, and a different action is never touched", () => {
@@ -234,6 +236,27 @@ describe("runUpgrade", () => {
     expect(r.out.join("")).toContain("Installed: v1.2.0");
     expect(r.out.join("")).toContain("Latest:    v1.3.0");
     expect(rig({}).go({ check: true }, { latest: () => undefined })).toBe(1);
+  });
+
+  test("a caller on the major tag is current: it is reported as following, not as something to fix", () => {
+    const a = caller("v1");
+    const r = rig({ "a.yml": a });
+    expect(r.go({ repoOnly: true })).toBe(0);
+    expect(r.read("a.yml")).toBe(a);
+    const said = r.out.join("");
+    expect(said).toContain("a.yml follows v1");
+    expect(said).toContain("every stable 1.x release");
+    expect(said).not.toContain("Left as it was");
+    expect(said).not.toContain("by hand");
+    expect(r.err).toEqual([]);
+  });
+
+  test("a caller on the major tag is only mentioned when a newer major version exists", () => {
+    const a = caller("v1");
+    const r = rig({ "a.yml": a });
+    expect(r.go({ repoOnly: true, to: "v2.0.0" })).toBe(0);
+    expect(r.read("a.yml")).toBe(a);
+    expect(r.out.join("")).toContain("a.yml: follows v1; v2.0.0 is a new major version, edit the line by hand to move to it");
   });
 
   test("--repo-only pins the installed version and never runs a package manager or asks the registry", () => {

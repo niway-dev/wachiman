@@ -3,12 +3,13 @@ name: Wachiman review
 # To review on a Claude subscription instead, run `claude setup-token` signed in to the account whose
 # plan should pay, save the token with `gh secret set CLAUDE_CODE_OAUTH_TOKEN --repo OWNER/REPO`, and
 # swap the commented line under `secrets:` below (docs/install.md, "Review on a Claude subscription").
-# Pin an exact release tag, as on the `uses:` line below: it names the release whose workflow and engine run with your
-# key. Maintainers do not move release tags, but a repository admin can; a full commit SHA cannot be
-# re-pointed (see docs/install.md, "What pinning a version does and does not guarantee"). Do not use
-# the floating `@v1`: it would run each new release with your key before you have seen it.
-# Updates reach you only when you change this line, by hand or through a Dependabot pull request you
-# enable and read. A bad release is undone by editing the pin back.
+# This caller follows the floating major tag, `@v1` on the `uses:` line below. Each stable 1.x release,
+# security fixes included, runs here without you editing this file. A breaking change ships as v2 and
+# needs an edit. The cost: a new release runs with your key before you have read it, and a repository
+# admin can move `v1` (see docs/install.md, "What pinning a version does and does not guarantee").
+# To hold one version, pin an exact release tag, `@vX.Y.Z` with a real release (Dependabot can then open a pull
+# request per release) or a full commit SHA, which cannot be re-pointed. A bad release is undone by
+# pinning the previous exact tag.
 # First install: the installing pull request can get the automatic review. `/wachiman review` works once
 # this file is on the default branch, because `issue_comment` runs from there. A reply you write in a
 # review thread (`pull_request_review_comment`) gets an answer without a push, once the head has been
@@ -20,7 +21,7 @@ name: Wachiman review
 # `auto_budget_usd` (default $6; `/wachiman review` is not limited by it). To review only on open and on
 # `/wachiman review`, remove `synchronize` here, or keep it and pass `review_on_push: false` below.
 # Remove `pull_request_review_comment` to stop answering thread replies. The triggers live in this
-# file: bumping the pinned release does not add them to a caller that already exists.
+# file: a new release does not add them to a caller that already exists.
 on:
   pull_request: { types: [opened, ready_for_review, synchronize] }
   pull_request_review_comment: { types: [created] }
@@ -31,9 +32,9 @@ jobs:
     # Optional, to enroll in a spend ledger that limits spend per day and per week across repositories
     # (docs/costs.md): change `review.yml` below to `wachiman-platform.yml`, add `id-token: write` to the
     # `permissions:` line at the top, and add `ledger_url` (and optionally `daily_budget_usd`) to `with:`
-    # next to `operator`. `wachiman-platform.yml` exists from v1.17.0 on,
-    # so pin that release or later. Leave all of this out and nothing changes.
-    uses: niway-dev/wachiman/.github/workflows/review.yml@v1.22.2 # x-release-please-version
+    # next to `operator`. `wachiman-platform.yml` exists from v1.17.0 on: `@v1` has it, and an
+    # exact pin must be that release or later. Leave all of this out and nothing changes.
+    uses: niway-dev/wachiman/.github/workflows/review.yml@v1
     with:
       operator: EDIT-THIS-github-login
       # review_on_push: false   # review only on open, ready for review and `/wachiman review`

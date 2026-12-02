@@ -55,18 +55,18 @@ export interface InitOptions {
 export type ResolveResult<T> = { ok: true; options: T } | { ok: false; error: string };
 
 /**
- * The release tag of the reusable workflow that `init` pins when `--version` is absent: a ref that
- * is known to be published and immutable. release-please bumps it at the release commit (see
- * docs/releasing.md); the CLI's own version is never a substitute,
- * because an unreleased or unrelated version would pin a workflow that does not exist.
+ * The ref of the reusable workflow that `init` writes when `--version` is absent: the floating major
+ * tag, so a new caller follows every stable release of its major version (ADR 0001, amendment
+ * 2026-12-02). It must be the major of this package's version; a test checks that, so a new major
+ * cannot ship with the old default. An exact tag or a commit SHA is the opt-in, through `--version`.
  */
-export const DEFAULT_WORKFLOW_REF: string | undefined = "v1.22.2"; // x-release-please-version
+export const DEFAULT_WORKFLOW_REF: string | undefined = "v1";
 
 export const DEFAULT_WORKFLOW_PATH = ".github/workflows/wachiman-review.yml";
 const WORKFLOWS_DIR = ".github/workflows/";
 
 const OPERATOR = /^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}$/;
-const TAG = /^(?:v\d+\.\d+\.\d+|[0-9a-f]{40})$/;
+const TAG = /^(?:v\d+(?:\.\d+\.\d+)?|[0-9a-f]{40})$/;
 const GITHUB_ONLY_FLAGS = [
   ["operator", "--operator"],
   ["version", "--version"],
@@ -83,11 +83,11 @@ export function operatorProblem(login: string): string | undefined {
     : `--operator "${login}" is not a GitHub login: 1 to 39 letters, digits or single dashes, starting and ending with a letter or digit.`;
 }
 
-/** Why `tag` cannot be pinned, or undefined when it can. Only `vX.Y.Z` and a full lowercase commit SHA name a release. */
+/** Why `tag` cannot be written, or undefined when it can. Only `vX.Y.Z`, the major tag `vX` and a full lowercase commit SHA qualify. */
 export function tagProblem(tag: string): string | undefined {
   return TAG.test(tag)
     ? undefined
-    : `--version "${tag}" is not a release tag: use vX.Y.Z (for example v1.5.0) or a full 40-character commit SHA.`;
+    : `--version "${tag}" is not a release tag: use vX.Y.Z (for example v1.5.0), the major tag vX (for example v1) or a full 40-character commit SHA.`;
 }
 
 /** The workflow path in normal form, or why it is refused: relative, `.yml` or `.yaml`, directly under `.github/workflows/`. */

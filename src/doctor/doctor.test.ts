@@ -602,6 +602,22 @@ describe("workflow-pin row", () => {
     expect(pinRow({ "w.yml": wf("v1.10.0") }).status).toBe("ok");
   });
 
+  test("a caller on the major tag is ok: it follows every release of that major version", () => {
+    expect(pinRow({ "w.yml": wf("v1") })).toMatchObject({ status: "ok", evidence: expect.stringContaining("follows v1") });
+    expect(pinRow({ "w.yml": wf("v1"), "x.yml": wf("v1.0.0") }).status).toBe("warn");
+  });
+
+  test("a caller on an older major tag warns, and names no command that could fix it", () => {
+    const m = machine({}, { version: "2.1.0" });
+    const repo = emptyRepo();
+    write(repo, { ".github/workflows/w.yml": wf("v1") });
+    const r = row(m.report({ repoDir: repo }), "workflow-pin");
+    expect(r.status).toBe("warn");
+    expect(r.evidence).toContain("older major version");
+    expect(r.evidence).toContain("v2");
+    expect(r.fix).toBeUndefined();
+  });
+
   test("a SHA or branch alone is informational; beside an older tag the warning stays", () => {
     expect(pinRow({ "w.yml": wf("a".repeat(40)) }).status).toBe("skip");
     expect(pinRow({ "w.yml": wf("main") }).status).toBe("skip");

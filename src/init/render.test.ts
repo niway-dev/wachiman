@@ -24,9 +24,7 @@ describe("renderCallerWorkflow on the real template", () => {
     expect(body.length).toBe(before.length);
     const changed = before.flatMap((line, i) => (line === body[i] ? [] : [{ before: line, after: body[i] }]));
     expect(changed).toHaveLength(2);
-    expect(changed[0].before).toMatch(
-      /^    uses: niway-dev\/wachiman\/\.github\/workflows\/review\.yml@v\d+\.\d+\.\d+ # x-release-please-version$/,
-    );
+    expect(changed[0].before).toBe("    uses: niway-dev/wachiman/.github/workflows/review.yml@v1");
     expect(changed[0].after).toBe("    uses: niway-dev/wachiman/.github/workflows/review.yml@v2.0.1");
     expect(changed[1].before).toBe("      operator: EDIT-THIS-github-login");
     expect(changed[1].after).toBe('      operator: "octocat"');
@@ -34,13 +32,20 @@ describe("renderCallerWorkflow on the real template", () => {
 
   test("without a header the output is the template with the two lines replaced", () => {
     const out = renderCallerWorkflow(template, { operator: "me", tag: "v1.5.0" });
-    const pinned = template.replace(/@v\d+\.\d+\.\d+ # x-release-please-version/, "@v1.5.0");
+    const pinned = template.replace("review.yml@v1", "review.yml@v1.5.0");
     expect(out).toBe(pinned.replace("EDIT-THIS-github-login", '"me"'));
   });
 
-  test("the release-please marker on the pin line is not written to the user's file", () => {
-    expect(template).toContain("# x-release-please-version");
-    expect(renderCallerWorkflow(template, { operator: "me", tag: "v1.5.0" })).not.toContain("x-release-please");
+  test("the template follows the floating major tag by default and says how to hold one version", () => {
+    expect(template).toContain("review.yml@v1\n");
+    expect(template).not.toContain("x-release-please");
+    expect(template).not.toMatch(/Do not use the floating/);
+    expect(template).toMatch(/exact tag/);
+    expect(template).toMatch(/commit SHA/);
+  });
+
+  test("an exact tag replaces the major tag as written", () => {
+    expect(renderCallerWorkflow(template, { operator: "me", tag: "v1.22.2" })).toContain("review.yml@v1.22.2\n");
   });
 
   test("a commit SHA pins like a tag", () => {
@@ -72,7 +77,7 @@ describe("renderCallerWorkflow throws when a template lacks an anchor", () => {
   });
 
   test("no review.yml pin", () => {
-    const broken = template.replace(/review\.yml@v[\d.]+ # x-release-please-version/, "review.yml");
+    const broken = template.replace("review.yml@v1\n", "review.yml\n");
     expect(() => renderCallerWorkflow(broken, { operator: "me", tag: "v1.5.0" })).toThrow(/review\.yml@/);
   });
 

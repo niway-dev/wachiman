@@ -79,14 +79,12 @@ describe("release pins are kept current by release-please", () => {
       return t.split("\n").some(isStart) || /(# |<!-- )x-release-please-version( -->)?\s*$/m.test(t);
     });
     for (const f of marked) expect(extra, `${f} has markers but is not in extra-files`).toContain(f);
-    for (const f of extra.filter((p) => p !== "src/init/options.ts")) {
+    for (const f of extra) {
       expect(marked, `${f} is in extra-files but has no marker`).toContain(f);
     }
   });
 
-  // `src/init/options.ts` is left out on purpose: until a release pull request merges, the pins written for
-  // the release being cut are ahead of DEFAULT_WORKFLOW_REF, which names the last release.
-  test("every marked pin in the docs and the template names the same version", () => {
+  test("every marked pin in the docs names the same version", () => {
     const versions = new Set<string>();
     for (const f of extra.filter((p) => p.endsWith(".md") || p.endsWith(".yml"))) {
       let inBlock = false;
