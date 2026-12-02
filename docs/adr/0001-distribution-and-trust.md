@@ -1,26 +1,22 @@
 # ADR 0001: Distribution and trust
 
-- **Status:** accepted as the direction. **Partly implemented:** the reusable workflow exists and
-  has run live in two consumers' runs; tags exist and release automation (release-please) is set
-  up. The command-line contract and the provider adapter boundary are in place (`docs/cli.md`);
-  the copy-the-files template remains supported. **Still unbuilt:** the policy-versioning
-  mechanism of decision 4. Severity rules live in `src/engine.ts`, and the only consumer input is
-  the focus file. **Decision 5 amended** by [ADR 0012](0012-automatic-thread-replies-and-a-per-pr-ceiling.md)
-  (proposed 2026-11-01): the operator's thread replies also start an automatic run. **Decision 8 amended** by
-  [ADR 0013](0013-license-fsl-1-1-alv2.md) (2026-11-01): the license is now FSL-1.1-ALv2. **Non-goal
-  "a hosted service" superseded in part** by [ADR 0021](0021-a-daily-spend-limit-kept-by-a-ledger-service.md)
-  (accepted 2026-11-12): an optional ledger service for a daily spend limit, which never sees the key
-  or the review; the caller grants `id-token: write` for it.
-  **Decision 7 and the trust model amended** by
-  [ADR 0019](0019-a-review-core-behind-source-and-sink-ports-and-a-local-subscription-mode.md)
-  (proposed 2026-11-03, not implemented): the provider adapter is no longer the only boundary; a
-  review core sits behind source and sink ports, and a local mode runs on the developer's
-  signed-in `claude` with no API key and no GitHub request, so its trust boundary is the
-  developer's own machine and account.
-- **Date:** 2026-10-25. **Amended 2026-10-26:** decision 3 recommended an exact release tag and
-  stopped recommending the floating major tag. **Changed again 2026-12-02:** the floating major tag
-  `@v1` is the default again, and an exact tag or a commit SHA is the opt-in to hold one version. See
-  "Amendment 2026-12-02" at the end.
+- **Status:** Accepted (2026-10-25). **Partly implemented:** the reusable workflow exists and runs
+  in consumers' repositories; tags exist and release automation (release-please) moves them. The
+  command-line contract and the provider adapter boundary are in place (`docs/cli.md`); the
+  copy-the-files template remains supported. **Still unbuilt:** the policy-versioning mechanism of
+  decision 4; severity rules live in `src/engine.ts`. **Amended (2026-10-26)** by "Amendment
+  2026-10-26" below: decision 3 recommended an exact release tag. **Amended (2026-11-01)** by
+  [automatic thread replies and a per-PR ceiling](0012-automatic-thread-replies-and-a-per-pr-ceiling.md):
+  the operator's thread replies also start an automatic run (decision 5); and by
+  [the FSL-1.1-ALv2 license](0013-license-fsl-1-1-alv2.md): the license changes (decision 8).
+  **Amended (2026-11-03)** by
+  [a review core behind source and sink ports](0019-a-review-core-behind-source-and-sink-ports-and-a-local-subscription-mode.md):
+  a local mode runs on the developer's signed-in `claude` with no API key and no GitHub request, so
+  its trust boundary is the developer's machine (decision 7). **Partly superseded (2026-11-12)** by
+  [a daily spend limit kept by a ledger service](0021-a-daily-spend-limit-kept-by-a-ledger-service.md):
+  the "no hosted service" non-goal now allows an optional ledger that never sees the key or the
+  review. **Amended (2026-12-02)** by "Amendment 2026-12-02" below: the floating major tag `@v1` is
+  the default again, and an exact tag or a commit SHA is the opt-in to hold one version.
 
 ## Context
 
@@ -139,7 +135,7 @@ maintainer applies the same rule to this repository's own dependencies (SHA pins
 Dependabot) and extends consumers the same consent. The floating tag stays for installed callers
 and is no longer offered; removing it is a later decision.
 
-## Reopen if
+## Reopen when
 
 - A second maintainer appears: revisit the npm package and release provenance together.
 - A consumer reports that Dependabot pull requests per release are not sustainable for it:

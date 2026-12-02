@@ -559,7 +559,7 @@ export async function runInit(options: InitOptions, io: CommandIo, deps: InitDep
     if (prompter?.fancy) {
       // The same two things, as the closing "Next steps" box with the commands to run.
       prompter.nextAction(
-        "Add one repository secret, ANTHROPIC_API_KEY (a Console key, billed per token) or CLAUDE_CODE_OAUTH_TOKEN (from `claude setup-token`, on your Claude subscription). The workflow already passes both.",
+        "Add one repository secret, ANTHROPIC_API_KEY (a Console key, billed per token) or CLAUDE_CODE_OAUTH_TOKEN (from `claude setup-token`, on your Claude subscription): run one of the two commands below, not both. The workflow already passes both names.",
         ["gh secret set ANTHROPIC_API_KEY", "gh secret set CLAUDE_CODE_OAUTH_TOKEN"],
       );
       const added = settingsWritten ? `${shown} and ${SETTINGS_PATH}` : shown;
