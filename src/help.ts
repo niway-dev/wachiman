@@ -332,6 +332,7 @@ const historyPage: Page = {
   env: [HOME_ENV],
   exit: [
     ["0", "Listed, recorded or forgotten (no history prints one line)"],
+    ["1", "--forget could not clear the usage log; nothing was reported as forgotten and the run files were kept"],
     ["2", "Usage error, including a --verdict id that matches no finding"],
   ],
   examples: ["wachiman history --since 7d", 'wachiman history --verdict 3f9a1c wrong --reason "the guard is two lines above"'],

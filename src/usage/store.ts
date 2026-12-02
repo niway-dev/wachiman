@@ -74,15 +74,6 @@ export function openUsageStore(env: Record<string, string | undefined>, options:
     if (isBusy(error)) state.spillOnly = true;
   };
 
-  // AC14: once per database, on the warning channel (standard error), never on standard output. A failure here costs the notice, not the open.
-  const showNotice = (opened: Database) => {
-    try {
-      if (claimNotice(opened, now())) warnOnce("notice", NOTICE);
-    } catch {
-      return;
-    }
-  };
-
   const busyTimeoutMs = options.busyTimeoutMs ?? BUSY_TIMEOUT_MS;
   const deadline = Date.now() + busyTimeoutMs;
   if (home !== undefined && !state.spillOnly) {
@@ -110,6 +101,7 @@ export function openUsageStore(env: Record<string, string | undefined>, options:
     tidyPending = false;
     const opened = db;
     try {
+      let claimed = false;
       const steps = [
         () => importSpill(opened, home, state, { now: now(), isAlive, deadline }),
         () => markStale(opened, now(), isAlive),
@@ -119,6 +111,14 @@ export function openUsageStore(env: Record<string, string | undefined>, options:
             now(),
             retentionDays(env, (text) => warnOnce("retention", text)),
           ),
+        // A busy answer gives up like any other step; anything else costs the notice, not the open.
+        () => {
+          try {
+            claimed = claimNotice(opened, now());
+          } catch (error) {
+            if (isBusy(error)) throw error;
+          }
+        },
       ];
       for (const step of steps) {
         if (Date.now() >= deadline) break;
@@ -126,7 +126,7 @@ export function openUsageStore(env: Record<string, string | undefined>, options:
         step();
       }
       setBusyTimeout(opened, busyTimeoutMs);
-      showNotice(opened);
+      if (claimed) warnOnce("notice", NOTICE);
     } catch (error) {
       openError = error;
       giveUpOnLock(error);

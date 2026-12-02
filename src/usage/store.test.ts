@@ -598,4 +598,39 @@ describe("the first-run notice (AC14)", () => {
     expect(out.out).toBe("REVIEW OUTPUT\n");
     expect((out as typeof out & { raw: string }).raw).toBe(`${NOTICE}\n`);
   });
+
+  test("a held write lock costs the whole review no more than the busy timeout, and the notice waits for a later open", async () => {
+    const BUSY = 400;
+    const dir = home();
+    const path = join(dir, "usage.sqlite");
+    open(dir, {}, { busyTimeoutMs: BUSY }).store.close();
+    const db = new Database(path);
+    db.run("delete from meta where key = 'notice_shown_at'");
+    db.close();
+    const proc = Bun.spawn(
+      [
+        process.execPath,
+        "-e",
+        'import { Database } from "bun:sqlite"; const db = new Database(process.argv[1]); db.run("begin immediate"); console.log("locked"); await Bun.sleep(30000);',
+        path,
+      ],
+      { stdout: "pipe", stderr: "inherit" },
+    );
+    await proc.stdout.getReader().read();
+    try {
+      const r = repo();
+      const started = performance.now();
+      const { store, all } = open(dir, { WACHIMAN_USAGE_DAYS: "0" }, { busyTimeoutMs: BUSY });
+      const run = store.beginRun(start(r));
+      store.endCall(store.beginCall(run, { operation: "review" }), cost());
+      store.endRun(run, {});
+      store.close();
+      expect(performance.now() - started).toBeLessThan(BUSY * 1.5);
+      expect(all).not.toContain(NOTICE);
+      expect(spillFiles(dir)).toHaveLength(1);
+    } finally {
+      proc.kill();
+      await proc.exited;
+    }
+  });
 });
