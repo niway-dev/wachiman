@@ -651,6 +651,30 @@ Limits: one run, eight defects.
 Data: `/tmp/pr-checks/f4prio-r1`, `/tmp/f4prio-score` (packages, verdicts.tsv, precision.tsv),
 key kept apart in `/tmp/f4prio-key`.
 
+**Two more runs of each (2026-12-02).** One run could not separate the prompt from run-to-run
+noise, so both arms ran twice more, sequentially, on the same commits. A fresh Sonnet scorer judged
+the four new runs together blind (run labels shuffled per pull request, key kept apart); run 1 of
+each arm keeps its earlier verdicts, from a different scorer instance.
+
+| Arm | Caught, runs 1/2/3 | Mean | Partial | Real important / minor / false / unclear (3 runs) | Cost, mean | Time, mean | Output tokens, mean |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Patrol | 2 / 3 / 2 | 2.3 | 1 / 2 / 2 | 8 / 20 / 1 / 1 | $1.53 | 437 s | 57,799 |
+| Priority patrol | 2 / 3 / 3 | 2.7 | 2 / 2 / 0 | 8 / 30 / 0 / 1 | $1.59 | 473 s | 63,247 |
+
+- Catches: 8 of 24 against 7 of 24, inside the spread of either arm (patrol's own runs go from 2
+  to 3). The one steady difference is 9309-r1-i02 (the chip not restored after a caret move):
+  priority patrol caught it in runs 2 and 3, patrol only partly in all three. Patrol's run 2 caught
+  9265-r1-i02, which no priority run did.
+- Important findings did not move (8 and 8). Minor findings went up by half (20 to 30): the order
+  made the call report more, not less, of what it was told to leave for last.
+- Cost +4%, time +8%, output tokens +9%, all in the direction of the extra minor findings.
+
+Verdict after three runs: nothing improves without something else getting worse. The catch gain
+is within noise, and noise, cost and time go up. Not worth putting into patrol.
+
+Data: `/tmp/pr-checks/f4kite-r2`, `-r3`, `f4prio-r2`, `-r3`, `/tmp/f4prio-score2` (packages,
+verdicts.tsv, precision-a.tsv, precision-b.tsv), key in `/tmp/f4prio-key/key2.json`.
+
 ### Release plan (owner, 2026-12-02)
 
 - **Next release:** review modes only (`mode: detective`, `/wachiman detective`), as in the
