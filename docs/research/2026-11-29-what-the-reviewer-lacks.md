@@ -444,6 +444,11 @@ Whether CodeRabbit also reported the 10 was not checked.
 
 ### Names of the arms (2026-11-30)
 
+**Superseded on 2026-12-02.** Police names replace these code names everywhere: patrol (Kite),
+detective (Kurapika), squad (Morel), K9 unit (lens or hunter). See the
+[review modes spec](../specs/2026-12-02-review-modes-design.md#the-names). The table below is kept
+so older entries can be read.
+
 The owner named the methods after Hunter x Hunter characters, from a lone hunter to a legion, so
 they can be told apart in conversation. They are internal code names, never product names. Model and
 effort keep their real names (for example "Kurapika, Sonnet 5.5 high"), because the engine is meant

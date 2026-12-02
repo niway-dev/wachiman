@@ -57,11 +57,11 @@ Settled by the owner on 2026-12-02:
 
 ## The names
 
-The product is a watchman, so the modes and their parts take police names. The anime code names
-used during research (Kite, Kurapika, Morel) stay in research notes and never reach the product,
-the documentation or the comment footer.
+The product is a watchman, so the modes and their parts take police names. From 2026-12-02 these
+are the only names, in conversation, specs, research notes and the product. The anime code names
+used before (Kite, Kurapika, Morel) appear only in the last column, so older notes stay readable.
 
-| Product name | What it is | Research name | Status |
+| Name | What it is | Former code name (older notes only) | Status |
 | --- | --- | --- | --- |
 | **patrol** | The default mode: one review call per batch, cost-effective | Kite | Released |
 | **detective** | The incisive mode: patrol plus the K9 units, about 4× the cost | Kurapika | This spec |
