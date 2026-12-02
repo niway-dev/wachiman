@@ -394,7 +394,6 @@ function repoStep(opts: UpgradeOptions, target: string, io: Io, deps: UpgradeDep
   return warnUnreadable() || (failed.length > 0 ? 1 : 0);
 }
 
-/** What to say about a caller on a major tag: that it follows, or, when a newer major exists, that it needs an edit by hand. */
 function majorLine(file: string, ref: string, target: string): { text: string; followed: boolean } {
   const major = parseMajor(ref)!;
   const newer = parseTag(target)?.[0] ?? 0;

@@ -149,7 +149,7 @@ new `src/` and add the `threads` job from `templates/caller-workflow.yml`.
 
 ### Estimates above the run budget are skipped (room gate)
 
-Applies to the first release after this page's current pin. A review whose estimate is above the room the
+Applies from v1.22.0. A review whose estimate is above the room the
 run has (`budget_usd` less the reserves, the ceiling left and the ledger grant, see
 [costs.md](costs.md#the-room-gate)) is no longer reviewed in part. It is skipped with one priced comment,
 and nothing is spent. With the defaults, an estimate between $3 and $6 used to get a partial review and
@@ -162,8 +162,10 @@ is now skipped until you approve a budget.
 
 ## Dependabot for the caller file
 
-Dependabot is optional, and it is off until you add a configuration file. Releases do not arrive in
-your repository on their own. With the file below, Dependabot opens a pull request when a newer ref
+Dependabot is optional, and it is off until you add a configuration file. It matters for callers
+pinned to an exact tag or a SHA, because those releases do not arrive on their own. A `@v1` caller
+already receives every stable 1.x release; for it, Dependabot only opens a pull request when a new
+major such as v2 exists. With the file below, Dependabot opens a pull request when a newer ref
 exists:
 
 ```yaml

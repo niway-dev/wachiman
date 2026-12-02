@@ -15,9 +15,9 @@ the one install procedure for agents. The command reference (configure, diagnose
 
 If the code does something that page does not list, stop and tell the person. Do not install.
 
-**If the person arrived from the website prompt**, that prompt already resolved the release, audited
-the code and got a yes. The verdict gate and step 2 are satisfied: use the tag and version it
-gave you, and do not repeat the audit or ask for the yes again. Start at step 1.
+**Skipping the second verdict.** Skip it only if, earlier in this same conversation, you already
+gave the person a verdict on this same release's code and they said yes to it. Then use that tag and
+version, and start at step 1. Otherwise the gate applies.
 
 Every **Ask** below is a stop. Say what you are about to do, wait for the answer, and do not infer a
 yes from an earlier one.
