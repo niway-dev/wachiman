@@ -122,10 +122,7 @@ export function importHistory(
           continue;
         }
         io.beforeApply?.();
-        try {
-          applyLine(db, line, generation);
-        } catch (error) {
-          if (!(error instanceof ForgetHappened)) throw error;
+        if (!applied(db, line, generation)) {
           result.interrupted = true;
           return result;
         }
@@ -135,6 +132,17 @@ export function importHistory(
     return result;
   } finally {
     db.close();
+  }
+}
+
+/** False when a forget ran since `generation` was read. */
+function applied(db: Database, line: SpillLine, generation: number): boolean {
+  try {
+    applyLine(db, line, generation);
+    return true;
+  } catch (error) {
+    if (error instanceof ForgetHappened) return false;
+    throw error;
   }
 }
 
