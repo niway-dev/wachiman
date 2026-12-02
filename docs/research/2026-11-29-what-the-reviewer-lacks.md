@@ -533,6 +533,21 @@ question that would find both: "before each delete or completion, is it proven t
 thing is safe, the same way on every path?" A candidate fourth lens, to be tested only on pull
 requests other than 9194, so as not to fit the answer.
 
+**Pullfrog on the same four (2026-12-02).** The same four diffs were replayed as pull requests in a
+private repository (each diff checked byte-identical) and reviewed by Pullfrog v0.1.161 with its
+default settings, which resolved to Opus 5.5. Cost is the figure Pullfrog prints in each run's log.
+The same Sonnet scorer judged it.
+
+| Arm | Model | Important caught (of 8) | Partial | Cost (4 PRs) | 9194 | 9298 | 9309 | 9265 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Kite | Sonnet 5.5 | 2 | 1 | $1.47 | $0.66 | $0.34 | $0.29 | $0.18 |
+| Kurapika | Sonnet 5.5 | 5 | 1 | $5.78 | $2.64 | $0.96 | $1.30 | $0.88 |
+| Pullfrog | Opus 5.5 | 2 | 2 | $6.25 | $3.62 | $0.91 | $1.16 | $0.57 |
+
+Pullfrog reported 11 issues: 3 real and important, 6 real and minor, none false, 2 unclear. It also
+missed both 9194 defects, and spent most there (64 turns). Kurapika caught more for less on this
+sample. Limits as above: one run each, eight defects, and the arms differ in model.
+
 Data: `/tmp/fresh4` (events, defects, severity), `/tmp/pr-checks/f4kite-r1`, `f4kura-r1`,
 `/tmp/f4score` (packages, verdicts) and the key kept apart; to be copied to the benchmarks repository.
 
