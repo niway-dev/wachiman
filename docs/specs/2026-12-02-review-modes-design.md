@@ -5,8 +5,8 @@
 Wachiman is a bug hunter. Today it runs one way: a single review call per batch, tuned to be cheap.
 This spec adds a second way, the **detective** mode, that a repository turns on when it wants more
 serious bugs found and accepts paying about four times more for it. The current behavior becomes
-the **patrol** mode and stays the default. A repository that changes nothing reviews exactly as
-before.
+the **patrol** mode and stays the default. A repository that changes nothing reviews as before,
+except that a push no longer cancels a running review (see Budgets and gate).
 
 Measured on four fresh agent-orchestrator pull requests with eight important defects, one run per
 arm, Sonnet 5.5 on both (see the
@@ -225,7 +225,8 @@ next to the cost it already shows; a patrol review's footer is unchanged. Findin
 (`provider.mode` and `provider.k9Units` in the v2 result). Showing the mode in the dashboard and the
 spend ledger, to see what detective costs over time, is follow-up work.
 
-**Compatibility.** A repository that sets nothing runs patrol, which is today's engine. Turning
+**Compatibility.** A repository that sets nothing runs patrol, which is today's engine; the one
+change it sees is that a push no longer cancels a running review. Turning
 detective off is deleting one line. ADR 0064 asks for an off-state test (no `mode` set: exactly one
 model call per batch, no K9 prompt built) and a changelog line. Whether Wachiman's own repository
 turns detective on first is left to the owner; this change does not.
@@ -234,8 +235,8 @@ turns detective on first is left to the owner; this change does not.
 
 This sketch was implemented by the change that added review modes.
 
-- `src/lenses.ts` holds the K9 units and their prompt. The K9 list is fixed per mode instead of read
-  from `WACHIMAN_LENSES`.
+- `src/lenses.ts` holds the K9 units and their prompt. The mode fixes the K9 list; `WACHIMAN_LENSES`
+  still replaces it, as an undocumented experiment override.
 - Config: add `mode` to the `.wachiman.yml` reader (base commit), the `mode` input to
   `review.yml` and `review-platform.yml`, `--mode` to the CLI and to the `/wachiman review`
   command parser, and the `/wachiman detective` subcommand.

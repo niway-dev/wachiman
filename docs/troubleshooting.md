@@ -20,10 +20,10 @@ spent on calls that finished before it.
    | Status | Meaning |
    | --- | --- |
    | Skipped | The job's `if:` was false. Nothing ran. See [No run, or a skipped job](#no-run-or-a-skipped-job). |
-   | Green, but the later steps are skipped | The branch matched `skip_branch_prefixes`. See the same section. |
+   | Green, but the later steps are skipped | The branch matched `skip_branch_prefixes`, or a newer push arrived during the push wait: the log says "A newer push (…) arrived during the wait", and the queued run reviews the newest head. See the same section. |
    | Red | A step failed. Open it and match its last line against the sections below. |
    | Green, but nothing on the pull request | The engine decided there was nothing to do, or the comment was not a command. See [My command did nothing](#my-command-did-nothing). |
-   | Cancelled | A newer on-demand run replaced it, or it hit the 30-minute limit. See [Cancelled and timed-out runs](#cancelled-and-timed-out-runs). |
+   | Cancelled | A newer run of the same kind replaced it before it started (GitHub keeps one pending run per pull request), a newer on-demand run replaced it, or it hit the 30-minute limit. See [Cancelled and timed-out runs](#cancelled-and-timed-out-runs). |
 
 3. **Find the engine version.** The step "Record the engine version" writes
    `Engine niway-dev/wachiman@<sha>, run from engine/ ...` into the job summary. That is the exact

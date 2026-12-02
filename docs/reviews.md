@@ -305,8 +305,9 @@ With `synchronize` in the caller's `pull_request` types (both templates have it)
 `review_on_push` left at `true`, every push to an open pull request starts the automatic review
 job. It is the same incremental review as `/wachiman review`, so it covers only what is new since the
 last complete review ([ADR 0011](adr/0011-review-every-push-incrementally.md)). It still skips
-drafts, forks, Dependabot and the skipped branch prefixes. A running review is not cancelled by a newer push, because its calls are already paid. GitHub
-keeps one pending run, which reviews what changed since the last reviewed commit.
+drafts, forks, Dependabot and the skipped branch prefixes. A running review is not cancelled by a newer push: cancelling it would throw away the calls
+already paid. It finishes its review of the older commit, which can still spend its remaining
+batches; GitHub keeps one pending run, which then reviews only what changed after it.
 
 For `synchronize` only, the
 first step of the job sleeps `push_debounce_seconds` (default 180, `0` disables) before any model
