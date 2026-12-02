@@ -112,3 +112,42 @@ the packages never decide whether color is allowed.
 **Reopen if** a listed package has a vulnerability or a malicious release (remove or pin past it),
 if its license stops fitting the FSL terms of [ADR 0013](0013-license-fsl-1-1-alv2.md), or if the
 terminal screens are no longer worth carrying a dependency tree.
+
+## Amendment 2026-12-02: a build step for the usage store, and Reylo
+
+**Status:** proposed; takes effect with the release that ships stage 1 of the usage log ([design](../specs/2026-12-02-local-usage-log-design.md)); unit 1 builds it. The owner asked for Reylo by name in the design conversation of 2026-12-02 and chose to build it
+ahead of time rather than load it at run time.
+
+The [always-on usage log](0066-the-usage-log-is-always-on-and-stays-on-the-machine.md) keeps its queries
+in `.sql` files loaded through Reylo. Two parts of this ADR change, for the store module only, and with them decision 1 of
+[ADR 0028](0028-the-npm-package-installs-bun-itself-behind-a-node-launcher-and-no-windows-executable.md)
+("no bundle, no build step"), which now reads "no build step besides the store module's":
+
+1. **One build step.** The store module (`src/usage/`) and its `.sql` files are built ahead of time into
+   one plain JavaScript module, which the package publishes. The default is to commit it as a generated
+   file under `src/usage/generated/`, with a CI step that rebuilds it and fails on any difference; if the
+   build is not byte-reproducible, the release workflow builds it instead. Unit 1 records which in this
+   amendment before merging. Everything else still runs from
+   `src/` as it is. Reylo's runtime preload is never used: it reads `DATABASE_URL` from the user's shell
+   and tries to open that database.
+2. **Reylo's runner ships inside the built module.** It is code that runs beside the signed-in session
+   on a laptop, so it is listed below. A test checks the built module on every build: it imports no
+   package, only `bun:sqlite` and Node built-ins (`node:*`), and it contains no read of the environment;
+   the store receives `WACHIMAN_HOME` and its settings from the caller, as `wachimanHome(env)` does. The engine and the providers never load
+   it; only the laptop entry points do, by dynamic import, so GitHub Actions never runs it.
+
+Checked in a lab on 2026-12-02 (`reylo@0.9.0`, Bun 1.4.5, Reylo's own Bun example): one built file of
+125 kB, importing only `bun:sqlite`, ran alone with no `node_modules`, the same with `DATABASE_URL`
+unset and set to an unrelated database.
+
+| Package | Version | Why | Where it may be imported |
+| --- | --- | --- | --- |
+| `reylo` | 0.9.0 | Typed `.sql` queries and migrations for the usage log; the owner's choice. MIT, compatible with the FSL terms of [ADR 0013](0013-license-fsl-1-1-alv2.md); its licence text ships beside the built module | `src/usage/` and the build script that runs its plugin, as a development dependency; its runner reaches users only inside the built store module |
+| `bun` | 1.4.5 (was 1.3.4) | The runtime, moved to the newest version ([ADR 0061 amendment](0061-bun-is-the-development-toolchain-with-a-ratchet-for-what-already-exists.md)) | Unchanged: nowhere |
+
+The TypeScript version Reylo needs to type-check `.sql` imports (7.1, a beta on this date) is a
+development tool; unit 1 adds its exact version as a row here before merging, or records why it was not
+needed.
+
+**Reopen if** the built module ever imports anything besides `bun:sqlite`, reads the environment, or
+needs Reylo installed to run; or Reylo stops being maintained.

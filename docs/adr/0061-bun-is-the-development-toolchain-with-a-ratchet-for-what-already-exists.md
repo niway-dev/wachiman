@@ -4,7 +4,7 @@
   [ADR 0002](0002-typescript-on-bun-zero-dependencies.md) (TypeScript on Bun): the runtime
   dependencies stay as they are, and the one new package is a development dependency. Leaves
   [ADR 0028](0028-the-npm-package-installs-bun-itself-behind-a-node-launcher-and-no-windows-executable.md)
-  (the Bun that consumers receive) untouched. Makes room for
+  (the Bun that consumers receive) untouched; the proposed amendment of 2026-12-02 below changes that. Makes room for
   [ADR 0053](0053-local-reviews-run-the-repository-formatters-and-linters-it-already-installed.md),
   which has local reviews run the formatter and linter a repository already has.
 - **Date:** 2026-11-21
@@ -123,7 +123,8 @@ Two facts shape the decision:
 
 ## Non-goals
 
-- Changing the Bun consumers receive, the Bun the launcher uses, or the Bun the test shards use.
+- Changing the Bun consumers receive, the Bun the launcher uses, or the Bun the test shards use. (The
+  proposed amendment of 2026-12-02 lifts this.)
 - Formatting Markdown, or the files a test compares byte for byte.
 - Custom lint rules. The toolchain makes them possible (ESLint plugin API); a rule is added when a
   pattern we do not want has recurred.
@@ -139,3 +140,20 @@ Two facts shape the decision:
 - The Bun consumers receive moves to 1.4 or later: the test shards and the development tools can
   then share one Bun, and `bunx` indirection can go.
 - `bun fmt` and Prettier diverge on a file in a way that matters to a contributor's editor.
+
+## Amendment 2026-12-02: consumers move to the newest Bun
+
+**Status:** proposed; takes effect with the release that ships stage 1 of the usage log ([design](../specs/2026-12-02-local-usage-log-design.md)); unit 1 builds it, only if the whole test suite passes on
+the new version.
+
+The owner asked to use the newest Bun ("no reason not to"). Decision 3 is reversed: the `bun_version` default of the reusable workflows consumers call
+(`review.yml`, `review-platform.yml`, `wachiman-platform.yml`) and of `templates/caller-workflow.yml`, the `bun`
+dependency of the npm package ([ADR 0028](0028-the-npm-package-installs-bun-itself-behind-a-node-launcher-and-no-windows-executable.md)),
+the Bun the CI test shards install, and `@types/bun` move to 1.4.5, the version `fmt` and `check`
+already use. The "Reopen when" item about consumers moving to 1.4 is therefore met for `fmt` and
+`check`: the shards and those two tools share one Bun, and their `bunx` indirection can go in a later change. `lint`
+keeps its canary pin until a stable Bun ships `bun lint`, as the first "Reopen when" item says. The lab that checked the usage store build ran on
+1.4.5; the engine's suite has not run on it yet, and unit 1 does that first. Decision 3 also rested
+on a check made on 1.3.4: the `[fmt]` and `[lint]` sections of the shipped `bunfig.toml` are ignored
+when the engine runs. Unit 1 repeats it on 1.4.5, and repeats the `-c=<path>` check the workflows rely
+on; if either fails, this amendment waits.
