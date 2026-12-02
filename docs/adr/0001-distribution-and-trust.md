@@ -17,8 +17,10 @@
   review core sits behind source and sink ports, and a local mode runs on the developer's
   signed-in `claude` with no API key and no GitHub request, so its trust boundary is the
   developer's own machine and account.
-- **Date:** 2026-10-25. **Amended 2026-10-26:** decision 3 now recommends an exact release tag;
-  the floating major tag is kept but no longer recommended. See "Amendment" below.
+- **Date:** 2026-10-25. **Amended 2026-10-26:** decision 3 recommended an exact release tag and
+  stopped recommending the floating major tag. **Changed again 2026-12-02:** the floating major tag
+  `@v1` is the default again, and an exact tag or a commit SHA is the opt-in to hold one version. See
+  "Amendment 2026-12-02" at the end.
 
 ## Context
 
@@ -44,7 +46,9 @@ on it being one.
    cannot meet. A reusable workflow gives a job boundary and one place where the engine is
    checked out.
 3. **Distribution is by Git ref: exact release tags, updated by pull request.** *(Amended
-   2026-10-26; the original text recommended the floating `v1` tag.)* A consumer pins an exact
+   2026-10-26; the original text recommended the floating `v1` tag. Changed again 2026-12-02: the
+   floating tag is the default once more, and an exact tag is the opt-in; see the last amendment,
+   which replaces the recommendation below.)* A consumer pins an exact
    release tag such as `v1.0.0`, which the `v*` ruleset forbids moving, and receives each release
    as a Dependabot pull request that it reads before merging. A broken or compromised release is
    undone by the consumer editing the tag back, without waiting for the maintainer. The floating
@@ -86,7 +90,8 @@ on it being one.
   offer it.
 - **Recommend the floating major tag** (the original decision 3). Every consumer would run each
   new release with its key before seeing it, and one leaked maintainer token would move the tag
-  for all of them at once. Rejected in the 2026-10-26 amendment; see below.
+  for all of them at once. Rejected in the 2026-10-26 amendment, and chosen again in the 2026-12-02
+  amendment; see below.
 - **One version for engine and policy.** A bug fix in the engine would silently change what
   reviews ask for.
 - **A policy fetched from a URL at run time.** A moving, unreviewed input to a job that holds the
@@ -153,3 +158,48 @@ License (FSL-1.1-ALv2), which allows every use except a competing commercial pro
 The reasons, the rejected alternatives and the condition that reopens it are in
 [ADR 0013](0013-license-fsl-1-1-alv2.md). Nothing else in this decision changes: the trust model,
 the tag policy and the non-goals stand.
+
+## Amendment 2026-12-02: the floating major tag is the default again
+
+Context. The 2026-10-26 amendment made an exact release tag the recommended pin. Its own reopen
+condition said to consider offering the floating tag again as an explicit option. The maintainer
+then moved Wachiman's own review to `@v1` in
+[PR #283](https://github.com/niway-dev/wachiman/pull/283), so that each stable 1.x release,
+security fixes included, reaches the repository without a pull request per release. After that, the
+install guide, `wachiman init` and the caller template still told everyone else to pin an exact tag,
+so installs drifted from the maintainer's own callers and missed fixes.
+
+Decision. A caller follows the floating major tag `@v1` by default. `wachiman init` writes the major
+tag of the CLI's version, and the caller template and the docs say the same. Pinning an exact tag
+(`@v1.22.2`) or a full commit SHA is the opt-in for someone who wants to hold one version. This
+replaces the recommendation in decision 3; the rest of decision 3 stands. The tag move, the `v*`
+ruleset and the admin bypass are unchanged, and
+[issue #8](https://github.com/niway-dev/wachiman/issues/8) keeps tracking the floating-tag risk.
+
+Consequences.
+
+- A new release runs with the consumer's credentials before the consumer has read it. The
+  consumer accepts that once, by following `@v1`.
+- One leaked maintainer token, or one admin using the bypass, can move `v1` and change the code
+  every `@v1` consumer runs with its key. The risk named in the 2026-10-26 amendment is accepted
+  again for callers that follow `@v1`. A consumer who pins an exact tag or a SHA keeps the
+  protection of the ruleset.
+- A breaking change ships as `v2`. A `@v1` consumer adopts it by editing the caller; `wachiman
+  upgrade` does not cross a major version for it.
+- The release tag ruleset and the admin bypass that moves `v1` stay as the release process
+  describes them ([releasing.md](../releasing.md)).
+- `wachiman upgrade` and `wachiman doctor` treat a caller on `@v1` as current, not as a pin to fix.
+
+Alternatives rejected.
+
+- **Keep exact tags as the default.** Installs would keep drifting from the maintainer's own
+  callers, and a security fix would wait for each consumer's pull request.
+- **A flag or a prompt that asks every installer to choose.** It adds friction to the install, and
+  most installers cannot judge the trade-off at that point. The default is stated in the caller file
+  instead, with the way to hold a version.
+
+Reopen if.
+
+- A release that reached `v1` breaks or misuses consumers (a regression that ships to every
+  `@v1` caller, or a release that exceeded its permissions): make an exact tag the default again.
+- A consumer's credentials are exposed through a moved or compromised `v1` tag.
