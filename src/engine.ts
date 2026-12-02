@@ -3852,6 +3852,7 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
   // Any call, a retry included, that ended on a turn or time limit or on its budget: a batch that
   // still gave usable output is not a finished review, so PR Confidence cannot grade it.
   let anyLimit = false;
+  let k9Dropped = 0;
   // The first call the provider refused because the reviewer's account cannot make it (no credit,
   // bad key, rate limit that outlasted its retry): every later call would fail the same way.
   let rejection: { kind: Exclude<ProviderErrorClass, "other">; text: string } | undefined;
@@ -3881,6 +3882,8 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
     budgetError: boolean;
     stopped?: "turns" | "timeout";
     anyLimit: boolean;
+    /** K9 calls of this batch that ended dropped (failed, no output, or cut at the cap). */
+    k9Dropped: number;
     /** What the provider refused or failed with, to be reported in batch order, not in finish order. */
     rejections: NonNullable<BatchResult["rejection"]>[];
   }
@@ -3934,6 +3937,7 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
       usage: NO_USAGE,
       budgetError: false,
       anyLimit: false,
+      k9Dropped: 0,
       rejections: [],
     };
     core.log(
@@ -3959,6 +3963,7 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
     if (first.budget) out.budgetError = true;
     if (first.stopped) out.stopped = first.stopped;
     if (first.budget || first.stopped) out.anyLimit = true;
+    out.k9Dropped = first.k9.dropped.size;
     let status = first.output
       ? "reviewed"
       : first.budget
@@ -4040,6 +4045,7 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
       usage: NO_USAGE,
       budgetError: false,
       anyLimit: false,
+      k9Dropped: 0,
       rejections: [],
     });
     const granted = await acquire(i, true);
@@ -4094,6 +4100,7 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
     if (outcome.notRun.length > 0 && otherError === undefined) notRunBudget = true;
     if (outcome.stopped) limitError = outcome.stopped;
     if (outcome.anyLimit) anyLimit = true;
+    k9Dropped += outcome.k9Dropped;
   }
   if (notRunBudget && limitError === undefined) budgetError = true;
 
@@ -4277,6 +4284,7 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
       profile: options.profile,
       mode,
       ...(k9Units.length > 0 ? { k9Units: k9Units.map((u) => u.id) } : {}),
+      ...(k9Dropped > 0 ? { k9Dropped } : {}),
     },
     coverage: {
       expected,
@@ -4740,7 +4748,7 @@ export function githubReview(
     operation: github.since ? "re-review" : "review",
     batches: result.batches,
     modelLabel: result.provider.label,
-    modeNote: modeNote(result.provider.mode ?? "patrol", result.provider.k9Units?.length ?? 0),
+    modeNote: modeNote(result.provider.mode ?? "patrol", result.provider.k9Units?.length ?? 0, result.provider.k9Dropped ?? 0),
     effort: result.provider.effort,
     automatic: github.automatic,
     receiptLine: github.receiptLine,
@@ -6204,7 +6212,7 @@ async function reviewBatch(
 }
 
 /** The findings of the K9 units that answered, and the ids of the units a rate-limit retry must not run again. */
-type K9Settled = { findings: Finding[]; settled: Set<string> };
+type K9Settled = { findings: Finding[]; settled: Set<string>; dropped: Set<string> };
 
 /**
  * What a batch's K9 units gave: the findings of the units that answered, and the cost of all of them
@@ -6224,13 +6232,17 @@ function settleK9Calls(
   const total = {
     findings: [...(carried?.findings ?? [])],
     settled: new Set(carried?.settled),
+    // Units whose last call this batch ended dropped; a retry that answers removes the unit again.
+    dropped: new Set(carried?.dropped),
     costUsd: 0,
     turns: 0,
     usage: NO_USAGE as TokenUsage,
   };
   const own = new Set(files.map((f) => f.filename));
   for (const { unit, r } of calls) {
+    total.dropped.delete(unit.id);
     if (!r.ok) {
+      total.dropped.add(unit.id);
       total.costUsd += r.costUsd;
       deps.warn(`K9 unit ${unit.id} failed and is dropped: ${r.error}`);
       continue;
@@ -6241,6 +6253,7 @@ function settleK9Calls(
     const raw = !r.value.isError ? (r.value.structuredOutput as ReviewOutput | undefined) : undefined;
     if (raw || r.value.terminalReason === "budget") total.settled.add(unit.id);
     if (!raw || r.value.terminalReason === "budget") {
+      total.dropped.add(unit.id);
       deps.warn(`K9 unit ${unit.id} returned no usable output (${r.value.terminalReason}) and is dropped.`);
       continue;
     }

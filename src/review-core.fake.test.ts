@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { UsageError, loadConfig } from "./config";
 import { armFor } from "./priority";
+import { providerLine } from "./sinks/common";
 import { evaluate, type LoopFinding } from "./loop/stop-rule";
 import {
   reviewChange,
@@ -590,6 +591,30 @@ describe("review modes", () => {
     expect(result.execution.costUsdEstimate).toBeCloseTo(0.2 + 0.75 + 0.05 + 0.1, 5);
   });
 
+  test("a dropped K9 call is counted in the result and named in the footer; a clean run names none", async () => {
+    let first = true;
+    const dropOne = byKind(
+      reviewAnswer,
+      (r) => {
+        if (first && r.prompt.includes("between two steps")) {
+          first = false;
+          throw new Error("the K9 call crashed");
+        }
+        return { costUsd: 0.1, structuredOutput: out({ files_reviewed: ["src/a.ts"], findings: [] }) };
+      },
+      4,
+    );
+    const dropped = await reviewChange(branchInput(), detective(), coreDeps(dropOne).deps);
+    expect(dropped.provider.k9Units).toEqual(["between", "outside", "twice"]);
+    expect(dropped.provider.k9Dropped).toBe(1);
+    expect(providerLine(dropped)).toContain("Mode: detective (patrol + 3 K9 units, 1 K9 call dropped)");
+
+    const clean = byKind(reviewAnswer, () => ({ costUsd: 0.1, structuredOutput: out({ files_reviewed: ["src/a.ts"], findings: [] }) }), 4);
+    const whole = await reviewChange(branchInput(), detective(), coreDeps(clean).deps);
+    expect(whole.provider.k9Dropped).toBeUndefined();
+    expect(providerLine(whole)).toContain("Mode: detective (patrol + 3 K9 units) ");
+  });
+
   test("a failing review call still pays for the K9 units and the batch is retried by the review call alone", async () => {
     const provider = byKind(
       () => {
@@ -661,6 +686,8 @@ describe("review modes", () => {
       expect(result.findings.map((f) => f.title)).toContain("k9 between found this");
       expect(result.findings.map((f) => f.title)).toContain("k9 outside found this");
       expect(result.findings.map((f) => f.title)).toContain("k9 twice found this");
+      // The unit was re-run and answered, so nothing is dropped.
+      expect(result.provider.k9Dropped).toBeUndefined();
       // No call, first or retried, is capped above the batch budget.
       expect(Math.max(...provider.requests.map((r) => r.maxBudgetUsd))).toBeLessThanOrEqual(0.75);
     });

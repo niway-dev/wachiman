@@ -179,7 +179,7 @@ export interface SettingsFrom {
 export function providerLine(result: ReviewResult, from: SettingsFrom = {}) {
   const verified = result.verification ? verificationSegment(result.verification) : undefined;
   const file = " (from .wachiman.yml)";
-  const note = modeNote(result.provider.mode ?? "patrol", result.provider.k9Units?.length ?? 0);
+  const note = modeNote(result.provider.mode ?? "patrol", result.provider.k9Units?.length ?? 0, result.provider.k9Dropped ?? 0);
   const mode = note ? ` · Mode: ${note}${from.mode ? file : ""}` : "";
   return `${result.provider.label}${from.model ? file : ""} · effort ${result.provider.effort}${from.effort ? file : ""}${mode} · profile ${result.provider.profile} · Wachiman ${result.engine.version}${verified ? ` · ${verified}` : ""}`;
 }

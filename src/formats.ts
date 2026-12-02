@@ -293,6 +293,8 @@ export interface ProviderV2 {
   mode?: ReviewMode;
   /** The ids of the K9 units each batch ran beside its review call; absent when none ran. Only `/2` has it. */
   k9Units?: string[];
+  /** How many K9 calls were dropped over the run (failed, no output, or cut at the cap); absent when none. Only `/2` has it. */
+  k9Dropped?: number;
   /** A label, a kind and the rung that chose it: no directory, executable, account e-mail or URL. */
   account?: { name: string; kind: "default" | "managed" | "external"; rung: ResultRung };
 }
@@ -400,7 +402,7 @@ export function toResultV1(result: ReviewResultV2): ReviewResultV1 {
   }
   // /1 has no place for the siblings or the private-context label, and dropping the label would hide it.
   if (result.siblings?.length || result.workspaceContractsApplied?.length) throw new UsageError(NO_V1_DISTRIBUTED);
-  const { account: _account, mode: _mode, k9Units: _k9Units, ...provider } = result.provider;
+  const { account: _account, mode: _mode, k9Units: _k9Units, k9Dropped: _k9Dropped, ...provider } = result.provider;
   const {
     siblings: _siblings,
     workspaceContractsApplied: _applied,

@@ -64,6 +64,11 @@
             "type": "string"
           }
         },
+        "k9Dropped": {
+          "description": "How many K9 calls were dropped over the run (failed, returned no output, or hit their cap). Absent when none.",
+          "type": "integer",
+          "minimum": 1
+        },
         "account": {
           "description": "Which account ran the review: a label, a kind and the rung that chose it. Never a directory, an executable path, an e-mail or a URL.",
           "type": "object",

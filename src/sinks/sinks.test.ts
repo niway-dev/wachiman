@@ -159,6 +159,8 @@ describe("renderMarkdown", () => {
     expect(renderMarkdown(detective, { settingsFrom: { mode: true } })).toContain(
       "· Mode: detective (patrol + 3 K9 units) (from .wachiman.yml) · profile",
     );
+    const lossy = { ...detective, provider: { ...detective.provider, k9Dropped: 2 } };
+    expect(renderMarkdown(lossy, {})).toContain("Mode: detective (patrol + 3 K9 units, 2 K9 calls dropped)");
     expect(renderMarkdown(r, { settingsFrom: { mode: true } })).not.toContain("Mode:");
     expect(renderMarkdown(r, {})).not.toContain("from .wachiman.yml");
     expect(renderJson(r, 1)).not.toContain("from .wachiman.yml");
