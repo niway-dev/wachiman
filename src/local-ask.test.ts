@@ -425,7 +425,9 @@ describe("the usage log of wachiman ask", () => {
     expect(db.query("SELECT command, state, target_kind, credential FROM runs").all()).toEqual([
       { command: "ask", state: "complete", target_kind: "branch", credential: "subscription" },
     ]);
-    expect(db.query("SELECT operation, label, state FROM calls").all()).toEqual([{ operation: "on-demand", label: "question", state: "complete" }]);
+    expect(db.query("SELECT operation, label, state FROM calls").all()).toEqual([
+      { operation: "on-demand", label: "question", state: "complete" },
+    ]);
     db.close();
     expect(readdirSync(join(r.home, ".wachiman")).filter((n) => !n.startsWith("usage.sqlite"))).toEqual([]);
   }, 30_000);

@@ -108,9 +108,8 @@ Progress (a root `TASKS.md` is not an allowed top-level path, so it is kept here
 - Done: `runLocal` and `runLoop` record (tests in `src/local.test.ts`, `src/loop/loop.test.ts`).
 - Done: `runAsk` records `ask` (`src/local-ask.test.ts`).
 - Done: the Actions guard cases in `test/dependencies.test.ts`.
-- Left: the `--format json` byte test (done in `src/local.test.ts`, confirm), the home-touching tests sweep, the full checks.
-  the home-touching tests; the type-check route for the dynamic import.
-- Next: sweep the tests that touch the real home.
+- Done: the `--format json` byte test and the home-touching tests (`src/local.test.ts`, `src/local-ask.test.ts`).
+- Left: nothing in unit 4; units 5 and 6 are separate.
 
 ## Unit 5: import
 

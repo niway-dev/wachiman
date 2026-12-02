@@ -1930,7 +1930,9 @@ describe("the usage log of wachiman local (always on, never on stdout)", () => {
     const home = temp("wachiman-home-");
     expect(local("garbage", [], { HOME: home }).code).not.toBe(0);
     const db = usageDb(home);
-    expect(db.query("SELECT state, stop, unknown_cost_calls FROM runs").all()).toEqual([{ state: "failed", stop: "error", unknown_cost_calls: 2 }]);
+    expect(db.query("SELECT state, stop, unknown_cost_calls FROM runs").all()).toEqual([
+      { state: "failed", stop: "error", unknown_cost_calls: 2 },
+    ]);
     expect(db.query("SELECT state, cost_known, cost_usd FROM calls").all()).toEqual([
       { state: "failed", cost_known: 0, cost_usd: null },
       { state: "failed", cost_known: 0, cost_usd: null },

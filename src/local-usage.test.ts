@@ -151,9 +151,13 @@ describe("openUsageRun", () => {
 
   test("a store that cannot load prints one warning and records nothing", async () => {
     const warnings: string[] = [];
-    const usage = await openUsageRun({}, (line) => warnings.push(line), async () => {
-      throw new Error("no sqlite");
-    });
+    const usage = await openUsageRun(
+      {},
+      (line) => warnings.push(line),
+      async () => {
+        throw new Error("no sqlite");
+      },
+    );
     expect(usage.begin(start())).toBeUndefined();
     usage.end({});
     usage.close();

@@ -34,7 +34,9 @@ export async function openUsageRun(
   try {
     store = (await load()).openUsageStore(env, { warn });
   } catch (error) {
-    warn(`wachiman: the usage log could not be loaded (${error instanceof Error ? error.message : String(error)}). The review is not affected.`);
+    warn(
+      `wachiman: the usage log could not be loaded (${error instanceof Error ? error.message : String(error)}). The review is not affected.`,
+    );
     return NOTHING;
   }
   let runId: string | undefined;
@@ -73,7 +75,13 @@ export function runStartOf(p: {
 }): RunStart {
   const { input, refs } = p;
   const targetKind =
-    input.change.kind === "working-tree" ? "working-tree" : refs?.mode?.kind === "commit" ? "commit" : refs?.mode?.kind === "from" ? "range" : "branch";
+    input.change.kind === "working-tree"
+      ? "working-tree"
+      : refs?.mode?.kind === "commit"
+        ? "commit"
+        : refs?.mode?.kind === "from"
+          ? "range"
+          : "branch";
   return {
     repoDir: p.repoDir,
     configDir: p.repoDir,
@@ -91,7 +99,10 @@ export function runStartOf(p: {
     provider: "claude-code",
     model: p.config.model,
     ...(p.config.effort ? { effort: p.config.effort } : {}),
-    credential: p.provider.auth === "api-key" || p.provider.auth === "oauth-token" || p.provider.auth === "subscription" ? p.provider.auth : "unknown",
+    credential:
+      p.provider.auth === "api-key" || p.provider.auth === "oauth-token" || p.provider.auth === "subscription"
+        ? p.provider.auth
+        : "unknown",
   };
 }
 
