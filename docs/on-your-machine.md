@@ -22,7 +22,7 @@ folder. Its `package.json` declares three runtime dependencies and no `postinsta
 
 | Dependency | Version | What it is for |
 | --- | --- | --- |
-| `bun` | 1.3.4 | The runtime that runs Wachiman's TypeScript (`bin/launcher-args.js` starts it) |
+| `bun` | 1.4.5 | The runtime that runs Wachiman's TypeScript (`bin/launcher-args.js` starts it) |
 | `chalk` | 5.6.2 | Terminal colors |
 | `@clack/prompts` | 1.9.0 | Terminal prompts |
 
@@ -37,8 +37,8 @@ transitive version drift causes a reproducible installation or compatibility pro
 
 **The `bun` dependency runs an install script.** The npm package `bun` has a `postinstall`
 (`node install.js`). It is not code from this repository. According to its `install.js` (read it
-with `npm pack bun@1.3.4`), it first looks for the platform package `@oven/bun-<platform>` that npm installs as an optional dependency. If that
-is missing, it runs `npm install @oven/bun-<platform>@1.3.4` in a temporary folder, and if that fails
+with `npm pack bun@1.4.5`), it first looks for the platform package `@oven/bun-<platform>` that npm installs as an optional dependency. If that
+is missing, it runs `npm install @oven/bun-<platform>@1.4.5` in a temporary folder, and if that fails
 it downloads the same package's tarball from `registry.npmjs.org`. Treat it as install-time tooling
 that contacts the npm registry. With `--ignore-scripts`, npm skips it and Wachiman uses a Bun that
 is already on your `PATH` (`bin/launcher-args.js`, function `findBun`). Wachiman never runs
@@ -101,7 +101,7 @@ or when a URL host in the source is not named in this section. The test scans `s
 | The npm registry, through `npm` or `bun` | `wachiman upgrade` and `wachiman upgrade --check` run `npm view wachiman version wachimanDataCollection --json` (one request: the latest version and the data-collection notices of the releases up to it); with `--to` the same request is made for the release you name, only to read its notices; `upgrade` (not `--check`) then runs `npm install -g wachiman@<version>` or `bun add -g wachiman@<version>` | The package name and version | `src/upgrade/command.ts` |
 | `github.com`, ripgrep's release page (the download can be redirected to GitHub's release-asset hosts, `*.githubusercontent.com`) | `wachiman setup` (also reached from `wachiman init`), and the install step of the Actions workflows (`src/install-ripgrep.ts`), only when no usable ripgrep is found. The archive is checked against a pinned SHA-256 before it is unpacked into `bin` under `WACHIMAN_HOME` (default `~/.wachiman`) | The pinned version and platform in the URL | `src/ripgrep.ts`, `src/install-ripgrep.ts` |
 | `downloads.claude.ai` | Only in the Actions workflow, to install the pinned Claude Code binary, which is checked against a SHA-256 before it is installed | The version and platform in the URL | `src/install-claude-code.sh` (run by `.github/workflows/review.yml`) |
-| `registry.npmjs.org` and the npm registry | At `npm i -g wachiman`, by the `bun` package's install script | Package names and versions | Not in this repository: `bun@1.3.4`'s `install.js`. See above |
+| `registry.npmjs.org` and the npm registry | At `npm i -g wachiman`, by the `bun` package's install script | Package names and versions | Not in this repository: `bun@1.4.5`'s `install.js`. See above |
 | GitHub, for `actions/checkout`, and the host `oven-sh/setup-bun` downloads Bun from | Only in the Actions workflow | Not verified: both are third-party actions pinned by commit SHA | `.github/workflows/review.yml`, `templates/caller-workflow.yml` |
 | The npm registry, through `npm` | Developer scripts only: `scripts/dev-build.sh`, `scripts/verify-package.sh` (not in the npm package) | Package names | `scripts/dev-build.sh`, `scripts/verify-package.sh` |
 | `github.com`, through `git fetch` | Developer and CI benchmark only: `scripts/pipeline-bench/fetch.ts`, run by `.github/workflows/pipeline-bench.yml` (not in the npm package) | `git fetch --depth=2` of one public commit from a corpus repository, with no credentials | `scripts/pipeline-bench/fetch.ts` |

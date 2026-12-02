@@ -228,8 +228,8 @@ describe("the toolchain pins", () => {
     for (const command of ["bun run fmt:check", "bun run lint", "bun run check"]) expect(ci).toContain(command);
   });
 
-  test("the consumer runtime stays on Bun 1.3.4", () => {
-    expect(pkg.dependencies["bun"]).toBe("1.3.4");
+  test("the consumer runtime stays on Bun 1.4.5", () => {
+    expect(pkg.dependencies["bun"]).toBe("1.4.5");
   });
 
   test("the typecheck's inputs are exact pins: bun-types asks for any @types/node, so an unpinned one would move the baseline", () => {

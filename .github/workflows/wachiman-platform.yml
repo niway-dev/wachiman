@@ -174,7 +174,7 @@ on:
       bun_version:
         description: Pinned Bun version
         type: string
-        default: 1.3.4
+        default: 1.4.5
       skip_branch_prefixes:
         description: Comma-separated head branch prefixes whose pull requests are not reviewed
         type: string
@@ -490,7 +490,7 @@ jobs:
           WACHIMAN_TRIGGER: ${{ github.event.action }}
           WACHIMAN_CONFIDENCE: ${{ inputs.pr_confidence }}
         # Bun's working directory is `engine/`, which this repository owns. `--config=<path>`
-        # needs the equals sign: `-c <path>` did not replace the head's config in Bun 1.3.4.
+        # needs the equals sign: `-c <path>` did not replace the head's config in Bun 1.3.4 or 1.4.5.
         working-directory: engine
         run: bun --no-env-file --config=bunfig.toml src/cli.ts review "$PR" --repo-dir "$GITHUB_WORKSPACE/head"
 

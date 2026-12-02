@@ -137,7 +137,7 @@ flags, but the reusable workflow is the preferred install.
 - That the `v*` tag ruleset exists as described and who can bypass it. It is a hosted setting, not
   something the repository's files or tests show.
 - That Bun's `--no-env-file` and `--config=` keep out every runtime file. Only `bunfig.toml`
-  `preload` and `.env` are tested (Bun 1.3.4, `test/bun-isolation.test.ts`); other files Bun can
+  `preload` and `.env` are tested (on the pinned Bun, `test/bun-isolation.test.ts`); other files Bun can
   read from a working directory are avoided by never using the head as one, not by a test.
 - The new workflow layout has not been exercised in a full paid run.
 

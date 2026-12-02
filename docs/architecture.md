@@ -574,7 +574,7 @@ bun --no-env-file --config=bunfig.toml src/cli.ts review "$PR" --repo-dir "$GITH
 If the head were the working directory, a pull request could run code, or point
 `ANTHROPIC_BASE_URL` at another host, inside the process that holds the key. With `engine/` as the
 working directory, `--no-env-file` and `--config=` (the engine's own minimal `bunfig.toml`; write
-it with the equals sign, `-c <path>` did not replace the working directory's config in Bun 1.3.4),
+it with the equals sign, `-c <path>` did not replace the working directory's config in Bun 1.3.4 or 1.4.5),
 nothing from the head is loaded. `test/bun-isolation.test.ts` checks this with a hostile fixture.
 
 **Environment.** The workflow passes inputs to the engine as `WACHIMAN_*` variables and the
@@ -623,7 +623,7 @@ harness ([the Claude Code provider](providers/claude-code.md)). The engine never
 settings or hooks.
 
 **Still unverified** (from [SECURITY.md](../SECURITY.md)): that `--no-env-file` and `--config=`
-keep out every runtime file (only `bunfig.toml` `preload` and `.env` are tested, on Bun 1.3.4);
+keep out every runtime file (only `bunfig.toml` `preload` and `.env` are tested, on the pinned Bun);
 that the new layout has been through a full paid run; whether the `/proc` deny rules do anything
 under `--restricted`; whether the head's instruction files stay unloaded on Claude Code versions other than the pinned one (see [the Claude Code provider](providers/claude-code.md));
 and the hardening flags against a hostile branch beyond the fixtures. None of this is a sandbox,

@@ -134,7 +134,7 @@ fi
 # What `npm i -g wachiman --ignore-scripts` leaves: the bun package with a stub bin/bun.exe.
 stub_bun() {
   mkdir -p "$installed/node_modules/bun/bin"
-  echo '{"name":"bun","version":"1.3.4"}' >"$installed/node_modules/bun/package.json"
+  echo '{"name":"bun","version":"1.4.5"}' >"$installed/node_modules/bun/package.json"
   printf '#!/bin/sh\necho "stub: bun postinstall did not run" >&2\nexit 1\n' >"$installed/node_modules/bun/bin/bun.exe"
   chmod +x "$installed/node_modules/bun/bin/bun.exe"
 }
