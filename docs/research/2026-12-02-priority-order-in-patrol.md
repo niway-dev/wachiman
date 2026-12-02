@@ -5,16 +5,18 @@
   true but minor findings. Does telling that same call to review in priority order (runtime defects
   first, then broken callers and wrong tests, documentation and style last) catch more important
   defects, at patrol's price? And is there redundancy in the prompt worth removing?
-- **Status:** settled. Do not rerun unless the batch prompt or the review procedure changes.
+- **Status:** no detectable effect at this sample size (four pull requests, eight defects, three
+  runs per arm). Not worth rerunning as is: a larger sample is the only thing that could change
+  the answer, and the effect it could find is at most one catch in eight.
 
 ## Summary
 
 | | |
 | --- | --- |
 | Result | No. Priority patrol caught **8 of 24** important defects over three runs, patrol **7 of 24**: inside the spread of either arm (patrol's own runs go from 2 to 3). Detective caught 5 of 8 in its one run. |
-| Side effect | Important findings stayed at 8 and 8; minor findings went **up** from 20 to 30. Telling the call to leave docs and style for last made it report more of them, not fewer. |
+| Side effect | Important findings stayed at 8 and 8; minor findings went **up** from 20 to 30 (per run 7, 7, 6 against 8, 11, 11: every priority run above every patrol run). Telling the call to leave docs and style for last did not reduce them. |
 | Cost | +4% cost ($1.53 to $1.59 per four pull requests), +8% time, +9% output tokens. |
-| Verdict | Not worth putting into patrol: nothing improves without something else getting worse. How the prompt orders the work does not change what the call finds. |
+| Verdict | Not worth putting into patrol: no measured gain in catches, and noise, cost and time go up. On this sample, how the prompt orders the work does not detectably change what the call finds. |
 | Prompt redundancy | Real but cheap: the fixed text is about 1,900 words (about 2,500 tokens) against about 450,000 cached tokens read and 11,000 to 26,000 tokens written per call. Removing it saves under 1% and, given the result above, is not expected to change catches. |
 | Limits | Four pull requests, eight defects, three runs per arm; one scorer instance for run 1 of each arm and another for runs 2 and 3. |
 
@@ -47,17 +49,31 @@
 
 ## Results
 
-| Arm | Caught, runs 1/2/3 (of 8) | Mean | Partial | Important / minor / false / unclear (3 runs) | Cost, mean | Time, mean | Output tokens, mean |
+| Arm | Caught, runs 1/2/3 (of 8) | Mean | Partial | Important / minor / false / unclear (3 runs; minor per run) | Cost, mean | Time, mean | Output tokens, mean |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Patrol | 2 / 3 / 2 | 2.3 | 1 / 2 / 2 | 8 / 20 / 1 / 1 | $1.53 | 437 s | 57,799 |
-| Priority patrol | 2 / 3 / 3 | 2.7 | 2 / 2 / 0 | 8 / 30 / 0 / 1 | $1.59 | 473 s | 63,247 |
+| Patrol | 2 / 3 / 2 | 2.3 | 1 / 2 / 2 | 8 / 20 / 1 / 1 (7, 7, 6) | $1.53 | 437 s | 57,799 |
+| Priority patrol | 2 / 3 / 3 | 2.7 | 2 / 2 / 0 | 8 / 30 / 0 / 1 (8, 11, 11) | $1.59 | 473 s | 63,247 |
 | Detective (one run, for reference) | 5 | | 1 | | $5.78 | | |
+
+Per defect and run (P is patrol, Q is priority patrol; 9298-r1-i01 is left out as unclear):
+
+| Defect | P1 | P2 | P3 | Q1 | Q2 | Q3 |
+| --- | --- | --- | --- | --- | --- | --- |
+| 9194-r1-i01 | no | no | no | no | no | no |
+| 9194-r1-i02 | no | no | no | no | no | no |
+| 9265-r1-i01 | no | no | no | no | partly | no |
+| 9265-r1-i02 | no | yes | no | no | partly | no |
+| 9298-r1-i02 | yes | yes | yes | yes | yes | yes |
+| 9309-r1-i01 | yes | yes | yes | yes | yes | yes |
+| 9309-r1-i02 | partly | partly | partly | partly | yes | yes |
+| 9309-r1-i03 | no | partly | partly | partly | no | no |
 
 - Both arms caught 9298-r1-i02 (a global mutex held across a database load) and 9309-r1-i01 (a
   transform loop on a trailing `?` or `:` after a link chip) in every run.
 - The one steady difference is 9309-r1-i02 (a link chip not restored after a caret move): priority
-  patrol caught it in runs 2 and 3, patrol only partly in all three. Patrol's run 2 caught
-  9265-r1-i02, which no priority run did.
+  patrol caught it in runs 2 and 3, patrol only partly in all three. It is one defect, and patrol's
+  run 2 caught 9265-r1-i02, which no priority run did, so it does not lift the totals out of the
+  spread.
 - Neither arm caught either 9194 defect (a journal row deleted before proving that what it protects
   is safe). Priority patrol's run 1 found a third instance of that shape outside the reference set:
   a journal row written before a stop step that can fail, never deleted, so recovery withholds the
@@ -103,7 +119,8 @@ before it ships. More catches still come only from the extra lens calls (detecti
 
 ## Data
 
-Local only, not published: run outputs `/tmp/pr-checks/f4kite-r{1,2,3}` (patrol) and
+The tables above are the full verdicts; the per-finding files behind them are local only, not
+published (they quote code from the reviewed repository): run outputs `/tmp/pr-checks/f4kite-r{1,2,3}` (patrol) and
 `/tmp/pr-checks/f4prio-r{1,2,3}` (priority patrol); scorer packages and verdicts in
 `/tmp/f4prio-score` and `/tmp/f4prio-score2`; the key in `/tmp/f4prio-key`; the rendered prompt in
 `/tmp/patrol-prompt/patrol-batch-prompt.md`.
