@@ -549,7 +549,6 @@ describe("review modes", () => {
     expect(titles).toContain("review found this");
     expect(titles).toContain("k9 between found this");
     expect(titles.some((t) => /\[(lens|K9)/i.test(t))).toBe(false);
-    // Every call counts: one review at 0.20 and three K9 units at 0.10.
     expect(result.execution.costUsdEstimate).toBeCloseTo(0.5, 5);
     expect(result.execution.calls).toBe(4);
   });

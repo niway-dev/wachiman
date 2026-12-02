@@ -18,8 +18,8 @@ arm, Sonnet 5.5 on both (see the
 | detective | 5, plus 1 partly | $5.78 | $1.45 |
 | Pullfrog, for reference (Opus 5.5) | 2, plus 2 partly | $6.25 | $1.56 |
 
-One run each, so the gap may be smaller or larger on a repeat. Repeating it is listed as an open
-question.
+One run each, so the gap may be smaller or larger on a repeat. The owner settled that it is not repeated
+before shipping (see "Settled by the owner").
 
 | Decision | Why | ADR |
 | --- | --- | --- |
@@ -214,10 +214,10 @@ detective on first.
 
 ## Implementation sketch
 
-This sketch is implemented by the change that adds review modes.
+This sketch was implemented by the change that added review modes.
 
-- `src/lenses.ts` already holds the three lenses and the lens prompt on the research branch. The
-  K9 list becomes fixed per mode instead of read from `WACHIMAN_LENSES`.
+- `src/lenses.ts` holds the K9 units and their prompt. The K9 list is fixed per mode instead of read
+  from `WACHIMAN_LENSES`.
 - Config: add `mode` to the `.wachiman.yml` reader (base commit), the `mode` input to
   `review.yml` and `review-platform.yml`, `--mode` to the CLI and to the `/wachiman review`
   command parser, and the `/wachiman detective` subcommand.

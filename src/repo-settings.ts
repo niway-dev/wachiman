@@ -235,7 +235,6 @@ export function parseRepoSettings(content: string): RepoSettings {
     }
     settings.effort = effort as Effort;
   }
-  // An unknown mode is not an error: the file's `model` and `effort` still apply, and the review runs as patrol, the cheaper mode.
   const mode = map.mode;
   if (mode !== undefined && mode !== null) {
     const parsed = typeof mode === "string" ? parseMode(mode) : undefined;

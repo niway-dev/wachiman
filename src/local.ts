@@ -574,7 +574,6 @@ export function sizeWarning(estimate: ReviewEstimate, budgetUsd: number, model: 
     roomUsd < budgetUsd
       ? `above the $${roomUsd.toFixed(2)} the batches get out of this run's budget, $${budgetUsd.toFixed(2)} (WACHIMAN_BUDGET_USD), once the verifier and memory reserves are taken`
       : `above this run's budget, $${budgetUsd.toFixed(2)} (WACHIMAN_BUDGET_USD)`;
-  // With K9 units the calls a batch makes are named so the figure adds up.
   const terms =
     estimate.callsPerBatch === undefined ? `${estimate.batches} batches × $${estimate.perBatchUsd.toFixed(2)}` : estimateTerms(estimate);
   return `warning: reviewing all of this would cost about $${estimate.usd.toFixed(2)} at API prices (${terms} for ${model}), ${above}. Local runs are never refused; this one continues and stops at that budget, so the review may be partial. Raise WACHIMAN_BUDGET_USD to cover the estimate, or review less.`;

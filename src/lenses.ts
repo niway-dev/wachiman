@@ -1,13 +1,4 @@
-/**
- * Review modes and their K9 units. `patrol` is the engine as it was before modes: one review call
- * per batch. `detective` adds a K9 unit call per defect shape to every batch, side by side with the
- * review call, over the same diff and repository. A K9 unit asks for one shape of runtime defect
- * only, and nothing else: no contracts, no documentation, no tests. Its findings are added to the
- * batch's findings, unlabelled.
- *
- * Why: the normal call answers many questions at once and spends most of its output on true but
- * minor findings; the defects it never catches are of a few shapes it does not look for on its own.
- */
+/** Review modes (patrol, detective) and the K9 units detective adds to every batch. */
 
 /** `patrol` is today's review; `detective` is patrol plus the K9 units. */
 export const REVIEW_MODES = ["patrol", "detective"] as const;

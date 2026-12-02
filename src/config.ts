@@ -209,12 +209,7 @@ function readEffort(env: Env, warn: (line: string) => void): { value: Effort; so
   return { value: raw as Effort, source: "env" };
 }
 
-/**
- * `WACHIMAN_MODE`, else the default. Unlike the effort, an unknown value is not an error: it is
- * said once and the run is a patrol, the cheaper mode, so a typo never raises a review's spend.
- * It still counts as set (source `env`), so the file's `mode` does not take over from a value
- * someone wrote.
- */
+/** `WACHIMAN_MODE`, else the default; an unknown value warns and runs as patrol. */
 function readMode(env: Env, warn: (line: string) => void): { value: ReviewMode; source: SettingSource } {
   const raw = readSetting(env, "MODE", warn);
   if (raw === undefined) return { value: DEFAULT_MODE, source: "default" };

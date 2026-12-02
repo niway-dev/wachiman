@@ -36,6 +36,20 @@ class FakeProvider implements ProviderAdapter {
   }
   async run(request: ProviderRequest): Promise<ProviderResult> {
     this.requests.push(request);
+    const isK9 = request.prompt.includes("## Your only task:");
+    if (isK9) {
+      const listed = request.prompt.split("You look at these files")[1].split("\n\n")[0];
+      const files = [...listed.matchAll(/^- (\S+) \+/gm)].map((m) => m[1]);
+      return {
+        costUsd: 0.2,
+        turns: 1,
+        durationMs: 1,
+        terminalReason: "success",
+        isError: false,
+        raw: {},
+        structuredOutput: { files_reviewed: files, files_skipped: [], findings: [], contracts: [], thread_replies: [], summary: "ok" },
+      };
+    }
     const files = [
       ...request.prompt
         .split("This part holds exactly these files")[1]
@@ -552,7 +566,6 @@ describe("a pull request below the gate is reviewed as before", () => {
 });
 
 describe("the review mode by command, over the environment (precedence rung 1 over 2)", () => {
-  // Six batches: $1.92 in patrol, which fits the $3 budget, and $7.68 in detective, which does not.
   const SIX = Array.from({ length: 6 }, (_, i) => bigFile(i));
 
   test("`/wachiman detective` beats WACHIMAN_MODE=patrol: the estimate is four times higher and the skip comment says why", async () => {
@@ -580,10 +593,11 @@ describe("the review mode by command, over the environment (precedence rung 1 ov
 
   test("the approved detective review runs four calls a batch", async () => {
     const w = world([bigFile(0), bigFile(1)]);
-    const { provider } = await say(w, `/wachiman detective --budget 5 --head ${HEAD.slice(0, 7)}`, "owner");
+    const { provider, logs } = await say(w, `/wachiman detective --budget 5 --head ${HEAD.slice(0, 7)}`, "owner");
     expect(provider.requests).toHaveLength(8);
+    expect(logs).not.toMatch(/K9 unit \S+ failed/);
+    expect(logs.match(/K9 unit \S+: 0 finding/g)).toHaveLength(6);
     expect(provider.requests.filter((r) => r.prompt.includes("## Your only task:"))).toHaveLength(6);
-    // The footer names the mode next to the model and the effort.
     expect(w.posted.find((p) => p.kind === "review")?.body).toContain("effort high · review · Mode: detective (patrol + 3 K9 units)");
   });
 
@@ -604,7 +618,6 @@ describe("the review mode by command, over the environment (precedence rung 1 ov
     expect(w.calls.some((c) => c.includes("/compare/"))).toBe(false);
     expect(w.posted.some((p) => p.body.includes("Already reviewed"))).toBe(false);
     expect(w.posted.find((p) => p.kind === "review")?.body).toContain("Mode: detective (patrol + 3 K9 units)");
-    // A plain review of the same head still answers that it is reviewed.
     const again = world([bigFile(0)], [], {}, [complete]);
     const plain = await say(again, "/wachiman review", "owner");
     expect(plain.provider.requests).toHaveLength(0);
@@ -616,7 +629,6 @@ describe("the review mode by command, over the environment (precedence rung 1 ov
     await say(w, "/wachiman detective", "owner");
     expect(w.posted[0].body).toContain("/wachiman detective --budget 12 --head abc1234");
     expect(w.posted[0].body).not.toContain("/wachiman review --budget");
-    // A refused approval says the same.
     const refused = world(SIX);
     await say(refused, "/wachiman detective --budget 8", "owner");
     expect(refused.posted[0].body).toContain("`/wachiman detective --budget <dollars> --head <sha>`");

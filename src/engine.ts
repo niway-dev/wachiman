@@ -3182,10 +3182,6 @@ const usd2 = (n: number) => `$${n.toFixed(2)}`;
 const usd0 = (n: number) => `$${n}`;
 const count = (n: number) => n.toLocaleString("en-US");
 
-/**
- * The multiplication behind an estimate, in words. A patrol batch is one call, so it is "N batches ×
- * $X a batch"; with K9 units a batch is several calls and the figure says so, or it would not add up.
- */
 export function estimateTerms(e: ReviewEstimate): string {
   if (e.callsPerBatch === undefined) return `${count(e.batches)} batches × ${usd2(e.perBatchUsd)} a batch`;
   return `${count(e.batches)} batches × ${e.callsPerBatch} calls a batch (the review and ${e.callsPerBatch - 1} K9 units) × ${usd2(e.perBatchUsd)} a call`;
@@ -3292,10 +3288,6 @@ export function sizeGateBody(o: {
   ].join("\n\n");
 }
 
-/**
- * The command word that repeats this run's mode. A mode set by the input or the file is read again by
- * `review`; a mode that came from the command is not, so the command that approves must name it.
- */
 function modeCommand(config: Pick<EngineConfig, "mode" | "modeSource">): string {
   if (config.modeSource !== "command") return "review";
   return config.mode === "detective" ? "detective" : "review --mode patrol";

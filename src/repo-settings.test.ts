@@ -605,7 +605,6 @@ describe("the review mode", () => {
   test("the file's mode is read, and an unknown one is ignored with a notice instead of an error", () => {
     expect(parseRepoSettings("mode: detective\n")).toEqual({ mode: "detective" });
     expect(parseRepoSettings("mode: Patrol\n")).toEqual({ mode: "patrol" });
-    // The rest of the file still applies when the mode is bad.
     const bad = parseRepoSettings("effort: low\nmode: squad\n");
     expect(bad.effort).toBe("low");
     expect(bad.mode).toBeUndefined();

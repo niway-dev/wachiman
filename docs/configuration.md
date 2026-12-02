@@ -83,7 +83,7 @@ engine through the environment variable in the third column; those variables are
 | `batch_chars` | number | `WACHIMAN_BATCH_CHARS` | `140000` | Characters of diff per batch. A whole number. |
 | `model` | string | `WACHIMAN_MODEL` | empty | The model name passed to the provider. Empty means not set here: the engine then uses `model` from [`.wachiman.yml`](#the-settings-file-wachimanyml) at the pull request's base commit, else the provider's default (`claude-sonnet-5-5` for `claude-code`). A value set here always wins. |
 | `effort` | string | `WACHIMAN_EFFORT` | empty | Reasoning effort: `low`, `medium`, `high`, `xhigh` or `max`. Empty means not set here: the engine then uses `effort` from [`.wachiman.yml`](#the-settings-file-wachimanyml) at the pull request's base commit, else `high`. A value set here always wins. **New in v1.4.0; v1.3.0's workflow has no such input.** Sent to the engine by every job and used by both providers. See [Reasoning effort](#reasoning-effort). |
-| `mode` | string | `WACHIMAN_MODE` | empty | Review depth: `patrol` or `detective`. Empty means not set here: the engine then uses `mode` from [`.wachiman.yml`](#the-settings-file-wachimanyml) at the pull request's base commit, else `patrol`. A value set here wins over the file, and a `/wachiman detective` comment wins over it for one review. Detective costs about 4x. See [Review modes](#review-modes). |
+| `mode` | string | `WACHIMAN_MODE` | empty | Review depth: `patrol` or `detective`. Empty means not set here: the engine then uses `mode` from [`.wachiman.yml`](#the-settings-file-wachimanyml) at the pull request's base commit, else `patrol`. A value set here wins over the file, and a `/wachiman detective` comment wins over it for one review. Detective costs about 4x. **New in v1.23.0; older releases of the workflow have no such input and GitHub rejects the caller.** See [Review modes](#review-modes). |
 | `verify` | boolean | `WACHIMAN_VERIFY` | `false` | After the batches, one more call tries to refute every finding above `info`; a finding is dropped only when the verifier names a disproof whose path and line exist at head, and one it cannot confirm is posted at `low` confidence. **New in v1.10.0, off by default since the 2026-11-10 configuration update; set `true` to enable verification.** ([ADR 0027](adr/0027-one-verifier-call-per-pull-request-drops-a-finding-only-with-a-checked-disproof.md)) Runs on automatic reviews and `/wachiman review`, not on thread replies. |
 | `verify_budget_usd` | number | `WACHIMAN_VERIFY_BUDGET_USD` | `1` | The verifier's reserve, taken out of `budget_usd` before the batches run, at most half of it. The verifier gets this plus whatever the batches did not spend. Counts against `auto_budget_usd` like any call. |
 | `pr_confidence` | boolean | `WACHIMAN_CONFIDENCE` | `false` | PR Confidence ([ADR 0033](adr/0033-a-fidelity-grade-the-engine-computes-from-checked-claims.md), [page](pr-confidence.md)): a full review of a pull request lists the claims in its title and body with one more small call, grades the change against them and writes the grade between two markers at the top of the description. On each push that starts a review run (`synchronize`, with `review_on_push` on and the pull request not a draft), a step that makes no model call first sets that block to `cannot say` for the commit under review. Needs the `pull-requests: write` permission the review job already has. Not used by `wachiman local`. Off by default. |
@@ -299,9 +299,12 @@ read your own figures in the review footer.
    read the same way as `model` and `effort`.
 4. `patrol`.
 
-A value that is not `patrol` or `detective` is not an error: the run prints one warning and reviews
-as patrol. On the command line, `wachiman local --mode detective` is the top rung for a local run,
-above `WACHIMAN_MODE` and the file; there `--mode` rejects any other value with exit 2.
+An unknown value is handled by where it came from. In the workflow input, `WACHIMAN_MODE` or the
+settings file it is a warning and the review runs as patrol, so a typo never raises a review's
+spend. In a comment, `/wachiman review --mode <patrol|detective>` with any other value answers
+"Not started" with the reason and runs nothing. On the command line, `wachiman local --mode
+<patrol|detective>` is the top rung for a local run, above `WACHIMAN_MODE` and the file, and any
+other value exits 2.
 
 **Make every review in a repository a detective review.** Either set `mode: detective` in
 `.wachiman.yml`, or pass the input in the caller workflow, `.github/workflows/wachiman.yml` in your
@@ -316,7 +319,7 @@ on:
 permissions: { contents: read, pull-requests: write, issues: read }
 jobs:
   review:
-    uses: niway-dev/wachiman/.github/workflows/review.yml@vX.Y.Z # keep the release your file already pins
+    uses: niway-dev/wachiman/.github/workflows/review.yml@vX.Y.Z # the pin must be v1.23.0 or later: older releases have no `mode` input
     with:
       operator: your-github-login
       mode: detective
@@ -344,7 +347,10 @@ totals with it:
 - The cost estimate behind the [room gate](costs.md#the-room-gate) counts every call, so a large
   detective review is skipped when the estimate is above what the run may spend. The skip comment
   names the price. Approve it for that one head with `/wachiman review --budget N --head <sha>`, or
-  `/wachiman detective --budget N --head <sha>` to approve and ask for detective at once.
+  `/wachiman detective --budget N --head <sha>` to approve and ask for detective at once. When the
+  mode came from the comment, the approving command must name it too (`/wachiman detective ...` or
+  `--mode patrol`), because `review` alone would read the input or the file again and could pick a
+  different mode, and so a different price, than the one approved.
 - Each K9 call is capped by `batch_budget_usd`, like the review call. A K9 call that fails is
   dropped and the review call's findings stay, so a bad K9 unit costs you coverage, not the review.
 - When `verify` is on, the verifier (the judge) also checks the K9 findings before they are posted.
@@ -487,8 +493,9 @@ How the parser reads a comment, once the job has started:
   either. Punctuation such as `/wachiman,` or `/wachiman:` still ends the word.
 - The first match in the comment is used, on any line, and only the rest of that line is read.
   `/wachiman review` on line 3 works; text on later lines is not read as paths.
-- If the first word after the command word is `detective` (any case), it is a review like `review`,
-  run in [detective mode](#review-modes) for this comment only: `/wachiman detective` is short for
+- If the first word after the command word is `detective` (any case), it is a review that, unlike `review`,
+  covers the whole pull request (not only what is new since the last review) and runs even when the head was already reviewed,
+  in [detective mode](#review-modes) for this comment only, at about four times patrol's cost: `/wachiman detective` is short for
   `/wachiman review --mode detective`, and takes the same scope words and `--budget N --head <sha>`.
 - If the first word after the command word is `review` (any case), the rest of the line is the
   scope: `review` or `review src docs/api`. The two flags `--budget N` and `--head <sha>` are not
