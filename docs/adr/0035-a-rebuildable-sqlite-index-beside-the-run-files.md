@@ -61,3 +61,11 @@ every command depends on.
 - The owner wants one dashboard for laptop and GitHub reviews: that needs the usage line of the
   usage dashboard spec.
 - Bun's built-in SQLite changes in a way the version pin cannot absorb.
+
+## Amendment 2026-12-02
+
+**Status:** proposed, with [ADR 0066](0066-the-usage-log-is-always-on-and-stays-on-the-machine.md).
+Decision 2 said the run files and `verdicts.jsonl` are the only record. The always-on usage log
+(`usage.sqlite`) is a second record, of figures the run files never held (per-call tokens, cost,
+duration, the run's target and size). It is not part of this index and is never rebuilt; this index
+stays a cache of the run files.

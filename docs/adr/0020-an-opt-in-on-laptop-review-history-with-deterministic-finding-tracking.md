@@ -135,6 +135,13 @@ topic keeps its first id and stores the latest topic. With `--format json`, stde
 this run's labels and ids (`This run (history):`) before the "Since the last run" block; the
 JSON is unchanged.
 
+## Amendment 2026-12-02: the usage log is not opt-in
+
+**Status:** proposed, with [ADR 0066](0066-the-usage-log-is-always-on-and-stays-on-the-machine.md).
+Decision 1 ("opt-in, and off means off") keeps covering the run files and everything under
+`~/.wachiman/history`. It no longer means a laptop run writes nothing: every run also writes figures,
+with no code, to `~/.wachiman/usage.sqlite`, with or without `--history`.
+
 ## Non-goals
 
 A local incremental review, verdict-driven suppression, export or sync, a team history, GitHub

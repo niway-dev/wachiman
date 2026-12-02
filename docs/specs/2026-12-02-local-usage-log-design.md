@@ -105,9 +105,9 @@ the code is under "What exists today".
 
 ## Open questions
 
-1. **Does Reylo's runner sit beside the credential?** The laptop path holds the user's signed-in session.
-   ADR 0002 keeps dependencies out of code that sees the key. Unit 1 must show which Reylo modules the
-   built output imports at run time, and the ADR 0002 amendment decides if that is acceptable.
+1. **Does Reylo's runner sit beside the credential?** Answered: yes, inside the built module, which the
+   lab showed imports only `bun:sqlite` and reads no environment. The owner accepted it; the
+   [ADR 0002 amendment of 2026-12-02](../adr/0002-typescript-on-bun-zero-dependencies.md) records it.
 2. **Files the model opened by itself.** Not available: `claude -p` runs with `--output-format json`
    (`src/providers/claude-code.ts:236`), which reports only a turn count. Counting them needs the stream
    format. No column is created for a fact that cannot be measured; a later migration adds them when
@@ -180,7 +180,8 @@ CREATE TABLE runs (
   state TEXT NOT NULL,                -- pending | complete | failed
   pid INTEGER, heartbeat_at TEXT,     -- the owning process, and the last time it wrote for this run
   stop TEXT, risk_level TEXT, findings INTEGER,
-  cost_usd REAL, cost_known INTEGER,  -- cost_usd is NULL when any call's cost is unknown
+  cost_usd REAL NOT NULL DEFAULT 0,   -- sum of the calls whose cost is known
+  unknown_cost_calls INTEGER NOT NULL DEFAULT 0,  -- calls left out of cost_usd
   started_at TEXT NOT NULL, ended_at TEXT,
   imported INTEGER NOT NULL DEFAULT 0,
   uploaded_at TEXT
@@ -240,7 +241,9 @@ state get the same. `wachiman ask` therefore records `on-demand`, as its cost li
    spill path. SQLite ignores `ON DELETE CASCADE` unless `foreign_keys` is turned on for each connection, so without
    it a deleted run would leave its calls, files and finding counts behind.
 2. It resolves the machine row (created once) and the project row (by repository key and root), then
-   inserts the run as `pending` with its target and size facts.
+   inserts the run as `pending` with its target and size facts. `runLoop` reviews by calling `runLocal`,
+   so `runLocal` takes an optional usage context `{ command, round }`: `runLoop` passes `loop` and the
+   round, and without it the run is `local`.
 3. `runProvider` asks the recorder for a call id before `provider.run`, which inserts a `pending` call.
    After the call, or in the existing catch for a call that throws, it completes the row from the same
    `CallCost` the cost line uses.
@@ -249,7 +252,8 @@ state get the same. `wachiman ask` therefore records `on-demand`, as its cost li
 
 ### Totals when a cost is unknown
 
-`SUM(cost_usd)` skips the calls whose cost is unknown, so a bare total would read lower than the truth
+On a call, `cost_usd` is NULL when its cost is unknown; on a run, `cost_usd` adds the known calls and
+`unknown_cost_calls` counts the rest, so a run keeps its known spend. A sum over calls skips the unknown ones, so a bare total would read lower than the truth
 with no sign of it. Every query that totals cost also returns how many calls had `cost_known = 0`, and
 the dashboard shows that count beside the figure. One shared `.sql` query does it, so no screen can
 forget.
@@ -282,7 +286,8 @@ writes the row to a spill file, prints one warning per process on standard error
 the log prints ever goes to standard output, because `loop` parses the review's standard output as JSON. If the spill write also
 fails, it prints the warning and returns. No path reaches the review's result or exit code.
 
-- **One file per process:** `<home>/usage-spill/<pid>-<uuid>.jsonl`, mode 0600. No two processes ever
+- **One file per process:** `<home>/usage-spill/<pid>-<uuid>.jsonl`, mode 0600, in a directory with
+  mode 0700 that is re-applied on every write, as the history store does. No two processes ever
   write the same file, so nothing can append to a file another process is importing.
 - **Each line is the whole row** as it stands at that moment, with its id and state, written with one
   open, append and close. A call's line also carries its run's row, so no line depends on another.
@@ -312,7 +317,7 @@ fails, it prints the warning and returns. No path reaches the review's result or
 | AC6 | Two runs in two processes on one home at the same time both end with their rows stored. |
 | AC7 | Two clones and one worktree of the same remote produce one project row; a repository with a `.wachiman.yml` in two folders produces two; a repository with no remote produces one. |
 | AC8 | `wachiman loop` records one run per review it makes, with `command = loop` and the round number; a round the loop retries after a failure leaves two runs with the same round number, the first one `failed`; `wachiman ask` records one run with `command = ask`. |
-| AC9 | The GitHub `review` entry point never loads the store module and creates no file under the home. Today `test/dependencies.test.ts` checks, file by file, which files import `chalk` and `@clack/*` directly; it follows no import chain and knows nothing of `src/usage/`, so unit 4 adds a case: the static import closure of `src/engine.ts` and the providers contains no file under `src/usage/` and no `bun:sqlite`; the laptop entry points load the store by dynamic import. |
+| AC9 | The GitHub `review` entry point never loads the store module and creates no file under the home. `test/dependencies.test.ts` already computes the static import closure of a file and uses it to keep `chalk` and `@clack/*` out of what the review paths load; unit 4 adds a case with the same helper: the static import closure of `src/engine.ts` and the providers contains no file under `src/usage/` and no `bun:sqlite`; the laptop entry points load the store by dynamic import. |
 | AC10 | `wachiman usage import` reads every run file under `history/`, inserts each once with `imported = 1`, leaves fields the file lacks empty with `credential = 'unknown'`, and a second run inserts nothing. |
 | AC11 | A run older than 365 days (or `WACHIMAN_USAGE_DAYS`) is deleted with its calls on the next open; project and machine rows are never pruned. `history --forget` for a repository deletes every project row of that repository, whatever its root, with its runs, calls, file rows and finding counts. |
 | AC12 | No table holds code, finding titles or finding bodies. |
@@ -353,13 +358,16 @@ one of those cannot be made to work, the fallback is the same schema and `.sql` 
 
 ## ADRs this creates
 
-- **New:** "The usage log is always on and stays on the machine" (decisions 1 to 7 and 9; amends ADR 0020
-  and ADR 0035 as listed).
-- **Amendment to ADR 0002:** the build step, Reylo's exact version and its import location.
+- **New:** [ADR 0066, the usage log is always on and stays on the machine](../adr/0066-the-usage-log-is-always-on-and-stays-on-the-machine.md).
+  It amends ADR 0020 decision 1 and ADR 0035 decision 2.
+- **Amendment to ADR 0002:** the build step for the store module, Reylo's exact version and where it may
+  be imported.
+- **Amendment to ADR 0061** decision 3, and with it the Bun pin of ADR 0028: the consumer runtime moves to
+  the newest Bun.
 - ADR 0065 (telemetry) is not touched in this stage, because nothing is sent.
 
-The owner asked for an Opus review before the ADRs are written; they are drafted in unit 6 and unit 1,
-after that review.
+All of them are proposed and take effect when stage 1 merges. The build order is
+[the stage 1 plan](../plans/2026-12-02-usage-log-stage-1.md).
 
 ## Review observations and how each was resolved (2026-12-02)
 
@@ -390,7 +398,7 @@ after that review.
 | 23 | Decision and criteria numbers were out of order | Reordered |
 | 24 | The spec said `ask` writes a run file with history on | It never does; summary and decision 2 corrected |
 | 25 | "A loop that runs for days stays pending" contradicted one run per review | Reworded: a long loop is many runs |
-| 26 | AC9 misdescribed the dependency test | Now says it checks direct imports of two packages file by file, and what unit 4 adds |
+| 26 | AC9 misdescribed the dependency test, twice | Checked in the code: it already follows static imports; unit 4 reuses that helper |
 | 27 | Forget works per repository but a project is a repository plus a root | Decision 9: forget covers every root of the repository |
 | 28 | Paths and branch names are kept a year here, 30 days in run files | Decision 9 states it and why it is accepted |
 | 29 | The base decisions' list of fields no longer matched the schema | That list now defers to this schema |
@@ -399,3 +407,7 @@ after that review.
 | 32 | Two importers racing, or a crash after the rename, were unspecified | "When a write fails": the `.importing` rule |
 | 33 | The architecture summary said two ids per project; there are three | Corrected |
 | 34 | Reference pages that call history opt-in were not in the update list | Added to unit 6 |
+| 35 | `loop` rounds would be recorded as `local`, since `loop` calls `runLocal` | A usage context passed by `runLoop`. "How a run is recorded", step 2 |
+| 36 | Open question 1 was already answered by the lab | Marked answered, pointing at the ADR 0002 amendment |
+| 37 | A run's cost turned NULL when one call's cost was unknown, losing the known spend | `cost_usd` keeps the known sum; `unknown_cost_calls` counts the rest |
+| 38 | The spill directory had no permissions | 0700, re-applied on every write |
