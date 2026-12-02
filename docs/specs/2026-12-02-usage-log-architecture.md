@@ -50,6 +50,7 @@ flowchart LR
     T --> B[Branch against its base]
     T --> C[One commit]
     T --> G[A range of commits]
+    T --> W[Uncommitted working tree]
     R --> S[Size facts: commits, files, lines added and removed, files reviewed, files skipped]
 ```
 
@@ -71,7 +72,10 @@ flowchart LR
 | Exists today | Partly: the spend ledger ([contract](../ledger-api.md)) already reserves before a run, settles after it with the calls, and enforces the limit | No: telemetry excludes CI today |
 
 The team store is proposed as the spend ledger with more fields, not a third receiver: it already has
-the repository's identity, an idempotent record per run and attempt, and the limit. Open: which fields
+the repository's identity, an idempotent record per run and attempt, and the limit. Its contract today
+promises that no pull request title or finding text is sent and that it has no field to store one; the
+team tier's finding titles break that promise, so stage 2 must change the contract openly, as an opt-in
+field, not quietly. Open: which fields
 its contract gains, and whether a run killed between reserve and settle keeps any cost (today its
 reservation stays counted; the real amount is lost).
 
@@ -98,7 +102,7 @@ sequenceDiagram
     L-->>C: Up to N rows, each with its own UUID
     C->>S: POST batch
     alt accepted
-        S->>S: Insert, ignoring ids it already has
+        S->>S: Insert new ids; replace a known id only if its state is further along
         S-->>C: 200, ids accepted
         C->>L: Set uploaded_at on those rows
     else 429 or 503

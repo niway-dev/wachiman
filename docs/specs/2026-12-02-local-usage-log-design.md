@@ -145,6 +145,7 @@ All ids are UUIDs created on the machine. Times are UTC, ISO 8601. Money is USD 
 ```sql
 CREATE TABLE machines (
   id TEXT PRIMARY KEY,
+  one INTEGER NOT NULL DEFAULT 1 UNIQUE CHECK (one = 1),  -- at most one row
   created_at TEXT NOT NULL,
   os TEXT, arch TEXT, cpu TEXT, memory_gb INTEGER
 );
@@ -241,7 +242,9 @@ state get the same. `wachiman ask` therefore records `on-demand`, as its cost li
    journal and goes on: writes are then slower under two processes, and one that still fails takes the
    spill path. SQLite ignores `ON DELETE CASCADE` unless `foreign_keys` is turned on for each connection, so without
    it a deleted run would leave its calls, files and finding counts behind.
-2. It resolves the machine row (created once) and the project row (by repository key and root), then
+2. It resolves the machine row (created once) and the project row (by repository key and root), each
+   with `INSERT ... ON CONFLICT DO NOTHING` followed by a `SELECT`, so two processes opening a new
+   database together end with one row of each and both use it. Then it
    inserts the run as `pending` with its target and size facts. `runLoop` reviews by calling `runLocal`,
    so `runLocal` takes an optional usage context `{ command, round }`: `runLoop` passes `loop` and the
    round, and without it the run is `local`.
@@ -275,7 +278,8 @@ the retention and writes the new time, in one transaction.
 ### Runs that never finished
 
 Every insert or completion of a call also sets the run's `heartbeat_at`. On open, a pending run and its
-pending calls become `failed` when either holds:
+pending calls become `failed`, each such call adding one to the run's `unknown_cost_calls`, when
+either holds:
 
 - its `pid` is not a live process; or
 - its `heartbeat_at` is more than six hours old. This catches a dead run whose pid the system gave to
@@ -428,6 +432,10 @@ All of them are proposed and take effect when stage 1 merges. The build order is
 | 40 | A spilled run referenced project and machine rows the database might lack | A run's line carries them |
 | 41 | Spec and plan disagreed on TypeScript 7.1 and on the notice wording | Both aligned to the plan |
 | 42 | Several stage 2 passages in the base decisions and architecture were stale | Updated: three ids, the root, decision 16, the ADRs written, the ledger's settle-once contract, abandoned rows, and what stays open for team projects |
+| 43 | The plan missed the consumer workflows' Bun pins, the generated file's lint scope, and had an impossible test | Plan, unit 1 and unit 2 corrected |
 | 44 | Forget had no failure rule | "Forget": it fails loudly, deletes usage rows before run files, and covers spill files |
 | 45 | A spilled project could collide with one created meanwhile | Matched by repository key and root; the spilled run is re-pointed |
-| 43 | The plan missed the consumer workflows' Bun pins, the generated file's lint scope, and had an impossible test | Plan, unit 1 and unit 2 corrected |
+| 46 | The build step contradicted ADR 0028 decision 1 ("no bundle, no build step") | The ADR 0002 amendment now names it |
+| 47 | A killed run's calls were not counted as unknown cost, so it showed $0 as if known | Marking stale calls `failed` adds them to `unknown_cost_calls` |
+| 48 | Two processes opening a new database could create two machine rows | One-row constraint and insert-or-ignore, for machine and project |
+| 49 | Other stale passages (ADR 0066 "no output", ADR 0061 header and non-goals, flow 4 diagram, target kinds, base decision 9, the ledger's storage promise) | Each corrected; the ledger promise is named as a stage 2 change |

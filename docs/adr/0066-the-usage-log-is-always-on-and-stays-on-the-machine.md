@@ -22,7 +22,7 @@ Wachiman processes at once, and a disk that refuses a write, without ever changi
 
 Why it is not behind a `.wachiman.yml` setting, as [ADR 0064](0064-new-review-behavior-is-opt-in-per-repository-and-off-by-default.md)
 asks of new behavior: ADR 0064 covers what could change a consumer's reviews or fail their build. This log
-changes no review, no output and no exit code, never runs on GitHub Actions, and a write that fails is
+changes no review, nothing on standard output and no exit code, never runs on GitHub Actions, and a write that fails is
 only a warning on standard error. A per-repository switch would also bring back the lost spend this ADR
 exists to stop.
 

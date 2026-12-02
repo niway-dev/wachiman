@@ -120,7 +120,9 @@ merges. The owner asked for Reylo by name in the design conversation of 2026-12-
 ahead of time rather than load it at run time.
 
 The [always-on usage log](0066-the-usage-log-is-always-on-and-stays-on-the-machine.md) keeps its queries
-in `.sql` files loaded through Reylo. Two parts of this ADR change, for the store module only:
+in `.sql` files loaded through Reylo. Two parts of this ADR change, for the store module only, and with them decision 1 of
+[ADR 0028](0028-the-npm-package-installs-bun-itself-behind-a-node-launcher-and-no-windows-executable.md)
+("no bundle, no build step"), which now reads "no build step besides the store module's":
 
 1. **One build step.** The store module (`src/usage/`) and its `.sql` files are built ahead of time into
    one plain JavaScript module, which the package publishes. The default is to commit it as a generated
