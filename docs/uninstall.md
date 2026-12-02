@@ -104,10 +104,9 @@ Pick the least disruptive of these.
 ## What stays behind
 
 - **Comments on past pull requests.** Reviews, inline comments, thread replies and answers stay
-  where they were posted, written by `github-actions[bot]`. The engine's GitHub writes are three kinds of POST (a
-  review, a reply in a review thread, a pull request comment) and one PATCH that updates its own
-  size-gate comment in place; opt-in features such as the PR Confidence section write more
-  ([on-your-machine.md](on-your-machine.md)). It never deletes what it posted, and it has no cleanup command. They carry hidden HTML
+  where they were posted, written by `github-actions[bot]`. The engine posts reviews, thread replies and pull request
+  comments, and edits some of its own posts in place; [on-your-machine.md](on-your-machine.md)
+  lists every write. It never deletes what it posted, and it has no cleanup command. They carry hidden HTML
   comments that markdown does not display: `<!-- wachi:review -->`, `<!-- wachi:finding -->`,
   `<!-- wachi:reply -->`, `<!-- wachi:attempt id=… -->` and `<!-- wachiman sha=… -->`. They do
   nothing once the tool is gone. If you want the comments removed, do it by hand with GitHub's own
@@ -119,9 +118,8 @@ Pick the least disruptive of these.
 
 ## What the tool does not create
 
-The review workflow's GitHub writes are three kinds of POST (a review, a reply in a review thread,
-a pull request comment) and one PATCH that updates its own size-gate comment in place. Some optional
-features write more, and
+The review workflow posts reviews, thread replies and pull request comments, and edits some of
+its own posts in place. Some optional features write more, and
 [on-your-machine.md](on-your-machine.md) lists everything:
 
 - **Memory branches and draft pull requests, only if you used `wachiman memory propose` or the
