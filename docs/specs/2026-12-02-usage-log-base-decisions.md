@@ -77,6 +77,28 @@ Chosen: A, with the project as a column and the per-project send flag as a colum
    workspace of repositories. Never required.
 5. **Run**, then **call**.
 
+## Three tiers of data
+
+Decided by the owner on 2026-12-02: store everything locally, and send less the further the reader is
+from the project.
+
+| Tier | Who reads it | Holds |
+| --- | --- | --- |
+| Local database | The user | Everything in "What a row holds", plus file paths, the branch name and, when it can be resolved, the pull request the branch belongs to |
+| Team project | The customer's managers | What the team chose to share, with real names. Open: whether paths, branch names and finding titles go, and whether finding bodies, which quote code, ever do |
+| Anonymous telemetry | Niway | Figures only, a placeholder name, and ids that are random UUIDs. No path, branch name, title or finding text |
+
+Every reference between rows is a UUID. A branch keeps its name locally because the name says what the
+work was about. A branch is tied to its pull request by the head commit: an Actions run knows the pull
+request number and the head commit, and a laptop run knows the branch and the head commit.
+
+The public telemetry page lists, field by field, what each tier sends and what never leaves the machine,
+and it is generated from the same allowlist the client uses, so the page cannot drift from the code.
+
+Fields confirmed for the log beyond what the run files hold today: the credential, tokens and duration
+and terminal reason per call, commits in the range, lines added and removed, the files the model opened
+by itself, and findings counted by severity and topic.
+
 ## Two kinds of sending
 
 | | Anonymous telemetry | Team project |
