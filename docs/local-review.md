@@ -126,10 +126,10 @@ Install the global `wachiman` command, and the `wachiman-review`, `wachiman-loop
 skills, once from your clone (not from a temporary worktree):
 
 ```sh
-scripts/install-local.sh              # links ~/.local/bin/wachiman and the skill; --uninstall removes them
+scripts/install-local.sh              # links ~/.local/bin/wachiman and the three skills; --uninstall removes them
 ```
 
-It links `bin/wachiman` into `~/.local/bin` (put that on your `PATH`) and the skill into
+It links `bin/wachiman` into `~/.local/bin` (put that on your `PATH`) and the three skills into
 `~/.agents/skills` and every Claude Code config directory (`~/.claude`, `~/.claude-*`,
 `$CLAUDE_CONFIG_DIR`). It never touches `~/.wachiman`, replaces only its own symlinks, and moves
 any other file it finds to `~/.local/state/wachiman-install/backup/<timestamp>/`.
