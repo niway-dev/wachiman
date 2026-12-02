@@ -30,10 +30,22 @@ describe("the built usage store module", () => {
     expect(loaded.filter((spec) => spec !== "bun:sqlite" && !spec.startsWith("node:"))).toEqual([]);
   });
 
-  test("it never reads the environment and starts no thread or process", () => {
+  test("it contains none of the tokens that read the environment or start a thread or process", () => {
     const source = readFileSync(built, "utf8");
-    for (const forbidden of ["process.env", "Bun.env", "DATABASE_URL", "worker_threads", "child_process"]) {
-      expect({ forbidden, found: source.includes(forbidden) }).toEqual({ forbidden, found: false });
+    const forbidden = [
+      "process.env",
+      'process["env"]',
+      "Bun.env",
+      'Bun["env"]',
+      "DATABASE_URL",
+      "worker_threads",
+      "child_process",
+      "new Worker",
+      "Bun.spawn",
+      "Bun.$",
+    ];
+    for (const token of forbidden) {
+      expect({ token, found: source.includes(token) }).toEqual({ token, found: false });
     }
   });
 
