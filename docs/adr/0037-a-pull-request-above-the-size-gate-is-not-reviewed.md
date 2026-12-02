@@ -2,8 +2,8 @@
 
 - **Status:** Accepted (2026-11-12), by owner instruction. Partly implemented: the estimate before any
   model call (decisions 1, 2 and 9) is in `src/estimate.ts`; the gate decisions are replaced in code
-  by the budget gate (`WACHIMAN_SIZE_GATE_USD` is deprecated and no longer gates a review,
-  `src/config.ts:281`). **Partly superseded (2026-11-21)** by [a review the run cannot pay for in full is skipped, and the operator approves a budget for one head](0062-a-review-the-run-cannot-pay-for-in-full-is-skipped-and-the-operator-approves-a-budget-for-one-head.md):
+  by the budget gate (`WACHIMAN_SIZE_GATE_USD` is deprecated and no longer gates a review: see
+  `loadConfig` in `src/config.ts`). **Partly superseded (2026-11-21)** by [a review the run cannot pay for in full is skipped, and the operator approves a budget for one head](0062-a-review-the-run-cannot-pay-for-in-full-is-skipped-and-the-operator-approves-a-budget-for-one-head.md):
   decisions 3, 4, 5, 6, 7, 8 and 10 and the rejected alternative "Ask in the pull request before reviewing":
   the gate becomes the room the run may spend, and the
   operator approves a budget for one head. The text below is the behaviour before that change.

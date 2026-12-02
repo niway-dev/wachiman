@@ -50,7 +50,7 @@ picks which optional sections it uses and may add its own, within limits Wachima
   product ([ADR 0002](0002-typescript-on-bun-zero-dependencies.md)).
 - **A separate public repository for templates and agent tooling.** It splits the contract between
   the template and the code that reads it, for a consumer who today always has Wachiman. See
-  "Reopen if".
+  "Reopen when".
 - **Rules derived from the Markdown alone** (headings from `##` lines, rows from the table). The
   Markdown cannot say which section is optional or which rule a row activates, so the rules would
   hang on wording in guide comments.
