@@ -126,7 +126,7 @@ in `.sql` files loaded through Reylo. Two parts of this ADR change, for the stor
 1. **One build step.** The store module (`src/usage/`) and its `.sql` files are built ahead of time into
    one plain JavaScript module, which the package publishes. The built file is committed as
    `src/usage/generated/store.generated.js` (the `.generated.` name keeps it out of Wachiman's own review, which already skips `**/*.generated.*`), with Reylo's licence text beside it, and the `usage` job of `ci.yml` rebuilds
-   it (`bun run build:usage`) and fails on `git diff --exit-code -- src/usage/generated`. Unit 1 chose this
+   it (`bun run build:usage`) and fails when `git status --porcelain` shows any changed or new file under `src/usage/generated`. Unit 1 chose this
    because the build is byte-reproducible: the same bytes came out of two checkouts at different paths, built
    from different working directories (`scripts/build-usage.ts` changes into the repository root, because Bun
    writes each bundled file's path, relative to the working directory, into the output). It was checked on

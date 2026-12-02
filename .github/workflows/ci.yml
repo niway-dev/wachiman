@@ -66,9 +66,7 @@ jobs:
         run: |
           echo "tests: $RESULT"
           [ "$RESULT" = success ]
-  # Format, lint and typecheck run in parallel with the test shards, each through `bunx` at an exact version
-  # (ADR 0061 and its 2026-12-02 amendment). The lint and typecheck jobs are ratchets: they fail when a count
-  # rises over scripts/ratchet-baseline.json.
+  # ADR 0061 and its 2026-12-02 amendment.
   format:
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -125,7 +123,8 @@ jobs:
       - name: Rebuild the usage store, and fail if the committed file differs
         run: |
           bun run build:usage
-          git diff --exit-code -- src/usage/generated
+          changed="$(git status --porcelain --untracked-files=all -- src/usage/generated)"
+          if [ -n "$changed" ]; then echo "$changed"; git diff -- src/usage/generated; exit 1; fi
       - name: Type-check src/usage
         run: bun run check:usage
   actionlint:
