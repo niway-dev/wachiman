@@ -63,7 +63,10 @@ describe("usage import (AC10)", () => {
     writeRun(root, historyRun("2026-11-02T10:00:00.000Z", "other-87654321"));
     const first = importHistory({ WACHIMAN_HOME: dir }, { warn: () => {}, now: NOW });
     expect(first).toEqual({ imported: 2, skipped: 0 });
-    const rows = query(dir, "select imported, credential, state, command, cost_usd, findings, files_reviewed, files_skipped, model, provider, head_sha, target_kind, started_at from runs order by started_at");
+    const rows = query(
+      dir,
+      "select imported, credential, state, command, cost_usd, findings, files_reviewed, files_skipped, model, provider, head_sha, target_kind, started_at from runs order by started_at",
+    );
     expect(rows).toHaveLength(2);
     expect(rows[0]).toMatchObject({
       imported: 1,
@@ -78,7 +81,9 @@ describe("usage import (AC10)", () => {
     });
     expect(query(dir, "select count(*) as n from projects")).toEqual([{ n: 2 }]);
     expect(query(dir, "select count(*) as n from run_files")).toEqual([{ n: 4 }]);
-    expect(query(dir, "select severity, topic, count from run_findings limit 1")).toEqual([{ severity: "important", topic: "bug", count: 2 }]);
+    expect(query(dir, "select severity, topic, count from run_findings limit 1")).toEqual([
+      { severity: "important", topic: "bug", count: 2 },
+    ]);
 
     const second = importHistory({ WACHIMAN_HOME: dir }, { warn: () => {}, now: NOW });
     expect(second).toEqual({ imported: 0, skipped: 2 });
@@ -89,7 +94,9 @@ describe("usage import (AC10)", () => {
     const dir = home();
     writeRun(historyRoot(dir), historyRun("2026-11-01T10:00:00.000Z", "shop-12345678", { provider: undefined, execution: undefined }));
     expect(importHistory({ WACHIMAN_HOME: dir }, { warn: () => {}, now: NOW }).imported).toBe(1);
-    expect(query(dir, "select model, effort, profile, cost_usd from runs")).toEqual([{ model: null, effort: null, profile: null, cost_usd: 0 }]);
+    expect(query(dir, "select model, effort, profile, cost_usd from runs")).toEqual([
+      { model: null, effort: null, profile: null, cost_usd: 0 },
+    ]);
   });
 
   test("with no history it creates a database and imports nothing", () => {
@@ -123,7 +130,8 @@ describe("usage forget (AC11)", () => {
     expect(out.projects).toBe(2);
     expect(query(dir, "select repo_key from projects")).toEqual([{ repo_key: "other-87654321" }]);
     expect(query(dir, "select id from runs")).toEqual([{ id: "r-3" }]);
-    for (const table of ["calls", "run_files", "run_findings"]) expect(query(dir, `select count(*) as n from ${table}`)).toEqual([{ n: 1 }]);
+    for (const table of ["calls", "run_files", "run_findings"])
+      expect(query(dir, `select count(*) as n from ${table}`)).toEqual([{ n: 1 }]);
   });
 
   test("--all (no key) deletes every usage row", () => {
@@ -131,7 +139,8 @@ describe("usage forget (AC11)", () => {
     seed(dir, "shop-12345678", "", "1");
     seed(dir, "other-87654321", "", "3");
     forgetUsage({ WACHIMAN_HOME: dir }, undefined);
-    for (const table of ["projects", "runs", "calls", "run_files", "run_findings"]) expect(query(dir, `select count(*) as n from ${table}`)).toEqual([{ n: 0 }]);
+    for (const table of ["projects", "runs", "calls", "run_files", "run_findings"])
+      expect(query(dir, `select count(*) as n from ${table}`)).toEqual([{ n: 0 }]);
   });
 
   test("does not create usage.sqlite when it does not exist", () => {

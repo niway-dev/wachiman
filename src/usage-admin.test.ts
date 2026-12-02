@@ -21,7 +21,9 @@ const home = () => {
   return d;
 };
 const run = (args: string[], dir: string) => {
-  const out = Bun.spawnSync([process.execPath, cli, ...args], { env: { PATH: process.env.PATH ?? "", HOME: process.env.HOME ?? "", WACHIMAN_HOME: dir } });
+  const out = Bun.spawnSync([process.execPath, cli, ...args], {
+    env: { PATH: process.env.PATH ?? "", HOME: process.env.HOME ?? "", WACHIMAN_HOME: dir },
+  });
   return { code: out.exitCode, stdout: out.stdout.toString(), stderr: out.stderr.toString() };
 };
 const repo = () => {

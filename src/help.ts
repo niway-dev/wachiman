@@ -323,7 +323,10 @@ const historyPage: Page = {
       "Record your judgement of a finding (the id is in the report and the listing)",
     ],
     ["--reason <text>", "With --verdict: why"],
-    ["--forget [--all]", "Delete this repository's history and usage log rows, or all of them with --all. Takes no --all-repos, --json or --since"],
+    [
+      "--forget [--all]",
+      "Delete this repository's history and usage log rows, or all of them with --all. Takes no --all-repos, --json or --since",
+    ],
     REPO_DIR,
   ],
   env: [HOME_ENV],

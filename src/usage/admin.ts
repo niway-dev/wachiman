@@ -14,10 +14,13 @@ import type { FileRow, FindingRow, MachineRow, ProjectRow, RunRow, SpillLine } f
 import { parseSpillLine, spillDir } from "./spill.ts";
 
 const BUSY_TIMEOUT_MS = 2000;
+const SPILL_FILE = /\.jsonl(\.[0-9a-f-]{36}\.importing)?$/;
 
 /** A UUID-shaped id from what the run file says, so the same file is the same run on every import. */
 const importedId = (run: HistoryRun) => {
-  const h = createHash("sha256").update(`wachiman-usage-import\0${JSON.stringify(run)}`).digest("hex");
+  const h = createHash("sha256")
+    .update(`wachiman-usage-import\0${JSON.stringify(run)}`)
+    .digest("hex");
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20, 32)}`;
 };
 
@@ -177,11 +180,16 @@ function forgetSpill(home: string, repoKey: string | undefined): number {
   for (const name of readdirSync(dir)) {
     const file = join(dir, name);
     if (name === "rejected.jsonl" || repoKey === undefined) {
-      if (name === "rejected.jsonl" || /\.jsonl(\.[0-9a-f-]{36}\.importing)?$/.test(name)) (rmSync(file, { force: true }), touched++);
+      if (name === "rejected.jsonl" || SPILL_FILE.test(name)) {
+        rmSync(file, { force: true });
+        touched++;
+      }
       continue;
     }
-    if (!/\.jsonl(\.[0-9a-f-]{36}\.importing)?$/.test(name)) continue;
-    const lines = readFileSync(file, "utf8").split("\n").filter((l) => l !== "");
+    if (!SPILL_FILE.test(name)) continue;
+    const lines = readFileSync(file, "utf8")
+      .split("\n")
+      .filter((l) => l !== "");
     const kept = lines.filter((l) => parseSpillLine(l)?.project.repo_key !== repoKey);
     if (kept.length === lines.length) continue;
     touched++;
