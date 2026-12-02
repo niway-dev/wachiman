@@ -1,0 +1,117 @@
+# Usage log: base decisions (working list)
+
+**Status:** working list, 2026-12-02. It follows the
+[intake notes](2026-12-01-always-on-usage-log-notes.md). "Decided" means the owner said it; it is not
+built, and the ADRs it changes are not written yet. "Proposed" is a proposal the owner has not accepted.
+
+## Summary
+
+Wachiman always measures and stores what it spends in a local SQLite database, on every laptop. Sending
+it anywhere is a separate, opt-in step, chosen per project. The query layer is Reylo on `bun:sqlite`.
+
+## Decisions
+
+| # | Topic | State | Decision |
+| --- | --- | --- | --- |
+| 1 | Project identity | Decided to try | An id generated once and stored in `.wachiman.yml`, so it is committed and survives clones. If someone renames or removes `origin`, they did it on purpose and live with the result, for now. |
+| 2 | File layout | Open between two | Never inside the repository: the database is not committed and does not travel with the code. Either one file per machine or one per project under the Wachiman home. See "File layout". |
+| 3 | What the log holds | Decided | Cost rows, not code. Plus the size facts of each review (see "What a row holds") and the Wachiman version, model and effort of every run, so figures stay comparable as the product changes. |
+| 4 | Retention | Decided, value open | Six months to a year. It is the user's own local log and small. Proposed default: 12 months, with `--forget` kept. |
+| 5 | Scope: GitHub Actions | Decided | A runner has no local disk to keep. With telemetry on, the run sends its log to the server; with telemetry off it sends nothing and there is no log of that run. |
+| 6 | Record or copy | Open | Today the record is one JSON file per review (see "What exists today"). Whether SQLite replaces those files or is written beside them is not decided. |
+| 7 | Row identity and upload | Proposed | See "Upload without duplicates". |
+| 8 | What may be uploaded | Decided | The telemetry decision (ADR 0065) is amended: the usage log may be uploaded after opt-in, for the projects the user enabled. |
+| 9 | How Reylo enters | Decided | Reylo is trusted and adopted. Queries are built into the bundle, so no preload runs beside the key. The ADR 0002 dependency table gets its line. |
+| 10 | Migrations | Decided | Reylo Migrate. |
+| 11 | Backfill | Decided | Import the existing run files of every machine. It doubles as the first stress test of the migrations. |
+| 12 | Announcement | Decided | Say it plainly: everything is stored on your machine and nothing is sent unless you turn it on. Present it as a feature, because local data is what lets the user see their own spend. |
+| 13 | Telemetry is per project | Decided | Accepting telemetry does not send everything. Each project is marked as allowed to send or not, so a user can send only their own, or only the public ones. |
+| 14 | Machine | Decided | A machine UUID, with the machine's specs stored beside it (OS, architecture, CPU, memory). |
+| 15 | Project shape | Decided in principle | The tool adapts to what the developer has and restricts nothing. Many projects each with Wachiman is fine. Two repositories of one product (an API and a web app) can be linked. See "Hierarchy". |
+| 16 | Losing no call | Proposed | See "Losing no call". |
+
+## What exists today
+
+A run file is one JSON file per review, at `~/.wachiman/history/<repo-key>/runs/<timestamp>-<sha>.json`.
+It holds the findings and the cost. It is written only when history is on (and by `wachiman loop`).
+`~/.wachiman/index.sqlite` is a cache that `wachiman dashboard` rebuilds from those files; nothing writes
+to it during a review. That is why most machines have almost no data.
+
+## What a row holds
+
+Per run: project, root, machine, Wachiman version, Claude Code version, model, effort, credential
+(`api-key`, `oauth-token`, `subscription`), command (review, loop, local), trigger, start and end time.
+
+Size facts of the change, with no code:
+
+- commits in the range, files changed, lines added and removed;
+- the final diff the review received: files and lines actually reviewed, and files skipped and why;
+- what the model went to read on its own: files opened and searches made, as counts;
+- batches, turns, findings.
+
+Per model call: tokens in, out, cache read and cache write, cost, whether the cost is known, duration,
+terminal reason.
+
+## File layout
+
+| Option | Where | For | Against |
+| --- | --- | --- | --- |
+| A. One per machine | `~/.wachiman/usage.sqlite` | One connection, cross-project questions are one query, one place to upload from, one migration | One damaged file affects everything; several processes write at once (SQLite WAL mode handles short writes) |
+| B. One per project | `~/.wachiman/projects/<id>/usage.sqlite` | Deleting a project is deleting a folder; damage stays local | Comparing projects opens N files; every migration runs N times; the upload reads N files |
+
+Proposed: A, with the project as a column and the per-project send flag as a column of the project table.
+The owner accepts A or B.
+
+## Hierarchy
+
+1. **Machine:** UUID plus specs.
+2. **Project:** the id in `.wachiman.yml`, a display name the user can edit, and the send flag.
+3. **Root:** the folder holding a `.wachiman.yml`. A monorepo with three mini-projects that each have their
+   own file is three projects; one file at the top is one project. The tool follows what it finds.
+4. **Link (optional):** "this project connects to that one", with a role (frontend, backend, shared), so
+   an API and a web app in two repositories read as one product. A group name does the same for a
+   workspace of repositories. Never required.
+5. **Run**, then **call**.
+
+## Upload without duplicates
+
+This is how error-reporting services such as Sentry do it, as far as the public SDK behavior goes: the
+client creates the event's id, keeps a queue on disk, sends in batches, and the server ignores an id it
+already has. Proposed, the same shape:
+
+- Every run and call gets a UUID when it is created on the machine. That id is the row's identity forever.
+- An outbox: each row has an `uploaded_at` that is empty until the server confirms it.
+- The client sends batches of bounded size. The server inserts with "ignore if the id exists", so a batch
+  sent twice changes nothing.
+- A batch that fails is sent again later, with growing waits; a 429 or 503 is obeyed. The review never
+  waits on the upload and never fails because of it.
+- Only rows of projects marked to send leave the machine.
+
+## Losing no call
+
+Proposed: write the call's row before the model call starts, marked pending, and complete it when the
+call ends. A run that crashes or is killed leaves a pending row, which is itself information. Writes are
+single short transactions in WAL mode, made by the process that ran the call, before it exits.
+
+## Reylo: what was checked
+
+- Forked and run on this date with `bun:sqlite`: setup, run, type check and tests pass on `reylo@0.9.0`
+  (MIT).
+- It requires TypeScript 7.1, which its own README calls beta, for type checking only. This repository
+  would move to that version.
+- Its bundler plugins read each query's types from a live database while building. For SQLite that is a
+  file created by `reylo migrate dev`, cheap in CI. PostgreSQL later needs a real database in CI.
+- On Cloudflare Workers with a Durable Object, its docs describe queries on the object's SQLite storage
+  and migrations embedded in the bundle. The standard Wrangler bundler takes no plugins, so a Worker needs
+  either Vite or a custom build step, and a rule so `.sql` files are not treated as text. Read from its
+  docs, not run.
+- Not confirmed: the size of its runtime alone, and whether an older Cloudflare test pool works with it.
+
+## Still open
+
+- A or B for the file layout (decision 2).
+- Record or copy (decision 6).
+- The exact retention value (decision 4).
+- Whether plain Claude Code sessions, which the engine does not see, are ever logged.
+- The ADRs to write: amend ADR 0020 (opt-in, no upload, 30-day pruning), ADR 0035 (the index as a cache),
+  ADR 0065 (what may be sent), and add the ADR 0002 dependency line.
