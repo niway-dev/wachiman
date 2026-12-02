@@ -37,8 +37,10 @@ export async function runUsage(argv: string[], env: Env, io: Io): Promise<number
 export async function runForget(args: HistoryArgs, repoDir: string, env: Env, io: Io): Promise<number> {
   const key = args.all ? undefined : repositoryKey(repoDir).key;
   const lines: string[] = [];
+  let removed = false;
   try {
     const out = (await load()).forgetUsage(env, key);
+    removed = out.runs > 0 || out.projects > 0 || out.spillFiles > 0;
     if (out.runs > 0 || out.projects > 0) {
       lines.push(`removed ${plural(out.runs, "usage run", "usage runs")} and ${plural(out.projects, "usage project", "usage projects")}`);
     }
@@ -53,9 +55,8 @@ export async function runForget(args: HistoryArgs, repoDir: string, env: Env, io
     return 1;
   }
   if (lines.length > 0) io.stdout(`${lines.join("\n")}\n`);
-  // "Nothing to remove." would contradict what was just printed about the usage log.
   const quiet = (text: string) => {
-    if (!(lines.length > 0 && text === "Nothing to remove.\n")) io.stdout(text);
+    if (!(removed && text === "Nothing to remove.\n")) io.stdout(text);
   };
   return runHistory(args, repoDir, { ...env }, { ...io, stdout: quiet });
 }

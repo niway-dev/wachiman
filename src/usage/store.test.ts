@@ -623,7 +623,7 @@ describe("the first-run notice (AC14)", () => {
       store.endCall(store.beginCall(run, { operation: "review" }), cost());
       store.endRun(run, {});
       store.close();
-      expect(performance.now() - started).toBeLessThan(BUSY * 1.5);
+      expect(performance.now() - started).toBeLessThan(BUSY + 1000);
       expect(all).not.toContain(NOTICE);
       expect(spillFiles(dir)).toHaveLength(1);
     } finally {

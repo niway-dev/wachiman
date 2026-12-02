@@ -132,14 +132,14 @@ export function renameDamaged(path: string, now: Date): string {
 /** Thrown inside a line's transaction when `forget` ran since the importer began its file (spec, "Forget"). */
 export class ForgetHappened extends Error {}
 
-// A plain read, not the generated query: the importer reads it outside any transaction, on whatever handle it was given.
+// A plain query, not the generated one: the spill test passes a proxy that is not a real Database, which Reylo rejects.
 const generationOf = (db: Database) =>
   Number((db.query("select value from meta where key = 'forget_generation'").get() as { value: string } | null)?.value ?? 0);
 
-/** What an importer reads when it starts a file, to pass to `applyLine`. */
+/** What an importer reads once per call, to pass to `applyLine`. */
 export const forgetGeneration = generationOf;
 
-/** `forget` begins by moving this on, so an importer that already read a file stops before it applies another line. */
+// Spec, "Forget".
 export function bumpForgetGeneration(db: Database): void {
   db.transaction(() => setMeta.runSync(db, { key: "forget_generation", value: String(generationOf(db) + 1) })).immediate();
 }

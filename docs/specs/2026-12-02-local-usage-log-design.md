@@ -287,9 +287,10 @@ success; the run files are only deleted after the usage rows are, so a retry fin
 renamed aside as damaged is not opened; forget names it in its output so the user can delete it.
 
 Spill files are never rewritten, because their writers may still append. Forget first adds one to the
-`meta` key `forget_generation` in a write transaction. The spill importer reads that number when it
-starts a file and checks it again inside each line's transaction; when it changed, the importer stops
-that file without applying the line, and releasing its claim tolerates the file being gone. Forget then
+`meta` key `forget_generation` in a write transaction. The spill importer reads that number once, when
+its import begins, and checks it again inside each line's transaction; when it changed, the importer
+stops the whole import without applying the line (a later file must not be read under the new number),
+and releasing its claim tolerates the file being gone. Forget then
 applies every spill file itself, claiming a plain file by rename first so later appends go to a new
 file, importing a claimed file in place (a line applied twice changes nothing), and deleting each file
 once applied; lines appended after the claim are new data and are not forgotten. Only then does it

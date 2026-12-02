@@ -226,7 +226,6 @@ describe("forget against live writers and importers", () => {
     writeFileSync(file, `${spillLine("shop-12345678", "m")}\n${spillLine("other-87654321", "o")}\n`);
     const late = spillLine("other-87654321", "late");
     forgetUsage({ WACHIMAN_HOME: dir }, "shop-12345678");
-    // The writer still has the old name open: its next append goes to a new file, never into one forget replaced.
     appendFileSync(file, `${late}\n`);
     const stored = new Set<string>();
     const db = new Database(join(dir, "usage.sqlite"), { readonly: true });
@@ -235,7 +234,6 @@ describe("forget against live writers and importers", () => {
     const left = existsSync(spillDir(dir))
       ? readdirSync(spillDir(dir)).flatMap((n) => readFileSync(join(spillDir(dir), n), "utf8").split("\n"))
       : [];
-    // Either imported already or still waiting in a spill file: never lost.
     expect(stored.has("r-o") || left.includes(spillLine("other-87654321", "o"))).toBe(true);
     expect(stored.has("r-late") || left.includes(late)).toBe(true);
     expect(stored.has("r-m")).toBe(false);
@@ -263,5 +261,34 @@ describe("forget against live writers and importers", () => {
     db.close();
     expect(query(dir, "select repo_key from projects order by repo_key")).toEqual([{ repo_key: "keep-11111111" }]);
     expect(existsSync(claimed)).toBe(false);
+  });
+
+  test("an importer that was paused after one file does not apply a second file once forget ran", () => {
+    const dir = home();
+    seed(dir, "keep-11111111", "", "k");
+    mkdirSync(spillDir(dir), { recursive: true });
+    const old = new Date("2026-01-01T00:00:00Z");
+    const first = join(spillDir(dir), `${A}.jsonl.00000000-0000-0000-0000-0000000000aa.importing`);
+    const second = join(spillDir(dir), `2-00000000-0000-0000-0000-000000000002.jsonl.00000000-0000-0000-0000-0000000000bb.importing`);
+    writeFileSync(first, `${spillLine("shop-12345678", "m1")}\n`);
+    writeFileSync(second, `${spillLine("shop-12345678", "m")}\n`);
+    utimesSync(first, old, old);
+    utimesSync(second, old, old);
+    const db = openDatabase(join(dir, "usage.sqlite"), { busyTimeoutMs: 500 });
+    let lines = 0;
+    importSpill(db, dir, newProcessState(), {
+      now: new Date("2026-12-02T10:00:00Z"),
+      isAlive: () => false,
+      beforeLine: () => {
+        if (lines++ > 0) return;
+        forgetUsage({ WACHIMAN_HOME: dir }, "shop-12345678");
+        for (const file of [first, second]) {
+          writeFileSync(file, `${spillLine("shop-12345678", "m")}\n`);
+          utimesSync(file, old, old);
+        }
+      },
+    });
+    db.close();
+    expect(query(dir, "select repo_key from projects order by repo_key")).toEqual([{ repo_key: "keep-11111111" }]);
   });
 });

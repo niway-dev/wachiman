@@ -75,7 +75,6 @@ export interface ImportOptions {
   isAlive: (pid: number) => boolean;
   /** Spec, "A lock that does not clear". */
   deadline?: number;
-  /** A test pauses the importer here, after it read a file and before it applies a line. */
   beforeLine?: () => void;
 }
 
@@ -88,6 +87,7 @@ export function importSpill(
   const dir = spillDir(home);
   if (!existsSync(dir)) return 0;
   let imported = 0;
+  const generation = forgetGeneration(db);
   for (const name of readdirSync(dir)) {
     if (deadline !== undefined && Date.now() >= deadline) break;
     const match = SPILL_NAME.exec(name);
@@ -122,11 +122,11 @@ export function importSpill(
     }
     let result: ImportResult = "stopped";
     try {
-      result = importFile(db, dir, source, deadline, beforeLine);
+      result = importFile(db, dir, source, { deadline, beforeLine, generation });
     } finally {
       if (result !== "done" && source !== path) releaseClaim(source, written, now);
     }
-    if (result === "stopped") break;
+    if (result === "stopped" || result === "forgotten") break;
     if (result === "done") imported++;
   }
   return imported;
@@ -143,22 +143,20 @@ function releaseClaim(source: string, written: Date, now: Date) {
 
 type ImportResult = "done" | "unread" | "stopped" | "forgotten";
 
-function importFile(
-  db: Database,
-  dir: string,
-  path: string,
-  deadline?: number,
-  beforeLine?: () => void,
-  /** `forget` imports without the check: it is the one that moved the generation. */
-  guarded = true,
-): ImportResult {
+interface FileOptions {
+  deadline?: number;
+  beforeLine?: () => void;
+  /** Absent when `forget` imports: it is the one that moved the generation. */
+  generation?: number;
+}
+
+function importFile(db: Database, dir: string, path: string, { deadline, beforeLine, generation }: FileOptions = {}): ImportResult {
   let text: string;
   try {
     text = readFileSync(path, "utf8");
   } catch (error) {
     return (error as NodeJS.ErrnoException).code === "ENOENT" ? "done" : "unread";
   }
-  const generation = guarded ? forgetGeneration(db) : undefined;
   const rejected: string[] = [];
   for (const raw of text.split("\n")) {
     if (raw.trim() === "") continue;
@@ -194,11 +192,7 @@ function importFile(
   return "done";
 }
 
-/**
- * Spec, "Forget": applies every spill file, plain and claimed, and deletes each once applied. A plain file is
- * claimed by rename first, so a line its writer appends later lands in a new file and is new data. A claimed
- * file is imported in place; applying a line twice changes nothing. Throws when a file cannot be read.
- */
+// Spec, "Forget". Throws when a file cannot be read.
 export function drainSpill(db: Database, home: string): number {
   const dir = spillDir(home);
   if (!existsSync(dir)) return 0;
@@ -217,7 +211,7 @@ export function drainSpill(db: Database, home: string): number {
       }
       source = claim;
     }
-    const result = importFile(db, dir, source, undefined, undefined, false);
+    const result = importFile(db, dir, source);
     if (result === "unread") throw new Error(`${source} could not be read`);
     drained++;
   }

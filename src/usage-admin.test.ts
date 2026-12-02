@@ -131,6 +131,15 @@ describe("wachiman history --forget with the usage log", () => {
     expect(out.stdout).not.toContain("Nothing to remove.");
   });
 
+  test('still says "Nothing to remove." when the only usage line names a damaged database', () => {
+    const dir = home();
+    const r = repo();
+    writeFileSync(join(dir, "usage.sqlite.damaged-2026-12-01"), "x");
+    const out = run(["history", "--forget", "--repo-dir", r], dir);
+    expect(out.stdout).toContain("usage.sqlite.damaged-2026-12-01");
+    expect(out.stdout).toContain("Nothing to remove.");
+  });
+
   test("never creates usage.sqlite", () => {
     const dir = home();
     const r = repo();

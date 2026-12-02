@@ -16,7 +16,6 @@ import { drainSpill, spillDir, spillFileCount } from "./spill.ts";
 
 const BUSY_TIMEOUT_MS = 2000;
 
-// Derived from the content, so the same run file is the same run on every import.
 const importedId = (run: HistoryRun) => {
   const h = createHash("sha256")
     .update(`wachiman-usage-import\0${JSON.stringify(run)}`)

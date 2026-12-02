@@ -9,7 +9,6 @@ const KEY = "notice_shown_at";
 
 export function claimNotice(db: Database, now: Date): boolean {
   if (getMeta.runSync(db, { key: KEY })) return false;
-  // Checked again inside the lock: two processes that open a new database together agree on one notice.
   return db
     .transaction(() => {
       if (getMeta.runSync(db, { key: KEY })) return false;
