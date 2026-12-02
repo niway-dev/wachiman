@@ -32,12 +32,13 @@ describe("ADR Status lines", () => {
 });
 
 describe("adr-list command", () => {
-  test("prints the readable ADRs that match the filter, and names the unreadable file on stderr", () => {
+  test("prints the ADRs that match the filter and exits 0 when every ADR is readable", () => {
     const run = Bun.spawnSync([process.execPath, join(resolve(import.meta.dir, ".."), "scripts", "adr-list.ts"), "accepted"]);
     const stdout = run.stdout.toString();
     expect(stdout).toContain("0002  Accepted  TypeScript on Bun, no runtime dependencies");
     expect(stdout).not.toMatch(/^\d{4} {2}Proposed {2}/m);
-    expect(run.stderr.toString()).toContain("0001-distribution-and-trust.md");
+    expect(run.stderr.toString()).toBe("");
+    expect(run.exitCode).toBe(0);
   });
 });
 
