@@ -17,6 +17,7 @@ export { default as insertMachine } from "./queries/insert_machine.sql";
 export { default as insertProject } from "./queries/insert_project.sql";
 export { default as insertRunFile } from "./queries/insert_run_file.sql";
 export { default as insertRunFinding } from "./queries/insert_run_finding.sql";
+export { default as listFailedRunsWithPendingCalls } from "./queries/list_failed_runs_with_pending_calls.sql";
 export { default as listPendingRuns } from "./queries/list_pending_runs.sql";
 export { default as recomputeRunTotals } from "./queries/recompute_run_totals.sql";
 export { default as setMeta } from "./queries/set_meta.sql";

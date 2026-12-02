@@ -299,7 +299,7 @@ The pid check can be wrong in one direction that matters: two containers sharing
 see each other's processes, so a live run can look dead. That is why the mark is never final. A completion that arrives for a row already marked `failed` wins: the row becomes `complete` with its
 real figures. A row only moves forward, `pending` to `failed` to `complete`, and never back. A run's
 totals (`cost_usd`, `unknown_cost_calls`) are never added to in place: every change to one of
-its calls recomputes them from its calls in the same transaction, so a late completion corrects them.
+its calls recomputes them from its calls in the same transaction, so a late completion corrects them. A pending call that arrives under a run already marked `failed` (a live process that looked dead) is failed by the next mark too, with its run's totals recomputed.
 
 ### When a write fails
 

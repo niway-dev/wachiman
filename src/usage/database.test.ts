@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { migrate } from "./generated/store.generated.js";
 import { CREDENTIALS, OPERATIONS, TARGET_KINDS } from "./constants.ts";
-import { applyLine, markStale, openDatabase, openOrReplaceDamaged, pruneOld } from "./database.ts";
+import { applyLine, isBadRow, markStale, openDatabase, openOrReplaceDamaged, pruneOld } from "./database.ts";
 import { line, NOW, run } from "./fixtures.ts";
 
 const memory = () => {
@@ -135,6 +135,14 @@ describe("AC17: every name the engine can use survives a write and a read", () =
   });
 });
 
+describe("isBadRow", () => {
+  test("an error that says the database is locked is never the row's fault, with or without a code", () => {
+    expect(isBadRow(new Error("database is locked"))).toBe(false);
+    expect(isBadRow(Object.assign(new Error("database is locked"), { code: "SQLITE_BUSY" }))).toBe(false);
+    expect(isBadRow(new TypeError("missing parameter"))).toBe(true);
+  });
+});
+
 describe("markStale (AC4 second half, AC16)", () => {
   const deadPid = 2 ** 22 + 12345;
   const seed = (db: Database, over: Parameters<typeof run>[0], callId = "c-1") =>
@@ -165,6 +173,14 @@ describe("markStale (AC4 second half, AC16)", () => {
     seed(db, { heartbeat_at: NOW });
     markStale(db, at(6 * HOUR + 1000), () => true);
     expect(row<{ state: string }>(db, "select state from runs").state).toBe("failed");
+  });
+
+  test("a pending call that arrives under a run already marked failed is failed by the next mark", () => {
+    const db = memory();
+    applyLine(db, line({ run: { id: "r-1", state: "failed" }, call: { id: "c-1", run_id: "r-1", state: "pending" } }));
+    markStale(db, at(1000), () => true);
+    expect(db.query("select state, cost_known from calls").get()).toEqual({ state: "failed", cost_known: 0 });
+    expect(db.query("select unknown_cost_calls from runs").get()).toEqual({ unknown_cost_calls: 1 });
   });
 
   test("a complete run is left alone", () => {

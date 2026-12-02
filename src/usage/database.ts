@@ -14,6 +14,7 @@ import {
   getRunState,
   insertRunFile,
   insertRunFinding,
+  listFailedRunsWithPendingCalls,
   listPendingRuns,
   migrate,
   recomputeRunTotals,
@@ -49,7 +50,7 @@ export const isDamaged = (error: unknown) =>
 
 /** Spec, "When a write fails". */
 export const isBadRow = (error: unknown) =>
-  chain(error).every((e) => !/^SQLITE_/.test(e.code) || /^SQLITE_(CONSTRAINT|MISMATCH)/.test(e.code));
+  !isBusy(error) && chain(error).every((e) => !/^SQLITE_/.test(e.code) || /^SQLITE_(CONSTRAINT|MISMATCH)/.test(e.code));
 
 export function spendBudget(db: Database, deadline: number): void {
   setBusyTimeout(db, Math.max(1, deadline - Date.now()));
@@ -165,6 +166,10 @@ export function markStale(db: Database, now: Date, isAlive: (pid: number) => boo
       failRun.runSync(db, { id: pending.id ?? "", pending: PENDING, failed: FAILED });
       failPendingCalls.runSync(db, { run_id: pending.id ?? "", pending: PENDING, failed: FAILED });
       recomputeRunTotals.runSync(db, { run_id: pending.id ?? "" });
+    }
+    for (const failed of listFailedRunsWithPendingCalls.runSync(db, { failed: FAILED, pending: PENDING })) {
+      failPendingCalls.runSync(db, { run_id: failed.id ?? "", pending: PENDING, failed: FAILED });
+      recomputeRunTotals.runSync(db, { run_id: failed.id ?? "" });
     }
   }).immediate();
 }
