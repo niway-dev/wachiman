@@ -132,9 +132,7 @@ export function renameDamaged(path: string, now: Date): string {
 /** Thrown inside a line's transaction when `forget` ran since the importer began its file (spec, "Forget"). */
 export class ForgetHappened extends Error {}
 
-// A plain query, not the generated one: the spill test passes a proxy that is not a real Database, which Reylo rejects.
-const generationOf = (db: Database) =>
-  Number((db.query("select value from meta where key = 'forget_generation'").get() as { value: string } | null)?.value ?? 0);
+const generationOf = (db: Database) => Number(getMeta.runSync(db, { key: "forget_generation" })?.value ?? 0);
 
 /** What an importer reads once per call, to pass to `applyLine`. */
 export const forgetGeneration = generationOf;

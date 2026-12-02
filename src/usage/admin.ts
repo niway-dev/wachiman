@@ -142,7 +142,11 @@ const machineOf = (db: Database, now: Date): MachineRow =>
   ensureMachine(db, { id: newId(), created_at: now.toISOString(), ...describeMachine() });
 
 /** Spec, "Forget". Without `repoKey` it deletes every project and run. */
-export function forgetUsage(env: Record<string, string | undefined>, repoKey: string | undefined): ForgetResult {
+export function forgetUsage(
+  env: Record<string, string | undefined>,
+  repoKey: string | undefined,
+  hooks: { afterClaim?: (plain: string) => void } = {},
+): ForgetResult {
   const home = wachimanHome(env);
   const path = join(home, "usage.sqlite");
   const damaged = existsSync(home)
@@ -157,7 +161,7 @@ export function forgetUsage(env: Record<string, string | undefined>, repoKey: st
     try {
       // Order matters: see the spec, "Forget".
       bumpForgetGeneration(db);
-      result.spillFiles = drainSpill(db, home);
+      result.spillFiles = drainSpill(db, home, hooks);
       db.transaction(() => {
         const counts = countForgettable.runSync(db, { repo_key: repoKey ?? "" });
         result.runs = Number(counts?.runs ?? 0);

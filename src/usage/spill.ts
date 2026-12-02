@@ -193,7 +193,7 @@ function importFile(db: Database, dir: string, path: string, { deadline, beforeL
 }
 
 // Spec, "Forget". Throws when a file cannot be read.
-export function drainSpill(db: Database, home: string): number {
+export function drainSpill(db: Database, home: string, hooks: { afterClaim?: (plain: string) => void } = {}): number {
   const dir = spillDir(home);
   if (!existsSync(dir)) return 0;
   let drained = 0;
@@ -210,6 +210,7 @@ export function drainSpill(db: Database, home: string): number {
         throw error;
       }
       source = claim;
+      hooks.afterClaim?.(join(dir, name));
     }
     const result = importFile(db, dir, source);
     if (result === "unread") throw new Error(`${source} could not be read`);
