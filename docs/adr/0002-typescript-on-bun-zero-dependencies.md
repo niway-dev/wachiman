@@ -132,8 +132,9 @@ in `.sql` files loaded through Reylo. Two parts of this ADR change, for the stor
    `src/` as it is. Reylo's runtime preload is never used: it reads `DATABASE_URL` from the user's shell
    and tries to open that database.
 2. **Reylo's runner ships inside the built module.** It is code that runs beside the signed-in session
-   on a laptop, so it is listed below. A test checks the built module on every build: its only import
-   is `bun:sqlite`, and it contains no read of the environment. The engine and the providers never load
+   on a laptop, so it is listed below. A test checks the built module on every build: it imports no
+   package, only `bun:sqlite` and Node built-ins (`node:*`), and it contains no read of the environment;
+   the store receives `WACHIMAN_HOME` and its settings from the caller, as `wachimanHome(env)` does. The engine and the providers never load
    it; only the laptop entry points do, by dynamic import, so GitHub Actions never runs it.
 
 Checked in a lab on 2026-12-02 (`reylo@0.9.0`, Bun 1.4.5, Reylo's own Bun example): one built file of
@@ -142,7 +143,7 @@ unset and set to an unrelated database.
 
 | Package | Version | Why | Where it may be imported |
 | --- | --- | --- | --- |
-| `reylo` | 0.9.0 | Typed `.sql` queries and migrations for the usage log; the owner's choice. MIT, compatible with the FSL terms of [ADR 0013](0013-license-fsl-1-1-alv2.md); its licence text ships beside the built module | `src/usage/` only, as a development dependency; its runner reaches users only inside the built store module |
+| `reylo` | 0.9.0 | Typed `.sql` queries and migrations for the usage log; the owner's choice. MIT, compatible with the FSL terms of [ADR 0013](0013-license-fsl-1-1-alv2.md); its licence text ships beside the built module | `src/usage/` and the build script that runs its plugin, as a development dependency; its runner reaches users only inside the built store module |
 | `bun` | 1.4.5 (was 1.3.4) | The runtime, moved to the newest version ([ADR 0061 amendment](0061-bun-is-the-development-toolchain-with-a-ratchet-for-what-already-exists.md)) | Unchanged: nowhere |
 
 The TypeScript version Reylo needs to type-check `.sql` imports (7.1, a beta on this date) is a

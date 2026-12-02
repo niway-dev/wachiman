@@ -267,7 +267,14 @@ forget.
 Forget is a command the user runs on purpose, so unlike the review path it fails loudly. If the store
 cannot be opened, or the delete does not commit, it exits non-zero with the reason and never reports
 success; the run files are only deleted after the usage rows are, so a retry finishes both. Spill files
-of that repository are deleted with them.
+of that repository are deleted with them, and so is `usage-spill/rejected.jsonl`. A database renamed
+aside as damaged is not opened; forget names it in its output so the user can delete it.
+
+### Retention setting
+
+`WACHIMAN_USAGE_DAYS` reads like `AGENT_REVIEW_HISTORY_DAYS` of ADR 0020 decision 8: a whole number of
+days, and `0` keeps forever. An invalid value never stops a review, unlike the history setting: the
+store prints one warning and keeps 365.
 
 ### Pruning
 
@@ -290,7 +297,7 @@ either holds:
 The pid check can be wrong in one direction that matters: two containers sharing the home folder do not
 see each other's processes, so a live run can look dead. That is why the mark is never final. A completion that arrives for a row already marked `failed` wins: the row becomes `complete` with its
 real figures. A row only moves forward, `pending` to `failed` to `complete`, and never back. A run's
-totals (`cost_usd`, `unknown_cost_calls`, tokens) are never added to in place: every change to one of
+totals (`cost_usd`, `unknown_cost_calls`) are never added to in place: every change to one of
 its calls recomputes them from its calls in the same transaction, so a late completion corrects them.
 
 ### When a write fails
@@ -299,6 +306,12 @@ When a step throws (cannot open, disk full, still busy after the timeout, damage
 writes the row to a spill file, prints one warning per process on standard error, and returns. Nothing
 the log prints ever goes to standard output, because `loop` parses the review's standard output as JSON. If the spill write also
 fails, it prints the warning and returns. No path reaches the review's result or exit code.
+
+- **The store cannot even load** (the dynamic import fails): the entry point catches it, prints the
+  one warning, and reviews with no recorder.
+- **A lock that does not clear.** Each write waits at most the busy timeout (2 seconds). After the first
+  timeout in a process, the recorder stops waiting and spills every later row of that process, so a
+  stuck lock costs a review at most 2 seconds.
 
 - **A damaged database.** When SQLite reports the file is not a database or is corrupt, the store
   renames it to `usage.sqlite.damaged-<date>`, creates a new one, prints one warning naming the renamed
@@ -447,6 +460,8 @@ All of them are proposed and take effect when stage 1 merges. The build order is
 | 47 | A killed run's calls were not counted as unknown cost, so it showed $0 as if known | Marking stale calls `failed` adds them to `unknown_cost_calls` |
 | 48 | Two processes opening a new database could create two machine rows | One-row constraint and insert-or-ignore, for machine and project |
 | 49 | Other stale passages (ADR 0066 "no output", ADR 0061 header and non-goals, flow 4 diagram, target kinds, base decision 9, the ledger's storage promise) | Each corrected; the ledger promise is named as a stage 2 change |
+| 53 | Retention setting values, a failed dynamic import and a stuck lock were unspecified | "Retention setting" and "When a write fails" |
+| 54 | Forget did not cover damaged databases and rejected spill lines | It deletes rejected lines and names damaged files |
 | 50 | A late completion left the run's totals wrong | Totals are recomputed from the calls on every change |
 | 51 | No rule for a damaged database or a broken spill line | Renamed aside and recreated; broken lines kept apart |
 | 52 | Layers 3 and 4 could ship in different releases | The plan releases the stack together |

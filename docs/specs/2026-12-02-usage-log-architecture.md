@@ -62,7 +62,7 @@ A runner sends to two places that have nothing to do with each other, each behin
 flowchart LR
     CI[Review on a runner] -->|team store on| T[Team store: the team's dashboard, spend analysis and spend limit]
     CI -->|telemetry on| N[Anonymous telemetry: Niway's own figures]
-    CI -->|both off| X[Nothing is recorded]
+    CI -->|both off| X[Nothing new is recorded; a configured spend ledger still records]
 ```
 
 | | Team store | Anonymous telemetry |
@@ -115,12 +115,13 @@ sequenceDiagram
 ```
 
 Sending the same batch twice changes nothing, because the row's UUID is its identity on both sides.
-A row still pending is never sent, since it would be accepted once and its final figures ignored
-afterwards. A row left by a dead process becomes `failed` by the stale-run rule of the stage 1 design,
+A row still pending is never sent: its figures are not final, and a receiver would count a run in
+progress as spend. A row left by a dead process becomes `failed` by the stale-run rule of the stage 1 design,
 and only rows in a final state are sent. Because a late completion can still turn `failed` into
 `complete`, the receiver applies the same forward-only rule: an incoming row replaces a stored one only
-when its state is further along. On the machine, a row whose state moves forward after it was sent has
-its `uploaded_at` cleared, so the next batch sends it again. Both are stage 2 contract points.
+when its state is further along. On the machine, any change to a row after it was sent (a state that
+moves forward, or run totals recomputed by a late call) clears its `uploaded_at`, so the next batch sends
+it again; rows carry an `updated_at`, and for the same state the receiver keeps the later one. Both are stage 2 contract points.
 
 ## 5. Project identity
 

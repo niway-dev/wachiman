@@ -72,7 +72,7 @@ exists to stop.
 - Every laptop run writes a few rows to a local SQLite file; the review itself is unchanged.
 - Paths and branch names stay on the machine for up to a year, against 30 days for run files; project
   rows (repository key, root, name) stay until forget. None of it leaves the machine, and forget
-  removes all of it.
+  removes it, except a database set aside as damaged, which forget names for the user to delete.
 - The package gains a store module built ahead of time (the ADR 0002 amendment of 2026-12-02).
 - The local dashboard can answer spend questions across projects from one query.
 - Reference pages that say a laptop run stores nothing without `--history` must change in the same

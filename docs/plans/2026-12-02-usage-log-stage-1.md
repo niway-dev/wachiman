@@ -53,9 +53,10 @@ Do first, in this order, and stop at the first failure:
    `bun check` sees the types of `.sql` imports. If not, either check `src/usage/` with TypeScript 7.1 as a
    separate step (exact version, added to the ADR 0002 table) or have the build emit declarations. Pick
    the one with fewer moving parts and say why.
-5. **Guard test** (`test/usage-build.test.ts`): the built module imports only `bun:sqlite`; it contains no
-   `process.env`, `Bun.env`, `DATABASE_URL`, `worker_threads` or `child_process`; it runs from a copy in
-   an empty folder with `DATABASE_URL` set to an unrelated value (AC13).
+5. **Guard test** (`test/usage-build.test.ts`): the built module imports no package, only `bun:sqlite` and `node:*`;
+   it contains no `process.env`, `Bun.env`, `DATABASE_URL`, `worker_threads` or `child_process`; it runs from a copy in
+   an empty folder with `DATABASE_URL` set to an unrelated value (AC13). Run it on 1.4.5 and on 1.3.4
+   (the `engines.bun` floor); if 1.3.4 fails, raise the floor (ADR 0028 amendment).
 6. The shipped `bunfig.toml` gets no `preload`.
 
 Done when: suite green on 1.4.5, the guard test passes, and the choices in steps 3 and 4 are written in

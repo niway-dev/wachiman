@@ -146,7 +146,8 @@ Two facts shape the decision:
 **Status:** proposed; takes effect when unit 1 of [the usage log stage 1 plan](../plans/2026-12-02-usage-log-stage-1.md)
 merges, and only if the whole test suite passes on the new version.
 
-The owner asked to use the newest Bun ("no reason not to"). Decision 3 is reversed: the `bun`
+The owner asked to use the newest Bun ("no reason not to"). Decision 3 is reversed: the `bun_version` default of the reusable workflows consumers call
+(`review.yml`, `review-platform.yml`, `wachiman-platform.yml`) and of `templates/caller-workflow.yml`, the `bun`
 dependency of the npm package ([ADR 0028](0028-the-npm-package-installs-bun-itself-behind-a-node-launcher-and-no-windows-executable.md)),
 the Bun the CI test shards install, and `@types/bun` move to 1.4.5, the version `fmt` and `check`
 already use. The "Reopen when" item about consumers moving to 1.4 is therefore met for `fmt` and
