@@ -489,6 +489,30 @@ documentation, naming and style for last, only if budget remains. What it costs:
 dropped when the budget runs out, by design. What it must not cost: tests stay readable as evidence
 for every hunter, and a wrong assertion counts as important.
 
+### Fair test on four fresh pull requests (2026-12-02)
+
+Four merged agent-orchestrator pull requests that no prompt author had read (9194, 9298, 9309,
+9265, first review each), nine CodeRabbit defects. GPT-6.2 Sol (medium) rated each defect at the
+head: 2 blocker, 6 should-fix, 1 unclear (9298-r1-i01, left out). The prompt authors never read the
+defect text. One run per arm, both on Sonnet 5.5; a Sonnet scorer judged both runs blind (anonymous
+run labels, key kept apart).
+
+| Arm | Important caught (of 8) | Partial | Findings | Cost (4 PRs) | Per PR |
+| --- | --- | --- | --- | --- | --- |
+| Kite (released engine) | 2 | 1 | 9 | $1.47 | $0.37 |
+| Kurapika (`WACHIMAN_LENSES=all`) | 5 | 1 | 27 | $5.78 | $1.45 |
+
+- Kurapika caught everything Kite caught, plus both defects of 9265 (one blocker) and 9309-r1-i02.
+- The three extra catches cost $4.31, about $1.44 each, close to the $1.38 measured on held-out.
+- Neither arm caught the two defects of 9194 (Go, 1,002 added lines).
+- Limits: one run per arm, eight defects. Precision is not measured: Kurapika reported three times
+  as many findings, and how many of the extra ones are noise is unknown.
+- Kite also completed two of these events on GPT-6.2 Sol (medium) through `WACHIMAN_EXP_LOCAL_CODEX`
+  before the Codex quota ran out; that arm is not scored.
+
+Data: `/tmp/fresh4` (events, defects, severity), `/tmp/pr-checks/f4kite-r1`, `f4kura-r1`,
+`/tmp/f4score` (packages, verdicts) and the key kept apart; to be copied to the benchmarks repository.
+
 ### The gap, stated once (2026-11-30, read this first)
 
 The gap is real and large. Every one of CodeRabbit's 41 reference defects on the two sets was read
