@@ -269,6 +269,11 @@ Progress and warnings go to stderr; the report goes to stdout (or `--output`), s
 request took 34 s for its one call. `Ctrl-C` stops the review after the call it interrupts,
 removes the snapshot and exits 130.
 
+**Saving the result.** `--format json --result-version 2 --output review.json` writes the full
+`wachiman.review-result/2` file (a working-tree review writes `/2` without the flag). With
+`--no-verify` it is the input of `scripts/replay-verifier.ts`, an internal benchmark tool that
+runs the verifier again on the saved findings against a checkout of the head, without a new review.
+
 **Profiles.** A profile is the Claude account (a Claude Code configuration directory) that runs the
 review. There are three kinds:
 

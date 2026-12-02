@@ -184,6 +184,7 @@ export { REVIEW_INPUT_FORMAT, REVIEW_RESULT_V1, REVIEW_RESULT_V2 } from "./forma
 export { tierWord };
 import {
   REVIEW_INPUT_FORMAT,
+  REVIEW_RESULT_V1,
   REVIEW_RESULT_V2,
   assertReviewInputFormat,
   type Origin,
@@ -4388,6 +4389,79 @@ async function verifyFindings(
     baseSnap?.release();
     if (dir) rmSync(dir, { recursive: true, force: true });
   }
+}
+
+/**
+ * Replays the verifier on the findings a saved `wachiman.review-result/2` holds, as `verifyFindings`
+ * runs inside a review (ADR 0027, ADR 0030): same prompt, same verdict rules, one call. It is the
+ * entry of `scripts/replay-verifier.ts`, an internal benchmark tool. The result must come from a run
+ * with the verifier off; a `/1` result, or one that already carries a `verification`, is refused.
+ * `files` are the hunks of the reviewed change (the prompt quotes those of the cited files); with none,
+ * the verifier reads the files instead. Returns a new result: findings annotated, `verification` set,
+ * the verifier's cost added to `execution`.
+ */
+export async function replayVerifier(
+  result: ReviewResult,
+  p: { headDir: string; files: ReviewFile[]; options: ReviewOptions & { verify: { model: string; budgetUsd: number } } },
+  deps: CoreDeps,
+): Promise<ReviewResult> {
+  const format = (result as { format?: unknown } | null)?.format;
+  if (format === REVIEW_RESULT_V1) {
+    throw new UsageError(
+      `The result is ${REVIEW_RESULT_V1}, which carries no origin or verification fields; replay needs ${REVIEW_RESULT_V2} (wachiman local --result-version 2).`,
+    );
+  }
+  if (format !== REVIEW_RESULT_V2) {
+    throw new UsageError(`Not a ${REVIEW_RESULT_V2} file: format is ${JSON.stringify(format)}.`);
+  }
+  if (!Array.isArray(result.findings) || typeof result.change?.describe !== "string" || typeof result.change?.head?.sha !== "string") {
+    throw new UsageError(`Malformed ${REVIEW_RESULT_V2}: it needs a findings array and change.describe and change.head.sha.`);
+  }
+  if (result.verification)
+    throw new UsageError("The result already carries a verification; replay needs a run with the verifier off (--no-verify).");
+  const anchors = new Map(result.findings.map((f) => [`${f.path}:${f.line}`, f.anchor]));
+  // Back to what the batches produced: the fields verification and the result add are recomputed.
+  const bare = result.findings.map((f): Finding => {
+    const {
+      anchor: _a,
+      id: _i,
+      references: _r,
+      origin: _o,
+      originReason: _or,
+      originEvidence: _oe,
+      verification: _v,
+      tier: _t,
+      priority: _p,
+      rank: _k,
+      ...finding
+    } = f;
+    return finding;
+  });
+  const change = result.change;
+  const context: ReviewContext = {
+    describe: change.describe,
+    headSha: change.head.sha,
+    headDir: p.headDir,
+    since: null,
+    paths: [],
+    dropped: 0,
+    everyFile: "",
+    meta: { title: change.title, body: change.description, author: change.author },
+    instructions: "",
+    costTags: { repo: change.repository.name },
+  };
+  const verified = await verifyFindings(deps, p.options, context, bare, p.files, p.options.verify.budgetUsd);
+  return {
+    ...result,
+    findings: verified.findings.map((f) => ({ ...f, anchor: anchors.get(`${f.path}:${f.line}`) ?? "outside" })),
+    verification: verified.record,
+    execution: {
+      ...result.execution,
+      costUsdEstimate: result.execution.costUsdEstimate + verified.record.costUsd,
+      usage: addUsage(result.execution.usage, verified.usage),
+      calls: result.execution.calls + (verified.record.status === "nothing" || verified.record.status === "skipped" ? 0 : 1),
+    },
+  };
 }
 
 /** The most the matching call may spend (ADR 0057): a small call, since it compares a few findings with a few entries. */
