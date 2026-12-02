@@ -21,7 +21,8 @@ import type { ProviderAuth } from "./providers/types";
  * There is no `description` kind: the engine never asks a model to write a pull request
  * description. The summary in a review is part of the review's own structured output.
  */
-export type Operation = "review" | "re-review" | "reply" | "on-demand" | "verify";
+export const OPERATIONS = ["review", "re-review", "reply", "on-demand", "verify"] as const;
+export type Operation = (typeof OPERATIONS)[number];
 
 /**
  * Tokens a call used. `input` excludes cached tokens, so the four fields never overlap.

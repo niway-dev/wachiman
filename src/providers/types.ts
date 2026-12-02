@@ -105,7 +105,8 @@ export interface ProviderResult {
  * (the developer's own sign-in, the local mode: ADR 0019). The last two report a dollar figure that
  * is an API-price equivalent, not a charge.
  */
-export type ProviderAuth = "api-key" | "oauth-token" | "subscription";
+export const PROVIDER_AUTHS = ["api-key", "oauth-token", "subscription"] as const;
+export type ProviderAuth = (typeof PROVIDER_AUTHS)[number];
 
 export interface ProviderAdapter {
   /** The value of `WACHIMAN_PROVIDER` that selects it. */
