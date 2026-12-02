@@ -116,14 +116,14 @@ export function importSpill(db: Database, home: string, state: ProcessState, { n
         // spec, "Two importers, or a crash midway"
       }
     }
-    let done = false;
+    let result: ImportResult = "stopped";
     try {
-      done = importFile(db, dir, source, deadline);
+      result = importFile(db, dir, source, deadline);
     } finally {
-      if (!done && source !== path) releaseClaim(source, written, now);
+      if (result !== "done" && source !== path) releaseClaim(source, written, now);
     }
-    if (!done) break;
-    imported++;
+    if (result === "stopped") break;
+    if (result === "done") imported++;
   }
   return imported;
 }
@@ -138,18 +138,20 @@ function releaseClaim(source: string, written: Date, now: Date) {
   }
 }
 
-function importFile(db: Database, dir: string, path: string, deadline?: number): boolean {
+type ImportResult = "done" | "unread" | "stopped";
+
+function importFile(db: Database, dir: string, path: string, deadline?: number): ImportResult {
   let text: string;
   try {
     text = readFileSync(path, "utf8");
-  } catch {
-    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "ENOENT" ? "done" : "unread";
   }
   const rejected: string[] = [];
   for (const raw of text.split("\n")) {
     if (raw.trim() === "") continue;
     if (deadline !== undefined) {
-      if (Date.now() >= deadline) return false;
+      if (Date.now() >= deadline) return "stopped";
       spendBudget(db, deadline);
     }
     const parsed = parseSpillLine(raw);
@@ -174,5 +176,5 @@ function importFile(db: Database, dir: string, path: string, deadline?: number):
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
   }
-  return true;
+  return "done";
 }

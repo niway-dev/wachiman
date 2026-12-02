@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { migrate } from "./generated/store.generated.js";
@@ -169,6 +169,19 @@ describe("importSpill (AC5, second half)", () => {
     importSpill(db, dir, state, { now: NOW_DATE, isAlive: alive([]) });
     expect(db.query("select id from runs").all()).toEqual([{ id: "r-stale" }]);
     expect(readdirSync(spillDir(dir))).toEqual([claimed(501)]);
+  });
+
+  test("a spill file that cannot be read is left under its claim and not counted, and the next file still imports", () => {
+    const dir = home();
+    const state = newProcessState(1);
+    const db = memory();
+    appendSpill(dir, state, line({ call: null }));
+    rmSync(spillFile(dir, state));
+    mkdirSync(join(spillDir(dir), `400-${UUID}.jsonl`));
+    writeFileSync(join(spillDir(dir), `500-${UUID}.jsonl`), text(line({ run: { id: "r-ok" }, call: null })));
+    expect(importSpill(db, dir, state, { now: NOW_DATE, isAlive: alive([]) })).toBe(1);
+    expect(db.query("select id from runs").all()).toEqual([{ id: "r-ok" }]);
+    expect(readdirSync(spillDir(dir))).toHaveLength(1);
   });
 
   test("a write that fails for a reason other than the row leaves the file for the next import and rejects nothing", () => {

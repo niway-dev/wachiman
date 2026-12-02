@@ -323,7 +323,7 @@ fails, it prints the warning and returns. No path reaches the review's result or
 - **An unreadable spill line** (cut short by a crash, or invalid JSON) is copied to
   `usage-spill/rejected.jsonl` and skipped; the rest of the file imports normally. A line that is
   well formed but fails to write for a reason other than its own content (a lock, a full disk, an
-  I/O error) is not rejected: the import stops, the file stays, and the next open tries it again.
+  I/O error) is not rejected: the import stops, the file stays, and the next open tries it again. A file that cannot be read for any reason but being gone also stays, and the next open tries it again; the files after it are still imported.
 
 - **One file per process:** `<home>/usage-spill/<pid>-<uuid>.jsonl`, mode 0600, in a directory with
   mode 0700 that is re-applied on every write, as the history store does. No two processes ever
