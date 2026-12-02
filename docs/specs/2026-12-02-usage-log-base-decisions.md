@@ -20,11 +20,11 @@ it anywhere is a separate, opt-in step, chosen per project. The query layer is R
 | 5 | Scope: GitHub Actions | Decided | A runner has no local disk to keep. With telemetry on, the run sends its log to the server; with telemetry off it sends nothing and there is no log of that run. This reverses ADR 0065's non-goal "telemetry from Actions runs", its decision 1 (CI never counts as a yes, and turning telemetry on needs a terminal outside CI) and the CI exclusion in `docs/telemetry-api.md`. A repository says yes with a `telemetry: on` input in its workflow. |
 | 6 | Record or copy | Open | Today the record is one JSON file per review (see "What exists today"). Whether SQLite replaces those files or is written beside them is not decided. |
 | 7 | Row identity and upload | Proposed | See "Upload without duplicates". |
-| 8 | What may be uploaded | Decided, id open | The telemetry decision (ADR 0065) is amended: the usage log may be uploaded after opt-in, for the projects the user enabled. Only figures travel: costs, tokens, durations, sizes of changes, versions. The project's name and details never do; the receiver gets a generated placeholder name (two words, like `singing-frog`). The user sees real names in their own dashboard. Which id travels with the placeholder is open, and it decides whether the project stays unidentifiable. |
+| 8 | What may be uploaded | Decided, id open | The telemetry decision (ADR 0065) is amended: the usage log may be uploaded after opt-in, for the projects the user enabled. Only figures travel: costs, tokens, durations, sizes of changes, versions. In anonymous telemetry the project's name never does; the receiver gets a generated placeholder name (two words, like `singing-frog`). The user sees real names in their own dashboard. Which id travels with the placeholder is open, and it decides whether the project stays unidentifiable. |
 | 9 | How Reylo enters | Decided, conditions open | The owner trusts and adopts Reylo. Intended shape: queries built ahead of time, so no preload runs beside the key. But this package has no build step today: it publishes and runs `src/` as is, and Actions run it with no `node_modules`. So Reylo needs either a new build step for the package or its runtime preload; that choice is open. ADR 0002 still asks for an exact version, an import location, and nothing beside the key or in Actions; those are not settled, and its runtime size is unconfirmed. |
 | 10 | Migrations | Decided | Reylo Migrate. |
 | 11 | Backfill | Decided | Import the existing run files of every machine. It doubles as the first stress test of the migrations. |
-| 12 | Announcement | Decided | Say it plainly: everything is stored on your machine and nothing is sent unless you turn it on. Present it as a feature, because local data is what lets the user see their own spend. |
+| 12 | Announcement | Decided | Say it plainly: on a laptop everything is stored on your machine and nothing is sent unless you turn it on; on GitHub Actions nothing is stored, and a run is sent only with `telemetry: on`. Present it as a feature, because local data is what lets the user see their own spend. |
 | 13 | Telemetry is per project | Decided | Accepting telemetry does not send everything. Each project is marked as allowed to send or not, so a user can send only their own, or only the public ones. |
 | 14 | Machine | Decided | A machine UUID, with the machine's specs stored beside it (OS, architecture, CPU, memory). ADR 0065 decision 2 bars machine ids, and decision 3 allows only one random installation UUID that is created on yes and can be reset. This UUID is created always and stored with specs, so it and the specs need the ADR 0065 amendment before either is uploaded; how coarse the specs must be is part of it. |
 | 15 | Project shape | Decided in principle | The tool adapts to what the developer has and restricts nothing. Many projects each with Wachiman is fine. Two repositories of one product (an API and a web app) can be linked. See "Hierarchy". |
@@ -68,7 +68,8 @@ Chosen: A, with the project as a column and the per-project send flag as a colum
 ## Hierarchy
 
 1. **Machine:** UUID plus specs.
-2. **Project:** the id in `.wachiman.yml`, a display name the user can edit, and the send flag.
+2. **Project:** the local id of decision 1, the shared id from `.wachiman.yml` when one is linked, a
+   display name the user can edit, and the send flag.
 3. **Root:** the folder holding a `.wachiman.yml`. A monorepo with three mini-projects that each have their
    own file is three projects; one file at the top is one project. The tool follows what it finds.
 4. **Link (optional):** "this project connects to that one", with a role (frontend, backend, shared), so
