@@ -42,7 +42,7 @@ Do first, in this order, and stop at the first failure:
    Migrate and one `.sql` query, and build `src/usage/` into one module with `Bun.build` and the
    `reylo/esbuild` plugin.
 3. **Where the built module lives.** A new top-level folder (`dist/`) is not allowed in this repository
-   (the push hook rejects it). Default: commit it as `src/usage/generated/store.js`, and add a CI step
+   (the push hook rejects it). Default: commit it as `src/usage/generated/store.generated.js`, and add a CI step
    that rebuilds it and fails if the bytes differ. This keeps `bun test` and the published `src/` working
    with no build at install or publish time. Add `src/usage/generated/**` to the `ignorePatterns` of
    `[fmt]` and `[lint]` in `bunfig.toml`, to the scope of `bun check` and the ratchet, and to the paths

@@ -1,10 +1,10 @@
 #!/usr/bin/env bun
 /**
  * Builds the usage store (`src/usage/store-entry.ts`, its `.sql` queries and Reylo's migration runner) into
- * one plain module, `src/usage/generated/store.js` (ADR 0002, amendment 2026-12-02). The module is committed,
+ * one plain module, `src/usage/generated/store.generated.js` (ADR 0002, amendment 2026-12-02). The module is committed,
  * and CI rebuilds it and fails on any difference, so the output must not depend on the machine or the folder.
  *
- *   bun scripts/build-usage.ts                build src/usage/generated/store.js
+ *   bun scripts/build-usage.ts                build src/usage/generated/store.generated.js
  *   bun scripts/build-usage.ts --check-types  type-check src/usage with TypeScript 7.1, which can read the `.sql` imports
  *
  * `bun check` cannot type a `.sql` import (TS2307), so the root tsconfig.json leaves `src/usage` out and
@@ -70,8 +70,8 @@ async function build() {
     plugins: [reylo()],
   });
   if (!result.success) throw new Error(result.logs.map(String).join("\n"));
-  writeFileSync(join(out, "store.js"), readFileSync(join(scratch, "store.js")));
-  // Reylo's runner is inside store.js, and its MIT licence asks for the notice to travel with it.
+  writeFileSync(join(out, "store.generated.js"), readFileSync(join(scratch, "store.js")));
+  // Reylo's runner is inside store.generated.js, and its MIT licence asks for the notice to travel with it.
   writeFileSync(join(out, "reylo.LICENSE"), readFileSync(join(root, "node_modules", "reylo", "LICENSE")));
-  console.log(`built src/usage/generated/store.js (${result.outputs[0]!.size} bytes)`);
+  console.log(`built src/usage/generated/store.generated.js (${result.outputs[0]!.size} bytes)`);
 }

@@ -1,6 +1,6 @@
 /**
  * The entry of the built usage store module (ADR 0002, amendment 2026-12-02). `scripts/build-usage.ts`
- * turns this file, its `.sql` queries and Reylo's migration runner into `generated/store.js`, which is
+ * turns this file, its `.sql` queries and Reylo's migration runner into `generated/store.generated.js`, which is
  * what the package publishes and loads. Later units add the store logic here; this one only proves the
  * build. Nothing in `src/usage/` may read the environment: the caller passes every setting in.
  */
