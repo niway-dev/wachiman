@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -13,9 +14,7 @@ import {
   type ReviewResult,
 } from "../src/engine";
 import type { ProviderAdapter, ProviderRequest, ProviderResult } from "../src/providers/types";
-import { parseArgs, replay } from "./replay-verifier";
-
-// Replaying the verifier on a saved result must give what the verifier gives inside the review.
+import { hunksOf, parseArgs, replay } from "./replay-verifier";
 
 class FakeProvider implements ProviderAdapter {
   readonly name = "fake";
@@ -120,10 +119,8 @@ describe("replay-verifier", () => {
 
     expect(replayed.verification).toEqual(inside.result.verification!);
     expect(replayed.findings).toEqual(inside.result.findings);
-    // The model sees the same prompt text up to the hunks, which the replay was not given.
     expect(verifier.requests).toHaveLength(1);
     expect(verifier.requests[0]!.prompt).toContain("a is refuted");
-    // The input is not changed, and the verifier's spend is added to the run's.
     expect(off.result.findings.every((f) => f.verification.status === "unverified")).toBe(true);
     expect(replayed.execution.costUsdEstimate).toBeCloseTo(off.result.execution.costUsdEstimate + 0.3);
     expect(replayed.execution.calls).toBe(off.result.execution.calls + 1);
@@ -161,5 +158,48 @@ describe("replay-verifier", () => {
     expect(() => parseArgs(["--result", "r.json"])).toThrow(UsageError);
     expect(() => parseArgs(["--bogus", "x"])).toThrow(/Unknown/);
     expect(provider.requests).toHaveLength(0);
+  });
+
+  test("a valid file on a real repository: hunks reach the prompt, a lockfile finding is not verified, ids survive", async () => {
+    const repo = mkdtempSync(join(tmpdir(), "replay-repo-"));
+    const git = (...args: string[]) => {
+      const r = spawnSync("git", ["-c", "user.email=t@t", "-c", "user.name=t", ...args], { cwd: repo, encoding: "utf8" });
+      if (r.status !== 0) throw new Error(r.stderr);
+      return r.stdout.trim();
+    };
+    git("init", "-q", "-b", "main");
+    mkdirSync(join(repo, "src"));
+    writeFileSync(join(repo, "src/a.ts"), "const a = 0;\nconst b = 2;\n");
+    git("add", "-A");
+    git("commit", "-q", "-m", "base");
+    const base = git("rev-parse", "HEAD");
+    writeFileSync(join(repo, "src/a.ts"), "const a = 1;\nconst b = 2;\nconst c = 3;\n");
+    git("add", "-A");
+    git("commit", "-q", "-m", "head");
+    const head = git("rev-parse", "HEAD");
+
+    const { result } = await reviewed(false);
+    const lock = { ...result.findings[0]!, path: "bun.lock", title: "lock mismatch" };
+    const saved: ReviewResult = {
+      ...result,
+      change: { ...result.change, base: { sha: base }, head: { sha: head } },
+      findings: [{ ...result.findings[0]!, id: "h1" }, ...result.findings.slice(1), lock],
+    };
+    const file = join(repo, "..", `${base}.json`);
+    writeFileSync(file, JSON.stringify(saved));
+
+    const warnings: string[] = [];
+    expect(hunksOf(saved, repo, (l) => warnings.push(l)).map((f) => f.filename)).toEqual(["src/a.ts"]);
+    expect(hunksOf({ ...saved, change: { ...saved.change, base: { sha: "0".repeat(40) } } }, repo, (l) => warnings.push(l))).toEqual([]);
+    expect(warnings).toHaveLength(1);
+
+    const verifier = new FakeProvider([verdicts]);
+    const replayed = await replay({ result: file, repo, verifierModel: "m" }, { provider: verifier });
+    const prompt = verifier.requests[0]!.prompt;
+    expect(prompt).toContain('<file-diff path="src/a.ts">');
+    expect(prompt).not.toContain("lock mismatch");
+    expect(replayed.findings.find((f) => f.path === "bun.lock")?.verification.status).toBe("unverified");
+    expect(replayed.findings.find((f) => f.id === "h1")).toBeUndefined(); // c1 was refuted and dropped
+    expect(replayed.findings.map((f) => f.title)).toEqual(["b is kept", "c is unanswered", "lock mismatch"]);
   });
 });

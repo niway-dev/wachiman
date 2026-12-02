@@ -18,14 +18,15 @@
  *
  * (`--result-version 2` is needed for a committed change; a working-tree review writes `/2` by default.)
  * The verifier's budget is `WACHIMAN_VERIFY_BUDGET_USD` (default 1) and its default model is
- * `WACHIMAN_VERIFIER_MODEL`; `--verifier-model` overrides it. Runs on your signed-in `claude`.
+ * `WACHIMAN_VERIFIER_MODEL`; `--verifier-model` overrides it. Runs on your signed-in default `claude`;
+ * no account profile applies. Only `findings`, `verification` and `execution` cost fields change:
+ * `fidelity` and the other fields are the saved run's.
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import { loadConfig, UsageError } from "../src/config";
 import { reviewOptionsOf, replayVerifier, type CoreDeps, type ReviewFile, type ReviewResult } from "../src/engine";
 import { getProvider } from "../src/providers";
-import { removeSnapshot, snapshotHead } from "../src/connectors/local-git";
-import { spawnGit } from "../src/evidence";
+import { localFiles, removeSnapshot, snapshotHead } from "../src/connectors/local-git";
 
 export interface ReplayArgs {
   result: string;
@@ -56,18 +57,24 @@ export function parseArgs(argv: string[]): ReplayArgs {
 const USAGE =
   "Usage: bun scripts/replay-verifier.ts --result <review-result.json> --repo <path at head> [--verifier-model <id>] [--out <file>]";
 
-/** The hunks of the files the findings cite, from the checkout: the engine's prompt quotes the ones of cited files. */
-export function hunksOf(result: ReviewResult, repo: string): ReviewFile[] {
-  const base = result.change.base.sha;
-  const range = result.change.kind === "working-tree" ? [base] : [base, result.change.head.sha];
-  const files: ReviewFile[] = [];
-  for (const path of new Set(result.findings.map((f) => f.path))) {
-    const diff = spawnGit(["diff", ...range, "--", path], { cwd: repo, timeoutMs: 30_000 });
-    const at = diff.stdout.indexOf("\n@@");
-    if (diff.status !== 0 || at === -1) continue;
-    files.push({ filename: path, additions: 0, deletions: 0, patch: diff.stdout.slice(at + 1).trimEnd() });
+export function hunksOf(result: ReviewResult, repo: string, warn: (line: string) => void): ReviewFile[] {
+  const base = result.change.base?.sha;
+  if (typeof base !== "string") return [];
+  if (result.change.kind === "working-tree") {
+    warn("The result is a working-tree review: the prompt carries no hunks, the verifier reads the files instead.");
+    return [];
   }
-  return files;
+  let all: ReviewFile[];
+  try {
+    all = localFiles(repo, base, result.change.head.sha);
+  } catch (error) {
+    warn(
+      `The diff ${base.slice(0, 7)}..${result.change.head.sha.slice(0, 7)} could not be read in ${repo} (${error instanceof Error ? error.message : error}); the prompt carries no hunks.`,
+    );
+    return [];
+  }
+  const cited = new Set(result.findings.map((f) => f.path));
+  return all.filter((f) => cited.has(f.filename) && f.patch !== undefined);
 }
 
 export async function replay(args: ReplayArgs, deps: Partial<CoreDeps> & { provider?: CoreDeps["provider"] } = {}): Promise<ReviewResult> {
@@ -80,13 +87,13 @@ export async function replay(args: ReplayArgs, deps: Partial<CoreDeps> & { provi
   const config = loadConfig(process.env);
   const model = args.verifierModel ?? config.verifierModel;
   const options = { ...reviewOptionsOf(config, config.verifyBudgetUsd), verify: { model, budgetUsd: config.verifyBudgetUsd } };
-  // The same adapter the local review builds for its verifier: its own model, effort high, the signed-in subscription.
+  // The signed-in default `claude` only: no account profile (WACHIMAN_PROFILE) is applied.
   const provider = deps.provider ?? getProvider("claude-code", { ...config, model, effort: "high", dryRun: false, auth: "subscription" });
   provider.preflight();
-  // Validate before any call: a v1 or malformed file stops here.
+  const warn = (line: string) => void process.stderr.write(`${line}\n`);
   const files =
-    parsed?.format === "wachiman.review-result/2" && Array.isArray(parsed.findings) && parsed.change?.base
-      ? hunksOf(parsed, args.repo)
+    parsed?.format === "wachiman.review-result/2" && Array.isArray(parsed.findings) && typeof parsed.change?.head?.sha === "string"
+      ? hunksOf(parsed, args.repo, warn)
       : [];
   return replayVerifier(
     parsed,
@@ -98,8 +105,8 @@ export async function replay(args: ReplayArgs, deps: Partial<CoreDeps> & { provi
         const snap = snapshotHead(args.repo, parsed.change.base.sha);
         return { dir: snap.dir, release: () => removeSnapshot(snap.dir) };
       },
-      log: (line) => process.stderr.write(`${line}\n`),
-      warn: (line) => process.stderr.write(`${line}\n`),
+      log: warn,
+      warn,
       ...deps,
     },
   );

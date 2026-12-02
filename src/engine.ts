@@ -4392,13 +4392,10 @@ async function verifyFindings(
 }
 
 /**
- * Replays the verifier on the findings a saved `wachiman.review-result/2` holds, as `verifyFindings`
- * runs inside a review (ADR 0027, ADR 0030): same prompt, same verdict rules, one call. It is the
- * entry of `scripts/replay-verifier.ts`, an internal benchmark tool. The result must come from a run
- * with the verifier off; a `/1` result, or one that already carries a `verification`, is refused.
- * `files` are the hunks of the reviewed change (the prompt quotes those of the cited files); with none,
- * the verifier reads the files instead. Returns a new result: findings annotated, `verification` set,
- * the verifier's cost added to `execution`.
+ * The entry of `scripts/replay-verifier.ts` (internal; see docs/local-review.md): runs `verifyFindings`
+ * on the findings of a saved verifier-off `/2` result. The engine's own lockfile findings never go to
+ * the verifier, as in a review. Only `findings`, `verification` and the verifier's cost in `execution`
+ * change; every other field is the saved run's.
  */
 export async function replayVerifier(
   result: ReviewResult,
@@ -4414,30 +4411,42 @@ export async function replayVerifier(
   if (format !== REVIEW_RESULT_V2) {
     throw new UsageError(`Not a ${REVIEW_RESULT_V2} file: format is ${JSON.stringify(format)}.`);
   }
-  if (!Array.isArray(result.findings) || typeof result.change?.describe !== "string" || typeof result.change?.head?.sha !== "string") {
-    throw new UsageError(`Malformed ${REVIEW_RESULT_V2}: it needs a findings array and change.describe and change.head.sha.`);
+  const change = result.change;
+  if (
+    !Array.isArray(result.findings) ||
+    typeof change?.describe !== "string" ||
+    typeof change.head?.sha !== "string" ||
+    typeof change.repository?.name !== "string" ||
+    typeof result.execution?.costUsdEstimate !== "number"
+  ) {
+    throw new UsageError(
+      `Malformed ${REVIEW_RESULT_V2}: it needs findings, execution, change.describe, change.head.sha and change.repository.name.`,
+    );
   }
   if (result.verification)
     throw new UsageError("The result already carries a verification; replay needs a run with the verifier off (--no-verify).");
-  const anchors = new Map(result.findings.map((f) => [`${f.path}:${f.line}`, f.anchor]));
-  // Back to what the batches produced: the fields verification and the result add are recomputed.
-  const bare = result.findings.map((f): Finding => {
-    const {
-      anchor: _a,
-      id: _i,
-      references: _r,
-      origin: _o,
-      originReason: _or,
-      originEvidence: _oe,
-      verification: _v,
-      tier: _t,
-      priority: _p,
-      rank: _k,
-      ...finding
-    } = f;
-    return finding;
-  });
-  const change = result.change;
+  const key = (f: { path: string; line: number }) => `${f.path}:${f.line}`;
+  const saved = new Map(result.findings.map((f) => [key(f), f]));
+  // A lockfile is never reviewed by the model, so a finding on one is the engine's own and is never verified.
+  const own = result.findings.filter((f) => isCheckedLockfile(f.path) !== null);
+  const bare = result.findings
+    .filter((f) => !own.includes(f))
+    .map((f): Finding => {
+      const {
+        anchor: _a,
+        id: _i,
+        references: _r,
+        origin: _o,
+        originReason: _or,
+        originEvidence: _oe,
+        verification: _v,
+        tier: _t,
+        priority: _p,
+        rank: _k,
+        ...finding
+      } = f;
+      return finding;
+    });
   const context: ReviewContext = {
     describe: change.describe,
     headSha: change.head.sha,
@@ -4451,9 +4460,18 @@ export async function replayVerifier(
     costTags: { repo: change.repository.name },
   };
   const verified = await verifyFindings(deps, p.options, context, bare, p.files, p.options.verify.budgetUsd);
+  const findings = verified.findings.map((f): ResultFinding => {
+    const before = saved.get(key(f));
+    return {
+      ...f,
+      anchor: before?.anchor ?? "outside",
+      ...(before?.id ? { id: before.id } : {}),
+      ...(before?.references ? { references: before.references } : {}),
+    };
+  });
   return {
     ...result,
-    findings: verified.findings.map((f) => ({ ...f, anchor: anchors.get(`${f.path}:${f.line}`) ?? "outside" })),
+    findings: [...findings, ...own],
     verification: verified.record,
     execution: {
       ...result.execution,
