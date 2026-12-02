@@ -598,7 +598,7 @@ stderr. The exit codes are the same as without `--json`.
     { "path": ".wachiman.yml", "action": "unchanged" }
   ],
   "local": { "status": "pending", "pending": ["wachiman setup --profile <name> --yes --repo-dir /path/to/repo"] },
-  "github": { "status": "pending", "pending": ["add ANTHROPIC_API_KEY secret", "commit and open a PR"] },
+  "github": { "status": "pending", "pending": ["add the ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN secret", "commit and open a PR"] },
   "telemetry": "pending",
   "error": null
 }

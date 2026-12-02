@@ -72,7 +72,7 @@ export function buildDocument(p: {
     github:
       mode === "local"
         ? { status: "not-used", pending: [] }
-        : { status: "pending", pending: ["add ANTHROPIC_API_KEY secret", "commit and open a PR"] },
+        : { status: "pending", pending: ["add the ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN secret", "commit and open a PR"] },
     telemetry: p.telemetry ?? "pending",
     error: null,
   };

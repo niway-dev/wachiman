@@ -559,8 +559,8 @@ export async function runInit(options: InitOptions, io: CommandIo, deps: InitDep
     if (prompter?.fancy) {
       // The same two things, as the closing "Next steps" box with the commands to run.
       prompter.nextAction(
-        "Add the repository secret ANTHROPIC_API_KEY (a Console key; Actions runs are billed to it): Settings, Secrets and variables, Actions.",
-        ["gh secret set ANTHROPIC_API_KEY"],
+        "Add one repository secret, ANTHROPIC_API_KEY (a Console key, billed per token) or CLAUDE_CODE_OAUTH_TOKEN (from `claude setup-token`, on your Claude subscription). The workflow already passes both.",
+        ["gh secret set ANTHROPIC_API_KEY", "gh secret set CLAUDE_CODE_OAUTH_TOKEN"],
       );
       const added = settingsWritten ? `${shown} and ${SETTINGS_PATH}` : shown;
       prompter.nextAction(`Open a pull request that adds ${added}. init does not commit, push or open one.`, [
@@ -572,7 +572,7 @@ export async function runInit(options: InitOptions, io: CommandIo, deps: InitDep
     } else {
       io.stderr("Two things are left to do in GitHub:");
       io.stderr(
-        "  1. Add the repository secret ANTHROPIC_API_KEY (a Console key; Actions runs are billed to it): Settings, Secrets and variables, Actions.",
+        "  1. Add one repository secret: ANTHROPIC_API_KEY (a Console key, billed per token) or CLAUDE_CODE_OAUTH_TOKEN (from `claude setup-token`, on your Claude subscription). The workflow already passes both. Settings, Secrets and variables, Actions, or `gh secret set <NAME>`.",
       );
       io.stderr(
         `  2. Open a pull request that adds ${settingsWritten ? `${shown} and ${SETTINGS_PATH}` : shown}. init does not commit, push or open one.`,

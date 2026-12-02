@@ -104,7 +104,7 @@ describe("init --json", () => {
     expect(d.local.status).toBe("pending");
     expect(d.local.pending).toEqual([`wachiman setup --profile <name> --yes --repo-dir ${realpathSync(w.repo)}`]);
     expect(d.github.status).toBe("pending");
-    expect(d.github.pending).toEqual(["add ANTHROPIC_API_KEY secret", "commit and open a PR"]);
+    expect(d.github.pending).toEqual(["add the ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN secret", "commit and open a PR"]);
     expect(w.out).toHaveLength(1);
     expect(w.err.join("\n")).toContain("wrote .github/workflows/wachiman-review.yml");
     expect(existsSync(join(w.repo, ".github", "workflows", "wachiman-review.yml"))).toBe(true);

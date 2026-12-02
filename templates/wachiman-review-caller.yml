@@ -1,8 +1,9 @@
 name: Wachiman review
-# Get the key at https://console.anthropic.com and save it as the repository secret ANTHROPIC_API_KEY.
-# To review on a Claude subscription instead, run `claude setup-token` signed in to the account whose
-# plan should pay, save the token with `gh secret set CLAUDE_CODE_OAUTH_TOKEN --repo OWNER/REPO`, and
-# swap the commented line under `secrets:` below (docs/install.md, "Review on a Claude subscription").
+# Save one repository secret and edit nothing here. Either ANTHROPIC_API_KEY (a key from
+# https://console.anthropic.com, billed per token) or CLAUDE_CODE_OAUTH_TOKEN (run `claude setup-token`
+# signed in to the account whose plan should pay, then `gh secret set CLAUDE_CODE_OAUTH_TOKEN --repo OWNER/REPO`;
+# docs/install.md, "Review on a Claude subscription"). This file passes both below: a secret you did not
+# create reaches the workflow as an empty value, which counts as absent, and the token wins when both exist.
 # This caller follows the floating major tag, `@v1` on the `uses:` line below. Each stable 1.x release,
 # security fixes included, runs here without you editing this file. A breaking change ships as v2 and
 # needs an edit. The cost: a new release runs with your key before you have read it, and a repository
@@ -46,6 +47,5 @@ jobs:
       # ask_ceiling_usd: 3     # most all questions from people other than the operator may spend on one pull request
     secrets:
       ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-      # To review on a Claude subscription, replace the line above with this one. The token wins when
-      # both are passed, and a refused call is never retried with the key.
-      # CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+      # With both set, the token is used and a refused call is never retried with the key.
