@@ -1,7 +1,8 @@
 # Usage log: architecture and flows (draft)
 
 **Status:** draft, 2026-12-02. It draws what the [base decisions](2026-12-02-usage-log-base-decisions.md)
-say. Nothing is built, and the ADRs those decisions change are not written. Where a flow depends on a
+say. Nothing is built. The stage 1 ADRs are proposed ([ADR 0066](../adr/0066-the-usage-log-is-always-on-and-stays-on-the-machine.md)
+and its amendments); those for sending (flows 3, 4 and 6) are not written. Where a flow depends on a
 choice still open, the diagram says so.
 
 ## Summary
@@ -113,7 +114,8 @@ A row still pending is never sent, since it would be accepted once and its final
 afterwards. A row left by a dead process becomes `failed` by the stale-run rule of the stage 1 design,
 and only rows in a final state are sent. Because a late completion can still turn `failed` into
 `complete`, the receiver applies the same forward-only rule: an incoming row replaces a stored one only
-when its state is further along. That is a stage 2 contract point.
+when its state is further along. On the machine, a row whose state moves forward after it was sent has
+its `uploaded_at` cleared, so the next batch sends it again. Both are stage 2 contract points.
 
 ## 5. Project identity
 

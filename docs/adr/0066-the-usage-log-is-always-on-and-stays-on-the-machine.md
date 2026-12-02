@@ -20,6 +20,12 @@ What is missing is a record of figures, not of review text: tokens, cost, durati
 model call, and the size and target of each run. That record has to survive a run that dies, several
 Wachiman processes at once, and a disk that refuses a write, without ever changing a review's result.
 
+Why it is not behind a `.wachiman.yml` setting, as [ADR 0064](0064-new-review-behavior-is-opt-in-per-repository-and-off-by-default.md)
+asks of new behavior: ADR 0064 covers what could change a consumer's reviews or fail their build. This log
+changes no review, no output and no exit code, never runs on GitHub Actions, and a write that fails is
+only a warning on standard error. A per-repository switch would also bring back the lost spend this ADR
+exists to stop.
+
 ## Decision
 
 1. **One database per machine**, `<home>/usage.sqlite` (`~/.wachiman` unless `WACHIMAN_HOME`), mode
@@ -50,7 +56,8 @@ Wachiman processes at once, and a disk that refuses a write, without ever changi
 
 - **Make the run files mandatory.** They quote code, and plaintext code on every machine by default was
   never asked for.
-- **Keep the log opt-in.** That is today's situation, and it is why the spend was lost.
+- **Keep the log opt-in, per machine or per repository (ADR 0064).** That is today's situation, and it is
+  why the spend was lost.
 - **A JSON lines file instead of SQLite.** Appends are easy, but completing a pending row means a
   rewrite, and every question becomes a full scan in code.
 - **Extend `index.sqlite`.** ADR 0035 makes it a cache rebuilt whole from the run files; a record that

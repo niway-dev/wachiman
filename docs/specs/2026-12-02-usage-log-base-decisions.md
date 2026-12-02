@@ -140,7 +140,7 @@ already has. Proposed, the same shape:
 
 ## Losing no call
 
-Proposed: write the call's row before the model call starts, marked pending, and complete it when the
+Decided ([ADR 0066](../adr/0066-the-usage-log-is-always-on-and-stays-on-the-machine.md) decisions 3 and 4): write the call's row before the model call starts, marked pending, and complete it when the
 call ends. A run that crashes or is killed leaves a pending row, which is itself information. Writes are
 single short transactions in WAL mode, made by the process that ran the call, before it exits.
 

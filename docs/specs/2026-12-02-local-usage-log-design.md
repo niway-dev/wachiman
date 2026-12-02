@@ -259,6 +259,13 @@ with no sign of it. Every query that totals cost also returns how many calls had
 the dashboard shows that count beside the figure. One shared `.sql` query does it, so no screen can
 forget.
 
+### Forget
+
+Forget is a command the user runs on purpose, so unlike the review path it fails loudly. If the store
+cannot be opened, or the delete does not commit, it exits non-zero with the reason and never reports
+success; the run files are only deleted after the usage rows are, so a retry finishes both. Spill files
+of that repository are deleted with them.
+
 ### Pruning
 
 Deleting old rows on every run would cost a scan each time, so it runs at most once a day: the open reads
@@ -302,6 +309,10 @@ fails, it prints the warning and returns. No path reaches the review's result or
   deleted after the transaction commits. The pid check can be wrong (a reused pid, or two containers
   that share the home folder and number their processes separately), and the rename makes that
   harmless: a writer that is still alive appends by path, so it starts a new file and no line is lost.
+- **A project or machine that already exists:** a spilled project row is matched by repository key
+  and root, a spilled machine row by being the one machine row. When the database already has it under
+  another id (another process created it while this one could not write), the spilled run is pointed
+  at the existing row and the spilled id is dropped. The upload id is never taken from a spill line.
 - **Two importers, or a crash midway:** the rename gives the file a `.importing` suffix. When two
   processes try, one rename fails and that process skips the file. A process that dies after the
   rename leaves a `.importing` file; any later open imports those older than ten minutes. Importing a
@@ -417,4 +428,6 @@ All of them are proposed and take effect when stage 1 merges. The build order is
 | 40 | A spilled run referenced project and machine rows the database might lack | A run's line carries them |
 | 41 | Spec and plan disagreed on TypeScript 7.1 and on the notice wording | Both aligned to the plan |
 | 42 | Several stage 2 passages in the base decisions and architecture were stale | Updated: three ids, the root, decision 16, the ADRs written, the ledger's settle-once contract, abandoned rows, and what stays open for team projects |
+| 44 | Forget had no failure rule | "Forget": it fails loudly, deletes usage rows before run files, and covers spill files |
+| 45 | A spilled project could collide with one created meanwhile | Matched by repository key and root; the spilled run is re-pointed |
 | 43 | The plan missed the consumer workflows' Bun pins, the generated file's lint scope, and had an impossible test | Plan, unit 1 and unit 2 corrected |

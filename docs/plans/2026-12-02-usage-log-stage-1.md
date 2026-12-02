@@ -30,7 +30,9 @@ Do first, in this order, and stop at the first failure:
 1. Move `bun` and `@types/bun` to 1.4.5 in `package.json`, and every Bun pin: the development workflows
    (`ci.yml`, `release-please.yml`, `cli-bench.yml`, `pipeline-bench.yml`) and the ones consumers run
    (the `bun_version` default of `review.yml`, `review-platform.yml` and `wachiman-platform.yml`, and
-   `templates/caller-workflow.yml`). Find them all with `grep -rn '1\.3\.4' .github templates package.json`.
+   `templates/caller-workflow.yml`). Find them all with `git grep -n '1\.3\.4' -- ':!docs' ':!CHANGELOG.md'`: on 2026-12-02 that also lists
+   `wachiman-memory.yml`, `SECURITY.md`, `scripts/` (`cli-bench.ts`, `test-shard.ts`, `verify-package.sh`),
+   four tests and `.claude/skills/verify/SKILL.md`. Each one is either moved or left with a reason.
    Recheck the two behaviors measured on 1.3.4: the `[fmt]` and `[lint]` sections of the shipped
    `bunfig.toml` are ignored when the engine runs, and the `-c=<path>` form in the workflows still
    replaces the head's config. Run the whole suite. If it

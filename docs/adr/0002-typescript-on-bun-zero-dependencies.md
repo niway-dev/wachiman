@@ -122,8 +122,11 @@ ahead of time rather than load it at run time.
 The [always-on usage log](0066-the-usage-log-is-always-on-and-stays-on-the-machine.md) keeps its queries
 in `.sql` files loaded through Reylo. Two parts of this ADR change, for the store module only:
 
-1. **One build step.** The store module (`src/usage/`) and its `.sql` files are built before publishing
-   into one plain JavaScript module, which the package publishes. Everything else still runs from
+1. **One build step.** The store module (`src/usage/`) and its `.sql` files are built ahead of time into
+   one plain JavaScript module, which the package publishes. The default is to commit it as a generated
+   file under `src/usage/generated/`, with a CI step that rebuilds it and fails on any difference; if the
+   build is not byte-reproducible, the release workflow builds it instead. Unit 1 records which in this
+   amendment before merging. Everything else still runs from
    `src/` as it is. Reylo's runtime preload is never used: it reads `DATABASE_URL` from the user's shell
    and tries to open that database.
 2. **Reylo's runner ships inside the built module.** It is code that runs beside the signed-in session
