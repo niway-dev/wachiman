@@ -47,11 +47,10 @@ export const isBusy = (error: unknown) =>
 export const isDamaged = (error: unknown) =>
   chain(error).some((e) => /^SQLITE_(NOTADB|CORRUPT)/.test(e.code) || /file is not a database|malformed|corrupt/i.test(e.message));
 
-/** A write failed because of the row itself (a missing or mistyped value, a constraint), not because of the disk or a lock (spec, "When a write fails"). */
+/** Spec, "When a write fails". */
 export const isBadRow = (error: unknown) =>
   chain(error).every((e) => !/^SQLITE_/.test(e.code) || /^SQLITE_(CONSTRAINT|MISMATCH)/.test(e.code));
 
-/** Gives the connection what is left of `deadline` as its busy timeout, at least one millisecond. */
 export function spendBudget(db: Database, deadline: number): void {
   setBusyTimeout(db, Math.max(1, deadline - Date.now()));
 }
@@ -62,11 +61,11 @@ export function setBusyTimeout(db: Database, ms: number): void {
 
 export interface OpenOptions {
   busyTimeoutMs: number;
-  /** When the whole open sequence must be over (spec, "When a write fails", "A lock that does not clear"); defaults to the busy timeout from now. */
+  /** Spec, "A lock that does not clear". */
   deadline?: number;
 }
 
-/** Opens the file in the order of the spec: busy timeout, WAL, foreign keys, migrations. Throws on any failure; the caller decides between spill and rename. The connection comes back with what is left of the deadline as its busy timeout. */
+/** Spec, "How a run is recorded", step 1. */
 export function openDatabase(path: string, { busyTimeoutMs, deadline = Date.now() + busyTimeoutMs }: OpenOptions): Database {
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
   if (!existsSync(path)) closeSync(openSync(path, "a", 0o600));
@@ -81,7 +80,6 @@ export function openDatabase(path: string, { busyTimeoutMs, deadline = Date.now(
   }
 }
 
-/** Busy timeout, WAL, foreign keys, migrations, trying again after a busy answer until the deadline and after any other failure up to `MIGRATION_ATTEMPTS` times. */
 function prepare(db: Database, deadline: number): void {
   for (let failures = 1; ;) {
     try {
@@ -97,7 +95,7 @@ function prepare(db: Database, deadline: number): void {
   }
 }
 
-/** Runs `open`; a failure that says the file is damaged moves that file aside and runs `open` once more. A file that is no longer the one first seen is left where it is (spec, "A damaged database"). */
+/** Spec, "A damaged database". */
 export function openOrReplaceDamaged(path: string, open: () => Database, now: () => Date, onRenamed: (renamed: string) => void): Database {
   const seen = fileId(path);
   try {

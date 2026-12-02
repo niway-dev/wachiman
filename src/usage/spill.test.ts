@@ -85,6 +85,38 @@ describe("importSpill (AC5, second half)", () => {
     }
   });
 
+  test("a call line imported after its run's line recomputes the run's totals from its calls", () => {
+    const dir = home();
+    const state = newProcessState(1);
+    const db = memory();
+    appendSpill(dir, state, line({ call: null }));
+    rmSync(spillFile(dir, state));
+    const stale = line({ run: { state: "complete", cost_usd: 0, unknown_cost_calls: 3 }, call: null });
+    const late = line({ run: { state: "complete" }, call: { id: "c-9", state: "complete", cost_usd: 0.5, cost_known: 1 } });
+    [stale, late].forEach((which, i) => {
+      writeFileSync(join(spillDir(dir), `${500 + i}-${UUID}.jsonl`), text(which));
+      importSpill(db, dir, state, { now: NOW_DATE, isAlive: alive([]) });
+    });
+    expect(db.query("select cost_usd, unknown_cost_calls from runs").all()).toEqual([{ cost_usd: 0.5, unknown_cost_calls: 0 }]);
+  });
+
+  test("past its deadline the import stops before the next file and before the next line, and leaves the file as it was", () => {
+    const dir = home();
+    const state = newProcessState(1);
+    const db = memory();
+    appendSpill(dir, state, line({ call: null }));
+    rmSync(spillFile(dir, state));
+    const lines = Array.from({ length: 3000 }, (_, i) => line({ run: { id: `r-${i}` }, call: null }));
+    const path = join(spillDir(dir), `500-${UUID}.jsonl`);
+    writeFileSync(path, `{"broken\n${text(...lines)}`);
+    expect(importSpill(db, dir, state, { now: NOW_DATE, isAlive: alive([]), deadline: Date.now() - 1 })).toBe(0);
+    expect(count(db, "runs")).toBe(0);
+    expect(importSpill(db, dir, state, { now: NOW_DATE, isAlive: alive([]), deadline: Date.now() + 5 })).toBe(0);
+    expect(count(db, "runs")).toBeLessThan(3000);
+    expect(readdirSync(spillDir(dir)).sort()).toEqual([`500-${UUID}.jsonl.importing`]);
+    expect(existsSync(join(spillDir(dir), "rejected.jsonl"))).toBe(false);
+  });
+
   test("an unreadable line goes to rejected.jsonl and the rest of the file imports", () => {
     const dir = home();
     const state = newProcessState(1);

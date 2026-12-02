@@ -241,7 +241,7 @@ state get the same. `wachiman ask` therefore records `on-demand`, as its cost li
    journal and goes on: writes are then slower under two processes, and one that still fails takes the
    spill path. SQLite ignores `ON DELETE CASCADE` unless `foreign_keys` is turned on for each connection, so without
    it a deleted run would leave its calls, files and finding counts behind.
-   Two processes that open a new database together can each be told it is busy at once, without waiting, before it is in WAL mode, and the second one's migration can fail because the first has already made the tables. So the open retries a busy answer until the busy timeout has passed, and runs the migrations again after any other failure, three attempts in all; the second run finds nothing left to do. The busy timeout is one deadline for the whole open (WAL, migrations, spill import, stale marks and prune together), so a lock that does not clear costs a review at most 2 seconds before the recorder spills.
+   Two processes that open a new database together can each be told it is busy at once, without waiting, before it is in WAL mode, and the second one's migration can fail because the first has already made the tables. So the open retries a busy answer until the busy timeout has passed, and runs the migrations again after any other failure, three attempts in all; the second run finds nothing left to do. The busy timeout is one deadline for the whole open (WAL, migrations, spill import, stale marks and prune together), so a lock that does not clear costs a review at most 2 seconds before the recorder spills. Each step, and each line of an imported spill file, gets what is left of that deadline as its busy timeout; once the deadline has passed the open stops before the next file, line or step, leaves what it did not reach (an imported file stays as it is, the stale marks and the prune wait) for the next open, and returns a connection that is set back to the full busy timeout.
 2. It resolves the machine row (created once) and the project row (by repository key and root), each
    with `INSERT ... ON CONFLICT DO NOTHING` followed by a `SELECT`, so two processes opening a new
    database together end with one row of each and both use it. Then it
@@ -318,7 +318,7 @@ fails, it prints the warning and returns. No path reaches the review's result or
   renames it to `usage.sqlite.damaged-<date>`, creates a new one, prints one warning naming the renamed
   file, and goes on; nothing is deleted, so the user can recover it by hand. Two processes can meet
   the same damaged file: a process renames it only while the file at that path is still the one that
-  failed to open, and otherwise opens the new file the other process made.
+  failed to open, and otherwise opens the new file the other process made. The check and the rename are two calls, so a file replaced in the instant between them can still be moved aside; it is renamed, never deleted, so it stays recoverable by hand.
 - **An unreadable spill line** (cut short by a crash, or invalid JSON) is copied to
   `usage-spill/rejected.jsonl` and skipped; the rest of the file imports normally. A line that is
   well formed but fails to write for a reason other than its own content (a lock, a full disk, an

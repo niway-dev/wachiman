@@ -15,7 +15,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { RUN_STATES } from "./constants.ts";
-import { applyLine, isBadRow } from "./database.ts";
+import { applyLine, isBadRow, spendBudget } from "./database.ts";
 import type { SpillLine } from "./rows.ts";
 
 const DAY_MS = 86_400_000;
@@ -75,14 +75,17 @@ export function parseSpillLine(text: string): SpillLine | undefined {
 export interface ImportOptions {
   now: Date;
   isAlive: (pid: number) => boolean;
+  /** Spec, "A lock that does not clear". */
+  deadline?: number;
 }
 
 /** Imports the files this process may import and deletes each after its lines are in. An unreadable line goes to `rejected.jsonl`. Returns the files imported. */
-export function importSpill(db: Database, home: string, state: ProcessState, { now, isAlive }: ImportOptions): number {
+export function importSpill(db: Database, home: string, state: ProcessState, { now, isAlive, deadline }: ImportOptions): number {
   const dir = spillDir(home);
   if (!existsSync(dir)) return 0;
   let imported = 0;
   for (const name of readdirSync(dir)) {
+    if (deadline !== undefined && Date.now() >= deadline) break;
     const match = SPILL_NAME.exec(name);
     if (!match) continue;
     const [, pid, uuid, importing] = match;
@@ -112,22 +115,27 @@ export function importSpill(db: Database, home: string, state: ProcessState, { n
         // spec, "Two importers, or a crash midway"
       }
     }
-    importFile(db, dir, source);
+    if (!importFile(db, dir, source, deadline)) break;
     imported++;
   }
   return imported;
 }
 
-function importFile(db: Database, dir: string, path: string) {
+/** False when the deadline stopped the import before the last line; the file is left as it is. */
+function importFile(db: Database, dir: string, path: string, deadline?: number): boolean {
   let text: string;
   try {
     text = readFileSync(path, "utf8");
   } catch {
-    return;
+    return true;
   }
   const rejected: string[] = [];
   for (const raw of text.split("\n")) {
     if (raw.trim() === "") continue;
+    if (deadline !== undefined) {
+      if (Date.now() >= deadline) return false;
+      spendBudget(db, deadline);
+    }
     const parsed = parseSpillLine(raw);
     if (!parsed) {
       rejected.push(raw);
@@ -150,4 +158,5 @@ function importFile(db: Database, dir: string, path: string) {
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
   }
+  return true;
 }

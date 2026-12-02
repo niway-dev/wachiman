@@ -307,7 +307,7 @@ describe("when the write fails (AC5)", () => {
     holder.run("rollback");
     holder.close();
     expect(first).toBeGreaterThanOrEqual(250);
-    expect(later).toBeLessThan(150);
+    expect(later).toBeLessThan(first / 2);
     expect(state.spillOnly).toBe(true);
     expect(warnings).toHaveLength(1);
     const lines = readFileSync(join(spillDir(dir), spillFiles(dir)[0] as string), "utf8")
@@ -397,4 +397,67 @@ describe("a stuck lock costs a review at most the busy timeout (spec, 'A lock th
       }
     });
   }
+});
+
+describe("one deadline covers every step of the open (spec, 'A lock that does not clear')", () => {
+  const BUSY = 300;
+  const seedForeignSpill = (dir: string) => {
+    mkdirSync(spillDir(dir), { recursive: true });
+    writeFileSync(
+      join(spillDir(dir), `999999-${"2".repeat(8)}-2222-4222-8222-222222222222.jsonl`),
+      `${JSON.stringify(line({ run: { id: "r-foreign" } }))}\n`,
+    );
+  };
+
+  test("a lock taken after the migrations, while the spill import runs, ends the open within the timeout and leaves the file", () => {
+    const dir = home();
+    open(dir, {}, { busyTimeoutMs: BUSY }).store.close();
+    seedForeignSpill(dir);
+    const holder = new Database(join(dir, "usage.sqlite"));
+    const started = performance.now();
+    const { store, warnings } = open(
+      dir,
+      {},
+      {
+        busyTimeoutMs: BUSY,
+        isAlive: () => {
+          holder.run("begin exclusive");
+          return false;
+        },
+      },
+    );
+    const run = store.beginRun(start(repo()));
+    store.endRun(run, {});
+    store.close();
+    const elapsed = performance.now() - started;
+    holder.run("rollback");
+    holder.close();
+    expect(elapsed).toBeLessThan(BUSY * 2);
+    expect(warnings).toHaveLength(1);
+    expect(spillFiles(dir).filter((n) => n.endsWith(".importing"))).toHaveLength(1);
+    expect(read(dir, "select count(*) as n from runs")).toEqual([{ n: 0 }]);
+  });
+
+  test("steps still to come once the deadline has passed are left for the next open", () => {
+    const dir = home();
+    const db = openDatabase(join(dir, "usage.sqlite"), { busyTimeoutMs: 2000 });
+    applyLine(db, line({ run: { id: "old", started_at: "2020-01-01T00:00:00.000Z", state: "complete" }, call: null }));
+    applyLine(db, line({ run: { id: "p", state: "pending", started_at: new Date().toISOString() }, call: null }));
+    db.close();
+    const slow = open(
+      dir,
+      {},
+      {
+        busyTimeoutMs: 100,
+        isAlive: () => {
+          Bun.sleepSync(150);
+          return true;
+        },
+      },
+    );
+    slow.store.close();
+    expect(read(dir, "select id from runs order by id")).toEqual([{ id: "old" }, { id: "p" }]);
+    open(dir, {}, { isAlive: () => true }).store.close();
+    expect(read(dir, "select id from runs")).toEqual([{ id: "p" }]);
+  });
 });

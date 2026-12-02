@@ -142,18 +142,24 @@ export function openUsageStore(env: Record<string, string | undefined>, options:
     }
   }
   if (db && home !== undefined) {
+    const opened = db;
     try {
-      spendBudget(db, deadline);
-      importSpill(db, home, state, { now: now(), isAlive });
-      spendBudget(db, deadline);
-      markStale(db, now(), isAlive);
-      spendBudget(db, deadline);
-      pruneOld(
-        db,
-        now(),
-        retentionDays(env, (text) => warnOnce("retention", text)),
-      );
-      setBusyTimeout(db, busyTimeoutMs);
+      const steps = [
+        () => importSpill(opened, home, state, { now: now(), isAlive, deadline }),
+        () => markStale(opened, now(), isAlive),
+        () =>
+          pruneOld(
+            opened,
+            now(),
+            retentionDays(env, (text) => warnOnce("retention", text)),
+          ),
+      ];
+      for (const step of steps) {
+        if (Date.now() >= deadline) break;
+        spendBudget(opened, deadline);
+        step();
+      }
+      setBusyTimeout(opened, busyTimeoutMs);
     } catch (error) {
       openError = error;
       giveUpOnLock(error);
