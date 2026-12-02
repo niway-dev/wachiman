@@ -86,6 +86,7 @@ equals sign: `-c <path>` did not replace the working directory's config in Bun 1
 | `pr-state [<pr>] [--repo <owner/repo>] [--json] [--wait [--timeout <s>] [--interval <s>]]` | Read-only: prints what Wachiman's own review of a pull request needs next as one JSON object (`wachiman.pr-state/1`: `wait`, `act`, `blocked`, `done` or `closed`) and exits 0, 20, 21 or 22 to match. Never posts, resolves or edits. `--wait` re-reads once per interval (default 30 s, at least 20 s) until `next` is not `wait` or the timeout (default 540 s) passes, then exits 21 with `why: timeout`. See [`pr-state`](pr-state.md). |
 | `dashboard [--json] [--out <file>] [--refresh]` | Writes one static HTML page, or prints JSON, with the spend, findings and loop rounds of every repository in the local history, from a rebuildable SQLite index. With a ledger connected it also shows GitHub Actions spend. No model call; a request only with `--refresh`. See [`dashboard`](#dashboard) and [the guide](local-dashboard.md). |
 | `ledger connect <url>`, `ledger disconnect`, `ledger pull [--since <n>d]` | Connect to the spend ledger with a read token, and download its entries to the laptop so `status` and `dashboard` can show Actions runs next to laptop runs. See [`ledger`](#ledger). |
+| `usage import` | Copies every run file under `~/.wachiman/history` into the local [usage log](usage-log.md#import-what-you-already-have), once each, and prints a count. See [`usage`](#usage). |
 | `ask [question…]` | Answers one question about the local change (or walks through it when there is no question), on your own signed-in `claude`; no GitHub call, nothing posted. See [`ask`](#ask) below. |
 | `setup [--profile <name>]` | Binds this repository to an account profile; on a terminal without `--profile` it asks. See [`setup`](#setup-doctor-profile-and-project). |
 | `init` | Writes the GitHub caller workflow and the repository settings file, or hands over to `setup`. See [`init`](#init). |
@@ -1195,8 +1196,21 @@ repository's key. It runs no `claude` and calls no GitHub. With no history, `--j
 | `--verdict <id> correct\|partial\|wrong\|intentional\|not-important [--reason <text>]` | Record your judgement of a finding (the id is in the report and the listing); the listing shows it. `intentional` (the code is meant to be that way) and `not-important` (right, but not worth acting on) feed [`memory report`](#memory); the loop does not release a blocking finding for them, only for `wrong` with a reason. A verdicts file written before these words reads as before |
 | `--forget [--all]` | Delete this repository's history, or all of `~/.wachiman/history`, and the matching rows of the [usage log](usage-log.md#forget); prints what was removed. It takes no `--all-repos`, `--json` or `--since` (usage error) |
 
-Exit codes: 0 listed, recorded or forgotten (a missing history prints one line and exits 0); 2 usage
-error, including a `--verdict` id that matches no finding.
+Exit codes: 0 listed, recorded or forgotten (a missing history prints one line and exits 0); 1 `--forget`
+could not clear the usage log (the run files are kept); 2 usage error, including a `--verdict` id that
+matches no finding.
+
+### `usage`
+
+`wachiman usage import` reads every run file under `~/.wachiman/history` and adds each run to the
+[usage log](usage-log.md#import-what-you-already-have) once, marked as imported, with credential
+`unknown` and what the file lacks left empty. A second run adds nothing. It reads no repository, calls no
+`claude` and no GitHub, and prints one line: how many runs it imported, how many were already in the log,
+and how many records it skipped because they could not be read (each named on standard error). When it
+creates the log, the first-run notice goes to standard error.
+
+Exit codes: 0 done (also when there is nothing to import); 1 the usage log could not be opened or
+written; 2 usage error.
 
 ### `status`
 

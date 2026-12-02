@@ -76,24 +76,35 @@ prune can wait for a later run when the database is busy.
 
 `wachiman history --forget` deletes what Wachiman keeps for the repository you are in. It
 also covers the usage log: every project row of that repository, whatever its folder, with its runs,
-calls, file rows and finding counts. `--all` deletes the whole usage log along with all of
-`~/.wachiman/history`.
+calls, file rows and finding counts. `--all` does the same for every repository, together with all of
+`~/.wachiman/history`. Neither deletes the `usage.sqlite` file, the machine row, or the
+`notice_shown_at` entry, so the notice does not come back.
 
 Forget is a command you run on purpose, so it fails loudly. If the log cannot be opened or the
-delete does not commit, it exits non-zero with the reason. It deletes the usage rows before the run
-files, so running it again finishes both. It also deletes the spill files of that repository and
-`usage-spill/rejected.jsonl`.
+delete does not commit, it exits 1 with the reason and the run files are kept. It deletes the usage
+rows before the run files, so running it again finishes both.
+
+Rows that were waiting in spill files (see below) would otherwise come back, so forget first applies
+every spill file and removes it, then deletes the rows. It also removes `usage-spill/rejected.jsonl`.
+A line a running review appends after that is new data and is kept. Forget creates `usage.sqlite` only
+when spill files are waiting for it.
 
 If the database was damaged, Wachiman renamed it to `usage.sqlite.damaged-<date>` and created a new
 one. Forget does not open that file. It names it in its output, so you can delete it yourself.
 
-Deleting `usage.sqlite` by hand also works. Wachiman creates a new one on the next run.
+To remove everything by hand instead, with no Wachiman running, delete `usage.sqlite`,
+`usage.sqlite-wal` and `usage.sqlite-shm`, and the `usage-spill/` folder: a spill file left behind
+would bring its rows back on the next run. Or use `wachiman history --forget --all`.
 
 ## Import what you already have
 
 `wachiman usage import` reads every run file under `<home>/history/` and adds each one to the log
 once, marked as imported. What a run file does not hold is left empty, and its credential is
-`unknown`. Running it again adds nothing.
+`unknown`. A run file does not say which command wrote it or what kind of target it reviewed, so
+`command` is `local` for every imported run, and the target kind comes from the run's change
+(`working-tree`, `pull-request`, otherwise `branch`). Running it again adds nothing. A record that
+cannot be read is skipped and named on standard error; the rest still import, and the command
+prints how many it imported, how many were already there and how many it skipped.
 
 ## When a write fails
 
@@ -115,7 +126,7 @@ standard output, because `loop` reads that output as JSON.
 ## The first-run notice
 
 The first time the log is created, Wachiman prints one notice on standard error that it keeps this
-log on your machine and sends nothing. It does not print it again. With `--format json`, standard
+log on your machine and sends nothing. It does not print it again, unless a damaged database was replaced by a new one. If the log is locked when the notice would be recorded, it waits for a later run. With `--format json`, standard
 output is exactly what it was without the log.
 
 ## What it does not do
