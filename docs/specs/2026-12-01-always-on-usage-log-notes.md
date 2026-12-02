@@ -1,6 +1,6 @@
 # Always-on usage log: notes (raw intake, not a decision)
 
-**Status:** notes from the owner's dump, 2026-12-01, updated with his answers the same day. Nothing here is decided or built. It is
+**Status:** notes from the owner's dump, 2026-12-01, updated with the owner's answers the same day. Nothing here is decided or built. It is
 meant to be read, challenged and turned into a design.
 
 ## Summary
@@ -14,7 +14,7 @@ stage) an opt-in upload of that log in batches to a remote store, without duplic
 
 | Fact | Evidence |
 | --- | --- |
-| Only one of three machines has a SQLite index. | M5: `~/.wachiman/index.sqlite` (1181 runs, 5–24 Nov, last written 23 Nov). kurapika: none. goodspeed: none. |
+| Only one of three machines has a SQLite index. | M5: `~/.wachiman/index.sqlite` (1181 runs, `day` 5–24 Nov in UTC; file last modified 23 Nov 21:55 in the M5's local time, which is probably 24 Nov in UTC, not checked). kurapika: none. goodspeed: none. |
 | The history run files are sparse where history is opt-in. | M5 1509 files, goodspeed 19, kurapika 2. |
 | The index is not a logger. It is a cache that only `wachiman dashboard` rebuilds from run files (ADR 0035). | Stale on the one machine that has it. |
 | Nothing reached the hosted ledger from the laptops. | M5 `ledger_entries` is empty. |
@@ -39,7 +39,7 @@ stage) an opt-in upload of that log in batches to a remote store, without duplic
 6. **Storage tooling:** use one of Reylo (reylo.dev) or Drizzle ORM (orm.drizzle.team/benchmarks) so the
    same model serves SQLite locally and PostgreSQL remotely. Bun stays the runtime.
 7. **Two stages.** Stage 1: the local logger (this repository). Stage 2: the remote store and Postgres,
-   which the owner will design himself. This repository only needs the client side and the contract.
+   which the owner will design separately. This repository only needs the client side and the contract.
 8. **Centralize all machines** (M5, kurapika, goodspeed, and later the Mac mini) into one place.
 
 ## Owner's answers (same day, recorded as said, no verdict)
@@ -48,7 +48,7 @@ stage) an opt-in upload of that log in batches to a remote store, without duplic
   default. The owner wants it immediately and reverses the opt-in of ADR 0020 and the ADR 0035 stance.
 - **Measuring is one thing, sending is another.** Wachiman always measures and always stores locally.
   "Telemetry off" means only "nothing is sent to Niway's servers". The telemetry page must say so, and the
-  product must announce the change. The owner wants his own telemetry on.
+  product must announce the change. The owner wants telemetry on for the owner's own machines.
 - **Scope: everything.** Session costs, project id and a project name that can be assigned to Wachiman
   as the reader. The owner wants a database hierarchy that scales to any situation.
 - **A project id is required.** Wachiman can run in worktrees, several projects, a monorepo, or a
@@ -85,20 +85,27 @@ those files.
 
 ## Where this contradicts what is already decided
 
+Status of the ADRs below: ADR 0035 is `proposed`; check each one's status before treating it as settled.
+
 | Existing decision | What it says | Conflict |
 | --- | --- | --- |
-| [ADR 0020](../adr/0020-an-opt-in-on-laptop-review-history-with-deterministic-finding-tracking.md), decision 1 | The history is opt-in; off means off. | An always-on log reverses it, at least for cost figures. |
-| [ADR 0035](../adr/0035-a-rebuildable-sqlite-index-beside-the-run-files.md), decision 2 and its rejected alternative | Run files are the only record; SQLite as the record was rejected as a corruptible single file. | The owner wants SQLite as the record, or at least an always-written copy. Its reopen condition (slow rebuilds) is **not** met, so this is a deliberate reversal, not a triggered one. |
-| [ADR 0002](../adr/0002-typescript-on-bun-zero-dependencies.md) | No libraries unless the owner asks. | The owner asks for Drizzle or Reylo. This is the allowed exception; it still needs naming. |
-| [ADR 0065](../adr/0065-usage-metrics-are-sent-only-after-opt-in-and-never-carry-an-account-identifier.md) | Upload is opt-in and carries no account identifier. | Compatible with the intent, but batches and de-duplication need an identifier per row that is not an account. |
+| [ADR 0020](../adr/0020-an-opt-in-on-laptop-review-history-with-deterministic-finding-tracking.md), decision 1 | The history is opt-in; off means off. Run files hold quoted employer code in plaintext. | An always-on log reverses it, and would put that plaintext on every machine. A published guide also promises "no history unless you turn it on". |
+| ADR 0020, consequences | A test asserts `~/.wachiman/history` is absent after a run without the flag, and GitHub mode (`review()`) never creates `~/.wachiman`. | "On every machine that runs it" would include CI runners unless the scope says otherwise. |
+| ADR 0020, decision 2 and its non-goals | No export, upload or benchmark hook; export and sync are non-goals. | Stage 1 plus the opt-in upload reverses both. |
+| ADR 0020, decision 4 | The repo key is `<basename>-<hash8>` from the normalised `origin` URL, falling back to the common git directory, so clones and worktrees of one remote share a history. | Not a conflict: the baseline for the project identity question. |
+| ADR 0020, decision 8 | History is pruned after 30 days by default; `history --forget` deletes on request. | A log that must never be missing needs its own retention and forget rule; otherwise old cost rows are deleted on the next save. |
+| [ADR 0035](../adr/0035-a-rebuildable-sqlite-index-beside-the-run-files.md), decision 2 and its rejected alternative | Run files are the only record; SQLite as the record was rejected as a corruptible single file. | The owner wants SQLite as the record, or an always-written copy. Reopen conditions: slow rebuilds (not met) **or** the owner wants one dashboard for laptop and GitHub reviews (close to the centralizing goal; the owner judges it). |
+| [ADR 0002](../adr/0002-typescript-on-bun-zero-dependencies.md) and its 2026-11-13 amendment | No libraries unless the owner asks. Each approval is a table line with an exact version and an allowed import location, recorded before the code merges; dependencies stay out of code that sees the key and out of GitHub Actions; `test/dependencies.test.ts` fails when modules reachable from `src/cli.ts` import them (test not read here). | A logger in the review path, always on, would import its storage library next to the key, so the import-location rule would have to change. This bears on the Reylo or Drizzle choice. |
+| [ADR 0065](../adr/0065-usage-metrics-are-sent-only-after-opt-in-and-never-carry-an-account-identifier.md), decisions 2 and 4 and a rejected alternative | The upload is an allowlisted summary, "never the SQLite index, history files, code, prompts, model output"; never repository names, remotes or paths; uploading the local SQLite history was rejected. Decision 3: only a resettable installation UUID. | **Conflicts.** The intent uploads the local log in batches keyed by a project id and a project name. ADR 0065 needs an amendment or reversal. How a batch upload relates to the existing `wachiman.telemetry/1` contract (`docs/telemetry-api.md`, one summary per review) is open. |
 | [Ledger HTTP contract](../ledger-api.md) | Record is idempotent per repository, run id and run attempt; version 1 has no idempotency key for repeated jobs. | A laptop log has no run id or attempt; it needs its own row identity. |
 
 ## Open questions
 
 1. **Storage layout.** Options the owner named: one database per project; one per machine indexing all
    projects; something per worktree. Needs the project identity rule first.
-2. **Project identity.** What makes two checkouts the same project (git remote, first commit, a stored
-   id in the repository, the path)? How do worktrees of one repository, a monorepo with several
+2. **Project identity.** The baseline is ADR 0020's repo key (normalised `origin` URL, else the git
+   directory). What changes for a monorepo with several Wachiman roots, a workspace of mini-projects,
+   a repository with no remote, or a stored id in the repository? ADR 0065 bars sending remotes and paths. How do worktrees of one repository, a monorepo with several
    Wachiman roots, and a workspace of mini-projects each get an id? Can the owner assign a display name?
 3. **Record or copy.** Does SQLite replace the run files as the record (reverses ADR 0035 decision 2), or
    is it written beside them on every run?
@@ -107,10 +114,11 @@ those files.
 5. **Row identity for de-duplication and batches.** Needs a key per cost row that is not an account id
    (ADR 0065), usable when a laptop has no CI run id or attempt.
 6. **Reylo.** `bun:sqlite` support, license, maturity, build-time versus runtime, and a benchmark against
-   `bun:sqlite` used directly and against Drizzle. Fork and read before choosing.
+   `bun:sqlite` used directly and against Drizzle. Judge it against the ADR 0002 import rules above (build-time versus runtime). Fork and read before choosing.
 7. **Credential column.** Reuse `api-key`, `oauth-token`, `subscription` from the ledger contract.
 8. **Backfill.** Import the existing run files and the M5 index; the runs never stored cannot be recovered.
-9. **Announcement.** How the change "off now means not sent, still stored locally" is announced to users
+9. **Retention, content and scope.** Does the mandatory log keep cost figures only, or full run files with quoted code? Which retention and `--forget` rule applies? Does GitHub mode (CI) log too?
+10. **Announcement.** How the change "off now means not sent, still stored locally" is announced to users
    and worded on the telemetry page.
 
 ## Out of scope here
@@ -122,4 +130,4 @@ those files.
 ## Next step
 
 Opus review when credit is available, answer the open questions, then write the real spec and the ADRs it
-reverses (0020 decision 1 and 0035 decision 2), and one tracker issue.
+amends or reverses (0020 decisions 1, 2 and 8, 0035 decision 2, 0065 decisions 2 to 4, and the 0002 import rule), and one tracker issue.
