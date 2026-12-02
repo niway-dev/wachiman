@@ -168,6 +168,24 @@ describe("markStale (AC4 second half, AC16)", () => {
     expect(row<{ state: string }>(db, "select state from calls").state).toBe("pending");
   });
 
+  test("with nothing to mark it takes no write lock, so another writer does not delay it", () => {
+    const dir = mkdtempSync(join(tmpdir(), "usage-mark-"));
+    const path = join(dir, "usage.sqlite");
+    const db = openDatabase(path, { busyTimeoutMs: 0 });
+    seed(db, { pid: process.pid });
+    const writer = new Database(path);
+    writer.run("begin immediate");
+    try {
+      markStale(db, at(1000), () => true);
+      expect(row<{ state: string }>(db, "select state from runs").state).toBe("pending");
+    } finally {
+      writer.run("rollback");
+      writer.close();
+      db.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   test("a heartbeat over six hours old fails the run even when the pid is alive", () => {
     const db = memory();
     seed(db, { heartbeat_at: NOW });
