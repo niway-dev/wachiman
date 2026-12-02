@@ -804,6 +804,7 @@ CodeRabbit raised that an independent read rated merge-blocking or fix-soon; hel
 | v1 lenses on Haiku 5.5 (`exp/lens-cheap`) | 6, 6 per run, but union 7 against 6 for the baseline: re-finds what the normal call finds | 1.4 times | No |
 | GPT-6.1 Sol as the whole engine (`exp/codex-local`) | 4 of 14 reviews finished before the account's usage limit; missed the 8714 redirect blocker | About 3 times | Unfinished |
 | Consumers of changed names in the prompt, scoped by imports, plus sibling places (local branch `feat/impact-evidence`, never published) | No measurable gain at two runs per arm: with the block 5 of 26, without it 7 of 26 (13 targets outside the hunks on nine events, blind judges). The "No" rests on the block holding the decisive fact in 0 of 4 checked cases ([data](https://github.com/niway-dev/wachiman-benchmarks/pull/58)) | 0.93 times the same engine without the block (fewer turns per run; within spread) | No |
+| Priority order in patrol's prompt (local branch `exp/priority-order`): runtime first, then contracts and tests, docs and style last | 8 of 24 against 7 of 24 on the four fresh pull requests, three runs per arm, within spread; important findings 8 and 8, minor findings 30 against 20 | 1.04 times, time 1.08 times | No: how the prompt orders the work does not change what the call finds |
 | Lens v1 (`exp/lens-hunters`): three Sonnet lenses | 7, 8 important held-out against 4, 6, 4; union 10 against 6 | 2.8 times | **The one that works** |
 
 ### What lens v1 would cost on real pull requests (2026-11-30, estimate)
