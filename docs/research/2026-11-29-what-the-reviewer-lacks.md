@@ -42,6 +42,44 @@ run 40.5%, two 53.6%, three 61.2% across all sets with repeated runs. Mixing mod
 repeating one. The owner asked for solutions, not more passes, so this is recorded as a fact about
 run-to-run spread and not proposed as the fix.
 
+## Pull requests against the gap
+
+Every pull request opened to close the gap, or to measure it. Add a row when one is opened and
+update its state when it merges or closes. Effect is what was measured, not what was hoped.
+
+**Merged**
+
+| Pull request | What it does | Effect on the gap |
+| --- | --- | --- |
+| [Rewritten assertions](https://github.com/niway-dev/wachiman/pull/331), with [its review fixes](https://github.com/niway-dev/wachiman/pull/349) | Opt-in rule (`review.rewritten_assertions`): a test whose expected value changed with the source it covers is rated "fix" at least | Targets the wrong-assertion kind; not measured on the agent-orchestrator events |
+| [Sibling conventions](https://github.com/niway-dev/wachiman/pull/332) | Flags a new route, handler or use case that skips a convention all its siblings share | Targets the "new member" kind; not measured on the agent-orchestrator events |
+| [Lockfile check](https://github.com/niway-dev/wachiman/pull/333) | Opt-in check of a changed lockfile with no model call | Targets the dependency kind; no cost |
+| [Three-version comparison](https://github.com/niway-dev/wachiman-benchmarks/pull/54), [seven runs and the scoring kit](https://github.com/niway-dev/wachiman-benchmarks/pull/57), [lens and engine experiment runs](https://github.com/niway-dev/wachiman-benchmarks/pull/59) | Benchmark data and the kit used to score against CodeRabbit | Measurement, no engine change |
+
+**Open**
+
+| Pull request | What it does | Effect on the gap |
+| --- | --- | --- |
+| [This design](https://github.com/niway-dev/wachiman/pull/340) | The research note, the gap spec, the review modes spec and its ADR | Stays open until the gap is closed |
+| [Plan for the gap kinds](https://github.com/niway-dev/wachiman/pull/327) | Plan behind the three merged rules | — |
+| [Closed contracts that name a loss become a question](https://github.com/niway-dev/wachiman/pull/345) | Contract prompt change | No gain beyond noise (7 against 8 and 1 partial in 39 slots) |
+| [Repository helpers before library calls in Go evidence](https://github.com/niway-dev/wachiman/pull/342) | Evidence ranking | No gain beyond noise (7 against 7 in 45 slots) |
+| [The two-calls question on Go](https://github.com/niway-dev/wachiman/pull/344) | Concurrency question on Go | One defect gained (a check-then-act race, 0/3 to 3/3); total inside the noise |
+| [Replay the verifier on a saved result](https://github.com/niway-dev/wachiman/pull/352) | Measures the verifier without paying for a new review | Measurement |
+| [Consumer evidence A/B on 9 events](https://github.com/niway-dev/wachiman-benchmarks/pull/58) | Benchmark data | No gain |
+| Review modes (build thread, pull request not yet open) | `mode: detective`: patrol plus three K9 units per batch | 5 of 8 important defects against 2 for patrol, at about 4× the cost (one run) |
+
+**Closed without merging**
+
+| Pull request | What it did | Why closed |
+| --- | --- | --- |
+| [Four diff-shape questions](https://github.com/niway-dev/wachiman/pull/343) | More questions in the single call | Questions do not move gaps 1 and 2 |
+| [Impact lookups](https://github.com/niway-dev/wachiman/pull/347) | Who uses what the change modified | 0 of 21 decisive sites named offline |
+
+**Local branches, not pushed:** `exp/lens-settle` (the fourth K9 unit, next version of
+detective), `exp/priority-order` (priority order inside patrol, being measured),
+`exp/lens-combo`, `exp/lens-cheap`, `exp/lens-hunters-v2` (rejected variants).
+
 ## The gaps
 
 Source: the [miss catalogue](https://github.com/niway-dev/wachiman-benchmarks/pull/55) (108 rows,
