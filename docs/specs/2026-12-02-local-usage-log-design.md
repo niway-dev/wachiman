@@ -28,7 +28,8 @@ erDiagram
     }
     projects {
         text id PK "random UUID"
-        text repo_key UK "from the git remote"
+        text repo_key "from the git remote"
+        text root "folder of .wachiman.yml"
         text name "editable"
         text upload_id UK "random, never committed"
     }
@@ -91,12 +92,14 @@ the code is under "What exists today".
 | 1 | One database per machine at `<home>/usage.sqlite`, opened in WAL mode with a busy timeout | Cross-project questions are one query; several Wachiman processes write short transactions | New: "the usage log is always on" |
 | 2 | The log is mandatory on laptops and holds no code. Run files stay opt-in and unchanged, because they quote code | The owner wants spend never lost; plaintext code on every machine by default was never asked for | New ADR amends [ADR 0020](../adr/0020-an-opt-in-on-laptop-review-history-with-deterministic-finding-tracking.md) (scope of decision 1) and [ADR 0035](../adr/0035-a-rebuildable-sqlite-index-beside-the-run-files.md) decision 2 |
 | 3 | A call's row is inserted as `pending` before the provider runs and completed after | A killed run still leaves evidence | New ADR |
-| 4 | A failed write never stops or fails a review. The row is appended to `<home>/usage-spill.jsonl` and imported the next time the database opens | The review is the product; the log must not break it | New ADR |
-| 5 | A project is the repository key of ADR 0020 decision 4 (normalised `origin`, else the git directory), so clones and worktrees of one remote are one project | It is what history already uses, so the backfill maps one to one | Reuses ADR 0020 decision 4 |
+| 4 | A failed write never stops or fails a review. The row is appended to a spill file of that process under `<home>/usage-spill/` and imported the next time the database opens | The review is the product; the log must not break it | New ADR |
+| 5 | A project is a repository plus a root: the repository key of ADR 0020 decision 4 (normalised `origin`, else the git directory) and the folder that holds the `.wachiman.yml`. Clones and worktrees of one remote are one project; a monorepo with a file in three folders is three projects; a repository with no remote is still a project. Projects can be grouped later without changing rows | The tool follows whatever shape the developer has. The repository key is what history already uses, so the backfill maps one to one | Reuses ADR 0020 decision 4 |
 | 6 | Each project gets a random upload id, stored only in the database | Stage 2 sends it instead of anything committed; creating it now avoids rewriting rows later | New ADR |
 | 7 | The recorder is an optional dependency of the engine, set only by the laptop entry points | `runProvider` is shared with the Actions path, which must never open SQLite | New ADR |
 | 8 | Queries are `.sql` files loaded through Reylo, built before publishing; migrations are Reylo Migrate | Owner's choice. The runtime preload reads `DATABASE_URL` from the user's shell, so it is not used | Amends [ADR 0002](../adr/0002-typescript-on-bun-zero-dependencies.md): a build step, a new dependency line, and its import location |
 | 9 | Rows older than 365 days are pruned; `history --forget` also deletes the project's usage rows | Owner's value. One forget command must forget everything about a project | New ADR; ADR 0020 decision 8 keeps its 30 days for run files |
+| 11 | A value the engine already names (operation, credential, target kind, state) comes from one exported constant that the engine, the recorder and the tests share. The schema does not repeat the list | The first draft of this spec invented operation names the engine does not have. A new value must not need a migration | none |
+| 12 | The package moves to the newest Bun (1.4.5 on this date) | Owner's call: no reason to stay behind. Everything below was measured on it | none |
 | 10 | Existing run files are imported once, marked `imported` | The owner wants the old data, and it is the first load on the migrations | none |
 
 ## Open questions
@@ -146,7 +149,10 @@ CREATE TABLE machines (
 
 CREATE TABLE projects (
   id TEXT PRIMARY KEY,
-  repo_key TEXT NOT NULL UNIQUE,      -- ADR 0020 decision 4
+  repo_key TEXT NOT NULL,             -- ADR 0020 decision 4
+  root TEXT NOT NULL DEFAULT '',      -- folder of the .wachiman.yml, relative to the repository
+  group_name TEXT,                    -- optional; several projects read as one product
+  UNIQUE (repo_key, root),
   name TEXT NOT NULL,                 -- editable display name; starts as the repository basename
   upload_id TEXT NOT NULL UNIQUE,     -- random; the only project id stage 2 may send anonymously
   shared_id TEXT, shared_since TEXT,  -- stage 2
@@ -158,7 +164,6 @@ CREATE TABLE runs (
   id TEXT PRIMARY KEY,
   project_id TEXT NOT NULL REFERENCES projects(id),
   machine_id TEXT NOT NULL REFERENCES machines(id),
-  root TEXT NOT NULL DEFAULT '',      -- folder of the .wachiman.yml, relative to the repository
   command TEXT NOT NULL,              -- local | loop | ask
   round INTEGER,                      -- loop round, else NULL
   target_kind TEXT NOT NULL,          -- branch | commit | range | working-tree | pull-request
@@ -171,7 +176,7 @@ CREATE TABLE runs (
   model TEXT, effort TEXT, profile TEXT,
   credential TEXT NOT NULL,           -- api-key | oauth-token | subscription | unknown
   state TEXT NOT NULL,                -- pending | complete | failed
-  pid INTEGER,                        -- the process that owns a pending run
+  pid INTEGER, heartbeat_at TEXT,     -- the owning process, and the last time it wrote for this run
   stop TEXT, risk_level TEXT, findings INTEGER,
   cost_usd REAL, cost_known INTEGER,  -- cost_usd is NULL when any call's cost is unknown
   started_at TEXT NOT NULL, ended_at TEXT,
@@ -185,7 +190,7 @@ CREATE TABLE calls (
   id TEXT PRIMARY KEY,
   run_id TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
   seq INTEGER NOT NULL,
-  operation TEXT NOT NULL,            -- review | verify | ask | comment
+  operation TEXT NOT NULL,            -- the engine's Operation value, unchanged (src/cost.ts:24)
   label TEXT, model TEXT,
   files INTEGER, lines INTEGER,
   state TEXT NOT NULL,                -- pending | complete | failed
@@ -206,6 +211,10 @@ CREATE TABLE run_files (              -- local only; never uploaded anonymously
   PRIMARY KEY (run_id, path)
 );
 
+CREATE TABLE meta (                   -- one row per fact about the database itself
+  key TEXT PRIMARY KEY, value TEXT NOT NULL
+);                                    -- keys: last_prune_at, notice_shown_at
+
 CREATE TABLE run_findings (           -- counts only; titles and bodies stay in run files
   run_id TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
   severity TEXT NOT NULL, topic TEXT NOT NULL, count INTEGER NOT NULL,
@@ -213,33 +222,63 @@ CREATE TABLE run_findings (           -- counts only; titles and bodies stay in 
 );
 ```
 
+No column carries a `CHECK` on a list of names. The names live in exported constants (decision 11): the
+engine's `Operation` union becomes a constant list in `src/cost.ts`, and credential, target kind and
+state get the same. `wachiman ask` therefore records `on-demand`, as its cost line does.
+
 `target_kind` maps from today's values: `pull-request`, `working-tree`, and `branch` split by
 `LocalRefs.mode` into `branch`, `commit` (`kind: "commit"`) and `range` (`kind: "from"`).
 
 ## How a run is recorded
 
 1. The entry point opens the store: create the file with mode 0600 if missing, run pending migrations,
-   set `journal_mode = WAL` and `busy_timeout = 2000`, import the spill file if one exists, prune if the
-   last prune was more than a day ago.
-2. It resolves the machine row (created once) and the project row (by repository key), then inserts the
-   run as `pending` with its target and size facts.
+   set `journal_mode = WAL`, `busy_timeout = 2000` and `foreign_keys = ON`, import spill files, and prune.
+   SQLite ignores `ON DELETE CASCADE` unless `foreign_keys` is turned on for each connection, so without
+   it a deleted run would leave its calls, files and finding counts behind.
+2. It resolves the machine row (created once) and the project row (by repository key and root), then
+   inserts the run as `pending` with its target and size facts.
 3. `runProvider` asks the recorder for a call id before `provider.run`, which inserts a `pending` call.
    After the call, or in the existing catch for a call that throws, it completes the row from the same
    `CallCost` the cost line uses.
 4. At the end the entry point completes the run: state, stop reason, totals, file rows, finding counts.
-5. A process that dies leaves `pending` rows. The next open marks a pending run and its pending calls as
-   `failed` when the run's `pid` is not a live process, or when it started more than 24 hours ago.
+5. A process that dies leaves `pending` rows. See "Runs that never finished".
 
-When a step throws (cannot open, disk full, still busy after the timeout, damaged file): the recorder
-writes the same row as one JSON line to `usage-spill.jsonl`, prints one warning per process, and returns.
-If the spill write also fails, it prints the warning and returns. No path reaches the review's result or
-exit code.
+### Pruning
 
-The spill file is created with mode 0600 and each line is one append, so two processes cannot interleave
-within a line. A line is an insert or a completion of a row, with the row's id. To import, a process
-renames the file to `usage-spill.importing.<pid>` first, so only one process imports it; it applies the
-lines in file order, an insert ignored when the id exists and a completion applied to that id; then it
-deletes the renamed file. A renamed file left by a dead process is imported by the next open.
+Deleting old rows on every run would cost a scan each time, so it runs at most once a day: the open reads
+`last_prune_at` from `meta`, and when it is missing or more than 24 hours old it deletes runs older than
+the retention and writes the new time, in one transaction.
+
+### Runs that never finished
+
+Every insert or completion of a call also sets the run's `heartbeat_at`. On open, a pending run and its
+pending calls become `failed` when either holds:
+
+- its `pid` is not a live process; or
+- its `heartbeat_at` is more than six hours old. This catches a dead run whose pid the system gave to
+  another process. A live run is never caught by it unless one single model call lasts over six hours,
+  because every call renews the heartbeat; a loop that runs for days stays pending correctly.
+
+A completion that arrives for a row already marked `failed` wins: the row becomes `complete` with its
+real figures. A row only moves forward, `pending` to `failed` to `complete`, and never back.
+
+### When a write fails
+
+When a step throws (cannot open, disk full, still busy after the timeout, damaged file) the recorder
+writes the row to a spill file, prints one warning per process, and returns. If the spill write also
+fails, it prints the warning and returns. No path reaches the review's result or exit code.
+
+- **One file per process:** `<home>/usage-spill/<pid>-<uuid>.jsonl`, mode 0600. No two processes ever
+  write the same file, so nothing can append to a file another process is importing.
+- **Each line is the whole row** as it stands at that moment, with its id and state, written with one
+  open, append and close.
+- **Import is an upsert by id:** a line whose id is missing inserts the row; a line whose id exists
+  replaces it only when its state is further along (rule above). So order between files does not matter,
+  a completion whose insert was lost still creates the row, and importing a file twice changes nothing.
+- **Which files:** a process imports its own file and any file whose `pid` is not alive, each deleted
+  after its transaction commits. A file whose pid was reused by a live process waits; once it is more
+  than 24 hours old it is renamed first, then imported and deleted, so a writer that is somehow still
+  alive starts a new file instead of losing lines.
 
 ## Acceptance criteria
 
@@ -249,13 +288,16 @@ deletes the renamed file. A renamed file left by a dead process is imported by t
 | AC2 | The run row carries command, target kind, base and head commit, commits, files changed, lines added and removed, Wachiman version, model, effort, and the credential the provider reported. |
 | AC3 | Each call row's tokens, cost, turns, duration and terminal reason equal the `wachiman-cost` line of that call. |
 | AC4 | A provider that throws leaves a call in state `failed` with `cost_known = 0`; a process killed during a call leaves a `pending` run and call that the next open, finding the process gone, turns to `failed` with `cost_usd` empty. |
-| AC5 | With the database path unwritable, the review's output and exit code are identical to a run with a working database, one warning is printed, and the row is in the spill file. The next run with a working database imports it once and empties the file. |
+| AC5 | With the database path unwritable, the review's output and exit code are identical to a run with a working database, one warning is printed, and the row is in that process's spill file. The next run with a working database imports it once and deletes the file; importing the same file twice leaves one row. |
 | AC6 | Two runs in two processes on one home at the same time both end with their rows stored. |
-| AC7 | Two clones and one worktree of the same remote produce one project row. |
+| AC7 | Two clones and one worktree of the same remote produce one project row; a repository with a `.wachiman.yml` in two folders produces two; a repository with no remote produces one. |
 | AC8 | `wachiman loop` records one run per round with `command = loop` and the round number; `wachiman ask` records one run with `command = ask`. |
 | AC9 | The GitHub `review` entry point never loads the store module and creates no file under the home. Today's scan in `test/dependencies.test.ts` looks only for two package names, so unit 4 adds a case: the static import closure of `src/engine.ts` and the providers contains no file under `src/usage/` and no `bun:sqlite`; the laptop entry points load the store by dynamic import. |
 | AC10 | `wachiman usage import` reads every run file under `history/`, inserts each once with `imported = 1`, leaves fields the file lacks empty with `credential = 'unknown'`, and a second run inserts nothing. |
 | AC11 | A run older than 365 days (or `WACHIMAN_USAGE_DAYS`) is deleted with its calls on the next open; `history --forget` for a project deletes its runs, calls, file rows and finding counts. |
+| AC15 | Deleting a run by prune or forget leaves no row for it in `calls`, `run_files` or `run_findings`. |
+| AC16 | A pending run whose process is gone, or whose heartbeat is over six hours old, is `failed` after the next open; a run in a live process with a fresh heartbeat stays pending; a completion written to a `failed` row leaves it `complete`. |
+| AC17 | Every value of the engine's operation, credential and target-kind constants can be written to and read from the database unchanged. |
 | AC12 | No table holds code, finding titles or finding bodies. |
 | AC13 | The published package runs with no database reachable and with `DATABASE_URL` set to an unrelated value, without reading it. |
 | AC14 | The first creation of the database prints the notice once; later runs print nothing. |
@@ -264,16 +306,30 @@ deletes the renamed file. A renamed file left by a dead process is imported by t
 
 | # | Unit | Covers | Risk | Depends on |
 | --- | --- | --- | --- | --- |
-| 1 | Toolchain: Reylo and TypeScript 7.1 as development dependencies, a build that turns `.sql` files into plain modules, the built output added to the published files, the dependency test and the ADR 0002 amendment | AC13 | High: first build step of the package, on a beta compiler | — |
-| 2 | Store module `src/usage/`: migrations, open with WAL and timeout, the spill file, prune | AC5, AC6, AC11 (prune) | Medium | 1 |
-| 3 | Identity: machine row, project row from the repository key, upload id | AC7 | Low | 2 |
+| 1 | Toolchain: Bun moved to the newest version, Reylo and TypeScript 7.1 as development dependencies, a build that turns the store and its `.sql` files into one plain module, that module added to the published files, the dependency test and the ADR 0002 amendment | AC13 | Medium: first build step of the package, on a beta compiler; the built output itself was checked | — |
+| 2 | Store module `src/usage/`: migrations, open with WAL, timeout and foreign keys, spill files, prune, stale runs | AC5, AC6, AC11 (prune), AC15, AC16 | Medium | 1 |
+| 3 | Identity: machine row, project row from the repository key and root, upload id; the shared constants | AC7, AC17 | Low | 2 |
 | 4 | Recorder: the optional engine dependency, pending and complete in `runProvider`, run rows in `runLocal`, `runLoop` and `runAsk`, size facts, the Actions guard test | AC1 to AC4, AC8, AC9, AC12 | High: touches the path every review takes | 3 |
 | 5 | `wachiman usage import` | AC10 | Low | 3 |
 | 6 | Forget, the first-run notice, `docs/usage-log.md`, the new ADR | AC11 (forget), AC14 | Low | 4 |
 
-Unit 1 is a gate. If the built output needs Reylo modules that cannot sit beside the credential, or the
-build cannot run on the pinned Bun, stop and return to the owner before unit 2: the fallback is the same
-schema and `.sql` files run through `bun:sqlite` directly.
+Unit 1 was first written as a gate with two unknowns. Both were checked in a lab on 2026-12-02, with
+`reylo@0.9.0` on Bun 1.4.5, building Reylo's own Bun example through `Bun.build` and the `reylo/esbuild`
+plugin:
+
+| Question | Result |
+| --- | --- |
+| Does the built file need Reylo installed to run? | No. One file ran alone in an empty folder with no `node_modules` |
+| What does it import? | Only `bun:sqlite` |
+| Does it read `DATABASE_URL` or any environment variable? | No. The text is absent from the file, and it ran the same with the variable unset and set to an unrelated database |
+| Does it start a worker thread or load the native engine? | No |
+| Size | 125 kB for three queries, almost all of it Reylo's runner, so more queries add little |
+
+So the build does remove the risk found in the preload. What unit 1 still has to settle: where the built
+file lives in the package and that the published tarball contains it, that the type check on a beta
+TypeScript 7.1 runs in CI, and that the build needs a SQLite file made by `reylo migrate dev` first. If
+one of those cannot be made to work, the fallback is the same schema and `.sql` files run through
+`bun:sqlite` directly.
 
 ## ADRs this creates
 
@@ -284,3 +340,18 @@ schema and `.sql` files run through `bun:sqlite` directly.
 
 The owner asked for an Opus review before the ADRs are written; they are drafted in unit 6 and unit 1,
 after that review.
+
+## Review observations and how each was resolved (2026-12-02)
+
+| # | Observation | Resolution |
+| --- | --- | --- |
+| 1 | The schema listed operation names the engine does not have | Decision 11: the names come from the engine's own constants and the schema repeats no list. AC17 |
+| 2 | `ON DELETE CASCADE` was relied on but foreign keys were never turned on | `foreign_keys = ON` at every open. AC15 |
+| 3 | "Prune once a day" had nowhere to keep the last time | The `meta` table, and the "Pruning" section |
+| 4 | The stale-run rule could fail a live run or keep a dead one | A heartbeat replaces the 24-hour rule, and a late completion wins. "Runs that never finished", AC16 |
+| 5 | The spill import could lose or misorder lines | One spill file per process, whole-row lines, upsert by id. "When a write fails", AC5 |
+| 6 | The architecture document still called closed questions open | Its notes were updated to the closed answers |
+| 7 | Three documents gave two answers to "what is a project" | Decision 5: a repository plus a root, flexible by design, with optional grouping. The other two documents now say the same |
+| 8 | The announcement said nothing is stored on GitHub Actions | Reworded: no local log on a runner; a configured spend ledger or team store still records the run |
+| 9 | Columns existed for facts nothing can measure | Removed; a later migration adds them when they can be filled |
+| 10 | The build was an unverified gate | Built and run in a lab; results under "Units" |

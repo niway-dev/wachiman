@@ -34,7 +34,8 @@ flowchart TD
     J -->|yes| L[Upload flow, after the review, never blocking it]
 ```
 
-Open: what a run does when the local write fails (disk full, database busy). See the base decisions.
+A local write that fails never stops the review: the row goes to a spill file and is imported later.
+The [stage 1 design](2026-12-02-local-usage-log-design.md) has the rules.
 
 ## 2. What a run records as its target
 
@@ -112,7 +113,7 @@ afterwards. Open: when a pending row left by a dead process counts as abandoned 
 
 ```mermaid
 flowchart TD
-    A[Wachiman runs in a checkout] --> B{Local project row for this checkout?}
+    A[Wachiman runs in a checkout] --> B{Local project row for this repository and root?}
     B -->|no| C[Create local id. Never changes]
     B -->|yes| D[Use it]
     C --> E{Shared id in .wachiman.yml?}
@@ -154,7 +155,8 @@ flowchart LR
 The placeholder is generated on the machine, so the real name never travels, and the user's own view
 resolves it back to the name locally.
 
-Open: which id travels with it. The shared id is committed in `.wachiman.yml`, so for a public repository
+Closed on 2026-12-02: anonymous telemetry sends the upload-only id (second row below), and a team
+project sends the shared id on purpose. The reasoning that led there: The shared id is committed in `.wachiman.yml`, so for a public repository
 anyone, the receiver included, can match a received shared id to the repository; a placeholder derived
 from it hides nothing. Two ways out, each with a cost:
 
@@ -163,7 +165,7 @@ from it hides nothing. Two ways out, each with a cost:
 | Send the shared id | No, for any repository whose `.wachiman.yml` the receiver can read | None: rows of A, B and C join into one project |
 | Send an upload-only id kept in the local database, never committed | Yes | Each machine has its own, so the receiver cannot tell that A, B and C work on one project unless they share that id some other way |
 
-Until this is chosen, the claim "project details never travel" holds only for the second option.
+The claim "project details never travel" is about anonymous telemetry, which uses the second option.
 
 The owner also wants a hosted dashboard where a customer creates a project and their managers see it.
 That needs the rows of every member joined, so it is the first option, chosen on purpose by that team.
