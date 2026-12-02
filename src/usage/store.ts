@@ -5,7 +5,7 @@ import { wachimanHome } from "../accounts/config.ts";
 import type { CallCost } from "../cost.ts";
 import { parseKeepDays } from "../history/store.ts";
 import type { Command, Credential, Operation, RunState, TargetKind } from "./constants.ts";
-import { applyLine, isBusy, isDamaged, markStale, openDatabase, pruneOld, renameDamaged } from "./database.ts";
+import { applyLine, isBusy, markStale, openDatabase, openOrReplaceDamaged, pruneOld, setBusyTimeout, spendBudget } from "./database.ts";
 import { describeMachine, ensureMachine, ensureProject, newId, projectIdentity } from "./identity.ts";
 import type { CallRow, FileRow, FindingRow, MachineRow, ProjectRow, RunRow, SpillLine } from "./rows.ts";
 import { appendSpill, importSpill, newProcessState, spillFile, type ProcessState } from "./spill.ts";
@@ -121,13 +121,20 @@ export function openUsageStore(env: Record<string, string | undefined>, options:
     if (isBusy(error)) state.spillOnly = true;
   };
 
+  const busyTimeoutMs = options.busyTimeoutMs ?? BUSY_TIMEOUT_MS;
+  const deadline = Date.now() + busyTimeoutMs;
   if (home !== undefined && !state.spillOnly) {
+    const path = join(home, "usage.sqlite");
     try {
-      db = openOrReplaceDamaged(join(home, "usage.sqlite"), options.busyTimeoutMs ?? BUSY_TIMEOUT_MS, now, (renamed) =>
-        warnOnce(
-          "damaged",
-          `wachiman: the usage log database was damaged. It was renamed to ${renamed} and a new one was created; nothing was deleted.`,
-        ),
+      db = openOrReplaceDamaged(
+        path,
+        () => openDatabase(path, { busyTimeoutMs, deadline }),
+        now,
+        (renamed) =>
+          warnOnce(
+            "damaged",
+            `wachiman: the usage log database was damaged. It was renamed to ${renamed} and a new one was created; nothing was deleted.`,
+          ),
       );
     } catch (error) {
       openError = error;
@@ -136,20 +143,24 @@ export function openUsageStore(env: Record<string, string | undefined>, options:
   }
   if (db && home !== undefined) {
     try {
+      spendBudget(db, deadline);
       importSpill(db, home, state, { now: now(), isAlive });
+      spendBudget(db, deadline);
       markStale(db, now(), isAlive);
+      spendBudget(db, deadline);
       pruneOld(
         db,
         now(),
         retentionDays(env, (text) => warnOnce("retention", text)),
       );
+      setBusyTimeout(db, busyTimeoutMs);
     } catch (error) {
       openError = error;
       giveUpOnLock(error);
       if (isBusy(error)) {
         db.close();
         db = undefined;
-      }
+      } else setBusyTimeout(db, busyTimeoutMs);
     }
   }
 
@@ -384,17 +395,6 @@ export function openUsageStore(env: Record<string, string | undefined>, options:
       db = undefined;
     },
   };
-}
-
-/** The database at `path`; a damaged file is renamed aside first and a new one is opened (spec, "A damaged database"). */
-function openOrReplaceDamaged(path: string, busyTimeoutMs: number, now: () => Date, onRenamed: (renamed: string) => void): Database {
-  try {
-    return openDatabase(path, { busyTimeoutMs });
-  } catch (error) {
-    if (!isDamaged(error)) throw error;
-    onRenamed(renameDamaged(path, now()));
-    return openDatabase(path, { busyTimeoutMs });
-  }
 }
 
 /** `WACHIMAN_USAGE_DAYS` read like `WACHIMAN_HISTORY_DAYS`; an invalid value warns and keeps 365 (spec, "Retention setting"). */

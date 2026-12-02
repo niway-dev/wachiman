@@ -1,10 +1,21 @@
 /** The spill files: where a row goes when the database cannot take it, and how a later open brings it in (spec, "When a write fails"). */
 import type { Database } from "bun:sqlite";
 import { randomUUID } from "node:crypto";
-import { appendFileSync, chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync } from "node:fs";
+import {
+  appendFileSync,
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  statSync,
+  unlinkSync,
+  utimesSync,
+} from "node:fs";
 import { join } from "node:path";
 import { RUN_STATES } from "./constants.ts";
-import { applyLine, isBusy } from "./database.ts";
+import { applyLine, isBadRow } from "./database.ts";
 import type { SpillLine } from "./rows.ts";
 
 const DAY_MS = 86_400_000;
@@ -95,6 +106,11 @@ export function importSpill(db: Database, home: string, state: ProcessState, { n
       } catch {
         continue;
       }
+      try {
+        utimesSync(source, now, now);
+      } catch {
+        // the ten-minute guard then runs from the earlier write
+      }
     }
     importFile(db, dir, source);
     imported++;
@@ -120,7 +136,7 @@ function importFile(db: Database, dir: string, path: string) {
     try {
       applyLine(db, parsed);
     } catch (error) {
-      if (isBusy(error)) throw error;
+      if (!isBadRow(error)) throw error;
       rejected.push(raw);
     }
   }
@@ -131,7 +147,7 @@ function importFile(db: Database, dir: string, path: string) {
   }
   try {
     unlinkSync(path);
-  } catch {
-    // another importer deleted it first
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
   }
 }

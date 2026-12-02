@@ -1,8 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
+import { mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { migrate } from "./generated/store.generated.js";
 import { CREDENTIALS, OPERATIONS, TARGET_KINDS } from "./constants.ts";
-import { applyLine, markStale, pruneOld } from "./database.ts";
+import { applyLine, markStale, openDatabase, openOrReplaceDamaged, pruneOld } from "./database.ts";
 import { line, NOW, run } from "./fixtures.ts";
 
 const memory = () => {
@@ -40,6 +43,14 @@ describe("applyLine: an upsert by id that only moves forward", () => {
     applyLine(db, line({ run: { state: "failed" }, call: { state: "failed", cost_usd: null, cost_known: 0 } }));
     expect(db.query("select state, stop from runs").get()).toEqual({ state: "complete", stop: "done" });
     expect(db.query("select state, cost_usd from calls").get()).toEqual({ state: "complete", cost_usd: 1 });
+  });
+
+  test("a pending line does not replace a failed row, as a late heartbeat must not undo a stale mark", () => {
+    const db = memory();
+    applyLine(db, line({ run: { state: "failed" }, call: { state: "failed", cost_usd: null, cost_known: 0 } }));
+    applyLine(db, line({ run: { state: "pending", stop: "late" }, call: { state: "pending", turns: 9 } }));
+    expect(db.query("select state, stop from runs").get()).toEqual({ state: "failed", stop: null });
+    expect(db.query("select state, turns from calls").get()).toEqual({ state: "failed", turns: null });
   });
 
   test("a project already stored under another id takes the run, and its upload id is kept", () => {
@@ -227,5 +238,51 @@ describe("pruneOld (AC11 prune part, AC15)", () => {
     expect(count(db0, "runs")).toBe(1);
     pruneOld(db0, at(25 * HOUR), 5);
     expect(count(db0, "runs")).toBe(0);
+  });
+});
+
+describe("openOrReplaceDamaged", () => {
+  const damaged = Object.assign(new Error("file is not a database"), { code: "SQLITE_NOTADB" });
+
+  test("a file that is still the one that failed is moved aside and the open runs again", () => {
+    const dir = mkdtempSync(join(tmpdir(), "wachiman-damaged-"));
+    const path = join(dir, "usage.sqlite");
+    writeFileSync(path, "not a database".repeat(20));
+    const renamed: string[] = [];
+    const db = openOrReplaceDamaged(
+      path,
+      () => openDatabase(path, { busyTimeoutMs: 100 }),
+      () => new Date(NOW),
+      (to) => renamed.push(to),
+    );
+    db.close();
+    expect(renamed).toEqual([`${path}.damaged-2026-12-02`]);
+    expect(readFileSync(renamed[0] as string, "utf8")).toContain("not a database");
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  test("a file another process has already replaced is not moved: its fresh database is opened", () => {
+    const dir = mkdtempSync(join(tmpdir(), "wachiman-damaged-"));
+    const path = join(dir, "usage.sqlite");
+    writeFileSync(path, "not a database".repeat(20));
+    let opens = 0;
+    const renamed: string[] = [];
+    const db = openOrReplaceDamaged(
+      path,
+      () => {
+        if (opens++ > 0) return openDatabase(path, { busyTimeoutMs: 100 });
+        renameSync(path, `${path}.damaged-by-the-other`);
+        openDatabase(path, { busyTimeoutMs: 100 }).close();
+        throw damaged;
+      },
+      () => new Date(NOW),
+      (to) => renamed.push(to),
+    );
+    expect(renamed).toEqual([]);
+    expect(db.query("select count(*) as n from meta").get()).toEqual({ n: 0 });
+    db.close();
+    expect(readdirSync(dir)).toContain("usage.sqlite");
+    expect(readdirSync(dir).filter((n) => n.includes("damaged-2026"))).toEqual([]);
+    rmSync(dir, { recursive: true, force: true });
   });
 });

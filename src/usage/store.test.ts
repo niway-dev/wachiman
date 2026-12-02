@@ -292,27 +292,31 @@ describe("when the write fails (AC5)", () => {
 
   test("after the first lock timeout the process stops waiting and spills every later row", () => {
     const dir = home();
-    const r = repo();
-    const first = open(dir, {}, { busyTimeoutMs: 50 });
-    const run = first.store.beginRun(start(r));
-    first.store.close();
+    const state = newProcessState();
+    const { store, warnings } = open(dir, {}, { busyTimeoutMs: 300, state });
     const holder = new Database(join(dir, "usage.sqlite"));
     holder.run("begin exclusive");
-    const { store, warnings } = open(dir, {}, { busyTimeoutMs: 50 });
-    const call = store.beginCall(store.beginRun(start(r)), { operation: "review" });
-    const before = performance.now();
+    const t0 = performance.now();
+    const run = store.beginRun(start(repo()));
+    const first = performance.now() - t0;
+    const t1 = performance.now();
+    const call = store.beginCall(run, { operation: "review" });
     store.endCall(call, cost());
-    store.endRun(run, {});
-    expect(performance.now() - before).toBeLessThan(40);
+    store.endRun(run, { stop: "done" });
+    const later = performance.now() - t1;
     store.close();
     holder.run("rollback");
     holder.close();
+    expect(first).toBeGreaterThanOrEqual(250);
+    expect(later).toBeLessThan(150);
+    expect(state.spillOnly).toBe(true);
     expect(warnings).toHaveLength(1);
-    expect(spillFiles(dir)).toHaveLength(1);
     const lines = readFileSync(join(spillDir(dir), spillFiles(dir)[0] as string), "utf8")
       .trim()
       .split("\n");
-    expect(lines.length).toBeGreaterThanOrEqual(3);
+    expect(lines).toHaveLength(4);
+    open(dir, {}, { isAlive: () => false }).store.close();
+    expect(read(dir, "select state, stop, cost_usd from runs")).toEqual([{ state: "complete", stop: "done", cost_usd: 0.25 }]);
   });
 
   test("a damaged database is renamed aside, a new one is created, and one warning names the renamed file", () => {
@@ -349,4 +353,49 @@ describe("two processes at once (AC6)", () => {
     expect(read(dir, "select count(*) as n from projects")).toEqual([{ n: 1 }]);
     expect(spillFiles(dir)).toEqual([]);
   });
+});
+
+describe("a stuck lock costs a review at most the busy timeout (spec, 'A lock that does not clear')", () => {
+  const BUSY = 400;
+  const cases: [string, string, boolean][] = [
+    ["a new database in the default journal mode", "select 1", false],
+    ["a new database in WAL mode", "pragma journal_mode = wal", false],
+    ["a migrated database", "select 1", true],
+  ];
+  for (const [name, prepare, migrated] of cases) {
+    test(`${name}, held by another process: the whole review waits less than twice the timeout and every row is kept`, async () => {
+      const dir = home();
+      const path = join(dir, "usage.sqlite");
+      if (migrated) open(dir, {}, { busyTimeoutMs: BUSY }).store.close();
+      const proc = Bun.spawn(
+        [
+          process.execPath,
+          "-e",
+          'import { Database } from "bun:sqlite"; const db = new Database(process.argv[1]); db.run(process.argv[2]); db.run("begin exclusive"); console.log("locked"); await Bun.sleep(30000);',
+          path,
+          prepare,
+        ],
+        { stdout: "pipe", stderr: "inherit" },
+      );
+      await proc.stdout.getReader().read();
+      try {
+        const started = performance.now();
+        const { store, warnings } = open(dir, {}, { busyTimeoutMs: BUSY });
+        const run = store.beginRun(start(repo()));
+        store.endCall(store.beginCall(run, { operation: "review" }), cost());
+        store.endRun(run, {});
+        store.close();
+        expect(performance.now() - started).toBeLessThan(BUSY * 2);
+        expect(warnings).toHaveLength(1);
+        expect(
+          readFileSync(join(spillDir(dir), spillFiles(dir)[0] as string), "utf8")
+            .trim()
+            .split("\n"),
+        ).toHaveLength(4);
+      } finally {
+        proc.kill();
+        await proc.exited;
+      }
+    });
+  }
 });

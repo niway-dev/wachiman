@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { migrate } from "./generated/store.generated.js";
@@ -58,18 +58,31 @@ describe("importSpill (AC5, second half)", () => {
     expect([count(db, "runs"), count(db, "calls")]).toEqual([1, 1]);
   });
 
-  test("a call line whose run line is in another file still creates the run, in either order", () => {
-    const dir = home();
-    const state = newProcessState(1);
-    const db = memory();
-    appendSpill(dir, state, line({ call: null }));
-    writeFileSync(
-      join(spillDir(dir), `77-${UUID}.jsonl`),
-      text(line({ run: { state: "complete" }, call: { id: "c-9", state: "complete", cost_usd: 1, cost_known: 1 } })),
-    );
-    importSpill(db, dir, state, { now: NOW_DATE, isAlive: alive([1]) });
-    expect(db.query("select state from runs").all()).toEqual([{ state: "complete" }]);
-    expect(count(db, "calls")).toBe(1);
+  test("a call line whose run line is in another file creates the run, whichever file is imported first", () => {
+    const callLine = (state: "pending" | "complete") =>
+      line({ run: { state }, call: { id: "c-9", state: "complete", cost_usd: 0.5, cost_known: 1 } });
+    const runLine = {
+      ...line({ run: { state: "complete", cost_usd: 0.5, stop: "done" }, call: null }),
+      files: [{ path: "a.ts", lines_added: 1, lines_removed: 0, reviewed: 1 }],
+    };
+    for (const order of [
+      ["call", "run"],
+      ["run", "call"],
+    ] as const) {
+      const dir = home();
+      const state = newProcessState(1);
+      const db = memory();
+      appendSpill(dir, state, line({ call: null }));
+      rmSync(spillFile(dir, state));
+      order.forEach((which, i) => {
+        writeFileSync(join(spillDir(dir), `${500 + i}-${UUID}.jsonl`), text(which === "call" ? callLine("pending") : runLine));
+        importSpill(db, dir, state, { now: NOW_DATE, isAlive: alive([]) });
+      });
+      expect(db.query("select state, stop, cost_usd, unknown_cost_calls from runs").all()).toEqual([
+        { state: "complete", stop: "done", cost_usd: 0.5, unknown_cost_calls: 0 },
+      ]);
+      expect([count(db, "calls"), count(db, "run_files")]).toEqual([1, 1]);
+    }
   });
 
   test("an unreadable line goes to rejected.jsonl and the rest of the file imports", () => {
@@ -94,7 +107,7 @@ describe("importSpill (AC5, second half)", () => {
     const dead = join(spillDir(dir), `500-${UUID}.jsonl`);
     const live = join(spillDir(dir), `600-${UUID}.jsonl`);
     const old = join(spillDir(dir), `700-${UUID}.jsonl`);
-    appendSpill(dir, state, line({ call: null })); // creates the directory
+    appendSpill(dir, state, line({ call: null }));
     rmSync(spillFile(dir, state));
     writeFileSync(dead, text(line({ run: { id: "r-dead" }, call: null })));
     writeFileSync(live, text(line({ run: { id: "r-live" }, call: null })));
@@ -122,7 +135,7 @@ describe("importSpill (AC5, second half)", () => {
     expect(readdirSync(spillDir(dir))).toEqual([`501-${UUID}.jsonl.importing`]);
   });
 
-  test("two importers: when the rename fails the file is skipped, not imported twice", () => {
+  test("two importers: when this process's rename fails, the file is left where it is and not imported", () => {
     const dir = home();
     const state = newProcessState(1);
     const db = memory();
@@ -130,8 +143,43 @@ describe("importSpill (AC5, second half)", () => {
     rmSync(spillFile(dir, state));
     const other = join(spillDir(dir), `500-${UUID}.jsonl`);
     writeFileSync(other, text(line({ run: { id: "r-1" }, call: null })));
-    expect(importSpill(db, dir, state, { now: NOW_DATE, isAlive: alive([]) })).toBe(1);
+    mkdirSync(join(spillDir(dir), `500-${UUID}.jsonl.importing`));
+    writeFileSync(join(spillDir(dir), `500-${UUID}.jsonl.importing`, "held"), "");
     expect(importSpill(db, dir, state, { now: NOW_DATE, isAlive: alive([]) })).toBe(0);
+    expect(existsSync(other)).toBe(true);
+    expect(count(db, "runs")).toBe(0);
+  });
+
+  test("a write that fails for a reason other than the row leaves the file for the next import and rejects nothing", () => {
+    const dir = home();
+    const state = newProcessState(1);
+    const db = memory();
+    appendSpill(dir, state, line({ run: { id: "r-ok" }, call: null }));
+    db.run("pragma query_only = on");
+    expect(() => importSpill(db, dir, state, { now: NOW_DATE, isAlive: alive([1]) })).toThrow();
+    expect(existsSync(spillFile(dir, state))).toBe(true);
+    expect(existsSync(join(spillDir(dir), "rejected.jsonl"))).toBe(false);
+    db.run("pragma query_only = off");
+    importSpill(db, dir, state, { now: NOW_DATE, isAlive: alive([1]) });
+    expect(db.query("select id from runs").all()).toEqual([{ id: "r-ok" }]);
+    expect(existsSync(spillFile(dir, state))).toBe(false);
+  });
+
+  test("the ten minutes of a .importing file count from the rename, not from the last write", () => {
+    const dir = home();
+    const state = newProcessState(1);
+    const db = memory();
+    appendSpill(dir, state, line({ call: null }));
+    rmSync(spillFile(dir, state));
+    const other = join(spillDir(dir), `500-${UUID}.jsonl`);
+    writeFileSync(other, text(line({ run: { id: "r-1" }, call: null })));
+    ago(other, 3_600_000);
+    db.run("pragma query_only = on");
+    expect(() => importSpill(db, dir, state, { now: NOW_DATE, isAlive: alive([]) })).toThrow();
+    db.run("pragma query_only = off");
+    expect(readdirSync(spillDir(dir))).toEqual([`500-${UUID}.jsonl.importing`]);
+    expect(importSpill(db, dir, state, { now: new Date(NOW_DATE.getTime() + 5 * 60_000), isAlive: alive([]) })).toBe(0);
+    expect(importSpill(db, dir, state, { now: new Date(NOW_DATE.getTime() + 11 * 60_000), isAlive: alive([]) })).toBe(1);
     expect(count(db, "runs")).toBe(1);
   });
 });

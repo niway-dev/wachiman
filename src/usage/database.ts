@@ -1,6 +1,6 @@
 /** Everything that touches the database file: the open sequence, the forward-only upsert, stale runs and pruning (spec, "How a run is recorded", "Pruning", "Runs that never finished"). */
 import { Database } from "bun:sqlite";
-import { chmodSync, closeSync, existsSync, mkdirSync, openSync, renameSync } from "node:fs";
+import { chmodSync, closeSync, existsSync, mkdirSync, openSync, renameSync, statSync } from "node:fs";
 import { dirname } from "node:path";
 import { RUN_STATES, stateRank } from "./constants.ts";
 import {
@@ -29,7 +29,6 @@ const STALE_HEARTBEAT_MS = 6 * 3_600_000;
 const [PENDING, FAILED] = RUN_STATES;
 const MIGRATION_ATTEMPTS = 3;
 
-/** The error and every cause under it. */
 function chain(error: unknown): { code: string; message: string }[] {
   const out: { code: string; message: string }[] = [];
   for (
@@ -42,56 +41,83 @@ function chain(error: unknown): { code: string; message: string }[] {
   return out;
 }
 
-/** SQLite gave up waiting for a lock. */
 export const isBusy = (error: unknown) =>
   chain(error).some((e) => /^SQLITE_(BUSY|LOCKED)/.test(e.code) || /database is locked|database table is locked/i.test(e.message));
 
-/** SQLite says the file is not a database or is corrupt. */
 export const isDamaged = (error: unknown) =>
   chain(error).some((e) => /^SQLITE_(NOTADB|CORRUPT)/.test(e.code) || /file is not a database|malformed|corrupt/i.test(e.message));
 
-export interface OpenOptions {
-  busyTimeoutMs: number;
+/** A write failed because of the row itself (a missing or mistyped value, a constraint), not because of the disk or a lock (spec, "When a write fails"). */
+export const isBadRow = (error: unknown) =>
+  chain(error).every((e) => !/^SQLITE_/.test(e.code) || /^SQLITE_(CONSTRAINT|MISMATCH)/.test(e.code));
+
+/** Gives the connection what is left of `deadline` as its busy timeout, at least one millisecond. */
+export function spendBudget(db: Database, deadline: number): void {
+  setBusyTimeout(db, Math.max(1, deadline - Date.now()));
 }
 
-/** Opens the file in the order of the spec: busy timeout, WAL, foreign keys, migrations. Throws on any failure; the caller decides between spill and rename. */
-export function openDatabase(path: string, { busyTimeoutMs }: OpenOptions): Database {
+export function setBusyTimeout(db: Database, ms: number): void {
+  db.run(`pragma busy_timeout = ${Math.trunc(ms)}`);
+}
+
+export interface OpenOptions {
+  busyTimeoutMs: number;
+  /** When the whole open sequence must be over (spec, "When a write fails", "A lock that does not clear"); defaults to the busy timeout from now. */
+  deadline?: number;
+}
+
+/** Opens the file in the order of the spec: busy timeout, WAL, foreign keys, migrations. Throws on any failure; the caller decides between spill and rename. The connection comes back with what is left of the deadline as its busy timeout. */
+export function openDatabase(path: string, { busyTimeoutMs, deadline = Date.now() + busyTimeoutMs }: OpenOptions): Database {
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
   if (!existsSync(path)) closeSync(openSync(path, "a", 0o600));
   chmodSync(path, 0o600);
   const db = new Database(path);
-  const deadline = Date.now() + busyTimeoutMs;
   try {
-    db.run(`pragma busy_timeout = ${Math.trunc(busyTimeoutMs)}`);
-    for (;;) {
-      try {
-        db.run("pragma journal_mode = wal");
-        db.run("pragma foreign_keys = on");
-        migrateWithRetry(db);
-        return db;
-      } catch (error) {
-        // a busy open is retried until the busy timeout has passed (spec, "How a run is recorded", step 1)
-        if (!isBusy(error) || Date.now() >= deadline) throw error;
-        Bun.sleepSync(5 + Math.random() * 20);
-      }
-    }
+    prepare(db, deadline);
+    return db;
   } catch (error) {
     db.close();
     throw error;
   }
 }
 
-/** Runs the migrations, trying again after a failure (spec, "How a run is recorded", step 1). */
-function migrateWithRetry(db: Database) {
-  for (let attempt = 1; ; attempt++) {
+/** Busy timeout, WAL, foreign keys, migrations, trying again after a busy answer until the deadline and after any other failure up to `MIGRATION_ATTEMPTS` times. */
+function prepare(db: Database, deadline: number): void {
+  for (let failures = 1; ;) {
     try {
+      spendBudget(db, deadline);
+      db.run("pragma journal_mode = wal");
+      db.run("pragma foreign_keys = on");
       migrate(db);
       return;
     } catch (error) {
-      if (attempt >= MIGRATION_ATTEMPTS || isDamaged(error)) throw error;
+      if (isDamaged(error) || (isBusy(error) ? Date.now() >= deadline : failures++ >= MIGRATION_ATTEMPTS)) throw error;
+      if (isBusy(error)) Bun.sleepSync(5 + Math.random() * 20);
     }
   }
 }
+
+/** Runs `open`; a failure that says the file is damaged moves that file aside and runs `open` once more. A file that is no longer the one first seen is left where it is (spec, "A damaged database"). */
+export function openOrReplaceDamaged(path: string, open: () => Database, now: () => Date, onRenamed: (renamed: string) => void): Database {
+  const seen = fileId(path);
+  try {
+    return open();
+  } catch (error) {
+    if (!isDamaged(error)) throw error;
+    const current = fileId(path);
+    if (seen !== undefined && current === seen) onRenamed(renameDamaged(path, now()));
+    return open();
+  }
+}
+
+const fileId = (path: string) => {
+  try {
+    const { dev, ino } = statSync(path);
+    return `${dev}:${ino}`;
+  } catch {
+    return undefined;
+  }
+};
 
 /** Moves a damaged database, and the files SQLite keeps beside it, to `<path>-damaged-<date>`; returns the new name. Nothing is deleted. */
 export function renameDamaged(path: string, now: Date): string {
