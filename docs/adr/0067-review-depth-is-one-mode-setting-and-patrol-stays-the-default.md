@@ -1,0 +1,66 @@
+# ADR 0067: Review depth is one mode setting, and patrol stays the default
+
+- **Status:** proposed on 2026-12-02. Applies
+  [ADR 0064](0064-new-review-behavior-is-opt-in-per-repository-and-off-by-default.md) (opt-in, off by
+  default), [ADR 0049](0049-model-and-effort-in-wachiman-yml-read-from-the-base-commit.md) (read at
+  the base commit) and
+  [ADR 0062](0062-a-review-the-run-cannot-pay-for-in-full-is-skipped-and-the-operator-approves-a-budget-for-one-head.md)
+  (the budget gate). Design: [review modes](../specs/2026-12-02-review-modes-design.md).
+- **Date:** 2026-12-02
+
+## Context
+
+On four fresh agent-orchestrator pull requests with eight important defects, the released engine
+caught 2 for $0.37 per pull request. Adding three focused calls per batch, each looking for one
+shape of defect, caught 5 for $1.45 per pull request
+([measurement](../research/2026-11-29-what-the-reviewer-lacks.md#fair-test-on-four-fresh-pull-requests-2026-12-02)).
+Some owners will pay four times more to catch more than twice as many serious bugs; others will
+not. Making the deeper review the default would raise every consumer's bill without asking.
+
+## Decision
+
+1. One setting, `mode`, chooses how deep a review goes. Values: `patrol` and `detective`.
+2. `patrol` is the default and is the released engine, unchanged.
+3. `detective` is patrol plus one extra call per batch for each defect shape (a "K9 unit"), on the
+   review's model, merged into the same findings, judge and comment.
+4. `mode` is read like `model` and `effort`: the one-review command, then the workflow input or
+   `WACHIMAN_MODE`, then `.wachiman.yml` at the base commit, then `patrol`. An unknown value falls
+   back to `patrol` with a warning.
+5. The cost estimate counts every call the mode makes, so the budget gate applies unchanged.
+6. The comment footer names the mode.
+7. Product names are police names (patrol, detective, K9 unit, judge; squad reserved). Research code
+   names do not appear in the product.
+
+## Alternatives rejected
+
+- **Make the lenses the default.** Better recall for everyone, but every consumer's cost rises
+  about fourfold without consent. Contradicts ADR 0064.
+- **One boolean per lens in `.wachiman.yml`.** Fine-grained, but asks the owner to understand each
+  defect shape to choose cost. The lens list will change as research goes on; a mode name absorbs
+  that change, a list of booleans breaks it.
+- **A higher `effort` instead of a mode.** More effort spends more on the same many questions; the
+  missed defects are shapes the call does not look for, not ones it looks at too briefly. Not
+  measured head to head; a repeat run can test it.
+- **A different, cheaper model for the K9 calls.** Not measured; out of scope until it is.
+
+## Consequences
+
+- Detective reviews of large pull requests hit the default `budget_usd` more often and are skipped
+  with a priced comment until approved or the budget is raised. The configuration page gives
+  suggested budgets per mode.
+- A new defect shape joins detective by changing the K9 list, which changes detective's cost and
+  findings for every repository that chose it. Each such change gets a changelog line and a
+  measurement in the research note.
+- `WACHIMAN_LENSES` stays an undocumented experiment variable.
+
+## Non-goals
+
+- The multi-agent `squad` mode.
+- Per-lens configuration for consumers.
+- Changing patrol.
+
+## Reopen when
+
+- Detective's extra cost falls under about 1.5× patrol (for example with a cheaper model for the K9
+  calls), so it could become the default; or
+- a repeat measurement shows detective does not catch clearly more important defects than patrol.
