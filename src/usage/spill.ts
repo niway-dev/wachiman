@@ -79,7 +79,12 @@ export interface ImportOptions {
   beforeLine?: () => void;
 }
 
-export function importSpill(db: Database, home: string, state: ProcessState, { now, isAlive, deadline, beforeLine }: ImportOptions): number {
+export function importSpill(
+  db: Database,
+  home: string,
+  state: ProcessState,
+  { now, isAlive, deadline, beforeLine }: ImportOptions,
+): number {
   const dir = spillDir(home);
   if (!existsSync(dir)) return 0;
   let imported = 0;

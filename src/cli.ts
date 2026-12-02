@@ -402,7 +402,6 @@ export async function main(argv: string[], env: Record<string, string | undefine
       return runTelemetry(argv.slice(1), env, { stdout: (text) => writeAll(1, text), stderr: (line) => console.error(line) });
     }
     if (mode === "usage") {
-      // Before extractRepoDir: no repository is read. Reads run files under the Wachiman home and writes the local usage log.
       return await runUsage(argv.slice(1), env, { stdout: (text) => writeAll(1, text), stderr: (line) => console.error(line) });
     }
     if (mode === "ledger") {

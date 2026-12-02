@@ -1,4 +1,4 @@
-/** The two commands that work on the whole log rather than one run: `wachiman usage import` (AC10) and the usage half of `wachiman history --forget` (AC11, spec "Forget"). Loaded by dynamic import from `src/usage-admin.ts`; nothing here runs on GitHub Actions. */
+/** `wachiman usage import` (AC10) and the usage half of `history --forget` (AC11). Loaded only by `src/usage-admin.ts`. */
 import type { Database } from "bun:sqlite";
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, rmSync } from "node:fs";
@@ -11,11 +11,12 @@ import { countForgettable, deleteProjectRuns, deleteProjects, getRunState } from
 import { describeMachine, ensureMachine, newId } from "./identity.ts";
 import { claimNotice, NOTICE } from "./notice.ts";
 import type { FileRow, FindingRow, MachineRow, ProjectRow, RunRow, SpillLine } from "./rows.ts";
+import type { ForgetResult, ImportResult } from "./types.ts";
 import { drainSpill, spillDir, spillFileCount } from "./spill.ts";
 
 const BUSY_TIMEOUT_MS = 2000;
 
-/** A UUID-shaped id from what the run file says, so the same file is the same run on every import. */
+// Derived from the content, so the same run file is the same run on every import.
 const importedId = (run: HistoryRun) => {
   const h = createHash("sha256")
     .update(`wachiman-usage-import\0${JSON.stringify(run)}`)
@@ -26,7 +27,6 @@ const importedId = (run: HistoryRun) => {
 const targetKind = (kind: string | undefined): RunRow["target_kind"] =>
   kind === "pull-request" ? "pull-request" : kind === "working-tree" ? "working-tree" : "branch";
 
-/** Maps one run file to the rows of the log. What the file lacks stays null; the file never names the credential, so it is `unknown`. */
 export function lineOfHistoryRun(run: HistoryRun, machine: MachineRow): SpillLine {
   const { result } = run;
   const id = importedId(run);
@@ -94,15 +94,6 @@ export function lineOfHistoryRun(run: HistoryRun, machine: MachineRow): SpillLin
   return { machine, project, run: row, files, findings: [...counts.values()] };
 }
 
-export interface ImportResult {
-  imported: number;
-  /** Already in the log. */
-  skipped: number;
-  /** Records that could not be mapped; each is named on the warning channel. */
-  invalid: number;
-}
-
-/** Spec, AC10. Reads every run file under `history/`, inserts each run that is not there yet, and never touches a run already stored. */
 export function importHistory(
   env: Record<string, string | undefined>,
   io: { warn: (line: string) => void; now?: () => Date },
@@ -122,7 +113,6 @@ export function importHistory(
         try {
           line = lineOfHistoryRun(run, machine);
         } catch (error) {
-          // One record that cannot be mapped must not block the ones after it, now or on a later import.
           result.invalid++;
           io.warn(`usage import: ${file} skipped (${error instanceof Error ? error.message : String(error)})`);
           continue;
@@ -144,20 +134,7 @@ export function importHistory(
 const machineOf = (db: Database, now: Date): MachineRow =>
   ensureMachine(db, { id: newId(), created_at: now.toISOString(), ...describeMachine() });
 
-export interface ForgetResult {
-  runs: number;
-  projects: number;
-  /** Spill files applied and removed (`rejected.jsonl` is removed too and not counted). */
-  spillFiles: number;
-  /** Databases set aside as damaged: named so the user can delete them, never deleted here. */
-  damaged: string[];
-}
-
-/**
- * Spec, "Forget". Throws when the store cannot be opened or the delete does not commit. With no `repoKey`,
- * deletes every usage row. Creates `usage.sqlite` only when spill files wait for it, because their lines must
- * be applied before anything is deleted.
- */
+/** Spec, "Forget". Without `repoKey` it deletes every project and run. */
 export function forgetUsage(env: Record<string, string | undefined>, repoKey: string | undefined): ForgetResult {
   const home = wachimanHome(env);
   const path = join(home, "usage.sqlite");
@@ -171,15 +148,13 @@ export function forgetUsage(env: Record<string, string | undefined>, repoKey: st
   if (existsSync(path) || spillFileCount(home) > 0) {
     const db = openDatabase(path, { busyTimeoutMs: BUSY_TIMEOUT_MS });
     try {
-      // 1. An importer that already read a file stops before its next line. 2. Every spill file is applied and
-      // removed, so none can bring rows back and none is rewritten under a live writer. 3. One transaction deletes.
+      // Order matters: see the spec, "Forget".
       bumpForgetGeneration(db);
       result.spillFiles = drainSpill(db, home);
       db.transaction(() => {
         const counts = countForgettable.runSync(db, { repo_key: repoKey ?? "" });
         result.runs = Number(counts?.runs ?? 0);
         result.projects = Number(counts?.projects ?? 0);
-        // Calls, run files and finding counts go with their run (ON DELETE CASCADE); the projects go after their runs.
         deleteProjectRuns.runSync(db, { repo_key: repoKey ?? "" });
         deleteProjects.runSync(db, { repo_key: repoKey ?? "" });
       }).immediate();

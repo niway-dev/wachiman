@@ -72,6 +72,22 @@ describe("wachiman usage import", () => {
     expect(count(dir, "runs")).toBe(1);
   });
 
+  test("a record that cannot be mapped is named on stderr and counted, and the exit code stays 0", () => {
+    const dir = home();
+    const bad = historyRun("shop-12345678", "shop");
+    (bad.result as unknown as { findings: unknown[] }).findings = [null];
+    writeRun(historyRoot(dir), bad);
+    const good = historyRun("shop-12345678", "shop");
+    good.savedAt = "2026-11-02T10:00:00.000Z";
+    writeRun(historyRoot(dir), good);
+    const out = run(["usage", "import"], dir);
+    expect(out.code).toBe(0);
+    expect(out.stdout).toBe(
+      "Imported 1 run from history; 0 were already in the log; 1 record could not be read and was skipped (named above).\n",
+    );
+    expect(out.stderr).toContain("skipped");
+  });
+
   test("an unknown subcommand is a usage error, and --help is the page", () => {
     const dir = home();
     expect(run(["usage", "nope"], dir).code).toBe(2);
@@ -101,6 +117,18 @@ describe("wachiman history --forget with the usage log", () => {
     const all = run(["history", "--forget", "--all"], dir);
     expect(all.code).toBe(0);
     expect(count(dir, "runs")).toBe(0);
+  });
+
+  test('prints no "Nothing to remove." after reporting usage rows it removed', () => {
+    const dir = home();
+    const r = repo();
+    const { key } = repositoryKey(r);
+    writeRun(historyRoot(dir), historyRun(key, "shop"));
+    expect(run(["usage", "import"], dir).code).toBe(0);
+    rmSync(historyRoot(dir), { recursive: true, force: true });
+    const out = run(["history", "--forget", "--repo-dir", r], dir);
+    expect(out.stdout).toContain("removed 1 usage run");
+    expect(out.stdout).not.toContain("Nothing to remove.");
   });
 
   test("never creates usage.sqlite", () => {

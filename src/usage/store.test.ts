@@ -56,7 +56,6 @@ const read = (dir: string, sql: string) => {
     db.close();
   }
 };
-/** `warnings` leaves the first-run notice out, which the tests of its own read from `all`. */
 const open = (dir: string, env: Record<string, string> = {}, extra: Parameters<typeof openUsageStore>[1] = {}) => {
   const all: string[] = [];
   const warnings: string[] = [];
@@ -83,7 +82,6 @@ const spawn = (dir: string, args: Record<string, unknown>, env: Record<string, s
 const finish = async (proc: ReturnType<typeof spawn>) => {
   const raw = await new Response(proc.stderr).text();
   const result = { code: await proc.exited, out: await new Response(proc.stdout).text(), err: raw.replace(`${NOTICE}\n`, "") };
-  // `raw` keeps the notice; it stays out of `toEqual`.
   return Object.defineProperty(result, "raw", { value: raw, enumerable: false }) as typeof result;
 };
 const spillFiles = (dir: string) => (existsSync(spillDir(dir)) ? readdirSync(spillDir(dir)).filter((n) => n !== "rejected.jsonl") : []);

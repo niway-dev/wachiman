@@ -105,7 +105,11 @@ describe("usage import (AC10)", () => {
     const bad = writeRun(root, historyRun("2026-11-01T10:00:00.000Z", "shop-12345678", { findings: [null] }));
     writeRun(root, historyRun("2026-11-02T10:00:00.000Z"));
     const warnings: string[] = [];
-    expect(importHistory({ WACHIMAN_HOME: dir }, { warn: (l) => warnings.push(l), now: NOW })).toEqual({ imported: 1, skipped: 0, invalid: 1 });
+    expect(importHistory({ WACHIMAN_HOME: dir }, { warn: (l) => warnings.push(l), now: NOW })).toEqual({
+      imported: 1,
+      skipped: 0,
+      invalid: 1,
+    });
     expect(warnings.some((w) => w.includes(bad))).toBe(true);
     expect(importHistory({ WACHIMAN_HOME: dir }, { warn: () => {}, now: NOW })).toEqual({ imported: 0, skipped: 1, invalid: 1 });
   });
@@ -183,9 +187,18 @@ describe("usage forget (AC11)", () => {
     const dir = home();
     mkdirSync(spillDir(dir), { recursive: true });
     const row = (repo: string, id: string) =>
-      JSON.stringify(line({ project: { id: `p-${id}`, repo_key: repo, upload_id: `u-${id}` }, run: { id: `r-${id}`, project_id: `p-${id}`, state: "complete" }, call: null }));
+      JSON.stringify(
+        line({
+          project: { id: `p-${id}`, repo_key: repo, upload_id: `u-${id}` },
+          run: { id: `r-${id}`, project_id: `p-${id}`, state: "complete" },
+          call: null,
+        }),
+      );
     writeFileSync(join(spillDir(dir), "1-00000000-0000-0000-0000-000000000001.jsonl"), `${row("shop-12345678", "m")}\n`);
-    writeFileSync(join(spillDir(dir), "2-00000000-0000-0000-0000-000000000002.jsonl"), `${row("shop-12345678", "m2")}\n${row("other-87654321", "o")}\n`);
+    writeFileSync(
+      join(spillDir(dir), "2-00000000-0000-0000-0000-000000000002.jsonl"),
+      `${row("shop-12345678", "m2")}\n${row("other-87654321", "o")}\n`,
+    );
     writeFileSync(join(spillDir(dir), "rejected.jsonl"), "x\n");
     const out = forgetUsage({ WACHIMAN_HOME: dir }, "shop-12345678");
     expect(out.spillFiles).toBe(2);
@@ -197,7 +210,13 @@ describe("usage forget (AC11)", () => {
 describe("forget against live writers and importers", () => {
   const A = "1-00000000-0000-0000-0000-000000000001";
   const spillLine = (repo: string, id: string) =>
-    JSON.stringify(line({ project: { id: `p-${id}`, repo_key: repo, upload_id: `u-${id}` }, run: { id: `r-${id}`, project_id: `p-${id}`, state: "complete" }, call: null }));
+    JSON.stringify(
+      line({
+        project: { id: `p-${id}`, repo_key: repo, upload_id: `u-${id}` },
+        run: { id: `r-${id}`, project_id: `p-${id}`, state: "complete" },
+        call: null,
+      }),
+    );
 
   test("a line appended to a spill file after forget began is kept, with the other repository's lines", () => {
     const dir = home();
@@ -213,7 +232,9 @@ describe("forget against live writers and importers", () => {
     const db = new Database(join(dir, "usage.sqlite"), { readonly: true });
     for (const r of db.query("select id from runs").all() as { id: string }[]) stored.add(r.id);
     db.close();
-    const left = existsSync(spillDir(dir)) ? readdirSync(spillDir(dir)).flatMap((n) => readFileSync(join(spillDir(dir), n), "utf8").split("\n")) : [];
+    const left = existsSync(spillDir(dir))
+      ? readdirSync(spillDir(dir)).flatMap((n) => readFileSync(join(spillDir(dir), n), "utf8").split("\n"))
+      : [];
     // Either imported already or still waiting in a spill file: never lost.
     expect(stored.has("r-o") || left.includes(spillLine("other-87654321", "o"))).toBe(true);
     expect(stored.has("r-late") || left.includes(late)).toBe(true);

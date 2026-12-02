@@ -111,7 +111,6 @@ export function openUsageStore(env: Record<string, string | undefined>, options:
             now(),
             retentionDays(env, (text) => warnOnce("retention", text)),
           ),
-        // A busy answer gives up like any other step; anything else costs the notice, not the open.
         () => {
           try {
             claimed = claimNotice(opened, now());

@@ -1,5 +1,6 @@
-/** `wachiman usage import` and the usage half of `wachiman history --forget`. The only module besides `local-usage.ts` that loads `src/usage/`, by dynamic import, so the CLI's static closure stays free of the store (AC9). Neither command runs on GitHub Actions: only laptop commands reach this file. */
+/** Loads `src/usage/admin.ts` by dynamic import, so the CLI's static closure stays free of the store (AC9). */
 import { UsageError } from "./config";
+import type { ForgetResult, ImportResult } from "./usage/types.ts";
 import { repositoryKey } from "./history/store";
 import { runHistory, type HistoryArgs } from "./history/command";
 
@@ -7,8 +8,8 @@ const ADMIN = "./usage/admin.ts";
 type Env = Record<string, string | undefined>;
 type Io = { stdout: (text: string) => void; stderr: (line: string) => void };
 type AdminModule = {
-  importHistory(env: Env, io: { warn: (line: string) => void }): { imported: number; skipped: number; invalid: number };
-  forgetUsage(env: Env, repoKey: string | undefined): { runs: number; projects: number; spillFiles: number; damaged: string[] };
+  importHistory(env: Env, io: { warn: (line: string) => void }): ImportResult;
+  forgetUsage(env: Env, repoKey: string | undefined): ForgetResult;
 };
 const load = (): Promise<AdminModule> => import(ADMIN);
 
@@ -16,18 +17,23 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
 
 export const USAGE_SUBCOMMANDS = ["import"];
 
-/** Returns the exit code. Output is a short count on stdout; the first-run notice, when this creates the log, goes to stderr. */
 export async function runUsage(argv: string[], env: Env, io: Io): Promise<number> {
   const [sub, ...extra] = argv;
   if (sub !== "import" || extra.length > 0) {
     throw new UsageError(`usage takes ${USAGE_SUBCOMMANDS.join(", ")} and nothing more (got "${extra[0] ?? sub ?? ""}").`);
   }
   const { imported, skipped, invalid } = (await load()).importHistory(env, { warn: io.stderr });
-  io.stdout(`Imported ${plural(imported, "run", "runs")} from history; ${skipped} ${skipped === 1 ? "was" : "were"} already in the log.\n`);
+  const left =
+    invalid > 0
+      ? `; ${plural(invalid, "record", "records")} could not be read and ${invalid === 1 ? "was" : "were"} skipped (named above)`
+      : "";
+  io.stdout(
+    `Imported ${plural(imported, "run", "runs")} from history; ${skipped} ${skipped === 1 ? "was" : "were"} already in the log${left}.\n`,
+  );
   return 0;
 }
 
-/** `history --forget [--all]`: the usage rows first, then the run files (spec, "Forget"). A usage log that cannot be opened or emptied stops it with exit 1 before any run file is removed, so a retry finishes both. */
+/** Spec, "Forget": usage rows first, then the run files. */
 export async function runForget(args: HistoryArgs, repoDir: string, env: Env, io: Io): Promise<number> {
   const key = args.all ? undefined : repositoryKey(repoDir).key;
   const lines: string[] = [];
@@ -47,5 +53,9 @@ export async function runForget(args: HistoryArgs, repoDir: string, env: Env, io
     return 1;
   }
   if (lines.length > 0) io.stdout(`${lines.join("\n")}\n`);
-  return runHistory(args, repoDir, env, io);
+  // "Nothing to remove." would contradict what was just printed about the usage log.
+  const quiet = (text: string) => {
+    if (!(lines.length > 0 && text === "Nothing to remove.\n")) io.stdout(text);
+  };
+  return runHistory(args, repoDir, { ...env }, { ...io, stdout: quiet });
 }

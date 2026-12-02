@@ -55,3 +55,17 @@ export interface UsageStore {
   endRun(runId: string, end: RunEnd): void;
   close(): void;
 }
+
+/** What `usage import` reports: `skipped` runs were already in the log, `invalid` records could not be mapped. */
+export interface ImportResult {
+  imported: number;
+  skipped: number;
+  invalid: number;
+}
+
+export interface ForgetResult {
+  runs: number;
+  projects: number;
+  spillFiles: number;
+  damaged: string[];
+}
