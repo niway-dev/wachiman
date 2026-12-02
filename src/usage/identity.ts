@@ -4,10 +4,12 @@ import { randomUUID } from "node:crypto";
 import { realpathSync } from "node:fs";
 import { cpus, totalmem } from "node:os";
 import { relative } from "node:path";
-import { spawnGit } from "../evidence.ts";
+import { spawnGit, type GitRunner } from "../evidence.ts";
 import { repositoryKey } from "../history/store.ts";
 import { getMachine, getProject, insertMachine, insertProject } from "./generated/store.generated.js";
 import type { MachineRow, ProjectRow } from "./rows.ts";
+
+const GIT_CAP_MS = 2000;
 
 export const newId = () => randomUUID();
 
@@ -30,9 +32,10 @@ export interface ProjectIdentity {
 }
 
 /** The project of the review in `repoDir` whose `.wachiman.yml` is in `configDir` (ADR 0020 decision 4). Throws when `repoDir` is not a git repository. */
-export function projectIdentity(repoDir: string, configDir: string): ProjectIdentity {
-  const { key, name } = repositoryKey(repoDir);
-  const top = spawnGit(["rev-parse", "--show-toplevel"], { cwd: repoDir, timeoutMs: 30_000 });
+export function projectIdentity(repoDir: string, configDir: string, runGit: GitRunner = spawnGit): ProjectIdentity {
+  const git: GitRunner = (args, opts) => runGit(args, { ...opts, timeoutMs: Math.min(opts.timeoutMs, GIT_CAP_MS) });
+  const { key, name } = repositoryKey(repoDir, git);
+  const top = git(["rev-parse", "--show-toplevel"], { cwd: repoDir, timeoutMs: GIT_CAP_MS });
   const topDir = top.status === 0 ? realpathSync(top.stdout.trim()) : realpathSync(repoDir);
   const root = relative(topDir, realpathSync(configDir)).split("\\").join("/");
   return { repoKey: key, root: root === "." ? "" : root, name };

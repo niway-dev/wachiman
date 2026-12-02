@@ -159,6 +159,20 @@ describe("recording a run", () => {
   });
 });
 
+describe("the project of a folder is resolved once per store", () => {
+  test("a second run in the same folder is recorded without asking git again", () => {
+    const dir = home();
+    const r = repo();
+    const { store } = open(dir);
+    store.endRun(store.beginRun(start(r)), {});
+    rmSync(join(r, ".git"), { recursive: true });
+    store.endRun(store.beginRun(start(r)), {});
+    store.close();
+    expect(read(dir, "select count(*) as n from runs")).toEqual([{ n: 2 }]);
+    expect(read(dir, "select count(*) as n from projects")).toEqual([{ n: 1 }]);
+  });
+});
+
 describe("runs that never finished (AC4, AC16)", () => {
   test("a process killed during a call leaves a pending run and call that the next open turns to failed", async () => {
     const dir = home();

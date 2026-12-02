@@ -6,7 +6,7 @@ import type { CallCost } from "../cost.ts";
 import { parseKeepDays } from "../history/store.ts";
 import type { Command, Credential, Operation, RunState, TargetKind } from "./constants.ts";
 import { applyLine, isBusy, markStale, openDatabase, openOrReplaceDamaged, pruneOld, setBusyTimeout, spendBudget } from "./database.ts";
-import { describeMachine, ensureMachine, ensureProject, newId, projectIdentity } from "./identity.ts";
+import { describeMachine, ensureMachine, ensureProject, newId, projectIdentity, type ProjectIdentity } from "./identity.ts";
 import type { CallRow, FileRow, FindingRow, MachineRow, ProjectRow, RunRow, SpillLine } from "./rows.ts";
 import { appendSpill, importSpill, newProcessState, spillFile, type ProcessState } from "./spill.ts";
 
@@ -206,8 +206,14 @@ export function openUsageStore(env: Record<string, string | undefined>, options:
   const files = new Map<string, FileRow[]>();
   const findingCounts = new Map<string, FindingRow[]>();
 
+  const identities = new Map<string, ProjectIdentity>();
   const owners = (start: RunStart) => {
-    const identity = projectIdentity(start.repoDir, start.configDir);
+    const folder = `${start.repoDir}\0${start.configDir}`;
+    let identity = identities.get(folder);
+    if (!identity) {
+      identity = projectIdentity(start.repoDir, start.configDir);
+      identities.set(folder, identity);
+    }
     const key = `${identity.repoKey}\0${identity.root}`;
     const at = now().toISOString();
     let project = projects.get(key);

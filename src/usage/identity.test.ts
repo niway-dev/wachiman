@@ -3,6 +3,7 @@ import { Database } from "bun:sqlite";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { spawnGit } from "../evidence.ts";
 import { commit, emptyRepo, git, removeTempRepos } from "../../test/support/temp-repo";
 import { migrate } from "./generated/store.generated.js";
 import { describeMachine, ensureMachine, ensureProject, newId, projectIdentity } from "./identity.ts";
@@ -101,5 +102,17 @@ describe("the project row (AC7)", () => {
     expect(resolve(db, a).upload_id).toBe(first.upload_id);
     expect(resolve(db, b).upload_id).not.toBe(first.upload_id);
     expect(first.upload_id).toMatch(/^[0-9a-f-]{36}$/);
+  });
+});
+
+describe("the project identity and git", () => {
+  test("every git call that finds it is capped at two seconds", () => {
+    const seen: (number | undefined)[] = [];
+    projectIdentity(repo("https://github.com/o/shop.git"), ".", (args, opts) => {
+      seen.push(opts?.timeoutMs);
+      return spawnGit(args, opts);
+    });
+    expect(seen.length).toBeGreaterThanOrEqual(3);
+    expect(seen.every((ms) => ms !== undefined && ms <= 2000)).toBe(true);
   });
 });
