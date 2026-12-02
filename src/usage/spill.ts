@@ -15,7 +15,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { RUN_STATES } from "./constants.ts";
-import { applyLine, isBadRow, spendBudget } from "./database.ts";
+import { applyLine, ForgetHappened, forgetGeneration, isBadRow, spendBudget } from "./database.ts";
 import type { SpillLine } from "./rows.ts";
 
 const DAY_MS = 86_400_000;
@@ -75,9 +75,11 @@ export interface ImportOptions {
   isAlive: (pid: number) => boolean;
   /** Spec, "A lock that does not clear". */
   deadline?: number;
+  /** A test pauses the importer here, after it read a file and before it applies a line. */
+  beforeLine?: () => void;
 }
 
-export function importSpill(db: Database, home: string, state: ProcessState, { now, isAlive, deadline }: ImportOptions): number {
+export function importSpill(db: Database, home: string, state: ProcessState, { now, isAlive, deadline, beforeLine }: ImportOptions): number {
   const dir = spillDir(home);
   if (!existsSync(dir)) return 0;
   let imported = 0;
@@ -115,7 +117,7 @@ export function importSpill(db: Database, home: string, state: ProcessState, { n
     }
     let result: ImportResult = "stopped";
     try {
-      result = importFile(db, dir, source, deadline);
+      result = importFile(db, dir, source, deadline, beforeLine);
     } finally {
       if (result !== "done" && source !== path) releaseClaim(source, written, now);
     }
@@ -134,15 +136,24 @@ function releaseClaim(source: string, written: Date, now: Date) {
   }
 }
 
-type ImportResult = "done" | "unread" | "stopped";
+type ImportResult = "done" | "unread" | "stopped" | "forgotten";
 
-function importFile(db: Database, dir: string, path: string, deadline?: number): ImportResult {
+function importFile(
+  db: Database,
+  dir: string,
+  path: string,
+  deadline?: number,
+  beforeLine?: () => void,
+  /** `forget` imports without the check: it is the one that moved the generation. */
+  guarded = true,
+): ImportResult {
   let text: string;
   try {
     text = readFileSync(path, "utf8");
   } catch (error) {
     return (error as NodeJS.ErrnoException).code === "ENOENT" ? "done" : "unread";
   }
+  const generation = guarded ? forgetGeneration(db) : undefined;
   const rejected: string[] = [];
   for (const raw of text.split("\n")) {
     if (raw.trim() === "") continue;
@@ -150,14 +161,17 @@ function importFile(db: Database, dir: string, path: string, deadline?: number):
       if (Date.now() >= deadline) return "stopped";
       spendBudget(db, deadline);
     }
+    beforeLine?.();
     const parsed = parseSpillLine(raw);
     if (!parsed) {
       rejected.push(raw);
       continue;
     }
     try {
-      applyLine(db, parsed);
+      applyLine(db, parsed, generation);
     } catch (error) {
+      // Spec, "Forget": a forget began after this file was read; what is left of it belongs to forget now.
+      if (error instanceof ForgetHappened) return "forgotten";
       if (!isBadRow(error)) throw error;
       rejected.push(raw);
     }
@@ -174,3 +188,36 @@ function importFile(db: Database, dir: string, path: string, deadline?: number):
   }
   return "done";
 }
+
+/**
+ * Spec, "Forget": applies every spill file, plain and claimed, and deletes each once applied. A plain file is
+ * claimed by rename first, so a line its writer appends later lands in a new file and is new data. A claimed
+ * file is imported in place; applying a line twice changes nothing. Throws when a file cannot be read.
+ */
+export function drainSpill(db: Database, home: string): number {
+  const dir = spillDir(home);
+  if (!existsSync(dir)) return 0;
+  let drained = 0;
+  for (const name of readdirSync(dir)) {
+    const match = SPILL_NAME.exec(name);
+    if (!match) continue;
+    let source = join(dir, name);
+    if (!match[3]) {
+      const claim = `${source}.${randomUUID()}.importing`;
+      try {
+        renameSync(source, claim);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") continue;
+        throw error;
+      }
+      source = claim;
+    }
+    const result = importFile(db, dir, source, undefined, undefined, false);
+    if (result === "unread") throw new Error(`${source} could not be read`);
+    drained++;
+  }
+  return drained;
+}
+
+export const spillFileCount = (home: string): number =>
+  existsSync(spillDir(home)) ? readdirSync(spillDir(home)).filter((n) => SPILL_NAME.test(n)).length : 0;

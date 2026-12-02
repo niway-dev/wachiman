@@ -1,20 +1,19 @@
 /** The two commands that work on the whole log rather than one run: `wachiman usage import` (AC10) and the usage half of `wachiman history --forget` (AC11, spec "Forget"). Loaded by dynamic import from `src/usage-admin.ts`; nothing here runs on GitHub Actions. */
 import type { Database } from "bun:sqlite";
 import { createHash } from "node:crypto";
-import { existsSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { basename, dirname, join } from "node:path";
+import { existsSync, readdirSync, rmSync } from "node:fs";
+import { join } from "node:path";
 import { wachimanHome } from "../accounts/config.ts";
 import { historyRoot, listKeys, readRuns } from "../history/store.ts";
 import type { HistoryRun } from "../history/types.ts";
-import { applyLine, openDatabase } from "./database.ts";
+import { applyLine, bumpForgetGeneration, openDatabase } from "./database.ts";
 import { countForgettable, deleteProjectRuns, deleteProjects, getRunState } from "./generated/store.generated.js";
 import { describeMachine, ensureMachine, newId } from "./identity.ts";
 import { claimNotice, NOTICE } from "./notice.ts";
 import type { FileRow, FindingRow, MachineRow, ProjectRow, RunRow, SpillLine } from "./rows.ts";
-import { parseSpillLine, spillDir } from "./spill.ts";
+import { drainSpill, spillDir, spillFileCount } from "./spill.ts";
 
 const BUSY_TIMEOUT_MS = 2000;
-const SPILL_FILE = /\.jsonl(\.[0-9a-f-]{36}\.importing)?$/;
 
 /** A UUID-shaped id from what the run file says, so the same file is the same run on every import. */
 const importedId = (run: HistoryRun) => {
@@ -137,13 +136,17 @@ const machineOf = (db: Database, now: Date): MachineRow =>
 export interface ForgetResult {
   runs: number;
   projects: number;
-  /** Spill files removed or rewritten, `rejected.jsonl` included. */
+  /** Spill files applied and removed (`rejected.jsonl` is removed too and not counted). */
   spillFiles: number;
   /** Databases set aside as damaged: named so the user can delete them, never deleted here. */
   damaged: string[];
 }
 
-/** Spec, "Forget". Throws when the store cannot be opened or the delete does not commit. With no `repoKey`, deletes every usage row. Does not create `usage.sqlite`. */
+/**
+ * Spec, "Forget". Throws when the store cannot be opened or the delete does not commit. With no `repoKey`,
+ * deletes every usage row. Creates `usage.sqlite` only when spill files wait for it, because their lines must
+ * be applied before anything is deleted.
+ */
 export function forgetUsage(env: Record<string, string | undefined>, repoKey: string | undefined): ForgetResult {
   const home = wachimanHome(env);
   const path = join(home, "usage.sqlite");
@@ -153,53 +156,26 @@ export function forgetUsage(env: Record<string, string | undefined>, repoKey: st
         .sort()
         .map((n) => join(home, n))
     : [];
-  // Spill lines first: an open that imports them must not bring back what the database no longer holds.
-  const spillFiles = forgetSpill(home, repoKey);
-  const result: ForgetResult = { runs: 0, projects: 0, spillFiles, damaged };
-  if (!existsSync(path)) return result;
-  const db = openDatabase(path, { busyTimeoutMs: BUSY_TIMEOUT_MS });
-  try {
-    db.transaction(() => {
-      const counts = countForgettable.runSync(db, { repo_key: repoKey ?? "" });
-      result.runs = Number(counts?.runs ?? 0);
-      result.projects = Number(counts?.projects ?? 0);
-      // Calls, run files and finding counts go with their run (ON DELETE CASCADE); the projects go after their runs.
-      deleteProjectRuns.runSync(db, { repo_key: repoKey ?? "" });
-      deleteProjects.runSync(db, { repo_key: repoKey ?? "" });
-    }).immediate();
-  } finally {
-    db.close();
+  const result: ForgetResult = { runs: 0, projects: 0, spillFiles: 0, damaged };
+  if (existsSync(path) || spillFileCount(home) > 0) {
+    const db = openDatabase(path, { busyTimeoutMs: BUSY_TIMEOUT_MS });
+    try {
+      // 1. An importer that already read a file stops before its next line. 2. Every spill file is applied and
+      // removed, so none can bring rows back and none is rewritten under a live writer. 3. One transaction deletes.
+      bumpForgetGeneration(db);
+      result.spillFiles = drainSpill(db, home);
+      db.transaction(() => {
+        const counts = countForgettable.runSync(db, { repo_key: repoKey ?? "" });
+        result.runs = Number(counts?.runs ?? 0);
+        result.projects = Number(counts?.projects ?? 0);
+        // Calls, run files and finding counts go with their run (ON DELETE CASCADE); the projects go after their runs.
+        deleteProjectRuns.runSync(db, { repo_key: repoKey ?? "" });
+        deleteProjects.runSync(db, { repo_key: repoKey ?? "" });
+      }).immediate();
+    } finally {
+      db.close();
+    }
   }
+  rmSync(join(spillDir(home), "rejected.jsonl"), { force: true });
   return result;
-}
-
-function forgetSpill(home: string, repoKey: string | undefined): number {
-  const dir = spillDir(home);
-  if (!existsSync(dir)) return 0;
-  let touched = 0;
-  for (const name of readdirSync(dir)) {
-    const file = join(dir, name);
-    if (name === "rejected.jsonl" || repoKey === undefined) {
-      if (name === "rejected.jsonl" || SPILL_FILE.test(name)) {
-        rmSync(file, { force: true });
-        touched++;
-      }
-      continue;
-    }
-    if (!SPILL_FILE.test(name)) continue;
-    const lines = readFileSync(file, "utf8")
-      .split("\n")
-      .filter((l) => l !== "");
-    const kept = lines.filter((l) => parseSpillLine(l)?.project.repo_key !== repoKey);
-    if (kept.length === lines.length) continue;
-    touched++;
-    if (kept.length === 0) {
-      rmSync(file, { force: true });
-      continue;
-    }
-    const temp = join(dirname(file), `.${basename(file)}.forget`);
-    writeFileSync(temp, `${kept.join("\n")}\n`, { mode: 0o600 });
-    renameSync(temp, file);
-  }
-  return touched;
 }
