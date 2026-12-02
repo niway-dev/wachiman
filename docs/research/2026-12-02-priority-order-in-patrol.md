@@ -116,8 +116,8 @@ not counted as a defect.
 catches or cost. Item 4 is the only prompt lever left that could lower cost: a reporting threshold
 such as "report a finding only if you can name its consequence or an explicit repository rule it
 breaks". It changes behavior, may lose catches, and given the result above (the priority order
-was followed by more minor findings in every run, not fewer) its effect cannot be predicted; it needs the same three-runs-per-arm test
-before it ships. More catches still come only from the extra lens calls (detective).
+was followed by more minor findings in every run, not fewer) its effect cannot be predicted; it
+needs the same three-runs-per-arm test before it ships. More catches still come only from the extra lens calls (detective).
 
 ## Data
 
