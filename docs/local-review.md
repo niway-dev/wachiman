@@ -52,7 +52,7 @@ I would like to run Wachiman (https://github.com/niway-dev/wachiman) on my lapto
 branches before I open pull requests. It runs Claude Code under my <personal Pro | company Team>
 Claude account, with training turned off, and Anthropic keeps the data for 30 days. It sends the
 branch's diff and the files the model reads to Anthropic only; nothing goes to GitHub or anywhere
-else, no transcript is kept on disk, no review text is stored unless I turn the history on, and a local log of what each run costs (figures only, no code) stays on this machine. Can I use it on <repository>?
+else, no transcript is kept on disk, no review text is stored unless I turn the history on, and a local log of what each run costs (figures, file paths and branch names, no code) stays on this machine. Can I use it on <repository>?
 ```
 
 ## 3. Install

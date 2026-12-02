@@ -1206,11 +1206,11 @@ matches no finding.
 [usage log](usage-log.md#import-what-you-already-have) once, marked as imported, with credential
 `unknown` and what the file lacks left empty. A second run adds nothing. It reads no repository, calls no
 `claude` and no GitHub, and prints one line: how many runs it imported, how many were already in the log,
-and how many records it skipped because they could not be read (each named on standard error). When it
+and how many records it skipped because they could not be mapped (each named on standard error). When it
 creates the log, the first-run notice goes to standard error.
 
 Exit codes: 0 done (also when there is nothing to import); 1 the usage log could not be opened or
-written; 2 usage error.
+written, or a `history --forget` ran during the import and stopped it; 2 usage error.
 
 ### `status`
 

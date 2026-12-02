@@ -439,7 +439,7 @@ const usageImportPage: Page = {
   env: [HOME_ENV],
   exit: [
     ["0", "Done, including when there is nothing to import"],
-    ["1", "The usage log could not be opened or written"],
+    ["1", "The usage log could not be opened or written, or a history --forget ran during the import and stopped it"],
     ["2", "Usage error"],
   ],
   examples: ["wachiman usage import"],

@@ -27,8 +27,8 @@ The log keeps figures and names, never review text. It has these tables.
 - **`run_files`.** The path of each file in the review, its lines added and removed, and whether it
   was reviewed.
 - **`run_findings`.** How many findings there were for each severity and topic. Only counts.
-- **`meta`.** Two facts about the database itself: when it was last pruned and when the first-run
-  notice was shown.
+- **`meta`.** Facts about the database itself: when it was last pruned, when the first-run notice was
+  shown, and a counter that `history --forget` moves (see [Forget](#forget)).
 
 A call is written as `pending` before the model runs and completed after, so a run that is killed
 still leaves its spend. A run whose process is gone, or whose last write is over six hours old, is
@@ -103,8 +103,12 @@ once, marked as imported. What a run file does not hold is left empty, and its c
 `unknown`. A run file does not say which command wrote it or what kind of target it reviewed, so
 `command` is `local` for every imported run, and the target kind comes from the run's change
 (`working-tree`, `pull-request`, otherwise `branch`). Running it again adds nothing. A record that
-cannot be read is skipped and named on standard error; the rest still import, and the command
-prints how many it imported, how many were already there and how many it skipped.
+cannot be mapped is skipped and named on standard error; the rest still import, and the command
+prints how many it imported, how many were already there and how many it skipped. A run file that
+cannot be parsed at all is renamed to `<file>.unreadable-<time>`, and a file written by another
+version of Wachiman is warned about and left in place, as `wachiman history` does; neither is counted
+as skipped. If a `history --forget` runs while the import is going, the import stops, says so on
+standard error and exits 1; run it again to finish.
 
 ## When a write fails
 
