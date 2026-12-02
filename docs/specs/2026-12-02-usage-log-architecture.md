@@ -66,6 +66,10 @@ The storage library is never loaded here: only the laptop path opens SQLite. An 
 workflow is the repository owner's explicit yes; ADR 0065 decision 1 says CI never counts as one, so it
 must be amended.
 
+Open for this path: which project id a runner sends, since it has no local database to hold a local id
+or a link. The per-project send flag lives in the local database, so on Actions the workflow input is
+the only gate.
+
 ## 4. Upload in batches, without duplicates
 
 ```mermaid
@@ -73,7 +77,7 @@ sequenceDiagram
     participant L as Local SQLite
     participant C as Wachiman client
     participant S as Receiver
-    C->>L: Select rows with empty uploaded_at, of enabled projects, after the project's send-from date
+    C->>L: Select completed rows with empty uploaded_at, of enabled projects, after the project's send-from date
     L-->>C: Up to N rows, each with its own UUID
     C->>S: POST batch
     alt accepted
@@ -89,6 +93,8 @@ sequenceDiagram
 ```
 
 Sending the same batch twice changes nothing, because the row's UUID is its identity on both sides.
+A row still pending is never sent, since it would be accepted once and its final figures ignored
+afterwards. Open: when a pending row left by a dead process counts as abandoned and is sent as such.
 
 ## 5. Project identity
 
@@ -162,7 +168,8 @@ It runs once per machine and is the first load test of the migrations.
 
 ## 8. Reylo: what was measured
 
-Run in a local lab on this date with `reylo@0.9.0` and Bun 1.4.5. The benchmark is illustrative: one
+Run in a local lab on this date with `reylo@0.9.0` and Bun 1.4.5; this package pins Bun 1.3.4, where
+none of it was run. The benchmark is illustrative: one
 `SELECT` by primary key on a three-row SQLite file, 200,000 iterations, one machine.
 
 | Layer on `bun:sqlite` | Time per query |
@@ -180,9 +187,9 @@ How the `.sql` imports get loaded, tested both ways:
 | | Runtime preload (`reylo/register`) | Built ahead of time |
 | --- | --- | --- |
 | Start cost | About 45 ms for the first import, in a worker thread | None at run time |
-| Needs at run time | The analysis cache (`reylo/.cache/`) or a database; with neither, the import throws | Nothing |
+| Needs at run time | The analysis cache (`reylo/.cache/`) or a database; with neither, the import throws | No cache and no database for analysis. Reylo's query runner is still imported; its size alone was not measured |
 | Reads `DATABASE_URL` from the environment | **Yes.** With the variable set, it tried to open that database before falling back to the cache | No |
-| Ships | The loader, plus a native engine package of about 33 MB per platform | Only the built queries |
+| Ships | The loader, plus a native engine package of about 33 MB per platform | The built queries and the query runner |
 
 The preload row is the risk: a developer's shell often has `DATABASE_URL` set for their own application,
 and Wachiman would point Reylo at it. Building ahead of time avoids it and is the proposed route; it adds
