@@ -651,6 +651,15 @@ Limits: one run, eight defects.
 Data: `/tmp/pr-checks/f4prio-r1`, `/tmp/f4prio-score` (packages, verdicts.tsv, precision.tsv),
 key kept apart in `/tmp/f4prio-key`.
 
+### Release plan (owner, 2026-12-02)
+
+- **Next release:** review modes only (`mode: detective`, `/wachiman detective`), as in the
+  [review modes spec](../specs/2026-12-02-review-modes-design.md). Patrol stays unchanged.
+- **The release after:** whatever the experiments below prove, measured on the same four events
+  against patrol 2 of 8 and detective 5 of 8: the priority order inside patrol, patrol split into
+  two calls, and the `settle` K9 unit. An idea that adds calls without enough gain is dropped and
+  recorded here as rejected.
+
 ### Next experiment: patrol split into two calls (proposed 2026-12-02, not run)
 
 Patrol's single call answers every question at once and spends most of its output on minor
