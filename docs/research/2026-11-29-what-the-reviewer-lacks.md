@@ -651,6 +651,17 @@ Limits: one run, eight defects.
 Data: `/tmp/pr-checks/f4prio-r1`, `/tmp/f4prio-score` (packages, verdicts.tsv, precision.tsv),
 key kept apart in `/tmp/f4prio-key`.
 
+### Next experiment: patrol split into two calls (proposed 2026-12-02, not run)
+
+Patrol's single call answers every question at once and spends most of its output on minor
+findings. Split the same work in two calls per batch, at about twice patrol's cost: one for
+runtime defects only, one for contracts, tests that assert the wrong thing, documentation and
+style. Unlike the rejected combined lens (patrol's call kept everything and one extra call took
+the three K9 shapes: one more defect per review), here no call carries both kinds of question.
+Risk: the runtime call is still asked many shapes at once and may behave like the combined lens.
+Run it after the priority-order result, on the same four events and the same blind scorer; report
+it as "split patrol caught X of 8, patrol 2, detective 5", with cost.
+
 ### The gap, stated once (2026-11-30, read this first)
 
 The gap is real and large. Every one of CodeRabbit's 41 reference defects on the two sets was read
