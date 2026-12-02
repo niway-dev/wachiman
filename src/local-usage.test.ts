@@ -38,7 +38,7 @@ const input = (kind: "branch" | "working-tree" = "branch") =>
     ],
   }) as unknown as ReviewInput;
 
-const provider = { auth: "subscription" } as const;
+const provider = { name: "claude-code", auth: "subscription" } as const;
 const config = { model: "claude-sonnet-5-5", effort: "high" };
 
 describe("runStartOf", () => {
@@ -76,7 +76,7 @@ describe("runStartOf", () => {
     expect(start.commits).toBeUndefined();
   });
   test("an unknown credential is recorded as unknown", () => {
-    expect(runStartOf({ ...base, provider: {}, input: input() }).credential).toBe("unknown");
+    expect(runStartOf({ ...base, provider: { name: "claude-code" }, input: input() }).credential).toBe("unknown");
   });
 });
 

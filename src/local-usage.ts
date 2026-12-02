@@ -1,6 +1,7 @@
 /** How `local`, `loop` and `ask` record a run in the usage log (spec, "How a run is recorded"). The only module that loads `src/usage/` (by dynamic import), so GitHub Actions never does (AC9, ADR 0066 decision 6). */
 import type { LocalRefs } from "./connectors/local-git";
 import type { CallRecorder, ReviewInput, ReviewResult } from "./engine";
+import type { ProviderAdapter } from "./providers/types";
 import type { RunEnd, RunStart, UsageStore } from "./usage/types.ts";
 
 /** What `runLoop` tells `runLocal` about the review it asks for. */
@@ -9,7 +10,7 @@ export interface UsageContext {
   round: number;
 }
 
-/** The store module's path as a value, so the root type check does not follow it into `.sql` imports (ADR 0002, amendment 2026-12-02). */
+// Held in a constant so the root type check does not follow it: spec, "How a run is recorded", step 1.
 const STORE = "./usage/store.ts";
 type StoreModule = { openUsageStore(env: Record<string, string | undefined>, options?: { warn?: (text: string) => void }): UsageStore };
 
@@ -70,7 +71,7 @@ export function runStartOf(p: {
   input: ReviewInput;
   refs?: LocalRefs;
   config: { model: string; effort?: string };
-  provider: { auth?: string };
+  provider: Pick<ProviderAdapter, "auth" | "name">;
   engineVersion: string;
 }): RunStart {
   const { input, refs } = p;
@@ -96,17 +97,14 @@ export function runStartOf(p: {
     linesAdded: input.files.reduce((n, f) => n + f.additions, 0),
     linesRemoved: input.files.reduce((n, f) => n + f.deletions, 0),
     wachimanVersion: p.engineVersion,
-    provider: "claude-code",
+    provider: p.provider.name,
     model: p.config.model,
     ...(p.config.effort ? { effort: p.config.effort } : {}),
-    credential:
-      p.provider.auth === "api-key" || p.provider.auth === "oauth-token" || p.provider.auth === "subscription"
-        ? p.provider.auth
-        : "unknown",
+    credential: p.provider.auth ?? "unknown",
   };
 }
 
-/** Counts only: no path rows beyond the file names, no finding title or body (AC12). `exitCode` is the review's: a review that exits non-zero is a `failed` run (AC8). */
+/** Spec, "How a run is recorded", step 4. */
 export function runEndOf(result: ReviewResult, input: ReviewInput, exitCode: number): RunEnd {
   const sizes = new Map(input.files.map((f) => [f.filename, f]));
   const reviewed = new Set(result.coverage.reviewed);
