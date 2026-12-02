@@ -60,19 +60,28 @@ export function openDatabase(path: string, { busyTimeoutMs }: OpenOptions): Data
   if (!existsSync(path)) closeSync(openSync(path, "a", 0o600));
   chmodSync(path, 0o600);
   const db = new Database(path);
+  const deadline = Date.now() + busyTimeoutMs;
   try {
     db.run(`pragma busy_timeout = ${Math.trunc(busyTimeoutMs)}`);
-    db.run("pragma journal_mode = wal");
-    db.run("pragma foreign_keys = on");
-    migrateWithRetry(db);
-    return db;
+    for (;;) {
+      try {
+        db.run("pragma journal_mode = wal");
+        db.run("pragma foreign_keys = on");
+        migrateWithRetry(db);
+        return db;
+      } catch (error) {
+        // a busy open is retried until the busy timeout has passed (spec, "How a run is recorded", step 1)
+        if (!isBusy(error) || Date.now() >= deadline) throw error;
+        Bun.sleepSync(5 + Math.random() * 20);
+      }
+    }
   } catch (error) {
     db.close();
     throw error;
   }
 }
 
-/** Two processes can both see a new database as empty; the second one's migration then fails, and its next attempt finds nothing left to do. */
+/** Runs the migrations, trying again after a failure (spec, "How a run is recorded", step 1). */
 function migrateWithRetry(db: Database) {
   for (let attempt = 1; ; attempt++) {
     try {
