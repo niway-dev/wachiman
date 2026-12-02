@@ -64,7 +64,7 @@ program started is on [on-your-machine.md](on-your-machine.md), with the file th
 
 It does not learn by itself and keeps no server-side database of its own. Nothing persists outside your repository
 and the pull request, except the optional spend ledger (only when you set `ledger_url`; see
-[on-your-machine.md](on-your-machine.md#the-spend-ledger)), the settings and profiles you create under the Wachiman home, and the optional local history: off by default for `wachiman local`, where you enable it with `--history`, and always written by `wachiman loop`. Either way it
+[on-your-machine.md](on-your-machine.md#the-spend-ledger)), the settings and profiles you create under the Wachiman home, the [usage log](usage-log.md) that `wachiman local`, `loop` and `ask` always write (figures and sizes, no code, kept on your machine only), and the optional local history: off by default for `wachiman local`, where you enable it with `--history`, and always written by `wachiman loop`. The history
 is saved under the Wachiman home (`~/.wachiman/history`) on your machine only, with a rebuildable SQLite index beside the run files. What persists between runs is:
 
 - Each complete review ends with a hidden line recording the commit it covered; the next review

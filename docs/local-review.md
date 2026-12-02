@@ -52,7 +52,7 @@ I would like to run Wachiman (https://github.com/niway-dev/wachiman) on my lapto
 branches before I open pull requests. It runs Claude Code under my <personal Pro | company Team>
 Claude account, with training turned off, and Anthropic keeps the data for 30 days. It sends the
 branch's diff and the files the model reads to Anthropic only; nothing goes to GitHub or anywhere
-else, no transcript is kept on disk, and no history unless I turn it on. Can I use it on <repository>?
+else, no transcript is kept on disk, no review text is stored unless I turn the history on, and a local log of what each run costs (figures only, no code) stays on this machine. Can I use it on <repository>?
 ```
 
 ## 3. Install
@@ -85,7 +85,7 @@ interactive screens (a few small packages, loaded only when a terminal screen op
 official npm package [`bun`](https://www.npmjs.com/package/bun) (published by oven-sh, maintainers
 jarred and robobun, source [oven-sh/bun](https://github.com/oven-sh/bun)), pinned to an exact
 version. Installing `wachiman` therefore downloads Bun: measured for Bun 1.3.4, 23 MB (macOS arm64)
-to 42 MB (Windows x64) compressed and 60 to 115 MB unpacked (Windows 115 MB). Its `bin` is a Node
+to 42 MB (Windows x64) compressed and 60 to 115 MB unpacked (Windows 115 MB). Those sizes were measured on Bun 1.3.4; the package now pins 1.4.5 and they were not measured again. Its `bin` is a Node
 script that runs the package's own `src/cli.ts` with the two isolation flags described below, using
 that Bun first and a Bun on your `PATH` second.
 
@@ -342,7 +342,9 @@ entry.
 ### Keep a history of your runs (optional)
 
 Off by default: without the switch, `local` neither reads nor creates `~/.wachiman/history`. Turn it
-on for one run with `--history`, or for every run with `WACHIMAN_HISTORY=1`.
+on for one run with `--history`, or for every run with `WACHIMAN_HISTORY=1`. This is separate from the
+[usage log](usage-log.md), which `local`, `loop` and `ask` always write to `~/.wachiman/usage.sqlite`: it holds costs
+and sizes, never finding text.
 
 - **What is saved.** One file per run, `~/.wachiman/history/<name>-<hash>/runs/<time>-<sha7>.json`,
   holding the whole result, including the finding text, which quotes your code. It is as sensitive
@@ -370,7 +372,8 @@ on for one run with `--history`, or for every run with `WACHIMAN_HISTORY=1`.
   (`WACHIMAN_HISTORY_DAYS=<n>`, `0` keeps everything). A repository you stop reviewing keeps
   its files until you forget them.
 - **Forget.** `wachiman history --forget [--repo-dir <dir>]` deletes one repository's history;
-  `--forget --all` deletes `~/.wachiman/history`. Neither touches `~/.wachiman/claude-*`.
+  `--forget --all` deletes `~/.wachiman/history`. Both also delete the matching rows of the
+  [usage log](usage-log.md#forget). Neither touches `~/.wachiman/claude-*`.
 - **Nothing is exported.** No upload, no sync. The files never leave the laptop unless you copy them.
 
 ### Reviewing with sibling repositories
@@ -444,7 +447,7 @@ export WACHIMAN_DIR="$PWD"   # in your shell profile
 - **A usage limit ends the run.** When your plan's usage runs out mid-review, the run stops (it
   never waits for the window to reset) and prints a partial report:
   `stop: quota — the account's usage limit ended the run; N file(s) not reviewed: …`. Exit code 0.
-- **No memory between runs, unless you turn on `--history`.** No incremental reviews, threads or
+- **No memory between runs, unless you turn on `--history`.** (The [usage log](usage-log.md) records costs, not findings, and changes no review.) No incremental reviews, threads or
   precision memory: those live on GitHub. Each run reviews the whole branch. The history labels
   findings; it never changes what is reviewed or what is sent.
 - **Committed changes only**, and only what `git archive` exports: a file marked `export-ignore`

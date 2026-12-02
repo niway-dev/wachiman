@@ -52,6 +52,7 @@ repository, apart from temporary folders (below):
 | `~/.wachiman/` (or `$WACHIMAN_HOME`) `config.json` | `wachiman setup`, `wachiman profile`, `wachiman project` (`src/accounts/config.ts`, `src/accounts/commands.ts`, `src/setup/run.ts`) | Which Claude profile each project uses; profile names and directories |
 | `~/.wachiman/claude-<name>/` | `wachiman profile create` (`src/profiles.ts`) | A Claude Code configuration folder that `claude` fills when you sign in. Wachiman does not write your sign-in into it |
 | `~/.wachiman/history/<repo>/` | `wachiman local --history` (or `WACHIMAN_HISTORY=1`) and always `wachiman loop`, `wachiman history --verdict` (`src/history/store.ts`, `src/loop/state.ts`) | Past review results, including finding text, your verdicts, loop state |
+| `~/.wachiman/usage.sqlite` (mode 0600) with `usage.sqlite-wal` and `usage.sqlite-shm`, `~/.wachiman/usage-spill/` | Always `wachiman local`, `loop` and `ask`; `wachiman usage import` (`src/usage/store.ts`, `src/usage/spill.ts`, `src/local-usage.ts`) | The [usage log](usage-log.md): cost, tokens, sizes, file paths and branch names for each run and call. No code, no finding text. A write that fails is kept in `usage-spill/` and imported by the next run. Never written on GitHub Actions, never sent |
 | `~/.wachiman/index.sqlite`, `~/.wachiman/dashboard.html` | `wachiman status`, `wachiman dashboard` (`src/store/index.ts`, `src/store/command.ts`) | A rebuildable index of the history, and the static dashboard page |
 | `~/.wachiman/telemetry.json` (mode 0600) | `wachiman init` (when you answer its question), `wachiman telemetry on`, `off` and `reset` (`src/telemetry/consent.ts`, `src/telemetry/command.ts`, `src/init/telemetry.ts`) | Your usage-telemetry choice (`yes` or `no`) and, after a yes, a random installation ID. Nothing else |
 | `~/.wachiman/ledger/credentials.json` (mode 0600) | `wachiman ledger connect` (`src/ledger-read/credentials.ts`) | The ledger URL and a **read token, in plain text** |
@@ -180,7 +181,7 @@ the `WACHIMAN_*` and older `CLAUDE_REVIEW_*` settings are read by name in `src/c
 - **Provider and ledger settings:** `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `WACHIMAN_LEDGER_URL`,
   `ACTIONS_ID_TOKEN_REQUEST_URL`.
 - **Where it runs:** `GITHUB_ACTIONS`, `GITHUB_REPOSITORY`, `GITHUB_STEP_SUMMARY`, `CI`.
-- **Wachiman's own:** `WACHIMAN_TELEMETRY`, `WACHIMAN_TELEMETRY_URL` (see Telemetry), `WACHIMAN_HOME`, `WACHIMAN_HISTORY`, `WACHIMAN_HISTORY_DAYS`,
+- **Wachiman's own:** `WACHIMAN_TELEMETRY`, `WACHIMAN_TELEMETRY_URL` (see Telemetry), `WACHIMAN_HOME`, `WACHIMAN_HISTORY`, `WACHIMAN_HISTORY_DAYS`, `WACHIMAN_USAGE_DAYS`,
   `WACHIMAN_PROFILE`, `WACHIMAN_COMMENT_AUTHOR`, `WACHIMAN_COMMENT_ID`,
   `WACHIMAN_COMMENT_IN_REPLY_TO`, `WACHIMAN_COMMENT_PATH`, `WACHIMAN_INTRO_DONE`,
   `WACHIMAN_NO_ANIMATION`.

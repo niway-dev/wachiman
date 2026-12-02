@@ -19,6 +19,8 @@ What the local history kept, plus the downloaded ledger entries when you connect
 files. It covers every repository in `~/.wachiman/history`, not only the one you are standing in
 (`--repo-dir` is accepted like on every command and is not used).
 
+It does not read the [usage log](usage-log.md); that log is separate and holds no finding text.
+
 Runs made by the GitHub Actions workflow never write the local history, so by default they are not
 here. If you connect the spend ledger (`wachiman ledger connect <url>`, then `wachiman ledger pull`
 or `wachiman dashboard --refresh`), the page adds them from the downloaded entries, next to the laptop

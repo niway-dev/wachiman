@@ -95,7 +95,7 @@ Pick the least disruptive of these.
   out on this machine. `wachiman telemetry off` stops the opt-in usage metrics, and
   `wachiman telemetry reset` makes a new installation ID.
 - **Wachiman's own data** is in `~/.wachiman` (or `$WACHIMAN_HOME`): `config.json` (profiles and
-  project bindings), the review history if you turned it on, and one `claude-<name>` directory per
+  project bindings), the [usage log](usage-log.md) (`usage.sqlite`, its `-wal` and `-shm` files and the `usage-spill` folder), the review history if you turned it on (`loop` always writes it), and one `claude-<name>` directory per
   account profile Wachiman created. A profile directory holds that account's `claude` sign-in, so
   deleting it signs that account out on this machine; a profile that points at your own
   `CLAUDE_CONFIG_DIR` is never touched, and neither is a directory you registered. Delete

@@ -89,7 +89,9 @@ change ([docs/cli.md](docs/cli.md#ask)).
 **See what local runs cost.** `wachiman status` shows the cost of the runs kept on this laptop
 ([docs/cli.md](docs/cli.md#status)); workflow runs are not in it. `wachiman dashboard` writes one
 offline HTML page (or JSON) with the spend per day and repository, the findings by severity and
-verdict and the loop rounds ([docs/local-dashboard.md](docs/local-dashboard.md)).
+verdict and the loop rounds ([docs/local-dashboard.md](docs/local-dashboard.md)). Every `local`, `loop` and
+`ask` run also writes its cost and size, never code or finding text, to a usage log on this machine; nothing is
+sent ([docs/usage-log.md](docs/usage-log.md)).
 
 **Let your coding agent run it.** `wachiman skills install` copies the `wachiman-review` agent
 skill, which teaches Claude Code or Codex to pick the range from what you ask, run a local review
@@ -130,6 +132,7 @@ same material, in this repository:
 | Run the engine from the command line | [docs/cli.md](docs/cli.md) |
 | Review a branch on my laptop, on my own Claude subscription | [docs/local-review.md](docs/local-review.md) |
 | See the spend, findings and loops of my local reviews on one page | [docs/local-dashboard.md](docs/local-dashboard.md) |
+| Know what the always-on local usage log stores, and how to forget it | [docs/usage-log.md](docs/usage-log.md) |
 | Give every pull request the same description template, and check it | [docs/pr-template.md](docs/pr-template.md) |
 | See what a provider adapter runs and inherits | [docs/providers/claude-code.md](docs/providers/claude-code.md), [docs/providers/codex.md](docs/providers/codex.md) |
 | Move from a copied installation | [docs/setup-copy.md](docs/setup-copy.md) |

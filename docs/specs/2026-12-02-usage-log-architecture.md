@@ -174,7 +174,7 @@ The placeholder is generated on the machine, so the real name never travels, and
 resolves it back to the name locally.
 
 Closed on 2026-12-02: anonymous telemetry sends the upload-only id (second row below). Still open, for
-stage 2: what a team project sends, proposed as the shared id on purpose. The reasoning that led there: the shared id is committed in `.wachiman.yml`, so for a public repository
+stage 2: what a team project sends, and whether the shared id is the team's id; the shared id is one candidate, not a decision. The reasoning: the shared id is committed in `.wachiman.yml`, so for a public repository
 anyone, the receiver included, can match a received shared id to the repository; a placeholder derived
 from it hides nothing. Two ways out, each with a cost:
 
@@ -186,7 +186,7 @@ from it hides nothing. Two ways out, each with a cost:
 The claim "project details never travel" is about anonymous telemetry, which uses the second option.
 
 The owner also wants a hosted dashboard where a customer creates a project and their managers see it.
-That needs the rows of every member joined, so it is the first option, chosen on purpose by that team.
+That needs the rows of every member joined, so it would be the first option, chosen on purpose by that team, if stage 2 adopts it.
 The two are kept apart as "Two kinds of sending" in the base decisions.
 
 ## 7. Backfill
