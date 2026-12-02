@@ -36,7 +36,7 @@ function setup(step: Step, usage?: CoreDeps["usage"]) {
       deps,
       { model: "m-asked", maxTurns: 5, callTimeoutS: 60, trigger: undefined },
       "/tmp",
-      { operation: "batch", label: "batch 1/1" },
+      { operation: "review", label: "batch 1/1" },
       "prompt",
       "/tmp",
       2,
@@ -58,7 +58,7 @@ describe("runProvider with a usage recorder", () => {
       },
     });
     await call();
-    expect(events).toEqual(["begin batch batch 1/1 m-asked", "provider.run", "end"]);
+    expect(events).toEqual(["begin review batch 1/1 m-asked", "provider.run", "end"]);
     expect(ended).toHaveLength(1);
     expect(ended[0].id).toBe("call-1");
     expect(ended[0].state).toBeUndefined();

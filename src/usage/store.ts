@@ -2,69 +2,17 @@
 import type { Database } from "bun:sqlite";
 import { join } from "node:path";
 import { wachimanHome } from "../accounts/config.ts";
-import type { CallCost } from "../cost.ts";
 import { parseKeepDays } from "../history/store.ts";
-import type { Command, Credential, Operation, RunState, TargetKind } from "./constants.ts";
 import { applyLine, isBusy, markStale, openDatabase, openOrReplaceDamaged, pruneOld, setBusyTimeout, spendBudget } from "./database.ts";
 import { describeMachine, ensureMachine, ensureProject, newId, projectIdentity, type ProjectIdentity } from "./identity.ts";
 import type { CallRow, FileRow, FindingRow, MachineRow, ProjectRow, RunRow, SpillLine } from "./rows.ts";
+import type { RunStart, UsageStore } from "./types.ts";
 import { appendSpill, importSpill, newProcessState, spillFile, type ProcessState } from "./spill.ts";
+
+export type { CallStart, RunEnd, RunStart, UsageStore } from "./types.ts";
 
 const DEFAULT_USAGE_DAYS = 365;
 const BUSY_TIMEOUT_MS = 2000;
-
-/** What the entry point knows when a review starts. `configDir` is the folder of the `.wachiman.yml`. */
-export interface RunStart {
-  repoDir: string;
-  configDir: string;
-  command: Command;
-  round?: number;
-  targetKind: TargetKind;
-  prNumber?: number;
-  branch?: string;
-  baseSha?: string;
-  headSha?: string;
-  commits?: number;
-  filesChanged?: number;
-  linesAdded?: number;
-  linesRemoved?: number;
-  wachimanVersion: string;
-  provider: string;
-  providerVersion?: string;
-  model?: string;
-  effort?: string;
-  profile?: string;
-  credential: Credential;
-}
-
-/** What is known when a review ends. */
-export interface RunEnd {
-  state?: Extract<RunState, "complete" | "failed">;
-  stop?: string;
-  riskLevel?: string;
-  findings?: number;
-  filesReviewed?: number;
-  filesSkipped?: number;
-  files?: FileRow[];
-  findingCounts?: FindingRow[];
-}
-
-export interface CallStart {
-  operation: Operation;
-  label?: string;
-  model?: string;
-}
-
-export interface UsageStore {
-  /** Inserts the run as `pending` and returns its id. */
-  beginRun(start: RunStart): string;
-  /** Inserts a `pending` call of the run and returns its id. */
-  beginCall(runId: string, start: CallStart): string;
-  /** Spec, "How a run is recorded", step 3. */
-  endCall(callId: string, cost: CallCost, state?: Extract<RunState, "complete" | "failed">): void;
-  endRun(runId: string, end: RunEnd): void;
-  close(): void;
-}
 
 export interface StoreOptions {
   now?: () => Date;
