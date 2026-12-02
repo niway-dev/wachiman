@@ -62,7 +62,7 @@ describe("usage import (AC10)", () => {
     writeRun(root, historyRun("2026-11-01T10:00:00.000Z"));
     writeRun(root, historyRun("2026-11-02T10:00:00.000Z", "other-87654321"));
     const first = importHistory({ WACHIMAN_HOME: dir }, { warn: () => {}, now: NOW });
-    expect(first).toEqual({ imported: 2, skipped: 0 });
+    expect(first).toEqual({ imported: 2, skipped: 0, invalid: 0 });
     const rows = query(
       dir,
       "select imported, credential, state, command, cost_usd, findings, files_reviewed, files_skipped, model, provider, head_sha, target_kind, started_at from runs order by started_at",
@@ -86,7 +86,7 @@ describe("usage import (AC10)", () => {
     ]);
 
     const second = importHistory({ WACHIMAN_HOME: dir }, { warn: () => {}, now: NOW });
-    expect(second).toEqual({ imported: 0, skipped: 2 });
+    expect(second).toEqual({ imported: 0, skipped: 2, invalid: 0 });
     expect(query(dir, "select count(*) as n from runs")).toEqual([{ n: 2 }]);
   });
 
@@ -99,9 +99,20 @@ describe("usage import (AC10)", () => {
     ]);
   });
 
+  test("a record that cannot be mapped is skipped, counted and named; the one after it still imports, and so does every later import", () => {
+    const dir = home();
+    const root = historyRoot(dir);
+    const bad = writeRun(root, historyRun("2026-11-01T10:00:00.000Z", "shop-12345678", { findings: [null] }));
+    writeRun(root, historyRun("2026-11-02T10:00:00.000Z"));
+    const warnings: string[] = [];
+    expect(importHistory({ WACHIMAN_HOME: dir }, { warn: (l) => warnings.push(l), now: NOW })).toEqual({ imported: 1, skipped: 0, invalid: 1 });
+    expect(warnings.some((w) => w.includes(bad))).toBe(true);
+    expect(importHistory({ WACHIMAN_HOME: dir }, { warn: () => {}, now: NOW })).toEqual({ imported: 0, skipped: 1, invalid: 1 });
+  });
+
   test("with no history it creates a database and imports nothing", () => {
     const dir = home();
-    expect(importHistory({ WACHIMAN_HOME: dir }, { warn: () => {}, now: NOW })).toEqual({ imported: 0, skipped: 0 });
+    expect(importHistory({ WACHIMAN_HOME: dir }, { warn: () => {}, now: NOW })).toEqual({ imported: 0, skipped: 0, invalid: 0 });
   });
 });
 

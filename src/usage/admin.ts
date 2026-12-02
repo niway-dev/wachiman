@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { existsSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { wachimanHome } from "../accounts/config.ts";
-import { historyRoot, listKeys, readRuns } from "../history/store.ts";
+import { historyRoot, listKeys, readRunEntries } from "../history/store.ts";
 import type { HistoryRun } from "../history/types.ts";
 import { applyLine, bumpForgetGeneration, openDatabase } from "./database.ts";
 import { countForgettable, deleteProjectRuns, deleteProjects, getRunState } from "./generated/store.generated.js";
@@ -96,7 +96,10 @@ export function lineOfHistoryRun(run: HistoryRun, machine: MachineRow): SpillLin
 
 export interface ImportResult {
   imported: number;
+  /** Already in the log. */
   skipped: number;
+  /** Records that could not be mapped; each is named on the warning channel. */
+  invalid: number;
 }
 
 /** Spec, AC10. Reads every run file under `history/`, inserts each run that is not there yet, and never touches a run already stored. */
@@ -112,10 +115,18 @@ export function importHistory(
     if (claimNotice(db, now())) io.warn(NOTICE);
     const machine = machineOf(db, now());
     const root = historyRoot(home);
-    const result: ImportResult = { imported: 0, skipped: 0 };
+    const result: ImportResult = { imported: 0, skipped: 0, invalid: 0 };
     for (const key of listKeys(root)) {
-      for (const run of readRuns(root, key, io.warn)) {
-        const line = lineOfHistoryRun(run, machine);
+      for (const { path: file, run } of readRunEntries(root, key, io.warn)) {
+        let line: SpillLine;
+        try {
+          line = lineOfHistoryRun(run, machine);
+        } catch (error) {
+          // One record that cannot be mapped must not block the ones after it, now or on a later import.
+          result.invalid++;
+          io.warn(`usage import: ${file} skipped (${error instanceof Error ? error.message : String(error)})`);
+          continue;
+        }
         if (getRunState.runSync(db, { id: line.run.id })) {
           result.skipped++;
           continue;

@@ -7,7 +7,7 @@ const ADMIN = "./usage/admin.ts";
 type Env = Record<string, string | undefined>;
 type Io = { stdout: (text: string) => void; stderr: (line: string) => void };
 type AdminModule = {
-  importHistory(env: Env, io: { warn: (line: string) => void }): { imported: number; skipped: number };
+  importHistory(env: Env, io: { warn: (line: string) => void }): { imported: number; skipped: number; invalid: number };
   forgetUsage(env: Env, repoKey: string | undefined): { runs: number; projects: number; spillFiles: number; damaged: string[] };
 };
 const load = (): Promise<AdminModule> => import(ADMIN);
@@ -22,7 +22,7 @@ export async function runUsage(argv: string[], env: Env, io: Io): Promise<number
   if (sub !== "import" || extra.length > 0) {
     throw new UsageError(`usage takes ${USAGE_SUBCOMMANDS.join(", ")} and nothing more (got "${extra[0] ?? sub ?? ""}").`);
   }
-  const { imported, skipped } = (await load()).importHistory(env, { warn: io.stderr });
+  const { imported, skipped, invalid } = (await load()).importHistory(env, { warn: io.stderr });
   io.stdout(`Imported ${plural(imported, "run", "runs")} from history; ${skipped} ${skipped === 1 ? "was" : "were"} already in the log.\n`);
   return 0;
 }
