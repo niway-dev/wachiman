@@ -85,8 +85,11 @@ from the project.
 | Tier | Who reads it | Holds |
 | --- | --- | --- |
 | Local database | The user | Everything in "What a row holds", plus file paths, the branch name and, when it can be resolved, the pull request the branch belongs to |
-| Team project | The customer's managers | What the team chose to share, with real names. Open: whether paths, branch names and finding titles go, and whether finding bodies, which quote code, ever do |
+| Team project | The customer's managers | What the team chose to share, with real names: figures, paths, the branch, the pull request, and for each finding its title and a reference (path, line, link to the pull request). Never finding bodies, which quote code: GitHub stays the source for them. More can be added if customers ask |
 | Anonymous telemetry | Niway | Figures only, a placeholder name, and ids that are random UUIDs. No path, branch name, title or finding text |
+
+The two sending tiers are separate streams. Niway's own figures come only from the anonymous one; what a
+team stores for its dashboard is the team's data and is not read for Niway's analytics.
 
 Every reference between rows is a UUID. A branch keeps its name locally because the name says what the
 work was about. A branch is tied to its pull request by the head commit: an Actions run knows the pull
