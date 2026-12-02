@@ -15,7 +15,7 @@ here makes a review approve, request changes or block a merge.
 - [Where settings come from](#where-settings-come-from)
 - [Reusable workflow](#reusable-workflow): [inputs](#inputs), [secret](#secret),
   [permissions](#permissions), [when each job runs](#when-each-job-runs)
-- [Engine settings](#engine-settings) (`WACHIMAN_*`), including [reasoning effort](#reasoning-effort) and the [turn cap and call timeout](#turn-cap-and-call-timeout)
+- [Engine settings](#engine-settings) (`WACHIMAN_*`), including [reasoning effort](#reasoning-effort), [review modes](#review-modes) and the [turn cap and call timeout](#turn-cap-and-call-timeout)
 - [Other environment variables](#other-environment-variables)
 - [Mentions and commands](#mentions-and-commands)
 - [Budgets](#budgets)
@@ -32,13 +32,13 @@ here makes a review approve, request changes or block a merge.
 | --- | --- | --- |
 | Caller workflow: `with:` and `secrets:` | The repository that installs Wachiman | Everything the [reusable workflow](#reusable-workflow) accepts. The workflow turns the inputs into `WACHIMAN_*` environment variables for the engine. |
 | Environment variables | Whoever runs the CLI directly, or a copied install | The [engine settings](#engine-settings) and [other variables](#other-environment-variables). Three of them (`DRY_RUN`, `EXCLUDE`, `PRICE_PER_MTOK`) have no reusable-workflow input. |
-| `.wachiman.yml` at the repository root | The repository | `model` and `effort` (read from the base commit, and only where no input or variable set them), `paths` (the repository's own path rules) and `review` (opt-in review behaviors, off unless turned on), both always read from the base commit, and the metadata `kind`. See [The settings file](#the-settings-file-wachimanyml). |
+| `.wachiman.yml` at the repository root | The repository | `model`, `effort` and `mode` (read from the base commit, and only where no input or variable set them), `paths` (the repository's own path rules) and `review` (opt-in review behaviors, off unless turned on), both always read from the base commit, and the metadata `kind`. See [The settings file](#the-settings-file-wachimanyml). |
 | Instruction files in the repository | The repository | What the reviewer is told to look for. They are not settings. See [Repository files](#repository-files). |
 
 Rules that hold everywhere:
 
 - Settings are read once, when the process starts. The only file that sets anything is
-  `.wachiman.yml` at the repository root, and only `model`, `effort`, `paths`, `memory` and `review`; it is read from the
+  `.wachiman.yml` at the repository root, and only `model`, `effort`, `mode`, `paths`, `memory` and `review`; it is read from the
   base commit, so a pull request cannot change its own review through it. There is no per-directory
   file and no per-pull-request override.
 - A pull request's title, body or comments cannot change a setting. The caller file can, and on
@@ -83,6 +83,7 @@ engine through the environment variable in the third column; those variables are
 | `batch_chars` | number | `WACHIMAN_BATCH_CHARS` | `140000` | Characters of diff per batch. A whole number. |
 | `model` | string | `WACHIMAN_MODEL` | empty | The model name passed to the provider. Empty means not set here: the engine then uses `model` from [`.wachiman.yml`](#the-settings-file-wachimanyml) at the pull request's base commit, else the provider's default (`claude-sonnet-5-5` for `claude-code`). A value set here always wins. |
 | `effort` | string | `WACHIMAN_EFFORT` | empty | Reasoning effort: `low`, `medium`, `high`, `xhigh` or `max`. Empty means not set here: the engine then uses `effort` from [`.wachiman.yml`](#the-settings-file-wachimanyml) at the pull request's base commit, else `high`. A value set here always wins. **New in v1.4.0; v1.3.0's workflow has no such input.** Sent to the engine by every job and used by both providers. See [Reasoning effort](#reasoning-effort). |
+| `mode` | string | `WACHIMAN_MODE` | empty | Review depth: `patrol` or `detective`. Empty means not set here: the engine then uses `mode` from [`.wachiman.yml`](#the-settings-file-wachimanyml) at the pull request's base commit, else `patrol`. A value set here wins over the file, and a `/wachiman detective` comment wins over it for one review. Detective costs about 4x. See [Review modes](#review-modes). |
 | `verify` | boolean | `WACHIMAN_VERIFY` | `false` | After the batches, one more call tries to refute every finding above `info`; a finding is dropped only when the verifier names a disproof whose path and line exist at head, and one it cannot confirm is posted at `low` confidence. **New in v1.10.0, off by default since the 2026-11-10 configuration update; set `true` to enable verification.** ([ADR 0027](adr/0027-one-verifier-call-per-pull-request-drops-a-finding-only-with-a-checked-disproof.md)) Runs on automatic reviews and `/wachiman review`, not on thread replies. |
 | `verify_budget_usd` | number | `WACHIMAN_VERIFY_BUDGET_USD` | `1` | The verifier's reserve, taken out of `budget_usd` before the batches run, at most half of it. The verifier gets this plus whatever the batches did not spend. Counts against `auto_budget_usd` like any call. |
 | `pr_confidence` | boolean | `WACHIMAN_CONFIDENCE` | `false` | PR Confidence ([ADR 0033](adr/0033-a-fidelity-grade-the-engine-computes-from-checked-claims.md), [page](pr-confidence.md)): a full review of a pull request lists the claims in its title and body with one more small call, grades the change against them and writes the grade between two markers at the top of the description. On each push that starts a review run (`synchronize`, with `review_on_push` on and the pull request not a draft), a step that makes no model call first sets that block to `cannot say` for the commit under review. Needs the `pull-requests: write` permission the review job already has. Not used by `wachiman local`. Off by default. |
@@ -198,6 +199,7 @@ applies.
 | `WACHIMAN_PROVIDER` | string | `claude-code` | `claude-code`, `codex` | Which adapter runs the agent. Any other value is a usage error (exit 2) that lists the accepted ones. | n/a |
 | `WACHIMAN_PRICE_PER_MTOK` | string | unset | `input,cached_input,output[,cache_write]`: three or four numbers, each 0 or more | USD per million tokens, used to turn Codex's token counts into dollars. Without the fourth field, cache writes are priced at 2.5 times the input rate (see [costs.md](costs.md)). Takes precedence over the built-in price, also for a model that has one. | Codex only; ignored by Claude |
 | `WACHIMAN_EFFORT` | string | `high` (or `effort` in `.wachiman.yml`) | `low`, `medium`, `high`, `xhigh`, `max` | How hard the model reasons. Always passed explicitly, so a change in a provider CLI's own default cannot alter reviews. **New in v1.4.0.** Any other value is a usage error (exit 2). See [Reasoning effort](#reasoning-effort). | both |
+| `WACHIMAN_MODE` | string | `patrol` (or `mode` in `.wachiman.yml`) | `patrol`, `detective` | Review depth. An unknown value is a warning and the review runs as patrol. See [Review modes](#review-modes). | both |
 | `WACHIMAN_MAX_TURNS` | integer | `40` | Whole number, greater than 0 | Most agent turns one provider call may take. **New in v1.4.0.** Normal batches take 5–12 turns; the cap only stops a looping run. See [Turn cap and call timeout](#turn-cap-and-call-timeout). | Claude: sent as `--max-turns`. Codex: no such flag; ignored |
 | `WACHIMAN_CALL_TIMEOUT_S` | integer | `900` | Whole number, greater than 0 | Wall-clock seconds one provider call may run. Past it the process is killed (`SIGKILL`) and the call ends as `timeout`, with cost reported as 0 because the CLI prints nothing before it ends. **New in v1.4.0.** See [Turn cap and call timeout](#turn-cap-and-call-timeout). | both |
 | `WACHIMAN_ON_PROVIDER_UNAVAILABLE` | string | `warn` | `warn`, `fail` | When every call is rejected for a reason on the reviewer's side (no credit, bad key, persistent rate limit): `warn` posts a notice and finishes green, `fail` posts it and throws. Any other value is a usage error (exit 2). | both |
@@ -265,6 +267,89 @@ The old variable, `WACHIMAN_REASONING_EFFORT`, is deprecated:
   `CLAUDE_REVIEW_REASONING_EFFORT` prints the notice for the deprecated reasoning-effort name.
 - The reusable workflow has no input for the old name; use `effort`.
 
+### Review modes
+
+A review has a depth, set by one setting, `mode`. There are two values.
+
+- **`patrol`** is the default and what Wachiman has always done: one review call per batch of the
+  diff. Nothing about it changes when you do not set `mode`.
+- **`detective`** runs the patrol and, on every batch, three more calls called K9 units. They use
+  the same model as the review call, and their findings are merged into the review, so you still get
+  one review with one list of findings. Each unit looks for one family of bugs that a single pass
+  tends to read past:
+
+| K9 unit | What it sniffs for |
+| --- | --- |
+| `between` | Something that happens between two steps: a second call at the same time, a crash between two writes, a late callback. |
+| `outside` | An outside answer that is valid but not what the code assumes: a redirect, a stale local copy, two sources that give the same derived key. |
+| `twice` | One rule enforced in two places that disagree, a missing capability that leaves a silent empty state, focus lost after a dialog. |
+
+Why it is a separate mode and not the default: it costs about four times as much, because it makes
+four calls where patrol makes one. On four pull requests, one run each, detective cost $1.45 per
+pull request and patrol $0.37. Four runs show the order of magnitude, not a price you can plan on;
+read your own figures in the review footer.
+
+**Where the mode is set, highest first:**
+
+1. A comment on one pull request: `/wachiman detective`, which is short for
+   `/wachiman review --mode detective`. It asks for one detective review of that pull request and
+   changes no file. It also takes the two approval flags, `--budget N --head <sha>`.
+2. The workflow input `mode` (or the variable `WACHIMAN_MODE`). Empty counts as not set.
+3. `mode` in [`.wachiman.yml`](#the-settings-file-wachimanyml) at the pull request's base commit,
+   read the same way as `model` and `effort`.
+4. `patrol`.
+
+A value that is not `patrol` or `detective` is not an error: the run prints one warning and reviews
+as patrol. On the command line, `wachiman local --mode detective` is the top rung for a local run,
+above `WACHIMAN_MODE` and the file; there `--mode` rejects any other value with exit 2.
+
+**Make every review in a repository a detective review.** Either set `mode: detective` in
+`.wachiman.yml`, or pass the input in the caller workflow, `.github/workflows/wachiman.yml` in your
+repository:
+
+```yaml
+name: Wachiman review
+on:
+  pull_request: { types: [opened, ready_for_review, synchronize] }
+  pull_request_review_comment: { types: [created] }
+  issue_comment: { types: [created] }
+permissions: { contents: read, pull-requests: write, issues: read }
+jobs:
+  review:
+    uses: niway-dev/wachiman/.github/workflows/review.yml@vX.Y.Z # keep the release your file already pins
+    with:
+      operator: your-github-login
+      mode: detective
+      budget_usd: 12
+      auto_budget_usd: 24
+    secrets:
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+```
+
+That makes **every automatic review in that repository a detective review**, on open and on every
+push, and the bill is about four times higher. To try detective on one pull request without
+changing anything, comment `/wachiman detective` on it: that one review is detective and the
+next push is a patrol again.
+
+**Budgets.** The defaults are sized for patrol (`budget_usd` 3, `auto_budget_usd` 6,
+`batch_budget_usd` 0.75). A detective review needs about four times the room, so raise the two
+totals with it:
+
+| Setting | Patrol (default) | Detective (suggested) |
+| --- | --- | --- |
+| `budget_usd` | 3 | 12 |
+| `auto_budget_usd` | 6 | 24 |
+| `batch_budget_usd` | 0.75 | 0.75 (it caps each call, so it does not need to grow) |
+
+- The cost estimate behind the [room gate](costs.md#the-room-gate) counts every call, so a large
+  detective review is skipped when the estimate is above what the run may spend. The skip comment
+  names the price. Approve it for that one head with `/wachiman review --budget N --head <sha>`, or
+  `/wachiman detective --budget N --head <sha>` to approve and ask for detective at once.
+- Each K9 call is capped by `batch_budget_usd`, like the review call. A K9 call that fails is
+  dropped and the review call's findings stay, so a bad K9 unit costs you coverage, not the review.
+- When `verify` is on, the verifier (the judge) also checks the K9 findings before they are posted.
+- The footer of the review names the mode: `Mode: detective (patrol + 3 K9 units)`.
+
 ### Turn cap and call timeout
 
 Two limits stop one provider call that runs too long. Both are **new in
@@ -319,7 +404,7 @@ GitHub-side applies.
 
 - **Apply:** `WACHIMAN_BUDGET_USD` (the whole run, counted in the API-equivalent estimate, $3
   by default), `WACHIMAN_BATCH_BUDGET_USD`, `WACHIMAN_BATCH_LINES`,
-  `WACHIMAN_BATCH_CHARS`, `WACHIMAN_MODEL`, `WACHIMAN_EFFORT`,
+  `WACHIMAN_BATCH_CHARS`, `WACHIMAN_MODEL`, `WACHIMAN_EFFORT`, `WACHIMAN_MODE` (or `--mode`),
   `WACHIMAN_MAX_TURNS`, `WACHIMAN_CALL_TIMEOUT_S` and `WACHIMAN_EXCLUDE`.
   Also `WACHIMAN_HISTORY=1` (keep the [history](local-review.md#keep-a-history-of-your-runs-optional)
   of the run, the same as `--history`) and `WACHIMAN_HISTORY_DAYS` (days to keep it, default 30,
@@ -383,6 +468,7 @@ What each kind of comment does (illustrative comments from the operator on a pul
 | Comment | Default mention (`/wachiman`) | Custom mention `/reviewbot` |
 | --- | --- | --- |
 | `/wachiman review` | Review | Review |
+| `/wachiman detective` | Detective review of the pull request | Detective review |
 | `/wachi review` | Review | Review |
 | `@claude review` | Review | Review |
 | `/reviewbot review` | Job skipped | Review |
@@ -400,6 +486,9 @@ How the parser reads a comment, once the job has started:
   either. Punctuation such as `/wachiman,` or `/wachiman:` still ends the word.
 - The first match in the comment is used, on any line, and only the rest of that line is read.
   `/wachiman review` on line 3 works; text on later lines is not read as paths.
+- If the first word after the command word is `detective` (any case), it is a review like `review`,
+  run in [detective mode](#review-modes) for this comment only: `/wachiman detective` is short for
+  `/wachiman review --mode detective`, and takes the same scope words and `--budget N --head <sha>`.
 - If the first word after the command word is `review` (any case), the rest of the line is the
   scope: `review` or `review src docs/api`. The two flags `--budget N` and `--head <sha>` are not
   scope words: they approve a budget for one head, and the operator's comment must carry both
@@ -653,6 +742,7 @@ kind: monorepo          # or single; metadata only, nothing reads it yet
 # Optional. Wachiman's defaults are what its benchmarks measure; change them knowing that.
 # model: claude-sonnet-5-5
 # effort: high
+# mode: patrol         # or detective: about 4x the cost, see "Review modes"
 paths:                  # optional: places a person should always look at, see "Path rules" below
   - match: ".github/workflows/**"
     severity: critical
@@ -677,6 +767,7 @@ paths:                  # optional: places a person should always look at, see "
 - `kind` is metadata. It never chooses an account, a profile or a binary.
 - `model` is a model name, not checked beyond being non-empty (like `WACHIMAN_MODEL`).
 - `effort` is `low`, `medium`, `high`, `xhigh` or `max`.
+- `mode` is `patrol` or `detective` (see [Review modes](#review-modes)); any other value is ignored with a warning and the review runs as patrol.
 - A broken file never blocks a review. An `effort` that is not one of those values, a `model` that is
   not text, unparseable YAML or a file over 64 KB at the base commit (Actions) or the merge-base
   (local) is ignored with one warning (`ignored .wachiman.yml at the base commit <sha>: <reason>;
@@ -723,7 +814,7 @@ A value that is not a positive whole number is ignored with a notice (`.wachiman
 must be a positive whole number, got ...; using <default>`) and the default applies. A
 `max_loaded_lines` above 1000 is replaced by 1000, with a notice.
 
-**Precedence, highest first:** an explicit workflow input or `WACHIMAN_MODEL` / `WACHIMAN_EFFORT`
+**Precedence, highest first:** an explicit workflow input or `WACHIMAN_MODEL` / `WACHIMAN_EFFORT` / `WACHIMAN_MODE`
 (an empty value counts as not set), then `.wachiman.yml`, then the built-in default. The workflow's
 `model` and `effort` inputs default to empty so the file can apply in Actions. The file never
 changes the verifier's model (`verifier_model`).

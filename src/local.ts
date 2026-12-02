@@ -34,6 +34,7 @@ import {
   batchRoom,
   touchedPathsOf,
   estimateFor,
+  estimateTerms,
   filterFiles,
   planBatches,
   reviewChange,
@@ -103,12 +104,14 @@ export interface LocalArgs {
   /** `--sibling <dir>`, repeatable: members of the workspace manifest to read in full, by `dir`. */
   siblings?: string[];
   input?: string;
+  /** `--mode patrol|detective`: the review depth for this run. The CLI hands it to the engine as `WACHIMAN_MODE`, so it wins over the environment and `.wachiman.yml`. */
+  mode?: "patrol" | "detective";
 }
 
 export const localUsage = `wachiman local [paths…] [--base <ref> | --from <commit> | --commit <commit>] [--max-depth <n>] [--repo-dir <dir>]
                [--input <file>] [--format terminal|markdown|json] [--output <file>]
                [--profile <name>] [--agent-prompt] [--history] [--verify | --no-verify] [--no-memory]
-               [--result-version 1|2] [--working-tree staged|all]
+               [--result-version 1|2] [--working-tree staged|all] [--mode patrol|detective]
                [--distributed-repo | --no-distributed-repo] [--sibling <dir>]…`;
 
 /** Every flag `local` takes. `ask` takes the subset it names in `ask-command`. */
@@ -131,6 +134,7 @@ export const LOCAL_FLAGS = [
   "--profile",
   "--format",
   "--input",
+  "--mode",
 ] as const;
 
 /** The arguments after `local` (`--repo-dir` is already taken out). Both `--x v` and `--x=v`. */
@@ -218,6 +222,10 @@ export function parseFlags(argv: string[], command: string, accepted: readonly s
       const v = value();
       if (!(FORMATS as readonly string[]).includes(v)) throw new UsageError(`--format must be one of ${FORMATS.join(", ")}, got "${v}".`);
       args.format = v as LocalFormat;
+    } else if (name === "--mode") {
+      const v = value();
+      if (v !== "patrol" && v !== "detective") throw new UsageError(`--mode must be patrol or detective, got "${v}".`);
+      args.mode = v;
     } else if (name === "--input") {
       const v = value();
       if (!existsSync(v)) throw new UsageError(`--input ${v} does not exist.`);
@@ -566,7 +574,10 @@ export function sizeWarning(estimate: ReviewEstimate, budgetUsd: number, model: 
     roomUsd < budgetUsd
       ? `above the $${roomUsd.toFixed(2)} the batches get out of this run's budget, $${budgetUsd.toFixed(2)} (WACHIMAN_BUDGET_USD), once the verifier and memory reserves are taken`
       : `above this run's budget, $${budgetUsd.toFixed(2)} (WACHIMAN_BUDGET_USD)`;
-  return `warning: reviewing all of this would cost about $${estimate.usd.toFixed(2)} at API prices (${estimate.batches} batches × $${estimate.perBatchUsd.toFixed(2)} for ${model}), ${above}. Local runs are never refused; this one continues and stops at that budget, so the review may be partial. Raise WACHIMAN_BUDGET_USD to cover the estimate, or review less.`;
+  // Patrol keeps its words; with K9 units the calls a batch makes are named so the figure adds up.
+  const terms =
+    estimate.callsPerBatch === undefined ? `${estimate.batches} batches × $${estimate.perBatchUsd.toFixed(2)}` : estimateTerms(estimate);
+  return `warning: reviewing all of this would cost about $${estimate.usd.toFixed(2)} at API prices (${terms} for ${model}), ${above}. Local runs are never refused; this one continues and stops at that budget, so the review may be partial. Raise WACHIMAN_BUDGET_USD to cover the estimate, or review less.`;
 }
 
 export async function runLocal(
@@ -805,7 +816,11 @@ export async function runLocal(
       io.stderr(thisRunText(result, annotation));
       io.stderr(sinceLastRunText(annotation));
     }
-    const settingsFrom = { model: config.modelSource === "file", effort: config.effortSource === "file" };
+    const settingsFrom = {
+      model: config.modelSource === "file",
+      effort: config.effortSource === "file",
+      mode: config.modeSource === "file",
+    };
     const text =
       args.format === "json"
         ? renderJson(

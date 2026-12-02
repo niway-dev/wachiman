@@ -1,0 +1,164 @@
+/**
+ * Review modes and their K9 units. `patrol` is the engine as it was before modes: one review call
+ * per batch. `detective` adds a K9 unit call per defect shape to every batch, side by side with the
+ * review call, over the same diff and repository. A K9 unit asks for one shape of runtime defect
+ * only, and nothing else: no contracts, no documentation, no tests. Its findings are added to the
+ * batch's findings, unlabelled.
+ *
+ * Why: the normal call answers many questions at once and spends most of its output on true but
+ * minor findings; the defects it never catches are of a few shapes it does not look for on its own.
+ */
+
+/** `patrol` is today's review; `detective` is patrol plus the K9 units. */
+export const REVIEW_MODES = ["patrol", "detective"] as const;
+export type ReviewMode = (typeof REVIEW_MODES)[number];
+export const DEFAULT_MODE: ReviewMode = "patrol";
+
+/** The mode a word names, case and spacing aside; undefined for anything else. */
+export function parseMode(raw: string): ReviewMode | undefined {
+  const word = raw.trim().toLowerCase();
+  return (REVIEW_MODES as readonly string[]).includes(word) ? (word as ReviewMode) : undefined;
+}
+
+export interface K9Unit {
+  id: string;
+  title: string;
+  task: string;
+}
+
+export const K9_UNITS: readonly K9Unit[] = [
+  {
+    id: "between",
+    title: "Something happens between two steps",
+    task: `Find every place in the changed code that does two things in sequence where the second
+relies on the first still holding: check then act, read then write, write one record then another,
+start something then record that it started, remove a tracking entry then something else still
+looks it up, read a value then await then use the value.
+
+For each, consider what else can happen in between, and pick the ones that apply:
+- a second call of the same code at the same time (two requests, two goroutines, two events);
+- another component, or the outside world, changing the same thing (a device rebooting, a remote
+  changing, a file replaced, a user acting);
+- the process stopping or crashing between two writes that are each saved on their own;
+- the first step failing, or one async operation finishing before or after another one it races;
+- an observation, response or callback arriving late, after a newer one, or after the thing it
+  belongs to was finished, failed or removed.
+
+For each case that applies, work out from the code which state is left behind and what the next
+reader of that state does with it. Report it when the result is wrong: a duplicate action, a lost
+or leaked resource, a stale value overwriting a newer one, an expected event treated as foreign or
+a foreign one excused, a failure hidden.`,
+  },
+  {
+    id: "outside",
+    title: "The outside answer is valid but not what the code assumes",
+    task: `Find every value the changed code takes from outside itself: an HTTP or API response, a
+remote repository or ref, a scan of directories, a configuration or manifest file, a list from
+another service, a path or name from the user.
+
+For each, ask what happens when the answer is valid but not the one the code expects:
+- a redirect, or a resource that was moved, transferred or renamed, so the answer describes a
+  different entity than the one that was asked for;
+- a leftover local copy (a cached ref, an old file, an earlier record) that has the expected name
+  but stale content, so the code skips the step that would refresh it;
+- two different sources that produce the same derived key, name, id or path, so one silently
+  replaces or hides the other; deduplication done on a derived value before the real value is read;
+- the same item present in two locations or roots, where one part of the code takes it from one
+  location and another part takes it from the other, so what is shown and what is used differ;
+- one malformed field that makes the code drop everything else it could have kept.
+
+Work out which entity the code ends up using or showing, and report it when it is the wrong one or
+when something the user expects silently disappears.`,
+  },
+  {
+    id: "twice",
+    title: "One rule in two places, and the paths nobody tries",
+    task: `First, find any rule the change enforces in two places, or that new code and existing code
+both enforce: a limit or count, an allowed state, a permission, an availability check. Take the
+in-between states the change introduces (something in flight, being sent, queued, being restored)
+and compute both checks with concrete numbers. Report when they disagree: one place accepts what the
+other then rejects, or one counts items the other does not.
+
+Second, for every new feature path, take the case where a dependency or capability is absent: no
+bridge or host API, unsupported environment, empty result, permission missing. Report when the user
+gets a silent empty or disabled state instead of the real reason, while another path does surface
+the reason.
+
+Third, for every new dialog, menu, popover or multi-step flow in a UI: after it closes, is
+cancelled or fails, where are keyboard focus, selection and pending input left? Report when focus is
+lost (left on the page body) or when the trigger cannot be reached again from the keyboard.`,
+  },
+];
+
+/**
+ * The K9 units a batch runs. The mode fixes the list: none in patrol, every unit in detective.
+ * `override` is the undocumented experiment variable `WACHIMAN_LENSES`: when it is set it replaces
+ * the list, as "all", a comma list of unit ids, or "0", "false" and "none" for no unit. Unset or
+ * empty, the mode decides.
+ */
+export function k9UnitsFor(mode: ReviewMode, override?: string): K9Unit[] {
+  const value = (override ?? "").trim();
+  if (value === "") return mode === "detective" ? [...K9_UNITS] : [];
+  if (value === "0" || value === "false" || value === "none") return [];
+  if (value === "1" || value === "all" || value === "true") return [...K9_UNITS];
+  const ids = new Set(value.split(",").map((s) => s.trim()));
+  return K9_UNITS.filter((u) => ids.has(u.id));
+}
+
+/** What the footer says about the mode: `patrol`, or `detective (patrol + 3 K9 units)`. */
+export function modeNote(mode: ReviewMode, k9Count: number): string {
+  if (k9Count === 0) return mode;
+  const units = `${k9Count} K9 unit${k9Count === 1 ? "" : "s"}`;
+  return mode === "patrol" ? `patrol + ${units}` : `${mode} (patrol + ${units})`;
+}
+
+/**
+ * The prompt for one K9 unit over one batch. It shares the framing of the normal call (what is being
+ * reviewed, the files, the diff) and replaces its task with the unit's.
+ */
+export function buildK9Prompt(o: {
+  describe: string;
+  headSha: string;
+  dir: string;
+  everyFile: string;
+  fileList: string;
+  rules: string;
+  instructions: string;
+  evidence: string;
+  diff: string;
+  unit: K9Unit;
+}): string {
+  return `You are reviewing ${o.describe}, checked out at its head commit ${o.headSha}.
+The pull request's title, body and author are in ${o.dir}/pr.json.
+
+Every file the review covers, for orientation:
+${o.everyFile}
+
+You look at these files, and their diff is at the end of this prompt:
+${o.fileList}
+
+Each diff line starts with its line number in the file at the head commit (blank for removed
+lines). Use that number as a finding's \`line\`. Report paths relative to the repository root.
+
+## Your only task: ${o.unit.title}
+
+Another reviewer covers everything else in this change. You look for one kind of defect only, and
+you look for it thoroughly. Read the changed files in full and every file the changed code calls or
+is called by that you need to settle a case; you do not manage a budget.
+
+${o.unit.task}
+
+Report only defects in runtime behaviour that you can tie to lines of this diff, or to code the
+diff now reaches. Do not report documentation, comments, naming, style, missing tests or test
+quality. Each finding states the concrete sequence of events, with values, and cites the file and
+line of every step; before reporting it, look for the code that would prevent it, and report it
+only if nothing does. An empty list of findings is a normal answer.
+Return \`contracts\` and \`thread_replies\` as empty lists, \`files_reviewed\` with the files you read
+in full, and a one-sentence \`summary\`.
+${o.evidence ? `\n${o.evidence}\n` : ""}
+${o.rules}${o.instructions}
+
+<diff>
+${o.diff}
+</diff>`;
+}

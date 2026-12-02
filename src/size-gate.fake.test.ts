@@ -550,3 +550,54 @@ describe("a pull request below the gate is reviewed as before", () => {
     expect(w.posted.some((p) => p.kind === "review")).toBe(true);
   });
 });
+
+describe("the review mode by command, over the environment (precedence rung 1 over 2)", () => {
+  // Six batches: $1.92 in patrol, which fits the $3 budget, and $7.68 in detective, which does not.
+  const SIX = Array.from({ length: 6 }, (_, i) => bigFile(i));
+
+  test("`/wachiman detective` beats WACHIMAN_MODE=patrol: the estimate is four times higher and the skip comment says why", async () => {
+    const w = world(SIX);
+    const { provider } = await say(w, "/wachiman detective", "owner", { WACHIMAN_MODE: "patrol" });
+    expect(provider.requests).toHaveLength(0);
+    expect(w.posted).toHaveLength(1);
+    expect(w.posted[0].body).toContain("about **$7.68**");
+    expect(w.posted[0].body).toContain("6 batches × 4 calls a batch (the review and 3 K9 units) × $0.32 a call");
+  });
+
+  test("`/wachiman review --mode patrol` beats WACHIMAN_MODE=detective: the review runs, one call a batch", async () => {
+    const w = world(SIX);
+    const { provider } = await say(w, "/wachiman review --mode patrol", "owner", { WACHIMAN_MODE: "detective" });
+    expect(provider.requests).toHaveLength(6);
+    expect(provider.requests.some((r) => r.prompt.includes("## Your only task:"))).toBe(false);
+  });
+
+  test("with no command mode the environment's mode stands", async () => {
+    const w = world(SIX);
+    const { provider } = await say(w, "/wachiman review", "owner", { WACHIMAN_MODE: "detective" });
+    expect(provider.requests).toHaveLength(0);
+    expect(w.posted[0].body).toContain("about **$7.68**");
+  });
+
+  test("the approved detective review runs four calls a batch", async () => {
+    const w = world([bigFile(0), bigFile(1)]);
+    const { provider } = await say(w, `/wachiman detective --budget 5 --head ${HEAD.slice(0, 7)}`, "owner");
+    expect(provider.requests).toHaveLength(8);
+    expect(provider.requests.filter((r) => r.prompt.includes("## Your only task:"))).toHaveLength(6);
+    // The footer names the mode next to the model and the effort.
+    expect(w.posted.find((p) => p.kind === "review")?.body).toContain("effort high · review · Mode: detective (patrol + 3 K9 units)");
+  });
+
+  test("the footer of a patrol review says `Mode: patrol`", async () => {
+    const w = world([bigFile(0)]);
+    await say(w, "/wachiman review", "owner");
+    expect(w.posted.find((p) => p.kind === "review")?.body).toContain("effort high · review · Mode: patrol");
+  });
+
+  test("a mode the command cannot read is answered, and nothing runs", async () => {
+    const w = world(SIX);
+    const { provider } = await say(w, "/wachiman review --mode squad", "owner");
+    expect(provider.requests).toHaveLength(0);
+    expect(w.posted).toHaveLength(1);
+    expect(w.posted[0].body).toContain("Not started: `--mode` must be patrol or detective, got `squad`.");
+  });
+});

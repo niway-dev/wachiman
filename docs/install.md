@@ -193,6 +193,7 @@ Only the operator's comments count, unless `askers` allows collaborators to ask 
 | You write | What happens |
 | --- | --- |
 | `/wachiman review` | Reviews what changed since the last complete, unscoped review. With no such review yet, it reviews the whole pull request. |
+| `/wachiman detective` | The same review in detective mode, for this pull request only: a patrol plus three K9 units per batch, for about 4x the cost. It changes no file ([review modes](configuration.md#review-modes)). |
 | `/wachiman review src/auth docs/notes.md` | Reviews only those changed files or directories (an exact path or a directory prefix, not a glob). |
 | `/wachiman` followed by a question | Answers it as one pull request comment. One model call over the diff and the latest review, capped by `answer_budget_usd`. Each file and line reference it makes is checked against the head and linked there. |
 | `/wachiman` alone, or `/wachiman explain` | Explains the change in five fixed sections (what it does, how it is built, what it connects to, open findings, what was not covered). One model call, same cap. |

@@ -190,6 +190,14 @@ function local(
 }
 
 describe("parseLocalArgs", () => {
+  test("--mode takes patrol or detective, as --mode v or --mode=v, and nothing else", () => {
+    expect(parseLocalArgs(["--mode", "detective"]).mode).toBe("detective");
+    expect(parseLocalArgs(["--mode=patrol"]).mode).toBe("patrol");
+    expect(parseLocalArgs([]).mode).toBeUndefined();
+    expect(() => parseLocalArgs(["--mode", "bogus"])).toThrow(UsageError);
+    expect(() => parseLocalArgs(["--mode"])).toThrow(UsageError);
+  });
+
   test("every option, and the defaults", () => {
     expect(
       parseLocalArgs([

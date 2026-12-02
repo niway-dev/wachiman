@@ -31,7 +31,10 @@ export interface ReviewEstimate {
   files: number;
   lines: number;
   batches: number;
+  /** What one model call of a batch costs; the batch makes `callsPerBatch` of them. */
   perBatchUsd: number;
+  /** Model calls a batch makes in this mode: 1 + the K9 units of detective. Absent in patrol, where it is 1. */
+  callsPerBatch?: number;
   usd: number;
 }
 
@@ -40,13 +43,19 @@ export interface ReviewEstimate {
  * the number `planBatches` made of those files. It is passed in rather than computed here because
  * engine.ts imports this module, and importing engine back would be a cycle.
  */
-export function estimateReview(files: ReviewFile[], opts: { batches: number; batchBudgetUsd: number; model: string }): ReviewEstimate {
+export function estimateReview(
+  files: ReviewFile[],
+  opts: { batches: number; batchBudgetUsd: number; model: string; callsPerBatch?: number },
+): ReviewEstimate {
   const perBatchUsd = perBatchFor(opts.model, opts.batchBudgetUsd);
+  // Detective's K9 units read the same files on the same model as the review call, so each is priced like it and the batch costs `calls` times as much.
+  const calls = opts.callsPerBatch ?? 1;
   return {
     files: files.length,
     lines: files.reduce((sum, f) => sum + f.additions + f.deletions, 0),
     batches: opts.batches,
     perBatchUsd,
-    usd: opts.batches * perBatchUsd,
+    ...(calls > 1 ? { callsPerBatch: calls } : {}),
+    usd: opts.batches * calls * perBatchUsd,
   };
 }

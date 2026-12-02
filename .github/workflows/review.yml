@@ -115,6 +115,10 @@ on:
         description: Reasoning effort the model runs at (low, medium, high, xhigh or max); printed in every review footer. Empty (the default) means not set here, so `effort` in .wachiman.yml at the pull request's base commit applies, else high. A value set here always wins
         type: string
         default: ""
+      mode:
+        description: Review depth, patrol or detective. Patrol (the default) is one review call per batch; detective adds three K9 units per batch for about 4x the cost. Empty (the default) means not set here, so `mode` in .wachiman.yml at the pull request's base commit applies, else patrol. A value set here wins over the file; a `/wachiman detective` comment wins over it for one review
+        type: string
+        default: ""
       verify:
         description: After the batches, one more call tries to refute every finding above info before it is posted; a finding is dropped only with a disproof whose line exists at head (ADR 0027). Off by default; set true to enable verification
         type: boolean
@@ -404,6 +408,7 @@ jobs:
           WACHIMAN_BATCH_CHARS: ${{ inputs.batch_chars }}
           WACHIMAN_MODEL: ${{ inputs.model }}
           WACHIMAN_EFFORT: ${{ inputs.effort }}
+          WACHIMAN_MODE: ${{ inputs.mode }}
           WACHIMAN_VERIFY: ${{ inputs.verify }}
           WACHIMAN_VERIFY_BUDGET_USD: ${{ inputs.verify_budget_usd }}
           WACHIMAN_VERIFIER_MODEL: ${{ inputs.verifier_model }}
@@ -536,6 +541,7 @@ jobs:
           WACHIMAN_THREADS_BUDGET_USD: ${{ inputs.threads_budget_usd }}
           WACHIMAN_MODEL: ${{ inputs.model }}
           WACHIMAN_EFFORT: ${{ inputs.effort }}
+          WACHIMAN_MODE: ${{ inputs.mode }}
           WACHIMAN_MAX_TURNS: ${{ inputs.max_turns }}
           WACHIMAN_CALL_TIMEOUT_S: ${{ inputs.call_timeout_s }}
           WACHIMAN_ON_PROVIDER_UNAVAILABLE: ${{ inputs.on_provider_unavailable }}
@@ -684,6 +690,7 @@ jobs:
           WACHIMAN_BATCH_CHARS: ${{ inputs.batch_chars }}
           WACHIMAN_MODEL: ${{ inputs.model }}
           WACHIMAN_EFFORT: ${{ inputs.effort }}
+          WACHIMAN_MODE: ${{ inputs.mode }}
           WACHIMAN_VERIFY: ${{ inputs.verify }}
           WACHIMAN_VERIFY_BUDGET_USD: ${{ inputs.verify_budget_usd }}
           WACHIMAN_VERIFIER_MODEL: ${{ inputs.verifier_model }}

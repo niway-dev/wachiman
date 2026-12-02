@@ -300,7 +300,7 @@ describe("review() under the ceiling", () => {
     t.deps.costs = [];
     await review(t.deps, "o/r", 7, []);
     expect(t.posted[0]).toContain(
-      "<sub>Fake Model · effort high · review · PR so far $0.10 over 1 automatic run · 1.2k in / 3.4k out / 560k cache read / 21k cache write · $0.10</sub>",
+      "<sub>Fake Model · effort high · review · Mode: patrol · PR so far $0.10 over 1 automatic run · 1.2k in / 3.4k out / 560k cache read / 21k cache write · $0.10</sub>",
     );
     expect(readAutoCost(t.posted[0])).toBeCloseTo(0.1, 10);
     expect(t.deps.costs).toEqual([
@@ -347,7 +347,7 @@ describe("review() under the ceiling", () => {
     ]);
     // The earlier review cost $0.20, so this $0.15 run brings the pull request to $0.35 over 2 runs.
     expect(t.posted[0]).toContain(
-      "effort high · re-review · PR so far $0.35 over 2 automatic runs · 2.4k in / 6.8k out / 1.1M cache read / 42k cache write · $0.15</sub>",
+      "effort high · re-review · Mode: patrol · PR so far $0.35 over 2 automatic runs · 2.4k in / 6.8k out / 1.1M cache read / 42k cache write · $0.15</sub>",
     );
     expect(readAutoCost(t.posted[0])).toBe(0.15);
   });
@@ -356,7 +356,9 @@ describe("review() under the ceiling", () => {
     const t = setup({ env: { WACHIMAN_TRIGGER: "opened" } });
     t.deps.costs = [];
     await review(t.deps, "o/r", 7, []);
-    expect(t.posted[0]).toContain("<sub>Fake Model · effort high · review · PR so far $0.10 over 1 automatic run · $0.10</sub>");
+    expect(t.posted[0]).toContain(
+      "<sub>Fake Model · effort high · review · Mode: patrol · PR so far $0.10 over 1 automatic run · $0.10</sub>",
+    );
     expect(t.deps.costs?.[0]).toMatchObject({ model: t.deps.config.model, usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } });
   });
 

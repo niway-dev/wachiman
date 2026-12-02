@@ -18,6 +18,7 @@ import { plainText, privateContextLine, type ResultSibling } from "../distribute
 import type { Citation, ResultFinding } from "../formats";
 import { sectionOf, verificationSegment, type Section } from "../verify";
 import type { Settled } from "../history/types";
+import { modeNote } from "../lenses";
 
 export const sha7 = (sha: string) => sha.slice(0, 7);
 
@@ -167,17 +168,19 @@ export function stopLine(result: ReviewResult) {
   return `stop: ${stop} — ${why}${files}`;
 }
 
-/** Which of the model and the effort the repository's `.wachiman.yml` chose, so the last line can say so. */
+/** Which of the model, the effort and the mode the repository's `.wachiman.yml` chose, so the last line can say so. */
 export interface SettingsFrom {
   model?: boolean;
   effort?: boolean;
+  mode?: boolean;
 }
 
-/** The provider, effort, profile and engine version, for the last line; `from` marks a value that came from `.wachiman.yml`. */
+/** The provider, effort, mode, profile and engine version, for the last line; `from` marks a value that came from `.wachiman.yml`. */
 export function providerLine(result: ReviewResult, from: SettingsFrom = {}) {
   const verified = result.verification ? verificationSegment(result.verification) : undefined;
   const file = " (from .wachiman.yml)";
-  return `${result.provider.label}${from.model ? file : ""} · effort ${result.provider.effort}${from.effort ? file : ""} · profile ${result.provider.profile} · Wachiman ${result.engine.version}${verified ? ` · ${verified}` : ""}`;
+  const mode = `Mode: ${modeNote(result.provider.mode ?? "patrol", result.provider.k9Units?.length ?? 0)}`;
+  return `${result.provider.label}${from.model ? file : ""} · effort ${result.provider.effort}${from.effort ? file : ""} · ${mode}${from.mode ? file : ""} · profile ${result.provider.profile} · Wachiman ${result.engine.version}${verified ? ` · ${verified}` : ""}`;
 }
 
 /** The note on review-instruction files the change edits, or null. */

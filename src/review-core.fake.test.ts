@@ -295,7 +295,13 @@ describe("reviewChange from a ReviewInput", () => {
     expect(result.batches[0].status).toBe("reviewed");
     expect(result.execution).toMatchObject({ calls: 1, callsWithOutput: 1, turns: 4, costUsdEstimate: 0.2, stop: "complete" });
     expect(result.execution.rejection).toBeUndefined();
-    expect(result.provider).toEqual({ label: "Fake Model 1 via Fake CLI 0.1", model: options().model, effort: "high", profile: "ci" });
+    expect(result.provider).toEqual({
+      label: "Fake Model 1 via Fake CLI 0.1",
+      model: options().model,
+      effort: "high",
+      profile: "ci",
+      mode: "patrol",
+    });
     expect(result.engine.version).toBe("unknown");
     expect(result.threadReplies).toEqual([]);
     expect(result.summary).toBe("One bug.");
@@ -482,5 +488,140 @@ describe("the run directory", () => {
     expect(during).toEqual([true, true]);
     expect(provider.requests).toHaveLength(2);
     for (const request of provider.requests) expect(existsSync(request.addDirs[0])).toBe(false);
+  });
+});
+
+describe("review modes", () => {
+  const finding = (title: string, line = 2) => ({
+    path: "src/a.ts",
+    line,
+    severity: "fix" as const,
+    topic: "bug" as const,
+    confidence: "high" as const,
+    title,
+    body: "It breaks.",
+  });
+  const isK9 = (request: ProviderRequest) => request.prompt.includes("## Your only task:");
+  /** One answer per call, chosen by what the call is, so the order the calls start in does not matter. */
+  const byKind = (
+    review: (r: ProviderRequest) => Partial<ProviderResult>,
+    k9: (r: ProviderRequest) => Partial<ProviderResult>,
+    calls: number,
+  ) => new FakeProvider(Array.from({ length: calls }, () => (r: ProviderRequest) => (isK9(r) ? k9(r) : review(r))));
+  const reviewAnswer = () => ({
+    costUsd: 0.2,
+    structuredOutput: out({ files_reviewed: ["src/a.ts"], findings: [finding("review found this", 1)], summary: "ok" }),
+  });
+  const detective = () => options({ mode: "detective" });
+
+  test("off state: no mode set makes exactly one model call per batch and builds no K9 prompt", async () => {
+    const provider = byKind(reviewAnswer, () => ({}), 4);
+    const result = await reviewChange(branchInput(), options(), coreDeps(provider).deps);
+    expect(provider.requests).toHaveLength(1);
+    expect(provider.requests.some(isK9)).toBe(false);
+    expect(result.provider.mode).toBe("patrol");
+    expect(result.provider.k9Units).toBeUndefined();
+    expect(result.execution.calls).toBe(1);
+  });
+
+  test("detective makes four calls per batch, and the K9 findings join the output without a label", async () => {
+    const provider = byKind(
+      reviewAnswer,
+      (r) => ({
+        costUsd: 0.1,
+        structuredOutput: out({
+          files_reviewed: ["src/a.ts"],
+          findings: [
+            finding(
+              `k9 ${r.prompt.includes("between two steps") ? "between" : "other"} found this`,
+              r.prompt.includes("between two steps") ? 3 : 2,
+            ),
+          ],
+        }),
+      }),
+      4,
+    );
+    const result = await reviewChange(branchInput(), detective(), coreDeps(provider).deps);
+    expect(provider.requests).toHaveLength(4);
+    expect(provider.requests.filter(isK9)).toHaveLength(3);
+    expect(result.provider).toMatchObject({ mode: "detective", k9Units: ["between", "outside", "twice"] });
+    const titles = result.findings.map((f) => f.title);
+    expect(titles).toContain("review found this");
+    expect(titles).toContain("k9 between found this");
+    expect(titles.some((t) => /\[(lens|K9)/i.test(t))).toBe(false);
+    // Every call counts: one review at 0.20 and three K9 units at 0.10.
+    expect(result.execution.costUsdEstimate).toBeCloseTo(0.5, 5);
+    expect(result.execution.calls).toBe(4);
+  });
+
+  test("a detective batch reserves room for all four calls, so their caps never add up past the run's budget", async () => {
+    const roomy = byKind(reviewAnswer, () => ({ costUsd: 0.1 }), 4);
+    await reviewChange(branchInput(), options({ mode: "detective", totalBudgetUsd: 5, batchBudgetUsd: 0.75 }), coreDeps(roomy).deps);
+    // Room for every call: each one, review or K9 unit, is capped by batch_budget_usd.
+    expect(roomy.requests.map((r) => r.maxBudgetUsd)).toEqual([0.75, 0.75, 0.75, 0.75]);
+
+    const tight = byKind(reviewAnswer, () => ({ costUsd: 0.1 }), 4);
+    await reviewChange(branchInput(), options({ mode: "detective", totalBudgetUsd: 2, batchBudgetUsd: 0.75 }), coreDeps(tight).deps);
+    const caps = tight.requests.map((r) => r.maxBudgetUsd);
+    expect(caps).toHaveLength(4);
+    // The four calls share what the run has left, equally, instead of each taking a full cap.
+    expect(new Set(caps).size).toBe(1);
+    expect(caps.reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(2);
+    expect(caps[0]).toBeLessThan(0.75);
+  });
+
+  test("a K9 unit that fails, returns no output or hits its cap is dropped, and its cost still counts", async () => {
+    let n = 0;
+    const provider = byKind(
+      reviewAnswer,
+      () => {
+        n += 1;
+        if (n === 1) throw new Error("the K9 call crashed");
+        if (n === 2) return { costUsd: 0.05, structuredOutput: undefined };
+        return { costUsd: 0.1, terminalReason: "budget", isError: true, structuredOutput: out({ findings: [finding("cut off")] }) };
+      },
+      4,
+    );
+    const { deps, warnings: seen } = coreDeps(provider);
+    const result = await reviewChange(branchInput(), detective(), deps);
+    expect(result.findings.map((f) => f.title)).toEqual(["review found this"]);
+    expect(result.batches[0].status).toBe("reviewed");
+    expect(seen.filter((w) => w.includes("K9 unit"))).toHaveLength(3);
+    // The review call 0.20, the crashed unit's cap (the batch budget), 0.05 and 0.10.
+    expect(result.execution.costUsdEstimate).toBeCloseTo(0.2 + 0.75 + 0.05 + 0.1, 5);
+  });
+
+  test("a failing review call still pays for the K9 units and the batch is retried by the review call alone", async () => {
+    const provider = byKind(
+      () => {
+        throw new Error("the review call crashed");
+      },
+      () => ({ costUsd: 0.1, structuredOutput: out({ files_reviewed: ["src/a.ts"], findings: [finding("k9 only")] }) }),
+      6,
+    );
+    const result = await reviewChange(branchInput(), detective(), coreDeps(provider).deps);
+    // 3 K9 units and the review call, then a retry: one call and no K9 units.
+    expect(provider.requests.filter(isK9)).toHaveLength(3);
+    expect(provider.requests).toHaveLength(5);
+    expect(result.findings).toEqual([]);
+    expect(result.execution.costUsdEstimate).toBeGreaterThanOrEqual(0.3);
+  });
+
+  test("WACHIMAN_LENSES stays an override: units by id, all, or none", async () => {
+    const run = async (value: string, mode: "patrol" | "detective") => {
+      const saved = process.env.WACHIMAN_LENSES;
+      process.env.WACHIMAN_LENSES = value;
+      try {
+        const provider = byKind(reviewAnswer, () => ({ structuredOutput: out({ files_reviewed: ["src/a.ts"] }) }), 4);
+        await reviewChange(branchInput(), options({ mode }), coreDeps(provider).deps);
+        return provider.requests.filter(isK9).length;
+      } finally {
+        if (saved === undefined) delete process.env.WACHIMAN_LENSES;
+        else process.env.WACHIMAN_LENSES = saved;
+      }
+    };
+    expect(await run("between,twice", "patrol")).toBe(2);
+    expect(await run("all", "patrol")).toBe(3);
+    expect(await run("none", "detective")).toBe(0);
   });
 });

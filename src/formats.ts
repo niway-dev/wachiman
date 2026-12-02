@@ -12,6 +12,7 @@ import type { DistributedResultFields, SiblingReference } from "./distributed";
 import type { Fidelity } from "./fidelity/types";
 import type { MemoryRecord } from "./memory/load";
 import type { MutedFinding } from "./memory/mute";
+import type { ReviewMode } from "./lenses";
 import type { BaseInstructions, BatchReport, Finding, ReviewFile, ReviewOutput, Severity, Thread, Topic, Unreviewable } from "./engine";
 import type { ProviderErrorClass } from "./providers/errors";
 import type { Arm, Priority } from "./priority";
@@ -288,6 +289,10 @@ export interface ProviderV2 {
   model: string;
   effort: string;
   profile: Profile;
+  /** The review mode this run used. Absent in a result written before modes existed (patrol then). Only `/2` has it. */
+  mode?: ReviewMode;
+  /** The ids of the K9 units each batch ran beside its review call; absent when none ran. Only `/2` has it. */
+  k9Units?: string[];
   /** A label, a kind and the rung that chose it: no directory, executable, account e-mail or URL. */
   account?: { name: string; kind: "default" | "managed" | "external"; rung: ResultRung };
 }
@@ -395,7 +400,7 @@ export function toResultV1(result: ReviewResultV2): ReviewResultV1 {
   }
   // /1 has no place for the siblings or the private-context label, and dropping the label would hide it.
   if (result.siblings?.length || result.workspaceContractsApplied?.length) throw new UsageError(NO_V1_DISTRIBUTED);
-  const { account: _account, ...provider } = result.provider;
+  const { account: _account, mode: _mode, k9Units: _k9Units, ...provider } = result.provider;
   const {
     siblings: _siblings,
     workspaceContractsApplied: _applied,

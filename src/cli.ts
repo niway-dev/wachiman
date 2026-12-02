@@ -104,6 +104,11 @@ export function readVersion(dir = import.meta.dir) {
   }
 }
 
+/** The environment the engine reads, with `--mode` (when given) as `WACHIMAN_MODE`. */
+export function envWithMode(env: NodeJS.ProcessEnv, mode: string | undefined): NodeJS.ProcessEnv {
+  return mode === undefined ? env : { ...env, WACHIMAN_MODE: mode };
+}
+
 /**
  * Takes `--repo-dir <dir>` or `--repo-dir=<dir>` out of the arguments. The directory is the
  * reviewed head, which the engine reads as data; it is not the engine's own working directory.
@@ -418,7 +423,9 @@ export async function main(argv: string[], env: Record<string, string | undefine
     const { repoDir, rest: args } = extractRepoDir(argv);
     if (mode === "local") {
       // No GitHub: no token, no repository, no `gh` function anywhere on this path.
-      return await runLocal(parseLocalArgs(args.slice(1)), repoDir, env, {
+      const localArgs = parseLocalArgs(args.slice(1));
+      // `--mode` is the highest rung: it overrides WACHIMAN_MODE, which the engine reads before `.wachiman.yml`.
+      return await runLocal(localArgs, repoDir, envWithMode(env, localArgs.mode), {
         stdout: (text) => writeAll(1, text),
         stderr: (line) => console.error(line),
         engineVersion: readVersion(),

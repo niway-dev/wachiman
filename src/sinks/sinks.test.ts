@@ -149,11 +149,15 @@ describe("renderMarkdown", () => {
 
   test("a model or effort that came from .wachiman.yml says so on the last line, in both local formats; JSON is unchanged", () => {
     const r = local();
-    const line = `${r.provider.label} (from .wachiman.yml) · effort ${r.provider.effort} (from .wachiman.yml) · profile`;
+    const line = `${r.provider.label} (from .wachiman.yml) · effort ${r.provider.effort} (from .wachiman.yml) · Mode: patrol · profile`;
     expect(renderMarkdown(r, { settingsFrom: { model: true, effort: true } })).toContain(line);
     expect(renderTerminal(r, { agentPrompt: false, settingsFrom: { model: true, effort: true } })).toContain(line);
     expect(renderMarkdown(r, { settingsFrom: { effort: true } })).toContain(
-      `${r.provider.label} · effort ${r.provider.effort} (from .wachiman.yml) · profile`,
+      `${r.provider.label} · effort ${r.provider.effort} (from .wachiman.yml) · Mode: patrol · profile`,
+    );
+    const detective = { ...r, provider: { ...r.provider, mode: "detective" as const, k9Units: ["between", "outside", "twice"] } };
+    expect(renderMarkdown(detective, { settingsFrom: { mode: true } })).toContain(
+      "· Mode: detective (patrol + 3 K9 units) (from .wachiman.yml) · profile",
     );
     expect(renderMarkdown(r, {})).not.toContain("from .wachiman.yml");
     expect(renderJson(r, 1)).not.toContain("from .wachiman.yml");
