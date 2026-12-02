@@ -18,7 +18,7 @@ stage) an opt-in upload of that log in batches to a remote store, without duplic
 | The history run files are sparse where history is opt-in. | M5 1509 files, goodspeed 19, kurapika 2. |
 | The index is not a logger. It is a cache that only `wachiman dashboard` rebuilds from run files (ADR 0035). | Stale on the one machine that has it. |
 | The M5 index has no pulled hosted-ledger day files. This says nothing about what the laptops sent, and the index is stale. | M5 `ledger_entries` is empty; that table holds files downloaded by `wachiman ledger connect` and `ledger pull`. |
-| `wachiman loop` already writes the history unconditionally (reported by the review at `src/loop/command.ts:324`, not checked here), so "off means off" is already broken for that command. | Wachiman review of this note. |
+| `wachiman loop` already writes the history unconditionally (`src/loop/command.ts:324` sets `history: true`), so "off means off" is already broken for that command. | Wachiman review of this note. |
 | Telemetry upload is off. | goodspeed `~/.wachiman/telemetry.json` is `{"choice":"no"}`. |
 | The M5 alone spent about $843.80 (API-price estimate) in 20 days, mostly Sonnet 5.5. | `runs` table of the M5 index. |
 | The $200 subscription and the Anthropic Console are different pools. | Demo Shop Actions logs show `"auth":"oauth-token"`; the Console shows $0 spend. |
