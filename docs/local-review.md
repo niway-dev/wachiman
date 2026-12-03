@@ -7,7 +7,8 @@ the same prompt as the GitHub workflow, and prints the review in your terminal (
 Markdown or JSON). It runs on the `claude` you are already signed in to: no API key, no GitHub
 token, no `gh`, and nothing is posted anywhere.
 
-> **In local mode Wachiman makes no GitHub requests. It sends no usage telemetry of its own unless you
+> **In local mode Wachiman makes no GitHub API calls (`wachiman setup` can download ripgrep 15.2.0 from
+> github.com once, checked against a pinned SHA-256; see [on-your-machine.md](on-your-machine.md)). It sends no usage telemetry of its own unless you
 > opted in (in `wachiman init` or with `wachiman telemetry on`; see
 > [on-your-machine.md](on-your-machine.md#telemetry)). Your code is sent to your configured Claude
 > account for the review. Claude Code's own telemetry switches are set but not verified by a packet
@@ -125,17 +126,17 @@ Install the global `wachiman` command, and the `wachiman-review`, `wachiman-loop
 skills, once from your clone (not from a temporary worktree):
 
 ```sh
-scripts/install-local.sh              # links ~/.local/bin/wachiman and the skill; --uninstall removes them
+scripts/install-local.sh              # links ~/.local/bin/wachiman and the three skills; --uninstall removes them
 ```
 
-It links `bin/wachiman` into `~/.local/bin` (put that on your `PATH`) and the skill into
+It links `bin/wachiman` into `~/.local/bin` (put that on your `PATH`) and the three skills into
 `~/.agents/skills` and every Claude Code config directory (`~/.claude`, `~/.claude-*`,
 `$CLAUDE_CONFIG_DIR`). It never touches `~/.wachiman`, replaces only its own symlinks, and moves
 any other file it finds to `~/.local/state/wachiman-install/backup/<timestamp>/`.
 
 That script is for contributors: the links point into your clone. Whoever runs Wachiman from a
 package runs `wachiman skills install` instead. From a clone, run `bun src/cli.ts skills install`,
-which is the same command. It copies the two skills into the same directories (it does not install
+which is the same command. It copies the three skills (`wachiman-review`, `wachiman-loop`, `wachiman-audit`) into the same directories (it does not install
 the command), refuses anything under `~/.wachiman`, marks every copy it makes, leaves any copy
 without that marker (or with edits) in place with a warning, and `wachiman skills uninstall` removes
 only the marked copies. See [`skills`](cli.md#skills).
@@ -179,7 +180,14 @@ Choose **Use my current Claude session** to use your normal sign-in and settings
 select an existing profile, create an isolated one, or register a directory you already
 use. Enter prefers the project's binding, then your configured default, then your current
 session. Review the binding and confirm it. Wachiman saves references under its own home;
-it does not copy credentials or write configuration into your repository.
+it does not copy credentials or write the account into your repository.
+
+`init` does write other things in the repository, in every mode: a pointer block between
+`<!-- wachiman:begin -->` markers in `AGENTS.md` or `CLAUDE.md` (with no question when there is no
+terminal), `.wachiman.yml` when you give `--project-kind`, and, if you say yes, the PR description
+template. `--no-agent-pointer --no-pr-template` leaves the repository untouched. To only bind the
+account, run `wachiman setup` instead of `init`: it writes nothing in the repository (it may
+download ripgrep into `~/.wachiman/bin`).
 
 The final checks make no model call. `local: ready` means the required machine/account
 checks passed; the review range still needs to be valid. If a check fails, the binding
@@ -304,9 +312,9 @@ wachiman profile remove work [--delete-dir]   # forget it (the directory stays u
 
 The binding is stored in `~/.wachiman/config.json`, keyed by the repository's origin URL (or its git
 directory when it has no origin), so every clone and worktree of one origin shares it. `setup`
-prints what it will write and, on a terminal, asks first; nothing is written to the repository. Without a terminal
-it needs `--profile` (the guided wizard for the bare `wachiman setup` is not built yet, so for now
-it exits 2 and writes nothing). `WACHIMAN_HOME` (an absolute path) replaces `~/.wachiman`.
+prints what it will write and, on a terminal, asks first; nothing is written to the repository. On a terminal,
+bare `wachiman setup` is a guided wizard. Without a terminal
+it needs `--profile`, and exits 2 and writes nothing without it. `WACHIMAN_HOME` (an absolute path) replaces `~/.wachiman`.
 
 `wachiman --setup-profile [<name>]` is the old spelling of `profile create`. Wachiman never sees the
 sign-in and does not check that it worked: run `wachiman doctor` (the `auth` row) or `local` to find

@@ -131,6 +131,7 @@ describe("init --mode github without --dry-run", () => {
     expect(statSync(w.target).mode & 0o777).toBe(0o644);
     const said = w.err.join("\n");
     expect(said).toContain("ANTHROPIC_API_KEY");
+    expect(said).toContain("CLAUDE_CODE_OAUTH_TOKEN");
     expect(said).toContain("Open a pull request");
     expect(said).toContain("never this key");
     expect(w.out).toEqual([]);

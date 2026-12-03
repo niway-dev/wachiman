@@ -3,7 +3,7 @@
  * release-please, or be listed here with a reason. A pin is kept current when it sits between
  * `<!-- x-release-please-start-version -->` and `<!-- x-release-please-end -->` on lines of their own
  * (Markdown; the updater ignores an end marker on the same line as the start), or on a line that ends
- * with `<!-- x-release-please-version -->` (Markdown) or `# x-release-please-version` (YAML), and the file is in `extra-files` of
+ * with `<!-- x-release-please-version -->`, and the file is in `extra-files` of
  * release-please-config.json. Without that, the pin goes stale on the first release after it is written.
  */
 import { describe, expect, test } from "bun:test";
@@ -17,7 +17,7 @@ const END = "<!-- x-release-please-end -->";
 /** A marker counts only on a line of its own, as the updater needs; prose that quotes one does not. */
 const isStart = (line: string) => line.trim() === START;
 const isEnd = (line: string) => line.trim() === END;
-const LINE = /(# |<!-- )x-release-please-version( -->)?\s*$/;
+const LINE = /<!-- x-release-please-version -->\s*$/;
 
 /** Pins that are deliberately not updated. `contains` must be found on the line, so a moved line still matches. */
 const ALLOWLIST: { file: string; contains: string; reason: string }[] = [
@@ -28,7 +28,7 @@ const ALLOWLIST: { file: string; contains: string; reason: string }[] = [
   },
   {
     file: "docs/releasing.md",
-    contains: "`@v1.2.3` is the recommended pin",
+    contains: "`@v1.2.3` is the opt-in to hold one version",
     reason: "A format example (X.Y.Z), not a version a user copies.",
   },
 ];
@@ -76,19 +76,17 @@ describe("release pins are kept current by release-please", () => {
   test("every file with a marker is listed in extra-files, and the reverse", () => {
     const marked = files().filter((f) => {
       const t = readFileSync(join(ROOT, f), "utf8");
-      return t.split("\n").some(isStart) || /(# |<!-- )x-release-please-version( -->)?\s*$/m.test(t);
+      return t.split("\n").some(isStart) || new RegExp(LINE.source, "m").test(t);
     });
     for (const f of marked) expect(extra, `${f} has markers but is not in extra-files`).toContain(f);
-    for (const f of extra.filter((p) => p !== "src/init/options.ts")) {
+    for (const f of extra) {
       expect(marked, `${f} is in extra-files but has no marker`).toContain(f);
     }
   });
 
-  // `src/init/options.ts` is left out on purpose: until a release pull request merges, the pins written for
-  // the release being cut are ahead of DEFAULT_WORKFLOW_REF, which names the last release.
-  test("every marked pin in the docs and the template names the same version", () => {
+  test("every marked pin in the docs names the same version", () => {
     const versions = new Set<string>();
-    for (const f of extra.filter((p) => p.endsWith(".md") || p.endsWith(".yml"))) {
+    for (const f of extra) {
       let inBlock = false;
       for (const raw of readFileSync(join(ROOT, f), "utf8").split("\n")) {
         if (isStart(raw)) inBlock = true;
@@ -121,7 +119,7 @@ describe("release pins are kept current by release-please", () => {
       "<!-- x-release-please-start-version -->",
       "uses: x/review.yml@v1.2.3",
       "<!-- x-release-please-end -->",
-      "uses: x/review.yml@v1.2.3 # x-release-please-version",
+      "uses: x/review.yml@v1.2.3 <!-- x-release-please-version -->",
     ].join("\n");
     expect(unmanagedPins(text).map((h) => h.line)).toEqual([1]);
   });

@@ -423,7 +423,7 @@ const ledgerPageWithSubs: Page = { ...ledgerRoot, options: undefined, subs: ledg
 const setupPage: Page = {
   usage: setupUsage,
   summary:
-    "Bind this repository to an account profile; written in the Wachiman home, never in the repository. On a terminal without --profile it asks, and can register or create a profile.",
+    "Bind this repository to an account profile; written in the Wachiman home, never in the repository. On a terminal without --profile it asks, and can register or create a profile. When no usable ripgrep is found it first downloads ripgrep 15.2.0 from github.com into ~/.wachiman/bin (checked against a pinned SHA-256: a hash mismatch fails setup, while a failed download only warns and reviews fall back to git grep). It makes no GitHub API call.",
   options: [
     ["--profile <name>", "The profile to bind. Without a terminal it is required and must already exist"],
     ["--yes", "No prompts. Requires --profile"],
@@ -444,11 +444,14 @@ const setupPage: Page = {
 const initPage: Page = {
   usage: initUsage,
   summary:
-    "Write the GitHub Actions caller workflow (.github/workflows/wachiman-review.yml), or, with --mode local, write no workflow and hand over to setup. With a repository kind, also write .wachiman.yml. It writes a pointer to the wachiman-loop skill into AGENTS.md (or CLAUDE.md). It can also install the PR description template. In a terminal it asks once, last, whether to share usage metrics (default No; not asked when DO_NOT_TRACK is set to anything but empty, 0 or false, WACHIMAN_TELEMETRY set to 0, false, off or no, CI or GITHUB_ACTIONS is set, you already answered, or with --dry-run; nothing is stored without a terminal).",
+    "Write the GitHub Actions caller workflow (.github/workflows/wachiman-review.yml), or, with --mode local, write no workflow and hand over to setup (which may download ripgrep, see setup --help). With a repository kind, also write .wachiman.yml. It writes a pointer to the wachiman-loop skill into AGENTS.md (or CLAUDE.md). It can also install the PR description template. In a terminal it asks once, last, whether to share usage metrics (default No; not asked when DO_NOT_TRACK is set to anything but empty, 0 or false, WACHIMAN_TELEMETRY set to 0, false, off or no, CI or GITHUB_ACTIONS is set, you already answered, or with --dry-run; nothing is stored without a terminal).",
   options: [
     ["--mode github|local|both", "What to set up. Required without a terminal"],
     ["--operator <login>", "The GitHub login allowed to command the reviewer. Required for github and both without a terminal"],
-    ["--version <tag>", "vX.Y.Z or a 40-character commit SHA written after review.yml@. Default: the release bundled in this build"],
+    [
+      "--version <tag>",
+      "The ref written after review.yml@: vX.Y.Z or a 40-character commit SHA, to hold one version. Default: the major tag of this build (v1), which follows every stable 1.x release",
+    ],
     ["--path <file>", "Default: .github/workflows/wachiman-review.yml; a .yml or .yaml file directly in .github/workflows/"],
     [
       "--project-kind monorepo|single",

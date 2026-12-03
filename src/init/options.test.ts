@@ -1,4 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { UsageError } from "../config";
 import { initUsage, parseInitFlags } from "./args";
 import { DEFAULT_WORKFLOW_REF, resolveInitOptions, type RawInitFlags } from "./options";
@@ -96,15 +98,27 @@ describe("resolveInitOptions: the pinned tag", () => {
     expect(ok({ mode: "github", operator: "me", version: "v1.5.0" }, { defaultWorkflowRef: undefined }).github?.tag).toBe("v1.5.0");
   });
 
-  test("the bundled default has the vX.Y.Z shape", () => {
-    expect(DEFAULT_WORKFLOW_REF).toMatch(/^v\d+\.\d+\.\d+$/);
+  test("the bundled default is the major tag of this package's version, so a new caller follows @v1", () => {
+    const { version } = JSON.parse(readFileSync(join(import.meta.dir, "..", "..", "package.json"), "utf8")) as { version: string };
+    expect(DEFAULT_WORKFLOW_REF).toBe(`v${version.split(".")[0]}`);
+    expect(DEFAULT_WORKFLOW_REF).toMatch(/^v\d+$/);
+  });
+
+  test("without --version the tag is the bundled major tag, and an exact --version is written as given", () => {
+    expect(ok({ mode: "github", operator: "me" }, { defaultWorkflowRef: "v1" }).github?.tag).toBe("v1");
+    expect(ok({ mode: "github", operator: "me", version: "v1.22.2" }, { defaultWorkflowRef: "v1" }).github?.tag).toBe("v1.22.2");
+  });
+
+  test("--version v1 is accepted: it is the default written on purpose", () => {
+    expect(ok({ mode: "github", operator: "me", version: "v1" }).github?.tag).toBe("v1");
   });
 
   test.each([
     "1.5.0",
     "v1.5",
     "v1.5.0-rc.1",
-    "v1",
+    "v1.",
+    "V1",
     "main",
     "latest",
     "v1.5.0 ",

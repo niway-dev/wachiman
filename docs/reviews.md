@@ -452,7 +452,7 @@ Not implemented from ADR 0008: the operator's `Verdict:` reply resolving a threa
 replies that [precision.md](precision.md) counts are read by that script only, not by the engine.
 
 If your caller was written before ADR 0012 it lacks the `pull_request_review_comment` trigger and a
-reply starts nothing; see [upgrading.md](upgrading.md#answering-thread-replies-without-a-push).
+reply starts nothing; see [upgrading.md](upgrading.md#answering-thread-replies-without-a-push-pull_request_review_comment).
 
 ## Ask a question
 

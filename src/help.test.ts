@@ -67,6 +67,12 @@ describe("a page per command", () => {
     }
   });
 
+  test("setup --help says it may download ripgrep from github.com", () => {
+    const text = commandHelp(["setup"]);
+    expect(text).toContain("ripgrep");
+    expect(text).toContain("github.com");
+  });
+
   test("--help exits 0 on stdout alone, with an empty environment and a Wachiman home that does not exist", () => {
     const home = join(mkdtempSync(join(tmpdir(), "help-home-")), "missing");
     for (const name of ["local", "ask", "loop", "review", "doctor", "setup", "init", "skills", "profile", "pr-template"]) {

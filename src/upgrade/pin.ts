@@ -1,8 +1,9 @@
 /**
  * The workflow pin: the `@<ref>` in a caller's `uses: niway-dev/wachiman/.github/workflows/<name>.yml@<ref>`.
  * `wachiman upgrade` rewrites it and `wachiman doctor` reads it, both through the functions here.
- * Only an exact release tag (`v1.2.3`) is ever compared or rewritten; a commit SHA, a branch, a
- * floating tag (`v1`) or a pre-release is reported and left alone.
+ * Only an exact release tag (`v1.2.3`) is ever compared or rewritten. A major tag (`v1`) is the
+ * default of ADR 0001: it already follows every release of its major version, so it is current by
+ * definition and left alone. A commit SHA, a branch or a pre-release is reported and left alone.
  */
 
 export const WORKFLOWS_DIR = ".github/workflows";
@@ -22,10 +23,17 @@ export function compareVersions(a: SemVer, b: SemVer): number {
   return a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
 }
 
-export type PinKind = "tag" | "sha" | "other";
+export type PinKind = "tag" | "major" | "sha" | "other";
+
+/** The major version of a floating major tag (`v1` is 1), or undefined for any other ref. */
+export function parseMajor(ref: string): number | undefined {
+  const m = /^v(\d+)$/.exec(ref);
+  return m ? Number(m[1]) : undefined;
+}
 
 export function classifyRef(ref: string): PinKind {
   if (parseTag(ref)) return "tag";
+  if (parseMajor(ref) !== undefined) return "major";
   if (/^[0-9a-f]{40}$/i.test(ref)) return "sha";
   return "other";
 }
@@ -36,7 +44,10 @@ export function readPins(text: string): string[] {
 }
 
 export type PinOutcome =
-  { kind: "rewritten"; from: string } | { kind: "current" } | { kind: "newer"; from: string } | { kind: "sha" | "other"; from: string };
+  | { kind: "rewritten"; from: string }
+  | { kind: "current" }
+  | { kind: "newer"; from: string }
+  | { kind: "major" | "sha" | "other"; from: string };
 
 /**
  * Rewrites every release-tag pin older than `target` (`v1.2.3`) and leaves the rest of the text

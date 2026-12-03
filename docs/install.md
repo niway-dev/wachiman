@@ -1,7 +1,7 @@
 # Your first advisory review
 
 This tutorial takes a repository with no Wachiman installation to one posted review. It uses the
-reusable workflow, pinned to release **v1.22.2**. You will add one caller file and one secret, <!-- x-release-please-version -->
+reusable workflow, following the floating major tag `@v1`. You will add one caller file and one secret,
 open a pull request, and read the review. It takes a few minutes and spends a small amount on
 your own model API key, or on your Claude subscription if you choose that route
 ([below](#review-on-a-claude-subscription)).
@@ -42,32 +42,40 @@ Claude session, so you do not need to find its configuration directory. Both mod
 the workflow and then continues into account setup. Existing project bindings are proposed
 on subsequent runs; existing workflows need `--force` before replacement.
 
-For local reviews only, follow [local setup](local-review.md#configure-this-project).
-The GitHub tutorial below requires an API key; local reviews use your Claude sign-in.
+For local reviews only, follow [local setup](local-review.md#configure-this-project). To keep
+the repository untouched, run `wachiman setup` instead of `init`: it writes the account binding in
+`~/.wachiman` and nothing in the repository.
+The GitHub tutorial below requires an API key or a subscription token; local reviews use your Claude sign-in.
 
 ## Three steps
 
-`wachiman init` prepares steps 1 and 3: it writes the caller file with your operator and the
-release tag you pin. Adding the secret (step 2) and opening the pull request remain manual
-actions in GitHub:
+`wachiman init` does steps 1 and 2: it writes the caller file with your operator and the
+workflow ref (`@v1` by default). Adding the secret (step 3) and opening the pull request remain manual
+actions in GitHub. Run it with your login, and you edit no file:
 
-<!-- x-release-please-start-version -->
 ```sh
-wachiman init --mode github --operator <your-github-login> --version v1.22.2
+wachiman init --mode github --operator <your-github-login>
 ```
-<!-- x-release-please-end -->
 
-On a terminal, `wachiman init` asks for whatever the flags leave out: the review mode, your
-operator login, the release tag and the workflow file path. It previews the file before it
+In every mode `init` also writes a pointer block between `<!-- wachiman:begin -->` markers in
+`AGENTS.md` or `CLAUDE.md` (with no question when there is no terminal), writes `.wachiman.yml`
+when you give `--project-kind`, and asks whether to install the PR description template (default
+yes). Add `--no-agent-pointer --no-pr-template` to write only the workflow file.
+
+To hold one version instead of following `@v1`, add `--version <tag>` (an exact release tag or a
+full commit SHA).
+
+On a terminal, `wachiman init` asks for whatever the flags leave out: the review mode and your
+operator login. The workflow ref and the workflow file path are not asked: the ref is `@v1` unless you
+pass `--version <tag>`, and the path is `.github/workflows/wachiman-review.yml` unless you pass `--path`. It previews the file before it
 writes it. `--dry-run` prints the file and writes nothing; `--force` replaces an existing file
-and keeps a `.bak` copy. It never commits, pushes or opens the pull request. Copying the file by
+and keeps a `<file>.bak-<timestamp>` copy. It never commits, pushes or opens the pull request. Copying the file by
 hand, as below, works the same.
 
 1. **Add the caller file.** Copy
    [`templates/wachiman-review-caller.yml`](../templates/wachiman-review-caller.yml) to
-   `.github/workflows/wachiman-review.yml`. Its `uses:` line pins `v1.22.2`. The file is short: <!-- x-release-please-version -->
+   `.github/workflows/wachiman-review.yml`. Its `uses:` line follows `v1`. The file is short:
 
-   <!-- x-release-please-start-version -->
    ```yaml
    name: Wachiman review
    on:
@@ -77,25 +85,38 @@ hand, as below, works the same.
    permissions: { contents: read, pull-requests: write, issues: read }
    jobs:
      review:
-       uses: niway-dev/wachiman/.github/workflows/review.yml@v1.22.2
+       uses: niway-dev/wachiman/.github/workflows/review.yml@v1
        with:
          operator: EDIT-THIS-github-login
        secrets:
          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+         CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
    ```
-   <!-- x-release-please-end -->
 
-   The caller owns three decisions: when the workflow runs (`on:`), which secret it passes, and
+   The caller owns three decisions: when the workflow runs (`on:`), which secrets it passes, and
    the permission ceiling (`permissions:`). The reusable workflow cannot exceed that ceiling.
    `pull-requests: write` is what lets it post the review; only the comment job requests
    `issues: read`. [configuration.md](configuration.md) lists every other input.
-2. **Add the secret.** Save the key as the repository secret `ANTHROPIC_API_KEY` (Settings,
-   Secrets and variables, Actions, **Repository secrets**). An organisation secret shared with
-   the repository also works. An *environment* secret does not: the job names no environment.
-3. **Set the operator.** Replace `operator: EDIT-THIS-github-login` with your GitHub login. The
-   jobs fail with an `operator is not set` error while it is empty or still a placeholder
-   (`EDIT…`, `your-github-login`), because anyone could register a placeholder login and become
-   the operator.
+2. **Set the operator.** Replace `operator: EDIT-THIS-github-login` with your GitHub login (`init
+   --operator` does this for you). The jobs fail with an `operator is not set` error while it is
+   empty or still a placeholder (`EDIT…`, `your-github-login`), because anyone could register a
+   placeholder login and become the operator.
+3. **Add one secret.** The caller passes both names, so create only the one you have, and edit
+   nothing (Settings, Secrets and variables, Actions, **Repository secrets**, or the command
+   line). An organisation secret shared with the repository also works. An *environment* secret
+   does not: the job names no environment.
+
+   ```sh
+   # An Anthropic API key (billed per token). gh prompts for the value:
+   gh secret set ANTHROPIC_API_KEY --repo OWNER/REPO
+
+   # Or your Claude subscription: run `claude setup-token` first, signed in to the account
+   # whose plan should pay, then:
+   gh secret set CLAUDE_CODE_OAUTH_TOKEN --repo OWNER/REPO
+   ```
+
+   If both exist, the token is used. More on the subscription route
+   [below](#review-on-a-claude-subscription).
 
 Commit the change on a branch and open a pull request that adds the caller file. Do not turn on
 auto-merge for it: merging puts a workflow that uses your key on the default branch, so read the
@@ -113,7 +134,8 @@ pass it as `CLAUDE_CODE_OAUTH_TOKEN`
    requests.
 2. **Save it as a repository secret.** Run `gh secret set CLAUDE_CODE_OAUTH_TOKEN --repo OWNER/REPO`
    and paste the token at the prompt, so it never lands in your shell history.
-3. **Pass it in the caller.** Under `secrets:`, use the token line instead of the key line:
+3. **Nothing to edit.** The generated caller already passes `CLAUDE_CODE_OAUTH_TOKEN`. A caller
+   written before that change passes only the key: add this line under `secrets:`:
 
    ```yaml
        secrets:
@@ -153,7 +175,8 @@ workflow runs from the pull request's own branch.
    **Wachiman review** job. A draft starts it later, when you mark it ready for review.
 2. In the repository's **Actions** tab, open the run named after your workflow (`Wachiman review`).
    The job summary starts with a line such as `Engine niway-dev/wachiman@<sha>`. That is the
-   exact commit of the engine that ran with your key; it should be the commit `v1.22.2` points to <!-- x-release-please-version -->
+   exact commit of the engine that ran with your key; it should be the commit your `uses:` ref points to: `v1` points to the latest stable 1.x release,
+   and `v1.22.2` to that release <!-- x-release-please-version -->
    (see the next section).
 3. The job installs Bun and Claude Code, checks the Claude Code download against a SHA-256, runs
    the review and posts it.
@@ -223,7 +246,7 @@ pull request from then on, including ones opened earlier.
   under itself, with the file and line it was written on. Anyone else's comment starts nothing,
   unless it starts with the command word and `askers` is `write`, which is off by default; then the
   job starts, and the engine answers only a question from someone with write access. A caller
-  without that trigger gets no such answer ([upgrading.md](upgrading.md#answering-thread-replies-without-a-push)).
+  without that trigger gets no such answer ([upgrading.md](upgrading.md#answering-thread-replies-without-a-push-pull_request_review_comment)).
 - **Automatic runs share a ceiling.** The first review, push reviews and thread replies on one pull
   request together spend at most `auto_budget_usd` (default $6); then one notice is posted and
   `/wachiman review` still works ([costs.md](costs.md#the-ceiling-per-pull-request)).
@@ -241,16 +264,22 @@ More on scoping, questions and reading results: [reviews.md](reviews.md).
 
 ## What pinning a version does and does not guarantee
 
-The caller pins the reusable workflow with `@v1.22.2`. The recommendation is an exact release tag <!-- x-release-please-version -->
-such as this one, not the floating `v1`.
+The caller follows the floating major tag, `@v1`. That is the default and the recommendation.
+Each stable 1.x release, security fixes included, reaches your repository without a pull request
+per release. A breaking change ships as v2, and moving to it means editing the `uses:` line.
 
-**What the pin does.** It chooses the workflow file and the engine together. The workflow
+The cost is that a new release runs with your credentials before you have read it, and whoever can
+move `v1` runs code with your key. To hold one version instead, pin an exact release tag such as
+`@v1.22.2`, or a full commit SHA. <!-- x-release-please-version -->
+The rest of this section says what such a pin does and does not guarantee.
+
+**What a ref does.** `@v1`, an exact tag or a SHA each chooses the workflow file and the engine together. The workflow
 checks the engine out at the commit of the workflow file that was called, so the two are always
 the same version, and the run records that commit in its job summary. Defaults written in the
 workflow, such as the pinned Claude Code version, the Bun version and the budgets, belong to the
-release too. They change when you change the pin or pass an input.
+release too. With an exact tag or a SHA they change when you change the pin or pass an input; with `@v1`, when a release moves the tag.
 
-**What it does not do.**
+**What an exact pin does not do.**
 
 - **An exact tag is a maintainers' policy, not an immutable reference.** Maintainers do not move
   published release tags, and this repository's rules protect `v*` tags. But
@@ -273,9 +302,9 @@ release too. They change when you change the pin or pass an input.
 - **It does not remove trust in the maintainers.** The engine that runs with your key is this
   repository's code at the commit you pin.
 
-The floating `v1` tag is moved by the release workflow after each stable 1.x release (or not,
-when that step fails). Whoever can move it runs code with your key, and a release can reach your
-repository before you have seen it, so it is not recommended.
+The release workflow moves `v1` after each stable 1.x release (or not, when that step fails; `v1`
+then stays on the previous release). A repository admin can also move it, which is the risk
+[issue #8](https://github.com/niway-dev/wachiman/issues/8) tracks.
 
 ## Checks before enabling
 
@@ -312,10 +341,10 @@ jobs:
       daily_budget_usd: 5   # optional, stricter than the account's limit
 ```
 
-`vX.Y.Z` is a placeholder for the release you pin. `wachiman-platform.yml` exists only from v1.17.0,
-so an earlier tag, such as `v1.5.0`, has no such file. The release tooling (release-please) keeps
-the pins marked as such in this page and in the caller template current, but it does not rewrite
-the tag in this example or in your caller file, and
+`vX.Y.Z` is a placeholder: use `v1` to follow every stable 1.x release, or an exact release you
+want to hold. `wachiman-platform.yml` exists only from v1.17.0, so an earlier tag, such as `v1.5.0`,
+has no such file. The release tooling (release-please) keeps the exact pins marked as such in this
+page current, but it does not rewrite the tag in this example or in your caller file, and
 `wachiman init` writes the `review.yml` form only.
 
 `ledger_url` must start with `https://`: the job's identity token is sent to it. The token's
@@ -361,8 +390,10 @@ soft client-side cap, so it can be exceeded ([costs.md](costs.md)).
 
 ## How updates arrive
 
-Releases do not reach your repository by themselves. You change the pin, or you ask a tool to
-propose the change.
+A caller on `@v1` (the default) receives each stable 1.x release by itself, with nothing to do. The
+rest of this section is for a caller that holds an exact tag or a SHA: you change the pin, or you ask
+a tool to propose the change. A breaking change ships as v2, and moving to it is an edit to the
+`uses:` line.
 
 - **`wachiman upgrade` changes it on your machine.** It updates the CLI, then rewrites the pin in
   `.github/workflows` to that release and prints the commit commands; `wachiman upgrade --repo-only` rewrites the
@@ -389,9 +420,10 @@ propose the change.
   runs a pull request's own workflow file, a person who edits `uses:` in a branch gets the new
   version on that branch before anyone has merged it. Treat a change to this file as a change
   to code that holds your key.
-- **A bad release is undone by you.** Edit the pin back to the previous release and merge. With
-  an exact tag or a SHA the previous release is what it was, subject to the limits above. Policy
-  changes and new major versions also arrive as a change to your caller.
+- **A bad release is undone by you.** Pin the previous exact release tag (or its SHA) in the
+  caller and merge, until a fix release reaches `v1`. The previous release is what it was, subject
+  to the limits above. Policy changes and new major versions also arrive as a change to your
+  caller.
 - **Moving between releases, old names and rollback in detail:**
   [upgrading.md](upgrading.md). To turn it off: [uninstall.md](uninstall.md).
 

@@ -4,7 +4,7 @@ This page lists everything Wachiman installs, runs, reads, writes and sends over
 you can check it against the code. If the code does something that is not on this list, treat that
 as a bug and report it privately ([SECURITY.md](../SECURITY.md#reporting-a-vulnerability)).
 
-Last checked against the code: 2026-11-23, version 1.20.0. Every statement names the file or
+Last checked against the code: the network table on 2026-12-02 at version 1.22.2 (`test/egress.test.ts` passes, and the opt-in telemetry of 1.22.0, `DO_NOT_TRACK` of 1.21.0 and the ripgrep download are listed). The other sections were last read line by line on 2026-11-23 at version 1.20.0, and the releases since were checked only against `CHANGELOG.md`. Every statement names the file or
 function that shows it. A statement marked **not verified** is one the code alone cannot prove;
 [What is not verified](#what-is-not-verified) collects them.
 
@@ -63,7 +63,7 @@ repository, apart from temporary folders (below):
 
 Inside the repository, `wachiman init` writes the caller workflow, `.wachiman.yml`, an agent-pointer
 block in `AGENTS.md` or `CLAUDE.md`, and optionally the PR template (`src/init/`);
-`wachiman upgrade` rewrites release pins in files of the repository (`src/upgrade/command.ts`);
+`wachiman upgrade` rewrites exact release pins in files of the repository (`src/upgrade/command.ts`);
 `wachiman memory` edits `.wachiman/memory/` (`src/memory/`). None of them commits or pushes, except
 `memory propose` (see the table below).
 
@@ -85,14 +85,14 @@ call: it fails when a source file with a network call site is not cited in the t
 or when a URL host in the source is not named in this section. The test scans `src`, `bin`,
 `scripts` and `templates`; the rows for `.github/workflows` are kept by hand.
 
-`wachiman local` and `wachiman ask` on your laptop use only the first two rows below, plus the usage-summary row if you opted in. They never call GitHub, `gh` or the ledger.
+`wachiman local` and `wachiman ask` on your laptop use only the first two rows below, plus the usage-summary row if you opted in. They never call the GitHub API, `gh` or the ledger. `wachiman setup` (not `local` or `ask`) can download ripgrep from github.com, see the ripgrep row below.
 
 | Destination | When | What is sent | Where in the code |
 | --- | --- | --- | --- |
 | The model provider, through the `claude` CLI (Anthropic by default) | `wachiman local`, `wachiman loop`, `wachiman ask`; every review, thread-reply and question job in GitHub Actions | The prompt: the diff, the repository's instruction files, and the files the agent reads with read-only tools. In Actions also the pull request title and body, and your API key or subscription token, which Wachiman passes to `claude` only. `claude` sends it, not Wachiman | `src/providers/spawn.ts`, `src/providers/claude-code.ts`, `src/providers/index.ts` |
 | `claude` run for checks, not reviews | `wachiman doctor`, `setup`, `profile create`, `profile login`, `profile add` | `claude --version` and `claude auth status`; `claude auth login` only when you run a sign-in command. What `claude` itself contacts is **not verified** | `src/accounts/confirm.ts`, `src/accounts/commands.ts`, `src/doctor/checks.ts`, `src/doctor/run.ts`, `src/setup/run.ts`, `src/profiles.ts` |
 | OpenAI, through the `codex` CLI | Only when `WACHIMAN_PROVIDER=codex` is set (`src/config.ts`). The reusable workflow does not use it | The prompt; `OPENAI_API_KEY` is passed to `codex` as `CODEX_API_KEY` | `src/providers/codex.ts` |
-| GitHub, through the `gh` CLI | Actions jobs (the job's own token); `wachiman pr-state` and `--wait`; `wachiman pr-template check --pr` and `risk`; `wachiman init` (one optional `gh api user`); `wachiman reset-confidence`; the accuracy script `src/precision.ts` and the developer script `scripts/questions-firing.ts` | Reads of pull request data (diff, metadata, threads, reviews, check runs). In Actions, posts the review, comments and thread replies | `src/engine.ts` (`defaultGh`, `runGh`), `src/pr-state-wait.ts`, `src/pr-template/gh.ts`, `src/init/github-login.ts`, `src/precision.ts`, `scripts/questions-firing.ts`, `templates/caller-workflow.yml` (one `gh api` read of the pull request's head repository) |
+| GitHub, through the `gh` CLI | Actions jobs (the job's own token); `wachiman pr-state` and `--wait`; `wachiman pr-template check --pr` and `risk`; `wachiman init` (one optional `gh api user`); `wachiman reset-confidence`; the accuracy script `src/precision.ts` and the developer script `scripts/questions-firing.ts` | Reads of pull request data (diff, metadata, threads, reviews, check runs). In Actions, posts the review, comments and thread replies, and edits its own posts in place: an earlier $0 "not reviewed" notice, replaced in place (`PUT`), the size-gate comment (`PATCH`), and the PR Confidence section of the description when that opt-in is on | `src/engine.ts` (`defaultGh`, `runGh`), `src/pr-state-wait.ts`, `src/pr-template/gh.ts`, `src/init/github-login.ts`, `src/precision.ts`, `scripts/questions-firing.ts`, `templates/caller-workflow.yml` (one `gh api` read of the pull request's head repository) |
 | Your git remote `origin`, through `git` and `gh` | Only `wachiman memory propose` (without `--personal`), and `wachiman memory remember`, which the opt-in `wachiman-memory.yml` workflow runs when the operator comments `/wachiman remember <id>` (it uses the same write path and also replies in the thread through `gh`) | `git ls-remote` and `git fetch` to learn whether the team has memory; `git push origin HEAD:refs/heads/wachiman/memory` with one commit holding the memory entry, and a draft pull request. Your own git credentials | `src/memory/propose.ts`, `src/memory/remember.ts` |
 | The spend ledger at your `ledger_url` | Only in GitHub Actions, only when the workflow input `ledger_url` is set, and only through a workflow that grants `id-token: write`: `.github/workflows/review-platform.yml` or its generated copy `.github/workflows/wachiman-platform.yml`. On a laptop the engine skips it and says so | `POST /v1/reserve`, `/v1/settle`, `/v1/record`: amounts, trigger, PR number, per-call token and cost rows, and the job's OIDC token as bearer. Details in the next section | `src/ledger.ts` (`defaultCurl`, `reserve`, `settle`, `record`), `src/engine.ts` (`spendReserve`, `spendSettle`), `src/config.ts` |
 | GitHub's OIDC token service (`ACTIONS_ID_TOKEN_REQUEST_URL`) | Same conditions as the row above, before each ledger call | The job's request token, with the ledger URL as the audience | `src/ledger.ts` (`requestIdToken`) |

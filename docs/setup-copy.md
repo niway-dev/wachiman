@@ -17,12 +17,12 @@ What changes when you migrate:
 
 - **Who supplies the engine.** In a copy, the engine lives in your repository, so on a
   `pull_request` the engine that runs with your key is the pull request's own copy. In the
-  reusable workflow the engine is checked out from the release you pin, next to the pull request
+  reusable workflow the engine is checked out from the ref you name (`@v1` or an exact release), next to the pull request
   head and never from it. This is a better separation, not a sandbox: the trust assumption is the
   same in both setups. Everyone who can push a branch must be someone you trust with the key,
   because they can edit the workflow file that holds it ([SECURITY.md](../SECURITY.md)).
-- **Who decides when it updates.** You do, by changing one pin line in the caller
-  ([install.md](install.md#how-updates-arrive)), instead of copying files.
+- **Who decides when it updates.** You do, by changing one ref line in the caller
+  ([install.md](install.md#how-updates-arrive)), instead of copying files. On `@v1` each stable 1.x release arrives by itself.
 - **What you can configure.** The reusable workflow takes the inputs listed in
   [configuration.md](configuration.md). Some settings of a copy have no input there (see below).
 
@@ -216,6 +216,7 @@ covers):
 | `WACHIMAN_BATCH_LINES` | `1000` | Changed lines per batch |
 | `WACHIMAN_BATCH_BUDGET_USD` | `0.75` | Limit for one batch call; retries count against the total |
 | `WACHIMAN_BUDGET_USD` | `3` | Total for all batches (and retries) of one review |
+| `WACHIMAN_AUTO_BUDGET_USD` | `6` | The most all automatic runs on one pull request spend together; the same default as the reusable workflow's `auto_budget_usd` (`/wachiman review` is not limited by it) |
 | `WACHIMAN_ANSWER_BUDGET_USD` | `1` | Limit for one question |
 | `WACHIMAN_APPROVE_MAX_USD` | `20` | The most the operator may approve for one head with `/wachiman review --budget N --head <sha>` |
 | `WACHIMAN_OPERATOR` | (edit) | The login allowed to command the tool |

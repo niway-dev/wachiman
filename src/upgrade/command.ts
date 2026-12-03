@@ -6,8 +6,9 @@
  * pnpm, yarn, volta, a clone or a `wachiman-dev` build are refused, never guessed. Step 2 rewrites the pins in
  * `.github/workflows/*.yml` to that release and prints the git commands to commit them; it never
  * commits. Both the package manager and the registry lookup are injected, so no test touches
- * either. The pin is exact on purpose: a floating tag would run a new release in CI without a
- * reviewed change.
+ * either. An exact pin is moved to the release. A caller on the major tag (`@v1`, the default of
+ * ADR 0001) already follows every release of its major version, so it is reported as following and
+ * left alone.
  */
 import { spawnSync } from "node:child_process";
 import { readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
@@ -15,7 +16,7 @@ import { UsageError } from "../config";
 import { spawnGit, type GitRunner } from "../evidence";
 import { parseFlags } from "../flags";
 import { detectInstall, type InstallKind } from "../install-kind";
-import { compareVersions, parseTag, rewritePins, scanWorkflows, type PinFs, type PinOutcome, type SemVer } from "./pin";
+import { compareVersions, parseMajor, parseTag, rewritePins, scanWorkflows, type PinFs, type PinOutcome, type SemVer } from "./pin";
 
 export interface UpgradeOptions {
   repoDir: string;
@@ -349,6 +350,7 @@ function repoStep(opts: UpgradeOptions, target: string, io: Io, deps: UpgradeDep
   }
   const changed: string[] = [];
   const left: string[] = [];
+  const following: string[] = [];
   const failed: string[] = [];
   let crossedMajor: string | undefined;
   const targetMajor = parseTag(target)?.[0];
@@ -365,8 +367,11 @@ function repoStep(opts: UpgradeOptions, target: string, io: Io, deps: UpgradeDep
         }
       }
       for (const o of result.outcomes) {
+        const line = o.kind === "major" ? majorLine(file, o.from, target) : undefined;
         const why = leftReason(o, target);
-        if (why !== undefined) left.push(`  ${file}: ${why}`);
+        const list = line?.followed ? following : left;
+        if (line && !list.includes(line.text)) list.push(line.text);
+        else if (!line && why !== undefined) left.push(`  ${file}: ${why}`);
       }
     } catch (error) {
       failed.push(`  ${file}: ${error instanceof Error ? error.message : String(error)}`);
@@ -378,6 +383,7 @@ function repoStep(opts: UpgradeOptions, target: string, io: Io, deps: UpgradeDep
   } else {
     io.stdout(`No pin needed a change (target ${target}).\n`);
   }
+  if (following.length > 0) io.stdout(`${following.join("\n")}\n`);
   if (left.length > 0) io.stdout(`Left as it was:\n${left.join("\n")}\n`);
   if (changed.length > 0) {
     io.stdout(
@@ -386,6 +392,14 @@ function repoStep(opts: UpgradeOptions, target: string, io: Io, deps: UpgradeDep
   }
   if (failed.length > 0) io.stderr(`wachiman: could not rewrite, so these were not changed:\n${failed.join("\n")}`);
   return warnUnreadable() || (failed.length > 0 ? 1 : 0);
+}
+
+function majorLine(file: string, ref: string, target: string): { text: string; followed: boolean } {
+  const major = parseMajor(ref)!;
+  const newer = parseTag(target)?.[0] ?? 0;
+  return major < newer
+    ? { text: `  ${file}: follows ${ref}; ${target} is a new major version, edit the line by hand to move to it`, followed: false }
+    : { text: `${file} follows ${ref}, which already receives every stable ${major}.x release; nothing to pin.`, followed: true };
 }
 
 function leftReason(o: PinOutcome, target: string): string | undefined {

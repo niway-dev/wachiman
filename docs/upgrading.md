@@ -3,11 +3,18 @@
 This page is for repositories that call the reusable workflow. If you copied the files into your
 repository instead, the copy never updates by itself: see [setup-copy.md](setup-copy.md).
 
-`wachiman upgrade` ([cli.md](cli.md#upgrade)) updates the CLI on your machine and moves the pin in your
-caller file to that release. It never commits, and it leaves a pin that is a commit SHA, a branch, a
-floating tag or a pre-release for you to change by hand. There is no uninstall command. The version
-that runs with your key in Actions is whatever your caller file names, so the pin is what decides it.
-`wachiman doctor` has a `workflow-pin` row that warns when a pin is older than the installed CLI.
+A caller that follows the floating major tag, `@v1` (the default), needs no upgrade: each stable 1.x
+release reaches it by itself, and a breaking change ships as v2, which you adopt by editing the line.
+The rest of this page is for a caller that holds one version, with an exact tag or a commit SHA.
+
+`wachiman upgrade` ([cli.md](cli.md#upgrade)) updates the CLI on your machine and moves an exact pin in
+your caller file to that release. It never commits. It reports a caller on `@v1` as following and leaves
+it alone while v1 is the major it installs; on an older major it says to edit the line by hand. It
+leaves a pin that is a commit SHA, a branch or a pre-release for you to change by hand.
+There is no uninstall command. The version that runs with your key in Actions is whatever your caller
+file names. `wachiman doctor` has a `workflow-pin` row that warns when an exact pin is older than the
+installed CLI. It treats `@v1` as current while the installed CLI is v1.x, and warns when the installed
+major is newer.
 
 ```sh
 wachiman upgrade --check        # compare the installed and the latest version, change nothing
@@ -23,41 +30,38 @@ the pin.
 
 One line in your caller file, usually `.github/workflows/wachiman-review.yml`:
 
-<!-- x-release-please-start-version -->
 ```yaml
 jobs:
   review:
-    uses: niway-dev/wachiman/.github/workflows/review.yml@v1.22.2
+    uses: niway-dev/wachiman/.github/workflows/review.yml@v1
 ```
-<!-- x-release-please-end -->
 
 The part after `@` is the ref. The reusable workflow checks the engine out at the same commit as
 the workflow file itself (`job.workflow_sha`), so the workflow and the engine always match. Each run
 writes `Engine niway-dev/wachiman@<sha>, run from engine/ ...` into its job summary. To see which
-tag that is, compare the SHA with the tag's commit:
+tag that is, compare the SHA with the tag's commit (`v1` for the floating tag, or an exact tag such as
+`v1.22.2`):
 
-<!-- x-release-please-start-version -->
 ```sh
-git ls-remote https://github.com/niway-dev/wachiman 'refs/tags/v1.22.2'
+git ls-remote https://github.com/niway-dev/wachiman 'refs/tags/v1'
 ```
-<!-- x-release-please-end -->
 
-The template in this repository names the release it was last cut with, so to be sure take the tag from
-the [Releases page](https://github.com/niway-dev/wachiman/releases), not from the template.
+The [Releases page](https://github.com/niway-dev/wachiman/releases) lists each release and its tag.
 
 ## What each kind of ref gives you
 
 | Ref | What it is | Consequence |
 | --- | --- | --- |
-| Exact tag, `@v1.22.2` | A release tag. The project's recommendation ([install.md](install.md)). | Readable in your file. It changes only when you edit the file. See the limits below. | <!-- x-release-please-version -->
+| Floating major tag, `@v1` | A tag the maintainer moves to each stable 1.x release. The default and the recommendation ([install.md](install.md)). | Each release, security fixes included, reaches you without a pull request. A release runs with your key before you have read it, and whoever can move the tag changes what runs. A breaking change ships as v2 and needs an edit. |
+| Exact tag, `@v1.22.2` | A release tag. The opt-in to hold one version. | Readable in your file. It changes only when you edit the file. See the limits below. | <!-- x-release-please-version -->
 | Full commit SHA, `@<40 characters>` | A commit. GitHub accepts it. | Does not depend on any tag rule. Unreadable by itself, so keep the version in a trailing comment, such as `# v1.22.2`. | <!-- x-release-please-version -->
-| Floating tag, `@v1` | A tag the maintainer moves to each compatible release. | Not recommended. A release reaches your repository, and runs with your key, before you have read it. |
 
 ### What an exact tag guarantees, and what it does not
 
 This repository protects `v*` tags with a ruleset that forbids moving or deleting them, with one
 exception: a repository admin can bypass it, and the release process itself uses that bypass to move
-the floating `v1` tag ([releasing.md](releasing.md)). So:
+the floating `v1` tag ([releasing.md](releasing.md)). So `@v1` follows whatever the maintainers move it to.
+For an exact pin:
 
 - An exact tag stays where it is only while the ruleset holds and no admin uses the bypass. You
   cannot enforce that from your repository. A commit SHA does not rely on it, which makes it the
@@ -76,7 +80,10 @@ the floating `v1` tag ([releasing.md](releasing.md)). So:
 - Anyone who can push a branch to your repository can edit the `uses:` line in it
   ([SECURITY.md](../SECURITY.md)).
 
-## Moving to a new release
+## Moving a held version to a new release
+
+This section is for a caller that holds an exact tag or a SHA. A caller on `@v1` skips it: read the
+release notes after the tag moves, and use steps 2 and 4 when you want to see what changed.
 
 1. **Read what changed.** Read the release on the Releases page and [CHANGELOG.md](../CHANGELOG.md).
    The changelog lists `feat`, `fix`, `perf`, `revert`, `refactor` and `security` commits. It hides
@@ -144,7 +151,7 @@ new `src/` and add the `threads` job from `templates/caller-workflow.yml`.
 
 ### Estimates above the run budget are skipped (room gate)
 
-Applies to the first release after this page's current pin. A review whose estimate is above the room the
+Applies from v1.22.0. A review whose estimate is above the room the
 run has (`budget_usd` less the reserves, the ceiling left and the ledger grant, see
 [costs.md](costs.md#the-room-gate)) is no longer reviewed in part. It is skipped with one priced comment,
 and nothing is spent. With the defaults, an estimate between $3 and $6 used to get a partial review and
@@ -157,8 +164,10 @@ is now skipped until you approve a budget.
 
 ## Dependabot for the caller file
 
-Dependabot is optional, and it is off until you add a configuration file. Releases do not arrive in
-your repository on their own. With the file below, Dependabot opens a pull request when a newer ref
+Dependabot is optional, and it is off until you add a configuration file. It matters for callers
+pinned to an exact tag or a SHA, because those releases do not arrive on their own. A `@v1` caller
+already receives every stable 1.x release; for it, Dependabot only opens a pull request when a new
+major such as v2 exists. With the file below, Dependabot opens a pull request when a newer ref
 exists:
 
 ```yaml
@@ -192,24 +201,28 @@ the change merges.
 
 The release that adds `CLAUDE_CODE_OAUTH_TOKEN` changes nothing for a caller that passes only
 `ANTHROPIC_API_KEY`: the key stays optional-in-the-workflow, required-by-the-engine, and the run
-behaves as before. To move a repository to a subscription, pin that release (or a later one), then:
+behaves as before. To move a repository to a subscription, make sure its caller runs that release or a
+later one (a caller on `@v1` already does; an exact pin must move up), then:
 
 1. Run `claude setup-token` signed in to the account whose plan should pay.
 2. Run `gh secret set CLAUDE_CODE_OAUTH_TOKEN --repo OWNER/REPO` and paste the token at the prompt.
-3. In the caller, replace the `ANTHROPIC_API_KEY:` line under `secrets:` with
-   `CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}`.
+3. A caller made by `wachiman init` from this release on already passes both secrets, so there is
+   nothing to edit. A caller written before that passes only the key: add
+   `CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}` under `secrets:`.
 
-With both lines in the caller, the token wins and the key never reaches the agent; with neither, the
-run fails before any call. To go back, restore the key line. Details, costs and the limits of the
+With both lines in the caller, the token wins and the key never reaches the agent; with neither
+secret created, the run fails before any call. To go back, delete the token secret
+(`gh secret delete CLAUDE_CODE_OAUTH_TOKEN --repo OWNER/REPO`). Details, costs and the limits of the
 route: [install.md](install.md#review-on-a-claude-subscription) and
 [costs.md](costs.md#when-the-review-runs-on-a-claude-subscription). Delete the old key in the
 Anthropic Console if you no longer need it ([uninstall.md](uninstall.md)).
 
 ## Rolling back
 
-Edit one thing: the ref in the `uses:` line of your caller file, back to the previous release (an
-exact tag or a SHA). Merge it as you would any change. The previous release is still exactly what it
-was, unless the tag was moved (see above), so you do not wait for the maintainer.
+Edit one thing: the ref in the `uses:` line of your caller file, to the previous release (an exact
+tag or a SHA; from `@v1` this is how you hold a version until a fix release reaches `v1`). Merge it
+as you would any change. The previous release is still exactly what it was, unless the tag was moved
+(see above), so you do not wait for the maintainer.
 
 Check these as well:
 
@@ -219,8 +232,9 @@ Check these as well:
 - **Inputs you overrode.** An explicit `claude_code_version`, `claude_code_sha256` or `bun_version`
   stays in force at any tag, so rolling the tag back does not roll those back.
 - **When it takes effect.** Comment-triggered runs use the file on your default branch, so they
-  follow the change as soon as it merges. The automatic review fires only on `opened` and
-  `ready_for_review`, so an open pull request picks up the change at its next such event.
+  follow the change as soon as it merges. The automatic review fires on `opened`,
+  `ready_for_review` and `synchronize` (a caller that still lists only the first two reviews only on
+  those), so an open pull request picks up the change at its next such event, a push included.
 - **What stays.** Reviews and comments already posted stay on their pull requests. How a release
   older than v1.2.1 reads reviews that a newer one wrote was not tested for this page, so do not
   roll back past v1.2.1 without checking one pull request.

@@ -1,9 +1,10 @@
 # Releasing
 
 For the maintainer. A consumer's caller file names a tag of this repository's reusable workflow
-(`review.yml@v1.3.0`), and that workflow runs with the consumer's API key. So a tag is a trust
-decision: whoever controls it controls code that runs with the key. Exact tags are meant never to
-move, and a repository ruleset enforces that for everyone except repository admins (see
+(`review.yml@v1` by default, or an exact tag such as `review.yml@v1.3.0`), and that workflow runs
+with the consumer's API key. So a tag is a trust decision: whoever controls it controls code that
+runs with the key. Exact tags are meant never to move, and a repository ruleset enforces that for
+everyone except repository admins. The floating `v1` tag is moved on purpose by each release (see
 [Tag protection](#tag-protection-and-its-limits)).
 
 Releases are automated with [release-please](https://github.com/googleapis/release-please). Your
@@ -34,6 +35,8 @@ What this means:
   that kind of token, because they move the floating `v1` tag. So the guarantee is "protected
   from everyone except the maintainers", not "immutable". A consumer who needs more than that
   pins a commit SHA (below).
+- The floating `v1` tag is outside that guarantee by design: it is the default that consumers
+  follow, and it moves to each stable 1.x release (ADR 0001, amendment of 2026-12-02).
 - The ruleset has no rule restricting creation, so it does not stop someone with write access
   from creating a new `v*` tag that does not exist yet.
 - Nothing here is a separate GitHub "immutable releases" setting; this page does not claim one.
@@ -52,8 +55,9 @@ Tracking issue for the floating tag: [#8](https://github.com/niway-dev/wachiman/
 3. You review the notes and merge that pull request.
 4. On the merge, release-please creates the exact tag `vX.Y.Z` and a GitHub Release with the same
    notes.
-5. The last workflow step moves the floating major tag (`v1`) to the release commit, for callers
-   that still use it. Recommended installs pin the exact tag and are not affected.
+5. The last workflow step moves the floating major tag (`v1`) to the release commit. Callers that
+   follow `@v1`, the default, receive the release at once. Callers that pin an exact tag or a SHA are
+   not affected.
 
 6. In the same workflow run, four `verify-tests` jobs run the tagged commit's tests in parallel
    shards, as CI does; after all four pass, the `verify` job checks out the tagged commit, packs
@@ -61,17 +65,19 @@ Tracking issue for the floating tag: [#8](https://github.com/niway-dev/wachiman/
    tarball to npm (next section).
 
 Configuration: `release-please-config.json` and `.release-please-manifest.json`. Besides
-`package.json`, the manifest and `CHANGELOG.md`, release-please edits `DEFAULT_WORKFLOW_REF` in
-`src/init/options.ts` (an `extra-files` generic entry, marked `// x-release-please-version`) at the
-release commit. That never makes an unreleased version a tag: the tag `vX.Y.Z` is created by the
-same merge that lands the bump. The pins a user copies are marked for the same updater, so they move
-in the release pull request too: in `docs/install.md`, `docs/upgrading.md`, `docs/cli.md` and
-`templates/wachiman-review-caller.yml`, a block between `<!-- x-release-please-start-version -->`
+`package.json`, the manifest and `CHANGELOG.md`, release-please edits the exact example pins in
+`docs/install.md`, `docs/upgrading.md` and `docs/cli.md` (an `extra-files` generic entry each), so
+they move in the release pull request too: a block between `<!-- x-release-please-start-version -->`
 and `<!-- x-release-please-end -->` on lines of their own, or a line that ends with
-`<!-- x-release-please-version -->` (Markdown) or `# x-release-please-version` (YAML). Put the
-start and end markers on their own lines: the updater ignores an end marker on the line of the
-start. `test/version-pins.test.ts` fails on a pin that is neither marked nor allowlisted with a
-reason. Every other place that names a version is updated by hand.
+`<!-- x-release-please-version -->` (Markdown). Put the start and end markers on their own lines:
+the updater ignores an end marker on the line of the start. `test/version-pins.test.ts` fails on an
+exact pin that is neither marked nor allowlisted with a reason. Every other place that names a
+version is updated by hand.
+
+`DEFAULT_WORKFLOW_REF` in `src/init/options.ts` (what `wachiman init` writes) and the `uses:` line of
+`templates/wachiman-review-caller.yml` are the major tag, `v1`. They are not rewritten by
+release-please. Cutting a new major version means changing both by hand; a test fails when
+`DEFAULT_WORKFLOW_REF` is not the major of `package.json`.
 
 ## Publishing to npm
 
@@ -149,8 +155,8 @@ git tag -f v1 <release-sha>
 git push -f origin v1
 ```
 
-It skips pre-releases (a tag containing `-`). Only callers on the floating `@v1` get the new
-release at once; recommended installs pin `@v1.x.y` and the exact tag is not touched by this step.
+It skips pre-releases (a tag containing `-`). Callers on the floating `@v1`, the default, get the new
+release at once; callers that pin `@v1.x.y` or a SHA are not touched by this step.
 If neither secret is set, or the push fails, the step does not fail the run: it prints a warning
 and the two commands above in the run summary. Run them as a repository admin. This is the only
 manual tag instruction.
@@ -198,13 +204,15 @@ on them.
 
 ## Pinning: what each reference gives a consumer
 
-- `@v1.2.3` is the recommended pin: protected by the `v*` ruleset (with the admin bypass above),
-  readable in the caller, and updated through a Dependabot pull request that the consumer reads
-  first when the consumer has Dependabot enabled for GitHub Actions. A consumer undoes a bad
+- `@v1` is the default and the recommendation. It follows every stable 1.x release without the
+  consumer's consent, so a fix reaches consumers without a pull request per release. The cost is
+  that a release runs with the consumer's key before the consumer has read it, and whoever can move
+  `v1` changes what runs. A breaking change ships as `v2` and needs an edit (ADR 0001, amendment of
+  2026-12-02).
+- `@v1.2.3` is the opt-in to hold one version: protected by the `v*` ruleset (with the admin bypass
+  above), readable in the caller, and updated through a Dependabot pull request that the consumer
+  reads first when the consumer has Dependabot enabled for GitHub Actions. A consumer undoes a bad
   release by editing the tag back, without waiting for the maintainer.
-- `@v1` follows every compatible release without the consumer's consent. It is kept for callers
-  that installed it and is not offered in the docs or the template (ADR 0001, amendment of
-  2026-10-26).
 - `@<40-character-sha>` is accepted by GitHub. It does not depend on any tag, so it holds even if
   a tag is moved or deleted, which the admin bypass makes possible. The cost is readability in the
   caller and the need to update it deliberately; this repository does the same for third-party
@@ -214,8 +222,8 @@ on them.
 
 1. Branch from `main`, fix, and open a pull request titled `fix: ...`.
 2. Merge it. The release pull request updates itself to the next patch version.
-3. Merge the release pull request. Dependabot offers the fix to each consumer that has it enabled;
-   `v1` moves to it for the callers that still use the floating tag.
+3. Merge the release pull request. `v1` moves to the fix for every caller that follows it. Dependabot
+   offers the fix to each consumer that holds an exact tag and has it enabled.
 
 If `main` has unreleased work that must not ship yet, hold the release PR unmerged only if the
 other changes are already acceptable to ship, because it contains everything on `main`. There is
@@ -237,10 +245,10 @@ no maintenance branch: if one is ever needed, add a second release-please config
    (`claude_code_sha256`), re-run the opt-in isolation harness against that binary
    (`test/provider-isolation.test.ts`, described in
    [the Claude Code provider](providers/claude-code.md)) and keep the version and hash together.
-7. Check that CI is green on the release pull request, and that its diff moves `DEFAULT_WORKFLOW_REF`
-   in `src/init/options.ts` to the version being released.
+7. Check that CI is green on the release pull request. Before merging a release that starts a new
+   major version, change `DEFAULT_WORKFLOW_REF` and the template's `uses:` line to it.
 
 ## Consumer upgrades
 
 What a consumer does with a new release is in [upgrading](upgrading.md); undoing one is editing
-the pin back to the previous exact tag.
+the pin to the previous exact tag (from `@v1`, that holds the version until a fix reaches `v1`).

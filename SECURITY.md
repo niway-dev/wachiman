@@ -76,15 +76,18 @@ sentence says otherwise. If an assumption does not hold for your repository, do 
 - **Only trusted people can start a run on demand.** Only the operator's `/wachiman` comment (or its `@claude` alias) starts
   an on-demand run, and only replies from `OWNER`, `MEMBER` or `COLLABORATOR` reach the agent.
 
-- **Supply chain, and the maintainer.** The ref a consumer pins decides which code runs with
-  their key. Exact release tags (`v1.3.0`) are recommended, and a tag ruleset on `v*` is meant to
-  stop them being moved or deleted. That ruleset is a GitHub setting that nothing in this
-  repository's files proves, and [docs/releasing.md](docs/releasing.md) records that a repository
-  admin can bypass it (the release process uses that bypass to move the floating `v1` tag). So a
-  maintainer with admin rights keeps the ability to move an exact tag, and a consumer who pins one
-  trusts this project's maintainer not to. A full commit SHA cannot be moved this way; it is the
-  stronger pin, at the cost of a less readable caller file. The floating `v1` tag moves on every
-  compatible release and is not recommended. Consumers can receive new releases as Dependabot pull
+- **Supply chain, and the maintainer.** The ref a consumer names decides which code runs with
+  their key. The default is the floating major tag `@v1`: each stable 1.x release, security fixes
+  included, runs with the consumer's key before the consumer has read it, and one account with
+  repository admin rights (or one leaked release token) can move `v1` and change what every `@v1`
+  consumer runs ([#8](https://github.com/niway-dev/wachiman/issues/8)). To hold one version, pin an
+  exact release tag (`v1.3.0`). A tag ruleset on `v*` is meant to stop exact tags being moved or
+  deleted. That ruleset is a GitHub setting that nothing in this repository's files proves, and
+  [docs/releasing.md](docs/releasing.md) records that a repository admin can bypass it (the release
+  process uses that bypass to move `v1`). So a maintainer with admin rights keeps the ability to move
+  an exact tag, and a consumer who pins one trusts this project's maintainer not to. A full commit
+  SHA cannot be moved this way; it is the stronger pin, at the cost of a less readable caller file.
+  Consumers can receive new releases as Dependabot pull
   requests, but only if they enable Dependabot for GitHub Actions in their own repository (see
   [docs/install.md](docs/install.md)). Third-party actions in this repository's workflows are
   pinned by full commit SHA and updated by Dependabot. The Claude Code binary is downloaded at a

@@ -2,11 +2,13 @@
 
 You are a coding agent. A person asked you to install, configure, diagnose, upgrade or uninstall Wachiman in a repository. This page tells you how to do that from chat, with explicit commands and no terminal prompt the person cannot see.
 
+**To install, follow [agent-install.md](agent-install.md).** It is the one install procedure for agents, with its gates and the questions to ask. This page is the command reference: what each flag does, how to read `init --json`, and how to configure, diagnose, upgrade and uninstall.
+
 ## Rules
 
 - **Ask in chat for every choice you cannot detect.** Do not guess an operator, a mode or an account.
 - **Make every command non-interactive.** Give every answer as a flag. Use `--json` where the command has it. Use `--yes` only to skip Wachiman's own confirmations.
-- **Never ask for or paste credentials in chat.** The person signs in to Claude in the official flow (`claude auth login`, or the sign-in a profile command opens). The person adds the `ANTHROPIC_API_KEY` repository secret in GitHub. You never see either value.
+- **Never ask for or paste credentials in chat.** The person signs in to Claude in the official flow (`claude auth login`, or the sign-in a profile command opens). The person adds one repository secret in GitHub, `ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN`. You never see either value.
 - **`--yes` or "install it" is not permission to commit, push or open a pull request.** Show the changes and ask before each of the three. Never merge, and never enable auto-merge.
 - **Use only flags you saw in `wachiman <command> --help` for the installed version.** An unknown flag is a usage error (exit 2). Do not guess a replacement; read the help again.
 
@@ -28,7 +30,7 @@ If `wachiman` is not found, ask the person before installing it globally. It nee
 npm i -g wachiman      # or: bun add -g wachiman
 ```
 
-Then run `wachiman --version` again. For the prerequisites of the GitHub side (secret, permissions, trust), read [install.md](install.md#before-you-start) and tell the person what applies.
+Then run `wachiman --version` again. For the prerequisites of the GitHub side (the `gh` CLI, a secret, permissions, trust), read [agent-install.md](agent-install.md#what-you-need) and [install.md](install.md#before-you-start), and tell the person what applies.
 
 ## From each question to a flag
 
@@ -36,12 +38,13 @@ Detect the answer first (the repository, `git remote`, `gh api user --jq .login`
 
 | Question | Detect first | Flag or command | Default | Effect |
 | --- | --- | --- | --- | --- |
-| Kind of repository | Workspaces file, several packages | `--project-kind monorepo\|single` | None without a terminal: the file is left alone | Writes `kind:` in `.wachiman.yml`. Metadata only: it never picks an account. "Distributed" has no flag and is not available |
-| Where reviews run | Ask | `--mode github\|local\|both` | Required without a terminal | `local` writes no workflow and uses the person's Claude subscription. `github` writes the Actions workflow; runs are billed to an Anthropic API key held in the repository secret. `both` does both |
-| Operator (GitHub login) | `gh api user --jq .login`, then confirm | `--operator <login>` | Required for `github` and `both` | Written into the workflow. Only this person's `/wachiman` comments start a paid run |
-| Release to pin | Nothing | `--version <vX.Y.Z or 40-character SHA>` | The release bundled in this CLI | Written after `review.yml@` in the workflow. Do not ask unless the person wants another |
+| Kind of repository (optional, not part of the install procedure) | Workspaces file, several packages | `--project-kind monorepo\|single` | None without a terminal: the file is left alone | Writes `kind:` in `.wachiman.yml`. Metadata only: it never picks an account. Ask for it only if the person wants the file. "Distributed" has no flag and is not available |
+| Where reviews run | Ask | `--mode github\|local\|both` | Required without a terminal | `local` writes no workflow and uses the person's Claude subscription. `github` writes the Actions workflow; runs are billed to an Anthropic API key or a Claude subscription token held in a repository secret. `both` does both |
+| Operator (GitHub login) | `gh api user --jq .login`; state it in the plan, no separate confirmation | `--operator <login>` | Required for `github` and `both` | Written into the workflow. Only this person's `/wachiman` comments start a paid run |
+| Workflow ref | Nothing | `--version <vX.Y.Z or 40-character SHA>` | The floating major tag `v1` | Written after `review.yml@` in the workflow. Do not ask unless the person wants to hold one version |
 | Workflow path | Nothing | `--path <file>` | `.github/workflows/wachiman-review.yml` | A `.yml` or `.yaml` file directly in `.github/workflows/`. Do not ask unless needed |
-| PR description template | Does `.github/pull_request_template.md` exist? | `--pr-template` or `--no-pr-template` | None without a terminal | Installs the template (files only). An existing template is adopted and replaced, with a backup. A dry run installs nothing |
+| PR description template (optional) | Does `.github/pull_request_template.md` exist? | `--pr-template` or `--no-pr-template` | None without a terminal; a terminal asks, default yes | Installs the template (files only). An existing template is adopted and replaced, with a backup. A dry run installs nothing |
+| Agent pointer in `AGENTS.md` or `CLAUDE.md` (optional) | The person's wish | `--no-agent-pointer` to skip it | Written in every mode, with no question when there is no terminal | Two lines between `<!-- wachiman:begin -->` and `<!-- wachiman:end -->`. They name the `wachiman-loop` skill, so run `wachiman skills install` when you write the pointer |
 | Replace an existing workflow or `kind:` | Does the file exist? | `--force` | Off: a differing file is exit 2 | Replaces after the person agreed. The workflow is first copied to `<file>.bak-<timestamp>` |
 | Which Claude account (local, both) | `project show --json`, `profile list --json` | `wachiman setup --profile <name> --yes --json` | Required without a terminal; the profile must already exist | Binds this repository to that account in the Wachiman home (`~/.wachiman/config.json`), never in the repository |
 | Use my current Claude session | Person says so | `--profile default` | None | Binds to the person's own `claude` |
@@ -53,28 +56,25 @@ Choices with no flag:
 
 - **Distributed repository:** not available. Offer `monorepo` or `single`.
 - **Signing in to a new account:** the person does it. You cannot pass it as a flag, and you must not read the outcome from the person's credentials.
-- **The `ANTHROPIC_API_KEY` secret:** the person adds it in GitHub (Settings, Secrets and variables, Actions). Wachiman never creates it.
+- **The credential secret:** the person adds it, in their own terminal or in GitHub (Settings, Secrets and variables, Actions). Wachiman never creates it. The generated workflow passes both names, so one is enough and no file is edited:
+
+  ```sh
+  # An Anthropic API key (billed per token):
+  gh secret set ANTHROPIC_API_KEY --repo OWNER/REPO
+  # Or a Claude subscription token: run `claude setup-token` first, signed in to the account whose plan should pay.
+  gh secret set CLAUDE_CODE_OAUTH_TOKEN --repo OWNER/REPO
+  ```
+
+  `gh` prompts for the value, so it never reaches the shell history. If both secrets exist, the token is used.
 - **`model` and `effort` in `.wachiman.yml`:** `init` does not ask. Edit the file only if the person asks, see [configuration.md](configuration.md#the-settings-file-wachimanyml).
 
-## Install recipe
+## Install
 
-1. **Preview.** Nothing is written, in any mode:
+The steps, the gates and the questions are in [agent-install.md](agent-install.md). Do not follow another recipe. In short: it previews with `init --dry-run --json`, asks once for the plan, runs `init` without `--dry-run`, and binds a Claude account with `wachiman setup --profile <name> --yes --json` for `local` and `both`, which `init` never does without a terminal. Check with `wachiman doctor --json`.
 
-   ```sh
-   wachiman init --mode <github|local|both> [--operator <login>] --project-kind <monorepo|single> --pr-template --dry-run --json
-   ```
+## Read the init result
 
-2. **Show the plan** to the person: each file and its action, and for `both` or `local` the account you will bind. Get a yes.
-3. **Run it** without `--dry-run`, keeping `--json` and the same flags. Add `--force` only if a file differs and the person agreed to replace it.
-4. **Bind the account** for `local` and `both`. `init` never does this without a terminal, so it lists the command as pending:
-
-   ```sh
-   wachiman setup --profile <name> --yes --json
-   ```
-
-5. **Check:** `wachiman doctor --json`.
-
-Read the `wachiman.init/1` document it prints (the shape below is illustrative, not observed output):
+Read the `wachiman.init/1` document that `init --json` prints (the shape below is illustrative, not observed output):
 
 ```json
 {
@@ -82,7 +82,7 @@ Read the `wachiman.init/1` document it prints (the shape below is illustrative, 
   "files": [ { "path": ".github/workflows/wachiman-review.yml", "action": "created" } ],
   "telemetry": "pending",
   "local":  { "status": "pending", "pending": ["wachiman setup --profile <name> --yes ..."] },
-  "github": { "status": "pending", "pending": ["Add the repository secret ANTHROPIC_API_KEY", "..."] }
+  "github": { "status": "pending", "pending": ["add the ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN secret", "commit and open a PR"] }
 }
 ```
 
@@ -111,7 +111,7 @@ wachiman setup --profile <name> --yes --json   # change this repository's accoun
 wachiman project unbind --yes                  # remove the binding
 ```
 
-Changing the pinned release, the operator, or the review focus means editing the caller workflow or `.github/wachiman.md`; show the diff first. Settings are in [configuration.md](configuration.md); `.wachiman.yml` holds `kind`, `model` and `effort` only.
+Changing the workflow ref, the operator, or the review focus means editing the caller workflow or `.github/wachiman.md`; show the diff first. Settings are in [configuration.md](configuration.md); `.wachiman.yml` holds `kind`, `model` and `effort` only.
 
 ## Diagnose and repair
 
