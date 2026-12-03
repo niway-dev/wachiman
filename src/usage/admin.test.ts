@@ -342,10 +342,13 @@ describe("an import that starts while forget is deleting run files", () => {
     expect(query(dir, "select count(*) as n from runs")).toEqual([{ n: 0 }]);
   });
 
-  test("is allowed again once forget finished", () => {
+  test("is allowed again once forget finished, and the marker row is gone", () => {
     const dir = seeded();
     forgetUsage({ WACHIMAN_HOME: dir }, "shop-12345678");
     finishForget({ WACHIMAN_HOME: dir }, "shop-12345678");
+    const db = new Database(join(dir, "usage.sqlite"), { readonly: true });
+    expect(db.query("select count(*) as n from meta where key = 'forget_in_progress'").get()).toEqual({ n: 0 });
+    db.close();
     expect(importHistory({ WACHIMAN_HOME: dir }, { warn: () => {}, now: NOW })).toMatchObject({ imported: 1 });
   });
 
