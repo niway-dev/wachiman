@@ -50,6 +50,16 @@ fi
 tarball="$(cd "$(dirname "$tarball")" && pwd -P)/$(basename "$tarball")"
 ok "tarball $(basename "$tarball") sha256 $(node -e 'const c=require("crypto"),f=require("fs");console.log(c.createHash("sha256").update(f.readFileSync(process.argv[1])).digest("hex"))' "$tarball")"
 
+for packed in src/usage/generated/store.generated.js src/usage/generated/reylo.LICENSE; do
+  tar -tzf "$tarball" "package/$packed" >/dev/null 2>&1 || fail "the tarball does not contain $packed"
+done
+hash_stdin() { node -e 'const c=require("crypto");let h=c.createHash("sha256");process.stdin.on("data",d=>h.update(d)).on("end",()=>console.log(h.digest("hex")))'; }
+packed_hash="$(tar -xzOf "$tarball" package/src/usage/generated/reylo.LICENSE | hash_stdin)" || fail "could not hash the packed reylo.LICENSE"
+committed_hash="$(hash_stdin <"$root/src/usage/generated/reylo.LICENSE")" || fail "could not hash the committed reylo.LICENSE"
+[[ -n "$packed_hash" && "$packed_hash" == "$committed_hash" ]] \
+  || fail "the packed src/usage/generated/reylo.LICENSE differs from the committed one"
+ok "tarball contains the usage store bundle and the Reylo license, and the license is byte-identical"
+
 # PATH holds node and nothing else, so no `bun` (and nothing that could shim one) is found.
 nobun="$work/node-only"
 mkdir "$nobun"
