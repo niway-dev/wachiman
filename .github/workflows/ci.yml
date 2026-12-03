@@ -125,6 +125,18 @@ jobs:
           bun run build:usage
           changed="$(git status --porcelain --untracked-files=all -- src/usage/generated)"
           if [ -n "$changed" ]; then echo "$changed"; git diff -- src/usage/generated; exit 1; fi
+      # On a pull request the bundle is compared with the base branch's committed file; on a push
+      # to main, or when the base has no such file, only its size is reported.
+      - name: Bundle size against the base branch
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          file=src/usage/generated/store.generated.js
+          args=(--head "$file")
+          if [ -n "$BASE_REF" ] && git fetch --quiet --depth=1 origin "$BASE_REF" && git show "FETCH_HEAD:$file" > "$RUNNER_TEMP/store.base.js" 2>/dev/null; then
+            args+=(--base "$RUNNER_TEMP/store.base.js")
+          fi
+          bun scripts/usage-bundle-size.ts "${args[@]}"
       - name: Type-check src/usage
         run: bun run check:usage
   actionlint:
