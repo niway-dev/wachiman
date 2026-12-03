@@ -24,7 +24,7 @@ before shipping (see "Settled by the owner").
 | Decision | Why | ADR |
 | --- | --- | --- |
 | One setting, `mode`, with two values: `patrol` (default) and `detective` | The owner chooses cost or depth in one word; no lens-by-lens tuning to learn | [ADR 0067](../adr/0067-review-depth-is-one-mode-setting-and-patrol-stays-the-default.md) (new) |
-| Patrol stays the default, and is today's engine unchanged | Compatibility: no repository pays more or sees different comments without asking | ADR 0067, applies [ADR 0064](../adr/0064-new-review-behavior-is-opt-in-per-repository-and-off-by-default.md) |
+| Patrol stays the default, and reviews as today's engine does, except that a push no longer cancels a running review | Compatibility: no repository pays more or sees different comments without asking | ADR 0067, applies [ADR 0064](../adr/0064-new-review-behavior-is-opt-in-per-repository-and-off-by-default.md) |
 | Detective = patrol's call plus one lens call per batch for each defect shape | That is the variant that caught 5 of 8; it reuses the batch, the model and the verifier | ADR 0067 |
 | The mode is read like `model` and `effort`: workflow input or environment, then `.wachiman.yml` at the base commit, then the default | Same precedence and the same protection against a pull request raising its own spend | reuses [ADR 0049](../adr/0049-model-and-effort-in-wachiman-yml-read-from-the-base-commit.md) |
 | The cost estimate counts the K9 calls of the batches that will run them, so the budget gate still holds | A detective review of a big PR must be skipped with a price, not overspend | reuses [ADR 0062](../adr/0062-a-review-the-run-cannot-pay-for-in-full-is-skipped-and-the-operator-approves-a-budget-for-one-head.md) |
@@ -189,9 +189,11 @@ caught cost about $1.44.
 
 **Budgets.** Both modes share `batch_budget_usd` (0.75, caps each call), `budget_usd` (3, caps one
 review) and `auto_budget_usd` (6, caps all automatic reviews on a pull request). The mode changes
-none of them, and K9 calls count against all three. The maximum one detective review can cost is
-`budget_usd`, and the maximum for automatic reviews on one pull request is `auto_budget_usd`, as in
-patrol. Measured: $1.45 per pull
+none of them, and K9 calls count against all three. One detective review stops starting calls once
+`budget_usd` is nearly spent, and automatic reviews on one pull request once `auto_budget_usd` is, as
+in patrol. The per-call cap is soft for Claude, so a review can pass either by a call's overshoot.
+Near the review's budget, a batch whose room cannot fund its K9 units at the start floor, but can
+fund the review call, runs the review call alone, so its files are still reviewed. Measured: $1.45 per pull
 request on average over four, and $2.75 on one large pull request, both under $3.
 
 **The budget gate.** The estimate that decides whether a review runs (ADR 0062) counts every call,

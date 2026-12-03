@@ -75,9 +75,10 @@ is dropped.
 - K9 calls count against all three budgets: `batch_budget_usd` caps each call, `budget_usd` caps one
   review and `auto_budget_usd` caps all automatic reviews on a pull request. K9 units do not run on
   replies to review threads.
-- Budgets do not change with the mode. One detective review can cost at most `budget_usd` (default
-  $3), and automatic reviews on one pull request at most `auto_budget_usd` (default $6), the same as
-  patrol. A very large pull request may need approval through the skip comment of the
+- Budgets do not change with the mode. One detective review stops starting calls once `budget_usd`
+  (default $3) is nearly spent, and automatic reviews on one pull request once `auto_budget_usd`
+  (default $6) is, the same as patrol. Both bound the engine's accounting: for Claude the per-call cap
+  is soft, so a review can still pass them by a call's overshoot. A very large pull request may need approval through the skip comment of the
   [room gate](#the-room-gate).
 
 Measured on four pull requests, one run each: detective cost $1.45 per pull request on average and
