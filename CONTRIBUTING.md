@@ -54,6 +54,11 @@ report and is merged only after its author has accepted the agreement.
   in the title of the `feat` commit or pull request that release-please turns into the changelog entry
   (never hand-edit `CHANGELOG.md`; release-please owns it). The key in `wachimanDataCollection` must be the version
   that release will cut, so check it against the release PR before merging and change it if the bump differs.
+- A change to the usage log schema is a new migration in `src/usage/schema/migrations`, never an edit
+  to one already locked. After you lock it, run `bun scripts/usage-schema-fixture.ts`: it freezes the new
+  schema as `test/fixtures/usage/schema-<last migration>.sqlite` and never rewrites an older one.
+  `src/usage/upgrade.test.ts` opens every frozen database with your build, so the earlier fixtures check
+  that your migration keeps every row, and it fails while the newest migration has no fixture.
 - Say whether an AI tool wrote part of the change, and confirm you ran it.
 - Do not add a dependency without an issue first. The review engine has none on purpose (ADR 0002);
   the only runtime dependencies are `chalk`, `@clack/prompts` and `bun`, the first two for the

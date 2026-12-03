@@ -61,6 +61,7 @@ function machine(tools: Tools = {}, extra: Partial<DoctorDeps> = {}): Machine {
     platform: "darwin",
     arch: "arm64",
     userHome,
+    runtime: { version: "1.4.5", path: "/opt/bun/bin/bun" },
     // The fake machine has an `rg` on PATH only as an absolute `/usr/bin/rg`; nothing else exists.
     fs: { ...realDoctorFs, exists: (p) => p === "/usr/bin/rg" || realDoctorFs.exists(p) },
     ...extra,
@@ -174,11 +175,25 @@ describe("required checks that fail turn the exit code to 1", () => {
   test("a missing tar, an old bun and an old git each fail their own row", () => {
     expect(row(machine({ tar: null }).report(), "tar").status).toBe("fail");
     expect(machine({ tar: null }).report().exitCode).toBe(1);
-    const old = machine({ bun: "1.4.4", git: "git version 2.20.1" }).report();
+    const old = machine({ git: "git version 2.20.1" }, { runtime: { version: "1.4.4", path: "/opt/bun/bin/bun" } }).report();
     expect(row(old, "bun")).toMatchObject({ status: "fail" });
     expect(row(old, "git")).toMatchObject({ status: "fail" });
     expect(old.failedRequired).toBe(2);
     expect(row(machine({ git: "git version 2.39.5 (Apple Git-154)" }).report(), "git").status).toBe("ok");
+  });
+
+  test("the bun row reports the Bun running Wachiman, so an older bun on PATH does not fail it", () => {
+    const m = machine({ bun: "1.4.2" }, { runtime: { version: "1.4.5", path: "/pkg/node_modules/bun/bin/bun.exe" } });
+    const report = m.report();
+    expect(row(report, "bun")).toMatchObject({ status: "ok", detail: { version: "1.4.5", path: "/pkg/node_modules/bun/bin/bun.exe" } });
+    expect(row(report, "bun").evidence).toContain("the Bun running Wachiman");
+    expect(m.calls.some((c) => c.binary === "bun")).toBe(false);
+    expect(report.exitCode).toBe(0);
+  });
+
+  test("outside Bun the bun row falls back to the bun on PATH", () => {
+    const old = machine({ bun: "1.4.2" }, { runtime: { version: undefined, path: "/usr/bin/node" } }).report();
+    expect(row(old, "bun")).toMatchObject({ status: "fail", detail: { version: "1.4.2" } });
   });
 
   test("a compiled executable skips the bun row and is not counted", () => {

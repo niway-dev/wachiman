@@ -68,6 +68,8 @@ export interface DoctorDeps {
   arch?: string;
   userHome?: string;
   neutralDir?: string;
+  /** The Bun this process runs on. Default: `process.versions.bun` and `process.execPath`. */
+  runtime?: { version: string | undefined; path: string };
 }
 
 const defaultSpawn: SpawnFn = (binary, args, options) => {
@@ -131,6 +133,7 @@ export function buildDoctorReport(opts: DoctorOptions, env: Record<string, strin
     spawn,
     fs,
     neutralDir: deps.neutralDir ?? tmpdir(),
+    runtime: deps.runtime ?? { version: process.versions.bun, path: process.execPath },
     version,
     install: deps.install ?? detectInstall(version),
     platform,
