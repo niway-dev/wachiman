@@ -163,3 +163,5 @@ with the shipped config, passes), and repeated the config-flag check the workflo
 `scripts/test-shard.ts` splits the test files by recorded time because Bun 1.3.4, the pin when it was written,
 had no `--shard`; Bun 1.4.5 has one (with `--timings`). Sharding was not refactored in this change, and the comments
 in `ci.yml`, `release-please.yml` and the script itself point here instead of repeating this.
+
+Every CI `bun install` runs through `scripts/ci-install.sh`: each attempt is cut off after 90 seconds and there is one retry, because an install once hung on "Resolving dependencies" until the job timeout. It stays frozen when a `bun.lock` exists and otherwise resolves the exact pins, as the no-lockfile rule above says.

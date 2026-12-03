@@ -1,4 +1,3 @@
 # The launcher and the shipped bin scripts must keep LF: a CRLF shebang makes the kernel look for "node\r".
 bin/* text eol=lf
-# The Reylo-built usage store is a build output (bun run build:usage): GitHub collapses it in diffs.
 src/usage/generated/store.generated.js linguist-generated=true

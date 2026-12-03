@@ -122,16 +122,24 @@ jobs:
           bun run build:usage
           changed="$(git status --porcelain --untracked-files=all -- src/usage/generated)"
           if [ -n "$changed" ]; then echo "$changed"; git diff -- src/usage/generated; exit 1; fi
-      # On a pull request the bundle is compared with the base branch's committed file; on a push
-      # to main, or when the base has no such file, only its size is reported.
-      - name: Bundle size against the base branch
+      - name: Bundle size against the base branch tip (ADR 0002, amendment 2026-12-02)
         env:
           BASE_REF: ${{ github.base_ref }}
+          ALLOW_GROWTH: ${{ contains(github.event.pull_request.labels.*.name, 'usage-bundle-growth') }}
         run: |
           file=src/usage/generated/store.generated.js
           args=(--head "$file")
-          if [ -n "$BASE_REF" ] && git fetch --quiet --depth=1 origin "$BASE_REF" && git show "FETCH_HEAD:$file" > "$RUNNER_TEMP/store.base.js" 2>/dev/null; then
+          [ "$ALLOW_GROWTH" = "true" ] && args+=(--allow-growth)
+          if [ -z "$BASE_REF" ]; then
+            echo "Not a pull request: reporting the size only."
+          elif ! git fetch --quiet --depth=1 origin "$BASE_REF"; then
+            echo "::warning::Could not fetch $BASE_REF: the size comparison with the base branch was skipped."
+          elif ! git cat-file -e "FETCH_HEAD:$file" 2>/dev/null; then
+            echo "$BASE_REF has no $file: reporting the size only."
+          elif git show "FETCH_HEAD:$file" > "$RUNNER_TEMP/store.base.js"; then
             args+=(--base "$RUNNER_TEMP/store.base.js")
+          else
+            echo "::warning::Could not read $file from $BASE_REF: the size comparison was skipped."
           fi
           bun scripts/usage-bundle-size.ts "${args[@]}"
       - name: Type-check src/usage

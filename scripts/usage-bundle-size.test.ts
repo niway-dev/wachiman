@@ -20,6 +20,13 @@ describe("usage-bundle-size", () => {
     expect(r.summary).toContain("+21.0%");
   });
 
+  test("the override reports the growth but does not fail", () => {
+    const r = checkSize(200, 100, true);
+    expect(r.failed).toBe(false);
+    expect(r.summary).toContain("+100.0%");
+    expect(r.summary).toContain("allowed by the override");
+  });
+
   test("shrinking never fails", () => {
     const r = checkSize(50, 100);
     expect(r.failed).toBe(false);

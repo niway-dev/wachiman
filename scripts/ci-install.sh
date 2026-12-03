@@ -1,8 +1,5 @@
 #!/usr/bin/env bash
-# `bun install` for CI, from the current directory: each attempt waits at most 90 seconds and there is
-# one retry, because an install once hung on "Resolving dependencies" until the job timeout. With a
-# committed bun.lock the install is frozen; without one (bun.lock is not committed, ADR 0061) it
-# resolves the exact pins in package.json. Extra arguments go to `bun install`.
+# Bounded `bun install` for CI: ADR 0061, amendment 2026-12-02. Extra arguments go to `bun install`.
 set -uo pipefail
 
 args=("$@")

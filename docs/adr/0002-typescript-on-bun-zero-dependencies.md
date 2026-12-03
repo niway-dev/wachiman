@@ -141,6 +141,10 @@ in `.sql` files loaded through Reylo. Two parts of this ADR change, for the stor
    the store receives `WACHIMAN_HOME` and its settings from the caller, as `wachimanHome(env)` does. The engine and the providers never load
    it; only the laptop entry points do, by dynamic import, so GitHub Actions never runs it.
 
+**Size guard.** The `usage` CI job compares the built file's size with the base branch tip's
+(`scripts/usage-bundle-size.ts`) and fails when it grows by more than 20%; the PR label
+`usage-bundle-growth` lets a legitimate Reylo upgrade through, and the job still reports the growth.
+
 Checked in a lab on 2026-12-02 (`reylo@0.9.0`, Bun 1.4.5, Reylo's own Bun example): one built file of
 125 kB, importing only `bun:sqlite`, ran alone with no `node_modules`, the same with `DATABASE_URL`
 unset and set to an unrelated database.
