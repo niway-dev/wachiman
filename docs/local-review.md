@@ -57,7 +57,7 @@ else, no transcript is kept on disk, no review text is stored unless I turn the 
 
 ## 3. Install
 
-- [Bun](https://bun.sh) 1.3 or later. The npm package installs it for you (next section); a clone
+- [Bun](https://bun.sh) 1.4.5 or later. The npm package installs it for you (next section); a clone
   runs with a Bun you installed yourself.
 - Claude Code (`claude` on your `PATH`), signed in. The local mode was exercised with Claude Code
   2.1.311 (see section 7).
@@ -92,13 +92,13 @@ that Bun first and a Bun on your `PATH` second.
 How the launcher picks a Bun:
 
 1. The Bun that npm installed next to `wachiman`, found from the package's own location (never
-   from the directory you run it in). It is used only if `bun --version` answers with 1.3 or later.
+   from the directory you run it in). It is used only if `bun --version` answers with 1.4.5 or later.
 2. Otherwise a Bun on your `PATH`, judged the same way. Only absolute `PATH` entries count, so a
    `bun` inside the repository you are reviewing never runs.
-3. Otherwise it prints one of three messages and exits 2: `wachiman needs Bun 1.3 or later:
+3. Otherwise it prints one of three messages and exits 2: `wachiman needs Bun 1.4.5 or later:
    https://bun.sh` followed by a line saying the `bun` package is missing and no Bun is on `PATH`;
    a line naming the Bun it found (with its path) that did not run; or a line naming the version
-   when one runs but is older than 1.3. All list `npm install -g bun`, https://bun.sh and, on Windows,
+   when one runs but is older than 1.4.5. All list `npm install -g bun`, https://bun.sh and, on Windows,
    `powershell -c "irm bun.sh/install.ps1|iex"` (open a new terminal afterwards).
 
 The launcher changes no environment variable and downloads and installs nothing itself.

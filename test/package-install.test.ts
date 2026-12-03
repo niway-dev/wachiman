@@ -43,8 +43,8 @@ describe.skipIf(!tools || !installed || process.platform === "win32")("scripts/v
   test("without Bun, bundled missing or a stub: exit 2 and the install line", () => {
     const r = run(["--without-bun"]);
     expect(r.code).toBe(0);
-    expect(r.stdout).toContain("without Bun (no bundled Bun): exit 2 and the line: wachiman needs Bun 1.3 or later: https://bun.sh");
-    expect(r.stdout).toContain("without Bun (a stub bundled Bun): exit 2 and the line: wachiman needs Bun 1.3 or later: https://bun.sh");
+    expect(r.stdout).toContain("without Bun (no bundled Bun): exit 2 and the line: wachiman needs Bun 1.4.5 or later: https://bun.sh");
+    expect(r.stdout).toContain("without Bun (a stub bundled Bun): exit 2 and the line: wachiman needs Bun 1.4.5 or later: https://bun.sh");
   }, 120_000);
 
   test("a relative --tarball, as the release workflow passes it, is found after the script changes directory", () => {

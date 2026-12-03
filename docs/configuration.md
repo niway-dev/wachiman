@@ -456,7 +456,7 @@ Proxy and base-URL variables are deliberately not on those lists, so they cannot
 redirect the key; there is no configuration for routing provider traffic through a proxy.
 
 The `gh` CLI and the provider's binary (`claude`, or `codex`) must be on the `PATH`. The engine runs
-on Bun 1.3 or later (`package.json`).
+on Bun 1.4.5 or later (`package.json`).
 
 ## Mentions and commands
 

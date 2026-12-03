@@ -54,7 +54,7 @@ ok "tarball $(basename "$tarball") sha256 $(node -e 'const c=require("crypto"),f
 nobun="$work/node-only"
 mkdir "$nobun"
 ln -s "$(command -v node)" "$nobun/node"
-BUN_LINE="wachiman needs Bun 1.3 or later: https://bun.sh"
+BUN_LINE="wachiman needs Bun 1.4.5 or later: https://bun.sh"
 
 # The packages of the terminal screens, with what they need (the closure of the two dependencies).
 UI_PACKAGES=("@clack/core" "@clack/prompts" chalk fast-string-truncated-width fast-string-width fast-wrap-ansi sisteransi)

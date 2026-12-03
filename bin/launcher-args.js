@@ -10,8 +10,8 @@ import { createRequire } from "node:module";
 import { constants } from "node:os";
 import { dirname, join, posix, win32 } from "node:path";
 
-export const BUN_INSTALL_LINE = "wachiman needs Bun 1.3 or later: https://bun.sh";
-export const MIN_BUN = [1, 3, 0];
+export const BUN_INSTALL_LINE = "wachiman needs Bun 1.4.5 or later: https://bun.sh";
+export const MIN_BUN = [1, 4, 5];
 
 /**
  * Pure. The argv the launcher gives to `bun`: the isolation flags first (Bun reads `.env` and a
@@ -105,7 +105,7 @@ export function resolveBun(platform, env, exists = existsSync) {
 /**
  * The Bun to run: the bundled one when it works, else a Bun on PATH when it works, else the
  * reason there is none. Returns `{ binary, version }`, or `{ binary: null, old, failed }` where `old`
- * is the `{ version, path }` of the first Bun that runs but is older than 1.3 (null when none) and
+ * is the `{ version, path }` of the first Bun that runs but is older than 1.4.5 (null when none) and
  * `failed` is the path of the first candidate that did not run at all (a placeholder, an error or
  * a timeout), undefined when there was none.
  */
@@ -125,7 +125,7 @@ export function findBun({ platform, env, cwd, exists = existsSync, spawnSync = n
 /** Pure. The stderr lines for "no usable Bun": which case it is, then the commands. */
 export function missingBunLines(found, platform) {
   const first = found.old
-    ? `wachiman needs Bun 1.3 or later, but found Bun ${found.old.version} (${found.old.path}): https://bun.sh`
+    ? `wachiman needs Bun 1.4.5 or later, but found Bun ${found.old.version} (${found.old.path}): https://bun.sh`
     : BUN_INSTALL_LINE;
   const lines = [
     first,

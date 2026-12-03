@@ -174,7 +174,7 @@ describe("required checks that fail turn the exit code to 1", () => {
   test("a missing tar, an old bun and an old git each fail their own row", () => {
     expect(row(machine({ tar: null }).report(), "tar").status).toBe("fail");
     expect(machine({ tar: null }).report().exitCode).toBe(1);
-    const old = machine({ bun: "1.2.9", git: "git version 2.20.1" }).report();
+    const old = machine({ bun: "1.4.4", git: "git version 2.20.1" }).report();
     expect(row(old, "bun")).toMatchObject({ status: "fail" });
     expect(row(old, "git")).toMatchObject({ status: "fail" });
     expect(old.failedRequired).toBe(2);

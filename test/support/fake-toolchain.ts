@@ -45,7 +45,7 @@ export function fakeToolchain(tools: Tools = {}) {
         ? { status: null, stdout: "", stderr: "", error: new Error(`spawn ${binary} ENOENT`) }
         : { status: 0, stdout: `${text}\n`, stderr: "" };
     };
-    if (binary === "bun") return answer(tools.bun, "1.4.2");
+    if (binary === "bun") return answer(tools.bun, "1.4.5");
     if (binary === "git") return answer(tools.git, "git version 2.43.0");
     if (binary === "tar") return answer(tools.tar, "bsdtar 3.5.3 - libarchive 3.5.3");
     if (binary === "rg" || binary === "/usr/bin/rg") return answer(tools.rg, "ripgrep 15.2.0 (rev e89fff89ac)");

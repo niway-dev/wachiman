@@ -164,10 +164,13 @@ const parseVersion = (text: string): [number, number, number] | undefined => {
   const m = text.match(/(\d+)\.(\d+)\.(\d+)/);
   return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : undefined;
 };
-const atLeast = (v: [number, number, number], min: [number, number]) => v[0] > min[0] || (v[0] === min[0] && v[1] >= min[1]);
+const atLeast = (v: [number, number, number], min: number[]) => {
+  for (let i = 0; i < 3; i++) if (v[i] !== (min[i] ?? 0)) return v[i] > (min[i] ?? 0);
+  return true;
+};
 
-const BUN_MIN: [number, number] = [1, 3];
-const GIT_MIN: [number, number] = [2, 30];
+const BUN_MIN: number[] = [1, 4, 5];
+const GIT_MIN: number[] = [2, 30];
 
 /** Runs `<tool> --version` from a neutral directory with the allowlisted environment. */
 function probeBinary(ctx: DoctorContext, tool: string) {
@@ -181,7 +184,7 @@ function probeBinary(ctx: DoctorContext, tool: string) {
   });
 }
 
-function toolRow(ctx: DoctorContext, id: "bun" | "git" | "tar", min?: [number, number]): DoctorRow {
+function toolRow(ctx: DoctorContext, id: "bun" | "git" | "tar", min?: number[]): DoctorRow {
   const run = probeBinary(ctx, id);
   if (run.error || run.status !== 0) {
     return {
