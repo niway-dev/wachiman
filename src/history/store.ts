@@ -46,10 +46,12 @@ export function historySettings(env: Record<string, string | undefined>, flag: b
   const enabled = flag || env.WACHIMAN_HISTORY === "1";
   const raw = env.WACHIMAN_HISTORY_DAYS;
   if (!enabled || raw === undefined || raw === "") return { enabled, days: DEFAULT_HISTORY_DAYS };
-  if (!/^\d+$/.test(raw)) {
-    throw new UsageError(`WACHIMAN_HISTORY_DAYS must be 0 (keep forever) or a whole number of days, got "${raw}".`);
-  }
-  return { enabled, days: Number(raw) };
+  return { enabled, days: parseKeepDays("WACHIMAN_HISTORY_DAYS", raw) };
+}
+
+export function parseKeepDays(name: string, raw: string): number {
+  if (!/^\d+$/.test(raw)) throw new UsageError(`${name} must be 0 (keep forever) or a whole number of days, got "${raw}".`);
+  return Number(raw);
 }
 
 /** `wachimanHome` is the Wachiman home itself (`wachimanHome(env)`): `WACHIMAN_HOME`, else `~/.wachiman`. */

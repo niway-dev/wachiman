@@ -241,12 +241,14 @@ state get the same. `wachiman ask` therefore records `on-demand`, as its cost li
    journal and goes on: writes are then slower under two processes, and one that still fails takes the
    spill path. SQLite ignores `ON DELETE CASCADE` unless `foreign_keys` is turned on for each connection, so without
    it a deleted run would leave its calls, files and finding counts behind.
+   Two processes that open a new database together can each be told it is busy at once, without waiting, before it is in WAL mode, and the second one's migration can fail because the first has already made the tables. So the open retries a busy answer until the busy timeout has passed, and runs the migrations again after any other failure, three attempts in all; the second run finds nothing left to do. The busy timeout is one deadline for the whole open (WAL, migrations, spill import, stale marks and prune together), so a lock that does not clear costs a review at most 2 seconds before the recorder spills. Each step, and each line of an imported spill file, gets what is left of that deadline as its busy timeout; once the deadline has passed the open stops before the next file, line or step, leaves what it did not reach (a file it was importing stays under its claim name with its write time set old enough for the next open to take it at once, and is never renamed back, because the writer may have created a new file under the old name; the stale marks and the prune wait) for the next open, and returns a connection that is set back to the full busy timeout.
 2. It resolves the machine row (created once) and the project row (by repository key and root), each
    with `INSERT ... ON CONFLICT DO NOTHING` followed by a `SELECT`, so two processes opening a new
    database together end with one row of each and both use it. Then it
    inserts the run as `pending` with its target and size facts. `runLoop` reviews by calling `runLocal`,
    so `runLocal` takes an optional usage context `{ command, round }`: `runLoop` passes `loop` and the
    round, and without it the run is `local`.
+   The git calls that find the repository key and the project root (the git directory, the `origin` URL and the top-level folder) share one 2-second budget, and a store runs them once per repository folder and config folder. A call that does not finish (a timeout or a spawn failure) leaves the identity unresolved: the run is not recorded, one warning is printed, nothing is cached, and the next run tries again. A folder that is not a repository is not recorded either, with the same warning. A call that finishes with "no remote" is an answer, and the key falls back to the git directory's path.
 3. `runProvider` asks the recorder for a call id before `provider.run`, which inserts a `pending` call.
    After the call, or in the existing catch for a call that throws, it completes the row from the same
    `CallCost` the cost line uses.
@@ -298,7 +300,7 @@ The pid check can be wrong in one direction that matters: two containers sharing
 see each other's processes, so a live run can look dead. That is why the mark is never final. A completion that arrives for a row already marked `failed` wins: the row becomes `complete` with its
 real figures. A row only moves forward, `pending` to `failed` to `complete`, and never back. A run's
 totals (`cost_usd`, `unknown_cost_calls`) are never added to in place: every change to one of
-its calls recomputes them from its calls in the same transaction, so a late completion corrects them.
+its calls recomputes them from its calls in the same transaction, so a late completion corrects them. A pending call that arrives under a run already marked `failed` (a live process that looked dead) is failed by the next mark too, with its run's totals recomputed.
 
 ### When a write fails
 
@@ -315,9 +317,13 @@ fails, it prints the warning and returns. No path reaches the review's result or
 
 - **A damaged database.** When SQLite reports the file is not a database or is corrupt, the store
   renames it to `usage.sqlite.damaged-<date>`, creates a new one, prints one warning naming the renamed
-  file, and goes on; nothing is deleted, so the user can recover it by hand.
+  file, and goes on; nothing is deleted, so the user can recover it by hand. Two processes can meet
+  the same damaged file: a process renames it only while the file at that path is still the one that
+  failed to open, and otherwise opens the new file the other process made. The check and the rename are two calls, so a file replaced in the instant between them can still be moved aside; it is renamed, never deleted, so it stays recoverable by hand.
 - **An unreadable spill line** (cut short by a crash, or invalid JSON) is copied to
-  `usage-spill/rejected.jsonl` and skipped; the rest of the file imports normally.
+  `usage-spill/rejected.jsonl` and skipped; the rest of the file imports normally. A line that is
+  well formed but fails to write for a reason other than its own content (a lock, a full disk, an
+  I/O error) is not rejected: the import stops, the file stays, and the next open tries it again. A file that cannot be read for any reason but being gone also stays, and the next open tries it again; the files after it are still imported.
 
 - **One file per process:** `<home>/usage-spill/<pid>-<uuid>.jsonl`, mode 0600, in a directory with
   mode 0700 that is re-applied on every write, as the history store does. No two processes ever
@@ -331,17 +337,22 @@ fails, it prints the warning and returns. No path reaches the review's result or
   a completion whose insert was lost still creates the row, and importing a file twice changes nothing.
 - **Which files:** a process imports its own file, and any other file whose `pid` is not alive or that
   is more than 24 hours old. Another process's file is always renamed first, then imported, then
-  deleted after the transaction commits. The pid check can be wrong (a reused pid, or two containers
+  deleted once every line is in. Each line is its own transaction, because the upsert makes a
+  repeated line harmless and the file is deleted only after its last line. The pid check can be wrong (a reused pid, or two containers
   that share the home folder and number their processes separately), and the rename makes that
   harmless: a writer that is still alive appends by path, so it starts a new file and no line is lost.
 - **A project or machine that already exists:** a spilled project row is matched by repository key
   and root, a spilled machine row by being the one machine row. When the database already has it under
   another id (another process created it while this one could not write), the spilled run is pointed
   at the existing row and the spilled id is dropped. The upload id is never taken from a spill line.
-- **Two importers, or a crash midway:** the rename gives the file a `.importing` suffix. When two
-  processes try, one rename fails and that process skips the file. A process that dies after the
-  rename leaves a `.importing` file; any later open imports those older than ten minutes. Importing a
-  file twice is harmless because of the upsert.
+- **Two importers, or a crash midway:** the rename gives the file a name no other rename can reach,
+  `<pid>-<uuid>.jsonl.<claim-uuid>.importing` with a new random uuid for each claim, so a claim never
+  replaces an earlier one. When two processes try, one rename fails (the file is gone) and that process
+  skips the file. A process that dies after the rename leaves a claimed file; any later open imports
+  those older than ten minutes in place, counted from the rename (the importer sets the file's modified
+  time when it renames it). A claimed file is never renamed back, since the writer may have created a
+  new file under the old name; an import that stops early leaves it where it is with its modified time
+  set back, so the next open takes it at once. Importing a file twice is harmless because of the upsert.
 
 ## Acceptance criteria
 

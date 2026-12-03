@@ -36,14 +36,25 @@ try {
   if (process.argv.includes("--check-types")) {
     const tsc = Bun.spawnSync([join(root, "node_modules", "typescript", "bin", "tsc"), "-p", usage, "--noEmit", "--runExternalCode"], {
       env: { ...process.env },
-      stdout: "inherit",
-      stderr: "inherit",
     });
-    process.exitCode = tsc.exitCode;
+    process.exitCode = report(tsc.stdout.toString() + tsc.stderr.toString(), tsc.exitCode);
   } else await build();
 } finally {
   rmSync(scratch, { recursive: true, force: true });
   rmSync(cache, { recursive: true, force: true });
+}
+
+/** Prints the diagnostics of files under `src/usage/` and returns the exit code; the root `bun check` ratchet owns the rest (ADR 0002, amendment 2026-12-02). */
+function report(output: string, exitCode: number): number {
+  let ours = false;
+  const kept: string[] = [];
+  for (const line of output.split("\n")) {
+    if (/^\S.*\(\d+,\d+\): /.test(line)) ours = line.startsWith("src/usage/");
+    else if (!/^\s/.test(line)) ours = true;
+    if (ours && line !== "") kept.push(line);
+  }
+  if (kept.length > 0) console.error(kept.join("\n"));
+  return kept.length > 0 ? 1 : exitCode !== 0 && !/error TS/.test(output) ? exitCode : 0;
 }
 
 async function build() {
@@ -63,5 +74,6 @@ async function build() {
   mkdirSync(out, { recursive: true });
   writeFileSync(join(out, "store.generated.js"), store);
   writeFileSync(join(out, "reylo.LICENSE"), licence);
+  writeFileSync(join(out, "store.generated.d.ts"), 'export * from "../store-entry.ts";\n'); // ADR 0002, amendment 2026-12-02, "How the build runs"
   console.log(`built src/usage/generated/store.generated.js (${result.outputs[0]!.size} bytes)`);
 }
