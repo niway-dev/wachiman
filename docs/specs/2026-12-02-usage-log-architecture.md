@@ -205,8 +205,8 @@ is the first load test of the migrations.
 
 ## 8. Reylo: what was measured
 
-Run in a local lab on this date with `reylo@0.9.0` and Bun 1.4.5; this package pins Bun 1.3.4, where
-none of it was run, and the stage 1 design moves it to the newest. The benchmark is illustrative: one
+Run in a local lab on this date with `reylo@0.9.0` and Bun 1.4.5. When this was measured the package pinned Bun 1.3.4, where
+none of it was run; stage 1 moved the pin and the floor to 1.4.5. The benchmark is illustrative: one
 `SELECT` by primary key on a three-row SQLite file, 200,000 iterations, one machine.
 
 | Layer on `bun:sqlite` | Time per query |
