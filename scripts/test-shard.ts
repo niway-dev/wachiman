@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 /**
- * Splits the test files into shards so CI can run them in parallel jobs. Bun 1.3.4, the version CI
- * pins, has no `--shard`, so the split is done here, by file.
+ * Splits the test files into shards so CI can run them in parallel jobs. Why it does not use `bun test --shard`:
+ * ADR 0061, amendment 2026-12-02.
  *
  *   bun scripts/test-shard.ts <index> <total>   print the files of shard <index> (1-based), one per line
  *   bun scripts/test-shard.ts --check [total]   exit 1 unless every file this script finds is in exactly one

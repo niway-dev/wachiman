@@ -1,0 +1,67 @@
+#!/usr/bin/env bun
+/**
+ * Builds the usage store into `src/usage/generated/store.generated.js`, or type-checks `src/usage` with
+ * `--check-types`. How and why: ADR 0002, amendment 2026-12-02 ("How the build runs").
+ *
+ *   bun scripts/build-usage.ts [--check-types]
+ */
+import { Database } from "bun:sqlite";
+import { mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import reylo from "reylo/esbuild";
+
+const root = join(import.meta.dir, "..");
+const usage = join(root, "src", "usage");
+const migrations = join(usage, "schema", "migrations");
+const out = join(usage, "generated");
+const cache = join(usage, "schema", ".cache");
+
+process.chdir(root); // ADR 0002, amendment 2026-12-02
+
+const scratch = mkdtempSync(join(tmpdir(), "wachiman-usage-build-"));
+const analysisDb = join(scratch, "analysis.db");
+try {
+  const db = new Database(analysisDb);
+  for (const name of readdirSync(migrations)
+    .filter((n) => n.endsWith(".sql"))
+    .sort())
+    db.run(readFileSync(join(migrations, name), "utf8"));
+  db.close();
+
+  // Where Reylo finds its project file and its analysis database: ADR 0002 amendment.
+  process.env.REYLO_CONFIG = join(usage, ".reylo.yaml");
+  process.env.DATABASE_URL = `sqlite:${analysisDb}`;
+
+  if (process.argv.includes("--check-types")) {
+    const tsc = Bun.spawnSync([join(root, "node_modules", "typescript", "bin", "tsc"), "-p", usage, "--noEmit", "--runExternalCode"], {
+      env: { ...process.env },
+      stdout: "inherit",
+      stderr: "inherit",
+    });
+    process.exitCode = tsc.exitCode;
+  } else await build();
+} finally {
+  rmSync(scratch, { recursive: true, force: true });
+  rmSync(cache, { recursive: true, force: true });
+}
+
+async function build() {
+  const result = await Bun.build({
+    entrypoints: [join(usage, "store-entry.ts")],
+    outdir: scratch,
+    naming: "store.js",
+    target: "bun",
+    minify: false,
+    sourcemap: "none",
+    plugins: [reylo()],
+  });
+  if (!result.success) throw new Error(result.logs.map(String).join("\n"));
+  const store = readFileSync(join(scratch, "store.js"));
+  const licence = readFileSync(join(root, "node_modules", "reylo", "LICENSE"));
+  rmSync(out, { recursive: true, force: true });
+  mkdirSync(out, { recursive: true });
+  writeFileSync(join(out, "store.generated.js"), store);
+  writeFileSync(join(out, "reylo.LICENSE"), licence);
+  console.log(`built src/usage/generated/store.generated.js (${result.outputs[0]!.size} bytes)`);
+}

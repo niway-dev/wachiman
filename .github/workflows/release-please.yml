@@ -93,9 +93,7 @@ jobs:
             warn "Pushing ${MAJOR_TAG} failed (token expired, missing contents: write, or the account is not a ruleset bypass actor)."
           fi
 
-  # Mirrors the `tests` job in ci.yml: the tagged commit's tests run in four parallel jobs.
-  # One unsharded `bun test` took most of the verify time, and Bun 1.3.4 (the pinned version) has
-  # no `--shard`, so scripts/test-shard.ts splits the files, as in CI.
+  # Mirrors the `tests` job in ci.yml (ADR 0061, amendment 2026-12-02).
   verify-tests:
     name: Test the tagged commit (shard ${{ matrix.shard }} of ${{ strategy.job-total }})
     needs: release-please
@@ -120,7 +118,7 @@ jobs:
           node-version: 22
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.3.4
+          bun-version: 1.4.5
       - run: bun install --ignore-scripts
       - name: The checked-out commit is the one release-please tagged
         env:
@@ -175,7 +173,7 @@ jobs:
           node-version: 22
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.3.4
+          bun-version: 1.4.5
       # verify-package.sh copies chalk and Clack from node_modules; bun.lock is not committed.
       - run: bun install --ignore-scripts
       - name: The checked-out commit is the one release-please tagged

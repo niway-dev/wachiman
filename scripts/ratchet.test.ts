@@ -228,14 +228,15 @@ describe("the toolchain pins", () => {
     for (const command of ["bun run fmt:check", "bun run lint", "bun run check"]) expect(ci).toContain(command);
   });
 
-  test("the consumer runtime stays on Bun 1.3.4", () => {
-    expect(pkg.dependencies["bun"]).toBe("1.3.4");
+  test("the consumer runtime stays on Bun 1.4.5", () => {
+    expect(pkg.dependencies["bun"]).toBe("1.4.5");
   });
 
-  test("the typecheck's inputs are exact pins: bun-types asks for any @types/node, so an unpinned one would move the baseline", () => {
+  test("the typecheck's and the usage build's inputs are exact pins: bun-types asks for any @types/node, so an unpinned one would move the baseline", () => {
     const dev = pkg.devDependencies ?? {};
-    expect(Object.keys(dev).sort()).toEqual(["@types/bun", "@types/node"]);
-    for (const version of Object.values(dev)) expect(version).toMatch(/^\d+\.\d+\.\d+$/);
+    expect(Object.keys(dev).sort()).toEqual(["@types/bun", "@types/node", "reylo", "typescript"]);
+    // Why `reylo` and `typescript` are here: ADR 0002, amendment 2026-12-02.
+    for (const version of Object.values(dev)) expect(version).toMatch(/^\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?$/);
     expect(dev["@types/bun"]).toBe(pkg.dependencies["bun"]);
   });
 });

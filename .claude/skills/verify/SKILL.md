@@ -29,7 +29,7 @@ claim merge readiness without the independent review and current-head CI.
 1. `bun test src/wizard src/init src/setup src/cli-wizards.test.ts src/cli-accounts.test.ts`:
    fixture homes, local/GitHub/both, cancellation, current-session defaults, subdirectories,
    worktrees, required-check failures and stdout contracts. No real credentials or models.
-2. Run that suite on pinned Bun 1.3.4 as well as the local Bun when they differ. The synthetic
+2. Run that suite on pinned Bun 1.4.5 as well as the local Bun when they differ. The synthetic
    editing fixture declares its own TERM; a real PTY is still needed to demonstrate a redraw.
 3. For a terminal capture, use a temporary Git repository, scripted input and the test
    fake toolchain. Record whether the input is scripted or a real PTY. Capture local, both,

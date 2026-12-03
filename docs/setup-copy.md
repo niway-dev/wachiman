@@ -143,7 +143,7 @@ costs money.
 | `.github/wachiman.md` | Write it: the repository's review focus, as a short list. Optional |
 
 The CLI contract (commands, environment, exit codes) is in [cli.md](cli.md). The CLI needs Bun
-(the workflow pins 1.3.4) and nothing else from the repository.
+(the workflow pins 1.4.5) and nothing else from the repository.
 
 ### Setup, in order
 

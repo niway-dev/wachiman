@@ -10,10 +10,10 @@ auto = "disable"
 # `bun fmt` leaves Markdown, TOML, test fixtures and the templates alone: tests compare those byte for byte.
 [fmt]
 printWidth = 140
-ignorePatterns = ["**/*.md", "**/*.toml", "**/fixtures/**", "templates/**", ".claude/**"]
+ignorePatterns = ["**/*.md", "**/*.toml", "**/fixtures/**", "templates/**", ".claude/**", "src/usage/generated/**"]
 
 [lint]
-ignorePatterns = ["**/fixtures/**", ".claude/**"]
+ignorePatterns = ["**/fixtures/**", ".claude/**", "src/usage/generated/**"]
 
 [lint.rules]
 "no-empty" = "error"

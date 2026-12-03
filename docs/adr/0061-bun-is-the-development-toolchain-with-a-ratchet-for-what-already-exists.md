@@ -153,7 +153,13 @@ the Bun the CI test shards install, and `@types/bun` move to 1.4.5, the version 
 already use. The "Reopen when" item about consumers moving to 1.4 is therefore met for `fmt` and
 `check`: the shards and those two tools share one Bun, and their `bunx` indirection can go in a later change. `lint`
 keeps its canary pin until a stable Bun ships `bun lint`, as the first "Reopen when" item says. The lab that checked the usage store build ran on
-1.4.5; the engine's suite has not run on it yet, and unit 1 does that first. Decision 3 also rested
+1.4.5. Unit 1 ran the engine's suite on it first: `bun test` (4952 pass, 8 skip, 0 fail), `bun run fmt:check`,
+`bun run lint` and `bun run check` all exit 0 at the unchanged baselines. Decision 3 also rested
 on a check made on 1.3.4: the `[fmt]` and `[lint]` sections of the shipped `bunfig.toml` are ignored
-when the engine runs. Unit 1 repeats it on 1.4.5, and repeats the `-c=<path>` check the workflows rely
-on; if either fails, this amendment waits.
+when the engine runs. Unit 1 repeated it on 1.4.5 (`test/bun-isolation.test.ts`, which runs the real CLI
+with the shipped config, passes), and repeated the config-flag check the workflows rely on: only
+`--config=<path>` replaces the head's `bunfig.toml`; `-c <path>` and `-c=<path>` do not, on 1.3.4 or 1.4.5
+(the head's `preload` still ran), so the workflows keep the long form. Every Bun pin moved to 1.4.5.
+`scripts/test-shard.ts` splits the test files by recorded time because Bun 1.3.4, the pin when it was written,
+had no `--shard`; Bun 1.4.5 has one (with `--timings`). Sharding was not refactored in this change, and the comments
+in `ci.yml`, `release-please.yml` and the script itself point here instead of repeating this.

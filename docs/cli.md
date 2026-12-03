@@ -72,7 +72,7 @@ The reusable workflow runs the engine from its own checkout (`engine/`) and pass
 `bun --no-env-file --config=<engine>/bunfig.toml <engine>/src/cli.ts review 7 --repo-dir <head>`.
 Bun reads `bunfig.toml` (including `preload`, which runs code) and `.env` from the working
 directory; `--no-env-file` and `--config=` keep both of those out. Write `--config=<path>` with the
-equals sign: `-c <path>` did not replace the working directory's config in Bun 1.3.4.
+equals sign: `-c <path>` did not replace the working directory's config in Bun 1.3.4 or 1.4.5.
 
 ## Commands
 
