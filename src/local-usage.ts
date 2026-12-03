@@ -13,18 +13,37 @@ export interface UsageContext {
 // Spec, "How a run is recorded", step 1.
 const STORE = "./usage/store.ts";
 type StoreModule = {
-  openUsageStore(env: Record<string, string | undefined>, options?: { warn?: (text: string) => void; git?: GitRunner; deferTidy?: boolean }): UsageStore;
+  openUsageStore(
+    env: Record<string, string | undefined>,
+    options?: { warn?: (text: string) => void; git?: GitRunner; deferTidy?: boolean },
+  ): UsageStore;
 };
 
 // Spec, "How a run is recorded", step 1, "Off the start-up path".
-export const IDENTITY_CALLS = [["rev-parse", "--git-common-dir", "--show-toplevel"], ["remote", "get-url", "origin"]];
+export const IDENTITY_CALLS = [
+  ["rev-parse", "--git-common-dir", "--show-toplevel"],
+  ["remote", "get-url", "origin"],
+];
 export const IDENTITY_CAP_MS = 2000;
 
 async function runGitAsync(args: string[], cwd: string): Promise<GitResult> {
   try {
-    const child = Bun.spawn(["git", ...GIT_BASE_ARGS, ...args], { cwd, env: gitEnv(), stdin: "ignore", stdout: "pipe", stderr: "pipe", timeout: IDENTITY_CAP_MS });
-    const [stdout, stderr, status] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
-    return child.signalCode ? { status: null, stdout, stderr, timedOut: true, error: `stopped by ${child.signalCode}` } : { status, stdout, stderr };
+    const child = Bun.spawn(["git", ...GIT_BASE_ARGS, ...args], {
+      cwd,
+      env: gitEnv(),
+      stdin: "ignore",
+      stdout: "pipe",
+      stderr: "pipe",
+      timeout: IDENTITY_CAP_MS,
+    });
+    const [stdout, stderr, status] = await Promise.all([
+      new Response(child.stdout).text(),
+      new Response(child.stderr).text(),
+      child.exited,
+    ]);
+    return child.signalCode
+      ? { status: null, stdout, stderr, timedOut: true, error: `stopped by ${child.signalCode}` }
+      : { status, stdout, stderr };
   } catch (error) {
     return { status: null, stdout: "", error: error instanceof Error ? error.message : String(error) };
   }
