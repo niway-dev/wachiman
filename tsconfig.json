@@ -12,5 +12,5 @@
     "verbatimModuleSyntax": true
   },
   "include": ["src", "scripts", "test"],
-  "exclude": ["**/fixtures", "src/usage"]
+  "exclude": ["**/fixtures", "src/usage", "scripts/usage-schema-fixture.ts"]
 }

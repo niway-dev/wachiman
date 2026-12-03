@@ -44,12 +44,12 @@ try {
   rmSync(cache, { recursive: true, force: true });
 }
 
-/** Prints the diagnostics of files under `src/usage/` and returns the exit code; the root `bun check` ratchet owns the rest (ADR 0002, amendment 2026-12-02). */
+/** Prints the diagnostics of the files `src/usage/tsconfig.json` includes and returns the exit code; the root `bun check` ratchet owns the rest (ADR 0002, amendment 2026-12-02). */
 function report(output: string, exitCode: number): number {
   let ours = false;
   const kept: string[] = [];
   for (const line of output.split("\n")) {
-    if (/^\S.*\(\d+,\d+\): /.test(line)) ours = line.startsWith("src/usage/");
+    if (/^\S.*\(\d+,\d+\): /.test(line)) ours = line.startsWith("src/usage/") || line.startsWith("scripts/usage-schema-fixture.ts(");
     else if (!/^\s/.test(line)) ours = true;
     if (ours && line !== "") kept.push(line);
   }

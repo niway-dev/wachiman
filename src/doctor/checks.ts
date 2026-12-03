@@ -117,6 +117,8 @@ export interface DoctorContext {
   fs: DoctorFs;
   /** A directory that is not the repository, for the tool-version probes. */
   neutralDir: string;
+  /** Which Bun the launcher picks: ADR 0028. */
+  runtime: { version: string | undefined; path: string };
   version: string;
   install: InstallKind;
   platform: string;
@@ -210,6 +212,30 @@ function toolRow(ctx: DoctorContext, id: "bun" | "git" | "tar", min?: number[]):
   return { id, level: "required", status: "ok", evidence: line, detail: { version: version?.join(".") ?? null } };
 }
 
+// Why not the `bun` on PATH: docs/cli.md, `doctor`.
+function runtimeBunRow(ctx: DoctorContext): DoctorRow {
+  const { version: raw, path } = ctx.runtime;
+  if (raw === undefined) return toolRow(ctx, "bun", BUN_MIN);
+  const version = parseVersion(raw);
+  if (!version || !atLeast(version, BUN_MIN)) {
+    return {
+      id: "bun",
+      level: "required",
+      status: "fail",
+      evidence: `${raw} (${path}): bun ${BUN_MIN.join(".")} or newer is required`,
+      fix: `upgrade bun to ${BUN_MIN.join(".")} or newer`,
+      detail: { version: version?.join(".") ?? null, path },
+    };
+  }
+  return {
+    id: "bun",
+    level: "required",
+    status: "ok",
+    evidence: `${raw}, the Bun running Wachiman (${path})`,
+    detail: { version: version.join("."), path },
+  };
+}
+
 const describeProfile = (p: ProfileRef) =>
   p.kind === "default"
     ? "default, your shell's claude"
@@ -247,7 +273,7 @@ export const CHECKS: DoctorCheck[] = [
     run: (ctx) =>
       ctx.install.kind === "exe"
         ? { id: "bun", level: "required", status: "skip", evidence: "not needed: this is a compiled executable" }
-        : toolRow(ctx, "bun", BUN_MIN),
+        : runtimeBunRow(ctx),
   },
   { id: "git", level: "required", run: (ctx) => toolRow(ctx, "git", GIT_MIN) },
   { id: "tar", level: "required", run: (ctx) => toolRow(ctx, "tar") },

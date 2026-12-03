@@ -68,6 +68,7 @@ export interface DoctorDeps {
   arch?: string;
   userHome?: string;
   neutralDir?: string;
+  runtime?: { version: string | undefined; path: string };
 }
 
 const defaultSpawn: SpawnFn = (binary, args, options) => {
@@ -131,6 +132,7 @@ export function buildDoctorReport(opts: DoctorOptions, env: Record<string, strin
     spawn,
     fs,
     neutralDir: deps.neutralDir ?? tmpdir(),
+    runtime: deps.runtime ?? { version: process.versions.bun, path: process.execPath },
     version,
     install: deps.install ?? detectInstall(version),
     platform,
