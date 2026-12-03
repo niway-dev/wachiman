@@ -157,8 +157,11 @@ posted, and because the per-pull-request ceiling sums posted footers, the spend 
 against `auto_budget_usd`. The `review` job's group is now `cancel-in-progress: false`, so a running
 review finishes. A burst of pushes is still reviewed once by other means: GitHub keeps one pending
 run per group, and after the push wait a run whose head was overtaken stops before any model call.
-The review step also passes the checked-out head, and the engine stops before any model call when
-the pull request has moved past it, so a run never reviews one commit's diff with another's files.
+On a push run, the review step also passes the checked-out head, and the engine stops before any
+model call when the pull request has moved past it, so a run never reviews one commit's diff with
+another's files. Only push runs pass it: a push run means the caller listens to pushes, so the newer
+push has a run of its own. An `opened` run has no such guarantee, since a caller can drop
+`synchronize`, so it keeps reviewing.
 The cost: a review overtaken after its model calls began finishes its batches on the older commit.
 Recorded with [ADR 0067](0067-review-depth-is-one-mode-setting-and-patrol-stays-the-default.md),
 whose detective mode makes a cancelled run about four times as expensive.

@@ -119,6 +119,12 @@ describe("push debounce", () => {
     for (const step of steps.slice(wait + 1)) expect(step).toContain("steps.wait.outputs.superseded != 'true'");
   });
 
+  test("the moved-head stop applies only to push runs, so an opened run without a push run behind it still reviews", () => {
+    expect(read("templates/caller-workflow.yml")).toContain(
+      "WACHIMAN_EXPECTED_HEAD: ${{ github.event.action == 'synchronize' && github.event.pull_request.head.sha || '' }}",
+    );
+  });
+
   test("the caller template documents the input", () => {
     expect(read("templates/wachiman-review-caller.yml")).toContain("push_debounce_seconds");
   });
@@ -241,7 +247,7 @@ describe("thread replies without a push (ADR 0012)", () => {
     expect(input("threads_budget_usd")).toMatch(/default: 0\.25\b/);
     expect(jobOf(workflow, "review")).toContain("WACHIMAN_TRIGGER: ${{ github.event.action }}");
     expect(jobOf(workflow, "review")).toContain(
-      "WACHIMAN_EXPECTED_HEAD: ${{ inputs.review_on_push && github.event.pull_request.head.sha || '' }}",
+      "WACHIMAN_EXPECTED_HEAD: ${{ github.event.action == 'synchronize' && inputs.review_on_push && github.event.pull_request.head.sha || '' }}",
     );
     expect(jobOf(workflow, "review")).toContain("WACHIMAN_AUTO_BUDGET_USD: ${{ inputs.auto_budget_usd }}");
     expect(jobOf(workflow, "on-demand")).toContain("WACHIMAN_TRIGGER: comment");
