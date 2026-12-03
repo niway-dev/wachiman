@@ -33,7 +33,6 @@ export interface ReviewEstimate {
   batches: number;
   /** What one model call of a batch costs; the batch makes `callsPerBatch` of them. */
   perBatchUsd: number;
-  /** Model calls of a batch that runs K9 units: 1 + the K9 units. Absent in patrol. */
   callsPerBatch?: number;
   /** How many of `batches` run the K9 units (a batch of only docs and tests makes the review call alone). Absent when every batch does. */
   k9Batches?: number;

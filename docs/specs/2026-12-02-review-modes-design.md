@@ -215,7 +215,12 @@ and GitHub keeps one pending run for what changed since.
 is dropped; its cost still counts and the footer says how many K9 calls were dropped. When a batch's
 review call fails, returns nothing or is cut at its cap, the K9 findings already paid for are still
 posted, and the batch's files do not count as reviewed: they are carried to the next review for the
-patrol pass they missed.
+patrol pass they missed. K9 findings never mark a file as reviewed: only the review call does. The
+K9 calls are settled before the review call's outcome is handled, so their cost counts whatever
+happens to it. The retry of a batch's unaccounted-for files runs no K9 units. After a rate limit,
+the one retry runs the review call again and only the K9 units that failed or gave no output; a
+unit that answered, even one cut at its cap, keeps its first result, because a rerun would meet the
+same cap again.
 
 **Time.** The K9 calls run in parallel with the review call, so wall-clock time grows little:
 73–177 s against 53–165 s per pull request in the measurement.
@@ -256,9 +261,10 @@ This sketch was implemented by the change that added review modes.
   pull request without warning before it spends.
 - The spend of a run that posts nothing (a failed post) is not counted against `auto_budget_usd`.
 - A call cut at its cap that the gap retry runs again gets a second full cap.
-- A run started by `opened` or `ready_for_review` does not wait, so a push that lands between its
-  checkout and the start of the review leaves it reading the older commit's files. The window is
-  seconds long; it existed before this change.
+- A run started by `opened` or `ready_for_review` does not wait. It stops when the engine sees the
+  head moved and a run of the newer head exists; a push that lands after that check, before the
+  engine reads the head, can still leave it reading the older commit's files. The window is
+  seconds long ([ADR 0011](adr/0011-review-every-push-incrementally.md), amendment 2026-12-02).
 
 ## References
 

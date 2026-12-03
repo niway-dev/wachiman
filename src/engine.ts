@@ -3160,7 +3160,7 @@ async function settledOnError<T>(deps: Deps, grant: SpendGrant, run: () => Promi
  */
 export const k9UnitsOf = (mode: ReviewMode): K9Unit[] => k9UnitsFor(mode, process.env.WACHIMAN_LENSES);
 
-/** The K9 units one batch runs. Why: docs/adr/0067-review-depth-is-one-mode-setting-and-patrol-stays-the-default.md, decision 5. */
+/** Why: docs/adr/0067-review-depth-is-one-mode-setting-and-patrol-stays-the-default.md, decision 5. */
 export function k9UnitsForBatch<U>(files: readonly { filename: string }[], units: readonly U[]): U[] {
   return files.some((f) => fileKind(f.filename) === "code") ? [...units] : [];
 }
@@ -3863,7 +3863,6 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
   // still gave usable output is not a finished review, so PR Confidence cannot grade it.
   let anyLimit = false;
   let k9Dropped = 0;
-  // The footer names the mode only when a K9 unit ran.
   let k9Ran = false;
   // The first call the provider refused because the reviewer's account cannot make it (no credit,
   // bad key, rate limit that outlasted its retry): every later call would fail the same way.
@@ -3916,7 +3915,6 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
     id: number,
     launching: boolean,
   ): Promise<{ usd: number; runLimited: boolean; skipK9: boolean } | { why: "rejected" | "budget" | "failed" }> => {
-    // A launching batch reserves room for the review call and every K9 unit, one cap each; a retry is one call.
     const fullCalls = launching ? launchCallsOf(id) : 1;
     for (;;) {
       if (fatal) return { why: "failed" };
@@ -6149,7 +6147,7 @@ async function reviewBatch(
     const prompt = buildBatchPrompt(ctx, files, threads.length > 0, part, dir, ctx.instructions, evidence, questions) + siblings.section;
 
     const label = `batch ${part.index}/${part.total}${part.retry ? " retry" : ""}`;
-    // Side by side with the review call (docs/specs/2026-12-02-review-modes-design.md, "Time"); a retry or a `skipK9` batch runs none (docs/costs.md).
+    // Why: docs/specs/2026-12-02-review-modes-design.md, "Time"; docs/costs.md, "Detective reviews".
     const units =
       part.retry || part.skipK9 ? [] : k9UnitsForBatch(files, ctx.k9Units ?? []).filter((unit) => !carried?.settled.has(unit.id));
     const carriedFiles = new Set(ctx.carried ?? []);
@@ -6201,7 +6199,7 @@ async function reviewBatch(
         ),
       budgetUsd,
     );
-    // Settled before the review call's outcome, so their cost counts whatever happens to it (docs/specs/2026-12-02-review-modes-design.md, "Failures").
+    // Why: docs/specs/2026-12-02-review-modes-design.md, "Failures".
     const k9 = settleK9Calls(deps, await Promise.all(k9Calls), files, ctx.headDir, carried);
     if (!call.ok) {
       deps.warn(`A batch call failed: ${call.error}`);
@@ -6227,7 +6225,7 @@ async function reviewBatch(
         deps.warn,
         ctx.commentsPointToDocs === true,
       );
-    // K9 findings never add to `files_reviewed` (docs/specs/2026-12-02-review-modes-design.md, "Failures").
+    // Why: docs/specs/2026-12-02-review-modes-design.md, "Failures".
     const output = checked && k9.findings.length > 0 ? { ...checked, findings: [...checked.findings, ...k9.findings] } : checked;
     const stopped = result.terminalReason === "turns" || result.terminalReason === "timeout" ? result.terminalReason : undefined;
     if (stopped === "turns")
@@ -6258,7 +6256,7 @@ async function reviewBatch(
 /** The findings of the K9 units that answered, and the ids of the units a rate-limit retry must not run again. */
 type K9Settled = { findings: Finding[]; settled: Set<string>; dropped: Set<string> };
 
-/** A retry runs again only the units that failed or gave no output: a unit cut at its cap would hit it again. */
+/** Why: docs/costs.md and docs/specs/2026-12-02-review-modes-design.md, "Failures". */
 function settleK9Calls(
   deps: CoreDeps,
   calls: { unit: K9Unit; r: Awaited<ReturnType<typeof attempt<Awaited<ReturnType<typeof runProvider>>>>> }[],
