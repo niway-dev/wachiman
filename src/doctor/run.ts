@@ -68,7 +68,6 @@ export interface DoctorDeps {
   arch?: string;
   userHome?: string;
   neutralDir?: string;
-  /** The Bun this process runs on. Default: `process.versions.bun` and `process.execPath`. */
   runtime?: { version: string | undefined; path: string };
 }
 

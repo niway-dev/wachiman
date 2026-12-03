@@ -117,10 +117,7 @@ export interface DoctorContext {
   fs: DoctorFs;
   /** A directory that is not the repository, for the tool-version probes. */
   neutralDir: string;
-  /**
-   * The Bun this process runs on (`process.versions.bun`, `process.execPath`): the one the npm launcher
-   * picked, its bundled Bun first. `version` is undefined when the process is not Bun.
-   */
+  /** `version` is undefined when the process is not Bun. Which Bun the launcher picks: ADR 0028. */
   runtime: { version: string | undefined; path: string };
   version: string;
   install: InstallKind;
@@ -215,11 +212,7 @@ function toolRow(ctx: DoctorContext, id: "bun" | "git" | "tar", min?: number[]):
   return { id, level: "required", status: "ok", evidence: line, detail: { version: version?.join(".") ?? null } };
 }
 
-/**
- * The Bun that runs Wachiman, not the `bun` on PATH: the npm launcher runs the package's bundled Bun when
- * it works, so an older `bun` on PATH does not matter to a run. Falls back to probing PATH only when this
- * process is not Bun.
- */
+// Why not the `bun` on PATH: docs/cli.md, `doctor`.
 function runtimeBunRow(ctx: DoctorContext): DoctorRow {
   const { version: raw, path } = ctx.runtime;
   if (raw === undefined) return toolRow(ctx, "bun", BUN_MIN);

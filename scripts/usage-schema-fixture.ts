@@ -1,16 +1,9 @@
 #!/usr/bin/env bun
-/**
- * Freezes the current usage schema as a small database with rows in every table, so
- * `src/usage/upgrade.test.ts` can check that the migrations added later upgrade it without losing data.
- * Run it whenever `src/usage/schema/reylo.lock` gains a migration (the upgrade test fails until you do).
- * Earlier fixtures are never regenerated: each one is the shape a released database had.
- *
- *   bun scripts/usage-schema-fixture.ts
- */
+// When and why to run it: CONTRIBUTING.md, "Pull requests" (the usage log schema).
+//   bun scripts/usage-schema-fixture.ts
 import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
-// Loaded by dynamic import: `src/usage` is type-checked by `bun run check:usage`, not by the root check.
 const DATABASE = "../src/usage/database.ts";
 const FIXTURES = "../src/usage/fixtures.ts";
 type Db = { run(sql: string, params?: unknown[]): void; close(): void };
@@ -21,7 +14,6 @@ type FixturesModule = { line(over: Record<string, unknown>): Line };
 const root = join(import.meta.dir, "..");
 const dir = join(root, "test", "fixtures", "usage");
 
-/** The name of the last migration in the lock, without `.sql`. */
 export function lastMigration(lockText: string): string {
   const names = [...lockText.matchAll(/^\s*- name: (\S+)\.sql\s*$/gm)].map((m) => m[1]!);
   if (names.length === 0) throw new Error("no migration in reylo.lock");
@@ -39,9 +31,9 @@ if (import.meta.main) {
   const { applyLine, openDatabase } = (await import(DATABASE)) as DatabaseModule;
   const { line } = (await import(FIXTURES)) as FixturesModule;
   const db = openDatabase(path, { busyTimeoutMs: 2000 });
+  let done = false;
   try {
     const at = "2026-12-02T10:00:00.000Z";
-    // Two projects, a complete run with calls, files and findings, an imported run and a failed one.
     applyLine(db, {
       ...line({
         run: { id: "r-1", state: "complete", ended_at: at, cost_usd: 0 },
@@ -78,8 +70,11 @@ if (import.meta.main) {
     db.run("insert into meta (key, value) values ('notice_shown_at', ?)", [at]);
     db.run("pragma journal_mode = delete");
     db.run("vacuum");
+    done = true;
   } finally {
     db.close();
+    // A half-written fixture would block the next run, which never regenerates one.
+    if (!done) rmSync(path, { force: true });
   }
   for (const extra of ["-wal", "-shm"]) rmSync(`${path}${extra}`, { force: true });
   console.log(`wrote ${path}`);

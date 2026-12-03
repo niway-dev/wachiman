@@ -1,8 +1,4 @@
-/**
- * A database made by an earlier release must open with this build: the migrations added since run on
- * it and keep every row. Each fixture in `test/fixtures/usage/` is a database frozen at one schema by
- * `scripts/usage-schema-fixture.ts`; each new migration adds one (the guard below).
- */
+// The fixtures and when to add one: CONTRIBUTING.md, "Pull requests" (the usage log schema).
 import { afterAll, describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { copyFileSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
@@ -57,7 +53,6 @@ describe("a usage database from an earlier schema upgrades to this one", () => {
       const db = openDatabase(copy, { busyTimeoutMs: 2000 });
       try {
         const now = snapshot(db);
-        // A later migration may add tables or columns, never drop rows.
         for (const [table, n] of Object.entries(was.counts)) expect({ table, n: now.counts[table] }).toEqual({ table, n });
         expect(now.cost).toBe(was.cost);
         expect(now.callCost).toBe(was.callCost);
