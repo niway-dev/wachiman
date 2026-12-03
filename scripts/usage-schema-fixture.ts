@@ -1,15 +1,12 @@
 #!/usr/bin/env bun
 // When and why to run it: CONTRIBUTING.md, "Pull requests" (the usage log schema).
 //   bun scripts/usage-schema-fixture.ts
+// Type-checked with src/usage by `bun run check:usage` (src/usage/tsconfig.json), not by the root check.
+import type { Database } from "bun:sqlite";
 import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
-
-const DATABASE = "../src/usage/database.ts";
-const FIXTURES = "../src/usage/fixtures.ts";
-type Db = { run(sql: string, params?: unknown[]): void; close(): void };
-type Line = Record<string, unknown>;
-type DatabaseModule = { openDatabase(path: string, options: { busyTimeoutMs: number }): Db; applyLine(db: Db, line: Line): void };
-type FixturesModule = { line(over: Record<string, unknown>): Line };
+import { applyLine, openDatabase } from "../src/usage/database.ts";
+import { line } from "../src/usage/fixtures.ts";
 
 const root = join(import.meta.dir, "..");
 const dir = join(root, "test", "fixtures", "usage");
@@ -28,11 +25,10 @@ if (import.meta.main) {
     process.exit(0);
   }
   mkdirSync(dir, { recursive: true });
-  const { applyLine, openDatabase } = (await import(DATABASE)) as DatabaseModule;
-  const { line } = (await import(FIXTURES)) as FixturesModule;
-  const db = openDatabase(path, { busyTimeoutMs: 2000 });
+  let db: Database | undefined;
   let done = false;
   try {
+    db = openDatabase(path, { busyTimeoutMs: 2000 });
     const at = "2026-12-02T10:00:00.000Z";
     applyLine(db, {
       ...line({
@@ -72,8 +68,7 @@ if (import.meta.main) {
     db.run("vacuum");
     done = true;
   } finally {
-    db.close();
-    // A half-written fixture would block the next run, which never regenerates one.
+    db?.close();
     if (!done) rmSync(path, { force: true });
   }
   for (const extra of ["-wal", "-shm"]) rmSync(`${path}${extra}`, { force: true });

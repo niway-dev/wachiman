@@ -2,6 +2,6 @@
   "extends": "../../tsconfig.json",
   "compilerOptions": { "rootDir": "../.." },
   "contentMappers": [{ "package": "reylo", "extensions": [".sql"] }],
-  "include": ["."],
+  "include": [".", "../../scripts/usage-schema-fixture.ts"],
   "exclude": ["generated", "schema"]
 }

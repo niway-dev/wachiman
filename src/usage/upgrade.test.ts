@@ -18,22 +18,26 @@ const files = readdirSync(fixtures)
 const scratch = mkdtempSync(join(tmpdir(), "wachiman-usage-upgrade-"));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 
-type Snapshot = { counts: Record<string, number>; cost: number; callCost: number; runs: unknown[] };
+/** Every row of every table, by the columns the table had in the fixture; a migration may add columns. */
+type Snapshot = Record<string, { columns: string[]; rows: unknown[] }>;
 
-function snapshot(db: Database): Snapshot {
-  const tables = (
-    db.query("select name from sqlite_master where type = 'table' and name not like 'sqlite_%' and name != '__reylo_migrations'").all() as {
-      name: string;
-    }[]
-  ).map((r) => r.name);
-  const counts = Object.fromEntries(tables.map((t) => [t, (db.query(`select count(*) n from "${t}"`).get() as { n: number }).n]));
-  const sum = (sql: string) => (db.query(sql).get() as { s: number | null }).s ?? 0;
-  return {
-    counts,
-    cost: sum("select sum(cost_usd) s from runs"),
-    callCost: sum("select sum(cost_usd) s from calls"),
-    runs: db.query("select id, project_id, state, cost_usd, imported from runs order by id").all(),
-  };
+function snapshot(db: Database, shape?: Snapshot): Snapshot {
+  const tables = shape
+    ? Object.keys(shape)
+    : (
+        db
+          .query("select name from sqlite_master where type = 'table' and name not like 'sqlite_%' and name != '__reylo_migrations'")
+          .all() as {
+          name: string;
+        }[]
+      ).map((r) => r.name);
+  return Object.fromEntries(
+    tables.map((t) => {
+      const columns = shape?.[t]?.columns ?? (db.query(`pragma table_info("${t}")`).all() as { name: string }[]).map((c) => c.name);
+      const list = columns.map((c) => `"${c}"`).join(", ");
+      return [t, { columns, rows: db.query(`select ${list} from "${t}" order by ${list}`).all() }];
+    }),
+  );
 }
 
 describe("a usage database from an earlier schema upgrades to this one", () => {
@@ -48,15 +52,11 @@ describe("a usage database from an earlier schema upgrades to this one", () => {
       const before = new Database(copy, { readonly: true });
       const was = snapshot(before);
       before.close();
-      expect(was.counts.runs).toBeGreaterThan(0);
+      expect(Object.values(was).some((t) => t.rows.length > 0)).toBe(true);
 
       const db = openDatabase(copy, { busyTimeoutMs: 2000 });
       try {
-        const now = snapshot(db);
-        for (const [table, n] of Object.entries(was.counts)) expect({ table, n: now.counts[table] }).toEqual({ table, n });
-        expect(now.cost).toBe(was.cost);
-        expect(now.callCost).toBe(was.callCost);
-        expect(now.runs).toEqual(was.runs);
+        expect(snapshot(db, was)).toEqual(was);
         const ran = (db.query("select name from __reylo_migrations order by applied_at, rowid").all() as { name: string }[]).map(
           (r) => r.name,
         );
