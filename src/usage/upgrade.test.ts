@@ -18,7 +18,6 @@ const files = readdirSync(fixtures)
 const scratch = mkdtempSync(join(tmpdir(), "wachiman-usage-upgrade-"));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 
-/** Every row of every table, by the columns the table had in the fixture; a migration may add columns. */
 type Snapshot = Record<string, { columns: string[]; rows: unknown[] }>;
 
 function snapshot(db: Database, shape?: Snapshot): Snapshot {

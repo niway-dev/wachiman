@@ -58,7 +58,8 @@ report and is merged only after its author has accepted the agreement.
   to one already locked. After you lock it, run `bun scripts/usage-schema-fixture.ts`: it freezes the new
   schema as `test/fixtures/usage/schema-<last migration>.sqlite` and never rewrites an older one.
   `src/usage/upgrade.test.ts` opens every frozen database with your build, so the earlier fixtures check
-  that your migration keeps every row and every stored value, and it fails while the newest migration has no
+  that your migration keeps every row and every stored value (compared by the columns each fixture had, so a
+  new column is allowed), and it fails while the newest migration has no
   fixture. A migration that rewrites stored values on purpose, such as a backfill, fails it: change the test
   to expect the new values for that column in the same pull request.
 - Say whether an AI tool wrote part of the change, and confirm you ran it.
