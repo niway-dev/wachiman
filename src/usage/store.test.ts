@@ -8,6 +8,7 @@ import { applyLine, openDatabase } from "./database.ts";
 import { line, NOW } from "./fixtures.ts";
 import { newProcessState, spillDir } from "./spill.ts";
 import { spawnGit, type GitRunner } from "../evidence.ts";
+import { NOTICE } from "./notice.ts";
 import { openUsageStore, type RunStart } from "./store.ts";
 
 const temps: string[] = [];
@@ -56,9 +57,20 @@ const read = (dir: string, sql: string) => {
   }
 };
 const open = (dir: string, env: Record<string, string> = {}, extra: Parameters<typeof openUsageStore>[1] = {}) => {
+  const all: string[] = [];
   const warnings: string[] = [];
-  const store = openUsageStore({ WACHIMAN_HOME: dir, ...env }, { warn: (t) => warnings.push(t), state: newProcessState(), ...extra });
-  return { store, warnings };
+  const store = openUsageStore(
+    { WACHIMAN_HOME: dir, ...env },
+    {
+      warn: (t) => {
+        all.push(t);
+        if (t !== NOTICE) warnings.push(t);
+      },
+      state: newProcessState(),
+      ...extra,
+    },
+  );
+  return { store, all, warnings };
 };
 const script = join(import.meta.dir, "record-process.ts");
 const spawn = (dir: string, args: Record<string, unknown>, env: Record<string, string> = {}) =>
@@ -67,11 +79,11 @@ const spawn = (dir: string, args: Record<string, unknown>, env: Record<string, s
     stdout: "pipe",
     stderr: "pipe",
   });
-const finish = async (proc: ReturnType<typeof spawn>) => ({
-  code: await proc.exited,
-  out: await new Response(proc.stdout).text(),
-  err: await new Response(proc.stderr).text(),
-});
+const finish = async (proc: ReturnType<typeof spawn>) => {
+  const raw = await new Response(proc.stderr).text();
+  const result = { code: await proc.exited, out: await new Response(proc.stdout).text(), err: raw.replace(`${NOTICE}\n`, "") };
+  return Object.defineProperty(result, "raw", { value: raw, enumerable: false }) as typeof result;
+};
 const spillFiles = (dir: string) => (existsSync(spillDir(dir)) ? readdirSync(spillDir(dir)).filter((n) => n !== "rejected.jsonl") : []);
 
 describe("recording a run", () => {
@@ -546,5 +558,77 @@ describe("one deadline covers every step of the open (spec, 'A lock that does no
     expect(read(dir, "select id from runs order by id")).toEqual([{ id: "old" }, { id: "p" }]);
     open(dir, {}, { isAlive: () => true }).store.close();
     expect(read(dir, "select id from runs")).toEqual([{ id: "p" }]);
+  });
+});
+
+describe("the first-run notice (AC14)", () => {
+  test("says what the plan words it", () => {
+    expect(NOTICE).toBe(
+      "Wachiman now keeps a local log of what each run costs, on this machine only. Nothing is sent. See docs/usage-log.md.",
+    );
+  });
+
+  test("is passed to the warning channel once, when the database is first created, and is stored in meta", () => {
+    const dir = home();
+    const first = open(dir);
+    first.store.close();
+    expect(first.all).toEqual([NOTICE]);
+    expect(read(dir, "select key from meta where key = 'notice_shown_at'")).toHaveLength(1);
+    const second = open(dir);
+    second.store.close();
+    expect(second.all).toEqual([]);
+  });
+
+  test("is not repeated by a second store in the same process", () => {
+    const dir = home();
+    const state = newProcessState();
+    const a = open(dir, {}, { state });
+    a.store.close();
+    const b = open(dir, {}, { state });
+    b.store.close();
+    expect(a.all.filter((w) => w === NOTICE)).toHaveLength(1);
+    expect(b.all).toEqual([]);
+  });
+
+  test("goes to standard error of a process, never to standard output", async () => {
+    const dir = home();
+    const out = await finish(spawn(dir, { repoDir: repo(), calls: 1 }));
+    expect(out.out).toBe("REVIEW OUTPUT\n");
+    expect((out as typeof out & { raw: string }).raw).toBe(`${NOTICE}\n`);
+  });
+
+  test("a held write lock costs the whole review no more than the busy timeout, and the notice waits for a later open", async () => {
+    const BUSY = 400;
+    const dir = home();
+    const path = join(dir, "usage.sqlite");
+    open(dir, {}, { busyTimeoutMs: BUSY }).store.close();
+    const db = new Database(path);
+    db.run("delete from meta where key = 'notice_shown_at'");
+    db.close();
+    const proc = Bun.spawn(
+      [
+        process.execPath,
+        "-e",
+        'import { Database } from "bun:sqlite"; const db = new Database(process.argv[1]); db.run("begin immediate"); console.log("locked"); await Bun.sleep(30000);',
+        path,
+      ],
+      { stdout: "pipe", stderr: "inherit" },
+    );
+    await proc.stdout.getReader().read();
+    try {
+      const r = repo();
+      const started = performance.now();
+      const { store, all } = open(dir, { WACHIMAN_USAGE_DAYS: "0" }, { busyTimeoutMs: BUSY });
+      const run = store.beginRun(start(r));
+      store.endCall(store.beginCall(run, { operation: "review" }), cost());
+      store.endRun(run, {});
+      store.close();
+      expect(performance.now() - started).toBeLessThan(BUSY + 1000);
+      expect(all).not.toContain(NOTICE);
+      expect(spillFiles(dir)).toHaveLength(1);
+    } finally {
+      proc.kill();
+      await proc.exited;
+    }
   });
 });

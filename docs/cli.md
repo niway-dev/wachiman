@@ -86,6 +86,7 @@ equals sign: `-c <path>` did not replace the working directory's config in Bun 1
 | `pr-state [<pr>] [--repo <owner/repo>] [--json] [--wait [--timeout <s>] [--interval <s>]]` | Read-only: prints what Wachiman's own review of a pull request needs next as one JSON object (`wachiman.pr-state/1`: `wait`, `act`, `blocked`, `done` or `closed`) and exits 0, 20, 21 or 22 to match. Never posts, resolves or edits. `--wait` re-reads once per interval (default 30 s, at least 20 s) until `next` is not `wait` or the timeout (default 540 s) passes, then exits 21 with `why: timeout`. See [`pr-state`](pr-state.md). |
 | `dashboard [--json] [--out <file>] [--refresh]` | Writes one static HTML page, or prints JSON, with the spend, findings and loop rounds of every repository in the local history, from a rebuildable SQLite index. With a ledger connected it also shows GitHub Actions spend. No model call; a request only with `--refresh`. See [`dashboard`](#dashboard) and [the guide](local-dashboard.md). |
 | `ledger connect <url>`, `ledger disconnect`, `ledger pull [--since <n>d]` | Connect to the spend ledger with a read token, and download its entries to the laptop so `status` and `dashboard` can show Actions runs next to laptop runs. See [`ledger`](#ledger). |
+| `usage import` | Copies every run file under `~/.wachiman/history` into the local [usage log](usage-log.md#import-what-you-already-have), once each, and prints a count. See [`usage`](#usage). |
 | `ask [question…]` | Answers one question about the local change (or walks through it when there is no question), on your own signed-in `claude`; no GitHub call, nothing posted. See [`ask`](#ask) below. |
 | `setup [--profile <name>]` | Binds this repository to an account profile; on a terminal without `--profile` it asks. See [`setup`](#setup-doctor-profile-and-project). |
 | `init` | Writes the GitHub caller workflow and the repository settings file, or hands over to `setup`. See [`init`](#init). |
@@ -241,7 +242,7 @@ builds, with the `local-git` connector, and sends the same prompt
 | `--verify` | off (follows `WACHIMAN_VERIFY`); `--verify` forces it on | After the batches, one more call on `WACHIMAN_VERIFIER_MODEL` (default Opus 5.5) tries to refute each finding above `info`. A finding is dropped only when the verifier shows a checked disproof; one it cannot settle stays, marked `inconclusive`; a true bug that predates the change is `supported` with origin `pre-existing`. The verifier can read the base commit as well as the head. The record is `verification` in `--format json --result-version 2` ([ADR 0027](adr/0027-one-verifier-call-per-pull-request-drops-a-finding-only-with-a-checked-disproof.md), [ADR 0030](adr/0030-review-result-2-carries-verification-and-origin-with-an-explicit-downgrade-to-1.md)) |
 | `--no-verify` | — | Turn verification off for this run, even when `WACHIMAN_VERIFY` is on. With `--verify` it is a usage error |
 | `--result-version 1\|2` | `1` for committed; `2` for working-tree, and for a [distributed-repo](formats/workspace-manifest.md) run that lists a sibling (read or not) or applied a contract | With `--format json` only (any other use exits 2): which result version to write. `1` with a distributed-repo run that lists a sibling (read or not) or applied a contract exits 2 before any call (pass `--no-distributed-repo` or `--result-version 2`). `1` is the committed form (`toResultV1`): no `verification` block, and one line in `execution.notices` saying how verification went. `2` is the full result, with each finding's `origin`, `verification` and `tier` |
-| `--history` | off (or `WACHIMAN_HISTORY=1`) | Save the run under `~/.wachiman/history` and label each finding `new` or `open since <sha7>`; see [local review](local-review.md#keep-a-history-of-your-runs-optional). The prompts are the same with or without it |
+| `--history` | off (or `WACHIMAN_HISTORY=1`) | Save the run under `~/.wachiman/history` (the [usage log](usage-log.md) is always written, with or without this flag) and label each finding `new` or `open since <sha7>`; see [local review](local-review.md#keep-a-history-of-your-runs-optional). The prompts are the same with or without it |
 | `--mode patrol\|detective` | patrol (follows `WACHIMAN_MODE`, then `mode` in `.wachiman.yml`) | Review depth for this run. Detective adds three K9 units per batch for about 4x the cost; the flag wins over the variable and the file. Any other value is a usage error. See [review modes](configuration.md#review-modes); `ask` and the GitHub mode do not take it |
 | `--no-memory` | off | Review as if the repository had no `.wachiman/memory/` folder and you had no personal memory for it: nothing is loaded, no conventions reach the prompt, no exception is matched, and the result has no `memory` or `muted` field. Stderr says `memory: off (--no-memory)`. It exists for the control arm of the [memory replay](memory-replay.md); `ask` and the GitHub mode do not take it |
 | `--distributed-repo` | off (or the per-user default in `~/.wachiman/workspaces.json`) | Also read the sibling repositories the workspace manifest declares, for this run: when the change touches one side of a contract, the review gets read-only snapshots of the other sides, at the version the contract's rule picks. A run turned on by the per-user default prints `distributed-repo: on (default from <file>)` first. With no workspace found it exits 2. Never fetches; local only ([format of both files](formats/workspace-manifest.md)) |
@@ -403,8 +404,8 @@ Two differences from `local` that matter:
 
 - **It reads the history store without `--history`.** It needs the stored review to ground the
   answer. This is a deliberate exception to the `--history` row of the `local` table, which says
-  the store is written only when that flag is given. `ask` writes nothing to the store; the only
-  file it writes is `--output`, if you pass one. The local promise in
+  the store is written only when that flag is given. `ask` writes nothing to the history store; the only
+  file it writes besides `--output` (if you pass one) is its row in the [usage log](usage-log.md), which every `local`, `loop` and `ask` run writes. The local promise in
   [ADR 0019](adr/0019-a-review-core-behind-source-and-sink-ports-and-a-local-subscription-mode.md)
   (no telemetry unless you opted in, no GitHub request) is unchanged.
 - **It refuses `ANTHROPIC_API_KEY`, as `local` does**, so the call goes to your subscription.
@@ -1193,10 +1194,24 @@ repository's key. It runs no `claude` and calls no GitHub. With no history, `--j
 | `--all-repos` | Every repository in the history, not just this clone's |
 | `--json` | The replayed state as `wachiman.history-state/1` JSON (an internal format, like the files it reads) |
 | `--verdict <id> correct\|partial\|wrong\|intentional\|not-important [--reason <text>]` | Record your judgement of a finding (the id is in the report and the listing); the listing shows it. `intentional` (the code is meant to be that way) and `not-important` (right, but not worth acting on) feed [`memory report`](#memory); the loop does not release a blocking finding for them, only for `wrong` with a reason. A verdicts file written before these words reads as before |
-| `--forget [--all]` | Delete this repository's history, or all of `~/.wachiman/history`; prints what was removed. It takes no `--all-repos`, `--json` or `--since` (usage error) |
+| `--forget [--all]` | Delete this repository's history, or all of `~/.wachiman/history`, and the matching rows of the [usage log](usage-log.md#forget); prints what was removed. It takes no `--all-repos`, `--json` or `--since` (usage error) |
 
-Exit codes: 0 listed, recorded or forgotten (a missing history prints one line and exits 0); 2 usage
-error, including a `--verdict` id that matches no finding.
+Exit codes: 0 listed, recorded or forgotten (a missing history prints one line and exits 0); 1 `--forget`
+could not clear the usage log (the run files are kept); 2 usage error, including a `--verdict` id that
+matches no finding.
+
+### `usage`
+
+`wachiman usage import` reads every run file under `~/.wachiman/history` and adds each run to the
+[usage log](usage-log.md#import-what-you-already-have) once, marked as imported, with credential
+`unknown` and what the file lacks left empty. A second run adds nothing. It reads no repository, calls no
+`claude` and no GitHub, and prints one line: how many runs it imported, how many were already in the log,
+and how many records it skipped because they could not be mapped (each named on standard error). When it
+creates the log, the first-run notice goes to standard error.
+
+Exit codes: 0 done (also when there is nothing to import); 1 the usage log could not be opened or
+written, a `history --forget` ran during the import and stopped it, or an unfinished forget blocks it (run that
+forget again; see [usage log](usage-log.md)); 2 usage error.
 
 ### `status`
 

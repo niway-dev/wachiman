@@ -3,6 +3,10 @@ import type { Database } from "bun:sqlite";
 import { migrate as migrateStorage } from "reylo";
 import { asMigrationStorage } from "./sqlite-storage.ts";
 
+export { default as countForgettable } from "./queries/count_forgettable.sql";
+export { default as deleteMeta } from "./queries/delete_meta.sql";
+export { default as deleteProjectRuns } from "./queries/delete_project_runs.sql";
+export { default as deleteProjects } from "./queries/delete_projects.sql";
 export { default as deleteRunFiles } from "./queries/delete_run_files.sql";
 export { default as deleteRunFindings } from "./queries/delete_run_findings.sql";
 export { default as deleteRunsBefore } from "./queries/delete_runs_before.sql";

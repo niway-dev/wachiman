@@ -36,7 +36,7 @@ yes from an earlier one.
 
 | For | You need |
 | --- | --- |
-| Both modes | `git`, and Node.js 20 or newer or Bun 1.3 or newer (for the CLI) |
+| Both modes | `git`, and Node.js 20 or newer or Bun 1.4.5 or newer (for the CLI) |
 | Local | Claude Code (`claude`), signed in. It is the person's own install: get it from the [Claude Code documentation](https://code.claude.com/docs). Do not install it for them |
 | Actions | The GitHub CLI `gh`, signed in as an account that can add a secret and a workflow to the repository: step 5b reads the login with `gh api`, and step 6 uses `gh secret` |
 

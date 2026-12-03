@@ -419,7 +419,8 @@ GitHub-side applies.
   `WACHIMAN_MAX_TURNS`, `WACHIMAN_CALL_TIMEOUT_S` and `WACHIMAN_EXCLUDE`.
   Also `WACHIMAN_HISTORY=1` (keep the [history](local-review.md#keep-a-history-of-your-runs-optional)
   of the run, the same as `--history`) and `WACHIMAN_HISTORY_DAYS` (days to keep it, default 30,
-  `0` forever, anything else exits 2 before any call). GitHub mode ignores both.
+  `0` forever, anything else exits 2 before any call). GitHub mode ignores both. The [usage log](usage-log.md) has its own
+  `WACHIMAN_USAGE_DAYS` (default 365, `0` forever; an invalid value keeps 365 with a warning).
 - **Warning only:** when the estimate is above `WACHIMAN_BUDGET_USD` (less the verifier and memory reserves when they apply), `local` prints one line on
   stderr and continues; it never refuses or asks ([ADR 0062](adr/0062-a-review-the-run-cannot-pay-for-in-full-is-skipped-and-the-operator-approves-a-budget-for-one-head.md)).
   `WACHIMAN_SIZE_GATE_USD` has no effect. The money caps are `WACHIMAN_BUDGET_USD` for the run and
@@ -455,7 +456,7 @@ Proxy and base-URL variables are deliberately not on those lists, so they cannot
 redirect the key; there is no configuration for routing provider traffic through a proxy.
 
 The `gh` CLI and the provider's binary (`claude`, or `codex`) must be on the `PATH`. The engine runs
-on Bun 1.3 or later (`package.json`).
+on Bun 1.4.5 or later (`package.json`).
 
 ## Mentions and commands
 

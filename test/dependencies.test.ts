@@ -129,6 +129,9 @@ describe("the usage log stays out of GitHub Actions", () => {
   });
 
   test("nor has the static closure of the CLI, the local commands and the loop: the store loads by dynamic import", () => {
+    const adminLoader = readFileSync(join(SRC, "usage-admin.ts"), "utf8");
+    expect(adminLoader).toContain('"./usage/admin.ts"');
+    expect(specifiers(join(SRC, "usage-admin.ts")).filter(({ spec }) => /usage\/admin/.test(spec))).toEqual([]);
     const roots = [join(SRC, "cli.ts"), join(SRC, "local.ts"), join(SRC, "local-ask.ts"), join(SRC, "loop", "command.ts")];
     // Why only src/usage/ here: spec, AC9.
     expect([...staticClosure(roots)].filter((f) => f.startsWith(USAGE_DIR)).map(rel)).toEqual([]);
@@ -148,6 +151,14 @@ describe("the usage log stays out of GitHub Actions", () => {
       .filter((f) => /\bopenUsageRun\b|\busage:\s*recorder\b|\.\.\.\(recorder \? \{ usage/.test(readFileSync(f, "utf8")))
       .map(rel);
     expect(setters.sort()).toEqual(["src/local-ask.ts", "src/local.ts"]);
+  });
+
+  test("only the CLI names usage-admin (import and forget), so no review path can reach it", () => {
+    const users = sourceFiles(SRC)
+      .filter((f) => !f.startsWith(USAGE_DIR) && !f.endsWith(".test.ts"))
+      .filter((f) => specifiers(f).some(({ spec }) => /(^|\/)usage-admin$/.test(spec)))
+      .map(rel);
+    expect(users).toEqual(["src/cli.ts"]);
   });
 
   test("the scanner finds a src/usage/ file reached through a static import and ignores a type-only one", () => {

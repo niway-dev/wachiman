@@ -10,6 +10,7 @@ import {
   failPendingCalls,
   failRun,
   getCallState,
+  deleteMeta,
   getMeta,
   getRunState,
   insertRunFile,
@@ -24,6 +25,7 @@ import {
 } from "./generated/store.generated.js";
 import { ensureMachine, ensureProject, newId } from "./identity.ts";
 import type { SpillLine } from "./rows.ts";
+import type { ForgetPending } from "./types.ts";
 
 const DAY_MS = 86_400_000;
 const STALE_HEARTBEAT_MS = 6 * 3_600_000;
@@ -129,8 +131,76 @@ export function renameDamaged(path: string, now: Date): string {
   return target;
 }
 
-export function applyLine(db: Database, spill: SpillLine): void {
+/** Thrown inside a line's transaction when `forget` ran since the importer began its file (spec, "Forget"). */
+export class ForgetHappened extends Error {}
+
+const generationOf = (db: Database) => Number(getMeta.runSync(db, { key: "forget_generation" })?.value ?? 0);
+
+/** What an importer reads once per call, to pass to `applyLine`. */
+export const forgetGeneration = generationOf;
+
+const MARKER = "forget_in_progress";
+
+const isRepo = (r: unknown): r is { key: string; path: string } =>
+  typeof r === "object" &&
+  r !== null &&
+  typeof (r as { key?: unknown }).key === "string" &&
+  typeof (r as { path?: unknown }).path === "string";
+
+const parseMarker = (value: string): { all?: unknown; repos?: unknown } => {
+  try {
+    return (JSON.parse(value) ?? {}) as { all?: unknown; repos?: unknown };
+  } catch {
+    return {};
+  }
+};
+
+// Spec, "Forget".
+const readPending = (db: Database): ForgetPending | undefined => {
+  const value = getMeta.runSync(db, { key: MARKER })?.value;
+  if (!value) return undefined;
+  const { all, repos } = parseMarker(value);
+  const valid = Array.isArray(repos) && repos.every(isRepo);
+  return valid && (all === true || repos.length > 0) ? { all: all === true, repos } : { all: true, repos: [] };
+};
+
+const savePending = (db: Database, pending: ForgetPending) => {
+  if (pending.all || pending.repos.length > 0) setMeta.runSync(db, { key: MARKER, value: JSON.stringify(pending) });
+  else deleteMeta.runSync(db, { key: MARKER });
+};
+
+// Spec, "Forget". `repo` undefined is `--all`.
+export function beginForget(db: Database, repo: { key: string; path: string } | undefined): void {
   db.transaction(() => {
+    const pending = readPending(db) ?? { all: false, repos: [] };
+    if (!repo) pending.all = true;
+    else if (!pending.repos.some((r) => r.key === repo.key)) pending.repos.push(repo);
+    savePending(db, pending);
+    setMeta.runSync(db, { key: "forget_generation", value: String(generationOf(db) + 1) });
+  }).immediate();
+}
+
+// Spec, "Forget".
+export function clearForgetInProgress(db: Database, repoKey: string | undefined): void {
+  db.transaction(() => {
+    const pending = readPending(db);
+    if (!pending) return;
+    savePending(
+      db,
+      repoKey === undefined ? { all: false, repos: [] } : { all: pending.all, repos: pending.repos.filter((r) => r.key !== repoKey) },
+    );
+  }).immediate();
+}
+
+// Spec, "Forget".
+export function forgetInProgress(db: Database): ForgetPending | undefined {
+  return readPending(db);
+}
+
+export function applyLine(db: Database, spill: SpillLine, generation?: number, checkForget = false): void {
+  db.transaction(() => {
+    if (generation !== undefined && generationOf(db) !== generation) throw new ForgetHappened("forget ran during the import");
+    if (checkForget && forgetInProgress(db)) throw new ForgetHappened("a forget is running");
     const machine = ensureMachine(db, spill.machine);
     const project = ensureProject(db, { ...spill.project, upload_id: newId() });
     const run = { ...spill.run, machine_id: machine.id, project_id: project.id };

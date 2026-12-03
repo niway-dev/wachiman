@@ -6,6 +6,7 @@ import { wachimanHome } from "../accounts/config.ts";
 import { parseKeepDays } from "../history/store.ts";
 import { applyLine, isBusy, markStale, openDatabase, openOrReplaceDamaged, pruneOld, setBusyTimeout, spendBudget } from "./database.ts";
 import { describeMachine, ensureMachine, ensureProject, newId, projectIdentity, type ProjectIdentity } from "./identity.ts";
+import { claimNotice, NOTICE } from "./notice.ts";
 import type { CallRow, FileRow, FindingRow, MachineRow, ProjectRow, RunRow, SpillLine } from "./rows.ts";
 import type { RunStart, UsageStore } from "./types.ts";
 import { appendSpill, importSpill, newProcessState, spillFile, type ProcessState } from "./spill.ts";
@@ -100,6 +101,7 @@ export function openUsageStore(env: Record<string, string | undefined>, options:
     tidyPending = false;
     const opened = db;
     try {
+      let claimed = false;
       const steps = [
         () => importSpill(opened, home, state, { now: now(), isAlive, deadline }),
         () => markStale(opened, now(), isAlive),
@@ -109,6 +111,13 @@ export function openUsageStore(env: Record<string, string | undefined>, options:
             now(),
             retentionDays(env, (text) => warnOnce("retention", text)),
           ),
+        () => {
+          try {
+            claimed = claimNotice(opened, now());
+          } catch (error) {
+            if (isBusy(error)) throw error;
+          }
+        },
       ];
       for (const step of steps) {
         if (Date.now() >= deadline) break;
@@ -116,6 +125,7 @@ export function openUsageStore(env: Record<string, string | undefined>, options:
         step();
       }
       setBusyTimeout(opened, busyTimeoutMs);
+      if (claimed) warnOnce("notice", NOTICE);
     } catch (error) {
       openError = error;
       giveUpOnLock(error);

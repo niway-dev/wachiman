@@ -24,7 +24,7 @@ wachiman profile list --json     # which accounts exist on this machine?
 wachiman doctor --json           # what a local run would use, and what would fail
 ```
 
-If `wachiman` is not found, ask the person before installing it globally. It needs Node.js 20 or newer, or Bun 1.3 or newer, plus a Claude Code installation (`claude`) for local reviews:
+If `wachiman` is not found, ask the person before installing it globally. It needs Node.js 20 or newer, or Bun 1.4.5 or newer, plus a Claude Code installation (`claude`) for local reviews:
 
 ```sh
 npm i -g wachiman      # or: bun add -g wachiman

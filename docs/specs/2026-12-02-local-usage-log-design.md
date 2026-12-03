@@ -283,9 +283,40 @@ forget.
 
 Forget is a command the user runs on purpose, so unlike the review path it fails loudly. If the store
 cannot be opened, or the delete does not commit, it exits non-zero with the reason and never reports
-success; the run files are only deleted after the usage rows are, so a retry finishes both. Spill files
-of that repository are deleted with them, and so is `usage-spill/rejected.jsonl`. A database renamed
-aside as damaged is not opened; forget names it in its output so the user can delete it.
+success; the run files are only deleted after the usage rows are, so a retry finishes both. A database
+renamed aside as damaged is not opened; forget names it in its output so the user can delete it.
+
+Spill files are never rewritten, because their writers may still append. Forget first adds one to the
+`meta` key `forget_generation` in a write transaction. The spill importer reads that number once, when
+its import begins, and checks it again inside each line's transaction; when it changed, the importer
+stops the whole import without applying the line (a later file must not be read under the new number),
+and releasing its claim tolerates the file being gone. `wachiman usage import` follows the same rule: it
+reads the number once before it applies any run, and when a forget moved it, stops, says so on standard
+error and exits 1; running the import again finishes it. That check only covers a forget that begins while
+an import runs. For one that is already running, forget also sets the `meta` key `forget_in_progress`
+(JSON `{all, repos}`: whether `--all` still has to be forgotten, and the repositories, each as a key and the
+absolute `--repo-dir` path that forget used; clearing the last scope deletes the key), in the same write transaction as the generation bump. Setting and clearing the marker each read,
+merge and write in one transaction, so overlapping forgets cannot drop each other's repository. Any
+non-empty value that is not a valid `{all, repos}` naming at least one scope (an old or damaged value) is
+treated as `--all`. The marker is persistent: it does not depend on any process being alive. It is cleared
+only by a forget that finishes, meaning the usage rows and then the run files are deleted (`runForget`,
+after `runHistory` succeeds): a finished `--all` clears everything, a finished repository forget removes
+only its own entry. Every failure after the marker is set (`runHistory` failing or throwing, or the marker
+not clearing) leaves it set, and forget says on standard error that some run files may still be on disk and
+that `usage import` is refused until the forget is run again and succeeds. When forget set no marker (no
+`usage.sqlite`, no spill files) its failure message instead says `usage import` can still import the
+remaining run files, so run the forget again first. A second forget while the marker is set works as any
+other. `wachiman usage import` refuses to start while the marker is set: it prints on standard error that
+a forget did not finish, names each `wachiman history --forget --repo-dir <path>` to run again and, always,
+`wachiman history --forget --all` as the way out when that checkout is gone, and exits 1; it checks the
+marker again inside each line's transaction, as it does the generation. The marker is only set when forget
+opens the database, so a forget on a machine with no `usage.sqlite` and no spill files sets none.
+`drainSpill` applies without the check, because forget is the one that moved the number. Forget then
+applies every spill file itself, claiming a plain file by rename first so later appends go to a new
+file, importing a claimed file in place (a line applied twice changes nothing), and deleting each file
+once applied; lines appended after the claim are new data and are not forgotten. Only then does it
+delete the repository's projects and their runs in one transaction, and `usage-spill/rejected.jsonl`.
+Forget creates `usage.sqlite` only when spill files wait for it.
 
 ### Retention setting
 
@@ -384,7 +415,7 @@ fails, it prints the warning and returns. No path reaches the review's result or
 | AC8 | `wachiman loop` records one run per review it makes, with `command = loop` and the round number; a round the loop retries after a failure leaves two runs with the same round number, the first one `failed`; `wachiman ask` records one run with `command = ask`. |
 | AC9 | The GitHub `review` entry point never loads the store module and creates no file under the home. `test/dependencies.test.ts` already computes the static import closure of a file and uses it to keep `chalk` and `@clack/*` out of what the review paths load; unit 4 adds a case with the same helper: the static import closure of `src/engine.ts` and the providers contains no file under `src/usage/` and no `bun:sqlite` (the CLI's closure is checked for `src/usage/` only, because the history index already imports `bun:sqlite`); the laptop entry points load the store by dynamic import. |
 | AC10 | `wachiman usage import` reads every run file under `history/`, inserts each once with `imported = 1`, leaves fields the file lacks empty with `credential = 'unknown'`, and a second run inserts nothing. |
-| AC11 | A run older than 365 days (or `WACHIMAN_USAGE_DAYS`) is deleted with its calls on the next open; project and machine rows are never pruned. `history --forget` for a repository deletes every project row of that repository, whatever its root, with its runs, calls, file rows and finding counts. |
+| AC11 | A run older than 365 days (or `WACHIMAN_USAGE_DAYS`) is deleted with its calls by the first open after the daily prune is due (it runs at most once a day); project and machine rows are never pruned. `history --forget` for a repository deletes every project row of that repository, whatever its root, with its runs, calls, file rows and finding counts. |
 | AC12 | No table holds code, finding titles or finding bodies. |
 | AC13 | The published package runs with no database reachable and with `DATABASE_URL` set to an unrelated value, without reading it. |
 | AC14 | The first creation of the database prints the notice once, on standard error; later runs print nothing. With `--format json`, standard output is byte for byte what it was without the log, with the notice and with a write warning. |
@@ -432,7 +463,7 @@ one of those cannot be made to work, the fallback is the same schema and `.sql` 
 - ADR 0065 (telemetry) is not touched in this stage, because nothing is sent.
 
 All of them are proposed and take effect when stage 1 merges. The build order is
-[the stage 1 plan](../plans/2026-12-02-usage-log-stage-1.md).
+the stage 1 plan, which was deleted when stage 1 shipped (git keeps it).
 
 ## Review observations and how each was resolved (2026-12-02)
 
@@ -487,11 +518,11 @@ All of them are proposed and take effect when stage 1 merges. The build order is
 | 47 | A killed run's calls were not counted as unknown cost, so it showed $0 as if known | Marking stale calls `failed` adds them to `unknown_cost_calls` |
 | 48 | Two processes opening a new database could create two machine rows | One-row constraint and insert-or-ignore, for machine and project |
 | 49 | Other stale passages (ADR 0066 "no output", ADR 0061 header and non-goals, flow 4 diagram, target kinds, base decision 9, the ledger's storage promise) | Each corrected; the ledger promise is named as a stage 2 change |
-| 56 | Calls failed by the stale rule were not marked `cost_known = 0` | They are |
-| 57 | ADRs linked to the plan, which is deleted when stage 1 ships, and gave different moments for taking effect | ADRs link the design; all take effect with the release that ships stage 1 |
-| 55 | `calls.files` and `calls.lines` had no source: `CallCost` carries neither | Removed, by the owner's rule for facts nothing fills |
-| 53 | Retention setting values, a failed dynamic import and a stuck lock were unspecified | "Retention setting" and "When a write fails" |
-| 54 | Forget did not cover damaged databases and rejected spill lines | It deletes rejected lines and names damaged files |
 | 50 | A late completion left the run's totals wrong | Totals are recomputed from the calls on every change |
 | 51 | No rule for a damaged database or a broken spill line | Renamed aside and recreated; broken lines kept apart |
 | 52 | Layers 3 and 4 could ship in different releases | The plan releases the stack together |
+| 53 | Retention setting values, a failed dynamic import and a stuck lock were unspecified | "Retention setting" and "When a write fails" |
+| 54 | Forget did not cover damaged databases and rejected spill lines | It deletes rejected lines and names damaged files |
+| 55 | `calls.files` and `calls.lines` had no source: `CallCost` carries neither | Removed, by the owner's rule for facts nothing fills |
+| 56 | Calls failed by the stale rule were not marked `cost_known = 0` | They are |
+| 57 | ADRs linked to the plan, which is deleted when stage 1 ships, and gave different moments for taking effect | ADRs link the design; all take effect with the release that ships stage 1 |

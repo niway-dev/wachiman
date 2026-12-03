@@ -4169,186 +4169,226 @@ function asMigrationStorage(db) {
   };
 }
 
+// src/usage/queries/count_forgettable.sql
+var sql = `with input as (select CAST(? AS TEXT) as repo_key)
+select
+  (select count(*) from runs where project_id in (select id from projects, input where input.repo_key = '' or projects.repo_key = input.repo_key)) as runs,
+  (select count(*) from projects, input where input.repo_key = '' or projects.repo_key = input.repo_key) as projects`;
+var raw = `with input as (select :repo_key::text as repo_key)
+select
+  (select count(*) from runs where project_id in (select id from projects, input where input.repo_key = '' or projects.repo_key = input.repo_key)) as runs,
+  (select count(*) from projects, input where input.repo_key = '' or projects.repo_key = input.repo_key) as projects
+`;
+var params = ["repo_key"];
+var count_forgettable_default = defineSqliteQuery({ sql: raw, params, cardinality: "one", readOnly: true, text: sql, order: ["repo_key"], inputs: { repo_key: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, cast: "text", nullable: false } }, columns: [["runs", "int"], ["projects", "int"]], row: (v) => ({ runs: v[0], projects: v[1] }), source: "queries/count_forgettable.sql", sqlcommenter: true, jsonSchema: { input: { $schema: "https://json-schema.org/draft/2020-12/schema", type: "object", properties: { repo_key: { type: "string" } }, required: ["repo_key"], additionalProperties: false }, output: { $schema: "https://json-schema.org/draft/2020-12/schema", type: "object", properties: { runs: { type: "integer", format: "int64" }, projects: { type: "integer", format: "int64" } }, required: ["runs", "projects"] } }, checks });
+// src/usage/queries/delete_meta.sql
+var sql2 = `delete from meta
+where key = ?`;
+var raw2 = `delete from meta
+where key = :key
+`;
+var params2 = ["key"];
+var delete_meta_default = defineSqliteQuery({ sql: raw2, params: params2, cardinality: "none", text: sql2, order: ["key"], inputs: { key: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: false } }, columns: [], source: "queries/delete_meta.sql", sqlcommenter: true, jsonSchema: { input: { $schema: "https://json-schema.org/draft/2020-12/schema", type: "object", properties: { key: { type: "string" } }, required: ["key"], additionalProperties: false }, output: { $schema: "https://json-schema.org/draft/2020-12/schema", type: "null" } } });
+// src/usage/queries/delete_project_runs.sql
+var sql3 = `with input as (select CAST(? AS TEXT) as repo_key)
+delete from runs
+where project_id in (select id from projects, input where input.repo_key = '' or projects.repo_key = input.repo_key)`;
+var raw3 = `with input as (select :repo_key::text as repo_key)
+delete from runs
+where project_id in (select id from projects, input where input.repo_key = '' or projects.repo_key = input.repo_key)
+`;
+var params3 = ["repo_key"];
+var delete_project_runs_default = defineSqliteQuery({ sql: raw3, params: params3, cardinality: "none", text: sql3, order: ["repo_key"], inputs: { repo_key: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, cast: "text", nullable: false } }, columns: [], source: "queries/delete_project_runs.sql", sqlcommenter: true, jsonSchema: { input: { $schema: "https://json-schema.org/draft/2020-12/schema", type: "object", properties: { repo_key: { type: "string" } }, required: ["repo_key"], additionalProperties: false }, output: { $schema: "https://json-schema.org/draft/2020-12/schema", type: "null" } }, checks });
+// src/usage/queries/delete_projects.sql
+var sql4 = `with input as (select CAST(? AS TEXT) as repo_key)
+delete from projects
+where id in (select id from projects, input where input.repo_key = '' or projects.repo_key = input.repo_key)`;
+var raw4 = `with input as (select :repo_key::text as repo_key)
+delete from projects
+where id in (select id from projects, input where input.repo_key = '' or projects.repo_key = input.repo_key)
+`;
+var params4 = ["repo_key"];
+var delete_projects_default = defineSqliteQuery({ sql: raw4, params: params4, cardinality: "none", text: sql4, order: ["repo_key"], inputs: { repo_key: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, cast: "text", nullable: false } }, columns: [], source: "queries/delete_projects.sql", sqlcommenter: true, jsonSchema: { input: { $schema: "https://json-schema.org/draft/2020-12/schema", type: "object", properties: { repo_key: { type: "string" } }, required: ["repo_key"], additionalProperties: false }, output: { $schema: "https://json-schema.org/draft/2020-12/schema", type: "null" } }, checks });
 // src/usage/queries/delete_run_files.sql
-var sql = `delete from run_files
+var sql5 = `delete from run_files
 where run_id = ?`;
-var raw = `delete from run_files
+var raw5 = `delete from run_files
 where run_id = :run_id
 `;
-var params = ["run_id"];
-var delete_run_files_default = defineSqliteQuery({ sql: raw, params, cardinality: "none", text: sql, order: ["run_id"], inputs: { run_id: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: false } }, columns: [], source: "queries/delete_run_files.sql", sqlcommenter: true, jsonSchema: { input: { $schema: "https://json-schema.org/draft/2020-12/schema", type: "object", properties: { run_id: { type: "string" } }, required: ["run_id"], additionalProperties: false }, output: { $schema: "https://json-schema.org/draft/2020-12/schema", type: "null" } } });
+var params5 = ["run_id"];
+var delete_run_files_default = defineSqliteQuery({ sql: raw5, params: params5, cardinality: "none", text: sql5, order: ["run_id"], inputs: { run_id: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: false } }, columns: [], source: "queries/delete_run_files.sql", sqlcommenter: true, jsonSchema: { input: { $schema: "https://json-schema.org/draft/2020-12/schema", type: "object", properties: { run_id: { type: "string" } }, required: ["run_id"], additionalProperties: false }, output: { $schema: "https://json-schema.org/draft/2020-12/schema", type: "null" } } });
 // src/usage/queries/delete_run_findings.sql
-var sql2 = `delete from run_findings
+var sql6 = `delete from run_findings
 where run_id = ?`;
-var raw2 = `delete from run_findings
+var raw6 = `delete from run_findings
 where run_id = :run_id
 `;
-var params2 = ["run_id"];
-var delete_run_findings_default = defineSqliteQuery({ sql: raw2, params: params2, cardinality: "none", text: sql2, order: ["run_id"], inputs: { run_id: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: false } }, columns: [], source: "queries/delete_run_findings.sql", sqlcommenter: true, jsonSchema: { input: { $schema: "https://json-schema.org/draft/2020-12/schema", type: "object", properties: { run_id: { type: "string" } }, required: ["run_id"], additionalProperties: false }, output: { $schema: "https://json-schema.org/draft/2020-12/schema", type: "null" } } });
+var params6 = ["run_id"];
+var delete_run_findings_default = defineSqliteQuery({ sql: raw6, params: params6, cardinality: "none", text: sql6, order: ["run_id"], inputs: { run_id: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: false } }, columns: [], source: "queries/delete_run_findings.sql", sqlcommenter: true, jsonSchema: { input: { $schema: "https://json-schema.org/draft/2020-12/schema", type: "object", properties: { run_id: { type: "string" } }, required: ["run_id"], additionalProperties: false }, output: { $schema: "https://json-schema.org/draft/2020-12/schema", type: "null" } } });
 // src/usage/queries/delete_runs_before.sql
-var sql3 = `delete from runs
+var sql7 = `delete from runs
 where started_at < ?`;
-var raw3 = `delete from runs
+var raw7 = `delete from runs
 where started_at < :cutoff
 `;
-var params3 = ["cutoff"];
-var delete_runs_before_default = defineSqliteQuery({ sql: raw3, params: params3, cardinality: "none", text: sql3, order: ["cutoff"], inputs: { cutoff: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: false } }, columns: [], source: "queries/delete_runs_before.sql", sqlcommenter: true, jsonSchema: { input: { $schema: "https://json-schema.org/draft/2020-12/schema", type: "object", properties: { cutoff: { type: "string" } }, required: ["cutoff"], additionalProperties: false }, output: { $schema: "https://json-schema.org/draft/2020-12/schema", type: "null" } } });
+var params7 = ["cutoff"];
+var delete_runs_before_default = defineSqliteQuery({ sql: raw7, params: params7, cardinality: "none", text: sql7, order: ["cutoff"], inputs: { cutoff: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: false } }, columns: [], source: "queries/delete_runs_before.sql", sqlcommenter: true, jsonSchema: { input: { $schema: "https://json-schema.org/draft/2020-12/schema", type: "object", properties: { cutoff: { type: "string" } }, required: ["cutoff"], additionalProperties: false }, output: { $schema: "https://json-schema.org/draft/2020-12/schema", type: "null" } } });
 // src/usage/queries/fail_pending_calls.sql
-var sql4 = `update calls
+var sql8 = `update calls
 set state = ?, cost_usd = null, cost_known = 0
 where run_id = ? and state = ?`;
-var raw4 = `update calls
+var raw8 = `update calls
 set state = :failed, cost_usd = null, cost_known = 0
 where run_id = :run_id and state = :pending
 `;
-var params4 = ["failed", "run_id", "pending"];
-var fail_pending_calls_default = defineSqliteQuery({ sql: raw4, params: params4, cardinality: "none", text: sql4, order: ["failed", "run_id", "pending"], inputs: { failed: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: false }, run_id: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: false }, pending: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: false } }, columns: [], source: "queries/fail_pending_calls.sql", sqlcommenter: true, jsonSchema: { input: { $schema: "https://json-schema.org/draft/2020-12/schema", type: "object", properties: { failed: { type: "string" }, run_id: { type: "string" }, pending: { type: "string" } }, required: ["failed", "run_id", "pending"], additionalProperties: false }, output: { $schema: "https://json-schema.org/draft/2020-12/schema", type: "null" } } });
+var params8 = ["failed", "run_id", "pending"];
+var fail_pending_calls_default = defineSqliteQuery({ sql: raw8, params: params8, cardinality: "none", text: sql8, order: ["failed", "run_id", "pending"], inputs: { failed: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: false }, run_id: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: false }, pending: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: false } }, columns: [], source: "queries/fail_pending_calls.sql", sqlcommenter: true, jsonSchema: { input: { $schema: "https://json-schema.org/draft/2020-12/schema", type: "object", properties: { failed: { type: "string" }, run_id: { type: "string" }, pending: { type: "string" } }, required: ["failed", "run_id", "pending"], additionalProperties: false }, output: { $schema: "https://json-schema.org/draft/2020-12/schema", type: "null" } } });
 // src/usage/queries/fail_run.sql
-var sql5 = `update runs
+var sql9 = `update runs
 set state = ?
 where id = ? and state = ?`;
-var raw5 = `update runs
+var raw9 = `update runs
 set state = :failed
 where id = :id and state = :pending
 `;
-var params5 = ["failed", "id", "pending"];
-var fail_run_default = defineSqliteQuery({ sql: raw5, params: params5, cardinality: "none", text: sql5, order: ["failed", "id", "pending"], inputs: { failed: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: false }, id: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: false }, pending: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: false } }, columns: [], source: "queries/fail_run.sql", sqlcommenter: true, jsonSchema: { input: { $schema: "https://json-schema.org/draft/2020-12/schema", type: "object", properties: { failed: { type: "string" }, id: { type: "string" }, pending: { type: "string" } }, required: ["failed", "id", "pending"], additionalProperties: false }, output: { $schema: "https://json-schema.org/draft/2020-12/schema", type: "null" } } });
+var params9 = ["failed", "id", "pending"];
+var fail_run_default = defineSqliteQuery({ sql: raw9, params: params9, cardinality: "none", text: sql9, order: ["failed", "id", "pending"], inputs: { failed: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: false }, id: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: false }, pending: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: false } }, columns: [], source: "queries/fail_run.sql", sqlcommenter: true, jsonSchema: { input: { $schema: "https://json-schema.org/draft/2020-12/schema", type: "object", properties: { failed: { type: "string" }, id: { type: "string" }, pending: { type: "string" } }, required: ["failed", "id", "pending"], additionalProperties: false }, output: { $schema: "https://json-schema.org/draft/2020-12/schema", type: "null" } } });
 // src/usage/queries/get_call_state.sql
-var sql6 = `select state
-from calls
-where id = ?`;
-var raw6 = `select state
-from calls
-where id = :id
-`;
-var params6 = ["id"];
-var get_call_state_default = defineSqliteQuery({ sql: raw6, params: params6, cardinality: "maybeOne", readOnly: true, text: sql6, order: ["id"], inputs: { id: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: false } }, columns: [["state", "text"]], row: (v) => ({ state: v[0] }), source: "queries/get_call_state.sql", sqlcommenter: true, jsonSchema: { input: { $schema: "https://json-schema.org/draft/2020-12/schema", type: "object", properties: { id: { type: "string" } }, required: ["id"], additionalProperties: false }, output: { $schema: "https://json-schema.org/draft/2020-12/schema", anyOf: [{ type: "object", properties: { state: { type: "string" } }, required: ["state"] }, { type: "null" }] } } });
-// src/usage/queries/get_machine.sql
-var sql7 = `select id, created_at, os, arch, cpu, memory_gb
-from machines
-where one = 1`;
-var raw7 = `select id, created_at, os, arch, cpu, memory_gb
-from machines
-where one = 1
-`;
-var params7 = [];
-var get_machine_default = defineSqliteQuery({ sql: raw7, params: params7, cardinality: "maybeOne", readOnly: true, text: sql7, order: [], inputs: {}, columns: [["id", "text"], ["created_at", "text"], ["os", "text"], ["arch", "text"], ["cpu", "text"], ["memory_gb", "int"]], row: (v) => ({ id: v[0], created_at: v[1], os: v[2], arch: v[3], cpu: v[4], memory_gb: v[5] }), source: "queries/get_machine.sql", sqlcommenter: true, jsonSchema: { input: { $schema: "https://json-schema.org/draft/2020-12/schema", type: "object", properties: {}, required: [], additionalProperties: false }, output: { $schema: "https://json-schema.org/draft/2020-12/schema", anyOf: [{ type: "object", properties: { id: { type: ["string", "null"] }, created_at: { type: "string" }, os: { type: ["string", "null"] }, arch: { type: ["string", "null"] }, cpu: { type: ["string", "null"] }, memory_gb: { anyOf: [{ type: "integer", format: "int64" }, { type: "null" }] } }, required: ["id", "created_at", "os", "arch", "cpu", "memory_gb"] }, { type: "null" }] } } });
-// src/usage/queries/get_meta.sql
-var sql8 = `select value
-from meta
-where key = ?`;
-var raw8 = `select value
-from meta
-where key = :key
-`;
-var params8 = ["key"];
-var get_meta_default = defineSqliteQuery({ sql: raw8, params: params8, cardinality: "maybeOne", readOnly: true, text: sql8, order: ["key"], inputs: { key: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: false } }, columns: [["value", "text"]], row: (v) => ({ value: v[0] }), source: "queries/get_meta.sql", sqlcommenter: true, jsonSchema: { input: { $schema: "https://json-schema.org/draft/2020-12/schema", type: "object", properties: { key: { type: "string" } }, required: ["key"], additionalProperties: false }, output: { $schema: "https://json-schema.org/draft/2020-12/schema", anyOf: [{ type: "object", properties: { value: { type: "string" } }, required: ["value"] }, { type: "null" }] } } });
-// src/usage/queries/get_project.sql
-var sql9 = `select id, repo_key, root, group_name, name, upload_id, created_at
-from projects
-where repo_key = ? and root = ?`;
-var raw9 = `select id, repo_key, root, group_name, name, upload_id, created_at
-from projects
-where repo_key = :repo_key and root = :root
-`;
-var params9 = ["repo_key", "root"];
-var get_project_default = defineSqliteQuery({ sql: raw9, params: params9, cardinality: "maybeOne", readOnly: true, text: sql9, order: ["repo_key", "root"], inputs: { repo_key: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: false }, root: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: false } }, columns: [["id", "text"], ["repo_key", "text"], ["root", "text"], ["group_name", "text"], ["name", "text"], ["upload_id", "text"], ["created_at", "text"]], row: (v) => ({ id: v[0], repo_key: v[1], root: v[2], group_name: v[3], name: v[4], upload_id: v[5], created_at: v[6] }), source: "queries/get_project.sql", sqlcommenter: true, jsonSchema: { input: { $schema: "https://json-schema.org/draft/2020-12/schema", type: "object", properties: { repo_key: { type: "string" }, root: { type: "string" } }, required: ["repo_key", "root"], additionalProperties: false }, output: { $schema: "https://json-schema.org/draft/2020-12/schema", anyOf: [{ type: "object", properties: { id: { type: ["string", "null"] }, repo_key: { type: "string" }, root: { type: "string" }, group_name: { type: ["string", "null"] }, name: { type: "string" }, upload_id: { type: "string" }, created_at: { type: "string" } }, required: ["id", "repo_key", "root", "group_name", "name", "upload_id", "created_at"] }, { type: "null" }] } } });
-// src/usage/queries/get_run_state.sql
 var sql10 = `select state
-from runs
+from calls
 where id = ?`;
 var raw10 = `select state
-from runs
+from calls
 where id = :id
 `;
 var params10 = ["id"];
-var get_run_state_default = defineSqliteQuery({ sql: raw10, params: params10, cardinality: "maybeOne", readOnly: true, text: sql10, order: ["id"], inputs: { id: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: false } }, columns: [["state", "text"]], row: (v) => ({ state: v[0] }), source: "queries/get_run_state.sql", sqlcommenter: true, jsonSchema: { input: { $schema: "https://json-schema.org/draft/2020-12/schema", type: "object", properties: { id: { type: "string" } }, required: ["id"], additionalProperties: false }, output: { $schema: "https://json-schema.org/draft/2020-12/schema", anyOf: [{ type: "object", properties: { state: { type: "string" } }, required: ["state"] }, { type: "null" }] } } });
+var get_call_state_default = defineSqliteQuery({ sql: raw10, params: params10, cardinality: "maybeOne", readOnly: true, text: sql10, order: ["id"], inputs: { id: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: false } }, columns: [["state", "text"]], row: (v) => ({ state: v[0] }), source: "queries/get_call_state.sql", sqlcommenter: true, jsonSchema: { input: { $schema: "https://json-schema.org/draft/2020-12/schema", type: "object", properties: { id: { type: "string" } }, required: ["id"], additionalProperties: false }, output: { $schema: "https://json-schema.org/draft/2020-12/schema", anyOf: [{ type: "object", properties: { state: { type: "string" } }, required: ["state"] }, { type: "null" }] } } });
+// src/usage/queries/get_machine.sql
+var sql11 = `select id, created_at, os, arch, cpu, memory_gb
+from machines
+where one = 1`;
+var raw11 = `select id, created_at, os, arch, cpu, memory_gb
+from machines
+where one = 1
+`;
+var params11 = [];
+var get_machine_default = defineSqliteQuery({ sql: raw11, params: params11, cardinality: "maybeOne", readOnly: true, text: sql11, order: [], inputs: {}, columns: [["id", "text"], ["created_at", "text"], ["os", "text"], ["arch", "text"], ["cpu", "text"], ["memory_gb", "int"]], row: (v) => ({ id: v[0], created_at: v[1], os: v[2], arch: v[3], cpu: v[4], memory_gb: v[5] }), source: "queries/get_machine.sql", sqlcommenter: true, jsonSchema: { input: { $schema: "https://json-schema.org/draft/2020-12/schema", type: "object", properties: {}, required: [], additionalProperties: false }, output: { $schema: "https://json-schema.org/draft/2020-12/schema", anyOf: [{ type: "object", properties: { id: { type: ["string", "null"] }, created_at: { type: "string" }, os: { type: ["string", "null"] }, arch: { type: ["string", "null"] }, cpu: { type: ["string", "null"] }, memory_gb: { anyOf: [{ type: "integer", format: "int64" }, { type: "null" }] } }, required: ["id", "created_at", "os", "arch", "cpu", "memory_gb"] }, { type: "null" }] } } });
+// src/usage/queries/get_meta.sql
+var sql12 = `select value
+from meta
+where key = ?`;
+var raw12 = `select value
+from meta
+where key = :key
+`;
+var params12 = ["key"];
+var get_meta_default = defineSqliteQuery({ sql: raw12, params: params12, cardinality: "maybeOne", readOnly: true, text: sql12, order: ["key"], inputs: { key: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: false } }, columns: [["value", "text"]], row: (v) => ({ value: v[0] }), source: "queries/get_meta.sql", sqlcommenter: true, jsonSchema: { input: { $schema: "https://json-schema.org/draft/2020-12/schema", type: "object", properties: { key: { type: "string" } }, required: ["key"], additionalProperties: false }, output: { $schema: "https://json-schema.org/draft/2020-12/schema", anyOf: [{ type: "object", properties: { value: { type: "string" } }, required: ["value"] }, { type: "null" }] } } });
+// src/usage/queries/get_project.sql
+var sql13 = `select id, repo_key, root, group_name, name, upload_id, created_at
+from projects
+where repo_key = ? and root = ?`;
+var raw13 = `select id, repo_key, root, group_name, name, upload_id, created_at
+from projects
+where repo_key = :repo_key and root = :root
+`;
+var params13 = ["repo_key", "root"];
+var get_project_default = defineSqliteQuery({ sql: raw13, params: params13, cardinality: "maybeOne", readOnly: true, text: sql13, order: ["repo_key", "root"], inputs: { repo_key: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: false }, root: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: false } }, columns: [["id", "text"], ["repo_key", "text"], ["root", "text"], ["group_name", "text"], ["name", "text"], ["upload_id", "text"], ["created_at", "text"]], row: (v) => ({ id: v[0], repo_key: v[1], root: v[2], group_name: v[3], name: v[4], upload_id: v[5], created_at: v[6] }), source: "queries/get_project.sql", sqlcommenter: true, jsonSchema: { input: { $schema: "https://json-schema.org/draft/2020-12/schema", type: "object", properties: { repo_key: { type: "string" }, root: { type: "string" } }, required: ["repo_key", "root"], additionalProperties: false }, output: { $schema: "https://json-schema.org/draft/2020-12/schema", anyOf: [{ type: "object", properties: { id: { type: ["string", "null"] }, repo_key: { type: "string" }, root: { type: "string" }, group_name: { type: ["string", "null"] }, name: { type: "string" }, upload_id: { type: "string" }, created_at: { type: "string" } }, required: ["id", "repo_key", "root", "group_name", "name", "upload_id", "created_at"] }, { type: "null" }] } } });
+// src/usage/queries/get_run_state.sql
+var sql14 = `select state
+from runs
+where id = ?`;
+var raw14 = `select state
+from runs
+where id = :id
+`;
+var params14 = ["id"];
+var get_run_state_default = defineSqliteQuery({ sql: raw14, params: params14, cardinality: "maybeOne", readOnly: true, text: sql14, order: ["id"], inputs: { id: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: false } }, columns: [["state", "text"]], row: (v) => ({ state: v[0] }), source: "queries/get_run_state.sql", sqlcommenter: true, jsonSchema: { input: { $schema: "https://json-schema.org/draft/2020-12/schema", type: "object", properties: { id: { type: "string" } }, required: ["id"], additionalProperties: false }, output: { $schema: "https://json-schema.org/draft/2020-12/schema", anyOf: [{ type: "object", properties: { state: { type: "string" } }, required: ["state"] }, { type: "null" }] } } });
 // src/usage/queries/insert_machine.sql
-var sql11 = `insert into machines (id, created_at, os, arch, cpu, memory_gb)
+var sql15 = `insert into machines (id, created_at, os, arch, cpu, memory_gb)
 values (?, ?, ?, ?, ?, ?)
 on conflict do nothing`;
-var raw11 = `insert into machines (id, created_at, os, arch, cpu, memory_gb)
+var raw15 = `insert into machines (id, created_at, os, arch, cpu, memory_gb)
 values (:id, :created_at, :os, :arch, :cpu, :memory_gb)
 on conflict do nothing
 `;
-var params11 = ["id", "created_at", "os", "arch", "cpu", "memory_gb"];
-var insert_machine_default = defineSqliteQuery({ sql: raw11, params: params11, cardinality: "none", text: sql11, order: ["id", "created_at", "os", "arch", "cpu", "memory_gb"], inputs: { id: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: true }, created_at: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: false }, os: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: true }, arch: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: true }, cpu: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: true }, memory_gb: { type: { kind: "integer", bits: 64 }, nullable: true } }, columns: [], source: "queries/insert_machine.sql", sqlcommenter: true, jsonSchema: { input: { $schema: "https://json-schema.org/draft/2020-12/schema", type: "object", properties: { id: { type: ["string", "null"] }, created_at: { type: "string" }, os: { type: ["string", "null"] }, arch: { type: ["string", "null"] }, cpu: { type: ["string", "null"] }, memory_gb: { anyOf: [{ type: "integer", format: "int64" }, { type: "null" }] } }, required: ["created_at"], additionalProperties: false }, output: { $schema: "https://json-schema.org/draft/2020-12/schema", type: "null" } } });
+var params15 = ["id", "created_at", "os", "arch", "cpu", "memory_gb"];
+var insert_machine_default = defineSqliteQuery({ sql: raw15, params: params15, cardinality: "none", text: sql15, order: ["id", "created_at", "os", "arch", "cpu", "memory_gb"], inputs: { id: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: true }, created_at: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: false }, os: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: true }, arch: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: true }, cpu: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: true }, memory_gb: { type: { kind: "integer", bits: 64 }, nullable: true } }, columns: [], source: "queries/insert_machine.sql", sqlcommenter: true, jsonSchema: { input: { $schema: "https://json-schema.org/draft/2020-12/schema", type: "object", properties: { id: { type: ["string", "null"] }, created_at: { type: "string" }, os: { type: ["string", "null"] }, arch: { type: ["string", "null"] }, cpu: { type: ["string", "null"] }, memory_gb: { anyOf: [{ type: "integer", format: "int64" }, { type: "null" }] } }, required: ["created_at"], additionalProperties: false }, output: { $schema: "https://json-schema.org/draft/2020-12/schema", type: "null" } } });
 // src/usage/queries/insert_project.sql
-var sql12 = `insert into projects (id, repo_key, root, name, upload_id, created_at)
+var sql16 = `insert into projects (id, repo_key, root, name, upload_id, created_at)
 values (?, ?, ?, ?, ?, ?)
 on conflict do nothing`;
-var raw12 = `insert into projects (id, repo_key, root, name, upload_id, created_at)
+var raw16 = `insert into projects (id, repo_key, root, name, upload_id, created_at)
 values (:id, :repo_key, :root, :name, :upload_id, :created_at)
 on conflict do nothing
 `;
-var params12 = ["id", "repo_key", "root", "name", "upload_id", "created_at"];
-var insert_project_default = defineSqliteQuery({ sql: raw12, params: params12, cardinality: "none", text: sql12, order: ["id", "repo_key", "root", "name", "upload_id", "created_at"], inputs: { id: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: true }, repo_key: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: false }, root: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: false }, name: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: false }, upload_id: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: false }, created_at: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: false } }, columns: [], source: "queries/insert_project.sql", sqlcommenter: true, jsonSchema: { input: { $schema: "https://json-schema.org/draft/2020-12/schema", type: "object", properties: { id: { type: ["string", "null"] }, repo_key: { type: "string" }, root: { type: "string" }, name: { type: "string" }, upload_id: { type: "string" }, created_at: { type: "string" } }, required: ["repo_key", "root", "name", "upload_id", "created_at"], additionalProperties: false }, output: { $schema: "https://json-schema.org/draft/2020-12/schema", type: "null" } } });
+var params16 = ["id", "repo_key", "root", "name", "upload_id", "created_at"];
+var insert_project_default = defineSqliteQuery({ sql: raw16, params: params16, cardinality: "none", text: sql16, order: ["id", "repo_key", "root", "name", "upload_id", "created_at"], inputs: { id: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: true }, repo_key: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: false }, root: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: false }, name: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: false }, upload_id: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: false }, created_at: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: false } }, columns: [], source: "queries/insert_project.sql", sqlcommenter: true, jsonSchema: { input: { $schema: "https://json-schema.org/draft/2020-12/schema", type: "object", properties: { id: { type: ["string", "null"] }, repo_key: { type: "string" }, root: { type: "string" }, name: { type: "string" }, upload_id: { type: "string" }, created_at: { type: "string" } }, required: ["repo_key", "root", "name", "upload_id", "created_at"], additionalProperties: false }, output: { $schema: "https://json-schema.org/draft/2020-12/schema", type: "null" } } });
 // src/usage/queries/insert_run_file.sql
-var sql13 = `insert into run_files (run_id, path, lines_added, lines_removed, reviewed)
+var sql17 = `insert into run_files (run_id, path, lines_added, lines_removed, reviewed)
 values (?, ?, ?, ?, ?)`;
-var raw13 = `insert into run_files (run_id, path, lines_added, lines_removed, reviewed)
+var raw17 = `insert into run_files (run_id, path, lines_added, lines_removed, reviewed)
 values (:run_id, :path, :lines_added, :lines_removed, :reviewed)
 `;
-var params13 = ["run_id", "path", "lines_added", "lines_removed", "reviewed"];
-var insert_run_file_default = defineSqliteQuery({ sql: raw13, params: params13, cardinality: "none", text: sql13, order: ["run_id", "path", "lines_added", "lines_removed", "reviewed"], inputs: { run_id: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: false }, path: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: false }, lines_added: { type: { kind: "integer", bits: 64 }, nullable: true }, lines_removed: { type: { kind: "integer", bits: 64 }, nullable: true }, reviewed: { type: { kind: "integer", bits: 64 }, nullable: false } }, columns: [], source: "queries/insert_run_file.sql", sqlcommenter: true, jsonSchema: { input: { $schema: "https://json-schema.org/draft/2020-12/schema", type: "object", properties: { run_id: { type: "string" }, path: { type: "string" }, lines_added: { anyOf: [{ type: "integer", format: "int64" }, { type: "null" }] }, lines_removed: { anyOf: [{ type: "integer", format: "int64" }, { type: "null" }] }, reviewed: { type: "integer", format: "int64" } }, required: ["run_id", "path", "reviewed"], additionalProperties: false }, output: { $schema: "https://json-schema.org/draft/2020-12/schema", type: "null" } } });
+var params17 = ["run_id", "path", "lines_added", "lines_removed", "reviewed"];
+var insert_run_file_default = defineSqliteQuery({ sql: raw17, params: params17, cardinality: "none", text: sql17, order: ["run_id", "path", "lines_added", "lines_removed", "reviewed"], inputs: { run_id: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: false }, path: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: false }, lines_added: { type: { kind: "integer", bits: 64 }, nullable: true }, lines_removed: { type: { kind: "integer", bits: 64 }, nullable: true }, reviewed: { type: { kind: "integer", bits: 64 }, nullable: false } }, columns: [], source: "queries/insert_run_file.sql", sqlcommenter: true, jsonSchema: { input: { $schema: "https://json-schema.org/draft/2020-12/schema", type: "object", properties: { run_id: { type: "string" }, path: { type: "string" }, lines_added: { anyOf: [{ type: "integer", format: "int64" }, { type: "null" }] }, lines_removed: { anyOf: [{ type: "integer", format: "int64" }, { type: "null" }] }, reviewed: { type: "integer", format: "int64" } }, required: ["run_id", "path", "reviewed"], additionalProperties: false }, output: { $schema: "https://json-schema.org/draft/2020-12/schema", type: "null" } } });
 // src/usage/queries/insert_run_finding.sql
-var sql14 = `insert into run_findings (run_id, severity, topic, count)
+var sql18 = `insert into run_findings (run_id, severity, topic, count)
 values (?, ?, ?, ?)`;
-var raw14 = `insert into run_findings (run_id, severity, topic, count)
+var raw18 = `insert into run_findings (run_id, severity, topic, count)
 values (:run_id, :severity, :topic, :count)
 `;
-var params14 = ["run_id", "severity", "topic", "count"];
-var insert_run_finding_default = defineSqliteQuery({ sql: raw14, params: params14, cardinality: "none", text: sql14, order: ["run_id", "severity", "topic", "count"], inputs: { run_id: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: false }, severity: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: false }, topic: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: false }, count: { type: { kind: "integer", bits: 64 }, nullable: false } }, columns: [], source: "queries/insert_run_finding.sql", sqlcommenter: true, jsonSchema: { input: { $schema: "https://json-schema.org/draft/2020-12/schema", type: "object", properties: { run_id: { type: "string" }, severity: { type: "string" }, topic: { type: "string" }, count: { type: "integer", format: "int64" } }, required: ["run_id", "severity", "topic", "count"], additionalProperties: false }, output: { $schema: "https://json-schema.org/draft/2020-12/schema", type: "null" } } });
+var params18 = ["run_id", "severity", "topic", "count"];
+var insert_run_finding_default = defineSqliteQuery({ sql: raw18, params: params18, cardinality: "none", text: sql18, order: ["run_id", "severity", "topic", "count"], inputs: { run_id: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: false }, severity: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: false }, topic: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: false }, count: { type: { kind: "integer", bits: 64 }, nullable: false } }, columns: [], source: "queries/insert_run_finding.sql", sqlcommenter: true, jsonSchema: { input: { $schema: "https://json-schema.org/draft/2020-12/schema", type: "object", properties: { run_id: { type: "string" }, severity: { type: "string" }, topic: { type: "string" }, count: { type: "integer", format: "int64" } }, required: ["run_id", "severity", "topic", "count"], additionalProperties: false }, output: { $schema: "https://json-schema.org/draft/2020-12/schema", type: "null" } } });
 // src/usage/queries/list_failed_runs_with_pending_calls.sql
-var sql15 = `select distinct runs.id as id
+var sql19 = `select distinct runs.id as id
 from runs
 join calls on calls.run_id = runs.id
 where runs.state = ? and calls.state = ?`;
-var raw15 = `select distinct runs.id as id
+var raw19 = `select distinct runs.id as id
 from runs
 join calls on calls.run_id = runs.id
 where runs.state = :failed and calls.state = :pending
 `;
-var params15 = ["failed", "pending"];
-var list_failed_runs_with_pending_calls_default = defineSqliteQuery({ sql: raw15, params: params15, cardinality: "many", readOnly: true, text: sql15, order: ["failed", "pending"], inputs: { failed: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: false }, pending: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: false } }, columns: [["id", "text"]], row: (v) => ({ id: v[0] }), source: "queries/list_failed_runs_with_pending_calls.sql", sqlcommenter: true, jsonSchema: { input: { $schema: "https://json-schema.org/draft/2020-12/schema", type: "object", properties: { failed: { type: "string" }, pending: { type: "string" } }, required: ["failed", "pending"], additionalProperties: false }, output: { $schema: "https://json-schema.org/draft/2020-12/schema", type: "array", items: { type: "object", properties: { id: { type: "string" } }, required: ["id"] } } } });
+var params19 = ["failed", "pending"];
+var list_failed_runs_with_pending_calls_default = defineSqliteQuery({ sql: raw19, params: params19, cardinality: "many", readOnly: true, text: sql19, order: ["failed", "pending"], inputs: { failed: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: false }, pending: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: false } }, columns: [["id", "text"]], row: (v) => ({ id: v[0] }), source: "queries/list_failed_runs_with_pending_calls.sql", sqlcommenter: true, jsonSchema: { input: { $schema: "https://json-schema.org/draft/2020-12/schema", type: "object", properties: { failed: { type: "string" }, pending: { type: "string" } }, required: ["failed", "pending"], additionalProperties: false }, output: { $schema: "https://json-schema.org/draft/2020-12/schema", type: "array", items: { type: "object", properties: { id: { type: "string" } }, required: ["id"] } } } });
 // src/usage/queries/list_pending_runs.sql
-var sql16 = `select id, pid, heartbeat_at, started_at
+var sql20 = `select id, pid, heartbeat_at, started_at
 from runs
 where state = ?`;
-var raw16 = `select id, pid, heartbeat_at, started_at
+var raw20 = `select id, pid, heartbeat_at, started_at
 from runs
 where state = :pending
 `;
-var params16 = ["pending"];
-var list_pending_runs_default = defineSqliteQuery({ sql: raw16, params: params16, cardinality: "many", readOnly: true, text: sql16, order: ["pending"], inputs: { pending: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: false } }, columns: [["id", "text"], ["pid", "int"], ["heartbeat_at", "text"], ["started_at", "text"]], row: (v) => ({ id: v[0], pid: v[1], heartbeat_at: v[2], started_at: v[3] }), source: "queries/list_pending_runs.sql", sqlcommenter: true, jsonSchema: { input: { $schema: "https://json-schema.org/draft/2020-12/schema", type: "object", properties: { pending: { type: "string" } }, required: ["pending"], additionalProperties: false }, output: { $schema: "https://json-schema.org/draft/2020-12/schema", type: "array", items: { type: "object", properties: { id: { type: ["string", "null"] }, pid: { anyOf: [{ type: "integer", format: "int64" }, { type: "null" }] }, heartbeat_at: { type: ["string", "null"] }, started_at: { type: "string" } }, required: ["id", "pid", "heartbeat_at", "started_at"] } } } });
+var params20 = ["pending"];
+var list_pending_runs_default = defineSqliteQuery({ sql: raw20, params: params20, cardinality: "many", readOnly: true, text: sql20, order: ["pending"], inputs: { pending: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: false } }, columns: [["id", "text"], ["pid", "int"], ["heartbeat_at", "text"], ["started_at", "text"]], row: (v) => ({ id: v[0], pid: v[1], heartbeat_at: v[2], started_at: v[3] }), source: "queries/list_pending_runs.sql", sqlcommenter: true, jsonSchema: { input: { $schema: "https://json-schema.org/draft/2020-12/schema", type: "object", properties: { pending: { type: "string" } }, required: ["pending"], additionalProperties: false }, output: { $schema: "https://json-schema.org/draft/2020-12/schema", type: "array", items: { type: "object", properties: { id: { type: ["string", "null"] }, pid: { anyOf: [{ type: "integer", format: "int64" }, { type: "null" }] }, heartbeat_at: { type: ["string", "null"] }, started_at: { type: "string" } }, required: ["id", "pid", "heartbeat_at", "started_at"] } } } });
 // src/usage/queries/recompute_run_totals.sql
-var sql17 = `with input as (select CAST(? AS TEXT) as run_id)
+var sql21 = `with input as (select CAST(? AS TEXT) as run_id)
 update runs
 set
   cost_usd = coalesce((select sum(cost_usd) from calls, input where calls.run_id = input.run_id and cost_known = 1), 0),
   unknown_cost_calls = (select count(*) from calls, input where calls.run_id = input.run_id and cost_known = 0)
 where id = (select run_id from input)`;
-var raw17 = `with input as (select :run_id::text as run_id)
+var raw21 = `with input as (select :run_id::text as run_id)
 update runs
 set
   cost_usd = coalesce((select sum(cost_usd) from calls, input where calls.run_id = input.run_id and cost_known = 1), 0),
   unknown_cost_calls = (select count(*) from calls, input where calls.run_id = input.run_id and cost_known = 0)
 where id = (select run_id from input)
 `;
-var params17 = ["run_id"];
-var recompute_run_totals_default = defineSqliteQuery({ sql: raw17, params: params17, cardinality: "none", text: sql17, order: ["run_id"], inputs: { run_id: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, cast: "text", nullable: false } }, columns: [], source: "queries/recompute_run_totals.sql", sqlcommenter: true, jsonSchema: { input: { $schema: "https://json-schema.org/draft/2020-12/schema", type: "object", properties: { run_id: { type: "string" } }, required: ["run_id"], additionalProperties: false }, output: { $schema: "https://json-schema.org/draft/2020-12/schema", type: "null" } }, checks });
+var params21 = ["run_id"];
+var recompute_run_totals_default = defineSqliteQuery({ sql: raw21, params: params21, cardinality: "none", text: sql21, order: ["run_id"], inputs: { run_id: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, cast: "text", nullable: false } }, columns: [], source: "queries/recompute_run_totals.sql", sqlcommenter: true, jsonSchema: { input: { $schema: "https://json-schema.org/draft/2020-12/schema", type: "object", properties: { run_id: { type: "string" } }, required: ["run_id"], additionalProperties: false }, output: { $schema: "https://json-schema.org/draft/2020-12/schema", type: "null" } }, checks });
 // src/usage/queries/set_meta.sql
-var sql18 = `insert into meta (key, value)
+var sql22 = `insert into meta (key, value)
 values (?, ?)
 on conflict (key) do update set value = excluded.value`;
-var raw18 = `insert into meta (key, value)
+var raw22 = `insert into meta (key, value)
 values (:key, :value)
 on conflict (key) do update set value = excluded.value
 `;
-var params18 = ["key", "value"];
-var set_meta_default = defineSqliteQuery({ sql: raw18, params: params18, cardinality: "none", text: sql18, order: ["key", "value"], inputs: { key: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: true }, value: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: false } }, columns: [], source: "queries/set_meta.sql", sqlcommenter: true, jsonSchema: { input: { $schema: "https://json-schema.org/draft/2020-12/schema", type: "object", properties: { key: { type: ["string", "null"] }, value: { type: "string" } }, required: ["value"], additionalProperties: false }, output: { $schema: "https://json-schema.org/draft/2020-12/schema", type: "null" } } });
+var params22 = ["key", "value"];
+var set_meta_default = defineSqliteQuery({ sql: raw22, params: params22, cardinality: "none", text: sql22, order: ["key", "value"], inputs: { key: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: true }, value: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: false } }, columns: [], source: "queries/set_meta.sql", sqlcommenter: true, jsonSchema: { input: { $schema: "https://json-schema.org/draft/2020-12/schema", type: "object", properties: { key: { type: ["string", "null"] }, value: { type: "string" } }, required: ["value"], additionalProperties: false }, output: { $schema: "https://json-schema.org/draft/2020-12/schema", type: "null" } } });
 // src/usage/queries/upsert_call.sql
-var sql19 = `insert into calls (
+var sql23 = `insert into calls (
   id,
   run_id,
   seq,
@@ -4405,7 +4445,7 @@ on conflict (id) do update set
   terminal_reason = excluded.terminal_reason,
   started_at = excluded.started_at,
   ended_at = excluded.ended_at`;
-var raw19 = `insert into calls (
+var raw23 = `insert into calls (
   id,
   run_id,
   seq,
@@ -4463,10 +4503,10 @@ on conflict (id) do update set
   started_at = excluded.started_at,
   ended_at = excluded.ended_at
 `;
-var params19 = ["id", "run_id", "seq", "operation", "label", "model", "state", "turns", "duration_ms", "input_tokens", "output_tokens", "cache_read_tokens", "cache_write_tokens", "cost_usd", "cost_known", "terminal_reason", "started_at", "ended_at"];
-var upsert_call_default = defineSqliteQuery({ sql: raw19, params: params19, cardinality: "none", text: sql19, order: ["id", "run_id", "seq", "operation", "label", "model", "state", "turns", "duration_ms", "input_tokens", "output_tokens", "cache_read_tokens", "cache_write_tokens", "cost_usd", "cost_known", "terminal_reason", "started_at", "ended_at"], inputs: { id: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: true }, run_id: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: false }, seq: { type: { kind: "integer", bits: 64 }, nullable: false }, operation: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: false }, label: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: true }, model: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: true }, state: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: false }, turns: { type: { kind: "integer", bits: 64 }, nullable: true }, duration_ms: { type: { kind: "integer", bits: 64 }, nullable: true }, input_tokens: { type: { kind: "integer", bits: 64 }, nullable: true }, output_tokens: { type: { kind: "integer", bits: 64 }, nullable: true }, cache_read_tokens: { type: { kind: "integer", bits: 64 }, nullable: true }, cache_write_tokens: { type: { kind: "integer", bits: 64 }, nullable: true }, cost_usd: { type: { kind: "float", exponent_bits: 11, mantissa_bits: 52, infinity: true }, nullable: true }, cost_known: { type: { kind: "integer", bits: 64 }, nullable: true }, terminal_reason: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: true }, started_at: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: false }, ended_at: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: true } }, columns: [], source: "queries/upsert_call.sql", sqlcommenter: true, jsonSchema: { input: { $schema: "https://json-schema.org/draft/2020-12/schema", type: "object", properties: { id: { type: ["string", "null"] }, run_id: { type: "string" }, seq: { type: "integer", format: "int64" }, operation: { type: "string" }, label: { type: ["string", "null"] }, model: { type: ["string", "null"] }, state: { type: "string" }, turns: { anyOf: [{ type: "integer", format: "int64" }, { type: "null" }] }, duration_ms: { anyOf: [{ type: "integer", format: "int64" }, { type: "null" }] }, input_tokens: { anyOf: [{ type: "integer", format: "int64" }, { type: "null" }] }, output_tokens: { anyOf: [{ type: "integer", format: "int64" }, { type: "null" }] }, cache_read_tokens: { anyOf: [{ type: "integer", format: "int64" }, { type: "null" }] }, cache_write_tokens: { anyOf: [{ type: "integer", format: "int64" }, { type: "null" }] }, cost_usd: { anyOf: [{ type: "number", format: "double" }, { type: "null" }] }, cost_known: { anyOf: [{ type: "integer", format: "int64" }, { type: "null" }] }, terminal_reason: { type: ["string", "null"] }, started_at: { type: "string" }, ended_at: { type: ["string", "null"] } }, required: ["run_id", "seq", "operation", "state", "started_at"], additionalProperties: false }, output: { $schema: "https://json-schema.org/draft/2020-12/schema", type: "null" } } });
+var params23 = ["id", "run_id", "seq", "operation", "label", "model", "state", "turns", "duration_ms", "input_tokens", "output_tokens", "cache_read_tokens", "cache_write_tokens", "cost_usd", "cost_known", "terminal_reason", "started_at", "ended_at"];
+var upsert_call_default = defineSqliteQuery({ sql: raw23, params: params23, cardinality: "none", text: sql23, order: ["id", "run_id", "seq", "operation", "label", "model", "state", "turns", "duration_ms", "input_tokens", "output_tokens", "cache_read_tokens", "cache_write_tokens", "cost_usd", "cost_known", "terminal_reason", "started_at", "ended_at"], inputs: { id: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: true }, run_id: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: false }, seq: { type: { kind: "integer", bits: 64 }, nullable: false }, operation: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: false }, label: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: true }, model: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: true }, state: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: false }, turns: { type: { kind: "integer", bits: 64 }, nullable: true }, duration_ms: { type: { kind: "integer", bits: 64 }, nullable: true }, input_tokens: { type: { kind: "integer", bits: 64 }, nullable: true }, output_tokens: { type: { kind: "integer", bits: 64 }, nullable: true }, cache_read_tokens: { type: { kind: "integer", bits: 64 }, nullable: true }, cache_write_tokens: { type: { kind: "integer", bits: 64 }, nullable: true }, cost_usd: { type: { kind: "float", exponent_bits: 11, mantissa_bits: 52, infinity: true }, nullable: true }, cost_known: { type: { kind: "integer", bits: 64 }, nullable: true }, terminal_reason: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: true }, started_at: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: false }, ended_at: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: true } }, columns: [], source: "queries/upsert_call.sql", sqlcommenter: true, jsonSchema: { input: { $schema: "https://json-schema.org/draft/2020-12/schema", type: "object", properties: { id: { type: ["string", "null"] }, run_id: { type: "string" }, seq: { type: "integer", format: "int64" }, operation: { type: "string" }, label: { type: ["string", "null"] }, model: { type: ["string", "null"] }, state: { type: "string" }, turns: { anyOf: [{ type: "integer", format: "int64" }, { type: "null" }] }, duration_ms: { anyOf: [{ type: "integer", format: "int64" }, { type: "null" }] }, input_tokens: { anyOf: [{ type: "integer", format: "int64" }, { type: "null" }] }, output_tokens: { anyOf: [{ type: "integer", format: "int64" }, { type: "null" }] }, cache_read_tokens: { anyOf: [{ type: "integer", format: "int64" }, { type: "null" }] }, cache_write_tokens: { anyOf: [{ type: "integer", format: "int64" }, { type: "null" }] }, cost_usd: { anyOf: [{ type: "number", format: "double" }, { type: "null" }] }, cost_known: { anyOf: [{ type: "integer", format: "int64" }, { type: "null" }] }, terminal_reason: { type: ["string", "null"] }, started_at: { type: "string" }, ended_at: { type: ["string", "null"] } }, required: ["run_id", "seq", "operation", "state", "started_at"], additionalProperties: false }, output: { $schema: "https://json-schema.org/draft/2020-12/schema", type: "null" } } });
 // src/usage/queries/upsert_run.sql
-var sql20 = `insert into runs (
+var sql24 = `insert into runs (
   id,
   project_id,
   machine_id,
@@ -4571,7 +4611,7 @@ on conflict (id) do update set
   started_at = excluded.started_at,
   ended_at = excluded.ended_at,
   imported = excluded.imported`;
-var raw20 = `insert into runs (
+var raw24 = `insert into runs (
   id,
   project_id,
   machine_id,
@@ -4677,14 +4717,18 @@ on conflict (id) do update set
   ended_at = excluded.ended_at,
   imported = excluded.imported
 `;
-var params20 = ["id", "project_id", "machine_id", "command", "round", "target_kind", "pr_number", "branch", "base_sha", "head_sha", "commits", "files_changed", "lines_added", "lines_removed", "files_reviewed", "files_skipped", "wachiman_version", "provider", "provider_version", "model", "effort", "profile", "credential", "state", "pid", "heartbeat_at", "stop", "risk_level", "findings", "cost_usd", "unknown_cost_calls", "started_at", "ended_at", "imported"];
-var upsert_run_default = defineSqliteQuery({ sql: raw20, params: params20, cardinality: "none", text: sql20, order: ["id", "project_id", "machine_id", "command", "round", "target_kind", "pr_number", "branch", "base_sha", "head_sha", "commits", "files_changed", "lines_added", "lines_removed", "files_reviewed", "files_skipped", "wachiman_version", "provider", "provider_version", "model", "effort", "profile", "credential", "state", "pid", "heartbeat_at", "stop", "risk_level", "findings", "cost_usd", "unknown_cost_calls", "started_at", "ended_at", "imported"], inputs: { id: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: true }, project_id: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: false }, machine_id: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: false }, command: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: false }, round: { type: { kind: "integer", bits: 64 }, nullable: true }, target_kind: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: false }, pr_number: { type: { kind: "integer", bits: 64 }, nullable: true }, branch: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: true }, base_sha: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: true }, head_sha: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: true }, commits: { type: { kind: "integer", bits: 64 }, nullable: true }, files_changed: { type: { kind: "integer", bits: 64 }, nullable: true }, lines_added: { type: { kind: "integer", bits: 64 }, nullable: true }, lines_removed: { type: { kind: "integer", bits: 64 }, nullable: true }, files_reviewed: { type: { kind: "integer", bits: 64 }, nullable: true }, files_skipped: { type: { kind: "integer", bits: 64 }, nullable: true }, wachiman_version: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: false }, provider: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: false }, provider_version: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: true }, model: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: true }, effort: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: true }, profile: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: true }, credential: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: false }, state: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: false }, pid: { type: { kind: "integer", bits: 64 }, nullable: true }, heartbeat_at: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: true }, stop: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: true }, risk_level: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: true }, findings: { type: { kind: "integer", bits: 64 }, nullable: true }, cost_usd: { type: { kind: "float", exponent_bits: 11, mantissa_bits: 52, infinity: true }, nullable: false }, unknown_cost_calls: { type: { kind: "integer", bits: 64 }, nullable: false }, started_at: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: false }, ended_at: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: true }, imported: { type: { kind: "integer", bits: 64 }, nullable: false } }, columns: [], source: "queries/upsert_run.sql", sqlcommenter: true, jsonSchema: { input: { $schema: "https://json-schema.org/draft/2020-12/schema", type: "object", properties: { id: { type: ["string", "null"] }, project_id: { type: "string" }, machine_id: { type: "string" }, command: { type: "string" }, round: { anyOf: [{ type: "integer", format: "int64" }, { type: "null" }] }, target_kind: { type: "string" }, pr_number: { anyOf: [{ type: "integer", format: "int64" }, { type: "null" }] }, branch: { type: ["string", "null"] }, base_sha: { type: ["string", "null"] }, head_sha: { type: ["string", "null"] }, commits: { anyOf: [{ type: "integer", format: "int64" }, { type: "null" }] }, files_changed: { anyOf: [{ type: "integer", format: "int64" }, { type: "null" }] }, lines_added: { anyOf: [{ type: "integer", format: "int64" }, { type: "null" }] }, lines_removed: { anyOf: [{ type: "integer", format: "int64" }, { type: "null" }] }, files_reviewed: { anyOf: [{ type: "integer", format: "int64" }, { type: "null" }] }, files_skipped: { anyOf: [{ type: "integer", format: "int64" }, { type: "null" }] }, wachiman_version: { type: "string" }, provider: { type: "string" }, provider_version: { type: ["string", "null"] }, model: { type: ["string", "null"] }, effort: { type: ["string", "null"] }, profile: { type: ["string", "null"] }, credential: { type: "string" }, state: { type: "string" }, pid: { anyOf: [{ type: "integer", format: "int64" }, { type: "null" }] }, heartbeat_at: { type: ["string", "null"] }, stop: { type: ["string", "null"] }, risk_level: { type: ["string", "null"] }, findings: { anyOf: [{ type: "integer", format: "int64" }, { type: "null" }] }, cost_usd: { type: "number", format: "double" }, unknown_cost_calls: { type: "integer", format: "int64" }, started_at: { type: "string" }, ended_at: { type: ["string", "null"] }, imported: { type: "integer", format: "int64" } }, required: ["project_id", "machine_id", "command", "target_kind", "wachiman_version", "provider", "credential", "state", "cost_usd", "unknown_cost_calls", "started_at", "imported"], additionalProperties: false }, output: { $schema: "https://json-schema.org/draft/2020-12/schema", type: "null" } } });
+var params24 = ["id", "project_id", "machine_id", "command", "round", "target_kind", "pr_number", "branch", "base_sha", "head_sha", "commits", "files_changed", "lines_added", "lines_removed", "files_reviewed", "files_skipped", "wachiman_version", "provider", "provider_version", "model", "effort", "profile", "credential", "state", "pid", "heartbeat_at", "stop", "risk_level", "findings", "cost_usd", "unknown_cost_calls", "started_at", "ended_at", "imported"];
+var upsert_run_default = defineSqliteQuery({ sql: raw24, params: params24, cardinality: "none", text: sql24, order: ["id", "project_id", "machine_id", "command", "round", "target_kind", "pr_number", "branch", "base_sha", "head_sha", "commits", "files_changed", "lines_added", "lines_removed", "files_reviewed", "files_skipped", "wachiman_version", "provider", "provider_version", "model", "effort", "profile", "credential", "state", "pid", "heartbeat_at", "stop", "risk_level", "findings", "cost_usd", "unknown_cost_calls", "started_at", "ended_at", "imported"], inputs: { id: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: true }, project_id: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: false }, machine_id: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: false }, command: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: false }, round: { type: { kind: "integer", bits: 64 }, nullable: true }, target_kind: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: false }, pr_number: { type: { kind: "integer", bits: 64 }, nullable: true }, branch: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: true }, base_sha: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: true }, head_sha: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: true }, commits: { type: { kind: "integer", bits: 64 }, nullable: true }, files_changed: { type: { kind: "integer", bits: 64 }, nullable: true }, lines_added: { type: { kind: "integer", bits: 64 }, nullable: true }, lines_removed: { type: { kind: "integer", bits: 64 }, nullable: true }, files_reviewed: { type: { kind: "integer", bits: 64 }, nullable: true }, files_skipped: { type: { kind: "integer", bits: 64 }, nullable: true }, wachiman_version: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: false }, provider: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: false }, provider_version: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: true }, model: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: true }, effort: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: true }, profile: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: true }, credential: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: false }, state: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: false }, pid: { type: { kind: "integer", bits: 64 }, nullable: true }, heartbeat_at: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: true }, stop: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: true }, risk_level: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: true }, findings: { type: { kind: "integer", bits: 64 }, nullable: true }, cost_usd: { type: { kind: "float", exponent_bits: 11, mantissa_bits: 52, infinity: true }, nullable: false }, unknown_cost_calls: { type: { kind: "integer", bits: 64 }, nullable: false }, started_at: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: false }, ended_at: { type: { kind: "text", encoding: "UTF-8", ill_formed: true }, nullable: true }, imported: { type: { kind: "integer", bits: 64 }, nullable: false } }, columns: [], source: "queries/upsert_run.sql", sqlcommenter: true, jsonSchema: { input: { $schema: "https://json-schema.org/draft/2020-12/schema", type: "object", properties: { id: { type: ["string", "null"] }, project_id: { type: "string" }, machine_id: { type: "string" }, command: { type: "string" }, round: { anyOf: [{ type: "integer", format: "int64" }, { type: "null" }] }, target_kind: { type: "string" }, pr_number: { anyOf: [{ type: "integer", format: "int64" }, { type: "null" }] }, branch: { type: ["string", "null"] }, base_sha: { type: ["string", "null"] }, head_sha: { type: ["string", "null"] }, commits: { anyOf: [{ type: "integer", format: "int64" }, { type: "null" }] }, files_changed: { anyOf: [{ type: "integer", format: "int64" }, { type: "null" }] }, lines_added: { anyOf: [{ type: "integer", format: "int64" }, { type: "null" }] }, lines_removed: { anyOf: [{ type: "integer", format: "int64" }, { type: "null" }] }, files_reviewed: { anyOf: [{ type: "integer", format: "int64" }, { type: "null" }] }, files_skipped: { anyOf: [{ type: "integer", format: "int64" }, { type: "null" }] }, wachiman_version: { type: "string" }, provider: { type: "string" }, provider_version: { type: ["string", "null"] }, model: { type: ["string", "null"] }, effort: { type: ["string", "null"] }, profile: { type: ["string", "null"] }, credential: { type: "string" }, state: { type: "string" }, pid: { anyOf: [{ type: "integer", format: "int64" }, { type: "null" }] }, heartbeat_at: { type: ["string", "null"] }, stop: { type: ["string", "null"] }, risk_level: { type: ["string", "null"] }, findings: { anyOf: [{ type: "integer", format: "int64" }, { type: "null" }] }, cost_usd: { type: "number", format: "double" }, unknown_cost_calls: { type: "integer", format: "int64" }, started_at: { type: "string" }, ended_at: { type: ["string", "null"] }, imported: { type: "integer", format: "int64" } }, required: ["project_id", "machine_id", "command", "target_kind", "wachiman_version", "provider", "credential", "state", "cost_usd", "unknown_cost_calls", "started_at", "imported"], additionalProperties: false }, output: { $schema: "https://json-schema.org/draft/2020-12/schema", type: "null" } } });
 
 // src/usage/store-entry.ts
 function migrate2(db) {
   return migrate(asMigrationStorage(db));
 }
 export {
+  count_forgettable_default as countForgettable,
+  delete_meta_default as deleteMeta,
+  delete_project_runs_default as deleteProjectRuns,
+  delete_projects_default as deleteProjects,
   delete_run_files_default as deleteRunFiles,
   delete_run_findings_default as deleteRunFindings,
   delete_runs_before_default as deleteRunsBefore,

@@ -236,16 +236,13 @@ describe("importSpill (AC5, second half)", () => {
     writeFileSync(path, text(line({ run: { id: "r-old" }, call: null })));
     ago(path, 2 * 86_400_000);
     const db = memory();
-    const stopping = new Proxy(db, {
-      get(target, key) {
-        if (key !== "transaction") return Reflect.get(target, key).bind?.(target) ?? Reflect.get(target, key);
-        writeFileSync(path, text(line({ run: { id: "r-new" }, call: null })));
-        return () => {
-          throw Object.assign(new Error("database is locked"), { code: "SQLITE_BUSY" });
-        };
-      },
-    });
-    expect(() => importSpill(stopping, dir, state, { now: NOW_DATE, isAlive: alive([500]) })).toThrow();
+    const transaction = db.transaction.bind(db);
+    db.transaction = (() => {
+      writeFileSync(path, text(line({ run: { id: "r-new" }, call: null })));
+      throw Object.assign(new Error("database is locked"), { code: "SQLITE_BUSY" });
+    }) as unknown as typeof db.transaction;
+    expect(() => importSpill(db, dir, state, { now: NOW_DATE, isAlive: alive([500]) })).toThrow();
+    db.transaction = transaction;
     importSpill(db, dir, state, { now: NOW_DATE, isAlive: alive([]) });
     expect(db.query("select id from runs order by id").all()).toEqual([{ id: "r-new" }, { id: "r-old" }]);
     expect(readdirSync(spillDir(dir))).toEqual([]);

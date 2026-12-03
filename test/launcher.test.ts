@@ -5,11 +5,12 @@
  */
 import { describe, expect, test } from "bun:test";
 import { EventEmitter } from "node:events";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   BUN_INSTALL_LINE,
+  MIN_BUN,
   bundledBunPath,
   findBun,
   launch,
@@ -86,7 +87,7 @@ describe("bundledBunPath", () => {
 
 describe("parseBunVersion and versionAtLeast", () => {
   test("reads the first numbers of the output and nothing else", () => {
-    expect(parseBunVersion("1.4.2\n")).toEqual([1, 4, 2]);
+    expect(parseBunVersion("1.4.5\n")).toEqual([1, 4, 5]);
     expect(parseBunVersion("v1.3.0")).toEqual([1, 3, 0]);
     expect(parseBunVersion("1.3.4+abcdef")).toEqual([1, 3, 4]);
     expect(parseBunVersion("")).toBeNull();
@@ -94,9 +95,18 @@ describe("parseBunVersion and versionAtLeast", () => {
     expect(parseBunVersion(undefined)).toBeNull();
   });
 
-  test("1.3.0 is the floor", () => {
-    expect(versionAtLeast([1, 3, 0])).toBe(true);
-    expect(versionAtLeast([1, 2, 99])).toBe(false);
+  test("the launcher floor, engines.bun and the pinned bun dependency name one version", () => {
+    const pkg = JSON.parse(readFileSync(join(import.meta.dir, "..", "package.json"), "utf8"));
+    const floor = MIN_BUN.join(".");
+    expect(pkg.engines.bun).toBe(`>=${floor}`);
+    expect(pkg.dependencies.bun).toBe(floor);
+    expect(BUN_INSTALL_LINE).toBe(`wachiman needs Bun ${floor} or later: https://bun.sh`);
+  });
+
+  test("1.4.5 is the floor", () => {
+    expect(versionAtLeast([1, 4, 5])).toBe(true);
+    expect(versionAtLeast([1, 4, 4])).toBe(false);
+    expect(versionAtLeast([1, 3, 14])).toBe(false);
     expect(versionAtLeast([0, 9, 9])).toBe(false);
     expect(versionAtLeast([2, 0, 0])).toBe(true);
     expect(versionAtLeast([1, 10, 0])).toBe(true);
@@ -105,7 +115,7 @@ describe("parseBunVersion and versionAtLeast", () => {
 
 type Sync = { status?: number | null; stdout?: string; error?: Error };
 /** A fake `spawnSync` that answers per binary and records every call. */
-function fakeProbe(answers: Record<string, Sync>, fallback: Sync = { status: 0, stdout: "1.4.2\n" }) {
+function fakeProbe(answers: Record<string, Sync>, fallback: Sync = { status: 0, stdout: "1.4.5\n" }) {
   const calls: { binary: string; args: string[]; options: Record<string, unknown> }[] = [];
   const spawnSync = (binary: string, args: string[], options: Record<string, unknown>) => {
     calls.push({ binary, args, options });
@@ -116,9 +126,9 @@ function fakeProbe(answers: Record<string, Sync>, fallback: Sync = { status: 0, 
 
 describe("probeBun", () => {
   const env = { PATH: "/usr/bin" };
-  test("runs --version with no shell, a timeout and the caller's environment, and accepts exit 0 with 1.3 or later", () => {
+  test("runs --version with no shell, a timeout and the caller's environment, and accepts exit 0 with 1.4.5 or later", () => {
     const { calls, spawnSync } = fakeProbe({});
-    expect(probeBun("/b/bun", { env, cwd: "/pkg", spawnSync })).toEqual({ ok: true, version: "1.4.2" });
+    expect(probeBun("/b/bun", { env, cwd: "/pkg", spawnSync })).toEqual({ ok: true, version: "1.4.5" });
     expect(calls).toHaveLength(1);
     expect(calls[0].args).toEqual(["--version"]);
     expect(calls[0].options.shell).toBe(false);
@@ -162,7 +172,7 @@ describe("probeBun", () => {
     expect(probeBun("/b/bun", { env, spawnSync })).toEqual({ ok: false, reason: "unusable" });
   });
 
-  test("a Bun older than 1.3 is rejected with its version", () => {
+  test("a Bun older than 1.4.5 is rejected with its version", () => {
     const { spawnSync } = fakeProbe({}, { status: 0, stdout: "1.2.23\n" });
     expect(probeBun("/b/bun", { env, spawnSync })).toEqual({ ok: false, reason: "old", version: "1.2.23" });
   });
@@ -228,10 +238,10 @@ describe("findBun", () => {
   const base = { platform: "linux", env, cwd: "/pkg", exists: (path: string) => path === "/usr/bin/bun" };
 
   test("the bundled Bun is preferred over the one on PATH, and the PATH one is not even run", () => {
-    const { calls, spawnSync } = fakeProbe({ "/m/bun/bin/bun.exe": { status: 0, stdout: "1.3.4\n" } });
+    const { calls, spawnSync } = fakeProbe({ "/m/bun/bin/bun.exe": { status: 0, stdout: "1.4.5\n" } });
     expect(findBun({ ...base, spawnSync, bundled: () => "/m/bun/bin/bun.exe" })).toEqual({
       binary: "/m/bun/bin/bun.exe",
-      version: "1.3.4",
+      version: "1.4.5",
     });
     expect(calls.map((c) => c.binary)).toEqual(["/m/bun/bin/bun.exe"]);
   });
@@ -239,9 +249,9 @@ describe("findBun", () => {
   test("a bundled stub that exits 1 falls back to the Bun on PATH", () => {
     const { calls, spawnSync } = fakeProbe({
       "/m/bun/bin/bun.exe": { status: 1, stdout: "" },
-      "/usr/bin/bun": { status: 0, stdout: "1.4.2\n" },
+      "/usr/bin/bun": { status: 0, stdout: "1.4.5\n" },
     });
-    expect(findBun({ ...base, spawnSync, bundled: () => "/m/bun/bin/bun.exe" })).toEqual({ binary: "/usr/bin/bun", version: "1.4.2" });
+    expect(findBun({ ...base, spawnSync, bundled: () => "/m/bun/bin/bun.exe" })).toEqual({ binary: "/usr/bin/bun", version: "1.4.5" });
     expect(calls.map((c) => c.binary)).toEqual(["/m/bun/bin/bun.exe", "/usr/bin/bun"]);
   });
 
@@ -486,8 +496,8 @@ describe("launch", () => {
     const enoent = Object.assign(new Error("spawn bun ENOENT"), { code: "ENOENT" });
     const r = await run({ status: null, signal: null, error: enoent });
     expect(r.code).toBe(2);
-    expect(r.errors).toEqual(["wachiman needs Bun 1.3 or later: https://bun.sh"]);
-    expect(BUN_INSTALL_LINE).toBe("wachiman needs Bun 1.3 or later: https://bun.sh");
+    expect(r.errors).toEqual(["wachiman needs Bun 1.4.5 or later: https://bun.sh"]);
+    expect(BUN_INSTALL_LINE).toBe("wachiman needs Bun 1.4.5 or later: https://bun.sh");
   });
 
   test("any other spawn failure is exit 1 with the reason, never the install line", async () => {
@@ -547,7 +557,7 @@ describe.skipIf(!node)("bin/wachiman.js under Node", () => {
       cpSync(join(root, "bin"), join(pkg, "bin"), { recursive: true });
       const r = Bun.spawnSync([node!, join(pkg, "bin", "wachiman.js"), "--version"], { env: clean(empty) });
       expect(r.exitCode).toBe(2);
-      expect(r.stderr.toString()).toContain("wachiman needs Bun 1.3 or later: https://bun.sh");
+      expect(r.stderr.toString()).toContain("wachiman needs Bun 1.4.5 or later: https://bun.sh");
       expect(r.stderr.toString()).toContain("npm install -g bun");
     } finally {
       rmSync(empty, { recursive: true, force: true });

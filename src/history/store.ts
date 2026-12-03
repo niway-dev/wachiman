@@ -232,10 +232,15 @@ export const runFiles = (root: string, key: string) => {
  * format version is skipped with a warning and left alone: a downgrade must not lose history.
  */
 export function readRuns(root: string, key: string, warn: (line: string) => void): HistoryRun[] {
-  const runs: HistoryRun[] = [];
+  return readRunEntries(root, key, warn).map((entry) => entry.run);
+}
+
+/** `readRuns` with the file each run came from. */
+export function readRunEntries(root: string, key: string, warn: (line: string) => void): { path: string; run: HistoryRun }[] {
+  const runs: { path: string; run: HistoryRun }[] = [];
   for (const path of runFiles(root, key)) {
     try {
-      runs.push(parseRun(path));
+      runs.push({ path, run: parseRun(path) });
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
       if (error instanceof ForeignFormat) {
@@ -251,7 +256,7 @@ export function readRuns(root: string, key: string, warn: (line: string) => void
       }
     }
   }
-  return runs.sort((a, b) => (a.savedAt < b.savedAt ? -1 : a.savedAt > b.savedAt ? 1 : 0));
+  return runs.sort((a, b) => (a.run.savedAt < b.run.savedAt ? -1 : a.run.savedAt > b.run.savedAt ? 1 : 0));
 }
 
 export function listKeys(root: string): string[] {
