@@ -294,15 +294,19 @@ and releasing its claim tolerates the file being gone. `wachiman usage import` f
 reads the number once before it applies any run, and when a forget moved it, stops, says so on standard
 error and exits 1; running the import again finishes it. That check only covers a forget that begins while
 an import runs. For one that is already running, forget also sets the `meta` key `forget_in_progress`
-(JSON with its pid and start time) in the same write transaction as the generation bump, and clears it
-only after the run files are deleted (`runForget`, after `runHistory` succeeds; on failure it stays set
-and forget says so). `wachiman usage import` refuses to start while the marker is set and its pid is
-alive: it prints on standard error that a forget is running or was interrupted, to run
-`wachiman history --forget` again, and exits 1; it checks the marker again inside each line's
-transaction, as it does the generation. A marker whose pid is gone (a crashed forget) is stale and does
-not block, with the same liveness test as `markStale`; the cost is that an import after a crashed forget
-can bring run files back, so run the forget again first. The marker is only set when forget opens the
-database, so a forget on a machine with no `usage.sqlite` and no spill files sets none.
+(JSON `{all, repos}`: whether `--all` and which repository keys still have to be forgotten; an empty
+value is "not set", because `meta` has no delete query) in the same write transaction as the generation
+bump. The marker is persistent: it does not depend on any process being alive. It is cleared only by a
+forget that finishes, meaning the usage rows and then the run files are deleted (`runForget`, after
+`runHistory` succeeds): a finished `--all` clears everything, a finished repository forget removes only
+its own key. Every failure after the marker is set (`runHistory` failing or throwing, or the marker not
+clearing) leaves it set, and forget says on standard error that some run files may still be on disk and
+that `usage import` is refused until the forget is run again and succeeds. A second forget while the
+marker is set works as any other. `wachiman usage import` refuses to start while the marker is set: it
+prints on standard error that a forget did not finish, names each `wachiman history --forget ...` command
+to run again, and exits 1; it checks the marker again inside each line's transaction, as it does the
+generation. The marker is only set when forget opens the database, so a forget on a machine with no
+`usage.sqlite` and no spill files sets none.
 `drainSpill` applies without the check, because forget is the one that moved the number. Forget then
 applies every spill file itself, claiming a plain file by rename first so later appends go to a new
 file, importing a claimed file in place (a line applied twice changes nothing), and deleting each file

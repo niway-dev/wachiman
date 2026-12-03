@@ -1,6 +1,6 @@
 /** Loads `src/usage/admin.ts` by dynamic import, so the CLI's static closure stays free of the store (AC9). */
 import { UsageError } from "./config";
-import type { ForgetResult, ImportResult } from "./usage/types.ts";
+import type { ForgetPending, ForgetResult, ImportResult } from "./usage/types.ts";
 import { repositoryKey } from "./history/store";
 import { runHistory, type HistoryArgs } from "./history/command";
 
@@ -10,10 +10,19 @@ type Io = { stdout: (text: string) => void; stderr: (line: string) => void };
 type AdminModule = {
   importHistory(env: Env, io: { warn: (line: string) => void }): ImportResult;
   forgetUsage(env: Env, repoKey: string | undefined): ForgetResult;
-  finishForget(env: Env): void;
+  finishForget(env: Env, repoKey: string | undefined): void;
   ForgetRunning: new (...args: never[]) => Error;
 };
 const load = (): Promise<AdminModule> => import(ADMIN);
+
+const reason = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+/** The forgets to run again, as commands. */
+const commandsFor = ({ all, repos }: ForgetPending): string =>
+  [
+    ...(all ? ["`wachiman history --forget --all`"] : []),
+    ...repos.map((key) => `\`wachiman history --forget --repo-dir <a checkout of ${key}>\``),
+  ].join(" and ");
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
@@ -30,8 +39,9 @@ export async function runUsage(argv: string[], env: Env, io: Io): Promise<number
     result = admin.importHistory(env, { warn: io.stderr });
   } catch (error) {
     if (!(error instanceof admin.ForgetRunning)) throw error;
+    const { pending } = error as unknown as { pending: ForgetPending };
     io.stderr(
-      "wachiman: a forget is running or was interrupted, so nothing was imported; run `wachiman history --forget` again to finish it (add --all if that is what you ran), then import.",
+      `wachiman: a forget did not finish, so nothing was imported. Run ${commandsFor(pending)} again until it succeeds, then import.`,
     );
     return 1;
   }
@@ -51,12 +61,18 @@ export async function runUsage(argv: string[], env: Env, io: Io): Promise<number
 }
 
 /** Spec, "Forget": usage rows first, then the run files. */
-export async function runForget(args: HistoryArgs, repoDir: string, env: Env, io: Io): Promise<number> {
+export async function runForget(
+  args: HistoryArgs,
+  repoDir: string,
+  env: Env,
+  io: Io,
+  loadAdmin: () => Promise<AdminModule> = load,
+): Promise<number> {
   const key = args.all ? undefined : repositoryKey(repoDir).key;
   const lines: string[] = [];
   let removed = false;
   try {
-    const out = (await load()).forgetUsage(env, key);
+    const out = (await loadAdmin()).forgetUsage(env, key);
     removed = out.runs > 0 || out.projects > 0 || out.spillFiles > 0;
     if (out.runs > 0 || out.projects > 0) {
       lines.push(`removed ${plural(out.runs, "usage run", "usage runs")} and ${plural(out.projects, "usage project", "usage projects")}`);
@@ -67,7 +83,7 @@ export async function runForget(args: HistoryArgs, repoDir: string, env: Env, io
     }
   } catch (error) {
     io.stderr(
-      `wachiman: the usage log could not be cleared (${error instanceof Error ? error.message : String(error)}). Nothing was reported as forgotten and the run files were kept; fix the cause and run it again.`,
+      `wachiman: the usage log could not be cleared (${reason(error)}). Nothing was reported as forgotten and the run files were kept; fix the cause and run it again.`,
     );
     return 1;
   }
@@ -75,18 +91,26 @@ export async function runForget(args: HistoryArgs, repoDir: string, env: Env, io
   const quiet = (text: string) => {
     if (!(removed && text === "Nothing to remove.\n")) io.stdout(text);
   };
-  const code = await runHistory(args, repoDir, { ...env }, { ...io, stdout: quiet });
+  const again = args.all ? "`wachiman history --forget --all`" : "`wachiman history --forget`";
+  let code: number;
+  let cause = "";
+  try {
+    code = await runHistory(args, repoDir, { ...env }, { ...io, stdout: quiet });
+  } catch (error) {
+    code = 1;
+    cause = ` (${reason(error)})`;
+  }
   if (code !== 0) {
     io.stderr(
-      "wachiman: the run files were not all deleted, so `wachiman usage import` stays blocked; run `wachiman history --forget` again to finish.",
+      `wachiman: some run files are still on disk${cause}, so \`wachiman usage import\` is refused until ${again} is run again and succeeds.`,
     );
     return code;
   }
   try {
-    (await load()).finishForget(env);
+    (await loadAdmin()).finishForget(env, key);
   } catch (error) {
     io.stderr(
-      `wachiman: the run files are deleted but the forget marker could not be cleared (${error instanceof Error ? error.message : String(error)}); run \`wachiman history --forget\` again.`,
+      `wachiman: the run files are deleted but the usage log could not record that (${reason(error)}), so \`wachiman usage import\` is refused until ${again} is run again and succeeds.`,
     );
     return 1;
   }

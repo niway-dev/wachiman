@@ -24,6 +24,7 @@ import {
 } from "./generated/store.generated.js";
 import { ensureMachine, ensureProject, newId } from "./identity.ts";
 import type { SpillLine } from "./rows.ts";
+import type { ForgetPending } from "./types.ts";
 
 const DAY_MS = 86_400_000;
 const STALE_HEARTBEAT_MS = 6 * 3_600_000;
@@ -144,34 +145,48 @@ export function bumpForgetGeneration(db: Database): void {
 
 const MARKER = "forget_in_progress";
 
-/** Spec, "Forget": the marker names the forget's process, so a crashed forget can be told from a running one. */
-export function markForgetInProgress(db: Database, pid: number, now: Date): void {
-  db.transaction(() => setMeta.runSync(db, { key: MARKER, value: JSON.stringify({ pid, at: now.toISOString() }) })).immediate();
-}
-
-/** An empty value is "not set": `meta` has no delete query. */
-export function clearForgetInProgress(db: Database): void {
-  db.transaction(() => setMeta.runSync(db, { key: MARKER, value: "" })).immediate();
-}
-
-/** True while a marker is set whose process is alive. A marker of a dead process (a crashed forget) does not count. */
-export function forgetInProgress(db: Database, isAlive: (pid: number) => boolean): boolean {
+const readPending = (db: Database): ForgetPending | undefined => {
   const value = getMeta.runSync(db, { key: MARKER })?.value;
-  if (!value) return false;
+  if (!value) return undefined;
   try {
-    const { pid } = JSON.parse(value) as { pid?: unknown };
-    return typeof pid === "number" ? isAlive(pid) : false;
+    const { all, repos } = JSON.parse(value) as Partial<ForgetPending>;
+    return { all: all === true, repos: Array.isArray(repos) ? repos.filter((r) => typeof r === "string") : [] };
   } catch {
-    return false;
+    return { all: true, repos: [] };
   }
+};
+
+const writePending = (db: Database, pending: ForgetPending | undefined) =>
+  db
+    .transaction(() =>
+      setMeta.runSync(db, { key: MARKER, value: pending && (pending.all || pending.repos.length > 0) ? JSON.stringify(pending) : "" }),
+    )
+    .immediate();
+
+// Spec, "Forget": `repoKey` undefined is `--all`.
+export function markForgetInProgress(db: Database, repoKey: string | undefined): void {
+  const pending = readPending(db) ?? { all: false, repos: [] };
+  if (repoKey === undefined) pending.all = true;
+  else if (!pending.repos.includes(repoKey)) pending.repos.push(repoKey);
+  writePending(db, pending);
 }
 
-export type ImportGuard = { generation: number; isAlive: (pid: number) => boolean };
+// Spec, "Forget".
+export function clearForgetInProgress(db: Database, repoKey: string | undefined): void {
+  const pending = readPending(db);
+  if (!pending) return;
+  writePending(db, repoKey === undefined ? undefined : { all: pending.all, repos: pending.repos.filter((r) => r !== repoKey) });
+}
 
-export function applyLine(db: Database, spill: SpillLine, generation?: number, guard?: ImportGuard): void {
+// Spec, "Forget".
+export function forgetInProgress(db: Database): ForgetPending | undefined {
+  return readPending(db);
+}
+
+export function applyLine(db: Database, spill: SpillLine, generation?: number, checkForget = false): void {
   db.transaction(() => {
     if (generation !== undefined && generationOf(db) !== generation) throw new ForgetHappened("forget ran during the import");
-    if (guard && forgetInProgress(db, guard.isAlive)) throw new ForgetHappened("a forget is running");
+    if (checkForget && forgetInProgress(db)) throw new ForgetHappened("a forget is running");
     const machine = ensureMachine(db, spill.machine);
     const project = ensureProject(db, { ...spill.project, upload_id: newId() });
     const run = { ...spill.run, machine_id: machine.id, project_id: project.id };

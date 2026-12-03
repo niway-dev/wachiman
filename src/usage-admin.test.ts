@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { commit, emptyRepo, git, removeTempRepos } from "../test/support/temp-repo";
@@ -7,6 +7,8 @@ import { REVIEW_RESULT_V2 } from "./formats";
 import { historyRoot, repositoryKey, writeRun } from "./history/store";
 import { HISTORY_RUN_FORMAT, type HistoryRun } from "./history/types";
 import { Database } from "bun:sqlite";
+import { parseHistoryArgs } from "./history/command";
+import { runForget } from "./usage-admin";
 
 const cli = join(import.meta.dir, "cli.ts");
 const NOTICE = "Wachiman now keeps a local log of what each run costs, on this machine only. Nothing is sent. See docs/usage-log.md.";
@@ -162,33 +164,40 @@ describe("wachiman history --forget with the usage log", () => {
 });
 
 describe("wachiman usage import while a forget is unfinished", () => {
-  const mark = (dir: string, pid: number) => {
+  const mark = (dir: string, pending: { all: boolean; repos: string[] }) => {
     const db = new Database(join(dir, "usage.sqlite"));
     db.run("create table if not exists meta (key text primary key, value text not null)");
-    db.run("insert or replace into meta (key, value) values ('forget_in_progress', ?)", [
-      JSON.stringify({ pid, at: "2026-12-02T10:00:00.000Z" }),
-    ]);
+    db.run("insert or replace into meta (key, value) values ('forget_in_progress', ?)", [JSON.stringify(pending)]);
     db.close();
   };
 
-  test("exits 1 and says to run the forget again", () => {
+  test("exits 1 and names the forget to run again", () => {
     const dir = home();
     const r = repo();
-    writeRun(historyRoot(dir), historyRun(repositoryKey(r).key, "shop"));
+    const { key } = repositoryKey(r);
+    writeRun(historyRoot(dir), historyRun(key, "shop"));
     expect(run(["usage", "import"], dir).code).toBe(0);
-    mark(dir, process.pid);
+    mark(dir, { all: false, repos: [key] });
     const out = run(["usage", "import"], dir);
     expect(out.code).toBe(1);
-    expect(out.stderr).toContain("wachiman history --forget");
+    expect(out.stderr).toContain("did not finish");
+    expect(out.stderr).toContain(`wachiman history --forget --repo-dir <a checkout of ${key}>`);
     expect(out.stdout).not.toContain("Imported");
+    mark(dir, { all: true, repos: [] });
+    expect(run(["usage", "import"], dir).stderr).toContain("wachiman history --forget --all");
   });
 
-  test("a marker from a dead process does not block", () => {
+  test("a marker left by a failed forget blocks import until a forget succeeds", () => {
     const dir = home();
     const r = repo();
-    writeRun(historyRoot(dir), historyRun(repositoryKey(r).key, "shop"));
+    const { key } = repositoryKey(r);
+    writeRun(historyRoot(dir), historyRun(key, "shop"));
     expect(run(["usage", "import"], dir).code).toBe(0);
-    mark(dir, 2 ** 22 + 12345);
+    mark(dir, { all: false, repos: [key] });
+    expect(run(["usage", "import"], dir).code).toBe(1);
+    expect(run(["usage", "import"], dir).code).toBe(1);
+    expect(run(["history", "--forget", "--repo-dir", r], dir).code).toBe(0);
+    writeRun(historyRoot(dir), historyRun(key, "shop"));
     expect(run(["usage", "import"], dir).code).toBe(0);
   });
 
@@ -199,6 +208,57 @@ describe("wachiman usage import while a forget is unfinished", () => {
     expect(run(["usage", "import"], dir).code).toBe(0);
     expect(run(["history", "--forget", "--repo-dir", r], dir).code).toBe(0);
     writeRun(historyRoot(dir), historyRun(repositoryKey(r).key, "shop"));
+    expect(run(["usage", "import"], dir).code).toBe(0);
+  });
+});
+
+describe("runForget when it cannot finish", () => {
+  const setup = () => {
+    const dir = home();
+    const r = repo();
+    const { key } = repositoryKey(r);
+    writeRun(historyRoot(dir), historyRun(key, "shop"));
+    expect(run(["usage", "import"], dir).code).toBe(0);
+    const args = parseHistoryArgs(["--forget"]);
+    const out: string[] = [];
+    const err: string[] = [];
+    const io = { stdout: (t: string) => out.push(t), stderr: (l: string) => err.push(l) };
+    return { dir, r, key, args, err, io };
+  };
+
+  test("run files that cannot be deleted leave the marker, say so, and import stays refused until a forget succeeds", async () => {
+    const { dir, r, key, args, err, io } = setup();
+    // A read-only history root makes deleting a repository folder fail.
+    chmodSync(historyRoot(dir), 0o555);
+    try {
+      expect(await runForget(args, r, { WACHIMAN_HOME: dir }, io)).toBe(1);
+    } finally {
+      chmodSync(historyRoot(dir), 0o755);
+    }
+    expect(err.join("\n")).toContain("still on disk");
+    expect(err.join("\n")).toContain("wachiman usage import");
+    expect(readdirSync(historyRoot(dir))).toEqual([key]);
+    expect(run(["usage", "import"], dir).code).toBe(1);
+    expect(await runForget(args, r, { WACHIMAN_HOME: dir }, io)).toBe(0);
+    expect(run(["usage", "import"], dir).code).toBe(0);
+  });
+
+  test("a marker that cannot be cleared says the run files are gone but import stays refused", async () => {
+    const { dir, r, args, err, io } = setup();
+    // A variable path keeps the root type check out of the built store module, as `usage-admin.ts` does.
+    const path = "./usage/admin.ts";
+    const admin = await import(path);
+    const failing = async () => ({
+      ...admin,
+      finishForget: () => {
+        throw new Error("disk full");
+      },
+    });
+    expect(await runForget(args, r, { WACHIMAN_HOME: dir }, io, failing)).toBe(1);
+    expect(err.join("\n")).toContain("disk full");
+    expect(err.join("\n")).toContain("wachiman history --forget");
+    expect(run(["usage", "import"], dir).code).toBe(1);
+    expect(await runForget(args, r, { WACHIMAN_HOME: dir }, io)).toBe(0);
     expect(run(["usage", "import"], dir).code).toBe(0);
   });
 });

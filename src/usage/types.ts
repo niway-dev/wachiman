@@ -64,6 +64,12 @@ export interface ImportResult {
   interrupted: boolean;
 }
 
+/** What a forget that did not finish left to run again: `--all`, or the keys of repositories. */
+export interface ForgetPending {
+  all: boolean;
+  repos: string[];
+}
+
 export interface ForgetResult {
   runs: number;
   projects: number;

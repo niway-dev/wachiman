@@ -20,7 +20,7 @@ import { countForgettable, deleteProjectRuns, deleteProjects, getRunState } from
 import { describeMachine, ensureMachine, newId } from "./identity.ts";
 import { claimNotice, NOTICE } from "./notice.ts";
 import type { FileRow, FindingRow, MachineRow, ProjectRow, RunRow, SpillLine } from "./rows.ts";
-import type { ForgetResult, ImportResult } from "./types.ts";
+import type { ForgetPending, ForgetResult, ImportResult } from "./types.ts";
 import { drainSpill, spillDir, spillFileCount } from "./spill.ts";
 
 const BUSY_TIMEOUT_MS = 2000;
@@ -102,29 +102,24 @@ export function lineOfHistoryRun(run: HistoryRun, machine: MachineRow): SpillLin
   return { machine, project, run: row, files, findings: [...counts.values()] };
 }
 
-/** Thrown by `importHistory` when a forget is running, or was interrupted while its process is still alive. */
-export class ForgetRunning extends Error {}
-
-const processAlive = (pid: number) => {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code === "EPERM";
+// Spec, "Forget".
+export class ForgetRunning extends Error {
+  constructor(readonly pending: ForgetPending) {
+    super("a forget did not finish");
   }
-};
+}
 
 export function importHistory(
   env: Record<string, string | undefined>,
-  io: { warn: (line: string) => void; now?: () => Date; beforeApply?: () => void; isAlive?: (pid: number) => boolean },
+  io: { warn: (line: string) => void; now?: () => Date; beforeApply?: () => void },
 ): ImportResult {
-  const isAlive = io.isAlive ?? processAlive;
   const home = wachimanHome(env);
   const now = io.now ?? (() => new Date());
   const path = join(home, "usage.sqlite");
   const db = openDatabase(path, { busyTimeoutMs: BUSY_TIMEOUT_MS });
   try {
-    if (forgetInProgress(db, isAlive)) throw new ForgetRunning("a forget is running");
+    const pending = forgetInProgress(db);
+    if (pending) throw new ForgetRunning(pending);
     if (claimNotice(db, now())) io.warn(NOTICE);
     const machine = machineOf(db, now());
     const root = historyRoot(home);
@@ -145,7 +140,7 @@ export function importHistory(
           continue;
         }
         io.beforeApply?.();
-        if (!applied(db, line, generation, isAlive)) {
+        if (!applied(db, line, generation)) {
           result.interrupted = true;
           return result;
         }
@@ -159,9 +154,9 @@ export function importHistory(
 }
 
 // Spec, "Forget".
-function applied(db: Database, line: SpillLine, generation: number, isAlive: (pid: number) => boolean): boolean {
+function applied(db: Database, line: SpillLine, generation: number): boolean {
   try {
-    applyLine(db, line, generation, { generation, isAlive });
+    applyLine(db, line, generation, true);
     return true;
   } catch (error) {
     if (error instanceof ForgetHappened) return false;
@@ -176,7 +171,7 @@ const machineOf = (db: Database, now: Date): MachineRow =>
 export function forgetUsage(
   env: Record<string, string | undefined>,
   repoKey: string | undefined,
-  hooks: { afterClaim?: (plain: string) => void; pid?: number; now?: () => Date } = {},
+  hooks: { afterClaim?: (plain: string) => void } = {},
 ): ForgetResult {
   const home = wachimanHome(env);
   const path = join(home, "usage.sqlite");
@@ -191,7 +186,7 @@ export function forgetUsage(
     const db = openDatabase(path, { busyTimeoutMs: BUSY_TIMEOUT_MS });
     try {
       // Order matters: see the spec, "Forget".
-      markForgetInProgress(db, hooks.pid ?? process.pid, (hooks.now ?? (() => new Date()))());
+      markForgetInProgress(db, repoKey);
       bumpForgetGeneration(db);
       result.spillFiles = drainSpill(db, home, hooks);
       db.transaction(() => {
@@ -209,13 +204,13 @@ export function forgetUsage(
   return result;
 }
 
-/** Spec, "Forget": called once the run files are deleted. Never creates the database. */
-export function finishForget(env: Record<string, string | undefined>): void {
+// Spec, "Forget".
+export function finishForget(env: Record<string, string | undefined>, repoKey: string | undefined): void {
   const path = join(wachimanHome(env), "usage.sqlite");
   if (!existsSync(path)) return;
   const db = openDatabase(path, { busyTimeoutMs: BUSY_TIMEOUT_MS });
   try {
-    clearForgetInProgress(db);
+    clearForgetInProgress(db, repoKey);
   } finally {
     db.close();
   }

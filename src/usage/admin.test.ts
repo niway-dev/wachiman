@@ -336,7 +336,6 @@ describe("an import that starts while forget is deleting run files", () => {
 
   test("cannot bring the forgotten project back (forget paused after its row delete)", () => {
     const dir = seeded();
-    // Forget has deleted the rows; its caller has not yet deleted the run files.
     forgetUsage({ WACHIMAN_HOME: dir }, "shop-12345678");
     expect(() => importHistory({ WACHIMAN_HOME: dir }, { warn: () => {}, now: NOW })).toThrow(ForgetRunning);
     expect(query(dir, "select count(*) as n from projects")).toEqual([{ n: 0 }]);
@@ -346,14 +345,45 @@ describe("an import that starts while forget is deleting run files", () => {
   test("is allowed again once forget finished", () => {
     const dir = seeded();
     forgetUsage({ WACHIMAN_HOME: dir }, "shop-12345678");
-    finishForget({ WACHIMAN_HOME: dir });
+    finishForget({ WACHIMAN_HOME: dir }, "shop-12345678");
     expect(importHistory({ WACHIMAN_HOME: dir }, { warn: () => {}, now: NOW })).toMatchObject({ imported: 1 });
   });
 
-  test("a marker left by a dead process does not block", () => {
+  test("a marker left by a failed forget blocks import until a forget succeeds", () => {
     const dir = seeded();
-    forgetUsage({ WACHIMAN_HOME: dir }, "shop-12345678", { pid: 999999 });
-    expect(importHistory({ WACHIMAN_HOME: dir }, { warn: () => {}, now: NOW, isAlive: () => false })).toMatchObject({ imported: 1 });
+    forgetUsage({ WACHIMAN_HOME: dir }, "shop-12345678");
+    const blocked = () => {
+      try {
+        importHistory({ WACHIMAN_HOME: dir }, { warn: () => {}, now: NOW });
+      } catch (error) {
+        return error;
+      }
+    };
+    expect(blocked()).toMatchObject({ pending: { all: false, repos: ["shop-12345678"] } });
+    // The second forget runs with the marker set, and its success clears it.
+    forgetUsage({ WACHIMAN_HOME: dir }, "shop-12345678");
+    expect(blocked()).toBeInstanceOf(ForgetRunning);
+    finishForget({ WACHIMAN_HOME: dir }, "shop-12345678");
+    expect(blocked()).toBeUndefined();
+  });
+
+  test("a finished forget of another repository does not clear what an unfinished one left", () => {
+    const dir = seeded();
+    forgetUsage({ WACHIMAN_HOME: dir }, "shop-12345678");
+    forgetUsage({ WACHIMAN_HOME: dir }, "other-87654321");
+    finishForget({ WACHIMAN_HOME: dir }, "other-87654321");
+    expect(() => importHistory({ WACHIMAN_HOME: dir }, { warn: () => {}, now: NOW })).toThrow(ForgetRunning);
+    finishForget({ WACHIMAN_HOME: dir }, "shop-12345678");
+    expect(importHistory({ WACHIMAN_HOME: dir }, { warn: () => {}, now: NOW })).toMatchObject({ imported: 1 });
+  });
+
+  test("an unfinished --all is only cleared by a finished --all", () => {
+    const dir = seeded();
+    forgetUsage({ WACHIMAN_HOME: dir }, undefined);
+    finishForget({ WACHIMAN_HOME: dir }, "shop-12345678");
+    expect(() => importHistory({ WACHIMAN_HOME: dir }, { warn: () => {}, now: NOW })).toThrow(ForgetRunning);
+    finishForget({ WACHIMAN_HOME: dir }, undefined);
+    expect(importHistory({ WACHIMAN_HOME: dir }, { warn: () => {}, now: NOW })).toMatchObject({ imported: 1 });
   });
 
   test("a marker that appears after the start check stops the import inside the line's transaction", () => {
@@ -366,7 +396,7 @@ describe("an import that starts while forget is deleting run files", () => {
         now: NOW,
         beforeApply: () => {
           const db = new Database(join(dir, "usage.sqlite"));
-          db.run("insert into meta (key, value) values ('forget_in_progress', ?)", [JSON.stringify({ pid: process.pid, at: "x" })]);
+          db.run("insert into meta (key, value) values ('forget_in_progress', ?)", [JSON.stringify({ all: true, repos: [] })]);
           db.close();
         },
       },

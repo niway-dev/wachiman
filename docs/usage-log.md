@@ -108,10 +108,12 @@ prints how many it imported, how many were already there and how many it skipped
 cannot be parsed at all is renamed to `<file>.unreadable-<time>`, and a file written by another
 version of Wachiman is warned about and left in place, as `wachiman history` does; neither is counted
 as skipped. If a `history --forget` runs while the import is going, the import stops, says so on
-standard error and exits 1; run it again to finish. While a forget is running, `usage import` refuses to
-start: it says so on standard error and exits 1. Run `wachiman history --forget` again to finish the forget, then import. If the forget
-crashed, the leftover marker does not block import, but import can then bring run files back, so run the
-forget again first.
+standard error and exits 1; run it again to finish. While a forget has not finished, `usage import` refuses to
+start: it says so on standard error, names the forget to run again and exits 1. A forget
+that fails after it removed the usage rows (for example, a run folder it cannot delete) leaves
+that block in place, even after the process exits, because some run files may still be on disk and an import
+would bring them back. Run the same `wachiman history --forget` again until it succeeds; that lifts
+the block.
 
 ## When a write fails
 
