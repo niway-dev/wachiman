@@ -50,6 +50,15 @@ fi
 tarball="$(cd "$(dirname "$tarball")" && pwd -P)/$(basename "$tarball")"
 ok "tarball $(basename "$tarball") sha256 $(node -e 'const c=require("crypto"),f=require("fs");console.log(c.createHash("sha256").update(f.readFileSync(process.argv[1])).digest("hex"))' "$tarball")"
 
+# The usage store bundle and the MIT notice of the Reylo portions inside it must ship together, and the
+# packed notice must be the committed one.
+for packed in src/usage/generated/store.generated.js src/usage/generated/reylo.LICENSE; do
+  tar -tzf "$tarball" "package/$packed" >/dev/null 2>&1 || fail "the tarball does not contain $packed"
+done
+[[ "$(tar -xzOf "$tarball" package/src/usage/generated/reylo.LICENSE | sha256sum)" == "$(sha256sum <"$root/src/usage/generated/reylo.LICENSE")" ]] \
+  || fail "the packed src/usage/generated/reylo.LICENSE differs from the committed one"
+ok "tarball contains the usage store bundle and the Reylo license, and the license is byte-identical"
+
 # PATH holds node and nothing else, so no `bun` (and nothing that could shim one) is found.
 nobun="$work/node-only"
 mkdir "$nobun"

@@ -29,6 +29,7 @@ describe.skipIf(!tools || !installed || process.platform === "win32")("scripts/v
     expect(r.stderr).not.toContain("FAIL");
     expect(r.code).toBe(0);
     for (const line of [
+      "tarball contains the usage store bundle and the Reylo license, and the license is byte-identical",
       "wachiman --version ->",
       "bundled Bun is a stub, so the Bun on PATH ran",
       "terminal screens: chalk and @clack/prompts load from the installed copy and NO_COLOR is honored",
