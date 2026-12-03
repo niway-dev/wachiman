@@ -53,7 +53,7 @@ not measure code quality. It is a line in the description for the person reading
   pull request") until a review of the whole range runs: the rebase fallback, or a new review of the
   whole pull request. Files that were not read fail closed instead of being assumed fine.
 - At the start of every push run, before the push wait and with no model call, the block is reset
-  to `cannot say` for the new commit. A run cancelled by a newer push, or one that fails, leaves
+  to `cannot say` for the new commit. A run that is cancelled, or one that fails, leaves
   no letter from an older commit.
 - Right before writing, the engine reads the pull request again. If the head moved, or the title
   and body are no longer the text the claims were read from, the block says `cannot say`.

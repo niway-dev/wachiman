@@ -117,6 +117,10 @@ on:
         description: Reasoning effort the model runs at (low, medium, high, xhigh or max); printed in every review footer. Empty (the default) means not set here, so `effort` in .wachiman.yml at the pull request's base commit applies, else high. A value set here always wins
         type: string
         default: ""
+      mode:
+        description: Review depth, patrol or detective. Patrol (the default) is one review call per batch; detective adds three K9 units per batch for about 4x the cost. Empty (the default) means not set here, so `mode` in .wachiman.yml at the pull request's base commit applies, else patrol. A value set here wins over the file; a `/wachiman detective` comment wins over it for one review
+        type: string
+        default: ""
       verify:
         description: After the batches, one more call tries to refute every finding above info before it is posted; a finding is dropped only with a disproof whose line exists at head (ADR 0027). Off by default; set true to enable verification
         type: boolean
@@ -173,10 +177,11 @@ on:
         default: true
       push_debounce_seconds:
         description: >-
-          Seconds a push (`synchronize`) waits before any model call, so a newer push cancels this
-          run while it sleeps and spends nothing. Only pushes wait: `opened`, `ready_for_review`
-          and comment runs start at once. `0` disables the wait. The wait counts toward the 30
-          minute job limit.
+          Seconds a push (`synchronize`) waits before any model call. A run that a newer push
+          overtakes during the wait stops before spending, and the queued run reviews the newest
+          head, so a burst of pushes is reviewed once. A run that has started its model calls is
+          never cancelled. Only pushes wait: `opened`, `ready_for_review` and comment runs start at
+          once. `0` disables the wait. The wait counts toward the 30 minute job limit.
         type: number
         default: 180
       ledger_url:
@@ -248,7 +253,7 @@ jobs:
     # matched in an expression). These conditions hold for every `pull_request` action, so a
     # push (`synchronize`) to a draft, a fork or a skipped branch is skipped like an open is.
     # `review_on_push: false` skips the push runs; the trigger itself lives in the caller.
-    # A burst of pushes runs once: the concurrency group below cancels the older run.
+    # Why: docs/adr/0011-review-every-push-incrementally.md, amendment 2026-12-02.
     if: |
       github.event_name == 'pull_request' &&
       (github.event.action != 'synchronize' || inputs.review_on_push) &&
@@ -259,7 +264,8 @@ jobs:
     timeout-minutes: 30 # batches run one after another
     concurrency:
       group: wachiman-review-${{ github.event.pull_request.number }}
-      cancel-in-progress: true
+      # Why: docs/adr/0011-review-every-push-incrementally.md, amendment 2026-12-02.
+      cancel-in-progress: false
     permissions:
       contents: read
       pull-requests: write
@@ -313,8 +319,8 @@ jobs:
           bun-version: ${{ inputs.bun_version }}
 
       # PR Confidence (ADR 0033 decision 14): before the push wait and with no model call, the
-      # description block becomes "cannot say" for the commit under review. A run that a newer
-      # push cancels during the wait, or that fails later, leaves no grade of an older commit.
+      # description block becomes "cannot say" for the commit under review. A run that fails later
+      # leaves no grade of an older commit.
       # It is best-effort: a failure is a warning and never stops the review.
       - name: Reset PR Confidence for this commit
         if: steps.gate.outputs.skip != 'true' && inputs.pr_confidence && github.event.action == 'synchronize'
@@ -327,21 +333,33 @@ jobs:
         working-directory: engine
         run: bun --no-env-file --config=bunfig.toml src/cli.ts reset-confidence "$PR" --commit "$HEAD_SHA"
 
-      # Before any model call. The concurrency group above cancels this run when a newer push
-      # arrives, so a run cancelled here has spent nothing. Only `synchronize` waits.
+      # Why: docs/adr/0011-review-every-push-incrementally.md, amendment 2026-12-02.
       - name: Wait for further pushes
+        id: wait
         if: steps.gate.outputs.skip != 'true' && github.event.action == 'synchronize'
         env:
           DEBOUNCE: ${{ inputs.push_debounce_seconds }}
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           seconds="${DEBOUNCE//[[:space:]]/}"
           if ! [[ "$seconds" =~ ^[0-9]+$ ]]; then
             echo "::warning title=push_debounce_seconds ignored::'$DEBOUNCE' is not a whole number of seconds; not waiting."
-            exit 0
+            seconds=0
           fi
           if [ "$seconds" -gt 0 ]; then
-            echo "Waiting ${seconds}s for further pushes; a newer push cancels this run before it spends anything."
+            echo "Waiting ${seconds}s before the review; a newer push queues one pending run instead of cancelling this one."
             sleep "$seconds"
+          fi
+          if current="$(gh api "repos/$REPO/pulls/$PR" --jq .head.sha)" && [ -n "$current" ]; then
+            if [ "$current" != "$HEAD_SHA" ]; then
+              echo "A newer push ($current) arrived during the wait; its queued run reviews it. This run stops before any model call."
+              echo "superseded=true" >> "$GITHUB_OUTPUT"
+            fi
+          else
+            echo "::warning title=Current head unknown::could not read the pull request's head; reviewing $HEAD_SHA."
           fi
 
       # The head, not the default merge commit, so the files match the diff's lines. It is
@@ -349,7 +367,7 @@ jobs:
       # its .git, and the engine never runs with it as its working directory, so Bun reads no
       # `bunfig.toml` or `.env` from it.
       - name: Checkout the pull request head
-        if: steps.gate.outputs.skip != 'true'
+        if: steps.gate.outputs.skip != 'true' && steps.wait.outputs.superseded != 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.pull_request.head.sha }}
@@ -358,7 +376,7 @@ jobs:
           persist-credentials: false
 
       - name: Record the engine version
-        if: steps.gate.outputs.skip != 'true'
+        if: steps.gate.outputs.skip != 'true' && steps.wait.outputs.superseded != 'true'
         env:
           ENGINE_REPO: ${{ job.workflow_repository }}
           ENGINE_SHA: ${{ job.workflow_sha }}
@@ -367,7 +385,7 @@ jobs:
           echo "The reviewed head is in head/ and is read as data: its bunfig.toml and .env are never loaded." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Install Claude Code
-        if: steps.gate.outputs.skip != 'true'
+        if: steps.gate.outputs.skip != 'true' && steps.wait.outputs.superseded != 'true'
         env:
           CLAUDE_CODE_VERSION: ${{ inputs.claude_code_version }}
           CLAUDE_CODE_SHA256: ${{ inputs.claude_code_sha256 }}
@@ -381,20 +399,52 @@ jobs:
           echo "$CLAUDE_INSTALL_DIR" >> "$GITHUB_PATH"
 
       - name: Install ripgrep
-        if: steps.gate.outputs.skip != 'true'
+        if: steps.gate.outputs.skip != 'true' && steps.wait.outputs.superseded != 'true'
         # The fast search behind the call-site evidence. The release is pinned and its SHA-256
         # is committed in src/ripgrep.ts, so a download that does not match fails the job; a
         # download that cannot be made only warns, and the review searches with `git grep`.
         working-directory: engine
         run: bun --no-env-file --config=bunfig.toml src/install-ripgrep.ts
 
+      # Why: docs/adr/0011-review-every-push-incrementally.md, amendment 2026-12-02.
+      - name: Look for a run of a newer head
+        id: newer
+        if: steps.gate.outputs.skip != 'true' && steps.wait.outputs.superseded != 'true' && github.event.action != 'synchronize' && inputs.review_on_push
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if current="$(gh api "repos/$REPO/pulls/$PR" --jq .head.sha)" && [ -n "$current" ]; then
+            if [ "$current" != "$HEAD_SHA" ]; then
+              if workflow="$(gh api "repos/$REPO/actions/runs/$RUN_ID" --jq .workflow_id)" &&
+                count="$(gh api "repos/$REPO/actions/workflows/$workflow/runs?head_sha=$current&event=pull_request" --jq .total_count)" &&
+                [[ "$count" =~ ^[0-9]+$ ]]; then
+                if [ "$count" -gt 0 ]; then
+                  echo "A newer push ($current) has a run of its own; it reviews that head. This run stops once the engine sees the move."
+                  echo "expected=$HEAD_SHA" >> "$GITHUB_OUTPUT"
+                else
+                  echo "The head moved to $current but no run of this workflow covers it; reviewing $HEAD_SHA."
+                fi
+              else
+                echo "::warning title=Newer run unknown::could not list the runs of the newer head $current; reviewing $HEAD_SHA."
+              fi
+            fi
+          else
+            echo "::warning title=Current head unknown::could not read the pull request's head; reviewing $HEAD_SHA."
+          fi
+
       - name: Review the pull request
-        if: steps.gate.outputs.skip != 'true'
+        if: steps.gate.outputs.skip != 'true' && steps.wait.outputs.superseded != 'true'
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
+          # Why: docs/adr/0011-review-every-push-incrementally.md, amendment 2026-12-02.
+          WACHIMAN_EXPECTED_HEAD: ${{ github.event.action == 'synchronize' && inputs.review_on_push && github.event.pull_request.head.sha || steps.newer.outputs.expected || '' }}
           WACHIMAN_BUDGET_USD: ${{ inputs.budget_usd }}
           WACHIMAN_SIZE_GATE_USD: ${{ inputs.size_gate_usd != 0 && inputs.size_gate_usd || '' }}
           WACHIMAN_APPROVE_MAX_USD: ${{ inputs.approve_max_usd }}
@@ -405,6 +455,7 @@ jobs:
           WACHIMAN_BATCH_CHARS: ${{ inputs.batch_chars }}
           WACHIMAN_MODEL: ${{ inputs.model }}
           WACHIMAN_EFFORT: ${{ inputs.effort }}
+          WACHIMAN_MODE: ${{ inputs.mode }}
           WACHIMAN_VERIFY: ${{ inputs.verify }}
           WACHIMAN_VERIFY_BUDGET_USD: ${{ inputs.verify_budget_usd }}
           WACHIMAN_VERIFIER_MODEL: ${{ inputs.verifier_model }}
@@ -537,6 +588,7 @@ jobs:
           WACHIMAN_THREADS_BUDGET_USD: ${{ inputs.threads_budget_usd }}
           WACHIMAN_MODEL: ${{ inputs.model }}
           WACHIMAN_EFFORT: ${{ inputs.effort }}
+          WACHIMAN_MODE: ${{ inputs.mode }}
           WACHIMAN_MAX_TURNS: ${{ inputs.max_turns }}
           WACHIMAN_CALL_TIMEOUT_S: ${{ inputs.call_timeout_s }}
           WACHIMAN_ON_PROVIDER_UNAVAILABLE: ${{ inputs.on_provider_unavailable }}
@@ -685,6 +737,7 @@ jobs:
           WACHIMAN_BATCH_CHARS: ${{ inputs.batch_chars }}
           WACHIMAN_MODEL: ${{ inputs.model }}
           WACHIMAN_EFFORT: ${{ inputs.effort }}
+          WACHIMAN_MODE: ${{ inputs.mode }}
           WACHIMAN_VERIFY: ${{ inputs.verify }}
           WACHIMAN_VERIFY_BUDGET_USD: ${{ inputs.verify_budget_usd }}
           WACHIMAN_VERIFIER_MODEL: ${{ inputs.verifier_model }}

@@ -1,5 +1,6 @@
 /** The `WACHIMAN_*` settings, read once, with the old `CLAUDE_REVIEW_*` names as a fallback. */
 import { DEFAULT_MODELS } from "./providers";
+import { DEFAULT_MODE, REVIEW_MODES, parseMode, type ReviewMode } from "./lenses";
 import { DEFAULT_CALL_TIMEOUT_S, DEFAULT_EFFORT, DEFAULT_MAX_TURNS, EFFORTS, type Effort } from "./providers/types";
 
 export class UsageError extends Error {}
@@ -16,6 +17,9 @@ export const isAutomatic = (trigger: Trigger | undefined) => trigger !== undefin
 
 /** Where a setting's value came from: the environment (a workflow input or `WACHIMAN_*`), the repository's `.wachiman.yml`, or the built-in default. */
 export type SettingSource = "env" | "file" | "default";
+
+/** Where the review mode came from: a setting source, or the command on one pull request. */
+export type ModeSource = SettingSource | "command";
 
 export type LimitMode = "fail" | "notice";
 export type LedgerUnavailableMode = "run" | "stop";
@@ -74,6 +78,8 @@ export interface EngineConfig {
    * reviewed, without reading the previous-review marker. Only together with `dryRun`.
    */
   fullReview: boolean;
+  /** Why: docs/adr/0011-review-every-push-incrementally.md, amendment 2026-12-02. */
+  expectedHead?: string;
   /**
    * `WACHIMAN_MODEL`, else `model` of the repository's `.wachiman.yml` (`applyRepoSettings`), else the
    * provider's default (`DEFAULT_MODELS`).
@@ -91,6 +97,13 @@ export interface EngineConfig {
   effort: Effort;
   /** Where `effort` came from, as for `modelSource`. */
   effortSource?: SettingSource;
+  /**
+   * `WACHIMAN_MODE`, else `mode` of the repository's `.wachiman.yml` (`applyRepoSettings`), else
+   * `patrol`. A command on one pull request (`/wachiman detective`) replaces it for that run.
+   */
+  mode: ReviewMode;
+  /** Where `mode` came from, as for `modelSource`; `command` is set by the review that honours the command. */
+  modeSource?: ModeSource;
   /**
    * `WACHIMAN_MAX_TURNS`: the most agent turns one provider call may take. Passed as
    * `--max-turns` (Claude Code); Codex has no equivalent and ignores it.
@@ -198,6 +211,18 @@ function readEffort(env: Env, warn: (line: string) => void): { value: Effort; so
   return { value: raw as Effort, source: "env" };
 }
 
+/** `WACHIMAN_MODE`, else the default; an unknown value warns and runs as patrol. */
+function readMode(env: Env, warn: (line: string) => void): { value: ReviewMode; source: SettingSource } {
+  const raw = readSetting(env, "MODE", warn);
+  if (raw === undefined) return { value: DEFAULT_MODE, source: "default" };
+  const mode = parseMode(raw);
+  if (mode === undefined) {
+    warn(`WACHIMAN_MODE must be one of ${REVIEW_MODES.join(", ")}, got "${raw}"; reviewing as ${DEFAULT_MODE}.`);
+    return { value: DEFAULT_MODE, source: "env" };
+  }
+  return { value: mode, source: "env" };
+}
+
 export function loadConfig(env: Env, warn: (line: string) => void = console.error): EngineConfig {
   const get = (name: string) => readSetting(env, name, warn);
   const number = (name: string, fallback: number, integer = false) => {
@@ -210,6 +235,7 @@ export function loadConfig(env: Env, warn: (line: string) => void = console.erro
     return value;
   };
   const effort = readEffort(env, warn);
+  const mode = readMode(env, warn);
   const onProviderUnavailable = get("ON_PROVIDER_UNAVAILABLE") ?? "warn";
   if (onProviderUnavailable !== "warn" && onProviderUnavailable !== "fail") {
     throw new UsageError(`WACHIMAN_ON_PROVIDER_UNAVAILABLE must be warn or fail, got "${onProviderUnavailable}".`);
@@ -298,12 +324,15 @@ export function loadConfig(env: Env, warn: (line: string) => void = console.erro
     batchChars: number("BATCH_CHARS", 140000, true),
     dryRun,
     fullReview,
+    expectedHead: get("EXPECTED_HEAD"),
     model: modelFromEnv ?? DEFAULT_MODELS[provider as keyof typeof DEFAULT_MODELS] ?? DEFAULT_MODELS["claude-code"],
     modelSource: modelFromEnv === undefined ? "default" : "env",
     provider,
     pricePerMTok: get("PRICE_PER_MTOK"),
     effort: effort.value,
     effortSource: effort.source,
+    mode: mode.value,
+    modeSource: mode.source,
     maxTurns: number("MAX_TURNS", DEFAULT_MAX_TURNS, true),
     callTimeoutS: number("CALL_TIMEOUT_S", DEFAULT_CALL_TIMEOUT_S, true),
     onProviderUnavailable,

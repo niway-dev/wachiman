@@ -26,6 +26,8 @@ describe("loadConfig", () => {
       provider: "claude-code",
       effort: "high",
       effortSource: "default",
+      mode: "patrol",
+      modeSource: "default",
       maxTurns: 40,
       callTimeoutS: 900,
       onProviderUnavailable: "warn",
@@ -268,6 +270,19 @@ describe("loadConfig", () => {
     for (const effort of ["low", "medium", "high", "xhigh", "max"]) {
       expect(load({ WACHIMAN_EFFORT: effort }).config.effort).toBe(effort);
     }
+  });
+
+  test("the mode is patrol from the default, and detective from WACHIMAN_MODE", () => {
+    expect(load({}).config).toMatchObject({ mode: "patrol", modeSource: "default" });
+    expect(load({ WACHIMAN_MODE: "detective" }).config).toMatchObject({ mode: "detective", modeSource: "env" });
+    expect(load({ WACHIMAN_MODE: " Patrol " }).config).toMatchObject({ mode: "patrol", modeSource: "env" });
+    expect(load({ WACHIMAN_MODE: "" }).config).toMatchObject({ mode: "patrol", modeSource: "default" });
+  });
+
+  test("an unknown WACHIMAN_MODE warns and falls back to patrol, and still counts as set", () => {
+    const { config, warnings } = load({ WACHIMAN_MODE: "detectiv" });
+    expect(config).toMatchObject({ mode: "patrol", modeSource: "env" });
+    expect(warnings).toEqual(['WACHIMAN_MODE must be one of patrol, detective, got "detectiv"; reviewing as patrol.']);
   });
 
   test("rejects an unknown effort instead of falling back", () => {

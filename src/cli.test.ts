@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { canAskOnTerminal, extractRepoDir, runResetConfidence } from "./cli";
+import { canAskOnTerminal, envWithMode, extractRepoDir, runResetConfidence } from "./cli";
 import { UsageError } from "./config";
 import type { GhFn } from "./engine";
 
@@ -416,5 +416,19 @@ describe("canAskOnTerminal", () => {
     expect(canAskOnTerminal({ isTTY: true }, { isTTY: true }, { isTTY: false })).toBe(false);
     expect(canAskOnTerminal({ isTTY: false }, { isTTY: true }, { isTTY: true })).toBe(false);
     expect(canAskOnTerminal({}, {}, {})).toBe(false);
+  });
+});
+
+describe("--mode", () => {
+  test("the flag becomes WACHIMAN_MODE and wins over the one already in the environment", () => {
+    expect(envWithMode({ WACHIMAN_MODE: "patrol", A: "1" }, "detective")).toEqual({ WACHIMAN_MODE: "detective", A: "1" });
+    expect(envWithMode({ A: "1" }, undefined)).toEqual({ A: "1" });
+    expect(envWithMode({ WACHIMAN_MODE: "detective" }, undefined).WACHIMAN_MODE).toBe("detective");
+  });
+
+  test("local rejects an unknown mode with exit 2", () => {
+    const out = run(["local", "--mode", "bogus"]);
+    expect(out.code).toBe(2);
+    expect(out.stderr).toContain("--mode must be patrol or detective");
   });
 });

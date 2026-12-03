@@ -48,6 +48,7 @@ import {
   marker,
   moveCommentsToBody,
   openBotThreads,
+  isThreadQuestion,
   parseCommand,
   readMarker,
   GhError,
@@ -86,6 +87,63 @@ const output = (over: Partial<ReviewOutput> = {}): ReviewOutput => ({
   thread_replies: [],
   summary: "Looks fine.",
   ...over,
+});
+
+describe("parseCommand: the review mode", () => {
+  test("`detective` is a review in detective mode", () => {
+    expect(parseCommand("/wachiman detective")).toEqual({ kind: "review", paths: [], force: false, modeRequest: { mode: "detective" } });
+    expect(parseCommand("/wachi Detective")).toMatchObject({ modeRequest: { mode: "detective" } });
+  });
+
+  test("it takes the same budget, head and paths as `review`", () => {
+    expect(parseCommand("/wachiman detective --budget 5 --head abc1234")).toEqual({
+      kind: "review",
+      paths: [],
+      force: false,
+      approve: { budget: "5", head: "abc1234" },
+      modeRequest: { mode: "detective" },
+    });
+    expect(parseCommand("/wachiman detective src/ docs/")).toMatchObject({ paths: ["src/", "docs/"], modeRequest: { mode: "detective" } });
+  });
+
+  test("`review --mode` names either mode", () => {
+    expect(parseCommand("/wachiman review --mode detective")).toEqual({
+      kind: "review",
+      paths: [],
+      force: false,
+      modeRequest: { mode: "detective" },
+    });
+    expect(parseCommand("/wachiman review --mode patrol src/")).toMatchObject({ paths: ["src/"], modeRequest: { mode: "patrol" } });
+    expect(parseCommand("/wachiman review --mode detective --budget 5 --head abc1234")).toMatchObject({
+      approve: { budget: "5", head: "abc1234" },
+      modeRequest: { mode: "detective" },
+    });
+  });
+
+  test("a plain review carries no mode request", () => {
+    expect(parseCommand("/wachiman review")).toEqual({ kind: "review", paths: [], force: false });
+  });
+
+  test("a bad `--mode` is a problem to answer, never a guess", () => {
+    expect(parseCommand("/wachiman review --mode squad")).toMatchObject({
+      paths: [],
+      modeRequest: { problem: "`--mode` must be patrol or detective, got `squad`" },
+    });
+    expect(parseCommand("/wachiman review --mode")).toMatchObject({ modeRequest: { problem: "`--mode` needs a value" } });
+    expect(parseCommand("/wachiman review --mode=detective")).toMatchObject({
+      modeRequest: { problem: "write `--mode detective` with a space, not `--mode=detective`" },
+    });
+    expect(parseCommand("/wachiman detective --mode patrol")).toMatchObject({
+      modeRequest: { problem: "`--mode` cannot follow `detective`, which already names the mode" },
+    });
+    expect(parseCommand("/wachiman review --mode patrol --mode detective")).toMatchObject({
+      modeRequest: { problem: "`--mode` is given twice" },
+    });
+  });
+
+  test("`detective` is no longer a question for a thread", () => {
+    expect(isThreadQuestion("/wachiman detective")).toBe(false);
+  });
 });
 
 describe("parseCommand", () => {

@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import { loadConfig, UsageError } from "./config";
 import { GhError, readBaseSettings, settingsFileMissing, withBaseSettings, type GhFn } from "./engine";
 import {
@@ -244,7 +244,11 @@ describe("precedence: an explicit value beats the file, the file beats the defau
   });
 
   test("an explicit WACHIMAN_MODEL and WACHIMAN_EFFORT win over the file", () => {
-    const config = applyRepoSettings(loadConfig({ WACHIMAN_MODEL: "claude-haiku-5-5", WACHIMAN_EFFORT: "max" }), file, opts());
+    const config = applyRepoSettings(
+      loadConfig({ WACHIMAN_MODEL: "claude-haiku-5-5", WACHIMAN_EFFORT: "max", WACHIMAN_MODE: "patrol" }),
+      file,
+      opts(),
+    );
     expect(config).toMatchObject({ model: "claude-haiku-5-5", modelSource: "env", effort: "max", effortSource: "env" });
     expect(fileSettingsNote(config, "x")).toBeUndefined();
     expect(wantsRepoSettings(config)).toBe(false);
@@ -326,7 +330,13 @@ describe("the Actions read: the base commit, never the head", () => {
 
   test("an explicit model and effort win, and then nothing is read at all", () => {
     const { gh, calls } = fakeGh({ base: "effort: low\nmodel: claude-opus-5-5\n" });
-    const config = withBaseSettings(loadConfig({ WACHIMAN_MODEL: "claude-haiku-5-5", WACHIMAN_EFFORT: "max" }), gh, "o/r", 5, () => {});
+    const config = withBaseSettings(
+      loadConfig({ WACHIMAN_MODEL: "claude-haiku-5-5", WACHIMAN_EFFORT: "max", WACHIMAN_MODE: "patrol" }),
+      gh,
+      "o/r",
+      5,
+      () => {},
+    );
     expect(config).toMatchObject({ model: "claude-haiku-5-5", effort: "max" });
     expect(calls()).toBe(0);
   });
@@ -584,5 +594,52 @@ describe("the notice for a repository with no .wachiman.yml", () => {
     for (const file of ["./engine.ts", "./formats.ts"]) {
       expect(await Bun.file(new URL(file, import.meta.url)).text()).not.toContain("missingSettingsNotice");
     }
+  });
+});
+
+describe("the review mode", () => {
+  const warnings: string[] = [];
+  beforeEach(() => void (warnings.length = 0));
+  const where = () => ({ where: "the base commit bbbbbbb", warn: (line: string) => void warnings.push(line) });
+
+  test("the file's mode is read, and an unknown one is ignored with a notice instead of an error", () => {
+    expect(parseRepoSettings("mode: detective\n")).toEqual({ mode: "detective" });
+    expect(parseRepoSettings("mode: Patrol\n")).toEqual({ mode: "patrol" });
+    const bad = parseRepoSettings("effort: low\nmode: squad\n");
+    expect(bad.effort).toBe("low");
+    expect(bad.mode).toBeUndefined();
+    expect(bad.modeNotice).toContain('mode must be one of patrol, detective, got "squad"');
+    expect(parseRepoSettings("mode: 3\n").modeNotice).toContain("got 3");
+  });
+
+  test("the file beats the default, and the environment beats the file", () => {
+    expect(loadConfig({}).mode).toBe("patrol");
+    const fromFile = applyRepoSettings(loadConfig({}), { mode: "detective" }, where());
+    expect(fromFile).toMatchObject({ mode: "detective", modeSource: "file" });
+    expect(fileSettingsNote(fromFile, "the base commit bbbbbbb")).toBe("mode detective from .wachiman.yml at the base commit bbbbbbb");
+    const fromEnv = applyRepoSettings(loadConfig({ WACHIMAN_MODE: "patrol" }), { mode: "detective" }, where());
+    expect(fromEnv).toMatchObject({ mode: "patrol", modeSource: "env" });
+  });
+
+  test("an unknown file mode warns once and the run stays on patrol; an environment mode hides the warning", () => {
+    const config = applyRepoSettings(loadConfig({}), { modeNotice: "bad mode" }, where());
+    expect(config).toMatchObject({ mode: "patrol", modeSource: "default" });
+    expect(warnings).toEqual(["bad mode (read at the base commit bbbbbbb)"]);
+    warnings.length = 0;
+    applyRepoSettings(loadConfig({ WACHIMAN_MODE: "detective" }), { modeNotice: "bad mode" }, where());
+    expect(warnings).toEqual([]);
+  });
+
+  test("the base commit decides: a head that sets detective changes nothing", () => {
+    const { gh, refs } = fakeGh({ head: "mode: detective\n", base: "mode: patrol\n" });
+    expect(withBaseSettings(loadConfig({}), gh, "o/r", 5, () => {})).toMatchObject({ mode: "patrol" });
+    expect(refs).toEqual([BASE]);
+    const detective = fakeGh({ base: "mode: detective\n" });
+    expect(withBaseSettings(loadConfig({}), detective.gh, "o/r", 5, () => {})).toMatchObject({ mode: "detective", modeSource: "file" });
+  });
+
+  test("a file is read for the mode alone when the model and the effort are explicit", () => {
+    expect(wantsRepoSettings(loadConfig({ WACHIMAN_MODEL: "m", WACHIMAN_EFFORT: "max" }))).toBe(true);
+    expect(wantsRepoSettings(loadConfig({ WACHIMAN_MODEL: "m", WACHIMAN_EFFORT: "max", WACHIMAN_MODE: "detective" }))).toBe(false);
   });
 });

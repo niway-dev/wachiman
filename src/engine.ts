@@ -27,6 +27,7 @@
  * best-effort, not a sandbox: it relies on the consumer repository's trust assumption (only trusted people push).
  * The command-line entry point is `src/cli.ts`.
  */
+import { buildK9Prompt, k9UnitsFor, modeNote, parseMode, REVIEW_MODES, type K9Unit, type ReviewMode } from "./lenses";
 import {
   ESTIMATE_NOTE,
   NO_USAGE,
@@ -340,9 +341,65 @@ export interface ApproveRequest {
   problem?: string;
 }
 
+/**
+ * The review mode a command asked for: `/wachiman detective`, or `--mode <value>` after `review`.
+ * `mode` is the value when it is one; `problem` says why the words cannot be read as a mode (an
+ * unknown value, a missing one, `--mode=x`, the flag twice). A problem is answered, not guessed at:
+ * a reviewer who typed a mode wants that one.
+ */
+export interface ModeRequest {
+  mode?: ReviewMode;
+  problem?: string;
+}
+
 /** `force` is `--force` after `review`: spend past a spent limit. Only the operator's comment may honour it. */
 export type Command =
-  { kind: "review"; paths: string[]; force: boolean; approve?: ApproveRequest } | { kind: "remember"; id: string } | { kind: "answer" };
+  | { kind: "review"; paths: string[]; force: boolean; approve?: ApproveRequest; modeRequest?: ModeRequest }
+  | { kind: "remember"; id: string }
+  | { kind: "answer" };
+
+/**
+ * Takes `--mode <value>` out of the words after `review` or `detective`. Like `--budget`, `--mode=x`
+ * is named as a problem instead of being read as `--mode x`. `named` is the mode the command word
+ * already gave (`detective`), which `--mode` may not name again.
+ */
+export function splitMode(words: string[], named?: ReviewMode): { rest: string[]; request?: ModeRequest } {
+  const rest: string[] = [];
+  let mode = named;
+  const problems: string[] = [];
+  let seen = named !== undefined;
+  for (let i = 0; i < words.length; i++) {
+    const word = words[i];
+    const flag = word.match(/^--mode(=.*)?$/i);
+    if (!flag) {
+      rest.push(word);
+      continue;
+    }
+    if (seen) {
+      problems.push(
+        named !== undefined ? `\`--mode\` cannot follow \`${named}\`, which already names the mode` : "`--mode` is given twice",
+      );
+      if (flag[1] === undefined && words[i + 1] !== undefined && !words[i + 1].startsWith("--")) i += 1;
+      continue;
+    }
+    seen = true;
+    if (flag[1] !== undefined) {
+      problems.push(`write \`--mode ${flag[1].slice(1) || "<mode>"}\` with a space, not \`--mode${flag[1]}\``);
+      continue;
+    }
+    const value = words[i + 1];
+    if (value === undefined || value.startsWith("--")) {
+      problems.push("`--mode` needs a value");
+      continue;
+    }
+    i += 1;
+    const parsed = parseMode(value);
+    if (parsed) mode = parsed;
+    else problems.push(`\`--mode\` must be ${REVIEW_MODES.join(" or ")}, got \`${oneLine(value, 40)}\``);
+  }
+  if (!seen) return { rest };
+  return { rest, request: problems.length > 0 ? { problem: problems.join("; ") } : { mode } };
+}
 
 /**
  * Takes `--budget` and `--head` (and their values) out of the words after `review`. `--budget=8`
@@ -568,10 +625,18 @@ export function parseCommand(body: string, keyword = DEFAULT_MENTION): Command |
   const match = body.match(new RegExp(`${mentionSource(keyword)}(.*)`));
   if (!match) return null;
   const words = match[1].trim().split(/\s+/).filter(Boolean);
-  if (words[0]?.toLowerCase() === "review") {
+  const word = words[0]?.toLowerCase();
+  if (word === "review" || word === "detective") {
+    const { rest: unmoded, request } = splitMode(words.slice(1), word === "detective" ? "detective" : undefined);
     // `paths` is every word after `review` but the approval's, as before the ledger: `comment` drops `--force` from it only when a ledger is set.
-    const { rest, approve } = splitApproval(words.slice(1));
-    return { kind: "review", paths: rest, force: rest.includes("--force"), ...(approve ? { approve } : {}) };
+    const { rest, approve } = splitApproval(unmoded);
+    return {
+      kind: "review",
+      paths: rest,
+      force: rest.includes("--force"),
+      ...(approve ? { approve } : {}),
+      ...(request ? { modeRequest: request } : {}),
+    };
   }
   // `remember <id>` approves a memory entry the thread showed (layer 5); the id is seven hex characters. The
   // approval is the whole comment: "thanks, /wachiman remember 4c1e9a2", a trailing word, or a question that merely
@@ -1361,6 +1426,8 @@ export function buildReview(input: {
   modelLabel: string;
   /** The reasoning effort the run used, shown in the footer so every review states it. */
   effort?: string;
+  /** What the footer says about the review mode, e.g. `detective (patrol + 3 K9 units)`, shown as `Mode: ...`; empty when no K9 unit ran. */
+  modeNote?: string;
   /** An automatic run: its footer gets the flag the pull request's ceiling sums (ADR 0012). */
   automatic?: boolean;
   /** The ledger's footer lines (receipt, or a note that the run was not counted), written immediately before the cost line. */
@@ -1499,6 +1566,7 @@ export function buildReview(input: {
         effort,
         operation: input.operation,
         extra: [
+          ...(input.modeNote ? [`Mode: ${input.modeNote}`] : []),
           ...(batches.length > 1 ? [`${batches.length} batches`] : []),
           ...(input.commits?.length && since && !input.rebased ? [countOf(input.commits.length, "commit")] : []),
           ...(input.verification && verificationSegment(input.verification) ? [verificationSegment(input.verification) as string] : []),
@@ -3086,10 +3154,32 @@ async function settledOnError<T>(deps: Deps, grant: SpendGrant, run: () => Promi
   }
 }
 
-/** The estimate of reviewing `files` with this configuration: the batches `planBatches` makes, priced per batch. */
+/**
+ * The K9 units a run of this configuration adds to every batch: the mode's list, or what the
+ * experiment variable `WACHIMAN_LENSES` names. One place, so the estimate, the calls and the footer agree.
+ */
+export const k9UnitsOf = (mode: ReviewMode): K9Unit[] => k9UnitsFor(mode, process.env.WACHIMAN_LENSES);
+
+/** Why: docs/adr/0067-review-depth-is-one-mode-setting-and-patrol-stays-the-default.md, decision 5. */
+export function k9UnitsForBatch<U>(files: readonly { filename: string }[], units: readonly U[]): U[] {
+  return files.some((f) => fileKind(f.filename) === "code") ? [...units] : [];
+}
+
+/**
+ * The estimate of reviewing `files` with this configuration: the batches `planBatches` makes,
+ * priced per batch, times the calls each makes in the mode (the review call, and in detective
+ * one more for each K9 unit, but only in a batch that has code: see `k9UnitsForBatch`).
+ */
 export function estimateFor(files: ReviewFile[], config: EngineConfig, rules?: readonly PathRule[]): ReviewEstimate {
-  const batches = planBatches(files, { maxLines: config.batchLines, maxChars: config.batchChars }, rules).length;
-  return estimateReview(files, { batches, batchBudgetUsd: config.batchBudgetUsd, model: config.model });
+  const planned = planBatches(files, { maxLines: config.batchLines, maxChars: config.batchChars }, rules);
+  const units = k9UnitsOf(config.mode);
+  return estimateReview(files, {
+    batches: planned.length,
+    batchBudgetUsd: config.batchBudgetUsd,
+    model: config.model,
+    callsPerBatch: 1 + units.length,
+    k9Batches: planned.filter((b) => k9UnitsForBatch(b.files, units).length > 0).length,
+  });
 }
 
 /** The hidden marker of the size-gate comment, so the next push updates it instead of adding another. */
@@ -3098,6 +3188,14 @@ export const SIZE_GATE_MARKER = "<!-- wachi:size-gate -->";
 const usd2 = (n: number) => `$${n.toFixed(2)}`;
 const usd0 = (n: number) => `$${n}`;
 const count = (n: number) => n.toLocaleString("en-US");
+
+export function estimateTerms(e: ReviewEstimate): string {
+  if (e.callsPerBatch === undefined) return `${count(e.batches)} batches × ${usd2(e.perBatchUsd)} a batch`;
+  const k9 = `${e.callsPerBatch} calls (the review and ${e.callsPerBatch - 1} K9 units)`;
+  if (e.k9Batches !== undefined)
+    return `${count(e.batches)} batches: ${count(e.k9Batches)} × ${k9} + ${count(e.batches - e.k9Batches)} × 1 call (no code, no K9 units) × ${usd2(e.perBatchUsd)} a call`;
+  return `${count(e.batches)} batches × ${e.callsPerBatch} calls a batch (the review and ${e.callsPerBatch - 1} K9 units) × ${usd2(e.perBatchUsd)} a call`;
+}
 
 /** A changed file a `critical` path rule matches, and the maintainer's reason. */
 export interface CriticalPath {
@@ -3164,8 +3262,11 @@ export function sizeGateBody(o: {
   model: string;
   /** The changed files a `critical` path rule matches, from the base commit's rules; none by default. */
   critical?: readonly CriticalPath[];
+  /** The command word that approves in the mode the run had: `review` unless the command named the mode. */
+  approveWith?: string;
 }): string {
   const { estimate: e, room, limit, lift, headSha, mention, model } = o;
+  const approveWith = o.approveWith ?? "review";
   const reserves = limit.usd - room;
   const sha = short(headSha);
   const part = `To review part of it now, comment \`${mention} review <path> [path…]\`.`;
@@ -3179,7 +3280,7 @@ export function sizeGateBody(o: {
     if (lift.approveUsd <= lift.maxUsd) {
       return [
         `To review all of it, the operator comments this, which approves a budget of **${usd0(lift.approveUsd)}** for the head \`${sha}\` and for no other:`,
-        ["```", `${mention} review --budget ${lift.approveUsd} --head ${sha}`, "```"].join("\n"),
+        ["```", `${mention} ${approveWith} --budget ${lift.approveUsd} --head ${sha}`, "```"].join("\n"),
         `The run may pass the approved figure by about one call. A push cancels the approval, and the next automatic run estimates the new head. ${part}`,
       ].join("\n\n");
     }
@@ -3190,11 +3291,16 @@ export function sizeGateBody(o: {
       `**Not reviewed: this review would cost more than the run can spend.** Reviewing all of it would cost about **${usd2(e.usd)}**, and this run has room for **${usd2(room)}**, so nothing was sent to a model and nothing was spent.`,
     ),
     ...(o.critical?.length ? [criticalPathsSection(o.critical)] : []),
-    `The estimate: ${count(e.batches)} batches × ${usd2(e.perBatchUsd)} a batch for \`${model}\` (${count(e.files)} files, ${count(e.lines)} changed lines), from the diff alone, before any model call. It can be off by about 40% either way. The room is **${usd2(room)}**: ${limit.label} is ${usd2(limit.usd)}${reserves > 0.005 ? `, less ${usd2(reserves)} that the reserves keep (the verifier, memory matching and, with PR Confidence, the claims call)` : ""}.`,
+    `The estimate: ${estimateTerms(e)} for \`${model}\` (${count(e.files)} files, ${count(e.lines)} changed lines), from the diff alone, before any model call. It can be off by about 40% either way. The room is **${usd2(room)}**: ${limit.label} is ${usd2(limit.usd)}${reserves > 0.005 ? `, less ${usd2(reserves)} that the reserves keep (the verifier, memory matching and, with PR Confidence, the claims call)` : ""}.`,
     next,
     `<sub>Estimated at \`${sha}\`. A run can pass its budget by about one call. This comment is updated on each push instead of a new one.</sub>`,
     SIZE_GATE_MARKER,
   ].join("\n\n");
+}
+
+function modeCommand(config: Pick<EngineConfig, "mode" | "modeSource">): string {
+  if (config.modeSource !== "command") return "review";
+  return config.mode === "detective" ? "detective" : "review --mode patrol";
 }
 
 /**
@@ -3219,6 +3325,7 @@ export function postSizeGateNotice(
     mention: config.mention,
     model: config.model,
     critical,
+    approveWith: modeCommand(config),
   });
   if (config.dryRun) {
     deps.log("--- size gate comment ---\n" + body);
@@ -3532,6 +3639,8 @@ export interface ReviewOptions {
   callTimeoutS: number;
   model: string;
   effort: Effort;
+  /** `patrol` (the default) or `detective`: the mode fixes the K9 units every batch adds to its review call. Absent means patrol. */
+  mode?: ReviewMode;
   trigger?: Trigger;
   profile: Profile;
   /**
@@ -3587,6 +3696,7 @@ export function reviewOptionsOf(config: EngineConfig, totalBudgetUsd: number, pr
     callTimeoutS: config.callTimeoutS,
     model: config.model,
     effort: config.effort,
+    mode: config.mode,
     trigger: config.trigger,
     profile,
     ...(config.verify ? { verify: { model: config.verifierModel, budgetUsd: config.verifyBudgetUsd } } : {}),
@@ -3665,6 +3775,8 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
   for (const u of lockfile.unchecked) core.log(`Lockfile check: \`${u.path}\` was not checked: ${u.reason}.`);
   if (lockfile.findings.length > 0) core.log(`Lockfile check: ${lockfile.findings.length} finding(s), no model call.`);
   const { reviewable: kept, unreviewable } = splitUnreviewable(filtered.kept, input.headDir);
+  const mode = options.mode ?? "patrol";
+  const k9Units = k9UnitsOf(mode);
   const totalBudget = options.totalBudgetUsd;
   // The memory exceptions that may act on this diff (ADR 0057). The reserves of the verifier and of
   // the matching call are taken first, so the batches cannot spend them; the gate in `review`
@@ -3688,6 +3800,7 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
     },
     input.pathRules,
   );
+  const launchCallsOf = (id: number) => 1 + k9UnitsForBatch(batches[id].files, k9Units).length;
   // The files this run reviews whole because the previous review did not reach them.
   const keptNames = new Set(kept.map((f) => f.filename));
   const carriedHere = (input.since?.carried ?? []).filter((f) => keptNames.has(f));
@@ -3724,6 +3837,7 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
     ...(input.siblingConventions ? { siblingConventions: true as const } : {}),
     ...(input.rewrittenAssertions ? { rewrittenAssertions: true as const } : {}),
     costTags: { repo: change.repository.name, ...(number ? { pr: Number(number) } : {}) },
+    ...(k9Units.length > 0 ? { k9Units } : {}),
   };
 
   const parts: { label: string; output: ReviewOutput }[] = [];
@@ -3748,6 +3862,8 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
   // Any call, a retry included, that ended on a turn or time limit or on its budget: a batch that
   // still gave usable output is not a finished review, so PR Confidence cannot grade it.
   let anyLimit = false;
+  let k9Dropped = 0;
+  let k9Ran = false;
   // The first call the provider refused because the reviewer's account cannot make it (no credit,
   // bad key, rate limit that outlasted its retry): every later call would fail the same way.
   let rejection: { kind: Exclude<ProviderErrorClass, "other">; text: string } | undefined;
@@ -3777,6 +3893,7 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
     budgetError: boolean;
     stopped?: "turns" | "timeout";
     anyLimit: boolean;
+    k9Dropped: number;
     /** What the provider refused or failed with, to be reported in batch order, not in finish order. */
     rejections: NonNullable<BatchResult["rejection"]>[];
   }
@@ -3797,18 +3914,22 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
   const acquire = async (
     id: number,
     launching: boolean,
-  ): Promise<{ usd: number; runLimited: boolean } | { why: "rejected" | "budget" | "failed" }> => {
+  ): Promise<{ usd: number; runLimited: boolean; skipK9: boolean } | { why: "rejected" | "budget" | "failed" }> => {
+    const fullCalls = launching ? launchCallsOf(id) : 1;
     for (;;) {
       if (fatal) return { why: "failed" };
       if (rejection) return { why: "rejected" };
       if (!launching || inFlight < BATCH_CONCURRENCY) {
         const left = room();
-        if (left >= (launching ? startFloor : MIN_BATCH_USD)) {
-          const usd = Math.min(batchBudget, left);
+        // Why: docs/costs.md, "Near a review's budget".
+        const skipK9 = launching && fullCalls > 1 && reserved.size === 0 && left < startFloor * fullCalls && left >= startFloor;
+        const calls = skipK9 ? 1 : fullCalls;
+        if (left >= (launching ? startFloor * calls : MIN_BATCH_USD)) {
+          const usd = Math.min(batchBudget * calls, left);
           reserved.set(id, usd);
           // Limited by the run itself: even if every reservation came back unspent, the room would be
           // below the per-call cap. A cap shrunk only by other batches' reservations is not.
-          return { usd, runLimited: batchTotal - spent < batchBudget };
+          return { usd: usd / calls, runLimited: batchTotal - spent < batchBudget * calls, skipK9 };
         }
         if (reserved.size === 0) return { why: "budget" };
       }
@@ -3816,7 +3937,7 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
     }
   };
 
-  const runBatch = async (i: number, batch: Batch, firstBudget: number, runLimited: boolean): Promise<BatchOutcome> => {
+  const runBatch = async (i: number, batch: Batch, firstBudget: number, runLimited: boolean, skipK9: boolean): Promise<BatchOutcome> => {
     const label = `Batch ${i + 1} of ${batches.length}`;
     const out: BatchOutcome = {
       report: { label, files: batch.files.length, lines: batch.lines, maxRisk: batch.maxRisk, status: "", turns: 0, costUsd: 0 },
@@ -3827,8 +3948,11 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
       usage: NO_USAGE,
       budgetError: false,
       anyLimit: false,
+      k9Dropped: 0,
       rejections: [],
     };
+    if (!skipK9 && k9UnitsForBatch(batch.files, k9Units).length > 0) k9Ran = true;
+    if (skipK9) core.log(`batch ${i + 1}/${batches.length}: room for the review call only; its K9 units are skipped.`);
     core.log(
       `batch ${i + 1}/${batches.length}: started (${inFlight} of ${BATCH_CONCURRENCY} running, $${firstBudget.toFixed(2)} reserved)`,
     );
@@ -3838,7 +3962,7 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
       context,
       batch.files,
       threadsByBatch[i],
-      { index: i + 1, total: batches.length },
+      { index: i + 1, total: batches.length, ...(skipK9 ? { skipK9 } : {}) },
       firstBudget,
     );
     // The reservation gives way to what the call really cost.
@@ -3849,9 +3973,20 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
     noteRejection(first.rejection);
     if (first.rejection) out.rejections.push(first.rejection);
     if (first.output) out.parts.push({ label, output: first.output });
+    else if (first.k9.findings.length > 0) {
+      // Why: docs/specs/2026-12-02-review-modes-design.md, "Failures".
+      core.log(
+        `batch ${i + 1}/${batches.length}: the review call failed or gave no output; ${first.k9.findings.length} K9 finding(s) kept, and the batch's files stay unreviewed.`,
+      );
+      out.parts.push({
+        label: `${label}, K9 units`,
+        output: { files_reviewed: [], files_skipped: [], findings: first.k9.findings, contracts: [], thread_replies: [], summary: "" },
+      });
+    }
     if (first.budget) out.budgetError = true;
     if (first.stopped) out.stopped = first.stopped;
     if (first.budget || first.stopped) out.anyLimit = true;
+    out.k9Dropped = first.k9.dropped.size;
     let status = first.output
       ? "reviewed"
       : first.budget
@@ -3933,6 +4068,7 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
       usage: NO_USAGE,
       budgetError: false,
       anyLimit: false,
+      k9Dropped: 0,
       rejections: [],
     });
     const granted = await acquire(i, true);
@@ -3949,7 +4085,7 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
       break;
     }
     inFlight++;
-    const task: Promise<void> = runBatch(i, batch, granted.usd, granted.runLimited)
+    const task: Promise<void> = runBatch(i, batch, granted.usd, granted.runLimited, granted.skipK9)
       .then(
         (outcome) => void (outcomes[i] = outcome),
         (error) => void (fatal ??= { error }),
@@ -3987,6 +4123,7 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
     if (outcome.notRun.length > 0 && otherError === undefined) notRunBudget = true;
     if (outcome.stopped) limitError = outcome.stopped;
     if (outcome.anyLimit) anyLimit = true;
+    k9Dropped += outcome.k9Dropped;
   }
   if (notRunBudget && limitError === undefined) budgetError = true;
 
@@ -4163,7 +4300,15 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
     format: REVIEW_RESULT_V2,
     change,
     engine: { version: deps.engineVersion ?? "unknown" },
-    provider: { label: deps.provider.modelLabel(), model: options.model, effort: options.effort, profile: options.profile },
+    provider: {
+      label: deps.provider.modelLabel(),
+      model: options.model,
+      effort: options.effort,
+      profile: options.profile,
+      mode,
+      ...(k9Ran ? { k9Units: k9Units.map((u) => u.id) } : {}),
+      ...(k9Dropped > 0 ? { k9Dropped } : {}),
+    },
     coverage: {
       expected,
       reviewed: merged.files_reviewed,
@@ -4626,6 +4771,7 @@ export function githubReview(
     operation: github.since ? "re-review" : "review",
     batches: result.batches,
     modelLabel: result.provider.label,
+    modeNote: modeNote(result.provider.mode ?? "patrol", result.provider.k9Units?.length ?? 0, result.provider.k9Dropped ?? 0),
     effort: result.provider.effort,
     automatic: github.automatic,
     receiptLine: github.receiptLine,
@@ -4650,8 +4796,13 @@ export function githubReview(
  * of at least 7 characters of the current head, and `N` a plain decimal above 0 and at or below
  * `approve_max_usd`: `NaN`, `Infinity`, `1e3` and `0x10` are not numbers anyone approved.
  */
-export function checkApproval(approve: ApproveRequest, headSha: string, maxUsd: number): { problem: string } | { budgetUsd: number } {
-  const usageHint = "Comment `/wachiman review --budget <dollars> --head <sha>` with the current head.";
+export function checkApproval(
+  approve: ApproveRequest,
+  headSha: string,
+  maxUsd: number,
+  approveWith = "review",
+): { problem: string } | { budgetUsd: number } {
+  const usageHint = `Comment \`/wachiman ${approveWith} --budget <dollars> --head <sha>\` with the current head.`;
   if (approve.problem !== undefined) return { problem: `Not started: ${approve.problem}. ${usageHint}` };
   const head = approve.head ?? "";
   const budget = approve.budget ?? "";
@@ -4683,17 +4834,40 @@ export function checkApproval(approve: ApproveRequest, headSha: string, maxUsd: 
  * `force` (`--force`) counts only for the operator's own run, never an automatic trigger. `approve`
  * is the operator's `--budget N --head SHA`: only `comment` passes it, after the authority check.
  */
-export async function review(deps: Deps, repo: string, pr: number, words: string[], force = false, approve?: ApproveRequest) {
+export async function review(
+  deps: Deps,
+  repo: string,
+  pr: number,
+  words: string[],
+  force = false,
+  approve?: ApproveRequest,
+  /** The mode the operator's command asked for (`/wachiman detective`): the highest rung, over `WACHIMAN_MODE` and `.wachiman.yml`. */
+  modeRequest?: ModeRequest,
+) {
+  if (modeRequest?.mode !== undefined) deps = { ...deps, config: { ...deps.config, mode: modeRequest.mode, modeSource: "command" } };
   const { gh, config } = deps;
   const meta = JSON.parse(gh(["pr", "view", String(pr), "-R", repo, "--json", "headRefOid,baseRefName,title,body,author"]));
   const headSha: string = meta.headRefOid;
   const bodyOnly = (body: string) => postReview(deps, repo, pr, headSha, { body: branded(body), comments: [] });
+  // Why: docs/adr/0011-review-every-push-incrementally.md, amendment 2026-12-02.
+  if (config.expectedHead && !headSha.toLowerCase().startsWith(config.expectedHead.toLowerCase())) {
+    deps.log(
+      `The pull request moved to ${short(headSha)} after this run checked out ${short(config.expectedHead)}; this run stops before any model call, and the run queued for the newer push reviews it.`,
+    );
+    return;
+  }
   // The budget of this run: `budget_usd`, or what the operator approved for this head. Checked before
   // anything else, so a stale or malformed approval spends nothing and is answered once.
+  if (modeRequest?.problem !== undefined) {
+    const problem = `Not started: ${modeRequest.problem}. Comment \`${config.mention} detective\` for a detective review, or \`${config.mention} review --mode patrol\` for a patrol review.`;
+    deps.log(`Mode refused: ${problem}`);
+    bodyOnly(problem);
+    return;
+  }
   let budgetUsd = config.budgetUsd;
   let approved: number | undefined;
   if (approve) {
-    const checked = checkApproval(approve, headSha, config.approveMaxUsd);
+    const checked = checkApproval(approve, headSha, config.approveMaxUsd, modeCommand(config));
     if ("problem" in checked) {
       deps.log(`Approval refused: ${checked.problem}`);
       bodyOnly(checked.problem);
@@ -4709,8 +4883,10 @@ export async function review(deps: Deps, repo: string, pr: number, words: string
   );
   if (ignored.length > 0) deps.log(`Not paths in this pull request, ignored: ${ignored.join(" ")}`);
   // A dry run may ask for the whole pull request again (WACHIMAN_FULL_REVIEW): no marker read.
+  // Why: docs/reviews.md, the `/wachiman detective` row.
+  const modeAsked = modeRequest?.mode !== undefined;
   const state = config.fullReview ? null : lastReviewState(gh, repo, pr);
-  const last = state?.sha ?? null;
+  const last = modeAsked ? null : (state?.sha ?? null);
   // What the last review did not reach (ADR 0036), by name. Only an unscoped run carries it over: a
   // request for paths reviews those paths. The files that left the pull request, or are excluded
   // now, are dropped here without a word; the rest are reviewed whole, with the patch the pull
@@ -5611,6 +5787,8 @@ export interface ReviewContext {
   costTags?: Pick<CallCost, "repo" | "pr">;
   /** The evidence search of the whole review (ripgrep, one call for every batch); absent: each batch runs `git grep`. */
   evidenceRun?: EvidenceRun;
+  /** The K9 units every batch runs beside its review call; absent or empty in patrol, which makes the one call it always made. */
+  k9Units?: readonly K9Unit[];
 }
 
 /**
@@ -5714,6 +5892,25 @@ Pick the category by what the comment does. A comment that fits none of them is 
 /** How `COMMENT_PARAGRAPH` tells the model to title a comment finding. */
 const COMMENT_FINDING_TITLE = /^Comment \((tautology|stale|excuse|decision record)\):/i;
 
+const NOT_REACHED_MARK = " (not reached by the previous review: whole diff)";
+
+function scopeOf(ctx: ReviewContext) {
+  const carried = new Set(ctx.carried ?? []);
+  const sinceScope = ctx.since
+    ? ctx.rebased
+      ? `only the files whose changed lines differ from what was reviewed at commit ${ctx.since}, the last reviewed one (the branch was rebased since; a file's diff below is still its whole diff against the base)`
+      : `only the changes since commit ${ctx.since}, the last reviewed one`
+    : "the whole pull request";
+  // A resumed review: the previous one stopped before these files, so they were never reviewed.
+  // They come with their whole diff against the base, changed since or not.
+  const unreached = `${carried.size} file(s) the previous review, at commit ${ctx.since}, did not reach: those files are marked in the lists below and are reviewed whole, because nothing of them was reviewed before, with their whole diff against the base`;
+  return ctx.since && carried.size > 0
+    ? (ctx.changedSince ?? 0) > 0
+      ? `${sinceScope}, and ${unreached}`
+      : `only ${unreached}`
+    : sinceScope;
+}
+
 /** The prompt for one batch: its framing, the rules, the repository's instructions and its diff last. */
 export function buildBatchPrompt(
   ctx: ReviewContext,
@@ -5730,19 +5927,10 @@ export function buildBatchPrompt(
     .map((f) => {
       const rule = matchPathRule(f.filename, ctx.pathRules, f.previous_filename);
       const ruleNote = rule ? ` — ${neutralise(`path rule ${rule.severity} (${rule.match}): ${rule.reason}`)}` : "";
-      return `- ${f.filename} +${f.additions} −${f.deletions}${carried.has(f.filename) ? " (not reached by the previous review: whole diff)" : ""}${ruleNote}`;
+      return `- ${f.filename} +${f.additions} −${f.deletions}${carried.has(f.filename) ? NOT_REACHED_MARK : ""}${ruleNote}`;
     })
     .join("\n");
-  const sinceScope = ctx.since
-    ? ctx.rebased
-      ? `only the files whose changed lines differ from what was reviewed at commit ${ctx.since}, the last reviewed one (the branch was rebased since; a file's diff below is still its whole diff against the base)`
-      : `only the changes since commit ${ctx.since}, the last reviewed one`
-    : "the whole pull request";
-  // A resumed review: the previous one stopped before these files, so they were never reviewed.
-  // They come with their whole diff against the base, changed since or not.
-  const unreached = `${carried.size} file(s) the previous review, at commit ${ctx.since}, did not reach: those files are marked in the lists below and are reviewed whole, because nothing of them was reviewed before, with their whole diff against the base`;
-  const scope =
-    ctx.since && carried.size > 0 ? ((ctx.changedSince ?? 0) > 0 ? `${sinceScope}, and ${unreached}` : `only ${unreached}`) : sinceScope;
+  const scope = scopeOf(ctx);
   const rewrittenHint = ctx.rewrittenAssertions ? renderRewrittenAssertionHint(files) : "";
   const rewrittenParagraph = ctx.rewrittenAssertions ? `\n\n${REWRITTEN_ASSERTION_RULE}${rewrittenHint ? `\n\n${rewrittenHint}` : ""}` : "";
   return `You are reviewing ${ctx.describe}, checked out at its head commit ${ctx.headSha}.
@@ -5938,8 +6126,10 @@ async function reviewBatch(
   ctx: ReviewContext,
   files: ReviewFile[],
   threads: Thread[],
-  part: { index: number; total: number; retry?: boolean },
+  part: { index: number; total: number; retry?: boolean; skipK9?: boolean },
   budgetUsd: number,
+  /** K9 results kept from a rate-limited first attempt: its units are not run again. */
+  carried?: K9Settled,
 ) {
   // Batches run side by side, so every line this one prints names it.
   const deps = attributed(core, part);
@@ -5957,6 +6147,43 @@ async function reviewBatch(
     const prompt = buildBatchPrompt(ctx, files, threads.length > 0, part, dir, ctx.instructions, evidence, questions) + siblings.section;
 
     const label = `batch ${part.index}/${part.total}${part.retry ? " retry" : ""}`;
+    // Why: docs/specs/2026-12-02-review-modes-design.md, "Time"; docs/costs.md, "Detective reviews".
+    const units =
+      part.retry || part.skipK9 ? [] : k9UnitsForBatch(files, ctx.k9Units ?? []).filter((unit) => !carried?.settled.has(unit.id));
+    const carriedFiles = new Set(ctx.carried ?? []);
+    const k9Diff = units.length > 0 ? annotateDiff(files) : "";
+    const k9Calls = units.map((unit) =>
+      attempt(
+        () =>
+          runProvider(
+            deps,
+            limits,
+            ctx.headDir,
+            { operation: ctx.since ? "re-review" : "review", label: `${label} K9 ${unit.id}`, ...ctx.costTags },
+            buildK9Prompt({
+              describe: ctx.describe,
+              headSha: ctx.headSha,
+              dir,
+              everyFile: ctx.everyFile,
+              fileList: files
+                .map((f) => `- ${f.filename} +${f.additions} −${f.deletions}${carriedFiles.has(f.filename) ? NOT_REACHED_MARK : ""}`)
+                .join("\n"),
+              // Only a re-review says its scope: a first review's prompt is what it was before.
+              ...(ctx.since ? { scope: scopeOf(ctx) } : {}),
+              rules: RULES,
+              instructions: ctx.instructions,
+              evidence: evidence ? `${EVIDENCE_PARAGRAPH}\n${evidence}` : "",
+              diff: k9Diff,
+              unit,
+            }),
+            dir,
+            budgetUsd,
+            SCHEMA,
+            siblings.dirs,
+          ),
+        budgetUsd,
+      ).then((r) => ({ unit, r })),
+    );
     const call = await attempt(
       () =>
         runProvider(
@@ -5972,22 +6199,25 @@ async function reviewBatch(
         ),
       budgetUsd,
     );
+    // Why: docs/specs/2026-12-02-review-modes-design.md, "Failures".
+    const k9 = settleK9Calls(deps, await Promise.all(k9Calls), files, ctx.headDir, carried);
     if (!call.ok) {
       deps.warn(`A batch call failed: ${call.error}`);
       return {
         output: undefined,
         budget: false,
         stopped: undefined,
-        turns: 0,
-        costUsd: call.costUsd,
-        usage: NO_USAGE,
+        turns: k9.turns,
+        costUsd: call.costUsd + k9.costUsd,
+        usage: k9.usage,
         failed: true,
         rejection: undefined,
+        k9,
       };
     }
     const result = call.value;
     const raw = !result.isError ? (result.structuredOutput as ReviewOutput | undefined) : undefined;
-    const output =
+    const checked =
       raw &&
       checkOutput(
         relativisePaths(raw, ctx.headDir),
@@ -5995,6 +6225,8 @@ async function reviewBatch(
         deps.warn,
         ctx.commentsPointToDocs === true,
       );
+    // Why: docs/specs/2026-12-02-review-modes-design.md, "Failures".
+    const output = checked && k9.findings.length > 0 ? { ...checked, findings: [...checked.findings, ...k9.findings] } : checked;
     const stopped = result.terminalReason === "turns" || result.terminalReason === "timeout" ? result.terminalReason : undefined;
     if (stopped === "turns")
       deps.warn(`Batch ${part.index} of ${part.total} hit the ${limits.maxTurns}-turn limit after ${result.turns} turns.`);
@@ -6005,19 +6237,66 @@ async function reviewBatch(
       budget: result.terminalReason === "budget",
       /** Ended by the turn cap or the wall-clock kill, not by money or by its own answer. */
       stopped,
-      turns: result.turns,
-      costUsd: result.costUsd,
-      usage: result.usage ?? NO_USAGE,
+      turns: result.turns + k9.turns,
+      costUsd: result.costUsd + k9.costUsd,
+      usage: addUsage(result.usage ?? NO_USAGE, k9.usage),
       failed: false,
       /** The API (or the CLI) refused the call: the class and the text it gave. */
       rejection:
         result.isError && result.terminalReason === "error"
           ? { kind: result.providerError ?? ("other" as ProviderErrorClass), text: result.errorText ?? "" }
           : undefined,
+      k9,
     };
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+}
+
+/** The findings of the K9 units that answered, and the ids of the units a rate-limit retry must not run again. */
+type K9Settled = { findings: Finding[]; settled: Set<string>; dropped: Set<string> };
+
+/** Why: docs/costs.md and docs/specs/2026-12-02-review-modes-design.md, "Failures". */
+function settleK9Calls(
+  deps: CoreDeps,
+  calls: { unit: K9Unit; r: Awaited<ReturnType<typeof attempt<Awaited<ReturnType<typeof runProvider>>>>> }[],
+  files: ReviewFile[],
+  headDir: string,
+  carried?: K9Settled,
+) {
+  const total = {
+    findings: [...(carried?.findings ?? [])],
+    settled: new Set(carried?.settled),
+    dropped: new Set(carried?.dropped),
+    costUsd: 0,
+    turns: 0,
+    usage: NO_USAGE as TokenUsage,
+  };
+  const own = new Set(files.map((f) => f.filename));
+  for (const { unit, r } of calls) {
+    total.dropped.delete(unit.id);
+    if (!r.ok) {
+      total.dropped.add(unit.id);
+      total.costUsd += r.costUsd;
+      deps.warn(`K9 unit ${unit.id} failed and is dropped: ${r.error}`);
+      continue;
+    }
+    total.costUsd += r.value.costUsd;
+    total.turns += r.value.turns;
+    total.usage = addUsage(total.usage, r.value.usage ?? NO_USAGE);
+    const raw = !r.value.isError ? (r.value.structuredOutput as ReviewOutput | undefined) : undefined;
+    if (raw || r.value.terminalReason === "budget") total.settled.add(unit.id);
+    if (!raw || r.value.terminalReason === "budget") {
+      total.dropped.add(unit.id);
+      deps.warn(`K9 unit ${unit.id} returned no usable output (${r.value.terminalReason}) and is dropped.`);
+      continue;
+    }
+    const checked = checkOutput(relativisePaths(raw, headDir), deps.lineCounter ?? repoLineCounter(headDir), deps.warn, false);
+    const found = checked.findings.filter((f) => own.has(f.path));
+    deps.log(`K9 unit ${unit.id}: ${found.length} finding(s), ${r.value.turns} turns, $${r.value.costUsd.toFixed(2)}`);
+    total.findings.push(...found);
+  }
+  return total;
 }
 
 /** Where a rate-limited call waits before its one retry, in ms. Overridable through `Deps` so tests do not sleep. */
@@ -6044,15 +6323,18 @@ async function pause(deps: CoreDeps, ms: number) {
   else await new Promise<void>((resolve) => setTimeout(resolve, ms));
 }
 
-/** `reviewBatch`, with one retry of the same batch after a backoff when the API rate-limited the call. */
+/**
+ * `reviewBatch`, with one retry after a backoff when the API rate-limited the call. The retry runs the
+ * review call again, and the K9 units that did not answer; the ones that did keep their first result.
+ */
 async function reviewBatchBackingOff(...args: Parameters<typeof reviewBatch>): Promise<BatchResult> {
-  const [deps, , , , , part] = args;
+  const [deps, limits, ctx, files, threads, part, budgetUsd] = args;
   const first = await reviewBatch(...args);
   if (first.rejection?.kind !== "rate_limit") return first;
   const wait = deps.rateLimitBackoffMs ?? RATE_LIMIT_BACKOFF_MS;
   deps.warn(`Batch ${part.index} of ${part.total} was rate-limited; retrying once in ${wait / 1000} s.`);
   await pause(deps, wait);
-  const again = await reviewBatch(...args);
+  const again = await reviewBatch(deps, limits, ctx, files, threads, part, budgetUsd, first.k9);
   return {
     ...again,
     turns: first.turns + again.turns,
@@ -6421,7 +6703,7 @@ export async function comment(deps: Deps, repo: string, pr: number, request: str
     if (command?.kind === "review") {
       // With no ledger `--force` means nothing: it stays a word that names no file, as it always did.
       const words = deps.config.ledgerUrl ? command.paths.filter((w) => w !== "--force") : command.paths;
-      await review(deps, repo, pr, words, command.force, command.approve);
+      await review(deps, repo, pr, words, command.force, command.approve, command.modeRequest);
     } else if (command) await answer(deps, repo, pr, request, { line });
     return;
   }

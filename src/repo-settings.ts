@@ -3,20 +3,21 @@
  *
  * `init` writes it with plain string handling (`src/init/settings.ts`); everything that reads it
  * goes through `parseRepoSettings`, so what counts as valid is decided in one place. The keys are
- * `kind` (metadata), `model`, `effort`, `paths` (the maintainer's path rules, ADR 0058), `memory`
+ * `kind` (metadata), `model`, `effort`, `mode` (patrol or detective), `paths` (the maintainer's path rules, ADR 0058), `memory`
  * and `review` (opt-in review behavior, ADR 0064). Unknown keys are ignored.
  *
  * Where the file is read from is a spend decision, not a convenience: in Actions it comes from the
  * pull request's base commit and locally from the merge-base, never from the head, so a change
  * cannot raise the model or the effort it is reviewed under (`readBaseSettings` in engine.ts,
  * `localRepoSettings` in connectors/local-git.ts). The values lose to an explicit
- * `WACHIMAN_MODEL` / `WACHIMAN_EFFORT` (a workflow input or the environment) and win over the
+ * `WACHIMAN_MODEL` / `WACHIMAN_EFFORT` / `WACHIMAN_MODE` (a workflow input or the environment) and win over the
  * built-in defaults. `paths` and `review` are read whatever those say: they are review policy, not
  * a spend choice.
  */
 import { UsageError, type EngineConfig, type SettingSource } from "./config";
 import { PER_BATCH_USD } from "./estimate";
 import { DEFAULT_MODELS } from "./providers";
+import { DEFAULT_MODE, REVIEW_MODES, parseMode, type ReviewMode } from "./lenses";
 import { DEFAULT_EFFORT, EFFORTS, type Effort } from "./providers/types";
 
 /** The file's place: the repository root, in every mode. */
@@ -84,6 +85,10 @@ export interface RepoSettings {
   kind?: string;
   model?: string;
   effort?: Effort;
+  /** `patrol` or `detective`; absent when the file sets none or sets one that is not a mode. */
+  mode?: ReviewMode;
+  /** Why `mode` was ignored, said once by `applyRepoSettings` when the file's mode would have counted. */
+  modeNotice?: string;
   /** The `memory` values that were valid; the rest keep their defaults (`resolveMemorySettings`). */
   memory?: Partial<MemorySettings>;
   /** Why a `memory` value was ignored, one line each. Set only when something was. */
@@ -176,7 +181,7 @@ export const touchesSettingsFile = (files: readonly { filename: string; previous
 /**
  * Whether the head's `.wachiman.yml` sets different path rules than the base's. `headContent` is
  * null when the head has no such file. A head copy that cannot be parsed counts as a change: what
- * it would set is unknown. An edit of only `model`, `effort` or `kind` is not a change.
+ * it would set is unknown. An edit of only `model`, `effort`, `mode` or `kind` is not a change.
  */
 export function pathsEdited(baseRules: readonly PathRule[] | undefined, headContent: string | null): boolean {
   let headRules: PathRule[] | undefined;
@@ -210,7 +215,7 @@ export function parseRepoSettings(content: string): RepoSettings {
   if (doc === null || doc === undefined) return {};
   if (typeof doc !== "object" || Array.isArray(doc)) {
     throw new UsageError(
-      `${SETTINGS_PATH} must be a mapping of settings (kind, model, effort, paths, memory, review), like \`effort: high\`.`,
+      `${SETTINGS_PATH} must be a mapping of settings (kind, model, effort, mode, paths, memory, review), like \`effort: high\`.`,
     );
   }
   const map = doc as Record<string, unknown>;
@@ -229,6 +234,13 @@ export function parseRepoSettings(content: string): RepoSettings {
       throw new UsageError(`${SETTINGS_PATH}: effort must be one of ${EFFORTS.join(", ")}, got "${String(effort)}".`);
     }
     settings.effort = effort as Effort;
+  }
+  const mode = map.mode;
+  if (mode !== undefined && mode !== null) {
+    const parsed = typeof mode === "string" ? parseMode(mode) : undefined;
+    if (parsed) settings.mode = parsed;
+    else
+      settings.modeNotice = `${SETTINGS_PATH}: mode must be one of ${REVIEW_MODES.join(", ")}, got ${JSON.stringify(mode)}; reviewing as ${DEFAULT_MODE}`;
   }
   if (map.paths !== undefined && map.paths !== null) {
     const paths = parsePathRules(map.paths);
@@ -373,21 +385,30 @@ export function applyRepoSettings(
     next.effort = settings.effort;
     next.effortSource = "file";
   }
+  if (config.modeSource === "default") {
+    if (settings.mode !== undefined) {
+      next.mode = settings.mode;
+      next.modeSource = "file";
+    } else if (settings.modeNotice !== undefined) {
+      opts.warn(`${settings.modeNotice} (read at ${opts.where})`);
+    }
+  }
   return next;
 }
 
 /** Whether the file may change anything: only a default is ever replaced, so an explicit pair needs no read. */
-export const wantsRepoSettings = (config: Pick<EngineConfig, "modelSource" | "effortSource">) =>
-  config.modelSource === "default" || config.effortSource === "default";
+export const wantsRepoSettings = (config: Pick<EngineConfig, "modelSource" | "effortSource" | "modeSource">) =>
+  config.modelSource === "default" || config.effortSource === "default" || config.modeSource === "default";
 
-/** `model` and `effort` that came from the file, for a log line; undefined when neither did. */
+/** `model`, `effort` and `mode` that came from the file, for a log line; undefined when none did. */
 export function fileSettingsNote(
-  config: Pick<EngineConfig, "model" | "modelSource" | "effort" | "effortSource">,
+  config: Pick<EngineConfig, "model" | "modelSource" | "effort" | "effortSource" | "mode" | "modeSource">,
   where: string,
 ): string | undefined {
   const parts = [
     ...(config.modelSource === "file" ? [`model ${config.model}`] : []),
     ...(config.effortSource === "file" ? [`effort ${config.effort}`] : []),
+    ...(config.modeSource === "file" ? [`mode ${config.mode}`] : []),
   ];
   return parts.length === 0 ? undefined : `${parts.join(", ")} from ${SETTINGS_PATH} at ${where}`;
 }

@@ -216,6 +216,7 @@ Only the operator's comments count, unless `askers` allows collaborators to ask 
 | You write | What happens |
 | --- | --- |
 | `/wachiman review` | Reviews what changed since the last complete, unscoped review. With no such review yet, it reviews the whole pull request. |
+| `/wachiman detective` | A full detective review of the current head, within the configured budgets, not only what is new since the last review, and it runs even when the head was already reviewed. If it does not fit, the skip comment offers an approval command that keeps the mode. It is a patrol plus three K9 units per batch, for this pull request only, at about four times patrol's cost. It changes no file ([review modes](configuration.md#review-modes)). |
 | `/wachiman review src/auth docs/notes.md` | Reviews only those changed files or directories (an exact path or a directory prefix, not a glob). |
 | `/wachiman` followed by a question | Answers it as one pull request comment. One model call over the diff and the latest review, capped by `answer_budget_usd`. Each file and line reference it makes is checked against the head and linked there. |
 | `/wachiman` alone, or `/wachiman explain` | Explains the change in five fixed sections (what it does, how it is built, what it connects to, open findings, what was not covered). One model call, same cap. |
@@ -236,7 +237,7 @@ pull request from then on, including ones opened earlier.
 - **An unchanged head gets no new review.** If the head commit was already reviewed completely
   and you ask again without paths, the reply is a short review saying
   `Already reviewed at abc1234` and nothing is analysed. To look at it again anyway, name a
-  path: `/wachiman review <path>`. Replies in finding threads are not processed in the
+  path: `/wachiman review <path>`, or name a mode (`/wachiman detective`, `/wachiman review --mode patrol`), which reviews the whole pull request. Replies in finding threads are not processed in the
   unchanged-head case either (next point).
 - **Your reply in a finding's thread gets an answer, with conditions.** The template lists
   `pull_request_review_comment`, so your reply (only yours, as `operator`) starts a short job that

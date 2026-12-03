@@ -79,6 +79,21 @@ async function run(env: Record<string, string>, reviewed = true) {
   return { provider, logs: logs.join("\n"), posts, graphql };
 }
 
+describe("a run that checked out another commit than the head", () => {
+  test("stops before any model call and posts nothing", async () => {
+    const r = await run({ WACHIMAN_EXPECTED_HEAD: "old9876" }, false);
+    expect(r.provider.requests).toHaveLength(0);
+    expect(r.posts).toEqual([]);
+    expect(r.logs).toContain("The pull request moved to head123 after this run checked out old9876; this run stops");
+  });
+
+  test("reviews when the head still starts with the checked-out commit", async () => {
+    const r = await run({ WACHIMAN_DRY_RUN: "1", WACHIMAN_EXPECTED_HEAD: "HEAD123" }, false);
+    expect(r.provider.requests).toHaveLength(1);
+    expect(r.logs).not.toContain("moved to");
+  });
+});
+
 describe("a dry run that ignores the previous-review marker", () => {
   test("without the flag, a reviewed head is not reviewed again", async () => {
     const r = await run({ WACHIMAN_DRY_RUN: "1" });

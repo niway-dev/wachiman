@@ -20,10 +20,10 @@ spent on calls that finished before it.
    | Status | Meaning |
    | --- | --- |
    | Skipped | The job's `if:` was false. Nothing ran. See [No run, or a skipped job](#no-run-or-a-skipped-job). |
-   | Green, but the later steps are skipped | The branch matched `skip_branch_prefixes`. See the same section. |
+   | Green, but the later steps are skipped | The branch matched `skip_branch_prefixes`, or a newer push arrived during the push wait: the log says "A newer push (…) arrived during the wait", and the queued run reviews the newest head. See the same section. |
    | Red | A step failed. Open it and match its last line against the sections below. |
    | Green, but nothing on the pull request | The engine decided there was nothing to do, or the comment was not a command. See [My command did nothing](#my-command-did-nothing). |
-   | Cancelled | A newer run replaced it, or it hit the 30-minute limit. See [Cancelled and timed-out runs](#cancelled-and-timed-out-runs). |
+   | Cancelled | A newer run of the same kind replaced it before it started (GitHub keeps one pending run per pull request), a newer on-demand run replaced it, or it hit the 30-minute limit. See [Cancelled and timed-out runs](#cancelled-and-timed-out-runs). |
 
 3. **Find the engine version.** The step "Record the engine version" writes
    `Engine niway-dev/wachiman@<sha>, run from engine/ ...` into the job summary. That is the exact
@@ -46,6 +46,7 @@ spent on calls that finished before it.
 | `Wachiman review` skipped: the pull request is from a fork | The job requires the head repository to equal your repository. Forks are skipped on purpose. See [Fork pull requests](#fork-pull-requests). | See that section. |
 | `Wachiman review` skipped: the actor is `dependabot[bot]` | Dependabot pull requests are skipped so they cost nothing. | Comment `/wachiman review` if you want one reviewed. The comment path has no Dependabot check. |
 | `Wachiman review` is green, the later steps are skipped, and the log says `Branch <name> matches skipped prefix <prefix>; not reviewing.` | The head branch starts with one of `skip_branch_prefixes` (default `release-please--`). The prefix list applies to the automatic job only. | Change `skip_branch_prefixes`, or comment `/wachiman review`. |
+| `Wachiman review` is green, the later steps are skipped, and the log says `A newer push (<sha>) arrived during the wait` | A push landed while this run waited `push_debounce_seconds`. The run stopped before any model call, so it spent nothing. | Nothing: the run queued for the newer push reviews the newest head. |
 | `Wachiman on demand` skipped on a comment | One of the gate conditions failed: the comment is on an issue and not a pull request, the author is not `operator`, or the body contains none of the mention, `/wachi` or `@claude`. | See [My command did nothing](#my-command-did-nothing). |
 | Your first `/wachiman review` does nothing in the pull request that installed the workflow | GitHub runs `issue_comment` workflows from the default branch, which has no caller file yet. | Merge first. Only the automatic review runs in the installing pull request. |
 
@@ -555,7 +556,8 @@ available from the command line only; see [providers/codex.md](providers/codex.m
   `/wachiman review <paths>` or lower the batch size.
 - A second `/wachiman review` on the same pull request cancels the first run that is still in progress
   (concurrency is per pull request and per job, with `cancel-in-progress`). The automatic review has
-  its own group, so a comment during it does not cancel it, and both run.
+  its own group, so a comment during it does not cancel it, and both run. A push does not cancel a
+  running automatic review either: GitHub keeps one pending run for the new commits.
 
 ## Asking for help
 
