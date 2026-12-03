@@ -1210,7 +1210,8 @@ and how many records it skipped because they could not be mapped (each named on 
 creates the log, the first-run notice goes to standard error.
 
 Exit codes: 0 done (also when there is nothing to import); 1 the usage log could not be opened or
-written, or a `history --forget` ran during the import and stopped it; 2 usage error.
+written, a `history --forget` ran during the import and stopped it, or an unfinished forget blocks it (run that
+forget again; see [usage log](usage-log.md)); 2 usage error.
 
 ### `status`
 
