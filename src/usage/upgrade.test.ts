@@ -18,7 +18,7 @@ const files = readdirSync(fixtures)
 const scratch = mkdtempSync(join(tmpdir(), "wachiman-usage-upgrade-"));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 
-/** Every row of every table, by the columns the table had in the fixture; a migration may add columns. */
+/** Every row of every table, by the columns the table had in the fixture; a migration may add columns but not change a stored value. */
 type Snapshot = Record<string, { columns: string[]; rows: unknown[] }>;
 
 function snapshot(db: Database, shape?: Snapshot): Snapshot {
@@ -52,7 +52,11 @@ describe("a usage database from an earlier schema upgrades to this one", () => {
       const before = new Database(copy, { readonly: true });
       const was = snapshot(before);
       before.close();
-      expect(Object.values(was).some((t) => t.rows.length > 0)).toBe(true);
+      expect(
+        Object.entries(was)
+          .filter(([, t]) => t.rows.length === 0)
+          .map(([n]) => n),
+      ).toEqual([]);
 
       const db = openDatabase(copy, { busyTimeoutMs: 2000 });
       try {
