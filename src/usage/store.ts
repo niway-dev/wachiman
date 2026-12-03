@@ -127,7 +127,13 @@ export function openUsageStore(env: Record<string, string | undefined>, options:
   };
   if (options.deferTidy) {
     if (db) setBusyTimeout(db, busyTimeoutMs);
-    setTimeout(tidy, 0).unref();
+    setTimeout(() => {
+      try {
+        tidy();
+      } catch (error) {
+        openError = error;
+      }
+    }, 0).unref();
   } else tidy();
 
   function persist(spill: SpillLine) {

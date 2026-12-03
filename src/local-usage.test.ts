@@ -146,7 +146,6 @@ describe("openUsageRun", () => {
     const repoDir = gitRepo();
     execFileSync("git", ["-C", repoDir, "remote", "add", "origin", "https://github.com/o/shop.git"]);
     const usage = await openUsageRun({ WACHIMAN_HOME: home }, () => {}, undefined, repoDir);
-    // Removed after the open: only the result started at the open still names the project "shop".
     execFileSync("git", ["-C", repoDir, "remote", "remove", "origin"]);
     usage.begin({ ...start(), repoDir, configDir: repoDir });
     usage.close();

@@ -246,11 +246,12 @@ state get the same. `wachiman ask` therefore records `on-demand`, as its cost li
    it a deleted run would leave its calls, files and finding counts behind.
    Two processes that open a new database together can each be told it is busy at once, without waiting, before it is in WAL mode, and the second one's migration can fail because the first has already made the tables. So the open retries a busy answer until the busy timeout has passed, and runs the migrations again after any other failure, three attempts in all; the second run finds nothing left to do. The busy timeout is one deadline for the whole open (WAL, migrations, spill import, stale marks and prune together), so a lock that does not clear costs a review at most 2 seconds before the recorder spills. Each step, and each line of an imported spill file, gets what is left of that deadline as its busy timeout; once the deadline has passed the open stops before the next file, line or step, leaves what it did not reach (a file it was importing stays under its claim name with its write time set old enough for the next open to take it at once, and is never renamed back, because the writer may have created a new file under the old name; the stale marks and the prune wait) for the next open, and returns a connection that is set back to the full busy timeout.
 
-   Off the start-up path: a ~100 ms review measured 26 ms slower with the log, so the open is kept off
-   the review's critical path. `runLocal` starts it after the checks that can throw (so its `finally`
-   always closes it) and awaits it only where the run begins. The two git calls that identify the
-   project start at the open, in parallel and without waiting, and the store answers them from those
-   results. With `deferTidy` the spill import, stale marks and prune run on the next turn of the event
+   Off the start-up path: a ~100 ms review measured 26 ms slower with the log, so part of the open is
+   taken off the review's critical path. `runLocal` starts it after the checks that can throw (so its
+   `finally` always closes it) and awaits it only where the run begins. The code in between is
+   synchronous, so the store still loads and opens at that await; what runs beside it are the two git
+   calls that identify the project, started at the open as child processes, in parallel. The store
+   answers them from those results; a call that could not start runs again, one that hung does not. With `deferTidy` the spill import, stale marks and prune run on the next turn of the event
    loop, while the review waits for its provider, or at close if they have not run; they keep the
    open's one deadline, so what it no longer covers waits for the next open. Each is safe after the run
    has begun: the stale marks skip a run whose process is alive, the prune removes only runs older than

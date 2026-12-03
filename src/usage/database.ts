@@ -86,7 +86,7 @@ function prepare(db: Database, deadline: number): void {
     try {
       spendBudget(db, deadline);
       const journal = db.query("pragma journal_mode = wal").get() as { journal_mode?: string } | null;
-      // Spec, "How a run is recorded", step 1: NORMAL only on WAL, where it cannot corrupt the file.
+      // Spec, "How a run is recorded", step 1.
       if (journal?.journal_mode === "wal") db.run("pragma synchronous = normal");
       db.run("pragma foreign_keys = on");
       migrate(db);
