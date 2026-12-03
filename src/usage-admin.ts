@@ -10,6 +10,8 @@ type Io = { stdout: (text: string) => void; stderr: (line: string) => void };
 type AdminModule = {
   importHistory(env: Env, io: { warn: (line: string) => void }): ImportResult;
   forgetUsage(env: Env, repoKey: string | undefined): ForgetResult;
+  finishForget(env: Env): void;
+  ForgetRunning: new (...args: never[]) => Error;
 };
 const load = (): Promise<AdminModule> => import(ADMIN);
 
@@ -22,7 +24,18 @@ export async function runUsage(argv: string[], env: Env, io: Io): Promise<number
   if (sub !== "import" || extra.length > 0) {
     throw new UsageError(`usage takes ${USAGE_SUBCOMMANDS.join(", ")} and nothing more (got "${extra[0] ?? sub ?? ""}").`);
   }
-  const { imported, skipped, invalid, interrupted } = (await load()).importHistory(env, { warn: io.stderr });
+  const admin = await load();
+  let result: ImportResult;
+  try {
+    result = admin.importHistory(env, { warn: io.stderr });
+  } catch (error) {
+    if (!(error instanceof admin.ForgetRunning)) throw error;
+    io.stderr(
+      "wachiman: a forget is running or was interrupted, so nothing was imported; run `wachiman history --forget` again to finish it (add --all if that is what you ran), then import.",
+    );
+    return 1;
+  }
+  const { imported, skipped, invalid, interrupted } = result;
   const left =
     invalid > 0
       ? `; ${plural(invalid, "record", "records")} could not be mapped and ${invalid === 1 ? "was" : "were"} skipped (named above)`
@@ -62,5 +75,20 @@ export async function runForget(args: HistoryArgs, repoDir: string, env: Env, io
   const quiet = (text: string) => {
     if (!(removed && text === "Nothing to remove.\n")) io.stdout(text);
   };
-  return runHistory(args, repoDir, { ...env }, { ...io, stdout: quiet });
+  const code = await runHistory(args, repoDir, { ...env }, { ...io, stdout: quiet });
+  if (code !== 0) {
+    io.stderr(
+      "wachiman: the run files were not all deleted, so `wachiman usage import` stays blocked; run `wachiman history --forget` again to finish.",
+    );
+    return code;
+  }
+  try {
+    (await load()).finishForget(env);
+  } catch (error) {
+    io.stderr(
+      `wachiman: the run files are deleted but the forget marker could not be cleared (${error instanceof Error ? error.message : String(error)}); run \`wachiman history --forget\` again.`,
+    );
+    return 1;
+  }
+  return 0;
 }

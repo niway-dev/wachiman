@@ -6,7 +6,16 @@ import { join } from "node:path";
 import { wachimanHome } from "../accounts/config.ts";
 import { historyRoot, listKeys, readRunEntries } from "../history/store.ts";
 import type { HistoryRun } from "../history/types.ts";
-import { applyLine, bumpForgetGeneration, ForgetHappened, forgetGeneration, openDatabase } from "./database.ts";
+import {
+  applyLine,
+  bumpForgetGeneration,
+  clearForgetInProgress,
+  ForgetHappened,
+  forgetGeneration,
+  forgetInProgress,
+  markForgetInProgress,
+  openDatabase,
+} from "./database.ts";
 import { countForgettable, deleteProjectRuns, deleteProjects, getRunState } from "./generated/store.generated.js";
 import { describeMachine, ensureMachine, newId } from "./identity.ts";
 import { claimNotice, NOTICE } from "./notice.ts";
@@ -93,15 +102,29 @@ export function lineOfHistoryRun(run: HistoryRun, machine: MachineRow): SpillLin
   return { machine, project, run: row, files, findings: [...counts.values()] };
 }
 
+/** Thrown by `importHistory` when a forget is running, or was interrupted while its process is still alive. */
+export class ForgetRunning extends Error {}
+
+const processAlive = (pid: number) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "EPERM";
+  }
+};
+
 export function importHistory(
   env: Record<string, string | undefined>,
-  io: { warn: (line: string) => void; now?: () => Date; beforeApply?: () => void },
+  io: { warn: (line: string) => void; now?: () => Date; beforeApply?: () => void; isAlive?: (pid: number) => boolean },
 ): ImportResult {
+  const isAlive = io.isAlive ?? processAlive;
   const home = wachimanHome(env);
   const now = io.now ?? (() => new Date());
   const path = join(home, "usage.sqlite");
   const db = openDatabase(path, { busyTimeoutMs: BUSY_TIMEOUT_MS });
   try {
+    if (forgetInProgress(db, isAlive)) throw new ForgetRunning("a forget is running");
     if (claimNotice(db, now())) io.warn(NOTICE);
     const machine = machineOf(db, now());
     const root = historyRoot(home);
@@ -122,7 +145,7 @@ export function importHistory(
           continue;
         }
         io.beforeApply?.();
-        if (!applied(db, line, generation)) {
+        if (!applied(db, line, generation, isAlive)) {
           result.interrupted = true;
           return result;
         }
@@ -136,9 +159,9 @@ export function importHistory(
 }
 
 // Spec, "Forget".
-function applied(db: Database, line: SpillLine, generation: number): boolean {
+function applied(db: Database, line: SpillLine, generation: number, isAlive: (pid: number) => boolean): boolean {
   try {
-    applyLine(db, line, generation);
+    applyLine(db, line, generation, { generation, isAlive });
     return true;
   } catch (error) {
     if (error instanceof ForgetHappened) return false;
@@ -153,7 +176,7 @@ const machineOf = (db: Database, now: Date): MachineRow =>
 export function forgetUsage(
   env: Record<string, string | undefined>,
   repoKey: string | undefined,
-  hooks: { afterClaim?: (plain: string) => void } = {},
+  hooks: { afterClaim?: (plain: string) => void; pid?: number; now?: () => Date } = {},
 ): ForgetResult {
   const home = wachimanHome(env);
   const path = join(home, "usage.sqlite");
@@ -168,6 +191,7 @@ export function forgetUsage(
     const db = openDatabase(path, { busyTimeoutMs: BUSY_TIMEOUT_MS });
     try {
       // Order matters: see the spec, "Forget".
+      markForgetInProgress(db, hooks.pid ?? process.pid, (hooks.now ?? (() => new Date()))());
       bumpForgetGeneration(db);
       result.spillFiles = drainSpill(db, home, hooks);
       db.transaction(() => {
@@ -183,4 +207,16 @@ export function forgetUsage(
   }
   rmSync(join(spillDir(home), "rejected.jsonl"), { force: true });
   return result;
+}
+
+/** Spec, "Forget": called once the run files are deleted. Never creates the database. */
+export function finishForget(env: Record<string, string | undefined>): void {
+  const path = join(wachimanHome(env), "usage.sqlite");
+  if (!existsSync(path)) return;
+  const db = openDatabase(path, { busyTimeoutMs: BUSY_TIMEOUT_MS });
+  try {
+    clearForgetInProgress(db);
+  } finally {
+    db.close();
+  }
 }

@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { REVIEW_RESULT_V2 } from "../formats";
 import { historyRoot, writeRun } from "../history/store";
 import { HISTORY_RUN_FORMAT, type HistoryRun } from "../history/types";
-import { forgetUsage, importHistory } from "./admin.ts";
+import { finishForget, forgetUsage, ForgetRunning, importHistory } from "./admin.ts";
 import { openDatabase, applyLine } from "./database.ts";
 import { line } from "./fixtures.ts";
 import { importSpill, newProcessState, spillDir } from "./spill.ts";
@@ -323,5 +323,55 @@ describe("forget against live writers and importers", () => {
     );
     expect(query(dir, "select count(*) as n from runs")).toEqual([{ n: 0 }]);
     expect(result).toMatchObject({ imported: 0, interrupted: true });
+  });
+});
+
+describe("an import that starts while forget is deleting run files", () => {
+  const seeded = () => {
+    const dir = home();
+    writeRun(historyRoot(dir), historyRun("2026-11-01T10:00:00.000Z"));
+    importHistory({ WACHIMAN_HOME: dir }, { warn: () => {}, now: NOW });
+    return dir;
+  };
+
+  test("cannot bring the forgotten project back (forget paused after its row delete)", () => {
+    const dir = seeded();
+    // Forget has deleted the rows; its caller has not yet deleted the run files.
+    forgetUsage({ WACHIMAN_HOME: dir }, "shop-12345678");
+    expect(() => importHistory({ WACHIMAN_HOME: dir }, { warn: () => {}, now: NOW })).toThrow(ForgetRunning);
+    expect(query(dir, "select count(*) as n from projects")).toEqual([{ n: 0 }]);
+    expect(query(dir, "select count(*) as n from runs")).toEqual([{ n: 0 }]);
+  });
+
+  test("is allowed again once forget finished", () => {
+    const dir = seeded();
+    forgetUsage({ WACHIMAN_HOME: dir }, "shop-12345678");
+    finishForget({ WACHIMAN_HOME: dir });
+    expect(importHistory({ WACHIMAN_HOME: dir }, { warn: () => {}, now: NOW })).toMatchObject({ imported: 1 });
+  });
+
+  test("a marker left by a dead process does not block", () => {
+    const dir = seeded();
+    forgetUsage({ WACHIMAN_HOME: dir }, "shop-12345678", { pid: 999999 });
+    expect(importHistory({ WACHIMAN_HOME: dir }, { warn: () => {}, now: NOW, isAlive: () => false })).toMatchObject({ imported: 1 });
+  });
+
+  test("a marker that appears after the start check stops the import inside the line's transaction", () => {
+    const dir = home();
+    writeRun(historyRoot(dir), historyRun("2026-11-01T10:00:00.000Z"));
+    const result = importHistory(
+      { WACHIMAN_HOME: dir },
+      {
+        warn: () => {},
+        now: NOW,
+        beforeApply: () => {
+          const db = new Database(join(dir, "usage.sqlite"));
+          db.run("insert into meta (key, value) values ('forget_in_progress', ?)", [JSON.stringify({ pid: process.pid, at: "x" })]);
+          db.close();
+        },
+      },
+    );
+    expect(result).toMatchObject({ imported: 0, interrupted: true });
+    expect(query(dir, "select count(*) as n from runs")).toEqual([{ n: 0 }]);
   });
 });

@@ -160,3 +160,45 @@ describe("wachiman history --forget with the usage log", () => {
     expect(readdirSync(historyRoot(dir))).toEqual([key]);
   });
 });
+
+describe("wachiman usage import while a forget is unfinished", () => {
+  const mark = (dir: string, pid: number) => {
+    const db = new Database(join(dir, "usage.sqlite"));
+    db.run("create table if not exists meta (key text primary key, value text not null)");
+    db.run("insert or replace into meta (key, value) values ('forget_in_progress', ?)", [
+      JSON.stringify({ pid, at: "2026-12-02T10:00:00.000Z" }),
+    ]);
+    db.close();
+  };
+
+  test("exits 1 and says to run the forget again", () => {
+    const dir = home();
+    const r = repo();
+    writeRun(historyRoot(dir), historyRun(repositoryKey(r).key, "shop"));
+    expect(run(["usage", "import"], dir).code).toBe(0);
+    mark(dir, process.pid);
+    const out = run(["usage", "import"], dir);
+    expect(out.code).toBe(1);
+    expect(out.stderr).toContain("wachiman history --forget");
+    expect(out.stdout).not.toContain("Imported");
+  });
+
+  test("a marker from a dead process does not block", () => {
+    const dir = home();
+    const r = repo();
+    writeRun(historyRoot(dir), historyRun(repositoryKey(r).key, "shop"));
+    expect(run(["usage", "import"], dir).code).toBe(0);
+    mark(dir, 2 ** 22 + 12345);
+    expect(run(["usage", "import"], dir).code).toBe(0);
+  });
+
+  test("a finished forget leaves no marker, so import works again", () => {
+    const dir = home();
+    const r = repo();
+    writeRun(historyRoot(dir), historyRun(repositoryKey(r).key, "shop"));
+    expect(run(["usage", "import"], dir).code).toBe(0);
+    expect(run(["history", "--forget", "--repo-dir", r], dir).code).toBe(0);
+    writeRun(historyRoot(dir), historyRun(repositoryKey(r).key, "shop"));
+    expect(run(["usage", "import"], dir).code).toBe(0);
+  });
+});

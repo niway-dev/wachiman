@@ -142,9 +142,36 @@ export function bumpForgetGeneration(db: Database): void {
   db.transaction(() => setMeta.runSync(db, { key: "forget_generation", value: String(generationOf(db) + 1) })).immediate();
 }
 
-export function applyLine(db: Database, spill: SpillLine, generation?: number): void {
+const MARKER = "forget_in_progress";
+
+/** Spec, "Forget": the marker names the forget's process, so a crashed forget can be told from a running one. */
+export function markForgetInProgress(db: Database, pid: number, now: Date): void {
+  db.transaction(() => setMeta.runSync(db, { key: MARKER, value: JSON.stringify({ pid, at: now.toISOString() }) })).immediate();
+}
+
+/** An empty value is "not set": `meta` has no delete query. */
+export function clearForgetInProgress(db: Database): void {
+  db.transaction(() => setMeta.runSync(db, { key: MARKER, value: "" })).immediate();
+}
+
+/** True while a marker is set whose process is alive. A marker of a dead process (a crashed forget) does not count. */
+export function forgetInProgress(db: Database, isAlive: (pid: number) => boolean): boolean {
+  const value = getMeta.runSync(db, { key: MARKER })?.value;
+  if (!value) return false;
+  try {
+    const { pid } = JSON.parse(value) as { pid?: unknown };
+    return typeof pid === "number" ? isAlive(pid) : false;
+  } catch {
+    return false;
+  }
+}
+
+export type ImportGuard = { generation: number; isAlive: (pid: number) => boolean };
+
+export function applyLine(db: Database, spill: SpillLine, generation?: number, guard?: ImportGuard): void {
   db.transaction(() => {
     if (generation !== undefined && generationOf(db) !== generation) throw new ForgetHappened("forget ran during the import");
+    if (guard && forgetInProgress(db, guard.isAlive)) throw new ForgetHappened("a forget is running");
     const machine = ensureMachine(db, spill.machine);
     const project = ensureProject(db, { ...spill.project, upload_id: newId() });
     const run = { ...spill.run, machine_id: machine.id, project_id: project.id };
