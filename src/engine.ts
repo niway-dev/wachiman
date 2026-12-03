@@ -3160,11 +3160,7 @@ async function settledOnError<T>(deps: Deps, grant: SpendGrant, run: () => Promi
  */
 export const k9UnitsOf = (mode: ReviewMode): K9Unit[] => k9UnitsFor(mode, process.env.WACHIMAN_LENSES);
 
-/**
- * The K9 units one batch runs: all of `units` when at least one of its files is code, none for a batch
- * of only tests and documentation, which gets the review call alone. The estimate, the reservation
- * in `acquire` and the calls in `reviewBatch` all ask this, so they cannot disagree.
- */
+/** The K9 units one batch runs. Why: docs/adr/0067-review-depth-is-one-mode-setting-and-patrol-stays-the-default.md, decision 5. */
 export function k9UnitsForBatch<U>(files: readonly { filename: string }[], units: readonly U[]): U[] {
   return files.some((f) => fileKind(f.filename) === "code") ? [...units] : [];
 }
@@ -3804,7 +3800,6 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
     },
     input.pathRules,
   );
-  // The calls a batch makes at launch: the review call, and in a batch with code the K9 units beside it.
   const launchCallsOf = (id: number) => 1 + k9UnitsForBatch(batches[id].files, k9Units).length;
   // The files this run reviews whole because the previous review did not reach them.
   const keptNames = new Set(kept.map((f) => f.filename));
@@ -3868,7 +3863,7 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
   // still gave usable output is not a finished review, so PR Confidence cannot grade it.
   let anyLimit = false;
   let k9Dropped = 0;
-  // Whether any batch that started ran K9 units: a run whose batches held no code says nothing of the mode in its footer.
+  // The footer names the mode only when a K9 unit ran.
   let k9Ran = false;
   // The first call the provider refused because the reviewer's account cannot make it (no credit,
   // bad key, rate limit that outlasted its retry): every later call would fail the same way.
@@ -3899,7 +3894,6 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
     budgetError: boolean;
     stopped?: "turns" | "timeout";
     anyLimit: boolean;
-    /** K9 calls of this batch that ended dropped (failed, no output, or cut at the cap). */
     k9Dropped: number;
     /** What the provider refused or failed with, to be reported in batch order, not in finish order. */
     rejections: NonNullable<BatchResult["rejection"]>[];
@@ -3922,16 +3916,14 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
     id: number,
     launching: boolean,
   ): Promise<{ usd: number; runLimited: boolean; skipK9: boolean } | { why: "rejected" | "budget" | "failed" }> => {
-    // A first call of a batch runs beside its K9 units (detective), each capped like the review call,
-    // so the batch reserves room for all of them and each gets an equal share. A retry is one call.
+    // A launching batch reserves room for the review call and every K9 unit, one cap each; a retry is one call.
     const fullCalls = launching ? launchCallsOf(id) : 1;
     for (;;) {
       if (fatal) return { why: "failed" };
       if (rejection) return { why: "rejected" };
       if (!launching || inFlight < BATCH_CONCURRENCY) {
         const left = room();
-        // With nothing in flight to give money back, a room that cannot fund the K9 units at the floor but
-        // can fund the review call alone runs the review call alone: patrol would have reviewed these files.
+        // Why: docs/costs.md, "Near a review's budget".
         const skipK9 = launching && fullCalls > 1 && reserved.size === 0 && left < startFloor * fullCalls && left >= startFloor;
         const calls = skipK9 ? 1 : fullCalls;
         if (left >= (launching ? startFloor * calls : MIN_BATCH_USD)) {
@@ -3984,9 +3976,7 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
     if (first.rejection) out.rejections.push(first.rejection);
     if (first.output) out.parts.push({ label, output: first.output });
     else if (first.k9.findings.length > 0) {
-      // The review call gave nothing, but the K9 units were paid for. Their findings are posted; the files
-      // are not marked reviewed on their word (`files_reviewed` stays empty), so the retry below, and the
-      // footer's list of files not reached, still cover the batch.
+      // Why: docs/specs/2026-12-02-review-modes-design.md, "Failures".
       core.log(
         `batch ${i + 1}/${batches.length}: the review call failed or gave no output; ${first.k9.findings.length} K9 finding(s) kept, and the batch's files stay unreviewed.`,
       );
@@ -4861,8 +4851,7 @@ export async function review(
   const meta = JSON.parse(gh(["pr", "view", String(pr), "-R", repo, "--json", "headRefOid,baseRefName,title,body,author"]));
   const headSha: string = meta.headRefOid;
   const bodyOnly = (body: string) => postReview(deps, repo, pr, headSha, { body: branded(body), comments: [] });
-  // The workflow checked out `expectedHead`; a push since then means the files read are not this head's.
-  // Stop before any model call or comment: the run queued for the newer push reviews it.
+  // Why: docs/adr/0011-review-every-push-incrementally.md, amendment 2026-12-02.
   if (config.expectedHead && !headSha.toLowerCase().startsWith(config.expectedHead.toLowerCase())) {
     deps.log(
       `The pull request moved to ${short(headSha)} after this run checked out ${short(config.expectedHead)}; this run stops before any model call, and the run queued for the newer push reviews it.`,
@@ -4896,9 +4885,7 @@ export async function review(
   );
   if (ignored.length > 0) deps.log(`Not paths in this pull request, ignored: ${ignored.join(" ")}`);
   // A dry run may ask for the whole pull request again (WACHIMAN_FULL_REVIEW): no marker read.
-  // A command that names a mode asks for a review in that mode, whatever the last review of this head
-  // ran in: like a scoped `review <paths>`, it skips the already-reviewed gate, and it reviews the whole
-  // head (as `/wachiman review` does on a new head), never only what changed since the last review.
+  // Why: docs/reviews.md, the `/wachiman detective` row.
   const modeAsked = modeRequest?.mode !== undefined;
   const state = config.fullReview ? null : lastReviewState(gh, repo, pr);
   const last = modeAsked ? null : (state?.sha ?? null);
@@ -5907,14 +5894,8 @@ Pick the category by what the comment does. A comment that fits none of them is 
 /** How `COMMENT_PARAGRAPH` tells the model to title a comment finding. */
 const COMMENT_FINDING_TITLE = /^Comment \((tautology|stale|excuse|decision record)\):/i;
 
-/** Marks a file of the list that the previous review did not reach: it comes with its whole diff. */
 const NOT_REACHED_MARK = " (not reached by the previous review: whole diff)";
 
-/**
- * What a review covers, in the words every prompt of a batch uses: the whole pull request, or only
- * what changed since the last reviewed commit, plus the files that review did not reach. The review
- * call and the K9 units both say it, so a re-review reads the same to both.
- */
 function scopeOf(ctx: ReviewContext) {
   const carried = new Set(ctx.carried ?? []);
   const sinceScope = ctx.since
@@ -6168,9 +6149,7 @@ async function reviewBatch(
     const prompt = buildBatchPrompt(ctx, files, threads.length > 0, part, dir, ctx.instructions, evidence, questions) + siblings.section;
 
     const label = `batch ${part.index}/${part.total}${part.retry ? " retry" : ""}`;
-    // Detective's K9 units start before the review call so that all of them run side by side. A
-    // retry covers only the files the first pass left unread, which is the review call's job. A batch
-    // launched with room for the review call alone (`skipK9`) runs no unit either.
+    // Side by side with the review call (docs/specs/2026-12-02-review-modes-design.md, "Time"); a retry or a `skipK9` batch runs none (docs/costs.md).
     const units =
       part.retry || part.skipK9 ? [] : k9UnitsForBatch(files, ctx.k9Units ?? []).filter((unit) => !carried?.settled.has(unit.id));
     const carriedFiles = new Set(ctx.carried ?? []);
@@ -6222,7 +6201,7 @@ async function reviewBatch(
         ),
       budgetUsd,
     );
-    // Settled before the review call's outcome is looked at, so their cost counts whatever happens to it.
+    // Settled before the review call's outcome, so their cost counts whatever happens to it (docs/specs/2026-12-02-review-modes-design.md, "Failures").
     const k9 = settleK9Calls(deps, await Promise.all(k9Calls), files, ctx.headDir, carried);
     if (!call.ok) {
       deps.warn(`A batch call failed: ${call.error}`);
@@ -6248,9 +6227,7 @@ async function reviewBatch(
         deps.warn,
         ctx.commentsPointToDocs === true,
       );
-    // The K9 findings join the review call's: unlabelled. They never add to `files_reviewed`, so a batch
-    // never counts as reviewed on a K9 unit's word. The merge de-duplicates them with its own. When this
-    // call gave no output they travel on `k9` alone, and `runBatch` keeps them without marking any file reviewed.
+    // K9 findings never add to `files_reviewed` (docs/specs/2026-12-02-review-modes-design.md, "Failures").
     const output = checked && k9.findings.length > 0 ? { ...checked, findings: [...checked.findings, ...k9.findings] } : checked;
     const stopped = result.terminalReason === "turns" || result.terminalReason === "timeout" ? result.terminalReason : undefined;
     if (stopped === "turns")
@@ -6281,14 +6258,7 @@ async function reviewBatch(
 /** The findings of the K9 units that answered, and the ids of the units a rate-limit retry must not run again. */
 type K9Settled = { findings: Finding[]; settled: Set<string>; dropped: Set<string> };
 
-/**
- * What a batch's K9 units gave: the findings of the units that answered, and the cost of all of them
- * (`carried` is a first attempt's result: its findings come first and its cost is not counted again).
- * A unit that returned no output or was cut at its cap is dropped with a log line and the batch keeps
- * the review call's findings; what it spent still counts. A retry runs again the units that failed or gave no
- * output, and not the ones that answered or hit their cap (they would hit it again). A finding on a file outside the batch is dropped: the unit may
- * read the whole checkout, but the batch answers for its own files.
- */
+/** A retry runs again only the units that failed or gave no output: a unit cut at its cap would hit it again. */
 function settleK9Calls(
   deps: CoreDeps,
   calls: { unit: K9Unit; r: Awaited<ReturnType<typeof attempt<Awaited<ReturnType<typeof runProvider>>>>> }[],
@@ -6299,7 +6269,6 @@ function settleK9Calls(
   const total = {
     findings: [...(carried?.findings ?? [])],
     settled: new Set(carried?.settled),
-    // Units whose last call this batch ended dropped; a retry that answers removes the unit again.
     dropped: new Set(carried?.dropped),
     costUsd: 0,
     turns: 0,

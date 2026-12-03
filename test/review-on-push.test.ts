@@ -29,7 +29,6 @@ describe("review on push (ADR 0011)", () => {
     expect(condition).toContain("github.event.pull_request.draft == false");
     expect(condition).toContain("github.event.pull_request.head.repo.full_name == github.repository");
     expect(condition).toContain("github.actor != 'dependabot[bot]'");
-    // A running review is never cancelled (its model calls are paid); a burst queues one pending run.
     expect(job).toMatch(
       /group: wachiman-review-\$\{\{ github\.event\.pull_request\.number \}\}\n(?:\s*#[^\n]*\n)*\s+cancel-in-progress: false/,
     );

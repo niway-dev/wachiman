@@ -565,7 +565,6 @@ describe("review modes", () => {
     await reviewChange(branchInput(), options({ mode: "detective", totalBudgetUsd: 2, batchBudgetUsd: 0.75 }), coreDeps(tight).deps);
     const caps = tight.requests.map((r) => r.maxBudgetUsd);
     expect(caps).toHaveLength(4);
-    // The four calls share what the run has left, equally, instead of each taking a full cap.
     expect(new Set(caps).size).toBe(1);
     expect(caps.reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(2);
     expect(caps[0]).toBeLessThan(0.75);
@@ -588,7 +587,6 @@ describe("review modes", () => {
     expect(result.findings.map((f) => f.title)).toEqual(["review found this"]);
     expect(result.batches[0].status).toBe("reviewed");
     expect(seen.filter((w) => w.includes("K9 unit"))).toHaveLength(3);
-    // The review call 0.20, the crashed unit's cap (the batch budget), 0.05 and 0.10.
     expect(result.execution.costUsdEstimate).toBeCloseTo(0.2 + 0.75 + 0.05 + 0.1, 5);
   });
 
@@ -664,12 +662,12 @@ describe("review modes", () => {
 
   test("a batch whose room funds the review call but not its K9 units runs the review call alone", async () => {
     const provider = byKind(reviewsItsFiles, () => ({ costUsd: 0.1, structuredOutput: out({}) }), 8);
-    // The first batch reserves the whole 1.00 for its four calls and spends 0.50 of it. The 0.50 that
-    // is left is above the start floor (0.192) and below four of them (0.768).
+    const totalBudgetUsd = 1;
+    const batchBudgetUsd = 0.75;
     const { deps, logs } = coreDeps(provider);
     const result = await reviewChange(
       inputOf(["src/a.ts", "src/b.ts"], {}, 600),
-      options({ mode: "detective", totalBudgetUsd: 1, batchBudgetUsd: 0.75, batchLines: 1000 }),
+      options({ mode: "detective", totalBudgetUsd, batchBudgetUsd, batchLines: 1000 }),
       deps,
     );
     expect(result.batches).toHaveLength(2);

@@ -96,7 +96,7 @@ export function k9UnitsFor(mode: ReviewMode, override?: string): K9Unit[] {
   return K9_UNITS.filter((u) => ids.has(u.id));
 }
 
-/** What the footer says about the mode: `detective (patrol + 3 K9 units)`, or nothing when no K9 unit ran (patrol's footer is unchanged). Dropped K9 calls are named: `detective (patrol + 3 K9 units, 1 K9 call dropped)`. */
+/** The footer's mode note; empty when no K9 unit ran. */
 export function modeNote(mode: ReviewMode, k9Count: number, k9Dropped = 0): string {
   if (k9Count === 0) return "";
   const units = `${k9Count} K9 unit${k9Count === 1 ? "" : "s"}`;

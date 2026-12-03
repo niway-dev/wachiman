@@ -78,10 +78,7 @@ export interface EngineConfig {
    * reviewed, without reading the previous-review marker. Only together with `dryRun`.
    */
   fullReview: boolean;
-  /**
-   * `WACHIMAN_EXPECTED_HEAD`: the commit a workflow checked out for this run. When the pull request's
-   * head no longer starts with it, the run stops before any model call: its files are not the head's.
-   */
+  /** `WACHIMAN_EXPECTED_HEAD`: the commit a workflow checked out. Why: docs/adr/0011-review-every-push-incrementally.md, amendment 2026-12-02. */
   expectedHead?: string;
   /**
    * `WACHIMAN_MODEL`, else `model` of the repository's `.wachiman.yml` (`applyRepoSettings`), else the

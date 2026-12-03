@@ -252,9 +252,7 @@ jobs:
     # matched in an expression). These conditions hold for every `pull_request` action, so a
     # push (`synchronize`) to a draft, a fork or a skipped branch is skipped like an open is.
     # `review_on_push: false` skips the push runs; the trigger itself lives in the caller.
-    # A running review is never cancelled, because its model calls are already paid. GitHub keeps
-    # one pending run per group, so a burst of pushes queues one more run, which reviews what
-    # changed since the last reviewed head.
+    # Why: docs/adr/0011-review-every-push-incrementally.md, amendment 2026-12-02.
     if: |
       github.event_name == 'pull_request' &&
       (github.event.action != 'synchronize' || inputs.review_on_push) &&
@@ -265,8 +263,7 @@ jobs:
     timeout-minutes: 30 # batches run one after another
     concurrency:
       group: wachiman-review-${{ github.event.pull_request.number }}
-      # Never cancel a running review: its paid model calls would be lost and not counted against
-      # auto_budget_usd.
+      # Why: docs/adr/0011-review-every-push-incrementally.md, amendment 2026-12-02.
       cancel-in-progress: false
     permissions:
       contents: read
@@ -335,10 +332,7 @@ jobs:
         working-directory: engine
         run: bun --no-env-file --config=bunfig.toml src/cli.ts reset-confidence "$PR" --commit "$HEAD_SHA"
 
-      # Before any model call. A newer push does not cancel this run; it queues one pending run
-      # after it. The wait lets a burst of pushes be reviewed once: a run overtaken during its wait
-      # stops before any model call, and the queued run reviews the newest head. A run that has
-      # started its model calls is never cancelled. Only `synchronize` waits.
+      # Why: docs/adr/0011-review-every-push-incrementally.md, amendment 2026-12-02.
       - name: Wait for further pushes
         id: wait
         if: steps.gate.outputs.skip != 'true' && github.event.action == 'synchronize'
@@ -358,8 +352,6 @@ jobs:
             echo "Waiting ${seconds}s before the review; a newer push queues one pending run instead of cancelling this one."
             sleep "$seconds"
           fi
-          # The engine reviews the pull request's current head, not this event's commit. If a newer
-          # push arrived, this run stops here, before any model call; the queued run reviews it.
           if current="$(gh api "repos/$REPO/pulls/$PR" --jq .head.sha)" && [ -n "$current" ]; then
             if [ "$current" != "$HEAD_SHA" ]; then
               echo "A newer push ($current) arrived during the wait; its queued run reviews it. This run stops before any model call."
@@ -420,8 +412,7 @@ jobs:
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
-          # The commit checked out above: the engine stops if the pull request moved on, so files and diff match.
-          # Only on a push run: the caller then listens to pushes, so the newer push has its own run.
+          # Why: docs/adr/0011-review-every-push-incrementally.md, amendment 2026-12-02.
           WACHIMAN_EXPECTED_HEAD: ${{ github.event.action == 'synchronize' && inputs.review_on_push && github.event.pull_request.head.sha || '' }}
           WACHIMAN_BUDGET_USD: ${{ inputs.budget_usd }}
           WACHIMAN_SIZE_GATE_USD: ${{ inputs.size_gate_usd != 0 && inputs.size_gate_usd || '' }}
