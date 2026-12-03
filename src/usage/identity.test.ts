@@ -6,7 +6,8 @@ import { join } from "node:path";
 import { spawnGit } from "../evidence.ts";
 import { commit, emptyRepo, git, removeTempRepos } from "../../test/support/temp-repo";
 import { migrate } from "./generated/store.generated.js";
-import { describeMachine, ensureMachine, ensureProject, newId, projectIdentity } from "./identity.ts";
+import { IDENTITY_CALLS, IDENTITY_CAP_MS } from "../local-usage.ts";
+import { describeMachine, ensureMachine, ensureProject, GIT_CAP_MS, newId, projectIdentity } from "./identity.ts";
 
 const temps: string[] = [];
 afterAll(() => {
@@ -150,5 +151,19 @@ describe("the project identity and git", () => {
 
   test("a git call that ran and answered no remote keeps the path key", () => {
     expect(projectIdentity(repo(), ".").repoKey).toMatch(/-[0-9a-f]{8}$/);
+  });
+});
+
+describe("the calls the review starts early", () => {
+  test("are the calls and the cap projectIdentity uses, so the prefetch never silently stops matching", () => {
+    const dir = emptyRepo("wachiman-identity-prefetch-");
+    git(dir, "remote", "add", "origin", "https://github.com/o/shop.git");
+    const asked: string[] = [];
+    projectIdentity(dir, dir, (args, opts) => {
+      asked.push(args.join(" "));
+      return spawnGit(args, opts);
+    });
+    expect(asked).toEqual(IDENTITY_CALLS.map((call) => call.join(" ")));
+    expect(IDENTITY_CAP_MS).toBe(GIT_CAP_MS);
   });
 });

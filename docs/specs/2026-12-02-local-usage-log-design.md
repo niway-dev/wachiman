@@ -255,7 +255,9 @@ state get the same. `wachiman ask` therefore records `on-demand`, as its cost li
    loop, while the review waits for its provider, or at close if they have not run; they keep the
    open's one deadline, so what it no longer covers waits for the next open. Each is safe after the run
    has begun: the stale marks skip a run whose process is alive, the prune removes only runs older than
-   the retention, and the spill import's upsert only moves a row forward.
+   the retention, and the spill import's upsert only moves a row forward. Neither the timer nor close lets
+   the clean-up throw: each step's failure is caught inside it, and a failure of its own recovery is
+   caught around it, so close never hides the review's result.
 2. It resolves the machine row (created once) and the project row (by repository key and root), each
    with `INSERT ... ON CONFLICT DO NOTHING` followed by a `SELECT`, so two processes opening a new
    database together end with one row of each and both use it. Then it

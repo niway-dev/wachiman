@@ -17,8 +17,8 @@ type StoreModule = {
 };
 
 // Spec, "How a run is recorded", step 1, "Off the start-up path".
-const IDENTITY_CALLS = [["rev-parse", "--git-common-dir", "--show-toplevel"], ["remote", "get-url", "origin"]];
-const IDENTITY_CAP_MS = 2000;
+export const IDENTITY_CALLS = [["rev-parse", "--git-common-dir", "--show-toplevel"], ["remote", "get-url", "origin"]];
+export const IDENTITY_CAP_MS = 2000;
 
 async function runGitAsync(args: string[], cwd: string): Promise<GitResult> {
   try {

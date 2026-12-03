@@ -9,7 +9,7 @@ import { repositoryKey } from "../history/store.ts";
 import { getMachine, getProject, insertMachine, insertProject } from "./generated/store.generated.js";
 import type { MachineRow, ProjectRow } from "./rows.ts";
 
-const GIT_CAP_MS = 2000;
+export const GIT_CAP_MS = 2000;
 
 export const newId = () => randomUUID();
 

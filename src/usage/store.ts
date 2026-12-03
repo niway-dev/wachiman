@@ -364,7 +364,12 @@ export function openUsageStore(env: Record<string, string | undefined>, options:
     },
 
     close() {
-      tidy();
+      // Spec, "How a run is recorded", step 1, "Off the start-up path".
+      try {
+        tidy();
+      } catch (error) {
+        openError = error;
+      }
       const open = db;
       db = undefined;
       try {
