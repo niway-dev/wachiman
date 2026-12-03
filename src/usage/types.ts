@@ -75,6 +75,5 @@ export interface ForgetResult {
   projects: number;
   spillFiles: number;
   damaged: string[];
-  /** Whether forget opened the database and so set the marker. */
   markerSet: boolean;
 }

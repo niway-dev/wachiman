@@ -186,6 +186,15 @@ describe("wachiman usage import while a forget is unfinished", () => {
     expect(out.stdout).not.toContain("Imported");
     mark(dir, { pid: 1, at: "x" });
     expect(run(["usage", "import"], dir).stderr).toContain("wachiman history --forget --all");
+    mark(dir, { all: true, repos: [] });
+    const all = run(["usage", "import"], dir);
+    expect(all.code).toBe(1);
+    expect(all.stderr).toContain("wachiman history --forget --all");
+    expect(all.stderr).not.toContain("--repo-dir");
+    mark(dir, { all: false, repos: [{ key, path: "/work/my shop" }] });
+    expect(run(["usage", "import"], dir).stderr).toContain("wachiman history --forget --repo-dir '/work/my shop'");
+    mark(dir, { all: false, repos: [{ key, path: "" }] });
+    expect(run(["usage", "import"], dir).stderr).toContain(`\`wachiman history --forget\` in ${key}`);
   });
 
   test("a marker left by a failed forget blocks import until a forget succeeds", () => {
@@ -239,6 +248,7 @@ describe("runForget when it cannot finish", () => {
     }
     expect(err.join("\n")).toContain("still on disk");
     expect(err.join("\n")).toContain("wachiman usage import");
+    expect(err.join("\n")).toContain(`wachiman history --forget --repo-dir ${r}`);
     expect(readdirSync(historyRoot(dir))).toEqual([key]);
     expect(run(["usage", "import"], dir).code).toBe(1);
     expect(await runForget(args, r, { WACHIMAN_HOME: dir }, io)).toBe(0);
@@ -265,7 +275,6 @@ describe("runForget when it cannot finish", () => {
 
   test("a marker that cannot be cleared says the run files are gone but import stays refused", async () => {
     const { dir, r, args, err, io } = setup();
-    // Variable path: keeps the built store out of the root type check.
     const path = "./usage/admin.ts";
     const admin = await import(path);
     const failing = async () => ({

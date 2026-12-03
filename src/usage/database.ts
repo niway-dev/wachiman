@@ -146,24 +146,27 @@ const isRepo = (r: unknown): r is { key: string; path: string } =>
   typeof (r as { key?: unknown }).key === "string" &&
   typeof (r as { path?: unknown }).path === "string";
 
-/** Reads the marker; any non-empty value that names no scope is treated as `--all`. */
+const parseMarker = (value: string): { all?: unknown; repos?: unknown } => {
+  try {
+    return (JSON.parse(value) ?? {}) as { all?: unknown; repos?: unknown };
+  } catch {
+    return {};
+  }
+};
+
+// Spec, "Forget".
 const readPending = (db: Database): ForgetPending | undefined => {
   const value = getMeta.runSync(db, { key: MARKER })?.value;
   if (!value) return undefined;
-  try {
-    const { all, repos } = JSON.parse(value) as { all?: unknown; repos?: unknown };
-    const valid = Array.isArray(repos) && repos.every(isRepo);
-    if (valid && (all === true || repos.length > 0)) return { all: all === true, repos };
-  } catch {
-    // falls through to --all
-  }
-  return { all: true, repos: [] };
+  const { all, repos } = parseMarker(value);
+  const valid = Array.isArray(repos) && repos.every(isRepo);
+  return valid && (all === true || repos.length > 0) ? { all: all === true, repos } : { all: true, repos: [] };
 };
 
 const savePending = (db: Database, pending: ForgetPending) =>
   setMeta.runSync(db, { key: MARKER, value: pending.all || pending.repos.length > 0 ? JSON.stringify(pending) : "" });
 
-// Spec, "Forget": the marker and the generation move in one transaction. `repo` undefined is `--all`.
+// Spec, "Forget". `repo` undefined is `--all`.
 export function beginForget(db: Database, repo: { key: string; path: string } | undefined): void {
   db.transaction(() => {
     const pending = readPending(db) ?? { all: false, repos: [] };

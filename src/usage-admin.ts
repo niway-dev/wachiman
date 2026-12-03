@@ -4,6 +4,7 @@ import { UsageError } from "./config";
 import type { ForgetPending, ForgetResult, ImportResult } from "./usage/types.ts";
 import { repositoryKey } from "./history/store";
 import { runHistory, type HistoryArgs } from "./history/command";
+import { quoteArgument } from "./wizard/command";
 
 const ADMIN = "./usage/admin.ts";
 type Env = Record<string, string | undefined>;
@@ -18,10 +19,10 @@ const load = (): Promise<AdminModule> => import(ADMIN);
 
 const reason = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
+const forgetIn = (path: string) => `\`wachiman history --forget --repo-dir ${quoteArgument(path, "posix")}\``;
+
 const commandsFor = ({ all, repos }: ForgetPending): string => {
-  const own = repos.map((r) =>
-    r.path ? `\`wachiman history --forget --repo-dir ${r.path}\`` : `\`wachiman history --forget\` in ${r.key}`,
-  );
+  const own = repos.map((r) => (r.path ? forgetIn(r.path) : `\`wachiman history --forget\` in ${r.key}`));
   const anyway = "`wachiman history --forget --all`";
   if (all) return anyway;
   return `${own.join(" and ")}, or ${anyway} if that checkout is gone`;
@@ -96,7 +97,7 @@ export async function runForget(
   const quiet = (text: string) => {
     if (!(removed && text === "Nothing to remove.\n")) io.stdout(text);
   };
-  const again = args.all ? "`wachiman history --forget --all`" : "`wachiman history --forget`";
+  const again = args.all ? "`wachiman history --forget --all`" : forgetIn(resolve(repoDir));
   let code: number;
   let cause = "";
   try {
