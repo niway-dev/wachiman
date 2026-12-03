@@ -270,5 +270,8 @@ This sketch was implemented by the change that added review modes.
 
 - [What the reviewer lacks](https://github.com/niway-dev/wachiman/blob/design/coderabbit-gap/docs/research/2026-11-29-what-the-reviewer-lacks.md): the measurements,
   precision and the defect nobody caught.
+- [Detective on escaped bugs](../research/2026-12-03-detective-on-escaped-bugs.md): a second measurement, on six
+  t3code bugs no bot found and the K9 units were not designed on: detective 2 of 6, patrol 0 of 6, at 2.6x the
+  cost; worth measuring further, with a thin margin.
 - [Close the CodeRabbit gap](https://github.com/niway-dev/wachiman/blob/design/coderabbit-gap/docs/specs/2026-11-29-close-the-coderabbit-gap-design.md): the goal this mode
   serves.
