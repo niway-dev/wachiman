@@ -3921,21 +3921,25 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
   const acquire = async (
     id: number,
     launching: boolean,
-  ): Promise<{ usd: number; runLimited: boolean } | { why: "rejected" | "budget" | "failed" }> => {
+  ): Promise<{ usd: number; runLimited: boolean; skipK9: boolean } | { why: "rejected" | "budget" | "failed" }> => {
     // A first call of a batch runs beside its K9 units (detective), each capped like the review call,
     // so the batch reserves room for all of them and each gets an equal share. A retry is one call.
-    const calls = launching ? launchCallsOf(id) : 1;
+    const fullCalls = launching ? launchCallsOf(id) : 1;
     for (;;) {
       if (fatal) return { why: "failed" };
       if (rejection) return { why: "rejected" };
       if (!launching || inFlight < BATCH_CONCURRENCY) {
         const left = room();
+        // With nothing in flight to give money back, a room that cannot fund the K9 units at the floor but
+        // can fund the review call alone runs the review call alone: patrol would have reviewed these files.
+        const skipK9 = launching && fullCalls > 1 && reserved.size === 0 && left < startFloor * fullCalls && left >= startFloor;
+        const calls = skipK9 ? 1 : fullCalls;
         if (left >= (launching ? startFloor * calls : MIN_BATCH_USD)) {
           const usd = Math.min(batchBudget * calls, left);
           reserved.set(id, usd);
           // Limited by the run itself: even if every reservation came back unspent, the room would be
           // below the per-call cap. A cap shrunk only by other batches' reservations is not.
-          return { usd: usd / calls, runLimited: batchTotal - spent < batchBudget * calls };
+          return { usd: usd / calls, runLimited: batchTotal - spent < batchBudget * calls, skipK9 };
         }
         if (reserved.size === 0) return { why: "budget" };
       }
@@ -3943,7 +3947,7 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
     }
   };
 
-  const runBatch = async (i: number, batch: Batch, firstBudget: number, runLimited: boolean): Promise<BatchOutcome> => {
+  const runBatch = async (i: number, batch: Batch, firstBudget: number, runLimited: boolean, skipK9: boolean): Promise<BatchOutcome> => {
     const label = `Batch ${i + 1} of ${batches.length}`;
     const out: BatchOutcome = {
       report: { label, files: batch.files.length, lines: batch.lines, maxRisk: batch.maxRisk, status: "", turns: 0, costUsd: 0 },
@@ -3957,7 +3961,8 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
       k9Dropped: 0,
       rejections: [],
     };
-    if (k9UnitsForBatch(batch.files, k9Units).length > 0) k9Ran = true;
+    if (!skipK9 && k9UnitsForBatch(batch.files, k9Units).length > 0) k9Ran = true;
+    if (skipK9) core.log(`batch ${i + 1}/${batches.length}: room for the review call only; its K9 units are skipped.`);
     core.log(
       `batch ${i + 1}/${batches.length}: started (${inFlight} of ${BATCH_CONCURRENCY} running, $${firstBudget.toFixed(2)} reserved)`,
     );
@@ -3967,7 +3972,7 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
       context,
       batch.files,
       threadsByBatch[i],
-      { index: i + 1, total: batches.length },
+      { index: i + 1, total: batches.length, ...(skipK9 ? { skipK9 } : {}) },
       firstBudget,
     );
     // The reservation gives way to what the call really cost.
@@ -4092,7 +4097,7 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
       break;
     }
     inFlight++;
-    const task: Promise<void> = runBatch(i, batch, granted.usd, granted.runLimited)
+    const task: Promise<void> = runBatch(i, batch, granted.usd, granted.runLimited, granted.skipK9)
       .then(
         (outcome) => void (outcomes[i] = outcome),
         (error) => void (fatal ??= { error }),
@@ -6142,7 +6147,7 @@ async function reviewBatch(
   ctx: ReviewContext,
   files: ReviewFile[],
   threads: Thread[],
-  part: { index: number; total: number; retry?: boolean },
+  part: { index: number; total: number; retry?: boolean; skipK9?: boolean },
   budgetUsd: number,
   /** K9 results kept from a rate-limited first attempt: its units are not run again. */
   carried?: K9Settled,
@@ -6164,8 +6169,10 @@ async function reviewBatch(
 
     const label = `batch ${part.index}/${part.total}${part.retry ? " retry" : ""}`;
     // Detective's K9 units start before the review call so that all of them run side by side. A
-    // retry covers only the files the first pass left unread, which is the review call's job.
-    const units = part.retry ? [] : k9UnitsForBatch(files, ctx.k9Units ?? []).filter((unit) => !carried?.settled.has(unit.id));
+    // retry covers only the files the first pass left unread, which is the review call's job. A batch
+    // launched with room for the review call alone (`skipK9`) runs no unit either.
+    const units =
+      part.retry || part.skipK9 ? [] : k9UnitsForBatch(files, ctx.k9Units ?? []).filter((unit) => !carried?.settled.has(unit.id));
     const carriedFiles = new Set(ctx.carried ?? []);
     const k9Diff = units.length > 0 ? annotateDiff(files) : "";
     const k9Calls = units.map((unit) =>

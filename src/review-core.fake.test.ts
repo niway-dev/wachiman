@@ -69,9 +69,10 @@ function branchInput(over: Partial<ReviewInput> = {}): ReviewInput {
 /** CoreDeps behind a proxy: reading any name that is not one of them (`gh`, `config`, `repoDir`) throws. */
 function coreDeps(provider: FakeProvider) {
   const warnings: string[] = [];
+  const logs: string[] = [];
   const target: CoreDeps = {
     provider,
-    log: () => {},
+    log: (l: string) => void logs.push(l),
     warn: (l: string) => void warnings.push(l),
     lineCounter: undefined,
     sleep: () => {},
@@ -88,7 +89,7 @@ function coreDeps(provider: FakeProvider) {
     },
     has: (t, prop) => prop in t,
   });
-  return { deps, warnings };
+  return { deps, warnings, logs };
 }
 
 const options = (over: Partial<ReviewOptions> = {}): ReviewOptions => ({
@@ -659,6 +660,31 @@ describe("review modes", () => {
       expect(provider.requests.map((r) => r.maxBudgetUsd)).toEqual([0.75, 0.75, 0.75, 0.75, 0.75]);
       expect(result.provider.k9Units).toEqual(["between", "outside", "twice"]);
     });
+  });
+
+  test("a batch whose room funds the review call but not its K9 units runs the review call alone", async () => {
+    const provider = byKind(reviewsItsFiles, () => ({ costUsd: 0.1, structuredOutput: out({}) }), 8);
+    // The first batch reserves the whole 1.00 for its four calls and spends 0.50 of it. The 0.50 that
+    // is left is above the start floor (0.192) and below four of them (0.768).
+    const { deps, logs } = coreDeps(provider);
+    const result = await reviewChange(
+      inputOf(["src/a.ts", "src/b.ts"], {}, 600),
+      options({ mode: "detective", totalBudgetUsd: 1, batchBudgetUsd: 0.75, batchLines: 1000 }),
+      deps,
+    );
+    expect(result.batches).toHaveLength(2);
+    expect(provider.requests).toHaveLength(5);
+    expect(provider.requests.filter(isK9)).toHaveLength(3);
+    const second = provider.requests.filter((r) => !isK9(r))[1];
+    expect(second.prompt).toContain("src/");
+    // Every file got its review, and the batch that skipped its units is not a partial review.
+    expect(result.batches.map((b) => b.status)).toEqual(["reviewed", "reviewed"]);
+    expect(result.coverage.partial).toBe(false);
+    expect(logs).toContain("batch 2/2: room for the review call only; its K9 units are skipped.");
+    expect(logs.filter((l) => l.includes("K9 units are skipped"))).toHaveLength(1);
+    // The skipped units were never run, so none was paid for and lost.
+    expect(result.provider.k9Dropped).toBeUndefined();
+    expect(result.execution.calls).toBe(5);
   });
 
   describe("a failing review call keeps the K9 findings", () => {

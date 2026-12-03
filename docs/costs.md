@@ -70,6 +70,8 @@ is dropped.
   them for the patrol pass they missed.
 - A K9 unit that fails or is cut at its cap is dropped. Its cost still counts, and the footer says
   how many K9 calls were dropped.
+- Near a review's budget, a batch whose room cannot fund its K9 units at the start floor but can fund
+  the review call runs the review call alone, so its files are still reviewed.
 - K9 calls count against all three budgets: `batch_budget_usd` caps each call, `budget_usd` caps one
   review and `auto_budget_usd` caps all automatic reviews on a pull request. K9 units do not run on
   replies to review threads.
