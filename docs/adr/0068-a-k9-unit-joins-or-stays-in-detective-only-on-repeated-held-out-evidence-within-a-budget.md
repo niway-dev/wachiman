@@ -1,10 +1,12 @@
 # ADR 0068: A K9 unit joins or stays in detective only on repeated held-out evidence, within a budget
 
-- **Status:** proposed on 2026-12-03. Not yet applied: no unit has been admitted or removed under
-  it, and the budget and threshold below are not set yet. Refines
+- **Status:** accepted on 2026-12-03, with the owner's numbers: a $1.20 budget (rule 1) and a $10
+  threshold (rule 5). No unit has been admitted or removed under it yet. Refines
   [ADR 0067](0067-review-depth-is-one-mode-setting-and-patrol-stays-the-default.md), whose
   consequences say a new K9 unit needs "a measurement in the research note" without saying which.
 - **Date:** 2026-12-03
+- **Amended 2026-12-03:** the owner set the budget at $1.20 and the threshold at $10, to be revisited
+  as measurements come in.
 
 ## Context
 
@@ -41,10 +43,11 @@ includes those corrections.
 
 ## Decision
 
-1. **Detective has a budget, not a unit count.** The owner sets the most detective may add to a
-   review on top of patrol, in dollars at the default model. Units fit inside it; when it is full, a
-   new unit enters only by replacing a weaker one. With about $0.20 a unit, a $2 budget holds about
-   ten.
+1. **Detective has a budget, not a unit count.** Detective may add at most **$1.20** to a review on
+   top of patrol, at the default model (Sonnet 5.5, effort high), measured as the mean over the
+   admission runs. Units fit inside it; when it is full, a new unit enters only by replacing a weaker
+   one. With about $0.20 a unit, $1.20 holds about six; today's three units use about $0.60. Room in
+   the budget is a ceiling, not a target.
 2. **A unit enters only on held-out cases.** The unit's prompt is frozen before the test. The test
    cases are real escaped bugs that were not used to design it. A ledger records which cases each
    unit's authors saw; a case used to design or tune a unit leaves that unit's test set.
@@ -55,9 +58,11 @@ includes those corrections.
 4. **The evidence is repeated.** At least three runs per arm per case, and catches on at least two
    different cases. One catch on one case never admits a unit, and one run with no catch never
    removes one.
-5. **Cost per extra catch stays under a threshold the owner sets.** It is computed from the repeated
-   runs. Until production data exists, it is labelled a benchmark figure: benchmark cases all contain
-   a bug, production reviews mostly do not.
+5. **Cost per extra catch stays at or under $10.** It is the candidate's extra spend over the
+   repeated runs divided by the extra defects it catches (illustration: $20 extra spend and 2 extra
+   catches is $10, admitted; $20 and 1 catch is $20, refused, even with room in the budget). It is
+   computed from the repeated runs. Until production data exists, it is labelled a benchmark figure:
+   benchmark cases all contain a bug, production reviews mostly do not.
 6. **Noise and severity count.** A candidate's findings that match no known defect are counted and
    reported with its catches; a unit that adds many such findings needs a larger gain. A decision
    that turns on a borderline verdict gets a second, human judgment.
@@ -97,15 +102,15 @@ includes those corrections.
 
 ## Non-goals
 
-- Choosing the budget and the cost threshold: they are the owner's, to be set before the first
-  admission.
 - Designing a new unit, including one for the "option nobody sets" shape.
 - Changing patrol, or which mode is the default (ADR 0067).
 - Per-unit configuration for consumers (ADR 0067 non-goal).
 
 ## Reopen when
 
-- Production data on reviewed pull requests (verdicts on detective's findings) is available, so cost
+- The budget or the threshold proves too tight (no candidate could ever pass) or too loose (units
+  pass that the owner would not pay for); the owner chose both to see how they behave; or
+- production data on reviewed pull requests (verdicts on detective's findings) is available, so cost
   per extra catch can be computed on real reviews instead of benchmark cases; or
 - a cheaper way to add a question (one call asking several shapes, or a router that runs a unit only
   on diffs that match its shape) makes the per-unit cost small enough that the budget stops being
