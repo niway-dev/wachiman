@@ -1,6 +1,7 @@
 /** The usage log store: what the entry points call to record a run (spec, "How a run is recorded" and "When a write fails"). Every function here catches and never throws; nothing it prints goes to standard output. */
 import type { Database } from "bun:sqlite";
 import { join } from "node:path";
+import type { GitRunner } from "../evidence.ts";
 import { wachimanHome } from "../accounts/config.ts";
 import { parseKeepDays } from "../history/store.ts";
 import { applyLine, isBusy, markStale, openDatabase, openOrReplaceDamaged, pruneOld, setBusyTimeout, spendBudget } from "./database.ts";
@@ -21,6 +22,10 @@ export interface StoreOptions {
   busyTimeoutMs?: number;
   /** What this process keeps across stores; a test passes its own. */
   state?: ProcessState;
+  /** Runs the git calls that identify the project; the caller may have started them already. */
+  git?: GitRunner;
+  /** Runs the spill import, stale runs and pruning on the next turn of the event loop instead of before returning. */
+  deferTidy?: boolean;
 }
 
 const processState = newProcessState();
@@ -89,8 +94,13 @@ export function openUsageStore(env: Record<string, string | undefined>, options:
       giveUpOnLock(error);
     }
   }
-  if (db && home !== undefined) {
+  // Spill import, stale runs and pruning do not touch this run's rows, so a caller may run them later, while the review waits.
+  let tidyPending = db !== undefined && home !== undefined;
+  const tidy = () => {
+    if (!tidyPending || !db || home === undefined) return;
+    tidyPending = false;
     const opened = db;
+    const deadline = Date.now() + busyTimeoutMs;
     try {
       const steps = [
         () => importSpill(opened, home, state, { now: now(), isAlive, deadline }),
@@ -112,11 +122,13 @@ export function openUsageStore(env: Record<string, string | undefined>, options:
       openError = error;
       giveUpOnLock(error);
       if (isBusy(error)) {
-        db.close();
+        opened.close();
         db = undefined;
-      } else setBusyTimeout(db, busyTimeoutMs);
+      } else setBusyTimeout(opened, busyTimeoutMs);
     }
-  }
+  };
+  if (options.deferTidy) setTimeout(tidy, 0).unref();
+  else tidy();
 
   function persist(spill: SpillLine) {
     let reason: unknown = openError ?? (state.spillOnly ? "the database stayed locked" : undefined);
@@ -158,7 +170,7 @@ export function openUsageStore(env: Record<string, string | undefined>, options:
     const folder = `${start.repoDir}\0${start.configDir}`;
     let identity = identities.get(folder);
     if (!identity) {
-      identity = projectIdentity(start.repoDir, start.configDir);
+      identity = projectIdentity(start.repoDir, start.configDir, options.git);
       identities.set(folder, identity);
     }
     const key = `${identity.repoKey}\0${identity.root}`;
@@ -346,6 +358,7 @@ export function openUsageStore(env: Record<string, string | undefined>, options:
     },
 
     close() {
+      tidy();
       const open = db;
       db = undefined;
       try {

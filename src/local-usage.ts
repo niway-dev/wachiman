@@ -2,6 +2,7 @@
 import type { LocalRefs } from "./connectors/local-git";
 import type { CallRecorder, ReviewInput, ReviewResult } from "./engine";
 import type { ProviderAdapter } from "./providers/types";
+import { GIT_BASE_ARGS, gitEnv, spawnGit, type GitResult, type GitRunner } from "./evidence.ts";
 import type { RunEnd, RunStart, UsageStore } from "./usage/types.ts";
 
 export interface UsageContext {
@@ -11,7 +12,32 @@ export interface UsageContext {
 
 // Spec, "How a run is recorded", step 1.
 const STORE = "./usage/store.ts";
-type StoreModule = { openUsageStore(env: Record<string, string | undefined>, options?: { warn?: (text: string) => void }): UsageStore };
+type StoreModule = {
+  openUsageStore(env: Record<string, string | undefined>, options?: { warn?: (text: string) => void; git?: GitRunner; deferTidy?: boolean }): UsageStore;
+};
+
+// The git calls that identify the project, started without waiting so they run beside the rest of the start-up.
+const IDENTITY_CALLS = [["rev-parse", "--git-common-dir", "--show-toplevel"], ["remote", "get-url", "origin"]];
+const IDENTITY_CAP_MS = 2000;
+
+async function runGitAsync(args: string[], cwd: string): Promise<GitResult> {
+  try {
+    const child = Bun.spawn(["git", ...GIT_BASE_ARGS, ...args], { cwd, env: gitEnv(), stdin: "ignore", stdout: "pipe", stderr: "pipe", timeout: IDENTITY_CAP_MS });
+    const [stdout, stderr, status] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
+    return child.signalCode ? { status: null, stdout, stderr, error: `stopped by ${child.signalCode}` } : { status, stdout, stderr };
+  } catch (error) {
+    return { status: null, stdout: "", error: error instanceof Error ? error.message : String(error) };
+  }
+}
+
+/** A git runner that answers the identity calls for `repoDir` from results started earlier, and runs anything else. */
+function prefetchedGit(repoDir: string): Promise<GitRunner> {
+  const started = IDENTITY_CALLS.map((args) => runGitAsync(args, repoDir));
+  return Promise.all(started).then((results) => (args, opts) => {
+    const at = opts.cwd === repoDir ? IDENTITY_CALLS.findIndex((call) => call.join(" ") === args.join(" ")) : -1;
+    return at >= 0 && results[at]!.status !== null ? results[at]! : spawnGit(args, opts);
+  });
+}
 
 const TERMINAL_REASONS = ["success", "budget", "turns", "timeout", "error", "no result"];
 const knownReason = (reason: string) => (TERMINAL_REASONS.includes(reason) ? reason : "error");
@@ -30,10 +56,13 @@ export async function openUsageRun(
   env: Record<string, string | undefined>,
   warn: (line: string) => void,
   load: () => Promise<StoreModule> = () => import(STORE),
+  repoDir?: string,
 ): Promise<UsageRun> {
   let store: UsageStore;
   try {
-    store = (await load()).openUsageStore(env, { warn });
+    const git = repoDir === undefined ? undefined : prefetchedGit(repoDir);
+    const loaded = await load();
+    store = loaded.openUsageStore(env, { warn, git: await git, deferTidy: true });
   } catch (error) {
     warn(
       `wachiman: the usage log could not be loaded (${error instanceof Error ? error.message : String(error)}). The review is not affected.`,

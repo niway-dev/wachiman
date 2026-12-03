@@ -637,7 +637,8 @@ export async function runLocal(
     },
   });
 
-  const usage = await openUsageRun(env, io.stderr);
+  // Started here, after the checks that can throw, so the finally below always closes it; awaited where the run begins.
+  const usageOpening = openUsageRun(env, io.stderr, undefined, repoDir);
   let release: (() => void) | undefined;
   // The sibling snapshots of a distributed-repo run; removed with the head snapshot, on every way out.
   let releaseSiblings: (() => void) | undefined;
@@ -746,6 +747,7 @@ export async function runLocal(
     );
     const warning = sizeWarning(estimateFor(kept, config, input.pathRules), config.budgetUsd, config.model, room);
     if (warning) io.stderr(warning);
+    const usage = await usageOpening;
     const recorder = usage.begin(
       runStartOf({
         command: context?.command ?? "local",
@@ -867,7 +869,7 @@ export async function runLocal(
     process.off("SIGINT", onSigint);
     releaseSiblings?.();
     release?.();
-    usage.close();
+    (await usageOpening).close();
     if (report !== undefined) await reportRun(report, { env, home: () => wachimanHome(env), version: io.engineVersion });
   }
 }

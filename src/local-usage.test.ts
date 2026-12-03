@@ -141,6 +141,18 @@ describe("openUsageRun", () => {
     db.close();
   });
 
+  test("with the review's folder, the project is identified from git calls started at the open", async () => {
+    const home = temp("wachiman-usage-home-");
+    const repoDir = gitRepo();
+    execFileSync("git", ["-C", repoDir, "remote", "add", "origin", "https://github.com/o/shop.git"]);
+    const usage = await openUsageRun({ WACHIMAN_HOME: home }, () => {}, undefined, repoDir);
+    usage.begin({ ...start(), repoDir, configDir: repoDir });
+    usage.close();
+    const db = new Database(join(home, "usage.sqlite"), { readonly: true });
+    expect(db.query("SELECT name FROM projects").all()).toEqual([{ name: "shop" }]);
+    db.close();
+  });
+
   test("a run that was begun and never ended is closed as failed", async () => {
     const home = temp("wachiman-usage-home-");
     const usage = await openUsageRun({ WACHIMAN_HOME: home }, () => {});

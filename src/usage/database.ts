@@ -86,6 +86,7 @@ function prepare(db: Database, deadline: number): void {
     try {
       spendBudget(db, deadline);
       db.run("pragma journal_mode = wal");
+      db.run("pragma synchronous = normal");
       db.run("pragma foreign_keys = on");
       migrate(db);
       return;
