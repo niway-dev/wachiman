@@ -5,6 +5,23 @@
 > (`FSL-1.1-ALv2`). The `LICENSE` file in each release tag says which applies. See the README and
 > [ADR 0013](docs/adr/0013-license-fsl-1-1-alv2.md).
 
+## [1.23.0](https://github.com/niway-dev/wachiman/compare/v1.22.2...v1.23.0) (2026-12-03)
+
+
+### Features
+
+* check a changed lockfile for undeclared packages and install-script allowances, with no model call ([#333](https://github.com/niway-dev/wachiman/issues/333)) ([96c7655](https://github.com/niway-dev/wachiman/commit/96c765554f371a5da10d86d930ed2d75d7e33de6))
+* flag a new group member that skips a convention its siblings share ([#332](https://github.com/niway-dev/wachiman/issues/332)) ([65de780](https://github.com/niway-dev/wachiman/commit/65de780fc95f890d7e22db1c22546ed7c78f8334))
+* **review:** add review modes, patrol by default and detective on request ([#355](https://github.com/niway-dev/wachiman/issues/355)) ([8824a37](https://github.com/niway-dev/wachiman/commit/8824a379c0da26903f2571511194c6e136262c53))
+* **review:** opt-in rule for a test whose expected value changed with the source it covers ([#331](https://github.com/niway-dev/wachiman/issues/331)) ([ce82afd](https://github.com/niway-dev/wachiman/commit/ce82afd780e3856c8b251152a65e8ad9a0a401d0))
+* tell a repository when it runs without a .wachiman.yml ([#350](https://github.com/niway-dev/wachiman/issues/350)) ([291ecaa](https://github.com/niway-dev/wachiman/commit/291ecaa29d909bdc90ec3d5f8969073a38db4bff))
+
+
+### Bug Fixes
+
+* **review:** address review of the rewritten-assertion rule ([#349](https://github.com/niway-dev/wachiman/issues/349)) ([54b19c7](https://github.com/niway-dev/wachiman/commit/54b19c767fb69ae01ee9920df510dd0c2d079fb8))
+* **workflows:** a skipped branch no longer waits out the push debounce ([#341](https://github.com/niway-dev/wachiman/issues/341)) ([5c3065a](https://github.com/niway-dev/wachiman/commit/5c3065a74a1835ff8cdacb832a74717682c594a5))
+
 ## [1.22.2](https://github.com/niway-dev/wachiman/compare/v1.22.1...v1.22.2) (2026-11-29)
 
 
