@@ -7,7 +7,7 @@ import { join } from "node:path";
 import type { LocalRefs } from "./connectors/local-git";
 import type { ReviewInput, ReviewResult } from "./engine";
 import { runProvider } from "./engine";
-import { openUsageRun, runEndOf, runStartOf } from "./local-usage";
+import { openUsageRun, prefetchedGit, runEndOf, runStartOf } from "./local-usage";
 import type { UsageStore } from "./usage/types.ts";
 
 const temps: string[] = [];
@@ -146,11 +146,32 @@ describe("openUsageRun", () => {
     const repoDir = gitRepo();
     execFileSync("git", ["-C", repoDir, "remote", "add", "origin", "https://github.com/o/shop.git"]);
     const usage = await openUsageRun({ WACHIMAN_HOME: home }, () => {}, undefined, repoDir);
+    // Removed after the open: only the result started at the open still names the project "shop".
+    execFileSync("git", ["-C", repoDir, "remote", "remove", "origin"]);
     usage.begin({ ...start(), repoDir, configDir: repoDir });
     usage.close();
     const db = new Database(join(home, "usage.sqlite"), { readonly: true });
     expect(db.query("SELECT name FROM projects").all()).toEqual([{ name: "shop" }]);
     db.close();
+  });
+
+  test("the prefetched runner answers only its own calls in its own folder, and runs the rest", async () => {
+    const repoDir = gitRepo();
+    const other = gitRepo();
+    execFileSync("git", ["-C", repoDir, "remote", "add", "origin", "https://github.com/o/shop.git"]);
+    execFileSync("git", ["-C", other, "remote", "add", "origin", "https://github.com/o/other.git"]);
+    const git = await prefetchedGit(repoDir);
+    execFileSync("git", ["-C", repoDir, "remote", "set-url", "origin", "https://github.com/o/moved.git"]);
+    const url = (cwd: string) => git(["remote", "get-url", "origin"], { cwd, timeoutMs: 2000 }).stdout.trim();
+    expect(url(repoDir)).toBe("https://github.com/o/shop.git");
+    expect(url(other)).toBe("https://github.com/o/other.git");
+    expect(git(["rev-parse", "--is-inside-work-tree"], { cwd: repoDir, timeoutMs: 2000 }).stdout.trim()).toBe("true");
+  });
+
+  test("a prefetch that could not run falls back to running git then", async () => {
+    const missing = join(temp("wachiman-usage-gone-"), "nowhere");
+    const git = await prefetchedGit(missing);
+    expect(git(["remote", "get-url", "origin"], { cwd: missing, timeoutMs: 2000 }).status).not.toBe(0);
   });
 
   test("a run that was begun and never ended is closed as failed", async () => {

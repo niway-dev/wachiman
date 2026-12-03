@@ -143,6 +143,20 @@ describe("isBadRow", () => {
   });
 });
 
+describe("openDatabase durability", () => {
+  test("a WAL database commits with synchronous NORMAL", () => {
+    const dir = mkdtempSync(join(tmpdir(), "usage-sync-"));
+    const db = openDatabase(join(dir, "usage.sqlite"), { busyTimeoutMs: 100 });
+    try {
+      expect(db.query("pragma journal_mode").get()).toEqual({ journal_mode: "wal" });
+      expect(db.query("pragma synchronous").get()).toEqual({ synchronous: 1 });
+    } finally {
+      db.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
 describe("markStale (AC4 second half, AC16)", () => {
   const deadPid = 2 ** 22 + 12345;
   const seed = (db: Database, over: Parameters<typeof run>[0], callId = "c-1") =>

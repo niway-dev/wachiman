@@ -235,13 +235,26 @@ state get the same. `wachiman ask` therefore records `on-demand`, as its cost li
 ## How a run is recorded
 
 1. The entry point opens the store, loading its module by dynamic import from a path held in a constant, so the root type check (which cannot type the `.sql` imports) does not follow it; the types the entry points use are in `src/usage/types.ts`, and `test/dependencies.test.ts` checks the loader's source for the path. Opening it: create the file with mode 0600 if missing, set `busy_timeout = 2000`
-   first (so a second process waits instead of failing), then `journal_mode = WAL` and
-   `foreign_keys = ON`, run pending migrations, import spill files, and prune.
+   first (so a second process waits instead of failing), then `journal_mode = WAL`, `synchronous = NORMAL`
+   when WAL was granted, and `foreign_keys = ON`, run pending migrations, import spill files, and prune.
+   With NORMAL on WAL a commit does not wait for an fsync: it survives a process crash or kill, and only
+   power loss or an operating-system crash can drop the last commits, never corrupting the file. On the
+   rollback journal NORMAL could corrupt the file on power loss, so there the default FULL stays.
    If the file system refuses WAL (some network home folders do), the store keeps SQLite's default
    journal and goes on: writes are then slower under two processes, and one that still fails takes the
    spill path. SQLite ignores `ON DELETE CASCADE` unless `foreign_keys` is turned on for each connection, so without
    it a deleted run would leave its calls, files and finding counts behind.
    Two processes that open a new database together can each be told it is busy at once, without waiting, before it is in WAL mode, and the second one's migration can fail because the first has already made the tables. So the open retries a busy answer until the busy timeout has passed, and runs the migrations again after any other failure, three attempts in all; the second run finds nothing left to do. The busy timeout is one deadline for the whole open (WAL, migrations, spill import, stale marks and prune together), so a lock that does not clear costs a review at most 2 seconds before the recorder spills. Each step, and each line of an imported spill file, gets what is left of that deadline as its busy timeout; once the deadline has passed the open stops before the next file, line or step, leaves what it did not reach (a file it was importing stays under its claim name with its write time set old enough for the next open to take it at once, and is never renamed back, because the writer may have created a new file under the old name; the stale marks and the prune wait) for the next open, and returns a connection that is set back to the full busy timeout.
+
+   Off the start-up path: a ~100 ms review measured 26 ms slower with the log, so the open is kept off
+   the review's critical path. `runLocal` starts it after the checks that can throw (so its `finally`
+   always closes it) and awaits it only where the run begins. The two git calls that identify the
+   project start at the open, in parallel and without waiting, and the store answers them from those
+   results. With `deferTidy` the spill import, stale marks and prune run on the next turn of the event
+   loop, while the review waits for its provider, or at close if they have not run; they keep the
+   open's one deadline, so what it no longer covers waits for the next open. Each is safe after the run
+   has begun: the stale marks skip a run whose process is alive, the prune removes only runs older than
+   the retention, and the spill import's upsert only moves a row forward.
 2. It resolves the machine row (created once) and the project row (by repository key and root), each
    with `INSERT ... ON CONFLICT DO NOTHING` followed by a `SELECT`, so two processes opening a new
    database together end with one row of each and both use it. Then it

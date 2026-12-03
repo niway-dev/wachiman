@@ -22,9 +22,8 @@ export interface StoreOptions {
   busyTimeoutMs?: number;
   /** What this process keeps across stores; a test passes its own. */
   state?: ProcessState;
-  /** Runs the git calls that identify the project; the caller may have started them already. */
   git?: GitRunner;
-  /** Runs the spill import, stale runs and pruning on the next turn of the event loop instead of before returning. */
+  /** Spec, "How a run is recorded", step 1, "Off the start-up path". */
   deferTidy?: boolean;
 }
 
@@ -94,13 +93,12 @@ export function openUsageStore(env: Record<string, string | undefined>, options:
       giveUpOnLock(error);
     }
   }
-  // Spill import, stale runs and pruning do not touch this run's rows, so a caller may run them later, while the review waits.
+  // Spec, "How a run is recorded", step 1, "Off the start-up path".
   let tidyPending = db !== undefined && home !== undefined;
   const tidy = () => {
     if (!tidyPending || !db || home === undefined) return;
     tidyPending = false;
     const opened = db;
-    const deadline = Date.now() + busyTimeoutMs;
     try {
       const steps = [
         () => importSpill(opened, home, state, { now: now(), isAlive, deadline }),
@@ -127,8 +125,10 @@ export function openUsageStore(env: Record<string, string | undefined>, options:
       } else setBusyTimeout(opened, busyTimeoutMs);
     }
   };
-  if (options.deferTidy) setTimeout(tidy, 0).unref();
-  else tidy();
+  if (options.deferTidy) {
+    if (db) setBusyTimeout(db, busyTimeoutMs);
+    setTimeout(tidy, 0).unref();
+  } else tidy();
 
   function persist(spill: SpillLine) {
     let reason: unknown = openError ?? (state.spillOnly ? "the database stayed locked" : undefined);

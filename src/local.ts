@@ -637,7 +637,7 @@ export async function runLocal(
     },
   });
 
-  // Started here, after the checks that can throw, so the finally below always closes it; awaited where the run begins.
+  // Spec, "How a run is recorded", step 1, "Off the start-up path".
   const usageOpening = openUsageRun(env, io.stderr, undefined, repoDir);
   let release: (() => void) | undefined;
   // The sibling snapshots of a distributed-repo run; removed with the head snapshot, on every way out.

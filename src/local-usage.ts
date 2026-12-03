@@ -16,7 +16,7 @@ type StoreModule = {
   openUsageStore(env: Record<string, string | undefined>, options?: { warn?: (text: string) => void; git?: GitRunner; deferTidy?: boolean }): UsageStore;
 };
 
-// The git calls that identify the project, started without waiting so they run beside the rest of the start-up.
+// Spec, "How a run is recorded", step 1, "Off the start-up path".
 const IDENTITY_CALLS = [["rev-parse", "--git-common-dir", "--show-toplevel"], ["remote", "get-url", "origin"]];
 const IDENTITY_CAP_MS = 2000;
 
@@ -30,8 +30,7 @@ async function runGitAsync(args: string[], cwd: string): Promise<GitResult> {
   }
 }
 
-/** A git runner that answers the identity calls for `repoDir` from results started earlier, and runs anything else. */
-function prefetchedGit(repoDir: string): Promise<GitRunner> {
+export function prefetchedGit(repoDir: string): Promise<GitRunner> {
   const started = IDENTITY_CALLS.map((args) => runGitAsync(args, repoDir));
   return Promise.all(started).then((results) => (args, opts) => {
     const at = opts.cwd === repoDir ? IDENTITY_CALLS.findIndex((call) => call.join(" ") === args.join(" ")) : -1;
