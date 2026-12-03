@@ -54,7 +54,7 @@ jobs:
       - name: Install both sides
         run: |
           for side in base head; do
-            (cd "$side" && if [ -f bun.lock ] || [ -f bun.lockb ]; then bun install --frozen-lockfile; else bun install; fi)
+            (cd "$side" && "$GITHUB_WORKSPACE/head/scripts/ci-install.sh")
           done
           cp head/scripts/cli-bench.ts base/scripts/cli-bench.ts
           cp head/test/support/temp-repo.ts base/test/support/temp-repo.ts
@@ -164,7 +164,7 @@ jobs:
       - name: Install both sides
         run: |
           for side in base head; do
-            (cd "$side" && if [ -f bun.lock ] || [ -f bun.lockb ]; then bun install --frozen-lockfile; else bun install; fi)
+            (cd "$side" && "$GITHUB_WORKSPACE/head/scripts/ci-install.sh")
           done
           # The same harness measures both sides, as in the compare job.
           cp head/scripts/cli-bench.ts base/scripts/cli-bench.ts

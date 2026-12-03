@@ -28,8 +28,7 @@ jobs:
         with:
           bun-version: 1.4.5
       - name: Install dependencies
-        run: |
-          if [ -f bun.lock ] || [ -f bun.lockb ]; then bun install --frozen-lockfile; else bun install; fi
+        run: scripts/ci-install.sh
       # The differential test (src/evidence-search.test.ts) compares ripgrep with `git grep`, so it
       # needs the pinned ripgrep; it skips itself when there is none.
       - name: Install ripgrep
@@ -102,8 +101,7 @@ jobs:
         with:
           bun-version: 1.4.5
       - name: Install dependencies
-        run: |
-          if [ -f bun.lock ] || [ -f bun.lockb ]; then bun install --frozen-lockfile; else bun install; fi
+        run: scripts/ci-install.sh
       - name: Typecheck, and compare with the baseline
         run: bun run check
   # The built usage store and its type check: ADR 0002, amendment 2026-12-02.
@@ -118,8 +116,7 @@ jobs:
         with:
           bun-version: 1.4.5
       - name: Install dependencies
-        run: |
-          if [ -f bun.lock ] || [ -f bun.lockb ]; then bun install --frozen-lockfile; else bun install; fi
+        run: scripts/ci-install.sh
       - name: Rebuild the usage store, and fail if the committed file differs
         run: |
           bun run build:usage
@@ -173,6 +170,6 @@ jobs:
         run: npm install --global bun@1.4.5
       # The default check copies chalk and Clack from this checkout's node_modules.
       - name: Install the terminal-screen packages
-        run: bun install --ignore-scripts
+        run: scripts/ci-install.sh --ignore-scripts
       - name: With Bun
         run: scripts/verify-package.sh
