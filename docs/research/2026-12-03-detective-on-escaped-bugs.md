@@ -67,3 +67,6 @@ samples is small.
   as much at reporting as at searching.
 - **Findings that match no golden.** 13 for patrol, 11 for detective. They were counted, not
   judged: some may be real bugs.
+
+The rule for adding or removing K9 units that came out of this measurement is
+[ADR 0068](../adr/0068-a-k9-unit-joins-or-stays-in-detective-only-on-repeated-held-out-evidence-within-a-budget.md) (proposed).

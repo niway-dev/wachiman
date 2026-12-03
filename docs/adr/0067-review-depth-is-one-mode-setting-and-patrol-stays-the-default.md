@@ -64,7 +64,8 @@ not. Making the deeper review the default would raise every consumer's bill with
   request.
 - A new defect shape joins detective by changing the K9 list, which changes detective's cost and
   findings for every repository that chose it. Each such change gets a changelog line and a
-  measurement in the research note.
+  measurement in the research note; what that measurement must show is in
+  [ADR 0068](0068-a-k9-unit-joins-or-stays-in-detective-only-on-repeated-held-out-evidence-within-a-budget.md) (proposed).
 - `WACHIMAN_LENSES` stays an undocumented experiment variable.
 
 ## Non-goals
