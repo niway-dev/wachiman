@@ -157,6 +157,9 @@ download is 23 MB (macOS arm64) to 42 MB (Windows x64) compressed and 60 to 115 
 **Status:** proposed; takes effect with the release that ships stage 1 of the usage log ([design](../specs/2026-12-02-local-usage-log-design.md)). Two parts of decision 1 change elsewhere: the pinned
 Bun moves to 1.4.5 ([ADR 0061 amendment](0061-bun-is-the-development-toolchain-with-a-ratchet-for-what-already-exists.md)),
 and the package gains one build step, for the usage store module only
-([ADR 0002 amendment](0002-typescript-on-bun-zero-dependencies.md)). The floor (`engines.bun >= 1.3`,
-and a Bun found on `PATH`) stays only if the store's guard test passes on 1.3.4 too. Unit 1 ran
-`test/usage-build.test.ts` on 1.3.4 and on 1.4.5: it passes on both, so the floor stays at 1.3. The rest of this ADR is unchanged.
+([ADR 0002 amendment](0002-typescript-on-bun-zero-dependencies.md)). The floor
+(`engines.bun`, and a Bun found on `PATH`) rises from 1.3 to 1.4.5, equal to the pinned Bun. On a Mac with
+Bun 1.3.14, three SQLite write-lock tests and the notice lock test failed: a second process wrote while the
+first held the lock, where 1.4 returns busy. The cause inside Bun 1.3 was not confirmed.
+`test/launcher.test.ts` ties `MIN_BUN`, `engines.bun`, `dependencies.bun` and the install line together.
+The rest of this ADR is unchanged.
