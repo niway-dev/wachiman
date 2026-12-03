@@ -59,8 +59,8 @@ report and is merged only after its author has accepted the agreement.
   schema as `test/fixtures/usage/schema-<last migration>.sqlite` and never rewrites an older one.
   `src/usage/upgrade.test.ts` opens every frozen database with your build, so the earlier fixtures check
   that your migration keeps every row and every stored value, and it fails while the newest migration has no
-  fixture. A migration that rewrites stored values on purpose, such as a backfill, writes the new values
-  into that test as an explicit expectation.
+  fixture. A migration that rewrites stored values on purpose, such as a backfill, fails it: change the test
+  to expect the new values for that column in the same pull request.
 - Say whether an AI tool wrote part of the change, and confirm you ran it.
 - Do not add a dependency without an issue first. The review engine has none on purpose (ADR 0002);
   the only runtime dependencies are `chalk`, `@clack/prompts` and `bun`, the first two for the

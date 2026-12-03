@@ -18,7 +18,7 @@ const files = readdirSync(fixtures)
 const scratch = mkdtempSync(join(tmpdir(), "wachiman-usage-upgrade-"));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 
-/** Every row of every table, by the columns the table had in the fixture; a migration may add columns but not change a stored value. */
+/** Every row of every table, by the columns the table had in the fixture; a migration may add columns. */
 type Snapshot = Record<string, { columns: string[]; rows: unknown[] }>;
 
 function snapshot(db: Database, shape?: Snapshot): Snapshot {
@@ -46,7 +46,7 @@ describe("a usage database from an earlier schema upgrades to this one", () => {
   });
 
   for (const name of files) {
-    test(`${name}: every row survives, the migrations match the lock, and the file is sound`, () => {
+    test(`${name}: every table has rows, every row survives, the migrations match the lock, and the file is sound`, () => {
       const copy = join(scratch, name);
       copyFileSync(join(fixtures, name), copy);
       const before = new Database(copy, { readonly: true });

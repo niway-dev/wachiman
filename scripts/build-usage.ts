@@ -44,7 +44,7 @@ try {
   rmSync(cache, { recursive: true, force: true });
 }
 
-/** Prints the diagnostics of the files `src/usage/tsconfig.json` checks (`src/usage/` and the fixture script) and returns the exit code; the root `bun check` ratchet owns the rest (ADR 0002, amendment 2026-12-02). */
+/** Prints the diagnostics of the files `src/usage/tsconfig.json` includes and returns the exit code; the root `bun check` ratchet owns the rest (ADR 0002, amendment 2026-12-02). */
 function report(output: string, exitCode: number): number {
   let ours = false;
   const kept: string[] = [];
