@@ -321,8 +321,10 @@ through its `WACHIMAN_PUSH_DEBOUNCE_SECONDS` variable.
 
 Every push run also passes the commit it checked out to the engine, which stops before any model call
 if the pull request has moved past it. An `opened` or `ready_for_review` run passes it only when a
-run of the same workflow exists for the newer head, so the move never leaves a head unreviewed. If
-that cannot be looked up, it reviews as before. The lookup needs the `actions: read` permission
+run of the same workflow exists for the newer head. Two gaps remain (a push right after the check, and
+a run not yet listed), so a head can still go unreviewed; see
+[ADR 0011](adr/0011-review-every-push-incrementally.md). If that cannot be looked up, it reviews as
+before. The lookup needs the `actions: read` permission
 (the copy template has it; the reusable workflow cannot ask for it, so a private repository gets a
 warning and the review goes ahead).
 

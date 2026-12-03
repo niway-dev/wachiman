@@ -153,7 +153,8 @@ jobs:
     permissions:
       contents: read
       pull-requests: write
-      actions: read # lists the runs of a newer head (the "Look for a run of a newer head" step)
+      # Why: docs/adr/0011-review-every-push-incrementally.md, amendment 2026-12-02.
+      actions: read
     steps:
       # The head, not the default merge commit, so the files match the diff's lines.
       - name: Checkout the pull request head

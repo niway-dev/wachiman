@@ -38,8 +38,9 @@ not. Making the deeper review the default would raise every consumer's bill with
    `WACHIMAN_MODE`, then `.wachiman.yml` at the base commit, then `patrol`. An unknown value falls
    back to `patrol` with a warning.
 5. The cost estimate counts every call the mode makes (K9 calls only for batches that will run
-   them: a batch runs K9 units only when it has at least one code file), so the budget gate applies unchanged. Budgets are the same in both modes.
-6. The comment footer names the mode.
+   them: a batch runs K9 units only when it has at least one code file), so the budget gate applies unchanged. A batch that runs K9 units makes 1 + the K9 units model calls, and the estimate carries that count only when some batch runs them, so a patrol estimate has none. Budgets are the same in both modes.
+6. The comment footer names the mode, and only when a K9 unit ran: a patrol review, or a detective
+   review in which no K9 unit ran, shows no mode note.
 7. Product names are police names (patrol, detective, K9 unit, judge; squad reserved). Research code
    names do not appear in the product.
 

@@ -124,6 +124,7 @@ describe("push debounce", () => {
   test("the copy template's wait step reads the head and gates the steps after it on superseded", () => {
     const copy = read("templates/caller-workflow.yml");
     const review = copy.slice(copy.indexOf("\n  review:"), copy.indexOf("\n  threads:"));
+    expect(review).toContain("actions: read");
     const steps = review.slice(review.indexOf("\n    steps:")).split("\n      - name: ");
     const wait = steps.findIndex((step) => step.startsWith("Wait for further pushes"));
     expect(steps[wait]).toContain("id: wait");

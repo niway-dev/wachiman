@@ -70,8 +70,8 @@ is dropped.
   them for the patrol pass they missed.
 - A K9 unit that fails or is cut at its cap is dropped. Its cost still counts, and the footer says
   how many K9 calls were dropped. After a rate limit, the one retry runs again only the units that
-  failed or gave no output: a unit cut at its cap keeps its result, because a rerun would meet the
-  same cap. The retry of a batch's unaccounted-for files runs no K9 units.
+  failed or gave no output: a unit cut at its cap is not rerun, because a rerun would meet the same
+  cap, and it stays dropped. The retry of a batch's unaccounted-for files runs no K9 units.
 - Near a review's budget, a batch whose room cannot fund its K9 units at the start floor but can fund
   the review call runs the review call alone, so its files are still reviewed.
 - K9 calls count against all three budgets: `batch_budget_usd` caps each call, `budget_usd` caps one

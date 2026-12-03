@@ -219,8 +219,8 @@ patrol pass they missed. K9 findings never mark a file as reviewed: only the rev
 K9 calls are settled before the review call's outcome is handled, so their cost counts whatever
 happens to it. The retry of a batch's unaccounted-for files runs no K9 units. After a rate limit,
 the one retry runs the review call again and only the K9 units that failed or gave no output; a
-unit that answered, even one cut at its cap, keeps its first result, because a rerun would meet the
-same cap again.
+unit cut at its cap is not rerun, because a rerun would meet the same cap again, and it stays
+dropped.
 
 **Time.** The K9 calls run in parallel with the review call, so wall-clock time grows little:
 73–177 s against 53–165 s per pull request in the measurement.
