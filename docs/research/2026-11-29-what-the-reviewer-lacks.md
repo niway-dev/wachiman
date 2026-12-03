@@ -54,6 +54,7 @@ update its state when it merges or closes. Effect is what was measured, not what
 | [Rewritten assertions](https://github.com/niway-dev/wachiman/pull/331), with [its review fixes](https://github.com/niway-dev/wachiman/pull/349) | Opt-in rule (`review.rewritten_assertions`): a test whose expected value changed with the source it covers is rated "fix" at least | Targets the wrong-assertion kind; not measured on the agent-orchestrator events |
 | [Sibling conventions](https://github.com/niway-dev/wachiman/pull/332) | Flags a new route, handler or use case that skips a convention all its siblings share | Targets the "new member" kind; not measured on the agent-orchestrator events |
 | [Lockfile check](https://github.com/niway-dev/wachiman/pull/333) | Opt-in check of a changed lockfile with no model call | Targets the dependency kind; no cost |
+| [Review modes](https://github.com/niway-dev/wachiman/pull/355), released in v1.23.0 | `mode: detective` and `/wachiman detective`: patrol plus three K9 units per batch; patrol stays the default, unchanged | **First measured gain.** agent-orchestrator, four fresh PRs: 5 of 8 important defects against 2 for patrol, $1.45 against $0.37 per PR. t3code, six escaped bugs the K9 units were not designed on (v1.23.0): 2 of 6 against 0 of 6, about $0.98 against $0.38 a review, no added time. One run each; on t3code the margin rests on one borderline finding. Closer to the goal, not there yet |
 | [Three-version comparison](https://github.com/niway-dev/wachiman-benchmarks/pull/54), [seven runs and the scoring kit](https://github.com/niway-dev/wachiman-benchmarks/pull/57), [lens and engine experiment runs](https://github.com/niway-dev/wachiman-benchmarks/pull/59) | Benchmark data and the kit used to score against CodeRabbit | Measurement, no engine change |
 
 **Open**
@@ -67,7 +68,8 @@ update its state when it merges or closes. Effect is what was measured, not what
 | [The two-calls question on Go](https://github.com/niway-dev/wachiman/pull/344) | Concurrency question on Go | One defect gained (a check-then-act race, 0/3 to 3/3); total inside the noise |
 | [Replay the verifier on a saved result](https://github.com/niway-dev/wachiman/pull/352) | Measures the verifier without paying for a new review | Measurement |
 | [Consumer evidence A/B on 9 events](https://github.com/niway-dev/wachiman-benchmarks/pull/58) | Benchmark data | No gain |
-| Review modes (build thread, pull request not yet open) | `mode: detective`: patrol plus three K9 units per batch | 5 of 8 important defects against 2 for patrol, at about 4× the cost (one run) |
+| [Detective against patrol on six escaped t3code bugs](https://github.com/niway-dev/wachiman-benchmarks/pull/62) | Benchmark report of v1.23.0, every finding listed | Detective 2 of 6, patrol 0 of 6 (see review modes above) |
+| [Priority order in patrol's prompt](https://github.com/niway-dev/wachiman/pull/356) | Research note: runtime first, docs and style last, no extra call | **No gain:** 8 of 24 against 7 of 24, three runs per arm, within spread; minor findings 30 against 20. Not shipped |
 
 **Closed without merging**
 
@@ -616,6 +618,28 @@ per arm on the four fresh pull requests: 8 of 24 important defects caught agains
 within spread; minor findings up from 20 to 30; cost and time not measurably different. Not worth
 shipping. Method, per-defect table and a two-judge read of the prompt's redundancy:
 [a priority order in patrol's prompt](2026-12-02-priority-order-in-patrol.md) (niway-dev/wachiman#356).
+
+### Release plan (owner, 2026-12-02)
+
+- **v1.23.0 (released 2026-12-03):** review modes only (`mode: detective`, `/wachiman detective`),
+  as in the [review modes spec](../specs/2026-12-02-review-modes-design.md). Patrol unchanged.
+- **The release after:** whatever the experiments prove, measured on the same events against
+  patrol and detective: patrol split into two calls, and the `settle` K9 unit. The priority order
+  in patrol's prompt was measured and rejected (see the table above). An idea that adds calls
+  without enough gain is dropped and recorded here as rejected.
+
+### Next experiment: patrol split into two calls (proposed by the owner 2026-12-02, not run)
+
+Patrol's single call answers every question at once and spends most of its output on minor
+findings. Split the same work in two calls per batch, at about twice patrol's cost: one for
+runtime defects only, one for contracts, tests that assert the wrong thing, documentation and
+style. Unlike the rejected combined lens (patrol's call kept everything and one extra call took
+the three K9 shapes: one more defect per review), here no call carries both kinds of question.
+Risk: the runtime call is still asked many shapes at once and may behave like the combined lens.
+The priority-order result (ordering the work inside one call changed nothing) says the split must
+change what each call is asked, not only its order. Run it in its own thread, on the same four
+events and the same blind scorer; report it as "split patrol caught X of 8, patrol 2, detective 5",
+with cost.
 
 ### The gap, stated once (2026-11-30, read this first)
 
