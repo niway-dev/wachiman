@@ -64,10 +64,10 @@ export interface ImportResult {
   interrupted: boolean;
 }
 
-/** What a forget that did not finish left to run again: `--all`, or the keys of repositories. */
+// Spec, "Forget".
 export interface ForgetPending {
   all: boolean;
-  repos: string[];
+  repos: { key: string; path: string }[];
 }
 
 export interface ForgetResult {
@@ -75,4 +75,6 @@ export interface ForgetResult {
   projects: number;
   spillFiles: number;
   damaged: string[];
+  /** Whether forget opened the database and so set the marker. */
+  markerSet: boolean;
 }

@@ -164,7 +164,7 @@ describe("wachiman history --forget with the usage log", () => {
 });
 
 describe("wachiman usage import while a forget is unfinished", () => {
-  const mark = (dir: string, pending: { all: boolean; repos: string[] }) => {
+  const mark = (dir: string, pending: object) => {
     const db = new Database(join(dir, "usage.sqlite"));
     db.run("create table if not exists meta (key text primary key, value text not null)");
     db.run("insert or replace into meta (key, value) values ('forget_in_progress', ?)", [JSON.stringify(pending)]);
@@ -177,13 +177,14 @@ describe("wachiman usage import while a forget is unfinished", () => {
     const { key } = repositoryKey(r);
     writeRun(historyRoot(dir), historyRun(key, "shop"));
     expect(run(["usage", "import"], dir).code).toBe(0);
-    mark(dir, { all: false, repos: [key] });
+    mark(dir, { all: false, repos: [{ key, path: "/work/shop" }] });
     const out = run(["usage", "import"], dir);
     expect(out.code).toBe(1);
     expect(out.stderr).toContain("did not finish");
-    expect(out.stderr).toContain(`wachiman history --forget --repo-dir <a checkout of ${key}>`);
+    expect(out.stderr).toContain("wachiman history --forget --repo-dir /work/shop");
+    expect(out.stderr).toContain("wachiman history --forget --all");
     expect(out.stdout).not.toContain("Imported");
-    mark(dir, { all: true, repos: [] });
+    mark(dir, { pid: 1, at: "x" });
     expect(run(["usage", "import"], dir).stderr).toContain("wachiman history --forget --all");
   });
 
@@ -193,7 +194,7 @@ describe("wachiman usage import while a forget is unfinished", () => {
     const { key } = repositoryKey(r);
     writeRun(historyRoot(dir), historyRun(key, "shop"));
     expect(run(["usage", "import"], dir).code).toBe(0);
-    mark(dir, { all: false, repos: [key] });
+    mark(dir, { all: false, repos: [{ key, path: "/work/shop" }] });
     expect(run(["usage", "import"], dir).code).toBe(1);
     expect(run(["usage", "import"], dir).code).toBe(1);
     expect(run(["history", "--forget", "--repo-dir", r], dir).code).toBe(0);
@@ -226,9 +227,10 @@ describe("runForget when it cannot finish", () => {
     return { dir, r, key, args, err, io };
   };
 
-  test("run files that cannot be deleted leave the marker, say so, and import stays refused until a forget succeeds", async () => {
+  const nonRoot = process.getuid?.() === 0 ? test.skip : test;
+
+  nonRoot("run files that cannot be deleted leave the marker, say so, and import stays refused until a forget succeeds", async () => {
     const { dir, r, key, args, err, io } = setup();
-    // A read-only history root makes deleting a repository folder fail.
     chmodSync(historyRoot(dir), 0o555);
     try {
       expect(await runForget(args, r, { WACHIMAN_HOME: dir }, io)).toBe(1);
@@ -243,9 +245,27 @@ describe("runForget when it cannot finish", () => {
     expect(run(["usage", "import"], dir).code).toBe(0);
   });
 
+  nonRoot("run files that cannot be deleted, with no usage log yet, say import can still bring them back", async () => {
+    const dir = home();
+    const r = repo();
+    const { key } = repositoryKey(r);
+    writeRun(historyRoot(dir), historyRun(key, "shop"));
+    const err: string[] = [];
+    chmodSync(historyRoot(dir), 0o555);
+    try {
+      const io = { stdout: () => {}, stderr: (l: string) => err.push(l) };
+      expect(await runForget(parseHistoryArgs(["--forget"]), r, { WACHIMAN_HOME: dir }, io)).toBe(1);
+    } finally {
+      chmodSync(historyRoot(dir), 0o755);
+    }
+    expect(existsSync(join(dir, "usage.sqlite"))).toBe(false);
+    expect(err.join("\n")).toContain("can still import them");
+    expect(err.join("\n")).not.toContain("is refused");
+  });
+
   test("a marker that cannot be cleared says the run files are gone but import stays refused", async () => {
     const { dir, r, args, err, io } = setup();
-    // A variable path keeps the root type check out of the built store module, as `usage-admin.ts` does.
+    // Variable path: keeps the built store out of the root type check.
     const path = "./usage/admin.ts";
     const admin = await import(path);
     const failing = async () => ({

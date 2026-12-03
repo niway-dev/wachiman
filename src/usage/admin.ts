@@ -8,12 +8,11 @@ import { historyRoot, listKeys, readRunEntries } from "../history/store.ts";
 import type { HistoryRun } from "../history/types.ts";
 import {
   applyLine,
-  bumpForgetGeneration,
+  beginForget,
   clearForgetInProgress,
   ForgetHappened,
   forgetGeneration,
   forgetInProgress,
-  markForgetInProgress,
   openDatabase,
 } from "./database.ts";
 import { countForgettable, deleteProjectRuns, deleteProjects, getRunState } from "./generated/store.generated.js";
@@ -171,7 +170,7 @@ const machineOf = (db: Database, now: Date): MachineRow =>
 export function forgetUsage(
   env: Record<string, string | undefined>,
   repoKey: string | undefined,
-  hooks: { afterClaim?: (plain: string) => void } = {},
+  hooks: { afterClaim?: (plain: string) => void; repoPath?: string } = {},
 ): ForgetResult {
   const home = wachimanHome(env);
   const path = join(home, "usage.sqlite");
@@ -181,13 +180,13 @@ export function forgetUsage(
         .sort()
         .map((n) => join(home, n))
     : [];
-  const result: ForgetResult = { runs: 0, projects: 0, spillFiles: 0, damaged };
+  const result: ForgetResult = { runs: 0, projects: 0, spillFiles: 0, damaged, markerSet: false };
   if (existsSync(path) || spillFileCount(home) > 0) {
     const db = openDatabase(path, { busyTimeoutMs: BUSY_TIMEOUT_MS });
     try {
       // Order matters: see the spec, "Forget".
-      markForgetInProgress(db, repoKey);
-      bumpForgetGeneration(db);
+      beginForget(db, repoKey === undefined ? undefined : { key: repoKey, path: hooks.repoPath ?? "" });
+      result.markerSet = true;
       result.spillFiles = drainSpill(db, home, hooks);
       db.transaction(() => {
         const counts = countForgettable.runSync(db, { repo_key: repoKey ?? "" });

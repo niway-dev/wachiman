@@ -351,7 +351,7 @@ describe("an import that starts while forget is deleting run files", () => {
 
   test("a marker left by a failed forget blocks import until a forget succeeds", () => {
     const dir = seeded();
-    forgetUsage({ WACHIMAN_HOME: dir }, "shop-12345678");
+    forgetUsage({ WACHIMAN_HOME: dir }, "shop-12345678", { repoPath: "/work/shop" });
     const blocked = () => {
       try {
         importHistory({ WACHIMAN_HOME: dir }, { warn: () => {}, now: NOW });
@@ -359,12 +359,35 @@ describe("an import that starts while forget is deleting run files", () => {
         return error;
       }
     };
-    expect(blocked()).toMatchObject({ pending: { all: false, repos: ["shop-12345678"] } });
-    // The second forget runs with the marker set, and its success clears it.
+    expect(blocked()).toMatchObject({ pending: { all: false, repos: [{ key: "shop-12345678", path: "/work/shop" }] } });
     forgetUsage({ WACHIMAN_HOME: dir }, "shop-12345678");
     expect(blocked()).toBeInstanceOf(ForgetRunning);
     finishForget({ WACHIMAN_HOME: dir }, "shop-12345678");
     expect(blocked()).toBeUndefined();
+  });
+
+  test.each([
+    ["an old pid marker", JSON.stringify({ pid: 1, at: "x" })],
+    ["a marker with no scope", JSON.stringify({ all: false, repos: [] })],
+    ["a marker with a bare key", JSON.stringify({ all: false, repos: ["shop-12345678"] })],
+    ["a marker that is not JSON", "garbage"],
+  ])("%s blocks as --all", (_name, value) => {
+    const dir = seeded();
+    const db = new Database(join(dir, "usage.sqlite"));
+    db.run("insert or replace into meta (key, value) values ('forget_in_progress', ?)", [value]);
+    db.close();
+    try {
+      importHistory({ WACHIMAN_HOME: dir }, { warn: () => {}, now: NOW });
+      throw new Error("import was not blocked");
+    } catch (error) {
+      expect(error).toMatchObject({ pending: { all: true, repos: [] } });
+    }
+  });
+
+  test("forget reports whether it set a marker", () => {
+    const dir = seeded();
+    expect(forgetUsage({ WACHIMAN_HOME: dir }, "shop-12345678")).toMatchObject({ markerSet: true });
+    expect(forgetUsage({ WACHIMAN_HOME: home() }, "shop-12345678")).toMatchObject({ markerSet: false });
   });
 
   test("a finished forget of another repository does not clear what an unfinished one left", () => {

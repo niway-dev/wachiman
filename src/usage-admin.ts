@@ -1,4 +1,5 @@
 /** Loads `src/usage/admin.ts` by dynamic import, so the CLI's static closure stays free of the store (AC9). */
+import { resolve } from "node:path";
 import { UsageError } from "./config";
 import type { ForgetPending, ForgetResult, ImportResult } from "./usage/types.ts";
 import { repositoryKey } from "./history/store";
@@ -9,20 +10,22 @@ type Env = Record<string, string | undefined>;
 type Io = { stdout: (text: string) => void; stderr: (line: string) => void };
 type AdminModule = {
   importHistory(env: Env, io: { warn: (line: string) => void }): ImportResult;
-  forgetUsage(env: Env, repoKey: string | undefined): ForgetResult;
+  forgetUsage(env: Env, repoKey: string | undefined, hooks?: { repoPath?: string }): ForgetResult;
   finishForget(env: Env, repoKey: string | undefined): void;
-  ForgetRunning: new (...args: never[]) => Error;
+  ForgetRunning: new (...args: never[]) => Error & { pending: ForgetPending };
 };
 const load = (): Promise<AdminModule> => import(ADMIN);
 
 const reason = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
-/** The forgets to run again, as commands. */
-const commandsFor = ({ all, repos }: ForgetPending): string =>
-  [
-    ...(all ? ["`wachiman history --forget --all`"] : []),
-    ...repos.map((key) => `\`wachiman history --forget --repo-dir <a checkout of ${key}>\``),
-  ].join(" and ");
+const commandsFor = ({ all, repos }: ForgetPending): string => {
+  const own = repos.map((r) =>
+    r.path ? `\`wachiman history --forget --repo-dir ${r.path}\`` : `\`wachiman history --forget\` in ${r.key}`,
+  );
+  const anyway = "`wachiman history --forget --all`";
+  if (all) return anyway;
+  return `${own.join(" and ")}, or ${anyway} if that checkout is gone`;
+};
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
@@ -71,8 +74,10 @@ export async function runForget(
   const key = args.all ? undefined : repositoryKey(repoDir).key;
   const lines: string[] = [];
   let removed = false;
+  let markerSet: boolean;
   try {
-    const out = (await loadAdmin()).forgetUsage(env, key);
+    const out = (await loadAdmin()).forgetUsage(env, key, { repoPath: resolve(repoDir) });
+    markerSet = out.markerSet;
     removed = out.runs > 0 || out.projects > 0 || out.spillFiles > 0;
     if (out.runs > 0 || out.projects > 0) {
       lines.push(`removed ${plural(out.runs, "usage run", "usage runs")} and ${plural(out.projects, "usage project", "usage projects")}`);
@@ -102,7 +107,9 @@ export async function runForget(
   }
   if (code !== 0) {
     io.stderr(
-      `wachiman: some run files are still on disk${cause}, so \`wachiman usage import\` is refused until ${again} is run again and succeeds.`,
+      markerSet
+        ? `wachiman: some run files are still on disk${cause}, so \`wachiman usage import\` is refused until ${again} is run again and succeeds.`
+        : `wachiman: some run files are still on disk${cause}, and \`wachiman usage import\` can still import them; run ${again} again first.`,
     );
     return code;
   }

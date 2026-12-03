@@ -138,44 +138,52 @@ const generationOf = (db: Database) => Number(getMeta.runSync(db, { key: "forget
 /** What an importer reads once per call, to pass to `applyLine`. */
 export const forgetGeneration = generationOf;
 
-// Spec, "Forget".
-export function bumpForgetGeneration(db: Database): void {
-  db.transaction(() => setMeta.runSync(db, { key: "forget_generation", value: String(generationOf(db) + 1) })).immediate();
-}
-
 const MARKER = "forget_in_progress";
 
+const isRepo = (r: unknown): r is { key: string; path: string } =>
+  typeof r === "object" &&
+  r !== null &&
+  typeof (r as { key?: unknown }).key === "string" &&
+  typeof (r as { path?: unknown }).path === "string";
+
+/** Reads the marker; any non-empty value that names no scope is treated as `--all`. */
 const readPending = (db: Database): ForgetPending | undefined => {
   const value = getMeta.runSync(db, { key: MARKER })?.value;
   if (!value) return undefined;
   try {
-    const { all, repos } = JSON.parse(value) as Partial<ForgetPending>;
-    return { all: all === true, repos: Array.isArray(repos) ? repos.filter((r) => typeof r === "string") : [] };
+    const { all, repos } = JSON.parse(value) as { all?: unknown; repos?: unknown };
+    const valid = Array.isArray(repos) && repos.every(isRepo);
+    if (valid && (all === true || repos.length > 0)) return { all: all === true, repos };
   } catch {
-    return { all: true, repos: [] };
+    // falls through to --all
   }
+  return { all: true, repos: [] };
 };
 
-const writePending = (db: Database, pending: ForgetPending | undefined) =>
-  db
-    .transaction(() =>
-      setMeta.runSync(db, { key: MARKER, value: pending && (pending.all || pending.repos.length > 0) ? JSON.stringify(pending) : "" }),
-    )
-    .immediate();
+const savePending = (db: Database, pending: ForgetPending) =>
+  setMeta.runSync(db, { key: MARKER, value: pending.all || pending.repos.length > 0 ? JSON.stringify(pending) : "" });
 
-// Spec, "Forget": `repoKey` undefined is `--all`.
-export function markForgetInProgress(db: Database, repoKey: string | undefined): void {
-  const pending = readPending(db) ?? { all: false, repos: [] };
-  if (repoKey === undefined) pending.all = true;
-  else if (!pending.repos.includes(repoKey)) pending.repos.push(repoKey);
-  writePending(db, pending);
+// Spec, "Forget": the marker and the generation move in one transaction. `repo` undefined is `--all`.
+export function beginForget(db: Database, repo: { key: string; path: string } | undefined): void {
+  db.transaction(() => {
+    const pending = readPending(db) ?? { all: false, repos: [] };
+    if (!repo) pending.all = true;
+    else if (!pending.repos.some((r) => r.key === repo.key)) pending.repos.push(repo);
+    savePending(db, pending);
+    setMeta.runSync(db, { key: "forget_generation", value: String(generationOf(db) + 1) });
+  }).immediate();
 }
 
 // Spec, "Forget".
 export function clearForgetInProgress(db: Database, repoKey: string | undefined): void {
-  const pending = readPending(db);
-  if (!pending) return;
-  writePending(db, repoKey === undefined ? undefined : { all: pending.all, repos: pending.repos.filter((r) => r !== repoKey) });
+  db.transaction(() => {
+    const pending = readPending(db);
+    if (!pending) return;
+    savePending(
+      db,
+      repoKey === undefined ? { all: false, repos: [] } : { all: pending.all, repos: pending.repos.filter((r) => r.key !== repoKey) },
+    );
+  }).immediate();
 }
 
 // Spec, "Forget".

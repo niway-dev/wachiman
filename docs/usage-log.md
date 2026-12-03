@@ -109,11 +109,12 @@ cannot be parsed at all is renamed to `<file>.unreadable-<time>`, and a file wri
 version of Wachiman is warned about and left in place, as `wachiman history` does; neither is counted
 as skipped. If a `history --forget` runs while the import is going, the import stops, says so on
 standard error and exits 1; run it again to finish. While a forget has not finished, `usage import` refuses to
-start: it says so on standard error, names the forget to run again and exits 1. A forget
+start: it says so on standard error, names the `wachiman history --forget --repo-dir <path>` to run again (and
+`wachiman history --forget --all` for when that checkout is gone) and exits 1. A forget
 that fails after it removed the usage rows (for example, a run folder it cannot delete) leaves
 that block in place, even after the process exits, because some run files may still be on disk and an import
-would bring them back. Run the same `wachiman history --forget` again until it succeeds; that lifts
-the block.
+would bring them back. Run the same forget again until it succeeds; that lifts the block. If the forget
+failed before `usage.sqlite` existed there is no block, so run the forget again before any import.
 
 ## When a write fails
 
