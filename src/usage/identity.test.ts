@@ -6,7 +6,8 @@ import { join } from "node:path";
 import { spawnGit } from "../evidence.ts";
 import { commit, emptyRepo, git, removeTempRepos } from "../../test/support/temp-repo";
 import { migrate } from "./generated/store.generated.js";
-import { describeMachine, ensureMachine, ensureProject, newId, projectIdentity } from "./identity.ts";
+import { IDENTITY_CALLS, IDENTITY_CAP_MS } from "../local-usage.ts";
+import { describeMachine, ensureMachine, ensureProject, GIT_CAP_MS, newId, projectIdentity } from "./identity.ts";
 
 const temps: string[] = [];
 afterAll(() => {
@@ -114,16 +115,29 @@ describe("the project identity and git", () => {
       Bun.sleepSync(300);
       return spawnGit(args, opts);
     });
-    expect(seen).toHaveLength(3);
+    expect(seen).toHaveLength(2);
     expect(seen[0]).toBeLessThanOrEqual(2000);
     expect(seen[1]).toBeLessThanOrEqual((seen[0] as number) - 250);
-    expect(seen[2]).toBeLessThanOrEqual((seen[1] as number) - 250);
+  });
+
+  test("a repository with a remote takes two git calls", () => {
+    const calls: string[] = [];
+    projectIdentity(r(), ".", (args, opts) => {
+      calls.push(args.join(" "));
+      return spawnGit(args, opts);
+    });
+    expect(calls).toEqual(["rev-parse --git-common-dir --show-toplevel", "remote get-url origin"]);
+  });
+
+  test("a bare repository, which has no top level, still resolves by the common directory", () => {
+    const bare = emptyRepo("wachiman-usage-bare-");
+    git(bare, "config", "core.bare", "true");
+    expect(projectIdentity(bare, ".").repoKey).toMatch(/-[0-9a-f]{8}$/);
   });
 
   for (const [name, call] of [
-    ["--git-common-dir", "rev-parse --git-common-dir"],
+    ["--git-common-dir and --show-toplevel", "rev-parse --git-common-dir --show-toplevel"],
     ["remote get-url", "remote get-url origin"],
-    ["--show-toplevel", "rev-parse --show-toplevel"],
   ] as const) {
     test(`a timeout on ${name} leaves the identity unresolved instead of falling back to another key or root`, () => {
       const dir = r();
@@ -137,5 +151,19 @@ describe("the project identity and git", () => {
 
   test("a git call that ran and answered no remote keeps the path key", () => {
     expect(projectIdentity(repo(), ".").repoKey).toMatch(/-[0-9a-f]{8}$/);
+  });
+});
+
+describe("the calls the review starts early", () => {
+  test("are the calls and the cap projectIdentity uses, so the prefetch never silently stops matching", () => {
+    const dir = emptyRepo("wachiman-identity-prefetch-");
+    git(dir, "remote", "add", "origin", "https://github.com/o/shop.git");
+    const asked: string[] = [];
+    projectIdentity(dir, dir, (args, opts) => {
+      asked.push(args.join(" "));
+      return spawnGit(args, opts);
+    });
+    expect(asked).toEqual(IDENTITY_CALLS.map((call) => call.join(" ")));
+    expect(IDENTITY_CAP_MS).toBe(GIT_CAP_MS);
   });
 });

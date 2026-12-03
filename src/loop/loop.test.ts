@@ -4,6 +4,7 @@
  * has its own pure tests in `stop-rule.test.ts`.
  */
 import { afterAll, describe, expect, test } from "bun:test";
+import { Database } from "bun:sqlite";
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -118,6 +119,21 @@ describe("wachiman loop", () => {
     expect(idIn(r.stdout)).toBe(s.historyIds()[0]);
     expect(s.calls()).toBe(1);
     expect(s.ghCalled()).toBe(false);
+  }, 60_000);
+
+  test("each review is recorded as a loop run with its round, and a round retried after a failure leaves runs with the same round, the failed ones first (AC8)", () => {
+    const s = scenario();
+    expect(s.loop("--base", "main").code).toBe(11);
+    s.script(s.calls() + 1, BRANCH_FILES, [BLOCKER]);
+    expect(s.loop("--base", "main").code).toBe(10);
+    const db = new Database(join(s.home, ".wachiman", "usage.sqlite"), { readonly: true });
+    const runs = db.query("SELECT command, round, state FROM runs ORDER BY started_at, rowid").all();
+    db.close();
+    expect(runs).toEqual([
+      { command: "loop", round: 1, state: "failed" },
+      { command: "loop", round: 1, state: "failed" },
+      { command: "loop", round: 1, state: "complete" },
+    ]);
   }, 60_000);
 
   test("--format json prints one document with the open finding, its id and the outcome", () => {
@@ -540,6 +556,29 @@ describe("runLoop with a fake review", () => {
       expect(fake.calls).toEqual(["main", "main"]);
       expect(r.err.some((l) => l.includes("trying once more"))).toBe(true);
     }
+  }, 30_000);
+
+  test("each review of a round, a retry included, is asked to record itself as loop with that round", async () => {
+    const repo = branchRepo();
+    const fake = fakeReview(repo, ["fail", "ok"]);
+    const contexts: unknown[] = [];
+    const review = ((...a: unknown[]) => {
+      contexts.push(a[5]);
+      return (fake.review as (...b: unknown[]) => unknown)(...a);
+    }) as never;
+    let out = "";
+    const code = await runLoop(
+      parseLoopArgs(["--base", "main"]),
+      repo.dir,
+      { WACHIMAN_HOME: temp("wachiman-home-"), PATH: process.env.PATH },
+      { stdout: (t) => (out += t), stderr: () => {}, engineVersion: "0" },
+      { review },
+    );
+    expect(code).toBe(0);
+    expect(contexts).toEqual([
+      { command: "loop", round: 1 },
+      { command: "loop", round: 1 },
+    ]);
   }, 30_000);
 
   test("the mode flags reach each round's review exactly as given, and unset stays unset", async () => {

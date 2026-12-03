@@ -101,6 +101,17 @@ The highest risk: it touches the path every review takes.
 
 Covers AC1 to AC4, AC8, AC9, AC12.
 
+Progress (a root `TASKS.md` is not an allowed top-level path, so it is kept here):
+
+- Done: `CoreDeps.usage` and the `runProvider` begin and end, in the catch too (`src/engine-usage.test.ts`).
+- Done: `src/local-usage.ts` (dynamic load, run mapping), `src/usage/types.ts` (the types the root type check can follow).
+- Done: `runLocal` and `runLoop` record (tests in `src/local.test.ts`, `src/loop/loop.test.ts`).
+- Done: `runAsk` records `ask` (`src/local-ask.test.ts`).
+- Done: the Actions guard cases in `test/dependencies.test.ts`.
+- Done: the `--format json` byte test and the home-touching tests (`src/local.test.ts`, `src/local-ask.test.ts`).
+- Done: startup cost on the `local review` benchmark path cut: stale marking takes no write lock when nothing is stale, and the project identity takes two git calls instead of three. Left: the store import (about 5 ms) and per-statement first-use cost.
+- Left: nothing in unit 4; units 5 and 6 are separate.
+
 ## Unit 5: import
 
 `wachiman usage import`: reads every run file under `history/`, inserts each once with `imported = 1`

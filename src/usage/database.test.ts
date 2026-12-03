@@ -143,6 +143,20 @@ describe("isBadRow", () => {
   });
 });
 
+describe("openDatabase durability", () => {
+  test("a WAL database commits with synchronous NORMAL", () => {
+    const dir = mkdtempSync(join(tmpdir(), "usage-sync-"));
+    const db = openDatabase(join(dir, "usage.sqlite"), { busyTimeoutMs: 100 });
+    try {
+      expect(db.query("pragma journal_mode").get()).toEqual({ journal_mode: "wal" });
+      expect(db.query("pragma synchronous").get()).toEqual({ synchronous: 1 });
+    } finally {
+      db.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
 describe("markStale (AC4 second half, AC16)", () => {
   const deadPid = 2 ** 22 + 12345;
   const seed = (db: Database, over: Parameters<typeof run>[0], callId = "c-1") =>
@@ -166,6 +180,24 @@ describe("markStale (AC4 second half, AC16)", () => {
     markStale(db, at(5 * HOUR), () => true);
     expect(row<{ state: string }>(db, "select state from runs").state).toBe("pending");
     expect(row<{ state: string }>(db, "select state from calls").state).toBe("pending");
+  });
+
+  test("with nothing to mark it takes no write lock, so another writer does not delay it", () => {
+    const dir = mkdtempSync(join(tmpdir(), "usage-mark-"));
+    const path = join(dir, "usage.sqlite");
+    const db = openDatabase(path, { busyTimeoutMs: 0 });
+    seed(db, { pid: process.pid });
+    const writer = new Database(path);
+    writer.run("begin immediate");
+    try {
+      markStale(db, at(1000), () => true);
+      expect(row<{ state: string }>(db, "select state from runs").state).toBe("pending");
+    } finally {
+      writer.run("rollback");
+      writer.close();
+      db.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   test("a heartbeat over six hours old fails the run even when the pid is alive", () => {

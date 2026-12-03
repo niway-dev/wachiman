@@ -85,7 +85,9 @@ function prepare(db: Database, deadline: number): void {
   for (let failures = 1; ;) {
     try {
       spendBudget(db, deadline);
-      db.run("pragma journal_mode = wal");
+      const journal = db.query("pragma journal_mode = wal").get() as { journal_mode?: string } | null;
+      // Spec, "How a run is recorded", step 1.
+      if (journal?.journal_mode === "wal") db.run("pragma synchronous = normal");
       db.run("pragma foreign_keys = on");
       migrate(db);
       return;
@@ -154,16 +156,21 @@ const forward = (stored: string | undefined, incoming: (typeof RUN_STATES)[numbe
   stored === undefined || stateRank(incoming) >= RUN_STATES.indexOf(stored as (typeof RUN_STATES)[number]);
 
 export function markStale(db: Database, now: Date, isAlive: (pid: number) => boolean): void {
-  db.transaction(() => {
-    for (const pending of listPendingRuns.runSync(db, { pending: PENDING })) {
+  const stale = () =>
+    listPendingRuns.runSync(db, { pending: PENDING }).filter((pending) => {
       const beat = Date.parse(pending.heartbeat_at ?? pending.started_at);
       const gone = pending.pid !== null && !isAlive(pending.pid);
-      if (!gone && !(now.getTime() - beat > STALE_HEARTBEAT_MS)) continue;
-      failRun.runSync(db, { id: pending.id ?? "", pending: PENDING, failed: FAILED });
-      failPendingCalls.runSync(db, { run_id: pending.id ?? "", pending: PENDING, failed: FAILED });
-      recomputeRunTotals.runSync(db, { run_id: pending.id ?? "" });
+      return gone || now.getTime() - beat > STALE_HEARTBEAT_MS;
+    });
+  const orphaned = () => listFailedRunsWithPendingCalls.runSync(db, { failed: FAILED, pending: PENDING });
+  if (stale().length === 0 && orphaned().length === 0) return;
+  db.transaction(() => {
+    for (const run of stale()) {
+      failRun.runSync(db, { id: run.id ?? "", pending: PENDING, failed: FAILED });
+      failPendingCalls.runSync(db, { run_id: run.id ?? "", pending: PENDING, failed: FAILED });
+      recomputeRunTotals.runSync(db, { run_id: run.id ?? "" });
     }
-    for (const failed of listFailedRunsWithPendingCalls.runSync(db, { failed: FAILED, pending: PENDING })) {
+    for (const failed of orphaned()) {
       failPendingCalls.runSync(db, { run_id: failed.id ?? "", pending: PENDING, failed: FAILED });
       recomputeRunTotals.runSync(db, { run_id: failed.id ?? "" });
     }

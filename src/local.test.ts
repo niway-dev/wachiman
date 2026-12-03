@@ -1,4 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
+import { Database } from "bun:sqlite";
 import {
   chmodSync,
   existsSync,
@@ -51,6 +52,10 @@ afterAll(() => {
   for (const dir of temps) rmSync(dir, { recursive: true, force: true });
 });
 
+const USAGE_LOG_FILES = ["usage.sqlite", "usage.sqlite-wal", "usage.sqlite-shm"];
+const beyondUsageLog = (wachimanHome: string) =>
+  existsSync(wachimanHome) ? readdirSync(wachimanHome).filter((name) => !USAGE_LOG_FILES.includes(name)) : [];
+
 const sha7 = (sha: string) => sha.slice(0, 7);
 const BRANCH_FILES = ["CLAUDE.md", "img.png", "src/a.ts", "src/b.ts", "src/new.ts"];
 
@@ -67,6 +72,31 @@ const OK_RESULT = JSON.stringify({
     contracts: [],
     thread_replies: [],
     summary: "ok",
+  },
+});
+const LEAKY_RESULT = JSON.stringify({
+  is_error: false,
+  subtype: "success",
+  num_turns: 3,
+  total_cost_usd: 0.01,
+  duration_ms: 10,
+  structured_output: {
+    files_reviewed: BRANCH_FILES,
+    files_skipped: [],
+    findings: [
+      {
+        path: "src/a.ts",
+        line: 2,
+        severity: "fix",
+        topic: "bug",
+        confidence: "high",
+        title: "LEAK-TITLE-4471",
+        body: "LEAK-BODY-4471 const leakedSnippet4471 = 9;",
+      },
+    ],
+    contracts: [],
+    thread_replies: [],
+    summary: "LEAK-SUMMARY-4471",
   },
 });
 const NONE_RESULT = JSON.stringify({
@@ -86,7 +116,7 @@ const QUOTA_RESULT = JSON.stringify({
   duration_ms: 1,
 });
 
-type Variant = "ok" | "none" | "quota" | "edit" | "garbage" | "interrupt";
+type Variant = "ok" | "leaky" | "none" | "quota" | "edit" | "garbage" | "interrupt";
 type AuthVariant = "claude.ai" | "api_key" | "signed-out" | "no-directory";
 
 /**
@@ -109,13 +139,15 @@ function stubs(variant: Variant, repoDir: string, auth: AuthVariant = "claude.ai
   const answer =
     variant === "quota"
       ? `cat <<'JSON'\n${QUOTA_RESULT}\nJSON`
-      : variant === "none"
-        ? `cat <<'JSON'\n${NONE_RESULT}\nJSON`
-        : variant === "garbage"
-          ? "echo 'not json at all'; exit 3"
-          : variant === "interrupt"
-            ? "kill -INT $PPID; kill -INT $$"
-            : `cat <<'JSON'\n${OK_RESULT}\nJSON`;
+      : variant === "leaky"
+        ? `cat <<'JSON'\n${LEAKY_RESULT}\nJSON`
+        : variant === "none"
+          ? `cat <<'JSON'\n${NONE_RESULT}\nJSON`
+          : variant === "garbage"
+            ? "echo 'not json at all'; exit 3"
+            : variant === "interrupt"
+              ? "kill -INT $PPID; kill -INT $$"
+              : `cat <<'JSON'\n${OK_RESULT}\nJSON`;
   writeFileSync(
     join(bin, "claude"),
     `#!/bin/sh
@@ -882,11 +914,11 @@ describe("--history", () => {
   };
   const mode = (path: string) => statSync(path).mode & 0o777;
 
-  test("without the flag, nothing under ~/.wachiman is created or read", () => {
+  test("without the flag, nothing under ~/.wachiman is created or read but the usage log", () => {
     const home = temp("wachiman-home-");
     const r = local("ok", [], { HOME: home });
     expect(r.code).toBe(0);
-    expect(existsSync(join(home, ".wachiman"))).toBe(false);
+    expect(beyondUsageLog(join(home, ".wachiman"))).toEqual([]);
 
     const runs = join(home, ".wachiman", "history", "x", "runs");
     mkdirSync(runs, { recursive: true });
@@ -1724,11 +1756,11 @@ describe("memory use", () => {
     return { repo: { dir } as BranchRepo, id };
   }
 
-  test("without history a review writes nothing under the Wachiman home (ADR 0020)", () => {
+  test("without history a review writes nothing under the Wachiman home but the usage log (ADR 0020)", () => {
     const { repo } = repoWithMemory("src/**");
     const home = temp("wachiman-home-");
     expect(local("ok", [], { HOME: home }, repo).code).toBe(0);
-    expect(existsSync(join(home, ".wachiman"))).toBe(false);
+    expect(beyondUsageLog(join(home, ".wachiman"))).toEqual([]);
   }, 30_000);
 
   test("a review with history on records the conventions it used, under the Wachiman home, and nothing else", () => {
@@ -1752,7 +1784,7 @@ describe("memory use", () => {
     expect(readMemoryUse(join(home, ".wachiman"), repositoryKey(repo.dir).key)).toMatchObject({ known: true, used: {} });
     const plain = temp("wachiman-home-");
     expect(local("ok", [], { HOME: plain }).code).toBe(0);
-    expect(existsSync(join(plain, ".wachiman"))).toBe(false);
+    expect(beyondUsageLog(join(plain, ".wachiman"))).toEqual([]);
   }, 30_000);
 });
 
@@ -1869,5 +1901,90 @@ describe("one resolution of the refs per review", () => {
     // The settings stage and the input stage read the same flags; the second reuses the first's refs.
     expect(calls().filter((l) => / merge-base /.test(l) && !l.includes("--is-ancestor"))).toHaveLength(1);
     expect(s.calls()).toHaveLength(1);
+  }, 30_000);
+});
+
+describe("the usage log of wachiman local (always on, never on stdout)", () => {
+  const usageDb = (home: string) => new Database(join(home, ".wachiman", "usage.sqlite"), { readonly: true });
+
+  test("a run with no history flag stores one complete run and its calls, and no history folder", () => {
+    const home = temp("wachiman-home-");
+    const r = local("ok", [], { HOME: home });
+    expect(r.code).toBe(0);
+    const db = usageDb(home);
+    expect(db.query("SELECT COUNT(*) AS n FROM machines").get()).toEqual({ n: 1 });
+    expect(db.query("SELECT COUNT(*) AS n FROM projects").get()).toEqual({ n: 1 });
+    const runs = db.query("SELECT * FROM runs").all() as Record<string, unknown>[];
+    expect(runs).toHaveLength(1);
+    expect(runs[0]).toMatchObject({
+      command: "local",
+      state: "complete",
+      target_kind: "branch",
+      head_sha: r.repo.head,
+      commits: 2,
+      files_changed: 5,
+      credential: "subscription",
+      provider: "claude-code",
+    });
+    expect(runs[0].base_sha).toMatch(/^[0-9a-f]{40}$/);
+    expect(runs[0].lines_added as number).toBeGreaterThan(0);
+    expect(runs[0].model).toBeTruthy();
+    expect(runs[0].wachiman_version).toBeTruthy();
+    const calls = db.query("SELECT state, turns, terminal_reason, cost_known FROM calls").all() as { state: string }[];
+    expect(calls.length).toBe(r.calls().length);
+    expect(calls.every((c) => c.state === "complete")).toBe(true);
+    expect(calls[0]).toMatchObject({ turns: 3, terminal_reason: "success", cost_known: 1 });
+    db.close();
+    expect(existsSync(join(home, ".wachiman", "history"))).toBe(false);
+  }, 30_000);
+
+  test("nothing in the database files holds code, a finding title, a finding body or the summary (AC12)", () => {
+    const home = temp("wachiman-home-");
+    const r = local("leaky", ["--format", "json"], { HOME: home });
+    expect(r.code).toBe(0);
+    expect(r.stdout).toContain("LEAK-TITLE-4471");
+    const bytes = ["usage.sqlite", "usage.sqlite-wal"]
+      .map((name) => join(home, ".wachiman", name))
+      .filter((path) => existsSync(path))
+      .map((path) => readFileSync(path).toString("latin1"))
+      .join("");
+    expect(bytes.length).toBeGreaterThan(0);
+    for (const text of ["LEAK-TITLE-4471", "LEAK-BODY-4471", "LEAK-SUMMARY-4471", "leakedSnippet4471", "export const b = 20"]) {
+      expect(bytes).not.toContain(text);
+    }
+  }, 30_000);
+
+  test("a provider that throws leaves its calls failed with an unknown cost, and the run is failed with the stop it reached (AC4)", () => {
+    const home = temp("wachiman-home-");
+    expect(local("garbage", [], { HOME: home }).code).not.toBe(0);
+    const db = usageDb(home);
+    expect(db.query("SELECT state, stop, unknown_cost_calls FROM runs").all()).toEqual([
+      { state: "failed", stop: "error", unknown_cost_calls: 2 },
+    ]);
+    expect(db.query("SELECT state, cost_known, cost_usd FROM calls").all()).toEqual([
+      { state: "failed", cost_known: 0, cost_usd: null },
+      { state: "failed", cost_known: 0, cost_usd: null },
+    ]);
+    db.close();
+  }, 30_000);
+
+  test("--format json on stdout is the same whether or not the log can write, and the warning goes to stderr", () => {
+    const repo = branchRepo();
+    const strip = (text: string) => {
+      const r = JSON.parse(text);
+      delete r.change.snapshot;
+      delete r.execution.durationMs;
+      for (const b of r.batches ?? []) delete b.durationMs;
+      return JSON.stringify(r);
+    };
+    const working = local("ok", ["--format", "json"], {}, repo);
+    const brokenHome = temp("wachiman-home-");
+    mkdirSync(join(brokenHome, ".wachiman", "usage.sqlite"), { recursive: true });
+    const broken = local("ok", ["--format", "json"], { HOME: brokenHome }, repo);
+    expect(broken.code).toBe(working.code);
+    expect(strip(broken.stdout)).toBe(strip(working.stdout));
+    expect(broken.stderr).toContain("could not write the usage log");
+    expect(broken.stdout).not.toContain("usage log");
+    expect(working.stderr).not.toContain("usage log");
   }, 30_000);
 });

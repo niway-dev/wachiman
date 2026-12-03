@@ -7,6 +7,7 @@ import { commit, emptyRepo, git, removeTempRepos } from "../../test/support/temp
 import { applyLine, openDatabase } from "./database.ts";
 import { line, NOW } from "./fixtures.ts";
 import { newProcessState, spillDir } from "./spill.ts";
+import { spawnGit, type GitRunner } from "../evidence.ts";
 import { openUsageStore, type RunStart } from "./store.ts";
 
 const temps: string[] = [];
@@ -237,6 +238,58 @@ describe("runs that never finished (AC4, AC16)", () => {
       { state: "complete", stop: "done", cost_usd: 0.25, unknown_cost_calls: 0 },
     ]);
     expect(read(dir, "select state, cost_known from calls")).toEqual([{ state: "complete", cost_known: 1 }]);
+  });
+});
+
+describe("deferred clean-up (deferTidy)", () => {
+  const leftPending = (dir: string) => {
+    const first = open(dir);
+    first.store.beginCall(first.store.beginRun(start(repo())), { operation: "review" });
+    return first;
+  };
+
+  test("stale runs are failed on the next turn of the event loop, not before the open returns", async () => {
+    const dir = home();
+    const first = leftPending(dir);
+    const { store } = open(dir, {}, { isAlive: () => false, deferTidy: true });
+    expect(read(dir, "select state from runs")).toEqual([{ state: "pending" }]);
+    await Bun.sleep(5);
+    expect(read(dir, "select state from runs")).toEqual([{ state: "failed" }]);
+    store.close();
+    first.store.close();
+  });
+
+  test("a clean-up that has not run yet runs at close", () => {
+    const dir = home();
+    const first = leftPending(dir);
+    open(dir, {}, { isAlive: () => false, deferTidy: true }).store.close();
+    expect(read(dir, "select state from runs")).toEqual([{ state: "failed" }]);
+    first.store.close();
+  });
+
+  test("the clean-up never fails the run of its own store", async () => {
+    const dir = home();
+    const { store } = open(dir, {}, { deferTidy: true });
+    store.beginCall(store.beginRun(start(repo())), { operation: "review" });
+    await Bun.sleep(5);
+    expect(read(dir, "select state from runs")).toEqual([{ state: "pending" }]);
+    store.close();
+  });
+});
+
+describe("the git runner the caller passes", () => {
+  test("identifies the project with the caller's runner", () => {
+    const dir = home();
+    const asked: string[] = [];
+    const git: GitRunner = (args, opts) => {
+      asked.push(args.join(" "));
+      return spawnGit(args, opts);
+    };
+    const { store } = open(dir, {}, { git });
+    store.beginRun(start(repo()));
+    store.close();
+    expect(asked).toEqual(["rev-parse --git-common-dir --show-toplevel", "remote get-url origin"]);
+    expect(read(dir, "select name from projects")).toEqual([{ name: "shop" }]);
   });
 });
 
