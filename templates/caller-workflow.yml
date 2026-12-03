@@ -153,6 +153,7 @@ jobs:
     permissions:
       contents: read
       pull-requests: write
+      actions: read # lists the runs of a newer head (the "Look for a run of a newer head" step)
     steps:
       # The head, not the default merge commit, so the files match the diff's lines.
       - name: Checkout the pull request head
@@ -230,6 +231,36 @@ jobs:
             echo "::warning::scripts/wachiman/install-ripgrep.ts is missing (an older copy of src/); the call-site evidence will use git grep. Re-copy src/ into scripts/wachiman/."
           fi
 
+      # Why: docs/adr/0011-review-every-push-incrementally.md, amendment 2026-12-02.
+      - name: Look for a run of a newer head
+        id: newer
+        if: steps.wait.outputs.superseded != 'true' && github.event.action != 'synchronize'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if current="$(gh api "repos/$REPO/pulls/$PR" --jq .head.sha)" && [ -n "$current" ]; then
+            if [ "$current" != "$HEAD_SHA" ]; then
+              if workflow="$(gh api "repos/$REPO/actions/runs/$RUN_ID" --jq .workflow_id)" &&
+                count="$(gh api "repos/$REPO/actions/workflows/$workflow/runs?head_sha=$current&event=pull_request" --jq .total_count)" &&
+                [[ "$count" =~ ^[0-9]+$ ]]; then
+                if [ "$count" -gt 0 ]; then
+                  echo "A newer push ($current) has a run of its own; it reviews that head. This run stops once the engine sees the move."
+                  echo "expected=$HEAD_SHA" >> "$GITHUB_OUTPUT"
+                else
+                  echo "The head moved to $current but no run of this workflow covers it; reviewing $HEAD_SHA."
+                fi
+              else
+                echo "::warning title=Newer run unknown::could not list the runs of the newer head $current; reviewing $HEAD_SHA."
+              fi
+            fi
+          else
+            echo "::warning title=Current head unknown::could not read the pull request's head; reviewing $HEAD_SHA."
+          fi
+
       - name: Review the pull request
         if: steps.wait.outputs.superseded != 'true'
         env:
@@ -239,7 +270,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
           # Why: docs/adr/0011-review-every-push-incrementally.md, amendment 2026-12-02.
-          WACHIMAN_EXPECTED_HEAD: ${{ github.event.action == 'synchronize' && github.event.pull_request.head.sha || '' }}
+          WACHIMAN_EXPECTED_HEAD: ${{ github.event.action == 'synchronize' && github.event.pull_request.head.sha || steps.newer.outputs.expected || '' }}
           # `opened`, `ready_for_review` or `synchronize`: each counts against the automatic ceiling.
           WACHIMAN_TRIGGER: ${{ github.event.action }}
         # `--config=<path>` needs the equals sign: `-c <path>` did not replace the head's config

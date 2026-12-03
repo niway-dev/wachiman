@@ -419,6 +419,36 @@ jobs:
         working-directory: engine
         run: bun --no-env-file --config=bunfig.toml src/install-ripgrep.ts
 
+      # Why: docs/adr/0011-review-every-push-incrementally.md, amendment 2026-12-02.
+      - name: Look for a run of a newer head
+        id: newer
+        if: steps.gate.outputs.skip != 'true' && steps.wait.outputs.superseded != 'true' && github.event.action != 'synchronize' && inputs.review_on_push
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if current="$(gh api "repos/$REPO/pulls/$PR" --jq .head.sha)" && [ -n "$current" ]; then
+            if [ "$current" != "$HEAD_SHA" ]; then
+              if workflow="$(gh api "repos/$REPO/actions/runs/$RUN_ID" --jq .workflow_id)" &&
+                count="$(gh api "repos/$REPO/actions/workflows/$workflow/runs?head_sha=$current&event=pull_request" --jq .total_count)" &&
+                [[ "$count" =~ ^[0-9]+$ ]]; then
+                if [ "$count" -gt 0 ]; then
+                  echo "A newer push ($current) has a run of its own; it reviews that head. This run stops once the engine sees the move."
+                  echo "expected=$HEAD_SHA" >> "$GITHUB_OUTPUT"
+                else
+                  echo "The head moved to $current but no run of this workflow covers it; reviewing $HEAD_SHA."
+                fi
+              else
+                echo "::warning title=Newer run unknown::could not list the runs of the newer head $current; reviewing $HEAD_SHA."
+              fi
+            fi
+          else
+            echo "::warning title=Current head unknown::could not read the pull request's head; reviewing $HEAD_SHA."
+          fi
+
       - name: Review the pull request
         if: steps.gate.outputs.skip != 'true' && steps.wait.outputs.superseded != 'true'
         env:
@@ -427,7 +457,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
           # Why: docs/adr/0011-review-every-push-incrementally.md, amendment 2026-12-02.
-          WACHIMAN_EXPECTED_HEAD: ${{ github.event.action == 'synchronize' && inputs.review_on_push && github.event.pull_request.head.sha || '' }}
+          WACHIMAN_EXPECTED_HEAD: ${{ github.event.action == 'synchronize' && inputs.review_on_push && github.event.pull_request.head.sha || steps.newer.outputs.expected || '' }}
           WACHIMAN_BUDGET_USD: ${{ inputs.budget_usd }}
           WACHIMAN_SIZE_GATE_USD: ${{ inputs.size_gate_usd != 0 && inputs.size_gate_usd || '' }}
           WACHIMAN_APPROVE_MAX_USD: ${{ inputs.approve_max_usd }}

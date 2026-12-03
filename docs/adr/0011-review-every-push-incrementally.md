@@ -159,9 +159,16 @@ review finishes. A burst of pushes is still reviewed once by other means: GitHub
 run per group, and after the push wait a run whose head was overtaken stops before any model call.
 On a push run, the review step also passes the checked-out head, and the engine stops before any
 model call when the pull request has moved past it, so a run never reviews one commit's diff with
-another's files. Only push runs pass it: a push run means the caller listens to pushes, so the newer
-push has a run of its own. An `opened` run has no such guarantee, since a caller can drop
-`synchronize`, so it keeps reviewing.
+another's files. A push run always passes it: a push run means the caller listens to pushes, so the
+newer push has a run of its own. An `opened` or `ready_for_review` run has no such guarantee, since a
+caller can drop `synchronize`, so it passes the head only when it finds that run: right before the
+review step it reads the pull request's head and, if the head moved, lists this workflow's runs for
+the newer head. With none, or when either call fails (a warning, no stop), it keeps reviewing. The
+stop therefore applies exactly when another run will review the newer head. Two gaps remain: a
+push after that check and before the engine reads the head, and a run not yet listed when the check
+runs. Listing runs needs `actions: read`, which the copy template's job holds. The reusable workflow
+cannot add it, because a called workflow cannot hold a permission its caller did not grant, so on a
+private repository the list fails with a warning and the `opened` run keeps reviewing.
 The cost: a review overtaken after its model calls began finishes its batches on the older commit.
 Recorded with [ADR 0067](0067-review-depth-is-one-mode-setting-and-patrol-stays-the-default.md),
 whose detective mode makes a cancelled run about four times as expensive.

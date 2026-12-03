@@ -319,6 +319,13 @@ that has started its model calls is never cancelled. `opened`,
 minutes later, plus the runner minutes of the wait. The copy-the-files template waits the same way,
 through its `WACHIMAN_PUSH_DEBOUNCE_SECONDS` variable.
 
+Every push run also passes the commit it checked out to the engine, which stops before any model call
+if the pull request has moved past it. An `opened` or `ready_for_review` run passes it only when a
+run of the same workflow exists for the newer head, so the move never leaves a head unreviewed. If
+that cannot be looked up, it reviews as before. The lookup needs the `actions: read` permission
+(the copy template has it; the reusable workflow cannot ask for it, so a private repository gets a
+warning and the review goes ahead).
+
 | The push… | …and the engine does |
 | --- | --- |
 | Adds commits on top of the last reviewed one | Reviews only the files changed since it. The first line says "review of the changes since `…`". |

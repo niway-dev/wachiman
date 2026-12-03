@@ -79,6 +79,21 @@ describe("push debounce", () => {
     expect(wait).toContain('echo "superseded=true" >> "$GITHUB_OUTPUT"');
   });
 
+  test("a non-push run looks for a run of a newer head right before the review, and only then passes the expected head", () => {
+    const steps = job.slice(job.indexOf("\n    steps:")).split("\n      - name: ");
+    const newer = steps.findIndex((step) => step.startsWith("Look for a run of a newer head"));
+    expect(newer).toBeGreaterThan(0);
+    expect(steps[newer]).toContain("id: newer");
+    expect(steps[newer]).toContain("github.event.action != 'synchronize'");
+    expect(steps[newer]).toContain("inputs.review_on_push");
+    expect(steps[newer]).toContain("steps.wait.outputs.superseded != 'true'");
+    expect(steps[newer]).toContain('gh api "repos/$REPO/pulls/$PR" --jq .head.sha');
+    expect(steps[newer]).toContain("actions/workflows/$workflow/runs?head_sha=$current&event=pull_request");
+    expect(steps[newer]).toContain('echo "expected=$HEAD_SHA" >> "$GITHUB_OUTPUT"');
+    expect(steps[newer]).toContain("::warning");
+    expect(steps[newer + 1]).toStartWith("Review the pull request");
+  });
+
   test("every step after the wait requires that the run was not superseded", () => {
     const steps = job.slice(job.indexOf("\n    steps:")).split("\n      - name: ");
     const wait = steps.findIndex((step) => step.startsWith("Wait for further pushes"));
@@ -118,10 +133,22 @@ describe("push debounce", () => {
     for (const step of steps.slice(wait + 1)) expect(step).toContain("steps.wait.outputs.superseded != 'true'");
   });
 
-  test("the moved-head stop applies only to push runs, so an opened run without a push run behind it still reviews", () => {
-    expect(read("templates/caller-workflow.yml")).toContain(
-      "WACHIMAN_EXPECTED_HEAD: ${{ github.event.action == 'synchronize' && github.event.pull_request.head.sha || '' }}",
+  test("the moved-head stop applies to push runs and to a non-push run with a newer-head run behind it", () => {
+    const copy = read("templates/caller-workflow.yml");
+    expect(copy).toContain(
+      "WACHIMAN_EXPECTED_HEAD: ${{ github.event.action == 'synchronize' && github.event.pull_request.head.sha || steps.newer.outputs.expected || '' }}",
     );
+    const steps = copy.slice(copy.indexOf("\n  review:"), copy.indexOf("\n  threads:")).split("\n      - name: ");
+    const newer = steps.findIndex((step) => step.startsWith("Look for a run of a newer head"));
+    expect(newer).toBeGreaterThan(0);
+    expect(steps[newer]).toContain("id: newer");
+    expect(steps[newer]).toContain("github.event.action != 'synchronize'");
+    expect(steps[newer]).toContain("steps.wait.outputs.superseded != 'true'");
+    expect(steps[newer]).toContain('gh api "repos/$REPO/pulls/$PR" --jq .head.sha');
+    expect(steps[newer]).toContain("actions/workflows/$workflow/runs?head_sha=$current&event=pull_request");
+    expect(steps[newer]).toContain('echo "expected=$HEAD_SHA" >> "$GITHUB_OUTPUT"');
+    expect(steps[newer]).toContain("::warning");
+    expect(steps[newer + 1]).toStartWith("Review the pull request");
   });
 
   test("the caller template documents the input", () => {
@@ -246,7 +273,7 @@ describe("thread replies without a push (ADR 0012)", () => {
     expect(input("threads_budget_usd")).toMatch(/default: 0\.25\b/);
     expect(jobOf(workflow, "review")).toContain("WACHIMAN_TRIGGER: ${{ github.event.action }}");
     expect(jobOf(workflow, "review")).toContain(
-      "WACHIMAN_EXPECTED_HEAD: ${{ github.event.action == 'synchronize' && inputs.review_on_push && github.event.pull_request.head.sha || '' }}",
+      "WACHIMAN_EXPECTED_HEAD: ${{ github.event.action == 'synchronize' && inputs.review_on_push && github.event.pull_request.head.sha || steps.newer.outputs.expected || '' }}",
     );
     expect(jobOf(workflow, "review")).toContain("WACHIMAN_AUTO_BUDGET_USD: ${{ inputs.auto_budget_usd }}");
     expect(jobOf(workflow, "on-demand")).toContain("WACHIMAN_TRIGGER: comment");
