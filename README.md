@@ -251,6 +251,7 @@ Wachiman is **source available**, not open source. It is licensed under the
   after that version is made available.** The license says so under "Grant of Future License".
 - **Commercial license:** write to contact@niway.com. There is no price list.
 - **Name and logo:** the license grants no rights to them. See [TRADEMARKS.md](TRADEMARKS.md).
+- **Bundled third-party code:** the Reylo portions bundled in `src/usage/generated/` are MIT-licensed; see [reylo.LICENSE](src/usage/generated/reylo.LICENSE).
 
 ### Licensing history
 
