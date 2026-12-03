@@ -168,9 +168,12 @@ describe("openUsageRun", () => {
   });
 
   test("a prefetch that could not run falls back to running git then", async () => {
-    const missing = join(temp("wachiman-usage-gone-"), "nowhere");
-    const git = await prefetchedGit(missing);
-    expect(git(["remote", "get-url", "origin"], { cwd: missing, timeoutMs: 2000 }).status).not.toBe(0);
+    const later = join(temp("wachiman-usage-later-"), "repo");
+    const git = await prefetchedGit(later);
+    execFileSync("git", ["init", "-q", later]);
+    execFileSync("git", ["-C", later, "remote", "add", "origin", "https://github.com/o/later.git"]);
+    const answer = git(["remote", "get-url", "origin"], { cwd: later, timeoutMs: 2000 });
+    expect({ status: answer.status, url: answer.stdout.trim() }).toEqual({ status: 0, url: "https://github.com/o/later.git" });
   });
 
   test("a run that was begun and never ended is closed as failed", async () => {

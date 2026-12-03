@@ -34,7 +34,6 @@ export function prefetchedGit(repoDir: string): Promise<GitRunner> {
   const started = IDENTITY_CALLS.map((args) => runGitAsync(args, repoDir));
   return Promise.all(started).then((results) => (args, opts) => {
     const at = opts.cwd === repoDir ? IDENTITY_CALLS.findIndex((call) => call.join(" ") === args.join(" ")) : -1;
-    // Only a call that could not start runs again; one that hung is not waited for twice.
     return at >= 0 && (results[at]!.status !== null || results[at]!.timedOut) ? results[at]! : spawnGit(args, opts);
   });
 }
