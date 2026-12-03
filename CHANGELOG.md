@@ -5,6 +5,20 @@
 > (`FSL-1.1-ALv2`). The `LICENSE` file in each release tag says which applies. See the README and
 > [ADR 0013](docs/adr/0013-license-fsl-1-1-alv2.md).
 
+## [1.24.0](https://github.com/niway-dev/wachiman/compare/v1.23.0...v1.24.0) (2026-12-03)
+
+
+### Features
+
+* add the local usage store, not wired in yet (usage log 2/4) ([#358](https://github.com/niway-dev/wachiman/issues/358)) ([35b4146](https://github.com/niway-dev/wachiman/commit/35b41465df30ca98e23284868b4dc32761712bed))
+* import old runs, forget usage rows, first-run notice and docs (usage log 4/4) ([#362](https://github.com/niway-dev/wachiman/issues/362)) ([58e7559](https://github.com/niway-dev/wachiman/commit/58e75597bc68d640ffd1a428dd4462a9bd34beca))
+* record laptop runs and calls in the local usage log (usage log 3/4) ([#360](https://github.com/niway-dev/wachiman/issues/360)) ([d8e5c0a](https://github.com/niway-dev/wachiman/commit/d8e5c0a521b7199f67e7e784915d230914e70671))
+
+
+### Bug Fixes
+
+* **doctor:** report the Bun that runs Wachiman, and test usage schema upgrades ([#366](https://github.com/niway-dev/wachiman/issues/366)) ([a390759](https://github.com/niway-dev/wachiman/commit/a39075996815e65cc1b989c9ac1b4b3ba13c40c0))
+
 ## [1.23.0](https://github.com/niway-dev/wachiman/compare/v1.22.2...v1.23.0) (2026-12-03)
 
 
