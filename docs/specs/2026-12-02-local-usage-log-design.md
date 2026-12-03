@@ -295,8 +295,7 @@ reads the number once before it applies any run, and when a forget moved it, sto
 error and exits 1; running the import again finishes it. That check only covers a forget that begins while
 an import runs. For one that is already running, forget also sets the `meta` key `forget_in_progress`
 (JSON `{all, repos}`: whether `--all` still has to be forgotten, and the repositories, each as a key and the
-absolute `--repo-dir` path that forget used; an empty value is "not set", because `meta` has no delete
-query), in the same write transaction as the generation bump. Setting and clearing the marker each read,
+absolute `--repo-dir` path that forget used; clearing the last scope deletes the key), in the same write transaction as the generation bump. Setting and clearing the marker each read,
 merge and write in one transaction, so overlapping forgets cannot drop each other's repository. Any
 non-empty value that is not a valid `{all, repos}` naming at least one scope (an old or damaged value) is
 treated as `--all`. The marker is persistent: it does not depend on any process being alive. It is cleared

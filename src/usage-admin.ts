@@ -89,7 +89,7 @@ export async function runForget(
     }
   } catch (error) {
     io.stderr(
-      `wachiman: the usage log could not be cleared (${reason(error)}). Nothing was reported as forgotten and the run files were kept; fix the cause and run it again.`,
+      `wachiman: the usage log could not be cleared (${reason(error)}). Nothing was reported as forgotten and the run files were kept; fix the cause and run it again. Until it succeeds, \`wachiman usage import\` may refuse to run.`,
     );
     return 1;
   }

@@ -10,6 +10,7 @@ import {
   failPendingCalls,
   failRun,
   getCallState,
+  deleteMeta,
   getMeta,
   getRunState,
   insertRunFile,
@@ -163,8 +164,10 @@ const readPending = (db: Database): ForgetPending | undefined => {
   return valid && (all === true || repos.length > 0) ? { all: all === true, repos } : { all: true, repos: [] };
 };
 
-const savePending = (db: Database, pending: ForgetPending) =>
-  setMeta.runSync(db, { key: MARKER, value: pending.all || pending.repos.length > 0 ? JSON.stringify(pending) : "" });
+const savePending = (db: Database, pending: ForgetPending) => {
+  if (pending.all || pending.repos.length > 0) setMeta.runSync(db, { key: MARKER, value: JSON.stringify(pending) });
+  else deleteMeta.runSync(db, { key: MARKER });
+};
 
 // Spec, "Forget". `repo` undefined is `--all`.
 export function beginForget(db: Database, repo: { key: string; path: string } | undefined): void {
