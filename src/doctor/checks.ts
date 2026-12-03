@@ -117,7 +117,7 @@ export interface DoctorContext {
   fs: DoctorFs;
   /** A directory that is not the repository, for the tool-version probes. */
   neutralDir: string;
-  /** `version` is undefined when the process is not Bun. Which Bun the launcher picks: ADR 0028. */
+  /** Which Bun the launcher picks: ADR 0028. */
   runtime: { version: string | undefined; path: string };
   version: string;
   install: InstallKind;
