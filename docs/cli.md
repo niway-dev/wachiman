@@ -1192,7 +1192,7 @@ repository's key. It runs no `claude` and calls no GitHub. With no history, `--j
 | --- | --- |
 | `--since <n>d` | Only findings seen in the last `n` days |
 | `--all-repos` | Every repository in the history, not just this clone's |
-| `--json` | The replayed state as `wachiman.history-state/1` JSON (an internal format, like the files it reads) |
+| `--json` | The replayed state as `wachiman.history-state/1` JSON (an internal format, like the files it reads); each finding carries `sources` (the calls that produced it at its latest sighting, see [the formats table](formats/README.md)) when the run file has them |
 | `--verdict <id> correct\|partial\|wrong\|intentional\|not-important [--reason <text>]` | Record your judgement of a finding (the id is in the report and the listing); the listing shows it. `intentional` (the code is meant to be that way) and `not-important` (right, but not worth acting on) feed [`memory report`](#memory); the loop does not release a blocking finding for them, only for `wrong` with a reason. A verdicts file written before these words reads as before |
 | `--forget [--all]` | Delete this repository's history, or all of `~/.wachiman/history`, and the matching rows of the [usage log](usage-log.md#forget); prints what was removed. It takes no `--all-repos`, `--json` or `--since` (usage error) |
 
