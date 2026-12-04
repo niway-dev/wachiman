@@ -5,7 +5,7 @@
  * the tree reads as a git blob (its target text); it is never followed on disk.
  */
 import { lstatSync, readFileSync, realpathSync } from "node:fs";
-import { join, relative, isAbsolute } from "node:path";
+import { join, relative, isAbsolute, sep } from "node:path";
 import type { ReviewChange } from "../formats";
 import { gitFileAt, type CommandRunner } from "../pr-template/gh";
 import type { ReadFileAtCommit } from "./state";
@@ -59,7 +59,7 @@ export function diskReader(run: CommandRunner, repoDir: string): ReadFileAtCommi
       if (!lstatSync(full).isFile()) return undefined;
       const real = realpathSync(full);
       const rel = relative(root, real);
-      if (rel === "" || rel.startsWith("..") || isAbsolute(rel)) return undefined;
+      if (rel === "" || rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel)) return undefined;
       return readFileSync(real, "utf8");
     } catch {
       return undefined;

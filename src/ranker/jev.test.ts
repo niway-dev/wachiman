@@ -157,7 +157,6 @@ describe("scoreStates", () => {
       throw new Error("down");
     });
     const step = await scoreStates(["answers", "http500", "down12345"], { key: KEY, fetch: f, concurrency: 1 });
-    // 100 reported + ceil(7/4) + ceil(9/4)
     expect(step.inputTokens).toBe(100 + 2 + 3);
     expect(step.usd).toBeCloseTo(((100 + 2 + 3) * 0.042) / 1e6, 12);
     expect(step.costEstimated).toBe(true);
@@ -177,6 +176,31 @@ describe("scoreStates", () => {
     expect(refused.costEstimated).toBe(false);
     expect(refused.inputTokens).toBe(0);
     expect((await scoreStates(["a"], { key: "", fetch: asFetch(async () => ok(1, 1, 5)) })).costEstimated).toBe(false);
+  });
+
+  test("a 200 answer with no usage keeps its scores and counts an estimate of the input tokens", async () => {
+    const body = JSON.stringify({ answers: { behaves: { score: 2 }, importance: { score: 3 } } });
+    const step = await scoreStates(["abcdefghi"], { key: KEY, fetch: asFetch(async () => new Response(body)) });
+    expect(step.scores).toEqual([{ behaves: 2, importance: 3 }]);
+    expect(step.inputTokens).toBe(3);
+    expect(step.costEstimated).toBe(true);
+    expect(stepStatus(step)).toBe("ran");
+  });
+
+  test("a prompt that cannot be loaded is a failed step with every finding unscored, and no call", async () => {
+    let calls = 0;
+    const step = await scoreStates(["a", "b"], {
+      key: KEY,
+      fetch: asFetch(async () => (calls++, ok(1, 1, 1))),
+      loadPrompt: () => {
+        throw new Error("ENOENT: prompt-nf1.json");
+      },
+    });
+    expect(calls).toBe(0);
+    expect(step.scores).toEqual([undefined, undefined]);
+    expect(step.unscored).toBe(2);
+    expect(step.errors).toHaveLength(1);
+    expect(stepStatus(step)).toBe("failed");
   });
 
   test("no eligible findings: no call and status none", async () => {
@@ -234,7 +258,7 @@ describe("scoreStates", () => {
     expect(step.unscored).toBe(1);
   });
 
-  test("redirects are refused: the request says so, and a 3xx makes no second request and leaves the finding unscored", async () => {
+  test("redirects are refused: the request is sent with redirect \"error\", and a 3xx answer leaves the finding unscored", async () => {
     const seen: RequestInit[] = [];
     const step = await scoreStates(["a"], {
       key: KEY,

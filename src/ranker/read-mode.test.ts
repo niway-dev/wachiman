@@ -86,8 +86,7 @@ describe("readerForChange", () => {
   });
 
   test("all through a directory symlink whose realpath escapes sends the finding alone", () => {
-    // The index tracks outdir/secret.txt as a regular file; the directory is then swapped for a symlink to
-    // outside, so isTracked passes, lstat sees a file, and only the realpath check can refuse it.
+    // Tracked as a file, then the directory becomes a symlink outside: only the realpath check refuses it.
     mkdirSync(join(dir, "outdir"));
     writeFileSync(join(dir, "outdir/secret.txt"), "tracked\n");
     git("add", "outdir/secret.txt");
@@ -96,6 +95,13 @@ describe("readerForChange", () => {
     const read = readerForChange(change("all"), ctx());
     expect(read("outdir/secret.txt")).toBeUndefined();
     expect(alone("outdir/secret.txt", read)).not.toContain("TOP SECRET");
+  });
+
+  test("all reads a tracked file in a directory whose name starts with two dots", () => {
+    mkdirSync(join(dir, "..foo"));
+    writeFileSync(join(dir, "..foo/a.ts"), "dotdot dir\n");
+    git("add", "..foo/a.ts");
+    expect(readerForChange(change("all"), ctx())("..foo/a.ts")).toBe("dotdot dir\n");
   });
 
   test("all refuses absolute and .. paths, a missing file and a directory", () => {

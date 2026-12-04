@@ -49,7 +49,13 @@ export function parseJsonl(text: string): ReplayRow[] {
     .map((l, i) => {
       const r = JSON.parse(l) as ReplayRow;
       if (!["golden", "fp", "neither"].includes(r.label)) throw new Error(`line ${i + 1}: bad label`);
-      if (!(r.severity in SEVERITY_VALUE)) throw new Error(`line ${i + 1}: bad severity`);
+      if (!Object.hasOwn(SEVERITY_VALUE, r.severity)) throw new Error(`line ${i + 1}: bad severity`);
+      for (const f of ["behaves", "importance"] as const) {
+        const v: unknown = r[f];
+        if (typeof v !== "number" || !Number.isFinite(v) || v < 0 || v > 4) throw new Error(`line ${i + 1}: bad ${f}`);
+      }
+      if (r.confidence !== null && !["high", "medium", "low"].includes(r.confidence as string))
+        throw new Error(`line ${i + 1}: bad confidence`);
       return r;
     });
 }
@@ -62,8 +68,8 @@ export function auc(pos: number[], neg: number[]): number | undefined {
   return (sumPos - (pos.length * (pos.length + 1)) / 2) / (pos.length * neg.length);
 }
 
-/** Higher is more severe, then more confident; a missing confidence is lowest. */
-const baselineValue = (r: ReplayRow) => SEVERITY_VALUE[r.severity]! * 3 + (r.confidence ? CONFIDENCE_VALUE[r.confidence]! : -1);
+/** Higher is more severe, then more confident; a missing confidence is lowest. The severity step (4) exceeds the confidence range (-1 to 2), so confidence never outweighs severity. */
+const baselineValue = (r: ReplayRow) => SEVERITY_VALUE[r.severity]! * 4 + (r.confidence ? CONFIDENCE_VALUE[r.confidence]! : -1);
 
 export const SCORERS = ["baseline", "r1", "r2"] as const;
 export type Scorer = (typeof SCORERS)[number];

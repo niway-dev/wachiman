@@ -216,7 +216,6 @@ describe("review result /2", () => {
     const noRoot = clone();
     (noRoot as { ranker?: unknown }).ranker = { status: "ran" };
     expect(validate(resultSchemaV2, noRoot)).toEqual(['$: unexpected property "ranker"']);
-    // /1 never carries it.
     const v1 = toResultV1(withRanker);
     expect(v1.execution).not.toHaveProperty("ranker");
     expect(v1.findings.every((f) => !("ranker" in f))).toBe(true);

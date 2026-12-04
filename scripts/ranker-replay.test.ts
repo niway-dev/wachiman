@@ -87,7 +87,34 @@ describe("--scope pr", () => {
   });
 });
 
+describe("baseline order", () => {
+  test("a blocker with no confidence ranks above a fix with high confidence", () => {
+    const rows = [
+      row({ id: 1, label: "golden", severity: "blocker", confidence: null }),
+      row({ id: 2, label: "fp", severity: "fix", confidence: "high" }),
+    ];
+    expect(runScope(rows).pooled.all.baseline).toBe(1);
+  });
+});
+
 describe("parseJsonl", () => {
+  const line = (o: Record<string, unknown>) => JSON.stringify({ ...row({ id: 1 }), ...o });
+  test("a severity that is only an inherited property is bad", () => {
+    expect(() => parseJsonl(line({ severity: "toString" }))).toThrow("line 1: bad severity");
+  });
+  test.each([
+    ["behaves", 4.5],
+    ["behaves", -1],
+    ["behaves", "2"],
+    ["importance", null],
+    ["importance", 5],
+  ])("rejects %s of %p, naming the line", (field, value) => {
+    expect(() => parseJsonl(`${line({})}\n${line({ [field]: value })}`)).toThrow(`line 2: bad ${field}`);
+  });
+  test("rejects a confidence that is not high, medium, low or null, and accepts null", () => {
+    expect(() => parseJsonl(line({ confidence: "certain" }))).toThrow("line 1: bad confidence");
+    expect(parseJsonl(line({ confidence: null }))).toHaveLength(1);
+  });
   test("rejects a bad label", () => {
     expect(() => parseJsonl('{"label":"x","severity":"fix"}')).toThrow("bad label");
   });

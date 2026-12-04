@@ -8,7 +8,6 @@ import { join } from "node:path";
 
 export const PROMPT_VERSION = "nf1" as const;
 export const RANKER_MODEL = "jev-1.14.0";
-/** Path of the frozen prompt file, for the hash test. */
 export const PROMPT_PATH = join(import.meta.dir, "prompt-nf1.json");
 
 export interface RankerPrompt {

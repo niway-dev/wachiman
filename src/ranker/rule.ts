@@ -9,7 +9,7 @@
 import type { Confidence } from "../engine";
 
 /** Below this `behaves + importance` (0 to 8) a finding moves to "Probably minor". */
-// Provisional; AC16 of docs/specs/2026-12-04-jev-finding-ranker-design.md sets the final value.
+// See docs/specs/2026-12-04-jev-finding-ranker-design.md, AC16
 export const MINOR_THRESHOLD = 5;
 
 export const RULE_NAME = "r2" as const;

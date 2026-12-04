@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { jevCostUsd, loadPrompt, promptSha256, PROMPT_VERSION, RANKER_MODEL } from "./prompt";
 
 describe("the frozen prompt", () => {
-  test("nf1 is byte-identical to the benchmark's prompts.json", () => {
+  test("the frozen prompt file still has its recorded sha256", () => {
     expect(promptSha256()).toBe("cd116ec08e906dbbf51314d41cf9b7b3f551c9dd799655a81523c0cf55716720");
   });
 

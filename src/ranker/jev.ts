@@ -23,6 +23,8 @@ export interface JevDeps {
   callTimeoutMs?: number;
   stepCapMs?: number;
   concurrency?: number;
+  /** Replaces the frozen-prompt loader, for tests. */
+  loadPrompt?: typeof loadPrompt;
 }
 
 export interface ScoreStep {
@@ -50,11 +52,9 @@ const scoreOf = (answers: unknown, name: string): number | undefined => {
   return typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= 4 ? v : undefined;
 };
 
-/** A message safe to log: the key is cut out of it even if a runtime put it there. */
 const redact = (text: string, key: string): string => (key ? text.split(key).join("[key]") : text);
 
 export async function scoreStates(states: string[], deps: JevDeps): Promise<ScoreStep> {
-  const prompt = loadPrompt();
   const url = deps.url ?? DEFAULT_JEV_URL;
   const perCall = deps.callTimeoutMs ?? CALL_TIMEOUT_MS;
   const step = AbortSignal.timeout(deps.stepCapMs ?? STEP_CAP_MS);
@@ -82,6 +82,14 @@ export async function scoreStates(states: string[], deps: JevDeps): Promise<Scor
     if (states.length > 0) out.errors.push("the ranker URL must be https (http is accepted only for localhost); no call was made");
     return out;
   }
+  let prompt: ReturnType<typeof loadPrompt>;
+  try {
+    if (states.length === 0) return out;
+    prompt = (deps.loadPrompt ?? loadPrompt)();
+  } catch (e) {
+    out.errors.push(redact(`the ranker prompt could not be loaded: ${e instanceof Error ? e.message : String(e)}`, deps.key));
+    return out;
+  }
   let next = 0;
 
   async function one(i: number): Promise<void> {
@@ -100,11 +108,14 @@ export async function scoreStates(states: string[], deps: JevDeps): Promise<Scor
       const importance = scoreOf(body.answers, "importance");
       if (behaves === undefined || importance === undefined) throw new Error("answer without both scores in the range 0 to 4");
       const reported = body.usage?.input_tokens;
-      const tokens = reported === undefined ? 0 : reported;
-      if (typeof tokens !== "number" || !Number.isInteger(tokens) || tokens < 0) throw new Error("answer with an invalid input token count");
+      if (reported !== undefined && (typeof reported !== "number" || !Number.isInteger(reported) || reported < 0))
+        throw new Error("answer with an invalid input token count");
       out.scores[i] = { behaves, importance };
       out.unscored--;
-      out.inputTokens += tokens;
+      if (reported === undefined) {
+        out.inputTokens += Math.ceil(states[i]!.length / 4);
+        out.costEstimated = true;
+      } else out.inputTokens += reported;
     } catch (e) {
       out.inputTokens += Math.ceil(states[i]!.length / 4);
       out.costEstimated = true;
