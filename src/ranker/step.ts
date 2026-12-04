@@ -7,7 +7,7 @@
 import type { Finding } from "../engine";
 import type { FindingRanker, Origin, RunRanker } from "../formats";
 import { isRankerEligible } from "./eligible";
-import { scoreStates, stepStatus, type JevDeps, type ScoreStep } from "./jev";
+import { DEFAULT_JEV_URL, isAllowedRankerUrl, scoreStates, STEP_CAP_MS, stepStatus, type JevDeps, type ScoreStep } from "./jev";
 import { PROMPT_VERSION, RANKER_MODEL } from "./prompt";
 import { MINOR_THRESHOLD, RULE_NAME } from "./rule";
 import { buildState, type ReadFileAtCommit } from "./state";
@@ -50,7 +50,16 @@ export async function runRankerStep<F extends Candidate & { ranker?: FindingRank
 ): Promise<RankerStepResult<F>> {
   const at = findings.flatMap((f, i) => (isRankerEligible(f) ? [i] : []));
   try {
-    const states = at.map((i) => buildState(findings[i]!, deps.read));
+    // Nothing is read through git for a step that will make no call, and reads stop at the step cap.
+    const willCall = Boolean(deps.key) && isAllowedRankerUrl(deps.url ?? DEFAULT_JEV_URL);
+    const readUntil = Date.now() + (deps.client?.stepCapMs ?? STEP_CAP_MS);
+    let late = 0;
+    const states = at.map((i) => {
+      if (!willCall) return undefined;
+      if (Date.now() >= readUntil) return void late++;
+      return buildState(findings[i]!, deps.read);
+    });
+    if (late > 0) deps.log(`Ranker: reading the cited files passed the step cap; ${late} finding${late === 1 ? "" : "s"} not sent`);
     const step = await scoreStates(states, { fetch: deps.fetch, key: deps.key ?? "", url: deps.url, ...deps.client });
     for (const line of step.errors) deps.log(`Ranker: ${line}`);
     return { findings: apply(findings, at, step), run: runOf(step) };

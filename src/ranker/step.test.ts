@@ -105,6 +105,34 @@ describe("runRankerStep", () => {
     expect(out.run).toMatchObject({ status: "failed", calls: 0 });
   });
 
+  test("no key, or a refused URL: no file is read through git, and the record is what it was", async () => {
+    for (const over of [{ key: undefined }, { url: "http://example.com/x" }] as const) {
+      let reads = 0;
+      const out = await runRankerStep([finding(), finding({ title: "U" })], deps({ ...over, read: () => (reads++, "x\n") }));
+      expect(reads).toBe(0);
+      expect(out.run).toMatchObject({ status: "key" in over ? "no-key" : "failed", calls: 0, unscored: 2 });
+    }
+  });
+
+  test("reads that outlast the step cap stop: the remaining findings are not read, not sent and stay unscored", async () => {
+    let reads = 0;
+    let calls = 0;
+    const lines: string[] = [];
+    const out = await runRankerStep(
+      [finding(), finding({ title: "U" })],
+      deps({
+        read: () => (reads++, "x\n"),
+        fetch: asFetch(async () => (calls++, answer(1, 1))),
+        log: (l) => void lines.push(l),
+        client: { stepCapMs: 0 },
+      }),
+    );
+    expect(reads).toBe(0);
+    expect(calls).toBe(0);
+    expect(out.run).toMatchObject({ status: "failed", calls: 0, unscored: 2 });
+    expect(lines.join("\n")).toContain("step cap");
+  });
+
   test("no eligible finding: status none and no call", async () => {
     let calls = 0;
     const list = [finding({ severity: "fix" })];
