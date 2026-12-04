@@ -454,7 +454,7 @@ function minorSection(view: ReviewView, fit: Fit): string | null {
 function considerSlot(view: ReviewView, fit: Fit): string | null {
   const all = view.findings.consider;
   const minor = minorSection(view, fit);
-  // The heading counts every Consider finding, as the glance line does; the collapse below counts the main rows only.
+  // The heading counts minor rows too; only the eight-row collapse threshold counts main rows (Jev ranker spec, Rendering).
   const total = all.length + (view.minor?.length ?? 0);
   if (all.length === 0) return minor ? `### To consider (${total})\n\n${minor}` : null;
   const kept = shownRows(view, fit).consider;
