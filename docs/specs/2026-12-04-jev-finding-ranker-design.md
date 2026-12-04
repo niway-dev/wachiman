@@ -1,0 +1,183 @@
+# Jev finding ranker: order Consider findings and collapse the likely minor ones
+
+- **Status:** proposed (2026-12-04). Tracker: [NIW2-951](https://linear.app/niway/issue/NIW2-951).
+- **ADRs:** [a third-party ranker orders and sections Consider findings only and never drops one](../adr/0071-an-optional-ranker-orders-consider-findings-and-collapses-the-likely-minor-ones.md),
+  [a third-party scoring service receives code only with the consumer's own key](../adr/0072-a-third-party-scoring-service-receives-code-only-with-the-consumers-own-key.md).
+
+## Summary (one minute)
+
+A cheap reviewer (Haiku 5.5 high) finds as many known bugs as Opus on the Martian benchmark at about
+half the cost, but only 26% of what it posts matches a known bug. This spec adds an optional step after the
+review: each Consider finding is scored by Jev, TypeSafe's cheap decision model (about $0.0004 per
+pull request), using the consumer's own TypeSafe key. Consider findings are then ordered by that score,
+and the ones below a threshold move to a collapsed "Probably minor" section with no inline thread.
+Nothing is deleted, and Blocker, Fix and Info findings never move. Without a key the review is
+unchanged.
+
+<!-- visual: comment-layout -->
+
+```mermaid
+flowchart LR
+  R[Review + verifier] --> C{Consider finding?}
+  C -- no --> S[Slot unchanged]
+  C -- yes --> K{Key set and ranker on?}
+  K -- no --> S
+  K -- yes --> J[Jev: behaves, importance]
+  J --> T{Score below threshold?}
+  T -- no --> TC[To consider, ordered]
+  T -- yes --> PM[Probably minor, collapsed, no thread]
+  J -. call failed .-> TC
+```
+
+## What changes
+
+| Thing | Today | After |
+| --- | --- | --- |
+| Order inside To consider | Order the model wrote | Ordered by Jev score and confidence, when the ranker ran |
+| Likely minor Consider findings | Listed with the others, each with an inline thread | Listed in a collapsed "Probably minor (n)" section, no inline thread |
+| Blocker, Fix, Info, pre-existing, security topic | — | Unchanged; never sent to Jev |
+| Secrets the workflow accepts | `ANTHROPIC_API_KEY`, `CLAUDE_CODE_OAUTH_TOKEN` | Plus optional `TYPESAFE_API_KEY` |
+| `.wachiman.yml` | No ranker setting | `ranker: jev` (off by default, read from the base commit) |
+| Result JSON | No ranker fields | Per finding `ranker` scores and section; run-level ranker status and cost |
+| Cost line and ledger | Claude calls only | Plus Jev tokens and dollars |
+
+## Decisions
+
+| # | Decision | Why | ADR |
+| --- | --- | --- | --- |
+| 1 | Only Consider findings are scored and can move. Blocker, Fix, Info, pre-existing and security-topic findings are never sent and never move | Every golden that a 30% cut hid was `consider`. ADR 0057 already limits muting to Consider and Info and excludes security | 0071 (new), reuses 0057 |
+| 2 | Below the threshold means moved to "Probably minor (n)", collapsed inside To consider, with no inline thread. Nothing is dropped | Of 85 audited judge false positives, 2 were wrong and 34 were real defects. The inline threads are the noise a developer feels | 0071 (new) |
+| 3 | The section cut is an absolute threshold on the Jev score, calibrated by the replay. It is not a per-PR percentile | A per-PR percentile would always hide findings, even on a PR where all of them are real. The benchmark ranked across a whole run, not per PR | 0071 (new) |
+| 4 | Rule R2 by default: order by rank(`behaves` + `importance`) + rank(confidence), with severity constant inside Consider. Both scores are stored | R2 beat severity on all 9 held-out runs and on the second set (0.898 against R1's 0.827). `importance` is exactly "runtime defect or minor" | 0071 (new) |
+| 5 | Jev is called with the consumer's own `TYPESAFE_API_KEY` and is off by default. The endpoint URL is configurable | Public is what the consumer runs with their own key. A configurable endpoint leaves a hosted option open without an engine change | 0072 (new), applies 0064 |
+| 6 | `ranker` is read like `model`, `effort` and `mode`: workflow input or environment, then `.wachiman.yml` at the base commit, then off | A pull request must not turn on a service that receives the repository's code | reuses 0049 |
+| 7 | When the key is missing or a call fails, that finding stays unscored and visible in To consider. The review proceeds, with one Run details line | A ranking aid must never block or change a review it could not run | 0071 (new) |
+| 8 | Jev cost is priced from a table and counted in the cost line, the budget estimate and the ledger | Every paid call is counted (ADR 0062, ADR 0021) | reuses 0062, 0021 |
+| 9 | Order inside To consider changes when the ranker runs. This supersedes ADR 0059 decision 10 ("the order of findings is unchanged") for Consider only | The priority trial compares words, and the Jev order applies to both of its arms equally | 0071 (new), amends 0059 |
+
+## Layers
+
+| # | What it builds | Criteria | Risk | Depends on |
+| --- | --- | --- | --- | --- |
+| 1 | Pure ranking rule, Jev client (timeout, usage, price), state builder (finding + 61 lines at the reviewed commit), result fields, `scripts/ranker-replay.ts` over a documented JSONL format | AC2, AC5, AC8 | 🟡 Medium | — |
+| 1b | Benchmarks exporter: writes the replay JSONL from the cached Jev answers and the run labels; reports the replay | AC2 | 🟢 Low | 1 |
+| 2 | Render: "Probably minor (n)" in the GitHub comment (no inline thread) and the local report; size-fitting order | AC4 | 🟢 Low | 1 |
+| 3 | Wiring: `ranker` setting and precedence, `TYPESAFE_API_KEY` in the reusable workflows and caller templates, local CLI flag, cost line, budget estimate, ledger record, docs (`configuration.md`, `SECURITY.md`) | AC3, AC6, AC9 | 🔴 High | 1, 2 |
+| 4 | Validation: about $0.25 of Jev (state agreement and variance), then Haiku-high runs with and without the ranker on the demo-shop scenarios | AC7, AC10 | 🟢 Low | 3 |
+
+Layer 1's replay is a gate. If the calibrated threshold hides more goldens or more High/Critical goldens
+than the benchmark's run-level R2 30% cut, building stops and the owner gets the numbers.
+
+## Open questions
+
+1. Threshold value. The replay sets it (layer 1). The target is the share of Consider findings that the
+   benchmark's run-level R2 30% cut moved, with no more goldens hidden.
+2. Whether to also show Jev's `confidence` field. It is not measured, so this spec does not use it.
+3. TypeSafe's data retention and training policy was not found in primary sources. It must be read
+   before the docs in layer 3 describe it. Until then, `SECURITY.md` states that it is unknown.
+
+## Out of scope
+
+- A hosted Jev proxy, or Niway paying for Jev. The configurable endpoint keeps the door open. Who runs the proxy is decided elsewhere.
+- Dropping, capping or re-labelling any finding. Changing severity or the priority word.
+- Scoring Blocker or Fix findings, or using Jev as a verifier.
+- Ranking files or routing pull requests with Jev. The earlier PR-routing experiments are separate work.
+- Learning thresholds from developer replies.
+
+## Failures this must protect against
+
+- A pull request edits `.wachiman.yml` to turn the ranker on, which sends code to a third party on the base's key.
+- A local review of employer code sends fragments to TypeSafe because an environment key happens to be set.
+- A Blocker, Fix or security finding ends up collapsed.
+- A clean pull request loses findings to a percentile cut.
+- Jev is slow or down and the review hangs, fails, or posts a different comment.
+- One failed call drops its finding instead of leaving it unscored and visible.
+- The key appears in a log, the result JSON or the comment.
+- A cited line falls outside the file (deleted file, or a finding with no line), and the state builder throws.
+- The Jev cost is missing from the cost line or the ledger, so the budget gate under-counts.
+- The comment's size fitting drops "Probably minor" before lower slots, or drops a slot that ADR 0055 says is never dropped.
+- The rule silently changes between releases, so results JSON from two versions cannot be compared.
+
+## Acceptance criteria
+
+- [ ] **AC1** This spec and ADRs 0071 and 0072 are merged in `docs/`.
+- [ ] **AC2** `bun scripts/ranker-replay.ts <jsonl> --scope run` reproduces the held-out pooled AUCs of the benchmark (R1 0.746, R2 0.727, baseline 0.680, within ±0.002). `--scope pr --consider-only --threshold T` reports goldens, High/Critical goldens and precision hidden for each T, and the chosen T is recorded in the code with that report linked.
+- [ ] **AC3** With the ranker off, without a key, or with every Jev call failing, the comment and the local report are byte-identical to today's on the existing fixtures, apart from one Run details line when the ranker was on.
+- [ ] **AC4** With a key, Consider findings render ordered by the rule. Those below T render inside a collapsed "Probably minor (n)" section with no inline thread, in both the GitHub comment and the local report (fixture tests).
+- [ ] **AC5** Unit tests show that Blocker, Fix, Info, pre-existing and security-topic findings are never sent to Jev and never change slot.
+- [ ] **AC6** Jev tokens and dollars appear in the cost line, the budget estimate and the ledger record (tests over a fake Jev server).
+- [ ] **AC7** A report in `docs/research/` gives the agreement of the engine's state builder with the cached benchmark scores (Spearman), and the variance across 3 repeat calls on 50 states.
+- [ ] **AC8** The result JSON stores, per scored finding, `behaves`, `importance`, the rule name, the prompt version and the section. The run-level object stores status, calls, tokens and dollars.
+- [ ] **AC9** A `.wachiman.yml` change to `ranker` on the pull request's head has no effect (test). Local mode ranks only with an explicit `--ranker jev` or `WACHIMAN_RANKER=jev`.
+- [ ] **AC10** Demo-shop scenarios reviewed with Haiku 5.5 high, with and without the ranker, are reported: findings per section, planted bugs in each section, and cost.
+
+---
+
+## Evidence
+
+All figures come from niway-dev/wachiman-benchmarks#65, folder `2026-12-04-jev-router/noise-filter/`:
+
+- **Held-out** (`heldout/README.md`): 9 judged Martian runs that Jev never saw, with frozen prompts. Pooled AUC of golden against judge false positive: baseline (severity then confidence) 0.680, R1 0.746 (+0.066, 95% CI 0.036–0.100), R2 0.727 (+0.047, CI 0.019–0.078). Both beat the baseline on 9 of 9 runs. For High/Critical goldens: baseline 0.724, R1 0.802, R2 0.810.
+- **Second set** (`second-set/README.md`): 10 agent-orchestrator pull requests, 189 findings, with a model judge ruling real against style or false. Pooled: baseline 0.657, R1 0.827, R2 0.898.
+- **What a cut hides** (`what-is-hidden/README.md`): at the bottom 30% by R2, pooled over the 9 held-out runs, 12.0% of goldens and 5.3% of High/Critical goldens are hidden, and precision goes from 37.8% to 47.1%. Every golden hidden in the audited arms was labelled `consider` by the reviewer. Of 85 audited judge false positives, 2 were wrong, 34 were real defects missing from the goldens, and 47 were true but minor.
+- **Cost:** 1,623 billed input tokens per finding on average, at $0.042 per million input tokens (output is free). About 9,800 tokens, $0.0004, per pull request when every finding is scored. Scoring only Consider findings costs less.
+- **Not measured:** a per-PR rule; Jev's run-to-run variance; human labels. About half of the benchmark's code came from the pull request's current head rather than the reviewed commit. On the exact-commit subset, R1 still beats the baseline on 9 of 9 runs (+0.057).
+
+The earlier scorer experiment (wachiman-benchmarks `martian/analysis/2026-11-11-scorer/README.md`) already set the direction this spec follows: "findings are never dropped or capped; a second cheap pass sends each Opus finding either to the main section or to a 'needs human verification' section". A Haiku scorer measured there separated serious from minor findings (AUC 0.825) at about $0.009 per pull request. Jev does the same job for about a twentieth of that price, and adds code context.
+
+## Why the two scores differ
+
+Both rules beat severity alone everywhere they were tested. R1 adds only `behaves` ("does the code shown do what the finding says"). R2 also adds `importance` ("assuming it is true, is it a runtime defect or style, docs, tests or speculation"). On Martian, R2 scores slightly lower against goldens because the golden list includes typos and dead code, which `importance` ranks low on purpose. On the second set, where the label is "runtime defect", R2 is clearly better. For a section named "Probably minor", R2 asks the right question. Both scores come from the same call at no extra cost, and both are stored.
+
+## The rule
+
+Inside one review, over the Consider findings that are eligible (decision 1):
+
+- `s = behaves + importance` (0 to 8, from Jev's probability-weighted scores).
+- Order: by `rank(s) + rank(confidence)` descending, with average ranks for ties. Ties keep the model's order.
+- Section: `s < T` moves the finding to "Probably minor". T is a constant in the code, set by the replay and linked to its report.
+- An unscored finding (failed call, or one that could not be built) is ordered after the scored main findings and stays in To consider.
+
+The prompt is the benchmark's frozen `nf1` (`prompts.json`), copied verbatim with its version. A prompt change is a new version, and the result JSON records which version ran.
+
+## The state sent to Jev
+
+The finding's severity, `path:line`, title and body, then 61 lines of the cited file at the reviewed commit, centred on the line. The same construction as the benchmark's `prepare.py`, except that the commit is always the exact one reviewed. A finding without a line sends the first 61 lines. A missing file sends the finding alone. Nothing else is sent: no diff, no other files, no repository name. The key is read from the environment and is never logged.
+
+## Calls and failure
+
+- One call per eligible finding, up to 4 in parallel, with a 10-second timeout per call and a 60-second cap for the step.
+- A failed or timed-out call leaves that finding unscored. If every call fails, the run-level status is `failed` and the comment says so once in Run details.
+- The result JSON records the tokens Jev reports. Dollars are priced from a per-model table: `jev-1.14.0` at $0.042 per million input tokens.
+
+## Rendering
+
+The GitHub comment adds a sub-section at the end of slot 6:
+
+```
+To consider (4)
+  1. … (ordered by the rule)
+  ▸ Probably minor (5)      ← <details>, numbered rows, no inline thread
+```
+
+The "collapsed above eight rows" rule for To consider counts only the main rows. In size fitting,
+"Probably minor" is cut before To consider's main rows and after the slots that ADR 0055 already drops
+first. The local report (`src/sinks/markdown.ts`) adds a "Probably minor" group after the main group.
+
+## Settings
+
+| Where | Name | Values |
+| --- | --- | --- |
+| Workflow input | `ranker` | `off` (default) or `jev` |
+| Workflow secret | `TYPESAFE_API_KEY` | optional |
+| Environment | `WACHIMAN_RANKER`, `TYPESAFE_API_KEY`, `WACHIMAN_RANKER_URL` | as above; the URL defaults to `https://api.typesafe.ai/v1/systemone` |
+| `.wachiman.yml` (base commit) | `ranker` | `off` or `jev` |
+| CLI | `wachiman local --ranker jev` | the only way to turn it on locally, together with `WACHIMAN_RANKER` |
+
+The ranker runs only when it is on and a key is present. When it is on without a key, Run details says so.
+
+## Sources
+
+- State of the art: CodeRabbit `reviews.profile: quiet` keeps only the important comments inline and groups the rest in the summary ([docs](https://docs.coderabbit.ai/reference/configuration)). Greptile has `strictness` and a `collapsible` confidence section ([docs](https://www.greptile.com/docs/code-review-bot/greptile-json)). Qodo PR-Agent removes suggestions below a score threshold (setting names reported by third parties, not verified). Cursor Bugbot filters inside its pipeline and reports no precision or recall ([blog](https://cursor.com/blog/building-bugbot)). This spec relocates, as CodeRabbit and Greptile do, and does not remove.
+- Jev API: `POST /v1/systemone`, a `score` question with 2 to 10 ordered criteria, an answer with `score`, `probabilities` and `confidence`, and a 64k context ([docs](https://docs.typesafe.ai/primitives/score), [models](https://docs.typesafe.ai/models)).
+- Related decisions: ADR 0003 (severity), ADR 0027 (the verifier drops only with a disproof), ADR 0049 (settings read from the base), ADR 0055 (comment slots), ADR 0057 (muting limited to Consider and Info), ADR 0059 (priority trial), ADR 0062 and ADR 0021 (budgets), ADR 0064 (new behavior is opt-in), the [comment layout spec](2026-11-14-review-comment-layout-design.md), the [calibrated priority spec](2026-11-18-calibrated-finding-priority-design.md) (which rejects "dropping or capping low-priority findings before posting"; this spec does neither), and the [verifier spec](2026-11-08-findings-verifier-design.md), decision 7 ("the role that decides is never cheapened"). Jev decides no drop and no label, only order and section.

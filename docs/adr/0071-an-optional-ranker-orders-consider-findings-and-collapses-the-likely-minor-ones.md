@@ -1,0 +1,85 @@
+# ADR 0071: An optional ranker orders Consider findings and collapses the likely minor ones
+
+- **Status:** proposed 2026-12-04. Not implemented. Design: [Jev finding ranker](../specs/2026-12-04-jev-finding-ranker-design.md).
+  Tracker: [NIW2-951](https://linear.app/niway/issue/NIW2-951). Applies
+  [ADR 0064](0064-new-review-behavior-is-opt-in-per-repository-and-off-by-default.md) (opt-in, off by
+  default) and [ADR 0049](0049-model-and-effort-in-wachiman-yml-read-from-the-base-commit.md) (read at
+  the base commit). It follows the limit of
+  [ADR 0057](0057-a-memory-exception-is-applied-after-discovery-and-every-muted-finding-is-shown.md)
+  (only Consider and Info can be set aside, never security). Once implemented, it supersedes decision 10 of
+  [ADR 0059](0059-the-finding-priority-is-derived-from-a-calibration-table.md) for Consider findings
+  only: the order inside To consider changes when the ranker runs.
+
+## Context
+
+A cheap reviewer (Haiku 5.5 high) finds as many known bugs as Opus on the Martian benchmark, but only
+26% of what it posts matches one. Most of the rest is not wrong: of 85 audited judge false positives, 2
+were wrong, 34 were real defects missing from the golden list and 47 were true but minor
+(wachiman-benchmarks `martian/analysis/2026-11-11-scorer/audit/README.md`). An earlier experiment set
+the direction: findings are never dropped or capped, and a cheap second pass moves the likely minor
+ones to a section of their own (same folder, `README.md`).
+
+Jev, TypeSafe's decision model, scores one finding plus the code around it for about 1,600 input
+tokens. Ranked together with severity, its scores separate golden findings from judge false positives
+better than severity alone on 9 of 9 held-out runs and on a second set of 10 non-Martian pull requests
+(niway-dev/wachiman-benchmarks#65, `2026-12-04-jev-router/noise-filter/`). Every golden that a 30% cut
+hid had been filed `consider` by the reviewer.
+
+## Decision
+
+1. An optional ranker step runs after the review and the verifier. It scores only Consider findings
+   on new code. Blocker, Fix, Info, pre-existing and security-topic findings are never sent and never
+   move.
+2. A scored Consider finding below an absolute threshold moves to a collapsed "Probably minor (n)"
+   section inside To consider. It has no inline thread, keeps its number, and stays in the result JSON
+   and the local report. The ranker drops nothing, changes no severity and changes no priority word.
+3. The threshold is a constant on the score, set from a replay of the benchmark's cached answers and
+   linked to its report. It is not a per-PR percentile.
+4. The first ranker is Jev with rule R2: the score is `behaves + importance`, and findings are ordered by
+   the rank of that score plus the rank of confidence. Both scores, the rule name and the prompt version
+   are stored for each scored finding.
+5. A finding whose call failed stays unscored and visible in To consider. A ranker that could not run
+   leaves the review as it would be without it, apart from one Run details line.
+6. The setting is `ranker` (`off` or `jev`), read like `mode`: workflow input or environment first,
+   then `.wachiman.yml` at the base commit, then `off`.
+
+## Alternatives rejected
+
+- **Hide or drop the bottom findings.** The hidden part holds real defects: at a 30% cut, 4 of the 34
+  audited real defects and 3 High golden bugs on the Opus arm. A collapsed section costs one click.
+- **A per-PR percentile cut.** It always moves findings, even on a pull request where all of them are
+  real. The benchmark never measured a per-PR rule.
+- **Score Blocker and Fix too.** No hidden golden was Blocker or Fix, and collapsing one would break the
+  rule ADR 0057 states for memory: nothing serious is set aside by a cheap signal.
+- **Rule R1 (`behaves` only).** It gained more against Martian goldens (+0.066 against +0.047), which
+  include typos and dead code. Against "runtime defect" labels R2 is better (0.898 against 0.827), and that
+  is the question a "Probably minor" section asks. R1 can be measured later from the stored scores.
+- **A Claude scorer (Haiku).** It separates serious from minor findings about as well (AUC 0.825 on
+  audited labels) but costs about twenty times more per pull request and needs a tool session.
+- **Use Jev as a verifier.** The verifier spec keeps the role that drops findings on a strong model.
+  Jev only orders and sections.
+
+## Consequences
+
+- The order of To consider findings depends on a third-party model when the ranker runs. Results JSON
+  from runs with and without it differ in order, not in content.
+- A new comment sub-section, and a new step in size fitting: "Probably minor" is cut before the main
+  rows of To consider.
+- The calibrated threshold is tied to Jev's model and prompt version. A new model or prompt needs a new
+  replay before its threshold changes.
+- The priority trial (ADR 0059) keeps comparing words. Both of its arms get the same Jev order.
+
+## Non-goals
+
+- Learning the threshold from developer replies.
+- Ranking files or routing pull requests.
+- A hosted ranker (see [ADR 0072](0072-a-third-party-scoring-service-receives-code-only-with-the-consumers-own-key.md)).
+
+## Reopen when
+
+- On demo-shop or field reviews, a planted or confirmed bug lands in "Probably minor" more often than
+  the replay predicted; or
+- developers answer `Verdict: correct` on "Probably minor" findings at a rate close to the main section's; or
+- Jev's repeat calls disagree enough that the same finding changes section between two runs of one head
+  more than one time in ten; or
+- a Claude model reaches the same separation at a comparable price inside the review call itself.
