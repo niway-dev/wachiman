@@ -812,11 +812,11 @@ tools and readable directories as the review call. Its findings carry the source
 
 With `instead`, no call is added: the review call of each batch, including a batch with no code, takes the
 file's text as its task, and **Wachiman's own patrol task does not run**. What stays is the framing, the
-severity rules, the findings schema, the risk facts, the replies to review threads, batching, deduplication
-and the verifier. What goes is the built-in instruction on how to review (read every file in full, read callers
-to confirm a finding), the questions about what the change does to the running product (so the review
-call returns no `contracts`), and the optional paragraphs of the `review` key. Detective's K9 units run as
-before. Every finding of that call carries the source `prompt`, and the summary line says that the prompt ran
+severity rules, the findings schema, the risk facts, the questions about what the change does to the running
+product and the `contracts` they produce, the replies to review threads, batching, deduplication and the
+verifier. What goes is the built-in defect-finding text: the instruction on how to review (read every file in
+full, read callers to confirm a finding) and the optional paragraphs of the `review` key. Detective's K9 units
+run as before. Every finding of that call carries the source `prompt`, and the summary line says that the prompt ran
 instead of patrol's task and that Wachiman's own patrol task did not run. Treat such a review as the
 repository's own review, not as Wachiman's measured one. The setting is read at the merge-base (HEAD with `--working-tree`), so a branch cannot change it, and a run from an `--input` file reads no setting;
 `wachiman local --prompt <file>` (with `--prompt-runs beside` or `instead`) reads the file from the working tree instead,

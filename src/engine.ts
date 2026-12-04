@@ -6017,9 +6017,7 @@ outside the diff's hunks. Read files of other parts or callers in the repository
 finding that crosses them. Report findings only on this
 part's files. You do not manage a budget: the harness that runs you enforces its own limits, so
 never shorten your reading to save effort.`;
-  const promptSections = instead
-    ? `${RISK_PARAGRAPH}${ctx.claims ? `\n\n${claimsParagraph(ctx.claims)}` : ""}`
-    : `${RISK_PARAGRAPH}${ctx.siblingConventions ? `\n\n${SIBLING_CONVENTIONS_PARAGRAPH}` : ""}${ctx.claims ? `\n\n${claimsParagraph(ctx.claims)}` : ""}${ctx.commentsPointToDocs ? `\n\n${COMMENT_PARAGRAPH}` : ""}${rewrittenParagraph}
+  const promptSections = `${RISK_PARAGRAPH}${instead || !ctx.siblingConventions ? "" : `\n\n${SIBLING_CONVENTIONS_PARAGRAPH}`}${ctx.claims ? `\n\n${claimsParagraph(ctx.claims)}` : ""}${instead || !ctx.commentsPointToDocs ? "" : `\n\n${COMMENT_PARAGRAPH}`}${instead ? "" : rewrittenParagraph}
 
 ${FLOW_QUESTIONS}${renderDataPathQuestions(questions)}`;
   return `You are reviewing ${ctx.describe}, checked out at its head commit ${ctx.headSha}.
