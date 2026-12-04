@@ -1388,6 +1388,11 @@ describe("review modes", () => {
       );
     });
 
+    test("the result of an instead run still fits the /2 schema", async () => {
+      const result = await reviewChange(branchInput({ ownPrompt: ownPrompt() }), options(), coreDeps(insteadProvider()).deps);
+      expect(validate(resultSchema, result)).toEqual([]);
+    });
+
     test("no extra call is made: the count equals the off state's (AC9e)", async () => {
       for (const [mode, expected] of [
         ["patrol", 1],

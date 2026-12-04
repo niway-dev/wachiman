@@ -70,7 +70,7 @@
           "minimum": 1
         },
         "ownPrompt": {
-          "description": "The repository's own review prompt this run used, which ran as one more call per batch beside the review call: the file, where it was read (a commit or the working tree), its role, and how the batches went. Absent when none was set.",
+          "description": "The repository's own review prompt this run used: the file, where it was read (a commit or the working tree), its role, and how the batches went. Absent when none was set.",
           "type": "object",
           "additionalProperties": false,
           "required": ["file", "runs", "from", "batches"],
@@ -79,7 +79,8 @@
               "type": "string"
             },
             "runs": {
-              "enum": ["beside"]
+              "description": "`beside`: it ran as one more call per batch next to the review call. `instead`: it was the task of the review call itself, no call was added, and Wachiman's own patrol task did not run.",
+              "enum": ["beside", "instead"]
             },
             "from": {
               "description": "`commit <short sha>` or `working tree`.",
@@ -91,7 +92,7 @@
               "minimum": 0
             },
             "skipped": {
-              "description": "The batches that made no own-prompt call: no room for it, or the batch never started. Absent when none.",
+              "description": "For `beside`, the batches that made no own-prompt call: no room for it, or the batch never started. Absent when none, and always absent for `instead`.",
               "type": "integer",
               "minimum": 1
             },
