@@ -371,6 +371,14 @@ export function skippedFileModel(provider: string, model: string): string | unde
 }
 
 /**
+ * The workflow's own config after the file's model or effort was refused: the model and effort fall back to
+ * `routed`'s, and the ranker the file set stays, because the refused values have nothing to do with it.
+ */
+export function withoutFileModelAndEffort(routed: EngineConfig, applied: EngineConfig): EngineConfig {
+  return { ...routed, ranker: applied.ranker, rankerSource: applied.rankerSource };
+}
+
+/**
  * `config` with the file's `model` and `effort` where nothing explicit set them: a value that came
  * from the environment is never replaced, and a default always is. On Claude Code a file model
  * that is not a known Claude model is skipped with a warning naming `where` (Claude Code's

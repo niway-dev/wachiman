@@ -40,7 +40,7 @@
  */
 import { existsSync, readFileSync, statSync, writeSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { missingSettingsNotice, wantsRepoSettings } from "./repo-settings";
+import { missingSettingsNotice, wantsRepoSettings, withoutFileModelAndEffort } from "./repo-settings";
 import { writeStepSummary, type CallCost } from "./cost";
 import { loadConfig, UsageError } from "./config";
 import { runTelemetry } from "./telemetry/command";
@@ -557,7 +557,7 @@ export async function main(argv: string[], env: Record<string, string | undefine
           `wachiman: ignored model/effort from .wachiman.yml at the base commit: ${error instanceof Error ? error.message : error}; using the workflow's values.`,
         );
         provider = before;
-        config = routed;
+        config = withoutFileModelAndEffort(routed, config);
       }
     }
     const costs: CallCost[] = [];

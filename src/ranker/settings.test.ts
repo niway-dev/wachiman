@@ -3,7 +3,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { loadConfig } from "../config";
 import { GhError, withBaseSettings, type GhFn } from "../engine";
 import { parseLocalArgs, withLocalSettings, withRankerFlag } from "../local";
-import { applyRepoSettings, fileSettingsNote, parseRepoSettings, wantsRepoSettings } from "../repo-settings";
+import { applyRepoSettings, fileSettingsNote, parseRepoSettings, wantsRepoSettings, withoutFileModelAndEffort } from "../repo-settings";
 import { commit, emptyRepo, git, removeTempRepos } from "../../test/support/temp-repo";
 
 const BASE = "b".repeat(40);
@@ -160,5 +160,15 @@ describe("local: --ranker", () => {
     expect(withRankerFlag(loadConfig({ WACHIMAN_RANKER: "jev" }), "off")).toMatchObject({ ranker: "off" });
     expect(withRankerFlag(loadConfig({ WACHIMAN_RANKER: "jev" }), undefined)).toMatchObject({ ranker: "jev" });
     expect(withRankerFlag(loadConfig({}), undefined)).toMatchObject({ ranker: "off" });
+  });
+});
+
+describe("CI: the provider fallback after a refused model or effort", () => {
+  test("falls back to the workflow's model and effort and keeps the ranker the base file set", () => {
+    const routed = loadConfig({});
+    const applied = ci({}, { base: "model: claude-haiku-5-5\neffort: low\nranker: jev\n" }).config;
+    expect(applied.effort).toBe("low");
+    const kept = withoutFileModelAndEffort(routed, applied);
+    expect(kept).toMatchObject({ model: routed.model, effort: routed.effort, ranker: "jev", rankerSource: "file" });
   });
 });
