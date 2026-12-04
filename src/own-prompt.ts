@@ -69,7 +69,10 @@ export function loadOwnPrompt(setting: OwnPromptSetting, source: OwnPromptSource
   } catch (error) {
     throw new UsageError(`${name} could not be read: ${error instanceof Error ? error.message : String(error)}`);
   }
-  if (bytes === null) throw new UsageError(`${name} was not found ${where}.`);
+  if (bytes === null)
+    throw new UsageError(
+      source.kind === "commit" ? `${name} was not found ${where}, or is not a regular file there.` : `${name} was not found ${where}.`,
+    );
   if (bytes.length > OWN_PROMPT_MAX_BYTES)
     throw new UsageError(
       `${name} is over ${OWN_PROMPT_MAX_BYTES / 1024} KB (${bytes.length} bytes). A prompt is never cut, because a cut task is a different task: shorten the file.`,

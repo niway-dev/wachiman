@@ -812,7 +812,7 @@ whose task is the file's text, inside Wachiman's own framing (the diff, the repo
 severity rules) and findings schema, with the same tools and readable directories as the review call.
 Its findings carry the source `prompt`. The setting is read at the merge-base (HEAD with `--working-tree`), so a branch cannot change it, and a run from an `--input` file reads no setting;
 `wachiman local --prompt <file>` (with `--prompt-runs beside`) reads the file from the working tree instead,
-and wins over the setting. A file that is missing, empty, not UTF-8 text or over 64 KB stops the run with exit 2 before any
+and wins over the setting. A file that is missing (at the merge-base, a link, folder or submodule counts as missing), empty, not UTF-8 text or over 64 KB stops the run with exit 2 before any
 model call; it is never cut. The estimate counts the extra call on every batch. A batch with room for the
 review call alone makes no own-prompt call, and the summary line says on how many batches the prompt did not
 run and how many returned nothing usable (that call is dropped, like a failed K9 call). A broken `prompt` key is ignored with

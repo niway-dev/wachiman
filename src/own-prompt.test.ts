@@ -17,6 +17,10 @@ describe("loadOwnPrompt (AC10)", () => {
     expect(() => loadOwnPrompt(setting, { kind: "working-tree" }, () => null)).toThrow("not found in the working tree");
   });
 
+  test("at a commit a missing file says a link or folder there fails too, so the user does not hunt for a missing file", () => {
+    expect(() => loadOwnPrompt(setting, source, () => null)).toThrow("or is not a regular file there");
+  });
+
   test.each([
     ["UTF-16 text", Buffer.from("\ufeffLook for missing tests.\n", "utf16le")],
     ["bytes that are not UTF-8", Buffer.from([0x4c, 0x6f, 0xff, 0xfe, 0x6b])],
