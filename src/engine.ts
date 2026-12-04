@@ -140,7 +140,7 @@ import { buildView, refusedView, type ReviewView } from "./review-format/view";
 import { batchDistributed, distributedResultFields, plainText, verifierDistributed, type DistributedContext } from "./distributed";
 import { isCheckedLockfile, lockfileCheckOf } from "./lockfile-check";
 import { settleModelText } from "./sibling-references";
-import { armFor, priorityOf, PRIORITY_GLOSS, PRIORITY_WORD, type Arm, type Priority } from "./priority";
+import { armFor, priorityOf, PRIORITY_GLOSS, PRIORITY_WORD, TRACK_RECORD, type Arm, type Priority } from "./priority";
 import {
   annotateUnverified,
   applyVerdicts,
@@ -513,9 +513,6 @@ const cell = (text: string) =>
     .replaceAll("|", "\\|")
     .replaceAll("`", "\\`");
 const uncell = (text: string) => text.replaceAll("\\|", "|").replaceAll("\\`", "`");
-
-/** The Track record row. Layer 1 counts no outcomes, so every finding says so (spec decision 19). */
-const TRACK_RECORD = "no record yet · seed";
 
 /**
  * The GitHub body of an inline finding, before the signature: a table whose first cell is the

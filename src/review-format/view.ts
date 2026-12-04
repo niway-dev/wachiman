@@ -10,9 +10,10 @@
 import type { Contract } from "../contracts";
 import type { BatchReport, Confidence, Finding, ReviewFile, ReviewOutput, Severity, Topic, Unreviewable } from "../engine";
 import type { Fidelity } from "../fidelity/types";
-import type { Origin, ResultFinding, ResultVerificationV2, Tier, VerifierStop } from "../formats";
+import type { FindingRanker, Origin, ResultFinding, ResultVerificationV2, Tier, VerifierStop } from "../formats";
 import { MEMORY_OVER_BUDGET } from "../memory/load";
 import { MEMORY_ENTRY_NOTICE, MEMORY_EXCEPTIONS_NOT_APPLIED, MUTED_HEADING } from "../memory/mute";
+import { rankFindings } from "../ranker/rule";
 import { priorityOf, type Arm, type Priority } from "../priority";
 import type { JudgementKind, JudgementItem, RiskFact, RiskKind, RiskLevel, RiskMap } from "../risk";
 import { sectionOf, tierWord } from "../verify";
@@ -180,6 +181,11 @@ export interface ReviewView {
   earlierThreads: EarlierThreads;
   glance: GlanceRow[];
   findings: Record<FindingSlot, FindingRow[]>;
+  /**
+   * The Consider findings the ranker set under "Probably minor", in the order the ranker gave: rows with no
+   * thread, shown after the main To consider rows. Absent when the ranker is off or moved none, so such a view is today's.
+   */
+  minor?: FindingRow[];
   needsPerson: NeedsPersonItem[];
   risk: RiskView | null;
   contracts: { open: Contract[]; closed: Contract[] };
@@ -192,14 +198,14 @@ export interface ReviewView {
 }
 
 /** The findings of every slot counted: what the glance row and the status read. */
-export function countFindingRows(findings: ReviewView["findings"]): FindingCounts {
+export function countFindingRows(findings: ReviewView["findings"], minor: FindingRow[] = []): FindingCounts {
   const count = (rows: FindingRow[], s: Severity) => rows.filter((r) => r.severity === s).length;
-  const mine = [...findings.toFix, ...findings.consider, ...findings.info];
+  const mine = [...findings.toFix, ...findings.consider, ...minor, ...findings.info];
   const byPriority: Record<Priority, number> = { must: 0, should: 0, could: 0, fyi: 0 };
   for (const r of mine) byPriority[r.priority]++;
   const blockers = count(findings.toFix, "blocker");
   const fixes = count(findings.toFix, "fix");
-  const considers = findings.consider.length;
+  const considers = findings.consider.length + minor.length;
   const info = findings.info.length;
   return {
     blockers,
@@ -228,6 +234,7 @@ export function refusedView(view: ReviewView): ReviewView {
       preExisting: none(f.preExisting),
       info: none(f.info),
     },
+    ...(view.minor ? { minor: none(view.minor) } : {}),
   };
 }
 
@@ -235,7 +242,7 @@ export function refusedView(view: ReviewView): ReviewView {
 export interface ViewInput {
   /** A finding's `anchor`, when given (a `ReviewResult`'s), decides whether it has a thread; else `commentable` does. */
   output: Omit<ReviewOutput, "findings"> & {
-    findings: (Finding & Partial<Pick<ResultFinding, "anchor" | "origin" | "verification" | "priority" | "rank">>)[];
+    findings: (Finding & Partial<Pick<ResultFinding, "anchor" | "origin" | "verification" | "priority" | "rank" | "ranker">>)[];
   };
   files: ReviewFile[];
   /** `owner/name`: with `headSha` it makes a location a link to its file and line. */
@@ -282,6 +289,20 @@ export function splitMemoryNotices(summary: string): { prose: string; notices: s
   return { prose: paragraphs.slice(0, at).join("\n\n"), notices: paragraphs.slice(at).join("\n\n") };
 }
 
+/** The findings with those of To consider in the ranker's order; the same array when none carries a ranker record. */
+function orderedByRanker<F extends { confidence?: Confidence; ranker?: FindingRanker }>(findings: F[], slotOf: (f: F) => FindingSlot): F[] {
+  const at = findings.flatMap((f, i) => (slotOf(f) === "consider" ? [i] : []));
+  if (!at.some((i) => findings[i]!.ranker)) return findings;
+  const order = rankFindings(
+    at.map((i) => ({ confidence: findings[i]!.confidence, behaves: findings[i]!.ranker?.behaves, importance: findings[i]!.ranker?.importance })),
+  );
+  const out = [...findings];
+  order.forEach((r, k) => {
+    out[at[k]!] = findings[at[r.index]!]!;
+  });
+  return out;
+}
+
 export function buildView(input: ViewInput): ReviewView {
   const { output, files, headSha, since } = input;
   const commentable = input.commentable ?? new Map<string, ReadonlySet<number>>();
@@ -299,22 +320,27 @@ export function buildView(input: ViewInput): ReviewView {
   const where = (path: string, line: number) => ({ displayPath: name(path), location: displayLocation(name(path), line) });
 
   const findings: ReviewView["findings"] = { toFix: [], investigate: [], consider: [], preExisting: [], info: [] };
-  for (const f of output.findings) {
+  const minor: FindingRow[] = [];
+  const slotOf = (f: (typeof output.findings)[number]): FindingSlot => {
     const section = sectionOf(f);
-    const slot: FindingSlot =
-      f.severity === "info"
-        ? "info"
-        : section === "pre-existing"
-          ? "preExisting"
-          : section === "inconclusive"
-            ? "investigate"
-            : f.severity === "consider"
-              ? "consider"
-              : "toFix";
+    return f.severity === "info"
+      ? "info"
+      : section === "pre-existing"
+        ? "preExisting"
+        : section === "inconclusive"
+          ? "investigate"
+          : f.severity === "consider"
+            ? "consider"
+            : "toFix";
+  };
+  for (const f of orderedByRanker(output.findings, slotOf)) {
+    const slot = slotOf(f);
     // As the engine decides today: a finding of this change has a thread when its line is in the diff.
     const mine = slot === "toFix" || slot === "consider";
     const inDiff = mine && (f.anchor ? f.anchor === "diff" : commentable.get(f.path)?.has(f.line) === true);
-    findings[slot].push({
+    // The ranker's section is read as stored; a minor finding never has a thread, whatever its line.
+    const isMinor = slot === "consider" && f.ranker?.section === "minor";
+    (isMinor ? minor : findings[slot]).push({
       severity: f.severity,
       priority: f.priority ?? priorityOf(f).priority,
       tier: tierWord(f),
@@ -327,8 +353,8 @@ export function buildView(input: ViewInput): ReviewView {
       title: f.title,
       body: f.body,
       // An Info finding never opens a thread, even on a diff line.
-      inlineThread: inDiff,
-      outsideDiff: mine && !inDiff,
+      inlineThread: inDiff && !isMinor,
+      outsideDiff: mine && !inDiff && !isMinor,
     });
   }
   // Blockers first: the size fitting keeps the first rows, and a Blocker is the last thing to cut.
@@ -383,7 +409,7 @@ export function buildView(input: ViewInput): ReviewView {
     carried: carried.length,
     commits: input.commits ?? [],
   };
-  const counts = countFindingRows(findings);
+  const counts = countFindingRows(findings, minor);
   const topReason = riskView?.facts[0]?.why ?? riskView?.pathReasons[0]?.why ?? null;
   const glance: GlanceRow[] = [{ key: "findings", ...counts }];
   if (riskView) glance.push({ key: "risk", level: riskView.level, floor: riskView.floor, pushOnly: riskView.pushOnly, topReason });
@@ -438,6 +464,7 @@ export function buildView(input: ViewInput): ReviewView {
     earlierThreads,
     glance,
     findings,
+    ...(minor.length > 0 ? { minor } : {}),
     needsPerson,
     risk: riskView,
     contracts: { open, closed },

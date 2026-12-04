@@ -99,6 +99,9 @@ export const PRIORITY_GLOSS: Record<Priority, string> = {
 };
 
 /** Which word a pull request's comments show during the trial (ADR 0059 decision 10). */
+/** The Track record row. Layer 1 counts no outcomes, so every finding says so (spec decision 19). */
+export const TRACK_RECORD = "no record yet · seed";
+
 export type Arm = "word" | "priority";
 
 /**

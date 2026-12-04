@@ -22,7 +22,7 @@ import { oneLine, renderContracts, SEVERITY, TOPIC } from "../engine";
 import { A_MEANS } from "../fidelity/summary";
 import { inertText } from "../fidelity/inert";
 import { MUTED_HEADING } from "../memory/mute";
-import { PRIORITY_WORD } from "../priority";
+import { PRIORITY_GLOSS, PRIORITY_WORD, TRACK_RECORD } from "../priority";
 import { SETTINGS_PATH } from "../repo-settings";
 import type { RiskLevel } from "../risk";
 import { defuseDetails, escapeCell, neutralise } from "./escape";
@@ -70,6 +70,10 @@ export interface Fit {
   filesAsCounts?: boolean;
   /** Slot 6 shrunk to its rows with no inline thread, and a count for the rest. */
   considerShrunk?: boolean;
+  /** "Probably minor" rows cut to one line each (number, location, title, priority word). */
+  minorOneLine?: boolean;
+  /** "Probably minor" shrunk to a count that names the result JSON. */
+  minorCount?: boolean;
   /** The Consider and Info bodies left out of the details. */
   lightDetailsDropped?: boolean;
   /** The Blocker and Fix bodies in the details cut to their first paragraph. */
@@ -243,7 +247,7 @@ function findingsCell(view: ReviewView, c: Extract<GlanceRow, { key: "findings" 
   if (c.preExisting > 0) cells.push(`${c.preExisting} pre-existing`);
   if (c.investigate > 0) cells.push(`${c.investigate} needs investigation`);
   // The word the readers of this review see in each row: a word-arm review shows no priority word.
-  const mine = [...view.findings.toFix, ...view.findings.consider, ...view.findings.info];
+  const mine = [...view.findings.toFix, ...view.findings.consider, ...(view.minor ?? []), ...view.findings.info];
   const words =
     view.arm === "word"
       ? (["Important", "Nit", "Pre-existing"] as const).map((t) => [mine.filter((r) => r.tier === t).length, t] as const)
@@ -384,7 +388,7 @@ function kindCell(view: ReviewView, row: FindingRow, prefix: RowPrefix): string 
 /** A row's number in the 422 body: its place among the rows of the body, slot by slot, as the tables list them. */
 function numbering(view: ReviewView): Map<FindingRow, number> {
   const f = view.findings;
-  return new Map([...f.toFix, ...f.investigate, ...f.consider, ...f.preExisting, ...f.info].map((r, i) => [r, i + 1] as const));
+  return new Map([...f.toFix, ...f.investigate, ...f.consider, ...(view.minor ?? []), ...f.preExisting, ...f.info].map((r, i) => [r, i + 1] as const));
 }
 
 /**
@@ -422,10 +426,40 @@ function shownRows(view: ReviewView, fit: Fit) {
   };
 }
 
+/** The word a row's reader sees: the tier word in the word arm, else the priority word (as `kindCell` does). */
+const wordOf = (view: ReviewView, row: FindingRow) => (view.arm === "word" ? row.tier : PRIORITY_WORD[row.priority]);
+
+/**
+ * "Probably minor (n)": the Consider findings the ranker set aside, collapsed, with no thread. Each row is the only
+ * place its finding is shown, so it carries the priority line, the Track record and the first paragraph of the text.
+ * The size fitting cuts a row to one line, then the section to a count (`Fit`).
+ */
+function minorSection(view: ReviewView, fit: Fit): string | null {
+  const rows = view.minor ?? [];
+  if (rows.length === 0) return null;
+  const numbers = numbering(view);
+  const head = (r: FindingRow) => `${numbers.get(r)}. ${where(view, r)} · ${oneLineText(r.title)}`;
+  let inner: string;
+  if (fit.minorCount) {
+    inner = `${rows.length} more probably minor, not shown because of GitHub's size limit. They are in the result JSON.`;
+  } else if (fit.minorOneLine) {
+    inner = rows.map((r) => `- ${head(r)} · ${wordOf(view, r)}`).join("\n");
+  } else {
+    inner = rows
+      .map((r) => {
+        const gloss = view.arm === "word" ? "" : ` · ${PRIORITY_GLOSS[r.priority]}`;
+        return `**${head(r)}**\n**${wordOf(view, r)}**${gloss} · Track record: ${TRACK_RECORD}\n\n${block(firstParagraph(r.body))}`;
+      })
+      .join("\n\n");
+  }
+  return collapsed(`Probably minor (${rows.length})`, inner);
+}
+
 /** To consider, whole or shrunk: the rows with no thread, then a count of the rest and where they are. */
 function considerSlot(view: ReviewView, fit: Fit): string | null {
   const all = view.findings.consider;
-  if (all.length === 0) return null;
+  const minor = minorSection(view, fit);
+  if (all.length === 0) return minor ? `### To consider (0)\n\n${minor}` : null;
   const kept = shownRows(view, fit).consider;
   const rest = all.length - kept.length;
   let inner: string;
@@ -437,7 +471,8 @@ function considerSlot(view: ReviewView, fit: Fit): string | null {
         : `${rest} more to consider, on their lines (see Files changed).`;
     inner = kept.length > 0 ? `${findingTable(view, kept, "")}\n\n${note}` : note;
   }
-  return all.length > CONSIDER_OPEN_ROWS ? collapsed(`To consider (${all.length})`, inner) : visible("To consider", all.length, inner);
+  const main = all.length > CONSIDER_OPEN_ROWS ? collapsed(`To consider (${all.length})`, inner) : visible("To consider", all.length, inner);
+  return minor ? `${main}\n\n${minor}` : main;
 }
 
 // ---- The rest of the slots -----------------------------------------------------------------------
@@ -649,7 +684,7 @@ export function fitMemoryNotices(notices: string, room: number): string {
 }
 
 /** One step of the slot drops: leave a slot out, or shrink it, or cut text inside the details. */
-type Step = { drop: SlotId } | { shrink: "filesAsCounts" | "considerShrunk" | "lightDetailsDropped" | "bodiesShortened" };
+type Step = { drop: SlotId } | { shrink: "filesAsCounts" | "minorOneLine" | "minorCount" | "considerShrunk" | "lightDetailsDropped" | "bodiesShortened" };
 
 /**
  * The steps of the size fitting, in the spec's order ("The review body"). Slots 1 to 3, 7, 15 and
@@ -671,6 +706,7 @@ function stepsOf(view: ReviewView): Step[] {
     ...(view.inlineRefused ? [] : [light]),
     { drop: "info" },
     ...(holdsFix ? [] : [{ drop: "preExisting" } as Step]),
+    ...((view.minor?.length ?? 0) > 0 ? ([{ shrink: "minorOneLine" }, { shrink: "minorCount" }] as Step[]) : []),
     { shrink: "considerShrunk" },
     { shrink: "bodiesShortened" },
   ];
