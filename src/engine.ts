@@ -268,10 +268,6 @@ export interface Finding {
   confidence?: Confidence;
   title: string;
   body: string;
-  /**
-   * The calls that produced the finding (ADR 0070). Set by the engine when it reads a call's output,
-   * never by the model; absent on a finding from before the field existed.
-   */
   sources?: FindingSource[];
 }
 
@@ -909,9 +905,8 @@ export function assignThreads<T extends { path: string }>(threads: T[], batches:
 /**
  * One finding per path, line and topic: two reports of the same defect (from two batches, or the
  * model and the engine's ADR notice) are kept once, at the higher severity; on a tie, the first
- * wins. The kept finding gets the union of both findings' sources (ADR 0070). Two findings on one
- * line with different topics (a bug and a rule violation on one statement) are two defects and
- * both stay.
+ * wins. Two findings on one line with different topics (a bug and a rule violation on one
+ * statement) are two defects and both stay.
  */
 export function dedupeFindings<T extends Finding>(findings: T[]): T[] {
   const rank = (f: Finding) => SEVERITIES.indexOf(f.severity);
