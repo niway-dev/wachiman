@@ -24,7 +24,7 @@
 - **Variance.** 50 states, seeded random from the same 1,338. Three fresh calls on each. A finding changes section when
   `s < 5` in some calls and not in others. The mean absolute difference is, per finding, the mean over the three pairs
   of calls of the absolute difference in `s`, then the mean over findings.
-- **Threshold.** `bun scripts/ranker-replay.ts <heldout.jsonl> --scope pr --threshold 4.0,4.1,...,6.0`
+- **Threshold.** `bun scripts/ranker-replay.ts <heldout.jsonl> --scope pr --threshold 4.0,4.1,4.2,4.3,4.4,4.5,4.6,4.7,4.8,4.9,5.0,5.1,5.2,5.3,5.4,5.5,5.6,5.7,5.8,5.9,6.0`
   on the benchmark's `engine-replay/heldout.jsonl` (2,670 findings, pooled). The same file with `--scope run`
   reproduces the published pooled AUCs (baseline 0.680, R1 0.746, R2 0.727).
 
