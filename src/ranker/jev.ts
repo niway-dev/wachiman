@@ -30,6 +30,10 @@ export interface ScoreStep {
   scores: (JevScores | undefined)[];
   /** Findings left without a score: failed, timed out, or never started before the step cap. */
   unscored: number;
+  /** No key was given: no call was made. */
+  noKey: boolean;
+  /** The address broke the URL rule: no call was made. */
+  refused: boolean;
   /** Calls made, including failed ones. */
   calls: number;
   /** Input tokens Jev reported, over the calls that answered. */
@@ -52,7 +56,16 @@ export async function scoreStates(states: string[], deps: JevDeps): Promise<Scor
   const url = deps.url ?? DEFAULT_JEV_URL;
   const perCall = deps.callTimeoutMs ?? CALL_TIMEOUT_MS;
   const step = AbortSignal.timeout(deps.stepCapMs ?? STEP_CAP_MS);
-  const out: ScoreStep = { scores: states.map(() => undefined), unscored: states.length, calls: 0, inputTokens: 0, usd: 0, errors: [] };
+  const out: ScoreStep = {
+    scores: states.map(() => undefined),
+    unscored: states.length,
+    noKey: !deps.key,
+    refused: false,
+    calls: 0,
+    inputTokens: 0,
+    usd: 0,
+    errors: [],
+  };
   // The key goes only to https, or to http on this machine (the rule `ledger_url` follows).
   const allowed = (() => {
     try {
@@ -61,7 +74,9 @@ export async function scoreStates(states: string[], deps: JevDeps): Promise<Scor
       return false;
     }
   })();
+  if (!deps.key) return out;
   if (!allowed) {
+    out.refused = true;
     if (states.length > 0) out.errors.push("the ranker URL must be https (http is accepted only for localhost); no call was made");
     return out;
   }
@@ -99,10 +114,14 @@ export async function scoreStates(states: string[], deps: JevDeps): Promise<Scor
 }
 
 /**
- * `none` when there was nothing to score (no call was made), `failed` when something was eligible and all of
- * it stayed unscored, `partial` when some did, `ran` when all were scored.
+ * Checked in this order: no key is `no-key`; an address the URL rule refused is `failed`; nothing eligible is
+ * `none` (no call); otherwise all scored is `ran`, some unscored is `partial`, all unscored is `failed`.
  */
-export function stepStatus(step: Pick<ScoreStep, "unscored" | "scores">): "ran" | "none" | "partial" | "failed" {
+export function stepStatus(
+  step: Pick<ScoreStep, "unscored" | "scores" | "noKey" | "refused">,
+): "ran" | "none" | "partial" | "failed" | "no-key" {
+  if (step.noKey) return "no-key";
+  if (step.refused) return "failed";
   if (step.scores.length === 0) return "none";
   if (step.unscored === 0) return "ran";
   return step.unscored === step.scores.length ? "failed" : "partial";

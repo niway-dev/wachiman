@@ -147,4 +147,47 @@ describe("scoreStates", () => {
       expect(stepStatus(step)).toBe("ran");
     }
   });
+
+  test("status order: no-key, then a refused address, then none, then ran, partial and failed", async () => {
+    const f = asFetch(async () => ok(1, 1, 1));
+    const bad = "http://example.com/x";
+    const status = async (states: string[], over: { key?: string; url?: string } = {}) =>
+      stepStatus(await scoreStates(states, { key: KEY, fetch: f, ...over }));
+    expect(await status([], { key: "" })).toBe("no-key");
+    expect(await status(["a"], { key: "" })).toBe("no-key");
+    expect(await status(["a"], { key: "", url: bad })).toBe("no-key");
+    expect(await status([], { url: bad })).toBe("failed");
+    expect(await status(["a"], { url: bad })).toBe("failed");
+    expect(await status([])).toBe("none");
+    expect(await status(["a", "b"])).toBe("ran");
+    const mixed = await scoreStates(["a", "b"], {
+      key: KEY,
+      fetch: asFetch(async (_u, i) => (JSON.parse(i.body as string).state === "a" ? ok(1, 1, 1) : new Response("x", { status: 500 }))),
+    });
+    expect(stepStatus(mixed)).toBe("partial");
+    expect(stepStatus(await scoreStates(["a"], { key: KEY, fetch: asFetch(async () => new Response("x", { status: 500 })) }))).toBe(
+      "failed",
+    );
+  });
+
+  test("no key makes no call", async () => {
+    let calls = 0;
+    const step = await scoreStates(["a"], { key: "", fetch: asFetch(async () => (calls++, ok(1, 1, 1))) });
+    expect(calls).toBe(0);
+    expect(step.unscored).toBe(1);
+  });
+
+  test("redirects are refused: the request says so, and a 3xx makes no second request and leaves the finding unscored", async () => {
+    const seen: RequestInit[] = [];
+    const step = await scoreStates(["a"], {
+      key: KEY,
+      fetch: asFetch(
+        async (_u, init) => (seen.push(init), new Response(null, { status: 307, headers: { location: "https://evil.example/x" } })),
+      ),
+    });
+    expect(seen).toHaveLength(1);
+    expect(seen[0]!.redirect).toBe("error");
+    expect(step.scores).toEqual([undefined]);
+    expect(step.calls).toBe(1);
+  });
 });
