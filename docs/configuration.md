@@ -805,7 +805,8 @@ paths:                  # optional: places a person should always look at, see "
 **The `prompt` key ([ADR 0069](adr/0069-a-repository-may-run-its-own-review-prompt-beside-or-instead-of-patrols-task-and-the-review-says-so.md)).**
 Off unless set, and read only by `wachiman local`: nothing in GitHub Actions reads it. `file` is a path
 relative to the repository root and `runs` is `beside` (the default, and the only role built so far;
-`instead` is ignored with a notice naming `beside`). The file holds the task only: what to look for and
+`instead` makes the whole `prompt` key ignored, with a notice naming `beside`, and the run goes on
+without an own prompt). The file holds the task only: what to look for and
 how to judge it. On every batch, including one with no code, `wachiman local` makes one more model call
 whose task is the file's text, inside Wachiman's own framing (the diff, the repository instructions, the
 severity rules) and findings schema, with the same tools and readable directories as the review call.
