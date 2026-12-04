@@ -42,7 +42,7 @@ flowchart LR
 
 | # | Decision | Why | ADR |
 | --- | --- | --- | --- |
-| 1 | A repository can run its own prompt as one more call per batch, beside patrol | Text merged into one prompt competes for attention: three lenses merged into one call caught 5 and 5 important defects, the same three as separate calls 7 and 8 ([research, "Settled, do not rerun"](https://github.com/niway-dev/wachiman/blob/4e362c19502f239082497d8f10825648e8d6f451/docs/research/2026-11-29-what-the-reviewer-lacks.md#settled-do-not-rerun)) | 0069 (new) |
+| 1 | A repository can run its own prompt as one more call per batch, beside patrol | A signal, not a proof, that text merged into one prompt gets less attention: three lenses merged into one call caught 5 and 5 important defects at 1.8 times the released engine's cost, the same three as separate calls 7 and 8 at 2.8 times, two runs each and no equal-spend control ([research, "Settled, do not rerun"](https://github.com/niway-dev/wachiman/blob/4e362c19502f239082497d8f10825648e8d6f451/docs/research/2026-11-29-what-the-reviewer-lacks.md#settled-do-not-rerun)) | 0069 (new) |
 | 2 | It can also replace patrol's task; the engine keeps the framing, the rules about untrusted content, the tools and the findings schema | The owner wants one tool that fits a team's own way of reviewing; the schema and the framing are what make any prompt's output mergeable | 0069 (new) |
 | 3 | Off by default. In Actions the prompt is read at the base commit; on a laptop the operator may also pass a file | A pull request must not edit its own reviewer; on a laptop the person running it already controls the machine | reuses 0064, 0049 |
 | 4 | A review that used an own prompt names it, and one that replaced patrol's task says Wachiman's task did not run | Published results describe patrol and detective; a reader must know when they do not apply | 0069 (new) |
@@ -69,8 +69,11 @@ flowchart LR
    because a team's prompt may be about documents. K9 units run only on code batches.
 3. **How many.** Default: one own prompt per repository. Several prompts are the same mechanism
    run more than once, and wait for a request.
-4. **When layer 4 starts.** Default: after the local trial shows the beside call finds something the
-   focus file does not, measured as experiment 1 of the research note.
+4. **Building before measuring.** Layers 1 to 3 are built before anyone has measured that a team's
+   prompt finds more as its own call, because experiment 1 of the research note needs them to run.
+   Default: accept that order, keep the roles local and undocumented on the website until
+   experiment 1 is scored, and start layer 4 only if the beside call beats both the focus file and
+   patrol repeated at equal spend.
 5. **A failed own-prompt call beside patrol.** Default: like a K9 unit: patrol's findings are posted,
    the summary says the own prompt did not run, and the batch is not retried for it.
 
@@ -96,7 +99,7 @@ flowchart LR
 
 ## Acceptance criteria
 
-- [ ] **AC1** In a detective run with the fake provider, every finding in the saved result has a non-empty `sources` list, and each entry names the call (`patrol` or `k9:<unit id>`), the provider and the model.
+- [ ] **AC1** In a detective run with the fake provider, every finding in the saved result has a non-empty `sources` list. Each entry of a finding a model call produced names the call (`patrol` or `k9:<unit id>`), the provider and the model; a finding the engine built with no call (an ADR notice) has the single source `engine`.
 - [ ] **AC2** Two calls that report the same path, line and topic produce one finding whose `sources` lists both calls.
 - [ ] **AC3** A finding the verifier keeps has the same `sources` after verification as before it.
 - [ ] **AC4** After the index is rebuilt, a query on it returns findings by source; a run file written before this change is indexed with an empty source and no error.
@@ -137,8 +140,9 @@ flowchart LR
 
 ### Layer 1: finding sources
 
-A source is `{ call, provider, model }`. `call` is `patrol`, `k9:<unit id>` or `prompt`. The engine
-sets it when it reads a call's output, before any merge; the findings schema sent to the model does
+A source is `{ call, provider, model }`. `call` is `patrol`, `k9:<unit id>` or `prompt`, or `engine`
+for a finding the engine builds with no model call (the ADR notice of `adrNotices`), which has no
+provider or model. The engine sets it when it reads a call's output, before any merge; the findings schema sent to the model does
 not change, so the model can neither set nor see it.
 
 - `dedupeFindings` keeps the more severe finding as today and gives it the union of both findings'
@@ -176,8 +180,12 @@ the framing, outside the file's reach.
 - **Limits.** The same 64 KB cap as an instruction file, but a file over the cap is an error, not a
   cut: a truncated task is a different task.
 - **Cost.** The estimate counts one more call per batch for "beside". "Instead" changes no count.
+  Today's estimate cannot say this: `estimateFor` passes one `callsPerBatch` and the number of
+  batches that run K9 units, and words every other batch as one call. Under the default of open
+  question 2 the own prompt also runs on batches with no code file, so the estimate has to count
+  own-prompt batches apart from K9 batches. That change of shape is part of layer 2.
 - **Mode.** `patrol` and `detective` keep their meaning. Detective with an own prompt beside makes
-  1 + K9 units + 1 calls per code batch.
+  1 + K9 units + 1 calls on a batch with code and 2 calls on a batch without.
 
 ### Layer 4: GitHub Actions
 

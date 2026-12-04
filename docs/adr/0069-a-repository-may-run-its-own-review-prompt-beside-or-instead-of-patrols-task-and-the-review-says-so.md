@@ -23,9 +23,12 @@ they already have their own review prompts. What they do not have is what surrou
 the split into batches, the budget gate, the merge of findings, priority, a review on each push,
 and resume of a partial review.
 
-Two measurements in this repository say that where a question sits matters. Three lenses merged
-into one call caught 5 and 5 important held-out defects; the same three as separate calls caught 7
-and 8. Reordering the work inside patrol's prompt changed nothing detectable
+Two measurements in this repository suggest that where a question sits matters. Three lenses
+merged into one call caught 5 and 5 important held-out defects at 1.8 times the released engine's
+cost; the same three as separate calls caught 7 and 8 at 2.8 times. The arms differ in spend, have
+two runs each, and have no equal-spend control, which is what
+[ADR 0068](0068-a-k9-unit-joins-or-stays-in-detective-only-on-repeated-held-out-evidence-within-a-budget.md)
+rule 3 asks for. Reordering the work inside patrol's prompt changed nothing detectable
 ([research, "Settled, do not rerun"](https://github.com/niway-dev/wachiman/blob/4e362c19502f239082497d8f10825648e8d6f451/docs/research/2026-11-29-what-the-reviewer-lacks.md#settled-do-not-rerun)).
 Both are about Wachiman's own lenses, not about a repository's prompt; whether a team's text gains
 the same way from its own call is not measured.
@@ -57,7 +60,11 @@ prompt as a separate call.
    admission rule of ADR 0068. An own prompt is written, paid for and turned on by the repository;
    Wachiman publishes no result about it, and its cost is outside detective's budget. Modes stay
    `patrol` and `detective`; an own prompt is a separate setting that works with either.
-7. **Local first.** The beside and instead roles ship in `wachiman local` before GitHub Actions.
+7. **Local first, and GitHub Actions only on evidence.** The beside and instead roles are built in
+   `wachiman local` first, because the measurement that says whether the beside role is worth
+   having (experiment 1 of the research note) cannot run without them. They reach GitHub Actions
+   only if that measurement shows the beside call finds more than the same text in the focus file
+   and more than patrol repeated at equal spend.
 
 ## Alternatives rejected
 

@@ -29,7 +29,9 @@ Three things need that fact:
 ## Decision
 
 1. **A source is the call, the provider and the model.** The call is `patrol`, `k9:<unit id>` or
-   `prompt` (a repository's own prompt). A finding has a list of sources, never empty for a finding
+   `prompt` (a repository's own prompt). A finding the engine builds with no model call, such as
+   the notice that a pull request edits an accepted decision record (`adrNotices`), has the call
+   `engine` and no provider or model. A finding has a list of sources, never empty for a finding
    produced after this change.
 2. **The engine assigns it.** The source is set when the engine reads a call's output. It is not in
    the schema sent to the model, so a model can neither claim nor see a source. This follows the
