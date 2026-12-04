@@ -101,7 +101,7 @@ flowchart LR
 
 ## Acceptance criteria
 
-- [ ] **AC1** In a detective run with the fake provider, every finding in the saved result has a non-empty `sources` list. Each entry of a finding a model call produced names the call (`patrol` or `k9:<unit id>`), the provider and the model; a finding the engine built with no call (an ADR notice) has the single source `engine`.
+- [ ] **AC1** In a detective run with the fake provider, every finding in the saved result has a non-empty `sources` list. Each entry of a finding a model call produced names the call (`patrol` or `k9:<unit id>`), the provider and the model; a finding the engine built with no call (an ADR notice) has the source `engine`, and only that source unless a model call reported the same path, line and topic.
 - [ ] **AC2** Two calls that report the same path, line and topic produce one finding whose `sources` lists both calls.
 - [ ] **AC3** A finding the verifier keeps has the same `sources` after verification as before it.
 - [ ] **AC4** After the index is rebuilt, a query on it returns findings by source; a run file written before this change is indexed with an empty source and no error.
