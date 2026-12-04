@@ -531,17 +531,13 @@ export function localReviewPolicy(
   }
 }
 
-/**
- * The own prompt of a local run, already read; undefined when there is none or the command is not a
- * review. Where it is read from: docs/specs/2026-12-03-own-review-prompt-design.md, "Layers 2 and 3".
- */
+// Where the own prompt is read from: docs/specs/2026-12-03-own-review-prompt-design.md, "Layers 2 and 3".
 export function localOwnPrompt(p: {
   policy: ReviewPolicy;
   flag?: string;
   repoDir: string;
   sha: string;
   read: BlobReader;
-  /** True where the run is not a review (`wachiman ask`). */
   quiet?: boolean;
 }): OwnPrompt | undefined {
   if (p.quiet) return undefined;
@@ -822,7 +818,6 @@ export function buildLocalInput(p: {
   refs?: LocalRefs;
   /** True where the run is not a review (`wachiman ask`): no notice for a missing `.wachiman.yml`. */
   quietMissingSettings?: boolean;
-  /** `--prompt <file>`: the own prompt of this run, read from the working tree; wins over `prompt` in `.wachiman.yml`. */
   prompt?: string;
 }): { input: ReviewInput; snapshotDir: string; refs: LocalRefs } {
   const git = p.git ?? spawnGit;

@@ -10,39 +10,29 @@ export const OWN_PROMPT_ROLES = ["beside"] as const;
 export type OwnPromptRole = (typeof OWN_PROMPT_ROLES)[number];
 export const DEFAULT_OWN_PROMPT_ROLE: OwnPromptRole = "beside";
 
-/** Where the text was read: a commit (the setting, at the merge base) or the working tree (the flag). */
 export type OwnPromptSource = { kind: "commit"; sha: string } | { kind: "working-tree" };
 
-/** The setting of `.wachiman.yml` (`prompt`) or the flag (`--prompt`), before the file is read. */
 export interface OwnPromptSetting {
-  /** Relative to the repository root. */
   file: string;
   runs: OwnPromptRole;
 }
 
-/** A prompt file as read, handed to the review core. */
 export interface OwnPrompt extends OwnPromptSetting {
   text: string;
   readFrom: OwnPromptSource;
 }
 
-/** What the result records of the run's own prompt: the file, where it came from, the role, and how the batches went. */
 export interface OwnPromptRecord {
   file: string;
   runs: OwnPromptRole;
-  /** `commit <sha>` or `working tree`. */
   from: string;
-  /** The batches the review planned, including any that never started. */
   batches: number;
   skipped?: number;
-  /** The batches whose own-prompt call failed or returned nothing usable. Absent when none. */
   unusable?: number;
 }
 
-/** `commit abc1234` or `working tree`, as the summary says it. */
 export const ownPromptFrom = (source: OwnPromptSource) => (source.kind === "commit" ? `commit ${source.sha.slice(0, 7)}` : "working tree");
 
-/** The summary segment: the file, where it was read from, its role, and what did not run. */
 export function ownPromptNote(record: OwnPromptRecord): string {
   const plural = (n: number) => `${n} of ${record.batches} batch${record.batches === 1 ? "" : "es"}`;
   const skipped = record.skipped
@@ -55,11 +45,6 @@ export function ownPromptNote(record: OwnPromptRecord): string {
   return `${record.file} (${record.from}), ran beside patrol${skipped}${unusable}`;
 }
 
-/**
- * The prompt `setting` names, read by `read` from `source` (the bytes, or null when the file is not
- * there). A missing, empty or over-cap file is a usage error: the run stops before any model call,
- * and nothing is ever cut.
- */
 export function loadOwnPrompt(setting: OwnPromptSetting, source: OwnPromptSource, read: () => Buffer | null): OwnPrompt {
   const where = source.kind === "commit" ? `at commit ${source.sha.slice(0, 7)}` : "in the working tree";
   const name = `The own prompt file ${setting.file}`;
