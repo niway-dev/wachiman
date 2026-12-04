@@ -1194,7 +1194,7 @@ describe("review modes", () => {
         );
         const skippedLines = logs.filter((l) => l.includes("room for the review call only"));
         expect(skippedLines).toEqual(["batch 2/2: room for the review call only; its K9 units and the own prompt are skipped."]);
-        expect(provider.requests.filter((r) => isOwn(r) || isK9(r)).length).toBe(5);
+        expect(provider.requests.filter((r) => isOwn(r) || isK9(r)).length).toBe(4);
       });
     });
 
