@@ -9,16 +9,16 @@ import { commit, emptyRepo, git, removeTempRepos } from "../../test/support/temp
 const BASE = "b".repeat(40);
 const HEAD = "a".repeat(40);
 
-/** A `gh` that serves the base's and the head's `.wachiman.yml`, and records which refs were read. */
+/** A `gh` that serves the base's `.wachiman.yml` at the base ref and the head's at the head ref and at no ref (a checkout is the head), and records which refs were read. */
 function fakeGh(files: { base?: string; head?: string }) {
   const refs: string[] = [];
   const gh: GhFn = (args) => {
     const path = args[1];
     if (path === "repos/o/r/pulls/5") return `${BASE}\n`;
-    const m = /^repos\/o\/r\/contents\/\.wachiman\.yml\?ref=([0-9a-f]{40})$/.exec(path);
+    const m = /^repos\/o\/r\/contents\/\.wachiman\.yml(?:\?ref=([0-9a-f]{40}))?$/.exec(path);
     if (!m) throw new Error(`unexpected gh call: ${args.join(" ")}`);
-    refs.push(m[1]!);
-    const content = m[1] === BASE ? files.base : m[1] === HEAD ? files.head : undefined;
+    refs.push(m[1] ?? "none");
+    const content = m[1] === BASE ? files.base : files.head;
     if (content === undefined) throw new GhError("gh api failed: HTTP 404", 404, "Not Found");
     return JSON.stringify({ type: "file", encoding: "base64", content: Buffer.from(content).toString("base64") });
   };
@@ -83,10 +83,14 @@ describe("CI: the input or environment, then the base commit's file, then off (A
     expect(ci({ WACHIMAN_RANKER: "off" }, { base: "ranker: jev\n" }).config).toMatchObject({ ranker: "off", rankerSource: "env" });
     expect(ci({ WACHIMAN_RANKER: "jev" }, { base: "ranker: off\n" }).config).toMatchObject({ ranker: "jev", rankerSource: "env" });
   });
-  test("a head that turns it on has no effect, and a head that turns it off does not either", () => {
-    expect(ci({}, { base: "effort: low\n", head: "ranker: jev\n" }).config).toMatchObject({ ranker: "off", rankerSource: "default" });
-    expect(ci({}, { base: "ranker: jev\n", head: "ranker: off\n" }).config).toMatchObject({ ranker: "jev", rankerSource: "file" });
-    expect(ci({}, { head: "ranker: jev\n" }).config.ranker).toBe("off");
+  test("a head that turns it on has no effect, and a head that turns it off does not either: only the base ref is read", () => {
+    const turnedOn = ci({}, { base: "effort: low\n", head: "ranker: jev\n" });
+    expect(turnedOn.config).toMatchObject({ ranker: "off", rankerSource: "default" });
+    const turnedOff = ci({}, { base: "ranker: jev\n", head: "ranker: off\n" });
+    expect(turnedOff.config).toMatchObject({ ranker: "jev", rankerSource: "file" });
+    const noBase = ci({}, { head: "ranker: jev\n" });
+    expect(noBase.config.ranker).toBe("off");
+    for (const { refs } of [turnedOn, turnedOff, noBase]) expect(refs).toEqual([BASE]);
   });
   test("the file is read for the ranker alone when model, effort and mode are explicit", () => {
     const explicit = { WACHIMAN_MODEL: "claude-haiku-5-5", WACHIMAN_EFFORT: "max", WACHIMAN_MODE: "patrol" };
