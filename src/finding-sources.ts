@@ -1,9 +1,4 @@
-/**
- * Which calls produced a finding (ADR 0070). The engine sets a source when it reads a call's output,
- * never the model: it is not in the schema sent to the model, and a `sources` field in the model's
- * answer is replaced, not read. Nothing decides on a source yet: no confidence, priority, rank or
- * order depends on it.
- */
+// See docs/adr/0070-every-finding-records-the-calls-that-produced-it-and-the-engine-assigns-them.md
 
 /**
  * `patrol` and `k9:<unit id>` are model calls; `engine` is a finding built with no call (an ADR
