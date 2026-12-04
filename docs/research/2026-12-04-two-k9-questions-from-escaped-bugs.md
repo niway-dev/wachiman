@@ -29,8 +29,9 @@ Five known bugs across three pull requests, replayed locally with Wachiman 1.24.
   caller receives and compare it with what the same cause produces on the existing paths. It fits the
   unit's first question: one rule (how a cause is reported) in two places.
 
-Extending an existing unit adds no call, so detective's cost stays within the rule's $1.20 budget;
-only the prompt grows by a few lines.
+Extending an existing unit adds no call; the prompt grows by a few lines. The effect on cost is
+not measured: the rule's $1.20 budget is what detective adds over patrol, as a mean over repeated
+runs on Sonnet 5.5, and this note has one run per arm and no before and after pair.
 
 ## Case ledger (rule 2)
 
@@ -59,8 +60,9 @@ Reylo finding names the dropped result oid and proposes reading the layout by it
 project merged. Sonnet still missed it. The other known bugs of these cases were not lost: both Reylo
 runs still report the cache race; Sonnet also reports the repeated aliases, Opus does not this run.
 
-These are catches on the cases the wording was written from, one run each: they show the questions
-reach their bugs, not that they generalize.
+These are catches on the cases the wording was written from, one run each. One run before and one
+after cannot separate the wording from run-to-run variation, so the table shows that the questions
+can reach their bugs, not that they caused the catches or that they generalize.
 
 ## What admission still needs
 
