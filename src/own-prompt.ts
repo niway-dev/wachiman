@@ -6,7 +6,7 @@ import { UsageError } from "./config";
 
 export const OWN_PROMPT_MAX_BYTES = 64 * 1024;
 
-export const OWN_PROMPT_ROLES = ["beside"] as const;
+export const OWN_PROMPT_ROLES = ["beside", "instead"] as const;
 export type OwnPromptRole = (typeof OWN_PROMPT_ROLES)[number];
 export const DEFAULT_OWN_PROMPT_ROLE: OwnPromptRole = "beside";
 
@@ -34,6 +34,7 @@ export interface OwnPromptRecord {
 export const ownPromptFrom = (source: OwnPromptSource) => (source.kind === "commit" ? `commit ${source.sha.slice(0, 7)}` : "working tree");
 
 export function ownPromptNote(record: OwnPromptRecord): string {
+  if (record.runs === "instead") return `${record.file} (${record.from}), ran instead of patrol's task: Wachiman's own patrol task did not run`;
   const plural = (n: number) => `${n} of ${record.batches} batch${record.batches === 1 ? "" : "es"}`;
   const skipped = record.skipped
     ? `; it did not run on ${plural(record.skipped)} (no room for the extra call, or the batch did not start)`

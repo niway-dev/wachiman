@@ -23,6 +23,7 @@ import { GIT_BASE_ARGS, gitEnv, spawnGit, type GitRunner } from "../evidence";
 import { REVIEW_INPUT_V2, type ReviewInput } from "../formats";
 import { resolveScope } from "../engine";
 import { SETTINGS_PATH } from "../repo-settings";
+import type { OwnPromptSetting } from "../own-prompt";
 import { blobReader, localFiles, localInstructions, localOwnPrompt, localPathPolicy, localReviewPolicy } from "./local-git";
 
 type Spawn = typeof spawnSync;
@@ -65,7 +66,7 @@ export function workingTreeInput(p: {
   afterManifest?: () => void;
   /** True where the run is not a review (`wachiman ask`): no notice for a missing `.wachiman.yml`. */
   quietMissingSettings?: boolean;
-  prompt?: string;
+  prompt?: OwnPromptSetting;
 }): { input: ReviewInput; release: () => void } {
   const source = p.git ?? spawnGit;
   const runSource = (args: string[]) => {

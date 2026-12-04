@@ -266,11 +266,28 @@ describe("wachiman local --prompt (the repository's own review prompt, beside pa
     expect(withPrompt.stderr).toContain("+ 1 own-prompt call × $");
   }, 30_000);
 
-  test("--prompt-runs instead is a usage error that names the allowed value, before any call", () => {
-    const r = local("ok", ["--prompt", "task.md", "--prompt-runs", "instead"]);
+  test("--prompt-runs instead makes no extra call, and the summary says Wachiman's own patrol task did not run", () => {
+    const repo = branchRepo();
+    writeFileSync(join(repo.dir, "task.md"), "Check that every public function has a test.\n");
+    const r = local("ok", ["--prompt", "task.md", "--prompt-runs", "instead"], {}, repo);
+    expect(r.code).toBe(0);
+    expect(r.calls()).toHaveLength(1);
+    expect(r.stdout).toContain("Own prompt: task.md (working tree), ran instead of patrol's task: Wachiman's own patrol task did not run");
+  }, 30_000);
+
+  test("--prompt-runs with any other value is a usage error that names both roles, before any call", () => {
+    const r = local("ok", ["--prompt", "task.md", "--prompt-runs", "before"]);
     expect(r.code).toBe(2);
-    expect(r.stderr).toContain("--prompt-runs must be beside");
+    expect(r.stderr).toContain("--prompt-runs must be beside or instead");
     expect(r.calls()).toEqual([]);
+  }, 30_000);
+
+  test("the size warning counts no extra call for instead, as without a prompt", () => {
+    const repo = branchRepo();
+    writeFileSync(join(repo.dir, "task.md"), "Check the tests.\n");
+    const r = local("ok", ["--prompt", "task.md", "--prompt-runs", "instead"], { WACHIMAN_BUDGET_USD: "0.01" }, repo);
+    expect(r.stderr).toContain("warning: reviewing all of this would cost about");
+    expect(r.stderr).not.toContain("own-prompt call");
   }, 30_000);
 
   describe("the setting in .wachiman.yml, read at the commit the branch forked from", () => {
@@ -305,17 +322,22 @@ describe("wachiman local --prompt (the repository's own review prompt, beside pa
       expect(r.calls()).toEqual([]);
     }, 30_000);
 
-    test("runs: instead is not built yet: the key is ignored with a notice that names beside, and the review goes on without the prompt", () => {
+    test("runs: instead is read at that commit: one call, and the summary names the commit and the role", () => {
       const repo = repoWith({
         ".wachiman.yml": "effort: low\nprompt:\n  file: docs/review-task.md\n  runs: instead\n",
         "docs/review-task.md": "Task.\n",
       });
       const r = local("ok", [], {}, repo);
       expect(r.code).toBe(0);
-      expect(r.stderr).toContain('.wachiman.yml: prompt.runs must be beside, got "instead"; ignored');
-      expect(r.stderr).not.toContain("using defaults");
       expect(r.calls()).toHaveLength(1);
-      expect(r.stdout).not.toContain("Own prompt");
+      expect(r.stdout).toMatch(/Own prompt: docs\/review-task\.md \(commit [0-9a-f]{7}\), ran instead of patrol's task/);
+    }, 30_000);
+
+    test("a file missing at that commit stops an instead run before any model call too (AC10)", () => {
+      const r = local("ok", [], {}, repoWith({ ".wachiman.yml": "prompt:\n  file: docs/gone.md\n  runs: instead\n" }));
+      expect(r.code).toBe(2);
+      expect(r.stderr).toContain("The own prompt file docs/gone.md was not found at commit");
+      expect(r.calls()).toEqual([]);
     }, 30_000);
   });
 });
@@ -329,12 +351,13 @@ describe("parseLocalArgs", () => {
     expect(() => parseLocalArgs(["--mode"])).toThrow(UsageError);
   });
 
-  test("--prompt names the own prompt file, and --prompt-runs only beside; both as --x v or --x=v", () => {
+  test("--prompt names the own prompt file, and --prompt-runs beside or instead; both as --x v or --x=v", () => {
     expect(parseLocalArgs([]).prompt).toBeUndefined();
     expect(parseLocalArgs(["--prompt", "docs/task.md"]).prompt).toEqual({ file: "docs/task.md", runs: "beside" });
     expect(parseLocalArgs(["--prompt=docs/task.md", "--prompt-runs=beside"]).prompt).toEqual({ file: "docs/task.md", runs: "beside" });
     expect(() => parseLocalArgs(["--prompt"])).toThrow(UsageError);
-    expect(() => parseLocalArgs(["--prompt", "a.md", "--prompt-runs", "instead"])).toThrow("--prompt-runs must be beside");
+    expect(parseLocalArgs(["--prompt", "a.md", "--prompt-runs", "instead"]).prompt).toEqual({ file: "a.md", runs: "instead" });
+    expect(() => parseLocalArgs(["--prompt", "a.md", "--prompt-runs", "before"])).toThrow("--prompt-runs must be beside or instead");
     expect(() => parseLocalArgs(["--prompt-runs", "beside"])).toThrow("--prompt-runs needs --prompt");
     expect(() => parseLocalArgs(["--prompt", "a.md", "--prompt", "b.md"])).toThrow("--prompt was given twice");
   });
