@@ -105,11 +105,6 @@ export interface ReviewInput {
    * package.json declares and for a new install-script allowance. Set by the connector; absent when off.
    */
   lockfileCheck?: true;
-  /**
-   * The repository's own review prompt, already read (own-prompt spec, layer 2): the review makes one
-   * more call per batch whose task is its text. Set by the local connector from `prompt` in
-   * `.wachiman.yml` at `change.base.sha`, or from `--prompt`; absent when none is set. Local only.
-   */
   ownPrompt?: OwnPrompt;
 }
 
@@ -302,7 +297,6 @@ export interface ProviderV2 {
   k9Units?: string[];
   /** How many K9 calls were dropped over the run (failed, no output, or cut at the cap); absent when none. Only `/2` has it. */
   k9Dropped?: number;
-  /** The repository's own review prompt this run used: the file, where it was read, its role and how the batches went. Absent when none was set. Only `/2` has it. */
   ownPrompt?: OwnPromptRecord;
   /** A label, a kind and the rung that chose it: no directory, executable, account e-mail or URL. */
   account?: { name: string; kind: "default" | "managed" | "external"; rung: ResultRung };

@@ -103,7 +103,6 @@ export function modeNote(mode: ReviewMode, k9Count: number, k9Dropped = 0): stri
   return mode === "patrol" ? `patrol + ${units}${lost}` : `${mode} (patrol + ${units}${lost})`;
 }
 
-/** What every call over a batch has in its prompt apart from its task: the change, the files, the evidence, the rules and the diff. */
 interface Framing {
   describe: string;
   headSha: string;
@@ -132,7 +131,6 @@ lines). Use that number as a finding's \`line\`. Report paths relative to the re
 
 `;
 
-/** How a call that is not the patrol call answers: the findings schema, with the other lists empty. */
 const RETURN_INSTRUCTION = `Return \`contracts\` and \`thread_replies\` as empty lists, \`files_reviewed\` with the files you read
 in full, and a one-sentence \`summary\`.`;
 
@@ -165,12 +163,6 @@ ${RETURN_INSTRUCTION}
 ${framingTail(o)}`;
 }
 
-/**
- * The prompt for the repository's own review prompt over one batch (ADR 0069, role `beside`). The
- * same framing as a K9 unit, with the file's text as the task. The text says what to look for and
- * how to judge it; the framing keeps the rules that make the diff and the files content, not
- * instructions, and the instruction to answer in the findings schema.
- */
 export function buildOwnPrompt(o: Framing & { file: string; text: string }): string {
   return `${framingHead(o)}## Your task: the repository's own review prompt
 

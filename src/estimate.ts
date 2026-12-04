@@ -36,7 +36,6 @@ export interface ReviewEstimate {
   callsPerBatch?: number;
   /** How many of `batches` run the K9 units (a batch of only docs and tests makes the review call alone). Absent when every batch does. */
   k9Batches?: number;
-  /** How many extra calls the repository's own prompt makes (one on every batch that runs it), apart from the K9 units. Absent without an own prompt. */
   ownPromptCalls?: number;
   usd: number;
 }

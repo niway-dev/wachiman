@@ -3,7 +3,7 @@
  *
  * `init` writes it with plain string handling (`src/init/settings.ts`); everything that reads it
  * goes through `parseRepoSettings`, so what counts as valid is decided in one place. The keys are
- * `kind` (metadata), `model`, `effort`, `mode` (patrol or detective), `paths` (the maintainer's path rules, ADR 0058), `memory`
+ * `kind` (metadata), `model`, `effort`, `mode` (patrol or detective), `paths` (the maintainer's path rules, ADR 0058), `memory`,
  * `review` (opt-in review behavior, ADR 0064) and `prompt` (the repository's own review prompt). Unknown keys are ignored.
  *
  * Where the file is read from is a spend decision, not a convenience: in Actions it comes from the
@@ -12,7 +12,7 @@
  * `localRepoSettings` in connectors/local-git.ts). The values lose to an explicit
  * `WACHIMAN_MODEL` / `WACHIMAN_EFFORT` / `WACHIMAN_MODE` (a workflow input or the environment) and win over the
  * built-in defaults. `paths` and `review` are read whatever those say: they are review policy, not
- * a spend choice.
+ * a spend choice. `prompt` is read from the same commit and whatever those say; only `--prompt` overrides it.
  */
 import { posix } from "node:path";
 import { UsageError, type EngineConfig, type SettingSource } from "./config";
@@ -99,7 +99,6 @@ export interface RepoSettings {
   paths?: PathRule[];
   /** The `review` values that were valid; absent when the file sets none. */
   review?: ReviewSettings;
-  /** The repository's own review prompt (`prompt` with `file` and `runs`); absent when the file sets none. */
   prompt?: OwnPromptSetting;
   /** Why a `review` or `prompt` value was ignored, one line each. Set only when something was. */
   reviewNotices?: string[];
@@ -309,7 +308,6 @@ export interface ReviewPolicy {
   rewrittenAssertions?: true;
   /** True only when the file says so; absent means off. */
   lockfileCheck?: true;
-  /** The own prompt the file names, before it is read; absent means none. */
   ownPrompt?: OwnPromptSetting;
 }
 

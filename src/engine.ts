@@ -3192,7 +3192,6 @@ export function estimateFor(
   files: ReviewFile[],
   config: EngineConfig,
   rules?: readonly PathRule[],
-  /** The role of the repository's own prompt, when the run has one: `beside` is one more call on every batch, a batch with no code included. */
   ownPrompt?: OwnPromptRole,
 ): ReviewEstimate {
   const planned = planBatches(files, { maxLines: config.batchLines, maxChars: config.batchChars }, rules);
@@ -5855,7 +5854,6 @@ export interface ReviewContext {
   evidenceRun?: EvidenceRun;
   /** The K9 units every batch runs beside its review call; absent or empty in patrol, which makes the one call it always made. */
   k9Units?: readonly K9Unit[];
-  /** The repository's own review prompt, run beside the review call on every batch (own-prompt spec, layer 2); absent: no such call, and every prompt is what it was. */
   ownPrompt?: OwnPrompt;
 }
 
@@ -6198,7 +6196,6 @@ async function reviewBatch(
   budgetUsd: number,
   /** K9 results kept from a rate-limited first attempt: its units are not run again. */
   carried?: K9Settled,
-  /** The own prompt's result kept from a rate-limited first attempt: its call is not made again, even if it failed. */
   carriedOwn?: OwnSettled,
 ) {
   // Batches run side by side, so every line this one prints names it.
@@ -6397,13 +6394,8 @@ function settleK9Calls(
   return total;
 }
 
-/**
- * What the own prompt's call left on a batch: whether it was made, the findings it gave, and whether
- * it was dropped (it failed, or returned nothing usable).
- */
 type OwnSettled = { ran: boolean; findings: Finding[]; dropped: boolean };
 
-/** The own prompt's call, read like a K9 unit's: a call that failed or gave nothing usable is dropped, and what it cost still counts. */
 function settleOwnCall(
   deps: CoreDeps,
   limits: Pick<CallLimits, "model">,

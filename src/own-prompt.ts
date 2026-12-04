@@ -2,16 +2,10 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { UsageError } from "./config";
 
-/**
- * The repository's own review prompt (docs/specs/2026-12-03-own-review-prompt-design.md, ADR 0069):
- * a file whose text is the task of one more model call per batch. Layer 2 builds the `beside` role
- * only, and only in `wachiman local`.
- */
+// See docs/specs/2026-12-03-own-review-prompt-design.md
 
-/** The same cap as an instruction file. */
 export const OWN_PROMPT_MAX_BYTES = 64 * 1024;
 
-/** `beside` runs the file as one more call next to Wachiman's own patrol call. */
 export const OWN_PROMPT_ROLES = ["beside"] as const;
 export type OwnPromptRole = (typeof OWN_PROMPT_ROLES)[number];
 export const DEFAULT_OWN_PROMPT_ROLE: OwnPromptRole = "beside";
@@ -90,7 +84,6 @@ export function loadOwnPrompt(setting: OwnPromptSetting, source: OwnPromptSource
   return { ...setting, text, readFrom: source };
 }
 
-/** A reader of `file` in the working tree of `repoDir` (an absolute path stays as given); null when it does not exist. */
 export function workingTreeReader(repoDir: string, file: string): () => Buffer | null {
   return () => {
     try {
