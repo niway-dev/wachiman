@@ -65,11 +65,15 @@ Reading it for the three ideas:
 - **Own prompt.** A separate call beat the same text merged into one call, for Wachiman's own
   lenses. That supports a "beside" role and does not prove it for a team's prompt.
 - **A second reviewer.** Not measured. The one Codex run did not finish.
-- **Cheap watchers.** The Haiku arm ran the same three lens prompts on a smaller model. It mostly
-  found again what the normal call finds in some runs: the union of its two runs is 7 important
-  defects against 6 for the released engine, and 10 for the same lenses on Sonnet. That says a
-  noise filter cannot recover
-  defects those three prompts never raised on Haiku. It does not test the idea as stated: many
+- **Cheap watchers.** The Haiku arm ran the same three lens prompts on a smaller model. Per run it
+  found 6 and 6 important defects (two runs, union 7). The released engine found 4, 6 and 4 (three
+  runs, union 6), and the same lenses on Sonnet 7 and 8 (two runs, union 10). The unions come from
+  different numbers of runs, so they do not show whether the Haiku lenses find defects the released
+  engine misses. The source itself concludes that the Haiku lenses mostly find what the normal call
+  already finds in some runs and buy steadiness, not new defects. The logical point holds in the
+  form the numbers carry: a filter removes findings and cannot add a defect no watcher raised, and
+  with the same three prompts the smaller model raised fewer distinct defects than Sonnet in the
+  same number of runs (7 against 10). It does not test the idea as stated: many
   narrow tasks, smaller units of code, then a filter. The closest thing tried is the pipeline
   called Morel in the same note (many narrow hunters per 200-line unit, a challenge and a
   verifier): it caught as many target defects as the lenses, at about $11 per pull request with
