@@ -28,16 +28,18 @@ export function gitBlobReader(run: CommandRunner, cwd: string, sha: string): Rea
   };
 }
 
+/** Whether the index holds the path at stage 0 as a regular file or a symlink (not a gitlink). */
+function isTracked(run: CommandRunner, cwd: string, path: string): boolean {
+  const listing = run(["git", "ls-files", "-s", "-z", "--", `:(top,literal)${path}`], cwd);
+  if (listing.code !== 0) return false;
+  const entry = listing.stdout.split("\0").find((e) => e.endsWith(`\t${path}`));
+  return entry !== undefined && /^(100644|100755|120000) \S+ 0\t/.test(entry);
+}
+
 /** The index (stage 0) blob of a tracked file, or `undefined`. An unstaged edit is not here; HEAD is not read. */
 export function gitIndexReader(run: CommandRunner, cwd: string): ReadFileAtCommit {
   return (path) => {
-    if (!isSafeRepoPath(path)) return undefined;
-    const spec = `:(top,literal)${path}`;
-    const listing = run(["git", "ls-files", "-s", "-z", "--", spec], cwd);
-    if (listing.code !== 0) return undefined;
-    const entry = listing.stdout.split("\0").find((e) => e.endsWith(`\t${path}`));
-    // Only a regular or symlink blob at stage 0; a gitlink (submodule) is not a file.
-    if (!entry || !/^(100644|100755|120000) \S+ 0\t/.test(entry)) return undefined;
+    if (!isSafeRepoPath(path) || !isTracked(run, cwd, path)) return undefined;
     const r = run(["git", "show", `:0:${path}`], cwd);
     return r.code === 0 ? r.stdout : undefined;
   };
@@ -45,11 +47,12 @@ export function gitIndexReader(run: CommandRunner, cwd: string): ReadFileAtCommi
 
 /**
  * `--working-tree all`: unstaged edits have no git object, so the file is read from disk, and only when
- * it is a regular file (never a symlink) whose real path stays inside the repository root.
+ * git tracks it and it is a regular file (never a symlink) whose real path stays inside the repository root.
+ * An untracked or ignored file, such as a local secrets file the model cited, is never read.
  */
-export function diskReader(repoDir: string): ReadFileAtCommit {
+export function diskReader(run: CommandRunner, repoDir: string): ReadFileAtCommit {
   return (path) => {
-    if (!isSafeRepoPath(path)) return undefined;
+    if (!isSafeRepoPath(path) || !isTracked(run, repoDir, path)) return undefined;
     try {
       const root = realpathSync(repoDir);
       const full = join(root, path);
@@ -73,6 +76,6 @@ export function readerForChange(
   ctx: { run: CommandRunner; repoDir: string },
 ): ReadFileAtCommit {
   if (change.kind === "working-tree")
-    return change.workingTree?.mode === "all" ? diskReader(ctx.repoDir) : gitIndexReader(ctx.run, ctx.repoDir);
+    return change.workingTree?.mode === "all" ? diskReader(ctx.run, ctx.repoDir) : gitIndexReader(ctx.run, ctx.repoDir);
   return gitBlobReader(ctx.run, ctx.repoDir, change.head?.sha ?? "HEAD");
 }

@@ -30,6 +30,7 @@ beforeAll(() => {
   mkdirSync(join(dir, "src"));
   writeFileSync(join(dir, "src/a.ts"), "committed\n");
   writeFileSync(join(dir, "src/b.ts"), "committed b\n");
+  writeFileSync(join(dir, ".gitignore"), "*.local\n");
   symlinkSync(join(outside, "secret.txt"), join(dir, "link.txt"));
   git("add", "-A");
   git("commit", "-q", "-m", "x");
@@ -38,6 +39,7 @@ beforeAll(() => {
   git("add", "src/a.ts");
   writeFileSync(join(dir, "src/a.ts"), "unstaged on disk\n");
   writeFileSync(join(dir, "new-untracked.ts"), "untracked\n");
+  writeFileSync(join(dir, "token.local"), "API_KEY=hunter2\n");
 });
 afterAll(() => {
   rmSync(dir, { recursive: true, force: true });
@@ -60,10 +62,21 @@ describe("readerForChange", () => {
     expect(readerForChange(change("staged"), ctx())("../x")).toBeUndefined();
   });
 
-  test("all reads the regular file on disk, unstaged edits included", () => {
+  test("all reads a tracked regular file on disk, unstaged edits included", () => {
     const read = readerForChange(change("all"), ctx());
     expect(read("src/a.ts")).toBe("unstaged on disk\n");
-    expect(read("new-untracked.ts")).toBe("untracked\n");
+  });
+
+  test("all sends the finding alone for an untracked file", () => {
+    const read = readerForChange(change("all"), ctx());
+    expect(read("new-untracked.ts")).toBeUndefined();
+    expect(alone("new-untracked.ts", read)).toContain("Source code: not available.");
+  });
+
+  test("all sends the finding alone for an ignored local file that holds a secret", () => {
+    const read = readerForChange(change("all"), ctx());
+    expect(read("token.local")).toBeUndefined();
+    expect(alone("token.local", read)).not.toContain("hunter2");
   });
 
   test("all with a symlink sends the finding alone", () => {
