@@ -115,7 +115,6 @@ export interface LocalArgs {
   input?: string;
   /** `--mode patrol|detective`: the review depth for this run. The CLI hands it to the engine as `WACHIMAN_MODE`, so it wins over the environment and `.wachiman.yml`. */
   mode?: "patrol" | "detective";
-  /** `--prompt <file>` (with `--prompt-runs beside`): the repository's own review prompt for this run, read from the working tree. Wins over `prompt` in `.wachiman.yml`. Local only, off by default. */
   prompt?: OwnPromptSetting;
 }
 
@@ -539,7 +538,6 @@ export function localScopeInput(p: {
   refs?: LocalRefs;
   /** True for `wachiman ask`: it is not a review, so a missing `.wachiman.yml` gets no notice. */
   quietMissingSettings?: boolean;
-  /** `--prompt <file>`: the own prompt of this run (see `LocalArgs.prompt`). */
   prompt?: string;
 }): { input: ReviewInput; release: () => void } {
   if (p.workingTree) {

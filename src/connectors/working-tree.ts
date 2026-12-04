@@ -65,7 +65,6 @@ export function workingTreeInput(p: {
   afterManifest?: () => void;
   /** True where the run is not a review (`wachiman ask`): no notice for a missing `.wachiman.yml`. */
   quietMissingSettings?: boolean;
-  /** `--prompt <file>`: the own prompt of this run, read from the working tree; wins over `prompt` in `.wachiman.yml`. */
   prompt?: string;
 }): { input: ReviewInput; release: () => void } {
   const source = p.git ?? spawnGit;

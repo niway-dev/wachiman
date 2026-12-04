@@ -6344,7 +6344,6 @@ async function reviewBatch(
   }
 }
 
-/** The findings of one side call that sit in the batch's own files, checked against the head and stamped with the call's source. */
 function ownFileFindings(deps: CoreDeps, raw: ReviewOutput, headDir: string, files: Set<string>, source: ReturnType<typeof callSource>) {
   const checked = checkOutput(relativisePaths(raw, headDir), deps.lineCounter ?? repoLineCounter(headDir), deps.warn, false);
   return stampSource(
