@@ -52,6 +52,23 @@ describe("buildState", () => {
   });
 });
 
+describe("buildState limits", () => {
+  test("each code line is cut to 500 characters and the body to 4,000", () => {
+    const long = "x".repeat(700);
+    const s = buildState({ ...finding, line: 2, body: "b".repeat(5000) }, () => `short\n${long}\nshort`)!;
+    expect(s).toContain(`2> ${"x".repeat(500)}\n`);
+    expect(s).not.toContain("x".repeat(501));
+    expect(s).toContain("b".repeat(4000));
+    expect(s).not.toContain("b".repeat(4001));
+  });
+  test("lines and a body within the limits are unchanged", () => {
+    const line = "y".repeat(500);
+    const s = buildState({ ...finding, line: 1, body: "b".repeat(4000) }, () => line)!;
+    expect(s).toContain(`1> ${line}\n`);
+    expect(s).toContain("b".repeat(4000));
+  });
+});
+
 describe("buildState when git failed", () => {
   test("a GitReadError gives no state, and any other error is not swallowed", () => {
     const finding = { severity: "consider" as const, path: "a.ts", line: 1, title: "T", body: "B" };

@@ -207,6 +207,12 @@ describe("review result /2", () => {
       r.execution.ranker = { status, calls: 0, unscored: 0, inputTokens: 0, usd: 0 };
       expect(validate(resultSchemaV2, JSON.parse(JSON.stringify(r)))).toEqual([]);
     }
+    const future = clone();
+    future.findings[0]!.ranker = { ...withRanker.findings[0]!.ranker!, name: "other" as "jev", prompt: "nf2" as "nf1", rule: "r3" as "r2" };
+    expect(validate(resultSchemaV2, JSON.parse(JSON.stringify(future)))).toEqual([]);
+    const extra = clone();
+    extra.findings[0]!.ranker = { ...withRanker.findings[0]!.ranker!, extra: 1 } as never;
+    expect(validate(resultSchemaV2, JSON.parse(JSON.stringify(extra))).length).toBeGreaterThan(0);
     const off = clone();
     (off.execution as { ranker?: unknown }).ranker = { status: "off", calls: 0, unscored: 0, inputTokens: 0, usd: 0 };
     expect(validate(resultSchemaV2, off).length).toBeGreaterThan(0);

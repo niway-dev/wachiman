@@ -7,6 +7,8 @@ import type { Finding } from "../engine";
 
 const HALF = 30;
 const WINDOW = 2 * HALF + 1;
+const MAX_LINE = 500;
+const MAX_BODY = 4000;
 
 /** Git failed while reading the cited file. That is not the same as the file being absent from the commit. */
 export class GitReadError extends Error {}
@@ -17,7 +19,7 @@ export type ReadFileAtCommit = (path: string) => string | undefined;
 /** The state for one finding, or `undefined` when git failed reading its code: that finding is not sent. */
 export function buildState(f: Pick<Finding, "severity" | "path" | "line" | "title" | "body">, read: ReadFileAtCommit): string | undefined {
   const where = f.line > 0 ? `${f.path}:${f.line}` : f.path;
-  const head = `Code review finding\nSeverity: ${f.severity}\nLocation: ${where}\nTitle: ${f.title}\n\n${f.body}\n\n`;
+  const head = `Code review finding\nSeverity: ${f.severity}\nLocation: ${where}\nTitle: ${f.title}\n\n${f.body.slice(0, MAX_BODY)}\n\n`;
   let code: string | undefined;
   try {
     code = f.path ? read(f.path) : undefined;
@@ -33,7 +35,7 @@ export function buildState(f: Pick<Finding, "severity" | "path" | "line" | "titl
   const hi = cited === 0 ? Math.min(lines.length, WINDOW) : Math.min(lines.length, beyond ? lines.length : cited + HALF);
   const body = lines
     .slice(lo - 1, hi)
-    .map((text, i) => `${lo + i}${lo + i === cited ? ">" : " "} ${text}`)
+    .map((text, i) => `${lo + i}${lo + i === cited ? ">" : " "} ${text.slice(0, MAX_LINE)}`)
     .join("\n");
   const note =
     cited === 0

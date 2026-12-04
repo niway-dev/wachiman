@@ -20,7 +20,7 @@ export const loadPrompt = (): RankerPrompt => JSON.parse(readFileSync(PROMPT_PAT
 
 export const promptSha256 = (): string => createHash("sha256").update(readFileSync(PROMPT_PATH)).digest("hex");
 
-/** USD per million input tokens. Output is free. A model not listed here is not priced (and not called). */
+/** USD per million input tokens. Output is free. */
 export const JEV_PRICES: Record<string, { input: number; output: number }> = {
   "jev-1.14.0": { input: 0.042, output: 0 },
 };

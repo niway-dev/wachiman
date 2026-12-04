@@ -1,9 +1,4 @@
-/**
- * Reads a file for the state builder. A `pull-request` or `branch` review reads the git object at the
- * reviewed commit, not the working tree: the checkout is the pull request's, and a symlink there could point anywhere. A path that is
- * absolute or climbs out with `..` is refused, and the finding is then sent alone. A symlink committed in
- * the tree reads as a git blob (its target text); it is never followed on disk.
- */
+/** Where the state builder reads the cited file from: see "The state sent to Jev" in docs/specs/2026-12-04-jev-finding-ranker-design.md. */
 import { lstatSync, readFileSync, realpathSync } from "node:fs";
 import { join, relative, isAbsolute, sep } from "node:path";
 import type { ReviewChange } from "../formats";
@@ -16,11 +11,25 @@ export function isSafeRepoPath(path: string): boolean {
   return !path.split("/").some((seg) => seg === ".." || seg === "." || seg === "");
 }
 
+/** The repository's top level, resolved once per reader, so a reader run from a subdirectory behaves the same. */
+function topLevelOf(run: CommandRunner, cwd: string): () => string {
+  let top: string | undefined;
+  return () => {
+    if (top === undefined) {
+      const r = run(["git", "rev-parse", "--show-toplevel"], cwd);
+      if (r.code !== 0 || r.stdout.trim() === "") throw new GitReadError("git rev-parse --show-toplevel failed");
+      top = r.stdout.trim();
+    }
+    return top;
+  };
+}
+
 export function gitBlobReader(run: CommandRunner, cwd: string, sha: string): ReadFileAtCommit {
+  const top = topLevelOf(run, cwd);
   return (path) => {
     if (!isSafeRepoPath(path)) return undefined;
     try {
-      return gitFileAt(run, cwd, sha, path) ?? undefined;
+      return gitFileAt(run, top(), sha, path) ?? undefined;
     } catch (e) {
       throw new GitReadError(e instanceof Error ? e.message : String(e));
     }
@@ -29,7 +38,7 @@ export function gitBlobReader(run: CommandRunner, cwd: string, sha: string): Rea
 
 /** Whether the index holds the path at stage 0 as a regular file or a symlink (not a gitlink). Throws `GitReadError` when git fails. */
 function isTracked(run: CommandRunner, cwd: string, path: string): boolean {
-  const listing = run(["git", "ls-files", "-s", "-z", "--", `:(top,literal)${path}`], cwd);
+  const listing = run(["git", "ls-files", "-s", "-z", "--full-name", "--", `:(top,literal)${path}`], cwd);
   if (listing.code !== 0) throw new GitReadError("git ls-files failed");
   const entry = listing.stdout.split("\0").find((e) => e.endsWith(`\t${path}`));
   return entry !== undefined && /^(100644|100755|120000) \S+ 0\t/.test(entry);
@@ -37,9 +46,10 @@ function isTracked(run: CommandRunner, cwd: string, path: string): boolean {
 
 /** The index (stage 0) blob of a tracked file, or `undefined`. An unstaged edit is not here; HEAD is not read. */
 export function gitIndexReader(run: CommandRunner, cwd: string): ReadFileAtCommit {
+  const top = topLevelOf(run, cwd);
   return (path) => {
-    if (!isSafeRepoPath(path) || !isTracked(run, cwd, path)) return undefined;
-    const r = run(["git", "show", `:0:${path}`], cwd);
+    if (!isSafeRepoPath(path) || !isTracked(run, top(), path)) return undefined;
+    const r = run(["git", "show", `:0:${path}`], top());
     if (r.code !== 0) throw new GitReadError("git show failed");
     return r.stdout;
   };
@@ -51,10 +61,11 @@ export function gitIndexReader(run: CommandRunner, cwd: string): ReadFileAtCommi
  * An untracked or ignored file, such as a local secrets file the model cited, is never read.
  */
 export function diskReader(run: CommandRunner, repoDir: string): ReadFileAtCommit {
+  const top = topLevelOf(run, repoDir);
   return (path) => {
-    if (!isSafeRepoPath(path) || !isTracked(run, repoDir, path)) return undefined;
+    if (!isSafeRepoPath(path) || !isTracked(run, top(), path)) return undefined;
     try {
-      const root = realpathSync(repoDir);
+      const root = realpathSync(top());
       const full = join(root, path);
       if (!lstatSync(full).isFile()) return undefined;
       const real = realpathSync(full);

@@ -56,7 +56,6 @@ export function parseJsonl(text: string): ReplayRow[] {
       }
       if (typeof r.hc !== "boolean") throw new Error(`line ${i + 1}: bad hc`);
       if (r.preExisting != null && typeof r.preExisting !== "boolean") throw new Error(`line ${i + 1}: bad preExisting`);
-      // null means absent, as in the exported data. Eligibility compares the topic to "security" exactly, so another casing would slip through as eligible.
       if (r.topic != null && (typeof r.topic !== "string" || r.topic !== r.topic.toLowerCase()))
         throw new Error(`line ${i + 1}: bad topic (a lowercase string)`);
       for (const f of ["behaves", "importance"] as const) {

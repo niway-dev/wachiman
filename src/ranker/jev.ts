@@ -104,6 +104,11 @@ export async function scoreStates(states: (string | undefined)[], deps: JevDeps)
       return;
     }
     out.calls++;
+    let counted = false;
+    const estimate = () => {
+      out.inputTokens += Math.ceil(state!.length / 4);
+      out.costEstimated = true;
+    };
     try {
       const res = await deps.fetch(url, {
         method: "POST",
@@ -116,19 +121,17 @@ export async function scoreStates(states: (string | undefined)[], deps: JevDeps)
       const body = (await res.json()) as { answers?: unknown; usage?: { input_tokens?: unknown } };
       const behaves = scoreOf(body.answers, "behaves");
       const importance = scoreOf(body.answers, "importance");
-      if (behaves === undefined || importance === undefined) throw new Error("answer without both scores in the range 0 to 4");
       const reported = body.usage?.input_tokens;
-      if (reported !== undefined && (typeof reported !== "number" || !Number.isInteger(reported) || reported < 0))
-        throw new Error("answer with an invalid input token count");
+      const billed = typeof reported === "number" && Number.isInteger(reported) && reported >= 0 ? reported : undefined;
+      counted = true;
+      if (billed !== undefined) out.inputTokens += billed;
+      else estimate();
+      if (behaves === undefined || importance === undefined) throw new Error("answer without both scores in the range 0 to 4");
+      if (reported !== undefined && billed === undefined) throw new Error("answer with an invalid input token count");
       out.scores[i] = { behaves, importance };
       out.unscored--;
-      if (reported === undefined) {
-        out.inputTokens += Math.ceil(state.length / 4);
-        out.costEstimated = true;
-      } else out.inputTokens += reported;
     } catch (e) {
-      out.inputTokens += Math.ceil(state.length / 4);
-      out.costEstimated = true;
+      if (!counted) estimate();
       out.errors.push(redact(`finding ${i + 1}: ${e instanceof Error ? e.message : String(e)}`, deps.key));
     }
   }

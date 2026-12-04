@@ -109,6 +109,17 @@ describe("readerForChange", () => {
     expect(() => readerForChange(change("all"), broken)("src/a.ts")).toThrow(GitReadError);
   });
 
+  test("every reader gives the same answer when run from a subdirectory", () => {
+    const sub = { run: defaultRunner, repoDir: join(dir, "src") };
+    expect(readerForChange(change(), sub)("src/b.ts")).toBe("committed b\n");
+    expect(readerForChange(change("staged"), sub)("src/a.ts")).toBe("staged\n");
+    expect(readerForChange(change("staged"), sub)("src/b.ts")).toBe("committed b\n");
+    expect(readerForChange(change("all"), sub)("src/a.ts")).toBe("unstaged on disk\n");
+    expect(readerForChange(change("all"), sub)("new-untracked.ts")).toBeUndefined();
+    expect(readerForChange(change("all"), sub)("token.local")).toBeUndefined();
+    expect(readerForChange(change("all"), sub)("outdir/secret.txt")).toBeUndefined();
+  });
+
   test("all refuses absolute and .. paths, a missing file and a directory", () => {
     const read = readerForChange(change("all"), ctx());
     expect(read(join(outside, "secret.txt"))).toBeUndefined();

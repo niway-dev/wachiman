@@ -866,10 +866,10 @@
           "additionalProperties": false,
           "required": ["name", "model", "prompt", "rule", "behaves", "importance", "section"],
           "properties": {
-            "name": { "const": "jev" },
+            "name": { "description": "The ranker service, for example jev.", "type": "string" },
             "model": { "type": "string" },
-            "prompt": { "const": "nf1" },
-            "rule": { "const": "r2" },
+            "prompt": { "description": "The prompt version, for example nf1.", "type": "string" },
+            "rule": { "description": "The ranking rule, for example r2.", "type": "string" },
             "behaves": { "type": "number", "minimum": 0, "maximum": 4 },
             "importance": { "type": "number", "minimum": 0, "maximum": 4 },
             "section": { "enum": ["main", "minor"] }
