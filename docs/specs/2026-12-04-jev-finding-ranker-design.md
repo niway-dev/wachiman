@@ -12,13 +12,13 @@ review: each Consider finding is scored by Jev, TypeSafe's cheap decision model 
 pull request), using the consumer's own TypeSafe key. Consider findings are then ordered by that score,
 and the ones below a threshold move to a collapsed "Probably minor" section with no inline thread.
 Nothing is deleted, and Blocker, Fix and Info findings never move. Without a key the review is
-unchanged.
+unchanged apart from one Run details line. Findings muted by memory are never sent.
 
 <!-- visual: comment-layout -->
 
 ```mermaid
 flowchart LR
-  R[Review + verifier] --> C{Consider finding?}
+  R[Review + verifier + memory muting] --> C{Consider finding?}
   C -- no --> S[Slot unchanged]
   C -- yes --> K{Key set and ranker on?}
   K -- no --> S
@@ -165,7 +165,7 @@ The prompt is the benchmark's frozen `nf1` (`prompts.json`), copied verbatim wit
 
 ## The state sent to Jev
 
-The finding's severity, `path:line`, title and body, then 61 lines of the cited file at the reviewed commit, centred on the line. The same construction as the benchmark's `prepare.py`, except that the commit is always the exact one reviewed. The file is read from the git object at the reviewed SHA, never from the working tree, so a symlink committed in the pull request is never followed. A local `--working-tree staged` review reads the index blob. A `--working-tree all` review has no object for unstaged edits, so it reads the file on disk only when git tracks it (an untracked or ignored file, such as a local `.env`, is never read), it is a regular file and not a symlink, and its real path stays inside the repository; otherwise it sends the finding alone. The path comes from model output, so an absolute path or one that escapes the repository sends the finding alone. A finding without a line sends the first 61 lines, a line past the end of the file sends the last 61, and a missing file sends the finding alone. Nothing else is sent: no diff, no other files, no repository name. The key is read from the environment and is never logged.
+The finding's severity, `path:line`, title and body, then 61 lines of the cited file at the reviewed commit, centred on the line. The same construction as the benchmark's `prepare.py`, except that the commit is always the exact one reviewed. The file is read from the git object at the reviewed SHA, never from the working tree, so a symlink committed in the pull request is never followed. A local `--working-tree staged` review reads the index blob. A `--working-tree all` review has no object for unstaged edits, so it reads the file on disk only when git tracks it (an untracked or ignored file, such as a local `.env`, is never read), it is a regular file and not a symlink, and its real path stays inside the repository; otherwise it sends the finding alone. The path comes from model output, so an absolute path or one that escapes the repository sends the finding alone. A finding without a line sends the first 61 lines, a line past the end of the file sends the last 61, and a missing file sends the finding alone. Each code line is cut to 500 characters and the body to 4,000, so a minified or generated file cannot send a large block or overflow the service's context. Nothing else is sent: no diff, no other files, no repository name. The key is read from the environment and is never logged.
 
 ## Calls and failure
 
@@ -235,7 +235,7 @@ later analysis split a cell if the two groups turn out to differ.
 | --- | --- | --- |
 | Workflow input | `ranker` | empty (default: use `.wachiman.yml`), `off` or `jev` |
 | Workflow secret | `TYPESAFE_API_KEY` | optional |
-| Environment | `WACHIMAN_RANKER`, `TYPESAFE_API_KEY`, `WACHIMAN_RANKER_URL` | as above; the URL defaults to `https://api.typesafe.ai/v1/systemone` and is read only from the environment, never from `.wachiman.yml`. It must be `https`; plain `http` is accepted only on loopback (`localhost`, `127.0.0.1`, `[::1]`), for tests, the loopback rule the ledger read (`src/ledger-read/credentials.ts`) and telemetry (`src/telemetry/send.ts`) already follow. The reusable workflows have no input for it, so in CI the default endpoint is always used; the override serves local runs and a consumer's own workflow that runs the CLI. Any other URL makes no call, and a redirect is refused |
+| Environment | `WACHIMAN_RANKER`, `TYPESAFE_API_KEY`, `WACHIMAN_RANKER_URL` | as above; the URL defaults to `https://api.typesafe.ai/v1/systemone` and is read only from the environment, never from `.wachiman.yml`. It must be `https`; plain `http` is accepted only on loopback (`localhost`, `127.0.0.1`, `[::1]`), for tests, the loopback rule the ledger read (`src/ledger-read/credentials.ts`) and telemetry (`src/telemetry/send.ts`) already follow. The reusable workflows have no input for it, so in CI the default endpoint is always used; the override serves local runs and a consumer's own workflow that runs the CLI. A URL that carries a user name or password, or any other URL, makes no call, and a redirect is refused |
 | `.wachiman.yml` (base commit, CI only) | `ranker` | `off` or `jev`; ignored by local reviews |
 | CLI | `wachiman local --ranker jev` | turns it on locally; `WACHIMAN_RANKER=jev` does the same |
 

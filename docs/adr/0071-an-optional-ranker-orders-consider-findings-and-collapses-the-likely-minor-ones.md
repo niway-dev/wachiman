@@ -32,7 +32,8 @@ cut).
 
 ## Decision
 
-1. An optional ranker step runs after the review and the verifier. It scores only Consider findings
+1. An optional ranker step runs after the review, the verifier and memory muting; a muted finding is
+   never sent. It scores only Consider findings
    on new code. Blocker, Fix, Info, pre-existing and security-topic findings are never sent and never
    move.
 2. A scored Consider finding below an absolute threshold moves to a collapsed "Probably minor (n)"
