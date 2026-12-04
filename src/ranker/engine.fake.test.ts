@@ -232,7 +232,7 @@ describe("reviewChange with the ranker", () => {
   });
 
   test("the usage recorder gets the Jev row too, so the usage log does not undercount", async () => {
-    const begun: { operation: string; model: string }[] = [];
+    const begun: { operation: string; label: string; model: string }[] = [];
     const ended: { id: string; cost: CallCost }[] = [];
     const usage: CallRecorder = {
       beginCall: (start) => (begun.push(start), `c${begun.length}`),
