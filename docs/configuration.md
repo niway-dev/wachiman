@@ -824,7 +824,7 @@ and wins over the setting. A file that is missing (at the merge-base, a link, fo
 model call; it is never cut. For `beside`, the estimate counts the extra call on every batch (for `instead` it
 counts none, because no call is added). A batch with room for the review call alone makes no beside call, and
 the summary line says on how many batches the prompt did not run and how many returned nothing usable (that call
-is dropped, like a failed K9 call); an `instead` call is the review call, which always runs, so those counts do not apply to it. A broken `prompt` key is ignored with
+is dropped, like a failed K9 call); an `instead` call is the review call, which runs whenever its batch starts, so those counts do not apply to it. A broken `prompt` key is ignored with
 a notice, like a broken `review` value, and the rest of the file still applies; the run goes on without the prompt.
 
 **The `review` key ([ADR 0064](adr/0064-new-review-behavior-is-opt-in-per-repository-and-off-by-default.md)).**
