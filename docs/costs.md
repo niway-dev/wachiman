@@ -11,7 +11,7 @@ the cost a review reports.
 **Most budgets limit one run. One limit covers a pull request's automatic runs together: `auto_budget_usd` (default $6).** Nothing limits a month. For the supported
 Claude workflow the per-call cap is soft: a call can spend more than its cap. For Codex there is no
 per-call dollar cap at all. Treat the settings as guard rails, and set a spend limit at the provider
-if you need a hard ceiling. New in the next release: a review whose estimated cost is above the
+if you need a hard ceiling. Since 1.22.0, a review whose estimated cost is above the
 room the run may spend is not started, and Wachiman says why in one comment that also gives the
 command to approve a budget for that head. See [The room gate](#the-room-gate).
 
@@ -89,7 +89,7 @@ runs show the order of magnitude, not a price to plan on.
 
 ## The room gate
 
-**New in the next release** ([ADR 0062](adr/0062-a-review-the-run-cannot-pay-for-in-full-is-skipped-and-the-operator-approves-a-budget-for-one-head.md), which
+**Since 1.22.0** ([ADR 0062](adr/0062-a-review-the-run-cannot-pay-for-in-full-is-skipped-and-the-operator-approves-a-budget-for-one-head.md), which
 amends the fixed dollar gate of [ADR 0037](adr/0037-a-pull-request-above-the-size-gate-is-not-reviewed.md)).
 The budgets above bound what a run spends. They do not bound what a run would need to spend to be
 complete. On a very large pull request a run spent its whole budget on the riskiest batches and
@@ -251,7 +251,7 @@ There are three settings, all in USD. Their defaults and names are in
 | `batch_budget_usd` / `WACHIMAN_BATCH_BUDGET_USD` | `0.75` | The cap passed to **each provider call** |
 | `answer_budget_usd` / `WACHIMAN_ANSWER_BUDGET_USD` | `1` | The cap for the one call that answers a question |
 
-`approve_max_usd` / `WACHIMAN_APPROVE_MAX_USD` (default `20`, new in the next release) is not a
+`approve_max_usd` / `WACHIMAN_APPROVE_MAX_USD` (default `20`, since 1.22.0) is not a
 budget either: it is the most the operator may approve for one head with `--budget`. Whether a run
 starts at all is decided by the room, not by a setting. See [The room gate](#the-room-gate).
 `size_gate_usd` is deprecated and has no effect.

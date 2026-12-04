@@ -92,7 +92,7 @@ export const PRIORITY_WORD: Record<Priority, string> = { must: "Must", should: "
 
 /** What each word asks of the reader, shown beside it in the inline table. */
 export const PRIORITY_GLOSS: Record<Priority, string> = {
-  must: "blocks the merge",
+  must: "a change is requested before merge",
   should: "a change is expected; answer if you disagree",
   could: "worth a look; change on the merits",
   fyi: "context, no code decision",
