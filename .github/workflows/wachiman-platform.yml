@@ -145,6 +145,14 @@ on:
         description: Model the verifier uses; it always runs at effort high
         type: string
         default: claude-opus-5-5
+      ranker:
+        description: >-
+          Set to `jev` to rank the Consider findings with TypeSafe's Jev: likely minor ones are collapsed under
+          "Probably minor" and the rest are ordered. Needs the `TYPESAFE_API_KEY` secret; a finding's code is sent
+          to api.typesafe.ai. Empty (the default) means not set here, so `ranker` in .wachiman.yml at the pull
+          request's base commit applies, else off. Never changes a finding's severity or removes one
+        type: string
+        default: ""
       max_turns:
         description: Most agent turns one call may take (Claude Code --max-turns); a call that reaches it is reported, and its files are retried once
         type: number
@@ -252,6 +260,11 @@ on:
         description: >-
           Token from `claude setup-token` that lets the review run on the Claude subscription of the
           person who made it (tied to that person's plan and usage limits)
+        required: false
+      TYPESAFE_API_KEY:
+        description: >-
+          Optional. Your own TypeSafe key for the finding ranker (the `ranker` input). Used by the review
+          steps only, never passed to the reviewing agent. Without it the ranker does nothing
         required: false
 
 # Concurrency is per job, never per workflow: every comment on a pull request starts a run,
@@ -454,6 +467,8 @@ jobs:
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          TYPESAFE_API_KEY: ${{ secrets.TYPESAFE_API_KEY }}
+          WACHIMAN_RANKER: ${{ inputs.ranker }}
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
           # Why: docs/adr/0011-review-every-push-incrementally.md, amendment 2026-12-02.
@@ -736,6 +751,8 @@ jobs:
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          TYPESAFE_API_KEY: ${{ secrets.TYPESAFE_API_KEY }}
+          WACHIMAN_RANKER: ${{ inputs.ranker }}
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.issue.number }}
           REQUEST: ${{ github.event.comment.body }}
