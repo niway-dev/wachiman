@@ -31,7 +31,7 @@ for o in states:
         continue
     ans = json.load(open(f"{ROOT}/heldout-answers/{o['h']}.json"))
     if 'answers' not in ans:
-        continue  # a failed benchmark call has no cached score, and is not in heldout.jsonl either
+        continue
     u, row, it = items_by_run[o['run']][(o['pr'], o['id'])]
     repo = '/'.join(u.split('/')[3:5])
     pull = u.split('/')[-1]

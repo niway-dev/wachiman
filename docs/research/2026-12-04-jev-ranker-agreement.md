@@ -55,29 +55,29 @@ Pass. The gate needs Spearman on `s` of at least 0.8 (measured 0.994) and at mos
 Bounds from AC16: moves at most 30% of the findings, hides at most 12.0% of goldens and at most 5.3% of High/Critical
 goldens (the benchmark's run-level R2 30% cut), and moves at least 20%. Pooled over the nine held-out runs.
 
-| T | moved | goldens hidden | High/Critical goldens hidden | within all three bounds |
-| --- | --- | --- | --- | --- |
-| 4.0 | 515/2670 (19.3%) | 67/939 (7.1%) | 12/423 (2.8%) | yes |
-| 4.1 | 541/2670 (20.3%) | 68/939 (7.2%) | 12/423 (2.8%) | yes |
-| 4.2 | 568/2670 (21.3%) | 74/939 (7.9%) | 13/423 (3.1%) | yes |
-| 4.3 | 585/2670 (21.9%) | 78/939 (8.3%) | 13/423 (3.1%) | yes |
-| 4.4 | 603/2670 (22.6%) | 80/939 (8.5%) | 13/423 (3.1%) | yes |
-| 4.5 | 617/2670 (23.1%) | 83/939 (8.8%) | 13/423 (3.1%) | yes |
-| 4.6 | 638/2670 (23.9%) | 88/939 (9.4%) | 15/423 (3.5%) | yes |
-| 4.7 | 659/2670 (24.7%) | 92/939 (9.8%) | 15/423 (3.5%) | yes |
-| 4.8 | 678/2670 (25.4%) | 98/939 (10.4%) | 15/423 (3.5%) | yes |
-| 4.9 | 693/2670 (26.0%) | 100/939 (10.6%) | 15/423 (3.5%) | yes |
-| 5.0 | 704/2670 (26.4%) | 103/939 (11.0%) | 15/423 (3.5%) | yes |
-| 5.1 | 732/2670 (27.4%) | 110/939 (11.7%) | 16/423 (3.8%) | yes |
-| 5.2 | 759/2670 (28.4%) | 116/939 (12.4%) | 17/423 (4.0%) | no |
-| 5.3 | 783/2670 (29.3%) | 119/939 (12.7%) | 18/423 (4.3%) | no |
-| 5.4 | 811/2670 (30.4%) | 130/939 (13.8%) | 21/423 (5.0%) | no |
-| 5.5 | 831/2670 (31.1%) | 137/939 (14.6%) | 22/423 (5.2%) | no |
-| 5.6 | 856/2670 (32.1%) | 141/939 (15.0%) | 23/423 (5.4%) | no |
-| 5.7 | 881/2670 (33.0%) | 146/939 (15.5%) | 24/423 (5.7%) | no |
-| 5.8 | 905/2670 (33.9%) | 155/939 (16.5%) | 26/423 (6.1%) | no |
-| 5.9 | 920/2670 (34.5%) | 160/939 (17.0%) | 27/423 (6.4%) | no |
-| 6.0 | 941/2670 (35.2%) | 165/939 (17.6%) | 31/423 (7.3%) | no |
+| T | moved | moves at least 20% | goldens hidden | High/Critical goldens hidden | within all bounds |
+| --- | --- | --- | --- | --- | --- |
+| 4.0 | 515/2670 (19.3%) | no | 67/939 (7.1%) | 12/423 (2.8%) | no |
+| 4.1 | 541/2670 (20.3%) | yes | 68/939 (7.2%) | 12/423 (2.8%) | yes |
+| 4.2 | 568/2670 (21.3%) | yes | 74/939 (7.9%) | 13/423 (3.1%) | yes |
+| 4.3 | 585/2670 (21.9%) | yes | 78/939 (8.3%) | 13/423 (3.1%) | yes |
+| 4.4 | 603/2670 (22.6%) | yes | 80/939 (8.5%) | 13/423 (3.1%) | yes |
+| 4.5 | 617/2670 (23.1%) | yes | 83/939 (8.8%) | 13/423 (3.1%) | yes |
+| 4.6 | 638/2670 (23.9%) | yes | 88/939 (9.4%) | 15/423 (3.5%) | yes |
+| 4.7 | 659/2670 (24.7%) | yes | 92/939 (9.8%) | 15/423 (3.5%) | yes |
+| 4.8 | 678/2670 (25.4%) | yes | 98/939 (10.4%) | 15/423 (3.5%) | yes |
+| 4.9 | 693/2670 (26.0%) | yes | 100/939 (10.6%) | 15/423 (3.5%) | yes |
+| 5.0 | 704/2670 (26.4%) | yes | 103/939 (11.0%) | 15/423 (3.5%) | yes |
+| 5.1 | 732/2670 (27.4%) | yes | 110/939 (11.7%) | 16/423 (3.8%) | yes |
+| 5.2 | 759/2670 (28.4%) | yes | 116/939 (12.4%) | 17/423 (4.0%) | no |
+| 5.3 | 783/2670 (29.3%) | yes | 119/939 (12.7%) | 18/423 (4.3%) | no |
+| 5.4 | 811/2670 (30.4%) | yes | 130/939 (13.8%) | 21/423 (5.0%) | no |
+| 5.5 | 831/2670 (31.1%) | yes | 137/939 (14.6%) | 22/423 (5.2%) | no |
+| 5.6 | 856/2670 (32.1%) | yes | 141/939 (15.0%) | 23/423 (5.4%) | no |
+| 5.7 | 881/2670 (33.0%) | yes | 146/939 (15.5%) | 24/423 (5.7%) | no |
+| 5.8 | 905/2670 (33.9%) | yes | 155/939 (16.5%) | 26/423 (6.1%) | no |
+| 5.9 | 920/2670 (34.5%) | yes | 160/939 (17.0%) | 27/423 (6.4%) | no |
+| 6.0 | 941/2670 (35.2%) | yes | 165/939 (17.6%) | 31/423 (7.3%) | no |
 
 **T = 5.1.** It is the highest threshold inside all three bounds. It moves 732 of 2,670 findings (27.4%, above the 20%
 floor), hides 110 of 939 goldens (11.7%) and 16 of 423 High/Critical goldens (3.8%). T = 5.2 hides 12.4% of goldens,
@@ -104,6 +104,8 @@ shape `src/ranker/jev.ts` expects, so the client needed no change.
 
 - The agreement is measured on the exact-commit half only. For the other half the benchmark used the pull request's
   current head, which the engine never does, so those states are not comparable and were not tested.
-- Variance is 50 states and 3 calls. A finding near T = 5.1 could still change section; none of the 50 did.
+- Variance is 50 states and 3 calls. A finding near T = 5.1 could still change section. At the measured T = 5, none of the
+  50 did; recomputed at the shipped T = 5.1 from the same cached answers (no new calls), none of the 50 did either
+  (0 of 50). The closest finding scored 4.97, 4.82 and 4.78, all below 5.1.
 - Replay scores have two decimals, and `s < T` is a float comparison. The replay and the engine use the same
   arithmetic, so a score of exactly T behaves the same in both.

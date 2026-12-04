@@ -10,9 +10,12 @@
  * their cached file contents and cached Jev scores. No repository is cloned. Every Jev answer is kept in
  * `--cache`, so a rerun never pays twice, and the run stops before `--cap-usd` of input tokens. The key is read
  * from the environment, goes only to the client and is never printed or written.
+ *
+ * A maintainer script: it calls TypeSafe only with `TYPESAFE_API_KEY` set, and ships to no user. The egress is
+ * the TypeSafe row of docs/on-your-machine.md.
  */
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import type { Finding } from "../src/engine";
 import { type JevScores, scoreStates } from "../src/ranker/jev";
 import { JEV_PRICES, RANKER_MODEL } from "../src/ranker/prompt";
@@ -168,6 +171,10 @@ async function main(argv: string[]): Promise<number> {
   }
   const key = process.env.TYPESAFE_API_KEY ?? "";
   const capUsd = Number(flag(argv, "--cap-usd") ?? "0.5");
+  if (!Number.isFinite(capUsd) || capUsd < 0) {
+    console.error(`--cap-usd must be a non-negative number, got ${JSON.stringify(flag(argv, "--cap-usd"))}`);
+    return 2;
+  }
   const seed = Number(flag(argv, "--seed") ?? "1");
   const threshold = Number(flag(argv, "--threshold") ?? "5");
   const reps = Number(flag(argv, "--reps") ?? "3");
@@ -175,7 +182,11 @@ async function main(argv: string[]): Promise<number> {
   const cache: Cache = existsSync(cachePath)
     ? (JSON.parse(readFileSync(cachePath, "utf8")) as Cache)
     : { inputTokens: 0, calls: 0, failedCalls: 0, scores: {} };
-  const save = () => writeFileSync(cachePath, JSON.stringify(cache));
+  const save = () => {
+    const tmp = `${cachePath}.${process.pid}.tmp`;
+    writeFileSync(tmp, JSON.stringify(cache));
+    renameSync(tmp, cachePath);
+  };
   const o = { key, capUsd, save, batch: 100 };
 
   if (argv.includes("--dry-run")) {
@@ -201,6 +212,7 @@ async function main(argv: string[]): Promise<number> {
   );
 
   let result: Record<string, unknown>;
+  let stopped = false;
   try {
     const scored = await scoreWithCache(states, "main", cache, o);
     const pairs = set.flatMap((f, i) => (scored[i] ? [{ f, e: scored[i]! }] : []));
@@ -232,8 +244,9 @@ async function main(argv: string[]): Promise<number> {
       calls.map((c) => complete.map((i) => c[i]!)),
       threshold,
     );
-    const rho08 = rho.s !== undefined && rho.s >= 0.8;
-    const stable = variance.shareChanged <= 0.1;
+    const rho08 = pairs.length > 0 && rho.s !== undefined && rho.s >= 0.8;
+    const enoughStates = variance.findings >= 50;
+    const stable = enoughStates && variance.shareChanged <= 0.1;
     result = {
       exactCommit: all.length,
       used: set.length,
@@ -243,11 +256,12 @@ async function main(argv: string[]): Promise<number> {
       rho,
       rhoIdentical: { n: identical.length, s: rhoIdentical },
       variance: { ...variance, threshold, reps, sampled: vset.length },
-      gate: { rhoAtLeast08: rho08, atMostOneInTenChange: stable, passed: rho08 && stable },
+      gate: { rhoAtLeast08: rho08, atLeast50Variance: enoughStates, atMostOneInTenChange: stable, passed: rho08 && stable },
     };
   } catch (e) {
     if (!(e instanceof CapReached)) throw e;
     result = { stopped: e.message };
+    stopped = true;
   }
   result.spend = {
     inputTokens: cache.inputTokens,
@@ -259,7 +273,7 @@ async function main(argv: string[]): Promise<number> {
   const out = flag(argv, "--out");
   if (out) writeFileSync(out, JSON.stringify(result, null, 2));
   console.log(JSON.stringify(result, null, 2));
-  return 0;
+  return stopped ? 1 : 0;
 }
 
 if (import.meta.main) process.exit(await main(process.argv.slice(2)));

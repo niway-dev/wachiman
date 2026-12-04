@@ -5,7 +5,6 @@ describe("spearman", () => {
   test("a monotone relation is 1, a reversed one is -1, ties use average ranks", () => {
     expect(spearman([1, 2, 3, 4], [10, 20, 30, 400])).toBeCloseTo(1, 12);
     expect(spearman([1, 2, 3, 4], [4, 3, 2, 1])).toBeCloseTo(-1, 12);
-    // x has a tie; ranks 1.5,1.5,3 against 1,2,3 give 0.866...
     expect(spearman([1, 1, 2], [1, 2, 3])).toBeCloseTo(Math.sqrt(3) / 2, 12);
   });
   test("a constant side has no correlation", () => {
@@ -28,8 +27,6 @@ describe("seededSample", () => {
 
 describe("repeatStats", () => {
   test("counts a finding whose section differs across calls, and averages the pairwise difference in s", () => {
-    // finding 0: s = 4.5, 5.5, 5.0 -> minor then main: changes section. Pairwise |diffs| = 1.0, 0.5, 0.5.
-    // finding 1: s = 6, 6, 6 -> no change, no difference.
     const calls = [
       [
         { behaves: 2, importance: 2.5 },
@@ -51,7 +48,8 @@ describe("repeatStats", () => {
     expect(r.meanAbsDiff).toBeCloseTo((2 / 3 + 0) / 2, 12);
   });
   test("a score exactly at the threshold is main", () => {
-    const calls = [[{ behaves: 2.5, importance: 2.5 }], [{ behaves: 2.5, importance: 2.5 }]];
+    // s = 5 and s = 5.5 are both main under `<`; under `<=` the first would be minor and the section would change.
+    const calls = [[{ behaves: 2.5, importance: 2.5 }], [{ behaves: 3, importance: 2.5 }]];
     expect(repeatStats(calls, 5).changedSection).toBe(0);
   });
 });
@@ -65,7 +63,7 @@ describe("benchmarkHeader", () => {
 });
 
 describe("spendLeft", () => {
-  test("the tokens a batch may use before the cap, at the price per million input tokens", () => {
+  test("the dollars left under the cap after some input tokens, at the price per million input tokens", () => {
     expect(spendLeft(0.5, 0)).toBeCloseTo(0.5, 12);
     expect(spendLeft(0.5, 5_000_000)).toBeCloseTo(0.5 - 0.21, 12);
   });
