@@ -18,6 +18,13 @@ describe("loadOwnPrompt (AC10)", () => {
   });
 
   test.each([
+    ["UTF-16 text", Buffer.from("\ufeffLook for missing tests.\n", "utf16le")],
+    ["bytes that are not UTF-8", Buffer.from([0x4c, 0x6f, 0xff, 0xfe, 0x6b])],
+  ])("%s is a usage error, because a task read through replacement characters is a different task", (_name, bytes) => {
+    expect(() => loadOwnPrompt(setting, source, () => bytes)).toThrow("is not valid UTF-8 text");
+  });
+
+  test.each([
     ["empty", ""],
     ["only blanks", " \n\t\n"],
   ])("a file that is %s is a usage error", (_name, text) => {

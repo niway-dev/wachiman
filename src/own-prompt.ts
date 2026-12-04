@@ -78,7 +78,12 @@ export function loadOwnPrompt(setting: OwnPromptSetting, source: OwnPromptSource
     throw new UsageError(
       `${name} is over ${OWN_PROMPT_MAX_BYTES / 1024} KB (${bytes.length} bytes). A prompt is never cut, because a cut task is a different task: shorten the file.`,
     );
-  const text = bytes.toString("utf8");
+  let text: string;
+  try {
+    text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    throw new UsageError(`${name} is not valid UTF-8 text.`);
+  }
   if (text.trim() === "") throw new UsageError(`${name} is empty.`);
   return { ...setting, text, readFrom: source };
 }
