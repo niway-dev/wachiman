@@ -104,6 +104,7 @@ describe("readerForChange", () => {
   });
 
   test("a git failure in the staged or all reader is a GitReadError, not an absent file", () => {
+    mkdirSync(join(outside, "not-a-repo"), { recursive: true });
     const broken = { run: defaultRunner, repoDir: join(outside, "not-a-repo") };
     expect(() => readerForChange(change("staged"), broken)("src/a.ts")).toThrow(GitReadError);
     expect(() => readerForChange(change("all"), broken)("src/a.ts")).toThrow(GitReadError);

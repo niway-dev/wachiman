@@ -228,8 +228,9 @@ function main(argv: string[]): number {
     return 0;
   }
   const raw = flag("--threshold");
-  const thresholds = (raw ?? "").split(",").map(Number);
-  if (!raw || thresholds.some((t) => !Number.isFinite(t))) {
+  const parts = (raw ?? "").split(",");
+  const thresholds = parts.map(Number);
+  if (!raw || parts.some((p) => p.trim() === "") || thresholds.some((t) => !Number.isFinite(t))) {
     console.error("--scope pr needs --threshold T[,T...]");
     return 2;
   }
