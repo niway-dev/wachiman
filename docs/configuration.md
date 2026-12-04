@@ -402,7 +402,7 @@ Locally (`wachiman local`) the file is ignored. Only `--ranker jev` or `WACHIMAN
 be https, or http to `localhost`, `127.0.0.1` or `[::1]`, and any other address makes no call.
 
 It never fails a review: with no key, no eligible finding, a failed call or the step's 60-second cap, the
-findings keep the model's order and the Run details line says what happened. TypeSafe's charge is added
+findings keep the model's order and a `Ranker:` line next to the cost line says what happened. TypeSafe's charge is added
 to the run's cost: one `rank` row in the ledger, and the dollars in the cost line.
 
 ### Turn cap and call timeout

@@ -1,4 +1,4 @@
-/** The Run details line: with the ranker on, one line is added; with it off, nothing in the comment or the local report moves (AC3). */
+/** The `Ranker:` line: with the ranker on, one line is added; with it off, nothing in the comment or the local report moves (AC3). */
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";

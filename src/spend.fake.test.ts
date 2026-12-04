@@ -1278,7 +1278,6 @@ describe("the ranker's cost (AC6)", () => {
     expect(row!.cost_usd).toBeGreaterThan(0);
     expect(t.settles[0]!.spentUsd).toBeCloseTo(0.1 + row!.cost_usd, 5);
     expect(Object.keys((t.settles[0]!.calls as object[]).at(-1)!).sort()).toEqual(CALL_KEYS);
-    // The printed cost line and the settled row agree: one wachiman-cost line per ledger row.
     expect(t.logs.filter((l) => l.startsWith("wachiman-cost "))).toHaveLength((t.settles[0]!.calls as object[]).length);
   });
 
@@ -1303,7 +1302,7 @@ describe("the ranker's cost (AC6)", () => {
     expect(t.settles[0]!.spentUsd).toBeCloseTo(0.1 + row!.cost_usd, 5);
   });
 
-  test("execution.calls and the model-call count do not include Jev; no key or nothing eligible adds no row", async () => {
+  test("no key adds no row, and with a key the model-call rows are as many as without Jev", async () => {
     const t = ranked(jev(1000), null);
     await review(t.deps, "o/r", 7, []);
     expect(rows(t)).toEqual([]);
