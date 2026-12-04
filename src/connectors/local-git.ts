@@ -532,11 +532,8 @@ export function localReviewPolicy(
 }
 
 /**
- * The repository's own review prompt of a local run, already read, or undefined when there is none
- * (and always for a command that is not a review). The flag (`flag`, a path) wins and is read from
- * the working tree as it is; the setting of `.wachiman.yml` is read at `sha`, the commit the
- * settings were read at, so the change under review cannot choose its own prompt. A file that is
- * missing, empty or over the cap is a usage error, thrown here: before any snapshot or model call.
+ * The own prompt of a local run, already read; undefined when there is none or the command is not a
+ * review. Where it is read from: docs/specs/2026-12-03-own-review-prompt-design.md, "Layers 2 and 3".
  */
 export function localOwnPrompt(p: {
   policy: ReviewPolicy;

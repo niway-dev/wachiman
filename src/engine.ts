@@ -6232,7 +6232,6 @@ async function reviewBatch(
       fileList: files
         .map((f) => `- ${f.filename} +${f.additions} −${f.deletions}${carriedFiles.has(f.filename) ? NOT_REACHED_MARK : ""}`)
         .join("\n"),
-      // Only a re-review says its scope: a first review's prompt is what it was before.
       ...(ctx.since ? { scope: scopeOf(ctx) } : {}),
       rules: RULES,
       instructions: ctx.instructions,
@@ -6400,8 +6399,7 @@ function settleK9Calls(
 
 /**
  * What the own prompt's call left on a batch: whether it was made, the findings it gave, and whether
- * it was dropped (it failed, or returned nothing usable). A rate-limit retry keeps this and never
- * makes the call again, a failed one included.
+ * it was dropped (it failed, or returned nothing usable).
  */
 type OwnSettled = { ran: boolean; findings: Finding[]; dropped: boolean };
 

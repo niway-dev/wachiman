@@ -996,7 +996,6 @@ describe("review modes", () => {
       ...over,
     });
     const isOwn = (r: ProviderRequest) => r.prompt.includes(MARK);
-    /** One answer per call, chosen by what the call is: the review call, a K9 unit, or the own prompt's call. */
     const byRole = (
       handlers: {
         review?: (r: ProviderRequest) => Partial<ProviderResult>;
@@ -1032,7 +1031,6 @@ describe("review modes", () => {
     });
 
     test("the prompts of patrol's call and of the K9 units are the same with the feature on and off (AC5)", async () => {
-      // A temp directory path in a prompt is the one thing that differs between two runs.
       const prompts = (rs: ProviderRequest[], keep: (r: ProviderRequest) => boolean) =>
         rs.filter(keep).map((r) => r.prompt.replace(/\/\S*wachiman[^\s/]*/g, "<dir>"));
       const off = byRole({});
@@ -1051,14 +1049,12 @@ describe("review modes", () => {
       const own = provider.requests.find(isOwn)!;
       const patrol = provider.requests.find((r) => !isOwn(r))!;
       expect(own.prompt).toContain("Look for OWN-TASK-MARKER: every public function needs a unit test.");
-      // The engine's framing: what is reviewed, the files, the numbered diff, the rules, the schema.
       expect(own.prompt).toContain("You are reviewing ");
       expect(own.prompt).toContain("- src/a.ts +");
       expect(own.prompt).toContain("<diff>");
       expect(own.prompt).toContain("Every finding has a severity");
       expect(own.prompt).toContain("Return `contracts` and `thread_replies` as empty lists");
       expect(own.outputSchema).toEqual(patrol.outputSchema);
-      // None of Wachiman's own task and none of a K9 unit's.
       expect(own.prompt).not.toContain("## Your only task:");
       expect(own.prompt).not.toContain("This part holds exactly these files");
       expect(patrol.prompt).not.toContain(MARK);
@@ -1152,7 +1148,6 @@ describe("review modes", () => {
         expect(validate(resultSchema, result)).toEqual([]);
         expect(providerLine(result)).toContain("it returned nothing usable on 1 of 1 batch");
         expect(warnings.some((w) => w.includes("own prompt"))).toBe(true);
-        // Dropped, not retried within the batch.
         expect(provider.requests.filter(isOwn)).toHaveLength(1);
       });
 
@@ -1174,7 +1169,6 @@ describe("review modes", () => {
       test("runs the patrol call alone, makes no own-prompt call, and the summary counts the batches it did not run on", async () => {
         const provider = byRole({ review: reviewsItsFiles, own: () => ({ costUsd: 0.1, structuredOutput: out({}) }) });
         const { deps, logs } = coreDeps(provider);
-        // Room for the first batch's two calls, then for the second batch's patrol call alone.
         const result = await reviewChange(
           inputOf(["src/a.ts", "src/b.ts"], { ownPrompt: ownPrompt() }, 600),
           options({ totalBudgetUsd: 0.6, batchBudgetUsd: 0.75, batchLines: 1000 }),
@@ -1243,7 +1237,6 @@ describe("review modes", () => {
       test("keeps the own prompt's result from the first attempt and does not make the call again", async () => {
         const provider = byRole({ review: limitedOnce(), own: ownAnswer() });
         const result = await reviewChange(branchInput({ ownPrompt: ownPrompt() }), options(), coreDeps(provider).deps);
-        // The own prompt's call and the review call, then the review call again.
         expect(provider.requests).toHaveLength(3);
         expect(provider.requests.filter(isOwn)).toHaveLength(1);
         const titles = result.findings.map((f) => f.title);

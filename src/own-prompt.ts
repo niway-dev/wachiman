@@ -8,7 +8,7 @@ import { UsageError } from "./config";
  * only, and only in `wachiman local`.
  */
 
-/** The same cap as an instruction file; a file over it is an error, never a cut: a truncated task is a different task. */
+/** The same cap as an instruction file. */
 export const OWN_PROMPT_MAX_BYTES = 64 * 1024;
 
 /** `beside` runs the file as one more call next to Wachiman's own patrol call. */

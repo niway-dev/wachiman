@@ -4,7 +4,6 @@ import { buildK9Prompt, K9_UNITS } from "./lenses";
 
 const sha = (text: string) => createHash("sha256").update(text).digest("hex");
 
-/** One fixed input, so a change to the words of a K9 prompt, by accident, fails here. */
 const k9Input = (evidence: string, scope?: string) => ({
   describe: "pull request #7 in o/r",
   headSha: "abc1234",

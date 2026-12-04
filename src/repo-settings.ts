@@ -262,11 +262,7 @@ export function parseRepoSettings(content: string): RepoSettings {
   return settings;
 }
 
-/**
- * The `prompt` map: `file`, relative to the repository root, and `runs`, which defaults to `beside`
- * (`instead` is not built yet). Like a `review` value, a wrong one is ignored with a notice and never
- * an error.
- */
+/** The `prompt` map; see docs/configuration.md, "The `prompt` key". */
 function parsePromptSetting(raw: unknown): { value?: OwnPromptSetting; notices: string[] } {
   if (raw === undefined || raw === null) return { notices: [] };
   const at = `${SETTINGS_PATH}: prompt`;
