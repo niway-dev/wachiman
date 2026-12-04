@@ -15,6 +15,14 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { loadConfig, UsageError, type EngineConfig } from "./config";
 import {
+  DEFAULT_OWN_PROMPT_ROLE,
+  loadOwnPrompt,
+  OWN_PROMPT_ROLES,
+  workingTreeReader,
+  type OwnPromptRole,
+  type OwnPromptSetting,
+} from "./own-prompt";
+import {
   buildLocalInput,
   DEFAULT_MAX_DEPTH,
   EMPTY_TREE_LABEL,
@@ -107,13 +115,15 @@ export interface LocalArgs {
   input?: string;
   /** `--mode patrol|detective`: the review depth for this run. The CLI hands it to the engine as `WACHIMAN_MODE`, so it wins over the environment and `.wachiman.yml`. */
   mode?: "patrol" | "detective";
+  /** `--prompt <file>` (with `--prompt-runs beside`): the repository's own review prompt for this run, read from the working tree. Wins over `prompt` in `.wachiman.yml`. Local only, off by default. */
+  prompt?: OwnPromptSetting;
 }
 
 export const localUsage = `wachiman local [paths…] [--base <ref> | --from <commit> | --commit <commit>] [--max-depth <n>] [--repo-dir <dir>]
                [--input <file>] [--format terminal|markdown|json] [--output <file>]
                [--profile <name>] [--agent-prompt] [--history] [--verify | --no-verify] [--no-memory]
                [--result-version 1|2] [--working-tree staged|all] [--mode patrol|detective]
-               [--distributed-repo | --no-distributed-repo] [--sibling <dir>]…`;
+               [--prompt <file> [--prompt-runs beside]] [--distributed-repo | --no-distributed-repo] [--sibling <dir>]…`;
 
 /** Every flag `local` takes. `ask` takes the subset it names in `ask-command`. */
 export const LOCAL_FLAGS = [
@@ -136,6 +146,8 @@ export const LOCAL_FLAGS = [
   "--format",
   "--input",
   "--mode",
+  "--prompt",
+  "--prompt-runs",
 ] as const;
 
 /** The arguments after `local` (`--repo-dir` is already taken out). Both `--x v` and `--x=v`. */
@@ -164,6 +176,8 @@ export function parseFlags(argv: string[], command: string, accepted: readonly s
   let sawDistributed = false;
   let sawNoDistributed = false;
   const picked: string[] = [];
+  let promptFile: string | undefined;
+  let promptRuns: string | undefined;
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (!arg.startsWith("--")) {
@@ -227,12 +241,22 @@ export function parseFlags(argv: string[], command: string, accepted: readonly s
       const v = value();
       if (v !== "patrol" && v !== "detective") throw new UsageError(`--mode must be patrol or detective, got "${v}".`);
       args.mode = v;
+    } else if (name === "--prompt") {
+      if (promptFile !== undefined) throw new UsageError("--prompt was given twice.");
+      promptFile = value();
+    } else if (name === "--prompt-runs") {
+      const v = value();
+      if (!(OWN_PROMPT_ROLES as readonly string[]).includes(v))
+        throw new UsageError(`--prompt-runs must be ${OWN_PROMPT_ROLES.join(" or ")}, got "${v}".`);
+      promptRuns = v;
     } else if (name === "--input") {
       const v = value();
       if (!existsSync(v)) throw new UsageError(`--input ${v} does not exist.`);
       args.input = v;
     } else throw new UsageError(`Unknown option ${name} for ${command}.`);
   }
+  if (promptRuns !== undefined && promptFile === undefined) throw new UsageError("--prompt-runs needs --prompt.");
+  if (promptFile !== undefined) args.prompt = { file: promptFile, runs: (promptRuns ?? DEFAULT_OWN_PROMPT_ROLE) as OwnPromptRole };
   if (sawVerify && sawNoVerify) throw new UsageError("--verify and --no-verify cannot be used together.");
   if (sawDistributed && sawNoDistributed) throw new UsageError("--distributed-repo and --no-distributed-repo cannot be used together.");
   if (sawNoDistributed && args.siblings)
@@ -514,6 +538,8 @@ export function localScopeInput(p: {
   refs?: LocalRefs;
   /** True for `wachiman ask`: it is not a review, so a missing `.wachiman.yml` gets no notice. */
   quietMissingSettings?: boolean;
+  /** `--prompt <file>`: the own prompt of this run (see `LocalArgs.prompt`). */
+  prompt?: string;
 }): { input: ReviewInput; release: () => void } {
   if (p.workingTree) {
     const built = workingTreeInput({
@@ -523,6 +549,7 @@ export function localScopeInput(p: {
       log: p.log,
       warn: p.warn,
       quietMissingSettings: p.quietMissingSettings,
+      prompt: p.prompt,
     });
     p.log(`mode: working tree (${p.workingTree})`);
     p.log(`base: HEAD (${short(built.input.change.base.sha)})`);
@@ -541,6 +568,7 @@ export function localScopeInput(p: {
     warn: p.warn,
     refs: p.refs,
     quietMissingSettings: p.quietMissingSettings,
+    prompt: p.prompt,
   });
   const { refs } = built;
   const commits = `${refs.depth} commit${refs.depth === 1 ? "" : "s"}`;
@@ -664,6 +692,7 @@ export async function runLocal(
         log: io.stderr,
         warn: io.stderr,
         refs: resolved.refs,
+        prompt: args.prompt?.file,
       });
       input = scope.input;
       release = scope.release;
@@ -685,7 +714,14 @@ export async function runLocal(
           : snapshotHead(repoDir, head);
       release = () => removeSnapshot(snapshot.dir);
       warnSnapshotDifferences(snapshot, io.stderr);
-      input = { ...fromFile, headDir: snapshot.dir };
+      input = {
+        ...fromFile,
+        headDir: snapshot.dir,
+        // An input file carries no settings: only the flag can name an own prompt for it.
+        ...(args.prompt
+          ? { ownPrompt: loadOwnPrompt(args.prompt, { kind: "working-tree" }, workingTreeReader(repoDir, args.prompt.file)) }
+          : {}),
+      };
       io.stderr(`head: ${short(head)}`);
     }
     const { kept, dropped } = filterFiles(input.files, [...DEFAULT_EXCLUDE, ...config.exclude], input.scope);

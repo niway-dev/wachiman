@@ -1,3 +1,7 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { UsageError } from "./config";
+
 /**
  * The repository's own review prompt (docs/specs/2026-12-03-own-review-prompt-design.md, ADR 0069):
  * a file whose text is the task of one more model call per batch. Layer 2 builds the `beside` role
@@ -51,4 +55,40 @@ export function ownPromptNote(record: OwnPromptRecord): string {
   const skipped = record.skipped ? `; it did not run on ${plural(record.skipped)} (no room for the extra call)` : "";
   const unusable = record.unusable ? `; it returned nothing usable on ${plural(record.unusable)}` : "";
   return `${record.file} (${record.from}), ran beside patrol${skipped}${unusable}`;
+}
+
+/**
+ * The prompt `setting` names, read by `read` from `source` (the bytes, or null when the file is not
+ * there). A missing, empty or over-cap file is a usage error: the run stops before any model call,
+ * and nothing is ever cut.
+ */
+export function loadOwnPrompt(setting: OwnPromptSetting, source: OwnPromptSource, read: () => Buffer | null): OwnPrompt {
+  const where = source.kind === "commit" ? `at commit ${source.sha.slice(0, 7)}` : "in the working tree";
+  const name = `The own prompt file ${setting.file}`;
+  let bytes: Buffer | null;
+  try {
+    bytes = read();
+  } catch (error) {
+    throw new UsageError(`${name} could not be read: ${error instanceof Error ? error.message : String(error)}`);
+  }
+  if (bytes === null) throw new UsageError(`${name} was not found ${where}.`);
+  if (bytes.length > OWN_PROMPT_MAX_BYTES)
+    throw new UsageError(
+      `${name} is over ${OWN_PROMPT_MAX_BYTES / 1024} KB (${bytes.length} bytes). A prompt is never cut, because a cut task is a different task: shorten the file.`,
+    );
+  const text = bytes.toString("utf8");
+  if (text.trim() === "") throw new UsageError(`${name} is empty.`);
+  return { ...setting, text, readFrom: source };
+}
+
+/** A reader of `file` in the working tree of `repoDir` (an absolute path stays as given); null when it does not exist. */
+export function workingTreeReader(repoDir: string, file: string): () => Buffer | null {
+  return () => {
+    try {
+      return readFileSync(resolve(repoDir, file));
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+      throw error;
+    }
+  };
 }

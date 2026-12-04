@@ -40,6 +40,7 @@ import {
   type RepoSettings,
   type ReviewPolicy,
 } from "../repo-settings";
+import { loadOwnPrompt, workingTreeReader, type OwnPrompt } from "../own-prompt";
 import { MEMORY_DIR, cutMemoryNote, loadMemory, type MemoryLoad, type MemorySource } from "../memory/load";
 
 const TIMEOUT_MS = 60_000;
@@ -531,6 +532,30 @@ export function localReviewPolicy(
 }
 
 /**
+ * The repository's own review prompt of a local run, already read, or undefined when there is none
+ * (and always for a command that is not a review). The flag (`flag`, a path) wins and is read from
+ * the working tree as it is; the setting of `.wachiman.yml` is read at `sha`, the commit the
+ * settings were read at, so the change under review cannot choose its own prompt. A file that is
+ * missing, empty or over the cap is a usage error, thrown here: before any snapshot or model call.
+ */
+export function localOwnPrompt(p: {
+  policy: ReviewPolicy;
+  flag?: string;
+  repoDir: string;
+  sha: string;
+  read: BlobReader;
+  /** True where the run is not a review (`wachiman ask`). */
+  quiet?: boolean;
+}): OwnPrompt | undefined {
+  if (p.quiet) return undefined;
+  if (p.flag !== undefined)
+    return loadOwnPrompt({ file: p.flag, runs: "beside" }, { kind: "working-tree" }, workingTreeReader(p.repoDir, p.flag));
+  const setting = p.policy.ownPrompt;
+  if (!setting) return undefined;
+  return loadOwnPrompt(setting, { kind: "commit", sha: p.sha }, () => p.read(setting.file));
+}
+
+/**
  * The path rules a local review applies and whether the change edits them (ADR 0058 decision 5).
  * `readHead` returns the head's `.wachiman.yml` bytes, or null when the head has none: the head
  * commit's blob, or the snapshot's file for a working-tree review. They are compared with the
@@ -800,6 +825,8 @@ export function buildLocalInput(p: {
   refs?: LocalRefs;
   /** True where the run is not a review (`wachiman ask`): no notice for a missing `.wachiman.yml`. */
   quietMissingSettings?: boolean;
+  /** `--prompt <file>`: the own prompt of this run, read from the working tree; wins over `prompt` in `.wachiman.yml`. */
+  prompt?: string;
 }): { input: ReviewInput; snapshotDir: string; refs: LocalRefs } {
   const git = p.git ?? spawnGit;
   const refs = p.refs ?? resolveRefs(p.repoDir, p.base, git, p.maxDepth, { commit: p.commit, from: p.from });
@@ -818,6 +845,14 @@ export function buildLocalInput(p: {
     files,
     policy.pathRules,
   );
+  const ownPrompt = localOwnPrompt({
+    policy,
+    flag: p.prompt,
+    repoDir: p.repoDir,
+    sha: refs.mergeBase,
+    read: atStart,
+    quiet: p.quietMissingSettings,
+  });
   const top = run(git, p.repoDir, ["rev-parse", "--show-toplevel"]).trim();
   const name = basename(top);
   const subjects = run(git, p.repoDir, ["log", "--reverse", "--format=%s", ...subjectRange(refs)]).trim();
@@ -846,6 +881,7 @@ export function buildLocalInput(p: {
     ...(policy.siblingConventions ? { siblingConventions: true as const } : {}),
     ...(policy.rewrittenAssertions ? { rewrittenAssertions: true as const } : {}),
     ...(policy.lockfileCheck ? { lockfileCheck: true as const } : {}),
+    ...(ownPrompt ? { ownPrompt } : {}),
   };
   return { input, snapshotDir: snapshot.dir, refs };
 }

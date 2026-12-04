@@ -28,6 +28,38 @@ describe("parseRepoSettings", () => {
     });
   });
 
+  describe("prompt (the repository's own review prompt)", () => {
+    test("file and runs; runs defaults to beside", () => {
+      expect(parseRepoSettings("prompt:\n  file: docs/review-task.md\n  runs: beside\n").prompt).toEqual({
+        file: "docs/review-task.md",
+        runs: "beside",
+      });
+      expect(parseRepoSettings("prompt:\n  file: docs/review-task.md\n").prompt).toEqual({ file: "docs/review-task.md", runs: "beside" });
+    });
+
+    test("no prompt key, or one set to nothing, is off", () => {
+      expect(parseRepoSettings("effort: high\n")).not.toHaveProperty("prompt");
+      expect(parseRepoSettings("prompt:\n")).not.toHaveProperty("prompt");
+    });
+
+    test("runs: instead is rejected with an error that names the allowed value", () => {
+      expect(() => parseRepoSettings("prompt:\n  file: a.md\n  runs: instead\n")).toThrow(UsageError);
+      expect(() => parseRepoSettings("prompt:\n  file: a.md\n  runs: instead\n")).toThrow("prompt.runs must be beside");
+    });
+
+    test.each([
+      ["a prompt that is not a mapping", "prompt: a.md\n"],
+      ["no file", "prompt:\n  runs: beside\n"],
+      ["a file that is not text", "prompt:\n  file: 3\n"],
+      ["an absolute path", "prompt:\n  file: /etc/passwd\n"],
+      ["a path that leaves the repository", "prompt:\n  file: ../x.md\n"],
+      ["a runs that is not a word", "prompt:\n  file: a.md\n  runs: 3\n"],
+    ])("%s is a usage error", (_name, yaml) => {
+      expect(() => parseRepoSettings(yaml)).toThrow(UsageError);
+      expect(() => parseRepoSettings(yaml)).toThrow(".wachiman.yml: prompt");
+    });
+  });
+
   test("an empty file, comments only and keys with no value hold nothing", () => {
     expect(parseRepoSettings("")).toEqual({});
     expect(parseRepoSettings("# model: x\n# effort: high\n")).toEqual({});
