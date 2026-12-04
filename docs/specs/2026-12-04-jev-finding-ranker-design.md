@@ -74,7 +74,7 @@ stops and the owner gets the numbers.
 
 ## Open questions
 
-1. Threshold value. The replay sets it (layer 1). The target is the share of Consider findings that the
+1. Threshold value. Layer 1c sets it from the replay, after the agreement and variance gate (AC16). The target is the share of Consider findings that the
    benchmark's run-level R2 30% cut moved, with no more goldens hidden.
 2. Whether to also show Jev's `confidence` field. It is not measured, so this spec does not use it.
 3. TypeSafe's data retention and training policy was not found in primary sources. It must be read
@@ -93,6 +93,7 @@ stops and the owner gets the numbers.
 - A mistyped `http://` endpoint sends the key and the code in clear text.
 - A pull request edits `.wachiman.yml` to turn the ranker on, which sends code to a third party on the base's key.
 - A local review of employer code sends fragments to TypeSafe because an environment key happens to be set, or because a committed `.wachiman.yml` says `ranker: jev`.
+- Text in the pull request's code or comments steers Jev into scoring a real finding low. The accepted bound: only Consider findings can move, a moved finding stays visible in the collapsed section, and nothing is dropped. No adversarial case is built in this design.
 - The cited path, which comes from model output about untrusted code, escapes the repository or follows a symlink committed in the pull request, and the lines of a file outside the repository are sent.
 - "Probably minor" findings are answered nowhere because they have no thread, so the signal that would show the cut is wrong never arrives.
 - The priority trial's answered-rate counts shift because Consider findings moved out of threads stop producing answers.
@@ -117,11 +118,11 @@ stops and the owner gets the numbers.
 - [ ] **AC5** Unit tests show that Blocker, Fix, Info, pre-existing and security-topic findings are never sent to Jev and never change slot.
 - [ ] **AC6** Jev dollars are included in the run cost that ends the cost line, and Jev tokens and dollars appear in Run details, the budget estimate and the ledger record. The line's existing readers (the spend ceiling's sum, the model reader and the benchmark parser) read a line from a ranked run unchanged (tests over a fake Jev server).
 - [ ] **AC7** Before T is chosen, a report in `docs/research/` gives the Spearman agreement of the engine's state builder with the cached benchmark scores on the exact-commit findings, and the share of findings that change section across 3 repeat calls on 50 states.
-- [ ] **AC8** The result JSON stores, per scored finding, `behaves`, `importance`, the rule name, the prompt version and the section. The run-level object, `execution.ranker`, stores status (`ran`, `none`, `partial`, `failed`, `no-key`), calls, unscored count, tokens and dollars. `none` means no Consider finding was eligible and no call was made; `failed` means at least one was eligible and all stayed unscored. With the ranker off, no ranker field appears. The `/2` schema change is additive and optional: the per-finding fields go on the finding and the run-level object under `execution`, the two places where readers accept unknown fields (`docs/formats/README.md`), and the schema test validates a result with and without them.
+- [ ] **AC8** The result JSON stores, per scored finding, `behaves`, `importance`, the rule name, the prompt version and the section. The run-level object, `execution.ranker`, stores status (`ran`, `none`, `partial`, `failed`, `no-key`), calls, unscored count, tokens and dollars. The status follows the order in Calls and failure: `no-key` when the key is missing; `failed` when the endpoint was refused by the URL rule, whatever the findings, or when at least one finding was eligible and all stayed unscored; `none` when key and endpoint were accepted and no Consider finding was eligible. With the ranker off, no ranker field appears. The `/2` schema change is additive and optional: the per-finding fields go on the finding and the run-level object under `execution`, the two places where readers accept unknown fields (`docs/formats/README.md`), and the schema test validates a result with and without them.
 - [ ] **AC9** The `ranker` input and `WACHIMAN_RANKER` are empty by default: empty uses `.wachiman.yml` at the base commit, and only an explicit `off` or `jev` overrides it (test). A `.wachiman.yml` change to `ranker` on the pull request's head has no effect (test). Locally, `.wachiman.yml` is ignored for `ranker`, and the ranker runs only with `--ranker jev` or `WACHIMAN_RANKER=jev` (test).
 - [ ] **AC10** Demo-shop scenarios reviewed with Haiku 5.5 high, with and without the ranker, are reported: findings per section, planted bugs in each section, and cost.
 - [ ] **AC11** The state builder reads the cited file from the git object at the reviewed SHA. It rejects absolute paths and paths that escape the repository (it sends the finding alone), and a line past the end of the file sends the last 61 lines (tests).
-- [ ] **AC12** A "Probably minor" row shows its number, location, title and the first paragraph of the model's body. In size fitting, the rows are first reduced to one line each (number, location, title), and only then shrunk to a count naming the result JSON. In the 422 fallback they are listed in the same collapsed section, with the same first paragraph, and the "Details of each finding" section does not repeat them (fixture tests).
+- [ ] **AC12** A "Probably minor" row shows its number, location, title and the first paragraph of the model's body. A "Probably minor" row also carries the one-line priority and Track record of a threadless row. In size fitting, the rows are first reduced to one line each (number, location, title, priority word), and only then shrunk to a count naming the result JSON. In the 422 fallback they are listed in the same collapsed section, with the same first paragraph, and the "Details of each finding" section does not repeat them (fixture tests).
 - [ ] **AC13** `docs/on-your-machine.md` lists the TypeSafe host, what is sent, `WACHIMAN_RANKER_URL` (https only, plain http only on `localhost` and `127.0.0.1`) and the local opt-in, and `test/egress.test.ts` passes with the new call site. A plain `http://` URL to any other host makes no call and sets status `failed`, and a redirect from the endpoint is refused with no second request (tests).
 - [ ] **AC14** This repository's `.wachiman.yml` sets `ranker: jev` and holds a `TYPESAFE_API_KEY` secret, and one of its own reviews shows the section (owner action for the secret).
 - [ ] **AC15** `wachiman memory report` and `wachiman calibrate` show `section: minor` findings as their own row beside the main ones, with the same outcomes (fixed, wrong, unjudged and the rest), and `calibrate --judge` still draws them into its blind sample (tests).
@@ -200,8 +201,8 @@ the same paragraph, and "Details of each finding" does not repeat them. The loca
 
 ### Answers to collapsed findings
 
-A collapsed finding has no thread, so no `Verdict:` reply arrives on it. Three signals remain, and
-only the first is new work:
+A collapsed finding has no thread, so no `Verdict:` reply arrives on it. Three signals remain. The first
+needs no new code, and the other two need the reporting work of AC15 (layer 2):
 
 - **Planted and confirmed bugs.** The demo-shop runs of layer 4 show whether a planted bug lands in
   "Probably minor". This is the main check of the first reopen condition, and it needs no reply.
@@ -231,6 +232,10 @@ later analysis split a cell if the two groups turn out to differ.
 | Environment | `WACHIMAN_RANKER`, `TYPESAFE_API_KEY`, `WACHIMAN_RANKER_URL` | as above; the URL defaults to `https://api.typesafe.ai/v1/systemone` and is read only from the environment, never from `.wachiman.yml`. It must be `https`; plain `http` is accepted only on `localhost` and `127.0.0.1`, for tests, the rule `ledger_url` already follows (`docs/on-your-machine.md`). Any other URL makes no call, and a redirect is refused |
 | `.wachiman.yml` (base commit, CI only) | `ranker` | `off` or `jev`; ignored by local reviews |
 | CLI | `wachiman local --ranker jev` | turns it on locally; `WACHIMAN_RANKER=jev` does the same |
+
+`ranker` is a top-level string, like `mode`, not a `review.<name>` boolean. It names which ranker runs
+(`jev` today, possibly another later), and it is read differently from `review.*`: `review` keys are read
+locally from the merge-base, while `ranker` is ignored locally because it sends code off the machine.
 
 The ranker runs only when it is on and a key is present. When it is on without a key, Run details says so.
 The workflow input, the environment and the URL come from the caller workflow. A pull request that edits

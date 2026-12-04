@@ -78,7 +78,8 @@ cut).
   is additive and optional.
 - A new comment sub-section. Each row shows the first paragraph of the model's body, since it has no
   thread. This is an exception to the layout spec's size fitting, which never shrinks threadless rows
-  of slot 6: "Probably minor" rows lose their paragraph, then become a count, before the main rows of
+  of slot 6: "Probably minor" rows lose their paragraph and Track record, become one line each
+  (number, location, title, priority word), then become a count, before the main rows of
   To consider are touched. The main section's threadless rows keep the old rule.
 - A section can change between pushes. A finding that moves below the threshold keeps its earlier
   thread and gets no new one; the engine keeps no finding ledger in CI to make the section sticky.
