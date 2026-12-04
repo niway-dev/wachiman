@@ -1225,6 +1225,20 @@ describe("review modes", () => {
       });
     });
 
+    describe("a retry over files the review call left unaccounted for (AC17)", () => {
+      test("makes the review call again alone: the own prompt is not called a second time", async () => {
+        let reviews = 0;
+        const provider = byRole({
+          review: () => (++reviews === 1 ? { costUsd: 0.2, structuredOutput: out({ files_reviewed: [] }) } : reviewAnswer()),
+          own: ownAnswer(),
+        });
+        const result = await reviewChange(branchInput({ ownPrompt: ownPrompt() }), options(), coreDeps(provider).deps);
+        expect(result.batches[0].status).toBe("reviewed after a retry");
+        expect(provider.requests).toHaveLength(3);
+        expect(provider.requests.filter(isOwn)).toHaveLength(1);
+      });
+    });
+
     describe("a rate-limited review call (AC17)", () => {
       const limitedOnce = () => {
         let n = 0;
