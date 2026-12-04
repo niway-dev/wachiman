@@ -4,7 +4,7 @@
  * `init` writes it with plain string handling (`src/init/settings.ts`); everything that reads it
  * goes through `parseRepoSettings`, so what counts as valid is decided in one place. The keys are
  * `kind` (metadata), `model`, `effort`, `mode` (patrol or detective), `paths` (the maintainer's path rules, ADR 0058), `memory`
- * and `review` (opt-in review behavior, ADR 0064). Unknown keys are ignored.
+ * `review` (opt-in review behavior, ADR 0064) and `prompt` (the repository's own review prompt). Unknown keys are ignored.
  *
  * Where the file is read from is a spend decision, not a convenience: in Actions it comes from the
  * pull request's base commit and locally from the merge-base, never from the head, so a change
@@ -218,7 +218,7 @@ export function parseRepoSettings(content: string): RepoSettings {
   if (doc === null || doc === undefined) return {};
   if (typeof doc !== "object" || Array.isArray(doc)) {
     throw new UsageError(
-      `${SETTINGS_PATH} must be a mapping of settings (kind, model, effort, mode, paths, memory, review), like \`effort: high\`.`,
+      `${SETTINGS_PATH} must be a mapping of settings (kind, model, effort, mode, paths, memory, review, prompt), like \`effort: high\`.`,
     );
   }
   const map = doc as Record<string, unknown>;
@@ -261,8 +261,8 @@ export function parseRepoSettings(content: string): RepoSettings {
 
 /**
  * The `prompt` map: `file`, relative to the repository root, and `runs`, which defaults to `beside`.
- * Unlike a `review` key it is an error when wrong: the repository asked for one more model call, and
- * running without it, or in another role, would not be what was asked. `instead` is not built yet.
+ * A wrong value throws, like a wrong `paths` rule: the local connector turns that into one warning
+ * and runs with the defaults, without the prompt. `instead` is not built yet.
  */
 function parsePromptSetting(raw: unknown): OwnPromptSetting {
   const at = `${SETTINGS_PATH}: prompt`;

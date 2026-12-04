@@ -889,7 +889,7 @@
       "properties": {
         "call": {
           "type": "string",
-          "description": "`patrol` or `k9:<unit id>` for a model call; `engine` for a finding the engine builds with no call (an ADR notice, the lockfile check), which has no provider or model. `prompt` is reserved for a repository's own prompt and is not produced yet."
+          "description": "`patrol` or `k9:<unit id>` for a model call; `engine` for a finding the engine builds with no call (an ADR notice, the lockfile check), which has no provider or model; `prompt` for the call that runs a repository's own review prompt (`wachiman local --prompt`, or `prompt` in `.wachiman.yml`)."
         },
         "provider": {
           "type": "string",
