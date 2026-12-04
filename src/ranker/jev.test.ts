@@ -190,4 +190,68 @@ describe("scoreStates", () => {
     expect(step.scores).toEqual([undefined]);
     expect(step.calls).toBe(1);
   });
+
+  test("AC17: a call past the per-call timeout leaves its finding unscored and the step is partial", async () => {
+    const f = asFetch((_u, init) =>
+      JSON.parse(init.body as string).state === "slow"
+        ? new Promise((_res, rej) => init.signal!.addEventListener("abort", () => rej(new Error("timed out"))))
+        : Promise.resolve(ok(2, 2, 7)),
+    );
+    const step = await scoreStates(["fast", "slow", "fast"], { key: KEY, fetch: f, callTimeoutMs: 25, stepCapMs: 5000 });
+    expect(step.scores.map((x) => x !== undefined)).toEqual([true, false, true]);
+    expect(step.unscored).toBe(1);
+    expect(stepStatus(step)).toBe("partial");
+  });
+
+  test("AC17: the step cap returns with the waiting calls counted as unscored, and does not throw", async () => {
+    const f = asFetch((_u, init) =>
+      JSON.parse(init.body as string).state === "ok"
+        ? Promise.resolve(ok(1, 1, 3))
+        : new Promise((_res, rej) => init.signal!.addEventListener("abort", () => rej(new Error("aborted")))),
+    );
+    const step = await scoreStates(["ok", "w1", "w2", "w3"], { key: KEY, fetch: f, concurrency: 4, callTimeoutMs: 5000, stepCapMs: 30 });
+    expect(step.scores.map((x) => x !== undefined)).toEqual([true, false, false, false]);
+    expect(step.unscored).toBe(3);
+    expect(stepStatus(step)).toBe("partial");
+  });
+
+  test("AC17: the key is in no thrown error, no logged line and no serialized result", async () => {
+    const logged: string[] = [];
+    const spies = (["log", "error", "warn", "info", "debug"] as const).map((m) => {
+      const orig = console[m];
+      console[m] = (...a: unknown[]) => void logged.push(a.map(String).join(" "));
+      return () => (console[m] = orig);
+    });
+    const origWrite = process.stderr.write.bind(process.stderr);
+    process.stderr.write = ((c: unknown) => (logged.push(String(c)), true)) as typeof process.stderr.write;
+    let thrown: unknown;
+    let step;
+    try {
+      step = await scoreStates(["a", "b", "c"], {
+        key: KEY,
+        fetch: asFetch(async (_u, init) => {
+          if (JSON.parse(init.body as string).state === "a") return new Response(`echo ${KEY}`, { status: 401 });
+          throw new Error(`socket error, header Authorization: Bearer ${KEY}`);
+        }),
+      });
+    } catch (e) {
+      thrown = e;
+    } finally {
+      process.stderr.write = origWrite;
+      for (const restore of spies) restore();
+    }
+    expect(thrown).toBeUndefined();
+    expect(step!.errors.length).toBe(3);
+    expect(step!.errors.join("\n")).not.toContain(KEY);
+    expect(logged.join("\n")).not.toContain(KEY);
+    const record = {
+      status: stepStatus(step!),
+      calls: step!.calls,
+      unscored: step!.unscored,
+      inputTokens: step!.inputTokens,
+      usd: step!.usd,
+    };
+    expect(JSON.stringify(record)).not.toContain(KEY);
+    expect(JSON.stringify(step)).not.toContain(KEY);
+  });
 });

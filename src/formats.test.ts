@@ -210,7 +210,11 @@ describe("review result /2", () => {
     (noRoot as { ranker?: unknown }).ranker = { status: "ran" };
     expect(validate(resultSchemaV2, noRoot)).toEqual(['$: unexpected property "ranker"']);
     // /1 never carries it.
-    expect(toResultV1(withRanker).execution).not.toHaveProperty("ranker");
+    const v1 = toResultV1(withRanker);
+    expect(v1.execution).not.toHaveProperty("ranker");
+    expect(v1.findings.every((f) => !("ranker" in f))).toBe(true);
+    expect(JSON.stringify(v1)).not.toContain("jev-1.14.0");
+    expect(validate(resultSchema, JSON.parse(JSON.stringify(v1)))).toEqual([]);
   });
 
   test("a risk map with a rule-matched file validates against the /2 schema, and an unknown marker does not", () => {
