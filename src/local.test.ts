@@ -305,14 +305,15 @@ describe("wachiman local --prompt (the repository's own review prompt, beside pa
       expect(r.calls()).toEqual([]);
     }, 30_000);
 
-    test("runs: instead is not built yet: the file is ignored with a warning that names beside, and the review goes on without the prompt", () => {
+    test("runs: instead is not built yet: the key is ignored with a notice that names beside, and the review goes on without the prompt", () => {
       const repo = repoWith({
-        ".wachiman.yml": "prompt:\n  file: docs/review-task.md\n  runs: instead\n",
+        ".wachiman.yml": "effort: low\nprompt:\n  file: docs/review-task.md\n  runs: instead\n",
         "docs/review-task.md": "Task.\n",
       });
       const r = local("ok", [], {}, repo);
       expect(r.code).toBe(0);
-      expect(r.stderr).toContain("prompt.runs must be beside");
+      expect(r.stderr).toContain('.wachiman.yml: prompt.runs must be beside, got "instead"; ignored');
+      expect(r.stderr).not.toContain("using defaults");
       expect(r.calls()).toHaveLength(1);
       expect(r.stdout).not.toContain("Own prompt");
     }, 30_000);

@@ -42,9 +42,11 @@ describe("parseRepoSettings", () => {
       expect(parseRepoSettings("prompt:\n")).not.toHaveProperty("prompt");
     });
 
-    test("runs: instead is rejected with an error that names the allowed value", () => {
-      expect(() => parseRepoSettings("prompt:\n  file: a.md\n  runs: instead\n")).toThrow(UsageError);
-      expect(() => parseRepoSettings("prompt:\n  file: a.md\n  runs: instead\n")).toThrow("prompt.runs must be beside");
+    test("runs: instead is ignored with a notice that names the allowed value, and the other keys are kept", () => {
+      const settings = parseRepoSettings("effort: high\nprompt:\n  file: a.md\n  runs: instead\n");
+      expect(settings).not.toHaveProperty("prompt");
+      expect(settings.effort).toBe("high");
+      expect(settings.reviewNotices).toEqual(['.wachiman.yml: prompt.runs must be beside, got "instead"; ignored']);
     });
 
     test.each([
@@ -54,9 +56,13 @@ describe("parseRepoSettings", () => {
       ["an absolute path", "prompt:\n  file: /etc/passwd\n"],
       ["a path that leaves the repository", "prompt:\n  file: ../x.md\n"],
       ["a runs that is not a word", "prompt:\n  file: a.md\n  runs: 3\n"],
-    ])("%s is a usage error", (_name, yaml) => {
-      expect(() => parseRepoSettings(yaml)).toThrow(UsageError);
-      expect(() => parseRepoSettings(yaml)).toThrow(".wachiman.yml: prompt");
+    ])("%s is ignored with a notice, never an error", (_name, yaml) => {
+      const settings = parseRepoSettings(`model: claude-sonnet-5-5\n${yaml}`);
+      expect(settings).not.toHaveProperty("prompt");
+      expect(settings.model).toBe("claude-sonnet-5-5");
+      expect(settings.reviewNotices).toHaveLength(1);
+      expect(settings.reviewNotices?.[0]).toContain(".wachiman.yml: prompt");
+      expect(settings.reviewNotices?.[0]).toEndWith("; ignored");
     });
   });
 

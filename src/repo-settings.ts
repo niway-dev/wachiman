@@ -100,7 +100,7 @@ export interface RepoSettings {
   review?: ReviewSettings;
   /** The repository's own review prompt (`prompt` with `file` and `runs`); absent when the file sets none. */
   prompt?: OwnPromptSetting;
-  /** Why a `review` value was ignored, one line each. Set only when something was. */
+  /** Why a `review` or `prompt` value was ignored, one line each. Set only when something was. */
   reviewNotices?: string[];
 }
 
@@ -252,30 +252,35 @@ export function parseRepoSettings(content: string): RepoSettings {
   const memory = parseMemorySettings(map.memory);
   if (memory.values) settings.memory = memory.values;
   if (memory.notices.length > 0) settings.memoryNotices = memory.notices;
-  if (map.prompt !== undefined && map.prompt !== null) settings.prompt = parsePromptSetting(map.prompt);
+  const prompt = parsePromptSetting(map.prompt);
+  if (prompt.value) settings.prompt = prompt.value;
   const review = parseReviewSettings(map.review);
   if (review.values) settings.review = review.values;
-  if (review.notices.length > 0) settings.reviewNotices = review.notices;
+  const notices = [...prompt.notices, ...review.notices];
+  if (notices.length > 0) settings.reviewNotices = notices;
   return settings;
 }
 
 /**
- * The `prompt` map: `file`, relative to the repository root, and `runs`, which defaults to `beside`.
- * A wrong value throws, like a wrong `paths` rule: the local connector turns that into one warning
- * and runs with the defaults, without the prompt. `instead` is not built yet.
+ * The `prompt` map: `file`, relative to the repository root, and `runs`, which defaults to `beside`
+ * (`instead` is not built yet). Like a `review` value, a wrong one is ignored with a notice and never
+ * an error: the key was an unknown one before, and an error would discard the file's other settings.
  */
-function parsePromptSetting(raw: unknown): OwnPromptSetting {
+function parsePromptSetting(raw: unknown): { value?: OwnPromptSetting; notices: string[] } {
+  if (raw === undefined || raw === null) return { notices: [] };
   const at = `${SETTINGS_PATH}: prompt`;
-  if (typeof raw !== "object" || Array.isArray(raw)) throw new UsageError(`${at} must be a mapping with file and runs.`);
+  const ignored = (reason: string) => ({ notices: [`${at}${reason}; ignored`] });
+  if (typeof raw !== "object" || Array.isArray(raw)) return ignored(" must be a mapping with file and runs");
   const { file, runs } = raw as Record<string, unknown>;
   if (typeof file !== "string" || file.trim() === "")
-    throw new UsageError(`${at}.file must be the path of the prompt file, relative to the repository root, got ${JSON.stringify(file)}.`);
+    return ignored(`.file must be the path of the prompt file, relative to the repository root, got ${JSON.stringify(file)}`);
   const path = file.trim();
   if (path.startsWith("/") || /^[A-Za-z]:[\\/]/.test(path) || path.split(/[\\/]/).includes(".."))
-    throw new UsageError(`${at}.file must stay inside the repository, relative to its root, got ${JSON.stringify(file)}.`);
+    return ignored(`.file must stay inside the repository, relative to its root, got ${JSON.stringify(file)}`);
   if (runs !== undefined && runs !== null && !(typeof runs === "string" && (OWN_PROMPT_ROLES as readonly string[]).includes(runs.trim())))
-    throw new UsageError(`${at}.runs must be ${OWN_PROMPT_ROLES.join(" or ")}, got ${JSON.stringify(runs)}.`);
-  return { file: path, runs: typeof runs === "string" ? (runs.trim() as OwnPromptSetting["runs"]) : DEFAULT_OWN_PROMPT_ROLE };
+    return ignored(`.runs must be ${OWN_PROMPT_ROLES.join(" or ")}, got ${JSON.stringify(runs)}`);
+  const role = typeof runs === "string" ? (runs.trim() as OwnPromptSetting["runs"]) : DEFAULT_OWN_PROMPT_ROLE;
+  return { value: { file: path, runs: role }, notices: [] };
 }
 
 /**
