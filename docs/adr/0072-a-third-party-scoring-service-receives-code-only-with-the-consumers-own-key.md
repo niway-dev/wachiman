@@ -31,7 +31,7 @@ The issue is who receives the code and on whose terms.
    not run.
 2. The ranker is off by default. In CI it turns on through the workflow input, the environment, or the
    `ranker` setting in `.wachiman.yml` read at the base commit, so a pull request's edit to that file
-   cannot turn it on. The input, the environment and the URL come from the caller workflow. A pull
+   cannot turn it on. The input and the secret come from the caller workflow; the reusable workflows pass no endpoint, so CI uses the default URL. A pull
    request that edits its caller can change them, which is the trust
    [ADR 0001](0001-distribution-and-trust.md) (Residual risk) already accepts for the Anthropic key.
 3. A local review ranks only with an explicit `--ranker jev` or `WACHIMAN_RANKER=jev`, and ignores
@@ -45,7 +45,7 @@ The issue is who receives the code and on whose terms.
 5. The endpoint is configurable through the environment only (`WACHIMAN_RANKER_URL`), never through
    `.wachiman.yml`. Any service that answers TypeSafe's request and response shape can stand in for
    it. The URL must be `https`; plain `http` is accepted only on loopback (`localhost`, `127.0.0.1`, `[::1]`), for tests,
-   as for `ledger_url`. Any other URL makes no call, and a redirect is refused, because the key and the code would travel in
+   the loopback rule the ledger read and telemetry follow. Any other URL makes no call, and a redirect is refused, because the key and the code would travel in
    clear text.
 6. `SECURITY.md` and `docs/on-your-machine.md` name the service, what is sent, the URL override, the
    local opt-in, and what is known and unknown about its retention.
@@ -55,7 +55,7 @@ The issue is who receives the code and on whose terms.
 - **A key held by the maintainers, behind a hosted proxy.** Every consumer's code would pass through a
   service the consumer did not choose. It needs abuse limits and its own privacy terms, and it is a
   hosted service, which the public engine does not contain. The configurable endpoint (decision 5)
-  leaves this open as a separate decision without changing the engine.
+  leaves this open as a separate decision without changing the engine; using it from the reusable workflows would add a workflow input, decided then.
 - **On whenever a key is present.** A developer with a key in their shell would send employer code from
   a local review without deciding to.
 - **Send the whole diff for better context.** It sends far more code, for a gain nobody measured. The
