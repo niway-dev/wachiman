@@ -1133,6 +1133,11 @@ describe("review modes", () => {
           },
         ],
         ["returns no output that fits the schema", () => ({ costUsd: 0.05, isError: true, structuredOutput: undefined })],
+        ["answers with an object that is not the findings schema", () => ({ costUsd: 0.05, structuredOutput: {} })],
+        [
+          "answers with lists that are not lists",
+          () => ({ costUsd: 0.05, structuredOutput: { ...out({}), files_skipped: null, contracts: null, findings: "none" } }),
+        ],
         [
           "is cut at its cap",
           () => ({ costUsd: 0.1, terminalReason: "budget", isError: true, structuredOutput: out({ findings: [finding("cut off")] }) }),

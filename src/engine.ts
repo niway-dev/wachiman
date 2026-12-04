@@ -6427,12 +6427,20 @@ function settleOwnCall(
     deps.warn(`The own prompt's call returned no usable output (${r.terminalReason}) and is dropped.`);
     return { settled: { ran: true, findings: [], dropped: true }, ...spent };
   }
-  const checked = checkOutput(relativisePaths(raw, headDir), deps.lineCounter ?? repoLineCounter(headDir), deps.warn, false);
-  const own = new Set(files.map((f) => f.filename));
-  const found = stampSource(
-    checked.findings.filter((f) => own.has(f.path)),
-    callSource(deps, limits, "prompt", r.model),
-  );
+  let found: Finding[];
+  try {
+    const checked = checkOutput(relativisePaths(raw, headDir), deps.lineCounter ?? repoLineCounter(headDir), deps.warn, false);
+    const own = new Set(files.map((f) => f.filename));
+    found = stampSource(
+      checked.findings.filter((f) => own.has(f.path)),
+      callSource(deps, limits, "prompt", r.model),
+    );
+  } catch (error) {
+    deps.warn(
+      `The own prompt's call returned output that does not fit the findings schema and is dropped: ${error instanceof Error ? error.message : String(error)}`,
+    );
+    return { settled: { ran: true, findings: [], dropped: true }, ...spent };
+  }
   deps.log(`Own prompt: ${found.length} finding(s), ${r.turns} turns, $${r.costUsd.toFixed(2)}`);
   return { settled: { ran: true, findings: found, dropped: false }, ...spent };
 }
