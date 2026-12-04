@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { defaultRunner } from "../pr-template/gh";
 import { readerForChange } from "./read";
-import { buildState } from "./state";
+import { buildState, GitReadError } from "./state";
 
 let dir: string;
 let outside: string;
@@ -86,7 +86,6 @@ describe("readerForChange", () => {
   });
 
   test("all through a directory symlink whose realpath escapes sends the finding alone", () => {
-    // Tracked as a file, then the directory becomes a symlink outside: only the realpath check refuses it.
     mkdirSync(join(dir, "outdir"));
     writeFileSync(join(dir, "outdir/secret.txt"), "tracked\n");
     git("add", "outdir/secret.txt");
@@ -102,6 +101,12 @@ describe("readerForChange", () => {
     writeFileSync(join(dir, "..foo/a.ts"), "dotdot dir\n");
     git("add", "..foo/a.ts");
     expect(readerForChange(change("all"), ctx())("..foo/a.ts")).toBe("dotdot dir\n");
+  });
+
+  test("a git failure in the staged or all reader is a GitReadError, not an absent file", () => {
+    const broken = { run: defaultRunner, repoDir: join(outside, "not-a-repo") };
+    expect(() => readerForChange(change("staged"), broken)("src/a.ts")).toThrow(GitReadError);
+    expect(() => readerForChange(change("all"), broken)("src/a.ts")).toThrow(GitReadError);
   });
 
   test("all refuses absolute and .. paths, a missing file and a directory", () => {

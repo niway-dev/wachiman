@@ -8,13 +8,23 @@ import type { Finding } from "../engine";
 const HALF = 30;
 const WINDOW = 2 * HALF + 1;
 
-/** Reads a file at the reviewed commit, or `undefined` when it does not exist there. */
+/** Git failed while reading the cited file. That is not the same as the file being absent from the commit. */
+export class GitReadError extends Error {}
+
+/** Reads a file at the reviewed commit, or `undefined` when it does not exist there. Throws `GitReadError` when git fails. */
 export type ReadFileAtCommit = (path: string) => string | undefined;
 
-export function buildState(f: Pick<Finding, "severity" | "path" | "line" | "title" | "body">, read: ReadFileAtCommit): string {
+/** The state for one finding, or `undefined` when git failed reading its code: that finding is not sent. */
+export function buildState(f: Pick<Finding, "severity" | "path" | "line" | "title" | "body">, read: ReadFileAtCommit): string | undefined {
   const where = f.line > 0 ? `${f.path}:${f.line}` : f.path;
   const head = `Code review finding\nSeverity: ${f.severity}\nLocation: ${where}\nTitle: ${f.title}\n\n${f.body}\n\n`;
-  const code = f.path ? read(f.path) : undefined;
+  let code: string | undefined;
+  try {
+    code = f.path ? read(f.path) : undefined;
+  } catch (e) {
+    if (e instanceof GitReadError) return undefined;
+    throw e;
+  }
   if (code === undefined) return `${head}Source code: not available.\n`;
   const lines = code.split("\n");
   const cited = f.line > 0 ? f.line : 0;

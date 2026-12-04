@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { defaultRunner } from "../pr-template/gh";
 import { gitBlobReader, isSafeRepoPath } from "./read";
-import { buildState } from "./state";
+import { buildState, GitReadError } from "./state";
 
 let dir: string;
 let outside: string;
@@ -63,8 +63,11 @@ describe("gitBlobReader", () => {
     expect(text).toBe(join(outside, "secret.txt"));
     expect(text).not.toContain("TOP SECRET");
   });
-  test("a bad commit gives undefined, not a throw", () => {
-    expect(gitBlobReader(defaultRunner, dir, "0".repeat(40))("src/a.ts")).toBeUndefined();
+  test("a git failure is a GitReadError, not an absent file, and the state builder sends nothing for it", () => {
+    const read = gitBlobReader(defaultRunner, dir, "0".repeat(40));
+    expect(() => read("src/a.ts")).toThrow(GitReadError);
+    expect(buildState({ severity: "consider", path: "src/a.ts", line: 1, title: "T", body: "B" }, read)).toBeUndefined();
+    expect(gitBlobReader(defaultRunner, dir, sha)("missing.ts")).toBeUndefined();
   });
   test("a line past the end of the committed file sends the last 61 lines", () => {
     const s = buildState(

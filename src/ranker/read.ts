@@ -1,6 +1,6 @@
 /**
- * Reads a file for the state builder. A commit or range reads the git object at the reviewed commit, not the
- * working tree: the checkout is the pull request's, and a symlink there could point anywhere. A path that is
+ * Reads a file for the state builder. A `pull-request` or `branch` review reads the git object at the
+ * reviewed commit, not the working tree: the checkout is the pull request's, and a symlink there could point anywhere. A path that is
  * absolute or climbs out with `..` is refused, and the finding is then sent alone. A symlink committed in
  * the tree reads as a git blob (its target text); it is never followed on disk.
  */
@@ -8,9 +8,8 @@ import { lstatSync, readFileSync, realpathSync } from "node:fs";
 import { join, relative, isAbsolute, sep } from "node:path";
 import type { ReviewChange } from "../formats";
 import { gitFileAt, type CommandRunner } from "../pr-template/gh";
-import type { ReadFileAtCommit } from "./state";
+import { GitReadError, type ReadFileAtCommit } from "./state";
 
-/** A repository-relative path with no way out of the repository. */
 export function isSafeRepoPath(path: string): boolean {
   if (!path || path.includes("\0") || path.includes("\\")) return false;
   if (path.startsWith("/") || /^[A-Za-z]:/.test(path)) return false;
@@ -22,16 +21,16 @@ export function gitBlobReader(run: CommandRunner, cwd: string, sha: string): Rea
     if (!isSafeRepoPath(path)) return undefined;
     try {
       return gitFileAt(run, cwd, sha, path) ?? undefined;
-    } catch {
-      return undefined;
+    } catch (e) {
+      throw new GitReadError(e instanceof Error ? e.message : String(e));
     }
   };
 }
 
-/** Whether the index holds the path at stage 0 as a regular file or a symlink (not a gitlink). */
+/** Whether the index holds the path at stage 0 as a regular file or a symlink (not a gitlink). Throws `GitReadError` when git fails. */
 function isTracked(run: CommandRunner, cwd: string, path: string): boolean {
   const listing = run(["git", "ls-files", "-s", "-z", "--", `:(top,literal)${path}`], cwd);
-  if (listing.code !== 0) return false;
+  if (listing.code !== 0) throw new GitReadError("git ls-files failed");
   const entry = listing.stdout.split("\0").find((e) => e.endsWith(`\t${path}`));
   return entry !== undefined && /^(100644|100755|120000) \S+ 0\t/.test(entry);
 }
@@ -41,7 +40,8 @@ export function gitIndexReader(run: CommandRunner, cwd: string): ReadFileAtCommi
   return (path) => {
     if (!isSafeRepoPath(path) || !isTracked(run, cwd, path)) return undefined;
     const r = run(["git", "show", `:0:${path}`], cwd);
-    return r.code === 0 ? r.stdout : undefined;
+    if (r.code !== 0) throw new GitReadError("git show failed");
+    return r.stdout;
   };
 }
 
@@ -68,8 +68,8 @@ export function diskReader(run: CommandRunner, repoDir: string): ReadFileAtCommi
 }
 
 /**
- * Chooses where the state builder reads from, by how the review was made: a commit or range reads the git
- * object at the reviewed SHA, `--working-tree staged` the index, and `--working-tree all` the disk.
+ * Chooses where the state builder reads from, by how the review was made: a `pull-request` or `branch` review
+ * reads the git object at the reviewed SHA, `--working-tree staged` the index, and `--working-tree all` the disk.
  */
 export function readerForChange(
   change: Pick<ReviewChange, "kind"> & { workingTree?: { mode: "staged" | "all" }; head?: { sha: string } },

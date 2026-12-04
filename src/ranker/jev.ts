@@ -23,6 +23,8 @@ export interface JevDeps {
   callTimeoutMs?: number;
   stepCapMs?: number;
   concurrency?: number;
+  /** Replaces `AbortSignal.timeout`, so a test drives the timeouts by hand. */
+  timeoutSignal?: (ms: number) => AbortSignal;
   /** Replaces the frozen-prompt loader, for tests. */
   loadPrompt?: typeof loadPrompt;
 }
@@ -54,10 +56,12 @@ const scoreOf = (answers: unknown, name: string): number | undefined => {
 
 const redact = (text: string, key: string): string => (key ? text.split(key).join("[key]") : text);
 
-export async function scoreStates(states: string[], deps: JevDeps): Promise<ScoreStep> {
+/** `undefined` in `states` is a finding whose code could not be read because git failed: it is not sent and stays unscored. */
+export async function scoreStates(states: (string | undefined)[], deps: JevDeps): Promise<ScoreStep> {
   const url = deps.url ?? DEFAULT_JEV_URL;
   const perCall = deps.callTimeoutMs ?? CALL_TIMEOUT_MS;
-  const step = AbortSignal.timeout(deps.stepCapMs ?? STEP_CAP_MS);
+  const timeout = deps.timeoutSignal ?? ((ms: number) => AbortSignal.timeout(ms));
+  const step = timeout(deps.stepCapMs ?? STEP_CAP_MS);
   const out: ScoreStep = {
     scores: states.map(() => undefined),
     unscored: states.length,
@@ -71,7 +75,8 @@ export async function scoreStates(states: string[], deps: JevDeps): Promise<Scor
   };
   const allowed = (() => {
     try {
-      return isHttpsOrLoopback(new URL(url));
+      const u = new URL(url);
+      return isHttpsOrLoopback(u) && u.username === "" && u.password === "";
     } catch {
       return false;
     }
@@ -79,7 +84,7 @@ export async function scoreStates(states: string[], deps: JevDeps): Promise<Scor
   if (!deps.key) return out;
   if (!allowed) {
     out.refused = true;
-    if (states.length > 0) out.errors.push("the ranker URL must be https (http is accepted only for localhost); no call was made");
+    if (states.length > 0) out.errors.push("the ranker URL must be https (http is accepted only for localhost) and carry no user name or password; no call was made");
     return out;
   }
   let prompt: ReturnType<typeof loadPrompt>;
@@ -93,14 +98,19 @@ export async function scoreStates(states: string[], deps: JevDeps): Promise<Scor
   let next = 0;
 
   async function one(i: number): Promise<void> {
+    const state = states[i];
+    if (state === undefined) {
+      out.errors.push(`finding ${i + 1}: its code could not be read because git failed; not sent`);
+      return;
+    }
     out.calls++;
     try {
       const res = await deps.fetch(url, {
         method: "POST",
         headers: { Authorization: `Bearer ${deps.key}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ state: states[i], model: RANKER_MODEL, questions: prompt.questions }),
+        body: JSON.stringify({ state, model: RANKER_MODEL, questions: prompt.questions }),
         redirect: "error",
-        signal: AbortSignal.any([step, AbortSignal.timeout(perCall)]),
+        signal: AbortSignal.any([step, timeout(perCall)]),
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const body = (await res.json()) as { answers?: unknown; usage?: { input_tokens?: unknown } };
@@ -113,11 +123,11 @@ export async function scoreStates(states: string[], deps: JevDeps): Promise<Scor
       out.scores[i] = { behaves, importance };
       out.unscored--;
       if (reported === undefined) {
-        out.inputTokens += Math.ceil(states[i]!.length / 4);
+        out.inputTokens += Math.ceil(state.length / 4);
         out.costEstimated = true;
       } else out.inputTokens += reported;
     } catch (e) {
-      out.inputTokens += Math.ceil(states[i]!.length / 4);
+      out.inputTokens += Math.ceil(state.length / 4);
       out.costEstimated = true;
       out.errors.push(redact(`finding ${i + 1}: ${e instanceof Error ? e.message : String(e)}`, deps.key));
     }

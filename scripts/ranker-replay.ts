@@ -50,6 +50,15 @@ export function parseJsonl(text: string): ReplayRow[] {
       const r = JSON.parse(l) as ReplayRow;
       if (!["golden", "fp", "neither"].includes(r.label)) throw new Error(`line ${i + 1}: bad label`);
       if (!Object.hasOwn(SEVERITY_VALUE, r.severity)) throw new Error(`line ${i + 1}: bad severity`);
+      for (const f of ["run", "pr"] as const) {
+        const v: unknown = r[f];
+        if (typeof v !== "string" || v === "") throw new Error(`line ${i + 1}: bad ${f}`);
+      }
+      if (typeof r.hc !== "boolean") throw new Error(`line ${i + 1}: bad hc`);
+      if (r.preExisting != null && typeof r.preExisting !== "boolean") throw new Error(`line ${i + 1}: bad preExisting`);
+      // null means absent, as in the exported data. Eligibility compares the topic to "security" exactly, so another casing would slip through as eligible.
+      if (r.topic != null && (typeof r.topic !== "string" || r.topic !== r.topic.toLowerCase()))
+        throw new Error(`line ${i + 1}: bad topic (a lowercase string)`);
       for (const f of ["behaves", "importance"] as const) {
         const v: unknown = r[f];
         if (typeof v !== "number" || !Number.isFinite(v) || v < 0 || v > 4) throw new Error(`line ${i + 1}: bad ${f}`);
@@ -68,7 +77,7 @@ export function auc(pos: number[], neg: number[]): number | undefined {
   return (sumPos - (pos.length * (pos.length + 1)) / 2) / (pos.length * neg.length);
 }
 
-/** Higher is more severe, then more confident; a missing confidence is lowest. The severity step (4) exceeds the confidence range (-1 to 2), so confidence never outweighs severity. */
+/** Higher is more severe, then more confident; a missing confidence is lowest. */
 const baselineValue = (r: ReplayRow) => SEVERITY_VALUE[r.severity]! * 4 + (r.confidence ? CONFIDENCE_VALUE[r.confidence]! : -1);
 
 export const SCORERS = ["baseline", "r1", "r2"] as const;

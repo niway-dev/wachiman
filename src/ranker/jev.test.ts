@@ -9,6 +9,24 @@ const ok = (b: number, i: number, tokens: number) =>
 const asFetch = (f: (url: string, init: RequestInit) => Promise<Response>) =>
   ((u: string, init: RequestInit) => f(u, init)) as unknown as typeof fetch;
 
+/** Timeouts driven by hand: `ctl[0]` is the step cap, then one controller per call, in call order. */
+const manual = () => {
+  const ctl: AbortController[] = [];
+  return {
+    ctl,
+    timeoutSignal: (_ms: number) => {
+      const c = new AbortController();
+      ctl.push(c);
+      return c.signal;
+    },
+  };
+};
+const waiting = (init: RequestInit) =>
+  new Promise<Response>((_res, rej) => {
+    if (init.signal!.aborted) rej(new Error("aborted"));
+    else init.signal!.addEventListener("abort", () => rej(new Error("aborted")));
+  });
+
 describe("scoreStates", () => {
   test("posts state, model and questions with a bearer key, and sums usage", async () => {
     const seen: { url: string; init: RequestInit }[] = [];
@@ -53,35 +71,28 @@ describe("scoreStates", () => {
   });
 
   test("a call that hangs is cut at the per-call timeout", async () => {
-    const hang = asFetch((_u, init) => new Promise((_res, rej) => init.signal!.addEventListener("abort", () => rej(new Error("aborted")))));
-    const step = await scoreStates(["a"], { key: KEY, fetch: hang, callTimeoutMs: 30 });
+    const m = manual();
+    const hang = asFetch((_u, init) => (m.ctl.at(-1)!.abort(), waiting(init)));
+    const step = await scoreStates(["a"], { key: KEY, fetch: hang, timeoutSignal: m.timeoutSignal });
     expect(step.scores).toEqual([undefined]);
     expect(step.unscored).toBe(1);
     expect(stepStatus(step)).toBe("failed");
   });
 
   test("the step cap stops calls that have not started", async () => {
-    const slow = asFetch((_u, init) => new Promise((_res, rej) => init.signal!.addEventListener("abort", () => rej(new Error("aborted")))));
-    const step = await scoreStates(["a", "b", "c", "d", "e"], {
-      key: KEY,
-      fetch: slow,
-      concurrency: 1,
-      callTimeoutMs: 1000,
-      stepCapMs: 30,
-    });
-    expect(step.calls).toBeLessThan(5);
-    expect(step.scores.every((s) => s === undefined)).toBe(true);
+    const m = manual();
+    const slow = asFetch((_u, init) => (m.ctl[0]!.abort(), waiting(init)));
+    const step = await scoreStates(["a", "b", "c", "d", "e"], { key: KEY, fetch: slow, concurrency: 1, timeoutSignal: m.timeoutSignal });
+    expect(step.calls).toBe(1);
+    expect(step.scores.every((x) => x === undefined)).toBe(true);
     expect(step.unscored).toBe(5);
   });
 
   test("findings still waiting at the cap are unscored and the status is partial", async () => {
+    const m = manual();
     let n = 0;
-    const f = asFetch((_u, init) =>
-      ++n === 1
-        ? Promise.resolve(ok(2, 2, 5))
-        : new Promise((_res, rej) => init.signal!.addEventListener("abort", () => rej(new Error("aborted")))),
-    );
-    const step = await scoreStates(["a", "b", "c"], { key: KEY, fetch: f, concurrency: 1, callTimeoutMs: 1000, stepCapMs: 40 });
+    const f = asFetch((_u, init) => (++n === 1 ? Promise.resolve(ok(2, 2, 5)) : (m.ctl[0]!.abort(), waiting(init))));
+    const step = await scoreStates(["a", "b", "c"], { key: KEY, fetch: f, concurrency: 1, timeoutSignal: m.timeoutSignal });
     expect(step.unscored).toBe(2);
     expect(stepStatus(step)).toBe("partial");
   });
@@ -163,8 +174,9 @@ describe("scoreStates", () => {
   });
 
   test("a call cut by the timeout or the step cap is estimated; a call never started is not", async () => {
-    const hang = asFetch((_u, init) => new Promise((_res, rej) => init.signal!.addEventListener("abort", () => rej(new Error("aborted")))));
-    const step = await scoreStates(["abcdefgh", "never", "never"], { key: KEY, fetch: hang, concurrency: 1, callTimeoutMs: 1000, stepCapMs: 30 });
+    const m = manual();
+    const hang = asFetch((_u, init) => (m.ctl[0]!.abort(), waiting(init)));
+    const step = await scoreStates(["abcdefgh", "never", "never"], { key: KEY, fetch: hang, concurrency: 1, timeoutSignal: m.timeoutSignal });
     expect(step.calls).toBe(1);
     expect(step.inputTokens).toBe(2);
     expect(step.costEstimated).toBe(true);
@@ -201,6 +213,36 @@ describe("scoreStates", () => {
     expect(step.unscored).toBe(2);
     expect(step.errors).toHaveLength(1);
     expect(stepStatus(step)).toBe("failed");
+  });
+
+  test("an address with a user name or password makes no call and the status is failed", async () => {
+    for (const url of ["https://user:pw@api.example.com/x", "https://user@api.example.com/x", "http://u:p@localhost:8787/x"]) {
+      let calls = 0;
+      const step = await scoreStates(["a"], { key: KEY, url, fetch: asFetch(async () => (calls++, ok(1, 1, 1))) });
+      expect(calls).toBe(0);
+      expect(step.refused).toBe(true);
+      expect(stepStatus(step)).toBe("failed");
+      expect(JSON.stringify(step)).not.toContain("pw");
+    }
+  });
+
+  test("a finding whose code git could not read is not sent, adds no tokens and stays unscored", async () => {
+    const sent: string[] = [];
+    const step = await scoreStates(["abcdefgh", undefined, "x"], {
+      key: KEY,
+      fetch: asFetch(async (_u, init) => (sent.push(JSON.parse(init.body as string).state), ok(1, 1, 10))),
+    });
+    expect(sent).toEqual(["abcdefgh", "x"]);
+    expect(step.calls).toBe(2);
+    expect(step.inputTokens).toBe(20);
+    expect(step.costEstimated).toBe(false);
+    expect(step.scores.map((x) => x !== undefined)).toEqual([true, false, true]);
+    expect(step.unscored).toBe(1);
+    expect(stepStatus(step)).toBe("partial");
+    const none = await scoreStates([undefined], { key: KEY, fetch: asFetch(async () => ok(1, 1, 1)) });
+    expect(none.calls).toBe(0);
+    expect(none.inputTokens).toBe(0);
+    expect(stepStatus(none)).toBe("failed");
   });
 
   test("no eligible findings: no call and status none", async () => {
@@ -273,24 +315,22 @@ describe("scoreStates", () => {
   });
 
   test("AC17: a call past the per-call timeout leaves its finding unscored and the step is partial", async () => {
+    const m = manual();
     const f = asFetch((_u, init) =>
-      JSON.parse(init.body as string).state === "slow"
-        ? new Promise((_res, rej) => init.signal!.addEventListener("abort", () => rej(new Error("timed out"))))
-        : Promise.resolve(ok(2, 2, 7)),
+      JSON.parse(init.body as string).state === "slow" ? (m.ctl.at(-1)!.abort(), waiting(init)) : Promise.resolve(ok(2, 2, 7)),
     );
-    const step = await scoreStates(["fast", "slow", "fast"], { key: KEY, fetch: f, callTimeoutMs: 25, stepCapMs: 5000 });
+    const step = await scoreStates(["fast", "slow", "fast"], { key: KEY, fetch: f, concurrency: 1, timeoutSignal: m.timeoutSignal });
     expect(step.scores.map((x) => x !== undefined)).toEqual([true, false, true]);
     expect(step.unscored).toBe(1);
     expect(stepStatus(step)).toBe("partial");
   });
 
   test("AC17: the step cap returns with the waiting calls counted as unscored, and does not throw", async () => {
+    const m = manual();
     const f = asFetch((_u, init) =>
-      JSON.parse(init.body as string).state === "ok"
-        ? Promise.resolve(ok(1, 1, 3))
-        : new Promise((_res, rej) => init.signal!.addEventListener("abort", () => rej(new Error("aborted")))),
+      JSON.parse(init.body as string).state === "ok" ? Promise.resolve(ok(1, 1, 3)) : (m.ctl[0]!.abort(), waiting(init)),
     );
-    const step = await scoreStates(["ok", "w1", "w2", "w3"], { key: KEY, fetch: f, concurrency: 4, callTimeoutMs: 5000, stepCapMs: 30 });
+    const step = await scoreStates(["ok", "w1", "w2", "w3"], { key: KEY, fetch: f, concurrency: 1, timeoutSignal: m.timeoutSignal });
     expect(step.scores.map((x) => x !== undefined)).toEqual([true, false, false, false]);
     expect(step.unscored).toBe(3);
     expect(stepStatus(step)).toBe("partial");

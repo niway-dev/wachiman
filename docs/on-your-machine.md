@@ -74,9 +74,10 @@ your system temp folder and removes them afterwards (`src/engine.ts`, `src/local
 
 ## Who it talks to
 
-Wachiman's own code makes three kinds of network request: `curl` calls to the spend ledger
+Wachiman's own code makes four kinds of network request: `curl` calls to the spend ledger
 (`src/ledger.ts`), `fetch` calls to the ledger for `ledger pull` (`src/ledger-read/pull.ts`), and, only
-after you opted in, one `fetch` of the usage summary (`src/telemetry/send.ts`, see Telemetry).
+after you opted in, one `fetch` of the usage summary (`src/telemetry/send.ts`, see Telemetry) and `fetch`
+calls to the optional ranker (`src/ranker/jev.ts`, see the TypeSafe row).
 Everything else goes through a program it starts: `claude`, `codex`, `gh`, `git`, `npm` or `bash`
 running `curl`. This is every one found in the version above; the test below keeps the
 files and hosts honest, not each call, and it does not read workflow YAML (`gh api` and `git push`
@@ -86,7 +87,7 @@ call: it fails when a source file with a network call site is not cited in the t
 or when a URL host in the source is not named in this section. The test scans `src`, `bin`,
 `scripts` and `templates`; the rows for `.github/workflows` are kept by hand.
 
-`wachiman local` and `wachiman ask` on your laptop use only the first two rows below, plus the usage-summary row if you opted in. They never call the GitHub API, `gh` or the ledger. `wachiman setup` (not `local` or `ask`) can download ripgrep from github.com, see the ripgrep row below.
+`wachiman local` and `wachiman ask` on your laptop use only the first two rows below, plus the usage-summary row and the TypeSafe row if you opted in to either. They never call the GitHub API, `gh` or the ledger. `wachiman setup` (not `local` or `ask`) can download ripgrep from github.com, see the ripgrep row below.
 
 | Destination | When | What is sent | Where in the code |
 | --- | --- | --- | --- |

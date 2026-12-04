@@ -111,6 +111,21 @@ describe("parseJsonl", () => {
   ])("rejects %s of %p, naming the line", (field, value) => {
     expect(() => parseJsonl(`${line({})}\n${line({ [field]: value })}`)).toThrow(`line 2: bad ${field}`);
   });
+  test.each([
+    ["run", ""],
+    ["run", 3],
+    ["pr", null],
+    ["hc", "yes"],
+    ["preExisting", "true"],
+    ["topic", 5],
+    ["topic", "Security"],
+  ])("rejects %s of %p, naming the line", (field, value) => {
+    expect(() => parseJsonl(`${line({})}\n${line({ [field]: value })}`)).toThrow(new RegExp(`line 2: bad ${field}`));
+  });
+  test("accepts optional fields when well formed", () => {
+    expect(parseJsonl(line({ preExisting: true, topic: "security" }))).toHaveLength(1);
+    expect(parseJsonl(line({ preExisting: null, topic: null }))).toHaveLength(1);
+  });
   test("rejects a confidence that is not high, medium, low or null, and accepts null", () => {
     expect(() => parseJsonl(line({ confidence: "certain" }))).toThrow("line 1: bad confidence");
     expect(parseJsonl(line({ confidence: null }))).toHaveLength(1);
