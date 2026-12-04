@@ -454,7 +454,9 @@ function minorSection(view: ReviewView, fit: Fit): string | null {
 function considerSlot(view: ReviewView, fit: Fit): string | null {
   const all = view.findings.consider;
   const minor = minorSection(view, fit);
-  if (all.length === 0) return minor ? `### To consider (0)\n\n${minor}` : null;
+  // The heading counts every Consider finding, as the glance line does; the collapse below counts the main rows only.
+  const total = all.length + (view.minor?.length ?? 0);
+  if (all.length === 0) return minor ? `### To consider (${total})\n\n${minor}` : null;
   const kept = shownRows(view, fit).consider;
   const rest = all.length - kept.length;
   let inner: string;
@@ -466,8 +468,7 @@ function considerSlot(view: ReviewView, fit: Fit): string | null {
         : `${rest} more to consider, on their lines (see Files changed).`;
     inner = kept.length > 0 ? `${findingTable(view, kept, "")}\n\n${note}` : note;
   }
-  const main =
-    all.length > CONSIDER_OPEN_ROWS ? collapsed(`To consider (${all.length})`, inner) : visible("To consider", all.length, inner);
+  const main = all.length > CONSIDER_OPEN_ROWS ? collapsed(`To consider (${total})`, inner) : visible("To consider", total, inner);
   return minor ? `${main}\n\n${minor}` : main;
 }
 

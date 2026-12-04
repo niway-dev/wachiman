@@ -40,7 +40,7 @@ describe("the Probably minor sub-section of To consider", () => {
   test("it follows the main rows as a collapsed section, numbered after them in the 422 body", () => {
     const view = refusedView(makeView({ findings: { consider: consider(2) }, minor: minorRows(2) }));
     const text = body(view);
-    expect(text).toContain("### To consider (2)");
+    expect(text).toContain("### To consider (4)");
     expect(text).toMatch(/<details><summary>Probably minor \(2\)<\/summary>/);
     const section = text.slice(text.indexOf("Probably minor (2)"));
     expect(section).toContain("**3. ");
@@ -83,16 +83,17 @@ describe("the Probably minor sub-section of To consider", () => {
     expect(section).not.toContain("Should");
   });
 
-  test("the eight-row collapse counts only the main rows", () => {
+  test("the eight-row collapse counts only the main rows, and the heading counts minor rows too", () => {
     const eight = body(makeView({ findings: { consider: consider(8) }, minor: minorRows(5) }));
-    expect(eight).toContain("### To consider (8)");
+    expect(eight).toContain("### To consider (13)");
     const nine = body(makeView({ findings: { consider: consider(9) }, minor: minorRows(1) }));
-    expect(nine).toContain("<summary>To consider (9)</summary>");
+    expect(nine).toContain("<summary>To consider (10)</summary>");
   });
 
-  test("only minor rows: the section stands under a To consider heading of zero main rows", () => {
+  test("only minor rows: the section stands under a To consider heading that counts them, as the glance line does", () => {
     const text = body(makeView({ findings: { consider: [] }, minor: minorRows(2) }));
-    expect(text).toContain("To consider (0)");
+    expect(text).toContain("### To consider (2)");
+    expect(text).not.toContain("To consider (0)");
     expect(text).toContain("Probably minor (2)");
   });
 
