@@ -7,9 +7,18 @@
 import type { Finding } from "../engine";
 import type { FindingRanker, Origin, RunRanker } from "../formats";
 import { isRankerEligible } from "./eligible";
-import { DEFAULT_JEV_URL, isAllowedRankerUrl, scoreStates, STEP_CAP_MS, stepStatus, type JevDeps, type ScoreStep } from "./jev";
+import {
+  DEFAULT_JEV_URL,
+  isAllowedRankerUrl,
+  scoreStates,
+  STEP_CAP_MS,
+  stepStatus,
+  type JevScores,
+  type JevDeps,
+  type ScoreStep,
+} from "./jev";
 import { PROMPT_VERSION, RANKER_MODEL } from "./prompt";
-import { MINOR_THRESHOLD, RULE_NAME } from "./rule";
+import { RULE_NAME, sectionOfScore } from "./rule";
 import { buildState, type ReadFileAtCommit } from "./state";
 
 export interface RankerStepDeps {
@@ -21,6 +30,8 @@ export interface RankerStepDeps {
   /** Reads the cited file at the reviewed commit (or the index, or the disk): see `readerForChange`. */
   read: ReadFileAtCommit;
   log: (line: string) => void;
+  /** The clock, for tests of the step cap. Default: `Date.now`. */
+  now?: () => number;
   /** Passed through to the client, for tests that drive its timeouts. */
   client?: Pick<JevDeps, "callTimeoutMs" | "stepCapMs" | "concurrency" | "timeoutSignal" | "loadPrompt">;
 }
@@ -50,19 +61,33 @@ export async function runRankerStep<F extends Candidate & { ranker?: FindingRank
 ): Promise<RankerStepResult<F>> {
   const at = findings.flatMap((f, i) => (isRankerEligible(f) ? [i] : []));
   try {
-    // Nothing is read through git for a step that will make no call, and reads stop at the step cap.
+    // Nothing is read through git for a step that will make no call. The step cap is one deadline for the
+    // reads and the calls: a finding not read in time is not sent, and the calls get what is left.
+    const now = deps.now ?? Date.now;
+    const started = now();
+    const cap = deps.client?.stepCapMs ?? STEP_CAP_MS;
     const willCall = Boolean(deps.key) && isAllowedRankerUrl(deps.url ?? DEFAULT_JEV_URL);
-    const readUntil = Date.now() + (deps.client?.stepCapMs ?? STEP_CAP_MS);
-    let late = 0;
-    const states = at.map((i) => {
-      if (!willCall) return undefined;
-      if (Date.now() >= readUntil) return void late++;
-      return buildState(findings[i]!, deps.read);
+    const sent: number[] = [];
+    const states: (string | undefined)[] = [];
+    at.forEach((i, k) => {
+      if (willCall && now() - started >= cap) return;
+      sent.push(k);
+      states.push(willCall ? buildState(findings[i]!, deps.read) : undefined);
     });
-    if (late > 0) deps.log(`Ranker: reading the cited files passed the step cap; ${late} finding${late === 1 ? "" : "s"} not sent`);
-    const step = await scoreStates(states, { fetch: deps.fetch, key: deps.key ?? "", url: deps.url, ...deps.client });
+    const late = at.length - sent.length;
+    if (late > 0) deps.log(`Ranker: step cap reached while reading the cited files; ${late} finding${late === 1 ? "" : "s"} not sent`);
+    const step = await scoreStates(states, {
+      fetch: deps.fetch,
+      key: deps.key ?? "",
+      url: deps.url,
+      ...deps.client,
+      stepCapMs: Math.max(0, cap - (now() - started)),
+    });
     for (const line of step.errors) deps.log(`Ranker: ${line}`);
-    return { findings: apply(findings, at, step), run: runOf(step) };
+    const scores = at.map((): JevScores | undefined => undefined);
+    sent.forEach((k, j) => void (scores[k] = step.scores[j]));
+    const whole = { ...step, scores, unscored: step.unscored + late };
+    return { findings: apply(findings, at, whole), run: runOf(whole) };
   } catch (error) {
     // The key is only ever in a header; the log gets the text without it, and the record gets no text.
     const text = error instanceof Error ? error.message : String(error);
@@ -86,7 +111,7 @@ function apply<F extends { ranker?: FindingRanker }>(findings: F[], at: number[]
         rule: RULE_NAME,
         behaves: s.behaves,
         importance: s.importance,
-        section: s.behaves + s.importance < MINOR_THRESHOLD ? "minor" : "main",
+        section: sectionOfScore(s.behaves + s.importance),
       },
     };
   });

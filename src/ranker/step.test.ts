@@ -131,6 +131,47 @@ describe("runRankerStep", () => {
     expect(calls).toBe(0);
     expect(out.run).toMatchObject({ status: "failed", calls: 0, unscored: 2 });
     expect(lines.join("\n")).toContain("step cap");
+    expect(lines.join("\n")).not.toContain("git failed");
+  });
+
+  test("the step cap is one deadline: the calls get what the reads left, and findings past it are skipped", async () => {
+    let t = 0;
+    const asked: number[] = [];
+    const out = await runRankerStep(
+      [finding(), finding({ title: "U" }), finding({ title: "V" })],
+      deps({
+        now: () => t,
+        read: () => ((t += 60), "x\n"),
+        client: {
+          stepCapMs: 100,
+          timeoutSignal: (ms: number) => (asked.push(ms), new AbortController().signal),
+        },
+      }),
+    );
+    // Two reads fit (at 0 and 60); the third would start at 120. The calls get 100 - 120, floored at 0.
+    expect(asked[0]).toBe(0);
+    expect(out.run).toMatchObject({ status: "partial", unscored: 1 });
+    let reads = 0;
+    t = 0;
+    await runRankerStep(
+      [finding(), finding({ title: "U" }), finding({ title: "V" })],
+      deps({ now: () => t, read: () => (reads++, (t += 60), "x\n"), client: { stepCapMs: 100 } }),
+    );
+    expect(reads).toBe(2);
+  });
+
+  test("calls get the cap that the reads left", async () => {
+    let t = 0;
+    const asked: number[] = [];
+    await runRankerStep(
+      [finding(), finding({ title: "U" })],
+      deps({
+        now: () => t,
+        read: () => ((t += 60), "x\n"),
+        client: { stepCapMs: 150, timeoutSignal: (ms: number) => (asked.push(ms), new AbortController().signal) },
+      }),
+    );
+    expect(asked[0]).toBe(30);
   });
 
   test("no eligible finding: status none and no call", async () => {

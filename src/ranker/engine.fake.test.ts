@@ -222,7 +222,11 @@ describe("reviewChange with the ranker", () => {
           }
           await answered.promise;
           signals[0]!.abort();
-          throw new Error("aborted");
+          // Settles only if the step cap's signal reached this call: otherwise the test times out.
+          return new Promise<Response>((_res, rej) => {
+            if (init.signal!.aborted) rej(new Error("aborted"));
+            else init.signal!.addEventListener("abort", () => rej(new Error("aborted")));
+          });
         }),
       },
     });
