@@ -541,8 +541,7 @@ export function localOwnPrompt(p: {
   quiet?: boolean;
 }): OwnPrompt | undefined {
   if (p.quiet) return undefined;
-  if (p.flag !== undefined)
-    return loadOwnPrompt(p.flag, { kind: "working-tree" }, workingTreeReader(p.repoDir, p.flag.file));
+  if (p.flag !== undefined) return loadOwnPrompt(p.flag, { kind: "working-tree" }, workingTreeReader(p.repoDir, p.flag.file));
   const setting = p.policy.ownPrompt;
   if (!setting) return undefined;
   return loadOwnPrompt(setting, { kind: "commit", sha: p.sha }, () => p.read(setting.file));

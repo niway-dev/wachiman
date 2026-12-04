@@ -1005,7 +1005,11 @@ describe("the own prompt in buildLocalInput (AC10)", () => {
 
   test("the flag's role reaches the input", () => {
     const { dir } = repoWith({ "task.md": "A task.\n" });
-    expect(build(dir, "task.md", "instead").ownPrompt).toMatchObject({ file: "task.md", runs: "instead", readFrom: { kind: "working-tree" } });
+    expect(build(dir, "task.md", "instead").ownPrompt).toMatchObject({
+      file: "task.md",
+      runs: "instead",
+      readFrom: { kind: "working-tree" },
+    });
   });
 
   test("the setting is read at the merge base, and the branch's copy of the file is never used", () => {

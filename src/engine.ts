@@ -3831,7 +3831,8 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
     },
     input.pathRules,
   );
-  const launchCallsOf = (id: number) => 1 + k9UnitsForBatch(batches[id].files, k9Units).length + (input.ownPrompt?.runs === "beside" ? 1 : 0);
+  const launchCallsOf = (id: number) =>
+    1 + k9UnitsForBatch(batches[id].files, k9Units).length + (input.ownPrompt?.runs === "beside" ? 1 : 0);
   // The files this run reviews whole because the previous review did not reach them.
   const keptNames = new Set(kept.map((f) => f.filename));
   const carriedHere = (input.since?.carried ?? []).filter((f) => keptNames.has(f));
@@ -6327,7 +6328,10 @@ async function reviewBatch(
         deps.warn,
         ctx.commentsPointToDocs === true,
       );
-    const checked = read && { ...read, findings: stampSource(read.findings, callSource(deps, limits, ctx.ownPrompt?.runs === "instead" ? "prompt" : "patrol", result.model)) };
+    const checked = read && {
+      ...read,
+      findings: stampSource(read.findings, callSource(deps, limits, ctx.ownPrompt?.runs === "instead" ? "prompt" : "patrol", result.model)),
+    };
     // Why: docs/specs/2026-12-02-review-modes-design.md, "Failures".
     const extra = [...k9.findings, ...own.settled.findings];
     const output = checked && extra.length > 0 ? { ...checked, findings: [...checked.findings, ...extra] } : checked;

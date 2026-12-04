@@ -1286,8 +1286,9 @@ describe("review modes", () => {
     const isInstead = (r: ProviderRequest) => r.prompt.includes(MARK);
     /** The review call answers; a K9 unit answers with nothing. */
     const insteadProvider = (review: (r: ProviderRequest) => Partial<ProviderResult> = reviewAnswer, calls = 12) =>
-      new FakeProvider(Array.from({ length: calls }, () => (r: ProviderRequest) => (isK9(r) ? { costUsd: 0.1, structuredOutput: out({}) } : review(r))));
-    const flagsOn = { commentsPointToDocs: true, siblingConventions: true, rewrittenAssertions: true } as const;
+      new FakeProvider(
+        Array.from({ length: calls }, () => (r: ProviderRequest) => (isK9(r) ? { costUsd: 0.1, structuredOutput: out({}) } : review(r))),
+      );
     /** What Wachiman's own patrol task says, as an off-state prompt holds it. */
     const PATROL_TASK = [
       "Review every file of this part, including tests",
