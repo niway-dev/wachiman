@@ -203,7 +203,7 @@ const localPage: Page = {
     ["--history", "Save the run under ~/.wachiman/history and label each finding new or open. Default: off (or WACHIMAN_HISTORY=1)"],
     [
       "--prompt <file>",
-      "Run the repository's own review prompt as one more model call per batch, read from the working tree. Wins over `prompt` in .wachiman.yml. A file that is missing, empty, not UTF-8 text or over 64 KB exits 2 before any call. Default: off (or `prompt` in .wachiman.yml)",
+      "Run the repository's own review prompt as one more model call per batch; the flag reads the file from the working tree. Wins over `prompt` in .wachiman.yml. A file that is missing, empty, not UTF-8 text or over 64 KB exits 2 before any call. Default: off (or `prompt` in .wachiman.yml)",
     ],
     [
       "--prompt-runs beside",
