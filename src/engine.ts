@@ -6344,7 +6344,7 @@ async function reviewBatch(
   }
 }
 
-function ownFileFindings(deps: CoreDeps, raw: ReviewOutput, headDir: string, files: Set<string>, source: ReturnType<typeof callSource>) {
+function batchFileFindings(deps: CoreDeps, raw: ReviewOutput, headDir: string, files: Set<string>, source: ReturnType<typeof callSource>) {
   const checked = checkOutput(relativisePaths(raw, headDir), deps.lineCounter ?? repoLineCounter(headDir), deps.warn);
   return stampSource(
     checked.findings.filter((f) => files.has(f.path)),
@@ -6372,7 +6372,7 @@ function settleK9Calls(
     turns: 0,
     usage: NO_USAGE as TokenUsage,
   };
-  const own = new Set(files.map((f) => f.filename));
+  const batchFiles = new Set(files.map((f) => f.filename));
   for (const { unit, r } of calls) {
     total.dropped.delete(unit.id);
     if (!r.ok) {
@@ -6391,7 +6391,7 @@ function settleK9Calls(
       deps.warn(`K9 unit ${unit.id} returned no usable output (${r.value.terminalReason}) and is dropped.`);
       continue;
     }
-    const found = ownFileFindings(deps, raw, headDir, own, callSource(deps, limits, `k9:${unit.id}`, r.value.model));
+    const found = batchFileFindings(deps, raw, headDir, batchFiles, callSource(deps, limits, `k9:${unit.id}`, r.value.model));
     deps.log(`K9 unit ${unit.id}: ${found.length} finding(s), ${r.value.turns} turns, $${r.value.costUsd.toFixed(2)}`);
     total.findings.push(...found);
   }
@@ -6424,7 +6424,7 @@ function settleOwnCall(
   }
   let found: Finding[];
   try {
-    found = ownFileFindings(deps, raw, headDir, new Set(files.map((f) => f.filename)), callSource(deps, limits, "prompt", r.model));
+    found = batchFileFindings(deps, raw, headDir, new Set(files.map((f) => f.filename)), callSource(deps, limits, "prompt", r.model));
   } catch (error) {
     deps.warn(
       `The own prompt's call returned output that does not fit the findings schema and is dropped: ${error instanceof Error ? error.message : String(error)}`,
