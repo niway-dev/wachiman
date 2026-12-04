@@ -7,7 +7,6 @@ import { applyRepoSettings, fileSettingsNote, parseRepoSettings, wantsRepoSettin
 import { commit, emptyRepo, git, removeTempRepos } from "../../test/support/temp-repo";
 
 const BASE = "b".repeat(40);
-const HEAD = "a".repeat(40);
 
 /** A `gh` that serves the base's `.wachiman.yml` at the base ref and the head's at the head ref and at no ref (a checkout is the head), and records which refs were read. */
 function fakeGh(files: { base?: string; head?: string }) {
