@@ -803,6 +803,7 @@ export async function runLocal(
         warn: io.stderr,
         engineVersion: io.engineVersion,
         ...(recorder ? { usage: recorder } : {}),
+        ...(config.ranker === "jev" ? { ranker: { key: env.TYPESAFE_API_KEY || undefined, url: config.rankerUrl, repoDir } } : {}),
       },
     );
     usage.end(state.interrupted ? { state: "failed", stop: "interrupted" } : runEndOf(result, input, exitCodeOf(result)));

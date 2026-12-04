@@ -581,6 +581,7 @@ export async function main(argv: string[], env: Record<string, string | undefine
       ...(verifier ? { verifier } : {}),
       config,
       repoDir,
+      ...(config.ranker === "jev" ? { ranker: { key: env.TYPESAFE_API_KEY || undefined, url: config.rankerUrl, repoDir } } : {}),
       engineVersion: readVersion(),
       log: (line) => console.log(line),
       warn: (line) => console.error(line),

@@ -27,6 +27,9 @@
  * best-effort, not a sandbox: it relies on the consumer repository's trust assumption (only trusted people push).
  * The command-line entry point is `src/cli.ts`.
  */
+import { defaultRunner } from "./pr-template/gh";
+import { readerForChange } from "./ranker/read";
+import { runRankerStep, type CoreRankerDeps } from "./ranker/step";
 import { buildK9Prompt, k9UnitsFor, modeNote, parseMode, REVIEW_MODES, type K9Unit, type ReviewMode } from "./lenses";
 import {
   ESTIMATE_NOTE,
@@ -2184,6 +2187,11 @@ export interface CoreDeps {
   engineVersion?: string;
   /** Set only by `local`, `loop` and `ask`; GitHub Actions never sets it (ADR 0066 decision 6). */
   usage?: CallRecorder;
+  /**
+   * What the ranker step needs when `options.ranker` is on: the key (`TYPESAFE_API_KEY`), the endpoint
+   * (`WACHIMAN_RANKER_URL`) and where the cited files are read from. Read only when the ranker is on; swapped in tests.
+   */
+  ranker?: CoreRankerDeps;
 }
 
 /** `CoreDeps` plus GitHub and the settings: what `review`, `comment`, `threads` and `answer` need. */
@@ -3689,6 +3697,8 @@ export interface ReviewOptions {
    * reviews only what changed since the last review. Absent: the paths of `input.files`.
    */
   changedPaths?: string[];
+  /** The optional finding ranker (ADR 0071, 0072): absent means off. Set from `config.ranker` by `reviewOptionsOf`. */
+  ranker?: "jev";
 }
 
 /** Today's settings as the core's options. */
@@ -3707,6 +3717,7 @@ export function reviewOptionsOf(config: EngineConfig, totalBudgetUsd: number, pr
     trigger: config.trigger,
     profile,
     ...(config.verify ? { verify: { model: config.verifierModel, budgetUsd: config.verifyBudgetUsd } } : {}),
+    ...(config.ranker === "jev" ? { ranker: "jev" as const } : {}),
   };
 }
 
@@ -4179,6 +4190,21 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
   spent += memoryStep.costUsd;
   usage = addUsage(usage, memoryStep.usage);
   checked = memoryStep.findings;
+  // After the verifier and the muting, so a muted finding is never sent (ADR 0071 decision 1). It never fails the review.
+  let rankerRun: RunRanker | undefined;
+  if (options.ranker === "jev") {
+    const given = deps.ranker ?? {};
+    const ranked = await runRankerStep(checked, {
+      key: given.key,
+      url: given.url,
+      fetch: given.fetch ?? fetch,
+      read: given.read ?? ((path) => readerForChange(change, { run: defaultRunner, repoDir: given.repoDir ?? input.headDir })(path)),
+      log: core.log,
+      ...(given.client ? { client: given.client } : {}),
+    });
+    checked = ranked.findings;
+    rankerRun = ranked.run;
+  }
   for (const path of notRun) merged.files_skipped.push({ path, reason: "not reached: the pull request's budget was spent" });
   // A file the model listed itself, with a reason of its own, is replaced: the run's own cause comes first.
   for (const [paths, reason] of [
@@ -4348,6 +4374,7 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
       stop,
       ...(firstRejection ? { rejection: firstRejection } : {}),
       notices,
+      ...(rankerRun ? { ranker: rankerRun } : {}),
     },
     ...(verification ? { verification: settled?.verification ?? verification } : {}),
     ...(fidelity ? { fidelity } : {}),
