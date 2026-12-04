@@ -25,7 +25,11 @@ const consider = (n: number, over: Partial<FindingRow> = {}, name = "Main") =>
     }),
   );
 const minorRows = (n: number, over: Partial<FindingRow> = {}) =>
-  consider(n, { inlineThread: false, outsideDiff: false, body: "First paragraph of the model.\n\nSecond paragraph, left out.", ...over }, "Minor");
+  consider(
+    n,
+    { inlineThread: false, outsideDiff: false, body: "First paragraph of the model.\n\nSecond paragraph, left out.", ...over },
+    "Minor",
+  );
 
 const body = (view = makeView()) => renderReviewBody(view);
 
@@ -40,7 +44,14 @@ describe("the Probably minor sub-section of To consider", () => {
     expect(section).toContain("**4. ");
     expect(text.slice(0, text.indexOf("Probably minor"))).toMatch(/\| 1 \|[^\n]*Main 1/);
     expect(text.slice(0, text.indexOf("Probably minor"))).toMatch(/\| 2 \|[^\n]*Main 2/);
-    const withInfo = body(refusedView(makeView({ findings: { consider: consider(2), info: [row({ severity: "info", priority: "fyi", title: "An info" })] }, minor: minorRows(2) })));
+    const withInfo = body(
+      refusedView(
+        makeView({
+          findings: { consider: consider(2), info: [row({ severity: "info", priority: "fyi", title: "An info" })] },
+          minor: minorRows(2),
+        }),
+      ),
+    );
     expect(withInfo).toMatch(/\| 5 \|[^\n]*An info/);
   });
 
@@ -61,7 +72,9 @@ describe("the Probably minor sub-section of To consider", () => {
   });
 
   test("in the word arm a row shows the tier word and no priority gloss", () => {
-    const text = body(makeView({ arm: "word", findings: { consider: consider(1) }, minor: minorRows(1, { tier: "Nit", priority: "should" }) }));
+    const text = body(
+      makeView({ arm: "word", findings: { consider: consider(1) }, minor: minorRows(1, { tier: "Nit", priority: "should" }) }),
+    );
     const section = text.slice(text.indexOf("Probably minor (1)"));
     expect(section).toContain("**Nit** · Track record: no record yet · seed");
     expect(section).not.toContain("Should");
@@ -147,7 +160,8 @@ describe("size fitting of Probably minor (AC12)", () => {
 });
 
 describe("the ranker off: output is today's (AC3 byte-identity)", () => {
-  const input = (): ViewInput => Object.values(scenarios).find((i) => i.output.findings.some((f) => f.severity === "consider")) as ViewInput;
+  const input = (): ViewInput =>
+    Object.values(scenarios).find((i) => i.output.findings.some((f) => f.severity === "consider")) as ViewInput;
 
   test("buildView adds no minor field and keeps the order the model wrote", () => {
     const view = buildView(input());

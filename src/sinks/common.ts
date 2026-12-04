@@ -75,10 +75,13 @@ export const SECTION_TITLES: Record<Exclude<Section, "main">, { heading: string;
 };
 
 /** The findings of a result by section, each with its index in `result.findings` (the history labels use it). */
-export function sections(
-  result: ReviewResult,
-): Record<Section | "minor", { f: ResultFinding; index: number }[]> {
-  const out: Record<Section | "minor", { f: ResultFinding; index: number }[]> = { main: [], minor: [], inconclusive: [], "pre-existing": [] };
+export function sections(result: ReviewResult): Record<Section | "minor", { f: ResultFinding; index: number }[]> {
+  const out: Record<Section | "minor", { f: ResultFinding; index: number }[]> = {
+    main: [],
+    minor: [],
+    inconclusive: [],
+    "pre-existing": [],
+  };
   const items = result.findings.map((f, index) => ({ f, index, section: sectionOf(f), confidence: f.confidence, ranker: f.ranker }));
   const inConsider = (i: (typeof items)[number]) => i.f.severity === "consider" && i.section === "main";
   for (const item of orderByRanker(items, inConsider)) {

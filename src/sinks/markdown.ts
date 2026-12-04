@@ -76,7 +76,10 @@ export function renderMarkdown(
     grouped.main.forEach(finding);
   }
   if (grouped.minor.length > 0) {
-    parts.push(`## ${MINOR_HEADING} (${grouped.minor.length})`, "Consider findings the ranker judged likely minor; they have no inline thread.");
+    parts.push(
+      `## ${MINOR_HEADING} (${grouped.minor.length})`,
+      "Consider findings the ranker judged likely minor; they have no inline thread.",
+    );
     grouped.minor.forEach(finding);
   }
   for (const section of ["inconclusive", "pre-existing"] as const) {

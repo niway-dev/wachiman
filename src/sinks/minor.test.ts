@@ -35,7 +35,11 @@ const make = (): ReviewResult => {
     body,
     ...(rk ? { ranker: rk } : {}),
   });
-  r.findings = [f("Low one", "Low body.\n\nLow second paragraph.", ranker(1, 1, "minor")), f("Mid one", "Mid body.", ranker(3, 3, "main")), f("Top one", "Top body.", ranker(4, 4, "main"))];
+  r.findings = [
+    f("Low one", "Low body.\n\nLow second paragraph.", ranker(1, 1, "minor")),
+    f("Mid one", "Mid body.", ranker(3, 3, "main")),
+    f("Top one", "Top body.", ranker(4, 4, "main")),
+  ];
   return r;
 };
 

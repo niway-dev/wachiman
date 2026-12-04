@@ -388,7 +388,9 @@ function kindCell(view: ReviewView, row: FindingRow, prefix: RowPrefix): string 
 /** A row's number in the 422 body: its place among the rows of the body, slot by slot, as the tables list them. */
 function numbering(view: ReviewView): Map<FindingRow, number> {
   const f = view.findings;
-  return new Map([...f.toFix, ...f.investigate, ...f.consider, ...(view.minor ?? []), ...f.preExisting, ...f.info].map((r, i) => [r, i + 1] as const));
+  return new Map(
+    [...f.toFix, ...f.investigate, ...f.consider, ...(view.minor ?? []), ...f.preExisting, ...f.info].map((r, i) => [r, i + 1] as const),
+  );
 }
 
 /**
@@ -471,7 +473,8 @@ function considerSlot(view: ReviewView, fit: Fit): string | null {
         : `${rest} more to consider, on their lines (see Files changed).`;
     inner = kept.length > 0 ? `${findingTable(view, kept, "")}\n\n${note}` : note;
   }
-  const main = all.length > CONSIDER_OPEN_ROWS ? collapsed(`To consider (${all.length})`, inner) : visible("To consider", all.length, inner);
+  const main =
+    all.length > CONSIDER_OPEN_ROWS ? collapsed(`To consider (${all.length})`, inner) : visible("To consider", all.length, inner);
   return minor ? `${main}\n\n${minor}` : main;
 }
 
@@ -684,7 +687,9 @@ export function fitMemoryNotices(notices: string, room: number): string {
 }
 
 /** One step of the slot drops: leave a slot out, or shrink it, or cut text inside the details. */
-type Step = { drop: SlotId } | { shrink: "filesAsCounts" | "minorOneLine" | "minorCount" | "considerShrunk" | "lightDetailsDropped" | "bodiesShortened" };
+type Step =
+  | { drop: SlotId }
+  | { shrink: "filesAsCounts" | "minorOneLine" | "minorCount" | "considerShrunk" | "lightDetailsDropped" | "bodiesShortened" };
 
 /**
  * The steps of the size fitting, in the spec's order ("The review body"). Slots 1 to 3, 7, 15 and

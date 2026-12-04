@@ -60,7 +60,10 @@ export function renderTerminal(
   };
   blocks.push(...grouped.main.map(finding));
   if (grouped.minor.length > 0)
-    blocks.push(`${MINOR_HEADING} (${grouped.minor.length}), Consider findings the ranker judged likely minor:`, ...grouped.minor.map(finding));
+    blocks.push(
+      `${MINOR_HEADING} (${grouped.minor.length}), Consider findings the ranker judged likely minor:`,
+      ...grouped.minor.map(finding),
+    );
   if (grouped.inconclusive.length > 0)
     blocks.push("Inconclusive (the verifier could not settle these):", ...grouped.inconclusive.map(finding));
   if (grouped["pre-existing"].length > 0)

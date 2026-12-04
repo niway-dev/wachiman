@@ -6,7 +6,10 @@ import type { Confidence } from "../engine";
 import type { FindingRanker } from "../formats";
 import { rankFindings } from "./rule";
 
-export function orderByRanker<F extends { confidence?: Confidence; ranker?: FindingRanker }>(items: F[], inConsider: (f: F) => boolean): F[] {
+export function orderByRanker<F extends { confidence?: Confidence; ranker?: FindingRanker }>(
+  items: F[],
+  inConsider: (f: F) => boolean,
+): F[] {
   const at = items.flatMap((f, i) => (inConsider(f) ? [i] : []));
   if (!at.some((i) => items[i]!.ranker)) return items;
   const order = rankFindings(
