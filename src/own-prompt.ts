@@ -55,6 +55,9 @@ export function ownPromptNote(record: OwnPromptRecord): string {
     ? `; it did not run on ${plural(record.skipped)} (no room for the extra call, or the batch did not start)`
     : "";
   const unusable = record.unusable ? `; it returned nothing usable on ${plural(record.unusable)}` : "";
+  if (record.skipped === record.batches) {
+    return `${record.file} (${record.from}), did not run on any batch (no room for the extra call, or the batch did not start)`;
+  }
   return `${record.file} (${record.from}), ran beside patrol${skipped}${unusable}`;
 }
 

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { UsageError } from "./config";
-import { loadOwnPrompt, OWN_PROMPT_MAX_BYTES } from "./own-prompt";
+import { loadOwnPrompt, OWN_PROMPT_MAX_BYTES, ownPromptNote } from "./own-prompt";
 
 const setting = { file: "docs/review-task.md", runs: "beside" as const };
 const source = { kind: "commit" as const, sha: "abcdef1234567890" };
@@ -44,5 +44,19 @@ describe("loadOwnPrompt (AC10)", () => {
       throw new Error("EISDIR");
     };
     expect(() => loadOwnPrompt(setting, source, failing)).toThrow("docs/review-task.md could not be read: EISDIR");
+  });
+});
+
+describe("ownPromptNote (AC17)", () => {
+  const record = { file: "t.md", runs: "beside" as const, from: "working tree", batches: 2 };
+
+  test("a prompt that ran on some batches says it ran beside patrol and where it did not run", () => {
+    expect(ownPromptNote({ ...record, skipped: 1 })).toContain("ran beside patrol; it did not run on 1 of 2 batches");
+  });
+
+  test("a prompt that ran on no batch does not say it ran beside patrol", () => {
+    const note = ownPromptNote({ ...record, skipped: 2 });
+    expect(note).not.toContain("ran beside");
+    expect(note).toBe("t.md (working tree), did not run on any batch (no room for the extra call, or the batch did not start)");
   });
 });
