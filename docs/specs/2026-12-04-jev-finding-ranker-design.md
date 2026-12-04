@@ -179,15 +179,17 @@ The finding's severity, `path:line`, title and body, then 61 lines of the cited 
 The GitHub comment adds a sub-section at the end of slot 6:
 
 ```
-To consider (4)
+To consider (9)
   1. … 4. (ordered by the rule)
   ▸ Probably minor (5)      ← <details>, rows 5 to 9, no inline thread
 ```
 
 Rows are numbered after ordering: the main rows of To consider first, then "Probably minor" in the same
 sequence, so numbers stay consecutive and the 422 "Details" section matches them. A finding's number
-can therefore differ between a run with the ranker and one without. The "collapsed above eight rows"
-rule for To consider counts only the main rows. A "Probably minor" row shows its number, location,
+can therefore differ between a run with the ranker and one without. The To consider heading counts every
+Consider finding, minor ones included, as the glance line does: a heading that counted only the main
+rows read "To consider (0)" above "Probably minor (3)" on the first real ranked review. The "collapsed
+above eight rows" rule for To consider counts only the main rows. A "Probably minor" row shows its number, location,
 title, the one-line priority and Track record that the priority spec gives every threadless row (the
 ranker changes no word, so a Should can appear here), and the first paragraph of the model's body: the finding has no
 inline thread, so the row is the only place in the comment where a reader can judge it. The rest of
