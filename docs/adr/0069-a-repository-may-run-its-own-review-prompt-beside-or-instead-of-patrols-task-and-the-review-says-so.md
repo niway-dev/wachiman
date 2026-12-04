@@ -62,9 +62,11 @@ prompt as a separate call.
    `patrol` and `detective`; an own prompt is a separate setting that works with either.
 7. **Local first, and GitHub Actions only on evidence.** The beside and instead roles are built in
    `wachiman local` first, because the measurement that says whether the beside role is worth
-   having (experiment 1 of the research note) cannot run without them. They reach GitHub Actions
-   only if that measurement shows the beside call finds more than the same text in the focus file
-   and more than patrol repeated at equal spend.
+   having (experiment 1 of the research note) cannot run without them. The beside role
+   reaches GitHub Actions only if that measurement shows the beside call finds more than the same
+   text in the focus file and more than patrol repeated at equal spend. The instead role stays
+   local until a measurement of its own shows what a repository loses and gains by replacing
+   patrol's task; this ADR does not bring it to GitHub Actions.
 
 ## Alternatives rejected
 
