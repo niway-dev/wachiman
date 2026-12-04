@@ -255,12 +255,68 @@ describe("wachiman local --prompt (the repository's own review prompt, beside pa
     30_000,
   );
 
+  test("the size warning printed before the run counts the extra call in its terms (AC8)", () => {
+    const repo = branchRepo();
+    writeFileSync(join(repo.dir, "task.md"), "Check the tests.\n");
+    const without = local("ok", [], { WACHIMAN_BUDGET_USD: "0.01" }, repo);
+    const withPrompt = local("ok", ["--prompt", "task.md"], { WACHIMAN_BUDGET_USD: "0.01" }, repo);
+    expect(without.stderr).toContain("warning: reviewing all of this would cost about");
+    expect(without.stderr).not.toContain("own-prompt call");
+    expect(withPrompt.stderr).toContain("1 batches × $");
+    expect(withPrompt.stderr).toContain("+ 1 own-prompt call × $");
+  }, 30_000);
+
   test("--prompt-runs instead is a usage error that names the allowed value, before any call", () => {
     const r = local("ok", ["--prompt", "task.md", "--prompt-runs", "instead"]);
     expect(r.code).toBe(2);
     expect(r.stderr).toContain("--prompt-runs must be beside");
     expect(r.calls()).toEqual([]);
   }, 30_000);
+
+  describe("the setting in .wachiman.yml, read at the commit the branch forked from", () => {
+    const SETTING = "prompt:\n  file: docs/review-task.md\n";
+    const repoWith = (files: Record<string, string>) => {
+      const dir = emptyRepo();
+      commit(dir, { "src/a.ts": "export const a = 1;\n", ".wachiman.yml": SETTING, ...files }, "base");
+      git(dir, "switch", "-q", "-c", "feat/x");
+      commit(dir, { "src/a.ts": "export const a = 2;\n" }, "change a");
+      return { dir } as BranchRepo;
+    };
+
+    test("a file that is there runs beside patrol, and the summary names the commit", () => {
+      const repo = repoWith({ "docs/review-task.md": "Check the tests.\n" });
+      const r = local("ok", [], {}, repo);
+      expect(r.code).toBe(0);
+      expect(r.calls()).toHaveLength(2);
+      expect(r.stdout).toMatch(/Own prompt: docs\/review-task\.md \(commit [0-9a-f]{7}\), ran beside patrol/);
+    }, 30_000);
+
+    test("a file missing at that commit stops the run before any model call (AC10)", () => {
+      const r = local("ok", [], {}, repoWith({}));
+      expect(r.code).toBe(2);
+      expect(r.stderr).toContain("The own prompt file docs/review-task.md was not found at commit");
+      expect(r.calls()).toEqual([]);
+    }, 30_000);
+
+    test("the same stop holds for a working-tree run, which reads the setting at HEAD", () => {
+      const r = local("ok", ["--working-tree", "all"], {}, repoWith({}));
+      expect(r.code).toBe(2);
+      expect(r.stderr).toContain("was not found at commit");
+      expect(r.calls()).toEqual([]);
+    }, 30_000);
+
+    test("runs: instead is not built yet: the file is ignored with a warning that names beside, and the review goes on without the prompt", () => {
+      const repo = repoWith({
+        ".wachiman.yml": "prompt:\n  file: docs/review-task.md\n  runs: instead\n",
+        "docs/review-task.md": "Task.\n",
+      });
+      const r = local("ok", [], {}, repo);
+      expect(r.code).toBe(0);
+      expect(r.stderr).toContain("prompt.runs must be beside");
+      expect(r.calls()).toHaveLength(1);
+      expect(r.stdout).not.toContain("Own prompt");
+    }, 30_000);
+  });
 });
 
 describe("parseLocalArgs", () => {

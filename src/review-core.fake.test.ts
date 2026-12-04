@@ -1031,6 +1031,19 @@ describe("review modes", () => {
       expect(detectiveRun.requests).toHaveLength(4);
     });
 
+    test("the prompts of patrol's call and of the K9 units are the same with the feature on and off (AC5)", async () => {
+      // A temp directory path in a prompt is the one thing that differs between two runs.
+      const prompts = (rs: ProviderRequest[], keep: (r: ProviderRequest) => boolean) =>
+        rs.filter(keep).map((r) => r.prompt.replace(/\/\S*wachiman[^\s/]*/g, "<dir>"));
+      const off = byRole({});
+      await reviewChange(branchInput(), detective(), coreDeps(off).deps);
+      const on = byRole({ own: ownAnswer() });
+      await reviewChange(branchInput({ ownPrompt: ownPrompt() }), detective(), coreDeps(on).deps);
+      expect(prompts(on.requests, (r) => !isOwn(r) && !isK9(r))).toEqual(prompts(off.requests, (r) => !isK9(r)));
+      expect(prompts(on.requests, isK9)).toEqual(prompts(off.requests, isK9));
+      expect(prompts(on.requests, isK9)).toHaveLength(3);
+    });
+
     test("one more call per batch holds the file's text as its task inside the engine's framing and schema (AC6)", async () => {
       const provider = byRole({ own: ownAnswer() });
       const result = await reviewChange(branchInput({ ownPrompt: ownPrompt() }), options(), coreDeps(provider).deps);
