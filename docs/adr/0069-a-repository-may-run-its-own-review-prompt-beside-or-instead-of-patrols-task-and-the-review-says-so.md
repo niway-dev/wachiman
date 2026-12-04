@@ -1,7 +1,7 @@
 # ADR 0069: A repository may run its own review prompt beside or instead of patrol's task, and the review says so
 
-- **Status:** proposed on 2026-12-03. Implemented in part: `wachiman local` reads an own prompt and runs it beside patrol (the
-  `beside` role); the `instead` role is not implemented on this branch.
+- **Status:** proposed on 2026-12-03. Implemented: `wachiman local` reads an own prompt and runs it beside patrol or instead of
+  patrol's task (both roles).
   Design: [own review prompt](../specs/2026-12-03-own-review-prompt-design.md). Applies
   [ADR 0064](0064-new-review-behavior-is-opt-in-per-repository-and-off-by-default.md) (opt-in, off
   by default) and
