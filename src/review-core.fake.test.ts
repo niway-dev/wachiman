@@ -1284,26 +1284,22 @@ describe("review modes", () => {
       readFrom: { kind: "commit", sha: "abcdef1234567890" },
     });
     const isInstead = (r: ProviderRequest) => r.prompt.includes(MARK);
-    /** The review call answers; a K9 unit answers with nothing. */
     const insteadProvider = (review: (r: ProviderRequest) => Partial<ProviderResult> = reviewAnswer, calls = 12) =>
       new FakeProvider(
         Array.from({ length: calls }, () => (r: ProviderRequest) => (isK9(r) ? { costUsd: 0.1, structuredOutput: out({}) } : review(r))),
       );
-    /** What Wachiman's own patrol task says, as an off-state prompt holds it. */
     const PATROL_TASK = [
       "Review every file of this part, including tests",
       "## Conventions the siblings share",
       "## Comments in the added lines",
       "When the diff changes logic in a source file and also changes the expected value",
     ];
-    /** A change whose added lines select a data-path question, with every optional task paragraph on. */
     const taskyInput = (over: Partial<ReviewInput> = {}) => {
       const input = branchInput({ commentsPointToDocs: true, siblingConventions: true, rewrittenAssertions: true, ...over });
       input.files = [{ ...input.files[0], patch: "@@ -1,1 +1,3 @@\n one\n+rmSync(dir);\n+three" }, ...input.files.slice(1)];
       return input;
     };
 
-    /** The flow questions and the data-path questions, which come before the severity rules. */
     const contractsSection = (prompt: string) =>
       prompt.slice(prompt.indexOf("## What the change does to the running product"), prompt.indexOf("Every finding has a severity"));
 
@@ -1319,11 +1315,9 @@ describe("review modes", () => {
       const prompt = on.requests[0].prompt;
       expect(prompt).toContain("Look for INSTEAD-TASK-MARKER: every public function needs a unit test.");
       for (const text of PATROL_TASK) expect(prompt).not.toContain(text);
-      // The contracts instruction is not the task: the flow questions and the data-path question stay as the off state renders them.
       expect(prompt).toContain("record the answer as one entry of\n`contracts`");
       expect(prompt).toContain("## Risks this part's added lines show");
       expect(contractsSection(prompt)).toBe(contractsSection(off.requests[0].prompt));
-      // The framing, the rules and the answer the engine reads stay.
       for (const kept of [
         "You are reviewing ",
         "This part holds exactly these files",
