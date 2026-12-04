@@ -1,0 +1,265 @@
+/**
+ * Layer 1c of the Jev ranker (spec 2026-12-04, AC7): do the engine's states, built by `src/ranker/state.ts`
+ * and scored by the engine's client with the frozen `nf1` prompt, agree with the scores the benchmark cached?
+ * And does a finding keep its section across repeat calls? This spends real money on the TypeSafe API.
+ *
+ *   TYPESAFE_API_KEY=... bun scripts/ranker-agreement.ts --inputs <export.json> --cache <cache.json> [--dry-run]
+ *     [--out <result.json>] [--cap-usd 0.5] [--seed 1] [--sample 1500] [--variance-n 50] [--reps 3] [--threshold 5]
+ *
+ * `--inputs` comes from `scripts/ranker-agreement-export.py`: the benchmark's exact-commit held-out findings with
+ * their cached file contents and cached Jev scores. No repository is cloned. Every Jev answer is kept in
+ * `--cache`, so a rerun never pays twice, and the run stops before `--cap-usd` of input tokens. The key is read
+ * from the environment, goes only to the client and is never printed or written.
+ */
+import { createHash } from "node:crypto";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import type { Finding } from "../src/engine";
+import { type JevScores, scoreStates } from "../src/ranker/jev";
+import { JEV_PRICES, RANKER_MODEL } from "../src/ranker/prompt";
+import { averageRanks } from "../src/ranker/rule";
+import { buildState } from "../src/ranker/state";
+
+export interface Exported {
+  run: string;
+  pr: string;
+  id: number;
+  severity: Finding["severity"];
+  path: string;
+  line: number;
+  title: string;
+  body: string;
+  /** The file at the reviewed commit, as the benchmark cached it. */
+  code: string | null;
+  /** The benchmark's cached Jev scores. */
+  behaves: number;
+  importance: number;
+  /** The state text the benchmark sent. */
+  benchState: string;
+}
+
+/** Spearman rank correlation (Pearson over average ranks). Undefined when a side is constant or there are fewer than 2 points. */
+export function spearman(x: number[], y: number[]): number | undefined {
+  if (x.length !== y.length || x.length < 2) return undefined;
+  const rx = averageRanks(x);
+  const ry = averageRanks(y);
+  const mean = (v: number[]) => v.reduce((a, b) => a + b, 0) / v.length;
+  const mx = mean(rx);
+  const my = mean(ry);
+  let sxy = 0;
+  let sxx = 0;
+  let syy = 0;
+  for (let i = 0; i < rx.length; i++) {
+    sxy += (rx[i]! - mx) * (ry[i]! - my);
+    sxx += (rx[i]! - mx) ** 2;
+    syy += (ry[i]! - my) ** 2;
+  }
+  return sxx === 0 || syy === 0 ? undefined : sxy / Math.sqrt(sxx * syy);
+}
+
+/** A seeded random sample of `n` items (mulberry32 + Fisher-Yates); all of them, shuffled, when there are fewer. */
+export function seededSample<T>(items: T[], n: number, seed: number): T[] {
+  let a = seed >>> 0;
+  const rand = () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  const pool = [...items];
+  for (let i = pool.length - 1; i > 0; i--) {
+    const j = Math.floor(rand() * (i + 1));
+    [pool[i], pool[j]] = [pool[j]!, pool[i]!];
+  }
+  return pool.slice(0, n);
+}
+
+export interface RepeatStats {
+  findings: number;
+  changedSection: number;
+  shareChanged: number;
+  /** Mean over findings of the mean absolute difference in `s` between each pair of calls. */
+  meanAbsDiff: number;
+}
+
+/** `calls[c][f]` is call `c`'s scores for finding `f`. A finding is minor when `s < threshold`. */
+export function repeatStats(calls: JevScores[][], threshold: number): RepeatStats {
+  const n = calls[0]?.length ?? 0;
+  let changed = 0;
+  let diffSum = 0;
+  for (let f = 0; f < n; f++) {
+    const s = calls.map((c) => c[f]!.behaves + c[f]!.importance);
+    if (new Set(s.map((v) => v < threshold)).size > 1) changed++;
+    let pairs = 0;
+    let total = 0;
+    for (let i = 0; i < s.length; i++)
+      for (let j = i + 1; j < s.length; j++) {
+        total += Math.abs(s[i]! - s[j]!);
+        pairs++;
+      }
+    diffSum += pairs ? total / pairs : 0;
+  }
+  return { findings: n, changedSection: changed, shareChanged: n ? changed / n : 0, meanAbsDiff: n ? diffSum / n : 0 };
+}
+
+/** The engine's state with the header sentence the benchmark used, to compare the two texts. */
+export const benchmarkHeader = (state: string): string =>
+  state.replace(" at the reviewed commit, lines ", " at the pull request head, lines ");
+
+/** Dollars left under the cap after `inputTokens` were spent. */
+export const spendLeft = (capUsd: number, inputTokens: number): number => capUsd - (inputTokens * JEV_PRICES[RANKER_MODEL]!.input) / 1e6;
+
+interface Cache {
+  inputTokens: number;
+  calls: number;
+  failedCalls: number;
+  scores: Record<string, JevScores>;
+}
+
+const sha1 = (s: string) => createHash("sha1").update(s).digest("hex");
+
+/** One reader per finding: the file text the benchmark cached, for the path the finding cites. */
+const readerFor = (f: Exported) => (path: string) => (path === f.path && f.code !== null ? f.code : undefined);
+const stateOf = (f: Exported) =>
+  buildState({ severity: f.severity, path: f.path, line: f.line, title: f.title, body: f.body }, readerFor(f));
+
+export class CapReached extends Error {}
+
+/** Scores states once each under a label, from the cache or from Jev, in batches, never past the cap. */
+async function scoreWithCache(
+  states: string[],
+  rep: string,
+  cache: Cache,
+  opts: { key: string; capUsd: number; save: () => void; batch: number },
+): Promise<(JevScores | undefined)[]> {
+  const keyOf = (s: string) => `${sha1(s)}#${rep}`;
+  const todo = [...new Set(states.filter((s) => !cache.scores[keyOf(s)]))];
+  const perCall = cache.calls > 0 ? Math.ceil((cache.inputTokens / cache.calls) * 1.3) : 2_400;
+  for (let i = 0; i < todo.length; i += opts.batch) {
+    const batch = todo.slice(i, i + opts.batch);
+    if (spendLeft(opts.capUsd, cache.inputTokens) * 1e6 < batch.length * perCall * JEV_PRICES[RANKER_MODEL]!.input)
+      throw new CapReached("the next batch could pass the cap");
+    const step = await scoreStates(batch, { key: opts.key, fetch, stepCapMs: 600_000 });
+    cache.calls += step.calls;
+    cache.failedCalls += step.errors.length;
+    cache.inputTokens += step.inputTokens;
+    step.scores.forEach((sc, k) => {
+      if (sc) cache.scores[keyOf(batch[k]!)] = sc;
+    });
+    opts.save();
+    if (step.refused || step.noKey) throw new Error("the client made no call (no key, or the URL was refused)");
+    process.stderr.write(
+      `  ${rep}: ${Math.min(i + opts.batch, todo.length)}/${todo.length}, ${step.errors.length} failed, $${((cache.inputTokens * JEV_PRICES[RANKER_MODEL]!.input) / 1e6).toFixed(4)} so far\n`,
+    );
+  }
+  return states.map((s) => cache.scores[keyOf(s)]);
+}
+
+const flag = (argv: string[], n: string) => (argv.includes(n) ? argv[argv.indexOf(n) + 1] : undefined);
+
+async function main(argv: string[]): Promise<number> {
+  const inputs = flag(argv, "--inputs");
+  const cachePath = flag(argv, "--cache");
+  if (!inputs || !cachePath) {
+    console.error(
+      "usage: TYPESAFE_API_KEY=... bun scripts/ranker-agreement.ts --inputs <export.json> --cache <cache.json> [--dry-run] [--out <file>]",
+    );
+    return 2;
+  }
+  const key = process.env.TYPESAFE_API_KEY ?? "";
+  const capUsd = Number(flag(argv, "--cap-usd") ?? "0.5");
+  const seed = Number(flag(argv, "--seed") ?? "1");
+  const threshold = Number(flag(argv, "--threshold") ?? "5");
+  const reps = Number(flag(argv, "--reps") ?? "3");
+  const all = JSON.parse(readFileSync(inputs, "utf8")) as Exported[];
+  const cache: Cache = existsSync(cachePath)
+    ? (JSON.parse(readFileSync(cachePath, "utf8")) as Cache)
+    : { inputTokens: 0, calls: 0, failedCalls: 0, scores: {} };
+  const save = () => writeFileSync(cachePath, JSON.stringify(cache));
+  const o = { key, capUsd, save, batch: 100 };
+
+  if (argv.includes("--dry-run")) {
+    const first = all.slice(0, 5);
+    const step = await scoreStates(first.map(stateOf), { key, fetch });
+    console.log(`dry run: ${step.calls} calls, ${step.unscored} unscored, ${step.inputTokens} input tokens, $${step.usd.toFixed(6)}`);
+    first.forEach((f, i) =>
+      console.log(`  engine ${JSON.stringify(step.scores[i])} benchmark {behaves:${f.behaves},importance:${f.importance}}`),
+    );
+    if (step.errors.length) console.log(`  errors: ${step.errors.join("; ")}`);
+    cache.inputTokens += step.inputTokens;
+    cache.calls += step.calls;
+    cache.failedCalls += step.errors.length;
+    save();
+    return step.unscored === 0 ? 0 : 1;
+  }
+
+  const set = seededSample(all, Number(flag(argv, "--sample") ?? "1500"), seed);
+  const states = set.map(stateOf);
+  const same = states.filter((s, i) => benchmarkHeader(s) === set[i]!.benchState).length;
+  console.log(
+    `findings: ${all.length} exact-commit, ${set.length} used; states identical to the benchmark's after the header wording: ${same}`,
+  );
+
+  let result: Record<string, unknown>;
+  try {
+    const scored = await scoreWithCache(states, "main", cache, o);
+    const pairs = set.flatMap((f, i) => (scored[i] ? [{ f, e: scored[i]! }] : []));
+    const sp = (pick: (x: { f: Exported; e: JevScores }, engine: boolean) => number) =>
+      spearman(
+        pairs.map((x) => pick(x, true)),
+        pairs.map((x) => pick(x, false)),
+      );
+    const rho = {
+      s: sp((x, e) => (e ? x.e.behaves + x.e.importance : x.f.behaves + x.f.importance)),
+      behaves: sp((x, e) => (e ? x.e.behaves : x.f.behaves)),
+      importance: sp((x, e) => (e ? x.e.importance : x.f.importance)),
+    };
+    const identical = pairs.filter((x) => benchmarkHeader(stateOf(x.f)) === x.f.benchState);
+    const rhoIdentical = spearman(
+      identical.map((x) => x.e.behaves + x.e.importance),
+      identical.map((x) => x.f.behaves + x.f.importance),
+    );
+
+    const vset = seededSample(set, Number(flag(argv, "--variance-n") ?? "50"), seed + 1);
+    const vstates = vset.map(stateOf);
+    const calls: JevScores[][] = [];
+    for (let r = 1; r <= reps; r++) calls.push((await scoreWithCache(vstates, `rep${r}`, cache, o)) as JevScores[]);
+    const complete = vset
+      .map((_, i) => calls.every((c) => c[i]))
+      .map((ok, i) => (ok ? i : -1))
+      .filter((i) => i >= 0);
+    const variance = repeatStats(
+      calls.map((c) => complete.map((i) => c[i]!)),
+      threshold,
+    );
+    const rho08 = rho.s !== undefined && rho.s >= 0.8;
+    const stable = variance.shareChanged <= 0.1;
+    result = {
+      exactCommit: all.length,
+      used: set.length,
+      scored: pairs.length,
+      unscored: set.length - pairs.length,
+      identicalStates: same,
+      rho,
+      rhoIdentical: { n: identical.length, s: rhoIdentical },
+      variance: { ...variance, threshold, reps, sampled: vset.length },
+      gate: { rhoAtLeast08: rho08, atMostOneInTenChange: stable, passed: rho08 && stable },
+    };
+  } catch (e) {
+    if (!(e instanceof CapReached)) throw e;
+    result = { stopped: e.message };
+  }
+  result.spend = {
+    inputTokens: cache.inputTokens,
+    calls: cache.calls,
+    failedCalls: cache.failedCalls,
+    usd: (cache.inputTokens * JEV_PRICES[RANKER_MODEL]!.input) / 1e6,
+    capUsd,
+  };
+  const out = flag(argv, "--out");
+  if (out) writeFileSync(out, JSON.stringify(result, null, 2));
+  console.log(JSON.stringify(result, null, 2));
+  return 0;
+}
+
+if (import.meta.main) process.exit(await main(process.argv.slice(2)));
