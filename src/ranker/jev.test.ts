@@ -122,9 +122,29 @@ describe("scoreStates", () => {
     expect(step.scores).toEqual([undefined]);
   });
 
-  test("no states, no calls", async () => {
+  test("no eligible findings: no call and status none", async () => {
     const step = await scoreStates([], { key: KEY, fetch: asFetch(async () => ok(1, 1, 1)) });
     expect(step.calls).toBe(0);
-    expect(stepStatus(step)).toBe("ran");
+    expect(stepStatus(step)).toBe("none");
+  });
+
+  test("an address that is not https makes no call and the status is failed", async () => {
+    for (const url of ["http://api.example.com/v1", "ftp://x/y", "not a url", "http://localhost.evil.com/x"]) {
+      let calls = 0;
+      const step = await scoreStates(["a", "b"], { key: KEY, url, fetch: asFetch(async () => (calls++, ok(1, 1, 1))) });
+      expect(calls).toBe(0);
+      expect(step.calls).toBe(0);
+      expect(step.unscored).toBe(2);
+      expect(stepStatus(step)).toBe("failed");
+      expect(JSON.stringify(step)).not.toContain(KEY);
+    }
+  });
+
+  test("plain http is accepted only for localhost and 127.0.0.1", async () => {
+    for (const url of ["http://localhost:8787/v1/systemone", "http://127.0.0.1:8787/x", "https://example.com/x"]) {
+      const step = await scoreStates(["a"], { key: KEY, url, fetch: asFetch(async () => ok(1, 1, 1)) });
+      expect(step.calls).toBe(1);
+      expect(stepStatus(step)).toBe("ran");
+    }
   });
 });

@@ -241,10 +241,14 @@ export interface FindingRanker {
   section: "main" | "minor";
 }
 
-/** The run-level ranker record: whether the step ran and what it cost. Omitted entirely when the ranker is off, so today's output stays byte-identical. */
+/** The run-level ranker record: whether the step ran and what it cost. Lives at `execution.ranker`, and is omitted entirely when the ranker is off, so today's output stays byte-identical. */
 export interface RunRanker {
-  /** `partial`: some findings stayed unscored (a call failed, or was still waiting at the step cap). `off` is never written: the object is omitted. */
-  status: "ran" | "partial" | "failed" | "off" | "no-key";
+  /**
+   * `none`: no Consider finding was eligible and no call was made. `partial`: some findings stayed unscored (a call
+   * failed, or was still waiting at the step cap). `failed`: something was eligible and all stayed unscored.
+   * There is no `off`: with the ranker off the object is absent.
+   */
+  status: "ran" | "none" | "partial" | "failed" | "no-key";
   calls: number;
   /** Eligible findings left without a score. */
   unscored: number;
@@ -344,8 +348,6 @@ export interface ReviewResultV2 extends Partial<DistributedResultFields> {
    */
   fidelity?: Fidelity;
   batches: BatchReport[];
-  /** The ranker step's status, calls, tokens and dollars (spec 2026-12-04). Optional and additive: nothing sets it yet. */
-  ranker?: RunRanker;
   threadReplies: ReviewOutput["thread_replies"];
   instructionChanges: { files: string[]; baseSha: string };
   /** The change edits the path rules; the review ran under the base's. Only `/2` has it: `toResultV1` leaves it out. */
@@ -362,7 +364,8 @@ export interface ReviewResultV2 extends Partial<DistributedResultFields> {
    */
   muted?: MutedFinding[];
   /** Totals include the coverage calls and the verifier call. */
-  execution: Execution;
+  /** `execution.ranker` is the ranker step's record (spec 2026-12-04); optional, and `toResultV1` leaves it out. */
+  execution: Execution & { ranker?: RunRanker };
   /** Absent when verification was off. */
   verification?: ResultVerificationV2;
   /**
@@ -399,6 +402,8 @@ export function readReviewResultFormat(result: { format?: unknown }): typeof REV
     `Unknown review result format ${JSON.stringify(result.format)}; this engine reads ${REVIEW_RESULT_V1} and ${REVIEW_RESULT_V2}.`,
   );
 }
+
+const omitRanker = ({ ranker: _ranker, ...rest }: Execution & { ranker?: RunRanker }): Execution => rest;
 
 /** One sentence for `execution.notices`: what the verifier did, since `/1` has no place for it. */
 function verificationNotice(result: ReviewResultV2, v: ResultVerificationV2) {
@@ -463,7 +468,7 @@ export function toResultV1(result: ReviewResultV2): ReviewResultV1 {
       anchor: f.anchor,
     })),
     execution: {
-      ...result.execution,
+      ...omitRanker(result.execution),
       notices: verification ? [...result.execution.notices, verificationNotice(result, verification)] : result.execution.notices,
     },
   };

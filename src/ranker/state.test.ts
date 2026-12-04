@@ -5,6 +5,12 @@ const finding = { severity: "consider" as const, path: "a.ts", line: 50, title: 
 const file = Array.from({ length: 100 }, (_, i) => `l${i + 1}`).join("\n");
 
 describe("buildState", () => {
+  test("the header names the reviewed commit, not the pull request head", () => {
+    const s = buildState(finding, () => file);
+    expect(s).toContain("at the reviewed commit");
+    expect(s).not.toContain("pull request head");
+  });
+
   test("header then 61 lines centred on the cited line, which is marked", () => {
     const s = buildState(finding, () => file);
     expect(s.startsWith("Code review finding\nSeverity: consider\nLocation: a.ts:50\nTitle: T\n\nB\n\n")).toBe(true);

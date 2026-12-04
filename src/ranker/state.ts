@@ -31,5 +31,5 @@ export function buildState(f: Pick<Finding, "severity" | "path" | "line" | "titl
       : cited > lines.length
         ? "the cited line is beyond the end of the file"
         : "the cited line is marked >";
-  return `${head}Source code of ${f.path} at the pull request head, lines ${lo}-${hi} (${note}):\n${body}\n`;
+  return `${head}Source code of ${f.path} at the reviewed commit, lines ${lo}-${hi} (${note}):\n${body}\n`;
 }

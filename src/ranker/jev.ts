@@ -3,6 +3,7 @@
  * injected so tests use no network. A failed or timed-out call leaves its finding unscored; nothing here
  * throws out of `scoreStates`. The key goes only in the `Authorization` header and never into a message.
  */
+import { isHttpsOrLoopback } from "../ledger-read/credentials";
 import { jevCostUsd, loadPrompt, RANKER_MODEL } from "./prompt";
 
 export const DEFAULT_JEV_URL = "https://api.typesafe.ai/v1/systemone";
@@ -52,6 +53,18 @@ export async function scoreStates(states: string[], deps: JevDeps): Promise<Scor
   const perCall = deps.callTimeoutMs ?? CALL_TIMEOUT_MS;
   const step = AbortSignal.timeout(deps.stepCapMs ?? STEP_CAP_MS);
   const out: ScoreStep = { scores: states.map(() => undefined), unscored: states.length, calls: 0, inputTokens: 0, usd: 0, errors: [] };
+  // The key goes only to https, or to http on this machine (the rule `ledger_url` follows).
+  const allowed = (() => {
+    try {
+      return isHttpsOrLoopback(new URL(url));
+    } catch {
+      return false;
+    }
+  })();
+  if (!allowed) {
+    if (states.length > 0) out.errors.push("the ranker URL must be https (http is accepted only for localhost); no call was made");
+    return out;
+  }
   let next = 0;
 
   async function one(i: number): Promise<void> {
@@ -85,8 +98,12 @@ export async function scoreStates(states: string[], deps: JevDeps): Promise<Scor
   return out;
 }
 
-/** `failed` when nothing was scored, `partial` when some findings stayed unscored, `ran` when all were scored (or there was nothing to score). */
-export function stepStatus(step: Pick<ScoreStep, "unscored" | "scores">): "ran" | "partial" | "failed" {
+/**
+ * `none` when there was nothing to score (no call was made), `failed` when something was eligible and all of
+ * it stayed unscored, `partial` when some did, `ran` when all were scored.
+ */
+export function stepStatus(step: Pick<ScoreStep, "unscored" | "scores">): "ran" | "none" | "partial" | "failed" {
+  if (step.scores.length === 0) return "none";
   if (step.unscored === 0) return "ran";
   return step.unscored === step.scores.length ? "failed" : "partial";
 }
