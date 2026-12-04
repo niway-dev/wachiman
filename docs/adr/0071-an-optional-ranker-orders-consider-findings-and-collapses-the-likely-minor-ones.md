@@ -8,9 +8,10 @@
   [ADR 0057](0057-a-memory-exception-is-applied-after-discovery-and-every-muted-finding-is-shown.md)
   (only Consider and Info can be set aside, never security). Once implemented, it amends decision 10 of
   [ADR 0059](0059-the-finding-priority-is-derived-from-a-calibration-table.md) for Consider findings
-  only (the order inside To consider changes when the ranker runs), and the size-fitting paragraph of
-  the [comment layout spec](../specs/2026-11-14-review-comment-layout-design.md) and
-  [ADR 0055](0055-the-review-comment-is-rendered-in-fixed-slots-from-a-view-model.md) where it restates it, for "Probably minor" rows only (Consequences).
+  only (the order inside To consider changes when the ranker runs), and, in the [comment layout spec](../specs/2026-11-14-review-comment-layout-design.md), decision 5,
+  size fitting, slot 6 (the eight-row collapse counts only the main rows, and a "Probably minor" sub-section is added) and the 422 "Details of each finding" paragraph ("Probably minor" rows are not repeated there), and
+  [ADR 0055](0055-the-review-comment-is-rendered-in-fixed-slots-from-a-view-model.md) where it restates them (Consequences).
+- **Date:** 2026-12-04
 
 ## Context
 

@@ -10,6 +10,7 @@
   sends code off the machine. Meets the provider
   conditions of [ADR 0001](0001-distribution-and-trust.md) decision 7 (own structured output and own cost
   accounting; no tools, so no sandbox is needed).
+- **Date:** 2026-12-04
 
 ## Context
 
@@ -37,11 +38,13 @@ The issue is who receives the code and on whose terms.
    `ranker` in `.wachiman.yml`. A key in the environment, or a committed setting, is not enough, because
    local reviews often run on code that must not leave the machine.
 4. The state sent holds only the finding and the lines around its location: no diff, no other files and
-   no repository name. The lines are read from the git object at the reviewed commit. A path outside
+   no repository name. The lines are read from the git object at the reviewed commit (the index for a
+   local `--working-tree staged` review; for `--working-tree all`, only a regular file inside the
+   repository, never a symlink). A path outside
    the repository sends the finding alone. The key is never logged or written to the result.
 5. The endpoint is configurable through the environment only (`WACHIMAN_RANKER_URL`), never through
    `.wachiman.yml`. Any service that answers TypeSafe's request and response shape can stand in for
-   it. The URL must be `https`; plain `http` is accepted only on `localhost` and `127.0.0.1`, for tests,
+   it. The URL must be `https`; plain `http` is accepted only on loopback (`localhost`, `127.0.0.1`, `[::1]`), for tests,
    as for `ledger_url`. Any other URL makes no call, and a redirect is refused, because the key and the code would travel in
    clear text.
 6. `SECURITY.md` and `docs/on-your-machine.md` name the service, what is sent, the URL override, the
