@@ -40,8 +40,12 @@ hid had been filed `consider` by the reviewer.
    are stored for each scored finding.
 5. A finding whose call failed stays unscored and visible in To consider. A ranker that could not run
    leaves the review as it would be without it, apart from one Run details line.
-6. The setting is `ranker` (`off` or `jev`), read like `mode`: workflow input or environment first,
-   then `.wachiman.yml` at the base commit, then `off`.
+6. The setting is `ranker` (`off` or `jev`). In CI it is read like `mode`: workflow input or
+   environment first, then `.wachiman.yml` at the base commit, then `off`. Locally the file is ignored
+   ([ADR 0072](0072-a-third-party-scoring-service-receives-code-only-with-the-consumers-own-key.md) decision 3).
+7. A collapsed finding has no thread, so its answers come from the local verdict and from fix commits.
+   For the priority trial of ADR 0059, collapsed findings are counted apart and left out of the
+   answered-rate denominators.
 
 ## Alternatives rejected
 
@@ -62,9 +66,11 @@ hid had been filed `consider` by the reviewer.
 ## Consequences
 
 - The order of To consider findings depends on a third-party model when the ranker runs. Results JSON
-  from runs with and without it differ in order, not in content.
-- A new comment sub-section, and a new step in size fitting: "Probably minor" is cut before the main
-  rows of To consider.
+  from runs with and without it hold the same set of findings. Their order differs, and so do the
+  section and the added `ranker` fields, which are absent when the ranker is off. The `/2` schema change
+  is additive and optional.
+- A new comment sub-section, and a new step in size fitting: "Probably minor" rows shrink to one line
+  each before the main rows of To consider are touched.
 - The calibrated threshold is tied to Jev's model and prompt version. A new model or prompt needs a new
   replay before its threshold changes.
 - The priority trial (ADR 0059) keeps comparing words. Both of its arms get the same Jev order.
@@ -79,7 +85,8 @@ hid had been filed `consider` by the reviewer.
 
 - On demo-shop or field reviews, a planted or confirmed bug lands in "Probably minor" more often than
   the replay predicted; or
-- developers answer `Verdict: correct` on "Probably minor" findings at a rate close to the main section's; or
+- local verdicts or fix commits show "Probably minor" findings acted on at a rate close to the main
+  section's; or
 - Jev's repeat calls disagree enough that the same finding changes section between two runs of one head
   more than one time in ten; or
 - a Claude model reaches the same separation at a comparable price inside the review call itself.

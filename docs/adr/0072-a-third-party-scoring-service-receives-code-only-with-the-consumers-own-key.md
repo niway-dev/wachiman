@@ -24,16 +24,22 @@ The issue is who receives the code and on whose terms.
 1. The engine calls a third-party scoring service only with a key the consumer supplies
    (`TYPESAFE_API_KEY`, a workflow secret or an environment variable). Without the key, the ranker does
    not run.
-2. The ranker is off by default. It turns on through the `ranker` setting, read at the base commit,
-   so a pull request cannot turn it on for itself.
-3. A local review ranks only with an explicit `--ranker jev` or `WACHIMAN_RANKER=jev`. A key that is
-   merely present in the environment is not enough, because local reviews often run on code that must
-   not leave the machine.
+2. The ranker is off by default. In CI it turns on through the workflow input, the environment, or the
+   `ranker` setting in `.wachiman.yml` read at the base commit, so a pull request's edit to that file
+   cannot turn it on. The input, the environment and the URL come from the caller workflow. A pull
+   request that edits its caller can change them, which is the trust
+   [ADR 0001](0001-distribution-and-trust.md) (Residual risk) already accepts for the Anthropic key.
+3. A local review ranks only with an explicit `--ranker jev` or `WACHIMAN_RANKER=jev`, and ignores
+   `ranker` in `.wachiman.yml`. A key in the environment, or a committed setting, is not enough, because
+   local reviews often run on code that must not leave the machine.
 4. The state sent holds only the finding and the lines around its location: no diff, no other files and
-   no repository name. The key is never logged or written to the result.
-5. The endpoint is configurable (`WACHIMAN_RANKER_URL`). Any service that answers TypeSafe's request and
+   no repository name. The lines are read from the git object at the reviewed commit. A path outside
+   the repository sends the finding alone. The key is never logged or written to the result.
+5. The endpoint is configurable through the environment only (`WACHIMAN_RANKER_URL`), never through
+   `.wachiman.yml`. Any service that answers TypeSafe's request and
    response shape can stand in for it.
-6. `SECURITY.md` names the service, what is sent, and what is known and unknown about its retention.
+6. `SECURITY.md` and `docs/on-your-machine.md` name the service, what is sent, the URL override, the
+   local opt-in, and what is known and unknown about its retention.
 
 ## Alternatives rejected
 
