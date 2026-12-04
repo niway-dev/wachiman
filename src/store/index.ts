@@ -27,7 +27,7 @@ import { replay } from "../history/match";
 import { listLedgerAccounts, readDayFile } from "../ledger-read/files";
 
 /** Bump when a table or a column changes: an index of another version is rebuilt, never read. */
-export const INDEX_SCHEMA_VERSION = 3;
+export const INDEX_SCHEMA_VERSION = 4;
 
 export const INDEX_FILE = "index.sqlite";
 export const indexPath = (wachimanHome: string) => join(wachimanHome, INDEX_FILE);
@@ -56,6 +56,9 @@ CREATE TABLE findings (
   verdict TEXT,
   last_seen_at TEXT NOT NULL
 );
+-- One row per call that produced a finding at its latest sighting (ADR 0070). A finding from a run file
+-- written before sources existed has one row with an empty call, provider and model.
+CREATE TABLE finding_sources (repo_key TEXT NOT NULL, first_id TEXT NOT NULL, call TEXT NOT NULL, provider TEXT NOT NULL, model TEXT NOT NULL);
 CREATE TABLE verdicts (repo_key TEXT NOT NULL, first_id TEXT NOT NULL, at TEXT, verdict TEXT NOT NULL);
 CREATE TABLE loops (
   repo_key TEXT NOT NULL,
@@ -137,6 +140,7 @@ const PROBES = [
   "SELECT key, name FROM repositories LIMIT 0",
   "SELECT repo_key, saved_at, day, head_sha, model, effort, profile, cost_usd, findings, grade FROM runs LIMIT 0",
   "SELECT repo_key, first_id, severity, topic, status, verdict, last_seen_at FROM findings LIMIT 0",
+  "SELECT repo_key, first_id, call, provider, model FROM finding_sources LIMIT 0",
   "SELECT repo_key, first_id, at, verdict FROM verdicts LIMIT 0",
   "SELECT repo_key, branch, base, outcome, rounds, first_round_at, last_round_at FROM loops LIMIT 0",
   "SELECT repo_key, branch, status, count FROM loop_ledger LIMIT 0",
@@ -209,6 +213,7 @@ function fill(db: Database, root: string, warn: (line: string) => void): number 
   const finding = db.prepare(
     "INSERT INTO findings (repo_key, first_id, severity, topic, status, verdict, last_seen_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
   );
+  const source = db.prepare("INSERT INTO finding_sources (repo_key, first_id, call, provider, model) VALUES (?, ?, ?, ?, ?)");
   const verdict = db.prepare("INSERT INTO verdicts (repo_key, first_id, at, verdict) VALUES (?, ?, ?, ?)");
   const loop = db.prepare(
     "INSERT INTO loops (repo_key, branch, base, outcome, rounds, first_round_at, last_round_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
@@ -246,6 +251,9 @@ function fill(db: Database, root: string, warn: (line: string) => void): number 
     }
     for (const f of replay(runs, verdicts).findings) {
       finding.run(key, f.firstId, f.severity, f.topic, f.status, f.verdict?.verdict ?? null, f.lastSeenAt);
+      const calls = Array.isArray(f.sources) ? f.sources.filter((x) => x && typeof x.call === "string") : [];
+      for (const x of calls.length > 0 ? calls : [{ call: "" }])
+        source.run(key, f.firstId, x.call, (x as { provider?: string }).provider ?? "", (x as { model?: string }).model ?? "");
     }
     for (const v of verdicts.values()) verdict.run(key, v.firstId, typeof v.at === "string" ? v.at : null, v.verdict);
     for (const l of loops) {

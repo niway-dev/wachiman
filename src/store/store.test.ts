@@ -143,6 +143,53 @@ describe("the local index", () => {
     expect(Object.values(v).reduce((a, b) => a + b, 0)).toBe(4);
   });
 
+  describe("finding sources (ADR 0070)", () => {
+    const query = <T>(path: string, sql: string, ...args: string[]): T[] => {
+      const db = new Database(path, { readonly: true });
+      try {
+        return db.query(sql).all(...args) as T[];
+      } finally {
+        db.close();
+      }
+    };
+
+    test("a run file written before sources existed is indexed with one empty source per finding, and no error", () => {
+      const { wachiman, index } = fixtureHome();
+      warnings.length = 0;
+      refreshIndex(wachiman, warn);
+      const tracked = query<{ n: number }>(index, "SELECT count(*) AS n FROM findings")[0].n;
+      const rows = query<{ call: string; provider: string; model: string }>(index, "SELECT call, provider, model FROM finding_sources");
+      expect(rows).toHaveLength(tracked);
+      expect(rows.every((r) => r.call === "" && r.provider === "" && r.model === "")).toBe(true);
+      expect(warnings).toEqual([]);
+    });
+
+    test("a query on the rebuilt index returns the findings of a source by its call", () => {
+      const { wachiman, index, root } = fixtureHome();
+      const [first] = readdirSync(join(root, ALPHA.key, "runs"));
+      const later = JSON.parse(readFileSync(join(root, ALPHA.key, "runs", first), "utf8")) as HistoryRun;
+      const patrol = { call: "patrol", provider: "claude-code", model: "m1" };
+      const k9 = { call: "k9:between", provider: "claude-code", model: "m1" };
+      later.result.findings[0] = { ...later.result.findings[0], sources: [patrol, k9] } as (typeof later.result.findings)[number];
+      later.savedAt = "2026-11-05T10:00:00.000Z";
+      writeRun(root, later);
+      refreshIndex(wachiman, warn);
+      const firstId = later.tracking[0].firstId;
+      const byCall = (call: string) =>
+        query<{ first_id: string }>(
+          index,
+          "SELECT f.first_id FROM findings f JOIN finding_sources s ON s.repo_key = f.repo_key AND s.first_id = f.first_id WHERE s.call = ?",
+          call,
+        ).map((r) => r.first_id);
+      expect(byCall("k9:between")).toEqual([firstId]);
+      expect(byCall("patrol")).toEqual([firstId]);
+      expect(byCall("k9:twice")).toEqual([]);
+      expect(
+        query<{ provider: string; model: string }>(index, "SELECT provider, model FROM finding_sources WHERE call = 'patrol'"),
+      ).toEqual([{ provider: "claude-code", model: "m1" }]);
+    });
+  });
+
   test("a new run file and a new loop file each make an up-to-date index rebuild", () => {
     const { wachiman, index, root } = fixtureHome();
     refreshIndex(wachiman, warn);
