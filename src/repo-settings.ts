@@ -14,6 +14,7 @@
  * built-in defaults. `paths` and `review` are read whatever those say: they are review policy, not
  * a spend choice.
  */
+import { posix } from "node:path";
 import { UsageError, type EngineConfig, type SettingSource } from "./config";
 import { PER_BATCH_USD } from "./estimate";
 import { DEFAULT_MODELS } from "./providers";
@@ -274,7 +275,7 @@ function parsePromptSetting(raw: unknown): { value?: OwnPromptSetting; notices: 
   const { file, runs } = raw as Record<string, unknown>;
   if (typeof file !== "string" || file.trim() === "")
     return ignored(`.file must be the path of the prompt file, relative to the repository root, got ${JSON.stringify(file)}`);
-  const path = file.trim();
+  const path = posix.normalize(file.trim());
   if (path.startsWith("/") || /^[A-Za-z]:[\\/]/.test(path) || path.split(/[\\/]/).includes(".."))
     return ignored(`.file must stay inside the repository, relative to its root, got ${JSON.stringify(file)}`);
   if (runs !== undefined && runs !== null && !(typeof runs === "string" && (OWN_PROMPT_ROLES as readonly string[]).includes(runs.trim())))

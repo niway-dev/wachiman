@@ -37,6 +37,10 @@ describe("parseRepoSettings", () => {
       expect(parseRepoSettings("prompt:\n  file: docs/review-task.md\n").prompt).toEqual({ file: "docs/review-task.md", runs: "beside" });
     });
 
+    test("the path is kept as git spells it, so ./docs//review-task.md finds docs/review-task.md", () => {
+      expect(parseRepoSettings("prompt:\n  file: ./docs//review-task.md\n").prompt?.file).toBe("docs/review-task.md");
+    });
+
     test("no prompt key, or one set to nothing, is off", () => {
       expect(parseRepoSettings("effort: high\n")).not.toHaveProperty("prompt");
       expect(parseRepoSettings("prompt:\n")).not.toHaveProperty("prompt");
