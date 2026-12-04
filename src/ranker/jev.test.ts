@@ -226,7 +226,12 @@ describe("scoreStates", () => {
   test("a call cut by the step cap is estimated; a call never started is not", async () => {
     const m = manual();
     const hang = asFetch((_u, init) => (m.ctl[0]!.abort(), waiting(init)));
-    const step = await scoreStates(["abcdefgh", "never", "never"], { key: KEY, fetch: hang, concurrency: 1, timeoutSignal: m.timeoutSignal });
+    const step = await scoreStates(["abcdefgh", "never", "never"], {
+      key: KEY,
+      fetch: hang,
+      concurrency: 1,
+      timeoutSignal: m.timeoutSignal,
+    });
     expect(step.calls).toBe(1);
     expect(step.inputTokens).toBe(2);
     expect(step.costEstimated).toBe(true);
@@ -350,7 +355,7 @@ describe("scoreStates", () => {
     expect(step.unscored).toBe(1);
   });
 
-  test("redirects are refused: the request is sent with redirect \"error\", and a 3xx answer leaves the finding unscored", async () => {
+  test('redirects are refused: the request is sent with redirect "error", and a 3xx answer leaves the finding unscored', async () => {
     const seen: RequestInit[] = [];
     const step = await scoreStates(["a"], {
       key: KEY,

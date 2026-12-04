@@ -84,7 +84,10 @@ export async function scoreStates(states: (string | undefined)[], deps: JevDeps)
   if (!deps.key) return out;
   if (!allowed) {
     out.refused = true;
-    if (states.length > 0) out.errors.push("the ranker URL must be https (http is accepted only for localhost) and carry no user name or password; no call was made");
+    if (states.length > 0)
+      out.errors.push(
+        "the ranker URL must be https (http is accepted only for localhost) and carry no user name or password; no call was made",
+      );
     return out;
   }
   let prompt: ReturnType<typeof loadPrompt>;

@@ -78,7 +78,15 @@ describe("buildState limits", () => {
 describe("buildState when git failed", () => {
   test("a GitReadError gives no state, and any other error is not swallowed", () => {
     const finding = { severity: "consider" as const, path: "a.ts", line: 1, title: "T", body: "B" };
-    expect(buildState(finding, () => { throw new GitReadError("x"); })).toBeUndefined();
-    expect(() => buildState(finding, () => { throw new Error("other"); })).toThrow("other");
+    expect(
+      buildState(finding, () => {
+        throw new GitReadError("x");
+      }),
+    ).toBeUndefined();
+    expect(() =>
+      buildState(finding, () => {
+        throw new Error("other");
+      }),
+    ).toThrow("other");
   });
 });

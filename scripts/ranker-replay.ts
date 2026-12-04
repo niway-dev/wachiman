@@ -219,7 +219,9 @@ function main(argv: string[]): number {
   const flag = (n: string) => (argv.includes(n) ? argv[argv.indexOf(n) + 1] : undefined);
   const scope = flag("--scope");
   if (!file || (scope !== "run" && scope !== "pr")) {
-    console.error("usage: bun scripts/ranker-replay.ts <findings.jsonl> --scope run | --scope pr --threshold T[,T...]   (--consider-only is accepted and ignored)");
+    console.error(
+      "usage: bun scripts/ranker-replay.ts <findings.jsonl> --scope run | --scope pr --threshold T[,T...]   (--consider-only is accepted and ignored)",
+    );
     return 2;
   }
   const rows = parseJsonl(readFileSync(file, "utf8"));
