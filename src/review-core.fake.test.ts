@@ -1012,10 +1012,12 @@ describe("review modes", () => {
           return (handlers.review ?? reviewAnswer)(r);
         }),
       );
-    const ownAnswer = (title = "own prompt found this", line = 3) => () => ({
-      costUsd: 0.1,
-      structuredOutput: out({ files_reviewed: ["src/a.ts"], findings: [finding(title, line)] }),
-    });
+    const ownAnswer =
+      (title = "own prompt found this", line = 3) =>
+      () => ({
+        costUsd: 0.1,
+        structuredOutput: out({ files_reviewed: ["src/a.ts"], findings: [finding(title, line)] }),
+      });
 
     test("off state: with no own prompt the call count and every prompt are what they were", async () => {
       const provider = byRole({});
@@ -1080,6 +1082,156 @@ describe("review modes", () => {
       expect(own.maxTurns).toBe(patrol.maxTurns);
       expect(own.timeoutMs).toBe(patrol.timeoutMs);
       expect(own.allowedTools).toEqual(["read", "glob", "grep"]);
+    });
+
+    describe("the summary names the prompt file, where it was read and its role (AC7)", () => {
+      test("read at a commit", async () => {
+        const provider = byRole({ own: ownAnswer() });
+        const input = branchInput({ ownPrompt: ownPrompt({ readFrom: { kind: "commit", sha: "abcdef1234567890" } }) });
+        const result = await reviewChange(input, options(), coreDeps(provider).deps);
+        expect(result.provider.ownPrompt).toEqual({ file: "docs/review-task.md", runs: "beside", from: "commit abcdef1", batches: 1 });
+        expect(providerLine(result)).toContain("Own prompt: docs/review-task.md (commit abcdef1), ran beside patrol");
+      });
+
+      test("read from the working tree", async () => {
+        const provider = byRole({ own: ownAnswer() });
+        const result = await reviewChange(branchInput({ ownPrompt: ownPrompt() }), options(), coreDeps(provider).deps);
+        expect(providerLine(result)).toContain("Own prompt: docs/review-task.md (working tree), ran beside patrol");
+      });
+
+      test("no own prompt: the line names none", async () => {
+        const result = await reviewChange(branchInput(), options(), coreDeps(byRole({})).deps);
+        expect(providerLine(result)).not.toContain("Own prompt");
+      });
+
+      test("the result still fits the /2 schema", async () => {
+        const provider = byRole({ own: ownAnswer() });
+        const result = await reviewChange(branchInput({ ownPrompt: ownPrompt() }), options(), coreDeps(provider).deps);
+        expect(validate(resultSchema, result)).toEqual([]);
+      });
+    });
+
+    describe("a beside call with no usable output (AC14)", () => {
+      test.each([
+        [
+          "throws",
+          () => {
+            throw new Error("the own prompt's call crashed");
+          },
+        ],
+        ["returns no output that fits the schema", () => ({ costUsd: 0.05, isError: true, structuredOutput: undefined })],
+        [
+          "is cut at its cap",
+          () => ({ costUsd: 0.1, terminalReason: "budget", isError: true, structuredOutput: out({ findings: [finding("cut off")] }) }),
+        ],
+      ] as const)("when it %s, patrol's findings are reported and the summary says nothing usable came back", async (_name, failing) => {
+        const provider = byRole({ own: failing });
+        const { deps, warnings } = coreDeps(provider);
+        const result = await reviewChange(branchInput({ ownPrompt: ownPrompt() }), options(), deps);
+        expect(result.findings.map((f) => f.title)).toEqual(["review found this"]);
+        expect(result.batches[0].status).toBe("reviewed");
+        expect(result.provider.ownPrompt?.unusable).toBe(1);
+        expect(providerLine(result)).toContain("it returned nothing usable on 1 of 1 batch");
+        expect(warnings.some((w) => w.includes("own prompt"))).toBe(true);
+        // Dropped, not retried within the batch.
+        expect(provider.requests.filter(isOwn)).toHaveLength(1);
+      });
+
+      test("its cost still counts", async () => {
+        const provider = byRole({ own: () => ({ costUsd: 0.05, structuredOutput: undefined }) });
+        const result = await reviewChange(branchInput({ ownPrompt: ownPrompt() }), options(), coreDeps(provider).deps);
+        expect(result.execution.costUsdEstimate).toBeCloseTo(0.2 + 0.05, 5);
+      });
+
+      test("a clean run says nothing of the kind", async () => {
+        const provider = byRole({ own: ownAnswer() });
+        const result = await reviewChange(branchInput({ ownPrompt: ownPrompt() }), options(), coreDeps(provider).deps);
+        expect(result.provider.ownPrompt?.unusable).toBeUndefined();
+        expect(providerLine(result)).not.toContain("nothing usable");
+      });
+    });
+
+    describe("a batch with no room for its extra call (AC17)", () => {
+      test("runs the patrol call alone, makes no own-prompt call, and the summary counts the batches it did not run on", async () => {
+        const provider = byRole({ review: reviewsItsFiles, own: () => ({ costUsd: 0.1, structuredOutput: out({}) }) });
+        const { deps, logs } = coreDeps(provider);
+        // Room for the first batch's two calls, then for the second batch's patrol call alone.
+        const result = await reviewChange(
+          inputOf(["src/a.ts", "src/b.ts"], { ownPrompt: ownPrompt() }, 600),
+          options({ totalBudgetUsd: 0.6, batchBudgetUsd: 0.75, batchLines: 1000 }),
+          deps,
+        );
+        expect(result.batches).toHaveLength(2);
+        expect(provider.requests).toHaveLength(3);
+        expect(provider.requests.filter(isOwn)).toHaveLength(1);
+        expect(result.batches.map((b) => b.status)).toEqual(["reviewed", "reviewed"]);
+        expect(result.coverage.partial).toBe(false);
+        expect(logs.filter((l) => l.includes("the own prompt is skipped"))).toEqual([
+          "batch 2/2: room for the review call only; the own prompt is skipped.",
+        ]);
+        expect(result.provider.ownPrompt).toMatchObject({ batches: 2, skipped: 1 });
+        expect(providerLine(result)).toContain("it did not run on 1 of 2 batches");
+      });
+
+      test("a skipped call is not counted as a dropped one", async () => {
+        const provider = byRole({ review: reviewsItsFiles, own: () => ({ costUsd: 0.1, structuredOutput: out({}) }) });
+        const result = await reviewChange(
+          inputOf(["src/a.ts", "src/b.ts"], { ownPrompt: ownPrompt() }, 600),
+          options({ totalBudgetUsd: 0.6, batchBudgetUsd: 0.75, batchLines: 1000 }),
+          coreDeps(provider).deps,
+        );
+        expect(result.provider.ownPrompt?.unusable).toBeUndefined();
+      });
+
+      test("a detective batch that skips its K9 units skips the own prompt too, with the one log line", async () => {
+        const paid = () => ({ costUsd: 0.1, structuredOutput: out({}) });
+        const provider = byRole({ review: reviewsItsFiles, k9: paid, own: paid });
+        const { deps, logs } = coreDeps(provider);
+        await reviewChange(
+          inputOf(["src/a.ts", "src/b.ts"], { ownPrompt: ownPrompt() }, 600),
+          options({ mode: "detective", totalBudgetUsd: 1.2, batchBudgetUsd: 0.75, batchLines: 1000 }),
+          deps,
+        );
+        const skippedLines = logs.filter((l) => l.includes("room for the review call only"));
+        expect(skippedLines).toEqual(["batch 2/2: room for the review call only; its K9 units and the own prompt are skipped."]);
+        expect(provider.requests.filter((r) => isOwn(r) || isK9(r)).length).toBe(5);
+      });
+    });
+
+    describe("a rate-limited review call (AC17)", () => {
+      const limitedOnce = () => {
+        let n = 0;
+        return () =>
+          ++n === 1
+            ? { costUsd: 0.05, isError: true, terminalReason: "error", providerError: "rate_limit" as const, errorText: "429" }
+            : reviewAnswer();
+      };
+
+      test("keeps the own prompt's result from the first attempt and does not make the call again", async () => {
+        const provider = byRole({ review: limitedOnce(), own: ownAnswer() });
+        const result = await reviewChange(branchInput({ ownPrompt: ownPrompt() }), options(), coreDeps(provider).deps);
+        // The own prompt's call and the review call, then the review call again.
+        expect(provider.requests).toHaveLength(3);
+        expect(provider.requests.filter(isOwn)).toHaveLength(1);
+        const titles = result.findings.map((f) => f.title);
+        expect(titles).toContain("review found this");
+        expect(titles).toContain("own prompt found this");
+        expect(result.execution.costUsdEstimate).toBeCloseTo(0.05 + 0.1 + 0.2, 5);
+      });
+
+      test("a beside call that failed in the first attempt stays dropped and is not retried", async () => {
+        const provider = byRole({
+          review: limitedOnce(),
+          own: () => {
+            throw new Error("the own prompt's call crashed");
+          },
+        });
+        const result = await reviewChange(branchInput({ ownPrompt: ownPrompt() }), options(), coreDeps(provider).deps);
+        expect(provider.requests).toHaveLength(3);
+        expect(provider.requests.filter(isOwn)).toHaveLength(1);
+        expect(result.findings.map((f) => f.title)).toEqual(["review found this"]);
+        expect(result.provider.ownPrompt?.unusable).toBe(1);
+      });
     });
   });
 });

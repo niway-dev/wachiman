@@ -69,6 +69,39 @@
           "type": "integer",
           "minimum": 1
         },
+        "ownPrompt": {
+          "description": "The repository's own review prompt this run used, which ran as one more call per batch beside the review call: the file, where it was read (a commit or the working tree), its role, and how the batches went. Absent when none was set.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["file", "runs", "from", "batches"],
+          "properties": {
+            "file": {
+              "type": "string"
+            },
+            "runs": {
+              "enum": ["beside"]
+            },
+            "from": {
+              "description": "`commit <short sha>` or `working tree`.",
+              "type": "string"
+            },
+            "batches": {
+              "description": "The batches the run made.",
+              "type": "integer",
+              "minimum": 0
+            },
+            "skipped": {
+              "description": "The batches that made no own-prompt call for lack of room. Absent when none.",
+              "type": "integer",
+              "minimum": 1
+            },
+            "unusable": {
+              "description": "The batches whose own-prompt call failed or returned nothing usable. Absent when none.",
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        },
         "account": {
           "description": "Which account ran the review: a label, a kind and the rung that chose it. Never a directory, an executable path, an e-mail or a URL.",
           "type": "object",

@@ -27,7 +27,7 @@
  * best-effort, not a sandbox: it relies on the consumer repository's trust assumption (only trusted people push).
  * The command-line entry point is `src/cli.ts`.
  */
-import type { OwnPrompt } from "./own-prompt";
+import { ownPromptFrom, type OwnPrompt } from "./own-prompt";
 import { ENGINE_SOURCE, stampSource, unionSources, type FindingCall, type FindingSource } from "./finding-sources";
 import { buildK9Prompt, buildOwnPrompt, k9UnitsFor, modeNote, parseMode, REVIEW_MODES, type K9Unit, type ReviewMode } from "./lenses";
 import {
@@ -3818,7 +3818,8 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
     },
     input.pathRules,
   );
-  const launchCallsOf = (id: number) => 1 + k9UnitsForBatch(batches[id].files, k9Units).length;
+  // The own prompt's call is one more call on every batch, a batch with no code included.
+  const launchCallsOf = (id: number) => 1 + k9UnitsForBatch(batches[id].files, k9Units).length + (input.ownPrompt ? 1 : 0);
   // The files this run reviews whole because the previous review did not reach them.
   const keptNames = new Set(kept.map((f) => f.filename));
   const carriedHere = (input.since?.carried ?? []).filter((f) => keptNames.has(f));
@@ -3883,6 +3884,9 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
   let anyLimit = false;
   let k9Dropped = 0;
   let k9Ran = false;
+  // The batches that made no own-prompt call for lack of room, and those whose call gave nothing usable.
+  let ownSkipped = 0;
+  let ownUnusable = 0;
   // The first call the provider refused because the reviewer's account cannot make it (no credit,
   // bad key, rate limit that outlasted its retry): every later call would fail the same way.
   let rejection: { kind: Exclude<ProviderErrorClass, "other">; text: string } | undefined;
@@ -3913,6 +3917,8 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
     stopped?: "turns" | "timeout";
     anyLimit: boolean;
     k9Dropped: number;
+    ownSkipped: boolean;
+    ownDropped: boolean;
     /** What the provider refused or failed with, to be reported in batch order, not in finish order. */
     rejections: NonNullable<BatchResult["rejection"]>[];
   }
@@ -3968,10 +3974,20 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
       budgetError: false,
       anyLimit: false,
       k9Dropped: 0,
+      ownSkipped: skipK9 && input.ownPrompt !== undefined,
+      ownDropped: false,
       rejections: [],
     };
     if (!skipK9 && k9UnitsForBatch(batch.files, k9Units).length > 0) k9Ran = true;
-    if (skipK9) core.log(`batch ${i + 1}/${batches.length}: room for the review call only; its K9 units are skipped.`);
+    if (skipK9) {
+      const skippedCalls = [
+        ...(k9UnitsForBatch(batch.files, k9Units).length > 0 ? ["its K9 units"] : []),
+        ...(input.ownPrompt ? ["the own prompt"] : []),
+      ];
+      core.log(
+        `batch ${i + 1}/${batches.length}: room for the review call only; ${skippedCalls.join(" and ")} ${skippedCalls.length === 1 && skippedCalls[0] === "the own prompt" ? "is" : "are"} skipped.`,
+      );
+    }
     core.log(
       `batch ${i + 1}/${batches.length}: started (${inFlight} of ${BATCH_CONCURRENCY} running, $${firstBudget.toFixed(2)} reserved)`,
     );
@@ -3992,20 +4008,22 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
     noteRejection(first.rejection);
     if (first.rejection) out.rejections.push(first.rejection);
     if (first.output) out.parts.push({ label, output: first.output });
-    else if (first.k9.findings.length > 0) {
+    else if (first.k9.findings.length + first.own.findings.length > 0) {
       // Why: docs/specs/2026-12-02-review-modes-design.md, "Failures".
+      const kept = [...first.k9.findings, ...first.own.findings];
       core.log(
-        `batch ${i + 1}/${batches.length}: the review call failed or gave no output; ${first.k9.findings.length} K9 finding(s) kept, and the batch's files stay unreviewed.`,
+        `batch ${i + 1}/${batches.length}: the review call failed or gave no output; ${kept.length} ${first.own.findings.length > 0 ? "K9 or own-prompt" : "K9"} finding(s) kept, and the batch's files stay unreviewed.`,
       );
       out.parts.push({
         label: `${label}, K9 units`,
-        output: { files_reviewed: [], files_skipped: [], findings: first.k9.findings, contracts: [], thread_replies: [], summary: "" },
+        output: { files_reviewed: [], files_skipped: [], findings: kept, contracts: [], thread_replies: [], summary: "" },
       });
     }
     if (first.budget) out.budgetError = true;
     if (first.stopped) out.stopped = first.stopped;
     if (first.budget || first.stopped) out.anyLimit = true;
     out.k9Dropped = first.k9.dropped.size;
+    out.ownDropped = first.own.dropped;
     let status = first.output
       ? "reviewed"
       : first.budget
@@ -4088,6 +4106,8 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
       budgetError: false,
       anyLimit: false,
       k9Dropped: 0,
+      ownSkipped: false,
+      ownDropped: false,
       rejections: [],
     });
     const granted = await acquire(i, true);
@@ -4143,6 +4163,8 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
     if (outcome.stopped) limitError = outcome.stopped;
     if (outcome.anyLimit) anyLimit = true;
     k9Dropped += outcome.k9Dropped;
+    if (outcome.ownSkipped) ownSkipped++;
+    if (outcome.ownDropped) ownUnusable++;
   }
   if (notRunBudget && limitError === undefined) budgetError = true;
 
@@ -4327,6 +4349,18 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
       mode,
       ...(k9Ran ? { k9Units: k9Units.map((u) => u.id) } : {}),
       ...(k9Dropped > 0 ? { k9Dropped } : {}),
+      ...(input.ownPrompt
+        ? {
+            ownPrompt: {
+              file: input.ownPrompt.file,
+              runs: input.ownPrompt.runs,
+              from: ownPromptFrom(input.ownPrompt.readFrom),
+              batches: batches.length,
+              ...(ownSkipped > 0 ? { skipped: ownSkipped } : {}),
+              ...(ownUnusable > 0 ? { unusable: ownUnusable } : {}),
+            },
+          }
+        : {}),
     },
     coverage: {
       expected,

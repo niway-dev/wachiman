@@ -22,6 +22,8 @@ const k9Input = (evidence: string, scope?: string) => ({
 describe("buildK9Prompt", () => {
   test("its text does not change: the K9 prompt is the same as before the own prompt existed", () => {
     expect(sha(buildK9Prompt(k9Input("")))).toBe("8e80e5211f99b81edba7f1728f57246c215558195ca29551c72cd2ebecc62681");
-    expect(sha(buildK9Prompt(k9Input("Evidence text.", "the changes since abc")))).toBe("374117fedb87a33e763c6538915bdf4df2c4fc86dd12e52e8ff37fa34b188279");
+    expect(sha(buildK9Prompt(k9Input("Evidence text.", "the changes since abc")))).toBe(
+      "374117fedb87a33e763c6538915bdf4df2c4fc86dd12e52e8ff37fa34b188279",
+    );
   });
 });

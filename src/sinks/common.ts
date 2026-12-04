@@ -19,6 +19,7 @@ import type { Citation, ResultFinding } from "../formats";
 import { sectionOf, verificationSegment, type Section } from "../verify";
 import type { Settled } from "../history/types";
 import { modeNote } from "../lenses";
+import { ownPromptNote } from "../own-prompt";
 
 export const sha7 = (sha: string) => sha.slice(0, 7);
 
@@ -181,7 +182,8 @@ export function providerLine(result: ReviewResult, from: SettingsFrom = {}) {
   const file = " (from .wachiman.yml)";
   const note = modeNote(result.provider.mode ?? "patrol", result.provider.k9Units?.length ?? 0, result.provider.k9Dropped ?? 0);
   const mode = note ? ` · Mode: ${note}${from.mode ? file : ""}` : "";
-  return `${result.provider.label}${from.model ? file : ""} · effort ${result.provider.effort}${from.effort ? file : ""}${mode} · profile ${result.provider.profile} · Wachiman ${result.engine.version}${verified ? ` · ${verified}` : ""}`;
+  const own = result.provider.ownPrompt ? ` · Own prompt: ${ownPromptNote(result.provider.ownPrompt)}` : "";
+  return `${result.provider.label}${from.model ? file : ""} · effort ${result.provider.effort}${from.effort ? file : ""}${mode}${own} · profile ${result.provider.profile} · Wachiman ${result.engine.version}${verified ? ` · ${verified}` : ""}`;
 }
 
 /** The note on review-instruction files the change edits, or null. */
