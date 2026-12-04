@@ -69,8 +69,11 @@ Reading it for the three ideas:
   found 6 and 6 important defects (two runs, union 7). The released engine found 4, 6 and 4 (three
   runs, union 6), and the same lenses on Sonnet 7 and 8 (two runs, union 10). The unions come from
   different numbers of runs, so they do not show whether the Haiku lenses find defects the released
-  engine misses. The source itself concludes that the Haiku lenses mostly find what the normal call
-  already finds in some runs and buy steadiness, not new defects. The logical point holds in the
+  engine misses. The source reads it differently, from the defect ids behind the unions and not from
+  the unions themselves: in its reading the Haiku lenses mostly re-find what the normal call already
+  finds in some runs and buy steadiness, not new defects ([the paragraph "Cheaper lens
+  calls"](https://github.com/niway-dev/wachiman/blob/4e362c19502f239082497d8f10825648e8d6f451/docs/research/2026-11-29-what-the-reviewer-lacks.md#the-gap-stated-once-2026-11-30-read-this-first)).
+  Treat it as that note's judgement, not a result of this one. The logical point holds in the
   form the numbers carry: a filter removes findings and cannot add a defect no watcher raised, and
   with the same three prompts the smaller model raised fewer distinct defects than Sonnet in the
   same number of runs (7 against 10). It does not test the idea as stated: many
