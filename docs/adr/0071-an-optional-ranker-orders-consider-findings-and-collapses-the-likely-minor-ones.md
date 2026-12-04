@@ -3,12 +3,14 @@
 - **Status:** proposed 2026-12-04. Not implemented. Design: [Jev finding ranker](../specs/2026-12-04-jev-finding-ranker-design.md).
   Tracker: [NIW2-951](https://linear.app/niway/issue/NIW2-951). Applies
   [ADR 0064](0064-new-review-behavior-is-opt-in-per-repository-and-off-by-default.md) (opt-in, off by
-  default) and [ADR 0049](0049-model-and-effort-in-wachiman-yml-read-from-the-base-commit.md) (read at
+  default; local reviews ignore the file, a named exception in ADR 0072) and [ADR 0049](0049-model-and-effort-in-wachiman-yml-read-from-the-base-commit.md) (read at
   the base commit). It follows the limit of
   [ADR 0057](0057-a-memory-exception-is-applied-after-discovery-and-every-muted-finding-is-shown.md)
-  (only Consider and Info can be set aside, never security). Once implemented, it supersedes decision 10 of
+  (only Consider and Info can be set aside, never security). Once implemented, it amends decision 10 of
   [ADR 0059](0059-the-finding-priority-is-derived-from-a-calibration-table.md) for Consider findings
-  only: the order inside To consider changes when the ranker runs.
+  only (the order inside To consider changes when the ranker runs), and the size-fitting paragraph of
+  the [comment layout spec](../specs/2026-11-14-review-comment-layout-design.md) and
+  [ADR 0055](0055-the-review-comment-is-rendered-in-fixed-slots-from-a-view-model.md) where it restates it, for "Probably minor" rows only (Consequences).
 
 ## Context
 
@@ -43,9 +45,13 @@ hid had been filed `consider` by the reviewer.
 6. The setting is `ranker` (`off` or `jev`). In CI it is read like `mode`: workflow input or
    environment first, then `.wachiman.yml` at the base commit, then `off`. Locally the file is ignored
    ([ADR 0072](0072-a-third-party-scoring-service-receives-code-only-with-the-consumers-own-key.md) decision 3).
-7. A collapsed finding has no thread, so its answers come from the local verdict and from fix commits.
-   For the priority trial of ADR 0059, collapsed findings are counted apart and left out of the
-   answered-rate denominators.
+7. A collapsed finding has no thread, so its answers come from the outcomes the engine already counts
+   (the local verdict and the loop's probably-fixed settling), from the blind sample of
+   `calibrate --judge`, which keeps drawing collapsed findings, and from planted bugs on demo-shop runs.
+   The priority trial of ADR 0059 keeps them in every denominator and splits each cell by section. The
+   section is not a key of the calibration table.
+8. The section is decided per run and is never sticky. A finding whose earlier thread exists is not
+   posted again when it falls below the threshold; that thread is left as it was.
 
 ## Alternatives rejected
 
@@ -69,8 +75,12 @@ hid had been filed `consider` by the reviewer.
   from runs with and without it hold the same set of findings. Their order differs, and so do the
   section and the added `ranker` fields, which are absent when the ranker is off. The `/2` schema change
   is additive and optional.
-- A new comment sub-section, and a new step in size fitting: "Probably minor" rows shrink to one line
-  each before the main rows of To consider are touched.
+- A new comment sub-section. Each row shows the first paragraph of the model's body, since it has no
+  thread. This is an exception to the layout spec's size fitting, which never shrinks threadless rows
+  of slot 6: "Probably minor" rows lose their paragraph, then become a count, before the main rows of
+  To consider are touched. The main section's threadless rows keep the old rule.
+- A section can change between pushes. A finding that moves below the threshold keeps its earlier
+  thread and gets no new one; the engine keeps no finding ledger in CI to make the section sticky.
 - The calibrated threshold is tied to Jev's model and prompt version. A new model or prompt needs a new
   replay before its threshold changes.
 - The priority trial (ADR 0059) keeps comparing words. Both of its arms get the same Jev order.
@@ -85,8 +95,8 @@ hid had been filed `consider` by the reviewer.
 
 - On demo-shop or field reviews, a planted or confirmed bug lands in "Probably minor" more often than
   the replay predicted; or
-- local verdicts or fix commits show "Probably minor" findings acted on at a rate close to the main
-  section's; or
+- the blind sample, or the counted outcomes, show "Probably minor" findings warranting action at a
+  rate close to the main section's; or
 - Jev's repeat calls disagree enough that the same finding changes section between two runs of one head
   more than one time in ten; or
 - a Claude model reaches the same separation at a comparable price inside the review call itself.

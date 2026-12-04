@@ -3,7 +3,11 @@
 - **Status:** proposed 2026-12-04. Not implemented. Design: [Jev finding ranker](../specs/2026-12-04-jev-finding-ranker-design.md).
   Tracker: [NIW2-951](https://linear.app/niway/issue/NIW2-951). Applies
   [ADR 0064](0064-new-review-behavior-is-opt-in-per-repository-and-off-by-default.md) and
-  [ADR 0049](0049-model-and-effort-in-wachiman-yml-read-from-the-base-commit.md). Meets the provider
+  [ADR 0049](0049-model-and-effort-in-wachiman-yml-read-from-the-base-commit.md), with two named
+  exceptions to ADR 0064: decision 3 here makes local reviews ignore the setting that ADR 0064 decision 3
+  reads from the merge-base, and the design adds a workflow input, an environment variable and a CLI
+  flag where ADR 0064 decision 2 keeps the existing ones as they are. Both exist because this setting
+  sends code off the machine. Meets the provider
   conditions of [ADR 0001](0001-distribution-and-trust.md) decision 7 (own structured output and own cost
   accounting; no tools, so no sandbox is needed).
 
@@ -36,8 +40,10 @@ The issue is who receives the code and on whose terms.
    no repository name. The lines are read from the git object at the reviewed commit. A path outside
    the repository sends the finding alone. The key is never logged or written to the result.
 5. The endpoint is configurable through the environment only (`WACHIMAN_RANKER_URL`), never through
-   `.wachiman.yml`. Any service that answers TypeSafe's request and
-   response shape can stand in for it.
+   `.wachiman.yml`. Any service that answers TypeSafe's request and response shape can stand in for
+   it. The URL must be `https`; plain `http` is accepted only on `localhost` and `127.0.0.1`, for tests,
+   as for `ledger_url`. Any other URL makes no call, because the key and the code would travel in
+   clear text.
 6. `SECURITY.md` and `docs/on-your-machine.md` name the service, what is sent, the URL override, the
    local opt-in, and what is known and unknown about its retention.
 

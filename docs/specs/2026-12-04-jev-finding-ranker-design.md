@@ -51,18 +51,18 @@ flowchart LR
 | 4 | Rule R2 by default: order by rank(`behaves` + `importance`) + rank(confidence), with severity constant inside Consider. Both scores are stored | R2 beat severity on all 9 held-out runs and on the second set (0.898 against R1's 0.827). `importance` is exactly "runtime defect or minor" | 0071 (new) |
 | 5 | Jev is called with the consumer's own `TYPESAFE_API_KEY` and is off by default. The endpoint URL is configurable | Public is what the consumer runs with their own key. A configurable endpoint leaves a hosted option open without an engine change | 0072 (new), applies 0064 |
 | 6 | In CI, `ranker` is read like `model`, `effort` and `mode`: workflow input or environment, then `.wachiman.yml` at the base commit, then off. Locally, the file is ignored: only `--ranker jev` or `WACHIMAN_RANKER=jev` turns it on | A pull request's edit to `.wachiman.yml` must not turn on a service that receives the repository's code. Input and environment values come from the caller workflow, the same trust ADR 0001 accepts for the Anthropic key. Local reviews often run on code that must not leave the machine | reuses 0049, 0072 (new) |
-| 7 | When the key is missing or a call fails, that finding stays unscored and visible in To consider. The review proceeds. Run details names the status (`no-key`, `partial` with the unscored count, or `failed`) | A ranking aid must never block or change a review it could not run | 0071 (new) |
+| 7 | When the key is missing or a call fails, that finding stays unscored and visible in To consider. The review proceeds. Run details names the status (`ran`, `none` when no finding was eligible, `no-key`, `partial` with the unscored count, or `failed`) | A ranking aid must never block or change a review it could not run | 0071 (new) |
 | 8 | Jev cost is priced from a table and counted in the cost line, the budget estimate and the ledger | Every paid call is counted (ADR 0062, ADR 0021) | reuses 0062, 0021 |
-| 9 | Order inside To consider changes when the ranker runs. This supersedes ADR 0059 decision 10 ("the order of findings is unchanged") for Consider only | The priority trial compares words, and the Jev order applies to both of its arms equally | 0071 (new), amends 0059 |
+| 9 | Order inside To consider changes when the ranker runs. Once implemented, this amends ADR 0059 decision 10 ("the order of findings is unchanged") for Consider only | The priority trial compares words, and the Jev order applies to both of its arms equally | 0071 (new), amends 0059 |
 
 ## Layers
 
 | # | What it builds | Criteria | Risk | Depends on |
 | --- | --- | --- | --- | --- |
-| 1 | Pure ranking rule, Jev client (timeout, usage, price, run status), state builder (finding + 61 lines read from the git object at the reviewed commit), result fields, `scripts/ranker-replay.ts` over a documented JSONL format | AC2, AC5, AC8, AC11 | 🟡 Medium | — |
+| 1 | Pure ranking rule, Jev client (timeout, usage, price, run status), state builder (finding + 61 lines read from the git object at the reviewed commit), result fields and their `/2` schema entries (`docs/formats/review-result.v2.schema.json`, with a validation test), `scripts/ranker-replay.ts` over a documented JSONL format | AC2, AC5, AC8, AC11 | 🟡 Medium | — |
 | 1b | Benchmarks exporter: writes the replay JSONL from the cached Jev answers and the run labels, and checks it reproduces the published AUCs | AC2 | 🟢 Low | — |
 | 1c | Agreement and variance: about $0.25 of Jev on the benchmark's exact-commit findings through the engine's state builder, before T is chosen | AC7 | 🟢 Low | 1 |
-| 2 | Render: "Probably minor (n)" in the GitHub comment (no inline thread), the 422 fallback and the local report; size-fitting position | AC4, AC12 | 🟢 Low | 1 |
+| 2 | Render: "Probably minor (n)" in the GitHub comment (no inline thread, first paragraph of the body), the 422 fallback and the local report; size-fitting position; `section: minor` counted apart in `memory report` and `calibrate` | AC4, AC12, AC15 | 🟢 Low | 1 |
 | 3 | Wiring: `ranker` setting and precedence, `TYPESAFE_API_KEY` in the reusable workflows and caller templates, local CLI flag, cost line, budget estimate, ledger record, docs (`configuration.md`, `SECURITY.md`, `on-your-machine.md` and its egress test) | AC3, AC6, AC9, AC13 | 🔴 High | 1, 2 |
 | 4 | Validation: Haiku-high runs with and without the ranker on the demo-shop scenarios, then this repository turns `ranker: jev` on for its own reviews (ADR 0064 decision 4) | AC10, AC14 | 🟢 Low | 3 |
 
@@ -90,6 +90,7 @@ stops and the owner gets the numbers.
 
 ## Failures this must protect against
 
+- A mistyped `http://` endpoint sends the key and the code in clear text.
 - A pull request edits `.wachiman.yml` to turn the ranker on, which sends code to a third party on the base's key.
 - A local review of employer code sends fragments to TypeSafe because an environment key happens to be set, or because a committed `.wachiman.yml` says `ranker: jev`.
 - The cited path, which comes from model output about untrusted code, escapes the repository or follows a symlink committed in the pull request, and the lines of a file outside the repository are sent.
@@ -111,18 +112,19 @@ stops and the owner gets the numbers.
 <!-- AC numbering is stable: AC11 to AC14 were added after the first design review round. -->
 
 - [ ] **AC2** `bun scripts/ranker-replay.ts <jsonl> --scope run` reproduces the held-out pooled AUCs of the benchmark (R1 0.746, R2 0.727, baseline 0.680, within ±0.002). `--scope pr --consider-only --threshold T` reports goldens, High/Critical goldens and precision hidden for each T, and the chosen T is recorded in the code with that report linked.
-- [ ] **AC3** With the ranker off, without a key, or with every Jev call failing, the comment and the local report are byte-identical to today's on the existing fixtures, apart from one Run details line when the ranker was on.
+- [ ] **AC3** With the ranker off, without a key, with no eligible finding, or with every Jev call failing, the comment and the local report are byte-identical to today's on the existing fixtures, apart from one Run details line when the ranker was on (`none`, `no-key` or `failed`).
 - [ ] **AC4** With a key, Consider findings render ordered by the rule. Those below T render inside a collapsed "Probably minor (n)" section with no inline thread, in both the GitHub comment and the local report (fixture tests).
 - [ ] **AC5** Unit tests show that Blocker, Fix, Info, pre-existing and security-topic findings are never sent to Jev and never change slot.
 - [ ] **AC6** Jev tokens and dollars appear in the cost line, the budget estimate and the ledger record (tests over a fake Jev server).
 - [ ] **AC7** Before T is chosen, a report in `docs/research/` gives the Spearman agreement of the engine's state builder with the cached benchmark scores on the exact-commit findings, and the share of findings that change section across 3 repeat calls on 50 states.
-- [ ] **AC8** The result JSON stores, per scored finding, `behaves`, `importance`, the rule name, the prompt version and the section. The run-level object stores status (`ran`, `partial`, `failed`, `no-key`), calls, unscored count, tokens and dollars. With the ranker off, no ranker field appears. The `/2` schema change is additive and optional.
+- [ ] **AC8** The result JSON stores, per scored finding, `behaves`, `importance`, the rule name, the prompt version and the section. The run-level object, `execution.ranker`, stores status (`ran`, `none`, `partial`, `failed`, `no-key`), calls, unscored count, tokens and dollars. `none` means no Consider finding was eligible and no call was made; `failed` means at least one was eligible and all stayed unscored. With the ranker off, no ranker field appears. The `/2` schema change is additive and optional: the per-finding fields go on the finding and the run-level object under `execution`, the two places where readers accept unknown fields (`docs/formats/README.md`), and the schema test validates a result with and without them.
 - [ ] **AC9** A `.wachiman.yml` change to `ranker` on the pull request's head has no effect (test). Locally, `.wachiman.yml` is ignored for `ranker`, and the ranker runs only with `--ranker jev` or `WACHIMAN_RANKER=jev` (test).
 - [ ] **AC10** Demo-shop scenarios reviewed with Haiku 5.5 high, with and without the ranker, are reported: findings per section, planted bugs in each section, and cost.
 - [ ] **AC11** The state builder reads the cited file from the git object at the reviewed SHA. It rejects absolute paths and paths that escape the repository (it sends the finding alone), and a line past the end of the file sends the last 61 lines (tests).
-- [ ] **AC12** In size fitting, "Probably minor" rows are first reduced to one line each (number, location, title) and are never removed while those lines fit. In the 422 fallback they are listed in the same collapsed section (fixture tests).
-- [ ] **AC13** `docs/on-your-machine.md` lists the TypeSafe host, what is sent, `WACHIMAN_RANKER_URL` and the local opt-in, and `test/egress.test.ts` passes with the new call site.
+- [ ] **AC12** A "Probably minor" row shows its number, location, title and the first paragraph of the model's body. In size fitting, the rows are first reduced to one line each (number, location, title), and only then shrunk to a count naming the result JSON. In the 422 fallback they are listed in the same collapsed section, with the same first paragraph, and the "Details of each finding" section does not repeat them (fixture tests).
+- [ ] **AC13** `docs/on-your-machine.md` lists the TypeSafe host, what is sent, `WACHIMAN_RANKER_URL` (https only, plain http only on `localhost` and `127.0.0.1`) and the local opt-in, and `test/egress.test.ts` passes with the new call site. A plain `http://` URL to any other host makes no call and sets status `failed` (test).
 - [ ] **AC14** This repository's `.wachiman.yml` sets `ranker: jev` and holds a `TYPESAFE_API_KEY` secret, and one of its own reviews shows the section (owner action for the secret).
+- [ ] **AC15** `wachiman memory report` and `wachiman calibrate` show `section: minor` findings as their own row beside the main ones, with the same outcomes (fixed, wrong, unjudged and the rest), and `calibrate --judge` still draws them into its blind sample (tests).
 
 ---
 
@@ -149,6 +151,7 @@ Inside one review, over the Consider findings that are eligible (decision 1):
 - `s = behaves + importance` (0 to 8, from Jev's probability-weighted scores).
 - Order: by `rank(s) + rank(confidence)` descending, with average ranks for ties. Ties keep the model's order.
 - Section: `s < T` moves the finding to "Probably minor". T is a constant in the code, set by the replay and linked to its report.
+- The section is decided per run. The engine keeps no finding ledger across CI runs (layout spec, decision 8), so a section is never sticky. A finding that had an inline thread from an earlier push and now scores below T is not posted again; its earlier thread stays as it was, open or resolved, and is never deleted. A finding that moves from "Probably minor" to the main rows gets a thread like any new finding.
 - An unscored finding (failed call, or one that could not be built) is ordered after the scored main findings and stays in To consider.
 
 The prompt is the benchmark's frozen `nf1` (`prompts.json`), copied verbatim with its version. A prompt change is a new version, and the result JSON records which version ran.
@@ -160,7 +163,7 @@ The finding's severity, `path:line`, title and body, then 61 lines of the cited 
 ## Calls and failure
 
 - One call per eligible finding, up to 4 in parallel, with a 10-second timeout per call and a 60-second cap for the step.
-- A failed or timed-out call leaves that finding unscored, and so does a call still waiting when the 60-second cap is reached. Some unscored findings make the status `partial`, and every one unscored makes it `failed`. Run details names the status and the unscored count in one line.
+- A failed or timed-out call leaves that finding unscored, and so does a call still waiting when the 60-second cap is reached. With no eligible finding, no call is made and the status is `none`. Otherwise all scored is `ran`, some unscored is `partial`, and all unscored is `failed`. A key that is missing makes it `no-key`, and an endpoint refused by the URL rule (Settings) makes it `failed` with no call. Run details names the status and the unscored count in one line whenever the ranker was on.
 - The result JSON records the tokens Jev reports. Dollars are priced from a per-model table: `jev-1.14.0` at $0.042 per million input tokens.
 
 ## Rendering
@@ -173,22 +176,46 @@ To consider (4)
   ▸ Probably minor (5)      ← <details>, numbered rows, no inline thread
 ```
 
-The "collapsed above eight rows" rule for To consider counts only the main rows. "Probably minor" rows
-have no inline thread, so, like the other threadless rows of slot 6 (layout spec, size fitting), they are
-not shrunk to a count. In size fitting, after the slots that are already dropped before slot 6 (12, 11, 13,
-13a, 14, 10, 9), "Probably minor" rows are reduced to one line each (number, location, title), before any
-main row of To consider is touched. Only if those lines still do not fit does the rest become a count
-naming the result JSON. That is a known limit, reachable only by reviews too large for GitHub's comment.
-In the 422 fallback, where no finding has a thread, the rows stay in the same collapsed section. The
-local report (`src/sinks/markdown.ts`) adds a "Probably minor" group after the main group.
+The "collapsed above eight rows" rule for To consider counts only the main rows. A "Probably minor"
+row shows its number, location, title and the first paragraph of the model's body: the finding has no
+inline thread, so the row is the only place in the comment where a reader can judge it. The rest of
+the body and the evidence stay in the result JSON and the local report.
+
+**This is an exception to the layout spec's size-fitting paragraph**, which keeps every threadless row
+of slot 6 and shrinks only the threaded ones to a count. Once implemented, ADR 0071 amends that
+paragraph (and ADR 0055 where it restates it): after the slots already dropped before slot 6 (12, 11, 13,
+13a, 14, 10, 9), "Probably minor" rows first lose their paragraph and become one line each (number,
+location, title), before any main row of To consider is touched. Only if those lines still do not fit
+does the rest become a count naming the result JSON. That is reachable only by reviews too large for
+GitHub's comment. The threadless rows of the main section keep the layout spec's rule.
+
+In the 422 fallback, where no finding has a thread, the rows stay in the same collapsed section with
+the same paragraph, and "Details of each finding" does not repeat them. The local report
+(`src/sinks/markdown.ts`) adds a "Probably minor" group after the main group, with full bodies.
 
 ### Answers to collapsed findings
 
-A collapsed finding has no thread, so no `Verdict:` reply arrives on it. The signal for the reopen
-conditions is the local verdict (`wachiman history --verdict`) and fix commits that touch a collapsed
-finding's location. For the priority trial (ADR 0059), findings with `section: minor` are counted apart,
-and they are left out of the answered-rate denominators of their cells, so the cells keep comparing
-threaded findings.
+A collapsed finding has no thread, so no `Verdict:` reply arrives on it. Three signals remain, and
+only the first is new work:
+
+- **Planted and confirmed bugs.** The demo-shop runs of layer 4 show whether a planted bug lands in
+  "Probably minor". This is the main check of the first reopen condition, and it needs no reply.
+- **Outcomes the engine already counts.** `wachiman memory report` and `calibrate` count a finding as
+  `fixed` when the loop settled it (the cited code changed and the finding did not come back) and by
+  the local verdict (`wachiman history --verdict`). AC15 makes them show `section: minor` as its own
+  row. These come from local runs, so a CI-only repository produces few of them.
+- **The blind sample.** `calibrate --judge` keeps drawing collapsed findings, so a person judges them
+  without seeing the section.
+
+For a CI-only repository, the reopen conditions are checked on the demo-shop runs and the blind
+sample, not on replies.
+
+The priority trial (ADR 0059) keeps every finding in its denominators, as decision 6 there requires:
+nothing is dropped from a count. Its reports split each cell by section, so a lower answered rate in
+"Probably minor" shows up instead of diluting the main rows. The section is not a key of the
+calibration table. It changes neither severity nor confidence, the table's keys, and the judged
+warranted action does not depend on where the row is shown. The per-finding `section` field lets a
+later analysis split a cell if the two groups turn out to differ.
 
 ## Settings
 
@@ -196,7 +223,7 @@ threaded findings.
 | --- | --- | --- |
 | Workflow input | `ranker` | `off` (default) or `jev` |
 | Workflow secret | `TYPESAFE_API_KEY` | optional |
-| Environment | `WACHIMAN_RANKER`, `TYPESAFE_API_KEY`, `WACHIMAN_RANKER_URL` | as above; the URL defaults to `https://api.typesafe.ai/v1/systemone` and is read only from the environment, never from `.wachiman.yml` |
+| Environment | `WACHIMAN_RANKER`, `TYPESAFE_API_KEY`, `WACHIMAN_RANKER_URL` | as above; the URL defaults to `https://api.typesafe.ai/v1/systemone` and is read only from the environment, never from `.wachiman.yml`. It must be `https`; plain `http` is accepted only on `localhost` and `127.0.0.1`, for tests, the rule `ledger_url` already follows (`docs/on-your-machine.md`). Any other URL makes no call |
 | `.wachiman.yml` (base commit, CI only) | `ranker` | `off` or `jev`; ignored by local reviews |
 | CLI | `wachiman local --ranker jev` | turns it on locally; `WACHIMAN_RANKER=jev` does the same |
 
