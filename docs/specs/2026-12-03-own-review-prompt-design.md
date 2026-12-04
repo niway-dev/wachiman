@@ -56,7 +56,7 @@ flowchart LR
 | # | What it builds | Criteria | Risk | Depends on |
 | --- | --- | --- | --- | --- |
 | 1 | Finding sources: stamped per call, kept through deduplication and verification, written to the result, the run files and the index | AC1, AC2, AC3, AC4 | 🟡 Medium | — |
-| 2 | Own prompt beside patrol in `wachiman local`: the setting, the flag, the extra call, the estimate, the summary line | AC5, AC6, AC7, AC8, AC10, AC14, AC15 | 🟡 Medium | 1 |
+| 2 | Own prompt beside patrol in `wachiman local`: the setting, the flag, the extra call, the estimate, the summary line | AC5, AC6, AC7, AC8, AC10, AC14, AC15, AC17 | 🟡 Medium | 1 |
 | 3 | Own prompt instead of patrol's task in `wachiman local` | AC9 | 🟡 Medium | 2 |
 | 4 | The beside role in GitHub Actions: read at the base commit, counted by the room gate, marked in the comment | AC11, AC12, AC13, AC16 | 🔴 High | 2 |
 
@@ -98,6 +98,7 @@ flowchart LR
 - The extra call is not in the estimate and a review spends past its budget.
 - An own prompt tells the model to read outside the review's scope and the engine relies on the
   prompt, not on its tool list and directories, to stop it.
+- A batch with no room for its extra calls makes the beside call anyway, or a retry pays for it twice.
 
 ## Acceptance criteria
 
@@ -117,6 +118,7 @@ flowchart LR
 - [ ] **AC14** A beside call whose output does not fit the findings schema is dropped like a failed K9 call: patrol's findings are still reported and the summary says the own prompt returned nothing usable. An instead call with such output fails its batch as a failed patrol call does today.
 - [ ] **AC15** The provider request of an own-prompt call has the same tool list and the same readable directories as the patrol call of the same batch.
 - [ ] **AC16** In Actions, a configured prompt file that does not exist at the base commit does not stop the review: it runs as if no own prompt were set, and the comment says the file was not found.
+- [ ] **AC17** A batch that runs the patrol call alone for lack of room makes no beside call, and the summary says on how many batches the own prompt did not run. On a retry of a batch, a beside result from the first attempt is kept and the call is not made again.
 
 ---
 
@@ -179,6 +181,15 @@ the framing, outside the file's reach.
 
 - **Beside** (layer 2): one more call per batch, in flight with the patrol call and the K9 calls.
   Its findings join the same merge.
+  A batch that skips its K9 units for lack of room (the budget has room for one call; `skipK9` in
+  the engine) also skips the beside call: the patrol call runs alone, and the summary says on how
+  many batches the own prompt did not run and why. The instead role is unaffected, because it is
+  the patrol call. The reason: the beside call is treated like a K9 unit wherever the engine has to
+  choose (open question 5 says the same for a failed call), and Wachiman's own review is the one
+  call that always runs. On a rate-limit retry of a batch no K9 unit runs again and the K9 results
+  of the first attempt are carried over; a beside result from the first attempt is carried over the
+  same way and the call is not made again, while a beside call that failed in the first attempt
+  stays dropped (open question 5: not retried).
 - **Instead** (layer 3): the patrol call's task section is the file's text. Everything else the
   patrol call does (contracts, claim assignments, thread replies) follows its current prompt; the
   layer's plan says which sections belong to "the task" and which to the framing, and AC9 checks
@@ -194,7 +205,7 @@ the framing, outside the file's reach.
   question 2 the own prompt also runs on batches with no code file, so the estimate has to count
   own-prompt batches apart from K9 batches. That change of shape is part of layer 2.
 - **Mode.** `patrol` and `detective` keep their meaning. Detective with an own prompt beside makes
-  1 + K9 units + 1 calls on a batch with code and 2 calls on a batch without.
+  1 + K9 units + 1 calls on a batch with code and 2 calls on a batch without. The estimate counts the beside call only on batches that will make it.
 
 ### Layer 4: GitHub Actions
 
