@@ -1334,6 +1334,21 @@ describe("review modes", () => {
       expect(on.requests[0].addDirs).toHaveLength(off.requests[0].addDirs?.length ?? 0);
     });
 
+    test("a comment finding of the instead call keeps its severity: the comment rule is not in its prompt, so it does not cap", async () => {
+      const comment = () => ({
+        costUsd: 0.2,
+        structuredOutput: out({ files_reviewed: ["src/a.ts"], findings: [finding("Comment (tautology): repeats the code", 1)] }),
+      });
+      const severityOf = async (input: ReviewInput) => {
+        const result = await reviewChange(input, options(), coreDeps(insteadProvider(comment)).deps);
+        return result.findings.map((f) => f.severity);
+      };
+      const off = await severityOf(branchInput({ commentsPointToDocs: true }));
+      const instead = await severityOf(branchInput({ commentsPointToDocs: true, ownPrompt: ownPrompt() }));
+      expect(instead).not.toEqual(off);
+      expect(instead).toEqual(await severityOf(branchInput()));
+    });
+
     test("the thread-reply section stays in the instead call", async () => {
       const thread: Thread = { comment_id: 11, path: "src/a.ts", line: 2, finding: "b is wrong", replies: [] };
       const provider = insteadProvider();

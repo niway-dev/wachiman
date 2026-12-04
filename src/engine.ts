@@ -6324,7 +6324,7 @@ async function reviewBatch(
         relativisePaths(raw, ctx.headDir),
         deps.lineCounter ?? repoLineCounter(ctx.headDir),
         deps.warn,
-        ctx.commentsPointToDocs === true,
+        ctx.commentsPointToDocs === true && ctx.ownPrompt?.runs !== "instead",
       );
     const checked = read && {
       ...read,
