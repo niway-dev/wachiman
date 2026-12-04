@@ -169,7 +169,6 @@ describe("the core", () => {
       ["bun.lock", ENTRY_LINE, "fix", "security", LOCKFILE_MESSAGES.undeclared.title, "diff"],
       ["bun.lock", TRUSTED_LINE, "fix", "security", LOCKFILE_MESSAGES.trusted.title, "diff"],
     ]);
-    // Built with no model call: the engine is the only source (ADR 0070).
     for (const f of result.findings) expect(f.sources).toEqual([{ call: "engine" }]);
   });
 

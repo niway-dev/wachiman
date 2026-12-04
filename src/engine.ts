@@ -923,7 +923,6 @@ export function dedupeFindings<T extends Finding>(findings: T[]): T[] {
       kept.set(key, f);
       continue;
     }
-    // The kept finding is chosen as before; it carries both findings' sources (ADR 0070).
     const winner = rank(f) < rank(old) ? f : old;
     const sources = unionSources(old.sources, f.sources);
     kept.set(key, sources ? { ...winner, sources } : winner);
@@ -6248,7 +6247,6 @@ async function reviewBatch(
         deps.warn,
         ctx.commentsPointToDocs === true,
       );
-    // The engine names the call as it reads the output: whatever `sources` the model sent is replaced (ADR 0070).
     const checked = read && { ...read, findings: stampSource(read.findings, callSource(deps, limits, "patrol", result.model)) };
     // Why: docs/specs/2026-12-02-review-modes-design.md, "Failures".
     const output = checked && k9.findings.length > 0 ? { ...checked, findings: [...checked.findings, ...k9.findings] } : checked;
