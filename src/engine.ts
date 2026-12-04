@@ -1402,7 +1402,7 @@ const estimateTail = (estimate: boolean) => (estimate ? ` · ${ESTIMATE_NOTE}` :
 export function buildReview(input: {
   /** A finding's `anchor`, when given (a `ReviewResult`'s), decides inline or body; else its file's patch does. */
   output: Omit<ReviewOutput, "findings"> & {
-    findings: (Finding & Partial<Pick<ResultFinding, "anchor" | "origin" | "verification" | "priority" | "rank">>)[];
+    findings: (Finding & Partial<Pick<ResultFinding, "anchor" | "origin" | "verification" | "priority" | "rank" | "ranker">>)[];
   };
   files: ReviewFile[];
   headSha: string;
@@ -1489,6 +1489,8 @@ export function buildReview(input: {
     if (f.severity === "info") continue;
     const section = sectionOf(f);
     if (section === "pre-existing" || section === "inconclusive") continue;
+    // A finding the ranker set under "Probably minor" is listed only in that section (ADR 0071 decision 2).
+    if (f.ranker?.section === "minor") continue;
     const onLine = f.anchor ? f.anchor === "diff" : commentable.get(f.path)?.has(f.line);
     if (onLine) {
       onLines.push(f);

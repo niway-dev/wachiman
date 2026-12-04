@@ -6,6 +6,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { buildReview } from "../engine";
 import type { FindingRanker } from "../formats";
 import { renderReviewBody } from "./render";
 import { buildView, refusedView, type FindingRow, type ViewInput } from "./view";
@@ -241,6 +242,22 @@ describe("buildView with the ranker's section", () => {
     expect(view.minor).toHaveLength(1);
     expect(view.minor?.[0]).toMatchObject({ title: "low", line: 3, inlineThread: false, outsideDiff: false });
     expect(view.findings.consider[0]).toMatchObject({ title: "kept", inlineThread: true, outsideDiff: false });
+  });
+
+  test("buildReview opens no inline comment for a minor finding on a diff line and counts it in the body", () => {
+    const { output, files } = make([f("low", { ranker: ranker(1, 1, "minor") }), f("kept", { ranker: ranker(4, 4, "main") })]);
+    const built = buildReview({
+      output,
+      files: files.map((x) => ({ ...x, patch: "@@ -0,0 +1,5 @@\n+a\n+b\n+c\n+d\n+e" })),
+      headSha: SHA,
+      since: null,
+      scoped: false,
+      costUsd: 0,
+      modelLabel: "m",
+    });
+    expect(built.comments).toHaveLength(1);
+    expect(built.comments[0]?.body).toContain("kept");
+    expect(built.state?.findings.by_placement).toMatchObject({ inline: 1, outside_diff: 0, body: 1 });
   });
 
   test("the section comes from the stored field, not from a threshold the renderer knows", () => {
