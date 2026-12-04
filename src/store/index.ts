@@ -252,8 +252,10 @@ function fill(db: Database, root: string, warn: (line: string) => void): number 
     for (const f of replay(runs, verdicts).findings) {
       finding.run(key, f.firstId, f.severity, f.topic, f.status, f.verdict?.verdict ?? null, f.lastSeenAt);
       const calls = Array.isArray(f.sources) ? f.sources.filter((x) => x && typeof x.call === "string") : [];
-      for (const x of calls.length > 0 ? calls : [{ call: "" }])
-        source.run(key, f.firstId, x.call, (x as { provider?: string }).provider ?? "", (x as { model?: string }).model ?? "");
+      for (const x of calls.length > 0 ? calls : [{ call: "" }]) {
+        const { provider, model } = x as { provider?: unknown; model?: unknown };
+        source.run(key, f.firstId, x.call, typeof provider === "string" ? provider : "", typeof model === "string" ? model : "");
+      }
     }
     for (const v of verdicts.values()) verdict.run(key, v.firstId, typeof v.at === "string" ? v.at : null, v.verdict);
     for (const l of loops) {

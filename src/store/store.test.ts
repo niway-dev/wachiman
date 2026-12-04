@@ -188,6 +188,20 @@ describe("the local index", () => {
         query<{ provider: string; model: string }>(index, "SELECT provider, model FROM finding_sources WHERE call = 'patrol'"),
       ).toEqual([{ provider: "claude-code", model: "m1" }]);
     });
+
+    test("a source whose provider or model is not a string is indexed with an empty value, and the rebuild does not throw", () => {
+      const { wachiman, index, root } = fixtureHome();
+      const [first] = readdirSync(join(root, ALPHA.key, "runs"));
+      const later = JSON.parse(readFileSync(join(root, ALPHA.key, "runs", first), "utf8")) as HistoryRun;
+      const odd = { call: "patrol", provider: { name: "x" }, model: ["m"] };
+      later.result.findings[0] = { ...later.result.findings[0], sources: [odd] } as unknown as (typeof later.result.findings)[number];
+      later.savedAt = "2026-11-05T10:00:00.000Z";
+      writeRun(root, later);
+      expect(() => refreshIndex(wachiman, warn)).not.toThrow();
+      expect(
+        query<{ provider: string; model: string }>(index, "SELECT provider, model FROM finding_sources WHERE call = 'patrol'"),
+      ).toEqual([{ provider: "", model: "" }]);
+    });
   });
 
   test("a new run file and a new loop file each make an up-to-date index rebuild", () => {
