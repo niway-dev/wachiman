@@ -1149,6 +1149,7 @@ describe("review modes", () => {
         expect(result.findings.map((f) => f.title)).toEqual(["review found this"]);
         expect(result.batches[0].status).toBe("reviewed");
         expect(result.provider.ownPrompt?.unusable).toBe(1);
+        expect(validate(resultSchema, result)).toEqual([]);
         expect(providerLine(result)).toContain("it returned nothing usable on 1 of 1 batch");
         expect(warnings.some((w) => w.includes("own prompt"))).toBe(true);
         // Dropped, not retried within the batch.
@@ -1189,6 +1190,7 @@ describe("review modes", () => {
         ]);
         expect(result.provider.ownPrompt).toMatchObject({ batches: 2, skipped: 1 });
         expect(providerLine(result)).toContain("it did not run on 1 of 2 batches");
+        expect(validate(resultSchema, result)).toEqual([]);
       });
 
       test("a skipped call is not counted as a dropped one", async () => {
