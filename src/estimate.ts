@@ -36,6 +36,8 @@ export interface ReviewEstimate {
   callsPerBatch?: number;
   /** How many of `batches` run the K9 units (a batch of only docs and tests makes the review call alone). Absent when every batch does. */
   k9Batches?: number;
+  /** How many extra calls the repository's own prompt makes (one on every batch that runs it), apart from the K9 units. Absent without an own prompt. */
+  ownPromptCalls?: number;
   usd: number;
 }
 
@@ -46,12 +48,13 @@ export interface ReviewEstimate {
  */
 export function estimateReview(
   files: ReviewFile[],
-  opts: { batches: number; batchBudgetUsd: number; model: string; callsPerBatch?: number; k9Batches?: number },
+  opts: { batches: number; batchBudgetUsd: number; model: string; callsPerBatch?: number; k9Batches?: number; ownPromptCalls?: number },
 ): ReviewEstimate {
   const perBatchUsd = perBatchFor(opts.model, opts.batchBudgetUsd);
   const calls = opts.callsPerBatch ?? 1;
   const k9Batches = calls > 1 ? Math.min(opts.k9Batches ?? opts.batches, opts.batches) : 0;
   const all = calls > 1 && k9Batches === opts.batches;
+  const own = opts.ownPromptCalls ?? 0;
   return {
     files: files.length,
     lines: files.reduce((sum, f) => sum + f.additions + f.deletions, 0),
@@ -59,6 +62,7 @@ export function estimateReview(
     perBatchUsd,
     ...(k9Batches > 0 ? { callsPerBatch: calls } : {}),
     ...(k9Batches > 0 && !all ? { k9Batches } : {}),
-    usd: (opts.batches + k9Batches * (calls - 1)) * perBatchUsd,
+    ...(own > 0 ? { ownPromptCalls: own } : {}),
+    usd: (opts.batches + k9Batches * (calls - 1) + own) * perBatchUsd,
   };
 }

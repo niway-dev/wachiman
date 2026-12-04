@@ -27,7 +27,7 @@
  * best-effort, not a sandbox: it relies on the consumer repository's trust assumption (only trusted people push).
  * The command-line entry point is `src/cli.ts`.
  */
-import { ownPromptFrom, type OwnPrompt } from "./own-prompt";
+import { ownPromptFrom, type OwnPrompt, type OwnPromptRole } from "./own-prompt";
 import { ENGINE_SOURCE, stampSource, unionSources, type FindingCall, type FindingSource } from "./finding-sources";
 import { buildK9Prompt, buildOwnPrompt, k9UnitsFor, modeNote, parseMode, REVIEW_MODES, type K9Unit, type ReviewMode } from "./lenses";
 import {
@@ -3188,7 +3188,13 @@ export function k9UnitsForBatch<U>(files: readonly { filename: string }[], units
  * priced per batch, times the calls each makes in the mode (the review call, and in detective
  * one more for each K9 unit, but only in a batch that has code: see `k9UnitsForBatch`).
  */
-export function estimateFor(files: ReviewFile[], config: EngineConfig, rules?: readonly PathRule[]): ReviewEstimate {
+export function estimateFor(
+  files: ReviewFile[],
+  config: EngineConfig,
+  rules?: readonly PathRule[],
+  /** The role of the repository's own prompt, when the run has one: `beside` is one more call on every batch, a batch with no code included. */
+  ownPrompt?: OwnPromptRole,
+): ReviewEstimate {
   const planned = planBatches(files, { maxLines: config.batchLines, maxChars: config.batchChars }, rules);
   const units = k9UnitsOf(config.mode);
   return estimateReview(files, {
@@ -3197,6 +3203,7 @@ export function estimateFor(files: ReviewFile[], config: EngineConfig, rules?: r
     model: config.model,
     callsPerBatch: 1 + units.length,
     k9Batches: planned.filter((b) => k9UnitsForBatch(b.files, units).length > 0).length,
+    ...(ownPrompt === "beside" ? { ownPromptCalls: planned.length } : {}),
   });
 }
 
@@ -3208,6 +3215,13 @@ const usd0 = (n: number) => `$${n}`;
 const count = (n: number) => n.toLocaleString("en-US");
 
 export function estimateTerms(e: ReviewEstimate): string {
+  const own = e.ownPromptCalls
+    ? ` + ${count(e.ownPromptCalls)} own-prompt call${e.ownPromptCalls === 1 ? "" : "s"} × ${usd2(e.perBatchUsd)} a call`
+    : "";
+  return `${reviewTerms(e)}${own}`;
+}
+
+function reviewTerms(e: ReviewEstimate): string {
   if (e.callsPerBatch === undefined) return `${count(e.batches)} batches × ${usd2(e.perBatchUsd)} a batch`;
   const k9 = `${e.callsPerBatch} calls (the review and ${e.callsPerBatch - 1} K9 units)`;
   if (e.k9Batches !== undefined)

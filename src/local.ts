@@ -576,7 +576,9 @@ export function sizeWarning(estimate: ReviewEstimate, budgetUsd: number, model: 
       ? `above the $${roomUsd.toFixed(2)} the batches get out of this run's budget, $${budgetUsd.toFixed(2)} (WACHIMAN_BUDGET_USD), once the verifier and memory reserves are taken`
       : `above this run's budget, $${budgetUsd.toFixed(2)} (WACHIMAN_BUDGET_USD)`;
   const terms =
-    estimate.callsPerBatch === undefined ? `${estimate.batches} batches × $${estimate.perBatchUsd.toFixed(2)}` : estimateTerms(estimate);
+    estimate.callsPerBatch === undefined && estimate.ownPromptCalls === undefined
+      ? `${estimate.batches} batches × $${estimate.perBatchUsd.toFixed(2)}`
+      : estimateTerms(estimate);
   return `warning: reviewing all of this would cost about $${estimate.usd.toFixed(2)} at API prices (${terms} for ${model}), ${above}. Local runs are never refused; this one continues and stops at that budget, so the review may be partial. Raise WACHIMAN_BUDGET_USD to cover the estimate, or review less.`;
 }
 
@@ -745,7 +747,7 @@ export async function runLocal(
         reviewable.map((f) => f.filename),
       ),
     );
-    const warning = sizeWarning(estimateFor(kept, config, input.pathRules), config.budgetUsd, config.model, room);
+    const warning = sizeWarning(estimateFor(kept, config, input.pathRules, input.ownPrompt?.runs), config.budgetUsd, config.model, room);
     if (warning) io.stderr(warning);
     const usage = await usageOpening;
     const recorder = usage.begin(
