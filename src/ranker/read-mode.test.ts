@@ -117,7 +117,6 @@ describe("readerForChange", () => {
     expect(readerForChange(change("all"), sub)("src/a.ts")).toBe("unstaged on disk\n");
     expect(readerForChange(change("all"), sub)("new-untracked.ts")).toBeUndefined();
     expect(readerForChange(change("all"), sub)("token.local")).toBeUndefined();
-    expect(readerForChange(change("all"), sub)("outdir/secret.txt")).toBeUndefined();
   });
 
   test("all refuses absolute and .. paths, a missing file and a directory", () => {

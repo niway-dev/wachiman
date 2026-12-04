@@ -163,6 +163,15 @@ describe("scoreStates", () => {
     expect(step.costEstimated).toBe(true);
   });
 
+  test("a 200 answer that is not JSON leaves the finding unscored and counts the estimate", async () => {
+    const step = await scoreStates(["abcdefghi"], { key: KEY, fetch: asFetch(async () => new Response("<html>oops</html>")) });
+    expect(step.scores).toEqual([undefined]);
+    expect(step.calls).toBe(1);
+    expect(step.inputTokens).toBe(3);
+    expect(step.costEstimated).toBe(true);
+    expect(stepStatus(step)).toBe("failed");
+  });
+
   test("the range ends 0 and 4 are valid scores", async () => {
     const step = await scoreStates(["a"], { key: KEY, fetch: asFetch(async () => ok(0, 4, 1)) });
     expect(step.scores).toEqual([{ behaves: 0, importance: 4 }]);

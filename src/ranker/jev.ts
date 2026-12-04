@@ -144,10 +144,6 @@ export async function scoreStates(states: (string | undefined)[], deps: JevDeps)
   return out;
 }
 
-/**
- * Checked in this order: no key is `no-key`; an address the URL rule refused is `failed`; nothing eligible is
- * `none` (no call); otherwise all scored is `ran`, some unscored is `partial`, all unscored is `failed`.
- */
 export function stepStatus(
   step: Pick<ScoreStep, "unscored" | "scores" | "noKey" | "refused">,
 ): "ran" | "none" | "partial" | "failed" | "no-key" {

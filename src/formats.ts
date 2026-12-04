@@ -428,7 +428,7 @@ export const NO_V1_DISTRIBUTED =
 /**
  * The `/1` form of a result, for committed-change JSON (ADR 0030). Pure. It keeps the surviving
  * findings and every `/1` field, drops what `/1` has no place for (the account, the root
- * verification, each finding's origin, verification, tier, priority and rank, the trial arm) and says in one notice what the
+ * verification, each finding's origin, verification, tier, priority and rank, the trial arm, and the ranker's `execution.ranker` and per-finding `ranker`) and says in one notice what the
  * verifier did. A working-tree result has no `/1` form: its head is a tree id, and a tree id must
  * never pass for a commit.
  */

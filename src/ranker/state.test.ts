@@ -52,6 +52,12 @@ describe("buildState", () => {
   });
 });
 
+describe("buildState construction", () => {
+  test("a file ending in a newline keeps its empty last line, as the benchmark's split does", () => {
+    expect(buildState({ ...finding, line: 1 }, () => "a\n")).toContain("1> a\n2  \n");
+  });
+});
+
 describe("buildState limits", () => {
   test("each code line is cut to 500 characters and the body to 4,000", () => {
     const long = "x".repeat(700);

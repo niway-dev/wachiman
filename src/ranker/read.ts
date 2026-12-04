@@ -55,11 +55,7 @@ export function gitIndexReader(run: CommandRunner, cwd: string): ReadFileAtCommi
   };
 }
 
-/**
- * `--working-tree all`: unstaged edits have no git object, so the file is read from disk, and only when
- * git tracks it and it is a regular file (never a symlink) whose real path stays inside the repository root.
- * An untracked or ignored file, such as a local secrets file the model cited, is never read.
- */
+/** `--working-tree all`: see "The state sent to Jev" in the spec. */
 export function diskReader(run: CommandRunner, repoDir: string): ReadFileAtCommit {
   const top = topLevelOf(run, repoDir);
   return (path) => {

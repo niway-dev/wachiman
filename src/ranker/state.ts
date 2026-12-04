@@ -1,7 +1,6 @@
 /**
- * The state sent to Jev for one finding: the finding, then 61 lines of the cited file centred on the
- * line. The same construction as the benchmark that measured the rule, so the measurement carries over.
- * Nothing else is sent: no diff, no other file, no repository name.
+ * The state sent to Jev for one finding: see "The state sent to Jev" in
+ * docs/specs/2026-12-04-jev-finding-ranker-design.md.
  */
 import type { Finding } from "../engine";
 

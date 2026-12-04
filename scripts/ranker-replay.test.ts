@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { auc, movedRows, parseJsonl, prStats, runScope, type ReplayRow } from "./ranker-replay";
+import { auc, formatPrScope, movedRows, parseJsonl, prStats, runScope, type ReplayRow } from "./ranker-replay";
 
 const row = (o: Partial<ReplayRow> & { id: string | number }): ReplayRow => ({
   run: "r1",
@@ -81,9 +81,21 @@ describe("--scope pr", () => {
   test("a threshold of zero moves nothing", () => {
     expect(prStats(rows, 0).moved).toBe(0);
   });
-  test("the rule runs per pull request", () => {
+  test("the same findings in two pull requests each move", () => {
     const two = [...rows, ...rows.map((r) => ({ ...r, pr: "p2", id: `x${r.id}` }))];
     expect(movedRows(two, 2).size).toBe(4);
+  });
+  test("the denominators: all findings, and the eligible Consider ones", () => {
+    const s = prStats(rows, 2);
+    expect(s.findings).toBe(6);
+    expect(s.eligible).toBe(3);
+    expect(s.moved).toBe(2);
+    const more = [...rows, row({ id: 7, severity: "blocker", label: "fp" }), row({ id: 8, severity: "info", label: "fp" })];
+    const s2 = prStats(more, 2);
+    expect(s2.findings).toBe(8);
+    expect(s2.eligible).toBe(3);
+    expect(s2.moved).toBe(2);
+    expect(formatPrScope(more, [2])).toContain("moved 2/8 findings (25.0%), 2/3 eligible Consider (66.7%)");
   });
 });
 

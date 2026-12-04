@@ -2,7 +2,7 @@
  * Replays the Jev ranker over labelled, already-scored findings, to measure the rule and to choose its threshold.
  *
  *   bun scripts/ranker-replay.ts <findings.jsonl> --scope run
- *   bun scripts/ranker-replay.ts <findings.jsonl> --scope pr --consider-only --threshold 3.5,4,4.5
+ *   bun scripts/ranker-replay.ts <findings.jsonl> --scope pr --threshold 3.5,4,4.5
  *
  * Input: JSONL, one finding per line, no header:
  *   {"run": string, "pr": string, "id": string|number, "severity": "blocker"|"fix"|"consider"|"info",
@@ -17,7 +17,7 @@
  * confidence; R1 = rank(behaves) + rank(baseline); R2 = rank(behaves + importance) + rank(baseline)) and prints
  * the AUC of golden against fp per run and pooled (mean over runs).
  *
- * `--scope pr --consider-only` applies the engine's rule (`src/ranker/rule.ts`, not a copy) to the eligible
+ * `--scope pr` applies the engine's rule (`src/ranker/rule.ts`, not a copy) to the eligible
  * Consider findings of each pull request, for each threshold, and prints what moved to "Probably minor".
  */
 import { readFileSync } from "node:fs";
@@ -126,6 +126,8 @@ export function runScope(rows: ReplayRow[]): { runs: RunAuc[]; pooled: RunAuc } 
 export interface ThresholdStats {
   threshold: number;
   findings: number;
+  /** Findings the rule may move: eligible Consider findings. */
+  eligible: number;
   moved: number;
   goldens: number;
   movedGoldens: number;
@@ -169,6 +171,7 @@ export function prStats(rows: ReplayRow[], threshold: number): ThresholdStats {
   return {
     threshold,
     findings: rows.length,
+    eligible: rows.filter(isEligible).length,
     moved: moved.size,
     goldens,
     movedGoldens: g(moved),
@@ -191,7 +194,7 @@ export function formatRunScope(res: ReturnType<typeof runScope>): string {
 export function formatPrScope(rows: ReplayRow[], thresholds: number[]): string {
   const runs = [...new Set(rows.map((r) => r.run))];
   const one = (label: string, s: ThresholdStats) =>
-    `${label.padEnd(24)} T=${s.threshold}: moved ${s.moved}/${s.findings}, goldens moved ${s.movedGoldens}/${s.goldens} (${pct(s.shareGoldensMoved)}), hc goldens moved ${s.movedHcGoldens}/${s.hcGoldens}, precision visible ${pct(s.precisionVisible)}`;
+    `${label.padEnd(24)} T=${s.threshold}: moved ${s.moved}/${s.findings} findings (${pct(s.findings ? s.moved / s.findings : undefined)}), ${s.moved}/${s.eligible} eligible Consider (${pct(s.eligible ? s.moved / s.eligible : undefined)}), goldens moved ${s.movedGoldens}/${s.goldens} (${pct(s.shareGoldensMoved)}), hc goldens moved ${s.movedHcGoldens}/${s.hcGoldens}, precision visible ${pct(s.precisionVisible)}`;
   const out: string[] = [];
   for (const t of thresholds) {
     out.push(one("pooled", prStats(rows, t)));
@@ -216,7 +219,7 @@ function main(argv: string[]): number {
   const flag = (n: string) => (argv.includes(n) ? argv[argv.indexOf(n) + 1] : undefined);
   const scope = flag("--scope");
   if (!file || (scope !== "run" && scope !== "pr")) {
-    console.error("usage: bun scripts/ranker-replay.ts <findings.jsonl> --scope run | --scope pr --consider-only --threshold T[,T...]");
+    console.error("usage: bun scripts/ranker-replay.ts <findings.jsonl> --scope run | --scope pr --threshold T[,T...]   (--consider-only is accepted and ignored)");
     return 2;
   }
   const rows = parseJsonl(readFileSync(file, "utf8"));
@@ -226,8 +229,8 @@ function main(argv: string[]): number {
   }
   const raw = flag("--threshold");
   const thresholds = (raw ?? "").split(",").map(Number);
-  if (!argv.includes("--consider-only") || !raw || thresholds.some((t) => !Number.isFinite(t))) {
-    console.error("--scope pr needs --consider-only and --threshold T[,T...]");
+  if (!raw || thresholds.some((t) => !Number.isFinite(t))) {
+    console.error("--scope pr needs --threshold T[,T...]");
     return 2;
   }
   console.log(formatPrScope(rows, thresholds));
