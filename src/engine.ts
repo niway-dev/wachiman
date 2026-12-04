@@ -27,7 +27,7 @@
  * best-effort, not a sandbox: it relies on the consumer repository's trust assumption (only trusted people push).
  * The command-line entry point is `src/cli.ts`.
  */
-import { ENGINE_SOURCE, stampSource, type FindingCall, type FindingSource } from "./finding-sources";
+import { ENGINE_SOURCE, stampSource, unionSources, type FindingCall, type FindingSource } from "./finding-sources";
 import { buildK9Prompt, k9UnitsFor, modeNote, parseMode, REVIEW_MODES, type K9Unit, type ReviewMode } from "./lenses";
 import {
   ESTIMATE_NOTE,
@@ -909,8 +909,9 @@ export function assignThreads<T extends { path: string }>(threads: T[], batches:
 /**
  * One finding per path, line and topic: two reports of the same defect (from two batches, or the
  * model and the engine's ADR notice) are kept once, at the higher severity; on a tie, the first
- * wins. Two findings on one line with different topics (a bug and a rule violation on one
- * statement) are two defects and both stay.
+ * wins. The kept finding gets the union of both findings' sources (ADR 0070). Two findings on one
+ * line with different topics (a bug and a rule violation on one statement) are two defects and
+ * both stay.
  */
 export function dedupeFindings<T extends Finding>(findings: T[]): T[] {
   const rank = (f: Finding) => SEVERITIES.indexOf(f.severity);
@@ -918,7 +919,14 @@ export function dedupeFindings<T extends Finding>(findings: T[]): T[] {
   for (const f of findings) {
     const key = `${f.path}:${f.line}:${f.topic}`;
     const old = kept.get(key);
-    if (!old || rank(f) < rank(old)) kept.set(key, f);
+    if (!old) {
+      kept.set(key, f);
+      continue;
+    }
+    // The kept finding is chosen as before; it carries both findings' sources (ADR 0070).
+    const winner = rank(f) < rank(old) ? f : old;
+    const sources = unionSources(old.sources, f.sources);
+    kept.set(key, sources ? { ...winner, sources } : winner);
   }
   return [...kept.values()];
 }

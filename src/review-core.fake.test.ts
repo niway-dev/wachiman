@@ -920,5 +920,24 @@ describe("review modes", () => {
       expect(JSON.stringify(provider.requests[0].outputSchema)).not.toContain("sources");
       expect(result.findings[0].sources).toEqual([{ call: "patrol", provider: "fake", model: result.provider.model }]);
     });
+
+    test("two calls that report the same path, line and topic give one finding listing both calls", async () => {
+      const provider = byKind(
+        () => ({ structuredOutput: out({ files_reviewed: ["src/a.ts"], findings: [finding("review found this", 3)] }) }),
+        (r) => ({
+          structuredOutput: out({ files_reviewed: ["src/a.ts"], findings: [finding("k9 same defect", unitOf(r) === "between" ? 3 : 4)] }),
+        }),
+        4,
+      );
+      const result = await reviewChange(branchInput(), detective(), coreDeps(provider).deps);
+      const { model } = result.provider;
+      const merged = result.findings.filter((f) => f.line === 3);
+      expect(merged).toHaveLength(1);
+      expect(merged[0].title).toBe("review found this");
+      expect(merged[0].sources).toEqual([
+        { call: "patrol", provider: "fake", model },
+        { call: "k9:between", provider: "fake", model },
+      ]);
+    });
   });
 });
