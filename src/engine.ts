@@ -6344,6 +6344,15 @@ async function reviewBatch(
   }
 }
 
+/** The findings of one side call that sit in the batch's own files, checked against the head and stamped with the call's source. */
+function ownFileFindings(deps: CoreDeps, raw: ReviewOutput, headDir: string, files: Set<string>, source: ReturnType<typeof callSource>) {
+  const checked = checkOutput(relativisePaths(raw, headDir), deps.lineCounter ?? repoLineCounter(headDir), deps.warn, false);
+  return stampSource(
+    checked.findings.filter((f) => files.has(f.path)),
+    source,
+  );
+}
+
 /** The findings of the K9 units that answered, and the ids of the units a rate-limit retry must not run again. */
 type K9Settled = { findings: Finding[]; settled: Set<string>; dropped: Set<string> };
 
@@ -6383,11 +6392,7 @@ function settleK9Calls(
       deps.warn(`K9 unit ${unit.id} returned no usable output (${r.value.terminalReason}) and is dropped.`);
       continue;
     }
-    const checked = checkOutput(relativisePaths(raw, headDir), deps.lineCounter ?? repoLineCounter(headDir), deps.warn, false);
-    const found = stampSource(
-      checked.findings.filter((f) => own.has(f.path)),
-      callSource(deps, limits, `k9:${unit.id}`, r.value.model),
-    );
+    const found = ownFileFindings(deps, raw, headDir, own, callSource(deps, limits, `k9:${unit.id}`, r.value.model));
     deps.log(`K9 unit ${unit.id}: ${found.length} finding(s), ${r.value.turns} turns, $${r.value.costUsd.toFixed(2)}`);
     total.findings.push(...found);
   }
@@ -6420,12 +6425,7 @@ function settleOwnCall(
   }
   let found: Finding[];
   try {
-    const checked = checkOutput(relativisePaths(raw, headDir), deps.lineCounter ?? repoLineCounter(headDir), deps.warn, false);
-    const own = new Set(files.map((f) => f.filename));
-    found = stampSource(
-      checked.findings.filter((f) => own.has(f.path)),
-      callSource(deps, limits, "prompt", r.model),
-    );
+    found = ownFileFindings(deps, raw, headDir, new Set(files.map((f) => f.filename)), callSource(deps, limits, "prompt", r.model));
   } catch (error) {
     deps.warn(
       `The own prompt's call returned output that does not fit the findings schema and is dropped: ${error instanceof Error ? error.message : String(error)}`,
