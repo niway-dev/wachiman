@@ -565,7 +565,10 @@ export async function main(argv: string[], env: Record<string, string | undefine
     // No `.wachiman.yml` at the base commit: say so in the log and the job summary, never in the review comment.
     const settingsNotices: string[] = [];
     // `withBaseSettings` already read the file unless model and effort were set explicitly; only then read it here.
-    if (effective === "review" && (settingsMissing ?? (!wantsRepoSettings(routed) && settingsFileMissing(defaultGh, repo, pr)))) {
+    if (
+      effective === "review" &&
+      (settingsMissing ?? (!wantsRepoSettings(routed, { ranker: true }) && settingsFileMissing(defaultGh, repo, pr)))
+    ) {
       const notice = missingSettingsNotice("the base commit");
       settingsNotices.push(notice);
       console.log(notice);

@@ -14,7 +14,7 @@
  * built-in defaults. `paths` and `review` are read whatever those say: they are review policy, not
  * a spend choice.
  */
-import { UsageError, type EngineConfig, type SettingSource } from "./config";
+import { parseRanker, RANKER_SETTINGS, UsageError, type EngineConfig, type RankerSetting, type SettingSource } from "./config";
 import { PER_BATCH_USD } from "./estimate";
 import { DEFAULT_MODELS } from "./providers";
 import { DEFAULT_MODE, REVIEW_MODES, parseMode, type ReviewMode } from "./lenses";
@@ -89,6 +89,10 @@ export interface RepoSettings {
   mode?: ReviewMode;
   /** Why `mode` was ignored, said once by `applyRepoSettings` when the file's mode would have counted. */
   modeNotice?: string;
+  /** `off` or `jev`; absent when the file sets none or sets another value. Only a CI run reads it, from the base commit (ADR 0072). */
+  ranker?: RankerSetting;
+  /** Why `ranker` was ignored, said once by `applyRepoSettings` when the file's ranker would have counted. */
+  rankerNotice?: string;
   /** The `memory` values that were valid; the rest keep their defaults (`resolveMemorySettings`). */
   memory?: Partial<MemorySettings>;
   /** Why a `memory` value was ignored, one line each. Set only when something was. */
@@ -215,7 +219,7 @@ export function parseRepoSettings(content: string): RepoSettings {
   if (doc === null || doc === undefined) return {};
   if (typeof doc !== "object" || Array.isArray(doc)) {
     throw new UsageError(
-      `${SETTINGS_PATH} must be a mapping of settings (kind, model, effort, mode, paths, memory, review), like \`effort: high\`.`,
+      `${SETTINGS_PATH} must be a mapping of settings (kind, model, effort, mode, ranker, paths, memory, review), like \`effort: high\`.`,
     );
   }
   const map = doc as Record<string, unknown>;
@@ -241,6 +245,13 @@ export function parseRepoSettings(content: string): RepoSettings {
     if (parsed) settings.mode = parsed;
     else
       settings.modeNotice = `${SETTINGS_PATH}: mode must be one of ${REVIEW_MODES.join(", ")}, got ${JSON.stringify(mode)}; reviewing as ${DEFAULT_MODE}`;
+  }
+  const ranker = map.ranker;
+  if (ranker !== undefined && ranker !== null) {
+    const parsed = typeof ranker === "string" ? parseRanker(ranker) : undefined;
+    if (parsed) settings.ranker = parsed;
+    else
+      settings.rankerNotice = `${SETTINGS_PATH}: ranker must be ${RANKER_SETTINGS.join(" or ")}, got ${JSON.stringify(ranker)}; the ranker is off`;
   }
   if (map.paths !== undefined && map.paths !== null) {
     const paths = parsePathRules(map.paths);
@@ -369,7 +380,11 @@ export function skippedFileModel(provider: string, model: string): string | unde
 export function applyRepoSettings(
   config: EngineConfig,
   settings: RepoSettings,
-  opts: { where: string; warn: (line: string) => void },
+  /**
+   * `ranker: true` only for a read of the pull request's base commit (`withBaseSettings`): the file's `ranker` sends
+   * code to a third party, so a local read never applies it (ADR 0072 decision 3).
+   */
+  opts: { where: string; warn: (line: string) => void; ranker?: boolean },
 ): EngineConfig {
   const next = { ...config };
   if (config.modelSource === "default" && settings.model !== undefined) {
@@ -393,22 +408,39 @@ export function applyRepoSettings(
       opts.warn(`${settings.modeNotice} (read at ${opts.where})`);
     }
   }
+  if (opts.ranker && config.rankerSource === "default") {
+    if (settings.ranker !== undefined) {
+      next.ranker = settings.ranker;
+      next.rankerSource = "file";
+    } else if (settings.rankerNotice !== undefined) {
+      opts.warn(`${settings.rankerNotice} (read at ${opts.where})`);
+    }
+  }
   return next;
 }
 
 /** Whether the file may change anything: only a default is ever replaced, so an explicit pair needs no read. */
-export const wantsRepoSettings = (config: Pick<EngineConfig, "modelSource" | "effortSource" | "modeSource">) =>
-  config.modelSource === "default" || config.effortSource === "default" || config.modeSource === "default";
+export const wantsRepoSettings = (
+  config: Pick<EngineConfig, "modelSource" | "effortSource" | "modeSource"> & Partial<Pick<EngineConfig, "rankerSource">>,
+  /** `ranker: true` for the pull request path, which reads `ranker` from the base commit; a local read leaves it out. */
+  opts: { ranker?: boolean } = {},
+) =>
+  config.modelSource === "default" ||
+  config.effortSource === "default" ||
+  config.modeSource === "default" ||
+  (opts.ranker === true && config.rankerSource === "default");
 
 /** `model`, `effort` and `mode` that came from the file, for a log line; undefined when none did. */
 export function fileSettingsNote(
-  config: Pick<EngineConfig, "model" | "modelSource" | "effort" | "effortSource" | "mode" | "modeSource">,
+  config: Pick<EngineConfig, "model" | "modelSource" | "effort" | "effortSource" | "mode" | "modeSource"> &
+    Partial<Pick<EngineConfig, "ranker" | "rankerSource">>,
   where: string,
 ): string | undefined {
   const parts = [
     ...(config.modelSource === "file" ? [`model ${config.model}`] : []),
     ...(config.effortSource === "file" ? [`effort ${config.effort}`] : []),
     ...(config.modeSource === "file" ? [`mode ${config.mode}`] : []),
+    ...(config.rankerSource === "file" ? [`ranker ${config.ranker}`] : []),
   ];
   return parts.length === 0 ? undefined : `${parts.join(", ")} from ${SETTINGS_PATH} at ${where}`;
 }

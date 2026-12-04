@@ -1971,7 +1971,7 @@ export function withBaseSettings(
   /** Called when the base commit has no `.wachiman.yml` (not when it is empty, broken or unreadable), so the caller need not read it again. */
   onMissing: () => void = () => {},
 ): EngineConfig {
-  if (!wantsRepoSettings(config)) return config;
+  if (!wantsRepoSettings(config, { ranker: true })) return config;
   const sha = baseSha(gh, repo, pr);
   let settings: RepoSettings | undefined;
   try {
@@ -1986,7 +1986,7 @@ export function withBaseSettings(
     return config;
   }
   const where = `the base commit ${sha.slice(0, 7)}`;
-  const next = applyRepoSettings(config, settings, { where, warn });
+  const next = applyRepoSettings(config, settings, { where, warn, ranker: true });
   const note = fileSettingsNote(next, where);
   if (note) log(`settings: ${note}`);
   return next;
