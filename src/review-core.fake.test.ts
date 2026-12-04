@@ -939,5 +939,25 @@ describe("review modes", () => {
         { call: "k9:between", provider: "fake", model },
       ]);
     });
+
+    test("a finding the verifier keeps has the same sources after verification as before it", async () => {
+      const unverified = await reviewChange(branchInput(), options(), coreDeps(byKind(reviewAnswer, () => ({}), 1)).deps);
+      const verdicts = {
+        verdicts: [{ id: "c1", verdict: "supported", reason: "yes", checked: [{ snapshot: "head", path: "src/a.ts", line: 1 }] }],
+      };
+      const verifier = new FakeProvider([() => ({ costUsd: 0.1, structuredOutput: verdicts })]);
+      const verified = await reviewChange(
+        branchInput(),
+        { ...reviewOptionsOf(loadConfig({ WACHIMAN_VERIFY: "1" }), 5) },
+        coreDeps(
+          byKind(reviewAnswer, () => ({}), 1),
+          verifier,
+        ).deps,
+      );
+      expect(verifier.requests).toHaveLength(1);
+      expect(verified.findings[0].verification.status).toBe("supported");
+      expect(unverified.findings[0].sources).toEqual([{ call: "patrol", provider: "fake", model: unverified.provider.model }]);
+      expect(verified.findings[0].sources).toEqual(unverified.findings[0].sources);
+    });
   });
 });
