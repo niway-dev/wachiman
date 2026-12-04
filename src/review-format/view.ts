@@ -334,7 +334,6 @@ export function buildView(input: ViewInput): ReviewView {
       ...where(f.path, f.line),
       title: f.title,
       body: f.body,
-      // A finding the ranker set under Probably minor has no thread, even on a diff line (nor is it outside the diff).
       inlineThread: inDiff && !isMinor,
       outsideDiff: mine && !inDiff && !isMinor,
     });
