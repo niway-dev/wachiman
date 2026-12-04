@@ -118,7 +118,6 @@ interface Framing {
   scope?: string;
 }
 
-/** The part of the framing before the task. */
 const framingHead = (o: Framing) => `You are reviewing ${o.describe}, checked out at its head commit ${o.headSha}.
 The pull request's title, body and author are in ${o.dir}/pr.json.${o.scope ? `\nThe review covers ${o.scope}.` : ""}
 
@@ -137,7 +136,6 @@ lines). Use that number as a finding's \`line\`. Report paths relative to the re
 const RETURN_INSTRUCTION = `Return \`contracts\` and \`thread_replies\` as empty lists, \`files_reviewed\` with the files you read
 in full, and a one-sentence \`summary\`.`;
 
-/** The part of the framing after the task: evidence, the severity rules, the repository instructions and the diff. */
 const framingTail = (o: Framing) => `${o.evidence ? `\n${o.evidence}\n` : ""}
 ${o.rules}${o.instructions}
 
