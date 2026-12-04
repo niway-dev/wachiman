@@ -10,10 +10,10 @@
 import type { Contract } from "../contracts";
 import type { BatchReport, Confidence, Finding, ReviewFile, ReviewOutput, Severity, Topic, Unreviewable } from "../engine";
 import type { Fidelity } from "../fidelity/types";
-import type { FindingRanker, Origin, ResultFinding, ResultVerificationV2, Tier, VerifierStop } from "../formats";
+import type { Origin, ResultFinding, ResultVerificationV2, Tier, VerifierStop } from "../formats";
 import { MEMORY_OVER_BUDGET } from "../memory/load";
 import { MEMORY_ENTRY_NOTICE, MEMORY_EXCEPTIONS_NOT_APPLIED, MUTED_HEADING } from "../memory/mute";
-import { rankFindings } from "../ranker/rule";
+import { orderByRanker } from "../ranker/order";
 import { priorityOf, type Arm, type Priority } from "../priority";
 import type { JudgementKind, JudgementItem, RiskFact, RiskKind, RiskLevel, RiskMap } from "../risk";
 import { sectionOf, tierWord } from "../verify";
@@ -289,20 +289,6 @@ export function splitMemoryNotices(summary: string): { prose: string; notices: s
   return { prose: paragraphs.slice(0, at).join("\n\n"), notices: paragraphs.slice(at).join("\n\n") };
 }
 
-/** The findings with those of To consider in the ranker's order; the same array when none carries a ranker record. */
-function orderedByRanker<F extends { confidence?: Confidence; ranker?: FindingRanker }>(findings: F[], slotOf: (f: F) => FindingSlot): F[] {
-  const at = findings.flatMap((f, i) => (slotOf(f) === "consider" ? [i] : []));
-  if (!at.some((i) => findings[i]!.ranker)) return findings;
-  const order = rankFindings(
-    at.map((i) => ({ confidence: findings[i]!.confidence, behaves: findings[i]!.ranker?.behaves, importance: findings[i]!.ranker?.importance })),
-  );
-  const out = [...findings];
-  order.forEach((r, k) => {
-    out[at[k]!] = findings[at[r.index]!]!;
-  });
-  return out;
-}
-
 export function buildView(input: ViewInput): ReviewView {
   const { output, files, headSha, since } = input;
   const commentable = input.commentable ?? new Map<string, ReadonlySet<number>>();
@@ -333,7 +319,7 @@ export function buildView(input: ViewInput): ReviewView {
             ? "consider"
             : "toFix";
   };
-  for (const f of orderedByRanker(output.findings, slotOf)) {
+  for (const f of orderByRanker(output.findings, (f) => slotOf(f) === "consider")) {
     const slot = slotOf(f);
     // As the engine decides today: a finding of this change has a thread when its line is in the diff.
     const mine = slot === "toFix" || slot === "consider";

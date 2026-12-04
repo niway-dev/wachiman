@@ -17,6 +17,7 @@ import {
   plainLabel,
   privateNote,
   profileText,
+  MINOR_HEADING,
   sections,
   verificationNotes,
   workspaceLines,
@@ -58,6 +59,8 @@ export function renderTerminal(
     return `${location(f)}  ${plainLabel(f)}${entry ? `  ${historyLabel(entry)}` : ""}\n${indent([neutralise(f.body), ...(refs.length > 0 ? [`Sibling references: ${refs.join(", ")}`] : []), ...notes].join("\n"), "    ")}`;
   };
   blocks.push(...grouped.main.map(finding));
+  if (grouped.minor.length > 0)
+    blocks.push(`${MINOR_HEADING} (${grouped.minor.length}), Consider findings the ranker judged likely minor:`, ...grouped.minor.map(finding));
   if (grouped.inconclusive.length > 0)
     blocks.push("Inconclusive (the verifier could not settle these):", ...grouped.inconclusive.map(finding));
   if (grouped["pre-existing"].length > 0)

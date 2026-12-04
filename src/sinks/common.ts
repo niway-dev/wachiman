@@ -16,6 +16,7 @@ import {
 } from "../engine";
 import { plainText, privateContextLine, type ResultSibling } from "../distributed";
 import type { Citation, ResultFinding } from "../formats";
+import { orderByRanker } from "../ranker/order";
 import { sectionOf, verificationSegment, type Section } from "../verify";
 import type { Settled } from "../history/types";
 import { modeNote } from "../lenses";
@@ -65,15 +66,24 @@ export function verificationNotes(f: Reported): Note[] {
   return notes;
 }
 
+/** The local report's group of Consider findings the ranker set aside. */
+export const MINOR_HEADING = "Probably minor";
+
 export const SECTION_TITLES: Record<Exclude<Section, "main">, { heading: string; note: string }> = {
   inconclusive: { heading: "Inconclusive", note: "The verifier looked at these and could not settle them." },
   "pre-existing": { heading: "Pre-existing", note: "True, but not introduced by this change." },
 };
 
 /** The findings of a result by section, each with its index in `result.findings` (the history labels use it). */
-export function sections(result: ReviewResult): Record<Section, { f: ResultFinding; index: number }[]> {
-  const out: Record<Section, { f: ResultFinding; index: number }[]> = { main: [], inconclusive: [], "pre-existing": [] };
-  result.findings.forEach((f, index) => out[sectionOf(f)].push({ f, index }));
+export function sections(
+  result: ReviewResult,
+): Record<Section | "minor", { f: ResultFinding; index: number }[]> {
+  const out: Record<Section | "minor", { f: ResultFinding; index: number }[]> = { main: [], minor: [], inconclusive: [], "pre-existing": [] };
+  const items = result.findings.map((f, index) => ({ f, index, confidence: f.confidence, ranker: f.ranker }));
+  const inConsider = ({ f }: (typeof items)[number]) => f.severity === "consider" && sectionOf(f) === "main";
+  for (const { f, index } of orderByRanker(items, inConsider)) {
+    out[inConsider({ f } as (typeof items)[number]) && f.ranker?.section === "minor" ? "minor" : sectionOf(f)].push({ f, index });
+  }
   return out;
 }
 
