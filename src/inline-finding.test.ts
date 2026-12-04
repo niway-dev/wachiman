@@ -59,7 +59,9 @@ describe("inlineFindingBody, priority arm (AC2)", () => {
 
   test("the four glosses", () => {
     const row = (f: Partial<Finding>) => inlineFindingBody(finding(f)).split("\n")[2];
-    expect(row({ severity: "blocker", topic: "security", confidence: "high" })).toBe("| **Priority** | **Must** · a change is requested before merge |");
+    expect(row({ severity: "blocker", topic: "security", confidence: "high" })).toBe(
+      "| **Priority** | **Must** · a change is requested before merge |",
+    );
     expect(row({ severity: "fix", topic: "bug", confidence: "high" })).toBe(
       "| **Priority** | **Should** · a change is expected; answer if you disagree |",
     );
