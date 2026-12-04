@@ -198,14 +198,22 @@ describe("runRankerStep", () => {
     expect(out.run).toMatchObject({ status: "failed", calls: 0, unscored: 1 });
   });
 
-  test("the key never reaches a log line, the findings or the run record", async () => {
-    const logs: string[] = [];
-    const out = await runRankerStep(
-      [finding()],
-      deps({ fetch: asFetch(async () => new Response(`bad ${KEY}`, { status: 401 })), log: (l) => logs.push(l) }),
-    );
-    expect(JSON.stringify(out)).not.toContain(KEY);
-    expect(logs.join("\n")).not.toContain(KEY);
+  test("the key never reaches a log line, the findings or the run record, whether a call or a read throws it", async () => {
+    for (const over of [
+      { fetch: asFetch(async () => Promise.reject(new Error(`connect failed, Authorization: Bearer ${KEY}`))) },
+      {
+        read: (): string => {
+          throw new Error(`boom ${KEY}`);
+        },
+      },
+    ]) {
+      const logs: string[] = [];
+      const out = await runRankerStep([finding()], deps({ ...over, log: (l) => logs.push(l) }));
+      expect(logs.length).toBeGreaterThan(0);
+      expect(logs.join("\n")).toContain("[key]");
+      expect(JSON.stringify(out)).not.toContain(KEY);
+      expect(logs.join("\n")).not.toContain(KEY);
+    }
   });
 });
 
