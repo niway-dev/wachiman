@@ -1,5 +1,7 @@
 /** The ranker step over a fake Jev server: what it sets on findings and on `execution.ranker` (AC3, AC5, AC8 wiring). */
 import { describe, expect, test } from "bun:test";
+import type { Finding } from "../engine";
+import type { FindingRanker, Origin } from "../formats";
 import { rankerRunLine } from "./line";
 import { runRankerStep, type RankerStepDeps } from "./step";
 
@@ -9,17 +11,28 @@ const answer = (b: number, i: number, tokens = 1000) =>
 const asFetch = (f: (url: string, init: RequestInit) => Promise<Response>) =>
   ((u: string, init: RequestInit) => f(u, init)) as unknown as typeof fetch;
 
-const finding = (over: Partial<{ severity: string; topic: string; origin: string; title: string; path: string }> = {}) => ({
+type F = {
+  path: string;
+  line: number;
+  severity: Finding["severity"];
+  topic: Finding["topic"];
+  title: string;
+  body: string;
+  origin: Origin;
+  ranker?: FindingRanker;
+};
+const finding = (
+  over: Partial<{ severity: Finding["severity"]; topic: Finding["topic"]; origin: Origin; title: string; path: string }> = {},
+): F => ({
   path: "src/a.ts",
   line: 2,
   severity: "consider" as const,
-  topic: "correctness" as const,
+  topic: "bug" as const,
   title: "T",
   body: "B",
   origin: "introduced" as const,
   ...over,
 });
-type F = ReturnType<typeof finding>;
 
 const deps = (over: Partial<RankerStepDeps> = {}): RankerStepDeps => ({
   key: KEY,

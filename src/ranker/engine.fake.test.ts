@@ -57,7 +57,7 @@ const FINDINGS = [
   finding({ title: "real one", path: "src/b.ts", line: 1 }),
   finding({ title: "a fix", severity: "fix", confidence: "high" }),
 ];
-const reviewed = new FakeProviderOutput();
+const reviewed = FakeProviderOutput();
 function FakeProviderOutput() {
   return {
     files_reviewed: ["src/a.ts", "src/b.ts"],

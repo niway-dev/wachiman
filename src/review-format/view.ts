@@ -141,6 +141,8 @@ export type GlanceRow =
 
 /** Strings the renderer writes at the end of the body exactly as given (slots 15 and 16, and the receipt before them). */
 export interface FooterView {
+  /** The ranker's `<sub>` line, written only when the ranker was on, before the receipt and the cost line. */
+  rankerLine?: string;
   /** The signed spend-ledger receipt, immediately before the cost line. Never cut. */
   receipt?: string;
   /** The `<sub>` cost line: `readAutoCost` reads its last `$`. */

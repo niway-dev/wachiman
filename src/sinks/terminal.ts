@@ -8,6 +8,7 @@ import { agentPrompt } from "./agent-prompt";
 import {
   coverageText,
   estimateLine,
+  rankerLines,
   historyLabel,
   indent,
   instructionNote,
@@ -76,7 +77,7 @@ export function renderTerminal(
     );
   }
   if (result.summary) blocks.push(`Summary:\n${indent(neutralise(result.summary), "    ")}`);
-  blocks.push([estimateLine(result), stopLine(result), providerLine(result, opts.settingsFrom)].join("\n"));
+  blocks.push([estimateLine(result), ...rankerLines(result), stopLine(result), providerLine(result, opts.settingsFrom)].join("\n"));
   if (opts.agentPrompt) blocks.push(agentPrompt(result));
   return `${blocks.join("\n\n")}\n`;
 }

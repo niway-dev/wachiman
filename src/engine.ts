@@ -28,6 +28,7 @@
  * The command-line entry point is `src/cli.ts`.
  */
 import { defaultRunner } from "./pr-template/gh";
+import { rankerRunLine } from "./ranker/line";
 import { readerForChange } from "./ranker/read";
 import { runRankerStep, type CoreRankerDeps } from "./ranker/step";
 import { buildK9Prompt, k9UnitsFor, modeNote, parseMode, REVIEW_MODES, type K9Unit, type ReviewMode } from "./lenses";
@@ -191,6 +192,7 @@ import {
   REVIEW_RESULT_V2,
   assertReviewInputFormat,
   type Origin,
+  type RunRanker,
   type Profile,
   type ResultFinding,
   type ResultVerificationV2,
@@ -1430,6 +1432,8 @@ export function buildReview(input: {
   modeNote?: string;
   /** An automatic run: its footer gets the flag the pull request's ceiling sums (ADR 0012). */
   automatic?: boolean;
+  /** What the ranker did, when it was on: one `<sub>` line before the receipt and the cost line. */
+  ranker?: RunRanker;
   /** The ledger's footer lines (receipt, or a note that the run was not counted), written immediately before the cost line. */
   receiptLine?: string;
   /** The budget the operator approved for this head (ADR 0062): the cost line names it. */
@@ -1562,6 +1566,7 @@ export function buildReview(input: {
     pushOnly: input.pushOnly,
     earlierThreads: input.earlierThreads,
     footer: {
+      ...(input.ranker ? { rankerLine: `<sub>${rankerRunLine(input.ranker)}</sub>` } : {}),
       ...(input.receiptLine ? { receipt: input.receiptLine } : {}),
       costLine: costLine({
         modelLabel,
@@ -4808,6 +4813,7 @@ export function githubReview(
     modeNote: modeNote(result.provider.mode ?? "patrol", result.provider.k9Units?.length ?? 0, result.provider.k9Dropped ?? 0),
     effort: result.provider.effort,
     automatic: github.automatic,
+    ranker: result.execution.ranker,
     receiptLine: github.receiptLine,
     mention: github.mention,
     ...(github.repo ? { repo: github.repo } : {}),

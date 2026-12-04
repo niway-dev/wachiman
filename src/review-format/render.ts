@@ -53,6 +53,7 @@ export type SlotId =
   | "notReviewedFiles"
   | "details"
   | "answer"
+  | "ranker"
   | "receipt"
   | "cost"
   | "markers";
@@ -652,6 +653,7 @@ export function renderSlots(view: ReviewView, fit: Fit = WHOLE): Slot[] {
   add("details", details(view, fit));
   // No thread in the 422 body: "answer in its thread" would point nowhere.
   if (!view.inlineRefused) add("answer", ANSWER_LINE);
+  add("ranker", view.footer.rankerLine);
   add("receipt", view.footer.receipt);
   add("cost", view.footer.costLine);
   if (view.footer.markers.length > 0) add("markers", view.footer.markers.join("\n\n"));
