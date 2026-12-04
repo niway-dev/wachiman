@@ -66,7 +66,9 @@ Reading it for the three ideas:
   lenses. That supports a "beside" role and does not prove it for a team's prompt.
 - **A second reviewer.** Not measured. The one Codex run did not finish.
 - **Cheap watchers.** The Haiku arm ran the same three lens prompts on a smaller model. It mostly
-  found again what the normal call finds in some runs. That says a noise filter cannot recover
+  found again what the normal call finds in some runs: the union of its two runs is 7 important
+  defects against 6 for the released engine, and 10 for the same lenses on Sonnet. That says a
+  noise filter cannot recover
   defects those three prompts never raised on Haiku. It does not test the idea as stated: many
   narrow tasks, smaller units of code, then a filter. The closest thing tried is the pipeline
   called Morel in the same note (many narrow hunters per 200-line unit, a challenge and a
@@ -108,8 +110,10 @@ briefed without the main session's conclusions. Both rejected it as one change. 
    A reviewer that removes findings on judgment needs its own decision.
 5. **Agreement is not yet evidence.** Marking a finding two calls agree on as more likely correct
    has to be measured first.
-6. **The first squad experiment compared six calls with three,** so a gain could come from more
-   calls and not from a second provider. Experiment 2 below fixes that.
+6. **The second-reviewer experiment first proposed had a confound.** It was to run the three
+   lenses on Claude and the same three on Codex (six lens calls) and compare with detective (three
+   lens calls), so a gain could come from more calls and not from a second provider. Experiment 2
+   below adds the arms that separate the two.
 
 The independent reviewer did not check: sandbox isolation on Linux runners, the cost of mixed
 providers, whether agreement improves precision.
@@ -140,9 +144,12 @@ Needs layers 1 and 2 of the design.
 | A | Patrol, the text in the focus file |
 | B | Patrol, the text as an own prompt beside |
 | C | Patrol twice, findings merged, no text (equal spend to B) |
+| D | The text instead of patrol's task (needs layer 3) |
 
 The text is a review prompt written by someone outside the project who has not seen the cases.
-B must beat both A and C for the "beside" role to be worth shipping to GitHub Actions. This is
+B must beat both A and C for the "beside" role to be worth shipping to GitHub Actions. D against
+A says what a repository loses and gains by replacing patrol's task; the "instead" role stays
+local until that is known. This is
 also the open question 4 of the spec and the first reopen condition of
 [ADR 0069](../adr/0069-a-repository-may-run-its-own-review-prompt-beside-or-instead-of-patrols-task-and-the-review-says-so.md).
 

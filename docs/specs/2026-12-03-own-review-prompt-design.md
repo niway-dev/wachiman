@@ -56,9 +56,9 @@ flowchart LR
 | # | What it builds | Criteria | Risk | Depends on |
 | --- | --- | --- | --- | --- |
 | 1 | Finding sources: stamped per call, kept through deduplication and verification, written to the result, the run files and the index | AC1, AC2, AC3, AC4 | 🟡 Medium | — |
-| 2 | Own prompt beside patrol in `wachiman local`: the setting, the flag, the extra call, the estimate, the summary line | AC5, AC6, AC7, AC8, AC10 | 🟡 Medium | 1 |
+| 2 | Own prompt beside patrol in `wachiman local`: the setting, the flag, the extra call, the estimate, the summary line | AC5, AC6, AC7, AC8, AC10, AC14, AC15 | 🟡 Medium | 1 |
 | 3 | Own prompt instead of patrol's task in `wachiman local` | AC9 | 🟡 Medium | 2 |
-| 4 | Both in GitHub Actions: read at the base commit, counted by the room gate, marked in the comment | AC11, AC12, AC13 | 🔴 High | 2 |
+| 4 | The beside role in GitHub Actions: read at the base commit, counted by the room gate, marked in the comment | AC11, AC12, AC13, AC16 | 🔴 High | 2 |
 
 ## Open questions
 
@@ -73,12 +73,14 @@ flowchart LR
    prompt finds more as its own call, because experiment 1 of the research note needs them to run.
    Default: accept that order, keep the roles local and undocumented on the website until
    experiment 1 is scored, and start layer 4 only if the beside call beats both the focus file and
-   patrol repeated at equal spend.
+   patrol repeated at equal spend. Layer 4 brings only the beside role to GitHub Actions; the
+   instead role stays local until its own arm of experiment 1 is scored.
 5. **A failed own-prompt call beside patrol.** Default: like a K9 unit: patrol's findings are posted,
    the summary says the own prompt did not run, and the batch is not retried for it.
 
 ## Out of scope
 
+- The instead role in GitHub Actions.
 - A second provider in the same review, and a partner call on another provider.
 - A model or provider per call.
 - Cheap watcher calls with a noise filter.
@@ -107,11 +109,14 @@ flowchart LR
 - [ ] **AC6** With an own prompt set to run beside patrol, each batch makes one more call whose prompt holds the file's text as its task inside the engine's framing and schema, and its findings carry the source `prompt`.
 - [ ] **AC7** The local summary names the prompt file, where it was read from (a commit or the working tree) and whether it ran beside or instead of patrol.
 - [ ] **AC8** The cost estimate printed before the run counts the extra call.
-- [ ] **AC9** With an own prompt set to run instead, the patrol call's task is the file's text and none of the built-in patrol task; K9 units are unaffected; the summary says Wachiman's own patrol task did not run.
+- [ ] **AC9** With an own prompt set to run instead, the patrol call's task is the file's text and none of the built-in patrol task; K9 units are unaffected; that call's findings carry the source `prompt` and none carries `patrol`; the summary says Wachiman's own patrol task did not run.
 - [ ] **AC10** A prompt file that is missing, empty or over 64 KB stops the run with a usage error before any model call.
-- [ ] **AC11** In Actions the prompt is read at the pull request's base commit; a pull request that changes the file is reviewed with the base copy and the comment says so.
+- [ ] **AC11** In Actions the beside prompt is read at the pull request's base commit; a pull request that changes the file is reviewed with the base copy and the comment says so.
 - [ ] **AC12** The review comment marks each finding that came from the repository's prompt, and its footer names the prompt file and the commit it was read at.
 - [ ] **AC13** The room gate's estimate counts the extra call, so a review it cannot pay for in full is skipped as today.
+- [ ] **AC14** A beside call whose output does not fit the findings schema is dropped like a failed K9 call: patrol's findings are still reported and the summary says the own prompt returned nothing usable. An instead call with such output fails its batch as a failed patrol call does today.
+- [ ] **AC15** The provider request of an own-prompt call has the same tool list and the same readable directories as the patrol call of the same batch.
+- [ ] **AC16** In Actions, a configured prompt file that does not exist at the base commit does not stop the review: it runs as if no own prompt were set, and the comment says the file was not found.
 
 ---
 
@@ -149,16 +154,20 @@ not change, so the model can neither set nor see it.
   sources, in a stable order. The same applies to the later deduplication passes after the
   confidence rule and after verification.
 - The verifier is not a source: it judges findings, it does not produce them.
-- The result format gains one optional field per finding, `sources`. The change is additive, which
-  is the condition [ADR 0019](../adr/0019-a-review-core-behind-source-and-sink-ports-and-a-local-subscription-mode.md)
-  sets for a format change. A reader that does not know the field ignores it.
-- The run file holds the result, so it holds the sources with no further change.
+- The `/2` result format gains one optional field per finding, `sources`, on `ResultFindingV2`.
+  The `/1` form is unchanged: `toResultV1` leaves the field out, as it does `mode` and the risk
+  map, so a `/1` reader sees no difference. Within `/2` the change is additive, the condition
+  [ADR 0019](../adr/0019-a-review-core-behind-source-and-sink-ports-and-a-local-subscription-mode.md)
+  sets for a format change.
+- The run file holds the `/2` result, so it holds the sources with no further change.
 - The index gains a source per finding and moves to schema version 4. An older index is rebuilt
   from the run files as the version rule already requires; a run file with no `sources` gives an
   empty value.
 - Nothing in the comment changes in this layer.
 
-A retry of a batch is the same call for this purpose: its findings carry `patrol`.
+A retry of a batch is the same call for this purpose: its findings carry `patrol`. The call names
+whose task ran: when the repository's text replaces patrol's task (layer 3), that call's findings
+carry `prompt`, so the marks of AC12 cover them.
 
 ### Layers 2 and 3: the own prompt in local reviews
 
@@ -189,7 +198,7 @@ the framing, outside the file's reach.
 
 ### Layer 4: GitHub Actions
 
-Read at the base commit, as [ADR 0049](../adr/0049-model-and-effort-in-wachiman-yml-read-from-the-base-commit.md)
+The beside role only. Read at the base commit, as [ADR 0049](../adr/0049-model-and-effort-in-wachiman-yml-read-from-the-base-commit.md)
 does for `model`, `effort` and `mode`. The room gate
 ([ADR 0062](../adr/0062-a-review-the-run-cannot-pay-for-in-full-is-skipped-and-the-operator-approves-a-budget-for-one-head.md))
 uses the same estimate as layer 2. The comment marks own-prompt findings and the footer names the

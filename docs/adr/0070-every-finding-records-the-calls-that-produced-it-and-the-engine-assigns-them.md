@@ -29,7 +29,8 @@ Three things need that fact:
 ## Decision
 
 1. **A source is the call, the provider and the model.** The call is `patrol`, `k9:<unit id>` or
-   `prompt` (a repository's own prompt). A finding the engine builds with no model call, such as
+   `prompt` (a repository's own prompt). The call names whose task ran, so a patrol call whose task
+   was replaced by the repository's text is `prompt`, and such a review has no `patrol` source. A finding the engine builds with no model call, such as
    the notice that a pull request edits an accepted decision record (`adrNotices`), has the call
    `engine` and no provider or model. A finding has a list of sources, never empty for a finding
    produced after this change.
@@ -40,8 +41,10 @@ Three things need that fact:
 3. **Deduplication keeps the union.** When two findings share a key, the kept finding carries both
    findings' sources. Which finding is kept does not change.
 4. **The verifier is not a source.** It judges findings; its verdict already has its own fields.
-5. **Sources live in the result, so in the run files, and in the index.** The result format gains
-   one optional field per finding. The SQLite index gains a source per finding and a new schema
+5. **Sources live in the result, so in the run files, and in the index.** The `/2` result format
+   gains one optional field per finding (`ResultFindingV2` in `src/formats.ts`). The `/1` form does
+   not get it: `toResultV1` leaves it out, as it does `mode` and the risk map. The run files hold
+   the `/2` form and the index is built from them. The SQLite index gains a source per finding and a new schema
    version; an older run file is indexed with an empty source.
 6. **The comment marks only findings from a repository's own prompt.** Patrol and K9 sources are
    data, not text in the comment. The footer keeps naming the mode as
