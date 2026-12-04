@@ -75,9 +75,11 @@ a constraint T is fitted under (AC16); it becomes a stop only when no T meets it
 
 ## Open questions
 
-1. Threshold value. Layer 1c sets it from the replay, after the agreement and variance gate, by the rule
-   in AC16. The cached answers point to T = 5 (26% moved, 11.0% of goldens and 3.5% of High/Critical
-   goldens hidden on the held-out runs). Until AC16 records T, the code holds this provisional 5.
+1. Threshold value. Layer 1c measured the gate (Spearman 0.994 on 1,338 exact-commit findings; 0 of
+   50 findings changed section across 3 calls) and AC16 gives T = 5.1: 27.4% of Consider findings
+   moved, 11.7% of goldens and 3.8% of High/Critical goldens hidden on the held-out runs
+   (`docs/research/2026-12-04-jev-ranker-agreement.md`, in layer 1c). Layer 1 holds the provisional 5
+   until layer 1c lands.
 2. Whether to also show Jev's `confidence` field. It is not measured, so this spec does not use it.
 3. TypeSafe's data retention and training policy was not found in primary sources. It must be read
    before the docs in layer 3 describe it. Until then, `SECURITY.md` states that it is unknown.
