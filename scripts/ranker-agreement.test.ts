@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { join } from "node:path";
 import type { ScoreStep } from "../src/ranker/jev";
 import {
   BatchFailed,
@@ -98,9 +99,19 @@ describe("numberFlag", () => {
   });
   test("the script exits 2 with the message on a bad numeric flag, before reading any file", () => {
     const run = Bun.spawnSync(
-      ["bun", "scripts/ranker-agreement.ts", "--inputs", "/nonexistent", "--cache", "/nonexistent", "--threshold", "abc"],
+      [
+        process.execPath,
+        join(import.meta.dir, "ranker-agreement.ts"),
+        "--inputs",
+        "/nonexistent",
+        "--cache",
+        "/nonexistent",
+        "--threshold",
+        "abc",
+      ],
       {
         env: { PATH: process.env.PATH ?? "" },
+        cwd: join(import.meta.dir, ".."),
       },
     );
     expect(run.exitCode).toBe(2);
@@ -120,7 +131,10 @@ describe("cacheKey", () => {
       inputTokens: 0,
       calls: 0,
       failedCalls: 0,
-      scores: { [cacheKey("a", "main").replace("#nf1", "#nf0")]: { behaves: 1, importance: 1 } },
+      scores: {
+        [cacheKey("a", "main").replace("#nf1", "#nf0")]: { behaves: 1, importance: 1 },
+        [cacheKey("a", "main").replace(/#jev-[\d.]+#/, "#jev-0.0.1#")]: { behaves: 1, importance: 1 },
+      },
     };
     const calls: string[][] = [];
     await scoreWithCache(["a"], "main", cache, { key: "k", capUsd: 1, save: () => {}, batch: 10, score: fake(calls) });
