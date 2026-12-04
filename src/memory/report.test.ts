@@ -129,7 +129,6 @@ describe("buildReport", () => {
   test("findings the ranker set under Probably minor are their own row beside the main ones, with the same outcomes (AC15)", () => {
     const withMinor = runs();
     const minor = { name: "jev", model: "m", prompt: "nf1", rule: "r2", behaves: 1, importance: 1, section: "minor" };
-    // F2 (fixed later) and F4 (judged not-important) were shown as Probably minor.
     (withMinor[0].result.findings[1] as unknown as { ranker: object }).ranker = minor;
     (withMinor[1].result.findings[1] as unknown as { ranker: object }).ranker = minor;
     const report = buildReport({ runs: withMinor, verdicts: VERDICTS, files: FILES, use: USED });
@@ -146,7 +145,6 @@ describe("buildReport", () => {
     const text = renderReport(report);
     expect(text).toContain("total minor");
     expect(text).toContain("2026-10 minor");
-    // Without the ranker the report has no minor part at all.
     const plain = buildReport({ runs: runs(), verdicts: VERDICTS, files: FILES, use: USED });
     expect("minor" in plain).toBe(false);
     expect(renderReport(plain)).not.toContain("minor");

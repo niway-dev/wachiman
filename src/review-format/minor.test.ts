@@ -38,10 +38,8 @@ describe("the Probably minor sub-section of To consider", () => {
     const section = text.slice(text.indexOf("Probably minor (2)"));
     expect(section).toContain("**3. ");
     expect(section).toContain("**4. ");
-    // The main table is numbered 1 and 2, so the numbers run on.
     expect(text.slice(0, text.indexOf("Probably minor"))).toMatch(/\| 1 \|[^\n]*Main 1/);
     expect(text.slice(0, text.indexOf("Probably minor"))).toMatch(/\| 2 \|[^\n]*Main 2/);
-    // Later slots continue the sequence after the minor rows.
     const withInfo = body(refusedView(makeView({ findings: { consider: consider(2), info: [row({ severity: "info", priority: "fyi", title: "An info" })] }, minor: minorRows(2) })));
     expect(withInfo).toMatch(/\| 5 \|[^\n]*An info/);
   });
@@ -60,6 +58,13 @@ describe("the Probably minor sub-section of To consider", () => {
   test("a Should or Must keeps its word there: the ranker changes no priority", () => {
     const text = body(makeView({ findings: { consider: consider(1) }, minor: minorRows(1, { priority: "should" }) }));
     expect(text.slice(text.indexOf("Probably minor"))).toContain("**Should** ·");
+  });
+
+  test("in the word arm a row shows the tier word and no priority gloss", () => {
+    const text = body(makeView({ arm: "word", findings: { consider: consider(1) }, minor: minorRows(1, { tier: "Nit", priority: "should" }) }));
+    const section = text.slice(text.indexOf("Probably minor (1)"));
+    expect(section).toContain("**Nit** · Track record: no record yet · seed");
+    expect(section).not.toContain("Should");
   });
 
   test("the eight-row collapse counts only the main rows", () => {
@@ -109,7 +114,6 @@ describe("size fitting of Probably minor (AC12)", () => {
   const lines = (text: string) => text.slice(text.indexOf("Probably minor"));
 
   test("first the rows lose their paragraph and Track record and become one line each", () => {
-    // Find the largest limit below the whole body where the section is one-line rows and every main row is still there.
     let found = "";
     for (let limit = whole - 1; limit > 0 && !found; limit--) {
       const text = renderReviewBody(view(), limit);

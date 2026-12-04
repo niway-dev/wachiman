@@ -79,10 +79,10 @@ export function sections(
   result: ReviewResult,
 ): Record<Section | "minor", { f: ResultFinding; index: number }[]> {
   const out: Record<Section | "minor", { f: ResultFinding; index: number }[]> = { main: [], minor: [], inconclusive: [], "pre-existing": [] };
-  const items = result.findings.map((f, index) => ({ f, index, confidence: f.confidence, ranker: f.ranker }));
-  const inConsider = ({ f }: (typeof items)[number]) => f.severity === "consider" && sectionOf(f) === "main";
-  for (const { f, index } of orderByRanker(items, inConsider)) {
-    out[inConsider({ f } as (typeof items)[number]) && f.ranker?.section === "minor" ? "minor" : sectionOf(f)].push({ f, index });
+  const items = result.findings.map((f, index) => ({ f, index, section: sectionOf(f), confidence: f.confidence, ranker: f.ranker }));
+  const inConsider = (i: (typeof items)[number]) => i.f.severity === "consider" && i.section === "main";
+  for (const item of orderByRanker(items, inConsider)) {
+    out[inConsider(item) && item.f.ranker?.section === "minor" ? "minor" : item.section].push({ f: item.f, index: item.index });
   }
   return out;
 }

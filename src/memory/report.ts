@@ -240,7 +240,6 @@ export function renderReport(report: MemoryReport): string {
       p.muted.count,
       p.memoryLoadedLines ?? "-",
     ].map(String);
-  // A minor row has the same outcome columns; muting and memory lines belong to the run, so they read "-".
   const minorRow = (p: ReportPeriod) => {
     const cells = row(p);
     cells[0] = `${p.period} minor`;

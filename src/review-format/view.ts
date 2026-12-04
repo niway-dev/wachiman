@@ -324,7 +324,6 @@ export function buildView(input: ViewInput): ReviewView {
     // As the engine decides today: a finding of this change has a thread when its line is in the diff.
     const mine = slot === "toFix" || slot === "consider";
     const inDiff = mine && (f.anchor ? f.anchor === "diff" : commentable.get(f.path)?.has(f.line) === true);
-    // The ranker's section is read as stored; a minor finding never has a thread, whatever its line.
     const isMinor = slot === "consider" && f.ranker?.section === "minor";
     (isMinor ? minor : findings[slot]).push({
       severity: f.severity,
