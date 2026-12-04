@@ -264,7 +264,7 @@ export function parseRepoSettings(content: string): RepoSettings {
 /**
  * The `prompt` map: `file`, relative to the repository root, and `runs`, which defaults to `beside`
  * (`instead` is not built yet). Like a `review` value, a wrong one is ignored with a notice and never
- * an error: the key was an unknown one before, and an error would discard the file's other settings.
+ * an error.
  */
 function parsePromptSetting(raw: unknown): { value?: OwnPromptSetting; notices: string[] } {
   if (raw === undefined || raw === null) return { notices: [] };
