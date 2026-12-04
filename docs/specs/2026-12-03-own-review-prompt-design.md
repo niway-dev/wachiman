@@ -205,7 +205,11 @@ the framing, outside the file's reach.
   question 2 the own prompt also runs on batches with no code file, so the estimate has to count
   own-prompt batches apart from K9 batches. That change of shape is part of layer 2.
 - **Mode.** `patrol` and `detective` keep their meaning. Detective with an own prompt beside makes
-  1 + K9 units + 1 calls on a batch with code and 2 calls on a batch without. The estimate counts the beside call only on batches that will make it.
+  1 + K9 units + 1 calls on a batch with code and 2 calls on a batch without.
+  The estimate counts the beside call on every batch the own prompt applies to (by default every
+  batch, open question 2), as an upper bound: it cannot know which batches will skip for lack of
+  room, exactly as it counts K9 units on every batch with code today. AC13's room gate uses the same
+  count, and AC17's summary line reports the batches that then skipped.
 
 ### Layer 4: GitHub Actions
 
