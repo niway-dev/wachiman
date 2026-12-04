@@ -940,6 +940,31 @@ describe("review modes", () => {
       ]);
     });
 
+    test("a source names the model each call reported, not the one configured, and a merge keeps each call's own", async () => {
+      const provider = byKind(
+        () => ({
+          model: "patrol-ran-on",
+          structuredOutput: out({ files_reviewed: ["src/a.ts"], findings: [finding("review found this", 3)] }),
+        }),
+        (r) => ({
+          model: `k9-ran-on-${unitOf(r)}`,
+          structuredOutput: out({ files_reviewed: ["src/a.ts"], findings: [finding("k9 same defect", unitOf(r) === "between" ? 3 : 4)] }),
+        }),
+        4,
+      );
+      const result = await reviewChange(branchInput(), detective(), coreDeps(provider).deps);
+      const merged = result.findings.filter((f) => f.line === 3);
+      expect(merged).toHaveLength(1);
+      expect(merged[0].sources).toEqual([
+        { call: "patrol", provider: "fake", model: "patrol-ran-on" },
+        { call: "k9:between", provider: "fake", model: "k9-ran-on-between" },
+      ]);
+      expect(result.findings.find((f) => f.line === 4)?.sources).toEqual([
+        { call: "k9:outside", provider: "fake", model: "k9-ran-on-outside" },
+        { call: "k9:twice", provider: "fake", model: "k9-ran-on-twice" },
+      ]);
+    });
+
     test("a finding the verifier keeps has the same sources after verification as before it", async () => {
       const unverified = await reviewChange(branchInput(), options(), coreDeps(byKind(reviewAnswer, () => ({}), 1)).deps);
       const verdicts = {
