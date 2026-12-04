@@ -204,8 +204,16 @@ async function main(argv: string[]): Promise<number> {
     return step.unscored === 0 ? 0 : 1;
   }
 
-  const set = seededSample(all, Number(flag(argv, "--sample") ?? "1500"), seed);
-  const states = set.map(stateOf);
+  const sampled = seededSample(all, Number(flag(argv, "--sample") ?? "1500"), seed);
+  const built = sampled.flatMap((f) => {
+    const state = stateOf(f);
+    return state === undefined ? [] : [{ f, state }];
+  });
+  const skipped = sampled.length - built.length;
+  if (skipped) console.log(`skipped ${skipped} findings whose file could not be read`);
+  const set = built.map((x) => x.f);
+  const states = built.map((x) => x.state);
+  const stateByFinding = new Map(built.map((x) => [x.f, x.state]));
   const same = states.filter((s, i) => benchmarkHeader(s) === set[i]!.benchState).length;
   console.log(
     `findings: ${all.length} exact-commit, ${set.length} used; states identical to the benchmark's after the header wording: ${same}`,
@@ -226,14 +234,14 @@ async function main(argv: string[]): Promise<number> {
       behaves: sp((x, e) => (e ? x.e.behaves : x.f.behaves)),
       importance: sp((x, e) => (e ? x.e.importance : x.f.importance)),
     };
-    const identical = pairs.filter((x) => benchmarkHeader(stateOf(x.f)) === x.f.benchState);
+    const identical = pairs.filter((x) => benchmarkHeader(stateByFinding.get(x.f)!) === x.f.benchState);
     const rhoIdentical = spearman(
       identical.map((x) => x.e.behaves + x.e.importance),
       identical.map((x) => x.f.behaves + x.f.importance),
     );
 
     const vset = seededSample(set, Number(flag(argv, "--variance-n") ?? "50"), seed + 1);
-    const vstates = vset.map(stateOf);
+    const vstates = vset.map((f) => stateByFinding.get(f)!);
     const calls: JevScores[][] = [];
     for (let r = 1; r <= reps; r++) calls.push((await scoreWithCache(vstates, `rep${r}`, cache, o)) as JevScores[]);
     const complete = vset
@@ -250,6 +258,7 @@ async function main(argv: string[]): Promise<number> {
     result = {
       exactCommit: all.length,
       used: set.length,
+      skipped,
       scored: pairs.length,
       unscored: set.length - pairs.length,
       identicalStates: same,
