@@ -121,9 +121,11 @@ private repository.
   prompt, a log line, a comment or the result. It is not in the reviewing agent's environment
   (`src/ranker/child-env.test.ts`), and the workflow passes it only to the steps that run a review.
 - In CI the switch comes from the workflow input or from `.wachiman.yml` at the pull request's base
-  commit, never from the head, so a pull request cannot turn the ranker on for itself
+  commit, never from the head, so a pull request's edit to that file cannot turn the ranker on
   ([ADR 0049](docs/adr/0049-model-and-effort-in-wachiman-yml-read-from-the-base-commit.md)). Locally the file is ignored: only
-  `--ranker jev` or `WACHIMAN_RANKER=jev` turn it on.
+  `--ranker jev` or `WACHIMAN_RANKER=jev` turn it on. The input and the `TYPESAFE_API_KEY` secret come
+  from the caller workflow, so a same-repository pull request that edits its caller can still pass
+  them, the same trust the Anthropic key already carries.
 - `WACHIMAN_RANKER_URL` must be https, or http to `localhost`, `127.0.0.1` or `[::1]`. Any other
   address makes no call, and redirects are refused, so the key cannot be sent elsewhere.
 - A failed or slow call leaves the review as it was. The ranker never changes a finding's severity and
