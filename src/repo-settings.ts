@@ -12,7 +12,7 @@
  * `localRepoSettings` in connectors/local-git.ts). The values lose to an explicit
  * `WACHIMAN_MODEL` / `WACHIMAN_EFFORT` / `WACHIMAN_MODE` (a workflow input or the environment) and win over the
  * built-in defaults. `paths` and `review` are read whatever those say: they are review policy, not
- * a spend choice. `prompt` is read from the same commit and whatever those say; only `--prompt` overrides it.
+ * a spend choice.
  */
 import { posix } from "node:path";
 import { UsageError, type EngineConfig, type SettingSource } from "./config";
