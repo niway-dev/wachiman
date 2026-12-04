@@ -4202,11 +4202,15 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
   const rankerStarted = Date.now();
   if (options.ranker === "jev") {
     const given = deps.ranker ?? {};
+    // One reader for the run: it resolves the repository's top level once, not once per finding.
+    let gitReader: ReturnType<typeof readerForChange> | undefined;
     const ranked = await runRankerStep(checked, {
       key: given.key,
       url: given.url,
       fetch: given.fetch ?? fetch,
-      read: given.read ?? ((path) => readerForChange(change, { run: defaultRunner, repoDir: given.repoDir ?? input.headDir })(path)),
+      read:
+        given.read ??
+        ((path) => (gitReader ??= readerForChange(change, { run: defaultRunner, repoDir: given.repoDir ?? input.headDir }))(path)),
       log: core.log,
       ...(given.client ? { client: given.client } : {}),
     });
@@ -4230,6 +4234,7 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
       jevRows++;
       spent += rankerRun.usd;
       core.log(costLogLine(row));
+      recordEnd(core, recordBegin(core, { operation: row.operation, label: row.label, model: row.model }), row);
     }
   }
   for (const path of notRun) merged.files_skipped.push({ path, reason: "not reached: the pull request's budget was spent" });
