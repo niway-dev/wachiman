@@ -1,10 +1,9 @@
 # ADR 0070: Every finding records the calls that produced it, and the engine assigns them
 
-- **Status:** proposed on 2026-12-03. Decisions 1 to 5 and 7 are implemented on branch
-  `feat/finding-sources`: the engine assigns `patrol`, `k9:<unit id>` and `engine` sources,
-  deduplication keeps their union, the `/2` result and the index (schema version 4) carry them, and
-  nothing depends on them. `prompt` is typed but not produced. Decision 6 (the comment mark) is not
-  built there. Design: [own review prompt](../specs/2026-12-03-own-review-prompt-design.md), layer 1.
+- **Status:** proposed on 2026-12-03. Decisions 1 to 5 and 7 are implemented: the engine assigns
+  `patrol`, `k9:<unit id>` and `engine` sources, deduplication keeps their union, the `/2` result
+  and the index (schema version 4) carry them, and nothing depends on them. `prompt` is typed but
+  not produced. Decision 6 (the comment mark) is not built. Design: [own review prompt](../specs/2026-12-03-own-review-prompt-design.md), layer 1.
   Builds on [ADR 0035](0035-a-rebuildable-sqlite-index-beside-the-run-files.md) (the index is
   rebuilt from the run files).
 - **Date:** 2026-12-03
