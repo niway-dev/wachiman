@@ -61,6 +61,11 @@ export interface MemoryReport {
   empty: boolean;
   periods: ReportPeriod[];
   total: ReportPeriod;
+  /**
+   * Comments the ranker showed under "Probably minor" (`ranker.section: minor`), counted apart and by the same outcomes.
+   * They are left out of `periods` and `total`. Absent when none was counted, so a review without the ranker reports as before.
+   */
+  minor?: { periods: ReportPeriod[]; total: ReportPeriod };
   /** The working tree's `.wachiman/memory/`, now. */
   memory: { present: boolean; files: number; entries: number; lines: number };
   /** The entries of the personal memory folder of this repository (layer 8), listed apart from `memory`; empty when there are none. */
@@ -116,10 +121,19 @@ export function buildReport(input: ReportInput): MemoryReport {
     return p;
   };
 
+  const minorPeriods = new Map<string, ReportPeriod>();
+  const minorTotal = blank("total");
+  const minorPeriodOf = (run: HistoryRun) => {
+    const key = run.savedAt.slice(0, 7);
+    let p = minorPeriods.get(key);
+    if (!p) minorPeriods.set(key, (p = blank(key)));
+    return p;
+  };
+
   const counted = new Set<string>();
   for (const run of input.runs) {
     const p = inWindow(run) ? periodOf(run) : undefined;
-    run.result.findings.forEach((_, i) => {
+    run.result.findings.forEach((finding, i) => {
       const t = run.tracking[i];
       if (!t || counted.has(t.firstId)) return;
       counted.add(t.firstId);
@@ -136,7 +150,8 @@ export function buildReport(input: ReportInput): MemoryReport {
               : found?.status === "probably-fixed"
                 ? "fixed"
                 : "unjudged";
-      for (const target of [p, total]) {
+      const targets = finding.ranker?.section === "minor" ? [minorPeriodOf(run), minorTotal] : [p, total];
+      for (const target of targets) {
         target.comments++;
         target.outcomes[key]++;
       }
@@ -181,6 +196,9 @@ export function buildReport(input: ReportInput): MemoryReport {
     empty: runs.length === 0,
     periods: [...periods.values()].sort((a, b) => (a.period < b.period ? -1 : 1)),
     total,
+    ...(minorTotal.comments > 0
+      ? { minor: { periods: [...minorPeriods.values()].sort((a, b) => (a.period < b.period ? -1 : 1)), total: minorTotal } }
+      : {}),
     memory: {
       present: input.files !== undefined,
       files: names.length,
@@ -222,7 +240,14 @@ export function renderReport(report: MemoryReport): string {
       p.muted.count,
       p.memoryLoadedLines ?? "-",
     ].map(String);
+  // A minor row has the same outcome columns; muting and memory lines belong to the run, so they read "-".
+  const minorRow = (p: ReportPeriod) => {
+    const cells = row(p);
+    cells[0] = `${p.period} minor`;
+    return [...cells.slice(0, 7), "-", "-"];
+  };
   const rows = [...report.periods, report.total].map(row);
+  if (report.minor) rows.push(...[...report.minor.periods, report.minor.total].map(minorRow));
   const widths = head.map((h, i) => Math.max(h.length, ...rows.map((r) => r[i].length)));
   const line = (cells: string[]) =>
     cells
@@ -254,6 +279,7 @@ export function renderReport(report: MemoryReport): string {
     for (const e of report.neverUsed) out.push(`  ${e.id}  ${e.kind}  ${e.scope}  ${e.title}  (${e.file})`);
   }
   out.push("memory lines = lines of memory the period's last review loaded; a - means no review in it recorded memory.");
+  if (report.minor) out.push('minor = comments the ranker showed under "Probably minor"; they are not in the rows above.');
   return `${out.join("\n")}\n`;
 }
 
