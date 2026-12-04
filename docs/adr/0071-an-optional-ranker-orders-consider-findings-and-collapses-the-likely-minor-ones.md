@@ -17,7 +17,8 @@
 
 A cheap reviewer (Haiku 5.5 high) finds as many known bugs as Opus on the Martian benchmark, but only
 26% of what it posts matches one. Most of the rest is not wrong: of 85 audited judge false positives, 2
-were wrong, 34 were real defects missing from the golden list and 47 were true but minor
+were wrong, 34 were real defects missing from the golden list, 47 were true but minor and 2 could
+not be verified
 (wachiman-benchmarks `martian/analysis/2026-11-11-scorer/audit/README.md`). An earlier experiment set
 the direction: findings are never dropped or capped, and a cheap second pass moves the likely minor
 ones to a section of their own (same folder, `README.md`).

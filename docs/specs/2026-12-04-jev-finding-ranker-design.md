@@ -1,7 +1,7 @@
 # Jev finding ranker: order Consider findings and collapse the likely minor ones
 
 - **Status:** proposed (2026-12-04). Tracker: [NIW2-951](https://linear.app/niway/issue/NIW2-951).
-- **ADRs:** [a third-party ranker orders and sections Consider findings only and never drops one](../adr/0071-an-optional-ranker-orders-consider-findings-and-collapses-the-likely-minor-ones.md),
+- **ADRs:** [an optional ranker orders Consider findings and collapses the likely minor ones](../adr/0071-an-optional-ranker-orders-consider-findings-and-collapses-the-likely-minor-ones.md),
   [a third-party scoring service receives code only with the consumer's own key](../adr/0072-a-third-party-scoring-service-receives-code-only-with-the-consumers-own-key.md).
 
 ## Summary (one minute)
@@ -46,13 +46,13 @@ flowchart LR
 | # | Decision | Why | ADR |
 | --- | --- | --- | --- |
 | 1 | Only Consider findings are scored and can move. Blocker, Fix, Info, pre-existing and security-topic findings are never sent and never move | In the audited arms, every golden that a 30% cut hid was `consider` (on Opus high, 19 of 117 goldens at the R2 cut). ADR 0057 already limits muting to Consider and Info and excludes security | 0071 (new), reuses 0057 |
-| 2 | Below the threshold means moved to "Probably minor (n)", collapsed inside To consider, with no inline thread. Nothing is dropped | Of 85 audited judge false positives, 2 were wrong and 34 were real defects. The inline threads are the noise a developer feels | 0071 (new) |
+| 2 | Below the threshold means moved to "Probably minor (n)", collapsed inside To consider, with no inline thread. Nothing is dropped | Of 85 audited judge false positives, 2 were wrong, 34 were real defects, 47 were true but minor and 2 could not be verified. The inline threads are the noise a developer feels | 0071 (new) |
 | 3 | The section cut is an absolute threshold on the Jev score, calibrated by the replay. It is not a per-PR percentile | A per-PR percentile would always hide findings, even on a PR where all of them are real. The benchmark ranked across a whole run, not per PR | 0071 (new) |
 | 4 | Rule R2 by default: order by rank(`behaves` + `importance`) + rank(confidence), with severity constant inside Consider. Both scores are stored | R2 beat severity on all 9 held-out runs and on the second set (0.898 against R1's 0.827). `importance` is exactly "runtime defect or minor" | 0071 (new) |
 | 5 | Jev is called with the consumer's own `TYPESAFE_API_KEY` and is off by default. The endpoint URL is configurable | Public is what the consumer runs with their own key. A configurable endpoint leaves a hosted option open without an engine change | 0072 (new), applies 0064 |
 | 6 | In CI, `ranker` is read like `model`, `effort` and `mode`: workflow input or environment, then `.wachiman.yml` at the base commit, then off. Locally, the file is ignored: only `--ranker jev` or `WACHIMAN_RANKER=jev` turns it on | A pull request's edit to `.wachiman.yml` must not turn on a service that receives the repository's code. Input and environment values come from the caller workflow, the same trust ADR 0001 accepts for the Anthropic key. Local reviews often run on code that must not leave the machine | reuses 0049, 0072 (new) |
 | 7 | When the key is missing or a call fails, that finding stays unscored and visible in To consider. The review proceeds. Run details names the status (`ran`, `none` when no finding was eligible, `no-key`, `partial` with the unscored count, or `failed`) | A ranking aid must never block or change a review it could not run | 0071 (new) |
-| 8 | Jev cost is priced from a table and counted in the run cost at the end of the cost line, the budget estimate and the ledger. Its tokens and dollars are itemized in Run details, so the cost line keeps its shape. On a subscription run, the line's "estimate, not a bill" note covers the Claude part only; Run details marks the Jev dollars as billed. The spend ceiling counts the total, the cautious side | Every paid call is counted (ADR 0062, ADR 0021) | reuses 0062, 0021 |
+| 8 | Jev cost is priced from a table and counted in the run cost at the end of the cost line, the budget estimate and the ledger. Its tokens and dollars are itemized in Run details, so the cost line keeps its shape. On a subscription run, the line's "estimate, not a bill" note covers the Claude part only; Run details marks the Jev dollars as billed. The spend ceiling counts the total, the cautious side. A call that ends without an answer (timeout, step cap, error after sending) is counted at an estimate of its input tokens, marked as an estimate, as the engine counts a model call that dies without a result | Every paid call is counted (ADR 0062, ADR 0021) | reuses 0062, 0021 |
 | 9 | Order inside To consider changes when the ranker runs. Once implemented, this amends ADR 0059 decision 10 ("the order of findings is unchanged") for Consider only | The priority trial compares words, and the Jev order applies to both of its arms equally | 0071 (new), amends 0059 |
 
 ## Layers
@@ -63,7 +63,7 @@ flowchart LR
 | 1b | Benchmarks exporter: writes the replay JSONL from the cached Jev answers and the run labels, and checks it reproduces the published AUCs | AC2 | 🟢 Low | — |
 | 1c | Agreement and variance: about $0.25 of Jev on the benchmark's exact-commit findings through the engine's state builder, before T is chosen; then T is chosen and recorded | AC7, AC16 | 🟢 Low | 1 |
 | 2 | Render: "Probably minor (n)" in the GitHub comment (no inline thread, first paragraph of the body), the 422 fallback and the local report; size-fitting position; `section: minor` counted apart in `memory report` and `calibrate` | AC4, AC12, AC15 | 🟢 Low | 1; the `calibrate` half of AC15 also waits for niway-dev/wachiman#318 |
-| 3 | Wiring: `ranker` setting and precedence, `TYPESAFE_API_KEY` in the reusable workflows and caller templates, local CLI flag, cost line, budget estimate, ledger record, docs (`configuration.md`, `SECURITY.md`, `on-your-machine.md` and its egress test) and a `CHANGELOG.md` entry that says how to turn it on (ADR 0064 decision 5). Layer 3 is not announced or released on the floating tag until AC14 has passed here (ADR 0064 decision 4); layers 3 and 4 ship in one release | AC3, AC6, AC9, AC13 | 🔴 High | 1, 2 |
+| 3 | Wiring: `ranker` setting and precedence, `TYPESAFE_API_KEY` in the reusable workflows and caller templates, local CLI flag, cost line, budget estimate, ledger record, docs (`configuration.md`, `SECURITY.md`, `on-your-machine.md` and its egress test) and a `CHANGELOG.md` entry that says how to turn it on (ADR 0064 decision 5). Layer 3 is not announced or released on the floating tag until AC14 has passed here (ADR 0064 decision 4); layers 3 and 4 ship in one release | AC3, AC6, AC9, AC13, AC18 | 🔴 High | 1, 2 |
 | 4 | Validation: Haiku-high runs with and without the ranker on the demo-shop scenarios, then this repository turns `ranker: jev` on for its own reviews (ADR 0064 decision 4) | AC10, AC14 | 🟢 Low | 3 |
 
 Layers 1 and 1c are a gate. T is chosen only after the state agreement and variance are known. If the
@@ -77,7 +77,7 @@ a constraint T is fitted under (AC16); it becomes a stop only when no T meets it
 
 1. Threshold value. Layer 1c sets it from the replay, after the agreement and variance gate, by the rule
    in AC16. The cached answers point to T = 5 (26% moved, 11.0% of goldens and 3.5% of High/Critical
-   goldens hidden on the held-out runs).
+   goldens hidden on the held-out runs). Until AC16 records T, the code holds this provisional 5.
 2. Whether to also show Jev's `confidence` field. It is not measured, so this spec does not use it.
 3. TypeSafe's data retention and training policy was not found in primary sources. It must be read
    before the docs in layer 3 describe it. Until then, `SECURITY.md` states that it is unknown.
@@ -128,7 +128,8 @@ a constraint T is fitted under (AC16); it becomes a stop only when no T meets it
 - [ ] **AC14** This repository's `.wachiman.yml` sets `ranker: jev` and holds a `TYPESAFE_API_KEY` secret, and one of its own reviews shows the section (owner action for the secret).
 - [ ] **AC15** `wachiman memory report` and, once the priority spec's layer 2 (`wachiman calibrate`, niway-dev/wachiman#318) is merged, `wachiman calibrate` show `section: minor` findings as their own row beside the main ones, with the same outcomes (fixed, wrong, unjudged and the rest), and `calibrate --judge` still draws them into its blind sample (tests).
 - [ ] **AC16** After AC7 passes the gate, T is the highest threshold, on the per-PR Consider-only replay of the held-out runs, that moves at most 30% of the findings and hides no more goldens and no more High/Critical goldens than the benchmark's run-level R2 30% cut (12.0% and 5.3%). That T must move at least 20% of the findings, or building stops (gate above). It is from the `--scope pr --consider-only` report on the replay JSONL, recorded in the code as a constant with that report linked from `docs/research/`.
-- [ ] **AC17** Over the fake Jev server: a call that passes 10 seconds leaves its finding unscored and visible, with status `partial`; the 60-second step cap ends waiting calls the same way and the review continues; at most 4 calls run at once; and the key appears in no log line, no result JSON and no comment. The environment of the reviewing agent's child process never contains `TYPESAFE_API_KEY`, `WACHIMAN_RANKER` or `WACHIMAN_RANKER_URL`, because that process reads untrusted head code (tests, beside the existing child-environment allowlist tests).
+- [ ] **AC17** Over the fake Jev server: a call that passes 10 seconds leaves its finding unscored and visible, with status `partial`; the 60-second step cap ends waiting calls the same way and the review continues; at most 4 calls run at once; and the key appears in no log line, no result JSON and no comment.
+- [ ] **AC18** The environment of the reviewing agent's child process never contains `TYPESAFE_API_KEY`, `WACHIMAN_RANKER` or `WACHIMAN_RANKER_URL`, because that process reads untrusted head code (tests, beside the existing child-environment allowlist tests).
 
 ---
 
@@ -138,7 +139,7 @@ All figures come from niway-dev/wachiman-benchmarks#65, folder `2026-12-04-jev-r
 
 - **Held-out** (`heldout/README.md`): 9 judged Martian runs that Jev never saw, with frozen prompts. Pooled AUC of golden against judge false positive: baseline (severity then confidence) 0.680, R1 0.746 (+0.066, 95% CI 0.036–0.100), R2 0.727 (+0.047, CI 0.019–0.078). Both beat the baseline on 9 of 9 runs. For High/Critical goldens: baseline 0.724, R1 0.802, R2 0.810.
 - **Second set** (`second-set/README.md`): 10 agent-orchestrator pull requests, 189 findings, with a model judge ruling real against style or false. Pooled: baseline 0.657, R1 0.827, R2 0.898.
-- **What a cut hides** (`what-is-hidden/README.md`): at the bottom 30% by R2, pooled over the 9 held-out runs, 12.0% of goldens and 5.3% of High/Critical goldens are hidden, and precision goes from 37.8% to 47.1%. Every golden hidden in the audited arms was labelled `consider` by the reviewer. Of 85 audited judge false positives, 2 were wrong, 34 were real defects missing from the goldens, and 47 were true but minor.
+- **What a cut hides** (`what-is-hidden/README.md`): at the bottom 30% by R2, pooled over the 9 held-out runs, 12.0% of goldens and 5.3% of High/Critical goldens are hidden, and precision goes from 37.8% to 47.1%. Every golden hidden in the audited arms was labelled `consider` by the reviewer. Of 85 audited judge false positives, 2 were wrong, 34 were real defects missing from the goldens, 47 were true but minor, and 2 could not be verified.
 - **Cost:** 1,623 billed input tokens per finding on average, at $0.042 per million input tokens (output is free). About 9,800 tokens, $0.0004, per pull request when every finding is scored. Scoring only Consider findings costs less.
 - **Not measured:** a per-PR rule; Jev's run-to-run variance; human labels. About half of the benchmark's code came from the pull request's current head rather than the reviewed commit. On the exact-commit subset, R1 still beats the baseline on 9 of 9 runs (+0.057).
 
@@ -168,7 +169,7 @@ The finding's severity, `path:line`, title and body, then 61 lines of the cited 
 
 - One call per eligible finding, up to 4 in parallel, with a 10-second timeout per call and a 60-second cap for the step.
 - A failed or timed-out call leaves that finding unscored, and so does a call still waiting when the 60-second cap is reached. The status is decided in this order: no key gives `no-key`; an endpoint refused by the URL rule (Settings) gives `failed` with no call; no eligible finding gives `none` with no call; otherwise all scored is `ran`, some unscored is `partial`, and all unscored is `failed`. Run details names the status and the unscored count in one line whenever the ranker was on.
-- The result JSON records the tokens Jev reports. Dollars are priced from a per-model table: `jev-1.14.0` at $0.042 per million input tokens.
+- The result JSON records the tokens Jev reports. A call with no answer records an estimate of its input tokens (the state's characters divided by 4) and marks the run's Jev cost as estimated. Dollars are priced from a per-model table: `jev-1.14.0` at $0.042 per million input tokens.
 
 ## Rendering
 
