@@ -6370,7 +6370,6 @@ async function reviewBatchBackingOff(...args: Parameters<typeof reviewBatch>): P
   };
 }
 
-/** The source of a finding read from one model call's output: the call, the provider, and the model that ran it (as the cost row names it). */
 function callSource(deps: CoreDeps, limits: Pick<CallLimits, "model">, call: FindingCall, ranOn: string | undefined): FindingSource {
   return { call, provider: deps.provider.name, model: ranOn ?? limits.model };
 }

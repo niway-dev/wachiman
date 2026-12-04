@@ -2,8 +2,7 @@
 
 /**
  * `patrol` and `k9:<unit id>` are model calls; `engine` is a finding built with no call (an ADR
- * notice, the lockfile check) and has no provider or model. `prompt` is reserved for a repository's
- * own prompt (a later layer): typed here, produced nowhere yet.
+ * notice, the lockfile check) and has no provider or model.
  */
 export type FindingCall = "patrol" | "engine" | "prompt" | `k9:${string}`;
 
@@ -13,7 +12,6 @@ export interface FindingSource {
   model?: string;
 }
 
-/** The source of a finding the engine builds itself. */
 export const ENGINE_SOURCE: FindingSource = { call: "engine" };
 
 const same = (a: FindingSource, b: FindingSource) => a.call === b.call && a.provider === b.provider && a.model === b.model;
@@ -26,7 +24,6 @@ export function stampSource<T extends object>(findings: T[], source: FindingSour
   return findings.map((f) => ({ ...f, sources: [{ ...source }] }));
 }
 
-/** The sources of `a` then those of `b`, each once, in the order first seen. Undefined when neither has any. */
 export function unionSources(a: FindingSource[] | undefined, b: FindingSource[] | undefined): FindingSource[] | undefined {
   if (!a?.length && !b?.length) return undefined;
   const out: FindingSource[] = [];
