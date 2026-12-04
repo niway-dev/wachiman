@@ -245,7 +245,7 @@ export interface FindingRanker {
 export interface RunRanker {
   /**
    * `none`: no Consider finding was eligible and no call was made. `partial`: some findings stayed unscored (a call
-   * failed, or was still waiting at the step cap). `failed`: something was eligible and all stayed unscored.
+   * failed, or was still waiting at the step cap). `failed`: the address was refused by the URL rule (no call is made, and nothing needs to be eligible), or something was eligible and all stayed unscored.
    * There is no `off`: with the ranker off the object is absent.
    */
   status: "ran" | "none" | "partial" | "failed" | "no-key";
@@ -254,6 +254,8 @@ export interface RunRanker {
   unscored: number;
   inputTokens: number;
   usd: number;
+  /** True when some call ended without an answer and its input tokens are an estimate (the state's characters over 4), so `inputTokens` and `usd` are an estimate. */
+  costEstimated?: boolean;
 }
 
 export interface ResultFindingV2 extends Finding, VerifiedFields {

@@ -26,7 +26,6 @@ beforeAll(() => {
   git("add", "-A");
   git("commit", "-q", "-m", "x");
   sha = git("rev-parse", "HEAD");
-  // Changed after the commit: the working tree must not be what is read.
   writeFileSync(join(dir, "src/a.ts"), "WORKING TREE EDIT\n");
   writeFileSync(join(dir, "untracked.txt"), "untracked\n");
 });

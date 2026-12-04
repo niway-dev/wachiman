@@ -47,7 +47,15 @@ describe("rankFindings", () => {
     );
     expect(out.find((x) => x.index === 0)?.section).toBe("main");
     expect(out.find((x) => x.index === 1)?.section).toBe("minor");
-    expect(typeof MINOR_THRESHOLD).toBe("number");
+  });
+
+  test("with the default threshold, a score just below it moves and one at it stays", () => {
+    const out = rankFindings([
+      { behaves: MINOR_THRESHOLD - 2, importance: 1 },
+      { behaves: MINOR_THRESHOLD - 2, importance: 2 },
+    ]);
+    expect(out.find((x) => x.index === 0)?.section).toBe("minor");
+    expect(out.find((x) => x.index === 1)?.section).toBe("main");
   });
 
   test("unscored findings come after the scored main ones and are never minor", () => {

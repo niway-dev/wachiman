@@ -195,6 +195,13 @@ describe("review result /2", () => {
       section: "minor",
     };
     expect(validate(resultSchemaV2, JSON.parse(JSON.stringify(withRanker)))).toEqual([]);
+    const estimated = clone();
+    estimated.execution.ranker = { ...withRanker.execution.ranker!, costEstimated: true };
+    expect(validate(resultSchemaV2, JSON.parse(JSON.stringify(estimated)))).toEqual([]);
+    const badEstimate = clone();
+    badEstimate.execution.ranker = { ...withRanker.execution.ranker!, costEstimated: "yes" as unknown as boolean };
+    expect(validate(resultSchemaV2, badEstimate).length).toBeGreaterThan(0);
+    expect(JSON.stringify(toResultV1(estimated))).not.toContain("costEstimated");
     for (const status of ["none", "ran", "partial", "failed", "no-key"] as const) {
       const r = clone();
       r.execution.ranker = { status, calls: 0, unscored: 0, inputTokens: 0, usd: 0 };

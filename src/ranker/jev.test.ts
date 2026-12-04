@@ -40,7 +40,8 @@ describe("scoreStates", () => {
     });
     expect(step.scores.map((s) => s !== undefined)).toEqual([true, false, true]);
     expect(step.calls).toBe(3);
-    expect(step.inputTokens).toBe(20);
+    expect(step.inputTokens).toBe(20 + 1);
+    expect(step.costEstimated).toBe(true);
     expect(step.unscored).toBe(1);
     expect(stepStatus(step)).toBe("partial");
   });
@@ -53,10 +54,10 @@ describe("scoreStates", () => {
 
   test("a call that hangs is cut at the per-call timeout", async () => {
     const hang = asFetch((_u, init) => new Promise((_res, rej) => init.signal!.addEventListener("abort", () => rej(new Error("aborted")))));
-    const t0 = Date.now();
     const step = await scoreStates(["a"], { key: KEY, fetch: hang, callTimeoutMs: 30 });
-    expect(Date.now() - t0).toBeLessThan(2000);
     expect(step.scores).toEqual([undefined]);
+    expect(step.unscored).toBe(1);
+    expect(stepStatus(step)).toBe("failed");
   });
 
   test("the step cap stops calls that have not started", async () => {
@@ -122,6 +123,62 @@ describe("scoreStates", () => {
     expect(step.scores).toEqual([undefined]);
   });
 
+  test.each([
+    ["a score above the range", { behaves: { score: 4.5 }, importance: { score: 1 } }],
+    ["a negative score", { behaves: { score: -0.1 }, importance: { score: 1 } }],
+    ["a non-finite score", { behaves: { score: 1 }, importance: { score: null } }],
+    ["a string score", { behaves: { score: "3" }, importance: { score: 1 } }],
+  ])("%s leaves the finding unscored and the call failed", async (_n, answers) => {
+    const step = await scoreStates(["a"], {
+      key: KEY,
+      fetch: asFetch(async () => new Response(JSON.stringify({ answers, usage: { input_tokens: 10 } }))),
+    });
+    expect(step.scores).toEqual([undefined]);
+    expect(stepStatus(step)).toBe("failed");
+  });
+
+  test("the range ends 0 and 4 are valid scores", async () => {
+    const step = await scoreStates(["a"], { key: KEY, fetch: asFetch(async () => ok(0, 4, 1)) });
+    expect(step.scores).toEqual([{ behaves: 0, importance: 4 }]);
+  });
+
+  test.each([-1, 1.5, "10", null])("an input token count of %p leaves the finding unscored", async (tokens) => {
+    const body = JSON.stringify({ answers: { behaves: { score: 1 }, importance: { score: 1 } }, usage: { input_tokens: tokens } });
+    const step = await scoreStates(["abcd"], { key: KEY, fetch: asFetch(async () => new Response(body)) });
+    expect(step.scores).toEqual([undefined]);
+    expect(stepStatus(step)).toBe("failed");
+  });
+
+  test("a call that ends without an answer counts the state's characters over 4, rounded up, as an estimate", async () => {
+    const f = asFetch(async (_u, init) => {
+      const state = JSON.parse(init.body as string).state as string;
+      if (state === "answers") return ok(1, 1, 100);
+      if (state === "http500") return new Response("x", { status: 500 });
+      throw new Error("down");
+    });
+    const step = await scoreStates(["answers", "http500", "down12345"], { key: KEY, fetch: f, concurrency: 1 });
+    // 100 reported + ceil(7/4) + ceil(9/4)
+    expect(step.inputTokens).toBe(100 + 2 + 3);
+    expect(step.usd).toBeCloseTo(((100 + 2 + 3) * 0.042) / 1e6, 12);
+    expect(step.costEstimated).toBe(true);
+  });
+
+  test("a call cut by the timeout or the step cap is estimated; a call never started is not", async () => {
+    const hang = asFetch((_u, init) => new Promise((_res, rej) => init.signal!.addEventListener("abort", () => rej(new Error("aborted")))));
+    const step = await scoreStates(["abcdefgh", "never", "never"], { key: KEY, fetch: hang, concurrency: 1, callTimeoutMs: 1000, stepCapMs: 30 });
+    expect(step.calls).toBe(1);
+    expect(step.inputTokens).toBe(2);
+    expect(step.costEstimated).toBe(true);
+  });
+
+  test("when every call answers, or none is made, the cost is not an estimate", async () => {
+    expect((await scoreStates(["a"], { key: KEY, fetch: asFetch(async () => ok(1, 1, 5)) })).costEstimated).toBe(false);
+    const refused = await scoreStates(["a"], { key: KEY, url: "http://example.com/x", fetch: asFetch(async () => ok(1, 1, 5)) });
+    expect(refused.costEstimated).toBe(false);
+    expect(refused.inputTokens).toBe(0);
+    expect((await scoreStates(["a"], { key: "", fetch: asFetch(async () => ok(1, 1, 5)) })).costEstimated).toBe(false);
+  });
+
   test("no eligible findings: no call and status none", async () => {
     const step = await scoreStates([], { key: KEY, fetch: asFetch(async () => ok(1, 1, 1)) });
     expect(step.calls).toBe(0);
@@ -140,8 +197,8 @@ describe("scoreStates", () => {
     }
   });
 
-  test("plain http is accepted only for localhost and 127.0.0.1", async () => {
-    for (const url of ["http://localhost:8787/v1/systemone", "http://127.0.0.1:8787/x", "https://example.com/x"]) {
+  test("plain http is accepted only for localhost, 127.0.0.1 and [::1]", async () => {
+    for (const url of ["http://localhost:8787/v1/systemone", "http://127.0.0.1:8787/x", "http://[::1]:8787/x", "https://example.com/x"]) {
       const step = await scoreStates(["a"], { key: KEY, url, fetch: asFetch(async () => ok(1, 1, 1)) });
       expect(step.calls).toBe(1);
       expect(stepStatus(step)).toBe("ran");

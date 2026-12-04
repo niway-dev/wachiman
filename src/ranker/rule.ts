@@ -9,8 +9,8 @@
 import type { Confidence } from "../engine";
 
 /** Below this `behaves + importance` (0 to 8) a finding moves to "Probably minor". */
-// set by the replay (spec open question 1)
-export const MINOR_THRESHOLD = 4;
+// Provisional; AC16 of docs/specs/2026-12-04-jev-finding-ranker-design.md sets the final value.
+export const MINOR_THRESHOLD = 5;
 
 export const RULE_NAME = "r2" as const;
 export type RuleVariant = "r1" | "r2";
@@ -66,7 +66,6 @@ export function rankFindings(items: RankInput[], opts: { threshold?: number; var
   const sRank = averageRanks(scored.map((i) => scores[i]!));
   const cRank = averageRanks(scored.map((i) => confidenceValue(items[i]!.confidence)));
   const combined = new Map(scored.map((i, k) => [i, sRank[k]! + cRank[k]!]));
-  // Array.prototype.sort is stable, so equal combined ranks keep the input order.
   const ordered = [...scored].sort((a, b) => combined.get(b)! - combined.get(a)!);
   const unscored = items.map((_, i) => i).filter((i) => scores[i] === undefined);
   return [...ordered, ...unscored].map((index) => {

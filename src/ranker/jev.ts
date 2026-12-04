@@ -39,13 +39,15 @@ export interface ScoreStep {
   /** Input tokens Jev reported, over the calls that answered. */
   inputTokens: number;
   usd: number;
+  /** A call ended without an answer, so its tokens are an estimate (the state's characters over 4, rounded up). */
+  costEstimated: boolean;
   /** Failure reasons, without the key. */
   errors: string[];
 }
 
 const scoreOf = (answers: unknown, name: string): number | undefined => {
   const v = (answers as Record<string, { score?: unknown }> | undefined)?.[name]?.score;
-  return typeof v === "number" && Number.isFinite(v) ? v : undefined;
+  return typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= 4 ? v : undefined;
 };
 
 /** A message safe to log: the key is cut out of it even if a runtime put it there. */
@@ -64,9 +66,9 @@ export async function scoreStates(states: string[], deps: JevDeps): Promise<Scor
     calls: 0,
     inputTokens: 0,
     usd: 0,
+    costEstimated: false,
     errors: [],
   };
-  // The key goes only to https, or to http on this machine (the rule `ledger_url` follows).
   const allowed = (() => {
     try {
       return isHttpsOrLoopback(new URL(url));
@@ -93,14 +95,19 @@ export async function scoreStates(states: string[], deps: JevDeps): Promise<Scor
         signal: AbortSignal.any([step, AbortSignal.timeout(perCall)]),
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const body = (await res.json()) as { answers?: unknown; usage?: { input_tokens?: number } };
+      const body = (await res.json()) as { answers?: unknown; usage?: { input_tokens?: unknown } };
       const behaves = scoreOf(body.answers, "behaves");
       const importance = scoreOf(body.answers, "importance");
-      if (behaves === undefined || importance === undefined) throw new Error("answer without both scores");
+      if (behaves === undefined || importance === undefined) throw new Error("answer without both scores in the range 0 to 4");
+      const reported = body.usage?.input_tokens;
+      const tokens = reported === undefined ? 0 : reported;
+      if (typeof tokens !== "number" || !Number.isInteger(tokens) || tokens < 0) throw new Error("answer with an invalid input token count");
       out.scores[i] = { behaves, importance };
       out.unscored--;
-      out.inputTokens += body.usage?.input_tokens ?? 0;
+      out.inputTokens += tokens;
     } catch (e) {
+      out.inputTokens += Math.ceil(states[i]!.length / 4);
+      out.costEstimated = true;
       out.errors.push(redact(`finding ${i + 1}: ${e instanceof Error ? e.message : String(e)}`, deps.key));
     }
   }

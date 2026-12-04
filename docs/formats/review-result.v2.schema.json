@@ -638,13 +638,17 @@
           "required": ["status", "calls", "unscored", "inputTokens", "usd"],
           "properties": {
             "status": {
-              "description": "none: nothing eligible, no call. partial: some eligible findings stayed unscored. failed: all eligible findings stayed unscored.",
+              "description": "none: nothing eligible, no call. partial: some eligible findings stayed unscored. failed: the address was refused (no call), or all eligible findings stayed unscored.",
               "enum": ["ran", "none", "partial", "failed", "no-key"]
             },
             "calls": { "type": "integer", "minimum": 0 },
             "unscored": { "description": "Eligible findings left without a score.", "type": "integer", "minimum": 0 },
             "inputTokens": { "type": "integer", "minimum": 0 },
-            "usd": { "type": "number", "minimum": 0 }
+            "usd": { "type": "number", "minimum": 0 },
+            "costEstimated": {
+              "description": "True when a call ended without an answer and its input tokens are an estimate (the state's characters over 4); inputTokens and usd are then an estimate.",
+              "type": "boolean"
+            }
           }
         }
       }
