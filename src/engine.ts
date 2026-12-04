@@ -6345,7 +6345,7 @@ async function reviewBatch(
 }
 
 function ownFileFindings(deps: CoreDeps, raw: ReviewOutput, headDir: string, files: Set<string>, source: ReturnType<typeof callSource>) {
-  const checked = checkOutput(relativisePaths(raw, headDir), deps.lineCounter ?? repoLineCounter(headDir), deps.warn, false);
+  const checked = checkOutput(relativisePaths(raw, headDir), deps.lineCounter ?? repoLineCounter(headDir), deps.warn);
   return stampSource(
     checked.findings.filter((f) => files.has(f.path)),
     source,
