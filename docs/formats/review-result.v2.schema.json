@@ -86,7 +86,7 @@
               "type": "string"
             },
             "batches": {
-              "description": "The batches the run made.",
+              "description": "The batches the review planned, including any that never started.",
               "type": "integer",
               "minimum": 0
             },

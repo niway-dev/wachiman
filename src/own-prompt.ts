@@ -38,7 +38,7 @@ export interface OwnPromptRecord {
   runs: OwnPromptRole;
   /** `commit <sha>` or `working tree`. */
   from: string;
-  /** The batches the run made. */
+  /** The batches the review planned, including any that never started. */
   batches: number;
   skipped?: number;
   /** The batches whose own-prompt call failed or returned nothing usable. Absent when none. */
