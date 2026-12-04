@@ -53,14 +53,15 @@ and `workspaces.json`, are inputs read by Wachiman, not review formats: see
 
 `headDir`, the directory holding the checkout or snapshot of `change.head.sha`, is part of the
 input in memory only. A connector sets it when it hands the input to the core; it is not in the
-schema, and a file that carries it is invalid.
+schema, and a file that carries it is invalid. The same holds for `ownPrompt`, the repository's own
+review prompt of a local run, already read: only `wachiman local --prompt` names one for an input file.
 
 ## Producers and consumers
 
 - **Input.** The GitHub connector (`githubReviewInput`) and the `local-git` connector
   (`buildLocalInput`, `src/connectors/local-git.ts`) build it in memory. `wachiman local
   --input <file> --repo-dir <clone>` reads one from a file: it checks the format and the fields
-  the core reads, refuses a file that carries `headDir`, and snapshots `change.head.sha` from the
+  the core reads, refuses a file that carries `headDir` or `ownPrompt`, and snapshots `change.head.sha` from the
   clone ([the local review guide](../local-review.md)).
 - **Result.** The GitHub sink (`githubReview`) renders it as a pull request review;
   `wachiman local --format json` writes it as is, and `--format terminal` and `markdown`
