@@ -3,6 +3,7 @@ import { join } from "node:path";
 import type { ScoreStep } from "../src/ranker/jev";
 import {
   BatchFailed,
+  NoCall,
   batchFitsCap,
   benchmarkHeader,
   CapReached,
@@ -181,5 +182,9 @@ describe("scoreWithCache", () => {
     const cache = empty();
     await expect(scoreWithCache(["a", "b"], "main", cache, { ...base, score: fake([], true) })).rejects.toThrow(BatchFailed);
     expect(cache.inputTokens).toBe(2000);
+  });
+  test("a client that made no call (no key) stops the run like the cap", async () => {
+    const noKey = async (batch: string[]) => ({ ...(await fake([])(batch)), scores: batch.map(() => undefined), noKey: true }) as ScoreStep;
+    await expect(scoreWithCache(["a"], "main", empty(), { ...base, score: noKey })).rejects.toThrow(NoCall);
   });
 });

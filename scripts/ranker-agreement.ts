@@ -10,7 +10,7 @@
  * TypeSafe row of docs/on-your-machine.md). `--inputs` comes from `scripts/ranker-agreement-export.py`. Answers are
  * kept in `--cache` per state, repeat, model and prompt version, so a rerun never pays twice. One cache file serves
  * one run at a time; there is no locking. The key goes only to the client and is never printed or written.
- * Exit code: 0 done, 1 stopped at the cap or by a failed batch, 2 bad arguments.
+ * Exit code: 0 done, 1 stopped at the cap, by a failed batch or by a client that made no call, 2 bad arguments.
  */
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
@@ -77,7 +77,6 @@ export interface RepeatStats {
   meanAbsDiff: number;
 }
 
-/** `calls[c][f]` is call `c`'s scores for finding `f`; minor is `s < threshold`. */
 export function repeatStats(calls: JevScores[][], threshold: number): RepeatStats {
   const n = calls[0]?.length ?? 0;
   let changed = 0;
@@ -97,7 +96,6 @@ export function repeatStats(calls: JevScores[][], threshold: number): RepeatStat
   return { findings: n, changedSection: changed, shareChanged: n ? changed / n : 0, meanAbsDiff: n ? diffSum / n : 0 };
 }
 
-/** The engine's header sentence in the benchmark's wording. */
 export const benchmarkHeader = (state: string): string =>
   state.replace(" at the reviewed commit, lines ", " at the pull request head, lines ");
 
@@ -124,6 +122,7 @@ const stateOf = (f: Exported) =>
 export class StopRun extends Error {}
 export class CapReached extends StopRun {}
 export class BatchFailed extends StopRun {}
+export class NoCall extends StopRun {}
 
 export async function scoreWithCache(
   states: string[],
@@ -150,7 +149,7 @@ export async function scoreWithCache(
       throw new BatchFailed(
         `every call in a batch of ${batch.length} failed (${step.errors[0] ?? "no error text"}); their input tokens are estimates and stay counted as spend`,
       );
-    if (step.refused || step.noKey) throw new Error("the client made no call (no key, or the URL was refused)");
+    if (step.refused || step.noKey) throw new NoCall("the client made no call (no key, or the URL was refused)");
     process.stderr.write(
       `  ${rep}: ${Math.min(i + opts.batch, todo.length)}/${todo.length}, ${step.errors.length} failed, $${((cache.inputTokens * JEV_PRICES[RANKER_MODEL]!.input) / 1e6).toFixed(4)} so far\n`,
     );
@@ -162,7 +161,6 @@ const flag = (argv: string[], n: string) => (argv.includes(n) ? argv[argv.indexO
 
 export class FlagError extends Error {}
 
-/** A numeric flag, or its default. A missing value, an empty one, text, NaN, a fraction where an integer is needed, or a value under `min` throws. */
 export function numberFlag(argv: string[], name: string, fallback: number, opts: { min: number; integer?: boolean }): number {
   const raw = flag(argv, name);
   if (raw === undefined) {
