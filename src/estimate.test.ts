@@ -165,7 +165,7 @@ describe("the estimate counts the own prompt's extra call (AC8)", () => {
     expect(estimateTerms(e)).toBe("3 batches × $0.32 a batch");
   });
 
-  test("beside adds one call to every patrol batch, and the comment says so", () => {
+  test("beside adds one call to every patrol batch, and the terms say so", () => {
     const e = estimateFor(code, patrolConfig, undefined, "beside");
     expect(e.ownPromptCalls).toBe(3);
     expect(e.usd).toBeCloseTo(0.96 * 2, 10);
@@ -177,7 +177,6 @@ describe("the estimate counts the own prompt's extra call (AC8)", () => {
     const e = estimateFor(mixed, detectiveConfig, undefined, "beside");
     expect(e.batches).toBe(2);
     expect(e.ownPromptCalls).toBe(2);
-    // Code batch: 4 K9-mode calls + 1 own. Docs batch: 1 call + 1 own.
     expect(e.usd).toBeCloseTo(0.32 * (4 + 1 + 1 + 1), 10);
     expect(estimateTerms(e)).toBe(
       "2 batches: 1 × 4 calls (the review and 3 K9 units) + 1 × 1 call (no code, no K9 units) × $0.32 a call + 2 own-prompt calls × $0.32 a call",

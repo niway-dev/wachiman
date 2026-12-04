@@ -3832,7 +3832,6 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
     },
     input.pathRules,
   );
-  // The own prompt's call is one more call on every batch, a batch with no code included.
   const launchCallsOf = (id: number) => 1 + k9UnitsForBatch(batches[id].files, k9Units).length + (input.ownPrompt ? 1 : 0);
   // The files this run reviews whole because the previous review did not reach them.
   const keptNames = new Set(kept.map((f) => f.filename));
@@ -3898,7 +3897,6 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
   let anyLimit = false;
   let k9Dropped = 0;
   let k9Ran = false;
-  // The batches that made no own-prompt call for lack of room, and those whose call gave nothing usable.
   let ownSkipped = 0;
   let ownUnusable = 0;
   // The first call the provider refused because the reviewer's account cannot make it (no credit,
@@ -6222,7 +6220,7 @@ async function reviewBatch(
     const units =
       part.retry || part.skipK9 ? [] : k9UnitsForBatch(files, ctx.k9Units ?? []).filter((unit) => !carried?.settled.has(unit.id));
     const carriedFiles = new Set(ctx.carried ?? []);
-    // The own prompt's call is treated like a K9 unit where the engine must choose: skipped for lack of room, not repeated on a retry.
+    // See docs/specs/2026-12-03-own-review-prompt-design.md, "Layers 2 and 3": when the call is skipped and when a retry repeats it.
     const ownRuns = ctx.ownPrompt !== undefined && !part.retry && !part.skipK9 && carriedOwn === undefined;
     const callDiff = units.length > 0 || ownRuns ? annotateDiff(files) : "";
     const framing = () => ({
@@ -6257,7 +6255,6 @@ async function reviewBatch(
         budgetUsd,
       ).then((r) => ({ unit, r })),
     );
-    // Same directory, tool list and sibling directories as the review call below: `runProvider` fixes the tools.
     const ownCall =
       ownRuns && ctx.ownPrompt
         ? attempt(
