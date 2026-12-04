@@ -76,8 +76,8 @@ a constraint T is fitted under (AC16); it becomes a stop only when no T meets it
 ## Open questions
 
 1. Threshold value. Layer 1c measured the gate (Spearman 0.994 on 1,338 exact-commit findings; 0 of
-   50 findings changed section across 3 calls) and AC16 gives T = 5.1: 27.4% of Consider findings
-   moved, 11.7% of goldens and 3.8% of High/Critical goldens hidden on the held-out runs
+   50 findings changed section across 3 calls) and AC16 gives T = 5.1: 732 findings moved, 27.4% of all
+   2,670 findings and 49.7% of the 1,472 eligible Consider findings, 11.7% of goldens and 3.8% of High/Critical goldens hidden on the held-out runs
    (`docs/research/2026-12-04-jev-ranker-agreement.md`, which lands with layer 1c's pull request, where AC7
    and AC16 are checked). Layer 1 holds the provisional 5 until then.
 2. Whether to also show Jev's `confidence` field. It is not measured, so this spec does not use it.
@@ -129,7 +129,7 @@ a constraint T is fitted under (AC16); it becomes a stop only when no T meets it
 - [ ] **AC13** `SECURITY.md` and `docs/on-your-machine.md` list the TypeSafe host, what is known and unknown about its retention, what is sent, `WACHIMAN_RANKER_URL` (https only, plain http only on loopback) and the local opt-in, and `test/egress.test.ts` passes with the new call site. A plain `http://` URL to any other host makes no call and sets status `failed`, and every request is sent with redirects refused, and a 3xx answer leaves the finding unscored (tests).
 - [ ] **AC14** This repository's `.wachiman.yml` sets `ranker: jev` and holds a `TYPESAFE_API_KEY` secret, and one of its own reviews shows the section (owner action for the secret).
 - [ ] **AC15** `wachiman memory report` and, once the priority spec's layer 2 (`wachiman calibrate`, niway-dev/wachiman#318) is merged, `wachiman calibrate` show `section: minor` findings as their own row beside the main ones, with the same outcomes (fixed, wrong, unjudged and the rest), and `calibrate --judge` still draws them into its blind sample (tests).
-- [ ] **AC16** After AC7 passes the gate, T is the highest threshold, on the per-PR Consider-only replay of the held-out runs, that moves at most 30% of the findings and hides no more goldens and no more High/Critical goldens than the benchmark's run-level R2 30% cut (12.0% and 5.3%). That T must move at least 20% of the findings, or building stops (gate above). It is from the `--scope pr --consider-only` report on the replay JSONL, recorded in the code as a constant with that report linked from `docs/research/`.
+- [ ] **AC16** After AC7 passes the gate, T is the highest threshold, on the per-PR Consider-only replay of the held-out runs, that moves at most 30% of all findings (every severity, the benchmark's denominator) and hides no more goldens and no more High/Critical goldens than the benchmark's run-level R2 30% cut (12.0% and 5.3%). That T must move at least 20% of all findings, or building stops (gate above). The report also states the share of eligible Consider findings moved. It is from the `--scope pr --consider-only` report on the replay JSONL, recorded in the code as a constant with that report linked from `docs/research/`.
 - [ ] **AC17** Over the fake Jev server: a call that passes 10 seconds leaves its finding unscored and visible, with status `partial`; the 60-second step cap ends waiting calls the same way and the review continues; at most 4 calls run at once; and the key appears in no log line, no result JSON and no comment.
 - [ ] **AC18** The environment of the reviewing agent's child process never contains `TYPESAFE_API_KEY`, `WACHIMAN_RANKER` or `WACHIMAN_RANKER_URL`, because that process reads untrusted head code (tests, beside the existing child-environment allowlist tests).
 
