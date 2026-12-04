@@ -181,8 +181,8 @@ the framing, outside the file's reach.
 
 - **Beside** (layer 2): one more call per batch, in flight with the patrol call and the K9 calls.
   Its findings join the same merge.
-  A batch that skips its K9 units for lack of room (the budget has room for one call; `skipK9` in
-  the engine) also skips the beside call: the patrol call runs alone, and the summary says on how
+  A batch that skips its K9 units for lack of room (`skipK9` in the engine: the room left covers at
+  least one call but fewer than the batch's full count, and no other batch holds a reservation) also skips the beside call: the patrol call runs alone, and the summary says on how
   many batches the own prompt did not run and why. The instead role is unaffected, because it is
   the patrol call. The reason: the beside call is treated like a K9 unit wherever the engine has to
   choose (open question 5 says the same for a failed call), and Wachiman's own review is the one
