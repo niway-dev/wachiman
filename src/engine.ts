@@ -29,6 +29,7 @@
  */
 import { defaultRunner } from "./pr-template/gh";
 import { rankerRunLine } from "./ranker/line";
+import { RANKER_MODEL } from "./ranker/prompt";
 import { readerForChange } from "./ranker/read";
 import { runRankerStep, type CoreRankerDeps } from "./ranker/step";
 import { buildK9Prompt, k9UnitsFor, modeNote, parseMode, REVIEW_MODES, type K9Unit, type ReviewMode } from "./lenses";
@@ -4197,6 +4198,8 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
   checked = memoryStep.findings;
   // After the verifier and the muting, so a muted finding is never sent (ADR 0071 decision 1). It never fails the review.
   let rankerRun: RunRanker | undefined;
+  let jevRows = 0;
+  const rankerStarted = Date.now();
   if (options.ranker === "jev") {
     const given = deps.ranker ?? {};
     const ranked = await runRankerStep(checked, {
@@ -4209,6 +4212,25 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
     });
     checked = ranked.findings;
     rankerRun = ranked.run;
+    // One summed row for the run, billed by TypeSafe (a failed call at its estimate). It is pushed after the
+    // review's own calls are counted: `execution.calls` is model calls, so `jevRows` is taken out of it below.
+    if (rankerRun.calls > 0) {
+      const row: CallCost = {
+        operation: "rank",
+        label: `${rankerRun.calls} finding${rankerRun.calls === 1 ? "" : "s"}`,
+        model: RANKER_MODEL,
+        turns: rankerRun.calls,
+        durationMs: Date.now() - rankerStarted,
+        usage: { ...NO_USAGE, input: rankerRun.inputTokens },
+        costUsd: rankerRun.usd,
+        terminalReason: rankerRun.status,
+        auth: "api-key",
+      };
+      costs.push(row);
+      jevRows++;
+      spent += rankerRun.usd;
+      core.log(costLogLine(row));
+    }
   }
   for (const path of notRun) merged.files_skipped.push({ path, reason: "not reached: the pull request's budget was spent" });
   // A file the model listed itself, with a reason of its own, is replaced: the run's own cause comes first.
@@ -4372,7 +4394,7 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
     execution: {
       costUsdEstimate: spent,
       usage,
-      calls: costs.length - callsBefore,
+      calls: costs.length - callsBefore - jevRows,
       callsWithOutput: parts.length,
       turns: reports.reduce((sum, r) => sum + r.turns, 0),
       durationMs: Date.now() - started,

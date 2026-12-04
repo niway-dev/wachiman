@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadConfig } from "../config";
 import { reviewChange, reviewOptionsOf, type CoreDeps, type ReviewInput, type ReviewOptions, type ReviewOutput } from "../engine";
+import type { CallCost } from "../cost";
 import type { ProviderAdapter, ProviderRequest, ProviderResult } from "../providers/types";
 import { validate } from "../../test/support/json-schema";
 
@@ -68,7 +69,7 @@ function FakeProviderOutput() {
   } as ReviewOutput;
 }
 
-async function run(opts: { on: boolean; ranker?: CoreDeps["ranker"] }) {
+async function run(opts: { on: boolean; ranker?: CoreDeps["ranker"]; costs?: CallCost[] }) {
   const provider = new FakeProvider(reviewed);
   const logs: string[] = [];
   const warnings: string[] = [];
@@ -78,6 +79,7 @@ async function run(opts: { on: boolean; ranker?: CoreDeps["ranker"] }) {
     warn: (l) => void warnings.push(l),
     sleep: () => {},
     rateLimitBackoffMs: 0,
+    ...(opts.costs ? { costs: opts.costs } : {}),
     ...(opts.ranker ? { ranker: opts.ranker } : {}),
   };
   const options: ReviewOptions = {
@@ -127,6 +129,17 @@ describe("reviewChange with the ranker", () => {
     expect(result.execution.ranker).toMatchObject({ status: "ran", calls: 2, unscored: 0, inputTokens: 2000 });
     expect(validate(schema, JSON.parse(JSON.stringify(result)))).toEqual([]);
     expect(JSON.stringify(result)).not.toContain(KEY);
+  });
+
+  test("Jev is one cost row, billed to the run, and is not a model call in execution.calls", async () => {
+    const costs: CallCost[] = [];
+    const { result } = await run({ on: true, costs, ranker: { key: KEY, read: () => "line\n", fetch: asFetch(async () => answer(4, 4)) } });
+    const rank = costs.filter((c) => c.operation === "rank");
+    expect(rank).toHaveLength(1);
+    expect(rank[0]).toMatchObject({ model: "jev-1.14.0", auth: "api-key", turns: 2, costUsd: result.execution.ranker!.usd });
+    expect(result.execution.calls).toBe(costs.length - 1);
+    expect(result.execution.calls).toBe(1);
+    expect(result.execution.costUsdEstimate).toBeCloseTo(0.01 + result.execution.ranker!.usd, 8);
   });
 
   test("on without a key: status no-key, findings as they would be without the ranker", async () => {

@@ -26,6 +26,7 @@ import {
   LEDGER_NOT_COUNTED_NOTE,
 } from "./engine";
 import type { CallCost } from "./cost";
+import { parseModel } from "./precision";
 import { readCurlConfig } from "./fixtures/curl-config";
 import { readReceipt, type CurlFn } from "./ledger";
 import type { ProviderAdapter, ProviderAuth, ProviderRequest, ProviderResult } from "./providers/types";
@@ -1237,5 +1238,78 @@ describe("--force with no ledger", () => {
     await comment(t.deps, "o/r", 7, "/wachiman review --force", "owner");
     expect(t.logs.some((l) => l.includes("ignored"))).toBe(false);
     expect(t.reserves[0]).toMatchObject({ forced: true });
+  });
+});
+
+describe("the ranker's cost (AC6)", () => {
+  const consider = {
+    path: "a.ts",
+    line: 1,
+    severity: "consider" as const,
+    topic: "bug" as const,
+    confidence: "medium" as const,
+    title: "t",
+    body: "b",
+  };
+  const jev = (tokens: number, ok = true) =>
+    (async () =>
+      ok
+        ? new Response(JSON.stringify({ answers: { behaves: { score: 3 }, importance: { score: 3 } }, usage: { input_tokens: tokens } }))
+        : new Response("no", { status: 500 })) as unknown as typeof fetch;
+  const ranked = (fetchImpl: typeof fetch, key: string | null = "tsk-key") => {
+    const t = setup({
+      env: { ...WITH_LEDGER, WACHIMAN_RANKER: "jev", WACHIMAN_VERIFY: "0" },
+      script: [() => ({ costUsd: 0.1, structuredOutput: out({ findings: [consider, { ...consider, line: 2, title: "u" }] }) })],
+    });
+    t.deps.ranker = { key: key ?? undefined, fetch: fetchImpl, read: () => "row 1\nrow 2\n" };
+    return t;
+  };
+  const rows = (t: ReturnType<typeof setup>) =>
+    (t.settles[0]!.calls as { operation: string; model: string; auth: string; input_tokens: number; cost_usd: number }[]).filter(
+      (c) => c.operation === "rank",
+    );
+
+  test("the ledger gets exactly one rank row for the run, and spentUsd includes the Jev dollars", async () => {
+    const t = ranked(jev(1000));
+    await review(t.deps, "o/r", 7, []);
+    const [row, ...more] = rows(t);
+    expect(more).toEqual([]);
+    expect(row).toMatchObject({ operation: "rank", model: "jev-1.14.0", auth: "api-key", input_tokens: 2000 });
+    expect(row!.cost_usd).toBeGreaterThan(0);
+    expect(t.settles[0]!.spentUsd).toBeCloseTo(0.1 + row!.cost_usd, 5);
+    expect(Object.keys((t.settles[0]!.calls as object[]).at(-1)!).sort()).toEqual(CALL_KEYS);
+    // The printed cost line and the settled row agree: one wachiman-cost line per ledger row.
+    expect(t.logs.filter((l) => l.startsWith("wachiman-cost "))).toHaveLength((t.settles[0]!.calls as object[]).length);
+  });
+
+  test("the comment's cost line carries the run total with the Jev dollars last, and the ceiling readers read it unchanged", async () => {
+    const off = setup({ env: WITH_LEDGER });
+    await review(off.deps, "o/r", 7, []);
+    const t = ranked(jev(40_000_000));
+    await review(t.deps, "o/r", 7, []);
+    const body = t.posted[0]!;
+    const total = 0.1 + rows(t)[0]!.cost_usd;
+    expect(readAutoCost(body)).toBeCloseTo(Number(total.toFixed(2)), 10);
+    expect(readAutoCost(body)).toBeGreaterThan(readAutoCost(off.posted[0]!)!);
+    expect(body).toContain("<sub>Ranker: ran");
+    expect(parseModel(body)).toBe(parseModel(off.posted[0]!));
+  });
+
+  test("failed calls are still counted at their estimated cost", async () => {
+    const t = ranked(jev(0, false));
+    await review(t.deps, "o/r", 7, []);
+    const [row] = rows(t);
+    expect(row!.input_tokens).toBeGreaterThan(0);
+    expect(t.settles[0]!.spentUsd).toBeCloseTo(0.1 + row!.cost_usd, 5);
+  });
+
+  test("execution.calls and the model-call count do not include Jev; no key or nothing eligible adds no row", async () => {
+    const t = ranked(jev(1000), null);
+    await review(t.deps, "o/r", 7, []);
+    expect(rows(t)).toEqual([]);
+    expect(t.settles[0]!.spentUsd).toBe(0.1);
+    const on = ranked(jev(1000));
+    await review(on.deps, "o/r", 7, []);
+    expect(on.costs.filter((c) => c.operation !== "rank")).toHaveLength(t.costs.length);
   });
 });
