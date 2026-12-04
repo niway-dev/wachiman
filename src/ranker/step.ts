@@ -61,7 +61,7 @@ export async function runRankerStep<F extends Candidate & { ranker?: FindingRank
 ): Promise<RankerStepResult<F>> {
   const at = findings.flatMap((f, i) => (isRankerEligible(f) ? [i] : []));
   try {
-    // No git read for a step that makes no call; one step-cap deadline covers reads and calls (spec, Calls and failure).
+    // See docs/specs/2026-12-04-jev-finding-ranker-design.md, "Calls and failure".
     const now = deps.now ?? Date.now;
     const started = now();
     const cap = deps.client?.stepCapMs ?? STEP_CAP_MS;

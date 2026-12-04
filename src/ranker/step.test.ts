@@ -166,7 +166,6 @@ describe("runRankerStep", () => {
         client: { stepCapMs: 100 },
       }),
     );
-    // Two reads fit (at 0 and 60); the third would start at 120, past the cap, so nothing is left for calls.
     expect(reads).toBe(2);
     expect(calls).toBe(0);
     expect(out.run).toMatchObject({ status: "failed", calls: 0, unscored: 3 });
