@@ -3929,7 +3929,6 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
     stopped?: "turns" | "timeout";
     anyLimit: boolean;
     k9Dropped: number;
-    /** The batch made its own-prompt call (the first attempt did, when it was retried). */
     ownRan: boolean;
     ownDropped: boolean;
     /** What the provider refused or failed with, to be reported in batch order, not in finish order. */

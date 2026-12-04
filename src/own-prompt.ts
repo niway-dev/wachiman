@@ -40,7 +40,6 @@ export interface OwnPromptRecord {
   from: string;
   /** The batches the run made. */
   batches: number;
-  /** The batches that made no own-prompt call: no room for it, or the batch never started. Absent when none. */
   skipped?: number;
   /** The batches whose own-prompt call failed or returned nothing usable. Absent when none. */
   unusable?: number;
