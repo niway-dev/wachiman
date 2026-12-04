@@ -335,6 +335,7 @@ export function readInputFile(path: string): Omit<ReviewInput, "headDir"> {
     throw new UsageError(`--input ${path}: lockfileCheck must be true when present.`);
   // In memory only (docs/formats): the head the agent reads is always the engine's own snapshot.
   if ("headDir" in input) throw new UsageError(`--input ${path} carries headDir, which a review input file never holds.`);
+  if ("ownPrompt" in input) throw new UsageError(`--input ${path} carries ownPrompt, which a review input file never holds: use --prompt.`);
   return input as Omit<ReviewInput, "headDir">;
 }
 
@@ -717,7 +718,6 @@ export async function runLocal(
       input = {
         ...fromFile,
         headDir: snapshot.dir,
-        // An input file carries no settings: only the flag can name an own prompt for it.
         ...(args.prompt
           ? { ownPrompt: loadOwnPrompt(args.prompt, { kind: "working-tree" }, workingTreeReader(repoDir, args.prompt.file)) }
           : {}),

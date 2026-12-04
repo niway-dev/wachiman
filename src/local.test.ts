@@ -466,6 +466,11 @@ describe("readInputFile", () => {
     expect(() => readInputFile(file({ ...fixture(), headDir: "/tmp/x" }))).toThrow("headDir");
   });
 
+  test("an input file never carries ownPrompt: only --prompt names one for it", () => {
+    for (const ownPrompt of [{}, { file: "x.md", text: "t", runs: "beside" }, null])
+      expect(() => readInputFile(file({ ...fixture(), ownPrompt }))).toThrow("carries ownPrompt");
+  });
+
   test("pathRules are optional, and checked the way .wachiman.yml's paths are", () => {
     expect(readInputFile(file(fixture())).pathRules).toBeUndefined();
     const rules = [{ match: "src/billing/**", severity: "high", reason: "charges customers" }];
