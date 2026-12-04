@@ -27,8 +27,9 @@
  * best-effort, not a sandbox: it relies on the consumer repository's trust assumption (only trusted people push).
  * The command-line entry point is `src/cli.ts`.
  */
+import type { OwnPrompt } from "./own-prompt";
 import { ENGINE_SOURCE, stampSource, unionSources, type FindingCall, type FindingSource } from "./finding-sources";
-import { buildK9Prompt, k9UnitsFor, modeNote, parseMode, REVIEW_MODES, type K9Unit, type ReviewMode } from "./lenses";
+import { buildK9Prompt, buildOwnPrompt, k9UnitsFor, modeNote, parseMode, REVIEW_MODES, type K9Unit, type ReviewMode } from "./lenses";
 import {
   ESTIMATE_NOTE,
   NO_USAGE,
@@ -3855,6 +3856,7 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
     ...(input.rewrittenAssertions ? { rewrittenAssertions: true as const } : {}),
     costTags: { repo: change.repository.name, ...(number ? { pr: Number(number) } : {}) },
     ...(k9Units.length > 0 ? { k9Units } : {}),
+    ...(input.ownPrompt ? { ownPrompt: input.ownPrompt } : {}),
   };
 
   const parts: { label: string; output: ReviewOutput }[] = [];
@@ -5806,6 +5808,8 @@ export interface ReviewContext {
   evidenceRun?: EvidenceRun;
   /** The K9 units every batch runs beside its review call; absent or empty in patrol, which makes the one call it always made. */
   k9Units?: readonly K9Unit[];
+  /** The repository's own review prompt, run beside the review call on every batch (own-prompt spec, layer 2); absent: no such call, and every prompt is what it was. */
+  ownPrompt?: OwnPrompt;
 }
 
 /**
@@ -6147,6 +6151,8 @@ async function reviewBatch(
   budgetUsd: number,
   /** K9 results kept from a rate-limited first attempt: its units are not run again. */
   carried?: K9Settled,
+  /** The own prompt's result kept from a rate-limited first attempt: its call is not made again, even if it failed. */
+  carriedOwn?: OwnSettled,
 ) {
   // Batches run side by side, so every line this one prints names it.
   const deps = attributed(core, part);
@@ -6168,7 +6174,24 @@ async function reviewBatch(
     const units =
       part.retry || part.skipK9 ? [] : k9UnitsForBatch(files, ctx.k9Units ?? []).filter((unit) => !carried?.settled.has(unit.id));
     const carriedFiles = new Set(ctx.carried ?? []);
-    const k9Diff = units.length > 0 ? annotateDiff(files) : "";
+    // The own prompt's call is treated like a K9 unit where the engine must choose: skipped for lack of room, not repeated on a retry.
+    const ownRuns = ctx.ownPrompt !== undefined && !part.retry && !part.skipK9 && carriedOwn === undefined;
+    const callDiff = units.length > 0 || ownRuns ? annotateDiff(files) : "";
+    const framing = () => ({
+      describe: ctx.describe,
+      headSha: ctx.headSha,
+      dir,
+      everyFile: ctx.everyFile,
+      fileList: files
+        .map((f) => `- ${f.filename} +${f.additions} −${f.deletions}${carriedFiles.has(f.filename) ? NOT_REACHED_MARK : ""}`)
+        .join("\n"),
+      // Only a re-review says its scope: a first review's prompt is what it was before.
+      ...(ctx.since ? { scope: scopeOf(ctx) } : {}),
+      rules: RULES,
+      instructions: ctx.instructions,
+      evidence: evidence ? `${EVIDENCE_PARAGRAPH}\n${evidence}` : "",
+      diff: callDiff,
+    });
     const k9Calls = units.map((unit) =>
       attempt(
         () =>
@@ -6177,22 +6200,7 @@ async function reviewBatch(
             limits,
             ctx.headDir,
             { operation: ctx.since ? "re-review" : "review", label: `${label} K9 ${unit.id}`, ...ctx.costTags },
-            buildK9Prompt({
-              describe: ctx.describe,
-              headSha: ctx.headSha,
-              dir,
-              everyFile: ctx.everyFile,
-              fileList: files
-                .map((f) => `- ${f.filename} +${f.additions} −${f.deletions}${carriedFiles.has(f.filename) ? NOT_REACHED_MARK : ""}`)
-                .join("\n"),
-              // Only a re-review says its scope: a first review's prompt is what it was before.
-              ...(ctx.since ? { scope: scopeOf(ctx) } : {}),
-              rules: RULES,
-              instructions: ctx.instructions,
-              evidence: evidence ? `${EVIDENCE_PARAGRAPH}\n${evidence}` : "",
-              diff: k9Diff,
-              unit,
-            }),
+            buildK9Prompt({ ...framing(), unit }),
             dir,
             budgetUsd,
             SCHEMA,
@@ -6201,6 +6209,25 @@ async function reviewBatch(
         budgetUsd,
       ).then((r) => ({ unit, r })),
     );
+    // Same directory, tool list and sibling directories as the review call below: `runProvider` fixes the tools.
+    const ownCall =
+      ownRuns && ctx.ownPrompt
+        ? attempt(
+            () =>
+              runProvider(
+                deps,
+                limits,
+                ctx.headDir,
+                { operation: ctx.since ? "re-review" : "review", label: `${label} own prompt`, ...ctx.costTags },
+                buildOwnPrompt({ ...framing(), file: ctx.ownPrompt!.file, text: ctx.ownPrompt!.text }),
+                dir,
+                budgetUsd,
+                SCHEMA,
+                siblings.dirs,
+              ),
+            budgetUsd,
+          )
+        : undefined;
     const call = await attempt(
       () =>
         runProvider(
@@ -6218,18 +6245,20 @@ async function reviewBatch(
     );
     // Why: docs/specs/2026-12-02-review-modes-design.md, "Failures".
     const k9 = settleK9Calls(deps, limits, await Promise.all(k9Calls), files, ctx.headDir, carried);
+    const own = settleOwnCall(deps, limits, ownCall && (await ownCall), files, ctx.headDir, carriedOwn);
     if (!call.ok) {
       deps.warn(`A batch call failed: ${call.error}`);
       return {
         output: undefined,
         budget: false,
         stopped: undefined,
-        turns: k9.turns,
-        costUsd: call.costUsd + k9.costUsd,
-        usage: k9.usage,
+        turns: k9.turns + own.turns,
+        costUsd: call.costUsd + k9.costUsd + own.costUsd,
+        usage: addUsage(k9.usage, own.usage),
         failed: true,
         rejection: undefined,
         k9,
+        own: own.settled,
       };
     }
     const result = call.value;
@@ -6244,7 +6273,8 @@ async function reviewBatch(
       );
     const checked = read && { ...read, findings: stampSource(read.findings, callSource(deps, limits, "patrol", result.model)) };
     // Why: docs/specs/2026-12-02-review-modes-design.md, "Failures".
-    const output = checked && k9.findings.length > 0 ? { ...checked, findings: [...checked.findings, ...k9.findings] } : checked;
+    const extra = [...k9.findings, ...own.settled.findings];
+    const output = checked && extra.length > 0 ? { ...checked, findings: [...checked.findings, ...extra] } : checked;
     const stopped = result.terminalReason === "turns" || result.terminalReason === "timeout" ? result.terminalReason : undefined;
     if (stopped === "turns")
       deps.warn(`Batch ${part.index} of ${part.total} hit the ${limits.maxTurns}-turn limit after ${result.turns} turns.`);
@@ -6255,9 +6285,9 @@ async function reviewBatch(
       budget: result.terminalReason === "budget",
       /** Ended by the turn cap or the wall-clock kill, not by money or by its own answer. */
       stopped,
-      turns: result.turns + k9.turns,
-      costUsd: result.costUsd + k9.costUsd,
-      usage: addUsage(result.usage ?? NO_USAGE, k9.usage),
+      turns: result.turns + k9.turns + own.turns,
+      costUsd: result.costUsd + k9.costUsd + own.costUsd,
+      usage: addUsage(addUsage(result.usage ?? NO_USAGE, k9.usage), own.usage),
       failed: false,
       /** The API (or the CLI) refused the call: the class and the text it gave. */
       rejection:
@@ -6265,6 +6295,7 @@ async function reviewBatch(
           ? { kind: result.providerError ?? ("other" as ProviderErrorClass), text: result.errorText ?? "" }
           : undefined,
       k9,
+      own: own.settled,
     };
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -6321,6 +6352,46 @@ function settleK9Calls(
   return total;
 }
 
+/**
+ * What the own prompt's call left on a batch: whether it was made, the findings it gave, and whether
+ * it was dropped (it failed, or returned nothing usable). A rate-limit retry keeps this and never
+ * makes the call again, a failed one included.
+ */
+type OwnSettled = { ran: boolean; findings: Finding[]; dropped: boolean };
+
+/** The own prompt's call, read like a K9 unit's: a call that failed or gave nothing usable is dropped, and what it cost still counts. */
+function settleOwnCall(
+  deps: CoreDeps,
+  limits: Pick<CallLimits, "model">,
+  call: Awaited<ReturnType<typeof attempt<Awaited<ReturnType<typeof runProvider>>>>> | undefined,
+  files: ReviewFile[],
+  headDir: string,
+  carried?: OwnSettled,
+) {
+  const none = { costUsd: 0, turns: 0, usage: NO_USAGE as TokenUsage };
+  if (carried) return { settled: carried, ...none };
+  if (!call) return { settled: { ran: false, findings: [], dropped: false }, ...none };
+  if (!call.ok) {
+    deps.warn(`The own prompt's call failed and is dropped: ${call.error}`);
+    return { settled: { ran: true, findings: [], dropped: true }, ...none, costUsd: call.costUsd };
+  }
+  const r = call.value;
+  const spent = { costUsd: r.costUsd, turns: r.turns, usage: r.usage ?? NO_USAGE };
+  const raw = !r.isError ? (r.structuredOutput as ReviewOutput | undefined) : undefined;
+  if (!raw || r.terminalReason === "budget") {
+    deps.warn(`The own prompt's call returned no usable output (${r.terminalReason}) and is dropped.`);
+    return { settled: { ran: true, findings: [], dropped: true }, ...spent };
+  }
+  const checked = checkOutput(relativisePaths(raw, headDir), deps.lineCounter ?? repoLineCounter(headDir), deps.warn, false);
+  const own = new Set(files.map((f) => f.filename));
+  const found = stampSource(
+    checked.findings.filter((f) => own.has(f.path)),
+    callSource(deps, limits, "prompt", r.model),
+  );
+  deps.log(`Own prompt: ${found.length} finding(s), ${r.turns} turns, $${r.costUsd.toFixed(2)}`);
+  return { settled: { ran: true, findings: found, dropped: false }, ...spent };
+}
+
 /** Where a rate-limited call waits before its one retry, in ms. Overridable through `Deps` so tests do not sleep. */
 const RATE_LIMIT_BACKOFF_MS = 20_000;
 
@@ -6356,7 +6427,7 @@ async function reviewBatchBackingOff(...args: Parameters<typeof reviewBatch>): P
   const wait = deps.rateLimitBackoffMs ?? RATE_LIMIT_BACKOFF_MS;
   deps.warn(`Batch ${part.index} of ${part.total} was rate-limited; retrying once in ${wait / 1000} s.`);
   await pause(deps, wait);
-  const again = await reviewBatch(deps, limits, ctx, files, threads, part, budgetUsd, first.k9);
+  const again = await reviewBatch(deps, limits, ctx, files, threads, part, budgetUsd, first.k9, first.own);
   return {
     ...again,
     turns: first.turns + again.turns,

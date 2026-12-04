@@ -13,6 +13,7 @@ import type { Fidelity } from "./fidelity/types";
 import type { MemoryRecord } from "./memory/load";
 import type { MutedFinding } from "./memory/mute";
 import type { ReviewMode } from "./lenses";
+import type { OwnPrompt, OwnPromptRecord } from "./own-prompt";
 import type { BaseInstructions, BatchReport, Finding, ReviewFile, ReviewOutput, Severity, Thread, Topic, Unreviewable } from "./engine";
 import type { ProviderErrorClass } from "./providers/errors";
 import type { Arm, Priority } from "./priority";
@@ -104,6 +105,12 @@ export interface ReviewInput {
    * package.json declares and for a new install-script allowance. Set by the connector; absent when off.
    */
   lockfileCheck?: true;
+  /**
+   * The repository's own review prompt, already read (own-prompt spec, layer 2): the review makes one
+   * more call per batch whose task is its text. Set by the local connector from `prompt` in
+   * `.wachiman.yml` at `change.base.sha`, or from `--prompt`; absent when none is set. Local only.
+   */
+  ownPrompt?: OwnPrompt;
 }
 
 /** Which Claude Code profile ran the review; every GitHub-mode run is "ci". */
@@ -295,6 +302,8 @@ export interface ProviderV2 {
   k9Units?: string[];
   /** How many K9 calls were dropped over the run (failed, no output, or cut at the cap); absent when none. Only `/2` has it. */
   k9Dropped?: number;
+  /** The repository's own review prompt this run used: the file, where it was read, its role and how the batches went. Absent when none was set. Only `/2` has it. */
+  ownPrompt?: OwnPromptRecord;
   /** A label, a kind and the rung that chose it: no directory, executable, account e-mail or URL. */
   account?: { name: string; kind: "default" | "managed" | "external"; rung: ResultRung };
 }
@@ -402,7 +411,7 @@ export function toResultV1(result: ReviewResultV2): ReviewResultV1 {
   }
   // /1 has no place for the siblings or the private-context label, and dropping the label would hide it.
   if (result.siblings?.length || result.workspaceContractsApplied?.length) throw new UsageError(NO_V1_DISTRIBUTED);
-  const { account: _account, mode: _mode, k9Units: _k9Units, k9Dropped: _k9Dropped, ...provider } = result.provider;
+  const { account: _account, mode: _mode, k9Units: _k9Units, k9Dropped: _k9Dropped, ownPrompt: _ownPrompt, ...provider } = result.provider;
   const {
     siblings: _siblings,
     workspaceContractsApplied: _applied,
