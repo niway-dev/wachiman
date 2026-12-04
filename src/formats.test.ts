@@ -158,6 +158,18 @@ describe("review result /2", () => {
     expect(validate(resultSchema, JSON.parse(text))).toEqual([]);
   });
 
+  test("a finding's sources are in /2 and validate against its schema, and /1 never carries them", () => {
+    const withSources = clone();
+    withSources.findings[0] = { ...withSources.findings[0], sources: [{ call: "patrol", provider: "p", model: "m" }, { call: "engine" }] };
+    expect(validate(resultSchemaV2, JSON.parse(JSON.stringify(withSources)))).toEqual([]);
+    const bad = clone();
+    (bad.findings[0] as { sources: unknown }).sources = [{ provider: "p" }];
+    expect(validate(resultSchemaV2, JSON.parse(JSON.stringify(bad))).length).toBeGreaterThan(0);
+    const text = JSON.stringify(toResultV1(withSources));
+    expect(text).not.toContain('"sources"');
+    expect(validate(resultSchema, JSON.parse(text))).toEqual([]);
+  });
+
   test("a /2 result carries fidelity for a pull request review, validated by the schema, and /1 never does", () => {
     const withFidelity = clone();
     expect(withFidelity.fidelity?.grade).toBe("B");
