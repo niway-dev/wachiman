@@ -38,7 +38,7 @@ describe("the caller templates", () => {
       const text = read(file);
       expect(text).toMatch(/^\s*#\s*TYPESAFE_API_KEY: \$\{\{ secrets\.TYPESAFE_API_KEY \}\}/m);
       expect(text).toMatch(/^\s*#\s*(WACHIMAN_RANKER|ranker): jev/m);
-      expect(text).not.toMatch(/^\s*(?!#)\s*TYPESAFE_API_KEY:/m);
+      expect(text).not.toMatch(/^[ \t]*(?!#)(TYPESAFE_API_KEY|WACHIMAN_RANKER|ranker):/m);
     });
   }
 });

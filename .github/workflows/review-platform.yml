@@ -149,8 +149,8 @@ on:
       ranker:
         description: >-
           Set to `jev` to rank the Consider findings with TypeSafe's Jev: likely minor ones are collapsed under
-          "Probably minor" and the rest are ordered. Needs the `TYPESAFE_API_KEY` secret; a finding's code is sent
-          to api.typesafe.ai. Empty (the default) means not set here, so `ranker` in .wachiman.yml at the pull
+          "Probably minor" and the rest are ordered. Needs the `TYPESAFE_API_KEY` secret; a finding's title, body and
+          about 61 lines of the cited file are sent to api.typesafe.ai. Empty (the default) means not set here, so `ranker` in .wachiman.yml at the pull
           request's base commit applies, else off. Never changes a finding's severity or removes one
         type: string
         default: ""

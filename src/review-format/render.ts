@@ -8,7 +8,7 @@
  *     10 For your information 11 What the change connects to
  *     12 What the reviewer checked   13 Coverage by batch   13a Files not reviewed
  *        Details of findings (no thread; in the 422 body, of each finding)
- *        the answer line, the receipt, the cost line, the hidden markers
+ *        the answer line, the ranker line, the receipt, the cost line, the hidden markers
  *
  * Size fitting is by name (spec "The review body"): whole slots go in a fixed order, then the row
  * tables are cut; see `fit`. This build keeps today's `<sub>` cost line text: Run details (slot 14) and the shortened line are
