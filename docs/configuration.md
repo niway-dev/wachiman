@@ -821,8 +821,7 @@ instead of patrol's task and that Wachiman's own patrol task did not run. Treat 
 repository's own review, not as Wachiman's measured one. The setting is read at the merge-base (HEAD with `--working-tree`), so a branch cannot change it, and a run from an `--input` file reads no setting;
 `wachiman local --prompt <file>` (with `--prompt-runs beside` or `instead`) reads the file from the working tree instead,
 and wins over the setting. A file that is missing (at the merge-base, a link, folder or submodule counts as missing), empty, not UTF-8 text or over 64 KB stops the run with exit 2 before any
-model call; it is never cut. For `beside`, the estimate counts the extra call on every batch (for `instead` it
-counts none, because no call is added). A batch with room for the review call alone makes no beside call, and
+model call; it is never cut. For `beside`, the estimate counts the extra call on every batch. A batch with room for the review call alone makes no beside call, and
 the summary line says on how many batches the prompt did not run and how many returned nothing usable (that call
 is dropped, like a failed K9 call); an `instead` call is the review call, which runs whenever its batch starts, so those counts do not apply to it. A broken `prompt` key is ignored with
 a notice, like a broken `review` value, and the rest of the file still applies; the run goes on without the prompt.
