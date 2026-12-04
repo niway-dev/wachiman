@@ -371,7 +371,7 @@ export function skippedFileModel(provider: string, model: string): string | unde
 }
 
 /**
- * The workflow's own config after the file's model or effort was refused: the model and effort fall back to
+ * The workflow's own config after the file's model or effort was refused: the model, effort and mode fall back to
  * `routed`'s, and the ranker the file set stays, because the refused values have nothing to do with it.
  */
 export function withoutFileModelAndEffort(routed: EngineConfig, applied: EngineConfig): EngineConfig {

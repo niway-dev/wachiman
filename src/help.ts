@@ -202,7 +202,7 @@ const localPage: Page = {
     ],
     [
       "--ranker jev|off",
-      "Order Consider findings and collapse the likely minor ones with Jev, which sends each Consider finding and 61 lines of its file to TypeSafe with TYPESAFE_API_KEY. Wins over WACHIMAN_RANKER; `ranker` in .wachiman.yml is ignored locally. Default: off",
+      "Order Consider findings and collapse the likely minor ones with Jev, which sends each Consider finding that is not a security or pre-existing one, and 61 lines of its file, to TypeSafe with TYPESAFE_API_KEY. Wins over WACHIMAN_RANKER; `ranker` in .wachiman.yml is ignored locally. Default: off",
     ],
     ["--history", "Save the run under ~/.wachiman/history and label each finding new or open. Default: off (or WACHIMAN_HISTORY=1)"],
     [

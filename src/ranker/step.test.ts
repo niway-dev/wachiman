@@ -134,30 +134,42 @@ describe("runRankerStep", () => {
     expect(lines.join("\n")).not.toContain("git failed");
   });
 
-  test("the step cap is one deadline: the calls get what the reads left, and findings past it are skipped", async () => {
+  test("reads that use up the whole step cap start no call and bill nothing", async () => {
     let t = 0;
-    const asked: number[] = [];
+    let calls = 0;
+    const lines: string[] = [];
+    const out = await runRankerStep(
+      [finding(), finding({ title: "U" })],
+      deps({
+        now: () => t,
+        read: () => ((t += 50), "x\n"),
+        fetch: asFetch(async () => (calls++, answer(1, 1))),
+        log: (l) => void lines.push(l),
+        client: { stepCapMs: 100 },
+      }),
+    );
+    expect(calls).toBe(0);
+    expect(out.run).toMatchObject({ status: "failed", calls: 0, unscored: 2, inputTokens: 0, usd: 0 });
+    expect(lines.join("\n")).toContain("step cap reached");
+  });
+
+  test("the step cap is one deadline: findings past it are not read, and a cap the reads used up starts no call", async () => {
+    let t = 0;
+    let reads = 0;
+    let calls = 0;
     const out = await runRankerStep(
       [finding(), finding({ title: "U" }), finding({ title: "V" })],
       deps({
         now: () => t,
-        read: () => ((t += 60), "x\n"),
-        client: {
-          stepCapMs: 100,
-          timeoutSignal: (ms: number) => (asked.push(ms), new AbortController().signal),
-        },
+        read: () => (reads++, (t += 60), "x\n"),
+        fetch: asFetch(async () => (calls++, answer(1, 1))),
+        client: { stepCapMs: 100 },
       }),
     );
-    // Two reads fit (at 0 and 60); the third would start at 120. The calls get 100 - 120, floored at 0.
-    expect(asked[0]).toBe(0);
-    expect(out.run).toMatchObject({ status: "partial", unscored: 1 });
-    let reads = 0;
-    t = 0;
-    await runRankerStep(
-      [finding(), finding({ title: "U" }), finding({ title: "V" })],
-      deps({ now: () => t, read: () => (reads++, (t += 60), "x\n"), client: { stepCapMs: 100 } }),
-    );
+    // Two reads fit (at 0 and 60); the third would start at 120, past the cap, so nothing is left for calls.
     expect(reads).toBe(2);
+    expect(calls).toBe(0);
+    expect(out.run).toMatchObject({ status: "failed", calls: 0, unscored: 3 });
   });
 
   test("calls get the cap that the reads left", async () => {

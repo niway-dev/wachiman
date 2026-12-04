@@ -4202,7 +4202,6 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
   const rankerStarted = Date.now();
   if (options.ranker === "jev") {
     const given = deps.ranker ?? {};
-    // One reader for the run: it resolves the repository's top level once, not once per finding.
     let gitReader: ReturnType<typeof readerForChange> | undefined;
     const ranked = await runRankerStep(checked, {
       key: given.key,
@@ -4216,8 +4215,7 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
     });
     checked = ranked.findings;
     rankerRun = ranked.run;
-    // One summed row for the run, billed by TypeSafe (a failed call at its estimate). It is pushed after the
-    // review's own calls are counted: `execution.calls` is model calls, so `jevRows` is taken out of it below.
+    // `execution.calls` counts model calls only, so `jevRows` is taken out of it below.
     if (rankerRun.calls > 0) {
       const row: CallCost = {
         operation: "rank",

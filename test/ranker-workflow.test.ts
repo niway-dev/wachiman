@@ -2,8 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-// Textual, like workflow-gate.test.ts: no YAML dependency (ADR 0002). The ranker's key is an optional
-// secret and its switch an optional input, and both reach only the steps that run a review.
+// Textual, like workflow-gate.test.ts: no YAML dependency (ADR 0002).
 const root = join(import.meta.dir, "..");
 const read = (path: string) => readFileSync(join(root, path), "utf8");
 

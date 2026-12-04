@@ -61,8 +61,7 @@ export async function runRankerStep<F extends Candidate & { ranker?: FindingRank
 ): Promise<RankerStepResult<F>> {
   const at = findings.flatMap((f, i) => (isRankerEligible(f) ? [i] : []));
   try {
-    // Nothing is read through git for a step that will make no call. The step cap is one deadline for the
-    // reads and the calls: a finding not read in time is not sent, and the calls get what is left.
+    // No git read for a step that makes no call; one step-cap deadline covers reads and calls (spec, Calls and failure).
     const now = deps.now ?? Date.now;
     const started = now();
     const cap = deps.client?.stepCapMs ?? STEP_CAP_MS;
@@ -74,22 +73,20 @@ export async function runRankerStep<F extends Candidate & { ranker?: FindingRank
       sent.push(k);
       states.push(willCall ? buildState(findings[i]!, deps.read) : undefined);
     });
+    const left = Math.max(0, cap - (now() - started));
+    if (willCall && left === 0) {
+      sent.splice(0);
+      states.splice(0);
+    }
     const late = at.length - sent.length;
     if (late > 0) deps.log(`Ranker: step cap reached while reading the cited files; ${late} finding${late === 1 ? "" : "s"} not sent`);
-    const step = await scoreStates(states, {
-      fetch: deps.fetch,
-      key: deps.key ?? "",
-      url: deps.url,
-      ...deps.client,
-      stepCapMs: Math.max(0, cap - (now() - started)),
-    });
+    const step = await scoreStates(states, { fetch: deps.fetch, key: deps.key ?? "", url: deps.url, ...deps.client, stepCapMs: left });
     for (const line of step.errors) deps.log(`Ranker: ${line}`);
     const scores = at.map((): JevScores | undefined => undefined);
     sent.forEach((k, j) => void (scores[k] = step.scores[j]));
     const whole = { ...step, scores, unscored: step.unscored + late };
     return { findings: apply(findings, at, whole), run: runOf(whole) };
   } catch (error) {
-    // The key is only ever in a header; the log gets the text without it, and the record gets no text.
     const text = error instanceof Error ? error.message : String(error);
     deps.log(`Ranker: the step failed and was skipped: ${deps.key ? text.split(deps.key).join("[key]") : text}`);
     return { findings, run: { status: "failed", calls: 0, unscored: at.length, inputTokens: 0, usd: 0 } };
