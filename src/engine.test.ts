@@ -648,6 +648,13 @@ describe("dedupeFindings", () => {
       expect("sources" in dedupeFindings([at3("fix", "A"), at3("fix", "B")])[0]).toBe(false);
     });
 
+    test("an ADR notice and a model finding on the same line keep both sources, the notice's first", () => {
+      const [notice] = adrNotices(["docs/adr/0001-x.md"]);
+      const model: Finding = { ...notice, severity: "fix", title: "Model says it too", sources: [patrol] };
+      expect(dedupeFindings([notice, model]).map((f) => f.sources)).toEqual([[{ call: "engine" }, patrol]]);
+      expect(dedupeFindings([notice]).map((f) => f.sources)).toEqual([[{ call: "engine" }]]);
+    });
+
     test("deduplication does not change the findings it was given", () => {
       const first = from("fix", "First", patrol);
       dedupeFindings([first, from("fix", "Second", k9)]);
