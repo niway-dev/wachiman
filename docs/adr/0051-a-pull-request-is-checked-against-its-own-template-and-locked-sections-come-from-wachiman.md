@@ -1,6 +1,6 @@
 # ADR 0051: A pull request is checked against its own template; locked sections come from Wachiman
 
-- **Status:** proposed 2026-11-14. Not implemented.
+- **Status:** Accepted (2026-12-02; proposed 2026-11-14; accepted in code). Implemented in `src/pr-template/check.ts` (locked entries taken from the catalog).
 - **Date:** 2026-11-14
 - **Issue:** [NIW2-776](https://linear.app/niway/issue/NIW2-776/wachiman-build-install-check-and-format-the-pr-description-template)
 - **Departs from:** the base-commit rule of [ADR 0006](0006-repository-review-policy.md), for
@@ -57,7 +57,7 @@ in PRs opened after the merge
 - Model, effort or spend settings. Those keep the base-commit rule (ADR 0006, and ADR 0049 in open
   PR [#234](https://github.com/niway-dev/wachiman/pull/234)).
 
-## Reopen if
+## Reopen when
 
 - The check runs in CI for a team where the author and the approver differ: then the base version
   may need to gate and the head version only preview.

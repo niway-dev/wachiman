@@ -1,8 +1,6 @@
 # ADR 0020: An opt-in, on-laptop review history with deterministic finding tracking
 
-- **Status:** accepted 2026-11-05; implemented by the PR that closes #103 (`src/history/`). Depends
-  on ADR 0019's local mode (merged in #111 and #112).
-- **Date:** 2026-11-05
+- **Status:** Accepted (2026-11-05). Implemented in `src/history/` by the PR that closes #103. Depends on the local mode of [the review core and local mode ADR](0019-a-review-core-behind-source-and-sink-ports-and-a-local-subscription-mode.md) (merged in #111 and #112). **Amended (2026-11-06)** and **amended (2026-12-02, Proposed, not implemented)** below; the second amendment takes effect with [the always-on usage log ADR](0066-the-usage-log-is-always-on-and-stays-on-the-machine.md).
 - **Spec:** [2026-11-05-local-review-history-design.md](../specs/2026-11-05-local-review-history-design.md)
 - **Issue:** [#103](https://github.com/niway-dev/wachiman/issues/103)
 - **Numbering:** 0014 and 0015 are reserved by #80, 0017 and 0018 by #90; #99's draft reuses
@@ -147,7 +145,7 @@ with no code, to `~/.wachiman/usage.sqlite`, with or without `--history`.
 A local incremental review, verdict-driven suppression, export or sync, a team history, GitHub
 mode, the working tree, matching across files or repositories, a model-judged sameness.
 
-## Reopen if
+## Reopen when
 
 - The owner wants a `--history` run to skip files unchanged since the last run (the local ADR
   0011): that needs a design that keeps prompt parity or accepts its loss.

@@ -1,15 +1,6 @@
 # ADR 0012: Automatic answers to thread replies, and one spending ceiling per pull request
 
-- **Status:** proposed 2026-11-01. **Implemented** (decisions 1 to 3) by the pull request that adds
-  this line, `feat/auto-ceiling-and-thread-replies`: `ceilingRoom` and `automaticSpend` in
-  `src/engine.ts` for decision 3, `threadReplies`, `cli.ts threads` and the `threads` job of
-  `review.yml` for decisions 1 and 2. It has unit and workflow-text tests and **has not run in a real
-  workflow yet**; whether `pull_request_review_comment` runs get the secrets is unverified until the
-  first real install. Amends ADR 0001 decision 5. Builds on ADR 0011 (review every push, #68), merged.
-  The spec's part C (fix checks) is not part of this ADR and is not implemented.
-  **Amended** by [ADR 0021](0021-a-daily-spend-limit-kept-by-a-ledger-service.md) (accepted
-  2026-11-12): the non-goal "a server-side spend counter" is superseded for a daily limit across
-  repositories, and `/wachi review` stays outside this ceiling but inside that daily limit.
+- **Status:** Accepted (proposed 2026-11-01; accepted in code). Implemented (decisions 1 to 3) by the pull request `feat/auto-ceiling-and-thread-replies`: `ceilingRoom` and `automaticSpend` in `src/engine.ts` for decision 3, `threadReplies`, `cli.ts threads` and the `threads` job of `review.yml` for decisions 1 and 2. It has unit and workflow-text tests and had not run in a real workflow when written; whether `pull_request_review_comment` runs get the secrets was unverified until the first real install. Amends decision 5 of [the distribution and trust ADR](0001-distribution-and-trust.md). Builds on [the review-every-push ADR](0011-review-every-push-incrementally.md) (#68), merged. The spec's part C (fix checks) is not part of this ADR and is not implemented. **Amended** by [the daily spend limit ADR](0021-a-daily-spend-limit-kept-by-a-ledger-service.md) (accepted 2026-11-12): the non-goal "a server-side spend counter" is superseded for a daily limit across repositories, and `/wachi review` stays outside this ceiling but inside that daily limit.
 - **Spec:** [Re-review on push, thread replies and fix checks](../specs/2026-11-01-re-review-on-push-design.md)
 - **Evidence:** [kaipu-record#475](https://github.com/niway-dev/wachiman-benchmarks/blob/main/2026-10-31/pr-475.md)
 

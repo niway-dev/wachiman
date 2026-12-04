@@ -1,9 +1,6 @@
 # ADR 0007: Learned memory is proposed as one draft pull request
 
-- **Status:** proposed 2026-10-30. Not implemented. It depends on ADR 0006 and on #42 (strict
-  verdicts). Its capture mechanism (a batch `learn` over `Verdict:` replies) is superseded by
-  [ADR 0056](0056-repository-memory-lives-in-wachiman-memory-and-changes-only-through-one-draft-pull-request.md),
-  proposed 2026-11-18; the draft pull request and the human merge stand.
+- **Status:** Accepted (proposed 2026-10-30; accepted in code, in part). **Partly superseded (2026-11-18)** by [repository memory ADR](0056-repository-memory-lives-in-wachiman-memory-and-changes-only-through-one-draft-pull-request.md): the capture mechanism (a batch `learn` over `Verdict:` replies), which was never built; the draft pull request and the human merge stand. Partly implemented: the one draft pull request is opened by `src/memory/propose.ts` (`gh pr create --draft`). It depended on [the repository review policy ADR](0006-repository-review-policy.md), now withdrawn, and on #42 (strict verdicts).
 - **Date:** 2026-10-30
 - **Spec:** [2026-10-30-review-memory-and-threads-design.md](../specs/2026-10-30-review-memory-and-threads-design.md)
 
@@ -65,7 +62,7 @@ proposes a release.
 - Lessons that disable checks, lower severity or widen excludes.
 - Using benchmark repositories' verdicts as memory.
 
-## Reopen if
+## Reopen when
 
 - Owners merge learn PRs without reading them, as shown by revert rate or reported bad
   lessons. Then stop proposing diffs and fall back to a digest.

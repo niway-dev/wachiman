@@ -1,6 +1,6 @@
 # ADR 0059: The finding priority is derived from a calibration table
 
-- **Status:** proposed 2026-11-18. Supersedes decision 7 of
+- **Status:** Proposed (2026-11-18). Partly implemented: `src/priority.ts` holds the calibration table (`TABLE_V1`, `priorityOf`) and `src/engine.ts` computes it, but it is behind the `priorityTrial` option (`src/config.ts`), so the default review still shows the tier word. Supersedes decision 7 of
   [ADR 0030](0030-review-result-2-carries-verification-and-origin-with-an-explicit-downgrade-to-1.md)
   (the Important/Nit/Pre-existing display word) once implemented; until then ADR 0030 decision 7
   describes the code. Amends [ADR 0055](0055-the-review-comment-is-rendered-in-fixed-slots-from-a-view-model.md)

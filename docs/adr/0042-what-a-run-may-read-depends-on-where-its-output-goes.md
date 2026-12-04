@@ -1,9 +1,9 @@
 # ADR 0042: What a run may read depends on where its output goes
 
-- **Status:** proposed 2026-11-13, accepted 2026-11-19. **Implemented** by phase 1 of the
+- **Status:** Accepted (2026-11-19; proposed 2026-11-13). Implemented in `src/distributed.ts`, by phase 1 of the
   [distributed-repo review design](../specs/2026-11-13-distributed-repo-review-design.md), local only
-  and behind the explicit mode. Keeps [ADR 0019](0019-a-review-core-behind-source-and-sink-ports-and-a-local-subscription-mode.md)
-  decision 5 true: local mode makes no GitHub request and sends no telemetry.
+  and behind the explicit mode. Keeps [decision 5 of the review core behind source and sink ports](0019-a-review-core-behind-source-and-sink-ports-and-a-local-subscription-mode.md)
+  true: local mode makes no GitHub request and sends no telemetry.
 - **Date:** 2026-11-13
 - **Spec:** [Distributed-repo review](../specs/2026-11-13-distributed-repo-review-design.md),
   decisions 2 to 4.
@@ -89,7 +89,7 @@ quoting a private linked repository in a public comment.
 - Checking a member's real visibility on its host.
 - Any remote run with siblings.
 
-## Reopen if
+## Reopen when
 
 - A remote run with siblings is designed: it needs a public projection of the manifest and an
   audience rule beyond a visibility flag.

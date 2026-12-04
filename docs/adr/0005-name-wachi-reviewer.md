@@ -1,8 +1,6 @@
 # ADR 0005: The name Wachi Reviewer and the `/wachi` command
 
-- **Status:** accepted; decision 1 (the name and the repository) is superseded by
-  [ADR 0010](0010-name-wachiman.md). The `/wachi` command and everything else here still hold.
-- **Date:** 2026-10-27
+- **Status:** Accepted (2026-10-27). **Partly superseded (2026-10-31)** by [the Wachiman name ADR](0010-name-wachiman.md): decision 1 (the name and the repository). **Partly superseded (2026-11-06)** by [the one-name ADR](0023-one-name-for-every-surface-people-type.md): decision 2, the default command is now `/wachiman`. Implemented: `/wachi` is still honoured, in `MENTION_ALIASES` in `src/engine.ts`; the rest of this record still holds.
 
 ## Context
 

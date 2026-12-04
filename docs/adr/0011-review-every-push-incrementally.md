@@ -1,9 +1,6 @@
 # ADR 0011: Review every push, incrementally, and charge nothing for a rebase
 
-- **Status:** proposed 2026-11-01. The implementation is the pull request that adds this file
-  (`rebaseDelta` in `src/engine.ts`, the `synchronize` trigger in both caller templates and the
-  `review_on_push` input of `.github/workflows/review.yml`). It has not run in a real workflow yet.
-- **Date:** 2026-11-01
+- **Status:** Accepted (proposed 2026-11-01; accepted in code). Implemented: `rebaseDelta` in `src/engine.ts`, the `synchronize` trigger in both caller templates (`templates/caller-workflow.yml`, `templates/wachiman-review-caller.yml`) and the `review_on_push` input of `.github/workflows/review.yml`. When written it had not run in a real workflow yet.
 - **Issue:** [#43](https://github.com/niway-dev/wachiman/issues/43), the "stop re-reviewing pull
   requests that were only rebased" requirement. The rest of #43 (memory files, thread follow-up)
   is not decided here.
@@ -180,7 +177,7 @@ whose detective mode makes a cancelled run about four times as expensive.
 - The strict verdict parser, #42.
 - Any dollar saving other than skipping an unchanged rebase and reviewing only what is new.
 
-## Reopen if
+## Reopen when
 
 - The measured cost per pull request on kaipu-record doubles after this lands, without new valid
   findings on the later commits. Then reconsider the default of `review_on_push`, or review a push

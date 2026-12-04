@@ -1,14 +1,6 @@
 # ADR 0021: A daily spend limit across repositories, kept by a ledger service with GitHub OIDC
 
-- **Status:** accepted 2026-11-12, amended the same day (see Amendments). Proposed 2026-11-06 and approved
-  in conversation by the owner. The engine client that calls the ledger is on `main` (`src/ledger.ts`).
-  The ledger's source is **not** in this repository (Amendment (h)); its API contract is
-  [`docs/ledger-api.md`](../ledger-api.md).
-  **Supersedes, for this one purpose,** the non-goal "A hosted service, a queue" of
-  [ADR 0001](0001-distribution-and-trust.md) and the non-goal "A hosted queue or a server-side
-  spend counter" of [ADR 0012](0012-automatic-thread-replies-and-a-per-pr-ceiling.md).
-  **Amends ADR 0012 decision 3:** the operator's `/wachiman review` is still outside the
-  per-pull-request ceiling but is inside the daily limit. Everything else in those records stands.
+- **Status:** Accepted (2026-11-12), amended the same day (see Amendments); proposed 2026-11-06 and approved in conversation by the owner. Partly implemented: the engine client that calls the ledger is in `src/ledger.ts` and the reusable workflow `.github/workflows/review-platform.yml` enrolls callers; the ledger service's source is **not** in this repository (Amendment (h)), so its side is not verified here. Its API contract is [`docs/ledger-api.md`](../ledger-api.md). **Supersedes, for this one purpose,** the non-goal "A hosted service, a queue" of [the distribution and trust ADR](0001-distribution-and-trust.md) and the non-goal "A hosted queue or a server-side spend counter" of [the automatic thread replies and per-PR ceiling ADR](0012-automatic-thread-replies-and-a-per-pr-ceiling.md). **Amends decision 3 of that ceiling ADR:** the operator's `/wachiman review` is still outside the per-pull-request ceiling but is inside the daily limit. Everything else in those records stands.
 - **Spec:** [A daily spend limit across every repository](../specs/2026-11-06-daily-spend-limit-design.md)
 - **Issue:** [#122](https://github.com/niway-dev/wachiman/issues/122)
 - **Numbering:** 0021 and 0022 were held by earlier design pull requests (#124, #129) while

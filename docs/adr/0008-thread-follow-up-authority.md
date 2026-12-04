@@ -1,7 +1,6 @@
 # ADR 0008: Thread follow-up: the operator resolves, the model only reports
 
-- **Status:** proposed 2026-10-30. Not implemented. It depended on #40 (review identity), which is
-  closed, and still depends on #42 (strict verdicts), which is open.
+- **Status:** Proposed (2026-10-30). Partly implemented: the model reports and never resolves (no `resolveReviewThread` call in `src/`, and tests assert none), and the two-reply cap and pending filter (`pendingThreads` in `src/engine.ts`) are built; decision 1, the engine resolving on the operator's strict verdict, is not implemented. It depended on #40 (review identity), which is closed, and still depends on #42 (strict verdicts), which is open.
 - **Update 2026-11-06:** the push re-review now honours the pending filter (`pendingThreads`: the
   owner wrote last) and the two-reply cap, as the thread-only run already did, so a thread Wachiman
   answered last is neither read nor answered again. The decision to report and never resolve is
@@ -75,7 +74,7 @@ agreement is not verification.
   false-resolution rate. A later opt-in setting could offer it to teams that want it; it is not
   part of the 2026-11-06 change.
 
-## Reopen if
+## Reopen when
 
 - The benchmark or real use shows a model-judged "appears addressed" is wrong in under about
   5% of a sample of 50 or more. Then consider automatic resolution for that case.

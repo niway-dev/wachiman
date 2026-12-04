@@ -1,6 +1,6 @@
 # ADR 0052: The installed template is generated; repository lines live in the repository JSON
 
-- **Status:** proposed 2026-11-14. Implemented by the `wachiman pr-template` command in the [pr-template command pull request](https://github.com/niway-dev/wachiman/pull/242), open.
+- **Status:** Accepted (2026-12-02; proposed 2026-11-14; accepted in code). Implemented in `src/pr-template/render.ts` (the stamp), `src/pr-template/install.ts` and `src/pr-template/resolve.ts` (`.github/pr-template.json`), by the `wachiman pr-template` command ([pull request](https://github.com/niway-dev/wachiman/pull/242)).
 - **Date:** 2026-11-14
 - **Issue:** [NIW2-776](https://linear.app/niway/issue/NIW2-776/wachiman-build-install-check-and-format-the-pr-description-template)
 
@@ -80,7 +80,7 @@ and `install` writes nothing.
 
 - Syncing many repositories at once. The command works on the repository it runs in.
 
-## Reopen if
+## Reopen when
 
 - A repository needs lines inside a section, not only at the top, and the catalog's custom sections
   cannot express them.

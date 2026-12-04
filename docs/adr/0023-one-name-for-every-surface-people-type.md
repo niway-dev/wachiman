@@ -1,7 +1,6 @@
 # ADR 0023: One name, Wachiman, for every surface people type
 
-- **Status:** accepted 2026-11-06. Supersedes decision 3 of [ADR 0010](0010-name-wachiman.md)
-  (`/wachi` stays the default command) and amends its non-goals for the surfaces listed below.
+- **Status:** Accepted (2026-11-06). Implemented: the default mention is `/wachiman` in `src/config.ts:310`, and `/wachi` is still honoured (`README.md`). **Supersedes decision 3** of [the Wachiman name ADR](0010-name-wachiman.md) (`/wachi` stays the default command) and amends its non-goals for the surfaces listed below.
 - **Date:** 2026-11-06
 - **Numbering:** 0023 because open pull requests already hold 0021 and 0022.
 

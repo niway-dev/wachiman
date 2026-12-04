@@ -1,20 +1,14 @@
 # ADR 0030: Verified findings use result /2 with explicit origin and a committed-only /1 downgrade
 
-> **Default configuration update 2026-11-10:** The default is now Opus 5.5 at effort `high`, with verification off. Enable verification explicitly with `verify: true`, `AGENT_REVIEW_VERIFY=1`, or `local --verify`. This supersedes statements below about the 2026-11-09 defaults; historical decisions remain for context.
-
-> **Default configuration update 2026-11-12:** The default reviewer is now Sonnet 5.5 at effort `high` (verification still off, verifier model still Opus 5.5). Reason and data: https://github.com/niway-dev/wachiman-benchmarks/blob/8acba099ec3a00020a19d58294be25366055e906/martian/models.md.
-
-- **Status:** accepted 2026-11-09; implemented by slice 2 of the CLI plan (branch
-  `feat/verified-result-v2`), with working-tree results implemented by slice 6 (`feat/cli-working-tree`); except base evidence in GitHub
-  mode, whose shallow credential-free checkout (ADR 0011) has no base commit. Amends the verifier
-  contract proposed in [PR #138](https://github.com/niway-dev/wachiman/pull/138); whichever design
-  lands second must cross-reference the other Status line. Reuses
-  [ADR 0003](0003-two-axis-finding-labels.md) and
-  [ADR 0019](0019-a-review-core-behind-source-and-sink-ports-and-a-local-subscription-mode.md).
+- **Status:** Accepted (2026-11-09). Implemented: result /2 and the committed-only /1 downgrade (`REVIEW_RESULT_V2` in `src/formats.ts:26`, `toResultV1` in `src/formats.ts`), from slice 2 of the CLI plan (branch `feat/verified-result-v2`), with working-tree results from slice 6 (`feat/cli-working-tree`); except base evidence in GitHub mode, whose shallow credential-free checkout ([the incremental review ADR](0011-review-every-push-incrementally.md)) has no base commit. Amends the verifier contract proposed in [PR #138](https://github.com/niway-dev/wachiman/pull/138); whichever design lands second must cross-reference the other Status line. Reuses [the two-axis labels ADR](0003-two-axis-finding-labels.md) and [the review core ADR](0019-a-review-core-behind-source-and-sink-ports-and-a-local-subscription-mode.md).
 - **Date:** 2026-11-09
 - **Spec:** [canonical design](../specs/2026-11-09-cli-and-verified-reviews-design.md),
   [types §5](../specs/2026-11-09-review-and-config-types.md),
   [command contract](../specs/2026-11-09-cli-command-contract.md).
+
+> **Default configuration update 2026-11-10:** The default is now Opus 5.5 at effort `high`, with verification off. Enable verification explicitly with `verify: true`, `AGENT_REVIEW_VERIFY=1`, or `local --verify`. This supersedes statements below about the 2026-11-09 defaults; historical decisions remain for context.
+
+> **Default configuration update 2026-11-12:** The default reviewer is now Sonnet 5.5 at effort `high` (verification still off, verifier model still Opus 5.5). Reason and data: https://github.com/niway-dev/wachiman-benchmarks/blob/8acba099ec3a00020a19d58294be25366055e906/martian/models.md.
 
 ## Context
 

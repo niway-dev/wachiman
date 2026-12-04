@@ -1,9 +1,6 @@
 # ADR 0013: Source available under FSL-1.1-ALv2, not AGPL
 
-- **Status:** accepted by the owner on 2026-11-01. Implemented by the pull request that adds this
-  record (`LICENSE`, `package.json`, README). Amends decision 8 of
-  [ADR 0001](0001-distribution-and-trust.md).
-- **Date:** 2026-11-01
+- **Status:** Accepted (2026-11-01), by owner instruction. Implemented: `LICENSE` (FSL-1.1-ALv2), `"license"` in `package.json`, README. Amends decision 8 of [the distribution and trust ADR](0001-distribution-and-trust.md).
 
 ## Context
 
@@ -103,7 +100,7 @@ are MIT-licensed, per each package's `package.json`, so the license choice still
 - A trademark policy, a price list or an enforcement program. None is decided here.
 - Describing the project as open source.
 
-## Reopen if
+## Reopen when
 
 - Two organizations or contributors the project wants decline to adopt or contribute because the
   license is not OSI-approved, and say so in writing.

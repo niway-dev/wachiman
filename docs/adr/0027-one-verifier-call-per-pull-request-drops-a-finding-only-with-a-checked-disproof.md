@@ -1,21 +1,11 @@
 # ADR 0027: One verifier call per pull request, and a finding is dropped only with a disproof the engine can check
 
-> **Default configuration update 2026-11-10:** Opus 5.5 at effort `high` is the default reviewer again. Verification is opt-in (`verify: true`, `AGENT_REVIEW_VERIFY=1`, or `local --verify`). This supersedes the default changes of 2026-11-09; the experiment and its evidence are preserved. On the 50-PR Martian run, Haiku plus the Opus verifier cost $28.62 versus $25.01 for Opus alone, with 302 versus 174 false positives. The experiment did not justify its default configuration.
-
-- **Status:** accepted 2026-11-09. **Implemented, opt-in,** by the pull request that adds this
-  line (`feat/findings-verifier`); off by default until the gate in the spec is met (arm 2 on the
-  Martian bench, not run yet). Takes decision B3 out of the draft ADR 0018 (#90, "degrade, never delete") and changes its
-  rule for deletion; #90's ADR 0018 should drop B3 when rebased. Keeps "one judge per pull
-  request" from the draft ADR 0014 (#80) and nothing else of it. Consistent with
-  [ADR 0009](0009-investigation-is-requested-by-the-model-and-admitted-by-the-engine.md): the
-  verifier reads findings and code, not summaries.
-  **To be amended** by [ADR 0043](0043-sibling-references-carry-the-member-and-the-commit.md)
-  (proposed 2026-11-13, not implemented): with `--distributed-repo`, decision 1's inputs include the
-  run's sibling snapshots and decision 3 accepts a disproof in one of them, checked at its commit.
-  **Amendment 2026-11-09:** The owner turned the verifier on by default and made Haiku 5.5 high the default reviewer before the Martian arm 2 gate ran; the gate is now a check on this default, not a condition for it. Off with `verify: false`, `AGENT_REVIEW_VERIFY=0` or `local --no-verify`.
+- **Status:** Accepted (2026-11-09). Implemented, opt-in, in `src/verify.ts` (enabled with `verify: true`, `AGENT_REVIEW_VERIFY=1` or `local --verify`; `src/config.ts` treats an unset value as off); first built by the pull request that added this line (`feat/findings-verifier`). Takes decision B3 out of the draft ADR 0018 (#90, "degrade, never delete") and changes its rule for deletion; #90's ADR 0018 should drop B3 when rebased. Keeps "one judge per pull request" from the draft ADR 0014 (#80) and nothing else of it. Consistent with [the investigation ADR](0009-investigation-is-requested-by-the-model-and-admitted-by-the-engine.md): the verifier reads findings and code, not summaries. **Amended (2026-11-13, accepted 2026-11-19)** by [the sibling references ADR](0043-sibling-references-carry-the-member-and-the-commit.md): with `--distributed-repo`, decision 1's inputs include the run's sibling snapshots and decision 3 accepts a disproof in one of them, checked at its commit (implemented in `src/sibling-references.ts` and `src/verify.ts`). **Amendment 2026-11-09:** The owner turned the verifier on by default and made Haiku 5.5 high the default reviewer before the Martian arm 2 gate ran; the gate is now a check on this default, not a condition for it. Off with `verify: false`, `AGENT_REVIEW_VERIFY=0` or `local --no-verify`. (The default configuration update below this header, 2026-11-10, turned verification back off.)
 - **Spec:** [A verifier call that refutes findings before they are posted](../specs/2026-11-08-findings-verifier-design.md)
 - **Issue:** #137
 - **Numbering:** 0027 because open pull requests hold 0014, 0015, 0017, 0018 and 0024 to 0026.
+
+> **Default configuration update 2026-11-10:** Opus 5.5 at effort `high` is the default reviewer again. Verification is opt-in (`verify: true`, `AGENT_REVIEW_VERIFY=1`, or `local --verify`). This supersedes the default changes of 2026-11-09; the experiment and its evidence are preserved. On the 50-PR Martian run, Haiku plus the Opus verifier cost $28.62 versus $25.01 for Opus alone, with 302 versus 174 false positives. The experiment did not justify its default configuration.
 
 ## Context
 

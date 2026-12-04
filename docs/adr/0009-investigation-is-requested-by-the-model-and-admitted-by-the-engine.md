@@ -1,6 +1,6 @@
 # ADR 0009: Investigation is requested by the model and admitted by the engine
 
-- **Status:** proposed 2026-10-31
+- **Status:** Proposed (2026-10-31). Partly implemented: `FLOW_QUESTIONS` in `src/engine.ts`, `contracts[]` checks in `src/contracts.ts`, and the per-finding `confidence`; the risk map is built under [the risk map ADR](0031-a-risk-map-whose-level-the-engine-computes-from-checked-facts.md) (`src/risk.ts`). Not implemented: `needs_investigation` (no match in `src/`), the reserve and the admission policy, including observation mode.
 - **Spec:** [Flow questions and evidence](../specs/2026-10-31-flow-questions-and-evidence-design.md)
 - **Evidence:** [field benchmark 2026-10-31](https://github.com/niway-dev/wachiman-benchmarks/blob/main/2026-10-31/README.md),
   [Sol's critique](../research/2026-10-31-sol-critique-risk-map-and-depth.md)

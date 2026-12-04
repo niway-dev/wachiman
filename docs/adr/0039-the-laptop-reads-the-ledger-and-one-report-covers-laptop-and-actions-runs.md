@@ -1,10 +1,10 @@
 # ADR 0039: The laptop reads the ledger, and one report covers laptop and Actions runs
 
-- **Status:** accepted 2026-11-12. Implemented in `src/ledger-read/`, `src/spend/report.ts` and
+- **Status:** Accepted (2026-11-12). Implemented in `src/ledger-read/`, `src/spend/report.ts` and
   `src/store/` (issue #205). Extends
-  [ADR 0035](0035-a-rebuildable-sqlite-index-beside-the-run-files.md) and keeps
-  [ADR 0019](0019-a-review-core-behind-source-and-sink-ports-and-a-local-subscription-mode.md)
-  decision 5 true: local mode sends no telemetry and makes no GitHub request.
+  [the rebuildable SQLite index beside the run files](0035-a-rebuildable-sqlite-index-beside-the-run-files.md) and keeps
+  [decision 5 of the review core behind source and sink ports](0019-a-review-core-behind-source-and-sink-ports-and-a-local-subscription-mode.md)
+  true: local mode sends no telemetry and makes no GitHub request.
 - **Date:** 2026-11-12
 - **Issue:** #205
 - **Depends on:** the spend ledger of #129 (`GET /v1/entries`, ledger API contract v1). Until
@@ -84,7 +84,7 @@ the user connected is not sending, but it must stay explicit and opt-in.
 - A hosted page. ADR 0001 still excludes a hosted service.
 - Sending any figure from the laptop anywhere.
 
-## Reopen if
+## Reopen when
 
 - A login to the platform replaces the read token.
 - The ledger API contract changes `GET /v1/entries` incompatibly.

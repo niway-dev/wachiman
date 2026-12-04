@@ -1,6 +1,6 @@
 # ADR 0053: Local reviews run the formatters and linters the repository already installed
 
-- **Status:** proposed 2026-11-14. Not implemented.
+- **Status:** Proposed (2026-11-14). Not implemented: no step in `src/` runs the repository's own formatters or linters (grep of `src/`, `scripts/`, `.github/`, `templates/`).
 - **Date:** 2026-11-14
 - **Issue:** [NIW2-796](https://linear.app/niway/issue/NIW2-796/wachiman-should-warn-when-a-change-fails-the-repositorys-own-formatter)
 - **Spec:** [warn when a change fails the repository's own formatter or linter](../specs/2026-11-14-repository-tooling-check-design.md)

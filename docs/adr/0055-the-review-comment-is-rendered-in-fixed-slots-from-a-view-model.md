@@ -1,7 +1,7 @@
 # ADR 0055: The review comment is rendered in fixed slots from a view model
 
-- **Status:** proposed 2026-11-14; amended 2026-11-21 (decision 3: nine status modes, one colour,
-  the clean lead; decision 4: the partial callout and the answer line). Not implemented. Amends
+- **Status:** Accepted (proposed 2026-11-14; accepted in code). **Amended (2026-11-21)**: decision 3 (nine status modes, one colour,
+  the clean lead) and decision 4 (the partial callout and the answer line). Implemented in `src/review-format/` (`view.ts`, `status.ts`, `render.ts`), called from `src/engine.ts` (`renderReviewBody`). Amends
   [ADR 0019](0019-a-review-core-behind-source-and-sink-ports-and-a-local-subscription-mode.md)
   (the GitHub sink's output was to stay unchanged) and
   [ADR 0010](0010-name-wachiman.md) decision 2 (an inline finding's first line is now the table
@@ -116,7 +116,7 @@ footer. About 280 test lines assert on rendered fragments, so every wording chan
 - Commenting on failures that leave no way to comment (GitHub unreachable, rate-limited or failing).
 - Changing the local loop summary.
 
-## What would reopen this
+## Reopen when
 
 - The owner wants the status to say a pull request can merge: that supersedes decision 3 and must
   also supersede ADR 0031 point 5 and ADR 0033, and change the README's "never approves".

@@ -1,10 +1,10 @@
 # ADR 0044: The engine picks siblings from declared contracts, and each contract names a source of truth and a version rule
 
-- **Status:** proposed 2026-11-13, accepted 2026-11-19. **Implemented** by phase 1 of the
+- **Status:** Accepted (2026-11-19; proposed 2026-11-13). Implemented in `src/distributed.ts` and `src/contracts.ts`, by phase 1 of the
   [distributed-repo review design](../specs/2026-11-13-distributed-repo-review-design.md), local only
-  and behind the explicit mode. Reuses [ADR 0016](0016-data-path-questions-chosen-by-the-engine.md) (the engine,
+  and behind the explicit mode. Reuses [the data-path questions chosen by the engine](0016-data-path-questions-chosen-by-the-engine.md) (the engine,
   not the model, chooses what to add, from text, deterministically) and
-  [ADR 0029](0029-named-account-profiles-external-config-directories-and-home-kept-project-bindings.md)
+  [named account profiles and home-kept project bindings](0029-named-account-profiles-external-config-directories-and-home-kept-project-bindings.md)
   (per-user settings kept in the home directory, never in a repository).
 - **Date:** 2026-11-13
 - **Spec:** [Distributed-repo review](../specs/2026-11-13-distributed-repo-review-design.md),
@@ -118,7 +118,7 @@ keeps per-user overrides in `local_manifests`
 - Parsing lockfiles and package formats beyond a JSON key (spec, open question 5).
 - Owning the manifest file name or its other keys; the workspace kit decides those.
 
-## Reopen if
+## Reopen when
 
 - Phase 0 or the phase 1 trial shows that most cross-repository defects found came through
   `--sibling` rather than a contract: declaration is not working, and discovery comes back.

@@ -1,7 +1,6 @@
 # ADR 0003: Finding labels have two axes, severity and topic
 
-- **Status:** accepted
-- **Date:** 2026-10-26
+- **Status:** Accepted (2026-10-26). Implemented in `src/engine.ts` (`SEVERITY`, `TOPIC` and the two-axis finding label) and `src/review-labels.test.ts`.
 - **Spec:** `docs/specs/2026-10-26-finding-labels.md`
 
 ## Context
