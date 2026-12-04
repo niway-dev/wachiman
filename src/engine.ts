@@ -27,6 +27,7 @@
  * best-effort, not a sandbox: it relies on the consumer repository's trust assumption (only trusted people push).
  * The command-line entry point is `src/cli.ts`.
  */
+import { ENGINE_SOURCE, stampSource, type FindingCall, type FindingSource } from "./finding-sources";
 import { buildK9Prompt, k9UnitsFor, modeNote, parseMode, REVIEW_MODES, type K9Unit, type ReviewMode } from "./lenses";
 import {
   ESTIMATE_NOTE,
@@ -267,6 +268,11 @@ export interface Finding {
   confidence?: Confidence;
   title: string;
   body: string;
+  /**
+   * The calls that produced the finding (ADR 0070). Set by the engine when it reads a call's output,
+   * never by the model; absent on a finding from before the field existed.
+   */
+  sources?: FindingSource[];
 }
 
 /** The only reasons a file may go unreviewed. "Read, nothing to flag" is a reviewed file. */
@@ -953,6 +959,7 @@ export function adrNotices(filenames: string[]): Finding[] {
       topic: "adr",
       title: "Edits an accepted decision record",
       body: "This pull request edits an accepted decision record. If the change supersedes a decision, say so in the record.",
+      sources: [{ ...ENGINE_SOURCE }],
     }));
 }
 
@@ -4173,7 +4180,7 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
   // The lockfile check's findings are the engine's own, worded the same every time: the verifier never
   // sees them, so it cannot refute a comparison that needs no judgement. Memory cannot mute one: they are
   // fix/security findings, which are protected, and a lockfile is never among the reviewed files.
-  if (lockfile.findings.length > 0) checked = [...checked, ...annotateUnverified(lockfile.findings)];
+  if (lockfile.findings.length > 0) checked = [...checked, ...annotateUnverified(stampSource(lockfile.findings, ENGINE_SOURCE))];
   // After verification, so the floor applies to the final severity (ADR 0057). Muted findings leave
   // the list here: nothing below, the anchors, the fidelity grade or the posting, ever sees them.
   const memoryStep = await matchExceptions(core, options, context, exceptionPlan, checked, Math.max(totalBudget - spent, 0), refused?.text);
@@ -6208,7 +6215,7 @@ async function reviewBatch(
       budgetUsd,
     );
     // Why: docs/specs/2026-12-02-review-modes-design.md, "Failures".
-    const k9 = settleK9Calls(deps, await Promise.all(k9Calls), files, ctx.headDir, carried);
+    const k9 = settleK9Calls(deps, limits, await Promise.all(k9Calls), files, ctx.headDir, carried);
     if (!call.ok) {
       deps.warn(`A batch call failed: ${call.error}`);
       return {
@@ -6225,7 +6232,7 @@ async function reviewBatch(
     }
     const result = call.value;
     const raw = !result.isError ? (result.structuredOutput as ReviewOutput | undefined) : undefined;
-    const checked =
+    const read =
       raw &&
       checkOutput(
         relativisePaths(raw, ctx.headDir),
@@ -6233,6 +6240,8 @@ async function reviewBatch(
         deps.warn,
         ctx.commentsPointToDocs === true,
       );
+    // The engine names the call as it reads the output: whatever `sources` the model sent is replaced (ADR 0070).
+    const checked = read && { ...read, findings: stampSource(read.findings, callSource(deps, limits, "patrol", result.model)) };
     // Why: docs/specs/2026-12-02-review-modes-design.md, "Failures".
     const output = checked && k9.findings.length > 0 ? { ...checked, findings: [...checked.findings, ...k9.findings] } : checked;
     const stopped = result.terminalReason === "turns" || result.terminalReason === "timeout" ? result.terminalReason : undefined;
@@ -6267,6 +6276,7 @@ type K9Settled = { findings: Finding[]; settled: Set<string>; dropped: Set<strin
 /** Why: docs/costs.md and docs/specs/2026-12-02-review-modes-design.md, "Failures". */
 function settleK9Calls(
   deps: CoreDeps,
+  limits: Pick<CallLimits, "model">,
   calls: { unit: K9Unit; r: Awaited<ReturnType<typeof attempt<Awaited<ReturnType<typeof runProvider>>>>> }[],
   files: ReviewFile[],
   headDir: string,
@@ -6300,7 +6310,10 @@ function settleK9Calls(
       continue;
     }
     const checked = checkOutput(relativisePaths(raw, headDir), deps.lineCounter ?? repoLineCounter(headDir), deps.warn, false);
-    const found = checked.findings.filter((f) => own.has(f.path));
+    const found = stampSource(
+      checked.findings.filter((f) => own.has(f.path)),
+      callSource(deps, limits, `k9:${unit.id}`, r.value.model),
+    );
     deps.log(`K9 unit ${unit.id}: ${found.length} finding(s), ${r.value.turns} turns, $${r.value.costUsd.toFixed(2)}`);
     total.findings.push(...found);
   }
@@ -6349,6 +6362,11 @@ async function reviewBatchBackingOff(...args: Parameters<typeof reviewBatch>): P
     costUsd: first.costUsd + again.costUsd,
     usage: addUsage(first.usage, again.usage),
   };
+}
+
+/** The source of a finding read from one model call's output: the call, the provider, and the model that ran it (as the cost row names it). */
+function callSource(deps: CoreDeps, limits: Pick<CallLimits, "model">, call: FindingCall, ranOn: string | undefined): FindingSource {
+  return { call, provider: deps.provider.name, model: ranOn ?? limits.model };
 }
 
 /** The prompt goes through stdin: a batch's diff in an argument would hit Linux's 128 KB limit. */

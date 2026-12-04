@@ -692,6 +692,7 @@ describe("adrNotices", () => {
       topic: "adr",
       title: "Edits an accepted decision record",
       body: "This pull request edits an accepted decision record. If the change supersedes a decision, say so in the record.",
+      sources: [{ call: "engine" }],
     });
   });
 

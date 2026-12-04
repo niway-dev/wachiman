@@ -15,6 +15,7 @@ import {
   type ReviewOutput,
   type Thread,
 } from "./engine";
+import type { FindingSource } from "./finding-sources";
 import type { ProviderAdapter, ProviderRequest, ProviderResult } from "./providers/types";
 import { validate } from "../test/support/json-schema";
 
@@ -67,7 +68,7 @@ function branchInput(over: Partial<ReviewInput> = {}): ReviewInput {
 }
 
 /** CoreDeps behind a proxy: reading any name that is not one of them (`gh`, `config`, `repoDir`) throws. */
-function coreDeps(provider: FakeProvider) {
+function coreDeps(provider: FakeProvider, verifier?: FakeProvider) {
   const warnings: string[] = [];
   const logs: string[] = [];
   const target: CoreDeps = {
@@ -81,6 +82,7 @@ function coreDeps(provider: FakeProvider) {
     now: undefined,
     costs: undefined,
     engineVersion: undefined,
+    ...(verifier ? { verifier } : {}),
   };
   const deps = new Proxy(target, {
     get(t, prop) {
@@ -878,5 +880,45 @@ describe("review modes", () => {
     expect(await run("between,twice", "patrol")).toBe(2);
     expect(await run("all", "patrol")).toBe(3);
     expect(await run("none", "detective")).toBe(0);
+  });
+
+  describe("finding sources (ADR 0070)", () => {
+    const adrFile = { filename: "docs/adr/0001-x.md", additions: 1, deletions: 0, patch: "@@ -1,1 +1,2 @@\n x\n+y" };
+    const withAdr = () => {
+      const input = branchInput();
+      return { ...input, files: [...input.files, adrFile] };
+    };
+    const unitOf = (r: ProviderRequest) =>
+      r.prompt.includes("between two steps") ? "between" : r.prompt.includes("The outside answer") ? "outside" : "twice";
+    const lineOfUnit = { between: 3, outside: 4, twice: 5 } as const;
+    const k9OwnLine = (r: ProviderRequest) => ({
+      structuredOutput: out({ files_reviewed: ["src/a.ts"], findings: [finding(`k9 ${unitOf(r)}`, lineOfUnit[unitOf(r)])] }),
+    });
+
+    test("every finding of a detective run names its calls, and an ADR notice names the engine alone", async () => {
+      const provider = byKind(reviewAnswer, k9OwnLine, 4);
+      const result = await reviewChange(withAdr(), detective(), coreDeps(provider).deps);
+      const { model } = result.provider;
+      const byTitle = new Map(result.findings.map((f) => [f.title, f.sources]));
+      expect(byTitle.get("review found this")).toEqual([{ call: "patrol", provider: "fake", model }]);
+      for (const unit of ["between", "outside", "twice"] as const)
+        expect(byTitle.get(`k9 ${unit}`)).toEqual([{ call: `k9:${unit}`, provider: "fake", model }]);
+      expect(byTitle.get("Edits an accepted decision record")).toEqual([{ call: "engine" }]);
+      for (const f of result.findings) expect(f.sources?.length).toBeGreaterThan(0);
+    });
+
+    test("the schema sent to the model has no sources, and a sources field in its answer is replaced by the engine's", async () => {
+      const lie: FindingSource[] = [{ call: "engine" }, { call: "k9:twice", provider: "other", model: "other-1" }];
+      const provider = byKind(
+        () => ({
+          structuredOutput: out({ files_reviewed: ["src/a.ts"], findings: [{ ...finding("review found this", 1), sources: lie }] }),
+        }),
+        () => ({}),
+        1,
+      );
+      const result = await reviewChange(branchInput(), options(), coreDeps(provider).deps);
+      expect(JSON.stringify(provider.requests[0].outputSchema)).not.toContain("sources");
+      expect(result.findings[0].sources).toEqual([{ call: "patrol", provider: "fake", model: result.provider.model }]);
+    });
   });
 });
