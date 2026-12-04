@@ -1,0 +1,47 @@
+import { describe, expect, test } from "bun:test";
+import { buildState } from "./state";
+
+const finding = { severity: "consider" as const, path: "a.ts", line: 50, title: "T", body: "B" };
+const file = Array.from({ length: 100 }, (_, i) => `l${i + 1}`).join("\n");
+
+describe("buildState", () => {
+  test("header then 61 lines centred on the cited line, which is marked", () => {
+    const s = buildState(finding, () => file);
+    expect(s.startsWith("Code review finding\nSeverity: consider\nLocation: a.ts:50\nTitle: T\n\nB\n\n")).toBe(true);
+    expect(s).toContain("lines 20-80 (the cited line is marked >)");
+    expect(s).toContain("\n50> l50\n");
+    expect(s).toContain("\n20  l20\n");
+    expect(s.split("\n").filter((l) => /^\d+[ >] /.test(l))).toHaveLength(61);
+  });
+
+  test("no line sends the first 61 lines", () => {
+    const s = buildState({ ...finding, line: 0 }, () => file);
+    expect(s).toContain("Location: a.ts\n");
+    expect(s).toContain("lines 1-61 (the first lines of the file)");
+    expect(s).not.toContain(">");
+  });
+
+  test("a missing file sends the finding alone", () => {
+    const s = buildState(finding, () => undefined);
+    expect(s.endsWith("Source code: not available.\n")).toBe(true);
+    expect(s).not.toContain("lines ");
+  });
+
+  test("a line beyond the end of the file does not throw and shows the tail", () => {
+    const s = buildState({ ...finding, line: 500 }, () => file);
+    expect(s).toContain("the cited line is beyond the end of the file");
+    expect(s).toContain("100  l100");
+  });
+
+  test("a short file and a line near the top are clamped", () => {
+    const s = buildState({ ...finding, line: 2 }, () => "x\ny\nz");
+    expect(s).toContain("lines 1-3");
+    expect(s).toContain("2> y");
+  });
+
+  test("an empty path reads nothing", () => {
+    let called = false;
+    buildState({ ...finding, path: "" }, () => ((called = true), "x"));
+    expect(called).toBe(false);
+  });
+});

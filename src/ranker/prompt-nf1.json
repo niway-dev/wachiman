@@ -1,0 +1,29 @@
+{
+  "version": "nf1",
+  "model": "jev-1.14.0",
+  "note": "Written before any result. State per finding: a code review finding (title, severity, location, body) and the code around the cited line at the pull request head. One call, two questions.",
+  "questions": {
+    "behaves": {
+      "type": "score",
+      "instructions": "The state holds one code review finding and the source code around the line it cites. Judge only whether the code shown actually behaves the way the finding says, so that a user or caller would get the wrong result the finding describes. Read the code, not the finding's confidence. If the finding depends on code that is not shown, judge what is shown. Do not reward a finding for sounding careful or for suggesting that something be verified, documented or tested.",
+      "criteria": [
+        "The code shown contradicts the claim: the described behavior cannot happen, or the finding names code that is not there.",
+        "The claim is probably wrong: the code shown handles the case or the described path looks unreachable.",
+        "The claim cannot be judged from the code shown, or it is a suggestion to verify, document or test rather than a described wrong result.",
+        "The code shown plausibly behaves as described, but the wrong result depends on inputs or conditions that may be rare or guarded elsewhere.",
+        "The code shown contains the described defect and nothing visible prevents it."
+      ]
+    },
+    "importance": {
+      "type": "score",
+      "instructions": "The state holds one code review finding and the source code around the line it cites. Judge what kind of finding it is, assuming its claim is true. Style, naming, formatting, comments, documentation, missing tests, logging and refactoring advice are not runtime defects. A runtime defect is code that returns a wrong result, crashes, loses or corrupts data, leaks access, races, or breaks a contract that callers rely on.",
+      "criteria": [
+        "Style, naming, formatting, comments or documentation.",
+        "A missing test, a test gap, or a suggestion to add logging or monitoring.",
+        "Speculation about possible future problems, or a refactor or robustness suggestion with no stated wrong result.",
+        "A real but narrow runtime defect: an edge case, a rare input, a cosmetic or low-impact wrong result.",
+        "A runtime defect with a clear failing input or path that a user or caller would plainly meet: wrong result, crash, data loss, security hole or race."
+      ]
+    }
+  }
+}

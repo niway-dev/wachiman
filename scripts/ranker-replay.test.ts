@@ -1,0 +1,97 @@
+import { describe, expect, test } from "bun:test";
+import { auc, movedRows, parseJsonl, prStats, runScope, type ReplayRow } from "./ranker-replay";
+
+const row = (o: Partial<ReplayRow> & { id: string | number }): ReplayRow => ({
+  run: "r1",
+  pr: "p1",
+  severity: "consider",
+  confidence: "medium",
+  behaves: 2,
+  importance: 2,
+  label: "neither",
+  hc: false,
+  ...o,
+});
+
+describe("auc", () => {
+  test("perfect separation is 1, reversed is 0, a tie is 0.5", () => {
+    expect(auc([3, 4], [1, 2])).toBe(1);
+    expect(auc([1, 2], [3, 4])).toBe(0);
+    expect(auc([2], [2])).toBe(0.5);
+    expect(auc([], [1])).toBeUndefined();
+  });
+});
+
+describe("--scope run", () => {
+  const separated = [
+    row({ id: 1, label: "golden", behaves: 4, importance: 4 }),
+    row({ id: 2, label: "golden", behaves: 3, importance: 3 }),
+    row({ id: 3, label: "fp", behaves: 1, importance: 1 }),
+    row({ id: 4, label: "fp", behaves: 0, importance: 0 }),
+    row({ id: 5, label: "neither", behaves: 2, importance: 2 }),
+  ];
+  test("equal severity and confidence: baseline is a tie, R1 and R2 separate perfectly", () => {
+    const { runs, pooled } = runScope(separated);
+    expect(runs[0]!.all.baseline).toBe(0.5);
+    expect(runs[0]!.all.r1).toBe(1);
+    expect(runs[0]!.all.r2).toBe(1);
+    expect(pooled.all.r2).toBe(1);
+  });
+  test("reversed scores give 0, and hc goldens are measured on their own", () => {
+    const reversed = separated.map((r) => (r.label === "neither" ? r : { ...r, behaves: 4 - r.behaves, importance: 4 - r.importance }));
+    expect(runScope(reversed).pooled.all.r1).toBe(0);
+    const hc = separated.map((r) => (r.id === 1 ? { ...r, hc: true } : r));
+    expect(runScope(hc).runs[0]!.hc.r2).toBe(1);
+  });
+  test("the baseline orders by severity, then confidence", () => {
+    const rows = [
+      row({ id: 1, severity: "blocker", label: "golden" }),
+      row({ id: 2, severity: "info", label: "fp" }),
+      row({ id: 3, severity: "fix", confidence: "high", label: "golden" }),
+      row({ id: 4, severity: "fix", confidence: null, label: "fp" }),
+    ];
+    expect(runScope(rows).runs[0]!.all.baseline).toBe(1);
+  });
+  test("the mean is over runs", () => {
+    const other = separated.map((r) => ({ ...r, run: "r2", behaves: 4 - r.behaves, importance: 4 - r.importance }));
+    expect(runScope([...separated, ...other]).pooled.all.r1).toBe(0.5);
+  });
+});
+
+describe("--scope pr", () => {
+  const rows = [
+    row({ id: 1, label: "golden", behaves: 4, importance: 4 }),
+    row({ id: 2, label: "golden", hc: true, behaves: 0, importance: 1 }),
+    row({ id: 3, label: "fp", behaves: 0, importance: 0 }),
+    row({ id: 4, label: "fp", behaves: 0, importance: 0, severity: "fix" }),
+    row({ id: 5, label: "fp", behaves: 0, importance: 0, preExisting: true }),
+    row({ id: 6, label: "fp", behaves: 0, importance: 0, topic: "security" }),
+  ];
+  test("only eligible Consider findings can move", () => {
+    expect([...movedRows(rows, 2)].map((r) => r.id).sort()).toEqual([2, 3]);
+  });
+  test("stats count goldens, hc goldens and the precision of what stays visible", () => {
+    const s = prStats(rows, 2);
+    expect(s.moved).toBe(2);
+    expect(s.movedGoldens).toBe(1);
+    expect(s.movedHcGoldens).toBe(1);
+    expect(s.shareGoldensMoved).toBe(0.5);
+    expect(s.precisionVisible).toBe(1 / 4);
+  });
+  test("a threshold of zero moves nothing", () => {
+    expect(prStats(rows, 0).moved).toBe(0);
+  });
+  test("the rule runs per pull request", () => {
+    const two = [...rows, ...rows.map((r) => ({ ...r, pr: "p2", id: `x${r.id}` }))];
+    expect(movedRows(two, 2).size).toBe(4);
+  });
+});
+
+describe("parseJsonl", () => {
+  test("rejects a bad label", () => {
+    expect(() => parseJsonl('{"label":"x","severity":"fix"}')).toThrow("bad label");
+  });
+  test("skips blank lines", () => {
+    expect(parseJsonl(`${JSON.stringify(row({ id: 1 }))}\n\n`)).toHaveLength(1);
+  });
+});

@@ -1,0 +1,92 @@
+/**
+ * The Jev client: one `POST` per finding with the consumer's own key (ADR 0072). The fetch function is
+ * injected so tests use no network. A failed or timed-out call leaves its finding unscored; nothing here
+ * throws out of `scoreStates`. The key goes only in the `Authorization` header and never into a message.
+ */
+import { jevCostUsd, loadPrompt, RANKER_MODEL } from "./prompt";
+
+export const DEFAULT_JEV_URL = "https://api.typesafe.ai/v1/systemone";
+export const CALL_TIMEOUT_MS = 10_000;
+export const STEP_CAP_MS = 60_000;
+export const CONCURRENCY = 4;
+
+export interface JevScores {
+  behaves: number;
+  importance: number;
+}
+
+export interface JevDeps {
+  fetch: typeof fetch;
+  key: string;
+  url?: string;
+  callTimeoutMs?: number;
+  stepCapMs?: number;
+  concurrency?: number;
+}
+
+export interface ScoreStep {
+  /** One entry per input state, in order; `undefined` when that call failed. */
+  scores: (JevScores | undefined)[];
+  /** Findings left without a score: failed, timed out, or never started before the step cap. */
+  unscored: number;
+  /** Calls made, including failed ones. */
+  calls: number;
+  /** Input tokens Jev reported, over the calls that answered. */
+  inputTokens: number;
+  usd: number;
+  /** Failure reasons, without the key. */
+  errors: string[];
+}
+
+const scoreOf = (answers: unknown, name: string): number | undefined => {
+  const v = (answers as Record<string, { score?: unknown }> | undefined)?.[name]?.score;
+  return typeof v === "number" && Number.isFinite(v) ? v : undefined;
+};
+
+/** A message safe to log: the key is cut out of it even if a runtime put it there. */
+const redact = (text: string, key: string): string => (key ? text.split(key).join("[key]") : text);
+
+export async function scoreStates(states: string[], deps: JevDeps): Promise<ScoreStep> {
+  const prompt = loadPrompt();
+  const url = deps.url ?? DEFAULT_JEV_URL;
+  const perCall = deps.callTimeoutMs ?? CALL_TIMEOUT_MS;
+  const step = AbortSignal.timeout(deps.stepCapMs ?? STEP_CAP_MS);
+  const out: ScoreStep = { scores: states.map(() => undefined), unscored: states.length, calls: 0, inputTokens: 0, usd: 0, errors: [] };
+  let next = 0;
+
+  async function one(i: number): Promise<void> {
+    out.calls++;
+    try {
+      const res = await deps.fetch(url, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${deps.key}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ state: states[i], model: RANKER_MODEL, questions: prompt.questions }),
+        redirect: "error",
+        signal: AbortSignal.any([step, AbortSignal.timeout(perCall)]),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const body = (await res.json()) as { answers?: unknown; usage?: { input_tokens?: number } };
+      const behaves = scoreOf(body.answers, "behaves");
+      const importance = scoreOf(body.answers, "importance");
+      if (behaves === undefined || importance === undefined) throw new Error("answer without both scores");
+      out.scores[i] = { behaves, importance };
+      out.unscored--;
+      out.inputTokens += body.usage?.input_tokens ?? 0;
+    } catch (e) {
+      out.errors.push(redact(`finding ${i + 1}: ${e instanceof Error ? e.message : String(e)}`, deps.key));
+    }
+  }
+
+  async function worker(): Promise<void> {
+    while (next < states.length && !step.aborted) await one(next++);
+  }
+  await Promise.all(Array.from({ length: Math.min(deps.concurrency ?? CONCURRENCY, states.length) }, worker));
+  out.usd = jevCostUsd(RANKER_MODEL, out.inputTokens) ?? 0;
+  return out;
+}
+
+/** `failed` when nothing was scored, `partial` when some findings stayed unscored, `ran` when all were scored (or there was nothing to score). */
+export function stepStatus(step: Pick<ScoreStep, "unscored" | "scores">): "ran" | "partial" | "failed" {
+  if (step.unscored === 0) return "ran";
+  return step.unscored === step.scores.length ? "failed" : "partial";
+}

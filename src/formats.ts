@@ -223,6 +223,33 @@ export interface VerifiedFields {
   priority?: Priority;
   /** 0-100, recorded for each finding and not used to order findings yet; never displayed and never a gate. Present with `priority`. */
   rank?: number;
+  /**
+   * What the optional ranker recorded for this finding (spec 2026-12-04). Absent unless the ranker scored it.
+   * Named `ranker`, not `rank`: `rank` above is the priority trial's number.
+   */
+  ranker?: FindingRanker;
+}
+
+/** One finding's ranker record: the scores Jev gave, the rule that used them, and the section it landed in. */
+export interface FindingRanker {
+  name: "jev";
+  model: string;
+  prompt: "nf1";
+  rule: "r2";
+  behaves: number;
+  importance: number;
+  section: "main" | "minor";
+}
+
+/** The run-level ranker record: whether the step ran and what it cost. Omitted entirely when the ranker is off, so today's output stays byte-identical. */
+export interface RunRanker {
+  /** `partial`: some findings stayed unscored (a call failed, or was still waiting at the step cap). `off` is never written: the object is omitted. */
+  status: "ran" | "partial" | "failed" | "off" | "no-key";
+  calls: number;
+  /** Eligible findings left without a score. */
+  unscored: number;
+  inputTokens: number;
+  usd: number;
 }
 
 export interface ResultFindingV2 extends Finding, VerifiedFields {
@@ -317,6 +344,8 @@ export interface ReviewResultV2 extends Partial<DistributedResultFields> {
    */
   fidelity?: Fidelity;
   batches: BatchReport[];
+  /** The ranker step's status, calls, tokens and dollars (spec 2026-12-04). Optional and additive: nothing sets it yet. */
+  ranker?: RunRanker;
   threadReplies: ReviewOutput["thread_replies"];
   instructionChanges: { files: string[]; baseSha: string };
   /** The change edits the path rules; the review ran under the base's. Only `/2` has it: `toResultV1` leaves it out. */
