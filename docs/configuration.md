@@ -805,17 +805,17 @@ paths:                  # optional: places a person should always look at, see "
 **The `prompt` key ([ADR 0069](adr/0069-a-repository-may-run-its-own-review-prompt-beside-or-instead-of-patrols-task-and-the-review-says-so.md)).**
 Off unless set, and read only by `wachiman local`: nothing in GitHub Actions reads it. `file` is a path
 relative to the repository root and `runs` is `beside` (the default, and the only role built so far;
-`instead` is rejected with an error naming `beside`). The file holds the task only: what to look for and
+`instead` is ignored with a notice naming `beside`). The file holds the task only: what to look for and
 how to judge it. On every batch, including one with no code, `wachiman local` makes one more model call
 whose task is the file's text, inside Wachiman's own framing (the diff, the repository instructions, the
 severity rules) and findings schema, with the same tools and readable directories as the review call.
-Its findings carry the source `prompt`. The file is read at the merge-base, so a branch cannot change it;
+Its findings carry the source `prompt`. The setting is read at the merge-base (HEAD with `--working-tree`), so a branch cannot change it, and a run from an `--input` file reads no setting;
 `wachiman local --prompt <file>` (with `--prompt-runs beside`) reads the file from the working tree instead,
 and wins over the setting. A file that is missing, empty or over 64 KB stops the run with exit 2 before any
 model call; it is never cut. The estimate counts the extra call on every batch. A batch with room for the
 review call alone makes no own-prompt call, and the summary line says on how many batches the prompt did not
-run and how many returned nothing usable (that call is dropped, like a failed K9 call). A broken `prompt` key
-makes the whole file ignored with the warning above.
+run and how many returned nothing usable (that call is dropped, like a failed K9 call). A broken `prompt` key is ignored with
+a notice, like a broken `review` value, and the rest of the file still applies; the run goes on without the prompt.
 
 **The `review` key ([ADR 0064](adr/0064-new-review-behavior-is-opt-in-per-repository-and-off-by-default.md)).**
 Review behavior added after the first release ships off. A repository turns it on here, and
