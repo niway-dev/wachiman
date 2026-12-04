@@ -171,6 +171,7 @@ The finding's severity, `path:line`, title and body, then 61 lines of the cited 
 
 - One call per eligible finding, up to 4 in parallel, with a 10-second timeout per call and a 60-second cap for the step.
 - A failed or timed-out call leaves that finding unscored, and so does a call still waiting when the 60-second cap is reached. The status is decided in this order: no key gives `no-key`; an endpoint refused by the URL rule (Settings) gives `failed` with no call; no eligible finding gives `none` with no call; otherwise all scored is `ran`, some unscored is `partial`, and all unscored is `failed`. Run details names the status and the unscored count in one line whenever the ranker was on.
+- A finding whose code could not be read because git failed (not because the file is absent from the commit) is not sent and stays unscored, so a reader error never scores a finding as unjudgeable and moves it.
 - The result JSON records the tokens Jev reports. A call with no answer records an estimate of its input tokens (the state's characters divided by 4) and marks the run's Jev cost as estimated. Dollars are priced from a per-model table: `jev-1.14.0` at $0.042 per million input tokens.
 
 ## Rendering

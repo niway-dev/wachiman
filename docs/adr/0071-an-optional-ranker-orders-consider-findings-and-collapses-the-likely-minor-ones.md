@@ -44,7 +44,8 @@ cut).
    the rank of that score plus the rank of confidence. Both scores, the rule name and the prompt version
    are stored for each scored finding.
 5. A finding whose call failed stays unscored and visible in To consider. A ranker that could not run
-   leaves the review as it would be without it, apart from one Run details line.
+   leaves the review as it would be without it, apart from one Run details line and, when calls were
+   sent and failed, their estimated cost in the run cost.
 6. The setting is `ranker` (`off` or `jev`). In CI it is read like `mode`: workflow input or
    environment first, then `.wachiman.yml` at the base commit, then `off`. Locally the file is ignored
    ([ADR 0072](0072-a-third-party-scoring-service-receives-code-only-with-the-consumers-own-key.md) decision 3).
