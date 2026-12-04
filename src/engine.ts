@@ -4021,13 +4021,13 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
     if (first.output) out.parts.push({ label, output: first.output });
     else if (first.k9.findings.length + first.own.findings.length > 0) {
       // Why: docs/specs/2026-12-02-review-modes-design.md, "Failures".
-      const kept = [...first.k9.findings, ...first.own.findings];
+      const extraFindings = [...first.k9.findings, ...first.own.findings];
       core.log(
-        `batch ${i + 1}/${batches.length}: the review call failed or gave no output; ${kept.length} ${first.own.findings.length > 0 ? "K9 or own-prompt" : "K9"} finding(s) kept, and the batch's files stay unreviewed.`,
+        `batch ${i + 1}/${batches.length}: the review call failed or gave no output; ${extraFindings.length} ${first.own.findings.length > 0 ? "K9 or own-prompt" : "K9"} finding(s) kept, and the batch's files stay unreviewed.`,
       );
       out.parts.push({
         label: `${label}, K9 units`,
-        output: { files_reviewed: [], files_skipped: [], findings: kept, contracts: [], thread_replies: [], summary: "" },
+        output: { files_reviewed: [], files_skipped: [], findings: extraFindings, contracts: [], thread_replies: [], summary: "" },
       });
     }
     if (first.budget) out.budgetError = true;
