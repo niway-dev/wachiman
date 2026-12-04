@@ -39,20 +39,20 @@ flowchart LR
 | Secrets the workflow accepts | `ANTHROPIC_API_KEY`, `CLAUDE_CODE_OAUTH_TOKEN` | Plus optional `TYPESAFE_API_KEY` |
 | `.wachiman.yml` | No ranker setting | `ranker: jev` (off by default, read from the base commit) |
 | Result JSON | No ranker fields | Per finding `ranker` scores and section; run-level ranker status and cost |
-| Cost line and ledger | Claude calls only | Plus Jev tokens and dollars |
+| Cost line and ledger | Claude calls only | The run cost includes Jev dollars; Run details and the ledger add Jev tokens and dollars |
 
 ## Decisions
 
 | # | Decision | Why | ADR |
 | --- | --- | --- | --- |
-| 1 | Only Consider findings are scored and can move. Blocker, Fix, Info, pre-existing and security-topic findings are never sent and never move | Every golden that a 30% cut hid was `consider`. ADR 0057 already limits muting to Consider and Info and excludes security | 0071 (new), reuses 0057 |
+| 1 | Only Consider findings are scored and can move. Blocker, Fix, Info, pre-existing and security-topic findings are never sent and never move | In the audited arms, every golden that a 30% cut hid was `consider` (on Opus high, 19 of 117 goldens at the R2 cut). ADR 0057 already limits muting to Consider and Info and excludes security | 0071 (new), reuses 0057 |
 | 2 | Below the threshold means moved to "Probably minor (n)", collapsed inside To consider, with no inline thread. Nothing is dropped | Of 85 audited judge false positives, 2 were wrong and 34 were real defects. The inline threads are the noise a developer feels | 0071 (new) |
 | 3 | The section cut is an absolute threshold on the Jev score, calibrated by the replay. It is not a per-PR percentile | A per-PR percentile would always hide findings, even on a PR where all of them are real. The benchmark ranked across a whole run, not per PR | 0071 (new) |
 | 4 | Rule R2 by default: order by rank(`behaves` + `importance`) + rank(confidence), with severity constant inside Consider. Both scores are stored | R2 beat severity on all 9 held-out runs and on the second set (0.898 against R1's 0.827). `importance` is exactly "runtime defect or minor" | 0071 (new) |
 | 5 | Jev is called with the consumer's own `TYPESAFE_API_KEY` and is off by default. The endpoint URL is configurable | Public is what the consumer runs with their own key. A configurable endpoint leaves a hosted option open without an engine change | 0072 (new), applies 0064 |
 | 6 | In CI, `ranker` is read like `model`, `effort` and `mode`: workflow input or environment, then `.wachiman.yml` at the base commit, then off. Locally, the file is ignored: only `--ranker jev` or `WACHIMAN_RANKER=jev` turns it on | A pull request's edit to `.wachiman.yml` must not turn on a service that receives the repository's code. Input and environment values come from the caller workflow, the same trust ADR 0001 accepts for the Anthropic key. Local reviews often run on code that must not leave the machine | reuses 0049, 0072 (new) |
 | 7 | When the key is missing or a call fails, that finding stays unscored and visible in To consider. The review proceeds. Run details names the status (`ran`, `none` when no finding was eligible, `no-key`, `partial` with the unscored count, or `failed`) | A ranking aid must never block or change a review it could not run | 0071 (new) |
-| 8 | Jev cost is priced from a table and counted in the cost line, the budget estimate and the ledger | Every paid call is counted (ADR 0062, ADR 0021) | reuses 0062, 0021 |
+| 8 | Jev cost is priced from a table and counted in the run cost at the end of the cost line, the budget estimate and the ledger. Its tokens and dollars are itemized in Run details, so the cost line keeps its shape | Every paid call is counted (ADR 0062, ADR 0021) | reuses 0062, 0021 |
 | 9 | Order inside To consider changes when the ranker runs. Once implemented, this amends ADR 0059 decision 10 ("the order of findings is unchanged") for Consider only | The priority trial compares words, and the Jev order applies to both of its arms equally | 0071 (new), amends 0059 |
 
 ## Layers
@@ -61,7 +61,7 @@ flowchart LR
 | --- | --- | --- | --- | --- |
 | 1 | Pure ranking rule, Jev client (timeout, usage, price, run status), state builder (finding + 61 lines read from the git object at the reviewed commit), result fields and their `/2` schema entries (`docs/formats/review-result.v2.schema.json`, with a validation test), `scripts/ranker-replay.ts` over a documented JSONL format | AC2, AC5, AC8, AC11 | 🟡 Medium | — |
 | 1b | Benchmarks exporter: writes the replay JSONL from the cached Jev answers and the run labels, and checks it reproduces the published AUCs | AC2 | 🟢 Low | — |
-| 1c | Agreement and variance: about $0.25 of Jev on the benchmark's exact-commit findings through the engine's state builder, before T is chosen | AC7 | 🟢 Low | 1 |
+| 1c | Agreement and variance: about $0.25 of Jev on the benchmark's exact-commit findings through the engine's state builder, before T is chosen; then T is chosen and recorded | AC7, AC16 | 🟢 Low | 1 |
 | 2 | Render: "Probably minor (n)" in the GitHub comment (no inline thread, first paragraph of the body), the 422 fallback and the local report; size-fitting position; `section: minor` counted apart in `memory report` and `calibrate` | AC4, AC12, AC15 | 🟢 Low | 1 |
 | 3 | Wiring: `ranker` setting and precedence, `TYPESAFE_API_KEY` in the reusable workflows and caller templates, local CLI flag, cost line, budget estimate, ledger record, docs (`configuration.md`, `SECURITY.md`, `on-your-machine.md` and its egress test) | AC3, AC6, AC9, AC13 | 🔴 High | 1, 2 |
 | 4 | Validation: Haiku-high runs with and without the ranker on the demo-shop scenarios, then this repository turns `ranker: jev` on for its own reviews (ADR 0064 decision 4) | AC10, AC14 | 🟢 Low | 3 |
@@ -109,22 +109,23 @@ stops and the owner gets the numbers.
 ## Acceptance criteria
 
 - [ ] **AC1** This spec and ADRs 0071 and 0072 are merged in `docs/`.
-<!-- AC numbering is stable: AC11 to AC14 were added after the first design review round. -->
+<!-- AC numbering is stable: AC11 to AC14 were added after the first design review round, AC15 after the second, AC16 after the third. -->
 
-- [ ] **AC2** `bun scripts/ranker-replay.ts <jsonl> --scope run` reproduces the held-out pooled AUCs of the benchmark (R1 0.746, R2 0.727, baseline 0.680, within ±0.002). `--scope pr --consider-only --threshold T` reports goldens, High/Critical goldens and precision hidden for each T, and the chosen T is recorded in the code with that report linked.
+- [ ] **AC2** `bun scripts/ranker-replay.ts <jsonl> --scope run` reproduces the held-out pooled AUCs of the benchmark (R1 0.746, R2 0.727, baseline 0.680, within ±0.002). `--scope pr --consider-only --threshold T` reports goldens, High/Critical goldens and precision hidden for each T. Choosing T is AC16.
 - [ ] **AC3** With the ranker off, without a key, with no eligible finding, or with every Jev call failing, the comment and the local report are byte-identical to today's on the existing fixtures, apart from one Run details line when the ranker was on (`none`, `no-key` or `failed`).
 - [ ] **AC4** With a key, Consider findings render ordered by the rule. Those below T render inside a collapsed "Probably minor (n)" section with no inline thread, in both the GitHub comment and the local report (fixture tests).
 - [ ] **AC5** Unit tests show that Blocker, Fix, Info, pre-existing and security-topic findings are never sent to Jev and never change slot.
-- [ ] **AC6** Jev tokens and dollars appear in the cost line, the budget estimate and the ledger record (tests over a fake Jev server).
+- [ ] **AC6** Jev dollars are included in the run cost that ends the cost line, and Jev tokens and dollars appear in Run details, the budget estimate and the ledger record. The line's existing readers (the spend ceiling's sum, the model reader and the benchmark parser) read a line from a ranked run unchanged (tests over a fake Jev server).
 - [ ] **AC7** Before T is chosen, a report in `docs/research/` gives the Spearman agreement of the engine's state builder with the cached benchmark scores on the exact-commit findings, and the share of findings that change section across 3 repeat calls on 50 states.
 - [ ] **AC8** The result JSON stores, per scored finding, `behaves`, `importance`, the rule name, the prompt version and the section. The run-level object, `execution.ranker`, stores status (`ran`, `none`, `partial`, `failed`, `no-key`), calls, unscored count, tokens and dollars. `none` means no Consider finding was eligible and no call was made; `failed` means at least one was eligible and all stayed unscored. With the ranker off, no ranker field appears. The `/2` schema change is additive and optional: the per-finding fields go on the finding and the run-level object under `execution`, the two places where readers accept unknown fields (`docs/formats/README.md`), and the schema test validates a result with and without them.
-- [ ] **AC9** A `.wachiman.yml` change to `ranker` on the pull request's head has no effect (test). Locally, `.wachiman.yml` is ignored for `ranker`, and the ranker runs only with `--ranker jev` or `WACHIMAN_RANKER=jev` (test).
+- [ ] **AC9** The `ranker` input and `WACHIMAN_RANKER` are empty by default: empty uses `.wachiman.yml` at the base commit, and only an explicit `off` or `jev` overrides it (test). A `.wachiman.yml` change to `ranker` on the pull request's head has no effect (test). Locally, `.wachiman.yml` is ignored for `ranker`, and the ranker runs only with `--ranker jev` or `WACHIMAN_RANKER=jev` (test).
 - [ ] **AC10** Demo-shop scenarios reviewed with Haiku 5.5 high, with and without the ranker, are reported: findings per section, planted bugs in each section, and cost.
 - [ ] **AC11** The state builder reads the cited file from the git object at the reviewed SHA. It rejects absolute paths and paths that escape the repository (it sends the finding alone), and a line past the end of the file sends the last 61 lines (tests).
 - [ ] **AC12** A "Probably minor" row shows its number, location, title and the first paragraph of the model's body. In size fitting, the rows are first reduced to one line each (number, location, title), and only then shrunk to a count naming the result JSON. In the 422 fallback they are listed in the same collapsed section, with the same first paragraph, and the "Details of each finding" section does not repeat them (fixture tests).
-- [ ] **AC13** `docs/on-your-machine.md` lists the TypeSafe host, what is sent, `WACHIMAN_RANKER_URL` (https only, plain http only on `localhost` and `127.0.0.1`) and the local opt-in, and `test/egress.test.ts` passes with the new call site. A plain `http://` URL to any other host makes no call and sets status `failed` (test).
+- [ ] **AC13** `docs/on-your-machine.md` lists the TypeSafe host, what is sent, `WACHIMAN_RANKER_URL` (https only, plain http only on `localhost` and `127.0.0.1`) and the local opt-in, and `test/egress.test.ts` passes with the new call site. A plain `http://` URL to any other host makes no call and sets status `failed`, and a redirect from the endpoint is refused with no second request (tests).
 - [ ] **AC14** This repository's `.wachiman.yml` sets `ranker: jev` and holds a `TYPESAFE_API_KEY` secret, and one of its own reviews shows the section (owner action for the secret).
 - [ ] **AC15** `wachiman memory report` and `wachiman calibrate` show `section: minor` findings as their own row beside the main ones, with the same outcomes (fixed, wrong, unjudged and the rest), and `calibrate --judge` still draws them into its blind sample (tests).
+- [ ] **AC16** After AC7 passes the gate, T is chosen from the `--scope pr --consider-only` report on the replay JSONL, recorded in the code as a constant with that report linked from `docs/research/`.
 
 ---
 
@@ -163,7 +164,7 @@ The finding's severity, `path:line`, title and body, then 61 lines of the cited 
 ## Calls and failure
 
 - One call per eligible finding, up to 4 in parallel, with a 10-second timeout per call and a 60-second cap for the step.
-- A failed or timed-out call leaves that finding unscored, and so does a call still waiting when the 60-second cap is reached. With no eligible finding, no call is made and the status is `none`. Otherwise all scored is `ran`, some unscored is `partial`, and all unscored is `failed`. A key that is missing makes it `no-key`, and an endpoint refused by the URL rule (Settings) makes it `failed` with no call. Run details names the status and the unscored count in one line whenever the ranker was on.
+- A failed or timed-out call leaves that finding unscored, and so does a call still waiting when the 60-second cap is reached. The status is decided in this order: no key gives `no-key`; an endpoint refused by the URL rule (Settings) gives `failed` with no call; no eligible finding gives `none` with no call; otherwise all scored is `ran`, some unscored is `partial`, and all unscored is `failed`. Run details names the status and the unscored count in one line whenever the ranker was on.
 - The result JSON records the tokens Jev reports. Dollars are priced from a per-model table: `jev-1.14.0` at $0.042 per million input tokens.
 
 ## Rendering
@@ -172,20 +173,24 @@ The GitHub comment adds a sub-section at the end of slot 6:
 
 ```
 To consider (4)
-  1. … (ordered by the rule)
-  ▸ Probably minor (5)      ← <details>, numbered rows, no inline thread
+  1. … 4. (ordered by the rule)
+  ▸ Probably minor (5)      ← <details>, rows 5 to 9, no inline thread
 ```
 
-The "collapsed above eight rows" rule for To consider counts only the main rows. A "Probably minor"
-row shows its number, location, title and the first paragraph of the model's body: the finding has no
+Rows are numbered after ordering: the main rows of To consider first, then "Probably minor" in the same
+sequence, so numbers stay consecutive and the 422 "Details" section matches them. A finding's number
+can therefore differ between a run with the ranker and one without. The "collapsed above eight rows"
+rule for To consider counts only the main rows. A "Probably minor" row shows its number, location,
+title, the one-line priority and Track record that the priority spec gives every threadless row (the
+ranker changes no word, so a Should can appear here), and the first paragraph of the model's body: the finding has no
 inline thread, so the row is the only place in the comment where a reader can judge it. The rest of
 the body and the evidence stay in the result JSON and the local report.
 
 **This is an exception to the layout spec's size-fitting paragraph**, which keeps every threadless row
 of slot 6 and shrinks only the threaded ones to a count. Once implemented, ADR 0071 amends that
 paragraph (and ADR 0055 where it restates it): after the slots already dropped before slot 6 (12, 11, 13,
-13a, 14, 10, 9), "Probably minor" rows first lose their paragraph and become one line each (number,
-location, title), before any main row of To consider is touched. Only if those lines still do not fit
+13a, 14, 10, 9), "Probably minor" rows first lose their paragraph and Track record and become one line
+each (number, location, title, priority word), before any main row of To consider is touched. Only if those lines still do not fit
 does the rest become a count naming the result JSON. That is reachable only by reviews too large for
 GitHub's comment. The threadless rows of the main section keep the layout spec's rule.
 
@@ -221,9 +226,9 @@ later analysis split a cell if the two groups turn out to differ.
 
 | Where | Name | Values |
 | --- | --- | --- |
-| Workflow input | `ranker` | `off` (default) or `jev` |
+| Workflow input | `ranker` | empty (default: use `.wachiman.yml`), `off` or `jev` |
 | Workflow secret | `TYPESAFE_API_KEY` | optional |
-| Environment | `WACHIMAN_RANKER`, `TYPESAFE_API_KEY`, `WACHIMAN_RANKER_URL` | as above; the URL defaults to `https://api.typesafe.ai/v1/systemone` and is read only from the environment, never from `.wachiman.yml`. It must be `https`; plain `http` is accepted only on `localhost` and `127.0.0.1`, for tests, the rule `ledger_url` already follows (`docs/on-your-machine.md`). Any other URL makes no call |
+| Environment | `WACHIMAN_RANKER`, `TYPESAFE_API_KEY`, `WACHIMAN_RANKER_URL` | as above; the URL defaults to `https://api.typesafe.ai/v1/systemone` and is read only from the environment, never from `.wachiman.yml`. It must be `https`; plain `http` is accepted only on `localhost` and `127.0.0.1`, for tests, the rule `ledger_url` already follows (`docs/on-your-machine.md`). Any other URL makes no call, and a redirect is refused |
 | `.wachiman.yml` (base commit, CI only) | `ranker` | `off` or `jev`; ignored by local reviews |
 | CLI | `wachiman local --ranker jev` | turns it on locally; `WACHIMAN_RANKER=jev` does the same |
 

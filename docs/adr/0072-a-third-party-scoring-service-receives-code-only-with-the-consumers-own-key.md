@@ -42,7 +42,7 @@ The issue is who receives the code and on whose terms.
 5. The endpoint is configurable through the environment only (`WACHIMAN_RANKER_URL`), never through
    `.wachiman.yml`. Any service that answers TypeSafe's request and response shape can stand in for
    it. The URL must be `https`; plain `http` is accepted only on `localhost` and `127.0.0.1`, for tests,
-   as for `ledger_url`. Any other URL makes no call, because the key and the code would travel in
+   as for `ledger_url`. Any other URL makes no call, and a redirect is refused, because the key and the code would travel in
    clear text.
 6. `SECURITY.md` and `docs/on-your-machine.md` name the service, what is sent, the URL override, the
    local opt-in, and what is known and unknown about its retention.

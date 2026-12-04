@@ -24,8 +24,9 @@ ones to a section of their own (same folder, `README.md`).
 Jev, TypeSafe's decision model, scores one finding plus the code around it for about 1,600 input
 tokens. Ranked together with severity, its scores separate golden findings from judge false positives
 better than severity alone on 9 of 9 held-out runs and on a second set of 10 non-Martian pull requests
-(niway-dev/wachiman-benchmarks#65, `2026-12-04-jev-router/noise-filter/`). Every golden that a 30% cut
-hid had been filed `consider` by the reviewer.
+(niway-dev/wachiman-benchmarks#65, `2026-12-04-jev-router/noise-filter/`). In the audited arms, every golden
+that a 30% cut hid had been filed `consider` by the reviewer (on Opus high, 19 of 117 goldens at the R2
+cut).
 
 ## Decision
 
@@ -33,7 +34,7 @@ hid had been filed `consider` by the reviewer.
    on new code. Blocker, Fix, Info, pre-existing and security-topic findings are never sent and never
    move.
 2. A scored Consider finding below an absolute threshold moves to a collapsed "Probably minor (n)"
-   section inside To consider. It has no inline thread, keeps its number, and stays in the result JSON
+   section inside To consider. It has no inline thread, is numbered after the main rows in the same sequence, and stays in the result JSON
    and the local report. The ranker drops nothing, changes no severity and changes no priority word.
 3. The threshold is a constant on the score, set from a replay of the benchmark's cached answers and
    linked to its report. It is not a per-PR percentile.

@@ -18,6 +18,8 @@
 - **Date:** 2026-11-14
 - **Spec:** [One fixed layout for the review comment, its inline findings and its notices](../specs/2026-11-14-review-comment-layout-design.md)
 - **Numbering:** 0055 because open pull requests hold up to 0054.
+- **Pending amendment:** [ADR 0071](0071-an-optional-ranker-orders-consider-findings-and-collapses-the-likely-minor-ones.md) amends size fitting for "Probably minor" rows of
+  slot 6, once implemented. Until then this ADR describes the code.
 
 ## Context
 

@@ -9,6 +9,8 @@
   #276).
 - **ADR:** [ADR 0055](../adr/0055-the-review-comment-is-rendered-in-fixed-slots-from-a-view-model.md) (new).
 - **Issue:** [NIW2-810](https://linear.app/niway/issue/NIW2-810/wachiman-one-fixed-layout-for-every-comment-on-a-pull-request-summary)
+- **Pending amendment:** [ADR 0071](../adr/0071-an-optional-ranker-orders-consider-findings-and-collapses-the-likely-minor-ones.md) changes the size-fitting
+  paragraph for "Probably minor" rows of slot 6, once implemented ([Jev finding ranker](2026-12-04-jev-finding-ranker-design.md), Rendering).
 
 ## Summary (one minute)
 
