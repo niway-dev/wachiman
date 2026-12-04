@@ -70,9 +70,7 @@ export interface Fit {
   filesAsCounts?: boolean;
   /** Slot 6 shrunk to its rows with no inline thread, and a count for the rest. */
   considerShrunk?: boolean;
-  /** "Probably minor" rows cut to one line each (number, location, title, priority word). */
   minorOneLine?: boolean;
-  /** "Probably minor" shrunk to a count that names the result JSON. */
   minorCount?: boolean;
   /** The Consider and Info bodies left out of the details. */
   lightDetailsDropped?: boolean;
@@ -428,14 +426,9 @@ function shownRows(view: ReviewView, fit: Fit) {
   };
 }
 
-/** The word a row's reader sees: the tier word in the word arm, else the priority word (as `kindCell` does). */
 const wordOf = (view: ReviewView, row: FindingRow) => (view.arm === "word" ? row.tier : PRIORITY_WORD[row.priority]);
 
-/**
- * "Probably minor (n)": the Consider findings the ranker set aside, collapsed, with no thread. Each row is the only
- * place its finding is shown, so it carries the priority line, the Track record and the first paragraph of the text.
- * The size fitting cuts a row to one line, then the section to a count (`Fit`).
- */
+/** "Probably minor (n)": collapsed, no thread; spec 2026-12-04, Rendering. */
 function minorSection(view: ReviewView, fit: Fit): string | null {
   const rows = view.minor ?? [];
   if (rows.length === 0) return null;

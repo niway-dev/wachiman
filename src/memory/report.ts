@@ -61,10 +61,7 @@ export interface MemoryReport {
   empty: boolean;
   periods: ReportPeriod[];
   total: ReportPeriod;
-  /**
-   * Comments the ranker showed under "Probably minor" (`ranker.section: minor`), counted apart and by the same outcomes.
-   * They are left out of `periods` and `total`. Absent when none was counted, so a review without the ranker reports as before.
-   */
+  /** Comments shown under "Probably minor", counted apart from `periods` and `total` (spec 2026-12-04, AC15); absent when none. */
   minor?: { periods: ReportPeriod[]; total: ReportPeriod };
   /** The working tree's `.wachiman/memory/`, now. */
   memory: { present: boolean; files: number; entries: number; lines: number };

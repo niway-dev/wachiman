@@ -181,10 +181,7 @@ export interface ReviewView {
   earlierThreads: EarlierThreads;
   glance: GlanceRow[];
   findings: Record<FindingSlot, FindingRow[]>;
-  /**
-   * The Consider findings the ranker set under "Probably minor", in the order the ranker gave: rows with no
-   * thread, shown after the main To consider rows. Absent when the ranker is off or moved none, so such a view is today's.
-   */
+  /** Consider findings under "Probably minor", in ranker order, no thread; absent when none (spec 2026-12-04, Rendering). */
   minor?: FindingRow[];
   needsPerson: NeedsPersonItem[];
   risk: RiskView | null;
@@ -337,7 +334,7 @@ export function buildView(input: ViewInput): ReviewView {
       ...where(f.path, f.line),
       title: f.title,
       body: f.body,
-      // An Info finding never opens a thread, even on a diff line.
+      // A finding the ranker set under Probably minor has no thread, even on a diff line (nor is it outside the diff).
       inlineThread: inDiff && !isMinor,
       outsideDiff: mine && !inDiff && !isMinor,
     });

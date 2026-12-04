@@ -4,6 +4,8 @@
  * `fit.test.ts`; `buildView` is tested for the order and the split.
  */
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import type { FindingRanker } from "../formats";
 import { renderReviewBody } from "./render";
 import { buildView, refusedView, type FindingRow, type ViewInput } from "./view";
@@ -163,14 +165,26 @@ describe("the ranker off: output is today's (AC3 byte-identity)", () => {
   const input = (): ViewInput =>
     Object.values(scenarios).find((i) => i.output.findings.some((f) => f.severity === "consider")) as ViewInput;
 
-  test("buildView adds no minor field and keeps the order the model wrote", () => {
-    const view = buildView(input());
+  test("buildView adds no minor field and lists the Consider rows in the order the model wrote", () => {
+    const i = input();
+    const view = buildView(i);
     expect("minor" in view).toBe(false);
+    const written = i.output.findings.filter((f) => f.severity === "consider").map((f) => f.title);
+    expect(view.findings.consider.map((r) => r.title)).toEqual(written);
   });
 
-  test("a view with no minor rows renders exactly as one with an empty list", () => {
+  test("every scenario renders to the golden written before this layer, with or without an empty minor list", () => {
+    for (const [name, i] of Object.entries(scenarios)) {
+      const golden = readFileSync(join(import.meta.dir, "fixtures", `${name}.md`), "utf8");
+      const view = buildView(i);
+      expect(renderReviewBody(view, 60_000)).toBe(golden);
+      expect(renderReviewBody({ ...view, minor: [] }, 60_000)).toBe(golden);
+    }
+  });
+
+  test("an empty minor list renders as a view without one at the size limits that cut the body", () => {
     const view = buildView(input());
-    for (const limit of [Number.POSITIVE_INFINITY, 4000, 2500]) {
+    for (const limit of [4000, 2500]) {
       expect(renderReviewBody({ ...view, minor: [] }, limit)).toBe(renderReviewBody(view, limit));
     }
     expect(renderReviewBody(view)).not.toContain("Probably minor");
@@ -220,6 +234,13 @@ describe("buildView with the ranker's section", () => {
     expect(view.findings.consider.map((r) => r.title)).toEqual(["top", "mid", "unscored"]);
     expect(view.minor?.map((r) => r.title)).toEqual(["low"]);
     expect(view.minor?.[0]).toMatchObject({ inlineThread: false, outsideDiff: false });
+  });
+
+  test("a minor finding on a diff line has no thread and is not outside the diff, while a main one on that line has a thread", () => {
+    const view = buildView(make([f("low", { ranker: ranker(1, 1, "minor") }), f("kept", { ranker: ranker(4, 4, "main") })]));
+    expect(view.minor).toHaveLength(1);
+    expect(view.minor?.[0]).toMatchObject({ title: "low", line: 3, inlineThread: false, outsideDiff: false });
+    expect(view.findings.consider[0]).toMatchObject({ title: "kept", inlineThread: true, outsideDiff: false });
   });
 
   test("the section comes from the stored field, not from a threshold the renderer knows", () => {

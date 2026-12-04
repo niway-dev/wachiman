@@ -66,7 +66,6 @@ export function verificationNotes(f: Reported): Note[] {
   return notes;
 }
 
-/** The local report's group of Consider findings the ranker set aside. */
 export const MINOR_HEADING = "Probably minor";
 
 export const SECTION_TITLES: Record<Exclude<Section, "main">, { heading: string; note: string }> = {
