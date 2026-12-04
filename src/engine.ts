@@ -3897,7 +3897,7 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
   let anyLimit = false;
   let k9Dropped = 0;
   let k9Ran = false;
-  let ownSkipped = 0;
+  let ownRan = 0;
   let ownUnusable = 0;
   // The first call the provider refused because the reviewer's account cannot make it (no credit,
   // bad key, rate limit that outlasted its retry): every later call would fail the same way.
@@ -3929,7 +3929,8 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
     stopped?: "turns" | "timeout";
     anyLimit: boolean;
     k9Dropped: number;
-    ownSkipped: boolean;
+    /** The batch made its own-prompt call (the first attempt did, when it was retried). */
+    ownRan: boolean;
     ownDropped: boolean;
     /** What the provider refused or failed with, to be reported in batch order, not in finish order. */
     rejections: NonNullable<BatchResult["rejection"]>[];
@@ -3986,7 +3987,7 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
       budgetError: false,
       anyLimit: false,
       k9Dropped: 0,
-      ownSkipped: skipK9 && input.ownPrompt !== undefined,
+      ownRan: false,
       ownDropped: false,
       rejections: [],
     };
@@ -4035,6 +4036,7 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
     if (first.stopped) out.stopped = first.stopped;
     if (first.budget || first.stopped) out.anyLimit = true;
     out.k9Dropped = first.k9.dropped.size;
+    out.ownRan = first.own.ran;
     out.ownDropped = first.own.dropped;
     let status = first.output
       ? "reviewed"
@@ -4118,7 +4120,7 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
       budgetError: false,
       anyLimit: false,
       k9Dropped: 0,
-      ownSkipped: false,
+      ownRan: false,
       ownDropped: false,
       rejections: [],
     });
@@ -4175,7 +4177,7 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
     if (outcome.stopped) limitError = outcome.stopped;
     if (outcome.anyLimit) anyLimit = true;
     k9Dropped += outcome.k9Dropped;
-    if (outcome.ownSkipped) ownSkipped++;
+    if (outcome.ownRan) ownRan++;
     if (outcome.ownDropped) ownUnusable++;
   }
   if (notRunBudget && limitError === undefined) budgetError = true;
@@ -4368,7 +4370,7 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
               runs: input.ownPrompt.runs,
               from: ownPromptFrom(input.ownPrompt.readFrom),
               batches: batches.length,
-              ...(ownSkipped > 0 ? { skipped: ownSkipped } : {}),
+              ...(batches.length > ownRan ? { skipped: batches.length - ownRan } : {}),
               ...(ownUnusable > 0 ? { unusable: ownUnusable } : {}),
             },
           }

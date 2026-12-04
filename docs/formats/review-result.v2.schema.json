@@ -91,7 +91,7 @@
               "minimum": 0
             },
             "skipped": {
-              "description": "The batches that made no own-prompt call for lack of room. Absent when none.",
+              "description": "The batches that made no own-prompt call: no room for it, or the batch never started. Absent when none.",
               "type": "integer",
               "minimum": 1
             },

@@ -40,7 +40,7 @@ export interface OwnPromptRecord {
   from: string;
   /** The batches the run made. */
   batches: number;
-  /** The batches that made no own-prompt call for lack of room. Absent when none. */
+  /** The batches that made no own-prompt call: no room for it, or the batch never started. Absent when none. */
   skipped?: number;
   /** The batches whose own-prompt call failed or returned nothing usable. Absent when none. */
   unusable?: number;
@@ -52,7 +52,9 @@ export const ownPromptFrom = (source: OwnPromptSource) => (source.kind === "comm
 /** The summary segment: the file, where it was read from, its role, and what did not run. */
 export function ownPromptNote(record: OwnPromptRecord): string {
   const plural = (n: number) => `${n} of ${record.batches} batch${record.batches === 1 ? "" : "es"}`;
-  const skipped = record.skipped ? `; it did not run on ${plural(record.skipped)} (no room for the extra call)` : "";
+  const skipped = record.skipped
+    ? `; it did not run on ${plural(record.skipped)} (no room for the extra call, or the batch did not start)`
+    : "";
   const unusable = record.unusable ? `; it returned nothing usable on ${plural(record.unusable)}` : "";
   return `${record.file} (${record.from}), ran beside patrol${skipped}${unusable}`;
 }

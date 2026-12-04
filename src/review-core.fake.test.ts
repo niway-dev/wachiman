@@ -1201,6 +1201,19 @@ describe("review modes", () => {
         expect(result.provider.ownPrompt?.unusable).toBeUndefined();
       });
 
+      test("a batch that never starts counts as one the prompt did not run on", async () => {
+        const provider = byRole({ review: reviewsItsFiles, own: () => ({ costUsd: 0.1, structuredOutput: out({}) }) });
+        const result = await reviewChange(
+          inputOf(["src/a.ts", "src/b.ts"], { ownPrompt: ownPrompt() }, 600),
+          options({ totalBudgetUsd: 0.42, batchBudgetUsd: 0.75, batchLines: 1000 }),
+          coreDeps(provider).deps,
+        );
+        expect(result.batches.map((b) => b.status)).toEqual(["reviewed", "not run: budget spent"]);
+        expect(provider.requests).toHaveLength(2);
+        expect(result.provider.ownPrompt).toMatchObject({ batches: 2, skipped: 1 });
+        expect(providerLine(result)).toContain("it did not run on 1 of 2 batches");
+      });
+
       test("a detective batch that skips its K9 units skips the own prompt too, with the one log line", async () => {
         const paid = () => ({ costUsd: 0.1, structuredOutput: out({}) });
         const provider = byRole({ review: reviewsItsFiles, k9: paid, own: paid });
