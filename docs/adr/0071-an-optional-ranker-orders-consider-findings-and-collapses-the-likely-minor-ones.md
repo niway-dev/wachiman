@@ -10,7 +10,7 @@
   [ADR 0059](0059-the-finding-priority-is-derived-from-a-calibration-table.md) for Consider findings
   only (the order inside To consider changes when the ranker runs), and, in the [comment layout spec](../specs/2026-11-14-review-comment-layout-design.md), decision 5,
   size fitting, slot 6 (the eight-row collapse counts only the main rows, and a "Probably minor" sub-section is added) and the 422 "Details of each finding" paragraph ("Probably minor" rows are not repeated there), and
-  [ADR 0055](0055-the-review-comment-is-rendered-in-fixed-slots-from-a-view-model.md) where it restates them (Consequences).
+  [ADR 0055](0055-the-review-comment-is-rendered-in-fixed-slots-from-a-view-model.md) decision 2, which states size fitting in brief (Consequences).
 - **Date:** 2026-12-04
 
 ## Context
@@ -49,11 +49,12 @@ cut).
    ([ADR 0072](0072-a-third-party-scoring-service-receives-code-only-with-the-consumers-own-key.md) decision 3).
 7. A collapsed finding has no thread, so its answers come from the outcomes the engine already counts
    (the local verdict and the loop's probably-fixed settling), from the blind sample of
-   `calibrate --judge`, which keeps drawing collapsed findings, and from planted bugs on demo-shop runs.
+   `calibrate --judge` once that command ships, which keeps drawing collapsed findings, and from planted bugs on demo-shop runs.
    The priority trial of ADR 0059 keeps them in every denominator and splits each cell by section. The
    section is not a key of the calibration table.
-8. The section is decided per run and is never sticky. A finding whose earlier thread exists is not
-   posted again when it falls below the threshold; that thread is left as it was.
+8. The section is decided per run and is never sticky. The engine cannot match a finding to an earlier
+   push's thread, so a finding below the threshold gets a row and no new thread, and any earlier thread
+   is left as it was.
 
 ## Alternatives rejected
 
@@ -82,8 +83,8 @@ cut).
   of slot 6: "Probably minor" rows lose their paragraph and Track record, become one line each
   (number, location, title, priority word), then become a count, before the main rows of
   To consider are touched. The main section's threadless rows keep the old rule.
-- A section can change between pushes. A finding that moves below the threshold keeps its earlier
-  thread and gets no new one; the engine keeps no finding ledger in CI to make the section sticky.
+- A section can change between pushes. A finding that moves below the threshold can show both an
+  earlier thread and a "Probably minor" row; the engine keeps no finding ledger in CI to prevent it.
 - The calibrated threshold is tied to Jev's model and prompt version. A new model or prompt needs a new
   replay before its threshold changes.
 - The priority trial (ADR 0059) keeps comparing words. Both of its arms get the same Jev order.

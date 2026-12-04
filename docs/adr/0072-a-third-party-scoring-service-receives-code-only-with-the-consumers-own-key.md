@@ -40,7 +40,7 @@ The issue is who receives the code and on whose terms.
 4. The state sent holds only the finding and the lines around its location: no diff, no other files and
    no repository name. The lines are read from the git object at the reviewed commit (the index for a
    local `--working-tree staged` review; for `--working-tree all`, only a regular file inside the
-   repository, never a symlink). A path outside
+   repository that git tracks, never a symlink or an untracked or ignored file). A path outside
    the repository sends the finding alone. The key is never logged or written to the result.
 5. The endpoint is configurable through the environment only (`WACHIMAN_RANKER_URL`), never through
    `.wachiman.yml`. Any service that answers TypeSafe's request and response shape can stand in for
