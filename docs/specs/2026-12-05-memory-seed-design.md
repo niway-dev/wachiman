@@ -43,16 +43,16 @@ flowchart LR
 
 | # | Decision | Why | ADR |
 | --- | --- | --- | --- |
-| 1 | A convention reaches the prompt only when its scope matches a path the change touches, the same touched paths (old and new names of a rename) that `planExceptions` already uses to activate exceptions. This holds for `index.md`, area files and personal memory. Exceptions already behave this way. Run details' memory line and the local summary say how many loaded conventions were in scope | The scope field already means "where this applies"; exceptions honor it in code; the trial on the memory seed issue saw a convention applied outside its scope because personal memory is one always-loaded file | 0075 (new), amends 0057 |
+| 1 | A convention reaches the prompt only when its scope matches a reviewed path: the reviewable file names that `planExceptions` already matches exception scopes against (`reviewedPaths`). This holds for `index.md`, area files and personal memory. Exceptions already behave this way. Run details' memory line and the local summary say how many loaded conventions were in scope | The scope field already means "where this applies"; exceptions honor it in code; the trial on the memory seed issue saw a convention applied outside its scope because personal memory is one always-loaded file | 0075 (new), amends 0057 |
 | 2 | Decision 1 is a bug fix, not opt-in behavior | ADR 0064 lets bug fixes change reviews without a setting. A setting that is off by default would keep a defect the scope field was written to prevent | 0075 (new), applies 0064 |
 | 3 | A new committed entry goes into the area file of the most specific area-table row that covers every glob in its scope (a row `P/**` covers globs that start with `P/`, or the globs are equal), among rows the loader would load (a plain `*.md` name, not `index.md` or `archive.md`, present); otherwise `index.md`. Personal memory stays one file | Area files make scope gate loading as well as rendering; picking only loadable rows and the fallback keep every entry reachable | 0075 (new), amends 0056 |
-| 4 | `seed` is a fourth evidence source, one evidence line per item, each naming its kind: a file at the base commit, or a pull request whose thread shows an explicit instruction, a fixed finding or a finding rejected with a reason. A file is enough alone; so is an instruction written by an account with write access to the repository (author association owner, member or collaborator), which stands where ADR 0056 says operator; any other instruction counts like a rejected finding; fixed and rejected findings need `memory.min_evidence` different pull requests, and a fix supports only a convention, as ADR 0056 already requires | The trial lost per-entry pull request evidence by recording seeded entries as instructions; the existing evidence rule keeps a one-off from becoming a rule | 0075 (new), amends 0056 |
+| 4 | `seed` is a fourth evidence source, one evidence line per item, each naming its kind: a file at the base commit, or a pull request whose thread shows an explicit instruction, a fixed finding or a finding rejected with a reason. A file is enough alone; so is an instruction written by the operator ADR 0056 names (the configured `operator` login in Actions; locally, the login `gh` is signed in as); any other instruction counts like a rejected finding; fixed and rejected findings need `memory.min_evidence` different pull requests, and a fix supports only a convention, as ADR 0056 already requires | The trial lost per-entry pull request evidence by recording seeded entries as instructions; the existing evidence rule keeps a one-off from becoming a rule | 0075 (new), amends 0056 |
 | 5 | Local: `wachiman memory seed` writes drafts and shows each one in full with its id; `memory seed --accept <id>...` moves the named drafts into personal memory. There is no "accept all". Nothing takes effect before acceptance | Memory premise: a person approves every entry's exact text; naming each id keeps acceptance a deliberate act, while two steps keep the command usable by an agent the developer directs | reuses 0056 |
 | 6 | Hygiene is enforced in code on the model's output: rule at most 240 characters, no pull request, commit, date, version pin or line number in `rule` or `why`, no path exclusion in `scope`, evidence that resolves, and no duplicate of a loaded entry | A prompt rule alone is a request; the issue's acceptance criterion asks for a test on the drafting output | 0075 (new) |
 | 7 | A bot finding counts as evidence only with a reply from a non-bot account that fixes or rejects it with a reason | Issue default for open question 3; matches the "never on its own say-so" rule | reuses 0056 |
 | 8 | Without `--force`, the seed runs only when fewer than 5 entries are loaded | Issue default for open question 1 | — |
 | 9 | `--at <commit>` reads files at that commit and only pull requests merged before it | The replay needs the seed to see only history before the evaluated commits | — |
-| 10 | Remote: a reusable workflow with only a `workflow_call` trigger; the consumer's caller uses `workflow_dispatch`. A drafting job with read-only permissions calls the model and hands the drafts on as an artifact; a writing job with no model call re-runs the hygiene check and writes through the existing `wachiman/memory` path, one commit per entry, one draft pull request. That pull request is the approval: memory is read from the base commit, so nothing takes effect until a person merges it. Dispatching the workflow, which GitHub allows only to accounts with write access, is the explicit request ADR 0056 decision 11 requires before Wachiman writes a memory branch to a repository with no memory. The pull request body says the entries are seed drafts awaiting review and lists each entry's evidence | Wachiman never pushes a memory branch unasked; text other people wrote in review threads never reaches a process holding a write token | 0075 (new), amends 0056 |
+| 10 | Remote: a reusable workflow with only a `workflow_call` trigger; the consumer's caller uses `workflow_dispatch`. A drafting job with read-only permissions calls the model and hands the drafts on as an artifact; a writing job with no model call re-runs the hygiene check and writes through the existing `wachiman/memory` path, one commit per entry, one draft pull request. That pull request is the approval: memory is read from the base commit, so nothing takes effect until a person merges it. Dispatching the workflow, which GitHub allows only to accounts with write access, is the explicit request ADR 0056 decision 11 requires before Wachiman writes a memory branch to a repository with no memory. The pull request body says the entries are seed drafts awaiting review and lists each entry's evidence | Wachiman never pushes a memory branch unasked. Review threads hold text other people wrote, so the job that reads them holds no write token; what reaches the writing job is model output, re-checked by the hygiene rules in code, and a person still merges the pull request | 0075 (new), amends 0056 |
 | 11 | The seed stores no code map. Tree-sitter, when it lands, checks scopes and named symbols; it never derives a scope | The independent attack in the memory seed issue showed where code is today is not where a rule applies | 0075 (new) |
 
 ## Layers
@@ -120,9 +120,9 @@ flowchart LR
 ### Scope filtering (layer 1)
 
 `renderConventions` in `src/memory/mute.ts` receives the loaded memory and renders every
-convention. It gains the touched paths that `planExceptions` already receives (`touchedPathsOf`,
-old and new names of a rename; the loader selects area files from the reviewable file names, a
-close but not identical list), and keeps a convention only when one of its
+convention. It gains the reviewed paths that `planExceptions` already matches exception scopes
+against (`reviewedPaths`, the reviewable file names; the touched paths, which include renames'
+old names, stay what `holds while` is checked against), and keeps a convention only when one of its
 scope globs matches one of those paths (`matchesGlob` in `src/memory/load.ts`). Exceptions need no
 change: `planExceptions` already activates only exceptions in scope. The loader's budget is
 unchanged: it still counts loaded lines, so an out-of-scope personal entry still uses budget. A
@@ -148,7 +148,9 @@ wachiman memory seed --write-remote <drafts.json>      # Actions writing job onl
 
 Steps:
 
-1. Count loaded entries (committed and personal). With 5 or more and no `--force`, stop.
+1. Read every entry: `index.md`, every area file the area table names, and personal memory, with
+   no changed-path gate and outside the review load budget (this is not a prompt). With 5 or more
+   entries and no `--force`, stop. The same set is what drafts are checked against for duplicates.
 2. Collect files at the base (or `--at`) commit: `docs/adr/**`, linter and formatter configs
    (`biome.json*`, `.eslintrc*`, `eslint.config.*`, `.prettierrc*`, `tsconfig*.json`),
    `CODEOWNERS`, `.github/CODEOWNERS`, `CONTRIBUTING.md`. Each file is size-capped.
@@ -177,7 +179,11 @@ jobs. The drafting job (`contents: read`, `pull-requests: read` to list merged p
 their threads, the consumer's model key) runs `wachiman memory seed --format json --output
 drafts.json` and uploads the drafts as an artifact. The writing job (`contents: write`,
 `pull-requests: write`, no model key) downloads them and runs `wachiman memory seed
---write-remote drafts.json`, which re-runs the hygiene check and writes each valid draft as one commit on `wachiman/memory` through `proposeCandidate`. In
+--write-remote drafts.json`, which re-runs the hygiene check and writes each valid draft as one commit on `wachiman/memory` through `proposeCandidate`. The
+re-check covers every field it writes: `kind`, `scope`, `rule`, `why`, `holds while`, the evidence
+lines (each a file that exists at the base commit or a merged pull request in the window), and the
+count cap. The drafts are model output from text other people wrote, so this check and the person
+who merges are the controls; the job split only keeps that text away from the write token. In
 remote mode there is no `--accept`: the draft pull request is the approval step, and because memory
 is read from the base commit, nothing takes effect until a person merges it. The pull request body
 for a seed run is its own text (seed drafts awaiting review, each entry's evidence), not the body

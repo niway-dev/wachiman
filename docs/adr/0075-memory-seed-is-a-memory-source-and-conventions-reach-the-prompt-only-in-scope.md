@@ -37,7 +37,8 @@ approved 10 of 16. It showed three gaps:
 1. **The seed is a fourth source of entries.** Each evidence line names one item and its kind: a
    file at the base commit, or a pull request whose review thread shows an explicit instruction, a
    fixed finding or a finding rejected with a reason. A file is enough alone, and so is an instruction from
-   an account with write access to the repository (where ADR 0056 says operator); any other
+   the operator ADR 0056 names (the configured `operator` login in Actions; locally, the login `gh`
+   is signed in as); any other
    instruction, and fixed and rejected findings, need `memory.min_evidence` different pull requests, and a fix
    supports only a convention, as ADR 0056 decision 4 already requires. A bot finding counts only
    with a reply from a non-bot account. A person accepts every seeded entry before it takes effect:
@@ -46,9 +47,10 @@ approved 10 of 16. It showed three gaps:
    only once merged because memory is read from the base commit. In Actions the model call runs in
    a job without write permission; the writing job makes no model call and re-checks the drafts.
    The seed never runs on its own.
-2. **A convention reaches the prompt only when its scope matches a changed reviewable path** (the
-   path set that already selects area files and activates exceptions), for committed and personal
-   memory. This is a bug fix under ADR 0064, not opt-in behavior: the scope field already means
+2. **A convention reaches the prompt only when its scope matches a reviewed path** (the reviewable
+   file names exception scopes are already matched against), for committed and personal
+   memory. This is a bug fix under ADR 0064, not opt-in behavior, and accepting this ADR accepts
+   that reading: the scope field already means
    where an entry applies, and exceptions already honor it in code.
 3. **A new committed entry goes into the area file of the most specific area-table row that covers
    every glob in its scope** (equal globs, or a row `P/**` whose prefix starts every scope glob),
