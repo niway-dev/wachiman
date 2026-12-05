@@ -107,6 +107,30 @@ Codex's own sandbox, so it can run code from the head there. Its Linux sandbox o
 its API-key login have not been verified, and it has no per-call dollar cap. Do not run it on a
 branch you do not trust.
 
+## The finding ranker sends code to TypeSafe
+
+The finding ranker is off by default. When you turn it on (the `ranker` workflow input, `ranker: jev` in
+`.wachiman.yml`, or `--ranker jev` locally) and set your own `TYPESAFE_API_KEY`, each eligible Consider
+finding goes to `api.typesafe.ai`: its path, line, severity, title and body, plus 61 lines of the cited
+file at the reviewed commit. That is a second destination for your code, besides the model provider, and
+it is the only one that is not your model account. TypeSafe's retention and training policy was not found
+in its public documentation on 2026-12-04, so treat it as unknown before you turn the ranker on for a
+private repository.
+
+- The key is read from the environment, sent only in the `Authorization` header, and never put in a
+  prompt, a log line, a comment or the result. It is not in the reviewing agent's environment
+  (`src/ranker/child-env.test.ts`), and the workflow passes it only to the steps that run a review.
+- In CI the switch comes from the workflow input or from `.wachiman.yml` at the pull request's base
+  commit, never from the head, so a pull request's edit to that file cannot turn the ranker on
+  ([ADR 0049](docs/adr/0049-model-and-effort-in-wachiman-yml-read-from-the-base-commit.md)). Locally the file is ignored: only
+  `--ranker jev` or `WACHIMAN_RANKER=jev` turn it on. The input and the `TYPESAFE_API_KEY` secret come
+  from the caller workflow, so a same-repository pull request that edits its caller can still pass
+  them, the same trust the Anthropic key already carries.
+- `WACHIMAN_RANKER_URL` must be https, or http to `localhost`, `127.0.0.1` or `[::1]`. Any other
+  address makes no call, and redirects are refused, so the key cannot be sent elsewhere.
+- A failed or slow call leaves the review as it was. The ranker never changes a finding's severity and
+  never removes one.
+
 ## What from the head is executed, and what is read
 
 Never executed by the engine: the head's Bun configuration and environment files, and its Claude
@@ -140,6 +164,7 @@ flags, but the reusable workflow is the preferred install.
   `preload` and `.env` are tested (on the pinned Bun, `test/bun-isolation.test.ts`); other files Bun can
   read from a working directory are avoided by never using the head as one, not by a test.
 - The new workflow layout has not been exercised in a full paid run.
+- What TypeSafe does with the code it receives (retention, training): not found in its public documentation on 2026-12-04.
 
 - Whether the `/proc` deny rules in the engine settings have any effect under `--restricted`.
 - That the head's instruction files stay unloaded on a Claude Code version other than 2.1.304

@@ -268,11 +268,29 @@ same estimate is compared with the room the run may spend and the review is skip
 [ADR 0062](adr/0062-a-review-the-run-cannot-pay-for-in-full-is-skipped-and-the-operator-approves-a-budget-for-one-head.md).
 
 It refuses to start, with exit 2, when `ANTHROPIC_API_KEY` is set, when `WACHIMAN_PROVIDER`
-is not `claude-code`, for a detached or unborn `HEAD`, a `HEAD` on the base branch without `--base`, a range deeper than `--max-depth`, a base with no merge-base, `--base`, `--from` and `--commit` used together, a `--from` that is not an ancestor of `HEAD`, a `--commit` or `--from` that is not a commit, a refused
+is not `claude-code` (`codex` is accepted only with `WACHIMAN_EXP_LOCAL_CODEX=1`, below), for a detached or unborn `HEAD`, a `HEAD` on the base branch without `--base`, a range deeper than `--max-depth`, a base with no merge-base, `--base`, `--from` and `--commit` used together, a `--from` that is not an ancestor of `HEAD`, a `--commit` or `--from` that is not a commit, a refused
 isolated profile, or an `--input` whose format is not `/1` or whose head is not in the clone.
 Each `claude` call runs in subscription mode: no key, `USER` and the no-telemetry switches in its
 environment, `--no-session-persistence` (see
 [providers/claude-code.md](providers/claude-code.md#in-local-mode-auth-subscription)).
+
+**Experimental: the signed-in `codex`.** With `WACHIMAN_PROVIDER=codex` and
+`WACHIMAN_EXP_LOCAL_CODEX=1`, every call of the run (the review, detective's K9 units, the
+verifier) goes to your signed-in `codex` instead
+([ADR 0073](adr/0073-the-local-review-may-run-on-the-signed-in-codex-behind-an-experimental-switch.md)).
+Only its `auth.json` is lent to a fresh Codex home for each call; no key is read from the
+environment. It refuses, with exit 2, `--profile` (a Claude Code account), and `--verify` unless
+`WACHIMAN_VERIFIER_MODEL` names a Codex model; a `codex` with no `auth.json` stops before any call.
+A model missing from the price table needs `WACHIMAN_PRICE_PER_MTOK`. For example, detective on
+GPT-6.2 Sol at high reasoning:
+
+```sh
+WACHIMAN_PROVIDER=codex WACHIMAN_EXP_LOCAL_CODEX=1 WACHIMAN_MODEL=gpt-6.2-sol WACHIMAN_EFFORT=high \
+WACHIMAN_PRICE_PER_MTOK="2,0.1,10,5" wachiman local --mode detective
+```
+
+What it keeps out, and the two guarantees Codex cannot give (no per-call spend cap; its sandbox can
+read the sign-in), are in [providers/codex.md](providers/codex.md#in-local-mode-experimental).
 
 ### Which account `local` uses
 
@@ -685,7 +703,7 @@ wachiman upgrade [--check] [--repo-only] [--to <version>] [--repo-dir <dir>]
 
 A caller that follows the major tag (`uses: niway-dev/wachiman/.github/workflows/review.yml@v1`, the default) already
 receives every stable 1.x release in CI, so `upgrade` leaves it alone and reports it as following. A caller that holds
-an exact release (`@v1.24.0`) never gets a new release without a change you review. <!-- x-release-please-version -->
+an exact release (`@v1.25.0`) never gets a new release without a change you review. <!-- x-release-please-version -->
 `upgrade` makes that change one command, in two steps.
 
 1. **The CLI.** It reads the latest version with `npm view wachiman version wachimanDataCollection --json` (one request), then installs it with the package manager

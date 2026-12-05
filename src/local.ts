@@ -13,7 +13,7 @@
  */
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { loadConfig, UsageError, type EngineConfig } from "./config";
+import { loadConfig, parseRanker, UsageError, type EngineConfig, type RankerSetting } from "./config";
 import {
   DEFAULT_OWN_PROMPT_ROLE,
   loadOwnPrompt,
@@ -74,7 +74,7 @@ import { failureText, profileLine, resolveProfile, type ResolvedProfile } from "
 import { repositoryKey } from "./history/store";
 import { entriesUsed, recordMemoryUse } from "./memory/hygiene";
 import { inspectIsolatedProfile, parseProfile, populatedProfileError, profileDir } from "./profiles";
-import { getProvider as defaultGetProvider, type ProviderAdapter } from "./providers";
+import { codexSignInHome, getProvider as defaultGetProvider, type ProviderAdapter } from "./providers";
 import { InterruptedError, SUBSCRIPTION_KEY_REFUSAL } from "./providers/claude-code";
 import { sinceLastRunText, thisRunText, type HistoryAnnotation } from "./sinks/common";
 import { renderJson } from "./sinks/json";
@@ -116,12 +116,14 @@ export interface LocalArgs {
   /** `--mode patrol|detective`: the review depth for this run. The CLI hands it to the engine as `WACHIMAN_MODE`, so it wins over the environment and `.wachiman.yml`. */
   mode?: "patrol" | "detective";
   prompt?: OwnPromptSetting;
+  /** `--ranker jev` turns the finding ranker on for this run, `--ranker off` turns it off. It and `WACHIMAN_RANKER` are the only local switches: `.wachiman.yml` is ignored (ADR 0072). */
+  ranker?: RankerSetting;
 }
 
 export const localUsage = `wachiman local [paths…] [--base <ref> | --from <commit> | --commit <commit>] [--max-depth <n>] [--repo-dir <dir>]
                [--input <file>] [--format terminal|markdown|json] [--output <file>]
                [--profile <name>] [--agent-prompt] [--history] [--verify | --no-verify] [--no-memory]
-               [--result-version 1|2] [--working-tree staged|all] [--mode patrol|detective]
+               [--result-version 1|2] [--working-tree staged|all] [--mode patrol|detective] [--ranker jev|off]
                [--prompt <file> [--prompt-runs beside|instead]] [--distributed-repo | --no-distributed-repo] [--sibling <dir>]…`;
 
 /** Every flag `local` takes. `ask` takes the subset it names in `ask-command`. */
@@ -147,7 +149,12 @@ export const LOCAL_FLAGS = [
   "--mode",
   "--prompt",
   "--prompt-runs",
+  "--ranker",
 ] as const;
+
+/** `config` with the `--ranker` flag applied over `WACHIMAN_RANKER`; no flag leaves it as the environment set it. */
+export const withRankerFlag = (config: EngineConfig, flag: RankerSetting | undefined): EngineConfig =>
+  flag === undefined ? config : { ...config, ranker: flag, rankerSource: "env" };
 
 /** The arguments after `local` (`--repo-dir` is already taken out). Both `--x v` and `--x=v`. */
 export function parseLocalArgs(argv: string[]): LocalArgs {
@@ -248,6 +255,10 @@ export function parseFlags(argv: string[], command: string, accepted: readonly s
       if (!(OWN_PROMPT_ROLES as readonly string[]).includes(v))
         throw new UsageError(`--prompt-runs must be ${OWN_PROMPT_ROLES.join(" or ")}, got "${v}".`);
       promptRuns = v;
+    } else if (name === "--ranker") {
+      const v = parseRanker(value());
+      if (v === undefined) throw new UsageError("--ranker must be off or jev.");
+      args.ranker = v;
     } else if (name === "--input") {
       const v = value();
       if (!existsSync(v)) throw new UsageError(`--input ${v} does not exist.`);
@@ -430,6 +441,8 @@ export function withLocalSettings(
 export function openLocalSession(p: {
   profile?: string;
   verify: boolean | undefined;
+  /** `--ranker`: over `WACHIMAN_RANKER`; never from `.wachiman.yml`. */
+  ranker?: RankerSetting;
   repoDir: string;
   env: Record<string, string | undefined>;
   stderr: (line: string) => void;
@@ -441,16 +454,15 @@ export function openLocalSession(p: {
 }): LocalSession {
   const { env, repoDir, deps } = p;
   const loadedEnv = loadConfig(env, p.stderr);
-  if (loadedEnv.provider !== "claude-code") {
-    throw new UsageError(`WACHIMAN_PROVIDER=${loadedEnv.provider}: the local review runs only on Claude Code, your signed-in \`claude\`.`);
-  }
-  const loaded = withLocalSettings(loadedEnv, repoDir, p.scope ?? {}, p.stderr, p.resolved);
+  const codex = localCodexAllowed(loadedEnv.provider, env, p);
+  const loaded = withRankerFlag(withLocalSettings(loadedEnv, repoDir, p.scope ?? {}, p.stderr, p.resolved), p.ranker);
   // A person ran it: no automatic ceiling (decision 14).
   const config = {
     ...loaded,
     trigger: undefined,
     verify: p.verify ?? loaded.verify,
   };
+  if (codex) return openLocalCodexSession(config, env, p.stderr, deps);
   // Before the provider exists; the adapter's own check in preflight() is the second line.
   if (env.ANTHROPIC_API_KEY) throw new UsageError(SUBSCRIPTION_KEY_REFUSAL);
 
@@ -517,6 +529,65 @@ export function openLocalSession(p: {
     : undefined;
   verifier?.preflight();
   return { config, profile, profileNote, provider, verifier, state };
+}
+
+/** The switch that lets `local` run on the signed-in `codex` (ADR 0073). Experimental: it may change or go. */
+export const LOCAL_CODEX_SWITCH = "WACHIMAN_EXP_LOCAL_CODEX";
+
+/** True when this local run uses Codex; a refused provider throws (ADR 0073 decisions 1 and 6). */
+export function localCodexAllowed(provider: string, env: Record<string, string | undefined>, p: { profile?: string }): boolean {
+  if (provider === "claude-code") return false;
+  if (provider !== "codex" || env[LOCAL_CODEX_SWITCH] !== "1") {
+    throw new UsageError(
+      provider === "codex"
+        ? `WACHIMAN_PROVIDER=codex: the local review runs on Claude Code, your signed-in \`claude\`. To try your signed-in \`codex\` instead, set ${LOCAL_CODEX_SWITCH}=1 (experimental).`
+        : `WACHIMAN_PROVIDER=${provider}: the local review runs only on Claude Code, your signed-in \`claude\`.`,
+    );
+  }
+  if (p.profile !== undefined) {
+    throw new UsageError(
+      `--profile names a Claude Code account; the local review on Codex runs on your signed-in \`codex\` and takes no profile.`,
+    );
+  }
+  return true;
+}
+
+/** The Codex half of `openLocalSession` (ADR 0073). */
+function openLocalCodexSession(
+  config: EngineConfig,
+  env: Record<string, string | undefined>,
+  stderr: (line: string) => void,
+  deps: LocalDeps,
+): LocalSession {
+  if (config.verify && config.verifierModel.startsWith("claude")) {
+    throw new UsageError(
+      `--verify on Codex needs WACHIMAN_VERIFIER_MODEL set to a Codex model, such as gpt-6.1-sol: the verifier model is ${config.verifierModel}.`,
+    );
+  }
+  if (env.OPENAI_API_KEY || env.CODEX_API_KEY) {
+    stderr("note: OPENAI_API_KEY or CODEX_API_KEY is set and is not used: the local review runs on your signed-in `codex`.");
+  }
+  const signIn = codexSignInHome(env);
+  stderr(`provider: codex (experimental, ${LOCAL_CODEX_SWITCH}=1), signed in through ${signIn}/auth.json`);
+  const state = { interrupted: false };
+  const make = (model: string, effort: EngineConfig["effort"]) =>
+    interruptible(
+      (deps.getProvider ?? defaultGetProvider)("codex", {
+        ...config,
+        model,
+        effort,
+        dryRun: false,
+        auth: "subscription",
+        signInHome: signIn,
+      }),
+      state,
+    );
+  const provider = make(config.model, config.effort);
+  provider.preflight();
+  const verifier = config.verify ? make(config.verifierModel, "high") : undefined;
+  verifier?.preflight();
+  const profileNote = "your signed-in `codex` (its sign-in only, lent to a fresh Codex home for each call)";
+  return { config, profile: { kind: "default" }, profileNote, provider, verifier, state };
 }
 
 /**
@@ -651,6 +722,7 @@ export async function runLocal(
   const { config, profile, profileNote, provider, verifier, state } = openLocalSession({
     profile: args.profile,
     verify: args.verify,
+    ranker: args.ranker,
     repoDir,
     env,
     stderr: io.stderr,
@@ -825,6 +897,7 @@ export async function runLocal(
         warn: io.stderr,
         engineVersion: io.engineVersion,
         ...(recorder ? { usage: recorder } : {}),
+        ...(config.ranker === "jev" ? { ranker: { key: env.TYPESAFE_API_KEY || undefined, url: config.rankerUrl, repoDir } } : {}),
       },
     );
     usage.end(state.interrupted ? { state: "failed", stop: "interrupted" } : runEndOf(result, input, exitCodeOf(result)));

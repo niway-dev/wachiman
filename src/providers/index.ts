@@ -1,4 +1,6 @@
 import { ClaudeCodeProvider, resolveClaudeAuth, type ClaudeAuth } from "./claude-code";
+import { homedir } from "node:os";
+import { join } from "node:path";
 import { CodexProvider } from "./codex";
 import type { Effort, ProviderAdapter } from "./types";
 
@@ -13,6 +15,11 @@ export const DEFAULT_MODELS: Record<(typeof PROVIDER_NAMES)[number], string> = {
   codex: "gpt-6.1-sol",
 };
 
+/** Where the signed-in `codex` keeps its sign-in: `CODEX_HOME`, else `~/.codex`. */
+export function codexSignInHome(env: Record<string, string | undefined>): string {
+  return env.CODEX_HOME || join(env.HOME || homedir(), ".codex");
+}
+
 export class UnknownProviderError extends Error {}
 
 export function getProvider(
@@ -22,11 +29,13 @@ export function getProvider(
     dryRun: boolean;
     pricePerMTok?: string;
     effort: Effort;
-    /** Claude Code only; the local command refuses Codex before it gets here. */
+    /** `subscription`: the local command, on the signed-in `claude` or (ADR 0073) the signed-in `codex`. */
     auth?: ClaudeAuth;
     configDir?: string;
     /** Claude Code, subscription mode: the stored path of an external profile's binary. */
     binary?: string;
+    /** Codex, subscription mode: the Codex home whose sign-in is lent; default `codexSignInHome(process.env)`. */
+    signInHome?: string;
   },
 ): ProviderAdapter {
   if (name === "claude-code") {
@@ -42,9 +51,11 @@ export function getProvider(
     });
   }
   if (name === "codex") {
+    const local = options.auth === "subscription";
     return new CodexProvider({
       model: options.model,
-      requireApiKey: !options.dryRun,
+      requireApiKey: !local && !options.dryRun,
+      ...(local ? { signInHome: options.signInHome ?? codexSignInHome(process.env) } : {}),
       priceOverride: options.pricePerMTok,
       reasoningEffort: options.effort,
       // A dry run uses the machine's own Codex login, like the Claude Code adapter's dry run.

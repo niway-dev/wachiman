@@ -225,6 +225,39 @@ export interface VerifiedFields {
   priority?: Priority;
   /** 0-100, recorded for each finding and not used to order findings yet; never displayed and never a gate. Present with `priority`. */
   rank?: number;
+  /**
+   * What the optional ranker recorded for this finding (spec 2026-12-04). Absent unless the ranker scored it.
+   * Named `ranker`, not `rank`: `rank` above is the priority trial's number.
+   */
+  ranker?: FindingRanker;
+}
+
+/** One finding's ranker record: the scores Jev gave, the rule that used them, and the section it landed in. */
+export interface FindingRanker {
+  name: "jev";
+  model: string;
+  prompt: "nf1";
+  rule: "r2";
+  behaves: number;
+  importance: number;
+  section: "main" | "minor";
+}
+
+/** The run-level ranker record: whether the step ran and what it cost. Lives at `execution.ranker`, and is omitted entirely when the ranker is off, so today's output stays byte-identical. */
+export interface RunRanker {
+  /**
+   * `none`: no Consider finding was eligible and no call was made. `partial`: some findings stayed unscored (a call
+   * failed, or was still waiting at the step cap). `failed`: the address was refused by the URL rule (no call is made, and nothing needs to be eligible), or something was eligible and all stayed unscored.
+   * There is no `off`: with the ranker off the object is absent.
+   */
+  status: "ran" | "none" | "partial" | "failed" | "no-key";
+  calls: number;
+  /** Eligible findings left without a score. */
+  unscored: number;
+  inputTokens: number;
+  usd: number;
+  /** True when some call ended without an answer and its input tokens are an estimate (the state's characters over 4), so `inputTokens` and `usd` are an estimate. */
+  costEstimated?: boolean;
 }
 
 export interface ResultFindingV2 extends Finding, VerifiedFields {
@@ -336,7 +369,8 @@ export interface ReviewResultV2 extends Partial<DistributedResultFields> {
    */
   muted?: MutedFinding[];
   /** Totals include the coverage calls and the verifier call. */
-  execution: Execution;
+  /** `execution.ranker` is the ranker step's record (spec 2026-12-04); optional, and `toResultV1` leaves it out. */
+  execution: Execution & { ranker?: RunRanker };
   /** Absent when verification was off. */
   verification?: ResultVerificationV2;
   /**
@@ -374,6 +408,8 @@ export function readReviewResultFormat(result: { format?: unknown }): typeof REV
   );
 }
 
+const omitRanker = ({ ranker: _ranker, ...rest }: Execution & { ranker?: RunRanker }): Execution => rest;
+
 /** One sentence for `execution.notices`: what the verifier did, since `/1` has no place for it. */
 function verificationNotice(result: ReviewResultV2, v: ResultVerificationV2) {
   const who = v.label ?? v.model;
@@ -395,7 +431,7 @@ export const NO_V1_DISTRIBUTED =
 /**
  * The `/1` form of a result, for committed-change JSON (ADR 0030). Pure. It keeps the surviving
  * findings and every `/1` field, drops what `/1` has no place for (the account, the root
- * verification, each finding's origin, verification, tier, priority and rank, the trial arm) and says in one notice what the
+ * verification, each finding's origin, verification, tier, priority and rank, the trial arm, and the ranker's `execution.ranker` and per-finding `ranker`) and says in one notice what the
  * verifier did. A working-tree result has no `/1` form: its head is a tree id, and a tree id must
  * never pass for a commit.
  */
@@ -437,7 +473,7 @@ export function toResultV1(result: ReviewResultV2): ReviewResultV1 {
       anchor: f.anchor,
     })),
     execution: {
-      ...result.execution,
+      ...omitRanker(result.execution),
       notices: verification ? [...result.execution.notices, verificationNotice(result, verification)] : result.execution.notices,
     },
   };

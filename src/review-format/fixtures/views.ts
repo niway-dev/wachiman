@@ -47,7 +47,7 @@ type Slots = Partial<ReviewView["findings"]>;
 export function makeView(over: Omit<Partial<ReviewView>, "findings"> & { findings?: Slots } = {}): ReviewView {
   const { findings: slots, ...rest } = over;
   const findings = { toFix: [], investigate: [], consider: [], preExisting: [], info: [], ...slots };
-  const glance: GlanceRow[] = [{ key: "findings", ...countFindingRows(findings) }];
+  const glance: GlanceRow[] = [{ key: "findings", ...countFindingRows(findings, rest.minor) }];
   return {
     scope: { kind: "whole", since: null, head: SHA, carried: 0, commits: [] },
     files: { total: 4, reviewed: 4, notReviewed: [], notReviewedTwice: [], notReviewable: [] },
