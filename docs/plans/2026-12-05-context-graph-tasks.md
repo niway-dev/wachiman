@@ -16,10 +16,18 @@ deletes it. It sits here, not in a root `TASKS.md`, because the root is not an a
 - C. `src/syntax/queries.ts`: one query per language and `extractFacts` (defs with container and type text,
   calls and selectors with qualifier, imports with bindings).
 
+- D. `src/syntax/index.ts`: `buildIndex(repoRoot, files, opts)` with defsByName, defsByFile, refsByName (with
+  the enclosing definition), importsByFile, packageByFile (Go directory), `enclosingDef`, a time budget
+  (`truncated`), a 512 KB file cap, `errorFiles` and `skipped`. Reads files through `readHeadLines` of
+  `src/evidence.ts`.
+
 ## Left
 
-- D. `src/syntax/index.ts`
+- Unit 2: `src/context-graph/` (changed symbols, resolution, rendering) and the `src/engine.ts` switch.
+- Known gap: `bun run check` fails on `TS2307` in `scripts/build-usage.ts` before and after this unit
+  (needs the `reylo` development dependency); `bun run lint` prints "did not print JSON" under `bun run`
+  here, while `bun scripts/ratchet.ts lint` passes (117 diagnostics, equal to the baseline).
 
 ## Next step
 
-D: `src/syntax/index.ts`.
+Wire `buildIndex` into the context graph in unit 2, behind `WACHIMAN_CONTEXT_GRAPH`.
