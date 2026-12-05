@@ -1,0 +1,136 @@
+import { extname } from "node:path";
+import { readHeadLines, spawnGit, type GitRunner } from "../evidence.ts";
+import { trackedFiles } from "../evidence-search.ts";
+import { buildIndex } from "../syntax/index.ts";
+import { buildContextGraph } from "./build.ts";
+import { startLanguageServer, type LanguageServerClient, type LspLanguage, type StartResult } from "./lsp/client.ts";
+import { renderContextGraph } from "./render.ts";
+import type { Loc, Resolver } from "./resolve.ts";
+
+export type ContextGraphRunInput = {
+  /** The checkout of the head: files are read and the servers started here. */
+  repoDir: string;
+  head: string;
+  pr?: string;
+  /** The whole change's files, as the review sees them. */
+  files: { filename: string; patch?: string }[];
+  budgetBytes: number;
+  lsp: "auto" | "off";
+  git?: GitRunner;
+  now?: () => number;
+  /** Swapped in tests. */
+  startServer?: (language: LspLanguage, root: string) => Promise<StartResult>;
+};
+
+export type ContextGraphRun =
+  | {
+      /** The rendered outline, or empty when the change touches no symbol the index knows. */
+      block: string;
+      /** What `context-graph.json` holds. */
+      json: string;
+      /** The one log line. */
+      line: string;
+    }
+  | { skipped: string };
+
+const LANGUAGE_OF: Record<string, LspLanguage> = {
+  ".go": "go",
+  ".ts": "typescript",
+  ".tsx": "typescript",
+  ".mts": "typescript",
+  ".cts": "typescript",
+  ".js": "typescript",
+  ".jsx": "typescript",
+  ".mjs": "typescript",
+  ".cjs": "typescript",
+};
+
+const languageOfFile = (file: string): LspLanguage | undefined => LANGUAGE_OF[extname(file).toLowerCase()];
+
+/**
+ * The language servers see a line as 1-based and a column as a 0-based UTF-16 code unit. The graph builder
+ * finds a column with `String.prototype.indexOf` on the line it read, and a JavaScript string index counts
+ * UTF-16 code units, so the column goes through unchanged; no tree-sitter byte offset is involved.
+ */
+export function resolverOf(clients: Map<LspLanguage, LanguageServerClient>): Resolver {
+  return {
+    async definition(file, line, col): Promise<Loc | null> {
+      const language = languageOfFile(file);
+      const client = language ? clients.get(language) : undefined;
+      if (!client) return null;
+      const found = await client.definition(file, line, col);
+      // Several places (an interface, an overload set) is the ambiguity the graph already reports.
+      if (!found || found.length !== 1) return null;
+      return { file: found[0]!.file, line: found[0]!.line, col: found[0]!.character };
+    },
+  };
+}
+
+/**
+ * The context graph of a whole change, rendered, with its log line. Never throws: a failure is `{ skipped }` and the
+ * review goes on without a graph. The language servers it starts are shut down before it returns.
+ */
+export async function runContextGraph(input: ContextGraphRunInput): Promise<ContextGraphRun> {
+  const now = input.now ?? Date.now;
+  const clients = new Map<LspLanguage, LanguageServerClient>();
+  try {
+    const listed = trackedFiles(input.repoDir, input.git ?? spawnGit);
+    if ("failed" in listed) return { skipped: listed.failed };
+
+    const indexStarted = now();
+    const index = await buildIndex(input.repoDir, listed.files, { now });
+    const indexMs = now() - indexStarted;
+    if (index.failures.length > 0 && index.parsed === 0) return { skipped: `the syntax index failed: ${index.failures[0]}` };
+
+    // One server per language the change touches, started side by side.
+    const wanted = new Set<LspLanguage>();
+    if (input.lsp === "auto") {
+      for (const f of input.files) {
+        const language = f.patch ? languageOfFile(f.filename) : undefined;
+        if (language) wanted.add(language);
+      }
+    }
+    const start = input.startServer ?? ((language, root) => startLanguageServer({ language, root }));
+    const lspNotes: string[] = [];
+    await Promise.all(
+      [...wanted].map(async (language) => {
+        const result = await start(language, input.repoDir).catch((error) => ({ client: null, reason: String(error) }) as StartResult);
+        if (result.client) {
+          clients.set(language, result.client);
+          lspNotes.push(`started ${binaryOf(result.client)} in ${result.client.stats.startMs} ms`);
+        } else {
+          lspNotes.push(/not found/.test(result.reason) ? `not found: ${result.reason}` : `not started: ${result.reason}`);
+        }
+      }),
+    );
+    const lspText = lspNotes.length > 0 ? lspNotes.sort().join("; ") : "off";
+
+    const graphStarted = now();
+    const graph = await buildContextGraph({
+      index,
+      diff: input.files.filter((f) => f.patch).map((f) => ({ file: f.filename, patch: f.patch! })),
+      readFile: (file) => readHeadLines(input.repoDir, file),
+      ...(clients.size > 0 ? { resolver: resolverOf(clients) } : {}),
+      head: input.head,
+      ...(input.pr ? { pr: input.pr } : {}),
+    });
+    const graphMs = now() - graphStarted;
+
+    const block = graph.symbols.length > 0 ? renderContextGraph(graph, input.budgetBytes) : "";
+    const bytes = Buffer.byteLength(block);
+    const truncated = block.includes("(trimmed to fit ");
+    const json = JSON.stringify(
+      { head: input.head, pr: input.pr ?? null, budgetBytes: input.budgetBytes, bytes, truncated, indexMs, graphMs, lsp: lspText, graph },
+      null,
+      2,
+    );
+    const line = `context graph: ${graph.symbols.length} symbol(s), index ${indexMs} ms (${index.parsed} files), graph ${graphMs} ms, lsp ${lspText}, ${bytes} bytes${truncated ? ", truncated" : ""}`;
+    return { block, json, line };
+  } catch (error) {
+    return { skipped: String((error as Error)?.message ?? error) };
+  } finally {
+    await Promise.all([...clients.values()].map((c) => c.shutdown().catch(() => {})));
+  }
+}
+
+const binaryOf = (client: LanguageServerClient) => client.command.split("/").pop() ?? client.command;

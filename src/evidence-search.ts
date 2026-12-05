@@ -364,24 +364,31 @@ export function binaryFiles(
   return binary;
 }
 
+/** Every file `git ls-files -z` lists in `repoDir`, or why it could not: a failure is returned, not guessed. */
+export function trackedFiles(repoDir: string, git: GitRunner = spawnGit): { files: string[] } | { failed: string } {
+  let why: string;
+  try {
+    const run = git(["ls-files", "-z"], { cwd: repoDir, timeoutMs: 20_000, maxBytes: 256 * 1024 * 1024 });
+    if (!run.timedOut && !run.outputCut && !run.error && run.status === 0) {
+      return { files: run.stdout.split("\0").filter((f) => f !== "") };
+    }
+    why = run.timedOut ? "timed out" : run.outputCut ? "output cut" : (run.error ?? `exit status ${run.status}`);
+  } catch (error) {
+    why = (error as Error).message;
+  }
+  return { failed: `git ls-files failed (${why})` };
+}
+
 /**
  * The files among `files` that `git ls-files` does not list in `repoDir`: the ones `git grep`
  * never searches. One `git ls-files -z` for the whole tree; a failure is returned, not guessed.
  */
 export function untrackedFiles(repoDir: string, files: string[], git: GitRunner = spawnGit): { files: Set<string> } | { failed: string } {
   if (files.length === 0) return { files: new Set() };
-  let why: string;
-  try {
-    const run = git(["ls-files", "-z"], { cwd: repoDir, timeoutMs: 20_000, maxBytes: 256 * 1024 * 1024 });
-    if (!run.timedOut && !run.outputCut && !run.error && run.status === 0) {
-      const tracked = new Set(run.stdout.split("\0"));
-      return { files: new Set(files.filter((f) => !tracked.has(f))) };
-    }
-    why = run.timedOut ? "timed out" : run.outputCut ? "output cut" : (run.error ?? `exit status ${run.status}`);
-  } catch (error) {
-    why = (error as Error).message;
-  }
-  return { failed: `git ls-files failed (${why}), so ripgrep's matches cannot be limited to tracked files` };
+  const listed = trackedFiles(repoDir, git);
+  if ("failed" in listed) return { failed: `${listed.failed}, so ripgrep's matches cannot be limited to tracked files` };
+  const tracked = new Set(listed.files);
+  return { files: new Set(files.filter((f) => !tracked.has(f))) };
 }
 
 /** The environment `rg` gets: no token, no proxy, no configuration file. */

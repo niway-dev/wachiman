@@ -1,0 +1,170 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import { rmSync } from "node:fs";
+import type { LanguageServerClient, LspLanguage } from "./lsp/client.ts";
+import { resolverOf, runContextGraph } from "./run.ts";
+import { GO_DIFF, GO_FILES, TS_DIFF, TS_FILES, writeRepo } from "./testing.ts";
+
+const roots: string[] = [];
+afterEach(() => {
+  for (const r of roots.splice(0)) rmSync(r, { recursive: true, force: true });
+});
+
+function gitRepo(files: Record<string, string>) {
+  const repo = writeRepo(files);
+  roots.push(repo.root);
+  const run = (...args: string[]) => Bun.spawnSync(["git", ...args], { cwd: repo.root });
+  run("init", "-q");
+  run("add", "-A");
+  return repo.root;
+}
+
+/** The files of a unified diff as the engine hands them over: a name and its patch. */
+const filesOfDiff = (diff: string) => {
+  const [header, ...hunks] = diff.split(/^(?=@@)/m);
+  const name = /^\+\+\+ b\/(.+)$/m.exec(header!)![1]!;
+  return [{ filename: name, patch: hunks.join("") }];
+};
+
+function fakeClient(language: LspLanguage, answer: Awaited<ReturnType<LanguageServerClient["definition"]>> = null) {
+  const calls: [string, number, number][] = [];
+  let shutdowns = 0;
+  const client = {
+    language,
+    command: `/usr/bin/${language === "go" ? "gopls" : "typescript-language-server"}`,
+    stats: { started: true, startMs: 42, requests: 0, timeouts: 0, errors: 0 },
+    didOpen: () => true,
+    definition: async (file: string, line: number, character: number) => {
+      calls.push([file, line, character]);
+      return answer;
+    },
+    references: async () => null,
+    shutdown: async () => {
+      shutdowns++;
+    },
+  } satisfies LanguageServerClient;
+  return { client, calls, shutdowns: () => shutdowns };
+}
+
+describe("runContextGraph", () => {
+  test("builds the outline of a Go change and logs the one line, with the language server off", async () => {
+    const root = gitRepo(GO_FILES);
+    const run = await runContextGraph({ repoDir: root, head: "abc1234", pr: "#7", files: filesOfDiff(GO_DIFF), budgetBytes: 24_576, lsp: "off" });
+    if ("skipped" in run) throw new Error(run.skipped);
+    expect(run.block).toContain('<context-graph pr="#7" head="abc1234">');
+    expect(run.block).toContain("Redact");
+    expect(run.line).toMatch(/^context graph: 1 symbol\(s\), index \d+ ms \(\d+ files\), graph \d+ ms, lsp off, \d+ bytes$/);
+    expect(JSON.parse(run.json)).toMatchObject({ head: "abc1234", pr: "#7", lsp: "off", graph: { symbols: [{ name: "Redact" }] } });
+  });
+
+  test("starts one server per language present, gives the graph a resolver, and shuts them down", async () => {
+    const root = gitRepo({ ...GO_FILES, ...TS_FILES });
+    const started: LspLanguage[] = [];
+    const go = fakeClient("go");
+    const ts = fakeClient("typescript");
+    const run = await runContextGraph({
+      repoDir: root,
+      head: "abc1234",
+      files: [...filesOfDiff(GO_DIFF), ...filesOfDiff(TS_DIFF)],
+      budgetBytes: 24_576,
+      lsp: "auto",
+      startServer: async (language) => {
+        started.push(language);
+        return { client: language === "go" ? go.client : ts.client };
+      },
+    });
+    if ("skipped" in run) throw new Error(run.skipped);
+    expect(started.sort()).toEqual(["go", "typescript"]);
+    expect(run.line).toContain("lsp started gopls in 42 ms; started typescript-language-server in 42 ms");
+    expect(go.shutdowns()).toBe(1);
+    expect(ts.shutdowns()).toBe(1);
+  });
+
+  test("a server that is not found is named in the line, and no server starts for a language the change does not touch", async () => {
+    const root = gitRepo(GO_FILES);
+    const started: LspLanguage[] = [];
+    const run = await runContextGraph({
+      repoDir: root,
+      head: "abc1234",
+      files: filesOfDiff(GO_DIFF),
+      budgetBytes: 24_576,
+      lsp: "auto",
+      startServer: async (language) => {
+        started.push(language);
+        return { client: null, reason: "gopls not found on PATH" };
+      },
+    });
+    if ("skipped" in run) throw new Error(run.skipped);
+    expect(started).toEqual(["go"]);
+    expect(run.line).toContain("lsp not found: gopls not found on PATH");
+  });
+
+  test("a trimmed outline says so in the line", async () => {
+    const root = gitRepo(GO_FILES);
+    const run = await runContextGraph({ repoDir: root, head: "h", files: filesOfDiff(GO_DIFF), budgetBytes: 300, lsp: "off" });
+    if ("skipped" in run) throw new Error(run.skipped);
+    expect(run.line).toMatch(/, truncated$/);
+  });
+
+  test("a change with no symbol the index knows gives an empty block", async () => {
+    const root = gitRepo({ ...GO_FILES, "README.md": "hello\n" });
+    const files = [{ filename: "README.md", patch: "@@ -1 +1 @@\n-hi\n+hello" }];
+    const run = await runContextGraph({ repoDir: root, head: "h", files, budgetBytes: 24_576, lsp: "off" });
+    if ("skipped" in run) throw new Error(run.skipped);
+    expect(run.block).toBe("");
+    expect(run.line).toContain("0 symbol(s)");
+  });
+
+  test("a directory that git cannot list is skipped with the reason, never thrown", async () => {
+    const repo = writeRepo({ "a.go": "package a\n" });
+    roots.push(repo.root);
+    const run = await runContextGraph({ repoDir: repo.root, head: "h", files: [], budgetBytes: 100, lsp: "off" });
+    expect(run).toEqual({ skipped: expect.stringContaining("git ls-files failed") });
+  });
+
+  test("a server is shut down even when the build throws", async () => {
+    const root = gitRepo(GO_FILES);
+    const go = fakeClient("go");
+    let serverUp = false;
+    const run = await runContextGraph({
+      repoDir: root,
+      head: "h",
+      files: filesOfDiff(GO_DIFF),
+      budgetBytes: 100,
+      lsp: "auto",
+      // Fine until the server is up, then the build of the graph breaks.
+      now: () => {
+        if (serverUp) throw new Error("clock broke");
+        return Date.now();
+      },
+      startServer: async () => {
+        serverUp = true;
+        return { client: go.client };
+      },
+    });
+    expect(run).toEqual({ skipped: "clock broke" });
+    expect(go.shutdowns()).toBe(1);
+  });
+});
+
+describe("resolverOf", () => {
+  test("passes the line and the UTF-16 column through and answers a single location", async () => {
+    const go = fakeClient("go", [{ file: "pkg/x.go", line: 3, character: 5 }]);
+    const resolver = resolverOf(new Map([["go", go.client]]));
+    // "é" and an emoji precede the name: JS indexOf counts UTF-16 units, which is what the protocol counts.
+    const text = 'x := "é😀" + capText';
+    const col = text.indexOf("capText");
+    expect(col).toBe(text.length - "capText".length);
+    expect(await resolver.definition("pkg/store/store.go", 24, col)).toEqual({ file: "pkg/x.go", line: 3, col: 5 });
+    expect(go.calls).toEqual([["pkg/store/store.go", 24, col]]);
+  });
+
+  test("several locations, no location or no server for the language is no answer", async () => {
+    const two = fakeClient("go", [
+      { file: "a.go", line: 1, character: 0 },
+      { file: "b.go", line: 1, character: 0 },
+    ]);
+    expect(await resolverOf(new Map([["go", two.client]])).definition("a.go", 1, 0)).toBeNull();
+    expect(await resolverOf(new Map([["go", fakeClient("go").client]])).definition("a.go", 1, 0)).toBeNull();
+    expect(await resolverOf(new Map([["go", two.client]])).definition("a.ts", 1, 0)).toBeNull();
+  });
+});

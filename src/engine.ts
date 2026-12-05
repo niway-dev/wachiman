@@ -28,6 +28,7 @@
  * The command-line entry point is `src/cli.ts`.
  */
 import { defaultRunner } from "./pr-template/gh";
+import { dumpPrompt } from "./prompt-dump";
 import { rankerRunLine } from "./ranker/line";
 import { RANKER_MODEL } from "./ranker/prompt";
 import { readerForChange } from "./ranker/read";
@@ -62,7 +63,7 @@ import {
   type ReviewStateDraft,
 } from "./review-state";
 import { batchStartFloor, estimateReview, type ReviewEstimate } from "./estimate";
-import { UsageError, isAutomatic, operatorProblem, type EngineConfig, type LimitMode, type Trigger } from "./config";
+import { UsageError, isAutomatic, operatorProblem, type ContextLspSetting, type EngineConfig, type LimitMode, type Trigger } from "./config";
 import {
   SETTINGS_PATH,
   applyRepoSettings,
@@ -2198,6 +2199,8 @@ export interface CoreDeps {
    * (`WACHIMAN_RANKER_URL`) and where the cited files are read from. Read only when the ranker is on; swapped in tests.
    */
   ranker?: CoreRankerDeps;
+  /** `WACHIMAN_DUMP_PROMPTS`: a directory every prompt `runProvider` sends is also written to. Absent: nothing is written. */
+  dumpPrompts?: string;
 }
 
 /** `CoreDeps` plus GitHub and the settings: what `review`, `comment`, `threads` and `answer` need. */
@@ -3705,6 +3708,10 @@ export interface ReviewOptions {
   changedPaths?: string[];
   /** The optional finding ranker (ADR 0071, 0072): absent means off. Set from `config.ranker` by `reviewOptionsOf`. */
   ranker?: "jev";
+  /** The context graph (`WACHIMAN_CONTEXT_GRAPH`): built once for the whole change and placed before every part's blocks. Absent: off, and the prompt is what it was before the graph. */
+  contextGraph?: { bytes: number; lsp: ContextLspSetting };
+  /** `WACHIMAN_DUMP_PROMPTS`: where every prompt sent to a provider is also written. Absent: nowhere. */
+  dumpPrompts?: string;
 }
 
 /** Today's settings as the core's options. */
@@ -3724,6 +3731,8 @@ export function reviewOptionsOf(config: EngineConfig, totalBudgetUsd: number, pr
     profile,
     ...(config.verify ? { verify: { model: config.verifierModel, budgetUsd: config.verifyBudgetUsd } } : {}),
     ...(config.ranker === "jev" ? { ranker: "jev" as const } : {}),
+    ...(config.contextGraph ? { contextGraph: { bytes: config.contextGraphBytes, lsp: config.contextLsp } } : {}),
+    ...(config.dumpPrompts ? { dumpPrompts: config.dumpPrompts } : {}),
   };
 }
 
@@ -3786,6 +3795,7 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
   const core: CoreDeps = {
     ...deps,
     costs,
+    ...(options.dumpPrompts ? { dumpPrompts: options.dumpPrompts } : {}),
     warn: (line) => {
       notices.push(line);
       deps.warn(line);
@@ -6430,6 +6440,11 @@ export async function runProvider(
   extraDirs: string[] = [],
 ) {
   const started = Date.now();
+  const dumpDir = deps.dumpPrompts ?? (deps as { config?: Pick<EngineConfig, "dumpPrompts"> }).config?.dumpPrompts;
+  if (dumpDir) {
+    const problem = dumpPrompt(dumpDir, what.label, prompt);
+    if (problem) deps.warn(problem);
+  }
   const callId = recordBegin(deps, { ...what, model: limits.model });
   let result: Awaited<ReturnType<ProviderAdapter["run"]>>;
   try {
