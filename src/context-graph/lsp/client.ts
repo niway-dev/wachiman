@@ -10,10 +10,10 @@
  * units. Files in answers are relative to the root; a file outside it (the Go standard library, a package in
  * `node_modules`) comes out with a leading `../`, or absolute on another drive, for the caller to drop.
  */
-import { type ChildProcess, spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { basename, extname, isAbsolute, join, relative, resolve } from "node:path";
+import { type ChildProcess, spawn, spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import { basename, delimiter, extname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { JsonRpcClosed, JsonRpcConnection, JsonRpcTimeout } from "./jsonrpc";
 
@@ -91,19 +91,62 @@ export const MAX_CONSECUTIVE_TIMEOUTS = 3;
 /** How long a server gets to answer `shutdown`, and then to exit after `exit`, before it is killed. */
 const SHUTDOWN_GRACE_MS = 1000;
 
+/** Where `go` keeps downloaded modules: `GOMODCACHE`, else `$GOPATH/pkg/mod`, else `~/go/pkg/mod`. Read-only here. */
+function existingModuleCache(parent: NodeJS.ProcessEnv): string {
+  if (parent.GOMODCACHE) return parent.GOMODCACHE;
+  const gopath = parent.GOPATH?.split(delimiter)[0] || join(parent.HOME ?? homedir(), "go");
+  return join(gopath, "pkg", "mod");
+}
+
+/**
+ * The real file behind a version-manager shim (`mise`, `asdf`). A shim run with the scratch `HOME` cannot find its
+ * tools and exits, so the server would start and then fail every request. Other paths come back unchanged.
+ */
+function withoutShim(path: string, binary: string, parent: NodeJS.ProcessEnv): string {
+  try {
+    if (basename(realpathSync(path)) === binary) return path;
+    for (const manager of ["mise", "asdf"]) {
+      const out = spawnSync(manager, ["which", binary], { env: { PATH: parent.PATH ?? "", HOME: parent.HOME ?? "" }, encoding: "utf8", timeout: 5000 });
+      const real = out.status === 0 ? out.stdout.trim() : "";
+      if (real && isAbsolute(real) && existsSync(real)) return real;
+    }
+  } catch {}
+  return path;
+}
+
+/**
+ * The directory of the real `go` binary, so `gopls` does not reach `go` through a version-manager shim: a shim run with the
+ * scratch `HOME` cannot find its tools and tries to install them. Undefined when `go` is absent or does not answer.
+ */
+function goBinDir(parent: NodeJS.ProcessEnv): string | undefined {
+  try {
+    const out = spawnSync("go", ["env", "GOROOT"], { env: { PATH: parent.PATH ?? "", HOME: parent.HOME ?? "", GOTOOLCHAIN: "local" }, encoding: "utf8", timeout: 5000 });
+    const goroot = out.status === 0 ? out.stdout.trim() : "";
+    return goroot && existsSync(join(goroot, "bin", "go")) ? join(goroot, "bin") : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * The environment of a server: the reviewed checkout is the pull request's own content, and the server may run
  * code from it, so nothing of the job's environment reaches it except `PATH` and `LANG`. `HOME`, `TMPDIR` and,
  * for Go, the caches live in `scratch`, a fresh directory. Go gets no network and only the installed toolchain.
  */
-export function languageServerEnv(language: LspLanguage, parent: NodeJS.ProcessEnv, root: string, scratch: string): NodeJS.ProcessEnv {
-  const env: NodeJS.ProcessEnv = { PATH: parent.PATH ?? "", HOME: join(scratch, "home"), TMPDIR: join(scratch, "tmp") };
+export function languageServerEnv(
+  language: LspLanguage,
+  parent: NodeJS.ProcessEnv,
+  root: string,
+  scratch: string,
+  goBin?: string,
+): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { PATH: goBin && language === "go" ? `${goBin}${delimiter}${parent.PATH ?? ""}` : (parent.PATH ?? ""), HOME: join(scratch, "home"), TMPDIR: join(scratch, "tmp") };
   if (parent.LANG !== undefined) env.LANG = parent.LANG;
   if (language === "go") {
     Object.assign(env, {
       GOPATH: join(scratch, "go"),
       GOCACHE: join(scratch, "gocache"),
-      GOMODCACHE: join(scratch, "go", "pkg", "mod"),
+      GOMODCACHE: existingModuleCache(parent),
       GOTOOLCHAIN: "local",
       GOPROXY: "off",
       GOFLAGS: "-mod=readonly",
@@ -116,8 +159,9 @@ export function languageServerEnv(language: LspLanguage, parent: NodeJS.ProcessE
 export async function startLanguageServer(opts: StartOptions): Promise<StartResult> {
   const parent = opts.env ?? process.env;
   const { binary, args } = SERVERS[opts.language];
-  const found = Bun.which(binary, { PATH: parent.PATH ?? "" });
-  if (found === null) return { client: null, reason: `${binary} not found on PATH` };
+  const onPath = Bun.which(binary, { PATH: parent.PATH ?? "" });
+  if (onPath === null) return { client: null, reason: `${binary} not found on PATH` };
+  const found = withoutShim(onPath, binary, parent);
   const startTimeoutMs = opts.startTimeoutMs ?? 10_000;
   const requestTimeoutMs = opts.requestTimeoutMs ?? 2000;
   const root = resolve(opts.root);
@@ -128,7 +172,7 @@ export async function startLanguageServer(opts: StartOptions): Promise<StartResu
   try {
     scratch = mkdtempSync(join(tmpdir(), "wachiman-lsp-"));
     for (const dir of ["home", "tmp"]) mkdirSync(join(scratch, dir));
-    server = new ServerProcess(found, args, root, languageServerEnv(opts.language, parent, root, scratch), scratch);
+    server = new ServerProcess(found, args, root, languageServerEnv(opts.language, parent, root, scratch, opts.language === "go" ? goBinDir(parent) : undefined), scratch);
   } catch (error) {
     if (scratch) rmSync(scratch, { recursive: true, force: true });
     return { client: null, reason: `${binary} could not be started: ${describe(error)}` };
