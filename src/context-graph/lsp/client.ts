@@ -110,7 +110,9 @@ function withoutShim(path: string, binary: string, parent: NodeJS.ProcessEnv): s
       const real = out.status === 0 ? out.stdout.trim() : "";
       if (real && isAbsolute(real) && existsSync(real)) return real;
     }
-  } catch {}
+  } catch {
+    // no manager answered: keep the path found on PATH
+  }
   return path;
 }
 
