@@ -78,6 +78,16 @@ export function resolveModuleFiles(index: SyntaxIndex, fromFile: string, module:
   return parts.length === 1 && entry.length > 0 ? entry : out;
 }
 
+/**
+ * A module known not to be the repository's: a runtime prefix, or an unscoped bare specifier with no workspace candidate.
+ * A scoped one (`@acme/ui`) may be a workspace package whose directory has another name, so it is not known external.
+ */
+function isExternalModule(index: SyntaxIndex, fromFile: string, module: string): boolean {
+  if (module.startsWith("node:") || module.startsWith("bun:")) return true;
+  if (/^(?:[./#@~])/.test(module)) return false;
+  return resolveModuleFiles(index, fromFile, module).length === 0;
+}
+
 /** The Go package directories an import path points at (the path's tail matches the directory, either way). */
 function goDirsFor(index: SyntaxIndex, importPath: string): Set<string> {
   const dirs = new Set<string>();
@@ -133,8 +143,10 @@ export function resolveName(
     }
   }
 
-  // A name or qualifier an import binds to a module with no file in the repository (`node:fs`, a package from `node_modules`) is not the repository's.
-  if (!isGo && imports.some((i) => i.bindings.some((b) => b.local === (qualifier ? simpleQualifier : name)) && resolveModuleFiles(index, fromFile, i.module).length === 0)) return null;
+  // A name or qualifier an import binds to a module known to be external (`node:fs`, a package from `node_modules`) is not the repository's.
+  // An aliased (`@/x`) or unplaceable relative import is not known to be external, so it falls through to the global fallback.
+  const boundLocal = qualifier ? simpleQualifier : name;
+  if (!isGo && imports.some((i) => i.bindings.some((b) => b.local === boundLocal) && isExternalModule(index, fromFile, i.module))) return null;
 
   let lookup = name;
   let importedFiles: Set<string> | null = null;
@@ -168,7 +180,9 @@ export function resolveName(
   }
 
   // A member of a receiver whose type is unknown is ambiguous when the candidates belong to different types, however near one is.
-  if (qualifier && !typed && new Set(all.map((d) => d.container)).size > 1) return { ambiguous: all.slice(0, MAX_CANDIDATES) };
+  // An imported package or namespace qualifier is not a receiver: the import scope below decides it.
+  const importedQualifier = !!simpleQualifier && imports.some((i) => i.bindings.some((b) => b.local === simpleQualifier));
+  if (qualifier && !typed && !importedQualifier && new Set(all.map((d) => d.container)).size > 1) return { ambiguous: all.slice(0, MAX_CANDIDATES) };
 
   const sameFile = decide(all.filter((d) => d.file === fromFile));
   if (sameFile) return sameFile;

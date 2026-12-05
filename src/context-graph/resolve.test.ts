@@ -33,6 +33,15 @@ describe("resolveName in Go", () => {
     expect(resolveName(qualified, "Free", "store", "pkg/runner/b.go")).toMatchObject({ def: { file: "pkg/store/free.go" } });
   });
 
+  test("a package-qualified call resolves to the package function even when a method of that name exists elsewhere", async () => {
+    const index = await indexOf({
+      "pkg/store/store.go": "package store\n\nfunc Get(key string) string { return key }\n",
+      "pkg/cache/cache.go": "package cache\n\ntype Cache struct{}\n\nfunc (c *Cache) Get(key string) string { return key }\n",
+      "app/main.go": 'package app\n\nimport "example.com/app/pkg/store"\n\nfunc Run() {\n\tstore.Get("k")\n}\n',
+    });
+    expect(resolveName(index, "Get", "store", "app/main.go")).toMatchObject({ def: { file: "pkg/store/store.go" } });
+  });
+
   test("a call through an imported standard-library package never resolves to a same-named definition in the repository", async () => {
     const index = await indexOf({
       "app/main.go": 'package app\n\nimport "fmt"\n\nfunc Run() {\n\tfmt.Println("x")\n}\n',
@@ -114,6 +123,28 @@ describe("resolveName in TypeScript", () => {
     expect(resolveName(index, "readFileSync", null, "src/app.ts")).toBeNull();
     expect(resolveName(index, "readFileSync", "fs", "src/app.ts")).toBeNull();
     expect(resolveName(index, "debounce", null, "src/app.ts")).toBeNull();
+  });
+
+  test("an aliased or workspace-renamed import falls through to the unique global definition, an external one does not", async () => {
+    const index = await indexOf({
+      "src/app.ts": 'import { util } from "@/lib/util";\nimport { Button } from "@acme/ui";\nimport { readFileSync } from "node:fs";\nimport { debounce } from "lodash";\n\nexport function run() {\n  util();\n  Button();\n  readFileSync("x");\n  debounce(run);\n}\n',
+      "src/lib/util.ts": "export function util() {}\n",
+      "packages/design-system/src/button.ts": "export function Button() {}\n",
+      "src/fake.ts": "export function readFileSync() {}\nexport function debounce() {}\n",
+    });
+    expect(resolveName(index, "util", null, "src/app.ts")).toMatchObject({ def: { file: "src/lib/util.ts" } });
+    expect(resolveName(index, "Button", null, "src/app.ts")).toMatchObject({ def: { file: "packages/design-system/src/button.ts" } });
+    expect(resolveName(index, "readFileSync", null, "src/app.ts")).toBeNull();
+    expect(resolveName(index, "debounce", null, "src/app.ts")).toBeNull();
+  });
+
+  test("a default-imported module qualifier resolves in the imported file even when a method of that name exists elsewhere", async () => {
+    const index = await indexOf({
+      "src/store.ts": "export function get() {}\nexport default { get };\n",
+      "src/cache.ts": "export class Cache {\n  get() {}\n}\n",
+      "src/app.ts": 'import store from "./store";\n\nexport function run() {\n  store.get();\n}\n',
+    });
+    expect(resolveName(index, "get", "store", "src/app.ts")).toMatchObject({ def: { file: "src/store.ts" } });
   });
 
   test("an import that does resolve to a repository file still resolves, and a name that is not imported still falls back", async () => {
