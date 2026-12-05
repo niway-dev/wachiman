@@ -28,6 +28,7 @@
  * The command-line entry point is `src/cli.ts`.
  */
 import { defaultRunner } from "./pr-template/gh";
+import { runContextGraph } from "./context-graph/run";
 import { dumpPrompt } from "./prompt-dump";
 import { rankerRunLine } from "./ranker/line";
 import { RANKER_MODEL } from "./ranker/prompt";
@@ -3852,8 +3853,28 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
     ripgrep: () => deps.ripgrep ?? resolveRipgrep(process.env),
     log: core.log,
   });
+  // The context graph of the whole change, built once: every batch's prompt starts with the same block. It is a
+  // help, never a condition: any failure is one log line and the review is what it is without the switch.
+  let contextGraph: ReviewContext["contextGraph"];
+  if (options.contextGraph) {
+    const built = await runContextGraph({
+      repoDir: input.headDir,
+      head: change.head.sha,
+      ...(change.identifier ? { pr: change.identifier } : {}),
+      files: kept,
+      budgetBytes: options.contextGraph.bytes,
+      lsp: options.contextGraph.lsp,
+      ...(deps.git ? { git: deps.git } : {}),
+    }).catch((error) => ({ skipped: String(error) }));
+    if ("skipped" in built) core.log(`context graph: skipped: ${built.skipped}`);
+    else {
+      core.log(built.line);
+      if (built.block) contextGraph = { block: built.block, json: built.json };
+    }
+  }
   const context: ReviewContext = {
     evidenceRun,
+    ...(contextGraph ? { contextGraph } : {}),
     describe: change.describe,
     headSha: change.head.sha,
     headDir: input.headDir,
@@ -5862,6 +5883,8 @@ export interface ReviewContext {
   costTags?: Pick<CallCost, "repo" | "pr">;
   /** The evidence search of the whole review (ripgrep, one call for every batch); absent: each batch runs `git grep`. */
   evidenceRun?: EvidenceRun;
+  /** The context graph of the whole change: the rendered block every batch's prompt carries before its own blocks, and what `context-graph.json` holds. Absent: the prompt is what it was before the graph. */
+  contextGraph?: { block: string; json: string };
   /** The K9 units every batch runs beside its review call; absent or empty in patrol, which makes the one call it always made. */
   k9Units?: readonly K9Unit[];
 }
@@ -6227,7 +6250,16 @@ async function reviewBatch(
     deps.log(`Data-path questions for part ${part.index} of ${part.total}: ${questions.map((q) => q.id).join(", ") || "none"}`);
     // The sibling snapshots and their section, only when a file of this call triggered a contract.
     const siblings = batchDistributed(limits.distributed, files);
-    const prompt = buildBatchPrompt(ctx, files, threads.length > 0, part, dir, ctx.instructions, evidence, questions) + siblings.section;
+    if (ctx.contextGraph) {
+      try {
+        writeFileSync(join(dir, "context-graph.json"), ctx.contextGraph.json);
+      } catch {
+        // The run dir is unwritable: the block is in the prompt all the same.
+      }
+    }
+    const prompt =
+      buildBatchPrompt(ctx, files, threads.length > 0, part, dir, ctx.instructions, evidence, questions, ctx.contextGraph?.block) +
+      siblings.section;
 
     const label = `batch ${part.index}/${part.total}${part.retry ? " retry" : ""}`;
     // Why: docs/specs/2026-12-02-review-modes-design.md, "Time"; docs/costs.md, "Detective reviews".
