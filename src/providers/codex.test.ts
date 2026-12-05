@@ -338,6 +338,7 @@ cp "$CODEX_HOME/auth.json" "${log}/auth"
 echo '{}' > "$out"
 echo '{"token":"refreshed"}' > "$CODEX_HOME/auth.json"
 echo '{"type":"turn.completed","usage":{"input_tokens":10,"output_tokens":1}}'`);
+    const savedKey = process.env.OPENAI_API_KEY;
     process.env.OPENAI_API_KEY = "sk-proj-must-not-pass-0123456789abcdef";
     try {
       const provider = new CodexProvider({ model: "gpt-6.1-sol", requireApiKey: false, binary, signInHome: signIn });
@@ -356,7 +357,8 @@ echo '{"type":"turn.completed","usage":{"input_tokens":10,"output_tokens":1}}'`)
       expect(args).toContain("--ephemeral");
       expect(readFileSync(join(signIn, "auth.json"), "utf8").trim()).toBe('{"token":"refreshed"}');
     } finally {
-      delete process.env.OPENAI_API_KEY;
+      if (savedKey === undefined) delete process.env.OPENAI_API_KEY;
+      else process.env.OPENAI_API_KEY = savedKey;
     }
   });
 
@@ -385,13 +387,23 @@ echo '{"type":"turn.completed","usage":{"input_tokens":10,"output_tokens":1}}'`)
   test("a refreshed copy does not overwrite a sign-in another codex changed meanwhile", () => {
     const from = mkdtempSync(join(tmpdir(), "codex-signin-"));
     const to = mkdtempSync(join(tmpdir(), "codex-call-"));
-    writeFileSync(join(from, "auth.json"), "A");
+    writeFileSync(join(from, "auth.json"), '"A"');
     const lent = lendSignIn(from, to);
     expect(returnSignIn(from, to, lent)).toBe("unchanged");
-    writeFileSync(join(to, "auth.json"), "B");
-    writeFileSync(join(from, "auth.json"), "C");
+    writeFileSync(join(to, "auth.json"), '"B"');
+    writeFileSync(join(from, "auth.json"), '"C"');
     expect(returnSignIn(from, to, lent)).toBe("kept");
-    expect(readFileSync(join(from, "auth.json"), "utf8")).toBe("C");
+    expect(readFileSync(join(from, "auth.json"), "utf8")).toBe('"C"');
+  });
+
+  test("a copy left half-written by a killed call is never written back", () => {
+    const from = mkdtempSync(join(tmpdir(), "codex-signin-"));
+    const to = mkdtempSync(join(tmpdir(), "codex-call-"));
+    writeFileSync(join(from, "auth.json"), '{"token":"A"}');
+    const lent = lendSignIn(from, to);
+    writeFileSync(join(to, "auth.json"), '{"tok');
+    expect(returnSignIn(from, to, lent)).toBe("damaged");
+    expect(readFileSync(join(from, "auth.json"), "utf8")).toBe('{"token":"A"}');
   });
 
   test("the GitHub mode is unchanged: the key is passed and no local switch is added", () => {

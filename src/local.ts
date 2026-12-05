@@ -497,10 +497,7 @@ export function openLocalSession(p: {
 /** The switch that lets `local` run on the signed-in `codex` (ADR 0073). Experimental: it may change or go. */
 export const LOCAL_CODEX_SWITCH = "WACHIMAN_EXP_LOCAL_CODEX";
 
-/**
- * Whether this local run uses Codex: `WACHIMAN_PROVIDER=codex` with `WACHIMAN_EXP_LOCAL_CODEX=1`.
- * Any other provider, or Codex without the switch, is a usage error; Claude Code needs nothing.
- */
+/** True when this local run uses Codex; a refused provider throws (ADR 0073 decisions 1 and 6). */
 export function localCodexAllowed(provider: string, env: Record<string, string | undefined>, p: { profile?: string }): boolean {
   if (provider === "claude-code") return false;
   if (provider !== "codex" || env[LOCAL_CODEX_SWITCH] !== "1") {

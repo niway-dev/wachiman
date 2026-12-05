@@ -10,6 +10,8 @@
   boundary) and its trust model (which assumed a CI job holding an API key).
   Working-tree non-goal reopened and implemented by CLI slice 6 (`feat/cli-working-tree`):
   explicit tracked-only `staged|all` snapshots, input/result `/2`, no mutation of the real checkout.
+  Decisions 4 and 5 amended for runs that set `WACHIMAN_EXP_LOCAL_CODEX=1` by
+  [ADR 0073](0073-the-local-review-may-run-on-the-signed-in-codex-behind-an-experimental-switch.md).
   The GitHub sink's "unchanged in output" is amended by
   [ADR 0055](0055-the-review-comment-is-rendered-in-fixed-slots-from-a-view-model.md) (proposed).
 - **Date:** 2026-11-03

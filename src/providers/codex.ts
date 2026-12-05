@@ -145,11 +145,7 @@ export function leaksKey(texts: string[], key: string, secrets: readonly string[
   return texts.some((t) => (key !== "" && t.includes(key)) || KEY_SHAPE.test(t) || secrets.some((s) => t.includes(s)));
 }
 
-/**
- * Every string of 20 characters or more in a Codex sign-in file (the tokens, an API key), so the
- * leak check can match them. The sandbox lets the model read any file the user can, the sign-in
- * included, and a ChatGPT token is not key-shaped. An unreadable or malformed file gives none.
- */
+/** Every string of 20 characters or more in a Codex sign-in file, for the leak check (ADR 0073 decision 5). */
 export function signInSecrets(text: string): string[] {
   const found: string[] = [];
   const walk = (v: unknown) => {
@@ -186,7 +182,6 @@ export function buildChildEnv(
   }
   child.HOME = dirs.home;
   child.CODEX_HOME = dirs.codexHome;
-  // In local mode the signed-in `codex` pays; a key in the environment is never passed on.
   if (env.OPENAI_API_KEY && opts.auth !== "subscription") child.CODEX_API_KEY = env.OPENAI_API_KEY;
   return child;
 }
@@ -194,12 +189,7 @@ export function buildChildEnv(
 /** The one file copied from the developer's Codex home in local mode: the CLI's own sign-in. */
 export const SIGN_IN_FILE = "auth.json";
 
-/**
- * Local mode only (`auth: "subscription"`): the switches that keep Codex from sending anything
- * beyond the review itself, or keeping the prompt. Each key was checked against Codex 0.174.0 with
- * `--strict-config`, which refuses an unknown one. The fresh Codex home is removed after the call,
- * so its logs, history and state databases go with it.
- */
+/** Local mode only: telemetry and history off (ADR 0073 decision 4). */
 export const LOCAL_CONFIG = [
   "analytics.enabled=false",
   "feedback.enabled=false",
@@ -209,11 +199,7 @@ export const LOCAL_CONFIG = [
   "check_for_update_on_startup=false",
 ] as const;
 
-/**
- * Copies the sign-in into a call's fresh Codex home. Codex may refresh the token during the call
- * and rewrite its copy; `returnSignIn` then writes the new one back, so the developer's own
- * `codex` is not left holding a token the refresh replaced.
- */
+/** Copies the sign-in into a call's fresh Codex home and returns what was lent (ADR 0073 decision 2). */
 export function lendSignIn(fromHome: string, toHome: string): string {
   const source = join(fromHome, SIGN_IN_FILE);
   copyFileSync(source, join(toHome, SIGN_IN_FILE));
@@ -221,11 +207,10 @@ export function lendSignIn(fromHome: string, toHome: string): string {
 }
 
 /**
- * Writes a refreshed sign-in back, only when Codex changed the copy and the original is still the
- * one that was lent (another `codex` may have refreshed it meanwhile; that one wins). The write is
- * a rename, so a reader never sees half a file.
+ * Writes a sign-in Codex refreshed during the call back to the developer's Codex home (ADR 0073
+ * decision 2). A copy that is not JSON (a call killed mid-write) is never written back.
  */
-export function returnSignIn(fromHome: string, toHome: string, lent: string): "unchanged" | "returned" | "kept" {
+export function returnSignIn(fromHome: string, toHome: string, lent: string): "unchanged" | "returned" | "kept" | "damaged" {
   let copy: string;
   try {
     copy = readFileSync(join(toHome, SIGN_IN_FILE), "utf8");
@@ -233,6 +218,11 @@ export function returnSignIn(fromHome: string, toHome: string, lent: string): "u
     return "unchanged";
   }
   if (copy === lent) return "unchanged";
+  try {
+    JSON.parse(copy);
+  } catch {
+    return "damaged";
+  }
   const source = join(fromHome, SIGN_IN_FILE);
   let current: string;
   try {
@@ -273,7 +263,6 @@ export function buildCodexArgs(opts: {
   schemaFile?: string;
   lastMessageFile: string;
   reasoningEffort?: string;
-  /** Local mode: add `LOCAL_CONFIG`. */
   local?: boolean;
 }) {
   return [
@@ -452,8 +441,15 @@ export class CodexProvider implements ProviderAdapter {
         },
       );
       const durationMs = Date.now() - started;
-      if (signInHome !== undefined && lent !== undefined) returnSignIn(signInHome, codexHome, lent);
       const timedOut = run.signal === "SIGKILL";
+      // Best effort: a sign-in that cannot be written back must not lose a call already paid for.
+      if (signInHome !== undefined && lent !== undefined && !timedOut) {
+        try {
+          returnSignIn(signInHome, codexHome, lent);
+        } catch {
+          // The developer's `codex` keeps its old sign-in and refreshes it on its next run.
+        }
+      }
       if (!timedOut && (run.error || !run.stdout)) {
         throw new Error(`codex did not run (status ${run.status}): ${run.error ?? run.stderr}`);
       }

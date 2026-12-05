@@ -754,7 +754,6 @@ echo '{"type":"turn.completed","usage":{"input_tokens":1000,"cached_input_tokens
       expect(out.stderr).toContain("provider: codex (experimental");
       expect(out.stderr).toContain("is not used");
       const calls = (readCodex("calls") ?? "").split("\n").filter(Boolean);
-      // The review call and at least one K9 unit.
       expect(calls.length).toBeGreaterThan(1);
       for (const call of calls) {
         expect(call).toContain("analytics.enabled=false");
@@ -786,9 +785,21 @@ echo '{"type":"turn.completed","usage":{"input_tokens":1000,"cached_input_tokens
     }, 30_000);
 
     test("a codex that is not signed in stops the run before any call", () => {
-      const r = local("ok", [], { WACHIMAN_PROVIDER: "codex", WACHIMAN_EXP_LOCAL_CODEX: "1", CODEX_HOME: temp("wachiman-codex-empty-") });
-      expect(r.code).not.toBe(0);
-      expect(r.stderr).toContain("codex login");
+      const repo = branchRepo();
+      const s = stubs("ok", repo.dir);
+      const readCodex = codexStub(s.bin);
+      const out = runCli(["local", "--repo-dir", repo.dir], {
+        PATH: `${s.bin}:${process.env.PATH ?? ""}`,
+        HOME: temp("wachiman-home-"),
+        USER: "dev",
+        WACHIMAN_VERIFY: "0",
+        WACHIMAN_PROVIDER: "codex",
+        WACHIMAN_EXP_LOCAL_CODEX: "1",
+        CODEX_HOME: temp("wachiman-codex-empty-"),
+      });
+      expect(out.code).not.toBe(0);
+      expect(out.stderr).toContain("codex login");
+      expect(readCodex("calls")).toBeUndefined();
     }, 30_000);
   });
 
