@@ -101,6 +101,21 @@ describe("the context graph through the engine, against a fake provider", () => 
     for (const text of provider.graphFiles) expect(JSON.parse(text!)).toMatchObject({ head: "head1234567", pr: "#7", lsp: "off" });
   });
 
+  test("detective mode: the K9 prompts carry the same outline as a prefix, and none without the switch", async () => {
+    const close = "</context-graph>";
+    const on = await run({ WACHIMAN_CONTEXT_GRAPH: "1", WACHIMAN_MODE: "detective" });
+    const k9 = on.provider.requests.filter((r) => r.prompt.includes("## Your only task"));
+    expect(k9.length).toBeGreaterThanOrEqual(2);
+    const prefixes = k9.map((r) => r.prompt.slice(0, r.prompt.indexOf(close) + close.length));
+    for (const r of k9) expect(r.prompt).toContain("<context-graph");
+    expect(new Set(prefixes).size).toBe(1);
+    expect(prefixes[0]).toContain("Redact");
+    const off = await run({ WACHIMAN_MODE: "detective" });
+    const k9Off = off.provider.requests.filter((r) => r.prompt.includes("## Your only task"));
+    expect(k9Off.length).toBeGreaterThanOrEqual(2);
+    for (const r of k9Off) expect(r.prompt).not.toContain("<context-graph");
+  });
+
   test("off: no graph line and no block, whatever else is set", async () => {
     const { provider, logs } = await run({ WACHIMAN_CONTEXT_GRAPH_BYTES: "4096" });
     expect(logs.some((l) => l.startsWith("context graph:"))).toBe(false);

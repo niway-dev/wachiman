@@ -6290,6 +6290,7 @@ async function reviewBatch(
               evidence: evidence ? `${EVIDENCE_PARAGRAPH}\n${evidence}` : "",
               diff: k9Diff,
               unit,
+              ...(ctx.contextGraph ? { graph: `${CONTEXT_GRAPH_PARAGRAPH}\n\n${ctx.contextGraph.block.trimEnd()}` } : {}),
             }),
             dir,
             budgetUsd,

@@ -61,3 +61,6 @@ See the unit 3 progress above.
 - Next: step 2 (index file filter), step 3 (K9 prefix), step 4 (graph-aware batching).
 - Step 2 done: `src/context-graph/indexable.ts` (`indexableFiles`) keeps dependency, build, vendored and generated
   files and `*.d.ts` out of the index, except files the change touches; `runContextGraph` applies it.
+- Step 3 done: `buildK9Prompt` takes `graph` (paragraph and block, joined). With it the framing, every-file list, rules,
+  paragraph and block come first, so every K9 call of the change shares one prefix (across units and batches); without
+  it the prompt is byte for byte the old one (`test/fixtures/k9-prompt-graph-off.txt`).

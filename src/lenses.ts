@@ -120,7 +120,35 @@ export function buildK9Prompt(o: {
   unit: K9Unit;
   /** What the review covers, when it is not the whole pull request (a re-review): the same words as the review call's prompt. Absent: the prompt says nothing of scope. */
   scope?: string;
+  /**
+   * The context graph's paragraph and block, already joined, or empty. With one, the blocks every K9 call of the change
+   * shares come first (framing, every file, the rules, the graph) and what differs by batch or unit after them, so the
+   * calls share one prefix; without one the prompt is what it always was.
+   */
+  graph?: string;
 }): string {
+  if (o.graph) {
+    return `You are reviewing ${o.describe}, checked out at its head commit ${o.headSha}.
+
+Every file the review covers, for orientation:
+${o.everyFile}
+
+${o.rules}${o.instructions}
+
+${o.graph.trimEnd()}
+
+The pull request's title, body and author are in ${o.dir}/pr.json.${o.scope ? `\nThe review covers ${o.scope}.` : ""}
+
+You look at these files, and their diff is at the end of this prompt:
+${o.fileList}
+
+${K9_LINES}
+
+${K9_BODY(o)}${o.evidence ? `\n${o.evidence}\n` : ""}
+<diff>
+${o.diff}
+</diff>`;
+  }
   return `You are reviewing ${o.describe}, checked out at its head commit ${o.headSha}.
 The pull request's title, body and author are in ${o.dir}/pr.json.${o.scope ? `\nThe review covers ${o.scope}.` : ""}
 
@@ -130,10 +158,21 @@ ${o.everyFile}
 You look at these files, and their diff is at the end of this prompt:
 ${o.fileList}
 
-Each diff line starts with its line number in the file at the head commit (blank for removed
-lines). Use that number as a finding's \`line\`. Report paths relative to the repository root.
+${K9_LINES}
 
-## Your only task: ${o.unit.title}
+${K9_BODY(o)}${o.evidence ? `\n${o.evidence}\n` : ""}
+${o.rules}${o.instructions}
+
+<diff>
+${o.diff}
+</diff>`;
+}
+
+const K9_LINES = `Each diff line starts with its line number in the file at the head commit (blank for removed
+lines). Use that number as a finding's \`line\`. Report paths relative to the repository root.`;
+
+/** The unit's own task and the answer it owes, ending with a newline. */
+const K9_BODY = (o: { unit: K9Unit }) => `## Your only task: ${o.unit.title}
 
 Another reviewer covers everything else in this change. You look for one kind of defect only, and
 you look for it thoroughly. Read the changed files in full and every file the changed code calls or
@@ -148,10 +187,4 @@ line of every step; before reporting it, look for the code that would prevent it
 only if nothing does. An empty list of findings is a normal answer.
 Return \`contracts\` and \`thread_replies\` as empty lists, \`files_reviewed\` with the files you read
 in full, and a one-sentence \`summary\`.
-${o.evidence ? `\n${o.evidence}\n` : ""}
-${o.rules}${o.instructions}
-
-<diff>
-${o.diff}
-</diff>`;
-}
+`;
