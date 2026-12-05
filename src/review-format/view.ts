@@ -12,7 +12,7 @@ import type { BatchReport, Confidence, Finding, ReviewFile, ReviewOutput, Severi
 import type { Fidelity } from "../fidelity/types";
 import type { Origin, ResultFinding, ResultVerificationV2, Tier, VerifierStop } from "../formats";
 import { MEMORY_OVER_BUDGET } from "../memory/load";
-import { MEMORY_ENTRY_NOTICE, MEMORY_EXCEPTIONS_NOT_APPLIED, MUTED_HEADING } from "../memory/mute";
+import { MEMORY_CONVENTIONS_NOTICE, MEMORY_ENTRY_NOTICE, MEMORY_EXCEPTIONS_NOT_APPLIED, MUTED_HEADING } from "../memory/mute";
 import { orderByRanker } from "../ranker/order";
 import { priorityOf, type Arm, type Priority } from "../priority";
 import type { JudgementKind, JudgementItem, RiskFact, RiskKind, RiskLevel, RiskMap } from "../risk";
@@ -277,7 +277,7 @@ const notReached = (reason: string) => reason.startsWith("not reached");
 
 /** The paragraphs the memory step appends to the summary: the engine's own notices, which start with one of these. */
 const MEMORY_NOTICE_START = new RegExp(
-  `^(?:${[MEMORY_OVER_BUDGET, MEMORY_ENTRY_NOTICE, MEMORY_EXCEPTIONS_NOT_APPLIED, MUTED_HEADING].map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})`,
+  `^(?:${[MEMORY_OVER_BUDGET, MEMORY_CONVENTIONS_NOTICE, MEMORY_ENTRY_NOTICE, MEMORY_EXCEPTIONS_NOT_APPLIED, MUTED_HEADING].map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})`,
 );
 
 /** The summary split at the first memory notice: the model's prose, then what the engine appended (ADR 0057 keeps that visible). */

@@ -654,15 +654,21 @@ describe("where a new committed entry is written (AC4)", () => {
     expect(place(current, "src/a.ts").file).toBe("first.md");
   });
 
-  test("a covering row that names archive.md, index.md, a missing file or a non-plain name is skipped", () => {
-    for (const file of ["archive.md", "index.md", "missing.md", "sub/x.md", "../x.md", ".hidden.md"]) {
-      const current = { "index.md": table(["src/**", file]), "archive.md": area, ".hidden.md": area };
-      const applied = place(current, "src/a.ts");
-      expect(applied.file).toBe("index.md");
-    }
-    const skipsToNext = { "index.md": table(["src/memory/**", "archive.md"], ["src/**", "src.md"]), "archive.md": area, "src.md": area };
-    expect(place(skipsToNext, "src/memory/**").file).toBe("src.md");
-  });
+  test.each(["archive.md", "index.md", "missing.md", "sub/x.md", "../x.md", ".hidden.md", "notes.txt"])(
+    "a covering row that names %s is skipped, and the next usable row wins",
+    (file) => {
+      const current = {
+        "index.md": table(["src/memory/**", file], ["src/**", "src.md"]),
+        "archive.md": area,
+        ".hidden.md": area,
+        "sub/x.md": area,
+        "../x.md": area,
+        "notes.txt": area,
+        "src.md": area,
+      };
+      expect(place(current, "src/memory/**").file).toBe("src.md");
+    },
+  );
 
   test("with no usable row the entry goes to index.md, and without the third argument it always does", () => {
     expect(place({ "index.md": table(["docs/**", "docs.md"]), "docs.md": area }, "src/**").file).toBe("index.md");

@@ -150,7 +150,7 @@ describe("conventions reach the prompt only in scope of the reviewed files (AC1,
     expect(prompt).toContain("Rule for src/**");
     expect(prompt).not.toContain("Rule for docs/**");
     expect(result.memory?.conventions).toEqual({ loaded: 2, inScope: 1 });
-    expect(result.summary).toContain("Memory: 1 of 2 conventions in scope for the reviewed files.");
+    expect(result.summary).toContain("ℹ️ **Memory**: 1 of 2 conventions in scope for the reviewed files.");
     expect(validate(resultSchema, JSON.parse(JSON.stringify(result)))).toEqual([]);
   });
 

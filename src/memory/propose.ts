@@ -140,10 +140,8 @@ export interface Applied {
   file: string;
 }
 
-/** Whether a row's glob covers a scope glob literally: the globs are equal, or the row ends in `/**` and its folder starts the scope glob. */
 const covers = (rowGlob: string, glob: string) => rowGlob === glob || (rowGlob.endsWith("/**") && glob.startsWith(rowGlob.slice(0, -2)));
 
-/** The area file `index.md` maps the whole scope to, by the most specific row, the first on a tie; undefined when none is usable (ADR 0075 decision 3). */
 function areaFileFor(current: Record<string, string>, scope: string): string | undefined {
   const index = current[INDEX_FILE];
   if (index === undefined) return undefined;
@@ -161,8 +159,7 @@ function areaFileFor(current: Record<string, string>, scope: string): string | u
 /**
  * The memory files after `candidate` is applied. An entry with the candidate's id already in any
  * file only gains the evidence lines it lacks; otherwise the exact text of `renderEntry` is appended
- * to `index.md`, which is created when absent. With `placement` "area" the entry goes instead to the
- * area file that `index.md` maps its whole scope to, when there is one.
+ * to `index.md`, which is created when absent (placement of a new entry: docs/adr/0075-memory-seed-is-a-memory-source-and-conventions-reach-the-prompt-only-in-scope.md).
  */
 export function applyCandidate(current: Record<string, string>, candidate: Candidate, placement: "index" | "area" = "index"): Applied {
   for (const [name, text] of Object.entries(current)) {

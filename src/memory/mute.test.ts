@@ -135,7 +135,7 @@ describe("conventionCounts", () => {
   });
 
   test("the notice appears only when some loaded convention is out of scope (AC2)", () => {
-    expect(conventionsNotice({ loaded: 3, inScope: 1 })).toBe("Memory: 1 of 3 conventions in scope for the reviewed files.");
+    expect(conventionsNotice({ loaded: 3, inScope: 1 })).toBe("ℹ️ **Memory**: 1 of 3 conventions in scope for the reviewed files.");
     expect(conventionsNotice({ loaded: 3, inScope: 3 })).toBeUndefined();
     expect(conventionsNotice({ loaded: 0, inScope: 0 })).toBeUndefined();
     expect(conventionsNotice(undefined)).toBeUndefined();

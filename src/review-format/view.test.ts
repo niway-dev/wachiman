@@ -4,7 +4,8 @@ import type { ResultVerificationV2 } from "../formats";
 import type { RiskMap } from "../risk";
 import { contract, SHA, SINCE } from "./fixtures/views";
 import { computeStatus } from "./status";
-import { buildView, countFindingRows, type ViewInput } from "./view";
+import { conventionsNotice } from "../memory/mute";
+import { buildView, countFindingRows, splitMemoryNotices, type ViewInput } from "./view";
 
 const finding = (over: Partial<Finding> & Record<string, unknown> = {}) => ({
   path: "src/a.ts",
@@ -50,6 +51,14 @@ const riskMap = (over: Partial<RiskMap> = {}): RiskMap => ({
   unreadFiles: 0,
   droppedFacts: 0,
   ...over,
+});
+
+describe("splitMemoryNotices", () => {
+  test("a summary holding only the conventions-in-scope notice puts it in notices, after the model's prose", () => {
+    const notice = conventionsNotice({ loaded: 3, inScope: 1 })!;
+    expect(splitMemoryNotices(`Looks fine.\n\n${notice}`)).toEqual({ prose: "Looks fine.", notices: notice });
+    expect(splitMemoryNotices(notice)).toEqual({ prose: "", notices: notice });
+  });
 });
 
 describe("buildView: where each finding goes", () => {

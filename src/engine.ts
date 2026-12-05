@@ -4421,6 +4421,7 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
   // The trial arm: a pull request only, by its number; a change without one has none.
   const arm =
     options.priorityTrial && change.kind === "pull-request" && number ? armFor(change.repository.name, Number(number)) : undefined;
+  const conventions = conventionCounts(options.memory, expected);
   return {
     format: REVIEW_RESULT_V2,
     change,
@@ -4459,11 +4460,11 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
     summary: withMemoryNotices(
       settled?.summary ?? merged.summary,
       options.memory,
-      conventionCounts(options.memory, expected),
+      conventions,
       settled ? settled.texts[0] : memoryStep.text,
     ),
     riskMap,
-    ...(options.memory ? { memory: { ...memoryRecord(options.memory), conventions: conventionCounts(options.memory, expected) } } : {}),
+    ...(options.memory ? { memory: { ...memoryRecord(options.memory), conventions } } : {}),
     ...(memoryStep.muted.length > 0 ? { muted: settled?.muted ?? memoryStep.muted } : {}),
     batches: reports,
     threadReplies,
@@ -4759,7 +4760,6 @@ async function matchExceptions<F extends Finding>(
   }
 }
 
-/** The summary, then the memory's notices after it: the over-budget notice, the conventions out of scope, and what exceptions did. Absent notices add nothing. */
 function withMemoryNotices(summary: string, memory: MemoryLoad | undefined, counts: ConventionCounts, muting?: string) {
   const notices = [memory ? memoryNotice(memoryRecord(memory)) : undefined, memory ? conventionsNotice(counts) : undefined, muting].filter(
     (n): n is string => n !== undefined,

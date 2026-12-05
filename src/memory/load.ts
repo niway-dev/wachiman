@@ -58,7 +58,6 @@ export interface MemoryRecord {
   budget: { maxIndexLines: number; maxLoadedLines: number; loadedLines: number };
   /** The ids of the loaded entries that came from the developer's personal memory (laptop reviews only). Absent when none did. */
   personalEntries?: string[];
-  /** Conventions loaded, and those whose scope a reviewed file reaches: only those reach the prompt (ADR 0075). Set by the review. */
   conventions?: ConventionCounts;
 }
 
@@ -137,7 +136,6 @@ const firstLines = (text: string, n: number) => text.split("\n").slice(0, n).joi
 /** A plain file name inside the folder: no directory part, so an index row cannot reach outside it. */
 const isPlainName = (name: string) => /^[^/\\]+\.md$/.test(name) && !name.startsWith(".");
 
-/** The rows of an index table that name an area file the loader can load: a plain `*.md` name that is present, never `index.md` or `archive.md`. */
 export function loadableRows(indexText: string, names: string[]): IndexRow[] {
   return parseIndexMap(indexText).filter(
     (row) => isPlainName(row.file) && row.file !== INDEX_FILE && row.file !== ARCHIVE_FILE && names.includes(row.file),
