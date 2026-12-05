@@ -97,7 +97,7 @@ behaviour described in their public code or documentation.
 | Larger evidence caps (more of what is truncated) | Our logs | **to test, low priority** | The cut part held the decisive site in 1 of 21 catalogue cases; 11 were inside the diff and 9 were never searched | Gap 1 |
 | Users of changed or removed names, as optional context (another reviewer greps identifiers from added and removed lines) | Other reviewers | **no gain** | 0 of 21 decisive sites named offline; paid A/B 5 of 26 against 7 of 26 | Gap 1 |
 | The other direction: the definition and body of what the changed code uses | Catalogue check | **to test** | 6 of the 9 never-searched cases were an unchanged function, store or service the change uses | Gap 1 |
-| One model call per enumerated site, with a rule to check at that site | Papers, a static-analysis vendor | **to test** | Vendor figure on security bugs: recall 12.6% to 43.5% when deterministic enumeration feeds one call per site. Differs from the rejected lookups: the site is the unit of work and a verdict is required | Gap 1: sibling path (14), other reader (13), other writer (7) |
+| One model call per enumerated site, with a rule to check at that site | Papers, a static-analysis vendor | **works when the rule is given; rule writing untested** | Offline (2026-12-04, section "Per-site sweep"): with a rule written by hand from each fix, 11 of 13 sibling-path misses got "violated" at the decisive site with the right reason; 101 sites, 18 other "violated" (2 confirmed by the same fix, 16 not), about $1 and one minute. The rule carries the answer, so this is an upper bound; next is a model writing the rule from the diff | Gap 1: sibling path (14), other reader (13), other writer (7) |
 | Reference map with enforced opening (vendored tree-sitter) | This note, proposal 1 | **blocked** | Text search found 0 of 2 consumers behind an alias; needs the owner's yes by name (zero-dependencies ADR) | Gap 1 |
 | Mandatory caller lookup before judging a changed function | Other reviewers | **to test, low priority** | Callers are 5 of 108 misses | Gap 1: caller |
 | The repository's own linters, hits passed as leads | Other reviewers; local-checks ADR (proposed) | **no gain** | Offline on the kaipu-record misses (2026-12-04): the repository's oxlint config, then type-aware promise and hooks rules, then an Electron scanner: 0 of 13 targets; 0 to 40 hits per PR, none related. These bugs are about order, state and missing steps, and the repository already writes `void` before the dropped promises | Outside rule (11), some contracts |
@@ -657,6 +657,54 @@ shipping. Method, per-defect table and a two-judge read of the prompt's redundan
   in patrol's prompt was measured and rejected (see the table above). An idea that adds calls
   without enough gain is dropped and recorded here as rejected.
 
+### Per-site sweep on sibling-path misses (2026-12-04, offline)
+
+**Question.** If a rule implied by the defect is checked at every place it applies, one model call
+per place with a verdict required, does the call flag the place the normal review missed?
+
+**Set.** The per-row gap labels behind "sibling path (14)" were never saved, so the set was rebuilt
+from the [miss catalogue](https://github.com/niway-dev/wachiman-benchmarks/pull/55) with one
+criterion: the fix makes one path do what a sibling path already does. 14 rows met it; 9148-r1-i04
+was dropped because it belongs to the held-out set. 13 remain, all from public repositories:
+kaipu-record (465-E3, 467-E1, catalogue 80, 86, 122), t3code escaped (19355, 27951, 29909, 16926),
+t3code replay (30579-T1, 24079-T2) and agent-orchestrator (ao-9055-C2, ao-8714-C4). The source
+calls 29909 and 16926 closer to a feature gap. The control is the existing record in that catalogue:
+every row is a defect the normal review missed or caught unreliably. No review was rerun.
+
+**Method.** For each miss a worker (Sonnet) read the fix, wrote the rule in one sentence without
+naming the buggy place (for example "every drag handler that starts a native file drag of an
+exported copy must also call `markCopySeen`"), and wrote one text search over the pre-fix tree that
+lists the buggy place and its siblings. Each hit became a site: its enclosing function. One
+`claude -p` call per site on Sonnet 5.5, with no tools and a minimal system prompt, got the rule,
+the file path and the numbered function, and had to answer `holds`, `violated` or `cannot_tell`
+with a line. 101 sites, 3 to 13 per miss; no sampling.
+
+**Result.**
+
+| | Count |
+| --- | --- |
+| Misses whose decisive site got "violated" with the right reason | **11 of 13** |
+| Missed | 80 (the abandon path delegates to helpers the call could not see: `cannot_tell`); ao-9055-C2 (the enabled `disabled` prop sits outside the handler: `cannot_tell`) |
+| "violated" on the 88 other sites | 18: 2 confirmed real (19355: the same fix also changed `writeReleasedSessionEvents` and the release-records path), 16 not confirmed by any fix |
+| "cannot_tell" on all sites | 31 |
+| Cost and time | $1.05 at API prices for 101 calls (about one cent each), 68 s wall at six in parallel |
+
+The 16 unconfirmed flags cluster where the rule was wider than the fix: five ProjectionStore
+queries flagged for not checking a parent thread (the fix changed one predicate), three
+explicit-intent paths that are failing by design (16926), a GIF drag flagged for `markCopySeen`.
+That is about 1.5 unconfirmed flags per catch.
+
+**What it does not show.** The rule was written by someone who had read the fix, so it carries the
+answer. 11 of 13 is the ceiling of the sweep given a right rule, not a recall figure. The second
+half, a model writing the rule from the pull request's diff alone, decides whether this works, and
+it is untested. Two misses needed code outside the enclosing function; a site unit of "the
+function" loses those. No run checked that the call stays quiet on the fixed tree.
+
+**Next.** Offline, on the same 13: a model reads only the diff and the siblings the search finds,
+writes the rule, and the same sweep runs. Score as above, and also run the fixed tree to count
+flags that should have gone away. Scripts and case files are on the local branch
+`exp/per-site-sweep`, not pushed.
+
 ### Next experiment: patrol split into two calls (proposed by the owner 2026-12-02, not run)
 
 Patrol's single call answers every question at once and spends most of its output on minor
@@ -951,3 +999,4 @@ four diff-shape questions. Against this diagnosis:
 - 2026-12-04: offline linter check on the four kaipu-record PRs: repository linters and added type-aware rules found 0 of 13 misses; one hand-written ast-grep rule found the Drag `markCopySeen` miss. Rows updated.
 - 2026-12-04: agent-orchestrator cases as rules: 4 of 34 with a working ast-grep rule, 5 more with a mined sibling rule, 25 not expressible; linters 0.
 - 2026-12-04: per-site sweep started (local branch `exp/per-site-sweep`): 13 sibling-path misses rebuilt from the miss catalogue (the per-row gap labels behind "14" were never saved; one held-out row excluded), a hand-written rule and a text search per miss, 101 sites, one Sonnet 5.5 call per site with only the rule and the enclosing function.
+- 2026-12-04: per-site sweep finished: 11 of 13 sibling-path misses flagged at the decisive site when the rule is written by hand from the fix; 18 other flags on 88 sites (2 real, 16 unconfirmed); $1.05 and about a minute for 101 calls. An upper bound, since the rule carries the answer; the next test is a model writing the rule from the diff. Section "Per-site sweep" added.
