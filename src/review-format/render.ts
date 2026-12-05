@@ -726,7 +726,7 @@ function stepsOf(view: ReviewView): Step[] {
  *    shown. A cut row takes its details with it.
  *
  * The "Muted by memory" list is cut only when it alone would not fit. The status, glance, answer
- * line, receipt, cost line and markers are never touched.
+ * line, ranker line, receipt, cost line and markers are never touched.
  */
 function fit(view: ReviewView, limit: number): string {
   const render = (v: ReviewView, f: Fit) => join(renderSlots(v, f));
