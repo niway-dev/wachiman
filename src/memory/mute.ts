@@ -57,7 +57,7 @@ export const conventionsNotice = (counts: ConventionCounts | undefined): string 
     ? `${MEMORY_CONVENTIONS_NOTICE}${counts.inScope} of ${counts.loaded} conventions in scope for the reviewed files.`
     : undefined;
 
-/** Only the conventions in scope of the reviewed paths are rendered: docs/adr/0075-memory-seed-is-a-memory-source-and-conventions-reach-the-prompt-only-in-scope.md */
+/** See docs/adr/0075-memory-seed-is-a-memory-source-and-conventions-reach-the-prompt-only-in-scope.md */
 export function renderConventions(memory: MemoryLoad | undefined, reviewedPaths: string[]): string {
   const conventions = inScope(conventionsOf(memory), reviewedPaths);
   if (!memory || conventions.length === 0) return "";
