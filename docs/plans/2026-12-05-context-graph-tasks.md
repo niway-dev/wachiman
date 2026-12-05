@@ -30,6 +30,18 @@ deletes it. It sits here, not in a root `TASKS.md`, because the root is not an a
   client (`src/context-graph/lsp/`, another unit) plugging into `Resolver`.
 - Next step: wire `buildIndex`, `buildContextGraph` and `renderContextGraph` behind `WACHIMAN_CONTEXT_GRAPH`.
 
+## Unit 3 progress (engine wiring)
+
+- Done: `WACHIMAN_CONTEXT_GRAPH`, `WACHIMAN_CONTEXT_GRAPH_BYTES`, `WACHIMAN_DUMP_PROMPTS` in `src/config.ts` and
+  `docs/configuration.md`; `src/prompt-dump.ts` called from `runProvider`; `src/context-graph/run.ts`
+  (`runContextGraph`: tracked files, index, one language server per language, graph, render, the log line);
+  `buildBatchPrompt` places the PR-wide blocks first when it is given a graph block; `reviewChange` builds the graph
+  once and each batch writes `context-graph.json` into its run dir; tests, including
+  `src/context-graph.fake.test.ts` (end to end with the fake provider).
+- Left: K9 units use `buildK9Prompt`, which has no graph block yet; `planBatches` grouping by graph proximity;
+  the prompt dump covers `reviewChange` and any caller whose deps carry `config`, not the `ask` paths.
+- Next step: decide whether K9 prompts get the block, then the measurement in the spec's Gate.
+
 ## Left
 
 - Unit 2: `src/context-graph/` (changed symbols, resolution, rendering) and the `src/engine.ts` switch.
@@ -39,4 +51,4 @@ deletes it. It sits here, not in a root `TASKS.md`, because the root is not an a
 
 ## Next step
 
-Wire `buildIndex` into the context graph in unit 2, behind `WACHIMAN_CONTEXT_GRAPH`.
+See the unit 3 progress above.

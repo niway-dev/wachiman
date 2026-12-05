@@ -1468,7 +1468,7 @@ describe("buildBatchPrompt", () => {
   describe("data-path questions", () => {
     const withPatch = (name: string, patch: string) => [file(name, 1, 0, patch)];
     const destructive = withPatch("src/main/heal.ts", "@@ -0,0 +1 @@\n+  unlinkSync(source);");
-    const ask = (f: ReviewFile[], questions?: Parameters<typeof buildBatchPrompt>[8]) =>
+    const ask = (f: ReviewFile[], questions?: Parameters<typeof buildBatchPrompt>[7]) =>
       buildBatchPrompt(ctx, f, false, { index: 1, total: 1 }, "/tmp/d", ctx.instructions, "", questions);
 
     test("without a pattern in the added lines the prompt is the one from before the questions existed", () => {

@@ -34,7 +34,7 @@ const FULL: ReviewContext = {
   changedSince: 1,
   paths: ["src"],
   instructions: "\n\n## Repository instructions\n\nKeep it small.\n",
-  pathRules: [{ match: "src/**", severity: "fix", reason: "reviewed by the owner" }] as ReviewContext["pathRules"],
+  pathRules: [{ match: "src/**", severity: "fix", reason: "reviewed by the owner" }] as unknown as ReviewContext["pathRules"],
   siblingConventions: true,
   commentsPointToDocs: true,
   rewrittenAssertions: true,
