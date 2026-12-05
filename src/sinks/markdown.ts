@@ -9,6 +9,7 @@ import {
   coverageText,
   dollars,
   estimateLine,
+  rankerLines,
   instructionNote,
   policyNote,
   location,
@@ -18,6 +19,7 @@ import {
   profileText,
   providerLine,
   type SettingsFrom,
+  MINOR_HEADING,
   SECTION_TITLES,
   sections,
   verificationNotes,
@@ -74,6 +76,13 @@ export function renderMarkdown(
     parts.push("## Findings");
     grouped.main.forEach(finding);
   }
+  if (grouped.minor.length > 0) {
+    parts.push(
+      `## ${MINOR_HEADING} (${grouped.minor.length})`,
+      "Consider findings the ranker judged likely minor; they have no inline thread.",
+    );
+    grouped.minor.forEach(finding);
+  }
   for (const section of ["inconclusive", "pre-existing"] as const) {
     if (grouped[section].length === 0) continue;
     parts.push(`## ${SECTION_TITLES[section].heading}`, SECTION_TITLES[section].note);
@@ -102,7 +111,7 @@ export function renderMarkdown(
   if (result.execution.notices.length > 0) {
     parts.push("## Notices", result.execution.notices.map((n) => `- ${neutralise(n)}`).join("\n"));
   }
-  parts.push(estimateLine(result), stopLine(result), providerLine(result, opts.settingsFrom));
+  parts.push(estimateLine(result), ...rankerLines(result), stopLine(result), providerLine(result, opts.settingsFrom));
   parts.push("## Prompt for your agent", fenced(agentPrompt(result), "text"));
   return `${parts.join("\n\n")}\n`;
 }

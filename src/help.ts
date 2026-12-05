@@ -200,6 +200,10 @@ const localPage: Page = {
       "--mode patrol|detective",
       "Review depth for this run. Patrol is one review call per batch; detective adds three K9 units per batch for about 4x the cost. Wins over WACHIMAN_MODE and `mode` in .wachiman.yml. Default: patrol",
     ],
+    [
+      "--ranker jev|off",
+      "Order Consider findings and collapse the likely minor ones with Jev, which sends each Consider finding that is not a security or pre-existing one, and 61 lines of its file, to TypeSafe with TYPESAFE_API_KEY. Wins over WACHIMAN_RANKER; `ranker` in .wachiman.yml is ignored locally. Default: off",
+    ],
     ["--history", "Save the run under ~/.wachiman/history and label each finding new or open. Default: off (or WACHIMAN_HISTORY=1)"],
     [
       "--prompt <file>",

@@ -92,11 +92,14 @@ export const PRIORITY_WORD: Record<Priority, string> = { must: "Must", should: "
 
 /** What each word asks of the reader, shown beside it in the inline table. */
 export const PRIORITY_GLOSS: Record<Priority, string> = {
-  must: "blocks the merge",
+  must: "a change is requested before merge",
   should: "a change is expected; answer if you disagree",
   could: "worth a look; change on the merits",
   fyi: "context, no code decision",
 };
+
+/** The Track record row. Layer 1 counts no outcomes, so every finding says so (spec decision 19). */
+export const TRACK_RECORD = "no record yet · seed";
 
 /** Which word a pull request's comments show during the trial (ADR 0059 decision 10). */
 export type Arm = "word" | "priority";

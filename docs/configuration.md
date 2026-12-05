@@ -67,7 +67,7 @@ engine through the environment variable in the third column; those variables are
 | `budget_usd` | number | `WACHIMAN_BUDGET_USD` | `3` | Total for one review invocation, across all its batches and retries. Not a monthly or per-pull-request limit: that is `auto_budget_usd`. A review whose estimate is above the room is skipped until the operator approves a budget for that head ([the room gate](costs.md#the-room-gate)); one that started and stopped short records the files it did not reach, and the next push reviews them. See [Budgets](#budgets) and [Incremental reviews](cli.md#incremental-reviews). |
 | `auto_budget_usd` | number | `WACHIMAN_AUTO_BUDGET_USD` | `6` | The most **all automatic runs on one pull request** may spend together: the first review, push reviews and thread-reply runs ([ADR 0012](adr/0012-automatic-thread-replies-and-a-per-pr-ceiling.md)). **New in v1.5.0.** The engine sums it from the cost line of its own signed review footers marked automatic, so it needs no server. A run starts with at most what is left; at the ceiling it posts one notice and stops. The operator's `/wachiman review` is not limited by it. A number greater than 0. See [Budgets](#budgets). |
 | `size_gate_usd` | number | `WACHIMAN_SIZE_GATE_USD` | none | **Deprecated, no effect** ([ADR 0062](adr/0062-a-review-the-run-cannot-pay-for-in-full-is-skipped-and-the-operator-approves-a-budget-for-one-head.md)). Setting it is still valid (a finite number greater than 0), logs one deprecation line and changes nothing; unset logs nothing. The gate is the room the run may spend, not a figure: see [the room gate](costs.md#the-room-gate). Removed in the next major version. |
-| `approve_max_usd` | number | `WACHIMAN_APPROVE_MAX_USD` | `20` | **New in the next release** ([ADR 0062](adr/0062-a-review-the-run-cannot-pay-for-in-full-is-skipped-and-the-operator-approves-a-budget-for-one-head.md)). The most the operator may approve for one head with `/wachiman review --budget N --head <sha>`. A skipped review offers the command only when the budget it needs is at or below this; otherwise the comment says to raise this or to review paths. A finite number greater than 0. See [how to approve a budget](costs.md#how-to-approve-a-budget). |
+| `approve_max_usd` | number | `WACHIMAN_APPROVE_MAX_USD` | `20` | **Since 1.22.0** ([ADR 0062](adr/0062-a-review-the-run-cannot-pay-for-in-full-is-skipped-and-the-operator-approves-a-budget-for-one-head.md)). The most the operator may approve for one head with `/wachiman review --budget N --head <sha>`. A skipped review offers the command only when the budget it needs is at or below this; otherwise the comment says to raise this or to review paths. A finite number greater than 0. See [how to approve a budget](costs.md#how-to-approve-a-budget). |
 | `threads_budget_usd` | number | `WACHIMAN_THREADS_BUDGET_USD` | `0.25` | The cap given to the one provider call of a thread-reply run. **New in v1.5.0.** The run also counts against `auto_budget_usd`. See [Thread replies](reviews.md#reply-to-a-finding). |
 | `batch_budget_usd` | number | `WACHIMAN_BATCH_BUDGET_USD` | `0.75` | The cap given to each provider call (a batch's first call and its retry each get one). |
 | `answer_budget_usd` | number | `WACHIMAN_ANSWER_BUDGET_USD` | `1` | The cap given to the one call that answers a question. Separate from `budget_usd`. |
@@ -89,6 +89,7 @@ engine through the environment variable in the third column; those variables are
 | `pr_confidence` | boolean | `WACHIMAN_CONFIDENCE` | `false` | PR Confidence ([ADR 0033](adr/0033-a-fidelity-grade-the-engine-computes-from-checked-claims.md), [page](pr-confidence.md)): a full review of a pull request lists the claims in its title and body with one more small call, grades the change against them and writes the grade between two markers at the top of the description. On each push that starts a review run (`synchronize`, with `review_on_push` on and the pull request not a draft), a step that makes no model call first sets that block to `cannot say` for the commit under review. Needs the `pull-requests: write` permission the review job already has. Not used by `wachiman local`. Off by default. |
 | `memory_proposals` | boolean | `WACHIMAN_MEMORY_PROPOSALS` | `false` | Let a thread reply propose an entry for the [repository memory](cli.md#memory) when the operator's latest reply in the thread is an instruction with a reason. The reply shows the exact entry text and its id and says how to approve it; this job writes nothing and its token stays `contents: read`; the operator's approval is acted on by the separate `wachiman-memory.yml` workflow. The thread run sends the model one more optional field and a paragraph of instructions only when this is on, so with it off the prompt and the schema are unchanged. Only the operator's own reply can lead to a proposal. The reply counts toward the two replies Wachiman writes in a thread. See [Capturing memory in Actions](cli.md#capturing-memory-in-actions-layer-5). |
 | `verifier_model` | string | `WACHIMAN_VERIFIER_MODEL` | `claude-opus-5-5` | The verifier's model. It always runs at effort `high`, whatever `effort` says. |
+| `ranker` | string | `WACHIMAN_RANKER` | empty | `jev` ranks the Consider findings with TypeSafe's Jev: likely minor ones are collapsed under "Probably minor" and the others are ordered by score. Empty means not set here: the engine then uses `ranker` from [`.wachiman.yml`](#the-settings-file-wachimanyml) at the pull request's base commit, else off. Needs the `TYPESAFE_API_KEY` secret, and a finding's code goes to `api.typesafe.ai`. See [The finding ranker](#the-finding-ranker). |
 | `max_turns` | number | `WACHIMAN_MAX_TURNS` | `40` | Most agent turns one provider call may take. A whole number. **New in v1.4.0.** Sent as `--max-turns` to Claude Code, the only provider the workflow runs. A call that reaches the cap is reported and its files get one retry. See [Turn cap and call timeout](#turn-cap-and-call-timeout). |
 | `call_timeout_s` | number | `WACHIMAN_CALL_TIMEOUT_S` | `900` | Wall-clock seconds one provider call may run before the process is killed. A whole number. **New in v1.4.0.** Keep it well under the job's 30-minute limit. See [Turn cap and call timeout](#turn-cap-and-call-timeout). |
 | `on_provider_unavailable` | string | `WACHIMAN_ON_PROVIDER_UNAVAILABLE` | `warn` | What a run does when the Anthropic account rejects every call (no credit or spend limit, a rejected key, a rate limit that persists after one retry). `warn` posts a "Not reviewed" notice with the provider's message and passes the check; `fail` posts it and fails the check, which blocks a merge only when branch rules require that check. Any other value is a usage error. Errors the engine cannot classify always fail. See [troubleshooting](troubleshooting.md). |
@@ -116,7 +117,9 @@ workflow's value wins, because the workflow always passes its inputs.
 | `ANTHROPIC_API_KEY` | one of the two | A Console API key. Passed to the engine, which gives it to Claude Code. It pays for the review, billed per token. |
 | `CLAUDE_CODE_OAUTH_TOKEN` | one of the two | A token from `claude setup-token`. Passed to the engine, which gives it to Claude Code. The review runs on the Claude subscription of the person who made it. See [install.md](install.md#review-on-a-claude-subscription). |
 
-These are the only two secrets the reusable workflow accepts, and neither is required by the
+There is a third, optional secret, `TYPESAFE_API_KEY`: your own TypeSafe key for [the finding ranker](#the-finding-ranker). It reaches only the steps that run a review and never the reviewing agent. Without it, the ranker does nothing, and the review says so in one line.
+
+The two secrets above are the only ones a review needs, and neither is required by the
 workflow itself: the engine fails before any call when it finds neither. The caller chooses by
 which `secrets:` lines it passes; there is no input for it. If the token is present, the agent
 gets the token and never the key, even when both are passed. A call the subscription refuses is
@@ -186,7 +189,7 @@ applies.
 | `WACHIMAN_BUDGET_USD` | number | `3` | Finite, greater than 0 | Total for one `review` invocation. See [Budgets](#budgets). | both |
 | `WACHIMAN_AUTO_BUDGET_USD` | number | `6` | Finite, greater than 0 | Ceiling for all automatic runs on one pull request, summed from the engine's own signed review footers. **New in v1.5.0.** Applies only when `WACHIMAN_TRIGGER` names an automatic run; `/wachiman review` (`comment`) ignores it. See [Budgets](#budgets). | both |
 | `WACHIMAN_SIZE_GATE_USD` | number | none | Finite, greater than 0 | Deprecated, no effect ([ADR 0062](adr/0062-a-review-the-run-cannot-pay-for-in-full-is-skipped-and-the-operator-approves-a-budget-for-one-head.md)). Logs one deprecation line when set. In GitHub mode the gate is the room the run may spend; in `local` the only signal is a warning when the estimate is above `WACHIMAN_BUDGET_USD` (less the verifier and memory reserves when they apply). See [the room gate](costs.md#the-room-gate). | both |
-| `WACHIMAN_APPROVE_MAX_USD` | number | `20` | Finite, greater than 0 | The most the operator may approve for one head with `--budget`. **New in the next release.** See [how to approve a budget](costs.md#how-to-approve-a-budget). | GitHub |
+| `WACHIMAN_APPROVE_MAX_USD` | number | `20` | Finite, greater than 0 | The most the operator may approve for one head with `--budget`. **Since 1.22.0.** See [how to approve a budget](costs.md#how-to-approve-a-budget). | GitHub |
 | `WACHIMAN_THREADS_BUDGET_USD` | number | `0.25` | Finite, greater than 0 | Cap for the one provider call of a `threads` run. **New in v1.5.0.** | same as the batch cap |
 | `WACHIMAN_TRIGGER` | string | unset | A lowercase event action: `opened`, `ready_for_review`, `synchronize`, `comment`, `thread`… | Why the run started. **New in v1.5.0.** `comment` is the operator's command and is never limited by the ceiling; any other value is an automatic run that is. Unset means a person ran the CLI by hand, which is not limited either. The workflow sets it (`github.event.action`, `comment`, `thread`); the `comment` and `threads` commands set it themselves, whatever the environment says. A value that is not a lowercase word is a usage error (exit 2). | both |
 | `WACHIMAN_BATCH_BUDGET_USD` | number | `0.75` | Finite, greater than 0 | Cap passed with each provider call in a review, limited by what is left of the total. | Claude: sent as `--max-budget-usd`, a soft cap. Codex: used for accounting only, never enforced. |
@@ -199,6 +202,9 @@ applies.
 | `WACHIMAN_PROVIDER` | string | `claude-code` | `claude-code`, `codex` | Which adapter runs the agent. Any other value is a usage error (exit 2) that lists the accepted ones. | n/a |
 | `WACHIMAN_PRICE_PER_MTOK` | string | unset | `input,cached_input,output[,cache_write]`: three or four numbers, each 0 or more | USD per million tokens, used to turn Codex's token counts into dollars. Without the fourth field, cache writes are priced at 2.5 times the input rate (see [costs.md](costs.md)). Takes precedence over the built-in price, also for a model that has one. | Codex only; ignored by Claude |
 | `WACHIMAN_EFFORT` | string | `high` (or `effort` in `.wachiman.yml`) | `low`, `medium`, `high`, `xhigh`, `max` | How hard the model reasons. Always passed explicitly, so a change in a provider CLI's own default cannot alter reviews. **New in v1.4.0.** Any other value is a usage error (exit 2). See [Reasoning effort](#reasoning-effort). | both |
+| `WACHIMAN_RANKER` | string | `off` (in CI, or `ranker` in `.wachiman.yml` at the base commit) | `off`, `jev` | Turns on the finding ranker. An unknown value is a warning and counts as off. Empty counts as not set. See [The finding ranker](#the-finding-ranker). | both |
+| `WACHIMAN_RANKER_URL` | string | `https://api.typesafe.ai/v1/systemone` | an https URL, or http to `localhost`, `127.0.0.1`, `[::1]` | Where the ranker sends findings. Any other address makes no call. The reusable workflows do not pass it, so in CI the ranker always uses the default. | local |
+| `TYPESAFE_API_KEY` | secret | unset | your TypeSafe key | The ranker's key. Without it the ranker makes no call. Never given to the reviewing agent. | both |
 | `WACHIMAN_MODE` | string | `patrol` (or `mode` in `.wachiman.yml`) | `patrol`, `detective` | Review depth. An unknown value is a warning and the review runs as patrol. See [Review modes](#review-modes). | both |
 | `WACHIMAN_MAX_TURNS` | integer | `40` | Whole number, greater than 0 | Most agent turns one provider call may take. **New in v1.4.0.** Normal batches take 5–12 turns; the cap only stops a looping run. See [Turn cap and call timeout](#turn-cap-and-call-timeout). | Claude: sent as `--max-turns`. Codex: no such flag; ignored |
 | `WACHIMAN_CALL_TIMEOUT_S` | integer | `900` | Whole number, greater than 0 | Wall-clock seconds one provider call may run. Past it the process is killed (`SIGKILL`) and the call ends as `timeout`, with cost reported as 0 because the CLI prints nothing before it ends. **New in v1.4.0.** See [Turn cap and call timeout](#turn-cap-and-call-timeout). | both |
@@ -361,6 +367,44 @@ detective review bills, what it measured and its worst cases are in
 - The footer of a detective review names the mode: `Mode: detective (patrol + 3 K9 units)`. A patrol
   review's footer is unchanged. When a K9 call was dropped, the footer says so: `Mode: detective (patrol + 3 K9 units, 1 K9 call dropped)`.
 
+### The finding ranker
+
+An optional step after the review, the verifier and memory muting. For each Consider finding, it asks
+TypeSafe's Jev two questions (does the code behave as the finding says, and how much does it matter)
+and sorts the findings by the answer. Findings the score marks as likely minor are collapsed under
+"Probably minor" and get no inline comment. It never changes a finding's severity and never removes one
+([ADR 0071](adr/0071-an-optional-ranker-orders-consider-findings-and-collapses-the-likely-minor-ones.md)).
+It is off by default.
+
+What it sends: per eligible Consider finding, its path, line, severity, title and body, plus 61 lines of
+the cited file at the reviewed commit, to `api.typesafe.ai` with your own key
+([ADR 0072](adr/0072-a-third-party-scoring-service-receives-code-only-with-the-consumers-own-key.md)).
+TypeSafe's retention and training policy was not found in its public documentation on 2026-12-04.
+See [SECURITY.md](../SECURITY.md#the-finding-ranker-sends-code-to-typesafe).
+
+To turn it on in a workflow, pass the secret and set the input:
+
+```yaml
+    with:
+      ranker: jev
+    secrets:
+      TYPESAFE_API_KEY: ${{ secrets.TYPESAFE_API_KEY }}
+```
+
+Which value applies, in order:
+
+1. The workflow input `ranker` (or the variable `WACHIMAN_RANKER`). Empty counts as not set; an explicit `off` wins over the file.
+2. `ranker` in `.wachiman.yml` at the pull request's base commit. The head's file has no effect.
+3. Off.
+
+Locally (`wachiman local`) the file is ignored. Only `--ranker jev` or `WACHIMAN_RANKER=jev` turn it on, and
+`TYPESAFE_API_KEY` must be set in your environment. `WACHIMAN_RANKER_URL` overrides the address; it must
+be https, or http to `localhost`, `127.0.0.1` or `[::1]`, and any other address makes no call.
+
+It never fails a review: with no key, no eligible finding, a failed call or the step's 60-second cap, the
+findings keep the model's order and a `Ranker:` line next to the cost line says what happened. TypeSafe's charge is added
+to the run's cost: one `rank` row in the ledger, and the dollars in the cost line.
+
 ### Turn cap and call timeout
 
 Two limits stop one provider call that runs too long. Both are **new in
@@ -415,7 +459,7 @@ GitHub-side applies.
 
 - **Apply:** `WACHIMAN_BUDGET_USD` (the whole run, counted in the API-equivalent estimate, $3
   by default), `WACHIMAN_BATCH_BUDGET_USD`, `WACHIMAN_BATCH_LINES`,
-  `WACHIMAN_BATCH_CHARS`, `WACHIMAN_MODEL`, `WACHIMAN_EFFORT`, `WACHIMAN_MODE` (or `--mode`),
+  `WACHIMAN_BATCH_CHARS`, `WACHIMAN_MODEL`, `WACHIMAN_EFFORT`, `WACHIMAN_MODE` (or `--mode`), `WACHIMAN_RANKER` (or `--ranker jev`), `WACHIMAN_RANKER_URL`, `TYPESAFE_API_KEY`,
   `WACHIMAN_MAX_TURNS`, `WACHIMAN_CALL_TIMEOUT_S` and `WACHIMAN_EXCLUDE`.
   Also `WACHIMAN_HISTORY=1` (keep the [history](local-review.md#keep-a-history-of-your-runs-optional)
   of the run, the same as `--history`) and `WACHIMAN_HISTORY_DAYS` (days to keep it, default 30,
@@ -431,8 +475,10 @@ GitHub-side applies.
   `WACHIMAN_OPERATOR`, `WACHIMAN_MENTION`, `WACHIMAN_TRIGGER` (ignored: the run is a
   person's) and `WACHIMAN_ON_PROVIDER_UNAVAILABLE` (a refused call is the `stop:` line of the
   report and the exit code).
-- **Refused:** `WACHIMAN_PROVIDER` other than `claude-code`, and `ANTHROPIC_API_KEY` set: both
-  exit 2 before any call. `WACHIMAN_DRY_RUN` changes nothing, since nothing is posted anyway;
+- **Refused:** `WACHIMAN_PROVIDER` other than `claude-code` (`codex` is accepted with the
+  experimental `WACHIMAN_EXP_LOCAL_CODEX=1`, see
+  [providers/codex.md](providers/codex.md#in-local-mode-experimental)), and `ANTHROPIC_API_KEY`
+  set on Claude Code: both exit 2 before any call. `WACHIMAN_DRY_RUN` changes nothing, since nothing is posted anyway;
   `WACHIMAN_FULL_REVIEW` without a dry run is still a usage error.
 
 ## Other environment variables
@@ -758,6 +804,7 @@ kind: monorepo          # or single; metadata only, nothing reads it yet
 # model: claude-sonnet-5-5
 # effort: high
 # mode: patrol         # or detective: about 4x the cost, see "Review modes"
+# ranker: jev          # rank Consider findings with TypeSafe's Jev, see "The finding ranker"; CI only
 paths:                  # optional: places a person should always look at, see "Path rules" below
   - match: ".github/workflows/**"
     severity: critical

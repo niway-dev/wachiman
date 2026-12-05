@@ -8,6 +8,7 @@ import { agentPrompt } from "./agent-prompt";
 import {
   coverageText,
   estimateLine,
+  rankerLines,
   historyLabel,
   indent,
   instructionNote,
@@ -17,6 +18,7 @@ import {
   plainLabel,
   privateNote,
   profileText,
+  MINOR_HEADING,
   sections,
   verificationNotes,
   workspaceLines,
@@ -58,6 +60,11 @@ export function renderTerminal(
     return `${location(f)}  ${plainLabel(f)}${entry ? `  ${historyLabel(entry)}` : ""}\n${indent([neutralise(f.body), ...(refs.length > 0 ? [`Sibling references: ${refs.join(", ")}`] : []), ...notes].join("\n"), "    ")}`;
   };
   blocks.push(...grouped.main.map(finding));
+  if (grouped.minor.length > 0)
+    blocks.push(
+      `${MINOR_HEADING} (${grouped.minor.length}), Consider findings the ranker judged likely minor:`,
+      ...grouped.minor.map(finding),
+    );
   if (grouped.inconclusive.length > 0)
     blocks.push("Inconclusive (the verifier could not settle these):", ...grouped.inconclusive.map(finding));
   if (grouped["pre-existing"].length > 0)
@@ -70,7 +77,7 @@ export function renderTerminal(
     );
   }
   if (result.summary) blocks.push(`Summary:\n${indent(neutralise(result.summary), "    ")}`);
-  blocks.push([estimateLine(result), stopLine(result), providerLine(result, opts.settingsFrom)].join("\n"));
+  blocks.push([estimateLine(result), ...rankerLines(result), stopLine(result), providerLine(result, opts.settingsFrom)].join("\n"));
   if (opts.agentPrompt) blocks.push(agentPrompt(result));
   return `${blocks.join("\n\n")}\n`;
 }

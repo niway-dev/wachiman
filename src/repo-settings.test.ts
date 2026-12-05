@@ -370,10 +370,10 @@ describe("the Actions read: the base commit, never the head", () => {
     expect(logs).toEqual([]);
   });
 
-  test("an explicit model and effort win, and then nothing is read at all", () => {
+  test("an explicit model, effort, mode and ranker win, and then nothing is read at all", () => {
     const { gh, calls } = fakeGh({ base: "effort: low\nmodel: claude-opus-5-5\n" });
     const config = withBaseSettings(
-      loadConfig({ WACHIMAN_MODEL: "claude-haiku-5-5", WACHIMAN_EFFORT: "max", WACHIMAN_MODE: "patrol" }),
+      loadConfig({ WACHIMAN_MODEL: "claude-haiku-5-5", WACHIMAN_EFFORT: "max", WACHIMAN_MODE: "patrol", WACHIMAN_RANKER: "off" }),
       gh,
       "o/r",
       5,
