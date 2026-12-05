@@ -919,7 +919,18 @@ const memoryPage: Page = {
         ],
         ["--title <text>", "A short heading. Default: the start of the rule"],
         ["--file <path>", "A JSON object with the same fields (kind, scope, rule, why, holdsWhile, title); flags override it"],
-        ["--source <source>", "instruction (default), judged or fixed. judged and fixed need --finding"],
+        [
+          "--source <source>",
+          "instruction (default), judged, fixed or seed. judged and fixed need --finding; seed needs --seed-file or --seed-pr",
+        ],
+        [
+          "--seed-file <path>",
+          "For --source seed: a repository file at the base commit that shows the rule; enough alone. Repeatable, one evidence line each",
+        ],
+        [
+          "--seed-pr <n>=<kind>",
+          "For --source seed: a pull request, with kind fixed, rejected, instruction or operator-instruction (only the last is enough alone; the others need memory.min_evidence different pull requests). Repeatable",
+        ],
         [
           "--finding <id>",
           "A finding id from the local loop history. judged needs a `wrong` verdict with a reason; fixed needs the loop to have marked it probably fixed",
