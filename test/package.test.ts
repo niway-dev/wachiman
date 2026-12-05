@@ -90,6 +90,22 @@ describe.skipIf(!npm)("npm pack --json", () => {
     expect(files).toContain("templates/wachiman-review-caller.yml");
   });
 
+  test("ships the vendored tree-sitter runtime, grammars, licences and manifest (ADR 0074)", () => {
+    for (const file of [
+      "web-tree-sitter.js",
+      "tree-sitter.wasm",
+      "tree-sitter-typescript.wasm",
+      "tree-sitter-tsx.wasm",
+      "tree-sitter-go.wasm",
+      "LICENSE-web-tree-sitter",
+      "LICENSE-tree-sitter-typescript",
+      "LICENSE-tree-sitter-go",
+      "MANIFEST.json",
+    ]) {
+      expect(files).toContain(`src/vendor/tree-sitter/${file}`);
+    }
+  });
+
   test("no test file, fixture, document, workflow, script or dependency tree is shipped", () => {
     const bad = files.filter((f) => /\.test\.ts$/.test(f) || /(^|\/)(node_modules|test|docs|fixtures|\.github|scripts|\.claude)\//.test(f));
     expect(bad).toEqual([]);

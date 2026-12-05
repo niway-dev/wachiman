@@ -1,0 +1,58 @@
+[
+  {
+    "name": "web-tree-sitter",
+    "version": "0.25.10",
+    "file": "web-tree-sitter.js",
+    "source": "https://registry.npmjs.org/web-tree-sitter/-/web-tree-sitter-0.25.10.tgz#package/tree-sitter.js",
+    "sha256": "d4fc466df6358055253bc4cdaab23cdf84fe00741fa5a4ff56506c06c533da42"
+  },
+  {
+    "name": "web-tree-sitter",
+    "version": "0.25.10",
+    "file": "tree-sitter.wasm",
+    "source": "https://registry.npmjs.org/web-tree-sitter/-/web-tree-sitter-0.25.10.tgz#package/tree-sitter.wasm",
+    "sha256": "f38dcc4b43b818f9a0785bc1c6d5611a75ac4cdd428ff3f02757c34ca4e46d7f"
+  },
+  {
+    "name": "web-tree-sitter",
+    "version": "0.25.10",
+    "file": "LICENSE-web-tree-sitter",
+    "source": "https://registry.npmjs.org/web-tree-sitter/-/web-tree-sitter-0.25.10.tgz#package/LICENSE",
+    "sha256": "5f9cf9fb6acb1972b35ae29119ce563bb60ec097656bc4b69b9bac2d04c7a147"
+  },
+  {
+    "name": "tree-sitter-typescript",
+    "version": "0.23.2",
+    "file": "tree-sitter-typescript.wasm",
+    "source": "https://registry.npmjs.org/tree-sitter-typescript/-/tree-sitter-typescript-0.23.2.tgz#package/tree-sitter-typescript.wasm",
+    "sha256": "778025db5a8be0e70f8ccc3671e486dfeddd048c25d9e8a70c26de2e1bf6f97d"
+  },
+  {
+    "name": "tree-sitter-typescript",
+    "version": "0.23.2",
+    "file": "tree-sitter-tsx.wasm",
+    "source": "https://registry.npmjs.org/tree-sitter-typescript/-/tree-sitter-typescript-0.23.2.tgz#package/tree-sitter-tsx.wasm",
+    "sha256": "79e5da75ea62855a0cd67177685f0164eac87d5f630b3cbe1e0a099751ad30f8"
+  },
+  {
+    "name": "tree-sitter-typescript",
+    "version": "0.23.2",
+    "file": "LICENSE-tree-sitter-typescript",
+    "source": "https://registry.npmjs.org/tree-sitter-typescript/-/tree-sitter-typescript-0.23.2.tgz#package/LICENSE",
+    "sha256": "49bf33cf78ef5897e4e161ce1517df7de1ae5042a65b6bcfd44401e0fc606559"
+  },
+  {
+    "name": "tree-sitter-go",
+    "version": "0.25.0",
+    "file": "tree-sitter-go.wasm",
+    "source": "https://registry.npmjs.org/tree-sitter-go/-/tree-sitter-go-0.25.0.tgz#package/tree-sitter-go.wasm",
+    "sha256": "9504573f352b20be7f2f1911754d710622aedc15afff16d5ed8fb5645681aee7"
+  },
+  {
+    "name": "tree-sitter-go",
+    "version": "0.25.0",
+    "file": "LICENSE-tree-sitter-go",
+    "source": "https://registry.npmjs.org/tree-sitter-go/-/tree-sitter-go-0.25.0.tgz#package/LICENSE",
+    "sha256": "2e0110e07abef7c2548b26ec9d6969775617ca539a0dc8dbeeb14d6452c711d1"
+  }
+]
