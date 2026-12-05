@@ -288,6 +288,24 @@ function tsImport(main: Node, g: Group): Import | null {
 
 // ---------------------------------------------------------------------------------------------------------
 
+/** Nodes whose body makes what it holds local: a definition inside one is not visible to other files. */
+const FUNCTION_SCOPES = new Set([
+  "function_declaration",
+  "method_declaration",
+  "func_literal",
+  "function_expression",
+  "function",
+  "generator_function",
+  "generator_function_declaration",
+  "arrow_function",
+  "method_definition",
+]);
+
+const insideFunction = (node: Node): boolean => {
+  for (let p = node.parent; p; p = p.parent) if (FUNCTION_SCOPES.has(p.type)) return true;
+  return false;
+};
+
 /**
  * Definitions, call and selector occurrences and imports of one parsed file. Never throws: a query that cannot
  * compile gives `null`; nodes the grammar could not parse are skipped, the rest still count.
@@ -304,6 +322,8 @@ export async function extractFacts(file: string, parsed: Parsed): Promise<FileFa
     const main = mainName ? g[mainName]?.[0] : undefined;
     if (!mainName || !main || (main.hasError && main.type === "ERROR")) continue;
     if (mainName.startsWith("def.")) {
+      // A definition inside a function body is local: it is neither a changed symbol of its own nor a global name.
+      if (insideFunction(main)) continue;
       const defs: Def[] = [];
       const kind = mainName.slice(4);
       (go ? goDef : tsDef)(file, kind, main, g, defs);

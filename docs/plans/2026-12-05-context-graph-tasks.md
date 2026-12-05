@@ -71,3 +71,4 @@ See the unit 3 progress above.
   measurement in the spec's Gate; the `ask` paths do not dump prompts.
 - Next step: the Gate measurement with `scripts/context-graph-preview.ts` and a provider run.
 - Index only the grammar families of the changed files (`src/context-graph/run.ts`): a Go change no longer parses the TypeScript files, and the reverse. Log line format unchanged; the file count drops.
+- Definitions nested in a function or method body (Go and TypeScript) are dropped at extraction (`src/syntax/queries.ts`): not changed symbols of their own, not in `defsByName`; their lines belong to the enclosing function.

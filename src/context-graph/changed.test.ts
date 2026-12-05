@@ -58,3 +58,44 @@ describe("changedSymbols", () => {
     expect(changedSymbols(index, diff).map((s) => [s.def.name, s.lines])).toEqual([["Set", [13]]]);
   });
 });
+
+describe("definitions nested in a function body", () => {
+  const GO = [
+    "package p", // 1
+    "", // 2
+    "func open() int {", // 3
+    "\ttype value struct {", // 4
+    "\t\tname string", // 5
+    "\t}", // 6
+    "\tconst limit = 3", // 7
+    "\treturn limit", // 8
+    "}", // 9
+    "",
+  ].join("\n");
+  const TS = [
+    "export function open() {", // 1
+    "  interface Local {", // 2
+    "    name: string;", // 3
+    "  }", // 4
+    "  type Value = Local | null;", // 5
+    "  const limit = 3;", // 6
+    "  return limit;", // 7
+    "}", // 8
+    "",
+  ].join("\n");
+
+  test("Go: a local type is not a definition, and its lines belong to the enclosing function", async () => {
+    const index = await indexOf({ "a.go": GO });
+    expect(index.defsByName.has("value")).toBe(false);
+    expect(index.defsByName.has("name")).toBe(false);
+    const changed = changedSymbols(index, [{ file: "a.go", patch: "@@ -3,0 +4,3 @@\n+\ttype value struct {\n+\t\tname string\n+\t}" }]);
+    expect(changed.map((c) => [c.def.name, c.lines])).toEqual([["open", [4, 5, 6]]]);
+  });
+
+  test("TypeScript: a local interface, type and const are not definitions", async () => {
+    const index = await indexOf({ "a.ts": TS });
+    for (const name of ["Local", "Value", "limit", "name"]) expect(index.defsByName.has(name)).toBe(false);
+    const changed = changedSymbols(index, [{ file: "a.ts", patch: "@@ -1,0 +2,3 @@\n+  interface Local {\n+    name: string;\n+  }" }]);
+    expect(changed.map((c) => c.def.name)).toEqual(["open"]);
+  });
+});
