@@ -221,6 +221,105 @@ function local(
   return { ...out, ...s, repo, home };
 }
 
+describe("wachiman local --prompt (the repository's own review prompt, beside patrol)", () => {
+  test("off by default: one model call for a one-batch change, and the summary names no own prompt", () => {
+    const r = local("ok");
+    expect(r.code).toBe(0);
+    expect(r.calls()).toHaveLength(1);
+    expect(r.stdout).not.toContain("Own prompt");
+  }, 30_000);
+
+  test("the flag adds one call per batch, and the summary names the file, the working tree and the role", () => {
+    const repo = branchRepo();
+    writeFileSync(join(repo.dir, "task.md"), "Check that every public function has a test.\n");
+    const r = local("ok", ["--prompt", "task.md"], {}, repo);
+    expect(r.code).toBe(0);
+    expect(r.calls()).toHaveLength(2);
+    expect(r.stdout).toContain("Own prompt: task.md (working tree), ran beside patrol");
+  }, 30_000);
+
+  test.each([
+    ["missing", undefined, "was not found in the working tree"],
+    ["empty", "", "is empty"],
+    ["over 64 KB", "a".repeat(64 * 1024 + 1), "over 64 KB"],
+  ])(
+    "a flag file that is %s stops with a usage error before any model call (AC10)",
+    (_name, content, message) => {
+      const repo = branchRepo();
+      if (content !== undefined) writeFileSync(join(repo.dir, "task.md"), content);
+      const r = local("ok", ["--prompt", "task.md"], {}, repo);
+      expect(r.code).toBe(2);
+      expect(r.stderr).toContain(message);
+      expect(r.calls()).toEqual([]);
+    },
+    30_000,
+  );
+
+  test("the size warning printed before the run counts the extra call in its terms (AC8)", () => {
+    const repo = branchRepo();
+    writeFileSync(join(repo.dir, "task.md"), "Check the tests.\n");
+    const without = local("ok", [], { WACHIMAN_BUDGET_USD: "0.01" }, repo);
+    const withPrompt = local("ok", ["--prompt", "task.md"], { WACHIMAN_BUDGET_USD: "0.01" }, repo);
+    expect(without.stderr).toContain("warning: reviewing all of this would cost about");
+    expect(without.stderr).not.toContain("own-prompt call");
+    expect(withPrompt.stderr).toContain("1 batches × $");
+    expect(withPrompt.stderr).toContain("+ 1 own-prompt call × $");
+  }, 30_000);
+
+  test("--prompt-runs instead is a usage error that names the allowed value, before any call", () => {
+    const r = local("ok", ["--prompt", "task.md", "--prompt-runs", "instead"]);
+    expect(r.code).toBe(2);
+    expect(r.stderr).toContain("--prompt-runs must be beside");
+    expect(r.calls()).toEqual([]);
+  }, 30_000);
+
+  describe("the setting in .wachiman.yml, read at the commit the branch forked from", () => {
+    const SETTING = "prompt:\n  file: docs/review-task.md\n";
+    const repoWith = (files: Record<string, string>) => {
+      const dir = emptyRepo();
+      commit(dir, { "src/a.ts": "export const a = 1;\n", ".wachiman.yml": SETTING, ...files }, "base");
+      git(dir, "switch", "-q", "-c", "feat/x");
+      commit(dir, { "src/a.ts": "export const a = 2;\n" }, "change a");
+      return { dir } as BranchRepo;
+    };
+
+    test("a file that is there runs beside patrol, and the summary names the commit", () => {
+      const repo = repoWith({ "docs/review-task.md": "Check the tests.\n" });
+      const r = local("ok", [], {}, repo);
+      expect(r.code).toBe(0);
+      expect(r.calls()).toHaveLength(2);
+      expect(r.stdout).toMatch(/Own prompt: docs\/review-task\.md \(commit [0-9a-f]{7}\), ran beside patrol/);
+    }, 30_000);
+
+    test("a file missing at that commit stops the run before any model call (AC10)", () => {
+      const r = local("ok", [], {}, repoWith({}));
+      expect(r.code).toBe(2);
+      expect(r.stderr).toContain("The own prompt file docs/review-task.md was not found at commit");
+      expect(r.calls()).toEqual([]);
+    }, 30_000);
+
+    test("the same stop holds for a working-tree run, which reads the setting at HEAD", () => {
+      const r = local("ok", ["--working-tree", "all"], {}, repoWith({}));
+      expect(r.code).toBe(2);
+      expect(r.stderr).toContain("was not found at commit");
+      expect(r.calls()).toEqual([]);
+    }, 30_000);
+
+    test("runs: instead is not built yet: the key is ignored with a notice that names beside, and the review goes on without the prompt", () => {
+      const repo = repoWith({
+        ".wachiman.yml": "effort: low\nprompt:\n  file: docs/review-task.md\n  runs: instead\n",
+        "docs/review-task.md": "Task.\n",
+      });
+      const r = local("ok", [], {}, repo);
+      expect(r.code).toBe(0);
+      expect(r.stderr).toContain('.wachiman.yml: prompt.runs must be beside, got "instead"; ignored');
+      expect(r.stderr).not.toContain("using defaults");
+      expect(r.calls()).toHaveLength(1);
+      expect(r.stdout).not.toContain("Own prompt");
+    }, 30_000);
+  });
+});
+
 describe("parseLocalArgs", () => {
   test("--mode takes patrol or detective, as --mode v or --mode=v, and nothing else", () => {
     expect(parseLocalArgs(["--mode", "detective"]).mode).toBe("detective");
@@ -228,6 +327,16 @@ describe("parseLocalArgs", () => {
     expect(parseLocalArgs([]).mode).toBeUndefined();
     expect(() => parseLocalArgs(["--mode", "bogus"])).toThrow(UsageError);
     expect(() => parseLocalArgs(["--mode"])).toThrow(UsageError);
+  });
+
+  test("--prompt names the own prompt file, and --prompt-runs only beside; both as --x v or --x=v", () => {
+    expect(parseLocalArgs([]).prompt).toBeUndefined();
+    expect(parseLocalArgs(["--prompt", "docs/task.md"]).prompt).toEqual({ file: "docs/task.md", runs: "beside" });
+    expect(parseLocalArgs(["--prompt=docs/task.md", "--prompt-runs=beside"]).prompt).toEqual({ file: "docs/task.md", runs: "beside" });
+    expect(() => parseLocalArgs(["--prompt"])).toThrow(UsageError);
+    expect(() => parseLocalArgs(["--prompt", "a.md", "--prompt-runs", "instead"])).toThrow("--prompt-runs must be beside");
+    expect(() => parseLocalArgs(["--prompt-runs", "beside"])).toThrow("--prompt-runs needs --prompt");
+    expect(() => parseLocalArgs(["--prompt", "a.md", "--prompt", "b.md"])).toThrow("--prompt was given twice");
   });
 
   test("every option, and the defaults", () => {
@@ -355,6 +464,11 @@ describe("readInputFile", () => {
     expect(() => readInputFile(file({ ...fixture(), change: { ...fixture().change, head: { sha: "nope" } } }))).toThrow("change.head.sha");
     expect(() => readInputFile(file({ ...fixture(), scope: [1] }))).toThrow("scope");
     expect(() => readInputFile(file({ ...fixture(), headDir: "/tmp/x" }))).toThrow("headDir");
+  });
+
+  test("an input file never carries ownPrompt: only --prompt names one for it", () => {
+    for (const ownPrompt of [{}, { file: "x.md", text: "t", runs: "beside" }, null])
+      expect(() => readInputFile(file({ ...fixture(), ownPrompt }))).toThrow("carries ownPrompt");
   });
 
   test("pathRules are optional, and checked the way .wachiman.yml's paths are", () => {

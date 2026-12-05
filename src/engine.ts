@@ -32,8 +32,9 @@ import { rankerRunLine } from "./ranker/line";
 import { RANKER_MODEL } from "./ranker/prompt";
 import { readerForChange } from "./ranker/read";
 import { runRankerStep, type CoreRankerDeps } from "./ranker/step";
+import { ownPromptFrom, type OwnPrompt, type OwnPromptRole } from "./own-prompt";
 import { ENGINE_SOURCE, stampSource, unionSources, type FindingCall, type FindingSource } from "./finding-sources";
-import { buildK9Prompt, k9UnitsFor, modeNote, parseMode, REVIEW_MODES, type K9Unit, type ReviewMode } from "./lenses";
+import { buildK9Prompt, buildOwnPrompt, k9UnitsFor, modeNote, parseMode, REVIEW_MODES, type K9Unit, type ReviewMode } from "./lenses";
 import {
   ESTIMATE_NOTE,
   NO_USAGE,
@@ -3200,7 +3201,12 @@ export function k9UnitsForBatch<U>(files: readonly { filename: string }[], units
  * priced per batch, times the calls each makes in the mode (the review call, and in detective
  * one more for each K9 unit, but only in a batch that has code: see `k9UnitsForBatch`).
  */
-export function estimateFor(files: ReviewFile[], config: EngineConfig, rules?: readonly PathRule[]): ReviewEstimate {
+export function estimateFor(
+  files: ReviewFile[],
+  config: EngineConfig,
+  rules?: readonly PathRule[],
+  ownPrompt?: OwnPromptRole,
+): ReviewEstimate {
   const planned = planBatches(files, { maxLines: config.batchLines, maxChars: config.batchChars }, rules);
   const units = k9UnitsOf(config.mode);
   return estimateReview(files, {
@@ -3209,6 +3215,7 @@ export function estimateFor(files: ReviewFile[], config: EngineConfig, rules?: r
     model: config.model,
     callsPerBatch: 1 + units.length,
     k9Batches: planned.filter((b) => k9UnitsForBatch(b.files, units).length > 0).length,
+    ...(ownPrompt === "beside" ? { ownPromptCalls: planned.length } : {}),
   });
 }
 
@@ -3220,6 +3227,13 @@ const usd0 = (n: number) => `$${n}`;
 const count = (n: number) => n.toLocaleString("en-US");
 
 export function estimateTerms(e: ReviewEstimate): string {
+  const own = e.ownPromptCalls
+    ? ` + ${count(e.ownPromptCalls)} own-prompt call${e.ownPromptCalls === 1 ? "" : "s"} × ${usd2(e.perBatchUsd)} a call`
+    : "";
+  return `${reviewTerms(e)}${own}`;
+}
+
+function reviewTerms(e: ReviewEstimate): string {
   if (e.callsPerBatch === undefined) return `${count(e.batches)} batches × ${usd2(e.perBatchUsd)} a batch`;
   const k9 = `${e.callsPerBatch} calls (the review and ${e.callsPerBatch - 1} K9 units)`;
   if (e.k9Batches !== undefined)
@@ -3833,7 +3847,7 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
     },
     input.pathRules,
   );
-  const launchCallsOf = (id: number) => 1 + k9UnitsForBatch(batches[id].files, k9Units).length;
+  const launchCallsOf = (id: number) => 1 + k9UnitsForBatch(batches[id].files, k9Units).length + (input.ownPrompt ? 1 : 0);
   // The files this run reviews whole because the previous review did not reach them.
   const keptNames = new Set(kept.map((f) => f.filename));
   const carriedHere = (input.since?.carried ?? []).filter((f) => keptNames.has(f));
@@ -3871,6 +3885,7 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
     ...(input.rewrittenAssertions ? { rewrittenAssertions: true as const } : {}),
     costTags: { repo: change.repository.name, ...(number ? { pr: Number(number) } : {}) },
     ...(k9Units.length > 0 ? { k9Units } : {}),
+    ...(input.ownPrompt ? { ownPrompt: input.ownPrompt } : {}),
   };
 
   const parts: { label: string; output: ReviewOutput }[] = [];
@@ -3897,6 +3912,8 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
   let anyLimit = false;
   let k9Dropped = 0;
   let k9Ran = false;
+  let ownRan = 0;
+  let ownUnusable = 0;
   // The first call the provider refused because the reviewer's account cannot make it (no credit,
   // bad key, rate limit that outlasted its retry): every later call would fail the same way.
   let rejection: { kind: Exclude<ProviderErrorClass, "other">; text: string } | undefined;
@@ -3927,6 +3944,8 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
     stopped?: "turns" | "timeout";
     anyLimit: boolean;
     k9Dropped: number;
+    ownRan: boolean;
+    ownDropped: boolean;
     /** What the provider refused or failed with, to be reported in batch order, not in finish order. */
     rejections: NonNullable<BatchResult["rejection"]>[];
   }
@@ -3982,10 +4001,20 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
       budgetError: false,
       anyLimit: false,
       k9Dropped: 0,
+      ownRan: false,
+      ownDropped: false,
       rejections: [],
     };
     if (!skipK9 && k9UnitsForBatch(batch.files, k9Units).length > 0) k9Ran = true;
-    if (skipK9) core.log(`batch ${i + 1}/${batches.length}: room for the review call only; its K9 units are skipped.`);
+    if (skipK9) {
+      const skippedCalls = [
+        ...(k9UnitsForBatch(batch.files, k9Units).length > 0 ? ["its K9 units"] : []),
+        ...(input.ownPrompt ? ["the own prompt"] : []),
+      ];
+      core.log(
+        `batch ${i + 1}/${batches.length}: room for the review call only; ${skippedCalls.join(" and ")} ${skippedCalls.length === 1 && skippedCalls[0] === "the own prompt" ? "is" : "are"} skipped.`,
+      );
+    }
     core.log(
       `batch ${i + 1}/${batches.length}: started (${inFlight} of ${BATCH_CONCURRENCY} running, $${firstBudget.toFixed(2)} reserved)`,
     );
@@ -4006,20 +4035,23 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
     noteRejection(first.rejection);
     if (first.rejection) out.rejections.push(first.rejection);
     if (first.output) out.parts.push({ label, output: first.output });
-    else if (first.k9.findings.length > 0) {
+    else if (first.k9.findings.length + first.own.findings.length > 0) {
       // Why: docs/specs/2026-12-02-review-modes-design.md, "Failures".
+      const extraFindings = [...first.k9.findings, ...first.own.findings];
       core.log(
-        `batch ${i + 1}/${batches.length}: the review call failed or gave no output; ${first.k9.findings.length} K9 finding(s) kept, and the batch's files stay unreviewed.`,
+        `batch ${i + 1}/${batches.length}: the review call failed or gave no output; ${extraFindings.length} ${first.own.findings.length > 0 ? "K9 or own-prompt" : "K9"} finding(s) kept, and the batch's files stay unreviewed.`,
       );
       out.parts.push({
         label: `${label}, K9 units`,
-        output: { files_reviewed: [], files_skipped: [], findings: first.k9.findings, contracts: [], thread_replies: [], summary: "" },
+        output: { files_reviewed: [], files_skipped: [], findings: extraFindings, contracts: [], thread_replies: [], summary: "" },
       });
     }
     if (first.budget) out.budgetError = true;
     if (first.stopped) out.stopped = first.stopped;
     if (first.budget || first.stopped) out.anyLimit = true;
     out.k9Dropped = first.k9.dropped.size;
+    out.ownRan = first.own.ran;
+    out.ownDropped = first.own.dropped;
     let status = first.output
       ? "reviewed"
       : first.budget
@@ -4102,6 +4134,8 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
       budgetError: false,
       anyLimit: false,
       k9Dropped: 0,
+      ownRan: false,
+      ownDropped: false,
       rejections: [],
     });
     const granted = await acquire(i, true);
@@ -4157,6 +4191,8 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
     if (outcome.stopped) limitError = outcome.stopped;
     if (outcome.anyLimit) anyLimit = true;
     k9Dropped += outcome.k9Dropped;
+    if (outcome.ownRan) ownRan++;
+    if (outcome.ownDropped) ownUnusable++;
   }
   if (notRunBudget && limitError === undefined) budgetError = true;
 
@@ -4380,6 +4416,18 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
       mode,
       ...(k9Ran ? { k9Units: k9Units.map((u) => u.id) } : {}),
       ...(k9Dropped > 0 ? { k9Dropped } : {}),
+      ...(input.ownPrompt
+        ? {
+            ownPrompt: {
+              file: input.ownPrompt.file,
+              runs: input.ownPrompt.runs,
+              from: ownPromptFrom(input.ownPrompt.readFrom),
+              batches: batches.length,
+              ...(batches.length > ownRan ? { skipped: batches.length - ownRan } : {}),
+              ...(ownUnusable > 0 ? { unusable: ownUnusable } : {}),
+            },
+          }
+        : {}),
     },
     coverage: {
       expected,
@@ -5863,6 +5911,7 @@ export interface ReviewContext {
   evidenceRun?: EvidenceRun;
   /** The K9 units every batch runs beside its review call; absent or empty in patrol, which makes the one call it always made. */
   k9Units?: readonly K9Unit[];
+  ownPrompt?: OwnPrompt;
 }
 
 /**
@@ -6204,6 +6253,7 @@ async function reviewBatch(
   budgetUsd: number,
   /** K9 results kept from a rate-limited first attempt: its units are not run again. */
   carried?: K9Settled,
+  carriedOwn?: OwnSettled,
 ) {
   // Batches run side by side, so every line this one prints names it.
   const deps = attributed(core, part);
@@ -6225,7 +6275,23 @@ async function reviewBatch(
     const units =
       part.retry || part.skipK9 ? [] : k9UnitsForBatch(files, ctx.k9Units ?? []).filter((unit) => !carried?.settled.has(unit.id));
     const carriedFiles = new Set(ctx.carried ?? []);
-    const k9Diff = units.length > 0 ? annotateDiff(files) : "";
+    // See docs/specs/2026-12-03-own-review-prompt-design.md, "Layers 2 and 3": when the call is skipped and when a retry repeats it.
+    const ownRuns = ctx.ownPrompt !== undefined && !part.retry && !part.skipK9 && carriedOwn === undefined;
+    const callDiff = units.length > 0 || ownRuns ? annotateDiff(files) : "";
+    const framing = () => ({
+      describe: ctx.describe,
+      headSha: ctx.headSha,
+      dir,
+      everyFile: ctx.everyFile,
+      fileList: files
+        .map((f) => `- ${f.filename} +${f.additions} −${f.deletions}${carriedFiles.has(f.filename) ? NOT_REACHED_MARK : ""}`)
+        .join("\n"),
+      ...(ctx.since ? { scope: scopeOf(ctx) } : {}),
+      rules: RULES,
+      instructions: ctx.instructions,
+      evidence: evidence ? `${EVIDENCE_PARAGRAPH}\n${evidence}` : "",
+      diff: callDiff,
+    });
     const k9Calls = units.map((unit) =>
       attempt(
         () =>
@@ -6234,22 +6300,7 @@ async function reviewBatch(
             limits,
             ctx.headDir,
             { operation: ctx.since ? "re-review" : "review", label: `${label} K9 ${unit.id}`, ...ctx.costTags },
-            buildK9Prompt({
-              describe: ctx.describe,
-              headSha: ctx.headSha,
-              dir,
-              everyFile: ctx.everyFile,
-              fileList: files
-                .map((f) => `- ${f.filename} +${f.additions} −${f.deletions}${carriedFiles.has(f.filename) ? NOT_REACHED_MARK : ""}`)
-                .join("\n"),
-              // Only a re-review says its scope: a first review's prompt is what it was before.
-              ...(ctx.since ? { scope: scopeOf(ctx) } : {}),
-              rules: RULES,
-              instructions: ctx.instructions,
-              evidence: evidence ? `${EVIDENCE_PARAGRAPH}\n${evidence}` : "",
-              diff: k9Diff,
-              unit,
-            }),
+            buildK9Prompt({ ...framing(), unit }),
             dir,
             budgetUsd,
             SCHEMA,
@@ -6258,6 +6309,24 @@ async function reviewBatch(
         budgetUsd,
       ).then((r) => ({ unit, r })),
     );
+    const ownCall =
+      ownRuns && ctx.ownPrompt
+        ? attempt(
+            () =>
+              runProvider(
+                deps,
+                limits,
+                ctx.headDir,
+                { operation: ctx.since ? "re-review" : "review", label: `${label} own prompt`, ...ctx.costTags },
+                buildOwnPrompt({ ...framing(), file: ctx.ownPrompt!.file, text: ctx.ownPrompt!.text }),
+                dir,
+                budgetUsd,
+                SCHEMA,
+                siblings.dirs,
+              ),
+            budgetUsd,
+          )
+        : undefined;
     const call = await attempt(
       () =>
         runProvider(
@@ -6275,18 +6344,20 @@ async function reviewBatch(
     );
     // Why: docs/specs/2026-12-02-review-modes-design.md, "Failures".
     const k9 = settleK9Calls(deps, limits, await Promise.all(k9Calls), files, ctx.headDir, carried);
+    const own = settleOwnCall(deps, limits, ownCall && (await ownCall), files, ctx.headDir, carriedOwn);
     if (!call.ok) {
       deps.warn(`A batch call failed: ${call.error}`);
       return {
         output: undefined,
         budget: false,
         stopped: undefined,
-        turns: k9.turns,
-        costUsd: call.costUsd + k9.costUsd,
-        usage: k9.usage,
+        turns: k9.turns + own.turns,
+        costUsd: call.costUsd + k9.costUsd + own.costUsd,
+        usage: addUsage(k9.usage, own.usage),
         failed: true,
         rejection: undefined,
         k9,
+        own: own.settled,
       };
     }
     const result = call.value;
@@ -6301,7 +6372,8 @@ async function reviewBatch(
       );
     const checked = read && { ...read, findings: stampSource(read.findings, callSource(deps, limits, "patrol", result.model)) };
     // Why: docs/specs/2026-12-02-review-modes-design.md, "Failures".
-    const output = checked && k9.findings.length > 0 ? { ...checked, findings: [...checked.findings, ...k9.findings] } : checked;
+    const extra = [...k9.findings, ...own.settled.findings];
+    const output = checked && extra.length > 0 ? { ...checked, findings: [...checked.findings, ...extra] } : checked;
     const stopped = result.terminalReason === "turns" || result.terminalReason === "timeout" ? result.terminalReason : undefined;
     if (stopped === "turns")
       deps.warn(`Batch ${part.index} of ${part.total} hit the ${limits.maxTurns}-turn limit after ${result.turns} turns.`);
@@ -6312,9 +6384,9 @@ async function reviewBatch(
       budget: result.terminalReason === "budget",
       /** Ended by the turn cap or the wall-clock kill, not by money or by its own answer. */
       stopped,
-      turns: result.turns + k9.turns,
-      costUsd: result.costUsd + k9.costUsd,
-      usage: addUsage(result.usage ?? NO_USAGE, k9.usage),
+      turns: result.turns + k9.turns + own.turns,
+      costUsd: result.costUsd + k9.costUsd + own.costUsd,
+      usage: addUsage(addUsage(result.usage ?? NO_USAGE, k9.usage), own.usage),
       failed: false,
       /** The API (or the CLI) refused the call: the class and the text it gave. */
       rejection:
@@ -6322,10 +6394,19 @@ async function reviewBatch(
           ? { kind: result.providerError ?? ("other" as ProviderErrorClass), text: result.errorText ?? "" }
           : undefined,
       k9,
+      own: own.settled,
     };
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+}
+
+function batchFileFindings(deps: CoreDeps, raw: ReviewOutput, headDir: string, files: Set<string>, source: ReturnType<typeof callSource>) {
+  const checked = checkOutput(relativisePaths(raw, headDir), deps.lineCounter ?? repoLineCounter(headDir), deps.warn);
+  return stampSource(
+    checked.findings.filter((f) => files.has(f.path)),
+    source,
+  );
 }
 
 /** The findings of the K9 units that answered, and the ids of the units a rate-limit retry must not run again. */
@@ -6348,7 +6429,7 @@ function settleK9Calls(
     turns: 0,
     usage: NO_USAGE as TokenUsage,
   };
-  const own = new Set(files.map((f) => f.filename));
+  const batchFiles = new Set(files.map((f) => f.filename));
   for (const { unit, r } of calls) {
     total.dropped.delete(unit.id);
     if (!r.ok) {
@@ -6367,15 +6448,48 @@ function settleK9Calls(
       deps.warn(`K9 unit ${unit.id} returned no usable output (${r.value.terminalReason}) and is dropped.`);
       continue;
     }
-    const checked = checkOutput(relativisePaths(raw, headDir), deps.lineCounter ?? repoLineCounter(headDir), deps.warn, false);
-    const found = stampSource(
-      checked.findings.filter((f) => own.has(f.path)),
-      callSource(deps, limits, `k9:${unit.id}`, r.value.model),
-    );
+    const found = batchFileFindings(deps, raw, headDir, batchFiles, callSource(deps, limits, `k9:${unit.id}`, r.value.model));
     deps.log(`K9 unit ${unit.id}: ${found.length} finding(s), ${r.value.turns} turns, $${r.value.costUsd.toFixed(2)}`);
     total.findings.push(...found);
   }
   return total;
+}
+
+type OwnSettled = { ran: boolean; findings: Finding[]; dropped: boolean };
+
+function settleOwnCall(
+  deps: CoreDeps,
+  limits: Pick<CallLimits, "model">,
+  call: Awaited<ReturnType<typeof attempt<Awaited<ReturnType<typeof runProvider>>>>> | undefined,
+  files: ReviewFile[],
+  headDir: string,
+  carried?: OwnSettled,
+) {
+  const none = { costUsd: 0, turns: 0, usage: NO_USAGE as TokenUsage };
+  if (carried) return { settled: carried, ...none };
+  if (!call) return { settled: { ran: false, findings: [], dropped: false }, ...none };
+  if (!call.ok) {
+    deps.warn(`The own prompt's call failed and is dropped: ${call.error}`);
+    return { settled: { ran: true, findings: [], dropped: true }, ...none, costUsd: call.costUsd };
+  }
+  const r = call.value;
+  const spent = { costUsd: r.costUsd, turns: r.turns, usage: r.usage ?? NO_USAGE };
+  const raw = !r.isError ? (r.structuredOutput as ReviewOutput | undefined) : undefined;
+  if (!raw || r.terminalReason === "budget") {
+    deps.warn(`The own prompt's call returned no usable output (${r.terminalReason}) and is dropped.`);
+    return { settled: { ran: true, findings: [], dropped: true }, ...spent };
+  }
+  let found: Finding[];
+  try {
+    found = batchFileFindings(deps, raw, headDir, new Set(files.map((f) => f.filename)), callSource(deps, limits, "prompt", r.model));
+  } catch (error) {
+    deps.warn(
+      `The own prompt's call returned output that does not fit the findings schema and is dropped: ${error instanceof Error ? error.message : String(error)}`,
+    );
+    return { settled: { ran: true, findings: [], dropped: true }, ...spent };
+  }
+  deps.log(`Own prompt: ${found.length} finding(s), ${r.turns} turns, $${r.costUsd.toFixed(2)}`);
+  return { settled: { ran: true, findings: found, dropped: false }, ...spent };
 }
 
 /** Where a rate-limited call waits before its one retry, in ms. Overridable through `Deps` so tests do not sleep. */
@@ -6413,7 +6527,7 @@ async function reviewBatchBackingOff(...args: Parameters<typeof reviewBatch>): P
   const wait = deps.rateLimitBackoffMs ?? RATE_LIMIT_BACKOFF_MS;
   deps.warn(`Batch ${part.index} of ${part.total} was rate-limited; retrying once in ${wait / 1000} s.`);
   await pause(deps, wait);
-  const again = await reviewBatch(deps, limits, ctx, files, threads, part, budgetUsd, first.k9);
+  const again = await reviewBatch(deps, limits, ctx, files, threads, part, budgetUsd, first.k9, first.own);
   return {
     ...again,
     turns: first.turns + again.turns,

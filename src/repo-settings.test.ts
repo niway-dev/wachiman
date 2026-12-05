@@ -28,6 +28,48 @@ describe("parseRepoSettings", () => {
     });
   });
 
+  describe("prompt (the repository's own review prompt)", () => {
+    test("file and runs; runs defaults to beside", () => {
+      expect(parseRepoSettings("prompt:\n  file: docs/review-task.md\n  runs: beside\n").prompt).toEqual({
+        file: "docs/review-task.md",
+        runs: "beside",
+      });
+      expect(parseRepoSettings("prompt:\n  file: docs/review-task.md\n").prompt).toEqual({ file: "docs/review-task.md", runs: "beside" });
+    });
+
+    test("the path is kept as git spells it, so ./docs//review-task.md finds docs/review-task.md", () => {
+      expect(parseRepoSettings("prompt:\n  file: ./docs//review-task.md\n").prompt?.file).toBe("docs/review-task.md");
+    });
+
+    test("no prompt key, or one set to nothing, is off", () => {
+      expect(parseRepoSettings("effort: high\n")).not.toHaveProperty("prompt");
+      expect(parseRepoSettings("prompt:\n")).not.toHaveProperty("prompt");
+    });
+
+    test("runs: instead is ignored with a notice that names the allowed value, and the other keys are kept", () => {
+      const settings = parseRepoSettings("effort: high\nprompt:\n  file: a.md\n  runs: instead\n");
+      expect(settings).not.toHaveProperty("prompt");
+      expect(settings.effort).toBe("high");
+      expect(settings.reviewNotices).toEqual(['.wachiman.yml: prompt.runs must be beside, got "instead"; ignored']);
+    });
+
+    test.each([
+      ["a prompt that is not a mapping", "prompt: a.md\n"],
+      ["no file", "prompt:\n  runs: beside\n"],
+      ["a file that is not text", "prompt:\n  file: 3\n"],
+      ["an absolute path", "prompt:\n  file: /etc/passwd\n"],
+      ["a path that leaves the repository", "prompt:\n  file: ../x.md\n"],
+      ["a runs that is not a word", "prompt:\n  file: a.md\n  runs: 3\n"],
+    ])("%s is ignored with a notice, never an error", (_name, yaml) => {
+      const settings = parseRepoSettings(`model: claude-sonnet-5-5\n${yaml}`);
+      expect(settings).not.toHaveProperty("prompt");
+      expect(settings.model).toBe("claude-sonnet-5-5");
+      expect(settings.reviewNotices).toHaveLength(1);
+      expect(settings.reviewNotices?.[0]).toContain(".wachiman.yml: prompt");
+      expect(settings.reviewNotices?.[0]).toEndWith("; ignored");
+    });
+  });
+
   test("an empty file, comments only and keys with no value hold nothing", () => {
     expect(parseRepoSettings("")).toEqual({});
     expect(parseRepoSettings("# model: x\n# effort: high\n")).toEqual({});

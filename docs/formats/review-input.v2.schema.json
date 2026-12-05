@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/niway-dev/wachiman/docs/formats/review-input.v2.schema.json",
   "title": "Wachiman review input, version 2",
-  "description": "A change to review, as a source connector writes it for the review core. The in-memory input also carries headDir, the checkout or snapshot of change.head.sha; it is never written to a file, so it is not part of this schema.",
+  "description": "A change to review, as a source connector writes it for the review core. The in-memory input also carries headDir, the checkout or snapshot of change.head.sha, and ownPrompt, the repository's own review prompt of a local run, already read; neither is ever written to a file, so neither is part of this schema.",
   "type": "object",
   "additionalProperties": false,
   "required": ["format", "change", "files", "instructions", "scope"],

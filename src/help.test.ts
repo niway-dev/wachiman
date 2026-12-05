@@ -119,6 +119,8 @@ describe("a page per command", () => {
   test("local, ask and loop describe their flags with defaults and the variables they read", () => {
     const local = commandHelp(["local"])!;
     expect(local).toContain("--max-depth <n>");
+    expect(local).toMatch(/\n\s+--prompt <file>\s+Run the repository's own review prompt/);
+    expect(local).toMatch(/\n\s+--prompt-runs beside\s+The role of --prompt/);
     expect(local).toContain("Default: 250");
     expect(local).toContain("WACHIMAN_HOME");
     expect(local).toContain("ANTHROPIC_API_KEY");

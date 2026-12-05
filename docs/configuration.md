@@ -818,6 +818,10 @@ paths:                  # optional: places a person should always look at, see "
 #   sibling_conventions: true
 #   rewritten_assertions: true
 #   lockfile_check: true
+# Optional, local reviews only. The repository's own review prompt (see "The prompt key" below).
+# prompt:
+#   file: docs/review-task.md
+#   runs: beside
 # Optional. Line budget of the repository memory (see "The memory key" below).
 # memory:
 #   min_evidence: 2
@@ -841,8 +845,25 @@ paths:                  # optional: places a person should always look at, see "
   workflow uses.
 - `paths` is a list of path rules; see [Path rules](#path-rules-paths) below.
 - `review` holds opt-in review behaviors; see "The `review` key" below.
+- `prompt` names the repository's own review prompt; see "The `prompt` key" below. Local reviews only.
 - `init` does not ask for `model` or `effort`; a new file carries them commented out, and a commented-out
   `paths:` example.
+
+**The `prompt` key ([ADR 0069](adr/0069-a-repository-may-run-its-own-review-prompt-beside-or-instead-of-patrols-task-and-the-review-says-so.md)).**
+Off unless set, and read only by `wachiman local`: nothing in GitHub Actions reads it. `file` is a path
+relative to the repository root and `runs` is `beside` (the default, and the only role built so far;
+`instead` makes the whole `prompt` key ignored, with a notice naming `beside`, and the run goes on
+without an own prompt). The file holds the task only: what to look for and
+how to judge it. On every batch, including one with no code, `wachiman local` makes one more model call
+whose task is the file's text, inside Wachiman's own framing (the diff, the repository instructions, the
+severity rules) and findings schema, with the same tools and readable directories as the review call.
+Its findings carry the source `prompt`. The setting is read at the merge-base (HEAD with `--working-tree`), so a branch cannot change it, and a run from an `--input` file reads no setting;
+`wachiman local --prompt <file>` (with `--prompt-runs beside`) reads the file from the working tree instead,
+and wins over the setting. A file that is missing (at the merge-base, a link, folder or submodule counts as missing), empty, not UTF-8 text or over 64 KB stops the run with exit 2 before any
+model call; it is never cut. The estimate counts the extra call on every batch. A batch with room for the
+review call alone makes no own-prompt call, and the summary line says on how many batches the prompt did not
+run and how many returned nothing usable (that call is dropped, like a failed K9 call). A broken `prompt` key is ignored with
+a notice, like a broken `review` value, and the rest of the file still applies; the run goes on without the prompt.
 
 **The `review` key ([ADR 0064](adr/0064-new-review-behavior-is-opt-in-per-repository-and-off-by-default.md)).**
 Review behavior added after the first release ships off. A repository turns it on here, and

@@ -15,6 +15,14 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { loadConfig, parseRanker, UsageError, type EngineConfig, type RankerSetting } from "./config";
 import {
+  DEFAULT_OWN_PROMPT_ROLE,
+  loadOwnPrompt,
+  OWN_PROMPT_ROLES,
+  workingTreeReader,
+  type OwnPromptRole,
+  type OwnPromptSetting,
+} from "./own-prompt";
+import {
   buildLocalInput,
   DEFAULT_MAX_DEPTH,
   EMPTY_TREE_LABEL,
@@ -107,6 +115,7 @@ export interface LocalArgs {
   input?: string;
   /** `--mode patrol|detective`: the review depth for this run. The CLI hands it to the engine as `WACHIMAN_MODE`, so it wins over the environment and `.wachiman.yml`. */
   mode?: "patrol" | "detective";
+  prompt?: OwnPromptSetting;
   /** `--ranker jev` turns the finding ranker on for this run, `--ranker off` turns it off. It and `WACHIMAN_RANKER` are the only local switches: `.wachiman.yml` is ignored (ADR 0072). */
   ranker?: RankerSetting;
 }
@@ -115,7 +124,7 @@ export const localUsage = `wachiman local [paths…] [--base <ref> | --from <com
                [--input <file>] [--format terminal|markdown|json] [--output <file>]
                [--profile <name>] [--agent-prompt] [--history] [--verify | --no-verify] [--no-memory]
                [--result-version 1|2] [--working-tree staged|all] [--mode patrol|detective] [--ranker jev|off]
-               [--distributed-repo | --no-distributed-repo] [--sibling <dir>]…`;
+               [--prompt <file> [--prompt-runs beside]] [--distributed-repo | --no-distributed-repo] [--sibling <dir>]…`;
 
 /** Every flag `local` takes. `ask` takes the subset it names in `ask-command`. */
 export const LOCAL_FLAGS = [
@@ -138,6 +147,8 @@ export const LOCAL_FLAGS = [
   "--format",
   "--input",
   "--mode",
+  "--prompt",
+  "--prompt-runs",
   "--ranker",
 ] as const;
 
@@ -171,6 +182,8 @@ export function parseFlags(argv: string[], command: string, accepted: readonly s
   let sawDistributed = false;
   let sawNoDistributed = false;
   const picked: string[] = [];
+  let promptFile: string | undefined;
+  let promptRuns: string | undefined;
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (!arg.startsWith("--")) {
@@ -234,6 +247,14 @@ export function parseFlags(argv: string[], command: string, accepted: readonly s
       const v = value();
       if (v !== "patrol" && v !== "detective") throw new UsageError(`--mode must be patrol or detective, got "${v}".`);
       args.mode = v;
+    } else if (name === "--prompt") {
+      if (promptFile !== undefined) throw new UsageError("--prompt was given twice.");
+      promptFile = value();
+    } else if (name === "--prompt-runs") {
+      const v = value();
+      if (!(OWN_PROMPT_ROLES as readonly string[]).includes(v))
+        throw new UsageError(`--prompt-runs must be ${OWN_PROMPT_ROLES.join(" or ")}, got "${v}".`);
+      promptRuns = v;
     } else if (name === "--ranker") {
       const v = parseRanker(value());
       if (v === undefined) throw new UsageError("--ranker must be off or jev.");
@@ -244,6 +265,8 @@ export function parseFlags(argv: string[], command: string, accepted: readonly s
       args.input = v;
     } else throw new UsageError(`Unknown option ${name} for ${command}.`);
   }
+  if (promptRuns !== undefined && promptFile === undefined) throw new UsageError("--prompt-runs needs --prompt.");
+  if (promptFile !== undefined) args.prompt = { file: promptFile, runs: (promptRuns ?? DEFAULT_OWN_PROMPT_ROLE) as OwnPromptRole };
   if (sawVerify && sawNoVerify) throw new UsageError("--verify and --no-verify cannot be used together.");
   if (sawDistributed && sawNoDistributed) throw new UsageError("--distributed-repo and --no-distributed-repo cannot be used together.");
   if (sawNoDistributed && args.siblings)
@@ -322,6 +345,7 @@ export function readInputFile(path: string): Omit<ReviewInput, "headDir"> {
     throw new UsageError(`--input ${path}: lockfileCheck must be true when present.`);
   // In memory only (docs/formats): the head the agent reads is always the engine's own snapshot.
   if ("headDir" in input) throw new UsageError(`--input ${path} carries headDir, which a review input file never holds.`);
+  if ("ownPrompt" in input) throw new UsageError(`--input ${path} carries ownPrompt, which a review input file never holds: use --prompt.`);
   return input as Omit<ReviewInput, "headDir">;
 }
 
@@ -585,6 +609,7 @@ export function localScopeInput(p: {
   refs?: LocalRefs;
   /** True for `wachiman ask`: it is not a review, so a missing `.wachiman.yml` gets no notice. */
   quietMissingSettings?: boolean;
+  prompt?: string;
 }): { input: ReviewInput; release: () => void } {
   if (p.workingTree) {
     const built = workingTreeInput({
@@ -594,6 +619,7 @@ export function localScopeInput(p: {
       log: p.log,
       warn: p.warn,
       quietMissingSettings: p.quietMissingSettings,
+      prompt: p.prompt,
     });
     p.log(`mode: working tree (${p.workingTree})`);
     p.log(`base: HEAD (${short(built.input.change.base.sha)})`);
@@ -612,6 +638,7 @@ export function localScopeInput(p: {
     warn: p.warn,
     refs: p.refs,
     quietMissingSettings: p.quietMissingSettings,
+    prompt: p.prompt,
   });
   const { refs } = built;
   const commits = `${refs.depth} commit${refs.depth === 1 ? "" : "s"}`;
@@ -647,7 +674,9 @@ export function sizeWarning(estimate: ReviewEstimate, budgetUsd: number, model: 
       ? `above the $${roomUsd.toFixed(2)} the batches get out of this run's budget, $${budgetUsd.toFixed(2)} (WACHIMAN_BUDGET_USD), once the verifier and memory reserves are taken`
       : `above this run's budget, $${budgetUsd.toFixed(2)} (WACHIMAN_BUDGET_USD)`;
   const terms =
-    estimate.callsPerBatch === undefined ? `${estimate.batches} batches × $${estimate.perBatchUsd.toFixed(2)}` : estimateTerms(estimate);
+    estimate.callsPerBatch === undefined && estimate.ownPromptCalls === undefined
+      ? `${estimate.batches} batches × $${estimate.perBatchUsd.toFixed(2)}`
+      : estimateTerms(estimate);
   return `warning: reviewing all of this would cost about $${estimate.usd.toFixed(2)} at API prices (${terms} for ${model}), ${above}. Local runs are never refused; this one continues and stops at that budget, so the review may be partial. Raise WACHIMAN_BUDGET_USD to cover the estimate, or review less.`;
 }
 
@@ -734,6 +763,7 @@ export async function runLocal(
         log: io.stderr,
         warn: io.stderr,
         refs: resolved.refs,
+        prompt: args.prompt?.file,
       });
       input = scope.input;
       release = scope.release;
@@ -755,7 +785,13 @@ export async function runLocal(
           : snapshotHead(repoDir, head);
       release = () => removeSnapshot(snapshot.dir);
       warnSnapshotDifferences(snapshot, io.stderr);
-      input = { ...fromFile, headDir: snapshot.dir };
+      input = {
+        ...fromFile,
+        headDir: snapshot.dir,
+        ...(args.prompt
+          ? { ownPrompt: loadOwnPrompt(args.prompt, { kind: "working-tree" }, workingTreeReader(repoDir, args.prompt.file)) }
+          : {}),
+      };
       io.stderr(`head: ${short(head)}`);
     }
     const { kept, dropped } = filterFiles(input.files, [...DEFAULT_EXCLUDE, ...config.exclude], input.scope);
@@ -817,7 +853,7 @@ export async function runLocal(
         reviewable.map((f) => f.filename),
       ),
     );
-    const warning = sizeWarning(estimateFor(kept, config, input.pathRules), config.budgetUsd, config.model, room);
+    const warning = sizeWarning(estimateFor(kept, config, input.pathRules, input.ownPrompt?.runs), config.budgetUsd, config.model, room);
     if (warning) io.stderr(warning);
     const usage = await usageOpening;
     const recorder = usage.begin(

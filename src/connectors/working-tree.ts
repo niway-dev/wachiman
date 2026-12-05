@@ -23,7 +23,7 @@ import { GIT_BASE_ARGS, gitEnv, spawnGit, type GitRunner } from "../evidence";
 import { REVIEW_INPUT_V2, type ReviewInput } from "../formats";
 import { resolveScope } from "../engine";
 import { SETTINGS_PATH } from "../repo-settings";
-import { blobReader, localFiles, localInstructions, localPathPolicy, localReviewPolicy } from "./local-git";
+import { blobReader, localFiles, localInstructions, localOwnPrompt, localPathPolicy, localReviewPolicy } from "./local-git";
 
 type Spawn = typeof spawnSync;
 const hash = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
@@ -65,6 +65,7 @@ export function workingTreeInput(p: {
   afterManifest?: () => void;
   /** True where the run is not a review (`wachiman ask`): no notice for a missing `.wachiman.yml`. */
   quietMissingSettings?: boolean;
+  prompt?: string;
 }): { input: ReviewInput; release: () => void } {
   const source = p.git ?? spawnGit;
   const runSource = (args: string[]) => {
@@ -282,6 +283,14 @@ export function workingTreeInput(p: {
     // The instruction files and the settings file at the base commit come from one listing of its tree.
     const atBase = blobReader(top, base, git);
     const policy = localReviewPolicy(top, base, "HEAD", p.warn, git, atBase, !p.quietMissingSettings);
+    const ownPrompt = localOwnPrompt({
+      policy,
+      flag: p.prompt,
+      repoDir: p.repoDir,
+      sha: base,
+      read: atBase,
+      quiet: p.quietMissingSettings,
+    });
     const { pathRules, pathPolicyChanged } = localPathPolicy(
       () => {
         // The snapshot holds the working tree's blobs as plain files, so a link is its target text.
@@ -311,6 +320,7 @@ export function workingTreeInput(p: {
       ...(policy.siblingConventions ? { siblingConventions: true as const } : {}),
       ...(policy.rewrittenAssertions ? { rewrittenAssertions: true as const } : {}),
       ...(policy.lockfileCheck ? { lockfileCheck: true as const } : {}),
+      ...(ownPrompt ? { ownPrompt } : {}),
     };
     return { input, release };
   } catch (e) {
