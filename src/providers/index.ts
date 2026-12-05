@@ -29,14 +29,13 @@ export function getProvider(
     dryRun: boolean;
     pricePerMTok?: string;
     effort: Effort;
-    /**
-     * `subscription`: the local command. Claude Code runs on the signed-in `claude`; Codex (only
-     * with `WACHIMAN_EXP_LOCAL_CODEX=1`) on the signed-in `codex`, whose `auth.json` is lent to each call.
-     */
+    /** `subscription`: the local command, on the signed-in `claude` or (ADR 0073) the signed-in `codex`. */
     auth?: ClaudeAuth;
     configDir?: string;
     /** Claude Code, subscription mode: the stored path of an external profile's binary. */
     binary?: string;
+    /** Codex, subscription mode: the Codex home whose sign-in is lent; default `codexSignInHome(process.env)`. */
+    signInHome?: string;
   },
 ): ProviderAdapter {
   if (name === "claude-code") {
@@ -56,7 +55,7 @@ export function getProvider(
     return new CodexProvider({
       model: options.model,
       requireApiKey: !local && !options.dryRun,
-      ...(local ? { signInHome: codexSignInHome(process.env) } : {}),
+      ...(local ? { signInHome: options.signInHome ?? codexSignInHome(process.env) } : {}),
       priceOverride: options.pricePerMTok,
       reasoningEffort: options.effort,
       // A dry run uses the machine's own Codex login, like the Claude Code adapter's dry run.

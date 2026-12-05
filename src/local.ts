@@ -528,19 +528,16 @@ export function localCodexAllowed(provider: string, env: Record<string, string |
   return true;
 }
 
-/**
- * The Codex half of `openLocalSession` (ADR 0073): the signed-in `codex`, no account profile, and a
- * verifier only on a model named for it, since the default verifier is a Claude model.
- */
+/** The Codex half of `openLocalSession` (ADR 0073). */
 function openLocalCodexSession(
   config: EngineConfig,
   env: Record<string, string | undefined>,
   stderr: (line: string) => void,
   deps: LocalDeps,
 ): LocalSession {
-  if (config.verify && env.WACHIMAN_VERIFIER_MODEL === undefined) {
+  if (config.verify && config.verifierModel.startsWith("claude")) {
     throw new UsageError(
-      "--verify on Codex needs WACHIMAN_VERIFIER_MODEL (a Codex model, such as gpt-6.1-sol): the default verifier is a Claude model.",
+      `--verify on Codex needs WACHIMAN_VERIFIER_MODEL set to a Codex model, such as gpt-6.1-sol: the verifier model is ${config.verifierModel}.`,
     );
   }
   if (env.OPENAI_API_KEY || env.CODEX_API_KEY) {
@@ -551,12 +548,18 @@ function openLocalCodexSession(
   const state = { interrupted: false };
   const make = (model: string, effort: EngineConfig["effort"]) =>
     interruptible(
-      (deps.getProvider ?? defaultGetProvider)("codex", { ...config, model, effort, dryRun: false, auth: "subscription" }),
+      (deps.getProvider ?? defaultGetProvider)("codex", {
+        ...config,
+        model,
+        effort,
+        dryRun: false,
+        auth: "subscription",
+        signInHome: signIn,
+      }),
       state,
     );
   const provider = make(config.model, config.effort);
   provider.preflight();
-  // The verifier is its own adapter on its own model, always at effort high (ADR 0027).
   const verifier = config.verify ? make(config.verifierModel, "high") : undefined;
   verifier?.preflight();
   const profileNote = "your signed-in `codex` (its sign-in only, lent to a fresh Codex home for each call)";

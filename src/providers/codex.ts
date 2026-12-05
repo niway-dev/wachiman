@@ -17,7 +17,7 @@
  */
 import { spawnSync } from "node:child_process";
 import { spawnCapture } from "./spawn";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { TokenUsage } from "../cost";
@@ -186,7 +186,6 @@ export function buildChildEnv(
   return child;
 }
 
-/** The one file copied from the developer's Codex home in local mode: the CLI's own sign-in. */
 export const SIGN_IN_FILE = "auth.json";
 
 /** Local mode only: telemetry and history off (ADR 0073 decision 4). */
@@ -199,7 +198,7 @@ export const LOCAL_CONFIG = [
   "check_for_update_on_startup=false",
 ] as const;
 
-/** Copies the sign-in into a call's fresh Codex home and returns what was lent (ADR 0073 decision 2). */
+/** ADR 0073 decision 2. */
 export function lendSignIn(fromHome: string, toHome: string): string {
   const bytes = readFileSync(join(fromHome, SIGN_IN_FILE));
   writeFileSync(join(toHome, SIGN_IN_FILE), bytes, { mode: 0o600 });
@@ -231,9 +230,15 @@ export function returnSignIn(fromHome: string, toHome: string, lent: string): "u
     return "kept";
   }
   if (current !== lent) return "kept";
-  const temp = `${source}.wachiman-${process.pid}`;
-  writeFileSync(temp, copy, { mode: 0o600 });
-  renameSync(temp, source);
+  // The rename lands on the real file, so a symlinked auth.json stays a symlink.
+  const target = realpathSync(source);
+  const temp = `${target}.wachiman-${process.pid}`;
+  try {
+    writeFileSync(temp, copy, { mode: 0o600 });
+    renameSync(temp, target);
+  } finally {
+    rmSync(temp, { force: true });
+  }
   return "returned";
 }
 
@@ -359,7 +364,6 @@ export class CodexProvider implements ProviderAdapter {
        * environment, and `LOCAL_CONFIG` is added. See docs/providers/codex.md.
        */
       signInHome?: string;
-      /** Where a sign-in that could not be written back is reported. Default: stderr. */
       warn?: (line: string) => void;
     },
   ) {
@@ -394,7 +398,7 @@ export class CodexProvider implements ProviderAdapter {
     return `${prettyModel(this.opts.model)} via Codex${this.version ? ` ${this.version}` : ""}`;
   }
 
-  /** Every token this adapter lent or saw written back, so a refresh does not hide the ones the sandbox could read. */
+  /** ADR 0073 decision 5. */
   private readonly lentSecrets = new Set<string>();
 
   private rememberSecrets(text: string) {
@@ -406,7 +410,7 @@ export class CodexProvider implements ProviderAdapter {
     try {
       this.rememberSecrets(readFileSync(join(this.opts.signInHome, SIGN_IN_FILE), "utf8"));
     } catch {
-      // The tokens remembered from each lend still apply.
+      // ADR 0073 decision 5.
     }
     return leaksKey(texts, "", [...this.lentSecrets]);
   }
@@ -451,7 +455,6 @@ export class CodexProvider implements ProviderAdapter {
       );
       const durationMs = Date.now() - started;
       const timedOut = run.signal === "SIGKILL";
-      // Also after a kill: a refresh may already be in the copy, and `returnSignIn` refuses a half-written one.
       if (signInHome !== undefined && lent !== undefined) {
         // ADR 0073 decision 2: the write-back is best effort and never fails a call already paid for.
         let outcome: ReturnType<typeof returnSignIn> | "failed";

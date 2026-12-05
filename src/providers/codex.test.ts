@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { chmodSync, mkdtempSync as mkdtempRaw, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, lstatSync, mkdtempSync as mkdtempRaw, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadConfig } from "../config";
@@ -25,7 +25,6 @@ import {
 import { codexSignInHome, DEFAULT_MODELS, getProvider, PROVIDER_NAMES } from "./index";
 
 const temps: string[] = [];
-/** `mkdtempSync` that removes the directory after the file's tests. */
 const mkdtempSync = (prefix: string) => {
   const dir = mkdtempRaw(prefix);
   temps.push(dir);
@@ -398,10 +397,25 @@ echo '{"type":"turn.completed","usage":{"input_tokens":10,"output_tokens":1}}'`)
   test("the call gets the sign-in byte for byte, even a byte that is not UTF-8", () => {
     const from = mkdtempSync(join(tmpdir(), "codex-signin-"));
     const to = mkdtempSync(join(tmpdir(), "codex-call-"));
-    const bytes = Buffer.from([0x7b, 0x22, 0x61, 0x22, 0x3a, 0x22, 0xe9, 0x22, 0x7d]); // {"a":"\xe9"}
+    const bytes = Buffer.from([0x7b, 0x22, 0x61, 0x22, 0x3a, 0x22, 0xe9, 0x22, 0x7d]);
     writeFileSync(join(from, "auth.json"), bytes);
     lendSignIn(from, to);
     expect(readFileSync(join(to, "auth.json")).equals(bytes)).toBe(true);
+  });
+
+  test("a refresh written back through a symlinked sign-in keeps the symlink and leaves no temp file", () => {
+    const real = mkdtempSync(join(tmpdir(), "codex-dotfiles-"));
+    const from = mkdtempSync(join(tmpdir(), "codex-signin-"));
+    const to = mkdtempSync(join(tmpdir(), "codex-call-"));
+    writeFileSync(join(real, "auth.json"), '"A"');
+    symlinkSync(join(real, "auth.json"), join(from, "auth.json"));
+    const lent = lendSignIn(from, to);
+    writeFileSync(join(to, "auth.json"), '"B"');
+    expect(returnSignIn(from, to, lent)).toBe("returned");
+    expect(lstatSync(join(from, "auth.json")).isSymbolicLink()).toBe(true);
+    expect(readFileSync(join(real, "auth.json"), "utf8")).toBe('"B"');
+    expect(readdirSync(real)).toEqual(["auth.json"]);
+    expect(readdirSync(from)).toEqual(["auth.json"]);
   });
 
   test("a refreshed copy does not overwrite a sign-in another codex changed meanwhile", () => {

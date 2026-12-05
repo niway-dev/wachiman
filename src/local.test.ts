@@ -706,7 +706,6 @@ describe("wachiman local", () => {
 
   describe("on the signed-in codex (WACHIMAN_EXP_LOCAL_CODEX=1)", () => {
     const CODEX_ANSWER = JSON.stringify(JSON.parse(OK_RESULT).structured_output);
-    /** A `codex` stub beside the `claude` one: logs each call's arguments and environment, then answers. */
     const codexStub = (bin: string) => {
       const log = join(bin, "codex-log");
       writeFileSync(
@@ -781,8 +780,17 @@ echo '{"type":"turn.completed","usage":{"input_tokens":1000,"cached_input_tokens
       const v = local("ok", ["--verify"], { WACHIMAN_PROVIDER: "codex", WACHIMAN_EXP_LOCAL_CODEX: "1", CODEX_HOME: signedIn() });
       expect(v.code).toBe(2);
       expect(v.stderr).toContain("WACHIMAN_VERIFIER_MODEL");
+      const c = local("ok", ["--verify"], {
+        WACHIMAN_PROVIDER: "codex",
+        WACHIMAN_EXP_LOCAL_CODEX: "1",
+        CODEX_HOME: signedIn(),
+        WACHIMAN_VERIFIER_MODEL: "claude-opus-5-5",
+      });
+      expect(c.code).toBe(2);
+      expect(c.stderr).toContain("the verifier model is claude-opus-5-5");
       expect(r.calls()).toEqual([]);
       expect(v.calls()).toEqual([]);
+      expect(c.calls()).toEqual([]);
     }, 30_000);
 
     test("a codex that is not signed in stops the run before any call", () => {
