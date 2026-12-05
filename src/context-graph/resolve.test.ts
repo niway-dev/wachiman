@@ -1,0 +1,89 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import { rmSync } from "node:fs";
+import { buildIndex } from "../syntax/index.ts";
+import { resolveModuleFiles, resolveName } from "./resolve.ts";
+import { GO_FILES, TS_FILES, writeRepo } from "./testing.ts";
+
+const roots: string[] = [];
+afterEach(() => {
+  for (const r of roots.splice(0)) rmSync(r, { recursive: true, force: true });
+});
+async function indexOf(files: Record<string, string>) {
+  const repo = writeRepo(files);
+  roots.push(repo.root);
+  return buildIndex(repo.root, repo.files);
+}
+
+describe("resolveName in Go", () => {
+  test("finds a helper in another file of the same package", async () => {
+    const index = await indexOf(GO_FILES);
+    expect(resolveName(index, "capText", null, "pkg/store/store.go")).toMatchObject({ def: { file: "pkg/store/util.go" } });
+  });
+
+  test("prefers the same file, then the package, over a same-named definition elsewhere", async () => {
+    const index = await indexOf({ ...GO_FILES, "other/util.go": "package other\n\nfunc capText(b string) string {\n\treturn b\n}\n" });
+    expect(resolveName(index, "capText", null, "pkg/store/store.go")).toMatchObject({ def: { file: "pkg/store/util.go" } });
+    expect(resolveName(index, "capText", null, "other/util.go")).toMatchObject({ def: { file: "other/util.go" } });
+  });
+
+  test("resolves a package-qualified call through the import path and drops the standard library", async () => {
+    const index = await indexOf(GO_FILES);
+    expect(resolveName(index, "Redact", "ks", "pkg/runner/runner.go")).toMatchObject({ def: { name: "Redact", container: "Store" } });
+    expect(resolveName(index, "Println", "fmt", "pkg/runner/runner.go")).toBeNull();
+    const qualified = await indexOf({ ...GO_FILES, "pkg/runner/b.go": 'package runner\n\nimport "example.com/app/pkg/store"\n\nfunc B() { store.Free() }\n', "pkg/store/free.go": "package store\n\nfunc Free() {}\n" });
+    expect(resolveName(qualified, "Free", "store", "pkg/runner/b.go")).toMatchObject({ def: { file: "pkg/store/free.go" } });
+  });
+
+  test("narrows a method call by the receiver type when it is known", async () => {
+    const files = {
+      "p/a.go": "package p\n\ntype A struct{}\n\nfunc (a *A) Run() {}\n",
+      "p/b.go": "package p\n\ntype B struct{}\n\nfunc (b *B) Run() {}\n\ntype Holder struct {\n\tb *B\n}\n",
+      "p/c.go": "package p\n\nfunc use() {}\n",
+    };
+    const index = await indexOf(files);
+    expect(resolveName(index, "Run", "x", "p/c.go")).toMatchObject({ ambiguous: [{ container: "A" }, { container: "B" }] });
+    expect(resolveName(index, "Run", "x", "p/c.go", { types: { x: "B" } })).toMatchObject({ def: { container: "B" } });
+    expect(resolveName(index, "Run", "h.b", "p/c.go")).toMatchObject({ def: { container: "B" } });
+  });
+
+  test("falls back to a unique global definition, and reports several as ambiguous", async () => {
+    const index = await indexOf({ "a/x.go": "package a\n\nfunc Only() {}\nfunc Twice() {}\n", "b/y.go": "package b\n\nfunc Twice() {}\n", "c/z.go": "package c\n\nfunc Use() {}\n" });
+    expect(resolveName(index, "Only", null, "c/z.go")).toMatchObject({ def: { file: "a/x.go" } });
+    expect(resolveName(index, "Twice", null, "c/z.go")).toMatchObject({ ambiguous: [{ file: "a/x.go" }, { file: "b/y.go" }] });
+    expect(resolveName(index, "Missing", null, "c/z.go")).toBeNull();
+  });
+});
+
+describe("resolveName in TypeScript", () => {
+  test("follows a relative import with extension guessing", async () => {
+    const index = await indexOf({ ...TS_FILES, "src/other/math.ts": "export function double(n: number) { return n; }\n" });
+    expect(resolveName(index, "double", null, "src/service.ts")).toMatchObject({ def: { file: "src/math.ts" } });
+  });
+
+  test("resolves index files, .js specifiers and renamed imports", async () => {
+    const index = await indexOf({
+      "src/lib/index.ts": "export function real() {}\n",
+      "src/util.ts": "export const u = 1;\n",
+      "src/app.ts": 'import { real as alias } from "./lib";\nimport { u } from "./util.js";\n',
+    });
+    expect(resolveModuleFiles(index, "src/app.ts", "./lib")).toEqual(["src/lib/index.ts"]);
+    expect(resolveModuleFiles(index, "src/app.ts", "./util.js")).toEqual(["src/util.ts"]);
+    expect(resolveName(index, "alias", null, "src/app.ts")).toMatchObject({ def: { name: "real" } });
+  });
+
+  test("resolves a workspace package best effort and never a builtin", async () => {
+    const index = await indexOf({
+      "packages/core/src/index.ts": "export function core() {}\n",
+      "packages/core/src/other.ts": "export function core2() {}\n",
+      "apps/web/src/main.ts": 'import { core } from "@acme/core";\nimport { readFileSync } from "node:fs";\n',
+    });
+    expect(resolveModuleFiles(index, "apps/web/src/main.ts", "@acme/core")).toEqual(["packages/core/src/index.ts"]);
+    expect(resolveModuleFiles(index, "apps/web/src/main.ts", "node:fs")).toEqual([]);
+    expect(resolveName(index, "core", null, "apps/web/src/main.ts")).toMatchObject({ def: { file: "packages/core/src/index.ts" } });
+  });
+
+  test("never resolves a global's member to a repository method", async () => {
+    const index = await indexOf({ "src/a.ts": "export class L {\n  log() {}\n}\nconsole.log(1);\n" });
+    expect(resolveName(index, "log", "console", "src/a.ts")).toBeNull();
+  });
+});

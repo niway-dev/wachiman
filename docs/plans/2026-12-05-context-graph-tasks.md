@@ -21,6 +21,13 @@ deletes it. It sits here, not in a root `TASKS.md`, because the root is not an a
   (`truncated`), a 512 KB file cap, `errorFiles` and `skipped`. Reads files through `readHeadLines` of
   `src/evidence.ts`.
 
+## Unit 2 progress (src/context-graph/)
+
+- Done: `changed.ts` (diff hunks to changed definitions), `resolve.ts` (`resolveName`, `Resolver`,
+  `resolveModuleFiles`), `build.ts` (`buildContextGraph`), with tests and shared fixtures in `testing.ts`.
+- Left: `render.ts` (outline with a byte budget), then the `src/engine.ts` switch (a later unit).
+- Next step: `renderContextGraph(graph, budgetBytes)`.
+
 ## Left
 
 - Unit 2: `src/context-graph/` (changed symbols, resolution, rendering) and the `src/engine.ts` switch.

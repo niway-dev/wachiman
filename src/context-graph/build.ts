@@ -1,0 +1,338 @@
+/**
+ * Steps 3 to 5 of the context graph (ADR 0074): for each changed symbol, what it uses (with the used
+ * definitions' bodies), its receiver and which methods hold each lock field, who calls it, and which tests name it.
+ * Every fact carries its provenance: `ast` from the syntax index, `lsp` when a language server answered for an
+ * ambiguous name. Pure apart from `readFile` and the optional `resolver`; the result is plain JSON.
+ */
+import { isTestFile } from "../evidence.ts";
+import type { Def, Ref, SyntaxIndex } from "../syntax/index.ts";
+import { changedSymbols, type ChangedSymbol, type DiffInput } from "./changed.ts";
+import { resolveName, type Resolver } from "./resolve.ts";
+
+export type Provenance = "ast" | "lsp";
+
+export type GraphCaps = {
+  /** Changed symbols kept. */
+  symbols: number;
+  /** Used definitions kept per changed symbol. */
+  uses: number;
+  /** Lines of a used body. */
+  bodyLines: number;
+  /** Characters kept per line. */
+  lineChars: number;
+  callers: number;
+  tests: number;
+  /** A name with this many references or more repo-wide gets no callers and no tests. */
+  commonRefs: number;
+  /** Receiver fields kept. */
+  fields: number;
+  /** Language-server questions for the whole graph. */
+  resolverCalls: number;
+};
+
+export const DEFAULT_GRAPH_CAPS: GraphCaps = {
+  symbols: 12,
+  uses: 8,
+  bodyLines: 40,
+  lineChars: 160,
+  callers: 6,
+  tests: 5,
+  commonRefs: 50,
+  fields: 24,
+  resolverCalls: 20,
+};
+
+export type Span = { file: string; startLine: number; endLine: number };
+
+export type LockInfo = {
+  /** Methods of the receiver that call `Lock` or `RLock` on the field, with the line of the first call. */
+  heldBy: { method: string; line: number }[];
+  /** Set when the changed symbol is a method of the receiver and locks the field. */
+  changedHolds: { line: number } | null;
+  provenance: Provenance;
+};
+
+export type FieldFact = { name: string; typeText: string | null; line: number; lock: LockInfo | null };
+
+export type ReceiverFact = Span & { name: string; kind: string; fields: FieldFact[]; fieldsOmitted: number; provenance: Provenance };
+
+export type UseFact = Span & {
+  name: string;
+  kind: string;
+  signature: string;
+  body: string[];
+  /** The body had more lines than the cap. */
+  bodyCut: boolean;
+  provenance: Provenance;
+};
+
+export type AmbiguousUse = { name: string; candidates: { file: string; line: number }[] };
+
+export type CallerFact = { file: string; line: number; snippet: string; test: boolean; provenance: Provenance };
+
+export type TestFact = { name: string; file: string; line: number; provenance: Provenance };
+
+export type SymbolFact = Span & {
+  name: string;
+  kind: string;
+  container: string | null;
+  signature: string;
+  /** Sorted new-side lines the diff touched in this symbol. */
+  changedLines: number[];
+  wholesale: boolean;
+  provenance: Provenance;
+  receiver: ReceiverFact | null;
+  uses: UseFact[];
+  usesOmitted: number;
+  ambiguous: AmbiguousUse[];
+  callers: {
+    /** In-scope references outside the symbol, tests included. */
+    total: number;
+    shown: CallerFact[];
+    /** The name has `commonRefs` or more references repo-wide, so none are listed. */
+    commonName: number | null;
+  };
+  tests: TestFact[];
+};
+
+export type ContextGraph = {
+  head: string | null;
+  pr: string | null;
+  symbols: SymbolFact[];
+  /** Changed symbols past the cap. */
+  symbolsOmitted: number;
+  notes: string[];
+};
+
+export type ContextGraphInput = {
+  index: SyntaxIndex;
+  diff: DiffInput;
+  /** The file's lines at the head, or `null` when unreadable (`readHeadLines` bound to the checkout). */
+  readFile: (file: string) => string[] | null;
+  resolver?: Resolver;
+  caps?: Partial<GraphCaps>;
+  head?: string;
+  pr?: string;
+};
+
+const LOCK_TYPES = new Set(["sync.Mutex", "sync.RWMutex", "*sync.Mutex", "*sync.RWMutex", "Mutex", "RWMutex", "*Mutex", "*RWMutex"]);
+const RECEIVER_KINDS = new Set(["class", "struct", "interface", "type"]);
+
+const keyOf = (d: Def) => `${d.file}\0${d.kind}\0${d.name}\0${d.startLine}`;
+const escapeRe = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const byPlace = (a: { file: string; line: number }, b: { file: string; line: number }) =>
+  a.file < b.file ? -1 : a.file > b.file ? 1 : a.line - b.line;
+
+export async function buildContextGraph(input: ContextGraphInput): Promise<ContextGraph> {
+  const { index } = input;
+  const caps: GraphCaps = { ...DEFAULT_GRAPH_CAPS, ...input.caps };
+  const notes: string[] = [];
+  if (index.truncated) notes.push("the syntax index hit its time budget; facts may be missing");
+
+  const cache = new Map<string, string[] | null>();
+  const linesOf = (file: string) => {
+    if (!cache.has(file)) cache.set(file, input.readFile(file));
+    return cache.get(file) ?? null;
+  };
+  const clip = (text: string) => text.trimEnd().slice(0, caps.lineChars);
+  const lineText = (file: string, line: number) => linesOf(file)?.[line - 1] ?? "";
+  const span = (d: Def): Span => ({ file: d.file, startLine: d.startLine, endLine: d.endLine });
+  const signatureOf = (d: Def) => clip(lineText(d.file, d.startLine).trim());
+
+  const refsInFile = new Map<string, Ref[]>();
+  for (const refs of index.refsByName.values()) {
+    for (const ref of refs) {
+      const list = refsInFile.get(ref.file);
+      if (list) list.push(ref);
+      else refsInFile.set(ref.file, [ref]);
+    }
+  }
+
+  const methodsByContainer = new Map<string, Def[]>();
+  for (const defs of index.defsByName.values()) {
+    for (const d of defs) {
+      if (d.kind !== "method" || !d.container) continue;
+      const list = methodsByContainer.get(d.container);
+      if (list) list.push(d);
+      else methodsByContainer.set(d.container, [d]);
+    }
+  }
+
+  let resolverCalls = 0;
+  const askResolver = async (name: string, file: string, line: number): Promise<Def | null> => {
+    if (!input.resolver || resolverCalls >= caps.resolverCalls) return null;
+    const col = lineText(file, line).indexOf(name);
+    if (col < 0) return null;
+    resolverCalls++;
+    try {
+      const loc = await input.resolver.definition(file, line, col);
+      if (!loc) return null;
+      const here = (index.defsByFile.get(loc.file) ?? []).filter((d) => d.kind !== "field" && loc.line >= d.startLine && loc.line <= d.endLine);
+      const named = here.filter((d) => d.name === name);
+      const pool = named.length > 0 ? named : here;
+      return pool.sort((a, b) => a.endLine - a.startLine - (b.endLine - b.startLine))[0] ?? null;
+    } catch {
+      return null;
+    }
+  };
+
+  const changed = changedSymbols(index, input.diff);
+  const kept = changed.slice(0, caps.symbols);
+  const symbols: SymbolFact[] = [];
+  for (const symbol of kept) symbols.push(await factsFor(symbol));
+  if (resolverCalls >= caps.resolverCalls) notes.push(`language server questions capped at ${caps.resolverCalls}`);
+
+  return { head: input.head ?? null, pr: input.pr ?? null, symbols, symbolsOmitted: changed.length - kept.length, notes };
+
+  async function factsFor(symbol: ChangedSymbol): Promise<SymbolFact> {
+    const { def } = symbol;
+    const receiverName = def.kind === "method" ? def.container : null;
+    const types: Record<string, string> = {};
+    if (receiverName) {
+      types.this = receiverName;
+      const go = /^func\s*\(\s*(\w+)\s+\*?\s*(\w+)/.exec(lineText(def.file, def.startLine));
+      if (go) types[go[1]!] = go[2]!;
+    }
+    const inside = (d: Def) => d.file === def.file && d.startLine >= def.startLine && d.endLine <= def.endLine;
+
+    // Uses: calls and selectors on the changed lines.
+    const changedLines = new Set(symbol.lines);
+    const uses: UseFact[] = [];
+    const ambiguous: AmbiguousUse[] = [];
+    const seenUse = new Set<string>();
+    const seenAmbiguous = new Set<string>();
+    const ownRefs = (refsInFile.get(def.file) ?? []).filter((r) => changedLines.has(r.line) && r.name !== def.name);
+    ownRefs.sort((a, b) => a.line - b.line);
+    for (const ref of ownRefs) {
+      const resolved = resolveName(index, ref.name, ref.qualifier, ref.file, { types });
+      if (!resolved) continue;
+      let target: Def | null = null;
+      let provenance: Provenance = "ast";
+      if ("def" in resolved) target = resolved.def;
+      else {
+        target = await askResolver(ref.name, ref.file, ref.line);
+        if (target) provenance = "lsp";
+        else if (!seenAmbiguous.has(ref.name)) {
+          seenAmbiguous.add(ref.name);
+          ambiguous.push({
+            name: ref.name,
+            candidates: resolved.ambiguous.map((d) => ({ file: d.file, line: d.startLine })).sort(byPlace),
+          });
+        }
+      }
+      if (!target || target.kind === "field" || inside(target) || keyOf(target) === keyOf(def)) continue;
+      const key = keyOf(target);
+      if (seenUse.has(key)) continue;
+      seenUse.add(key);
+      const text = linesOf(target.file) ?? [];
+      const all = text.slice(target.startLine - 1, target.endLine);
+      uses.push({
+        name: target.name,
+        kind: target.kind,
+        ...span(target),
+        signature: signatureOf(target),
+        body: all.slice(0, caps.bodyLines).map(clip),
+        bodyCut: all.length > caps.bodyLines,
+        provenance,
+      });
+    }
+    uses.sort((a, b) => byPlace({ file: a.file, line: a.startLine }, { file: b.file, line: b.startLine }));
+    const usesOmitted = Math.max(0, uses.length - caps.uses);
+    uses.length -= usesOmitted;
+
+    return {
+      name: def.name,
+      kind: def.kind,
+      container: def.container,
+      ...span(def),
+      signature: signatureOf(def),
+      changedLines: symbol.lines,
+      wholesale: symbol.wholesale,
+      provenance: "ast",
+      receiver: receiverFor(def),
+      uses,
+      usesOmitted,
+      ambiguous,
+      ...callersFor(def),
+    };
+  }
+
+  function receiverFor(def: Def): ReceiverFact | null {
+    const name = def.container;
+    if (!name) return null;
+    const candidates = (index.defsByName.get(name) ?? []).filter((d) => RECEIVER_KINDS.has(d.kind));
+    const samePackage = (d: Def) => (index.packageByFile.get(d.file) ?? "") === (index.packageByFile.get(def.file) ?? "");
+    const recv = candidates.find((d) => d.file === def.file) ?? candidates.find(samePackage) ?? candidates[0];
+    if (!recv) return null;
+    const allFields = (index.defsByFile.get(recv.file) ?? [])
+      .filter((d) => d.kind === "field" && d.container === name)
+      .sort((a, b) => a.startLine - b.startLine);
+    const methods = (methodsByContainer.get(name) ?? []).filter((d) => (recv.file.endsWith(".go") ? samePackage(d) : d.file === recv.file));
+    const fields: FieldFact[] = allFields.slice(0, caps.fields).map((f) => {
+      const lock = f.typeText && LOCK_TYPES.has(f.typeText.trim()) ? lockInfo(f, methods, def) : null;
+      return { name: f.name, typeText: f.typeText, line: f.startLine, lock };
+    });
+    return {
+      name,
+      kind: recv.kind,
+      ...span(recv),
+      fields,
+      fieldsOmitted: allFields.length - fields.length,
+      provenance: "ast",
+    };
+  }
+
+  function lockInfo(field: Def, methods: Def[], changed: Def): LockInfo {
+    const embedded = field.typeText?.replace(/^\*/, "").split(".").pop() === field.name;
+    const call = new RegExp(embedded ? "\\.(?:R?Lock|TryLock)\\(" : `\\.${escapeRe(field.name)}\\.(?:R?Lock|TryLock)\\(`);
+    const firstLock = (m: Def): number | null => {
+      const text = linesOf(m.file) ?? [];
+      for (let line = m.startLine; line <= m.endLine; line++) if (call.test(text[line - 1] ?? "")) return line;
+      return null;
+    };
+    const heldBy: LockInfo["heldBy"] = [];
+    let changedHolds: LockInfo["changedHolds"] = null;
+    for (const m of methods) {
+      const line = firstLock(m);
+      if (line === null) continue;
+      if (keyOf(m) === keyOf(changed)) changedHolds = { line };
+      else heldBy.push({ method: m.name, line });
+    }
+    heldBy.sort((a, b) => (a.method < b.method ? -1 : a.method > b.method ? 1 : a.line - b.line));
+    return { heldBy, changedHolds, provenance: "ast" };
+  }
+
+  function callersFor(def: Def): { callers: SymbolFact["callers"]; tests: TestFact[] } {
+    const all = index.refsByName.get(def.name) ?? [];
+    if (all.length >= caps.commonRefs) return { callers: { total: 0, shown: [], commonName: all.length }, tests: [] };
+    const found: { ref: Ref; test: boolean }[] = [];
+    for (const ref of all) {
+      if (ref.file === def.file && ref.line >= def.startLine && ref.line <= def.endLine) continue;
+      const resolved = resolveName(index, ref.name, ref.qualifier, ref.file);
+      if (!resolved) continue;
+      const hit = "def" in resolved ? keyOf(resolved.def) === keyOf(def) : resolved.ambiguous.some((d) => keyOf(d) === keyOf(def));
+      if (hit) found.push({ ref, test: isTestFile(ref.file) });
+    }
+    const order = (a: { ref: Ref; test: boolean }, b: { ref: Ref; test: boolean }) =>
+      Number(a.test) - Number(b.test) || byPlace(a.ref, b.ref);
+    found.sort(order);
+    const shown: CallerFact[] = found.slice(0, caps.callers).map(({ ref, test }) => ({
+      file: ref.file,
+      line: ref.line,
+      snippet: clip(lineText(ref.file, ref.line).trim()),
+      test,
+      provenance: "ast",
+    }));
+    const tests = new Map<string, TestFact>();
+    for (const { ref, test } of found) {
+      if (!test) continue;
+      const name = ref.enclosing?.name ?? ref.file.split("/").pop()!;
+      const key = `${ref.file}\0${name}`;
+      if (!tests.has(key)) tests.set(key, { name, file: ref.file, line: ref.enclosing?.startLine ?? ref.line, provenance: "ast" });
+    }
+    return {
+      callers: { total: found.length, shown, commonName: null },
+      tests: [...tests.values()].sort(byPlace).slice(0, caps.tests),
+    };
+  }
+}
