@@ -181,7 +181,21 @@ export interface EngineConfig {
    * else is a usage error.
    */
   contextLsp: ContextLspSetting;
+  /**
+   * `WACHIMAN_CONTEXT_GRAPH` (`1`, `true`, `0`, `false`; unset means off): build the context graph once per review and
+   * put it before every per-part block of the prompt (ADR 0074).
+   */
+  contextGraph: boolean;
+  /** `WACHIMAN_CONTEXT_GRAPH_BYTES`: the byte budget of the rendered graph block. A positive integer, default 24576. */
+  contextGraphBytes: number;
+  /**
+   * `WACHIMAN_DUMP_PROMPTS`: a directory. When set, every prompt sent to a provider is also written there, so a
+   * reader can tell which block produced a catch. Unset means nothing is written.
+   */
+  dumpPrompts?: string;
 }
+
+export const DEFAULT_CONTEXT_GRAPH_BYTES = 24 * 1024;
 
 export const CONTEXT_LSP_SETTINGS = ["auto", "off"] as const;
 export type ContextLspSetting = (typeof CONTEXT_LSP_SETTINGS)[number];
@@ -308,6 +322,10 @@ export function loadConfig(env: Env, warn: (line: string) => void = console.erro
   if (contextLspRaw !== "auto" && contextLspRaw !== "off") {
     throw new UsageError(`WACHIMAN_CONTEXT_LSP must be ${CONTEXT_LSP_SETTINGS.join(" or ")}, got "${contextLspRaw}".`);
   }
+  const contextGraphRaw = get("CONTEXT_GRAPH");
+  if (contextGraphRaw !== undefined && !["0", "1", "true", "false"].includes(contextGraphRaw)) {
+    throw new UsageError(`WACHIMAN_CONTEXT_GRAPH must be 1, true, 0 or false (unset means off), got "${contextGraphRaw}".`);
+  }
   const confidenceRaw = get("CONFIDENCE");
   if (confidenceRaw !== undefined && !["0", "1", "true", "false"].includes(confidenceRaw)) {
     throw new UsageError(`WACHIMAN_CONFIDENCE must be 1, true, 0 or false (unset means off), got "${confidenceRaw}".`);
@@ -394,6 +412,9 @@ export function loadConfig(env: Env, warn: (line: string) => void = console.erro
     rankerSource: ranker.source,
     rankerUrl: env.WACHIMAN_RANKER_URL?.trim() || undefined,
     contextLsp: contextLspRaw,
+    contextGraph: contextGraphRaw === "1" || contextGraphRaw === "true",
+    contextGraphBytes: number("CONTEXT_GRAPH_BYTES", DEFAULT_CONTEXT_GRAPH_BYTES, true),
+    dumpPrompts: get("DUMP_PROMPTS")?.trim() || undefined,
     ledgerUrl,
     dailyBudgetUsd: get("DAILY_BUDGET_USD") === undefined ? undefined : number("DAILY_BUDGET_USD", 0),
     weeklyBudgetUsd: get("WEEKLY_BUDGET_USD") === undefined ? undefined : number("WEEKLY_BUDGET_USD", 0),
