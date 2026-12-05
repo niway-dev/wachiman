@@ -178,13 +178,18 @@ function inspect(
   if (bad) problems.push(bad);
   const q = proposability(candidate, ctx.minEvidence);
   if (!q.proposable) problems.push(q.why ?? "the evidence is not enough");
+  const loadedIds = new Set(ctx.loaded.map((e) => e.id));
   for (const e of [...ctx.loaded, ...earlier]) {
     const same = e.id === candidate.id;
     if (
       same ||
       (e.kind === candidate.kind && scopesOverlap(e.scope, candidate.scope) && similarity(e.rule, candidate.rule) >= DUPLICATE_THRESHOLD)
     ) {
-      problems.push(`the rule duplicates the loaded entry ${e.id} ("${e.title}"); edit that one instead`);
+      problems.push(
+        loadedIds.has(e.id)
+          ? `the rule duplicates the loaded entry ${e.id} ("${e.title}"); edit that one instead`
+          : `the rule duplicates draft ${e.id} ("${e.title}") of this run`,
+      );
       break;
     }
   }

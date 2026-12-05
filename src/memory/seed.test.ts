@@ -129,6 +129,14 @@ describe("seed hygiene on model output (AC7)", () => {
     expect(seedDraftProblems(clean, context([entryOf(clean.rule, "src/**", "exception")]))).toEqual([]);
   });
 
+  test("names the earlier draft, not a loaded entry, when two drafts of one run say the same", () => {
+    const run = validateSeedDrafts([clean, { ...clean, title: "Same rule again" }], context());
+    expect(run.drafts).toHaveLength(1);
+    const reasons = run.rejected[0]?.reasons.join("\n") ?? "";
+    expect(reasons).toContain(`duplicates draft ${run.drafts[0]!.id}`);
+    expect(reasons).not.toContain("loaded entry");
+  });
+
   test("a fixed finding supports a convention together with a second pull request", () => {
     const draft = {
       ...clean,

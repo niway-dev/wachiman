@@ -3,7 +3,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { loadConfig } from "../config";
+import { loadConfig, UsageError } from "../config";
 import type { GhFn } from "../engine";
 import { spawnGit } from "../evidence";
 import { repositoryKey } from "../history/store";
@@ -13,7 +13,6 @@ import { newCandidate, renderEntry } from "./candidates";
 import { runMemory } from "./command";
 import { parseSeedArgs, runSeedCommand, type SeedCommandDeps } from "./seed-command";
 import { readSeedDrafts } from "./seed";
-import { UsageError } from "../config";
 
 const temps: string[] = [];
 afterAll(() => {
@@ -506,7 +505,7 @@ describe("the repository on GitHub", () => {
 describe("memory seed --at (AC9)", () => {
   test("reads the files of that commit and only pull requests merged before its date", async () => {
     const s = setup(() => ({ structuredOutput: { drafts: [] } }));
-    const later = commit(s.dir, { "docs/adr/0002-later.md": "# Added after the base commit\n" }, "later");
+    commit(s.dir, { "docs/adr/0002-later.md": "# Added after the base commit\n" }, "later");
     const at = await s.run("--at", s.sha, "--limit-prs", "30");
     expect(at.code).toBe(0);
     const list = s.ghCalls.find((c) => c[0] === "pr")!;
@@ -521,6 +520,5 @@ describe("memory seed --at (AC9)", () => {
     expect(s.provider.material[0]["seed-files.md"]).not.toContain("0002-later");
     await s.run();
     expect(s.provider.material[1]["seed-files.md"]).toContain("0002-later");
-    expect(later).not.toBe(s.sha);
   });
 });
