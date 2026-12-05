@@ -8,7 +8,7 @@ import { writeFileSync } from "node:fs";
 import { wachimanHome } from "../accounts/config";
 import { spawnGit, type GitRunner } from "../evidence";
 import { UsageError, type EngineConfig } from "../config";
-import { defaultGh, type GhFn } from "../engine";
+import { ghWithin, type GhFn } from "../engine";
 import { repositoryKey } from "../history/store";
 import { openLocalSession, type LocalDeps } from "../local";
 import type { ProviderAdapter } from "../providers/types";
@@ -27,17 +27,23 @@ export interface SeedArgs {
   profile?: string;
 }
 
+/** `--x v` and `--x=v`, as `memory add` takes them. */
 export function parseSeedArgs(argv: string[]): SeedArgs {
   const args: SeedArgs = { limitPrs: DEFAULT_LIMIT_PRS, force: false, format: "terminal" };
   for (let i = 0; i < argv.length; i++) {
-    const flag = argv[i];
+    const arg = argv[i];
+    const eq = arg.startsWith("--") ? arg.indexOf("=") : -1;
+    const flag = eq === -1 ? arg : arg.slice(0, eq);
     const value = () => {
+      if (eq !== -1) return arg.slice(eq + 1);
       const v = argv[++i];
       if (v === undefined || v === "" || v.startsWith("--")) throw new UsageError(`${flag} needs a value.`);
       return v;
     };
-    if (flag === "--force") args.force = true;
-    else if (flag === "--at") args.at = value();
+    if (flag === "--force") {
+      if (eq !== -1) throw new UsageError("--force takes no value.");
+      args.force = true;
+    } else if (flag === "--at") args.at = value();
     else if (flag === "--output") args.output = value();
     else if (flag === "--profile") args.profile = value();
     else if (flag === "--limit-prs") {
@@ -167,7 +173,8 @@ export async function runSeedCommand(
 ): Promise<number> {
   const args = parseSeedArgs(argv);
   const git = deps.git ?? spawnGit;
-  const gh = deps.gh ?? defaultGh;
+  const started = Date.now();
+  const gh = deps.gh ?? ghWithin(() => SEED_GH_BUDGET_MS - (Date.now() - started));
   const home = wachimanHome(env);
   const key = repositoryKey(repoDir).key;
   const base = resolveSeedCommit(repoDir, args.at, git);

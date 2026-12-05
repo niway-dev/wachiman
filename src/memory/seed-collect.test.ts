@@ -4,7 +4,7 @@
  */
 import { afterAll, describe, expect, test } from "bun:test";
 import { UsageError } from "../config";
-import type { GhFn } from "../engine";
+import { GhTimeoutError, type GhFn } from "../engine";
 import { spawnGit } from "../evidence";
 import { commit, emptyRepo, git, removeTempRepos, write } from "../../test/support/temp-repo";
 import {
@@ -200,6 +200,41 @@ describe("the window of merged pull requests (AC9)", () => {
     expect(got.threads.map((t) => t.pr)).toEqual([11]);
     expect(got.pullFacts.get(11)).toEqual({ fixed: true, operator: true });
     expect(got.pullFacts.get(12)).toBeUndefined();
+  });
+
+  test("a read that runs past the time budget names the pull request, stops reading and keeps what was read", () => {
+    const dir = emptyRepo();
+    const sha = commit(dir, { "CONTRIBUTING.md": "x\n" }, "c");
+    const asked: number[] = [];
+    const gh: GhFn = (args) => {
+      if (args[0] === "pr") return JSON.stringify([5, 6, 7].map((n) => ({ number: n, mergedAt: `2026-01-0${n}T00:00:00Z` })));
+      const pr = Number(args.find((a) => a.startsWith("pr="))?.slice(3));
+      asked.push(pr);
+      if (pr === 6) throw new GhTimeoutError(args);
+      return THREADS([node(false, [{ login: "ana" }])]);
+    };
+    const got = collectSeed(
+      { repoDir: dir, sha, commitDate: "2026-04-01T00:00:00Z", repo: "o/r", limitPrs: 3 },
+      { git: spawnGit, gh, operator: () => undefined },
+    );
+    expect(asked).toEqual([7, 6]);
+    expect(got.threads.map((t) => t.pr)).toEqual([7]);
+    expect(got.notes.join(" ")).toContain("#6");
+    expect(got.notes.join(" ")).toContain("time budget");
+  });
+
+  test("a failed list of pull requests names the repository", () => {
+    const dir = emptyRepo();
+    const sha = commit(dir, { "CONTRIBUTING.md": "x\n" }, "c");
+    const gh: GhFn = () => {
+      throw new Error("gh pr list timed out");
+    };
+    expect(() =>
+      collectSeed(
+        { repoDir: dir, sha, commitDate: "2026-04-01T00:00:00Z", repo: "o/r", limitPrs: 3 },
+        { git: spawnGit, gh, operator: () => undefined },
+      ),
+    ).toThrow("o/r");
   });
 
   test("a pull request whose threads cannot be read stays in the window and is warned about", () => {

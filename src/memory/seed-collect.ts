@@ -4,7 +4,7 @@
  * commit's date and their review threads through `gh`. Every git and `gh` call goes through a seam.
  */
 import { UsageError } from "../config";
-import { fetchThreadPages, type GhFn } from "../engine";
+import { fetchThreadPages, GhTimeoutError, type GhFn } from "../engine";
 import type { GitRunner } from "../evidence";
 import type { PullFacts, SeedInputs } from "./seed";
 
@@ -12,9 +12,10 @@ export const DEFAULT_LIMIT_PRS = 100;
 /** Each file is cut at this many characters, and all of them together at `SEED_TOTAL_CAP`. */
 export const SEED_FILE_CAP = 16 * 1024;
 export const SEED_TOTAL_CAP = 160 * 1024;
-/** A comment is cut at this many characters before it reaches the model. */
 export const SEED_COMMENT_CAP = 1500;
 const GIT_MS = 60_000;
+/** All the `gh` reads of one run together; `ghWithin` kills the call that runs past it. */
+export const SEED_GH_BUDGET_MS = 10 * 60_000;
 
 export interface SeedFile {
   path: string;
@@ -170,22 +171,27 @@ export function collectSeed(input: SeedCollectInput, seams: SeedCollectSeams): S
   if (files.some((f) => f.truncated))
     notes.push(`Files are cut at ${SEED_FILE_CAP / 1024} KB each (the cap); ${files.filter((f) => f.truncated).length} cut.`);
 
-  const listed = JSON.parse(
-    seams.gh([
-      "pr",
-      "list",
-      "--repo",
-      input.repo,
-      "--state",
-      "merged",
-      "--search",
-      `merged:<${input.commitDate}`,
-      "--limit",
-      String(input.limitPrs),
-      "--json",
-      "number,mergedAt",
-    ]),
-  ) as unknown;
+  let listed: unknown;
+  try {
+    listed = JSON.parse(
+      seams.gh([
+        "pr",
+        "list",
+        "--repo",
+        input.repo,
+        "--state",
+        "merged",
+        "--search",
+        `merged:<${input.commitDate}`,
+        "--limit",
+        String(input.limitPrs),
+        "--json",
+        "number,mergedAt",
+      ]),
+    ) as unknown;
+  } catch (error) {
+    throw new Error(`listing the merged pull requests of ${input.repo} failed: ${error instanceof Error ? error.message : String(error)}`);
+  }
   const before = Date.parse(input.commitDate);
   const window = (Array.isArray(listed) ? listed : [])
     .filter(isPullRow)
@@ -196,7 +202,14 @@ export function collectSeed(input: SeedCollectInput, seams: SeedCollectSeams): S
   const threads: SeedThread[] = [];
   for (const { number: pr } of window) {
     const read = fetchThreadPages(seams.gh, input.repo, pr);
-    if (!read.complete) notes.push(`The review threads of pull request #${pr} could not be read in full; the ones read are used.`);
+    if (!read.complete) {
+      const stalled = read.error instanceof GhTimeoutError;
+      notes.push(
+        stalled
+          ? `Reading the review threads of pull request #${pr} ran out of the ${SEED_GH_BUDGET_MS / 60_000}-minute time budget for GitHub reads; it and the older pull requests are left without threads.`
+          : `The review threads of pull request #${pr} could not be read in full; the ones read are used.`,
+      );
+    }
     for (const raw of read.threads) {
       const t: SeedThread = {
         pr,
@@ -212,6 +225,7 @@ export function collectSeed(input: SeedCollectInput, seams: SeedCollectSeams): S
       };
       if (keepSeedThread(t)) threads.push(t);
     }
+    if (!read.complete && read.error instanceof GhTimeoutError) break;
   }
   return {
     basePaths: new Set(oids.keys()),

@@ -128,7 +128,22 @@ describe("argument parsing", () => {
       format: "json",
       output: "o.json",
     });
-    for (const bad of [["--limit-prs", "0"], ["--limit-prs", "x"], ["--format", "xml"], ["--at"], ["--nope"], ["word"]])
+    expect(parseSeedArgs(["--at=abc", "--limit-prs=7", "--format=json", "--output=o.json"])).toMatchObject({
+      at: "abc",
+      limitPrs: 7,
+      format: "json",
+      output: "o.json",
+    });
+    for (const bad of [
+      ["--force=1"],
+      ["--limit-prs="],
+      ["--limit-prs", "0"],
+      ["--limit-prs", "x"],
+      ["--format", "xml"],
+      ["--at"],
+      ["--nope"],
+      ["word"],
+    ])
       expect(() => parseSeedArgs(bad)).toThrow(UsageError);
   });
 });
