@@ -15,11 +15,7 @@ const STORE = "./usage/store.ts";
 type StoreModule = {
   openUsageStore(
     env: Record<string, string | undefined>,
-    options?: {
-      warn?: (text: string) => void;
-      git?: GitRunner;
-      deferTidy?: boolean;
-    },
+    options?: { warn?: (text: string) => void; git?: GitRunner; deferTidy?: boolean },
   ): UsageStore;
 };
 
@@ -46,20 +42,10 @@ async function runGitAsync(args: string[], cwd: string): Promise<GitResult> {
       child.exited,
     ]);
     return child.signalCode
-      ? {
-          status: null,
-          stdout,
-          stderr,
-          timedOut: true,
-          error: `stopped by ${child.signalCode}`,
-        }
+      ? { status: null, stdout, stderr, timedOut: true, error: `stopped by ${child.signalCode}` }
       : { status, stdout, stderr };
   } catch (error) {
-    return {
-      status: null,
-      stdout: "",
-      error: error instanceof Error ? error.message : String(error),
-    };
+    return { status: null, stdout: "", error: error instanceof Error ? error.message : String(error) };
   }
 }
 
@@ -82,11 +68,7 @@ export interface UsageRun {
   close(): void;
 }
 
-const NOTHING: UsageRun = {
-  begin: () => undefined,
-  end: () => {},
-  close: () => {},
-};
+const NOTHING: UsageRun = { begin: () => undefined, end: () => {}, close: () => {} };
 
 export async function openUsageRun(
   env: Record<string, string | undefined>,
@@ -98,11 +80,7 @@ export async function openUsageRun(
   try {
     const git = repoDir === undefined ? undefined : prefetchedGit(repoDir);
     const loaded = await load();
-    store = loaded.openUsageStore(env, {
-      warn,
-      git: await git,
-      deferTidy: true,
-    });
+    store = loaded.openUsageStore(env, { warn, git: await git, deferTidy: true });
   } catch (error) {
     warn(
       `wachiman: the usage log could not be loaded (${error instanceof Error ? error.message : String(error)}). The review is not affected.`,
@@ -228,11 +206,7 @@ export function runEndOf(result: ReviewResult, input: ReviewInput, exitCode: num
   const counts = new Map<string, { severity: string; topic: string; count: number }>();
   for (const f of result.findings) {
     const key = `${f.severity}\0${f.topic}`;
-    const row = counts.get(key) ?? {
-      severity: f.severity,
-      topic: f.topic,
-      count: 0,
-    };
+    const row = counts.get(key) ?? { severity: f.severity, topic: f.topic, count: 0 };
     row.count++;
     counts.set(key, row);
   }

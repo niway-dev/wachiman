@@ -426,7 +426,7 @@ Two differences from `local` that matter:
 - **It reads the history store without `--history`.** It needs the stored review to ground the
   answer. This is a deliberate exception to the `--history` row of the `local` table, which says
   the store is written only when that flag is given. `ask` writes nothing to the history store; the only
-  file it writes besides `--output` (if you pass one) is its row in the [usage log](usage-log.md), which every `local`, `loop` and `ask` run writes. The local promise in
+  file it writes besides `--output` (if you pass one) is its row in the [usage log](usage-log.md), which every `local`, `loop` and `ask` run writes, and so does the drafting call of `memory seed`. The local promise in
   [ADR 0019](adr/0019-a-review-core-behind-source-and-sink-ports-and-a-local-subscription-mode.md)
   (no telemetry unless you opted in, no GitHub request) is unchanged.
 - **It refuses `ANTHROPIC_API_KEY`, as `local` does**, so the call goes to your subscription.
@@ -1029,8 +1029,8 @@ dropped, and a thread that a bot opened is kept only when a non-bot account repl
 "fixed" when GitHub marks its cited lines as changed by a later commit of the pull request. The model
 works in a read-only copy of the commit, so it can check a rule against the code. The reads from
 `gh` share a budget of 10 minutes; when it runs out, the output names the pull request it stopped at and
-the older ones go without threads. The threads file the model reads is cut at 400 KB, oldest pull
-request first, and the output says how many threads were left out.
+the older ones go without threads. The threads file the model reads is cut at 400 KB: the newest pull
+requests are kept, the oldest threads are left out, and the output says how many.
 
 *Evidence.* Each draft cites files at the commit or merged pull requests from the window. A
 pull request cited as evidence must have a review thread left after the bot filter. A
@@ -1038,15 +1038,16 @@ pull request cited as evidence must have a review thread left after the bot filt
 by the login `gh` is signed in as (`gh api user`) in that pull request; otherwise it counts as a plain
 `instruction`, which, like a fixed or rejected finding, needs `memory.min_evidence` different pull
 requests. A file is enough alone. The hygiene rules (one rule of at most 240 characters; no pull
-request number, commit hash, date, version or line reference in the rule or the why; no path
+request number, commit hash, date, version or line reference in the rule, the why, the title or holds-while; no path
 exclusions; at most 10 drafts) are checked in code. An exception with a `fixed` item is refused: a fix
 supports only a convention.
 
 *Output.* `--format json` prints the object `wachiman.memory-seed/1` (`base`, `loaded`, `drafts`,
-`rejected`, `overCap`, `malformed`, `notes`; with the gate, `gated` and no drafts), and `--output
+`rejected`, `overCap`, `malformed`, `notes`, and `earlierDrafts` (`count`, `at`, `outcome`: `replaced` or
+`kept`) when an earlier run left unaccepted drafts; with the gate, `gated` (`message`, `loaded`) and no drafts), and `--output
 <file>` writes the result to that file instead of printing it. Exit 0 on a result (including no
 valid draft and the gate), 1 when the call failed or its output was not a list of drafts (nothing is
-stored, and an earlier set of drafts stays), 2 on a usage error. The drafts are kept in
+stored, and an earlier set of drafts stays), 2 on a usage error (including a drafts file that cannot be read: the run stops before any model call and leaves it as it is). If `--output` cannot be written, the result is printed instead and the exit is 1. The drafts are kept in
 `~/.wachiman/memory-seed/<repository key>.json`. A run with valid drafts replaces the earlier
 unaccepted ones and says so; a run with none keeps them and says when they were made. Options take
 `--name value` or `--name=value`. The drafting call is recorded in the [usage log](usage-log.md) as a `seed`

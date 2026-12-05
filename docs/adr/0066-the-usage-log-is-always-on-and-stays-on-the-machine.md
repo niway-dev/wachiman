@@ -29,7 +29,7 @@ exists to stop.
 
 1. **One database per machine**, `<home>/usage.sqlite` (`~/.wachiman` unless `WACHIMAN_HOME`), mode
    0600, never inside a repository. It is opened with WAL, a busy timeout and `foreign_keys = ON`.
-2. **Always on for the laptop entry points** (`local`, `loop`, `ask`), with no flag. It holds no code,
+2. **Always on for the laptop entry points** (`local`, `loop`, `ask`, and later the drafting call of `memory seed`), with no flag. It holds no code,
    no finding titles and no finding bodies. Run files stay as they are.
 3. **A call is recorded before it runs.** Its row is inserted as `pending` before the provider is
    called and completed after. A pending run whose process is gone, or whose heartbeat is over six

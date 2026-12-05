@@ -71,7 +71,7 @@ block in `AGENTS.md` or `CLAUDE.md`, and optionally the PR template (`src/init/`
 
 Temporary folders: a review writes the diff and run material to folders made with `mkdtemp` under
 your system temp folder and removes them afterwards (`src/engine.ts`, `src/local-ask.ts`,
-`src/connectors/`). In GitHub Actions, `src/cost.ts` appends to `$GITHUB_STEP_SUMMARY`.
+`src/connectors/`, and `src/memory/seed-draft.ts`, which also holds the review-thread text of other people while the model reads it). In GitHub Actions, `src/cost.ts` appends to `$GITHUB_STEP_SUMMARY`.
 
 ## Who it talks to
 

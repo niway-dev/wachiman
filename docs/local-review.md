@@ -343,7 +343,7 @@ entry.
 
 Off by default: without the switch, `local` neither reads nor creates `~/.wachiman/history`. Turn it
 on for one run with `--history`, or for every run with `WACHIMAN_HISTORY=1`. This is separate from the
-[usage log](usage-log.md), which `local`, `loop` and `ask` always write to `~/.wachiman/usage.sqlite`: it holds costs
+[usage log](usage-log.md), which `local`, `loop`, `ask` and the drafting call of `memory seed` always write to `~/.wachiman/usage.sqlite`: it holds costs
 and sizes, never finding text.
 
 - **What is saved.** One file per run, `~/.wachiman/history/<name>-<hash>/runs/<time>-<sha7>.json`,
