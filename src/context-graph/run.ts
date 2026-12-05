@@ -2,6 +2,7 @@ import { extname } from "node:path";
 import { readHeadLines, spawnGit, type GitRunner } from "../evidence.ts";
 import { trackedFiles } from "../evidence-search.ts";
 import { buildIndex } from "../syntax/index.ts";
+import { isModuleConfig } from "../syntax/modules.ts";
 import { languageFor } from "../syntax/parser.ts";
 import { buildContextGraph, type ContextGraph } from "./build.ts";
 import { MAX_CONSECUTIVE_TIMEOUTS, startLanguageServer, type LanguageServerClient, type LspLanguage, type StartResult } from "./lsp/client.ts";
@@ -100,7 +101,7 @@ export async function runContextGraph(input: ContextGraphRunInput): Promise<Cont
       indexableFiles(
         listed.files,
         input.files.map((f) => f.filename),
-      ).filter((file) => families.has(familyOf(file)!)),
+      ).filter((file) => (families.has("typescript") && isModuleConfig(file)) || families.has(familyOf(file)!)),
       { now },
     );
     const indexMs = now() - indexStarted;

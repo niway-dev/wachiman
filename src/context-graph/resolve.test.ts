@@ -126,7 +126,7 @@ describe("resolveName in TypeScript", () => {
     expect(resolveName(index, "debounce", null, "src/app.ts")).toBeNull();
   });
 
-  test("an aliased import falls through to the unique global definition; an external or unmatched scoped one does not", async () => {
+  test("with no config, an @/ import falls through to the unique global definition; an external or undeclared scoped one does not", async () => {
     const index = await indexOf({
       "src/app.ts": 'import { util } from "@/lib/util";\nimport { Button } from "@acme/ui";\nimport { readFileSync } from "node:fs";\nimport { debounce } from "lodash";\nimport { query } from "@anthropic-ai/sdk";\nimport { core } from "@acme/core";\n\nexport function run() {\n  util();\n  Button();\n  readFileSync("x");\n  debounce(run);\n  query();\n  core();\n}\n',
       "src/lib/util.ts": "export function util() {}\n",
@@ -140,6 +140,46 @@ describe("resolveName in TypeScript", () => {
     expect(resolveName(index, "core", null, "src/app.ts")).toMatchObject({ def: { file: "packages/core/src/index.ts" } });
     expect(resolveName(index, "readFileSync", null, "src/app.ts")).toBeNull();
     expect(resolveName(index, "debounce", null, "src/app.ts")).toBeNull();
+  });
+
+  test("a workspace package resolves by the name its package.json declares, whatever its directory is called", async () => {
+    const index = await indexOf({
+      "packages/design-system/package.json": '{ "name": "@acme/ui" }',
+      "packages/design-system/src/index.ts": "export function Button() {}\n",
+      "packages/design-system/src/forms/input.ts": "export function Input() {}\n",
+      "src/fake.ts": "export function query() {}\n",
+      "src/app.ts": 'import { Button } from "@acme/ui";\nimport { Input } from "@acme/ui/forms/input";\nimport { query } from "@anthropic-ai/sdk";\n\nexport function run() {\n  Button();\n  Input();\n  query();\n}\n',
+    });
+    expect(resolveModuleFiles(index, "src/app.ts", "@acme/ui")).toEqual(["packages/design-system/src/index.ts"]);
+    expect(resolveModuleFiles(index, "src/app.ts", "@acme/ui/forms/input")).toEqual(["packages/design-system/src/forms/input.ts"]);
+    expect(resolveName(index, "Button", null, "src/app.ts")).toMatchObject({ def: { file: "packages/design-system/src/index.ts" } });
+    expect(resolveName(index, "query", null, "src/app.ts")).toBeNull();
+  });
+
+  test("a tsconfig paths alias resolves, and the config may carry comments and trailing commas", async () => {
+    const index = await indexOf({
+      "tsconfig.json": '{\n  // aliases\n  "compilerOptions": {\n    /* base */\n    "baseUrl": ".",\n    "paths": {\n      "@utils/*": ["src/utils/*"],\n      "@cfg": ["src/config.ts",],\n    },\n  },\n}\n',
+      "src/utils/format.ts": "export function format() {}\n",
+      "src/config.ts": "export function config() {}\n",
+      "src/app.ts": 'import { format } from "@utils/format";\nimport { config } from "@cfg";\n',
+    });
+    expect(resolveModuleFiles(index, "src/app.ts", "@utils/format")).toEqual(["src/utils/format.ts"]);
+    expect(resolveModuleFiles(index, "src/app.ts", "@cfg")).toEqual(["src/config.ts"]);
+    expect(resolveName(index, "format", null, "src/app.ts")).toMatchObject({ def: { file: "src/utils/format.ts" } });
+  });
+
+  test("a tsconfig that does not parse is skipped, and externals stay external next to same-named definitions", async () => {
+    const index = await indexOf({
+      "tsconfig.json": "{ not json",
+      "package.json": '{ "name": "app" }',
+      "src/fake.ts": "export function debounce() {}\nexport function query() {}\nexport function readFileSync() {}\n",
+      "src/lodash/index.ts": "export function map() {}\n",
+      "src/app.ts": 'import { debounce } from "lodash";\nimport { query } from "@anthropic-ai/sdk";\nimport { readFileSync } from "node:fs";\n',
+    });
+    expect(index.modules.aliases).toEqual([]);
+    expect(resolveName(index, "query", null, "src/app.ts")).toBeNull();
+    expect(resolveName(index, "readFileSync", null, "src/app.ts")).toBeNull();
+    expect(resolveModuleFiles(index, "src/app.ts", "node:fs")).toEqual([]);
   });
 
   test("a default-imported module qualifier resolves in the imported file even when a method of that name exists elsewhere", async () => {

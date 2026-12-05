@@ -6,6 +6,7 @@
  */
 import { dirname, join, normalize } from "node:path";
 import type { Def, SyntaxIndex } from "../syntax/index.ts";
+import { aliasStems, packageFor } from "../syntax/modules.ts";
 
 /** A place in a file, 1-based line and 0-based column, as a language server reports it. */
 export type Loc = { file: string; line: number; col?: number };
@@ -58,18 +59,57 @@ function knownFiles(index: SyntaxIndex): Set<string> {
   return files;
 }
 
-/** The indexed files a TypeScript import resolves to: relative ones by extension guessing, workspace packages best effort. */
-export function resolveModuleFiles(index: SyntaxIndex, fromFile: string, module: string): string[] {
+/** The first file `stem` names: itself, with an extension, or an index file of that directory. */
+function guessFile(files: Set<string>, stem: string): string | undefined {
+  const base = normalize(stem);
+  const bare = base.replace(/\.(?:[cm]?js|jsx)$/, "");
+  const tries = [base, ...TS_EXTENSIONS.map((e) => base + e), ...TS_EXTENSIONS.map((e) => join(base, `index${e}`))];
+  if (bare !== base) tries.push(...TS_EXTENSIONS.map((e) => bare + e));
+  return tries.find((t) => files.has(t));
+}
+
+const under = (files: Set<string>, dir: string): string[] => {
+  const prefix = dir === "." ? "" : `${dir}/`;
+  return [...files].filter((f) => f.startsWith(prefix));
+};
+
+const isEntry = (f: string) => /\/(?:src\/)?index\.[cm]?[jt]sx?$/.test(f) || /^(?:src\/)?index\.[cm]?[jt]sx?$/.test(f);
+
+/**
+ * What the repository itself declares for a bare specifier: the files of a matching tsconfig alias, else of a matching
+ * workspace package. `null` when it declares nothing (the specifier may still be a directory-name guess or external).
+ */
+function declaredFiles(index: SyntaxIndex, fromFile: string, module: string): string[] | null {
   const files = knownFiles(index);
+  const stems = aliasStems(index.modules, fromFile, module);
+  if (stems) {
+    const hits = stems.map((s) => guessFile(files, s)).filter((f): f is string => f !== undefined);
+    if (hits.length > 0) return [hits[0]!];
+  }
+  const pkg = packageFor(index.modules, module);
+  if (pkg) {
+    if (pkg.subpath === "") {
+      const inside = under(files, pkg.dir);
+      const entry = inside.filter((f) => isEntry(pkg.dir === "." ? f : f.slice(pkg.dir.length + 1)));
+      return entry.length > 0 ? entry : inside;
+    }
+    const direct = [pkg.subpath, join("src", pkg.subpath)].map((s) => guessFile(files, join(pkg.dir, s))).find((f) => f !== undefined);
+    if (direct) return [direct];
+    return [pkg.subpath, join("src", pkg.subpath)].flatMap((s) => under(files, join(pkg.dir, s)));
+  }
+  return stems ? [] : null;
+}
+
+/** The indexed files a TypeScript import resolves to: relative ones by extension guessing, then tsconfig aliases, workspace packages, and last a directory-name guess. */
+export function resolveModuleFiles(index: SyntaxIndex, fromFile: string, module: string): string[] {
   if (module.startsWith(".")) {
-    const base = normalize(join(dirname(fromFile), module));
-    const stem = base.replace(/\.(?:[cm]?js|jsx)$/, "");
-    const tries = [base, ...TS_EXTENSIONS.map((e) => base + e), ...TS_EXTENSIONS.map((e) => join(base, `index${e}`))];
-    if (stem !== base) tries.push(...TS_EXTENSIONS.map((e) => stem + e));
-    const hit = tries.find((t) => files.has(t));
+    const hit = guessFile(knownFiles(index), join(dirname(fromFile), module));
     return hit ? [hit] : [];
   }
   if (module.startsWith("node:") || module.startsWith("bun:")) return [];
+  const declared = declaredFiles(index, fromFile, module);
+  if (declared && declared.length > 0) return declared;
+  const files = knownFiles(index);
   const parts = module.replace(/^@[^/]+\//, "").split("/");
   const dir = parts[0]!;
   const out: string[] = [];
@@ -79,13 +119,16 @@ export function resolveModuleFiles(index: SyntaxIndex, fromFile: string, module:
 }
 
 /**
- * A module known not to be the repository's: a runtime prefix, or a bare specifier (scoped or not) with no workspace
- * directory of that name. A workspace package whose directory has another name is then missed; a wrong body shown
- * as a use would mislead the model more than a missing one.
+ * A module known not to be the repository's: a runtime prefix, or a bare specifier (scoped or not) that matches no
+ * tsconfig alias, no workspace package name and no directory of that name. The first two are read from the repository
+ * (`index.modules`), so a package in a differently named directory or an alias is local. `@/x` with no matching alias
+ * stays undecided (unknown alias style) and falls through to the global lookup.
  */
 function isExternalModule(index: SyntaxIndex, fromFile: string, module: string): boolean {
   if (module.startsWith("node:") || module.startsWith("bun:")) return true;
-  if (/^(?:[./#~]|@\/)/.test(module)) return false;
+  if (/^[./#~]/.test(module)) return false;
+  if (aliasStems(index.modules, fromFile, module) || packageFor(index.modules, module)) return false;
+  if (module.startsWith("@/")) return false;
   return resolveModuleFiles(index, fromFile, module).length === 0;
 }
 

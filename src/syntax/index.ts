@@ -10,6 +10,7 @@
 import { lstatSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { readHeadLines } from "../evidence.ts";
+import { emptyModuleMap, isModuleConfig, readModuleConfig, type ModuleMap } from "./modules.ts";
 import { languageFor, parse, parserFailures } from "./parser.ts";
 import { extractFacts, type Def, type Import, type Occurrence } from "./queries.ts";
 
@@ -33,6 +34,8 @@ export type SyntaxIndex = {
   importsByFile: Map<string, Import[]>;
   /** Go files only: the repository-relative directory, which is the package. `.` for the root. */
   packageByFile: Map<string, string>;
+  /** Workspace package names and tsconfig `paths` aliases, read from the tracked config files in the list. */
+  modules: ModuleMap;
   /** The innermost definition (fields excluded) whose lines hold `line` (1-based) in `file`, or `null`. */
   enclosingDef: (file: string, line: number) => Def | null;
   truncated: boolean;
@@ -78,6 +81,7 @@ export async function buildIndex(repoRoot: string, files: string[], opts: IndexO
     refsByName: new Map(),
     importsByFile: new Map(),
     packageByFile: new Map(),
+    modules: emptyModuleMap(),
     enclosingDef: (file, line) => innermost(index.defsByFile.get(file), line),
     truncated: false,
     parsed: 0,
@@ -86,6 +90,12 @@ export async function buildIndex(repoRoot: string, files: string[], opts: IndexO
     failures: [],
     ms: 0,
   };
+
+  for (const file of files) {
+    if (!isModuleConfig(file)) continue;
+    const lines = readHeadLines(repoRoot, file);
+    if (lines) readModuleConfig(index.modules, file, lines.join("\n"));
+  }
 
   for (const file of files) {
     const language = languageFor(file);

@@ -85,7 +85,8 @@ symbols, used bodies, receiver fields, callers, tests.
 3. **Uses.** For each changed symbol, the calls and selectors inside its changed lines. Resolve each name to a
    definition: same file, then same package or directory (Go) or imported module (TS, relative and workspace
    imports), then a unique global definition. Ambiguous names go to the language server if one runs, else
-   are listed with their candidates' locations only. Emit the body.
+   are listed with their candidates' locations only. TS imports resolve through the workspace package names
+   and tsconfig `paths` the repository's own config files declare, and only then by directory name. Emit the body.
 4. **Receiver and state.** For a method, the receiver type's fields; for a field of a lock type
    (`sync.Mutex`, `sync.RWMutex`, `Mutex`), which methods lock it and whether the changed one does.
 5. **Callers and tests.** References to the changed symbol outside the diff, scoped like step 3, ranked
