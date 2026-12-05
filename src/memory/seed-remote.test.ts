@@ -191,7 +191,6 @@ describe("memory seed --write-remote (AC12)", () => {
     expect(s.run(fake)).toBe(0);
     expect(s.err.join("\n")).toBe("");
     const subjects = remoteLog(s.bare);
-    // Two entry commits on top of the default branch's commit.
     expect(subjects).toHaveLength(3);
     expect(subjects.slice(0, 2).every((l) => l.startsWith("chore(wachiman): memory "))).toBe(true);
     expect(fake.created).toHaveLength(1);
@@ -226,6 +225,23 @@ describe("memory seed --write-remote (AC12)", () => {
     const index = git(s.bare, "show", "refs/heads/wachiman/memory:.wachiman/memory/index.md");
     expect(index).toContain("alphaGate");
     expect(index).toContain("bravoStore");
+  });
+
+  test("a draft pull request that cannot be opened exits 1, keeps the entry on the branch and names the repository setting", () => {
+    const s = setup();
+    s.writeDrafts([
+      {
+        rule: "Route alphaClient calls through alphaGate so alphaStore sees one writer per alphaQueue.",
+        evidence: [{ kind: "file", path: ADR }],
+      },
+    ]);
+    const fake = fakePulls();
+    fake.pulls.createDraft = () => {
+      throw new Error("GitHub Actions is not permitted to create or approve pull requests");
+    };
+    expect(s.run(fake)).toBe(1);
+    expect(remoteLog(s.bare)).toHaveLength(2);
+    expect(s.err.join("\n")).toContain("Allow GitHub Actions to create and approve pull requests");
   });
 
   test("makes no model call: the function takes no provider and reads only git and gh", () => {
@@ -320,6 +336,10 @@ describe("memory seed --write-remote re-checks the drafts file", () => {
     const fake = fakePulls();
     expect(s.run(fake, "someone-else")).toBe(0);
     expect(fake.created).toEqual([]);
+    // Control: the same draft, with the operator who wrote the thread, carries as an operator instruction and is written.
+    const control = fakePulls();
+    expect(s.run(control, "ana")).toBe(0);
+    expect(control.created).toHaveLength(1);
   });
 
   test("a file that is not this tool's drafts, or a base that is not a commit, is refused without writing", () => {

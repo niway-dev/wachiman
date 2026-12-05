@@ -30,6 +30,16 @@ on:
         description: Pinned Bun version
         type: string
         default: 1.4.5
+      claude_code_version:
+        description: Pinned Claude Code version
+        type: string
+        default: 2.1.304
+      claude_code_sha256:
+        description: >-
+          Optional SHA-256 of the Claude Code binary for the runner's platform (linux-x64 on
+          ubuntu-latest). Empty means the hash is read from the publisher's manifest.
+        type: string
+        default: ""
     secrets:
       ANTHROPIC_API_KEY:
         description: Anthropic API key that pays for the drafting call (billed per token)
@@ -69,8 +79,7 @@ jobs:
           fetch-depth: 1
           persist-credentials: false
 
-      # Full history: the seed reads files at the base commit from git's object store. No credential stays
-      # configured: this job has the model key and reads text other people wrote, so it can push nothing.
+      # Full history, because the seed reads files at the base commit from git. No credential stays configured.
       - name: Checkout the repository at its default branch
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -83,6 +92,16 @@ jobs:
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: ${{ inputs.bun_version }}
+
+      - name: Install Claude Code
+        env:
+          CLAUDE_CODE_VERSION: ${{ inputs.claude_code_version }}
+          CLAUDE_CODE_SHA256: ${{ inputs.claude_code_sha256 }}
+          CLAUDE_INSTALL_DIR: ${{ runner.temp }}/claude-bin
+        # Same pinned, hash-checked install as review.yml; see docs/providers/claude-code.md.
+        run: |
+          bash engine/src/install-claude-code.sh
+          echo "$CLAUDE_INSTALL_DIR" >> "$GITHUB_PATH"
 
       - name: Draft the memory entries
         env:
@@ -132,7 +151,7 @@ jobs:
           fetch-depth: 1
           persist-credentials: false
 
-      # The credentials stay configured because the write path pushes with them.
+      # Credentials stay configured: the write path pushes with them.
       - name: Checkout the repository at its default branch
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

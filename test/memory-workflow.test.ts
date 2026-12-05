@@ -148,8 +148,23 @@ describe("wachiman-memory-seed.yml", () => {
     expect(writeJob).not.toMatch(/ANTHROPIC|CLAUDE_CODE|secrets\./);
   });
 
-  test("both jobs run only for the operator, compared without regard to case", () => {
+  test("both jobs run only when the actor is the operator input", () => {
     for (const job of Object.values(doc.jobs)) expect(job.if).toContain("github.actor == inputs.operator");
+  });
+
+  test("the draft job installs the pinned Claude Code binary before it drafts, like review.yml", () => {
+    const steps = doc.jobs.draft.steps;
+    const install = steps.findIndex((s) => s.run?.includes("engine/src/install-claude-code.sh"));
+    const draft = steps.findIndex((s) => s.run?.includes("memory seed --force"));
+    expect(install).toBeGreaterThan(-1);
+    expect(install).toBeLessThan(draft);
+    expect(steps[install].env?.CLAUDE_CODE_VERSION).toBe("${{ inputs.claude_code_version }}");
+    expect(steps[install].env?.CLAUDE_CODE_SHA256).toBe("${{ inputs.claude_code_sha256 }}");
+    expect(steps[install].run).toContain('"$CLAUDE_INSTALL_DIR" >> "$GITHUB_PATH"');
+    const inputs = (doc.on.workflow_call as { inputs: Record<string, { default?: string }> }).inputs;
+    const review = Bun.YAML.parse(read(".github/workflows/review.yml")) as typeof doc;
+    const reviewInputs = (review.on.workflow_call as { inputs: Record<string, { default?: string }> }).inputs;
+    expect(inputs.claude_code_version.default).toBe(reviewInputs.claude_code_version.default);
   });
 
   test("the draft job hands drafts.json on as an artifact and the write job reads it with --write-remote", () => {

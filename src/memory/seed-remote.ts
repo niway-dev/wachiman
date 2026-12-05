@@ -11,6 +11,7 @@ import type { GhFn } from "../engine";
 import type { GitRunner } from "../evidence";
 import { evidenceLine, type Candidate } from "./candidates";
 import { proposeCandidate, type ProposeDeps } from "./propose";
+import { PULL_REQUEST_SETTING } from "./remember";
 import { pullFactsOf, readKeptThreads, resolveSeedCommit, type SeedThread } from "./seed-collect";
 import { readSeedEntries, SEED_FORMAT, validateSeedDrafts } from "./seed";
 
@@ -114,7 +115,6 @@ export function writeRemote(input: WriteRemoteInput, seams: WriteRemoteSeams, io
     io.stderr(`memory seed: ${input.file} does not name its base commit; nothing was written.`);
     return 1;
   }
-  // The base is read again from git, never taken from the file: its date bounds the pull requests that count.
   const base = resolveSeedCommit(input.repoDir, sha, seams.git);
 
   const tree = seams.git(["ls-tree", "-r", "-z", "--name-only", base.sha], {
@@ -168,12 +168,20 @@ export function writeRemote(input: WriteRemoteInput, seams: WriteRemoteSeams, io
   if (out.length > 0) io.stdout(`${out.join("\n")}\n`);
 
   const deps: ProposeDeps = { ...seams.propose, body: bodyOf(result.drafts) };
+  let pullRequestFailed = false;
   for (const draft of result.drafts) {
     const r = proposeCandidate(draft, input.repoDir, io, deps);
     if (!r.recorded) {
       io.stderr(`memory seed: entry ${draft.id} was not written; stopping.`);
       return 1;
     }
+    if (r.pullRequestFailed) pullRequestFailed = true;
+  }
+  if (pullRequestFailed) {
+    io.stderr(
+      `memory seed: the entries are on the branch wachiman/memory, but the draft pull request could not be opened. A workflow token can open one only when the repository setting "${PULL_REQUEST_SETTING}" is on (Settings, Actions, General). Turn it on, or open the pull request from that branch by hand.`,
+    );
+    return 1;
   }
   return 0;
 }
