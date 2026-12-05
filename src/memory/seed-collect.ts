@@ -190,7 +190,9 @@ export function collectSeed(input: SeedCollectInput, seams: SeedCollectSeams): S
       ]),
     ) as unknown;
   } catch (error) {
-    throw new Error(`listing the merged pull requests of ${input.repo} failed: ${error instanceof Error ? error.message : String(error)}`);
+    throw new Error(`listing the merged pull requests of ${input.repo} failed: ${error instanceof Error ? error.message : String(error)}`, {
+      cause: error,
+    });
   }
   const before = Date.parse(input.commitDate);
   const window = (Array.isArray(listed) ? listed : [])
