@@ -75,7 +75,47 @@ shared `locatePrompt` in `src/providers/locate.ts`; Codex was not run for that c
   (Seatbelt). The workflow follow-up must repeat the network and environment checks on
   `ubuntu-latest` before the provider is offered to consumers.
 - **`CODEX_API_KEY` authentication is not verified yet.** Locally the CLI was logged in with a
-  ChatGPT account. The first CI run with an API key is the check.
+  ChatGPT account. The first CI run with an API key is the check. The local mode above never uses
+  it: it lends the CLI's own sign-in.
+
+## In local mode (experimental)
+
+`wachiman local` can run on your signed-in `codex` instead of `claude`, behind a switch
+([ADR 0073](../adr/0073-the-local-review-may-run-on-the-signed-in-codex-behind-an-experimental-switch.md)).
+It exists to compare the two providers on the same changes; it may change or go.
+
+```sh
+codex login            # once, with your ChatGPT account (or an API key, through codex itself)
+WACHIMAN_PROVIDER=codex WACHIMAN_EXP_LOCAL_CODEX=1 \
+WACHIMAN_MODEL=gpt-6.2-sol WACHIMAN_EFFORT=high WACHIMAN_PRICE_PER_MTOK="2,0.1,10,5" \
+wachiman local --mode detective
+```
+
+Without `WACHIMAN_EXP_LOCAL_CODEX=1`, `WACHIMAN_PROVIDER=codex` stops `local` with exit 2.
+`gpt-6.2-sol` is not in the price table, so it needs `WACHIMAN_PRICE_PER_MTOK`; the figures above
+are `gpt-6.1-sol`'s, not a confirmed quote for 6.2.
+
+What changes from the GitHub mode, and how it compares with
+[Claude Code's local mode](claude-code.md#in-local-mode-auth-subscription):
+
+| | Claude Code, local | Codex, local |
+| --- | --- | --- |
+| Who pays | Your signed-in `claude` | Your signed-in `codex`: only `$CODEX_HOME/auth.json` (else `~/.codex/auth.json`) is copied into each call's fresh `CODEX_HOME`. If Codex refreshes the token during the call, the new file is written back, unless another `codex` changed it meanwhile |
+| A key in the environment | `ANTHROPIC_API_KEY` set: refused | `OPENAI_API_KEY` or `CODEX_API_KEY` set: not passed, and a note says so |
+| Your customisations | Neutralised by flags; `isolated` profiles hold only a sign-in | Never loaded: the fresh home holds only `auth.json`, so your global `AGENTS.md`, hooks, plugins, memories and `config.toml` stay out |
+| Transcript kept | No (`--no-session-persistence`) | No (`--ephemeral`, `history.persistence="none"`); the fresh home and its logs are removed after the call |
+| Telemetry | `DISABLE_TELEMETRY` and related variables | `analytics.enabled=false`, `feedback.enabled=false`, `otel.exporter="none"`, `otel.log_user_prompt=false`, `check_for_update_on_startup=false` (checked against Codex 0.174.0 with `--strict-config`) |
+| Spend cap per call | `--max-budget-usd` (soft) | **None.** Codex has no cap; a call is bounded by `WACHIMAN_CALL_TIMEOUT_S` only |
+| Leak check | The key and the Anthropic key shape | The `sk-` shape and every string of 20 characters or more in `auth.json`: the sandbox can read that file, and a ChatGPT token is not key-shaped. An encoded copy would pass |
+| Profiles | `--profile` | Refused: a profile is a Claude Code account |
+| `--verify` | The default verifier model | Needs `WACHIMAN_VERIFIER_MODEL` set to a Codex model; refused otherwise |
+
+Detective's K9 units and the verifier run through the same adapter, so every call of the run is
+Codex. The cost lines are Codex's token counts priced from the table below (or
+`WACHIMAN_PRICE_PER_MTOK`); on a ChatGPT sign-in they are an API-equivalent estimate, not a bill.
+Your code goes to OpenAI through your Codex account; stderr says
+`provider: codex (experimental, WACHIMAN_EXP_LOCAL_CODEX=1)` before any call. Codex's own traffic
+with these switches off has not been checked with a packet capture.
 
 ## Models and cost
 

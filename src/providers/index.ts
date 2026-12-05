@@ -13,6 +13,11 @@ export const DEFAULT_MODELS: Record<(typeof PROVIDER_NAMES)[number], string> = {
   codex: "gpt-6.1-sol",
 };
 
+/** Where the signed-in `codex` keeps its sign-in: `CODEX_HOME`, else `~/.codex`. */
+export function codexSignInHome(env: Record<string, string | undefined>): string {
+  return env.CODEX_HOME ?? `${env.HOME}/.codex`;
+}
+
 export class UnknownProviderError extends Error {}
 
 export function getProvider(
@@ -22,7 +27,10 @@ export function getProvider(
     dryRun: boolean;
     pricePerMTok?: string;
     effort: Effort;
-    /** Claude Code only; the local command refuses Codex before it gets here. */
+    /**
+     * `subscription`: the local command. Claude Code runs on the signed-in `claude`; Codex (only
+     * with `WACHIMAN_EXP_LOCAL_CODEX=1`) on the signed-in `codex`, whose `auth.json` is lent to each call.
+     */
     auth?: ClaudeAuth;
     configDir?: string;
     /** Claude Code, subscription mode: the stored path of an external profile's binary. */
@@ -42,9 +50,11 @@ export function getProvider(
     });
   }
   if (name === "codex") {
+    const local = options.auth === "subscription";
     return new CodexProvider({
       model: options.model,
-      requireApiKey: !options.dryRun,
+      requireApiKey: !local && !options.dryRun,
+      ...(local ? { signInHome: codexSignInHome(process.env) } : {}),
       priceOverride: options.pricePerMTok,
       reasoningEffort: options.effort,
       // A dry run uses the machine's own Codex login, like the Claude Code adapter's dry run.

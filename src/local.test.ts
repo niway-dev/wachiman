@@ -694,12 +694,103 @@ describe("wachiman local", () => {
     expect(config.profiles.work).toMatchObject({ kind: "managed", configDir: join(home, ".wachiman", "claude-work") });
   }, 30_000);
 
-  test("codex is refused in local mode", () => {
+  test("codex is refused in local mode without the experimental switch, and another provider always", () => {
     const r = local("ok", [], { WACHIMAN_PROVIDER: "codex" });
     expect(r.code).toBe(2);
-    expect(r.stderr).toContain("only on Claude Code");
+    expect(r.stderr).toContain("WACHIMAN_EXP_LOCAL_CODEX=1");
     expect(r.read("calls")).toBeUndefined();
+    const other = local("ok", [], { WACHIMAN_PROVIDER: "other", WACHIMAN_EXP_LOCAL_CODEX: "1" });
+    expect(other.code).toBe(2);
+    expect(other.stderr).toContain("only on Claude Code");
   }, 30_000);
+
+  describe("on the signed-in codex (WACHIMAN_EXP_LOCAL_CODEX=1)", () => {
+    const CODEX_ANSWER = JSON.stringify(JSON.parse(OK_RESULT).structured_output);
+    /** A `codex` stub beside the `claude` one: logs each call's arguments and environment, then answers. */
+    const codexStub = (bin: string) => {
+      const log = join(bin, "codex-log");
+      writeFileSync(
+        join(bin, "codex"),
+        `#!/bin/sh
+if [ "$1" = "--version" ]; then echo "codex-cli 0.174.0"; exit 0; fi
+echo "$*" >> "${log}.calls"
+env | sort > "${log}.env"
+cp "$CODEX_HOME/auth.json" "${log}.auth"
+out=""; prev=""
+for a in "$@"; do [ "$prev" = "--output-last-message" ] && out="$a"; prev="$a"; done
+cat >/dev/null
+cat > "$out" <<'JSON'
+${CODEX_ANSWER}
+JSON
+echo '{"type":"turn.completed","usage":{"input_tokens":1000,"cached_input_tokens":0,"output_tokens":100}}'
+`,
+      );
+      chmodSync(join(bin, "codex"), 0o755);
+      return (suffix: string) => (existsSync(`${log}.${suffix}`) ? readFileSync(`${log}.${suffix}`, "utf8") : undefined);
+    };
+    const signedIn = () => {
+      const codexHome = temp("wachiman-codex-home-");
+      writeFileSync(join(codexHome, "auth.json"), '{"auth_mode":"chatgpt"}');
+      return codexHome;
+    };
+
+    test("detective runs every call on codex, lends only the sign-in, passes no key, and never calls claude or gh", () => {
+      const repo = branchRepo();
+      const s = stubs("ok", repo.dir);
+      const readCodex = codexStub(s.bin);
+      const codexHome = signedIn();
+      const home = temp("wachiman-home-");
+      const out = runCli(["local", "--repo-dir", repo.dir, "--mode", "detective", "--format", "json"], {
+        PATH: `${s.bin}:${process.env.PATH ?? ""}`,
+        HOME: home,
+        USER: "dev",
+        WACHIMAN_VERIFY: "0",
+        WACHIMAN_PROVIDER: "codex",
+        WACHIMAN_EXP_LOCAL_CODEX: "1",
+        CODEX_HOME: codexHome,
+        OPENAI_API_KEY: "sk-proj-not-for-local-0123456789abcdef",
+      });
+      expect(out.code).toBe(0);
+      expect(out.stderr).toContain("provider: codex (experimental");
+      expect(out.stderr).toContain("is not used");
+      const calls = (readCodex("calls") ?? "").split("\n").filter(Boolean);
+      // The review call and at least one K9 unit.
+      expect(calls.length).toBeGreaterThan(1);
+      for (const call of calls) {
+        expect(call).toContain("analytics.enabled=false");
+        expect(call).toContain("--ephemeral");
+      }
+      const env = readCodex("env") ?? "";
+      expect(env).not.toContain("OPENAI_API_KEY");
+      expect(env).not.toContain("CODEX_API_KEY");
+      expect(env).not.toContain(`CODEX_HOME=${codexHome}\n`);
+      expect(readCodex("auth")).toBe('{"auth_mode":"chatgpt"}');
+      expect(s.calls()).toEqual([]);
+      expect(existsSync(s.canary)).toBe(false);
+      const result = JSON.parse(out.stdout);
+      expect(result.findings.length).toBeGreaterThan(0);
+    }, 60_000);
+
+    test("--profile and a --verify with no Codex verifier model are refused before any call", () => {
+      const r = local("ok", ["--profile", "default"], {
+        WACHIMAN_PROVIDER: "codex",
+        WACHIMAN_EXP_LOCAL_CODEX: "1",
+        CODEX_HOME: signedIn(),
+      });
+      expect(r.code).toBe(2);
+      expect(r.stderr).toContain("takes no profile");
+      const v = local("ok", ["--verify"], { WACHIMAN_PROVIDER: "codex", WACHIMAN_EXP_LOCAL_CODEX: "1", CODEX_HOME: signedIn() });
+      expect(v.code).toBe(2);
+      expect(v.stderr).toContain("WACHIMAN_VERIFIER_MODEL");
+      expect(r.calls()).toEqual([]);
+    }, 30_000);
+
+    test("a codex that is not signed in stops the run before any call", () => {
+      const r = local("ok", [], { WACHIMAN_PROVIDER: "codex", WACHIMAN_EXP_LOCAL_CODEX: "1", CODEX_HOME: temp("wachiman-codex-empty-") });
+      expect(r.code).not.toBe(0);
+      expect(r.stderr).toContain("codex login");
+    }, 30_000);
+  });
 
   test("local has its own help and --setup-profile stays out of the root help; GH_TOKEN is not required for them", () => {
     const help = runCli(["local", "--help"], { PATH: process.env.PATH ?? "" });

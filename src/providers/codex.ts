@@ -17,12 +17,19 @@
  */
 import { spawnSync } from "node:child_process";
 import { spawnCapture } from "./spawn";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { TokenUsage } from "../cost";
 import { locatePrompt as locate } from "./locate";
-import { DEFAULT_CALL_TIMEOUT_S, type NeutralTool, type ProviderAdapter, type ProviderRequest, type ProviderResult } from "./types";
+import {
+  DEFAULT_CALL_TIMEOUT_S,
+  type NeutralTool,
+  type ProviderAdapter,
+  type ProviderAuth,
+  type ProviderRequest,
+  type ProviderResult,
+} from "./types";
 
 const BINARY = "codex";
 /** Any OpenAI key shape: `sk-…`, `sk-proj-…`, `sk-svcacct-…`. Also matches other vendors' `sk-` keys, which is fine. */
@@ -134,8 +141,28 @@ export function prettyModel(model: string): string {
   return `GPT-${match[1]} ${match[2][0].toUpperCase()}${match[2].slice(1)}`;
 }
 
-export function leaksKey(texts: string[], key: string) {
-  return texts.some((t) => (key !== "" && t.includes(key)) || KEY_SHAPE.test(t));
+export function leaksKey(texts: string[], key: string, secrets: readonly string[] = []) {
+  return texts.some((t) => (key !== "" && t.includes(key)) || KEY_SHAPE.test(t) || secrets.some((s) => t.includes(s)));
+}
+
+/**
+ * Every string of 20 characters or more in a Codex sign-in file (the tokens, an API key), so the
+ * leak check can match them. The sandbox lets the model read any file the user can, the sign-in
+ * included, and a ChatGPT token is not key-shaped. An unreadable or malformed file gives none.
+ */
+export function signInSecrets(text: string): string[] {
+  const found: string[] = [];
+  const walk = (v: unknown) => {
+    if (typeof v === "string") {
+      if (v.length >= 20) found.push(v);
+    } else if (v !== null && typeof v === "object") for (const x of Object.values(v)) walk(x);
+  };
+  try {
+    walk(JSON.parse(text));
+  } catch {
+    return [];
+  }
+  return found;
 }
 
 /** `LC_ALL`, `LC_CTYPE`, … along with the exact names below. */
@@ -147,7 +174,11 @@ const PASSED_THROUGH = ["PATH", "TMPDIR", "TERM", "LANG", "CI", "GITHUB_ACTIONS"
  * adapter's own directories. The key is passed as `CODEX_API_KEY`, which `codex exec` reads; it
  * is never `OPENAI_BASE_URL`, a proxy or `NODE_OPTIONS`, any of which could send it elsewhere.
  */
-export function buildChildEnv(env: Record<string, string | undefined>, dirs: { home: string; codexHome: string }) {
+export function buildChildEnv(
+  env: Record<string, string | undefined>,
+  dirs: { home: string; codexHome: string },
+  opts: { auth?: ProviderAuth } = {},
+) {
   const child: Record<string, string> = {};
   for (const [name, value] of Object.entries(env)) {
     if (value === undefined) continue;
@@ -155,8 +186,65 @@ export function buildChildEnv(env: Record<string, string | undefined>, dirs: { h
   }
   child.HOME = dirs.home;
   child.CODEX_HOME = dirs.codexHome;
-  if (env.OPENAI_API_KEY) child.CODEX_API_KEY = env.OPENAI_API_KEY;
+  // In local mode the signed-in `codex` pays; a key in the environment is never passed on.
+  if (env.OPENAI_API_KEY && opts.auth !== "subscription") child.CODEX_API_KEY = env.OPENAI_API_KEY;
   return child;
+}
+
+/** The one file copied from the developer's Codex home in local mode: the CLI's own sign-in. */
+export const SIGN_IN_FILE = "auth.json";
+
+/**
+ * Local mode only (`auth: "subscription"`): the switches that keep Codex from sending anything
+ * beyond the review itself, or keeping the prompt. Each key was checked against Codex 0.174.0 with
+ * `--strict-config`, which refuses an unknown one. The fresh Codex home is removed after the call,
+ * so its logs, history and state databases go with it.
+ */
+export const LOCAL_CONFIG = [
+  "analytics.enabled=false",
+  "feedback.enabled=false",
+  'otel.exporter="none"',
+  "otel.log_user_prompt=false",
+  'history.persistence="none"',
+  "check_for_update_on_startup=false",
+] as const;
+
+/**
+ * Copies the sign-in into a call's fresh Codex home. Codex may refresh the token during the call
+ * and rewrite its copy; `returnSignIn` then writes the new one back, so the developer's own
+ * `codex` is not left holding a token the refresh replaced.
+ */
+export function lendSignIn(fromHome: string, toHome: string): string {
+  const source = join(fromHome, SIGN_IN_FILE);
+  copyFileSync(source, join(toHome, SIGN_IN_FILE));
+  return readFileSync(source, "utf8");
+}
+
+/**
+ * Writes a refreshed sign-in back, only when Codex changed the copy and the original is still the
+ * one that was lent (another `codex` may have refreshed it meanwhile; that one wins). The write is
+ * a rename, so a reader never sees half a file.
+ */
+export function returnSignIn(fromHome: string, toHome: string, lent: string): "unchanged" | "returned" | "kept" {
+  let copy: string;
+  try {
+    copy = readFileSync(join(toHome, SIGN_IN_FILE), "utf8");
+  } catch {
+    return "unchanged";
+  }
+  if (copy === lent) return "unchanged";
+  const source = join(fromHome, SIGN_IN_FILE);
+  let current: string;
+  try {
+    current = readFileSync(source, "utf8");
+  } catch {
+    return "kept";
+  }
+  if (current !== lent) return "kept";
+  const temp = `${source}.wachiman-${process.pid}`;
+  writeFileSync(temp, copy, { mode: 0o600 });
+  renameSync(temp, source);
+  return "returned";
 }
 
 /** The `codex exec` arguments. The prompt always goes through stdin (`-`). */
@@ -185,6 +273,8 @@ export function buildCodexArgs(opts: {
   schemaFile?: string;
   lastMessageFile: string;
   reasoningEffort?: string;
+  /** Local mode: add `LOCAL_CONFIG`. */
+  local?: boolean;
 }) {
   return [
     "exec",
@@ -200,6 +290,7 @@ export function buildCodexArgs(opts: {
     "-c",
     'shell_environment_policy.inherit="none"',
     ...(opts.reasoningEffort ? ["-c", `model_reasoning_effort="${opts.reasoningEffort}"`] : []),
+    ...(opts.local ? LOCAL_CONFIG.flatMap((c) => ["-c", c]) : []),
     "--ignore-user-config",
     "--ignore-rules",
     "--ephemeral",
@@ -273,11 +364,20 @@ export class CodexProvider implements ProviderAdapter {
       binary?: string;
       /** For tests and a local dry run: the machine's own Codex login instead of a fresh home. */
       codexHome?: string;
+      /**
+       * Local mode (`wachiman local` with `WACHIMAN_EXP_LOCAL_CODEX=1`): the developer's Codex home.
+       * Only its `auth.json` is copied into each call's fresh Codex home; no key is read from the
+       * environment, and `LOCAL_CONFIG` is added. See docs/providers/codex.md.
+       */
+      signInHome?: string;
     },
   ) {
     this.binary = opts.binary ?? BINARY;
     this.price = opts.priceOverride ? parsePrice(opts.priceOverride) : PRICES[opts.model];
+    if (opts.signInHome !== undefined) this.auth = "subscription";
   }
+
+  readonly auth?: ProviderAuth;
 
   preflight() {
     if (!this.price) {
@@ -290,6 +390,12 @@ export class CodexProvider implements ProviderAdapter {
       throw new Error(`The Codex binary "${this.binary}" did not run (--version): ${probe.error ?? probe.stderr}`);
     }
     this.version = probe.stdout.match(/\d+\.\d+\.\d+/)?.[0] ?? null;
+    if (this.opts.signInHome !== undefined) {
+      if (!existsSync(join(this.opts.signInHome, SIGN_IN_FILE))) {
+        throw new Error(`codex is not signed in: no ${SIGN_IN_FILE} in ${this.opts.signInHome}. Run \`codex login\` first.`);
+      }
+      return;
+    }
     if (this.opts.requireApiKey && !process.env.OPENAI_API_KEY) throw new Error("OPENAI_API_KEY is not set");
   }
 
@@ -298,7 +404,14 @@ export class CodexProvider implements ProviderAdapter {
   }
 
   leaksSecret(texts: string[]) {
-    return leaksKey(texts, process.env.OPENAI_API_KEY ?? "");
+    if (this.opts.signInHome === undefined) return leaksKey(texts, process.env.OPENAI_API_KEY ?? "");
+    let secrets: string[];
+    try {
+      secrets = signInSecrets(readFileSync(join(this.opts.signInHome, SIGN_IN_FILE), "utf8"));
+    } catch {
+      secrets = [];
+    }
+    return leaksKey(texts, "", secrets);
   }
 
   async run(request: ProviderRequest): Promise<ProviderResult> {
@@ -310,6 +423,8 @@ export class CodexProvider implements ProviderAdapter {
       const home = join(scratch, "home");
       const codexHome = this.opts.codexHome ?? join(scratch, "codex-home");
       for (const dir of [workDir, home, codexHome]) mkdirSync(dir, { recursive: true });
+      const signInHome = this.opts.signInHome;
+      const lent = signInHome !== undefined ? lendSignIn(signInHome, codexHome) : undefined;
       let schemaFile: string | undefined;
       if (request.outputSchema) {
         schemaFile = join(scratch, "schema.json");
@@ -325,17 +440,19 @@ export class CodexProvider implements ProviderAdapter {
           schemaFile,
           lastMessageFile,
           reasoningEffort: this.opts.reasoningEffort,
+          local: signInHome !== undefined,
         }),
         {
           cwd: workDir,
           input: locatePrompt(request.prompt, request.cwd, request.addDirs),
-          env: buildChildEnv(process.env, { home, codexHome }),
+          env: buildChildEnv(process.env, { home, codexHome }, { auth: this.auth }),
           maxBuffer: 256 * 1024 * 1024,
           timeoutMs: request.timeoutMs ?? this.opts.timeoutMs ?? DEFAULT_CALL_TIMEOUT_S * 1000,
           killSignal: "SIGKILL",
         },
       );
       const durationMs = Date.now() - started;
+      if (signInHome !== undefined && lent !== undefined) returnSignIn(signInHome, codexHome, lent);
       const timedOut = run.signal === "SIGKILL";
       if (!timedOut && (run.error || !run.stdout)) {
         throw new Error(`codex did not run (status ${run.status}): ${run.error ?? run.stderr}`);
