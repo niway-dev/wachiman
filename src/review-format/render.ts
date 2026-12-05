@@ -70,7 +70,9 @@ export interface Fit {
   filesAsCounts?: boolean;
   /** Slot 6 shrunk to its rows with no inline thread, and a count for the rest. */
   considerShrunk?: boolean;
+  /** The Probably minor rows cut to one line each: location, title, priority word. */
   minorOneLine?: boolean;
+  /** The Probably minor section shrunk to a count that names the result JSON. */
   minorCount?: boolean;
   /** The Consider and Info bodies left out of the details. */
   lightDetailsDropped?: boolean;
@@ -428,7 +430,6 @@ function shownRows(view: ReviewView, fit: Fit) {
 
 const wordOf = (view: ReviewView, row: FindingRow) => (view.arm === "word" ? row.tier : PRIORITY_WORD[row.priority]);
 
-/** "Probably minor (n)": collapsed, no thread; spec 2026-12-04, Rendering. */
 function minorSection(view: ReviewView, fit: Fit): string | null {
   const rows = view.minor ?? [];
   if (rows.length === 0) return null;
@@ -689,8 +690,9 @@ type Step =
  * The steps of the size fitting, in the spec's order ("The review body"). Slots 1 to 3, 7, 15 and
  * 16 are not in it, and neither are 4, 5, 8 and 9: they are never removed as slots (a Pre-existing
  * slot goes only when it holds no Blocker or Fix). Slot 13a shrinks to counts before it goes. Slot 6
- * shrinks to its rows with no thread. The details are the interim home of a finding's text:
- * in the normal body the Consider and Info bodies go after slot 13a (before 10); in the 422 body
+ * shrinks to its rows with no thread. Probably minor, when present, first goes to one line per row,
+ * then to a count, after the Pre-existing slot and before slot 6 shrinks. The details are the
+ * interim home of a finding's text: in the normal body the Consider and Info bodies go after slot 13a (before 10); in the 422 body
  * they go right after slot 12, as the spec says; the Blocker and Fix bodies are cut to their first
  * paragraph last of all.
  */

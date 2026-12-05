@@ -1,8 +1,4 @@
-/**
- * "Probably minor" in the comment body (spec 2026-12-04, Rendering; AC4, AC12): the sub-section of
- * To consider, its numbering, its size fitting and its 422 form. Views are built by hand, as in
- * `fit.test.ts`; `buildView` is tested for the order and the split.
- */
+// Views are built by hand, as in `fit.test.ts`.
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -161,6 +157,19 @@ describe("size fitting of Probably minor (AC12)", () => {
     expect(found).not.toBe("");
     expect(found).toMatch(/6 more probably minor[^\n]*result JSON/);
     for (let i = 1; i <= 3; i++) expect(found).toContain(`Main ${i}`);
+  });
+
+  test("in the 422 body the one-line rows keep their numbers, after the main rows", () => {
+    const refused = () => refusedView(view());
+    const full = body(refused()).length;
+    let found = "";
+    for (let limit = full - 1; limit > 0 && !found; limit--) {
+      const text = renderReviewBody(refused(), limit);
+      if (text.length <= limit && text.includes("Probably minor (6)") && !text.includes("Track record")) found = text;
+    }
+    expect(found).not.toBe("");
+    expect(found).toMatch(/^- 4\. \[?`?minor0\.ts:1.* · Minor 1 · Should$/m);
+    expect(found).toMatch(/^- 9\. \[?`?minor5\.ts:6.* · Minor 6 · Should$/m);
   });
 
   test("a body that already fits is left whole", () => {
