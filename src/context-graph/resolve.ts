@@ -79,12 +79,13 @@ export function resolveModuleFiles(index: SyntaxIndex, fromFile: string, module:
 }
 
 /**
- * A module known not to be the repository's: a runtime prefix, or an unscoped bare specifier with no workspace candidate.
- * A scoped one (`@acme/ui`) may be a workspace package whose directory has another name, so it is not known external.
+ * A module known not to be the repository's: a runtime prefix, or a bare specifier (scoped or not) with no workspace
+ * directory of that name. A workspace package whose directory has another name is then missed; a wrong body shown
+ * as a use would mislead the model more than a missing one.
  */
 function isExternalModule(index: SyntaxIndex, fromFile: string, module: string): boolean {
   if (module.startsWith("node:") || module.startsWith("bun:")) return true;
-  if (/^(?:[./#@~])/.test(module)) return false;
+  if (/^(?:[./#~]|@\/)/.test(module)) return false;
   return resolveModuleFiles(index, fromFile, module).length === 0;
 }
 

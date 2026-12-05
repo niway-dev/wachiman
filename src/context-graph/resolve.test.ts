@@ -33,7 +33,7 @@ describe("resolveName in Go", () => {
     expect(resolveName(qualified, "Free", "store", "pkg/runner/b.go")).toMatchObject({ def: { file: "pkg/store/free.go" } });
   });
 
-  test("a package-qualified call resolves to the package function even when a method of that name exists elsewhere", async () => {
+  test("regression guard: a Go package-qualified call resolves through its namespace import even when a method of that name exists elsewhere", async () => {
     const index = await indexOf({
       "pkg/store/store.go": "package store\n\nfunc Get(key string) string { return key }\n",
       "pkg/cache/cache.go": "package cache\n\ntype Cache struct{}\n\nfunc (c *Cache) Get(key string) string { return key }\n",
@@ -118,22 +118,26 @@ describe("resolveName in TypeScript", () => {
   test("an explicit import of an external module stops resolution instead of falling to a same-named definition", async () => {
     const index = await indexOf({
       "src/app.ts": 'import { readFileSync } from "node:fs";\nimport fs from "node:fs";\nimport { debounce } from "lodash";\n\nexport function run() {\n  readFileSync("x");\n  fs.readFileSync("y");\n  debounce(run);\n}\n',
-      "src/fake.ts": "export function readFileSync() {}\nexport function debounce() {}\n",
+      "src/fake.ts": "export function readFileSync() {}\nexport function debounce() {}\nexport function query() {}\n",
+      "packages/core/src/index.ts": "export function core() {}\n",
     });
     expect(resolveName(index, "readFileSync", null, "src/app.ts")).toBeNull();
     expect(resolveName(index, "readFileSync", "fs", "src/app.ts")).toBeNull();
     expect(resolveName(index, "debounce", null, "src/app.ts")).toBeNull();
   });
 
-  test("an aliased or workspace-renamed import falls through to the unique global definition, an external one does not", async () => {
+  test("an aliased import falls through to the unique global definition; an external or unmatched scoped one does not", async () => {
     const index = await indexOf({
-      "src/app.ts": 'import { util } from "@/lib/util";\nimport { Button } from "@acme/ui";\nimport { readFileSync } from "node:fs";\nimport { debounce } from "lodash";\n\nexport function run() {\n  util();\n  Button();\n  readFileSync("x");\n  debounce(run);\n}\n',
+      "src/app.ts": 'import { util } from "@/lib/util";\nimport { Button } from "@acme/ui";\nimport { readFileSync } from "node:fs";\nimport { debounce } from "lodash";\nimport { query } from "@anthropic-ai/sdk";\nimport { core } from "@acme/core";\n\nexport function run() {\n  util();\n  Button();\n  readFileSync("x");\n  debounce(run);\n  query();\n  core();\n}\n',
       "src/lib/util.ts": "export function util() {}\n",
       "packages/design-system/src/button.ts": "export function Button() {}\n",
-      "src/fake.ts": "export function readFileSync() {}\nexport function debounce() {}\n",
+      "src/fake.ts": "export function readFileSync() {}\nexport function debounce() {}\nexport function query() {}\n",
+      "packages/core/src/index.ts": "export function core() {}\n",
     });
     expect(resolveName(index, "util", null, "src/app.ts")).toMatchObject({ def: { file: "src/lib/util.ts" } });
-    expect(resolveName(index, "Button", null, "src/app.ts")).toMatchObject({ def: { file: "packages/design-system/src/button.ts" } });
+    expect(resolveName(index, "Button", null, "src/app.ts")).toBeNull();
+    expect(resolveName(index, "query", null, "src/app.ts")).toBeNull();
+    expect(resolveName(index, "core", null, "src/app.ts")).toMatchObject({ def: { file: "packages/core/src/index.ts" } });
     expect(resolveName(index, "readFileSync", null, "src/app.ts")).toBeNull();
     expect(resolveName(index, "debounce", null, "src/app.ts")).toBeNull();
   });
