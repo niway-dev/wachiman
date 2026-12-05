@@ -1,7 +1,3 @@
-/**
- * `wachiman memory seed`, end to end with fakes (spec AC6, AC9): a temporary repository, a fake `gh`
- * and a fake provider. No network, no model.
- */
 import { Database } from "bun:sqlite";
 import { afterAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -224,7 +220,7 @@ describe("memory seed with no memory (AC6)", () => {
       }
     }
     expect(r.stdout).toContain("wachiman memory seed --accept <id>");
-    expect(r.stdout).toMatch(/2 .*(not stored|over the limit|left out)/i);
+    expect(r.stdout).toContain("2 more valid drafts were not stored: the limit is 10.");
     expect(existsSync(s.personal)).toBe(false);
     let errs = "";
     const accepted = runMemory(
@@ -272,6 +268,17 @@ describe("memory seed with no memory (AC6)", () => {
     expect(r.stdout).toContain("1 rejected");
     expect(r.stdout).toContain("needs evidence from 2 different pull requests");
     expect(readSeedDrafts(other.home, other.key)).toEqual([]);
+  });
+
+  test("a failed --output write still shows the stored drafts and says so", async () => {
+    const s = setup(() => ({ structuredOutput: { drafts: [draftOf(0)] } }));
+    const r = await s.run("--output", join(s.home, "missing-dir", "out.txt"));
+    expect(r.code).toBe(1);
+    const stored = readSeedDrafts(s.home, s.key);
+    expect(stored).toHaveLength(1);
+    expect(r.stdout).toContain(stored[0].id);
+    expect(r.stderr).toContain("could not write");
+    expect(r.stderr).toContain("stored and shown above");
   });
 
   test("--format json emits the stable object and --output writes it to a file", async () => {
@@ -349,7 +356,7 @@ describe("drafts an earlier run left", () => {
 
     drafts = [];
     const third = await s.run();
-    expect(third.stdout).toMatch(/The 1 unaccepted draft made on \d{4}-\d{2}-\d{2} are still stored: this run had no valid draft/);
+    expect(third.stdout).toMatch(/The 1 unaccepted draft made on \d{4}-\d{2}-\d{2} is still stored: this run had no valid draft/);
     expect(readSeedDrafts(s.home, s.key).map((d) => d.id)).toEqual(stored);
     const json = JSON.parse((await s.run("--format", "json")).stdout);
     expect(json.earlierDrafts).toMatchObject({ count: 1, outcome: "kept" });
@@ -383,7 +390,6 @@ describe("the usage log and an interrupt", () => {
   });
 
   test("an interrupt exits 130, stores nothing, leaves a failed interrupted run and removes the temporary directories", async () => {
-    const state = { interrupted: false };
     const dirs: string[] = [];
     const s = setup(() => ({}));
     const provider: ProviderAdapter = {
@@ -393,7 +399,7 @@ describe("the usage log and an interrupt", () => {
       leaksSecret: () => false,
       async run(request) {
         dirs.push(request.addDirs[0], request.cwd);
-        state.interrupted = true;
+        process.emit("SIGINT");
         throw new Error("the review was interrupted");
       },
     } as ProviderAdapter;
@@ -411,7 +417,7 @@ describe("the usage log and an interrupt", () => {
         git: spawnGit,
         gh: (args) => (args[0] === "pr" ? "[]" : "acme/widgets\n"),
         operator: () => "ana",
-        session: () => ({ provider, config: loadConfig({}, () => {}), state }),
+        session: () => ({ provider, config: loadConfig({}, () => {}) }),
         now: () => new Date("2026-12-05T10:00:00Z"),
       },
     );
@@ -441,6 +447,33 @@ describe("the repository on GitHub", () => {
     const s = setup(() => ({ structuredOutput: { drafts: [] } }));
     await s.run();
     expect(s.ghCalls.some((c) => c[0] === "repo")).toBe(false);
+  });
+
+  test("a host alias that gh answers with a different repository is refused, and a different case of the same name is accepted", async () => {
+    const answers = ["Acme/Widgets\n", "other/thing\n"];
+    const results: unknown[] = [];
+    for (const answer of answers) {
+      const s = setup(() => ({ structuredOutput: { drafts: [] } }), {}, "ana", "git@work-alias:acme/widgets.git");
+      const gh: GhFn = (args) => (args[0] === "repo" ? answer : "[]");
+      results.push(
+        await runSeedCommand(
+          [],
+          s.dir,
+          { WACHIMAN_HOME: s.home },
+          { stdout: () => {}, stderr: () => {}, engineVersion: "0.0.0-test" },
+          {
+            git: spawnGit,
+            gh,
+            operator: () => undefined,
+            session: () => ({ provider: s.provider, config: loadConfig({}, () => {}) }),
+          },
+        ).catch((e: Error) => e),
+      );
+      if (answer.startsWith("other")) expect(s.provider.requests).toEqual([]);
+    }
+    expect(results[0]).toBe(0);
+    expect(results[1]).toBeInstanceOf(UsageError);
+    expect((results[1] as Error).message).toContain("other/thing");
   });
 
   test("a host gh cannot confirm is a usage error that names the host", async () => {

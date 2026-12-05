@@ -141,7 +141,6 @@ function parseSeedFile(v: string): Evidence {
   return { date: "", source: "seed", seed: "file", file: path, agent: false };
 }
 
-/** `--seed-pr <n>=<kind>`. */
 function parseSeedPr(v: string, date: string): Evidence {
   const m = /^([1-9]\d*)=(.+)$/.exec(v);
   const kind = m?.[2] as SeedKind | undefined;

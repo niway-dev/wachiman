@@ -17,6 +17,7 @@ import {
   renderEntry,
   SEED_KINDS,
   withEvidence,
+  withoutUnsafeCharacters,
   type Candidate,
   type Evidence,
   type SeedKind,
@@ -56,7 +57,7 @@ export interface SeedContext {
 const MONTH =
   "(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)";
 
-/** What goes stale in `rule` and `why`: [what it is, the pattern]. Deliberately narrow, so ordinary technical text passes. */
+/** What goes stale in an entry's text: [what it is, the pattern]. Deliberately narrow, so ordinary technical text passes (ADR 0075). */
 const STALE: [string, RegExp][] = [
   ["a pull request reference", /#\d+\b/],
   ["a pull request reference", /\b(?:PRs?|pull requests?)\s+#?\d+\b/i],
@@ -71,10 +72,10 @@ const STALE: [string, RegExp][] = [
   ["a line number", /\.\w{1,6}:\d+\b|(?:^|\s):\d+\b|\blines?\s+\d+\b|#L\d+\b|\bL\d{2,}(?:-L?\d+)?\b|\bL\d+-L?\d+\b/i],
 ];
 
-/** A commit hash: 7 to 40 hex characters as a word, with a digit and a letter, so words such as "defaced" pass. */
+/** A digit and a letter are required, so words such as "defaced" pass. */
 const hashesIn = (text: string) => (text.match(/\b[0-9a-f]{7,40}\b/gi) ?? []).filter((w) => /\d/.test(w) && /[a-f]/i.test(w));
 
-function staleProblems(field: "rule" | "why", text: string): string[] {
+function staleProblems(field: "title" | "rule" | "why" | "holds while", text: string): string[] {
   const out: string[] = [];
   for (const [what, pattern] of STALE) {
     const m = pattern.exec(text);
@@ -139,7 +140,14 @@ function inspect(
   for (const name of ["scope", "rule", "why"]) if (text(name) === "") problems.push(`the draft has no ${name}`);
   const { rule, why, scope } = { rule: text("rule"), why: text("why"), scope: text("scope") };
   if (rule.length > MAX_SEED_RULE) problems.push(`the rule is ${rule.length} characters; the limit is ${MAX_SEED_RULE}`);
-  problems.push(...staleProblems("rule", rule), ...staleProblems("why", why));
+  const title = text("title");
+  const holdsWhile = text("holdsWhile") || text("holds while");
+  problems.push(
+    ...staleProblems("rule", rule),
+    ...staleProblems("why", why),
+    ...staleProblems("title", title),
+    ...staleProblems("holds while", holdsWhile),
+  );
   if (globsOf(scope).some((g) => g.startsWith("!")))
     problems.push("the scope holds a ! glob; a path exclusion belongs in .wachiman.yml, not in memory");
   const { evidence, problems: evidenceProblems } = evidenceOf(draft.evidence, ctx);
@@ -156,8 +164,8 @@ function inspect(
         scope,
         rule,
         why,
-        holdsWhile: text("holdsWhile") || text("holds while") || undefined,
-        title: text("title") || undefined,
+        holdsWhile: holdsWhile || undefined,
+        title: title || undefined,
       },
       evidence[0],
       ctx.date,
@@ -207,7 +215,7 @@ export function validateSeedDrafts(raw: unknown, ctx: SeedContext): SeedValidati
     const { problems, candidate } = inspect(draft, ctx, out.drafts);
     if (!candidate) {
       const title = isRecord(draft) && typeof draft.rule === "string" ? draft.rule.slice(0, 60) : "(not a draft)";
-      out.rejected.push({ index, title, reasons: problems });
+      out.rejected.push({ index, title: withoutUnsafeCharacters(title), reasons: problems.map(withoutUnsafeCharacters) });
     } else if (out.drafts.length >= MAX_SEED_DRAFTS) out.overCap++;
     else out.drafts.push(candidate);
   });
@@ -248,7 +256,7 @@ export function seedGate(entries: readonly MemoryEntry[], force: boolean): SeedG
 }
 
 export const SEED_FORMAT = "wachiman.memory-seed/1";
-/** `<home>/memory-seed/<repository key>.json`: the drafts waiting for `--accept`. A sibling of the candidate store, which `memory candidates` lists and the loop suggests from. */
+/** `<home>/memory-seed/<repository key>.json`: the drafts waiting for `--accept`. */
 export const seedStorePath = (home: string, key: string) => join(home, "memory-seed", `${key}.json`);
 
 export function writeSeedDrafts(home: string, key: string, drafts: Candidate[], at: string): void {
@@ -258,32 +266,36 @@ export function writeSeedDrafts(home: string, key: string, drafts: Candidate[], 
   writeFileAtomically(path, `${JSON.stringify({ format: SEED_FORMAT, at, drafts }, null, 2)}\n`, 0o600);
 }
 
-/** When the stored drafts were made, and how many of them are still waiting for `--accept`; undefined when nothing usable is stored. */
-export function seedDraftsWaiting(home: string, key: string): { count: number; at: string } | undefined {
-  try {
-    const path = seedStorePath(home, key);
-    const parsed = JSON.parse(readFileSync(path, "utf8")) as { at?: unknown };
-    const count = readSeedDrafts(home, key).filter((d) => !d.personal).length;
-    return count > 0 && typeof parsed.at === "string" ? { count, at: parsed.at } : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-/** The stored drafts; none when nothing was stored. A file that is not a drafts file is a usage error: it never passes as one. */
-export function readSeedDrafts(home: string, key: string): Candidate[] {
+/** The store as written: when the drafts were made, and the drafts. Undefined when nothing was stored; a file that is not a drafts file is a usage error. */
+function readSeedStore(home: string, key: string): { at: string; drafts: Candidate[] } | undefined {
   const path = seedStorePath(home, key);
-  if (!existsSync(path)) return [];
-  const refuse = () => new UsageError(`${path} is not a file of seed drafts; remove it and run \`wachiman memory seed\` again.`);
+  if (!existsSync(path)) return undefined;
+  const refuse = (why: string) =>
+    new UsageError(
+      `${path} could not be used as seed drafts (${why}); fix or remove it, then run \`wachiman memory seed\` again. Nothing was changed.`,
+    );
   let parsed: unknown;
   try {
     parsed = JSON.parse(readFileSync(path, "utf8"));
-  } catch {
-    throw refuse();
+  } catch (error) {
+    throw refuse(error instanceof Error ? error.message : String(error));
   }
-  if (!isRecord(parsed) || parsed.format !== SEED_FORMAT || !Array.isArray(parsed.drafts)) throw refuse();
-  if (!parsed.drafts.every((d) => isCandidate(d) && candidateProblem(d) === undefined)) throw refuse();
-  return parsed.drafts as Candidate[];
+  if (!isRecord(parsed) || parsed.format !== SEED_FORMAT || typeof parsed.at !== "string" || !Array.isArray(parsed.drafts))
+    throw refuse("it is not in the wachiman.memory-seed/1 format");
+  if (!parsed.drafts.every((d) => isCandidate(d) && candidateProblem(d) === undefined)) throw refuse("a draft in it is not valid");
+  return { at: parsed.at, drafts: parsed.drafts as Candidate[] };
+}
+
+/** When the stored drafts were made, and how many of them are still waiting for `--accept`; undefined when none wait. A store that cannot be read is a usage error. */
+export function seedDraftsWaiting(home: string, key: string): { count: number; at: string } | undefined {
+  const store = readSeedStore(home, key);
+  const count = store?.drafts.filter((d) => !d.personal).length ?? 0;
+  return store && count > 0 ? { count, at: store.at } : undefined;
+}
+
+/** The stored drafts; none when nothing was stored. */
+export function readSeedDrafts(home: string, key: string): Candidate[] {
+  return readSeedStore(home, key)?.drafts ?? [];
 }
 
 export interface SeedInputs {
@@ -328,6 +340,7 @@ export async function runSeedDrafting<I extends SeedInputs>(input: SeedRunInput,
   const loaded = readSeedEntries(input.repoDir, input.sha, input.home, input.warn);
   const gate = seedGate(loaded, input.force);
   if (gate.stop) return { gated: true, message: gate.message, loaded: loaded.length };
+  const waiting = seedDraftsWaiting(input.home, input.key);
   const inputs = await seams.collect();
   const raw = await seams.draft(inputs, loaded);
   const result = validateSeedDrafts(raw, {
@@ -338,7 +351,6 @@ export async function runSeedDrafting<I extends SeedInputs>(input: SeedRunInput,
     minEvidence: input.minEvidence,
     date: input.date,
   });
-  const waiting = seedDraftsWaiting(input.home, input.key);
   if (result.drafts.length > 0) writeSeedDrafts(input.home, input.key, result.drafts, new Date().toISOString());
   const earlier = waiting && { ...waiting, outcome: result.drafts.length > 0 ? ("replaced" as const) : ("kept" as const) };
   return { gated: false, ...result, ...(earlier ? { earlier } : {}), loaded: loaded.length };
@@ -360,8 +372,10 @@ function accept(
   const env = ctx.env ?? process.env;
   const home = wachimanHome(env);
   const key = repositoryKey(repoDir).key;
-  const drafts = readSeedDrafts(home, key);
-  if (drafts.length === 0) throw new UsageError("No seed drafts for this repository; run `wachiman memory seed` first.");
+  const store = readSeedStore(home, key);
+  const drafts = store?.drafts ?? [];
+  if (store === undefined || drafts.length === 0)
+    throw new UsageError("No seed drafts for this repository; run `wachiman memory seed` first.");
   const unknown = ids.filter((id) => !drafts.some((d) => d.id === id));
   if (unknown.length > 0) throw new UsageError(`No seed draft ${unknown.join(", ")} for this repository; nothing was written.`);
   const at = (ctx.now ?? (() => new Date()))().toISOString();
@@ -378,7 +392,7 @@ function accept(
       home,
       key,
       drafts.map((d) => (marked.has(d.id) ? { ...d, personal: { at } } : d)),
-      at,
+      store.at,
     );
   return failed ? 1 : 0;
 }

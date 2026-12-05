@@ -13,7 +13,7 @@ import { repositoryKey } from "../history/store";
 import { openLocalSession, type LocalDeps } from "../local";
 import { openUsageRun, seedRunStart } from "../local-usage";
 import type { ProviderAdapter } from "../providers/types";
-import { renderEntry, type Candidate } from "./candidates";
+import { renderEntry } from "./candidates";
 import { draftSeed } from "./seed-draft";
 import { collectSeed, DEFAULT_LIMIT_PRS, resolveSeedCommit, SEED_GH_BUDGET_MS, type SeedCollected } from "./seed-collect";
 import { loadMemorySettings } from "./settings";
@@ -28,7 +28,6 @@ export interface SeedArgs {
   profile?: string;
 }
 
-/** `--x v` and `--x=v`, as `memory add` takes them. */
 export function parseSeedArgs(argv: string[]): SeedArgs {
   const args: SeedArgs = {
     limitPrs: DEFAULT_LIMIT_PRS,
@@ -104,11 +103,13 @@ function githubSlug(repoDir: string, gh: GhFn): string {
   try {
     answer = gh(["repo", "view", `${owner}/${name}`, "--json", "nameWithOwner", "--jq", ".nameWithOwner"]).trim();
   } catch {
-    // The error below names the host.
+    // An empty answer is reported below.
   }
-  if (/^[\w.-]+\/[\w.-]+$/.test(answer)) return answer;
+  if (answer.toLowerCase() === `${owner}/${name}`.toLowerCase()) return answer;
   throw new UsageError(
-    `The origin remote is on "${host}", not github.com, and gh could not confirm ${owner}/${name} as a GitHub repository.`,
+    answer === ""
+      ? `The origin remote is on "${host}", not github.com, and gh could not confirm ${owner}/${name} as a GitHub repository.`
+      : `The origin remote is on "${host}", not github.com, and gh answered ${answer} for ${owner}/${name}: that is a different repository on gh's default host, so nothing was read.`,
   );
 }
 
@@ -146,7 +147,7 @@ function terminalText(r: Report): string {
     ? undefined
     : earlier.outcome === "replaced"
       ? `These drafts replace the ${earlier.count} unaccepted draft${earlier.count === 1 ? "" : "s"} that the run of ${earlier.at.slice(0, 10)} left.`
-      : `The ${earlier.count} unaccepted draft${earlier.count === 1 ? "" : "s"} made on ${earlier.at.slice(0, 10)} are still stored: this run had no valid draft, so it kept them. \`--accept <id>\` still works on them.`;
+      : `The ${earlier.count} unaccepted draft${earlier.count === 1 ? "" : "s"} made on ${earlier.at.slice(0, 10)} ${earlier.count === 1 ? "is" : "are"} still stored: this run had no valid draft, so it kept them. \`--accept <id>\` still works on them.`;
   if (run.malformed) {
     out.push("The model's output was not a list of drafts, so nothing was stored.");
     if (earlierLine) out.push(earlierLine);
@@ -183,7 +184,7 @@ function jsonObject(r: Report) {
     format: SEED_FORMAT,
     base: r.base,
     loaded: run.loaded,
-    drafts: run.drafts as Candidate[],
+    drafts: run.drafts,
     rejected: run.rejected,
     overCap: run.overCap,
     malformed: run.malformed,
@@ -279,13 +280,14 @@ export async function runSeedCommand(
                 repoDir,
                 sha: base.sha,
                 repository,
+                minEvidence: settings.minEvidence,
                 operator,
                 log: io.stderr,
                 warn: io.stderr,
                 git,
                 ...(recorder ? { usage: recorder } : {}),
               },
-              inputs as SeedCollected,
+              inputs,
               loaded,
             );
             usage.end({ state: "complete", stop: "complete" });
@@ -317,8 +319,16 @@ export async function runSeedCommand(
   const report: Report = { run, base, collected };
   const text = args.format === "json" ? `${JSON.stringify(jsonObject(report), null, 2)}\n` : terminalText(report);
   if (args.output !== undefined) {
-    writeFileSync(args.output, text);
-    io.stdout(`memory seed: wrote ${args.output}\n`);
+    try {
+      writeFileSync(args.output, text);
+      io.stdout(`memory seed: wrote ${args.output}\n`);
+    } catch (error) {
+      io.stdout(text);
+      io.stderr(
+        `memory seed: could not write ${args.output} (${error instanceof Error ? error.message : String(error)}); the drafts are stored and shown above.`,
+      );
+      return 1;
+    }
   } else io.stdout(text);
   return !run.gated && run.malformed ? 1 : 0;
 }

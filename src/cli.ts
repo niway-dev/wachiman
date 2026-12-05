@@ -457,7 +457,6 @@ export async function main(argv: string[], env: Record<string, string | undefine
       return runPrTemplate(args.slice(1), repoDir, { stdout: (text) => writeAll(1, text), stderr: (line) => console.error(line) });
     }
     if (mode === "memory" && args[1] === "seed" && !args.includes("--accept") && !args.includes("--help") && !args.includes("-h")) {
-      // `--accept` takes the synchronous path below.
       return await runSeedCommand(args.slice(2), repoDir, env, {
         stdout: (text) => writeAll(1, text),
         stderr: (line) => console.error(line),

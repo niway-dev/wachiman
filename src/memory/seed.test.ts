@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { commit, emptyRepo, git, removeTempRepos } from "../../test/support/temp-repo";
 import { repositoryKey } from "../history/store";
 import { newCandidate, renderEntry, type Evidence } from "./candidates";
+import { UsageError } from "../config";
 import { runMemory } from "./command";
 import { parseMemoryFile, type MemoryEntry } from "./entries";
 import {
@@ -70,6 +71,8 @@ describe("seed hygiene on model output (AC7)", () => {
     ["a pull request reference spelled out", { why: "Came up in pull request 45." }, "pull request"],
     ["a commit hash", { why: "Introduced in 3f9a2c1d by a refactor." }, "commit"],
     ["a date", { why: "Decided on 2026-03-04 in a review." }, "date"],
+    ["a pull request reference in the title", { title: "Retry rule from PR 123" }, "title"],
+    ["a date in holdsWhile", { holdsWhile: "Until 2026-03-04." }, "holds while"],
     ["a written date", { why: "Decided on March 4, 2026 in a review." }, "date"],
     ["a version pin", { rule: "Pin react to v18.2.0 everywhere." }, "version"],
     ["a bare version pin", { rule: "Use zod 3.22.4 for schemas." }, "version"],
@@ -197,8 +200,9 @@ function setup(committed: Record<string, string> = {}) {
         { env: { WACHIMAN_HOME: home }, now: () => new Date("2026-12-05T10:00:00Z") },
       );
     } catch (error) {
+      if (!(error instanceof UsageError)) throw error;
       code = 2;
-      stderr += (error as Error).message;
+      stderr += error.message;
     }
     return { code, stdout, stderr };
   };
@@ -267,7 +271,7 @@ describe("the entry-count gate (AC8)", () => {
     expect(calls).toBe(2);
   });
 
-  test("memory seed with 5 entries loaded exits 0, says why and calls nothing", () => {
+  test("memory seed with 5 entries loaded exits 0, says why and stores no drafts", () => {
     const s = setup(memoryFiles({ index: rulesOf(["one", "two", "three", "four", "five"]) }));
     const r = s.run("seed");
     expect(r.code).toBe(0);
@@ -325,17 +329,50 @@ describe("drafts and acceptance (AC6, decision 5)", () => {
     expect(readFileSync(join(s.personal, "index.md"), "utf8")).toContain(`### ${second.id}`);
   });
 
+  test("--accept keeps the date of the run that made the drafts", async () => {
+    const { s } = await stored();
+    const file = seedStorePath(s.home, s.key);
+    const made = JSON.parse(readFileSync(file, "utf8")).at;
+    s.run("seed", "--accept", readSeedDrafts(s.home, s.key)[0].id);
+    const after = JSON.parse(readFileSync(file, "utf8"));
+    expect(after.at).toBe(made);
+    expect(after.drafts.filter((d: { personal?: { at: string } }) => d.personal)[0].personal.at).toBe("2026-12-05T10:00:00.000Z");
+  });
+
+  test("a store that cannot be read stops the run before any collect or draft call and is left as it was", async () => {
+    const s = setup();
+    const file = seedStorePath(s.home, s.key);
+    mkdirSync(join(s.home, "memory-seed"), { recursive: true });
+    for (const text of ["{ not json", JSON.stringify({ format: "wachiman.memory-seed/2", at: "x", drafts: [] })]) {
+      writeFileSync(file, text);
+      let calls = 0;
+      const seams = {
+        collect: async () => (calls++, { basePaths: new Set([FILE]), windowPulls: new Set([12]) }),
+        draft: async () => (calls++, { drafts: [clean] }),
+      };
+      await expect(
+        runSeedDrafting({ repoDir: s.dir, home: s.home, key: s.key, sha: "HEAD", minEvidence: 2, date: DATE, force: false }, seams),
+      ).rejects.toThrow("could not be used as seed drafts");
+      expect(calls).toBe(0);
+      expect(readFileSync(file, "utf8")).toBe(text);
+    }
+  });
+
   test("there is no accept-all, no ids and no unknown id; personal memory stays unchanged", async () => {
     const { s } = await stored();
     const [first] = readSeedDrafts(s.home, s.key);
     const all = s.run("seed", "--accept", "all");
     expect(all.code).toBe(2);
     expect(all.stderr).toContain("no accept-all");
-    expect(s.run("seed", "--accept").code).toBe(2);
+    const none = s.run("seed", "--accept");
+    expect(none.code).toBe(2);
+    expect(none.stderr).toContain("needs the id of each draft");
     const unknown = s.run("seed", "--accept", first.id, "abcdef0");
     expect(unknown.code).toBe(2);
     expect(unknown.stderr).toContain("abcdef0");
-    expect(s.run("seed", "--accept", "nothex!").code).toBe(2);
+    const nothex = s.run("seed", "--accept", "nothex!");
+    expect(nothex.code).toBe(2);
+    expect(nothex.stderr).toContain("is not a draft id");
     expect(existsSync(s.personal)).toBe(false);
   });
 
@@ -372,6 +409,18 @@ describe("evidence kinds are checked against the pull request's threads (decisio
       withFacts({ 12: { fixed: false, operator: false }, 13: { fixed: false, operator: false } }),
     );
     expect(two.drafts[0].evidence.map((e) => e.seed)).toEqual(["instruction", "instruction"]);
+  });
+
+  test("rejected drafts print no control character from the model's text", () => {
+    const esc = "\u001b[2Jrule";
+    const { rejected } = validateSeedDrafts(
+      [{ ...clean, rule: `${esc} #12`, evidence: [{ kind: "file", path: `a${"\u001b"}b` }] }],
+      context(),
+    );
+    expect(rejected).toHaveLength(1);
+    const printed = [rejected[0].title, ...rejected[0].reasons].join("\n");
+    expect(printed.includes("\u001b")).toBe(false);
+    expect(printed).toContain("\uFFFD");
   });
 
   test("without facts the kinds are taken as given", () => {

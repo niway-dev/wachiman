@@ -67,7 +67,6 @@ export interface Evidence {
   branch?: string;
   /** The kind of a `seed` item; `file` items name `file` instead of a pull request. */
   seed?: SeedKind;
-  /** A repository path at the base commit, for a `seed` item of kind `file`. */
   file?: string;
   /** An agent wrote the reply or the instruction on the owner's behalf (spec open question 1). */
   agent: boolean;
@@ -181,6 +180,9 @@ export function renderEntry(c: Candidate): string {
  * already folded away by `squash`, so none of these is legitimate in an entry.
  */
 const UNSAFE_CHARACTER = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\u034F\u115F\u1160\u3164\uFFA0\uFE00-\uFE0F\u{E0100}-\u{E01EF}]/u;
+
+/** `text` with each such character replaced by U+FFFD, for untrusted text that is only printed. */
+export const withoutUnsafeCharacters = (text: string): string => text.replace(new RegExp(UNSAFE_CHARACTER, "gu"), "\uFFFD");
 
 /**
  * Why `c` cannot be shown and committed as the same bytes, or undefined when it can: a character the
@@ -379,7 +381,7 @@ export function isCandidate(v: any): v is Candidate {
         typeof e.agent === "boolean" &&
         (e.source !== "seed" || SEED_KINDS.includes(e.seed)) &&
         (e.seed === undefined || e.source === "seed") &&
-        (e.file === undefined || typeof e.file === "string") &&
+        (e.file === undefined || (e.source === "seed" && e.seed === "file" && typeof e.file === "string")) &&
         (e.source !== "seed"
           ? typeof e.pr === "number" || typeof e.branch === "string"
           : e.seed === "file"

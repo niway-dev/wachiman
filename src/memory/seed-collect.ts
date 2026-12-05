@@ -9,7 +9,6 @@ import type { GitRunner } from "../evidence";
 import type { PullFacts, SeedInputs } from "./seed";
 
 export const DEFAULT_LIMIT_PRS = 100;
-/** Each file is cut at this many characters, and all of them together at `SEED_TOTAL_CAP`. */
 export const SEED_FILE_CAP = 16 * 1024;
 export const SEED_TOTAL_CAP = 160 * 1024;
 export const SEED_COMMENT_CAP = 1500;
