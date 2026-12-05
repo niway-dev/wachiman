@@ -120,14 +120,15 @@ export function resolveModuleFiles(index: SyntaxIndex, fromFile: string, module:
 
 /**
  * A module known not to be the repository's: a runtime prefix, or a bare specifier (scoped or not) that matches no
- * tsconfig alias, no workspace package name and no directory of that name. The first two are read from the repository
- * (`index.modules`), so a package in a differently named directory or an alias is local. `@/x` with no matching alias
+ * file through a tsconfig alias or a workspace package name, nor a directory of that name. The first two are read from
+ * the repository (`index.modules`); only a match that yields a file counts, so a catch-all `*` alias does not make
+ * `lodash` local. `@/x` with no matching alias
  * stays undecided (unknown alias style) and falls through to the global lookup.
  */
 function isExternalModule(index: SyntaxIndex, fromFile: string, module: string): boolean {
   if (module.startsWith("node:") || module.startsWith("bun:")) return true;
   if (/^[./#~]/.test(module)) return false;
-  if (aliasStems(index.modules, fromFile, module) || packageFor(index.modules, module)) return false;
+  if ((declaredFiles(index, fromFile, module) ?? []).length > 0) return false;
   if (module.startsWith("@/")) return false;
   return resolveModuleFiles(index, fromFile, module).length === 0;
 }

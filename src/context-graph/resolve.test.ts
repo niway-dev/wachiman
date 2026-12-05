@@ -182,6 +182,18 @@ describe("resolveName in TypeScript", () => {
     expect(resolveModuleFiles(index, "src/app.ts", "node:fs")).toEqual([]);
   });
 
+  test("a catch-all * alias that finds no file does not make an external package local", async () => {
+    const index = await indexOf({
+      "tsconfig.json": '{ "compilerOptions": { "baseUrl": ".", "paths": { "*": ["src/types/*"] } } }',
+      "src/types/env.ts": "export type Env = string;\n",
+      "src/fake.ts": "export function debounce() {}\nexport function query() {}\n",
+      "src/app.ts": 'import { debounce } from "lodash";\nimport { query } from "@anthropic-ai/sdk";\nimport type { Env } from "env";\n',
+    });
+    expect(resolveName(index, "debounce", null, "src/app.ts")).toBeNull();
+    expect(resolveName(index, "query", null, "src/app.ts")).toBeNull();
+    expect(resolveModuleFiles(index, "src/app.ts", "env")).toEqual(["src/types/env.ts"]);
+  });
+
   test("a default-imported module qualifier resolves in the imported file even when a method of that name exists elsewhere", async () => {
     const index = await indexOf({
       "src/store.ts": "export function get() {}\nexport default { get };\n",
