@@ -179,6 +179,56 @@ describe("review result /2", () => {
     expect(validate(resultSchema, JSON.parse(JSON.stringify(v1)))).toEqual([]);
   });
 
+  test("the optional ranker fields validate when present and when absent, and a bad one does not", () => {
+    const base = clone();
+    expect(base.execution).not.toHaveProperty("ranker");
+    expect(validate(resultSchemaV2, JSON.parse(JSON.stringify(base)))).toEqual([]);
+    const withRanker = clone();
+    withRanker.execution.ranker = { status: "partial", calls: 3, unscored: 1, inputTokens: 4800, usd: 0.0002 };
+    withRanker.findings[0]!.ranker = {
+      name: "jev",
+      model: "jev-1.14.0",
+      prompt: "nf1",
+      rule: "r2",
+      behaves: 3.2,
+      importance: 2.5,
+      section: "minor",
+    };
+    expect(validate(resultSchemaV2, JSON.parse(JSON.stringify(withRanker)))).toEqual([]);
+    const estimated = clone();
+    estimated.execution.ranker = { ...withRanker.execution.ranker!, costEstimated: true };
+    expect(validate(resultSchemaV2, JSON.parse(JSON.stringify(estimated)))).toEqual([]);
+    const badEstimate = clone();
+    badEstimate.execution.ranker = { ...withRanker.execution.ranker!, costEstimated: "yes" as unknown as boolean };
+    expect(validate(resultSchemaV2, badEstimate).length).toBeGreaterThan(0);
+    expect(JSON.stringify(toResultV1(estimated))).not.toContain("costEstimated");
+    for (const status of ["none", "ran", "partial", "failed", "no-key"] as const) {
+      const r = clone();
+      r.execution.ranker = { status, calls: 0, unscored: 0, inputTokens: 0, usd: 0 };
+      expect(validate(resultSchemaV2, JSON.parse(JSON.stringify(r)))).toEqual([]);
+    }
+    const future = clone();
+    future.findings[0]!.ranker = { ...withRanker.findings[0]!.ranker!, name: "other" as "jev", prompt: "nf2" as "nf1", rule: "r3" as "r2" };
+    expect(validate(resultSchemaV2, JSON.parse(JSON.stringify(future)))).toEqual([]);
+    const extra = clone();
+    extra.findings[0]!.ranker = { ...withRanker.findings[0]!.ranker!, extra: 1 } as never;
+    expect(validate(resultSchemaV2, JSON.parse(JSON.stringify(extra))).length).toBeGreaterThan(0);
+    const off = clone();
+    (off.execution as { ranker?: unknown }).ranker = { status: "off", calls: 0, unscored: 0, inputTokens: 0, usd: 0 };
+    expect(validate(resultSchemaV2, off).length).toBeGreaterThan(0);
+    const badSection = clone();
+    badSection.findings[0]!.ranker = { ...withRanker.findings[0]!.ranker!, section: "hidden" as "minor" };
+    expect(validate(resultSchemaV2, badSection).length).toBeGreaterThan(0);
+    const noRoot = clone();
+    (noRoot as { ranker?: unknown }).ranker = { status: "ran" };
+    expect(validate(resultSchemaV2, noRoot)).toEqual(['$: unexpected property "ranker"']);
+    const v1 = toResultV1(withRanker);
+    expect(v1.execution).not.toHaveProperty("ranker");
+    expect(v1.findings.every((f) => !("ranker" in f))).toBe(true);
+    expect(JSON.stringify(v1)).not.toContain("jev-1.14.0");
+    expect(validate(resultSchema, JSON.parse(JSON.stringify(v1)))).toEqual([]);
+  });
+
   test("a risk map with a rule-matched file validates against the /2 schema, and an unknown marker does not", () => {
     const riskMap = buildRiskMap({
       files: [{ path: "src/billing/a.ts", changedLines: 5 }],

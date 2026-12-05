@@ -66,7 +66,7 @@ review's output and exit code never depend on the answer. It prints nothing abou
 ## What the receiver does
 
 The receiver, run by Niway, accepts this schema and nothing else. It keeps no IP address in its
-storage or logs, and it deletes raw events after 90 days, keeping aggregates only. It is separate
+storage or logs, and it deletes stored summaries after 90 days and keeps no aggregates. It is separate
 from the spend ledger: no shared accounts, keys or storage. This describes the receiver's intended
 behavior and is **not verified** from this repository; the service is not here.
 

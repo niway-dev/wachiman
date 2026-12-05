@@ -126,6 +126,30 @@ describe("buildReport", () => {
     });
   });
 
+  test("findings the ranker set under Probably minor are their own row beside the main ones, with the same outcomes (AC15)", () => {
+    const withMinor = runs();
+    const minor = { name: "jev", model: "m", prompt: "nf1", rule: "r2", behaves: 1, importance: 1, section: "minor" };
+    (withMinor[0].result.findings[1] as unknown as { ranker: object }).ranker = minor;
+    (withMinor[1].result.findings[1] as unknown as { ranker: object }).ranker = minor;
+    const report = buildReport({ runs: withMinor, verdicts: VERDICTS, files: FILES, use: USED });
+    expect(report.periods.map((p) => [p.period, p.comments])).toEqual([
+      ["2026-10", 2],
+      ["2026-11", 0],
+    ]);
+    expect(report.total).toMatchObject({ comments: 2, outcomes: { fixed: 0, wrong: 1, notImportant: 0, unjudged: 1 } });
+    expect(report.minor?.periods.map((p) => [p.period, p.comments])).toEqual([
+      ["2026-10", 1],
+      ["2026-11", 1],
+    ]);
+    expect(report.minor?.total).toMatchObject({ period: "total", comments: 2, outcomes: { fixed: 1, notImportant: 1 } });
+    const text = renderReport(report);
+    expect(text).toContain("total minor");
+    expect(text).toContain("2026-10 minor");
+    const plain = buildReport({ runs: runs(), verdicts: VERDICTS, files: FILES, use: USED });
+    expect("minor" in plain).toBe(false);
+    expect(renderReport(plain)).not.toContain("minor");
+  });
+
   test("a verdict beats the loop's own settling, and correct or partial without a fix stays unjudged", () => {
     const report = buildReport({
       runs: runs(),

@@ -17,12 +17,19 @@
  */
 import { spawnSync } from "node:child_process";
 import { spawnCapture } from "./spawn";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { TokenUsage } from "../cost";
 import { locatePrompt as locate } from "./locate";
-import { DEFAULT_CALL_TIMEOUT_S, type NeutralTool, type ProviderAdapter, type ProviderRequest, type ProviderResult } from "./types";
+import {
+  DEFAULT_CALL_TIMEOUT_S,
+  type NeutralTool,
+  type ProviderAdapter,
+  type ProviderAuth,
+  type ProviderRequest,
+  type ProviderResult,
+} from "./types";
 
 const BINARY = "codex";
 /** Any OpenAI key shape: `sk-…`, `sk-proj-…`, `sk-svcacct-…`. Also matches other vendors' `sk-` keys, which is fine. */
@@ -134,8 +141,24 @@ export function prettyModel(model: string): string {
   return `GPT-${match[1]} ${match[2][0].toUpperCase()}${match[2].slice(1)}`;
 }
 
-export function leaksKey(texts: string[], key: string) {
-  return texts.some((t) => (key !== "" && t.includes(key)) || KEY_SHAPE.test(t));
+export function leaksKey(texts: string[], key: string, secrets: readonly string[] = []) {
+  return texts.some((t) => (key !== "" && t.includes(key)) || KEY_SHAPE.test(t) || secrets.some((s) => t.includes(s)));
+}
+
+/** Every string of 20 characters or more in a Codex sign-in file, for the leak check (ADR 0073 decision 5). */
+export function signInSecrets(text: string): string[] {
+  const found: string[] = [];
+  const walk = (v: unknown) => {
+    if (typeof v === "string") {
+      if (v.length >= 20) found.push(v);
+    } else if (v !== null && typeof v === "object") for (const x of Object.values(v)) walk(x);
+  };
+  try {
+    walk(JSON.parse(text));
+  } catch {
+    return [];
+  }
+  return found;
 }
 
 /** `LC_ALL`, `LC_CTYPE`, … along with the exact names below. */
@@ -147,7 +170,11 @@ const PASSED_THROUGH = ["PATH", "TMPDIR", "TERM", "LANG", "CI", "GITHUB_ACTIONS"
  * adapter's own directories. The key is passed as `CODEX_API_KEY`, which `codex exec` reads; it
  * is never `OPENAI_BASE_URL`, a proxy or `NODE_OPTIONS`, any of which could send it elsewhere.
  */
-export function buildChildEnv(env: Record<string, string | undefined>, dirs: { home: string; codexHome: string }) {
+export function buildChildEnv(
+  env: Record<string, string | undefined>,
+  dirs: { home: string; codexHome: string },
+  opts: { auth?: ProviderAuth } = {},
+) {
   const child: Record<string, string> = {};
   for (const [name, value] of Object.entries(env)) {
     if (value === undefined) continue;
@@ -155,8 +182,64 @@ export function buildChildEnv(env: Record<string, string | undefined>, dirs: { h
   }
   child.HOME = dirs.home;
   child.CODEX_HOME = dirs.codexHome;
-  if (env.OPENAI_API_KEY) child.CODEX_API_KEY = env.OPENAI_API_KEY;
+  if (env.OPENAI_API_KEY && opts.auth !== "subscription") child.CODEX_API_KEY = env.OPENAI_API_KEY;
   return child;
+}
+
+export const SIGN_IN_FILE = "auth.json";
+
+/** Local mode only: telemetry and history off (ADR 0073 decision 4). */
+export const LOCAL_CONFIG = [
+  "analytics.enabled=false",
+  "feedback.enabled=false",
+  'otel.exporter="none"',
+  "otel.log_user_prompt=false",
+  'history.persistence="none"',
+  "check_for_update_on_startup=false",
+] as const;
+
+/** ADR 0073 decision 2. */
+export function lendSignIn(fromHome: string, toHome: string): string {
+  const bytes = readFileSync(join(fromHome, SIGN_IN_FILE));
+  writeFileSync(join(toHome, SIGN_IN_FILE), bytes, { mode: 0o600 });
+  return bytes.toString("utf8");
+}
+
+/**
+ * Writes a sign-in Codex refreshed during the call back to the developer's Codex home (ADR 0073
+ * decision 2). A copy that is not JSON (a call killed mid-write) is never written back.
+ */
+export function returnSignIn(fromHome: string, toHome: string, lent: string): "unchanged" | "returned" | "kept" | "damaged" {
+  let copy: string;
+  try {
+    copy = readFileSync(join(toHome, SIGN_IN_FILE), "utf8");
+  } catch {
+    return "unchanged";
+  }
+  if (copy === lent) return "unchanged";
+  try {
+    JSON.parse(copy);
+  } catch {
+    return "damaged";
+  }
+  const source = join(fromHome, SIGN_IN_FILE);
+  let current: string;
+  try {
+    current = readFileSync(source, "utf8");
+  } catch {
+    return "kept";
+  }
+  if (current !== lent) return "kept";
+  // The rename lands on the real file, so a symlinked auth.json stays a symlink.
+  const target = realpathSync(source);
+  const temp = `${target}.wachiman-${process.pid}`;
+  try {
+    writeFileSync(temp, copy, { mode: 0o600 });
+    renameSync(temp, target);
+  } finally {
+    rmSync(temp, { force: true });
+  }
+  return "returned";
 }
 
 /** The `codex exec` arguments. The prompt always goes through stdin (`-`). */
@@ -185,6 +268,7 @@ export function buildCodexArgs(opts: {
   schemaFile?: string;
   lastMessageFile: string;
   reasoningEffort?: string;
+  local?: boolean;
 }) {
   return [
     "exec",
@@ -200,6 +284,7 @@ export function buildCodexArgs(opts: {
     "-c",
     'shell_environment_policy.inherit="none"',
     ...(opts.reasoningEffort ? ["-c", `model_reasoning_effort="${opts.reasoningEffort}"`] : []),
+    ...(opts.local ? LOCAL_CONFIG.flatMap((c) => ["-c", c]) : []),
     "--ignore-user-config",
     "--ignore-rules",
     "--ephemeral",
@@ -273,11 +358,21 @@ export class CodexProvider implements ProviderAdapter {
       binary?: string;
       /** For tests and a local dry run: the machine's own Codex login instead of a fresh home. */
       codexHome?: string;
+      /**
+       * Local mode (`wachiman local` with `WACHIMAN_EXP_LOCAL_CODEX=1`): the developer's Codex home.
+       * Only its `auth.json` is copied into each call's fresh Codex home; no key is read from the
+       * environment, and `LOCAL_CONFIG` is added. See docs/providers/codex.md.
+       */
+      signInHome?: string;
+      warn?: (line: string) => void;
     },
   ) {
     this.binary = opts.binary ?? BINARY;
     this.price = opts.priceOverride ? parsePrice(opts.priceOverride) : PRICES[opts.model];
+    if (opts.signInHome !== undefined) this.auth = "subscription";
   }
+
+  readonly auth?: ProviderAuth;
 
   preflight() {
     if (!this.price) {
@@ -290,6 +385,12 @@ export class CodexProvider implements ProviderAdapter {
       throw new Error(`The Codex binary "${this.binary}" did not run (--version): ${probe.error ?? probe.stderr}`);
     }
     this.version = probe.stdout.match(/\d+\.\d+\.\d+/)?.[0] ?? null;
+    if (this.opts.signInHome !== undefined) {
+      if (!existsSync(join(this.opts.signInHome, SIGN_IN_FILE))) {
+        throw new Error(`codex is not signed in: no ${SIGN_IN_FILE} in ${this.opts.signInHome}. Run \`codex login\` first.`);
+      }
+      return;
+    }
     if (this.opts.requireApiKey && !process.env.OPENAI_API_KEY) throw new Error("OPENAI_API_KEY is not set");
   }
 
@@ -297,8 +398,21 @@ export class CodexProvider implements ProviderAdapter {
     return `${prettyModel(this.opts.model)} via Codex${this.version ? ` ${this.version}` : ""}`;
   }
 
+  /** ADR 0073 decision 5. */
+  private readonly lentSecrets = new Set<string>();
+
+  private rememberSecrets(text: string) {
+    for (const secret of signInSecrets(text)) this.lentSecrets.add(secret);
+  }
+
   leaksSecret(texts: string[]) {
-    return leaksKey(texts, process.env.OPENAI_API_KEY ?? "");
+    if (this.opts.signInHome === undefined) return leaksKey(texts, process.env.OPENAI_API_KEY ?? "");
+    try {
+      this.rememberSecrets(readFileSync(join(this.opts.signInHome, SIGN_IN_FILE), "utf8"));
+    } catch {
+      // ADR 0073 decision 5.
+    }
+    return leaksKey(texts, "", [...this.lentSecrets]);
   }
 
   async run(request: ProviderRequest): Promise<ProviderResult> {
@@ -310,6 +424,9 @@ export class CodexProvider implements ProviderAdapter {
       const home = join(scratch, "home");
       const codexHome = this.opts.codexHome ?? join(scratch, "codex-home");
       for (const dir of [workDir, home, codexHome]) mkdirSync(dir, { recursive: true });
+      const signInHome = this.opts.signInHome;
+      const lent = signInHome !== undefined ? lendSignIn(signInHome, codexHome) : undefined;
+      if (lent !== undefined) this.rememberSecrets(lent);
       let schemaFile: string | undefined;
       if (request.outputSchema) {
         schemaFile = join(scratch, "schema.json");
@@ -325,11 +442,12 @@ export class CodexProvider implements ProviderAdapter {
           schemaFile,
           lastMessageFile,
           reasoningEffort: this.opts.reasoningEffort,
+          local: signInHome !== undefined,
         }),
         {
           cwd: workDir,
           input: locatePrompt(request.prompt, request.cwd, request.addDirs),
-          env: buildChildEnv(process.env, { home, codexHome }),
+          env: buildChildEnv(process.env, { home, codexHome }, { auth: this.auth }),
           maxBuffer: 256 * 1024 * 1024,
           timeoutMs: request.timeoutMs ?? this.opts.timeoutMs ?? DEFAULT_CALL_TIMEOUT_S * 1000,
           killSignal: "SIGKILL",
@@ -337,6 +455,21 @@ export class CodexProvider implements ProviderAdapter {
       );
       const durationMs = Date.now() - started;
       const timedOut = run.signal === "SIGKILL";
+      if (signInHome !== undefined && lent !== undefined) {
+        // ADR 0073 decision 2: the write-back is best effort and never fails a call already paid for.
+        let outcome: ReturnType<typeof returnSignIn> | "failed";
+        try {
+          outcome = returnSignIn(signInHome, codexHome, lent);
+        } catch {
+          outcome = "failed";
+        }
+        if (outcome === "returned") this.rememberSecrets(readFileSync(join(signInHome, SIGN_IN_FILE), "utf8"));
+        if (outcome === "damaged" || outcome === "failed") {
+          (this.opts.warn ?? ((line: string) => process.stderr.write(`${line}\n`)))(
+            `codex: the call refreshed its sign-in but it could not be written back to ${join(signInHome, SIGN_IN_FILE)} (${outcome}). If \`codex\` says you are signed out, run \`codex login\`.`,
+          );
+        }
+      }
       if (!timedOut && (run.error || !run.stdout)) {
         throw new Error(`codex did not run (status ${run.status}): ${run.error ?? run.stderr}`);
       }

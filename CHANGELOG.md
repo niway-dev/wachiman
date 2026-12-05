@@ -5,6 +5,17 @@
 > (`FSL-1.1-ALv2`). The `LICENSE` file in each release tag says which applies. See the README and
 > [ADR 0013](docs/adr/0013-license-fsl-1-1-alv2.md).
 
+## [1.25.0](https://github.com/niway-dev/wachiman/compare/v1.24.0...v1.25.0) (2026-12-05)
+
+
+### Features
+
+* **ranker:** score Consider findings with Jev to find the likely minor ones (core, not wired) ([#383](https://github.com/niway-dev/wachiman/issues/383)) ([b6fe408](https://github.com/niway-dev/wachiman/commit/b6fe408f42afe573390936f38a281583bbf47919))
+* **ranker:** set the Probably minor threshold to 5.1 from measured Jev agreement ([#385](https://github.com/niway-dev/wachiman/issues/385)) ([2fe3c9b](https://github.com/niway-dev/wachiman/commit/2fe3c9b1b9fcc6fd99e8064e47f4bcba2d5afb71))
+* **ranker:** turn on the Jev ranker with ranker: jev and the consumer's TypeSafe key ([#387](https://github.com/niway-dev/wachiman/issues/387)) ([90f27aa](https://github.com/niway-dev/wachiman/commit/90f27aa53b9a12ac98b52b24216db849df245168))
+* review this repository's pull requests with the Jev ranker ([#388](https://github.com/niway-dev/wachiman/issues/388)) ([2efb885](https://github.com/niway-dev/wachiman/commit/2efb8854f0cf8b931c9189b470a12deb2dac927a))
+* **review-format:** collapse likely-minor Consider findings into a Probably minor section ([#386](https://github.com/niway-dev/wachiman/issues/386)) ([5633851](https://github.com/niway-dev/wachiman/commit/5633851c3030d05b3d492ecd199274df54a21df0))
+
 ## [1.24.0](https://github.com/niway-dev/wachiman/compare/v1.23.0...v1.24.0) (2026-12-03)
 
 

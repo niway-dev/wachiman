@@ -46,6 +46,8 @@ jobs:
       # approve_max_usd: 20    # a review estimated above the room the run may spend is skipped with one comment; the operator approves a budget for that head with `/wachiman review --budget N --head <sha>`, up to this
       # askers: write          # collaborators with admin, maintain or write permission may ask questions too (default: operator)
       # ask_ceiling_usd: 3     # most all questions from people other than the operator may spend on one pull request
+      # ranker: jev             # rank Consider findings with TypeSafe's Jev; needs the TYPESAFE_API_KEY secret below (docs/configuration.md)
     secrets:
       ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
       CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+      # TYPESAFE_API_KEY: ${{ secrets.TYPESAFE_API_KEY }}   # optional, your own key for the ranker

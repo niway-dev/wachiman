@@ -1,5 +1,5 @@
-import { describe, expect, test } from "bun:test";
-import { chmodSync, mkdtempSync, writeFileSync } from "node:fs";
+import { afterAll, describe, expect, test } from "bun:test";
+import { chmodSync, lstatSync, mkdtempSync as mkdtempRaw, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadConfig } from "../config";
@@ -11,6 +11,9 @@ import {
   costOf,
   DISABLED_FEATURES,
   leaksKey,
+  lendSignIn,
+  LOCAL_CONFIG,
+  returnSignIn,
   strictSchema,
   locatePrompt,
   parsePrice,
@@ -19,7 +22,17 @@ import {
   readEvents,
   tokenUsageOf,
 } from "./codex";
-import { DEFAULT_MODELS, getProvider, PROVIDER_NAMES } from "./index";
+import { codexSignInHome, DEFAULT_MODELS, getProvider, PROVIDER_NAMES } from "./index";
+
+const temps: string[] = [];
+const mkdtempSync = (prefix: string) => {
+  const dir = mkdtempRaw(prefix);
+  temps.push(dir);
+  return dir;
+};
+afterAll(() => {
+  for (const dir of temps) rmSync(dir, { recursive: true, force: true });
+});
 
 describe("buildCodexArgs", () => {
   const args = buildCodexArgs({ model: "gpt-6.1-sol", workDir: "/w", schemaFile: "/s.json", lastMessageFile: "/o.txt" });
@@ -304,6 +317,177 @@ echo '{"type":"turn.completed","usage":{"input_tokens":1000000,"cached_input_tok
     delete process.env.OPENAI_API_KEY;
     expect(() => new CodexProvider({ model: "gpt-6.1-sol", requireApiKey: true, binary }).preflight()).toThrow("OPENAI_API_KEY");
     if (saved !== undefined) process.env.OPENAI_API_KEY = saved;
+  });
+});
+
+describe("local mode: the signed-in codex", () => {
+  const request = {
+    prompt: "the prompt",
+    cwd: "/runner/head",
+    addDirs: [],
+    allowedTools: ["read" as const],
+    maxBudgetUsd: 0.5,
+    outputSchema: { type: "object" },
+    promptViaStdin: true,
+  };
+
+  test("lends only the sign-in to a fresh Codex home, passes no key, adds the local switches, and returns a refreshed token", async () => {
+    const signIn = mkdtempSync(join(tmpdir(), "codex-signin-"));
+    writeFileSync(join(signIn, "auth.json"), '{"token":"old"}');
+    writeFileSync(join(signIn, "AGENTS.md"), "planted instructions");
+    const log = mkdtempSync(join(tmpdir(), "codex-log-"));
+    const binary = stubBinary(`
+if [ "$1" = "--version" ]; then echo "codex-cli 0.174.0"; exit 0; fi
+out=$(${flagValue("--output-last-message")})
+cat >/dev/null
+printf '%s\\n' "$@" > "${log}/args"
+echo "$CODEX_HOME" > "${log}/home"
+echo "key=$CODEX_API_KEY" > "${log}/key"
+ls -A "$CODEX_HOME" > "${log}/ls"
+cp "$CODEX_HOME/auth.json" "${log}/auth"
+echo '{}' > "$out"
+echo '{"token":"refreshed"}' > "$CODEX_HOME/auth.json"
+echo '{"type":"turn.completed","usage":{"input_tokens":10,"output_tokens":1}}'`);
+    const savedKey = process.env.OPENAI_API_KEY;
+    process.env.OPENAI_API_KEY = "sk-proj-must-not-pass-0123456789abcdef";
+    try {
+      const provider = new CodexProvider({ model: "gpt-6.1-sol", requireApiKey: false, binary, signInHome: signIn });
+      expect(provider.auth).toBe("subscription");
+      provider.preflight();
+      const result = await provider.run(request);
+      expect(result.isError).toBe(false);
+      const read = (name: string) => readFileSync(join(log, name), "utf8").trim();
+      expect(read("home")).not.toBe(signIn);
+      expect(read("home")).toContain("wachiman-review-codex-");
+      expect(read("auth")).toBe('{"token":"old"}');
+      expect(read("ls")).toBe("auth.json");
+      expect(read("key")).toBe("key=");
+      const args = read("args").split("\n");
+      for (const c of LOCAL_CONFIG) expect(args).toContain(c);
+      expect(args).toContain("--ephemeral");
+      expect(readFileSync(join(signIn, "auth.json"), "utf8").trim()).toBe('{"token":"refreshed"}');
+    } finally {
+      if (savedKey === undefined) delete process.env.OPENAI_API_KEY;
+      else process.env.OPENAI_API_KEY = savedKey;
+    }
+  });
+
+  test("the leak check matches the sign-in's own tokens, which are not key-shaped", () => {
+    const signIn = mkdtempSync(join(tmpdir(), "codex-signin-"));
+    writeFileSync(
+      join(signIn, "auth.json"),
+      JSON.stringify({ tokens: { refresh_token: "rt_abcdefghijklmnopqrstuvwxyz", account_id: "short" } }),
+    );
+    const provider = new CodexProvider({ model: "gpt-6.1-sol", requireApiKey: false, binary: "/bin/false", signInHome: signIn });
+    expect(provider.leaksSecret(["the token is rt_abcdefghijklmnopqrstuvwxyz"])).toBe(true);
+    expect(provider.leaksSecret(["short is fine", "nothing here"])).toBe(false);
+    expect(provider.leaksSecret(["sk-proj-abcdefghijklmnopqrstuvwxyz0123"])).toBe(true);
+  });
+
+  test("preflight refuses a codex that is not signed in, and needs no key", () => {
+    const binary = stubBinary('echo "codex-cli 0.174.0"');
+    const empty = mkdtempSync(join(tmpdir(), "codex-signin-"));
+    expect(() => new CodexProvider({ model: "gpt-6.1-sol", requireApiKey: false, binary, signInHome: empty }).preflight()).toThrow(
+      "codex login",
+    );
+    writeFileSync(join(empty, "auth.json"), "{}");
+    new CodexProvider({ model: "gpt-6.1-sol", requireApiKey: false, binary, signInHome: empty }).preflight();
+  });
+
+  test("the call gets the sign-in byte for byte, even a byte that is not UTF-8", () => {
+    const from = mkdtempSync(join(tmpdir(), "codex-signin-"));
+    const to = mkdtempSync(join(tmpdir(), "codex-call-"));
+    const bytes = Buffer.from([0x7b, 0x22, 0x61, 0x22, 0x3a, 0x22, 0xe9, 0x22, 0x7d]);
+    writeFileSync(join(from, "auth.json"), bytes);
+    lendSignIn(from, to);
+    expect(readFileSync(join(to, "auth.json")).equals(bytes)).toBe(true);
+  });
+
+  test("a refresh written back through a symlinked sign-in keeps the symlink and leaves no temp file", () => {
+    const real = mkdtempSync(join(tmpdir(), "codex-dotfiles-"));
+    const from = mkdtempSync(join(tmpdir(), "codex-signin-"));
+    const to = mkdtempSync(join(tmpdir(), "codex-call-"));
+    writeFileSync(join(real, "auth.json"), '"A"');
+    symlinkSync(join(real, "auth.json"), join(from, "auth.json"));
+    const lent = lendSignIn(from, to);
+    writeFileSync(join(to, "auth.json"), '"B"');
+    expect(returnSignIn(from, to, lent)).toBe("returned");
+    expect(lstatSync(join(from, "auth.json")).isSymbolicLink()).toBe(true);
+    expect(readFileSync(join(real, "auth.json"), "utf8")).toBe('"B"');
+    expect(readdirSync(real)).toEqual(["auth.json"]);
+    expect(readdirSync(from)).toEqual(["auth.json"]);
+  });
+
+  test("a refreshed copy does not overwrite a sign-in another codex changed meanwhile", () => {
+    const from = mkdtempSync(join(tmpdir(), "codex-signin-"));
+    const to = mkdtempSync(join(tmpdir(), "codex-call-"));
+    writeFileSync(join(from, "auth.json"), '"A"');
+    const lent = lendSignIn(from, to);
+    expect(returnSignIn(from, to, lent)).toBe("unchanged");
+    writeFileSync(join(to, "auth.json"), '"B"');
+    writeFileSync(join(from, "auth.json"), '"C"');
+    expect(returnSignIn(from, to, lent)).toBe("kept");
+    expect(readFileSync(join(from, "auth.json"), "utf8")).toBe('"C"');
+  });
+
+  test("the leak check keeps matching a lent token after a refresh replaced it", async () => {
+    const signIn = mkdtempSync(join(tmpdir(), "codex-signin-"));
+    writeFileSync(join(signIn, "auth.json"), JSON.stringify({ refresh_token: "rt_old_abcdefghijklmnopqrstuvwxyz" }));
+    const binary = stubBinary(`
+out=$(${flagValue("--output-last-message")}); cat >/dev/null; echo '{}' > "$out"
+echo '{"refresh_token":"rt_new_abcdefghijklmnopqrstuvwxyz"}' > "$CODEX_HOME/auth.json"
+echo '{"type":"turn.completed","usage":{"input_tokens":10,"output_tokens":1}}'`);
+    const provider = new CodexProvider({ model: "gpt-6.1-sol", requireApiKey: false, binary, signInHome: signIn });
+    await provider.run(request);
+    expect(readFileSync(join(signIn, "auth.json"), "utf8")).toContain("rt_new_");
+    expect(provider.leaksSecret(["rt_old_abcdefghijklmnopqrstuvwxyz"])).toBe(true);
+    expect(provider.leaksSecret(["rt_new_abcdefghijklmnopqrstuvwxyz"])).toBe(true);
+  });
+
+  test("a refresh that cannot be written back is reported, and the call still succeeds", async () => {
+    const signIn = mkdtempSync(join(tmpdir(), "codex-signin-"));
+    writeFileSync(join(signIn, "auth.json"), '{"token":"A"}');
+    const binary = stubBinary(`
+out=$(${flagValue("--output-last-message")}); cat >/dev/null; echo '{}' > "$out"
+printf '{"tok' > "$CODEX_HOME/auth.json"
+echo '{"type":"turn.completed","usage":{"input_tokens":10,"output_tokens":1}}'`);
+    const warned: string[] = [];
+    const provider = new CodexProvider({
+      model: "gpt-6.1-sol",
+      requireApiKey: false,
+      binary,
+      signInHome: signIn,
+      warn: (l) => warned.push(l),
+    });
+    const result = await provider.run(request);
+    expect(result.isError).toBe(false);
+    expect(warned.join("\n")).toContain("codex login");
+    expect(readFileSync(join(signIn, "auth.json"), "utf8")).toBe('{"token":"A"}');
+  });
+
+  test("the sign-in home: CODEX_HOME when set and not empty, else ~/.codex", () => {
+    expect(codexSignInHome({ CODEX_HOME: "/c", HOME: "/h" })).toBe("/c");
+    expect(codexSignInHome({ CODEX_HOME: "", HOME: "/h" })).toBe("/h/.codex");
+    expect(codexSignInHome({})).toEndWith("/.codex");
+    expect(codexSignInHome({})).not.toContain("undefined");
+  });
+
+  test("a copy left half-written by a killed call is never written back", () => {
+    const from = mkdtempSync(join(tmpdir(), "codex-signin-"));
+    const to = mkdtempSync(join(tmpdir(), "codex-call-"));
+    writeFileSync(join(from, "auth.json"), '{"token":"A"}');
+    const lent = lendSignIn(from, to);
+    writeFileSync(join(to, "auth.json"), '{"tok');
+    expect(returnSignIn(from, to, lent)).toBe("damaged");
+    expect(readFileSync(join(from, "auth.json"), "utf8")).toBe('{"token":"A"}');
+  });
+
+  test("the GitHub mode is unchanged: the key is passed and no local switch is added", () => {
+    expect(buildChildEnv({ OPENAI_API_KEY: "k" }, { home: "/h", codexHome: "/c" }).CODEX_API_KEY).toBe("k");
+    expect(buildChildEnv({ OPENAI_API_KEY: "k" }, { home: "/h", codexHome: "/c" }, { auth: "subscription" }).CODEX_API_KEY).toBeUndefined();
+    expect(buildCodexArgs({ model: "m", workDir: "/w", lastMessageFile: "/o" }).join(" ")).not.toContain("analytics");
+    expect(getProvider("codex", { model: "gpt-6.1-sol", dryRun: false, effort: "high", auth: "subscription" }).auth).toBe("subscription");
+    expect(getProvider("codex", { model: "gpt-6.1-sol", dryRun: false, effort: "high" }).auth).toBeUndefined();
   });
 });
 

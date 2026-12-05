@@ -42,6 +42,8 @@ describe("loadConfig", () => {
       confidence: false,
       priorityTrial: false,
       memoryProposals: false,
+      ranker: "off",
+      rankerSource: "default",
       limitMode: "fail",
       limitBypass: false,
       ledgerUnavailable: "run",

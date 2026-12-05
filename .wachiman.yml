@@ -3,3 +3,4 @@ review:
   lockfile_check: true
   rewritten_assertions: true
   sibling_conventions: true
+ranker: jev
