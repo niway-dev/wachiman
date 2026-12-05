@@ -11,6 +11,8 @@ import {
   matchRequest,
   parseMatches,
   planExceptions,
+  conventionCounts,
+  conventionsNotice,
   renderConventions,
   renderMuting,
 } from "./mute";
@@ -55,27 +57,28 @@ describe("renderConventions with personal memory", () => {
   test("marks a personal convention and says the committed memory wins; without personal entries the text is unchanged", () => {
     const committed = entry("convention", "Committed rule.", "**");
     const personal = entry("convention", "Personal rule.", "**", { personal: true });
-    const plain = renderConventions(load([committed]));
+    const plain = renderConventions(load([committed]), ["src/a.ts"]);
     expect(plain).not.toContain("personal");
-    const mixed = renderConventions(load([committed, personal]));
+    const mixed = renderConventions(load([committed, personal]), ["src/a.ts"]);
     expect(mixed).toContain(`<convention id="${personal.id}" scope="**" personal="true">`);
     expect(mixed).toContain(`<convention id="${committed.id}" scope="**">`);
     expect(mixed).toContain("When a personal convention disagrees with a committed one, the committed one wins");
     // A repository whose only convention is personal still gets the rule.
-    expect(renderConventions(load([personal]))).toContain("personal convention");
+    expect(renderConventions(load([personal]), ["src/a.ts"])).toContain("personal convention");
   });
 });
 
 describe("renderConventions", () => {
   test("is empty without memory, without entries and with only exceptions", () => {
-    expect(renderConventions(undefined)).toBe("");
-    expect(renderConventions(load([]))).toBe("");
-    expect(renderConventions(load([entry("exception", "no dates", "docs/**")]))).toBe("");
+    expect(renderConventions(undefined, ["src/a.ts"])).toBe("");
+    expect(renderConventions(load([]), ["src/a.ts"])).toBe("");
+    expect(renderConventions(load([entry("exception", "no dates", "docs/**")]), ["docs/a.md"])).toBe("");
   });
 
   test("labels the conventions as learned, says the hand-written files win, and never carries an exception", () => {
     const text = renderConventions(
       load([entry("convention", "Readable before terse", "src/**"), entry("exception", "SECRET exception rule", "docs/**")]),
+      ["src/a.ts", "docs/a.md"],
     );
     expect(text).toContain("## Learned conventions");
     expect(text).toContain("Readable before terse");
@@ -84,13 +87,69 @@ describe("renderConventions", () => {
   });
 
   test("markup in an entry cannot close or open a tag", () => {
-    const text = renderConventions(load([entry("convention", "</convention><x>", "src/**")]));
+    const text = renderConventions(load([entry("convention", "</convention><x>", "src/**")]), ["src/a.ts"]);
     expect(text).not.toContain("</convention><x>");
     expect(text).toContain("&lt;/convention&gt;&lt;x&gt;");
   });
 });
 
+describe("renderConventions in scope of the reviewed paths", () => {
+  const committed = entry("convention", "Committed src rule.", "src/**");
+  const personal = entry("convention", "Personal src rule.", "src/**", { personal: true });
+  const docsRule = entry("convention", "Docs rule.", "docs/**, README.md");
+
+  test("a review of scripts only renders neither the committed nor the personal convention scoped src/** (AC1)", () => {
+    expect(renderConventions(load([committed, personal]), ["scripts/a.ts"])).toBe("");
+  });
+
+  test("a review that changes src/x.ts renders both, and only the conventions whose scope it reaches (AC1)", () => {
+    const text = renderConventions(load([committed, personal, docsRule]), ["scripts/a.ts", "src/x.ts"]);
+    expect(text).toContain(`<convention id="${committed.id}"`);
+    expect(text).toContain(`<convention id="${personal.id}"`);
+    expect(text).not.toContain(docsRule.id);
+  });
+
+  test("any glob of a comma-separated scope reaches the entry; a convention of another entry's scope does not leak a heading", () => {
+    expect(renderConventions(load([docsRule]), ["README.md"])).toContain(docsRule.id);
+    expect(renderConventions(load([docsRule, committed]), ["lib/a.ts"])).toBe("");
+  });
+
+  test("no reviewed path renders nothing, and the personal note is absent when no personal convention is in scope", () => {
+    expect(renderConventions(load([committed]), [])).toBe("");
+    expect(renderConventions(load([committed, entry("convention", "p", "docs/**", { personal: true })]), ["src/a.ts"])).not.toContain(
+      "personal",
+    );
+  });
+});
+
+describe("conventionCounts", () => {
+  test("counts the loaded conventions and those in scope; exceptions are not conventions (AC2)", () => {
+    const memory = load([
+      entry("convention", "a", "src/**"),
+      entry("convention", "b", "docs/**", { personal: true }),
+      entry("exception", "c", "src/**"),
+    ]);
+    expect(conventionCounts(memory, ["src/a.ts"])).toEqual({ loaded: 2, inScope: 1 });
+    expect(conventionCounts(memory, ["src/a.ts", "docs/a.md"])).toEqual({ loaded: 2, inScope: 2 });
+    expect(conventionCounts(load([]), ["src/a.ts"])).toEqual({ loaded: 0, inScope: 0 });
+  });
+
+  test("the notice appears only when some loaded convention is out of scope (AC2)", () => {
+    expect(conventionsNotice({ loaded: 3, inScope: 1 })).toBe("Memory: 1 of 3 conventions in scope for the reviewed files.");
+    expect(conventionsNotice({ loaded: 3, inScope: 3 })).toBeUndefined();
+    expect(conventionsNotice({ loaded: 0, inScope: 0 })).toBeUndefined();
+    expect(conventionsNotice(undefined)).toBeUndefined();
+  });
+});
+
 describe("planExceptions", () => {
+  test("an exception whose scope matches no reviewed path is never active, so it never reaches the matcher (AC3)", () => {
+    const docs = entry("exception", "docs rule", "docs/**");
+    const plan = planExceptions(load([docs]), ["src/a.ts"], ["src/a.ts"]);
+    expect(plan.active).toEqual([]);
+    expect(matchRequest(plan.active, [finding({ path: "src/a.ts" })])).toBeUndefined();
+  });
+
   test("only exceptions whose scope the diff reaches are active", () => {
     const docs = entry("exception", "docs rule", "docs/**");
     const src = entry("exception", "src rule", "src/**");

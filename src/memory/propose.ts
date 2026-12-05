@@ -27,7 +27,7 @@ import { renderEntry, evidenceLine, type Candidate } from "./candidates";
 import { parseRepoSettings, SETTINGS_PATH } from "../repo-settings";
 import { inspectMemory } from "./inspect";
 import { parseMemoryFile } from "./entries";
-import { INDEX_FILE, MEMORY_DIR } from "./load";
+import { globSpecificity, globsOf, INDEX_FILE, loadableRows, MEMORY_DIR } from "./load";
 
 export const MEMORY_BRANCH = "wachiman/memory";
 export const PULL_REQUEST_TITLE = "chore(wachiman): memory";
@@ -140,12 +140,31 @@ export interface Applied {
   file: string;
 }
 
+/** Whether a row's glob covers a scope glob literally: the globs are equal, or the row ends in `/**` and its folder starts the scope glob. */
+const covers = (rowGlob: string, glob: string) => rowGlob === glob || (rowGlob.endsWith("/**") && glob.startsWith(rowGlob.slice(0, -2)));
+
+/** The area file `index.md` maps the whole scope to, by the most specific row, the first on a tie; undefined when none is usable (ADR 0075 decision 3). */
+function areaFileFor(current: Record<string, string>, scope: string): string | undefined {
+  const index = current[INDEX_FILE];
+  if (index === undefined) return undefined;
+  const wanted = globsOf(scope);
+  let best: { file: string; specificity: number } | undefined;
+  for (const row of loadableRows(index, Object.keys(current))) {
+    const rowGlobs = globsOf(row.glob);
+    if (!wanted.every((g) => rowGlobs.some((r) => covers(r, g)))) continue;
+    const specificity = globSpecificity(row.glob);
+    if (!best || specificity > best.specificity) best = { file: row.file, specificity };
+  }
+  return best?.file;
+}
+
 /**
  * The memory files after `candidate` is applied. An entry with the candidate's id already in any
  * file only gains the evidence lines it lacks; otherwise the exact text of `renderEntry` is appended
- * to `index.md`, which is created when absent.
+ * to `index.md`, which is created when absent. With `placement` "area" the entry goes instead to the
+ * area file that `index.md` maps its whole scope to, when there is one.
  */
-export function applyCandidate(current: Record<string, string>, candidate: Candidate): Applied {
+export function applyCandidate(current: Record<string, string>, candidate: Candidate, placement: "index" | "area" = "index"): Applied {
   for (const [name, text] of Object.entries(current)) {
     const entry = parseMemoryFile(name, text).entries.find((e) => e.id === candidate.id);
     if (!entry) continue;
@@ -169,9 +188,10 @@ export function applyCandidate(current: Record<string, string>, candidate: Candi
     return { files: { [name]: rows.join("\n") }, outcome: "evidence-added", file: name };
   }
   const block = renderEntry(candidate);
-  const index = current[INDEX_FILE];
-  const next = index === undefined ? `# Wachiman memory\n\n${block}` : `${index.replace(/\n*$/, "\n")}\n${block}`;
-  return { files: { [INDEX_FILE]: next }, outcome: "inserted", file: INDEX_FILE };
+  const file = (placement === "area" ? areaFileFor(current, candidate.scope) : undefined) ?? INDEX_FILE;
+  const text = current[file];
+  const next = text === undefined ? `# Wachiman memory\n\n${block}` : `${text.replace(/\n*$/, "\n")}\n${block}`;
+  return { files: { [file]: next }, outcome: "inserted", file };
 }
 
 export function readMemoryFiles(worktree: string): Record<string, string> {
@@ -321,7 +341,7 @@ export function proposeCandidate(candidate: Candidate, repoDir: string, io: Prop
       );
       must(quiet(worktree, ["checkout", "-q", "HEAD"]), "git checkout");
       const current = readMemoryFiles(worktree);
-      const applied = applyCandidate(current, candidate);
+      const applied = applyCandidate(current, candidate, "area");
       outcome = applied.outcome;
       if (applied.outcome === "unchanged") {
         // Nothing to write, but an earlier run may have stopped before the pull request was opened.

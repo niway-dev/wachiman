@@ -84,7 +84,16 @@ import {
 } from "./repo-settings";
 import { newCandidate, proposability, renderEntry, today, type Candidate } from "./memory/candidates";
 import { renderProposal } from "./memory/proposal";
-import { MEMORY_DIR, cutMemoryNote, loadMemory, memoryNotice, memoryRecord, type MemoryLoad, type MemorySource } from "./memory/load";
+import {
+  MEMORY_DIR,
+  cutMemoryNote,
+  loadMemory,
+  memoryNotice,
+  memoryRecord,
+  type ConventionCounts,
+  type MemoryLoad,
+  type MemorySource,
+} from "./memory/load";
 import {
   MATCH_SCHEMA,
   applyMatches,
@@ -92,6 +101,8 @@ import {
   matchRequest,
   parseMatches,
   planExceptions,
+  conventionCounts,
+  conventionsNotice,
   renderConventions,
   renderMuting,
   type ExceptionPlan,
@@ -3879,7 +3890,12 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
     everyFile,
     meta: { title: change.title, body: change.description, author: change.author },
     // The hand-written files first, then the learned conventions, which they outrank (ADR 0057). No exception is ever here.
-    instructions: renderInstructions(input.instructions) + renderConventions(options.memory),
+    instructions:
+      renderInstructions(input.instructions) +
+      renderConventions(
+        options.memory,
+        kept.map((f) => f.filename),
+      ),
     ...(input.pathRules?.length ? { pathRules: input.pathRules } : {}),
     ...(input.commentsPointToDocs ? { commentsPointToDocs: true as const } : {}),
     ...(input.siblingConventions ? { siblingConventions: true as const } : {}),
@@ -4440,9 +4456,14 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
     },
     findings,
     contracts: settled?.contracts ?? merged.contracts ?? [],
-    summary: withMemoryNotices(settled?.summary ?? merged.summary, options.memory, settled ? settled.texts[0] : memoryStep.text),
+    summary: withMemoryNotices(
+      settled?.summary ?? merged.summary,
+      options.memory,
+      conventionCounts(options.memory, expected),
+      settled ? settled.texts[0] : memoryStep.text,
+    ),
     riskMap,
-    ...(options.memory ? { memory: memoryRecord(options.memory) } : {}),
+    ...(options.memory ? { memory: { ...memoryRecord(options.memory), conventions: conventionCounts(options.memory, expected) } } : {}),
     ...(memoryStep.muted.length > 0 ? { muted: settled?.muted ?? memoryStep.muted } : {}),
     batches: reports,
     threadReplies,
@@ -4738,9 +4759,11 @@ async function matchExceptions<F extends Finding>(
   }
 }
 
-/** The summary, then the memory's notices after it: the over-budget notice, and what exceptions did. Absent notices add nothing. */
-function withMemoryNotices(summary: string, memory: MemoryLoad | undefined, muting?: string) {
-  const notices = [memory ? memoryNotice(memoryRecord(memory)) : undefined, muting].filter((n): n is string => n !== undefined);
+/** The summary, then the memory's notices after it: the over-budget notice, the conventions out of scope, and what exceptions did. Absent notices add nothing. */
+function withMemoryNotices(summary: string, memory: MemoryLoad | undefined, counts: ConventionCounts, muting?: string) {
+  const notices = [memory ? memoryNotice(memoryRecord(memory)) : undefined, memory ? conventionsNotice(counts) : undefined, muting].filter(
+    (n): n is string => n !== undefined,
+  );
   return notices.reduce((text, notice) => (text === "" ? notice : `${text}\n\n${notice}`), summary);
 }
 

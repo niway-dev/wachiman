@@ -596,3 +596,78 @@ describe("the write rules", () => {
     expect(applyCandidate({ "src.md": area }, c).outcome).toBe("unchanged");
   });
 });
+
+describe("where a new committed entry is written (AC4)", () => {
+  const entryFor = (scope: string) =>
+    newCandidate(
+      { kind: "convention", scope, rule: "Prefer named exports.", why: "Renames show up." },
+      { date: "2026-12-01", source: "instruction", pr: 1, agent: false },
+      "2026-12-01",
+    );
+  const table = (...rows: [string, string][]) =>
+    `# Memory\n\n| Glob | File |\n| --- | --- |\n${rows.map(([g, f]) => `| \`${g}\` | \`${f}\` |`).join("\n")}\n`;
+  const area = "# Area\n";
+  const place = (current: Record<string, string>, scope: string) => applyCandidate(current, entryFor(scope), "area");
+
+  test("an entry scoped src/memory/** goes to the area file the index maps src/memory/** to", () => {
+    const current = { "index.md": table(["src/memory/**", "memory.md"]), "memory.md": area };
+    const applied = place(current, "src/memory/**");
+    expect(applied).toMatchObject({ outcome: "inserted", file: "memory.md" });
+    expect(Object.keys(applied.files)).toEqual(["memory.md"]);
+    expect(applied.files["memory.md"]).toBe(`${area}\n${renderEntry(entryFor("src/memory/**"))}`);
+  });
+
+  test("with rows for src/** and src/memory/** the narrower file wins, whatever the row order", () => {
+    for (const rows of [
+      [
+        ["src/**", "src.md"],
+        ["src/memory/**", "memory.md"],
+      ],
+      [
+        ["src/memory/**", "memory.md"],
+        ["src/**", "src.md"],
+      ],
+    ] as [string, string][][]) {
+      const current = { "index.md": table(...rows), "src.md": area, "memory.md": area };
+      expect(place(current, "src/memory/**").file).toBe("memory.md");
+      expect(place(current, "src/memory/load.ts").file).toBe("memory.md");
+      expect(place(current, "src/engine.ts").file).toBe("src.md");
+    }
+  });
+
+  test("a row covers a prefix of the scope only when it ends in /**; equal globs cover; a narrower row does not cover a wider scope", () => {
+    const current = { "index.md": table(["src/memory/**", "memory.md"], ["docs/*.md", "docs.md"]), "memory.md": area, "docs.md": area };
+    expect(place(current, "src/**").file).toBe("index.md");
+    expect(place(current, "src/memory-extra/**").file).toBe("index.md");
+    expect(place(current, "docs/*.md").file).toBe("docs.md");
+    expect(place(current, "docs/a.md").file).toBe("index.md");
+  });
+
+  test("every glob of the scope must be covered", () => {
+    const current = { "index.md": table(["src/**", "src.md"]), "src.md": area };
+    expect(place(current, "src/a/**, src/b/**").file).toBe("src.md");
+    expect(place(current, "src/a/**, docs/**").file).toBe("index.md");
+  });
+
+  test("ties go to the first row of the table", () => {
+    const current = { "index.md": table(["src/**", "first.md"], ["src/**", "second.md"]), "first.md": area, "second.md": area };
+    expect(place(current, "src/a.ts").file).toBe("first.md");
+  });
+
+  test("a covering row that names archive.md, index.md, a missing file or a non-plain name is skipped", () => {
+    for (const file of ["archive.md", "index.md", "missing.md", "sub/x.md", "../x.md", ".hidden.md"]) {
+      const current = { "index.md": table(["src/**", file]), "archive.md": area, ".hidden.md": area };
+      const applied = place(current, "src/a.ts");
+      expect(applied.file).toBe("index.md");
+    }
+    const skipsToNext = { "index.md": table(["src/memory/**", "archive.md"], ["src/**", "src.md"]), "archive.md": area, "src.md": area };
+    expect(place(skipsToNext, "src/memory/**").file).toBe("src.md");
+  });
+
+  test("with no usable row the entry goes to index.md, and without the third argument it always does", () => {
+    expect(place({ "index.md": table(["docs/**", "docs.md"]), "docs.md": area }, "src/**").file).toBe("index.md");
+    expect(place({}, "src/**").file).toBe("index.md");
+    const current = { "index.md": table(["src/**", "src.md"]), "src.md": area };
+    expect(applyCandidate(current, entryFor("src/a.ts")).file).toBe("index.md");
+  });
+});

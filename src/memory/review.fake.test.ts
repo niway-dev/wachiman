@@ -8,6 +8,7 @@ import { toResultV1 } from "../formats";
 import type { ProviderAdapter, ProviderRequest, ProviderResult } from "../providers/types";
 import { validate } from "../../test/support/json-schema";
 import { parseRepoSettings } from "../repo-settings";
+import { newCandidate, renderEntry } from "./candidates";
 import { loadMemory, type MemorySource } from "./load";
 
 class FakeProvider implements ProviderAdapter {
@@ -100,6 +101,7 @@ describe("a review with repository memory (layer 1: loaded, selected, budgeted, 
       overBudget: false,
       indexOverBudget: false,
       budget: { maxIndexLines: 150, maxLoadedLines: 400, loadedLines: 6 },
+      conventions: { loaded: 0, inScope: 0 },
     });
     expect(result.memory).not.toHaveProperty("entries");
     expect(validate(resultSchema, JSON.parse(JSON.stringify(result)))).toEqual([]);
@@ -121,5 +123,47 @@ describe("a review with repository memory (layer 1: loaded, selected, budgeted, 
     expect(result.summary).toContain("Memory over budget");
     expect(result.summary).toContain(".wachiman/memory/src.md");
     expect(validate(resultSchema, JSON.parse(JSON.stringify(result)))).toEqual([]);
+  });
+});
+
+describe("conventions reach the prompt only in scope of the reviewed files (AC1, AC2)", () => {
+  const entryText = (scope: string, rule: string) =>
+    renderEntry(
+      newCandidate(
+        { kind: "convention", scope, rule, why: "Because." },
+        { date: "2026-12-01", source: "instruction", pr: 1, agent: false },
+        "2026-12-01",
+      ),
+    );
+  const memoryOf = (...scopes: string[]) =>
+    loadMemory(
+      source({ "index.md": `# Memory\n\n${scopes.map((s) => entryText(s, `Rule for ${s}`)).join("\n")}` }),
+      REV,
+      ["src/a.ts"],
+      () => {},
+    )!;
+
+  test("the prompt carries the convention the reviewed files reach, the record and the summary say n of m", async () => {
+    const provider = new FakeProvider();
+    const result = await reviewChange(branchInput(), options({ memory: memoryOf("src/**", "docs/**") }), deps(provider));
+    const prompt = provider.requests.map((r) => r.prompt).join("\n");
+    expect(prompt).toContain("Rule for src/**");
+    expect(prompt).not.toContain("Rule for docs/**");
+    expect(result.memory?.conventions).toEqual({ loaded: 2, inScope: 1 });
+    expect(result.summary).toContain("Memory: 1 of 2 conventions in scope for the reviewed files.");
+    expect(validate(resultSchema, JSON.parse(JSON.stringify(result)))).toEqual([]);
+  });
+
+  test("with every convention in scope the summary says nothing about scope and the record still counts", async () => {
+    const provider = new FakeProvider();
+    const result = await reviewChange(branchInput(), options({ memory: memoryOf("src/**", "**") }), deps(provider));
+    expect(result.memory?.conventions).toEqual({ loaded: 2, inScope: 2 });
+    expect(result.summary).toBe("Looks fine.");
+  });
+
+  test("no convention in scope renders no learned-conventions section", async () => {
+    const provider = new FakeProvider();
+    await reviewChange(branchInput(), options({ memory: memoryOf("docs/**") }), deps(provider));
+    expect(provider.requests.map((r) => r.prompt).join("\n")).not.toContain("Learned conventions");
   });
 });
