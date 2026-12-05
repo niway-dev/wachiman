@@ -206,7 +206,7 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
     for (const ref of ownRefs) {
       const resolved = resolveName(index, ref.name, ref.qualifier, ref.file, { types });
       if (!resolved) continue;
-      let target: Def | null = null;
+      let target: Def | null;
       let provenance: Provenance = "ast";
       if ("def" in resolved) target = resolved.def;
       else {
