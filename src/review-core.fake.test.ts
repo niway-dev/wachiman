@@ -15,6 +15,7 @@ import {
   type ReviewOutput,
   type Thread,
 } from "./engine";
+import type { FindingSource } from "./finding-sources";
 import type { ProviderAdapter, ProviderRequest, ProviderResult } from "./providers/types";
 import { validate } from "../test/support/json-schema";
 
@@ -67,7 +68,7 @@ function branchInput(over: Partial<ReviewInput> = {}): ReviewInput {
 }
 
 /** CoreDeps behind a proxy: reading any name that is not one of them (`gh`, `config`, `repoDir`) throws. */
-function coreDeps(provider: FakeProvider) {
+function coreDeps(provider: FakeProvider, verifier?: FakeProvider) {
   const warnings: string[] = [];
   const logs: string[] = [];
   const target: CoreDeps = {
@@ -81,6 +82,7 @@ function coreDeps(provider: FakeProvider) {
     now: undefined,
     costs: undefined,
     engineVersion: undefined,
+    ...(verifier ? { verifier } : {}),
   };
   const deps = new Proxy(target, {
     get(t, prop) {
@@ -878,5 +880,597 @@ describe("review modes", () => {
     expect(await run("between,twice", "patrol")).toBe(2);
     expect(await run("all", "patrol")).toBe(3);
     expect(await run("none", "detective")).toBe(0);
+  });
+
+  describe("finding sources (ADR 0070)", () => {
+    const adrFile = { filename: "docs/adr/0001-x.md", additions: 1, deletions: 0, patch: "@@ -1,1 +1,2 @@\n x\n+y" };
+    const withAdr = () => {
+      const input = branchInput();
+      return { ...input, files: [...input.files, adrFile] };
+    };
+    const unitOf = (r: ProviderRequest) =>
+      r.prompt.includes("between two steps") ? "between" : r.prompt.includes("The outside answer") ? "outside" : "twice";
+    const lineOfUnit = { between: 3, outside: 4, twice: 5 } as const;
+    const k9OwnLine = (r: ProviderRequest) => ({
+      structuredOutput: out({ files_reviewed: ["src/a.ts"], findings: [finding(`k9 ${unitOf(r)}`, lineOfUnit[unitOf(r)])] }),
+    });
+
+    test("every finding of a detective run names its calls, and an ADR notice names the engine alone", async () => {
+      const provider = byKind(reviewAnswer, k9OwnLine, 4);
+      const result = await reviewChange(withAdr(), detective(), coreDeps(provider).deps);
+      const { model } = result.provider;
+      const byTitle = new Map(result.findings.map((f) => [f.title, f.sources]));
+      expect(byTitle.get("review found this")).toEqual([{ call: "patrol", provider: "fake", model }]);
+      for (const unit of ["between", "outside", "twice"] as const)
+        expect(byTitle.get(`k9 ${unit}`)).toEqual([{ call: `k9:${unit}`, provider: "fake", model }]);
+      expect(byTitle.get("Edits an accepted decision record")).toEqual([{ call: "engine" }]);
+      for (const f of result.findings) expect(f.sources?.length).toBeGreaterThan(0);
+    });
+
+    test("the schema sent to the model has no sources, and a sources field in its answer is replaced by the engine's", async () => {
+      const lie: FindingSource[] = [{ call: "engine" }, { call: "k9:twice", provider: "other", model: "other-1" }];
+      const provider = byKind(
+        () => ({
+          structuredOutput: out({ files_reviewed: ["src/a.ts"], findings: [{ ...finding("review found this", 1), sources: lie }] }),
+        }),
+        () => ({}),
+        1,
+      );
+      const result = await reviewChange(branchInput(), options(), coreDeps(provider).deps);
+      expect(JSON.stringify(provider.requests[0].outputSchema)).not.toContain("sources");
+      expect(result.findings[0].sources).toEqual([{ call: "patrol", provider: "fake", model: result.provider.model }]);
+    });
+
+    test("two calls that report the same path, line and topic give one finding listing both calls", async () => {
+      const provider = byKind(
+        () => ({ structuredOutput: out({ files_reviewed: ["src/a.ts"], findings: [finding("review found this", 3)] }) }),
+        (r) => ({
+          structuredOutput: out({ files_reviewed: ["src/a.ts"], findings: [finding("k9 same defect", unitOf(r) === "between" ? 3 : 4)] }),
+        }),
+        4,
+      );
+      const result = await reviewChange(branchInput(), detective(), coreDeps(provider).deps);
+      const { model } = result.provider;
+      const merged = result.findings.filter((f) => f.line === 3);
+      expect(merged).toHaveLength(1);
+      expect(merged[0].title).toBe("review found this");
+      expect(merged[0].sources).toEqual([
+        { call: "patrol", provider: "fake", model },
+        { call: "k9:between", provider: "fake", model },
+      ]);
+    });
+
+    test("a source names the model each call reported, not the one configured, and a merge keeps each call's own", async () => {
+      const provider = byKind(
+        () => ({
+          model: "patrol-ran-on",
+          structuredOutput: out({ files_reviewed: ["src/a.ts"], findings: [finding("review found this", 3)] }),
+        }),
+        (r) => ({
+          model: `k9-ran-on-${unitOf(r)}`,
+          structuredOutput: out({ files_reviewed: ["src/a.ts"], findings: [finding("k9 same defect", unitOf(r) === "between" ? 3 : 4)] }),
+        }),
+        4,
+      );
+      const result = await reviewChange(branchInput(), detective(), coreDeps(provider).deps);
+      const merged = result.findings.filter((f) => f.line === 3);
+      expect(merged).toHaveLength(1);
+      expect(merged[0].sources).toEqual([
+        { call: "patrol", provider: "fake", model: "patrol-ran-on" },
+        { call: "k9:between", provider: "fake", model: "k9-ran-on-between" },
+      ]);
+      expect(result.findings.find((f) => f.line === 4)?.sources).toEqual([
+        { call: "k9:outside", provider: "fake", model: "k9-ran-on-outside" },
+        { call: "k9:twice", provider: "fake", model: "k9-ran-on-twice" },
+      ]);
+    });
+
+    test("a finding the verifier keeps has the same sources after verification as before it", async () => {
+      const unverified = await reviewChange(branchInput(), options(), coreDeps(byKind(reviewAnswer, () => ({}), 1)).deps);
+      const verdicts = {
+        verdicts: [{ id: "c1", verdict: "supported", reason: "yes", checked: [{ snapshot: "head", path: "src/a.ts", line: 1 }] }],
+      };
+      const verifier = new FakeProvider([() => ({ costUsd: 0.1, structuredOutput: verdicts })]);
+      const verified = await reviewChange(
+        branchInput(),
+        { ...reviewOptionsOf(loadConfig({ WACHIMAN_VERIFY: "1" }), 5) },
+        coreDeps(
+          byKind(reviewAnswer, () => ({}), 1),
+          verifier,
+        ).deps,
+      );
+      expect(verifier.requests).toHaveLength(1);
+      expect(verified.findings[0].verification.status).toBe("supported");
+      expect(unverified.findings[0].sources).toEqual([{ call: "patrol", provider: "fake", model: unverified.provider.model }]);
+      expect(verified.findings[0].sources).toEqual(unverified.findings[0].sources);
+    });
+  });
+
+  describe("the repository's own prompt, beside patrol (own-prompt spec, layer 2)", () => {
+    const MARK = "OWN-TASK-MARKER";
+    const ownPrompt = (over: Partial<NonNullable<ReviewInput["ownPrompt"]>> = {}): NonNullable<ReviewInput["ownPrompt"]> => ({
+      file: "docs/review-task.md",
+      text: `Look for ${MARK}: every public function needs a unit test.`,
+      runs: "beside",
+      readFrom: { kind: "working-tree" },
+      ...over,
+    });
+    const isOwn = (r: ProviderRequest) => r.prompt.includes(MARK);
+    const byRole = (
+      handlers: {
+        review?: (r: ProviderRequest) => Partial<ProviderResult>;
+        k9?: (r: ProviderRequest) => Partial<ProviderResult>;
+        own?: (r: ProviderRequest) => Partial<ProviderResult>;
+      },
+      calls = 12,
+    ) =>
+      new FakeProvider(
+        Array.from({ length: calls }, () => (r: ProviderRequest) => {
+          if (isOwn(r)) return (handlers.own ?? (() => ({})))(r);
+          if (isK9(r)) return (handlers.k9 ?? (() => ({})))(r);
+          return (handlers.review ?? reviewAnswer)(r);
+        }),
+      );
+    const ownAnswer =
+      (title = "own prompt found this", line = 3) =>
+      () => ({
+        costUsd: 0.1,
+        structuredOutput: out({ files_reviewed: ["src/a.ts"], findings: [finding(title, line)] }),
+      });
+
+    test("off state: with no own prompt the call count and every prompt are what they were", async () => {
+      const provider = byRole({});
+      const result = await reviewChange(branchInput(), options(), coreDeps(provider).deps);
+      expect(provider.requests).toHaveLength(1);
+      expect(provider.requests.some(isOwn)).toBe(false);
+      expect(result.provider.ownPrompt).toBeUndefined();
+      expect(result.execution.calls).toBe(1);
+      const detectiveRun = byRole({});
+      await reviewChange(branchInput(), detective(), coreDeps(detectiveRun).deps);
+      expect(detectiveRun.requests).toHaveLength(4);
+    });
+
+    test("the prompts of patrol's call and of the K9 units are the same with the feature on and off (AC5)", async () => {
+      const prompts = (rs: ProviderRequest[], keep: (r: ProviderRequest) => boolean) =>
+        rs.filter(keep).map((r) => r.prompt.replace(/\/\S*wachiman[^\s/]*/g, "<dir>"));
+      const off = byRole({});
+      await reviewChange(branchInput(), detective(), coreDeps(off).deps);
+      const on = byRole({ own: ownAnswer() });
+      await reviewChange(branchInput({ ownPrompt: ownPrompt() }), detective(), coreDeps(on).deps);
+      expect(prompts(on.requests, (r) => !isOwn(r) && !isK9(r))).toEqual(prompts(off.requests, (r) => !isK9(r)));
+      expect(prompts(on.requests, isK9)).toEqual(prompts(off.requests, isK9));
+      expect(prompts(on.requests, isK9)).toHaveLength(3);
+    });
+
+    test("one more call per batch holds the file's text as its task inside the engine's framing and schema (AC6)", async () => {
+      const provider = byRole({ own: ownAnswer() });
+      const result = await reviewChange(branchInput({ ownPrompt: ownPrompt() }), options(), coreDeps(provider).deps);
+      expect(provider.requests).toHaveLength(2);
+      const own = provider.requests.find(isOwn)!;
+      const patrol = provider.requests.find((r) => !isOwn(r))!;
+      expect(own.prompt).toContain("Look for OWN-TASK-MARKER: every public function needs a unit test.");
+      expect(own.prompt).toContain("You are reviewing ");
+      expect(own.prompt).toContain("- src/a.ts +");
+      expect(own.prompt).toContain("<diff>");
+      expect(own.prompt).toContain("Every finding has a severity");
+      expect(own.prompt).toContain("Return `contracts` and `thread_replies` as empty lists");
+      expect(own.outputSchema).toEqual(patrol.outputSchema);
+      expect(own.prompt).not.toContain("## Your only task:");
+      expect(own.prompt).not.toContain("This part holds exactly these files");
+      expect(patrol.prompt).not.toContain(MARK);
+      const found = result.findings.find((f) => f.title === "own prompt found this");
+      expect(found?.sources).toEqual([{ call: "prompt", provider: "fake", model: result.provider.model }]);
+      expect(result.findings.find((f) => f.title === "review found this")?.sources?.[0].call).toBe("patrol");
+    });
+
+    test("the own prompt's call is not a K9 unit: detective keeps its three units and adds this call (1 + 3 + 1)", async () => {
+      const provider = byRole({ own: ownAnswer() });
+      const result = await reviewChange(branchInput({ ownPrompt: ownPrompt() }), detective(), coreDeps(provider).deps);
+      expect(provider.requests).toHaveLength(5);
+      expect(provider.requests.filter(isOwn)).toHaveLength(1);
+      expect(provider.requests.filter(isK9)).toHaveLength(3);
+      expect(result.provider.k9Units).toEqual(["between", "outside", "twice"]);
+    });
+
+    test("a batch with no code still makes the own prompt's call, and nothing else beside patrol", async () => {
+      const provider = byRole({ review: reviewsItsFiles, own: () => ({ costUsd: 0.1, structuredOutput: out({}) }) });
+      const result = await reviewChange(inputOf(["docs/guide.md"], { ownPrompt: ownPrompt() }), detective(), coreDeps(provider).deps);
+      expect(provider.requests).toHaveLength(2);
+      expect(provider.requests.filter(isK9)).toHaveLength(0);
+      expect(result.execution.calls).toBe(2);
+    });
+
+    test("the call has the same tool list, readable directories and turn and time limits as patrol's call of the batch (AC15)", async () => {
+      const provider = byRole({ own: ownAnswer() });
+      await reviewChange(branchInput({ ownPrompt: ownPrompt() }), options(), coreDeps(provider).deps);
+      const own = provider.requests.find(isOwn)!;
+      const patrol = provider.requests.find((r) => !isOwn(r))!;
+      expect(own.allowedTools).toEqual(patrol.allowedTools);
+      expect(own.addDirs).toEqual(patrol.addDirs);
+      expect(own.cwd).toBe(patrol.cwd);
+      expect(own.maxTurns).toBe(patrol.maxTurns);
+      expect(own.timeoutMs).toBe(patrol.timeoutMs);
+      expect(own.allowedTools).toEqual(["read", "glob", "grep"]);
+    });
+
+    describe("the summary names the prompt file, where it was read and its role (AC7)", () => {
+      test("read at a commit", async () => {
+        const provider = byRole({ own: ownAnswer() });
+        const input = branchInput({ ownPrompt: ownPrompt({ readFrom: { kind: "commit", sha: "abcdef1234567890" } }) });
+        const result = await reviewChange(input, options(), coreDeps(provider).deps);
+        expect(result.provider.ownPrompt).toEqual({ file: "docs/review-task.md", runs: "beside", from: "commit abcdef1", batches: 1 });
+        expect(providerLine(result)).toContain("Own prompt: docs/review-task.md (commit abcdef1), ran beside patrol");
+      });
+
+      test("read from the working tree", async () => {
+        const provider = byRole({ own: ownAnswer() });
+        const result = await reviewChange(branchInput({ ownPrompt: ownPrompt() }), options(), coreDeps(provider).deps);
+        expect(providerLine(result)).toContain("Own prompt: docs/review-task.md (working tree), ran beside patrol");
+      });
+
+      test("no own prompt: the line names none", async () => {
+        const result = await reviewChange(branchInput(), options(), coreDeps(byRole({})).deps);
+        expect(providerLine(result)).not.toContain("Own prompt");
+      });
+
+      test("the result still fits the /2 schema", async () => {
+        const provider = byRole({ own: ownAnswer() });
+        const result = await reviewChange(branchInput({ ownPrompt: ownPrompt() }), options(), coreDeps(provider).deps);
+        expect(validate(resultSchema, result)).toEqual([]);
+      });
+    });
+
+    describe("a beside call with no usable output (AC14)", () => {
+      test.each([
+        [
+          "throws",
+          () => {
+            throw new Error("the own prompt's call crashed");
+          },
+        ],
+        ["returns no output that fits the schema", () => ({ costUsd: 0.05, isError: true, structuredOutput: undefined })],
+        ["answers with an object that is not the findings schema", () => ({ costUsd: 0.05, structuredOutput: {} })],
+        [
+          "answers with lists that are not lists",
+          () => ({ costUsd: 0.05, structuredOutput: { ...out({}), files_skipped: null, contracts: null, findings: "none" } }),
+        ],
+        [
+          "is cut at its cap",
+          () => ({ costUsd: 0.1, terminalReason: "budget", isError: true, structuredOutput: out({ findings: [finding("cut off")] }) }),
+        ],
+      ] as const)("when it %s, patrol's findings are reported and the summary says nothing usable came back", async (_name, failing) => {
+        const provider = byRole({ own: failing });
+        const { deps, warnings } = coreDeps(provider);
+        const result = await reviewChange(branchInput({ ownPrompt: ownPrompt() }), options(), deps);
+        expect(result.findings.map((f) => f.title)).toEqual(["review found this"]);
+        expect(result.batches[0].status).toBe("reviewed");
+        expect(result.provider.ownPrompt?.unusable).toBe(1);
+        expect(validate(resultSchema, result)).toEqual([]);
+        expect(providerLine(result)).toContain("it returned nothing usable on 1 of 1 batch");
+        expect(warnings.some((w) => w.includes("own prompt"))).toBe(true);
+        expect(provider.requests.filter(isOwn)).toHaveLength(1);
+      });
+
+      test("its cost still counts", async () => {
+        const provider = byRole({ own: () => ({ costUsd: 0.05, structuredOutput: undefined }) });
+        const result = await reviewChange(branchInput({ ownPrompt: ownPrompt() }), options(), coreDeps(provider).deps);
+        expect(result.execution.costUsdEstimate).toBeCloseTo(0.2 + 0.05, 5);
+      });
+
+      test("a clean run says nothing of the kind", async () => {
+        const provider = byRole({ own: ownAnswer() });
+        const result = await reviewChange(branchInput({ ownPrompt: ownPrompt() }), options(), coreDeps(provider).deps);
+        expect(result.provider.ownPrompt?.unusable).toBeUndefined();
+        expect(providerLine(result)).not.toContain("nothing usable");
+      });
+    });
+
+    describe("a batch with no room for its extra call (AC17)", () => {
+      test("runs the patrol call alone, makes no own-prompt call, and the summary counts the batches it did not run on", async () => {
+        const provider = byRole({ review: reviewsItsFiles, own: () => ({ costUsd: 0.1, structuredOutput: out({}) }) });
+        const { deps, logs } = coreDeps(provider);
+        const result = await reviewChange(
+          inputOf(["src/a.ts", "src/b.ts"], { ownPrompt: ownPrompt() }, 600),
+          options({ totalBudgetUsd: 0.6, batchBudgetUsd: 0.75, batchLines: 1000 }),
+          deps,
+        );
+        expect(result.batches).toHaveLength(2);
+        expect(provider.requests).toHaveLength(3);
+        expect(provider.requests.filter(isOwn)).toHaveLength(1);
+        expect(result.batches.map((b) => b.status)).toEqual(["reviewed", "reviewed"]);
+        expect(result.coverage.partial).toBe(false);
+        expect(logs.filter((l) => l.includes("the own prompt is skipped"))).toEqual([
+          "batch 2/2: room for the review call only; the own prompt is skipped.",
+        ]);
+        expect(result.provider.ownPrompt).toMatchObject({ batches: 2, skipped: 1 });
+        expect(providerLine(result)).toContain("it did not run on 1 of 2 batches");
+        expect(validate(resultSchema, result)).toEqual([]);
+      });
+
+      test("a skipped call is not counted as a dropped one", async () => {
+        const provider = byRole({ review: reviewsItsFiles, own: () => ({ costUsd: 0.1, structuredOutput: out({}) }) });
+        const result = await reviewChange(
+          inputOf(["src/a.ts", "src/b.ts"], { ownPrompt: ownPrompt() }, 600),
+          options({ totalBudgetUsd: 0.6, batchBudgetUsd: 0.75, batchLines: 1000 }),
+          coreDeps(provider).deps,
+        );
+        expect(result.provider.ownPrompt?.unusable).toBeUndefined();
+      });
+
+      test("a batch that never starts counts as one the prompt did not run on", async () => {
+        const provider = byRole({ review: reviewsItsFiles, own: () => ({ costUsd: 0.1, structuredOutput: out({}) }) });
+        const result = await reviewChange(
+          inputOf(["src/a.ts", "src/b.ts"], { ownPrompt: ownPrompt() }, 600),
+          options({ totalBudgetUsd: 0.42, batchBudgetUsd: 0.75, batchLines: 1000 }),
+          coreDeps(provider).deps,
+        );
+        expect(result.batches.map((b) => b.status)).toEqual(["reviewed", "not run: budget spent"]);
+        expect(provider.requests).toHaveLength(2);
+        expect(result.provider.ownPrompt).toMatchObject({ batches: 2, skipped: 1 });
+        expect(providerLine(result)).toContain("it did not run on 1 of 2 batches");
+      });
+
+      test("a detective batch that skips its K9 units skips the own prompt too, with the one log line", async () => {
+        const paid = () => ({ costUsd: 0.1, structuredOutput: out({}) });
+        const provider = byRole({ review: reviewsItsFiles, k9: paid, own: paid });
+        const { deps, logs } = coreDeps(provider);
+        await reviewChange(
+          inputOf(["src/a.ts", "src/b.ts"], { ownPrompt: ownPrompt() }, 600),
+          options({ mode: "detective", totalBudgetUsd: 1.2, batchBudgetUsd: 0.75, batchLines: 1000 }),
+          deps,
+        );
+        const skippedLines = logs.filter((l) => l.includes("room for the review call only"));
+        expect(skippedLines).toEqual(["batch 2/2: room for the review call only; its K9 units and the own prompt are skipped."]);
+        expect(provider.requests.filter((r) => isOwn(r) || isK9(r)).length).toBe(4);
+      });
+    });
+
+    describe("a retry over files the review call left unaccounted for (AC17)", () => {
+      test("makes the review call again alone: the own prompt is not called a second time", async () => {
+        let reviews = 0;
+        const provider = byRole({
+          review: () => (++reviews === 1 ? { costUsd: 0.2, structuredOutput: out({ files_reviewed: [] }) } : reviewAnswer()),
+          own: ownAnswer(),
+        });
+        const result = await reviewChange(branchInput({ ownPrompt: ownPrompt() }), options(), coreDeps(provider).deps);
+        expect(result.batches[0].status).toBe("reviewed after a retry");
+        expect(provider.requests).toHaveLength(3);
+        expect(provider.requests.filter(isOwn)).toHaveLength(1);
+      });
+    });
+
+    describe("a rate-limited review call (AC17)", () => {
+      const limitedOnce = () => {
+        let n = 0;
+        return () =>
+          ++n === 1
+            ? { costUsd: 0.05, isError: true, terminalReason: "error", providerError: "rate_limit" as const, errorText: "429" }
+            : reviewAnswer();
+      };
+
+      test("keeps the own prompt's result from the first attempt and does not make the call again", async () => {
+        const provider = byRole({ review: limitedOnce(), own: ownAnswer() });
+        const result = await reviewChange(branchInput({ ownPrompt: ownPrompt() }), options(), coreDeps(provider).deps);
+        expect(provider.requests).toHaveLength(3);
+        expect(provider.requests.filter(isOwn)).toHaveLength(1);
+        const titles = result.findings.map((f) => f.title);
+        expect(titles).toContain("review found this");
+        expect(titles).toContain("own prompt found this");
+        expect(result.execution.costUsdEstimate).toBeCloseTo(0.05 + 0.1 + 0.2, 5);
+      });
+
+      test("a beside call that failed in the first attempt stays dropped and is not retried", async () => {
+        const provider = byRole({
+          review: limitedOnce(),
+          own: () => {
+            throw new Error("the own prompt's call crashed");
+          },
+        });
+        const result = await reviewChange(branchInput({ ownPrompt: ownPrompt() }), options(), coreDeps(provider).deps);
+        expect(provider.requests).toHaveLength(3);
+        expect(provider.requests.filter(isOwn)).toHaveLength(1);
+        expect(result.findings.map((f) => f.title)).toEqual(["review found this"]);
+        expect(result.provider.ownPrompt?.unusable).toBe(1);
+      });
+    });
+  });
+
+  describe("the repository's own prompt, instead of patrol's task (own-prompt spec, layer 3)", () => {
+    const MARK = "INSTEAD-TASK-MARKER";
+    const ownPrompt = (): NonNullable<ReviewInput["ownPrompt"]> => ({
+      file: "docs/review-task.md",
+      text: `Look for ${MARK}: every public function needs a unit test.`,
+      runs: "instead",
+      readFrom: { kind: "commit", sha: "abcdef1234567890" },
+    });
+    const isInstead = (r: ProviderRequest) => r.prompt.includes(MARK);
+    const insteadProvider = (review: (r: ProviderRequest) => Partial<ProviderResult> = reviewAnswer, calls = 12) =>
+      new FakeProvider(
+        Array.from({ length: calls }, () => (r: ProviderRequest) => (isK9(r) ? { costUsd: 0.1, structuredOutput: out({}) } : review(r))),
+      );
+    const PATROL_TASK = [
+      "Review every file of this part, including tests",
+      "## Conventions the siblings share",
+      "## Comments in the added lines",
+      "When the diff changes logic in a source file and also changes the expected value",
+    ];
+    const taskyInput = (over: Partial<ReviewInput> = {}) => {
+      const input = branchInput({ commentsPointToDocs: true, siblingConventions: true, rewrittenAssertions: true, ...over });
+      input.files = [{ ...input.files[0], patch: "@@ -1,1 +1,3 @@\n one\n+rmSync(dir);\n+three" }, ...input.files.slice(1)];
+      return input;
+    };
+
+    const contractsSection = (prompt: string) =>
+      prompt.slice(prompt.indexOf("## What the change does to the running product"), prompt.indexOf("Every finding has a severity"));
+
+    test("the patrol call's task is the file's text and none of the defect-finding paragraphs, inside the same framing, rules and schema (AC9a)", async () => {
+      const off = insteadProvider();
+      await reviewChange(taskyInput(), options(), coreDeps(off).deps);
+      for (const text of PATROL_TASK) expect(off.requests[0].prompt).toContain(text);
+      expect(off.requests[0].prompt).toContain("## Risks this part's added lines show");
+
+      const on = insteadProvider();
+      await reviewChange(taskyInput({ ownPrompt: ownPrompt() }), options(), coreDeps(on).deps);
+      expect(on.requests).toHaveLength(1);
+      const prompt = on.requests[0].prompt;
+      expect(prompt).toContain("Look for INSTEAD-TASK-MARKER: every public function needs a unit test.");
+      for (const text of PATROL_TASK) expect(prompt).not.toContain(text);
+      expect(prompt).toContain("record the answer as one entry of\n`contracts`");
+      expect(prompt).toContain("## Risks this part's added lines show");
+      expect(contractsSection(prompt)).toBe(contractsSection(off.requests[0].prompt));
+      for (const kept of [
+        "You are reviewing ",
+        "This part holds exactly these files",
+        "Each diff line starts with its line number",
+        "goes in files_reviewed",
+        "files_skipped is only for",
+        "## Risk facts and judgement",
+        "Every finding has a severity",
+        "<diff>",
+      ])
+        expect(prompt).toContain(kept);
+      expect(on.requests[0].outputSchema).toEqual(off.requests[0].outputSchema);
+      expect(on.requests[0].allowedTools).toEqual(off.requests[0].allowedTools);
+      expect(on.requests[0].addDirs).toHaveLength(off.requests[0].addDirs?.length ?? 0);
+    });
+
+    test("a comment finding of the instead call keeps its severity: the comment rule is not in its prompt, so it does not cap", async () => {
+      const comment = () => ({
+        costUsd: 0.2,
+        structuredOutput: out({ files_reviewed: ["src/a.ts"], findings: [finding("Comment (tautology): repeats the code", 1)] }),
+      });
+      const severityOf = async (input: ReviewInput) => {
+        const result = await reviewChange(input, options(), coreDeps(insteadProvider(comment)).deps);
+        return result.findings.map((f) => f.severity);
+      };
+      const off = await severityOf(branchInput({ commentsPointToDocs: true }));
+      const instead = await severityOf(branchInput({ commentsPointToDocs: true, ownPrompt: ownPrompt() }));
+      expect(instead).not.toEqual(off);
+      expect(instead).toEqual(await severityOf(branchInput()));
+    });
+
+    test("the thread-reply section stays in the instead call", async () => {
+      const thread: Thread = { comment_id: 11, path: "src/a.ts", line: 2, finding: "b is wrong", replies: [] };
+      const provider = insteadProvider();
+      await reviewChange(branchInput({ conversation: [thread], ownPrompt: ownPrompt() }), options(), coreDeps(provider).deps);
+      expect(provider.requests[0].prompt).toContain("threads.json");
+      expect(isInstead(provider.requests[0])).toBe(true);
+    });
+
+    test("a batch with no code gets the file's text as its task too", async () => {
+      const provider = insteadProvider(reviewsItsFiles);
+      await reviewChange(inputOf(["docs/guide.md"], { ownPrompt: ownPrompt() }), detective(), coreDeps(provider).deps);
+      expect(provider.requests).toHaveLength(1);
+      expect(isInstead(provider.requests[0])).toBe(true);
+    });
+
+    test("K9 units run as before, with the same prompts (AC9b)", async () => {
+      const dir = (rs: ProviderRequest[]) => rs.filter(isK9).map((r) => r.prompt.replace(/\/\S*wachiman[^\s/]*/g, "<dir>"));
+      const off = insteadProvider();
+      await reviewChange(branchInput(), detective(), coreDeps(off).deps);
+      const on = insteadProvider();
+      await reviewChange(branchInput({ ownPrompt: ownPrompt() }), detective(), coreDeps(on).deps);
+      expect(dir(on.requests)).toHaveLength(3);
+      expect(dir(on.requests)).toEqual(dir(off.requests));
+      expect(on.requests.filter(isK9).some(isInstead)).toBe(false);
+    });
+
+    test("every finding of that call carries the source prompt and none carries patrol (AC9c)", async () => {
+      const provider = insteadProvider();
+      const result = await reviewChange(branchInput({ ownPrompt: ownPrompt() }), options(), coreDeps(provider).deps);
+      const found = result.findings.find((f) => f.title === "review found this");
+      expect(found?.sources).toEqual([{ call: "prompt", provider: "fake", model: result.provider.model }]);
+      expect(result.findings.flatMap((f) => f.sources ?? []).some((s) => s.call === "patrol")).toBe(false);
+    });
+
+    test("a rate-limit retry of the batch is the same call: its findings carry prompt and its prompt holds the file's text (AC9c)", async () => {
+      let n = 0;
+      const provider = insteadProvider(() =>
+        ++n === 1
+          ? { costUsd: 0.05, isError: true, terminalReason: "error", providerError: "rate_limit" as const, errorText: "429" }
+          : reviewAnswer(),
+      );
+      const result = await reviewChange(branchInput({ ownPrompt: ownPrompt() }), options(), coreDeps(provider).deps);
+      expect(provider.requests).toHaveLength(2);
+      expect(provider.requests.every(isInstead)).toBe(true);
+      expect(result.findings.flatMap((f) => f.sources ?? []).map((s) => s.call)).toEqual(["prompt"]);
+    });
+
+    test("the summary says the own prompt ran instead and that Wachiman's own patrol task did not run (AC9d)", async () => {
+      const provider = insteadProvider();
+      const result = await reviewChange(branchInput({ ownPrompt: ownPrompt() }), options(), coreDeps(provider).deps);
+      expect(result.provider.ownPrompt).toEqual({ file: "docs/review-task.md", runs: "instead", from: "commit abcdef1", batches: 1 });
+      expect(providerLine(result)).toContain(
+        "Own prompt: docs/review-task.md (commit abcdef1), ran instead of patrol's task: Wachiman's own patrol task did not run",
+      );
+    });
+
+    test("the result of an instead run still fits the /2 schema", async () => {
+      const result = await reviewChange(branchInput({ ownPrompt: ownPrompt() }), options(), coreDeps(insteadProvider()).deps);
+      expect(validate(resultSchema, result)).toEqual([]);
+    });
+
+    test("no extra call is made: the count equals the off state's (AC9e)", async () => {
+      for (const [mode, expected] of [
+        ["patrol", 1],
+        ["detective", 4],
+      ] as const) {
+        const off = insteadProvider();
+        const offResult = await reviewChange(branchInput(), options({ mode }), coreDeps(off).deps);
+        const on = insteadProvider();
+        const onResult = await reviewChange(branchInput({ ownPrompt: ownPrompt() }), options({ mode }), coreDeps(on).deps);
+        expect(off.requests).toHaveLength(expected);
+        expect(on.requests).toHaveLength(expected);
+        expect(onResult.execution.calls).toBe(offResult.execution.calls);
+      }
+    });
+
+    test("a batch with room for the patrol call alone still runs it as the own prompt, and nothing is counted as skipped", async () => {
+      const provider = insteadProvider(reviewsItsFiles);
+      const { deps, logs } = coreDeps(provider);
+      const result = await reviewChange(
+        inputOf(["src/a.ts", "src/b.ts"], { ownPrompt: ownPrompt() }, 600),
+        options({ mode: "detective", totalBudgetUsd: 1.2, batchBudgetUsd: 0.75, batchLines: 1000 }),
+        deps,
+      );
+      expect(result.batches).toHaveLength(2);
+      expect(provider.requests.filter((r) => !isK9(r)).every(isInstead)).toBe(true);
+      expect(logs.filter((l) => l.includes("room for the review call only"))).toEqual([
+        "batch 2/2: room for the review call only; its K9 units are skipped.",
+      ]);
+      expect(result.provider.ownPrompt).toEqual({ file: "docs/review-task.md", runs: "instead", from: "commit abcdef1", batches: 2 });
+      expect(providerLine(result)).not.toContain("did not run on");
+    });
+
+    test("when it returns no output, the batch fails exactly as a failed patrol call does today (AC14)", async () => {
+      const bad = () => ({ costUsd: 0.05, isError: true, structuredOutput: undefined });
+      const off = insteadProvider(bad);
+      const offResult = await reviewChange(branchInput(), options(), coreDeps(off).deps);
+      const on = insteadProvider(bad);
+      const onResult = await reviewChange(branchInput({ ownPrompt: ownPrompt() }), options(), coreDeps(on).deps);
+      expect(offResult.batches.map((b) => b.status)).not.toEqual(["reviewed"]);
+      expect(onResult.batches.map((b) => b.status)).toEqual(offResult.batches.map((b) => b.status));
+      expect(onResult.findings).toEqual(offResult.findings);
+      expect(onResult.coverage.partial).toBe(offResult.coverage.partial);
+      expect(on.requests).toHaveLength(off.requests.length);
+      expect(onResult.provider.ownPrompt?.unusable).toBeUndefined();
+    });
+
+    test.each([
+      ["an object that is not the findings schema", () => ({ costUsd: 0.05, structuredOutput: {} })],
+      ["lists that are not lists", () => ({ costUsd: 0.05, structuredOutput: { ...out({}), files_skipped: null, findings: "none" } })],
+    ] as const)("an answer with %s ends the batch on the path a patrol call's answer takes today (AC14)", async (_name, bad) => {
+      const failure = async (input: ReviewInput) => {
+        try {
+          await reviewChange(input, options(), coreDeps(insteadProvider(bad)).deps);
+          return "";
+        } catch (error) {
+          return error instanceof Error ? error.message : String(error);
+        }
+      };
+      const offFailure = await failure(branchInput());
+      expect(offFailure).not.toBe("");
+      expect(await failure(branchInput({ ownPrompt: ownPrompt() }))).toBe(offFailure);
+    });
   });
 });

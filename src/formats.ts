@@ -13,6 +13,7 @@ import type { Fidelity } from "./fidelity/types";
 import type { MemoryRecord } from "./memory/load";
 import type { MutedFinding } from "./memory/mute";
 import type { ReviewMode } from "./lenses";
+import type { OwnPrompt, OwnPromptRecord } from "./own-prompt";
 import type { BaseInstructions, BatchReport, Finding, ReviewFile, ReviewOutput, Severity, Thread, Topic, Unreviewable } from "./engine";
 import type { ProviderErrorClass } from "./providers/errors";
 import type { Arm, Priority } from "./priority";
@@ -104,6 +105,7 @@ export interface ReviewInput {
    * package.json declares and for a new install-script allowance. Set by the connector; absent when off.
    */
   lockfileCheck?: true;
+  ownPrompt?: OwnPrompt;
 }
 
 /** Which Claude Code profile ran the review; every GitHub-mode run is "ci". */
@@ -111,7 +113,7 @@ export type Profile = "ci" | "default" | "isolated";
 export type Stop = "complete" | "budget" | "turns" | "timeout" | "quota" | "error";
 
 /** A finding as `/1` carries it. */
-export interface ResultFindingV1 extends Finding {
+export interface ResultFindingV1 extends Omit<Finding, "sources"> {
   /** Whether the line is one a diff-anchored comment can target (`commentableLines`). */
   anchor: "diff" | "outside";
   /** Reserved (spec Q7): filled once the model is asked how it verified a finding. */
@@ -328,6 +330,7 @@ export interface ProviderV2 {
   k9Units?: string[];
   /** How many K9 calls were dropped over the run (failed, no output, or cut at the cap); absent when none. Only `/2` has it. */
   k9Dropped?: number;
+  ownPrompt?: OwnPromptRecord;
   /** A label, a kind and the rung that chose it: no directory, executable, account e-mail or URL. */
   account?: { name: string; kind: "default" | "managed" | "external"; rung: ResultRung };
 }
@@ -438,7 +441,7 @@ export function toResultV1(result: ReviewResultV2): ReviewResultV1 {
   }
   // /1 has no place for the siblings or the private-context label, and dropping the label would hide it.
   if (result.siblings?.length || result.workspaceContractsApplied?.length) throw new UsageError(NO_V1_DISTRIBUTED);
-  const { account: _account, mode: _mode, k9Units: _k9Units, k9Dropped: _k9Dropped, ...provider } = result.provider;
+  const { account: _account, mode: _mode, k9Units: _k9Units, k9Dropped: _k9Dropped, ownPrompt: _ownPrompt, ...provider } = result.provider;
   const {
     siblings: _siblings,
     workspaceContractsApplied: _applied,

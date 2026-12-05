@@ -5,6 +5,7 @@
  */
 import type { ReviewFile, ReviewResult, Severity, Topic } from "../engine";
 import type { ResultFinding } from "../formats";
+import type { FindingSource } from "../finding-sources";
 import { findingId } from "./fingerprint";
 import type { HistoryRun, Settled, Tracking, VerdictLine } from "./types";
 
@@ -131,6 +132,8 @@ export function reconcile(p: ReconcileInput): { tracking: Tracking[]; settled: S
 
 export interface ReplayedFinding extends TrackedFinding {
   verdict?: VerdictLine;
+  /** The calls that produced the finding at its latest sighting (ADR 0070); absent in a run file from before the field. */
+  sources?: FindingSource[];
 }
 
 /** `intentional` and `notImportant` appear only once a verdict of that word exists, so older output is unchanged. */
@@ -169,11 +172,13 @@ export function countVerdicts(findings: ReplayedFinding[]): VerdictCounts {
 /** The state after `runs` (in `savedAt` order) and the developer's verdicts. */
 export function replay(runs: HistoryRun[], verdicts: Map<string, VerdictLine>): Replayed {
   const state = new Map<string, TrackedFinding>();
+  const sources = new Map<string, FindingSource[] | undefined>();
   for (const run of runs) {
     const head = run.result.change.head.sha;
     run.result.findings.forEach((f, i) => {
       const t = run.tracking[i];
       if (!t) return;
+      sources.set(t.firstId, "sources" in f ? f.sources : undefined);
       state.set(t.firstId, {
         firstId: t.firstId,
         firstHead: t.firstHead,
@@ -202,6 +207,10 @@ export function replay(runs: HistoryRun[], verdicts: Map<string, VerdictLine>): 
       if (t) t.status = "unknown";
     }
   }
-  const findings = [...state.values()].map((t): ReplayedFinding => ({ ...t, verdict: verdicts.get(t.firstId) }));
+  const findings = [...state.values()].map((t): ReplayedFinding => ({
+    ...t,
+    verdict: verdicts.get(t.firstId),
+    sources: sources.get(t.firstId),
+  }));
   return { findings, counts: countVerdicts(findings) };
 }

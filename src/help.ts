@@ -206,6 +206,14 @@ const localPage: Page = {
     ],
     ["--history", "Save the run under ~/.wachiman/history and label each finding new or open. Default: off (or WACHIMAN_HISTORY=1)"],
     [
+      "--prompt <file>",
+      "Run the repository's own review prompt as one more model call per batch (beside) or as the review call's task (instead); the flag reads the file from the working tree. Wins over `prompt` in .wachiman.yml. A file that is missing, empty, not UTF-8 text or over 64 KB exits 2 before any call. Default: off (or `prompt` in .wachiman.yml)",
+    ],
+    [
+      "--prompt-runs beside|instead",
+      "The role of --prompt. beside adds one call per batch; instead replaces Wachiman's own patrol task in the review call and adds no call. Any other value, or the flag without --prompt, exits 2. Default: beside",
+    ],
+    [
       "--no-memory",
       "Ignore .wachiman/memory/ for this run, as if the repository had none (the control arm of the memory replay). Default: off",
     ],

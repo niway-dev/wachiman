@@ -976,3 +976,89 @@ describe("localMemory with personal memory", () => {
     rmSync(h, { recursive: true, force: true });
   });
 });
+
+describe("the own prompt in buildLocalInput (AC10)", () => {
+  const SETTING = "prompt:\n  file: docs/review-task.md\n  runs: beside\n";
+  const repoWith = (base: Record<string, string>, head: Record<string, string> = {}) => {
+    const dir = emptyRepo();
+    commit(dir, { "src/a.ts": "a\n", ...base }, "base");
+    const mergeBase = git(dir, "rev-parse", "HEAD").trim();
+    git(dir, "switch", "-q", "-c", "feat/x");
+    commit(dir, { "src/a.ts": "b\n", ...head }, "change");
+    return { dir, mergeBase };
+  };
+  const build = (dir: string, prompt?: string, runs: "beside" | "instead" = "beside") => {
+    const built = buildLocalInput({
+      repoDir: dir,
+      paths: [],
+      log: () => {},
+      warn: () => {},
+      ...(prompt ? { prompt: { file: prompt, runs } } : {}),
+    });
+    snapshots.push(built.snapshotDir);
+    return built.input;
+  };
+
+  test("off: no setting and no flag leaves the input as it was", () => {
+    expect(build(repoWith({}).dir)).not.toHaveProperty("ownPrompt");
+  });
+
+  test("the flag's role reaches the input", () => {
+    const { dir } = repoWith({ "task.md": "A task.\n" });
+    expect(build(dir, "task.md", "instead").ownPrompt).toMatchObject({
+      file: "task.md",
+      runs: "instead",
+      readFrom: { kind: "working-tree" },
+    });
+  });
+
+  test("the setting is read at the merge base, and the branch's copy of the file is never used", () => {
+    const { dir, mergeBase } = repoWith(
+      { ".wachiman.yml": SETTING, "docs/review-task.md": "The base task.\n" },
+      { "docs/review-task.md": "The branch rewrote the task.\n" },
+    );
+    expect(build(dir).ownPrompt).toEqual({
+      file: "docs/review-task.md",
+      runs: "beside",
+      text: "The base task.\n",
+      readFrom: { kind: "commit", sha: mergeBase },
+    });
+  });
+
+  test("a branch that adds the setting does not turn the prompt on", () => {
+    const { dir } = repoWith({}, { ".wachiman.yml": SETTING, "docs/review-task.md": "x\n" });
+    expect(build(dir)).not.toHaveProperty("ownPrompt");
+  });
+
+  test("the flag reads the working tree as it is, and wins over the setting", () => {
+    const { dir } = repoWith({ ".wachiman.yml": SETTING, "docs/review-task.md": "The base task.\n" });
+    writeFileSync(join(dir, "other.md"), "An uncommitted task.\n");
+    expect(build(dir, "other.md").ownPrompt).toEqual({
+      file: "other.md",
+      runs: "beside",
+      text: "An uncommitted task.\n",
+      readFrom: { kind: "working-tree" },
+    });
+  });
+
+  test("the flag's file is read even where the setting's file is missing", () => {
+    const { dir } = repoWith({ ".wachiman.yml": SETTING });
+    writeFileSync(join(dir, "other.md"), "A task.\n");
+    expect(build(dir, "other.md").ownPrompt?.text).toBe("A task.\n");
+  });
+
+  test.each([
+    ["missing at the merge base", {}, "was not found at commit"],
+    ["empty", { "docs/review-task.md": "\n" }, "is empty"],
+    ["over 64 KB", { "docs/review-task.md": "a".repeat(64 * 1024 + 1) }, "over 64 KB"],
+  ])("a setting whose file is %s stops the run with a usage error", (_name, files, message) => {
+    const { dir } = repoWith({ ".wachiman.yml": SETTING, ...files });
+    expect(() => build(dir)).toThrow(UsageError);
+    expect(() => build(dir)).toThrow(message);
+  });
+
+  test("a flag whose file is missing stops the run with a usage error", () => {
+    const { dir } = repoWith({});
+    expect(() => build(dir, "nope.md")).toThrow("nope.md was not found in the working tree");
+  });
+});

@@ -40,6 +40,7 @@ import {
   type RepoSettings,
   type ReviewPolicy,
 } from "../repo-settings";
+import { loadOwnPrompt, workingTreeReader, type OwnPrompt, type OwnPromptSetting } from "../own-prompt";
 import { MEMORY_DIR, cutMemoryNote, loadMemory, type MemoryLoad, type MemorySource } from "../memory/load";
 
 const TIMEOUT_MS = 60_000;
@@ -530,6 +531,22 @@ export function localReviewPolicy(
   }
 }
 
+// Where the own prompt is read from: docs/specs/2026-12-03-own-review-prompt-design.md, "Layers 2 and 3".
+export function localOwnPrompt(p: {
+  policy: ReviewPolicy;
+  flag?: OwnPromptSetting;
+  repoDir: string;
+  sha: string;
+  read: BlobReader;
+  quiet?: boolean;
+}): OwnPrompt | undefined {
+  if (p.quiet) return undefined;
+  if (p.flag !== undefined) return loadOwnPrompt(p.flag, { kind: "working-tree" }, workingTreeReader(p.repoDir, p.flag.file));
+  const setting = p.policy.ownPrompt;
+  if (!setting) return undefined;
+  return loadOwnPrompt(setting, { kind: "commit", sha: p.sha }, () => p.read(setting.file));
+}
+
 /**
  * The path rules a local review applies and whether the change edits them (ADR 0058 decision 5).
  * `readHead` returns the head's `.wachiman.yml` bytes, or null when the head has none: the head
@@ -800,6 +817,7 @@ export function buildLocalInput(p: {
   refs?: LocalRefs;
   /** True where the run is not a review (`wachiman ask`): no notice for a missing `.wachiman.yml`. */
   quietMissingSettings?: boolean;
+  prompt?: OwnPromptSetting;
 }): { input: ReviewInput; snapshotDir: string; refs: LocalRefs } {
   const git = p.git ?? spawnGit;
   const refs = p.refs ?? resolveRefs(p.repoDir, p.base, git, p.maxDepth, { commit: p.commit, from: p.from });
@@ -818,6 +836,14 @@ export function buildLocalInput(p: {
     files,
     policy.pathRules,
   );
+  const ownPrompt = localOwnPrompt({
+    policy,
+    flag: p.prompt,
+    repoDir: p.repoDir,
+    sha: refs.mergeBase,
+    read: atStart,
+    quiet: p.quietMissingSettings,
+  });
   const top = run(git, p.repoDir, ["rev-parse", "--show-toplevel"]).trim();
   const name = basename(top);
   const subjects = run(git, p.repoDir, ["log", "--reverse", "--format=%s", ...subjectRange(refs)]).trim();
@@ -846,6 +872,7 @@ export function buildLocalInput(p: {
     ...(policy.siblingConventions ? { siblingConventions: true as const } : {}),
     ...(policy.rewrittenAssertions ? { rewrittenAssertions: true as const } : {}),
     ...(policy.lockfileCheck ? { lockfileCheck: true as const } : {}),
+    ...(ownPrompt ? { ownPrompt } : {}),
   };
   return { input, snapshotDir: snapshot.dir, refs };
 }

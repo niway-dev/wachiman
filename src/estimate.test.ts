@@ -151,3 +151,49 @@ describe("approvalBudget: the smallest whole dollar whose batch room is 1.5 time
     expect(approvalBudget(0.1, (n) => batchRoom(n, undefined, none))).toBe(1);
   });
 });
+
+describe("the estimate counts the own prompt's extra call (AC8)", () => {
+  const env = { WACHIMAN_BATCH_LINES: "1000", WACHIMAN_MODEL: "claude-sonnet-5-5" };
+  const patrolConfig = loadConfig(env);
+  const detectiveConfig = loadConfig({ ...env, WACHIMAN_MODE: "detective" });
+  const code = [file("a/x.ts", 600), file("b/y.ts", 600), file("c/z.ts", 600)];
+
+  test("off state: no own prompt, no figure of it, and the estimate is what it was", () => {
+    const e = estimateFor(code, patrolConfig, undefined, undefined);
+    expect("ownPromptCalls" in e).toBe(false);
+    expect(e.usd).toBeCloseTo(0.96, 10);
+    expect(estimateTerms(e)).toBe("3 batches × $0.32 a batch");
+  });
+
+  test("beside adds one call to every patrol batch, and the terms say so", () => {
+    const e = estimateFor(code, patrolConfig, undefined, "beside");
+    expect(e.ownPromptCalls).toBe(3);
+    expect(e.usd).toBeCloseTo(0.96 * 2, 10);
+    expect(estimateTerms(e)).toBe("3 batches × $0.32 a batch + 3 own-prompt calls × $0.32 a call");
+  });
+
+  test("instead counts no extra call: the estimate and its terms are the off state's", () => {
+    for (const config of [patrolConfig, detectiveConfig]) {
+      const e = estimateFor(code, config, undefined, "instead");
+      expect("ownPromptCalls" in e).toBe(false);
+      expect(e).toEqual(estimateFor(code, config, undefined, undefined));
+      expect(estimateTerms(e)).toBe(estimateTerms(estimateFor(code, config)));
+    }
+  });
+
+  test("a detective batch with code makes 1 + 3 + 1 calls and a batch with none makes 1 + 1", () => {
+    const mixed = [file("src/a.ts", 600), file("docs/guide.md", 600)];
+    const e = estimateFor(mixed, detectiveConfig, undefined, "beside");
+    expect(e.batches).toBe(2);
+    expect(e.ownPromptCalls).toBe(2);
+    expect(e.usd).toBeCloseTo(0.32 * (4 + 1 + 1 + 1), 10);
+    expect(estimateTerms(e)).toBe(
+      "2 batches: 1 × 4 calls (the review and 3 K9 units) + 1 × 1 call (no code, no K9 units) × $0.32 a call + 2 own-prompt calls × $0.32 a call",
+    );
+  });
+
+  test("a model with no measurement prices the extra call at the per-call cap", () => {
+    const e = estimateReview([file("a.ts", 1)], { batches: 2, batchBudgetUsd: 0.75, model: "gpt-6.1-sol", ownPromptCalls: 2 });
+    expect(e.usd).toBe(3);
+  });
+});

@@ -3,8 +3,8 @@
  *
  * `init` writes it with plain string handling (`src/init/settings.ts`); everything that reads it
  * goes through `parseRepoSettings`, so what counts as valid is decided in one place. The keys are
- * `kind` (metadata), `model`, `effort`, `mode` (patrol or detective), `paths` (the maintainer's path rules, ADR 0058), `memory`
- * and `review` (opt-in review behavior, ADR 0064). Unknown keys are ignored.
+ * `kind` (metadata), `model`, `effort`, `mode` (patrol or detective), `paths` (the maintainer's path rules, ADR 0058), `memory`,
+ * `review` (opt-in review behavior, ADR 0064) and `prompt` (the repository's own review prompt). Unknown keys are ignored.
  *
  * Where the file is read from is a spend decision, not a convenience: in Actions it comes from the
  * pull request's base commit and locally from the merge-base, never from the head, so a change
@@ -14,11 +14,13 @@
  * built-in defaults. `paths` and `review` are read whatever those say: they are review policy, not
  * a spend choice.
  */
+import { posix } from "node:path";
 import { parseRanker, RANKER_SETTINGS, UsageError, type EngineConfig, type RankerSetting, type SettingSource } from "./config";
 import { PER_BATCH_USD } from "./estimate";
 import { DEFAULT_MODELS } from "./providers";
 import { DEFAULT_MODE, REVIEW_MODES, parseMode, type ReviewMode } from "./lenses";
 import { DEFAULT_EFFORT, EFFORTS, type Effort } from "./providers/types";
+import { DEFAULT_OWN_PROMPT_ROLE, OWN_PROMPT_ROLES, type OwnPromptSetting } from "./own-prompt";
 
 /** The file's place: the repository root, in every mode. */
 export const SETTINGS_PATH = ".wachiman.yml";
@@ -101,7 +103,8 @@ export interface RepoSettings {
   paths?: PathRule[];
   /** The `review` values that were valid; absent when the file sets none. */
   review?: ReviewSettings;
-  /** Why a `review` value was ignored, one line each. Set only when something was. */
+  prompt?: OwnPromptSetting;
+  /** Why a `review` or `prompt` value was ignored, one line each. Set only when something was. */
   reviewNotices?: string[];
 }
 
@@ -219,7 +222,7 @@ export function parseRepoSettings(content: string): RepoSettings {
   if (doc === null || doc === undefined) return {};
   if (typeof doc !== "object" || Array.isArray(doc)) {
     throw new UsageError(
-      `${SETTINGS_PATH} must be a mapping of settings (kind, model, effort, mode, ranker, paths, memory, review), like \`effort: high\`.`,
+      `${SETTINGS_PATH} must be a mapping of settings (kind, model, effort, mode, ranker, paths, memory, review, prompt), like \`effort: high\`.`,
     );
   }
   const map = doc as Record<string, unknown>;
@@ -260,10 +263,31 @@ export function parseRepoSettings(content: string): RepoSettings {
   const memory = parseMemorySettings(map.memory);
   if (memory.values) settings.memory = memory.values;
   if (memory.notices.length > 0) settings.memoryNotices = memory.notices;
+  const prompt = parsePromptSetting(map.prompt);
+  if (prompt.value) settings.prompt = prompt.value;
   const review = parseReviewSettings(map.review);
   if (review.values) settings.review = review.values;
-  if (review.notices.length > 0) settings.reviewNotices = review.notices;
+  const notices = [...prompt.notices, ...review.notices];
+  if (notices.length > 0) settings.reviewNotices = notices;
   return settings;
+}
+
+/** The `prompt` map; see docs/configuration.md, "The `prompt` key". */
+function parsePromptSetting(raw: unknown): { value?: OwnPromptSetting; notices: string[] } {
+  if (raw === undefined || raw === null) return { notices: [] };
+  const at = `${SETTINGS_PATH}: prompt`;
+  const ignored = (reason: string) => ({ notices: [`${at}${reason}; ignored`] });
+  if (typeof raw !== "object" || Array.isArray(raw)) return ignored(" must be a mapping with file and runs");
+  const { file, runs } = raw as Record<string, unknown>;
+  if (typeof file !== "string" || file.trim() === "")
+    return ignored(`.file must be the path of the prompt file, relative to the repository root, got ${JSON.stringify(file)}`);
+  const path = posix.normalize(file.trim());
+  if (path.startsWith("/") || /^[A-Za-z]:[\\/]/.test(path) || path.split(/[\\/]/).includes(".."))
+    return ignored(`.file must stay inside the repository, relative to its root, got ${JSON.stringify(file)}`);
+  if (runs !== undefined && runs !== null && !(typeof runs === "string" && (OWN_PROMPT_ROLES as readonly string[]).includes(runs.trim())))
+    return ignored(`.runs must be ${OWN_PROMPT_ROLES.join(" or ")}, got ${JSON.stringify(runs)}`);
+  const role = typeof runs === "string" ? (runs.trim() as OwnPromptSetting["runs"]) : DEFAULT_OWN_PROMPT_ROLE;
+  return { value: { file: path, runs: role }, notices: [] };
 }
 
 /**
@@ -295,6 +319,7 @@ export interface ReviewPolicy {
   rewrittenAssertions?: true;
   /** True only when the file says so; absent means off. */
   lockfileCheck?: true;
+  ownPrompt?: OwnPromptSetting;
 }
 
 /** `settings` as a `ReviewPolicy`; `warn` gets the notices for ignored `review` values. Undefined settings are an empty policy. */
@@ -306,6 +331,7 @@ export function reviewPolicyOf(settings: RepoSettings | undefined, warn: (line: 
     ...(settings?.review?.siblingConventions === true ? { siblingConventions: true as const } : {}),
     ...(settings?.review?.rewrittenAssertions === true ? { rewrittenAssertions: true as const } : {}),
     ...(settings?.review?.lockfileCheck === true ? { lockfileCheck: true as const } : {}),
+    ...(settings?.prompt ? { ownPrompt: settings.prompt } : {}),
   };
 }
 
