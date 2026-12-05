@@ -141,7 +141,17 @@ function terminalText(r: Report): string {
       `memory seed: read ${c.files.length} file${c.files.length === 1 ? "" : "s"} at ${r.base.sha.slice(0, 7)} and the review threads of ${c.windowPulls.size} merged pull request${c.windowPulls.size === 1 ? "" : "s"} before ${r.base.date}; ${run.loaded} entr${run.loaded === 1 ? "y" : "ies"} already loaded.`,
       ...c.notes,
     );
-  if (run.malformed) return `${out.join("\n")}\nThe model's output was not a list of drafts, so nothing was stored.\n`;
+  const earlier = run.earlier;
+  const earlierLine = !earlier
+    ? undefined
+    : earlier.outcome === "replaced"
+      ? `These drafts replace the ${earlier.count} unaccepted draft${earlier.count === 1 ? "" : "s"} that the run of ${earlier.at.slice(0, 10)} left.`
+      : `The ${earlier.count} unaccepted draft${earlier.count === 1 ? "" : "s"} made on ${earlier.at.slice(0, 10)} are still stored: this run had no valid draft, so it kept them. \`--accept <id>\` still works on them.`;
+  if (run.malformed) {
+    out.push("The model's output was not a list of drafts, so nothing was stored.");
+    if (earlierLine) out.push(earlierLine);
+    return `${out.join("\n")}\n`;
+  }
   out.push(
     run.drafts.length === 0
       ? "No valid draft."
@@ -154,6 +164,7 @@ function terminalText(r: Report): string {
     out.push(`${run.rejected.length} rejected:`);
     for (const x of run.rejected) out.push(`- ${x.title}\n${x.reasons.map((reason) => `    ${reason}`).join("\n")}`);
   }
+  if (earlierLine) out.push(earlierLine);
   if (run.drafts.length > 0)
     out.push(`Next: wachiman memory seed --accept <id>... writes the drafts you name into your personal memory (there is no accept-all).`);
   return `${out.join("\n")}\n`;
@@ -176,6 +187,7 @@ function jsonObject(r: Report) {
     rejected: run.rejected,
     overCap: run.overCap,
     malformed: run.malformed,
+    ...(run.earlier ? { earlierDrafts: run.earlier } : {}),
     notes: r.collected?.notes ?? [],
   };
 }

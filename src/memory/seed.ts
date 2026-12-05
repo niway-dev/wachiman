@@ -258,6 +258,18 @@ export function writeSeedDrafts(home: string, key: string, drafts: Candidate[], 
   writeFileAtomically(path, `${JSON.stringify({ format: SEED_FORMAT, at, drafts }, null, 2)}\n`, 0o600);
 }
 
+/** When the stored drafts were made, and how many of them are still waiting for `--accept`; undefined when nothing usable is stored. */
+export function seedDraftsWaiting(home: string, key: string): { count: number; at: string } | undefined {
+  try {
+    const path = seedStorePath(home, key);
+    const parsed = JSON.parse(readFileSync(path, "utf8")) as { at?: unknown };
+    const count = readSeedDrafts(home, key).filter((d) => !d.personal).length;
+    return count > 0 && typeof parsed.at === "string" ? { count, at: parsed.at } : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** The stored drafts; none when nothing was stored. A file that is not a drafts file is a usage error: it never passes as one. */
 export function readSeedDrafts(home: string, key: string): Candidate[] {
   const path = seedStorePath(home, key);
@@ -300,7 +312,16 @@ export interface SeedRunInput {
   warn?: (line: string) => void;
 }
 
-export type SeedRun = ({ gated: true; message: string } | ({ gated: false } & SeedValidation)) & { loaded: number };
+/** What the run did to the drafts an earlier run left: `replaced` when this run stored new ones, `kept` when it had none to store. */
+export interface SeedEarlierDrafts {
+  count: number;
+  at: string;
+  outcome: "replaced" | "kept";
+}
+
+export type SeedRun = ({ gated: true; message: string } | ({ gated: false } & SeedValidation & { earlier?: SeedEarlierDrafts })) & {
+  loaded: number;
+};
 
 /** The seed's pipeline up to the drafts store: gate, collect, one draft call, hygiene, store. Nothing reaches memory until `--accept`. */
 export async function runSeedDrafting<I extends SeedInputs>(input: SeedRunInput, seams: SeedSeams<I>): Promise<SeedRun> {
@@ -317,9 +338,10 @@ export async function runSeedDrafting<I extends SeedInputs>(input: SeedRunInput,
     minEvidence: input.minEvidence,
     date: input.date,
   });
-  // A run with nothing valid keeps the drafts of the last one.
+  const waiting = seedDraftsWaiting(input.home, input.key);
   if (result.drafts.length > 0) writeSeedDrafts(input.home, input.key, result.drafts, new Date().toISOString());
-  return { gated: false, ...result, loaded: loaded.length };
+  const earlier = waiting && { ...waiting, outcome: result.drafts.length > 0 ? ("replaced" as const) : ("kept" as const) };
+  return { gated: false, ...result, ...(earlier ? { earlier } : {}), loaded: loaded.length };
 }
 
 const ID = /^[0-9a-f]{7}$/;

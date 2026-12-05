@@ -334,6 +334,29 @@ const entry = (n: string) =>
   );
 const FIVE = ["one", "two", "three", "four", "five"];
 
+describe("drafts an earlier run left", () => {
+  test("a run with valid drafts says it replaced the earlier unaccepted ones; a run with none keeps them and says when they were made", async () => {
+    let drafts: unknown[] = [draftOf(0)];
+    const s = setup(() => ({ structuredOutput: { drafts } }));
+    const first = await s.run();
+    expect(first.stdout).not.toContain("replace");
+    expect(first.stdout).not.toContain("still stored");
+
+    drafts = [draftOf(1)];
+    const second = await s.run();
+    expect(second.stdout).toMatch(/These drafts replace the 1 unaccepted draft that the run of \d{4}-\d{2}-\d{2} left\./);
+    const stored = readSeedDrafts(s.home, s.key).map((d) => d.id);
+    expect(stored).toHaveLength(1);
+
+    drafts = [];
+    const third = await s.run();
+    expect(third.stdout).toMatch(/The 1 unaccepted draft made on \d{4}-\d{2}-\d{2} are still stored: this run had no valid draft/);
+    expect(readSeedDrafts(s.home, s.key).map((d) => d.id)).toEqual(stored);
+    const json = JSON.parse((await s.run("--format", "json")).stdout);
+    expect(json.earlierDrafts).toMatchObject({ count: 1, outcome: "kept" });
+  });
+});
+
 describe("the usage log and an interrupt", () => {
   const usageDb = (home: string) => new Database(join(home, "usage.sqlite"), { readonly: true });
 
