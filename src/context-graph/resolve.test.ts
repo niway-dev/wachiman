@@ -60,6 +60,16 @@ describe("resolveName in Go", () => {
     expect(resolveName(index, "Error", "err", "b/use.go", { types: { err: "MyErr" } })).toMatchObject({ def: { container: "MyErr" } });
   });
 
+  test("a member call on a receiver of unknown type is ambiguous across containers even when one is in the same file or package", async () => {
+    const index = await indexOf({
+      "p/a.go": "package p\n\ntype A struct{}\n\nfunc (A) Run() {}\n\nfunc Use(b *B) {\n\tb.Run()\n}\n",
+      "p/b.go": "package p\n\ntype B struct{}\n\nfunc (B) Run() {}\n",
+    });
+    expect(resolveName(index, "Run", "b", "p/a.go")).toMatchObject({ ambiguous: [{ container: "A" }, { container: "B" }] });
+    expect(resolveName(index, "Run", "b", "p/a.go", { types: { b: "B" } })).toMatchObject({ def: { container: "B", file: "p/b.go" } });
+    expect(resolveName(index, "Run", "b", "p/b.go")).toMatchObject({ ambiguous: [{ container: "A" }, { container: "B" }] });
+  });
+
   test("falls back to a unique global definition, and reports several as ambiguous", async () => {
     const index = await indexOf({ "a/x.go": "package a\n\nfunc Only() {}\nfunc Twice() {}\n", "b/y.go": "package b\n\nfunc Twice() {}\n", "c/z.go": "package c\n\nfunc Use() {}\n" });
     expect(resolveName(index, "Only", null, "c/z.go")).toMatchObject({ def: { file: "a/x.go" } });
@@ -94,6 +104,12 @@ describe("resolveName in TypeScript", () => {
     expect(resolveModuleFiles(index, "apps/web/src/main.ts", "@acme/core")).toEqual(["packages/core/src/index.ts"]);
     expect(resolveModuleFiles(index, "apps/web/src/main.ts", "node:fs")).toEqual([]);
     expect(resolveName(index, "core", null, "apps/web/src/main.ts")).toMatchObject({ def: { file: "packages/core/src/index.ts" } });
+  });
+
+  test("this resolves to the class around the call when the line is given", async () => {
+    const index = await indexOf({ "src/a.ts": "export class A {\n  run() {}\n  go() {\n    this.run();\n  }\n}\n", "src/b.ts": "export class B {\n  run() {}\n  go() {\n    this.run();\n  }\n}\n" });
+    expect(resolveName(index, "run", "this", "src/b.ts", { line: 4 })).toMatchObject({ def: { file: "src/b.ts", container: "B" } });
+    expect(resolveName(index, "run", "this", "src/b.ts")).toMatchObject({ ambiguous: [{ container: "A" }, { container: "B" }] });
   });
 
   test("never resolves a global's member to a repository method", async () => {

@@ -136,6 +136,18 @@ describe("caps and limits", () => {
   });
 });
 
+describe("a call on a parameter of the changed function", () => {
+  const files = {
+    "p/a.go": "package p\n\ntype A struct{}\n\nfunc (A) Run() {}\n\nfunc Use(x int, a, b *B) {\n\tb.Run()\n}\n",
+    "p/b.go": "package p\n\ntype B struct{}\n\nfunc (B) Run() {}\n",
+  };
+
+  test("is typed by the signature, so a same-file method of another type is not taken", async () => {
+    const graph = await graphOf(files, "+++ b/p/a.go\n@@ -8,1 +8,1 @@\n-\tb.Walk()\n+\tb.Run()");
+    expect(graph.symbols[0]!.uses.map((u) => [u.name, u.file])).toEqual([["Run", "p/b.go"]]);
+  });
+});
+
 describe("a call to a same-named definition", () => {
   const files = {
     "srv/db.go": "package srv\n\ntype DB struct{}\n\nfunc (d *DB) Close() error {\n\treturn nil\n}\n",

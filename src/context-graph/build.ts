@@ -122,6 +122,29 @@ const escapeRe = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const byPlace = (a: { file: string; line: number }, b: { file: string; line: number }) =>
   a.file < b.file ? -1 : a.file > b.file ? 1 : a.line - b.line;
 
+/**
+ * The parameters a signature line declares, name to type name: Go `a, b *B`, TypeScript `b: B`. Only the first
+ * line of the definition, so a signature that spans lines gives what that line holds.
+ */
+function parameterTypes(signature: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  const typeName = (text: string) => /^(?:[*[\]]|\.\.\.)*(?:\w+\.)?([A-Za-z_]\w*)/.exec(text.trim())?.[1];
+  const go = /^func\s*(?:\([^)]*\)\s*)?\w+(?:\[[^\]]*\])?\s*\(([^)]*)\)/.exec(signature);
+  if (go) {
+    let carried: string | undefined;
+    for (const part of go[1]!.split(",").reverse()) {
+      const named = /^\s*(\w+)\s+(\S.*)$/.exec(part);
+      if (named) {
+        carried = typeName(named[2]!);
+        if (carried) out[named[1]!] = carried;
+      } else if (carried && /^\s*\w+\s*$/.test(part)) out[part.trim()] = carried;
+    }
+    return out;
+  }
+  for (const m of signature.matchAll(/(\w+)\??\s*:\s*([A-Za-z_]\w*)/g)) out[m[1]!] = m[2]!;
+  return out;
+}
+
 export async function buildContextGraph(input: ContextGraphInput): Promise<ContextGraph> {
   const { index } = input;
   const caps: GraphCaps = { ...DEFAULT_GRAPH_CAPS, ...input.caps };
@@ -190,6 +213,7 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
       const go = /^func\s*\(\s*(\w+)\s+\*?\s*(\w+)/.exec(lineText(def.file, def.startLine));
       if (go) types[go[1]!] = go[2]!;
     }
+    Object.assign(types, parameterTypes(lineText(def.file, def.startLine)), types);
     const inside = (d: Def) => d.file === def.file && d.startLine >= def.startLine && d.endLine <= def.endLine;
 
     const changedLines = new Set(symbol.lines);
@@ -200,7 +224,7 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
     const ownRefs = (refsInFile.get(def.file) ?? []).filter((r) => changedLines.has(r.line) && !(r.name === def.name && r.qualifier === null));
     ownRefs.sort((a, b) => a.line - b.line);
     for (const ref of ownRefs) {
-      const resolved = resolveName(index, ref.name, ref.qualifier, ref.file, { types });
+      const resolved = resolveName(index, ref.name, ref.qualifier, ref.file, { types, line: ref.line });
       if (!resolved) continue;
       let target: Def | null;
       let provenance: Provenance = "ast";
@@ -304,7 +328,7 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
     const found: { ref: Ref; test: boolean }[] = [];
     for (const ref of all) {
       if (ref.file === def.file && ref.line >= def.startLine && ref.line <= def.endLine) continue;
-      const resolved = resolveName(index, ref.name, ref.qualifier, ref.file);
+      const resolved = resolveName(index, ref.name, ref.qualifier, ref.file, { line: ref.line });
       if (!resolved) continue;
       const hit = "def" in resolved ? keyOf(resolved.def) === keyOf(def) : resolved.ambiguous.some((d) => keyOf(d) === keyOf(def));
       if (hit) found.push({ ref, test: isTestFile(ref.file) });

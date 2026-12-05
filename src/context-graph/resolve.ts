@@ -20,6 +20,8 @@ export type Resolution = { def: Def } | { ambiguous: Def[] } | null;
 export type ResolveOptions = {
   /** Variable (or `this`) to type name, for example `{ k: "KeyStore" }` from a method's receiver. */
   types?: Record<string, string>;
+  /** The line of the reference, so `this` can be typed by the class around it. */
+  line?: number;
 };
 
 const MAX_CANDIDATES = 8;
@@ -150,6 +152,7 @@ export function resolveName(
   if (qualifier) {
     const typeName =
       (simpleQualifier && opts.types?.[simpleQualifier]) ||
+      (simpleQualifier === "this" && opts.line !== undefined ? index.enclosingDef(fromFile, opts.line)?.container : null) ||
       (qualifier.includes(".") ? fieldTypeName(index, qualifier.split(".").pop()!, fromFile) : null) ||
       (simpleQualifier ? fieldTypeName(index, simpleQualifier, fromFile) : null);
     if (typeName) {
@@ -160,6 +163,9 @@ export function resolveName(
       }
     }
   }
+
+  // A member of a receiver whose type is unknown is ambiguous when the candidates belong to different types, however near one is.
+  if (qualifier && !typed && new Set(all.map((d) => d.container)).size > 1) return { ambiguous: all.slice(0, MAX_CANDIDATES) };
 
   const sameFile = decide(all.filter((d) => d.file === fromFile));
   if (sameFile) return sameFile;
