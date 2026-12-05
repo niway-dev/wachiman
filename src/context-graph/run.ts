@@ -88,14 +88,14 @@ export async function runContextGraph(input: ContextGraphRunInput): Promise<Cont
     if ("failed" in listed) return { skipped: listed.failed };
 
     // Only the grammar families the change touches: a Go change never needs the TypeScript files parsed.
-    const families = new Set(input.files.map((f) => familyOf(f.filename)).filter((f) => f !== null));
+    const families = new Set(input.files.map((f) => familyOf(f.filename)).filter((f): f is "go" | "typescript" => f !== null));
     const indexStarted = now();
     const index = await buildIndex(
       input.repoDir,
       indexableFiles(
         listed.files,
         input.files.map((f) => f.filename),
-      ).filter((file) => families.has(familyOf(file))),
+      ).filter((file) => families.has(familyOf(file)!)),
       { now },
     );
     const indexMs = now() - indexStarted;
