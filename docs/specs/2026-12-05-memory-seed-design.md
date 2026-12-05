@@ -184,8 +184,10 @@ drafts.json` and uploads the drafts as an artifact. The writing job (`contents: 
 `pull-requests: write`, no model key) downloads them and runs `wachiman memory seed
 --write-remote drafts.json`, which re-runs the hygiene check and writes each valid draft as one commit on `wachiman/memory` through `proposeCandidate`. The
 re-check covers every field it writes: `kind`, `scope`, `rule`, `why`, `holds while`, the evidence
-lines (each a file that exists at the base commit or a merged pull request in the window), and the
-count cap. The drafts are model output from text other people wrote, so this check and the person
+lines (each a file that exists at the base commit or a merged pull request in the window), each
+evidence kind (an `operator-instruction` item must be a thread comment by the `operator` login,
+which the writing job confirms with a read of that pull request's threads, otherwise it is
+downgraded to `instruction` and the proposability rule applies again), and the count cap. The drafts are model output from text other people wrote, so this check and the person
 who merges are the controls; the job split only keeps that text away from the write token. In
 remote mode there is no `--accept`: the draft pull request is the approval step, and because memory
 is read from the base commit, nothing takes effect until a person merges it. The pull request body
