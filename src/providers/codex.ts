@@ -201,10 +201,9 @@ export const LOCAL_CONFIG = [
 
 /** Copies the sign-in into a call's fresh Codex home and returns what was lent (ADR 0073 decision 2). */
 export function lendSignIn(fromHome: string, toHome: string): string {
-  // One read, written as is: what is lent is exactly what the call gets.
-  const lent = readFileSync(join(fromHome, SIGN_IN_FILE), "utf8");
-  writeFileSync(join(toHome, SIGN_IN_FILE), lent, { mode: 0o600 });
-  return lent;
+  const bytes = readFileSync(join(fromHome, SIGN_IN_FILE));
+  writeFileSync(join(toHome, SIGN_IN_FILE), bytes, { mode: 0o600 });
+  return bytes.toString("utf8");
 }
 
 /**

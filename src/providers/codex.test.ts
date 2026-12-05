@@ -395,6 +395,15 @@ echo '{"type":"turn.completed","usage":{"input_tokens":10,"output_tokens":1}}'`)
     new CodexProvider({ model: "gpt-6.1-sol", requireApiKey: false, binary, signInHome: empty }).preflight();
   });
 
+  test("the call gets the sign-in byte for byte, even a byte that is not UTF-8", () => {
+    const from = mkdtempSync(join(tmpdir(), "codex-signin-"));
+    const to = mkdtempSync(join(tmpdir(), "codex-call-"));
+    const bytes = Buffer.from([0x7b, 0x22, 0x61, 0x22, 0x3a, 0x22, 0xe9, 0x22, 0x7d]); // {"a":"\xe9"}
+    writeFileSync(join(from, "auth.json"), bytes);
+    lendSignIn(from, to);
+    expect(readFileSync(join(to, "auth.json")).equals(bytes)).toBe(true);
+  });
+
   test("a refreshed copy does not overwrite a sign-in another codex changed meanwhile", () => {
     const from = mkdtempSync(join(tmpdir(), "codex-signin-"));
     const to = mkdtempSync(join(tmpdir(), "codex-call-"));
