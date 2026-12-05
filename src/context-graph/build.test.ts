@@ -105,21 +105,23 @@ describe("caps and limits", () => {
     expect(Math.max(...use.body.map((l) => l.length))).toBe(160);
   });
 
-  test("drops callers and tests for a name with 50 or more references repo-wide", async () => {
-    const callers = Array.from({ length: 50 }, (_, i) => `export const c${i} = () => hot();`).join("\n");
-    const files = { "src/hot.ts": "export function hot() {\n  return 1;\n}\n", "src/callers.ts": `import { hot } from "./hot";\n${callers}\n`, "src/hot.test.ts": 'import { hot } from "./hot";\ntest("x", () => hot());\n' };
-    const diff = "+++ b/src/hot.ts\n@@ -2,1 +2,1 @@\n-  return 0;\n+  return 1;";
-    const hot = (await graphOf(files, diff)).symbols[0]!;
-    expect(hot.callers).toEqual({ total: 0, shown: [], commonName: 51 });
+  const hotRepo = (references: number) => {
+    const callers = Array.from({ length: references }, (_, i) => `export const c${i} = () => hot();`).join("\n");
+    return { "src/hot.ts": "export function hot() {\n  return 1;\n}\n", "src/callers.ts": `import { hot } from "./hot";\n${callers}\n` };
+  };
+  const hotDiff = "+++ b/src/hot.ts\n@@ -2,1 +2,1 @@\n-  return 0;\n+  return 1;";
+
+  test("drops callers and tests for a name with exactly 50 references repo-wide", async () => {
+    const hot = (await graphOf(hotRepo(50), hotDiff)).symbols[0]!;
+    expect(hot.callers).toEqual({ total: 0, shown: [], commonName: 50 });
     expect(hot.tests).toEqual([]);
   });
 
-  test("keeps a name with 49 references and caps the callers shown at 6", async () => {
-    const callers = Array.from({ length: 10 }, (_, i) => `export const c${i} = () => hot();`).join("\n");
-    const files = { "src/hot.ts": "export function hot() {\n  return 1;\n}\n", "src/callers.ts": `import { hot } from "./hot";\n${callers}\n` };
-    const hot = (await graphOf(files, "+++ b/src/hot.ts\n@@ -2,1 +2,1 @@\n-  return 0;\n+  return 1;")).symbols[0]!;
-    expect(hot.callers.total).toBe(10);
+  test("keeps a name with exactly 49 references and caps the callers shown at 6", async () => {
+    const hot = (await graphOf(hotRepo(49), hotDiff)).symbols[0]!;
+    expect(hot.callers.total).toBe(49);
     expect(hot.callers.shown).toHaveLength(6);
+    expect(hot.callers.commonName).toBeNull();
   });
 
   test("keeps the changed symbols to the cap and counts the rest", async () => {
