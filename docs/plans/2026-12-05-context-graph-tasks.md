@@ -24,9 +24,11 @@ deletes it. It sits here, not in a root `TASKS.md`, because the root is not an a
 ## Unit 2 progress (src/context-graph/)
 
 - Done: `changed.ts` (diff hunks to changed definitions), `resolve.ts` (`resolveName`, `Resolver`,
-  `resolveModuleFiles`), `build.ts` (`buildContextGraph`), with tests and shared fixtures in `testing.ts`.
-- Left: `render.ts` (outline with a byte budget), then the `src/engine.ts` switch (a later unit).
-- Next step: `renderContextGraph(graph, budgetBytes)`.
+  `resolveModuleFiles`), `build.ts` (`buildContextGraph`), `render.ts` (`renderContextGraph` with a byte budget),
+  with tests and shared fixtures in `testing.ts`.
+- Left: the `src/engine.ts` switch, `context-graph.json` beside `evidence.json`, and the language-server
+  client (`src/context-graph/lsp/`, another unit) plugging into `Resolver`.
+- Next step: wire `buildIndex`, `buildContextGraph` and `renderContextGraph` behind `WACHIMAN_CONTEXT_GRAPH`.
 
 ## Left
 
