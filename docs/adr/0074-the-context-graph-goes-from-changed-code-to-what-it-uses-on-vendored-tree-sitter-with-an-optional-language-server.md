@@ -20,7 +20,9 @@ the flow questions and evidence design already chose vendored tree-sitter as the
    for them on 2026-12-05; they are rows in ADR 0002's table.
 3. A language server is used when one is already on the PATH (`gopls` for Go, `typescript-language-server`
    for TypeScript), only for names tree-sitter cannot tie to one definition. Wachiman never installs one, and
-   any failure falls back to tree-sitter without failing the review.
+   any failure falls back to tree-sitter without failing the review. The server runs in the reviewed checkout,
+   which is the pull request's own content, so it gets a scrubbed environment (`PATH`, `LANG`, and a fresh temporary
+   `HOME`; for Go also no network, the local toolchain and private caches), never the job's tokens or keys.
 4. Names with 50 or more references are dropped, not capped.
 
 ## Alternatives rejected

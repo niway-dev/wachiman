@@ -11,8 +11,9 @@
  * `node_modules`) comes out with a leading `../`, or absolute on another drive, for the caller to drop.
  */
 import { type ChildProcess, spawn } from "node:child_process";
-import { readFileSync } from "node:fs";
-import { basename, extname, isAbsolute, relative, resolve } from "node:path";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, extname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { JsonRpcClosed, JsonRpcConnection, JsonRpcTimeout } from "./jsonrpc";
 
@@ -63,7 +64,7 @@ export interface StartOptions {
   root: string;
   startTimeoutMs?: number;
   requestTimeoutMs?: number;
-  /** The environment of the server, and the PATH the binary is looked up in. */
+  /** The environment the server's own is taken from: only `PATH` and `LANG` pass, and the binary is looked up in that PATH. */
   env?: NodeJS.ProcessEnv;
 }
 
@@ -87,10 +88,32 @@ const LANGUAGE_IDS: Record<string, string> = {
 /** How long a server gets to answer `shutdown`, and then to exit after `exit`, before it is killed. */
 const SHUTDOWN_GRACE_MS = 1000;
 
+/**
+ * The environment of a server: the reviewed checkout is the pull request's own content, and the server may run
+ * code from it, so nothing of the job's environment reaches it except `PATH` and `LANG`. `HOME`, `TMPDIR` and,
+ * for Go, the caches live in `scratch`, a fresh directory. Go gets no network and only the installed toolchain.
+ */
+export function languageServerEnv(language: LspLanguage, parent: NodeJS.ProcessEnv, root: string, scratch: string): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { PATH: parent.PATH ?? "", HOME: join(scratch, "home"), TMPDIR: join(scratch, "tmp") };
+  if (parent.LANG !== undefined) env.LANG = parent.LANG;
+  if (language === "go") {
+    Object.assign(env, {
+      GOPATH: join(scratch, "go"),
+      GOCACHE: join(scratch, "gocache"),
+      GOMODCACHE: join(scratch, "go", "pkg", "mod"),
+      GOTOOLCHAIN: "local",
+      GOPROXY: "off",
+      GOFLAGS: "-mod=readonly",
+    });
+    if (!existsSync(join(root, "go.work"))) env.GOWORK = "off";
+  }
+  return env;
+}
+
 export async function startLanguageServer(opts: StartOptions): Promise<StartResult> {
-  const env = opts.env ?? process.env;
+  const parent = opts.env ?? process.env;
   const { binary, args } = SERVERS[opts.language];
-  const found = Bun.which(binary, { PATH: env.PATH ?? "" });
+  const found = Bun.which(binary, { PATH: parent.PATH ?? "" });
   if (found === null) return { client: null, reason: `${binary} not found on PATH` };
   const startTimeoutMs = opts.startTimeoutMs ?? 10_000;
   const requestTimeoutMs = opts.requestTimeoutMs ?? 2000;
@@ -98,9 +121,13 @@ export async function startLanguageServer(opts: StartOptions): Promise<StartResu
   const t0 = Date.now();
 
   let server: ServerProcess;
+  let scratch: string | undefined;
   try {
-    server = new ServerProcess(found, args, root, env);
+    scratch = mkdtempSync(join(tmpdir(), "wachiman-lsp-"));
+    for (const dir of ["home", "tmp"]) mkdirSync(join(scratch, dir));
+    server = new ServerProcess(found, args, root, languageServerEnv(opts.language, parent, root, scratch), scratch);
   } catch (error) {
+    if (scratch) rmSync(scratch, { recursive: true, force: true });
     return { client: null, reason: `${binary} could not be started: ${describe(error)}` };
   }
   const rootUri = pathToFileURL(root).href;
@@ -224,10 +251,13 @@ class ServerProcess {
   readonly connection: JsonRpcConnection;
   private readonly child: ChildProcess;
   private readonly exited: Promise<void>;
-  private readonly onExit = () => this.killGroup();
+  private readonly onExit = () => {
+    this.killGroup();
+    rmSync(this.scratch, { recursive: true, force: true });
+  };
   private hasExited = false;
 
-  constructor(binary: string, args: string[], cwd: string, env: NodeJS.ProcessEnv) {
+  constructor(binary: string, args: string[], cwd: string, env: NodeJS.ProcessEnv, private readonly scratch: string) {
     // Its own process group: `typescript-language-server` starts `tsserver`, and the group takes both down.
     // stderr is dropped: gopls logs a lot there, and a full pipe would stall it.
     this.child = spawn(binary, args, { cwd, env, stdio: ["pipe", "pipe", "ignore"], detached: true });
@@ -265,6 +295,7 @@ class ServerProcess {
     let timer: ReturnType<typeof setTimeout> | undefined;
     await Promise.race([this.exited, new Promise<void>((done) => (timer = setTimeout(done, 500)))]);
     clearTimeout(timer);
+    rmSync(this.scratch, { recursive: true, force: true });
   }
 
   private killGroup(): void {

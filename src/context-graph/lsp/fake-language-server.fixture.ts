@@ -11,7 +11,7 @@ const logFile = process.env.FAKE_LSP_LOG;
 const log = (entry: unknown) => {
   if (logFile) appendFileSync(logFile, JSON.stringify(entry) + "\n");
 };
-log({ started: { pid: process.pid, args: process.argv.slice(2), mode } });
+log({ started: { pid: process.pid, args: process.argv.slice(2), mode, env: process.env } });
 if (mode === "crash") process.exit(3);
 
 let root = "file:///unknown";

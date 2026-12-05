@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { type LanguageServerClient, startLanguageServer } from "./client";
 
 const FIXTURE = join(import.meta.dir, "fake-language-server.fixture.ts");
@@ -20,24 +20,27 @@ function tempDir(): string {
 }
 
 /** A PATH directory with executables that run the fake server, named like the real ones. */
-function fakeBin(names: string[]): string {
+function fakeBin(names: string[], vars: Record<string, string> = {}): string {
   const bin = tempDir();
+  const exports = Object.entries(vars)
+    .map(([key, value]) => `export ${key}='${value}'\n`)
+    .join("");
   for (const name of names) {
     const path = join(bin, name);
-    writeFileSync(path, `#!/bin/sh\nexec "${process.execPath}" "${FIXTURE}" "$@"\n`);
+    writeFileSync(path, `#!/bin/sh\n${exports}exec "${process.execPath}" "${FIXTURE}" "$@"\n`);
     chmodSync(path, 0o755);
   }
   return bin;
 }
 
 function setup(mode = "normal", names = ["gopls"]) {
-  const bin = fakeBin(names);
+  const logFile = join(tempDir(), "server.log");
+  const bin = fakeBin(names, { FAKE_LSP_MODE: mode, FAKE_LSP_LOG: logFile });
   const root = tempDir();
   mkdirSync(join(root, "pkg"));
   writeFileSync(join(root, "main.go"), 'package main\n\nfunc main() { Greet("é€😀") }\n');
   writeFileSync(join(root, "web.tsx"), "export const x = 1;\n");
-  const logFile = join(tempDir(), "server.log");
-  const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, FAKE_LSP_MODE: mode, FAKE_LSP_LOG: logFile };
+  const env = { ...process.env, PATH: `${bin}:${process.env.PATH}` };
   const log = () =>
     readFileSync(logFile, "utf8")
       .split("\n")
@@ -64,6 +67,77 @@ const alive = (pid: number) => {
 };
 type Wire = ReturnType<typeof JSON.parse>;
 const serverPid = (log: () => Wire[]) => log().find((e) => e.started)?.started.pid as number;
+
+describe("the environment of the server", () => {
+  const secrets = {
+    ANTHROPIC_API_KEY: "sk-ant-secret",
+    OPENAI_API_KEY: "sk-openai-secret",
+    GH_TOKEN: "ghp_secret",
+    GITHUB_TOKEN: "ghs_secret",
+    GITHUB_REPOSITORY: "o/r",
+    ACTIONS_RUNTIME_TOKEN: "actions-secret",
+    MY_DEPLOY_KEY: "deploy-secret",
+    NODE_OPTIONS: "--require /evil.js",
+    npm_config_registry: "https://evil.example",
+    GOFLAGS: "-mod=mod",
+    GOPROXY: "https://evil.example",
+    BUN_CONFIG_REGISTRY: "https://evil.example",
+  };
+
+  async function started(language: "go" | "typescript", extra: Record<string, string> = {}) {
+    const s = setup("normal", [language === "go" ? "gopls" : "typescript-language-server"]);
+    const home = tempDir();
+    const result = await startLanguageServer({ language, root: s.root, env: { ...s.env, ...secrets, HOME: home, LANG: "C.UTF-8", ...extra } });
+    if (result.client) clients.push(result.client);
+    expect(result.client).not.toBeNull();
+    const env = s.log().find((e) => e.started).started.env as Record<string, string>;
+    return { ...s, result, env, home };
+  }
+
+  test("carries no secret and nothing that changes how the toolchain runs", async () => {
+    for (const language of ["go", "typescript"] as const) {
+      const { env } = await started(language);
+      const text = JSON.stringify(env);
+      for (const value of Object.values(secrets)) expect(text).not.toContain(value);
+      for (const key of Object.keys(secrets).filter((k) => !k.startsWith("GO"))) expect(Object.keys(env)).not.toContain(key);
+    }
+  });
+
+  test("HOME and TMPDIR are a fresh directory, removed at shutdown", async () => {
+    const { env, home, result } = await started("typescript");
+    expect(env.HOME).not.toBe(home);
+    expect(env.HOME!.startsWith(tmpdir())).toBe(true);
+    expect(env.TMPDIR!.startsWith(tmpdir())).toBe(true);
+    expect(existsSync(env.HOME!)).toBe(true);
+    expect(env.LANG).toBe("C.UTF-8");
+    expect(env.PATH).toContain("/");
+    await result.client!.shutdown();
+    expect(existsSync(env.HOME!)).toBe(false);
+  });
+
+  test("Go gets a private cache, no network, the local toolchain and a read-only module graph", async () => {
+    const { env } = await started("go");
+    expect(env.GOTOOLCHAIN).toBe("local");
+    expect(env.GOPROXY).toBe("off");
+    expect(env.GOFLAGS).toBe("-mod=readonly");
+    expect(env.GOWORK).toBe("off");
+    for (const key of ["GOPATH", "GOCACHE", "GOMODCACHE"]) expect(env[key]!.startsWith(dirname(env.HOME!))).toBe(true);
+  });
+
+  test("Go keeps the workspace file of the root when it has one", async () => {
+    const s = setup("normal", ["gopls"]);
+    writeFileSync(join(s.root, "go.work"), "go 1.22\n");
+    const result = await startLanguageServer({ language: "go", root: s.root, env: s.env });
+    if (result.client) clients.push(result.client);
+    const env = s.log().find((e) => e.started).started.env as Record<string, string>;
+    expect(Object.keys(env)).not.toContain("GOWORK");
+  });
+
+  test("TypeScript gets no Go variables", async () => {
+    const { env } = await started("typescript");
+    expect(Object.keys(env).filter((k) => k.startsWith("GO"))).toEqual([]);
+  });
+});
 
 describe("startLanguageServer: finding the binary", () => {
   test("returns null and a reason, without throwing, when the binary is not on the PATH", async () => {
