@@ -432,8 +432,8 @@ const wordOf = (view: ReviewView, row: FindingRow) => (view.arm === "word" ? row
 function minorSection(view: ReviewView, fit: Fit): string | null {
   const rows = view.minor ?? [];
   if (rows.length === 0) return null;
-  const numbers = numbering(view);
-  const head = (r: FindingRow) => `${numbers.get(r)}. ${where(view, r)} · ${oneLineText(r.title)}`;
+  const numbers = view.inlineRefused ? numbering(view) : null;
+  const head = (r: FindingRow) => `${numbers ? `${numbers.get(r)}. ` : ""}${where(view, r)} · ${oneLineText(r.title)}`;
   let inner: string;
   if (fit.minorCount) {
     inner = `${rows.length} more probably minor, not shown because of GitHub's size limit. They are in the result JSON.`;

@@ -37,6 +37,13 @@ const minorRows = (n: number, over: Partial<FindingRow> = {}) =>
 const body = (view = makeView()) => renderReviewBody(view);
 
 describe("the Probably minor sub-section of To consider", () => {
+  test("in the normal body, where no other row is numbered, the minor rows carry no number either", () => {
+    const text = body(makeView({ findings: { consider: consider(2) }, minor: minorRows(2) }));
+    const section = text.slice(text.indexOf("Probably minor (2)"));
+    expect(section).toContain("Minor 1");
+    expect(section).not.toMatch(/^\*\*\d+\. /m);
+  });
+
   test("it follows the main rows as a collapsed section, numbered after them in the 422 body", () => {
     const view = refusedView(makeView({ findings: { consider: consider(2) }, minor: minorRows(2) }));
     const text = body(view);
@@ -142,7 +149,7 @@ describe("size fitting of Probably minor (AC12)", () => {
     expect(section).toContain("Should");
     expect(section).not.toContain("word word");
     for (let i = 1; i <= 3; i++) expect(found).toContain(`Main ${i}`);
-    expect(found).toMatch(/^- 4\. .*minor0\.ts:1.* · Minor 1 · Should$/m);
+    expect(found).toMatch(/^- \[?`?minor0\.ts:1.* · Minor 1 · Should$/m);
   });
 
   test("then they shrink to a count that names the result JSON, before any main row is touched", () => {
