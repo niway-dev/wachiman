@@ -87,6 +87,20 @@ describe("a server behind a version-manager shim", () => {
     expect(result.client).not.toBeNull();
     expect(result.client!.command).toBe(join(real.bin, "gopls"));
   });
+
+  test("an asdf shim, a regular script in a shims directory, is resolved the same way", async () => {
+    const real = setup();
+    const shims = join(tempDir(), "shims");
+    mkdirSync(shims);
+    writeFileSync(join(shims, "asdf"), `#!/bin/sh\necho "${join(real.bin, "gopls")}"\n`);
+    chmodSync(join(shims, "asdf"), 0o755);
+    writeFileSync(join(shims, "gopls"), "#!/bin/sh\nexit 1\n");
+    chmodSync(join(shims, "gopls"), 0o755);
+    const result = await startLanguageServer({ language: "go", root: real.root, env: { ...process.env, PATH: `${shims}:/usr/bin:/bin` } });
+    if (result.client) clients.push(result.client);
+    expect(result.client).not.toBeNull();
+    expect(result.client!.command).toBe(join(real.bin, "gopls"));
+  });
 });
 
 describe("the environment of the server", () => {

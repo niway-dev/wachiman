@@ -13,7 +13,7 @@
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { basename, delimiter, extname, isAbsolute, join, relative, resolve } from "node:path";
+import { basename, delimiter, dirname, extname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { JsonRpcClosed, JsonRpcConnection, JsonRpcTimeout } from "./jsonrpc";
 
@@ -104,7 +104,8 @@ function existingModuleCache(parent: NodeJS.ProcessEnv): string {
  */
 function withoutShim(path: string, binary: string, parent: NodeJS.ProcessEnv): string {
   try {
-    if (basename(realpathSync(path)) === binary) return path;
+    // A mise shim is a symlink to `mise`; an asdf shim is a regular script named like the binary, in a `shims` directory.
+    if (basename(realpathSync(path)) === binary && basename(dirname(path)) !== "shims") return path;
     for (const manager of ["mise", "asdf"]) {
       const out = spawnSync(manager, ["which", binary], { env: { PATH: parent.PATH ?? "", HOME: parent.HOME ?? "" }, encoding: "utf8", timeout: 5000 });
       const real = out.status === 0 ? out.stdout.trim() : "";
