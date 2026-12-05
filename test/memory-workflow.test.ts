@@ -117,7 +117,13 @@ describe("wachiman-memory-seed.yml", () => {
   const text = read(path);
   const doc = Bun.YAML.parse(text) as {
     on: Record<string, unknown>;
-    jobs: Record<string, Job & { needs?: string }>;
+    jobs: Record<
+      string,
+      Omit<Job, "steps"> & {
+        needs?: string;
+        steps: { uses?: string; run?: string; with?: Record<string, unknown>; env?: Record<string, string> }[];
+      }
+    >;
   };
   const writes = (perms: Record<string, string> | undefined) => Object.values(perms ?? {}).some((v) => v === "write");
 

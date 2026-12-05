@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { spawnGit } from "../evidence";
 import type { GhFn } from "../engine";
 import { commit, emptyRepo, git, removeTempRepos } from "../../test/support/temp-repo";
-import { newCandidate, withEvidence } from "./candidates";
+import { newCandidate, withEvidence, type Candidate } from "./candidates";
 import type { PullRequest, PullRequests } from "./propose";
 import { resolveSeedCommit } from "./seed-collect";
 import { writeRemote } from "./seed-remote";
@@ -135,7 +135,7 @@ function setup() {
       scope?: string;
       evidence: { kind: string; path?: string; pr?: number }[];
     }[],
-    mutate?: (d: any) => void,
+    mutate?: (d: { base: unknown; drafts: Candidate[] }) => void,
   ) => {
     const base = resolveSeedCommit(dir, sha, spawnGit);
     const drafts = rules.map((r) => {
