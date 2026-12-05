@@ -11,9 +11,7 @@ import { loadConfig, UsageError, type EngineConfig } from "../config";
 import { ghWithin, type GhFn } from "../engine";
 import { repositoryKey } from "../history/store";
 import { openLocalSession, type LocalDeps } from "../local";
-import { openUsageRun, seedRunStart, type UsageRun } from "../local-usage";
-
-const NO_USAGE: UsageRun = { begin: () => undefined, end: () => {}, close: () => {} };
+import { NOTHING, openUsageRun, seedRunStart } from "../local-usage";
 import { getProvider as defaultGetProvider } from "../providers";
 import type { ProviderAdapter } from "../providers/types";
 import { renderEntry } from "./candidates";
@@ -251,7 +249,7 @@ export async function runSeedCommand(
   const key = repositoryKey(repoDir).key;
   const settings = loadMemorySettings(repoDir, (n) => io.stderr(`note: ${n}`));
   const date = (deps.now?.() ?? new Date()).toISOString().slice(0, 10);
-  // In Actions the operator is the workflow's input: a job token cannot answer `gh api user`.
+  // A job token cannot answer `gh api user`, so Actions takes the login from the workflow input (docs/cli.md).
   const operatorOf = () => {
     const configured = env.GITHUB_ACTIONS === "true" ? env.WACHIMAN_OPERATOR?.trim() : undefined;
     return deps.operator ?? (configured ? () => configured : defaultOperator(gh, io.stderr));
@@ -322,8 +320,8 @@ export async function runSeedCommand(
         draft: async (inputs, loaded) => {
           const ready = session!;
           const state = ready.state ?? { interrupted: false };
-          // The usage log is a laptop record; a job's runner is thrown away, so Actions never writes it.
-          const usage = env.GITHUB_ACTIONS === "true" ? NO_USAGE : await openUsageRun(env, io.stderr, undefined, repoDir);
+          // docs/on-your-machine.md: the usage log is a laptop record, so Actions never writes it.
+          const usage = env.GITHUB_ACTIONS === "true" ? NOTHING : await openUsageRun(env, io.stderr, undefined, repoDir);
           const onSigint = () => {
             state.interrupted = true;
           };

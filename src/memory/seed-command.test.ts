@@ -596,7 +596,6 @@ describe("memory seed in GitHub Actions", () => {
     expect(opened).toHaveLength(1);
     expect(opened[0].name).toBe("claude-code");
     expect(existsSync(join(s.home, "usage.sqlite"))).toBe(false);
-    // The login comes from the input, never from `gh api user`, which a job token cannot answer.
     expect(ghCalls.some((c) => c[0] === "api" && c[1] === "user")).toBe(false);
     const out = JSON.parse(readFileSync(join(s.home, "drafts.json"), "utf8"));
     expect(out.format).toBe("wachiman.memory-seed/1");

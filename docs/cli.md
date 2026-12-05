@@ -1076,26 +1076,33 @@ jobs:
       operator: your-github-login
     secrets:
       ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      # Or, to draft on a Claude subscription, pass the token from `claude setup-token` instead:
+      # CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
 ```
 
-Use the same `@` ref as your review caller. It has two jobs. `draft` holds `contents: read` and
+Optional `with:` inputs are `bun_version`, `claude_code_version` and `claude_code_sha256`; the last two pin the
+`claude` binary the `draft` job installs, exactly as in the review workflow. Use the same `@` ref as your review caller. It has two jobs. `draft` holds `contents: read` and
 `pull-requests: read` and the model key: it runs `memory seed --force --format json --output drafts.json`
 (one model call, as above, on the credential in the job instead of a signed-in `claude`; `WACHIMAN_OPERATOR`
-is the operator input), checks each draft in code and uploads `drafts.json` as an artifact kept for one day. `write`
+is the operator input, because a job token cannot answer the `gh api user` the local seed uses), checks each draft in code and uploads `drafts.json` as an artifact kept for one day. `write`
 holds `contents: write` and `pull-requests: write`, has no model key and makes no model call: it runs
 `memory seed --write-remote drafts.json`.
 
 `--write-remote <file>` takes no other option. It does not trust the file: it rebuilds each draft from its text and
 evidence items, runs the hygiene check again against the memory at the file's base commit, reads each evidence
-claim again (a file must exist at the base commit; a pull request must be merged before it; a `fixed` item needs a
+claim again, taking the base commit from git and not from the file, since its date bounds the pull requests that count (a file must exist at the base commit; a pull request must be merged before it; a `fixed` item needs a
 fixed thread in that pull request; an `operator-instruction` needs a comment by the configured operator, or it counts
 as a plain `instruction`), and drops what fails, printing the reason. It writes the rest through the path of
 `memory propose`: one commit per entry on `wachiman/memory` and one draft pull request, whose body says the
-entries are seed drafts awaiting review and lists each entry's evidence. When that branch or an open pull
-request already exists, the commits are added to it. With no valid draft it opens no pull request, prints that, and
+entries are seed drafts awaiting review and lists each entry's evidence. When that branch has an open pull
+request, the commits are added to it. It refuses, writes nothing and exits 1 when the branch's latest pull request was
+closed without merging, or was merged while the branch still holds commits the default branch lacks; reopen that pull
+request or delete the branch, then dispatch again. With no valid draft it opens no pull request, prints that, and
 exits 0. Nothing takes effect until a person merges the pull request; each entry is its own commit, so drop an
 unwanted one first. The token opens the pull request only when the repository setting "Allow GitHub Actions to
-create and approve pull requests" is on. The drafting job sends repository files and review comments to your model
+create and approve pull requests" is on (Settings, Actions, General). When it is off, the entries are still pushed to
+`wachiman/memory`, the command exits 1 and its message names the setting; turn it on and dispatch again, or open
+the pull request from the branch by hand. The drafting job sends repository files and review comments to your model
 provider (see [on-your-machine.md](on-your-machine.md)).
 
 **Measuring what memory does (layer 7).** `memory report` prints what the local history says,

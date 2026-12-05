@@ -68,7 +68,8 @@ export interface UsageRun {
   close(): void;
 }
 
-const NOTHING: UsageRun = { begin: () => undefined, end: () => {}, close: () => {} };
+/** A run that records nothing. */
+export const NOTHING: UsageRun = { begin: () => undefined, end: () => {}, close: () => {} };
 
 export async function openUsageRun(
   env: Record<string, string | undefined>,
