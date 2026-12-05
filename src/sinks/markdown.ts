@@ -18,6 +18,7 @@ import {
   profileText,
   providerLine,
   type SettingsFrom,
+  MINOR_HEADING,
   SECTION_TITLES,
   sections,
   verificationNotes,
@@ -73,6 +74,13 @@ export function renderMarkdown(
   if (grouped.main.length > 0) {
     parts.push("## Findings");
     grouped.main.forEach(finding);
+  }
+  if (grouped.minor.length > 0) {
+    parts.push(
+      `## ${MINOR_HEADING} (${grouped.minor.length})`,
+      "Consider findings the ranker judged likely minor; they have no inline thread.",
+    );
+    grouped.minor.forEach(finding);
   }
   for (const section of ["inconclusive", "pre-existing"] as const) {
     if (grouped[section].length === 0) continue;
