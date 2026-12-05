@@ -172,6 +172,15 @@ describe("the estimate counts the own prompt's extra call (AC8)", () => {
     expect(estimateTerms(e)).toBe("3 batches × $0.32 a batch + 3 own-prompt calls × $0.32 a call");
   });
 
+  test("instead counts no extra call: the estimate and its terms are the off state's", () => {
+    for (const config of [patrolConfig, detectiveConfig]) {
+      const e = estimateFor(code, config, undefined, "instead");
+      expect("ownPromptCalls" in e).toBe(false);
+      expect(e).toEqual(estimateFor(code, config, undefined, undefined));
+      expect(estimateTerms(e)).toBe(estimateTerms(estimateFor(code, config)));
+    }
+  });
+
   test("a detective batch with code makes 1 + 3 + 1 calls and a batch with none makes 1 + 1", () => {
     const mixed = [file("src/a.ts", 600), file("docs/guide.md", 600)];
     const e = estimateFor(mixed, detectiveConfig, undefined, "beside");

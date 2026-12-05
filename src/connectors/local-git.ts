@@ -40,7 +40,7 @@ import {
   type RepoSettings,
   type ReviewPolicy,
 } from "../repo-settings";
-import { loadOwnPrompt, workingTreeReader, type OwnPrompt } from "../own-prompt";
+import { loadOwnPrompt, workingTreeReader, type OwnPrompt, type OwnPromptSetting } from "../own-prompt";
 import { MEMORY_DIR, cutMemoryNote, loadMemory, type MemoryLoad, type MemorySource } from "../memory/load";
 
 const TIMEOUT_MS = 60_000;
@@ -534,15 +534,14 @@ export function localReviewPolicy(
 // Where the own prompt is read from: docs/specs/2026-12-03-own-review-prompt-design.md, "Layers 2 and 3".
 export function localOwnPrompt(p: {
   policy: ReviewPolicy;
-  flag?: string;
+  flag?: OwnPromptSetting;
   repoDir: string;
   sha: string;
   read: BlobReader;
   quiet?: boolean;
 }): OwnPrompt | undefined {
   if (p.quiet) return undefined;
-  if (p.flag !== undefined)
-    return loadOwnPrompt({ file: p.flag, runs: "beside" }, { kind: "working-tree" }, workingTreeReader(p.repoDir, p.flag));
+  if (p.flag !== undefined) return loadOwnPrompt(p.flag, { kind: "working-tree" }, workingTreeReader(p.repoDir, p.flag.file));
   const setting = p.policy.ownPrompt;
   if (!setting) return undefined;
   return loadOwnPrompt(setting, { kind: "commit", sha: p.sha }, () => p.read(setting.file));
@@ -818,7 +817,7 @@ export function buildLocalInput(p: {
   refs?: LocalRefs;
   /** True where the run is not a review (`wachiman ask`): no notice for a missing `.wachiman.yml`. */
   quietMissingSettings?: boolean;
-  prompt?: string;
+  prompt?: OwnPromptSetting;
 }): { input: ReviewInput; snapshotDir: string; refs: LocalRefs } {
   const git = p.git ?? spawnGit;
   const refs = p.refs ?? resolveRefs(p.repoDir, p.base, git, p.maxDepth, { commit: p.commit, from: p.from });

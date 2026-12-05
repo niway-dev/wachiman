@@ -1274,4 +1274,203 @@ describe("review modes", () => {
       });
     });
   });
+
+  describe("the repository's own prompt, instead of patrol's task (own-prompt spec, layer 3)", () => {
+    const MARK = "INSTEAD-TASK-MARKER";
+    const ownPrompt = (): NonNullable<ReviewInput["ownPrompt"]> => ({
+      file: "docs/review-task.md",
+      text: `Look for ${MARK}: every public function needs a unit test.`,
+      runs: "instead",
+      readFrom: { kind: "commit", sha: "abcdef1234567890" },
+    });
+    const isInstead = (r: ProviderRequest) => r.prompt.includes(MARK);
+    const insteadProvider = (review: (r: ProviderRequest) => Partial<ProviderResult> = reviewAnswer, calls = 12) =>
+      new FakeProvider(
+        Array.from({ length: calls }, () => (r: ProviderRequest) => (isK9(r) ? { costUsd: 0.1, structuredOutput: out({}) } : review(r))),
+      );
+    const PATROL_TASK = [
+      "Review every file of this part, including tests",
+      "## Conventions the siblings share",
+      "## Comments in the added lines",
+      "When the diff changes logic in a source file and also changes the expected value",
+    ];
+    const taskyInput = (over: Partial<ReviewInput> = {}) => {
+      const input = branchInput({ commentsPointToDocs: true, siblingConventions: true, rewrittenAssertions: true, ...over });
+      input.files = [{ ...input.files[0], patch: "@@ -1,1 +1,3 @@\n one\n+rmSync(dir);\n+three" }, ...input.files.slice(1)];
+      return input;
+    };
+
+    const contractsSection = (prompt: string) =>
+      prompt.slice(prompt.indexOf("## What the change does to the running product"), prompt.indexOf("Every finding has a severity"));
+
+    test("the patrol call's task is the file's text and none of the defect-finding paragraphs, inside the same framing, rules and schema (AC9a)", async () => {
+      const off = insteadProvider();
+      await reviewChange(taskyInput(), options(), coreDeps(off).deps);
+      for (const text of PATROL_TASK) expect(off.requests[0].prompt).toContain(text);
+      expect(off.requests[0].prompt).toContain("## Risks this part's added lines show");
+
+      const on = insteadProvider();
+      await reviewChange(taskyInput({ ownPrompt: ownPrompt() }), options(), coreDeps(on).deps);
+      expect(on.requests).toHaveLength(1);
+      const prompt = on.requests[0].prompt;
+      expect(prompt).toContain("Look for INSTEAD-TASK-MARKER: every public function needs a unit test.");
+      for (const text of PATROL_TASK) expect(prompt).not.toContain(text);
+      expect(prompt).toContain("record the answer as one entry of\n`contracts`");
+      expect(prompt).toContain("## Risks this part's added lines show");
+      expect(contractsSection(prompt)).toBe(contractsSection(off.requests[0].prompt));
+      for (const kept of [
+        "You are reviewing ",
+        "This part holds exactly these files",
+        "Each diff line starts with its line number",
+        "goes in files_reviewed",
+        "files_skipped is only for",
+        "## Risk facts and judgement",
+        "Every finding has a severity",
+        "<diff>",
+      ])
+        expect(prompt).toContain(kept);
+      expect(on.requests[0].outputSchema).toEqual(off.requests[0].outputSchema);
+      expect(on.requests[0].allowedTools).toEqual(off.requests[0].allowedTools);
+      expect(on.requests[0].addDirs).toHaveLength(off.requests[0].addDirs?.length ?? 0);
+    });
+
+    test("a comment finding of the instead call keeps its severity: the comment rule is not in its prompt, so it does not cap", async () => {
+      const comment = () => ({
+        costUsd: 0.2,
+        structuredOutput: out({ files_reviewed: ["src/a.ts"], findings: [finding("Comment (tautology): repeats the code", 1)] }),
+      });
+      const severityOf = async (input: ReviewInput) => {
+        const result = await reviewChange(input, options(), coreDeps(insteadProvider(comment)).deps);
+        return result.findings.map((f) => f.severity);
+      };
+      const off = await severityOf(branchInput({ commentsPointToDocs: true }));
+      const instead = await severityOf(branchInput({ commentsPointToDocs: true, ownPrompt: ownPrompt() }));
+      expect(instead).not.toEqual(off);
+      expect(instead).toEqual(await severityOf(branchInput()));
+    });
+
+    test("the thread-reply section stays in the instead call", async () => {
+      const thread: Thread = { comment_id: 11, path: "src/a.ts", line: 2, finding: "b is wrong", replies: [] };
+      const provider = insteadProvider();
+      await reviewChange(branchInput({ conversation: [thread], ownPrompt: ownPrompt() }), options(), coreDeps(provider).deps);
+      expect(provider.requests[0].prompt).toContain("threads.json");
+      expect(isInstead(provider.requests[0])).toBe(true);
+    });
+
+    test("a batch with no code gets the file's text as its task too", async () => {
+      const provider = insteadProvider(reviewsItsFiles);
+      await reviewChange(inputOf(["docs/guide.md"], { ownPrompt: ownPrompt() }), detective(), coreDeps(provider).deps);
+      expect(provider.requests).toHaveLength(1);
+      expect(isInstead(provider.requests[0])).toBe(true);
+    });
+
+    test("K9 units run as before, with the same prompts (AC9b)", async () => {
+      const dir = (rs: ProviderRequest[]) => rs.filter(isK9).map((r) => r.prompt.replace(/\/\S*wachiman[^\s/]*/g, "<dir>"));
+      const off = insteadProvider();
+      await reviewChange(branchInput(), detective(), coreDeps(off).deps);
+      const on = insteadProvider();
+      await reviewChange(branchInput({ ownPrompt: ownPrompt() }), detective(), coreDeps(on).deps);
+      expect(dir(on.requests)).toHaveLength(3);
+      expect(dir(on.requests)).toEqual(dir(off.requests));
+      expect(on.requests.filter(isK9).some(isInstead)).toBe(false);
+    });
+
+    test("every finding of that call carries the source prompt and none carries patrol (AC9c)", async () => {
+      const provider = insteadProvider();
+      const result = await reviewChange(branchInput({ ownPrompt: ownPrompt() }), options(), coreDeps(provider).deps);
+      const found = result.findings.find((f) => f.title === "review found this");
+      expect(found?.sources).toEqual([{ call: "prompt", provider: "fake", model: result.provider.model }]);
+      expect(result.findings.flatMap((f) => f.sources ?? []).some((s) => s.call === "patrol")).toBe(false);
+    });
+
+    test("a rate-limit retry of the batch is the same call: its findings carry prompt and its prompt holds the file's text (AC9c)", async () => {
+      let n = 0;
+      const provider = insteadProvider(() =>
+        ++n === 1
+          ? { costUsd: 0.05, isError: true, terminalReason: "error", providerError: "rate_limit" as const, errorText: "429" }
+          : reviewAnswer(),
+      );
+      const result = await reviewChange(branchInput({ ownPrompt: ownPrompt() }), options(), coreDeps(provider).deps);
+      expect(provider.requests).toHaveLength(2);
+      expect(provider.requests.every(isInstead)).toBe(true);
+      expect(result.findings.flatMap((f) => f.sources ?? []).map((s) => s.call)).toEqual(["prompt"]);
+    });
+
+    test("the summary says the own prompt ran instead and that Wachiman's own patrol task did not run (AC9d)", async () => {
+      const provider = insteadProvider();
+      const result = await reviewChange(branchInput({ ownPrompt: ownPrompt() }), options(), coreDeps(provider).deps);
+      expect(result.provider.ownPrompt).toEqual({ file: "docs/review-task.md", runs: "instead", from: "commit abcdef1", batches: 1 });
+      expect(providerLine(result)).toContain(
+        "Own prompt: docs/review-task.md (commit abcdef1), ran instead of patrol's task: Wachiman's own patrol task did not run",
+      );
+    });
+
+    test("the result of an instead run still fits the /2 schema", async () => {
+      const result = await reviewChange(branchInput({ ownPrompt: ownPrompt() }), options(), coreDeps(insteadProvider()).deps);
+      expect(validate(resultSchema, result)).toEqual([]);
+    });
+
+    test("no extra call is made: the count equals the off state's (AC9e)", async () => {
+      for (const [mode, expected] of [
+        ["patrol", 1],
+        ["detective", 4],
+      ] as const) {
+        const off = insteadProvider();
+        const offResult = await reviewChange(branchInput(), options({ mode }), coreDeps(off).deps);
+        const on = insteadProvider();
+        const onResult = await reviewChange(branchInput({ ownPrompt: ownPrompt() }), options({ mode }), coreDeps(on).deps);
+        expect(off.requests).toHaveLength(expected);
+        expect(on.requests).toHaveLength(expected);
+        expect(onResult.execution.calls).toBe(offResult.execution.calls);
+      }
+    });
+
+    test("a batch with room for the patrol call alone still runs it as the own prompt, and nothing is counted as skipped", async () => {
+      const provider = insteadProvider(reviewsItsFiles);
+      const { deps, logs } = coreDeps(provider);
+      const result = await reviewChange(
+        inputOf(["src/a.ts", "src/b.ts"], { ownPrompt: ownPrompt() }, 600),
+        options({ mode: "detective", totalBudgetUsd: 1.2, batchBudgetUsd: 0.75, batchLines: 1000 }),
+        deps,
+      );
+      expect(result.batches).toHaveLength(2);
+      expect(provider.requests.filter((r) => !isK9(r)).every(isInstead)).toBe(true);
+      expect(logs.filter((l) => l.includes("room for the review call only"))).toEqual([
+        "batch 2/2: room for the review call only; its K9 units are skipped.",
+      ]);
+      expect(result.provider.ownPrompt).toEqual({ file: "docs/review-task.md", runs: "instead", from: "commit abcdef1", batches: 2 });
+      expect(providerLine(result)).not.toContain("did not run on");
+    });
+
+    test("when it returns no output, the batch fails exactly as a failed patrol call does today (AC14)", async () => {
+      const bad = () => ({ costUsd: 0.05, isError: true, structuredOutput: undefined });
+      const off = insteadProvider(bad);
+      const offResult = await reviewChange(branchInput(), options(), coreDeps(off).deps);
+      const on = insteadProvider(bad);
+      const onResult = await reviewChange(branchInput({ ownPrompt: ownPrompt() }), options(), coreDeps(on).deps);
+      expect(offResult.batches.map((b) => b.status)).not.toEqual(["reviewed"]);
+      expect(onResult.batches.map((b) => b.status)).toEqual(offResult.batches.map((b) => b.status));
+      expect(onResult.findings).toEqual(offResult.findings);
+      expect(onResult.coverage.partial).toBe(offResult.coverage.partial);
+      expect(on.requests).toHaveLength(off.requests.length);
+      expect(onResult.provider.ownPrompt?.unusable).toBeUndefined();
+    });
+
+    test.each([
+      ["an object that is not the findings schema", () => ({ costUsd: 0.05, structuredOutput: {} })],
+      ["lists that are not lists", () => ({ costUsd: 0.05, structuredOutput: { ...out({}), files_skipped: null, findings: "none" } })],
+    ] as const)("an answer with %s ends the batch on the path a patrol call's answer takes today (AC14)", async (_name, bad) => {
+      const failure = async (input: ReviewInput) => {
+        try {
+          await reviewChange(input, options(), coreDeps(insteadProvider(bad)).deps);
+          return "";
+        } catch (error) {
+          return error instanceof Error ? error.message : String(error);
+        }
+      };
+      const offFailure = await failure(branchInput());
+      expect(offFailure).not.toBe("");
+      expect(await failure(branchInput({ ownPrompt: ownPrompt() }))).toBe(offFailure);
+    });
+  });
 });

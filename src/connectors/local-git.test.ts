@@ -987,14 +987,29 @@ describe("the own prompt in buildLocalInput (AC10)", () => {
     commit(dir, { "src/a.ts": "b\n", ...head }, "change");
     return { dir, mergeBase };
   };
-  const build = (dir: string, prompt?: string) => {
-    const built = buildLocalInput({ repoDir: dir, paths: [], log: () => {}, warn: () => {}, ...(prompt ? { prompt } : {}) });
+  const build = (dir: string, prompt?: string, runs: "beside" | "instead" = "beside") => {
+    const built = buildLocalInput({
+      repoDir: dir,
+      paths: [],
+      log: () => {},
+      warn: () => {},
+      ...(prompt ? { prompt: { file: prompt, runs } } : {}),
+    });
     snapshots.push(built.snapshotDir);
     return built.input;
   };
 
   test("off: no setting and no flag leaves the input as it was", () => {
     expect(build(repoWith({}).dir)).not.toHaveProperty("ownPrompt");
+  });
+
+  test("the flag's role reaches the input", () => {
+    const { dir } = repoWith({ "task.md": "A task.\n" });
+    expect(build(dir, "task.md", "instead").ownPrompt).toMatchObject({
+      file: "task.md",
+      runs: "instead",
+      readFrom: { kind: "working-tree" },
+    });
   });
 
   test("the setting is read at the merge base, and the branch's copy of the file is never used", () => {

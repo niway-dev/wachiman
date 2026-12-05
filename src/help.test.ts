@@ -120,7 +120,7 @@ describe("a page per command", () => {
     const local = commandHelp(["local"])!;
     expect(local).toContain("--max-depth <n>");
     expect(local).toMatch(/\n\s+--prompt <file>\s+Run the repository's own review prompt/);
-    expect(local).toMatch(/\n\s+--prompt-runs beside\s+The role of --prompt/);
+    expect(local).toMatch(/\n\s+--prompt-runs beside\|instead\s+The role of --prompt/);
     expect(local).toContain("Default: 250");
     expect(local).toContain("WACHIMAN_HOME");
     expect(local).toContain("ANTHROPIC_API_KEY");

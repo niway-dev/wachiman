@@ -46,11 +46,15 @@ describe("parseRepoSettings", () => {
       expect(parseRepoSettings("prompt:\n")).not.toHaveProperty("prompt");
     });
 
-    test("runs: instead is ignored with a notice that names the allowed value, and the other keys are kept", () => {
-      const settings = parseRepoSettings("effort: high\nprompt:\n  file: a.md\n  runs: instead\n");
+    test("runs: instead is read", () => {
+      expect(parseRepoSettings("prompt:\n  file: a.md\n  runs: instead\n").prompt).toEqual({ file: "a.md", runs: "instead" });
+    });
+
+    test("a role that is neither is ignored with a notice that names both, and the other keys are kept", () => {
+      const settings = parseRepoSettings("effort: high\nprompt:\n  file: a.md\n  runs: before\n");
       expect(settings).not.toHaveProperty("prompt");
       expect(settings.effort).toBe("high");
-      expect(settings.reviewNotices).toEqual(['.wachiman.yml: prompt.runs must be beside, got "instead"; ignored']);
+      expect(settings.reviewNotices).toEqual(['.wachiman.yml: prompt.runs must be beside or instead, got "before"; ignored']);
     });
 
     test.each([

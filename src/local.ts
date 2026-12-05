@@ -124,7 +124,7 @@ export const localUsage = `wachiman local [paths…] [--base <ref> | --from <com
                [--input <file>] [--format terminal|markdown|json] [--output <file>]
                [--profile <name>] [--agent-prompt] [--history] [--verify | --no-verify] [--no-memory]
                [--result-version 1|2] [--working-tree staged|all] [--mode patrol|detective] [--ranker jev|off]
-               [--prompt <file> [--prompt-runs beside]] [--distributed-repo | --no-distributed-repo] [--sibling <dir>]…`;
+               [--prompt <file> [--prompt-runs beside|instead]] [--distributed-repo | --no-distributed-repo] [--sibling <dir>]…`;
 
 /** Every flag `local` takes. `ask` takes the subset it names in `ask-command`. */
 export const LOCAL_FLAGS = [
@@ -609,7 +609,7 @@ export function localScopeInput(p: {
   refs?: LocalRefs;
   /** True for `wachiman ask`: it is not a review, so a missing `.wachiman.yml` gets no notice. */
   quietMissingSettings?: boolean;
-  prompt?: string;
+  prompt?: OwnPromptSetting;
 }): { input: ReviewInput; release: () => void } {
   if (p.workingTree) {
     const built = workingTreeInput({
@@ -763,7 +763,7 @@ export async function runLocal(
         log: io.stderr,
         warn: io.stderr,
         refs: resolved.refs,
-        prompt: args.prompt?.file,
+        prompt: args.prompt,
       });
       input = scope.input;
       release = scope.release;
