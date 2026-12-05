@@ -48,6 +48,10 @@ on:
         description: Token from `claude setup-token` that lets the drafting call run on a Claude subscription
         required: false
 
+concurrency:
+  group: wachiman-memory-seed-${{ github.repository }}
+  cancel-in-progress: false
+
 jobs:
   draft:
     name: Wachiman memory seed (draft)

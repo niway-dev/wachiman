@@ -1090,7 +1090,7 @@ holds `contents: write` and `pull-requests: write`, has no model key and makes n
 
 `--write-remote <file>` takes no other option. It does not trust the file: it rebuilds each draft from its text and
 evidence items, runs the hygiene check again against the memory at the file's base commit, reads each evidence
-claim again, taking the base commit from git and not from the file, since its date bounds the pull requests that count (a file must exist at the base commit; a pull request must be merged before it; a `fixed` item needs a
+claim again, taking the base commit's sha from the file but its date from git, since that date bounds the pull requests that count (a file must exist at the base commit; a pull request must be merged before it; a `fixed` item needs a
 fixed thread in that pull request; an `operator-instruction` needs a comment by the configured operator, or it counts
 as a plain `instruction`), and drops what fails, printing the reason. It writes the rest through the path of
 `memory propose`: one commit per entry on `wachiman/memory` and one draft pull request, whose body says the

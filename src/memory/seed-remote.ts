@@ -137,7 +137,10 @@ export function writeRemote(input: WriteRemoteInput, seams: WriteRemoteSeams, io
       const view = JSON.parse(seams.gh(["pr", "view", String(pr), "--repo", input.repo, "--json", "number,mergedAt"])) as unknown;
       const mergedAt = isRecord(view) && typeof view.mergedAt === "string" ? Date.parse(view.mergedAt) : Number.NaN;
       if (!(mergedAt < before)) continue;
-    } catch {
+    } catch (error) {
+      io.stderr(
+        `memory seed: pull request ${pr} could not be read (${error instanceof Error ? error.message : String(error)}); evidence citing it is dropped.`,
+      );
       continue;
     }
     windowPulls.add(pr);

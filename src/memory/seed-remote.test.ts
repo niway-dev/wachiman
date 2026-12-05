@@ -244,7 +244,7 @@ describe("memory seed --write-remote (AC12)", () => {
     expect(s.err.join("\n")).toContain("Allow GitHub Actions to create and approve pull requests");
   });
 
-  test("makes no model call: the function takes no provider and reads only git and gh", () => {
+  test("calls gh only to read pull requests: the function takes no provider", () => {
     const s = setup();
     s.writeDrafts([
       {
@@ -328,6 +328,21 @@ describe("memory seed --write-remote re-checks the drafts file", () => {
     const text = s.out.join("");
     expect(text).toContain("docs/missing.md does not exist at the base commit");
     expect(text).toContain("pull request 99 is not a merged pull request");
+  });
+
+  test("a pull request gh cannot read is named on stderr, and its evidence is dropped", () => {
+    const s = setup();
+    s.writeDrafts([
+      {
+        rule,
+        evidence: [
+          { kind: "rejected", pr: 77 },
+          { kind: "rejected", pr: 12 },
+        ],
+      },
+    ]);
+    expect(s.run()).toBe(0);
+    expect(s.err.join("\n")).toContain("pull request 77 could not be read (not found)");
   });
 
   test("an operator-instruction claim whose thread the operator did not write counts as a plain instruction, which one pull request cannot carry", () => {
