@@ -66,10 +66,15 @@ const human = (login: string, body = "We keep this out of the handler.") => ({
   body,
 });
 
-function setup(reply: () => Partial<ProviderResult>, files: Record<string, string> = {}, operator = "ana") {
+function setup(
+  reply: () => Partial<ProviderResult>,
+  files: Record<string, string> = {},
+  operator = "ana",
+  origin = "https://github.com/acme/widgets.git",
+) {
   const dir = emptyRepo();
   const sha = commit(dir, { "src/a.ts": "export const a = 1;\n", [ADR]: "# Use named exports\n", ...files }, "seed");
-  git(dir, "remote", "add", "origin", "https://github.com/acme/widgets.git");
+  git(dir, "remote", "add", "origin", origin);
   const home = mkdtempSync(join(tmpdir(), "wachiman-seed-cmd-"));
   temps.push(home);
   const provider = new Fake(reply);
@@ -80,6 +85,7 @@ function setup(reply: () => Partial<ProviderResult>, files: Record<string, strin
   ];
   const gh: GhFn = (args) => {
     ghCalls.push(args);
+    if (args[0] === "repo") return "acme/widgets\n";
     if (args[0] === "pr") return JSON.stringify(prs);
     return threadsReply([{ isResolved: false, isOutdated: true, path: "src/a.ts", line: 1, comments: { nodes: [human("ana")] } }]);
   };
@@ -237,6 +243,47 @@ describe("memory seed with no memory (AC6)", () => {
     expect(r.stderr).toContain("budget");
     expect(readSeedDrafts(s.home, s.key)).toEqual([]);
     expect(existsSync(s.personal)).toBe(false);
+  });
+});
+
+describe("the repository on GitHub", () => {
+  test("an SSH host alias is resolved with gh repo view, and the pull requests are read from that repository", async () => {
+    const s = setup(() => ({ structuredOutput: { drafts: [draftOf(0)] } }), {}, "ana", "git@work-alias:acme/widgets.git");
+    const r = await s.run();
+    expect(r.code).toBe(0);
+    const view = s.ghCalls.find((c) => c[0] === "repo")!;
+    expect(view.slice(0, 3)).toEqual(["repo", "view", "acme/widgets"]);
+    const list = s.ghCalls.find((c) => c[0] === "pr")!;
+    expect(list[list.indexOf("--repo") + 1]).toBe("acme/widgets");
+  });
+
+  test("a literal github.com remote needs no gh repo view", async () => {
+    const s = setup(() => ({ structuredOutput: { drafts: [] } }));
+    await s.run();
+    expect(s.ghCalls.some((c) => c[0] === "repo")).toBe(false);
+  });
+
+  test("a host gh cannot confirm is a usage error that names the host", async () => {
+    const s = setup(() => ({ structuredOutput: { drafts: [] } }), {}, "ana", "git@work-alias:acme/widgets.git");
+    const failing: GhFn = (args) => {
+      if (args[0] === "repo") throw new Error("not found");
+      return "[]";
+    };
+    const code = await runSeedCommand(
+      [],
+      s.dir,
+      { WACHIMAN_HOME: s.home },
+      { stdout: () => {}, stderr: () => {} },
+      {
+        git: spawnGit,
+        gh: failing,
+        operator: () => undefined,
+        session: () => ({ provider: s.provider, config: loadConfig({}, () => {}) }),
+      },
+    ).catch((e: Error) => e);
+    expect(code).toBeInstanceOf(UsageError);
+    expect((code as Error).message).toContain("work-alias");
+    expect(s.provider.requests).toEqual([]);
   });
 });
 

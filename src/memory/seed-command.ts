@@ -71,12 +71,29 @@ interface Io {
   stderr: (line: string) => void;
 }
 
-/** `owner/name` of a github.com origin, or a usage error: the seed reads pull requests from GitHub. */
-function githubSlug(repoDir: string): string {
+/**
+ * `owner/name` of the origin remote. A remote on another host (an SSH alias such as `git@work:acme/widgets.git`)
+ * is confirmed with `gh repo view`, which resolves the default host; a remote it cannot confirm is a usage error.
+ */
+function githubSlug(repoDir: string, gh: GhFn): string {
   const remote = repositoryKey(repoDir).remote;
-  const m = remote ? /^[a-z+]+:\/\/github\.com\/([^/]+)\/([^/]+)$/.exec(remote) : null;
-  if (!m) throw new UsageError("memory seed reads merged pull requests from GitHub, and this repository has no github.com origin remote.");
-  return `${m[1]}/${m[2]}`;
+  const m = remote ? /^[a-z+]+:\/\/([^/:]+)(?::\d+)?\/([^/]+)\/([^/]+)$/.exec(remote) : null;
+  if (!m)
+    throw new UsageError(
+      "memory seed reads merged pull requests from GitHub, and this repository has no origin remote that names an owner and a repository.",
+    );
+  const [, host, owner, name] = m;
+  if (host === "github.com") return `${owner}/${name}`;
+  let answer = "";
+  try {
+    answer = gh(["repo", "view", `${owner}/${name}`, "--json", "nameWithOwner", "--jq", ".nameWithOwner"]).trim();
+  } catch {
+    // The error below names the host.
+  }
+  if (/^[\w.-]+\/[\w.-]+$/.test(answer)) return answer;
+  throw new UsageError(
+    `The origin remote is on "${host}", not github.com, and gh could not confirm ${owner}/${name} as a GitHub repository.`,
+  );
 }
 
 function defaultOperator(gh: GhFn, warn: (line: string) => void): () => string | undefined {
@@ -180,7 +197,7 @@ export async function runSeedCommand(
               deps: deps.local ?? {},
               scope: { inputBase: base.sha },
             });
-          repository = githubSlug(repoDir);
+          repository = githubSlug(repoDir, gh);
           operator = (deps.operator ?? defaultOperator(gh, io.stderr))();
           collected = collectSeed(
             { repoDir, sha: base.sha, commitDate: base.date, repo: repository, limitPrs: args.limitPrs },
