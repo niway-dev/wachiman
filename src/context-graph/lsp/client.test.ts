@@ -157,13 +157,15 @@ describe("the environment of the server", () => {
     expect((await started("go", { GOPATH: gopath, GOMODCACHE: "" })).env.GOMODCACHE).toBe(join(gopath, "pkg", "mod"));
   });
 
-  test("Go gets a private cache, no network, the local toolchain and a read-only module graph", async () => {
+  test("Go gets a private build cache and GOPATH, no network, the local toolchain and a read-only module graph", async () => {
     const { env } = await started("go");
     expect(env.GOTOOLCHAIN).toBe("local");
     expect(env.GOPROXY).toBe("off");
     expect(env.GOFLAGS).toBe("-mod=readonly");
     expect(env.GOWORK).toBe("off");
     for (const key of ["GOPATH", "GOCACHE"]) expect(env[key]!.startsWith(dirname(env.HOME!))).toBe(true);
+    // GOMODCACHE is the exception on purpose: it reuses the job's cache (read offline), so it is not under the scratch directory.
+    expect(env.GOMODCACHE!.startsWith(dirname(env.HOME!))).toBe(false);
   });
 
   test("Go keeps the workspace file of the root when it has one", async () => {
