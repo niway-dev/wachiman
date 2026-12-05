@@ -345,3 +345,36 @@ describe("drafts and acceptance (AC6, decision 5)", () => {
     expect(r.stderr).toContain("No seed drafts");
   });
 });
+
+describe("evidence kinds are checked against the pull request's threads (decision 4)", () => {
+  const facts = (m: Record<number, { fixed: boolean; operator: boolean }>) => new Map(Object.entries(m).map(([k, v]) => [Number(k), v]));
+  const withFacts = (m: Record<number, { fixed: boolean; operator: boolean }>): SeedContext => ({ ...context(), pullFacts: facts(m) });
+  const pr = (kind: string, n: number) => ({ kind, pr: n });
+
+  test("a fixed item needs a fixed kept thread in that pull request", () => {
+    const draft = { ...clean, evidence: [pr("fixed", 12), pr("fixed", 13)] };
+    expect(seedDraftProblems(draft, withFacts({ 12: { fixed: true, operator: false }, 13: { fixed: true, operator: false } }))).toEqual([]);
+    const problems = seedDraftProblems(draft, withFacts({ 12: { fixed: true, operator: false }, 13: { fixed: false, operator: false } }));
+    expect(problems.join(" ")).toContain("pull request 13 has no fixed review thread");
+    expect(seedDraftProblems(draft, withFacts({ 12: { fixed: true, operator: false } })).join(" ")).toContain("pull request 13");
+  });
+
+  test("an operator-instruction without the operator's comment is downgraded to an instruction, then proposability applies", () => {
+    const draft = { ...clean, evidence: [pr("operator-instruction", 12)] };
+    const ok = validateSeedDrafts([draft], withFacts({ 12: { fixed: false, operator: true } }));
+    expect(ok.drafts[0].evidence.map((e) => e.seed)).toEqual(["operator-instruction"]);
+    const down = validateSeedDrafts([draft], withFacts({ 12: { fixed: false, operator: false } }));
+    expect(down.drafts).toEqual([]);
+    expect(down.rejected[0].reasons.join(" ")).toContain("needs evidence from 2 different pull requests");
+    // Two such instructions from two pull requests stand, as instructions.
+    const two = validateSeedDrafts(
+      [{ ...clean, evidence: [pr("operator-instruction", 12), pr("operator-instruction", 13)] }],
+      withFacts({}),
+    );
+    expect(two.drafts[0].evidence.map((e) => e.seed)).toEqual(["instruction", "instruction"]);
+  });
+
+  test("without facts the kinds are taken as given", () => {
+    expect(seedDraftProblems({ ...clean, evidence: [pr("fixed", 12), pr("fixed", 13)] }, context())).toEqual([]);
+  });
+});

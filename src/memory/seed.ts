@@ -33,11 +33,19 @@ export const MAX_SEED_RULE = 240;
 /** Spec decision 8: without `--force`, the seed runs only when fewer than this many entries are loaded. */
 export const SEED_GATE = 5;
 
+/** What a pull request's kept review threads show (spec decision 4): a fixed finding, a comment by the operator. */
+export interface PullFacts {
+  fixed: boolean;
+  operator: boolean;
+}
+
 export interface SeedContext {
   /** The repository paths at the base commit. */
   basePaths: ReadonlySet<string>;
   /** The numbers of the merged pull requests in the window. */
   windowPulls: ReadonlySet<number>;
+  /** Per pull request, from its kept threads. Absent: the evidence kinds are not checked (a caller that read no threads). */
+  pullFacts?: ReadonlyMap<number, PullFacts>;
   /** Every entry already loaded, which a draft must not duplicate. */
   loaded: readonly MemoryEntry[];
   minEvidence: number;
@@ -95,16 +103,23 @@ function evidenceOf(raw: unknown, ctx: SeedContext): { evidence: Evidence[]; pro
       problems.push(`an evidence item is not one of ${SEED_KINDS.join(", ")}`);
       continue;
     }
-    const base = { date: ctx.date, source: "seed" as const, seed: item.kind as SeedKind, agent: false };
+    let kind = item.kind as SeedKind;
+    const base = { date: ctx.date, source: "seed" as const, agent: false };
     if (item.kind === "file") {
       const path = typeof item.path === "string" ? item.path.trim() : "";
       if (path === "" || !ctx.basePaths.has(path)) problems.push(`the evidence file ${path || "(none)"} does not exist at the base commit`);
-      else evidence.push({ ...base, file: path });
+      else evidence.push({ ...base, seed: kind, file: path });
     } else {
       const pr = item.pr;
       if (typeof pr !== "number" || !Number.isSafeInteger(pr) || !ctx.windowPulls.has(pr))
         problems.push(`the evidence pull request ${String(pr)} is not a merged pull request in the window`);
-      else evidence.push({ ...base, pr });
+      else if (kind === "fixed" && ctx.pullFacts && !ctx.pullFacts.get(pr)?.fixed)
+        problems.push(`the evidence pull request ${pr} has no fixed review thread, so it cannot be cited as a fixed finding`);
+      else {
+        // Not the operator's own comment: the item counts as any other instruction (it then needs `min_evidence` pull requests).
+        if (kind === "operator-instruction" && ctx.pullFacts && !ctx.pullFacts.get(pr)?.operator) kind = "instruction";
+        evidence.push({ ...base, seed: kind, pr });
+      }
     }
   }
   return { evidence, problems };
@@ -260,14 +275,15 @@ export function readSeedDrafts(home: string, key: string): Candidate[] {
 export interface SeedInputs {
   basePaths: ReadonlySet<string>;
   windowPulls: ReadonlySet<number>;
+  pullFacts?: ReadonlyMap<number, PullFacts>;
 }
 
 /** What drafting plugs into: both are called only after the gate passes. */
-export interface SeedSeams {
-  /** Reads the files and pull requests of the window (unit 2b). */
-  collect: () => Promise<SeedInputs>;
-  /** One model call; returns its parsed JSON output, which is untrusted (unit 2b). */
-  draft: (inputs: SeedInputs, loaded: readonly MemoryEntry[]) => Promise<unknown>;
+export interface SeedSeams<I extends SeedInputs = SeedInputs> {
+  /** Reads the files and pull requests of the window (`seed-collect.ts`). */
+  collect: () => Promise<I>;
+  /** One model call; returns its parsed JSON output, which is untrusted (`seed-draft.ts`). */
+  draft: (inputs: I, loaded: readonly MemoryEntry[]) => Promise<unknown>;
 }
 
 export interface SeedRunInput {
@@ -285,13 +301,20 @@ export interface SeedRunInput {
 export type SeedRun = ({ gated: true; message: string } | ({ gated: false } & SeedValidation)) & { loaded: number };
 
 /** The seed's pipeline up to the drafts store: gate, collect, one draft call, hygiene, store. Nothing reaches memory until `--accept`. */
-export async function runSeedDrafting(input: SeedRunInput, seams: SeedSeams): Promise<SeedRun> {
+export async function runSeedDrafting<I extends SeedInputs>(input: SeedRunInput, seams: SeedSeams<I>): Promise<SeedRun> {
   const loaded = readSeedEntries(input.repoDir, input.sha, input.home, input.warn);
   const gate = seedGate(loaded, input.force);
   if (gate.stop) return { gated: true, message: gate.message, loaded: loaded.length };
   const inputs = await seams.collect();
   const raw = await seams.draft(inputs, loaded);
-  const result = validateSeedDrafts(raw, { ...inputs, loaded, minEvidence: input.minEvidence, date: input.date });
+  const result = validateSeedDrafts(raw, {
+    basePaths: inputs.basePaths,
+    windowPulls: inputs.windowPulls,
+    pullFacts: inputs.pullFacts,
+    loaded,
+    minEvidence: input.minEvidence,
+    date: input.date,
+  });
   // A run with nothing valid keeps the drafts of the last one.
   if (result.drafts.length > 0) writeSeedDrafts(input.home, input.key, result.drafts, new Date().toISOString());
   return { gated: false, ...result, loaded: loaded.length };
