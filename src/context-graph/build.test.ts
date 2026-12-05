@@ -131,6 +131,25 @@ describe("caps and limits", () => {
   });
 });
 
+describe("a call to a same-named definition", () => {
+  const files = {
+    "srv/db.go": "package srv\n\ntype DB struct{}\n\nfunc (d *DB) Close() error {\n\treturn nil\n}\n",
+    "srv/server.go": "package srv\n\ntype Server struct {\n\tdb *DB\n}\n\nfunc (s *Server) Close() error {\n\treturn s.db.Close()\n}\n",
+  };
+
+  test("a wrapper that delegates to another type's method lists the callee", async () => {
+    const graph = await graphOf(files, "+++ b/srv/server.go\n@@ -8,1 +8,1 @@\n-\treturn nil\n+\treturn s.db.Close()");
+    expect(graph.symbols[0]!.uses.map((u) => [u.name, u.file])).toEqual([["Close", "srv/db.go"]]);
+  });
+
+  test("recursion is still not a use", async () => {
+    const recursive = { "srv/server.go": "package srv\n\nfunc Walk(n int) int {\n\treturn Walk(n - 1)\n}\n" };
+    const graph = await graphOf(recursive, "+++ b/srv/server.go\n@@ -4,1 +4,1 @@\n-\treturn 0\n+\treturn Walk(n - 1)");
+    expect(graph.symbols[0]!.uses).toEqual([]);
+    expect(graph.symbols[0]!.ambiguous).toEqual([]);
+  });
+});
+
 describe("ambiguous names and the resolver", () => {
   const files = {
     "a/one.go": "package a\n\nfunc Shared() int {\n\treturn 1\n}\n",
@@ -159,6 +178,14 @@ describe("ambiguous names and the resolver", () => {
     expect(asked).toEqual([["c/main.go", 4, 8]]);
     expect(main.uses.map((u) => [u.name, u.file, u.provenance])).toEqual([["Shared", "b/two.go", "lsp"]]);
     expect(main.ambiguous).toEqual([]);
+  });
+
+  test("asks about the column of the reference itself, not of the first occurrence of the name on the line", async () => {
+    const lines = { ...files, "c/main.go": "package c\n\nfunc Main() int {\n\treturn Wrap(ReShared) + Shared()\n}\n" };
+    const asked: number[] = [];
+    const resolver: Resolver = { definition: async (_file, _line, col) => (asked.push(col), { file: "b/two.go", line: 3 }) };
+    await graphOf(lines, "+++ b/c/main.go\n@@ -4,1 +4,1 @@\n-\treturn 0\n+\treturn Wrap(ReShared) + Shared()", { resolver });
+    expect(asked).toEqual(["\treturn Wrap(ReShared) + Shared()".lastIndexOf("Shared")]);
   });
 
   test("never asks the resolver about a name the index resolved, and caps the questions", async () => {

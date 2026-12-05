@@ -115,6 +115,28 @@ describe("Go queries", () => {
     expect(selectors.map((s) => s[0])).not.toContain("Lock");
   });
 
+  test("each occurrence carries the column of its own name, in UTF-16 units", async () => {
+    const { occurrences } = await facts("c.go", 'package c\n\nfunc f() {\n\ts := "😀"; g(h(1), g(2)); _ = s\n}\n');
+    const calls = occurrences.filter((o) => o.kind === "call").map((o) => [o.name, o.column]);
+    const text = '\ts := "😀"; g(h(1), g(2)); _ = s';
+    expect(calls).toEqual([
+      ["g", text.indexOf("g(")],
+      ["h", text.indexOf("h(")],
+      ["g", text.lastIndexOf("g(")],
+    ]);
+  });
+
+  test("a major-version suffix or a version dot is not the package name, and an alias always wins", async () => {
+    const src = 'package c\n\nimport (\n\t"example.com/x/foo/v2"\n\t"gopkg.in/yaml.v3"\n\tbar "example.com/x/bar/v3"\n\t"example.com/x/plain"\n)\n';
+    const { imports } = await facts("c.go", src);
+    expect(imports.map((i) => [i.module, i.bindings[0]!.local])).toEqual([
+      ["example.com/x/foo/v2", "foo"],
+      ["gopkg.in/yaml.v3", "yaml"],
+      ["example.com/x/bar/v3", "bar"],
+      ["example.com/x/plain", "plain"],
+    ]);
+  });
+
   test("imports: the path, and the alias or the last path element as the local name", async () => {
     const { imports } = await facts("ks.go", GO);
     expect(imports.map((i) => [i.module, i.bindings[0]!.local])).toEqual([

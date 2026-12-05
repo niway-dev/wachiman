@@ -25,13 +25,13 @@ const filesOfDiff = (diff: string) => {
   return [{ filename: name, patch: hunks.join("") }];
 };
 
-function fakeClient(language: LspLanguage, answer: Awaited<ReturnType<LanguageServerClient["definition"]>> = null) {
+function fakeClient(language: LspLanguage, answer: Awaited<ReturnType<LanguageServerClient["definition"]>> = null, gaveUp = false) {
   const calls: [string, number, number][] = [];
   let shutdowns = 0;
   const client = {
     language,
     command: `/usr/bin/${language === "go" ? "gopls" : "typescript-language-server"}`,
-    stats: { started: true, startMs: 42, requests: 0, timeouts: 0, errors: 0 },
+    stats: { started: true, startMs: 42, requests: 0, timeouts: 0, errors: 0, gaveUp },
     didOpen: () => true,
     definition: async (file: string, line: number, character: number) => {
       calls.push([file, line, character]);
@@ -98,6 +98,22 @@ describe("runContextGraph", () => {
     expect(run.line).toContain("lsp started gopls in 42 ms; started typescript-language-server in 42 ms");
     expect(go.shutdowns()).toBe(1);
     expect(ts.shutdowns()).toBe(1);
+  });
+
+  test("a server that gave up after timeouts is named in the line", async () => {
+    const root = gitRepo(GO_FILES);
+    const go = fakeClient("go", null, true);
+    const run = await runContextGraph({
+      repoDir: root,
+      head: "abc1234",
+      files: filesOfDiff(GO_DIFF),
+      budgetBytes: 24_576,
+      lsp: "auto",
+      startServer: async () => ({ client: go.client }),
+    });
+    if ("skipped" in run) throw new Error(run.skipped);
+    expect(run.line).toContain("lsp gopls gave up after 3 timeouts in a row; started gopls in 42 ms");
+    expect(JSON.parse(run.json).lsp).toContain("gopls gave up");
   });
 
   test("a server that is not found is named in the line, and no server starts for a language the change does not touch", async () => {

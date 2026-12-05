@@ -4,7 +4,7 @@ import { trackedFiles } from "../evidence-search.ts";
 import { buildIndex } from "../syntax/index.ts";
 import { languageFor } from "../syntax/parser.ts";
 import { buildContextGraph, type ContextGraph } from "./build.ts";
-import { startLanguageServer, type LanguageServerClient, type LspLanguage, type StartResult } from "./lsp/client.ts";
+import { MAX_CONSECUTIVE_TIMEOUTS, startLanguageServer, type LanguageServerClient, type LspLanguage, type StartResult } from "./lsp/client.ts";
 import { indexableFiles } from "./indexable.ts";
 import { renderContextGraph } from "./render.ts";
 import type { Loc, Resolver } from "./resolve.ts";
@@ -122,8 +122,6 @@ export async function runContextGraph(input: ContextGraphRunInput): Promise<Cont
         }
       }),
     );
-    const lspText = lspNotes.length > 0 ? lspNotes.sort().join("; ") : "off";
-
     const graphStarted = now();
     const graph = await buildContextGraph({
       index,
@@ -134,6 +132,10 @@ export async function runContextGraph(input: ContextGraphRunInput): Promise<Cont
       ...(input.pr ? { pr: input.pr } : {}),
     });
     const graphMs = now() - graphStarted;
+    for (const client of clients.values()) {
+      if (client.stats.gaveUp) lspNotes.push(`${binaryOf(client)} gave up after ${MAX_CONSECUTIVE_TIMEOUTS} timeouts in a row`);
+    }
+    const lspText = lspNotes.length > 0 ? lspNotes.sort().join("; ") : "off";
 
     const block = graph.symbols.length > 0 ? renderContextGraph(graph, input.budgetBytes) : "";
     const bytes = Buffer.byteLength(block);

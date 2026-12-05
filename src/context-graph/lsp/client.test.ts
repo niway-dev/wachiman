@@ -310,7 +310,21 @@ describe("definition and references", () => {
     expect(await client.definition("main.go", 3, 14)).toBeNull();
     expect(await client.references("main.go", 3, 14)).toBeNull();
     expect(Date.now() - t0).toBeLessThan(2000);
-    expect(client.stats).toMatchObject({ requests: 2, timeouts: 2, errors: 0 });
+    expect(client.stats).toMatchObject({ requests: 2, timeouts: 2, errors: 0, gaveUp: false });
+  });
+
+  test("stops asking after three timeouts in a row, and says so in the stats", async () => {
+    const { result, received } = await start("no-answers", { requestTimeoutMs: 50 });
+    const client = result.client!;
+    for (let i = 0; i < 6; i++) expect(await client.definition("main.go", 3, 14)).toBeNull();
+    expect(received("textDocument/definition")).toHaveLength(3);
+    expect(client.stats).toMatchObject({ requests: 3, timeouts: 3, gaveUp: true });
+  });
+
+  test("an answer between timeouts keeps the server in use", async () => {
+    const { result } = await start("normal", { requestTimeoutMs: 50 });
+    expect(await result.client!.definition("main.go", 3, 14)).toHaveLength(1);
+    expect(result.client!.stats.gaveUp).toBe(false);
   });
 
   test("a file that cannot be read gives null, not a request", async () => {

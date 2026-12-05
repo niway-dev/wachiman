@@ -1,6 +1,6 @@
 /**
  * Step 3 of the context graph (ADR 0074): which definition does a name in a file mean?
- * Order: the same file, then the same Go package (directory) or the TypeScript modules the file imports, then
+ * Order: the same file, then the same or an imported Go package (directory) or the TypeScript modules the file imports, then
  * one unique definition in the whole index. More than one candidate at the deciding level is ambiguous; the
  * caller may ask a language server (`Resolver`) about those, and only those.
  */
@@ -149,6 +149,7 @@ export function resolveName(
   let all = (index.defsByName.get(lookup) ?? []).filter((d) => (qualifier ? true : d.kind !== "method" && d.kind !== "field"));
   if (all.length === 0) return null;
 
+  let typed = false;
   if (qualifier) {
     const typeName =
       (simpleQualifier && opts.types?.[simpleQualifier]) ||
@@ -156,7 +157,10 @@ export function resolveName(
       (simpleQualifier ? fieldTypeName(index, simpleQualifier, fromFile) : null);
     if (typeName) {
       const narrowed = all.filter((d) => d.container === typeName);
-      if (narrowed.length > 0) all = narrowed;
+      if (narrowed.length > 0) {
+        all = narrowed;
+        typed = true;
+      }
     }
   }
 
@@ -165,8 +169,9 @@ export function resolveName(
 
   let scope: (d: Def) => boolean;
   if (isGo) {
-    const pkg = index.packageByFile.get(fromFile) ?? dirname(fromFile);
-    scope = (d) => (index.packageByFile.get(d.file) ?? dirname(d.file)) === pkg;
+    const dirs = new Set([index.packageByFile.get(fromFile) ?? dirname(fromFile)]);
+    if (qualifier) for (const i of imports) for (const dir of goDirsFor(index, i.module)) dirs.add(dir);
+    scope = (d) => dirs.has(index.packageByFile.get(d.file) ?? dirname(d.file));
   } else {
     const files = importedFiles ?? new Set(imports.flatMap((i) => resolveModuleFiles(index, fromFile, i.module)));
     scope = (d) => files.has(d.file);
@@ -174,5 +179,7 @@ export function resolveName(
   const scoped = decide(all.filter(scope));
   if (scoped) return scoped;
 
+  // A member of a receiver whose type is unknown never resolves on the strength of being the only one in the repository.
+  if (qualifier && !typed && all.length === 1) return { ambiguous: all };
   return decide(all) ?? null;
 }

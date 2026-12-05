@@ -32,6 +32,8 @@ export type Occurrence = {
   kind: "call" | "selector";
   /** 1-based. */
   line: number;
+  /** 0-based, in UTF-16 code units: where the name starts on its line. */
+  column: number;
 };
 
 export type ImportBinding = {
@@ -76,7 +78,7 @@ const TS_QUERY = `
 (export_statement source: (string (string_fragment) @module)) @import
 `;
 
-/** The same shapes in the TSX grammar; JavaScript files parse with it, where a class field is `field_definition`. */
+/** The same shapes in the TSX grammar; JavaScript files parse with it. */
 const TSX_QUERY = TS_QUERY;
 
 const GO_QUERY = `
@@ -106,6 +108,7 @@ const MAX_TYPE_CHARS = 200;
 
 const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max)}...` : text);
 const line = (node: Node) => node.startPosition.row + 1;
+const column = (node: Node) => node.startPosition.column;
 const unquote = (text: string) => text.replace(/^["'`]|["'`]$/g, "");
 
 type Group = Record<string, Node[]>;
@@ -200,12 +203,20 @@ function goDef(file: string, kind: string, main: Node, g: Group, out: Def[]): vo
   }
 }
 
+/** The name a Go import path is used under: `foo` for `x/foo/v2`, `yaml` for `gopkg.in/yaml.v3`. */
+function goPackageName(module: string): string {
+  const parts = module.split("/");
+  let last = parts.pop()!;
+  if (/^v\d+$/.test(last) && parts.length > 0) last = parts.pop()!;
+  return last.replace(/\.v\d+$/, "");
+}
+
 function goImport(main: Node, g: Group): Import | null {
   const path = g.path?.[0];
   if (!path) return null;
   const module = unquote(path.text);
   const alias = textOf(g.alias);
-  return { module, bindings: [{ imported: "*", local: alias ?? module.split("/").pop()! }], line: line(main) };
+  return { module, bindings: [{ imported: "*", local: alias ?? goPackageName(module) }], line: line(main) };
 }
 
 // ---------------------------------------------------------------------------------------------------------
@@ -342,11 +353,12 @@ export async function extractFacts(file: string, parsed: Parsed): Promise<FileFa
           qualifier: g.qual ? clip(g.qual[0]!.text, MAX_QUALIFIER_CHARS) : null,
           kind: "call",
           line: line(g.callee![0]!),
+          column: column(g.callee![0]!),
         });
     } else if (mainName === "sel") {
       const name = textOf(g.name);
       if (name && !isCallee(main)) {
-        facts.occurrences.push({ name, qualifier: clip(g.qual![0]!.text, MAX_QUALIFIER_CHARS), kind: "selector", line: line(g.name![0]!) });
+        facts.occurrences.push({ name, qualifier: clip(g.qual![0]!.text, MAX_QUALIFIER_CHARS), kind: "selector", line: line(g.name![0]!), column: column(g.name![0]!) });
       }
     } else {
       const imp = go ? goImport(main, g) : tsImport(main, g);

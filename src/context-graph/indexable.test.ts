@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { indexableFiles } from "./indexable.ts";
 
 describe("indexableFiles", () => {
-  test("drops dependency, build and vendored directories at any depth", () => {
+  test("drops dependency and vendored directories at any depth, and build output at the root", () => {
     const files = [
       "src/a.ts",
       "node_modules/x/index.js",
@@ -10,12 +10,17 @@ describe("indexableFiles", () => {
       "vendor/z/z.go",
       "src/vendor/tree-sitter/t.ts",
       "dist/out.js",
-      "pkg/build/gen.go",
+      "build/out.js",
       "third_party/lib/l.c",
       ".git/hooks/h.js",
       "docs/builder.ts",
     ];
     expect(indexableFiles(files, [])).toEqual(["src/a.ts", "docs/builder.ts"]);
+  });
+
+  test("keeps a source directory called build or dist below the root", () => {
+    const files = ["internal/build/plan.go", "src/dist/pack.ts", "web/build/index.ts", "build/gen.go", "dist/out.js"];
+    expect(indexableFiles(files, [])).toEqual(["internal/build/plan.go", "src/dist/pack.ts", "web/build/index.ts"]);
   });
 
   test("drops generated and minified files, and declaration files, unless the change touches them", () => {

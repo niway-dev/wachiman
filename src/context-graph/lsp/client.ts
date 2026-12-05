@@ -39,6 +39,8 @@ export interface LspStats {
   timeouts: number;
   /** Requests answered with an error, or lost because the server had gone. */
   errors: number;
+  /** The server timed out `MAX_CONSECUTIVE_TIMEOUTS` times in a row (still loading, or stuck) and is no longer asked. */
+  gaveUp: boolean;
 }
 
 export interface LanguageServerClient {
@@ -84,6 +86,8 @@ const LANGUAGE_IDS: Record<string, string> = {
   ".cjs": "javascript",
   ".jsx": "javascriptreact",
 };
+
+export const MAX_CONSECUTIVE_TIMEOUTS = 3;
 
 /** How long a server gets to answer `shutdown`, and then to exit after `exit`, before it is killed. */
 const SHUTDOWN_GRACE_MS = 1000;
@@ -159,13 +163,14 @@ export async function startLanguageServer(opts: StartOptions): Promise<StartResu
     return { client: null, reason };
   }
   server.connection.notify("initialized", {});
-  const stats: LspStats = { started: true, startMs: Date.now() - t0, requests: 0, timeouts: 0, errors: 0 };
+  const stats: LspStats = { started: true, startMs: Date.now() - t0, requests: 0, timeouts: 0, errors: 0, gaveUp: false };
   return { client: new Client(opts.language, found, root, rootUri, requestTimeoutMs, server, stats) };
 }
 
 class Client implements LanguageServerClient {
   private readonly opened = new Set<string>();
   private down = false;
+  private timeoutsInARow = 0;
   private stopping: Promise<void> | undefined;
 
   constructor(
@@ -208,7 +213,7 @@ class Client implements LanguageServerClient {
   }
 
   private async query(method: string, file: string, line: number, character: number, extra: object): Promise<LspLocation[] | null> {
-    if (this.down || !this.didOpen(file)) return null;
+    if (this.down || this.counters.gaveUp || !this.didOpen(file)) return null;
     this.counters.requests++;
     try {
       const result = await this.server.connection.request(
@@ -220,10 +225,16 @@ class Client implements LanguageServerClient {
         },
         this.requestTimeoutMs,
       );
+      this.timeoutsInARow = 0;
       return toLocations(result, this.root);
     } catch (error) {
-      if (error instanceof JsonRpcTimeout) this.counters.timeouts++;
-      else this.counters.errors++;
+      if (error instanceof JsonRpcTimeout) {
+        this.counters.timeouts++;
+        if (++this.timeoutsInARow >= MAX_CONSECUTIVE_TIMEOUTS) this.counters.gaveUp = true;
+      } else {
+        this.timeoutsInARow = 0;
+        this.counters.errors++;
+      }
       return null;
     }
   }

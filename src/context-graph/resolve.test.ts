@@ -46,6 +46,12 @@ describe("resolveName in Go", () => {
     expect(resolveName(index, "Run", "h.b", "p/c.go")).toMatchObject({ def: { container: "B" } });
   });
 
+  test("a method call on a receiver of unknown type is never resolved to the one same-named method of the repository", async () => {
+    const index = await indexOf({ "a/e.go": "package a\n\ntype MyErr struct{}\n\nfunc (m *MyErr) Error() string {\n\treturn \"\"\n}\n", "b/use.go": "package b\n\nfunc Use() {}\n" });
+    expect(resolveName(index, "Error", "err", "b/use.go")).toMatchObject({ ambiguous: [{ container: "MyErr" }] });
+    expect(resolveName(index, "Error", "err", "b/use.go", { types: { err: "MyErr" } })).toMatchObject({ def: { container: "MyErr" } });
+  });
+
   test("falls back to a unique global definition, and reports several as ambiguous", async () => {
     const index = await indexOf({ "a/x.go": "package a\n\nfunc Only() {}\nfunc Twice() {}\n", "b/y.go": "package b\n\nfunc Twice() {}\n", "c/z.go": "package c\n\nfunc Use() {}\n" });
     expect(resolveName(index, "Only", null, "c/z.go")).toMatchObject({ def: { file: "a/x.go" } });

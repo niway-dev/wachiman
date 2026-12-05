@@ -101,7 +101,7 @@ export function parseDiff(diff: DiffInput): FileChange[] {
   return [...into.values()].sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : 0));
 }
 
-const keyOf = (d: Def) => `${d.file}\0${d.kind}\0${d.name}\0${d.startLine}`;
+export const keyOf = (d: Def) => `${d.file}\0${d.kind}\0${d.name}\0${d.startLine}`;
 
 /** The definitions the diff changed, ordered by file then line. */
 export function changedSymbols(index: SyntaxIndex, diff: DiffInput): ChangedSymbol[] {

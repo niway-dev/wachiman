@@ -6,7 +6,7 @@
  */
 import { isTestFile } from "../evidence.ts";
 import type { Def, Ref, SyntaxIndex } from "../syntax/index.ts";
-import { changedSymbols, type ChangedSymbol, type DiffInput } from "./changed.ts";
+import { changedSymbols, keyOf, type ChangedSymbol, type DiffInput } from "./changed.ts";
 import { resolveName, type Resolver } from "./resolve.ts";
 
 export type Provenance = "ast" | "lsp";
@@ -118,7 +118,6 @@ export type ContextGraphInput = {
 const LOCK_TYPES = new Set(["sync.Mutex", "sync.RWMutex", "*sync.Mutex", "*sync.RWMutex", "Mutex", "RWMutex", "*Mutex", "*RWMutex"]);
 const RECEIVER_KINDS = new Set(["class", "struct", "interface", "type"]);
 
-const keyOf = (d: Def) => `${d.file}\0${d.kind}\0${d.name}\0${d.startLine}`;
 const escapeRe = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const byPlace = (a: { file: string; line: number }, b: { file: string; line: number }) =>
   a.file < b.file ? -1 : a.file > b.file ? 1 : a.line - b.line;
@@ -159,10 +158,8 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
   }
 
   let resolverCalls = 0;
-  const askResolver = async (name: string, file: string, line: number): Promise<Def | null> => {
+  const askResolver = async (name: string, file: string, line: number, col: number): Promise<Def | null> => {
     if (!input.resolver || resolverCalls >= caps.resolverCalls) return null;
-    const col = lineText(file, line).indexOf(name);
-    if (col < 0) return null;
     resolverCalls++;
     try {
       const loc = await input.resolver.definition(file, line, col);
@@ -201,7 +198,7 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
     const ambiguous: AmbiguousUse[] = [];
     const seenUse = new Set<string>();
     const seenAmbiguous = new Set<string>();
-    const ownRefs = (refsInFile.get(def.file) ?? []).filter((r) => changedLines.has(r.line) && r.name !== def.name);
+    const ownRefs = (refsInFile.get(def.file) ?? []).filter((r) => changedLines.has(r.line) && !(r.name === def.name && r.qualifier === null));
     ownRefs.sort((a, b) => a.line - b.line);
     for (const ref of ownRefs) {
       const resolved = resolveName(index, ref.name, ref.qualifier, ref.file, { types });
@@ -210,7 +207,7 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
       let provenance: Provenance = "ast";
       if ("def" in resolved) target = resolved.def;
       else {
-        target = await askResolver(ref.name, ref.file, ref.line);
+        target = await askResolver(ref.name, ref.file, ref.line, ref.column);
         if (target) provenance = "lsp";
         else if (!seenAmbiguous.has(ref.name)) {
           seenAmbiguous.add(ref.name);
