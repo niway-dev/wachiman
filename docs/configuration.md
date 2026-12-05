@@ -475,8 +475,10 @@ GitHub-side applies.
   `WACHIMAN_OPERATOR`, `WACHIMAN_MENTION`, `WACHIMAN_TRIGGER` (ignored: the run is a
   person's) and `WACHIMAN_ON_PROVIDER_UNAVAILABLE` (a refused call is the `stop:` line of the
   report and the exit code).
-- **Refused:** `WACHIMAN_PROVIDER` other than `claude-code`, and `ANTHROPIC_API_KEY` set: both
-  exit 2 before any call. `WACHIMAN_DRY_RUN` changes nothing, since nothing is posted anyway;
+- **Refused:** `WACHIMAN_PROVIDER` other than `claude-code` (`codex` is accepted with the
+  experimental `WACHIMAN_EXP_LOCAL_CODEX=1`, see
+  [providers/codex.md](providers/codex.md#in-local-mode-experimental)), and `ANTHROPIC_API_KEY`
+  set on Claude Code: both exit 2 before any call. `WACHIMAN_DRY_RUN` changes nothing, since nothing is posted anyway;
   `WACHIMAN_FULL_REVIEW` without a dry run is still a usage error.
 
 ## Other environment variables
