@@ -63,7 +63,7 @@ describe("FrameParser", () => {
 
 /** A connection whose writes are decoded into messages. */
 function harness() {
-  const written: any[] = [];
+  const written: ReturnType<typeof JSON.parse>[] = [];
   const out = new FrameParser();
   const conn = new JsonRpcConnection((bytes) => written.push(...out.push(bytes)));
   const feed = (message: unknown) => conn.feed(frame(message));
@@ -90,7 +90,7 @@ describe("JsonRpcConnection", () => {
     const { conn, feed } = harness();
     const p = conn.request("a", null, 1000);
     feed({ jsonrpc: "2.0", id: 1, error: { code: -32603, message: "boom" } });
-    const error = await p.catch((e) => e);
+    const error = (await p.catch((e) => e)) as JsonRpcRemoteError;
     expect(error).toBeInstanceOf(JsonRpcRemoteError);
     expect(error.code).toBe(-32603);
     expect(error.message).toContain("boom");
