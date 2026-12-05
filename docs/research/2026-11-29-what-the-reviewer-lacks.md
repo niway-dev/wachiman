@@ -710,7 +710,7 @@ most 15 per rule, and the same per-site call judged it. 33 rules, 350 sites.
 | | Hand rule (step 1) | Model rule (step 2) |
 | --- | --- | --- |
 | Decisive site flagged with the right reason | 11 of 13 | **2 of 13** (122: control bar shown after the take stopped; 27951: parent's archived state not checked) |
-| Decisive site enumerated by some rule | 13 of 13 | 9 of 13 |
+| Decisive site enumerated by some rule | 13 of 13 | 10 of 13 (not 86, ao-8714-C4, 19355) |
 | Other "violated" | 18 on 88 sites | 34 on about 340, plus 2 at decisive sites for the wrong reason (80, 467-E1) |
 | Cost | $1.05 | $5.54 ($1.40 writing rules, $4.14 judging) |
 
