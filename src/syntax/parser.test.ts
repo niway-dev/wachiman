@@ -12,7 +12,7 @@ describe("languageFor", () => {
     expect(languageFor("pkg/main.go")).toBe("go");
   });
 
-  test("returns null for anything else, declaration files and test-looking names included only by extension", () => {
+  test("returns null for other languages, data files and an empty name", () => {
     for (const path of ["a.py", "a.rs", "README.md", "Makefile", "go.mod", "a.ts.map", "a.go.txt", ""])
       expect(languageFor(path)).toBeNull();
   });

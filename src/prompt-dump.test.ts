@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { dumpPrompt, sanitizeLabel } from "./prompt-dump";
@@ -33,7 +33,7 @@ describe("dumpPrompt", () => {
   test("an unwritable directory is reported, not thrown", () => {
     const dir = tmp();
     const blocked = join(dir, "file");
-    Bun.write(blocked, "x");
+    writeFileSync(blocked, "x");
     expect(dumpPrompt(join(blocked, "sub"), "batch", "text")).toMatch(/could not write/);
   });
 });

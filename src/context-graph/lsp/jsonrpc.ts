@@ -10,9 +10,9 @@
 
 const HEADER_END = Buffer.from("\r\n\r\n");
 /** A header block longer than this, with no end in sight, is not a header. */
-const MAX_HEADER_BYTES = 8 * 1024;
+export const MAX_HEADER_BYTES = 8 * 1024;
 /** A body longer than this is not an answer to a definition or references request. */
-const MAX_BODY_BYTES = 64 * 1024 * 1024;
+export const MAX_BODY_BYTES = 64 * 1024 * 1024;
 
 /** The bytes of one message: its header, a blank line, then the JSON body whose length the header gives in bytes. */
 export function encodeMessage(message: unknown): Uint8Array {

@@ -52,12 +52,13 @@ describe("vendored tree-sitter manifest", () => {
   test("the checker catches a changed byte and an unlisted file", () => {
     const dir = mkdtempSync(join(tmpdir(), "wachiman-vendor-"));
     try {
-      for (const name of readdirSync(VENDOR)) if (!name.endsWith(".ts")) cpSync(join(VENDOR, name), join(dir, name));
+      for (const name of readdirSync(VENDOR)) if (name !== "manifest.test.ts") cpSync(join(VENDOR, name), join(dir, name));
       writeFileSync(join(dir, "tree-sitter-go.wasm"), Buffer.concat([readFileSync(join(dir, "tree-sitter-go.wasm")), Buffer.from([0])]));
       writeFileSync(join(dir, "extra.wasm"), "x");
       const found = problems(dir);
       expect(found.some((p) => p.startsWith("tree-sitter-go.wasm: sha256 is"))).toBe(true);
       expect(found).toContain("extra.wasm: not listed in MANIFEST.json");
+      expect(found).toHaveLength(2);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

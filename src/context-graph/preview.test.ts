@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { existsSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { previewContextGraph } from "./preview.ts";
 import { GO_FILES, writeRepo } from "./testing.ts";
@@ -25,14 +25,13 @@ function branchRepo() {
   git("checkout", "-q", "-b", "feature");
   const path = join(repo.root, "pkg/store/store.go");
   const text = readFileSync(path, "utf8").replace("text = capText(text, len(k))", "text = capText(text, len(k)+1)");
-  Bun.write(path, text);
+  writeFileSync(path, text);
   return { root: repo.root, commit: () => (git("add", "-A"), git("commit", "-q", "-m", "change")) };
 }
 
 describe("previewContextGraph", () => {
   test("builds the graph of a local range the way the review reads it, with no provider", async () => {
     const repo = branchRepo();
-    await Bun.sleep(10);
     repo.commit();
     const out = await previewContextGraph({ repoDir: repo.root, base: "main", head: "feature", lsp: "off", budgetBytes: 24_576 });
     expect(out.files).toEqual(["pkg/store/store.go"]);
@@ -45,9 +44,9 @@ describe("previewContextGraph", () => {
   test("the script prints the log line, then the block, and writes the JSON to --out", async () => {
     const repo = branchRepo();
     repo.commit();
-    const out = join(repo.root, "..", `preview-${Date.now()}.json`);
+    const out = join(repo.root, "preview-out.json");
     const run = Bun.spawnSync(
-      ["bun", PREVIEW_SCRIPT, "--repo", repo.root, "--base", "main", "--head", "feature", "--lsp", "off", "--out", out],
+      [process.execPath, PREVIEW_SCRIPT, "--repo", repo.root, "--base", "main", "--head", "feature", "--lsp", "off", "--out", out],
       { env: { ...process.env, WACHIMAN_CONTEXT_GRAPH: "" } },
     );
     expect(run.exitCode).toBe(0);
@@ -56,11 +55,10 @@ describe("previewContextGraph", () => {
     expect(text.indexOf("context graph: ")).toBeLessThan(text.indexOf("<context-graph"));
     expect(existsSync(out)).toBe(true);
     expect(JSON.parse(readFileSync(out, "utf8")).graph.symbols[0].name).toBe("Redact");
-    rmSync(out, { force: true });
   });
 
   test("a usage error exits 2 and names the missing flag", () => {
-    const run = Bun.spawnSync(["bun", PREVIEW_SCRIPT, "--repo", "."]);
+    const run = Bun.spawnSync([process.execPath, PREVIEW_SCRIPT, "--repo", "."]);
     expect(run.exitCode).toBe(2);
     expect(run.stderr.toString()).toContain("--base");
   });

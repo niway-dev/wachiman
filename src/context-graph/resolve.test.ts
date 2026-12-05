@@ -29,9 +29,17 @@ describe("resolveName in Go", () => {
   test("resolves a package-qualified call through the import path and drops the standard library", async () => {
     const index = await indexOf(GO_FILES);
     expect(resolveName(index, "Redact", "ks", "pkg/runner/runner.go")).toMatchObject({ def: { name: "Redact", container: "Store" } });
-    expect(resolveName(index, "Println", "fmt", "pkg/runner/runner.go")).toBeNull();
     const qualified = await indexOf({ ...GO_FILES, "pkg/runner/b.go": 'package runner\n\nimport "example.com/app/pkg/store"\n\nfunc B() { store.Free() }\n', "pkg/store/free.go": "package store\n\nfunc Free() {}\n" });
     expect(resolveName(qualified, "Free", "store", "pkg/runner/b.go")).toMatchObject({ def: { file: "pkg/store/free.go" } });
+  });
+
+  test("a call through an imported standard-library package never resolves to a same-named definition in the repository", async () => {
+    const index = await indexOf({
+      "app/main.go": 'package app\n\nimport "fmt"\n\nfunc Run() {\n\tfmt.Println("x")\n}\n',
+      "log/log.go": "package log\n\nfunc Println(text string) {}\n",
+    });
+    expect(resolveName(index, "Println", null, "app/main.go")).toMatchObject({ def: { file: "log/log.go" } });
+    expect(resolveName(index, "Println", "fmt", "app/main.go")).toBeNull();
   });
 
   test("narrows a method call by the receiver type when it is known", async () => {

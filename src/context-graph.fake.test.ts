@@ -88,7 +88,6 @@ describe("the context graph through the engine, against a fake provider", () => 
   test("on: logs one line, and every batch's prompt starts with the same outline", async () => {
     const { provider, logs } = await run({ WACHIMAN_CONTEXT_GRAPH: "1" });
     const lines = logs.filter((l) => l.startsWith("context graph:"));
-    console.error(lines[0]);
     expect(lines).toHaveLength(1);
     expect(lines[0]).toMatch(/^context graph: \d+ symbol\(s\), index \d+ ms \(\d+ files\), graph \d+ ms, lsp off, \d+ bytes$/);
     expect(provider.requests.length).toBeGreaterThanOrEqual(2);

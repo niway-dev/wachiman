@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { encodeMessage, FrameParser, JsonRpcClosed, JsonRpcConnection, JsonRpcRemoteError, JsonRpcTimeout } from "./jsonrpc";
+import { encodeMessage, FrameParser, MAX_BODY_BYTES, MAX_HEADER_BYTES, JsonRpcClosed, JsonRpcConnection, JsonRpcRemoteError, JsonRpcTimeout } from "./jsonrpc";
 
 const text = (bytes: Uint8Array) => Buffer.from(bytes).toString("utf8");
 const frame = (message: unknown) => encodeMessage(message);
@@ -58,6 +58,20 @@ describe("FrameParser", () => {
     const noLength = Buffer.from("X-Other: 1\r\n\r\n");
     expect(parser.push(Buffer.concat([bad, noLength, frame({ id: 9 })]))).toEqual([{ id: 9 }]);
     expect(parser.malformed).toBe(2);
+  });
+
+  test("a header that never ends is dropped and counted, and the parser stays usable", () => {
+    const parser = new FrameParser();
+    expect(parser.push(Buffer.alloc(MAX_HEADER_BYTES + 1, "a"))).toEqual([]);
+    expect(parser.malformed).toBe(1);
+    expect(parser.push(frame({ id: 1 }))).toEqual([{ id: 1 }]);
+  });
+
+  test("a declared body above the cap is dropped and counted, and the parser stays usable", () => {
+    const parser = new FrameParser();
+    expect(parser.push(Buffer.from(`Content-Length: ${MAX_BODY_BYTES + 1}\r\n\r\n{`))).toEqual([]);
+    expect(parser.malformed).toBe(1);
+    expect(parser.push(frame({ id: 2 }))).toEqual([{ id: 2 }]);
   });
 });
 
