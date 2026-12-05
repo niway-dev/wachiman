@@ -28,6 +28,7 @@
  * The command-line entry point is `src/cli.ts`.
  */
 import { defaultRunner } from "./pr-template/gh";
+import { fileAffinity } from "./context-graph/affinity";
 import { runContextGraph } from "./context-graph/run";
 import { dumpPrompt } from "./prompt-dump";
 import { rankerRunLine } from "./ranker/line";
@@ -825,8 +826,17 @@ const sizeOf = (f: ReviewFile) => f.additions + f.deletions;
  * Modules are taken riskiest first, so if the budget runs out, the dangerous part was read;
  * inside a batch, production code comes before tests and documentation. A file larger than
  * either limit is a batch of its own.
+ *
+ * With `affinity` (the context graph is on), a batch that has room takes first the file most tied to the files it
+ * already holds, then the next file in order as before; the limits are never broken for a tie. Without it, or when no
+ * pair of files is tied, the batches are the ones above.
  */
-export function planBatches(files: ReviewFile[], limits: { maxLines: number; maxChars: number }, rules?: readonly PathRule[]): Batch[] {
+export function planBatches(
+  files: ReviewFile[],
+  limits: { maxLines: number; maxChars: number },
+  rules?: readonly PathRule[],
+  affinity?: (a: string, b: string) => number,
+): Batch[] {
   const previousOf = new Map(files.flatMap((f) => (f.previous_filename ? [[f.filename, f.previous_filename] as const] : [])));
   const score = (path: string) => riskScore(path, rules, previousOf.get(path));
   /** The rule's score for a matched file, 0 for any other. */
@@ -857,7 +867,34 @@ export function planBatches(files: ReviewFile[], limits: { maxLines: number; max
   let current: ReviewFile[] = [];
   let lines = 0;
   let chars = 0;
-  for (const f of ordered) {
+  const lengthOf = (f: ReviewFile) => f.patch?.length ?? 0;
+  if (affinity) {
+    const rest = [...ordered];
+    while (rest.length > 0) {
+      const group = [rest.shift()!];
+      let groupLines = sizeOf(group[0]);
+      let groupChars = lengthOf(group[0]);
+      const fits = (f: ReviewFile) => groupLines + sizeOf(f) <= limits.maxLines && groupChars + lengthOf(f) <= limits.maxChars;
+      for (;;) {
+        let best = -1;
+        let bestWeight = 0;
+        rest.forEach((f, i) => {
+          if (!fits(f)) return;
+          const weight = group.reduce((sum, member) => sum + affinity(member.filename, f.filename), 0);
+          if (weight > bestWeight) [best, bestWeight] = [i, weight];
+        });
+        // Nothing tied fits: the next file in order, as without the graph, or the batch is full.
+        if (best < 0 && rest.length > 0 && fits(rest[0])) best = 0;
+        if (best < 0) break;
+        const [next] = rest.splice(best, 1);
+        group.push(next);
+        groupLines += sizeOf(next);
+        groupChars += lengthOf(next);
+      }
+      batches.push(group);
+    }
+  }
+  for (const f of affinity ? [] : ordered) {
     const size = sizeOf(f);
     const length = f.patch?.length ?? 0;
     if (current.length > 0 && (lines + size > limits.maxLines || chars + length > limits.maxChars)) {
@@ -3826,6 +3863,32 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
   const batchBudget = options.batchBudgetUsd;
   // A batch starts only with room for about one turn of the model; a retry only needs a call's minimum.
   const startFloor = batchStartFloor(options.model, batchBudget, MIN_BATCH_USD);
+  // The context graph of the whole change, built once, and before the batches are planned because their grouping
+  // reads its edges: every batch's prompt starts with the same block. It is a help, never a condition: any failure is
+  // one log line and the review is what it is without the switch.
+  let contextGraph: ReviewContext["contextGraph"];
+  let affinity: ((a: string, b: string) => number) | undefined;
+  if (options.contextGraph) {
+    const built = await runContextGraph({
+      repoDir: input.headDir,
+      head: change.head.sha,
+      ...(change.identifier ? { pr: change.identifier } : {}),
+      files: kept,
+      budgetBytes: options.contextGraph.bytes,
+      lsp: options.contextGraph.lsp,
+      ...(deps.git ? { git: deps.git } : {}),
+    }).catch((error) => ({ skipped: String(error) }));
+    if ("skipped" in built) core.log(`context graph: skipped: ${built.skipped}`);
+    else {
+      core.log(built.line);
+      if (built.block) contextGraph = { block: built.block, json: built.json };
+      // The batches keep the files the graph ties together side by side, when the limits allow.
+      affinity = fileAffinity(
+        built.graph,
+        kept.map((f) => f.filename),
+      );
+    }
+  }
   const batches = planBatches(
     kept,
     {
@@ -3834,6 +3897,7 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
       maxChars: options.batchChars,
     },
     input.pathRules,
+    affinity,
   );
   const launchCallsOf = (id: number) => 1 + k9UnitsForBatch(batches[id].files, k9Units).length;
   // The files this run reviews whole because the previous review did not reach them.
@@ -3853,25 +3917,6 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
     ripgrep: () => deps.ripgrep ?? resolveRipgrep(process.env),
     log: core.log,
   });
-  // The context graph of the whole change, built once: every batch's prompt starts with the same block. It is a
-  // help, never a condition: any failure is one log line and the review is what it is without the switch.
-  let contextGraph: ReviewContext["contextGraph"];
-  if (options.contextGraph) {
-    const built = await runContextGraph({
-      repoDir: input.headDir,
-      head: change.head.sha,
-      ...(change.identifier ? { pr: change.identifier } : {}),
-      files: kept,
-      budgetBytes: options.contextGraph.bytes,
-      lsp: options.contextGraph.lsp,
-      ...(deps.git ? { git: deps.git } : {}),
-    }).catch((error) => ({ skipped: String(error) }));
-    if ("skipped" in built) core.log(`context graph: skipped: ${built.skipped}`);
-    else {
-      core.log(built.line);
-      if (built.block) contextGraph = { block: built.block, json: built.json };
-    }
-  }
   const context: ReviewContext = {
     evidenceRun,
     ...(contextGraph ? { contextGraph } : {}),

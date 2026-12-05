@@ -2,7 +2,7 @@ import { extname } from "node:path";
 import { readHeadLines, spawnGit, type GitRunner } from "../evidence.ts";
 import { trackedFiles } from "../evidence-search.ts";
 import { buildIndex } from "../syntax/index.ts";
-import { buildContextGraph } from "./build.ts";
+import { buildContextGraph, type ContextGraph } from "./build.ts";
 import { startLanguageServer, type LanguageServerClient, type LspLanguage, type StartResult } from "./lsp/client.ts";
 import { indexableFiles } from "./indexable.ts";
 import { renderContextGraph } from "./render.ts";
@@ -29,6 +29,8 @@ export type ContextGraphRun =
       block: string;
       /** What `context-graph.json` holds. */
       json: string;
+      /** The graph itself, for what plans from its edges (the batches). */
+      graph: ContextGraph;
       /** The one log line. */
       line: string;
     }
@@ -133,7 +135,7 @@ export async function runContextGraph(input: ContextGraphRunInput): Promise<Cont
       2,
     );
     const line = `context graph: ${graph.symbols.length} symbol(s), index ${indexMs} ms (${index.parsed} files), graph ${graphMs} ms, lsp ${lspText}, ${bytes} bytes${truncated ? ", truncated" : ""}`;
-    return { block, json, line };
+    return { block, json, line, graph };
   } catch (error) {
     return { skipped: String((error as Error)?.message ?? error) };
   } finally {

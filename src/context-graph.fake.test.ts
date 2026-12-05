@@ -16,6 +16,8 @@ const patchOf = (diff: string) => diff.slice(diff.indexOf("@@"));
 const prFiles = [
   { filename: STORE, additions: 1, deletions: 1, patch: patchOf(GO_DIFF) },
   { filename: RUNNER, additions: 1, deletions: 1, patch: "@@ -5,3 +5,3 @@ func Run\n func Run(ks *store.Store, out string) string {\n-\treturn out\n+\treturn ks.Redact(out)\n }" },
+  // Sits between the two in the module's file order and ties to neither.
+  { filename: "pkg/rzz.go", additions: 1, deletions: 1, patch: "@@ -1,2 +1,2 @@\n package pkg\n-var z = 1\n+var z = 2" },
 ];
 
 class FakeProvider implements ProviderAdapter {
@@ -36,7 +38,7 @@ class FakeProvider implements ProviderAdapter {
     const file = `${request.addDirs![0]}/context-graph.json`;
     this.graphFiles.push(existsSync(file) ? readFileSync(file, "utf8") : null);
     const output: ReviewOutput = {
-      files_reviewed: [STORE, RUNNER],
+      files_reviewed: [STORE, RUNNER, "pkg/rzz.go"],
       files_skipped: [],
       findings: [],
       thread_replies: [],
@@ -73,7 +75,7 @@ async function run(env: Record<string, string>) {
   const deps: Deps = {
     gh: fakeGh(),
     provider,
-    config: loadConfig({ WACHIMAN_VERIFY: "0", WACHIMAN_CONTEXT_LSP: "off", WACHIMAN_BATCH_LINES: "3", ...env }),
+    config: loadConfig({ WACHIMAN_VERIFY: "0", WACHIMAN_CONTEXT_LSP: "off", WACHIMAN_BATCH_LINES: "3", WACHIMAN_BUDGET_USD: "50", ...env }),
     log: (line) => logs.push(line),
     warn: (line) => logs.push(`warn: ${line}`),
     repoDir: headRepo(),
@@ -114,6 +116,14 @@ describe("the context graph through the engine, against a fake provider", () => 
     const k9Off = off.provider.requests.filter((r) => r.prompt.includes("## Your only task"));
     expect(k9Off.length).toBeGreaterThanOrEqual(2);
     for (const r of k9Off) expect(r.prompt).not.toContain("<context-graph");
+  });
+
+  test("batching: the graph keeps a changed method with its caller, the switch off keeps the old grouping", async () => {
+    const filesOf = (r: ProviderRequest) => [STORE, RUNNER, "pkg/rzz.go"].filter((f) => r.prompt.slice(r.prompt.indexOf("<diff>")).includes(f));
+    const off = await run({ WACHIMAN_BATCH_LINES: "4" });
+    expect(off.provider.requests.map(filesOf).sort()).toEqual([[RUNNER, "pkg/rzz.go"], [STORE]].sort());
+    const on = await run({ WACHIMAN_BATCH_LINES: "4", WACHIMAN_CONTEXT_GRAPH: "1" });
+    expect(on.provider.requests.map(filesOf).sort()).toEqual([[STORE, RUNNER], ["pkg/rzz.go"]].sort());
   });
 
   test("off: no graph line and no block, whatever else is set", async () => {

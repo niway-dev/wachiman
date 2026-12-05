@@ -58,9 +58,15 @@ See the unit 3 progress above.
 - Step 1 done: `scripts/context-graph-preview.ts` (flags `--repo --base --head --lsp --bytes --out`) over
   `src/context-graph/preview.ts` (`previewContextGraph`: `localFiles` between the merge-base and the head, the review's
   `DEFAULT_EXCLUDE` and `splitUnreviewable`, a head snapshot, then `runContextGraph`). Tested on a git fixture.
-- Next: step 2 (index file filter), step 3 (K9 prefix), step 4 (graph-aware batching).
 - Step 2 done: `src/context-graph/indexable.ts` (`indexableFiles`) keeps dependency, build, vendored and generated
   files and `*.d.ts` out of the index, except files the change touches; `runContextGraph` applies it.
 - Step 3 done: `buildK9Prompt` takes `graph` (paragraph and block, joined). With it the framing, every-file list, rules,
   paragraph and block come first, so every K9 call of the change shares one prefix (across units and batches); without
   it the prompt is byte for byte the old one (`test/fixtures/k9-prompt-graph-off.txt`).
+- Step 4 done: `src/context-graph/affinity.ts` (`fileAffinity`: changed symbol's file to the files it uses, its receiver's
+  file and its shown callers, files of the change only) and a fourth `planBatches` parameter. With it a batch takes the
+  most tied file that fits, then the next in order; limits are never broken; no edge or no parameter is the old loop.
+  `reviewChange` builds the graph before `planBatches` when the switch is on (graph off: the order is unchanged).
+- Left: the estimate (`estimateReview`) still plans without the graph, so its batch count can differ by a file or two;
+  measurement in the spec's Gate; the `ask` paths do not dump prompts.
+- Next step: the Gate measurement with `scripts/context-graph-preview.ts` and a provider run.
