@@ -82,6 +82,35 @@ update its state when it merges or closes. Effect is what was measured, not what
 detective), `exp/priority-order` (priority order inside patrol, being measured),
 `exp/lens-combo`, `exp/lens-cheap`, `exp/lens-hunters-v2` (rejected variants).
 
+## Ideas: tried, rejected, and still to test
+
+One row per idea, whatever its source (our misses, other reviewers, papers). Status is one of
+**works**, **no gain**, **running**, **to test**, **blocked**. Move a row when its status changes;
+the measurement behind a "no gain" lives in "Settled, do not rerun". "Other reviewers" means
+behaviour described in their public code or documentation.
+
+| Idea | Source | Status | What we know | Gap or class it targets |
+| --- | --- | --- | --- | --- |
+| Three hunts per bug shape (lens v1, now detective mode) | Our misses | **works** | agent-orchestrator: 5 of 8 important against 2; t3code escaped bugs: 2 of 6 against 0 | Gaps 1 and 2 |
+| Detective on Opus 5.5 instead of Sonnet | Owner | **running** | kaipu-record PRs 463, 465, 466, 467, one run per PR (2026-12-04): 7 of 13 Medium+ misses, about $2.70 per PR at API prices. Mixes two levers; the Sonnet arm on the same PRs is the control | Gaps 1 and 2 |
+| Detective on GPT Sol | Owner | **blocked** | `wachiman local` accepts only Claude Code; local Codex support is being built | Model power |
+| Larger evidence caps (more of what is truncated) | Our logs | **to test, low priority** | The cut part held the decisive site in 1 of 21 catalogue cases; 11 were inside the diff and 9 were never searched | Gap 1 |
+| Users of changed or removed names, as optional context (another reviewer greps identifiers from added and removed lines) | Other reviewers | **no gain** | 0 of 21 decisive sites named offline; paid A/B 5 of 26 against 7 of 26 | Gap 1 |
+| The other direction: the definition and body of what the changed code uses | Catalogue check | **to test** | 6 of the 9 never-searched cases were an unchanged function, store or service the change uses | Gap 1 |
+| One model call per enumerated site, with a rule to check at that site | Papers, a static-analysis vendor | **to test** | Vendor figure on security bugs: recall 12.6% to 43.5% when deterministic enumeration feeds one call per site. Differs from the rejected lookups: the site is the unit of work and a verdict is required | Gap 1: sibling path (14), other reader (13), other writer (7) |
+| Reference map with enforced opening (vendored tree-sitter) | This note, proposal 1 | **blocked** | Text search found 0 of 2 consumers behind an alias; needs the owner's yes by name (zero-dependencies ADR) | Gap 1 |
+| Mandatory caller lookup before judging a changed function | Other reviewers | **to test, low priority** | Callers are 5 of 108 misses | Gap 1: caller |
+| The repository's own linters, hits passed as leads | Other reviewers; local-checks ADR (proposed) | **running** | First offline check on the kaipu-record misses in progress; a deterministic rule exists for about 3 of 9 missed bug shapes (dropped promise, missing navigation guard, stale effect dependencies) | Outside rule (11), some contracts |
+| Structural rules (ast-grep) for a defect shape, mined from the repository's past fixes | Papers on rules from patches; proposal 3 | **to test** | Rule generation works only with a check: the rule must flag the pre-fix tree and stay quiet on the fixed one. No study on application bugs | Sibling path, contracts |
+| Union of several runs with the file order shuffled | Other reviewers | **to test** | Union of plain repeats already raises 40.5% to 53.6% to 61.2%; shuffling is untested. Take the union, not a vote | Gap 2, part of gap 1 |
+| An instruction to keep opening code before concluding | Review benchmark paper | **to test** | Up to +5.8% recall at about +10% cost on that benchmark. Not the same lever as reasoning effort | Gap 1 |
+| Patrol split into two calls | Owner | **to test** | Proposed 2026-12-02, not run | Gap 2 |
+| Fourth K9 unit (`exp/lens-settle`) | Our misses | **to test** | Local branch | Gap 2 |
+| Execution: the model writes and runs a test to prove a suspicion | This note, proposal 2; industry reports | **to test** | Local mode only; one industry report claims a 60% true-positive rate | Needs execution (11) |
+| A verifier call per finding, or a confidence floor | Other reviewers | **not a recall lever** | Raises precision only; worth it only if detective's noise becomes a problem | Precision |
+| Codebase graph or embeddings | Other reviewers | **no gain, by mechanism** | Same "more repository text by name" mechanism as the rejected lookups | Gap 1 |
+| Smaller batches, Opus patrol, effort xhigh, state pass, lens v2, lens combo, cheap lenses, priority order | Our experiments | **no gain** | See "Settled, do not rerun" | — |
+
 ## The gaps
 
 Source: the [miss catalogue](https://github.com/niway-dev/wachiman-benchmarks/pull/55) (108 rows,
@@ -917,3 +946,4 @@ four diff-shape questions. Against this diagnosis:
 - 2026-11-30: independent second review (GPT-6.1 Sol, high effort): v1's credit for ao-9086-C4 was wrong (different transition), so v1 on the target set is 11/21; ao-9086-C4 was caught once by a 150-line-batch run. The lens lift tracks the rise in finding count (31 against 19 per run on the held-out set), so catches per finding barely improve and cost per catch roughly doubles. On 9076-r3 the main call cited the decisive lines and still closed the case: a reasoning failure, not missing context. Proposed next: an engine pre-pass that inventories shared state (readers, writers, deleters, locks, awaits, defers) and assigns one investigation per connected state, checked first on 9076-r3-i02 and ao-9055-C4.
 - 2026-11-30: fixer-view audit of 280 findings and the state-pass kill test, both by GPT-6.1 Sol: lens calls add no merge-blocking finding on unseen changes; the state pass missed both defects it was built for. Both added to "Settled, do not rerun".
 - 2026-11-30: paid A/B of consumer evidence (consumers of changed names scoped by imports, plus sibling places; local branch, never published) on nine events, two runs per arm, blind judges: targets 5/26 against 7/26 at 0.93 times the cost; the block held the decisive fact in 0 of 4 checked cases. Same verdict as the impact lookups, now with paid runs ([data](https://github.com/niway-dev/wachiman-benchmarks/pull/58)). Section "Mistakes already made" added.
+- 2026-12-04: added "Ideas: tried, rejected, and still to test", one row per idea from our misses, other reviewers and papers. Detective on Opus 5.5 on four kaipu-record PRs found 7 of 13 Medium+ misses in one run; the Sonnet control and a GPT Sol arm are next. First offline check of repository linters as leads started.
