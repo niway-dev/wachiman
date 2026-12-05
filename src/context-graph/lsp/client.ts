@@ -133,7 +133,8 @@ function goBinDir(parent: NodeJS.ProcessEnv): string | undefined {
 /**
  * The environment of a server: the reviewed checkout is the pull request's own content, and the server may run
  * code from it, so nothing of the job's environment reaches it except `PATH` and `LANG`. `HOME`, `TMPDIR` and,
- * for Go, the caches live in `scratch`, a fresh directory. Go gets no network and only the installed toolchain.
+ * for Go, `GOPATH` and the build cache live in `scratch`, a fresh directory; the existing module cache is read
+ * as it is. Go gets no network and only the installed toolchain.
  */
 export function languageServerEnv(
   language: LspLanguage,

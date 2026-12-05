@@ -94,8 +94,8 @@ describe("runContextGraph", () => {
     });
     if ("skipped" in run) throw new Error(run.skipped);
     expect(started.sort()).toEqual(["go", "typescript"]);
-    // Format: "resolved <answered with one location> of <asked> ambiguous name(s)"; the counting itself is covered under resolverOf.
-    expect(run.line).toContain("lsp started gopls in 42 ms, resolved 0 of 0 ambiguous name(s); started typescript-language-server in 42 ms, resolved 0 of 0 ambiguous name(s)");
+    // Format: "answered <n> of <asked> ambiguous name(s) with one location"; the counting itself is covered under resolverOf.
+    expect(run.line).toContain("lsp started gopls in 42 ms, answered 0 of 0 ambiguous name(s) with one location; started typescript-language-server in 42 ms, answered 0 of 0 ambiguous name(s) with one location");
     expect(go.shutdowns()).toBe(1);
     expect(ts.shutdowns()).toBe(1);
   });
@@ -112,7 +112,7 @@ describe("runContextGraph", () => {
       startServer: async () => ({ client: go.client }),
     });
     if ("skipped" in run) throw new Error(run.skipped);
-    expect(run.line).toContain("lsp started gopls in 42 ms, resolved 0 of 0 ambiguous name(s), gave up after 3 timeouts");
+    expect(run.line).toContain("lsp started gopls in 42 ms, answered 0 of 0 ambiguous name(s) with one location, gave up after 3 timeouts");
     expect(JSON.parse(run.json).lsp).toContain("gave up after 3 timeouts");
   });
 

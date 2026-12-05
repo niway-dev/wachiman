@@ -58,9 +58,8 @@ const familyOf = (file: string): "go" | "typescript" | null => {
 const languageOfFile = (file: string): LspLanguage | undefined => LANGUAGE_OF[extname(file).toLowerCase()];
 
 /**
- * The language servers see a line as 1-based and a column as a 0-based UTF-16 code unit. The graph builder
- * finds a column with `String.prototype.indexOf` on the line it read, and a JavaScript string index counts
- * UTF-16 code units, so the column goes through unchanged; no tree-sitter byte offset is involved.
+ * The language servers see a line as 1-based and a column as a 0-based UTF-16 code unit. The index records each
+ * reference's column in UTF-16 code units, so the column goes through unchanged.
  */
 export function resolverOf(clients: Map<LspLanguage, LanguageServerClient>, tally?: Map<LspLanguage, { asked: number; resolved: number }>): Resolver {
   return {
@@ -135,7 +134,7 @@ export async function runContextGraph(input: ContextGraphRunInput): Promise<Cont
     const graphMs = now() - graphStarted;
     for (const [language, client] of clients) {
       const counts = tally.get(language)!;
-      let note = `started ${binaryOf(client)} in ${client.stats.startMs} ms, resolved ${counts.resolved} of ${counts.asked} ambiguous name(s)`;
+      let note = `started ${binaryOf(client)} in ${client.stats.startMs} ms, answered ${counts.resolved} of ${counts.asked} ambiguous name(s) with one location`;
       if (client.stats.gaveUp) note += `, gave up after ${MAX_CONSECUTIVE_TIMEOUTS} timeouts`;
       lspNotes.push(note);
     }
