@@ -1,6 +1,6 @@
 # ADR 0071: An optional ranker orders Consider findings and collapses the likely minor ones
 
-- **Status:** proposed 2026-12-04. Not implemented. Design: [Jev finding ranker](../specs/2026-12-04-jev-finding-ranker-design.md).
+- **Status:** accepted 2026-12-04 by the owner. Implemented by the ranker layers stacked on this design; not on `main` until they merge. Design: [Jev finding ranker](../specs/2026-12-04-jev-finding-ranker-design.md).
   Tracker: [NIW2-951](https://linear.app/niway/issue/NIW2-951). Applies
   [ADR 0064](0064-new-review-behavior-is-opt-in-per-repository-and-off-by-default.md) (opt-in, off by
   default; local reviews ignore the file, a named exception in ADR 0072) and [ADR 0049](0049-model-and-effort-in-wachiman-yml-read-from-the-base-commit.md) (read at

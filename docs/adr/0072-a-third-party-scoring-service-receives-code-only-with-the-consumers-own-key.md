@@ -1,6 +1,6 @@
 # ADR 0072: A third-party scoring service receives code only with the consumer's own key
 
-- **Status:** proposed 2026-12-04. Not implemented. Design: [Jev finding ranker](../specs/2026-12-04-jev-finding-ranker-design.md).
+- **Status:** accepted 2026-12-04 by the owner, including sending excerpts of this repository's own reviews to TypeSafe. Implemented by the ranker layers stacked on this design; not on `main` until they merge. Design: [Jev finding ranker](../specs/2026-12-04-jev-finding-ranker-design.md).
   Tracker: [NIW2-951](https://linear.app/niway/issue/NIW2-951). Applies
   [ADR 0064](0064-new-review-behavior-is-opt-in-per-repository-and-off-by-default.md) and
   [ADR 0049](0049-model-and-effort-in-wachiman-yml-read-from-the-base-commit.md), with two named
