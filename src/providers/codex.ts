@@ -17,7 +17,7 @@
  */
 import { spawnSync } from "node:child_process";
 import { spawnCapture } from "./spawn";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { TokenUsage } from "../cost";
@@ -201,9 +201,10 @@ export const LOCAL_CONFIG = [
 
 /** Copies the sign-in into a call's fresh Codex home and returns what was lent (ADR 0073 decision 2). */
 export function lendSignIn(fromHome: string, toHome: string): string {
-  const source = join(fromHome, SIGN_IN_FILE);
-  copyFileSync(source, join(toHome, SIGN_IN_FILE));
-  return readFileSync(source, "utf8");
+  // One read, written as is: what is lent is exactly what the call gets.
+  const lent = readFileSync(join(fromHome, SIGN_IN_FILE), "utf8");
+  writeFileSync(join(toHome, SIGN_IN_FILE), lent, { mode: 0o600 });
+  return lent;
 }
 
 /**
