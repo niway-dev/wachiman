@@ -8,8 +8,8 @@
  */
 import type { Confidence } from "../engine";
 
-// See docs/specs/2026-12-04-jev-finding-ranker-design.md, AC16
-export const MINOR_THRESHOLD = 5;
+// See docs/specs/2026-12-04-jev-finding-ranker-design.md, AC16; report: docs/research/2026-12-04-jev-ranker-agreement.md
+export const MINOR_THRESHOLD = 5.1;
 
 export const RULE_NAME = "r2" as const;
 export type RuleVariant = "r1" | "r2";
