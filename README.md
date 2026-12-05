@@ -89,8 +89,8 @@ change ([docs/cli.md](docs/cli.md#ask)).
 **See what local runs cost.** `wachiman status` shows the cost of the runs kept on this laptop
 ([docs/cli.md](docs/cli.md#status)); workflow runs are not in it. `wachiman dashboard` writes one
 offline HTML page (or JSON) with the spend per day and repository, the findings by severity and
-verdict and the loop rounds ([docs/local-dashboard.md](docs/local-dashboard.md)). Every `local`, `loop` and
-`ask` run also writes its cost and size, never code or finding text, to a usage log on this machine; nothing is
+verdict and the loop rounds ([docs/local-dashboard.md](docs/local-dashboard.md)). Every `local`, `loop`,
+`ask` and `memory seed` drafting run also writes its cost and size, never code or finding text, to a usage log on this machine; nothing is
 sent ([docs/usage-log.md](docs/usage-log.md)).
 
 **Let your coding agent run it.** `wachiman skills install` copies the `wachiman-review` agent

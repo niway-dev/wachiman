@@ -10,7 +10,9 @@
   to the operator, is the approval of each entry's exact text, and dispatching the workflow is the
   request to write a memory branch), and [ADR 0057](0057-a-memory-exception-is-applied-after-discovery-and-every-muted-finding-is-shown.md)
   decision 1 ("conventions are part of the review prompt" becomes "conventions in scope are"). It
-  supersedes neither: memory's location, base-commit reads, budgets, the single write path, and the
+  supersedes neither. It also amends
+  [ADR 0066](0066-the-usage-log-is-always-on-and-stays-on-the-machine.md) decision 2: the local seed's
+  drafting call joins the laptop entry points the usage log records. It supersedes none of them: memory's location, base-commit reads, budgets, the single write path, and the
   muting rules stay as those ADRs decide.
 - **Relates to:** [ADR 0064](0064-new-review-behavior-is-opt-in-per-repository-and-off-by-default.md)
   (decision 2 below classifies the scope filter as a bug fix under it); ADR 0074, the context graph,
@@ -87,8 +89,8 @@ approved 10 of 16. It showed three gaps:
 - An out-of-scope personal entry still uses load budget: the budget counts loaded lines.
 - `memory add` gains `--source seed`; evidence lines name files or pull requests.
 - The local seed's drafting call is a laptop entry point that calls the model, so it is recorded in
-  the usage log like `local`, `loop` and `ask`
-  ([ADR 0066](0066-the-usage-log-is-always-on-and-stays-on-the-machine.md)); that ADR is not changed.
+  the usage log like `local`, `loop` and `ask`. This amends decision 2 of
+  [ADR 0066](0066-the-usage-log-is-always-on-and-stays-on-the-machine.md), which lists those three.
 - The remote seed needs `contents: write` and `pull-requests: write` in its writing job, as
   `remember` does.
 

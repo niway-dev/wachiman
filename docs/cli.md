@@ -1049,8 +1049,8 @@ supports only a convention.
 valid draft and the gate), 1 when the call failed or its output was not a list of drafts (nothing is
 stored, and an earlier set of drafts stays), 2 on a usage error (including a drafts file that cannot be read: the run stops before any model call and leaves it as it is). If `--output` cannot be written, the result is printed instead and the exit is 1. The drafts are kept in
 `~/.wachiman/memory-seed/<repository key>.json`. A run with valid drafts replaces the earlier
-unaccepted ones and says so; a run with none keeps them and says when they were made. Options take
-`--name value` or `--name=value`. The drafting call is recorded in the [usage log](usage-log.md) as a `seed`
+unaccepted ones and says so; a run with none keeps them and says when they were made. The drafting options take
+`--name value` or `--name=value`; `--accept` takes its ids as separate arguments. The drafting call is recorded in the [usage log](usage-log.md) as a `seed`
 run; Ctrl-C stops it, removes its temporary copies, stores nothing and exits 130.
 
 **Measuring what memory does (layer 7).** `memory report` prints what the local history says,
