@@ -1,0 +1,350 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { type LanguageServerClient, startLanguageServer } from "./client";
+
+const FIXTURE = join(import.meta.dir, "fake-language-server.fixture.ts");
+const cleanup: string[] = [];
+const clients: LanguageServerClient[] = [];
+
+afterEach(async () => {
+  for (const client of clients.splice(0)) await client.shutdown();
+  for (const dir of cleanup.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+
+function tempDir(): string {
+  const dir = mkdtempSync(join(tmpdir(), "wachiman-lsp-"));
+  cleanup.push(dir);
+  return dir;
+}
+
+/** A PATH directory with executables that run the fake server, named like the real ones. */
+function fakeBin(names: string[]): string {
+  const bin = tempDir();
+  for (const name of names) {
+    const path = join(bin, name);
+    writeFileSync(path, `#!/bin/sh\nexec "${process.execPath}" "${FIXTURE}" "$@"\n`);
+    chmodSync(path, 0o755);
+  }
+  return bin;
+}
+
+function setup(mode = "normal", names = ["gopls"]) {
+  const bin = fakeBin(names);
+  const root = tempDir();
+  mkdirSync(join(root, "pkg"));
+  writeFileSync(join(root, "main.go"), 'package main\n\nfunc main() { Greet("é€😀") }\n');
+  writeFileSync(join(root, "web.tsx"), "export const x = 1;\n");
+  const logFile = join(tempDir(), "server.log");
+  const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, FAKE_LSP_MODE: mode, FAKE_LSP_LOG: logFile };
+  const log = () =>
+    readFileSync(logFile, "utf8")
+      .split("\n")
+      .filter(Boolean)
+      .map((line) => JSON.parse(line));
+  const received = (method: string) => log().filter((e) => e.received?.method === method).map((e) => e.received);
+  return { bin, root, env, log, received };
+}
+
+async function start(mode = "normal", opts: Partial<Parameters<typeof startLanguageServer>[0]> = {}) {
+  const s = setup(mode);
+  const result = await startLanguageServer({ language: "go", root: s.root, env: s.env, ...opts });
+  if (result.client) clients.push(result.client);
+  return { ...s, result };
+}
+
+const alive = (pid: number) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
+type Wire = ReturnType<typeof JSON.parse>;
+const serverPid = (log: () => Wire[]) => log().find((e) => e.started)?.started.pid as number;
+
+describe("startLanguageServer: finding the binary", () => {
+  test("returns null and a reason, without throwing, when the binary is not on the PATH", async () => {
+    const empty = tempDir();
+    for (const language of ["go", "typescript"] as const) {
+      const result = await startLanguageServer({ language, root: tempDir(), env: { PATH: empty } });
+      expect(result.client).toBeNull();
+      expect(result.reason).toContain(language === "go" ? "gopls" : "typescript-language-server");
+      expect(result.reason).toContain("not found on PATH");
+    }
+  });
+
+  test("starts gopls with no arguments and typescript-language-server with --stdio", async () => {
+    const go = setup("normal", ["gopls"]);
+    const a = await startLanguageServer({ language: "go", root: go.root, env: go.env });
+    if (a.client) clients.push(a.client);
+    expect(go.log()[0].started.args).toEqual([]);
+
+    const ts = setup("normal", ["typescript-language-server"]);
+    const b = await startLanguageServer({ language: "typescript", root: ts.root, env: ts.env });
+    if (b.client) clients.push(b.client);
+    expect(ts.log()[0].started.args).toEqual(["--stdio"]);
+  });
+
+  test("a PATH with only the other language's server does not start it", async () => {
+    const s = setup("normal", ["typescript-language-server"]);
+    const result = await startLanguageServer({ language: "go", root: s.root, env: s.env });
+    expect(result.client).toBeNull();
+  });
+});
+
+describe("startLanguageServer: the handshake", () => {
+  test("sends initialize with the root, the workspace folder and the minimal capabilities, then initialized", async () => {
+    const { result, received, root, log } = await start();
+    expect(result.reason).toBeUndefined();
+    const [init] = received("initialize");
+    const rootUri = `file://${root}`;
+    expect(init.params.rootUri).toBe(rootUri);
+    expect(init.params.workspaceFolders).toEqual([{ uri: rootUri, name: root.split("/").at(-1) }]);
+    expect(init.params.processId).toBe(process.pid);
+    const textDocument = init.params.capabilities.textDocument;
+    expect(Object.keys(textDocument).sort()).toEqual(["definition", "references", "synchronization"]);
+    // Order on the wire: initialize, then initialized.
+    await Bun.sleep(100);
+    const methods = log().flatMap((e) => (e.received ? [e.received.method] : []));
+    expect(methods).toEqual(["initialize", "initialized"]);
+  });
+
+  test("records that it started, how long it took, and no requests yet", async () => {
+    const { result } = await start();
+    expect(result.client!.stats).toMatchObject({ started: true, requests: 0, timeouts: 0, errors: 0 });
+    expect(result.client!.stats.startMs).toBeGreaterThanOrEqual(0);
+  });
+
+  test("a server that never answers initialize is killed and reported after the start budget", async () => {
+    const s = setup("no-initialize");
+    const t0 = Date.now();
+    const result = await startLanguageServer({ language: "go", root: s.root, env: s.env, startTimeoutMs: 300 });
+    expect(Date.now() - t0).toBeLessThan(3000);
+    expect(result.client).toBeNull();
+    expect(result.reason).toMatch(/start|initialize/i);
+    const pid = serverPid(s.log);
+    await Bun.sleep(100);
+    expect(alive(pid)).toBe(false);
+  });
+
+  test("a server that exits at once is reported without waiting for the start budget", async () => {
+    const s = setup("crash");
+    const t0 = Date.now();
+    const result = await startLanguageServer({ language: "go", root: s.root, env: s.env, startTimeoutMs: 5000 });
+    expect(Date.now() - t0).toBeLessThan(2500);
+    expect(result.client).toBeNull();
+    expect(result.reason).toBeTruthy();
+  });
+});
+
+describe("didOpen", () => {
+  test("sends the file's text with the language id of the language and of the extension", async () => {
+    const { result, received } = await start();
+    const client = result.client!;
+    expect(client.didOpen("main.go")).toBe(true);
+    await Bun.sleep(100);
+    const [sent] = received("textDocument/didOpen");
+    expect(sent.params.textDocument).toMatchObject({ languageId: "go", version: 1, text: 'package main\n\nfunc main() { Greet("é€😀") }\n' });
+    expect(sent.params.textDocument.uri).toMatch(/^file:\/\/.*\/main\.go$/);
+  });
+
+  test("a TypeScript server gets typescript, typescriptreact, javascript by extension", async () => {
+    const s = setup("normal", ["typescript-language-server"]);
+    for (const [name, text] of [
+      ["a.ts", "1"],
+      ["b.tsx", "2"],
+      ["c.js", "3"],
+      ["d.jsx", "4"],
+    ])
+      writeFileSync(join(s.root, name), text);
+    const { client } = await startLanguageServer({ language: "typescript", root: s.root, env: s.env });
+    clients.push(client!);
+    for (const name of ["a.ts", "b.tsx", "c.js", "d.jsx"]) client!.didOpen(name);
+    await Bun.sleep(100);
+    expect(s.received("textDocument/didOpen").map((m) => m.params.textDocument.languageId)).toEqual([
+      "typescript",
+      "typescriptreact",
+      "javascript",
+      "javascriptreact",
+    ]);
+  });
+
+  test("opens a file once, and returns false for a file that cannot be read", async () => {
+    const { result, received } = await start();
+    const client = result.client!;
+    expect(client.didOpen("main.go")).toBe(true);
+    expect(client.didOpen("main.go")).toBe(true);
+    expect(client.didOpen("missing.go")).toBe(false);
+    await Bun.sleep(100);
+    expect(received("textDocument/didOpen")).toHaveLength(1);
+  });
+});
+
+describe("definition and references", () => {
+  test("definition returns the locations relative to the root, 1-based lines", async () => {
+    const { result, received } = await start();
+    const found = await result.client!.definition("main.go", 3, 14);
+    expect(found).toEqual([{ file: "pkg/util.go", line: 10, character: 5 }]);
+    const [request] = received("textDocument/definition");
+    // The wire is 0-based, the API is 1-based.
+    expect(request.params.position).toEqual({ line: 2, character: 14 });
+    expect(request.params.textDocument.uri).toMatch(/\/main\.go$/);
+    // It opened the file first, so the server has the text.
+    expect(received("textDocument/didOpen")).toHaveLength(1);
+  });
+
+  test("a single Location and a LocationLink give the same shape", async () => {
+    for (const mode of ["single", "links"]) {
+      const { result } = await start(mode);
+      expect(await result.client!.definition("main.go", 3, 14)).toEqual([{ file: "pkg/util.go", line: 10, character: 5 }]);
+    }
+  });
+
+  test("a null answer is an empty list, not a failure", async () => {
+    const { result } = await start("null");
+    expect(await result.client!.definition("main.go", 3, 14)).toEqual([]);
+    expect(result.client!.stats).toMatchObject({ requests: 1, errors: 0, timeouts: 0 });
+  });
+
+  test("references sends includeDeclaration, false by default", async () => {
+    const { result, received } = await start();
+    const client = result.client!;
+    const expected = [
+      { file: "a.go", line: 3, character: 4 },
+      { file: "pkg/b.go", line: 8, character: 1 },
+    ];
+    expect(await client.references("main.go", 3, 14)).toEqual(expected);
+    expect(await client.references("main.go", 3, 14, true)).toEqual(expected);
+    const requests = received("textDocument/references");
+    expect(requests.map((r) => r.params.context)).toEqual([{ includeDeclaration: false }, { includeDeclaration: true }]);
+  });
+
+  test("an error answer returns null and counts as an error", async () => {
+    const { result } = await start("error");
+    expect(await result.client!.definition("main.go", 3, 14)).toBeNull();
+    expect(result.client!.stats).toMatchObject({ requests: 1, errors: 1, timeouts: 0 });
+  });
+
+  test("a request with no answer returns null after the request timeout and counts it", async () => {
+    const { result } = await start("no-answers", { requestTimeoutMs: 100 });
+    const client = result.client!;
+    const t0 = Date.now();
+    expect(await client.definition("main.go", 3, 14)).toBeNull();
+    expect(await client.references("main.go", 3, 14)).toBeNull();
+    expect(Date.now() - t0).toBeLessThan(2000);
+    expect(client.stats).toMatchObject({ requests: 2, timeouts: 2, errors: 0 });
+  });
+
+  test("a file that cannot be read gives null, not a request", async () => {
+    const { result, received } = await start();
+    expect(await result.client!.definition("nope.go", 1, 0)).toBeNull();
+    expect(received("textDocument/definition")).toHaveLength(0);
+  });
+
+  test("answers split across chunks, inside the header and inside a character, are read", async () => {
+    const { result } = await start("split");
+    expect(await result.client!.definition("main.go", 3, 14)).toEqual([{ file: "pkg/util.go", line: 10, character: 5 }]);
+    expect(await result.client!.references("main.go", 3, 14)).toHaveLength(2);
+  });
+
+  test("requests the server makes of the client are answered, so the server does not wait", async () => {
+    const { result, log } = await start("server-requests");
+    expect(await result.client!.definition("main.go", 3, 14)).toHaveLength(1);
+    await Bun.sleep(100);
+    const replies = log()
+      .map((e) => e.received)
+      .filter((m) => m && m.method === undefined && typeof m.id === "string");
+    expect(replies.map((m) => [m.id, m.result])).toEqual([
+      ["s1", [null, null]],
+      ["s2", null],
+      ["s3", null],
+    ]);
+  });
+});
+
+describe("shutdown", () => {
+  test("sends shutdown then exit, and the server exits by itself", async () => {
+    const { result, received, log } = await start();
+    const pid = serverPid(log);
+    const t0 = Date.now();
+    await result.client!.shutdown();
+    expect(Date.now() - t0).toBeLessThan(900);
+    expect(received("shutdown")).toHaveLength(1);
+    expect(received("exit")).toHaveLength(1);
+    expect(alive(pid)).toBe(false);
+  });
+
+  test("kills a server that ignores exit, one second later", async () => {
+    const { result, log } = await start("ignore-exit");
+    const pid = serverPid(log);
+    expect(alive(pid)).toBe(true);
+    const t0 = Date.now();
+    await result.client!.shutdown();
+    const took = Date.now() - t0;
+    expect(took).toBeGreaterThanOrEqual(900);
+    expect(took).toBeLessThan(2500);
+    expect(alive(pid)).toBe(false);
+  });
+
+  test("can be called twice, and queries after it return null", async () => {
+    const { result } = await start();
+    await result.client!.shutdown();
+    await result.client!.shutdown();
+    expect(await result.client!.definition("main.go", 3, 14)).toBeNull();
+  });
+
+  test("the process is killed when this process exits", async () => {
+    const s = setup("ignore-exit");
+    const script = join(tempDir(), "parent.ts");
+    writeFileSync(
+      script,
+      `import { startLanguageServer } from ${JSON.stringify(join(import.meta.dir, "client"))};
+       const r = await startLanguageServer({ language: "go", root: ${JSON.stringify(s.root)}, env: process.env });
+       if (!r.client) throw new Error(r.reason);
+       process.exit(0);`,
+    );
+    const proc = Bun.spawn([process.execPath, script], { env: s.env, stdout: "ignore", stderr: "inherit" });
+    expect(await proc.exited).toBe(0);
+    const pid = serverPid(s.log);
+    await Bun.sleep(200);
+    expect(alive(pid)).toBe(false);
+  });
+});
+
+// Opt-in: needs the real server on the PATH, and the machine decides how long it takes.
+const REAL = process.env.WACHIMAN_LSP_IT === "1";
+describe.skipIf(!REAL)("real language servers (WACHIMAN_LSP_IT=1)", () => {
+  const writeProject = (language: "go" | "typescript") => {
+    const root = tempDir();
+    if (language === "go") {
+      writeFileSync(join(root, "go.mod"), "module example.com/it\n\ngo 1.21\n");
+      writeFileSync(join(root, "util.go"), "package it\n\nfunc Greet(name string) string { return \"hi \" + name }\n");
+      writeFileSync(join(root, "main.go"), "package it\n\nfunc Run() string { return Greet(\"x\") }\n");
+      return { root, file: "main.go", line: 3, character: 28, target: "util.go" };
+    }
+    writeFileSync(join(root, "tsconfig.json"), '{"compilerOptions":{"strict":true,"module":"esnext","target":"es2022"},"include":["*.ts"]}');
+    writeFileSync(join(root, "util.ts"), "export function greet(name: string): string { return `hi ${name}`; }\n");
+    writeFileSync(join(root, "main.ts"), 'import { greet } from "./util";\nexport const run = () => greet("x");\n');
+    return { root, file: "main.ts", line: 2, character: 29, target: "util.ts" };
+  };
+  for (const [language, binary] of [
+    ["go", "gopls"],
+    ["typescript", "typescript-language-server"],
+  ] as const) {
+    test.skipIf(Bun.which(binary) === null)(`${binary} answers definition and references`, async () => {
+      const project = writeProject(language);
+      const result = await startLanguageServer({ language, root: project.root, startTimeoutMs: 30_000, requestTimeoutMs: 15_000 });
+      expect(result.reason).toBeUndefined();
+      const client = result.client!;
+      clients.push(client);
+      console.error(`${binary}: started in ${client.stats.startMs} ms`);
+      const definition = await client.definition(project.file, project.line, project.character);
+      expect(definition?.map((d) => d.file)).toEqual([project.target]);
+      const refs = await client.references(project.target, language === "go" ? 3 : 1, language === "go" ? 5 : 16, false);
+      expect(refs?.some((r) => r.file === project.file)).toBe(true);
+    }, 90_000);
+  }
+});

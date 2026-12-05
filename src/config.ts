@@ -175,7 +175,16 @@ export interface EngineConfig {
   rankerSource: SettingSource;
   /** `WACHIMAN_RANKER_URL`: the ranker's endpoint, from the environment only, trimmed. The client enforces the URL rule. */
   rankerUrl?: string;
+  /**
+   * `WACHIMAN_CONTEXT_LSP` (`auto` or `off`): whether the context graph asks a language server that is already
+   * on the PATH (ADR 0074 decision 3). `auto` is the default, and it only matters when the graph is on. Anything
+   * else is a usage error.
+   */
+  contextLsp: ContextLspSetting;
 }
+
+export const CONTEXT_LSP_SETTINGS = ["auto", "off"] as const;
+export type ContextLspSetting = (typeof CONTEXT_LSP_SETTINGS)[number];
 
 export const RANKER_SETTINGS = ["off", "jev"] as const;
 export type RankerSetting = (typeof RANKER_SETTINGS)[number];
@@ -295,6 +304,10 @@ export function loadConfig(env: Env, warn: (line: string) => void = console.erro
   if (memoryProposalsRaw !== undefined && !["0", "1", "true", "false"].includes(memoryProposalsRaw)) {
     throw new UsageError(`WACHIMAN_MEMORY_PROPOSALS must be 1, true, 0 or false (unset means off), got "${memoryProposalsRaw}".`);
   }
+  const contextLspRaw = get("CONTEXT_LSP") ?? "auto";
+  if (contextLspRaw !== "auto" && contextLspRaw !== "off") {
+    throw new UsageError(`WACHIMAN_CONTEXT_LSP must be ${CONTEXT_LSP_SETTINGS.join(" or ")}, got "${contextLspRaw}".`);
+  }
   const confidenceRaw = get("CONFIDENCE");
   if (confidenceRaw !== undefined && !["0", "1", "true", "false"].includes(confidenceRaw)) {
     throw new UsageError(`WACHIMAN_CONFIDENCE must be 1, true, 0 or false (unset means off), got "${confidenceRaw}".`);
@@ -380,6 +393,7 @@ export function loadConfig(env: Env, warn: (line: string) => void = console.erro
     ranker: ranker.value,
     rankerSource: ranker.source,
     rankerUrl: env.WACHIMAN_RANKER_URL?.trim() || undefined,
+    contextLsp: contextLspRaw,
     ledgerUrl,
     dailyBudgetUsd: get("DAILY_BUDGET_USD") === undefined ? undefined : number("DAILY_BUDGET_USD", 0),
     weeklyBudgetUsd: get("WEEKLY_BUDGET_USD") === undefined ? undefined : number("WEEKLY_BUDGET_USD", 0),

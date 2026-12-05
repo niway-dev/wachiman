@@ -44,11 +44,21 @@ describe("loadConfig", () => {
       memoryProposals: false,
       ranker: "off",
       rankerSource: "default",
+      contextLsp: "auto",
       limitMode: "fail",
       limitBypass: false,
       ledgerUnavailable: "run",
     });
     expect(warnings).toEqual([]);
+  });
+
+  test("the context graph language server is auto or off, and anything else is a configuration error", () => {
+    expect(load({}).config.contextLsp).toBe("auto");
+    expect(load({ WACHIMAN_CONTEXT_LSP: "" }).config.contextLsp).toBe("auto");
+    expect(load({ WACHIMAN_CONTEXT_LSP: "auto" }).config.contextLsp).toBe("auto");
+    expect(load({ WACHIMAN_CONTEXT_LSP: "off" }).config.contextLsp).toBe("off");
+    expect(() => load({ WACHIMAN_CONTEXT_LSP: "on" })).toThrow('WACHIMAN_CONTEXT_LSP must be auto or off, got "on".');
+    expect(() => load({ WACHIMAN_CONTEXT_LSP: "Off" })).toThrow(/WACHIMAN_CONTEXT_LSP must be auto or off/);
   });
 
   test("the priority trial is on only with the exact value 1", () => {
