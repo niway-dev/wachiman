@@ -56,6 +56,18 @@ describe("runContextGraph", () => {
     expect(JSON.parse(run.json)).toMatchObject({ head: "abc1234", pr: "#7", lsp: "off", graph: { symbols: [{ name: "Redact" }] } });
   });
 
+  test("indexes only the files of the language family the change touches", async () => {
+    const both = { ...GO_FILES, ...TS_FILES };
+    const goCount = Object.keys(GO_FILES).filter((f) => f.endsWith(".go")).length;
+    const goOnly = await runContextGraph({ repoDir: gitRepo(both), head: "abc1234", files: filesOfDiff(GO_DIFF), budgetBytes: 24_576, lsp: "off" });
+    if ("skipped" in goOnly) throw new Error(goOnly.skipped);
+    expect(goOnly.line).toContain(`(${goCount} files)`);
+    const tsFiles = Object.keys(TS_FILES).filter((f) => /\.(ts|tsx|js)$/.test(f)).length;
+    const tsOnly = await runContextGraph({ repoDir: gitRepo(both), head: "abc1234", files: filesOfDiff(TS_DIFF), budgetBytes: 24_576, lsp: "off" });
+    if ("skipped" in tsOnly) throw new Error(tsOnly.skipped);
+    expect(tsOnly.line).toContain(`(${tsFiles} files)`);
+  });
+
   test("indexes neither dependencies nor generated files, and says how many files it parsed", async () => {
     const extra = { "node_modules/dep/index.js": "export function dep() {}\n", "api/x.pb.go": "package api\n" };
     const plain = await runContextGraph({ repoDir: gitRepo(GO_FILES), head: "abc1234", files: filesOfDiff(GO_DIFF), budgetBytes: 24_576, lsp: "off" });

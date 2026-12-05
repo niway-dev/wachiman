@@ -2,6 +2,7 @@ import { extname } from "node:path";
 import { readHeadLines, spawnGit, type GitRunner } from "../evidence.ts";
 import { trackedFiles } from "../evidence-search.ts";
 import { buildIndex } from "../syntax/index.ts";
+import { languageFor } from "../syntax/parser.ts";
 import { buildContextGraph, type ContextGraph } from "./build.ts";
 import { startLanguageServer, type LanguageServerClient, type LspLanguage, type StartResult } from "./lsp/client.ts";
 import { indexableFiles } from "./indexable.ts";
@@ -48,6 +49,12 @@ const LANGUAGE_OF: Record<string, LspLanguage> = {
   ".cjs": "typescript",
 };
 
+/** The grammar family of a file: TypeScript, TSX and JavaScript share one, Go is its own. `null` when no grammar parses it. */
+const familyOf = (file: string): "go" | "typescript" | null => {
+  const name = languageFor(file);
+  return name === null ? null : name === "go" ? "go" : "typescript";
+};
+
 const languageOfFile = (file: string): LspLanguage | undefined => LANGUAGE_OF[extname(file).toLowerCase()];
 
 /**
@@ -80,13 +87,15 @@ export async function runContextGraph(input: ContextGraphRunInput): Promise<Cont
     const listed = trackedFiles(input.repoDir, input.git ?? spawnGit);
     if ("failed" in listed) return { skipped: listed.failed };
 
+    // Only the grammar families the change touches: a Go change never needs the TypeScript files parsed.
+    const families = new Set(input.files.map((f) => familyOf(f.filename)).filter((f) => f !== null));
     const indexStarted = now();
     const index = await buildIndex(
       input.repoDir,
       indexableFiles(
         listed.files,
         input.files.map((f) => f.filename),
-      ),
+      ).filter((file) => families.has(familyOf(file))),
       { now },
     );
     const indexMs = now() - indexStarted;
