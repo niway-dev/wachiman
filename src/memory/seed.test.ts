@@ -419,6 +419,12 @@ describe("evidence kinds are checked against the pull request's threads (decisio
     expect(two.drafts[0].evidence.map((e) => e.seed)).toEqual(["instruction", "instruction"]);
   });
 
+  test("with no thread facts, an operator-instruction is not trusted: it counts as an instruction", () => {
+    const { drafts, rejected } = validateSeedDrafts([{ ...clean, evidence: [pr("operator-instruction", 12)] }], context());
+    expect(drafts).toEqual([]);
+    expect(rejected[0].reasons.join(" ")).toContain("needs evidence from 2 different pull requests");
+  });
+
   test("rejected drafts print no control character from the model's text", () => {
     const esc = "\u001b[2Jrule";
     const { rejected } = validateSeedDrafts(

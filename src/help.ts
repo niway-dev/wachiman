@@ -991,7 +991,7 @@ const memoryPage: Page = {
           "--at <commit>",
           "Read the files at this commit and only pull requests merged before its date (default: the default branch head, as `wachiman local` finds its base)",
         ],
-        ["--limit-prs <n>", "How many merged pull requests to read, 1 to 1000 (default 100)"],
+        ["--limit-prs <n>", "How many merged pull requests to read, newest created first, 1 to 1000 (default 100)"],
         ["--force", "Draft even when 5 or more entries are loaded"],
         ["--format terminal|json", "Terminal text (default) or the stable JSON object `wachiman.memory-seed/1`"],
         ["--output <file>", "Write the result to this file instead of printing it"],

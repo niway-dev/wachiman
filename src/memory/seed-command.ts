@@ -88,9 +88,10 @@ interface Io {
 
 /**
  * `owner/name` of the origin remote. A remote on another host (an SSH alias such as `git@work:acme/widgets.git`)
- * is confirmed with `gh repo view`, which resolves the default host; a remote it cannot confirm is a usage error.
+ * is confirmed with `gh repo view`, which resolves the default host, and that repository must hold the clone's
+ * root commit; a remote it cannot confirm is a usage error.
  */
-function githubSlug(repoDir: string, gh: GhFn): string {
+function githubSlug(repoDir: string, gh: GhFn, git: GitRunner): string {
   const remote = repositoryKey(repoDir).remote;
   const m = remote ? /^[a-z+]+:\/\/([^/:]+)(?::\d+)?\/([^/]+)\/([^/]+)$/.exec(remote) : null;
   if (!m)
@@ -105,7 +106,19 @@ function githubSlug(repoDir: string, gh: GhFn): string {
   } catch {
     // An empty answer is reported below.
   }
-  if (answer.toLowerCase() === `${owner}/${name}`.toLowerCase()) return answer;
+  if (answer.toLowerCase() === `${owner}/${name}`.toLowerCase()) {
+    const root = git(["rev-list", "--max-parents=0", "HEAD"], { cwd: repoDir, timeoutMs: 30_000 }).stdout.trim().split("\n")[0] ?? "";
+    let held = false;
+    try {
+      held = root !== "" && gh(["api", `repos/${answer}/commits/${root}`, "--jq", ".sha"]).trim() === root;
+    } catch {
+      held = false;
+    }
+    if (held) return answer;
+    throw new UsageError(
+      `The origin remote is on "${host}", not github.com, and ${answer} on gh's default host does not hold this clone's first commit${root ? ` ${root.slice(0, 12)}` : ""}: it is a different repository, so nothing was read.`,
+    );
+  }
   throw new UsageError(
     answer === ""
       ? `The origin remote is on "${host}", not github.com, and gh could not confirm ${owner}/${name} as a GitHub repository.`
@@ -241,7 +254,7 @@ export async function runSeedCommand(
               deps: deps.local ?? {},
               scope: { inputBase: base.sha },
             });
-          repository = githubSlug(repoDir, gh);
+          repository = githubSlug(repoDir, gh, git);
           operator = (deps.operator ?? defaultOperator(gh, io.stderr))();
           collected = collectSeed(
             {

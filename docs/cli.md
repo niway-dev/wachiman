@@ -1023,8 +1023,8 @@ repeats a loaded entry is rejected.
 github.com remote is used as it is, and a remote on an SSH host alias (such as `git@work:acme/widgets.git`)
 is confirmed with `gh repo view`, which resolves the host `gh` is signed in to; when `gh` cannot
 confirm it the command stops with a usage error that names the host (a GitHub Enterprise host that
-`gh` is not signed in to is therefore not read). The pull requests it reads are those merged before that commit's date (at most `--limit-prs`, default 100; `--at` therefore also
-bounds the history) and their review threads. A thread whose comments are all from bot accounts is
+`gh` is not signed in to is therefore not read). The pull requests it reads are those merged before that commit's date (at most `--limit-prs`, default 100, taken in GitHub's search order, newest created first, so a pull request
+opened long before it merged can fall outside the window; `--at` therefore also bounds the history) and their review threads. A thread whose comments are all from bot accounts is
 dropped, and a thread that a bot opened is kept only when a non-bot account replied. A thread is
 "fixed" when GitHub marks its cited lines as changed by a later commit of the pull request. The model
 works in a read-only copy of the commit, so it can check a rule against the code. The reads from

@@ -107,6 +107,7 @@ function setup(
   const gh: GhFn = (args) => {
     ghCalls.push(args);
     if (args[0] === "repo") return "acme/widgets\n";
+    if (args[0] === "api" && args[1]?.includes("/commits/")) return `${args[1].split("/commits/")[1]}\n`;
     if (args[0] === "pr") return JSON.stringify(prs);
     return threadsReply([
       {
@@ -453,7 +454,8 @@ describe("the repository on GitHub", () => {
     const results: unknown[] = [];
     for (const answer of answers) {
       const s = setup(() => ({ structuredOutput: { drafts: [] } }), {}, "ana", "git@work-alias:acme/widgets.git");
-      const gh: GhFn = (args) => (args[0] === "repo" ? answer : "[]");
+      const gh: GhFn = (args) =>
+        args[0] === "repo" ? answer : args[1]?.includes("/commits/") ? (args[1].split("/commits/")[1] ?? "") : "[]";
       results.push(
         await runSeedCommand(
           [],
@@ -473,6 +475,33 @@ describe("the repository on GitHub", () => {
     expect(results[0]).toBe(0);
     expect(results[1]).toBeInstanceOf(UsageError);
     expect((results[1] as Error).message).toContain("other/thing");
+  });
+
+  test("a host alias whose same-named repository on gh's default host lacks the clone's first commit is refused before any read", async () => {
+    const s = setup(() => ({ structuredOutput: { drafts: [] } }), {}, "ana", "git@work-alias:acme/widgets.git");
+    const calls: string[][] = [];
+    const gh: GhFn = (args) => {
+      calls.push(args);
+      if (args[0] === "repo") return "acme/widgets\n";
+      if (args[0] === "api" && args[1]?.includes("/commits/")) throw new Error("HTTP 422: No commit found");
+      return "[]";
+    };
+    const code = await runSeedCommand(
+      [],
+      s.dir,
+      { WACHIMAN_HOME: s.home },
+      { stdout: () => {}, stderr: () => {}, engineVersion: "0.0.0-test" },
+      {
+        git: spawnGit,
+        gh,
+        operator: () => undefined,
+        session: () => ({ provider: s.provider, config: loadConfig({}, () => {}) }),
+      },
+    ).catch((e: Error) => e);
+    expect(code).toBeInstanceOf(UsageError);
+    expect((code as Error).message).toContain("first commit");
+    expect(calls.some((c) => c[0] === "pr")).toBe(false);
+    expect(s.provider.requests).toEqual([]);
   });
 
   test("a host gh cannot confirm is a usage error that names the host", async () => {
