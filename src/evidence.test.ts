@@ -3,10 +3,12 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import {
+  CANDIDATE_POOL,
   EVIDENCE_CAPS,
   addedLinesOf,
   collectEvidence,
   defaultEvidenceIo,
+  definedSymbols,
   emptyEvidence,
   extractCalledSymbols,
   fitEvidence,
@@ -275,6 +277,176 @@ describe("collectEvidence", () => {
     const { doc } = collectEvidence(planOf("go"), { repoDir: "/head", batchFiles: [] }, io);
     expect(doc.symbols[0].call_sites[0].text.length).toBeLessThanOrEqual(100);
     expect(doc.symbols[0].call_sites[0].excerpt[0].length).toBeLessThanOrEqual(100 + "1| ".length);
+  });
+});
+
+describe("Go: stop list and receiver methods", () => {
+  const goLines = [
+    "func (s *Service) Restore(ctx context.Context, id string) error {",
+    "\tmu.Lock()",
+    "\tdefer mu.Unlock()",
+    '\tt.Fatalf("bad %v", err)',
+    "\tdir := t.TempDir()",
+    '\tfmt.Sprintf("%d", len(items))',
+    '\tos.Setenv("A", "b")',
+    "\tselect { case <-ctx.Done(): }",
+    "\tctx, cancel := context.WithTimeout(context.Background(), time.Second)",
+    "\tu := artifactContentUrl(id)",
+    "\tskill := skills.ReadFrontmatter(path)",
+    "\tsvc.reconcileHub(ctx)",
+    "\tsvc.Start(ctx)",
+    "\tx := string(raw)",
+  ];
+
+  test("drops standard-library and testing names, keeps the repository's own helpers", () => {
+    expect(names(goLines)).toContain("Lock"); // without a filename the shared lists apply: no Go knowledge
+    const found = extractCalledSymbols(goLines, { filename: "internal/svc/restore.go" }).map((s) => s.name);
+    expect(found).toEqual(["artifactContentUrl", "ReadFrontmatter", "reconcileHub"]);
+  });
+
+  test("the Go list applies to Go files only", () => {
+    const found = extractCalledSymbols(["mu.Lock();", "t.Fatalf(x);", "artifactContentUrl(id);"], { filename: "a.ts" }).map((s) => s.name);
+    expect(found).toEqual(expect.arrayContaining(["Lock", "Fatalf", "artifactContentUrl"]));
+  });
+
+  test("defines receiver methods, so a name the batch defines is not searched", () => {
+    const defined = definedSymbols([
+      "func (s *Service) retireParked(ctx context.Context) error {",
+      "func (h Hub) RefreshRemoteHead() {",
+      "func (c *Cache[K, V]) evict(key K) {",
+      "waiter, done := startWaiter()",
+    ]);
+    expect([...defined]).toEqual(expect.arrayContaining(["retireParked", "RefreshRemoteHead", "evict", "waiter", "done"]));
+  });
+
+  test("a receiver method defined in one file of the batch is dropped from a sibling's calls", () => {
+    const plan = planEvidence([
+      { filename: "svc/hub.go", addedLines: ["func (h *Hub) retireParked() {", "}"] },
+      { filename: "svc/run.go", addedLines: ["\th.retireParked()", "\tfinishRelease(id)"] },
+    ]);
+    expect(plan.symbols.map((s) => s.name)).toEqual(["finishRelease"]);
+  });
+
+  test("a repository helper outranks a library member call and a test-library name", () => {
+    const plan = planEvidence([
+      {
+        filename: "web/artifacts.go",
+        addedLines: ["\tcfg.Frobnicate(x)", "\tcfg.Frobnicate(y)", "\tu := artifactContentUrl(id)"],
+      },
+    ]);
+    // Frobnicate is not in any list and is used twice, yet the bare repository call comes first.
+    expect(plan.symbols[0].name).toBe("artifactContentUrl");
+  });
+
+  test("a definition_guess is found for a receiver method", () => {
+    const io = fakeIo({
+      Restore: {
+        status: 0,
+        stdout: "svc/restore.go:12:func (s *Service) Restore(ctx context.Context) error {\nsvc/other.go:3:\ts.Restore(ctx)",
+      },
+    });
+    const { doc } = collectEvidence(planOf("Restore"), { repoDir: "/head", batchFiles: [] }, io);
+    expect(doc.symbols[0].definition_guess).toMatchObject({ file: "svc/restore.go", line: 12 });
+  });
+});
+
+describe("collectEvidence: which names and call sites are kept", () => {
+  const rows = (file: string, text: string, n: number) =>
+    Array.from({ length: n }, (_, i) => `${file.replace("#", String(i))}:${i + 1}:${text}`).join("\n");
+
+  test("with a wider plan, a repository helper takes the slot of a library name that matches far more", () => {
+    // `Frobnicate` leads the plan (library calls often do), but the repository defines only the helper.
+    const io = fakeIo({
+      Frobnicate: { status: 0, stdout: rows("vendored/f#.go", "\tcfg.Frobnicate(x)", 600) },
+      artifactContentUrl: {
+        status: 0,
+        stdout: "web/artifacts.go:4:func artifactContentUrl(id string) string {\nweb/page.go:9:\tu := artifactContentUrl(id)",
+      },
+    });
+    const { doc } = collectEvidence(planOf("Frobnicate", "artifactContentUrl"), { repoDir: "/head", batchFiles: [] }, io, {
+      symbols: 1,
+    });
+    expect(doc.symbols.map((e) => e.symbol)).toEqual(["artifactContentUrl"]);
+    expect(doc.not_searched).toEqual(["Frobnicate"]);
+    expect(doc.status).toBe("truncated");
+  });
+
+  test("a rarer name outranks a common one when neither is defined in the repository", () => {
+    const io = fakeIo({
+      common: { status: 0, stdout: rows("a/c#.ts", "  common(1);", 500) },
+      rare: { status: 0, stdout: rows("a/r#.ts", "  rare(1);", 3) },
+      middling: { status: 0, stdout: rows("a/m#.ts", "  middling(1);", 100) },
+    });
+    const { doc } = collectEvidence(planOf("common", "middling", "rare"), { repoDir: "/head", batchFiles: [] }, io, { symbols: 2 });
+    expect(doc.symbols.map((e) => e.symbol)).toEqual(["rare", "middling"]);
+  });
+
+  test("the document reports the symbol cap that was applied", () => {
+    const io = fakeIo({ a: { status: 0, stdout: "a/c.ts:1:  a(1);" } });
+    const { doc } = collectEvidence(planOf("a"), { repoDir: "/head", batchFiles: [] }, io, { symbols: 2 });
+    expect(doc.caps.symbols).toBe(2);
+  });
+
+  test("a leading-dot call is one level deep, so it does not rank as a deep chain", () => {
+    const plan = planEvidence([{ filename: "src/a.ts", addedLines: ["const x = load(id)", "  .finish();"] }]);
+    const names = plan.symbols.map((s) => s.name);
+    expect(names.indexOf("load")).toBeLessThan(names.indexOf("finish"));
+  });
+
+  test("a name with a call site elsewhere comes before one that only the batch itself holds", () => {
+    const io = fakeIo({
+      onlyDefined: { status: 0, stdout: "src/new.tsx:1:function onlyDefined() {" },
+      used: { status: 0, stdout: "src/other.ts:2:  used(1);" },
+    });
+    const { doc } = collectEvidence(planOf("onlyDefined", "used"), { repoDir: "/head", batchFiles: ["src/new.tsx"] }, io, { symbols: 1 });
+    expect(doc.symbols.map((e) => e.symbol)).toEqual(["used"]);
+  });
+
+  test("the plan at the cap keeps its order when nothing separates the names", () => {
+    const io = fakeIo({
+      aaa: { status: 0, stdout: "x/a.ts:1:  aaa(1);" },
+      bbb: { status: 0, stdout: "x/b.ts:1:  bbb(1);" },
+    });
+    const { doc } = collectEvidence(planOf("bbb", "aaa"), { repoDir: "/head", batchFiles: [] }, io);
+    expect(doc.symbols.map((e) => e.symbol)).toEqual(["bbb", "aaa"]);
+  });
+
+  test("the pool is wider than the cap", () => {
+    expect(CANDIDATE_POOL).toBeGreaterThan(EVIDENCE_CAPS.symbols);
+    const lines = Array.from({ length: 50 }, (_, i) => `symbol${String(i).padStart(2, "0")}(x);`);
+    const plan = planEvidence([{ filename: "a.ts", addedLines: lines }], { maxSymbols: CANDIDATE_POOL });
+    expect(plan.symbols).toHaveLength(CANDIDATE_POOL);
+    expect(plan.omitted).toHaveLength(50 - CANDIDATE_POOL);
+  });
+
+  test("call sites come from the changed file's directory first, then its language, then the rest", () => {
+    const io = fakeIo({
+      restoreSession: {
+        status: 0,
+        // Path order puts the Go CLI first, as in a monorepo with a backend and a frontend.
+        stdout: [
+          "cmd/cli/restore.go:5:\trestoreSession(ctx)",
+          "cmd/server/restore.go:8:\trestoreSession(ctx)",
+          "apps/web/src/other/useRestore.ts:3:  restoreSession(id);",
+          "apps/web/src/session/panel.tsx:7:  restoreSession(id);",
+          "apps/web/src/session/panel.test.tsx:7:  restoreSession(id);",
+          "packages/ui/src/hook.ts:2:  restoreSession(id);",
+        ].join("\n"),
+      },
+    });
+    const plan = {
+      ...planOf("restoreSession"),
+      symbols: [{ ...planOf("restoreSession").symbols[0], files: ["apps/web/src/session/store.ts"] }],
+    };
+    const { doc } = collectEvidence(plan, { repoDir: "/head", batchFiles: ["apps/web/src/session/store.ts"] }, io);
+    expect(doc.symbols[0].call_sites.map((c) => c.file)).toEqual([
+      "apps/web/src/session/panel.tsx", // same directory, production first
+      "apps/web/src/session/panel.test.tsx", // same directory, a test
+      "apps/web/src/other/useRestore.ts", // same language, shares apps/web/src
+      "packages/ui/src/hook.ts", // same language, shares nothing
+      "cmd/cli/restore.go", // another language, in path order
+      "cmd/server/restore.go",
+    ]);
   });
 });
 

@@ -115,6 +115,7 @@ import {
 import {
   EVIDENCE_CAPS,
   addedLinesOf,
+  CANDIDATE_POOL,
   collectEvidence,
   defaultEvidenceIo,
   gitSymbolSearch,
@@ -6211,12 +6212,18 @@ async function gatherEvidence(deps: CoreDeps, headDir: string, files: ReviewFile
   let plan: ReturnType<typeof planEvidence> = { symbols: [], omitted: [] };
   let doc = emptyEvidence(batchFiles, "No symbols to search.");
   try {
-    plan = planEvidence(files.map((f) => ({ filename: f.filename, addedLines: addedLinesOf(f.patch) })));
+    const inputs = files.map((f) => ({ filename: f.filename, addedLines: addedLinesOf(f.patch) }));
+    const searcher = run?.searcher;
+    // With ripgrep every candidate's matches are in memory, so a wider pool is planned and the most
+    // useful names are kept; `git grep` runs a process per name and plans only the cap.
+    plan = planEvidence(inputs, searcher?.usable ? { maxSymbols: CANDIDATE_POOL } : {});
     if (plan.symbols.length > 0) {
       // ripgrep's answer is in memory already; a name it has not searched (a retry batch plans a
       // different set of files) is searched now. If ripgrep failed, this batch searches with git.
-      const searcher = run?.searcher;
-      if (searcher) await searcher.ensure(plan.symbols.map((s) => s.name));
+      if (searcher) {
+        await searcher.ensure(plan.symbols.map((s) => s.name));
+        if (!searcher.usable) plan = planEvidence(inputs);
+      }
       const io = { ...defaultEvidenceIo, ...(deps.git ? { git: deps.git } : {}), now };
       // After a ripgrep failure a name it already answered is still served from memory; only a name
       // it never searched goes to git grep.
