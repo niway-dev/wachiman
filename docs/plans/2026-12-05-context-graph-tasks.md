@@ -59,3 +59,5 @@ See the unit 3 progress above.
   `src/context-graph/preview.ts` (`previewContextGraph`: `localFiles` between the merge-base and the head, the review's
   `DEFAULT_EXCLUDE` and `splitUnreviewable`, a head snapshot, then `runContextGraph`). Tested on a git fixture.
 - Next: step 2 (index file filter), step 3 (K9 prefix), step 4 (graph-aware batching).
+- Step 2 done: `src/context-graph/indexable.ts` (`indexableFiles`) keeps dependency, build, vendored and generated
+  files and `*.d.ts` out of the index, except files the change touches; `runContextGraph` applies it.

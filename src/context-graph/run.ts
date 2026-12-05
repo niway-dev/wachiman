@@ -4,6 +4,7 @@ import { trackedFiles } from "../evidence-search.ts";
 import { buildIndex } from "../syntax/index.ts";
 import { buildContextGraph } from "./build.ts";
 import { startLanguageServer, type LanguageServerClient, type LspLanguage, type StartResult } from "./lsp/client.ts";
+import { indexableFiles } from "./indexable.ts";
 import { renderContextGraph } from "./render.ts";
 import type { Loc, Resolver } from "./resolve.ts";
 
@@ -78,7 +79,14 @@ export async function runContextGraph(input: ContextGraphRunInput): Promise<Cont
     if ("failed" in listed) return { skipped: listed.failed };
 
     const indexStarted = now();
-    const index = await buildIndex(input.repoDir, listed.files, { now });
+    const index = await buildIndex(
+      input.repoDir,
+      indexableFiles(
+        listed.files,
+        input.files.map((f) => f.filename),
+      ),
+      { now },
+    );
     const indexMs = now() - indexStarted;
     if (index.failures.length > 0 && index.parsed === 0) return { skipped: `the syntax index failed: ${index.failures[0]}` };
 

@@ -56,6 +56,15 @@ describe("runContextGraph", () => {
     expect(JSON.parse(run.json)).toMatchObject({ head: "abc1234", pr: "#7", lsp: "off", graph: { symbols: [{ name: "Redact" }] } });
   });
 
+  test("indexes neither dependencies nor generated files, and says how many files it parsed", async () => {
+    const extra = { "node_modules/dep/index.js": "export function dep() {}\n", "api/x.pb.go": "package api\n" };
+    const plain = await runContextGraph({ repoDir: gitRepo(GO_FILES), head: "abc1234", files: filesOfDiff(GO_DIFF), budgetBytes: 24_576, lsp: "off" });
+    const noisy = await runContextGraph({ repoDir: gitRepo({ ...GO_FILES, ...extra }), head: "abc1234", files: filesOfDiff(GO_DIFF), budgetBytes: 24_576, lsp: "off" });
+    if ("skipped" in plain || "skipped" in noisy) throw new Error("skipped");
+    const parsed = (line: string) => /\((\d+) files\)/.exec(line)![1];
+    expect(parsed(noisy.line)).toBe(parsed(plain.line));
+  });
+
   test("starts one server per language present, gives the graph a resolver, and shuts them down", async () => {
     const root = gitRepo({ ...GO_FILES, ...TS_FILES });
     const started: LspLanguage[] = [];
