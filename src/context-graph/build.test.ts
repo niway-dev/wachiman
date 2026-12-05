@@ -124,6 +124,7 @@ describe("caps and limits", () => {
     expect(hot.callers.total).toBe(49);
     expect(hot.callers.shown).toHaveLength(6);
     expect(hot.callers.commonName).toBeNull();
+    expect(hot.tests).not.toEqual([]);
   });
 
   test("keeps the changed symbols to the cap and counts the rest", async () => {
