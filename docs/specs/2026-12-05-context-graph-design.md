@@ -91,9 +91,10 @@ symbols, used bodies, receiver fields, callers, tests.
 5. **Callers and tests.** References to the changed symbol outside the diff, scoped like step 3, ranked
    production first; names with 50 or more references are dropped. Tests are files the language's test
    pattern matches.
-6. **Language server.** `WACHIMAN_CONTEXT_LSP=auto|off` (default `auto` when the graph is on). Started once per
+6. **Language server.** `WACHIMAN_CONTEXT_LSP=auto|on|off` (default `auto` when the graph is on; `auto` starts a
+   server only in the local review, `on` forces it in CI). Started once per
    review in the checkout with a scrubbed environment, asked `textDocument/definition` for ambiguous names
-   only, killed at the end. A 10 s start budget and 2 s per request; after three timeouts in a row it is not
+   only (TypeScript pinned to a trusted `tsserver.js` outside the checkout, no plugins; Go with cgo off; no `processId`), killed at the end. A 10 s start budget and 2 s per request; after three timeouts in a row it is not
    asked again; on any failure the graph continues without it and the log says so.
 
 Every step writes into `context-graph.json` beside `evidence.json`, with the provenance of each fact (`ast`,

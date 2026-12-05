@@ -59,6 +59,7 @@ import {
   SIGNATURE,
   type Deps,
   type Review,
+  reviewOptionsOf,
 } from "./engine";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -2354,5 +2355,13 @@ describe("buildReview with unreviewable files, commits and the running total", (
   test("an operator's run (not automatic) shows no running total", () => {
     const review = buildReview({ ...base, priorSpend: { spent: 0.66, runs: 2 } });
     expect(review.body).not.toContain("PR so far");
+  });
+});
+
+describe("reviewOptionsOf: the context graph and the local review", () => {
+  const config = loadConfig({ WACHIMAN_CONTEXT_GRAPH: "1" });
+  test("a review is not local unless the caller says so", () => {
+    expect(reviewOptionsOf(config, 1).contextGraph).toEqual({ bytes: 24576, lsp: "auto", local: false });
+    expect(reviewOptionsOf(config, 1, "default", true).contextGraph).toEqual({ bytes: 24576, lsp: "auto", local: true });
   });
 });

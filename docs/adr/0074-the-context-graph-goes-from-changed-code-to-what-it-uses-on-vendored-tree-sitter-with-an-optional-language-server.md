@@ -23,6 +23,10 @@ the flow questions and evidence design already chose vendored tree-sitter as the
    any failure falls back to tree-sitter without failing the review. The server runs in the reviewed checkout,
    which is the pull request's own content, so it gets a scrubbed environment (`PATH`, `LANG`, and a fresh temporary
    `HOME`; for Go also no network, the local toolchain, a private build cache, and the existing module cache read offline), never the job's tokens or keys.
+   A server can still run code from that checkout, so `WACHIMAN_CONTEXT_LSP=auto` starts one only in the local review (the
+   developer's own checkout); in CI it starts one only with `on`. TypeScript is pinned to the `tsserver.js` installed next
+   to the language server, with no plugins, and is not started when there is none outside the checkout; Go runs with cgo
+   off; the client sends no `processId`.
 4. Names with 50 or more references are dropped, not capped.
 
 ## Alternatives rejected

@@ -83,6 +83,11 @@ async function run(env: Record<string, string>) {
 }
 
 describe("the context graph through the engine, against a fake provider", () => {
+  test("auto in a pull request review starts no language server and says so", async () => {
+    const { logs } = await run({ WACHIMAN_CONTEXT_GRAPH: "1", WACHIMAN_CONTEXT_LSP: "auto" });
+    expect(logs.find((l) => l.startsWith("context graph:"))).toContain("lsp off (auto: not a local review)");
+  });
+
   test("on: logs one line, and every batch's prompt starts with the same outline", async () => {
     const { provider, logs } = await run({ WACHIMAN_CONTEXT_GRAPH: "1" });
     const lines = logs.filter((l) => l.startsWith("context graph:"));

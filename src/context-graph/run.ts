@@ -17,7 +17,12 @@ export type ContextGraphRunInput = {
   /** The whole change's files, as the review sees them. */
   files: { filename: string; patch?: string }[];
   budgetBytes: number;
-  lsp: "auto" | "off";
+  lsp: "auto" | "on" | "off";
+  /**
+   * The review of the developer's own checkout (`wachiman local`). `auto` starts a language server only then: in CI
+   * the checkout is a pull request's content, and a server can run code from it (ADR 0074 decision 3).
+   */
+  local?: boolean;
   git?: GitRunner;
   now?: () => number;
   /** Swapped in tests. */
@@ -102,7 +107,8 @@ export async function runContextGraph(input: ContextGraphRunInput): Promise<Cont
     if (index.failures.length > 0 && index.parsed === 0) return { skipped: `the syntax index failed: ${index.failures[0]}` };
 
     const wanted = new Set<LspLanguage>();
-    if (input.lsp === "auto") {
+    const serversAllowed = input.lsp === "on" || (input.lsp === "auto" && input.local === true);
+    if (serversAllowed) {
       for (const f of input.files) {
         const language = f.patch ? languageOfFile(f.filename) : undefined;
         if (language) wanted.add(language);
@@ -138,7 +144,7 @@ export async function runContextGraph(input: ContextGraphRunInput): Promise<Cont
       if (client.stats.gaveUp) note += `, gave up after ${MAX_CONSECUTIVE_TIMEOUTS} timeouts`;
       lspNotes.push(note);
     }
-    const lspText = lspNotes.length > 0 ? lspNotes.sort().join("; ") : "off";
+    const lspText = lspNotes.length > 0 ? lspNotes.sort().join("; ") : input.lsp === "auto" && !serversAllowed ? "off (auto: not a local review)" : "off";
 
     const block = graph.symbols.length > 0 ? renderContextGraph(graph, input.budgetBytes) : "";
     const bytes = Buffer.byteLength(block);

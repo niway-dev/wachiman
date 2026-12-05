@@ -7,7 +7,7 @@ export type PreviewInput = {
   repoDir: string;
   base: string;
   head: string;
-  lsp: "auto" | "off";
+  lsp: "auto" | "on" | "off";
   budgetBytes: number;
   git?: GitRunner;
 };
@@ -48,6 +48,8 @@ export async function previewContextGraph(input: PreviewInput): Promise<Preview>
       files: reviewable,
       budgetBytes: input.budgetBytes,
       lsp: input.lsp,
+      // A developer's tool on a clone they chose, like `wachiman local`.
+      local: true,
       git,
     });
     const names = reviewable.map((f) => f.filename);

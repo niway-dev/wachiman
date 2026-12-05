@@ -86,7 +86,7 @@ describe("runContextGraph", () => {
       head: "abc1234",
       files: [...filesOfDiff(GO_DIFF), ...filesOfDiff(TS_DIFF)],
       budgetBytes: 24_576,
-      lsp: "auto",
+      lsp: "on",
       startServer: async (language) => {
         started.push(language);
         return { client: language === "go" ? go.client : ts.client };
@@ -108,7 +108,7 @@ describe("runContextGraph", () => {
       head: "abc1234",
       files: filesOfDiff(GO_DIFF),
       budgetBytes: 24_576,
-      lsp: "auto",
+      lsp: "on",
       startServer: async () => ({ client: go.client }),
     });
     if ("skipped" in run) throw new Error(run.skipped);
@@ -124,7 +124,7 @@ describe("runContextGraph", () => {
       head: "abc1234",
       files: filesOfDiff(GO_DIFF),
       budgetBytes: 24_576,
-      lsp: "auto",
+      lsp: "on",
       startServer: async (language) => {
         started.push(language);
         return { client: null, reason: "gopls not found on PATH" };
@@ -133,6 +133,51 @@ describe("runContextGraph", () => {
     if ("skipped" in run) throw new Error(run.skipped);
     expect(started).toEqual(["go"]);
     expect(run.line).toContain("lsp not found: gopls not found on PATH");
+  });
+
+  test("auto starts nothing outside the local review, and the line says why", async () => {
+    const root = gitRepo(GO_FILES);
+    const started: LspLanguage[] = [];
+    const run = await runContextGraph({
+      repoDir: root,
+      head: "abc1234",
+      files: filesOfDiff(GO_DIFF),
+      budgetBytes: 24_576,
+      lsp: "auto",
+      startServer: async (language) => {
+        started.push(language);
+        return { client: fakeClient(language).client };
+      },
+    });
+    if ("skipped" in run) throw new Error(run.skipped);
+    expect(started).toEqual([]);
+    expect(run.line).toContain("lsp off (auto: not a local review)");
+    expect(JSON.parse(run.json).lsp).toBe("off (auto: not a local review)");
+  });
+
+  test("auto starts the servers in the local review", async () => {
+    const root = gitRepo(GO_FILES);
+    const started: LspLanguage[] = [];
+    await runContextGraph({
+      repoDir: root,
+      head: "abc1234",
+      files: filesOfDiff(GO_DIFF),
+      budgetBytes: 24_576,
+      lsp: "auto",
+      local: true,
+      startServer: async (language) => {
+        started.push(language);
+        return { client: fakeClient(language).client };
+      },
+    });
+    expect(started).toEqual(["go"]);
+  });
+
+  test("off starts nothing, in the local review too", async () => {
+    const root = gitRepo(GO_FILES);
+    const run = await runContextGraph({ repoDir: root, head: "abc1234", files: filesOfDiff(GO_DIFF), budgetBytes: 24_576, lsp: "off", local: true, startServer: async () => { throw new Error("started"); } });
+    if ("skipped" in run) throw new Error(run.skipped);
+    expect(run.line).toContain("lsp off,");
   });
 
   test("a trimmed outline says so in the line", async () => {
@@ -167,7 +212,7 @@ describe("runContextGraph", () => {
       head: "h",
       files: filesOfDiff(GO_DIFF),
       budgetBytes: 100,
-      lsp: "auto",
+      lsp: "on",
       now: () => {
         if (serverUp) throw new Error("clock broke");
         return Date.now();

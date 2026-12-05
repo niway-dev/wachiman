@@ -131,6 +131,31 @@ function goBinDir(parent: NodeJS.ProcessEnv): string | undefined {
 }
 
 /**
+ * The `tsserver.js` of the TypeScript installed next to the language server (its own `node_modules`, or the
+ * `node_modules` it sits in, as a global install lays them out), never one inside the reviewed checkout: a server
+ * left to choose prefers the workspace's `node_modules/typescript`, which a pull request can commit and so run.
+ * Undefined when there is none, or when the server itself is inside the checkout.
+ */
+export function trustedTsserver(serverPath: string, root: string): string | undefined {
+  try {
+    const realRoot = realpathSync(root);
+    const outside = (path: string) => relative(realRoot, path).startsWith("..") || isAbsolute(relative(realRoot, path));
+    const server = realpathSync(serverPath);
+    if (!outside(server)) return undefined;
+    for (let dir = dirname(server); ; dir = dirname(dir)) {
+      for (const candidate of [join(dir, "node_modules", "typescript", "lib", "tsserver.js"), ...(basename(dir) === "node_modules" ? [join(dir, "typescript", "lib", "tsserver.js")] : [])]) {
+        if (!existsSync(candidate)) continue;
+        const real = realpathSync(candidate);
+        if (outside(real)) return real;
+      }
+      if (dirname(dir) === dir) return undefined;
+    }
+  } catch {
+    return undefined;
+  }
+}
+
+/**
  * The environment of a server: the reviewed checkout is the pull request's own content, and the server may run
  * code from it, so nothing of the job's environment reaches it except `PATH` and `LANG`. `HOME`, `TMPDIR` and,
  * for Go, `GOPATH` and the build cache live in `scratch`, a fresh directory; the existing module cache is read
@@ -153,6 +178,8 @@ export function languageServerEnv(
       GOTOOLCHAIN: "local",
       GOPROXY: "off",
       GOFLAGS: "-mod=readonly",
+      // `go list -compiled` runs cgo and pkg-config processing on the checkout's files; off, none of that runs.
+      CGO_ENABLED: "0",
     });
     if (!existsSync(join(root, "go.work"))) env.GOWORK = "off";
   }
@@ -168,6 +195,8 @@ export async function startLanguageServer(opts: StartOptions): Promise<StartResu
   const startTimeoutMs = opts.startTimeoutMs ?? 10_000;
   const requestTimeoutMs = opts.requestTimeoutMs ?? 2000;
   const root = resolve(opts.root);
+  const tsserver = opts.language === "typescript" ? trustedTsserver(found, root) : undefined;
+  if (opts.language === "typescript" && tsserver === undefined) return { client: null, reason: "no trusted tsserver outside the checkout" };
   const t0 = Date.now();
 
   let server: ServerProcess;
@@ -185,8 +214,10 @@ export async function startLanguageServer(opts: StartOptions): Promise<StartResu
     await server.connection.request(
       "initialize",
       {
-        processId: process.pid,
+        // null: a server of the checkout's own would otherwise learn which process to read the environment of.
+        processId: null,
         clientInfo: { name: "wachiman" },
+        ...(tsserver ? { initializationOptions: { tsserver: { path: tsserver }, plugins: [] } } : {}),
         rootUri,
         workspaceFolders: [{ uri: rootUri, name: basename(root) }],
         capabilities: {

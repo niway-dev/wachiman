@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { type LanguageServerClient, startLanguageServer } from "./client";
@@ -19,6 +19,13 @@ function tempDir(): string {
   return dir;
 }
 
+function fakeTsserver(dir: string): string {
+  const path = join(dir, "node_modules", "typescript", "lib", "tsserver.js");
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, "// trusted\n");
+  return realpathSync(path);
+}
+
 function fakeBin(names: string[], vars: Record<string, string> = {}): string {
   const bin = tempDir();
   const exports = Object.entries(vars)
@@ -26,6 +33,8 @@ function fakeBin(names: string[], vars: Record<string, string> = {}): string {
     .join("");
   for (const name of names) {
     const path = join(bin, name);
+    // The trusted TypeScript the server finds next to itself (outside any checkout).
+    if (name === "typescript-language-server") fakeTsserver(bin);
     writeFileSync(path, `#!/bin/sh\n${exports}exec "${process.execPath}" "${FIXTURE}" "$@"\n`);
     chmodSync(path, 0o755);
   }
@@ -177,9 +186,65 @@ describe("the environment of the server", () => {
     expect(Object.keys(env)).not.toContain("GOWORK");
   });
 
+  test("Go gets cgo off, so no cgo or pkg-config processing runs on the checkout", async () => {
+    const { env } = await started("go");
+    expect(env.CGO_ENABLED).toBe("0");
+  });
+
   test("TypeScript gets no Go variables", async () => {
     const { env } = await started("typescript");
     expect(Object.keys(env).filter((k) => k.startsWith("GO"))).toEqual([]);
+  });
+});
+
+describe("the TypeScript server and the checkout", () => {
+  async function tsStart(prepare: (s: ReturnType<typeof setup>) => void = () => {}) {
+    const s = setup("normal", ["typescript-language-server"]);
+    prepare(s);
+    const result = await startLanguageServer({ language: "typescript", root: s.root, env: s.env });
+    if (result.client) clients.push(result.client);
+    return { ...s, result };
+  }
+
+  test("is pinned to the trusted tsserver next to the server, with no plugins", async () => {
+    const { result, received, bin } = await tsStart();
+    expect(result.reason).toBeUndefined();
+    const [init] = received("initialize");
+    expect(init.params.initializationOptions).toEqual({ tsserver: { path: realpathSync(join(bin, "node_modules", "typescript", "lib", "tsserver.js")) }, plugins: [] });
+  });
+
+  test("never uses a tsserver the checkout carries, and still starts with the trusted one", async () => {
+    const { result, received, root, bin } = await tsStart((s) => fakeTsserver(s.root));
+    const path = received("initialize")[0].params.initializationOptions.tsserver.path as string;
+    expect(path.startsWith(realpathSync(root))).toBe(false);
+    expect(path.startsWith(realpathSync(bin))).toBe(true);
+    expect(result.client).not.toBeNull();
+  });
+
+  test("is not started when the only tsserver is inside the checkout", async () => {
+    const s = setup("normal", ["typescript-language-server"]);
+    rmSync(join(s.bin, "node_modules"), { recursive: true });
+    fakeTsserver(s.root);
+    const result = await startLanguageServer({ language: "typescript", root: s.root, env: s.env });
+    expect(result.client).toBeNull();
+    expect(result.reason).toBe("no trusted tsserver outside the checkout");
+    expect(existsSync(join(s.bin, "server.log"))).toBe(false);
+  });
+
+  test("is not started when the server itself lives inside the checkout", async () => {
+    const s = setup("normal", ["typescript-language-server"]);
+    const inside = join(s.root, "bin");
+    mkdirSync(inside);
+    writeFileSync(join(inside, "typescript-language-server"), readFileSync(join(s.bin, "typescript-language-server")), { mode: 0o755 });
+    fakeTsserver(inside);
+    const result = await startLanguageServer({ language: "typescript", root: s.root, env: { ...s.env, PATH: inside } });
+    expect(result.client).toBeNull();
+    expect(result.reason).toBe("no trusted tsserver outside the checkout");
+  });
+
+  test("Go gets no initializationOptions", async () => {
+    const { received } = await start();
+    expect(received("initialize")[0].params.initializationOptions).toBeUndefined();
   });
 });
 
@@ -221,7 +286,7 @@ describe("startLanguageServer: the handshake", () => {
     const rootUri = `file://${root}`;
     expect(init.params.rootUri).toBe(rootUri);
     expect(init.params.workspaceFolders).toEqual([{ uri: rootUri, name: root.split("/").at(-1) }]);
-    expect(init.params.processId).toBe(process.pid);
+    expect(init.params.processId).toBeNull();
     const textDocument = init.params.capabilities.textDocument;
     expect(Object.keys(textDocument).sort()).toEqual(["definition", "references", "synchronization"]);
     await waitFor(() => log().filter((e) => e.received).length >= 2);

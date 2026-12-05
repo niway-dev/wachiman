@@ -3746,13 +3746,13 @@ export interface ReviewOptions {
   /** The optional finding ranker (ADR 0071, 0072): absent means off. Set from `config.ranker` by `reviewOptionsOf`. */
   ranker?: "jev";
   /** The context graph (`WACHIMAN_CONTEXT_GRAPH`): built once for the whole change and placed before every part's blocks. Absent: off, and the prompt is what it was before the graph. */
-  contextGraph?: { bytes: number; lsp: ContextLspSetting };
+  contextGraph?: { bytes: number; lsp: ContextLspSetting; /** The local review: `auto` starts a language server only then. */ local: boolean };
   /** `WACHIMAN_DUMP_PROMPTS`: where every prompt sent to a provider is also written. Absent: nowhere. */
   dumpPrompts?: string;
 }
 
 /** Today's settings as the core's options. */
-export function reviewOptionsOf(config: EngineConfig, totalBudgetUsd: number, profile: Profile = "ci"): ReviewOptions {
+export function reviewOptionsOf(config: EngineConfig, totalBudgetUsd: number, profile: Profile = "ci", local = false): ReviewOptions {
   return {
     totalBudgetUsd,
     batchBudgetUsd: config.batchBudgetUsd,
@@ -3768,7 +3768,7 @@ export function reviewOptionsOf(config: EngineConfig, totalBudgetUsd: number, pr
     profile,
     ...(config.verify ? { verify: { model: config.verifierModel, budgetUsd: config.verifyBudgetUsd } } : {}),
     ...(config.ranker === "jev" ? { ranker: "jev" as const } : {}),
-    ...(config.contextGraph ? { contextGraph: { bytes: config.contextGraphBytes, lsp: config.contextLsp } } : {}),
+    ...(config.contextGraph ? { contextGraph: { bytes: config.contextGraphBytes, lsp: config.contextLsp, local } } : {}),
     ...(config.dumpPrompts ? { dumpPrompts: config.dumpPrompts } : {}),
   };
 }
@@ -3873,6 +3873,7 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
       files: kept,
       budgetBytes: options.contextGraph.bytes,
       lsp: options.contextGraph.lsp,
+      local: options.contextGraph.local,
       ...(deps.git ? { git: deps.git } : {}),
     }).catch((error) => ({ skipped: String(error) }));
     if ("skipped" in built) core.log(`context graph: skipped: ${built.skipped}`);

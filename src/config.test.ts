@@ -60,8 +60,9 @@ describe("loadConfig", () => {
     expect(load({ WACHIMAN_CONTEXT_LSP: "" }).config.contextLsp).toBe("auto");
     expect(load({ WACHIMAN_CONTEXT_LSP: "auto" }).config.contextLsp).toBe("auto");
     expect(load({ WACHIMAN_CONTEXT_LSP: "off" }).config.contextLsp).toBe("off");
-    expect(() => load({ WACHIMAN_CONTEXT_LSP: "on" })).toThrow('WACHIMAN_CONTEXT_LSP must be auto or off, got "on".');
-    expect(() => load({ WACHIMAN_CONTEXT_LSP: "Off" })).toThrow(/WACHIMAN_CONTEXT_LSP must be auto or off/);
+    expect(load({ WACHIMAN_CONTEXT_LSP: "on" }).config.contextLsp).toBe("on");
+    expect(() => load({ WACHIMAN_CONTEXT_LSP: "yes" })).toThrow('WACHIMAN_CONTEXT_LSP must be auto, on or off, got "yes".');
+    expect(() => load({ WACHIMAN_CONTEXT_LSP: "Off" })).toThrow(/WACHIMAN_CONTEXT_LSP must be auto, on or off/);
   });
 
   test("the context graph switch is 1, true, 0 or false, and anything else is a configuration error", () => {
