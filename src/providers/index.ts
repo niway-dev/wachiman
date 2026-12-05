@@ -1,4 +1,6 @@
 import { ClaudeCodeProvider, resolveClaudeAuth, type ClaudeAuth } from "./claude-code";
+import { homedir } from "node:os";
+import { join } from "node:path";
 import { CodexProvider } from "./codex";
 import type { Effort, ProviderAdapter } from "./types";
 
@@ -15,7 +17,7 @@ export const DEFAULT_MODELS: Record<(typeof PROVIDER_NAMES)[number], string> = {
 
 /** Where the signed-in `codex` keeps its sign-in: `CODEX_HOME`, else `~/.codex`. */
 export function codexSignInHome(env: Record<string, string | undefined>): string {
-  return env.CODEX_HOME ?? `${env.HOME}/.codex`;
+  return env.CODEX_HOME || join(env.HOME || homedir(), ".codex");
 }
 
 export class UnknownProviderError extends Error {}

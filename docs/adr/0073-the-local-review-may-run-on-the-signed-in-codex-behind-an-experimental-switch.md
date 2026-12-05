@@ -31,8 +31,10 @@ a config file, and the adapter's own notes record that the global instructions l
    `HOME`, as in the GitHub mode. The one file copied into it is `auth.json` from the developer's
    `$CODEX_HOME` (else `~/.codex`): the CLI's own sign-in, the documented way `codex` authenticates.
    If Codex refreshes the token during the call, the new file is written back, only when the
-   original is still the one that was lent. The fresh home, with its logs, history and state
-   databases, is removed after the call.
+   original is still the one that was lent and the copy is whole JSON (a killed call included,
+   since the refresh may already be in its copy). The write-back is best effort: a failure never
+   fails a call already paid for. The fresh home, with its logs, history and state databases, is
+   removed after the call.
 3. **No key from the environment.** `OPENAI_API_KEY` is not passed as `CODEX_API_KEY` in local mode;
    if it or `CODEX_API_KEY` is set, a note says it is not used. A missing `auth.json` stops the run
    before any call ("run `codex login`").
@@ -43,7 +45,8 @@ a config file, and the adapter's own notes record that the global instructions l
    `check_for_update_on_startup=false`, each checked against Codex 0.174.0 with `--strict-config`.
 5. **The leak check covers the sign-in.** The read-only sandbox lets the model read any file the
    user can, `auth.json` included, and a ChatGPT token is not key-shaped. `leaksSecret` therefore
-   matches every string of 20 characters or more from the sign-in file, as well as the `sk-` shape.
+   matches every string of 20 characters or more from every sign-in it lent or saw written back,
+   as well as the `sk-` shape.
 6. **Detective, K9 units and cost work; profiles and the default verifier do not.** Every call of
    the run (review, K9 units, verifier) goes through the same adapter. `--profile` is refused: a
    profile is a Claude Code account. `--verify` is refused unless `WACHIMAN_VERIFIER_MODEL` names a
@@ -75,6 +78,11 @@ a config file, and the adapter's own notes record that the global instructions l
 - Codex's own traffic with these switches off is not verified by a packet capture, as for Claude
   Code (ADR 0019 decision 5's clarification).
 - A ChatGPT sign-in does not serve every model; a refused model fails the first call.
+- **Parallel calls share one refresh token.** Detective runs the review call and its K9 units at
+  once, each with its own copy of the same `auth.json`. If the access token expires during a run
+  and the server rotates refresh tokens on use, the first call to refresh wins and the others may
+  fail with an auth error. Not observed in the smoke run (no refresh happened); running `codex`
+  once before a long run makes it unlikely.
 
 ## Non-goals
 

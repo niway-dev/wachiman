@@ -392,15 +392,21 @@ export class CodexProvider implements ProviderAdapter {
     return `${prettyModel(this.opts.model)} via Codex${this.version ? ` ${this.version}` : ""}`;
   }
 
+  /** Every token this adapter lent or saw written back, so a refresh does not hide the ones the sandbox could read. */
+  private readonly lentSecrets = new Set<string>();
+
+  private rememberSecrets(text: string) {
+    for (const secret of signInSecrets(text)) this.lentSecrets.add(secret);
+  }
+
   leaksSecret(texts: string[]) {
     if (this.opts.signInHome === undefined) return leaksKey(texts, process.env.OPENAI_API_KEY ?? "");
-    let secrets: string[];
     try {
-      secrets = signInSecrets(readFileSync(join(this.opts.signInHome, SIGN_IN_FILE), "utf8"));
+      this.rememberSecrets(readFileSync(join(this.opts.signInHome, SIGN_IN_FILE), "utf8"));
     } catch {
-      secrets = [];
+      // The tokens remembered from each lend still apply.
     }
-    return leaksKey(texts, "", secrets);
+    return leaksKey(texts, "", [...this.lentSecrets]);
   }
 
   async run(request: ProviderRequest): Promise<ProviderResult> {
@@ -414,6 +420,7 @@ export class CodexProvider implements ProviderAdapter {
       for (const dir of [workDir, home, codexHome]) mkdirSync(dir, { recursive: true });
       const signInHome = this.opts.signInHome;
       const lent = signInHome !== undefined ? lendSignIn(signInHome, codexHome) : undefined;
+      if (lent !== undefined) this.rememberSecrets(lent);
       let schemaFile: string | undefined;
       if (request.outputSchema) {
         schemaFile = join(scratch, "schema.json");
@@ -442,12 +449,13 @@ export class CodexProvider implements ProviderAdapter {
       );
       const durationMs = Date.now() - started;
       const timedOut = run.signal === "SIGKILL";
-      // Best effort: a sign-in that cannot be written back must not lose a call already paid for.
-      if (signInHome !== undefined && lent !== undefined && !timedOut) {
+      // Also after a kill: a refresh may already be in the copy, and `returnSignIn` refuses a half-written one.
+      if (signInHome !== undefined && lent !== undefined) {
         try {
-          returnSignIn(signInHome, codexHome, lent);
+          if (returnSignIn(signInHome, codexHome, lent) === "returned")
+            this.rememberSecrets(readFileSync(join(signInHome, SIGN_IN_FILE), "utf8"));
         } catch {
-          // The developer's `codex` keeps its old sign-in and refreshes it on its next run.
+          // ADR 0073 decision 2: the write-back is best effort and never fails a call already paid for.
         }
       }
       if (!timedOut && (run.error || !run.stdout)) {

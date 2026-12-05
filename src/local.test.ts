@@ -782,6 +782,7 @@ echo '{"type":"turn.completed","usage":{"input_tokens":1000,"cached_input_tokens
       expect(v.code).toBe(2);
       expect(v.stderr).toContain("WACHIMAN_VERIFIER_MODEL");
       expect(r.calls()).toEqual([]);
+      expect(v.calls()).toEqual([]);
     }, 30_000);
 
     test("a codex that is not signed in stops the run before any call", () => {

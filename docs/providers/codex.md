@@ -100,13 +100,13 @@ What changes from the GitHub mode, and how it compares with
 
 | | Claude Code, local | Codex, local |
 | --- | --- | --- |
-| Who pays | Your signed-in `claude` | Your signed-in `codex`: only `$CODEX_HOME/auth.json` (else `~/.codex/auth.json`) is copied into each call's fresh `CODEX_HOME`. If Codex refreshes the token during the call, the new file is written back, unless another `codex` changed it meanwhile |
+| Who pays | Your signed-in `claude` | Your signed-in `codex`: only `$CODEX_HOME/auth.json` (else `~/.codex/auth.json`) is copied into each call's fresh `CODEX_HOME`. If Codex refreshes the token during the call, the new file is written back, unless another `codex` changed it meanwhile or the copy is not whole JSON. Parallel calls (detective's K9 units) share one refresh token; if it expires mid-run, some calls may fail with an auth error |
 | A key in the environment | `ANTHROPIC_API_KEY` set: refused | `OPENAI_API_KEY` or `CODEX_API_KEY` set: not passed, and a note says so |
 | Your customisations | Neutralised by flags; `isolated` profiles hold only a sign-in | Never loaded: the fresh home holds only `auth.json`, so your global `AGENTS.md`, hooks, plugins, memories and `config.toml` stay out |
 | Transcript kept | No (`--no-session-persistence`) | No (`--ephemeral`, `history.persistence="none"`); the fresh home and its logs are removed after the call |
 | Telemetry | `DISABLE_TELEMETRY` and related variables | `analytics.enabled=false`, `feedback.enabled=false`, `otel.exporter="none"`, `otel.log_user_prompt=false`, `check_for_update_on_startup=false` (checked against Codex 0.174.0 with `--strict-config`) |
 | Spend cap per call | `--max-budget-usd` (soft) | **None.** Codex has no cap; a call is bounded by `WACHIMAN_CALL_TIMEOUT_S` only |
-| Leak check | The key and the Anthropic key shape | The `sk-` shape and every string of 20 characters or more in `auth.json`: the sandbox can read that file, and a ChatGPT token is not key-shaped. An encoded copy would pass |
+| Leak check | The key and the Anthropic key shape | The `sk-` shape and every string of 20 characters or more in each `auth.json` lent or written back: the sandbox can read that file, and a ChatGPT token is not key-shaped. An encoded copy would pass |
 | Profiles | `--profile` | Refused: a profile is a Claude Code account |
 | `--verify` | The default verifier model | Needs `WACHIMAN_VERIFIER_MODEL` set to a Codex model; refused otherwise |
 

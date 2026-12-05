@@ -1,5 +1,5 @@
-import { describe, expect, test } from "bun:test";
-import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { afterAll, describe, expect, test } from "bun:test";
+import { chmodSync, mkdtempSync as mkdtempRaw, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadConfig } from "../config";
@@ -22,7 +22,18 @@ import {
   readEvents,
   tokenUsageOf,
 } from "./codex";
-import { DEFAULT_MODELS, getProvider, PROVIDER_NAMES } from "./index";
+import { codexSignInHome, DEFAULT_MODELS, getProvider, PROVIDER_NAMES } from "./index";
+
+const temps: string[] = [];
+/** `mkdtempSync` that removes the directory after the file's tests. */
+const mkdtempSync = (prefix: string) => {
+  const dir = mkdtempRaw(prefix);
+  temps.push(dir);
+  return dir;
+};
+afterAll(() => {
+  for (const dir of temps) rmSync(dir, { recursive: true, force: true });
+});
 
 describe("buildCodexArgs", () => {
   const args = buildCodexArgs({ model: "gpt-6.1-sol", workDir: "/w", schemaFile: "/s.json", lastMessageFile: "/o.txt" });
@@ -394,6 +405,27 @@ echo '{"type":"turn.completed","usage":{"input_tokens":10,"output_tokens":1}}'`)
     writeFileSync(join(from, "auth.json"), '"C"');
     expect(returnSignIn(from, to, lent)).toBe("kept");
     expect(readFileSync(join(from, "auth.json"), "utf8")).toBe('"C"');
+  });
+
+  test("the leak check keeps matching a lent token after a refresh replaced it", async () => {
+    const signIn = mkdtempSync(join(tmpdir(), "codex-signin-"));
+    writeFileSync(join(signIn, "auth.json"), JSON.stringify({ refresh_token: "rt_old_abcdefghijklmnopqrstuvwxyz" }));
+    const binary = stubBinary(`
+out=$(${flagValue("--output-last-message")}); cat >/dev/null; echo '{}' > "$out"
+echo '{"refresh_token":"rt_new_abcdefghijklmnopqrstuvwxyz"}' > "$CODEX_HOME/auth.json"
+echo '{"type":"turn.completed","usage":{"input_tokens":10,"output_tokens":1}}'`);
+    const provider = new CodexProvider({ model: "gpt-6.1-sol", requireApiKey: false, binary, signInHome: signIn });
+    await provider.run(request);
+    expect(readFileSync(join(signIn, "auth.json"), "utf8")).toContain("rt_new_");
+    expect(provider.leaksSecret(["rt_old_abcdefghijklmnopqrstuvwxyz"])).toBe(true);
+    expect(provider.leaksSecret(["rt_new_abcdefghijklmnopqrstuvwxyz"])).toBe(true);
+  });
+
+  test("the sign-in home: CODEX_HOME when set and not empty, else ~/.codex", () => {
+    expect(codexSignInHome({ CODEX_HOME: "/c", HOME: "/h" })).toBe("/c");
+    expect(codexSignInHome({ CODEX_HOME: "", HOME: "/h" })).toBe("/h/.codex");
+    expect(codexSignInHome({})).toEndWith("/.codex");
+    expect(codexSignInHome({})).not.toContain("undefined");
   });
 
   test("a copy left half-written by a killed call is never written back", () => {
