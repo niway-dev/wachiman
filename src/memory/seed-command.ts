@@ -228,9 +228,7 @@ export async function runSeedCommand(
         warn: io.stderr,
       },
       {
-        // Both seams run only after the gate: no account is opened and no `gh` read happens before it.
         collect: async () => {
-          // The account and the provider are checked before anything is read from GitHub.
           session =
             deps.session?.() ??
             openLocalSession({

@@ -1,7 +1,3 @@
-/**
- * The memory seed, local part (spec AC6 drafts and acceptance, AC7, AC8): the hygiene check on model
- * output, the drafts store, `--accept` and the entry-count gate. No model call, no network.
- */
 import { afterAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -126,7 +122,6 @@ describe("seed hygiene on model output (AC7)", () => {
     const loaded = entryOf("Prefer named exports over default exports.");
     const problems = seedDraftProblems(clean, context([loaded]));
     expect(problems.join("\n")).toContain(`duplicates the loaded entry ${loaded.id}`);
-    // A different kind or a scope that cannot overlap is not a duplicate.
     expect(seedDraftProblems(clean, context([entryOf(clean.rule, "docs/**")]))).toEqual([]);
     expect(seedDraftProblems(clean, context([entryOf(clean.rule, "src/**", "exception")]))).toEqual([]);
   });
@@ -185,7 +180,6 @@ describe("seed hygiene on model output (AC7)", () => {
   });
 });
 
-/** A repository with an origin (so it has personal memory), a Wachiman home and the memory command. */
 function setup(committed: Record<string, string> = {}) {
   const dir = emptyRepo("wachiman-seed-");
   commit(dir, { "src/a.ts": "export const a = 1;\n", "src/api/x.ts": "export const x = 1;\n", ...committed }, "seed");
@@ -230,7 +224,6 @@ describe("the entry-count gate (AC8)", () => {
     mkdirSync(s.personal, { recursive: true });
     writeFileSync(join(s.personal, "index.md"), `# Personal\n\n${[...rulesOf(["six"]), ...rulesOf(["one"])].map(entryText).join("\n")}`);
     const entries = readSeedEntries(s.dir, "HEAD", s.home);
-    // two in the index, one in api.md, one personal; the personal copy of "one" is the same entry, counted once.
     expect(entries).toHaveLength(4);
     expect(SEED_GATE).toBe(5);
   });
@@ -308,7 +301,6 @@ describe("drafts and acceptance (AC6, decision 5)", () => {
     expect(readSeedDrafts(s.home, s.key).map((d) => d.id)).toEqual(ids);
     expect(statSync(seedStorePath(s.home, s.key)).mode & 0o777).toBe(0o600);
     expect(existsSync(s.personal)).toBe(false);
-    // The same run again stores the same ids.
     const again = await runSeedDrafting(
       { repoDir: s.dir, home: s.home, key: s.key, sha: "HEAD", minEvidence: 2, date: DATE, force: false },
       { collect: async () => ({ basePaths: new Set([FILE]), windowPulls: new Set([12]) }), draft: async () => ({ drafts: [clean] }) },
@@ -328,7 +320,6 @@ describe("drafts and acceptance (AC6, decision 5)", () => {
     expect(text).toContain(`seed from a file, file ${FILE}`);
     expect(text).not.toContain(second.id);
     expect(parseMemoryFile("index.md", text).problems).toEqual([]);
-    // Two ids in one call.
     const both = s.run("seed", "--accept", first.id, second.id);
     expect(both.stderr).toBe("");
     expect(readFileSync(join(s.personal, "index.md"), "utf8")).toContain(`### ${second.id}`);
@@ -345,7 +336,6 @@ describe("drafts and acceptance (AC6, decision 5)", () => {
     expect(unknown.code).toBe(2);
     expect(unknown.stderr).toContain("abcdef0");
     expect(s.run("seed", "--accept", "nothex!").code).toBe(2);
-    // The known id next to the unknown one was not written either.
     expect(existsSync(s.personal)).toBe(false);
   });
 

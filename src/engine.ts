@@ -2589,7 +2589,6 @@ function withOwnChange(file: ReviewFile, inPr: ReviewFile | undefined, then: str
 
 export interface RawThread {
   isResolved: boolean;
-  /** True when the lines the thread cites changed in a later commit of the pull request (read by `memory seed`). */
   isOutdated?: boolean;
   path: string;
   line: number | null;

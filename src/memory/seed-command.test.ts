@@ -226,7 +226,6 @@ describe("memory seed with no memory (AC6)", () => {
     expect(r.stdout).toContain("wachiman memory seed --accept <id>");
     expect(r.stdout).toMatch(/2 .*(not stored|over the limit|left out)/i);
     expect(existsSync(s.personal)).toBe(false);
-    // Naming an id is what writes it.
     let errs = "";
     const accepted = runMemory(
       ["seed", "--accept", drafts[0].id],
@@ -474,13 +473,7 @@ describe("the repository on GitHub", () => {
 describe("memory seed --at (AC9)", () => {
   test("reads the files of that commit and only pull requests merged before its date", async () => {
     const s = setup(() => ({ structuredOutput: { drafts: [] } }));
-    process.env.GIT_COMMITTER_DATE = "2026-12-05T11:00:00Z";
-    let later: string;
-    try {
-      later = commit(s.dir, { "docs/adr/0002-later.md": "# Added after the base commit\n" }, "later");
-    } finally {
-      delete process.env.GIT_COMMITTER_DATE;
-    }
+    const later = commit(s.dir, { "docs/adr/0002-later.md": "# Added after the base commit\n" }, "later");
     const at = await s.run("--at", s.sha, "--limit-prs", "30");
     expect(at.code).toBe(0);
     const list = s.ghCalls.find((c) => c[0] === "pr")!;
@@ -493,7 +486,6 @@ describe("memory seed --at (AC9)", () => {
     expect(s.ghCalls.some((c) => c.includes("pr=99"))).toBe(false);
     expect(s.provider.material[0]["seed-files.md"]).toContain(ADR);
     expect(s.provider.material[0]["seed-files.md"]).not.toContain("0002-later");
-    // Without --at the default branch head, which has the later file.
     await s.run();
     expect(s.provider.material[1]["seed-files.md"]).toContain("0002-later");
     expect(later).not.toBe(s.sha);

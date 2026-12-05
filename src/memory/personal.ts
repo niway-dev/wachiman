@@ -285,7 +285,6 @@ export function candidatesFromPersonal(dir: string, only: string[]): { candidate
       why: e.why,
       ...(e.holdsWhile ? { holdsWhile: e.holdsWhile } : {}),
       added: e.added,
-      // A seed line keeps what it names, so the rule of ADR 0075 decision 1 applies to it; any other line stays an instruction.
       evidence: e.evidence.map((text) => {
         const parsed = parseEvidenceLine(text);
         if (parsed?.source === "seed") return { ...parsed, text };

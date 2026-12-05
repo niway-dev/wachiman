@@ -118,7 +118,7 @@ function evidenceOf(raw: unknown, ctx: SeedContext): { evidence: Evidence[]; pro
       else if (kind === "fixed" && ctx.pullFacts && !ctx.pullFacts.get(pr)?.fixed)
         problems.push(`the evidence pull request ${pr} has no fixed review thread, so it cannot be cited as a fixed finding`);
       else {
-        // ADR 0075 decision 4: not the operator's comment, so it counts as any other instruction.
+        // Not the operator's comment: it counts as a plain instruction.
         if (kind === "operator-instruction" && ctx.pullFacts && !ctx.pullFacts.get(pr)?.operator) kind = "instruction";
         evidence.push({ ...base, seed: kind, pr });
       }

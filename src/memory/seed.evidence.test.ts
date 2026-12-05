@@ -1,7 +1,3 @@
-/**
- * The `seed` evidence source (spec AC5, ADR 0075 decision 1): evidence lines, proposability, `memory add
- * --source seed` and `propose --from-personal`. No model, no network.
- */
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -231,8 +227,6 @@ describe("propose --from-personal with seed evidence (AC5)", () => {
 
   test("an entry whose seed evidence does not meet the rule is refused, and one that does is sent", () => {
     const w = world();
-    // `propose` refuses a candidate below the rule, so the weak entry is recorded with an instruction and its evidence line is
-    // then swapped for a single seed line, as an edited personal file would have it.
     const weak = w.run(...ADD_INSTRUCTION, "--pr", "1");
     const weakId = weak.stdout.match(/candidate ([0-9a-f]{7}) saved/)![1];
     expect(w.run("propose", weakId, "--personal").code).toBe(0);
@@ -248,7 +242,6 @@ describe("propose --from-personal with seed evidence (AC5)", () => {
     expect(refused.stderr).toContain(`${weakId}`);
     expect(refused.stderr).toContain("not proposable");
     expect(git(w.bare, "branch", "--list", "wachiman/memory")).toBe("");
-    // The same entry with a file at the base commit as its evidence is enough alone, so it is sent.
     const file = swapped.replace("seed from a rejected finding, pull request 1", "seed from a file, file docs/adr/0056-x.md");
     writeFileSync(join(w.home, "memory", "github.com", "acme", "widgets", "index.md"), file);
     const sent = w.run("propose", "--from-personal");

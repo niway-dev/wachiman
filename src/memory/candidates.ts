@@ -130,7 +130,6 @@ export function parseEvidenceLine(line: string): Evidence | undefined {
   const found = labels.find(([, , label]) => label === m?.[2]);
   if (!m || !found) return undefined;
   const [source, seed] = found;
-  // A file is the reference of a `file` item and of nothing else; a seed pull request item names a pull request.
   if ((m[5] !== undefined) !== (seed === "file")) return undefined;
   if (seed !== undefined && seed !== "file" && m[3] === undefined) return undefined;
   const pr = m[3] !== undefined ? Number(m[3]) : undefined;

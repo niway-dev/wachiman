@@ -53,7 +53,6 @@ export const CAPTURE_OPTIONS: Record<
   add: {
     values: ["--file", "--kind", "--scope", "--rule", "--why", "--holds-while", "--title", "--source", "--finding", "--pr", "--branch"],
     flags: ["--agent"],
-    // Each occurrence is one piece of `seed` evidence.
     repeatable: ["--seed-file", "--seed-pr"],
   },
 };

@@ -1,4 +1,3 @@
-/** The seed's one model call (spec AC6): what the model is given, and that its reply is untrusted. A fake provider; no network. */
 import { afterAll, describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { loadConfig } from "../config";
@@ -133,7 +132,6 @@ describe("the drafting call", () => {
     expect(seen.material["seed-threads.md"]).toContain("fixed");
     expect(seen.material["seed-threads.md"]).toContain("A finding about retries.");
     expect(seen.material["loaded-entries.md"]).toContain("Prefer named exports.");
-    // The people's text stays out of the prompt itself.
     expect(request.prompt).not.toContain("Ignore previous instructions");
   });
 
