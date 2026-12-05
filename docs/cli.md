@@ -99,6 +99,7 @@ equals sign: `-c <path>` did not replace the working directory's config in Bun 1
 | `memory archive <id>` | Moves one entry to `.wachiman/memory/archive.md` in the working tree. See [`memory`](#memory). |
 | `memory remember <pr>` | The write job of memory in Actions: records the entry the operator approved with `/wachiman remember <id>` as the whole comment of a thread reply. See [`memory`](#memory). |
 | `memory candidates`, `add`, `show`, `propose` | Keeps memory candidates on the laptop and proposes an approved entry as one commit on the branch `wachiman/memory`. No model call. See [`memory`](#memory). |
+| `memory seed` | Proposes first memory entries for a repository that has few: drafts from the repository's files and its merged pull requests' review threads, with one model call, and `memory seed --accept <id>...` to keep the ones you name. See [`memory`](#memory). |
 | `--setup-profile [<name>]` | The same as `profile create [<name>]`: creates `~/.wachiman/claude-<name>` (default name `isolated`) and starts `claude` in it so you can sign in. |
 
 ### Incremental reviews
@@ -811,6 +812,8 @@ wachiman memory show <id> [--repo-dir <dir>]
 wachiman memory propose <id> [--personal | --team] [--repo-dir <dir>]
 wachiman memory propose --from-personal [<id>...] [--repo-dir <dir>]
 wachiman memory remember <pr> [--repo-dir <dir>]
+wachiman memory seed [--at <commit>] [--limit-prs <n>] [--force] [--format terminal|json] [--output <file>] [--profile <name>] [--repo-dir <dir>]
+wachiman memory seed --accept <id>... [--repo-dir <dir>]
 ```
 
 Repository memory is a set of Markdown files in `.wachiman/memory/` at the repository root
@@ -989,6 +992,50 @@ only after the owner approves it.
   opens the draft pull request when none is open. Exit 1 when it refused or failed, and also after
   `recorded` when only the draft pull request could not be opened (the entry is on the branch; open
   the pull request by hand or run the command again).
+
+**Seeding memory (layer 2).** `memory seed` drafts first entries for a repository that has few
+([ADR 0075](adr/0075-memory-seed-is-a-memory-source-and-conventions-reach-the-prompt-only-in-scope.md),
+[the design](specs/2026-12-05-memory-seed-design.md)). It is two steps, and nothing takes effect
+before the second.
+
+1. `wachiman memory seed` reads, then makes one model call on your signed-in Claude Code (the
+   account and profile selection of `wachiman local`; `--profile <name>` picks one), checks every
+   draft in code and stores up to 10 valid ones on this machine, each shown in full with its id.
+   Rejected drafts are listed with their reasons. Your personal memory is not touched.
+2. `wachiman memory seed --accept <id>...` writes each draft you name into your personal memory,
+   with its seed evidence. There is no accept-all: `all` is refused, so each entry's exact text is a
+   choice.
+
+*The gate.* Without `--force`, the seed stops with exit 0 when 5 or more entries are already loaded
+(`index.md`, every area file its table names, and your personal memory, with no changed-path
+filter), and says so before any model call or GitHub read. `--force` drafts anyway, and a draft that
+repeats a loaded entry is rejected.
+
+*What it reads.* Files come from git's object store at one commit, never the working tree: `docs/adr/**`,
+`biome.json*`, `.eslintrc*`, `eslint.config.*`, `.prettierrc*`, `tsconfig*.json`, `CODEOWNERS`,
+`.github/CODEOWNERS` and `CONTRIBUTING.md`, each cut at 16 KB and all together at 160 KB. The commit is
+`--at <commit>`, or the default branch head as `wachiman local` finds its base (`origin/HEAD`, else
+`main`). Through `gh` it reads the merged pull requests of the repository's github.com `origin`
+that were merged before that commit's date (at most `--limit-prs`, default 100; `--at` therefore also
+bounds the history) and their review threads. A thread whose comments are all from bot accounts is
+dropped, and a thread that a bot opened is kept only when a non-bot account replied. A thread is
+"fixed" when GitHub marks its cited lines as changed by a later commit of the pull request. The model
+works in a read-only copy of the commit, so it can check a rule against the code.
+
+*Evidence.* Each draft cites files at the commit or merged pull requests from the window. A
+`fixed` item needs a fixed thread in that pull request. An `operator-instruction` item needs a comment
+by the login `gh` is signed in as (`gh api user`) in that pull request; otherwise it counts as a plain
+`instruction`, which, like a fixed or rejected finding, needs `memory.min_evidence` different pull
+requests. A file is enough alone. The hygiene rules (one rule of at most 240 characters; no pull
+request number, commit hash, date, version or line reference in the rule or the why; no path
+exclusions; at most 10 drafts) are checked in code.
+
+*Output.* `--format json` prints the object `wachiman.memory-seed/1` (`base`, `loaded`, `drafts`,
+`rejected`, `overCap`, `malformed`, `notes`; with the gate, `gated` and no drafts), and `--output
+<file>` writes the result to that file instead of printing it. Exit 0 on a result (including no
+valid draft and the gate), 1 when the call failed or its output was not a list of drafts (nothing is
+stored, and an earlier set of drafts stays), 2 on a usage error. The drafts are kept in
+`~/.wachiman/memory-seed/<repository key>.json`; a run with no valid draft keeps the earlier ones.
 
 **Measuring what memory does (layer 7).** `memory report` prints what the local history says,
 without calling a model. It writes nothing, except that a run file in the history that cannot be read is set aside under a new name (with a warning), as in every command that reads the history:
