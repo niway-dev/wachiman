@@ -49,10 +49,10 @@ flowchart LR
 | 4 | `seed` is a fourth evidence source, one evidence line per item, each naming its kind: a file at the base commit, or a pull request whose thread shows an explicit instruction, a fixed finding or a finding rejected with a reason. A file is enough alone; so is an instruction written by the operator ADR 0056 names (the configured `operator` login in Actions; locally, the login `gh` is signed in as); any other instruction counts like a rejected finding; fixed and rejected findings need `memory.min_evidence` different pull requests, and a fix supports only a convention, as ADR 0056 already requires | The trial lost per-entry pull request evidence by recording seeded entries as instructions; the existing evidence rule keeps a one-off from becoming a rule | 0075 (new), amends 0056 |
 | 5 | Local: `wachiman memory seed` writes drafts and shows each one in full with its id; `memory seed --accept <id>...` moves the named drafts into personal memory. There is no "accept all". Nothing takes effect before acceptance | Memory premise: a person approves every entry's exact text; naming each id keeps acceptance a deliberate act, while two steps keep the command usable by an agent the developer directs | reuses 0056 |
 | 6 | Hygiene is enforced in code on the model's output: rule at most 240 characters, no pull request, commit, date, version pin or line number in `rule` or `why`, no path exclusion in `scope`, evidence that resolves, and no duplicate of a loaded entry | A prompt rule alone is a request; the issue's acceptance criterion asks for a test on the drafting output | 0075 (new) |
-| 7 | A bot finding counts as evidence only with a reply from a non-bot account that fixes or rejects it with a reason | Issue default for open question 3; matches the "never on its own say-so" rule | reuses 0056 |
-| 8 | Without `--force`, the seed runs only when fewer than 5 entries are loaded | Issue default for open question 1 | — |
+| 7 | A bot finding counts as evidence only with a reply from a non-bot account that fixes or rejects it with a reason | The memory seed issue's default for its open question 3; matches the "never on its own say-so" rule | reuses 0056 |
+| 8 | Without `--force`, the seed runs only when fewer than 5 entries are loaded | The memory seed issue's default for its open question 1 | — |
 | 9 | `--at <commit>` reads files at that commit and only pull requests merged before it | The replay needs the seed to see only history before the evaluated commits | — |
-| 10 | Remote: a reusable workflow with only a `workflow_call` trigger; the consumer's caller uses `workflow_dispatch`. A drafting job with read-only permissions calls the model and hands the drafts on as an artifact; a writing job with no model call re-runs the hygiene check and writes through the existing `wachiman/memory` path, one commit per entry, one draft pull request. That pull request is the approval: memory is read from the base commit, so nothing takes effect until a person merges it. The workflow takes the same `operator` input as `wachiman-memory.yml` and refuses a run dispatched by anyone else; that dispatch is the explicit request ADR 0056 decision 11 requires before Wachiman writes a memory branch to a repository with no memory. The pull request body says the entries are seed drafts awaiting review and lists each entry's evidence; each entry is its own commit, so a reviewer drops an unwanted one before merging | Wachiman never pushes a memory branch unasked. Review threads hold text other people wrote, so the job that reads them holds no write token; what reaches the writing job is model output, re-checked by the hygiene rules in code, and a person still merges the pull request | 0075 (new), amends 0056 |
+| 10 | Remote: a reusable workflow with only a `workflow_call` trigger; the consumer's caller uses `workflow_dispatch`. A drafting job with read-only permissions calls the model and hands the drafts on as an artifact; a writing job with no model call re-runs the hygiene check and writes through the existing `wachiman/memory` path, one commit per entry, one draft pull request; when the branch or its draft pull request already exists, the commits are added to it, as `proposeCandidate` does today. That pull request is the approval: memory is read from the base commit, so nothing takes effect until a person merges it. The workflow takes the same `operator` input as `wachiman-memory.yml` and refuses a run dispatched by anyone else; that dispatch is the explicit request ADR 0056 decision 11 requires before Wachiman writes a memory branch to a repository with no memory. The pull request body says the entries are seed drafts awaiting review and lists each entry's evidence; each entry is its own commit, so a reviewer drops an unwanted one before merging | Wachiman never pushes a memory branch unasked. Review threads hold text other people wrote, so the job that reads them holds no write token; what reaches the writing job is model output, re-checked by the hygiene rules in code, and a person still merges the pull request | 0075 (new), amends 0056 |
 | 11 | The seed stores no code map. Tree-sitter, when it lands, checks scopes and named symbols; it never derives a scope | The independent attack in the memory seed issue showed where code is today is not where a rule applies | 0075 (new) |
 
 ## Layers
@@ -60,8 +60,8 @@ flowchart LR
 | # | What it builds | Criteria | Risk | Depends on |
 | --- | --- | --- | --- | --- |
 | 1 | Scope filtering before the prompt, and where `propose` writes a new committed entry | AC1, AC2, AC3, AC4, AC19 | 🟡 Medium | — |
-| 2 | `seed` evidence source and `wachiman memory seed` in local mode | AC5, AC6, AC7, AC8, AC9, AC10 | 🟡 Medium | 1 |
-| 3 | Remote mode: manual reusable workflow, one draft pull request | AC11, AC12, AC13 | 🟡 Medium | 1, 2 |
+| 2 | `seed` evidence source and `wachiman memory seed` in local mode | AC5, AC6, AC7, AC8, AC9, AC10, AC18 (its own outbound calls) | 🟡 Medium | 1 |
+| 3 | Remote mode: manual reusable workflow, one draft pull request | AC11, AC12, AC13, AC18 (the workflow) | 🟡 Medium | 1, 2 |
 | 4 | Tree-sitter assists: scope counterexamples, named-symbol check, area-table proposal | AC14, AC15, AC16 | 🔴 High | 2, the context graph's tree-sitter layer on `main` |
 | 5 | Replay with and without the seed, and the docs | AC17, AC18 | 🟢 Low | 2 |
 
@@ -86,7 +86,7 @@ flowchart LR
 - A seeded entry's `rule` carries a pull request number or a date, and goes stale on the next merge.
 - A seeded entry excludes generated paths, which belongs in `.wachiman.yml`.
 - A finding the bot posted and nobody answered becomes a rule on the bot's say-so.
-- The seed writes to personal memory, or pushes a branch, without a person accepting the entries.
+- The seed writes to personal memory without a person accepting the entries, or pushes a branch nobody dispatched.
 - The remote workflow runs on its own (schedule, push, pull request).
 - The replay's seed sees the pull requests whose commits it then evaluates.
 - A draft cites a file that does not exist at the base commit.
@@ -99,7 +99,7 @@ flowchart LR
 - [ ] **AC4** `propose` of a committed entry scoped `src/memory/**` writes it into the area file that `index.md` maps `src/memory/**` to; with rows for both `src/**` and `src/memory/**` it picks the `src/memory/**` file; a covering row that names `archive.md`, a missing file or a non-plain name is skipped; with no usable row it writes `index.md`; personal `propose` is unchanged.
 - [ ] **AC5** `memory add --source seed` with `--seed-file <path>` or `--seed-pr <n>=fixed|rejected|instruction` (repeatable; `--file` keeps its current meaning, the entry-fields file) writes one evidence line per item; `memory check` accepts the entry, the evidence parser reads every line back, and `propose --from-personal` accepts it when its evidence meets decision 4 (a fix-only exception and a single rejected finding are refused).
 - [ ] **AC6** On a repository with no memory, `memory seed` writes at most 10 drafts, each with evidence naming files that exist at the base commit or merged pull requests in the window; personal memory is unchanged until `memory seed --accept`.
-- [ ] **AC7** A draft with a pull request number, commit hash, date, version pin or line number in `rule` or `why`, a rule over 240 characters, a `!` glob in `scope`, unresolvable evidence, or a rule that duplicates a loaded entry is rejected with a reason (test on fixed model output).
+- [ ] **AC7** A draft with a pull request number, commit hash, date, version pin or line number in `rule` or `why`, a rule over 240 characters, a `!` glob in `scope` (the enforceable form of a path exclusion; a rule that asks to skip files is caught at review), unresolvable evidence, or a rule that duplicates a loaded entry is rejected with a reason (test on fixed model output).
 - [ ] **AC8** With 5 or more entries loaded, `memory seed` makes no model call, exits 0 and says why; `--force` drafts anyway.
 - [ ] **AC9** `memory seed --at <commit>` reads files at that commit and lists only pull requests merged before that commit's date.
 - [ ] **AC10** A bot comment with no reply from a non-bot account is not counted as evidence (unit test on the thread filter).
@@ -169,7 +169,8 @@ Steps:
 
 Evidence lines extend `evidenceLine` and `parseEvidenceLine` in `src/memory/candidates.ts`, one
 line per item: `<date> seed from a file, file docs/adr/0056-….md`, or `<date> seed from a fixed
-finding, pull request 12` (also `from a rejected finding`, `from an instruction`). `proposability`
+finding, pull request 12` (also `from a rejected finding`, `from an operator instruction`, `from an
+instruction`; only the operator kind is enough alone). `proposability`
 counts them under decision 4.
 
 ### Remote mode (layer 3)
@@ -203,8 +204,10 @@ so this layer is not built here; a follow-up issue tracks it.
 
 ### Replay (layer 5)
 
-`docs/memory-replay.md` protocol, with the memory arm replaced by personal memory filled by
-`memory seed --at F --force`, every valid draft accepted by naming its id, against `--no-memory`. The seed's window ends at
+`docs/memory-replay.md` protocol with two arms that differ only in the seed: both load the
+committed memory at F, and each runs with its own `WACHIMAN_HOME`; the seeded arm's home holds the
+personal memory filled by `memory seed --at F --force`, every valid draft accepted by naming its id,
+and the other arm's home holds no personal memory. The seed's window ends at
 F, so no evaluated pull request is in its evidence (the protocol's rule 5).
 
 ### References

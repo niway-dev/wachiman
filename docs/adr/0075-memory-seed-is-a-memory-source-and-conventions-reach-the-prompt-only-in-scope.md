@@ -55,10 +55,10 @@ approved 10 of 16. It showed three gaps:
 3. **A new committed entry goes into the area file of the most specific area-table row that covers
    every glob in its scope** (equal globs, or a row `P/**` whose prefix starts every scope glob),
    among rows the loader would load (a plain `*.md` name other than `index.md` or `archive.md`,
-   present); otherwise into `index.md`.
+   present), the first such row when two are equally specific; otherwise into `index.md`.
 4. **Seeded drafts pass a hygiene check in code**, not only in the prompt: rule at most 240
    characters; no pull request, commit, date, version pin or line number in `rule` or `why`; no
-   path exclusion; evidence that resolves; no duplicate of a loaded entry; at most 10 per run.
+   `!` glob in the scope; evidence that resolves; no duplicate of a loaded entry; at most 10 per run.
 5. **The seed stores no code map.** Tree-sitter, when its layer is on `main`, checks scopes
    (counterexamples shown to the approver) and named symbols (three outcomes: `missing`,
    `ambiguous`, `unsupported`; base and head snapshots; the symbol's file joins `holds while`;
