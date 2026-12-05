@@ -62,14 +62,17 @@ const languageOfFile = (file: string): LspLanguage | undefined => LANGUAGE_OF[ex
  * finds a column with `String.prototype.indexOf` on the line it read, and a JavaScript string index counts
  * UTF-16 code units, so the column goes through unchanged; no tree-sitter byte offset is involved.
  */
-export function resolverOf(clients: Map<LspLanguage, LanguageServerClient>): Resolver {
+export function resolverOf(clients: Map<LspLanguage, LanguageServerClient>, tally?: Map<LspLanguage, { asked: number; resolved: number }>): Resolver {
   return {
     async definition(file, line, col): Promise<Loc | null> {
       const language = languageOfFile(file);
       const client = language ? clients.get(language) : undefined;
       if (!client) return null;
+      const counts = tally?.get(language!);
+      if (counts) counts.asked++;
       const found = await client.definition(file, line, col);
       if (!found || found.length !== 1) return null;
+      if (counts) counts.resolved++;
       return { file: found[0]!.file, line: found[0]!.line, col: found[0]!.character };
     },
   };
@@ -108,12 +111,13 @@ export async function runContextGraph(input: ContextGraphRunInput): Promise<Cont
     }
     const start = input.startServer ?? ((language, root) => startLanguageServer({ language, root }));
     const lspNotes: string[] = [];
+    const tally = new Map<LspLanguage, { asked: number; resolved: number }>();
     await Promise.all(
       [...wanted].map(async (language) => {
         const result = await start(language, input.repoDir).catch((error) => ({ client: null, reason: String(error) }) as StartResult);
         if (result.client) {
           clients.set(language, result.client);
-          lspNotes.push(`started ${binaryOf(result.client)} in ${result.client.stats.startMs} ms`);
+          tally.set(language, { asked: 0, resolved: 0 });
         } else {
           lspNotes.push(/not found/.test(result.reason) ? `not found: ${result.reason}` : `not started: ${result.reason}`);
         }
@@ -124,13 +128,16 @@ export async function runContextGraph(input: ContextGraphRunInput): Promise<Cont
       index,
       diff: input.files.filter((f) => f.patch).map((f) => ({ file: f.filename, patch: f.patch! })),
       readFile: (file) => readHeadLines(input.repoDir, file),
-      ...(clients.size > 0 ? { resolver: resolverOf(clients) } : {}),
+      ...(clients.size > 0 ? { resolver: resolverOf(clients, tally) } : {}),
       head: input.head,
       ...(input.pr ? { pr: input.pr } : {}),
     });
     const graphMs = now() - graphStarted;
-    for (const client of clients.values()) {
-      if (client.stats.gaveUp) lspNotes.push(`${binaryOf(client)} gave up after ${MAX_CONSECUTIVE_TIMEOUTS} timeouts in a row`);
+    for (const [language, client] of clients) {
+      const counts = tally.get(language)!;
+      let note = `started ${binaryOf(client)} in ${client.stats.startMs} ms, resolved ${counts.resolved} of ${counts.asked} ambiguous name(s)`;
+      if (client.stats.gaveUp) note += `, gave up after ${MAX_CONSECUTIVE_TIMEOUTS} timeouts`;
+      lspNotes.push(note);
     }
     const lspText = lspNotes.length > 0 ? lspNotes.sort().join("; ") : "off";
 

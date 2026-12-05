@@ -94,7 +94,7 @@ describe("runContextGraph", () => {
     });
     if ("skipped" in run) throw new Error(run.skipped);
     expect(started.sort()).toEqual(["go", "typescript"]);
-    expect(run.line).toContain("lsp started gopls in 42 ms; started typescript-language-server in 42 ms");
+    expect(run.line).toContain("lsp started gopls in 42 ms, resolved 0 of 0 ambiguous name(s); started typescript-language-server in 42 ms, resolved 0 of 0 ambiguous name(s)");
     expect(go.shutdowns()).toBe(1);
     expect(ts.shutdowns()).toBe(1);
   });
@@ -111,8 +111,8 @@ describe("runContextGraph", () => {
       startServer: async () => ({ client: go.client }),
     });
     if ("skipped" in run) throw new Error(run.skipped);
-    expect(run.line).toContain("lsp gopls gave up after 3 timeouts in a row; started gopls in 42 ms");
-    expect(JSON.parse(run.json).lsp).toContain("gopls gave up");
+    expect(run.line).toContain("lsp started gopls in 42 ms, resolved 0 of 0 ambiguous name(s), gave up after 3 timeouts");
+    expect(JSON.parse(run.json).lsp).toContain("gave up after 3 timeouts");
   });
 
   test("a server that is not found is named in the line, and no server starts for a language the change does not touch", async () => {
@@ -190,6 +190,15 @@ describe("resolverOf", () => {
     expect(col).toBe(text.length - "capText".length);
     expect(await resolver.definition("pkg/store/store.go", 24, col)).toEqual({ file: "pkg/x.go", line: 3, col: 5 });
     expect(go.calls).toEqual([["pkg/store/store.go", 24, col]]);
+  });
+
+  test("counts the names sent to a server and the ones it answered with a single location", async () => {
+    const tally = new Map([["go" as LspLanguage, { asked: 0, resolved: 0 }]]);
+    const one = resolverOf(new Map([["go", fakeClient("go", [{ file: "x.go", line: 1, character: 0 }]).client]]), tally);
+    await one.definition("a.go", 1, 0);
+    await one.definition("a.go", 2, 0);
+    await resolverOf(new Map([["go", fakeClient("go").client]]), tally).definition("a.go", 3, 0);
+    expect(tally.get("go")).toEqual({ asked: 3, resolved: 2 });
   });
 
   test("several locations, no location or no server for the language is no answer", async () => {
