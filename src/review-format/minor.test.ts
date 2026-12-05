@@ -1,4 +1,3 @@
-// Views are built by hand, as in `fit.test.ts`.
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
