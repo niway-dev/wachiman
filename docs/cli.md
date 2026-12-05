@@ -949,12 +949,16 @@ only after the owner approves it.
   (for an exception), `--title <text>` sets a short heading (default: the start of the rule) and
   `--branch <name>` names the branch an instruction came from (default: the current branch). The id is the digest of
   kind, scope, rule, why and `holds while`, so adding the same entry again only adds evidence. There
-  are three sources. `--source instruction` (the default) is an explicit instruction with a reason, from
+  are four sources. `--source instruction` (the default) is an explicit instruction with a reason, from
   the current branch or `--pr <n>`; it is proposable with one piece of evidence. `--source judged` and
   `--source fixed` need `--finding <id>`: the evidence is checked against the local loop history (a
   `wrong` verdict with a reason, or the loop's `probably-fixed` mark) and its reference is the loop's
-  branch or `--pr`. A fix supports only a convention, never an exception. Reactions and silence are
-  not a source. `--agent` records that an agent wrote the reply.
+  branch or `--pr`. `--source seed` is evidence a seed draft cites, named item by item with
+  `--seed-file <path>` (a repository path at the seed commit) and `--seed-pr <n>=<kind>` (`kind` is
+  `fixed`, `rejected`, `instruction` or `operator-instruction`), both repeatable; it refuses `--finding`,
+  `--pr` and `--branch`, and is not checked against a commit or GitHub when added (the checks are
+  `memory seed`'s). A fix supports only a convention, never an exception, whatever the source.
+  Reactions and silence are not a source. `--agent` records that an agent wrote the reply.
 - `memory candidates` lists them and says which can be proposed, which were proposed, and which were
   written to your personal memory (`personal <date>`, still proposable to the team): a candidate found by the tool needs
   `memory.min_evidence` pieces of evidence (default 2) from different pull requests or branches;
@@ -1015,27 +1019,38 @@ repeats a loaded entry is rejected.
 `biome.json*`, `.eslintrc*`, `eslint.config.*`, `.prettierrc*`, `tsconfig*.json`, `CODEOWNERS`,
 `.github/CODEOWNERS` and `CONTRIBUTING.md`, each cut at 16 KB and all together at 160 KB. The commit is
 `--at <commit>`, or the default branch head as `wachiman local` finds its base (`origin/HEAD`, else
-`main`). Through `gh` it reads the merged pull requests of the repository's github.com `origin`
-that were merged before that commit's date (at most `--limit-prs`, default 100; `--at` therefore also
+`main`). Through `gh` it reads the merged pull requests of the repository `origin` names: a
+github.com remote is used as it is, and a remote on an SSH host alias (such as `git@work:acme/widgets.git`)
+is confirmed with `gh repo view`, which resolves the host `gh` is signed in to; when `gh` cannot
+confirm it the command stops with a usage error that names the host (a GitHub Enterprise host that
+`gh` is not signed in to is therefore not read). The pull requests it reads are those merged before that commit's date (at most `--limit-prs`, default 100; `--at` therefore also
 bounds the history) and their review threads. A thread whose comments are all from bot accounts is
 dropped, and a thread that a bot opened is kept only when a non-bot account replied. A thread is
 "fixed" when GitHub marks its cited lines as changed by a later commit of the pull request. The model
-works in a read-only copy of the commit, so it can check a rule against the code.
+works in a read-only copy of the commit, so it can check a rule against the code. The reads from
+`gh` share a budget of 10 minutes; when it runs out, the output names the pull request it stopped at and
+the older ones go without threads. The threads file the model reads is cut at 400 KB, oldest pull
+request first, and the output says how many threads were left out.
 
 *Evidence.* Each draft cites files at the commit or merged pull requests from the window. A
+pull request cited as evidence must have a review thread left after the bot filter. A
 `fixed` item needs a fixed thread in that pull request. An `operator-instruction` item needs a comment
 by the login `gh` is signed in as (`gh api user`) in that pull request; otherwise it counts as a plain
 `instruction`, which, like a fixed or rejected finding, needs `memory.min_evidence` different pull
 requests. A file is enough alone. The hygiene rules (one rule of at most 240 characters; no pull
 request number, commit hash, date, version or line reference in the rule or the why; no path
-exclusions; at most 10 drafts) are checked in code.
+exclusions; at most 10 drafts) are checked in code. An exception with a `fixed` item is refused: a fix
+supports only a convention.
 
 *Output.* `--format json` prints the object `wachiman.memory-seed/1` (`base`, `loaded`, `drafts`,
 `rejected`, `overCap`, `malformed`, `notes`; with the gate, `gated` and no drafts), and `--output
 <file>` writes the result to that file instead of printing it. Exit 0 on a result (including no
 valid draft and the gate), 1 when the call failed or its output was not a list of drafts (nothing is
 stored, and an earlier set of drafts stays), 2 on a usage error. The drafts are kept in
-`~/.wachiman/memory-seed/<repository key>.json`; a run with no valid draft keeps the earlier ones.
+`~/.wachiman/memory-seed/<repository key>.json`. A run with valid drafts replaces the earlier
+unaccepted ones and says so; a run with none keeps them and says when they were made. Options take
+`--name value` or `--name=value`. The drafting call is recorded in the [usage log](usage-log.md) as a `seed`
+run; Ctrl-C stops it, removes its temporary copies, stores nothing and exits 130.
 
 **Measuring what memory does (layer 7).** `memory report` prints what the local history says,
 without calling a model. It writes nothing, except that a run file in the history that cannot be read is set aside under a new name (with a warning), as in every command that reads the history:
