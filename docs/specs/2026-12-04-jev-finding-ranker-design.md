@@ -78,8 +78,8 @@ a constraint T is fitted under (AC16); it becomes a stop only when no T meets it
 1. Threshold value. Layer 1c measured the gate (Spearman 0.994 on 1,338 exact-commit findings; 0 of
    50 findings changed section across 3 calls) and AC16 gives T = 5.1: 732 findings moved, 27.4% of all
    2,670 findings and 49.7% of the 1,472 eligible Consider findings, 11.7% of goldens and 3.8% of High/Critical goldens hidden on the held-out runs
-   (`docs/research/2026-12-04-jev-ranker-agreement.md`, which lands with layer 1c's pull request, where AC7
-   and AC16 are checked). Layer 1 holds the provisional 5 until then.
+   (reported in `docs/research/2026-12-04-jev-ranker-agreement.md`, which layer 1c's pull request adds; the
+   figures cannot be checked from this commit alone). Layer 1 ships the provisional 5, and layer 1c sets 5.1.
 2. Whether to also show Jev's `confidence` field. It is not measured, so this spec does not use it.
 3. TypeSafe's data retention and training policy was not found in primary sources. It must be read
    before the docs in layer 3 describe it. Until then, `SECURITY.md` states that it is unknown.
@@ -122,7 +122,7 @@ a constraint T is fitted under (AC16); it becomes a stop only when no T meets it
 - [ ] **AC6** Jev dollars are included in the run cost that ends the cost line, and Jev tokens and dollars appear in Run details, the budget estimate and the ledger record. The ledger gets one summed row per run (`model: jev-1.14.0`, `auth: api-key`), so the 200-call limit of a settle is never approached, and its dollars count toward the account's spend limit like any model call. `docs/ledger-api.md` needs no change. The line's existing readers (the spend ceiling's sum, the model reader and the benchmark parser) read a line from a ranked run unchanged (tests over a fake Jev server).
 - [ ] **AC7** Before T is chosen, a report in `docs/research/` gives the Spearman agreement of the engine's state builder with the cached benchmark scores on the exact-commit findings, and the share of findings that change section across 3 repeat calls on 50 states, measured at the provisional T = 5 (the replay's candidate: it moves 26% of the held-out findings, close to the benchmark's 30% share). The gate passes when Spearman is at least 0.8 and at most one finding in ten changes section; otherwise building stops and the owner gets the numbers.
 - [ ] **AC8** The result JSON stores, per scored finding, `behaves`, `importance`, the rule name, the prompt version and the section. The run-level object, `execution.ranker`, stores status (`ran`, `none`, `partial`, `failed`, `no-key`), calls, unscored count, tokens and dollars. The status follows the order in Calls and failure: `no-key` when the key is missing; `failed` when the endpoint was refused by the URL rule, whatever the findings, or when at least one finding was eligible and all stayed unscored; `none` when key and endpoint were accepted and no Consider finding was eligible. With the ranker off, no ranker field appears. `/1` output (`wachiman local --format json` on a commit) drops every ranker field, as it drops `priority` and `arm`, and keeps only the ranked order; the schema test checks that. The `/2` schema change is additive and optional: the per-finding fields go on the finding and the run-level object under `execution`, the two places where readers accept unknown fields (`docs/formats/README.md`), and the schema test validates a result with and without them.
-- [ ] **AC9** The `ranker` input and `WACHIMAN_RANKER` are empty by default: empty uses `.wachiman.yml` at the base commit, and only an explicit `off` or `jev` overrides it (test). A `.wachiman.yml` change to `ranker` on the pull request's head has no effect (test). Locally, `.wachiman.yml` is ignored for `ranker`, and the ranker runs only with `--ranker jev` or `WACHIMAN_RANKER=jev` (test).
+- [ ] **AC9** The `ranker` input and `WACHIMAN_RANKER` are empty by default: empty uses `.wachiman.yml` at the base commit, and only an explicit `off` or `jev` overrides it (test). A `.wachiman.yml` change to `ranker` on the pull request's head has no effect (test). Locally, `.wachiman.yml` is ignored for `ranker`, and the ranker runs only with `--ranker jev` or `WACHIMAN_RANKER=jev` (test). An unknown value in the input, the environment or the file warns and means `off`, never `jev`; an unknown `--ranker` value is a usage error (test).
 - [ ] **AC10** Demo-shop scenarios reviewed with Haiku 5.5 high, with and without the ranker, are reported: findings per section, planted bugs in each section, and cost.
 - [ ] **AC11** The state builder reads the cited file from the git object at the reviewed SHA. It rejects absolute paths and paths that escape the repository (it sends the finding alone), and a line past the end of the file sends the last 61 lines. With `--working-tree staged` it reads the index; with `--working-tree all` it reads only a tracked regular file inside the repository and sends the finding alone for a symlink or an untracked or ignored file (tests).
 - [ ] **AC12** A "Probably minor" row shows its number, location, title and the first paragraph of the model's body. A "Probably minor" row also carries the one-line priority and Track record of a threadless row. In size fitting, the rows are first reduced to one line each (number, location, title, priority word), and only then shrunk to a count naming the result JSON. In the 422 fallback they are listed in the same collapsed section, with the same first paragraph, and the "Details of each finding" section does not repeat them (fixture tests).
@@ -188,7 +188,8 @@ Rows are numbered after ordering: the main rows of To consider first, then "Prob
 sequence, so numbers stay consecutive and the 422 "Details" section matches them. A finding's number
 can therefore differ between a run with the ranker and one without. The To consider heading counts every
 Consider finding, minor ones included, as the glance line does: a heading that counted only the main
-rows read "To consider (0)" above "Probably minor (3)" on the first real ranked review. The "collapsed
+rows read "To consider (0)" above "Probably minor (3)" on the first real ranked review
+([the dogfood pull request's first review](https://github.com/niway-dev/wachiman/pull/388#pullrequestreview-6198234359)). The "collapsed
 above eight rows" rule for To consider counts only the main rows. A "Probably minor" row shows its number, location,
 title, the one-line priority and Track record that the priority spec gives every threadless row (the
 ranker changes no word, so a Should can appear here), and the first paragraph of the model's body: the finding has no
@@ -235,11 +236,11 @@ later analysis split a cell if the two groups turn out to differ.
 
 | Where | Name | Values |
 | --- | --- | --- |
-| Workflow input | `ranker` | empty (default: use `.wachiman.yml`), `off` or `jev` |
+| Workflow input | `ranker` | empty (default: use `.wachiman.yml`), `off` or `jev`. Any other value warns and means `off`, and still overrides the file, so a typo never turns the ranker on (the same rule as `WACHIMAN_RANKER`) |
 | Workflow secret | `TYPESAFE_API_KEY` | optional |
 | Environment | `WACHIMAN_RANKER`, `TYPESAFE_API_KEY`, `WACHIMAN_RANKER_URL` | as above; the URL defaults to `https://api.typesafe.ai/v1/systemone` and is read only from the environment, never from `.wachiman.yml`. It must be `https`; plain `http` is accepted only on loopback (`localhost`, `127.0.0.1`, `[::1]`), for tests, the loopback rule the ledger read (`src/ledger-read/credentials.ts`) and telemetry (`src/telemetry/send.ts`) already follow. The reusable workflows have no input for it, so in CI the default endpoint is always used; the override serves local runs and a consumer's own workflow that runs the CLI. A URL that carries a user name or password, or any other URL, makes no call, and a redirect is refused |
-| `.wachiman.yml` (base commit, CI only) | `ranker` | `off` or `jev`; ignored by local reviews |
-| CLI | `wachiman local --ranker jev` | turns it on locally; `WACHIMAN_RANKER=jev` does the same |
+| `.wachiman.yml` (base commit, CI only) | `ranker` | `off` or `jev`; any other value warns and means `off`; ignored by local reviews |
+| CLI | `wachiman local --ranker jev` | turns it on locally; `WACHIMAN_RANKER=jev` does the same. `--ranker` with any value but `off` or `jev` is a usage error |
 
 `ranker` is a top-level string, like `mode`, not a `review.<name>` boolean. It names which ranker runs
 (`jev` today, possibly another later), and it is read differently from `review.*`: `review` keys are read
