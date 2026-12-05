@@ -421,6 +421,27 @@ echo '{"type":"turn.completed","usage":{"input_tokens":10,"output_tokens":1}}'`)
     expect(provider.leaksSecret(["rt_new_abcdefghijklmnopqrstuvwxyz"])).toBe(true);
   });
 
+  test("a refresh that cannot be written back is reported, and the call still succeeds", async () => {
+    const signIn = mkdtempSync(join(tmpdir(), "codex-signin-"));
+    writeFileSync(join(signIn, "auth.json"), '{"token":"A"}');
+    const binary = stubBinary(`
+out=$(${flagValue("--output-last-message")}); cat >/dev/null; echo '{}' > "$out"
+printf '{"tok' > "$CODEX_HOME/auth.json"
+echo '{"type":"turn.completed","usage":{"input_tokens":10,"output_tokens":1}}'`);
+    const warned: string[] = [];
+    const provider = new CodexProvider({
+      model: "gpt-6.1-sol",
+      requireApiKey: false,
+      binary,
+      signInHome: signIn,
+      warn: (l) => warned.push(l),
+    });
+    const result = await provider.run(request);
+    expect(result.isError).toBe(false);
+    expect(warned.join("\n")).toContain("codex login");
+    expect(readFileSync(join(signIn, "auth.json"), "utf8")).toBe('{"token":"A"}');
+  });
+
   test("the sign-in home: CODEX_HOME when set and not empty, else ~/.codex", () => {
     expect(codexSignInHome({ CODEX_HOME: "/c", HOME: "/h" })).toBe("/c");
     expect(codexSignInHome({ CODEX_HOME: "", HOME: "/h" })).toBe("/h/.codex");

@@ -359,6 +359,8 @@ export class CodexProvider implements ProviderAdapter {
        * environment, and `LOCAL_CONFIG` is added. See docs/providers/codex.md.
        */
       signInHome?: string;
+      /** Where a sign-in that could not be written back is reported. Default: stderr. */
+      warn?: (line: string) => void;
     },
   ) {
     this.binary = opts.binary ?? BINARY;
@@ -451,11 +453,18 @@ export class CodexProvider implements ProviderAdapter {
       const timedOut = run.signal === "SIGKILL";
       // Also after a kill: a refresh may already be in the copy, and `returnSignIn` refuses a half-written one.
       if (signInHome !== undefined && lent !== undefined) {
+        // ADR 0073 decision 2: the write-back is best effort and never fails a call already paid for.
+        let outcome: ReturnType<typeof returnSignIn> | "failed";
         try {
-          if (returnSignIn(signInHome, codexHome, lent) === "returned")
-            this.rememberSecrets(readFileSync(join(signInHome, SIGN_IN_FILE), "utf8"));
+          outcome = returnSignIn(signInHome, codexHome, lent);
         } catch {
-          // ADR 0073 decision 2: the write-back is best effort and never fails a call already paid for.
+          outcome = "failed";
+        }
+        if (outcome === "returned") this.rememberSecrets(readFileSync(join(signInHome, SIGN_IN_FILE), "utf8"));
+        if (outcome === "damaged" || outcome === "failed") {
+          (this.opts.warn ?? ((line: string) => process.stderr.write(`${line}\n`)))(
+            `codex: the call refreshed its sign-in but it could not be written back to ${join(signInHome, SIGN_IN_FILE)} (${outcome}). If \`codex\` says you are signed out, run \`codex login\`.`,
+          );
         }
       }
       if (!timedOut && (run.error || !run.stdout)) {
