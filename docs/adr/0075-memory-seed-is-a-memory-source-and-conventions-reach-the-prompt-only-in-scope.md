@@ -5,8 +5,9 @@
 - **Date:** 2026-12-05
 - **Spec:** [memory seed](../specs/2026-12-05-memory-seed-design.md)
 - **Amends:** [ADR 0056](0056-repository-memory-lives-in-wachiman-memory-and-changes-only-through-one-draft-pull-request.md)
-  decision 4 (the sources of an entry gain a fourth, the seed) and the write path (where a new entry
-  is placed), and [ADR 0057](0057-a-memory-exception-is-applied-after-discovery-and-every-muted-finding-is-shown.md)
+  decision 4 (the sources of an entry gain a fourth, the seed), the write path (where a new entry
+  is placed), and decisions 5 and 7 for the remote seed only (its draft pull request, not an id shown
+  to the operator, is the approval of each entry's exact text), and [ADR 0057](0057-a-memory-exception-is-applied-after-discovery-and-every-muted-finding-is-shown.md)
   decision 1 ("conventions are part of the review prompt" becomes "conventions in scope are"). It
   supersedes neither: memory's location, base-commit reads, budgets, the single write path, and the
   muting rules stay as those ADRs decide.
@@ -32,12 +33,17 @@ approved 10 of 16. It showed three gaps:
 
 ## Decision
 
-1. **The seed is a fourth source of entries.** Its evidence is either a file at the base commit or
-   pull requests whose review threads show the outcome: a fix in at least `memory.min_evidence`
-   pull requests, a rejection with a reason, or an explicit instruction. A bot finding counts only
+1. **The seed is a fourth source of entries.** Each evidence line names one item and its kind: a
+   file at the base commit, or a pull request whose review thread shows an explicit instruction, a
+   fixed finding or a finding rejected with a reason. A file or an instruction is enough alone;
+   fixed and rejected findings need `memory.min_evidence` different pull requests, and a fix
+   supports only a convention, as ADR 0056 decision 4 already requires. A bot finding counts only
    with a reply from a non-bot account. A person accepts every seeded entry before it takes effect:
-   locally by accepting drafts into personal memory, remotely by the draft pull request on
-   `wachiman/memory`. The seed never runs on its own.
+   locally by accepting drafts into personal memory; remotely by merging the draft pull request on
+   `wachiman/memory`, which shows each entry's exact text in its own commit, and which takes effect
+   only once merged because memory is read from the base commit. In Actions the model call runs in
+   a job without write permission; the writing job makes no model call and re-checks the drafts.
+   The seed never runs on its own.
 2. **A convention reaches the prompt only when its scope matches a changed reviewable path** (the
    path set that already selects area files and activates exceptions), for committed and personal
    memory. This is a bug fix under ADR 0064, not opt-in behavior: the scope field already means

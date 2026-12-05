@@ -45,21 +45,21 @@ flowchart LR
 | --- | --- | --- | --- |
 | 1 | A convention reaches the prompt only when its scope matches a changed reviewable path, the same path set that selects area files. This holds for `index.md`, area files and personal memory. Exceptions already behave this way | The scope field already means "where this applies"; exceptions honor it in code; the trial on the memory seed issue saw a convention applied outside its scope because personal memory is one always-loaded file | 0075 (new), amends 0057 |
 | 2 | Decision 1 is a bug fix, not opt-in behavior | ADR 0064 lets bug fixes change reviews without a setting. A setting that is off by default would keep a defect the scope field was written to prevent | 0075 (new), applies 0064 |
-| 3 | A new committed entry goes into the area file whose area-table row covers every glob in its scope (a row `P/**` covers globs that start with `P/`, or the globs are equal); otherwise `index.md`. Personal memory stays one file | Area files make scope gate loading as well as rendering; the fallback keeps every entry reachable | 0075 (new), amends 0056 |
-| 4 | `seed` is a fourth evidence source. Its evidence is a file at the base commit, or pull requests whose threads show the outcome (a fix in at least `memory.min_evidence` pull requests, a rejection with a reason, or an explicit instruction) | The trial lost per-entry pull request evidence by recording seeded entries as instructions | 0075 (new), amends 0056 |
+| 3 | A new committed entry goes into the area file of the most specific area-table row that covers every glob in its scope (a row `P/**` covers globs that start with `P/`, or the globs are equal), among rows the loader would load (a plain `*.md` name, not `index.md` or `archive.md`, present); otherwise `index.md`. Personal memory stays one file | Area files make scope gate loading as well as rendering; picking only loadable rows and the fallback keep every entry reachable | 0075 (new), amends 0056 |
+| 4 | `seed` is a fourth evidence source, one evidence line per item, each naming its kind: a file at the base commit, or a pull request whose thread shows an explicit instruction, a fixed finding or a finding rejected with a reason. A file or an instruction is enough alone; fixed and rejected findings need `memory.min_evidence` different pull requests, and a fix supports only a convention, as ADR 0056 already requires | The trial lost per-entry pull request evidence by recording seeded entries as instructions; the existing evidence rule keeps a one-off from becoming a rule | 0075 (new), amends 0056 |
 | 5 | Local: `wachiman memory seed` writes drafts; `memory seed --accept <ids\|all>` moves accepted drafts into personal memory. Nothing takes effect before acceptance | Memory premise: a person approves every entry. Two steps keep the command scriptable by agents | reuses 0056 |
 | 6 | Hygiene is enforced in code on the model's output: rule at most 240 characters, no pull request, commit, date, version pin or line number in `rule` or `why`, no path exclusion in `scope`, evidence that resolves, and no duplicate of a loaded entry | A prompt rule alone is a request; the issue's acceptance criterion asks for a test on the drafting output | 0075 (new) |
 | 7 | A bot finding counts as evidence only with a reply from a non-bot account that fixes or rejects it with a reason | Issue default for open question 3; matches the "never on its own say-so" rule | reuses 0056 |
 | 8 | Without `--force`, the seed runs only when fewer than 5 entries are loaded | Issue default for open question 1 | — |
 | 9 | `--at <commit>` reads files at that commit and only pull requests merged before it | The replay needs the seed to see only history before the evaluated commits | — |
-| 10 | Remote: a reusable workflow with only a `workflow_call` trigger; the consumer's caller uses `workflow_dispatch`. It writes through the existing `wachiman/memory` path, one commit per entry, one draft pull request | Wachiman never pushes a memory branch unasked | reuses 0056 |
+| 10 | Remote: a reusable workflow with only a `workflow_call` trigger; the consumer's caller uses `workflow_dispatch`. A drafting job with read-only permissions calls the model and hands the drafts on as an artifact; a writing job with no model call re-runs the hygiene check and writes through the existing `wachiman/memory` path, one commit per entry, one draft pull request. That pull request is the approval: memory is read from the base commit, so nothing takes effect until a person merges it | Wachiman never pushes a memory branch unasked; text other people wrote in review threads never reaches a process holding a write token | 0075 (new), amends 0056 |
 | 11 | The seed stores no code map. Tree-sitter, when it lands, checks scopes and named symbols; it never derives a scope | The independent attack in the memory seed issue showed where code is today is not where a rule applies | 0075 (new) |
 
 ## Layers
 
 | # | What it builds | Criteria | Risk | Depends on |
 | --- | --- | --- | --- | --- |
-| 1 | Scope filtering before the prompt, and where `propose` writes a new committed entry | AC1, AC2, AC3, AC4 | 🟡 Medium | — |
+| 1 | Scope filtering before the prompt, and where `propose` writes a new committed entry | AC1, AC2, AC3, AC4, AC19 | 🟡 Medium | — |
 | 2 | `seed` evidence source and `wachiman memory seed` in local mode | AC5, AC6, AC7, AC8, AC9, AC10 | 🟡 Medium | 1 |
 | 3 | Remote mode: manual reusable workflow, one draft pull request | AC11, AC12, AC13 | 🟡 Medium | 1, 2 |
 | 4 | Tree-sitter assists: scope counterexamples, named-symbol check, area-table proposal | AC14, AC15, AC16 | 🔴 High | 2, the context graph's tree-sitter layer on `main` |
@@ -96,21 +96,22 @@ flowchart LR
 - [ ] **AC1** With a convention scoped `src/**` in `index.md` and another in personal memory, a review whose changed paths are only `scripts/a.ts` renders neither into the prompt; a review that changes `src/x.ts` renders both (unit test on the renderer with the changed paths).
 - [ ] **AC2** The result JSON `memory` object reports the number of loaded conventions and the number rendered in scope.
 - [ ] **AC3** An exception whose scope matches no changed path never reaches the matcher (existing behavior, covered by a test).
-- [ ] **AC4** `propose` of a committed entry scoped `src/memory/**` writes it into the area file that `index.md` maps `src/memory/**` to; with no covering row it writes `index.md`; personal `propose` is unchanged.
-- [ ] **AC5** `memory add --source seed` with `--file <path>` or `--pr <n>` (repeatable) writes evidence lines naming those files or pull requests, and `memory check` accepts the entry.
+- [ ] **AC4** `propose` of a committed entry scoped `src/memory/**` writes it into the area file that `index.md` maps `src/memory/**` to; with rows for both `src/**` and `src/memory/**` it picks the `src/memory/**` file; a covering row that names `archive.md`, a missing file or a non-plain name is skipped; with no usable row it writes `index.md`; personal `propose` is unchanged.
+- [ ] **AC5** `memory add --source seed` with `--file <path>` or `--pr <n>` (repeatable, each with its kind) writes one evidence line per item; `memory check` accepts the entry, the evidence parser reads every line back, and `propose --from-personal` accepts it when its evidence meets decision 4 (a fix-only exception and a single rejected finding are refused).
 - [ ] **AC6** On a repository with no memory, `memory seed` writes at most 10 drafts, each with evidence naming files that exist at the base commit or merged pull requests in the window; personal memory is unchanged until `memory seed --accept`.
 - [ ] **AC7** A draft with a pull request number, commit hash, date, version pin or line number in `rule` or `why`, a rule over 240 characters, a `!` glob in `scope`, unresolvable evidence, or a rule that duplicates a loaded entry is rejected with a reason (test on fixed model output).
 - [ ] **AC8** With 5 or more entries loaded, `memory seed` makes no model call, exits 0 and says why; `--force` drafts anyway.
 - [ ] **AC9** `memory seed --at <commit>` reads files at that commit and lists only pull requests merged before that commit's date.
 - [ ] **AC10** A bot comment with no reply from a non-bot account is not counted as evidence (unit test on the thread filter).
-- [ ] **AC11** The reusable seed workflow's only trigger is `workflow_call`, and the caller example in the docs uses `workflow_dispatch`; a test fails on any other trigger.
+- [ ] **AC11** The reusable seed workflow's only trigger is `workflow_call`, the caller example in the docs uses `workflow_dispatch`, and the job that calls the model has no write permission; a test fails on any other trigger or on write permission in the drafting job.
 - [ ] **AC12** The remote seed opens one draft pull request on `wachiman/memory` with one commit per valid draft, through the existing write path (fake test with git and `gh` seams).
 - [ ] **AC13** A remote seed with no valid draft opens no pull request and says so.
-- [ ] **AC14** When the context graph can parse the repository, the seed lists scope counterexamples (matching files outside the proposed scope) next to each draft; it never changes the scope itself.
-- [ ] **AC15** At review time an entry that names a symbol is checked against the base and head snapshots and reported `missing`, `ambiguous` or `unsupported`; a found symbol never marks the entry validated, and its file is added to `holds while`.
-- [ ] **AC16** The seed proposes an area table from the parsed module structure, falling back to directory structure without a grammar.
+- [ ] **AC14** *(deferred to the follow-up issue while the context graph's tree-sitter layer is not on `main`)* When the context graph can parse the repository, the seed lists scope counterexamples (matching files outside the proposed scope) next to each draft; it never changes the scope itself.
+- [ ] **AC15** *(deferred to the follow-up issue while the context graph's tree-sitter layer is not on `main`)* At review time an entry that names a symbol is checked against the base and head snapshots and reported `missing`, `ambiguous` or `unsupported`; a found symbol never marks the entry validated, and its file is added to `holds while`.
+- [ ] **AC16** *(deferred to the follow-up issue while the context graph's tree-sitter layer is not on `main`)* The seed proposes an area table from the parsed module structure, falling back to directory structure without a grammar.
 - [ ] **AC17** `docs/memory-replay.md` Results holds a run with the seeded arm and the no-memory arm per its protocol, or says it has not run and why.
-- [ ] **AC18** `docs/cli.md` documents `memory seed` and the workflow, and no doc claims the seed improves reviews unless AC17 shows it.
+- [ ] **AC18** `docs/cli.md` documents `memory seed` and the workflow, `docs/on-your-machine.md` lists what the seed sends (repository files and review comments to the model provider, the `gh` reads, and in remote mode the branch and pull request it writes), and no doc claims the seed improves reviews unless AC17 shows it.
+- [ ] **AC19** Layer 1 lands as a `fix(memory):` commit whose message says reviews with memory no longer show conventions outside their scope, so the release changelog carries the note ADR 0064 asks of a bug fix a consumer may rely on.
 
 ---
 
@@ -127,7 +128,8 @@ unchanged: it still counts loaded lines, so an out-of-scope personal entry still
 later change may filter before the budget; this one keeps the budget rule of ADR 0056.
 
 Placement: `propose` today appends a new entry to `index.md` (`src/memory/propose.ts`). It reads
-the area table in `index.md` (rows `| glob | file.md |`) and picks the row that covers every glob
+the area table in `index.md` (rows `| glob | file.md |`), keeps only the rows the loader would load
+(`src/memory/load.ts`), and picks the most specific row (`globSpecificity`) that covers every glob
 in the entry's scope. "Covers" is literal on purpose: equal globs, or a row ending in `/**` whose
 prefix starts every scope glob. Glob inclusion in general is undecidable cheaply; a literal rule
 that falls back to `index.md` never loses an entry, because `index.md` is always loaded and the
@@ -161,16 +163,20 @@ Steps:
 6. `--accept` writes each accepted draft through the personal write path with
    `--source seed` evidence.
 
-Evidence lines follow `evidenceLine` in `src/memory/candidates.ts`:
-`<date> seed, file docs/adr/0056-….md` or `<date> seed, pull requests 12, 34`.
+Evidence lines extend `evidenceLine` and `parseEvidenceLine` in `src/memory/candidates.ts`, one
+line per item: `<date> seed from a file, file docs/adr/0056-….md`, or `<date> seed from a fixed
+finding, pull request 12` (also `from a rejected finding`, `from an instruction`). `proposability`
+counts them under decision 4.
 
 ### Remote mode (layer 3)
 
-A reusable workflow `.github/workflows/wachiman-memory-seed.yml` with `workflow_call` only, the
-same permissions split as `wachiman-memory.yml` (`contents: write`, `pull-requests: write` only in
-the job that writes), running `wachiman memory seed --remote`. In remote mode there is no
-`--accept`: every valid draft becomes one commit on `wachiman/memory` through `proposeCandidate`,
-and the draft pull request is the approval step. The consumer's caller is documented in
+A reusable workflow `.github/workflows/wachiman-memory-seed.yml` with `workflow_call` only and two
+jobs. The drafting job (`contents: read`, the consumer's model key) runs `wachiman memory seed
+--format json --output drafts.json` and uploads the drafts as an artifact. The writing job
+(`contents: write`, `pull-requests: write`, no model key) downloads them, re-runs the hygiene check
+and writes each valid draft as one commit on `wachiman/memory` through `proposeCandidate`. In
+remote mode there is no `--accept`: the draft pull request is the approval step, and because memory
+is read from the base commit, nothing takes effect until a person merges it. The consumer's caller is documented in
 `docs/cli.md` next to the `remember` caller.
 
 ### Tree-sitter assists (layer 4)
