@@ -76,7 +76,8 @@ symbols, used bodies, receiver fields, callers, tests.
 
 ## How it is built
 
-1. **Index.** Parse every tracked source file of a supported language at the head (measured 1267 TS files in
+1. **Index.** Parse the tracked source files of the language families the change touches at the head, leaving
+   out dependency and vendored directories, generated files and declaration files (measured 1267 TS files in
    640 to 889 ms). Our own queries per language capture definitions (functions, methods, types, struct
    fields, interfaces, consts), calls and selector expressions, and imports. Files that fail to parse still
    contribute what parsed (0.9% of TS files carry ERROR nodes; do not gate on `hasError`).
@@ -91,12 +92,12 @@ symbols, used bodies, receiver fields, callers, tests.
    production first; names with 50 or more references are dropped. Tests are files the language's test
    pattern matches.
 6. **Language server.** `WACHIMAN_CONTEXT_LSP=auto|off` (default `auto` when the graph is on). Started once per
-   review in the checkout, asked `textDocument/definition` and `textDocument/references` for ambiguous names
-   only, killed at the end. A 10 s start budget and 2 s per request; on any failure the graph continues
-   without it and the log says so.
+   review in the checkout with a scrubbed environment, asked `textDocument/definition` for ambiguous names
+   only, killed at the end. A 10 s start budget and 2 s per request; after three timeouts in a row it is not
+   asked again; on any failure the graph continues without it and the log says so.
 
 Every step writes into `context-graph.json` beside `evidence.json`, with the provenance of each fact (`ast`,
-`lsp`, `text_match`).
+`lsp`).
 
 ## Where the code goes
 
