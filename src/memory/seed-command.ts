@@ -11,7 +11,9 @@ import { loadConfig, UsageError, type EngineConfig } from "../config";
 import { ghWithin, type GhFn } from "../engine";
 import { repositoryKey } from "../history/store";
 import { openLocalSession, type LocalDeps } from "../local";
-import { openUsageRun, seedRunStart } from "../local-usage";
+import { openUsageRun, seedRunStart, type UsageRun } from "../local-usage";
+
+const NO_USAGE: UsageRun = { begin: () => undefined, end: () => {}, close: () => {} };
 import { getProvider as defaultGetProvider } from "../providers";
 import type { ProviderAdapter } from "../providers/types";
 import { renderEntry } from "./candidates";
@@ -320,7 +322,8 @@ export async function runSeedCommand(
         draft: async (inputs, loaded) => {
           const ready = session!;
           const state = ready.state ?? { interrupted: false };
-          const usage = await openUsageRun(env, io.stderr, undefined, repoDir);
+          // The usage log is a laptop record; a job's runner is thrown away, so Actions never writes it.
+          const usage = env.GITHUB_ACTIONS === "true" ? NO_USAGE : await openUsageRun(env, io.stderr, undefined, repoDir);
           const onSigint = () => {
             state.interrupted = true;
           };
