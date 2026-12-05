@@ -461,6 +461,7 @@ export async function main(argv: string[], env: Record<string, string | undefine
       return await runSeedCommand(args.slice(2), repoDir, env, {
         stdout: (text) => writeAll(1, text),
         stderr: (line) => console.error(line),
+        engineVersion: readVersion(),
       });
     }
     if (mode === "memory") {
