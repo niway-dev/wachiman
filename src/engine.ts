@@ -27,6 +27,11 @@
  * best-effort, not a sandbox: it relies on the consumer repository's trust assumption (only trusted people push).
  * The command-line entry point is `src/cli.ts`.
  */
+import { defaultRunner } from "./pr-template/gh";
+import { rankerRunLine } from "./ranker/line";
+import { RANKER_MODEL } from "./ranker/prompt";
+import { readerForChange } from "./ranker/read";
+import { runRankerStep, type CoreRankerDeps } from "./ranker/step";
 import { ENGINE_SOURCE, stampSource, unionSources, type FindingCall, type FindingSource } from "./finding-sources";
 import { buildK9Prompt, k9UnitsFor, modeNote, parseMode, REVIEW_MODES, type K9Unit, type ReviewMode } from "./lenses";
 import {
@@ -141,7 +146,7 @@ import { buildView, refusedView, type ReviewView } from "./review-format/view";
 import { batchDistributed, distributedResultFields, plainText, verifierDistributed, type DistributedContext } from "./distributed";
 import { isCheckedLockfile, lockfileCheckOf } from "./lockfile-check";
 import { settleModelText } from "./sibling-references";
-import { armFor, priorityOf, PRIORITY_GLOSS, PRIORITY_WORD, type Arm, type Priority } from "./priority";
+import { armFor, priorityOf, PRIORITY_GLOSS, PRIORITY_WORD, TRACK_RECORD, type Arm, type Priority } from "./priority";
 import {
   annotateUnverified,
   applyVerdicts,
@@ -189,6 +194,7 @@ import {
   REVIEW_RESULT_V2,
   assertReviewInputFormat,
   type Origin,
+  type RunRanker,
   type Profile,
   type ResultFinding,
   type ResultVerificationV2,
@@ -515,9 +521,6 @@ const cell = (text: string) =>
     .replaceAll("|", "\\|")
     .replaceAll("`", "\\`");
 const uncell = (text: string) => text.replaceAll("\\|", "|").replaceAll("\\`", "`");
-
-/** The Track record row. Layer 1 counts no outcomes, so every finding says so (spec decision 19). */
-const TRACK_RECORD = "no record yet · seed";
 
 /**
  * The GitHub body of an inline finding, before the signature: a table whose first cell is the
@@ -1414,7 +1417,7 @@ const estimateTail = (estimate: boolean) => (estimate ? ` · ${ESTIMATE_NOTE}` :
 export function buildReview(input: {
   /** A finding's `anchor`, when given (a `ReviewResult`'s), decides inline or body; else its file's patch does. */
   output: Omit<ReviewOutput, "findings"> & {
-    findings: (Finding & Partial<Pick<ResultFinding, "anchor" | "origin" | "verification" | "priority" | "rank">>)[];
+    findings: (Finding & Partial<Pick<ResultFinding, "anchor" | "origin" | "verification" | "priority" | "rank" | "ranker">>)[];
   };
   files: ReviewFile[];
   headSha: string;
@@ -1439,6 +1442,8 @@ export function buildReview(input: {
   modeNote?: string;
   /** An automatic run: its footer gets the flag the pull request's ceiling sums (ADR 0012). */
   automatic?: boolean;
+  /** What the ranker did, when it was on: one `<sub>` line before the receipt and the cost line. */
+  ranker?: RunRanker;
   /** The ledger's footer lines (receipt, or a note that the run was not counted), written immediately before the cost line. */
   receiptLine?: string;
   /** The budget the operator approved for this head (ADR 0062): the cost line names it. */
@@ -1501,6 +1506,8 @@ export function buildReview(input: {
     if (f.severity === "info") continue;
     const section = sectionOf(f);
     if (section === "pre-existing" || section === "inconclusive") continue;
+    // A finding the ranker set under "Probably minor" is listed only in that section (ADR 0071 decision 2).
+    if (f.severity === "consider" && f.ranker?.section === "minor") continue;
     const onLine = f.anchor ? f.anchor === "diff" : commentable.get(f.path)?.has(f.line);
     if (onLine) {
       onLines.push(f);
@@ -1569,6 +1576,7 @@ export function buildReview(input: {
     pushOnly: input.pushOnly,
     earlierThreads: input.earlierThreads,
     footer: {
+      ...(input.ranker ? { rankerLine: `<sub>${rankerRunLine(input.ranker)}</sub>` } : {}),
       ...(input.receiptLine ? { receipt: input.receiptLine } : {}),
       costLine: costLine({
         modelLabel,
@@ -1981,7 +1989,7 @@ export function withBaseSettings(
   /** Called when the base commit has no `.wachiman.yml` (not when it is empty, broken or unreadable), so the caller need not read it again. */
   onMissing: () => void = () => {},
 ): EngineConfig {
-  if (!wantsRepoSettings(config)) return config;
+  if (!wantsRepoSettings(config, { ranker: true })) return config;
   const sha = baseSha(gh, repo, pr);
   let settings: RepoSettings | undefined;
   try {
@@ -1996,7 +2004,7 @@ export function withBaseSettings(
     return config;
   }
   const where = `the base commit ${sha.slice(0, 7)}`;
-  const next = applyRepoSettings(config, settings, { where, warn });
+  const next = applyRepoSettings(config, settings, { where, warn, ranker: true });
   const note = fileSettingsNote(next, where);
   if (note) log(`settings: ${note}`);
   return next;
@@ -2194,6 +2202,11 @@ export interface CoreDeps {
   engineVersion?: string;
   /** Set only by `local`, `loop` and `ask`; GitHub Actions never sets it (ADR 0066 decision 6). */
   usage?: CallRecorder;
+  /**
+   * What the ranker step needs when `options.ranker` is on: the key (`TYPESAFE_API_KEY`), the endpoint
+   * (`WACHIMAN_RANKER_URL`) and where the cited files are read from. Read only when the ranker is on; swapped in tests.
+   */
+  ranker?: CoreRankerDeps;
 }
 
 /** `CoreDeps` plus GitHub and the settings: what `review`, `comment`, `threads` and `answer` need. */
@@ -3699,6 +3712,8 @@ export interface ReviewOptions {
    * reviews only what changed since the last review. Absent: the paths of `input.files`.
    */
   changedPaths?: string[];
+  /** The optional finding ranker (ADR 0071, 0072): absent means off. Set from `config.ranker` by `reviewOptionsOf`. */
+  ranker?: "jev";
 }
 
 /** Today's settings as the core's options. */
@@ -3717,6 +3732,7 @@ export function reviewOptionsOf(config: EngineConfig, totalBudgetUsd: number, pr
     trigger: config.trigger,
     profile,
     ...(config.verify ? { verify: { model: config.verifierModel, budgetUsd: config.verifyBudgetUsd } } : {}),
+    ...(config.ranker === "jev" ? { ranker: "jev" as const } : {}),
   };
 }
 
@@ -4189,6 +4205,45 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
   spent += memoryStep.costUsd;
   usage = addUsage(usage, memoryStep.usage);
   checked = memoryStep.findings;
+  // After the verifier and the muting, so a muted finding is never sent (ADR 0071 decision 1). It never fails the review.
+  let rankerRun: RunRanker | undefined;
+  let jevRows = 0;
+  const rankerStarted = Date.now();
+  if (options.ranker === "jev") {
+    const given = deps.ranker ?? {};
+    let gitReader: ReturnType<typeof readerForChange> | undefined;
+    const ranked = await runRankerStep(checked, {
+      key: given.key,
+      url: given.url,
+      fetch: given.fetch ?? fetch,
+      read:
+        given.read ??
+        ((path) => (gitReader ??= readerForChange(change, { run: defaultRunner, repoDir: given.repoDir ?? input.headDir }))(path)),
+      log: core.log,
+      ...(given.client ? { client: given.client } : {}),
+    });
+    checked = ranked.findings;
+    rankerRun = ranked.run;
+    // `execution.calls` counts model calls only, so `jevRows` is taken out of it below.
+    if (rankerRun.calls > 0) {
+      const row: CallCost = {
+        operation: "rank",
+        label: `${rankerRun.calls} finding${rankerRun.calls === 1 ? "" : "s"}`,
+        model: RANKER_MODEL,
+        turns: rankerRun.calls,
+        durationMs: Date.now() - rankerStarted,
+        usage: { ...NO_USAGE, input: rankerRun.inputTokens },
+        costUsd: rankerRun.usd,
+        terminalReason: rankerRun.status,
+        auth: "api-key",
+      };
+      costs.push(row);
+      jevRows++;
+      spent += rankerRun.usd;
+      core.log(costLogLine(row));
+      recordEnd(core, recordBegin(core, { operation: row.operation, label: row.label, model: row.model }), row);
+    }
+  }
   for (const path of notRun) merged.files_skipped.push({ path, reason: "not reached: the pull request's budget was spent" });
   // A file the model listed itself, with a reason of its own, is replaced: the run's own cause comes first.
   for (const [paths, reason] of [
@@ -4351,13 +4406,14 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
     execution: {
       costUsdEstimate: spent,
       usage,
-      calls: costs.length - callsBefore,
+      calls: costs.length - callsBefore - jevRows,
       callsWithOutput: parts.length,
       turns: reports.reduce((sum, r) => sum + r.turns, 0),
       durationMs: Date.now() - started,
       stop,
       ...(firstRejection ? { rejection: firstRejection } : {}),
       notices,
+      ...(rankerRun ? { ranker: rankerRun } : {}),
     },
     ...(verification ? { verification: settled?.verification ?? verification } : {}),
     ...(fidelity ? { fidelity } : {}),
@@ -4791,6 +4847,7 @@ export function githubReview(
     modeNote: modeNote(result.provider.mode ?? "patrol", result.provider.k9Units?.length ?? 0, result.provider.k9Dropped ?? 0),
     effort: result.provider.effort,
     automatic: github.automatic,
+    ranker: result.execution.ranker,
     receiptLine: github.receiptLine,
     mention: github.mention,
     ...(github.repo ? { repo: github.repo } : {}),

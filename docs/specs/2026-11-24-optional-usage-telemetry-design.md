@@ -33,7 +33,7 @@ design is written now and the work starts when someone else uses Wachiman.
 | Telemetry never fails a review and adds at most 2 seconds | One attempt with a 2-second timeout and a size cap, after the result is written | none |
 | The intended rules are published now; "sends no telemetry" changes only in the release that starts sending | The later change then fulfils a published promise instead of reversing one; never claim what is not running | 0065 |
 
-**Open questions.** Retention of raw events (proposed: 90 days, then aggregates only). How
+**Open questions.** Retention of stored summaries (proposed: deleted after 90 days, no aggregates kept). How
 `monorepo` is told apart from `single`. Whether the CLI shows the last payload
 (`wachiman telemetry show`) or only writes it to a file.
 

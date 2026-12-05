@@ -16,6 +16,8 @@ import {
 } from "../engine";
 import { plainText, privateContextLine, type ResultSibling } from "../distributed";
 import type { Citation, ResultFinding } from "../formats";
+import { rankerRunLine } from "../ranker/line";
+import { orderByRanker } from "../ranker/order";
 import { sectionOf, verificationSegment, type Section } from "../verify";
 import type { Settled } from "../history/types";
 import { modeNote } from "../lenses";
@@ -65,15 +67,26 @@ export function verificationNotes(f: Reported): Note[] {
   return notes;
 }
 
+export const MINOR_HEADING = "Probably minor";
+
 export const SECTION_TITLES: Record<Exclude<Section, "main">, { heading: string; note: string }> = {
   inconclusive: { heading: "Inconclusive", note: "The verifier looked at these and could not settle them." },
   "pre-existing": { heading: "Pre-existing", note: "True, but not introduced by this change." },
 };
 
 /** The findings of a result by section, each with its index in `result.findings` (the history labels use it). */
-export function sections(result: ReviewResult): Record<Section, { f: ResultFinding; index: number }[]> {
-  const out: Record<Section, { f: ResultFinding; index: number }[]> = { main: [], inconclusive: [], "pre-existing": [] };
-  result.findings.forEach((f, index) => out[sectionOf(f)].push({ f, index }));
+export function sections(result: ReviewResult): Record<Section | "minor", { f: ResultFinding; index: number }[]> {
+  const out: Record<Section | "minor", { f: ResultFinding; index: number }[]> = {
+    main: [],
+    minor: [],
+    inconclusive: [],
+    "pre-existing": [],
+  };
+  const items = result.findings.map((f, index) => ({ f, index, section: sectionOf(f), confidence: f.confidence, ranker: f.ranker }));
+  const inConsider = (i: (typeof items)[number]) => i.f.severity === "consider" && i.section === "main";
+  for (const item of orderByRanker(items, inConsider)) {
+    out[inConsider(item) && item.f.ranker?.section === "minor" ? "minor" : item.section].push({ f: item.f, index: item.index });
+  }
   return out;
 }
 
@@ -139,6 +152,9 @@ export const dollars = (usd: number) => `$${usd > 0 && usd < 0.01 ? usd.toFixed(
 export function estimateLine(result: ReviewResult) {
   return costSentence(result.execution);
 }
+
+/** The ranker's one line, only when it was on: it follows the cost line in every local rendering. */
+export const rankerLines = (result: ReviewResult) => (result.execution.ranker ? [rankerRunLine(result.execution.ranker)] : []);
 
 /** The cost sentence for any run of calls; `wachiman ask` uses it for one answer. */
 export function costSentence(e: { costUsdEstimate: number; calls: number; turns: number; durationMs: number }) {

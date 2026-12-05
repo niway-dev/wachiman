@@ -6,6 +6,9 @@
   rule for keys that change what a review costs or does). No code changes with this ADR; it governs
   the behavior added after it.
 - **Date:** 2026-11-22
+- **Pending exception:** [ADR 0072](0072-a-third-party-scoring-service-receives-code-only-with-the-consumers-own-key.md) makes local reviews ignore the
+  `ranker` setting and adds a `ranker` input, `WACHIMAN_RANKER` and `--ranker`, because that setting
+  sends code off the machine. Not implemented.
 
 ## Context
 

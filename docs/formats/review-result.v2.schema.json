@@ -591,7 +591,7 @@
           "$ref": "#/$defs/TokenUsage"
         },
         "calls": {
-          "description": "Provider calls, retries included.",
+          "description": "Model provider calls, retries included. Ranker calls are counted in ranker.calls, not here.",
           "type": "integer",
           "minimum": 0
         },
@@ -629,6 +629,26 @@
           "type": "array",
           "items": {
             "type": "string"
+          }
+        },
+        "ranker": {
+          "description": "The optional ranker step (spec 2026-12-04). Absent when the ranker is off.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["status", "calls", "unscored", "inputTokens", "usd"],
+          "properties": {
+            "status": {
+              "description": "none: nothing eligible, no call. partial: some eligible findings stayed unscored. failed: the address was refused (no call), or all eligible findings stayed unscored.",
+              "enum": ["ran", "none", "partial", "failed", "no-key"]
+            },
+            "calls": { "type": "integer", "minimum": 0 },
+            "unscored": { "description": "Eligible findings left without a score.", "type": "integer", "minimum": 0 },
+            "inputTokens": { "type": "integer", "minimum": 0 },
+            "usd": { "type": "number", "minimum": 0 },
+            "costEstimated": {
+              "description": "True when a call ended without an answer and its input tokens are an estimate (the state's characters over 4); inputTokens and usd are then an estimate.",
+              "type": "boolean"
+            }
           }
         }
       }
@@ -846,6 +866,21 @@
             "$ref": "#/$defs/FindingSource"
           },
           "description": "The calls that produced this finding (ADR 0070), set by the engine and never by the model. When two calls report the same path, line and topic, the one finding lists both. Absent in a result written before the field existed."
+        },
+        "ranker": {
+          "description": "What the ranker recorded for this finding. Absent unless the ranker scored it.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["name", "model", "prompt", "rule", "behaves", "importance", "section"],
+          "properties": {
+            "name": { "description": "The ranker service, for example jev.", "type": "string" },
+            "model": { "type": "string" },
+            "prompt": { "description": "The prompt version, for example nf1.", "type": "string" },
+            "rule": { "description": "The ranking rule, for example r2.", "type": "string" },
+            "behaves": { "type": "number", "minimum": 0, "maximum": 4 },
+            "importance": { "type": "number", "minimum": 0, "maximum": 4 },
+            "section": { "enum": ["main", "minor"] }
+          }
         }
       }
     },

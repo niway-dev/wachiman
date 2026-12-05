@@ -74,9 +74,10 @@ your system temp folder and removes them afterwards (`src/engine.ts`, `src/local
 
 ## Who it talks to
 
-Wachiman's own code makes three kinds of network request: `curl` calls to the spend ledger
+Wachiman's own code makes four kinds of network request: `curl` calls to the spend ledger
 (`src/ledger.ts`), `fetch` calls to the ledger for `ledger pull` (`src/ledger-read/pull.ts`), and, only
-after you opted in, one `fetch` of the usage summary (`src/telemetry/send.ts`, see Telemetry).
+after you opted in, one `fetch` of the usage summary (`src/telemetry/send.ts`, see Telemetry) and `fetch`
+calls to the optional ranker (`src/ranker/jev.ts`, see the TypeSafe row).
 Everything else goes through a program it starts: `claude`, `codex`, `gh`, `git`, `npm` or `bash`
 running `curl`. This is every one found in the version above; the test below keeps the
 files and hosts honest, not each call, and it does not read workflow YAML (`gh api` and `git push`
@@ -86,19 +87,20 @@ call: it fails when a source file with a network call site is not cited in the t
 or when a URL host in the source is not named in this section. The test scans `src`, `bin`,
 `scripts` and `templates`; the rows for `.github/workflows` are kept by hand.
 
-`wachiman local` and `wachiman ask` on your laptop use only the first two rows below, plus the usage-summary row if you opted in. They never call the GitHub API, `gh` or the ledger. `wachiman setup` (not `local` or `ask`) can download ripgrep from github.com, see the ripgrep row below.
+`wachiman local` and `wachiman ask` on your laptop use only the first two rows below (or the `codex` row instead of the first, with the experimental `WACHIMAN_EXP_LOCAL_CODEX=1`), plus the usage-summary row if you opted in. `wachiman local` will also use the TypeSafe row, after you opt in to the ranker. They never call the GitHub API, `gh` or the ledger. `wachiman setup` (not `local` or `ask`) can download ripgrep from github.com, see the ripgrep row below.
 
 | Destination | When | What is sent | Where in the code |
 | --- | --- | --- | --- |
 | The model provider, through the `claude` CLI (Anthropic by default) | `wachiman local`, `wachiman loop`, `wachiman ask`; every review, thread-reply and question job in GitHub Actions | The prompt: the diff, the repository's instruction files, and the files the agent reads with read-only tools. In Actions also the pull request title and body, and your API key or subscription token, which Wachiman passes to `claude` only. `claude` sends it, not Wachiman | `src/providers/spawn.ts`, `src/providers/claude-code.ts`, `src/providers/index.ts` |
 | `claude` run for checks, not reviews | `wachiman doctor`, `setup`, `profile create`, `profile login`, `profile add` | `claude --version` and `claude auth status`; `claude auth login` only when you run a sign-in command. What `claude` itself contacts is **not verified** | `src/accounts/confirm.ts`, `src/accounts/commands.ts`, `src/doctor/checks.ts`, `src/doctor/run.ts`, `src/setup/run.ts`, `src/profiles.ts` |
-| OpenAI, through the `codex` CLI | Only when `WACHIMAN_PROVIDER=codex` is set (`src/config.ts`). The reusable workflow does not use it | The prompt; `OPENAI_API_KEY` is passed to `codex` as `CODEX_API_KEY` | `src/providers/codex.ts` |
+| OpenAI, through the `codex` CLI | Only when `WACHIMAN_PROVIDER=codex` is set (`src/config.ts`). The reusable workflow does not use it. `wachiman local` and `ask` use it only with the experimental `WACHIMAN_EXP_LOCAL_CODEX=1` (`src/local.ts`) | The prompt. In the GitHub mode `OPENAI_API_KEY` is passed to `codex` as `CODEX_API_KEY`; in local mode no key is passed, and a copy of your `codex` sign-in (`auth.json`) is lent to a fresh Codex home for the call | `src/providers/codex.ts`, `src/local.ts` |
 | GitHub, through the `gh` CLI | Actions jobs (the job's own token); `wachiman pr-state` and `--wait`; `wachiman pr-template check --pr` and `risk`; `wachiman init` (one optional `gh api user`); `wachiman reset-confidence`; the accuracy script `src/precision.ts` and the developer script `scripts/questions-firing.ts` | Reads of pull request data (diff, metadata, threads, reviews, check runs). In Actions, posts the review, comments and thread replies, and edits its own posts in place: an earlier $0 "not reviewed" notice, replaced in place (`PUT`), the size-gate comment (`PATCH`), and the PR Confidence section of the description when that opt-in is on | `src/engine.ts` (`defaultGh`, `runGh`), `src/pr-state-wait.ts`, `src/pr-template/gh.ts`, `src/init/github-login.ts`, `src/precision.ts`, `scripts/questions-firing.ts`, `templates/caller-workflow.yml` (one `gh api` read of the pull request's head repository) |
 | Your git remote `origin`, through `git` and `gh` | Only `wachiman memory propose` (without `--personal`), and `wachiman memory remember`, which the opt-in `wachiman-memory.yml` workflow runs when the operator comments `/wachiman remember <id>` (it uses the same write path and also replies in the thread through `gh`) | `git ls-remote` and `git fetch` to learn whether the team has memory; `git push origin HEAD:refs/heads/wachiman/memory` with one commit holding the memory entry, and a draft pull request. Your own git credentials | `src/memory/propose.ts`, `src/memory/remember.ts` |
 | The spend ledger at your `ledger_url` | Only in GitHub Actions, only when the workflow input `ledger_url` is set, and only through a workflow that grants `id-token: write`: `.github/workflows/review-platform.yml` or its generated copy `.github/workflows/wachiman-platform.yml`. On a laptop the engine skips it and says so | `POST /v1/reserve`, `/v1/settle`, `/v1/record`: amounts, trigger, PR number, per-call token and cost rows, and the job's OIDC token as bearer. Details in the next section | `src/ledger.ts` (`defaultCurl`, `reserve`, `settle`, `record`), `src/engine.ts` (`spendReserve`, `spendSettle`), `src/config.ts` |
 | GitHub's OIDC token service (`ACTIONS_ID_TOKEN_REQUEST_URL`) | Same conditions as the row above, before each ledger call | The job's request token, with the ledger URL as the audience | `src/ledger.ts` (`requestIdToken`) |
 | `usage.wachiman-api.dev`, the usage receiver | Only after you answered yes (`wachiman init` or `wachiman telemetry on`), only on a laptop (never when `CI` or `GITHUB_ACTIONS` is set), never with `DO_NOT_TRACK` set or `WACHIMAN_TELEMETRY` set to `0`, `false`, `off` or `no`, once when a `wachiman local` review or a `wachiman ask` answer finishes (also after an `ask` that failed, and not when you interrupt it). One attempt, 2-second timeout, no retry, errors ignored | One `POST /v1/usage`: the summary listed under Telemetry. No code, prompt, path, repository name or account identifier. `WACHIMAN_TELEMETRY_URL` replaces the address (for tests; only an https URL or http on localhost, 127.0.0.1 or [::1] is accepted) | `src/telemetry/send.ts` |
 | The ledger you connected, for reading | `wachiman ledger pull`, and `wachiman dashboard --refresh` or `wachiman status --refresh` | `GET /v1/entries?from=…&to=…` with your read token. Redirects are refused, so the token is not sent elsewhere | `src/ledger-read/pull.ts`, `src/ledger-read/credentials.ts`, `src/cli.ts` (`refreshLedger`) |
+| TypeSafe (`api.typesafe.ai`, or the address in `WACHIMAN_RANKER_URL`), for the optional ranker | Only when the ranker is turned on and `TYPESAFE_API_KEY` is set: in a review run of the reusable workflow (the `ranker` input, or `ranker` in `.wachiman.yml` at the pull request's base commit) and in `wachiman local`. Nothing else calls it | `POST /v1/systemone` with your TypeSafe key: per eligible Consider finding, its path, line, severity, title and body plus 61 lines of the cited file at the reviewed commit. Locally it is on only with `--ranker jev` or `WACHIMAN_RANKER=jev` (the file setting is ignored locally). TypeSafe's retention and training policy was not found in its public docs on 2026-12-04. Redirects are refused, and the address must be https (http only for `localhost`, `127.0.0.1` and `[::1]`); any other address makes no call | `src/ranker/jev.ts` |
 | The npm registry, through `npm` or `bun` | `wachiman upgrade` and `wachiman upgrade --check` run `npm view wachiman version wachimanDataCollection --json` (one request: the latest version and the data-collection notices of the releases up to it); with `--to` the same request is made for the release you name, only to read its notices; `upgrade` (not `--check`) then runs `npm install -g wachiman@<version>` or `bun add -g wachiman@<version>` | The package name and version | `src/upgrade/command.ts` |
 | `github.com`, ripgrep's release page (the download can be redirected to GitHub's release-asset hosts, `*.githubusercontent.com`) | `wachiman setup` (also reached from `wachiman init`), and the install step of the Actions workflows (`src/install-ripgrep.ts`), only when no usable ripgrep is found. The archive is checked against a pinned SHA-256 before it is unpacked into `bin` under `WACHIMAN_HOME` (default `~/.wachiman`) | The pinned version and platform in the URL | `src/ripgrep.ts`, `src/install-ripgrep.ts` |
 | `downloads.claude.ai` | Only in the Actions workflow, to install the pinned Claude Code binary, which is checked against a SHA-256 before it is installed | The version and platform in the URL | `src/install-claude-code.sh` (run by `.github/workflows/review.yml`) |
@@ -175,13 +177,14 @@ the `WACHIMAN_*` and older `CLAUDE_REVIEW_*` settings are read by name in `src/c
 ([configuration.md](configuration.md)). Names read in `src/` and `bin/` by that grep:
 
 - **Credentials:** `ANTHROPIC_API_KEY`, `CLAUDE_CODE_OAUTH_TOKEN`, `OPENAI_API_KEY`, `GH_TOKEN`,
+  `TYPESAFE_API_KEY` (the ranker's key, sent only to the ranker's address),
   `WACHIMAN_LEDGER_TOKEN` (the ledger read token) and `ACTIONS_ID_TOKEN_REQUEST_TOKEN` (GitHub's
   token request secret). Which child process gets which one is described under "What the model's
   child process gets" below.
 - **Provider and ledger settings:** `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `WACHIMAN_LEDGER_URL`,
   `ACTIONS_ID_TOKEN_REQUEST_URL`.
 - **Where it runs:** `GITHUB_ACTIONS`, `GITHUB_REPOSITORY`, `GITHUB_STEP_SUMMARY`, `CI`.
-- **Wachiman's own:** `WACHIMAN_TELEMETRY`, `WACHIMAN_TELEMETRY_URL` (see Telemetry), `WACHIMAN_HOME`, `WACHIMAN_HISTORY`, `WACHIMAN_HISTORY_DAYS`, `WACHIMAN_USAGE_DAYS`,
+- **Wachiman's own:** `WACHIMAN_TELEMETRY`, `WACHIMAN_TELEMETRY_URL` (see Telemetry), `WACHIMAN_RANKER`, `WACHIMAN_RANKER_URL` (the ranker, see the TypeSafe row), `WACHIMAN_HOME`, `WACHIMAN_HISTORY`, `WACHIMAN_HISTORY_DAYS`, `WACHIMAN_USAGE_DAYS`,
   `WACHIMAN_PROFILE`, `WACHIMAN_COMMENT_AUTHOR`, `WACHIMAN_COMMENT_ID`,
   `WACHIMAN_COMMENT_IN_REPLY_TO`, `WACHIMAN_COMMENT_PATH`, `WACHIMAN_INTRO_DONE`,
   `WACHIMAN_NO_ANIMATION`.
@@ -192,14 +195,15 @@ the `WACHIMAN_*` and older `CLAUDE_REVIEW_*` settings are read by name in `src/c
 (`CHILD_ENV_ALLOWLIST` and `buildChildEnv` in `src/providers/claude-code.ts`): `PATH`, `HOME`,
 `TMPDIR`, `TERM`, `LANG`, `LC_*`, `CLAUDE_CONFIG_DIR`, `CI`, `GITHUB_ACTIONS`, and the credential.
 In Actions that is `ANTHROPIC_API_KEY`, or `CLAUDE_CODE_OAUTH_TOKEN` instead (never both). It never
-receives `GH_TOKEN`, `ANTHROPIC_BASE_URL`, proxy variables, `NODE_OPTIONS` or `BUN_*`. In local mode
+receives `GH_TOKEN`, `TYPESAFE_API_KEY`, `WACHIMAN_RANKER`, `WACHIMAN_RANKER_URL`, `ANTHROPIC_BASE_URL`, proxy variables, `NODE_OPTIONS` or `BUN_*`. In local mode
 `ANTHROPIC_API_KEY` is dropped, and the run refuses to start if it is set. Local mode also adds `USER`
 and sets six switches to `1`: `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`, `DISABLE_TELEMETRY`,
 `DISABLE_ERROR_REPORTING`, `DISABLE_AUTOUPDATER`, `CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY` and
 `CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL` (`SUBSCRIPTION_ENV`). Wachiman does not set
 those switches in Actions. Codex gets only `PATH`, `TMPDIR`, `TERM`, `LANG`, `LC_*`, `CI`,
 `GITHUB_ACTIONS`, its own `HOME` and `CODEX_HOME`, and the key as `CODEX_API_KEY`
-(`src/providers/codex.ts`). Details: [providers/claude-code.md](providers/claude-code.md).
+(`src/providers/codex.ts`); in local mode (experimental) no key, and its fresh `CODEX_HOME` holds
+only a copy of your `auth.json` ([providers/codex.md](providers/codex.md#in-local-mode-experimental)). Details: [providers/claude-code.md](providers/claude-code.md).
 
 **Files it reads.** From your repository: the committed or staged files of the change under review;
 the instruction files `CLAUDE.md`, `AGENTS.md` and `.github/wachiman.md`, read at the base commit,
@@ -309,6 +313,7 @@ The decision: [usage metrics are sent only after opt-in and never carry an accou
 - **The code of transitive dependencies.** `bun`, `chalk`, `@clack/prompts` and what they pull in
   have not been audited. `bun`'s install script is described above from its `install.js`, not from
   a recorded fresh install.
+- **What TypeSafe does with the code it receives.** Its retention and training policy was not found in its public documentation on 2026-12-04, so it is treated as unknown. The ranker is off unless you turn it on.
 - **The hosted ledger's handling of data.** It is not in this repository. Only the client and the
   contract are.
 - **Third-party actions and GitHub's OIDC token claims.** Not read here.

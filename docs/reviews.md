@@ -94,7 +94,7 @@ The local sinks print the one-line label instead, without the brand (`Should · 
 ### The priority word
 
 A label starts with a priority word the engine derives from the severity, the topic and the
-confidence: **Must** (blocks the merge), **Should** (a change is expected; answer if you disagree),
+confidence: **Must** (the highest priority: a change is requested before merge; Wachiman itself never blocks or approves a merge), **Should** (a change is expected; answer if you disagree),
 **Could** (worth a look; change on the merits) or **FYI** (context, no code decision). Every
 finding is read and answered; the word says how much weight it carries, not whether to read it.
 A low-confidence blocker or fix is never above Could, and a blocker is never below Must otherwise.

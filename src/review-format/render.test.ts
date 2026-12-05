@@ -279,6 +279,35 @@ describe("S5: the partial review is readable", () => {
   });
 });
 
+describe("the ranker line in the footer", () => {
+  const RANKER = "<sub>Ranker: ran, 3 calls, 4.6k input tokens, $0.0002 billed by TypeSafe</sub>";
+  const readable = Object.entries(inputs).filter(
+    ([name, input]) => readSignedMarker(bodies[name]!) !== null && input.footer.markers.includes("<!-- wachi:auto -->"),
+  );
+  test("it sits before the receipt and the cost line, and readAutoCost still reads the run's cost", () => {
+    expect(readable.length).toBeGreaterThan(0);
+    for (const [name, input] of readable) {
+      const body = renderReviewBody(buildView({ ...input, footer: { ...input.footer, rankerLine: RANKER } }));
+      const at = body.indexOf(RANKER);
+      expect(at, name).toBeGreaterThan(-1);
+      if (input.footer.receipt) expect(at, name).toBeLessThan(body.indexOf(input.footer.receipt));
+      expect(at, name).toBeLessThan(body.indexOf(input.footer.costLine));
+      const cost = Number([...input.footer.costLine.matchAll(/\$(\d+(?:\.\d+)?)/g)].pop()![1]);
+      expect(readAutoCost(body), name).toBe(cost);
+    }
+  });
+  test("size fitting keeps it", () => {
+    for (const [name, input] of readable) {
+      const view = buildView({ ...input, footer: { ...input.footer, rankerLine: RANKER } });
+      const whole = renderReviewBody(view);
+      const limit = whole.length - 200;
+      const body = renderReviewBody(view, limit);
+      expect(body.length, name).toBeLessThanOrEqual(limit);
+      expect(body, name).toContain(RANKER);
+    }
+  });
+});
+
 describe("S6: the answer line and the cost line", () => {
   test("no body has an Answer row, and every one has the answer sub line", () => {
     for (const [name, body] of Object.entries(bodies)) {

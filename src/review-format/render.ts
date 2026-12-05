@@ -8,7 +8,7 @@
  *     10 For your information 11 What the change connects to
  *     12 What the reviewer checked   13 Coverage by batch   13a Files not reviewed
  *        Details of findings (no thread; in the 422 body, of each finding)
- *        the answer line, the receipt, the cost line, the hidden markers
+ *        the answer line, the ranker line, the receipt, the cost line, the hidden markers
  *
  * Size fitting is by name (spec "The review body"): whole slots go in a fixed order, then the row
  * tables are cut; see `fit`. This build keeps today's `<sub>` cost line text: Run details (slot 14) and the shortened line are
@@ -22,7 +22,7 @@ import { oneLine, renderContracts, SEVERITY, TOPIC } from "../engine";
 import { A_MEANS } from "../fidelity/summary";
 import { inertText } from "../fidelity/inert";
 import { MUTED_HEADING } from "../memory/mute";
-import { PRIORITY_WORD } from "../priority";
+import { PRIORITY_GLOSS, PRIORITY_WORD, TRACK_RECORD } from "../priority";
 import { SETTINGS_PATH } from "../repo-settings";
 import type { RiskLevel } from "../risk";
 import { defuseDetails, escapeCell, neutralise } from "./escape";
@@ -53,6 +53,7 @@ export type SlotId =
   | "notReviewedFiles"
   | "details"
   | "answer"
+  | "ranker"
   | "receipt"
   | "cost"
   | "markers";
@@ -70,6 +71,10 @@ export interface Fit {
   filesAsCounts?: boolean;
   /** Slot 6 shrunk to its rows with no inline thread, and a count for the rest. */
   considerShrunk?: boolean;
+  /** The Probably minor rows cut to one line each: location, title, priority word. */
+  minorOneLine?: boolean;
+  /** The Probably minor section shrunk to a count that names the result JSON. */
+  minorCount?: boolean;
   /** The Consider and Info bodies left out of the details. */
   lightDetailsDropped?: boolean;
   /** The Blocker and Fix bodies in the details cut to their first paragraph. */
@@ -243,7 +248,7 @@ function findingsCell(view: ReviewView, c: Extract<GlanceRow, { key: "findings" 
   if (c.preExisting > 0) cells.push(`${c.preExisting} pre-existing`);
   if (c.investigate > 0) cells.push(`${c.investigate} needs investigation`);
   // The word the readers of this review see in each row: a word-arm review shows no priority word.
-  const mine = [...view.findings.toFix, ...view.findings.consider, ...view.findings.info];
+  const mine = [...view.findings.toFix, ...view.findings.consider, ...(view.minor ?? []), ...view.findings.info];
   const words =
     view.arm === "word"
       ? (["Important", "Nit", "Pre-existing"] as const).map((t) => [mine.filter((r) => r.tier === t).length, t] as const)
@@ -384,7 +389,9 @@ function kindCell(view: ReviewView, row: FindingRow, prefix: RowPrefix): string 
 /** A row's number in the 422 body: its place among the rows of the body, slot by slot, as the tables list them. */
 function numbering(view: ReviewView): Map<FindingRow, number> {
   const f = view.findings;
-  return new Map([...f.toFix, ...f.investigate, ...f.consider, ...f.preExisting, ...f.info].map((r, i) => [r, i + 1] as const));
+  return new Map(
+    [...f.toFix, ...f.investigate, ...f.consider, ...(view.minor ?? []), ...f.preExisting, ...f.info].map((r, i) => [r, i + 1] as const),
+  );
 }
 
 /**
@@ -422,10 +429,36 @@ function shownRows(view: ReviewView, fit: Fit) {
   };
 }
 
+const wordOf = (view: ReviewView, row: FindingRow) => (view.arm === "word" ? row.tier : PRIORITY_WORD[row.priority]);
+
+function minorSection(view: ReviewView, fit: Fit): string | null {
+  const rows = view.minor ?? [];
+  if (rows.length === 0) return null;
+  const numbers = view.inlineRefused ? numbering(view) : null;
+  const head = (r: FindingRow) => `${numbers ? `${numbers.get(r)}. ` : ""}${where(view, r)} · ${oneLineText(r.title)}`;
+  let inner: string;
+  if (fit.minorCount) {
+    inner = `${rows.length} more probably minor, not shown because of GitHub's size limit. They are in the result JSON.`;
+  } else if (fit.minorOneLine) {
+    inner = rows.map((r) => `- ${head(r)} · ${wordOf(view, r)}`).join("\n");
+  } else {
+    inner = rows
+      .map((r) => {
+        const gloss = view.arm === "word" ? "" : ` · ${PRIORITY_GLOSS[r.priority]}`;
+        return `**${head(r)}**\n**${wordOf(view, r)}**${gloss} · Track record: ${TRACK_RECORD}\n\n${block(firstParagraph(r.body))}`;
+      })
+      .join("\n\n");
+  }
+  return collapsed(`Probably minor (${rows.length})`, inner);
+}
+
 /** To consider, whole or shrunk: the rows with no thread, then a count of the rest and where they are. */
 function considerSlot(view: ReviewView, fit: Fit): string | null {
   const all = view.findings.consider;
-  if (all.length === 0) return null;
+  const minor = minorSection(view, fit);
+  // See docs/specs/2026-12-04-jev-finding-ranker-design.md, "Rendering".
+  const total = all.length + (view.minor?.length ?? 0);
+  if (all.length === 0) return minor ? `### To consider (${total})\n\n${minor}` : null;
   const kept = shownRows(view, fit).consider;
   const rest = all.length - kept.length;
   let inner: string;
@@ -437,7 +470,8 @@ function considerSlot(view: ReviewView, fit: Fit): string | null {
         : `${rest} more to consider, on their lines (see Files changed).`;
     inner = kept.length > 0 ? `${findingTable(view, kept, "")}\n\n${note}` : note;
   }
-  return all.length > CONSIDER_OPEN_ROWS ? collapsed(`To consider (${all.length})`, inner) : visible("To consider", all.length, inner);
+  const main = all.length > CONSIDER_OPEN_ROWS ? collapsed(`To consider (${total})`, inner) : visible("To consider", total, inner);
+  return minor ? `${main}\n\n${minor}` : main;
 }
 
 // ---- The rest of the slots -----------------------------------------------------------------------
@@ -619,6 +653,7 @@ export function renderSlots(view: ReviewView, fit: Fit = WHOLE): Slot[] {
   add("details", details(view, fit));
   // No thread in the 422 body: "answer in its thread" would point nowhere.
   if (!view.inlineRefused) add("answer", ANSWER_LINE);
+  add("ranker", view.footer.rankerLine);
   add("receipt", view.footer.receipt);
   add("cost", view.footer.costLine);
   if (view.footer.markers.length > 0) add("markers", view.footer.markers.join("\n\n"));
@@ -649,14 +684,17 @@ export function fitMemoryNotices(notices: string, room: number): string {
 }
 
 /** One step of the slot drops: leave a slot out, or shrink it, or cut text inside the details. */
-type Step = { drop: SlotId } | { shrink: "filesAsCounts" | "considerShrunk" | "lightDetailsDropped" | "bodiesShortened" };
+type Step =
+  | { drop: SlotId }
+  | { shrink: "filesAsCounts" | "minorOneLine" | "minorCount" | "considerShrunk" | "lightDetailsDropped" | "bodiesShortened" };
 
 /**
  * The steps of the size fitting, in the spec's order ("The review body"). Slots 1 to 3, 7, 15 and
  * 16 are not in it, and neither are 4, 5, 8 and 9: they are never removed as slots (a Pre-existing
  * slot goes only when it holds no Blocker or Fix). Slot 13a shrinks to counts before it goes. Slot 6
- * shrinks to its rows with no thread. The details are the interim home of a finding's text:
- * in the normal body the Consider and Info bodies go after slot 13a (before 10); in the 422 body
+ * shrinks to its rows with no thread. Probably minor, when present, first goes to one line per row,
+ * then to a count, after the Pre-existing slot and before slot 6 shrinks. The details are the
+ * interim home of a finding's text: in the normal body the Consider and Info bodies go after slot 13a (before 10); in the 422 body
  * they go right after slot 12, as the spec says; the Blocker and Fix bodies are cut to their first
  * paragraph last of all.
  */
@@ -671,6 +709,7 @@ function stepsOf(view: ReviewView): Step[] {
     ...(view.inlineRefused ? [] : [light]),
     { drop: "info" },
     ...(holdsFix ? [] : [{ drop: "preExisting" } as Step]),
+    ...((view.minor?.length ?? 0) > 0 ? ([{ shrink: "minorOneLine" }, { shrink: "minorCount" }] as Step[]) : []),
     { shrink: "considerShrunk" },
     { shrink: "bodiesShortened" },
   ];
@@ -687,7 +726,7 @@ function stepsOf(view: ReviewView): Step[] {
  *    shown. A cut row takes its details with it.
  *
  * The "Muted by memory" list is cut only when it alone would not fit. The status, glance, answer
- * line, receipt, cost line and markers are never touched.
+ * line, ranker line, receipt, cost line and markers are never touched.
  */
 function fit(view: ReviewView, limit: number): string {
   const render = (v: ReviewView, f: Fit) => join(renderSlots(v, f));
