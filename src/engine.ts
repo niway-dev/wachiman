@@ -132,6 +132,7 @@ import { resolveRipgrep, type RipgrepResolution } from "./ripgrep";
 import {
   CONTRACT_SCHEMA,
   checkContracts,
+  contractLapses,
   citationProblem,
   mergeContracts,
   parseContracts,
@@ -970,6 +971,32 @@ export function adrNotices(filenames: string[]): Finding[] {
 }
 
 /**
+ * A question for the author for each closed contract that names a defect and waves it away
+ * (`contractLapses`), anchored where the contract is. A "consider" question at low confidence:
+ * the engine does not know the defect is real, only that the reviewer wrote it down and filed
+ * nothing. The wording quotes the reviewer; the engine adds none of its own claims.
+ */
+export function contractLapseFindings(contracts: Contract[], findings: Finding[]): Finding[] {
+  return contractLapses(contracts, findings).flatMap(({ contract, defect, dismissal }) => {
+    const at = contract.location.match(/^(.+):(\d+)(?:-\d+)?$/);
+    if (!at) return [];
+    const said = oneLine(defect, 420);
+    const set = dismissal === undefined || defect.includes(dismissal) ? "" : ` It then set this aside: "${oneLine(dismissal, 240)}"`;
+    return [
+      {
+        path: at[1],
+        line: Number(at[2]),
+        severity: "consider" as const,
+        topic: "question" as const,
+        confidence: "low" as const,
+        title: `Is this failure acceptable? ${oneLine(contract.action, 100)}`,
+        body: `The reviewer's own check of this action says: "${said}"${set} No finding was filed for it. Is that outcome acceptable, or should the code prevent it?`,
+      },
+    ];
+  });
+}
+
+/**
  * One review from the batches' outputs. Findings are deduplicated by `dedupeFindings` and
  * contracts by `mergeContracts`. A file reviewed in a retry counts as reviewed.
  */
@@ -1802,7 +1829,13 @@ repository-relative, for every claim in the entry), and a \`status\`. It is "clo
 read the code that answers every part that applies; otherwise "open", with an \`open_question\` and
 the files you would read as \`candidates\`. A field that does not apply is an empty string or an
 empty list. Cite only lines you read: the engine checks that each cited line exists, not that your
-answer is true. When an answer shows a defect, report it as a finding as well.`;
+answer is true.
+
+An entry is not where a defect goes to be dismissed. When an answer names a concrete way state can
+be lost, corrupted or left inconsistent, a user action can be dropped, or a result can reach the
+user wrong or not at all, file it as a finding at the severity of its impact. Calling the window
+brief, narrow or rare, saying "no data is lost", or saying it is the same as existing code does
+not close it.`;
 
 export const FOCUS_PATH = ".github/wachiman.md";
 /** The path used before the rename; it is still read when the focus file is absent, with a notice. */
@@ -4212,6 +4245,13 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
     // The engine's notices come first so that, on a tie with the model's own, its wording is kept.
     // The rule runs before this pass so that a rewritten question and another question on its line collapse.
     merged.findings = dedupeFindings([...adrNotices(kept.map((f) => f.filename)), ...ruled.findings]);
+    // A defect the model described in a contract and set aside, with no finding about it. Added
+    // before verification, so the verifier reads it like any question and can drop it.
+    const lapses = contractLapseFindings(merged.contracts ?? [], merged.findings);
+    if (lapses.length > 0) {
+      core.log(`Contract lapses: ${lapses.length} contract(s) name a defect and set it aside; added as questions before verification.`);
+      merged.findings = dedupeFindings([...merged.findings, ...lapses]);
+    }
   }
   // After dedupe, so a finding two batches repeated is verified once; before the anchors. With the
   // verifier off, every finding is still annotated: unverified, origin unknown.

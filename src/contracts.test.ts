@@ -1,11 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   CONTRACT_SCHEMA,
   checkContracts,
   citationProblem,
+  contractLapses,
   countLines,
   mergeContracts,
   parseContracts,
@@ -215,5 +216,77 @@ describe("repoLineCounter", () => {
 
   test("a head that does not exist has no files", () => {
     expect(repoLineCounter(join(dir, "missing"))("src/a.ts")).toBeNull();
+  });
+});
+
+describe("contractLapses: a closed contract that names a defect and sets it aside", () => {
+  type Case = { contract: Contract; findings: { path: string; title: string; body: string }[] };
+  const fixture = JSON.parse(readFileSync(join(import.meta.dir, "..", "test", "fixtures", "contract-lapses.json"), "utf8")) as {
+    cases: Record<string, Case>;
+    stays_closed: Case;
+  };
+
+  test.each(Object.keys(fixture.cases))("surfaces the real contract of event %s", (event) => {
+    const { contract: real, findings } = fixture.cases[event];
+    const lapses = contractLapses([real], findings);
+    expect(lapses).toHaveLength(1);
+    expect(lapses[0].contract.action).toBe(real.action);
+  });
+
+  test("quotes the sentence that names the defect and the one that waves it away", () => {
+    const [lapse] = contractLapses([fixture.cases["9055-r1"].contract], []);
+    expect(lapse.defect).toContain("the first to finish deletes the entry the second set");
+    expect(lapse.dismissal).toContain("the window is brief");
+    const [narrow] = contractLapses([fixture.cases["9086-r1"].contract], []);
+    expect(narrow.defect).toContain("leaves the device owned but unparked");
+    expect(narrow.dismissal).toBe("This is a narrow window.");
+  });
+
+  test("the quoted dismissal is the one about the defect, not an unrelated sentence", () => {
+    const c = contract({
+      visible_effect: "The panel is a small widget. The write is dropped when the queue is full.",
+      failure_mode: "A dropped write in the queue is a rare case.",
+    });
+    const [lapse] = contractLapses([c], []);
+    expect(lapse.dismissal).toBe("A dropped write in the queue is a rare case.");
+    const unrelated = contract({
+      visible_effect: "The panel is a small widget.",
+      failure_mode: "The second write is dropped when the queue is full.",
+    });
+    expect(contractLapses([unrelated], [])[0].dismissal).toBeUndefined();
+  });
+
+  test("a closed contract that names no loss stays closed, though it describes failures and retries", () => {
+    const { contract: real } = fixture.stays_closed;
+    expect(real.failure_mode).toContain("retried every 30s");
+    // No finding to hide behind: the contract stays closed on its own words.
+    expect(contractLapses([real], [])).toEqual([]);
+  });
+
+  test("describing a failure without dismissing it is not a lapse, and neither is dismissing something that is not a defect", () => {
+    const described = contract({ failure_mode: "A crash in between leaves the device owned but unparked and it is never powered off." });
+    const dismissed = contract({ failure_mode: "The panel redraws once more. This is a brief flicker." });
+    expect(contractLapses([described, dismissed], [])).toEqual([]);
+  });
+
+  test("'no data is lost' is not a defect, and an open contract is left to its own question", () => {
+    expect(contractLapses([contract({ failure_mode: "The user retries. Nothing is lost, a rare case." })], [])).toEqual([]);
+    const open = { ...fixture.cases["9055-r1"].contract, status: "open" as const };
+    expect(contractLapses([open], [])).toEqual([]);
+  });
+
+  test("a finding about the same thing in a file the entry rests on covers it; one about something else does not", () => {
+    const { contract: real } = fixture.cases["9055-r1"];
+    const file = real.location.replace(/:\d+$/, "");
+    const same = {
+      path: file,
+      title: "Cleanup deletes an entry it does not own",
+      body: "The finally block deletes the restoresInFlight entry that a second resume set, so a stager no longer waits.",
+    };
+    const other = { path: file, title: "Only the happy path is covered", body: "The new test covers a send that lands first." };
+    const elsewhere = { ...same, path: "src/other.ts" };
+    expect(contractLapses([real], [same])).toEqual([]);
+    expect(contractLapses([real], [other])).toHaveLength(1);
+    expect(contractLapses([real], [elsewhere])).toHaveLength(1);
   });
 });
