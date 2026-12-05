@@ -1,6 +1,6 @@
 # ADR 0059: The finding priority is derived from a calibration table
 
-- **Status:** proposed 2026-11-18. Supersedes decision 7 of
+- **Status:** proposed 2026-11-18. Decision 10 ("the order of findings is unchanged") is amended for Consider findings by [ADR 0071](0071-an-optional-ranker-orders-consider-findings-and-collapses-the-likely-minor-ones.md), amendment pending implementation. Supersedes decision 7 of
   [ADR 0030](0030-review-result-2-carries-verification-and-origin-with-an-explicit-downgrade-to-1.md)
   (the Important/Nit/Pre-existing display word) once implemented; until then ADR 0030 decision 7
   describes the code. Amends [ADR 0055](0055-the-review-comment-is-rendered-in-fixed-slots-from-a-view-model.md)

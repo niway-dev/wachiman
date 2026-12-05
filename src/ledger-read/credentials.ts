@@ -15,6 +15,11 @@ export interface LedgerCredentials {
   token: string;
 }
 
+/** https, or http only for a loopback host: where a bearer key may be sent. Shared with the ranker client. */
+export const isHttpsOrLoopback = (u: URL): boolean =>
+  u.protocol === "https:" ||
+  (u.protocol === "http:" && (u.hostname === "localhost" || u.hostname === "127.0.0.1" || u.hostname === "[::1]"));
+
 /** The base URL of the ledger: https, or http only for a loopback address; no user info; no trailing slash. */
 export function normaliseLedgerUrl(raw: string): string {
   let u: URL;
@@ -23,9 +28,7 @@ export function normaliseLedgerUrl(raw: string): string {
   } catch {
     throw new UsageError(`"${raw}" is not a URL.`);
   }
-  const loopback = u.hostname === "localhost" || u.hostname === "127.0.0.1" || u.hostname === "[::1]";
-  if (u.protocol !== "https:" && !(u.protocol === "http:" && loopback))
-    throw new UsageError("The ledger URL must be https (http is accepted only for localhost).");
+  if (!isHttpsOrLoopback(u)) throw new UsageError("The ledger URL must be https (http is accepted only for localhost).");
   if (u.username !== "" || u.password !== "") throw new UsageError("The ledger URL must not carry a user name or password.");
   u.hash = "";
   u.search = "";

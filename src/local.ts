@@ -13,7 +13,7 @@
  */
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { loadConfig, UsageError, type EngineConfig } from "./config";
+import { loadConfig, parseRanker, UsageError, type EngineConfig, type RankerSetting } from "./config";
 import {
   buildLocalInput,
   DEFAULT_MAX_DEPTH,
@@ -107,12 +107,14 @@ export interface LocalArgs {
   input?: string;
   /** `--mode patrol|detective`: the review depth for this run. The CLI hands it to the engine as `WACHIMAN_MODE`, so it wins over the environment and `.wachiman.yml`. */
   mode?: "patrol" | "detective";
+  /** `--ranker jev` turns the finding ranker on for this run, `--ranker off` turns it off. It and `WACHIMAN_RANKER` are the only local switches: `.wachiman.yml` is ignored (ADR 0072). */
+  ranker?: RankerSetting;
 }
 
 export const localUsage = `wachiman local [paths…] [--base <ref> | --from <commit> | --commit <commit>] [--max-depth <n>] [--repo-dir <dir>]
                [--input <file>] [--format terminal|markdown|json] [--output <file>]
                [--profile <name>] [--agent-prompt] [--history] [--verify | --no-verify] [--no-memory]
-               [--result-version 1|2] [--working-tree staged|all] [--mode patrol|detective]
+               [--result-version 1|2] [--working-tree staged|all] [--mode patrol|detective] [--ranker jev|off]
                [--distributed-repo | --no-distributed-repo] [--sibling <dir>]…`;
 
 /** Every flag `local` takes. `ask` takes the subset it names in `ask-command`. */
@@ -136,7 +138,12 @@ export const LOCAL_FLAGS = [
   "--format",
   "--input",
   "--mode",
+  "--ranker",
 ] as const;
+
+/** `config` with the `--ranker` flag applied over `WACHIMAN_RANKER`; no flag leaves it as the environment set it. */
+export const withRankerFlag = (config: EngineConfig, flag: RankerSetting | undefined): EngineConfig =>
+  flag === undefined ? config : { ...config, ranker: flag, rankerSource: "env" };
 
 /** The arguments after `local` (`--repo-dir` is already taken out). Both `--x v` and `--x=v`. */
 export function parseLocalArgs(argv: string[]): LocalArgs {
@@ -227,6 +234,10 @@ export function parseFlags(argv: string[], command: string, accepted: readonly s
       const v = value();
       if (v !== "patrol" && v !== "detective") throw new UsageError(`--mode must be patrol or detective, got "${v}".`);
       args.mode = v;
+    } else if (name === "--ranker") {
+      const v = parseRanker(value());
+      if (v === undefined) throw new UsageError("--ranker must be off or jev.");
+      args.ranker = v;
     } else if (name === "--input") {
       const v = value();
       if (!existsSync(v)) throw new UsageError(`--input ${v} does not exist.`);
@@ -406,6 +417,8 @@ export function withLocalSettings(
 export function openLocalSession(p: {
   profile?: string;
   verify: boolean | undefined;
+  /** `--ranker`: over `WACHIMAN_RANKER`; never from `.wachiman.yml`. */
+  ranker?: RankerSetting;
   repoDir: string;
   env: Record<string, string | undefined>;
   stderr: (line: string) => void;
@@ -418,7 +431,7 @@ export function openLocalSession(p: {
   const { env, repoDir, deps } = p;
   const loadedEnv = loadConfig(env, p.stderr);
   const codex = localCodexAllowed(loadedEnv.provider, env, p);
-  const loaded = withLocalSettings(loadedEnv, repoDir, p.scope ?? {}, p.stderr, p.resolved);
+  const loaded = withRankerFlag(withLocalSettings(loadedEnv, repoDir, p.scope ?? {}, p.stderr, p.resolved), p.ranker);
   // A person ran it: no automatic ceiling (decision 14).
   const config = {
     ...loaded,
@@ -677,6 +690,7 @@ export async function runLocal(
   const { config, profile, profileNote, provider, verifier, state } = openLocalSession({
     profile: args.profile,
     verify: args.verify,
+    ranker: args.ranker,
     repoDir,
     env,
     stderr: io.stderr,
@@ -844,6 +858,7 @@ export async function runLocal(
         warn: io.stderr,
         engineVersion: io.engineVersion,
         ...(recorder ? { usage: recorder } : {}),
+        ...(config.ranker === "jev" ? { ranker: { key: env.TYPESAFE_API_KEY || undefined, url: config.rankerUrl, repoDir } } : {}),
       },
     );
     usage.end(state.interrupted ? { state: "failed", stop: "interrupted" } : runEndOf(result, input, exitCodeOf(result)));

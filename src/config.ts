@@ -165,7 +165,24 @@ export interface EngineConfig {
    * default; enabled only by `1` or `true`. Read by the thread-only run.
    */
   memoryProposals: boolean;
+  /**
+   * `WACHIMAN_RANKER` (`off` or `jev`): whether the optional finding ranker runs (ADR 0071, 0072). Empty or unset
+   * is the default, which lets `.wachiman.yml` at the base commit decide in CI (`applyRepoSettings`); a local
+   * review ignores the file. Only an explicit `off` or `jev` is an environment value.
+   */
+  ranker: RankerSetting;
+  /** Where `ranker` came from, as for `modelSource`. */
+  rankerSource: SettingSource;
+  /** `WACHIMAN_RANKER_URL`: the ranker's endpoint, from the environment only, trimmed. The client enforces the URL rule. */
+  rankerUrl?: string;
 }
+
+export const RANKER_SETTINGS = ["off", "jev"] as const;
+export type RankerSetting = (typeof RANKER_SETTINGS)[number];
+export const parseRanker = (value: string): RankerSetting | undefined => {
+  const v = value.trim().toLowerCase();
+  return (RANKER_SETTINGS as readonly string[]).includes(v) ? (v as RankerSetting) : undefined;
+};
 
 /** The verifier's model when `WACHIMAN_VERIFIER_MODEL` is unset (Claude Code only). */
 export const DEFAULT_VERIFIER_MODEL = "claude-opus-5-5";
@@ -223,6 +240,18 @@ function readMode(env: Env, warn: (line: string) => void): { value: ReviewMode; 
   return { value: mode, source: "env" };
 }
 
+/** `WACHIMAN_RANKER`: empty is unset. An unknown value warns and means off, and stays explicit so the file cannot turn the ranker on instead. */
+function readRanker(env: Env, warn: (line: string) => void): { value: RankerSetting; source: SettingSource } {
+  const raw = env.WACHIMAN_RANKER;
+  if (raw === undefined || raw.trim() === "") return { value: "off", source: "default" };
+  const value = parseRanker(raw);
+  if (value === undefined) {
+    warn(`WACHIMAN_RANKER must be ${RANKER_SETTINGS.join(" or ")}, got "${raw}"; the ranker is off.`);
+    return { value: "off", source: "env" };
+  }
+  return { value, source: "env" };
+}
+
 export function loadConfig(env: Env, warn: (line: string) => void = console.error): EngineConfig {
   const get = (name: string) => readSetting(env, name, warn);
   const number = (name: string, fallback: number, integer = false) => {
@@ -236,6 +265,7 @@ export function loadConfig(env: Env, warn: (line: string) => void = console.erro
   };
   const effort = readEffort(env, warn);
   const mode = readMode(env, warn);
+  const ranker = readRanker(env, warn);
   const onProviderUnavailable = get("ON_PROVIDER_UNAVAILABLE") ?? "warn";
   if (onProviderUnavailable !== "warn" && onProviderUnavailable !== "fail") {
     throw new UsageError(`WACHIMAN_ON_PROVIDER_UNAVAILABLE must be warn or fail, got "${onProviderUnavailable}".`);
@@ -347,6 +377,9 @@ export function loadConfig(env: Env, warn: (line: string) => void = console.erro
     confidence: confidenceRaw === "1" || confidenceRaw === "true",
     priorityTrial: get("PRIORITY_TRIAL") === "1",
     memoryProposals: memoryProposalsRaw === "1" || memoryProposalsRaw === "true",
+    ranker: ranker.value,
+    rankerSource: ranker.source,
+    rankerUrl: env.WACHIMAN_RANKER_URL?.trim() || undefined,
     ledgerUrl,
     dailyBudgetUsd: get("DAILY_BUDGET_USD") === undefined ? undefined : number("DAILY_BUDGET_USD", 0),
     weeklyBudgetUsd: get("WEEKLY_BUDGET_USD") === undefined ? undefined : number("WEEKLY_BUDGET_USD", 0),

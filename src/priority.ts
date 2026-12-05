@@ -98,6 +98,9 @@ export const PRIORITY_GLOSS: Record<Priority, string> = {
   fyi: "context, no code decision",
 };
 
+/** The Track record row. Layer 1 counts no outcomes, so every finding says so (spec decision 19). */
+export const TRACK_RECORD = "no record yet · seed";
+
 /** Which word a pull request's comments show during the trial (ADR 0059 decision 10). */
 export type Arm = "word" | "priority";
 

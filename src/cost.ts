@@ -17,11 +17,12 @@ import type { ProviderAuth } from "./providers/types";
  * - `re-review`: an incremental review of the changes since an earlier reviewed commit.
  * - `reply`: the one call that answers the pending review-thread replies.
  * - `on-demand`: an operator's `/wachiman <question>` answered as a comment.
+ * - `rank`: the finding ranker's calls to Jev, one summed row per run (not a model call of the review).
  *
  * There is no `description` kind: the engine never asks a model to write a pull request
  * description. The summary in a review is part of the review's own structured output.
  */
-export const OPERATIONS = ["review", "re-review", "reply", "on-demand", "verify"] as const;
+export const OPERATIONS = ["review", "re-review", "reply", "on-demand", "verify", "rank"] as const;
 export type Operation = (typeof OPERATIONS)[number];
 
 /**

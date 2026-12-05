@@ -54,7 +54,7 @@ export function scopeText(scope: ReviewView["scope"]): string {
 
 /** The status of a review: the lead of the first mode that applies (2 to 9), the other facts as parts, the scope. */
 export function computeStatus(view: ReviewView): Status {
-  const counts = countFindingRows(view.findings);
+  const counts = countFindingRows(view.findings, view.minor);
   const notReviewed = view.files.total - view.files.reviewed;
   const questions = view.needsPerson.length + view.contracts.open.length;
   const threads = view.earlierThreads;

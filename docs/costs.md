@@ -477,6 +477,7 @@ it was for:
 | `re-review` | A batch of an incremental review (a push, or `/wachiman review` after a reviewed commit), and its retry |
 | `reply` | The one call that answers the pending review threads (an automatic thread run) |
 | `on-demand` | The one call that answers `/wachiman <question>` |
+| `rank` | Not a model call: one summed row for the finding ranker's calls to TypeSafe (`jev-1.14.0`, `api-key`), billed by TypeSafe and counted in the run cost; see [The finding ranker](configuration.md#the-finding-ranker) |
 
 The engine never asks a model to write a pull request description: the review's summary is part of
 the review's own answer, so it is inside `review` or `re-review`.

@@ -25,3 +25,5 @@ jobs:
       ledger_url: https://ledger.wachiman-api.dev
     secrets:
       CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+      # For the finding ranker: see docs/configuration.md, "The finding ranker".
+      TYPESAFE_API_KEY: ${{ secrets.TYPESAFE_API_KEY }}
