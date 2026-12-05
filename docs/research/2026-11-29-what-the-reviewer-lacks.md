@@ -97,7 +97,7 @@ behaviour described in their public code or documentation.
 | Larger evidence caps (more of what is truncated) | Our logs | **to test, low priority** | The cut part held the decisive site in 1 of 21 catalogue cases; 11 were inside the diff and 9 were never searched | Gap 1 |
 | Users of changed or removed names, as optional context (another reviewer greps identifiers from added and removed lines) | Other reviewers | **no gain** | 0 of 21 decisive sites named offline; paid A/B 5 of 26 against 7 of 26 | Gap 1 |
 | The other direction: the definition and body of what the changed code uses | Catalogue check | **to test** | 6 of the 9 never-searched cases were an unchanged function, store or service the change uses | Gap 1 |
-| One model call per enumerated site, with a rule to check at that site | Papers, a static-analysis vendor | **works when the rule is given; rule writing untested** | Offline (2026-12-04, section "Per-site sweep"): with a rule written by hand from each fix, 11 of 13 sibling-path misses got "violated" at the decisive site with the right reason; 101 sites, 18 other "violated" (2 confirmed by the same fix, 16 not), about $1 and one minute. The rule carries the answer, so this is an upper bound; next is a model writing the rule from the diff | Gap 1: sibling path (14), other reader (13), other writer (7) |
+| One model call per enumerated site, with a rule to check at that site | Papers, a static-analysis vendor | **no gain when the model writes the rule** | Offline (2026-12-04/05, section "Per-site sweep"): with a rule written by hand from each fix, 11 of 13 sibling-path misses flagged at the decisive site; with rules a Sonnet call wrote from the pull request alone (tools, no fix), 2 of 13, with 34 other flags and $5.54 for 350 sites. The sweep works; writing the right rule is the whole problem | Gap 1: sibling path (14), other reader (13), other writer (7) |
 | Reference map with enforced opening (vendored tree-sitter) | This note, proposal 1 | **blocked** | Text search found 0 of 2 consumers behind an alias; needs the owner's yes by name (zero-dependencies ADR) | Gap 1 |
 | Mandatory caller lookup before judging a changed function | Other reviewers | **to test, low priority** | Callers are 5 of 108 misses | Gap 1: caller |
 | The repository's own linters, hits passed as leads | Other reviewers; local-checks ADR (proposed) | **no gain** | Offline on the kaipu-record misses (2026-12-04): the repository's oxlint config, then type-aware promise and hooks rules, then an Electron scanner: 0 of 13 targets; 0 to 40 hits per PR, none related. These bugs are about order, state and missing steps, and the repository already writes `void` before the dropped promises | Outside rule (11), some contracts |
@@ -700,10 +700,34 @@ half, a model writing the rule from the pull request's diff alone, decides wheth
 it is untested. Two misses needed code outside the enclosing function; a site unit of "the
 function" loses those. No run checked that the call stays quiet on the fixed tree.
 
-**Next.** Offline, on the same 13: a model reads only the diff and the siblings the search finds,
-writes the rule, and the same sweep runs. Score as above, and also run the fixed tree to count
-flags that should have gone away. Scripts and case files are on the local branch
-`exp/per-site-sweep`, not pushed.
+**Step 2: the model writes the rules (2026-12-05).** For each pull request that introduced a miss
+(11 distinct diffs; catalogue rows 80, 86 and 122 share one), one Sonnet 5.5 call with read-only
+tools inside the head tree got the diff, never the fix, and was told to find the siblings of each
+changed place and write at most three rules of the form "every X must Y", each with a `git grep`
+pattern. Every hit became its enclosing function (found by a TypeScript parser, not by hand), at
+most 15 per rule, and the same per-site call judged it. 33 rules, 350 sites.
+
+| | Hand rule (step 1) | Model rule (step 2) |
+| --- | --- | --- |
+| Decisive site flagged with the right reason | 11 of 13 | **2 of 13** (122: control bar shown after the take stopped; 27951: parent's archived state not checked) |
+| Decisive site enumerated by some rule | 13 of 13 | 9 of 13 |
+| Other "violated" | 18 on 88 sites | 34 on about 340, plus 2 at decisive sites for the wrong reason (80, 467-E1) |
+| Cost | $1.05 | $5.54 ($1.40 writing rules, $4.14 judging) |
+
+The rules the model wrote were about what each pull request was mostly about: translation keys,
+route helpers, argument validation, a destination enum. None named `markCopySeen` (465-E3), a
+Library refresh (467-E1), focus return (ao-8714-C4), `reviewThreads` (30579-T1) or
+`cancelPublishRetry` (24079-T2). For 16926 the model wrote the intended behavior as the rule ("a
+stopped-run rewrite must be limited to the auto intent"), so the sweep confirmed the defect as
+correct. Three rules per pull request is a tight cap, and the 300 KB pull request behind rows 80,
+86 and 122 was given whole; neither changes the main reading.
+
+**Reading.** The per-site call is not the bottleneck: given the right rule it flags the right line.
+Writing the rule is, and a model reading the diff writes the rules a reviewer would already check.
+Not worth building into the engine in this form. A cheaper variant that skips the model for the
+rule is still untested: for a new handler, list the calls its siblings all make that it does not
+(the ast-grep row above found 465-E3 that way). Scripts, case files and results are on the local
+branch `exp/per-site-sweep`, not pushed.
 
 ### Next experiment: patrol split into two calls (proposed by the owner 2026-12-02, not run)
 
@@ -1000,3 +1024,4 @@ four diff-shape questions. Against this diagnosis:
 - 2026-12-04: agent-orchestrator cases as rules: 4 of 34 with a working ast-grep rule, 5 more with a mined sibling rule, 25 not expressible; linters 0.
 - 2026-12-04: per-site sweep started (local branch `exp/per-site-sweep`): 13 sibling-path misses rebuilt from the miss catalogue (the per-row gap labels behind "14" were never saved; one held-out row excluded), a hand-written rule and a text search per miss, 101 sites, one Sonnet 5.5 call per site with only the rule and the enclosing function.
 - 2026-12-04: per-site sweep finished: 11 of 13 sibling-path misses flagged at the decisive site when the rule is written by hand from the fix; 18 other flags on 88 sites (2 real, 16 unconfirmed); $1.05 and about a minute for 101 calls. An upper bound, since the rule carries the answer; the next test is a model writing the rule from the diff. Section "Per-site sweep" added.
+- 2026-12-05: per-site sweep step 2: with rules a model wrote from the pull request alone, 2 of 13 misses flagged at the decisive site (against 11 of 13 with hand rules), 34 other flags, $5.54. The rule is the bottleneck; row moved to no gain.
