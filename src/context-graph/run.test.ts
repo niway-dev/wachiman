@@ -94,6 +94,7 @@ describe("runContextGraph", () => {
     });
     if ("skipped" in run) throw new Error(run.skipped);
     expect(started.sort()).toEqual(["go", "typescript"]);
+    // Format: "resolved <answered with one location> of <asked> ambiguous name(s)"; the counting itself is covered under resolverOf.
     expect(run.line).toContain("lsp started gopls in 42 ms, resolved 0 of 0 ambiguous name(s); started typescript-language-server in 42 ms, resolved 0 of 0 ambiguous name(s)");
     expect(go.shutdowns()).toBe(1);
     expect(ts.shutdowns()).toBe(1);
