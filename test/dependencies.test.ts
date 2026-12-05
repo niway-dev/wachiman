@@ -140,17 +140,17 @@ describe("the usage log stays out of GitHub Actions", () => {
     expect(specifiers(join(SRC, "local-usage.ts")).filter(({ spec }) => /usage\/store/.test(spec))).toEqual([]);
   });
 
-  test("only the laptop entry points name the recorder: local.ts and local-ask.ts load local-usage, no other module sets `usage` on the engine's dependencies", () => {
+  test("only the laptop entry points name the recorder: local.ts, local-ask.ts and memory/seed-command.ts load local-usage, no other module sets `usage` on the engine's dependencies", () => {
     const users = sourceFiles(SRC)
       .filter((f) => !f.startsWith(USAGE_DIR) && f !== join(SRC, "local-usage.ts"))
       .filter((f) => specifiers(f).some(({ spec }) => /(^|\/)local-usage$/.test(spec)))
       .map(rel);
-    expect(users.sort()).toEqual(["src/local-ask.ts", "src/local.ts"]);
+    expect(users.sort()).toEqual(["src/local-ask.ts", "src/local.ts", "src/memory/seed-command.ts"]);
     const setters = sourceFiles(SRC)
       .filter((f) => !f.startsWith(USAGE_DIR) && f !== join(SRC, "local-usage.ts"))
       .filter((f) => /\bopenUsageRun\b|\busage:\s*recorder\b|\.\.\.\(recorder \? \{ usage/.test(readFileSync(f, "utf8")))
       .map(rel);
-    expect(setters.sort()).toEqual(["src/local-ask.ts", "src/local.ts"]);
+    expect(setters.sort()).toEqual(["src/local-ask.ts", "src/local.ts", "src/memory/seed-command.ts"]);
   });
 
   test("only the CLI names usage-admin (import and forget), so no review path can reach it", () => {
