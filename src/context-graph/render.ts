@@ -4,7 +4,7 @@
  * order of discovery, so the block is byte-stable across the batches of one review.
  *
  * Over budget, the outline gives up what matters least first: tests, callers, receiver fields, used bodies
- * (cut shorter before they go), then the used list, the receiver and trailing symbols. The changed lines never go.
+ * (cut shorter before they go), then the used list, the receiver, removed rows and trailing symbols. The changed lines never go.
  */
 import type { ContextGraph, FieldFact, SymbolFact, UseFact } from "./build.ts";
 
@@ -20,6 +20,8 @@ type Shape = {
   receiver: boolean;
   /** Symbols rendered, from the first. */
   symbols: number;
+  /** Removed rows rendered, from the first; they follow the changed symbols and go first when over budget. */
+  removed: number;
 };
 
 const bytesOf = (text: string) => Buffer.byteLength(text, "utf8");
@@ -106,15 +108,17 @@ function render(graph: ContextGraph, shape: Shape, trimmed: string): string {
   const attrs = [graph.pr ? ` pr="${attr(graph.pr)}"` : "", graph.head ? ` head="${attr(graph.head)}"` : ""].join("");
   const rows: string[] = [];
   for (const symbol of graph.symbols.slice(0, shape.symbols)) rows.push(...symbolLines(symbol, shape));
-  for (const removed of graph.removed) rows.push(`removed: ${removed.name}   ${removed.file}`);
+  for (const removed of graph.removed.slice(0, shape.removed)) rows.push(`removed: ${removed.name}   ${removed.file}`);
   const omitted = graph.symbolsOmitted + (graph.symbols.length - Math.min(shape.symbols, graph.symbols.length));
   if (omitted > 0) rows.push(`${omitted} more changed symbols not shown`);
+  const removedOmitted = graph.removed.length - Math.min(shape.removed, graph.removed.length);
+  if (removedOmitted > 0) rows.push(`${removedOmitted} more removed symbols not shown`);
   for (const note of graph.notes) rows.push(`note: ${note}`);
   if (trimmed) rows.push(trimmed);
   return `<context-graph${attrs}>\n${rows.map(defang).join("\n")}\n</context-graph>\n`;
 }
 
-const FULL: Shape = { tests: true, callers: true, fields: true, bodyLines: Number.POSITIVE_INFINITY, uses: true, receiver: true, symbols: Number.POSITIVE_INFINITY };
+const FULL: Shape = { tests: true, callers: true, fields: true, bodyLines: Number.POSITIVE_INFINITY, uses: true, receiver: true, symbols: Number.POSITIVE_INFINITY, removed: Number.POSITIVE_INFINITY };
 
 /** The steps taken, in order, until the outline fits; each adds what it gives up to the note. */
 const STEPS: { shape: Partial<Shape>; says: string }[] = [
@@ -147,6 +151,10 @@ export function renderContextGraph(graph: ContextGraph, budgetBytes: number = DE
       if (at >= 0) dropped.splice(at, 1);
     }
     dropped.push(step.says);
+    text = render(graph, shape, note());
+  }
+  while (bytesOf(text) > budgetBytes && Math.min(shape.removed, graph.removed.length) > 0) {
+    shape = { ...shape, removed: Math.min(shape.removed, graph.removed.length) - 1 };
     text = render(graph, shape, note());
   }
   while (bytesOf(text) > budgetBytes && Math.min(shape.symbols, graph.symbols.length) > 1) {

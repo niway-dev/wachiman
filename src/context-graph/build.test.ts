@@ -157,6 +157,17 @@ describe("a definition the diff removed whole", () => {
   });
 });
 
+describe("removed definitions past the symbol cap", () => {
+  test("are capped, and the rest is counted in a note", async () => {
+    const files = { "p/a.go": "package p\n\nfunc Survives() {\n\tdo()\n}\n" };
+    const gone = Array.from({ length: 5 }, (_, i) => `-func Gone${i}() {}`);
+    const diff = ["+++ b/p/a.go", "@@ -2,7 +2,2 @@", " ", ...gone, " func Survives() {", " \tdo()"].join("\n");
+    const graph = await graphOf(files, diff, { caps: { symbols: 2 } });
+    expect(graph.removed.map((r) => r.name)).toEqual(["Gone0", "Gone1"]);
+    expect(graph.notes).toContain("3 more removed symbols not shown");
+  });
+});
+
 describe("a call to a same-named definition", () => {
   const files = {
     "srv/db.go": "package srv\n\ntype DB struct{}\n\nfunc (d *DB) Close() error {\n\treturn nil\n}\n",

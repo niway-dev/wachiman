@@ -125,4 +125,13 @@ describe("a removed symbol", () => {
     const text = renderContextGraph({ head: "abc", pr: null, symbols: [], symbolsOmitted: 0, removed: [{ file: "p/a.go", name: "Deleted", removed: true }], notes: [] });
     expect(text).toBe(['<context-graph head="abc">', "removed: Deleted   p/a.go", "</context-graph>", ""].join("\n"));
   });
+
+  test("many removed rows are dropped, last and with the trimmed note, to fit the budget", () => {
+    const removed = Array.from({ length: 200 }, (_, i) => ({ file: "p/a.go", name: `Deleted${i}`, removed: true as const }));
+    const text = renderContextGraph({ head: "abc", pr: null, symbols: [], symbolsOmitted: 0, removed, notes: [] }, 1024);
+    expect(Buffer.byteLength(text, "utf8")).toBeLessThanOrEqual(1024);
+    expect(text).toContain("removed: Deleted0 ");
+    expect(text).toContain("more removed symbols not shown");
+    expect(text).toContain("(trimmed to fit 1024 bytes");
+  });
 });

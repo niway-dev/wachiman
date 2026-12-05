@@ -206,7 +206,11 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
   for (const symbol of kept) symbols.push(await factsFor(symbol));
   if (resolverCalls >= caps.resolverCalls) notes.push(`language server questions capped at ${caps.resolverCalls}`);
 
-  return { head: input.head ?? null, pr: input.pr ?? null, symbols, symbolsOmitted: changed.length - kept.length, removed: removedSymbols(input.diff).map((r) => ({ ...r, removed: true as const })), notes };
+  const removedAll = removedSymbols(input.diff);
+  if (removedAll.length > caps.symbols) notes.push(`${removedAll.length - caps.symbols} more removed symbols not shown`);
+  const removed = removedAll.slice(0, caps.symbols).map((r) => ({ ...r, removed: true as const }));
+
+  return { head: input.head ?? null, pr: input.pr ?? null, symbols, symbolsOmitted: changed.length - kept.length, removed, notes };
 
   async function factsFor(symbol: ChangedSymbol): Promise<SymbolFact> {
     const { def } = symbol;
