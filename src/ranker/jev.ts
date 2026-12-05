@@ -54,6 +54,16 @@ const scoreOf = (answers: unknown, name: string): number | undefined => {
   return typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= 4 ? v : undefined;
 };
 
+/** The URL rule of ADR 0072: https, or http to loopback, with no user name or password. */
+export function isAllowedRankerUrl(url: string): boolean {
+  try {
+    const u = new URL(url);
+    return isHttpsOrLoopback(u) && u.username === "" && u.password === "";
+  } catch {
+    return false;
+  }
+}
+
 const redact = (text: string, key: string): string => (key ? text.split(key).join("[key]") : text);
 
 /** `undefined` in `states` is a finding whose code could not be read because git failed: it is not sent and stays unscored. */
@@ -73,14 +83,7 @@ export async function scoreStates(states: (string | undefined)[], deps: JevDeps)
     costEstimated: false,
     errors: [],
   };
-  const allowed = (() => {
-    try {
-      const u = new URL(url);
-      return isHttpsOrLoopback(u) && u.username === "" && u.password === "";
-    } catch {
-      return false;
-    }
-  })();
+  const allowed = isAllowedRankerUrl(url);
   if (!deps.key) return out;
   if (!allowed) {
     out.refused = true;

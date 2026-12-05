@@ -8,7 +8,7 @@
  *     10 For your information 11 What the change connects to
  *     12 What the reviewer checked   13 Coverage by batch   13a Files not reviewed
  *        Details of findings (no thread; in the 422 body, of each finding)
- *        the answer line, the receipt, the cost line, the hidden markers
+ *        the answer line, the ranker line, the receipt, the cost line, the hidden markers
  *
  * Size fitting is by name (spec "The review body"): whole slots go in a fixed order, then the row
  * tables are cut; see `fit`. This build keeps today's `<sub>` cost line text: Run details (slot 14) and the shortened line are
@@ -53,6 +53,7 @@ export type SlotId =
   | "notReviewedFiles"
   | "details"
   | "answer"
+  | "ranker"
   | "receipt"
   | "cost"
   | "markers";
@@ -652,6 +653,7 @@ export function renderSlots(view: ReviewView, fit: Fit = WHOLE): Slot[] {
   add("details", details(view, fit));
   // No thread in the 422 body: "answer in its thread" would point nowhere.
   if (!view.inlineRefused) add("answer", ANSWER_LINE);
+  add("ranker", view.footer.rankerLine);
   add("receipt", view.footer.receipt);
   add("cost", view.footer.costLine);
   if (view.footer.markers.length > 0) add("markers", view.footer.markers.join("\n\n"));
@@ -724,7 +726,7 @@ function stepsOf(view: ReviewView): Step[] {
  *    shown. A cut row takes its details with it.
  *
  * The "Muted by memory" list is cut only when it alone would not fit. The status, glance, answer
- * line, receipt, cost line and markers are never touched.
+ * line, ranker line, receipt, cost line and markers are never touched.
  */
 function fit(view: ReviewView, limit: number): string {
   const render = (v: ReviewView, f: Fit) => join(renderSlots(v, f));

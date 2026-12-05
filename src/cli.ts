@@ -40,7 +40,7 @@
  */
 import { existsSync, readFileSync, statSync, writeSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { missingSettingsNotice, wantsRepoSettings } from "./repo-settings";
+import { missingSettingsNotice, wantsRepoSettings, withoutFileModelAndEffort } from "./repo-settings";
 import { writeStepSummary, type CallCost } from "./cost";
 import { loadConfig, UsageError } from "./config";
 import { runTelemetry } from "./telemetry/command";
@@ -557,7 +557,7 @@ export async function main(argv: string[], env: Record<string, string | undefine
           `wachiman: ignored model/effort from .wachiman.yml at the base commit: ${error instanceof Error ? error.message : error}; using the workflow's values.`,
         );
         provider = before;
-        config = routed;
+        config = withoutFileModelAndEffort(routed, config);
       }
     }
     const costs: CallCost[] = [];
@@ -565,7 +565,10 @@ export async function main(argv: string[], env: Record<string, string | undefine
     // No `.wachiman.yml` at the base commit: say so in the log and the job summary, never in the review comment.
     const settingsNotices: string[] = [];
     // `withBaseSettings` already read the file unless model and effort were set explicitly; only then read it here.
-    if (effective === "review" && (settingsMissing ?? (!wantsRepoSettings(routed) && settingsFileMissing(defaultGh, repo, pr)))) {
+    if (
+      effective === "review" &&
+      (settingsMissing ?? (!wantsRepoSettings(routed, { ranker: true }) && settingsFileMissing(defaultGh, repo, pr)))
+    ) {
       const notice = missingSettingsNotice("the base commit");
       settingsNotices.push(notice);
       console.log(notice);
@@ -578,6 +581,7 @@ export async function main(argv: string[], env: Record<string, string | undefine
       ...(verifier ? { verifier } : {}),
       config,
       repoDir,
+      ...(config.ranker === "jev" ? { ranker: { key: env.TYPESAFE_API_KEY || undefined, url: config.rankerUrl, repoDir } } : {}),
       engineVersion: readVersion(),
       log: (line) => console.log(line),
       warn: (line) => console.error(line),

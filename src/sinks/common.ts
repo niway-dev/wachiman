@@ -16,6 +16,7 @@ import {
 } from "../engine";
 import { plainText, privateContextLine, type ResultSibling } from "../distributed";
 import type { Citation, ResultFinding } from "../formats";
+import { rankerRunLine } from "../ranker/line";
 import { orderByRanker } from "../ranker/order";
 import { sectionOf, verificationSegment, type Section } from "../verify";
 import type { Settled } from "../history/types";
@@ -151,6 +152,9 @@ export const dollars = (usd: number) => `$${usd > 0 && usd < 0.01 ? usd.toFixed(
 export function estimateLine(result: ReviewResult) {
   return costSentence(result.execution);
 }
+
+/** The ranker's one line, only when it was on: it follows the cost line in every local rendering. */
+export const rankerLines = (result: ReviewResult) => (result.execution.ranker ? [rankerRunLine(result.execution.ranker)] : []);
 
 /** The cost sentence for any run of calls; `wachiman ask` uses it for one answer. */
 export function costSentence(e: { costUsdEstimate: number; calls: number; turns: number; durationMs: number }) {

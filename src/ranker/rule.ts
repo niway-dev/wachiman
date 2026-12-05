@@ -52,6 +52,10 @@ const scoreOf = (f: RankInput, variant: RuleVariant): number | undefined => {
   return variant === "r1" ? f.behaves : f.behaves + (f.importance as number);
 };
 
+/** The one cut: a scored finding below the threshold is likely minor. */
+export const sectionOfScore = (score: number | undefined, threshold = MINOR_THRESHOLD): Section =>
+  score !== undefined && score < threshold ? "minor" : "main";
+
 /**
  * Returns the findings in display order: scored ones by combined rank descending, then unscored ones in
  * input order. `section` is `minor` only for a scored finding with `score < threshold`.
@@ -68,6 +72,6 @@ export function rankFindings(items: RankInput[], opts: { threshold?: number; var
   const unscored = items.map((_, i) => i).filter((i) => scores[i] === undefined);
   return [...ordered, ...unscored].map((index) => {
     const score = scores[index];
-    return { index, section: score !== undefined && score < threshold ? "minor" : "main", ...(score !== undefined ? { score } : {}) };
+    return { index, section: sectionOfScore(score, threshold), ...(score !== undefined ? { score } : {}) };
   });
 }

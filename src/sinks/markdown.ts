@@ -9,6 +9,7 @@ import {
   coverageText,
   dollars,
   estimateLine,
+  rankerLines,
   instructionNote,
   policyNote,
   location,
@@ -110,7 +111,7 @@ export function renderMarkdown(
   if (result.execution.notices.length > 0) {
     parts.push("## Notices", result.execution.notices.map((n) => `- ${neutralise(n)}`).join("\n"));
   }
-  parts.push(estimateLine(result), stopLine(result), providerLine(result, opts.settingsFrom));
+  parts.push(estimateLine(result), ...rankerLines(result), stopLine(result), providerLine(result, opts.settingsFrom));
   parts.push("## Prompt for your agent", fenced(agentPrompt(result), "text"));
   return `${parts.join("\n\n")}\n`;
 }
