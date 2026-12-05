@@ -6,8 +6,9 @@
 - **Spec:** [memory seed](../specs/2026-12-05-memory-seed-design.md)
 - **Amends:** [ADR 0056](0056-repository-memory-lives-in-wachiman-memory-and-changes-only-through-one-draft-pull-request.md)
   decision 4 (the sources of an entry gain a fourth, the seed), the write path (where a new entry
-  is placed), and decisions 5 and 7 for the remote seed only (its draft pull request, not an id shown
-  to the operator, is the approval of each entry's exact text), and [ADR 0057](0057-a-memory-exception-is-applied-after-discovery-and-every-muted-finding-is-shown.md)
+  is placed), and decisions 5, 7 and 11 for the remote seed only (its draft pull request, not an id shown
+  to the operator, is the approval of each entry's exact text, and dispatching the workflow is the
+  request to write a memory branch), and [ADR 0057](0057-a-memory-exception-is-applied-after-discovery-and-every-muted-finding-is-shown.md)
   decision 1 ("conventions are part of the review prompt" becomes "conventions in scope are"). It
   supersedes neither: memory's location, base-commit reads, budgets, the single write path, and the
   muting rules stay as those ADRs decide.
@@ -35,8 +36,9 @@ approved 10 of 16. It showed three gaps:
 
 1. **The seed is a fourth source of entries.** Each evidence line names one item and its kind: a
    file at the base commit, or a pull request whose review thread shows an explicit instruction, a
-   fixed finding or a finding rejected with a reason. A file or an instruction is enough alone;
-   fixed and rejected findings need `memory.min_evidence` different pull requests, and a fix
+   fixed finding or a finding rejected with a reason. A file is enough alone, and so is an instruction from
+   an account with write access to the repository (where ADR 0056 says operator); any other
+   instruction, and fixed and rejected findings, need `memory.min_evidence` different pull requests, and a fix
    supports only a convention, as ADR 0056 decision 4 already requires. A bot finding counts only
    with a reply from a non-bot account. A person accepts every seeded entry before it takes effect:
    locally by accepting drafts into personal memory; remotely by merging the draft pull request on
@@ -48,9 +50,10 @@ approved 10 of 16. It showed three gaps:
    path set that already selects area files and activates exceptions), for committed and personal
    memory. This is a bug fix under ADR 0064, not opt-in behavior: the scope field already means
    where an entry applies, and exceptions already honor it in code.
-3. **A new committed entry goes into the area file whose area-table row covers every glob in its
-   scope** (equal globs, or a row `P/**` whose prefix starts every scope glob), otherwise into
-   `index.md`.
+3. **A new committed entry goes into the area file of the most specific area-table row that covers
+   every glob in its scope** (equal globs, or a row `P/**` whose prefix starts every scope glob),
+   among rows the loader would load (a plain `*.md` name other than `index.md` or `archive.md`,
+   present); otherwise into `index.md`.
 4. **Seeded drafts pass a hygiene check in code**, not only in the prompt: rule at most 240
    characters; no pull request, commit, date, version pin or line number in `rule` or `why`; no
    path exclusion; evidence that resolves; no duplicate of a loaded entry; at most 10 per run.
@@ -77,7 +80,8 @@ approved 10 of 16. It showed three gaps:
 ## Consequences
 
 - Reviews with memory can see fewer conventions than before on changes outside their scope. That is
-  the intended effect; the result JSON reports loaded and in-scope counts so it is visible.
+  the intended effect; the result JSON, Run details' memory line and the local summary report how
+  many loaded conventions were in scope, so it is visible.
 - An out-of-scope personal entry still uses load budget: the budget counts loaded lines.
 - `memory add` gains `--source seed`; evidence lines name files or pull requests.
 - The remote seed needs `contents: write` and `pull-requests: write` in its writing job, as
