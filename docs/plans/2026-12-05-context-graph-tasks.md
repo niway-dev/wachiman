@@ -9,12 +9,15 @@ deletes it. It sits here, not in a root `TASKS.md`, because the root is not an a
   `src/vendor/tree-sitter/`; a test recomputes every sha256; `test/dependencies.test.ts` limits the importers
   to `src/syntax/`; `test/package.test.ts` checks the files are packed.
 
+- B. `src/syntax/parser.ts`: lazy memoized init, `languageFor`, `parse`, `loadGrammar`, `parserFailures`; the
+  vendored folder is ignored by `bun lint` and `bun fmt`; `docs/on-your-machine.md` cites the vendored
+  `fetch(` and the manifest host, and a test proves parsing never calls `fetch`.
+
 ## Left
 
-- B. `src/syntax/parser.ts`
 - C. `src/syntax/queries.ts`
 - D. `src/syntax/index.ts`
 
 ## Next step
 
-B: lazy memoized parser init, `languageFor`, `parse` that never throws.
+C: `src/syntax/queries.ts`.

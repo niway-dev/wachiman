@@ -107,6 +107,7 @@ or when a URL host in the source is not named in this section. The test scans `s
 | `registry.npmjs.org` and the npm registry | At `npm i -g wachiman`, by the `bun` package's install script | Package names and versions | Not in this repository: `bun@1.4.5`'s `install.js`. See above |
 | GitHub, for `actions/checkout`, and the host `oven-sh/setup-bun` downloads Bun from | Only in the Actions workflow | Not verified: both are third-party actions pinned by commit SHA | `.github/workflows/review.yml`, `templates/caller-workflow.yml` |
 | The npm registry, through `npm` | Developer scripts only: `scripts/dev-build.sh`, `scripts/verify-package.sh` (not in the npm package) | Package names | `scripts/dev-build.sh`, `scripts/verify-package.sh` |
+| None: the vendored tree-sitter runtime | It parses source files for the context graph. Its loader has `fetch(` calls, but they belong to its browser branch: Wachiman gives it local file paths for the runtime and the grammar `.wasm` files, which Bun reads from disk. `src/syntax/parser.test.ts` replaces `fetch` and fails if parsing calls it | Nothing | `src/vendor/tree-sitter/web-tree-sitter.js` |
 | `github.com`, through `git fetch` | Developer and CI benchmark only: `scripts/pipeline-bench/fetch.ts`, run by `.github/workflows/pipeline-bench.yml` (not in the npm package) | `git fetch --depth=2` of one public commit from a corpus repository, with no credentials | `scripts/pipeline-bench/fetch.ts` |
 | `github.com`, ripgrep's release page, and the GitHub API | CI benchmark only, in `.github/workflows/pipeline-bench.yml` (not in the npm package): the `Install ripgrep` step runs `curl` against the release page and checks a pinned SHA-256; the `comment` job runs `gh api` to read and post the benchmark comment on the pull request | The pinned ripgrep version and platform; the pull request number and the comment text | `.github/workflows/pipeline-bench.yml` |
 
@@ -123,6 +124,7 @@ appear only in the files that a row, here or in the table above, names for that 
 | `bun.sh` | An install hint shown when Bun is missing | `bin/launcher-args.js`, `scripts/verify-package.sh` |
 | `code.claude.com` | A link in the `wachiman doctor` output | `src/doctor/render.ts` |
 | `claude.dev` | A link in a comment of the `.wachiman.yml` that `wachiman init` writes | `src/init/settings.ts` |
+| `registry.npmjs.org` | Where each vendored tree-sitter file was downloaded from, recorded in its manifest next to a SHA-256. A test recomputes the hashes; nothing requests the address | `src/vendor/tree-sitter/MANIFEST.json` |
 | `ledger.example.com` | A help example | `src/help.ts` |
 | `json-schema.org` | The `$schema` text of a JSON Schema document that Reylo's query library builds for each query, inside the built usage store module. It is never requested | `src/usage/generated/store.generated.js` |
 | `console.anthropic.com` | A link in a comment of the caller workflow that `wachiman init` writes into your repository (host links in `templates/` comments count; those in `src/` comments do not) | `templates/wachiman-review-caller.yml` |

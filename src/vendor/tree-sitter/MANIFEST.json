@@ -9,6 +9,13 @@
   {
     "name": "web-tree-sitter",
     "version": "0.25.10",
+    "file": "web-tree-sitter.d.ts",
+    "source": "https://registry.npmjs.org/web-tree-sitter/-/web-tree-sitter-0.25.10.tgz#package/web-tree-sitter.d.ts",
+    "sha256": "6b399f896607ce2567b6fb2fe5e0b9fb703b900add968c818c4018caa338af16"
+  },
+  {
+    "name": "web-tree-sitter",
+    "version": "0.25.10",
     "file": "tree-sitter.wasm",
     "source": "https://registry.npmjs.org/web-tree-sitter/-/web-tree-sitter-0.25.10.tgz#package/tree-sitter.wasm",
     "sha256": "f38dcc4b43b818f9a0785bc1c6d5611a75ac4cdd428ff3f02757c34ca4e46d7f"

@@ -1,0 +1,135 @@
+/**
+ * The vendored tree-sitter runtime and grammars (ADR 0074, ADR 0002 approval rows), loaded lazily: nothing is
+ * read until the first `parse` or `loadGrammar`, so a review with the context graph off pays nothing. Only
+ * this folder imports `src/vendor/tree-sitter/`.
+ *
+ * Nothing here throws to a caller. A runtime or grammar that cannot load, or a parse that fails, gives `null`
+ * and a line in `parserFailures()` saying why.
+ */
+import { join } from "node:path";
+import type { Language, Parser, Tree } from "web-tree-sitter";
+
+export type LanguageName = "typescript" | "tsx" | "go";
+
+const DEFAULT_VENDOR_DIR = join(import.meta.dir, "..", "vendor", "tree-sitter");
+/**
+ * Held in a constant on purpose: the vendored `web-tree-sitter.d.ts` is upstream's ambient `declare module
+ * 'web-tree-sitter'` (kept byte for byte so its hash matches), which TypeScript cannot use as the types of a
+ * relative `.js` import. The types come from `import type ... from "web-tree-sitter"` above.
+ */
+const RUNTIME_MODULE = "../vendor/tree-sitter/web-tree-sitter.js";
+const GRAMMAR_FILE: Record<LanguageName, string> = {
+  typescript: "tree-sitter-typescript.wasm",
+  tsx: "tree-sitter-tsx.wasm",
+  go: "tree-sitter-go.wasm",
+};
+const MAX_RECORDED_FAILURES = 50;
+
+const EXTENSION_LANGUAGE: Record<string, LanguageName> = {
+  ts: "typescript",
+  mts: "typescript",
+  cts: "typescript",
+  tsx: "tsx",
+  jsx: "tsx",
+  js: "tsx",
+  mjs: "tsx",
+  cjs: "tsx",
+  go: "go",
+};
+
+/** The grammar that parses `path`, by extension, or `null`. JavaScript goes through the TSX grammar, which accepts it. */
+export function languageFor(path: string): LanguageName | null {
+  const dot = path.lastIndexOf(".");
+  if (dot < 0 || path.lastIndexOf("/") > dot) return null;
+  return EXTENSION_LANGUAGE[path.slice(dot + 1)] ?? null;
+}
+
+type Runtime = typeof import("web-tree-sitter");
+
+let vendorDir = DEFAULT_VENDOR_DIR;
+let runtime: Promise<Runtime | null> | null = null;
+const grammars = new Map<LanguageName, Promise<{ language: Language; parser: Parser } | null>>();
+let failures: string[] = [];
+
+function fail(why: string): null {
+  if (failures.length < MAX_RECORDED_FAILURES && !failures.includes(why)) failures.push(why);
+  return null;
+}
+
+const describe = (e: unknown) => (e instanceof Error ? e.message : String(e)).split("\n")[0]!.slice(0, 300);
+
+/** Why the runtime, a grammar or a parse failed so far, oldest first, without repeats. */
+export const parserFailures = (): readonly string[] => failures;
+
+/** Test hook: forget the loaded runtime and grammars and the recorded failures; `vendorDir` points the loader elsewhere. */
+export function resetParserForTests(opts: { vendorDir?: string } = {}): void {
+  for (const entry of grammars.values()) void entry.then((g) => g?.parser.delete()).catch(() => {});
+  grammars.clear();
+  runtime = null;
+  failures = [];
+  vendorDir = opts.vendorDir ?? DEFAULT_VENDOR_DIR;
+}
+
+function loadRuntime(): Promise<Runtime | null> {
+  runtime ??= (async () => {
+    try {
+      const dir = vendorDir;
+      const mod = (await import(RUNTIME_MODULE)) as Runtime;
+      await mod.Parser.init({ locateFile: (name: string) => join(dir, name) });
+      return mod;
+    } catch (e) {
+      return fail(`tree-sitter runtime did not load: ${describe(e)}`);
+    }
+  })();
+  return runtime;
+}
+
+function loadEntry(name: LanguageName) {
+  let entry = grammars.get(name);
+  if (!entry) {
+    const dir = vendorDir;
+    entry = (async () => {
+      const mod = await loadRuntime();
+      if (!mod) return null;
+      try {
+        const language = await mod.Language.load(join(dir, GRAMMAR_FILE[name]));
+        const parser = new mod.Parser();
+        parser.setLanguage(language);
+        return { language, parser };
+      } catch (e) {
+        return fail(`tree-sitter grammar ${name} did not load: ${describe(e)}`);
+      }
+    })();
+    grammars.set(name, entry);
+  }
+  return entry;
+}
+
+/** The loaded grammar, for compiling queries against it; `null` when it cannot load. Memoized. */
+export async function loadGrammar(name: LanguageName): Promise<Language | null> {
+  return (await loadEntry(name))?.language ?? null;
+}
+
+export type Parsed = {
+  language: LanguageName;
+  /** The caller owns it and calls `tree.delete()` when done: the tree lives in WASM memory. */
+  tree: Tree;
+  /** The tree holds ERROR or MISSING nodes. The nodes that parsed are still usable. */
+  hasError: boolean;
+};
+
+/** Parses `source` with the grammar for `path`'s extension. `null` for an unsupported path or any failure. */
+export async function parse(path: string, source: string): Promise<Parsed | null> {
+  const language = languageFor(path);
+  if (!language) return null;
+  const entry = await loadEntry(language);
+  if (!entry) return null;
+  try {
+    const tree = entry.parser.parse(source);
+    if (!tree) return fail(`tree-sitter returned no tree for ${path}`);
+    return { language, tree, hasError: tree.rootNode.hasError };
+  } catch (e) {
+    entry.parser.reset();
+    return fail(`tree-sitter failed on ${path}: ${describe(e)}`);
+  }
+}
