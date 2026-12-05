@@ -1,6 +1,6 @@
 import { Database } from "bun:sqlite";
 import { afterAll, describe, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadConfig, UsageError } from "../config";
@@ -153,6 +153,7 @@ function setup(
     dir,
     sha,
     home,
+    deps,
     run,
     provider,
     ghCalls,
@@ -549,5 +550,93 @@ describe("memory seed --at (AC9)", () => {
     expect(s.provider.material[0]["seed-files.md"]).not.toContain("0002-later");
     await s.run();
     expect(s.provider.material[1]["seed-files.md"]).toContain("0002-later");
+  });
+});
+
+describe("memory seed in GitHub Actions", () => {
+  test("opens the provider from the job's credentials, with no signed-in claude and no accounts file, and reads the operator from WACHIMAN_OPERATOR", async () => {
+    const s = setup(() => ({
+      structuredOutput: {
+        drafts: [draftOf(0, [{ kind: "operator-instruction", pr: 12 }])],
+      },
+    }));
+    const opened: { name: string; model: string }[] = [];
+    const ghCalls: string[][] = [];
+    let stdout = "";
+    const code = await runSeedCommand(
+      ["--force", "--format", "json", "--output", join(s.home, "drafts.json")],
+      s.dir,
+      {
+        WACHIMAN_HOME: s.home,
+        GITHUB_ACTIONS: "true",
+        ANTHROPIC_API_KEY: "sk-test",
+        WACHIMAN_OPERATOR: "Ana",
+      },
+      {
+        stdout: (t) => (stdout += t),
+        stderr: () => {},
+        engineVersion: "0.0.0-test",
+      },
+      {
+        git: spawnGit,
+        gh: (args) => {
+          ghCalls.push(args);
+          return s.deps.gh!(args);
+        },
+        now: s.deps.now,
+        local: {
+          getProvider: ((name: string, options: { model: string }) => {
+            opened.push({ name, model: options.model });
+            return s.provider;
+          }) as never,
+        },
+      },
+    );
+    expect(code).toBe(0);
+    expect(opened).toHaveLength(1);
+    expect(opened[0].name).toBe("claude-code");
+    // The login comes from the input, never from `gh api user`, which a job token cannot answer.
+    expect(ghCalls.some((c) => c[0] === "api" && c[1] === "user")).toBe(false);
+    const out = JSON.parse(readFileSync(join(s.home, "drafts.json"), "utf8"));
+    expect(out.format).toBe("wachiman.memory-seed/1");
+    expect(out.drafts[0].evidence[0].seed).toBe("operator-instruction");
+  });
+});
+
+describe("memory seed --write-remote", () => {
+  test("takes a file, and refuses the options that only the drafting step understands", () => {
+    expect(parseSeedArgs(["--write-remote", "drafts.json"])).toMatchObject({
+      writeRemote: "drafts.json",
+    });
+    expect(parseSeedArgs(["--write-remote=drafts.json"])).toMatchObject({
+      writeRemote: "drafts.json",
+    });
+    for (const bad of [
+      ["--write-remote"],
+      ["--write-remote", "d.json", "--force"],
+      ["--write-remote", "d.json", "--at", "abc"],
+      ["--write-remote", "d.json", "--format", "json"],
+      ["--write-remote", "d.json", "--output", "o.json"],
+      ["--write-remote", "d.json", "--limit-prs", "5"],
+      ["--write-remote", "d.json", "--profile", "work"],
+    ])
+      expect(() => parseSeedArgs(bad)).toThrow(UsageError);
+  });
+
+  test("with no valid draft it exits 0, says so, and opens no provider and makes no model call", async () => {
+    const s = setup(() => ({ structuredOutput: { drafts: [] } }));
+    const file = join(s.home, "drafts.json");
+    writeFileSync(
+      file,
+      JSON.stringify({
+        format: "wachiman.memory-seed/1",
+        base: { sha: s.sha },
+        drafts: [],
+      }),
+    );
+    const r = await s.run("--write-remote", file);
+    expect(r.code).toBe(0);
+    expect(r.stdout).toContain("no valid draft");
+    expect(s.provider.requests).toEqual([]);
   });
 });

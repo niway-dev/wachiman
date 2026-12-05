@@ -136,6 +136,35 @@ export interface SeedCollectInput {
   limitPrs: number;
 }
 
+/** The kept threads (AC10) of one pull request; what could not be read goes to `notes`. `timedOut`: the GitHub read budget ran out. */
+export function readKeptThreads(gh: GhFn, repo: string, pr: number, notes: string[]): { threads: SeedThread[]; timedOut: boolean } {
+  const read = fetchThreadPages(gh, repo, pr);
+  const timedOut = !read.complete && read.error instanceof GhTimeoutError;
+  if (!read.complete)
+    notes.push(
+      timedOut
+        ? `Reading the review threads of pull request #${pr} ran out of the ${SEED_GH_BUDGET_MS / 60_000}-minute time budget for GitHub reads; it and the older pull requests are left without threads.`
+        : `The review threads of pull request #${pr} could not be read in full; the ones read are used.`,
+    );
+  const threads: SeedThread[] = [];
+  for (const raw of read.threads) {
+    const t: SeedThread = {
+      pr,
+      path: raw.path,
+      outdated: raw.isOutdated === true,
+      resolved: raw.isResolved,
+      comments: raw.comments.nodes.map((c) => ({
+        author: c.author?.login ?? "",
+        bot: c.author === null || c.author.__typename === "Bot" || c.author.login.endsWith("[bot]"),
+        association: c.authorAssociation,
+        body: c.body,
+      })),
+    };
+    if (keepSeedThread(t)) threads.push(t);
+  }
+  return { threads, timedOut };
+}
+
 /** Files at `sha` from git's object store (never the working tree), the pull requests merged before `commitDate` and their kept threads. */
 export function collectSeed(input: SeedCollectInput, seams: SeedCollectSeams): SeedCollected {
   const notes: string[] = [];
@@ -202,31 +231,9 @@ export function collectSeed(input: SeedCollectInput, seams: SeedCollectSeams): S
 
   const threads: SeedThread[] = [];
   for (const { number: pr } of window) {
-    const read = fetchThreadPages(seams.gh, input.repo, pr);
-    if (!read.complete) {
-      const stalled = read.error instanceof GhTimeoutError;
-      notes.push(
-        stalled
-          ? `Reading the review threads of pull request #${pr} ran out of the ${SEED_GH_BUDGET_MS / 60_000}-minute time budget for GitHub reads; it and the older pull requests are left without threads.`
-          : `The review threads of pull request #${pr} could not be read in full; the ones read are used.`,
-      );
-    }
-    for (const raw of read.threads) {
-      const t: SeedThread = {
-        pr,
-        path: raw.path,
-        outdated: raw.isOutdated === true,
-        resolved: raw.isResolved,
-        comments: raw.comments.nodes.map((c) => ({
-          author: c.author?.login ?? "",
-          bot: c.author === null || c.author.__typename === "Bot" || c.author.login.endsWith("[bot]"),
-          association: c.authorAssociation,
-          body: c.body,
-        })),
-      };
-      if (keepSeedThread(t)) threads.push(t);
-    }
-    if (!read.complete && read.error instanceof GhTimeoutError) break;
+    const read = readKeptThreads(seams.gh, input.repo, pr, notes);
+    threads.push(...read.threads);
+    if (read.timedOut) break;
   }
   return {
     basePaths: new Set(oids.keys()),

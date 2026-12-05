@@ -7,13 +7,15 @@
 import { writeFileSync } from "node:fs";
 import { wachimanHome } from "../accounts/config";
 import { spawnGit, type GitRunner } from "../evidence";
-import { UsageError, type EngineConfig } from "../config";
+import { loadConfig, UsageError, type EngineConfig } from "../config";
 import { ghWithin, type GhFn } from "../engine";
 import { repositoryKey } from "../history/store";
 import { openLocalSession, type LocalDeps } from "../local";
 import { openUsageRun, seedRunStart } from "../local-usage";
+import { getProvider as defaultGetProvider } from "../providers";
 import type { ProviderAdapter } from "../providers/types";
 import { renderEntry } from "./candidates";
+import { writeRemote } from "./seed-remote";
 import { draftSeed } from "./seed-draft";
 import { collectSeed, DEFAULT_LIMIT_PRS, resolveSeedCommit, SEED_GH_BUDGET_MS, type SeedCollected } from "./seed-collect";
 import { loadMemorySettings } from "./settings";
@@ -26,6 +28,8 @@ export interface SeedArgs {
   format: "terminal" | "json";
   output?: string;
   profile?: string;
+  /** The drafts file to write to the repository: the writing half of the remote seed. It calls no model, so it takes no drafting option. */
+  writeRemote?: string;
 }
 
 export function parseSeedArgs(argv: string[]): SeedArgs {
@@ -34,6 +38,7 @@ export function parseSeedArgs(argv: string[]): SeedArgs {
     force: false,
     format: "terminal",
   };
+  const given = new Set<string>();
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     const eq = arg.startsWith("--") ? arg.indexOf("=") : -1;
@@ -44,7 +49,9 @@ export function parseSeedArgs(argv: string[]): SeedArgs {
       if (v === undefined || v === "" || v.startsWith("--")) throw new UsageError(`${flag} needs a value.`);
       return v;
     };
-    if (flag === "--force") {
+    if (flag !== "--write-remote") given.add(flag);
+    if (flag === "--write-remote") args.writeRemote = value();
+    else if (flag === "--force") {
       if (eq !== -1) throw new UsageError("--force takes no value.");
       args.force = true;
     } else if (flag === "--at") args.at = value();
@@ -61,6 +68,8 @@ export function parseSeedArgs(argv: string[]): SeedArgs {
     } else if (flag.startsWith("--")) throw new UsageError(`Unknown option "${flag}" for wachiman memory seed.`);
     else throw new UsageError(`wachiman memory seed takes no argument without --accept, got "${flag}".`);
   }
+  if (args.writeRemote !== undefined && given.size > 0)
+    throw new UsageError(`--write-remote only writes a drafts file and takes no other option, got ${[...given].join(", ")}.`);
   return args;
 }
 
@@ -99,7 +108,7 @@ function holdsCommit(gh: GhFn, repo: string, sha: string): boolean {
  * is confirmed with `gh repo view`, which resolves the default host, and that repository must hold the clone's
  * root commit; a remote it cannot confirm is a usage error.
  */
-function githubSlug(repoDir: string, gh: GhFn, git: GitRunner): string {
+export function githubSlug(repoDir: string, gh: GhFn, git: GitRunner): string {
   const remote = repositoryKey(repoDir).remote;
   const m = remote ? /^[a-z+]+:\/\/([^/:]+)(?::\d+)?\/([^/]+)\/([^/]+)$/.exec(remote) : null;
   if (!m)
@@ -126,6 +135,23 @@ function githubSlug(repoDir: string, gh: GhFn, git: GitRunner): string {
       ? `The origin remote is on "${host}", not github.com, and gh could not confirm ${owner}/${name} as a GitHub repository.`
       : `The origin remote is on "${host}", not github.com, and gh answered ${answer} for ${owner}/${name}: that is a different repository on gh's default host, so nothing was read.`,
   );
+}
+
+/**
+ * The drafting session of a GitHub Actions job (`GITHUB_ACTIONS=true`): the provider the review jobs use, on
+ * the credential in the environment (`ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN`). The local session needs a
+ * signed-in `claude` and refuses an API key, neither of which a job has. Settings come from the environment
+ * only: the job reads no file of the repository that could change the model.
+ */
+function openActionsSession(
+  env: Record<string, string | undefined>,
+  warn: (line: string) => void,
+  getProvider: typeof defaultGetProvider,
+): { provider: ProviderAdapter; config: EngineConfig } {
+  const config = { ...loadConfig(env, warn), trigger: undefined };
+  const provider = getProvider(config.provider, config);
+  provider.preflight();
+  return { provider, config };
 }
 
 function defaultOperator(gh: GhFn, warn: (line: string) => void): () => string | undefined {
@@ -221,9 +247,28 @@ export async function runSeedCommand(
   const gh = deps.gh ?? ghWithin(() => SEED_GH_BUDGET_MS - (Date.now() - started));
   const home = wachimanHome(env);
   const key = repositoryKey(repoDir).key;
-  const base = resolveSeedCommit(repoDir, args.at, git);
   const settings = loadMemorySettings(repoDir, (n) => io.stderr(`note: ${n}`));
   const date = (deps.now?.() ?? new Date()).toISOString().slice(0, 10);
+  // In Actions the operator is the workflow's input: a job token cannot answer `gh api user`.
+  const operatorOf = () => {
+    const configured = env.GITHUB_ACTIONS === "true" ? env.WACHIMAN_OPERATOR?.trim() : undefined;
+    return deps.operator ?? (configured ? () => configured : defaultOperator(gh, io.stderr));
+  };
+  if (args.writeRemote !== undefined)
+    return writeRemote(
+      {
+        file: args.writeRemote,
+        repoDir,
+        repo: githubSlug(repoDir, gh, git),
+        home,
+        minEvidence: settings.minEvidence,
+        date,
+        operator: operatorOf()(),
+      },
+      { git, gh },
+      io,
+    );
+  const base = resolveSeedCommit(repoDir, args.at, git);
   let collected: SeedCollected | undefined;
   let operator: string | undefined;
   let session: ReturnType<NonNullable<SeedCommandDeps["session"]>> | undefined;
@@ -247,17 +292,19 @@ export async function runSeedCommand(
         collect: async () => {
           session =
             deps.session?.() ??
-            openLocalSession({
-              profile: args.profile,
-              verify: false,
-              repoDir,
-              env,
-              stderr: io.stderr,
-              deps: deps.local ?? {},
-              scope: { inputBase: base.sha },
-            });
+            (env.GITHUB_ACTIONS === "true"
+              ? openActionsSession(env, io.stderr, deps.local?.getProvider ?? defaultGetProvider)
+              : openLocalSession({
+                  profile: args.profile,
+                  verify: false,
+                  repoDir,
+                  env,
+                  stderr: io.stderr,
+                  deps: deps.local ?? {},
+                  scope: { inputBase: base.sha },
+                }));
           repository = githubSlug(repoDir, gh, git);
-          operator = (deps.operator ?? defaultOperator(gh, io.stderr))();
+          operator = operatorOf()();
           collected = collectSeed(
             {
               repoDir,
