@@ -3,7 +3,7 @@
 This is the protocol for the experiment behind
 [the memory design](specs/2026-11-18-repository-memory-design.md) (acceptance criterion 14). It is
 written before any run so that the commits, the counts and the decision rules cannot be chosen after
-the results are known. **Nothing in this document is a result.** The [Results](#results) section says
+the results are known. Only the [Results](#results) section holds results, and it says
 whether the experiment has been run.
 
 ## Hypothesis
@@ -169,11 +169,68 @@ Bound it before the first run:
 
 ## Results
 
-**Not run.** The replay has not been run on kaipu-record or on any other repository. There are no
-figures here, and no statement in this repository, the design or the documentation should say that
-memory lowers review noise or leaves bugs unhidden until this section holds them.
+**Partial run, 2026-12-05: the review sequences ran in full, the blind judging has not.** One
+repository, one window, three runs per arm. The counts below are what Wachiman posted; whether those
+findings were noise is the owner's judging step, which has not been done, so this section makes no
+claim that memory, or the seed, lowers review noise.
 
-When it is run, this section is replaced with: the freeze commit and the evaluated shas, the date,
-the Wachiman version, the model, the ceiling and the cost spent, a table of the counts above with the
-three values and min, max and mean per arm, the guardrail result with every miss named, and the
-judging sheet.
+### What was run
+
+| | |
+| --- | --- |
+| Repository | kaipu-record, a fresh scratch clone of its default branch |
+| Memory tested | Four entries drafted by `wachiman memory seed --at F` and accepted as personal memory in a throwaway home, then copied into each with-memory run's home. The repository has no `.wachiman/memory/` folder, so the freeze check prints nothing by construction |
+| Kinds present | Four conventions, no exception. Muting was therefore not exercised |
+| Freeze commit F | `5c755c12` (2026-11-19) |
+| Evaluated commits, oldest first (N = 9) | `1887f433`, `419bff75`, `2b93096a`, `992e6bb1`, `603a7fbe`, `f2e036eb`, `3bf24993`, `3a33f04a`, `f8d92f25` |
+| Settling commit | `7951ce83` |
+| Skipped | Merge commits, commits over 800 changed lines, release commits and commits that change only CI files (read as "touch no reviewable file") |
+| Evidence overlap | Every entry cites files only, no pull request, so none can cite an evaluated commit |
+| Wachiman | 1.25.0, from the memory seed branch |
+| Model | Claude Sonnet 5.5, effort high, through Claude Code 2.1.336 on the signed-in subscription |
+| Budget | `WACHIMAN_BUDGET_USD=0.66` per review (twice the larger probe cost); ceiling $40 for the whole run |
+| Cost | $14.76 for the 60 reviews (API-price estimates), plus $0.50 for the seed and $0.58 for the two probe reviews |
+| Order | with, without, with, without, with, without; each run in its own home |
+
+The shas were chosen and recorded before the first review, but this section was written after the
+runs, not committed before them as step 3 of the protocol asks. They were not changed.
+
+### Counts (the nine evaluated commits; the settling commit is excluded)
+
+| Run | Findings posted | Blocker | Fix | Consider | Muted | Conventions in scope (sum over the nine reviews) | Cost |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| with-1 | 16 | 0 | 0 | 16 | 0 | 15 | $2.40 |
+| with-2 | 14 | 0 | 0 | 14 | 0 | 15 | $2.40 |
+| with-3 | 15 | 0 | 0 | 15 | 0 | 15 | $2.59 |
+| without-1 | 16 | 0 | 0 | 16 | 0 | 0 | $2.62 |
+| without-2 | 15 | 0 | 0 | 15 | 0 | 0 | $2.35 |
+| without-3 | 12 | 0 | 0 | 12 | 0 | 0 | $2.39 |
+
+Findings posted: with memory min 14, max 16, mean 15.0 (spread 2); without memory min 12, max 16,
+mean 14.33 (spread 4). The difference of the means, 0.67, is below the larger spread: **no
+measurable effect** on the number of findings posted. As the protocol says, that is not evidence of
+no effect.
+
+### Guardrail
+
+No run in either arm posted a Blocker or a Fix finding, so there was nothing for the with-memory arm
+to lose: the guardrail holds vacuously and says nothing about safety on this window.
+
+### What this run could not measure
+
+- **Noise.** The blind judging (`wrong`, `intentional`, `not-important`) has not been done; it is
+  the owner's step. Until it is, the counts above say how many findings were posted, not how many
+  were unwanted.
+- **Findings the author later fixed.** Every finding ended as `unknown` or `not-repeated`, none as
+  `probably-fixed`. `--history` settles a finding only when a later review covers its file again;
+  with one commit per review, a later commit that does not touch the same file leaves the finding
+  unknown. On a window whose commits touch different files, this count cannot be measured as the
+  protocol describes it.
+- **Muting.** The seed drafted no exception, so the with-memory arm could not mute anything.
+- **The seed's review-thread evidence.** All four entries came from files; none was backed by past
+  review threads.
+
+### Raw data
+
+The result files, the six homes and the counting script were kept outside the repository, on the
+machine that ran them. The judging sheet does not exist yet.
