@@ -118,7 +118,7 @@ function githubSlug(repoDir: string, gh: GhFn, git: GitRunner): string {
     const root = git(["rev-list", "--max-parents=0", "HEAD"], { cwd: repoDir, timeoutMs: 30_000 }).stdout.trim().split("\n")[0] ?? "";
     if (root !== "" && holdsCommit(gh, answer, root)) return answer;
     throw new UsageError(
-      `The origin remote is on "${host}", not github.com, and ${answer} on gh's default host does not hold this clone's first commit${root ? ` ${root.slice(0, 12)}` : ""}: it is a different repository, so nothing was read.`,
+      `The origin remote is on "${host}", not github.com, and ${answer} on gh's default host could not be shown to hold this clone's first commit${root ? ` ${root.slice(0, 12)}` : ""} (a different repository, or the lookup failed), so nothing was read.`,
     );
   }
   throw new UsageError(

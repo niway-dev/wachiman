@@ -1021,7 +1021,8 @@ repeats a loaded entry is rejected.
 `--at <commit>`, or the default branch head as `wachiman local` finds its base (`origin/HEAD`, else
 `main`). Through `gh` it reads the merged pull requests of the repository `origin` names: a
 github.com remote is used as it is, and a remote on an SSH host alias (such as `git@work:acme/widgets.git`)
-is confirmed with `gh repo view`, which resolves the host `gh` is signed in to; when `gh` cannot
+is confirmed with `gh repo view`, which resolves the host `gh` is signed in to, and that repository must hold your clone's first
+commit; when `gh` cannot
 confirm it the command stops with a usage error that names the host (a GitHub Enterprise host that
 `gh` is not signed in to is therefore not read). The pull requests it reads are those merged before that commit's date (at most `--limit-prs`, default 100, taken in GitHub's search order, newest created first, so a pull request
 opened long before it merged can fall outside the window; `--at` therefore also bounds the history) and their review threads. A thread whose comments are all from bot accounts is
