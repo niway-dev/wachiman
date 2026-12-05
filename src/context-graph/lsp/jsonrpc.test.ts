@@ -1,5 +1,14 @@
 import { describe, expect, test } from "bun:test";
-import { encodeMessage, FrameParser, MAX_BODY_BYTES, MAX_HEADER_BYTES, JsonRpcClosed, JsonRpcConnection, JsonRpcRemoteError, JsonRpcTimeout } from "./jsonrpc";
+import {
+  encodeMessage,
+  FrameParser,
+  MAX_BODY_BYTES,
+  MAX_HEADER_BYTES,
+  JsonRpcClosed,
+  JsonRpcConnection,
+  JsonRpcRemoteError,
+  JsonRpcTimeout,
+} from "./jsonrpc";
 
 const text = (bytes: Uint8Array) => Buffer.from(bytes).toString("utf8");
 const frame = (message: unknown) => encodeMessage(message);

@@ -51,8 +51,17 @@ describe("buildContextGraph for Go", () => {
   test("resolves the helper in another file and carries its body, skipping the standard library", async () => {
     const graph = await graphOf(GO_FILES, GO_DIFF);
     const redact = graph.symbols[0]!;
-    expect(redact.uses.map((u) => [u.name, u.file, u.startLine, u.endLine, u.provenance])).toEqual([["capText", "pkg/store/util.go", 3, 8, "ast"]]);
-    expect(redact.uses[0]!.body).toEqual(["func capText(b string, n int) string {", "\tif len(b) > n {", "\t\treturn b[:n]", "\t}", "\treturn b", "}"]);
+    expect(redact.uses.map((u) => [u.name, u.file, u.startLine, u.endLine, u.provenance])).toEqual([
+      ["capText", "pkg/store/util.go", 3, 8, "ast"],
+    ]);
+    expect(redact.uses[0]!.body).toEqual([
+      "func capText(b string, n int) string {",
+      "\tif len(b) > n {",
+      "\t\treturn b[:n]",
+      "\t}",
+      "\treturn b",
+      "}",
+    ]);
     expect(redact.ambiguous).toEqual([]);
   });
 
@@ -67,8 +76,17 @@ describe("buildContextGraph for Go", () => {
   });
 
   test("marks the changed method as holding the lock when it locks it", async () => {
-    const files = { ...GO_FILES, "pkg/store/store.go": GO_FILES["pkg/store/store.go"]!.replace("\tfor k := range", "\ts.mu.Lock()\n\tfor k := range") };
-    const diff = ["+++ b/pkg/store/store.go", "@@ -22,2 +22,3 @@", " func (s *Store) Redact(text string) string {", "+\ts.mu.Lock()", " \tfor k := range s.keys {"].join("\n");
+    const files = {
+      ...GO_FILES,
+      "pkg/store/store.go": GO_FILES["pkg/store/store.go"]!.replace("\tfor k := range", "\ts.mu.Lock()\n\tfor k := range"),
+    };
+    const diff = [
+      "+++ b/pkg/store/store.go",
+      "@@ -22,2 +22,3 @@",
+      " func (s *Store) Redact(text string) string {",
+      "+\ts.mu.Lock()",
+      " \tfor k := range s.keys {",
+    ].join("\n");
     const redact = (await graphOf(files, diff)).symbols[0]!;
     expect(redact.receiver!.fields[0]!.lock).toMatchObject({ changedHolds: { line: 23 }, heldBy: [{ method: "Get" }, { method: "Set" }] });
   });
@@ -107,7 +125,9 @@ describe("caps and limits", () => {
 
   const hotRepo = (references: number) => {
     const callers = Array.from({ length: references - 1 }, (_, i) => `export const c${i} = () => hot();`).join("\n");
-    return { "src/hot.ts": "export function hot() {\n  return 1;\n}\n", "src/callers.ts": `import { hot } from "./hot";\n${callers}\n`,
+    return {
+      "src/hot.ts": "export function hot() {\n  return 1;\n}\n",
+      "src/callers.ts": `import { hot } from "./hot";\n${callers}\n`,
       "src/hot.test.ts": 'import { hot } from "./hot";\ntest("hot", () => hot());\n',
     };
   };
@@ -129,7 +149,14 @@ describe("caps and limits", () => {
 
   test("keeps the changed symbols to the cap and counts the rest", async () => {
     const defs = Array.from({ length: 4 }, (_, i) => `export function f${i}() {\n  return ${i};\n}\n`).join("");
-    const diff = ["+++ b/src/many.ts", "@@ -0,0 +1,12 @@", ...defs.trimEnd().split("\n").map((l) => `+${l}`)].join("\n");
+    const diff = [
+      "+++ b/src/many.ts",
+      "@@ -0,0 +1,12 @@",
+      ...defs
+        .trimEnd()
+        .split("\n")
+        .map((l) => `+${l}`),
+    ].join("\n");
     const graph = await graphOf({ "src/many.ts": defs }, diff, { caps: { symbols: 3 } });
     expect(graph.symbols.map((s) => s.name)).toEqual(["f0", "f1", "f2"]);
     expect(graph.symbolsOmitted).toBe(1);
@@ -151,7 +178,10 @@ describe("a call on a parameter of the changed function", () => {
 describe("a definition the diff removed whole", () => {
   test("is listed as removed, and the definition after it is not a changed symbol", async () => {
     const files = { "p/a.go": "package p\n\nfunc Survives() {\n\tdo()\n}\n" };
-    const graph = await graphOf(files, ["+++ b/p/a.go", "@@ -2,3 +2,2 @@", " ", "-func Deleted() {}", " func Survives() {", " \tdo()"].join("\n"));
+    const graph = await graphOf(
+      files,
+      ["+++ b/p/a.go", "@@ -2,3 +2,2 @@", " ", "-func Deleted() {}", " func Survives() {", " \tdo()"].join("\n"),
+    );
     expect(graph.symbols).toEqual([]);
     expect(graph.removed).toEqual([{ file: "p/a.go", name: "Deleted", removed: true }]);
   });
@@ -199,7 +229,13 @@ describe("ambiguous names and the resolver", () => {
     const main = (await graphOf(files, diff)).symbols[0]!;
     expect(main.uses).toEqual([]);
     expect(main.ambiguous).toEqual([
-      { name: "Shared", candidates: [{ file: "a/one.go", line: 3 }, { file: "b/two.go", line: 3 }] },
+      {
+        name: "Shared",
+        candidates: [
+          { file: "a/one.go", line: 3 },
+          { file: "b/two.go", line: 3 },
+        ],
+      },
     ]);
   });
 
@@ -230,10 +266,20 @@ describe("ambiguous names and the resolver", () => {
     const resolver: Resolver = { definition: async () => (asked++, null) };
     await graphOf(GO_FILES, GO_DIFF, { resolver });
     expect(asked).toBe(0);
-    const twice = (name: string) => ({ [`a/${name}.go`]: `package a\n\nfunc ${name}() {}\n`, [`b/${name}.go`]: `package b\n\nfunc ${name}() {}\n` });
+    const twice = (name: string) => ({
+      [`a/${name}.go`]: `package a\n\nfunc ${name}() {}\n`,
+      [`b/${name}.go`]: `package b\n\nfunc ${name}() {}\n`,
+    });
     const main = ["package c", "", "func Main() {", "\tP()", "\tQ()", "\tR()", "}", ""].join("\n");
     const many = { ...twice("P"), ...twice("Q"), ...twice("R"), "c/main.go": main };
-    const wide = ["+++ b/c/main.go", "@@ -0,0 +1,7 @@", ...main.trimEnd().split("\n").map((l) => `+${l}`)].join("\n");
+    const wide = [
+      "+++ b/c/main.go",
+      "@@ -0,0 +1,7 @@",
+      ...main
+        .trimEnd()
+        .split("\n")
+        .map((l) => `+${l}`),
+    ].join("\n");
     asked = 0;
     const capped = await graphOf(many, wide, { resolver, caps: { resolverCalls: 2 } });
     expect(asked).toBe(2);
@@ -242,7 +288,11 @@ describe("ambiguous names and the resolver", () => {
   });
 
   test("falls back to the candidates when the resolver throws or answers nothing useful", async () => {
-    const resolver: Resolver = { definition: async () => { throw new Error("down"); } };
+    const resolver: Resolver = {
+      definition: async () => {
+        throw new Error("down");
+      },
+    };
     const main = (await graphOf(files, diff, { resolver })).symbols[0]!;
     expect(main.ambiguous).toHaveLength(1);
   });

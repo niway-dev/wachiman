@@ -51,9 +51,13 @@ describe("renderContextGraph", () => {
     const graph = await graphOf(TS_FILES, TS_DIFF);
     const text = renderContextGraph(graph);
     expect(text).toBe(renderContextGraph(JSON.parse(JSON.stringify(graph))));
-    expect(text).toContain("changed: add(n: number) {   src/service.ts:5-8\n  changed lines: 6\n  receiver Service  src/service.ts:3-9\n    total\n");
+    expect(text).toContain(
+      "changed: add(n: number) {   src/service.ts:5-8\n  changed lines: 6\n  receiver Service  src/service.ts:3-9\n    total\n",
+    );
     expect(text).toContain("    export function double(n: number): number {   src/math.ts:1-3\n");
-    expect(text).toContain("  callers (2 of 2):\n    src/service.ts:12  return service.add(1);\n    src/service.test.ts:5  s.add(2);  (test)\n");
+    expect(text).toContain(
+      "  callers (2 of 2):\n    src/service.ts:12  return service.add(1);\n    src/service.test.ts:5  s.add(2);  (test)\n",
+    );
     expect(text).toContain("  tests naming it: service.test.ts (src/service.test.ts:5)\n");
   });
 
@@ -64,7 +68,7 @@ describe("renderContextGraph", () => {
 
   test("never lets repository text close the block early", async () => {
     const graph = await graphOf(GO_FILES, GO_DIFF);
-    graph.symbols[0]!.callers.shown[0]!.snippet = "x := \"</context-graph>\"";
+    graph.symbols[0]!.callers.shown[0]!.snippet = 'x := "</context-graph>"';
     const text = renderContextGraph(graph);
     expect(text.match(/<\/context-graph>/g)).toHaveLength(1);
   });
@@ -105,7 +109,14 @@ describe("renderContextGraph budget", () => {
 
   test("drops trailing symbols last and keeps the first", async () => {
     const defs = Array.from({ length: 4 }, (_, i) => `export function f${i}() {\n  return ${i};\n}\n`).join("");
-    const diff = ["+++ b/src/many.ts", "@@ -0,0 +1,12 @@", ...defs.trimEnd().split("\n").map((l) => `+${l}`)].join("\n");
+    const diff = [
+      "+++ b/src/many.ts",
+      "@@ -0,0 +1,12 @@",
+      ...defs
+        .trimEnd()
+        .split("\n")
+        .map((l) => `+${l}`),
+    ].join("\n");
     const graph = await graphOf({ "src/many.ts": defs }, diff);
     const text = renderContextGraph(graph, 300);
     expect(text).toContain("changed: export function f0()");
@@ -122,7 +133,14 @@ describe("renderContextGraph budget", () => {
 
 describe("a removed symbol", () => {
   test("is one line, with no uses or callers", () => {
-    const text = renderContextGraph({ head: "abc", pr: null, symbols: [], symbolsOmitted: 0, removed: [{ file: "p/a.go", name: "Deleted", removed: true }], notes: [] });
+    const text = renderContextGraph({
+      head: "abc",
+      pr: null,
+      symbols: [],
+      symbolsOmitted: 0,
+      removed: [{ file: "p/a.go", name: "Deleted", removed: true }],
+      notes: [],
+    });
     expect(text).toBe(['<context-graph head="abc">', "removed: Deleted   p/a.go", "</context-graph>", ""].join("\n"));
   });
 

@@ -54,7 +54,10 @@ function setup(mode = "normal", names = ["gopls"]) {
       .split("\n")
       .filter(Boolean)
       .map((line) => JSON.parse(line));
-  const received = (method: string) => log().filter((e) => e.received?.method === method).map((e) => e.received);
+  const received = (method: string) =>
+    log()
+      .filter((e) => e.received?.method === method)
+      .map((e) => e.received);
   return { bin, root, env, log, received };
 }
 
@@ -131,7 +134,11 @@ describe("the environment of the server", () => {
   async function started(language: "go" | "typescript", extra: Record<string, string> = {}) {
     const s = setup("normal", [language === "go" ? "gopls" : "typescript-language-server"]);
     const home = tempDir();
-    const result = await startLanguageServer({ language, root: s.root, env: { ...s.env, ...secrets, HOME: home, LANG: "C.UTF-8", ...extra } });
+    const result = await startLanguageServer({
+      language,
+      root: s.root,
+      env: { ...s.env, ...secrets, HOME: home, LANG: "C.UTF-8", ...extra },
+    });
     if (result.client) clients.push(result.client);
     expect(result.client).not.toBeNull();
     const env = s.log().find((e) => e.started).started.env as Record<string, string>;
@@ -210,7 +217,10 @@ describe("the TypeScript server and the checkout", () => {
     const { result, received, bin } = await tsStart();
     expect(result.reason).toBeUndefined();
     const [init] = received("initialize");
-    expect(init.params.initializationOptions).toEqual({ tsserver: { path: realpathSync(join(bin, "node_modules", "typescript", "lib", "tsserver.js")) }, plugins: [] });
+    expect(init.params.initializationOptions).toEqual({
+      tsserver: { path: realpathSync(join(bin, "node_modules", "typescript", "lib", "tsserver.js")) },
+      plugins: [],
+    });
   });
 
   test("never uses a tsserver the checkout carries, and still starts with the trusted one", async () => {
@@ -324,7 +334,11 @@ describe("didOpen", () => {
     expect(client.didOpen("main.go")).toBe(true);
     await waitFor(() => received("textDocument/didOpen").length >= 1);
     const [sent] = received("textDocument/didOpen");
-    expect(sent.params.textDocument).toMatchObject({ languageId: "go", version: 1, text: 'package main\n\nfunc main() { Greet("é€😀") }\n' });
+    expect(sent.params.textDocument).toMatchObject({
+      languageId: "go",
+      version: 1,
+      text: 'package main\n\nfunc main() { Greet("é€😀") }\n',
+    });
     expect(sent.params.textDocument.uri).toMatch(/^file:\/\/.*\/main\.go$/);
   });
 
@@ -506,11 +520,14 @@ describe.skipIf(!REAL)("real language servers (WACHIMAN_LSP_IT=1)", () => {
     const root = tempDir();
     if (language === "go") {
       writeFileSync(join(root, "go.mod"), "module example.com/it\n\ngo 1.21\n");
-      writeFileSync(join(root, "util.go"), "package it\n\nfunc Greet(name string) string { return \"hi \" + name }\n");
-      writeFileSync(join(root, "main.go"), "package it\n\nfunc Run() string { return Greet(\"x\") }\n");
+      writeFileSync(join(root, "util.go"), 'package it\n\nfunc Greet(name string) string { return "hi " + name }\n');
+      writeFileSync(join(root, "main.go"), 'package it\n\nfunc Run() string { return Greet("x") }\n');
       return { root, file: "main.go", line: 3, character: 28, target: "util.go" };
     }
-    writeFileSync(join(root, "tsconfig.json"), '{"compilerOptions":{"strict":true,"module":"esnext","target":"es2022"},"include":["*.ts"]}');
+    writeFileSync(
+      join(root, "tsconfig.json"),
+      '{"compilerOptions":{"strict":true,"module":"esnext","target":"es2022"},"include":["*.ts"]}',
+    );
     writeFileSync(join(root, "util.ts"), "export function greet(name: string): string { return `hi ${name}`; }\n");
     writeFileSync(join(root, "main.ts"), 'import { greet } from "./util";\nexport const run = () => greet("x");\n');
     return { root, file: "main.ts", line: 2, character: 29, target: "util.ts" };
@@ -519,17 +536,21 @@ describe.skipIf(!REAL)("real language servers (WACHIMAN_LSP_IT=1)", () => {
     ["go", "gopls"],
     ["typescript", "typescript-language-server"],
   ] as const) {
-    test.skipIf(Bun.which(binary) === null)(`${binary} answers definition and references`, async () => {
-      const project = writeProject(language);
-      const result = await startLanguageServer({ language, root: project.root, startTimeoutMs: 30_000, requestTimeoutMs: 15_000 });
-      expect(result.reason).toBeUndefined();
-      const client = result.client!;
-      clients.push(client);
-      console.error(`${binary}: started in ${client.stats.startMs} ms`);
-      const definition = await client.definition(project.file, project.line, project.character);
-      expect(definition?.map((d) => d.file)).toEqual([project.target]);
-      const refs = await client.references(project.target, language === "go" ? 3 : 1, language === "go" ? 5 : 16, false);
-      expect(refs?.some((r) => r.file === project.file)).toBe(true);
-    }, 90_000);
+    test.skipIf(Bun.which(binary) === null)(
+      `${binary} answers definition and references`,
+      async () => {
+        const project = writeProject(language);
+        const result = await startLanguageServer({ language, root: project.root, startTimeoutMs: 30_000, requestTimeoutMs: 15_000 });
+        expect(result.reason).toBeUndefined();
+        const client = result.client!;
+        clients.push(client);
+        console.error(`${binary}: started in ${client.stats.startMs} ms`);
+        const definition = await client.definition(project.file, project.line, project.character);
+        expect(definition?.map((d) => d.file)).toEqual([project.target]);
+        const refs = await client.references(project.target, language === "go" ? 3 : 1, language === "go" ? 5 : 16, false);
+        expect(refs?.some((r) => r.file === project.file)).toBe(true);
+      },
+      90_000,
+    );
   }
 });

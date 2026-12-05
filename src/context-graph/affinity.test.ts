@@ -19,7 +19,10 @@ const graphOf = (...symbols: SymbolFact[]): ContextGraph => ({ head: null, pr: n
 describe("fileAffinity", () => {
   test("weighs the edges from a changed symbol's file to the files it uses and is called from, both ways, for files in the change", () => {
     const affinity = fileAffinity(
-      graphOf(symbol({ file: "a.ts", uses: ["b.ts", "b.ts", "vendor/x.ts"], callers: ["c.ts", "a.ts"] }), symbol({ file: "b.ts", callers: ["a.ts"] })),
+      graphOf(
+        symbol({ file: "a.ts", uses: ["b.ts", "b.ts", "vendor/x.ts"], callers: ["c.ts", "a.ts"] }),
+        symbol({ file: "b.ts", callers: ["a.ts"] }),
+      ),
       ["a.ts", "b.ts", "c.ts"],
     );
     expect(affinity("a.ts", "b.ts")).toBe(3);

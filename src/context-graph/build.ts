@@ -191,7 +191,9 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
     try {
       const loc = await input.resolver.definition(file, line, col);
       if (!loc) return null;
-      const here = (index.defsByFile.get(loc.file) ?? []).filter((d) => d.kind !== "field" && loc.line >= d.startLine && loc.line <= d.endLine);
+      const here = (index.defsByFile.get(loc.file) ?? []).filter(
+        (d) => d.kind !== "field" && loc.line >= d.startLine && loc.line <= d.endLine,
+      );
       const named = here.filter((d) => d.name === name);
       const pool = named.length > 0 ? named : here;
       return pool.sort((a, b) => a.endLine - a.startLine - (b.endLine - b.startLine))[0] ?? null;
@@ -229,7 +231,9 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
     const ambiguous: AmbiguousUse[] = [];
     const seenUse = new Set<string>();
     const seenAmbiguous = new Set<string>();
-    const ownRefs = (refsInFile.get(def.file) ?? []).filter((r) => changedLines.has(r.line) && !(r.name === def.name && r.qualifier === null));
+    const ownRefs = (refsInFile.get(def.file) ?? []).filter(
+      (r) => changedLines.has(r.line) && !(r.name === def.name && r.qualifier === null),
+    );
     ownRefs.sort((a, b) => a.line - b.line);
     for (const ref of ownRefs) {
       const resolved = resolveName(index, ref.name, ref.qualifier, ref.file, { types, line: ref.line });

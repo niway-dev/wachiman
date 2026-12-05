@@ -161,7 +161,13 @@ export class JsonRpcConnection {
 
   private handle(message: unknown): void {
     if (typeof message !== "object" || message === null) return;
-    const m = message as { id?: number | string | null; method?: unknown; params?: unknown; result?: unknown; error?: { code?: number; message?: string } };
+    const m = message as {
+      id?: number | string | null;
+      method?: unknown;
+      params?: unknown;
+      result?: unknown;
+      error?: { code?: number; message?: string };
+    };
     if (typeof m.method === "string") {
       if (m.id === undefined || m.id === null) this.onNotification(m.method, m.params);
       else this.answerServerRequest(m.id, m.method, m.params);

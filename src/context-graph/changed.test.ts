@@ -16,7 +16,9 @@ async function indexOf(files: Record<string, string>) {
 
 describe("parseDiff", () => {
   test("reads added lines on the new side and where a removal sits", () => {
-    const diff = ["+++ b/a.go", "@@ -3,4 +3,3 @@", " keep", "-gone", "-gone too", "+new", " tail", "@@ -20,1 +20,2 @@", " x", "+y"].join("\n");
+    const diff = ["+++ b/a.go", "@@ -3,4 +3,3 @@", " keep", "-gone", "-gone too", "+new", " tail", "@@ -20,1 +20,2 @@", " x", "+y"].join(
+      "\n",
+    );
     expect(parseDiff(diff)).toEqual([{ file: "a.go", added: [4, 21], removedAt: [4] }]);
   });
 
@@ -47,7 +49,13 @@ describe("changedSymbols", () => {
 
   test("lists a definition added wholesale once, with every one of its lines", async () => {
     const index = await indexOf(GO_FILES);
-    const diff = ["+++ b/pkg/store/util.go", "@@ -0,0 +1,8 @@", ...GO_FILES["pkg/store/util.go"]!.trimEnd().split("\n").map((l) => `+${l}`)].join("\n");
+    const diff = [
+      "+++ b/pkg/store/util.go",
+      "@@ -0,0 +1,8 @@",
+      ...GO_FILES["pkg/store/util.go"]!.trimEnd()
+        .split("\n")
+        .map((l) => `+${l}`),
+    ].join("\n");
     const symbols = changedSymbols(index, diff);
     expect(symbols.map((s) => [s.def.name, s.wholesale, s.lines.length])).toEqual([["capText", true, 6]]);
   });
@@ -111,9 +119,28 @@ describe("a definition the diff removed whole", () => {
   });
 
   test("a multi-line Go function, a doc comment, a TypeScript function and a const arrow are each named", () => {
-    const go = ["+++ b/p/a.go", "@@ -2,7 +2,1 @@", "-// Deleted does it.", "-func (s *S) Deleted(x int) int {", "-\tif x > 0 {", "-\t\treturn x", "-\t}", "-\treturn 0", "-}", " func Survives() {"].join("\n");
+    const go = [
+      "+++ b/p/a.go",
+      "@@ -2,7 +2,1 @@",
+      "-// Deleted does it.",
+      "-func (s *S) Deleted(x int) int {",
+      "-\tif x > 0 {",
+      "-\t\treturn x",
+      "-\t}",
+      "-\treturn 0",
+      "-}",
+      " func Survives() {",
+    ].join("\n");
     expect(removedSymbols(go)).toEqual([{ file: "p/a.go", name: "Deleted" }]);
-    const ts = ["+++ b/a.ts", "@@ -1,5 +1,1 @@", "-export function gone(a: string) {", "-  return `}${a}`;", "-}", "-export const arrow = (n: number) => n + 1;", " keep()"].join("\n");
+    const ts = [
+      "+++ b/a.ts",
+      "@@ -1,5 +1,1 @@",
+      "-export function gone(a: string) {",
+      "-  return `}${a}`;",
+      "-}",
+      "-export const arrow = (n: number) => n + 1;",
+      " keep()",
+    ].join("\n");
     expect(removedSymbols(ts)).toEqual([
       { file: "a.ts", name: "gone" },
       { file: "a.ts", name: "arrow" },

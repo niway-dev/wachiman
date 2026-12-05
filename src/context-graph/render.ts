@@ -58,7 +58,9 @@ function fieldLines(symbol: SymbolFact): string[] {
   const typeWidth = Math.max(...fields.map((f) => (f.typeText ?? "").length));
   const rows = fields.map((f) => {
     const type = f.typeText ?? "";
-    return f.lock ? `    ${f.name.padEnd(nameWidth)} ${type.padEnd(typeWidth)}  ${lockNote(f, symbol)}` : `    ${f.name.padEnd(nameWidth)} ${type}`.trimEnd();
+    return f.lock
+      ? `    ${f.name.padEnd(nameWidth)} ${type.padEnd(typeWidth)}  ${lockNote(f, symbol)}`
+      : `    ${f.name.padEnd(nameWidth)} ${type}`.trimEnd();
   });
   if (symbol.receiver!.fieldsOmitted > 0) rows.push(`    ... ${symbol.receiver!.fieldsOmitted} more fields`);
   return rows;
@@ -118,7 +120,16 @@ function render(graph: ContextGraph, shape: Shape, trimmed: string): string {
   return `<context-graph${attrs}>\n${rows.map(defang).join("\n")}\n</context-graph>\n`;
 }
 
-const FULL: Shape = { tests: true, callers: true, fields: true, bodyLines: Number.POSITIVE_INFINITY, uses: true, receiver: true, symbols: Number.POSITIVE_INFINITY, removed: Number.POSITIVE_INFINITY };
+const FULL: Shape = {
+  tests: true,
+  callers: true,
+  fields: true,
+  bodyLines: Number.POSITIVE_INFINITY,
+  uses: true,
+  receiver: true,
+  symbols: Number.POSITIVE_INFINITY,
+  removed: Number.POSITIVE_INFINITY,
+};
 
 /** The steps taken, in order, until the outline fits; each adds what it gives up to the note. */
 const STEPS: { shape: Partial<Shape>; says: string }[] = [

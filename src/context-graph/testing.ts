@@ -86,18 +86,14 @@ export const GO_DIFF = [
   "@@ -22,5 +22,5 @@ func (s *Store) Redact(text string) string {",
   " func (s *Store) Redact(text string) string {",
   " \tfor k := range s.keys {",
-  "-\t\ttext = strings.ReplaceAll(text, k, \"*\")",
+  '-\t\ttext = strings.ReplaceAll(text, k, "*")',
   "+\t\ttext = capText(text, len(k))",
   " \t}",
   " \treturn text",
 ].join("\n");
 
 export const TS_FILES: Record<string, string> = {
-  "src/math.ts": lines([
-    "export function double(n: number): number {",
-    "  return n * 2;",
-    "}",
-  ]),
+  "src/math.ts": lines(["export function double(n: number): number {", "  return n * 2;", "}"]),
   "src/service.ts": lines([
     'import { double } from "./math";',
     "",

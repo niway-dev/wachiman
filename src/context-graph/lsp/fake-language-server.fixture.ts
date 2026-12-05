@@ -52,12 +52,20 @@ async function handle(m: Wire): Promise<void> {
       await send({
         jsonrpc: "2.0",
         id: m.id,
-        result: { capabilities: { definitionProvider: true, referencesProvider: true, textDocumentSync: 1 }, serverInfo: { name: "fake-é" } },
+        result: {
+          capabilities: { definitionProvider: true, referencesProvider: true, textDocumentSync: 1 },
+          serverInfo: { name: "fake-é" },
+        },
       });
       return;
     case "initialized":
       if (mode === "server-requests") {
-        await send({ jsonrpc: "2.0", id: "s1", method: "workspace/configuration", params: { items: [{ section: "a" }, { section: "b" }] } });
+        await send({
+          jsonrpc: "2.0",
+          id: "s1",
+          method: "workspace/configuration",
+          params: { items: [{ section: "a" }, { section: "b" }] },
+        });
         await send({ jsonrpc: "2.0", id: "s2", method: "client/registerCapability", params: { registrations: [] } });
         await send({ jsonrpc: "2.0", id: "s3", method: "window/workDoneProgress/create", params: { token: "t" } });
       }
@@ -73,7 +81,14 @@ async function handle(m: Wire): Promise<void> {
         return send({
           jsonrpc: "2.0",
           id: m.id,
-          result: [{ originSelectionRange: target.range, targetUri: target.uri, targetRange: { start: { line: 8, character: 0 }, end: { line: 20, character: 1 } }, targetSelectionRange: target.range }],
+          result: [
+            {
+              originSelectionRange: target.range,
+              targetUri: target.uri,
+              targetRange: { start: { line: 8, character: 0 }, end: { line: 20, character: 1 } },
+              targetSelectionRange: target.range,
+            },
+          ],
         });
       }
       return send({ jsonrpc: "2.0", id: m.id, result: [at("pkg/util.go", 9, 5)] });

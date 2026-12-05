@@ -5,7 +5,12 @@ import { buildBatchPrompt, CONTEXT_GRAPH_PARAGRAPH, type ReviewContext, type Rev
 
 const FIXTURES = join(import.meta.dir, "..", "test", "fixtures");
 
-const file = (filename: string, additions: number, deletions: number, patch: string): ReviewFile => ({ filename, additions, deletions, patch });
+const file = (filename: string, additions: number, deletions: number, patch: string): ReviewFile => ({
+  filename,
+  additions,
+  deletions,
+  patch,
+});
 
 const FILES = [
   file("src/a.ts", 2, 1, "@@ -1,3 +1,4 @@\n const a = 1;\n-const b = 2;\n+const b = call(a);\n+const c = 3;"),

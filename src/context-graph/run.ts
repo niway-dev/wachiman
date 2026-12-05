@@ -5,7 +5,13 @@ import { buildIndex } from "../syntax/index.ts";
 import { isModuleConfig } from "../syntax/modules.ts";
 import { languageFor } from "../syntax/parser.ts";
 import { buildContextGraph, type ContextGraph } from "./build.ts";
-import { MAX_CONSECUTIVE_TIMEOUTS, startLanguageServer, type LanguageServerClient, type LspLanguage, type StartResult } from "./lsp/client.ts";
+import {
+  MAX_CONSECUTIVE_TIMEOUTS,
+  startLanguageServer,
+  type LanguageServerClient,
+  type LspLanguage,
+  type StartResult,
+} from "./lsp/client.ts";
 import { indexableFiles } from "./indexable.ts";
 import { renderContextGraph } from "./render.ts";
 import type { Loc, Resolver } from "./resolve.ts";
@@ -67,7 +73,10 @@ const languageOfFile = (file: string): LspLanguage | undefined => LANGUAGE_OF[ex
  * The language servers see a line as 1-based and a column as a 0-based UTF-16 code unit. The index records each
  * reference's column in UTF-16 code units, so the column goes through unchanged.
  */
-export function resolverOf(clients: Map<LspLanguage, LanguageServerClient>, tally?: Map<LspLanguage, { asked: number; resolved: number }>): Resolver {
+export function resolverOf(
+  clients: Map<LspLanguage, LanguageServerClient>,
+  tally?: Map<LspLanguage, { asked: number; resolved: number }>,
+): Resolver {
   return {
     async definition(file, line, col): Promise<Loc | null> {
       const language = languageOfFile(file);
@@ -145,7 +154,8 @@ export async function runContextGraph(input: ContextGraphRunInput): Promise<Cont
       if (client.stats.gaveUp) note += `, gave up after ${MAX_CONSECUTIVE_TIMEOUTS} timeouts`;
       lspNotes.push(note);
     }
-    const lspText = lspNotes.length > 0 ? lspNotes.sort().join("; ") : input.lsp === "auto" && !serversAllowed ? "off (auto: not a local review)" : "off";
+    const lspText =
+      lspNotes.length > 0 ? lspNotes.sort().join("; ") : input.lsp === "auto" && !serversAllowed ? "off (auto: not a local review)" : "off";
 
     const block = graph.symbols.length + graph.removed.length > 0 ? renderContextGraph(graph, input.budgetBytes) : "";
     const bytes = Buffer.byteLength(block);

@@ -106,7 +106,11 @@ function withoutShim(path: string, binary: string, parent: NodeJS.ProcessEnv): s
     // A mise shim is a symlink to `mise`; an asdf shim is a regular script named like the binary, in a `shims` directory.
     if (basename(realpathSync(path)) === binary && basename(dirname(path)) !== "shims") return path;
     for (const manager of ["mise", "asdf"]) {
-      const out = spawnSync(manager, ["which", binary], { env: { PATH: parent.PATH ?? "", HOME: parent.HOME ?? "" }, encoding: "utf8", timeout: 5000 });
+      const out = spawnSync(manager, ["which", binary], {
+        env: { PATH: parent.PATH ?? "", HOME: parent.HOME ?? "" },
+        encoding: "utf8",
+        timeout: 5000,
+      });
       const real = out.status === 0 ? out.stdout.trim() : "";
       if (real && isAbsolute(real) && existsSync(real)) return real;
     }
@@ -122,7 +126,11 @@ function withoutShim(path: string, binary: string, parent: NodeJS.ProcessEnv): s
  */
 function goBinDir(parent: NodeJS.ProcessEnv): string | undefined {
   try {
-    const out = spawnSync("go", ["env", "GOROOT"], { env: { PATH: parent.PATH ?? "", HOME: parent.HOME ?? "", GOTOOLCHAIN: "local" }, encoding: "utf8", timeout: 5000 });
+    const out = spawnSync("go", ["env", "GOROOT"], {
+      env: { PATH: parent.PATH ?? "", HOME: parent.HOME ?? "", GOTOOLCHAIN: "local" },
+      encoding: "utf8",
+      timeout: 5000,
+    });
     const goroot = out.status === 0 ? out.stdout.trim() : "";
     return goroot && existsSync(join(goroot, "bin", "go")) ? join(goroot, "bin") : undefined;
   } catch {
@@ -143,7 +151,10 @@ export function trustedTsserver(serverPath: string, root: string): string | unde
     const server = realpathSync(serverPath);
     if (!outside(server)) return undefined;
     for (let dir = dirname(server); ; dir = dirname(dir)) {
-      for (const candidate of [join(dir, "node_modules", "typescript", "lib", "tsserver.js"), ...(basename(dir) === "node_modules" ? [join(dir, "typescript", "lib", "tsserver.js")] : [])]) {
+      for (const candidate of [
+        join(dir, "node_modules", "typescript", "lib", "tsserver.js"),
+        ...(basename(dir) === "node_modules" ? [join(dir, "typescript", "lib", "tsserver.js")] : []),
+      ]) {
         if (!existsSync(candidate)) continue;
         const real = realpathSync(candidate);
         if (outside(real)) return real;
@@ -168,7 +179,11 @@ export function languageServerEnv(
   scratch: string,
   goBin?: string,
 ): NodeJS.ProcessEnv {
-  const env: NodeJS.ProcessEnv = { PATH: goBin && language === "go" ? `${goBin}${delimiter}${parent.PATH ?? ""}` : (parent.PATH ?? ""), HOME: join(scratch, "home"), TMPDIR: join(scratch, "tmp") };
+  const env: NodeJS.ProcessEnv = {
+    PATH: goBin && language === "go" ? `${goBin}${delimiter}${parent.PATH ?? ""}` : (parent.PATH ?? ""),
+    HOME: join(scratch, "home"),
+    TMPDIR: join(scratch, "tmp"),
+  };
   if (parent.LANG !== undefined) env.LANG = parent.LANG;
   if (language === "go") {
     Object.assign(env, {
@@ -204,7 +219,13 @@ export async function startLanguageServer(opts: StartOptions): Promise<StartResu
   try {
     scratch = mkdtempSync(join(tmpdir(), "wachiman-lsp-"));
     for (const dir of ["home", "tmp"]) mkdirSync(join(scratch, dir));
-    server = new ServerProcess(found, args, root, languageServerEnv(opts.language, parent, root, scratch, opts.language === "go" ? goBinDir(parent) : undefined), scratch);
+    server = new ServerProcess(
+      found,
+      args,
+      root,
+      languageServerEnv(opts.language, parent, root, scratch, opts.language === "go" ? goBinDir(parent) : undefined),
+      scratch,
+    );
   } catch (error) {
     if (scratch) rmSync(scratch, { recursive: true, force: true });
     return { client: null, reason: `${binary} could not be started: ${describe(error)}` };
@@ -341,7 +362,13 @@ class ServerProcess {
   };
   private hasExited = false;
 
-  constructor(binary: string, args: string[], cwd: string, env: NodeJS.ProcessEnv, private readonly scratch: string) {
+  constructor(
+    binary: string,
+    args: string[],
+    cwd: string,
+    env: NodeJS.ProcessEnv,
+    private readonly scratch: string,
+  ) {
     // Own process group, so the kill reaches `tsserver`; stderr is dropped because a full pipe would stall gopls.
     this.child = spawn(binary, args, { cwd, env, stdio: ["pipe", "pipe", "ignore"], detached: true });
     const child = this.child;

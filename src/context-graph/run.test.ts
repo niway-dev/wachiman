@@ -47,7 +47,14 @@ function fakeClient(language: LspLanguage, answer: Awaited<ReturnType<LanguageSe
 describe("runContextGraph", () => {
   test("builds the outline of a Go change and logs the one line, with the language server off", async () => {
     const root = gitRepo(GO_FILES);
-    const run = await runContextGraph({ repoDir: root, head: "abc1234", pr: "#7", files: filesOfDiff(GO_DIFF), budgetBytes: 24_576, lsp: "off" });
+    const run = await runContextGraph({
+      repoDir: root,
+      head: "abc1234",
+      pr: "#7",
+      files: filesOfDiff(GO_DIFF),
+      budgetBytes: 24_576,
+      lsp: "off",
+    });
     if ("skipped" in run) throw new Error(run.skipped);
     expect(run.block).toContain('<context-graph pr="#7" head="abc1234">');
     expect(run.block).toContain("Redact");
@@ -58,19 +65,43 @@ describe("runContextGraph", () => {
   test("indexes only the files of the language family the change touches", async () => {
     const both = { ...GO_FILES, ...TS_FILES };
     const goCount = Object.keys(GO_FILES).filter((f) => f.endsWith(".go")).length;
-    const goOnly = await runContextGraph({ repoDir: gitRepo(both), head: "abc1234", files: filesOfDiff(GO_DIFF), budgetBytes: 24_576, lsp: "off" });
+    const goOnly = await runContextGraph({
+      repoDir: gitRepo(both),
+      head: "abc1234",
+      files: filesOfDiff(GO_DIFF),
+      budgetBytes: 24_576,
+      lsp: "off",
+    });
     if ("skipped" in goOnly) throw new Error(goOnly.skipped);
     expect(goOnly.line).toContain(`(${goCount} files)`);
     const tsFiles = Object.keys(TS_FILES).filter((f) => /\.(ts|tsx|js)$/.test(f)).length;
-    const tsOnly = await runContextGraph({ repoDir: gitRepo(both), head: "abc1234", files: filesOfDiff(TS_DIFF), budgetBytes: 24_576, lsp: "off" });
+    const tsOnly = await runContextGraph({
+      repoDir: gitRepo(both),
+      head: "abc1234",
+      files: filesOfDiff(TS_DIFF),
+      budgetBytes: 24_576,
+      lsp: "off",
+    });
     if ("skipped" in tsOnly) throw new Error(tsOnly.skipped);
     expect(tsOnly.line).toContain(`(${tsFiles} files)`);
   });
 
   test("indexes neither dependencies nor generated files, and says how many files it parsed", async () => {
     const extra = { "node_modules/dep/index.js": "export function dep() {}\n", "api/x.pb.go": "package api\n" };
-    const plain = await runContextGraph({ repoDir: gitRepo(GO_FILES), head: "abc1234", files: filesOfDiff(GO_DIFF), budgetBytes: 24_576, lsp: "off" });
-    const noisy = await runContextGraph({ repoDir: gitRepo({ ...GO_FILES, ...extra }), head: "abc1234", files: filesOfDiff(GO_DIFF), budgetBytes: 24_576, lsp: "off" });
+    const plain = await runContextGraph({
+      repoDir: gitRepo(GO_FILES),
+      head: "abc1234",
+      files: filesOfDiff(GO_DIFF),
+      budgetBytes: 24_576,
+      lsp: "off",
+    });
+    const noisy = await runContextGraph({
+      repoDir: gitRepo({ ...GO_FILES, ...extra }),
+      head: "abc1234",
+      files: filesOfDiff(GO_DIFF),
+      budgetBytes: 24_576,
+      lsp: "off",
+    });
     if ("skipped" in plain || "skipped" in noisy) throw new Error("skipped");
     const parsed = (line: string) => /\((\d+) files\)/.exec(line)![1];
     expect(parsed(noisy.line)).toBe(parsed(plain.line));
@@ -95,7 +126,9 @@ describe("runContextGraph", () => {
     if ("skipped" in run) throw new Error(run.skipped);
     expect(started.sort()).toEqual(["go", "typescript"]);
     // Format: "answered <n> of <asked> ambiguous name(s) with one location"; the counting itself is covered under resolverOf.
-    expect(run.line).toContain("lsp started gopls in 42 ms, answered 0 of 0 ambiguous name(s) with one location; started typescript-language-server in 42 ms, answered 0 of 0 ambiguous name(s) with one location");
+    expect(run.line).toContain(
+      "lsp started gopls in 42 ms, answered 0 of 0 ambiguous name(s) with one location; started typescript-language-server in 42 ms, answered 0 of 0 ambiguous name(s) with one location",
+    );
     expect(go.shutdowns()).toBe(1);
     expect(ts.shutdowns()).toBe(1);
   });
@@ -175,7 +208,17 @@ describe("runContextGraph", () => {
 
   test("off starts nothing, in the local review too", async () => {
     const root = gitRepo(GO_FILES);
-    const run = await runContextGraph({ repoDir: root, head: "abc1234", files: filesOfDiff(GO_DIFF), budgetBytes: 24_576, lsp: "off", local: true, startServer: async () => { throw new Error("started"); } });
+    const run = await runContextGraph({
+      repoDir: root,
+      head: "abc1234",
+      files: filesOfDiff(GO_DIFF),
+      budgetBytes: 24_576,
+      lsp: "off",
+      local: true,
+      startServer: async () => {
+        throw new Error("started");
+      },
+    });
     if ("skipped" in run) throw new Error(run.skipped);
     expect(run.line).toContain("lsp off,");
   });

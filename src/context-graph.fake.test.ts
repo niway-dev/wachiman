@@ -15,7 +15,12 @@ const RUNNER = "pkg/runner/runner.go";
 const patchOf = (diff: string) => diff.slice(diff.indexOf("@@"));
 const prFiles = [
   { filename: STORE, additions: 1, deletions: 1, patch: patchOf(GO_DIFF) },
-  { filename: RUNNER, additions: 1, deletions: 1, patch: "@@ -5,3 +5,3 @@ func Run\n func Run(ks *store.Store, out string) string {\n-\treturn out\n+\treturn ks.Redact(out)\n }" },
+  {
+    filename: RUNNER,
+    additions: 1,
+    deletions: 1,
+    patch: "@@ -5,3 +5,3 @@ func Run\n func Run(ks *store.Store, out string) string {\n-\treturn out\n+\treturn ks.Redact(out)\n }",
+  },
   { filename: "pkg/rzz.go", additions: 1, deletions: 1, patch: "@@ -1,2 +1,2 @@\n package pkg\n-var z = 1\n+var z = 2" },
 ];
 
@@ -60,7 +65,8 @@ const fakeGh = (): GhFn => (args) => {
   const line = args.join(" ");
   if (line.match(/contents\/(.+)\?ref=/)) throw new GhError("gh: Not Found (HTTP 404)", 404, "Not Found");
   if (line.startsWith("api repos/o/r/pulls/7 ")) return BASE;
-  if (line.startsWith("pr view")) return JSON.stringify({ headRefOid: "head1234567", baseRefName: "main", title: "t", body: "b", author: { login: "u" } });
+  if (line.startsWith("pr view"))
+    return JSON.stringify({ headRefOid: "head1234567", baseRefName: "main", title: "t", body: "b", author: { login: "u" } });
   if (line.includes("/pulls/7/files")) return prFiles.map((f) => JSON.stringify(f)).join("\n");
   if (line.includes("/pulls/7/reviews") && !args.includes("POST")) return "";
   if (line.includes("-X POST repos/o/r/pulls/7/reviews")) return "{}";
@@ -120,7 +126,8 @@ describe("the context graph through the engine, against a fake provider", () => 
   });
 
   test("batching: the graph keeps a changed method with its caller, the switch off keeps the old grouping", async () => {
-    const filesOf = (r: ProviderRequest) => [STORE, RUNNER, "pkg/rzz.go"].filter((f) => r.prompt.slice(r.prompt.indexOf("<diff>")).includes(f));
+    const filesOf = (r: ProviderRequest) =>
+      [STORE, RUNNER, "pkg/rzz.go"].filter((f) => r.prompt.slice(r.prompt.indexOf("<diff>")).includes(f));
     const off = await run({ WACHIMAN_BATCH_LINES: "4" });
     expect(off.provider.requests.map(filesOf).sort()).toEqual([[RUNNER, "pkg/rzz.go"], [STORE]].sort());
     const on = await run({ WACHIMAN_BATCH_LINES: "4", WACHIMAN_CONTEXT_GRAPH: "1" });

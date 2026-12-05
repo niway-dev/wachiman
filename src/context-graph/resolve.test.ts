@@ -29,7 +29,11 @@ describe("resolveName in Go", () => {
   test("resolves a package-qualified call through the import path and drops the standard library", async () => {
     const index = await indexOf(GO_FILES);
     expect(resolveName(index, "Redact", "ks", "pkg/runner/runner.go")).toMatchObject({ def: { name: "Redact", container: "Store" } });
-    const qualified = await indexOf({ ...GO_FILES, "pkg/runner/b.go": 'package runner\n\nimport "example.com/app/pkg/store"\n\nfunc B() { store.Free() }\n', "pkg/store/free.go": "package store\n\nfunc Free() {}\n" });
+    const qualified = await indexOf({
+      ...GO_FILES,
+      "pkg/runner/b.go": 'package runner\n\nimport "example.com/app/pkg/store"\n\nfunc B() { store.Free() }\n',
+      "pkg/store/free.go": "package store\n\nfunc Free() {}\n",
+    });
     expect(resolveName(qualified, "Free", "store", "pkg/runner/b.go")).toMatchObject({ def: { file: "pkg/store/free.go" } });
   });
 
@@ -64,7 +68,10 @@ describe("resolveName in Go", () => {
   });
 
   test("a method call on a receiver of unknown type is never resolved to the one same-named method of the repository", async () => {
-    const index = await indexOf({ "a/e.go": "package a\n\ntype MyErr struct{}\n\nfunc (m *MyErr) Error() string {\n\treturn \"\"\n}\n", "b/use.go": "package b\n\nfunc Use() {}\n" });
+    const index = await indexOf({
+      "a/e.go": 'package a\n\ntype MyErr struct{}\n\nfunc (m *MyErr) Error() string {\n\treturn ""\n}\n',
+      "b/use.go": "package b\n\nfunc Use() {}\n",
+    });
     expect(resolveName(index, "Error", "err", "b/use.go")).toMatchObject({ ambiguous: [{ container: "MyErr" }] });
     expect(resolveName(index, "Error", "err", "b/use.go", { types: { err: "MyErr" } })).toMatchObject({ def: { container: "MyErr" } });
   });
@@ -80,7 +87,11 @@ describe("resolveName in Go", () => {
   });
 
   test("falls back to a unique global definition, and reports several as ambiguous", async () => {
-    const index = await indexOf({ "a/x.go": "package a\n\nfunc Only() {}\nfunc Twice() {}\n", "b/y.go": "package b\n\nfunc Twice() {}\n", "c/z.go": "package c\n\nfunc Use() {}\n" });
+    const index = await indexOf({
+      "a/x.go": "package a\n\nfunc Only() {}\nfunc Twice() {}\n",
+      "b/y.go": "package b\n\nfunc Twice() {}\n",
+      "c/z.go": "package c\n\nfunc Use() {}\n",
+    });
     expect(resolveName(index, "Only", null, "c/z.go")).toMatchObject({ def: { file: "a/x.go" } });
     expect(resolveName(index, "Twice", null, "c/z.go")).toMatchObject({ ambiguous: [{ file: "a/x.go" }, { file: "b/y.go" }] });
     expect(resolveName(index, "Missing", null, "c/z.go")).toBeNull();
@@ -117,7 +128,8 @@ describe("resolveName in TypeScript", () => {
 
   test("an explicit import of an external module stops resolution instead of falling to a same-named definition", async () => {
     const index = await indexOf({
-      "src/app.ts": 'import { readFileSync } from "node:fs";\nimport fs from "node:fs";\nimport { debounce } from "lodash";\n\nexport function run() {\n  readFileSync("x");\n  fs.readFileSync("y");\n  debounce(run);\n}\n',
+      "src/app.ts":
+        'import { readFileSync } from "node:fs";\nimport fs from "node:fs";\nimport { debounce } from "lodash";\n\nexport function run() {\n  readFileSync("x");\n  fs.readFileSync("y");\n  debounce(run);\n}\n',
       "src/fake.ts": "export function readFileSync() {}\nexport function debounce() {}\nexport function query() {}\n",
       "packages/core/src/index.ts": "export function core() {}\n",
     });
@@ -128,7 +140,8 @@ describe("resolveName in TypeScript", () => {
 
   test("with no config, an @/ import falls through to the unique global definition; an external or undeclared scoped one does not", async () => {
     const index = await indexOf({
-      "src/app.ts": 'import { util } from "@/lib/util";\nimport { Button } from "@acme/ui";\nimport { readFileSync } from "node:fs";\nimport { debounce } from "lodash";\nimport { query } from "@anthropic-ai/sdk";\nimport { core } from "@acme/core";\n\nexport function run() {\n  util();\n  Button();\n  readFileSync("x");\n  debounce(run);\n  query();\n  core();\n}\n',
+      "src/app.ts":
+        'import { util } from "@/lib/util";\nimport { Button } from "@acme/ui";\nimport { readFileSync } from "node:fs";\nimport { debounce } from "lodash";\nimport { query } from "@anthropic-ai/sdk";\nimport { core } from "@acme/core";\n\nexport function run() {\n  util();\n  Button();\n  readFileSync("x");\n  debounce(run);\n  query();\n  core();\n}\n',
       "src/lib/util.ts": "export function util() {}\n",
       "packages/design-system/src/button.ts": "export function Button() {}\n",
       "src/fake.ts": "export function readFileSync() {}\nexport function debounce() {}\nexport function query() {}\n",
@@ -148,7 +161,8 @@ describe("resolveName in TypeScript", () => {
       "packages/design-system/src/index.ts": "export function Button() {}\n",
       "packages/design-system/src/forms/input.ts": "export function Input() {}\n",
       "src/fake.ts": "export function query() {}\n",
-      "src/app.ts": 'import { Button } from "@acme/ui";\nimport { Input } from "@acme/ui/forms/input";\nimport { query } from "@anthropic-ai/sdk";\n\nexport function run() {\n  Button();\n  Input();\n  query();\n}\n',
+      "src/app.ts":
+        'import { Button } from "@acme/ui";\nimport { Input } from "@acme/ui/forms/input";\nimport { query } from "@anthropic-ai/sdk";\n\nexport function run() {\n  Button();\n  Input();\n  query();\n}\n',
     });
     expect(resolveModuleFiles(index, "src/app.ts", "@acme/ui")).toEqual(["packages/design-system/src/index.ts"]);
     expect(resolveModuleFiles(index, "src/app.ts", "@acme/ui/forms/input")).toEqual(["packages/design-system/src/forms/input.ts"]);
@@ -158,7 +172,8 @@ describe("resolveName in TypeScript", () => {
 
   test("a tsconfig paths alias resolves, and the config may carry comments and trailing commas", async () => {
     const index = await indexOf({
-      "tsconfig.json": '{\n  // aliases\n  "compilerOptions": {\n    /* base */\n    "baseUrl": ".",\n    "paths": {\n      "@utils/*": ["src/utils/*"],\n      "@cfg": ["src/config.ts",],\n    },\n  },\n}\n',
+      "tsconfig.json":
+        '{\n  // aliases\n  "compilerOptions": {\n    /* base */\n    "baseUrl": ".",\n    "paths": {\n      "@utils/*": ["src/utils/*"],\n      "@cfg": ["src/config.ts",],\n    },\n  },\n}\n',
       "src/utils/format.ts": "export function format() {}\n",
       "src/config.ts": "export function config() {}\n",
       "src/app.ts": 'import { format } from "@utils/format";\nimport { config } from "@cfg";\n',
@@ -174,7 +189,8 @@ describe("resolveName in TypeScript", () => {
       "package.json": '{ "name": "app" }',
       "src/fake.ts": "export function debounce() {}\nexport function query() {}\nexport function readFileSync() {}\n",
       "src/lodash/index.ts": "export function map() {}\n",
-      "src/app.ts": 'import { debounce } from "lodash";\nimport { query } from "@anthropic-ai/sdk";\nimport { readFileSync } from "node:fs";\n',
+      "src/app.ts":
+        'import { debounce } from "lodash";\nimport { query } from "@anthropic-ai/sdk";\nimport { readFileSync } from "node:fs";\n',
     });
     expect(index.modules.aliases).toEqual([]);
     expect(resolveName(index, "query", null, "src/app.ts")).toBeNull();
@@ -214,7 +230,10 @@ describe("resolveName in TypeScript", () => {
   });
 
   test("this resolves to the class around the call when the line is given", async () => {
-    const index = await indexOf({ "src/a.ts": "export class A {\n  run() {}\n  go() {\n    this.run();\n  }\n}\n", "src/b.ts": "export class B {\n  run() {}\n  go() {\n    this.run();\n  }\n}\n" });
+    const index = await indexOf({
+      "src/a.ts": "export class A {\n  run() {}\n  go() {\n    this.run();\n  }\n}\n",
+      "src/b.ts": "export class B {\n  run() {}\n  go() {\n    this.run();\n  }\n}\n",
+    });
     expect(resolveName(index, "run", "this", "src/b.ts", { line: 4 })).toMatchObject({ def: { file: "src/b.ts", container: "B" } });
     expect(resolveName(index, "run", "this", "src/b.ts")).toMatchObject({ ambiguous: [{ container: "A" }, { container: "B" }] });
   });

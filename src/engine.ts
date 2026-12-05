@@ -67,7 +67,15 @@ import {
   type ReviewStateDraft,
 } from "./review-state";
 import { batchStartFloor, estimateReview, type ReviewEstimate } from "./estimate";
-import { UsageError, isAutomatic, operatorProblem, type ContextLspSetting, type EngineConfig, type LimitMode, type Trigger } from "./config";
+import {
+  UsageError,
+  isAutomatic,
+  operatorProblem,
+  type ContextLspSetting,
+  type EngineConfig,
+  type LimitMode,
+  type Trigger,
+} from "./config";
 import {
   SETTINGS_PATH,
   applyRepoSettings,
@@ -3769,7 +3777,11 @@ export interface ReviewOptions {
   /** The optional finding ranker (ADR 0071, 0072): absent means off. Set from `config.ranker` by `reviewOptionsOf`. */
   ranker?: "jev";
   /** The context graph (`WACHIMAN_CONTEXT_GRAPH`): built once for the whole change and placed before every part's blocks. Absent: off, and the prompt is what it was before the graph. */
-  contextGraph?: { bytes: number; lsp: ContextLspSetting; /** The local review: `auto` starts a language server only then. */ local: boolean };
+  contextGraph?: {
+    bytes: number;
+    lsp: ContextLspSetting;
+    /** The local review: `auto` starts a language server only then. */ local: boolean;
+  };
   /** `WACHIMAN_DUMP_PROMPTS`: where every prompt sent to a provider is also written. Absent: nowhere. */
   dumpPrompts?: string;
 }

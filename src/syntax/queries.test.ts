@@ -127,7 +127,8 @@ describe("Go queries", () => {
   });
 
   test("a major-version suffix or a version dot is not the package name, and an alias always wins", async () => {
-    const src = 'package c\n\nimport (\n\t"example.com/x/foo/v2"\n\t"gopkg.in/yaml.v3"\n\tbar "example.com/x/bar/v3"\n\t"example.com/x/plain"\n)\n';
+    const src =
+      'package c\n\nimport (\n\t"example.com/x/foo/v2"\n\t"gopkg.in/yaml.v3"\n\tbar "example.com/x/bar/v3"\n\t"example.com/x/plain"\n)\n';
     const { imports } = await facts("c.go", src);
     expect(imports.map((i) => [i.module, i.bindings[0]!.local])).toEqual([
       ["example.com/x/foo/v2", "foo"],

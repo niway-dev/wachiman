@@ -356,7 +356,13 @@ export async function extractFacts(file: string, parsed: Parsed): Promise<FileFa
     } else if (mainName === "sel") {
       const name = textOf(g.name);
       if (name && !isCallee(main)) {
-        facts.occurrences.push({ name, qualifier: clip(g.qual![0]!.text, MAX_QUALIFIER_CHARS), kind: "selector", line: line(g.name![0]!), column: column(g.name![0]!) });
+        facts.occurrences.push({
+          name,
+          qualifier: clip(g.qual![0]!.text, MAX_QUALIFIER_CHARS),
+          kind: "selector",
+          line: line(g.name![0]!),
+          column: column(g.name![0]!),
+        });
       }
     } else {
       const imp = go ? goImport(main, g) : tsImport(main, g);

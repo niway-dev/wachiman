@@ -7,7 +7,9 @@ import { previewContextGraph } from "../src/context-graph/preview.ts";
 
 const FLAGS = ["--repo", "--base", "--head", "--lsp", "--bytes", "--out"];
 const fail = (message: string): never => {
-  console.error(`${message}\nusage: bun scripts/context-graph-preview.ts --repo <dir> --base <ref> --head <ref> [--lsp auto|on|off] [--bytes N] [--out file.json]`);
+  console.error(
+    `${message}\nusage: bun scripts/context-graph-preview.ts --repo <dir> --base <ref> --head <ref> [--lsp auto|on|off] [--bytes N] [--out file.json]`,
+  );
   process.exit(2);
 };
 
