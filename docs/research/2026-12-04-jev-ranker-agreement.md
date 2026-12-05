@@ -112,6 +112,8 @@ shape `src/ranker/jev.ts` expects, so the client needed no change.
   current head, which the engine never does, so those states are not comparable and were not tested.
 - Variance is 50 states and 3 calls. A finding near T = 5.1 could still change section. At the measured T = 5, none of the
   50 did; recomputed at the shipped T = 5.1 from the same cached answers (no new calls), none of the 50 did either
-  (0 of 50). The closest finding scored 4.97, 4.82 and 4.78, all below 5.1.
+  (0 of 50). This recount is not printed by the script; it was computed from the cache's repeat answers. The 50
+  split 10 below and 40 above 5.1 on all three calls. The closest below scored 4.78, 4.82 and 4.97; the closest above
+  scored 6.01, 6.22 and 6.25, 0.91 above T.
 - Replay scores have two decimals, and `s < T` is a float comparison. The replay and the engine use the same
   arithmetic, so a score of exactly T behaves the same in both.

@@ -116,8 +116,12 @@ export const batchFitsCap = (capUsd: number, inputTokens: number, batchSize: num
   spendLeft(capUsd, inputTokens) * 1e6 >= batchSize * tokensPerCall * JEV_PRICES[RANKER_MODEL]!.input;
 
 const readerFor = (f: Exported) => (path: string) => (path === f.path && f.code !== null ? f.code : undefined);
-const stateOf = (f: Exported) =>
-  buildState({ severity: f.severity, path: f.path, line: f.line, title: f.title, body: f.body }, readerFor(f));
+const stateOf = (f: Exported): string => {
+  const state = buildState({ severity: f.severity, path: f.path, line: f.line, title: f.title, body: f.body }, readerFor(f));
+  // Only a git failure gives no state, and the export reader never runs git.
+  if (state === undefined) throw new Error(`no state for ${f.path}`);
+  return state;
+};
 
 export class StopRun extends Error {}
 export class CapReached extends StopRun {}
@@ -228,12 +232,7 @@ async function main(argv: string[]): Promise<number> {
   }
 
   const sampled = seededSample(all, sampleN, seed);
-  const built = sampled.flatMap((f) => {
-    const state = stateOf(f);
-    return state === undefined ? [] : [{ f, state }];
-  });
-  const skipped = sampled.length - built.length;
-  if (skipped) console.log(`skipped ${skipped} findings whose file could not be read`);
+  const built = sampled.map((f) => ({ f, state: stateOf(f) }));
   const set = built.map((x) => x.f);
   const states = built.map((x) => x.state);
   const stateByFinding = new Map(built.map((x) => [x.f, x.state]));
@@ -281,7 +280,6 @@ async function main(argv: string[]): Promise<number> {
     result = {
       exactCommit: all.length,
       used: set.length,
-      skipped,
       scored: pairs.length,
       unscored: set.length - pairs.length,
       identicalStates: same,
