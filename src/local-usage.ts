@@ -2,13 +2,7 @@
 import type { LocalRefs } from "./connectors/local-git";
 import type { CallRecorder, ReviewInput, ReviewResult } from "./engine";
 import type { ProviderAdapter } from "./providers/types";
-import {
-  GIT_BASE_ARGS,
-  gitEnv,
-  spawnGit,
-  type GitResult,
-  type GitRunner,
-} from "./evidence.ts";
+import { GIT_BASE_ARGS, gitEnv, spawnGit, type GitResult, type GitRunner } from "./evidence.ts";
 import type { RunEnd, RunStart, UsageStore } from "./usage/types.ts";
 
 export interface UsageContext {
@@ -72,26 +66,13 @@ async function runGitAsync(args: string[], cwd: string): Promise<GitResult> {
 export function prefetchedGit(repoDir: string): Promise<GitRunner> {
   const started = IDENTITY_CALLS.map((args) => runGitAsync(args, repoDir));
   return Promise.all(started).then((results) => (args, opts) => {
-    const at =
-      opts.cwd === repoDir
-        ? IDENTITY_CALLS.findIndex((call) => call.join(" ") === args.join(" "))
-        : -1;
-    return at >= 0 && (results[at]!.status !== null || results[at]!.timedOut)
-      ? results[at]!
-      : spawnGit(args, opts);
+    const at = opts.cwd === repoDir ? IDENTITY_CALLS.findIndex((call) => call.join(" ") === args.join(" ")) : -1;
+    return at >= 0 && (results[at]!.status !== null || results[at]!.timedOut) ? results[at]! : spawnGit(args, opts);
   });
 }
 
-const TERMINAL_REASONS = [
-  "success",
-  "budget",
-  "turns",
-  "timeout",
-  "error",
-  "no result",
-];
-const knownReason = (reason: string) =>
-  TERMINAL_REASONS.includes(reason) ? reason : "error";
+const TERMINAL_REASONS = ["success", "budget", "turns", "timeout", "error", "no result"];
+const knownReason = (reason: string) => (TERMINAL_REASONS.includes(reason) ? reason : "error");
 
 export interface UsageRun {
   begin(start: RunStart): CallRecorder | undefined;
@@ -157,21 +138,13 @@ export async function openUsageRun(
   };
   return {
     begin(start) {
-      const id = isolated<string | undefined>(undefined, () =>
-        store.beginRun(start),
-      );
+      const id = isolated<string | undefined>(undefined, () => store.beginRun(start));
       if (id === undefined) return undefined;
       runId = id;
       return {
         beginCall: (call) => isolated("", () => store.beginCall(id, call)),
         endCall: (callId, cost, state) =>
-          isolated(undefined, () =>
-            store.endCall(
-              callId,
-              { ...cost, terminalReason: knownReason(cost.terminalReason) },
-              state,
-            ),
-          ),
+          isolated(undefined, () => store.endCall(callId, { ...cost, terminalReason: knownReason(cost.terminalReason) }, state)),
       };
     },
     end: finish,
@@ -249,17 +222,10 @@ export function seedRunStart(p: {
 }
 
 /** Spec, "How a run is recorded", step 4. */
-export function runEndOf(
-  result: ReviewResult,
-  input: ReviewInput,
-  exitCode: number,
-): RunEnd {
+export function runEndOf(result: ReviewResult, input: ReviewInput, exitCode: number): RunEnd {
   const sizes = new Map(input.files.map((f) => [f.filename, f]));
   const reviewed = new Set(result.coverage.reviewed);
-  const counts = new Map<
-    string,
-    { severity: string; topic: string; count: number }
-  >();
+  const counts = new Map<string, { severity: string; topic: string; count: number }>();
   for (const f of result.findings) {
     const key = `${f.severity}\0${f.topic}`;
     const row = counts.get(key) ?? {

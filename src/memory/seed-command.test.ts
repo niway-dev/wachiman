@@ -11,24 +11,11 @@ import { loadConfig } from "../config";
 import type { GhFn } from "../engine";
 import { spawnGit } from "../evidence";
 import { repositoryKey } from "../history/store";
-import type {
-  ProviderAdapter,
-  ProviderRequest,
-  ProviderResult,
-} from "../providers/types";
-import {
-  commit,
-  emptyRepo,
-  git,
-  removeTempRepos,
-} from "../../test/support/temp-repo";
+import type { ProviderAdapter, ProviderRequest, ProviderResult } from "../providers/types";
+import { commit, emptyRepo, git, removeTempRepos } from "../../test/support/temp-repo";
 import { newCandidate, renderEntry } from "./candidates";
 import { runMemory } from "./command";
-import {
-  parseSeedArgs,
-  runSeedCommand,
-  type SeedCommandDeps,
-} from "./seed-command";
+import { parseSeedArgs, runSeedCommand, type SeedCommandDeps } from "./seed-command";
 import { readSeedDrafts } from "./seed";
 import { UsageError } from "../config";
 
@@ -39,24 +26,8 @@ afterAll(() => {
 });
 
 const ADR = "docs/adr/0001-named-exports.md";
-const WORDS = [
-  "alpha",
-  "bravo",
-  "charlie",
-  "delta",
-  "echo",
-  "foxtrot",
-  "golf",
-  "hotel",
-  "india",
-  "juliet",
-  "kilo",
-  "lima",
-];
-const draftOf = (
-  i: number,
-  evidence: unknown[] = [{ kind: "file", path: ADR }],
-) => ({
+const WORDS = ["alpha", "bravo", "charlie", "delta", "echo", "foxtrot", "golf", "hotel", "india", "juliet", "kilo", "lima"];
+const draftOf = (i: number, evidence: unknown[] = [{ kind: "file", path: ADR }]) => ({
   kind: "convention",
   scope: i === 0 ? "src/**" : `src/${WORDS[i]}/**`,
   rule: `Route ${WORDS[i]}Client calls through ${WORDS[i]}Gate so ${WORDS[i]}Store sees one writer per ${WORDS[i]}Queue.`,
@@ -79,8 +50,7 @@ class Fake implements ProviderAdapter {
   async run(request: ProviderRequest): Promise<ProviderResult> {
     this.requests.push(request);
     const m: Record<string, string> = {};
-    for (const n of ["seed-files.md", "seed-threads.md"])
-      m[n] = readFileSync(join(request.addDirs[0], n), "utf8");
+    for (const n of ["seed-files.md", "seed-threads.md"]) m[n] = readFileSync(join(request.addDirs[0], n), "utf8");
     this.material.push(m);
     return {
       costUsd: 0,
@@ -202,33 +172,14 @@ describe("argument parsing", () => {
       force: false,
       format: "terminal",
     });
-    expect(
-      parseSeedArgs([
-        "--at",
-        "abc",
-        "--limit-prs",
-        "7",
-        "--force",
-        "--format",
-        "json",
-        "--output",
-        "o.json",
-      ]),
-    ).toMatchObject({
+    expect(parseSeedArgs(["--at", "abc", "--limit-prs", "7", "--force", "--format", "json", "--output", "o.json"])).toMatchObject({
       at: "abc",
       limitPrs: 7,
       force: true,
       format: "json",
       output: "o.json",
     });
-    expect(
-      parseSeedArgs([
-        "--at=abc",
-        "--limit-prs=7",
-        "--format=json",
-        "--output=o.json",
-      ]),
-    ).toMatchObject({
+    expect(parseSeedArgs(["--at=abc", "--limit-prs=7", "--format=json", "--output=o.json"])).toMatchObject({
       at: "abc",
       limitPrs: 7,
       format: "json",
@@ -254,12 +205,7 @@ describe("memory seed with no memory (AC6)", () => {
       structuredOutput: {
         drafts: [
           ...Array.from({ length: 12 }, (_, i) =>
-            draftOf(
-              i,
-              i % 2 === 0
-                ? [{ kind: "file", path: ADR }]
-                : [{ kind: "operator-instruction", pr: 12 }],
-            ),
+            draftOf(i, i % 2 === 0 ? [{ kind: "file", path: ADR }] : [{ kind: "operator-instruction", pr: 12 }]),
           ),
         ],
       },
@@ -290,9 +236,7 @@ describe("memory seed with no memory (AC6)", () => {
     );
     expect(errs).toBe("");
     expect(accepted).toBe(0);
-    expect(readFileSync(join(s.personal, "index.md"), "utf8")).toContain(
-      drafts[0].id,
-    );
+    expect(readFileSync(join(s.personal, "index.md"), "utf8")).toContain(drafts[0].id);
   });
 
   test("a rejected draft is shown with its reasons next to the valid ones", async () => {
@@ -323,9 +267,7 @@ describe("memory seed with no memory (AC6)", () => {
     });
     const mine = setup(reply, {}, "ana");
     expect((await mine.run()).code).toBe(0);
-    expect(readSeedDrafts(mine.home, mine.key)[0].evidence[0].seed).toBe(
-      "operator-instruction",
-    );
+    expect(readSeedDrafts(mine.home, mine.key)[0].evidence[0].seed).toBe("operator-instruction");
     const other = setup(reply, {}, "someone-else");
     const r = await other.run();
     expect(r.stdout).toContain("1 rejected");
@@ -393,20 +335,19 @@ const entry = (n: string) =>
 const FIVE = ["one", "two", "three", "four", "five"];
 
 describe("the usage log and an interrupt", () => {
-  const usageDb = (home: string) =>
-    new Database(join(home, "usage.sqlite"), { readonly: true });
+  const usageDb = (home: string) => new Database(join(home, "usage.sqlite"), { readonly: true });
 
   test("the drafting call is recorded as one seed run with its on-demand call", async () => {
     const s = setup(() => ({ structuredOutput: { drafts: [] } }));
     const r = await s.run();
     expect(r.code).toBe(0);
     const db = usageDb(s.home);
-    expect(
-      db.query("SELECT command, state, target_kind FROM runs").all(),
-    ).toEqual([{ command: "seed", state: "complete", target_kind: "commit" }]);
-    expect(db.query("SELECT operation, label, state FROM calls").all()).toEqual(
-      [{ operation: "on-demand", label: "memory seed", state: "complete" }],
-    );
+    expect(db.query("SELECT command, state, target_kind FROM runs").all()).toEqual([
+      { command: "seed", state: "complete", target_kind: "commit" },
+    ]);
+    expect(db.query("SELECT operation, label, state FROM calls").all()).toEqual([
+      { operation: "on-demand", label: "memory seed", state: "complete" },
+    ]);
     db.close();
   });
 
@@ -458,21 +399,14 @@ describe("the usage log and an interrupt", () => {
     for (const d of dirs) expect(existsSync(d)).toBe(false);
     expect(readSeedDrafts(s.home, s.key)).toEqual([]);
     const db = usageDb(s.home);
-    expect(db.query("SELECT state, stop FROM runs").all()).toEqual([
-      { state: "failed", stop: "interrupted" },
-    ]);
+    expect(db.query("SELECT state, stop FROM runs").all()).toEqual([{ state: "failed", stop: "interrupted" }]);
     db.close();
   });
 });
 
 describe("the repository on GitHub", () => {
   test("an SSH host alias is resolved with gh repo view, and the pull requests are read from that repository", async () => {
-    const s = setup(
-      () => ({ structuredOutput: { drafts: [draftOf(0)] } }),
-      {},
-      "ana",
-      "git@work-alias:acme/widgets.git",
-    );
+    const s = setup(() => ({ structuredOutput: { drafts: [draftOf(0)] } }), {}, "ana", "git@work-alias:acme/widgets.git");
     const r = await s.run();
     expect(r.code).toBe(0);
     const view = s.ghCalls.find((c) => c[0] === "repo")!;
@@ -488,12 +422,7 @@ describe("the repository on GitHub", () => {
   });
 
   test("a host gh cannot confirm is a usage error that names the host", async () => {
-    const s = setup(
-      () => ({ structuredOutput: { drafts: [] } }),
-      {},
-      "ana",
-      "git@work-alias:acme/widgets.git",
-    );
+    const s = setup(() => ({ structuredOutput: { drafts: [] } }), {}, "ana", "git@work-alias:acme/widgets.git");
     const failing: GhFn = (args) => {
       if (args[0] === "repo") throw new Error("not found");
       return "[]";
@@ -525,11 +454,7 @@ describe("memory seed --at (AC9)", () => {
     process.env.GIT_COMMITTER_DATE = "2026-12-05T11:00:00Z";
     let later: string;
     try {
-      later = commit(
-        s.dir,
-        { "docs/adr/0002-later.md": "# Added after the base commit\n" },
-        "later",
-      );
+      later = commit(s.dir, { "docs/adr/0002-later.md": "# Added after the base commit\n" }, "later");
     } finally {
       delete process.env.GIT_COMMITTER_DATE;
     }
@@ -540,9 +465,7 @@ describe("memory seed --at (AC9)", () => {
       cwd: s.dir,
       timeoutMs: 10000,
     }).stdout.trim();
-    expect(list[list.indexOf("--search") + 1]).toBe(
-      `merged:<${new Date(date).toISOString().replace(/\.\d{3}Z$/, "Z")}`,
-    );
+    expect(list[list.indexOf("--search") + 1]).toBe(`merged:<${new Date(date).toISOString().replace(/\.\d{3}Z$/, "Z")}`);
     expect(list[list.indexOf("--limit") + 1]).toBe("30");
     expect(s.ghCalls.some((c) => c.includes("pr=99"))).toBe(false);
     expect(s.provider.material[0]["seed-files.md"]).toContain(ADR);
