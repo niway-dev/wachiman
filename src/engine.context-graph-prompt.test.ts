@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { buildBatchPrompt, type ReviewContext, type ReviewFile } from "./engine";
+import { buildBatchPrompt, CONTEXT_GRAPH_PARAGRAPH, type ReviewContext, type ReviewFile } from "./engine";
 
 const FIXTURES = join(import.meta.dir, "..", "test", "fixtures");
 
@@ -57,5 +57,59 @@ describe("buildBatchPrompt with the context graph off", () => {
     const text = render(FULL, FILES, true);
     if (process.env.UPDATE_PROMPT_FIXTURES) writeFileSync(join(FIXTURES, "batch-prompt-graph-off-full.txt"), text);
     expect(text).toBe(readFileSync(join(FIXTURES, "batch-prompt-graph-off-full.txt"), "utf8"));
+  });
+});
+
+describe("buildBatchPrompt with the context graph on", () => {
+  const GRAPH = '<context-graph pr="#7" head="abc1234">\nchanged: function b   src/a.ts:2-2\n</context-graph>\n';
+  const withGraph = (ctx: ReviewContext, files: ReviewFile[], index: number, dir: string, threads = false) =>
+    buildBatchPrompt(ctx, files, threads, { index, total: 2 }, dir, ctx.instructions, EVIDENCE, undefined, GRAPH);
+
+  test("two batches of one change share every byte up to and including the graph block", () => {
+    const first = withGraph(FULL, FILES, 1, "/tmp/d1", true);
+    const second = withGraph(FULL, OTHER_FILES, 2, "/tmp/d2");
+    const end = first.indexOf("</context-graph>") + "</context-graph>".length;
+    expect(end).toBeGreaterThan(0);
+    expect(second.slice(0, end)).toBe(first.slice(0, end));
+    // The per-part blocks differ and come after it.
+    expect(first.slice(end)).toContain("part 1 of 2");
+    expect(second.slice(end)).toContain("part 2 of 2");
+    expect(first.slice(0, end)).not.toContain("/tmp/d1");
+    expect(first.slice(0, end)).not.toContain("This part holds exactly");
+  });
+
+  test("the PR-wide blocks come first, then the per-part blocks in their old relative order, the diff last", () => {
+    const text = withGraph(FULL, FILES, 1, "/tmp/d", true);
+    const at = (needle: string) => {
+      const i = text.indexOf(needle);
+      expect(i).toBeGreaterThanOrEqual(0);
+      return i;
+    };
+    const order = [
+      at("You are reviewing pull request #7"),
+      at("Every file the review covers"),
+      at("Every finding has a severity"),
+      at(CONTEXT_GRAPH_PARAGRAPH),
+      at("<context-graph "),
+      at("The pull request's title, body and author"),
+      at("This part holds exactly these files"),
+      at("The engine searched the repository head"),
+      at("/tmp/d/threads.json lists"),
+      at("</context-graph>"),
+    ];
+    // The graph closes before the first per-part block.
+    expect(order[9]).toBeLessThan(order[5]!);
+    expect(order.slice(0, 9)).toEqual([...order.slice(0, 9)].sort((a, b) => a - b));
+    expect(text.indexOf("<diff>")).toBeGreaterThan(text.indexOf("Review every file of this part"));
+    expect(text.trimEnd().endsWith("</diff>")).toBe(true);
+    expect(text.split("<diff>").length).toBe(2);
+  });
+
+  test("it carries the same text as the off prompt, only moved", () => {
+    const off = render(FULL, FILES, true);
+    const on = withGraph(FULL, FILES, 1, "/tmp/d", true);
+    const lines = (text: string) => text.split("\n").filter((line) => line !== "");
+    const onLines = new Set(lines(on));
+    for (const line of lines(off)) expect(onLines.has(line)).toBe(true);
   });
 });
