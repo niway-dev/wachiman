@@ -1,0 +1,222 @@
+/**
+ * `wachiman memory seed [--at <commit>] [--limit-prs <n>] [--force] [--format terminal|json] [--output <file>]`
+ * (spec docs/specs/2026-12-05-memory-seed-design.md, "The seed (layer 2)", ADR 0075): the async half of the
+ * command. It resolves the base commit, runs the gate, then reads the commit and GitHub, makes one model call
+ * and stores the valid drafts. `--accept` stays in `seed.ts`: it is synchronous and calls no model.
+ */
+import { writeFileSync } from "node:fs";
+import { wachimanHome } from "../accounts/config";
+import { spawnGit, type GitRunner } from "../evidence";
+import { UsageError, type EngineConfig } from "../config";
+import { defaultGh, type GhFn } from "../engine";
+import { repositoryKey } from "../history/store";
+import { openLocalSession, type LocalDeps } from "../local";
+import type { ProviderAdapter } from "../providers/types";
+import { renderEntry, type Candidate } from "./candidates";
+import { draftSeed } from "./seed-draft";
+import { collectSeed, DEFAULT_LIMIT_PRS, resolveSeedCommit, type SeedCollected } from "./seed-collect";
+import { loadMemorySettings } from "./settings";
+import { runSeedDrafting, SEED_FORMAT, MAX_SEED_DRAFTS, type SeedRun } from "./seed";
+
+export interface SeedArgs {
+  at?: string;
+  limitPrs: number;
+  force: boolean;
+  format: "terminal" | "json";
+  output?: string;
+  profile?: string;
+}
+
+export function parseSeedArgs(argv: string[]): SeedArgs {
+  const args: SeedArgs = { limitPrs: DEFAULT_LIMIT_PRS, force: false, format: "terminal" };
+  for (let i = 0; i < argv.length; i++) {
+    const flag = argv[i];
+    const value = () => {
+      const v = argv[++i];
+      if (v === undefined || v === "" || v.startsWith("--")) throw new UsageError(`${flag} needs a value.`);
+      return v;
+    };
+    if (flag === "--force") args.force = true;
+    else if (flag === "--at") args.at = value();
+    else if (flag === "--output") args.output = value();
+    else if (flag === "--profile") args.profile = value();
+    else if (flag === "--limit-prs") {
+      const n = Number(value());
+      if (!Number.isInteger(n) || n < 1 || n > 1000) throw new UsageError("--limit-prs must be a whole number from 1 to 1000.");
+      args.limitPrs = n;
+    } else if (flag === "--format") {
+      const f = value();
+      if (f !== "terminal" && f !== "json") throw new UsageError(`--format must be terminal or json, got "${f}".`);
+      args.format = f;
+    } else if (flag.startsWith("--")) throw new UsageError(`Unknown option "${flag}" for wachiman memory seed.`);
+    else throw new UsageError(`wachiman memory seed takes no argument without --accept, got "${flag}".`);
+  }
+  return args;
+}
+
+/** Everything outside the repository that the command touches, swapped in tests. */
+export interface SeedCommandDeps {
+  git?: GitRunner;
+  gh?: GhFn;
+  /** The login `gh` is signed in as; undefined when it cannot be read. */
+  operator?: () => string | undefined;
+  /** The provider and settings, as `wachiman local` opens them. */
+  session?: () => { provider: ProviderAdapter; config: EngineConfig };
+  local?: LocalDeps;
+  now?: () => Date;
+}
+
+interface Io {
+  stdout: (text: string) => void;
+  stderr: (line: string) => void;
+}
+
+/** `owner/name` of a github.com origin, or a usage error: the seed reads pull requests from GitHub. */
+function githubSlug(repoDir: string): string {
+  const remote = repositoryKey(repoDir).remote;
+  const m = remote ? /^[a-z+]+:\/\/github\.com\/([^/]+)\/([^/]+)$/.exec(remote) : null;
+  if (!m) throw new UsageError("memory seed reads merged pull requests from GitHub, and this repository has no github.com origin remote.");
+  return `${m[1]}/${m[2]}`;
+}
+
+function defaultOperator(gh: GhFn, warn: (line: string) => void): () => string | undefined {
+  return () => {
+    try {
+      return gh(["api", "user", "--jq", ".login"]).trim() || undefined;
+    } catch (error) {
+      warn(
+        `memory seed: the signed-in gh login could not be read (${error instanceof Error ? error.message : String(error)}); no comment counts as the operator's.`,
+      );
+      return undefined;
+    }
+  };
+}
+
+interface Report {
+  run: SeedRun;
+  base: { sha: string; date: string };
+  collected?: SeedCollected;
+}
+
+function terminalText(r: Report): string {
+  const { run } = r;
+  if (run.gated) return `${run.message}\n`;
+  const out: string[] = [];
+  const c = r.collected;
+  if (c)
+    out.push(
+      `memory seed: read ${c.files.length} file${c.files.length === 1 ? "" : "s"} at ${r.base.sha.slice(0, 7)} and the review threads of ${c.windowPulls.size} merged pull request${c.windowPulls.size === 1 ? "" : "s"} before ${r.base.date}; ${run.loaded} entr${run.loaded === 1 ? "y" : "ies"} already loaded.`,
+      ...c.notes,
+    );
+  if (run.malformed) return `${out.join("\n")}\nThe model's output was not a list of drafts, so nothing was stored.\n`;
+  out.push(
+    run.drafts.length === 0
+      ? "No valid draft."
+      : `${run.drafts.length} draft${run.drafts.length === 1 ? "" : "s"}, each shown in full. Nothing is in your memory yet.\n`,
+  );
+  for (const d of run.drafts) out.push(`draft ${d.id}:\n${renderEntry(d)}`);
+  if (run.overCap > 0)
+    out.push(`${run.overCap} more valid draft${run.overCap === 1 ? " was" : "s were"} not stored: the limit is ${MAX_SEED_DRAFTS}.`);
+  if (run.rejected.length > 0) {
+    out.push(`${run.rejected.length} rejected:`);
+    for (const x of run.rejected) out.push(`- ${x.title}\n${x.reasons.map((reason) => `    ${reason}`).join("\n")}`);
+  }
+  if (run.drafts.length > 0)
+    out.push(`Next: wachiman memory seed --accept <id>... writes the drafts you name into your personal memory (there is no accept-all).`);
+  return `${out.join("\n")}\n`;
+}
+
+function jsonObject(r: Report) {
+  const { run } = r;
+  if (run.gated) return { format: SEED_FORMAT, gated: { message: run.message, loaded: run.loaded }, drafts: [], rejected: [] };
+  return {
+    format: SEED_FORMAT,
+    base: r.base,
+    loaded: run.loaded,
+    drafts: run.drafts as Candidate[],
+    rejected: run.rejected,
+    overCap: run.overCap,
+    malformed: run.malformed,
+    notes: r.collected?.notes ?? [],
+  };
+}
+
+export async function runSeedCommand(
+  argv: string[],
+  repoDir: string,
+  env: Record<string, string | undefined>,
+  io: Io,
+  deps: SeedCommandDeps = {},
+): Promise<number> {
+  const args = parseSeedArgs(argv);
+  const git = deps.git ?? spawnGit;
+  const gh = deps.gh ?? defaultGh;
+  const home = wachimanHome(env);
+  const key = repositoryKey(repoDir).key;
+  const base = resolveSeedCommit(repoDir, args.at, git);
+  const settings = loadMemorySettings(repoDir, (n) => io.stderr(`note: ${n}`));
+  const date = (deps.now?.() ?? new Date()).toISOString().slice(0, 10);
+  let collected: SeedCollected | undefined;
+  let operator: string | undefined;
+  let session: ReturnType<NonNullable<SeedCommandDeps["session"]>> | undefined;
+  let repository = "";
+
+  let run: SeedRun;
+  try {
+    run = await runSeedDrafting(
+      { repoDir, home, key, sha: base.sha, minEvidence: settings.minEvidence, date, force: args.force, warn: io.stderr },
+      {
+        // Both seams run only after the gate: no account is opened and no `gh` read happens before it.
+        collect: async () => {
+          // The account and the provider are checked before anything is read from GitHub.
+          session =
+            deps.session?.() ??
+            openLocalSession({
+              profile: args.profile,
+              verify: false,
+              repoDir,
+              env,
+              stderr: io.stderr,
+              deps: deps.local ?? {},
+              scope: { inputBase: base.sha },
+            });
+          repository = githubSlug(repoDir);
+          operator = (deps.operator ?? defaultOperator(gh, io.stderr))();
+          collected = collectSeed(
+            { repoDir, sha: base.sha, commitDate: base.date, repo: repository, limitPrs: args.limitPrs },
+            { git, gh, operator: () => operator },
+          );
+          return collected;
+        },
+        draft: (inputs, loaded) =>
+          draftSeed(
+            {
+              provider: session!.provider,
+              config: session!.config,
+              repoDir,
+              sha: base.sha,
+              repository,
+              operator,
+              log: io.stderr,
+              warn: io.stderr,
+              git,
+            },
+            inputs as SeedCollected,
+            loaded,
+          ),
+      },
+    );
+  } catch (error) {
+    if (error instanceof UsageError) throw error;
+    io.stderr(`memory seed: could not draft (${error instanceof Error ? error.message : String(error)}); nothing was stored.`);
+    return 1;
+  }
+
+  const report: Report = { run, base, collected };
+  const text = args.format === "json" ? `${JSON.stringify(jsonObject(report), null, 2)}\n` : terminalText(report);
+  if (args.output !== undefined) {
+    writeFileSync(args.output, text);
+    io.stdout(`memory seed: wrote ${args.output}\n`);
+  } else io.stdout(text);
+  return !run.gated && run.malformed ? 1 : 0;
+}

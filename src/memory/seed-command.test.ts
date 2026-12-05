@@ -1,0 +1,267 @@
+/**
+ * `wachiman memory seed`, end to end with fakes (spec AC6, AC9): a temporary repository, a fake `gh`
+ * and a fake provider. No network, no model.
+ */
+import { afterAll, describe, expect, test } from "bun:test";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { loadConfig } from "../config";
+import type { GhFn } from "../engine";
+import { spawnGit } from "../evidence";
+import { repositoryKey } from "../history/store";
+import type { ProviderAdapter, ProviderRequest, ProviderResult } from "../providers/types";
+import { commit, emptyRepo, git, removeTempRepos } from "../../test/support/temp-repo";
+import { newCandidate, renderEntry } from "./candidates";
+import { runMemory } from "./command";
+import { parseSeedArgs, runSeedCommand, type SeedCommandDeps } from "./seed-command";
+import { readSeedDrafts } from "./seed";
+import { UsageError } from "../config";
+
+const temps: string[] = [];
+afterAll(() => {
+  removeTempRepos();
+  for (const d of temps) rmSync(d, { recursive: true, force: true });
+});
+
+const ADR = "docs/adr/0001-named-exports.md";
+const WORDS = ["alpha", "bravo", "charlie", "delta", "echo", "foxtrot", "golf", "hotel", "india", "juliet", "kilo", "lima"];
+const draftOf = (i: number, evidence: unknown[] = [{ kind: "file", path: ADR }]) => ({
+  kind: "convention",
+  scope: i === 0 ? "src/**" : `src/${WORDS[i]}/**`,
+  rule: `Route ${WORDS[i]}Client calls through ${WORDS[i]}Gate so ${WORDS[i]}Store sees one writer per ${WORDS[i]}Queue.`,
+  why: `The ${WORDS[i]} layer ships alone.`,
+  evidence,
+});
+
+class Fake implements ProviderAdapter {
+  readonly name = "fake";
+  requests: ProviderRequest[] = [];
+  material: Record<string, string>[] = [];
+  constructor(private reply: () => Partial<ProviderResult>) {}
+  preflight() {}
+  modelLabel() {
+    return "Fake";
+  }
+  leaksSecret() {
+    return false;
+  }
+  async run(request: ProviderRequest): Promise<ProviderResult> {
+    this.requests.push(request);
+    const m: Record<string, string> = {};
+    for (const n of ["seed-files.md", "seed-threads.md"]) m[n] = readFileSync(join(request.addDirs[0], n), "utf8");
+    this.material.push(m);
+    return { costUsd: 0, turns: 1, durationMs: 1, terminalReason: "success", isError: false, raw: {}, ...this.reply() };
+  }
+}
+
+const threadsReply = (nodes: unknown[]) =>
+  JSON.stringify({
+    data: { repository: { pullRequest: { reviewThreads: { pageInfo: { hasNextPage: false, endCursor: null }, nodes } } } },
+  });
+const human = (login: string, body = "We keep this out of the handler.") => ({
+  databaseId: 1,
+  author: { login, __typename: "User" },
+  authorAssociation: "MEMBER",
+  body,
+});
+
+function setup(reply: () => Partial<ProviderResult>, files: Record<string, string> = {}, operator = "ana") {
+  const dir = emptyRepo();
+  const sha = commit(dir, { "src/a.ts": "export const a = 1;\n", [ADR]: "# Use named exports\n", ...files }, "seed");
+  git(dir, "remote", "add", "origin", "https://github.com/acme/widgets.git");
+  const home = mkdtempSync(join(tmpdir(), "wachiman-seed-cmd-"));
+  temps.push(home);
+  const provider = new Fake(reply);
+  const ghCalls: string[][] = [];
+  const prs = [
+    { number: 12, mergedAt: "2020-01-01T00:00:00Z" },
+    { number: 99, mergedAt: "2999-01-01T00:00:00Z" },
+  ];
+  const gh: GhFn = (args) => {
+    ghCalls.push(args);
+    if (args[0] === "pr") return JSON.stringify(prs);
+    return threadsReply([{ isResolved: false, isOutdated: true, path: "src/a.ts", line: 1, comments: { nodes: [human("ana")] } }]);
+  };
+  const deps: SeedCommandDeps = {
+    git: spawnGit,
+    gh,
+    operator: () => operator,
+    session: () => ({ provider, config: loadConfig({}, () => {}) }),
+    now: () => new Date("2026-12-05T10:00:00Z"),
+  };
+  const run = async (...argv: string[]) => {
+    let stdout = "";
+    let stderr = "";
+    let code: number;
+    try {
+      code = await runSeedCommand(
+        argv,
+        dir,
+        { WACHIMAN_HOME: home },
+        { stdout: (t) => (stdout += t), stderr: (l) => (stderr += `${l}\n`) },
+        deps,
+      );
+    } catch (error) {
+      code = error instanceof UsageError ? 2 : 1;
+      stderr += (error as Error).message;
+    }
+    return { code, stdout, stderr };
+  };
+  const personal = join(home, "memory", "github.com", "acme", "widgets");
+  return { dir, sha, home, run, provider, ghCalls, personal, key: repositoryKey(dir).key };
+}
+
+describe("argument parsing", () => {
+  test("reads the flags and refuses the rest", () => {
+    expect(parseSeedArgs([])).toMatchObject({ limitPrs: 100, force: false, format: "terminal" });
+    expect(parseSeedArgs(["--at", "abc", "--limit-prs", "7", "--force", "--format", "json", "--output", "o.json"])).toMatchObject({
+      at: "abc",
+      limitPrs: 7,
+      force: true,
+      format: "json",
+      output: "o.json",
+    });
+    for (const bad of [["--limit-prs", "0"], ["--limit-prs", "x"], ["--format", "xml"], ["--at"], ["--nope"], ["word"]])
+      expect(() => parseSeedArgs(bad)).toThrow(UsageError);
+  });
+});
+
+describe("memory seed with no memory (AC6)", () => {
+  test("stores at most 10 drafts, each with evidence in the commit or the window, shows them in full, and leaves personal memory alone", async () => {
+    const s = setup(() => ({
+      structuredOutput: {
+        drafts: [
+          ...Array.from({ length: 12 }, (_, i) =>
+            draftOf(i, i % 2 === 0 ? [{ kind: "file", path: ADR }] : [{ kind: "operator-instruction", pr: 12 }]),
+          ),
+        ],
+      },
+    }));
+    const r = await s.run();
+    expect(r.stderr).not.toContain("failed");
+    expect(r.code).toBe(0);
+    const drafts = readSeedDrafts(s.home, s.key);
+    expect(drafts).toHaveLength(10);
+    for (const d of drafts) {
+      expect(r.stdout).toContain(d.id);
+      expect(r.stdout).toContain(d.rule);
+      for (const e of d.evidence) {
+        if (e.seed === "file") expect(e.file).toBe(ADR);
+        else expect(e.pr).toBe(12);
+      }
+    }
+    expect(r.stdout).toContain("wachiman memory seed --accept <id>");
+    expect(r.stdout).toMatch(/2 .*(not stored|over the limit|left out)/i);
+    expect(existsSync(s.personal)).toBe(false);
+    // Naming an id is what writes it.
+    let errs = "";
+    const accepted = runMemory(
+      ["seed", "--accept", drafts[0].id],
+      s.dir,
+      { stdout: () => {}, stderr: (l) => (errs += l) },
+      { env: { WACHIMAN_HOME: s.home } },
+    );
+    expect(errs).toBe("");
+    expect(accepted).toBe(0);
+    expect(readFileSync(join(s.personal, "index.md"), "utf8")).toContain(drafts[0].id);
+  });
+
+  test("a rejected draft is shown with its reasons next to the valid ones", async () => {
+    const s = setup(() => ({
+      structuredOutput: {
+        drafts: [draftOf(0), { ...draftOf(1), rule: "See #123 for the reason.", evidence: [{ kind: "file", path: "missing.md" }] }],
+      },
+    }));
+    const r = await s.run();
+    expect(r.code).toBe(0);
+    expect(r.stdout).toContain("1 rejected");
+    expect(r.stdout).toContain("missing.md does not exist at the base commit");
+    expect(r.stdout).toContain("pull request reference");
+  });
+
+  test("an operator-instruction stands when the operator commented, and is downgraded to an instruction (then needs two pull requests) when someone else did", async () => {
+    const reply = () => ({ structuredOutput: { drafts: [draftOf(0, [{ kind: "operator-instruction", pr: 12 }])] } });
+    const mine = setup(reply, {}, "ana");
+    expect((await mine.run()).code).toBe(0);
+    expect(readSeedDrafts(mine.home, mine.key)[0].evidence[0].seed).toBe("operator-instruction");
+    const other = setup(reply, {}, "someone-else");
+    const r = await other.run();
+    expect(r.stdout).toContain("1 rejected");
+    expect(r.stdout).toContain("needs evidence from 2 different pull requests");
+    expect(readSeedDrafts(other.home, other.key)).toEqual([]);
+  });
+
+  test("--format json emits the stable object and --output writes it to a file", async () => {
+    const s = setup(() => ({ structuredOutput: { drafts: [draftOf(0), { ...draftOf(1), rule: "x".repeat(300) }] } }));
+    const out = join(s.home, "drafts.json");
+    const r = await s.run("--format", "json", "--output", out);
+    expect(r.code).toBe(0);
+    expect(r.stdout).not.toContain("alpha");
+    const body = JSON.parse(readFileSync(out, "utf8"));
+    expect(body.format).toBe("wachiman.memory-seed/1");
+    expect(body.drafts).toHaveLength(1);
+    expect(body.drafts[0].id).toBe(readSeedDrafts(s.home, s.key)[0].id);
+    expect(body.rejected).toHaveLength(1);
+    expect(body.rejected[0].reasons.join(" ")).toContain("240");
+    expect(body.gated).toBeUndefined();
+    const direct = await s.run("--format", "json");
+    expect(JSON.parse(direct.stdout).drafts).toHaveLength(1);
+  });
+
+  test("with 5 or more entries loaded it calls neither gh nor the model, in json too; --force drafts anyway", async () => {
+    const entry = (n: string) =>
+      renderEntry(
+        newCandidate(
+          { kind: "convention", scope: "src/**", rule: `Rule ${n} about something distinct ${n}${n}.`, why: "Because." },
+          { date: "2026-11-18", source: "instruction", agent: false, pr: 1 },
+          "2026-11-18",
+        ),
+      );
+    const s = setup(() => ({ structuredOutput: { drafts: [draftOf(0)] } }), {
+      ".wachiman/memory/index.md": `# Memory\n\n${["one", "two", "three", "four", "five"].map(entry).join("\n")}`,
+    });
+    const r = await s.run("--format", "json");
+    expect(r.code).toBe(0);
+    expect(JSON.parse(r.stdout).gated.message).toContain("5 entries");
+    expect(s.ghCalls).toEqual([]);
+    expect(s.provider.requests).toEqual([]);
+    expect((await s.run("--force")).code).toBe(0);
+    expect(s.provider.requests).toHaveLength(1);
+  });
+
+  test("a failed model call exits 1, says why and stores nothing", async () => {
+    const s = setup(() => ({ isError: true, terminalReason: "budget" }));
+    const r = await s.run();
+    expect(r.code).toBe(1);
+    expect(r.stderr).toContain("budget");
+    expect(readSeedDrafts(s.home, s.key)).toEqual([]);
+    expect(existsSync(s.personal)).toBe(false);
+  });
+});
+
+describe("memory seed --at (AC9)", () => {
+  test("reads the files of that commit and only pull requests merged before its date", async () => {
+    const s = setup(() => ({ structuredOutput: { drafts: [] } }));
+    process.env.GIT_COMMITTER_DATE = "2026-12-05T11:00:00Z";
+    let later: string;
+    try {
+      later = commit(s.dir, { "docs/adr/0002-later.md": "# Added after the base commit\n" }, "later");
+    } finally {
+      delete process.env.GIT_COMMITTER_DATE;
+    }
+    const at = await s.run("--at", s.sha, "--limit-prs", "30");
+    expect(at.code).toBe(0);
+    const list = s.ghCalls.find((c) => c[0] === "pr")!;
+    const date = spawnGit(["show", "-s", "--format=%cI", s.sha], { cwd: s.dir, timeoutMs: 10000 }).stdout.trim();
+    expect(list[list.indexOf("--search") + 1]).toBe(`merged:<${new Date(date).toISOString().replace(/\.\d{3}Z$/, "Z")}`);
+    expect(list[list.indexOf("--limit") + 1]).toBe("30");
+    expect(s.ghCalls.some((c) => c.includes("pr=99"))).toBe(false);
+    expect(s.provider.material[0]["seed-files.md"]).toContain(ADR);
+    expect(s.provider.material[0]["seed-files.md"]).not.toContain("0002-later");
+    // Without --at the default branch head, which has the later file.
+    await s.run();
+    expect(s.provider.material[1]["seed-files.md"]).toContain("0002-later");
+    expect(later).not.toBe(s.sha);
+  });
+});

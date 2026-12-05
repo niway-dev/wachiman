@@ -245,7 +245,7 @@ export function seedGate(entries: readonly MemoryEntry[], force: boolean): SeedG
   };
 }
 
-const FORMAT = "wachiman.memory-seed/1";
+export const SEED_FORMAT = "wachiman.memory-seed/1";
 /** `<home>/memory-seed/<repository key>.json`: the drafts waiting for `--accept`. A sibling of the candidate store, which `memory candidates` lists and the loop suggests from. */
 export const seedStorePath = (home: string, key: string) => join(home, "memory-seed", `${key}.json`);
 
@@ -253,7 +253,7 @@ export function writeSeedDrafts(home: string, key: string, drafts: Candidate[], 
   const path = seedStorePath(home, key);
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
   chmodSync(dirname(path), 0o700);
-  writeFileAtomically(path, `${JSON.stringify({ format: FORMAT, at, drafts }, null, 2)}\n`, 0o600);
+  writeFileAtomically(path, `${JSON.stringify({ format: SEED_FORMAT, at, drafts }, null, 2)}\n`, 0o600);
 }
 
 /** The stored drafts; none when nothing was stored. A file that is not a drafts file is a usage error: it never passes as one. */
@@ -267,7 +267,7 @@ export function readSeedDrafts(home: string, key: string): Candidate[] {
   } catch {
     throw refuse();
   }
-  if (!isRecord(parsed) || parsed.format !== FORMAT || !Array.isArray(parsed.drafts)) throw refuse();
+  if (!isRecord(parsed) || parsed.format !== SEED_FORMAT || !Array.isArray(parsed.drafts)) throw refuse();
   if (!parsed.drafts.every((d) => isCandidate(d) && candidateProblem(d) === undefined)) throw refuse();
   return parsed.drafts as Candidate[];
 }
@@ -360,8 +360,7 @@ function accept(
 }
 
 /**
- * `wachiman memory seed [--force]` and `wachiman memory seed --accept <id>...`. Drafting is unit 2b's
- * (`runSeedDrafting` with its seams); until then, past the gate, this says so.
+ * `wachiman memory seed --accept <id>...`, and the gate of `memory seed`. Drafting is async: `seed-command.ts`.
  */
 export function runSeed(
   argv: string[],
@@ -390,6 +389,8 @@ export function runSeed(
     io.stdout(`${gate.message}\n`);
     return 0;
   }
-  io.stderr("memory seed: drafting is not built yet; nothing was drafted.");
+  io.stderr(
+    "memory seed: drafting is async and runs from the command line (src/cli.ts routes `memory seed` to `runSeedCommand`); nothing was drafted.",
+  );
   return 1;
 }
