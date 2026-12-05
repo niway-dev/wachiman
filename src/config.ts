@@ -320,7 +320,7 @@ export function loadConfig(env: Env, warn: (line: string) => void = console.erro
     throw new UsageError(`WACHIMAN_MEMORY_PROPOSALS must be 1, true, 0 or false (unset means off), got "${memoryProposalsRaw}".`);
   }
   const contextLspRaw = get("CONTEXT_LSP") ?? "auto";
-  if (!(CONTEXT_LSP_SETTINGS as readonly string[]).includes(contextLspRaw)) {
+  if (contextLspRaw !== "auto" && contextLspRaw !== "on" && contextLspRaw !== "off") {
     throw new UsageError(`WACHIMAN_CONTEXT_LSP must be auto, on or off, got "${contextLspRaw}".`);
   }
   const contextGraphRaw = get("CONTEXT_GRAPH");
