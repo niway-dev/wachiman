@@ -2,7 +2,8 @@
  * Memory in the review (ADR 0057): what a loaded memory does to a review's prompt and findings.
  *
  * Conventions say how code is written here. They go into the discovery prompt, after the
- * hand-written instruction files, which win when they disagree (`renderConventions`).
+ * hand-written instruction files, which win when they disagree (`renderConventions`). Which of them
+ * go in: docs/adr/0075-memory-seed-is-a-memory-source-and-conventions-reach-the-prompt-only-in-scope.md.
  *
  * Exceptions say a finding is not wanted. They never reach a discovery prompt: the whole diff is
  * reviewed without them, and only then is each exception matched against the candidate findings
@@ -17,7 +18,7 @@
 import type { Finding } from "../engine";
 import { validate } from "../json-schema";
 import type { MemoryEntry } from "./entries";
-import { globsOf, matchesGlob, type MemoryLoad } from "./load";
+import { globsOf, matchesGlob, type ConventionCounts, type MemoryLoad } from "./load";
 
 /** A finding the memory muted: it was not posted as a comment. The `muted` field of the review result. */
 export interface MutedFinding {
@@ -39,12 +40,26 @@ const oneLine = (t: string, max = 200) => {
   return s.length > max ? `${s.slice(0, max - 1)}…` : s;
 };
 
-/**
- * The prompt section of the loaded conventions, to follow the hand-written instructions; empty when
- * there is no convention, so a repository without memory (or with only exceptions) keeps today's prompt byte for byte.
- */
-export function renderConventions(memory: MemoryLoad | undefined): string {
-  const conventions = (memory?.entries ?? []).filter((e) => e.kind === "convention");
+const conventionsOf = (memory: MemoryLoad | undefined) => (memory?.entries ?? []).filter((e) => e.kind === "convention");
+
+const inScope = (conventions: MemoryEntry[], reviewedPaths: string[]) =>
+  conventions.filter((e) => reviewedPaths.some((p) => matchesGlob(e.scope, p)));
+
+export function conventionCounts(memory: MemoryLoad | undefined, reviewedPaths: string[]): ConventionCounts {
+  const conventions = conventionsOf(memory);
+  return { loaded: conventions.length, inScope: inScope(conventions, reviewedPaths).length };
+}
+
+export const MEMORY_CONVENTIONS_NOTICE = "ℹ️ **Memory**: ";
+
+export const conventionsNotice = (counts: ConventionCounts | undefined): string | undefined =>
+  counts && counts.inScope < counts.loaded
+    ? `${MEMORY_CONVENTIONS_NOTICE}${counts.inScope} of ${counts.loaded} conventions in scope for the reviewed files.`
+    : undefined;
+
+/** See docs/adr/0075-memory-seed-is-a-memory-source-and-conventions-reach-the-prompt-only-in-scope.md */
+export function renderConventions(memory: MemoryLoad | undefined, reviewedPaths: string[]): string {
+  const conventions = inScope(conventionsOf(memory), reviewedPaths);
   if (!memory || conventions.length === 0) return "";
   const sha = memory.revision.slice(0, 7);
   const body = conventions

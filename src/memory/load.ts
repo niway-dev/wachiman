@@ -15,7 +15,7 @@
  */
 import { UsageError } from "../config";
 import { ignoredSettingsNote, resolveMemorySettings, type MemorySettings, type RepoSettings } from "../repo-settings";
-import { parseIndexMap, parseMemoryFile, type MemoryEntry } from "./entries";
+import { parseIndexMap, parseMemoryFile, type IndexRow, type MemoryEntry } from "./entries";
 
 /** Where memory lives, from the repository root. Fixed: a pull request cannot repoint it. */
 export const MEMORY_DIR = ".wachiman/memory";
@@ -58,6 +58,12 @@ export interface MemoryRecord {
   budget: { maxIndexLines: number; maxLoadedLines: number; loadedLines: number };
   /** The ids of the loaded entries that came from the developer's personal memory (laptop reviews only). Absent when none did. */
   personalEntries?: string[];
+  conventions?: ConventionCounts;
+}
+
+export interface ConventionCounts {
+  loaded: number;
+  inScope: number;
 }
 
 export interface MemoryLoad extends MemoryRecord {
@@ -130,6 +136,12 @@ const firstLines = (text: string, n: number) => text.split("\n").slice(0, n).joi
 /** A plain file name inside the folder: no directory part, so an index row cannot reach outside it. */
 const isPlainName = (name: string) => /^[^/\\]+\.md$/.test(name) && !name.startsWith(".");
 
+export function loadableRows(indexText: string, names: string[]): IndexRow[] {
+  return parseIndexMap(indexText).filter(
+    (row) => isPlainName(row.file) && row.file !== INDEX_FILE && row.file !== ARCHIVE_FILE && names.includes(row.file),
+  );
+}
+
 interface Side {
   files: LoadedMemoryFile[];
   texts: { name: string; text: string }[];
@@ -175,8 +187,7 @@ function loadSide(
 
   // The files the changed paths select, each with the sharpest glob that selected it.
   const selected = new Map<string, number>();
-  for (const row of parseIndexMap(indexText)) {
-    if (!isPlainName(row.file) || row.file === INDEX_FILE || row.file === ARCHIVE_FILE || !names.includes(row.file)) continue;
+  for (const row of loadableRows(indexText, names)) {
     if (!changedPaths.some((p) => matchesGlob(row.glob, p))) continue;
     selected.set(row.file, Math.max(selected.get(row.file) ?? 0, globSpecificity(row.glob)));
   }

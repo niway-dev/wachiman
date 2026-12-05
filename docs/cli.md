@@ -848,8 +848,12 @@ merge-base for `local`, the pull request's base commit in Actions, so an entry a
 change under review has no effect on it. The review loads `index.md` and the area files its changed
 files select, within `memory.max_loaded_lines` (most specific glob first; files that do not fit are
 left out), and records it: the JSON result (format /2; the /1 result has no such field) carries a `memory` object with the revision (the base commit),
-the files loaded, the files left out and whether the memory was over budget. When it was, the summary
-says so and names what was left out. A review in GitHub Actions of a repository without `.wachiman/memory/` is reviewed exactly as
+the files loaded, the files left out, whether the memory was over budget and `conventions` (how many
+conventions were loaded and how many were in scope). When it was over budget, the summary says so and
+names what was left out. A convention reaches the prompt only when one of its scope globs matches a file
+the run reviews, whether it came from `index.md`, an area file or personal memory; loaded conventions
+that no reviewed file reaches are not shown to the model, and the summary says "n of m conventions in
+scope" when n is less than m. A loaded convention still counts toward `memory.max_loaded_lines`. A review in GitHub Actions of a repository without `.wachiman/memory/` is reviewed exactly as
 before, with no extra field, no extra text and no extra call. A laptop review of such a repository is
 the same unless you have [personal memory](#memory) for it, which that review then loads. The settings are in
 [configuration.md](configuration.md#the-settings-file-wachimanyml).
@@ -962,7 +966,10 @@ only after the owner approves it.
   from what is committed. A value that starts with `--` is written `--rule=--strict`.
 - `memory propose <id>` (with `--team`, or when the team already has `.wachiman/memory/`, and see "Personal memory" below for `--personal`) fetches `origin`, builds one commit in a temporary worktree on the head of
   `origin/wachiman/memory` (the default branch when that branch does not exist or was already merged),
-  appends the shown text to `.wachiman/memory/index.md` (created when absent), pushes without force, and
+  appends the shown text to the area file that `index.md` maps the entry's whole scope to (the most
+  specific row, the first on a tie, among the rows a review would load; a row covers a scope glob when the
+  globs are equal or the row ends in `/**` and its folder starts the glob), or to `.wachiman/memory/index.md`
+  (created when absent) when no row does, pushes without force, and
   opens the draft pull request `chore(wachiman): memory` unless one is open. Your branch, index and
   uncommitted changes are not touched, and only files under `.wachiman/memory/` can be written. A
   colleague who pushed first is handled by fetching and applying the same entry on the new head (up to

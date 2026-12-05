@@ -203,7 +203,7 @@
       "description": "The repository's memory this review loaded (ADR 0056): the base commit it was read at, the files loaded in load order, the area files left out for lack of room and whether the memory was over budget. Absent when the repository has no .wachiman/memory/ folder, unless a laptop review loaded the developer's personal memory (then it describes only that). A review in GitHub Actions never has personal memory. Only version 2 has it.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["revision", "files", "leftOut", "overBudget", "indexOverBudget", "budget"],
+      "required": ["revision", "files", "leftOut", "overBudget", "indexOverBudget", "budget", "conventions"],
       "properties": {
         "revision": {
           "type": "string"
@@ -237,6 +237,22 @@
           "type": "array",
           "items": {
             "type": "string"
+          }
+        },
+        "conventions": {
+          "description": "How many conventions the memory loaded and how many of them reached the prompt: a convention is rendered only when one of its scope globs matches a file the run reviews. Exceptions are not counted.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["loaded", "inScope"],
+          "properties": {
+            "loaded": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "inScope": {
+              "type": "integer",
+              "minimum": 0
+            }
           }
         },
         "leftOut": {
