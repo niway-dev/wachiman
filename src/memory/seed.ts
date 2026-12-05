@@ -113,10 +113,12 @@ function evidenceOf(raw: unknown, ctx: SeedContext): { evidence: Evidence[]; pro
       const pr = item.pr;
       if (typeof pr !== "number" || !Number.isSafeInteger(pr) || !ctx.windowPulls.has(pr))
         problems.push(`the evidence pull request ${String(pr)} is not a merged pull request in the window`);
+      else if (ctx.pullFacts && !ctx.pullFacts.has(pr))
+        problems.push(`the evidence pull request ${pr} has no review thread left after the bot filter, so no thread supports it`);
       else if (kind === "fixed" && ctx.pullFacts && !ctx.pullFacts.get(pr)?.fixed)
         problems.push(`the evidence pull request ${pr} has no fixed review thread, so it cannot be cited as a fixed finding`);
       else {
-        // Not the operator's own comment: the item counts as any other instruction (it then needs `min_evidence` pull requests).
+        // ADR 0075 decision 4: not the operator's comment, so it counts as any other instruction.
         if (kind === "operator-instruction" && ctx.pullFacts && !ctx.pullFacts.get(pr)?.operator) kind = "instruction";
         evidence.push({ ...base, seed: kind, pr });
       }
@@ -144,8 +146,8 @@ function inspect(
   problems.push(...evidenceProblems);
   if (problems.length > 0) return { problems };
 
-  const fixOnly = evidence.every((e) => e.seed === "fixed");
-  if (draft.kind === "exception" && fixOnly) return { problems: ["a fix supports only a convention, never an exception"] };
+  if (draft.kind === "exception" && evidence.some((e) => e.seed === "fixed"))
+    return { problems: ["a fix supports only a convention, never an exception; drop the fixed item or make it a convention"] };
   let candidate: Candidate;
   try {
     candidate = newCandidate(

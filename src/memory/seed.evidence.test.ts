@@ -3,7 +3,7 @@
  * --source seed` and `propose --from-personal`. No model, no network.
  */
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { branchRepo, git, removeTempRepos } from "../../test/support/temp-repo";
@@ -177,7 +177,7 @@ describe("memory add --source seed (AC5)", () => {
   test("--file keeps meaning the entry-fields file, next to --seed-file", () => {
     const s = setup();
     const fields = join(temp("wachiman-seed-fields-"), "entry.json");
-    Bun.write(fields, JSON.stringify(FIELDS));
+    writeFileSync(fields, JSON.stringify(FIELDS));
     const r = s.run("add", "--file", fields, "--source", "seed", "--seed-file", "docs/adr/1.md");
     expect(r.code).toBe(0);
     expect(r.stdout).toContain("saved: Prefer named exports.");
@@ -242,7 +242,7 @@ describe("propose --from-personal with seed evidence (AC5)", () => {
       "  - 2026-11-18 seed from a rejected finding, pull request 1\n",
     );
     expect(swapped).not.toBe(text);
-    Bun.write(join(w.home, "memory", "github.com", "acme", "widgets", "index.md"), swapped);
+    writeFileSync(join(w.home, "memory", "github.com", "acme", "widgets", "index.md"), swapped);
     const refused = w.run("propose", "--from-personal");
     expect(refused.code).toBe(1);
     expect(refused.stderr).toContain(`${weakId}`);
@@ -250,7 +250,7 @@ describe("propose --from-personal with seed evidence (AC5)", () => {
     expect(git(w.bare, "branch", "--list", "wachiman/memory")).toBe("");
     // The same entry with a file at the base commit as its evidence is enough alone, so it is sent.
     const file = swapped.replace("seed from a rejected finding, pull request 1", "seed from a file, file docs/adr/0056-x.md");
-    Bun.write(join(w.home, "memory", "github.com", "acme", "widgets", "index.md"), file);
+    writeFileSync(join(w.home, "memory", "github.com", "acme", "widgets", "index.md"), file);
     const sent = w.run("propose", "--from-personal");
     expect(sent.stderr).toBe("");
     expect(sent.code).toBe(0);

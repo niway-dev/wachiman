@@ -381,7 +381,11 @@ export function isCandidate(v: any): v is Candidate {
         (e.source !== "seed" || SEED_KINDS.includes(e.seed)) &&
         (e.seed === undefined || e.source === "seed") &&
         (e.file === undefined || typeof e.file === "string") &&
-        (typeof e.pr === "number" || typeof e.branch === "string" || (e.seed === "file" && typeof e.file === "string")),
+        (e.source !== "seed"
+          ? typeof e.pr === "number" || typeof e.branch === "string"
+          : e.seed === "file"
+            ? typeof e.file === "string"
+            : typeof e.pr === "number"),
     )
   );
 }

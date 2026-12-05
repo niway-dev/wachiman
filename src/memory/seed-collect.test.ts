@@ -5,6 +5,7 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { UsageError } from "../config";
 import type { GhFn } from "../engine";
+import { spawnGit } from "../evidence";
 import { commit, emptyRepo, git, removeTempRepos, write } from "../../test/support/temp-repo";
 import {
   collectSeed,
@@ -87,10 +88,9 @@ describe("files at the commit (AC9)", () => {
     );
     commit(dir, { "docs/adr/0003-late.md": "# later\n", "biome.json": '{ "changed": true }\n' }, "second");
     write(dir, { "CONTRIBUTING.md": "edited in the working tree\n" });
-    const seen: string[] = [];
     const got = collectSeed(
       { repoDir: dir, sha, commitDate: "2999-01-01T00:00:00Z", repo: "o/r", limitPrs: 5 },
-      { git: (args, o) => (seen.push(args[0]), git2(args, o)), gh: () => "[]", operator: () => undefined },
+      { git: spawnGit, gh: () => "[]", operator: () => undefined },
     );
     expect(got.files.map((f) => f.path).sort()).toEqual([
       ".github/CODEOWNERS",
@@ -126,7 +126,7 @@ describe("files at the commit (AC9)", () => {
     const sha = commit(dir, files, "adrs");
     const got = collectSeed(
       { repoDir: dir, sha, commitDate: "2999-01-01T00:00:00Z", repo: "o/r", limitPrs: 5 },
-      { git: git2, gh: () => "[]", operator: () => undefined },
+      { git: spawnGit, gh: () => "[]", operator: () => undefined },
     );
     expect(got.files.find((f) => f.path === "CONTRIBUTING.md")?.truncated).toBe(false);
     const adr = got.files.find((f) => f.path.startsWith("docs/adr/"))!;
@@ -137,9 +137,6 @@ describe("files at the commit (AC9)", () => {
     expect(got.notes.join(" ")).toContain("cap");
   });
 });
-
-import { spawnGit } from "../evidence";
-const git2: Parameters<typeof collectSeed>[1]["git"] = (args, o) => spawnGit(args, o);
 
 describe("the window of merged pull requests (AC9)", () => {
   const THREADS = (nodes: unknown[]) =>
@@ -172,7 +169,7 @@ describe("the window of merged pull requests (AC9)", () => {
     return { gh, calls };
   }
 
-  test("lists only pull requests merged before the commit's date, newest first, up to the limit, and reads each one's threads", () => {
+  test("lists only pull requests merged before the commit's date, keeps the newest up to the limit, and reads their threads newest first", () => {
     const dir = emptyRepo();
     const sha = commit(dir, { "CONTRIBUTING.md": "x\n" }, "c");
     const { gh, calls } = fakeGh(
@@ -189,20 +186,20 @@ describe("the window of merged pull requests (AC9)", () => {
       },
     );
     const got = collectSeed(
-      { repoDir: dir, sha, commitDate: "2026-04-01T00:00:00Z", repo: "o/r", limitPrs: 3 },
-      { git: git2, gh, operator: () => "ana" },
+      { repoDir: dir, sha, commitDate: "2026-04-01T00:00:00Z", repo: "o/r", limitPrs: 2 },
+      { git: spawnGit, gh, operator: () => "ana" },
     );
     const list = calls.find((c) => c[0] === "pr")!;
     expect(list).toContain("--repo");
     expect(list[list.indexOf("--repo") + 1]).toBe("o/r");
     expect(list[list.indexOf("--search") + 1]).toBe("merged:<2026-04-01T00:00:00Z");
-    expect(list[list.indexOf("--limit") + 1]).toBe("3");
-    // 13 was merged at the commit's date, 14 after it: neither is in the window.
-    expect([...got.windowPulls].sort()).toEqual([10, 11, 12]);
+    expect(list[list.indexOf("--limit") + 1]).toBe("2");
+    expect([...got.windowPulls].sort()).toEqual([11, 12]);
+    const read = calls.filter((c) => c[0] === "api").map((c) => Number(c.find((a) => a.startsWith("pr="))?.slice(3)));
+    expect(read).toEqual([12, 11]);
     expect(got.threads.map((t) => t.pr)).toEqual([11]);
     expect(got.pullFacts.get(11)).toEqual({ fixed: true, operator: true });
     expect(got.pullFacts.get(12)).toBeUndefined();
-    expect(calls.filter((c) => c[0] === "api" && c.some((a) => a === "pr=14" || a === "pr=13"))).toEqual([]);
   });
 
   test("a pull request whose threads cannot be read stays in the window and is warned about", () => {
@@ -214,7 +211,7 @@ describe("the window of merged pull requests (AC9)", () => {
     };
     const got = collectSeed(
       { repoDir: dir, sha, commitDate: "2026-04-01T00:00:00Z", repo: "o/r", limitPrs: 3 },
-      { git: git2, gh, operator: () => undefined },
+      { git: spawnGit, gh, operator: () => undefined },
     );
     expect([...got.windowPulls]).toEqual([4]);
     expect(got.notes.join(" ")).toContain("#4");

@@ -96,6 +96,17 @@ describe("seed hygiene on model output (AC7)", () => {
       },
       "a fix supports only a convention",
     ],
+    [
+      "an exception with a fixed item next to a rejected one",
+      {
+        kind: "exception",
+        evidence: [
+          { kind: "fixed", pr: 12 },
+          { kind: "rejected", pr: 13 },
+        ],
+      },
+      "a fix supports only a convention",
+    ],
     ["evidence that does not meet the rule", { evidence: [{ kind: "rejected", pr: 12 }] }, "needs evidence from 2"],
     ["a missing rule", { rule: "  " }, "rule"],
     ["an unknown kind", { kind: "preference" }, "kind"],
@@ -366,15 +377,22 @@ describe("evidence kinds are checked against the pull request's threads (decisio
     const down = validateSeedDrafts([draft], withFacts({ 12: { fixed: false, operator: false } }));
     expect(down.drafts).toEqual([]);
     expect(down.rejected[0].reasons.join(" ")).toContain("needs evidence from 2 different pull requests");
-    // Two such instructions from two pull requests stand, as instructions.
     const two = validateSeedDrafts(
       [{ ...clean, evidence: [pr("operator-instruction", 12), pr("operator-instruction", 13)] }],
-      withFacts({}),
+      withFacts({ 12: { fixed: false, operator: false }, 13: { fixed: false, operator: false } }),
     );
     expect(two.drafts[0].evidence.map((e) => e.seed)).toEqual(["instruction", "instruction"]);
   });
 
   test("without facts the kinds are taken as given", () => {
     expect(seedDraftProblems({ ...clean, evidence: [pr("fixed", 12), pr("fixed", 13)] }, context())).toEqual([]);
+  });
+
+  test("instruction, rejected and operator-instruction items need a pull request with a kept thread", () => {
+    const only12 = withFacts({ 12: { fixed: false, operator: true } });
+    for (const kind of ["instruction", "rejected", "operator-instruction"]) {
+      const problems = seedDraftProblems({ ...clean, evidence: [pr(kind, 13), pr(kind, 12)] }, only12);
+      expect(problems.join(" ")).toContain("pull request 13 has no review thread left after the bot filter");
+    }
   });
 });
