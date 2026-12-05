@@ -118,7 +118,6 @@ export const batchFitsCap = (capUsd: number, inputTokens: number, batchSize: num
 const readerFor = (f: Exported) => (path: string) => (path === f.path && f.code !== null ? f.code : undefined);
 const stateOf = (f: Exported): string => {
   const state = buildState({ severity: f.severity, path: f.path, line: f.line, title: f.title, body: f.body }, readerFor(f));
-  // Only a git failure gives no state, and the export reader never runs git.
   if (state === undefined) throw new Error(`no state for ${f.path}`);
   return state;
 };
@@ -274,7 +273,8 @@ async function main(argv: string[]): Promise<number> {
       calls.map((c) => complete.map((i) => c[i]!)),
       threshold,
     );
-    const rho08 = pairs.length > 0 && rho.s !== undefined && rho.s >= 0.8;
+    const allScored = set.length > 0 && pairs.length === set.length;
+    const rho08 = allScored && rho.s !== undefined && rho.s >= 0.8;
     const enoughStates = variance.findings >= 50;
     const stable = enoughStates && variance.shareChanged <= 0.1;
     result = {
@@ -286,7 +286,7 @@ async function main(argv: string[]): Promise<number> {
       rho,
       rhoIdentical: { n: identical.length, s: rhoIdentical },
       variance: { ...variance, threshold, reps, sampled: vset.length },
-      gate: { rhoAtLeast08: rho08, atLeast50Variance: enoughStates, atMostOneInTenChange: stable, passed: rho08 && stable },
+      gate: { allScored, rhoAtLeast08: rho08, atLeast50Variance: enoughStates, atMostOneInTenChange: stable, passed: rho08 && stable },
     };
   } catch (e) {
     if (!(e instanceof StopRun)) throw e;

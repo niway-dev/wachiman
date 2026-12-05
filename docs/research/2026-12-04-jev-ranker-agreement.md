@@ -47,8 +47,9 @@ Jev is not deterministic: the same state returns scores that differ by a few hun
 
 ## Gate
 
-Pass. The gate needs Spearman on `s` of at least 0.8 (measured 0.994) and at most 1 finding in 10 changing section
-(measured 0 in 50).
+Pass. The gate needs every sampled finding scored (1,338 of 1,338), Spearman on `s` of at least 0.8 (measured 0.994)
+and at most 1 finding in 10 changing section (measured 0 in 50). The script requires the first condition since a later
+review; the published run met it, as its result shows 0 unscored.
 
 ## Threshold
 
