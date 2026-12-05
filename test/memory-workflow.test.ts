@@ -109,3 +109,58 @@ describe("wachiman-memory.yml", () => {
     expect(text).toContain("Allow GitHub Actions to create and approve pull requests");
   });
 });
+
+// AC11 (docs/specs/2026-12-05-memory-seed-design.md decision 10): the remote seed is manual, its drafting job
+// holds the model key and no write permission, and its writing job holds a write token and no model key.
+describe("wachiman-memory-seed.yml", () => {
+  const path = ".github/workflows/wachiman-memory-seed.yml";
+  const text = read(path);
+  const doc = Bun.YAML.parse(text) as {
+    on: Record<string, unknown>;
+    jobs: Record<string, Job & { needs?: string }>;
+  };
+  const writes = (perms: Record<string, string> | undefined) => Object.values(perms ?? {}).some((v) => v === "write");
+
+  test("its only trigger is workflow_call, and it takes the operator input", () => {
+    expect(Object.keys(doc.on)).toEqual(["workflow_call"]);
+    const call = doc.on.workflow_call as { inputs: Record<string, { required?: boolean }> };
+    expect(call.inputs.operator.required).toBe(true);
+  });
+
+  test("the draft job has read permissions only, and the write job needs it and writes contents and pull requests", () => {
+    expect(Object.keys(doc.jobs)).toEqual(["draft", "write"]);
+    expect(doc.jobs.draft.permissions).toEqual({ contents: "read", "pull-requests": "read" });
+    expect(writes(doc.jobs.draft.permissions)).toBe(false);
+    expect(doc.jobs.write.needs).toBe("draft");
+    expect(doc.jobs.write.permissions).toEqual({ contents: "write", "pull-requests": "write" });
+  });
+
+  test("the model key reaches the draft job's step and never the write job", () => {
+    const draftEnv = JSON.stringify(doc.jobs.draft.steps.map((s) => s.env ?? {}));
+    expect(draftEnv).toContain("secrets.ANTHROPIC_API_KEY");
+    const writeJob = JSON.stringify(doc.jobs.write);
+    expect(writeJob).not.toMatch(/ANTHROPIC|CLAUDE_CODE|secrets\./);
+  });
+
+  test("both jobs run only for the operator, compared without regard to case", () => {
+    for (const job of Object.values(doc.jobs)) expect(job.if).toContain("github.actor == inputs.operator");
+  });
+
+  test("the draft job hands drafts.json on as an artifact and the write job reads it with --write-remote", () => {
+    expect(doc.jobs.draft.steps.some((s) => s.uses?.startsWith("actions/upload-artifact"))).toBe(true);
+    expect(doc.jobs.draft.steps.some((s) => s.run?.includes("memory seed --force --format json --output"))).toBe(true);
+    expect(doc.jobs.write.steps.some((s) => s.uses?.startsWith("actions/download-artifact"))).toBe(true);
+    expect(doc.jobs.write.steps.some((s) => s.run?.includes("memory seed --write-remote"))).toBe(true);
+  });
+
+  test("the engine comes from the workflow's own version, run with --no-env-file, and the draft job keeps no git credential", () => {
+    for (const job of Object.values(doc.jobs)) {
+      const engine = job.steps.find((s) => s.uses?.startsWith("actions/checkout") && s.with?.path === "engine")!;
+      expect(engine.with?.ref).toBe("${{ job.workflow_sha }}");
+      expect(job.steps.some((s) => s.run?.includes("bun --no-env-file --config=bunfig.toml"))).toBe(true);
+    }
+    const repo = doc.jobs.draft.steps.find((s) => s.uses?.startsWith("actions/checkout") && s.with?.path === "repo")!;
+    expect(repo.with?.["persist-credentials"]).toBe(false);
+    expect(repo.with?.["fetch-depth"]).toBe(0);
+  });
+});
