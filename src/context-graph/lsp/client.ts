@@ -91,7 +91,6 @@ export const MAX_CONSECUTIVE_TIMEOUTS = 3;
 /** How long a server gets to answer `shutdown`, and then to exit after `exit`, before it is killed. */
 const SHUTDOWN_GRACE_MS = 1000;
 
-/** Where `go` keeps downloaded modules: `GOMODCACHE`, else `$GOPATH/pkg/mod`, else `~/go/pkg/mod`. Read-only here. */
 function existingModuleCache(parent: NodeJS.ProcessEnv): string {
   if (parent.GOMODCACHE) return parent.GOMODCACHE;
   const gopath = parent.GOPATH?.split(delimiter)[0] || join(parent.HOME ?? homedir(), "go");
