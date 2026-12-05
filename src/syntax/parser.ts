@@ -7,7 +7,7 @@
  * and a line in `parserFailures()` saying why.
  */
 import { join } from "node:path";
-import type { Language, Parser, Tree } from "web-tree-sitter";
+import type { Language, Parser, Query, Tree } from "web-tree-sitter";
 
 export type LanguageName = "typescript" | "tsx" | "go";
 
@@ -65,6 +65,7 @@ export const parserFailures = (): readonly string[] => failures;
 export function resetParserForTests(opts: { vendorDir?: string } = {}): void {
   for (const entry of grammars.values()) void entry.then((g) => g?.parser.delete()).catch(() => {});
   grammars.clear();
+  queries.clear();
   runtime = null;
   failures = [];
   vendorDir = opts.vendorDir ?? DEFAULT_VENDOR_DIR;
@@ -108,6 +109,26 @@ function loadEntry(name: LanguageName) {
 /** The loaded grammar, for compiling queries against it; `null` when it cannot load. Memoized. */
 export async function loadGrammar(name: LanguageName): Promise<Language | null> {
   return (await loadEntry(name))?.language ?? null;
+}
+
+const queries = new Map<string, Query | null>();
+
+/** A query compiled once per grammar and source text; `null` (and a recorded failure) when the grammar or the query is rejected. */
+export async function compileQuery(name: LanguageName, source: string): Promise<Query | null> {
+  const key = `${name}\0${source}`;
+  if (queries.has(key)) return queries.get(key)!;
+  const language = await loadGrammar(name);
+  let query: Query | null = null;
+  if (language && runtime) {
+    try {
+      const mod = await runtime;
+      query = mod ? new mod.Query(language, source) : null;
+    } catch (e) {
+      fail(`tree-sitter query for ${name} did not compile: ${describe(e)}`);
+    }
+  }
+  queries.set(key, query);
+  return query;
 }
 
 export type Parsed = {

@@ -127,11 +127,16 @@ describe("vendored tree-sitter stays in src/syntax", () => {
   });
 
   test("the scanner finds the vendored runtime by static and dynamic import", () => {
-    const sample = ['import { Parser } from "../vendor/tree-sitter/web-tree-sitter.js";', 'const m = await import("./vendor/tree-sitter/x.js");', 'import { y } from "./syntax/parser.ts";'].join("\n");
-    expect(specifiersOf(sample).filter(({ spec }) => VENDORED.test(spec)).map(({ spec }) => spec)).toEqual([
-      "../vendor/tree-sitter/web-tree-sitter.js",
-      "./vendor/tree-sitter/x.js",
-    ]);
+    const sample = [
+      'import { Parser } from "../vendor/tree-sitter/web-tree-sitter.js";',
+      'const m = await import("./vendor/tree-sitter/x.js");',
+      'import { y } from "./syntax/parser.ts";',
+    ].join("\n");
+    expect(
+      specifiersOf(sample)
+        .filter(({ spec }) => VENDORED.test(spec))
+        .map(({ spec }) => spec),
+    ).toEqual(["../vendor/tree-sitter/web-tree-sitter.js", "./vendor/tree-sitter/x.js"]);
   });
 });
 

@@ -13,7 +13,8 @@ describe("languageFor", () => {
   });
 
   test("returns null for anything else, declaration files and test-looking names included only by extension", () => {
-    for (const path of ["a.py", "a.rs", "README.md", "Makefile", "go.mod", "a.ts.map", "a.go.txt", ""]) expect(languageFor(path)).toBeNull();
+    for (const path of ["a.py", "a.rs", "README.md", "Makefile", "go.mod", "a.ts.map", "a.go.txt", ""])
+      expect(languageFor(path)).toBeNull();
   });
 });
 
@@ -61,9 +62,13 @@ describe("parse", () => {
     globalThis.fetch = ((input: unknown) => {
       calls.push(String(input));
       throw new Error("fetch must not be called");
-    }) as typeof fetch;
+    }) as unknown as typeof fetch;
     try {
-      for (const [path, source] of [["a.ts", "const a = 1"], ["a.tsx", "const b = <i/>"], ["a.go", "package a"]] as const) {
+      for (const [path, source] of [
+        ["a.ts", "const a = 1"],
+        ["a.tsx", "const b = <i/>"],
+        ["a.go", "package a"],
+      ] as const) {
         const r = await parse(path, source);
         expect(r).not.toBeNull();
         r?.tree.delete();

@@ -13,11 +13,13 @@ deletes it. It sits here, not in a root `TASKS.md`, because the root is not an a
   vendored folder is ignored by `bun lint` and `bun fmt`; `docs/on-your-machine.md` cites the vendored
   `fetch(` and the manifest host, and a test proves parsing never calls `fetch`.
 
+- C. `src/syntax/queries.ts`: one query per language and `extractFacts` (defs with container and type text,
+  calls and selectors with qualifier, imports with bindings).
+
 ## Left
 
-- C. `src/syntax/queries.ts`
 - D. `src/syntax/index.ts`
 
 ## Next step
 
-C: `src/syntax/queries.ts`.
+D: `src/syntax/index.ts`.
