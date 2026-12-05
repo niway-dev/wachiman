@@ -86,6 +86,9 @@ approved 10 of 16. It showed three gaps:
   many loaded conventions were in scope, so it is visible.
 - An out-of-scope personal entry still uses load budget: the budget counts loaded lines.
 - `memory add` gains `--source seed`; evidence lines name files or pull requests.
+- The local seed's drafting call is a laptop entry point that calls the model, so it is recorded in
+  the usage log like `local`, `loop` and `ask`
+  ([ADR 0066](0066-the-usage-log-is-always-on-and-stays-on-the-machine.md)); that ADR is not changed.
 - The remote seed needs `contents: write` and `pull-requests: write` in its writing job, as
   `remember` does.
 
