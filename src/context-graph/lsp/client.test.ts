@@ -19,7 +19,6 @@ function tempDir(): string {
   return dir;
 }
 
-/** A PATH directory with executables that run the fake server, named like the real ones. */
 function fakeBin(names: string[], vars: Record<string, string> = {}): string {
   const bin = tempDir();
   const exports = Object.entries(vars)
@@ -173,7 +172,6 @@ describe("startLanguageServer: finding the binary", () => {
 
   test("a PATH with only the other language's server does not start it", async () => {
     const s = setup("normal", ["typescript-language-server"]);
-    // Only the fixture directory: a real gopls elsewhere on the machine's PATH must not count.
     const result = await startLanguageServer({ language: "go", root: s.root, env: { ...s.env, PATH: s.env.PATH!.split(":")[0] } });
     expect(result.client).toBeNull();
   });
@@ -267,10 +265,8 @@ describe("definition and references", () => {
     const found = await result.client!.definition("main.go", 3, 14);
     expect(found).toEqual([{ file: "pkg/util.go", line: 10, character: 5 }]);
     const [request] = received("textDocument/definition");
-    // The wire is 0-based, the API is 1-based.
     expect(request.params.position).toEqual({ line: 2, character: 14 });
     expect(request.params.textDocument.uri).toMatch(/\/main\.go$/);
-    // It opened the file first, so the server has the text.
     expect(received("textDocument/didOpen")).toHaveLength(1);
   });
 
@@ -399,7 +395,6 @@ describe("shutdown", () => {
   });
 });
 
-// Opt-in: needs the real server on the PATH, and the machine decides how long it takes.
 const REAL = process.env.WACHIMAN_LSP_IT === "1";
 describe.skipIf(!REAL)("real language servers (WACHIMAN_LSP_IT=1)", () => {
   const writeProject = (language: "go" | "typescript") => {

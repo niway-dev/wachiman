@@ -25,7 +25,6 @@ const MINIMAL: ReviewContext = {
   instructions: "",
 };
 
-// Every optional block on: the order of the prompt with the graph off must not move.
 const FULL: ReviewContext = {
   ...MINIMAL,
   since: "def5678",
@@ -71,7 +70,6 @@ describe("buildBatchPrompt with the context graph on", () => {
     const end = first.indexOf("</context-graph>") + "</context-graph>".length;
     expect(end).toBeGreaterThan(0);
     expect(second.slice(0, end)).toBe(first.slice(0, end));
-    // The per-part blocks differ and come after it.
     expect(first.slice(end)).toContain("part 1 of 2");
     expect(second.slice(end)).toContain("part 2 of 2");
     expect(first.slice(0, end)).not.toContain("/tmp/d1");
@@ -97,7 +95,6 @@ describe("buildBatchPrompt with the context graph on", () => {
       at("/tmp/d/threads.json lists"),
       at("</context-graph>"),
     ];
-    // The graph closes before the first per-part block.
     expect(order[9]).toBeLessThan(order[5]!);
     expect(order.slice(0, 9)).toEqual([...order.slice(0, 9)].sort((a, b) => a - b));
     expect(text.indexOf("<diff>")).toBeGreaterThan(text.indexOf("Review every file of this part"));

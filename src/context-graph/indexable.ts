@@ -1,10 +1,8 @@
-/** Directories, at any depth, whose files are somebody else's code. */
 const EXCLUDED_DIRECTORIES = new Set(["node_modules", "vendor", "third_party", ".git"]);
 
 /** Build output at the repository root only: `internal/build` and `src/dist` are ordinary source directories. */
 const EXCLUDED_ROOT_DIRECTORIES = new Set(["dist", "build"]);
 
-/** Machine-written files by name; a declaration file (`*.d.ts`) is handled apart, because a change may touch one. */
 const GENERATED = [/\.pb\.go$/, /_generated\.[^/]+$/, /\.gen\.go$/, /\.min\.js$/];
 
 /**

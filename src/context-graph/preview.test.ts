@@ -11,7 +11,6 @@ afterEach(() => {
 
 const PREVIEW_SCRIPT = join(import.meta.dir, "../../scripts/context-graph-preview.ts");
 
-/** A repository with `main` holding the Go fixture and `feature` changing Redact. */
 function branchRepo() {
   const repo = writeRepo(GO_FILES);
   roots.push(repo.root);

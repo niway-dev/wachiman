@@ -68,7 +68,6 @@ export function resolveModuleFiles(index: SyntaxIndex, fromFile: string, module:
     return hit ? [hit] : [];
   }
   if (module.startsWith("node:") || module.startsWith("bun:")) return [];
-  // Workspace package: `@scope/name/sub` lives in a directory called `name` somewhere in the repository.
   const parts = module.replace(/^@[^/]+\//, "").split("/");
   const dir = parts[0]!;
   const out: string[] = [];
@@ -121,7 +120,6 @@ export function resolveName(
   const root = qualifier?.split(/[.[(]/)[0] ?? null;
   if (root && GLOBALS.has(root)) return null;
 
-  // A package or namespace qualifier narrows the search to that package's files, and nothing else.
   if (simpleQualifier) {
     const imported = imports.find((i) => i.bindings.some((b) => b.local === simpleQualifier && b.imported === "*"));
     if (imported) {
@@ -133,7 +131,6 @@ export function resolveName(
     }
   }
 
-  // A TypeScript import may rename: `import { a as b }`; the definition carries the other name.
   let lookup = name;
   let importedFiles: Set<string> | null = null;
   if (!isGo && !qualifier) {

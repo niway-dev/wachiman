@@ -883,7 +883,6 @@ export function planBatches(
           const weight = group.reduce((sum, member) => sum + affinity(member.filename, f.filename), 0);
           if (weight > bestWeight) [best, bestWeight] = [i, weight];
         });
-        // Nothing tied fits: the next file in order, as without the graph, or the batch is full.
         if (best < 0 && rest.length > 0 && fits(rest[0])) best = 0;
         if (best < 0) break;
         const [next] = rest.splice(best, 1);
@@ -3863,9 +3862,7 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
   const batchBudget = options.batchBudgetUsd;
   // A batch starts only with room for about one turn of the model; a retry only needs a call's minimum.
   const startFloor = batchStartFloor(options.model, batchBudget, MIN_BATCH_USD);
-  // The context graph of the whole change, built once, and before the batches are planned because their grouping
-  // reads its edges: every batch's prompt starts with the same block. It is a help, never a condition: any failure is
-  // one log line and the review is what it is without the switch.
+  // Built before the batches are planned, because their grouping reads its edges; never a condition: a failure is one log line.
   let contextGraph: ReviewContext["contextGraph"];
   let affinity: ((a: string, b: string) => number) | undefined;
   if (options.contextGraph) {
@@ -3882,7 +3879,6 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
     else {
       core.log(built.line);
       if (built.block) contextGraph = { block: built.block, json: built.json };
-      // The batches keep the files the graph ties together side by side, when the limits allow.
       affinity = fileAffinity(
         built.graph,
         kept.map((f) => f.filename),
@@ -6084,8 +6080,7 @@ export function buildBatchPrompt(
   const scope = scopeOf(ctx);
   const rewrittenHint = ctx.rewrittenAssertions ? renderRewrittenAssertionHint(files) : "";
   const rewrittenParagraph = ctx.rewrittenAssertions ? `\n\n${REWRITTEN_ASSERTION_RULE}${rewrittenHint ? `\n\n${rewrittenHint}` : ""}` : "";
-  // The blocks of the prompt, cut where the context graph moves them. With no graph they are joined in the
-  // order they always had; with one, the PR-wide blocks go first so that every batch of the change shares a prefix.
+  // With no graph the blocks keep the order they always had; with one, the PR-wide blocks go first so every batch shares a prefix.
   const framing = `You are reviewing ${ctx.describe}, checked out at its head commit ${ctx.headSha}.
 The repository's rules are in the "Repository instructions" section below; the ADRs in docs/adr/ hold its decisions.`;
   const meta = `The pull request's title, body and author are in ${dir}/pr.json. The review covers ${scope}${ctx.paths.length ? `, limited to ${ctx.paths.join(", ")}` : ""}.
@@ -6298,8 +6293,8 @@ async function reviewBatch(
     if (ctx.contextGraph) {
       try {
         writeFileSync(join(dir, "context-graph.json"), ctx.contextGraph.json);
-      } catch {
-        // The run dir is unwritable: the block is in the prompt all the same.
+      } catch (error) {
+        deps.log(`context graph: could not write context-graph.json: ${String(error)}`);
       }
     }
     const prompt =

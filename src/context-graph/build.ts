@@ -192,7 +192,6 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
     }
     const inside = (d: Def) => d.file === def.file && d.startLine >= def.startLine && d.endLine <= def.endLine;
 
-    // Uses: calls and selectors on the changed lines.
     const changedLines = new Set(symbol.lines);
     const uses: UseFact[] = [];
     const ambiguous: AmbiguousUse[] = [];

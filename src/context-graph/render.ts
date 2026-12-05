@@ -137,7 +137,6 @@ export function renderContextGraph(graph: ContextGraph, budgetBytes: number = DE
   for (const step of STEPS) {
     if (bytesOf(text) <= budgetBytes) return text;
     shape = { ...shape, ...step.shape };
-    // A body cut replaces the earlier cut in the note instead of listing every step.
     if (step.says.startsWith("used bodies cut")) {
       const at = dropped.findIndex((d) => d.startsWith("used bodies cut"));
       if (at >= 0) dropped.splice(at, 1);
@@ -149,7 +148,6 @@ export function renderContextGraph(graph: ContextGraph, budgetBytes: number = DE
     dropped.push(step.says);
     text = render(graph, shape, note());
   }
-  // Still over: give up trailing symbols, keeping the first.
   while (bytesOf(text) > budgetBytes && Math.min(shape.symbols, graph.symbols.length) > 1) {
     shape = { ...shape, symbols: Math.min(shape.symbols, graph.symbols.length) - 1 };
     text = render(graph, shape, note());

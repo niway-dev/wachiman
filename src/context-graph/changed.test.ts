@@ -61,26 +61,26 @@ describe("changedSymbols", () => {
 
 describe("definitions nested in a function body", () => {
   const GO = [
-    "package p", // 1
-    "", // 2
-    "func open() int {", // 3
-    "\ttype value struct {", // 4
-    "\t\tname string", // 5
-    "\t}", // 6
-    "\tconst limit = 3", // 7
-    "\treturn limit", // 8
-    "}", // 9
+    "package p",
+    "",
+    "func open() int {",
+    "\ttype value struct {",
+    "\t\tname string",
+    "\t}",
+    "\tconst limit = 3",
+    "\treturn limit",
+    "}",
     "",
   ].join("\n");
   const TS = [
-    "export function open() {", // 1
-    "  interface Local {", // 2
-    "    name: string;", // 3
-    "  }", // 4
-    "  type Value = Local | null;", // 5
-    "  const limit = 3;", // 6
-    "  return limit;", // 7
-    "}", // 8
+    "export function open() {",
+    "  interface Local {",
+    "    name: string;",
+    "  }",
+    "  type Value = Local | null;",
+    "  const limit = 3;",
+    "  return limit;",
+    "}",
     "",
   ].join("\n");
 

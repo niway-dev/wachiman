@@ -244,11 +244,7 @@ class Client implements LanguageServerClient {
     this.stopping ??= (async () => {
       const connection = this.server.connection;
       if (!connection.closed) {
-        try {
-          await connection.request("shutdown", undefined, SHUTDOWN_GRACE_MS);
-        } catch {
-          // A server that does not answer shutdown still gets exit, then the kill.
-        }
+        await connection.request("shutdown", undefined, SHUTDOWN_GRACE_MS).catch(() => undefined);
         connection.notify("exit");
       }
       await this.server.stop(SHUTDOWN_GRACE_MS);
@@ -269,8 +265,7 @@ class ServerProcess {
   private hasExited = false;
 
   constructor(binary: string, args: string[], cwd: string, env: NodeJS.ProcessEnv, private readonly scratch: string) {
-    // Its own process group: `typescript-language-server` starts `tsserver`, and the group takes both down.
-    // stderr is dropped: gopls logs a lot there, and a full pipe would stall it.
+    // Own process group, so the kill reaches `tsserver`; stderr is dropped because a full pipe would stall gopls.
     this.child = spawn(binary, args, { cwd, env, stdio: ["pipe", "pipe", "ignore"], detached: true });
     const child = this.child;
     this.connection = new JsonRpcConnection((bytes) => {
@@ -318,7 +313,7 @@ class ServerProcess {
       try {
         this.child.kill("SIGKILL");
       } catch {
-        // Already gone.
+        return;
       }
     }
   }

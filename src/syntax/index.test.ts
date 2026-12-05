@@ -88,7 +88,6 @@ describe("buildIndex", () => {
     ]);
     expect(index.defsByName.get("Set")).toMatchObject([{ kind: "method", container: "Store", startLine: 10, endLine: 14 }]);
     expect(index.defsByName.get("Get")).toMatchObject([{ kind: "method", container: "Store" }]);
-    // The same name in two directories stays two definitions; the caller resolves by package.
     expect((index.defsByName.get("trim") ?? []).map((d) => d.file).sort()).toEqual(["other/util.go", "pkg/util.go"]);
     const lock = (index.refsByName.get("Lock") ?? [])[0];
     expect(lock).toMatchObject({ kind: "call", qualifier: "s.mu", file: "pkg/store.go", line: 11 });

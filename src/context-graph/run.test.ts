@@ -18,7 +18,6 @@ function gitRepo(files: Record<string, string>) {
   return repo.root;
 }
 
-/** The files of a unified diff as the engine hands them over: a name and its patch. */
 const filesOfDiff = (diff: string) => {
   const [header, ...hunks] = diff.split(/^(?=@@)/m);
   const name = /^\+\+\+ b\/(.+)$/m.exec(header!)![1]!;
@@ -168,7 +167,6 @@ describe("runContextGraph", () => {
       files: filesOfDiff(GO_DIFF),
       budgetBytes: 100,
       lsp: "auto",
-      // Fine until the server is up, then the build of the graph breaks.
       now: () => {
         if (serverUp) throw new Error("clock broke");
         return Date.now();
@@ -187,7 +185,6 @@ describe("resolverOf", () => {
   test("passes the line and the UTF-16 column through and answers a single location", async () => {
     const go = fakeClient("go", [{ file: "pkg/x.go", line: 3, character: 5 }]);
     const resolver = resolverOf(new Map([["go", go.client]]));
-    // "é" and an emoji precede the name: JS indexOf counts UTF-16 units, which is what the protocol counts.
     const text = 'x := "é😀" + capText';
     const col = text.indexOf("capText");
     expect(col).toBe(text.length - "capText".length);

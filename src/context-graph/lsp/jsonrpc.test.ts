@@ -75,7 +75,6 @@ describe("FrameParser", () => {
   });
 });
 
-/** A connection whose writes are decoded into messages. */
 function harness() {
   const written: ReturnType<typeof JSON.parse>[] = [];
   const out = new FrameParser();

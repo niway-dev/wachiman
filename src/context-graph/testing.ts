@@ -17,64 +17,64 @@ const lines = (rows: string[]) => `${rows.join("\n")}\n`;
 /** A Go package with a mutex-guarded store, a changed method that forgets the lock, a helper, a caller and a test. */
 export const GO_FILES: Record<string, string> = {
   "pkg/store/store.go": lines([
-    "package store", // 1
-    "", // 2
-    'import "sync"', // 3
-    "", // 4
-    "type Store struct {", // 5
-    "\tmu   sync.Mutex", // 6
-    "\tkeys map[string]string", // 7
-    "}", // 8
-    "", // 9
-    "func (s *Store) Set(k, v string) {", // 10
-    "\ts.mu.Lock()", // 11
-    "\tdefer s.mu.Unlock()", // 12
-    "\ts.keys[k] = v", // 13
-    "}", // 14
-    "", // 15
-    "func (s *Store) Get(k string) string {", // 16
-    "\ts.mu.Lock()", // 17
-    "\tdefer s.mu.Unlock()", // 18
-    "\treturn s.keys[k]", // 19
-    "}", // 20
-    "", // 21
-    "func (s *Store) Redact(text string) string {", // 22
-    "\tfor k := range s.keys {", // 23
-    "\t\ttext = capText(text, len(k))", // 24
-    "\t}", // 25
-    "\treturn text", // 26
-    "}", // 27
+    "package store",
+    "",
+    'import "sync"',
+    "",
+    "type Store struct {",
+    "\tmu   sync.Mutex",
+    "\tkeys map[string]string",
+    "}",
+    "",
+    "func (s *Store) Set(k, v string) {",
+    "\ts.mu.Lock()",
+    "\tdefer s.mu.Unlock()",
+    "\ts.keys[k] = v",
+    "}",
+    "",
+    "func (s *Store) Get(k string) string {",
+    "\ts.mu.Lock()",
+    "\tdefer s.mu.Unlock()",
+    "\treturn s.keys[k]",
+    "}",
+    "",
+    "func (s *Store) Redact(text string) string {",
+    "\tfor k := range s.keys {",
+    "\t\ttext = capText(text, len(k))",
+    "\t}",
+    "\treturn text",
+    "}",
   ]),
   "pkg/store/util.go": lines([
-    "package store", // 1
-    "", // 2
-    "func capText(b string, n int) string {", // 3
-    "\tif len(b) > n {", // 4
-    "\t\treturn b[:n]", // 5
-    "\t}", // 6
-    "\treturn b", // 7
-    "}", // 8
+    "package store",
+    "",
+    "func capText(b string, n int) string {",
+    "\tif len(b) > n {",
+    "\t\treturn b[:n]",
+    "\t}",
+    "\treturn b",
+    "}",
   ]),
   "pkg/runner/runner.go": lines([
-    "package runner", // 1
-    "", // 2
-    'import "example.com/app/pkg/store"', // 3
-    "", // 4
-    "func Run(ks *store.Store, out string) string {", // 5
-    "\treturn ks.Redact(out)", // 6
-    "}", // 7
+    "package runner",
+    "",
+    'import "example.com/app/pkg/store"',
+    "",
+    "func Run(ks *store.Store, out string) string {",
+    "\treturn ks.Redact(out)",
+    "}",
   ]),
   "pkg/store/store_test.go": lines([
-    "package store", // 1
-    "", // 2
-    'import "testing"', // 3
-    "", // 4
-    "func TestRedact(t *testing.T) {", // 5
-    "\ts := &Store{}", // 6
-    '\tif s.Redact("a") != "a" {', // 7
-    "\t\tt.Fatal()", // 8
-    "\t}", // 9
-    "}", // 10
+    "package store",
+    "",
+    'import "testing"',
+    "",
+    "func TestRedact(t *testing.T) {",
+    "\ts := &Store{}",
+    '\tif s.Redact("a") != "a" {',
+    "\t\tt.Fatal()",
+    "\t}",
+    "}",
   ]),
 };
 
@@ -94,32 +94,32 @@ export const GO_DIFF = [
 
 export const TS_FILES: Record<string, string> = {
   "src/math.ts": lines([
-    "export function double(n: number): number {", // 1
-    "  return n * 2;", // 2
-    "}", // 3
+    "export function double(n: number): number {",
+    "  return n * 2;",
+    "}",
   ]),
   "src/service.ts": lines([
-    'import { double } from "./math";', // 1
-    "", // 2
-    "export class Service {", // 3
-    "  total = 0;", // 4
-    "  add(n: number) {", // 5
-    "    this.total += double(n);", // 6
-    "    return this.total;", // 7
-    "  }", // 8
-    "}", // 9
-    "", // 10
-    "export function run(service: Service) {", // 11
-    "  return service.add(1);", // 12
-    "}", // 13
+    'import { double } from "./math";',
+    "",
+    "export class Service {",
+    "  total = 0;",
+    "  add(n: number) {",
+    "    this.total += double(n);",
+    "    return this.total;",
+    "  }",
+    "}",
+    "",
+    "export function run(service: Service) {",
+    "  return service.add(1);",
+    "}",
   ]),
   "src/service.test.ts": lines([
-    'import { Service } from "./service";', // 1
-    "", // 2
-    'test("adds", () => {', // 3
-    "  const s = new Service();", // 4
-    "  s.add(2);", // 5
-    "});", // 6
+    'import { Service } from "./service";',
+    "",
+    'test("adds", () => {',
+    "  const s = new Service();",
+    "  s.add(2);",
+    "});",
   ]),
 };
 

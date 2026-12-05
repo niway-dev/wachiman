@@ -244,7 +244,6 @@ function tsDef(file: string, kind: string, main: Node, g: Group, out: Def[]): vo
     case "class":
     case "interface":
     case "type": {
-      // `export function f` spans the declaration; the `export` keyword shares its line.
       out.push(spanOf(file, main, name, kind, null, null));
       return;
     }
@@ -333,7 +332,6 @@ export async function extractFacts(file: string, parsed: Parsed): Promise<FileFa
     const main = mainName ? g[mainName]?.[0] : undefined;
     if (!mainName || !main || (main.hasError && main.type === "ERROR")) continue;
     if (mainName.startsWith("def.")) {
-      // A definition inside a function body is local: it is neither a changed symbol of its own nor a global name.
       if (insideFunction(main)) continue;
       const defs: Def[] = [];
       const kind = mainName.slice(4);

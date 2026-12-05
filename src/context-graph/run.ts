@@ -69,7 +69,6 @@ export function resolverOf(clients: Map<LspLanguage, LanguageServerClient>): Res
       const client = language ? clients.get(language) : undefined;
       if (!client) return null;
       const found = await client.definition(file, line, col);
-      // Several places (an interface, an overload set) is the ambiguity the graph already reports.
       if (!found || found.length !== 1) return null;
       return { file: found[0]!.file, line: found[0]!.line, col: found[0]!.character };
     },
@@ -87,7 +86,6 @@ export async function runContextGraph(input: ContextGraphRunInput): Promise<Cont
     const listed = trackedFiles(input.repoDir, input.git ?? spawnGit);
     if ("failed" in listed) return { skipped: listed.failed };
 
-    // Only the grammar families the change touches: a Go change never needs the TypeScript files parsed.
     const families = new Set(input.files.map((f) => familyOf(f.filename)).filter((f): f is "go" | "typescript" => f !== null));
     const indexStarted = now();
     const index = await buildIndex(
@@ -101,7 +99,6 @@ export async function runContextGraph(input: ContextGraphRunInput): Promise<Cont
     const indexMs = now() - indexStarted;
     if (index.failures.length > 0 && index.parsed === 0) return { skipped: `the syntax index failed: ${index.failures[0]}` };
 
-    // One server per language the change touches, started side by side.
     const wanted = new Set<LspLanguage>();
     if (input.lsp === "auto") {
       for (const f of input.files) {

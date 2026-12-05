@@ -119,7 +119,6 @@ export function changedSymbols(index: SyntaxIndex, diff: DiffInput): ChangedSymb
       if (def) touch(def, line, false);
     }
     for (const at of change.removedAt) {
-      // A removal sits between two lines; the line after it is the likelier owner, the line before is the fallback.
       const def = index.enclosingDef(change.file, at) ?? index.enclosingDef(change.file, at - 1);
       if (def) touch(def, Math.min(Math.max(at, def.startLine), def.endLine), false);
     }

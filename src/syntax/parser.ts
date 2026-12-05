@@ -12,11 +12,7 @@ import type { Language, Parser, Query, Tree } from "web-tree-sitter";
 export type LanguageName = "typescript" | "tsx" | "go";
 
 const DEFAULT_VENDOR_DIR = join(import.meta.dir, "..", "vendor", "tree-sitter");
-/**
- * Held in a constant on purpose: the vendored `web-tree-sitter.d.ts` is upstream's ambient `declare module
- * 'web-tree-sitter'` (kept byte for byte so its hash matches), which TypeScript cannot use as the types of a
- * relative `.js` import. The types come from `import type ... from "web-tree-sitter"` above.
- */
+// A constant: the vendored `.d.ts` is an ambient module, which cannot type a relative `.js` import.
 const RUNTIME_MODULE = "../vendor/tree-sitter/web-tree-sitter.js";
 const GRAMMAR_FILE: Record<LanguageName, string> = {
   typescript: "tree-sitter-typescript.wasm",

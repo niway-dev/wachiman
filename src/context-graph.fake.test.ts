@@ -16,7 +16,6 @@ const patchOf = (diff: string) => diff.slice(diff.indexOf("@@"));
 const prFiles = [
   { filename: STORE, additions: 1, deletions: 1, patch: patchOf(GO_DIFF) },
   { filename: RUNNER, additions: 1, deletions: 1, patch: "@@ -5,3 +5,3 @@ func Run\n func Run(ks *store.Store, out string) string {\n-\treturn out\n+\treturn ks.Redact(out)\n }" },
-  // Sits between the two in the module's file order and ties to neither.
   { filename: "pkg/rzz.go", additions: 1, deletions: 1, patch: "@@ -1,2 +1,2 @@\n package pkg\n-var z = 1\n+var z = 2" },
 ];
 
@@ -31,7 +30,6 @@ class FakeProvider implements ProviderAdapter {
   leaksSecret() {
     return false;
   }
-  /** `context-graph.json` as it was in each call's run dir while the call ran (the dir is removed afterwards). */
   readonly graphFiles: (string | null)[] = [];
   async run(request: ProviderRequest): Promise<ProviderResult> {
     this.requests.push(request);
@@ -98,7 +96,6 @@ describe("the context graph through the engine, against a fake provider", () => 
     });
     expect(new Set(prefixes).size).toBe(1);
     expect(prefixes[0]).toContain("Redact");
-    // The file sits in each batch's run dir, beside evidence.json.
     for (const text of provider.graphFiles) expect(JSON.parse(text!)).toMatchObject({ head: "head1234567", pr: "#7", lsp: "off" });
   });
 

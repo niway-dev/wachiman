@@ -9,7 +9,6 @@ type Row = { name: string; version: string; file: string; source: string; sha256
 const VENDOR = import.meta.dir;
 const EXEMPT = new Set(["MANIFEST.json", "manifest.test.ts"]);
 
-/** What is wrong with the vendored folder `dir`: unreadable manifest, hash mismatch, missing file, unlisted file. */
 function problems(dir: string): string[] {
   let rows: Row[];
   try {

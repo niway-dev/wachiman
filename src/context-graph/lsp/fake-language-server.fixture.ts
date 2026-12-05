@@ -24,7 +24,6 @@ async function send(message: unknown): Promise<void> {
     process.stdout.write(bytes);
     return;
   }
-  // Cuts inside the header name, inside the blank line, and inside the first two-byte character of the body.
   const headerEnd = bytes.indexOf("\r\n\r\n");
   const accent = bytes.indexOf(Buffer.from("é"));
   const cuts = [3, headerEnd + 2, ...(accent > 0 ? [accent + 1] : [bytes.length - 1])];
@@ -41,7 +40,6 @@ const at = (path: string, line: number, character: number) => ({
   range: { start: { line, character }, end: { line, character: character + 3 } },
 });
 
-/** Parsed JSON, untyped on purpose (no explicit `any`). */
 type Wire = ReturnType<typeof JSON.parse>;
 
 async function handle(m: Wire): Promise<void> {

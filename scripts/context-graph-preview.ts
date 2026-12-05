@@ -1,5 +1,4 @@
-// The context graph of a local range, with no provider and no cost: the log line, then the block a review would put
-// at the start of every prompt. Usage:
+// Usage:
 //   bun scripts/context-graph-preview.ts --repo <dir> --base <ref> --head <ref> [--lsp auto|off] [--bytes N] [--out file.json]
 import { writeFileSync } from "node:fs";
 import { resolve } from "node:path";

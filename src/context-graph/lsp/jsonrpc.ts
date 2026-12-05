@@ -127,7 +127,6 @@ export class JsonRpcConnection {
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         if (!this.waiting.delete(id)) return;
-        // Tells the server it may stop working on it; an answer that arrives anyway is dropped.
         this.notify("$/cancelRequest", { id });
         reject(new JsonRpcTimeout(method, timeoutMs));
       }, timeoutMs);
