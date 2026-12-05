@@ -111,6 +111,10 @@ describe("baseline order", () => {
 
 describe("parseJsonl", () => {
   const line = (o: Record<string, unknown>) => JSON.stringify({ ...row({ id: 1 }), ...o });
+  test("a line that is not JSON, or is JSON null, is named instead of thrown raw", () => {
+    expect(() => parseJsonl(`${line({})}\n{oops`)).toThrow("line 2: not JSON");
+    expect(() => parseJsonl("null")).toThrow("line 1: not an object");
+  });
   test("a severity that is only an inherited property is bad", () => {
     expect(() => parseJsonl(line({ severity: "toString" }))).toThrow("line 1: bad severity");
   });

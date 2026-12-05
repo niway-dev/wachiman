@@ -47,7 +47,13 @@ export function parseJsonl(text: string): ReplayRow[] {
     .split("\n")
     .filter((l) => l.trim())
     .map((l, i) => {
-      const r = JSON.parse(l) as ReplayRow;
+      let r: ReplayRow;
+      try {
+        r = JSON.parse(l) as ReplayRow;
+      } catch {
+        throw new Error(`line ${i + 1}: not JSON`);
+      }
+      if (typeof r !== "object" || r === null) throw new Error(`line ${i + 1}: not an object`);
       if (!["golden", "fp", "neither"].includes(r.label)) throw new Error(`line ${i + 1}: bad label`);
       if (!Object.hasOwn(SEVERITY_VALUE, r.severity)) throw new Error(`line ${i + 1}: bad severity`);
       for (const f of ["run", "pr"] as const) {
@@ -76,7 +82,6 @@ export function auc(pos: number[], neg: number[]): number | undefined {
   return (sumPos - (pos.length * (pos.length + 1)) / 2) / (pos.length * neg.length);
 }
 
-/** Higher is more severe, then more confident; a missing confidence is lowest. */
 const baselineValue = (r: ReplayRow) => SEVERITY_VALUE[r.severity]! * 4 + (r.confidence ? CONFIDENCE_VALUE[r.confidence]! : -1);
 
 export const SCORERS = ["baseline", "r1", "r2"] as const;
@@ -228,7 +233,13 @@ function main(argv: string[]): number {
     );
     return 2;
   }
-  const rows = parseJsonl(readFileSync(file, "utf8"));
+  let rows: ReplayRow[];
+  try {
+    rows = parseJsonl(readFileSync(file, "utf8"));
+  } catch (err) {
+    console.error(`${file}: ${(err as Error).message}`);
+    return 2;
+  }
   if (scope === "run") {
     console.log(formatRunScope(runScope(rows)));
     return 0;
