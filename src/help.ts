@@ -848,6 +848,8 @@ const MEMORY_USAGE = [
   "wachiman memory propose <id> [--personal | --team] [--repo-dir <dir>]",
   "wachiman memory propose --from-personal [<id>...] [--repo-dir <dir>]",
   "wachiman memory remember <pr> [--repo-dir <dir>]",
+  "wachiman memory seed [--force] [--repo-dir <dir>]",
+  "wachiman memory seed --accept <id>... [--repo-dir <dir>]",
 ].join("\n");
 const memoryPage: Page = {
   usage: MEMORY_USAGE,
@@ -977,6 +979,19 @@ const memoryPage: Page = {
       options: [REPO_DIR],
       exit: MEMORY_EXIT,
       examples: ["wachiman memory remember 709"],
+      docs: MEMORY_DOCS,
+    },
+    seed: {
+      usage: "wachiman memory seed [--force] [--repo-dir <dir>]\nwachiman memory seed --accept <id>... [--repo-dir <dir>]",
+      summary:
+        "Propose first memory entries for a repository that has few. Without --accept it stops, with exit 0, when 5 or more entries are already loaded (index.md, every area file its table names, and your personal memory), before any model call. Drafts are kept on this machine and take no effect: `--accept <id>...` writes each draft you name into your personal memory, with its seed evidence. There is no accept-all. Drafting itself is not built into this version.",
+      options: [
+        ["--force", "Draft even when 5 or more entries are loaded"],
+        ["--accept <id>...", "Write the named drafts into your personal memory; each id is a deliberate choice, so `all` is refused"],
+        REPO_DIR,
+      ],
+      exit: MEMORY_EXIT,
+      examples: ["wachiman memory seed --accept 4c1e9a2 7d03b5e"],
       docs: MEMORY_DOCS,
     },
   },

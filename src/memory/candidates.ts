@@ -357,7 +357,7 @@ export function writeCandidate(home: string, key: string, c: Candidate): void {
   renameSync(tmp, path);
 }
 
-function validCandidate(v: any): v is Candidate {
+export function isCandidate(v: any): v is Candidate {
   return (
     v &&
     typeof v === "object" &&
@@ -399,7 +399,7 @@ export function readCandidate(home: string, key: string, id: string): Candidate 
   }
   try {
     const parsed = JSON.parse(text);
-    if (validCandidate(parsed) && parsed.id === id) {
+    if (isCandidate(parsed) && parsed.id === id) {
       const problem = candidateProblem(parsed);
       if (problem) throw new UsageError(`${path}: ${problem}`);
       return parsed;
@@ -433,7 +433,7 @@ export function readCandidates(home: string, key: string, skipped: (name: string
       );
       continue;
     }
-    if (!validCandidate(parsed)) {
+    if (!isCandidate(parsed)) {
       skipped(name, "it is not a memory candidate");
       continue;
     }
