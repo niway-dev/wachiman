@@ -90,7 +90,8 @@ describe("startLanguageServer: finding the binary", () => {
 
   test("a PATH with only the other language's server does not start it", async () => {
     const s = setup("normal", ["typescript-language-server"]);
-    const result = await startLanguageServer({ language: "go", root: s.root, env: s.env });
+    // Only the fixture directory: a real gopls elsewhere on the machine's PATH must not count.
+    const result = await startLanguageServer({ language: "go", root: s.root, env: { ...s.env, PATH: s.env.PATH!.split(":")[0] } });
     expect(result.client).toBeNull();
   });
 });
