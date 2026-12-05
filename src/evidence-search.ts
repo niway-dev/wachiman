@@ -53,6 +53,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   EXCLUDED_DIRS,
+  CANDIDATE_POOL,
   EXCLUDED_FILES,
   SOURCE_EXTENSIONS,
   addedLinesOf,
@@ -597,7 +598,7 @@ async function startEvidenceRunUnguarded(args: {
   for (const batch of args.batches) {
     try {
       const inputs: EvidenceFileInput[] = batch.map((f) => ({ filename: f.filename, addedLines: addedLinesOf(f.patch) }));
-      for (const symbol of planEvidence(inputs).symbols) names.add(symbol.name);
+      for (const symbol of planEvidence(inputs, { maxSymbols: CANDIDATE_POOL }).symbols) names.add(symbol.name);
     } catch {
       // The batch plans again when it runs, and reports the failure there.
     }
