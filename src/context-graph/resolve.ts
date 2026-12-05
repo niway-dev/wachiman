@@ -1,0 +1,178 @@
+/**
+ * Step 3 of the context graph (ADR 0074): which definition does a name in a file mean?
+ * Order: the same file, then the same Go package (directory) or the TypeScript modules the file imports, then
+ * one unique definition in the whole index. More than one candidate at the deciding level is ambiguous; the
+ * caller may ask a language server (`Resolver`) about those, and only those.
+ */
+import { dirname, join, normalize } from "node:path";
+import type { Def, SyntaxIndex } from "../syntax/index.ts";
+
+/** A place in a file, 1-based line and 0-based column, as a language server reports it. */
+export type Loc = { file: string; line: number; col?: number };
+
+/** Optional, plugged in by the language-server unit. Called for ambiguous names only. */
+export interface Resolver {
+  definition(file: string, line: number, col: number): Promise<Loc | null>;
+}
+
+export type Resolution = { def: Def } | { ambiguous: Def[] } | null;
+
+export type ResolveOptions = {
+  /** Variable (or `this`) to type name, for example `{ k: "KeyStore" }` from a method's receiver. */
+  types?: Record<string, string>;
+};
+
+const MAX_CANDIDATES = 8;
+const TS_EXTENSIONS = [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"];
+
+/** Globals whose members must never resolve to a same-named method of the repository. */
+const GLOBALS = new Set([
+  "console",
+  "Math",
+  "JSON",
+  "Object",
+  "Array",
+  "Promise",
+  "process",
+  "Buffer",
+  "Number",
+  "String",
+  "Date",
+  "Map",
+  "Set",
+  "Reflect",
+  "window",
+  "document",
+  "globalThis",
+]);
+
+const knownFilesCache = new WeakMap<SyntaxIndex, Set<string>>();
+function knownFiles(index: SyntaxIndex): Set<string> {
+  let files = knownFilesCache.get(index);
+  if (!files) {
+    files = new Set([...index.defsByFile.keys(), ...index.importsByFile.keys(), ...index.packageByFile.keys()]);
+    knownFilesCache.set(index, files);
+  }
+  return files;
+}
+
+/** The indexed files a TypeScript import resolves to: relative ones by extension guessing, workspace packages best effort. */
+export function resolveModuleFiles(index: SyntaxIndex, fromFile: string, module: string): string[] {
+  const files = knownFiles(index);
+  if (module.startsWith(".")) {
+    const base = normalize(join(dirname(fromFile), module));
+    const stem = base.replace(/\.(?:[cm]?js|jsx)$/, "");
+    const tries = [base, ...TS_EXTENSIONS.map((e) => base + e), ...TS_EXTENSIONS.map((e) => join(base, `index${e}`))];
+    if (stem !== base) tries.push(...TS_EXTENSIONS.map((e) => stem + e));
+    const hit = tries.find((t) => files.has(t));
+    return hit ? [hit] : [];
+  }
+  if (module.startsWith("node:") || module.startsWith("bun:")) return [];
+  // Workspace package: `@scope/name/sub` lives in a directory called `name` somewhere in the repository.
+  const parts = module.replace(/^@[^/]+\//, "").split("/");
+  const dir = parts[0]!;
+  const out: string[] = [];
+  for (const f of files) if (f.startsWith(`${dir}/`) || f.includes(`/${dir}/`)) out.push(f);
+  const entry = out.filter((f) => /\/(?:src\/)?index\.[cm]?[jt]sx?$/.test(f));
+  return parts.length === 1 && entry.length > 0 ? entry : out;
+}
+
+/** The Go package directories an import path points at (the path's tail matches the directory, either way). */
+function goDirsFor(index: SyntaxIndex, importPath: string): Set<string> {
+  const dirs = new Set<string>();
+  for (const dir of index.packageByFile.values()) {
+    if (dir === ".") continue;
+    if (dir === importPath || importPath.endsWith(`/${dir}`) || dir.endsWith(`/${importPath}`)) dirs.add(dir);
+  }
+  return dirs;
+}
+
+/** `*KeyStore`, `[]*KeyStore`, `pkg.KeyStore`, `Cache[K, V]` -> `KeyStore`, `Cache`. */
+function typeNameOf(typeText: string | null): string | null {
+  if (!typeText) return null;
+  const m = /^(?:[*[\]\d]|map\[[^\]]*\])*(?:[A-Za-z_][\w]*\.)?([A-Za-z_]\w*)/.exec(typeText.trim());
+  return m?.[1] ?? null;
+}
+
+function fieldTypeName(index: SyntaxIndex, variable: string, fromFile: string): string | null {
+  const named = (index.defsByName.get(variable) ?? []).filter((d) => (d.kind === "field" || d.kind === "var") && d.typeText);
+  const here = named.filter((d) => d.file === fromFile);
+  const pool = here.length > 0 ? here : named;
+  const types = new Set(pool.map((d) => typeNameOf(d.typeText)));
+  return types.size === 1 ? ([...types][0] ?? null) : null;
+}
+
+function decide(candidates: Def[]): Resolution | undefined {
+  if (candidates.length === 0) return undefined;
+  if (candidates.length === 1) return { def: candidates[0]! };
+  return { ambiguous: candidates.slice(0, MAX_CANDIDATES) };
+}
+
+export function resolveName(
+  index: SyntaxIndex,
+  name: string,
+  qualifier: string | null,
+  fromFile: string,
+  opts: ResolveOptions = {},
+): Resolution {
+  const isGo = fromFile.endsWith(".go");
+  const imports = index.importsByFile.get(fromFile) ?? [];
+  const simpleQualifier = qualifier && /^[A-Za-z_$][\w$]*$/.test(qualifier) ? qualifier : null;
+  const root = qualifier?.split(/[.[(]/)[0] ?? null;
+  if (root && GLOBALS.has(root)) return null;
+
+  // A package or namespace qualifier narrows the search to that package's files, and nothing else.
+  if (simpleQualifier) {
+    const imported = imports.find((i) => i.bindings.some((b) => b.local === simpleQualifier && b.imported === "*"));
+    if (imported) {
+      const wanted = isGo ? goDirsFor(index, imported.module) : new Set(resolveModuleFiles(index, fromFile, imported.module));
+      const scoped = (index.defsByName.get(name) ?? []).filter(
+        (d) => d.kind !== "field" && (isGo ? wanted.has(d.file.slice(0, d.file.lastIndexOf("/")) || ".") : wanted.has(d.file)),
+      );
+      return decide(scoped) ?? null;
+    }
+  }
+
+  // A TypeScript import may rename: `import { a as b }`; the definition carries the other name.
+  let lookup = name;
+  let importedFiles: Set<string> | null = null;
+  if (!isGo && !qualifier) {
+    for (const i of imports) {
+      for (const b of i.bindings) {
+        if (b.local !== name) continue;
+        if (b.imported !== "default" && b.imported !== "*") lookup = b.imported;
+        importedFiles = new Set(resolveModuleFiles(index, fromFile, i.module));
+      }
+    }
+  }
+
+  let all = (index.defsByName.get(lookup) ?? []).filter((d) => (qualifier ? true : d.kind !== "method" && d.kind !== "field"));
+  if (all.length === 0) return null;
+
+  if (qualifier) {
+    const typeName =
+      (simpleQualifier && opts.types?.[simpleQualifier]) ||
+      (qualifier.includes(".") ? fieldTypeName(index, qualifier.split(".").pop()!, fromFile) : null) ||
+      (simpleQualifier ? fieldTypeName(index, simpleQualifier, fromFile) : null);
+    if (typeName) {
+      const narrowed = all.filter((d) => d.container === typeName);
+      if (narrowed.length > 0) all = narrowed;
+    }
+  }
+
+  const sameFile = decide(all.filter((d) => d.file === fromFile));
+  if (sameFile) return sameFile;
+
+  let scope: (d: Def) => boolean;
+  if (isGo) {
+    const pkg = index.packageByFile.get(fromFile) ?? dirname(fromFile);
+    scope = (d) => (index.packageByFile.get(d.file) ?? dirname(d.file)) === pkg;
+  } else {
+    const files = importedFiles ?? new Set(imports.flatMap((i) => resolveModuleFiles(index, fromFile, i.module)));
+    scope = (d) => files.has(d.file);
+  }
+  const scoped = decide(all.filter(scope));
+  if (scoped) return scoped;
+
+  return decide(all) ?? null;
+}
