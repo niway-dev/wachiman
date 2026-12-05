@@ -85,7 +85,7 @@ describe("readerForChange", () => {
     expect(alone("link.txt", read)).toContain("Source code: not available.");
   });
 
-  test("all through a directory symlink whose realpath escapes sends the finding alone", () => {
+  test("all through a directory symlink whose realpath escapes sends the finding alone (adds `outdir` to the shared repository)", () => {
     mkdirSync(join(dir, "outdir"));
     writeFileSync(join(dir, "outdir/secret.txt"), "tracked\n");
     git("add", "outdir/secret.txt");
@@ -106,8 +106,15 @@ describe("readerForChange", () => {
   test("a git failure in the staged or all reader is a GitReadError, not an absent file", () => {
     mkdirSync(join(outside, "not-a-repo"), { recursive: true });
     const broken = { run: defaultRunner, repoDir: join(outside, "not-a-repo") };
-    expect(() => readerForChange(change("staged"), broken)("src/a.ts")).toThrow(GitReadError);
-    expect(() => readerForChange(change("all"), broken)("src/a.ts")).toThrow(GitReadError);
+    const ceiling = process.env.GIT_CEILING_DIRECTORIES;
+    process.env.GIT_CEILING_DIRECTORIES = outside; // git stops here, even when the temp folder sits inside a repository
+    try {
+      expect(() => readerForChange(change("staged"), broken)("src/a.ts")).toThrow(GitReadError);
+      expect(() => readerForChange(change("all"), broken)("src/a.ts")).toThrow(GitReadError);
+    } finally {
+      if (ceiling === undefined) delete process.env.GIT_CEILING_DIRECTORIES;
+      else process.env.GIT_CEILING_DIRECTORIES = ceiling;
+    }
   });
 
   test("every reader gives the same answer when run from a subdirectory", () => {

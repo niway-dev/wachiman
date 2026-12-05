@@ -150,7 +150,11 @@ const isEligible = (r: ReplayRow) =>
 export function movedRows(rows: ReplayRow[], threshold: number): Set<ReplayRow> {
   const moved = new Set<ReplayRow>();
   const byPr = new Map<string, ReplayRow[]>();
-  for (const r of rows) if (isEligible(r)) byPr.set(`${r.run}\u0000${r.pr}`, [...(byPr.get(`${r.run}\u0000${r.pr}`) ?? []), r]);
+  for (const r of rows) {
+    if (!isEligible(r)) continue;
+    const key = JSON.stringify([r.run, r.pr]);
+    byPr.set(key, [...(byPr.get(key) ?? []), r]);
+  }
   for (const items of byPr.values()) {
     const ranked = rankFindings(
       items.map((r) => ({ ...(r.confidence ? { confidence: r.confidence } : {}), behaves: r.behaves, importance: r.importance })),
