@@ -1,6 +1,6 @@
 # ADR 0073: The local review may run on the signed-in Codex, behind an experimental switch
 
-- **Status:** proposed on 2026-12-04. Implemented in `src/local.ts` (`localCodexAllowed`,
+- **Status:** accepted on 2026-12-05 (proposed on 2026-12-04). Implemented in `src/local.ts` (`localCodexAllowed`,
   `openLocalCodexSession`) and `src/providers/codex.ts` (`signInHome`, `LOCAL_CONFIG`).
 - **Date:** 2026-12-04
 - **Amends:** [ADR 0019](0019-a-review-core-behind-source-and-sink-ports-and-a-local-subscription-mode.md)
