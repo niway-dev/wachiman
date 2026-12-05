@@ -154,7 +154,7 @@ describe("the environment of the server", () => {
     const cache = tempDir();
     expect((await started("go", { GOMODCACHE: cache })).env.GOMODCACHE).toBe(cache);
     const gopath = tempDir();
-    expect((await started("go", { GOPATH: gopath })).env.GOMODCACHE).toBe(join(gopath, "pkg", "mod"));
+    expect((await started("go", { GOPATH: gopath, GOMODCACHE: "" })).env.GOMODCACHE).toBe(join(gopath, "pkg", "mod"));
   });
 
   test("Go gets a private cache, no network, the local toolchain and a read-only module graph", async () => {
