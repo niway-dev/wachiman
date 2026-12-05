@@ -111,7 +111,7 @@ export type Profile = "ci" | "default" | "isolated";
 export type Stop = "complete" | "budget" | "turns" | "timeout" | "quota" | "error";
 
 /** A finding as `/1` carries it. */
-export interface ResultFindingV1 extends Finding {
+export interface ResultFindingV1 extends Omit<Finding, "sources"> {
   /** Whether the line is one a diff-anchored comment can target (`commentableLines`). */
   anchor: "diff" | "outside";
   /** Reserved (spec Q7): filled once the model is asked how it verified a finding. */

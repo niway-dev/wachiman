@@ -169,6 +169,7 @@ describe("the core", () => {
       ["bun.lock", ENTRY_LINE, "fix", "security", LOCKFILE_MESSAGES.undeclared.title, "diff"],
       ["bun.lock", TRUSTED_LINE, "fix", "security", LOCKFILE_MESSAGES.trusted.title, "diff"],
     ]);
+    for (const f of result.findings) expect(f.sources).toEqual([{ call: "engine" }]);
   });
 
   test("findings join a review a model ran on other files, and are not sent to it", async () => {

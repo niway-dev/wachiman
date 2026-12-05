@@ -621,6 +621,46 @@ describe("dedupeFindings", () => {
   test("keeps the first of two at the same severity", () => {
     expect(dedupeFindings([at3("fix", "First"), at3("fix", "Second")]).map((f) => f.title)).toEqual(["First"]);
   });
+
+  describe("sources (ADR 0070)", () => {
+    const patrol = { call: "patrol", provider: "p", model: "m" } as const;
+    const k9 = { call: "k9:between", provider: "p", model: "m" } as const;
+    const from = (severity: Finding["severity"], title: string, ...sources: NonNullable<Finding["sources"]>): Finding => ({
+      ...at3(severity, title),
+      sources,
+    });
+
+    test("the kept finding carries the union of both findings' sources, in the order they arrived", () => {
+      const [kept] = dedupeFindings([from("fix", "First", patrol), from("fix", "Second", k9)]);
+      expect(kept.title).toBe("First");
+      expect(kept.sources).toEqual([patrol, k9]);
+    });
+
+    test("which finding is kept does not change: the more severe one keeps its text and gains the other's sources", () => {
+      const [kept] = dedupeFindings([from("consider", "Mild", patrol), from("blocker", "Severe", k9)]);
+      expect(kept.title).toBe("Severe");
+      expect(kept.sources).toEqual([patrol, k9]);
+    });
+
+    test("a source seen twice is listed once, and a finding without sources adds none and gains none", () => {
+      expect(dedupeFindings([from("fix", "A", patrol), from("fix", "B", patrol, k9)])[0].sources).toEqual([patrol, k9]);
+      expect(dedupeFindings([from("fix", "A", patrol), at3("fix", "B")])[0].sources).toEqual([patrol]);
+      expect("sources" in dedupeFindings([at3("fix", "A"), at3("fix", "B")])[0]).toBe(false);
+    });
+
+    test("an ADR notice and a model finding on the same line keep both sources, the notice's first", () => {
+      const [notice] = adrNotices(["docs/adr/0001-x.md"]);
+      const model: Finding = { ...notice, severity: "fix", title: "Model says it too", sources: [patrol] };
+      expect(dedupeFindings([notice, model]).map((f) => f.sources)).toEqual([[{ call: "engine" }, patrol]]);
+      expect(dedupeFindings([notice]).map((f) => f.sources)).toEqual([[{ call: "engine" }]]);
+    });
+
+    test("deduplication does not change the findings it was given", () => {
+      const first = from("fix", "First", patrol);
+      dedupeFindings([first, from("fix", "Second", k9)]);
+      expect(first.sources).toEqual([patrol]);
+    });
+  });
 });
 
 describe("enforceConfidenceRule", () => {
@@ -692,6 +732,7 @@ describe("adrNotices", () => {
       topic: "adr",
       title: "Edits an accepted decision record",
       body: "This pull request edits an accepted decision record. If the change supersedes a decision, say so in the record.",
+      sources: [{ call: "engine" }],
     });
   });
 

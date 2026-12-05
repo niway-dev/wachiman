@@ -860,6 +860,13 @@
           },
           "description": "References into a sibling this finding makes in its text, each checked against the snapshot of that member at that commit (ADR 0043). Only a distributed-repo review has it."
         },
+        "sources": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FindingSource"
+          },
+          "description": "The calls that produced this finding (ADR 0070), set by the engine and never by the model. When two calls report the same path, line and topic, the one finding lists both. Absent in a result written before the field existed."
+        },
         "ranker": {
           "description": "What the ranker recorded for this finding. Absent unless the ranker scored it.",
           "type": "object",
@@ -874,6 +881,25 @@
             "importance": { "type": "number", "minimum": 0, "maximum": 4 },
             "section": { "enum": ["main", "minor"] }
           }
+        }
+      }
+    },
+    "FindingSource": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["call"],
+      "properties": {
+        "call": {
+          "type": "string",
+          "description": "`patrol` or `k9:<unit id>` for a model call; `engine` for a finding the engine builds with no call (an ADR notice, the lockfile check), which has no provider or model. `prompt` is reserved for a repository's own prompt and is not produced yet."
+        },
+        "provider": {
+          "type": "string",
+          "description": "The provider that ran the call (the value of WACHIMAN_PROVIDER). Absent for `engine`."
+        },
+        "model": {
+          "type": "string",
+          "description": "The model the call ran on. Absent for `engine`."
         }
       }
     },
