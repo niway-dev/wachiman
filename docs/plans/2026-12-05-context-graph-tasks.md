@@ -52,3 +52,10 @@ deletes it. It sits here, not in a root `TASKS.md`, because the root is not an a
 ## Next step
 
 See the unit 3 progress above.
+
+## Unit 4 progress
+
+- Step 1 done: `scripts/context-graph-preview.ts` (flags `--repo --base --head --lsp --bytes --out`) over
+  `src/context-graph/preview.ts` (`previewContextGraph`: `localFiles` between the merge-base and the head, the review's
+  `DEFAULT_EXCLUDE` and `splitUnreviewable`, a head snapshot, then `runContextGraph`). Tested on a git fixture.
+- Next: step 2 (index file filter), step 3 (K9 prefix), step 4 (graph-aware batching).
