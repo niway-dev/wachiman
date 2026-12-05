@@ -1,6 +1,6 @@
 # ADR 0056: Repository memory lives in `.wachiman/memory/` and changes only through one draft pull request
 
-- **Status:** proposed 2026-11-18. Not implemented.
+- **Status:** proposed 2026-11-18. Not implemented. Amended by [ADR 0075](0075-memory-seed-is-a-memory-source-and-conventions-reach-the-prompt-only-in-scope.md): amendment pending implementation in the memory seed stack (see the [memory seed issue](https://github.com/niway-dev/wachiman/issues/381)).
 - **Date:** 2026-11-18
 - **Issue:** [NIW2-867](https://linear.app/niway/issue/NIW2-867/wachiman-repository-memory-kept-in-git-proposed-from-review-feedback)
 - **Spec:** [repository memory kept in git](../specs/2026-11-18-repository-memory-design.md)
