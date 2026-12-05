@@ -86,6 +86,14 @@ interface Io {
   engineVersion: string;
 }
 
+function holdsCommit(gh: GhFn, repo: string, sha: string): boolean {
+  try {
+    return gh(["api", `repos/${repo}/commits/${sha}`, "--jq", ".sha"]).trim() === sha;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * `owner/name` of the origin remote. A remote on another host (an SSH alias such as `git@work:acme/widgets.git`)
  * is confirmed with `gh repo view`, which resolves the default host, and that repository must hold the clone's
@@ -108,13 +116,7 @@ function githubSlug(repoDir: string, gh: GhFn, git: GitRunner): string {
   }
   if (answer.toLowerCase() === `${owner}/${name}`.toLowerCase()) {
     const root = git(["rev-list", "--max-parents=0", "HEAD"], { cwd: repoDir, timeoutMs: 30_000 }).stdout.trim().split("\n")[0] ?? "";
-    let held = false;
-    try {
-      held = root !== "" && gh(["api", `repos/${answer}/commits/${root}`, "--jq", ".sha"]).trim() === root;
-    } catch {
-      held = false;
-    }
-    if (held) return answer;
+    if (root !== "" && holdsCommit(gh, answer, root)) return answer;
     throw new UsageError(
       `The origin remote is on "${host}", not github.com, and ${answer} on gh's default host does not hold this clone's first commit${root ? ` ${root.slice(0, 12)}` : ""}: it is a different repository, so nothing was read.`,
     );
