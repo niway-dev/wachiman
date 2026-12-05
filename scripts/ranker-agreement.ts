@@ -4,7 +4,7 @@
  * docs/research/2026-12-04-jev-ranker-agreement.md.
  *
  *   TYPESAFE_API_KEY=... bun scripts/ranker-agreement.ts --inputs <export.json> --cache <cache.json> [--dry-run]
- *     [--out <result.json>] [--cap-usd 0.5] [--seed 1] [--sample 1500] [--variance-n 50] [--reps 3] [--threshold 5]
+ *     [--out <result.json>] [--cap-usd 0.5] [--seed 1] [--sample 1500] [--variance-n 50] [--reps 3] [--threshold 5.1]
  *
  * Maintainer script, not shipped: it spends money on TypeSafe only with `TYPESAFE_API_KEY` set (egress: the
  * TypeSafe row of docs/on-your-machine.md). `--inputs` comes from `scripts/ranker-agreement-export.py`. Answers are
@@ -17,7 +17,7 @@ import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import type { Finding } from "../src/engine";
 import { type JevScores, type ScoreStep, scoreStates } from "../src/ranker/jev";
 import { JEV_PRICES, PROMPT_VERSION, RANKER_MODEL } from "../src/ranker/prompt";
-import { averageRanks } from "../src/ranker/rule";
+import { averageRanks, MINOR_THRESHOLD } from "../src/ranker/rule";
 import { buildState } from "../src/ranker/state";
 
 export interface Exported {
@@ -195,7 +195,7 @@ async function main(argv: string[]): Promise<number> {
   try {
     capUsd = numberFlag(argv, "--cap-usd", 0.5, { min: 0 });
     seed = numberFlag(argv, "--seed", 1, { min: 0, integer: true });
-    threshold = numberFlag(argv, "--threshold", 5, { min: 0 });
+    threshold = numberFlag(argv, "--threshold", MINOR_THRESHOLD, { min: 0 });
     reps = numberFlag(argv, "--reps", 3, { min: 2, integer: true });
     sampleN = numberFlag(argv, "--sample", 1500, { min: 1, integer: true });
     varianceN = numberFlag(argv, "--variance-n", 50, { min: 1, integer: true });

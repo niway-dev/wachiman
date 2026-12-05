@@ -18,7 +18,9 @@
   those 1,338 findings. `scripts/ranker-agreement.ts` builds each state with `buildState` in `src/ranker/state.ts`,
   through a reader over the cached file text. No repository was cloned.
 - **Calls.** One call per state with the engine's client (`scoreStates`) and the frozen `nf1` prompt, `jev-1.14.0`,
-  4 calls in parallel, the engine's 10-second timeout per call. No call failed.
+  4 calls in parallel, the engine's 10-second timeout per call. No call failed. The run:
+  `TYPESAFE_API_KEY=... bun scripts/ranker-agreement.ts --inputs <export.json> --cache <cache.json> --out <result.json> --threshold 5`
+  (seed 1, 50 variance states and 3 repeats are the defaults).
 - **Agreement.** Spearman correlation between the engine's score and the cached benchmark score, on `s = behaves +
   importance`, on `behaves` alone and on `importance` alone.
 - **Variance.** 50 states, seeded random from the same 1,338. Three fresh calls on each. A finding changes section when
@@ -47,9 +49,9 @@ Jev is not deterministic: the same state returns scores that differ by a few hun
 
 ## Gate
 
-Pass. The gate needs every sampled finding scored (1,338 of 1,338), Spearman on `s` of at least 0.8 (measured 0.994)
-and at most 1 finding in 10 changing section (measured 0 in 50). The script requires the first condition since a later
-review; the published run met it, as its result shows 0 unscored.
+Pass. The gate needs every sampled finding scored (1,338 of 1,338), Spearman on `s` of at least 0.8 (measured 0.994),
+at least 50 variance states scored on every repeat call (50) and at most 1 finding in 10 changing section (measured 0
+in 50).
 
 ## Threshold
 
@@ -113,7 +115,8 @@ shape `src/ranker/jev.ts` expects, so the client needed no change.
   current head, which the engine never does, so those states are not comparable and were not tested.
 - Variance is 50 states and 3 calls. A finding near T = 5.1 could still change section. At the measured T = 5, none of the
   50 did; recomputed at the shipped T = 5.1 from the same cached answers (no new calls), none of the 50 did either
-  (0 of 50). This recount is not printed by the script; it was computed from the cache's repeat answers. The 50
+  (0 of 50). Rerunning the agreement command with `--threshold 5.1` on the same cache prints this recount; a state
+  already in the cache is not called again (the 3 states the line cut changed would be). The 50
   split 10 below and 40 above 5.1 on all three calls. The closest below scored 4.78, 4.82 and 4.97; the closest above
   scored 6.01, 6.22 and 6.25, 0.91 above T.
 - Replay scores have two decimals, and `s < T` is a float comparison. The replay and the engine use the same
