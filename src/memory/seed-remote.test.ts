@@ -244,16 +244,21 @@ describe("memory seed --write-remote (AC12)", () => {
     expect(s.err.join("\n")).toContain("Allow GitHub Actions to create and approve pull requests");
   });
 
-  test("calls gh only to read pull requests: the function takes no provider", () => {
+  test("re-reads a cited pull request with one `gh pr view` and one `gh api graphql` threads read, and nothing else", () => {
     const s = setup();
     s.writeDrafts([
       {
-        rule: "Route alphaClient calls through alphaGate so alphaStore sees one writer per alphaQueue.",
-        evidence: [{ kind: "file", path: ADR }],
+        rule: "Name the bravoStore export so bravoClient imports stay greppable across bravoQueue moves.",
+        evidence: [
+          { kind: "fixed", pr: 12 },
+          { kind: "file", path: ADR },
+        ],
       },
     ]);
     expect(s.run()).toBe(0);
-    expect(s.ghCalls.every((c) => c[0] === "pr" || c[0] === "api")).toBe(true);
+    expect(s.ghCalls.map((c) => c.slice(0, 2).join(" "))).toEqual(["pr view", "api graphql"]);
+    expect(s.ghCalls[0]?.[2]).toBe("12");
+    expect(s.ghCalls[1]).toContain("pr=12");
   });
 });
 
