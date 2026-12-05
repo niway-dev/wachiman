@@ -106,6 +106,26 @@ describe("resolveName in TypeScript", () => {
     expect(resolveName(index, "core", null, "apps/web/src/main.ts")).toMatchObject({ def: { file: "packages/core/src/index.ts" } });
   });
 
+  test("an explicit import of an external module stops resolution instead of falling to a same-named definition", async () => {
+    const index = await indexOf({
+      "src/app.ts": 'import { readFileSync } from "node:fs";\nimport fs from "node:fs";\nimport { debounce } from "lodash";\n\nexport function run() {\n  readFileSync("x");\n  fs.readFileSync("y");\n  debounce(run);\n}\n',
+      "src/fake.ts": "export function readFileSync() {}\nexport function debounce() {}\n",
+    });
+    expect(resolveName(index, "readFileSync", null, "src/app.ts")).toBeNull();
+    expect(resolveName(index, "readFileSync", "fs", "src/app.ts")).toBeNull();
+    expect(resolveName(index, "debounce", null, "src/app.ts")).toBeNull();
+  });
+
+  test("an import that does resolve to a repository file still resolves, and a name that is not imported still falls back", async () => {
+    const index = await indexOf({
+      "src/app.ts": 'import { helper } from "./lib";\n\nexport function run() {\n  helper();\n  other();\n}\n',
+      "src/lib.ts": "export function helper() {}\n",
+      "src/elsewhere.ts": "export function other() {}\n",
+    });
+    expect(resolveName(index, "helper", null, "src/app.ts")).toMatchObject({ def: { file: "src/lib.ts" } });
+    expect(resolveName(index, "other", null, "src/app.ts")).toMatchObject({ def: { file: "src/elsewhere.ts" } });
+  });
+
   test("this resolves to the class around the call when the line is given", async () => {
     const index = await indexOf({ "src/a.ts": "export class A {\n  run() {}\n  go() {\n    this.run();\n  }\n}\n", "src/b.ts": "export class B {\n  run() {}\n  go() {\n    this.run();\n  }\n}\n" });
     expect(resolveName(index, "run", "this", "src/b.ts", { line: 4 })).toMatchObject({ def: { file: "src/b.ts", container: "B" } });

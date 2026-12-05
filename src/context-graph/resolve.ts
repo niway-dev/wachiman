@@ -133,6 +133,9 @@ export function resolveName(
     }
   }
 
+  // A name or qualifier an import binds to a module with no file in the repository (`node:fs`, a package from `node_modules`) is not the repository's.
+  if (!isGo && imports.some((i) => i.bindings.some((b) => b.local === (qualifier ? simpleQualifier : name)) && resolveModuleFiles(index, fromFile, i.module).length === 0)) return null;
+
   let lookup = name;
   let importedFiles: Set<string> | null = null;
   if (!isGo && !qualifier) {
