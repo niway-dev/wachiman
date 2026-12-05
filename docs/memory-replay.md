@@ -184,9 +184,9 @@ claim that memory, or the seed, lowers review noise.
 | Freeze commit F | `5c755c12` (2026-11-19) |
 | Evaluated commits, oldest first (N = 9) | `1887f433`, `419bff75`, `2b93096a`, `992e6bb1`, `603a7fbe`, `f2e036eb`, `3bf24993`, `3a33f04a`, `f8d92f25` |
 | Settling commit | `7951ce83` |
-| Skipped | Merge commits, commits over 800 changed lines, release commits and commits that change only CI files (read as "touch no reviewable file") |
+| Skipped | Merge commits and commits over 800 changed lines, as the protocol says. **Deviation:** release commits and commits that change only CI files were also skipped, read as "touch no reviewable file" |
 | Evidence overlap | Every entry cites files only, no pull request, so none can cite an evaluated commit |
-| Wachiman | 1.25.0, from the memory seed branch |
+| Wachiman | 1.25.0, run from source at commit `236cf51` of the memory seed branch (its `src/` was the same for every review) |
 | Model | Claude Sonnet 5.5, effort high, through Claude Code 2.1.336 on the signed-in subscription |
 | Budget | `WACHIMAN_BUDGET_USD=0.66` per review (twice the larger probe cost); ceiling $40 for the whole run |
 | Cost | $14.76 for the 60 reviews (API-price estimates), plus $0.50 for the seed and $0.58 for the two probe reviews |
@@ -195,7 +195,7 @@ claim that memory, or the seed, lowers review noise.
 The shas were chosen and recorded before the first review, but this section was written after the
 runs, not committed before them as step 3 of the protocol asks. They were not changed.
 
-### Counts (the nine evaluated commits; the settling commit is excluded)
+### Counts (findings: the nine evaluated commits, without the settling commit; cost: all ten reviews of the run)
 
 | Run | Findings posted | Blocker | Fix | Consider | Muted | Conventions in scope (sum over the nine reviews) | Cost |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -232,5 +232,5 @@ to lose: the guardrail holds vacuously and says nothing about safety on this win
 
 ### Raw data
 
-The result files, the six homes and the counting script were kept outside the repository, on the
-machine that ran them. The judging sheet does not exist yet.
+The result files, the six homes and the counting script are not in this repository; they stay on the
+machine that ran them until the judging step, which needs them. The judging sheet does not exist yet.
