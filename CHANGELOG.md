@@ -5,6 +5,16 @@
 > (`FSL-1.1-ALv2`). The `LICENSE` file in each release tag says which applies. See the README and
 > [ADR 0013](docs/adr/0013-license-fsl-1-1-alv2.md).
 
+## [1.26.0](https://github.com/niway-dev/wachiman/compare/v1.25.0...v1.26.0) (2026-12-05)
+
+
+### Features
+
+* **local:** run the local review on the signed-in codex behind an experimental switch ([#389](https://github.com/niway-dev/wachiman/issues/389)) ([22f642b](https://github.com/niway-dev/wachiman/commit/22f642b4ec06fbfcadc71a178deb37ab6c086c97))
+* record the calls that produced each finding ([#375](https://github.com/niway-dev/wachiman/issues/375)) ([1ed1df4](https://github.com/niway-dev/wachiman/commit/1ed1df46e58b4b1c72e1da4dde0b1f282713be9c))
+* run a repository's own review prompt beside patrol in wachiman local ([#377](https://github.com/niway-dev/wachiman/issues/377)) ([bc28b02](https://github.com/niway-dev/wachiman/commit/bc28b0213e0f381e57cc040e51efd15fb1b8c5a3))
+* run a repository's own review prompt instead of patrol's task in wachiman local ([#378](https://github.com/niway-dev/wachiman/issues/378)) ([cd39dd0](https://github.com/niway-dev/wachiman/commit/cd39dd09cae8e78f3ba61b2ecf7ae378ac2a0bf1))
+
 ## [1.25.0](https://github.com/niway-dev/wachiman/compare/v1.24.0...v1.25.0) (2026-12-05)
 
 
