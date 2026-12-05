@@ -221,16 +221,14 @@ export function formatPrScope(rows: ReplayRow[], thresholds: number[]): string {
   return out.join("\n");
 }
 
-function main(argv: string[]): number {
+export function main(argv: string[]): number {
   const file = argv.find(
     (a) => !a.startsWith("--") && argv[argv.indexOf(a) - 1] !== "--scope" && argv[argv.indexOf(a) - 1] !== "--threshold",
   );
   const flag = (n: string) => (argv.includes(n) ? argv[argv.indexOf(n) + 1] : undefined);
   const scope = flag("--scope");
   if (!file || (scope !== "run" && scope !== "pr")) {
-    console.error(
-      "usage: bun scripts/ranker-replay.ts <findings.jsonl> --scope run | --scope pr --threshold T[,T...]   (--consider-only is accepted and ignored)",
-    );
+    console.error("usage: bun scripts/ranker-replay.ts <findings.jsonl> --scope run | --scope pr --threshold T[,T...]");
     return 2;
   }
   let rows: ReplayRow[];

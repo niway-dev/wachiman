@@ -1,5 +1,8 @@
-import { describe, expect, test } from "bun:test";
-import { auc, formatPrScope, movedRows, parseJsonl, prStats, runScope, type ReplayRow } from "./ranker-replay";
+import { describe, expect, spyOn, test } from "bun:test";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { auc, formatPrScope, main, movedRows, parseJsonl, prStats, runScope, type ReplayRow } from "./ranker-replay";
 
 const row = (o: Partial<ReplayRow> & { id: string | number }): ReplayRow => ({
   run: "r1",
@@ -151,5 +154,35 @@ describe("parseJsonl", () => {
   });
   test("skips blank lines", () => {
     expect(parseJsonl(`${JSON.stringify(row({ id: 1 }))}\n\n`)).toHaveLength(1);
+  });
+});
+
+describe("main", () => {
+  const file = join(mkdtempSync(join(tmpdir(), "replay-")), "rows.jsonl");
+  writeFileSync(
+    file,
+    [row({ id: 1, label: "golden", behaves: 4 }), row({ id: 2, label: "fp", behaves: 0 })].map((r) => JSON.stringify(r)).join("\n"),
+  );
+  const run = (argv: string[]) => {
+    const out: string[] = [];
+    const log = spyOn(console, "log").mockImplementation((m: string) => void out.push(m));
+    const err = spyOn(console, "error").mockImplementation((m: string) => void out.push(m));
+    try {
+      return { code: main(argv), out: out.join("\n") };
+    } finally {
+      log.mockRestore();
+      err.mockRestore();
+    }
+  };
+  test("finds the file wherever it stands among the flags, and prints each scope", () => {
+    expect(run(["--scope", "run", file])).toMatchObject({ code: 0, out: expect.stringContaining("pooled") });
+    expect(run(["--threshold", "2,3", file, "--scope", "pr"])).toMatchObject({ code: 0, out: expect.stringContaining("T=3") });
+  });
+  test("a missing file, scope or threshold, or a bad threshold, is a usage error", () => {
+    expect(run(["--scope", "run"]).code).toBe(2);
+    expect(run([file]).code).toBe(2);
+    expect(run([file, "--scope", "pr"]).code).toBe(2);
+    expect(run([file, "--scope", "pr", "--threshold", "2,,3"]).code).toBe(2);
+    expect(run([file, "--scope", "pr", "--threshold", "x"]).code).toBe(2);
   });
 });
