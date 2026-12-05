@@ -56,7 +56,6 @@ async function start(mode = "normal", opts: Partial<Parameters<typeof startLangu
   return { ...s, result };
 }
 
-/** Polls until `done` holds, with a deadline generous enough for a loaded machine. */
 async function waitFor(done: () => boolean, deadlineMs = 15_000): Promise<void> {
   const until = Date.now() + deadlineMs;
   while (!done()) {
@@ -203,7 +202,7 @@ describe("startLanguageServer: the handshake", () => {
     const s = setup("no-initialize");
     const result = await startLanguageServer({ language: "go", root: s.root, env: s.env, startTimeoutMs: 300 });
     expect(result.client).toBeNull();
-    expect(result.reason).toMatch(/start|initialize/i);
+    expect(result.reason).toMatch(/did not answer initialize/i);
     const pid = serverPid(s.log);
     await waitFor(() => !alive(pid));
   });
@@ -212,7 +211,7 @@ describe("startLanguageServer: the handshake", () => {
     const s = setup("crash");
     const result = await startLanguageServer({ language: "go", root: s.root, env: s.env, startTimeoutMs: 5000 });
     expect(result.client).toBeNull();
-    expect(result.reason).toBeTruthy();
+    expect(result.reason).toMatch(/exited/);
   });
 });
 
@@ -319,9 +318,13 @@ describe("definition and references", () => {
   });
 
   test("an answer between timeouts keeps the server in use", async () => {
-    const { result } = await start("normal", { requestTimeoutMs: 50 });
-    expect(await result.client!.definition("main.go", 3, 14)).toHaveLength(1);
-    expect(result.client!.stats.gaveUp).toBe(false);
+    // "alternate" ignores every odd definition request, so no three timeouts are ever in a row.
+    const { result } = await start("alternate", { requestTimeoutMs: 300 });
+    const client = result.client!;
+    const answers: unknown[] = [];
+    for (let i = 0; i < 6; i++) answers.push(await client.definition("main.go", 3, 14));
+    expect(answers.filter((a) => a === null)).toHaveLength(3);
+    expect(client.stats).toMatchObject({ requests: 6, timeouts: 3, gaveUp: false });
   });
 
   test("a file that cannot be read gives null, not a request", async () => {

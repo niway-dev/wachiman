@@ -39,7 +39,6 @@ export interface LspStats {
   timeouts: number;
   /** Requests answered with an error, or lost because the server had gone. */
   errors: number;
-  /** The server timed out `MAX_CONSECUTIVE_TIMEOUTS` times in a row (still loading, or stuck) and is no longer asked. */
   gaveUp: boolean;
 }
 

@@ -7,6 +7,7 @@
 import { appendFileSync } from "node:fs";
 
 const mode = process.env.FAKE_LSP_MODE ?? "normal";
+let definitionCalls = 0;
 const logFile = process.env.FAKE_LSP_LOG;
 const log = (entry: unknown) => {
   if (logFile) appendFileSync(logFile, JSON.stringify(entry) + "\n");
@@ -63,6 +64,7 @@ async function handle(m: Wire): Promise<void> {
       return;
     case "textDocument/definition": {
       if (mode === "no-answers") return;
+      if (mode === "alternate" && ++definitionCalls % 2 === 1) return;
       if (mode === "error") return send({ jsonrpc: "2.0", id: m.id, error: { code: -32603, message: "no package for this file" } });
       if (mode === "null") return send({ jsonrpc: "2.0", id: m.id, result: null });
       if (mode === "single") return send({ jsonrpc: "2.0", id: m.id, result: at("pkg/util.go", 9, 5) });

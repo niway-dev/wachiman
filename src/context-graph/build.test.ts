@@ -106,8 +106,10 @@ describe("caps and limits", () => {
   });
 
   const hotRepo = (references: number) => {
-    const callers = Array.from({ length: references }, (_, i) => `export const c${i} = () => hot();`).join("\n");
-    return { "src/hot.ts": "export function hot() {\n  return 1;\n}\n", "src/callers.ts": `import { hot } from "./hot";\n${callers}\n` };
+    const callers = Array.from({ length: references - 1 }, (_, i) => `export const c${i} = () => hot();`).join("\n");
+    return { "src/hot.ts": "export function hot() {\n  return 1;\n}\n", "src/callers.ts": `import { hot } from "./hot";\n${callers}\n`,
+      "src/hot.test.ts": 'import { hot } from "./hot";\ntest("hot", () => hot());\n',
+    };
   };
   const hotDiff = "+++ b/src/hot.ts\n@@ -2,1 +2,1 @@\n-  return 0;\n+  return 1;";
 
