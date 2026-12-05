@@ -13,7 +13,12 @@ export type FileChange = {
   added: number[];
   /** For each run of removed lines, the new-side line that follows it (where the removal sits). */
   removedAt: number[];
+  /** Names of definitions a removal-only hunk deleted whole; they have no place in the head. Absent when none. */
+  removed?: string[];
 };
+
+/** A definition the diff deleted whole: not a symbol of the head, so it maps to no neighbour. */
+export type RemovedSymbol = { file: string; name: string };
 
 export type ChangedSymbol = {
   def: Def;
@@ -24,6 +29,42 @@ export type ChangedSymbol = {
 };
 
 export type DiffInput = string | { file: string; patch: string }[];
+
+const DEFINITION_START = [
+  /^func\s*(?:\([^)]*\)\s*)?([A-Za-z_]\w*)/,
+  /^(?:export\s+)?type\s+([A-Za-z_$][\w$]*)/,
+  /^(?:export\s+)?(?:default\s+)?(?:async\s+)?function\s*\*?\s*([A-Za-z_$][\w$]*)/,
+  /^(?:export\s+)?(?:default\s+)?(?:abstract\s+)?(?:class|interface|enum)\s+([A-Za-z_$][\w$]*)/,
+  /^(?:export\s+)?const\s+([A-Za-z_$][\w$]*)\s*(?::[^=]+)?=\s*(?:async\s*)?(?:\(|function\b)/,
+];
+const NOT_CODE = /"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`[^`]*`|\/\/.*$/g;
+
+/**
+ * The names of the top-level definitions a run of removed lines holds when it holds them whole: the first line of
+ * code starts one (Go `func` or `type`, TypeScript `function`, `class`, `export function`, `const x = (`) and the
+ * brackets balance by the last line. A simple heuristic, not a parse. Empty when the run is only part of one.
+ */
+function wholeDefinitions(removed: string[]): string[] {
+  const names: string[] = [];
+  let depth = 0;
+  let sawCode = false;
+  for (const raw of removed) {
+    const code = raw.replace(NOT_CODE, "");
+    if (code.trim() === "" || /^\s*(\/\*|\*)/.test(raw)) continue;
+    if (depth === 0) {
+      const name = DEFINITION_START.map((re) => re.exec(raw)?.[1]).find((n) => n !== undefined);
+      if (!name) return [];
+      names.push(name);
+    }
+    sawCode = true;
+    for (const ch of code) {
+      if (ch === "{" || ch === "(" || ch === "[") depth++;
+      else if (ch === "}" || ch === ")" || ch === "]") depth--;
+      if (depth < 0) return [];
+    }
+  }
+  return sawCode && depth === 0 ? names : [];
+}
 
 const HUNK = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/;
 
@@ -37,6 +78,8 @@ function parsePatch(file: string | null, lines: string[], start: number, into: M
     let newLine = Number(header[3]);
     i++;
     let inRemoval = false;
+    let hunkAdds = false;
+    const runs: { at: number; text: string[] }[] = [];
     while (i < lines.length && (oldRemaining > 0 || newRemaining > 0)) {
       const row = lines[i]!;
       const mark = row[0];
@@ -46,11 +89,13 @@ function parsePatch(file: string | null, lines: string[], start: number, into: M
       }
       if (mark === "+") {
         inRemoval = false;
+        hunkAdds = true;
         if (file) record(into, file).added.push(newLine);
         newLine++;
         newRemaining--;
       } else if (mark === "-") {
-        if (!inRemoval && file) record(into, file).removedAt.push(newLine);
+        if (!inRemoval) runs.push({ at: newLine, text: [] });
+        runs[runs.length - 1]!.text.push(row.slice(1));
         inRemoval = true;
         oldRemaining--;
       } else {
@@ -60,6 +105,12 @@ function parsePatch(file: string | null, lines: string[], start: number, into: M
         newRemaining--;
       }
       i++;
+    }
+    if (!file) continue;
+    for (const run of runs) {
+      const names = hunkAdds ? [] : wholeDefinitions(run.text);
+      if (names.length === 0) record(into, file).removedAt.push(run.at);
+      else (record(into, file).removed ??= []).push(...names);
     }
   }
   return i;
@@ -99,6 +150,11 @@ export function parseDiff(diff: DiffInput): FileChange[] {
     change.removedAt = [...new Set(change.removedAt)].sort((a, b) => a - b);
   }
   return [...into.values()].sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : 0));
+}
+
+/** The definitions the diff deleted whole, in diff order. A removal inside a definition is not one. */
+export function removedSymbols(diff: DiffInput): RemovedSymbol[] {
+  return parseDiff(diff).flatMap((change) => (change.removed ?? []).map((name) => ({ file: change.file, name })));
 }
 
 export const keyOf = (d: Def) => `${d.file}\0${d.kind}\0${d.name}\0${d.startLine}`;

@@ -119,3 +119,10 @@ describe("renderContextGraph budget", () => {
     expect(text).not.toContain("trimmed");
   });
 });
+
+describe("a removed symbol", () => {
+  test("is one line, with no uses or callers", () => {
+    const text = renderContextGraph({ head: "abc", pr: null, symbols: [], symbolsOmitted: 0, removed: [{ file: "p/a.go", name: "Deleted", removed: true }], notes: [] });
+    expect(text).toBe(['<context-graph head="abc">', "removed: Deleted   p/a.go", "</context-graph>", ""].join("\n"));
+  });
+});

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { rmSync } from "node:fs";
 import { buildIndex } from "../syntax/index.ts";
-import { changedSymbols, parseDiff } from "./changed.ts";
+import { changedSymbols, parseDiff, removedSymbols } from "./changed.ts";
 import { GO_DIFF, GO_FILES, TS_DIFF, TS_FILES, writeRepo } from "./testing.ts";
 
 const roots: string[] = [];
@@ -97,5 +97,40 @@ describe("definitions nested in a function body", () => {
     for (const name of ["Local", "Value", "limit", "name"]) expect(index.defsByName.has(name)).toBe(false);
     const changed = changedSymbols(index, [{ file: "a.ts", patch: "@@ -1,0 +2,3 @@\n+  interface Local {\n+    name: string;\n+  }" }]);
     expect(changed.map((c) => c.def.name)).toEqual(["open"]);
+  });
+});
+
+describe("a definition the diff removed whole", () => {
+  const FILES = { "p/a.go": "package p\n\nfunc Survives() {\n\tdo()\n}\n\nfunc Other() {\n\tdo()\n}\n" };
+  const WHOLE = ["+++ b/p/a.go", "@@ -2,5 +2,3 @@", " ", "-func Deleted() {}", "-", " func Survives() {", " \tdo()"].join("\n");
+
+  test("is a removed symbol, and the definition after it is not reported as changed", async () => {
+    const index = await indexOf(FILES);
+    expect(changedSymbols(index, WHOLE)).toEqual([]);
+    expect(removedSymbols(WHOLE)).toEqual([{ file: "p/a.go", name: "Deleted" }]);
+  });
+
+  test("a multi-line Go function, a doc comment, a TypeScript function and a const arrow are each named", () => {
+    const go = ["+++ b/p/a.go", "@@ -2,7 +2,1 @@", "-// Deleted does it.", "-func (s *S) Deleted(x int) int {", "-\tif x > 0 {", "-\t\treturn x", "-\t}", "-\treturn 0", "-}", " func Survives() {"].join("\n");
+    expect(removedSymbols(go)).toEqual([{ file: "p/a.go", name: "Deleted" }]);
+    const ts = ["+++ b/a.ts", "@@ -1,5 +1,1 @@", "-export function gone(a: string) {", "-  return `}${a}`;", "-}", "-export const arrow = (n: number) => n + 1;", " keep()"].join("\n");
+    expect(removedSymbols(ts)).toEqual([
+      { file: "a.ts", name: "gone" },
+      { file: "a.ts", name: "arrow" },
+    ]);
+  });
+
+  test("a removal inside a definition keeps the current behaviour", async () => {
+    const index = await indexOf(FILES);
+    const inside = ["+++ b/p/a.go", "@@ -3,3 +3,2 @@", " func Survives() {", "-\tdo()", " }"].join("\n");
+    expect(removedSymbols(inside)).toEqual([]);
+    expect(changedSymbols(index, inside).map((c) => c.def.name)).toEqual(["Survives"]);
+  });
+
+  test("a removal that is only part of a definition, or sits in a hunk that adds lines, is not a removed symbol", () => {
+    const part = ["+++ b/p/a.go", "@@ -2,3 +2,1 @@", "-func Deleted() {", "-\tdo()", " func Survives() {"].join("\n");
+    expect(removedSymbols(part)).toEqual([]);
+    const replaced = ["+++ b/p/a.go", "@@ -2,1 +2,1 @@", "-func Old() {}", "+func New() {}"].join("\n");
+    expect(removedSymbols(replaced)).toEqual([]);
   });
 });

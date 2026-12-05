@@ -6,7 +6,7 @@
  */
 import { isTestFile } from "../evidence.ts";
 import type { Def, Ref, SyntaxIndex } from "../syntax/index.ts";
-import { changedSymbols, keyOf, type ChangedSymbol, type DiffInput } from "./changed.ts";
+import { changedSymbols, keyOf, removedSymbols, type ChangedSymbol, type DiffInput } from "./changed.ts";
 import { resolveName, type Resolver } from "./resolve.ts";
 
 export type Provenance = "ast" | "lsp";
@@ -101,8 +101,12 @@ export type ContextGraph = {
   symbols: SymbolFact[];
   /** Changed symbols past the cap. */
   symbolsOmitted: number;
+  /** Definitions the diff deleted whole: no head location, no uses, no callers. */
+  removed: RemovedFact[];
   notes: string[];
 };
+
+export type RemovedFact = { file: string; name: string; removed: true };
 
 export type ContextGraphInput = {
   index: SyntaxIndex;
@@ -202,7 +206,7 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
   for (const symbol of kept) symbols.push(await factsFor(symbol));
   if (resolverCalls >= caps.resolverCalls) notes.push(`language server questions capped at ${caps.resolverCalls}`);
 
-  return { head: input.head ?? null, pr: input.pr ?? null, symbols, symbolsOmitted: changed.length - kept.length, notes };
+  return { head: input.head ?? null, pr: input.pr ?? null, symbols, symbolsOmitted: changed.length - kept.length, removed: removedSymbols(input.diff).map((r) => ({ ...r, removed: true as const })), notes };
 
   async function factsFor(symbol: ChangedSymbol): Promise<SymbolFact> {
     const { def } = symbol;

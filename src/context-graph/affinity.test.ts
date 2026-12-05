@@ -14,7 +14,7 @@ const symbol = (over: { file: string; uses?: string[]; callers?: string[] }) =>
     receiver: null,
     callers: { total: 0, shown: (over.callers ?? []).map((f) => ({ file: f })), commonName: null },
   }) as unknown as SymbolFact;
-const graphOf = (...symbols: SymbolFact[]): ContextGraph => ({ head: null, pr: null, symbols, symbolsOmitted: 0, notes: [] });
+const graphOf = (...symbols: SymbolFact[]): ContextGraph => ({ head: null, pr: null, symbols, symbolsOmitted: 0, removed: [], notes: [] });
 
 describe("fileAffinity", () => {
   test("weighs the edges from a changed symbol's file to the files it uses and is called from, both ways, for files in the change", () => {

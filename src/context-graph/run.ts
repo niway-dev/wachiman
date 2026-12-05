@@ -146,7 +146,7 @@ export async function runContextGraph(input: ContextGraphRunInput): Promise<Cont
     }
     const lspText = lspNotes.length > 0 ? lspNotes.sort().join("; ") : input.lsp === "auto" && !serversAllowed ? "off (auto: not a local review)" : "off";
 
-    const block = graph.symbols.length > 0 ? renderContextGraph(graph, input.budgetBytes) : "";
+    const block = graph.symbols.length + graph.removed.length > 0 ? renderContextGraph(graph, input.budgetBytes) : "";
     const bytes = Buffer.byteLength(block);
     const truncated = block.includes("(trimmed to fit ");
     const json = JSON.stringify(

@@ -106,6 +106,7 @@ function render(graph: ContextGraph, shape: Shape, trimmed: string): string {
   const attrs = [graph.pr ? ` pr="${attr(graph.pr)}"` : "", graph.head ? ` head="${attr(graph.head)}"` : ""].join("");
   const rows: string[] = [];
   for (const symbol of graph.symbols.slice(0, shape.symbols)) rows.push(...symbolLines(symbol, shape));
+  for (const removed of graph.removed) rows.push(`removed: ${removed.name}   ${removed.file}`);
   const omitted = graph.symbolsOmitted + (graph.symbols.length - Math.min(shape.symbols, graph.symbols.length));
   if (omitted > 0) rows.push(`${omitted} more changed symbols not shown`);
   for (const note of graph.notes) rows.push(`note: ${note}`);

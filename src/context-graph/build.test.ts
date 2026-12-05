@@ -148,6 +148,15 @@ describe("a call on a parameter of the changed function", () => {
   });
 });
 
+describe("a definition the diff removed whole", () => {
+  test("is listed as removed, and the definition after it is not a changed symbol", async () => {
+    const files = { "p/a.go": "package p\n\nfunc Survives() {\n\tdo()\n}\n" };
+    const graph = await graphOf(files, ["+++ b/p/a.go", "@@ -2,3 +2,2 @@", " ", "-func Deleted() {}", " func Survives() {", " \tdo()"].join("\n"));
+    expect(graph.symbols).toEqual([]);
+    expect(graph.removed).toEqual([{ file: "p/a.go", name: "Deleted", removed: true }]);
+  });
+});
+
 describe("a call to a same-named definition", () => {
   const files = {
     "srv/db.go": "package srv\n\ntype DB struct{}\n\nfunc (d *DB) Close() error {\n\treturn nil\n}\n",
