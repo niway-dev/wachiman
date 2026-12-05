@@ -22,7 +22,7 @@ the flow questions and evidence design already chose vendored tree-sitter as the
    for TypeScript), only for names tree-sitter cannot tie to one definition. Wachiman never installs one, and
    any failure falls back to tree-sitter without failing the review. The server runs in the reviewed checkout,
    which is the pull request's own content, so it gets a scrubbed environment (`PATH`, `LANG`, and a fresh temporary
-   `HOME`; for Go also no network, the local toolchain and private caches), never the job's tokens or keys.
+   `HOME`; for Go also no network, the local toolchain, a private build cache, and the existing module cache read offline), never the job's tokens or keys.
 4. Names with 50 or more references are dropped, not capped.
 
 ## Alternatives rejected

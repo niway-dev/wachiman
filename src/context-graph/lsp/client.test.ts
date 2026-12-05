@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { type LanguageServerClient, startLanguageServer } from "./client";
@@ -75,6 +75,20 @@ const alive = (pid: number) => {
 type Wire = ReturnType<typeof JSON.parse>;
 const serverPid = (log: () => Wire[]) => log().find((e) => e.started)?.started.pid as number;
 
+describe("a server behind a version-manager shim", () => {
+  test("is started from the real file the manager names, not from the shim", async () => {
+    const real = setup();
+    const shims = tempDir();
+    writeFileSync(join(shims, "mise"), `#!/bin/sh\necho "${join(real.bin, "gopls")}"\n`);
+    chmodSync(join(shims, "mise"), 0o755);
+    symlinkSync(join(shims, "mise"), join(shims, "gopls"));
+    const result = await startLanguageServer({ language: "go", root: real.root, env: { ...process.env, PATH: `${shims}:/usr/bin:/bin` } });
+    if (result.client) clients.push(result.client);
+    expect(result.client).not.toBeNull();
+    expect(result.client!.command).toBe(join(real.bin, "gopls"));
+  });
+});
+
 describe("the environment of the server", () => {
   const secrets = {
     ANTHROPIC_API_KEY: "sk-ant-secret",
@@ -122,13 +136,20 @@ describe("the environment of the server", () => {
     expect(existsSync(env.HOME!)).toBe(false);
   });
 
+  test("Go reads the existing module cache of the job instead of an empty one", async () => {
+    const cache = tempDir();
+    expect((await started("go", { GOMODCACHE: cache })).env.GOMODCACHE).toBe(cache);
+    const gopath = tempDir();
+    expect((await started("go", { GOPATH: gopath })).env.GOMODCACHE).toBe(join(gopath, "pkg", "mod"));
+  });
+
   test("Go gets a private cache, no network, the local toolchain and a read-only module graph", async () => {
     const { env } = await started("go");
     expect(env.GOTOOLCHAIN).toBe("local");
     expect(env.GOPROXY).toBe("off");
     expect(env.GOFLAGS).toBe("-mod=readonly");
     expect(env.GOWORK).toBe("off");
-    for (const key of ["GOPATH", "GOCACHE", "GOMODCACHE"]) expect(env[key]!.startsWith(dirname(env.HOME!))).toBe(true);
+    for (const key of ["GOPATH", "GOCACHE"]) expect(env[key]!.startsWith(dirname(env.HOME!))).toBe(true);
   });
 
   test("Go keeps the workspace file of the root when it has one", async () => {
