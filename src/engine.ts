@@ -7141,7 +7141,8 @@ interface ReviewScope {
  * - a file the change does not touch: kept when it exists at the head and its line is in it (line 0
  *   is the whole file), so the finding is posted outside the diff (ADR 0030). A path that leaves
  *   the head, a line past the end, and a line in a file too large to count (`repoLineCounter` does
- *   not read it) are dropped; a whole-file finding on such a file stays.
+ *   not read it) are dropped; a whole-file finding on such a file stays, unless `wholeFileLines` is
+ *   false (the own prompt cites 1-based lines only, spec layer 2).
  * Drops are logged, so a lost finding leaves a trace.
  */
 function batchFileFindings(
@@ -7151,6 +7152,7 @@ function batchFileFindings(
   batchFiles: ReadonlySet<string>,
   scope: ReviewScope,
   source: ReturnType<typeof callSource>,
+  wholeFileLines = true,
 ) {
   const lineCounter = deps.lineCounter ?? repoLineCounter(headDir);
   const checked = checkOutput(relativisePaths(raw, headDir), lineCounter, deps.warn);
@@ -7170,6 +7172,10 @@ function batchFileFindings(
     }
     if (scope.changedFiles.has(f.path)) {
       notReviewed++;
+      continue;
+    }
+    if (f.line === 0 && !wholeFileLines) {
+      missing++;
       continue;
     }
     const count = leavesHead(f.path) ? null : lineCounter(f.path);
@@ -7272,6 +7278,7 @@ function settleOwnCall(
       new Set(files.map((f) => f.filename)),
       scope,
       callSource(deps, limits, "prompt", r.model),
+      false,
     );
   } catch (error) {
     deps.warn(
