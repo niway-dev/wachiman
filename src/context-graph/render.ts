@@ -94,7 +94,6 @@ function fieldLines(symbol: SymbolFact, printed: Printed): string[] {
   return rows;
 }
 
-
 function useLines(use: UseFact, bodyLines: number, printed: Printed, suffix = ""): string[] {
   const head = `    ${use.signature}   ${where(use)}${tag(use.provenance)}${suffix}`;
   if (use.inDiff) return [`${head}  (in diff)`];

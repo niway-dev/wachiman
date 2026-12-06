@@ -212,7 +212,9 @@ describe("rankChangedSymbols", () => {
   });
 
   test("production logic is dealt one per file per round, so a file with many small changes does not crowd out another", () => {
-    const many = [1, 10, 20, 30].map((start) => changedOf("src/big.ts", `step${start}`, "function", start, start + 2, [start, start + 1, start + 2]));
+    const many = [1, 10, 20, 30].map((start) =>
+      changedOf("src/big.ts", `step${start}`, "function", start, start + 2, [start, start + 1, start + 2]),
+    );
     const other = changedOf("src/small.ts", "pick", "function", 1, 3, [1, 2]);
     expect(names(rankChangedSymbols([...many, other]))).toEqual(["step1", "pick", "step10", "step20", "step30"]);
   });
