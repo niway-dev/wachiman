@@ -1,4 +1,4 @@
-import { extname } from "node:path";
+import { extname, isAbsolute } from "node:path";
 import { readHeadLines, spawnGit, type GitRunner } from "../evidence.ts";
 import { trackedFiles } from "../evidence-search.ts";
 import { buildIndex } from "../syntax/index.ts";
@@ -14,7 +14,7 @@ import {
 } from "./lsp/client.ts";
 import { indexableFiles } from "./indexable.ts";
 import { renderContextGraph } from "./render.ts";
-import type { Loc, Resolver } from "./resolve.ts";
+import type { Resolver, ResolveResult } from "./resolve.ts";
 
 export type ContextGraphRunInput = {
   /** The checkout of the head: files are read and the servers started here. */
@@ -33,7 +33,7 @@ export type ContextGraphRunInput = {
   git?: GitRunner;
   now?: () => number;
   /** Swapped in tests. */
-  startServer?: (language: LspLanguage, root: string) => Promise<StartResult>;
+  startServer?: (language: LspLanguage, root: string, touchedFiles: readonly string[]) => Promise<StartResult>;
 };
 
 export type ContextGraphRun =
@@ -69,25 +69,37 @@ const familyOf = (file: string): "go" | "typescript" | null => {
 
 const languageOfFile = (file: string): LspLanguage | undefined => LANGUAGE_OF[extname(file).toLowerCase()];
 
+/** What a resolver counts per language: names asked, answered with one place in the repository, and proved external. */
+export type ResolverTally = { asked: number; resolved: number; external: number };
+
+/** A file a server answered with that is outside the repository: `../` up from the root, or absolute on another drive. */
+const isExternalPath = (file: string) => file.startsWith("..") || isAbsolute(file);
+
 /**
  * The language servers see a line as 1-based and a column as a 0-based UTF-16 code unit. The index records each
  * reference's column in UTF-16 code units, so the column goes through unchanged.
  */
 export function resolverOf(
   clients: Map<LspLanguage, LanguageServerClient>,
-  tally?: Map<LspLanguage, { asked: number; resolved: number }>,
+  tally?: Map<LspLanguage, ResolverTally>,
 ): Resolver {
   return {
-    async definition(file, line, col): Promise<Loc | null> {
+    async definition(file, line, col): Promise<ResolveResult> {
       const language = languageOfFile(file);
       const client = language ? clients.get(language) : undefined;
       if (!client) return null;
       const counts = tally?.get(language!);
       if (counts) counts.asked++;
       const found = await client.definition(file, line, col);
-      if (!found || found.length !== 1) return null;
+      if (!found || found.length === 0) return null;
+      const local = found.filter((l) => !isExternalPath(l.file));
+      if (local.length === 0) {
+        if (counts) counts.external++;
+        return { kind: "external" };
+      }
+      if (local.length !== 1) return null;
       if (counts) counts.resolved++;
-      return { file: found[0]!.file, line: found[0]!.line, col: found[0]!.character };
+      return { kind: "local", loc: { file: local[0]!.file, line: local[0]!.line, col: local[0]!.character } };
     },
   };
 }
@@ -124,15 +136,16 @@ export async function runContextGraph(input: ContextGraphRunInput): Promise<Cont
         if (language) wanted.add(language);
       }
     }
-    const start = input.startServer ?? ((language, root) => startLanguageServer({ language, root }));
+    const start = input.startServer ?? ((language, root, touchedFiles) => startLanguageServer({ language, root, touchedFiles }));
+    const touchedFiles = input.files.map((f) => f.filename);
     const lspNotes: string[] = [];
-    const tally = new Map<LspLanguage, { asked: number; resolved: number }>();
+    const tally = new Map<LspLanguage, ResolverTally>();
     await Promise.all(
       [...wanted].map(async (language) => {
-        const result = await start(language, input.repoDir).catch((error) => ({ client: null, reason: String(error) }) as StartResult);
+        const result = await start(language, input.repoDir, touchedFiles).catch((error) => ({ client: null, reason: String(error) }) as StartResult);
         if (result.client) {
           clients.set(language, result.client);
-          tally.set(language, { asked: 0, resolved: 0 });
+          tally.set(language, { asked: 0, resolved: 0, external: 0 });
         } else {
           lspNotes.push(/not found/.test(result.reason) ? `not found: ${result.reason}` : `not started: ${result.reason}`);
         }
@@ -150,8 +163,14 @@ export async function runContextGraph(input: ContextGraphRunInput): Promise<Cont
     const graphMs = now() - graphStarted;
     for (const [language, client] of clients) {
       const counts = tally.get(language)!;
-      let note = `started ${binaryOf(client)} in ${client.stats.startMs} ms, answered ${counts.resolved} of ${counts.asked} ambiguous name(s) with one location`;
-      if (client.stats.gaveUp) note += `, gave up after ${MAX_CONSECUTIVE_TIMEOUTS} timeouts`;
+      const stats = client.stats;
+      let note = `started ${binaryOf(client)} in ${stats.startMs} ms, answered ${counts.resolved} local + ${counts.external} external of ${counts.asked} ambiguous name(s)`;
+      if (stats.errors > 0 || stats.timeouts > 0) {
+        note += `, ${stats.errors} errors, ${stats.timeouts} timeouts`;
+        if (stats.lastError) note += ` (${stats.lastError})`;
+      }
+      if (stats.gaveUp) note += `, gave up after ${MAX_CONSECUTIVE_TIMEOUTS} timeouts`;
+      if (stats.diagnostic) note += ` (${stats.diagnostic})`;
       lspNotes.push(note);
     }
     const lspText =
