@@ -11,6 +11,7 @@ import { branchRepo, git, removeTempRepos } from "../../test/support/temp-repo";
 import { parseMemoryFile } from "./entries";
 import {
   candidatesDir,
+  isCandidate,
   newCandidate,
   proposability,
   readCandidate,
@@ -294,6 +295,20 @@ describe("what show prints is what propose commits", () => {
     expect(s.run("candidates").stderr).toContain(`${c.id}.json is not listed`);
     writeCandidate(s.home, s.key, c);
     expect(s.run("show", c.id).stdout).toBe(renderEntry(c));
+  });
+});
+
+describe("a stored candidate's evidence shape", () => {
+  const base = newCandidate(
+    { kind: "convention", scope: "src/**", rule: "Prefer named exports.", why: "Renames show." },
+    { date: "2026-11-18", source: "instruction", agent: false, pr: 1 },
+    "2026-11-18",
+  );
+  test("a file belongs only to seed evidence of kind file", () => {
+    const seedFile = { date: "2026-11-18", source: "seed", seed: "file", file: "docs/a.md", agent: false };
+    expect(isCandidate({ ...base, evidence: [seedFile] })).toBe(true);
+    expect(isCandidate({ ...base, evidence: [{ ...base.evidence[0], file: "docs/a.md" }] })).toBe(false);
+    expect(isCandidate({ ...base, evidence: [{ ...seedFile, seed: "fixed", pr: 3 }] })).toBe(false);
   });
 });
 

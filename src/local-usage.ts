@@ -176,6 +176,29 @@ export function runStartOf(p: {
   };
 }
 
+/** The run `wachiman memory seed` records for its one model call: a commit, not a change under review. */
+export function seedRunStart(p: {
+  repoDir: string;
+  sha: string;
+  config: { model: string; effort?: string };
+  provider: Pick<ProviderAdapter, "auth" | "name">;
+  engineVersion: string;
+}): RunStart {
+  return {
+    repoDir: p.repoDir,
+    configDir: p.repoDir,
+    command: "seed",
+    targetKind: "commit",
+    baseSha: p.sha,
+    headSha: p.sha,
+    wachimanVersion: p.engineVersion,
+    provider: p.provider.name,
+    model: p.config.model,
+    ...(p.config.effort ? { effort: p.config.effort } : {}),
+    credential: p.provider.auth ?? "unknown",
+  };
+}
+
 /** Spec, "How a run is recorded", step 4. */
 export function runEndOf(result: ReviewResult, input: ReviewInput, exitCode: number): RunEnd {
   const sizes = new Map(input.files.map((f) => [f.filename, f]));

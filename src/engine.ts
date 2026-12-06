@@ -2589,12 +2589,13 @@ function withOwnChange(file: ReviewFile, inPr: ReviewFile | undefined, then: str
 
 export interface RawThread {
   isResolved: boolean;
+  isOutdated?: boolean;
   path: string;
   line: number | null;
   comments: {
     nodes: {
       databaseId: number;
-      author: { login: string } | null;
+      author: { login: string; __typename?: string } | null;
       authorAssociation: string;
       body: string;
       createdAt?: string;
@@ -2659,8 +2660,8 @@ export function fetchThreadPages(gh: GhFn, repo: string, pr: number): ThreadPage
   const [owner, name] = repo.split("/");
   const query = `query($owner: String!, $name: String!, $pr: Int!, $after: String) {
     repository(owner: $owner, name: $name) { pullRequest(number: $pr) {
-      reviewThreads(first: 100, after: $after) { pageInfo { hasNextPage endCursor } nodes { isResolved path line
-        comments(first: 30) { nodes { databaseId author { login } authorAssociation body createdAt } } } } } } }`;
+      reviewThreads(first: 100, after: $after) { pageInfo { hasNextPage endCursor } nodes { isResolved isOutdated path line
+        comments(first: 30) { nodes { databaseId author { login __typename } authorAssociation body createdAt } } } } } } }`;
   const threads: RawThread[] = [];
   let after: string | null = null;
   for (let pages = 0; pages < MAX_THREAD_PAGES;) {

@@ -6,6 +6,9 @@
   decision 2 of [ADR 0035](0035-a-rebuildable-sqlite-index-beside-the-run-files.md). The design it
   follows is the [stage 1 spec](../specs/2026-12-02-local-usage-log-design.md); the wider picture,
   including what may later be sent, is in the [base decisions](../specs/2026-12-02-usage-log-base-decisions.md).
+  Amended by [ADR 0075](0075-memory-seed-is-a-memory-source-and-conventions-reach-the-prompt-only-in-scope.md)
+  (decision 2: `memory seed`'s drafting call is also recorded); amendment pending implementation in the
+  memory seed stack (see the [memory seed issue](https://github.com/niway-dev/wachiman/issues/381)).
 - **Date:** 2026-12-02
 
 ## Context

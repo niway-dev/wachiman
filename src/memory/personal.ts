@@ -26,7 +26,7 @@ import { join, sep } from "node:path";
 import { instructionFileOf, MAX_INSTRUCTION_BYTES } from "../engine";
 import { spawnGit, type GitRunner } from "../evidence";
 import { normaliseRemote } from "../history/store";
-import { candidateProblem, CANDIDATE_FORMAT, type Candidate } from "./candidates";
+import { candidateProblem, CANDIDATE_FORMAT, parseEvidenceLine, type Candidate } from "./candidates";
 import { parseMemoryFile } from "./entries";
 import { ARCHIVE_FILE, cutMemoryNote, type MemorySource } from "./load";
 import { applyCandidate, introducedProblems, Refused, type ProposeIo, type ProposeResult } from "./propose";
@@ -285,13 +285,17 @@ export function candidatesFromPersonal(dir: string, only: string[]): { candidate
       why: e.why,
       ...(e.holdsWhile ? { holdsWhile: e.holdsWhile } : {}),
       added: e.added,
-      evidence: e.evidence.map((text) => ({
-        date: /^\d{4}-\d{2}-\d{2}/.exec(text)?.[0] ?? e.added,
-        source: "instruction" as const,
-        agent: false,
-        branch: "personal",
-        text,
-      })),
+      evidence: e.evidence.map((text) => {
+        const parsed = parseEvidenceLine(text);
+        if (parsed?.source === "seed") return { ...parsed, text };
+        return {
+          date: /^\d{4}-\d{2}-\d{2}/.exec(text)?.[0] ?? e.added,
+          source: "instruction" as const,
+          agent: false,
+          branch: "personal",
+          text,
+        };
+      }),
     };
     const problem = candidateProblem(candidate);
     if (problem) skipped.push(`${e.id}: ${problem}`);

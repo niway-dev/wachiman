@@ -99,6 +99,7 @@ equals sign: `-c <path>` did not replace the working directory's config in Bun 1
 | `memory archive <id>` | Moves one entry to `.wachiman/memory/archive.md` in the working tree. See [`memory`](#memory). |
 | `memory remember <pr>` | The write job of memory in Actions: records the entry the operator approved with `/wachiman remember <id>` as the whole comment of a thread reply. See [`memory`](#memory). |
 | `memory candidates`, `add`, `show`, `propose` | Keeps memory candidates on the laptop and proposes an approved entry as one commit on the branch `wachiman/memory`. No model call. See [`memory`](#memory). |
+| `memory seed` | Proposes first memory entries for a repository that has few: drafts from the repository's files and its merged pull requests' review threads, with one model call, and `memory seed --accept <id>...` to keep the ones you name. See [`memory`](#memory). |
 | `--setup-profile [<name>]` | The same as `profile create [<name>]`: creates `~/.wachiman/claude-<name>` (default name `isolated`) and starts `claude` in it so you can sign in. |
 
 ### Incremental reviews
@@ -425,7 +426,7 @@ Two differences from `local` that matter:
 - **It reads the history store without `--history`.** It needs the stored review to ground the
   answer. This is a deliberate exception to the `--history` row of the `local` table, which says
   the store is written only when that flag is given. `ask` writes nothing to the history store; the only
-  file it writes besides `--output` (if you pass one) is its row in the [usage log](usage-log.md), which every `local`, `loop` and `ask` run writes. The local promise in
+  file it writes besides `--output` (if you pass one) is its row in the [usage log](usage-log.md), which every `local`, `loop` and `ask` run writes, and so does the drafting call of `memory seed`. The local promise in
   [ADR 0019](adr/0019-a-review-core-behind-source-and-sink-ports-and-a-local-subscription-mode.md)
   (no telemetry unless you opted in, no GitHub request) is unchanged.
 - **It refuses `ANTHROPIC_API_KEY`, as `local` does**, so the call goes to your subscription.
@@ -811,6 +812,8 @@ wachiman memory show <id> [--repo-dir <dir>]
 wachiman memory propose <id> [--personal | --team] [--repo-dir <dir>]
 wachiman memory propose --from-personal [<id>...] [--repo-dir <dir>]
 wachiman memory remember <pr> [--repo-dir <dir>]
+wachiman memory seed [--at <commit>] [--limit-prs <n>] [--force] [--format terminal|json] [--output <file>] [--profile <name>] [--repo-dir <dir>]
+wachiman memory seed --accept <id>... [--repo-dir <dir>]
 ```
 
 Repository memory is a set of Markdown files in `.wachiman/memory/` at the repository root
@@ -946,12 +949,16 @@ only after the owner approves it.
   (for an exception), `--title <text>` sets a short heading (default: the start of the rule) and
   `--branch <name>` names the branch an instruction came from (default: the current branch). The id is the digest of
   kind, scope, rule, why and `holds while`, so adding the same entry again only adds evidence. There
-  are three sources. `--source instruction` (the default) is an explicit instruction with a reason, from
+  are four sources. `--source instruction` (the default) is an explicit instruction with a reason, from
   the current branch or `--pr <n>`; it is proposable with one piece of evidence. `--source judged` and
   `--source fixed` need `--finding <id>`: the evidence is checked against the local loop history (a
   `wrong` verdict with a reason, or the loop's `probably-fixed` mark) and its reference is the loop's
-  branch or `--pr`. A fix supports only a convention, never an exception. Reactions and silence are
-  not a source. `--agent` records that an agent wrote the reply.
+  branch or `--pr`. `--source seed` is evidence a seed draft cites, named item by item with
+  `--seed-file <path>` (a repository path at the seed commit) and `--seed-pr <n>=<kind>` (`kind` is
+  `fixed`, `rejected`, `instruction` or `operator-instruction`), both repeatable; it refuses `--finding`,
+  `--pr` and `--branch`, and is not checked against a commit or GitHub when added (the checks are
+  `memory seed`'s). A fix supports only a convention, never an exception, whatever the source.
+  Reactions and silence are not a source. `--agent` records that an agent wrote the reply.
 - `memory candidates` lists them and says which can be proposed, which were proposed, and which were
   written to your personal memory (`personal <date>`, still proposable to the team): a candidate found by the tool needs
   `memory.min_evidence` pieces of evidence (default 2) from different pull requests or branches;
@@ -989,6 +996,63 @@ only after the owner approves it.
   opens the draft pull request when none is open. Exit 1 when it refused or failed, and also after
   `recorded` when only the draft pull request could not be opened (the entry is on the branch; open
   the pull request by hand or run the command again).
+
+**Seeding memory (layer 2).** `memory seed` drafts first entries for a repository that has few
+([ADR 0075](adr/0075-memory-seed-is-a-memory-source-and-conventions-reach-the-prompt-only-in-scope.md),
+[the design](specs/2026-12-05-memory-seed-design.md)). It is two steps, and nothing takes effect
+before the second.
+
+1. `wachiman memory seed` reads, then makes one model call on your signed-in Claude Code (the
+   account and profile selection of `wachiman local`; `--profile <name>` picks one), checks every
+   draft in code and stores up to 10 valid ones on this machine, each shown in full with its id.
+   Rejected drafts are listed with their reasons. Your personal memory is not touched.
+2. `wachiman memory seed --accept <id>...` writes each draft you name into your personal memory,
+   with its seed evidence. There is no accept-all: `all` is refused, so each entry's exact text is a
+   choice.
+
+*The gate.* Without `--force`, the seed stops with exit 0 when 5 or more entries are already loaded
+(`index.md`, every area file its table names, and your personal memory, with no changed-path
+filter), and says so before any model call or GitHub read. `--force` drafts anyway, and a draft that
+repeats a loaded entry is rejected.
+
+*What it reads.* Files come from git's object store at one commit, never the working tree: `docs/adr/**`,
+`biome.json*`, `.eslintrc*`, `eslint.config.*`, `.prettierrc*`, `tsconfig*.json`, `CODEOWNERS`,
+`.github/CODEOWNERS` and `CONTRIBUTING.md`, each cut at 16 KB and all together at 160 KB. The commit is
+`--at <commit>`, or the default branch head as `wachiman local` finds its base (`origin/HEAD`, else
+`main`). Through `gh` it reads the merged pull requests of the repository `origin` names: a
+github.com remote is used as it is, and a remote on an SSH host alias (such as `git@work:acme/widgets.git`)
+is confirmed with `gh repo view`, which resolves the host `gh` is signed in to, and that repository must hold your clone's first
+commit; when `gh` cannot
+confirm it the command stops with a usage error that names the host (a GitHub Enterprise host that
+`gh` is not signed in to is therefore not read). The pull requests it reads are those merged before that commit's date (at most `--limit-prs`, default 100, taken in GitHub's search order, newest created first, so a pull request
+opened long before it merged can fall outside the window; `--at` therefore also bounds the history) and their review threads. A thread whose comments are all from bot accounts is
+dropped, and a thread that a bot opened is kept only when a non-bot account replied. A thread is
+"fixed" when GitHub marks its cited lines as changed by a later commit of the pull request. The model
+works in a read-only copy of the commit, so it can check a rule against the code. The reads from
+`gh` share a budget of 10 minutes; when it runs out, the output names the pull request it stopped at and
+the older ones go without threads. The threads file the model reads is cut at 400 KB: the newest pull
+requests are kept, the oldest threads are left out, and the output says how many.
+
+*Evidence.* Each draft cites files at the commit or merged pull requests from the window. A
+pull request cited as evidence must have a review thread left after the bot filter. A
+`fixed` item needs a fixed thread in that pull request. An `operator-instruction` item needs a comment
+by the login `gh` is signed in as (`gh api user`) in that pull request; otherwise it counts as a plain
+`instruction`, which, like a fixed or rejected finding, needs `memory.min_evidence` different pull
+requests. A file is enough alone. The hygiene rules (one rule of at most 240 characters; no pull
+request number, commit hash, date, version or line reference in the rule, the why, the title or holds-while; no path
+exclusions; at most 10 drafts) are checked in code. An exception with a `fixed` item is refused: a fix
+supports only a convention.
+
+*Output.* `--format json` prints the object `wachiman.memory-seed/1` (`base`, `loaded`, `drafts`,
+`rejected`, `overCap`, `malformed`, `notes`, and `earlierDrafts` (`count`, `at`, `outcome`: `replaced` or
+`kept`) when an earlier run left unaccepted drafts; with the gate, `gated` (`message`, `loaded`) and no drafts), and `--output
+<file>` writes the result to that file instead of printing it. Exit 0 on a result (including no
+valid draft and the gate), 1 when the call failed or its output was not a list of drafts (nothing is
+stored, and an earlier set of drafts stays), 2 on a usage error (including a drafts file that cannot be read: the run stops before any model call and leaves it as it is). If `--output` cannot be written, the result is printed instead and the exit is 1. The drafts are kept in
+`~/.wachiman/memory-seed/<repository key>.json`. A run with valid drafts replaces the earlier
+unaccepted ones and says so; a run with none keeps them and says when they were made. The drafting options take
+`--name value` or `--name=value`; `--accept` takes its ids as separate arguments. The drafting call is recorded in the [usage log](usage-log.md) as a `seed`
+run; Ctrl-C stops it, removes its temporary copies, stores nothing and exits 130.
 
 **Measuring what memory does (layer 7).** `memory report` prints what the local history says,
 without calling a model. It writes nothing, except that a run file in the history that cannot be read is set aside under a new name (with a warning), as in every command that reads the history:

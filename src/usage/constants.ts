@@ -7,7 +7,7 @@ export { OPERATIONS, type Operation };
 export const CREDENTIALS = [...PROVIDER_AUTHS, "unknown"] as const;
 export type Credential = ProviderAuth | "unknown";
 
-export const COMMANDS = ["local", "loop", "ask"] as const;
+export const COMMANDS = ["local", "loop", "ask", "seed"] as const;
 export type Command = (typeof COMMANDS)[number];
 
 export const TARGET_KINDS = ["branch", "commit", "range", "working-tree", "pull-request"] as const;

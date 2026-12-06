@@ -15,6 +15,7 @@ import {
   EVIDENCE_SOURCES,
   newCandidate,
   proposability,
+  SEED_KINDS,
   readCandidate,
   readCandidates,
   renderEntry,
@@ -25,6 +26,7 @@ import {
   type Candidate,
   type Evidence,
   type EvidenceSource,
+  type SeedKind,
 } from "./candidates";
 import type { GhFn } from "../engine";
 import { proposeCandidate, teamHasMemory, type ProposeDeps } from "./propose";
@@ -41,13 +43,17 @@ import {
 export const CAPTURE_SUBCOMMANDS = ["candidates", "add", "show", "propose"] as const;
 
 /** The options each capture subcommand accepts: the parser below reads this, and the loop skill's commands are tested against it. */
-export const CAPTURE_OPTIONS: Record<(typeof CAPTURE_SUBCOMMANDS)[number], { values: readonly string[]; flags: readonly string[] }> = {
+export const CAPTURE_OPTIONS: Record<
+  (typeof CAPTURE_SUBCOMMANDS)[number],
+  { values: readonly string[]; flags: readonly string[]; repeatable?: readonly string[] }
+> = {
   candidates: { values: ["--format"], flags: [] },
   show: { values: [], flags: [] },
   propose: { values: [], flags: ["--personal", "--team", "--from-personal"] },
   add: {
     values: ["--file", "--kind", "--scope", "--rule", "--why", "--holds-while", "--title", "--source", "--finding", "--pr", "--branch"],
     flags: ["--agent"],
+    repeatable: ["--seed-file", "--seed-pr"],
   },
 };
 
@@ -68,13 +74,21 @@ export interface CaptureContext {
 
 interface Parsed {
   values: Map<string, string>;
+  /** The occurrences of each repeatable option, in order. */
+  lists: Map<string, string[]>;
   flags: Set<string>;
   positional: string[];
 }
 
 /** `--x v`, `--x=v` and bare flags; anything else starting with `--` is a usage error. */
-function parseOptions(argv: string[], sub: string, valueOptions: readonly string[], flagOptions: readonly string[]): Parsed {
-  const out: Parsed = { values: new Map(), flags: new Set(), positional: [] };
+function parseOptions(
+  argv: string[],
+  sub: string,
+  valueOptions: readonly string[],
+  flagOptions: readonly string[],
+  repeatOptions: readonly string[] = [],
+): Parsed {
+  const out: Parsed = { values: new Map(), lists: new Map(), flags: new Set(), positional: [] };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (!arg.startsWith("--")) {
@@ -86,15 +100,17 @@ function parseOptions(argv: string[], sub: string, valueOptions: readonly string
     if (flagOptions.includes(name)) {
       if (eq !== -1) throw new UsageError(`${name} takes no value.`);
       out.flags.add(name);
-    } else if (valueOptions.includes(name)) {
-      if (out.values.has(name)) throw new UsageError(`${name} was given twice.`);
+    } else if (valueOptions.includes(name) || repeatOptions.includes(name)) {
+      const repeat = repeatOptions.includes(name);
+      if (!repeat && out.values.has(name)) throw new UsageError(`${name} was given twice.`);
       const v = eq === -1 ? argv[++i] : arg.slice(eq + 1);
       if (v === undefined) throw new UsageError(`${name} needs a value.`);
       if (eq === -1 && v.startsWith("--"))
         throw new UsageError(
           `${name} needs a value, and "${v}" looks like another option. A value that starts with "--" is written ${name}=${v}.`,
         );
-      out.values.set(name, v);
+      if (repeat) out.lists.set(name, [...(out.lists.get(name) ?? []), v]);
+      else out.values.set(name, v);
     } else {
       throw new UsageError(`Unknown option "${name}" for wachiman memory ${sub}.`);
     }
@@ -110,6 +126,27 @@ const oneId = (p: Parsed, sub: string) => {
 function currentBranch(repoDir: string): string | undefined {
   const r = spawnGit(["symbolic-ref", "--short", "-q", "HEAD"], { cwd: repoDir, timeoutMs: 30_000 });
   return r.status === 0 && r.stdout.trim() !== "" ? r.stdout.trim() : undefined;
+}
+
+/** `--seed-file <path>`: a repository path at the base commit, never absolute and never climbing out. */
+function parseSeedFile(v: string): Evidence {
+  const path = v.trim();
+  if (
+    path === "" ||
+    path.startsWith("/") ||
+    path.includes("\\") ||
+    path.split("/").some((part) => part === ".." || part === "" || part === ".")
+  )
+    throw new UsageError(`--seed-file must be a path inside the repository, such as docs/adr/0056-x.md; got "${v}".`);
+  return { date: "", source: "seed", seed: "file", file: path, agent: false };
+}
+
+function parseSeedPr(v: string, date: string): Evidence {
+  const m = /^([1-9]\d*)=(.+)$/.exec(v);
+  const kind = m?.[2] as SeedKind | undefined;
+  if (!m || !Number.isSafeInteger(Number(m[1])) || !kind || kind === "file" || !SEED_KINDS.includes(kind))
+    throw new UsageError(`--seed-pr must be <pull request number>=fixed|rejected|instruction|operator-instruction; got "${v}".`);
+  return { date, source: "seed", seed: kind, pr: Number(m[1]), agent: false };
 }
 
 function parsePr(v: string | undefined): number | undefined {
@@ -147,7 +184,15 @@ function markCandidate(
 }
 
 /** `propose --from-personal [<id>...]`: the personal entries (or those ids) go to the team's memory pull request through the same write path as `propose <id>`. Personal memory is left as it is. */
-function sendPersonal(ids: string[], repoDir: string, home: string, key: string, io: CaptureIo, ctx: CaptureContext): number {
+function sendPersonal(
+  ids: string[],
+  repoDir: string,
+  home: string,
+  key: string,
+  minEvidence: number,
+  io: CaptureIo,
+  ctx: CaptureContext,
+): number {
   for (const id of ids) if (!/^[0-9a-f]{7}$/.test(id)) throw new UsageError(`"${id}" is not a memory entry id (seven hex characters).`);
   const dir = personalMemoryDir(home, repoDir);
   if (dir === undefined) {
@@ -165,6 +210,12 @@ function sendPersonal(ids: string[], repoDir: string, home: string, key: string,
   }
   let failed = skipped.length > 0;
   for (const c of candidates) {
+    const q = need(c, minEvidence);
+    if (!q.proposable) {
+      io.stderr(`memory propose: personal entry ${c.id} is not proposable: ${q.why}. It was not sent.`);
+      failed = true;
+      continue;
+    }
     io.stdout(`sending ${c.id} to the team's memory pull request:\n${renderEntry(c)}`);
     const result = proposeCandidate(c, repoDir, io, ctx.deps);
     if (!result.recorded || result.pullRequestFailed) failed = true;
@@ -249,7 +300,7 @@ export function runCapture(
         throw new UsageError(
           "--from-personal already sends to the team's memory pull request; it cannot be combined with --personal or --team.",
         );
-      return sendPersonal(parsed.positional, repoDir, home, key, io, ctx);
+      return sendPersonal(parsed.positional, repoDir, home, key, minEvidence, io, ctx);
     }
     const id = oneId(parsed, sub);
     if (parsed.flags.has("--personal") && parsed.flags.has("--team"))
@@ -295,7 +346,7 @@ export function runCapture(
   }
 
   // add
-  const p = parseOptions(rest, sub, CAPTURE_OPTIONS.add.values, CAPTURE_OPTIONS.add.flags);
+  const p = parseOptions(rest, sub, CAPTURE_OPTIONS.add.values, CAPTURE_OPTIONS.add.flags, CAPTURE_OPTIONS.add.repeatable);
   if (p.positional.length > 0) throw new UsageError(`wachiman memory add takes no argument, got "${p.positional[0]}".`);
   let base: Record<string, string> = {};
   const file = p.values.get("--file");
@@ -326,8 +377,21 @@ export function runCapture(
   const pr = parsePr(p.values.get("--pr"));
   const agent = p.flags.has("--agent");
 
+  const seedItems = [
+    ...(p.lists.get("--seed-file") ?? []).map(parseSeedFile),
+    ...(p.lists.get("--seed-pr") ?? []).map((v) => parseSeedPr(v, date)),
+  ].map((e) => ({ ...e, date, agent }));
+  if (source !== "seed" && seedItems.length > 0) throw new UsageError("--seed-file and --seed-pr are for --source seed.");
   let first: Evidence;
-  if (source === "instruction") {
+  let more: Evidence[] = [];
+  if (source === "seed") {
+    if (seedItems.length === 0) throw new UsageError("--source seed needs at least one --seed-file <path> or --seed-pr <n>=<kind>.");
+    if (finding !== undefined || pr !== undefined || p.values.has("--branch"))
+      throw new UsageError("--finding, --pr and --branch are not for --source seed; name each item with --seed-file or --seed-pr.");
+    if (kind === "exception" && seedItems.some((e) => e.seed === "fixed"))
+      throw new UsageError("A fix supports only a convention, never an exception.");
+    [first, ...more] = seedItems;
+  } else if (source === "instruction") {
     if (finding !== undefined) throw new UsageError("--finding is for --source judged or fixed.");
     const branch = p.values.get("--branch") ?? currentBranch(repoDir);
     if (pr === undefined && branch === undefined)
@@ -353,7 +417,7 @@ export function runCapture(
   );
   const saved = withCandidateLock(home, key, fresh.id, () => {
     const existing = readCandidate(home, key, fresh.id);
-    const next = existing ? withEvidence(existing, [first]) : fresh;
+    const next = withEvidence(existing ?? fresh, existing ? [first, ...more] : more);
     const problem = candidateProblem(next);
     if (problem) throw new UsageError(problem);
     writeCandidate(home, key, next);

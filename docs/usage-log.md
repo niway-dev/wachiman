@@ -1,6 +1,6 @@
 # The usage log
 
-Every `wachiman local`, `wachiman loop` and `wachiman ask` records what the run cost and how big it
+Every `wachiman local`, `wachiman loop`, `wachiman ask` and `wachiman memory seed` (its drafting call) records what the run cost and how big it
 was, in one SQLite file on your machine. You do not turn it on. Nothing in it is sent anywhere.
 
 The decision is [the usage log is always on and stays on the machine](adr/0066-the-usage-log-is-always-on-and-stays-on-the-machine.md).
@@ -16,7 +16,7 @@ The log keeps figures and names, never review text. It has these tables.
   (made from the `origin` URL with credentials removed, or from the git directory when there is no
   remote), the folder of the `.wachiman.yml` relative to the repository, and a display name that
   starts as the repository's folder name. It also holds a random upload id that nothing uses yet.
-- **`runs`.** One row for each run. It holds the command (`local`, `loop` or `ask`), the loop round,
+- **`runs`.** One row for each run. It holds the command (`local`, `loop`, `ask` or `seed`), the loop round,
   what was reviewed (`branch`, `commit`, `range`, `working-tree` or `pull-request`), the branch name
   and the base and head commit, the commit count, files changed, lines added and removed, files
   reviewed and skipped, the Wachiman version, provider, model and effort, the credential

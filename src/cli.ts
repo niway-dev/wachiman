@@ -74,6 +74,7 @@ import { wachimanHome } from "./accounts/config";
 import { parseSkillsArgs, runSkills } from "./skills/install";
 import { runPrTemplate } from "./pr-template/run";
 import { runMemory } from "./memory/command";
+import { runSeedCommand } from "./memory/seed-command";
 import { parseUpgradeArgs, runUpgrade } from "./upgrade/command";
 import { parseDoctorArgs, runDoctor } from "./doctor/run";
 import { ghLogin } from "./init/github-login";
@@ -454,6 +455,13 @@ export async function main(argv: string[], env: Record<string, string | undefine
     if (mode === "pr-template") {
       // No model, no provider; `check --pr` and `risk` shell out to gh and git in the repository directory.
       return runPrTemplate(args.slice(1), repoDir, { stdout: (text) => writeAll(1, text), stderr: (line) => console.error(line) });
+    }
+    if (mode === "memory" && args[1] === "seed" && !args.includes("--accept") && !args.includes("--help") && !args.includes("-h")) {
+      return await runSeedCommand(args.slice(2), repoDir, env, {
+        stdout: (text) => writeAll(1, text),
+        stderr: (line) => console.error(line),
+        engineVersion: readVersion(),
+      });
     }
     if (mode === "memory") {
       // No model, no provider. `check`, `candidates`, `add` and `show` read files and git; `propose` also pushes with the developer's git credentials and calls `gh`.

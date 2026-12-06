@@ -31,14 +31,32 @@ import { matchesGlob } from "./load";
 
 export const CANDIDATE_FORMAT = "wachiman.memory-candidate/1";
 
-export type EvidenceSource = "instruction" | "judged" | "fixed";
-export const EVIDENCE_SOURCES: readonly EvidenceSource[] = ["instruction", "judged", "fixed"];
+export type EvidenceSource = "instruction" | "judged" | "fixed" | "seed";
+export const EVIDENCE_SOURCES: readonly EvidenceSource[] = ["instruction", "judged", "fixed", "seed"];
 
-const SOURCE_LABEL: Record<EvidenceSource, string> = {
+/** What one `seed` evidence line names (ADR 0075 decision 1): a file at the base commit, or a pull request thread. */
+export type SeedKind = "file" | "fixed" | "rejected" | "operator-instruction" | "instruction";
+export const SEED_KINDS: readonly SeedKind[] = ["file", "fixed", "rejected", "operator-instruction", "instruction"];
+
+const SOURCE_LABEL: Record<Exclude<EvidenceSource, "seed">, string> = {
   instruction: "operator instruction",
   judged: "finding judged wrong or intentional",
   fixed: "finding fixed",
 };
+
+const SEED_LABEL: Record<SeedKind, string> = {
+  file: "seed from a file",
+  fixed: "seed from a fixed finding",
+  rejected: "seed from a rejected finding",
+  "operator-instruction": "seed from an operator instruction",
+  instruction: "seed from an instruction",
+};
+
+/** A fix supports only a convention (ADR 0056 decision 4), whether the local loop or the seed saw it. */
+const isFix = (e: Evidence) => e.source === "fixed" || (e.source === "seed" && e.seed === "fixed");
+/** Evidence that is enough alone: an operator's instruction, or a file at the base commit (ADR 0075 decision 1). */
+const isEnoughAlone = (e: Evidence) =>
+  e.source === "instruction" || (e.source === "seed" && (e.seed === "file" || e.seed === "operator-instruction"));
 
 export interface Evidence {
   /** `YYYY-MM-DD`. */
@@ -47,6 +65,9 @@ export interface Evidence {
   /** The pull request it came from, or else the branch (a laptop review has no pull request number). */
   pr?: number;
   branch?: string;
+  /** The kind of a `seed` item; `file` items name `file` instead of a pull request. */
+  seed?: SeedKind;
+  file?: string;
   /** An agent wrote the reply or the instruction on the owner's behalf (spec open question 1). */
   agent: boolean;
   /** The local history id of the finding, for `judged` and `fixed`. Never written into the repository. */
@@ -79,14 +100,16 @@ export interface Candidate {
 const squash = (text: string) => text.replace(/\s+/g, " ").trim();
 export const today = (now: Date = new Date()) => now.toISOString().slice(0, 10);
 
-const refKey = (e: Evidence) => (e.pr !== undefined ? `pr:${e.pr}` : `branch:${e.branch ?? ""}`);
-const evidenceKey = (e: Evidence) => `${e.source}|${refKey(e)}|${e.finding ?? ""}|${e.text ?? ""}`;
+const refKey = (e: Evidence) => (e.file !== undefined ? `file:${e.file}` : e.pr !== undefined ? `pr:${e.pr}` : `branch:${e.branch ?? ""}`);
+const evidenceKey = (e: Evidence) => `${e.source}|${e.seed ?? ""}|${refKey(e)}|${e.finding ?? ""}|${e.text ?? ""}`;
 
 /** The evidence line as it is written in the entry. */
 export function evidenceLine(e: Evidence): string {
   if (e.text !== undefined) return squash(e.text);
-  const ref = e.pr !== undefined ? `pull request ${e.pr}` : `branch ${squash(e.branch ?? "")}`;
-  return `${e.date} ${SOURCE_LABEL[e.source]}, ${ref}${e.agent ? ", written by an agent" : ""}`;
+  const ref =
+    e.file !== undefined ? `file ${squash(e.file)}` : e.pr !== undefined ? `pull request ${e.pr}` : `branch ${squash(e.branch ?? "")}`;
+  const label = e.source === "seed" ? SEED_LABEL[e.seed ?? "instruction"] : SOURCE_LABEL[e.source];
+  return `${e.date} ${label}, ${ref}${e.agent ? ", written by an agent" : ""}`;
 }
 
 /**
@@ -94,13 +117,29 @@ export function evidenceLine(e: Evidence): string {
  * never written into the repository, so it is never read back.
  */
 export function parseEvidenceLine(line: string): Evidence | undefined {
-  const labels = Object.entries(SOURCE_LABEL) as [EvidenceSource, string][];
-  const m = /^(\d{4}-\d{2}-\d{2}) (.+?), (?:pull request ([1-9]\d*)|branch (.+?))(, written by an agent)?$/.exec(line);
-  const source = labels.find(([, label]) => label === m?.[2])?.[0];
-  if (!m || !source) return undefined;
+  const labels: [EvidenceSource, SeedKind | undefined, string][] = [
+    ...(Object.entries(SOURCE_LABEL) as [EvidenceSource, string][]).map(([source, label]): [EvidenceSource, undefined, string] => [
+      source,
+      undefined,
+      label,
+    ]),
+    ...SEED_KINDS.map((kind): [EvidenceSource, SeedKind, string] => ["seed", kind, SEED_LABEL[kind]]),
+  ];
+  const m = /^(\d{4}-\d{2}-\d{2}) (.+?), (?:pull request ([1-9]\d*)|branch (.+?)|file (.+?))(, written by an agent)?$/.exec(line);
+  const found = labels.find(([, , label]) => label === m?.[2]);
+  if (!m || !found) return undefined;
+  const [source, seed] = found;
+  if ((m[5] !== undefined) !== (seed === "file")) return undefined;
+  if (seed !== undefined && seed !== "file" && m[3] === undefined) return undefined;
   const pr = m[3] !== undefined ? Number(m[3]) : undefined;
   if (pr !== undefined && !Number.isSafeInteger(pr)) return undefined;
-  return { date: m[1], source, agent: m[5] !== undefined, ...(pr !== undefined ? { pr } : { branch: m[4] }) };
+  return {
+    date: m[1],
+    source,
+    ...(seed ? { seed } : {}),
+    agent: m[6] !== undefined,
+    ...(m[5] !== undefined ? { file: m[5] } : pr !== undefined ? { pr } : { branch: m[4] }),
+  };
 }
 
 export interface EntryFields {
@@ -142,6 +181,9 @@ export function renderEntry(c: Candidate): string {
  */
 const UNSAFE_CHARACTER = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\u034F\u115F\u1160\u3164\uFFA0\uFE00-\uFE0F\u{E0100}-\u{E01EF}]/u;
 
+/** `text` with each such character replaced by U+FFFD, for untrusted text that is only printed. */
+export const withoutUnsafeCharacters = (text: string): string => text.replace(new RegExp(UNSAFE_CHARACTER, "gu"), "\uFFFD");
+
 /**
  * Why `c` cannot be shown and committed as the same bytes, or undefined when it can: a character the
  * terminal would interpret, an id that is not the digest of the fields, or text that does not read
@@ -159,6 +201,7 @@ export function candidateProblem(c: Candidate): string | undefined {
     ...c.evidence.flatMap((e, i): [string, string | undefined][] => [
       [`evidence ${i + 1} date`, e.date],
       [`evidence ${i + 1} branch`, e.branch],
+      [`evidence ${i + 1} file`, e.file],
       [`evidence ${i + 1} text`, e.text],
     ]),
   ];
@@ -236,13 +279,13 @@ export interface Proposability {
 /**
  * Spec decision 6: an explicit instruction is enough alone; a finding judged wrong or intentional, or
  * fixed, needs `minEvidence` pieces from different pull requests or branches; a fix supports only a
- * convention.
+ * convention. The seed adds a file and an operator instruction as enough alone (ADR 0075 decision 1).
  */
 export function proposability(c: Candidate, minEvidence: number): Proposability {
-  const eligible = c.evidence.filter((e) => e.source !== "fixed" || c.kind === "convention");
+  const eligible = c.evidence.filter((e) => !isFix(e) || c.kind === "convention");
   const distinct = new Set(eligible.map(refKey)).size;
   const base = { counted: eligible.length, distinct, needed: minEvidence };
-  if (eligible.some((e) => e.source === "instruction")) return { ...base, proposable: true };
+  if (eligible.some(isEnoughAlone)) return { ...base, proposable: true };
   if (distinct >= minEvidence) return { ...base, proposable: true };
   const ignored = c.evidence.length - eligible.length;
   const why = `needs evidence from ${minEvidence} different pull requests or branches, has ${distinct}${ignored > 0 ? "; a fix supports only a convention, so it does not count for an exception" : ""}`;
@@ -315,7 +358,7 @@ export function writeCandidate(home: string, key: string, c: Candidate): void {
   renameSync(tmp, path);
 }
 
-function validCandidate(v: any): v is Candidate {
+export function isCandidate(v: any): v is Candidate {
   return (
     v &&
     typeof v === "object" &&
@@ -336,7 +379,14 @@ function validCandidate(v: any): v is Candidate {
         EVIDENCE_SOURCES.includes(e.source) &&
         typeof e.date === "string" &&
         typeof e.agent === "boolean" &&
-        (typeof e.pr === "number" || typeof e.branch === "string"),
+        (e.source !== "seed" || SEED_KINDS.includes(e.seed)) &&
+        (e.seed === undefined || e.source === "seed") &&
+        (e.file === undefined || (e.source === "seed" && e.seed === "file" && typeof e.file === "string")) &&
+        (e.source !== "seed"
+          ? typeof e.pr === "number" || typeof e.branch === "string"
+          : e.seed === "file"
+            ? typeof e.file === "string"
+            : typeof e.pr === "number"),
     )
   );
 }
@@ -354,7 +404,7 @@ export function readCandidate(home: string, key: string, id: string): Candidate 
   }
   try {
     const parsed = JSON.parse(text);
-    if (validCandidate(parsed) && parsed.id === id) {
+    if (isCandidate(parsed) && parsed.id === id) {
       const problem = candidateProblem(parsed);
       if (problem) throw new UsageError(`${path}: ${problem}`);
       return parsed;
@@ -388,7 +438,7 @@ export function readCandidates(home: string, key: string, skipped: (name: string
       );
       continue;
     }
-    if (!validCandidate(parsed)) {
+    if (!isCandidate(parsed)) {
       skipped(name, "it is not a memory candidate");
       continue;
     }

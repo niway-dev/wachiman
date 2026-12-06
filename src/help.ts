@@ -848,6 +848,8 @@ const MEMORY_USAGE = [
   "wachiman memory propose <id> [--personal | --team] [--repo-dir <dir>]",
   "wachiman memory propose --from-personal [<id>...] [--repo-dir <dir>]",
   "wachiman memory remember <pr> [--repo-dir <dir>]",
+  "wachiman memory seed [--at <commit>] [--limit-prs <n>] [--force] [--format terminal|json] [--output <file>] [--profile <name>] [--repo-dir <dir>]",
+  "wachiman memory seed --accept <id>... [--repo-dir <dir>]",
 ].join("\n");
 const memoryPage: Page = {
   usage: MEMORY_USAGE,
@@ -919,7 +921,18 @@ const memoryPage: Page = {
         ],
         ["--title <text>", "A short heading. Default: the start of the rule"],
         ["--file <path>", "A JSON object with the same fields (kind, scope, rule, why, holdsWhile, title); flags override it"],
-        ["--source <source>", "instruction (default), judged or fixed. judged and fixed need --finding"],
+        [
+          "--source <source>",
+          "instruction (default), judged, fixed or seed. judged and fixed need --finding; seed needs --seed-file or --seed-pr",
+        ],
+        [
+          "--seed-file <path>",
+          "For --source seed: a repository file at the base commit that shows the rule; enough alone. Repeatable, one evidence line each",
+        ],
+        [
+          "--seed-pr <n>=<kind>",
+          "For --source seed: a pull request, with kind fixed, rejected, instruction or operator-instruction (only the last is enough alone; the others need memory.min_evidence different pull requests). Repeatable",
+        ],
         [
           "--finding <id>",
           "A finding id from the local loop history. judged needs a `wrong` verdict with a reason; fixed needs the loop to have marked it probably fixed",
@@ -966,6 +979,28 @@ const memoryPage: Page = {
       options: [REPO_DIR],
       exit: MEMORY_EXIT,
       examples: ["wachiman memory remember 709"],
+      docs: MEMORY_DOCS,
+    },
+    seed: {
+      usage:
+        "wachiman memory seed [--at <commit>] [--limit-prs <n>] [--force] [--format terminal|json] [--output <file>] [--profile <name>] [--repo-dir <dir>]\nwachiman memory seed --accept <id>... [--repo-dir <dir>]",
+      summary:
+        "Propose first memory entries for a repository that has few, in two steps. Without --accept it reads the repository's ADRs, linter configuration, CODEOWNERS and CONTRIBUTING.md at one commit, and the review threads of the merged pull requests before that commit, makes one model call on your signed-in Claude Code, and keeps up to 10 drafts on this machine, each shown in full with its id. It stops, with exit 0, when 5 or more entries are already loaded (index.md, every area file its table names, and your personal memory), before any model call or GitHub read. A draft takes no effect: `--accept <id>...` writes each draft you name into your personal memory, with its seed evidence. There is no accept-all.",
+      options: [
+        [
+          "--at <commit>",
+          "Read the files at this commit and only pull requests merged before its date (default: the default branch head, as `wachiman local` finds its base)",
+        ],
+        ["--limit-prs <n>", "How many merged pull requests to read, newest created first, 1 to 1000 (default 100)"],
+        ["--force", "Draft even when 5 or more entries are loaded"],
+        ["--format terminal|json", "Terminal text (default) or the stable JSON object `wachiman.memory-seed/1`"],
+        ["--output <file>", "Write the result to this file instead of printing it"],
+        ["--profile <name>", "The account to call the model with, as `wachiman local` takes it"],
+        ["--accept <id>...", "Write the named drafts into your personal memory; each id is a deliberate choice, so `all` is refused"],
+        REPO_DIR,
+      ],
+      exit: MEMORY_EXIT,
+      examples: ["wachiman memory seed", "wachiman memory seed --at 4c1e9a2 --force", "wachiman memory seed --accept 4c1e9a2 7d03b5e"],
       docs: MEMORY_DOCS,
     },
   },

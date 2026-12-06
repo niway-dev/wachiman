@@ -690,7 +690,7 @@ answers the client relies on are written down in [ledger-api.md](ledger-api.md).
 - The history under `~/.wachiman/history` is written only with `--history` or
   `WACHIMAN_HISTORY=1`, only by `local` and `history`, never by GitHub mode, and never leaves
   the machine.
-- The [usage log](usage-log.md) (`~/.wachiman/usage.sqlite`) is written by `local`, `loop` and `ask`
+- The [usage log](usage-log.md) (`~/.wachiman/usage.sqlite`) is written by `local`, `loop`, `ask` and the drafting call of `memory seed`
   without a flag, holds no code and no finding text, is never loaded by GitHub mode, and never
   leaves the machine.
 - No `pull_request_target` trigger, anywhere, and no caller template that adds one.
