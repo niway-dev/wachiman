@@ -21,7 +21,7 @@ import {
   type GhFn,
   type ReviewOutput,
 } from "./engine";
-import type { ProviderAdapter, ProviderAuth, ProviderRequest, ProviderResult } from "./providers/types";
+import { requestPromptText, type ProviderAdapter, type ProviderAuth, type ProviderRequest, type ProviderResult } from "./providers/types";
 import { checkGoldenPrompts, recordPrompt } from "../test/support/golden-prompts";
 
 /** Plays back one scripted answer per call and records what the engine asked for. */
@@ -202,7 +202,7 @@ describe("the batch loop against a fake provider", () => {
       expect(r.outputSchema).toBeDefined();
     }
     // The retry's prompt holds only the store; the first batch's holds two files, and none lists the logo.
-    expect(provider.requests.every((r) => !r.prompt.includes(LOGO))).toBe(true);
+    expect(provider.requests.every((r) => !requestPromptText(r).includes(LOGO))).toBe(true);
     expect(provider.requests[2].prompt).toContain("second pass");
     expect(provider.requests[2].prompt).toContain(`- ${STORE} +3 −0`);
     expect(provider.requests[2].prompt).not.toContain(`- ${MANAGER} +6 −0\n\nThis`);
@@ -338,7 +338,7 @@ describe("the turn cap and the wall-clock kill", () => {
     );
     await review(deps, "o/r", 7, []);
     expect(provider.requests).toHaveLength(2);
-    expect(provider.requests.every((r) => !r.prompt.includes("second pass"))).toBe(true);
+    expect(provider.requests.every((r) => !requestPromptText(r).includes("second pass"))).toBe(true);
     expect(warnings.some((w) => w.includes("60 s call time limit"))).toBe(true);
     const body = posted.review?.body ?? "";
     expect(body).toContain("Partial review");
@@ -565,11 +565,10 @@ describe("flow questions and contracts against a fake provider", () => {
   test("the batch prompt asks the flow questions and the schema carries contracts and confidence", async () => {
     const { provider } = await run([{ structuredOutput: everything }], () => 100);
     const [request] = provider.requests;
-    expect(request.prompt).toContain("## What the change does to the running product");
-    expect(request.prompt).toContain("Failure path");
-    expect(request.prompt.indexOf("What the change does to the running product")).toBeLessThan(
-      request.prompt.indexOf("Every finding has a severity"),
-    );
+    const prompt = requestPromptText(request);
+    expect(prompt).toContain("## What the change does to the running product");
+    expect(prompt).toContain("Failure path");
+    expect(prompt.indexOf("What the change does to the running product")).toBeLessThan(prompt.indexOf("Every finding has a severity"));
     const schema = request.outputSchema as { required: string[] };
     expect(schema.required).toContain("contracts");
   });
@@ -765,7 +764,7 @@ describe("one review carries its inline comments (issue #17)", () => {
     };
     const provider = new FakeProvider([
       (request) => {
-        const file = request.prompt.match(/(\S+\/threads\.json)/)?.[1];
+        const file = requestPromptText(request).match(/(\S+\/threads\.json)/)?.[1];
         seen.push(file ? JSON.parse(readFileSync(file, "utf8")) : []);
         // The model answers every thread it can think of; the engine keeps only the ones it handed over.
         return {
@@ -1079,7 +1078,7 @@ describe("the answer path reads the instructions from the base commit", () => {
       warn: () => {},
     };
     await comment(deps, "o/r", 7, "/wachiman why is this here?", "boss");
-    const prompt = provider.requests[0].prompt;
+    const prompt = requestPromptText(provider.requests[0]);
     expect(prompt).toContain("Repository instructions (from the base commit bbbbbbb)");
     expect(prompt).toContain("RULES-FROM-BASE");
     expect(prompt).not.toContain("RULES-FROM-HEAD");
@@ -1218,7 +1217,7 @@ describe("a push after a review (incremental, rebase-aware)", () => {
     const prompts: string[] = [];
     const provider = new FakeProvider([
       (req) => {
-        prompts.push(req.prompt);
+        prompts.push(requestPromptText(req));
         return {
           costUsd: 0.1,
           structuredOutput: out({
@@ -1656,7 +1655,7 @@ describe("call-site evidence reaches the batch", () => {
     expect(doc.symbols).toHaveLength(1);
     expect(doc.symbols[0].call_sites.map((c: { file: string }) => c.file)).toEqual([SIBLING]);
 
-    const prompt = request.prompt;
+    const prompt = requestPromptText(request);
     expect(prompt).toContain("compare\nthe new call site with the sibling call sites listed");
     expect(prompt).toContain("not a verdict");
     expect(prompt).toContain("markCopySeen(id);");
@@ -1814,11 +1813,11 @@ describe("a pull request with a PNG, over three pushes", () => {
     const prompts: string[] = [];
     const provider = new FakeProvider([
       (r) => {
-        prompts.push(r.prompt);
+        prompts.push(requestPromptText(r));
         return { costUsd: 0.1, structuredOutput: out({ files_reviewed: [MANAGER, GUIDE], summary: "first" }) };
       },
       (r) => {
-        prompts.push(r.prompt);
+        prompts.push(requestPromptText(r));
         return {
           costUsd: 0.2,
           structuredOutput: out({
@@ -1829,7 +1828,7 @@ describe("a pull request with a PNG, over three pushes", () => {
         };
       },
       (r) => {
-        prompts.push(r.prompt);
+        prompts.push(requestPromptText(r));
         return { costUsd: 0.15, structuredOutput: out({ files_reviewed: [MANAGER], summary: "third" }) };
       },
     ]);
@@ -1902,7 +1901,7 @@ describe("path rules come from the base commit", () => {
       warn: (l) => void warnings.push(l),
     };
     await review(deps, "o/r", 7, []);
-    const prompt = provider.requests[0].prompt;
+    const prompt = requestPromptText(provider.requests[0]);
     // The part's own list follows "This part holds exactly these files".
     const part = prompt.split("This part holds exactly these files")[1].split("\n\n")[0];
     const order = part
@@ -2006,7 +2005,7 @@ describe("a pull request that edits paths: cannot weaken its own review", () => 
       warn: () => {},
     };
     await review(deps, "o/r", 7, []);
-    const prompt = provider.requests[0].prompt;
+    const prompt = requestPromptText(provider.requests[0]);
     const part = prompt.split("This part holds exactly these files")[1].split("\n\n")[0];
     const order = part
       .split("\n")

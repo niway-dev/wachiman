@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadConfig } from "./config";
 import { GhError, review, type Deps, type GhFn, type ReviewOutput } from "./engine";
-import type { ProviderAdapter, ProviderRequest, ProviderResult } from "./providers/types";
+import { requestPromptText, type ProviderAdapter, type ProviderRequest, type ProviderResult } from "./providers/types";
 
 // NIW2-726: a review that cannot finish (its budget is spent, or a model skipped files) leaves
 // files unreviewed. The next push must resume with those files, not start the whole review over
@@ -138,7 +138,7 @@ class Provider implements ProviderAdapter {
   }
   async run(request: ProviderRequest): Promise<ProviderResult> {
     this.requests.push(request);
-    const files = partFiles(request.prompt);
+    const files = partFiles(requestPromptText(request));
     const step = this.decide(files, this.requests.length);
     // A call that stops on its budget has spent what it was allowed, never more.
     const cost = step.budget ? Math.min(step.cost, request.maxBudgetUsd ?? step.cost) : step.cost;
@@ -167,9 +167,9 @@ const partFiles = (prompt: string) =>
   ].map((m) => m[1]);
 
 /** Every file a run sent to a model, with the diff text it saw. */
-const sentFiles = (provider: Provider) => provider.requests.flatMap((r) => partFiles(r.prompt));
+const sentFiles = (provider: Provider) => provider.requests.flatMap((r) => partFiles(requestPromptText(r)));
 const promptOf = (provider: Provider, file: string) =>
-  provider.requests.map((r) => r.prompt).find((p) => partFiles(p).includes(file)) ?? "";
+  provider.requests.map((r) => requestPromptText(r)).find((p) => partFiles(p).includes(file)) ?? "";
 
 async function run(world: World, provider: Provider, env: Record<string, string> = {}, words: string[] = []) {
   const logs: string[] = [];

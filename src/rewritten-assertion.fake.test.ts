@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadConfig } from "./config";
 import { GhError, review, REWRITTEN_ASSERTION_RULE, type Deps, type GhFn } from "./engine";
-import type { ProviderAdapter, ProviderRequest, ProviderResult } from "./providers/types";
+import { requestPromptText, type ProviderAdapter, type ProviderRequest, type ProviderResult } from "./providers/types";
 
 // The rewritten-assertion rule (`review.rewritten_assertions`, ADR 0064) on the GitHub path: the
 // setting is read from the pull request's base commit, never its head, and a repository without it
@@ -58,7 +58,7 @@ async function prompts(files: { base?: string; head?: string }): Promise<string[
     modelLabel: () => "Fake Model 1 via Fake CLI 0.1",
     leaksSecret: () => false,
     async run(request: ProviderRequest): Promise<ProviderResult> {
-      seen.push(request.prompt);
+      seen.push(requestPromptText(request));
       const output = {
         files_reviewed: [SOURCE.filename, TEST.filename],
         files_skipped: [],

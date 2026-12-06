@@ -11,7 +11,7 @@
  * `node_modules`) comes out with a leading `../`, or absolute on another drive, for the caller to drop.
  */
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { basename, delimiter, dirname, extname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -40,6 +40,10 @@ export interface LspStats {
   /** Requests answered with an error, or lost because the server had gone. */
   errors: number;
   gaveUp: boolean;
+  /** The first useful error the server answered with, or its last words on stderr when it died; at most 180 characters. */
+  lastError?: string;
+  /** Why the server is likely to fail before it is asked anything, for the log: a Go version the toolchain cannot load. */
+  diagnostic?: string;
 }
 
 export interface LanguageServerClient {
@@ -65,6 +69,13 @@ export interface StartOptions {
   root: string;
   startTimeoutMs?: number;
   requestTimeoutMs?: number;
+  /**
+   * The budget of the first request: it makes the server load the package of the opened file (gopls with an empty
+   * build cache), so it takes longer than the rest. Defaults to 8 seconds.
+   */
+  firstRequestTimeoutMs?: number;
+  /** The change's files, relative to the root: where the Go version and the Go modules are read from. */
+  touchedFiles?: readonly string[];
   /** The environment the server's own is taken from: only `PATH` and `LANG` pass, and the binary is looked up in that PATH. */
   env?: NodeJS.ProcessEnv;
 }
@@ -90,6 +101,9 @@ export const MAX_CONSECUTIVE_TIMEOUTS = 3;
 
 /** How long a server gets to answer `shutdown`, and then to exit after `exit`, before it is killed. */
 const SHUTDOWN_GRACE_MS = 1000;
+
+/** How much of a server's stderr is kept, from its end. */
+const STDERR_TAIL_BYTES = 1024;
 
 function existingModuleCache(parent: NodeJS.ProcessEnv): string {
   if (parent.GOMODCACHE) return parent.GOMODCACHE;
@@ -120,22 +134,130 @@ function withoutShim(path: string, binary: string, parent: NodeJS.ProcessEnv): s
   return path;
 }
 
+/** The installed Go toolchain: the directory of the real `go` binary and its version. */
+export interface GoToolchain {
+  binDir: string;
+  goroot: string;
+  version: string;
+}
+
 /**
- * The directory of the real `go` binary, so `gopls` does not reach `go` through a version-manager shim: a shim run with the
- * scratch `HOME` cannot find its tools and tries to install them. Undefined when `go` is absent or does not answer.
+ * The real `go` binary, so `gopls` does not reach `go` through a version-manager shim: a shim run with the scratch
+ * `HOME` cannot find its tools and tries to install them. Undefined when `go` is absent or does not answer.
  */
-function goBinDir(parent: NodeJS.ProcessEnv): string | undefined {
+function localGo(parent: NodeJS.ProcessEnv): GoToolchain | undefined {
   try {
-    const out = spawnSync("go", ["env", "GOROOT"], {
+    const out = spawnSync("go", ["env", "GOROOT", "GOVERSION"], {
       env: { PATH: parent.PATH ?? "", HOME: parent.HOME ?? "", GOTOOLCHAIN: "local" },
       encoding: "utf8",
       timeout: 5000,
     });
-    const goroot = out.status === 0 ? out.stdout.trim() : "";
-    return goroot && existsSync(join(goroot, "bin", "go")) ? join(goroot, "bin") : undefined;
+    const [goroot = "", goversion = ""] = out.status === 0 ? out.stdout.trim().split("\n").map((l) => l.trim()) : [];
+    if (!goroot || !existsSync(join(goroot, "bin", "go"))) return undefined;
+    return { binDir: join(goroot, "bin"), goroot, version: goversion.replace(/^go/, "").split(/[^\d.]/)[0] ?? "" };
   } catch {
     return undefined;
   }
+}
+
+/** `1.27.4` against `1.26.11`, as numbers part by part; a missing part counts as 0. */
+export function compareGoVersion(a: string, b: string): number {
+  const pa = a.split(".").map((n) => Number.parseInt(n, 10) || 0);
+  const pb = b.split(".").map((n) => Number.parseInt(n, 10) || 0);
+  for (let i = 0; i < 3; i++) {
+    const d = (pa[i] ?? 0) - (pb[i] ?? 0);
+    if (d !== 0) return d;
+  }
+  return 0;
+}
+
+const GO_DIRECTIVE = /^\s*go\s+(\d+\.\d+(?:\.\d+)?)\b/m;
+
+function goDirectiveOf(path: string): string | null {
+  try {
+    return GO_DIRECTIVE.exec(readFileSync(path, "utf8"))?.[1] ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** The directories holding the nearest `go.mod` above each changed Go file, never above the root. */
+function goModuleDirs(root: string, touchedFiles: readonly string[]): string[] {
+  const dirs = new Set<string>();
+  const top = resolve(root);
+  for (const file of touchedFiles) {
+    if (!file.endsWith(".go")) continue;
+    for (let dir = dirname(resolve(top, file)); ; dir = dirname(dir)) {
+      const rel = relative(top, dir);
+      if (rel.startsWith("..") || isAbsolute(rel)) break;
+      if (existsSync(join(dir, "go.mod"))) {
+        dirs.add(dir);
+        break;
+      }
+      if (dir === top) break;
+    }
+  }
+  return [...dirs];
+}
+
+/**
+ * The Go version the checkout asks for: the `go` directive of the root `go.work`, else the highest of the `go.mod`
+ * files nearest the changed Go files, else of the root `go.mod`. Null when none says.
+ */
+export function requiredGoVersion(root: string, touchedFiles: readonly string[] = []): string | null {
+  const work = goDirectiveOf(join(root, "go.work"));
+  if (work) return work;
+  const versions = goModuleDirs(root, touchedFiles)
+    .map((dir) => goDirectiveOf(join(dir, "go.mod")))
+    .filter((v): v is string => v !== null);
+  if (versions.length > 0) return versions.sort(compareGoVersion).at(-1)!;
+  return goDirectiveOf(join(root, "go.mod"));
+}
+
+/** `process.platform` and `process.arch` as Go names them. */
+export function goPlatform(platform: string = process.platform, arch: string = process.arch): { goos: string; goarch: string } {
+  const goos = platform === "win32" ? "windows" : platform;
+  const goarch = arch === "x64" ? "amd64" : arch === "ia32" ? "386" : arch;
+  return { goos, goarch };
+}
+
+/**
+ * A Go toolchain already in the module cache (`golang.org/toolchain@v0.0.1-go<version>.<goos>-<goarch>`, where the
+ * `go` command keeps the ones it downloaded) that can load a checkout asking for `required`: the exact version, else
+ * the lowest above it. Nothing is downloaded; null when none is there.
+ */
+export function cachedGoToolchain(
+  required: string,
+  modCache: string,
+  platform: { goos: string; goarch: string } = goPlatform(),
+): GoToolchain | null {
+  let entries: string[];
+  try {
+    entries = readdirSync(join(modCache, "golang.org"));
+  } catch {
+    return null;
+  }
+  const pattern = new RegExp(`^toolchain@v0\\.0\\.1-go(\\d+\\.\\d+(?:\\.\\d+)?)\\.${platform.goos}-${platform.goarch}$`);
+  const binary = platform.goos === "windows" ? "go.exe" : "go";
+  const found: GoToolchain[] = [];
+  for (const entry of entries) {
+    const version = pattern.exec(entry)?.[1];
+    if (!version || compareGoVersion(version, required) < 0) continue;
+    const goroot = join(modCache, "golang.org", entry);
+    if (existsSync(join(goroot, "bin", binary))) found.push({ binDir: join(goroot, "bin"), goroot, version });
+  }
+  return found.sort((a, b) => compareGoVersion(a.version, b.version))[0] ?? null;
+}
+
+/**
+ * The workspace folders of gopls: the root when it has a `go.work` or a `go.mod`, else the modules holding the changed
+ * Go files (a repository whose Go code lives in `backend/`), else the root.
+ */
+export function goWorkspaceRoots(root: string, touchedFiles: readonly string[]): string[] {
+  const top = resolve(root);
+  if (existsSync(join(top, "go.work")) || existsSync(join(top, "go.mod"))) return [top];
+  const modules = goModuleDirs(top, touchedFiles);
+  return modules.length > 0 ? modules : [top];
 }
 
 /**
@@ -178,9 +300,11 @@ export function languageServerEnv(
   root: string,
   scratch: string,
   goBin?: string,
+  goToolchain?: Pick<GoToolchain, "binDir" | "goroot">,
 ): NodeJS.ProcessEnv {
+  const bin = language === "go" ? (goToolchain?.binDir ?? goBin) : undefined;
   const env: NodeJS.ProcessEnv = {
-    PATH: goBin && language === "go" ? `${goBin}${delimiter}${parent.PATH ?? ""}` : (parent.PATH ?? ""),
+    PATH: bin ? `${bin}${delimiter}${parent.PATH ?? ""}` : (parent.PATH ?? ""),
     HOME: join(scratch, "home"),
     TMPDIR: join(scratch, "tmp"),
   };
@@ -196,6 +320,8 @@ export function languageServerEnv(
       // `go list -compiled` runs cgo and pkg-config processing on the checkout's files; off, none of that runs.
       CGO_ENABLED: "0",
     });
+    // A toolchain from the module cache, found offline, for a checkout that asks for a newer Go than the installed one.
+    if (goToolchain) env.GOROOT = goToolchain.goroot;
     if (!existsSync(join(root, "go.work"))) env.GOWORK = "off";
   }
   return env;
@@ -209,10 +335,27 @@ export async function startLanguageServer(opts: StartOptions): Promise<StartResu
   const found = withoutShim(onPath, binary, parent);
   const startTimeoutMs = opts.startTimeoutMs ?? 10_000;
   const requestTimeoutMs = opts.requestTimeoutMs ?? 2000;
+  const firstRequestTimeoutMs = opts.firstRequestTimeoutMs ?? 8000;
   const root = resolve(opts.root);
+  const touched = opts.touchedFiles ?? [];
   const tsserver = opts.language === "typescript" ? trustedTsserver(found, root) : undefined;
   if (opts.language === "typescript" && tsserver === undefined) return { client: null, reason: "no trusted tsserver outside the checkout" };
   const t0 = Date.now();
+
+  let goBin: string | undefined;
+  let goToolchain: GoToolchain | undefined;
+  let diagnostic: string | undefined;
+  if (opts.language === "go") {
+    const local = localGo(parent);
+    goBin = local?.binDir;
+    const required = requiredGoVersion(root, touched);
+    if (local && required && local.version && compareGoVersion(required, local.version) > 0) {
+      const cached = cachedGoToolchain(required, existingModuleCache(parent));
+      if (cached) goToolchain = cached;
+      else diagnostic = `the checkout requires go ${required}, local go is ${local.version} and no cached toolchain was found in GOMODCACHE`;
+    }
+  }
+  const workspaceRoots = opts.language === "go" ? goWorkspaceRoots(root, touched) : [root];
 
   let server: ServerProcess;
   let scratch: string | undefined;
@@ -223,14 +366,15 @@ export async function startLanguageServer(opts: StartOptions): Promise<StartResu
       found,
       args,
       root,
-      languageServerEnv(opts.language, parent, root, scratch, opts.language === "go" ? goBinDir(parent) : undefined),
+      languageServerEnv(opts.language, parent, root, scratch, goBin, goToolchain),
       scratch,
     );
   } catch (error) {
     if (scratch) rmSync(scratch, { recursive: true, force: true });
     return { client: null, reason: `${binary} could not be started: ${describe(error)}` };
   }
-  const rootUri = pathToFileURL(root).href;
+  // The first workspace folder is the root URI: the root itself, or the module of the changed files when the root has none.
+  const workspaceFolders = workspaceRoots.map((dir) => ({ uri: pathToFileURL(dir).href, name: basename(dir) }));
   try {
     await server.connection.request(
       "initialize",
@@ -239,8 +383,8 @@ export async function startLanguageServer(opts: StartOptions): Promise<StartResu
         processId: null,
         clientInfo: { name: "wachiman" },
         ...(tsserver ? { initializationOptions: { tsserver: { path: tsserver }, plugins: [] } } : {}),
-        rootUri,
-        workspaceFolders: [{ uri: rootUri, name: basename(root) }],
+        rootUri: workspaceFolders[0]!.uri,
+        workspaceFolders,
         capabilities: {
           textDocument: {
             synchronization: { dynamicRegistration: false },
@@ -258,11 +402,13 @@ export async function startLanguageServer(opts: StartOptions): Promise<StartResu
       error instanceof JsonRpcTimeout
         ? `${binary} did not answer initialize in ${startTimeoutMs} ms`
         : `${binary} failed to start: ${error instanceof JsonRpcClosed ? error.message : describe(error)}`;
-    return { client: null, reason };
+    const said = server.stderrTail();
+    return { client: null, reason: said ? `${reason} (${said.slice(0, 180)})` : reason };
   }
   server.connection.notify("initialized", {});
   const stats: LspStats = { started: true, startMs: Date.now() - t0, requests: 0, timeouts: 0, errors: 0, gaveUp: false };
-  return { client: new Client(opts.language, found, root, rootUri, requestTimeoutMs, server, stats) };
+  if (diagnostic) stats.diagnostic = diagnostic;
+  return { client: new Client(opts.language, found, root, { first: firstRequestTimeoutMs, rest: requestTimeoutMs }, server, stats) };
 }
 
 class Client implements LanguageServerClient {
@@ -275,8 +421,7 @@ class Client implements LanguageServerClient {
     readonly language: LspLanguage,
     readonly command: string,
     private readonly root: string,
-    private readonly rootUri: string,
-    private readonly requestTimeoutMs: number,
+    private readonly timeoutsMs: { first: number; rest: number },
     private readonly server: ServerProcess,
     private readonly counters: LspStats,
   ) {}
@@ -312,6 +457,7 @@ class Client implements LanguageServerClient {
 
   private async query(method: string, file: string, line: number, character: number, extra: object): Promise<LspLocation[] | null> {
     if (this.down || this.counters.gaveUp || !this.didOpen(file)) return null;
+    const timeoutMs = this.counters.requests === 0 ? this.timeoutsMs.first : this.timeoutsMs.rest;
     this.counters.requests++;
     try {
       const result = await this.server.connection.request(
@@ -321,7 +467,7 @@ class Client implements LanguageServerClient {
           position: { line: line - 1, character },
           ...extra,
         },
-        this.requestTimeoutMs,
+        timeoutMs,
       );
       this.timeoutsInARow = 0;
       return toLocations(result, this.root);
@@ -332,6 +478,8 @@ class Client implements LanguageServerClient {
       } else {
         this.timeoutsInARow = 0;
         this.counters.errors++;
+        const said = error instanceof JsonRpcClosed ? this.server.stderrTail() : "";
+        this.counters.lastError ??= (said ? `${describe(error)}: ${said}` : describe(error)).slice(0, 180);
       }
       return null;
     }
@@ -361,6 +509,8 @@ class ServerProcess {
     rmSync(this.scratch, { recursive: true, force: true });
   };
   private hasExited = false;
+  /** The last bytes the server wrote to stderr, kept so a fatal error can be told; never more than `STDERR_TAIL_BYTES`. */
+  private stderr: Buffer = Buffer.alloc(0);
 
   constructor(
     binary: string,
@@ -369,14 +519,19 @@ class ServerProcess {
     env: NodeJS.ProcessEnv,
     private readonly scratch: string,
   ) {
-    // Own process group, so the kill reaches `tsserver`; stderr is dropped because a full pipe would stall gopls.
-    this.child = spawn(binary, args, { cwd, env, stdio: ["pipe", "pipe", "ignore"], detached: true });
+    // Own process group, so the kill reaches `tsserver`. stderr is read as it comes (a full pipe would stall gopls) and only its tail is kept.
+    this.child = spawn(binary, args, { cwd, env, stdio: ["pipe", "pipe", "pipe"], detached: true });
     const child = this.child;
     this.connection = new JsonRpcConnection((bytes) => {
       child.stdin!.write(bytes);
     });
     child.stdin!.on("error", () => {});
     child.stdout!.on("data", (chunk: Buffer) => this.connection.feed(chunk));
+    child.stderr!.on("data", (chunk: Buffer) => {
+      const joined = Buffer.concat([this.stderr, chunk]);
+      this.stderr = joined.length > STDERR_TAIL_BYTES ? joined.subarray(joined.length - STDERR_TAIL_BYTES) : joined;
+    });
+    child.stderr!.on("error", () => {});
     this.exited = new Promise((done) => {
       child.on("error", (error) => {
         this.hasExited = true;
@@ -390,6 +545,16 @@ class ServerProcess {
       });
     });
     process.on("exit", this.onExit);
+  }
+
+  /** The last non-empty line of what the server wrote to stderr, or "". */
+  stderrTail(): string {
+    const lines = this.stderr
+      .toString("utf8")
+      .split("\n")
+      .map((l) => l.trim())
+      .filter(Boolean);
+    return lines.at(-1) ?? "";
   }
 
   /** Waits up to `graceMs` for it to exit by itself, then kills it and whatever it started. */

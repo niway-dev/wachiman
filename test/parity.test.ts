@@ -24,7 +24,7 @@ import {
   type ReviewFile,
   type ReviewInput,
 } from "../src/engine";
-import type { ProviderAdapter, ProviderRequest, ProviderResult } from "../src/providers/types";
+import { requestPromptText, type ProviderAdapter, type ProviderRequest, type ProviderResult } from "../src/providers/types";
 import { recordPrFixture, type PrFixture } from "../scripts/record-pr-fixture";
 
 const ROOT = join(import.meta.dir, "..");
@@ -115,7 +115,7 @@ async function prompts(input: ReviewInput, verify = false, baseSnapshot?: () => 
     sleep: () => {},
     rateLimitBackoffMs: 0,
   });
-  return provider.requests.map((r) => r.prompt.replaceAll(r.addDirs[0], "<RUN_DIR>"));
+  return provider.requests.map((r) => requestPromptText(r).replaceAll(r.addDirs[0], "<RUN_DIR>"));
 }
 
 /** The keys both connectors fill, with GitHub's `null` read as absent. */

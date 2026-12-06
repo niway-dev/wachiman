@@ -74,6 +74,11 @@ async function handle(m: Wire): Promise<void> {
       if (mode === "no-answers") return;
       if (mode === "alternate" && ++definitionCalls % 2 === 1) return;
       if (mode === "error") return send({ jsonrpc: "2.0", id: m.id, error: { code: -32603, message: "no package for this file" } });
+      if (mode === "version-error") {
+        return send({ jsonrpc: "2.0", id: m.id, error: { code: -32603, message: "go.work requires go >= 1.27.4" } });
+      }
+      // Only the first answer is slow: the server loads the package of the first file it is asked about.
+      if (mode === "slow-first" && definitionCalls++ === 0) await sleep(300);
       if (mode === "null") return send({ jsonrpc: "2.0", id: m.id, result: null });
       if (mode === "single") return send({ jsonrpc: "2.0", id: m.id, result: at("pkg/util.go", 9, 5) });
       if (mode === "links") {

@@ -24,6 +24,7 @@ import type { TokenUsage } from "../cost";
 import { locatePrompt as locate } from "./locate";
 import {
   DEFAULT_CALL_TIMEOUT_S,
+  isSplitPromptRequest,
   type NeutralTool,
   type ProviderAdapter,
   type ProviderAuth,
@@ -250,7 +251,7 @@ export function returnSignIn(fromHome: string, toHome: string, lent: string): "u
  * schema Codex receives. The model then answers an empty array when a batch has none, and a
  * missing one parses as empty (`risk.ts`). Other properties of other schemas are not touched.
  */
-const RISK_ARRAYS = ["risk_facts", "judgement", "claim_assignments"];
+const RISK_ARRAYS = ["risk_facts", "judgement", "claim_assignments", "hunk_ledger"];
 
 export function strictSchema(schema: unknown): unknown {
   if (schema === null || typeof schema !== "object") return schema;
@@ -416,6 +417,9 @@ export class CodexProvider implements ProviderAdapter {
   }
 
   async run(request: ProviderRequest): Promise<ProviderResult> {
+    if (isSplitPromptRequest(request)) {
+      throw new Error("The Codex adapter does not support split system/prefix requests.");
+    }
     const unknown = request.allowedTools.filter((t) => !READ_TOOLS.includes(t));
     if (unknown.length > 0) throw new Error(`The Codex adapter only grants reads; asked for ${unknown.join(", ")}.`);
     const scratch = mkdtempSync(join(tmpdir(), "wachiman-review-codex-"));

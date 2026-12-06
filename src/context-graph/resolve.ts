@@ -11,9 +11,16 @@ import { aliasStems, packageFor } from "../syntax/modules.ts";
 /** A place in a file, 1-based line and 0-based column, as a language server reports it. */
 export type Loc = { file: string; line: number; col?: number };
 
+/**
+ * What a language server said about a name: one place in the repository, a definition outside it (the Go standard
+ * library, the module cache, `node_modules`), which proves the name is not one of the repository's, or nothing
+ * usable (a timeout, an error, no answer, several places in the repository).
+ */
+export type ResolveResult = { kind: "local"; loc: Loc } | { kind: "external" } | null;
+
 /** Optional, plugged in by the language-server unit. Called for ambiguous names only. */
 export interface Resolver {
-  definition(file: string, line: number, col: number): Promise<Loc | null>;
+  definition(file: string, line: number, col: number): Promise<ResolveResult>;
 }
 
 export type Resolution = { def: Def } | { ambiguous: Def[] } | null;
@@ -48,6 +55,26 @@ const GLOBALS = new Set([
   "document",
   "globalThis",
 ]);
+
+/**
+ * Members of Go standard-library types (`os/exec.Cmd`, `bytes.Buffer`, `error`, `context.Context`, `sync`, `time`,
+ * `testing`, `log/slog`) that a receiver of unknown type most likely means. Such a member is not asked about when no
+ * candidate is in the same file or package: `cmd.Stdin` would otherwise burn a language-server question and list
+ * unrelated types of the repository as candidates.
+ */
+const GO_COMMON_UNTYPED_MEMBERS = new Set([
+  // os/exec.Cmd, io, bytes, strings
+  "Stdin", "Stdout", "Stderr", "Dir", "Env", "Path", "Args", "Process",
+  "Run", "Start", "Wait", "Output", "CombinedOutput", "StdinPipe", "StdoutPipe", "StderrPipe",
+  "Read", "Write", "Close", "Flush", "Reset", "Bytes", "String", "Len", "Cap", "WriteString", "WriteByte",
+  // error, context, sync, time, testing, fmt, log
+  "Error", "Unwrap", "Is", "As",
+  "Done", "Err", "Deadline", "Value",
+  "Lock", "Unlock", "RLock", "RUnlock", "TryLock", "Add", "Load", "Store", "Swap", "CompareAndSwap",
+  "Now", "Since", "Until", "Sub", "After", "Before", "Equal", "Unix", "UTC", "Format", "IsZero", "Stop",
+  "Fatalf", "Fatal", "Errorf", "Helper", "Cleanup", "TempDir", "Context", "Skip", "Logf", "Log", "Parallel",
+  "Info", "Warn", "Debug", "With",
+]); // prettier-ignore
 
 const knownFilesCache = new WeakMap<SyntaxIndex, Set<string>>();
 function knownFiles(index: SyntaxIndex): Set<string> {
@@ -206,7 +233,9 @@ export function resolveName(
     }
   }
 
-  let all = (index.defsByName.get(lookup) ?? []).filter((d) => (qualifier ? true : d.kind !== "method" && d.kind !== "field"));
+  let all = (index.defsByName.get(lookup) ?? []).filter((d) =>
+    qualifier ? true : d.kind !== "method" && d.kind !== "interface_method" && d.kind !== "field",
+  );
   if (all.length === 0) return null;
 
   let typed = false;
@@ -228,6 +257,11 @@ export function resolveName(
   // A member of a receiver whose type is unknown is ambiguous when the candidates belong to different types, however near one is.
   // An imported package or namespace qualifier is not a receiver: the import scope below decides it.
   const importedQualifier = !!simpleQualifier && imports.some((i) => i.bindings.some((b) => b.local === simpleQualifier));
+  if (qualifier && !typed && !importedQualifier && isGo && GO_COMMON_UNTYPED_MEMBERS.has(name)) {
+    const pkg = index.packageByFile.get(fromFile) ?? dirname(fromFile);
+    const near = all.some((d) => d.file === fromFile || (index.packageByFile.get(d.file) ?? dirname(d.file)) === pkg);
+    if (!near) return null;
+  }
   if (qualifier && !typed && !importedQualifier && new Set(all.map((d) => d.container)).size > 1)
     return { ambiguous: all.slice(0, MAX_CANDIDATES) };
 

@@ -4,6 +4,7 @@
  * definition that the diff added in full is also listed, so a new function shows even when its body is the
  * whole change. Pure: it reads the diff text and the index, never the disk.
  */
+import { isTestFile } from "../evidence.ts";
 import type { Def, SyntaxIndex } from "../syntax/index.ts";
 
 /** What a diff did to one file, in new-side line numbers. */
@@ -180,7 +181,7 @@ export function changedSymbols(index: SyntaxIndex, diff: DiffInput): ChangedSymb
     }
     const added = new Set(change.added);
     for (const def of index.defsByFile.get(change.file) ?? []) {
-      if (def.kind === "field") continue;
+      if (def.kind === "field" || def.kind === "interface_method") continue;
       let whole = true;
       for (let line = def.startLine; line <= def.endLine && whole; line++) whole = added.has(line);
       if (!whole) continue;
@@ -192,4 +193,52 @@ export function changedSymbols(index: SyntaxIndex, diff: DiffInput): ChangedSymb
   return out.sort((a, b) =>
     a.def.file !== b.def.file ? (a.def.file < b.def.file ? -1 : 1) : a.def.startLine - b.def.startLine || a.def.endLine - b.def.endLine,
   );
+}
+
+/**
+ * How much a changed symbol is worth a place in the graph: 0 is production logic (a function or method of three
+ * lines or more), 1 is the rest of production (types, constants, variables, one- and two-line functions), 2 is a
+ * test file.
+ */
+export function symbolTier(s: ChangedSymbol): 0 | 1 | 2 {
+  if (isTestFile(s.def.file)) return 2;
+  if ((s.def.kind === "function" || s.def.kind === "method") && s.def.endLine - s.def.startLine >= 2) return 0;
+  return 1;
+}
+
+const byFileThenLine = (a: ChangedSymbol, b: ChangedSymbol) =>
+  a.def.file !== b.def.file ? (a.def.file < b.def.file ? -1 : 1) : a.def.startLine - b.def.startLine;
+
+/**
+ * The changed symbols in the order they earn a place, so a cap or a byte budget drops the least useful first: production
+ * logic, then the rest of production, then tests. Production logic is dealt one per file per round, files with more
+ * changed lines first, so no file with many small changes crowds out another; inside a file, the symbol with the most
+ * changed lines comes first, an edited one before an added one, then by line. The rest go by changed lines, file and
+ * line. Deterministic: ties end on the file name and line.
+ */
+export function rankChangedSymbols(changed: readonly ChangedSymbol[]): ChangedSymbol[] {
+  const tiers: ChangedSymbol[][] = [[], [], []];
+  for (const s of changed) tiers[symbolTier(s)]!.push(s);
+
+  const byFile = new Map<string, ChangedSymbol[]>();
+  for (const s of tiers[0]!) {
+    const list = byFile.get(s.def.file);
+    if (list) list.push(s);
+    else byFile.set(s.def.file, [s]);
+  }
+  const inFile = (a: ChangedSymbol, b: ChangedSymbol) =>
+    b.lines.length - a.lines.length || Number(a.wholesale) - Number(b.wholesale) || a.def.startLine - b.def.startLine;
+  const groups = [...byFile.entries()].map(([file, list]) => ({
+    file,
+    list: list.sort(inFile),
+    total: list.reduce((n, s) => n + s.lines.length, 0),
+  }));
+  groups.sort((a, b) => b.total - a.total || (a.file < b.file ? -1 : a.file > b.file ? 1 : 0));
+  const logic: ChangedSymbol[] = [];
+  for (let round = 0; logic.length < tiers[0]!.length; round++) {
+    for (const g of groups) if (round < g.list.length) logic.push(g.list[round]!);
+  }
+
+  const rest = (list: ChangedSymbol[]) => list.sort((a, b) => b.lines.length - a.lines.length || byFileThenLine(a, b));
+  return [...logic, ...rest(tiers[1]!), ...rest(tiers[2]!)];
 }

@@ -14,7 +14,7 @@ import {
   type ReviewInput,
   type ReviewOutput,
 } from "./engine";
-import type { ProviderAdapter, ProviderRequest, ProviderResult } from "./providers/types";
+import { requestPromptText, type ProviderAdapter, type ProviderRequest, type ProviderResult } from "./providers/types";
 import { checkGoldenPrompts, recordPrompt } from "../test/support/golden-prompts";
 
 // The comment rule (`review.comments_point_to_docs`, ADR 0064): off by default. The off-state
@@ -74,11 +74,12 @@ class FakeProvider implements ProviderAdapter {
   async run(request: ProviderRequest): Promise<ProviderResult> {
     this.requests.push(request);
     if (this.golden) recordPrompt("comment-review.fake", request);
-    const asked = request.prompt.includes(RULE_HEADING);
+    const prompt = requestPromptText(request);
+    const asked = prompt.includes(RULE_HEADING);
     const output: ReviewOutput = {
       files_reviewed: ["src/a.ts"],
       files_skipped: [],
-      findings: asked ? judge(request.prompt) : [],
+      findings: asked ? judge(prompt) : [],
       thread_replies: [],
       summary: "Fine.",
     };

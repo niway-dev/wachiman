@@ -48,6 +48,7 @@ describe("loadConfig", () => {
       contextGraph: false,
       contextGraphBytes: 24576,
       dumpPrompts: undefined,
+      expStaticSystemPrompt: false,
       limitMode: "fail",
       limitBypass: false,
       ledgerUnavailable: "run",
@@ -89,6 +90,18 @@ describe("loadConfig", () => {
     expect(load({}).config.dumpPrompts).toBeUndefined();
     expect(load({ WACHIMAN_DUMP_PROMPTS: "" }).config.dumpPrompts).toBeUndefined();
     expect(load({ WACHIMAN_DUMP_PROMPTS: "/tmp/prompts" }).config.dumpPrompts).toBe("/tmp/prompts");
+  });
+
+  test("the experimental static system prompt is off unless the operator opts in", () => {
+    expect(load({}).config.expStaticSystemPrompt).toBe(false);
+    expect(load({ WACHIMAN_EXP_STATIC_SYSTEM_PROMPT: "" }).config.expStaticSystemPrompt).toBe(false);
+    expect(load({ WACHIMAN_EXP_STATIC_SYSTEM_PROMPT: "0" }).config.expStaticSystemPrompt).toBe(false);
+    expect(load({ WACHIMAN_EXP_STATIC_SYSTEM_PROMPT: "false" }).config.expStaticSystemPrompt).toBe(false);
+    expect(load({ WACHIMAN_EXP_STATIC_SYSTEM_PROMPT: "1" }).config.expStaticSystemPrompt).toBe(true);
+    expect(load({ WACHIMAN_EXP_STATIC_SYSTEM_PROMPT: "true" }).config.expStaticSystemPrompt).toBe(true);
+    for (const bad of ["yes", "on", "2", "TRUE"]) {
+      expect(load({ WACHIMAN_EXP_STATIC_SYSTEM_PROMPT: bad }).config.expStaticSystemPrompt).toBe(false);
+    }
   });
 
   test("the priority trial is on only with the exact value 1", () => {
@@ -324,7 +337,7 @@ describe("loadConfig", () => {
   test("an unknown WACHIMAN_MODE warns and falls back to patrol, and still counts as set", () => {
     const { config, warnings } = load({ WACHIMAN_MODE: "detectiv" });
     expect(config).toMatchObject({ mode: "patrol", modeSource: "env" });
-    expect(warnings).toEqual(['WACHIMAN_MODE must be one of patrol, detective, got "detectiv"; reviewing as patrol.']);
+    expect(warnings).toEqual(['WACHIMAN_MODE must be one of patrol, patrol-v2, detective, got "detectiv"; reviewing as patrol.']);
   });
 
   test("rejects an unknown effort instead of falling back", () => {

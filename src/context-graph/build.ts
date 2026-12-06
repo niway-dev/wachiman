@@ -6,8 +6,10 @@
  */
 import { isTestFile } from "../evidence.ts";
 import type { Def, Ref, SyntaxIndex } from "../syntax/index.ts";
-import { changedSymbols, keyOf, removedSymbols, type ChangedSymbol, type DiffInput } from "./changed.ts";
+import { changedSymbols, keyOf, rankChangedSymbols, removedSymbols, symbolTier, type ChangedSymbol, type DiffInput } from "./changed.ts";
 import { resolveName, type Resolver } from "./resolve.ts";
+
+type AskOutcome = { kind: "def"; def: Def } | { kind: "external" } | { kind: "unresolved" };
 
 export type Provenance = "ast" | "lsp";
 
@@ -28,10 +30,17 @@ export type GraphCaps = {
   fields: number;
   /** Language-server questions for the whole graph. */
   resolverCalls: number;
+  /** Second-hop definitions and state writers for the whole graph. */
+  hop2: number;
+  /** Lines of a second-hop body or of a state writer's window. */
+  hop2BodyLines: number;
+  /** Other call sites shown per settling call (delete, close, release...) a changed symbol makes. */
+  siblingCallers: number;
 };
 
 export const DEFAULT_GRAPH_CAPS: GraphCaps = {
-  symbols: 12,
+  // The renderer trims to the byte budget from the end, and the symbols come ranked, so a higher cap only fills the budget.
+  symbols: 24,
   uses: 8,
   bodyLines: 40,
   lineChars: 160,
@@ -40,6 +49,9 @@ export const DEFAULT_GRAPH_CAPS: GraphCaps = {
   commonRefs: 50,
   fields: 24,
   resolverCalls: 20,
+  hop2: 6,
+  hop2BodyLines: 30,
+  siblingCallers: 4,
 };
 
 export type Span = { file: string; startLine: number; endLine: number };
@@ -64,6 +76,31 @@ export type UseFact = Span & {
   /** The body had more lines than the cap. */
   bodyCut: boolean;
   provenance: Provenance;
+  /** The diff added this definition whole: the reviewer has its body in the diff, so it is not repeated. */
+  inDiff?: boolean;
+};
+
+/** A definition two steps away: what a short used definition, or a state writer, calls. */
+export type Hop2Fact = UseFact & { via: string };
+
+/** A place outside the changed symbol that sets a field the changed lines test in a condition. */
+export type StateWriterFact = Span & {
+  field: string;
+  enclosingName: string;
+  writeLine: number;
+  body: string[];
+  bodyCut: boolean;
+  provenance: "ast";
+};
+
+/** Another call site of a settling call the changed lines make, with the lines before it, to compare their guards. */
+export type SiblingCallerFact = {
+  callee: string;
+  file: string;
+  line: number;
+  enclosingName: string | null;
+  /** Up to six lines before the call (its guards) and the call line. */
+  contextLines: string[];
 };
 
 export type AmbiguousUse = { name: string; candidates: { file: string; line: number }[] };
@@ -93,6 +130,9 @@ export type SymbolFact = Span & {
     commonName: number | null;
   };
   tests: TestFact[];
+  hop2: Hop2Fact[];
+  stateWriters: StateWriterFact[];
+  siblingCallers: SiblingCallerFact[];
 };
 
 export type ContextGraph = {
@@ -122,6 +162,17 @@ export type ContextGraphInput = {
 const LOCK_TYPES = new Set(["sync.Mutex", "sync.RWMutex", "*sync.Mutex", "*sync.RWMutex", "Mutex", "RWMutex", "*Mutex", "*RWMutex"]);
 const RECEIVER_KINDS = new Set(["class", "struct", "interface", "type"]);
 
+/** Callees whose name says they release, delete, close or finish a resource or a record for good. */
+const SETTLE_CALLEE = /^(?:delete|remove|clear|complete|finish|close|drop|reset|release|mark|resolve|purge|evict|destroy|cancel|forget)/i;
+/** A line that tests something: an `if`, a boolean operator, or a comparison with nil or null. */
+const GUARD_LINE = /\bif\b|&&|\|\||==\s*nil|!=\s*nil|===\s*null|!==\s*null/;
+/** A used definition this short or shorter is a wrapper: what it calls is shown as a second hop. */
+const WRAPPER_LINES = 12;
+/** Lines kept before a sibling call. */
+const SIBLING_CONTEXT_LINES = 6;
+/** Files searched for the writers of one field. */
+const WRITER_FILES = 200;
+
 const escapeRe = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const byPlace = (a: { file: string; line: number }, b: { file: string; line: number }) =>
   a.file < b.file ? -1 : a.file > b.file ? 1 : a.line - b.line;
@@ -146,6 +197,45 @@ function parameterTypes(signature: string): Record<string, string> {
     return out;
   }
   for (const m of signature.matchAll(/(\w+)\??\s*:\s*([A-Za-z_]\w*)/g)) out[m[1]!] = m[2]!;
+  return out;
+}
+
+/** The type a Go local variable is marked with when a standard-library call built it: its members are not looked up. */
+export const EXTERNAL_TYPE = "__external__";
+
+/**
+ * Go local variables of a function body, name to type name, from short declarations (`s := &Store{`, `s := pkg.Store{`,
+ * `s := NewStore(`) and `var s *Store`. A variable assigned from a call into the standard library (`cmd :=
+ * exec.Command(`, `var buf bytes.Buffer`) is marked `EXTERNAL_TYPE`. A package is the standard library's when the
+ * file imports it under that name and its path has no dot in the first element (`os/exec`, not `github.com/...`).
+ */
+export function goLocalTypes(body: readonly string[], imports: readonly { module: string; bindings: { local: string }[] }[]): Record<string, string> {
+  const stdlib = new Set<string>();
+  for (const i of imports) if (!i.module.split("/")[0]!.includes(".")) for (const b of i.bindings) stdlib.add(b.local);
+  const out: Record<string, string> = {};
+  const set = (name: string, type: string) => {
+    if (name !== "_") out[name] ??= type;
+  };
+  for (const line of body) {
+    let m = /(\w+)\s*(?:,\s*\w+\s*)?:=\s*&?(\w+)\.\w+/.exec(line);
+    if (m && stdlib.has(m[2]!)) {
+      set(m[1]!, EXTERNAL_TYPE);
+      continue;
+    }
+    m = /\bvar\s+(\w+)\s+\*?(\w+)\.\w+/.exec(line);
+    if (m && stdlib.has(m[2]!)) {
+      set(m[1]!, EXTERNAL_TYPE);
+      continue;
+    }
+    // A composite literal names the type; a constructor `NewStore(` is taken to return a `Store`.
+    m = /(\w+)\s*:=\s*(?:&?(?:\w+\.)?([A-Z]\w*)\{|(?:\w+\.)?New([A-Z]\w*)\()/.exec(line);
+    if (m) {
+      set(m[1]!, (m[2] ?? m[3])!);
+      continue;
+    }
+    m = /\bvar\s+(\w+)\s+\*?(?:\w+\.)?([A-Z]\w*)\b/.exec(line);
+    if (m) set(m[1]!, m[2]!);
+  }
   return out;
 }
 
@@ -185,25 +275,33 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
   }
 
   let resolverCalls = 0;
-  const askResolver = async (name: string, file: string, line: number, col: number): Promise<Def | null> => {
-    if (!input.resolver || resolverCalls >= caps.resolverCalls) return null;
+  const askResolver = async (name: string, file: string, line: number, col: number): Promise<AskOutcome> => {
+    if (!input.resolver || resolverCalls >= caps.resolverCalls) return { kind: "unresolved" };
     resolverCalls++;
     try {
-      const loc = await input.resolver.definition(file, line, col);
-      if (!loc) return null;
+      const res = await input.resolver.definition(file, line, col);
+      if (!res) return { kind: "unresolved" };
+      // Proved to be defined outside the repository: not one of the candidates, so not ambiguous either.
+      if (res.kind === "external") return { kind: "external" };
+      const { loc } = res;
       const here = (index.defsByFile.get(loc.file) ?? []).filter(
         (d) => d.kind !== "field" && loc.line >= d.startLine && loc.line <= d.endLine,
       );
       const named = here.filter((d) => d.name === name);
       const pool = named.length > 0 ? named : here;
-      return pool.sort((a, b) => a.endLine - a.startLine - (b.endLine - b.startLine))[0] ?? null;
+      const def = pool.sort((a, b) => a.endLine - a.startLine - (b.endLine - b.startLine))[0];
+      return def ? { kind: "def", def } : { kind: "unresolved" };
     } catch {
-      return null;
+      return { kind: "unresolved" };
     }
   };
 
-  const changed = changedSymbols(index, input.diff);
+  const changed = rankChangedSymbols(changedSymbols(index, input.diff));
   const kept = changed.slice(0, caps.symbols);
+  const changedKeys = new Set(changed.map((s) => keyOf(s.def)));
+  const wholesaleKeys = new Set(changed.filter((s) => s.wholesale).map((s) => keyOf(s.def)));
+  let hop2Left = caps.hop2;
+  const seenHop2 = new Set<string>();
   const symbols: SymbolFact[] = [];
   for (const symbol of kept) symbols.push(await factsFor(symbol));
   if (resolverCalls >= caps.resolverCalls) notes.push(`language server questions capped at ${caps.resolverCalls}`);
@@ -224,6 +322,10 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
       if (go) types[go[1]!] = go[2]!;
     }
     Object.assign(types, parameterTypes(lineText(def.file, def.startLine)), types);
+    if (def.file.endsWith(".go")) {
+      const body = (linesOf(def.file) ?? []).slice(def.startLine, def.endLine);
+      for (const [name, type] of Object.entries(goLocalTypes(body, index.importsByFile.get(def.file) ?? []))) types[name] ??= type;
+    }
     const inside = (d: Def) => d.file === def.file && d.startLine >= def.startLine && d.endLine <= def.endLine;
 
     const changedLines = new Set(symbol.lines);
@@ -236,14 +338,20 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
     );
     ownRefs.sort((a, b) => a.line - b.line);
     for (const ref of ownRefs) {
+      // A variable built by a standard-library call (`cmd := exec.Command(...)`): its members are not the repository's.
+      if (ref.qualifier && types[ref.qualifier] === EXTERNAL_TYPE) continue;
       const resolved = resolveName(index, ref.name, ref.qualifier, ref.file, { types, line: ref.line });
       if (!resolved) continue;
       let target: Def | null;
       let provenance: Provenance = "ast";
       if ("def" in resolved) target = resolved.def;
       else {
-        target = await askResolver(ref.name, ref.file, ref.line, ref.column);
-        if (target) provenance = "lsp";
+        const outcome = await askResolver(ref.name, ref.file, ref.line, ref.column);
+        target = null;
+        if (outcome.kind === "def") {
+          target = outcome.def;
+          provenance = "lsp";
+        } else if (outcome.kind === "external") continue;
         else if (!seenAmbiguous.has(ref.name)) {
           seenAmbiguous.add(ref.name);
           ambiguous.push({
@@ -256,21 +364,20 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
       const key = keyOf(target);
       if (seenUse.has(key)) continue;
       seenUse.add(key);
-      const text = linesOf(target.file) ?? [];
-      const all = text.slice(target.startLine - 1, target.endLine);
-      uses.push({
-        name: target.name,
-        kind: target.kind,
-        ...span(target),
-        signature: signatureOf(target),
-        body: all.slice(0, caps.bodyLines).map(clip),
-        bodyCut: all.length > caps.bodyLines,
-        provenance,
-      });
+      if (wholesaleKeys.has(key)) {
+        uses.push({ ...useOf(target, 0, provenance), body: [], bodyCut: false, inDiff: true });
+        continue;
+      }
+      uses.push(useOf(target, caps.bodyLines, provenance));
     }
     uses.sort((a, b) => byPlace({ file: a.file, line: a.startLine }, { file: b.file, line: b.startLine }));
     const usesOmitted = Math.max(0, uses.length - caps.uses);
     uses.length -= usesOmitted;
+
+    const logic = symbolTier(symbol) === 0;
+    const hop2 = logic ? secondHops(def, uses) : [];
+    const stateWriters = logic ? stateWritersFor(def, symbol.lines, hop2) : [];
+    const siblingCallers = logic ? siblingCallersFor(def, symbol.lines) : [];
 
     return {
       name: def.name,
@@ -286,7 +393,172 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
       usesOmitted,
       ambiguous,
       ...callersFor(def),
+      hop2,
+      stateWriters,
+      siblingCallers,
     };
+  }
+
+  function useOf(target: Def, bodyLines: number, provenance: Provenance): UseFact {
+    const all = (linesOf(target.file) ?? []).slice(target.startLine - 1, target.endLine);
+    return {
+      name: target.name,
+      kind: target.kind,
+      ...span(target),
+      signature: signatureOf(target),
+      body: all.slice(0, bodyLines).map(clip),
+      bodyCut: all.length > bodyLines,
+      provenance,
+    };
+  }
+
+  /** The repository definition a call names, by the syntax index alone (no language server), or null. */
+  function calleeOf(ref: Ref): Def | null {
+    const resolved = resolveName(index, ref.name, ref.qualifier, ref.file, { line: ref.line });
+    if (!resolved || !("def" in resolved)) return null;
+    const d = resolved.def;
+    return d.kind === "field" || d.kind === "interface_method" ? null : d;
+  }
+
+  /** Takes a second-hop place for `target` when one is left and it is not already shown anywhere near. */
+  function takeHop2(target: Def, via: string, skip: Set<string>, out: Hop2Fact[]): boolean {
+    const key = keyOf(target);
+    if (hop2Left <= 0 || skip.has(key) || changedKeys.has(key) || seenHop2.has(key)) return false;
+    seenHop2.add(key);
+    hop2Left--;
+    out.push({ ...useOf(target, caps.hop2BodyLines, "ast"), via });
+    return true;
+  }
+
+  /** What each short used definition (a wrapper or delegator) calls in the repository, one hop further. */
+  function secondHops(def: Def, uses: UseFact[]): Hop2Fact[] {
+    const out: Hop2Fact[] = [];
+    const skip = new Set([keyOf(def), ...uses.map((u) => `${u.file}\0${u.kind}\0${u.name}\0${u.startLine}`)]);
+    for (const use of uses) {
+      if (hop2Left <= 0) break;
+      if (use.inDiff || use.endLine - use.startLine + 1 > WRAPPER_LINES) continue;
+      const calls = (refsInFile.get(use.file) ?? []).filter((r) => r.kind === "call" && r.line >= use.startLine && r.line <= use.endLine);
+      for (const ref of calls.sort((a, b) => a.line - b.line || a.column - b.column)) {
+        const target = calleeOf(ref);
+        if (target && !(target.file === use.file && target.startLine === use.startLine)) takeHop2(target, use.name, skip, out);
+      }
+    }
+    return out;
+  }
+
+  /**
+   * Who sets a field the changed lines test in a condition (`if rec.StaleBinary == nil`): the field must be one the
+   * repository declares and not a common name. Writers are assignments (`x.Field = `) and keys of composite or object
+   * literals (`Field: `) in production files outside the symbol, nearest package first, two per field. What the writer
+   * assigns from, when it is a call to a repository function, is taken as a second hop.
+   */
+  function stateWritersFor(def: Def, lines: number[], hop2: Hop2Fact[]): StateWriterFact[] {
+    const out: StateWriterFact[] = [];
+    const own = new Set(lines);
+    const fields = new Set<string>();
+    for (const ref of refsInFile.get(def.file) ?? []) {
+      if (ref.kind !== "selector" || !ref.qualifier || !own.has(ref.line)) continue;
+      if (!GUARD_LINE.test(lineText(ref.file, ref.line))) continue;
+      fields.add(ref.name);
+    }
+    const pkg = index.packageByFile.get(def.file) ?? def.file.slice(0, def.file.lastIndexOf("/"));
+    const skip = new Set([keyOf(def), ...hop2.map((h) => `${h.file}\0${h.kind}\0${h.name}\0${h.startLine}`)]);
+    for (const field of [...fields].sort()) {
+      if (hop2Left <= 0) break;
+      const decls = (index.defsByName.get(field) ?? []).filter((d) => d.kind === "field");
+      if (decls.length === 0) continue;
+      const refs = index.refsByName.get(field) ?? [];
+      if (refs.length >= caps.commonRefs) continue;
+      const write = new RegExp(`(?:\\.|^|[\\s{,(])${escapeRe(field)}\\s*(?::(?!=)|=(?!=))`);
+      // Files that read the field or name the type that holds it: where a literal of that type sets it.
+      const files = new Set<string>();
+      for (const r of refs) files.add(r.file);
+      for (const container of new Set(decls.map((d) => d.container).filter((c): c is string => !!c))) {
+        for (const r of index.refsByName.get(container) ?? []) files.add(r.file);
+      }
+      const found: { file: string; line: number; enclosing: Def }[] = [];
+      for (const file of [...files].filter((f) => !isTestFile(f)).sort().slice(0, WRITER_FILES)) {
+        const text = linesOf(file) ?? [];
+        for (let i = 0; i < text.length; i++) {
+          if (!write.test(text[i]!) || /^\s*(?:\/\/|\*|\/\*)/.test(text[i]!)) continue;
+          const line = i + 1;
+          if (decls.some((d) => d.file === file && d.startLine === line)) continue;
+          if (file === def.file && line >= def.startLine && line <= def.endLine) continue;
+          const enclosing = index.enclosingDef(file, line);
+          if (!enclosing || enclosing.kind === "struct" || enclosing.kind === "interface" || enclosing.kind === "type") continue;
+          found.push({ file, line, enclosing });
+        }
+      }
+      const samePkg = (f: string) => (index.packageByFile.get(f) ?? f.slice(0, f.lastIndexOf("/"))) === pkg;
+      found.sort((a, b) => Number(samePkg(b.file)) - Number(samePkg(a.file)) || byPlace(a, b));
+      const seen = new Set<string>();
+      for (const w of found) {
+        if (out.filter((o) => o.field === field).length >= 2 || hop2Left <= 0) break;
+        const key = keyOf(w.enclosing);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        hop2Left--;
+        const e = w.enclosing;
+        const short = e.endLine - e.startLine + 1 <= caps.hop2BodyLines;
+        const half = Math.floor((caps.hop2BodyLines - 5) / 2);
+        const from = short ? e.startLine : Math.max(e.startLine, w.line - half);
+        const to = short ? e.endLine : Math.min(e.endLine, w.line + half);
+        const text = linesOf(w.file) ?? [];
+        out.push({
+          field,
+          enclosingName: e.name,
+          writeLine: w.line,
+          file: w.file,
+          startLine: from,
+          endLine: to,
+          body: text.slice(from - 1, to).map(clip),
+          bodyCut: !short,
+          provenance: "ast",
+        });
+        // `StaleBinary: staleBinaryFromRow(row)`: the function the value comes from is the derivation to read.
+        for (const ref of (refsInFile.get(w.file) ?? []).filter((r) => r.kind === "call" && r.line === w.line)) {
+          const target = calleeOf(ref);
+          if (target && keyOf(target) !== key) takeHop2(target, `${e.name} (sets ${field})`, skip, hop2);
+        }
+      }
+    }
+    return out;
+  }
+
+  /**
+   * Other production call sites of each settling call (delete, close, release...) on the changed lines, same file first,
+   * then same package, with the lines just before each call, so the reviewer can compare the guards around them.
+   */
+  function siblingCallersFor(def: Def, lines: number[]): SiblingCallerFact[] {
+    const own = new Set(lines);
+    const callees = new Set<string>();
+    for (const ref of refsInFile.get(def.file) ?? []) {
+      if (ref.kind === "call" && own.has(ref.line) && SETTLE_CALLEE.test(ref.name)) callees.add(ref.name);
+    }
+    const pkg = index.packageByFile.get(def.file) ?? def.file.slice(0, def.file.lastIndexOf("/"));
+    const out: SiblingCallerFact[] = [];
+    for (const callee of [...callees].sort()) {
+      const all = index.refsByName.get(callee) ?? [];
+      if (all.length >= caps.commonRefs) continue;
+      const near = (r: Ref) =>
+        r.file === def.file ? 0 : (index.packageByFile.get(r.file) ?? r.file.slice(0, r.file.lastIndexOf("/"))) === pkg ? 1 : 2;
+      const others = all
+        .filter((r) => r.kind === "call" && !isTestFile(r.file) && !(r.file === def.file && r.line >= def.startLine && r.line <= def.endLine))
+        .sort((a, b) => near(a) - near(b) || byPlace(a, b))
+        .slice(0, caps.siblingCallers);
+      for (const r of others) {
+        const from = Math.max(r.enclosing?.startLine ?? 1, r.line - SIBLING_CONTEXT_LINES);
+        const text = linesOf(r.file) ?? [];
+        out.push({
+          callee,
+          file: r.file,
+          line: r.line,
+          enclosingName: r.enclosing?.name ?? null,
+          contextLines: text.slice(from - 1, r.line).map(clip),
+        });
+      }
+    }
+    return out;
   }
 
   function receiverFor(def: Def): ReceiverFact | null {

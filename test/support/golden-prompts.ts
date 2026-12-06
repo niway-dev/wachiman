@@ -7,7 +7,7 @@
 import { afterAll, expect } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { ProviderRequest } from "../../src/providers/types";
+import { requestPromptText, type ProviderRequest } from "../../src/providers/types";
 
 const DIR = join(import.meta.dir, "..", "fixtures", "golden-prompts");
 const recorded = new Map<string, string[]>();
@@ -35,7 +35,7 @@ const CHECKOUT = new Set([
  * their own head directory keep the block pinned in full.
  */
 export function normalisePrompt(request: ProviderRequest) {
-  let text = request.prompt;
+  let text = requestPromptText(request);
   if (CHECKOUT.has(request.cwd) || CHECKOUT.has(safeReal(request.cwd))) {
     text = text.replace(
       /<evidence [^>]*>\n[\s\S]*?\n<\/evidence>/g,

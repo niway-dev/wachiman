@@ -83,7 +83,7 @@ engine through the environment variable in the third column; those variables are
 | `batch_chars` | number | `WACHIMAN_BATCH_CHARS` | `140000` | Characters of diff per batch. A whole number. |
 | `model` | string | `WACHIMAN_MODEL` | empty | The model name passed to the provider. Empty means not set here: the engine then uses `model` from [`.wachiman.yml`](#the-settings-file-wachimanyml) at the pull request's base commit, else the provider's default (`claude-sonnet-5-5` for `claude-code`). A value set here always wins. |
 | `effort` | string | `WACHIMAN_EFFORT` | empty | Reasoning effort: `low`, `medium`, `high`, `xhigh` or `max`. Empty means not set here: the engine then uses `effort` from [`.wachiman.yml`](#the-settings-file-wachimanyml) at the pull request's base commit, else `high`. A value set here always wins. **New in v1.4.0; v1.3.0's workflow has no such input.** Sent to the engine by every job and used by both providers. See [Reasoning effort](#reasoning-effort). |
-| `mode` | string | `WACHIMAN_MODE` | empty | Review depth: `patrol` or `detective`. Empty means not set here: the engine then uses `mode` from [`.wachiman.yml`](#the-settings-file-wachimanyml) at the pull request's base commit, else `patrol`. A value set here wins over the file, and a `/wachiman detective` comment wins over it for one review. Detective costs about 4x. **New in v1.23.0; older releases of the workflow have no such input and GitHub rejects the caller.** See [Review modes](#review-modes). |
+| `mode` | string | `WACHIMAN_MODE` | empty | Review depth: `patrol`, `patrol-v2` or `detective`. Empty means not set here: the engine then uses `mode` from [`.wachiman.yml`](#the-settings-file-wachimanyml) at the pull request's base commit, else `patrol`. A value set here wins over the file, and a `/wachiman detective` (or `/wachiman patrol-v2`) comment wins over it for one review. Detective costs about 4x. **New in v1.23.0; older releases of the workflow have no such input and GitHub rejects the caller.** See [Review modes](#review-modes). |
 | `verify` | boolean | `WACHIMAN_VERIFY` | `false` | After the batches, one more call tries to refute every finding above `info`; a finding is dropped only when the verifier names a disproof whose path and line exist at head, and one it cannot confirm is posted at `low` confidence. **New in v1.10.0, off by default since the 2026-11-10 configuration update; set `true` to enable verification.** ([ADR 0027](adr/0027-one-verifier-call-per-pull-request-drops-a-finding-only-with-a-checked-disproof.md)) Runs on automatic reviews and `/wachiman review`, not on thread replies. |
 | `verify_budget_usd` | number | `WACHIMAN_VERIFY_BUDGET_USD` | `1` | The verifier's reserve, taken out of `budget_usd` before the batches run, at most half of it. The verifier gets this plus whatever the batches did not spend. Counts against `auto_budget_usd` like any call. |
 | `pr_confidence` | boolean | `WACHIMAN_CONFIDENCE` | `false` | PR Confidence ([ADR 0033](adr/0033-a-fidelity-grade-the-engine-computes-from-checked-claims.md), [page](pr-confidence.md)): a full review of a pull request lists the claims in its title and body with one more small call, grades the change against them and writes the grade between two markers at the top of the description. On each push that starts a review run (`synchronize`, with `review_on_push` on and the pull request not a draft), a step that makes no model call first sets that block to `cannot say` for the commit under review. Needs the `pull-requests: write` permission the review job already has. Not used by `wachiman local`. Off by default. |
@@ -205,7 +205,7 @@ applies.
 | `WACHIMAN_RANKER` | string | `off` (in CI, or `ranker` in `.wachiman.yml` at the base commit) | `off`, `jev` | Turns on the finding ranker. An unknown value is a warning and counts as off. Empty counts as not set. See [The finding ranker](#the-finding-ranker). | both |
 | `WACHIMAN_RANKER_URL` | string | `https://api.typesafe.ai/v1/systemone` | an https URL, or http to `localhost`, `127.0.0.1`, `[::1]` | Where the ranker sends findings. Any other address makes no call. The reusable workflows do not pass it, so in CI the ranker always uses the default. | local |
 | `TYPESAFE_API_KEY` | secret | unset | your TypeSafe key | The ranker's key. Without it the ranker makes no call. Never given to the reviewing agent. | both |
-| `WACHIMAN_MODE` | string | `patrol` (or `mode` in `.wachiman.yml`) | `patrol`, `detective` | Review depth. An unknown value is a warning and the review runs as patrol. See [Review modes](#review-modes). | both |
+| `WACHIMAN_MODE` | string | `patrol` (or `mode` in `.wachiman.yml`) | `patrol`, `patrol-v2`, `detective` | Review depth. An unknown value is a warning and the review runs as patrol. See [Review modes](#review-modes). | both |
 | `WACHIMAN_MAX_TURNS` | integer | `40` | Whole number, greater than 0 | Most agent turns one provider call may take. **New in v1.4.0.** Normal batches take 5–12 turns; the cap only stops a looping run. See [Turn cap and call timeout](#turn-cap-and-call-timeout). | Claude: sent as `--max-turns`. Codex: no such flag; ignored |
 | `WACHIMAN_CALL_TIMEOUT_S` | integer | `900` | Whole number, greater than 0 | Wall-clock seconds one provider call may run. Past it the process is killed (`SIGKILL`) and the call ends as `timeout`, with cost reported as 0 because the CLI prints nothing before it ends. **New in v1.4.0.** See [Turn cap and call timeout](#turn-cap-and-call-timeout). | both |
 | `WACHIMAN_ON_PROVIDER_UNAVAILABLE` | string | `warn` | `warn`, `fail` | When every call is rejected for a reason on the reviewer's side (no credit, bad key, persistent rate limit): `warn` posts a notice and finishes green, `fail` posts it and throws. Any other value is a usage error (exit 2). | both |
@@ -218,7 +218,8 @@ applies.
 | `WACHIMAN_CONTEXT_LSP` | string | `auto` | `auto`, `on`, `off` | Experimental, with the context graph ([ADR 0074](adr/0074-the-context-graph-goes-from-changed-code-to-what-it-uses-on-vendored-tree-sitter-with-an-optional-language-server.md)): a language server that is already on the PATH (`gopls`, `typescript-language-server`) is asked about names tree-sitter cannot tie to one definition, with 10 s to start and 2 s per request. `auto` starts one only in the local review (`wachiman local`, your own checkout) and none in CI, where the checkout is a pull request's content; `on` starts one anywhere, CI included; `off` never starts one. Wachiman never installs a server, and any failure leaves the graph without it. Any other value is a usage error (exit 2). | both |
 | `WACHIMAN_CONTEXT_GRAPH` | flag | off | `1`, `true`, `0`, `false` | Experimental ([ADR 0074](adr/0074-the-context-graph-goes-from-changed-code-to-what-it-uses-on-vendored-tree-sitter-with-an-optional-language-server.md)): build an outline of the changed symbols once per review (what the changed lines use, the receiver's fields and locks, callers, tests) from the parsed head, and put it before every per-part block of each prompt so the provider can cache it. Off leaves the prompt byte for byte as it was. Any failure logs `context graph: skipped: <reason>` and the review goes on without it. Any other value is a usage error (exit 2). | both |
 | `WACHIMAN_CONTEXT_GRAPH_BYTES` | integer | `24576` | positive integer | Byte budget of the rendered context graph block. When it is hit, the order of what is kept is changed symbols, used bodies, receiver fields, callers, tests. Only matters with `WACHIMAN_CONTEXT_GRAPH`. Anything else is a usage error (exit 2). | both |
-| `WACHIMAN_DUMP_PROMPTS` | string | unset | a directory | Writes every prompt sent to a provider (batches, verifier, and the other calls) to `<dir>/<label>.<n>.txt`, creating the directory. For telling which block produced a catch. The files hold the diff, so keep the directory out of any artifact you publish. | both |
+| `WACHIMAN_EXP_STATIC_SYSTEM_PROMPT` | flag | off | `1`, `true`, `0`, `false` | Experimental for `wachiman local` with Claude Code in `patrol` or `detective`. Reads the operator environment. Sends a static `--system-prompt` and one per-batch shared user prefix (head identity, file list, rules, repository instructions, context graph, annotated diff) to Patrol, K9 and the `beside` own-prompt call, with paths, scratch locations and the task after it. `patrol-v2`, ask, GitHub mode, threads, verification and Codex keep the single-string prompt. With `WACHIMAN_DUMP_PROMPTS` each such call writes `<label>.<n>.system.txt` and `<label>.<n>.user.txt`. The Claude Code CLI sends prefix, locators and task as one text block, so this is a deterministic layout and does not by itself establish cross-call cache hits. All other values leave the experiment off. | local |
+| `WACHIMAN_DUMP_PROMPTS` | string | unset | a directory | Writes every prompt sent to a provider (batches, verifier, and the other calls) to `<dir>/<label>.<n>.txt` (a split-prompt call under `WACHIMAN_EXP_STATIC_SYSTEM_PROMPT` writes `<label>.<n>.system.txt` and `<label>.<n>.user.txt` instead), creating the directory. For telling which block produced a catch. The files hold the diff, so keep the directory out of any artifact you publish. | both |
 | `WACHIMAN_VERIFIER_MODEL` | string | `claude-opus-5-5` for `claude-code`, none for `codex` | Any string the provider accepts | The verifier's model; always at effort `high`. | both |
 | `WACHIMAN_DRY_RUN` | flag | off | `1` | Only the exact value `1` turns it on. Reads GitHub, runs the provider, and prints the review and replies instead of posting them. It still spends: see [Dry run](#dry-run). | both |
 | `WACHIMAN_FULL_REVIEW` | flag | off | `1` | Only with `WACHIMAN_DRY_RUN=1` (alone it is a usage error, exit 2). The dry run reviews the whole pull request without reading the previous-review marker, as a first review would. See [Dry run](#dry-run). | both |
@@ -279,10 +280,21 @@ The old variable, `WACHIMAN_REASONING_EFFORT`, is deprecated:
 
 ### Review modes
 
-A review has a depth, set by one setting, `mode`. There are two values.
+A review has a depth, set by one setting, `mode`. There are three values.
 
 - **`patrol`** is the default and what Wachiman has always done: one review call per batch of the
   diff. Nothing about it changes when you do not set `mode`.
+- **`patrol-v2`** is an **experimental, opt-in** mode (not yet dogfooded as the default for
+  Wachiman's own repository while its read-only recall and cost are measured) that makes the same
+  single primary call per batch as patrol, with a **hunk ledger** added to it. The prompt lists every changed hunk of the batch (`H1`, `H2`, ...) and the model must answer
+  each one with its claims: a finding, "safe" (with a `path:line` citation at the head), "trivial", or
+  "unproven". The engine checks the ledger instead of trusting it. A hunk the model skipped, and the
+  files that own it, get the batch's one retry (the same retry a missing file gets, never a second one). A "safe" claim
+  without a valid citation is downgraded to "unproven". A concrete, severe "unproven" claim that no finding
+  already covers is posted as a low-confidence question to the author. Unlike detective, it adds no
+  parallel K9 calls per batch; extra cost comes from longer structured output and any retry triggered
+  by missing hunks. The footer says `Mode: patrol-v2`, and the result's `hunkLedger` field (result `/2` only) counts the hunks covered,
+  the safe claims downgraded and the questions raised. Patrol and detective do not change.
 - **`detective`** runs the patrol and, on every batch, three more calls called K9 units. They use
   the same model as the review call, and their findings are merged into the review, so you still get
   one review with one list of findings. Each unit looks for one family of bugs that a single pass
@@ -311,9 +323,9 @@ read your own figures in the review footer.
 
 An unknown value is handled by where it came from. In the workflow input, `WACHIMAN_MODE` or the
 settings file it is a warning and the review runs as patrol, so a typo never raises a review's
-spend. In a comment, `/wachiman review --mode <patrol|detective>` with any other value answers
+spend. In a comment, `/wachiman review --mode <patrol|patrol-v2|detective>` with any other value answers
 "Not started" with the reason and runs nothing. On the command line, `wachiman local --mode
-<patrol|detective>` is the top rung for a local run, above `WACHIMAN_MODE` and the file, and any
+<patrol|patrol-v2|detective>` is the top rung for a local run, above `WACHIMAN_MODE` and the file, and any
 other value exits 2.
 
 **Make every review in a repository a detective review.** Either set `mode: detective` in
@@ -369,7 +381,7 @@ detective review bills, what it measured and its worst cases are in
   patrol pass they missed.
 - When `verify` is on, the verifier (the judge) also checks the K9 findings before they are posted.
 - The footer of a detective review names the mode: `Mode: detective (patrol + 3 K9 units)`. A patrol
-  review's footer is unchanged. When a K9 call was dropped, the footer says so: `Mode: detective (patrol + 3 K9 units, 1 K9 call dropped)`.
+  review's footer is unchanged, and a `patrol-v2` review's footer says `Mode: patrol-v2`. When a K9 call was dropped, the footer says so: `Mode: detective (patrol + 3 K9 units, 1 K9 call dropped)`.
 
 ### The finding ranker
 
@@ -531,6 +543,7 @@ What each kind of comment does (illustrative comments from the operator on a pul
 | --- | --- | --- |
 | `/wachiman review` | Review | Review |
 | `/wachiman detective` | Detective review of the pull request | Detective review |
+| `/wachiman patrol-v2` | Patrol v2 review of the pull request | Patrol v2 review |
 | `/wachi review` | Review | Review |
 | `@claude review` | Review | Review |
 | `/reviewbot review` | Job skipped | Review |
@@ -552,6 +565,7 @@ How the parser reads a comment, once the job has started:
   covers the whole pull request (not only what is new since the last review) and runs even when the head was already reviewed,
   in [detective mode](#review-modes) for this comment only, at about four times patrol's cost: `/wachiman detective` is short for
   `/wachiman review --mode detective`, and takes the same scope words and `--budget N --head <sha>`.
+  `/wachiman patrol-v2` is the same shorthand for `/wachiman review --mode patrol-v2`.
   Any command that names a mode does the same, `/wachiman review --mode patrol` included: it reviews the whole
   pull request, even when the head was already reviewed.
 - If the first word after the command word is `review` (any case), the rest of the line is the
@@ -807,7 +821,7 @@ kind: monorepo          # or single; metadata only, nothing reads it yet
 # Optional. Wachiman's defaults are what its benchmarks measure; change them knowing that.
 # model: claude-sonnet-5-5
 # effort: high
-# mode: patrol         # or detective: about 4x the cost, see "Review modes"
+# mode: patrol         # or patrol-v2 (hunk ledger, same call count), or detective (about 4x the cost); see "Review modes"
 # ranker: jev          # rank Consider findings with TypeSafe's Jev, see "The finding ranker"; CI only
 paths:                  # optional: places a person should always look at, see "Path rules" below
   - match: ".github/workflows/**"
@@ -837,7 +851,7 @@ paths:                  # optional: places a person should always look at, see "
 - `kind` is metadata. It never chooses an account, a profile or a binary.
 - `model` is a model name, not checked beyond being non-empty (like `WACHIMAN_MODEL`).
 - `effort` is `low`, `medium`, `high`, `xhigh` or `max`.
-- `mode` is `patrol` or `detective` (see [Review modes](#review-modes)); any other value is ignored with a warning and the review runs as patrol.
+- `mode` is `patrol`, `patrol-v2` or `detective` (see [Review modes](#review-modes)); any other value is ignored with a warning and the review runs as patrol.
 - A broken file never blocks a review. An `effort` that is not one of those values, a `model` that is
   not text, unparseable YAML or a file over 64 KB at the base commit (Actions) or the merge-base
   (local) is ignored with one warning (`ignored .wachiman.yml at the base commit <sha>: <reason>;

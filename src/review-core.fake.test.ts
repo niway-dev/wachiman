@@ -16,7 +16,7 @@ import {
   type Thread,
 } from "./engine";
 import type { FindingSource } from "./finding-sources";
-import type { ProviderAdapter, ProviderRequest, ProviderResult } from "./providers/types";
+import { requestPromptText, type ProviderAdapter, type ProviderRequest, type ProviderResult } from "./providers/types";
 import { validate } from "../test/support/json-schema";
 
 // ADR 0019 decision 1: the review core runs from a ReviewInput alone. No `gh` exists in these
@@ -208,12 +208,12 @@ describe("the priority changes nothing the review decides (AC15)", () => {
     const result = await reviewChange(input, options(over), coreDeps(provider).deps);
     return {
       result,
-      requests: provider.requests.map(({ prompt, allowedTools, maxBudgetUsd, maxTurns, outputSchema }) => ({
-        prompt: prompt.replace(/wachiman-review-\w+/g, "wachiman-review-TMP"),
-        allowedTools,
-        maxBudgetUsd,
-        maxTurns,
-        outputSchema,
+      requests: provider.requests.map((r) => ({
+        prompt: requestPromptText(r).replace(/wachiman-review-\w+/g, "wachiman-review-TMP"),
+        allowedTools: r.allowedTools,
+        maxBudgetUsd: r.maxBudgetUsd,
+        maxTurns: r.maxTurns,
+        outputSchema: r.outputSchema,
       })),
     };
   };
@@ -365,11 +365,11 @@ describe("reviewChange from a ReviewInput", () => {
       ],
     });
     const provider = new FakeProvider([
-      (request) => ({ costUsd: 0.09, structuredOutput: out({ files_reviewed: partFiles(request.prompt), summary: "ok" }) }),
+      (request) => ({ costUsd: 0.09, structuredOutput: out({ files_reviewed: partFiles(requestPromptText(request)), summary: "ok" }) }),
     ]);
     const result = await reviewChange(input, options({ batchLines: 1, totalBudgetUsd: 0.25 }), coreDeps(provider).deps);
     expect(provider.requests).toHaveLength(1);
-    const first = partFiles(provider.requests[0].prompt);
+    const first = partFiles(requestPromptText(provider.requests[0]));
     const second = ["src/a.ts", "src/b.ts"].filter((f) => !first.includes(f));
     expect(second).toHaveLength(1);
     expect(result.batches.map((b) => b.status)).toEqual(["reviewed", "not run: budget spent"]);
@@ -386,12 +386,12 @@ describe("reviewChange from a ReviewInput", () => {
       ],
     });
     const provider = new FakeProvider([
-      (request) => ({ costUsd: 0.14, structuredOutput: out({ files_reviewed: partFiles(request.prompt), summary: "ok" }) }),
+      (request) => ({ costUsd: 0.14, structuredOutput: out({ files_reviewed: partFiles(requestPromptText(request)), summary: "ok" }) }),
     ]);
     const result = await reviewChange(input, options({ batchLines: 1, totalBudgetUsd: 0.2 }), coreDeps(provider).deps);
     // $0.06 is above the $0.05 minimum but below the floor for the default model, so no second call.
     expect(provider.requests).toHaveLength(1);
-    const first = partFiles(provider.requests[0].prompt);
+    const first = partFiles(requestPromptText(provider.requests[0]));
     const second = ["src/a.ts", "src/b.ts"].filter((f) => !first.includes(f));
     expect(result.batches.map((b) => b.status)).toEqual(["reviewed", "not run: budget spent"]);
     expect(result.coverage.skipped).toEqual([{ path: second[0], reason: "not reached: the pull request's budget was spent" }]);
@@ -505,7 +505,7 @@ describe("review modes", () => {
     title,
     body: "It breaks.",
   });
-  const isK9 = (request: ProviderRequest) => request.prompt.includes("## Your only task:");
+  const isK9 = (request: ProviderRequest) => requestPromptText(request).includes("## Your only task:");
   /** One answer per call, chosen by what the call is, so the order the calls start in does not matter. */
   const byKind = (
     review: (r: ProviderRequest) => Partial<ProviderResult>,
@@ -537,8 +537,8 @@ describe("review modes", () => {
           files_reviewed: ["src/a.ts"],
           findings: [
             finding(
-              `k9 ${r.prompt.includes("between two steps") ? "between" : "other"} found this`,
-              r.prompt.includes("between two steps") ? 3 : 2,
+              `k9 ${requestPromptText(r).includes("between two steps") ? "between" : "other"} found this`,
+              requestPromptText(r).includes("between two steps") ? 3 : 2,
             ),
           ],
         }),
@@ -597,7 +597,7 @@ describe("review modes", () => {
     const dropOne = byKind(
       reviewAnswer,
       (r) => {
-        if (first && r.prompt.includes("between two steps")) {
+        if (first && requestPromptText(r).includes("between two steps")) {
           first = false;
           throw new Error("the K9 call crashed");
         }
@@ -629,7 +629,7 @@ describe("review modes", () => {
   /** Answers a review call for exactly the files its prompt lists. */
   const reviewsItsFiles = (r: ProviderRequest) => ({
     costUsd: 0.2,
-    structuredOutput: out({ files_reviewed: partFiles(r.prompt), summary: "ok" }),
+    structuredOutput: out({ files_reviewed: partFiles(requestPromptText(r)), summary: "ok" }),
   });
 
   describe("a batch without code", () => {
@@ -690,7 +690,11 @@ describe("review modes", () => {
   describe("a failing review call keeps the K9 findings", () => {
     const topics = { between: "security", outside: "perf", twice: "cleanup" } as const;
     const unitOf = (r: ProviderRequest) =>
-      r.prompt.includes("between two steps") ? "between" : r.prompt.includes("The outside answer") ? "outside" : "twice";
+      requestPromptText(r).includes("between two steps")
+        ? "between"
+        : requestPromptText(r).includes("The outside answer")
+          ? "outside"
+          : "twice";
     const k9Answer = (r: ProviderRequest) => ({
       costUsd: 0.1,
       structuredOutput: out({
@@ -718,7 +722,7 @@ describe("review modes", () => {
       // 3 K9 units and the review call, then the gap retry: one call and no K9 unit.
       expect(provider.requests).toHaveLength(5);
       expect(provider.requests.filter(isK9)).toHaveLength(3);
-      expect(provider.requests.filter((r) => isK9(r) && r.prompt.includes("src/a.ts"))).toHaveLength(3);
+      expect(provider.requests.filter((r) => isK9(r) && requestPromptText(r).includes("src/a.ts"))).toHaveLength(3);
       expect(k9Titles(result.findings.map((f) => f.title))).toEqual(allThree);
       expect(result.coverage.reviewed).toEqual([]);
       expect(result.coverage.partial).toBe(true);
@@ -744,7 +748,7 @@ describe("review modes", () => {
           if (++reviews === 1) throw new Error("the review call crashed");
           return {
             costUsd: 0.2,
-            structuredOutput: out({ files_reviewed: partFiles(r.prompt), findings: [finding("retry found this", 1)] }),
+            structuredOutput: out({ files_reviewed: partFiles(requestPromptText(r)), findings: [finding("retry found this", 1)] }),
           };
         },
         k9Answer,
@@ -989,7 +993,7 @@ describe("review modes", () => {
       const provider = byKind(reviewAnswer, answer, 4);
       const since = { sha: "abc1234", rebased: true, carried: ["src/a.ts"] };
       await reviewChange(branchInput({ since }), detective(), coreDeps(provider).deps);
-      const review = provider.requests.find((r) => !isK9(r))!.prompt;
+      const review = requestPromptText(provider.requests.find((r) => !isK9(r))!);
       const scope = review.match(/The review covers (.*?)\.\nIt is split/s)![1];
       expect(scope).toContain("1 file(s) the previous review, at commit abc1234, did not reach");
       for (const prompt of k9Prompts(provider)) {
@@ -1028,7 +1032,11 @@ describe("review modes", () => {
       }),
     });
     const k9Id = (r: ProviderRequest) =>
-      r.prompt.includes("between two steps") ? "between" : r.prompt.includes("The outside answer") ? "outside" : "twice";
+      requestPromptText(r).includes("between two steps")
+        ? "between"
+        : requestPromptText(r).includes("The outside answer")
+          ? "outside"
+          : "twice";
 
     test("the retry pays for the review call alone when every K9 unit already answered", async () => {
       const provider = byKind(limitedOnce(), k9Answer, 8);
@@ -1049,7 +1057,7 @@ describe("review modes", () => {
       const provider = byKind(
         limitedOnce(),
         (r) => {
-          if (!crashed && r.prompt.includes("between two steps")) {
+          if (!crashed && requestPromptText(r).includes("between two steps")) {
             crashed = true;
             throw new Error("the K9 call crashed");
           }
@@ -1060,7 +1068,7 @@ describe("review modes", () => {
       const result = await reviewChange(branchInput(), detective(), coreDeps(provider).deps);
       expect(provider.requests).toHaveLength(6);
       const k9Prompts = provider.requests.filter(isK9);
-      expect(k9Prompts.filter((r) => r.prompt.includes("between two steps"))).toHaveLength(2);
+      expect(k9Prompts.filter((r) => requestPromptText(r).includes("between two steps"))).toHaveLength(2);
       expect(k9Prompts).toHaveLength(4);
       expect(result.findings.map((f) => f.title)).toContain("k9 between found this");
       expect(result.findings.map((f) => f.title)).toContain("k9 outside found this");
@@ -1097,7 +1105,11 @@ describe("review modes", () => {
       return { ...input, files: [...input.files, adrFile] };
     };
     const unitOf = (r: ProviderRequest) =>
-      r.prompt.includes("between two steps") ? "between" : r.prompt.includes("The outside answer") ? "outside" : "twice";
+      requestPromptText(r).includes("between two steps")
+        ? "between"
+        : requestPromptText(r).includes("The outside answer")
+          ? "outside"
+          : "twice";
     const lineOfUnit = { between: 3, outside: 4, twice: 5 } as const;
     const k9OwnLine = (r: ProviderRequest) => ({
       structuredOutput: out({ files_reviewed: ["src/a.ts"], findings: [finding(`k9 ${unitOf(r)}`, lineOfUnit[unitOf(r)])] }),
@@ -1204,7 +1216,7 @@ describe("review modes", () => {
       readFrom: { kind: "working-tree" },
       ...over,
     });
-    const isOwn = (r: ProviderRequest) => r.prompt.includes(MARK);
+    const isOwn = (r: ProviderRequest) => requestPromptText(r).includes(MARK);
     const byRole = (
       handlers: {
         review?: (r: ProviderRequest) => Partial<ProviderResult>;
@@ -1241,7 +1253,7 @@ describe("review modes", () => {
 
     test("the prompts of patrol's call and of the K9 units are the same with the feature on and off (AC5)", async () => {
       const prompts = (rs: ProviderRequest[], keep: (r: ProviderRequest) => boolean) =>
-        rs.filter(keep).map((r) => r.prompt.replace(/\/\S*wachiman[^\s/]*/g, "<dir>"));
+        rs.filter(keep).map((r) => requestPromptText(r).replace(/\/\S*wachiman[^\s/]*/g, "<dir>"));
       const off = byRole({});
       await reviewChange(branchInput(), detective(), coreDeps(off).deps);
       const on = byRole({ own: ownAnswer() });
@@ -1492,7 +1504,7 @@ describe("review modes", () => {
       runs: "instead",
       readFrom: { kind: "commit", sha: "abcdef1234567890" },
     });
-    const isInstead = (r: ProviderRequest) => r.prompt.includes(MARK);
+    const isInstead = (r: ProviderRequest) => requestPromptText(r).includes(MARK);
     const insteadProvider = (review: (r: ProviderRequest) => Partial<ProviderResult> = reviewAnswer, calls = 12) =>
       new FakeProvider(
         Array.from({ length: calls }, () => (r: ProviderRequest) => (isK9(r) ? { costUsd: 0.1, structuredOutput: out({}) } : review(r))),
@@ -1521,12 +1533,12 @@ describe("review modes", () => {
       const on = insteadProvider();
       await reviewChange(taskyInput({ ownPrompt: ownPrompt() }), options(), coreDeps(on).deps);
       expect(on.requests).toHaveLength(1);
-      const prompt = on.requests[0].prompt;
+      const prompt = requestPromptText(on.requests[0]);
       expect(prompt).toContain("Look for INSTEAD-TASK-MARKER: every public function needs a unit test.");
       for (const text of PATROL_TASK) expect(prompt).not.toContain(text);
       expect(prompt).toContain("record the answer as one entry of\n`contracts`");
       expect(prompt).toContain("## Risks this part's added lines show");
-      expect(contractsSection(prompt)).toBe(contractsSection(off.requests[0].prompt));
+      expect(contractsSection(prompt)).toBe(contractsSection(requestPromptText(off.requests[0])));
       for (const kept of [
         "You are reviewing ",
         "This part holds exactly these files",
@@ -1574,7 +1586,7 @@ describe("review modes", () => {
     });
 
     test("K9 units run as before, with the same prompts (AC9b)", async () => {
-      const dir = (rs: ProviderRequest[]) => rs.filter(isK9).map((r) => r.prompt.replace(/\/\S*wachiman[^\s/]*/g, "<dir>"));
+      const dir = (rs: ProviderRequest[]) => rs.filter(isK9).map((r) => requestPromptText(r).replace(/\/\S*wachiman[^\s/]*/g, "<dir>"));
       const off = insteadProvider();
       await reviewChange(branchInput(), detective(), coreDeps(off).deps);
       const on = insteadProvider();
