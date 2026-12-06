@@ -936,12 +936,16 @@ describe("review modes", () => {
 
     test("a spelling that climbs out of the head is still dropped after normalising", async () => {
       const input = withSibling(inputOf(["src/a.ts"]));
-      writeFileSync(join(dirname(input.headDir), "secret.txt"), "one\ntwo\nthree\n");
+      // Named after the head so parallel runs never share it, and removed once the test ends.
+      const secret = `${basename(input.headDir)}-secret.txt`;
+      const secretPath = join(dirname(input.headDir), secret);
+      writeFileSync(secretPath, "one\ntwo\nthree\n");
+      onTestFinished(() => rmSync(secretPath, { force: true }));
       const provider = byKind(
         reviewsItsFiles,
         outsideAnswers([
-          at("src/../../secret.txt", 1, "climbs"),
-          at("src\\..\\..\\secret.txt", 1, "climbs backslash"),
+          at(`src/../../${secret}`, 1, "climbs"),
+          at(`src\\..\\..\\${secret}`, 1, "climbs backslash"),
           at("src/../src/sibling.ts", 2, "stays"),
         ]),
         4,
