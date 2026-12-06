@@ -777,7 +777,7 @@ describe("review modes", () => {
       ].map((m) => m[1]);
     const at = (path: string, line: number, title: string) => ({ ...finding(title, line), path });
     const outsideOnly = (findings: ReturnType<typeof at>[]) => (r: ProviderRequest) =>
-      r.prompt.includes("The outside answer")
+      requestPromptText(r).includes("The outside answer")
         ? { costUsd: 0.1, structuredOutput: out({ files_reviewed: ["src/a.ts"], findings }) }
         : { costUsd: 0.1, structuredOutput: out({ files_reviewed: ["src/a.ts"] }) };
     const withSibling = () => {
@@ -800,7 +800,7 @@ describe("review modes", () => {
       const provider = byKind(
         reviewsItsFiles,
         (r) => {
-          const other = k9Files(r.prompt).includes("src/a.ts") ? "src/b.ts" : "src/a.ts";
+          const other = k9Files(requestPromptText(r)).includes("src/a.ts") ? "src/b.ts" : "src/a.ts";
           return { costUsd: 0.1, structuredOutput: out({ findings: [at(other, 2, `k9 on ${other} from the other batch`)] }) };
         },
         8,
@@ -851,9 +851,9 @@ describe("review modes", () => {
       ].map((m) => m[1]);
     const at = (path: string, line: number, title: string) => ({ ...finding(title, line), path });
     const outsideAnswers = (findings: ReturnType<typeof at>[]) => (r: ProviderRequest) =>
-      r.prompt.includes("The outside answer")
+      requestPromptText(r).includes("The outside answer")
         ? { costUsd: 0.1, structuredOutput: out({ files_reviewed: ["src/a.ts"], findings }) }
-        : { costUsd: 0.1, structuredOutput: out({ files_reviewed: partFiles(r.prompt) }) };
+        : { costUsd: 0.1, structuredOutput: out({ files_reviewed: partFiles(requestPromptText(r)) }) };
     const withSibling = (input: ReviewInput) => {
       writeFileSync(join(input.headDir, "src/sibling.ts"), Array.from({ length: 10 }, (_, i) => `const s${i} = ${i};`).join("\n") + "\n");
       return input;
@@ -907,7 +907,7 @@ describe("review modes", () => {
       const provider = byKind(
         reviewsItsFiles,
         (r) => {
-          const mine = k9Files(r.prompt).includes("src/a.ts") ? "src/a.ts" : "src/b.ts";
+          const mine = k9Files(requestPromptText(r)).includes("src/a.ts") ? "src/a.ts" : "src/b.ts";
           const other = mine === "src/a.ts" ? "src/b.ts" : "src/a.ts";
           const dot = (p: string) => `./${p}`;
           return {
