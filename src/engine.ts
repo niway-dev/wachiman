@@ -139,6 +139,7 @@ import {
   conventionCounts,
   conventionsNotice,
   renderConventions,
+  renderInvariants,
   renderMuting,
   type ExceptionPlan,
   type MutedFinding,
@@ -4059,9 +4060,13 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
     // Every path the whole change touches, so a file the review excluded or scoped out is not taken for an untouched one.
     changedFiles: new Set([...touchedPathsOf(input.files), ...(options.changedPaths ?? [])]),
     meta: { title: change.title, body: change.description, author: change.author },
-    // The hand-written files first, then the learned conventions, which they outrank (ADR 0057). No exception is ever here.
+    // The hand-written files first, then the invariants and the learned conventions, which they outrank (ADR 0057). No exception is ever here.
     instructions:
       renderInstructions(input.instructions) +
+      renderInvariants(
+        options.memory,
+        kept.map((f) => f.filename),
+      ) +
       renderConventions(
         options.memory,
         kept.map((f) => f.filename),

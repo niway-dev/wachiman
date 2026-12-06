@@ -17,6 +17,22 @@ export interface CheckResult {
   entries: number;
 }
 
+/** An invariant is a claim about code that exists: it names the files it holds in, and it is stale when they are gone. */
+function invariantProblems(
+  entry: { id: string; line: number; holdsWhile?: string },
+  matchesSome: (glob: string) => boolean,
+  add: (line: number, message: string) => void,
+): void {
+  const holds = globsOf((entry.holdsWhile ?? "").replaceAll("`", ""));
+  if (holds.length === 0) add(entry.line, "an invariant needs `holds while`: the files its rule depends on");
+  for (const glob of holds.filter((g) => !matchesSome(g))) {
+    add(
+      entry.line,
+      `\`holds while\` path \`${glob}\` of invariant ${entry.id} matches no file in the repository; the invariant may be out of date`,
+    );
+  }
+}
+
 export function inspectMemory(input: CheckInput): CheckResult {
   const { files, repoFiles } = input;
   const resolved = resolveMemorySettings(input.settings);
@@ -36,6 +52,7 @@ export function inspectMemory(input: CheckInput): CheckResult {
       for (const glob of globsOf(entry.scope)) {
         if (!matchesSome(glob)) add(name, entry.line, `scope \`${glob}\` of entry matches no file in the repository`);
       }
+      if (entry.kind === "invariant") invariantProblems(entry, matchesSome, (line, message) => add(name, line, message));
     }
   }
 

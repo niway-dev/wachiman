@@ -71,7 +71,7 @@ describe("parseMemoryFile", () => {
   });
 
   test.each([
-    ["kind", "- kind: exception\n", "- kind: rule\n", 'kind must be "convention" or "exception", got "rule"'],
+    ["kind", "- kind: exception\n", "- kind: rule\n", 'kind must be "convention", "exception" or "invariant", got "rule"'],
     ["scope", "- scope: docs/adr/**\n", "", "missing scope"],
     ["rule", /- rule:[\s\S]*?- why/, "- why", "missing rule"],
     ["why", "- why: ADRs version themselves when a decision changes.\n", "", "missing why"],
@@ -146,6 +146,40 @@ describe("parseMemoryFile", () => {
     const { entries, problems } = parseMemoryFile("index.md", "# Memory\n\nSome prose.\n\n| Glob | File |\n| --- | --- |\n");
     expect(entries).toEqual([]);
     expect(problems).toEqual([]);
+  });
+});
+
+describe("kind: invariant", () => {
+  const INVARIANT = {
+    kind: "invariant" as const,
+    scope: "backend/session/**",
+    rule: "Never call DeleteVersionMove unless HasLiveController(id) is true on that path.",
+    why: "Deleting the row without a live controller strands queued messages.",
+    holdsWhile: "backend/session/refresh.go",
+  };
+  const text = (id: string) =>
+    `### ${id} Delete needs a live controller\n\n- kind: invariant\n- scope: ${INVARIANT.scope}\n- rule: ${INVARIANT.rule}\n- why: ${INVARIANT.why}\n- holds while: ${INVARIANT.holdsWhile}\n- evidence:\n  - commit a1b2c3d4e5f6\n- added: 2026-12-06\n`;
+
+  test("is read as an entry, with its holds while and its commit evidence", () => {
+    const id = entryId(INVARIANT);
+    const { entries, problems } = parseMemoryFile("session.md", text(id));
+    expect(problems).toEqual([]);
+    expect(entries).toHaveLength(1);
+    expect(entries[0]).toMatchObject({
+      id,
+      kind: "invariant",
+      holdsWhile: "backend/session/refresh.go",
+      evidence: ["commit a1b2c3d4e5f6"],
+    });
+  });
+
+  test("its id depends on the kind: the same fields as a convention are another entry", () => {
+    expect(entryId(INVARIANT)).not.toBe(entryId({ ...INVARIANT, kind: "convention" }));
+  });
+
+  test("an unknown kind still says which kinds exist", () => {
+    const { problems } = parseMemoryFile("a.md", text(entryId(INVARIANT)).replace("kind: invariant", "kind: law"));
+    expect(problems.map((p) => p.message)).toContain('kind must be "convention", "exception" or "invariant", got "law"');
   });
 });
 

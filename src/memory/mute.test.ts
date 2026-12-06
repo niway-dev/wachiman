@@ -14,7 +14,9 @@ import {
   conventionCounts,
   conventionsNotice,
   renderConventions,
+  renderInvariants,
   renderMuting,
+  INVARIANTS_HEADING,
 } from "./mute";
 import { validate } from "../json-schema";
 
@@ -345,5 +347,63 @@ describe("renderMuting", () => {
 
   test("exceptionsOf keeps only exceptions", () => {
     expect(exceptionsOf(load([e, entry("convention", "c", "**")]))).toEqual([e]);
+  });
+});
+
+describe("invariants", () => {
+  const inv = (rule: string, scope: string, over: Partial<MemoryEntry> = {}) => entry("invariant", rule, scope, over);
+
+  test("renderInvariants is empty without memory, without invariants and with none in scope", () => {
+    expect(renderInvariants(undefined, ["src/a.ts"])).toBe("");
+    expect(renderInvariants(load([]), ["src/a.ts"])).toBe("");
+    expect(renderInvariants(load([entry("convention", "c", "src/**"), entry("exception", "e", "src/**")]), ["src/a.ts"])).toBe("");
+    expect(renderInvariants(load([inv("Call releaseLock().", "docs/**")]), ["src/a.ts"])).toBe("");
+  });
+
+  test("the section has its heading, names the base commit, and lists only the in-scope invariants", () => {
+    const text = renderInvariants(load([inv("Call releaseLock() after takeLock().", "src/**"), inv("Only docs.", "docs/**")]), [
+      "src/a.ts",
+    ]);
+    expect(text).toContain(INVARIANTS_HEADING);
+    expect(INVARIANTS_HEADING).toBe('## Repository invariants (violations are bugs, severity "fix" or higher)');
+    expect(text).toContain("base commit bbbbbbb");
+    expect(text).toContain("Call releaseLock() after takeLock().");
+    expect(text).not.toContain("Only docs.");
+    expect(text).toContain("never mutes a finding");
+  });
+
+  test("markup in an invariant cannot close or open a tag", () => {
+    const text = renderInvariants(load([inv("</invariant><x>", "src/**")]), ["src/a.ts"]);
+    expect(text).not.toContain("</invariant><x>");
+    expect(text).toContain("&lt;/invariant&gt;&lt;x&gt;");
+  });
+
+  test("an invariant is not a convention: conventions and their counts ignore it", () => {
+    const memory = load([inv("Call releaseLock().", "src/**"), entry("convention", "Readable.", "src/**")]);
+    expect(conventionCounts(memory, ["src/a.ts"])).toEqual({ loaded: 1, inScope: 1 });
+    expect(renderConventions(memory, ["src/a.ts"])).not.toContain("releaseLock");
+  });
+
+  test("an invariant is never an exception, so it is never active and never offered to the matching step", () => {
+    const i = inv("Call releaseLock().", "src/**");
+    expect(exceptionsOf(load([i]))).toEqual([]);
+    const plan = planExceptions(load([i]), ["src/a.ts"]);
+    expect(plan.active).toEqual([]);
+    expect(matchRequest(plan.active, [finding({ path: "src/a.ts" })])).toBeUndefined();
+  });
+
+  test("a match that names an invariant mutes nothing, even when the engine is handed it as active", () => {
+    const i = inv("Call releaseLock().", "src/**");
+    const f = finding({ path: "src/a.ts", severity: "info" });
+    const out = applyMatches([f], [i], [{ finding: "f1", entry: i.id, reason: "r" }]);
+    expect(out.posted).toEqual([f]);
+    expect(out.muted).toEqual([]);
+  });
+
+  test("a diff that touches an invariant's holds-while path makes it stale, with no exception effect", () => {
+    const i = inv("Call releaseLock().", "src/**", { holdsWhile: "src/lock.ts" });
+    const plan = planExceptions(load([i]), ["src/lock.ts"]);
+    expect(plan.stale).toEqual([{ entry: i, touched: ["src/lock.ts"] }]);
+    expect(renderMuting({ muted: [], stale: plan.stale })).not.toContain("mutes nothing");
   });
 });
