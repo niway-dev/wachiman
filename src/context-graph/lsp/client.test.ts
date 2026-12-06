@@ -1,8 +1,16 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
-import { type LanguageServerClient, startLanguageServer } from "./client";
+import { delimiter, dirname, join } from "node:path";
+import {
+  type LanguageServerClient,
+  cachedGoToolchain,
+  compareGoVersion,
+  goWorkspaceRoots,
+  languageServerEnv,
+  requiredGoVersion,
+  startLanguageServer,
+} from "./client";
 
 const FIXTURE = join(import.meta.dir, "fake-language-server.fixture.ts");
 const cleanup: string[] = [];
@@ -553,4 +561,168 @@ describe.skipIf(!REAL)("real language servers (WACHIMAN_LSP_IT=1)", () => {
       90_000,
     );
   }
+});
+
+describe("the Go version a checkout requires", () => {
+  test("is read from the go directive of go.work", () => {
+    const root = tempDir();
+    writeFileSync(join(root, "go.work"), "go 1.27.4\n\nuse .\n");
+    expect(requiredGoVersion(root)).toBe("1.27.4");
+  });
+
+  test("falls back to the go.mod nearest a changed Go file when there is no go.work", () => {
+    const root = tempDir();
+    mkdirSync(join(root, "backend", "x"), { recursive: true });
+    writeFileSync(join(root, "backend", "go.mod"), "module example.com/backend\n\ngo 1.26.11\n");
+    expect(requiredGoVersion(root, ["backend/x/y.go"])).toBe("1.26.11");
+  });
+
+  test("takes the highest of several go.mod files of the changed Go files", () => {
+    const root = tempDir();
+    for (const [dir, version] of [
+      ["a", "1.25.1"],
+      ["b", "1.27.0"],
+    ] as const) {
+      mkdirSync(join(root, dir), { recursive: true });
+      writeFileSync(join(root, dir, "go.mod"), `module example.com/${dir}\n\ngo ${version}\n`);
+    }
+    expect(requiredGoVersion(root, ["a/x.go", "b/y.go"])).toBe("1.27.0");
+  });
+
+  test("ignores a commented go line", () => {
+    const root = tempDir();
+    writeFileSync(join(root, "go.mod"), "module example.com/root\n// go 1.99\ngo 1.27.4\n");
+    expect(requiredGoVersion(root)).toBe("1.27.4");
+    writeFileSync(join(root, "go.work"), "// go 1.99\ngo 1.26.11\n");
+    expect(requiredGoVersion(root)).toBe("1.26.11");
+  });
+});
+
+describe("comparing Go versions", () => {
+  test("compares part by part, so 1.27.4 is above 1.26.11", () => {
+    expect(compareGoVersion("1.27.4", "1.26.11")).toBeGreaterThan(0);
+    expect(compareGoVersion("1.26.11", "1.27.4")).toBeLessThan(0);
+  });
+
+  test("a missing patch part counts as 0, so 1.27 equals 1.27.0", () => {
+    expect(compareGoVersion("1.27", "1.27.0")).toBe(0);
+  });
+});
+
+describe("the Go toolchain already in the module cache", () => {
+  const linux = { goos: "linux", goarch: "amd64" };
+
+  function cacheWith(versions: string[], platform = "linux-amd64", withBinary = true): string {
+    const modCache = tempDir();
+    for (const version of versions) {
+      const goroot = join(modCache, "golang.org", `toolchain@v0.0.1-go${version}.${platform}`);
+      mkdirSync(join(goroot, "bin"), { recursive: true });
+      if (withBinary) writeFileSync(join(goroot, "bin", "go"), "#!/bin/sh\n");
+    }
+    return modCache;
+  }
+
+  test("is returned with its bin directory, its GOROOT and its version", () => {
+    const modCache = cacheWith(["1.27.4"]);
+    const goroot = join(modCache, "golang.org", "toolchain@v0.0.1-go1.27.4.linux-amd64");
+    expect(cachedGoToolchain("1.27.4", modCache, linux)).toEqual({ binDir: join(goroot, "bin"), goroot, version: "1.27.4" });
+  });
+
+  test("picks the lowest cached version that is at least the required one", () => {
+    const modCache = cacheWith(["1.27.6", "1.28.0", "1.27.5", "1.26.11"]);
+    expect(cachedGoToolchain("1.27.4", modCache, linux)?.version).toBe("1.27.5");
+  });
+
+  test("is null when the module cache has no golang.org folder", () => {
+    expect(cachedGoToolchain("1.27.4", tempDir(), linux)).toBeNull();
+  });
+
+  test("is null when only a lower version is cached", () => {
+    expect(cachedGoToolchain("1.27.4", cacheWith(["1.26.11"]), linux)).toBeNull();
+  });
+
+  test("is null when the toolchain folder has no bin/go", () => {
+    expect(cachedGoToolchain("1.27.4", cacheWith(["1.27.4"], "linux-amd64", false), linux)).toBeNull();
+  });
+
+  test("is null when the cached toolchain is for another platform", () => {
+    expect(cachedGoToolchain("1.27.4", cacheWith(["1.27.4"]), { goos: "darwin", goarch: "arm64" })).toBeNull();
+  });
+});
+
+describe("the workspace folders of gopls", () => {
+  test("are the root when it has a go.work", () => {
+    const root = tempDir();
+    writeFileSync(join(root, "go.work"), "go 1.27.4\n");
+    expect(goWorkspaceRoots(root, ["backend/x/y.go"])).toEqual([root]);
+  });
+
+  test("are the root when it has a go.mod", () => {
+    const root = tempDir();
+    writeFileSync(join(root, "go.mod"), "module example.com/root\n\ngo 1.27.4\n");
+    expect(goWorkspaceRoots(root, ["main.go"])).toEqual([root]);
+  });
+
+  test("are the modules of the changed files when the root has neither", () => {
+    const root = tempDir();
+    mkdirSync(join(root, "backend", "x"), { recursive: true });
+    writeFileSync(join(root, "backend", "go.mod"), "module example.com/backend\n\ngo 1.27.4\n");
+    expect(goWorkspaceRoots(root, ["backend/x/y.go"])).toEqual([join(root, "backend")]);
+  });
+
+  test("are the root when nothing is found", () => {
+    const root = tempDir();
+    expect(goWorkspaceRoots(root, ["main.go"])).toEqual([root]);
+  });
+});
+
+describe("the environment with a cached Go toolchain", () => {
+  const toolchain = { binDir: "/cache/toolchain/bin", goroot: "/cache/toolchain" };
+  const parent = { PATH: "/usr/bin:/bin", HOME: "/home/someone" };
+
+  test("puts its bin directory first on PATH and sets GOROOT", () => {
+    const env = languageServerEnv("go", parent, tempDir(), tempDir(), undefined, toolchain);
+    expect(env.PATH).toBe(`/cache/toolchain/bin${delimiter}/usr/bin:/bin`);
+    expect(env.GOROOT).toBe("/cache/toolchain");
+  });
+
+  test("keeps GOPROXY off, GOTOOLCHAIN local and CGO_ENABLED 0", () => {
+    const env = languageServerEnv("go", parent, tempDir(), tempDir(), undefined, toolchain);
+    expect(env.GOPROXY).toBe("off");
+    expect(env.GOTOOLCHAIN).toBe("local");
+    expect(env.CGO_ENABLED).toBe("0");
+  });
+
+  test("without a cached toolchain there is no GOROOT", () => {
+    const env = languageServerEnv("go", parent, tempDir(), tempDir());
+    expect(env).not.toHaveProperty("GOROOT");
+    expect(env.PATH).toBe("/usr/bin:/bin");
+  });
+});
+
+describe("the budget of the first request", () => {
+  test("a first answer slower than the request timeout still succeeds, and is not a timeout", async () => {
+    const { result } = await start("slow-first", { requestTimeoutMs: 100, firstRequestTimeoutMs: 600 });
+    const client = result.client!;
+    expect(await client.definition("main.go", 3, 14)).not.toBeNull();
+    expect(client.stats).toMatchObject({ requests: 1, timeouts: 0, errors: 0 });
+  });
+
+  test("later requests keep the request timeout", async () => {
+    const { result } = await start("slow-first", { requestTimeoutMs: 100, firstRequestTimeoutMs: 600 });
+    const client = result.client!;
+    await client.definition("main.go", 3, 14);
+    expect(await client.definition("main.go", 3, 14)).not.toBeNull();
+    expect(client.stats).toMatchObject({ requests: 2, timeouts: 0 });
+  });
+});
+
+describe("the last error of a server", () => {
+  test("a JSON-RPC error answer counts once and keeps its message", async () => {
+    const { result } = await start("version-error");
+    const client = result.client!;
+    expect(await client.definition("main.go", 3, 14)).toBeNull();
+    expect(client.stats.errors).toBe(1);
+    expect(client.stats.lastError).toContain("go.work requires go >= 1.27.4");
+  });
 });
