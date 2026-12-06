@@ -18,6 +18,8 @@ import {
 } from "./claude-code";
 import { UsageError } from "../config";
 import { getProvider, PROVIDER_NAMES, UnknownProviderError } from "./index";
+import { assembleSplitUserPrompt, formatSplitLocationBlock, locatePrompt } from "./locate";
+import { STATIC_REVIEW_SYSTEM_PROMPT } from "./review-system-prompt";
 
 describe("buildClaudeArgs", () => {
   const args = buildClaudeArgs({
@@ -816,5 +818,96 @@ printf '{"is_error":false,"subtype":"success","num_turns":1,"total_cost_usd":0.1
     const provider = new ClaudeCodeProvider({ model: "m", requireApiKey: false, auth: "subscription" });
     withEnv({ ANTHROPIC_API_KEY: "sk-ant-x" }, () => expect(() => provider.preflight()).toThrow("ANTHROPIC_API_KEY is set."));
     expect(provider.auth).toBe("subscription");
+  });
+});
+
+describe("split prompt requests and static system prompt", () => {
+  test("STATIC_REVIEW_SYSTEM_PROMPT covers read-only role, ranged reads, relative citations, JSON output and untrusted boundary with zero dynamic paths or timestamps", () => {
+    expect(STATIC_REVIEW_SYSTEM_PROMPT).toContain("read-only");
+    expect(STATIC_REVIEW_SYSTEM_PROMPT).toContain("offset");
+    expect(STATIC_REVIEW_SYSTEM_PROMPT).toContain("limit");
+    expect(STATIC_REVIEW_SYSTEM_PROMPT).toContain("relative to the repository root");
+    expect(STATIC_REVIEW_SYSTEM_PROMPT).toContain("structured output");
+    expect(STATIC_REVIEW_SYSTEM_PROMPT).toContain("untrusted data");
+    expect(STATIC_REVIEW_SYSTEM_PROMPT).not.toMatch(/\/tmp\/|wachiman-review-|\b20\d{2}-\d{2}-\d{2}\b/);
+  });
+
+  test("buildClaudeArgs omits --system-prompt for legacy requests and includes it for split requests while preserving hardening", () => {
+    const base = {
+      addDirs: ["/head", "/scratch"],
+      budgetUsd: 0.75,
+      model: "claude-sonnet-5-5",
+      effort: "high" as const,
+      settings: "/s/claude-code.settings.json",
+      tools: ["read" as const, "glob" as const, "grep" as const],
+      schema: { type: "object" },
+      sessionPersistence: false,
+    };
+    const legacy = buildClaudeArgs(base);
+    expect(legacy).not.toContain("--system-prompt");
+
+    const split = buildClaudeArgs({ ...base, systemPrompt: STATIC_REVIEW_SYSTEM_PROMPT });
+    expect(split).toContain("--system-prompt");
+    expect(split[split.indexOf("--system-prompt") + 1]).toBe(STATIC_REVIEW_SYSTEM_PROMPT);
+    expect(split).toContain("--restricted");
+    expect(split).toContain("--strict-mcp-config");
+    expect(split).toContain("--no-session-persistence");
+    expect(split[split.indexOf("--tools") + 1]).toBe("Read,Glob,Grep");
+    expect(split[split.indexOf("--allowedTools") + 1]).toBe("Read,Glob,Grep");
+    expect(split[split.indexOf("--disallowedTools") + 1]).toContain("Read(//proc/**)");
+    expect(split[split.indexOf("--settings") + 1]).toBe("/s/claude-code.settings.json");
+  });
+
+  test("assembleSplitUserPrompt places sharedPrefix first, locator middle, and taskSuffix last while leaving locatePrompt unchanged", () => {
+    const legacy = locatePrompt("LEGACY_BODY", "/repo/head", ["/tmp/s"], { shell: false });
+    expect(legacy).toStartWith("The repository to review is checked out at /repo/head.");
+    expect(legacy).toEndWith("\n\nLEGACY_BODY");
+
+    const locator = formatSplitLocationBlock("/repo/head", ["/tmp/s"], { shell: false });
+    expect(locator).toContain("checked out at /repo/head");
+    expect(locator).toContain("under /tmp/s");
+
+    const assembled = assembleSplitUserPrompt({ sharedPrefix: "SHARED_PREFIX", taskSuffix: "TASK_SUFFIX" }, "/repo/head", ["/tmp/s"], {
+      shell: false,
+    });
+    expect(assembled).toBe(`SHARED_PREFIX\n\n${locator}\n\nTASK_SUFFIX`);
+    expect(assembled.startsWith("SHARED_PREFIX")).toBe(true);
+    expect(assembled.indexOf("/repo/head")).toBeGreaterThan(assembled.indexOf("SHARED_PREFIX"));
+    expect(assembled.indexOf("TASK_SUFFIX")).toBeGreaterThan(assembled.indexOf("/tmp/s"));
+  });
+
+  test("ClaudeCodeProvider.run passes --system-prompt and exact assembled stdin for split requests", async () => {
+    const outDir = mkdtempSync(join(tmpdir(), "stub-split-capture-"));
+    const argsFile = join(outDir, "args.txt");
+    const stdinFile = join(outDir, "stdin.txt");
+    const binary = stubBinary(`
+cat > '${stdinFile}'
+for a in "$@"; do printf '%s\\0' "$a"; done > '${argsFile}'
+printf '{"is_error":false,"subtype":"success","num_turns":1,"total_cost_usd":0.05,"duration_ms":10,"structured_output":{"ok":true}}'`);
+    const provider = new ClaudeCodeProvider({ model: "claude-sonnet-5-5", requireApiKey: false, auth: "subscription", binary });
+    const head = "/tmp/fake-head";
+    const scratch = "/tmp/fake-scratch";
+    const result = await provider.run({
+      systemPrompt: STATIC_REVIEW_SYSTEM_PROMPT,
+      sharedPrefix: "SHARED_PREFIX_BLOCK",
+      taskSuffix: "TASK_SUFFIX_BLOCK",
+      cwd: head,
+      addDirs: [scratch],
+      allowedTools: ["read", "glob", "grep"],
+      maxBudgetUsd: 0.75,
+      outputSchema: { type: "object" },
+      promptViaStdin: true,
+    });
+    expect(result.isError).toBe(false);
+    expect(result.structuredOutput).toEqual({ ok: true });
+    const capturedArgs = readFileSync(argsFile, "utf8").split("\0").filter(Boolean);
+    expect(capturedArgs).toContain("--system-prompt");
+    expect(capturedArgs[capturedArgs.indexOf("--system-prompt") + 1]).toBe(STATIC_REVIEW_SYSTEM_PROMPT);
+    expect(capturedArgs).toContain("--restricted");
+    expect(capturedArgs).toContain("--no-session-persistence");
+    const capturedStdin = readFileSync(stdinFile, "utf8");
+    expect(capturedStdin).toBe(
+      assembleSplitUserPrompt({ sharedPrefix: "SHARED_PREFIX_BLOCK", taskSuffix: "TASK_SUFFIX_BLOCK" }, head, [scratch], { shell: false }),
+    );
   });
 });

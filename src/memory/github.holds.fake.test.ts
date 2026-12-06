@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadConfig } from "../config";
 import { GhError, SIGNATURE, marker, review, type Deps, type GhFn, type ReviewOutput } from "../engine";
-import type { ProviderAdapter, ProviderRequest, ProviderResult } from "../providers/types";
+import { requestPromptText, type ProviderAdapter, type ProviderRequest, type ProviderResult } from "../providers/types";
 import { entryId } from "./entries";
 
 // `holds while` on the GitHub path is checked against every path the whole pull request touches,
@@ -36,11 +36,12 @@ class FakeProvider implements ProviderAdapter {
     return false;
   }
   get matchingCalls() {
-    return this.requests.filter((r) => r.prompt.includes("<exceptions>"));
+    return this.requests.filter((r) => requestPromptText(r).includes("<exceptions>"));
   }
   async run(request: ProviderRequest): Promise<ProviderResult> {
     this.requests.push(request);
-    if (request.prompt.includes("<exceptions>"))
+    const prompt = requestPromptText(request);
+    if (prompt.includes("<exceptions>"))
       return {
         costUsd: 0.01,
         turns: 1,
@@ -51,7 +52,7 @@ class FakeProvider implements ProviderAdapter {
         structuredOutput: { matches: [] },
       };
     const files = [
-      ...request.prompt
+      ...prompt
         .split("This part holds exactly these files")[1]
         .split("\n\n")[0]
         .matchAll(/^- (\S+) \+/gm),
@@ -151,8 +152,8 @@ describe("holds while on the GitHub path covers the whole pull request", () => {
       [{ filename: "src/gateway.ts" }, { filename: "src/a.ts" }],
       [{ filename: "src/a.ts" }],
     );
-    expect(provider.requests.some((r) => r.prompt.includes("src/a.ts"))).toBe(true);
-    expect(provider.requests.some((r) => r.prompt.includes("- src/gateway.ts +"))).toBe(false);
+    expect(provider.requests.some((r) => requestPromptText(r).includes("src/a.ts"))).toBe(true);
+    expect(provider.requests.some((r) => requestPromptText(r).includes("- src/gateway.ts +"))).toBe(false);
     expect(provider.matchingCalls).toHaveLength(0);
     expect(reviews.join("\n")).toContain(`\`${id}\` may be out of date`);
   });

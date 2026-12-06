@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadConfig } from "../config";
 import { GhError, review, type Deps, type GhFn, type ReviewOutput } from "../engine";
-import type { ProviderAdapter, ProviderRequest, ProviderResult } from "../providers/types";
+import { requestPromptText, type ProviderAdapter, type ProviderRequest, type ProviderResult } from "../providers/types";
 
 // Which files select memory on the GitHub path: the files the run reviews, not every changed one.
 
@@ -23,7 +23,7 @@ class FakeProvider implements ProviderAdapter {
   }
   async run(request: ProviderRequest): Promise<ProviderResult> {
     const files = [
-      ...request.prompt
+      ...requestPromptText(request)
         .split("This part holds exactly these files")[1]
         .split("\n\n")[0]
         .matchAll(/^- (\S+) \+/gm),

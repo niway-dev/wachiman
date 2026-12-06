@@ -197,6 +197,22 @@ test("locatePrompt points the model at the head and forbids running it", () => {
   expect(text).toEndWith("Review pr.json");
 });
 
+test("CodexProvider rejects split system/prefix requests", async () => {
+  const provider = new CodexProvider({ model: "gpt-6.1-sol", requireApiKey: false });
+  await expect(
+    provider.run({
+      systemPrompt: "sys",
+      sharedPrefix: "prefix",
+      taskSuffix: "suffix",
+      cwd: "/runner/head",
+      addDirs: [],
+      allowedTools: ["read"],
+      maxBudgetUsd: 1,
+      promptViaStdin: true,
+    }),
+  ).rejects.toThrow("does not support split");
+});
+
 test("leaksKey catches the job's key and any OpenAI-shaped key", () => {
   const key = "sk-proj-SyntheticSyntheticSynthetic0123456789";
   expect(leaksKey([`oops ${key}`], key)).toBe(true);

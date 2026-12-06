@@ -16,7 +16,7 @@ import {
 import { CLAIMS_BUDGET_USD, CLAIMS_SCHEMA } from "./fidelity/claims-call";
 import { BLOCK_END, BLOCK_START, claimsDigest } from "./fidelity/digest";
 import { toResultV1 } from "./formats";
-import type { ProviderAdapter, ProviderRequest, ProviderResult } from "./providers/types";
+import { requestPromptText, type ProviderAdapter, type ProviderRequest, type ProviderResult } from "./providers/types";
 import { validate } from "../test/support/json-schema";
 
 // PR Confidence through the review core, with a fake provider: the claims call, the batches'
@@ -307,7 +307,7 @@ describe("a run that did not read everything has no grade", () => {
       TWO_CLAIMS,
       // The first batch spends nearly the whole budget; the second is not run.
       (request) => {
-        const mine = partFiles(request.prompt);
+        const mine = partFiles(requestPromptText(request));
         return {
           costUsd: 0.34,
           structuredOutput: out({
