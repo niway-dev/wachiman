@@ -3,7 +3,10 @@
 Status: five-plan suite audited at `8b3da39d` in
 [draft PR #401](https://github.com/niway-dev/wachiman/pull/401). Historical benchmark baseline:
 `0f4e6cd`, after the [context graph change](https://github.com/niway-dev/wachiman/pull/396).
-Plan 1 is merged. Live provider measurements are pending.
+Plan 1 is merged as `65856895` ([PR #408](https://github.com/niway-dev/wachiman/pull/408)). Its
+$0 mock measurements and one live one-PR A/B probe (2026-12-06) are recorded in
+[Plan 1](2026-12-05-plan-1-provider-request-and-cache-prefix.md#live-gate). The probe is a single
+run and shows no established saving. The system-prompt lever is small (~693 removable tokens).
 
 Each review experiment is opt-in and off by default. The
 [review modes ADR](../adr/0067-review-depth-is-one-mode-setting-and-patrol-stays-the-default.md)
@@ -61,7 +64,8 @@ Observed in code and the loopback audit:
 1. The adapter passes no custom system prompt and creates a fresh cwd for each call. Claude
    2.1.304/2.1.332 captured a shorter system block with the override while keeping structured
    output, and the first hardened requests did not display the process cwd in their system/user
-   text. The original 12k–18k token estimate requires a live measurement.
+   text. Measured on `claude` 2.1.336, the default system prompt is ~1,093 tokens and the static
+   one is ~400, so the reduction is ~693 tokens. The original 12k–18k estimate is refuted.
 2. `locatePrompt` starts the user prompt with head and scratch locations. Patrol and the K9
    builders diverge even with the graph enabled. `reviewBatch` starts the calls in parallel.
 3. Actual Claude cache entries end at content-block boundaries. An identical substring inside a
@@ -124,6 +128,16 @@ Already measured and rejected (must not be re-tested unless the execution mechan
 - Expanding K9 from 3 to 5 blind lenses (lens v2).
 - Consumer-direction lookups (who calls changed definitions) as optional prompt context.
 - Shared-state inventory pre-pass (`exp/state-pass`).
+
+Measured 2026-12-06 and not a lever on its own:
+
+- Static `--system-prompt` (Plan 1). It removes ~693 tokens (~$0.0017/call). A live one-PR A/B
+  cost +36.6% in one run, inside the ±30% single-run variance. It keeps structured output and does
+  not cut cost by itself.
+- The Claude cache boundary is one `text` block for the shared prefix and suffix. Cross-call
+  diff-prefix reuse is not established.
+- An estimated 75–80% of cacheWrite comes from files opened by `Read` over 21–24 turns. The real
+  levers are therefore targeted reads and fewer turns (PR 3 Arm D, PR 4a), not the system prompt.
 
 Levers with **measured positive signal** to build on:
 
@@ -200,8 +214,10 @@ keep their existing request paths.
 Keep the flag off for baseline reruns and record the engine SHA and flags for each run.
 Use the explicit opt-in for the Plan 1 comparison arm. The loopback probe confirmed
 structured output and isolation. Claude Code sent the shared prefix and variable suffix
-in a single user block with no cache marker at their boundary. Cross-call cache hits,
-cost improvements and live review quality remain unmeasured.
+in a single user block with no cache marker at their boundary. The one-PR live probe (2026-12-06,
+[Plan 1](2026-12-05-plan-1-provider-request-and-cache-prefix.md#live-gate)) found the split arm
++36.6% in cost on one run, with more turns and more cacheRead. Cross-call cache hits and live
+review quality on the `fresh4` set remain unmeasured.
 
 ### Frozen cases and scoring
 
