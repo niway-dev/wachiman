@@ -83,12 +83,20 @@ describe("Go queries", () => {
     const by = (name: string, container: string | null = null) => defs.find((d) => d.name === name && d.container === container);
     expect(by("KeyStore")).toMatchObject({ kind: "struct", startLine: 13, endLine: 18, file: "pkg/ks.go" });
     expect(by("Reader")?.kind).toBe("interface");
-    expect(by("Read", "Reader")?.kind).toBe("method");
+    expect(by("Read", "Reader")?.kind).toBe("interface_method");
     expect(by("ID")).toMatchObject({ kind: "type", typeText: "string" });
     expect(by("Redact", "KeyStore")).toMatchObject({ kind: "method", startLine: 26, endLine: 31 });
     expect(by("capStderr")).toMatchObject({ kind: "function", startLine: 33, endLine: 33 });
     expect(by("Limit")?.kind).toBe("const");
     expect(by("global")).toMatchObject({ kind: "var", typeText: "int" });
+  });
+
+  test("a Go interface method signature is an interface_method with the interface as its container, never a method", async () => {
+    const { defs } = await facts("pkg/ks.go", GO);
+    expect(defs.filter((d) => d.name === "Read")).toEqual([
+      expect.objectContaining({ kind: "interface_method", container: "Reader", startLine: 21, endLine: 21 }),
+    ]);
+    expect(defs.some((d) => d.kind === "method" && d.name === "Read")).toBe(false);
   });
 
   test("struct fields carry their type text, including grouped and embedded fields", async () => {
