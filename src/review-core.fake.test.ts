@@ -109,6 +109,15 @@ const partFiles = (prompt: string) =>
       .matchAll(/^- (\S+) \+/gm),
   ].map((m) => m[1]);
 
+/** The files a K9 prompt says its batch holds. */
+const k9Files = (prompt: string) =>
+  [
+    ...prompt
+      .split("You look at these files, and their diff is at the end of this prompt:\n")[1]
+      .split("\n\n")[0]
+      .matchAll(/^- (\S+) \+/gm),
+  ].map((m) => m[1]);
+
 describe("the priority trial arm (spec decision 13 and 20)", () => {
   const prFixture = JSON.parse(readFileSync(join(ROOT, "test/fixtures/formats/review-input.pull-request.json"), "utf8"));
   const finding = {
@@ -768,14 +777,6 @@ describe("review modes", () => {
   });
 
   describe("K9 findings on files outside the batch", () => {
-    /** The files a K9 prompt says its batch holds. */
-    const k9Files = (prompt: string) =>
-      [
-        ...prompt
-          .split("You look at these files, and their diff is at the end of this prompt:\n")[1]
-          .split("\n\n")[0]
-          .matchAll(/^- (\S+) \+/gm),
-      ].map((m) => m[1]);
     const at = (path: string, line: number, title: string) => ({ ...finding(title, line), path });
     const outsideOnly = (findings: ReturnType<typeof at>[]) => (r: ProviderRequest) =>
       requestPromptText(r).includes("The outside answer")
@@ -843,13 +844,6 @@ describe("review modes", () => {
   });
 
   describe("K9 findings on files the change touches but the review does not cover", () => {
-    const k9Files = (prompt: string) =>
-      [
-        ...prompt
-          .split("You look at these files, and their diff is at the end of this prompt:\n")[1]
-          .split("\n\n")[0]
-          .matchAll(/^- (\S+) \+/gm),
-      ].map((m) => m[1]);
     const at = (path: string, line: number, title: string) => ({ ...finding(title, line), path });
     const outsideAnswers = (findings: ReturnType<typeof at>[]) => (r: ProviderRequest) =>
       requestPromptText(r).includes("The outside answer")

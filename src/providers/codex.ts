@@ -441,7 +441,6 @@ export class CodexProvider implements ProviderAdapter {
     if (isSplitPromptRequest(request)) {
       throw new Error("The Codex adapter does not support split system/prefix requests.");
     }
-    // Web fetch is never granted here: `--allow-web-fetch` needs the Claude Code provider (local.ts refuses it earlier).
     if (request.allowedTools.includes("webfetch"))
       throw new Error("The Codex adapter has no web fetch; use the Claude Code provider for --allow-web-fetch.");
     const unknown = request.allowedTools.filter((t) => !READ_TOOLS.includes(t));

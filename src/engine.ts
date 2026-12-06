@@ -1048,8 +1048,7 @@ function sourceSpecificity(sources: FindingSource[] | undefined): number {
 export function dedupeFindings<T extends Finding>(findings: T[]): T[] {
   const rank = (f: Finding) => SEVERITIES.indexOf(f.severity);
   const fromEngine = (f: Finding) => (f.sources?.length ?? 0) > 0 && f.sources!.every((s) => s.call === "engine");
-  // An engine notice states a fact the engine checked, so it ranks as "high": no model's confidence
-  // displaces it, and the order stays lexicographic (severity, confidence, call), hence transitive.
+  // An engine notice ranks as "high" confidence, so no model's confidence displaces it.
   const sure = (f: Finding) => CONFIDENCE.indexOf(fromEngine(f) ? "high" : (f.confidence ?? "medium"));
   const beats = (f: Finding, old: Finding) => {
     if (rank(f) !== rank(old)) return rank(f) < rank(old);
@@ -4221,7 +4220,6 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
     dropped: dropped.length,
     everyFile,
     allFiles: keptNames,
-    // Every path the whole change touches, so a file the review excluded or scoped out is not taken for an untouched one.
     changedFiles: new Set([...touchedPathsOf(input.files), ...(options.changedPaths ?? [])]),
     meta: { title: change.title, body: change.description, author: change.author },
     // The hand-written files first, then the invariants and the learned conventions, which they outrank (ADR 0057). No exception is ever here.
@@ -4585,7 +4583,7 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
     const ruled = enforceConfidenceRule(merged.findings);
     if (ruled.rewritten > 0)
       core.log(`Confidence rule: ${ruled.rewritten} finding(s) with low confidence at severity fix or above posted as questions.`);
-    // On a tie of severity, the engine's notice keeps its wording over the patrol call's: `dedupeFindings` weighs confidence only between model findings.
+    // On a tie of severity, the engine's notice keeps its wording over the patrol call's: it ranks as high confidence, which no model's confidence displaces.
     // The rule runs before this pass so that a rewritten question and another question on its line collapse.
     merged.findings = dedupeFindings([...adrNotices(kept.map((f) => f.filename)), ...ruled.findings]);
   }
@@ -7101,7 +7099,6 @@ async function reviewBatch(
       .map((f) => `- ${f.filename} +${f.additions} −${f.deletions}${carriedFiles.has(f.filename) ? NOT_REACHED_MARK : ""}`)
       .join("\n");
     const splitMode = ctx.staticSystemPrompt === true;
-    // `--allow-web-fetch` only: the patrol and K9 prompts gain the fetch rule; a read-only run's prompts do not change.
     const webSection = ctx.allowWebFetch ? `\n\n${WEB_FETCH_PARAGRAPH}` : "";
     const sharedPrefix = splitMode ? buildBatchSharedPrefix(ctx, files, ctx.contextGraph?.block ?? "") : "";
     const patrolPrompt: string | SplitPromptRequest = splitMode

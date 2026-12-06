@@ -53,8 +53,8 @@ sentence says otherwise. If an assumption does not hold for your repository, do 
   is soft: a call can overshoot it (see [docs/costs.md](docs/costs.md)).
   The one exception is `wachiman local --allow-web-fetch` on a developer's own machine: it adds
   `WebFetch`, so the agent may read web pages (at most 3 a call, by the prompt's instruction). It is
-  off unless that flag is given, refused in CI, and every destination it contacts is listed in
-  [docs/on-your-machine.md](docs/on-your-machine.md).
+  off unless that flag is given, refused in CI, and every destination it contacts is named by kind in
+  [docs/on-your-machine.md](docs/on-your-machine.md); the hosts themselves are chosen by the model and are not listed.
 - **The CLI holds the credentials.** It posts the review and posts nothing at all (it stops with an
   error) if any text it would post (the review body, its inline comments, thread replies and
   answers) contains the active provider's API key, either the job's exact key (and, on a subscription
