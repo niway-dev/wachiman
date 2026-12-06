@@ -278,6 +278,11 @@ answer with one verdict:
   reachable or worse) is still \`supported\`, with \`origin: "pre-existing"\`.
 - \`inconclusive\`: you could neither refute nor support it from the code.
 
+None of these refutes a claim:
+- a sibling function or neighboring code path with the same code or pattern: the sibling may carry the same bug;
+- a test that does not exercise the concrete trigger condition the candidate describes;
+- restating the premise of the defect (the code skips a check on purpose, say) without citing a real guard, caller or type in the head that prevents the failure.
+
 Always fill \`checked\` with the lines you read to decide, each as \`{ "snapshot": "head" | "base",
 "path": <relative to that snapshot>, "line": <1 or more> }\`, and \`reason\` with one or two sentences
 a developer can follow. A \`supported\` verdict needs a reason and at least one checked line.

@@ -472,6 +472,23 @@ describe("the prompt", () => {
     expect(withBase).not.toContain("base snapshot is not available");
   });
 
+  test("a sibling with the same pattern, a test off the trigger, or a restated premise does not refute a claim", () => {
+    const dir = mkdtempSync(join(tmpdir(), "verify-non-refutation-"));
+    writeFileSync(join(dir, "a.ts"), "x\n");
+    const prompt = buildVerifyPrompt({
+      describe: "branch x",
+      headSha: "1234567890abcdef",
+      headDir: dir,
+      candidates: selectCandidates([f({ line: 1 })]),
+      files: [],
+    });
+    expect(prompt).toContain("None of these refutes a claim:");
+    expect(prompt).toContain("a sibling function or neighboring code path with the same code or pattern");
+    expect(prompt).toContain("a test that does not exercise the concrete trigger condition");
+    expect(prompt).toContain("restating the premise of the defect");
+    expect(prompt).toContain("without citing a real guard, caller or type in the head");
+  });
+
   test("a whole-file finding shows the start of the file; a missing file says so", () => {
     const head = mkdtempSync(join(tmpdir(), "verify-snippet-"));
     writeFileSync(join(head, "a.ts"), "x\ny\n");
