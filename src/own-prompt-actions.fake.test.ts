@@ -1,5 +1,5 @@
-import { describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { afterEach, describe, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadConfig } from "./config";
@@ -99,7 +99,6 @@ function fakeGh(posted: Posted, scenario: Scenario): GhFn {
     const m = /\/contents\/(.+)\?ref=(\S+)$/.exec(line);
     if (m) {
       const path = decodeURIComponent(m[1]!);
-      // Only the base commit holds the files these tests care about: anything read at the head is a bug.
       if (m[2] !== BASE) throw new GhError("gh: Not Found (HTTP 404)", 404, "Not Found");
       if (path === ".wachiman.yml")
         return JSON.stringify({ type: "file", encoding: "base64", content: Buffer.from(scenario.settings).toString("base64") });
@@ -112,13 +111,18 @@ function fakeGh(posted: Posted, scenario: Scenario): GhFn {
   };
 }
 
+const made: string[] = [];
+afterEach(() => {
+  for (const dir of made.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+
 function headDir() {
   const dir = mkdtempSync(join(tmpdir(), "own-prompt-actions-head-"));
+  made.push(dir);
   mkdirSync(join(dir, "src"), { recursive: true });
   mkdirSync(join(dir, "docs"), { recursive: true });
   writeFileSync(join(dir, "src/a.ts"), "const a = 1;\nconst b = 2;\nconst c = 3;\n");
   writeFileSync(join(dir, "docs/readme.md"), "hello\n");
-  // The head's copy of the prompt differs from the base's: it must never be the one that runs.
   writeFileSync(join(dir, "docs/review-task.md"), `Look for ${HEAD_MARK}.\n`);
   return dir;
 }
@@ -204,7 +208,7 @@ describe("an own prompt that runs beside patrol, in GitHub Actions", () => {
     expect(body).not.toContain("📝");
   });
 
-  test("`paths` skips a batch with no matching file, in the run and in the estimate", async () => {
+  test("`paths` skips a batch with no matching file", async () => {
     const miss = await run({ settings: settings("beside", "  paths: 'docs/**'\n"), base: TASK });
     expect(promptCalls(miss.provider)).toHaveLength(0);
     expect(miss.provider.requests).toHaveLength(1);

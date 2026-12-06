@@ -346,7 +346,7 @@ export function buildView(input: ViewInput): ReviewView {
       topic: f.topic,
       ...(f.confidence ? { confidence: f.confidence } : {}),
       origin: f.origin ?? "unknown",
-      ...(f.sources?.some((source) => source.call === "prompt") ? { fromOwnPrompt: true as const } : {}),
+      ...(f.sources?.length && f.sources.every((source) => source.call === "prompt") ? { fromOwnPrompt: true as const } : {}),
       path: f.path,
       line: f.line,
       ...where(f.path, f.line),

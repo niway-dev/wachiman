@@ -291,7 +291,7 @@ function parsePromptSetting(raw: unknown): { value?: OwnPromptSetting; notices: 
   const globs = typeof paths === "string" ? [paths] : paths;
   if (!Array.isArray(globs) || globs.length === 0 || globs.some((g) => typeof g !== "string" || g.trim() === ""))
     return ignored(`.paths must be a glob or a non-empty list of globs, got ${JSON.stringify(paths)}`);
-  // `instead` is patrol's own call: scoping it would leave batches with no review at all.
+  // See the own-prompt spec, AC18.
   if (role === "instead")
     return {
       value: { file: path, runs: role },

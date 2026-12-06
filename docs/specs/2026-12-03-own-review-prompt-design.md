@@ -73,8 +73,9 @@ flowchart LR
    prompt finds more as its own call, because experiment 1 of the research note needs them to run.
    Default: accept that order, keep the roles local and undocumented on the website until
    experiment 1 is scored, and start layer 4 only if the beside call beats both the focus file and
-   patrol repeated at equal spend. Layer 4 brings only the beside role to GitHub Actions; the
-   instead role stays local until its own arm of experiment 1 is scored.
+   patrol repeated at equal spend. *Superseded 2026-12-06:* layer 4 was built for both roles without
+   waiting for that score (see the amendment in "Layer 4"); the score now decides what the website
+   may claim.
 5. **A failed own-prompt call beside patrol.** Default: like a K9 unit: patrol's findings are posted,
    the summary says the own prompt did not run, and the batch is not retried for it.
 
@@ -238,7 +239,9 @@ ADR carries a note). What changed from the text below:
   not run (AC12). Both sit in the existing slots (notices and footer) and need no new slot, so ADR 0055 is
   not amended.
 
-The original text of the layer follows.
+The `prompt` key is the opt-in: a repository that set it only for `wachiman local` gets it in
+Actions on upgrade. The own prompt is read before the room gate's estimate, because a `beside` call is
+paid for. The original text of the layer follows.
 
 The beside role only. Read at the base commit, as [ADR 0049](../adr/0049-model-and-effort-in-wachiman-yml-read-from-the-base-commit.md)
 does for `model`, `effort` and `mode`. The room gate

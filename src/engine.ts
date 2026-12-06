@@ -611,7 +611,9 @@ export const inlineFindingBody = (
         ]
       : [`| **Severity** | ${severity} · ${tierWord(f)} |`]),
     `| **Area** | ${TOPIC[f.topic].emoji} ${TOPIC[f.topic].word} |`,
-    ...(f.sources?.some((s) => s.call === "prompt") ? ["| **Raised by** | 📝 The repository's own review prompt |"] : []),
+    ...(f.sources?.length && f.sources.every((s) => s.call === "prompt")
+      ? ["| **Raised by** | 📝 The repository's own review prompt |"]
+      : []),
     ...(f.confidence ? [`| **Confidence** | ${confidenceMeter(f.confidence)} |`] : []),
     `| **Track record** | ${TRACK_RECORD} |`,
     "",
@@ -2083,7 +2085,6 @@ function bytesAtBase(gh: GhFn, repo: string, path: string, sha: string): Buffer 
   }
   const meta = JSON.parse(raw) as { type?: string; encoding?: string; content?: string };
   if (meta.type !== "file") return null;
-  // The contents API sends no content for a file over 1 MB, far above the cap of a prompt.
   if (meta.encoding !== "base64") throw new Error("it is over 1 MB, too large for the contents API");
   return Buffer.from(meta.content ?? "", "base64");
 }
@@ -4193,7 +4194,6 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
   let k9Ran = false;
   let ownRan = 0;
   let ownUnusable = 0;
-  // The batches the own prompt applies to: every batch, or those a `paths` scope leaves in.
   const ownBatches = batches.filter((b) => ownPromptRunsOn(input.ownPrompt, b.files)).length;
   // The first call the provider refused because the reviewer's account cannot make it (no credit,
   // bad key, rate limit that outlasted its retry): every later call would fail the same way.
@@ -5594,7 +5594,7 @@ export async function review(
       ownPrompt: ownPromptSetting,
     },
   } = policyAtBase();
-  // The repository's own prompt, at the base commit like the rest of the policy. Read before the estimate: a `beside` call is paid for.
+  // The repository's own prompt, at the base commit; see the own-prompt spec, layer 4.
   const baseOwnPrompt = ownPromptSetting ? readBaseOwnPrompt(gh, repo, base, ownPromptSetting, prFiles, deps.warn) : undefined;
   const ownPrompt = baseOwnPrompt?.prompt;
   // A pull request that edits the rules is reviewed under the base's, and `.wachiman.yml` itself is
@@ -6548,8 +6548,7 @@ outside the diff's hunks. Read files of other parts or callers in the repository
 finding that crosses them. Report findings only on this
 part's files. You do not manage a budget: the harness that runs you enforces its own limits, so
 never shorten your reading to save effort.`;
-  // An own prompt that runs instead owns the review task completely: the risk paragraph, the flow questions and
-  // the data-path questions are Wachiman's patrol task, so none of them is added. What stays is the engine's tooling.
+  // `instead` owns the task: see the own-prompt spec, layer 4.
   const promptSections = instead
     ? ctx.claims
       ? claimsParagraph(ctx.claims)
@@ -6653,8 +6652,7 @@ never shorten your reading to save effort.`;
   // runs instead, when the repository opts into `patrol-v2`: the ledger is engine tooling, not patrol's task.
   const ledgerHunks = ctx.patrolV2 ? enumerateHunks(files) : [];
   const patrolV2Section = ledgerHunks.length > 0 ? buildPatrolV2Section(renderHunkList(ledgerHunks)) : "";
-  // An own prompt that runs instead owns the review task completely: no risk paragraph, flow questions or
-  // data-path questions. What stays is the engine's tooling: claims, the hunk ledger, evidence, the graph, the schema.
+  // `instead` owns the task: see the own-prompt spec, layer 4.
   const promptSections = instead
     ? [ctx.claims ? claimsParagraph(ctx.claims) : "", patrolV2Section].filter(Boolean).join("\n\n")
     : `${RISK_PARAGRAPH}${!ctx.siblingConventions ? "" : `\n\n${SIBLING_CONVENTIONS_PARAGRAPH}`}${ctx.claims ? `\n\n${claimsParagraph(ctx.claims)}` : ""}${!ctx.commentsPointToDocs ? "" : `\n\n${COMMENT_PARAGRAPH}`}${rewrittenParagraph}
