@@ -862,7 +862,13 @@ describe("review modes", () => {
       const result = await reviewChange(input, options({ mode: "detective", exclude: ["gen/**"] }), deps);
       expect(result.findings.map((f) => f.title)).toEqual(["sibling"]);
       expect(result.findings[0]).toMatchObject({ path: "src/sibling.ts", anchor: "outside" });
-      expect(logs.some((l) => l.includes("k9:outside: dropped 0 finding(s) on other batches' files and 0 on nonexistent path/line. Also dropped 2 on files the change touches"))).toBe(true);
+      expect(
+        logs.some((l) =>
+          l.includes(
+            "k9:outside: dropped 0 finding(s) on other batches' files and 0 on nonexistent path/line. Also dropped 2 on files the change touches",
+          ),
+        ),
+      ).toBe(true);
     });
 
     test("a finding on a changed file outside the review's scope is dropped, never taken for an untouched file", async () => {
@@ -871,14 +877,20 @@ describe("review modes", () => {
       const { deps, logs } = coreDeps(provider);
       const result = await reviewChange(input, detective(), deps);
       expect(result.findings.map((f) => f.title)).toEqual(["sibling"]);
-      expect(logs.some((l) => l.includes("Also dropped 1 on files the change touches that this review excludes or leaves out of its scope."))).toBe(true);
+      expect(
+        logs.some((l) => l.includes("Also dropped 1 on files the change touches that this review excludes or leaves out of its scope.")),
+      ).toBe(true);
     });
 
     test("a rename's old name, which the whole change touches, is not an untouched file", async () => {
       const input = withSibling(inputOf(["src/a.ts"]));
       writeFileSync(join(input.headDir, "src/old-a.ts"), "one\ntwo\nthree\n");
       const provider = byKind(reviewsItsFiles, outsideAnswers([at("src/old-a.ts", 2, "old name")]), 4);
-      const result = await reviewChange(input, options({ mode: "detective", changedPaths: ["src/a.ts", "src/old-a.ts"] }), coreDeps(provider).deps);
+      const result = await reviewChange(
+        input,
+        options({ mode: "detective", changedPaths: ["src/a.ts", "src/old-a.ts"] }),
+        coreDeps(provider).deps,
+      );
       expect(result.findings.map((f) => f.title)).toEqual([]);
     });
 
@@ -923,7 +935,11 @@ describe("review modes", () => {
       writeFileSync(join(dirname(input.headDir), "secret.txt"), "one\ntwo\nthree\n");
       const provider = byKind(
         reviewsItsFiles,
-        outsideAnswers([at("src/../../secret.txt", 1, "climbs"), at("src\\..\\..\\secret.txt", 1, "climbs backslash"), at("src/../src/sibling.ts", 2, "stays")]),
+        outsideAnswers([
+          at("src/../../secret.txt", 1, "climbs"),
+          at("src\\..\\..\\secret.txt", 1, "climbs backslash"),
+          at("src/../src/sibling.ts", 2, "stays"),
+        ]),
         4,
       );
       const result = await reviewChange(input, detective(), coreDeps(provider).deps);
@@ -934,7 +950,11 @@ describe("review modes", () => {
     test("a line in an untouched file too large to count is dropped; a whole-file finding on it is kept", async () => {
       const input = withSibling(inputOf(["src/a.ts"]));
       writeFileSync(join(input.headDir, "src/big.ts"), Buffer.alloc(9 * 1024 * 1024, "x\n"));
-      const provider = byKind(reviewsItsFiles, outsideAnswers([at("src/big.ts", 5, "big line"), at("src/big.ts", 0, "big file"), at("src/sibling.ts", 5, "small line")]), 4);
+      const provider = byKind(
+        reviewsItsFiles,
+        outsideAnswers([at("src/big.ts", 5, "big line"), at("src/big.ts", 0, "big file"), at("src/sibling.ts", 5, "small line")]),
+        4,
+      );
       const { deps, logs } = coreDeps(provider);
       const result = await reviewChange(input, detective(), deps);
       expect(result.findings.map((f) => f.title).sort()).toEqual(["big file", "small line"]);

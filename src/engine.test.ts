@@ -682,7 +682,10 @@ describe("dedupeFindings", () => {
     test("a low-confidence K9 blocker never replaces a high-confidence patrol blocker, so the one posted stays a bug and Must", () => {
       const patrolBug: Finding = { ...from("blocker", "Patrol bug", patrol), confidence: "high" };
       const k9Guess: Finding = { ...from("blocker", "K9 guess", k9), confidence: "low" };
-      for (const order of [[patrolBug, k9Guess], [k9Guess, patrolBug]]) {
+      for (const order of [
+        [patrolBug, k9Guess],
+        [k9Guess, patrolBug],
+      ]) {
         const [kept] = dedupeFindings(order);
         expect(kept.title).toBe("Patrol bug");
         expect(kept.sources).toEqual(order.map((f) => f.sources![0]));
@@ -753,13 +756,27 @@ describe("relativisePaths", () => {
     ).findings.map((f) => f.path);
 
   test("every spelling of one file becomes the same repository-relative POSIX path, so dedupe sees one finding", () => {
-    const paths = spelled("src/b.ts", "./src/b.ts", "src/./b.ts", "src\\b.ts", ".\\src\\b.ts", `${head}/src/b.ts`, `${head}/./src/b.ts`, "src//b.ts");
+    const paths = spelled(
+      "src/b.ts",
+      "./src/b.ts",
+      "src/./b.ts",
+      "src\\b.ts",
+      ".\\src\\b.ts",
+      `${head}/src/b.ts`,
+      `${head}/./src/b.ts`,
+      "src//b.ts",
+    );
     expect(new Set(paths)).toEqual(new Set(["src/b.ts"]));
     expect(dedupeFindings(spelled("./src/b.ts", "src\\b.ts").map(onLine3))).toHaveLength(1);
   });
 
   test("a path that climbs out of the head or is absolute elsewhere keeps its `..` or its root, for the engine to refuse", () => {
-    expect(spelled("../x.ts", "src/../../x.ts", "src\\..\\..\\x.ts", "/etc/passwd")).toEqual(["../x.ts", "../x.ts", "../x.ts", "/etc/passwd"]);
+    expect(spelled("../x.ts", "src/../../x.ts", "src\\..\\..\\x.ts", "/etc/passwd")).toEqual([
+      "../x.ts",
+      "../x.ts",
+      "../x.ts",
+      "/etc/passwd",
+    ]);
     expect(spelled("src/../src/b.ts")).toEqual(["src/b.ts"]);
   });
 });
