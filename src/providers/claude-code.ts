@@ -9,17 +9,18 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { UsageError } from "../config";
 import type { TokenUsage } from "../cost";
-import { locatePrompt } from "./locate";
+import { assembleSplitUserPrompt, locatePrompt } from "./locate";
 import { classifyProviderError } from "./errors";
 import {
   DEFAULT_CALL_TIMEOUT_S,
   DEFAULT_EFFORT,
+  isSplitPromptRequest,
   type Effort,
   type NeutralTool,
   type ProviderAdapter,
   type ProviderAuth,
-  ProviderRequest,
-  ProviderResult,
+  type ProviderRequest,
+  type ProviderResult,
 } from "./types";
 
 const BINARY = "claude";
@@ -207,6 +208,8 @@ export function buildClaudeArgs(opts: {
   settings: string;
   tools: NeutralTool[];
   schema?: object;
+  /** Static system instructions (`--system-prompt`), passed only for split requests. */
+  systemPrompt?: string;
   prompt?: string;
   /** False in subscription mode: `--no-session-persistence` keeps the transcript out of the profile's `projects/`. */
   sessionPersistence?: boolean;
@@ -233,6 +236,7 @@ export function buildClaudeArgs(opts: {
     "--disallowedTools",
     "Bash,Read(//proc/**),Grep(//proc/**),Glob(//proc/**)",
     ...(opts.sessionPersistence === false ? ["--no-session-persistence"] : []),
+    ...(opts.systemPrompt === undefined ? [] : ["--system-prompt", opts.systemPrompt]),
     "--output-format",
     "json",
     ...(opts.schema ? ["--json-schema", JSON.stringify(opts.schema)] : []),
@@ -368,7 +372,10 @@ export class ClaudeCodeProvider implements ProviderAdapter {
     // `CLAUDE.md` (and `.claude/`) from its working directory and its parents, and a pull request
     // must not supply instructions. The head is only an `--add-dir`, which does not load them.
     const workDir = mkdtempSync(join(tmpdir(), "wachiman-review-claude-"));
-    const prompt = locatePrompt(request.prompt, request.cwd, request.addDirs, { shell: false });
+    const split = isSplitPromptRequest(request);
+    const prompt = split
+      ? assembleSplitUserPrompt(request, request.cwd, request.addDirs, { shell: false })
+      : locatePrompt(request.prompt, request.cwd, request.addDirs, { shell: false });
     const args = buildClaudeArgs({
       addDirs: [request.cwd, ...request.addDirs],
       budgetUsd: request.maxBudgetUsd,
@@ -378,6 +385,7 @@ export class ClaudeCodeProvider implements ProviderAdapter {
       settings: findEngineSettings(this.settingsDir),
       tools: request.allowedTools,
       schema: request.outputSchema,
+      ...(split ? { systemPrompt: request.systemPrompt } : {}),
       prompt: request.promptViaStdin ? undefined : prompt,
       sessionPersistence: !this.subscription,
     });

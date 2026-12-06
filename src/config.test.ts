@@ -48,6 +48,7 @@ describe("loadConfig", () => {
       contextGraph: false,
       contextGraphBytes: 24576,
       dumpPrompts: undefined,
+      expStaticSystemPrompt: false,
       limitMode: "fail",
       limitBypass: false,
       ledgerUnavailable: "run",
@@ -89,6 +90,21 @@ describe("loadConfig", () => {
     expect(load({}).config.dumpPrompts).toBeUndefined();
     expect(load({ WACHIMAN_DUMP_PROMPTS: "" }).config.dumpPrompts).toBeUndefined();
     expect(load({ WACHIMAN_DUMP_PROMPTS: "/tmp/prompts" }).config.dumpPrompts).toBe("/tmp/prompts");
+  });
+
+  test("the experimental static system prompt switch is 1, true, 0 or false (off by default) and rejects invalid values", () => {
+    expect(load({}).config.expStaticSystemPrompt).toBe(false);
+    expect(load({ WACHIMAN_EXP_STATIC_SYSTEM_PROMPT: "" }).config.expStaticSystemPrompt).toBe(false);
+    expect(load({ WACHIMAN_EXP_STATIC_SYSTEM_PROMPT: "0" }).config.expStaticSystemPrompt).toBe(false);
+    expect(load({ WACHIMAN_EXP_STATIC_SYSTEM_PROMPT: "false" }).config.expStaticSystemPrompt).toBe(false);
+    expect(load({ WACHIMAN_EXP_STATIC_SYSTEM_PROMPT: "1" }).config.expStaticSystemPrompt).toBe(true);
+    expect(load({ WACHIMAN_EXP_STATIC_SYSTEM_PROMPT: "true" }).config.expStaticSystemPrompt).toBe(true);
+    for (const bad of ["yes", "on", "2", "TRUE"]) {
+      expect(() => load({ WACHIMAN_EXP_STATIC_SYSTEM_PROMPT: bad })).toThrow(UsageError);
+      expect(() => load({ WACHIMAN_EXP_STATIC_SYSTEM_PROMPT: bad })).toThrow(
+        `WACHIMAN_EXP_STATIC_SYSTEM_PROMPT must be 1, true, 0 or false (unset means off), got "${bad}".`,
+      );
+    }
   });
 
   test("the priority trial is on only with the exact value 1", () => {

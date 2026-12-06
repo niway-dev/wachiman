@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 /** A label as a file name: letters, digits, dots and dashes only, never a path. */
@@ -26,6 +26,41 @@ export function dumpPrompt(dir: string, label: string, prompt: string): string |
         return undefined;
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+      }
+    }
+    return `could not write the prompt of ${label}: too many files with that name`;
+  } catch (error) {
+    return `could not write the prompt of ${label} to ${dir}: ${(error as Error).message}`;
+  }
+}
+
+/**
+ * Writes a split prompt's configured system text and exact Wachiman-assembled user text under the
+ * same collision-free call identifier: `<dir>/<label>.<n>.system.txt` and `<dir>/<label>.<n>.user.txt`.
+ * Concurrent calls and retries with the same label each atomically claim their own `<n>`.
+ */
+export function dumpSplitPrompt(dir: string, label: string, parts: { system: string; user: string }): string | undefined {
+  try {
+    mkdirSync(dir, { recursive: true });
+    const base = sanitizeLabel(label);
+    for (let n = 1; n < 10_000; n++) {
+      const systemPath = join(dir, `${base}.${n}.system.txt`);
+      const userPath = join(dir, `${base}.${n}.user.txt`);
+      try {
+        writeFileSync(systemPath, parts.system, { flag: "wx" });
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "EEXIST") continue;
+        throw error;
+      }
+      try {
+        writeFileSync(userPath, parts.user, { flag: "wx" });
+        return undefined;
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "EEXIST") {
+          rmSync(systemPath, { force: true });
+          continue;
+        }
+        throw error;
       }
     }
     return `could not write the prompt of ${label}: too many files with that name`;

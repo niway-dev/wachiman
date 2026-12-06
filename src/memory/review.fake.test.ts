@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { loadConfig } from "../config";
 import { reviewChange, reviewOptionsOf, type CoreDeps, type ReviewInput, type ReviewOptions, type ReviewOutput } from "../engine";
 import { toResultV1 } from "../formats";
-import type { ProviderAdapter, ProviderRequest, ProviderResult } from "../providers/types";
+import { requestPromptText, type ProviderAdapter, type ProviderRequest, type ProviderResult } from "../providers/types";
 import { validate } from "../../test/support/json-schema";
 import { parseRepoSettings } from "../repo-settings";
 import { newCandidate, renderEntry } from "./candidates";
@@ -88,7 +88,11 @@ describe("a review with repository memory (layer 1: loaded, selected, budgeted, 
     const result = await reviewChange(branchInput(), options({ memory }), deps(withMemory));
 
     const prompts = (p: FakeProvider) =>
-      p.requests.map((r) => r.prompt.replace(/memory-head-\w+/g, "H").replace(/wachiman-review-\w+/g, "R"));
+      p.requests.map((r) =>
+        requestPromptText(r)
+          .replace(/memory-head-\w+/g, "H")
+          .replace(/wachiman-review-\w+/g, "R"),
+      );
     expect(prompts(withMemory)).toEqual(prompts(plain));
     expect(result.summary).toBe(plainResult.summary);
     expect(result.memory).toEqual({

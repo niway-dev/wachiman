@@ -35,9 +35,7 @@ export const DEFAULT_CALL_TIMEOUT_S = 900;
 /** Tool names the engine may ask for. Each adapter maps them to its own names. */
 export type NeutralTool = "read" | "glob" | "grep";
 
-export interface ProviderRequest {
-  /** The full prompt text. */
-  prompt: string;
+export interface ProviderRequestBase {
   /** The directory the agent works in: the checked-out head of the pull request. */
   cwd: string;
   /** Extra directories the agent may read (the scratch folder holding `pr.json`, `threads.json`). */
@@ -59,6 +57,41 @@ export interface ProviderRequest {
   outputSchema?: object;
   /** Send the prompt through stdin instead of an argument (a large diff would exceed argv limits). */
   promptViaStdin: boolean;
+}
+
+/** Legacy single-string prompt representation. Mutually exclusive with `SplitPromptRequest`. */
+export interface LegacyPromptRequest {
+  /** The full prompt text. */
+  prompt: string;
+  systemPrompt?: never;
+  sharedPrefix?: never;
+  taskSuffix?: never;
+}
+
+/**
+ * Split prompt representation: static system instructions plus a batch-shared user prefix and
+ * per-call task suffix. The adapter inserts its absolute repo and scratch locators after
+ * `sharedPrefix` and before `taskSuffix`. Mutually exclusive with `LegacyPromptRequest`.
+ */
+export interface SplitPromptRequest {
+  prompt?: never;
+  /** Static system instructions for the provider's system prompt channel (no per-call paths or timestamps). */
+  systemPrompt: string;
+  /** Batch-shared context placed first in the user prompt, byte-identical across calls of the same batch. */
+  sharedPrefix: string;
+  /** Per-call task, locators, scratch paths, evidence and instructions placed after the adapter locator block. */
+  taskSuffix: string;
+}
+
+export type ProviderRequest = ProviderRequestBase & (LegacyPromptRequest | SplitPromptRequest);
+
+export function isSplitPromptRequest(request: ProviderRequest): request is ProviderRequestBase & SplitPromptRequest {
+  return request.prompt === undefined;
+}
+
+/** Returns the user-side prompt text of either request form (for tests and inspection helpers). */
+export function requestPromptText(request: ProviderRequest): string {
+  return isSplitPromptRequest(request) ? `${request.sharedPrefix}\n\n${request.taskSuffix}` : request.prompt;
 }
 
 export interface ProviderResult {
