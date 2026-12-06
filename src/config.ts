@@ -334,9 +334,6 @@ export function loadConfig(env: Env, warn: (line: string) => void = console.erro
     throw new UsageError(`WACHIMAN_CONTEXT_GRAPH must be 1, true, 0 or false (unset means off), got "${contextGraphRaw}".`);
   }
   const expStaticRaw = env.WACHIMAN_EXP_STATIC_SYSTEM_PROMPT;
-  if (expStaticRaw !== undefined && expStaticRaw !== "" && !["0", "1", "true", "false"].includes(expStaticRaw)) {
-    throw new UsageError(`WACHIMAN_EXP_STATIC_SYSTEM_PROMPT must be 1, true, 0 or false (unset means off), got "${expStaticRaw}".`);
-  }
   const confidenceRaw = get("CONFIDENCE");
   if (confidenceRaw !== undefined && !["0", "1", "true", "false"].includes(confidenceRaw)) {
     throw new UsageError(`WACHIMAN_CONFIDENCE must be 1, true, 0 or false (unset means off), got "${confidenceRaw}".`);

@@ -92,7 +92,7 @@ describe("loadConfig", () => {
     expect(load({ WACHIMAN_DUMP_PROMPTS: "/tmp/prompts" }).config.dumpPrompts).toBe("/tmp/prompts");
   });
 
-  test("the experimental static system prompt switch is 1, true, 0 or false (off by default) and rejects invalid values", () => {
+  test("the experimental static system prompt is off unless the operator opts in", () => {
     expect(load({}).config.expStaticSystemPrompt).toBe(false);
     expect(load({ WACHIMAN_EXP_STATIC_SYSTEM_PROMPT: "" }).config.expStaticSystemPrompt).toBe(false);
     expect(load({ WACHIMAN_EXP_STATIC_SYSTEM_PROMPT: "0" }).config.expStaticSystemPrompt).toBe(false);
@@ -100,10 +100,7 @@ describe("loadConfig", () => {
     expect(load({ WACHIMAN_EXP_STATIC_SYSTEM_PROMPT: "1" }).config.expStaticSystemPrompt).toBe(true);
     expect(load({ WACHIMAN_EXP_STATIC_SYSTEM_PROMPT: "true" }).config.expStaticSystemPrompt).toBe(true);
     for (const bad of ["yes", "on", "2", "TRUE"]) {
-      expect(() => load({ WACHIMAN_EXP_STATIC_SYSTEM_PROMPT: bad })).toThrow(UsageError);
-      expect(() => load({ WACHIMAN_EXP_STATIC_SYSTEM_PROMPT: bad })).toThrow(
-        `WACHIMAN_EXP_STATIC_SYSTEM_PROMPT must be 1, true, 0 or false (unset means off), got "${bad}".`,
-      );
+      expect(load({ WACHIMAN_EXP_STATIC_SYSTEM_PROMPT: bad }).config.expStaticSystemPrompt).toBe(false);
     }
   });
 
