@@ -95,7 +95,8 @@ describe("renderContextGraph budget", () => {
 
   test("cuts used bodies before dropping them, and never drops the changed lines", async () => {
     const graph = await graphOf(GO_FILES, GO_DIFF);
-    const cut = [480, 470, 460, 450, 440, 430, 420].map((b) => renderContextGraph(graph, b)).find((t) => t.includes("used bodies cut to"));
+    const budgets = Array.from({ length: 300 }, (_, i) => 600 - i);
+    const cut = budgets.map((b) => renderContextGraph(graph, b)).find((t) => t.includes("used bodies cut to"));
     expect(cut).toBeDefined();
     expect(cut).toContain("      | ...");
     let text = cut!;

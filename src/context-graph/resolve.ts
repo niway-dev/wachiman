@@ -233,7 +233,9 @@ export function resolveName(
     }
   }
 
-  let all = (index.defsByName.get(lookup) ?? []).filter((d) => (qualifier ? true : d.kind !== "method" && d.kind !== "field"));
+  let all = (index.defsByName.get(lookup) ?? []).filter((d) =>
+    qualifier ? true : d.kind !== "method" && d.kind !== "interface_method" && d.kind !== "field",
+  );
   if (all.length === 0) return null;
 
   let typed = false;

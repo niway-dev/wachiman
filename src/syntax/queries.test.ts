@@ -83,7 +83,7 @@ describe("Go queries", () => {
     const by = (name: string, container: string | null = null) => defs.find((d) => d.name === name && d.container === container);
     expect(by("KeyStore")).toMatchObject({ kind: "struct", startLine: 13, endLine: 18, file: "pkg/ks.go" });
     expect(by("Reader")?.kind).toBe("interface");
-    expect(by("Read", "Reader")?.kind).toBe("method");
+    expect(by("Read", "Reader")?.kind).toBe("interface_method");
     expect(by("ID")).toMatchObject({ kind: "type", typeText: "string" });
     expect(by("Redact", "KeyStore")).toMatchObject({ kind: "method", startLine: 26, endLine: 31 });
     expect(by("capStderr")).toMatchObject({ kind: "function", startLine: 33, endLine: 33 });
