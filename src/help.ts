@@ -843,7 +843,7 @@ const MEMORY_USAGE = [
   "wachiman memory archive <id> [--repo-dir <dir>]",
   "wachiman memory report [--since <date>] [--format terminal|json] [--repo-dir <dir>]",
   "wachiman memory candidates [--format terminal|json] [--repo-dir <dir>]",
-  "wachiman memory add --kind convention|exception --scope <glob> --rule <text> --why <text> [options]",
+  "wachiman memory add --kind convention|exception|invariant --scope <glob> --rule <text> --why <text> [options]",
   "wachiman memory show <id> [--repo-dir <dir>]",
   "wachiman memory propose <id> [--personal | --team] [--repo-dir <dir>]",
   "wachiman memory propose --from-personal [<id>...] [--repo-dir <dir>]",
@@ -908,7 +908,7 @@ const memoryPage: Page = {
       docs: MEMORY_DOCS,
     },
     add: {
-      usage: "wachiman memory add --kind convention|exception --scope <glob> --rule <text> --why <text> [options]",
+      usage: "wachiman memory add --kind convention|exception|invariant --scope <glob> --rule <text> --why <text> [options]",
       summary:
         "Record a drafted entry as a candidate, with its first piece of evidence. This is how a coding agent hands over the entry it drafted from the code and the owner's intent; no model is called here. The same entry again (same kind, scope, rule, why and holds-while) only adds evidence.",
       options: [

@@ -807,14 +807,14 @@ wachiman memory check [--repo-dir <dir>]
 wachiman memory archive <id> [--repo-dir <dir>]
 wachiman memory report [--since <date>] [--format terminal|json] [--repo-dir <dir>]
 wachiman memory candidates [--format terminal|json] [--repo-dir <dir>]
-wachiman memory add --kind convention|exception --scope <glob> --rule <text> --why <text> [options]
+wachiman memory add --kind convention|exception|invariant --scope <glob> --rule <text> --why <text> [options]
 wachiman memory show <id> [--repo-dir <dir>]
 wachiman memory propose <id> [--personal | --team] [--repo-dir <dir>]
 wachiman memory propose --from-personal [<id>...] [--repo-dir <dir>]
 wachiman memory remember <pr> [--repo-dir <dir>]
 wachiman memory seed [--at <commit>] [--limit-prs <n>] [--force] [--format terminal|json] [--output <file>] [--profile <name>] [--repo-dir <dir>]
 wachiman memory seed --accept <id>... [--repo-dir <dir>]
-wachiman memory seed --invariants --at <commit> [--output <file>] [--format terminal|json] [--profile <name>] [--repo-dir <dir>]
+wachiman memory seed --invariants [--at <commit>] [--output <file>] [--format terminal|json] [--profile <name>] [--repo-dir <dir>]
 wachiman memory seed --write-remote <file> [--repo-dir <dir>]
 ```
 
@@ -843,7 +843,7 @@ An entry is a heading `### <id> <title>` followed by fields:
 - added: 2026-11-18
 ```
 
-`kind` is `convention`, `exception` or `invariant` (`memory add` writes the first two; an invariant comes from a hand-written file or from `memory seed --invariants`); `scope` is a glob (or several, separated by commas); `holds while`
+`kind` is `convention`, `exception` or `invariant` (`memory add` can store any of the three as a candidate; an invariant also comes from `memory seed --invariants`); `scope` is a glob (or several, separated by commas); `holds while`
 is optional: a comma-separated list of path globs. When the diff touches one of them, the entry is flagged as possibly out of date and mutes nothing in that review. The `id` is the first seven hex characters of a SHA-256 digest of the kind, scope, rule,
 why and `holds while` text with whitespace collapsed. Evidence and the date are not part of it, so adding
 evidence keeps the id. `check` reports an entry whose heading id is not its digest. The example's id is illustrative.
@@ -1078,8 +1078,8 @@ run; Ctrl-C stops it, removes its temporary copies, stores nothing and exits 130
 **Seeding invariants.** `wachiman memory seed --invariants --at <commit>` drafts `invariant` entries from the
 bug fixes in a repository's history ([ADR 0077](adr/0077-invariant-memory-never-mutes-and-is-mined-only-from-history-reachable-from-the-base-commit.md)).
 It is a separate run from the convention seed: it reads no pull request and never calls `gh`, has no gate,
-and writes nothing to the repository or to your personal memory. `--at` is required, and the run is
-bounded by it: it lists `git log <commit> --no-merges` fix commits (subjects that start with `fix` or contain `revert`, `bug`,
+and writes nothing to the repository or to your personal memory. `--at` is optional (the default is the base commit, as for the convention seed), and the run is
+bounded by the commit: it lists `git log <commit> --no-merges` fix commits (the message matches `^fix`, `revert`, `bug`,
 `race`, `leak` or `crash`, the newest 80), so a commit made after `<commit>` is never
 read, and a model cannot learn from the future of the code it is judged against. It keeps focused fixes
 only: 1 to 5 files, at most 120 changed lines, and at least one production file (no tests, docs, lockfiles or

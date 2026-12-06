@@ -72,7 +72,8 @@ const nameOf = (symbol: string) => symbol.split(".").pop()!;
 
 /**
  * `found`, `missing`, `ambiguous` or `unsupported` for one symbol. `scope` narrows an ambiguous name to
- * the files the entry is about. A symbol only referenced, never defined, is `found`: it comes from outside
+ * the files the entry is about. An index that is truncated or skipped files answers `unsupported` instead of
+ * `missing`, because it cannot prove a name absent. A symbol only referenced, never defined, is `found`: it comes from outside
  * the parsed files, such as a library, and "found" then says only that the code uses the name.
  */
 export function checkSymbol(index: SyntaxIndex, symbol: string, scopeFiles: readonly string[] = []): SymbolCheck {
@@ -84,7 +85,9 @@ export function checkSymbol(index: SyntaxIndex, symbol: string, scopeFiles: read
   if (qualifier && defs.some((d) => d.container === qualifier)) defs = defs.filter((d) => d.container === qualifier);
   if (defs.length === 0) {
     const referenced = (index.refsByName.get(name) ?? []).length > 0;
-    return { symbol, status: referenced ? "found" : "missing", definedIn: [] };
+    // An index that stopped early or skipped files cannot prove a name absent.
+    const complete = !index.truncated && index.skipped.length === 0;
+    return { symbol, status: referenced ? "found" : complete ? "missing" : "unsupported", definedIn: [] };
   }
   const inScope = scopeFiles.length > 0 ? defs.filter((d) => scopeFiles.includes(d.file)) : [];
   const chosen = inScope.length > 0 ? inScope : defs;

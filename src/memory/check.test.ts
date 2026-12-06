@@ -195,18 +195,24 @@ describe("wachiman memory check: named symbols (AC15)", () => {
     expect(r.out).toContain("a found symbol does not make an entry valid");
   });
 
-  test("a found symbol prints nothing and an entry without symbols prints nothing", async () => {
+  test("a found symbol prints nothing while a missing one beside it does, and an entry without symbols prints nothing", async () => {
+    const both = await run(repoWith(files("Call `flushStore` first, never `removedLongAgo`.")));
+    expect(both.code).toBe(0);
+    expect(both.out).toContain("names `removedLongAgo`");
+    expect(both.out).not.toContain("`flushStore`");
+    expect(both.out).not.toContain("is valid");
     const found = await run(repoWith(files("Call `flushStore` first.")));
-    expect(found.code).toBe(0);
     expect(found.out).not.toContain("warning:");
-    expect(found.out).not.toContain("valid");
     const plain = await run(repoWith(files("Prefer small functions.")));
     expect(plain.out).not.toContain("symbol checks");
   });
 
   test("it reads the working tree, so an uncommitted symbol counts", async () => {
-    const dir = repoWith(files("Call `flushStore` first."));
-    expect((await run(dir)).out).not.toContain("warning:");
+    const dir = repoWith(files("Call `flushStore` first, never `removedLongAgo`."));
+    const r = await run(dir);
+    // Nothing is committed in this repository: the warning proves the assist ran on the files on disk.
+    expect(r.out).toContain("names `removedLongAgo`");
+    expect(r.out).not.toContain("`flushStore`");
   });
 
   test("a repository in a language the index does not parse is told so, and still passes", async () => {
