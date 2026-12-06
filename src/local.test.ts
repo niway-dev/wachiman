@@ -2004,6 +2004,19 @@ describe("memory use", () => {
     return { repo: { dir } as BranchRepo, id };
   }
 
+  test("a convention out of scope of the changed files is not in the prompt, and the terminal summary and the JSON count it (AC1, AC2)", () => {
+    const { repo } = repoWithMemory("docs/**");
+    const terminal = local("ok", [], {}, repo);
+    expect(terminal.code).toBe(0);
+    expect(terminal.read("prompt") ?? "").not.toContain("Prefer named exports");
+    expect(terminal.stdout).toContain("ℹ️ **Memory**: 0 of 1 conventions in scope for the reviewed files.");
+    const json = JSON.parse(local("ok", ["--format", "json", "--result-version", "2"], {}, repo).stdout);
+    expect(json.memory.conventions).toEqual({ loaded: 1, inScope: 0 });
+    const inScope = local("ok", [], {}, repoWithMemory("src/**").repo);
+    expect(inScope.read("prompt") ?? "").toContain("Prefer named exports");
+    expect(inScope.stdout).not.toContain("conventions in scope");
+  }, 60_000);
+
   test("without history a review writes nothing under the Wachiman home but the usage log (ADR 0020)", () => {
     const { repo } = repoWithMemory("src/**");
     const home = temp("wachiman-home-");

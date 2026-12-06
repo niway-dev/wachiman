@@ -239,6 +239,22 @@
             "type": "string"
           }
         },
+        "conventions": {
+          "description": "How many conventions the memory loaded and how many of them reached the prompt: a convention is rendered only when one of its scope globs matches a file the run reviews. Exceptions are not counted. Absent in results written before the field existed.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["loaded", "inScope"],
+          "properties": {
+            "loaded": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "inScope": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
         "leftOut": {
           "type": "array",
           "items": {
