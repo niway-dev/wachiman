@@ -516,9 +516,13 @@ export class CodexProvider implements ProviderAdapter {
         }
       }
       const isError = timedOut || run.status !== 0 || failure !== null || (request.outputSchema !== undefined && !structuredOutput);
-      const errorText = isError && !timedOut
-        ? [failure, run.stderr?.trim()].filter((s): s is string => Boolean(s)).join("\n").slice(-2000) || undefined
-        : undefined;
+      const errorText =
+        isError && !timedOut
+          ? [failure, run.stderr?.trim()]
+              .filter((s): s is string => Boolean(s))
+              .join("\n")
+              .slice(-2000) || undefined
+          : undefined;
       const providerError = errorText ? classifyProviderError(errorText) : undefined;
       const costUsd = costOf(usage, this.price ?? { input: 0, cachedInput: 0, output: 0 });
       return {
