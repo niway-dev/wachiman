@@ -654,7 +654,7 @@ describe("the review mode", () => {
     const bad = parseRepoSettings("effort: low\nmode: squad\n");
     expect(bad.effort).toBe("low");
     expect(bad.mode).toBeUndefined();
-    expect(bad.modeNotice).toContain('mode must be one of patrol, detective, got "squad"');
+    expect(bad.modeNotice).toContain('mode must be one of patrol, patrol-v2, detective, got "squad"');
     expect(parseRepoSettings("mode: 3\n").modeNotice).toContain("got 3");
   });
 

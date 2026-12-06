@@ -128,7 +128,7 @@ describe("parseCommand: the review mode", () => {
   test("a bad `--mode` is a problem to answer, never a guess", () => {
     expect(parseCommand("/wachiman review --mode squad")).toMatchObject({
       paths: [],
-      modeRequest: { problem: "`--mode` must be patrol or detective, got `squad`" },
+      modeRequest: { problem: "`--mode` must be patrol, patrol-v2 or detective, got `squad`" },
     });
     expect(parseCommand("/wachiman review --mode")).toMatchObject({ modeRequest: { problem: "`--mode` needs a value" } });
     expect(parseCommand("/wachiman review --mode=detective")).toMatchObject({

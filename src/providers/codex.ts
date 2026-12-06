@@ -250,7 +250,7 @@ export function returnSignIn(fromHome: string, toHome: string, lent: string): "u
  * schema Codex receives. The model then answers an empty array when a batch has none, and a
  * missing one parses as empty (`risk.ts`). Other properties of other schemas are not touched.
  */
-const RISK_ARRAYS = ["risk_facts", "judgement", "claim_assignments"];
+const RISK_ARRAYS = ["risk_facts", "judgement", "claim_assignments", "hunk_ledger"];
 
 export function strictSchema(schema: unknown): unknown {
   if (schema === null || typeof schema !== "object") return schema;

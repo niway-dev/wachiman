@@ -54,8 +54,8 @@
           "enum": ["ci", "default", "isolated"]
         },
         "mode": {
-          "description": "The review mode of the run: patrol is one review call per batch, detective adds the K9 units. Absent in a result written before modes existed (patrol then).",
-          "enum": ["patrol", "detective"]
+          "description": "The review mode of the run: patrol is one review call per batch, patrol-v2 is patrol plus a checked hunk ledger in the same call, detective adds the K9 units. Absent in a result written before modes existed (patrol then).",
+          "enum": ["patrol", "patrol-v2", "detective"]
         },
         "k9Units": {
           "description": "The ids of the K9 units each batch ran beside its review call. Absent when none ran.",
@@ -319,6 +319,51 @@
           "reason": {
             "type": "string",
             "description": "The matching step's reason, in its words."
+          }
+        }
+      }
+    },
+    "hunkLedger": {
+      "description": "Only a patrol-v2 review has it: how many changed hunks the model accounted for, which it did not, and what the engine did with the safe and unproven claims. Only version 2 has it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["totalHunks", "coveredHunks", "missingHunks", "downgradedSafe", "promotedUnproven", "entries"],
+      "properties": {
+        "totalHunks": { "type": "integer", "minimum": 0 },
+        "coveredHunks": { "type": "integer", "minimum": 0 },
+        "missingHunks": { "type": "array", "items": { "type": "string" } },
+        "downgradedSafe": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Safe claims without a valid head citation, downgraded to unproven."
+        },
+        "promotedUnproven": { "type": "integer", "minimum": 0, "description": "Unproven claims posted as low-confidence questions." },
+        "entries": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["hunk", "claims"],
+            "properties": {
+              "hunk": { "type": "string" },
+              "claims": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["claim", "disposition", "evidence", "why", "if_true_severity", "missing_evidence"],
+                  "properties": {
+                    "claim": { "type": "string" },
+                    "disposition": { "enum": ["finding", "safe", "trivial", "unproven"] },
+                    "evidence": { "type": "array", "items": { "type": "string" } },
+                    "why": { "type": "string" },
+                    "if_true_severity": { "enum": ["", "blocker", "fix", "consider", "info"] },
+                    "missing_evidence": { "type": "string" },
+                    "downgraded": { "const": true }
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -941,7 +986,7 @@
       "properties": {
         "call": {
           "type": "string",
-          "description": "`patrol` or `k9:<unit id>` for a model call; `engine` for a finding the engine builds with no call (an ADR notice, the lockfile check), which has no provider or model; `prompt` for the call that runs a repository's own review prompt (`wachiman local --prompt`, or `prompt` in `.wachiman.yml`)."
+          "description": "`patrol` (or `patrol-v2`, the same call with a hunk ledger) or `k9:<unit id>` for a model call; `engine` for a finding the engine builds with no call (an ADR notice, the lockfile check), which has no provider or model; `prompt` for the call that runs a repository's own review prompt (`wachiman local --prompt`, or `prompt` in `.wachiman.yml`)."
         },
         "provider": {
           "type": "string",
