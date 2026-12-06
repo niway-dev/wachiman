@@ -1842,6 +1842,35 @@ export const SCHEMA = {
   },
 };
 
+/**
+ * One row of a K9 call's `checked_sites` (`WACHIMAN_K9_COVERAGE`): a changed function the unit looked at, the worst case
+ * it tested there, and the outcome. `line` has no `minimum`: the strict-schema checker in the Codex tests allows only the
+ * keywords listed there.
+ */
+export const CHECKED_SITE_SCHEMA = {
+  type: "object",
+  additionalProperties: false,
+  required: ["symbol", "path", "line", "worst_case", "outcome", "evidence"],
+  properties: {
+    symbol: { type: "string" },
+    path: { type: "string" },
+    line: { type: "integer" },
+    worst_case: { type: "string" },
+    outcome: { enum: ["finding", "safe", "not_applicable"] },
+    evidence: { type: "string" },
+  },
+};
+
+/** The structured output of a K9 call with the coverage switch on: `SCHEMA` plus a required `checked_sites`. */
+export const K9_SCHEMA = {
+  ...SCHEMA,
+  required: [...SCHEMA.required, "checked_sites"],
+  properties: { ...SCHEMA.properties, checked_sites: { type: "array", items: CHECKED_SITE_SCHEMA } },
+};
+
+/** The schema of a K9 call: `SCHEMA` itself, unless the coverage switch is on (`WACHIMAN_K9_COVERAGE`). */
+export const k9SchemaFor = (coverage: boolean) => (coverage ? K9_SCHEMA : SCHEMA);
+
 /** The two label axes in prose for the model; the words match `SEVERITY` and `TOPIC`. */
 export const RULES = `Every finding has a severity, which tells the author when to act, and a topic, which says
 what it is about. Pick the severity by its test, not by how serious the finding feels:
@@ -3323,10 +3352,24 @@ async function settledOnError<T>(deps: Deps, grant: SpendGrant, run: () => Promi
  */
 export const k9UnitsOf = (mode: ReviewMode): K9Unit[] => k9UnitsFor(mode, process.env.WACHIMAN_LENSES);
 
-/** Why: docs/adr/0067-review-depth-is-one-mode-setting-and-patrol-stays-the-default.md, decision 5. */
-export function k9UnitsForBatch<U>(files: readonly { filename: string }[], units: readonly U[]): U[] {
-  return files.some((f) => fileKind(f.filename) === "code") ? [...units] : [];
+/**
+ * The K9 units a batch runs: none in a batch without code, and a unit with a trigger (`applies`) only when one of the
+ * batch's added lines satisfies it. Why: docs/adr/0067-review-depth-is-one-mode-setting-and-patrol-stays-the-default.md, decision 5.
+ */
+export function k9UnitsForBatch<U extends Pick<K9Unit, "applies">>(files: readonly ReviewFile[], units: readonly U[]): U[] {
+  if (!isCodeBatch(files)) return [];
+  const added = units.some((u) => u.applies) ? files.flatMap((f) => addedLinesOf(f.patch)) : [];
+  return units.filter((u) => !u.applies || u.applies(added));
 }
+
+/** The units of a code batch that its added lines do not trigger: the ones `k9UnitsForBatch` leaves out for that reason. */
+export function k9UnitsSkippedForBatch<U extends Pick<K9Unit, "applies">>(files: readonly ReviewFile[], units: readonly U[]): U[] {
+  if (!isCodeBatch(files)) return [];
+  const ran = new Set(k9UnitsForBatch(files, units));
+  return units.filter((u) => !ran.has(u));
+}
+
+const isCodeBatch = (files: readonly { filename: string }[]) => files.some((f) => fileKind(f.filename) === "code");
 
 /**
  * The estimate of reviewing `files` with this configuration: the batches `planBatches` makes,
@@ -3875,6 +3918,8 @@ export interface ReviewOptions {
   staticSystemPrompt?: boolean;
   /** Experimental (`WACHIMAN_EXP_PROMPT=v2`): the lean adversarial Patrol prompt. Absent: the released prompt, byte for byte. */
   expPrompt?: ExpPromptVersion;
+  /** `WACHIMAN_K9_COVERAGE`: every K9 call returns `checked_sites` and its prompt asks for them. Absent: off, and the K9 calls are what they were. */
+  k9Coverage?: boolean;
 }
 
 /** Today's settings as the core's options. */
@@ -3895,6 +3940,7 @@ export function reviewOptionsOf(config: EngineConfig, totalBudgetUsd: number, pr
     ...(config.verify ? { verify: { model: config.verifierModel, budgetUsd: config.verifyBudgetUsd } } : {}),
     ...(config.ranker === "jev" ? { ranker: "jev" as const } : {}),
     ...(config.contextGraph ? { contextGraph: { bytes: config.contextGraphBytes, lsp: config.contextLsp, local } } : {}),
+    ...(config.k9Coverage ? { k9Coverage: true } : {}),
     ...(config.dumpPrompts ? { dumpPrompts: config.dumpPrompts } : {}),
     ...(local && config.provider === "claude-code" && config.expStaticSystemPrompt ? { staticSystemPrompt: true } : {}),
     ...(config.expPrompt ? { expPrompt: config.expPrompt } : {}),
@@ -4072,6 +4118,7 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
     ...(input.rewrittenAssertions ? { rewrittenAssertions: true as const } : {}),
     costTags: { repo: change.repository.name, ...(number ? { pr: Number(number) } : {}) },
     ...(k9Units.length > 0 ? { k9Units } : {}),
+    ...(options.k9Coverage ? { k9Coverage: true } : {}),
     ...(input.ownPrompt ? { ownPrompt: input.ownPrompt } : {}),
     ...(mode === "patrol-v2" ? { patrolV2: true as const } : {}),
     // Patrol v2 has its own hunk-ledger prompt and schema. Keep it off the split path.
@@ -4105,7 +4152,8 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
   // still gave usable output is not a finished review, so PR Confidence cannot grade it.
   let anyLimit = false;
   let k9Dropped = 0;
-  let k9Ran = false;
+  /** The ids of the K9 units that ran in some batch: a unit whose trigger no batch matched does not count as run. */
+  const k9Ran = new Set<string>();
   let ownRan = 0;
   let ownUnusable = 0;
   // The first call the provider refused because the reviewer's account cannot make it (no credit,
@@ -4202,7 +4250,7 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
       ledger: [],
       rejections: [],
     };
-    if (!skipK9 && k9UnitsForBatch(batch.files, k9Units).length > 0) k9Ran = true;
+    if (!skipK9) for (const unit of k9UnitsForBatch(batch.files, k9Units)) k9Ran.add(unit.id);
     if (skipK9) {
       const skippedCalls = [
         ...(k9UnitsForBatch(batch.files, k9Units).length > 0 ? ["its K9 units"] : []),
@@ -4619,7 +4667,7 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
       effort: options.effort,
       profile: options.profile,
       mode,
-      ...(k9Ran ? { k9Units: k9Units.map((u) => u.id) } : {}),
+      ...(k9Ran.size > 0 ? { k9Units: k9Units.filter((u) => k9Ran.has(u.id)).map((u) => u.id) } : {}),
       ...(k9Dropped > 0 ? { k9Dropped } : {}),
       ...(input.ownPrompt
         ? {
@@ -6138,6 +6186,8 @@ export interface ReviewContext {
   contextGraph?: { block: string; json: string };
   /** The K9 units every batch runs beside its review call; absent or empty in patrol, which makes the one call it always made. */
   k9Units?: readonly K9Unit[];
+  /** The K9 calls ask for `checked_sites` (`WACHIMAN_K9_COVERAGE`). Absent: they do not. */
+  k9Coverage?: boolean;
   ownPrompt?: OwnPrompt;
   /** The mode is `patrol-v2`: each batch's prompt asks for a hunk ledger and its schema requires one. */
   patrolV2?: true;
@@ -6786,6 +6836,10 @@ async function reviewBatch(
     // Why: docs/specs/2026-12-02-review-modes-design.md, "Time"; docs/costs.md, "Detective reviews".
     const units =
       part.retry || part.skipK9 ? [] : k9UnitsForBatch(files, ctx.k9Units ?? []).filter((unit) => !carried?.settled.has(unit.id));
+    if (!part.retry && !part.skipK9)
+      for (const unit of k9UnitsSkippedForBatch(files, ctx.k9Units ?? []))
+        deps.log(`K9 ${unit.id} skipped: no added line of this batch matches its trigger`);
+    const k9Schema = k9SchemaFor(ctx.k9Coverage === true);
     const carriedFiles = new Set(ctx.carried ?? []);
     // See docs/specs/2026-12-03-own-review-prompt-design.md, "Layers 2 and 3": when the call is skipped and when a retry repeats it.
     const ownRuns = ctx.ownPrompt?.runs === "beside" && !part.retry && !part.skipK9 && carriedOwn === undefined;
@@ -6840,12 +6894,12 @@ async function reviewBatch(
               ? {
                   systemPrompt: STATIC_REVIEW_SYSTEM_PROMPT,
                   sharedPrefix,
-                  taskSuffix: buildK9TaskSuffix({ ...splitFraming(), unit }),
+                  taskSuffix: buildK9TaskSuffix({ ...splitFraming(), unit, requireCoverage: ctx.k9Coverage === true }),
                 }
-              : buildK9Prompt({ ...framing(), unit }),
+              : buildK9Prompt({ ...framing(), unit, requireCoverage: ctx.k9Coverage === true }),
             dir,
             budgetUsd,
-            SCHEMA,
+            k9Schema,
             siblings.dirs,
           ),
         budgetUsd,
@@ -6911,7 +6965,7 @@ async function reviewBatch(
       allFiles: ctx.allFiles ?? new Set(files.map((f) => f.filename)),
       changedFiles: ctx.changedFiles ?? new Set(),
     };
-    const k9 = settleK9Calls(deps, limits, await Promise.all(k9Calls), files, scope, ctx.headDir, carried);
+    const k9 = settleK9Calls(deps, limits, await Promise.all(k9Calls), files, scope, ctx.headDir, carried, ctx.k9Coverage === true);
     const own = settleOwnCall(deps, limits, ownCall && (await ownCall), files, scope, ctx.headDir, carriedOwn);
     if (!call.ok) {
       deps.warn(`A batch call failed: ${call.error}`);
@@ -7075,6 +7129,7 @@ function settleK9Calls(
   scope: ReviewScope,
   headDir: string,
   carried?: K9Settled,
+  coverage = false,
 ) {
   const total = {
     findings: [...(carried?.findings ?? [])],
@@ -7103,6 +7158,12 @@ function settleK9Calls(
       deps.warn(`K9 unit ${unit.id} returned no usable output (${r.value.terminalReason}) and is dropped.`);
       continue;
     }
+    // `checked_sites` is for the operator's audit only: it is counted here and never becomes a finding or a comment.
+    const rows = (raw as { checked_sites?: unknown }).checked_sites;
+    if (Array.isArray(rows)) {
+      const findingRows = rows.filter((row) => (row as { outcome?: unknown } | null)?.outcome === "finding").length;
+      deps.log(`K9 unit ${unit.id}: ${rows.length} checked_sites, ${findingRows} of them findings`);
+    } else if (coverage) deps.warn(`K9 unit ${unit.id} returned no checked_sites list.`);
     const found = batchFileFindings(deps, raw, headDir, batchFiles, scope, callSource(deps, limits, `k9:${unit.id}`, r.value.model));
     deps.log(`K9 unit ${unit.id}: ${found.length} finding(s), ${r.value.turns} turns, $${r.value.costUsd.toFixed(2)}`);
     total.findings.push(...found);

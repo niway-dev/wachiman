@@ -191,6 +191,12 @@ export interface EngineConfig {
   /** `WACHIMAN_CONTEXT_GRAPH_BYTES`: the byte budget of the rendered graph block. A positive integer, default 24576. */
   contextGraphBytes: number;
   /**
+   * `WACHIMAN_K9_COVERAGE` (`1`, `true`, `0`, `false`; unset means off): every K9 call must return `checked_sites`, one row per
+   * changed function, and its prompt asks for them. Off, the K9 calls are the calls they were before the switch. Read by the
+   * pull request review and the local review alike; the rows are never posted.
+   */
+  k9Coverage: boolean;
+  /**
    * `WACHIMAN_DUMP_PROMPTS`: a directory. When set, every prompt sent to a provider is also written there, so a
    * reader can tell which block produced a catch. Unset means nothing is written.
    */
@@ -339,6 +345,10 @@ export function loadConfig(env: Env, warn: (line: string) => void = console.erro
   if (contextGraphRaw !== undefined && !["0", "1", "true", "false"].includes(contextGraphRaw)) {
     throw new UsageError(`WACHIMAN_CONTEXT_GRAPH must be 1, true, 0 or false (unset means off), got "${contextGraphRaw}".`);
   }
+  const k9CoverageRaw = get("K9_COVERAGE");
+  if (k9CoverageRaw !== undefined && !["0", "1", "true", "false"].includes(k9CoverageRaw)) {
+    throw new UsageError(`WACHIMAN_K9_COVERAGE must be 1, true, 0 or false (unset means off), got "${k9CoverageRaw}".`);
+  }
   const expStaticRaw = env.WACHIMAN_EXP_STATIC_SYSTEM_PROMPT;
   // Experimental operator-only rollout (explicit exception to ADR 0064's per-repository `.wachiman.yml`
   // rule while the prompt is measured, matching `WACHIMAN_CONTEXT_GRAPH`): applies to both local and review runs.
@@ -434,6 +444,7 @@ export function loadConfig(env: Env, warn: (line: string) => void = console.erro
     contextLsp: contextLspRaw,
     contextGraph: contextGraphRaw === "1" || contextGraphRaw === "true",
     contextGraphBytes: number("CONTEXT_GRAPH_BYTES", DEFAULT_CONTEXT_GRAPH_BYTES, true),
+    k9Coverage: k9CoverageRaw === "1" || k9CoverageRaw === "true",
     dumpPrompts: get("DUMP_PROMPTS")?.trim() || undefined,
     expStaticSystemPrompt: expStaticRaw === "1" || expStaticRaw === "true",
     ...(expPromptRaw ? { expPrompt: expPromptRaw as ExpPromptVersion } : {}),

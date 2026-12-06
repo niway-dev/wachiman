@@ -1098,6 +1098,107 @@ describe("review modes", () => {
     expect(await run("none", "detective")).toBe(0);
   });
 
+  describe("the settle unit and the checked_sites coverage (WACHIMAN_LENSES, WACHIMAN_K9_COVERAGE)", () => {
+    /** One file whose one added line is `added`: the trigger of settle is the only thing this varies. */
+    const fileWith = (added: string): Partial<ReviewInput> => ({
+      files: [{ filename: "src/a.ts", additions: 2, deletions: 0, patch: `@@ -1,1 +1,3 @@\n const a = 1;\n+${added}\n+const c = 3;` }],
+    });
+    const isSettle = (r: ProviderRequest) => (r.prompt ?? "").includes("## Your only task: Released or marked done too early");
+    const k9Answer =
+      (extra: object = {}) =>
+      () => ({ structuredOutput: { ...out({ files_reviewed: ["src/a.ts"] }), ...extra } });
+    /** Runs `run` with `WACHIMAN_LENSES` set to `value`, and restores the variable after it. */
+    const withLenses = async <T>(value: string, run: () => Promise<T>): Promise<T> => {
+      const saved = process.env.WACHIMAN_LENSES;
+      process.env.WACHIMAN_LENSES = value;
+      try {
+        return await run();
+      } finally {
+        if (saved === undefined) delete process.env.WACHIMAN_LENSES;
+        else process.env.WACHIMAN_LENSES = saved;
+      }
+    };
+
+    test("settle is skipped in a batch whose added lines match no trigger: no call for it, and the skip is logged", async () => {
+      const provider = byKind(reviewAnswer, k9Answer(), 5);
+      const { deps, logs } = coreDeps(provider);
+      const result = await withLenses("all+settle", () => reviewChange(branchInput(fileWith("const b = 2;")), detective(), deps));
+      expect(provider.requests.filter(isK9)).toHaveLength(3);
+      expect(provider.requests.some(isSettle)).toBe(false);
+      expect(logs).toContain("batch 1/1: K9 settle skipped: no added line of this batch matches its trigger");
+      // A unit that no batch ran is not reported as run.
+      expect(result.provider).toMatchObject({ k9Units: ["between", "outside", "twice"] });
+    });
+
+    test("settle runs beside the built-in units when a batch releases something, and is not logged as skipped", async () => {
+      const provider = byKind(reviewAnswer, k9Answer(), 5);
+      const { deps, logs } = coreDeps(provider);
+      const result = await withLenses("all+settle", () => reviewChange(branchInput(fileWith("releaseLock(key);")), detective(), deps));
+      expect(provider.requests.filter(isK9)).toHaveLength(4);
+      expect(provider.requests.filter(isSettle)).toHaveLength(1);
+      expect(logs.some((l) => l.includes("K9 settle skipped"))).toBe(false);
+      expect(result.provider).toMatchObject({ k9Units: ["between", "outside", "twice", "settle"] });
+    });
+
+    test("the default K9 calls keep the review's schema and prompt, and warn about nothing", async () => {
+      const provider = byKind(reviewAnswer, k9Answer(), 4);
+      const { deps, warnings } = coreDeps(provider);
+      await reviewChange(branchInput(), detective(), deps);
+      expect(provider.requests.filter(isK9)).toHaveLength(3);
+      for (const request of provider.requests) {
+        expect(JSON.stringify(request.outputSchema)).not.toContain("checked_sites");
+        expect(request.prompt).not.toContain("checked_sites");
+      }
+      expect(warnings.some((w) => w.includes("checked_sites"))).toBe(false);
+    });
+
+    test("the coverage switch reaches the options only when it is on", () => {
+      expect(reviewOptionsOf(loadConfig({}), 5).k9Coverage).toBeUndefined();
+      expect(reviewOptionsOf(loadConfig({ WACHIMAN_K9_COVERAGE: "0" }), 5).k9Coverage).toBeUndefined();
+      expect(reviewOptionsOf(loadConfig({ WACHIMAN_K9_COVERAGE: "1" }), 5).k9Coverage).toBe(true);
+    });
+
+    test("with the coverage switch, every K9 call requires checked_sites and asks for it; the review call does not", async () => {
+      const provider = byKind(reviewAnswer, k9Answer(), 4);
+      await reviewChange(branchInput(), options({ mode: "detective", k9Coverage: true }), coreDeps(provider).deps);
+      const k9 = provider.requests.filter(isK9);
+      expect(k9).toHaveLength(3);
+      for (const request of k9) {
+        const schema = request.outputSchema as { required: string[]; properties: Record<string, unknown> };
+        expect(schema.required).toContain("checked_sites");
+        expect(schema.properties).toHaveProperty("checked_sites");
+        expect(request.prompt).toContain("fill `checked_sites` with one row for every production function or method changed in this batch");
+      }
+      const review = provider.requests.find((r) => !isK9(r));
+      expect(JSON.stringify(review?.outputSchema)).not.toContain("checked_sites");
+      expect(review?.prompt).not.toContain("checked_sites");
+    });
+
+    test("checked_sites is counted in the log and never becomes a finding or part of the result", async () => {
+      const marker = "ROW-MARKER-7f3";
+      const answer = k9Answer({
+        checked_sites: [
+          { symbol: "releaseLock", path: "src/a.ts", line: 2, worst_case: marker, outcome: "safe", evidence: "src/a.ts:1" },
+          { symbol: "releaseLock", path: "src/a.ts", line: 2, worst_case: marker, outcome: "finding", evidence: "none" },
+        ],
+      });
+      const provider = byKind(reviewAnswer, answer, 4);
+      const { deps, logs, warnings } = coreDeps(provider);
+      const result = await reviewChange(branchInput(), options({ mode: "detective", k9Coverage: true }), deps);
+      expect(logs).toContain("batch 1/1: K9 unit between: 2 checked_sites, 1 of them findings");
+      expect(warnings.some((w) => w.includes("returned no checked_sites list"))).toBe(false);
+      expect(result.findings.map((f) => f.title)).toEqual(["review found this"]);
+      expect(JSON.stringify(result)).not.toContain(marker);
+    });
+
+    test("a K9 answer without checked_sites keeps its result and warns, once for each unit, when coverage is on", async () => {
+      const provider = byKind(reviewAnswer, k9Answer(), 4);
+      const { deps, warnings } = coreDeps(provider);
+      await reviewChange(branchInput(), options({ mode: "detective", k9Coverage: true }), deps);
+      expect(warnings.filter((w) => w.includes("returned no checked_sites list"))).toHaveLength(3);
+    });
+  });
+
   describe("finding sources (ADR 0070)", () => {
     const adrFile = { filename: "docs/adr/0001-x.md", additions: 1, deletions: 0, patch: "@@ -1,1 +1,2 @@\n x\n+y" };
     const withAdr = () => {

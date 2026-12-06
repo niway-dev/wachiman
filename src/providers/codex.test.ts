@@ -3,7 +3,7 @@ import { chmodSync, lstatSync, mkdtempSync as mkdtempRaw, readdirSync, readFileS
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadConfig } from "../config";
-import { THREAD_SCHEMA, THREAD_SCHEMA_WITH_MEMORY } from "../engine";
+import { CHECKED_SITE_SCHEMA, K9_SCHEMA, SCHEMA, THREAD_SCHEMA, THREAD_SCHEMA_WITH_MEMORY } from "../engine";
 import {
   buildChildEnv,
   buildCodexArgs,
@@ -565,6 +565,20 @@ describe("the schema Codex receives", () => {
     ] as const) {
       expect(strictBreaches(strictSchema(schema)), name).toEqual([]);
     }
+  });
+
+  test("the checked_sites rows meet the strict rules: every key required, no extra key, the outcome an enum", () => {
+    expect(strictBreaches(CHECKED_SITE_SCHEMA)).toEqual([]);
+    expect(strictBreaches({ type: "array", items: CHECKED_SITE_SCHEMA })).toEqual([]);
+    expect(CHECKED_SITE_SCHEMA.properties.outcome.enum).toEqual(["finding", "safe", "not_applicable"]);
+  });
+
+  test("the K9 schema with checked_sites is required, and adds no breach to the batch schema it extends", () => {
+    const k9 = strictSchema(K9_SCHEMA) as { required: string[] };
+    expect(k9.required).toContain("checked_sites");
+    // `SCHEMA` itself has breaches this checker does not allow (its line numbers carry `minimum`, which is not
+    // in its keyword list); the K9 schema must have exactly those and no others.
+    expect(strictBreaches(k9)).toEqual(strictBreaches(strictSchema(SCHEMA)));
   });
 
   test("the checker catches an optional property and a missing additionalProperties", () => {

@@ -15,7 +15,44 @@ export interface K9Unit {
   id: string;
   title: string;
   task: string;
+  /**
+   * When present, the unit runs only in a batch whose added lines satisfy it. A batch whose lines do not
+   * match is skipped for that unit, and the skip is logged. Absent: the unit runs in every code batch.
+   */
+  applies?: (addedLines: readonly string[]) => boolean;
 }
+
+/** The lines that a lifecycle unit (`settle`) looks at: a deletion, a release, a completion, a cleanup. */
+export const SETTLE_TRIGGER =
+  /\b(?:delete|remove|clear|complete|finish|close|drop|reset|release|mark|resolve|purge|evict|destroy|cancel|forget|done|settled|cleanup|prune|gc|expire)\w*/i;
+
+/**
+ * The K9 units that run only when `WACHIMAN_LENSES` names them (ADR 0064: measured before they join a mode).
+ * Not in `K9_UNITS`, so `patrol` and `detective` never run them by default.
+ */
+export const EXPERIMENTAL_K9_UNITS: readonly K9Unit[] = [
+  {
+    id: "settle",
+    title: "Released or marked done too early",
+    task: `Find every place the change deletes, clears, releases or marks as done something that exists to
+protect work in progress: a journal or outbox row, a pending or retry marker, a lock or lease, a
+queue entry, a temporary file, a "dirty" or "in flight" flag, a saved draft, or a recovery state.
+
+For each one, write down what it protects and what must be true before it may go. Then check, on
+every path that reaches the delete or the "done":
+- Is that condition actually proven at that point, or only assumed (a call returned nil/without
+  error, a field changed, a counter moved, a waiter returned)?
+- Can a crash, restart or failure between two steps make the condition look true when the protected
+  work was never published or finished? Read the functions that set or derive the fields the
+  condition relies on, even outside the diff.
+- Do two paths that release the same record prove it in different ways (check any sibling callers
+  in the context graph or the same package)? Compare them and report the weaker one.
+
+Report when the record can go while the work it protects is still unfinished or lost, so nothing
+will ever retry or recover it.`,
+    applies: (addedLines) => addedLines.some((line) => SETTLE_TRIGGER.test(line)),
+  },
+];
 
 export const K9_UNITS: readonly K9Unit[] = [
   {
@@ -84,16 +121,17 @@ lost (left on the page body) or when the trigger cannot be reached again from th
 /**
  * The K9 units a batch runs. The mode fixes the list: none in patrol, every unit in detective.
  * `override` is the undocumented experiment variable `WACHIMAN_LENSES`: when it is set it replaces
- * the list, as "all", a comma list of unit ids, or "0", "false" and "none" for no unit. Unset or
- * empty, the mode decides.
+ * the list, as "all", a list of unit ids separated by commas or plus signs (`all+settle` runs the
+ * built-in units and `settle`), or "0", "false" and "none" for no unit. Unset or empty, the mode decides.
  */
 export function k9UnitsFor(mode: ReviewMode, override?: string): K9Unit[] {
   const value = (override ?? "").trim();
   if (value === "") return mode === "detective" ? [...K9_UNITS] : [];
   if (value === "0" || value === "false" || value === "none") return [];
   if (value === "1" || value === "all" || value === "true") return [...K9_UNITS];
-  const ids = new Set(value.split(",").map((s) => s.trim()));
-  return K9_UNITS.filter((u) => ids.has(u.id));
+  const ids = new Set(value.split(/[,+]/).map((s) => s.trim()));
+  if (ids.has("all")) for (const unit of K9_UNITS) ids.add(unit.id);
+  return [...K9_UNITS, ...EXPERIMENTAL_K9_UNITS].filter((u) => ids.has(u.id));
 }
 
 export function modeNote(mode: ReviewMode, k9Count: number, k9Dropped = 0): string {
@@ -145,6 +183,8 @@ const RETURN_INSTRUCTION = `Return \`contracts\` and \`thread_replies\` as empty
 in full, and a one-sentence \`summary\`.`;
 
 const diffBlock = (o: Framing) => `${o.diffNotice ? `${o.diffNotice}\n\n` : ""}<diff>\n${o.diff}\n</diff>`;
+/** Added to a K9 prompt only when the coverage switch (`WACHIMAN_K9_COVERAGE`) asks for `checked_sites`. */
+const COVERAGE_INSTRUCTION = `Before returning, fill \`checked_sites\` with one row for every production function or method changed in this batch (up to 15). For each, name the worst concrete failure sequence of your unit's shape that you tested (\`worst_case\`), set \`outcome\` to \`"finding"\`, \`"safe"\` (only if you can cite the exact \`file:line\` that prevents it in \`evidence\`), or \`"not_applicable"\`.`;
 
 const framingTail = (o: Framing) => `${o.evidence ? `\n${o.evidence}\n` : ""}
 ${o.rules}${o.instructions}
@@ -187,7 +227,8 @@ export interface SplitTaskFraming {
   scope?: string;
 }
 
-const k9TaskBody = (unit: K9Unit) => `## Your only task: ${unit.title}
+/** The K9 task body. With `requireCoverage` (`WACHIMAN_K9_COVERAGE`) it also asks for `checked_sites`. */
+const k9TaskBody = (unit: K9Unit, requireCoverage: boolean) => `## Your only task: ${unit.title}
 
 Another reviewer covers everything else in this change. You look for one kind of defect only, and
 you look for it thoroughly. Read the changed files in full and every file the changed code calls or
@@ -200,7 +241,7 @@ diff now reaches. Do not report documentation, comments, naming, style, missing 
 quality. Each finding states the concrete sequence of events, with values, and cites the file and
 line of every step; before reporting it, look for the code that would prevent it, and report it
 only if nothing does. An empty list of findings is a normal answer.
-${RETURN_INSTRUCTION}`;
+${requireCoverage ? `\n${COVERAGE_INSTRUCTION}\n` : ""}${RETURN_INSTRUCTION}`;
 
 const ownTaskBody = (file: string, text: string) => `## Your task: the repository's own review prompt
 
@@ -229,8 +270,8 @@ ${task}${o.evidence ? `\n\n${o.evidence}` : ""}`;
  * The prompt for one K9 unit over one batch. It shares the framing of the normal call (what is being
  * reviewed, the files, the diff) and replaces its task with the unit's.
  */
-export function buildK9Prompt(o: Framing & { unit: K9Unit }): string {
-  return framed(o, k9TaskBody(o.unit));
+export function buildK9Prompt(o: Framing & { unit: K9Unit; requireCoverage?: boolean }): string {
+  return framed(o, k9TaskBody(o.unit, o.requireCoverage === true));
 }
 
 export function buildOwnPrompt(o: Framing & { file: string; text: string }): string {
@@ -238,8 +279,8 @@ export function buildOwnPrompt(o: Framing & { file: string; text: string }): str
 }
 
 /** Per-call suffix for one K9 unit in split-prompt mode (placed after the shared prefix and adapter locator). */
-export function buildK9TaskSuffix(o: SplitTaskFraming & { unit: K9Unit }): string {
-  return splitTaskSuffix(o, k9TaskBody(o.unit));
+export function buildK9TaskSuffix(o: SplitTaskFraming & { unit: K9Unit; requireCoverage?: boolean }): string {
+  return splitTaskSuffix(o, k9TaskBody(o.unit, o.requireCoverage === true));
 }
 
 /** Per-call suffix for the repository's `beside` own-prompt call in split-prompt mode. */
