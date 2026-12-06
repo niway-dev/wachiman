@@ -632,9 +632,48 @@ describe("dedupeFindings", () => {
     });
 
     test("the kept finding carries the union of both findings' sources, in the order they arrived", () => {
-      const [kept] = dedupeFindings([from("fix", "First", patrol), from("fix", "Second", k9)]);
+      const patrol2 = { call: "patrol", provider: "p", model: "m2" } as const;
+      const [kept] = dedupeFindings([from("fix", "First", patrol), from("fix", "Second", patrol2)]);
       expect(kept.title).toBe("First");
+      expect(kept.sources).toEqual([patrol, patrol2]);
+    });
+
+    test("at the same severity a K9 unit's text replaces the patrol call's, and the sources keep their arrival order", () => {
+      const weak = from("fix", "Weak patrol", patrol);
+      const deep = from("fix", "Deep K9", k9);
+      const [kept] = dedupeFindings([weak, deep]);
+      expect(kept.title).toBe("Deep K9");
       expect(kept.sources).toEqual([patrol, k9]);
+      expect(weak.sources).toEqual([patrol]);
+      expect(deep.sources).toEqual([k9]);
+    });
+
+    test("on a severity tie the narrower call wins: k9 over the own prompt over patrol over an engine notice", () => {
+      const prompt = { call: "prompt", provider: "p", model: "m" } as const;
+      const engine = { call: "engine" } as const;
+      const pick = (a: Finding, b: Finding) => dedupeFindings([a, b])[0].title;
+      expect(pick(from("fix", "prompt", prompt), from("fix", "k9", k9))).toBe("k9");
+      expect(pick(from("fix", "patrol", patrol), from("fix", "prompt", prompt))).toBe("prompt");
+      expect(pick(from("fix", "engine", engine), from("fix", "patrol", patrol))).toBe("patrol");
+      expect(pick(from("fix", "k9", k9), from("fix", "patrol", patrol))).toBe("k9");
+    });
+
+    test("severity still beats the source: a patrol blocker is kept over a K9 fix", () => {
+      const [kept] = dedupeFindings([from("fix", "Deep K9", k9), from("blocker", "Patrol blocker", patrol)]);
+      expect(kept.title).toBe("Patrol blocker");
+      expect(kept.sources).toEqual([k9, patrol]);
+    });
+
+    test("between two K9 units at the same severity, the higher confidence wins; without both confidences, the first", () => {
+      const twice = { call: "k9:twice", provider: "p", model: "m" } as const;
+      const sure = (confidence: Finding["confidence"], title: string, source: NonNullable<Finding["sources"]>[number]): Finding => ({
+        ...from("fix", title, source),
+        confidence,
+      });
+      expect(dedupeFindings([sure("low", "Unsure", k9), sure("high", "Sure", twice)])[0].title).toBe("Sure");
+      expect(dedupeFindings([sure("medium", "Medium", k9), sure("low", "Unsure", twice)])[0].title).toBe("Medium");
+      expect(dedupeFindings([from("fix", "First", k9), sure("high", "Sure", twice)])[0].title).toBe("First");
+      expect(dedupeFindings([sure("low", "Unsure", k9), sure("high", "Sure", twice)])[0].sources).toEqual([k9, twice]);
     });
 
     test("which finding is kept does not change: the more severe one keeps its text and gains the other's sources", () => {
@@ -741,7 +780,7 @@ describe("adrNotices", () => {
     expect(adrNotices(["README.md", "src/adr.ts"])).toEqual([]);
   });
 
-  test("collapses with the model's own info notice on the same file", () => {
+  test("collapses with the model's own info notice on the same file; the model's text is kept, the notice's source first", () => {
     const model: Finding = {
       path: "docs/adr/0003-x.md",
       line: 0,
@@ -750,8 +789,10 @@ describe("adrNotices", () => {
       title: "ADR edited",
       body: "The model noticed too.",
     };
+    // On a severity tie the engine's fixed text ranks below any model call's (`sourceSpecificity`).
     const kept = dedupeFindings([...adrNotices(["docs/adr/0003-x.md"]), model]);
-    expect(kept.map((f) => f.title)).toEqual(["Edits an accepted decision record"]);
+    expect(kept.map((f) => f.title)).toEqual(["ADR edited"]);
+    expect(kept[0].sources).toEqual([{ call: "engine" }]);
   });
 });
 

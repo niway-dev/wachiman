@@ -762,6 +762,77 @@ describe("review modes", () => {
     });
   });
 
+  describe("K9 findings on files outside the batch", () => {
+    /** The files a K9 prompt says its batch holds. */
+    const k9Files = (prompt: string) =>
+      [
+        ...prompt
+          .split("You look at these files, and their diff is at the end of this prompt:\n")[1]
+          .split("\n\n")[0]
+          .matchAll(/^- (\S+) \+/gm),
+      ].map((m) => m[1]);
+    const at = (path: string, line: number, title: string) => ({ ...finding(title, line), path });
+    const outsideOnly = (findings: ReturnType<typeof at>[]) => (r: ProviderRequest) =>
+      r.prompt.includes("The outside answer")
+        ? { costUsd: 0.1, structuredOutput: out({ files_reviewed: ["src/a.ts"], findings }) }
+        : { costUsd: 0.1, structuredOutput: out({ files_reviewed: ["src/a.ts"] }) };
+    const withSibling = () => {
+      const input = branchInput();
+      writeFileSync(join(input.headDir, "src/sibling.ts"), Array.from({ length: 10 }, (_, i) => `const s${i} = ${i};`).join("\n") + "\n");
+      return input;
+    };
+
+    test("a finding on an untouched file that exists at the head is kept, outside the diff, with the unit as its source", async () => {
+      const provider = byKind(reviewAnswer, outsideOnly([at("src/sibling.ts", 4, "sibling forgets the new case")]), 4);
+      const { deps, logs } = coreDeps(provider);
+      const result = await reviewChange(withSibling(), detective(), deps);
+      const kept = result.findings.find((f) => f.title === "sibling forgets the new case");
+      expect(kept).toMatchObject({ path: "src/sibling.ts", line: 4, anchor: "outside" });
+      expect(kept?.sources?.map((s) => s.call)).toEqual(["k9:outside"]);
+      expect(logs.some((l) => l.includes("dropped"))).toBe(false);
+    });
+
+    test("a finding on a file of another batch of the same change is dropped, and the log says so", async () => {
+      const provider = byKind(
+        reviewsItsFiles,
+        (r) => {
+          const other = k9Files(r.prompt).includes("src/a.ts") ? "src/b.ts" : "src/a.ts";
+          return { costUsd: 0.1, structuredOutput: out({ findings: [at(other, 2, `k9 on ${other} from the other batch`)] }) };
+        },
+        8,
+      );
+      const { deps, logs } = coreDeps(provider);
+      const result = await reviewChange(inputOf(["src/a.ts", "src/b.ts"], {}, 600), options({ mode: "detective", batchLines: 1000 }), deps);
+      expect(result.batches).toHaveLength(2);
+      expect(provider.requests.filter(isK9)).toHaveLength(6);
+      expect(result.findings.filter((f) => f.title.includes("from the other batch"))).toEqual([]);
+      const drops = logs.filter((l) => /k9:\w+: dropped 1 finding\(s\) on other batches' files and 0 on nonexistent path\/line\./.test(l));
+      expect(drops).toHaveLength(6);
+    });
+
+    test("a finding on a path that leaves the head, a missing file or a line past the end is dropped, and the log says so", async () => {
+      const input = withSibling();
+      // A real file beside the head: `../` reaches it, and it must still never be read or kept.
+      writeFileSync(join(dirname(input.headDir), "secret.txt"), "one\ntwo\nthree\n");
+      const outside = [
+        at(`../${input.headDir.split("/").pop()}/../secret.txt`, 1, "traversal"),
+        at("../secret.txt", 1, "parent file"),
+        at("src/missing.ts", 1, "missing file"),
+        at("src/sibling.ts", 9999, "line past the end"),
+        at("src/sibling.ts", 10, "last line"),
+      ];
+      const provider = byKind(reviewAnswer, outsideOnly(outside), 4);
+      const { deps, logs } = coreDeps(provider);
+      const result = await reviewChange(input, detective(), deps);
+      const titles = result.findings.map((f) => f.title);
+      for (const dropped of ["traversal", "parent file", "missing file", "line past the end"]) expect(titles).not.toContain(dropped);
+      expect(titles).toContain("last line");
+      expect(logs.some((l) => l.includes("k9:outside: dropped 0 finding(s) on other batches' files and 4 on nonexistent path/line."))).toBe(
+        true,
+      );
+    });
+  });
+
   describe("K9 prompts state the scope", () => {
     const k9Prompts = (provider: FakeProvider) => provider.requests.filter(isK9).map((r) => r.prompt);
     const answer = () => ({ costUsd: 0.1, structuredOutput: out({ files_reviewed: ["src/a.ts"] }) });
@@ -933,7 +1004,8 @@ describe("review modes", () => {
       const { model } = result.provider;
       const merged = result.findings.filter((f) => f.line === 3);
       expect(merged).toHaveLength(1);
-      expect(merged[0].title).toBe("review found this");
+      // Same severity: the K9 unit's text is kept, and the sources stay in the order they arrived.
+      expect(merged[0].title).toBe("k9 same defect");
       expect(merged[0].sources).toEqual([
         { call: "patrol", provider: "fake", model },
         { call: "k9:between", provider: "fake", model },
