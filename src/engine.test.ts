@@ -650,7 +650,7 @@ describe("dedupeFindings", () => {
       expect(deep.sources).toEqual([k9]);
     });
 
-    test("on a severity tie the narrower call wins: k9 over the own prompt over an engine notice over patrol", () => {
+    test("on a severity tie, confidence decides first; at equal confidence the narrower call wins: k9 over prompt over engine over patrol", () => {
       const prompt = { call: "prompt", provider: "p", model: "m" } as const;
       const engine = { call: "engine" } as const;
       const pick = (a: Finding, b: Finding) => dedupeFindings([a, b])[0].title;
@@ -658,6 +658,11 @@ describe("dedupeFindings", () => {
       expect(pick(from("fix", "patrol", patrol), from("fix", "prompt", prompt))).toBe("prompt");
       expect(pick(from("fix", "patrol", patrol), from("fix", "engine", engine))).toBe("engine");
       expect(pick(from("fix", "k9", k9), from("fix", "patrol", patrol))).toBe("k9");
+      // Equal high confidence (an engine notice is high): the repository's own prompt still beats the engine.
+      const highPrompt: Finding = { ...from("fix", "prompt", prompt), confidence: "high" };
+      const highEngine: Finding = { ...from("fix", "engine", engine), confidence: "high" };
+      expect(pick(highEngine, highPrompt)).toBe("prompt");
+      expect(pick(highPrompt, highEngine)).toBe("prompt");
     });
 
     test("an engine notice counts as high confidence: a model finding displaces it only when it is high and narrower", () => {
