@@ -1,6 +1,6 @@
 # Cost optimization issues: why recent experiments spiked and how to fix them
 
-Status: working backlog, companion to
+Status: backlog updated after the zero-cost audit at `8b3da39d`, companion to
 [2026-12-05-adaptive-patrol-and-prompt-redesign.md](2026-12-05-adaptive-patrol-and-prompt-redesign.md)
 (draft PR [#401](https://github.com/niway-dev/wachiman/pull/401)). Baseline: `0f4e6cd`.
 
@@ -37,104 +37,63 @@ goes to `cacheRead`**.
 | # | Issue | Share of spend / impact | Primary code locations | Status |
 | --- | --- | --- | --- | --- |
 | **1** | **Repeated cold `cacheWrite` (~50% of cost) + bloated CLI system prompt** | **44%–54% of every run**; multiplies 3.3x–4x in multi-call modes | `src/providers/claude-code.ts`, `src/providers/locate.ts`, `src/engine.ts`, `src/lenses.ts`, `src/providers/codex.ts` | **Start here (PR 1)** |
-| **2** | **High turn count & `output` inflation (`effort: high` + bureaucratic JSON + no Codex turn cap)** | **33%–40% of every run**; up to 101 turns in detective and 56 turns for 262 lines in Codex | `src/engine.ts` (`SCHEMA`, `FLOW_QUESTIONS`, `buildBatchPrompt`), `src/providers/codex.ts` | Queued (PR 2) |
-| **3** | **Full-file reads and un-targeted exploration (`read that file in full`)** | Drives both `cacheWrite` (every newly read file is written to cache next turn) and turn count; `C-dev` costs $0.21 vs Wachiman $0.32–$0.39 | `src/engine.ts:6192-6198`, `src/context-graph/` | Queued (PR 2) |
-| **4** | **Unconditional fan-out / blind escalation on 100% of PRs** | Detective always runs 4 calls on every code batch; Architect escalated on 26/26 runs (2.46 workers/PR) | `src/engine.ts` (`reviewBatch`), `src/lenses.ts` | Queued (PR 3) |
-| **5** | **Expensive verifier model (`claude-opus-5-5` default for `--verify`)** | $0.16–$0.75 per verifier call alone ($20/M output, $5/M cacheWrite) — often more than patrol itself; Sonnet verifier is unmeasured | `src/config.ts:188`, `src/verify.ts` | Queued (post-PR 3) |
+| **2** | **Turn count and output volume** | Output accounted for roughly a third to two fifths of measured cost. Codex currently has no enforced turn cap. | PR 2a adds an observed-command limit. PR 3 reduces prompt/output pressure while preserving consumers. |
+| **3** | **Full-file reads and unfocused exploration** | Adds tool-result input and turns. | PR 3 tests targeted reads with the context graph. |
+| **4** | **Blind fan-out** | Detective has one primary and three K9 calls per qualifying batch. The Architect experiment escalated on 26/26 selected buggy reviews. | PR 4a tests an engine pre-gate and bounded specialists. PR 4b tests qualified native execution. |
+| **5** | **Opt-in verifier cost** | Reported Opus calls cost $0.16–$0.75. The Sonnet trade-off is unmeasured. | PR 5 compares models on frozen findings and snapshots. |
 
 ---
 
 ## Deep dive: Issue 1 — `cacheWrite` dominance (~50% of spend)
 
-### 1.1 Exact mechanism of the leak
+### 1.1 Measured aggregate and hypotheses
 
-In prompt-cached agent loops (Anthropic, OpenAI, Gemini), turn 1 writes the full initial context
-(system prompt + tool definitions + user prompt + diff) to cache (`cacheWrite`). On every subsequent
-turn `t`, the previous prefix is billed as cheap `cacheRead`, **and every new tool result (`Read` file
-contents, `Grep` output) plus the assistant's turn is appended and billed as new `cacheWrite`**.
+The fitted rates above describe the cited Sonnet 5.5 Claude Code runs. Cache writes can include
+tool schemas, system text, diff, tool responses and the growing conversation at cache
+boundaries. The aggregate cannot assign cost to individual blocks. Claude Code's tool inventory
+is restricted already. The audit observed default system text and divergent prefixes, but its
+mock did not measure tokens or a hit. It did not see the random process cwd in the first
+hardened request's system or user prompt. Treat 12k–18k removable tokens and cwd invalidation as
+hypotheses. Cold parallel fan-out can make reuse less likely. Keep launch scheduling fixed in
+PR 1 and isolate sequencing in probes.
 
-Today Wachiman leaks `cacheWrite` at four distinct points:
+### 1.2 What each adapter can measure
 
-1. **Unstripped default CLI system prompt (~12k–18k tokens per call):**
-   `buildClaudeArgs` (`src/providers/claude-code.ts:199-241`) passes no `--system-prompt`, so every
-   `claude -p` call writes Claude Code's full interactive coding system prompt into cache even though
-   `--tools Read,Glob,Grep` disables `Edit`, `Write`, `Bash`, etc.
-   - At `$2.50/M` (`5m` cache on Sonnet 5.5), 15k dead tokens cost **~$0.0375 per call**, or **~$0.15
-     per 4-call detective batch** before a single line of code is read.
-2. **Per-call random `cwd` invalidates cross-call system-prompt cache:**
-   `ClaudeCodeProvider.run` (`src/providers/claude-code.ts:370`) creates a fresh
-   `mkdtempSync(join(tmpdir(), "wachiman-review-claude-"))` per call. Claude Code injects `cwd` into its
-   default system prompt, making every call's system prompt byte-distinct.
-3. **Byte-divergent user prefixes prevent sharing the PR/diff cache across calls:**
-   - `locatePrompt` (`src/providers/locate.ts:9-15`) prepends per-batch temp `dir` at byte 0.
-   - `buildBatchPrompt` (`src/engine.ts:6156-6238`) and `buildK9Prompt` (`src/lenses.ts:148-164`)
-     diverge on line 2 (`The repository's rules are in...` and `(${ctx.dropped} more...)`).
-4. **Cold parallel fan-out multiplies writes by N:**
-   `reviewBatch` (`src/engine.ts:6377-6530`) fires `patrol` and all 3 `K9` calls simultaneously via
-   `Promise.all`. Because none has warmed the cache yet, all 4 miss and pay full `cacheWrite` on the
-   system prompt, instructions, graph, diff, and every file they each independently `Read`.
+| Adapter | Experiment | Evidence required |
+| --- | --- | --- |
+| Claude Code | Static system override and a shared batch prefix. | Actual API block boundary, equal tools/schema/model, cold writes and warm first-turn reads with different suffixes. |
+| Codex | Static base instructions and stable front of user input. | Usage from the tested CLI, model, auth and cache policy. The current adapter's estimated write pricing cannot establish the selected TTL. |
+| Gemini | Engine calls with stable input. Explicit cache only on a qualified model and endpoint. | Cache create/storage/expiry and usage, with endpoint-specific rates. Include any extra requests in the cost. |
 
-### 1.2 Concrete solution (3 parts)
+See [Plan 1](2026-12-05-plan-1-provider-request-and-cache-prefix.md) for the exact layout and
+[Plan 2](2026-12-05-plan-2-multi-provider-native-adapters.md) for auth and native capabilities.
+A provider may change the tool list, schema envelope, instructions or request boundaries before
+sending user text. Byte-equal strings in Wachiman do not establish cross-call cache reuse.
 
-1. **Provider-neutral `systemPrompt` + `sharedPrefix` / `taskSuffix` in `ProviderRequest` (`src/providers/types.ts`):**
-   - Split every review request into three explicit fields:
-     - `systemPrompt`: static, ~450-token read-only reviewer prompt (no dynamic `cwd`, no timestamps,
-       no random paths).
-     - `sharedPrefix`: byte-identical PR context shared across every call of a batch/PR (framing,
-       `repoDir`, `everyFile`, `RULES`, base repo instructions, `<context-graph>`, `<diff>`).
-     - `taskSuffix`: small variable tail (scratch paths for `pr.json`/`threads.json`, batch metadata,
-       and the specific task for Patrol / Lead / Specialist).
-2. **Claude Code adapter (`src/providers/claude-code.ts`):**
-   - Pass `--system-prompt <staticPrompt>` (behind `WACHIMAN_EXP_STATIC_SYSTEM_PROMPT=1` first). This
-     both removes ~14k–17k dead coding-agent tokens and suppresses Claude Code's dynamic system prompt
-     sections (`cwd`, git status, memory paths), while keeping the empty scratch `workDir`,
-     `--restricted`, `--strict-mcp-config`, `--add-dir`, and `--disallowedTools`.
-   - Keep `locatePrompt` static in the prefix (repository root only; move random scratch `dir` into
-     `taskSuffix`).
-3. **Warm-first or native-subagent fan-out:**
-   - **Engine 2-phase (cross-provider):** Phase 1 (Lead Triage) runs first and warms the 5m cache for
-     `systemPrompt + sharedPrefix`. Phase 2 dispatches 0..3 specialists in parallel that hit
-     `cacheRead` (~90%+ of initial prompt at 1/12.5x–1/25x write price).
-   - **Native CLI subagents (per-adapter):** Each adapter can alternatively map `subagents?: SubagentSpec[]`
-     to its CLI's native subagent mechanism while keeping the clean static system prompt.
+### 1.3 Conditional savings at the fitted Claude rates
 
-### 1.3 Generalization across providers (Claude, Codex, Gemini)
+- **Static prompt alone.** If 15k cache-write tokens disappear per call, one avoided write is
+  `15,000 × $2.50 / 1,000,000 = $0.0375`. If those same tokens would have been read from cache
+  on 18 subsequent turns, that adds `15,000 × 18 × $0.10 / 1,000,000 = $0.027` of potential
+  savings. Treat $0.0645 per call as a scenario rather than an observed result.
+- **Sequential shared-prefix reuse.** If three follow-up calls convert 25k written tokens each
+  to reads, the saving is `75,000 × ($2.50 − $0.10) / 1,000,000 = $0.18`. The four-call static
+  write saving of $0.15 and this $0.18 can be added only if the token sets are disjoint and
+  both effects occur. The resulting $0.33, about 34% of a $0.98 review, is an illustrative
+  upper scenario for those assumptions. Ordinary parallel Detective and a Lead with a different
+  tool inventory or schema must show their own hits.
+- **Fewer turns and smaller output.** Measure these effects separately under Issues 2–4. Keep
+  the cost projections for cheap docs and complex runs provisional until coverage, recall and
+  the actual number of specialists are observed.
 
-The `ProviderRequest` contract (`systemPrompt`, `sharedPrefix`, `taskSuffix`, optional `subagents`) is
-100% provider-neutral. Each adapter maps it to its native mechanism:
+### 1.4 Stage costs
 
-| Capability | **Claude Code (`claude -p`)** | **OpenAI Codex (`codex exec`)** | **Google Gemini (`gemini` CLI / Gemini API)** |
-| --- | --- | --- | --- |
-| Static system prompt | `--system-prompt <text>` (removes ~15k default prompt & dynamic `cwd`) | `-c model_instructions_file=<file>` or `-c developer_instructions=...` | CLI: `GEMINI_SYSTEM_MD=<file>`; API: `systemInstruction` |
-| Prefix / context caching | Automatic 5m (`promptCacheTtl: "5m"`): write `$2.50/M`, read `$0.10/M` (**25x cheaper** read vs write on Sonnet 5.5) | Automatic prefix cache (`prompt_cache_key`): input `$2.00/M`, cache write up to `$5.00/M` (12h), cached read `$0.10/M` (**20x–50x cheaper** read) | Implicit prefix cache + **Explicit `CachedContent`** API (~75%–90% read discount, explicit TTL shared across Lead + Specialists) |
-| Native subagents | `--tools Read,Glob,Grep,Agent` + `--agents <json>` | `--enable multi_agent` + `max_concurrent_threads_per_session` (Codex shares parent `prompt_cache_key` with internal subagents) | CLI: `.gemini/agents/*.md` (YAML frontmatter, isolated context + tool allowlist); API: engine-managed parallel calls sharing `CachedContent` |
-| Auth & ToS boundary | Local: signed-in `claude` binary; CI: `ANTHROPIC_API_KEY` (recommended) or personal `CLAUDE_CODE_OAUTH_TOKEN` via `claude setup-token` (ADR 0037, personal repos only) | Local: signed-in `codex` binary (ADR 0073, experimental); CI: `OPENAI_API_KEY` (no official consumer CI token) | Local: official unmodified `gemini` binary only (never extract/proxy OAuth tokens); CI: **`GEMINI_API_KEY` / Vertex AI only** (third-party consumer OAuth wrapping violates Google ToS) |
+| Stage | Budget basis | Evidence |
+| --- | --- | --- |
+| Tests and real binaries against loopback mocks | $0 | Request bytes, schema, tool behavior and process isolation. |
+| One-change live probe | Price and cap each planned call before authorization. | Cold write delta and a sequential warm first-turn hit, if the CLI can express the shared boundary. |
+| `fresh4` full Plan 1 A/B | 4 PRs × 3 runs × 2 arms. At $0.37 baseline and $0.29–$0.31 candidate, both arms total about **$7.92–$8.16**. | Read and cost measurements plus any lost important catch at fixed settings. |
 
-### 1.4 Cost of building, testing, and running Issue 1
-
-#### Implementation & verification cost (one-time)
-
-| Step | API-equivalent cost | What it proves |
-| --- | ---: | --- |
-| Unit tests + `test/provider-isolation.test.ts` (mock Messages API) | **$0.00** | `--system-prompt` preserves isolation (no `CLAUDE.md` auto-load, no `Bash`, no `/proc`) and emits exact byte-identical prefix across calls |
-| Live cache probe (1 PR, before vs after, `patrol` + 2-call prefix test) | **~$0.30–$0.60** | Confirms real `cacheWrite` drop and real `cacheRead` hit ratio on the second call |
-| `fresh4` A/B confirmation (3 runs x 4 PRs, patrol before vs after) | **~$3.50–$4.50** | Confirms cost reduction with zero recall regression |
-
-#### Expected runtime savings per review (Sonnet 5.5, 5m cache)
-
-1. **Single-call `patrol` (baseline `t3code`: $0.38, 68k `cacheWrite`):**
-   - Cutting ~15k dead default system-prompt tokens removes ~`$0.038` of `cacheWrite` plus ~`$0.025–$0.04`
-     of `cacheRead` across ~18 turns → **~$0.06–$0.08 saved per call (~16%–21% off patrol alone)** before
-     any prompt or turn reduction.
-2. **Multi-call reviews (`detective` / 4 calls, baseline `t3code`: $0.98, 211k `cacheWrite`):**
-   - Removing ~15k dead system prompt across 4 calls saves **~$0.15** in `cacheWrite` alone.
-   - Sharing the ~20k–30k PR+graph+diff prefix across 3 warmed follow-up calls turns ~75k of `cacheWrite`
-     (`$0.188`) into `cacheRead` (`$0.0075`), saving another **~$0.18**.
-   - Combined Issue 1 savings on a 4-call review: **~$0.33–$0.40/PR (~34%–41% reduction)** before Issue
-     2–4 (turn reduction + adaptive 0..3 specialists) are even added.
-3. **Combined target after Issues 1–4:**
-   - Trivial/docs PR (0 specialists): **~$0.12–$0.18/PR**.
-   - Complex PR (Lead + 1–3 cached specialists): **~$0.45–$0.65/PR** (down from $0.98–$1.45 in detective).
-   - **Codex & Gemini upside:** OpenAI (`$0.10` cached vs `$2.00–$5.00` uncached/write) and Gemini
-     (`CachedContent` 75%–90% off) have even steeper cache discounts than Claude, so byte-identical
-     shared prefixes yield an even higher percentage drop there once Codex gets a turn cap (Issue 2).
+Keep the API-price equivalent distinct from a subscription charge. A reused baseline must match
+the exact fixture, model, settings and scoring protocol. Record all planned arms and repetitions
+when requesting a stage budget.
