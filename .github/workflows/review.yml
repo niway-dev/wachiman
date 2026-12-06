@@ -118,7 +118,7 @@ on:
         type: string
         default: ""
       mode:
-        description: Review depth, patrol or detective. Patrol (the default) is one review call per batch; detective adds three K9 units per batch for about 4x the cost. Empty (the default) means not set here, so `mode` in .wachiman.yml at the pull request's base commit applies, else patrol. A value set here wins over the file; a `/wachiman detective` comment wins over it for one review
+        description: Review depth, patrol, patrol-v2 or detective. Patrol (the default) is one review call per batch; patrol-v2 adds a checked hunk ledger in that same call; detective adds three K9 units per batch for about 4x the cost. Empty (the default) means not set here, so `mode` in .wachiman.yml at the pull request's base commit applies, else patrol. A value set here wins over the file; a `/wachiman patrol-v2` or `/wachiman detective` comment wins over it for one review
         type: string
         default: ""
       verify:
