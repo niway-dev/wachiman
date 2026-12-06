@@ -1,7 +1,7 @@
 # 0074. The context graph goes from changed code to what it uses, on vendored tree-sitter with an optional language server
 
-Status: accepted for the experiment behind `WACHIMAN_CONTEXT_GRAPH`; default only after the gate in the
-[context graph design](../specs/2026-12-05-context-graph-design.md) passes.
+Status: accepted, on by default since 2026-12-06 (see the amendment below). Originally accepted as an experiment behind
+`WACHIMAN_CONTEXT_GRAPH`, with the default to follow the gate in the [context graph design](../specs/2026-12-05-context-graph-design.md).
 
 **Amendment 2026-12-06:** The owner turned the context graph on by default before that gate ran; the gate is now
 a check on this default, not a condition for it, as for the verifier in [ADR 0027](0027-one-verifier-call-per-pull-request-drops-a-finding-only-with-a-checked-disproof.md).

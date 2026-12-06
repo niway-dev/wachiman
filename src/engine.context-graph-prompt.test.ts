@@ -114,16 +114,12 @@ describe("buildBatchPrompt with the context graph on", () => {
     expect(text.split("<diff>").length).toBe(2);
   });
 
-  test("it carries the same text as the off prompt, only moved, except the reading task", () => {
-    const off = render(FULL, FILES, true);
-    const on = withGraph(FULL, FILES, 1, "/tmp/d", true);
+  test("it carries the same text as the off prompt, only moved, once the reading task is taken out of both", () => {
+    const off = render(FULL, FILES, true).replace(reviewReadingTask(false), "");
+    const on = withGraph(FULL, FILES, 1, "/tmp/d", true).replace(reviewReadingTask(true), "");
     const lines = (text: string) => text.split("\n").filter((line) => line !== "");
     const onLines = new Set(lines(on));
-    const legacy = reviewReadingTask(false);
-    const missing = lines(off).filter((line) => !onLines.has(line));
-    expect(missing.length).toBeGreaterThan(0);
-    // The task's last line runs on into the next sentence, so compare the part before it.
-    for (const line of missing) expect(legacy).toContain(line.split(" A file you read")[0]!);
+    for (const line of lines(off)) expect(onLines.has(line)).toBe(true);
   });
 
   test("graph-first targeted reads replace the blind full-file read mandate", () => {
