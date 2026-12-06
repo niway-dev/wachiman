@@ -1805,3 +1805,57 @@ describe("review modes", () => {
     });
   });
 });
+
+describe("the lead squad inside a review (WACHIMAN_EXP_LEAD)", () => {
+  const openContract = { action: "the new retry", location: "src/a.ts:2", status: "open" as const, evidence: ["src/a.ts:2"], open_question: "who stops it?" };
+  const patrolAnswer = (contracts: unknown[]) => () => ({
+    costUsd: 0.05,
+    structuredOutput: out({ files_reviewed: ["src/a.ts", "src/b.ts"], summary: "s", contracts } as Partial<ReviewOutput>),
+  });
+  const lead = (tasks: unknown[]) => () => ({ costUsd: 0.1, turns: 4, structuredOutput: { escalate: tasks.length > 0, reason: "r", tasks } });
+  const task = { start: "src/a.ts:2", other_side: "src/b.ts:1", question: "Does b still see the old value?", hypothesis: "a writes, b reads", open_also: [] };
+  const breaks = () => ({
+    costUsd: 0.1,
+    turns: 5,
+    structuredOutput: { verdict: "breaks", severity: "fix", title: "b reads a stale value", location: "src/b.ts:1", steps: ["src/a.ts:2 writes", "src/b.ts:1 reads"], summary: "stale" },
+  });
+  const lead1 = (over: Record<string, string> = {}) => options({ ...reviewOptionsOf(loadConfig({ WACHIMAN_VERIFY: "0", WACHIMAN_EXP_LEAD: "1", ...over }), 5) });
+
+  test("with the experiment off, an open contract starts no extra call and logs nothing about a squad", async () => {
+    const provider = new FakeProvider([patrolAnswer([openContract])]);
+    const { deps, logs } = coreDeps(provider);
+    const result = await reviewChange(branchInput(), options(), deps);
+    expect(provider.requests).toHaveLength(1);
+    expect(logs.join("\n")).not.toContain("lead squad");
+    expect(result.findings.some((f) => f.sources?.some((s) => s.call === "squad:specialist"))).toBe(false);
+  });
+
+  test("with the experiment on and an open contract, a breaking specialist adds one finding stamped squad:specialist", async () => {
+    const provider = new FakeProvider([patrolAnswer([openContract]), lead([task]), breaks]);
+    const { deps, logs } = coreDeps(provider);
+    const result = await reviewChange(branchInput(), lead1(), deps);
+    expect(provider.requests).toHaveLength(3);
+    expect(provider.requests[1].maxTurns).toBe(10);
+    const found = result.findings.filter((f) => f.sources?.some((s) => s.call === "squad:specialist"));
+    expect(found).toHaveLength(1);
+    expect(found[0]).toMatchObject({ path: "src/b.ts", line: 1, severity: "fix" });
+    expect(found[0].sources).toEqual([{ call: "squad:specialist", provider: "fake", model: expect.any(String) }]);
+    expect(logs.join("\n")).toContain("lead squad: signals=[open contract");
+    expect(validate(resultSchema, JSON.parse(JSON.stringify(result)))).toEqual([]);
+  });
+
+  test("with the experiment on and no structural signal, the gate stays closed and no lead call is made", async () => {
+    const provider = new FakeProvider([patrolAnswer([])]);
+    const { deps, logs } = coreDeps(provider);
+    await reviewChange(branchInput(), lead1(), deps);
+    expect(provider.requests).toHaveLength(1);
+    expect(logs.join("\n")).toContain("lead squad: gate closed (no structural signal), escalated=no, $0.00");
+  });
+
+  test("a lead that does not escalate costs one call and adds no finding", async () => {
+    const provider = new FakeProvider([patrolAnswer([openContract]), lead([])]);
+    const result = await reviewChange(branchInput(), lead1(), coreDeps(provider).deps);
+    expect(provider.requests).toHaveLength(2);
+    expect(result.findings.some((f) => f.sources?.some((s) => s.call === "squad:specialist"))).toBe(false);
+  });
+});

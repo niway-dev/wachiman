@@ -205,6 +205,14 @@ export interface EngineConfig {
   /** `WACHIMAN_CONTEXT_GRAPH_BYTES`: the byte budget of the rendered graph block. A positive integer, default 24576. */
   contextGraphBytes: number;
   /**
+   * `WACHIMAN_EXP_LEAD` (`1`, `true`, `0`, `false`; unset means off): the experimental lead detective (ADR 0064). After
+   * `patrol`, a deterministic gate decides whether one lead call may dispatch up to `leadMaxTasks` specialist calls,
+   * each asked one falsifiable question about this change. Off, nothing runs and no prompt changes.
+   */
+  expLead: boolean;
+  /** `WACHIMAN_LEAD_MAX_TASKS`: the most specialists the lead may dispatch (a positive integer, default 3). */
+  leadMaxTasks: number;
+  /**
    * `WACHIMAN_DUMP_PROMPTS`: a directory. When set, every prompt sent to a provider is also written there, so a
    * reader can tell which block produced a catch. Unset means nothing is written.
    */
@@ -223,6 +231,9 @@ export interface EngineConfig {
 }
 
 export const DEFAULT_CONTEXT_GRAPH_BYTES = 24 * 1024;
+
+/** The most specialists one lead call may dispatch when `WACHIMAN_LEAD_MAX_TASKS` is unset. */
+export const DEFAULT_LEAD_MAX_TASKS = 3;
 
 export const CONTEXT_LSP_SETTINGS = ["auto", "on", "off"] as const;
 export type ContextLspSetting = (typeof CONTEXT_LSP_SETTINGS)[number];
@@ -371,6 +382,10 @@ export function loadConfig(env: Env, warn: (line: string) => void = console.erro
   if (expPromptRaw && !(EXP_PROMPT_VERSIONS as readonly string[]).includes(expPromptRaw)) {
     throw new UsageError(`WACHIMAN_EXP_PROMPT must be v2 (unset means the released prompt), got "${expPromptRaw}".`);
   }
+  const expLeadRaw = get("EXP_LEAD");
+  if (expLeadRaw !== undefined && !["0", "1", "true", "false"].includes(expLeadRaw)) {
+    throw new UsageError(`WACHIMAN_EXP_LEAD must be 1, true, 0 or false (unset means off), got "${expLeadRaw}".`);
+  }
   const confidenceRaw = get("CONFIDENCE");
   if (confidenceRaw !== undefined && !["0", "1", "true", "false"].includes(confidenceRaw)) {
     throw new UsageError(`WACHIMAN_CONFIDENCE must be 1, true, 0 or false (unset means off), got "${confidenceRaw}".`);
@@ -462,6 +477,8 @@ export function loadConfig(env: Env, warn: (line: string) => void = console.erro
     contextGraph: contextGraphRaw === undefined ? true : contextGraphRaw === "1" || contextGraphRaw === "true",
     contextGraphSource: contextGraphRaw === undefined ? "default" : "env",
     contextGraphBytes: number("CONTEXT_GRAPH_BYTES", DEFAULT_CONTEXT_GRAPH_BYTES, true),
+    expLead: expLeadRaw === "1" || expLeadRaw === "true",
+    leadMaxTasks: number("LEAD_MAX_TASKS", DEFAULT_LEAD_MAX_TASKS, true),
     dumpPrompts: get("DUMP_PROMPTS")?.trim() || undefined,
     expStaticSystemPrompt: expStaticRaw === "1" || expStaticRaw === "true",
     ...(expPromptRaw ? { expPrompt: expPromptRaw as ExpPromptVersion } : {}),

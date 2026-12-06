@@ -29,6 +29,7 @@
  */
 import { defaultRunner } from "./pr-template/gh";
 import { fileAffinity } from "./context-graph/affinity";
+import type { ContextGraph } from "./context-graph/build";
 import { runContextGraph } from "./context-graph/run";
 import { dumpPrompt, dumpSplitPrompt } from "./prompt-dump";
 import { rankerRunLine } from "./ranker/line";
@@ -62,6 +63,8 @@ import {
   type K9Unit,
   type ReviewMode,
 } from "./lenses";
+import { shouldRunLead } from "./squad/gate";
+import { runLeadSquad, type LeadSquadResult } from "./squad/run";
 import {
   ESTIMATE_NOTE,
   NO_USAGE,
@@ -3963,6 +3966,11 @@ export interface ReviewOptions {
   staticSystemPrompt?: boolean;
   /** Experimental (`WACHIMAN_EXP_PROMPT=v2`): the lean adversarial Patrol prompt. Absent: the released prompt, byte for byte. */
   expPrompt?: ExpPromptVersion;
+  /**
+   * `WACHIMAN_EXP_LEAD=1` (experimental, ADR 0064): after `patrol`, a deterministic gate decides whether one lead call may
+   * dispatch up to `maxTasks` specialist calls. Absent: off, and no call, prompt or result field differs from before it.
+   */
+  lead?: { maxTasks: number };
 }
 
 /** Today's settings as the core's options. */
@@ -3988,6 +3996,7 @@ export function reviewOptionsOf(config: EngineConfig, totalBudgetUsd: number, pr
     ...(config.dumpPrompts ? { dumpPrompts: config.dumpPrompts } : {}),
     ...(local && config.provider === "claude-code" && config.expStaticSystemPrompt ? { staticSystemPrompt: true } : {}),
     ...(config.expPrompt ? { expPrompt: config.expPrompt } : {}),
+    ...(config.expLead ? { lead: { maxTasks: config.leadMaxTasks } } : {}),
   };
 }
 
@@ -4082,6 +4091,8 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
   const startFloor = batchStartFloor(options.model, batchBudget, MIN_BATCH_USD);
   // Built before the batches are planned, because their grouping reads its edges; never a condition: a failure is one log line.
   let contextGraph: ReviewContext["contextGraph"];
+  // The graph itself, for the lead squad's gate (`WACHIMAN_EXP_LEAD`).
+  let graphFacts: ContextGraph | undefined;
   let affinity: ((a: string, b: string) => number) | undefined;
   if (options.contextGraph) {
     const built = await runContextGraph({
@@ -4098,6 +4109,7 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
     else {
       core.log(built.line);
       if (built.block) contextGraph = { block: built.block, json: built.json, coveredFiles: built.coveredFiles };
+      graphFacts = built.graph;
       affinity = fileAffinity(
         built.graph,
         kept.map((f) => f.filename),
@@ -4506,6 +4518,17 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
     parts.length > 0
       ? mergeOutputs(parts)
       : { files_reviewed: [], files_skipped: [], findings: [], contracts: [], thread_replies: [], summary: "" };
+  // The lead squad (`WACHIMAN_EXP_LEAD`, off by default): after patrol, before the confidence rule, the verifier and the anchors.
+  let squadTurns = 0;
+  if (options.lead && parts.length > 0 && !refused) {
+    const squad = await leadSquadStep(core, options, options.lead, context, kept, graphFacts, merged, batchTotal - spent);
+    if (squad) {
+      spent += squad.costUsd;
+      usage = addUsage(usage, squad.usage);
+      squadTurns = squad.turns;
+      if (squad.findings.length > 0) merged.findings = dedupeFindings([...merged.findings, ...squad.findings]);
+    }
+  }
   if (parts.length > 0) {
     const ruled = enforceConfidenceRule(merged.findings);
     if (ruled.rewritten > 0)
@@ -4769,7 +4792,7 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
       usage,
       calls: costs.length - callsBefore - jevRows,
       callsWithOutput: parts.length,
-      turns: reports.reduce((sum, r) => sum + r.turns, 0),
+      turns: reports.reduce((sum, r) => sum + r.turns, 0) + squadTurns,
       durationMs: Date.now() - started,
       stop,
       ...(firstRejection ? { rejection: firstRejection } : {}),
@@ -4781,6 +4804,76 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
     ...(ledgerBatches.length > 0 ? { hunkLedger: summarizeHunkLedger(ledgerBatches) } : {}),
     ...(arm ? { arm } : {}),
   };
+}
+
+/** The most characters of diff the squad's shared prefix carries: past it the agents read the files themselves. */
+const SQUAD_DIFF_CHARS = 80_000;
+
+/**
+ * The lead squad (`WACHIMAN_EXP_LEAD`): the gate first, at no cost; then, only when it finds a structural signal, one lead
+ * call and up to `maxTasks` specialist calls (`squad/run.ts`). It never fails the review: a call that dies is a warning.
+ * Returns undefined when nothing ran.
+ */
+async function leadSquadStep(
+  core: CoreDeps,
+  options: ReviewOptions,
+  lead: { maxTasks: number },
+  ctx: ReviewContext,
+  kept: ReviewFile[],
+  graph: ContextGraph | undefined,
+  patrol: ReviewOutput,
+  room: number,
+): Promise<LeadSquadResult | undefined> {
+  const gate = shouldRunLead(kept, graph, patrol, selectQuestions(kept), fileKind);
+  if (!gate.run) {
+    core.log("lead squad: gate closed (no structural signal), escalated=no, $0.00");
+    return undefined;
+  }
+  const dir = mkdtempSync(join(tmpdir(), "wachiman-squad-"));
+  try {
+    writeFileSync(join(dir, "pr.json"), JSON.stringify({ title: ctx.meta.title, body: ctx.meta.body, author: ctx.meta.author }, null, 2));
+    const full = annotateDiff(kept.filter((f) => fileKind(f.filename) === "code"));
+    const diff = full.length > SQUAD_DIFF_CHARS ? `${full.slice(0, SQUAD_DIFF_CHARS)}\n(the diff is cut here; read the files)` : full;
+    return await runLeadSquad({
+      signals: gate.signals,
+      framing: {
+        describe: ctx.describe,
+        headSha: ctx.headSha,
+        everyFile: ctx.everyFile,
+        ...(ctx.contextGraph ? { graph: ctx.contextGraph.block } : {}),
+        diff,
+        dir,
+      },
+      findings: patrol.findings,
+      contracts: patrol.contracts ?? [],
+      headDir: ctx.headDir,
+      budgetUsd: room,
+      callBudgetUsd: options.batchBudgetUsd,
+      minCallUsd: MIN_BATCH_USD,
+      maxTasks: lead.maxTasks,
+      source: { provider: core.provider.name, model: options.model },
+      log: core.log,
+      warn: core.warn,
+      ...(core.lineCounter ? { lineCounter: core.lineCounter } : {}),
+      call: (req) =>
+        attempt(
+          () =>
+            runProvider(
+              core,
+              { ...options, maxTurns: req.maxTurns ?? options.maxTurns },
+              ctx.headDir,
+              { operation: ctx.since ? "re-review" : "review", label: `lead squad ${req.label}`, ...ctx.costTags },
+              req.prompt,
+              dir,
+              req.budgetUsd,
+              req.schema,
+            ),
+          req.budgetUsd,
+        ),
+    });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 }
 
 /**

@@ -50,6 +50,8 @@ describe("loadConfig", () => {
       contextGraph: true,
       contextGraphSource: "default",
       contextGraphBytes: 24576,
+      expLead: false,
+      leadMaxTasks: 3,
       dumpPrompts: undefined,
       expStaticSystemPrompt: false,
       limitMode: "fail",
@@ -57,6 +59,26 @@ describe("loadConfig", () => {
       ledgerUnavailable: "run",
     });
     expect(warnings).toEqual([]);
+  });
+
+  test("the lead squad is off unless WACHIMAN_EXP_LEAD is 1 or true, and a bad value is a configuration error", () => {
+    expect(load({}).config.expLead).toBe(false);
+    expect(load({ WACHIMAN_EXP_LEAD: "" }).config.expLead).toBe(false);
+    expect(load({ WACHIMAN_EXP_LEAD: "0" }).config.expLead).toBe(false);
+    expect(load({ WACHIMAN_EXP_LEAD: "false" }).config.expLead).toBe(false);
+    expect(load({ WACHIMAN_EXP_LEAD: "1" }).config.expLead).toBe(true);
+    expect(load({ WACHIMAN_EXP_LEAD: "true" }).config.expLead).toBe(true);
+    expect(() => load({ WACHIMAN_EXP_LEAD: "yes" })).toThrow(UsageError);
+    expect(() => load({ WACHIMAN_EXP_LEAD: "yes" })).toThrow(/WACHIMAN_EXP_LEAD must be 1, true, 0 or false/);
+  });
+
+  test("the lead squad's task limit defaults to 3 and is a positive integer", () => {
+    expect(load({}).config.leadMaxTasks).toBe(3);
+    expect(load({ WACHIMAN_LEAD_MAX_TASKS: "2" }).config.leadMaxTasks).toBe(2);
+    for (const bad of ["0", "-1", "1.5", "many"]) {
+      expect(() => load({ WACHIMAN_LEAD_MAX_TASKS: bad })).toThrow(UsageError);
+    }
+    expect(() => load({ WACHIMAN_LEAD_MAX_TASKS: "0" })).toThrow(/WACHIMAN_LEAD_MAX_TASKS must be a positive integer/);
   });
 
   test("the context graph language server is auto or off, and anything else is a configuration error", () => {
