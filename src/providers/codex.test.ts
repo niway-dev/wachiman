@@ -7,6 +7,7 @@ import { THREAD_SCHEMA, THREAD_SCHEMA_WITH_MEMORY } from "../engine";
 import {
   buildChildEnv,
   buildCodexArgs,
+  CODEX_CONTRACT_FINDING_NOTE,
   CodexProvider,
   costOf,
   DISABLED_FEATURES,
@@ -194,6 +195,7 @@ test("locatePrompt points the model at the head and forbids running it", () => {
   expect(text).toContain("checked out at /runner/head");
   expect(text).toContain("under /tmp/scratch");
   expect(text).toContain("never build, test or run");
+  expect(text).not.toContain(CODEX_CONTRACT_FINDING_NOTE);
   expect(text).toEndWith("Review pr.json");
 });
 
@@ -211,6 +213,12 @@ test("CodexProvider rejects split system/prefix requests", async () => {
       promptViaStdin: true,
     }),
   ).rejects.toThrow("does not support split");
+});
+
+test("locatePrompt adds the contract-to-finding reminder only when withContracts is set", () => {
+  const text = locatePrompt("Review pr.json", "/runner/head", [], { withContracts: true });
+  expect(text).toContain(CODEX_CONTRACT_FINDING_NOTE);
+  expect(text).toEndWith("\n\nReview pr.json");
 });
 
 test("leaksKey catches the job's key and any OpenAI-shaped key", () => {
@@ -301,10 +309,39 @@ echo '{"type":"turn.completed","usage":{"input_tokens":1000000,"cached_input_tok
     expect(result.costKnown).toBe(true);
   });
 
-  test("a call that exits without any completed turn has an unknown cost", async () => {
-    const binary = stubBinary(`cat >/dev/null; echo '{"type":"turn.failed","error":{"message":"boom"}}'; exit 1`);
+  test("a call that exits without any completed turn has an unknown cost and classified errorText", async () => {
+    const binary = stubBinary(`cat >/dev/null; echo '{"type":"turn.failed","error":{"message":"You hit your usage limit"}}'; exit 1`);
     const result = await new CodexProvider({ model: "gpt-6.1-sol", requireApiKey: false, binary }).run(request);
-    expect(result).toMatchObject({ isError: true, costKnown: false });
+    expect(result).toMatchObject({
+      isError: true,
+      costKnown: false,
+      errorText: "You hit your usage limit",
+      providerError: "billing",
+    });
+  });
+
+  test("adds the contract-to-finding note on patrol schemas, and skips it on K9 prompts that leave contracts empty", async () => {
+    const binary = stubBinary(`
+out=$(${flagValue("--output-last-message")})
+stdin=$(cat)
+case "$stdin" in *"never leave an established defect only inside"*) note=yes ;; *) note=no ;; esac
+printf '{"note":"%s"}' "$note" > "$out"
+echo '{"type":"turn.completed","usage":{"input_tokens":10,"output_tokens":1}}'`);
+    const provider = new CodexProvider({ model: "gpt-6.1-sol", requireApiKey: false, binary });
+    const schemaWithContracts = {
+      type: "object",
+      additionalProperties: false,
+      required: ["contracts"],
+      properties: { contracts: { type: "array", items: { type: "string" } } },
+    };
+    const patrolRes = await provider.run({ ...request, outputSchema: schemaWithContracts });
+    expect((patrolRes.structuredOutput as Record<string, string>).note).toBe("yes");
+    const k9Res = await provider.run({
+      ...request,
+      prompt: "K9 task\nReturn `contracts` and `thread_replies` as empty lists.",
+      outputSchema: schemaWithContracts,
+    });
+    expect((k9Res.structuredOutput as Record<string, string>).note).toBe("no");
   });
 
   test("the request's time limit wins over the adapter's, and a turn cap is accepted but unused", async () => {
