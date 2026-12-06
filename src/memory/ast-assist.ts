@@ -72,8 +72,8 @@ const nameOf = (symbol: string) => symbol.split(".").pop()!;
 
 /**
  * `found`, `missing`, `ambiguous` or `unsupported` for one symbol. `scope` narrows an ambiguous name to
- * the files the entry is about. An index that is truncated or skipped files answers `unsupported` instead of
- * `missing`, because it cannot prove a name absent. A symbol only referenced, never defined, is `found`: it comes from outside
+ * the files the entry is about. An index that is truncated, or skipped a file other than a minified one, answers
+ * `unsupported` instead of `missing`, because it cannot prove a name absent. A symbol only referenced, never defined, is `found`: it comes from outside
  * the parsed files, such as a library, and "found" then says only that the code uses the name.
  */
 export function checkSymbol(index: SyntaxIndex, symbol: string, scopeFiles: readonly string[] = []): SymbolCheck {
@@ -85,8 +85,7 @@ export function checkSymbol(index: SyntaxIndex, symbol: string, scopeFiles: read
   if (qualifier && defs.some((d) => d.container === qualifier)) defs = defs.filter((d) => d.container === qualifier);
   if (defs.length === 0) {
     const referenced = (index.refsByName.get(name) ?? []).length > 0;
-    // An index that stopped early or skipped files cannot prove a name absent.
-    const complete = !index.truncated && index.skipped.length === 0;
+    const complete = !index.truncated && index.skipped.every((f) => f.reason === "minified");
     return { symbol, status: referenced ? "found" : complete ? "missing" : "unsupported", definedIn: [] };
   }
   const inScope = scopeFiles.length > 0 ? defs.filter((d) => scopeFiles.includes(d.file)) : [];
@@ -164,7 +163,7 @@ export function renderSymbolReport(report: SymbolReport): string[] {
   }
   if (report.unsupported.length > 0)
     lines.push(
-      `note: ${report.unsupported.length} entr${report.unsupported.length === 1 ? "y names" : "ies name"} a symbol in a language the syntax index does not parse (${report.unsupported.join(", ")}); not checked.`,
+      `note: ${report.unsupported.length} entr${report.unsupported.length === 1 ? "y names" : "ies name"} a symbol the syntax index cannot check, for a language it does not parse or because it did not cover every file (${report.unsupported.join(", ")}); not checked.`,
     );
   return lines;
 }

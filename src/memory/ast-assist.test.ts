@@ -90,7 +90,7 @@ describe("AC15: named symbols against the syntax index", () => {
     expect(checkSymbol(index, "build", ["tools/build.py"]).status).toBe("unsupported");
   });
 
-  test("an index that skipped a file cannot prove a name missing", async () => {
+  test("a truncated index or one that skipped a file cannot prove a name missing", async () => {
     const sha = repo(TS);
     const opened = await openAssist(root, sha, spawnGit);
     if (!("assist" in opened)) throw new Error(opened.note);
@@ -99,6 +99,9 @@ describe("AC15: named symbols against the syntax index", () => {
     index.skipped.push({ file: "src/big.ts", reason: "over 524288 bytes" });
     expect(checkSymbol(index, "removedLongAgo").status).toBe("unsupported");
     expect(checkSymbol(index, "flushStore").status).toBe("found");
+    index.skipped.length = 0;
+    index.skipped.push({ file: "dist/app.min.js", reason: "minified" });
+    expect(checkSymbol(index, "removedLongAgo").status).toBe("missing");
     index.skipped.length = 0;
     index.truncated = true;
     expect(checkSymbol(index, "removedLongAgo").status).toBe("unsupported");
