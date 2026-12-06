@@ -833,6 +833,115 @@ describe("review modes", () => {
     });
   });
 
+  describe("K9 findings on files the change touches but the review does not cover", () => {
+    const k9Files = (prompt: string) =>
+      [
+        ...prompt
+          .split("You look at these files, and their diff is at the end of this prompt:\n")[1]
+          .split("\n\n")[0]
+          .matchAll(/^- (\S+) \+/gm),
+      ].map((m) => m[1]);
+    const at = (path: string, line: number, title: string) => ({ ...finding(title, line), path });
+    const outsideAnswers = (findings: ReturnType<typeof at>[]) => (r: ProviderRequest) =>
+      r.prompt.includes("The outside answer")
+        ? { costUsd: 0.1, structuredOutput: out({ files_reviewed: ["src/a.ts"], findings }) }
+        : { costUsd: 0.1, structuredOutput: out({ files_reviewed: partFiles(r.prompt) }) };
+    const withSibling = (input: ReviewInput) => {
+      writeFileSync(join(input.headDir, "src/sibling.ts"), Array.from({ length: 10 }, (_, i) => `const s${i} = ${i};`).join("\n") + "\n");
+      return input;
+    };
+
+    test("a finding on a changed file the exclusions left out is dropped and logged; an untouched file's finding is kept", async () => {
+      const input = withSibling(inputOf(["src/a.ts", "dist/app.js", "gen/api.ts"]));
+      const provider = byKind(
+        reviewsItsFiles,
+        outsideAnswers([at("dist/app.js", 2, "built file"), at("gen/api.ts", 2, "generated file"), at("src/sibling.ts", 3, "sibling")]),
+        4,
+      );
+      const { deps, logs } = coreDeps(provider);
+      const result = await reviewChange(input, options({ mode: "detective", exclude: ["gen/**"] }), deps);
+      expect(result.findings.map((f) => f.title)).toEqual(["sibling"]);
+      expect(result.findings[0]).toMatchObject({ path: "src/sibling.ts", anchor: "outside" });
+      expect(logs.some((l) => l.includes("k9:outside: dropped 0 finding(s) on other batches' files and 0 on nonexistent path/line. Also dropped 2 on files the change touches"))).toBe(true);
+    });
+
+    test("a finding on a changed file outside the review's scope is dropped, never taken for an untouched file", async () => {
+      const input = withSibling(inputOf(["src/a.ts", "src/b.ts"], { scope: ["src/a.ts"] }));
+      const provider = byKind(reviewsItsFiles, outsideAnswers([at("src/b.ts", 2, "out of scope"), at("src/sibling.ts", 3, "sibling")]), 4);
+      const { deps, logs } = coreDeps(provider);
+      const result = await reviewChange(input, detective(), deps);
+      expect(result.findings.map((f) => f.title)).toEqual(["sibling"]);
+      expect(logs.some((l) => l.includes("Also dropped 1 on files the change touches that this review excludes or leaves out of its scope."))).toBe(true);
+    });
+
+    test("a rename's old name, which the whole change touches, is not an untouched file", async () => {
+      const input = withSibling(inputOf(["src/a.ts"]));
+      writeFileSync(join(input.headDir, "src/old-a.ts"), "one\ntwo\nthree\n");
+      const provider = byKind(reviewsItsFiles, outsideAnswers([at("src/old-a.ts", 2, "old name")]), 4);
+      const result = await reviewChange(input, options({ mode: "detective", changedPaths: ["src/a.ts", "src/old-a.ts"] }), coreDeps(provider).deps);
+      expect(result.findings.map((f) => f.title)).toEqual([]);
+    });
+
+    test("path spellings of a batch's own file, another batch's file and an untouched file collapse to one repository path", async () => {
+      const input = withSibling(inputOf(["src/a.ts", "src/b.ts"], {}, 600));
+      const provider = byKind(
+        reviewsItsFiles,
+        (r) => {
+          const mine = k9Files(r.prompt).includes("src/a.ts") ? "src/a.ts" : "src/b.ts";
+          const other = mine === "src/a.ts" ? "src/b.ts" : "src/a.ts";
+          const dot = (p: string) => `./${p}`;
+          return {
+            costUsd: 0.1,
+            structuredOutput: out({
+              files_reviewed: [mine],
+              findings: [
+                at(dot(mine), 2, `own ${mine}`),
+                at(dot(other), 2, `alias of ${other}`),
+                at(other.replace("/", "/./"), 2, `inner dot of ${other}`),
+                at(other.replace("/", "\\"), 2, `backslash of ${other}`),
+                at("./src/sibling.ts", 4, "sibling dot"),
+                at("src\\sibling.ts", 4, "sibling backslash"),
+                at("src/./sibling.ts", 4, "sibling inner dot"),
+              ],
+            }),
+          };
+        },
+        8,
+      );
+      const { deps } = coreDeps(provider);
+      const result = await reviewChange(input, options({ mode: "detective", batchLines: 1000 }), deps);
+      expect(result.batches).toHaveLength(2);
+      const titles = result.findings.map((f) => f.title);
+      expect(titles.filter((t) => t.startsWith("alias of") || t.startsWith("inner dot") || t.startsWith("backslash"))).toEqual([]);
+      expect(result.findings.filter((f) => f.path === "src/sibling.ts")).toHaveLength(1);
+      expect(result.findings.filter((f) => f.title.startsWith("own "))).toHaveLength(2);
+      expect(new Set(result.findings.map((f) => f.path))).toEqual(new Set(["src/a.ts", "src/b.ts", "src/sibling.ts"]));
+    });
+
+    test("a spelling that climbs out of the head is still dropped after normalising", async () => {
+      const input = withSibling(inputOf(["src/a.ts"]));
+      writeFileSync(join(dirname(input.headDir), "secret.txt"), "one\ntwo\nthree\n");
+      const provider = byKind(
+        reviewsItsFiles,
+        outsideAnswers([at("src/../../secret.txt", 1, "climbs"), at("src\\..\\..\\secret.txt", 1, "climbs backslash"), at("src/../src/sibling.ts", 2, "stays")]),
+        4,
+      );
+      const result = await reviewChange(input, detective(), coreDeps(provider).deps);
+      expect(result.findings.map((f) => f.title)).toEqual(["stays"]);
+      expect(result.findings[0].path).toBe("src/sibling.ts");
+    });
+
+    test("a line in an untouched file too large to count is dropped; a whole-file finding on it is kept", async () => {
+      const input = withSibling(inputOf(["src/a.ts"]));
+      writeFileSync(join(input.headDir, "src/big.ts"), Buffer.alloc(9 * 1024 * 1024, "x\n"));
+      const provider = byKind(reviewsItsFiles, outsideAnswers([at("src/big.ts", 5, "big line"), at("src/big.ts", 0, "big file"), at("src/sibling.ts", 5, "small line")]), 4);
+      const { deps, logs } = coreDeps(provider);
+      const result = await reviewChange(input, detective(), deps);
+      expect(result.findings.map((f) => f.title).sort()).toEqual(["big file", "small line"]);
+      expect(logs.some((l) => l.includes("Also dropped 1 on a line of a file too large to check."))).toBe(true);
+    });
+  });
+
   describe("K9 prompts state the scope", () => {
     const k9Prompts = (provider: FakeProvider) => provider.requests.filter(isK9).map((r) => r.prompt);
     const answer = () => ({ costUsd: 0.1, structuredOutput: out({ files_reviewed: ["src/a.ts"] }) });

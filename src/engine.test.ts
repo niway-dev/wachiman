@@ -60,11 +60,13 @@ import {
   type Deps,
   type Review,
   reviewOptionsOf,
+  relativisePaths,
 } from "./engine";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadConfig } from "./config";
+import { priorityOf } from "./priority";
 import type { PathRule } from "./repo-settings";
 import type { Contract } from "./contracts";
 
@@ -664,7 +666,7 @@ describe("dedupeFindings", () => {
       expect(kept.sources).toEqual([k9, patrol]);
     });
 
-    test("between two K9 units at the same severity, the higher confidence wins; without both confidences, the first", () => {
+    test("between two K9 units at the same severity, the higher confidence wins; a missing confidence counts as medium", () => {
       const twice = { call: "k9:twice", provider: "p", model: "m" } as const;
       const sure = (confidence: Finding["confidence"], title: string, source: NonNullable<Finding["sources"]>[number]): Finding => ({
         ...from("fix", title, source),
@@ -672,8 +674,40 @@ describe("dedupeFindings", () => {
       });
       expect(dedupeFindings([sure("low", "Unsure", k9), sure("high", "Sure", twice)])[0].title).toBe("Sure");
       expect(dedupeFindings([sure("medium", "Medium", k9), sure("low", "Unsure", twice)])[0].title).toBe("Medium");
-      expect(dedupeFindings([from("fix", "First", k9), sure("high", "Sure", twice)])[0].title).toBe("First");
+      expect(dedupeFindings([from("fix", "First", k9), sure("high", "Sure", twice)])[0].title).toBe("Sure");
+      expect(dedupeFindings([from("fix", "First", k9), sure("medium", "Medium", twice)])[0].title).toBe("First");
       expect(dedupeFindings([sure("low", "Unsure", k9), sure("high", "Sure", twice)])[0].sources).toEqual([k9, twice]);
+    });
+
+    test("a low-confidence K9 blocker never replaces a high-confidence patrol blocker, so the one posted stays a bug and Must", () => {
+      const patrolBug: Finding = { ...from("blocker", "Patrol bug", patrol), confidence: "high" };
+      const k9Guess: Finding = { ...from("blocker", "K9 guess", k9), confidence: "low" };
+      for (const order of [[patrolBug, k9Guess], [k9Guess, patrolBug]]) {
+        const [kept] = dedupeFindings(order);
+        expect(kept.title).toBe("Patrol bug");
+        expect(kept.sources).toEqual(order.map((f) => f.sources![0]));
+        const [posted] = enforceConfidenceRule([kept]).findings;
+        expect(posted.topic).toBe("bug");
+        expect(priorityOf(posted).priority).toBe("must");
+      }
+    });
+
+    test("source breaks a tie only between equal confidence: a surer patrol finding beats a less sure K9 one", () => {
+      const patrolSure: Finding = { ...from("fix", "Patrol", patrol), confidence: "high" };
+      const k9Medium: Finding = { ...from("fix", "K9", k9), confidence: "medium" };
+      expect(dedupeFindings([k9Medium, patrolSure])[0].title).toBe("Patrol");
+    });
+
+    test("the winner's own source decides a tie, not the sources it gathered: K9 fix, patrol blocker, K9 blocker keeps the K9 blocker", () => {
+      const k9Fix: Finding = { ...from("fix", "K9 fix", k9), confidence: "high" };
+      const patrolBlocker: Finding = { ...from("blocker", "Patrol blocker", patrol), confidence: "high" };
+      const k9Blocker: Finding = { ...from("blocker", "K9 blocker", k9), confidence: "high" };
+      const [kept] = dedupeFindings([k9Fix, patrolBlocker, k9Blocker]);
+      expect(kept.title).toBe("K9 blocker");
+      expect(kept.severity).toBe("blocker");
+      expect(kept.sources).toEqual([k9, patrol]);
+      // The inputs are not changed.
+      expect(patrolBlocker.sources).toEqual([patrol]);
     });
 
     test("which finding is kept does not change: the more severe one keeps its text and gains the other's sources", () => {
@@ -700,6 +734,33 @@ describe("dedupeFindings", () => {
       dedupeFindings([first, from("fix", "Second", k9)]);
       expect(first.sources).toEqual([patrol]);
     });
+  });
+});
+
+describe("relativisePaths", () => {
+  const head = mkdtempSync(join(tmpdir(), "spell-"));
+  const onLine3 = (path: string): Finding => ({ path, line: 3, severity: "fix", topic: "bug", title: "x", body: "It breaks." });
+  const spelled = (...paths: string[]) =>
+    relativisePaths(
+      {
+        files_reviewed: [],
+        files_skipped: [],
+        findings: paths.map(onLine3),
+        thread_replies: [],
+        summary: "",
+      } as ReviewOutput,
+      head,
+    ).findings.map((f) => f.path);
+
+  test("every spelling of one file becomes the same repository-relative POSIX path, so dedupe sees one finding", () => {
+    const paths = spelled("src/b.ts", "./src/b.ts", "src/./b.ts", "src\\b.ts", ".\\src\\b.ts", `${head}/src/b.ts`, `${head}/./src/b.ts`, "src//b.ts");
+    expect(new Set(paths)).toEqual(new Set(["src/b.ts"]));
+    expect(dedupeFindings(spelled("./src/b.ts", "src\\b.ts").map(onLine3))).toHaveLength(1);
+  });
+
+  test("a path that climbs out of the head or is absolute elsewhere keeps its `..` or its root, for the engine to refuse", () => {
+    expect(spelled("../x.ts", "src/../../x.ts", "src\\..\\..\\x.ts", "/etc/passwd")).toEqual(["../x.ts", "../x.ts", "../x.ts", "/etc/passwd"]);
+    expect(spelled("src/../src/b.ts")).toEqual(["src/b.ts"]);
   });
 });
 
