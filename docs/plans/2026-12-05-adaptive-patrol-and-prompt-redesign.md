@@ -3,7 +3,7 @@
 Status: five-plan suite audited at `8b3da39d` in
 [draft PR #401](https://github.com/niway-dev/wachiman/pull/401). Historical benchmark baseline:
 `0f4e6cd`, after the [context graph change](https://github.com/niway-dev/wachiman/pull/396).
-Implementation and paid measurements are pending.
+Plan 1 is merged. Live provider measurements are pending.
 
 Each review experiment is opt-in and off by default. The
 [review modes ADR](../adr/0067-review-depth-is-one-mode-setting-and-patrol-stays-the-default.md)
@@ -155,9 +155,9 @@ preserve the historical benchmark SHA for reproducibility. Keep the rollout and 
 from the [opt-in ADR](../adr/0064-new-review-behavior-is-opt-in-per-repository-and-off-by-default.md)
 and the [review budget ADR](../adr/0062-a-review-the-run-cannot-pay-for-in-full-is-skipped-and-the-operator-approves-a-budget-for-one-head.md).
 
-| PR | Proposed branch | Scope | Exit evidence |
+| PR | Branch or status | Scope | Exit evidence |
 | --- | --- | --- | --- |
-| 1 | `exp/claude-static-system-prompt` | Repair the harness, then implement and dump the split request for local Claude behind `WACHIMAN_EXP_STATIC_SYSTEM_PROMPT=1`. | Legacy golden tests, structured output and isolation, actual request blocks. The live cache probe has a separate spending gate. |
+| 1 | [Merged in #408](https://github.com/niway-dev/wachiman/pull/408) | Repair the harness, then implement and dump the split request for local Claude behind `WACHIMAN_EXP_STATIC_SYSTEM_PROMPT=1`. | Legacy golden tests, structured output and isolation, actual request blocks. The live cache probe has a separate spending gate. |
 | 2a | `exp/codex-static-instructions` | Static instructions and bounded observed-command loop for local Codex. | Strict config, partial JSONL, stop reasons, process tree and cost. Native delegation stays off. |
 | 2b | `exp/gemini-api-provider` | Explicit opt-in local Gemini API route. | Mock API contract and bounded read-tool isolation. CLI and Vertex qualification are separate from initial enablement. |
 | 3 | `exp/lean-adversarial-patrol` | Arm D behind `WACHIMAN_EXP_PROMPT=v2`. | Flag-off golden tests and preserved report, ask, coverage and Confidence fields. |
@@ -186,6 +186,22 @@ and execution environment. Keep Sonnet 5.5 at high effort for the primary compar
 | D | B + Plan 1 plus the lean adversarial prompt. | Isolate prompt and reading changes. |
 | E | D plus engine-controlled Lead and bounded specialists. | Measure adaptive dispatch, coverage and spend. |
 | F | Qualified native Claude arm with the same rubric and effective limits. | Compare native synthesis, isolation and spend. |
+
+### Plan 1 in the comparison
+
+[Plan 1 merged into main](https://github.com/niway-dev/wachiman/pull/408) as
+[`65856895`](https://github.com/niway-dev/wachiman/commit/65856895). When
+`WACHIMAN_EXP_STATIC_SYSTEM_PROMPT` is unset or `0`, Wachiman uses the same review prompt
+bytes, Claude CLI arguments and prompt dump format for the same inputs. The flag is read
+from the operator environment. Setting it to `1` or `true` enables the experiment only
+for local Claude Code reviews in Patrol and Detective. GitHub Actions and `patrol-v2`
+keep their existing request paths.
+
+Keep the flag off for baseline reruns and record the engine SHA and flags for each run.
+Use the explicit opt-in for the Plan 1 comparison arm. The loopback probe confirmed
+structured output and isolation. Claude Code sent the shared prefix and variable suffix
+in a single user block with no cache marker at their boundary. Cross-call cache hits,
+cost improvements and live review quality remain unmeasured.
 
 ### Frozen cases and scoring
 

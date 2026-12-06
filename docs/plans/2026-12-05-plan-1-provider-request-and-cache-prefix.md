@@ -1,9 +1,10 @@
 # Plan 1 — Static system instructions and a shared review prefix
 
-Status: audited at `8b3da39d`. First implementation PR, `exp/claude-static-system-prompt`.
-Start with `wachiman local` on Claude Code behind `WACHIMAN_EXP_STATIC_SYSTEM_PROMPT=1`.
-The switch is off by default and controlled by the operator's environment. It applies to the local
-review calls in this experiment. See the [opt-in ADR](../adr/0064-new-review-behavior-is-opt-in-per-repository-and-off-by-default.md).
+Status: [merged in PR #408](https://github.com/niway-dev/wachiman/pull/408) as `65856895`.
+`WACHIMAN_EXP_STATIC_SYSTEM_PROMPT` defaults to off. It enables split prompts only for local
+Claude Code calls in Patrol and Detective. Flag-off tests confirmed the legacy prompt bytes,
+CLI arguments and dump format. GitHub Actions and `patrol-v2` keep their existing request paths. See the
+[opt-in ADR](../adr/0064-new-review-behavior-is-opt-in-per-repository-and-off-by-default.md).
 
 ## Evidence and limits
 
