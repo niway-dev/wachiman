@@ -55,6 +55,8 @@ export interface ProposeDeps {
    * memory is then not asked. Tests pass a fake.
    */
   teamMemory?: (root: string) => boolean | undefined;
+  /** The body of the draft pull request when this call opens it; an open one keeps the body it has. Default: `PR_BODY`. */
+  body?: string;
 }
 
 export interface ProposeIo {
@@ -399,7 +401,7 @@ export function proposeCandidate(candidate: Candidate, repoDir: string, io: Prop
     let url: string | undefined;
     try {
       const open = pulls.list(MEMORY_BRANCH, root).find((p) => p.state === "OPEN");
-      url = open ? open.url : openDraft(pulls, remote.defaultBranch, root);
+      url = open ? open.url : openDraft(pulls, remote.defaultBranch, root, deps.body ?? PR_BODY);
     } catch (error) {
       io.stdout(recordedLine(""));
       io.stderr(
@@ -423,9 +425,9 @@ export function proposeCandidate(candidate: Candidate, repoDir: string, io: Prop
  * Creates the draft pull request. Two approvals in Actions run side by side (one workflow group per comment), so
  * another job may open it between our list and our create; when create fails and a pull request is open now, that one is the answer.
  */
-function openDraft(pulls: PullRequests, base: string, root: string): string {
+function openDraft(pulls: PullRequests, base: string, root: string, body: string): string {
   try {
-    return pulls.createDraft({ head: MEMORY_BRANCH, base, title: PULL_REQUEST_TITLE, body: PR_BODY }, root);
+    return pulls.createDraft({ head: MEMORY_BRANCH, base, title: PULL_REQUEST_TITLE, body }, root);
   } catch (error) {
     let open: PullRequest | undefined;
     try {

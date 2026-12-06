@@ -1,0 +1,186 @@
+name: Wachiman memory seed (reusable)
+
+# Reusable workflow: drafts first memory entries for a repository from its files and the review threads of its
+# merged pull requests, and opens ONE draft pull request on `wachiman/memory` with one commit per entry.
+# Spec: docs/specs/2026-12-05-memory-seed-design.md, decision 10; ADR 0075. Call it from its own caller file with a
+# `workflow_dispatch` trigger and the `operator` input (docs/cli.md, "Seeding memory in Actions").
+#
+# Two jobs, so that the job that reads other people's text never holds a write token:
+#   - `draft` has the model key and `contents: read`, `pull-requests: read`. It runs `wachiman memory seed`, which
+#     reads the files at the default branch's head and the review threads (text other people wrote), makes one model
+#     call, and checks the drafts in code. It uploads the checked drafts as an artifact and writes nothing.
+#   - `write` has `contents: write` and `pull-requests: write` and no model key. It downloads the artifact, checks
+#     every draft again in code (the artifact is only model output that passed through storage), reads each evidence
+#     claim again from git and GitHub, and writes what survives through the same path as `wachiman-memory.yml`.
+# A person merges the pull request; reviews read memory from the base commit, so nothing is active before that.
+#
+# Both jobs run only when `github.actor` is the `operator` input. That dispatch is the explicit request ADR 0056
+# decision 11 requires before Wachiman writes a memory branch to a repository that has none. A token can open the
+# draft pull request only when "Allow GitHub Actions to create and approve pull requests" is on (Settings, Actions,
+# General); when it is off the entries are still pushed to the branch and the job fails with a message that names it.
+
+on:
+  workflow_call:
+    inputs:
+      operator:
+        description: GitHub login allowed to start this seed; the dispatch by this login is the request to write a memory branch
+        type: string
+        required: true
+      bun_version:
+        description: Pinned Bun version
+        type: string
+        default: 1.4.5
+      claude_code_version:
+        description: Pinned Claude Code version
+        type: string
+        default: 2.1.304
+      claude_code_sha256:
+        description: >-
+          Optional SHA-256 of the Claude Code binary for the runner's platform (linux-x64 on
+          ubuntu-latest). Empty means the hash is read from the publisher's manifest.
+        type: string
+        default: ""
+    secrets:
+      ANTHROPIC_API_KEY:
+        description: Anthropic API key that pays for the drafting call (billed per token)
+        required: false
+      CLAUDE_CODE_OAUTH_TOKEN:
+        description: Token from `claude setup-token` that lets the drafting call run on a Claude subscription
+        required: false
+
+concurrency:
+  group: wachiman-memory-seed-${{ github.repository }}
+  cancel-in-progress: false
+
+jobs:
+  draft:
+    name: Wachiman memory seed (draft)
+    if: github.actor == inputs.operator
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Check the operator input
+        env:
+          OPERATOR: ${{ inputs.operator }}
+        run: |
+          op="${OPERATOR//[[:space:]]/}"
+          lower="${op,,}"
+          if [ -z "$op" ] || [[ "$lower" == edit* ]] || [ "$lower" = "your-github-login" ]; then
+            echo "::error title=operator is not set::The workflow input 'operator' is empty or still a template placeholder ('$op'). Set it to your GitHub login in the caller workflow."
+            exit 1
+          fi
+
+      # See the `review` job of review.yml for why this is `job.workflow_sha` and not `github.workflow_sha`.
+      - name: Checkout the engine at this workflow's version
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: engine
+          fetch-depth: 1
+          persist-credentials: false
+
+      # Full history, because the seed reads files at the base commit from git. No credential stays configured.
+      - name: Checkout the repository at its default branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          path: repo
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ inputs.bun_version }}
+
+      - name: Install Claude Code
+        env:
+          CLAUDE_CODE_VERSION: ${{ inputs.claude_code_version }}
+          CLAUDE_CODE_SHA256: ${{ inputs.claude_code_sha256 }}
+          CLAUDE_INSTALL_DIR: ${{ runner.temp }}/claude-bin
+        # Same pinned, hash-checked install as review.yml; see docs/providers/claude-code.md.
+        run: |
+          bash engine/src/install-claude-code.sh
+          echo "$CLAUDE_INSTALL_DIR" >> "$GITHUB_PATH"
+
+      - name: Draft the memory entries
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          WACHIMAN_OPERATOR: ${{ inputs.operator }}
+        working-directory: engine
+        run: |
+          mkdir -p "$RUNNER_TEMP/seed"
+          bun --no-env-file --config=bunfig.toml src/cli.ts memory seed --force --format json --output "$RUNNER_TEMP/seed/drafts.json" --at HEAD --repo-dir "$GITHUB_WORKSPACE/repo"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: wachiman-memory-seed
+          path: ${{ runner.temp }}/seed/drafts.json
+          if-no-files-found: error
+          retention-days: 1
+
+  write:
+    name: Wachiman memory seed (write)
+    needs: draft
+    if: github.actor == inputs.operator
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Check the operator input
+        env:
+          OPERATOR: ${{ inputs.operator }}
+        run: |
+          op="${OPERATOR//[[:space:]]/}"
+          lower="${op,,}"
+          if [ -z "$op" ] || [[ "$lower" == edit* ]] || [ "$lower" = "your-github-login" ]; then
+            echo "::error title=operator is not set::The workflow input 'operator' is empty or still a template placeholder ('$op'). Set it to your GitHub login in the caller workflow."
+            exit 1
+          fi
+
+      - name: Checkout the engine at this workflow's version
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: engine
+          fetch-depth: 1
+          persist-credentials: false
+
+      # Credentials stay configured: the write path pushes with them.
+      - name: Checkout the repository at its default branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          path: repo
+          fetch-depth: 0
+          persist-credentials: true
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ inputs.bun_version }}
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: wachiman-memory-seed
+          path: ${{ runner.temp }}/seed
+
+      - name: Write the checked drafts to the memory branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WACHIMAN_OPERATOR: ${{ inputs.operator }}
+          GIT_AUTHOR_NAME: github-actions[bot]
+          GIT_AUTHOR_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+          GIT_COMMITTER_NAME: github-actions[bot]
+          GIT_COMMITTER_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+        working-directory: engine
+        run: bun --no-env-file --config=bunfig.toml src/cli.ts memory seed --write-remote "$RUNNER_TEMP/seed/drafts.json" --repo-dir "$GITHUB_WORKSPACE/repo"

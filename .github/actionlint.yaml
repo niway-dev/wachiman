@@ -17,3 +17,7 @@ paths:
   .github/workflows/wachiman-memory.yml:
     ignore:
       - 'property "workflow_(repository|sha)" is not defined in object type'
+  # The memory seed workflow checks out its engine the same way, in both jobs.
+  .github/workflows/wachiman-memory-seed.yml:
+    ignore:
+      - 'property "workflow_(repository|sha)" is not defined in object type'

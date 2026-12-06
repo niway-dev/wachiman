@@ -814,6 +814,7 @@ wachiman memory propose --from-personal [<id>...] [--repo-dir <dir>]
 wachiman memory remember <pr> [--repo-dir <dir>]
 wachiman memory seed [--at <commit>] [--limit-prs <n>] [--force] [--format terminal|json] [--output <file>] [--profile <name>] [--repo-dir <dir>]
 wachiman memory seed --accept <id>... [--repo-dir <dir>]
+wachiman memory seed --write-remote <file> [--repo-dir <dir>]
 ```
 
 Repository memory is a set of Markdown files in `.wachiman/memory/` at the repository root
@@ -1053,6 +1054,56 @@ stored, and an earlier set of drafts stays), 2 on a usage error (including a dra
 unaccepted ones and says so; a run with none keeps them and says when they were made. The drafting options take
 `--name value` or `--name=value`; `--accept` takes its ids as separate arguments. The drafting call is recorded in the [usage log](usage-log.md) as a `seed`
 run; Ctrl-C stops it, removes its temporary copies, stores nothing and exits 130.
+
+**Seeding memory in Actions.** The reusable workflow `wachiman-memory-seed.yml` runs the seed for a repository
+and opens one draft pull request, so no one needs a laptop with a signed-in Claude Code. Its only trigger is
+`workflow_call`; your caller starts it by hand with `workflow_dispatch`, and the `operator` input is required.
+Both jobs run only when the person who dispatched is that `operator` login (compared without regard to case), and
+that dispatch is the request ADR 0056 requires before Wachiman writes a memory branch to a repository that has none.
+
+```yaml
+name: Wachiman memory seed
+on:
+  workflow_dispatch:
+jobs:
+  seed:
+    # The reusable workflow sets each job's own permissions; the caller grants the most they may hold.
+    permissions:
+      contents: write
+      pull-requests: write
+    uses: niway-dev/wachiman/.github/workflows/wachiman-memory-seed.yml@v1
+    with:
+      operator: your-github-login
+    secrets:
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      # Or, to draft on a Claude subscription, pass the token from `claude setup-token` instead:
+      # CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+```
+
+Optional `with:` inputs are `bun_version`, `claude_code_version` and `claude_code_sha256`; the last two pin the
+`claude` binary the `draft` job installs, exactly as in the review workflow. Use the same `@` ref as your review caller. It has two jobs. `draft` holds `contents: read` and
+`pull-requests: read` and the model key: it runs `memory seed --force --format json --output drafts.json`
+(one model call, as above, on the credential in the job instead of a signed-in `claude`; `WACHIMAN_OPERATOR`
+is the operator input, because a job token cannot answer the `gh api user` the local seed uses), checks each draft in code and uploads `drafts.json` as an artifact kept for one day. `write`
+holds `contents: write` and `pull-requests: write`, has no model key and makes no model call: it runs
+`memory seed --write-remote drafts.json`.
+
+`--write-remote <file>` takes no other option. It does not trust the file: it rebuilds each draft from its text and
+evidence items, runs the hygiene check again against the memory at the file's base commit, reads each evidence
+claim again, taking the base commit's sha from the file but its date from git, since that date bounds the pull requests that count (a file must exist at the base commit; a pull request must be merged before it; a `fixed` item needs a
+fixed thread in that pull request; an `operator-instruction` needs a comment by the configured operator, or it counts
+as a plain `instruction`), and drops what fails, printing the reason. It writes the rest through the path of
+`memory propose`: one commit per entry on `wachiman/memory` and one draft pull request, whose body says the
+entries are seed drafts awaiting review and lists each entry's evidence. When that branch has an open pull
+request, the commits are added to it. It refuses, writes nothing and exits 1 when the branch's latest pull request was
+closed without merging, or was merged while the branch still holds commits the default branch lacks; reopen that pull
+request or delete the branch, then dispatch again. With no valid draft it opens no pull request, prints that, and
+exits 0. Nothing takes effect until a person merges the pull request; each entry is its own commit, so drop an
+unwanted one first. The token opens the pull request only when the repository setting "Allow GitHub Actions to
+create and approve pull requests" is on (Settings, Actions, General). When it is off, the entries are still pushed to
+`wachiman/memory`, the command exits 1 and its message names the setting; turn it on and dispatch again, or open
+the pull request from the branch by hand. The drafting job sends repository files and review comments to your model
+provider (see [on-your-machine.md](on-your-machine.md)).
 
 **Measuring what memory does (layer 7).** `memory report` prints what the local history says,
 without calling a model. It writes nothing, except that a run file in the history that cannot be read is set aside under a new name (with a warning), as in every command that reads the history:
