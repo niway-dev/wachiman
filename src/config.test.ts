@@ -44,11 +44,51 @@ describe("loadConfig", () => {
       memoryProposals: false,
       ranker: "off",
       rankerSource: "default",
+      contextLsp: "auto",
+      contextGraph: false,
+      contextGraphBytes: 24576,
+      dumpPrompts: undefined,
       limitMode: "fail",
       limitBypass: false,
       ledgerUnavailable: "run",
     });
     expect(warnings).toEqual([]);
+  });
+
+  test("the context graph language server is auto or off, and anything else is a configuration error", () => {
+    expect(load({}).config.contextLsp).toBe("auto");
+    expect(load({ WACHIMAN_CONTEXT_LSP: "" }).config.contextLsp).toBe("auto");
+    expect(load({ WACHIMAN_CONTEXT_LSP: "auto" }).config.contextLsp).toBe("auto");
+    expect(load({ WACHIMAN_CONTEXT_LSP: "off" }).config.contextLsp).toBe("off");
+    expect(load({ WACHIMAN_CONTEXT_LSP: "on" }).config.contextLsp).toBe("on");
+    expect(() => load({ WACHIMAN_CONTEXT_LSP: "yes" })).toThrow('WACHIMAN_CONTEXT_LSP must be auto, on or off, got "yes".');
+    expect(() => load({ WACHIMAN_CONTEXT_LSP: "Off" })).toThrow(/WACHIMAN_CONTEXT_LSP must be auto, on or off/);
+  });
+
+  test("the context graph switch is 1, true, 0 or false, and anything else is a configuration error", () => {
+    expect(load({}).config.contextGraph).toBe(false);
+    expect(load({ WACHIMAN_CONTEXT_GRAPH: "" }).config.contextGraph).toBe(false);
+    expect(load({ WACHIMAN_CONTEXT_GRAPH: "1" }).config.contextGraph).toBe(true);
+    expect(load({ WACHIMAN_CONTEXT_GRAPH: "true" }).config.contextGraph).toBe(true);
+    expect(load({ WACHIMAN_CONTEXT_GRAPH: "0" }).config.contextGraph).toBe(false);
+    expect(load({ WACHIMAN_CONTEXT_GRAPH: "false" }).config.contextGraph).toBe(false);
+    expect(() => load({ WACHIMAN_CONTEXT_GRAPH: "yes" })).toThrow(
+      'WACHIMAN_CONTEXT_GRAPH must be 1, true, 0 or false (unset means off), got "yes".',
+    );
+  });
+
+  test("the context graph byte budget is a positive integer, default 24576", () => {
+    expect(load({}).config.contextGraphBytes).toBe(24576);
+    expect(load({ WACHIMAN_CONTEXT_GRAPH_BYTES: "4096" }).config.contextGraphBytes).toBe(4096);
+    for (const value of ["0", "-1", "1.5", "abc"]) {
+      expect(() => load({ WACHIMAN_CONTEXT_GRAPH_BYTES: value })).toThrow(/WACHIMAN_CONTEXT_GRAPH_BYTES must be a positive integer/);
+    }
+  });
+
+  test("the prompt dump directory is unset unless WACHIMAN_DUMP_PROMPTS names one", () => {
+    expect(load({}).config.dumpPrompts).toBeUndefined();
+    expect(load({ WACHIMAN_DUMP_PROMPTS: "" }).config.dumpPrompts).toBeUndefined();
+    expect(load({ WACHIMAN_DUMP_PROMPTS: "/tmp/prompts" }).config.dumpPrompts).toBe("/tmp/prompts");
   });
 
   test("the priority trial is on only with the exact value 1", () => {

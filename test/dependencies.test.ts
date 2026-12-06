@@ -114,6 +114,32 @@ describe("chalk and @clack/* stay in the terminal screens", () => {
   });
 });
 
+/** ADR 0002 approval rows, ADR 0074: the vendored tree-sitter runtime and grammars are loaded by `src/syntax/` only. */
+describe("vendored tree-sitter stays in src/syntax", () => {
+  const VENDORED = /(^|\/)vendor\/tree-sitter(\/|$)/;
+
+  test("only files under src/syntax/ import src/vendor/tree-sitter", () => {
+    const offenders = sourceFiles(SRC)
+      .filter((f) => !f.startsWith(join(SRC, "syntax") + "/") && !f.startsWith(join(SRC, "vendor") + "/"))
+      .filter((f) => specifiers(f).some(({ spec }) => VENDORED.test(spec)))
+      .map(rel);
+    expect(offenders).toEqual([]);
+  });
+
+  test("the scanner finds the vendored runtime by static and dynamic import", () => {
+    const sample = [
+      'import { Parser } from "../vendor/tree-sitter/web-tree-sitter.js";',
+      'const m = await import("./vendor/tree-sitter/x.js");',
+      'import { y } from "./syntax/parser.ts";',
+    ].join("\n");
+    expect(
+      specifiersOf(sample)
+        .filter(({ spec }) => VENDORED.test(spec))
+        .map(({ spec }) => spec),
+    ).toEqual(["../vendor/tree-sitter/web-tree-sitter.js", "./vendor/tree-sitter/x.js"]);
+  });
+});
+
 /** ADR 0066 decision 6, AC9: GitHub Actions never opens the usage log, so nothing it loads may reach the store or SQLite. */
 describe("the usage log stays out of GitHub Actions", () => {
   const USAGE_DIR = join(SRC, "usage") + "/";

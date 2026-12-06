@@ -871,7 +871,7 @@ export async function runLocal(
     const result = await reviewChange(
       input,
       {
-        ...reviewOptionsOf(config, config.budgetUsd, profile.kind === "managed" ? "isolated" : "default"),
+        ...reviewOptionsOf(config, config.budgetUsd, profile.kind === "managed" ? "isolated" : "default", true),
         ...(memory ? { memory } : {}),
         ...(siblingContext ? { distributed: siblingContext } : {}),
       },

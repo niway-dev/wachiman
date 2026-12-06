@@ -1,0 +1,299 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import { rmSync } from "node:fs";
+import { readHeadLines } from "../evidence.ts";
+import { buildIndex } from "../syntax/index.ts";
+import { buildContextGraph, type ContextGraphInput } from "./build.ts";
+import type { Resolver } from "./resolve.ts";
+import { GO_DIFF, GO_FILES, TS_DIFF, TS_FILES, writeRepo } from "./testing.ts";
+
+const roots: string[] = [];
+afterEach(() => {
+  for (const r of roots.splice(0)) rmSync(r, { recursive: true, force: true });
+});
+async function graphOf(files: Record<string, string>, diff: string, extra: Partial<ContextGraphInput> = {}) {
+  const repo = writeRepo(files);
+  roots.push(repo.root);
+  const index = await buildIndex(repo.root, repo.files);
+  return buildContextGraph({ index, diff, readFile: (f) => readHeadLines(repo.root, f), ...extra });
+}
+
+describe("buildContextGraph for Go", () => {
+  test("records the changed method, its receiver, who holds the lock and who does not", async () => {
+    const graph = await graphOf(GO_FILES, GO_DIFF);
+    expect(graph.symbols).toHaveLength(1);
+    const redact = graph.symbols[0]!;
+    expect(redact).toMatchObject({
+      name: "Redact",
+      kind: "method",
+      container: "Store",
+      signature: "func (s *Store) Redact(text string) string {",
+      file: "pkg/store/store.go",
+      startLine: 22,
+      endLine: 27,
+      changedLines: [24],
+      provenance: "ast",
+    });
+    expect(redact.receiver).toMatchObject({ name: "Store", kind: "struct", startLine: 5, endLine: 8 });
+    expect(redact.receiver!.fields.map((f) => [f.name, f.typeText, f.lock !== null])).toEqual([
+      ["mu", "sync.Mutex", true],
+      ["keys", "map[string]string", false],
+    ]);
+    expect(redact.receiver!.fields[0]!.lock).toEqual({
+      heldBy: [
+        { method: "Get", line: 17 },
+        { method: "Set", line: 11 },
+      ],
+      changedHolds: null,
+      provenance: "ast",
+    });
+  });
+
+  test("resolves the helper in another file and carries its body, skipping the standard library", async () => {
+    const graph = await graphOf(GO_FILES, GO_DIFF);
+    const redact = graph.symbols[0]!;
+    expect(redact.uses.map((u) => [u.name, u.file, u.startLine, u.endLine, u.provenance])).toEqual([
+      ["capText", "pkg/store/util.go", 3, 8, "ast"],
+    ]);
+    expect(redact.uses[0]!.body).toEqual([
+      "func capText(b string, n int) string {",
+      "\tif len(b) > n {",
+      "\t\treturn b[:n]",
+      "\t}",
+      "\treturn b",
+      "}",
+    ]);
+    expect(redact.ambiguous).toEqual([]);
+  });
+
+  test("lists callers production first, then the test, and the tests naming the symbol", async () => {
+    const redact = (await graphOf(GO_FILES, GO_DIFF)).symbols[0]!;
+    expect(redact.callers.total).toBe(2);
+    expect(redact.callers.shown.map((c) => [c.file, c.line, c.test, c.snippet])).toEqual([
+      ["pkg/runner/runner.go", 6, false, "return ks.Redact(out)"],
+      ["pkg/store/store_test.go", 7, true, 'if s.Redact("a") != "a" {'],
+    ]);
+    expect(redact.tests).toMatchObject([{ name: "TestRedact", file: "pkg/store/store_test.go", line: 5 }]);
+  });
+
+  test("marks the changed method as holding the lock when it locks it", async () => {
+    const files = {
+      ...GO_FILES,
+      "pkg/store/store.go": GO_FILES["pkg/store/store.go"]!.replace("\tfor k := range", "\ts.mu.Lock()\n\tfor k := range"),
+    };
+    const diff = [
+      "+++ b/pkg/store/store.go",
+      "@@ -22,2 +22,3 @@",
+      " func (s *Store) Redact(text string) string {",
+      "+\ts.mu.Lock()",
+      " \tfor k := range s.keys {",
+    ].join("\n");
+    const redact = (await graphOf(files, diff)).symbols[0]!;
+    expect(redact.receiver!.fields[0]!.lock).toMatchObject({ changedHolds: { line: 23 }, heldBy: [{ method: "Get" }, { method: "Set" }] });
+  });
+});
+
+describe("buildContextGraph for TypeScript", () => {
+  test("resolves an imported function, lists the class fields, callers and tests", async () => {
+    const graph = await graphOf(TS_FILES, TS_DIFF);
+    expect(graph.symbols).toHaveLength(1);
+    const add = graph.symbols[0]!;
+    expect(add).toMatchObject({ name: "add", container: "Service", signature: "add(n: number) {", changedLines: [6] });
+    expect(add.receiver).toMatchObject({ name: "Service", kind: "class" });
+    expect(add.receiver!.fields.map((f) => [f.name, f.lock])).toEqual([["total", null]]);
+    expect(add.uses.map((u) => [u.name, u.file])).toEqual([["double", "src/math.ts"]]);
+    expect(add.callers.shown.map((c) => [c.file, c.line, c.test])).toEqual([
+      ["src/service.ts", 12, false],
+      ["src/service.test.ts", 5, true],
+    ]);
+    expect(add.tests.map((t) => [t.name, t.file])).toEqual([["service.test.ts", "src/service.test.ts"]]);
+  });
+});
+
+describe("caps and limits", () => {
+  test("cuts a used body to 40 lines and every line to 160 characters", async () => {
+    const body = Array.from({ length: 60 }, (_, i) => `  const v${i} = ${"x".repeat(200)};`);
+    const files = {
+      "src/big.ts": ["export function big() {", ...body, "}", ""].join("\n"),
+      "src/main.ts": 'import { big } from "./big";\nexport function main() {\n  return big();\n}\n',
+    };
+    const diff = "+++ b/src/main.ts\n@@ -3,1 +3,1 @@\n-  return 1;\n+  return big();";
+    const use = (await graphOf(files, diff)).symbols[0]!.uses[0]!;
+    expect(use.body).toHaveLength(40);
+    expect(use.bodyCut).toBe(true);
+    expect(Math.max(...use.body.map((l) => l.length))).toBe(160);
+  });
+
+  const hotRepo = (references: number) => {
+    const callers = Array.from({ length: references - 1 }, (_, i) => `export const c${i} = () => hot();`).join("\n");
+    return {
+      "src/hot.ts": "export function hot() {\n  return 1;\n}\n",
+      "src/callers.ts": `import { hot } from "./hot";\n${callers}\n`,
+      "src/hot.test.ts": 'import { hot } from "./hot";\ntest("hot", () => hot());\n',
+    };
+  };
+  const hotDiff = "+++ b/src/hot.ts\n@@ -2,1 +2,1 @@\n-  return 0;\n+  return 1;";
+
+  test("drops callers and tests for a name with exactly 50 references repo-wide", async () => {
+    const hot = (await graphOf(hotRepo(50), hotDiff)).symbols[0]!;
+    expect(hot.callers).toEqual({ total: 0, shown: [], commonName: 50 });
+    expect(hot.tests).toEqual([]);
+  });
+
+  test("keeps a name with exactly 49 references and caps the callers shown at 6", async () => {
+    const hot = (await graphOf(hotRepo(49), hotDiff)).symbols[0]!;
+    expect(hot.callers.total).toBe(49);
+    expect(hot.callers.shown).toHaveLength(6);
+    expect(hot.callers.commonName).toBeNull();
+    expect(hot.tests).not.toEqual([]);
+  });
+
+  test("keeps the changed symbols to the cap and counts the rest", async () => {
+    const defs = Array.from({ length: 4 }, (_, i) => `export function f${i}() {\n  return ${i};\n}\n`).join("");
+    const diff = [
+      "+++ b/src/many.ts",
+      "@@ -0,0 +1,12 @@",
+      ...defs
+        .trimEnd()
+        .split("\n")
+        .map((l) => `+${l}`),
+    ].join("\n");
+    const graph = await graphOf({ "src/many.ts": defs }, diff, { caps: { symbols: 3 } });
+    expect(graph.symbols.map((s) => s.name)).toEqual(["f0", "f1", "f2"]);
+    expect(graph.symbolsOmitted).toBe(1);
+  });
+});
+
+describe("a call on a parameter of the changed function", () => {
+  const files = {
+    "p/a.go": "package p\n\ntype A struct{}\n\nfunc (A) Run() {}\n\nfunc Use(x int, a, b *B) {\n\tb.Run()\n}\n",
+    "p/b.go": "package p\n\ntype B struct{}\n\nfunc (B) Run() {}\n",
+  };
+
+  test("is typed by the signature, so a same-file method of another type is not taken", async () => {
+    const graph = await graphOf(files, "+++ b/p/a.go\n@@ -8,1 +8,1 @@\n-\tb.Walk()\n+\tb.Run()");
+    expect(graph.symbols[0]!.uses.map((u) => [u.name, u.file])).toEqual([["Run", "p/b.go"]]);
+  });
+});
+
+describe("a definition the diff removed whole", () => {
+  test("is listed as removed, and the definition after it is not a changed symbol", async () => {
+    const files = { "p/a.go": "package p\n\nfunc Survives() {\n\tdo()\n}\n" };
+    const graph = await graphOf(
+      files,
+      ["+++ b/p/a.go", "@@ -2,3 +2,2 @@", " ", "-func Deleted() {}", " func Survives() {", " \tdo()"].join("\n"),
+    );
+    expect(graph.symbols).toEqual([]);
+    expect(graph.removed).toEqual([{ file: "p/a.go", name: "Deleted", removed: true }]);
+  });
+});
+
+describe("removed definitions past the symbol cap", () => {
+  test("are capped, and the rest is counted in a note", async () => {
+    const files = { "p/a.go": "package p\n\nfunc Survives() {\n\tdo()\n}\n" };
+    const gone = Array.from({ length: 5 }, (_, i) => `-func Gone${i}() {}`);
+    const diff = ["+++ b/p/a.go", "@@ -2,7 +2,2 @@", " ", ...gone, " func Survives() {", " \tdo()"].join("\n");
+    const graph = await graphOf(files, diff, { caps: { symbols: 2 } });
+    expect(graph.removed.map((r) => r.name)).toEqual(["Gone0", "Gone1"]);
+    expect(graph.notes).toContain("3 more removed symbols not shown");
+  });
+});
+
+describe("a call to a same-named definition", () => {
+  const files = {
+    "srv/db.go": "package srv\n\ntype DB struct{}\n\nfunc (d *DB) Close() error {\n\treturn nil\n}\n",
+    "srv/server.go": "package srv\n\ntype Server struct {\n\tdb *DB\n}\n\nfunc (s *Server) Close() error {\n\treturn s.db.Close()\n}\n",
+  };
+
+  test("a wrapper that delegates to another type's method lists the callee", async () => {
+    const graph = await graphOf(files, "+++ b/srv/server.go\n@@ -8,1 +8,1 @@\n-\treturn nil\n+\treturn s.db.Close()");
+    expect(graph.symbols[0]!.uses.map((u) => [u.name, u.file])).toEqual([["Close", "srv/db.go"]]);
+  });
+
+  test("recursion is still not a use", async () => {
+    const recursive = { "srv/server.go": "package srv\n\nfunc Walk(n int) int {\n\treturn Walk(n - 1)\n}\n" };
+    const graph = await graphOf(recursive, "+++ b/srv/server.go\n@@ -4,1 +4,1 @@\n-\treturn 0\n+\treturn Walk(n - 1)");
+    expect(graph.symbols[0]!.uses).toEqual([]);
+    expect(graph.symbols[0]!.ambiguous).toEqual([]);
+  });
+});
+
+describe("ambiguous names and the resolver", () => {
+  const files = {
+    "a/one.go": "package a\n\nfunc Shared() int {\n\treturn 1\n}\n",
+    "b/two.go": "package b\n\nfunc Shared() int {\n\treturn 2\n}\n",
+    "c/main.go": "package c\n\nfunc Main() int {\n\treturn Shared()\n}\n",
+  };
+  const diff = "+++ b/c/main.go\n@@ -4,1 +4,1 @@\n-\treturn 0\n+\treturn Shared()";
+
+  test("lists the candidates only when no resolver is given", async () => {
+    const main = (await graphOf(files, diff)).symbols[0]!;
+    expect(main.uses).toEqual([]);
+    expect(main.ambiguous).toEqual([
+      {
+        name: "Shared",
+        candidates: [
+          { file: "a/one.go", line: 3 },
+          { file: "b/two.go", line: 3 },
+        ],
+      },
+    ]);
+  });
+
+  test("asks the resolver for an ambiguous name and uses its answer, with provenance lsp", async () => {
+    const asked: [string, number, number][] = [];
+    const resolver: Resolver = {
+      async definition(file, line, col) {
+        asked.push([file, line, col]);
+        return { file: "b/two.go", line: 3 };
+      },
+    };
+    const main = (await graphOf(files, diff, { resolver })).symbols[0]!;
+    expect(asked).toEqual([["c/main.go", 4, 8]]);
+    expect(main.uses.map((u) => [u.name, u.file, u.provenance])).toEqual([["Shared", "b/two.go", "lsp"]]);
+    expect(main.ambiguous).toEqual([]);
+  });
+
+  test("asks about the column of the reference itself, not of the first occurrence of the name on the line", async () => {
+    const lines = { ...files, "c/main.go": "package c\n\nfunc Main() int {\n\treturn Wrap(ReShared) + Shared()\n}\n" };
+    const asked: number[] = [];
+    const resolver: Resolver = { definition: async (_file, _line, col) => (asked.push(col), { file: "b/two.go", line: 3 }) };
+    await graphOf(lines, "+++ b/c/main.go\n@@ -4,1 +4,1 @@\n-\treturn 0\n+\treturn Wrap(ReShared) + Shared()", { resolver });
+    expect(asked).toEqual(["\treturn Wrap(ReShared) + Shared()".lastIndexOf("Shared")]);
+  });
+
+  test("never asks the resolver about a name the index resolved, and caps the questions", async () => {
+    let asked = 0;
+    const resolver: Resolver = { definition: async () => (asked++, null) };
+    await graphOf(GO_FILES, GO_DIFF, { resolver });
+    expect(asked).toBe(0);
+    const twice = (name: string) => ({
+      [`a/${name}.go`]: `package a\n\nfunc ${name}() {}\n`,
+      [`b/${name}.go`]: `package b\n\nfunc ${name}() {}\n`,
+    });
+    const main = ["package c", "", "func Main() {", "\tP()", "\tQ()", "\tR()", "}", ""].join("\n");
+    const many = { ...twice("P"), ...twice("Q"), ...twice("R"), "c/main.go": main };
+    const wide = [
+      "+++ b/c/main.go",
+      "@@ -0,0 +1,7 @@",
+      ...main
+        .trimEnd()
+        .split("\n")
+        .map((l) => `+${l}`),
+    ].join("\n");
+    asked = 0;
+    const capped = await graphOf(many, wide, { resolver, caps: { resolverCalls: 2 } });
+    expect(asked).toBe(2);
+    expect(capped.symbols[0]!.ambiguous.map((a) => a.name)).toEqual(["P", "Q", "R"]);
+    expect(capped.notes).toEqual(["language server questions capped at 2"]);
+  });
+
+  test("falls back to the candidates when the resolver throws or answers nothing useful", async () => {
+    const resolver: Resolver = {
+      definition: async () => {
+        throw new Error("down");
+      },
+    };
+    const main = (await graphOf(files, diff, { resolver })).symbols[0]!;
+    expect(main.ambiguous).toHaveLength(1);
+  });
+});

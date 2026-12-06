@@ -115,7 +115,16 @@ interface Framing {
   diff: string;
   /** What the review covers, when it is not the whole pull request (a re-review): the same words as the review call's prompt. Absent: the prompt says nothing of scope. */
   scope?: string;
+  /**
+   * The context graph's paragraph and block, already joined, or empty. With one, the blocks every K9 call of the change
+   * shares come first (framing, every file, the rules, the graph) and what differs by batch or unit after them, so the
+   * calls share one prefix; without one the prompt is what it always was.
+   */
+  graph?: string;
 }
+
+const K9_LINES = `Each diff line starts with its line number in the file at the head commit (blank for removed
+lines). Use that number as a finding's \`line\`. Report paths relative to the repository root.`;
 
 const framingHead = (o: Framing) => `You are reviewing ${o.describe}, checked out at its head commit ${o.headSha}.
 The pull request's title, body and author are in ${o.dir}/pr.json.${o.scope ? `\nThe review covers ${o.scope}.` : ""}
@@ -126,8 +135,7 @@ ${o.everyFile}
 You look at these files, and their diff is at the end of this prompt:
 ${o.fileList}
 
-Each diff line starts with its line number in the file at the head commit (blank for removed
-lines). Use that number as a finding's \`line\`. Report paths relative to the repository root.
+${K9_LINES}
 
 `;
 
@@ -142,11 +150,43 @@ ${o.diff}
 </diff>`;
 
 /**
+ * The framing around one task (no trailing newline). Without a graph: the head, the task, then evidence, rules and diff.
+ * With one: framing, every file, rules and graph first, so every call of the change shares that prefix, and what
+ * differs by batch or unit after it.
+ */
+function framed(o: Framing, task: string): string {
+  if (!o.graph) return `${framingHead(o)}${task}\n${framingTail(o)}`;
+  return `You are reviewing ${o.describe}, checked out at its head commit ${o.headSha}.
+
+Every file the review covers, for orientation:
+${o.everyFile}
+
+${o.rules}${o.instructions}
+
+${o.graph.trimEnd()}
+
+The pull request's title, body and author are in ${o.dir}/pr.json.${o.scope ? `\nThe review covers ${o.scope}.` : ""}
+
+You look at these files, and their diff is at the end of this prompt:
+${o.fileList}
+
+${K9_LINES}
+
+${task}
+${o.evidence ? `\n${o.evidence}\n` : ""}
+<diff>
+${o.diff}
+</diff>`;
+}
+
+/**
  * The prompt for one K9 unit over one batch. It shares the framing of the normal call (what is being
  * reviewed, the files, the diff) and replaces its task with the unit's.
  */
 export function buildK9Prompt(o: Framing & { unit: K9Unit }): string {
-  return `${framingHead(o)}## Your only task: ${o.unit.title}
+  return framed(
+    o,
+    `## Your only task: ${o.unit.title}
 
 Another reviewer covers everything else in this change. You look for one kind of defect only, and
 you look for it thoroughly. Read the changed files in full and every file the changed code calls or
@@ -159,12 +199,14 @@ diff now reaches. Do not report documentation, comments, naming, style, missing 
 quality. Each finding states the concrete sequence of events, with values, and cites the file and
 line of every step; before reporting it, look for the code that would prevent it, and report it
 only if nothing does. An empty list of findings is a normal answer.
-${RETURN_INSTRUCTION}
-${framingTail(o)}`;
+${RETURN_INSTRUCTION}`,
+  );
 }
 
 export function buildOwnPrompt(o: Framing & { file: string; text: string }): string {
-  return `${framingHead(o)}## Your task: the repository's own review prompt
+  return framed(
+    o,
+    `## Your task: the repository's own review prompt
 
 This task comes from the repository's own review prompt, \`${o.file}\`. It says what to look for
 and how to judge it. Another reviewer covers Wachiman's own review of this change. The diff and the
@@ -174,6 +216,6 @@ ${o.text.trimEnd()}
 
 Report only findings that you can tie to lines of this diff, or to code the diff now reaches. An
 empty list of findings is a normal answer.
-${RETURN_INSTRUCTION}
-${framingTail(o)}`;
+${RETURN_INSTRUCTION}`,
+  );
 }

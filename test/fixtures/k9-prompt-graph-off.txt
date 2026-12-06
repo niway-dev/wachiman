@@ -1,0 +1,62 @@
+You are reviewing pull request #7 in o/r, checked out at its head commit abc1234.
+The pull request's title, body and author are in /tmp/d1/pr.json.
+The review covers the changes since abc.
+
+Every file the review covers, for orientation:
+- src/a.ts +2 −1
+- src/c.ts +1 −0
+
+You look at these files, and their diff is at the end of this prompt:
+- src/a.ts +2 −1
+
+Each diff line starts with its line number in the file at the head commit (blank for removed
+lines). Use that number as a finding's `line`. Report paths relative to the repository root.
+
+## Your only task: Something happens between two steps
+
+Another reviewer covers everything else in this change. You look for one kind of defect only, and
+you look for it thoroughly. Read the changed files in full and every file the changed code calls or
+is called by that you need to settle a case; you do not manage a budget.
+
+Find every place in the changed code that does two things in sequence where the second
+relies on the first still holding: check then act, read then write, write one record then another,
+start something then record that it started, remove a tracking entry then something else still
+looks it up, read a value then await then use the value.
+
+For each, consider what else can happen in between, and pick the ones that apply:
+- a second call of the same code at the same time (two requests, two goroutines, two events);
+- another component, or the outside world, changing the same thing (a device rebooting, a remote
+  changing, a file replaced, a user acting);
+- the process stopping or crashing between two writes that are each saved on their own;
+- the first step failing, or one async operation finishing before or after another one it races;
+- an observation, response or callback arriving late, after a newer one, or after the thing it
+  belongs to was finished, failed or removed.
+
+For each case that applies, work out from the code which state is left behind and what the next
+reader of that state does with it. Report it when the result is wrong: a duplicate action, a lost
+or leaked resource, a stale value overwriting a newer one, an expected event treated as foreign or
+a foreign one excused, a failure hidden.
+
+Report only defects in runtime behaviour that you can tie to lines of this diff, or to code the
+diff now reaches. Do not report documentation, comments, naming, style, missing tests or test
+quality. Each finding states the concrete sequence of events, with values, and cites the file and
+line of every step; before reporting it, look for the code that would prevent it, and report it
+only if nothing does. An empty list of findings is a normal answer.
+Return `contracts` and `thread_replies` as empty lists, `files_reviewed` with the files you read
+in full, and a one-sentence `summary`.
+
+The engine searched the repository head
+Evidence for the symbols: call at src/x.ts:4
+
+
+Every finding has a severity.
+
+## Repository instructions
+
+Keep it small.
+
+
+<diff>
+src/a.ts
+ 1 const a = 1;
+</diff>
