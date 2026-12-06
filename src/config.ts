@@ -106,6 +106,12 @@ export interface EngineConfig {
   /** Where `mode` came from, as for `modelSource`; `command` is set by the review that honours the command. */
   modeSource?: ModeSource;
   /**
+   * `wachiman local --exec`: the `repro` K9 unit may run a bounded list of test commands (docs/exec.md).
+   * Set only by `runLocal` after the consent check; `loadConfig` never sets it and no environment
+   * variable or `.wachiman.yml` key can, so no CI path reaches it (ADR 0064, SECURITY.md).
+   */
+  exec?: true;
+  /**
    * `WACHIMAN_MAX_TURNS`: the most agent turns one provider call may take. Passed as
    * `--max-turns` (Claude Code); Codex has no equivalent and ignores it.
    */

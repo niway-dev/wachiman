@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { UsageError, loadConfig } from "./config";
 import { armFor } from "./priority";
+import { EXEC_ALLOWED_BASH_PATTERNS } from "./exec/sandbox";
 import { providerLine } from "./sinks/common";
 import { evaluate, type LoopFinding } from "./loop/stop-rule";
 import {
@@ -1963,5 +1964,102 @@ describe("--allow-web-fetch: the patrol and K9 calls (spec 7B phase 2)", () => {
   test("the options a pull request run or a workflow gets never carry the grant", () => {
     expect(reviewOptionsOf(loadConfig({ WACHIMAN_VERIFY: "0" }), 5)).not.toHaveProperty("allowWebFetch");
     expect(reviewOptionsOf(loadConfig({ WACHIMAN_VERIFY: "0" }), 5, "ci", true)).not.toHaveProperty("allowWebFetch");
+  });
+});
+
+describe("bounded local execution (`exec`)", () => {
+  const isRepro = (r: ProviderRequest) => requestPromptText(r).includes("## Your only task: Reproduce a suspected defect by running it");
+  const answer = () => ({ costUsd: 0.1, structuredOutput: out({ files_reviewed: ["src/a.ts"], summary: "ok" }) });
+  const providerFor = (calls: number) => new FakeProvider(Array.from({ length: calls }, () => answer));
+  const withLenses = async (value: string | undefined, run: () => Promise<void>) => {
+    const saved = process.env.WACHIMAN_LENSES;
+    if (value === undefined) delete process.env.WACHIMAN_LENSES;
+    else process.env.WACHIMAN_LENSES = value;
+    try {
+      await run();
+    } finally {
+      if (saved === undefined) delete process.env.WACHIMAN_LENSES;
+      else process.env.WACHIMAN_LENSES = saved;
+    }
+  };
+
+  test("off by default: one call, and no request of any kind carries a command rule", async () => {
+    await withLenses(undefined, async () => {
+      const provider = providerFor(4);
+      await reviewChange(branchInput(), options(), coreDeps(provider).deps);
+      expect(provider.requests).toHaveLength(1);
+      expect(provider.requests.some((r) => r.execTools !== undefined)).toBe(false);
+    });
+  });
+
+  test("detective without exec runs the same three units, none of them with a shell", async () => {
+    await withLenses(undefined, async () => {
+      const provider = providerFor(4);
+      const result = await reviewChange(branchInput(), options({ mode: "detective" }), coreDeps(provider).deps);
+      expect(provider.requests).toHaveLength(4);
+      expect(result.provider.k9Units).toEqual(["between", "outside", "twice"]);
+      expect(provider.requests.some((r) => "execTools" in r)).toBe(false);
+    });
+  });
+
+  test("exec adds one repro call per batch with code, and that call alone carries the bounded rules", async () => {
+    await withLenses(undefined, async () => {
+      const provider = providerFor(4);
+      const result = await reviewChange(branchInput(), options({ exec: true }), coreDeps(provider).deps);
+      expect(provider.requests).toHaveLength(2);
+      const repro = provider.requests.filter(isRepro);
+      expect(repro).toHaveLength(1);
+      expect(repro[0].execTools).toEqual([...EXEC_ALLOWED_BASH_PATTERNS]);
+      expect(repro[0].execTools).not.toContain("Bash");
+      expect(repro[0].allowedTools).toEqual(["read", "glob", "grep"]);
+      expect(provider.requests.filter((r) => !isRepro(r)).every((r) => r.execTools === undefined)).toBe(true);
+      expect(result.provider.k9Units).toEqual(["repro"]);
+    });
+  });
+
+  test("exec on top of detective runs the three units and repro, and only repro gets a shell", async () => {
+    await withLenses(undefined, async () => {
+      const provider = providerFor(5);
+      const result = await reviewChange(branchInput(), options({ mode: "detective", exec: true }), coreDeps(provider).deps);
+      expect(provider.requests).toHaveLength(5);
+      expect(result.provider.k9Units).toEqual(["between", "outside", "twice", "repro"]);
+      expect(provider.requests.filter((r) => r.execTools !== undefined).every(isRepro)).toBe(true);
+      expect(provider.requests.filter(isRepro)).toHaveLength(1);
+    });
+  });
+
+  test("a batch without code runs no repro call even with exec", async () => {
+    await withLenses(undefined, async () => {
+      const input = branchInput();
+      input.files = [{ filename: "docs/guide.md", additions: 1, deletions: 0, patch: "@@ -1,1 +1,2 @@\n one\n+two" }];
+      mkdirSync(join(input.headDir, "docs"), { recursive: true });
+      writeFileSync(join(input.headDir, "docs/guide.md"), "one\ntwo\n");
+      const provider = new FakeProvider([
+        (r) => ({ costUsd: 0.1, structuredOutput: out({ files_reviewed: partFiles(requestPromptText(r)), summary: "ok" }) }),
+      ]);
+      await reviewChange(input, options({ exec: true }), coreDeps(provider).deps);
+      expect(provider.requests).toHaveLength(1);
+      expect(provider.requests.some(isRepro)).toBe(false);
+    });
+  });
+
+  test("WACHIMAN_LENSES=all+repro without exec runs the repro prompt with no shell at all", async () => {
+    await withLenses("all+repro", async () => {
+      const provider = providerFor(5);
+      await reviewChange(branchInput(), options(), coreDeps(provider).deps);
+      expect(provider.requests.filter(isRepro)).toHaveLength(1);
+      expect(provider.requests.some((r) => r.execTools !== undefined)).toBe(false);
+    });
+  });
+
+  test("the repro prompt gives the unit's limits and its reproduction rule", async () => {
+    await withLenses(undefined, async () => {
+      const provider = providerFor(2);
+      await reviewChange(branchInput(), options({ exec: true }), coreDeps(provider).deps);
+      const text = requestPromptText(provider.requests.find(isRepro)!);
+      expect(text).toContain("at most 5 commands");
+      expect(text).toContain("30 seconds");
+      expect(text).toContain("ten lines or fewer");
+    });
   });
 });

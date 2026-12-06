@@ -62,6 +62,7 @@ import {
   type K9Unit,
   type ReviewMode,
 } from "./lenses";
+import { EXEC_ALLOWED_BASH_PATTERNS } from "./exec/sandbox";
 import {
   ESTIMATE_NOTE,
   NO_USAGE,
@@ -3417,7 +3418,7 @@ async function settledOnError<T>(deps: Deps, grant: SpendGrant, run: () => Promi
  * The K9 units a run of this configuration adds to every batch: the mode's list, or what the
  * experiment variable `WACHIMAN_LENSES` names. One place, so the estimate, the calls and the footer agree.
  */
-export const k9UnitsOf = (mode: ReviewMode): K9Unit[] => k9UnitsFor(mode, process.env.WACHIMAN_LENSES);
+export const k9UnitsOf = (mode: ReviewMode, exec = false): K9Unit[] => k9UnitsFor(mode, process.env.WACHIMAN_LENSES, exec);
 
 /**
  * The K9 units a batch runs: none in a batch without code, and a unit with a trigger (`applies`) only when one of the
@@ -3469,7 +3470,7 @@ export function estimateFor(
   ownPrompt?: OwnPromptRole | { runs: OwnPromptRole; paths?: readonly string[] },
 ): ReviewEstimate {
   const planned = planBatches(files, { maxLines: config.batchLines, maxChars: config.batchChars }, rules);
-  const units = k9UnitsOf(config.mode);
+  const units = k9UnitsOf(config.mode, config.exec === true);
   const own = typeof ownPrompt === "string" ? { runs: ownPrompt } : ownPrompt;
   const ownBatches = own?.runs === "beside" ? planned.filter((b) => ownPromptRunsOn(own, b.files)).length : 0;
   return estimateReview(files, {
@@ -3948,6 +3949,8 @@ export interface ReviewOptions {
   effort: Effort;
   /** `patrol` (the default) or `detective`: the mode fixes the K9 units every batch adds to its review call. Absent means patrol. */
   mode?: ReviewMode;
+  /** `wachiman local --exec`: the `repro` K9 unit joins every batch with code and may run the bounded commands of `EXEC_ALLOWED_BASH_PATTERNS`. Absent: no call can run a command. */
+  exec?: true;
   trigger?: Trigger;
   profile: Profile;
   /**
@@ -4034,6 +4037,7 @@ export function reviewOptionsOf(config: EngineConfig, totalBudgetUsd: number, pr
     model: config.model,
     effort: config.effort,
     mode: config.mode,
+    ...(config.exec ? { exec: true as const } : {}),
     trigger: config.trigger,
     profile,
     ...(config.verify
@@ -4122,7 +4126,7 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
   if (lockfile.findings.length > 0) core.log(`Lockfile check: ${lockfile.findings.length} finding(s), no model call.`);
   const { reviewable: kept, unreviewable } = splitUnreviewable(filtered.kept, input.headDir);
   const mode = options.mode ?? "patrol";
-  const k9Units = k9UnitsOf(mode);
+  const k9Units = k9UnitsOf(mode, options.exec === true);
   const totalBudget = options.totalBudgetUsd;
   // The memory exceptions that may act on this diff (ADR 0057). The reserves of the verifier and of
   // the matching call are taken first, so the batches cannot spend them; the gate in `review`
@@ -4240,6 +4244,7 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
     costTags: { repo: change.repository.name, ...(number ? { pr: Number(number) } : {}) },
     ...(k9Units.length > 0 ? { k9Units } : {}),
     ...(options.k9Coverage ? { k9Coverage: true } : {}),
+    ...(options.exec ? { exec: true as const } : {}),
     ...(input.ownPrompt ? { ownPrompt: input.ownPrompt } : {}),
     ...(mode === "patrol-v2" ? { patrolV2: true as const } : {}),
     // Patrol v2 has its own hunk-ledger prompt and schema. Keep it off the split path.
@@ -6370,6 +6375,8 @@ export interface ReviewContext {
   k9Units?: readonly K9Unit[];
   /** The K9 calls ask for `checked_sites` (`WACHIMAN_K9_COVERAGE`). Absent: they do not. */
   k9Coverage?: boolean;
+  /** `local --exec`: the `repro` unit's call gets the bounded shell; no other call does. */
+  exec?: true;
   ownPrompt?: OwnPrompt;
   /** The mode is `patrol-v2`: each batch's prompt asks for a hunk ledger and its schema requires one. */
   patrolV2?: true;
@@ -7158,6 +7165,7 @@ async function reviewBatch(
             k9Schema,
             readDirs,
             ctx.allowWebFetch === true,
+            ctx.exec && unit.id === "repro" ? EXEC_ALLOWED_BASH_PATTERNS : undefined,
           ),
         budgetUsd,
       ).then((r) => ({ unit, r })),
@@ -7546,6 +7554,8 @@ export async function runProvider(
   extraDirs: string[] = [],
   /** `wachiman local --allow-web-fetch`: the call may also fetch pages (WebFetch). Absent: read-only tools only. */
   webFetch = false,
+  /** `local --exec`, the `repro` unit only: the bounded shell commands this call may run. Every other call passes none. */
+  execTools?: readonly string[],
 ) {
   const started = Date.now();
   const addDirs = [dir, ...extraDirs];
@@ -7573,6 +7583,7 @@ export async function runProvider(
           timeoutMs: limits.callTimeoutS * 1000,
           outputSchema: schema,
           promptViaStdin: true,
+          ...(execTools ? { execTools } : {}),
         }
       : {
           systemPrompt: prompt.systemPrompt,
@@ -7586,6 +7597,7 @@ export async function runProvider(
           timeoutMs: limits.callTimeoutS * 1000,
           outputSchema: schema,
           promptViaStdin: true,
+          ...(execTools ? { execTools } : {}),
         };
   const callId = recordBegin(deps, { ...what, model: limits.model });
   let result: Awaited<ReturnType<ProviderAdapter["run"]>>;
