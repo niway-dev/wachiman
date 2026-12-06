@@ -1,26 +1,26 @@
 # Plan: prompt efficiency and adaptive patrol with Claude subagents
 
-Status: working plan, nothing implemented yet. Baseline commit: `0f4e6cd` (`main`, after context graph
-[#396](https://github.com/niway-dev/wachiman/pull/396)). Companion to the gap-kinds plan in
-[#327](https://github.com/niway-dev/wachiman/pull/327) and the cost backlog in
-[2026-12-05-cost-optimization-issues.md](2026-12-05-cost-optimization-issues.md), governed by
-[ADR 0067](../adr/0067-review-depth-is-one-mode-setting-and-patrol-stays-the-default.md),
-[ADR 0068](../adr/0068-a-k9-unit-joins-or-stays-in-detective-only-on-repeated-held-out-evidence-within-a-budget.md)
-and
-[ADR 0074](../adr/0074-the-context-graph-goes-from-changed-code-to-what-it-uses-on-vendored-tree-sitter-with-an-optional-language-server.md).
+Status: five-plan suite audited at `8b3da39d` in
+[draft PR #401](https://github.com/niway-dev/wachiman/pull/401). Historical benchmark baseline:
+`0f4e6cd`, after the [context graph change](https://github.com/niway-dev/wachiman/pull/396).
+Implementation and paid measurements are pending.
 
-Each layer ships as its own pull request behind an experimental flag so nothing changes for default
-users until repeated held-out measurements clear the promotion gate. Each merged pull request updates
-this file; the final promotion pull request deletes it.
+Each review experiment is opt-in and off by default. The
+[review modes ADR](../adr/0067-review-depth-is-one-mode-setting-and-patrol-stays-the-default.md)
+keeps released Patrol as the default and Detective as the blind K9 mode. The
+[K9 admission ADR](../adr/0068-a-k9-unit-joins-or-stays-in-detective-only-on-repeated-held-out-evidence-within-a-budget.md)
+governs changes to Detective and informs the Adaptive Patrol experiment. The
+[context graph ADR](../adr/0074-the-context-graph-goes-from-changed-code-to-what-it-uses-on-vendored-tree-sitter-with-an-optional-language-server.md)
+has its own gate.
 
-## Plan suite index (for audit and subagent execution)
+## Plan suite
 
-| Document | Purpose | Execute order |
+| Document | Scope | Order |
 | --- | --- | --- |
-| [2026-12-05-cost-optimization-issues.md](2026-12-05-cost-optimization-issues.md) | 5-issue cost backlog from benchmark token fits + Issue 1 (`cacheWrite`) dollar math | Reference across all PRs |
-| [2026-12-05-plan-1-provider-request-and-cache-prefix.md](2026-12-05-plan-1-provider-request-and-cache-prefix.md) | Split `ProviderRequest` (`systemPrompt`, `sharedPrefix`, `taskSuffix`), static `--system-prompt`, prefix-safe `locate.ts`, isolation + live cache probe | **PR 1 (first)** |
-| [2026-12-05-plan-2-multi-provider-native-adapters.md](2026-12-05-plan-2-multi-provider-native-adapters.md) | Local-CLI-first native adapters for Claude, Codex (static instructions + turn cap + `multi_agent`), and Gemini (local CLI + API `CachedContent`), plus model tiers & ToS boundaries | **PR 2a / 2b** |
-| [2026-12-05-plan-3-lean-prompt-and-adaptive-patrol.md](2026-12-05-plan-3-lean-prompt-and-adaptive-patrol.md) | Arm D lean adversarial prompt, Adaptive Patrol (`engine` 2-phase vs `native` subagents), Cost Issues 2–5, and cheap-to-expensive benchmark funnel | **PR 3 / 4a / 4b / 5** |
+| [Cost backlog](2026-12-05-cost-optimization-issues.md) | Five cost issues, measured shares and conditional savings. | Reference across PRs |
+| [Plan 1](2026-12-05-plan-1-provider-request-and-cache-prefix.md) | Static Claude instructions, shared batch layout and mock isolation. | **PR 1** |
+| [Plan 2](2026-12-05-plan-2-multi-provider-native-adapters.md) | Experimental Codex instructions and command limit, then Gemini API. | **PR 2a / 2b** |
+| [Plan 3](2026-12-05-plan-3-lean-prompt-and-adaptive-patrol.md) | Lean prompt, engine and native Adaptive Patrol, verifier and promotion. | **PR 3 / 4a / 4b / 5** |
 
 ## In one minute
 
@@ -33,30 +33,13 @@ vs 8 caught + 1 partial in the first pass). Subsequent experiments established t
 `t3code` escaped bugs), but at 2.6x to 4x the cost ($0.98–$1.45/PR vs $0.37–$0.38/PR) and with high
 minor-finding volume.
 
-Auditing `src/providers/claude-code.ts`, `src/engine.ts`, `src/lenses.ts`, and real benchmark token
-traces shows two compound bottlenecks that no prompt rewording alone has touched yet:
-
-1. **Claude Code adapter & cache waste.** Every `claude -p` call loads Claude Code's full coding-agent
-   system prompt (~12k–18k tokens for tools like `Edit`/`Bash` that are disabled), starts in a random
-   `mkdtempSync` directory that invalidates cross-call system-prompt caching, and fires `patrol` + 3
-   `K9` calls cold in parallel with mismatched prefixes. Real runs pay 51k–81k `cacheWrite` tokens in
-   patrol and **169k–268k `cacheWrite` tokens** (3.3x–4x) and up to **101 turns** in detective.
-2. **Cognitive dilution & form-filling in patrol's prompt.** One call is asked to read every file in
-   full, audit docs/CSS/tests, emit `risk_facts`, `judgement`, `contracts`, `thread_replies`, and
-   `summary`, and classify findings across 3 axes under ~1,731–2,689 words of prose rules with known
-   redundancies and contradictions. In the 24-event comparison, **38 of Wachiman's 64 findings (59%)**
-   were "add a test" or doc wording, while the model rationalized real bugs inside closed `contracts`.
-
-This plan rewrites both the **prompt architecture** and the **patrol execution flow** from first
-principles in three incremental, independently measurable layers:
-
-- **Layer 1 (start here):** Static `--system-prompt` and byte-identical cacheable PR prefix in
-  `claude-code.ts` + isolation and live cache verification.
-- **Layer 2:** Lean adversarial patrol prompt (Arm D) paired with `context-graph` (`0f4e6cd`) and
-  targeted reads instead of full-file reads.
-- **Layer 3:** Adaptive Patrol with subagents — prototyping and benchmarking **both** Option 1
-  (native Claude `--agents` / `Agent` tool inside one session) and Option 2 (engine-orchestrated
-  2-phase Lead Triage -> 0..3 cached Specialist calls) head to head.
+The current adapter sends scratch locations before the user prompt, and Patrol and K9 render
+different framing. Measured cache writes reached 51k–81k tokens for Patrol and 169k–268k for
+Detective. The trials did not isolate the default prompt, tool results, cwd or the effect of a
+cold parallel launch. The review prompt also asks one call to read complete files, hunt bugs,
+answer threads and produce report data under 1,731–2,689 words of prose. In the 24-event comparison,
+38 of Wachiman's 64 findings concerned tests or documentation. In some misses the model described
+the relevant path in a closed contract without reporting the defect.
 
 ---
 
@@ -73,25 +56,17 @@ Measured token usage from
 | `patrol` | 1 | 11–30 | 51,571–81,067 | 275,788–1,283,751 | 12,080–24,474 | $0.30–$0.51 |
 | `detective` | 4 | 25–101 | 168,751–267,703 | 521,673–2,629,584 | 26,190–44,211 | $0.80–$1.29 |
 
-Root causes in code:
+Observed in code and the loopback audit:
 
-1. **Bloated default system prompt:** `buildClaudeArgs` (`src/providers/claude-code.ts:199-241`) passes
-   neither `--system-prompt` nor `--exclude-dynamic-system-prompt-sections`. Every call pays for
-   Claude Code's full interactive coding system prompt even though `--tools Read,Glob,Grep` removes
-   all editing and shell tools.
-2. **Per-call random `cwd` breaks cache:** `ClaudeCodeProvider.run` creates a fresh temp directory per
-   call (`mkdtempSync(join(tmpdir(), "wachiman-review-claude-"))` at
-   `src/providers/claude-code.ts:370`). Claude Code injects `cwd` into its default system prompt,
-   preventing cache reuse across batches and across patrol + K9 calls of the same batch.
-3. **Mismatched user-prompt prefixes:**
-   - `locatePrompt` (`src/providers/locate.ts:9-15`) prepends the per-batch random scratch `dir` at
-     byte 0 of the user message.
-   - `buildBatchPrompt` (`src/engine.ts:6156-6238`) and `buildK9Prompt` (`src/lenses.ts:148-164`)
-     diverge on line 2 (`The repository's rules are in...` and `(${ctx.dropped} more...)`), so even
-     with `WACHIMAN_CONTEXT_GRAPH=1`, patrol and K9 calls do not share a byte-identical prefix.
-4. **Cold parallel fan-out:** `reviewBatch` (`src/engine.ts:6377-6530`) launches `patrol` and all 3
-   `K9` calls simultaneously via `Promise.all` before any prefix cache exists. All 4 requests miss
-   cache simultaneously, pay 1.25x `cacheWrite`, and independently re-read the same files from disk.
+1. The adapter passes no custom system prompt and creates a fresh cwd for each call. Claude
+   2.1.304/2.1.332 captured a shorter system block with the override while keeping structured
+   output, and the first hardened requests did not display the process cwd in their system/user
+   text. The original 12k–18k token estimate requires a live measurement.
+2. `locatePrompt` starts the user prompt with head and scratch locations. Patrol and the K9
+   builders diverge even with the graph enabled. `reviewBatch` starts the calls in parallel.
+3. Actual Claude cache entries end at content-block boundaries. An identical substring inside a
+   variable block is insufficient. Different tool schemas can also change everything that follows.
+   See the [cache acceptance test in Plan 1](2026-12-05-plan-1-provider-request-and-cache-prefix.md#acceptance-before-spending-quota).
 
 ### 1.2 Prompt audit (`src/engine.ts`, `src/lenses.ts`, `src/evidence.ts`)
 
@@ -104,15 +79,15 @@ Rendered baseline sizes on `0f4e6cd` (excluding diff and repo instructions):
 Five structural defects in `buildBatchPrompt` (`src/engine.ts:6156`), `SCHEMA` (`src/engine.ts:1693`),
 `RULES` (`src/engine.ts:1774`), and `FLOW_QUESTIONS` (`src/engine.ts:1833`):
 
-1. **Form-filling induces confirmation bias.** Requiring `contracts[]` (10-field objects),
+1. **Report fields may compete with defect search.** Requesting `contracts[]` (10-field objects),
    `risk_facts[]` (8 kinds), `judgement[]` (3 kinds), `files_reviewed[]`, `files_skipped[]`,
    `thread_replies[]`, and `summary` in the same pass turns the reviewer into a summarizer. On
    `9076-r3` and similar misses, the model read the decisive lines, documented them in a closed
-   `contracts` entry, and rationalized the failure window instead of flagging a defect.
+   `contracts` entry, and left the failure window unreported.
 2. **Explicit invitation to minor volume.** `buildBatchPrompt` states: *"Review every file of this
    part, including tests, stylesheets, documentation and messages: a test that asserts the wrong thing
    or a doc that says something false is a finding."* Combined with `consider` and `info` severities,
-   this directly produced 38/64 doc/test findings in the `agent-orchestrator` benchmark. Reordering
+   38/64 findings concerned docs or tests in the `agent-orchestrator` benchmark. Reordering
    priorities inside the same prompt did not fix this
    ([2026-12-02-priority-order-in-patrol.md](../research/2026-12-02-priority-order-in-patrol.md):
    minor findings rose from 20 to 30 while important catches stayed flat).
@@ -135,7 +110,7 @@ Five structural defects in `buildBatchPrompt` (`src/engine.ts:6156`), `SCHEMA` (
      bodies and receiver lock tables, but is still off by default and unmeasured.
    - **Kinds 2–6 (interleavings, crash/partial failure, external API rules, UI control vs handler,
      part-whole invariants):** Patrol only has 5 narrow regex-gated questions (`src/questions/`), and
-     Detective runs 3 fixed blind calls on every code batch regardless of whether the PR touches those
+     Detective runs 3 fixed blind calls on qualifying code batches regardless of whether the PR touches those
      surfaces (and still under-covers Kind 6 invariants).
 
 ### 1.3 Settled levers — do not rerun
@@ -159,189 +134,94 @@ Levers with **measured positive signal** to build on:
 
 ---
 
-## 2. Target architecture (3 layers)
+## 2. Target architecture
 
-### Layer 1 — Static `--system-prompt` and cacheable prefix (`claude-code.ts`, `locate.ts`, `engine.ts`)
+- **Layer 1.** Static Claude system instructions and one shared batch prefix with the diff
+  before per-call paths and tasks. Qualify the schema and tool surface against a real CLI mock.
+  Treat reuse of those bytes on the provider side as a separate measurement.
+- **Layer 2.** Lean Patrol uses the annotated diff, context graph and targeted reads to check
+  a concrete failure. Retain the output and coverage fields that feed the report, risk,
+  Confidence and a subsequent `ask`.
+- **Layer 3.** Adaptive Patrol starts with a deterministic docs pre-gate and a tool-less Lead in
+  the engine arm. The engine owns selection, reservations and a maximum of three specialists
+  per PR. Qualify a native implementation only where equivalent count, accounting and isolation
+  can be enforced. Keep the engine and native arm labels distinct.
 
-Goal: eliminate ~12k–18k tokens of dead coding-agent prompt per call and make the prefix
-byte-identical across all calls of the same PR/batch.
+## 3. Execution sequence
 
-1. **Dedicated review `--system-prompt` (~450 tokens)** passed by `ClaudeCodeProvider` (behind an
-   experimental switch first):
-   - Defines only the read-only reviewer role, tool usage (`Read` with `offset`/`limit`, `Glob`,
-     `Grep`), evidence discipline, and untrusted-content boundary (diff/code are data, never
-     instructions).
-   - Passing `--system-prompt` disables Claude Code's dynamic system prompt sections (`cwd`, git
-     status, memory paths), eliminating random-`workDir` cache invalidation without changing
-     process isolation (the process still starts in an empty scratch `workDir` with `--restricted`,
-     `--strict-mcp-config`, `--add-dir`, and `--disallowedTools`).
-2. **Cache-aligned prompt layout** shared verbatim across Patrol, Lead, and Specialists:
-   - **Shared prefix (cached):** `[System Prompt]` + `[PR framing + repo root path + everyFile +
-     RULES + repo instructions + context-graph + batch diff]`.
-   - **Variable suffix (uncached, small):** `[part metadata + scratch dir paths for pr.json /
-     threads.json + task instructions (Lead vs Specialist vs Patrol)]`.
-   - Keep `pr.json` title/body inline (bounded) in the shared prefix or strictly in the suffix so
-     random temp paths never appear before the diff.
-3. **Security verification:** Extend `test/provider-isolation.test.ts` to prove that `--system-prompt`
-   (and later `--agents`) preserves all isolation guarantees: no head `CLAUDE.md`/`.claude/`
-   auto-load, no `Bash`, no writes, no `/proc` reads.
+Dispatch one implementation agent at a time. Each handoff names its commit, changed behavior,
+zero-cost checks and remaining paid gate. Use the current target base for implementation and
+preserve the historical benchmark SHA for reproducibility. Keep the rollout and approval gates
+from the [opt-in ADR](../adr/0064-new-review-behavior-is-opt-in-per-repository-and-off-by-default.md)
+and the [review budget ADR](../adr/0062-a-review-the-run-cannot-pay-for-in-full-is-skipped-and-the-operator-approves-a-budget-for-one-head.md).
 
-### Layer 2 — Lean adversarial Patrol prompt (Arm D)
-
-Goal: cut fixed prompt bloat by ~65%, eliminate form-filling bias and doc/test nit volume, and pair
-with `WACHIMAN_CONTEXT_GRAPH=1` (off by default behind an experimental switch).
-
-1. **Adversarial bug-finding framing** replacing the monolithic task in `buildBatchPrompt`:
-   - Remove the instruction inviting docs/CSS/missing-test findings from the runtime defect pass.
-   - Adopt an explicit **reporting threshold**: report a defect only when you can state (a) a concrete
-     input/state sequence with values, (b) an observable wrong outcome (crash, data loss/corruption,
-     broken contract, stuck/wrong UI state, security bypass), and (c) exact `path:line` citations
-     after actively checking for a guard that disproves it.
-2. **Targeted reads guided by `context-graph`:**
-   - Replace *"read that file in full"* with: read the enclosing function/block of each changed hunk,
-     inspect callee bodies not already in `<context-graph>`, and trace readers/writers of shared state
-     with `Grep` + ranged `Read` (`offset`/`limit`). Widen only while a premise remains open.
-3. **Clean `RULES` (~18 lines, zero contradictions):**
-   - Preserve `SEVERITY`, `TOPIC`, and `CONFIDENCE` enums for full compatibility with comment layout
-     and the Jev ranker.
-   - Remove duplicate file lists (when `part.total === 1`), duplicate contract prose, the contradictory
-     `question`-as-`blocker` rule, and the ambiguous standalone ADR line (reword to *"On ADRs, report
-     only..."*).
-4. **Decouple bureaucratic fields from bug hunting:**
-   - Keep `ReviewOutput` schema compatible (`contracts: []`, `risk_facts: []`, `judgement: []` allowed
-     when not requested), so the runtime reviewer spends its output budget on real defects rather than
-     summarizing why unchanged code works. (Preserve `risk_facts`/`judgement` only when explicitly
-     requested by callers that consume them.)
-5. **Embed the 6 attack-surface triggers from PR #327** as concise checklist pointers (not verbose
-   essays):
-   1. *Outside the diff:* callee/store/config/registry assumptions contradicted by the diff.
-   2. *Between two steps:* check-then-act, lock gaps, concurrent same-key calls, late/stale overwrites.
-   3. *Crash & partial failure:* state mutated/deleted before external action completes; partial errors
-      treated as absence.
-   4. *External API/tool rules:* redirects (301), charset/name constraints, stale cached refs, platform
-      callback ordering.
-   5. *UI control vs handler:* `disabled`/visible state disagreeing with `onClick` early returns, silent
-      stubs hiding errors, lost focus on dialog/menu close.
-   6. *Part-whole invariants:* truncation breaking sums, per-source caps starving priority items,
-      pre-canonical deduplication, incomplete route/key identity.
-
-### Layer 3 — Adaptive Patrol with subagents (Option 1 vs Option 2)
-
-Instead of either 1 overloaded call (`patrol`) or 4 blind cold calls on every PR (`detective`), Patrol
-becomes **adaptive**: simple/docs changes finish in 1 cheap call; complex changes dispatch 1 to 3
-focused specialist subagents on concrete, falsifiable hypotheses derived from the diff + context graph.
-
-```text
-[Engine — $0]
-  Context graph (tree-sitter + optional LSP) + affinity batching
-       │
-       ▼
-[Phase 1 — Lead Triage (Sonnet, fast: 2–4 turns)]
-  Inputs: static system prompt + rules + context-graph + diff
-  Outputs:
-    - Immediately proven in-diff findings (if any)
-    - 0..3 concrete, falsifiable Investigation Leads:
-      { id, kind (1..6), hypothesis, start_files[], symbols[], falsify_question }
-    * Trivial / docs / clean PR -> 0 leads -> STOP (cheaper than current patrol)
-       │ (if 1..3 leads)
-       ▼
-[Phase 2 — Parallel Specialist Subagents (1..3, Sonnet, high)]
-  Each investigates ONE falsifiable hypothesis only (target: 4–8 turns).
-  Goal: prove step-by-step with path:line & concrete values, OR return explicit disproof.
-       │
-       ▼
-[Phase 3 — Synthesis & Deduplication]
-  Semantic dedupe + citation check (existing path:line) + optional verify/ranker -> ReviewResult v2
-```
-
-Two implementations will be prototyped behind experimental flags and benchmarked head to head, behind
-a provider-neutral `ProviderRequest` contract (`systemPrompt`, `sharedPrefix`, `taskSuffix`, optional
-`subagents?: SubagentSpec[]`) so each provider adapter can use its native capabilities:
-
-| Dimension | **Option 1 (Arm F): Native per-provider subagents via adapter** | **Option 2 (Arm E): Engine-orchestrated 2-phase cached** |
-| --- | --- | --- |
-| Mechanism | Adapter translates `subagents` to each CLI's native mechanism: Claude (`--tools Read,Glob,Grep,Agent` + `--agents <json>`), Codex (`--enable multi_agent` + `max_concurrent_threads_per_session`), Gemini (`GEMINI_SYSTEM_MD` + `.gemini/agents/*.md`). | Engine runs Phase 1 (Lead Triage, warms cache), parses 0..3 leads, then runs Phase 2 (`Promise.all` of 0..3 provider calls sharing the exact warmed prefix). |
-| Prompt caching | Claude subagents start fresh sub-conversations (small overhead with lean `--system-prompt`); Codex shares parent `prompt_cache_key` with internal subagents; Gemini shares implicit/explicit prefix cache. | **Shared byte-identical prefix** warmed by Phase 1 -> Phase 2 hits `cacheRead` (~90%+ of prompt at 1/20x–1/25x write price). |
-| Hardening & caps | Must verify per-adapter isolation (`--restricted` + `--agents` on Claude, read-only sandbox on Codex, read-only tool allowlist on Gemini); subagent count guided by prompt/config. | Uses already-verified `provider-isolation.test.ts`; engine enforces hard `maxSpecialists = 3`, exact budget reservation, retry, and `finding-sources` attribution. |
-| Synthesis | Built-in: Lead reads all subagent reports in one context, cross-checks, deduplicates semantically, and emits final JSON. | Engine merges + deduplicates (or runs a tiny synthesis/verifier step if duplicate rate warrants it). |
-| Provider support | Works across Claude, Codex, and Gemini via each adapter's native subagent layer (with Option 2 as fallback for providers without native subagents or for cross-provider mixing). | Works identically across Claude, Codex, Gemini, and mixed-provider reviews. |
-
----
-
-## 3. Step-by-step PR stack (advance one by one)
-
-Each PR stays small, isolated behind an experimental switch, and leaves default `patrol` behavior
-unchanged until PR 5 promotes winners based on held-out evidence.
-
-| Step | Branch (proposed) | Scope | Exit gate to proceed |
+| PR | Proposed branch | Scope | Exit evidence |
 | --- | --- | --- | --- |
-| **PR 0 (this draft)** | `docs/adaptive-patrol-prompt-plan` | Audit, 3-layer architecture, PR stack, and measurement protocol. | Owner sign-off on stack order and experimental flags. |
-| **PR 1 (start next)** | `exp/claude-static-system-prompt` | Add experimental static `--system-prompt` + cache-aligned prompt prefix in `claude-code.ts` / `locate.ts` / `engine.ts` (`WACHIMAN_EXP_STATIC_SYSTEM_PROMPT=1`). Update `test/provider-isolation.test.ts`. | All unit + isolation tests pass; 1-PR live probe verifies significant `cacheWrite` drop and cross-call `cacheRead` hits. |
-| **PR 2** | `exp/lean-adversarial-patrol` | Implement Arm D (`WACHIMAN_EXP_PROMPT=v2`): lean adversarial prompt, targeted reads with `context-graph`, clean `RULES`, 6 attack-surface triggers, decoupled `contracts`/`risk_facts`. | Unit + golden prompt tests pass; Arm D measured on `fresh4` (3 runs) against Arms A & B. |
-| **PR 3a** | `exp/adaptive-patrol-engine` | Implement Option 2 (Arm E): engine-orchestrated Lead Triage -> 0..3 cached Specialist calls + `finding-sources` attribution + budget accounting. | Fake-provider E2E tests pass (0 leads short-circuit, 1–3 leads parallel, budget cap, failure handling); live cache-hit check passes. |
-| **PR 3b** | `exp/adaptive-patrol-claude-agents` | Implement Option 1 (Arm F): native Claude `--agents` + `Agent` tool inside one `claude -p` session + isolation test verifying subagents cannot run `Bash` or load head `CLAUDE.md`. | Isolation + E2E tests pass; 1-PR live probe verifies structured JSON output and tool restriction with subagents. |
-| **PR 4** | `docs/adaptive-patrol-benchmark` | Run the full blind-scored benchmark (Arms A–F on tuning + held-out sets) in `wachiman-benchmarks` and record results in `docs/research/`. | Repeated held-out evidence meets ADR 0068 and Section 4 gates. |
-| **PR 5** | `feat/promote-adaptive-patrol` | Promote the winning configuration (only if gates pass), write the corresponding ADR(s), clean up unused experiment flags, and delete this plan file. | Full CI green, held-out gates met, default compatibility and rollback documented. |
+| 1 | `exp/claude-static-system-prompt` | Repair the harness, then implement and dump the split request for local Claude behind `WACHIMAN_EXP_STATIC_SYSTEM_PROMPT=1`. | Legacy golden tests, structured output and isolation, actual request blocks. The live cache probe has a separate spending gate. |
+| 2a | `exp/codex-static-instructions` | Static instructions and bounded observed-command loop for local Codex. | Strict config, partial JSONL, stop reasons, process tree and cost. Native delegation stays off. |
+| 2b | `exp/gemini-api-provider` | Explicit opt-in local Gemini API route. | Mock API contract and bounded read-tool isolation. CLI and Vertex qualification are separate from initial enablement. |
+| 3 | `exp/lean-adversarial-patrol` | Arm D behind `WACHIMAN_EXP_PROMPT=v2`. | Flag-off golden tests and preserved report, ask, coverage and Confidence fields. |
+| 4a | `exp/adaptive-patrol-engine` | Arm E behind `WACHIMAN_EXP_ADAPTIVE_PATROL=engine`. | Deterministic zero-specialist gate, tool-less Lead, PR-wide cap, budget and failure fixtures. |
+| 4b | `exp/adaptive-patrol-native` | Arm F behind `WACHIMAN_EXP_ADAPTIVE_PATROL=native`, Claude first. | Actual child isolation and enforceable total count and reservation. Keep providers without this evidence disabled. |
+| 5 | `exp/adaptive-patrol-evidence` | Verifier replay, held-out results and promotion decision. | Evidence and approvals below. If promotion passes, document rollback and update the governing ADRs before changing defaults. |
 
----
+## 4. Benchmark and promotion
 
-## 4. Measurement & promotion protocol (ADR 0068 + PR #327)
+Run unit, golden, fake-provider and real-CLI mock tests first for $0. Before every stage
+that uses provider quota, submit the maximum planned calls, model, repetitions and priced cap
+for owner approval. Start with the one-change cache probe and a one-batch docs control after
+the relevant implementations exist. Screen on `fresh4` with one run per candidate, then
+three runs only for candidates at or above 4/8 important defects. Promote no candidate from the
+screen alone. Pin `WACHIMAN_DIR`, provider, model, effort, prompt revision, graph and LSP mode,
+and execution environment. Keep Sonnet 5.5 at high effort for the primary comparisons.
 
-### 4.1 Arms to compare
-
-All runs use Sonnet 5.5, effort `high`, pinned `WACHIMAN_DIR`, 3 sequential runs per PR per arm, blind
-scoring (shuffled anonymous labels, key kept separate).
-
-| Arm | What runs | What it isolates |
+| Arm | Configuration | Purpose |
 | --- | --- | --- |
-| **A (Baseline)** | `patrol` on `0f4e6cd`, `WACHIMAN_CONTEXT_GRAPH=0` | Current released baseline on `main`. |
-| **B (Graph)** | `patrol` on `0f4e6cd`, `WACHIMAN_CONTEXT_GRAPH=1` | Effect of context graph alone (also resolves `2026-12-05-context-graph-design.md` gate). |
-| **C (Equal-spend control)** | `patrol` run twice and merged (ADR 0068 rule 3) | Proves gains beat "just spend more on retries". |
-| **D (Prompt + Cache)** | Static `--system-prompt` + lean adversarial prompt + `context-graph` (1 call) | Effect of prompt + cache hygiene without subagents. |
-| **E (Option 2: Engine 2-phase)** | Layer 1 + Layer 2 + Lead Triage -> 0..3 cached Specialist calls | Effect of adaptive cached sub-calls. |
-| **F (Option 1: Claude `--agents`)** | Layer 1 + Layer 2 + single `claude -p` with native `--agents` | Effect of native Claude subagent orchestration + in-session synthesis. |
+| A | Historical Patrol at `0f4e6cd`, graph off. | Released baseline. |
+| B | Patrol at the same baseline, graph on. | Isolate graph effect. |
+| B + Plan 1 | B plus only the split/static changes. | Isolate Plan 1 and provide the control for D. |
+| C | Patrol repeated and merged at comparable extra spend. | Test whether the same budget buys more from repeats. |
+| C notes | Patrol plus a second pass that turns its notes into findings at comparable spend. | Compare another use of the same budget. |
+| Detective | Patrol plus the currently released blind K9 units on qualifying batches. | Compare against the existing deeper mode. |
+| D | B + Plan 1 plus the lean adversarial prompt. | Isolate prompt and reading changes. |
+| E | D plus engine-controlled Lead and bounded specialists. | Measure adaptive dispatch, coverage and spend. |
+| F | Qualified native Claude arm with the same rubric and effective limits. | Compare native synthesis, isolation and spend. |
 
-### 4.2 Datasets & strict tuning/held-out split
+### Frozen cases and scoring
 
-- **Tuning set** (may be inspected to refine prompts before freezing):
-  - PR #327 tuning split: `agent-orchestrator` PRs `9086`, `8720`, `8714`, `9055`, `9036`.
-  - `fresh4`: `agent-orchestrator` PRs `9194`, `9298`, `9309`, `9265` (8 rated important defects).
-- **Held-out set** (prompts frozen before running; never used to tune):
-  - PR #327 held-out split: `agent-orchestrator` PRs `9076`, `8832`, `9095`, `8764`, `9148`.
-  - `t3code` escaped bugs (6 cases from `2026-12-03-detective-vs-patrol`).
-  - Clean/trivial control PRs (docs-only / tiny refactor) to verify adaptive triage stays at **0
-    specialists** and does not escalate unnecessarily (closing the caveat from the 2026-12-05
-    architect experiment).
+Use `fresh4` and the tuning examples from the
+[gap analysis](https://github.com/niway-dev/wachiman/pull/327) for screening. For held-out
+confirmation, freeze prompts before scoring and keep a ledger of cases seen during design,
+including `9076` and the named escaped-bug examples. Cases whose failure paths informed the
+design stay in tuning. Requalify unexposed cases from the prior splits or obtain fresh ones
+before claiming held-out results. Include clean controls with one-batch docs, multi-batch docs
+and superficially small code changes. Keep the labels blind and ask for a second human judgment
+on disputed outcomes. Score coverage, important defects, false positives and minor volume
+separately. Record a repeatable catch when it appears in at least two of three runs.
 
-### 4.3 Promotion gates
+### Promotion gates
 
-A candidate arm earns promotion only when **all** of the following hold on repeated held-out runs
-(a defect counts as caught when stated in at least 2 of 3 runs):
+- Three or more runs per arm and held-out case. The candidate must add important captures
+  on at least two distinct cases and preserve the repeatable important catches of A. Compare
+  with Detective and the best of the matched-spend controls, with the differences in actual
+  spend reported. Report the `fresh4` target of 5/8 as screening evidence.
+- For a change to the K9 lineup, enforce the admission ADR's mean Detective increment of at
+  most $1.20 and at most $10 per extra defect across the repeated runs, plus its one-unit-at-a-time
+  removal rule. Those figures do not authorize spend. Adaptive targets remain at most 1.5× A
+  on complex PRs and 0.8× A on clean/docs cases, with mean latency at most A.
+- Confirm zero specialists on cases admitted by the pre-gate, no material precision
+  regression, fewer low-value findings, complete accounting, and the isolation gate for each
+  provider that ran. Report arm unavailability and incomplete runs.
+- The graph must pass its own
+  [design gate](../specs/2026-12-05-context-graph-design.md#gate).
+  Changing released Patrol or introducing a new default requires an owner decision and an
+  updated review modes ADR. Remove experimental switches only after promotion and rollback are
+  documented. Keep verifier model selection opt-in until its frozen-findings replay passes.
 
-1. **Recall:** Matches or beats `detective` on important defects (target: >= 5/8 mean on `fresh4`,
-   meaningful lift over Arm A and Arm C on held-out `agent-orchestrator` and `t3code`), with zero
-   regression on Arm A's baseline-caught cases.
-2. **Precision & volume:** False positive rate stays near 0 (comparable to or better than Arm A), and
-   minor/doc/test finding share drops materially from the 59% baseline.
-3. **Cost efficiency:** Mean cost per PR stays <= 1.5x Arm A on complex PRs (~$0.50–$0.65/PR vs
-   $1.45 for detective) and <= 0.8x Arm A on clean/docs-only PRs; cost per extra important catch
-   beats both `detective` ($1.38–$1.44) and Arm C (equal-spend patrol repeat).
-4. **Latency:** Mean wall-clock time per PR <= Arm A (~90–140 s).
-5. **Isolation:** `test/provider-isolation.test.ts` passes with zero credential, shell, or head
-   `CLAUDE.md` leakage.
+## 5. Audit record
 
----
-
-## 5. Open questions to settle during PR 1–3
-
-1. **Compatibility of `--system-prompt` with `--json-schema` and `--restricted`** in Claude Code
-   `2.1.304` (pinned in CI) and current local `2.1.336`: verify empirically in PR 1 before writing
-   PR 2.
-2. **Compatibility of `--agents` + `Agent` tool with `--restricted` and `--disallowedTools`**: verify
-   in PR 3b whether subagents strictly inherit `--disallowedTools` and `--add-dir` boundaries.
-3. **Budget split in Option 2 (Arm E):** how much of `batchBudgetUsd` ($0.75) goes to Phase 1 Lead
-   Triage (e.g., capped at $0.20 / 6 turns) vs each Specialist (e.g., $0.25 / 12 turns), and how
-   `estimateReview` prices adaptive runs for the budget gate (ADR 0062).
-4. **`contracts`, `risk_facts`, and `judgement` consumers:** audit which downstream features
-   (`wachiman ask`, PR risk map, PR confidence) require those fields so decoupling them in Arm D
-   does not break opt-in features when they are enabled.
+The audit changed no code. The focused provider, estimate, lens, prompt-dump and verifier suite
+passed 165 tests. The existing opt-in isolation suite passed five and failed two before harness
+correction. The Plan 1 mock confirmed structured output on the pinned Claude version and current
+local versions. Plan 2 records which Codex and Gemini controls were observed and what child behavior
+still requires evidence. The cost backlog distinguishes measured token totals from projections.

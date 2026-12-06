@@ -1,192 +1,116 @@
-# Plan 2: Multi-provider native adapters (Claude, Codex, Gemini) — local CLI first
+# Plan 2 — Experimental Codex and Gemini adapters
 
-Status: ready for independent audit (Codex) before implementation.
-Target PRs: **PR 2a** (Codex static instructions + turn cap + native `multi_agent`), **PR 2b**
-(Gemini local CLI + API adapter).
-Companion to
-[2026-12-05-plan-1-provider-request-and-cache-prefix.md](2026-12-05-plan-1-provider-request-and-cache-prefix.md)
-and
-[2026-12-05-cost-optimization-issues.md](2026-12-05-cost-optimization-issues.md).
+Status: audited at `8b3da39d`. PR 2a adds Codex instruction rendering and a measured command limit.
+PR 2b adds Gemini API support. Native execution for Adaptive Patrol belongs to PR 4b after the
+provider's child-isolation gate. `wachiman local` is the first caller for each new experiment.
 
----
+## Provider capability and task contract
 
-## 1. Strategic direction
+Keep `ProviderAdapter.run` as the call boundary. Use a conservative, version- and auth-aware
+`capabilities.nativeSubagents` when the engine gains a native path. Its default is false. An adapter
+may advertise additional enforced limits once the engine uses them. A limit on simultaneous
+children, a limit on total children, a command cap, a wall timeout and a soft USD cap are distinct.
 
-Priority is **`wachiman local` CLI first** so the developer can run reviews locally on their own
-installed, signed-in official CLIs (`claude`, `codex`, `gemini`) during development and benchmarking,
-while keeping CI strictly on compliant credentials (`ANTHROPIC_API_KEY` or personal
-`CLAUDE_CODE_OAUTH_TOKEN`, `OPENAI_API_KEY`, `GEMINI_API_KEY`).
+A native `SubagentSpec` names the role, description, task, read-tool subset and optional model tier.
+The adapter must enforce the requested subset or decline native execution before any paid call.
+Disabled or unsupported native requests are either rejected explicitly or sent to the selected
+engine fallback before the first call. Report the effective arm. Keep model and effort fixed in
+the first comparisons. Validate model availability and a known price before adding mixed tiers.
 
-Instead of locking Wachiman to Claude-only flags, `ProviderRequest` defines a **provider-neutral
-contract** and each adapter translates it to its **native** CLI (or API) mechanism:
+## PR 2a — Codex
 
-```ts
-export interface SubagentSpec {
-  /** Short identifier, e.g. "interleaving", "outside-facts", "invariants". */
-  name: string;
-  /** When the lead agent should delegate to this specialist. */
-  description: string;
-  /** Focused single-purpose system/task prompt for the specialist. */
-  prompt: string;
-  /** Read-only tools allowed for the subagent (always subset of NeutralTool). */
-  tools: NeutralTool[];
-  /** Optional model tier hint: "strong" | "balanced" | "fast", mapped per provider. */
-  modelTier?: "strong" | "balanced" | "fast";
-}
+1. **Instructions.** With installed `codex exec --strict-config` 0.174.0 and a loopback Responses
+   mock, `model_instructions_file` and `developer_instructions` both put their respective text on
+   the request. Use the former with an adapter-owned scratch file for replacement base instructions.
+   Reserve the latter for additional developer or role instructions. Assemble the shared user
+   context first and keep absolute locations in the suffix. Validate recognized fields and record
+   the effective instruction text in a mock test.
+2. **Command limit.** `exec --help` has no turn-limit option. Strict config rejects `max_turns`
+   and `agents.max_turns`. Consume JSONL incrementally, with complete-line buffering, cancel on
+   the allowed number of observed command starts, and keep an independent wall-clock timeout.
+   `turn.completed` is a terminal event for the whole user turn. A count of command events is
+   a proxy for part of the work. Name the result and log accordingly. Distinguish a deliberate
+   limit stop from crashes, truncated JSONL, and timeouts. Reap the process and children and
+   report `costKnown: false` when the stream has incomplete usage. Test chunk boundaries, duplicate
+   events, a partial last line, cancellation and partial accounting. Never advertise a hard turn
+   or USD cap from this proxy.
+3. **Keep delegation disabled.** On 0.174.0 `multi_agent` is deprecated. The tested configuration
+   keys are `agents.enabled` and `agents.max_concurrent_threads_per_session`; the latter limits
+   concurrency. Test `agents.enabled=false` on the pinned CLI before relying on the off-state.
+   Preserve isolated cwd/homes, approval never, read-only sandbox, disabled web search, empty shell
+   inheritance, `shell_snapshot` and `unified_exec` disabled, and the current feature deny list.
+4. **Native qualification for PR 4b.** Versioned source clones the parent's effective config and
+   reapplies runtime permissions. The audit's loopback run saw the parent only. Require a parent
+   and actual child fixture on macOS and Linux that asserts effective sandbox, approval, web,
+   environment, model/tool roles, and the absence of head instructions, writes and credential
+   exposure. Use only adapter-owned role files. Read-only access can still reach user-readable
+   files, including the copied local sign-in. Do not widen the existing credential boundary or
+   enable a child whose tool access cannot be constrained. Compare actual request prefixes and
+   cache usage; cache-key lineage alone does not establish a cache hit.
 
-export interface ProviderRequest {
-  // ...Plan 1 fields: prompt, systemPrompt?, sharedPrefix?, taskSuffix?
-  /**
-   * Optional native subagents offered to the lead session. Adapters that support native subagents
-   * translate this into their CLI's native format; adapters without native subagents ignore it (and
-   * the engine uses Option 2 two-phase orchestration instead).
-   */
-  subagents?: SubagentSpec[];
-  /** Hard cap on parallel subagents if the provider exposes one. */
-  maxSubagents?: number;
-  /** Optional per-call model override (for mixed-tier lead/specialist or contracts calls). */
-  model?: string;
-}
-```
+See [Codex configuration](https://learn.chatgpt.com/docs/config-file/config-reference),
+[0.174.0 child configuration](https://raw.githubusercontent.com/openai/codex/rust-v0.174.0/codex-rs/core/src/agent/child_config.rs),
+and the [local Codex ADR](../adr/0073-the-local-review-may-run-on-the-signed-in-codex-behind-an-experimental-switch.md).
 
----
+## PR 2b — Gemini API first
 
-## 2. Model tier mapping across all three providers
+Ship an explicit opt-in local route using the Gemini Developer API and `GEMINI_API_KEY`. Define
+Vertex AI as a separate auth and endpoint mode, qualified before enabling it. Reuse `fetch` and
+existing schema validation according to the [Bun dependency ADR](../adr/0002-typescript-on-bun-zero-dependencies.md).
+Start without explicit caching. Enable `CachedContent` only on verified model/endpoint combinations
+and on requests meeting their minimum size. Include create, storage and cleanup in cost and
+failure handling. Gemini 4 and the Interactions API currently offer implicit caching only.
+A Gemini API request is a single engine-scheduled call.
 
-To replicate the "architect with top tier, execute/verify with fast+balanced tiers" workflow across
-every provider:
+- Preserve the static instructions and shared context according to the selected endpoint's schema.
+  Validate structured final output. Check the selected model's support for combining function calls
+  with structured responses. Budget any separate final structured response explicitly.
+- Implement a bounded read/glob/grep loop with no shell or provider-executed web tools. Use
+  `repoFileResolver` and constrained traversal for regular files under expressly named read roots.
+  Reject traversal, outbound links, symlinked subtrees and internal credential paths. Bound file
+  bytes, result count, elapsed time and provider invocations, including retries. Test each tool.
+- Maintain deterministic usage reporting. Check accrued spend between turns and reserve room for
+  the next request. The cost of an already submitted request can exceed its estimate. Abort on
+  timeout, preserve completed usage, and mark incomplete usage unknown. Validate leakage using
+  the credential and appropriate key patterns without logging credential values.
 
-| Role | **Claude** | **Codex (OpenAI)** | **Gemini (Google)** |
+### Future Gemini CLI experiment
+
+Google ended Gemini CLI access for individuals, AI Pro and AI Ultra on June 18, 2026. The official
+CLI remains a candidate for eligible Standard/Enterprise accounts and paid API-key routes.
+The installed-temporarily 0.72.0 help confirmed `-p`, `--output-format json`, `--sandbox`,
+`--approval-mode plan` and `--policy` / `--admin-policy`. Use isolated `HOME` and
+`GEMINI_CLI_HOME`, disable extensions and MCP in admin settings, and disable automatic context
+discovery from the added roots. Verify those settings against the pinned binary. Use default-deny
+policy with explicit file/search tools. `--allowed-tools` is deprecated and only controls
+confirmation. Add `GEMINI.md`, settings, extensions and MCP sentinels. Test both parent and
+child, including credentials and paths. Treat `--output-format json` as a CLI envelope requiring
+validation of the model's response. Keep CLI and native Gemini off until those gates pass.
+
+See the [transition announcement](https://developers.googleblog.com/an-important-update-transitioning-gemini-cli-to-antigravity-cli/),
+[headless reference](https://geminicli.com/docs/cli/headless/),
+[configuration](https://geminicli.com/docs/reference/configuration/),
+[policy engine](https://geminicli.com/docs/reference/policy-engine/) and
+[Gemini cache support](https://aistudio.google.com/docs/caching).
+
+## Credential and data boundaries
+
+| Provider | Local experiment | GitHub or CI | Restrictions |
 | --- | --- | --- | --- |
-| **Strong (Architecture / Hard Lead / Deep Concurrency)** | `claude-opus-5-5` (or Sonnet `high` where Opus showed no recall lift) | `gpt-6.2-sol` (`high`) | Gemini Pro / Neon top tier (e.g. `gemini-2.5-pro` / latest Pro) |
-| **Balanced (Default Patrol / Specialist)** | `claude-sonnet-5-5` (`high`) | `gpt-6.1-sol` (`high`) | Gemini Pro (standard) or Flash (`thinking` enabled) |
-| **Fast (Docs / Simple triage / Narrow file sweep)** | `claude-haiku-5-5` | `gpt-6.1-sol` (`medium` / `low`) | Gemini Flash / Flash-Lite |
+| Claude | Official CLI and isolated Wachiman profile, operator's sign-in | `ANTHROPIC_API_KEY` or personal `CLAUDE_CODE_OAUTH_TOKEN` from `claude setup-token` under the CI subscription ADR | Keep token precedence and no silent fallback to a key. No OAuth extraction or proxying. |
+| Codex | Official signed-in CLI behind `WACHIMAN_EXP_LOCAL_CODEX=1`, with the isolated sign-in described in the local Codex ADR | `OPENAI_API_KEY` passed by the adapter as `CODEX_API_KEY` | Keep personal `auth.json` out of CI. |
+| Gemini | PR 2b Developer API with explicitly selected key. Future isolated official CLI only with an eligible account or paid key. | Explicit API key or qualified Vertex auth, after CI integration is enabled | No exported CLI OAuth. Follow service, billing and data-handling terms. Keep sensitive, confidential and personal data out of Unpaid Services under the Gemini API terms. |
 
----
+See the [local subscription ADR](../adr/0019-a-review-core-behind-source-and-sink-ports-and-a-local-subscription-mode.md),
+[Claude CI token ADR](../adr/0037-the-actions-review-can-run-on-a-claude-code-subscription-token.md),
+[Gemini CLI terms](https://geminicli.com/docs/resources/tos-privacy/) and
+[Gemini API terms](https://aistudio.google.com/docs/terms).
 
-## 3. Per-provider adapter specifications
+## PR acceptance
 
-### 3.1 Claude Code adapter (`src/providers/claude-code.ts`)
-
-Already supports `api-key`, `oauth-token` (`CLAUDE_CODE_OAUTH_TOKEN` via `claude setup-token`, ADR
-0037), and `subscription` (local `claude` binary, ADR 0019).
-
-- **Static system prompt & prefix cache (Plan 1):** `--system-prompt <systemPrompt>`, `promptCacheTtl: "5m"`,
-  byte-identical `sharedPrefix`.
-- **Native subagents (when `request.subagents` is non-empty, behind experimental flag):**
-  - Add `Agent` to `--tools` and `--allowedTools` (`Read,Glob,Grep,Agent`).
-  - Pass `--agents <json>` (or temp file path) mapping each `SubagentSpec` to
-    `{ description, prompt, tools: ["Read", "Glob", "Grep"], ...(model ? { model } : {}) }`.
-  - Keep `--restricted`, `--strict-mcp-config`, `--disallowedTools Bash,Read(//proc/**),Grep(//proc/**),Glob(//proc/**)`.
-- **Hardening gate (must pass before any live run):** extend `test/provider-isolation.test.ts` to prove
-  that a subagent invoked via `Agent` under `--restricted` + `--agents` cannot run `Bash`, cannot
-  read `/proc`, and cannot auto-load head `CLAUDE.md`.
-
-### 3.2 OpenAI Codex adapter (`src/providers/codex.ts`)
-
-Already exists for CI (`OPENAI_API_KEY`) and local experimental mode (`WACHIMAN_EXP_LOCAL_CODEX=1`,
-PR #389 / ADR 0073, lending only `auth.json` to an isolated `CODEX_HOME`).
-
-Three targeted upgrades (PR 2a):
-
-1. **Static instructions & cache prefix:**
-   - Write `request.systemPrompt` to a scratch file inside the adapter's temp dir and pass
-     `-c model_instructions_file="<path>"` (verify exact config key name against `codex 0.174.0`
-     with `--strict-config`!).
-   - Keep `sharedPrefix` strictly free of random temp paths so OpenAI prefix caching
-     (`$0.10/M` cached vs `$2.00/M` input / `$5.00/M` 12h write = **20x–50x cheaper**) hits across
-     calls and turns.
-2. **Enforce a turn / command cap (fixes Cost Issue 2 in Codex):**
-   - Today Codex has **no turn cap and no spend cap** (`docs/providers/codex.md:49`), and ran 56 turns
-     on a 262-line diff in the patrol-split experiment.
-   - Check if `codex exec` supports a native max-turns config key under `--strict-config`. If not,
-     stream `stdout` JSONL lines in `CodexProvider.run` (counting `turn.completed` and
-     `command_execution` events) and terminate cleanly with `terminalReason: "turns"` when
-     `request.maxTurns` is exceeded (or emit a warning and cut off runaway tool loops).
-3. **Native `multi_agent` subagents (opt-in behind experimental flag):**
-   - Currently `DISABLED_FEATURES` (`src/providers/codex.ts:54`) passes `--disable multi_agent`.
-   - When `request.subagents` is non-empty, omit `"multi_agent"` from `--disable`, pass
-     `--enable multi_agent`, cap concurrency (`-c max_concurrent_threads_per_session=<maxSubagents>`),
-     and inject subagent role guidance via developer instructions.
-   - Big efficiency win: Codex CLI routes internal subagents with `{source}:{parent_thread_id}`
-     `prompt_cache_key`, so subagents automatically read the parent's warmed prefix cache!
-   - **Hardening gate:** verify inside the read-only sandbox that child agents inherit
-     `--sandbox read-only`, `web_search="disabled"`, and `shell_environment_policy.inherit="none"`.
-
-### 3.3 Google Gemini adapter (`src/providers/gemini.ts`, new — PR 2b)
-
-Register `"gemini"` in `PROVIDER_NAMES` (`src/providers/index.ts`), gated locally behind
-`WACHIMAN_EXP_LOCAL_GEMINI=1` (mirroring `WACHIMAN_EXP_LOCAL_CODEX=1` in ADR 0073).
-
-Supports **two strictly separated modes** to respect Google's Terms of Service:
-
-#### Mode A — Local CLI mode (`wachiman local`, official unmodified `gemini` binary)
-- Invokes the user's installed official `gemini` CLI binary directly (`gemini --headless -p ...`).
-- **Never** reads, copies, extracts, or proxies Google OAuth tokens from `~/.gemini` into custom HTTP
-  clients (third-party OAuth token-shimming violates Google ToS).
-- **Static system prompt:** write `request.systemPrompt` to a scratch file and pass
-  `GEMINI_SYSTEM_MD=<path>` in the allowlisted child env.
-- **Native subagents:** when `request.subagents` is provided, write isolated `.gemini/agents/<name>.md`
-  files (YAML frontmatter restricting tools to read-only file/search tools) inside the empty scratch
-  `workDir` (never inside the reviewed repo head!).
-- **Hardening (to verify empirically against the installed `gemini` CLI version):**
-  - Start in an empty scratch `workDir`; grant read access to `repoDir` + `addDirs` only.
-  - Disable shell/write/web tools via CLI policy/flags; disable user extensions/MCP/memory auto-load;
-    never load head `.gemini/` or `GEMINI.md` as instructions.
-  - Enforce `timeoutMs` (`SIGKILL`) and JSON output parsing (`--output-format json`).
-  - Add `test/gemini-isolation.test.ts` proving head `GEMINI.md` and `.gemini/` are never loaded as
-    instructions and shell tools are blocked.
-
-#### Mode B — Gemini API mode (`GEMINI_API_KEY` / Vertex AI, for CI and guaranteed ToS compliance)
-- Zero CLI overhead, zero shell surface, 100% ToS-compliant for CI, automated pipelines, and teams.
-- Uses standard `fetch` (zero new dependencies, per ADR 0002) against the Gemini GenerateContent API:
-  - `systemInstruction` = `STATIC_REVIEW_SYSTEM_PROMPT`.
-  - **Explicit `CachedContent`** created once per batch for `sharedPrefix` (rules + context-graph +
-    diff, 5–10m TTL), reused across Lead Triage and all 0..3 Specialists at 75%–90% read discount.
-  - Built-in ~150-line read-only tool loop executing `read`, `glob`, `grep` directly in Bun (confined
-    strictly to `repoDir` and `addDirs` via `repoFileResolver` — no shell exists at all!).
-  - Native `responseSchema` for structured `ReviewOutput`, exact token-level `maxTurns` and
-    `maxBudgetUsd` enforcement on every turn!
-
----
-
-## 4. Auth & ToS compliance matrix (hard boundaries)
-
-| Provider | Local CLI (`wachiman local`) | GitHub Actions / Automated CI | Prohibited |
-| --- | --- | --- | --- |
-| **Claude** | Official signed-in `claude` binary (`--profile isolated`) | `ANTHROPIC_API_KEY` (orgs/teams) or personal `CLAUDE_CODE_OAUTH_TOKEN` via `claude setup-token` (ADR 0037, personal repos only) | Extracting `~/.claude` OAuth tokens to call API directly |
-| **Codex** | Official signed-in `codex` binary (`WACHIMAN_EXP_LOCAL_CODEX=1`, ADR 0073) | `OPENAI_API_KEY` (`CODEX_API_KEY`) only | Exporting personal ChatGPT `auth.json` into CI secrets |
-| **Gemini** | Official unmodified `gemini` binary (`WACHIMAN_EXP_LOCAL_GEMINI=1`) OR `GEMINI_API_KEY` | **`GEMINI_API_KEY` (AI Studio) or Vertex AI only** | Extracting/proxying `gemini-cli` or Google One AI Pro/Ultra OAuth tokens in third-party wrappers or CI |
-
----
-
-## 5. Verification & test plan
-
-1. **Contract tests (`src/providers/contract.test.ts`):** verify every adapter (`claude-code`, `codex`,
-   `gemini`) honors `systemPrompt`, `sharedPrefix`, `taskSuffix`, `maxTurns`, `timeoutMs`,
-   `leaksSecret`, and `TokenUsage` reporting against stub binaries / mock HTTP servers ($0).
-2. **Isolation tests per adapter:**
-   - Claude: `test/provider-isolation.test.ts` (including `--agents` subagent isolation).
-   - Codex: verify `model_instructions_file`, `--strict-config`, `multi_agent` sandbox inheritance,
-     and Linux runner parity (`ubuntu-latest`).
-   - Gemini: verify CLI isolation (no head `GEMINI.md` auto-load, no shell) and API mode path-traversal
-     denial via `repoFileResolver`.
-3. **Local smoke run (1 small PR per provider):** verify end-to-end JSON output, token counts, cost
-   estimation, and cache hit metrics on `claude`, `codex`, and `gemini`.
-
----
-
-## 6. Questions for the Codex audit before coding
-
-1. On `codex-cli 0.174.0` with `--strict-config`, what is the exact config key for custom system /
-   developer instructions (`model_instructions_file`, `developer_instructions`, or another key), and
-   does `codex exec` expose a native max-turns setting or must the adapter count JSONL events and stop
-   the child process?
-2. When `multi_agent` is enabled in `codex exec --sandbox read-only`, do spawned subagents strictly
-   inherit `read-only` sandbox, `web_search="disabled"`, and `shell_environment_policy.inherit="none"`?
-3. For Gemini local CLI (`gemini`), what exact CLI flags pin read-only tools and disable user
-   extensions/MCP/auto-discovered `GEMINI.md` in the latest 2026 release, and should we build Mode B
-   (Gemini API with explicit `CachedContent`) first or Mode A (local `gemini` CLI) first?
-4. Should `ProviderAdapter` declare a `capabilities` object (`{ nativeSubagents: boolean;
-   explicitCache: boolean; hardTurnCap: boolean; hardBudgetCap: boolean }`) so `engine.ts` chooses
-   native subagents vs engine 2-phase cleanly without branching on `provider.name`?
+Each PR must pass contract tests using dummy credentials with stub binaries or loopback mocks,
+plus isolation tests for its declared tool surface. Validate schemas, auth mode, request bytes,
+usage, leaks, timeout, and request cancellation. Keep existing defaults and behavior intact. PR 4b
+first qualifies Claude native `--agents` with the same restricted tool and directory controls as
+the parent. Subagent launch, failure, count, usage and output must be observable in its mock
+fixture. Paid smoke tests follow separate authorization and use bounded, fixed inputs.
