@@ -10,6 +10,7 @@ import type { Contract } from "./contracts";
 import type { TokenUsage } from "./cost";
 import type { DistributedResultFields, SiblingReference } from "./distributed";
 import type { Fidelity } from "./fidelity/types";
+import type { HunkLedgerSummary } from "./hunk-ledger";
 import type { MemoryRecord } from "./memory/load";
 import type { MutedFinding } from "./memory/mute";
 import type { ReviewMode } from "./lenses";
@@ -352,6 +353,8 @@ export interface ReviewResultV2 extends Partial<DistributedResultFields> {
    * of a GitHub pull request review has it; a local review never does, and `toResultV1` leaves it out.
    */
   fidelity?: Fidelity;
+  /** `patrol-v2` only: how many changed hunks the model accounted for, and what the engine did with its safe and unproven claims. Only `/2` has it: `toResultV1` leaves it out. */
+  hunkLedger?: HunkLedgerSummary;
   batches: BatchReport[];
   threadReplies: ReviewOutput["thread_replies"];
   instructionChanges: { files: string[]; baseSha: string };
@@ -451,6 +454,7 @@ export function toResultV1(result: ReviewResultV2): ReviewResultV1 {
     verification,
     riskMap: _riskMap,
     fidelity: _fidelity,
+    hunkLedger: _hunkLedger,
     pathPolicyChanged: _pathPolicyChanged,
     arm: _arm,
     memory: _memory,

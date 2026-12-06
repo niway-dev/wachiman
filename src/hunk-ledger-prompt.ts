@@ -1,0 +1,81 @@
+/**
+ * The hunk-ledger section of the opt-in `patrol-v2` review mode. The batch prompt appends it so
+ * the reviewer accounts for every hunk of its batch, one claim at a time, in the structured
+ * output's `hunk_ledger` array. The engine verifies each cited line against the head; it never
+ * judges whether a claim is true.
+ */
+
+/** Coverage: every hunk ID appears, trivial hunks included. */
+export const LEDGER_COVERAGE = `Every hunk ID listed above (H1..Hn) must appear in \`hunk_ledger\` with at least one claim. Each
+item has the shape { hunk, claims }, and each claim has the shape
+{ claim, disposition, evidence, why, if_true_severity, missing_evidence }. \`disposition\` is one
+of "finding", "safe", "trivial" or "unproven". If a hunk is genuinely mechanical (formatting, a
+comment typo, an import sort), record one claim with disposition "trivial" and a brief \`why\`.
+Never omit a hunk ID: a missing hunk reads as a hunk you did not look at.`;
+
+/** Several claims per hunk, the invariant checklist, and the ban on merging defects. */
+export const LEDGER_CLAIMS = `One hunk often hides more than one bug or broken invariant. List every non-trivial claim the hunk
+touches as its own entry in \`claims\`; do not stop at the first issue. Check each non-trivial
+hunk against these invariants, whichever apply to the code:
+- Atomicity and ordering: multi-step updates, partial failure, a crash or exception between two
+  writes, stale state left behind.
+- Ownership and lifecycle: acquiring and releasing a resource, leaks, closing or retiring
+  something still in use or owned by another caller.
+- Bounds and edge inputs: empty, zero or negative values, off-by-one, truncation, missing keys,
+  invalid or unexpected external responses.
+- Cleanup and rollback: error paths, cancellation, unmount or close leaving dangling state,
+  timers, listeners or temp files.
+- Concurrency and races: parallel calls, re-entrancy, a stale async completion overwriting newer
+  state, check-then-act across an await or a lock.
+- Identity and totals: deduplication keys, mismatched IDs or paths, counts or limits enforced in
+  two places that can disagree.
+Never merge two distinct defects into one finding, whether they sit in different hunks or in the
+same one. Each confirmed defect gets its own entry in \`findings\` and its own "finding" claim in
+\`hunk_ledger\`.`;
+
+/** What "safe" requires, and the dismissals that never qualify. */
+export const LEDGER_SAFE = `Disposition "safe" means you verified from the code that the claim cannot happen. Every "safe"
+claim needs at least one head \`path:line\` (or \`path:from-to\`) citation in \`evidence\`, and
+\`why\` must say in one concrete sentence why that exact cited line blocks that specific claim.
+The engine checks the citations; a "safe" claim with a missing or invalid one is downgraded to
+"unproven". These are never grounds for "safe":
+- "There is a guard", without the exact guard line and a check that it guards this condition and
+  not a different one.
+- "There are tests", without confirming that a test exercises this trigger. A passing suite does
+  not prove a missing guard is safe when nothing triggers the case.
+- "A sibling function or neighboring path does the same thing". Code that shares the pattern can
+  carry the same bug.
+- Restating the defect's premise as if it were intended, without citing a contract, a caller or
+  a type that prevents the failure.`;
+
+/** What to do with a doubt that cannot be settled by reading. */
+export const LEDGER_UNPROVEN = `Use "unproven" when you could neither prove the bug nor prove it safe from the code you read. Do
+not drop a dangerous doubt, and do not turn it into a "safe". For an "unproven" claim:
+- \`if_true_severity\` is the severity the defect would have if it is real: "blocker", "fix",
+  "consider" or "info". Use "" for every claim that is not "unproven".
+- \`why\` is the concrete trigger: the input or state and the failure that follows.
+- \`missing_evidence\` names the code, caller, runtime contract or external behavior you could not
+  verify. Use "" for every claim that is not "unproven".
+The engine surfaces an "unproven" claim with \`if_true_severity\` "blocker" or "fix", a concrete
+trigger and a named \`missing_evidence\` as a lower-severity question to the author; it is not
+dropped. Be exact: a vague doubt wastes the author's time, a precise one gets answered.`;
+
+/**
+ * The section for one batch. `hunkList` has one line per hunk, `H1`..`Hn`; it is printed as is,
+ * so the IDs the reviewer must cover are the ones it sees.
+ */
+export function buildPatrolV2Section(hunkList: string): string {
+  return `## Hunk ledger
+
+This batch has these hunks:
+
+${hunkList}
+
+${LEDGER_COVERAGE}
+
+${LEDGER_CLAIMS}
+
+${LEDGER_SAFE}
+
+${LEDGER_UNPROVEN}`;
+}

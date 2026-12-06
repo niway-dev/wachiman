@@ -37,6 +37,7 @@ import {
   warnSnapshotDifferences,
 } from "./connectors/local-git";
 import { planExceptions } from "./memory/mute";
+import { parseMode, REVIEW_MODES, type ReviewMode } from "./lenses";
 import {
   DEFAULT_EXCLUDE,
   batchRoom,
@@ -113,8 +114,8 @@ export interface LocalArgs {
   /** `--sibling <dir>`, repeatable: members of the workspace manifest to read in full, by `dir`. */
   siblings?: string[];
   input?: string;
-  /** `--mode patrol|detective`: the review depth for this run. The CLI hands it to the engine as `WACHIMAN_MODE`, so it wins over the environment and `.wachiman.yml`. */
-  mode?: "patrol" | "detective";
+  /** `--mode patrol|patrol-v2|detective`: the review depth for this run. The CLI hands it to the engine as `WACHIMAN_MODE`, so it wins over the environment and `.wachiman.yml`. */
+  mode?: ReviewMode;
   prompt?: OwnPromptSetting;
   /** `--ranker jev` turns the finding ranker on for this run, `--ranker off` turns it off. It and `WACHIMAN_RANKER` are the only local switches: `.wachiman.yml` is ignored (ADR 0072). */
   ranker?: RankerSetting;
@@ -123,7 +124,7 @@ export interface LocalArgs {
 export const localUsage = `wachiman local [paths…] [--base <ref> | --from <commit> | --commit <commit>] [--max-depth <n>] [--repo-dir <dir>]
                [--input <file>] [--format terminal|markdown|json] [--output <file>]
                [--profile <name>] [--agent-prompt] [--history] [--verify | --no-verify] [--no-memory]
-               [--result-version 1|2] [--working-tree staged|all] [--mode patrol|detective] [--ranker jev|off]
+               [--result-version 1|2] [--working-tree staged|all] [--mode patrol|patrol-v2|detective] [--ranker jev|off]
                [--prompt <file> [--prompt-runs beside|instead]] [--distributed-repo | --no-distributed-repo] [--sibling <dir>]…`;
 
 /** Every flag `local` takes. `ask` takes the subset it names in `ask-command`. */
@@ -245,8 +246,9 @@ export function parseFlags(argv: string[], command: string, accepted: readonly s
       args.format = v as LocalFormat;
     } else if (name === "--mode") {
       const v = value();
-      if (v !== "patrol" && v !== "detective") throw new UsageError(`--mode must be patrol or detective, got "${v}".`);
-      args.mode = v;
+      const mode = parseMode(v);
+      if (!mode) throw new UsageError(`--mode must be one of ${REVIEW_MODES.join(", ")}, got "${v}".`);
+      args.mode = mode;
     } else if (name === "--prompt") {
       if (promptFile !== undefined) throw new UsageError("--prompt was given twice.");
       promptFile = value();
