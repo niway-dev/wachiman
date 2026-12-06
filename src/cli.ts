@@ -112,6 +112,22 @@ export function envWithMode(env: NodeJS.ProcessEnv, mode: string | undefined): N
 }
 
 /**
+ * The environment a `local` run reads: `--mode`, `--verifier-model` and `--verify-min-severity` (each when given) as
+ * `WACHIMAN_MODE`, `WACHIMAN_VERIFIER_MODEL` and `WACHIMAN_VERIFY_MIN_SEVERITY`, so a flag wins over the environment
+ * and `.wachiman.yml` (ADR 0049).
+ */
+export function envWithLocalFlags(
+  env: NodeJS.ProcessEnv,
+  flags: { mode?: string; verifierModel?: string; verifyMinSeverity?: string },
+): NodeJS.ProcessEnv {
+  return {
+    ...envWithMode(env, flags.mode),
+    ...(flags.verifierModel === undefined ? {} : { WACHIMAN_VERIFIER_MODEL: flags.verifierModel }),
+    ...(flags.verifyMinSeverity === undefined ? {} : { WACHIMAN_VERIFY_MIN_SEVERITY: flags.verifyMinSeverity }),
+  };
+}
+
+/**
  * Takes `--repo-dir <dir>` or `--repo-dir=<dir>` out of the arguments. The directory is the
  * reviewed head, which the engine reads as data; it is not the engine's own working directory.
  */
@@ -430,7 +446,7 @@ export async function main(argv: string[], env: Record<string, string | undefine
       // No GitHub: no token, no repository, no `gh` function anywhere on this path.
       const localArgs = parseLocalArgs(args.slice(1));
       // Why: docs/adr/0067-review-depth-is-one-mode-setting-and-patrol-stays-the-default.md, decision 4.
-      return await runLocal(localArgs, repoDir, envWithMode(env, localArgs.mode), {
+      return await runLocal(localArgs, repoDir, envWithLocalFlags(env, localArgs), {
         stdout: (text) => writeAll(1, text),
         stderr: (line) => console.error(line),
         engineVersion: readVersion(),

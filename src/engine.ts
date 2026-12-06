@@ -99,6 +99,7 @@ import {
   type EngineConfig,
   type LimitMode,
   type Trigger,
+  type VerifyMinSeverity,
 } from "./config";
 import {
   SETTINGS_PATH,
@@ -3782,7 +3783,7 @@ export interface ReviewOptions {
    * The verifier (ADR 0027): when set, one more call after the batches tries to refute every
    * finding above `info`. Its money is reserved out of `totalBudgetUsd` before the batches run.
    */
-  verify?: { model: string; budgetUsd: number };
+  verify?: { model: string; budgetUsd: number; minSeverity?: VerifyMinSeverity };
   /**
    * PR Confidence (ADR 0033): for a pull request, one small call first lists the claims in its
    * title and body, every batch says which claim each of its files serves, and the engine computes
@@ -3849,7 +3850,9 @@ export function reviewOptionsOf(config: EngineConfig, totalBudgetUsd: number, pr
     mode: config.mode,
     trigger: config.trigger,
     profile,
-    ...(config.verify ? { verify: { model: config.verifierModel, budgetUsd: config.verifyBudgetUsd } } : {}),
+    ...(config.verify
+      ? { verify: { model: config.verifierModel, budgetUsd: config.verifyBudgetUsd, minSeverity: config.verifyMinSeverity } }
+      : {}),
     ...(config.ranker === "jev" ? { ranker: "jev" as const } : {}),
     ...(config.contextGraph ? { contextGraph: { bytes: config.contextGraphBytes, lsp: config.contextLsp, local } } : {}),
     ...(config.dumpPrompts ? { dumpPrompts: config.dumpPrompts } : {}),
@@ -4715,7 +4718,7 @@ function verdictsOf(structured: unknown, schema: object = VERIFY_SCHEMA): Verifi
  */
 async function verifyFindings(
   deps: CoreDeps,
-  options: ReviewOptions & { verify: { model: string; budgetUsd: number } },
+  options: ReviewOptions & { verify: NonNullable<ReviewOptions["verify"]> },
   ctx: ReviewContext,
   findings: Finding[],
   files: ReviewFile[],
@@ -4726,7 +4729,7 @@ async function verifyFindings(
   // Without its own adapter the call runs on the reviewer's, whose model and effort are fixed at construction.
   const ran = deps.verifier ? { model: options.verify.model, effort: "high" } : { model: options.model, effort: options.effort };
   const base = { ...ran, label: verifier.modelLabel() };
-  const candidates = selectCandidates(findings);
+  const candidates = selectCandidates(findings, options.verify.minSeverity);
   if (candidates.length === 0) {
     return {
       findings: annotateUnverified(findings),
@@ -4764,10 +4767,25 @@ async function verifyFindings(
     // Every sibling snapshot of a distributed-repo run, whichever batch it came from: the premise of a finding may be in one.
     const siblings = verifierDistributed(options.distributed);
     const prompt =
-      buildVerifyPrompt({ describe: ctx.describe, headSha: ctx.headSha, headDir: ctx.headDir, baseDir: baseSnap?.dir, candidates, files }) +
-      siblings.section;
+      buildVerifyPrompt({
+        describe: ctx.describe,
+        headSha: ctx.headSha,
+        headDir: ctx.headDir,
+        baseDir: baseSnap?.dir,
+        candidates,
+        files,
+        contextGraph: ctx.contextGraph?.block,
+      }) + siblings.section;
     dir = mkdtempSync(join(tmpdir(), "agent-verify-"));
     const runDir = dir;
+    // Best effort, as in `reviewBatch`: the file is for whoever reads the run directory, the prompt already carries the block.
+    if (ctx.contextGraph?.json) {
+      try {
+        writeFileSync(join(runDir, "context-graph.json"), ctx.contextGraph.json);
+      } catch (error) {
+        deps.log(`context graph: could not write context-graph.json for the verifier: ${String(error)}`);
+      }
+    }
     const call = await attempt(
       () =>
         runProvider(

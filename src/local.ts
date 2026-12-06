@@ -13,7 +13,15 @@
  */
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { loadConfig, parseRanker, UsageError, type EngineConfig, type RankerSetting } from "./config";
+import {
+  loadConfig,
+  parseRanker,
+  UsageError,
+  VERIFY_MIN_SEVERITIES,
+  type EngineConfig,
+  type RankerSetting,
+  type VerifyMinSeverity,
+} from "./config";
 import {
   DEFAULT_OWN_PROMPT_ROLE,
   loadOwnPrompt,
@@ -117,6 +125,10 @@ export interface LocalArgs {
   /** `--mode patrol|patrol-v2|detective`: the review depth for this run. The CLI hands it to the engine as `WACHIMAN_MODE`, so it wins over the environment and `.wachiman.yml`. */
   mode?: ReviewMode;
   prompt?: OwnPromptSetting;
+  /** `--verifier-model <model>`: the verifier's model for this run. The CLI hands it to the engine as `WACHIMAN_VERIFIER_MODEL`, so it wins over the environment and `.wachiman.yml`. */
+  verifierModel?: string;
+  /** `--verify-min-severity consider|fix|blocker`: the lowest severity the verifier is asked about. The CLI hands it to the engine as `WACHIMAN_VERIFY_MIN_SEVERITY`. */
+  verifyMinSeverity?: VerifyMinSeverity;
   /** `--ranker jev` turns the finding ranker on for this run, `--ranker off` turns it off. It and `WACHIMAN_RANKER` are the only local switches: `.wachiman.yml` is ignored (ADR 0072). */
   ranker?: RankerSetting;
 }
@@ -124,6 +136,7 @@ export interface LocalArgs {
 export const localUsage = `wachiman local [paths…] [--base <ref> | --from <commit> | --commit <commit>] [--max-depth <n>] [--repo-dir <dir>]
                [--input <file>] [--format terminal|markdown|json] [--output <file>]
                [--profile <name>] [--agent-prompt] [--history] [--verify | --no-verify] [--no-memory]
+               [--verifier-model <model>] [--verify-min-severity consider|fix|blocker]
                [--result-version 1|2] [--working-tree staged|all] [--mode patrol|patrol-v2|detective] [--ranker jev|off]
                [--prompt <file> [--prompt-runs beside|instead]] [--distributed-repo | --no-distributed-repo] [--sibling <dir>]…`;
 
@@ -133,6 +146,8 @@ export const LOCAL_FLAGS = [
   "--history",
   "--verify",
   "--no-verify",
+  "--verifier-model",
+  "--verify-min-severity",
   "--no-memory",
   "--distributed-repo",
   "--no-distributed-repo",
@@ -218,6 +233,12 @@ export function parseFlags(argv: string[], command: string, accepted: readonly s
     } else if (name === "--no-verify" && eq === -1) {
       args.verify = false;
       sawNoVerify = true;
+    } else if (name === "--verifier-model") args.verifierModel = value();
+    else if (name === "--verify-min-severity") {
+      const v = value();
+      if (!(VERIFY_MIN_SEVERITIES as readonly string[]).includes(v))
+        throw new UsageError(`--verify-min-severity must be ${VERIFY_MIN_SEVERITIES.join(", ")}, got "${v}".`);
+      args.verifyMinSeverity = v as VerifyMinSeverity;
     } else if (name === "--result-version") {
       const v = value();
       if (v !== "1" && v !== "2") throw new UsageError(`--result-version must be 1 or 2, got "${v}".`);

@@ -3,14 +3,14 @@
  *
  * `init` writes it with plain string handling (`src/init/settings.ts`); everything that reads it
  * goes through `parseRepoSettings`, so what counts as valid is decided in one place. The keys are
- * `kind` (metadata), `model`, `effort`, `mode` (patrol or detective), `paths` (the maintainer's path rules, ADR 0058), `memory`,
+ * `kind` (metadata), `model`, `verifier_model`, `effort`, `mode` (patrol or detective), `paths` (the maintainer's path rules, ADR 0058), `memory`,
  * `review` (opt-in review behavior, ADR 0064) and `prompt` (the repository's own review prompt). Unknown keys are ignored.
  *
  * Where the file is read from is a spend decision, not a convenience: in Actions it comes from the
  * pull request's base commit and locally from the merge-base, never from the head, so a change
  * cannot raise the model or the effort it is reviewed under (`readBaseSettings` in engine.ts,
  * `localRepoSettings` in connectors/local-git.ts). The values lose to an explicit
- * `WACHIMAN_MODEL` / `WACHIMAN_EFFORT` / `WACHIMAN_MODE` (a workflow input or the environment) and win over the
+ * `WACHIMAN_MODEL` / `WACHIMAN_VERIFIER_MODEL` / `WACHIMAN_EFFORT` / `WACHIMAN_MODE` (a workflow input or the environment) and win over the
  * built-in defaults. `paths` and `review` are read whatever those say: they are review policy, not
  * a spend choice.
  */
@@ -86,6 +86,8 @@ export interface RepoSettings {
   /** `monorepo` or `single` when `init` wrote it; any text a person typed otherwise. Metadata only. */
   kind?: string;
   model?: string;
+  /** The verifier's model, `WACHIMAN_VERIFIER_MODEL`'s file counterpart; it has no effect unless verification is on. */
+  verifierModel?: string;
   effort?: Effort;
   /** `patrol` or `detective`; absent when the file sets none or sets one that is not a mode. */
   mode?: ReviewMode;
@@ -222,7 +224,7 @@ export function parseRepoSettings(content: string): RepoSettings {
   if (doc === null || doc === undefined) return {};
   if (typeof doc !== "object" || Array.isArray(doc)) {
     throw new UsageError(
-      `${SETTINGS_PATH} must be a mapping of settings (kind, model, effort, mode, ranker, paths, memory, review, prompt), like \`effort: high\`.`,
+      `${SETTINGS_PATH} must be a mapping of settings (kind, model, verifier_model, effort, mode, ranker, paths, memory, review, prompt), like \`effort: high\`.`,
     );
   }
   const map = doc as Record<string, unknown>;
@@ -234,6 +236,15 @@ export function parseRepoSettings(content: string): RepoSettings {
       throw new UsageError(`${SETTINGS_PATH}: model must be a model name such as claude-sonnet-5-5, got ${JSON.stringify(model)}.`);
     }
     settings.model = model.trim();
+  }
+  const verifierModel = map.verifier_model;
+  if (verifierModel !== undefined && verifierModel !== null) {
+    if (typeof verifierModel !== "string" || verifierModel.trim() === "") {
+      throw new UsageError(
+        `${SETTINGS_PATH}: verifier_model must be a model name such as claude-sonnet-5-5, got ${JSON.stringify(verifierModel)}.`,
+      );
+    }
+    settings.verifierModel = verifierModel.trim();
   }
   const effort = map.effort;
   if (effort !== undefined && effort !== null) {
@@ -430,6 +441,17 @@ export function applyRepoSettings(
       next.modelSource = "file";
     }
   }
+  if (config.verifierModelSource === "default" && settings.verifierModel !== undefined) {
+    const skipped = skippedFileModel(config.provider, settings.verifierModel);
+    if (skipped !== undefined) {
+      opts.warn(
+        `ignored verifier_model "${settings.verifierModel}" from ${SETTINGS_PATH} at ${opts.where}: ${skipped}; using ${config.verifierModel}`,
+      );
+    } else {
+      next.verifierModel = settings.verifierModel;
+      next.verifierModelSource = "file";
+    }
+  }
   if (config.effortSource === "default" && settings.effort !== undefined) {
     next.effort = settings.effort;
     next.effortSource = "file";
@@ -455,23 +477,27 @@ export function applyRepoSettings(
 
 /** Whether the file may change anything: only a default is ever replaced, so an explicit pair needs no read. */
 export const wantsRepoSettings = (
-  config: Pick<EngineConfig, "modelSource" | "effortSource" | "modeSource"> & Partial<Pick<EngineConfig, "rankerSource">>,
+  config: Pick<EngineConfig, "modelSource" | "effortSource" | "modeSource"> &
+    Partial<Pick<EngineConfig, "rankerSource" | "verify" | "verifierModelSource">>,
   /** `ranker: true` for the pull request path, which reads `ranker` from the base commit; a local read leaves it out. */
   opts: { ranker?: boolean } = {},
 ) =>
   config.modelSource === "default" ||
   config.effortSource === "default" ||
   config.modeSource === "default" ||
+  // Only a run that verifies has a use for the file's verifier model: with verification off nothing is read for it.
+  (config.verify === true && config.verifierModelSource === "default") ||
   (opts.ranker === true && config.rankerSource === "default");
 
-/** `model`, `effort` and `mode` that came from the file, for a log line; undefined when none did. */
+/** `model`, `verifier_model`, `effort` and `mode` that came from the file, for a log line; undefined when none did. */
 export function fileSettingsNote(
   config: Pick<EngineConfig, "model" | "modelSource" | "effort" | "effortSource" | "mode" | "modeSource"> &
-    Partial<Pick<EngineConfig, "ranker" | "rankerSource">>,
+    Partial<Pick<EngineConfig, "ranker" | "rankerSource" | "verifierModel" | "verifierModelSource">>,
   where: string,
 ): string | undefined {
   const parts = [
     ...(config.modelSource === "file" ? [`model ${config.model}`] : []),
+    ...(config.verifierModelSource === "file" ? [`verifier_model ${config.verifierModel}`] : []),
     ...(config.effortSource === "file" ? [`effort ${config.effort}`] : []),
     ...(config.modeSource === "file" ? [`mode ${config.mode}`] : []),
     ...(config.rankerSource === "file" ? [`ranker ${config.ranker}`] : []),

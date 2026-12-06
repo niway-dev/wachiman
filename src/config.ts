@@ -143,8 +143,19 @@ export interface EngineConfig {
   verify: boolean;
   /** `WACHIMAN_VERIFY_BUDGET_USD`: the verifier's reserve, taken out of `budgetUsd` (at most half of it). */
   verifyBudgetUsd: number;
-  /** `WACHIMAN_VERIFIER_MODEL`: the verifier's model; it always runs at effort `high`. */
+  /**
+   * `WACHIMAN_VERIFIER_MODEL`, else `verifier_model` of the repository's `.wachiman.yml` (`applyRepoSettings`), else
+   * `DEFAULT_VERIFIER_MODEL`: the verifier's model; it always runs at effort `high`.
+   */
   verifierModel: string;
+  /** Where `verifierModel` came from, as for `modelSource`. */
+  verifierModelSource?: SettingSource;
+  /**
+   * `WACHIMAN_VERIFY_MIN_SEVERITY`: the lowest severity the verifier is asked about. `consider` (the default) verifies every
+   * finding above `info`; `fix` leaves the nits unverified, and `blocker` verifies only blockers. A finding below it is
+   * posted as the reviewer wrote it, `unverified`.
+   */
+  verifyMinSeverity: VerifyMinSeverity;
   /**
    * `WACHIMAN_CONFIDENCE`: PR Confidence (ADR 0033). A full review of a pull request lists the
    * claims in its title and body with one more small call, grades the change against them and
@@ -213,6 +224,12 @@ export const parseRanker = (value: string): RankerSetting | undefined => {
   const v = value.trim().toLowerCase();
   return (RANKER_SETTINGS as readonly string[]).includes(v) ? (v as RankerSetting) : undefined;
 };
+
+/** The severities `WACHIMAN_VERIFY_MIN_SEVERITY` takes, lowest first; `info` is never verified. */
+export const VERIFY_MIN_SEVERITIES = ["consider", "fix", "blocker"] as const;
+export type VerifyMinSeverity = (typeof VERIFY_MIN_SEVERITIES)[number];
+/** What `WACHIMAN_VERIFY_MIN_SEVERITY` means when unset: everything above `info` is verified, as before the setting existed. */
+export const DEFAULT_VERIFY_MIN_SEVERITY: VerifyMinSeverity = "consider";
 
 /** The verifier's model when `WACHIMAN_VERIFIER_MODEL` is unset (Claude Code only). */
 export const DEFAULT_VERIFIER_MODEL = "claude-opus-5-5";
@@ -313,7 +330,12 @@ export function loadConfig(env: Env, warn: (line: string) => void = console.erro
   if (verifyRaw !== undefined && verifyRaw !== "0" && verifyRaw !== "1" && verifyRaw !== "true" && verifyRaw !== "false") {
     throw new UsageError(`WACHIMAN_VERIFY must be 1, true, 0 or false (unset means off), got "${verifyRaw}".`);
   }
-  const verifierModel = get("VERIFIER_MODEL") ?? (provider === "claude-code" ? DEFAULT_VERIFIER_MODEL : undefined);
+  const verifyMinSeverity = get("VERIFY_MIN_SEVERITY") ?? DEFAULT_VERIFY_MIN_SEVERITY;
+  if (!(VERIFY_MIN_SEVERITIES as readonly string[]).includes(verifyMinSeverity)) {
+    throw new UsageError(`WACHIMAN_VERIFY_MIN_SEVERITY must be ${VERIFY_MIN_SEVERITIES.join(", ")}, got "${verifyMinSeverity}".`);
+  }
+  const verifierModelFromEnv = get("VERIFIER_MODEL");
+  const verifierModel = verifierModelFromEnv ?? (provider === "claude-code" ? DEFAULT_VERIFIER_MODEL : undefined);
   // Verification is opt-in, including when a verifier model is configured.
   const verify = verifyRaw === "1" || verifyRaw === "true";
   if (verify && verifierModel === undefined) {
@@ -413,6 +435,8 @@ export function loadConfig(env: Env, warn: (line: string) => void = console.erro
     verify,
     verifyBudgetUsd: number("VERIFY_BUDGET_USD", 1),
     verifierModel: verifierModel ?? DEFAULT_VERIFIER_MODEL,
+    verifierModelSource: verifierModelFromEnv === undefined ? "default" : "env",
+    verifyMinSeverity: verifyMinSeverity as VerifyMinSeverity,
     confidence: confidenceRaw === "1" || confidenceRaw === "true",
     priorityTrial: get("PRIORITY_TRIAL") === "1",
     memoryProposals: memoryProposalsRaw === "1" || memoryProposalsRaw === "true",
