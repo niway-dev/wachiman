@@ -244,7 +244,7 @@ describe("ambiguous names and the resolver", () => {
     const resolver: Resolver = {
       async definition(file, line, col) {
         asked.push([file, line, col]);
-        return { file: "b/two.go", line: 3 };
+        return { kind: "local", loc: { file: "b/two.go", line: 3 } };
       },
     };
     const main = (await graphOf(files, diff, { resolver })).symbols[0]!;
@@ -256,7 +256,7 @@ describe("ambiguous names and the resolver", () => {
   test("asks about the column of the reference itself, not of the first occurrence of the name on the line", async () => {
     const lines = { ...files, "c/main.go": "package c\n\nfunc Main() int {\n\treturn Wrap(ReShared) + Shared()\n}\n" };
     const asked: number[] = [];
-    const resolver: Resolver = { definition: async (_file, _line, col) => (asked.push(col), { file: "b/two.go", line: 3 }) };
+    const resolver: Resolver = { definition: async (_file, _line, col) => (asked.push(col), { kind: "local", loc: { file: "b/two.go", line: 3 } }) };
     await graphOf(lines, "+++ b/c/main.go\n@@ -4,1 +4,1 @@\n-\treturn 0\n+\treturn Wrap(ReShared) + Shared()", { resolver });
     expect(asked).toEqual(["\treturn Wrap(ReShared) + Shared()".lastIndexOf("Shared")]);
   });

@@ -69,10 +69,12 @@ describe("resolveName in Go", () => {
 
   test("a method call on a receiver of unknown type is never resolved to the one same-named method of the repository", async () => {
     const index = await indexOf({
-      "a/e.go": 'package a\n\ntype MyErr struct{}\n\nfunc (m *MyErr) Error() string {\n\treturn ""\n}\n',
+      "a/e.go": 'package a\n\ntype MyErr struct{}\n\nfunc (m *MyErr) Encode() string {\n\treturn ""\n}\n\nfunc (m *MyErr) Error() string {\n\treturn ""\n}\n',
       "b/use.go": "package b\n\nfunc Use() {}\n",
     });
-    expect(resolveName(index, "Error", "err", "b/use.go")).toMatchObject({ ambiguous: [{ container: "MyErr" }] });
+    expect(resolveName(index, "Encode", "err", "b/use.go")).toMatchObject({ ambiguous: [{ container: "MyErr" }] });
+    // `Error` is a standard-library member: with no candidate in this package it is not asked about at all.
+    expect(resolveName(index, "Error", "err", "b/use.go")).toBeNull();
     expect(resolveName(index, "Error", "err", "b/use.go", { types: { err: "MyErr" } })).toMatchObject({ def: { container: "MyErr" } });
   });
 

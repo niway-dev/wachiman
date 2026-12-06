@@ -418,7 +418,7 @@ describe("definition and references", () => {
   });
 
   test("a request with no answer returns null after the request timeout and counts it", async () => {
-    const { result } = await start("no-answers", { requestTimeoutMs: 100 });
+    const { result } = await start("no-answers", { requestTimeoutMs: 100, firstRequestTimeoutMs: 100 });
     const client = result.client!;
     expect(await client.definition("main.go", 3, 14)).toBeNull();
     expect(await client.references("main.go", 3, 14)).toBeNull();
@@ -426,7 +426,7 @@ describe("definition and references", () => {
   });
 
   test("stops asking after three timeouts in a row, and says so in the stats", async () => {
-    const { result, received } = await start("no-answers", { requestTimeoutMs: 50 });
+    const { result, received } = await start("no-answers", { requestTimeoutMs: 50, firstRequestTimeoutMs: 50 });
     const client = result.client!;
     for (let i = 0; i < 6; i++) expect(await client.definition("main.go", 3, 14)).toBeNull();
     expect(received("textDocument/definition")).toHaveLength(3);
@@ -435,7 +435,7 @@ describe("definition and references", () => {
 
   test("an answer between timeouts keeps the server in use", async () => {
     // "alternate" ignores every odd definition request, so no three timeouts are ever in a row.
-    const { result } = await start("alternate", { requestTimeoutMs: 300 });
+    const { result } = await start("alternate", { requestTimeoutMs: 300, firstRequestTimeoutMs: 300 });
     const client = result.client!;
     const answers: unknown[] = [];
     for (let i = 0; i < 6; i++) answers.push(await client.definition("main.go", 3, 14));
