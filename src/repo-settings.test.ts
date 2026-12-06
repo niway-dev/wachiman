@@ -12,6 +12,7 @@ import {
   resolveMemorySettings,
   reviewPolicyOf,
   wantsRepoSettings,
+  withoutFileModelAndEffort,
   type PathRule,
 } from "./repo-settings";
 import { settingsContent } from "./init/settings";
@@ -354,6 +355,99 @@ function fakeGh(files: { base?: string; head?: string }) {
   };
   return { gh, refs, calls: () => calls };
 }
+
+describe("verifier_model (ADR 0049: env, then the base commit's file, then the default)", () => {
+  test("parsed like model: trimmed, empty is not set, a non-text value is a usage error naming the file", () => {
+    expect(parseRepoSettings("verifier_model:  claude-sonnet-5-5 \n").verifierModel).toBe("claude-sonnet-5-5");
+    expect(parseRepoSettings("verifier_model:\n")).toEqual({});
+    expect(() => parseRepoSettings("verifier_model: 5\n")).toThrow(/\.wachiman\.yml: verifier_model must be a model name/);
+    expect(() => parseRepoSettings("verifier_model: ''\n")).toThrow(UsageError);
+  });
+
+  test("the file supplies it where nothing explicit did, and the note names it", () => {
+    const config = applyRepoSettings(loadConfig({ WACHIMAN_VERIFY: "1" }), { verifierModel: "claude-sonnet-5-5" }, opts());
+    expect(config).toMatchObject({ verifierModel: "claude-sonnet-5-5", verifierModelSource: "file", model: "claude-sonnet-5-5" });
+    expect(fileSettingsNote(config, "the base commit bbbbbbb")).toBe(
+      "verifier_model claude-sonnet-5-5 from .wachiman.yml at the base commit bbbbbbb",
+    );
+  });
+
+  test("WACHIMAN_VERIFIER_MODEL wins over the file, and an empty one counts as not set", () => {
+    const explicit = applyRepoSettings(
+      loadConfig({ WACHIMAN_VERIFY: "1", WACHIMAN_VERIFIER_MODEL: "claude-haiku-5-5" }),
+      { verifierModel: "claude-sonnet-5-5" },
+      opts(),
+    );
+    expect(explicit).toMatchObject({ verifierModel: "claude-haiku-5-5", verifierModelSource: "env" });
+    expect(fileSettingsNote(explicit, "x")).toBeUndefined();
+    const empty = applyRepoSettings(loadConfig({ WACHIMAN_VERIFIER_MODEL: "" }), { verifierModel: "claude-sonnet-5-5" }, opts());
+    expect(empty).toMatchObject({ verifierModel: "claude-sonnet-5-5", verifierModelSource: "file" });
+  });
+
+  test("with no file value the default stays, marked as the default", () => {
+    expect(applyRepoSettings(loadConfig({}), { model: "claude-opus-5-5" }, opts())).toMatchObject({
+      verifierModel: "claude-opus-5-5",
+      verifierModelSource: "default",
+    });
+  });
+
+  test("on Claude Code a model Wachiman does not know as Claude is skipped with a warning", () => {
+    const config = applyRepoSettings(loadConfig({}), { verifierModel: "llama-3" }, opts());
+    expect(config).toMatchObject({ verifierModel: "claude-opus-5-5", verifierModelSource: "default" });
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain('ignored verifier_model "llama-3" from .wachiman.yml');
+  });
+
+  test("the file is read for it only when verification is on", () => {
+    expect(wantsRepoSettings({ ...loadConfig({ WACHIMAN_MODEL: "m", WACHIMAN_EFFORT: "low", WACHIMAN_MODE: "patrol" }) })).toBe(false);
+    expect(
+      wantsRepoSettings(loadConfig({ WACHIMAN_VERIFY: "1", WACHIMAN_MODEL: "m", WACHIMAN_EFFORT: "low", WACHIMAN_MODE: "patrol" })),
+    ).toBe(true);
+    expect(
+      wantsRepoSettings(
+        loadConfig({
+          WACHIMAN_VERIFY: "1",
+          WACHIMAN_VERIFIER_MODEL: "claude-sonnet-5-5",
+          WACHIMAN_MODEL: "m",
+          WACHIMAN_EFFORT: "low",
+          WACHIMAN_MODE: "patrol",
+        }),
+      ),
+    ).toBe(false);
+  });
+
+  test("in Actions it comes from the base commit, never the head", () => {
+    const { gh } = fakeGh({
+      base: "verifier_model: claude-sonnet-5-5\n",
+      head: "verifier_model: claude-opus-5-5\n",
+    });
+    const config = withBaseSettings(
+      loadConfig({ WACHIMAN_VERIFY: "1", WACHIMAN_MODEL: "claude-haiku-5-5", WACHIMAN_EFFORT: "low", WACHIMAN_MODE: "patrol" }),
+      gh,
+      "o/r",
+      5,
+      () => {},
+    );
+    expect(config).toMatchObject({ verifierModel: "claude-sonnet-5-5", verifierModelSource: "file" });
+  });
+});
+
+describe("a refused file model", () => {
+  test("keeps the file's verifier_model, which is checked on its own", () => {
+    const routed = loadConfig({ WACHIMAN_VERIFY: "1" });
+    const applied = {
+      ...routed,
+      model: "claude-haiku-5-5",
+      verifierModel: "claude-sonnet-5-5",
+      verifierModelSource: "file" as const,
+    };
+    expect(withoutFileModelAndEffort(routed, applied)).toMatchObject({
+      model: routed.model,
+      verifierModel: "claude-sonnet-5-5",
+      verifierModelSource: "file",
+    });
+  });
+});
 
 describe("the Actions read: the base commit, never the head", () => {
   test("a pull request that edits effort is reviewed under the base's value", () => {

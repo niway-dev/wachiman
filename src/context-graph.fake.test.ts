@@ -178,3 +178,82 @@ describe("the context graph through the engine, against a fake provider", () => 
     expect(dumped).toEqual(provider.requests.map((r) => requestPromptText(r)).sort());
   });
 });
+
+describe("the verifier and the context graph, against a fake provider", () => {
+  /** A reviewer that finds one `fix` and one `consider` in the store file, and a verifier that records what it was sent. */
+  class FindingProvider extends FakeProvider {
+    override async run(request: ProviderRequest): Promise<ProviderResult> {
+      const result = await super.run(request);
+      const findings = requestPromptText(request).includes(`<file-diff path="${STORE}">`)
+        ? []
+        : [
+            { path: STORE, line: 3, severity: "fix", topic: "bug", confidence: "high", title: "fix one", body: "b" },
+            { path: STORE, line: 4, severity: "consider", topic: "bug", confidence: "high", title: "nit one", body: "b" },
+          ];
+      return { ...result, structuredOutput: { ...(result.structuredOutput as ReviewOutput), findings } };
+    }
+  }
+  class RecordingVerifier extends FakeProvider {
+    override async run(request: ProviderRequest): Promise<ProviderResult> {
+      this.requests.push(request);
+      const file = `${request.addDirs![0]}/context-graph.json`;
+      this.graphFiles.push(existsSync(file) ? readFileSync(file, "utf8") : null);
+      const ids = [...requestPromptText(request).matchAll(/<candidate id="(c\d+)"/g)].map((m) => m[1]);
+      const verdicts = ids.map((id) => ({ id, verdict: "inconclusive", reason: "cannot tell", checked: [] }));
+      return { costUsd: 0.1, turns: 1, durationMs: 1, terminalReason: "success", isError: false, raw: {}, structuredOutput: { verdicts } };
+    }
+  }
+
+  async function verified(env: Record<string, string>) {
+    const provider = new FindingProvider();
+    const verifier = new RecordingVerifier();
+    const logs: string[] = [];
+    const deps: Deps = {
+      gh: fakeGh(),
+      provider,
+      verifier,
+      config: loadConfig({
+        WACHIMAN_VERIFY: "1",
+        WACHIMAN_CONTEXT_LSP: "off",
+        WACHIMAN_BATCH_LINES: "100",
+        WACHIMAN_BUDGET_USD: "50",
+        ...env,
+      }),
+      log: (line) => logs.push(line),
+      warn: (line) => logs.push(`warn: ${line}`),
+      repoDir: headRepo(),
+    };
+    await review(deps, "o/r", 7, []);
+    return { provider, verifier, logs };
+  }
+
+  test("with the graph on, the verifier is sent the same block the reviewer got, and context-graph.json sits in its directory", async () => {
+    const { provider, verifier } = await verified({ WACHIMAN_CONTEXT_GRAPH: "1" });
+    expect(verifier.requests).toHaveLength(1);
+    const prompt = requestPromptText(verifier.requests[0]);
+    const block = (text: string) =>
+      text.slice(text.indexOf("\n<context-graph ") + 1, text.indexOf("\n</context-graph>") + "\n</context-graph>".length);
+    expect(block(prompt)).toContain("Redact");
+    expect(block(prompt)).toBe(block(requestPromptText(provider.requests[0])));
+    expect(prompt).toContain("Consult it first");
+    expect(prompt.indexOf("</diff>")).toBeLessThan(prompt.indexOf("<context-graph"));
+    expect(JSON.parse(verifier.graphFiles[0]!)).toMatchObject({ head: "head1234567", pr: "#7", lsp: "off" });
+  });
+
+  test("with the graph off, the verifier prompt carries no graph and no file is written", async () => {
+    const { verifier } = await verified({});
+    expect(verifier.requests).toHaveLength(1);
+    expect(verifier.requests[0].prompt).not.toContain("context-graph");
+    expect(verifier.graphFiles).toEqual([null]);
+  });
+
+  test("WACHIMAN_VERIFY_MIN_SEVERITY=fix sends only the fix to the verifier", async () => {
+    const all = await verified({});
+    expect([...requestPromptText(all.verifier.requests[0]).matchAll(/<candidate id="(c\d+)"/g)]).toHaveLength(2);
+    const only = await verified({ WACHIMAN_VERIFY_MIN_SEVERITY: "fix" });
+    const prompt = requestPromptText(only.verifier.requests[0]);
+    expect([...prompt.matchAll(/<candidate id="(c\d+)"/g)]).toHaveLength(1);
+    expect(prompt).toContain("fix one");
+    expect(prompt).not.toContain("nit one");
+  });
+});

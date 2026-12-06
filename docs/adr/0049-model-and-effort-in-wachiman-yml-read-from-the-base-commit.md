@@ -72,7 +72,8 @@ effort is a larger bill on the owner's key, and a pull request can edit any file
   benchmarks measure, and an init question invites a change nobody measured. The commented lines
   make the option findable without suggesting it.
 - **A key for the verifier's model.** It would be a third spend knob in a file a repository edits
-  freely; `verifier_model` stays a workflow input and `WACHIMAN_VERIFIER_MODEL`.
+  freely; `verifier_model` stays a workflow input and `WACHIMAN_VERIFIER_MODEL`. *Reversed by
+  [ADR 0077](0077-verifier-model-in-wachiman-yml-read-from-the-base-commit.md): the key exists, read from the base commit like `model`.*
 
 ## Consequences
 
@@ -92,7 +93,7 @@ effort is a larger bill on the owner's key, and a pull request can edit any file
 
 ## Non-goals
 
-- The verifier's model is not in the file.
+- The verifier's model is not in the file. *Superseded by [ADR 0077](0077-verifier-model-in-wachiman-yml-read-from-the-base-commit.md).*
 - The file never selects an account, a profile or a binary (ADR 0048 and the named-profiles decision
   still hold).
 - No budgets, no provider and no other spend setting in the file.

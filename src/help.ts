@@ -193,6 +193,14 @@ const localPage: Page = {
     PROFILE,
     ["--verify | --no-verify", "One more call tries to refute each finding above info. Default: follows WACHIMAN_VERIFY (off)"],
     [
+      "--verifier-model <model>",
+      "The verifier's model for this run. Wins over WACHIMAN_VERIFIER_MODEL and `verifier_model` in .wachiman.yml. Default: claude-opus-5-5",
+    ],
+    [
+      "--verify-min-severity consider|fix|blocker",
+      "Verify only findings at this severity or above; the rest are posted unverified. Wins over WACHIMAN_VERIFY_MIN_SEVERITY. Default: consider (everything above info)",
+    ],
+    [
       "--result-version 1|2",
       "With --format json only. Default: 1 for committed changes, 2 for --working-tree and for a distributed-repo run that lists a sibling (read or not) or applied a contract. An explicit 1 with such a run exits 2",
     ],
@@ -234,6 +242,7 @@ const localPage: Page = {
     ["WACHIMAN_HISTORY", "1 saves the run, as --history"],
     ["WACHIMAN_MODE", "patrol, patrol-v2 or detective, as --mode (the flag wins)"],
     ["WACHIMAN_VERIFY, WACHIMAN_VERIFIER_MODEL", "Turn verification on, and pick the verifier's model"],
+    ["WACHIMAN_VERIFY_MIN_SEVERITY", "Lowest severity the verifier is asked about: consider (default), fix or blocker"],
     ["WACHIMAN_BUDGET_USD", "The most one run may spend. Default: 3. An estimate above it prints one warning and the run continues"],
     ["WACHIMAN_BATCH_BUDGET_USD", "The cap on each call (soft)"],
     OTHER_ENV,

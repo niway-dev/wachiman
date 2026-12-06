@@ -446,6 +446,59 @@ describe("the verifier through the review core", () => {
     expect(result.verification?.status).toBe("verified");
   });
 
+  test("verifyMinSeverity fix: the nit is never sent, stays unverified, and the record counts only what was asked", async () => {
+    const mixed = [
+      finding({ line: 1, title: "a nit", severity: "consider" }),
+      finding({ line: 2, title: "a fix", severity: "fix" }),
+      finding({ line: 3, title: "a blocker", severity: "blocker" }),
+    ];
+    const provider = new FakeProvider([batch(mixed)]);
+    const verifier = new FakeProvider([
+      asVerifier([
+        { id: "c1", verdict: "supported", reason: "holds", checked: [{ snapshot: "head", path: "src/a.ts", line: 2 }] },
+        { id: "c2", verdict: "supported", reason: "holds", checked: [{ snapshot: "head", path: "src/a.ts", line: 3 }] },
+      ]),
+    ]);
+    const { deps: d } = deps(provider, verifier);
+    const opts = options();
+    const result = await reviewChange(branchInput(), { ...opts, verify: { ...opts.verify!, minSeverity: "fix" } }, d);
+    const prompt = verifier.requests[0].prompt!;
+    expect(prompt).toContain("a fix");
+    expect(prompt).toContain("a blocker");
+    expect(prompt).not.toContain("a nit");
+    expect(prompt.match(/<candidate /g)).toHaveLength(2);
+    expect(result.verification).toMatchObject({ status: "verified", dropped: 0, inconclusive: 0 });
+    expect(result.verification?.entries.map((e) => [e.id, e.title, e.status])).toEqual([
+      ["c1", "a fix", "supported"],
+      ["c2", "a blocker", "supported"],
+    ]);
+    const nit = result.findings.find((f) => f.title === "a nit")!;
+    expect(nit.verification).toMatchObject({ status: "unverified" });
+    expect(result.findings.find((f) => f.title === "a fix")!.verification.status).toBe("supported");
+    expect(validate(resultSchema, JSON.parse(JSON.stringify(result)))).toEqual([]);
+  });
+
+  test("verifyMinSeverity blocker with only nits and fixes: no verifier call, no cost, every finding posted unverified", async () => {
+    const provider = new FakeProvider([batch([finding({ title: "a fix" }), finding({ line: 3, title: "a nit", severity: "consider" })])]);
+    const verifier = new FakeProvider([]);
+    const { deps: d } = deps(provider, verifier);
+    const opts = options();
+    const result = await reviewChange(branchInput(), { ...opts, verify: { ...opts.verify!, minSeverity: "blocker" } }, d);
+    expect(verifier.requests).toHaveLength(0);
+    expect(result.verification).toMatchObject({ status: "nothing", costUsd: 0, entries: [] });
+    expect(result.findings.map((f) => f.verification.status)).toEqual(["unverified", "unverified"]);
+  });
+
+  test("the config setting reaches the options, and without a graph the verifier prompt has none", async () => {
+    expect(reviewOptionsOf(loadConfig({ WACHIMAN_VERIFY: "1", WACHIMAN_VERIFY_MIN_SEVERITY: "fix" }), 5).verify?.minSeverity).toBe("fix");
+    expect(reviewOptionsOf(loadConfig({ WACHIMAN_VERIFY: "1" }), 5).verify?.minSeverity).toBe("consider");
+    const provider = new FakeProvider([batch(three)]);
+    const verifier = new FakeProvider([asVerifier([])]);
+    const { deps: d } = deps(provider, verifier);
+    await reviewChange(branchInput(), options(), d);
+    expect(verifier.requests[0].prompt).not.toContain("context-graph");
+  });
+
   test("no finding above info: no verifier call, no cost", async () => {
     const provider = new FakeProvider([batch([finding({ severity: "info", topic: "docs" })])]);
     const { deps: d } = deps(provider);
