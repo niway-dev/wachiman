@@ -412,7 +412,14 @@ export function skippedFileModel(provider: string, model: string): string | unde
  * `routed`'s, and the ranker the file set stays, because the refused values have nothing to do with it.
  */
 export function withoutFileModelAndEffort(routed: EngineConfig, applied: EngineConfig): EngineConfig {
-  return { ...routed, ranker: applied.ranker, rankerSource: applied.rankerSource };
+  return {
+    ...routed,
+    ranker: applied.ranker,
+    rankerSource: applied.rankerSource,
+    // The verifier's own model is checked and kept or dropped separately from the main provider's.
+    verifierModel: applied.verifierModel,
+    verifierModelSource: applied.verifierModelSource,
+  };
 }
 
 /**
@@ -485,7 +492,6 @@ export const wantsRepoSettings = (
   config.modelSource === "default" ||
   config.effortSource === "default" ||
   config.modeSource === "default" ||
-  // Only a run that verifies has a use for the file's verifier model: with verification off nothing is read for it.
   (config.verify === true && config.verifierModelSource === "default") ||
   (opts.ranker === true && config.rankerSource === "default");
 

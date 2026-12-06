@@ -476,7 +476,9 @@ export function openLocalSession(p: {
   resolved?: ResolvedRefs;
 }): LocalSession {
   const { env, repoDir, deps } = p;
-  const loadedEnv = loadConfig(env, p.stderr);
+  const fromEnv = loadConfig(env, p.stderr);
+  // `--verify` / `--no-verify` before the file is read: the file's `verifier_model` is read only for a run that verifies.
+  const loadedEnv = p.verify === undefined ? fromEnv : { ...fromEnv, verify: p.verify };
   const codex = localCodexAllowed(loadedEnv.provider, env, p);
   const loaded = withRankerFlag(withLocalSettings(loadedEnv, repoDir, p.scope ?? {}, p.stderr, p.resolved), p.ranker);
   // A person ran it: no automatic ceiling (decision 14).

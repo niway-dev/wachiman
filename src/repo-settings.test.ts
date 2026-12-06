@@ -12,6 +12,7 @@ import {
   resolveMemorySettings,
   reviewPolicyOf,
   wantsRepoSettings,
+  withoutFileModelAndEffort,
   type PathRule,
 } from "./repo-settings";
 import { settingsContent } from "./init/settings";
@@ -428,6 +429,23 @@ describe("verifier_model (ADR 0049: env, then the base commit's file, then the d
       () => {},
     );
     expect(config).toMatchObject({ verifierModel: "claude-sonnet-5-5", verifierModelSource: "file" });
+  });
+});
+
+describe("a refused file model", () => {
+  test("keeps the file's verifier_model, which is checked on its own", () => {
+    const routed = loadConfig({ WACHIMAN_VERIFY: "1" });
+    const applied = {
+      ...routed,
+      model: "claude-haiku-5-5",
+      verifierModel: "claude-sonnet-5-5",
+      verifierModelSource: "file" as const,
+    };
+    expect(withoutFileModelAndEffort(routed, applied)).toMatchObject({
+      model: routed.model,
+      verifierModel: "claude-sonnet-5-5",
+      verifierModelSource: "file",
+    });
   });
 });
 

@@ -928,8 +928,9 @@ must be a positive whole number, got ...; using <default>`) and the default appl
 
 **Precedence, highest first:** an explicit workflow input or `WACHIMAN_MODEL` / `WACHIMAN_EFFORT` / `WACHIMAN_MODE`
 (an empty value counts as not set), then `.wachiman.yml`, then the built-in default. The workflow's
-`model` and `effort` inputs default to empty so the file can apply in Actions. The file never
-changes the verifier's model (`verifier_model`).
+`model` and `effort` inputs default to empty so the file can apply in Actions. The file's `verifier_model`
+follows the same order for the verifier's model, and is read only when verification is on
+([ADR 0077](adr/0077-verifier-model-in-wachiman-yml-read-from-the-base-commit.md)).
 
 **Where it is read from ([ADR 0049](adr/0049-model-and-effort-in-wachiman-yml-read-from-the-base-commit.md)):**
 these two keys change what a review costs, so the file is read at the pull request's **base
@@ -1141,7 +1142,7 @@ Wachiman results.
 
 Each of these is a fixed behaviour of the engine at this release:
 
-- Anything in `.wachiman.yml` beyond `kind`, `model`, `effort`, `paths`, `memory` and `review` (every other setting stays an input or a variable): the verifier's model, budgets, an account, a profile or a binary are not read from it.
+- Anything in `.wachiman.yml` beyond `kind`, `model`, `verifier_model`, `effort`, `mode`, `ranker`, `paths`, `memory` and `review` (every other setting stays an input or a variable): budgets, an account, a profile or a binary are not read from it.
 - A way to include a file that matches a built-in exclude pattern.
 - The built-in file risk scores and the order they produce (a repository can only add [path rules](#path-rules-paths) over them).
 - The set of severities and topics.

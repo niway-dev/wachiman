@@ -540,7 +540,7 @@ export async function main(argv: string[], env: Record<string, string | undefine
       effective === "comment" ? { ...loaded, trigger: "comment" } : effective === "threads" ? { ...loaded, trigger: "thread" } : loaded;
     const mainProvider = (c: typeof routed) => getProvider(c.provider, c);
     // The verifier is its own adapter on its own model, always at effort high (ADR 0027).
-    const verifier =
+    let verifier =
       routed.verify && mode !== "threads"
         ? getProvider(routed.provider, { ...routed, model: routed.verifierModel, effort: "high" })
         : undefined;
@@ -570,7 +570,7 @@ export async function main(argv: string[], env: Record<string, string | undefine
       () => void (settingsMissing = true),
     );
     if (config.model !== routed.model || config.effort !== routed.effort) {
-      // Settings never change the verifier (own model, effort high), so only the main provider is rebuilt.
+      // The verifier has its own model and effort high, so it is rebuilt separately below.
       const before = provider;
       provider = mainProvider(config);
       try {
@@ -582,6 +582,20 @@ export async function main(argv: string[], env: Record<string, string | undefine
         );
         provider = before;
         config = withoutFileModelAndEffort(routed, config);
+      }
+    }
+    // The base file's `verifier_model` reaches the verifier only through a rebuilt adapter: it was built from the
+    // workflow's values before the file was read. A model it cannot use falls back to the workflow's value.
+    if (verifier && config.verifierModel !== routed.verifierModel) {
+      const rebuilt = getProvider(config.provider, { ...config, model: config.verifierModel, effort: "high" });
+      try {
+        rebuilt.preflight();
+        verifier = rebuilt;
+      } catch (error) {
+        console.error(
+          `wachiman: ignored verifier_model from .wachiman.yml at the base commit: ${error instanceof Error ? error.message : error}; using ${routed.verifierModel}.`,
+        );
+        config = { ...config, verifierModel: routed.verifierModel, verifierModelSource: routed.verifierModelSource };
       }
     }
     const costs: CallCost[] = [];
