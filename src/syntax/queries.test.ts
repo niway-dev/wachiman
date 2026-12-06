@@ -91,6 +91,14 @@ describe("Go queries", () => {
     expect(by("global")).toMatchObject({ kind: "var", typeText: "int" });
   });
 
+  test("a Go interface method signature is an interface_method with the interface as its container, never a method", async () => {
+    const { defs } = await facts("pkg/ks.go", GO);
+    expect(defs.filter((d) => d.name === "Read")).toEqual([
+      expect.objectContaining({ kind: "interface_method", container: "Reader", startLine: 21, endLine: 21 }),
+    ]);
+    expect(defs.some((d) => d.kind === "method" && d.name === "Read")).toBe(false);
+  });
+
   test("struct fields carry their type text, including grouped and embedded fields", async () => {
     const { defs } = await facts("ks.go", GO);
     const fields = defs.filter((d) => d.kind === "field").map((d) => [d.name, d.container, d.typeText]);

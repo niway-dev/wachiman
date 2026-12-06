@@ -106,6 +106,14 @@ describe("buildIndex", () => {
     expect(index.enclosingDef("nope.ts", 1)).toBeNull();
   });
 
+  test("enclosingDef on a line inside a Go interface body is the interface, never its method signature", async () => {
+    const files = repo({ "pkg/reader.go": "package p\n\ntype Reader interface {\n\tRead() int\n}\n" });
+    const index = await buildIndex(root, files);
+    expect(index.enclosingDef("pkg/reader.go", 3)).toMatchObject({ name: "Reader", kind: "interface" });
+    expect(index.enclosingDef("pkg/reader.go", 4)).toMatchObject({ name: "Reader", kind: "interface" });
+    expect(index.enclosingDef("pkg/reader.go", 1)).toBeNull();
+  });
+
   test("a file with a syntax error still yields the definitions that parsed", async () => {
     const files = repo({
       "bad.ts": "export function ok() {\n  return 1;\n}\nexport function broken( {\n  const = ;\n",
