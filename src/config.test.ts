@@ -104,6 +104,18 @@ describe("loadConfig", () => {
     }
   });
 
+  test("the experimental lean prompt is off unless the operator sets WACHIMAN_EXP_PROMPT=v2", () => {
+    expect(load({}).config.expPrompt).toBeUndefined();
+    expect(load({ WACHIMAN_EXP_PROMPT: "" }).config.expPrompt).toBeUndefined();
+    expect(load({ WACHIMAN_EXP_PROMPT: "  " }).config.expPrompt).toBeUndefined();
+    expect(load({ WACHIMAN_EXP_PROMPT: "v2" }).config.expPrompt).toBe("v2");
+    expect(load({ WACHIMAN_EXP_PROMPT: " v2 " }).config.expPrompt).toBe("v2");
+    for (const bad of ["v1", "V2", "2", "1", "true", "on", "off", "v2,v3"]) {
+      expect(() => load({ WACHIMAN_EXP_PROMPT: bad })).toThrow(UsageError);
+      expect(() => load({ WACHIMAN_EXP_PROMPT: bad })).toThrow(/WACHIMAN_EXP_PROMPT must be v2/);
+    }
+  });
+
   test("the priority trial is on only with the exact value 1", () => {
     expect(load({}).config.priorityTrial).toBe(false);
     expect(load({ WACHIMAN_PRIORITY_TRIAL: "1" }).config.priorityTrial).toBe(true);
