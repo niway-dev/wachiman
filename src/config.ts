@@ -1,6 +1,7 @@
 /** The `WACHIMAN_*` settings, read once, with the old `CLAUDE_REVIEW_*` names as a fallback. */
 import { DEFAULT_MODELS } from "./providers";
 import { DEFAULT_MODE, REVIEW_MODES, parseMode, type ReviewMode } from "./lenses";
+import { EXP_PROMPT_VERSIONS, type ExpPromptVersion } from "./prompt-v2";
 import { DEFAULT_CALL_TIMEOUT_S, DEFAULT_EFFORT, DEFAULT_MAX_TURNS, EFFORTS, type Effort } from "./providers/types";
 
 export class UsageError extends Error {}
@@ -200,6 +201,11 @@ export interface EngineConfig {
    * Operator environment only; never read from `.wachiman.yml`.
    */
   expStaticSystemPrompt: boolean;
+  /**
+   * `WACHIMAN_EXP_PROMPT` (`v2`; unset or empty means the released prompt): experimental lean adversarial
+   * Patrol prompt (Arm D). Operator environment only; never read from `.wachiman.yml`. Any other value is a usage error.
+   */
+  expPrompt?: ExpPromptVersion;
 }
 
 export const DEFAULT_CONTEXT_GRAPH_BYTES = 24 * 1024;
@@ -334,6 +340,12 @@ export function loadConfig(env: Env, warn: (line: string) => void = console.erro
     throw new UsageError(`WACHIMAN_CONTEXT_GRAPH must be 1, true, 0 or false (unset means off), got "${contextGraphRaw}".`);
   }
   const expStaticRaw = env.WACHIMAN_EXP_STATIC_SYSTEM_PROMPT;
+  // Experimental operator-only rollout (explicit exception to ADR 0064's per-repository `.wachiman.yml`
+  // rule while the prompt is measured, matching `WACHIMAN_CONTEXT_GRAPH`): applies to both local and review runs.
+  const expPromptRaw = env.WACHIMAN_EXP_PROMPT?.trim();
+  if (expPromptRaw && !(EXP_PROMPT_VERSIONS as readonly string[]).includes(expPromptRaw)) {
+    throw new UsageError(`WACHIMAN_EXP_PROMPT must be v2 (unset means the released prompt), got "${expPromptRaw}".`);
+  }
   const confidenceRaw = get("CONFIDENCE");
   if (confidenceRaw !== undefined && !["0", "1", "true", "false"].includes(confidenceRaw)) {
     throw new UsageError(`WACHIMAN_CONFIDENCE must be 1, true, 0 or false (unset means off), got "${confidenceRaw}".`);
@@ -424,6 +436,7 @@ export function loadConfig(env: Env, warn: (line: string) => void = console.erro
     contextGraphBytes: number("CONTEXT_GRAPH_BYTES", DEFAULT_CONTEXT_GRAPH_BYTES, true),
     dumpPrompts: get("DUMP_PROMPTS")?.trim() || undefined,
     expStaticSystemPrompt: expStaticRaw === "1" || expStaticRaw === "true",
+    ...(expPromptRaw ? { expPrompt: expPromptRaw as ExpPromptVersion } : {}),
     ledgerUrl,
     dailyBudgetUsd: get("DAILY_BUDGET_USD") === undefined ? undefined : number("DAILY_BUDGET_USD", 0),
     weeklyBudgetUsd: get("WEEKLY_BUDGET_USD") === undefined ? undefined : number("WEEKLY_BUDGET_USD", 0),
