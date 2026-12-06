@@ -15,6 +15,7 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ClaudeCodeProvider } from "../src/providers/claude-code";
+import { assembleSplitUserPrompt } from "../src/providers/locate";
 import { STATIC_REVIEW_SYSTEM_PROMPT } from "../src/providers/review-system-prompt";
 import type { ProviderRequest, ProviderRequestBase } from "../src/providers/types";
 
@@ -114,10 +115,16 @@ async function runAdapter(request: ProviderRequest, control: MockControl = {}, p
     binary: wrapper(`http://127.0.0.1:${port}`),
   });
   const result = await provider.run(request);
+  // Every case here is positive: a call that failed, or a mock that saw nothing, would make the
+  // sentinel checks below pass without having looked at anything.
+  if (result.isError || result.terminalReason !== "success") {
+    throw new Error(`Expected a successful adapter call, got ${result.terminalReason} (${result.text ?? ""})`);
+  }
   const rawRequests = readFileSync(logFile, "utf8")
     .split("\n")
     .filter(Boolean)
     .map((l) => JSON.parse(l) as string);
+  if (rawRequests.length === 0) throw new Error("The mock captured no Messages request, so nothing was inspected.");
   const parsed = rawRequests.map((r) => JSON.parse(r) as CapturedMessageBody);
   const before = new Set<string>();
   const after = new Set<string>();
@@ -387,13 +394,17 @@ describe.skipIf(!enabled)("Claude Code split request (--system-prompt) & cache b
     const head2 = sentinelHead();
     const sharedPrefix = "BATCH_SHARED_PREFIX_BYTES_V1\n\n<diff>\n### src/a.ts\n    1 +export const a = 1;\n</diff>";
 
+    const pr1 = tmp("wachi-pr-a-");
+    const pr2 = tmp("wachi-pr-b-");
+    const suffix1 = "PATROL_TASK_SUFFIX: review all files in part 1.";
+    const suffix2 = "K9_TASK_SUFFIX: inspect races between two steps.";
     const call1 = await runAdapter(
       {
         systemPrompt: STATIC_REVIEW_SYSTEM_PROMPT,
         sharedPrefix,
-        taskSuffix: "PATROL_TASK_SUFFIX: review all files in part 1.",
+        taskSuffix: suffix1,
         cwd: head1,
-        addDirs: [tmp("wachi-pr-a-")],
+        addDirs: [pr1],
         allowedTools: ["read", "glob", "grep"],
         maxBudgetUsd: 1,
         outputSchema: SIMPLE_SCHEMA,
@@ -406,9 +417,9 @@ describe.skipIf(!enabled)("Claude Code split request (--system-prompt) & cache b
       {
         systemPrompt: STATIC_REVIEW_SYSTEM_PROMPT,
         sharedPrefix,
-        taskSuffix: "K9_TASK_SUFFIX: inspect races between two steps.",
+        taskSuffix: suffix2,
         cwd: head2,
-        addDirs: [tmp("wachi-pr-b-")],
+        addDirs: [pr2],
         allowedTools: ["read", "glob", "grep"],
         maxBudgetUsd: 1,
         outputSchema: SIMPLE_SCHEMA,
@@ -439,6 +450,27 @@ describe.skipIf(!enabled)("Claude Code split request (--system-prompt) & cache b
     expect(promptBlock1!.text.startsWith(sharedPrefix)).toBe(true);
     expect(promptBlock2!.text.startsWith(sharedPrefix)).toBe(true);
     expect(promptBlock1!.text.slice(0, sharedPrefix.length)).toBe(promptBlock2!.text.slice(0, sharedPrefix.length));
+
+    // The exact outbound user text is what the adapter assembled: shared prefix, then the adapter's
+    // locator block (this call's own temp roots), then this call's suffix.
+    const expected1 = assembleSplitUserPrompt({ sharedPrefix, taskSuffix: suffix1 }, head1, [pr1], { shell: false });
+    const expected2 = assembleSplitUserPrompt({ sharedPrefix, taskSuffix: suffix2 }, head2, [pr2], { shell: false });
+    expect(blocks1.some((b) => b.text === expected1)).toBe(true);
+    expect(blocks2.some((b) => b.text === expected2)).toBe(true);
+    // The locator block between prefix and suffix names this call's own head: it differs across calls,
+    // so a cache entry could only be reused up to the end of the shared prefix, and only if a block ends there.
+    expect(promptBlock1!.text).toContain(head1);
+    expect(promptBlock2!.text).toContain(head2);
+    expect(promptBlock1!.text).not.toContain(head2);
+    // Cache-boundary finding, asserted so a CLI change that alters it is noticed: the Claude Code
+    // route sends prefix + locator + suffix as ONE text block with no cache_control marker at the join,
+    // so no cacheable block ends at the shared prefix.
+    const userMessageBlocks = blocks1.length;
+    const prefixEndsABlock = blocks1.some((b) => b.text === sharedPrefix) || blocks1.some((b) => b.text.endsWith(sharedPrefix));
+    const markerInUser = blocks1.some((b) => b.cache_control != null);
+    console.log("CACHE_BOUNDARY_FINDING:", JSON.stringify({ userMessageBlocks, prefixEndsABlock, markerInUser }));
+    expect(userMessageBlocks).toBe(1);
+    expect(prefixEndsABlock).toBe(false);
 
     const summary = {
       tools: (req1.tools ?? []).map((t) => ({ name: t.name, cache_control: t.cache_control ?? null })),
