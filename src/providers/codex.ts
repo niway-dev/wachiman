@@ -24,6 +24,7 @@ import type { TokenUsage } from "../cost";
 import { locatePrompt as locate } from "./locate";
 import {
   DEFAULT_CALL_TIMEOUT_S,
+  isSplitPromptRequest,
   type NeutralTool,
   type ProviderAdapter,
   type ProviderAuth,
@@ -416,6 +417,9 @@ export class CodexProvider implements ProviderAdapter {
   }
 
   async run(request: ProviderRequest): Promise<ProviderResult> {
+    if (isSplitPromptRequest(request)) {
+      throw new Error("The Codex adapter does not support split system/prefix requests.");
+    }
     const unknown = request.allowedTools.filter((t) => !READ_TOOLS.includes(t));
     if (unknown.length > 0) throw new Error(`The Codex adapter only grants reads; asked for ${unknown.join(", ")}.`);
     const scratch = mkdtempSync(join(tmpdir(), "wachiman-review-codex-"));

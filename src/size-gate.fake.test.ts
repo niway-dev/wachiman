@@ -15,7 +15,7 @@ import {
   type GhFn,
   type ReviewOutput,
 } from "./engine";
-import type { ProviderAdapter, ProviderRequest, ProviderResult } from "./providers/types";
+import { requestPromptText, type ProviderAdapter, type ProviderRequest, type ProviderResult } from "./providers/types";
 
 // The room gate (ADR 0062): a review whose estimate is above the room the run may spend is not
 // started, spends nothing and gets one comment, updated on each push. The estimate is priced from
@@ -36,9 +36,10 @@ class FakeProvider implements ProviderAdapter {
   }
   async run(request: ProviderRequest): Promise<ProviderResult> {
     this.requests.push(request);
-    const isK9 = request.prompt.includes("## Your only task:");
+    const prompt = requestPromptText(request);
+    const isK9 = prompt.includes("## Your only task:");
     if (isK9) {
-      const listed = request.prompt.split("You look at these files")[1].split("\n\n")[0];
+      const listed = prompt.split("You look at these files")[1].split("\n\n")[0];
       const files = [...listed.matchAll(/^- (\S+) \+/gm)].map((m) => m[1]);
       return {
         costUsd: 0.2,
@@ -51,7 +52,7 @@ class FakeProvider implements ProviderAdapter {
       };
     }
     const files = [
-      ...request.prompt
+      ...prompt
         .split("This part holds exactly these files")[1]
         .split("\n\n")[0]
         .matchAll(/^- (\S+) \+/gm),
@@ -581,7 +582,7 @@ describe("the review mode by command, over the environment (precedence rung 1 ov
     const w = world(SIX);
     const { provider } = await say(w, "/wachiman review --mode patrol", "owner", { WACHIMAN_MODE: "detective" });
     expect(provider.requests).toHaveLength(6);
-    expect(provider.requests.some((r) => r.prompt.includes("## Your only task:"))).toBe(false);
+    expect(provider.requests.some((r) => requestPromptText(r).includes("## Your only task:"))).toBe(false);
   });
 
   test("with no command mode the environment's mode stands", async () => {
@@ -597,7 +598,7 @@ describe("the review mode by command, over the environment (precedence rung 1 ov
     expect(provider.requests).toHaveLength(8);
     expect(logs).not.toMatch(/K9 unit \S+ failed/);
     expect(logs.match(/K9 unit \S+: 0 finding/g)).toHaveLength(6);
-    expect(provider.requests.filter((r) => r.prompt.includes("## Your only task:"))).toHaveLength(6);
+    expect(provider.requests.filter((r) => requestPromptText(r).includes("## Your only task:"))).toHaveLength(6);
     expect(w.posted.find((p) => p.kind === "review")?.body).toContain("effort high · review · Mode: detective (patrol + 3 K9 units)");
   });
 

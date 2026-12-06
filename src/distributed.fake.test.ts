@@ -7,7 +7,7 @@ import type { ContractReading, DistributedContext, ResolvedSibling } from "./dis
 import { reviewChange, reviewOptionsOf, type CoreDeps, type ReviewInput, type ReviewOptions, type ReviewOutput } from "./engine";
 import { REMOVED_REFERENCE } from "./sibling-references";
 import { VERIFY_SCHEMA, verifySchema } from "./verify";
-import type { ProviderAdapter, ProviderRequest, ProviderResult } from "./providers/types";
+import { requestPromptText, type ProviderAdapter, type ProviderRequest, type ProviderResult } from "./providers/types";
 
 // Distributed-repo design, "How a run picks its siblings" step 6: only the batches that hold a file
 // which triggered a contract get the snapshots (as extra directories) and the contract section;
@@ -55,7 +55,7 @@ const filesIn = (prompt: string) => {
 };
 const answersForItsFiles = (request: ProviderRequest) => ({
   costUsd: 0.1,
-  structuredOutput: out({ files_reviewed: filesIn(request.prompt), summary: "s" }),
+  structuredOutput: out({ files_reviewed: filesIn(requestPromptText(request)), summary: "s" }),
 });
 
 const SHA_A = "3f2a9c1".padEnd(40, "0");
@@ -142,7 +142,7 @@ function coreDeps(provider: FakeProvider, verifier?: FakeProvider): CoreDeps {
 
 /** The scratch directories have random names; nothing else may differ between two runs. */
 const scrub = (text: string) => text.replace(/(wachiman-review|distributed-[a-z]+|agent-verify)-[A-Za-z0-9]+/g, "$1-X");
-const forFile = (provider: FakeProvider, file: string) => provider.requests.find((r) => filesIn(r.prompt).includes(file))!;
+const forFile = (provider: FakeProvider, file: string) => provider.requests.find((r) => filesIn(requestPromptText(r)).includes(file))!;
 
 describe("the batches of a distributed-repo run", () => {
   test("only the batch that holds a triggering file gets the section and the snapshot; the other is byte-identical to a run without the feature", async () => {
@@ -168,7 +168,7 @@ describe("the batches of a distributed-repo run", () => {
 
     const other = forFile(withSiblings, "src/b.ts");
     const baseline = forFile(without, "src/b.ts");
-    expect(scrub(other.prompt)).toBe(scrub(baseline.prompt));
+    expect(scrub(requestPromptText(other))).toBe(scrub(requestPromptText(baseline)));
     expect(other.addDirs).toHaveLength(baseline.addDirs.length);
     expect(other.addDirs).not.toContain(desktop.dir!);
     expect(other.prompt).not.toContain("desktop-app");
@@ -177,7 +177,7 @@ describe("the batches of a distributed-repo run", () => {
 
     // The triggering batch's prompt is the plain one with the section after it.
     const plain = forFile(without, "src/a.ts");
-    expect(scrub(triggered.prompt).startsWith(scrub(plain.prompt))).toBe(true);
+    expect(scrub(requestPromptText(triggered)).startsWith(scrub(requestPromptText(plain)))).toBe(true);
   });
 
   test("a rename triggers through its old path", async () => {
@@ -196,7 +196,7 @@ describe("the batches of a distributed-repo run", () => {
     const desktop = sibling({ member: "desktop-app", dir: snapshotDir("Assets/palette.json", "{}\n") });
     // One batch with both files; the first call leaves src/b.ts unaccounted for, so a retry covers it alone.
     const provider = new FakeProvider((request) =>
-      request.prompt.includes("second pass")
+      requestPromptText(request).includes("second pass")
         ? answersForItsFiles(request)
         : { costUsd: 0.1, structuredOutput: out({ files_reviewed: ["src/a.ts"], summary: "s" }) },
     );
@@ -230,7 +230,7 @@ describe("the batches of a distributed-repo run", () => {
     await reviewChange(input(headDir, TWO_FILES), options(), coreDeps(without));
     const empty = new FakeProvider(answersForItsFiles);
     await reviewChange(input(headDir, TWO_FILES), options({ distributed: context([], []) }), coreDeps(empty));
-    expect(empty.requests.map((r) => scrub(r.prompt))).toEqual(without.requests.map((r) => scrub(r.prompt)));
+    expect(empty.requests.map((r) => scrub(requestPromptText(r)))).toEqual(without.requests.map((r) => scrub(requestPromptText(r))));
     expect(empty.requests.map((r) => r.addDirs.length)).toEqual(without.requests.map((r) => r.addDirs.length));
   });
 
@@ -286,8 +286,8 @@ describe("the verifier of a distributed-repo run", () => {
     const provider = new FakeProvider((request) => ({
       costUsd: 0.1,
       structuredOutput: out({
-        files_reviewed: filesIn(request.prompt),
-        findings: filesIn(request.prompt).includes("src/b.ts") ? [finding] : [],
+        files_reviewed: filesIn(requestPromptText(request)),
+        findings: filesIn(requestPromptText(request)).includes("src/b.ts") ? [finding] : [],
         summary: "s",
       }),
     }));
@@ -343,8 +343,8 @@ describe("the verifier of a distributed-repo run", () => {
       const provider = new FakeProvider((request) => ({
         costUsd: 0.1,
         structuredOutput: out({
-          files_reviewed: filesIn(request.prompt),
-          findings: filesIn(request.prompt).includes("src/b.ts") ? [finding] : [],
+          files_reviewed: filesIn(requestPromptText(request)),
+          findings: filesIn(requestPromptText(request)).includes("src/b.ts") ? [finding] : [],
           summary: "s",
         }),
       }));
@@ -387,8 +387,8 @@ describe("the verifier of a distributed-repo run", () => {
       const provider = new FakeProvider((request) => ({
         costUsd: 0.1,
         structuredOutput: out({
-          files_reviewed: filesIn(request.prompt),
-          findings: filesIn(request.prompt).includes("src/b.ts") ? [finding] : [],
+          files_reviewed: filesIn(requestPromptText(request)),
+          findings: filesIn(requestPromptText(request)).includes("src/b.ts") ? [finding] : [],
           summary: "s",
         }),
       }));
@@ -403,7 +403,7 @@ describe("the verifier of a distributed-repo run", () => {
     const missing = sibling({ member: "desktop-app", status: "not-cloned", sha: undefined, paths: [] });
     const plain = await run();
     const noneRead = await run(context([missing], [palette(missing)]));
-    expect(scrub(noneRead.prompt)).toBe(scrub(plain.prompt));
+    expect(scrub(requestPromptText(noneRead))).toBe(scrub(requestPromptText(plain)));
     expect(noneRead.addDirs).toHaveLength(plain.addDirs.length);
     // The schema is the one a run without the feature sends, not a copy with member and sha in it.
     expect(noneRead.outputSchema).toBe(VERIFY_SCHEMA);
@@ -418,8 +418,8 @@ describe("the result of a distributed-repo run", () => {
     new FakeProvider((request) => ({
       costUsd: 0.1,
       structuredOutput: out({
-        files_reviewed: filesIn(request.prompt),
-        findings: filesIn(request.prompt).includes("src/a.ts") ? [cited(body)] : [],
+        files_reviewed: filesIn(requestPromptText(request)),
+        findings: filesIn(requestPromptText(request)).includes("src/a.ts") ? [cited(body)] : [],
         summary: "s",
       }),
     }));
@@ -466,11 +466,11 @@ describe("the result of a distributed-repo run", () => {
     const bad = "desktop-app@3f2a9c1:Assets/palette.json:99";
     const good = "desktop-app@3f2a9c1:Assets/palette.json:2";
     const provider = new FakeProvider((request) => {
-      const hasA = filesIn(request.prompt).includes("src/a.ts");
+      const hasA = filesIn(requestPromptText(request)).includes("src/a.ts");
       return {
         costUsd: 0.1,
         structuredOutput: out({
-          files_reviewed: filesIn(request.prompt),
+          files_reviewed: filesIn(requestPromptText(request)),
           findings: hasA ? [cited("Plain.")] : [],
           contracts: hasA
             ? [

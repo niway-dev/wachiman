@@ -14,7 +14,7 @@ import {
   type ReviewOutput,
 } from "../engine";
 import { toResultV1 } from "../formats";
-import type { ProviderAdapter, ProviderRequest, ProviderResult } from "../providers/types";
+import { requestPromptText, type ProviderAdapter, type ProviderRequest, type ProviderResult } from "../providers/types";
 import { validate } from "../../test/support/json-schema";
 import { parseRepoSettings } from "../repo-settings";
 import { entryId } from "./entries";
@@ -42,18 +42,15 @@ class FakeProvider implements ProviderAdapter {
     return false;
   }
   get matchingCalls() {
-    return this.requests.filter((r) => r.prompt.includes("<exceptions>"));
+    return this.requests.filter((r) => requestPromptText(r).includes("<exceptions>"));
   }
   get discoveryCalls() {
-    return this.requests.filter((r) => !r.prompt.includes("<exceptions>") && !r.prompt.includes("<candidates>"));
+    return this.requests.filter((r) => !requestPromptText(r).includes("<exceptions>") && !requestPromptText(r).includes("<candidates>"));
   }
   async run(request: ProviderRequest): Promise<ProviderResult> {
     this.requests.push(request);
-    const step = request.prompt.includes("<exceptions>")
-      ? this.matching
-      : request.prompt.includes("<candidates>")
-        ? this.verifying
-        : this.discovery;
+    const prompt = requestPromptText(request);
+    const step = prompt.includes("<exceptions>") ? this.matching : prompt.includes("<candidates>") ? this.verifying : this.discovery;
     if (!step) throw new Error("the fake provider has no answer for this call");
     return { costUsd: 0.1, turns: 1, durationMs: 1, terminalReason: "success", isError: false, raw: {}, ...step(request) };
   }
@@ -143,7 +140,7 @@ describe("conventions in the review prompt", () => {
     } as ReviewInput["instructions"];
     await reviewChange(input, options({ memory: memoryOf([convention.block, EXCEPTION.block]) }), deps(provider).deps);
 
-    const prompt = provider.discoveryCalls[0].prompt;
+    const prompt = requestPromptText(provider.discoveryCalls[0]);
     expect(prompt).toContain("## Learned conventions");
     expect(prompt).toContain("Readable before terse");
     expect(prompt.indexOf("HAND WRITTEN RULE")).toBeGreaterThan(-1);
@@ -159,7 +156,12 @@ describe("conventions in the review prompt", () => {
     await reviewChange(branchInput(), options(), deps(plain).deps);
     const withMemory = new FakeProvider(discover([]));
     await reviewChange(branchInput(), options({ memory: memoryOf([EXCEPTION.block]) }), deps(withMemory).deps);
-    const norm = (p: FakeProvider) => p.requests.map((r) => r.prompt.replace(/mute-head-\w+/g, "H").replace(/wachiman-review-\w+/g, "R"));
+    const norm = (p: FakeProvider) =>
+      p.requests.map((r) =>
+        requestPromptText(r)
+          .replace(/mute-head-\w+/g, "H")
+          .replace(/wachiman-review-\w+/g, "R"),
+      );
     expect(norm(withMemory)).toEqual(norm(plain));
   });
 });
@@ -311,9 +313,10 @@ describe("AC6: an exception cannot mute a Blocker, a Fix or a security finding",
     const provider = new FakeProvider(discover([NIT]), answer({ finding: "f1", entry: EXCEPTION.id }), verifying);
     const result = await reviewChange(branchInput(), options({ memory: memoryOf([EXCEPTION.block]) }, "1"), deps(provider).deps);
     expect(
-      provider.requests.map((r) =>
-        r.prompt.includes("<exceptions>") ? "match" : r.prompt.includes("<candidates>") ? "verify" : "discover",
-      ),
+      provider.requests.map((r) => {
+        const prompt = requestPromptText(r);
+        return prompt.includes("<exceptions>") ? "match" : prompt.includes("<candidates>") ? "verify" : "discover";
+      }),
     ).toEqual(["discover", "verify", "match"]);
     expect(result.findings).toEqual([]);
     expect(result.muted?.map((m) => m.title)).toEqual(["stale comment"]);
@@ -376,7 +379,7 @@ describe("when the exception does not or cannot apply", () => {
   test("when the provider already rejected the account, no matching call is made and the summary says why", async () => {
     let n = 0;
     const provider = new FakeProvider((r) => {
-      const files = ["src/a.ts", "src/b.ts"].filter((f) => r.prompt.includes(f));
+      const files = ["src/a.ts", "src/b.ts"].filter((f) => requestPromptText(r).includes(f));
       if (n++ === 0) return discover([NIT])(r);
       return { isError: true, terminalReason: "error", providerError: "billing", errorText: `credit balance is too low (${files.join()})` };
     });

@@ -15,7 +15,7 @@ import {
   type ReviewInput,
 } from "./engine";
 import { LOCKFILE_MESSAGES } from "./lockfile-check";
-import type { ProviderAdapter, ProviderRequest, ProviderResult } from "./providers/types";
+import { requestPromptText, type ProviderAdapter, type ProviderRequest, type ProviderResult } from "./providers/types";
 
 // The lockfile check (`review.lockfile_check`, ADR 0064): a diff that changes only a lockfile is
 // not "Nothing to review" any more when the setting is on. It posts the check's findings, at no
@@ -44,7 +44,7 @@ class QuietModel extends NoModel {
   override async run(request: ProviderRequest): Promise<ProviderResult> {
     this.requests.push(request);
     const held = [
-      ...(request.prompt.split("This part holds exactly these files")[1] ?? "").split("\n\n")[0]!.matchAll(/^- (\S+) \+/gm),
+      ...(requestPromptText(request).split("This part holds exactly these files")[1] ?? "").split("\n\n")[0]!.matchAll(/^- (\S+) \+/gm),
     ].map((m) => m[1]);
     return {
       structuredOutput: { files_reviewed: held, files_skipped: [], findings: [], thread_replies: [], summary: "nothing" },

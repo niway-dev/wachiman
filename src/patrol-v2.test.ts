@@ -21,13 +21,15 @@ import { toResultV1 } from "./formats";
 import { parseLocalArgs } from "./local";
 import { modeNote, parseMode, k9UnitsFor, REVIEW_MODES } from "./lenses";
 import { strictSchema } from "./providers/codex";
-import type { ProviderAdapter, ProviderRequest, ProviderResult } from "./providers/types";
+import { requestPromptText, type ProviderAdapter, type ProviderRequest, type ProviderResult } from "./providers/types";
 import { validate } from "../test/support/json-schema";
 
 class FakeProvider implements ProviderAdapter {
-  readonly name = "fake";
   readonly requests: ProviderRequest[] = [];
-  constructor(private readonly script: ((request: ProviderRequest) => Partial<ProviderResult>)[]) {}
+  constructor(
+    private readonly script: ((request: ProviderRequest) => Partial<ProviderResult>)[],
+    readonly name = "fake",
+  ) {}
   preflight() {}
   modelLabel() {
     return "Fake Model 1 via Fake CLI 0.1";
@@ -233,17 +235,30 @@ describe("patrol-v2: through the review core", () => {
     expect("hunkLedger" in toResultV1(result)).toBe(false);
   });
 
+  test("the static prompt experiment leaves the local Claude hunk ledger on the legacy prompt", async () => {
+    const provider = new FakeProvider(
+      [() => ({ structuredOutput: reviewed({ hunk_ledger: [trivial("H1"), trivial("H2")] }) })],
+      "claude-code",
+    );
+    const config = loadConfig({ WACHIMAN_MODE: "patrol-v2", WACHIMAN_EXP_STATIC_SYSTEM_PROMPT: "1" });
+    const result = await reviewChange(input(), reviewOptionsOf(config, 5, "default", true), coreDeps(provider).deps);
+    expect(provider.requests).toHaveLength(1);
+    expect(provider.requests[0].prompt).toContain("## Hunk ledger");
+    expect(provider.requests[0].systemPrompt).toBeUndefined();
+    expect(result.hunkLedger).toMatchObject({ totalHunks: 2, coveredHunks: 2 });
+  });
+
   test("a missing hunk triggers the one retry, only for the file that owns it", async () => {
     const provider = new FakeProvider([
       // All files accounted for, but H2 (src/b.ts) is not in the ledger.
       () => ({ structuredOutput: reviewed({ hunk_ledger: [trivial("H1")] }) }),
       (r) => ({
-        structuredOutput: reviewed({ files_reviewed: partFiles(r.prompt), files_skipped: [], hunk_ledger: [trivial("H1")] }),
+        structuredOutput: reviewed({ files_reviewed: partFiles(requestPromptText(r)), files_skipped: [], hunk_ledger: [trivial("H1")] }),
       }),
     ]);
     const result = await reviewChange(input(), v2(), coreDeps(provider).deps);
     expect(provider.requests).toHaveLength(2);
-    expect(partFiles(provider.requests[1].prompt)).toEqual(["src/b.ts"]);
+    expect(partFiles(requestPromptText(provider.requests[1]))).toEqual(["src/b.ts"]);
     expect(provider.requests[1].prompt).toContain("second pass");
     expect(result.hunkLedger).toMatchObject({ totalHunks: 2, coveredHunks: 2, missingHunks: [] });
     expect(result.hunkLedger?.entries.map((e) => e.hunk)).toEqual(["H1", "H2"]);

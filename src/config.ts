@@ -194,6 +194,12 @@ export interface EngineConfig {
    * reader can tell which block produced a catch. Unset means nothing is written.
    */
   dumpPrompts?: string;
+  /**
+   * `WACHIMAN_EXP_STATIC_SYSTEM_PROMPT` (`1`, `true`, `0`, `false`; unset means off): experimental
+   * static `--system-prompt` and shared per-batch user prefix for `wachiman local` on Claude Code.
+   * Operator environment only; never read from `.wachiman.yml`.
+   */
+  expStaticSystemPrompt: boolean;
 }
 
 export const DEFAULT_CONTEXT_GRAPH_BYTES = 24 * 1024;
@@ -327,6 +333,7 @@ export function loadConfig(env: Env, warn: (line: string) => void = console.erro
   if (contextGraphRaw !== undefined && !["0", "1", "true", "false"].includes(contextGraphRaw)) {
     throw new UsageError(`WACHIMAN_CONTEXT_GRAPH must be 1, true, 0 or false (unset means off), got "${contextGraphRaw}".`);
   }
+  const expStaticRaw = env.WACHIMAN_EXP_STATIC_SYSTEM_PROMPT;
   const confidenceRaw = get("CONFIDENCE");
   if (confidenceRaw !== undefined && !["0", "1", "true", "false"].includes(confidenceRaw)) {
     throw new UsageError(`WACHIMAN_CONFIDENCE must be 1, true, 0 or false (unset means off), got "${confidenceRaw}".`);
@@ -416,6 +423,7 @@ export function loadConfig(env: Env, warn: (line: string) => void = console.erro
     contextGraph: contextGraphRaw === "1" || contextGraphRaw === "true",
     contextGraphBytes: number("CONTEXT_GRAPH_BYTES", DEFAULT_CONTEXT_GRAPH_BYTES, true),
     dumpPrompts: get("DUMP_PROMPTS")?.trim() || undefined,
+    expStaticSystemPrompt: expStaticRaw === "1" || expStaticRaw === "true",
     ledgerUrl,
     dailyBudgetUsd: get("DAILY_BUDGET_USD") === undefined ? undefined : number("DAILY_BUDGET_USD", 0),
     weeklyBudgetUsd: get("WEEKLY_BUDGET_USD") === undefined ? undefined : number("WEEKLY_BUDGET_USD", 0),

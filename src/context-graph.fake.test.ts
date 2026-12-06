@@ -3,7 +3,7 @@ import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { loadConfig } from "./config";
 import { GO_DIFF, GO_FILES, writeRepo } from "./context-graph/testing";
 import { GhError, review, type Deps, type GhFn, type ReviewOutput } from "./engine";
-import type { ProviderAdapter, ProviderRequest, ProviderResult } from "./providers/types";
+import { requestPromptText, type ProviderAdapter, type ProviderRequest, type ProviderResult } from "./providers/types";
 
 const roots: string[] = [];
 afterEach(() => {
@@ -102,8 +102,9 @@ describe("the context graph through the engine, against a fake provider", () => 
     expect(provider.requests.length).toBeGreaterThanOrEqual(2);
     const close = "</context-graph>";
     const prefixes = provider.requests.map((r) => {
-      expect(r.prompt).toContain("<context-graph");
-      return r.prompt.slice(0, r.prompt.indexOf(close) + close.length);
+      const prompt = requestPromptText(r);
+      expect(prompt).toContain("<context-graph");
+      return prompt.slice(0, prompt.indexOf(close) + close.length);
     });
     expect(new Set(prefixes).size).toBe(1);
     expect(prefixes[0]).toContain("Redact");
@@ -113,21 +114,26 @@ describe("the context graph through the engine, against a fake provider", () => 
   test("detective mode: the K9 prompts carry the same outline as a prefix, and none without the switch", async () => {
     const close = "</context-graph>";
     const on = await run({ WACHIMAN_CONTEXT_GRAPH: "1", WACHIMAN_MODE: "detective" });
-    const k9 = on.provider.requests.filter((r) => r.prompt.includes("## Your only task"));
+    const k9 = on.provider.requests.filter((r) => requestPromptText(r).includes("## Your only task"));
     expect(k9.length).toBeGreaterThanOrEqual(2);
-    const prefixes = k9.map((r) => r.prompt.slice(0, r.prompt.indexOf(close) + close.length));
-    for (const r of k9) expect(r.prompt).toContain("<context-graph");
+    const prefixes = k9.map((r) => {
+      const prompt = requestPromptText(r);
+      return prompt.slice(0, prompt.indexOf(close) + close.length);
+    });
+    for (const r of k9) expect(requestPromptText(r)).toContain("<context-graph");
     expect(new Set(prefixes).size).toBe(1);
     expect(prefixes[0]).toContain("Redact");
     const off = await run({ WACHIMAN_MODE: "detective" });
-    const k9Off = off.provider.requests.filter((r) => r.prompt.includes("## Your only task"));
+    const k9Off = off.provider.requests.filter((r) => requestPromptText(r).includes("## Your only task"));
     expect(k9Off.length).toBeGreaterThanOrEqual(2);
-    for (const r of k9Off) expect(r.prompt).not.toContain("<context-graph");
+    for (const r of k9Off) expect(requestPromptText(r)).not.toContain("<context-graph");
   });
 
   test("batching: the graph keeps a changed method with its caller, the switch off keeps the old grouping", async () => {
-    const filesOf = (r: ProviderRequest) =>
-      [STORE, RUNNER, "pkg/rzz.go"].filter((f) => r.prompt.slice(r.prompt.indexOf("<diff>")).includes(f));
+    const filesOf = (r: ProviderRequest) => {
+      const prompt = requestPromptText(r);
+      return [STORE, RUNNER, "pkg/rzz.go"].filter((f) => prompt.slice(prompt.indexOf("<diff>")).includes(f));
+    };
     const off = await run({ WACHIMAN_BATCH_LINES: "4" });
     expect(off.provider.requests.map(filesOf).sort()).toEqual([[RUNNER, "pkg/rzz.go"], [STORE]].sort());
     const on = await run({ WACHIMAN_BATCH_LINES: "4", WACHIMAN_CONTEXT_GRAPH: "1" });
@@ -169,6 +175,6 @@ describe("the context graph through the engine, against a fake provider", () => 
     expect(files).toHaveLength(provider.requests.length);
     expect(files.every((f) => /^batch-\d+-\d+\.\d+\.txt$/.test(f))).toBe(true);
     const dumped = files.map((f) => readFileSync(`${dir}/${f}`, "utf8")).sort();
-    expect(dumped).toEqual(provider.requests.map((r) => r.prompt).sort());
+    expect(dumped).toEqual(provider.requests.map((r) => requestPromptText(r)).sort());
   });
 });

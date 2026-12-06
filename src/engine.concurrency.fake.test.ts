@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { BATCH_CONCURRENCY, GhError, review, type Deps, type GhFn, type ReviewOutput } from "./engine";
 import { loadConfig as loadConfigWithDefaults } from "./config";
-import type { ProviderAdapter, ProviderAuth, ProviderRequest, ProviderResult } from "./providers/types";
+import { requestPromptText, type ProviderAdapter, type ProviderAuth, type ProviderRequest, type ProviderResult } from "./providers/types";
 
 /** Batches run side by side: these tests use a provider whose calls last as long as the test says. */
 const loadConfig = (env: Record<string, string | undefined>) => loadConfigWithDefaults({ WACHIMAN_VERIFY: "0", ...env });
@@ -74,8 +74,9 @@ class TimedProvider implements ProviderAdapter {
   }
   async run(request: ProviderRequest): Promise<ProviderResult> {
     this.requests.push(request);
+    const prompt = requestPromptText(request);
     // The files this call must review: the list after "This part holds exactly these files".
-    const held = request.prompt.split("This part holds exactly these files")[1] ?? "";
+    const held = prompt.split("This part holds exactly these files")[1] ?? "";
     const file = held.match(/- (src\/f\d+\.ts) /)?.[1] ?? "";
     this.started.push(file);
     const plan = this.plan(file);
@@ -95,7 +96,7 @@ class TimedProvider implements ProviderAdapter {
       };
     if (plan.budget) return { ...base, isError: true, terminalReason: "budget" };
     if (plan.timeout) return { ...base, isError: true, terminalReason: "timeout" };
-    const secondPass = request.prompt.includes("second pass");
+    const secondPass = prompt.includes("second pass");
     const output: ReviewOutput = {
       files_reviewed: plan.leaveFirstPassUnreviewed && !secondPass ? [] : [file],
       files_skipped: [],
