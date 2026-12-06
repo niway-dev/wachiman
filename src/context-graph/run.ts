@@ -79,10 +79,7 @@ const isExternalPath = (file: string) => file.startsWith("..") || isAbsolute(fil
  * The language servers see a line as 1-based and a column as a 0-based UTF-16 code unit. The index records each
  * reference's column in UTF-16 code units, so the column goes through unchanged.
  */
-export function resolverOf(
-  clients: Map<LspLanguage, LanguageServerClient>,
-  tally?: Map<LspLanguage, ResolverTally>,
-): Resolver {
+export function resolverOf(clients: Map<LspLanguage, LanguageServerClient>, tally?: Map<LspLanguage, ResolverTally>): Resolver {
   return {
     async definition(file, line, col): Promise<ResolveResult> {
       const language = languageOfFile(file);
@@ -142,7 +139,9 @@ export async function runContextGraph(input: ContextGraphRunInput): Promise<Cont
     const tally = new Map<LspLanguage, ResolverTally>();
     await Promise.all(
       [...wanted].map(async (language) => {
-        const result = await start(language, input.repoDir, touchedFiles).catch((error) => ({ client: null, reason: String(error) }) as StartResult);
+        const result = await start(language, input.repoDir, touchedFiles).catch(
+          (error) => ({ client: null, reason: String(error) }) as StartResult,
+        );
         if (result.client) {
           clients.set(language, result.client);
           tally.set(language, { asked: 0, resolved: 0, external: 0 });

@@ -152,7 +152,13 @@ function localGo(parent: NodeJS.ProcessEnv): GoToolchain | undefined {
       encoding: "utf8",
       timeout: 5000,
     });
-    const [goroot = "", goversion = ""] = out.status === 0 ? out.stdout.trim().split("\n").map((l) => l.trim()) : [];
+    const [goroot = "", goversion = ""] =
+      out.status === 0
+        ? out.stdout
+            .trim()
+            .split("\n")
+            .map((l) => l.trim())
+        : [];
     if (!goroot || !existsSync(join(goroot, "bin", "go"))) return undefined;
     return { binDir: join(goroot, "bin"), goroot, version: goversion.replace(/^go/, "").split(/[^\d.]/)[0] ?? "" };
   } catch {
@@ -352,7 +358,8 @@ export async function startLanguageServer(opts: StartOptions): Promise<StartResu
     if (local && required && local.version && compareGoVersion(required, local.version) > 0) {
       const cached = cachedGoToolchain(required, existingModuleCache(parent));
       if (cached) goToolchain = cached;
-      else diagnostic = `the checkout requires go ${required}, local go is ${local.version} and no cached toolchain was found in GOMODCACHE`;
+      else
+        diagnostic = `the checkout requires go ${required}, local go is ${local.version} and no cached toolchain was found in GOMODCACHE`;
     }
   }
   const workspaceRoots = opts.language === "go" ? goWorkspaceRoots(root, touched) : [root];
@@ -362,13 +369,7 @@ export async function startLanguageServer(opts: StartOptions): Promise<StartResu
   try {
     scratch = mkdtempSync(join(tmpdir(), "wachiman-lsp-"));
     for (const dir of ["home", "tmp"]) mkdirSync(join(scratch, dir));
-    server = new ServerProcess(
-      found,
-      args,
-      root,
-      languageServerEnv(opts.language, parent, root, scratch, goBin, goToolchain),
-      scratch,
-    );
+    server = new ServerProcess(found, args, root, languageServerEnv(opts.language, parent, root, scratch, goBin, goToolchain), scratch);
   } catch (error) {
     if (scratch) rmSync(scratch, { recursive: true, force: true });
     return { client: null, reason: `${binary} could not be started: ${describe(error)}` };

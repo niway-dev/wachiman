@@ -209,7 +209,10 @@ export const EXTERNAL_TYPE = "__external__";
  * exec.Command(`, `var buf bytes.Buffer`) is marked `EXTERNAL_TYPE`. A package is the standard library's when the
  * file imports it under that name and its path has no dot in the first element (`os/exec`, not `github.com/...`).
  */
-export function goLocalTypes(body: readonly string[], imports: readonly { module: string; bindings: { local: string }[] }[]): Record<string, string> {
+export function goLocalTypes(
+  body: readonly string[],
+  imports: readonly { module: string; bindings: { local: string }[] }[],
+): Record<string, string> {
   const stdlib = new Set<string>();
   for (const i of imports) if (!i.module.split("/")[0]!.includes(".")) for (const b of i.bindings) stdlib.add(b.local);
   const out: Record<string, string> = {};
@@ -477,7 +480,10 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
         for (const r of index.refsByName.get(container) ?? []) files.add(r.file);
       }
       const found: { file: string; line: number; enclosing: Def }[] = [];
-      for (const file of [...files].filter((f) => !isTestFile(f)).sort().slice(0, WRITER_FILES)) {
+      for (const file of [...files]
+        .filter((f) => !isTestFile(f))
+        .sort()
+        .slice(0, WRITER_FILES)) {
         const text = linesOf(file) ?? [];
         for (let i = 0; i < text.length; i++) {
           if (!write.test(text[i]!) || /^\s*(?:\/\/|\*|\/\*)/.test(text[i]!)) continue;
@@ -543,7 +549,9 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
       const near = (r: Ref) =>
         r.file === def.file ? 0 : (index.packageByFile.get(r.file) ?? r.file.slice(0, r.file.lastIndexOf("/"))) === pkg ? 1 : 2;
       const others = all
-        .filter((r) => r.kind === "call" && !isTestFile(r.file) && !(r.file === def.file && r.line >= def.startLine && r.line <= def.endLine))
+        .filter(
+          (r) => r.kind === "call" && !isTestFile(r.file) && !(r.file === def.file && r.line >= def.startLine && r.line <= def.endLine),
+        )
         .sort((a, b) => near(a) - near(b) || byPlace(a, b))
         .slice(0, caps.siblingCallers);
       for (const r of others) {

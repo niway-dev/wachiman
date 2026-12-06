@@ -163,7 +163,14 @@ function goDef(file: string, kind: string, main: Node, g: Group, out: Def[]): vo
       if (main.type === "method_elem") {
         const owner = main.parent?.parent;
         out.push(
-          spanOf(file, main, name, "interface_method", owner?.type === "type_spec" ? (owner.childForFieldName("name")?.text ?? null) : null, null),
+          spanOf(
+            file,
+            main,
+            name,
+            "interface_method",
+            owner?.type === "type_spec" ? (owner.childForFieldName("name")?.text ?? null) : null,
+            null,
+          ),
         );
         return;
       }

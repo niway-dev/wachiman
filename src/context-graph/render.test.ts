@@ -229,7 +229,14 @@ describe("a definition or site that is already in the outline", () => {
   });
 
   test("a body is printed once across two symbols, and the second one says it is shown above", () => {
-    const second = symbolFact({ name: "stop", signature: "export function stop() {", startLine: 8, endLine: 12, changedLines: [9], uses: [CAP] });
+    const second = symbolFact({
+      name: "stop",
+      signature: "export function stop() {",
+      startLine: 8,
+      endLine: 12,
+      changedLines: [9],
+      uses: [CAP],
+    });
     const text = renderContextGraph(graphWith([symbolFact({ uses: [CAP] }), second]));
     expect(countOf(text, "      |   return b;")).toBe(1);
     expect(text).toContain("    export function cap(b: string) {   src/util.ts:1-3  (body shown above)\n");
@@ -282,7 +289,13 @@ describe("a definition or site that is already in the outline", () => {
   });
 
   test("a sibling call site already shown says so, and a whole group already shown is named once", () => {
-    const other: SiblingCallerFact = { callee: "release", file: "src/pool.ts", line: 12, enclosingName: "drain", contextLines: ["  release(item);"] };
+    const other: SiblingCallerFact = {
+      callee: "release",
+      file: "src/pool.ts",
+      line: 12,
+      enclosingName: "drain",
+      contextLines: ["  release(item);"],
+    };
     const text = renderContextGraph(
       graphWith([
         symbolFact({ siblingCallers: [SITE] }),
@@ -332,7 +345,12 @@ describe("the outline over budget, with the dedupe in place", () => {
   });
 
   test("a step that removes nothing from this outline is not named in the note", () => {
-    const big: UseFact = { ...CAP, name: "big", signature: "export function big() {", body: Array.from({ length: 40 }, (_, i) => `  line${i};`) };
+    const big: UseFact = {
+      ...CAP,
+      name: "big",
+      signature: "export function big() {",
+      body: Array.from({ length: 40 }, (_, i) => `  line${i};`),
+    };
     const graph = graphWith([symbolFact({ uses: [big] })]);
     const text = renderContextGraph(graph, bytes(renderContextGraph(graph)) - 1);
     const note = text.match(/\(trimmed to fit .*\)/)?.[0] ?? "";

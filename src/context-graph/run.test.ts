@@ -145,7 +145,9 @@ describe("runContextGraph", () => {
       startServer: async () => ({ client: go.client }),
     });
     if ("skipped" in run) throw new Error(run.skipped);
-    expect(run.line).toContain("lsp started gopls in 42 ms, answered 0 local + 0 external of 0 ambiguous name(s), gave up after 3 timeouts");
+    expect(run.line).toContain(
+      "lsp started gopls in 42 ms, answered 0 local + 0 external of 0 ambiguous name(s), gave up after 3 timeouts",
+    );
     expect(JSON.parse(run.json).lsp).toContain("gave up after 3 timeouts");
   });
 
