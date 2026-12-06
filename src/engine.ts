@@ -965,17 +965,17 @@ export function assignThreads<T extends { path: string }>(threads: T[], batches:
 
 /**
  * How narrow the call that produced a finding was, lower first: a K9 unit traces one runtime
- * question step by step, the repository's own prompt asks what its owners care about, the patrol
- * call looks at everything, and the engine's notices are fixed text. Sources that name no call
- * rank with the patrol call.
+ * question step by step, the repository's own prompt asks what its owners care about, the engine's
+ * notices are fixed text worded on purpose (the ADR notice keeps its wording over a model's
+ * paraphrase of it), and the patrol call looks at everything. Sources that name no call rank with
+ * the patrol call.
  */
 function sourceSpecificity(sources: FindingSource[] | undefined): number {
   const calls = sources?.map((s) => s.call) ?? [];
   if (calls.some((c) => c.startsWith("k9:"))) return 0;
   if (calls.includes("prompt")) return 1;
-  if (calls.includes("patrol")) return 2;
-  if (calls.includes("engine")) return 3;
-  return 2;
+  if (calls.includes("engine")) return 2;
+  return 3;
 }
 
 /**
@@ -4340,7 +4340,7 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
     const ruled = enforceConfidenceRule(merged.findings);
     if (ruled.rewritten > 0)
       core.log(`Confidence rule: ${ruled.rewritten} finding(s) with low confidence at severity fix or above posted as questions.`);
-    // On a tie of severity and confidence, a model call's wording outranks the engine's fixed notice (`dedupeFindings`).
+    // On a tie of severity and confidence, the engine's notice keeps its wording over the patrol call's (`dedupeFindings`).
     // The rule runs before this pass so that a rewritten question and another question on its line collapse.
     merged.findings = dedupeFindings([...adrNotices(kept.map((f) => f.filename)), ...ruled.findings]);
   }

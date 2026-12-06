@@ -650,13 +650,14 @@ describe("dedupeFindings", () => {
       expect(deep.sources).toEqual([k9]);
     });
 
-    test("on a severity tie the narrower call wins: k9 over the own prompt over patrol over an engine notice", () => {
+    test("on a severity tie the narrower call wins: k9 over the own prompt over an engine notice over patrol", () => {
       const prompt = { call: "prompt", provider: "p", model: "m" } as const;
       const engine = { call: "engine" } as const;
       const pick = (a: Finding, b: Finding) => dedupeFindings([a, b])[0].title;
       expect(pick(from("fix", "prompt", prompt), from("fix", "k9", k9))).toBe("k9");
       expect(pick(from("fix", "patrol", patrol), from("fix", "prompt", prompt))).toBe("prompt");
-      expect(pick(from("fix", "engine", engine), from("fix", "patrol", patrol))).toBe("patrol");
+      expect(pick(from("fix", "patrol", patrol), from("fix", "engine", engine))).toBe("engine");
+      expect(pick(from("fix", "engine", engine), from("fix", "prompt", prompt))).toBe("prompt");
       expect(pick(from("fix", "k9", k9), from("fix", "patrol", patrol))).toBe("k9");
     });
 
@@ -858,7 +859,7 @@ describe("adrNotices", () => {
     expect(adrNotices(["README.md", "src/adr.ts"])).toEqual([]);
   });
 
-  test("collapses with the model's own info notice on the same file; the model's text is kept, the notice's source first", () => {
+  test("collapses with the model's own info notice on the same file; the notice's text and source are kept", () => {
     const model: Finding = {
       path: "docs/adr/0003-x.md",
       line: 0,
@@ -867,9 +868,8 @@ describe("adrNotices", () => {
       title: "ADR edited",
       body: "The model noticed too.",
     };
-    // On a severity tie the engine's fixed text ranks below any model call's (`sourceSpecificity`).
     const kept = dedupeFindings([...adrNotices(["docs/adr/0003-x.md"]), model]);
-    expect(kept.map((f) => f.title)).toEqual(["ADR edited"]);
+    expect(kept.map((f) => f.title)).toEqual(["Edits an accepted decision record"]);
     expect(kept[0].sources).toEqual([{ call: "engine" }]);
   });
 });

@@ -896,9 +896,8 @@ describe("the ADR notice", () => {
     const body = posted?.body ?? "";
     expect(posted?.comments).toEqual([]);
     expect(body).toContain("<details><summary>For your information (1)</summary>");
-    // On a severity tie a model call's text ranks above the engine's fixed notice (`dedupeFindings`).
-    expect(body).toMatch(/\| ⚪ Info · FYI · 🏛️ adr \| [^|]*\| ADR edited \|/);
-    expect(body).not.toContain("Edits an accepted decision record");
+    expect(body).toMatch(/\| ⚪ Info · FYI · 🏛️ adr \| [^|]*\| Edits an accepted decision record \|/);
+    expect(body).not.toContain("ADR edited");
     expect(body).toContain("⚪ 1 for your information (1)");
   });
 

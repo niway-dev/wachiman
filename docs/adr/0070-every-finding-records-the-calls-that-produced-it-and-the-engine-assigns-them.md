@@ -101,10 +101,10 @@ Decision 3 ("Which finding is kept does not change") is replaced for one case on
 
 1. **Severity decides first**, as before. A lower severity never replaces a higher one.
 2. **On a tie of severity, the more confident finding is kept.** A finding without a confidence counts as medium.
-3. **On a tie of both, the narrower call's finding is kept**: a K9 unit's, then the repository's own prompt's, then the patrol call's, then the engine's notice. The call is judged by the kept finding's own source, never by the sources it collected from the findings it beat.
+3. **On a tie of both, the narrower call's finding is kept**: a K9 unit's, then the repository's own prompt's, then the engine's notice, then the patrol call's. The call is judged by the kept finding's own source, never by the sources it collected from the findings it beat.
 4. **On a tie of all three, the first finding arrived is kept**, as before.
 
-Why the narrower call wins a tie: a K9 unit follows the change into the code it calls, so on the same path, line and topic its text is usually the deeper one. The patrol call looks at everything and writes the shallower text.
+Why the narrower call wins a tie: a K9 unit follows the change into the code it calls, so on the same path, line and topic its text is usually the deeper one. The patrol call looks at everything and writes the shallower text. The engine's notice (the ADR notice) ranks above the patrol call so that its fixed, deliberate wording is not replaced by a model's paraphrase of the same fact.
 
 Why confidence comes before the narrower call: the confidence rule (`enforceConfidenceRule`) turns a low-confidence "fix" into a question. If a low-confidence K9 finding could replace a surer patrol finding, the author would receive a question where the review was sure of the defect.
 
