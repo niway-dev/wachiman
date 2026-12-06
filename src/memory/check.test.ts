@@ -28,7 +28,48 @@ describe("checkMemory", () => {
   test("a malformed entry is reported with its file and line", () => {
     const bad = entry("rule", "src/**").replace("- kind: convention\n", "- kind: rule\n");
     const problems = check({ "index.md": INDEX([["src/**", "src.md"]]), "src.md": `# Src\n\n${bad}` });
-    expect(problems).toContainEqual({ file: "src.md", line: 5, message: 'kind must be "convention" or "exception", got "rule"' });
+    expect(problems).toContainEqual({
+      file: "src.md",
+      line: 5,
+      message: 'kind must be "convention", "exception" or "invariant", got "rule"',
+    });
+  });
+
+  describe("invariants", () => {
+    const invariant = (holdsWhile: string | undefined) => {
+      const fields = {
+        kind: "invariant" as const,
+        scope: "src/**",
+        rule: "Call releaseLock() after takeLock().",
+        why: "A leaked lock stalls the queue.",
+        holdsWhile,
+      };
+      return `### ${entryId(fields)} Release the lock\n\n- kind: invariant\n- scope: src/**\n- rule: ${fields.rule}\n- why: ${fields.why}\n${holdsWhile ? `- holds while: ${holdsWhile}\n` : ""}- evidence:\n  - commit a1b2c3d4e5f6\n- added: 2026-12-06\n`;
+    };
+    const index = INDEX([["src/**", "src.md"]]);
+
+    test("one whose holds while file exists is healthy", () => {
+      expect(check({ "index.md": index, "src.md": invariant("src/a.ts") })).toEqual([]);
+    });
+
+    test("one whose holds while file is gone may be out of date", () => {
+      const problems = check({ "index.md": index, "src.md": invariant("src/deleted.ts") });
+      expect(problems).toHaveLength(1);
+      expect(problems[0]).toMatchObject({ file: "src.md", line: 1 });
+      expect(problems[0].message).toContain("`holds while` path `src/deleted.ts`");
+      expect(problems[0].message).toContain("may be out of date");
+    });
+
+    test("one without holds while is reported", () => {
+      const problems = check({ "index.md": index, "src.md": invariant(undefined) });
+      expect(problems.map((p) => p.message)).toEqual(["an invariant needs `holds while`: the files its rule depends on"]);
+    });
+
+    test("a convention with a gone holds while path is not checked: only invariants are", () => {
+      const fields = { kind: "convention" as const, scope: "src/**", rule: "r", why: "w", holdsWhile: "src/deleted.ts" };
+      const text = `### ${entryId(fields)} r\n\n- kind: convention\n- scope: src/**\n- rule: r\n- why: w\n- holds while: src/deleted.ts\n- evidence:\n  - e\n- added: 2026-12-06\n`;
+      expect(check({ "index.md": index, "src.md": text })).toEqual([]);
+    });
   });
 
   test("an entry whose heading id does not match its digest is reported", () => {

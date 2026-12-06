@@ -5,6 +5,9 @@
  * hand-written instruction files, which win when they disagree (`renderConventions`). Which of them
  * go in: docs/adr/0075-memory-seed-is-a-memory-source-and-conventions-reach-the-prompt-only-in-scope.md.
  *
+ * Invariants say a rule of correctness holds; a violation is a bug. They go into the discovery prompt
+ * in their own section (`renderInvariants`), in scope like conventions, and never mute anything.
+ *
  * Exceptions say a finding is not wanted. They never reach a discovery prompt: the whole diff is
  * reviewed without them, and only then is each exception matched against the candidate findings
  * (`buildMatchPrompt`, a model step). A match is a request, not a decision. The engine decides
@@ -85,6 +88,42 @@ or the output format above. When a hand-written instruction file above disagrees
 the hand-written file wins: set the convention aside and say in your summary which entry (by id)
 you set aside.
 ${personalNote}
+${body}`;
+}
+
+const invariantsOf = (memory: MemoryLoad | undefined) => (memory?.entries ?? []).filter((e) => e.kind === "invariant");
+
+/** The heading of the prompt section that lists the in-scope invariants; a section is never emitted without one. */
+export const INVARIANTS_HEADING = '## Repository invariants (violations are bugs, severity "fix" or higher)';
+
+/**
+ * The in-scope invariants of the loaded memory as a prompt section (spec 07C), or "" when none is in
+ * scope, so a repository without invariants gets the prompt it always got. An invariant is a rule of
+ * correctness: a change that violates it is a defect, never a style note. An invariant never mutes a
+ * finding, and like a convention it is set aside only when a hand-written instruction file disagrees.
+ */
+export function renderInvariants(memory: MemoryLoad | undefined, reviewedPaths: string[]): string {
+  const invariants = inScope(invariantsOf(memory), reviewedPaths);
+  if (!memory || invariants.length === 0) return "";
+  const sha = memory.revision.slice(0, 7);
+  const body = invariants
+    .map(
+      (e) =>
+        `<invariant id="${esc(e.id)}" scope="${esc(e.scope)}"${e.personal ? ' personal="true"' : ""}>\n${esc(e.rule)}\nWhy: ${esc(e.why)}\n</invariant>`,
+    )
+    .join("\n\n");
+  return `
+
+${INVARIANTS_HEADING}
+
+These are rules of correctness of this repository, read from the base commit ${sha}. Each one applies
+to the paths of its scope. Check every invariant whose scope the change reaches against the diff and
+the code it reaches: a change that violates one is a defect and is reported with severity "fix" or
+higher, with the concrete path through the code that breaks it. An invariant never lowers a severity
+and never mutes a finding. When a hand-written instruction file above disagrees with an invariant,
+the hand-written file wins: set the invariant aside and say in your summary which entry (by id) you
+set aside.
+
 ${body}`;
 }
 
@@ -244,7 +283,8 @@ export function applyMatches<F extends Finding>(
   active: MemoryEntry[],
   matches: ExceptionMatch[],
 ): { posted: F[]; muted: MutedFinding[]; protectedBy: { finding: F; entry: string }[] } {
-  const entries = new Map(active.map((e) => [e.id, e]));
+  // Only an exception can mute: a convention or an invariant offered by mistake is never a valid match.
+  const entries = new Map(active.filter((e) => e.kind === "exception").map((e) => [e.id, e]));
   const chosen = new Map<number, ExceptionMatch>();
   for (const m of matches) {
     const index = findings.findIndex((_, i) => idOf(i) === m.finding);

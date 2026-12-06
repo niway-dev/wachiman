@@ -75,7 +75,7 @@ const STALE: [string, RegExp][] = [
 /** A digit and a letter are required, so words such as "defaced" pass. */
 const hashesIn = (text: string) => (text.match(/\b[0-9a-f]{7,40}\b/gi) ?? []).filter((w) => /\d/.test(w) && /[a-f]/i.test(w));
 
-function staleProblems(field: "title" | "rule" | "why" | "holds while", text: string): string[] {
+export function staleProblems(field: "title" | "rule" | "why" | "holds while", text: string): string[] {
   const out: string[] = [];
   for (const [what, pattern] of STALE) {
     const m = pattern.exec(text);
