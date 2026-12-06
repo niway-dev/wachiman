@@ -1386,6 +1386,115 @@ describe("review modes", () => {
       });
     });
 
+    describe("findings of the own prompt outside its batch's files", () => {
+      const raisedOn = (path: string, line: number) => () => ({
+        costUsd: 0.1,
+        structuredOutput: out({ files_reviewed: ["src/a.ts"], findings: [{ ...finding("own prompt found this", line), path }] }),
+      });
+      const withUntouched = () => {
+        const input = inputOf(["src/a.ts"], { ownPrompt: ownPrompt() });
+        mkdirSync(join(input.headDir, "lib"), { recursive: true });
+        writeFileSync(join(input.headDir, "lib/helper.ts"), "one\ntwo\nthree\n");
+        return input;
+      };
+      const titlesOf = async (own: () => Partial<ProviderResult>) => {
+        const provider = byRole({ own, review: reviewsItsFiles });
+        const result = await reviewChange(withUntouched(), options(), coreDeps(provider).deps);
+        return result.findings.map((f) => [f.path, f.line, f.title]);
+      };
+
+      test("a valid finding on a file the change did not touch is kept", async () => {
+        expect(await titlesOf(raisedOn("lib/helper.ts", 3))).toEqual([["lib/helper.ts", 3, "own prompt found this"]]);
+      });
+
+      test("the path is normalised: ./lib/../lib/helper.ts is lib/helper.ts", async () => {
+        expect(await titlesOf(raisedOn("./lib/../lib/helper.ts", 1))).toEqual([["lib/helper.ts", 1, "own prompt found this"]]);
+      });
+
+      test.each([
+        ["a line past the end of the file", "lib/helper.ts", 4],
+        ["line zero", "lib/helper.ts", 0],
+        ["a file that does not exist", "lib/ghost.ts", 1],
+        ["a path that leaves the repository", "../outside.ts", 1],
+        ["an absolute path outside the repository", "/etc/passwd", 1],
+      ])("is dropped for %s", async (_name, path, line) => {
+        expect(await titlesOf(raisedOn(path, line))).toEqual([]);
+      });
+
+      test("a finding on a file another batch changed is dropped, and one on its own file is kept", async () => {
+        // Each batch's own call raises one finding on its own file and one on the other batch's file.
+        const both = (r: ProviderRequest) => {
+          const mine = requestPromptText(r).includes("### src/a.ts") ? "src/a.ts" : "src/b.ts";
+          const other = mine === "src/a.ts" ? "src/b.ts" : "src/a.ts";
+          return {
+            costUsd: 0.1,
+            structuredOutput: out({
+              files_reviewed: [mine],
+              findings: [
+                { ...finding(`own on ${mine}`, 1), path: mine },
+                { ...finding(`own on ${other} from ${mine}`, 1), path: other },
+              ],
+            }),
+          };
+        };
+        const provider = byRole({ own: both, review: reviewsItsFiles });
+        const result = await reviewChange(
+          inputOf(["src/a.ts", "src/b.ts"], { ownPrompt: ownPrompt() }, 600),
+          options({ batchBudgetUsd: 0.75, batchLines: 1000 }),
+          coreDeps(provider).deps,
+        );
+        expect(result.batches).toHaveLength(2);
+        expect(result.findings.map((f) => f.title).sort()).toEqual(["own on src/a.ts", "own on src/b.ts"]);
+      });
+    });
+
+    describe("an own prompt scoped by `paths`", () => {
+      const scoped = (paths: string[]) => ownPrompt({ paths });
+      const twoBatches = (own: NonNullable<ReviewInput["ownPrompt"]>) => inputOf(["src/a.ts", "docs/guide.md"], { ownPrompt: own }, 600);
+      const wide = () => options({ batchBudgetUsd: 0.75, batchLines: 1000 });
+
+      test("runs only on the batches that hold a matching file, and the summary counts the batches it was out of scope for", async () => {
+        const provider = byRole({ review: reviewsItsFiles, own: () => ({ costUsd: 0.1, structuredOutput: out({}) }) });
+        const result = await reviewChange(twoBatches(scoped(["docs/**"])), wide(), coreDeps(provider).deps);
+        expect(result.batches).toHaveLength(2);
+        expect(provider.requests.filter(isOwn)).toHaveLength(1);
+        expect(provider.requests).toHaveLength(3);
+        expect(requestPromptText(provider.requests.find(isOwn)!)).toContain("docs/guide.md");
+        expect(result.provider.ownPrompt).toEqual({
+          file: "docs/review-task.md",
+          runs: "beside",
+          from: "working tree",
+          batches: 2,
+          paths: ["docs/**"],
+          outOfScope: 1,
+        });
+        expect(providerLine(result)).toContain("limited to docs/**");
+        expect(validate(resultSchema, result)).toEqual([]);
+      });
+
+      test("matches a renamed file by its previous name", async () => {
+        const input = twoBatches(scoped(["old/**"]));
+        input.files[0] = { ...input.files[0], filename: "src/a.ts", previous_filename: "old/a.ts" };
+        const provider = byRole({ review: reviewsItsFiles, own: () => ({ costUsd: 0.1, structuredOutput: out({}) }) });
+        await reviewChange(input, wide(), coreDeps(provider).deps);
+        expect(provider.requests.filter(isOwn)).toHaveLength(1);
+      });
+
+      test("a scope that matches nothing makes no own-prompt call and says it ran on no batch", async () => {
+        const provider = byRole({ review: reviewsItsFiles });
+        const result = await reviewChange(twoBatches(scoped(["nothing/**"])), wide(), coreDeps(provider).deps);
+        expect(provider.requests.filter(isOwn)).toHaveLength(0);
+        expect(result.execution.calls).toBe(2);
+        expect(providerLine(result)).toContain("did not run on any batch");
+      });
+
+      test("an `instead` prompt ignores `paths`: it is patrol's own call, on every batch", async () => {
+        const provider = byRole({ own: reviewsItsFiles });
+        await reviewChange(twoBatches({ ...ownPrompt(), runs: "instead", paths: ["nothing/**"] }), wide(), coreDeps(provider).deps);
+        expect(provider.requests.filter(isOwn)).toHaveLength(2);
+      });
+    });
+
     describe("a batch with no room for its extra call (AC17)", () => {
       test("runs the patrol call alone, makes no own-prompt call, and the summary counts the batches it did not run on", async () => {
         const provider = byRole({ review: reviewsItsFiles, own: () => ({ costUsd: 0.1, structuredOutput: out({}) }) });
@@ -1521,10 +1630,7 @@ describe("review modes", () => {
       return input;
     };
 
-    const contractsSection = (prompt: string) =>
-      prompt.slice(prompt.indexOf("## What the change does to the running product"), prompt.indexOf("Every finding has a severity"));
-
-    test("the patrol call's task is the file's text and none of the defect-finding paragraphs, inside the same framing, rules and schema (AC9a)", async () => {
+    test("the patrol call's task is the file's text and none of patrol's task, risk or flow paragraphs, inside the same framing, rules and schema (AC9a)", async () => {
       const off = insteadProvider();
       await reviewChange(taskyInput(), options(), coreDeps(off).deps);
       for (const text of PATROL_TASK) expect(off.requests[0].prompt).toContain(text);
@@ -1536,16 +1642,20 @@ describe("review modes", () => {
       const prompt = requestPromptText(on.requests[0]);
       expect(prompt).toContain("Look for INSTEAD-TASK-MARKER: every public function needs a unit test.");
       for (const text of PATROL_TASK) expect(prompt).not.toContain(text);
-      expect(prompt).toContain("record the answer as one entry of\n`contracts`");
-      expect(prompt).toContain("## Risks this part's added lines show");
-      expect(contractsSection(prompt)).toBe(contractsSection(requestPromptText(off.requests[0])));
+      // The risk paragraph, the flow questions and the data-path questions are patrol's task: the file owns it completely.
+      for (const gone of [
+        "## Risk facts and judgement",
+        "## What the change does to the running product",
+        "record the answer as one entry of\n`contracts`",
+        "## Risks this part's added lines show",
+      ])
+        expect(prompt).not.toContain(gone);
       for (const kept of [
         "You are reviewing ",
         "This part holds exactly these files",
         "Each diff line starts with its line number",
         "goes in files_reviewed",
         "files_skipped is only for",
-        "## Risk facts and judgement",
         "Every finding has a severity",
         "<diff>",
       ])

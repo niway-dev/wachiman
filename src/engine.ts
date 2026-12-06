@@ -35,7 +35,7 @@ import { rankerRunLine } from "./ranker/line";
 import { RANKER_MODEL } from "./ranker/prompt";
 import { readerForChange } from "./ranker/read";
 import { runRankerStep, type CoreRankerDeps } from "./ranker/step";
-import { ownPromptFrom, type OwnPrompt, type OwnPromptRole } from "./own-prompt";
+import { loadOwnPrompt, ownPromptFrom, ownPromptNote, type OwnPrompt, type OwnPromptRole, type OwnPromptSetting } from "./own-prompt";
 import { ENGINE_SOURCE, stampSource, unionSources, type FindingCall, type FindingSource } from "./finding-sources";
 import {
   checkHunkLedger,
@@ -123,6 +123,7 @@ import {
   MEMORY_DIR,
   cutMemoryNote,
   loadMemory,
+  matchesGlob,
   memoryNotice,
   memoryRecord,
   type ConventionCounts,
@@ -189,7 +190,7 @@ import {
 import { describeCall } from "./call-message";
 import { defuseDetails, neutralise } from "./review-format/escape";
 import { renderReviewBody } from "./review-format/render";
-import { buildView, refusedView, type ReviewView } from "./review-format/view";
+import { buildView, refusedView, type OwnPromptNotice, type ReviewView } from "./review-format/view";
 import { batchDistributed, distributedResultFields, plainText, verifierDistributed, type DistributedContext } from "./distributed";
 import { isCheckedLockfile, lockfileCheckOf } from "./lockfile-check";
 import { countable, settleModelText } from "./sibling-references";
@@ -594,7 +595,10 @@ const uncell = (text: string) => text.replaceAll("\\|", "|").replaceAll("\\`", "
  * The priority arm (the default) opens with a Priority row and leaves the tier word out of the
  * Severity cell; the word arm of the trial is today's table. Both end with the Track record row.
  */
-export const inlineFindingBody = (f: Finding & { origin?: Origin; priority?: Priority }, arm: Arm = "priority") => {
+export const inlineFindingBody = (
+  f: Finding & { origin?: Origin; priority?: Priority; sources?: FindingSource[] },
+  arm: Arm = "priority",
+) => {
   const severity = `${SEVERITY[f.severity].emoji} ${SEVERITY[f.severity].word}`;
   const word = f.priority ?? priorityOf(f).priority;
   return [
@@ -607,6 +611,7 @@ export const inlineFindingBody = (f: Finding & { origin?: Origin; priority?: Pri
         ]
       : [`| **Severity** | ${severity} · ${tierWord(f)} |`]),
     `| **Area** | ${TOPIC[f.topic].emoji} ${TOPIC[f.topic].word} |`,
+    ...(f.sources?.some((s) => s.call === "prompt") ? ["| **Raised by** | 📝 The repository's own review prompt |"] : []),
     ...(f.confidence ? [`| **Confidence** | ${confidenceMeter(f.confidence)} |`] : []),
     `| **Track record** | ${TRACK_RECORD} |`,
     "",
@@ -1600,6 +1605,10 @@ export function buildReview(input: {
   instructionChanges?: { files: string[]; baseSha: string };
   /** The pull request edits the path rules in `.wachiman.yml`; the review ran under the base's. */
   pathPolicyChange?: { baseSha: string };
+  /** The own prompt's file is missing or unusable at the base commit, or the pull request edits it. */
+  ownPromptNotice?: OwnPromptNotice;
+  /** The own prompt's line for the footer: its file, where it was read, whether it ran beside or instead of patrol. One line, already neutralised. */
+  ownPromptNote?: string;
   /** The verifier's record (ADR 0027): its outcome goes in the footer's cost line. */
   verification?: ResultVerificationV2;
   /** The run is on a Claude subscription: its dollar figures are API-price estimates (ADR 0037). */
@@ -1698,6 +1707,7 @@ export function buildReview(input: {
     unreviewable: input.unreviewable,
     instructionChanges: input.instructionChanges,
     pathPolicyChange: input.pathPolicyChange,
+    ...(input.ownPromptNotice ? { ownPromptNotice: input.ownPromptNotice } : {}),
     verification: input.verification,
     riskMap: input.riskMap,
     fidelity: input.fidelity,
@@ -1714,6 +1724,7 @@ export function buildReview(input: {
         operation: input.operation,
         extra: [
           ...(input.modeNote ? [`Mode: ${input.modeNote}`] : []),
+          ...(input.ownPromptNote ? [`Own prompt: ${input.ownPromptNote}`] : []),
           ...(batches.length > 1 ? [`${batches.length} batches`] : []),
           ...(input.commits?.length && since && !input.rebased ? [countOf(input.commits.length, "commit")] : []),
           ...(input.verification && verificationSegment(input.verification) ? [verificationSegment(input.verification) as string] : []),
@@ -2042,6 +2053,57 @@ export function readBasePolicy(gh: GhFn, repo: string, sha: string, warn: (line:
     if (!(error instanceof UsageError)) throw error;
     warn(ignoredSettingsNote(error.message, `the base commit ${sha.slice(0, 7)}`));
     return {};
+  }
+}
+
+/**
+ * What GitHub mode makes of the repository's own prompt (`prompt:` in the base commit's `.wachiman.yml`): the prompt, read from
+ * the base commit and never from the head, or the reason it cannot be used. A pull request can therefore never edit the prompt
+ * that reviews it. Unlike a laptop run, a prompt file that is missing, empty, over the size cap or unreadable does not stop the
+ * review (AC16 of docs/specs/2026-12-03-own-review-prompt-design.md): it runs as if no own prompt were set, and the comment says why.
+ */
+export interface BaseOwnPrompt {
+  file: string;
+  baseSha: string;
+  prompt?: OwnPrompt;
+  /** Why the prompt is not used, in a sentence that follows the file's name. */
+  problem?: string;
+  /** The pull request edits (or renames, or deletes) the file; the base's copy is still what ran. */
+  changedByPr: boolean;
+}
+
+/** The raw bytes of a file at the base commit, or null when it is not a regular file there. Other errors are thrown. */
+function bytesAtBase(gh: GhFn, repo: string, path: string, sha: string): Buffer | null {
+  let raw: string;
+  try {
+    raw = gh(["api", `repos/${repo}/contents/${path.split("/").map(encodeURIComponent).join("/")}?ref=${sha}`]);
+  } catch (error) {
+    if (error instanceof GhError && error.status === 404) return null;
+    throw error;
+  }
+  const meta = JSON.parse(raw) as { type?: string; encoding?: string; content?: string };
+  if (meta.type !== "file") return null;
+  // The contents API sends no content for a file over 1 MB, far above the cap of a prompt.
+  if (meta.encoding !== "base64") throw new Error("it is over 1 MB, too large for the contents API");
+  return Buffer.from(meta.content ?? "", "base64");
+}
+
+export function readBaseOwnPrompt(
+  gh: GhFn,
+  repo: string,
+  sha: string,
+  setting: OwnPromptSetting,
+  prFiles: readonly { filename: string; previous_filename?: string | null }[],
+  warn: (line: string) => void,
+): BaseOwnPrompt {
+  const changedByPr = prFiles.some((f) => f.filename === setting.file || f.previous_filename === setting.file);
+  try {
+    const prompt = loadOwnPrompt(setting, { kind: "commit", sha }, () => bytesAtBase(gh, repo, setting.file, sha));
+    return { file: setting.file, baseSha: sha, prompt, changedByPr };
+  } catch (error) {
+    if (!(error instanceof UsageError)) throw error;
+    warn(`${error.message} The review runs as if no own prompt were set.`);
+    return { file: setting.file, baseSha: sha, problem: error.message, changedByPr };
   }
 }
 
@@ -3329,25 +3391,46 @@ export function k9UnitsForBatch<U>(files: readonly { filename: string }[], units
 }
 
 /**
+ * Whether the repository's own prompt makes a call on a batch holding `files`. `instead` is patrol's
+ * own call, so it runs on every batch. `beside` runs on every batch too, unless `paths` scopes it to
+ * the batches that hold at least one file (or the old name of a renamed one) that matches.
+ */
+export function ownPromptRunsOn(
+  own: { runs: OwnPromptRole; paths?: readonly string[] } | undefined,
+  files: readonly { filename: string; previous_filename?: string | null }[],
+): boolean {
+  if (!own) return false;
+  if (own.runs === "instead" || !own.paths?.length) return true;
+  const globs = own.paths;
+  return files.some((f) =>
+    [f.filename, ...(f.previous_filename ? [f.previous_filename] : [])].some((name) => globs.some((glob) => matchesGlob(glob, name))),
+  );
+}
+
+/**
  * The estimate of reviewing `files` with this configuration: the batches `planBatches` makes,
  * priced per batch, times the calls each makes in the mode (the review call, and in detective
- * one more for each K9 unit, but only in a batch that has code: see `k9UnitsForBatch`).
+ * one more for each K9 unit, but only in a batch that has code: see `k9UnitsForBatch`). A `beside`
+ * own prompt adds one call on each batch it applies to (`ownPromptRunsOn`), so a `paths` scope that
+ * leaves a batch out takes that call out of the estimate too.
  */
 export function estimateFor(
   files: ReviewFile[],
   config: EngineConfig,
   rules?: readonly PathRule[],
-  ownPrompt?: OwnPromptRole,
+  ownPrompt?: OwnPromptRole | { runs: OwnPromptRole; paths?: readonly string[] },
 ): ReviewEstimate {
   const planned = planBatches(files, { maxLines: config.batchLines, maxChars: config.batchChars }, rules);
   const units = k9UnitsOf(config.mode);
+  const own = typeof ownPrompt === "string" ? { runs: ownPrompt } : ownPrompt;
+  const ownBatches = own?.runs === "beside" ? planned.filter((b) => ownPromptRunsOn(own, b.files)).length : 0;
   return estimateReview(files, {
     batches: planned.length,
     batchBudgetUsd: config.batchBudgetUsd,
     model: config.model,
     callsPerBatch: 1 + units.length,
     k9Batches: planned.filter((b) => k9UnitsForBatch(b.files, units).length > 0).length,
-    ...(ownPrompt === "beside" ? { ownPromptCalls: planned.length } : {}),
+    ...(ownBatches > 0 ? { ownPromptCalls: ownBatches } : {}),
   });
 }
 
@@ -4025,7 +4108,9 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
     affinity,
   );
   const launchCallsOf = (id: number) =>
-    1 + k9UnitsForBatch(batches[id].files, k9Units).length + (input.ownPrompt?.runs === "beside" ? 1 : 0);
+    1 +
+    k9UnitsForBatch(batches[id].files, k9Units).length +
+    (input.ownPrompt?.runs === "beside" && ownPromptRunsOn(input.ownPrompt, batches[id].files) ? 1 : 0);
   // The files this run reviews whole because the previous review did not reach them.
   const keptNames = new Set(kept.map((f) => f.filename));
   const carriedHere = (input.since?.carried ?? []).filter((f) => keptNames.has(f));
@@ -4108,6 +4193,8 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
   let k9Ran = false;
   let ownRan = 0;
   let ownUnusable = 0;
+  // The batches the own prompt applies to: every batch, or those a `paths` scope leaves in.
+  const ownBatches = batches.filter((b) => ownPromptRunsOn(input.ownPrompt, b.files)).length;
   // The first call the provider refused because the reviewer's account cannot make it (no credit,
   // bad key, rate limit that outlasted its retry): every later call would fail the same way.
   let rejection: { kind: Exclude<ProviderErrorClass, "other">; text: string } | undefined;
@@ -4206,7 +4293,7 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
     if (skipK9) {
       const skippedCalls = [
         ...(k9UnitsForBatch(batch.files, k9Units).length > 0 ? ["its K9 units"] : []),
-        ...(input.ownPrompt?.runs === "beside" ? ["the own prompt"] : []),
+        ...(input.ownPrompt?.runs === "beside" && ownPromptRunsOn(input.ownPrompt, batch.files) ? ["the own prompt"] : []),
       ];
       core.log(
         `batch ${i + 1}/${batches.length}: room for the review call only; ${skippedCalls.join(" and ")} ${skippedCalls.length === 1 && skippedCalls[0] === "the own prompt" ? "is" : "are"} skipped.`,
@@ -4628,7 +4715,10 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
               runs: input.ownPrompt.runs,
               from: ownPromptFrom(input.ownPrompt.readFrom),
               batches: batches.length,
-              ...(input.ownPrompt.runs === "beside" && batches.length > ownRan ? { skipped: batches.length - ownRan } : {}),
+              ...(input.ownPrompt.runs === "beside" && ownBatches > ownRan ? { skipped: ownBatches - ownRan } : {}),
+              ...(input.ownPrompt.paths?.length && input.ownPrompt.runs === "beside"
+                ? { paths: input.ownPrompt.paths, ...(ownBatches < batches.length ? { outOfScope: batches.length - ownBatches } : {}) }
+                : {}),
               ...(ownUnusable > 0 ? { unusable: ownUnusable } : {}),
             },
           }
@@ -4984,6 +5074,8 @@ export function githubReviewInput(p: {
   rewrittenAssertions?: boolean;
   /** `review.lockfile_check` is on at the base commit. */
   lockfileCheck?: boolean;
+  /** The repository's own prompt, read at the base commit. Omitted when none is set or the base's copy cannot be used. */
+  ownPrompt?: OwnPrompt;
 }): ReviewInput {
   return {
     format: REVIEW_INPUT_FORMAT,
@@ -5020,6 +5112,7 @@ export function githubReviewInput(p: {
     ...(p.siblingConventions ? { siblingConventions: true as const } : {}),
     ...(p.rewrittenAssertions ? { rewrittenAssertions: true as const } : {}),
     ...(p.lockfileCheck ? { lockfileCheck: true as const } : {}),
+    ...(p.ownPrompt ? { ownPrompt: p.ownPrompt } : {}),
   };
 }
 
@@ -5074,6 +5167,8 @@ export function githubReview(
     estimate?: boolean;
     /** The budget the operator approved with `--budget N --head SHA`: the footer names it. */
     approvedBudgetUsd?: number;
+    /** The own prompt's file is missing or unusable at the base commit, or the pull request edits it: the body says so. */
+    ownPromptNotice?: OwnPromptNotice;
   },
 ): Review {
   refuseDistributed(result);
@@ -5121,6 +5216,8 @@ export function githubReview(
     ...(result.verification ? { verification: result.verification } : {}),
     ...(github.estimate ? { estimate: true } : {}),
     ...(github.approvedBudgetUsd !== undefined ? { approvedBudgetUsd: github.approvedBudgetUsd } : {}),
+    ...(result.provider.ownPrompt ? { ownPromptNote: oneLine(ownPromptNote(result.provider.ownPrompt), 400) } : {}),
+    ...(github.ownPromptNotice ? { ownPromptNotice: github.ownPromptNotice } : {}),
   });
 }
 
@@ -5488,13 +5585,23 @@ export async function review(
   // the batches, so the estimate is made with them.
   const {
     base,
-    policy: { pathRules: baseRules, commentsPointToDocs, siblingConventions, rewrittenAssertions, lockfileCheck },
+    policy: {
+      pathRules: baseRules,
+      commentsPointToDocs,
+      siblingConventions,
+      rewrittenAssertions,
+      lockfileCheck,
+      ownPrompt: ownPromptSetting,
+    },
   } = policyAtBase();
+  // The repository's own prompt, at the base commit like the rest of the policy. Read before the estimate: a `beside` call is paid for.
+  const baseOwnPrompt = ownPromptSetting ? readBaseOwnPrompt(gh, repo, base, ownPromptSetting, prFiles, deps.warn) : undefined;
+  const ownPrompt = baseOwnPrompt?.prompt;
   // A pull request that edits the rules is reviewed under the base's, and `.wachiman.yml` itself is
   // a critical path for that review: the head's rules are never applied, only compared.
   const pathPolicyChanged = touchesSettingsFile(prFiles) && headEditsPathRules(gh, repo, headSha, baseRules);
   const pathRules = pathPolicyChanged ? withPolicyEditRule(baseRules) : baseRules;
-  const estimate = estimateFor(allBinary.reviewable, config, pathRules);
+  const estimate = estimateFor(allBinary.reviewable, config, pathRules, ownPrompt);
   // The ceiling is read first: it is the term of the room that changes between runs, and it keeps its
   // own notice for less than a call's minimum. After the rebase exits above (they cost nothing and
   // move the marker) and before any paid step.
@@ -5590,6 +5697,7 @@ export async function review(
     siblingConventions,
     rewrittenAssertions,
     lockfileCheck,
+    ...(ownPrompt ? { ownPrompt } : {}),
   });
   // Everything the run reads from GitHub is read by now. The ledger is asked last, just before the
   // first paid step, so a failing read cannot leave a reservation that nobody settles.
@@ -5731,6 +5839,16 @@ export async function review(
     },
     estimate: onSubscription(deps),
     ...(approved !== undefined ? { approvedBudgetUsd: approved } : {}),
+    ...(baseOwnPrompt && (baseOwnPrompt.problem !== undefined || baseOwnPrompt.changedByPr)
+      ? {
+          ownPromptNotice: {
+            file: baseOwnPrompt.file,
+            baseSha: baseOwnPrompt.baseSha,
+            ...(baseOwnPrompt.problem !== undefined ? { problem: baseOwnPrompt.problem } : {}),
+            ...(baseOwnPrompt.changedByPr ? { changedByPr: true as const } : {}),
+          },
+        }
+      : {}),
   });
   refuseLeak(deps, [built.body, ...built.comments.map((c) => c.body), ...result.threadReplies.map((r) => r.reply)]);
   const reviewUrl = postReview(deps, repo, pr, headSha, built);
@@ -6430,7 +6548,13 @@ outside the diff's hunks. Read files of other parts or callers in the repository
 finding that crosses them. Report findings only on this
 part's files. You do not manage a budget: the harness that runs you enforces its own limits, so
 never shorten your reading to save effort.`;
-  const promptSections = `${RISK_PARAGRAPH}${instead || !ctx.siblingConventions ? "" : `\n\n${SIBLING_CONVENTIONS_PARAGRAPH}`}${ctx.claims ? `\n\n${claimsParagraph(ctx.claims)}` : ""}${instead || !ctx.commentsPointToDocs ? "" : `\n\n${COMMENT_PARAGRAPH}`}${instead ? "" : rewrittenParagraph}
+  // An own prompt that runs instead owns the review task completely: the risk paragraph, the flow questions and
+  // the data-path questions are Wachiman's patrol task, so none of them is added. What stays is the engine's tooling.
+  const promptSections = instead
+    ? ctx.claims
+      ? claimsParagraph(ctx.claims)
+      : ""
+    : `${RISK_PARAGRAPH}${!ctx.siblingConventions ? "" : `\n\n${SIBLING_CONVENTIONS_PARAGRAPH}`}${ctx.claims ? `\n\n${claimsParagraph(ctx.claims)}` : ""}${!ctx.commentsPointToDocs ? "" : `\n\n${COMMENT_PARAGRAPH}`}${rewrittenParagraph}
 
 ${FLOW_QUESTIONS}${renderDataPathQuestions(questions)}`;
   const meta = `The pull request's title, body and author are in ${dir}/pr.json. The review covers ${scope}${ctx.paths.length ? `, limited to ${ctx.paths.join(", ")}` : ""}.
@@ -6525,12 +6649,17 @@ outside the diff's hunks. Read files of other parts or callers in the repository
 finding that crosses them. Report findings only on this
 part's files. You do not manage a budget: the harness that runs you enforces its own limits, so
 never shorten your reading to save effort.`;
-  // Why: docs/adr/0076-patrol-v2-adds-a-checked-hunk-ledger-as-an-opt-in-review-mode.md. Off in patrol, detective and an instead-own-prompt: the prompt is then what it was.
-  const ledgerHunks = ctx.patrolV2 && !instead ? enumerateHunks(files) : [];
-  const patrolV2Section = ledgerHunks.length > 0 ? `\n\n${buildPatrolV2Section(renderHunkList(ledgerHunks))}` : "";
-  const promptSections = `${RISK_PARAGRAPH}${instead || !ctx.siblingConventions ? "" : `\n\n${SIBLING_CONVENTIONS_PARAGRAPH}`}${ctx.claims ? `\n\n${claimsParagraph(ctx.claims)}` : ""}${instead || !ctx.commentsPointToDocs ? "" : `\n\n${COMMENT_PARAGRAPH}`}${instead ? "" : rewrittenParagraph}
+  // Why: docs/adr/0076-patrol-v2-adds-a-checked-hunk-ledger-as-an-opt-in-review-mode.md. Off in patrol and detective. It also works with an own prompt that
+  // runs instead, when the repository opts into `patrol-v2`: the ledger is engine tooling, not patrol's task.
+  const ledgerHunks = ctx.patrolV2 ? enumerateHunks(files) : [];
+  const patrolV2Section = ledgerHunks.length > 0 ? buildPatrolV2Section(renderHunkList(ledgerHunks)) : "";
+  // An own prompt that runs instead owns the review task completely: no risk paragraph, flow questions or
+  // data-path questions. What stays is the engine's tooling: claims, the hunk ledger, evidence, the graph, the schema.
+  const promptSections = instead
+    ? [ctx.claims ? claimsParagraph(ctx.claims) : "", patrolV2Section].filter(Boolean).join("\n\n")
+    : `${RISK_PARAGRAPH}${!ctx.siblingConventions ? "" : `\n\n${SIBLING_CONVENTIONS_PARAGRAPH}`}${ctx.claims ? `\n\n${claimsParagraph(ctx.claims)}` : ""}${!ctx.commentsPointToDocs ? "" : `\n\n${COMMENT_PARAGRAPH}`}${rewrittenParagraph}
 
-${FLOW_QUESTIONS}${renderDataPathQuestions(questions)}${patrolV2Section}`;
+${FLOW_QUESTIONS}${renderDataPathQuestions(questions)}${patrolV2Section ? `\n\n${patrolV2Section}` : ""}`;
   const framing = `You are reviewing ${ctx.describe}, checked out at its head commit ${ctx.headSha}.
 The repository's rules are in the "Repository instructions" section below; the ADRs in docs/adr/ hold its decisions.`;
   const meta = `The pull request's title, body and author are in ${dir}/pr.json. The review covers ${scope}${ctx.paths.length ? `, limited to ${ctx.paths.join(", ")}` : ""}.
@@ -6788,7 +6917,8 @@ async function reviewBatch(
       part.retry || part.skipK9 ? [] : k9UnitsForBatch(files, ctx.k9Units ?? []).filter((unit) => !carried?.settled.has(unit.id));
     const carriedFiles = new Set(ctx.carried ?? []);
     // See docs/specs/2026-12-03-own-review-prompt-design.md, "Layers 2 and 3": when the call is skipped and when a retry repeats it.
-    const ownRuns = ctx.ownPrompt?.runs === "beside" && !part.retry && !part.skipK9 && carriedOwn === undefined;
+    const ownRuns =
+      ctx.ownPrompt?.runs === "beside" && ownPromptRunsOn(ctx.ownPrompt, files) && !part.retry && !part.skipK9 && carriedOwn === undefined;
     const fileList = files
       .map((f) => `- ${f.filename} +${f.additions} −${f.deletions}${carriedFiles.has(f.filename) ? NOT_REACHED_MARK : ""}`)
       .join("\n");
@@ -6876,7 +7006,7 @@ async function reviewBatch(
           )
         : undefined;
     // `patrol-v2`: a hunk ledger over this call's files, in the same call. With no hunk (binary files only) nothing is asked for.
-    const patrolV2Active = ctx.patrolV2 === true && ctx.ownPrompt?.runs !== "instead";
+    const patrolV2Active = ctx.patrolV2 === true;
     const expectedHunks = patrolV2Active ? enumerateHunks(files) : [];
     const ledgerOn = expectedHunks.length > 0;
     const batchSchema =

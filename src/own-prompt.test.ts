@@ -63,4 +63,25 @@ describe("ownPromptNote (AC17)", () => {
     expect(note).not.toContain("ran beside");
     expect(note).toBe("t.md (working tree), did not run on any batch (no room for the extra call, or the batch did not start)");
   });
+
+  test("a scoped prompt says where it was limited, and the batches it did not run on are not counted as skipped", () => {
+    const note = ownPromptNote({ ...record, batches: 3, paths: ["docs/**"], outOfScope: 2 });
+    expect(note).toContain("ran beside patrol");
+    expect(note).toContain("limited to docs/**");
+    expect(note).toContain("did not run on 2 batches with no such file");
+    expect(note).not.toContain("of 3 batches");
+  });
+
+  test("a scope that matched no batch says it did not run on any", () => {
+    const note = ownPromptNote({ ...record, batches: 2, paths: ["docs/**", "*.sql"], outOfScope: 2 });
+    expect(note).toContain("did not run on any batch");
+    expect(note).toContain("docs/**, *.sql");
+    expect(note).not.toContain("ran beside");
+  });
+
+  test("a scoped prompt that lost room on its one matching batch says both", () => {
+    const note = ownPromptNote({ ...record, batches: 3, paths: ["docs/**"], outOfScope: 2, skipped: 1 });
+    expect(note).toContain("did not run on any batch (no room");
+    expect(note).toContain("limited to docs/**");
+  });
 });

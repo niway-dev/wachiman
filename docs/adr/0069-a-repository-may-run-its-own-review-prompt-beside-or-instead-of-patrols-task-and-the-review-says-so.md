@@ -69,6 +69,12 @@ prompt as a separate call.
    local until a measurement of its own shows what a repository loses and gains by replacing
    patrol's task; this ADR does not bring it to GitHub Actions.
 
+   *Amended 2026-12-06:* the owner decided to make bring-your-own-prompt first-class in GitHub
+   Actions for both roles, without waiting for that measurement. The roles are read at the base
+   commit and shown in the comment as the
+   [spec](../specs/2026-12-03-own-review-prompt-design.md) amendment says. The measurement still
+   decides what the website may claim about them, not whether they exist.
+
 ## Alternatives rejected
 
 - **Keep only the focus file.** Nothing to build, and it already carries a team's rules. But the

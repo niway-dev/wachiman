@@ -100,6 +100,16 @@
               "description": "The batches whose own-prompt call failed or returned nothing usable. Absent when none.",
               "type": "integer",
               "minimum": 1
+            },
+            "paths": {
+              "description": "The globs that scope a `beside` prompt: its call ran only on batches that hold a matching file. Absent when the prompt had no scope, and always absent for `instead`.",
+              "type": "array",
+              "items": { "type": "string" }
+            },
+            "outOfScope": {
+              "description": "With `paths`, the batches that held no matching file, so the own prompt made no call on them. Absent when none.",
+              "type": "integer",
+              "minimum": 1
             }
           }
         },
