@@ -53,11 +53,22 @@ export function conventionCounts(memory: MemoryLoad | undefined, reviewedPaths: 
   return { loaded: conventions.length, inScope: inScope(conventions, reviewedPaths).length };
 }
 
+/** How many invariants the memory loaded and how many reach the reviewed files; undefined when it loaded none. */
+export function invariantCounts(memory: MemoryLoad | undefined, reviewedPaths: string[]): ConventionCounts | undefined {
+  const invariants = invariantsOf(memory);
+  return invariants.length === 0 ? undefined : { loaded: invariants.length, inScope: inScope(invariants, reviewedPaths).length };
+}
+
 export const MEMORY_CONVENTIONS_NOTICE = "ℹ️ **Memory**: ";
 
 export const conventionsNotice = (counts: ConventionCounts | undefined): string | undefined =>
   counts && counts.inScope < counts.loaded
     ? `${MEMORY_CONVENTIONS_NOTICE}${counts.inScope} of ${counts.loaded} conventions in scope for the reviewed files.`
+    : undefined;
+
+export const invariantsNotice = (counts: ConventionCounts | undefined): string | undefined =>
+  counts && counts.inScope < counts.loaded
+    ? `${MEMORY_CONVENTIONS_NOTICE}${counts.inScope} of ${counts.loaded} invariants in scope for the reviewed files.`
     : undefined;
 
 /** See docs/adr/0075-memory-seed-is-a-memory-source-and-conventions-reach-the-prompt-only-in-scope.md */

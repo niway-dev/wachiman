@@ -73,7 +73,7 @@ import { parseProfileArgs, parseProjectArgs, runProfile, runProject } from "./ac
 import { wachimanHome } from "./accounts/config";
 import { parseSkillsArgs, runSkills } from "./skills/install";
 import { runPrTemplate } from "./pr-template/run";
-import { runMemory } from "./memory/command";
+import { runMemoryWithAssists } from "./memory/command";
 import { runSeedCommand } from "./memory/seed-command";
 import { parseUpgradeArgs, runUpgrade } from "./upgrade/command";
 import { parseDoctorArgs, runDoctor } from "./doctor/run";
@@ -465,7 +465,7 @@ export async function main(argv: string[], env: Record<string, string | undefine
     }
     if (mode === "memory") {
       // No model, no provider. `check`, `candidates`, `add` and `show` read files and git; `propose` also pushes with the developer's git credentials and calls `gh`.
-      return runMemory(
+      return await runMemoryWithAssists(
         args.slice(1),
         repoDir,
         { stdout: (text) => writeAll(1, text), stderr: (line) => console.error(line) },

@@ -138,6 +138,8 @@ import {
   planExceptions,
   conventionCounts,
   conventionsNotice,
+  invariantCounts,
+  invariantsNotice,
   renderConventions,
   renderInvariants,
   renderMuting,
@@ -4614,6 +4616,7 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
   const arm =
     options.priorityTrial && change.kind === "pull-request" && number ? armFor(change.repository.name, Number(number)) : undefined;
   const conventions = conventionCounts(options.memory, expected);
+  const invariants = invariantCounts(options.memory, expected);
   return {
     format: REVIEW_RESULT_V2,
     change,
@@ -4654,9 +4657,10 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
       options.memory,
       conventions,
       settled ? settled.texts[0] : memoryStep.text,
+      invariants,
     ),
     riskMap,
-    ...(options.memory ? { memory: { ...memoryRecord(options.memory), conventions } } : {}),
+    ...(options.memory ? { memory: { ...memoryRecord(options.memory), conventions, ...(invariants ? { invariants } : {}) } } : {}),
     ...(memoryStep.muted.length > 0 ? { muted: settled?.muted ?? memoryStep.muted } : {}),
     batches: reports,
     threadReplies,
@@ -4953,10 +4957,19 @@ async function matchExceptions<F extends Finding>(
   }
 }
 
-function withMemoryNotices(summary: string, memory: MemoryLoad | undefined, counts: ConventionCounts, muting?: string) {
-  const notices = [memory ? memoryNotice(memoryRecord(memory)) : undefined, memory ? conventionsNotice(counts) : undefined, muting].filter(
-    (n): n is string => n !== undefined,
-  );
+function withMemoryNotices(
+  summary: string,
+  memory: MemoryLoad | undefined,
+  counts: ConventionCounts,
+  muting?: string,
+  invariants?: ConventionCounts,
+) {
+  const notices = [
+    memory ? memoryNotice(memoryRecord(memory)) : undefined,
+    memory ? conventionsNotice(counts) : undefined,
+    memory ? invariantsNotice(invariants) : undefined,
+    muting,
+  ].filter((n): n is string => n !== undefined);
   return notices.reduce((text, notice) => (text === "" ? notice : `${text}\n\n${notice}`), summary);
 }
 

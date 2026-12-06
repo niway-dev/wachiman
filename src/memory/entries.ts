@@ -28,7 +28,7 @@ import { createHash } from "node:crypto";
  */
 export type MemoryKind = "convention" | "exception" | "invariant";
 export const MEMORY_KINDS: readonly MemoryKind[] = ["convention", "exception", "invariant"];
-const isKind = (kind: string): kind is MemoryKind => (MEMORY_KINDS as readonly string[]).includes(kind);
+export const isKind = (kind: string): kind is MemoryKind => (MEMORY_KINDS as readonly string[]).includes(kind);
 
 export interface MemoryEntry {
   /** Seven hex characters: the digest of `kind`, `scope`, `rule`, `why` and `holds while` (`entryId`). */

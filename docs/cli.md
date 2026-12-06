@@ -95,7 +95,7 @@ equals sign: `-c <path>` did not replace the working directory's config in Bun 1
 | `upgrade [--check] [--repo-only] [--to <version>]` | Updates the CLI, then moves the workflow pin in this repository to the new release. See [`upgrade`](#upgrade). |
 | `skills install\|uninstall` | Copies the `wachiman-review`, `wachiman-loop` and `wachiman-audit` agent skills into place, or removes the copies it made. See [`skills`](#skills). |
 | `pr-template show\|install\|status\|check\|format\|risk\|strip` | Installs the PR description template, reports its state, checks and reorders a description, and computes the risk floor. No model call. See [`pr-template`](#pr-template) and [the guide](pr-template.md). |
-| `memory check` | Checks the repository memory in `.wachiman/memory/`: malformed entries, globs that match no file, budget overruns; then suggests likely duplicates and entries to archive. No model call. See [`memory`](#memory). |
+| `memory check` | Checks the repository memory in `.wachiman/memory/`: malformed entries, globs that match no file, budget overruns; then suggests likely duplicates and entries to archive, and warns about a symbol an entry names that the code no longer defines. No model call. See [`memory`](#memory). |
 | `memory archive <id>` | Moves one entry to `.wachiman/memory/archive.md` in the working tree. See [`memory`](#memory). |
 | `memory remember <pr>` | The write job of memory in Actions: records the entry the operator approved with `/wachiman remember <id>` as the whole comment of a thread reply. See [`memory`](#memory). |
 | `memory candidates`, `add`, `show`, `propose` | Keeps memory candidates on the laptop and proposes an approved entry as one commit on the branch `wachiman/memory`. No model call. See [`memory`](#memory). |
@@ -908,6 +908,16 @@ file that cannot fit beside the index within `memory.max_loaded_lines`. For an `
 is written. Exit codes: 0 clean, or no memory folder; 1 problems found; 2 a usage error or an invalid
 `.wachiman.yml`.
 
+**Named symbols (tree-sitter).** After the result, `memory check` looks at every backticked identifier, dotted path
+or call in an entry's `rule` and `why` (such as `` `flushStore` ``, `` `Store.write` `` or `` `close()` ``; a file name, a glob, a command or a
+plain lowercase word is not a symbol) and asks the [syntax index](adr/0074-the-context-graph-goes-from-changed-code-to-what-it-uses-on-vendored-tree-sitter-with-an-optional-language-server.md) of the working tree
+whether the code defines or uses it. A symbol no parsed file defines or uses prints a `warning:` line (`missing`); one that
+files in two or more places define, where the entry's scope does not pick one, prints a `warning:` line (`ambiguous`); and a symbol
+whose scope holds no file in a language the index parses (Python, for example) is counted in one `note:` line (`unsupported`) and is not checked.
+A found symbol prints nothing, and never makes an entry valid: it says only that the name exists. When the file that defines a found
+symbol is in neither the entry's scope nor its `holds while`, a `suggestion:` line names it. These lines never change the exit code,
+and no model is called. The check reads the files on disk, tracked or not.
+
 **Hygiene suggestions (layer 6).** After the problems, `memory check` prints suggestions on standard
 output, one `suggestion:` line each, then a line saying nothing was changed. Suggestions are never
 problems: they do not change the exit code, and Wachiman never applies one. No model is called.
@@ -1083,6 +1093,25 @@ with their reasons. `--format json` prints the object `wachiman.memory-invariant
 Markdown memory file (the JSON with `--format json`) for you to review, edit and commit as an area file such as
 `.wachiman/memory/invariants.md`, with the `index.md` row printed beside it. `--limit-prs`, `--force` and
 `--write-remote` do not apply. Exit 0 on a result, 1 when the call failed or its answer was not a list, 2 on a usage error.
+The rule and the reason never carry a pull request number, a commit hash, a date, a version pin or a line number: the
+same check as the convention seed refuses a draft that does, and the commit stays in the evidence line. In `memory add`
+and the candidate store, an invariant is a third `kind`, and a `fix-commit` seed evidence line (`seed from a fix commit, commit <hash>`)
+is enough alone for an invariant and counts for no other kind.
+
+**Tree-sitter assists of the seed.** When the working tree is the tree of the commit the seed reads (that is, `--at`
+names the checked-out commit, or is left out and the default branch is checked out), both seed runs add two things from the
+syntax index. They never write anything and never change a draft.
+
+- *Scope counterexamples.* Under each draft, the files outside its `scope` (at most five, definitions first, test
+  files left out) that define or use a symbol the draft names, so the person approving can see a scope that is too narrow.
+  The scope itself is never changed. In `--format json` they are `assist.scopeCounterexamples`, by entry id.
+- *Area table.* When the repository has no `.wachiman/memory/index.md`, a starter table of area globs, from the workspace
+  packages the index read and the Go packages (grouped under `cmd`, `internal`, `pkg` and similar), or from the
+  directory structure when no file is in a language the index parses. Only areas with at least three source files are listed (at most 12).
+  The table is `assist.areaTable` in JSON; the area files themselves are for you to write.
+
+When `--at` is a commit that is not checked out, the index would read the wrong code, so the seed prints one `note:` line and
+lists nothing. Check the commit out to get the assists.
 
 **Seeding memory in Actions.** The reusable workflow `wachiman-memory-seed.yml` runs the seed for a repository
 and opens one draft pull request, so no one needs a laptop with a signed-in Claude Code. Its only trigger is

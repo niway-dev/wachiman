@@ -264,4 +264,44 @@ describe("invariants reach the patrol and K9 prompts in scope and change nothing
     // One review call; an exception would have added a matching call.
     expect(provider.requests.length).toBe(1);
   });
+  test("the record and the summary count invariants on their own, and only when the memory holds one", async () => {
+    const provider = new FakeProvider();
+    const memory = memoryOf(
+      entryText("invariant", "src/**", "Call releaseLock() after takeLock()."),
+      entryText("invariant", "docs/**", "Never mention docsOnlyRule."),
+    );
+    const result = await reviewChange(branchInput(), options({ memory }), deps(provider));
+    expect(result.memory?.invariants).toEqual({ loaded: 2, inScope: 1 });
+    expect(result.summary).toContain("1 of 2 invariants in scope for the reviewed files.");
+    expect(validate(resultSchema, JSON.parse(JSON.stringify(result)))).toEqual([]);
+
+    const none = await reviewChange(
+      branchInput(),
+      options({ memory: memoryOf(entryText("convention", "src/**", "Docs rule.")) }),
+      deps(new FakeProvider()),
+    );
+    expect(none.memory).toBeDefined();
+    expect("invariants" in (none.memory ?? {})).toBe(false);
+  });
+
+  test("an own prompt, instead of patrol or beside it, receives the in-scope invariants too", async () => {
+    const own = (runs: "instead" | "beside") => ({
+      file: "docs/review.md",
+      runs,
+      text: "Look for broken locking.",
+      readFrom: { kind: "working-tree" } as never,
+    });
+    for (const runs of ["instead", "beside"] as const) {
+      const provider = new FakeProvider();
+      const memory = memoryOf(entryText("invariant", "src/**", "Call releaseLock() after takeLock()."));
+      await reviewChange({ ...branchInput(), ownPrompt: own(runs) }, options({ memory }), deps(provider));
+      const prompts = provider.requests.map((r) => requestPromptText(r));
+      const ownCalls = prompts.filter((p) => p.includes("Look for broken locking."));
+      expect(ownCalls.length).toBeGreaterThan(0);
+      for (const prompt of ownCalls) {
+        expect(prompt).toContain(HEADING);
+        expect(prompt).toContain("Call releaseLock() after takeLock().");
+      }
+    }
+  });
 });

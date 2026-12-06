@@ -18,6 +18,7 @@ import { commandHelp } from "../help";
 import { historyRoot, readRuns, readVerdicts, repositoryKey } from "../history/store";
 import { parseRepoSettings, resolveMemorySettings, SETTINGS_PATH } from "../repo-settings";
 import { parseMemoryFile, type MemoryEntry, type MemoryProblem } from "./entries";
+import { checkEntrySymbols, namedSymbols, openAssist, renderSymbolReport } from "./ast-assist";
 import { inspectMemory, type CheckInput, type CheckResult } from "./inspect";
 import { CAPTURE_SUBCOMMANDS, runCapture, type CaptureContext } from "./capture";
 import { runRemember } from "./remember";
@@ -74,6 +75,33 @@ function readMemoryFolder(root: string): Record<string, string> | undefined {
     if (entry.isFile() && entry.name.endsWith(".md")) files[entry.name] = readFileSync(join(dir, entry.name), "utf8");
   }
   return files;
+}
+
+/**
+ * `runMemory`, then the tree-sitter check of the symbols entries name (AC15) after `memory check`. The
+ * check is advice only: its lines follow the result, never change the exit code, and say nothing when no
+ * entry names a symbol or no file of the repository is in a language the syntax index parses.
+ */
+export async function runMemoryWithAssists(argv: string[], repoDir: string, io: MemoryIo, ctx: CaptureContext = {}): Promise<number> {
+  const code = runMemory(argv, repoDir, io, ctx);
+  if (argv[0] !== "check" || argv.length !== 1 || code > 1) return code;
+  const root = repositoryRoot(repoDir);
+  const files = readMemoryFolder(root);
+  if (files === undefined) return code;
+  const entries = Object.keys(files)
+    .filter((name) => name !== ARCHIVE_FILE)
+    .sort()
+    .flatMap((name) => parseMemoryFile(name, files[name]).entries);
+  if (!entries.some((e) => namedSymbols(`${e.rule}\n${e.why}`).length > 0)) return code;
+  const opened = await openAssist(root, undefined, spawnGit);
+  if ("note" in opened) {
+    io.stderr(`note: ${opened.note}`);
+    return code;
+  }
+  const lines = renderSymbolReport(checkEntrySymbols(entries, opened.assist));
+  if (lines.length > 0)
+    io.stdout(`${lines.join("\n")}\nsymbol checks are advice from the syntax index: a found symbol does not make an entry valid.\n`);
+  return code;
 }
 
 /** `argv` is what follows `memory`. Returns the exit code: 0 clean, 1 problems found; usage errors throw `UsageError` (exit 2). */

@@ -15,7 +15,7 @@ import {
   newCandidate,
   proposability,
   renderEntry,
-  SEED_KINDS,
+  SEED_DRAFT_KINDS,
   withEvidence,
   withoutUnsafeCharacters,
   type Candidate,
@@ -100,8 +100,8 @@ function evidenceOf(raw: unknown, ctx: SeedContext): { evidence: Evidence[]; pro
   const evidence: Evidence[] = [];
   const problems: string[] = [];
   for (const item of raw) {
-    if (!isRecord(item) || typeof item.kind !== "string" || !(SEED_KINDS as readonly string[]).includes(item.kind)) {
-      problems.push(`an evidence item is not one of ${SEED_KINDS.join(", ")}`);
+    if (!isRecord(item) || typeof item.kind !== "string" || !(SEED_DRAFT_KINDS as readonly string[]).includes(item.kind)) {
+      problems.push(`an evidence item is not one of ${SEED_DRAFT_KINDS.join(", ")}`);
       continue;
     }
     let kind = item.kind as SeedKind;

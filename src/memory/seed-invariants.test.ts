@@ -488,3 +488,52 @@ describe("wachiman memory seed --invariants", () => {
     expect(fake.material[0]).toContain(h.lockFix);
   });
 });
+
+describe("wachiman memory seed --invariants: tree-sitter assists (AC14, AC16)", () => {
+  async function seed(h: ReturnType<typeof history>, draft: Record<string, unknown>, extra: string[] = []) {
+    const home = mkdtempSync(join(tmpdir(), "wachiman-inv-assist-"));
+    temps.push(home);
+    let stdout = "";
+    const code = await runSeedCommand(
+      ["--invariants", "--at", h.at, ...extra],
+      h.dir,
+      { WACHIMAN_HOME: home },
+      { stdout: (t) => (stdout += t), stderr: () => {}, engineVersion: "0.0.0-test" },
+      {
+        git: spawnGit,
+        session: () => ({ provider: new Fake(() => ({ drafts: [draft] })), config: loadConfig({}, () => {}) }),
+        now: () => new Date("2026-12-06T10:00:00Z"),
+      },
+    );
+    return { code, stdout };
+  }
+
+  test("a checked-out <at> lists files outside the scope that define what the rule names, and keeps the scope", async () => {
+    const h = history();
+    git(h.dir, "checkout", "-q", h.at);
+    const { code, stdout } = await seed(h, goodDraft(h.lockFix, { scope: "src/queue.ts" }));
+    expect(code).toBe(0);
+    expect(stdout).toContain("- scope: src/queue.ts");
+    expect(stdout).toContain("scope counterexamples");
+    expect(stdout).toContain("src/lock.ts defines `");
+    expect(stdout).toContain("the scope is unchanged");
+  });
+
+  test("an <at> that is not checked out says so and lists no counterexample", async () => {
+    const h = history();
+    const { code, stdout } = await seed(h, goodDraft(h.lockFix, { scope: "src/queue.ts" }));
+    expect(code).toBe(0);
+    expect(stdout).toContain("is not checked out");
+    expect(stdout).not.toContain("scope counterexamples");
+  });
+
+  test("--format json carries the assist next to the entries", async () => {
+    const h = history();
+    git(h.dir, "checkout", "-q", h.at);
+    const { stdout } = await seed(h, goodDraft(h.lockFix, { scope: "src/queue.ts" }), ["--format", "json"]);
+    const parsed = JSON.parse(stdout);
+    const id = parsed.entries[0].id as string;
+    expect(parsed.assist.scopeCounterexamples[id][0]).toMatchObject({ file: "src/lock.ts", role: "defines" });
+    expect(parsed.entries[0].scope).toBe("src/queue.ts");
+  });
+});

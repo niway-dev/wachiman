@@ -4,7 +4,8 @@
  * command. It resolves the base commit, runs the gate, then reads the commit and GitHub, makes one model call
  * and stores the valid drafts. `--accept` stays in `seed.ts`: it is synchronous and calls no model.
  */
-import { writeFileSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { wachimanHome } from "../accounts/config";
 import { spawnGit, type GitRunner } from "../evidence";
 import { loadConfig, UsageError, type EngineConfig } from "../config";
@@ -18,8 +19,10 @@ import { renderEntry } from "./candidates";
 import { writeRemote } from "./seed-remote";
 import { draftSeed } from "./seed-draft";
 import { collectSeed, DEFAULT_LIMIT_PRS, resolveSeedCommit, SEED_GH_BUDGET_MS, type SeedCollected } from "./seed-collect";
+import { INDEX_FILE, MEMORY_DIR } from "./load";
 import { loadMemorySettings } from "./settings";
 import { runSeedDrafting, SEED_FORMAT, MAX_SEED_DRAFTS, type SeedRun } from "./seed";
+import { renderCounterexamples, renderSeedAssistTail, seedAssist, seedAssistJson, type SeedAssist } from "./ast-assist";
 import { draftInvariants, INVARIANT_FILE, INVARIANT_FORMAT, runInvariantSeed, type InvariantRun } from "./seed-invariants";
 
 export interface SeedArgs {
@@ -184,7 +187,14 @@ interface Report {
   run: SeedRun;
   base: { sha: string; date: string };
   collected?: SeedCollected;
+  /** Layer 4: scope counterexamples and the area table; absent when there was nothing to answer. */
+  assist?: SeedAssist;
 }
+
+/** AC16 proposes a table only for a repository that has none: an existing `index.md` is the owner's. */
+const needsAreaTable = (repoDir: string) => !existsSync(join(repoDir, MEMORY_DIR, INDEX_FILE));
+
+const withNewline = (text: string) => (text === "" ? "" : `\n${text}`);
 
 function terminalText(r: Report): string {
   const { run } = r;
@@ -212,7 +222,8 @@ function terminalText(r: Report): string {
       ? "No valid draft."
       : `${run.drafts.length} draft${run.drafts.length === 1 ? "" : "s"}, each shown in full. Nothing is in your memory yet.\n`,
   );
-  for (const d of run.drafts) out.push(`draft ${d.id}:\n${renderEntry(d)}`);
+  for (const d of run.drafts)
+    out.push(`draft ${d.id}:\n${renderEntry(d)}${withNewline(renderCounterexamples(r.assist?.counterexamples.get(d.id)))}`);
   if (run.overCap > 0)
     out.push(`${run.overCap} more valid draft${run.overCap === 1 ? " was" : "s were"} not stored: the limit is ${MAX_SEED_DRAFTS}.`);
   if (run.rejected.length > 0) {
@@ -220,6 +231,8 @@ function terminalText(r: Report): string {
     for (const x of run.rejected) out.push(`- ${x.title}\n${x.reasons.map((reason) => `    ${reason}`).join("\n")}`);
   }
   if (earlierLine) out.push(earlierLine);
+  const tail = renderSeedAssistTail(r.assist);
+  if (tail) out.push(tail);
   if (run.drafts.length > 0)
     out.push(`Next: wachiman memory seed --accept <id>... writes the drafts you name into your personal memory (there is no accept-all).`);
   return `${out.join("\n")}\n`;
@@ -244,10 +257,11 @@ function jsonObject(r: Report) {
     malformed: run.malformed,
     ...(run.earlier ? { earlierDrafts: run.earlier } : {}),
     notes: r.collected?.notes ?? [],
+    ...(r.assist ? { assist: seedAssistJson(r.assist) } : {}),
   };
 }
 
-function invariantsText(r: InvariantRun, sha: string, output?: string): string {
+function invariantsText(r: InvariantRun, sha: string, output?: string, assist?: SeedAssist): string {
   const out: string[] = [
     `memory seed --invariants: ${r.mined} fix commit${r.mined === 1 ? "" : "s"} at or before ${sha.slice(0, 7)}, ${r.focused} focused; ${r.entries.length} invariant${r.entries.length === 1 ? "" : "s"} kept, ${r.rejected.length} rejected; ${r.loaded} entr${r.loaded === 1 ? "y" : "ies"} already committed there.`,
     ...r.notes,
@@ -260,15 +274,21 @@ function invariantsText(r: InvariantRun, sha: string, output?: string): string {
   }
   if (r.entries.length > 0) {
     if (output === undefined) out.push(`\n${r.file}`);
+    for (const e of r.entries) {
+      const found = renderCounterexamples(assist?.counterexamples.get(e.id));
+      if (found) out.push(`invariant ${e.id}: ${found}`);
+    }
     out.push(
       `Next: put the entries in .wachiman/memory/${INVARIANT_FILE}, add this row to the table of .wachiman/memory/index.md, run \`wachiman memory check\`, and commit both. Nothing was written to your repository or your personal memory.`,
       `index.md row: ${r.indexRow}`,
     );
   }
+  const tail = renderSeedAssistTail(assist);
+  if (tail) out.push(tail);
   return `${out.join("\n")}\n`;
 }
 
-function invariantsJson(r: InvariantRun, base: { sha: string; date: string }) {
+function invariantsJson(r: InvariantRun, base: { sha: string; date: string }, assist?: SeedAssist) {
   return {
     format: INVARIANT_FORMAT,
     base,
@@ -292,6 +312,7 @@ function invariantsJson(r: InvariantRun, base: { sha: string; date: string }) {
     file: r.file,
     indexRow: r.indexRow,
     notes: r.notes,
+    ...(assist ? { assist: seedAssistJson(assist) } : {}),
   };
 }
 
@@ -380,7 +401,10 @@ async function runInvariantsCommand(
     return 1;
   }
   const json = args.format === "json";
-  const summary = json ? `${JSON.stringify(invariantsJson(run, base), null, 2)}\n` : invariantsText(run, base.sha, args.output);
+  const assist = run.malformed ? undefined : await seedAssist(repoDir, base.sha, git, run.entries, needsAreaTable(repoDir));
+  const summary = json
+    ? `${JSON.stringify(invariantsJson(run, base, assist), null, 2)}\n`
+    : invariantsText(run, base.sha, args.output, assist);
   if (args.output !== undefined) {
     try {
       writeFileSync(args.output, json ? summary : run.file);
@@ -542,7 +566,8 @@ export async function runSeedCommand(
     return 1;
   }
 
-  const report: Report = { run, base, collected };
+  const assist = !run.gated && !run.malformed ? await seedAssist(repoDir, base.sha, git, run.drafts, needsAreaTable(repoDir)) : undefined;
+  const report: Report = { run, base, collected, ...(assist ? { assist } : {}) };
   const text = args.format === "json" ? `${JSON.stringify(jsonObject(report), null, 2)}\n` : terminalText(report);
   if (args.output !== undefined) {
     try {

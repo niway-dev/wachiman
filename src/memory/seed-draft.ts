@@ -14,7 +14,7 @@ import type { ProviderAdapter } from "../providers/types";
 import { MAX_SEED_DRAFTS, MAX_SEED_RULE } from "./seed";
 import type { MemoryEntry } from "./entries";
 import { SEED_COMMENT_CAP, type SeedCollected, type SeedThread } from "./seed-collect";
-import { SEED_KINDS } from "./candidates";
+import { SEED_DRAFT_KINDS } from "./candidates";
 
 /** The hygiene rules of the memory seed issue, as the model reads them. The code checks what it can (`validateSeedDrafts`). */
 export const SEED_HYGIENE_RULES = [
@@ -56,7 +56,7 @@ export const SEED_SCHEMA = {
               additionalProperties: false,
               required: ["kind"],
               properties: {
-                kind: { type: "string", enum: [...SEED_KINDS] },
+                kind: { type: "string", enum: [...SEED_DRAFT_KINDS] },
                 path: STRING,
                 pr: { type: "integer", minimum: 1 },
               },

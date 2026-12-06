@@ -59,6 +59,8 @@ export interface MemoryRecord {
   /** The ids of the loaded entries that came from the developer's personal memory (laptop reviews only). Absent when none did. */
   personalEntries?: string[];
   conventions?: ConventionCounts;
+  /** Present only when the loaded memory holds an invariant, so a result without invariants is what it always was. */
+  invariants?: ConventionCounts;
 }
 
 export interface ConventionCounts {

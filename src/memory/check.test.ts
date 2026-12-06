@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { UsageError } from "../config";
 import { parseRepoSettings } from "../repo-settings";
 import { git } from "../../test/support/temp-repo";
-import { checkMemory, runMemory } from "./command";
+import { checkMemory, runMemory, runMemoryWithAssists } from "./command";
 import { entryId } from "./entries";
 
 function entry(rule: string, scope: string, over: { why?: string } = {}) {
@@ -162,5 +162,70 @@ describe("wachiman memory check", () => {
   test("a broken .wachiman.yml is a usage error", () => {
     const dir = repo({ ".wachiman/memory/index.md": "x\n", ".wachiman.yml": "model: [unclosed\n" });
     expect(() => runMemory(["check"], dir, io().io)).toThrow(UsageError);
+  });
+});
+
+describe("wachiman memory check: named symbols (AC15)", () => {
+  const repoWith = (files: Record<string, string>) => {
+    const dir = mkdtempSync(join(tmpdir(), "memory-check-ast-"));
+    git(dir, "init", "-q");
+    for (const [path, content] of Object.entries(files)) {
+      mkdirSync(join(dir, path, ".."), { recursive: true });
+      writeFileSync(join(dir, path), content);
+    }
+    return dir;
+  };
+  const run = async (dir: string) => {
+    const out: string[] = [];
+    const err: string[] = [];
+    const code = await runMemoryWithAssists(["check"], dir, { stdout: (t) => void out.push(t), stderr: (l) => void err.push(l) });
+    return { code, out: out.join(""), err: err.join("\n") };
+  };
+  const files = (rule: string, source: Record<string, string> = { "src/a.ts": "export function flushStore() {\n  return 1;\n}\n" }) => ({
+    ...source,
+    ".wachiman/memory/index.md": INDEX([["src/**", "src.md"]]),
+    ".wachiman/memory/src.md": entry(rule, "src/**"),
+  });
+
+  test("a missing symbol is a warning after the result and never changes the exit code", async () => {
+    const r = await run(repoWith(files("Call `removedLongAgo` first.")));
+    expect(r.code).toBe(0);
+    expect(r.out).toContain("memory ok");
+    expect(r.out).toContain("names `removedLongAgo`, which no parsed file defines or uses");
+    expect(r.out).toContain("a found symbol does not make an entry valid");
+  });
+
+  test("a found symbol prints nothing and an entry without symbols prints nothing", async () => {
+    const found = await run(repoWith(files("Call `flushStore` first.")));
+    expect(found.code).toBe(0);
+    expect(found.out).not.toContain("warning:");
+    expect(found.out).not.toContain("valid");
+    const plain = await run(repoWith(files("Prefer small functions.")));
+    expect(plain.out).not.toContain("symbol checks");
+  });
+
+  test("it reads the working tree, so an uncommitted symbol counts", async () => {
+    const dir = repoWith(files("Call `flushStore` first."));
+    expect((await run(dir)).out).not.toContain("warning:");
+  });
+
+  test("a repository in a language the index does not parse is told so, and still passes", async () => {
+    const r = await run(repoWith(files("Call `run_job()` first.", { "src/a.py": "def run_job():\n    pass\n" })));
+    expect(r.code).toBe(0);
+    expect(r.out).toContain("not checked");
+  });
+
+  test("problems still exit 1 and are not hidden by the assist", async () => {
+    const dir = repoWith({ ...files("Call `removedLongAgo` first."), ".wachiman/memory/index.md": INDEX([["nowhere/**", "src.md"]]) });
+    const r = await run(dir);
+    expect(r.code).toBe(1);
+    expect(r.err).toContain("matches no file");
+  });
+
+  test("--help and other subcommands skip the assist", async () => {
+    const out: string[] = [];
+    const code = await runMemoryWithAssists(["check", "--help"], "/tmp", { stdout: (t) => void out.push(t), stderr: () => {} });
+    expect(code).toBe(0);
+    expect(out.join("")).toContain("wachiman memory check");
   });
 });
