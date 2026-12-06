@@ -1,9 +1,15 @@
 # Plan 3 — Lean Patrol, Adaptive Patrol and verifier cost
 
-Status: audited at `8b3da39d`. PR 3 implements Arm D. PR 4a implements engine-orchestrated
-Arm E, then PR 4b qualifies native Arm F. PR 5 records verifier and held-out evidence and proposes
-promotion only when the gates pass. The [master plan](2026-12-05-adaptive-patrol-and-prompt-redesign.md)
-owns the benchmark protocol.
+Status: audited at `8b3da39d`. PR 3 ([PR #412](https://github.com/niway-dev/wachiman/pull/412),
+`exp/lean-adversarial-patrol-v2`) implements Arm D behind operator-env `WACHIMAN_EXP_PROMPT=v2`
+(explicit experimental exception to
+[ADR 0064](../adr/0064-new-review-behavior-is-opt-in-per-repository-and-off-by-default.md) while
+measured, matching `WACHIMAN_CONTEXT_GRAPH`) and preserves the `patrol-v2` checked hunk ledger and
+separate verifier non-refutation rules landed in
+[PR #411](https://github.com/niway-dev/wachiman/pull/411). Plan 2 (Codex and Gemini adapters) is
+independent of Arm D. PR 4a implements engine-orchestrated Arm E, then PR 4b qualifies native Arm F.
+PR 5 records verifier and held-out evidence and proposes promotion only when the gates pass. The
+[master plan](2026-12-05-adaptive-patrol-and-prompt-redesign.md) owns the benchmark protocol.
 
 ## PR 3 — Arm D and cost Issues 2–3
 
@@ -41,9 +47,14 @@ Use six short prompts for the existing gap kinds:
 - UI control and handler — Follow enabled/visible controls through to action and focus.
 - Part and whole — Check truncation, priority, dedupe and key identity across sources.
 
-Acceptance: pin the flag-off prompt bytes and compare Arm D with the otherwise identical
-Plan 1-only control. Exercise absent, partial and complete graph contexts, legacy output formats,
-the risk renderer, claims, threads, history-to-ask and the existing coverage and confidence rules.
+Acceptance: pin the flag-off prompt bytes, verify the untrusted-content boundary and `</diff>`
+defusal across v2 single-string and split calls, and compare Arm D against a **matched-base control
+at one pinned engine SHA** (identical provider, model, effort, mode, `WACHIMAN_CONTEXT_GRAPH`,
+`WACHIMAN_CONTEXT_LSP` and `WACHIMAN_EXP_STATIC_SYSTEM_PROMPT`, toggling `WACHIMAN_EXP_PROMPT`
+alone — never mixed with historical `0f4e6cd` runs or separate graph changes). Exercise absent,
+partial and complete graph contexts, both result schema formats (`/1` and `/2`), the risk renderer,
+claims, threads, `patrol-v2` hunk ledger, history-to-ask and the existing coverage and confidence
+rules.
 
 ## PR 4a — Arm E and cost Issue 4
 

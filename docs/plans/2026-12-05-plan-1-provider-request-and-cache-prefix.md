@@ -110,12 +110,11 @@ escape or delimit untrusted data consistently so it cannot forge the surrounding
 | Split (`=1`) | $0.443 (+36.6%) | 24 | 79,988 (+29.6%) | 747,776 (+70.2%) | 16,843 (+33.4%) | 120.5 s | 3: one `fix` (rewritten assertion, `src/memory/review.fake.test.ts:104`) and the 2 control issues at higher confidence |
 
 Both arms returned valid JSON and reviewed 12/12 files. The split arm's extra turns most likely
-explain the higher cacheRead. This is one run per arm, and single-run variance here is about ±30%.
-The cost change is therefore not established as a regression or a saving. The static prompt
-keeps structured output and adherence, but it is not a standalone cost lever. The measured
-removable system text is only ~693 tokens. An estimated 75–80% of cacheWrite comes from repository
-files opened by `Read` across 21–24 turns. This is an attribution estimate, not a per-block
-measurement; see the [cost backlog](2026-12-05-cost-optimization-issues.md).
+explain the higher `cacheRead`. One run per arm cannot establish a saving or a regression. The
+static prompt keeps structured output and adherence, but it is not a standalone cost lever. The
+measured removable system text is only ~693 tokens. An estimated 75–80% of `cacheWrite` comes from
+repository files opened by `Read` across 21–24 turns. This is an attribution estimate, not a
+per-block measurement; see the [cost backlog](2026-12-05-cost-optimization-issues.md).
 
 Use one small fixed change and a capped run budget. Measure the flag-off baseline and the split
 variant with the same task, tools, schema and model. Measure cold first-turn input/cache writes

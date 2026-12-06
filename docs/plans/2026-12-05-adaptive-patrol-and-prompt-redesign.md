@@ -1,12 +1,17 @@
 # Plan: prompt efficiency and adaptive patrol with Claude subagents
 
 Status: five-plan suite audited at `8b3da39d` in
-[draft PR #401](https://github.com/niway-dev/wachiman/pull/401). Historical benchmark baseline:
+[PR #401](https://github.com/niway-dev/wachiman/pull/401). Historical benchmark baseline:
 `0f4e6cd`, after the [context graph change](https://github.com/niway-dev/wachiman/pull/396).
-Plan 1 is merged as `65856895` ([PR #408](https://github.com/niway-dev/wachiman/pull/408)). Its
-$0 mock measurements and one live one-PR A/B probe (2026-12-06) are recorded in
-[Plan 1](2026-12-05-plan-1-provider-request-and-cache-prefix.md#live-gate). The probe is a single
-run and shows no established saving. The system-prompt lever is small (~693 removable tokens).
+Since then, `main` landed Plan 1 as `65856895` ([PR #408](https://github.com/niway-dev/wachiman/pull/408)),
+`patrol-v2`'s checked hunk ledger and separate verifier non-refutation rules
+([PR #411](https://github.com/niway-dev/wachiman/pull/411)), and context-graph improvements
+([PR #404](https://github.com/niway-dev/wachiman/pull/404),
+[PR #405](https://github.com/niway-dev/wachiman/pull/405)). PR 3 (Arm D, `WACHIMAN_EXP_PROMPT=v2`)
+is implemented in [PR #412](https://github.com/niway-dev/wachiman/pull/412). Plan 1's $0 mock
+measurements and one live one-PR A/B probe (2026-12-06) are recorded in
+[Plan 1](2026-12-05-plan-1-provider-request-and-cache-prefix.md#live-gate): one run per arm cannot
+establish a saving or a regression, and the removable system-prompt text is only ~693 tokens.
 
 Each review experiment is opt-in and off by default. The
 [review modes ADR](../adr/0067-review-depth-is-one-mode-setting-and-patrol-stays-the-default.md)
@@ -36,9 +41,9 @@ vs 8 caught + 1 partial in the first pass). Subsequent experiments established t
 `t3code` escaped bugs), but at 2.6x to 4x the cost ($0.98–$1.45/PR vs $0.37–$0.38/PR) and with high
 minor-finding volume.
 
-The current adapter sends scratch locations before the user prompt, and Patrol and K9 render
-different framing. Measured cache writes reached 51k–81k tokens for Patrol and 169k–268k for
-Detective. The trials did not isolate the default prompt, tool results, cwd or the effect of a
+At the `0f4e6cd` baseline, the adapter sent scratch locations before the user prompt, and Patrol and
+K9 rendered different framing. Measured cache writes reached 51k–81k tokens for Patrol and 169k–268k
+for Detective. The trials did not isolate the default prompt, tool results, cwd or the effect of a
 cold parallel launch. The review prompt also asks one call to read complete files, hunt bugs,
 answer threads and produce report data under 1,731–2,689 words of prose. In the 24-event comparison,
 38 of Wachiman's 64 findings concerned tests or documentation. In some misses the model described
@@ -132,12 +137,13 @@ Already measured and rejected (must not be re-tested unless the execution mechan
 Measured 2026-12-06 and not a lever on its own:
 
 - Static `--system-prompt` (Plan 1). It removes ~693 tokens (~$0.0017/call). A live one-PR A/B
-  cost +36.6% in one run, inside the ±30% single-run variance. It keeps structured output and does
-  not cut cost by itself.
+  ran +36.6% higher in cost in one run; one run per arm cannot establish a saving or a regression.
+  It keeps structured output and is not a standalone cost lever.
 - The Claude cache boundary is one `text` block for the shared prefix and suffix. Cross-call
   diff-prefix reuse is not established.
-- An estimated 75–80% of cacheWrite comes from files opened by `Read` over 21–24 turns. The real
-  levers are therefore targeted reads and fewer turns (PR 3 Arm D, PR 4a), not the system prompt.
+- Under an attribution estimate (not per-block billing telemetry), ~75–80% of `cacheWrite` comes
+  from files opened by `Read` over 21–24 turns. The primary cost levers are therefore targeted reads
+  and fewer turns (PR 3 Arm D, PR 4a), not the system prompt.
 
 Levers with **measured positive signal** to build on:
 
@@ -172,12 +178,15 @@ and the [review budget ADR](../adr/0062-a-review-the-run-cannot-pay-for-in-full-
 | PR | Branch or status | Scope | Exit evidence |
 | --- | --- | --- | --- |
 | 1 | [Merged in #408](https://github.com/niway-dev/wachiman/pull/408) | Repair the harness, then implement and dump the split request for local Claude behind `WACHIMAN_EXP_STATIC_SYSTEM_PROMPT=1`. | Legacy golden tests, structured output and isolation, actual request blocks. The live cache probe has a separate spending gate. |
-| 2a | `exp/codex-static-instructions` | Static instructions and bounded observed-command loop for local Codex. | Strict config, partial JSONL, stop reasons, process tree and cost. Native delegation stays off. |
-| 2b | `exp/gemini-api-provider` | Explicit opt-in local Gemini API route. | Mock API contract and bounded read-tool isolation. CLI and Vertex qualification are separate from initial enablement. |
-| 3 | `exp/lean-adversarial-patrol` | Arm D behind `WACHIMAN_EXP_PROMPT=v2`. | Flag-off golden tests and preserved report, ask, coverage and Confidence fields. |
+| 2a | `exp/codex-static-instructions` *(independent of Claude Arm D)* | Static instructions and bounded observed-command loop for local Codex. | Strict config, partial JSONL, stop reasons, process tree and cost. Native delegation stays off. |
+| 2b | `exp/gemini-api-provider` *(independent of Claude Arm D)* | Explicit opt-in local Gemini API route. | Mock API contract and bounded read-tool isolation. CLI and Vertex qualification are separate from initial enablement. |
+| 3 | [PR #412](https://github.com/niway-dev/wachiman/pull/412) (`exp/lean-adversarial-patrol-v2`) | Arm D behind operator-env `WACHIMAN_EXP_PROMPT=v2` (explicit experimental exception to ADR 0064 while measured). Preserves `patrol-v2` hunk ledger and separate verifier rules landed in [#411](https://github.com/niway-dev/wachiman/pull/411). | Flag-off golden tests, untrusted diff boundary, and preserved report, ask, coverage, hunk-ledger and Confidence fields. |
 | 4a | `exp/adaptive-patrol-engine` | Arm E behind `WACHIMAN_EXP_ADAPTIVE_PATROL=engine`. | Deterministic zero-specialist gate, tool-less Lead, PR-wide cap, budget and failure fixtures. |
 | 4b | `exp/adaptive-patrol-native` | Arm F behind `WACHIMAN_EXP_ADAPTIVE_PATROL=native`, Claude first. | Actual child isolation and enforceable total count and reservation. Keep providers without this evidence disabled. |
 | 5 | `exp/adaptive-patrol-evidence` | Verifier replay, held-out results and promotion decision. | Evidence and approvals below. If promotion passes, document rollback and update the governing ADRs before changing defaults. |
+
+Note: Plan 2 (PR 2a / 2b, Codex and Gemini adapters) is an independent track and does not block the
+Claude Arm D (`PR 3`) or Adaptive Patrol (`PR 4a / 4b`) experiments.
 
 ## 4. Benchmark and promotion
 
@@ -189,17 +198,26 @@ three runs only for candidates at or above 4/8 important defects. Promote no can
 screen alone. Pin `WACHIMAN_DIR`, provider, model, effort, prompt revision, graph and LSP mode,
 and execution environment. Keep Sonnet 5.5 at high effort for the primary comparisons.
 
+**Matched-base isolation rule.** Because `main` has already moved past `0f4e6cd` (Plan 1 in #408,
+`patrol-v2` and verifier non-refutation rules in #411, and context-graph changes in #404/#405),
+never compare Arm D on a newer SHA against a historical `0f4e6cd` control to measure the prompt
+effect. Pin every causal A/B (including Arm D) to **one engine SHA** with identical provider, model,
+effort, review mode, `WACHIMAN_CONTEXT_GRAPH`, `WACHIMAN_CONTEXT_LSP` and
+`WACHIMAN_EXP_STATIC_SYSTEM_PROMPT`, toggling only the flag under test (`WACHIMAN_EXP_PROMPT` alone
+for Arm D). Keep the historical `0f4e6cd` arms strictly for separate cross-version reference.
+
 | Arm | Configuration | Purpose |
 | --- | --- | --- |
-| A | Historical Patrol at `0f4e6cd`, graph off. | Released baseline. |
-| B | Patrol at the same baseline, graph on. | Isolate graph effect. |
-| B + Plan 1 | B plus only the split/static changes. | Isolate Plan 1 and provide the control for D. |
-| C | Patrol repeated and merged at comparable extra spend. | Test whether the same budget buys more from repeats. |
-| C notes | Patrol plus a second pass that turns its notes into findings at comparable spend. | Compare another use of the same budget. |
-| Detective | Patrol plus the currently released blind K9 units on qualifying batches. | Compare against the existing deeper mode. |
-| D | B + Plan 1 plus the lean adversarial prompt. | Isolate prompt and reading changes. |
-| E | D plus engine-controlled Lead and bounded specialists. | Measure adaptive dispatch, coverage and spend. |
-| F | Qualified native Claude arm with the same rubric and effective limits. | Compare native synthesis, isolation and spend. |
+| A *(historical)* | Historical Patrol at `0f4e6cd`, graph off. | Cross-version reference baseline. |
+| B *(historical)* | Patrol at `0f4e6cd`, graph on. | Cross-version graph reference. |
+| Control *(matched-base)* | Pinned current engine SHA (with PR #412), `WACHIMAN_EXP_PROMPT` unset, fixed mode/graph/LSP/static settings. | Matched-base control for Plan 1 and Arm D. |
+| Split *(matched-base)* | `Control (matched-base)` toggling `WACHIMAN_EXP_STATIC_SYSTEM_PROMPT=1` alone. | Isolate Plan 1 split layout at the same SHA. |
+| D *(matched-base)* | `Control (matched-base)` toggling `WACHIMAN_EXP_PROMPT=v2` alone (run separately with graph off or graph on, holding graph identical in both arms). | Isolate lean prompt and targeted reading without confounding graph or engine changes. |
+| C | Matched-base Patrol repeated and merged at comparable extra spend. | Test whether the same budget buys more from repeats. |
+| C notes | Matched-base Patrol plus a second pass that turns its notes into findings at comparable spend. | Compare another use of the same budget. |
+| Detective | Matched-base Patrol plus the currently released blind K9 units on qualifying batches. | Compare against the existing deeper mode. |
+| E | D plus engine-controlled Lead and bounded specialists at the same SHA. | Measure adaptive dispatch, coverage and spend. |
+| F | Qualified native Claude arm with the same rubric and effective limits at the same SHA. | Compare native synthesis, isolation and spend. |
 
 ### Plan 1 in the comparison
 

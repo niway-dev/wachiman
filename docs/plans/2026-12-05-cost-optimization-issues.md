@@ -36,11 +36,11 @@ goes to `cacheRead`**.
 
 | # | Issue | Share of spend / impact | Primary code locations | Status |
 | --- | --- | --- | --- | --- |
-| **1** | **Repeated cold `cacheWrite` (~50% of cost)** | **44%–54% of every run**; multiplies 3.3x–4x in multi-call modes. The system-prompt part is measured at ~693 tokens, not the earlier 12k–18k. | `src/providers/claude-code.ts`, `src/providers/locate.ts`, `src/engine.ts`, `src/lenses.ts`, `src/providers/codex.ts` | PR 1 merged (`65856895`). Live probe: no saving shown. Remaining cacheWrite is file reads, see Issue 3. |
-| **2** | **Turn count and output volume** | Output accounted for roughly a third to two fifths of measured cost. Codex currently has no enforced turn cap. | PR 2a adds an observed-command limit. PR 3 reduces prompt/output pressure while preserving consumers. |
-| **3** | **Full-file reads and unfocused exploration** | Adds tool-result input and turns. | PR 3 tests targeted reads with the context graph. |
-| **4** | **Blind fan-out** | Detective has one primary and three K9 calls per qualifying batch. The Architect experiment escalated on 26/26 selected buggy reviews. | PR 4a tests an engine pre-gate and bounded specialists. PR 4b tests qualified native execution. |
-| **5** | **Opt-in verifier cost** | Reported Opus calls cost $0.16–$0.75. The Sonnet trade-off is unmeasured. | PR 5 compares models on frozen findings and snapshots. |
+| **1** | **Repeated cold `cacheWrite` (~50% of cost)** | **44%–54% of every run**; multiplies 3.3x–4x in multi-call modes. The system-prompt part is measured at ~693 tokens, not the earlier 12k–18k. | `src/providers/claude-code.ts`, `src/providers/locate.ts`, `src/engine.ts`, `src/lenses.ts`, `src/providers/codex.ts` | PR 1 merged (`65856895`, #408). One-PR live probe could not establish a saving; remaining `cacheWrite` is dominated by file reads (see Issue 3). |
+| **2** | **Turn count and output volume** | Output accounted for roughly a third to two fifths of measured cost. Codex currently has no enforced turn cap. | `src/providers/codex.ts`, `src/prompt-v2.ts`, `src/engine.ts` | PR 2a (independent) adds an observed-command limit. PR 3 (#412, Arm D) reduces prompt/output pressure while preserving consumers. |
+| **3** | **Full-file reads and unfocused exploration** | Adds tool-result input and turns (estimated 75–80% of `cacheWrite` in the `8b13b50` probe). | `src/prompt-v2.ts`, `src/engine.ts`, `src/context-graph/` | PR 3 (#412, Arm D) tests targeted reads with the context graph; matched-base `fresh4` screen pending. |
+| **4** | **Blind fan-out** | Detective has one primary and three K9 calls per qualifying batch. The Architect experiment escalated on 26/26 selected buggy reviews. | `src/engine.ts`, `src/lenses.ts` | PR 4a tests an engine pre-gate and bounded specialists; PR 4b tests qualified native execution. |
+| **5** | **Opt-in verifier cost** | Reported Opus calls cost $0.16–$0.75. The Sonnet trade-off is unmeasured. | `src/verifier.ts` | PR 5 compares models on frozen findings and snapshots. |
 
 ---
 
@@ -74,15 +74,18 @@ sending user text. Byte-equal strings in Wachiman do not establish cross-call ca
 ### 1.3 Conditional savings at the fitted Claude rates
 
 - **Static prompt alone (measured, superseding the earlier scenario).** The removable system text
-  is ~693 tokens, so one avoided write saves `693 × $2.50 / 1,000,000 ≈ $0.0017` per call. The
-  earlier 15k-token scenario (`$0.0645` per call) is withdrawn. A live one-PR probe on 2026-12-06
-  showed +36.6% cost in one run, inside the ±30% single-run variance, so no saving is shown.
-- **Sequential shared-prefix reuse.** If three follow-up calls convert 25k written tokens each
-  to reads, the saving is `75,000 × ($2.50 − $0.10) / 1,000,000 = $0.18`. The four-call static
-  write saving of $0.15 and this $0.18 can be added only if the token sets are disjoint and
-  both effects occur. The resulting $0.33, about 34% of a $0.98 review, is an illustrative
-  upper scenario for those assumptions. Ordinary parallel Detective and a Lead with a different
-  tool inventory or schema must show their own hits.
+  is ~693 tokens, so one avoided write saves `693 × $2.50 / 1,000,000 ≈ $0.0017` per call (~`$0.007`
+  across four calls). The earlier 15k-token scenario (`$0.0645` per call, `$0.15` across four calls)
+  is withdrawn. A live one-PR probe on 2026-12-06 ran +36.6% higher in cost in one run; one run per
+  arm cannot establish either a saving or a regression.
+- **Sequential shared-prefix reuse (hypothetical — unconfirmed on the current CLI route).** If
+  three follow-up calls converted 25k written tokens each to reads, the saving would be
+  `75,000 × ($2.50 − $0.10) / 1,000,000 = $0.18`. Combined with the revised four-call static-prompt
+  saving (`~$0.007`), the conditional total is about **`$0.187`**, or **~19%** of a `$0.98` review,
+  assuming disjoint token sets and all three hypothetical prefix hits occurring. Because `claude -p`
+  currently sends prefix and suffix as one `text` block without a mid-message cache marker, those
+  cross-call hits are unverified. Ordinary parallel Detective and a Lead with a different tool
+  inventory or schema must show their own hits.
 - **Fewer turns and smaller output.** Measure these effects separately under Issues 2–4. Keep
   the cost projections for cheap docs and complex runs provisional until coverage, recall and
   the actual number of specialists are observed.
@@ -95,11 +98,17 @@ run per arm, $0.325 control versus $0.443 split (+36.6%). Full table in
 
 - cacheWrite rose 61,706 → 79,988 (+29.6%) and cacheRead rose 439,305 → 747,776 (+70.2%). Both
   arms returned valid JSON and reviewed 12/12 files.
-- Under the attribution estimate, 75–80% of cacheWrite comes from files opened by `Read` over
-  21–24 turns, not from the system prompt. The levers are targeted reads (Issue 3, PR 3 Arm D)
-  and fewer turns and blind fan-out (Issues 2 and 4, PR 4a).
-- A single run cannot separate a ±30% variance from a real effect, so this is not a promotion
-  or a rejection of the split flag.
+- Under an attribution estimate (not per-block billing telemetry), ~75–80% of `cacheWrite` comes
+  from files opened by `Read` over 21–24 turns rather than from the system prompt. The primary cost
+  levers are therefore targeted reads (Issue 3, PR 3 Arm D) and fewer turns and blind fan-out
+  (Issues 2 and 4, PR 4a).
+- One run per arm cannot establish a saving or a regression, so this probe is neither a promotion
+  nor a rejection of the split flag.
+- An exploratory one-PR smoke run of PR 3 Arm D ([PR #412](https://github.com/niway-dev/wachiman/pull/412),
+  `WACHIMAN_EXP_PROMPT=v2` with `WACHIMAN_CONTEXT_GRAPH=1` on `8b13b50`) ran at `$0.285`, 18 turns,
+  `56,109` `cacheWrite`, `9,767` `output`, `75.4 s` (12/12 files, 1 `consider`). Because graph was
+  also enabled and `n=1`, treat this only as a smoke signal; prompt-only cost and recall require the
+  matched-base `fresh4` screen in the master plan.
 
 ### 1.5 Stage costs
 
