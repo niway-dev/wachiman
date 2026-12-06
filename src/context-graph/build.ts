@@ -160,7 +160,10 @@ export const EXTERNAL_TYPE = "__external__";
  * exec.Command(`, `var buf bytes.Buffer`) is marked `EXTERNAL_TYPE`. A package is the standard library's when the
  * file imports it under that name and its path has no dot in the first element (`os/exec`, not `github.com/...`).
  */
-export function goLocalTypes(body: readonly string[], imports: readonly { module: string; bindings: { local: string }[] }[]): Record<string, string> {
+export function goLocalTypes(
+  body: readonly string[],
+  imports: readonly { module: string; bindings: { local: string }[] }[],
+): Record<string, string> {
   const stdlib = new Set<string>();
   for (const i of imports) if (!i.module.split("/")[0]!.includes(".")) for (const b of i.bindings) stdlib.add(b.local);
   const out: Record<string, string> = {};
