@@ -4343,7 +4343,7 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
     const ruled = enforceConfidenceRule(merged.findings);
     if (ruled.rewritten > 0)
       core.log(`Confidence rule: ${ruled.rewritten} finding(s) with low confidence at severity fix or above posted as questions.`);
-    // On a tie of severity and confidence, the engine's notice keeps its wording over the patrol call's (`dedupeFindings`).
+    // On a tie of severity, the engine's notice keeps its wording over the patrol call's: `dedupeFindings` weighs confidence only between model findings.
     // The rule runs before this pass so that a rewritten question and another question on its line collapse.
     merged.findings = dedupeFindings([...adrNotices(kept.map((f) => f.filename)), ...ruled.findings]);
   }

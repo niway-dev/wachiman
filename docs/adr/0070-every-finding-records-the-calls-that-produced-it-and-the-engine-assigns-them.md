@@ -41,7 +41,8 @@ Three things need that fact:
    rule of [ADR 0059](0059-the-finding-priority-is-derived-from-a-calibration-table.md) for
    priority: the model never supplies it.
 3. **Deduplication keeps the union.** When two findings share a key, the kept finding carries both
-   findings' sources. Which finding is kept does not change.
+   findings' sources. Which finding is kept does not change (except on a severity tie, see the
+   amendment of 2026-12-06 below).
 4. **The verifier is not a source.** It judges findings; its verdict already has its own fields.
 5. **Sources live in the result, so in the run files, and in the index.** The `/2` result format
    gains one optional field per finding (`ResultFindingV2` in `src/formats.ts`). The `/1` form does
