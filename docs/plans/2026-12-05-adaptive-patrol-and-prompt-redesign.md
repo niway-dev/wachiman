@@ -13,6 +13,15 @@ Each layer ships as its own pull request behind an experimental flag so nothing 
 users until repeated held-out measurements clear the promotion gate. Each merged pull request updates
 this file; the final promotion pull request deletes it.
 
+## Plan suite index (for audit and subagent execution)
+
+| Document | Purpose | Execute order |
+| --- | --- | --- |
+| [2026-12-05-cost-optimization-issues.md](2026-12-05-cost-optimization-issues.md) | 5-issue cost backlog from benchmark token fits + Issue 1 (`cacheWrite`) dollar math | Reference across all PRs |
+| [2026-12-05-plan-1-provider-request-and-cache-prefix.md](2026-12-05-plan-1-provider-request-and-cache-prefix.md) | Split `ProviderRequest` (`systemPrompt`, `sharedPrefix`, `taskSuffix`), static `--system-prompt`, prefix-safe `locate.ts`, isolation + live cache probe | **PR 1 (first)** |
+| [2026-12-05-plan-2-multi-provider-native-adapters.md](2026-12-05-plan-2-multi-provider-native-adapters.md) | Local-CLI-first native adapters for Claude, Codex (static instructions + turn cap + `multi_agent`), and Gemini (local CLI + API `CachedContent`), plus model tiers & ToS boundaries | **PR 2a / 2b** |
+| [2026-12-05-plan-3-lean-prompt-and-adaptive-patrol.md](2026-12-05-plan-3-lean-prompt-and-adaptive-patrol.md) | Arm D lean adversarial prompt, Adaptive Patrol (`engine` 2-phase vs `native` subagents), Cost Issues 2–5, and cheap-to-expensive benchmark funnel | **PR 3 / 4a / 4b / 5** |
+
 ## In one minute
 
 On the `agent-orchestrator` comparison
