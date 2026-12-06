@@ -376,6 +376,25 @@ and sizes, never finding text.
   [usage log](usage-log.md#forget). Neither touches `~/.wachiman/claude-*`.
 - **Nothing is exported.** No upload, no sync. The files never leave the laptop unless you copy them.
 
+### Reading library documentation (optional)
+
+A change that calls an external library or command is easier to judge with its documentation. With
+`--allow-web-fetch`, the review's patrol and K9 calls may read pages with the `WebFetch` tool:
+
+- **Off by default.** Without the flag, the agent reads only the repository and the packages it
+  already has on disk, and the network is not used by the review.
+- **Local only, Claude Code only.** The flag exits 2 in CI (`CI` or `GITHUB_ACTIONS` set) and with
+  the Codex provider.
+- **Capped by the prompt.** The model is asked to read at most 3 pages a call, and only the official
+  documentation or source repository of what the change relies on. This is an instruction, not a
+  limit the tool enforces, so a run can read fewer or, if the model ignores the instruction, more
+  than 3 pages a call.
+- **Shown at the start.** A run with the flag prints `web fetch: enabled (--allow-web-fetch; read-only
+  spec lookups, local only)` before any call.
+- **Who sees what.** Each page is a request from your machine to its host, and the page's content
+  comes back to the model as the tool's result. The hosts are not in Wachiman's source; the model
+  picks them. See [what the network row covers](on-your-machine.md#who-it-talks-to).
+
 ### Reviewing with sibling repositories
 
 If your project is one of several repositories that work together (say `desktop-app` and `web-site`

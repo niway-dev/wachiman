@@ -51,6 +51,10 @@ sentence says otherwise. If an assumption does not hold for your repository, do 
   at the versions and checks listed under "What is unverified". They do not cover Codex (see
   "Codex is not the workflow's provider" below). Each call has a spend cap, which for Claude Code
   is soft: a call can overshoot it (see [docs/costs.md](docs/costs.md)).
+  The one exception is `wachiman local --allow-web-fetch` on a developer's own machine: it adds
+  `WebFetch`, so the agent may read web pages (at most 3 a call, by the prompt's instruction). It is
+  off unless that flag is given, refused in CI, and every destination it contacts is listed in
+  [docs/on-your-machine.md](docs/on-your-machine.md).
 - **The CLI holds the credentials.** It posts the review and posts nothing at all (it stops with an
   error) if any text it would post (the review body, its inline comments, thread replies and
   answers) contains the active provider's API key, either the job's exact key (and, on a subscription
