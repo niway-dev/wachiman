@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { rmSync } from "node:fs";
 import { readHeadLines } from "../evidence.ts";
 import { buildIndex } from "../syntax/index.ts";
-import { buildContextGraph, type ContextGraphInput } from "./build.ts";
+import { buildContextGraph, type ContextGraphInput, EXTERNAL_TYPE, goLocalTypes } from "./build.ts";
 import type { Resolver } from "./resolve.ts";
 import { GO_DIFF, GO_FILES, TS_DIFF, TS_FILES, writeRepo } from "./testing.ts";
 
@@ -295,5 +295,62 @@ describe("ambiguous names and the resolver", () => {
     };
     const main = (await graphOf(files, diff, { resolver })).symbols[0]!;
     expect(main.ambiguous).toHaveLength(1);
+  });
+});
+
+describe("ambiguous names the language server answers", () => {
+  const files = {
+    "a/one.go": "package a\n\nfunc Shared() int {\n\treturn 1\n}\n",
+    "b/two.go": "package b\n\nfunc Shared() int {\n\treturn 2\n}\n",
+    "c/main.go": "package c\n\nfunc Main() int {\n\treturn Shared()\n}\n",
+  };
+  const diff = "+++ b/c/main.go\n@@ -4,1 +4,1 @@\n-\treturn 0\n+\treturn Shared()";
+
+  test("a name the server proved external is neither ambiguous nor a use", async () => {
+    const resolver: Resolver = { async definition() { return { kind: "external" }; } };
+    const main = (await graphOf(files, diff, { resolver })).symbols[0]!;
+    expect(main.ambiguous).toEqual([]);
+    expect(main.uses).toEqual([]);
+  });
+
+  test("a name the server could not answer falls back to the candidates", async () => {
+    const resolver: Resolver = { async definition() { return null; } };
+    const main = (await graphOf(files, diff, { resolver })).symbols[0]!;
+    expect(main.uses).toEqual([]);
+    expect(main.ambiguous).toEqual([
+      {
+        name: "Shared",
+        candidates: [
+          { file: "a/one.go", line: 3 },
+          { file: "b/two.go", line: 3 },
+        ],
+      },
+    ]);
+  });
+});
+
+describe("goLocalTypes: the local variables of a Go body", () => {
+  const exec = [{ module: "os/exec", bindings: [{ local: "exec" }] }];
+  const bytes = [{ module: "bytes", bindings: [{ local: "bytes" }] }];
+
+  test("a variable built by a standard-library call is external", () => {
+    expect(goLocalTypes(['\tcmd := exec.Command("go", "env")'], exec)).toEqual({ cmd: EXTERNAL_TYPE });
+  });
+
+  test("a variable of a composite literal takes the literal's type", () => {
+    expect(goLocalTypes(["\ts := &Store{}"], [])).toEqual({ s: "Store" });
+  });
+
+  test("a variable of a NewX constructor takes X", () => {
+    expect(goLocalTypes(["\ts := NewStore(x)"], [])).toEqual({ s: "Store" });
+  });
+
+  test("a var declaration of a standard-library type is external", () => {
+    expect(goLocalTypes(["\tvar buf bytes.Buffer"], bytes)).toEqual({ buf: EXTERNAL_TYPE });
+  });
+
+  test("a package from a dotted module path does not make its calls external", () => {
+    const imports = [{ module: "github.com/x/exec", bindings: [{ local: "exec" }] }];
+    expect(goLocalTypes(['\tcmd := exec.Command("go")'], imports)).toEqual({});
   });
 });

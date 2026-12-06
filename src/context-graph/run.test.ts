@@ -300,3 +300,64 @@ describe("resolverOf", () => {
     expect(await resolverOf(new Map([["go", two.client]])).definition("a.ts", 1, 0)).toBeNull();
   });
 });
+
+describe("resolverOf: answers outside the repository", () => {
+  test("a definition only outside the repository is external, and is counted", async () => {
+    const tally = new Map([["go" as LspLanguage, { asked: 0, resolved: 0, external: 0 }]]);
+    const go = fakeClient("go", [
+      { file: "../../../usr/lib/go/src/os/exec/exec.go", line: 10, character: 2 },
+      { file: "/usr/lib/go/src/bytes/buffer.go", line: 20, character: 1 },
+    ]);
+    const resolver = resolverOf(new Map([["go", go.client]]), tally);
+    expect(await resolver.definition("pkg/store/store.go", 24, 3)).toEqual({ kind: "external" });
+    expect(tally.get("go")).toEqual({ asked: 1, resolved: 0, external: 1 });
+  });
+
+  test("an outside location next to one local location is local, not external", async () => {
+    const tally = new Map([["go" as LspLanguage, { asked: 0, resolved: 0, external: 0 }]]);
+    const go = fakeClient("go", [
+      { file: "../../../usr/lib/go/src/os/exec/exec.go", line: 10, character: 2 },
+      { file: "pkg/y.go", line: 4, character: 2 },
+    ]);
+    const resolver = resolverOf(new Map([["go", go.client]]), tally);
+    expect(await resolver.definition("pkg/store/store.go", 24, 3)).toEqual({ kind: "local", loc: { file: "pkg/y.go", line: 4, col: 2 } });
+    expect(tally.get("go")).toEqual({ asked: 1, resolved: 1, external: 0 });
+  });
+});
+
+describe("runContextGraph: the language server's line", () => {
+  test("names the errors and the last error of the server", async () => {
+    const root = gitRepo(GO_FILES);
+    const go = fakeClient("go", null);
+    Object.assign(go.client.stats, { errors: 1, lastError: "go.work requires go >= 1.27.4" });
+    const run = await runContextGraph({
+      repoDir: root,
+      head: "abc1234",
+      files: filesOfDiff(GO_DIFF),
+      budgetBytes: 24_576,
+      lsp: "on",
+      startServer: async () => ({ client: go.client }),
+    });
+    if ("skipped" in run) throw new Error(run.skipped);
+    expect(run.line).toContain(
+      "lsp started gopls in 42 ms, answered 0 local + 0 external of 0 ambiguous name(s), 1 errors, 0 timeouts (go.work requires go >= 1.27.4)",
+    );
+  });
+
+  test("names the diagnostic of the server before any question is asked", async () => {
+    const root = gitRepo(GO_FILES);
+    const go = fakeClient("go", null);
+    const diagnostic = "the checkout requires go 1.27.4, local go is 1.26.11 and no cached toolchain was found in GOMODCACHE";
+    Object.assign(go.client.stats, { diagnostic });
+    const run = await runContextGraph({
+      repoDir: root,
+      head: "abc1234",
+      files: filesOfDiff(GO_DIFF),
+      budgetBytes: 24_576,
+      lsp: "on",
+      startServer: async () => ({ client: go.client }),
+    });
+    if ("skipped" in run) throw new Error(run.skipped);
+    expect(run.line).toContain(`(${diagnostic})`);
+  });
+});
