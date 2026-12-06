@@ -15,11 +15,11 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BATCH_CONCURRENCY } from "./engine";
-import { UsageError } from "./config";
+import { loadConfig, UsageError } from "./config";
 import type { WachimanConfigV1 } from "./accounts/config";
 import { toResultV1 } from "./formats";
 import { DEFAULT_MAX_DEPTH, localFiles } from "./connectors/local-git";
-import { parseLocalArgs, readInputFile, runLocal, sizeWarning } from "./local";
+import { LOCAL_FLAGS, parseLocalArgs, readInputFile, runLocal, sizeWarning, withContextGraphFlag } from "./local";
 import { parseAskArgs } from "./local-ask";
 import { entryId } from "./memory/entries";
 import { repositoryKey } from "./history/store";
@@ -349,6 +349,27 @@ describe("parseLocalArgs", () => {
     expect(parseLocalArgs([]).mode).toBeUndefined();
     expect(() => parseLocalArgs(["--mode", "bogus"])).toThrow(UsageError);
     expect(() => parseLocalArgs(["--mode"])).toThrow(UsageError);
+  });
+
+  test("--context-graph and --no-context-graph set the switch, and give both is a usage error", () => {
+    expect(parseLocalArgs([]).contextGraph).toBeUndefined();
+    expect(parseLocalArgs(["--context-graph"]).contextGraph).toBe(true);
+    expect(parseLocalArgs(["--no-context-graph"]).contextGraph).toBe(false);
+    expect(() => parseLocalArgs(["--context-graph", "--no-context-graph"])).toThrow(
+      "--context-graph and --no-context-graph cannot be used together.",
+    );
+    expect(() => parseLocalArgs(["--context-graph=1"])).toThrow(UsageError);
+    expect(LOCAL_FLAGS).toContain("--context-graph");
+    expect(LOCAL_FLAGS).toContain("--no-context-graph");
+  });
+
+  test("the flag beats the environment and counts as explicit, so the file cannot change it", () => {
+    const off = withContextGraphFlag(loadConfig({ WACHIMAN_CONTEXT_GRAPH: "1" }), false);
+    expect(off).toMatchObject({ contextGraph: false, contextGraphSource: "env" });
+    expect(withContextGraphFlag(loadConfig({ WACHIMAN_CONTEXT_GRAPH: "0" }), true)).toMatchObject({ contextGraph: true });
+    const unset = loadConfig({});
+    expect(withContextGraphFlag(unset, undefined)).toBe(unset);
+    expect(unset).toMatchObject({ contextGraph: true, contextGraphSource: "default" });
   });
 
   test("--prompt names the own prompt file, and --prompt-runs beside or instead; both as --x v or --x=v", () => {

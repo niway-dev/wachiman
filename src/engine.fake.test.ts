@@ -2,7 +2,10 @@ import { describe, expect, test } from "bun:test";
 import { loadConfig as loadConfigWithDefaults } from "./config";
 
 /** These tests script the batches only; the opt-in verifier has its own tests. */
-const loadConfig = (env: Record<string, string | undefined>) => loadConfigWithDefaults({ WACHIMAN_VERIFY: "0", ...env });
+// These tests are about batching, threads and the push narrowing, not the context graph (context-graph.fake.test.ts and
+// context-graph-evidence.fake.test.ts cover it), and building it for every run slows the 300-file ones past the timeout.
+const loadConfig = (env: Record<string, string | undefined>) =>
+  loadConfigWithDefaults({ WACHIMAN_VERIFY: "0", WACHIMAN_CONTEXT_GRAPH: "0", ...env });
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";

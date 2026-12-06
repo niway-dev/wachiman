@@ -298,7 +298,7 @@ describe("split-prompt batch prefix invariants and matrix", () => {
         WACHIMAN_MODE: "detective",
         WACHIMAN_EXP_STATIC_SYSTEM_PROMPT: "1",
         WACHIMAN_VERIFY: "1",
-        ...(graphOn ? { WACHIMAN_CONTEXT_GRAPH: "1", WACHIMAN_CONTEXT_LSP: "off" } : {}),
+        ...(graphOn ? { WACHIMAN_CONTEXT_GRAPH: "1", WACHIMAN_CONTEXT_LSP: "off" } : { WACHIMAN_CONTEXT_GRAPH: "0" }),
       });
       const opts = reviewOptionsOf(config, 10, "default", true);
       const result = await reviewChange(

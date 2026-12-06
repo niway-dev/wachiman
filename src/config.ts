@@ -183,10 +183,13 @@ export interface EngineConfig {
    */
   contextLsp: ContextLspSetting;
   /**
-   * `WACHIMAN_CONTEXT_GRAPH` (`1`, `true`, `0`, `false`; unset means off): build the context graph once per review and
-   * put it before every per-part block of the prompt (ADR 0074).
+   * `WACHIMAN_CONTEXT_GRAPH` (`1`, `true`, `0`, `false`; unset means on): build the context graph once per review and
+   * put it before every per-part block of the prompt (ADR 0074, amended 2026-12-06). Precedence: `local --context-graph` /
+   * `--no-context-graph`, then the variable, then `context_graph` in `.wachiman.yml` (`applyRepoSettings`), then on.
    */
   contextGraph: boolean;
+  /** Where `contextGraph` came from, as for `modelSource`; `local --context-graph` and `--no-context-graph` set `env`. */
+  contextGraphSource: SettingSource;
   /** `WACHIMAN_CONTEXT_GRAPH_BYTES`: the byte budget of the rendered graph block. A positive integer, default 24576. */
   contextGraphBytes: number;
   /**
@@ -331,7 +334,7 @@ export function loadConfig(env: Env, warn: (line: string) => void = console.erro
   }
   const contextGraphRaw = get("CONTEXT_GRAPH");
   if (contextGraphRaw !== undefined && !["0", "1", "true", "false"].includes(contextGraphRaw)) {
-    throw new UsageError(`WACHIMAN_CONTEXT_GRAPH must be 1, true, 0 or false (unset means off), got "${contextGraphRaw}".`);
+    throw new UsageError(`WACHIMAN_CONTEXT_GRAPH must be 1, true, 0 or false (unset means on), got "${contextGraphRaw}".`);
   }
   const expStaticRaw = env.WACHIMAN_EXP_STATIC_SYSTEM_PROMPT;
   const confidenceRaw = get("CONFIDENCE");
@@ -420,7 +423,8 @@ export function loadConfig(env: Env, warn: (line: string) => void = console.erro
     rankerSource: ranker.source,
     rankerUrl: env.WACHIMAN_RANKER_URL?.trim() || undefined,
     contextLsp: contextLspRaw,
-    contextGraph: contextGraphRaw === "1" || contextGraphRaw === "true",
+    contextGraph: contextGraphRaw === undefined ? true : contextGraphRaw === "1" || contextGraphRaw === "true",
+    contextGraphSource: contextGraphRaw === undefined ? "default" : "env",
     contextGraphBytes: number("CONTEXT_GRAPH_BYTES", DEFAULT_CONTEXT_GRAPH_BYTES, true),
     dumpPrompts: get("DUMP_PROMPTS")?.trim() || undefined,
     expStaticSystemPrompt: expStaticRaw === "1" || expStaticRaw === "true",

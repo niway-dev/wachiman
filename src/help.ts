@@ -193,6 +193,10 @@ const localPage: Page = {
     PROFILE,
     ["--verify | --no-verify", "One more call tries to refute each finding above info. Default: follows WACHIMAN_VERIFY (off)"],
     [
+      "--context-graph | --no-context-graph",
+      "Build the context graph (an outline of what the changed code uses) or not. Default: follows WACHIMAN_CONTEXT_GRAPH, then context_graph in .wachiman.yml, then on",
+    ],
+    [
       "--result-version 1|2",
       "With --format json only. Default: 1 for committed changes, 2 for --working-tree and for a distributed-repo run that lists a sibling (read or not) or applied a contract. An explicit 1 with such a run exits 2",
     ],

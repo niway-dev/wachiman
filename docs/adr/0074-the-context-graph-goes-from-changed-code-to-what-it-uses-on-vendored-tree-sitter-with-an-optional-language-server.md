@@ -3,6 +3,15 @@
 Status: accepted for the experiment behind `WACHIMAN_CONTEXT_GRAPH`; default only after the gate in the
 [context graph design](../specs/2026-12-05-context-graph-design.md) passes.
 
+**Amendment 2026-12-06:** The owner turned the context graph on by default before that gate ran; the gate is now
+a check on this default, not a condition for it, as for the verifier in [ADR 0027](0027-one-verifier-call-per-pull-request-drops-a-finding-only-with-a-checked-disproof.md).
+Off with `WACHIMAN_CONTEXT_GRAPH=0`, `context_graph: false` in `.wachiman.yml` or `local --no-context-graph`; the order
+is the flag, then the variable, then the file, then on. Two things change with it, both only when the graph was built for
+the review: the prompt tells the reviewer to start from `<context-graph>` and read by line range what it still needs,
+instead of every changed file in full, and `<evidence>` keeps only the channel strings of the files tree-sitter parses
+(TypeScript, TSX, JavaScript, Go), because their plain calls are already in the outline. A file with no grammar keeps the
+full evidence, and so does every file when the graph is off or skipped. With the graph off the prompt is unchanged.
+
 ## Context
 
 The evidence slice lists call sites of names the added lines call, found by text match, with one line per

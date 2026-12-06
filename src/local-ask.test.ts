@@ -159,7 +159,7 @@ describe("parseAskArgs", () => {
   });
 
   test("a flag of local that ask does not take is a usage error for ask", () => {
-    for (const flag of ["--verify", "--no-verify", "--input", "--history", "--agent-prompt", "--result-version"]) {
+    for (const flag of ["--verify", "--no-verify", "--input", "--history", "--agent-prompt", "--result-version", "--context-graph"]) {
       expect(() => parseAskArgs([flag, "1"]), flag).toThrow(`Unknown option ${flag} for ask.`);
     }
   });

@@ -92,7 +92,7 @@ describe("CI: the input or environment, then the base commit's file, then off (A
     for (const { refs } of [turnedOn, turnedOff, noBase]) expect(refs).toEqual([BASE]);
   });
   test("the file is read for the ranker alone when model, effort and mode are explicit", () => {
-    const explicit = { WACHIMAN_MODEL: "claude-haiku-5-5", WACHIMAN_EFFORT: "max", WACHIMAN_MODE: "patrol" };
+    const explicit = { WACHIMAN_MODEL: "claude-haiku-5-5", WACHIMAN_EFFORT: "max", WACHIMAN_MODE: "patrol", WACHIMAN_CONTEXT_GRAPH: "1" };
     expect(wantsRepoSettings(loadConfig(explicit))).toBe(false);
     expect(wantsRepoSettings(loadConfig(explicit), { ranker: true })).toBe(true);
     expect(ci(explicit, { base: "ranker: jev\n" }).config).toMatchObject({ ranker: "jev", rankerSource: "file" });

@@ -123,7 +123,7 @@ describe("the context graph through the engine, against a fake provider", () => 
     for (const r of k9) expect(requestPromptText(r)).toContain("<context-graph");
     expect(new Set(prefixes).size).toBe(1);
     expect(prefixes[0]).toContain("Redact");
-    const off = await run({ WACHIMAN_MODE: "detective" });
+    const off = await run({ WACHIMAN_MODE: "detective", WACHIMAN_CONTEXT_GRAPH: "0" });
     const k9Off = off.provider.requests.filter((r) => requestPromptText(r).includes("## Your only task"));
     expect(k9Off.length).toBeGreaterThanOrEqual(2);
     for (const r of k9Off) expect(requestPromptText(r)).not.toContain("<context-graph");
@@ -134,14 +134,14 @@ describe("the context graph through the engine, against a fake provider", () => 
       const prompt = requestPromptText(r);
       return [STORE, RUNNER, "pkg/rzz.go"].filter((f) => prompt.slice(prompt.indexOf("<diff>")).includes(f));
     };
-    const off = await run({ WACHIMAN_BATCH_LINES: "4" });
+    const off = await run({ WACHIMAN_BATCH_LINES: "4", WACHIMAN_CONTEXT_GRAPH: "0" });
     expect(off.provider.requests.map(filesOf).sort()).toEqual([[RUNNER, "pkg/rzz.go"], [STORE]].sort());
     const on = await run({ WACHIMAN_BATCH_LINES: "4", WACHIMAN_CONTEXT_GRAPH: "1" });
     expect(on.provider.requests.map(filesOf).sort()).toEqual([[STORE, RUNNER], ["pkg/rzz.go"]].sort());
   });
 
   test("off: no graph line and no block, whatever else is set", async () => {
-    const { provider, logs } = await run({ WACHIMAN_CONTEXT_GRAPH_BYTES: "4096" });
+    const { provider, logs } = await run({ WACHIMAN_CONTEXT_GRAPH: "0", WACHIMAN_CONTEXT_GRAPH_BYTES: "4096" });
     expect(logs.some((l) => l.startsWith("context graph:"))).toBe(false);
     for (const r of provider.requests) expect(r.prompt).not.toContain("<context-graph");
     expect(provider.graphFiles.every((f) => f === null)).toBe(true);

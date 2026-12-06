@@ -279,14 +279,22 @@ export interface EvidencePlan {
  * first (a connection to code from elsewhere), then by how many of the batch's files use the name,
  * then by files that are not tests, then by occurrences, then by name. A name defined by any
  * added line of the batch is dropped.
+ *
+ * `channelOnly` names the files whose plain calls are already in the context graph (ADR 0074): for them only channel
+ * strings are kept, because the graph's call links do not reach an IPC or event name. Every other file plans as before.
  */
-export function planEvidence(files: EvidenceFileInput[], opts: { maxSymbols?: number } = {}): EvidencePlan {
+export function planEvidence(
+  files: EvidenceFileInput[],
+  opts: { maxSymbols?: number; channelOnly?: (filename: string) => boolean } = {},
+): EvidencePlan {
   const max = opts.maxSymbols ?? EVIDENCE_CAPS.symbols;
   const sources = files.filter((f) => isSourceFile(f.filename));
   const defined = definedSymbols(sources.flatMap((f) => f.addedLines));
   const merged = new Map<string, PlannedSymbol>();
   for (const file of sources) {
+    const channelsOnly = opts.channelOnly?.(file.filename) === true;
     for (const s of extractCalledSymbols(file.addedLines)) {
+      if (channelsOnly && s.kind !== "channel") continue;
       if (s.kind === "call" && defined.has(s.name)) continue;
       const key = `${s.kind}:${s.name}`;
       const known = merged.get(key);
