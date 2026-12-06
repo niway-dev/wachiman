@@ -2,7 +2,8 @@
 
 Status: working plan, nothing implemented yet. Baseline commit: `0f4e6cd` (`main`, after context graph
 [#396](https://github.com/niway-dev/wachiman/pull/396)). Companion to the gap-kinds plan in
-[#327](https://github.com/niway-dev/wachiman/pull/327) and governed by
+[#327](https://github.com/niway-dev/wachiman/pull/327) and the cost backlog in
+[2026-12-05-cost-optimization-issues.md](2026-12-05-cost-optimization-issues.md), governed by
 [ADR 0067](../adr/0067-review-depth-is-one-mode-setting-and-patrol-stays-the-default.md),
 [ADR 0068](../adr/0068-a-k9-unit-joins-or-stays-in-detective-only-on-repeated-held-out-evidence-within-a-budget.md)
 and
@@ -244,15 +245,17 @@ focused specialist subagents on concrete, falsifiable hypotheses derived from th
   Semantic dedupe + citation check (existing path:line) + optional verify/ranker -> ReviewResult v2
 ```
 
-Two implementations will be prototyped behind experimental flags and benchmarked head to head:
+Two implementations will be prototyped behind experimental flags and benchmarked head to head, behind
+a provider-neutral `ProviderRequest` contract (`systemPrompt`, `sharedPrefix`, `taskSuffix`, optional
+`subagents?: SubagentSpec[]`) so each provider adapter can use its native capabilities:
 
-| Dimension | **Option 1 (Arm F): Native Claude `--agents`** | **Option 2 (Arm E): Engine-orchestrated 2-phase cached** |
+| Dimension | **Option 1 (Arm F): Native per-provider subagents via adapter** | **Option 2 (Arm E): Engine-orchestrated 2-phase cached** |
 | --- | --- | --- |
-| Mechanism | Single `claude -p` with `--tools Read,Glob,Grep,Agent` and `--agents <json>` defining read-only specialist subagents (`tools: ["Read","Glob","Grep"]`). | Engine runs Phase 1 (Lead Triage, warms 5m cache), parses 0..3 leads, then runs Phase 2 (`Promise.all` of 0..3 `claude -p` calls sharing the exact warmed prefix). |
-| Prompt caching | Subagents start fresh sub-conversations; small overhead with lean `--system-prompt`, but no automatic diff-prefix sharing with parent. | **Shared byte-identical prefix** warmed by Phase 1 -> Phase 2 hits `cacheRead` (~90%+ of prompt at 1/12.5x write price). |
-| Hardening & caps | Must verify `--restricted` + `--agents` enforces read-only tools and no `CLAUDE.md` leakage; subagent count guided by prompt. | Uses already-verified `provider-isolation.test.ts`; engine enforces hard `maxSpecialists = 3`, exact budget reservation, retry, and `finding-sources` attribution. |
+| Mechanism | Adapter translates `subagents` to each CLI's native mechanism: Claude (`--tools Read,Glob,Grep,Agent` + `--agents <json>`), Codex (`--enable multi_agent` + `max_concurrent_threads_per_session`), Gemini (`GEMINI_SYSTEM_MD` + `.gemini/agents/*.md`). | Engine runs Phase 1 (Lead Triage, warms cache), parses 0..3 leads, then runs Phase 2 (`Promise.all` of 0..3 provider calls sharing the exact warmed prefix). |
+| Prompt caching | Claude subagents start fresh sub-conversations (small overhead with lean `--system-prompt`); Codex shares parent `prompt_cache_key` with internal subagents; Gemini shares implicit/explicit prefix cache. | **Shared byte-identical prefix** warmed by Phase 1 -> Phase 2 hits `cacheRead` (~90%+ of prompt at 1/20x–1/25x write price). |
+| Hardening & caps | Must verify per-adapter isolation (`--restricted` + `--agents` on Claude, read-only sandbox on Codex, read-only tool allowlist on Gemini); subagent count guided by prompt/config. | Uses already-verified `provider-isolation.test.ts`; engine enforces hard `maxSpecialists = 3`, exact budget reservation, retry, and `finding-sources` attribution. |
 | Synthesis | Built-in: Lead reads all subagent reports in one context, cross-checks, deduplicates semantically, and emits final JSON. | Engine merges + deduplicates (or runs a tiny synthesis/verifier step if duplicate rate warrants it). |
-| Provider support | Claude Code only. | Provider-neutral (Claude Code + Codex + mixed models). |
+| Provider support | Works across Claude, Codex, and Gemini via each adapter's native subagent layer (with Option 2 as fallback for providers without native subagents or for cross-provider mixing). | Works identically across Claude, Codex, Gemini, and mixed-provider reviews. |
 
 ---
 
