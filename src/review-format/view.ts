@@ -22,7 +22,6 @@ import { displayLocation, displayPaths } from "./paths";
 /** The slots that hold findings, in the order of the body (spec slots 4, 5, 6, 9, 10). */
 export type FindingSlot = "toFix" | "investigate" | "consider" | "preExisting" | "info";
 
-/** One finding as a table row. */
 /** What the review body says about the repository's own prompt when something about it needs saying beyond the footer. */
 export interface OwnPromptNotice {
   file: string;
@@ -34,6 +33,7 @@ export interface OwnPromptNotice {
   changedByPr?: true;
 }
 
+/** One finding as a table row. */
 export interface FindingRow {
   severity: Severity;
   /** The stored priority, or the one `priorityOf` gives a result written before it existed. */

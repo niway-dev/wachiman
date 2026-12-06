@@ -192,9 +192,10 @@ the framing, outside the file's reach.
   same way and the call is not made again, while a beside call that failed in the first attempt
   stays dropped (open question 5: not retried).
 - **Instead** (layer 3): the patrol call's task section is the file's text. Everything else the
-  patrol call does (contracts, claim assignments, thread replies) follows its current prompt; the
-  layer's plan says which sections belong to "the task" and which to the framing, and AC9 checks
-  the first.
+  patrol call does (claim assignments, thread replies) follows its current prompt. *Amended
+  2026-12-06:* the task also owns the risk facts paragraph, the "what the change does to the running
+  product" questions with their `contracts`, and the data-path questions, so none of them is added
+  under `instead`, locally or in Actions; AC9 checks that.
 - **Where the file comes from.** From the setting, read like the focus file: at the merge base in
   `wachiman local`, so a branch under review cannot change it. From the flag, read from the
   working tree as given; the summary then says "working tree" in place of a commit.
