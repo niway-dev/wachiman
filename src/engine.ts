@@ -77,7 +77,7 @@ import {
 import { spawnSync } from "node:child_process";
 import { closeSync, mkdtempSync, openSync, readFileSync, readSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { isAbsolute, join, posix } from "node:path";
 import {
   buildStateBlock,
   countFindings,
@@ -192,7 +192,7 @@ import { renderReviewBody } from "./review-format/render";
 import { buildView, refusedView, type ReviewView } from "./review-format/view";
 import { batchDistributed, distributedResultFields, plainText, verifierDistributed, type DistributedContext } from "./distributed";
 import { isCheckedLockfile, lockfileCheckOf } from "./lockfile-check";
-import { settleModelText } from "./sibling-references";
+import { countable, settleModelText } from "./sibling-references";
 import { armFor, priorityOf, PRIORITY_GLOSS, PRIORITY_WORD, TRACK_RECORD, type Arm, type Priority } from "./priority";
 import {
   annotateUnverified,
@@ -1005,26 +1005,57 @@ export function assignThreads<T extends { path: string }>(threads: T[], batches:
 }
 
 /**
+ * How narrow the call that produced a finding was, lower first: a K9 unit traces one runtime
+ * question step by step, the repository's own prompt asks what its owners care about, the engine's
+ * notices are fixed text worded on purpose (the ADR notice keeps its wording over a model's
+ * paraphrase of it), and the patrol call looks at everything. Sources that name no call rank with
+ * the patrol call.
+ */
+function sourceSpecificity(sources: FindingSource[] | undefined): number {
+  const calls = sources?.map((s) => s.call) ?? [];
+  if (calls.some((c) => c.startsWith("k9:"))) return 0;
+  if (calls.includes("prompt")) return 1;
+  if (calls.includes("engine")) return 2;
+  return 3;
+}
+
+/**
  * One finding per path, line and topic: two reports of the same defect (from two batches, or the
- * model and the engine's ADR notice) are kept once, at the higher severity; on a tie, the first
- * wins. Two findings on one line with different topics (a bug and a rule violation on one
- * statement) are two defects and both stay.
+ * model and the engine's ADR notice) are kept once. The text kept is the higher severity's; on a
+ * tie, the higher confidence's (a finding without one counts as medium, as `priorityOf` reads it),
+ * so a low-confidence finding that `enforceConfidenceRule` will turn into a question never
+ * replaces a surer one. An engine notice states a fact the engine checked, so it counts as high:
+ * no model's confidence displaces it, and the order is one lexicographic key, so the kept finding
+ * never depends on arrival order. On a tie of both, the narrower call's (`sourceSpecificity`: a K9 unit's
+ * over the patrol call's, whose text on the same line is usually the shallower one), judged by the
+ * sources of the finding itself, never by those it gathered from the findings it beat; then the
+ * first. The kept finding carries every merged finding's sources in the order they arrived
+ * (ADR 0070), and no input is changed. Two findings on one line with different topics (a bug and a
+ * rule violation on one statement) are two defects and both stay.
  */
 export function dedupeFindings<T extends Finding>(findings: T[]): T[] {
   const rank = (f: Finding) => SEVERITIES.indexOf(f.severity);
-  const kept = new Map<string, T>();
+  const fromEngine = (f: Finding) => (f.sources?.length ?? 0) > 0 && f.sources!.every((s) => s.call === "engine");
+  // An engine notice states a fact the engine checked, so it ranks as "high": no model's confidence
+  // displaces it, and the order stays lexicographic (severity, confidence, call), hence transitive.
+  const sure = (f: Finding) => CONFIDENCE.indexOf(fromEngine(f) ? "high" : (f.confidence ?? "medium"));
+  const beats = (f: Finding, old: Finding) => {
+    if (rank(f) !== rank(old)) return rank(f) < rank(old);
+    if (sure(f) !== sure(old)) return sure(f) < sure(old);
+    return sourceSpecificity(f.sources) < sourceSpecificity(old.sources);
+  };
+  // `best` is an input as it arrived, so its own sources are the call that wrote it; `all` is the group's union.
+  const kept = new Map<string, { best: T; all: FindingSource[] | undefined; merged: boolean }>();
   for (const f of findings) {
     const key = `${f.path}:${f.line}:${f.topic}`;
     const old = kept.get(key);
     if (!old) {
-      kept.set(key, f);
+      kept.set(key, { best: f, all: f.sources, merged: false });
       continue;
     }
-    const winner = rank(f) < rank(old) ? f : old;
-    const sources = unionSources(old.sources, f.sources);
-    kept.set(key, sources ? { ...winner, sources } : winner);
+    kept.set(key, { best: beats(f, old.best) ? f : old.best, all: unionSources(old.all, f.sources), merged: true });
   }
-  return [...kept.values()];
+  return [...kept.values()].map(({ best, all, merged }) => (merged && all ? { ...best, sources: all } : best));
 }
 
 /**
@@ -4024,6 +4055,9 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
     paths: input.scope,
     dropped: dropped.length,
     everyFile,
+    allFiles: keptNames,
+    // Every path the whole change touches, so a file the review excluded or scoped out is not taken for an untouched one.
+    changedFiles: new Set([...touchedPathsOf(input.files), ...(options.changedPaths ?? [])]),
     meta: { title: change.title, body: change.description, author: change.author },
     // The hand-written files first, then the learned conventions, which they outrank (ADR 0057). No exception is ever here.
     instructions:
@@ -4378,7 +4412,7 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
     const ruled = enforceConfidenceRule(merged.findings);
     if (ruled.rewritten > 0)
       core.log(`Confidence rule: ${ruled.rewritten} finding(s) with low confidence at severity fix or above posted as questions.`);
-    // The engine's notices come first so that, on a tie with the model's own, its wording is kept.
+    // On a tie of severity, the engine's notice keeps its wording over the patrol call's: `dedupeFindings` weighs confidence only between model findings.
     // The rule runs before this pass so that a rewritten question and another question on its line collapse.
     merged.findings = dedupeFindings([...adrNotices(kept.map((f) => f.filename)), ...ruled.findings]);
   }
@@ -6069,6 +6103,19 @@ export interface ReviewContext {
   paths: string[];
   dropped: number;
   everyFile: string;
+  /**
+   * Every file the review covers, across all batches. A K9 or own-prompt finding on a file in this
+   * set but not in its own batch belongs to another batch, which runs its own calls, and is dropped.
+   * Absent: only the batch's own files count as the review's.
+   */
+  allFiles?: ReadonlySet<string>;
+  /**
+   * Every path the whole change touches (names before and after a rename included), whether or not
+   * the review covers it. A finding on one the review excludes (`dist/app.js`) or leaves out of its
+   * scope is dropped: nobody reviewed that file's change, and it must not pass as an untouched file.
+   * Only a path outside this set may be kept as an untouched file. Absent: the review's files.
+   */
+  changedFiles?: ReadonlySet<string>;
   /** What `pr.json` holds. */
   meta: { title?: string; body?: string; author?: string };
   /** `renderInstructions` of the base commit's rules. */
@@ -6531,32 +6578,41 @@ ${annotateDiff(files)}
  */
 export function relativisePaths(output: ReviewOutput, repoDir: string): ReviewOutput {
   const roots = new Set<string>();
-  for (const root of [repoDir, safeRealpath(repoDir)]) if (root) roots.add(root.replace(/\/+$/, ""));
+  for (const root of [repoDir, safeRealpath(repoDir)]) if (root) roots.add(root.replace(/\\/g, "/").replace(/\/+$/, ""));
   const strip = (path: string) => {
     for (const root of roots) {
       if (root !== "" && path.startsWith(`${root}/`)) return path.slice(root.length + 1);
     }
     return path;
   };
+  // One spelling per file: `./src/b.ts`, `src/./b.ts` and `src\b.ts` are `src/b.ts`, so the batch's
+  // file set, the dedupe key and the anchor all see the same path. A path that still leaves the
+  // head (`../x`, an absolute path elsewhere) keeps its `..` or its root, for `leavesHead` to refuse.
+  // Only for fields that hold a bare path: a contract's location and evidence are free text.
+  const spell = (path: string) => {
+    if (typeof path !== "string" || path === "") return path;
+    const posixPath = strip(path.replace(/\\/g, "/"));
+    return posixPath.startsWith("/") ? posixPath : posix.normalize(posixPath);
+  };
   // A risk fact or judgement item that is not an object with a string path is left as it is:
   // `wellFormed` drops it later, and it must not throw here.
   const stripItemPath = <T extends { path: string }>(item: T): T =>
-    item !== null && typeof item === "object" && typeof item.path === "string" ? { ...item, path: strip(item.path) } : item;
+    item !== null && typeof item === "object" && typeof item.path === "string" ? { ...item, path: spell(item.path) } : item;
   // Same rule for a claim assignment: a path that is not a string is left for `assembleClaims` to drop.
   const stripAssignment = (a: ClaimAssignment): ClaimAssignment =>
     a !== null && typeof a === "object"
       ? {
           ...a,
-          path: typeof a.path === "string" ? strip(a.path) : a.path,
+          path: typeof a.path === "string" ? spell(a.path) : a.path,
           evidence: Array.isArray(a.evidence) ? a.evidence.map(stripItemPath) : a.evidence,
         }
       : a;
   return {
     ...output,
     ...(Array.isArray(output.claim_assignments) ? { claim_assignments: output.claim_assignments.map(stripAssignment) } : {}),
-    files_reviewed: output.files_reviewed.map(strip),
-    files_skipped: output.files_skipped.map((s) => ({ ...s, path: strip(s.path) })),
-    findings: output.findings.map((f) => ({ ...f, path: strip(f.path) })),
+    files_reviewed: output.files_reviewed.map(spell),
+    files_skipped: output.files_skipped.map((s) => ({ ...s, path: spell(s.path) })),
+    findings: output.findings.map((f) => ({ ...f, path: spell(f.path) })),
     ...(Array.isArray(output.risk_facts) ? { risk_facts: output.risk_facts.map(stripItemPath) } : {}),
     ...(Array.isArray(output.judgement) ? { judgement: output.judgement.map(stripItemPath) } : {}),
     ...(Array.isArray(output.hunk_ledger)
@@ -6851,8 +6907,12 @@ async function reviewBatch(
       budgetUsd,
     );
     // Why: docs/specs/2026-12-02-review-modes-design.md, "Failures".
-    const k9 = settleK9Calls(deps, limits, await Promise.all(k9Calls), files, ctx.headDir, carried);
-    const own = settleOwnCall(deps, limits, ownCall && (await ownCall), files, ctx.headDir, carriedOwn);
+    const scope: ReviewScope = {
+      allFiles: ctx.allFiles ?? new Set(files.map((f) => f.filename)),
+      changedFiles: ctx.changedFiles ?? new Set(),
+    };
+    const k9 = settleK9Calls(deps, limits, await Promise.all(k9Calls), files, scope, ctx.headDir, carried);
+    const own = settleOwnCall(deps, limits, ownCall && (await ownCall), files, scope, ctx.headDir, carriedOwn);
     if (!call.ok) {
       deps.warn(`A batch call failed: ${call.error}`);
       return {
@@ -6931,12 +6991,76 @@ async function reviewBatch(
   }
 }
 
-function batchFileFindings(deps: CoreDeps, raw: ReviewOutput, headDir: string, files: Set<string>, source: ReturnType<typeof callSource>) {
-  const checked = checkOutput(relativisePaths(raw, headDir), deps.lineCounter ?? repoLineCounter(headDir), deps.warn);
-  return stampSource(
-    checked.findings.filter((f) => files.has(f.path)),
-    source,
-  );
+/** A path the model chose that leaves the head: absolute (also a Windows drive), or with a `..` segment. Never read, never kept. */
+function leavesHead(path: string) {
+  return path === "" || isAbsolute(path) || /^[A-Za-z]:/.test(path) || path.split(/[\\/]/).includes("..");
+}
+
+/** The files a review covers and the files its change touches, for `batchFileFindings`. */
+interface ReviewScope {
+  allFiles: ReadonlySet<string>;
+  changedFiles: ReadonlySet<string>;
+}
+
+/**
+ * The findings of a K9 unit or the own prompt that this batch keeps. The units are told to report
+ * code the diff now reaches (`buildK9Prompt`), so a finding may sit on a file the change does not
+ * touch. Four cases, by path (`relativisePaths` has already spelled it one way):
+ * - a file of this batch: kept;
+ * - a file of another batch of the same review: dropped, that batch runs its own calls on it;
+ * - a file the change touches but the review excludes or leaves out of its scope: dropped, nobody
+ *   reviewed its change, and it is not an untouched file;
+ * - a file the change does not touch: kept when it exists at the head and its line is in it (line 0
+ *   is the whole file), so the finding is posted outside the diff (ADR 0030). A path that leaves
+ *   the head, a line past the end, and a line in a file too large to count (`repoLineCounter` does
+ *   not read it) are dropped; a whole-file finding on such a file stays.
+ * Drops are logged, so a lost finding leaves a trace.
+ */
+function batchFileFindings(
+  deps: CoreDeps,
+  raw: ReviewOutput,
+  headDir: string,
+  batchFiles: ReadonlySet<string>,
+  scope: ReviewScope,
+  source: ReturnType<typeof callSource>,
+) {
+  const lineCounter = deps.lineCounter ?? repoLineCounter(headDir);
+  const checked = checkOutput(relativisePaths(raw, headDir), lineCounter, deps.warn);
+  const kept: Finding[] = [];
+  let otherBatch = 0;
+  let missing = 0;
+  let notReviewed = 0;
+  let unchecked = 0;
+  for (const f of checked.findings) {
+    if (batchFiles.has(f.path)) {
+      kept.push(f);
+      continue;
+    }
+    if (scope.allFiles.has(f.path)) {
+      otherBatch++;
+      continue;
+    }
+    if (scope.changedFiles.has(f.path)) {
+      notReviewed++;
+      continue;
+    }
+    const count = leavesHead(f.path) ? null : lineCounter(f.path);
+    const total = countable(count);
+    if (count !== null && total === null && f.line > 0) unchecked++;
+    else if (total !== null && Number.isInteger(f.line) && f.line >= 0 && f.line <= total) kept.push(f);
+    else if (count !== null && total === null && f.line === 0) kept.push(f);
+    else missing++;
+  }
+  if (otherBatch + missing + notReviewed + unchecked > 0) {
+    const more = [
+      notReviewed > 0 ? `${notReviewed} on files the change touches that this review excludes or leaves out of its scope` : "",
+      unchecked > 0 ? `${unchecked} on a line of a file too large to check` : "",
+    ].filter(Boolean);
+    deps.log(
+      `${source.call}: dropped ${otherBatch} finding(s) on other batches' files and ${missing} on nonexistent path/line.${more.length > 0 ? ` Also dropped ${more.join(" and ")}.` : ""}`,
+    );
+  }
+  return stampSource(kept, source);
 }
 
 /** The findings of the K9 units that answered, and the ids of the units a rate-limit retry must not run again. */
@@ -6948,6 +7072,7 @@ function settleK9Calls(
   limits: Pick<CallLimits, "model">,
   calls: { unit: K9Unit; r: Awaited<ReturnType<typeof attempt<Awaited<ReturnType<typeof runProvider>>>>> }[],
   files: ReviewFile[],
+  scope: ReviewScope,
   headDir: string,
   carried?: K9Settled,
 ) {
@@ -6978,7 +7103,7 @@ function settleK9Calls(
       deps.warn(`K9 unit ${unit.id} returned no usable output (${r.value.terminalReason}) and is dropped.`);
       continue;
     }
-    const found = batchFileFindings(deps, raw, headDir, batchFiles, callSource(deps, limits, `k9:${unit.id}`, r.value.model));
+    const found = batchFileFindings(deps, raw, headDir, batchFiles, scope, callSource(deps, limits, `k9:${unit.id}`, r.value.model));
     deps.log(`K9 unit ${unit.id}: ${found.length} finding(s), ${r.value.turns} turns, $${r.value.costUsd.toFixed(2)}`);
     total.findings.push(...found);
   }
@@ -6992,6 +7117,7 @@ function settleOwnCall(
   limits: Pick<CallLimits, "model">,
   call: Awaited<ReturnType<typeof attempt<Awaited<ReturnType<typeof runProvider>>>>> | undefined,
   files: ReviewFile[],
+  scope: ReviewScope,
   headDir: string,
   carried?: OwnSettled,
 ) {
@@ -7011,7 +7137,14 @@ function settleOwnCall(
   }
   let found: Finding[];
   try {
-    found = batchFileFindings(deps, raw, headDir, new Set(files.map((f) => f.filename)), callSource(deps, limits, "prompt", r.model));
+    found = batchFileFindings(
+      deps,
+      raw,
+      headDir,
+      new Set(files.map((f) => f.filename)),
+      scope,
+      callSource(deps, limits, "prompt", r.model),
+    );
   } catch (error) {
     deps.warn(
       `The own prompt's call returned output that does not fit the findings schema and is dropped: ${error instanceof Error ? error.message : String(error)}`,

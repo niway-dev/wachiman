@@ -221,7 +221,10 @@ All names are in `src/engine.ts` unless a file is given.
    for a bill.
 
 8. **Merge and posting.** `mergeOutputs` joins the batches: `dedupeFindings` keeps one finding
-   per path, line and topic (the higher severity wins, blocker > fix > consider > info), it merges
+   per path, line and topic (the higher severity wins, blocker > fix > consider > info; on a tie the
+   more confident finding, then the narrower call's, then the first one, as the
+   [findings-record ADR](adr/0070-every-finding-records-the-calls-that-produced-it-and-the-engine-assigns-them.md)
+   amendment says), it merges
    skips, merges the contracts of every batch (`mergeContracts`: one per action and location, a
    closed entry whose citations resolved beats one whose did not, which beats an open one), and
    treats a file reviewed in a retry as reviewed. `adrNotices` then adds one

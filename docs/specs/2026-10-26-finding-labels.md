@@ -113,7 +113,9 @@ All in `src/engine.ts` unless noted; every change has a test in `src/engine.test
 4. **`buildReview`.** `info` findings go to the body under a heading `### For your information`,
    never to `comments`. The count line becomes `N finding(s): B blocker(s), F to fix, C to consider`
    and omits zero groups. The dedupe key `path:line:topic` keeps the higher severity, in the order
-   blocker > fix > consider > info.
+   blocker > fix > consider > info. (Later amended: a tie of severity is broken by confidence, then
+   by the narrower call; see the
+   [findings-record ADR](../adr/0070-every-finding-records-the-calls-that-produced-it-and-the-engine-assigns-them.md).)
 5. **ADR notice.** A new pure function `adrNotices(files)` returns one `info · adr` finding per
    changed file under `docs/adr/`, with `line: 0`, body "This pull request edits an accepted
    decision record. If the change supersedes a decision, say so in the record." The engine appends
