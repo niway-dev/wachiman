@@ -89,7 +89,19 @@ describe("the lead squad's pre-gate", () => {
         name: "Store",
         kind: "struct",
         fields: [
-          { name: "mu", typeText: "sync.Mutex", line: 6, lock: { heldBy: [{ method: "Set", line: 12 }, { method: "Del", line: 20 }], changedHolds: null, provenance: "ast" } },
+          {
+            name: "mu",
+            typeText: "sync.Mutex",
+            line: 6,
+            lock: {
+              heldBy: [
+                { method: "Set", line: 12 },
+                { method: "Del", line: 20 },
+              ],
+              changedHolds: null,
+              provenance: "ast",
+            },
+          },
           { name: "keys", typeText: "map[string]string", line: 7, lock: null },
         ],
         fieldsOmitted: 0,
@@ -116,7 +128,12 @@ describe("the lead squad's pre-gate", () => {
       fieldsOmitted: 0,
       provenance: "ast" as const,
     });
-    const holds = symbol({ name: "Get", kind: "method", file: "src/store.go", receiver: receiver({ line: 3 }, [{ method: "Set", line: 12 }]) });
+    const holds = symbol({
+      name: "Get",
+      kind: "method",
+      file: "src/store.go",
+      receiver: receiver({ line: 3 }, [{ method: "Set", line: 12 }]),
+    });
     const alone = symbol({ name: "Get", kind: "method", file: "src/store.go", receiver: receiver(null, []) });
     expect(gate([file("src/store.go", plain(5))], graphOf(holds, alone))).toEqual({ run: false, signals: [] });
   });
@@ -141,11 +158,19 @@ describe("the lead squad's pre-gate", () => {
   test("a destructive function with only test callers, or only callers in its own file, does not", () => {
     const own = symbol({
       name: "clearAll",
-      callers: { total: 1, shown: [{ file: "src/store.ts", line: 40, snippet: "clearAll()", test: false, provenance: "ast" }], commonName: null },
+      callers: {
+        total: 1,
+        shown: [{ file: "src/store.ts", line: 40, snippet: "clearAll()", test: false, provenance: "ast" }],
+        commonName: null,
+      },
     });
     const tested = symbol({
       name: "resetCache",
-      callers: { total: 1, shown: [{ file: "src/a.test.ts", line: 1, snippet: "resetCache()", test: true, provenance: "ast" }], commonName: null },
+      callers: {
+        total: 1,
+        shown: [{ file: "src/a.test.ts", line: 1, snippet: "resetCache()", test: true, provenance: "ast" }],
+        commonName: null,
+      },
     });
     expect(gate([file("src/store.ts", plain(5))], graphOf(own, tested))).toEqual({ run: false, signals: [] });
   });
@@ -153,7 +178,11 @@ describe("the lead squad's pre-gate", () => {
   test("a name that merely starts with a destructive word is not destructive", () => {
     const other = symbol({
       name: "closedAt",
-      callers: { total: 1, shown: [{ file: "src/other.ts", line: 3, snippet: "closedAt()", test: false, provenance: "ast" }], commonName: null },
+      callers: {
+        total: 1,
+        shown: [{ file: "src/other.ts", line: 3, snippet: "closedAt()", test: false, provenance: "ast" }],
+        commonName: null,
+      },
     });
     expect(gate([file("src/store.ts", plain(5))], graphOf(other)).run).toBe(false);
   });
@@ -168,7 +197,9 @@ describe("the lead squad's pre-gate", () => {
   });
 
   test("an open patrol contract runs the lead", () => {
-    const result = gate([file("src/format.ts", plain(5))], undefined, [contract({ status: "open", open_question: "who clears the flag?" })]);
+    const result = gate([file("src/format.ts", plain(5))], undefined, [
+      contract({ status: "open", open_question: "who clears the flag?" }),
+    ]);
     expect(result).toEqual({ run: true, signals: ["open contract: the new retry (src/retry.ts:10)"] });
   });
 
@@ -216,7 +247,11 @@ describe("the lead squad's pre-gate", () => {
   });
 
   test("tokens in test or documentation files do not count", () => {
-    const files = [file("src/a.test.ts", ["switch (x) {", "new RegExp(y);"]), file("docs/a.md", ["state state state", "status", "stage"]), file("src/b.ts", plain(30))];
+    const files = [
+      file("src/a.test.ts", ["switch (x) {", "new RegExp(y);"]),
+      file("docs/a.md", ["state state state", "status", "stage"]),
+      file("src/b.ts", plain(30)),
+    ];
     expect(gate(files, undefined, [], [])).toEqual({ run: false, signals: [] });
   });
 
@@ -226,7 +261,12 @@ describe("the lead squad's pre-gate", () => {
       callers: { total: 1, shown: [{ file: "src/other.ts", line: 3, snippet: "x", test: false, provenance: "ast" }], commonName: null },
     });
     const files = [file("src/store.ts", [...plain(LARGE_CHANGE_LINES), "const m = s.match(/a/);"])];
-    const result = gate(files, graphOf(deleter), [contract({ status: "open" })], [{ id: "bounded-wait", title: "t", text: "t", applies: () => true }]);
+    const result = gate(
+      files,
+      graphOf(deleter),
+      [contract({ status: "open" })],
+      [{ id: "bounded-wait", title: "t", text: "t", applies: () => true }],
+    );
     expect(result.run).toBe(true);
     expect(result.signals.map((s) => s.split(":")[0])).toEqual([
       "outside callers of a destructive change",

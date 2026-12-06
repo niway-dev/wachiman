@@ -141,7 +141,9 @@ function parseSpecialist(value: unknown): SpecialistAnswer | undefined {
   const v = value as Record<string, unknown>;
   if (v.verdict !== "breaks" && v.verdict !== "safe" && v.verdict !== "cannot_tell") return undefined;
   if (!isString(v.title) || !isString(v.location) || !isString(v.summary) || !Array.isArray(v.steps)) return undefined;
-  const severity = (SPECIALIST_SEVERITIES as readonly unknown[]).includes(v.severity) ? (v.severity as SpecialistAnswer["severity"]) : "consider";
+  const severity = (SPECIALIST_SEVERITIES as readonly unknown[]).includes(v.severity)
+    ? (v.severity as SpecialistAnswer["severity"])
+    : "consider";
   return { verdict: v.verdict, severity, title: v.title, location: v.location, steps: v.steps.filter(isString), summary: v.summary };
 }
 
@@ -169,7 +171,13 @@ export async function runLeadSquad(input: LeadSquadInput): Promise<LeadSquadResu
 
   const leadCall = await input.call({
     label: "lead",
-    prompt: buildLeadPrompt({ ...input.framing, signals: input.signals, findings: input.findings, contracts: input.contracts, maxTasks: cap }),
+    prompt: buildLeadPrompt({
+      ...input.framing,
+      signals: input.signals,
+      findings: input.findings,
+      contracts: input.contracts,
+      maxTasks: cap,
+    }),
     schema: LEAD_SCHEMA,
     budgetUsd: leadBudget,
     maxTurns: LEAD_MAX_TURNS,
@@ -194,7 +202,9 @@ export async function runLeadSquad(input: LeadSquadInput): Promise<LeadSquadResu
   const signalText = `signals=[${input.signals.join("; ")}]`;
   if (!lead.escalate || lead.tasks.length === 0) {
     total.status = "no escalation";
-    input.log(`lead squad: ${signalText}, escalated=no, $${total.costUsd.toFixed(2)}${lead.reason ? `, ${lead.reason.replace(/\s+/g, " ").trim()}` : ""}`);
+    input.log(
+      `lead squad: ${signalText}, escalated=no, $${total.costUsd.toFixed(2)}${lead.reason ? `, ${lead.reason.replace(/\s+/g, " ").trim()}` : ""}`,
+    );
     return total;
   }
 
@@ -261,12 +271,18 @@ export async function runLeadSquad(input: LeadSquadInput): Promise<LeadSquadResu
       const count = lines(where.path);
       if (count === null || where.line === undefined || where.line < 1 || where.line > count) {
         total.breaks--;
-        input.warn(`The lead squad's ${name} said "breaks" at "${read.location}", which is not a line of the head; the finding is dropped.`);
+        input.warn(
+          `The lead squad's ${name} said "breaks" at "${read.location}", which is not a line of the head; the finding is dropped.`,
+        );
         continue;
       }
       const severity: Severity = read.severity;
       const task = running[i]!;
-      const body = [read.summary.trim(), read.steps.length > 0 ? `How it breaks:\n${numbered(read.steps)}` : "", `Question asked: ${task.question.trim()}`]
+      const body = [
+        read.summary.trim(),
+        read.steps.length > 0 ? `How it breaks:\n${numbered(read.steps)}` : "",
+        `Question asked: ${task.question.trim()}`,
+      ]
         .filter((part) => part !== "")
         .join("\n\n");
       const [finding] = stampSource(

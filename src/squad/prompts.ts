@@ -153,7 +153,8 @@ ${o.diff}
 </diff>`;
 }
 
-const findingLine = (f: Pick<Finding, "path" | "line" | "severity" | "title">) => `- ${f.path}:${f.line} [${f.severity}] ${oneLine(f.title)}`;
+const findingLine = (f: Pick<Finding, "path" | "line" | "severity" | "title">) =>
+  `- ${f.path}:${f.line} [${f.severity}] ${oneLine(f.title)}`;
 
 const contractLine = (c: Contract) =>
   `- [${c.status}] ${oneLine(c.action)} (${c.location})${c.status === "open" && c.open_question ? `: ${oneLine(c.open_question)}` : ""}`;

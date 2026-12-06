@@ -78,7 +78,14 @@ function run(call: SquadCall, over: Partial<LeadSquadInput> = {}) {
   const warnings: string[] = [];
   const input: LeadSquadInput = {
     signals: ["open contract: the new retry (src/changed.ts:2)"],
-    framing: { describe: "pull request #7 in o/r", headSha: "abc123", everyFile: "- src/changed.ts +5 −0", graph: "<context-graph>\nrows\n</context-graph>\n", diff: "### src/changed.ts", dir: "/run" },
+    framing: {
+      describe: "pull request #7 in o/r",
+      headSha: "abc123",
+      everyFile: "- src/changed.ts +5 −0",
+      graph: "<context-graph>\nrows\n</context-graph>\n",
+      diff: "### src/changed.ts",
+      dir: "/run",
+    },
     findings: [],
     contracts: [],
     headDir,
@@ -121,7 +128,10 @@ describe("the lead squad", () => {
 
   test("the lead is called once, with its own turn limit and the Layer-1 signals in its prompt", async () => {
     const { call, requests } = scripted({ escalate: false, reason: "r", tasks: [] }, []);
-    await run(call, { signals: ["unheld lock: Get does not hold `mu`"], findings: [{ path: "src/a.ts", line: 4, severity: "fix", title: "Leaks the handle" }] });
+    await run(call, {
+      signals: ["unheld lock: Get does not hold `mu`"],
+      findings: [{ path: "src/a.ts", line: 4, severity: "fix", title: "Leaks the handle" }],
+    });
     expect(requests).toHaveLength(1);
     expect(requests[0]!.maxTurns).toBe(LEAD_MAX_TURNS);
     expect(requests[0]!.maxTurns).toBe(10);
@@ -132,7 +142,11 @@ describe("the lead squad", () => {
 
   test("five tasks are cut to three specialists", async () => {
     const five = Array.from({ length: 5 }, (_, i) => task({ question: `question ${i + 1}` }));
-    const { call, requests } = scripted({ escalate: true, reason: "r", tasks: five }, [answer({ verdict: "safe" }), answer({ verdict: "safe" }), answer({ verdict: "safe" })]);
+    const { call, requests } = scripted({ escalate: true, reason: "r", tasks: five }, [
+      answer({ verdict: "safe" }),
+      answer({ verdict: "safe" }),
+      answer({ verdict: "safe" }),
+    ]);
     const r = await run(call);
     expect(MAX_TASKS).toBe(3);
     expect(requests.map((q) => q.label)).toEqual(["lead", "specialist 1", "specialist 2", "specialist 3"]);
@@ -145,7 +159,11 @@ describe("the lead squad", () => {
     const five = Array.from({ length: 5 }, () => task());
     const two = scripted({ escalate: true, reason: "r", tasks: five }, [answer({ verdict: "safe" }), answer({ verdict: "safe" })]);
     expect((await run(two.call, { maxTasks: 2 })).specialists).toBe(2);
-    const many = scripted({ escalate: true, reason: "r", tasks: five }, [answer({ verdict: "safe" }), answer({ verdict: "safe" }), answer({ verdict: "safe" })]);
+    const many = scripted({ escalate: true, reason: "r", tasks: five }, [
+      answer({ verdict: "safe" }),
+      answer({ verdict: "safe" }),
+      answer({ verdict: "safe" }),
+    ]);
     expect((await run(many.call, { maxTasks: 9 })).specialists).toBe(3);
     expect(two.requests[0]!.prompt).toContain("up to\n2 specialists");
   });
@@ -161,7 +179,10 @@ describe("the lead squad", () => {
   });
 
   test("a task that cannot start anywhere starts no specialist", async () => {
-    const { call, requests } = scripted({ escalate: true, reason: "r", tasks: [task({ start: "../etc/passwd:1" }), task({ start: "" })] }, []);
+    const { call, requests } = scripted(
+      { escalate: true, reason: "r", tasks: [task({ start: "../etc/passwd:1" }), task({ start: "" })] },
+      [],
+    );
     const r = await run(call);
     expect(requests).toHaveLength(1);
     expect(r.escalated).toBe(false);
@@ -169,7 +190,10 @@ describe("the lead squad", () => {
   });
 
   test('"safe" and "cannot_tell" add no finding', async () => {
-    const { call } = scripted({ escalate: true, reason: "r", tasks: [task(), task()] }, [answer({ verdict: "safe", steps: [] }), answer({ verdict: "cannot_tell", steps: [] })]);
+    const { call } = scripted({ escalate: true, reason: "r", tasks: [task(), task()] }, [
+      answer({ verdict: "safe", steps: [] }),
+      answer({ verdict: "cannot_tell", steps: [] }),
+    ]);
     const r = await run(call);
     expect(r.findings).toEqual([]);
     expect([r.breaks, r.safe, r.cannotTell]).toEqual([0, 1, 1]);
@@ -191,7 +215,9 @@ describe("the lead squad", () => {
         sources: [{ call: "squad:specialist", provider: "fake", model: "fake-model" }],
       },
     ]);
-    expect(r.findings[0]!.body).toContain("How it breaks:\n1. src/changed.ts:2 writes the value\n2. src/untouched.ts:7 reads it before the flush");
+    expect(r.findings[0]!.body).toContain(
+      "How it breaks:\n1. src/changed.ts:2 writes the value\n2. src/untouched.ts:7 reads it before the flush",
+    );
     expect(r.findings[0]!.body).toContain("Question asked: Does the reader still see the old value?");
   });
 
@@ -227,7 +253,11 @@ describe("the lead squad", () => {
   });
 
   test("a specialist that fails, or answers with the wrong shape, is dropped and the others stand", async () => {
-    const { call } = scripted({ escalate: true, reason: "r", tasks: [task(), task(), task()] }, [new Error("spawn failed"), { verdict: "maybe" }, answer()]);
+    const { call } = scripted({ escalate: true, reason: "r", tasks: [task(), task(), task()] }, [
+      new Error("spawn failed"),
+      { verdict: "maybe" },
+      answer(),
+    ]);
     const r = await run(call);
     expect(r.findings).toHaveLength(1);
     expect(r.warnings.join("\n")).toContain("specialist 1 failed and is dropped: spawn failed");
@@ -259,7 +289,9 @@ describe("the lead squad", () => {
   });
 
   test("a task of the wrong shape is dropped and the rest are kept", async () => {
-    const { call, requests } = scripted({ escalate: true, reason: "r", tasks: [{ start: "src/changed.ts:1" }, task()] }, [answer({ verdict: "safe" })]);
+    const { call, requests } = scripted({ escalate: true, reason: "r", tasks: [{ start: "src/changed.ts:1" }, task()] }, [
+      answer({ verdict: "safe" }),
+    ]);
     const r = await run(call);
     expect(requests).toHaveLength(2);
     expect(r.warnings.join("\n")).toContain("a task of the wrong shape was dropped");
@@ -272,11 +304,17 @@ describe("the lead squad", () => {
     expect(r.turns).toBe(9);
     expect(r.calls).toBe(3);
     expect(r.usage).toEqual({ input: 300, output: 30, cacheRead: 150, cacheWrite: 0 });
-    expect(r.logs.at(-1)).toMatch(/^lead squad: signals=\[open contract.*\], escalated=yes \(2 specialists\), 1 breaks \/ 1 safe, \$0\.30$/);
+    expect(r.logs.at(-1)).toMatch(
+      /^lead squad: signals=\[open contract.*\], escalated=yes \(2 specialists\), 1 breaks \/ 1 safe, \$0\.30$/,
+    );
   });
 
   test("the specialists share what the lead left, at most one call's cap each", async () => {
-    const { call, requests } = scripted({ escalate: true, reason: "r", tasks: [task(), task(), task()] }, [answer({ verdict: "safe" }), answer({ verdict: "safe" }), answer({ verdict: "safe" })]);
+    const { call, requests } = scripted({ escalate: true, reason: "r", tasks: [task(), task(), task()] }, [
+      answer({ verdict: "safe" }),
+      answer({ verdict: "safe" }),
+      answer({ verdict: "safe" }),
+    ]);
     await run(call, { budgetUsd: 1.0, callBudgetUsd: 0.75 });
     // The lead was allowed 0.75 and spent 0.10: 0.90 left for three.
     expect(requests[0]!.budgetUsd).toBe(0.75);
@@ -287,7 +325,10 @@ describe("the lead squad", () => {
   });
 
   test("with room for fewer specialists than tasks, only those run", async () => {
-    const { call, requests } = scripted({ escalate: true, reason: "r", tasks: [task(), task(), task()] }, [answer({ verdict: "safe" }), answer({ verdict: "safe" })]);
+    const { call, requests } = scripted({ escalate: true, reason: "r", tasks: [task(), task(), task()] }, [
+      answer({ verdict: "safe" }),
+      answer({ verdict: "safe" }),
+    ]);
     const r = await run(call, { budgetUsd: 0.3, callBudgetUsd: 0.2, minCallUsd: 0.1 });
     // 0.2 for the lead, which spends 0.1 of it: room for two calls of 0.1.
     expect(requests.map((q) => q.label)).toEqual(["lead", "specialist 1", "specialist 2"]);
@@ -313,7 +354,13 @@ describe("the lead squad", () => {
 describe("the squad's schemas and prompts", () => {
   const checkStrict = (schema: unknown, at = "schema") => {
     if (schema === null || typeof schema !== "object") return;
-    const s = schema as { type?: string; properties?: Record<string, unknown>; required?: string[]; additionalProperties?: boolean; items?: unknown };
+    const s = schema as {
+      type?: string;
+      properties?: Record<string, unknown>;
+      required?: string[];
+      additionalProperties?: boolean;
+      items?: unknown;
+    };
     if (s.type === "object") {
       expect(s.additionalProperties, `${at} additionalProperties`).toBe(false);
       expect([...(s.required ?? [])].sort(), `${at} required`).toEqual(Object.keys(s.properties ?? {}).sort());
@@ -341,7 +388,14 @@ describe("the squad's schemas and prompts", () => {
     expect<string[]>([...SPECIALIST_SEVERITIES]).toEqual(Object.keys(SEVERITY));
   });
 
-  const framing = { describe: "pull request #7 in o/r", headSha: "abc123", everyFile: "- a.ts +1 −0", graph: "<context-graph>\nrows\n</context-graph>\n", diff: "### a.ts", dir: "/run" };
+  const framing = {
+    describe: "pull request #7 in o/r",
+    headSha: "abc123",
+    everyFile: "- a.ts +1 −0",
+    graph: "<context-graph>\nrows\n</context-graph>\n",
+    diff: "### a.ts",
+    dir: "/run",
+  };
 
   test("the lead and the specialists open with the same prefix, which carries the context graph", () => {
     const prefix = squadPrefix(framing);

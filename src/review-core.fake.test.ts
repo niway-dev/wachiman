@@ -1807,19 +1807,43 @@ describe("review modes", () => {
 });
 
 describe("the lead squad inside a review (WACHIMAN_EXP_LEAD)", () => {
-  const openContract = { action: "the new retry", location: "src/a.ts:2", status: "open" as const, evidence: ["src/a.ts:2"], open_question: "who stops it?" };
+  const openContract = {
+    action: "the new retry",
+    location: "src/a.ts:2",
+    status: "open" as const,
+    evidence: ["src/a.ts:2"],
+    open_question: "who stops it?",
+  };
   const patrolAnswer = (contracts: unknown[]) => () => ({
     costUsd: 0.05,
     structuredOutput: out({ files_reviewed: ["src/a.ts", "src/b.ts"], summary: "s", contracts } as Partial<ReviewOutput>),
   });
-  const lead = (tasks: unknown[]) => () => ({ costUsd: 0.1, turns: 4, structuredOutput: { escalate: tasks.length > 0, reason: "r", tasks } });
-  const task = { start: "src/a.ts:2", other_side: "src/b.ts:1", question: "Does b still see the old value?", hypothesis: "a writes, b reads", open_also: [] };
+  const lead = (tasks: unknown[]) => () => ({
+    costUsd: 0.1,
+    turns: 4,
+    structuredOutput: { escalate: tasks.length > 0, reason: "r", tasks },
+  });
+  const task = {
+    start: "src/a.ts:2",
+    other_side: "src/b.ts:1",
+    question: "Does b still see the old value?",
+    hypothesis: "a writes, b reads",
+    open_also: [],
+  };
   const breaks = () => ({
     costUsd: 0.1,
     turns: 5,
-    structuredOutput: { verdict: "breaks", severity: "fix", title: "b reads a stale value", location: "src/b.ts:1", steps: ["src/a.ts:2 writes", "src/b.ts:1 reads"], summary: "stale" },
+    structuredOutput: {
+      verdict: "breaks",
+      severity: "fix",
+      title: "b reads a stale value",
+      location: "src/b.ts:1",
+      steps: ["src/a.ts:2 writes", "src/b.ts:1 reads"],
+      summary: "stale",
+    },
   });
-  const lead1 = (over: Record<string, string> = {}) => options({ ...reviewOptionsOf(loadConfig({ WACHIMAN_VERIFY: "0", WACHIMAN_EXP_LEAD: "1", ...over }), 5) });
+  const lead1 = (over: Record<string, string> = {}) =>
+    options({ ...reviewOptionsOf(loadConfig({ WACHIMAN_VERIFY: "0", WACHIMAN_EXP_LEAD: "1", ...over }), 5) });
 
   test("with the experiment off, an open contract starts no extra call and logs nothing about a squad", async () => {
     const provider = new FakeProvider([patrolAnswer([openContract])]);

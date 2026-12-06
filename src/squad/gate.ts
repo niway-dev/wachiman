@@ -19,7 +19,8 @@ export const SMALL_CHANGE_LINES = 20;
 export const LARGE_CHANGE_LINES = 150;
 
 /** A name that deletes, closes or completes something: a caller that guards it is a sibling worth reading. */
-const DESTRUCTIVE_NAME = /^(?:[Dd]elete|[Cc]lear|[Cc]omplete|[Rr]eset|[Rr]emove|[Dd]rop|[Cc]lose|[Dd]estroy|[Pp]urge|[Cc]ancel|[Aa]bort|DELETE|CLEAR|COMPLETE|RESET|REMOVE|DROP|CLOSE|DESTROY|PURGE|CANCEL|ABORT)(?![a-z])/;
+const DESTRUCTIVE_NAME =
+  /^(?:[Dd]elete|[Cc]lear|[Cc]omplete|[Rr]eset|[Rr]emove|[Dd]rop|[Cc]lose|[Dd]estroy|[Pp]urge|[Cc]ancel|[Aa]bort|DELETE|CLEAR|COMPLETE|RESET|REMOVE|DROP|CLOSE|DESTROY|PURGE|CANCEL|ABORT)(?![a-z])/;
 
 /** The words with which a closed `patrol` contract admits a window, a race or a silent loss. */
 const WINDOW_LANGUAGE = /\b(brief|narrow|window|race|best-effort|silently)\b/i;
