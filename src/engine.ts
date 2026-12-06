@@ -983,9 +983,9 @@ function sourceSpecificity(sources: FindingSource[] | undefined): number {
  * model and the engine's ADR notice) are kept once. The text kept is the higher severity's; on a
  * tie, the higher confidence's (a finding without one counts as medium, as `priorityOf` reads it),
  * so a low-confidence finding that `enforceConfidenceRule` will turn into a question never
- * replaces a surer one. Confidence is a model's word about its own finding, so it is compared
- * only between model findings: an engine notice carries none, and no model's confidence displaces
- * it. On a tie of both, or against an engine notice, the narrower call's (`sourceSpecificity`: a K9 unit's
+ * replaces a surer one. An engine notice states a fact the engine checked, so it counts as high:
+ * no model's confidence displaces it, and the order is one lexicographic key, so the kept finding
+ * never depends on arrival order. On a tie of both, the narrower call's (`sourceSpecificity`: a K9 unit's
  * over the patrol call's, whose text on the same line is usually the shallower one), judged by the
  * sources of the finding itself, never by those it gathered from the findings it beat; then the
  * first. The kept finding carries every merged finding's sources in the order they arrived
@@ -994,11 +994,13 @@ function sourceSpecificity(sources: FindingSource[] | undefined): number {
  */
 export function dedupeFindings<T extends Finding>(findings: T[]): T[] {
   const rank = (f: Finding) => SEVERITIES.indexOf(f.severity);
-  const sure = (f: Finding) => CONFIDENCE.indexOf(f.confidence ?? "medium");
   const fromEngine = (f: Finding) => (f.sources?.length ?? 0) > 0 && f.sources!.every((s) => s.call === "engine");
+  // An engine notice states a fact the engine checked, so it ranks as "high": no model's confidence
+  // displaces it, and the order stays lexicographic (severity, confidence, call), hence transitive.
+  const sure = (f: Finding) => CONFIDENCE.indexOf(fromEngine(f) ? "high" : (f.confidence ?? "medium"));
   const beats = (f: Finding, old: Finding) => {
     if (rank(f) !== rank(old)) return rank(f) < rank(old);
-    if (!fromEngine(f) && !fromEngine(old) && sure(f) !== sure(old)) return sure(f) < sure(old);
+    if (sure(f) !== sure(old)) return sure(f) < sure(old);
     return sourceSpecificity(f.sources) < sourceSpecificity(old.sources);
   };
   // `best` is an input as it arrived, so its own sources are the call that wrote it; `all` is the group's union.

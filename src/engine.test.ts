@@ -657,8 +657,32 @@ describe("dedupeFindings", () => {
       expect(pick(from("fix", "prompt", prompt), from("fix", "k9", k9))).toBe("k9");
       expect(pick(from("fix", "patrol", patrol), from("fix", "prompt", prompt))).toBe("prompt");
       expect(pick(from("fix", "patrol", patrol), from("fix", "engine", engine))).toBe("engine");
-      expect(pick(from("fix", "engine", engine), from("fix", "prompt", prompt))).toBe("prompt");
       expect(pick(from("fix", "k9", k9), from("fix", "patrol", patrol))).toBe("k9");
+    });
+
+    test("an engine notice counts as high confidence: a model finding displaces it only when it is high and narrower", () => {
+      const prompt = { call: "prompt", provider: "p", model: "m" } as const;
+      const engine = { call: "engine" } as const;
+      const pick = (a: Finding, b: Finding) => dedupeFindings([a, b])[0].title;
+      expect(pick(from("fix", "engine", engine), from("fix", "prompt", prompt))).toBe("engine");
+      expect(pick(from("fix", "engine", engine), { ...from("fix", "prompt", prompt), confidence: "high" })).toBe("prompt");
+      expect(pick(from("fix", "engine", engine), { ...from("fix", "patrol", patrol), confidence: "high" })).toBe("engine");
+    });
+
+    test("the kept finding does not depend on arrival order (the order is transitive)", () => {
+      const engine = { call: "engine" } as const;
+      const e = from("fix", "engine", engine);
+      const p: Finding = { ...from("fix", "patrol", patrol), confidence: "high" };
+      const k: Finding = { ...from("fix", "k9", k9), confidence: "low" };
+      const orders = [
+        [e, p, k],
+        [e, k, p],
+        [p, e, k],
+        [p, k, e],
+        [k, e, p],
+        [k, p, e],
+      ];
+      expect(new Set(orders.map((o) => dedupeFindings(o)[0].title))).toEqual(new Set(["engine"]));
     });
 
     test("severity still beats the source: a patrol blocker is kept over a K9 fix", () => {
