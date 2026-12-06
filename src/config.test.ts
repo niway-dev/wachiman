@@ -337,7 +337,7 @@ describe("loadConfig", () => {
   test("an unknown WACHIMAN_MODE warns and falls back to patrol, and still counts as set", () => {
     const { config, warnings } = load({ WACHIMAN_MODE: "detectiv" });
     expect(config).toMatchObject({ mode: "patrol", modeSource: "env" });
-    expect(warnings).toEqual(['WACHIMAN_MODE must be one of patrol, detective, got "detectiv"; reviewing as patrol.']);
+    expect(warnings).toEqual(['WACHIMAN_MODE must be one of patrol, patrol-v2, detective, got "detectiv"; reviewing as patrol.']);
   });
 
   test("rejects an unknown effort instead of falling back", () => {

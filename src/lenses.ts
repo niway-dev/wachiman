@@ -1,7 +1,7 @@
 /** Review modes (patrol, detective) and the K9 units detective adds to every batch. */
 
-/** `patrol` is today's review; `detective` is patrol plus the K9 units. */
-export const REVIEW_MODES = ["patrol", "detective"] as const;
+/** `patrol` is today's review; `patrol-v2` is patrol plus a checked hunk ledger in the same call; `detective` is patrol plus the K9 units. */
+export const REVIEW_MODES = ["patrol", "patrol-v2", "detective"] as const;
 export type ReviewMode = (typeof REVIEW_MODES)[number];
 export const DEFAULT_MODE: ReviewMode = "patrol";
 
@@ -97,7 +97,7 @@ export function k9UnitsFor(mode: ReviewMode, override?: string): K9Unit[] {
 }
 
 export function modeNote(mode: ReviewMode, k9Count: number, k9Dropped = 0): string {
-  if (k9Count === 0) return "";
+  if (k9Count === 0) return mode === "patrol-v2" ? "patrol-v2" : "";
   const units = `${k9Count} K9 unit${k9Count === 1 ? "" : "s"}`;
   const lost = k9Dropped > 0 ? `, ${k9Dropped} K9 call${k9Dropped === 1 ? "" : "s"} dropped` : "";
   return mode === "patrol" ? `patrol + ${units}${lost}` : `${mode} (patrol + ${units}${lost})`;

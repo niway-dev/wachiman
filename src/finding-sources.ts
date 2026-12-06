@@ -1,6 +1,6 @@
 // See docs/adr/0070-every-finding-records-the-calls-that-produced-it-and-the-engine-assigns-them.md
 
-export type FindingCall = "patrol" | "engine" | "prompt" | `k9:${string}`;
+export type FindingCall = "patrol" | "patrol-v2" | "engine" | "prompt" | `k9:${string}`;
 
 export interface FindingSource {
   call: FindingCall;

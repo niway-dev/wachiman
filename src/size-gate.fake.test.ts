@@ -662,6 +662,6 @@ describe("the review mode by command, over the environment (precedence rung 1 ov
     const { provider } = await say(w, "/wachiman review --mode squad", "owner");
     expect(provider.requests).toHaveLength(0);
     expect(w.posted).toHaveLength(1);
-    expect(w.posted[0].body).toContain("Not started: `--mode` must be patrol or detective, got `squad`.");
+    expect(w.posted[0].body).toContain("Not started: `--mode` must be patrol, patrol-v2 or detective, got `squad`.");
   });
 });

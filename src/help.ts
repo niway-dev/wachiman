@@ -197,8 +197,8 @@ const localPage: Page = {
       "With --format json only. Default: 1 for committed changes, 2 for --working-tree and for a distributed-repo run that lists a sibling (read or not) or applied a contract. An explicit 1 with such a run exits 2",
     ],
     [
-      "--mode patrol|detective",
-      "Review depth for this run. Patrol is one review call per batch; detective adds three K9 units per batch for about 4x the cost. Wins over WACHIMAN_MODE and `mode` in .wachiman.yml. Default: patrol",
+      "--mode patrol|patrol-v2|detective",
+      "Review depth for this run. Patrol is one review call per batch; patrol-v2 is the same single call plus a checked hunk ledger that makes the model account for every changed hunk (opt-in); detective adds three K9 units per batch for about 4x the cost. Wins over WACHIMAN_MODE and `mode` in .wachiman.yml. Default: patrol",
     ],
     [
       "--ranker jev|off",
@@ -232,7 +232,7 @@ const localPage: Page = {
     HOME_ENV,
     PROFILE_ENV,
     ["WACHIMAN_HISTORY", "1 saves the run, as --history"],
-    ["WACHIMAN_MODE", "patrol or detective, as --mode (the flag wins)"],
+    ["WACHIMAN_MODE", "patrol, patrol-v2 or detective, as --mode (the flag wins)"],
     ["WACHIMAN_VERIFY, WACHIMAN_VERIFIER_MODEL", "Turn verification on, and pick the verifier's model"],
     ["WACHIMAN_BUDGET_USD", "The most one run may spend. Default: 3. An estimate above it prints one warning and the run continues"],
     ["WACHIMAN_BATCH_BUDGET_USD", "The cap on each call (soft)"],

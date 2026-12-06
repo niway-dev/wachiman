@@ -38,6 +38,19 @@ import { runRankerStep, type CoreRankerDeps } from "./ranker/step";
 import { ownPromptFrom, type OwnPrompt, type OwnPromptRole } from "./own-prompt";
 import { ENGINE_SOURCE, stampSource, unionSources, type FindingCall, type FindingSource } from "./finding-sources";
 import {
+  checkHunkLedger,
+  enumerateHunks,
+  hunkGapFiles,
+  HUNK_LEDGER_SCHEMA,
+  promoteUnprovenClaims,
+  renderHunkList,
+  summarizeHunkLedger,
+  type HunkLedgerCheckResult,
+  type HunkLedgerEntry,
+  type HunkRef,
+} from "./hunk-ledger";
+import { buildPatrolV2Section } from "./hunk-ledger-prompt";
+import {
   buildK9Prompt,
   buildK9TaskSuffix,
   buildOwnPrompt,
@@ -345,6 +358,8 @@ export interface ReviewOutput {
   judgement?: JudgementItem[];
   /** The batch's claim assignments (ADR 0033), asked for only when PR Confidence is on; checked by `assembleClaims`. */
   claim_assignments?: ClaimAssignment[];
+  /** `patrol-v2` only: the batch's hunk ledger, asked for in the schema only in that mode; checked by `checkHunkLedger`. */
+  hunk_ledger?: HunkLedgerEntry[];
   thread_replies: { comment_id: number; status: "addressed" | "still_open"; reply: string }[];
   summary: string;
 }
@@ -386,7 +401,7 @@ export interface ApproveRequest {
 }
 
 /**
- * The review mode a command asked for: `/wachiman detective`, or `--mode <value>` after `review`.
+ * The review mode a command asked for: `/wachiman detective` (or `patrol-v2`), or `--mode <value>` after `review`.
  * `mode` is the value when it is one; `problem` says why the words cannot be read as a mode (an
  * unknown value, a missing one, `--mode=x`, the flag twice). A problem is answered, not guessed at:
  * a reviewer who typed a mode wants that one.
@@ -439,7 +454,10 @@ export function splitMode(words: string[], named?: ReviewMode): { rest: string[]
     i += 1;
     const parsed = parseMode(value);
     if (parsed) mode = parsed;
-    else problems.push(`\`--mode\` must be ${REVIEW_MODES.join(" or ")}, got \`${oneLine(value, 40)}\``);
+    else
+      problems.push(
+        `\`--mode\` must be ${REVIEW_MODES.slice(0, -1).join(", ")} or ${REVIEW_MODES[REVIEW_MODES.length - 1]}, got \`${oneLine(value, 40)}\``,
+      );
   }
   if (!seen) return { rest };
   return { rest, request: problems.length > 0 ? { problem: problems.join("; ") } : { mode } };
@@ -667,8 +685,8 @@ export function parseCommand(body: string, keyword = DEFAULT_MENTION): Command |
   if (!match) return null;
   const words = match[1].trim().split(/\s+/).filter(Boolean);
   const word = words[0]?.toLowerCase();
-  if (word === "review" || word === "detective") {
-    const { rest: unmoded, request } = splitMode(words.slice(1), word === "detective" ? "detective" : undefined);
+  if (word === "review" || word === "detective" || word === "patrol-v2") {
+    const { rest: unmoded, request } = splitMode(words.slice(1), word === "review" ? undefined : word);
     // `paths` is every word after `review` but the approval's, as before the ledger: `comment` drops `--force` from it only when a ledger is set.
     const { rest, approve } = splitApproval(unmoded);
     return {
@@ -3417,7 +3435,7 @@ export function sizeGateBody(o: {
 
 function modeCommand(config: Pick<EngineConfig, "mode" | "modeSource">): string {
   if (config.modeSource !== "command") return "review";
-  return config.mode === "detective" ? "detective" : "review --mode patrol";
+  return config.mode === "detective" ? "detective" : config.mode === "patrol-v2" ? "patrol-v2" : "review --mode patrol";
 }
 
 /**
@@ -4008,11 +4026,16 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
     costTags: { repo: change.repository.name, ...(number ? { pr: Number(number) } : {}) },
     ...(k9Units.length > 0 ? { k9Units } : {}),
     ...(input.ownPrompt ? { ownPrompt: input.ownPrompt } : {}),
-    ...(options.staticSystemPrompt && deps.provider.name !== "codex" ? { staticSystemPrompt: true as const } : {}),
+    ...(mode === "patrol-v2" ? { patrolV2: true as const } : {}),
+    // Patrol v2 has its own hunk-ledger prompt and schema. Keep it off the split path.
+    ...(options.staticSystemPrompt && mode !== "patrol-v2" && deps.provider.name === "claude-code"
+      ? { staticSystemPrompt: true as const }
+      : {}),
   };
 
   const parts: { label: string; output: ReviewOutput }[] = [];
   const reports: BatchReport[] = [];
+  const ledgerBatches: LedgerBatch[] = [];
   const notRun: string[] = [];
   let spent = 0;
   let usage = NO_USAGE;
@@ -4069,6 +4092,8 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
     k9Dropped: number;
     ownRan: boolean;
     ownDropped: boolean;
+    /** `patrol-v2`: the ledger of each call of the batch (the first, and the retry). */
+    ledger: LedgerBatch[];
     /** What the provider refused or failed with, to be reported in batch order, not in finish order. */
     rejections: NonNullable<BatchResult["rejection"]>[];
   }
@@ -4126,6 +4151,7 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
       k9Dropped: 0,
       ownRan: false,
       ownDropped: false,
+      ledger: [],
       rejections: [],
     };
     if (!skipK9 && k9UnitsForBatch(batch.files, k9Units).length > 0) k9Ran = true;
@@ -4157,6 +4183,7 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
     out.usage = addUsage(out.usage, first.usage);
     noteRejection(first.rejection);
     if (first.rejection) out.rejections.push(first.rejection);
+    if (first.hunkLedgerBatch) out.ledger.push(first.hunkLedgerBatch);
     if (first.output) out.parts.push({ label, output: first.output });
     else if (first.k9.findings.length + first.own.findings.length > 0) {
       // Why: docs/specs/2026-12-02-review-modes-design.md, "Failures".
@@ -4192,7 +4219,9 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
     let cost = first.costUsd;
 
     // One retry with only the files the first pass left unaccounted for, in the same slot.
-    const gaps = batchGaps(batch.files, first.output);
+    const gaps = callGaps(batch.files, first);
+    // A file the model never accounted for, as against one whose ledger alone is short: only the first is "not reviewed".
+    const firstFileGaps = batchGaps(batch.files, first.output);
     // After a wall-clock kill the same files would likely run into the same limit, and another
     // full timeout could exhaust the job's own limit: they are reported as not reviewed instead.
     // A refused call (no credit, bad key) would be refused again: no retry.
@@ -4222,10 +4251,12 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
       noteRejection(retry.rejection);
       if (retry.rejection) out.rejections.push(retry.rejection);
       if (retry.budget || retry.stopped) out.anyLimit = true;
+      if (retry.hunkLedgerBatch) out.ledger.push(retry.hunkLedgerBatch);
       if (retry.output) out.parts.push({ label: `${label}, retry`, output: retry.output });
-      const left = batchGaps(gaps, retry.output);
-      if (retry.rejection && retry.rejection.kind !== "other") out.rejectedFiles.push(...left.map((f) => f.filename));
-      else if (retry.budget) out.budgetCut.push(...left.map((f) => f.filename));
+      const left = callGaps(gaps, retry);
+      const leftFiles = batchGaps(gaps, retry.output);
+      if (retry.rejection && retry.rejection.kind !== "other") out.rejectedFiles.push(...leftFiles.map((f) => f.filename));
+      else if (retry.budget) out.budgetCut.push(...leftFiles.map((f) => f.filename));
       status = left.length === 0 ? "reviewed after a retry" : `${left.length} file(s) left after a retry`;
     } else if (gaps.length > 0) {
       // The files are blamed on a refusal when this batch's own call was refused, or when another
@@ -4237,8 +4268,8 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
           ? `${gaps.length} file(s) left: the call timed out`
           : `${gaps.length} file(s) left: budget spent`;
       // A refused call or a spent budget is not the files' doing; a timeout may be, so it stays unexplained.
-      if (refused) out.rejectedFiles.push(...gaps.map((f) => f.filename));
-      else if (first.stopped !== "timeout") out.budgetCut.push(...gaps.map((f) => f.filename));
+      if (refused) out.rejectedFiles.push(...firstFileGaps.map((f) => f.filename));
+      else if (first.stopped !== "timeout") out.budgetCut.push(...firstFileGaps.map((f) => f.filename));
     }
     out.report = { ...out.report, status, turns, costUsd: cost };
     return out;
@@ -4259,6 +4290,7 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
       k9Dropped: 0,
       ownRan: false,
       ownDropped: false,
+      ledger: [],
       rejections: [],
     });
     const granted = await acquire(i, true);
@@ -4316,6 +4348,7 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
     k9Dropped += outcome.k9Dropped;
     if (outcome.ownRan) ownRan++;
     if (outcome.ownDropped) ownUnusable++;
+    ledgerBatches.push(...outcome.ledger);
   }
   if (notRunBudget && limitError === undefined) budgetError = true;
 
@@ -4594,6 +4627,7 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
     },
     ...(verification ? { verification: settled?.verification ?? verification } : {}),
     ...(fidelity ? { fidelity } : {}),
+    ...(ledgerBatches.length > 0 ? { hunkLedger: summarizeHunkLedger(ledgerBatches) } : {}),
     ...(arm ? { arm } : {}),
   };
 }
@@ -6044,7 +6078,9 @@ export interface ReviewContext {
   /** The K9 units every batch runs beside its review call; absent or empty in patrol, which makes the one call it always made. */
   k9Units?: readonly K9Unit[];
   ownPrompt?: OwnPrompt;
-  /** Experimental split prompt mode (`WACHIMAN_EXP_STATIC_SYSTEM_PROMPT=1` on `wachiman local` + Claude Code). */
+  /** The mode is `patrol-v2`: each batch's prompt asks for a hunk ledger and its schema requires one. */
+  patrolV2?: true;
+  /** Experimental split prompt mode for local Claude Code in patrol and detective. */
   staticSystemPrompt?: true;
 }
 
@@ -6321,9 +6357,12 @@ outside the diff's hunks. Read files of other parts or callers in the repository
 finding that crosses them. Report findings only on this
 part's files. You do not manage a budget: the harness that runs you enforces its own limits, so
 never shorten your reading to save effort.`;
+  // Why: docs/adr/0076-patrol-v2-adds-a-checked-hunk-ledger-as-an-opt-in-review-mode.md. Off in patrol, detective and an instead-own-prompt: the prompt is then what it was.
+  const ledgerHunks = ctx.patrolV2 && !instead ? enumerateHunks(files) : [];
+  const patrolV2Section = ledgerHunks.length > 0 ? `\n\n${buildPatrolV2Section(renderHunkList(ledgerHunks))}` : "";
   const promptSections = `${RISK_PARAGRAPH}${instead || !ctx.siblingConventions ? "" : `\n\n${SIBLING_CONVENTIONS_PARAGRAPH}`}${ctx.claims ? `\n\n${claimsParagraph(ctx.claims)}` : ""}${instead || !ctx.commentsPointToDocs ? "" : `\n\n${COMMENT_PARAGRAPH}`}${instead ? "" : rewrittenParagraph}
 
-${FLOW_QUESTIONS}${renderDataPathQuestions(questions)}`;
+${FLOW_QUESTIONS}${renderDataPathQuestions(questions)}${patrolV2Section}`;
   const framing = `You are reviewing ${ctx.describe}, checked out at its head commit ${ctx.headSha}.
 The repository's rules are in the "Repository instructions" section below; the ADRs in docs/adr/ hold its decisions.`;
   const meta = `The pull request's title, body and author are in ${dir}/pr.json. The review covers ${scope}${ctx.paths.length ? `, limited to ${ctx.paths.join(", ")}` : ""}.
@@ -6399,6 +6438,22 @@ export function relativisePaths(output: ReviewOutput, repoDir: string): ReviewOu
     findings: output.findings.map((f) => ({ ...f, path: strip(f.path) })),
     ...(Array.isArray(output.risk_facts) ? { risk_facts: output.risk_facts.map(stripItemPath) } : {}),
     ...(Array.isArray(output.judgement) ? { judgement: output.judgement.map(stripItemPath) } : {}),
+    ...(Array.isArray(output.hunk_ledger)
+      ? {
+          hunk_ledger: output.hunk_ledger.map((entry) =>
+            entry && typeof entry === "object" && Array.isArray(entry.claims)
+              ? {
+                  ...entry,
+                  claims: entry.claims.map((c) =>
+                    c && typeof c === "object" && Array.isArray(c.evidence)
+                      ? { ...c, evidence: c.evidence.map((e) => (typeof e === "string" ? strip(e) : e)) }
+                      : c,
+                  ),
+                }
+              : entry,
+          ),
+        }
+      : {}),
     contracts: Array.isArray(output.contracts)
       ? output.contracts.map((c) =>
           c && typeof c === "object"
@@ -6495,6 +6550,23 @@ async function gatherEvidence(deps: CoreDeps, headDir: string, files: ReviewFile
     }
     return "";
   }
+}
+
+/** What `patrol-v2` checked in one batch call: the hunks it listed, the ledger check, and how many unproven claims became questions. */
+type LedgerBatch = { expectedHunks: HunkRef[]; check: HunkLedgerCheckResult; promoted: number };
+
+/**
+ * The files of a batch call that need another pass: the files the model left unaccounted for, plus (in `patrol-v2`)
+ * the files owning a hunk its ledger did not cover. One list, so the batch's single retry covers both.
+ */
+function callGaps(files: ReviewFile[], result: { output: ReviewOutput | undefined; hunkLedgerBatch?: LedgerBatch }): ReviewFile[] {
+  const fileGaps = batchGaps(files, result.output);
+  if (!result.hunkLedgerBatch) return fileGaps;
+  const owed = new Set([
+    ...fileGaps.map((f) => f.filename),
+    ...hunkGapFiles(files, result.hunkLedgerBatch.expectedHunks, result.hunkLedgerBatch.check).map((f) => f.filename),
+  ]);
+  return files.filter((f) => owed.has(f.filename));
 }
 
 /** The settings a provider call reads. `EngineConfig` and the core's options both carry them. */
@@ -6620,6 +6692,22 @@ async function reviewBatch(
             budgetUsd,
           )
         : undefined;
+    // `patrol-v2`: a hunk ledger over this call's files, in the same call. With no hunk (binary files only) nothing is asked for.
+    const patrolV2Active = ctx.patrolV2 === true && ctx.ownPrompt?.runs !== "instead";
+    const expectedHunks = patrolV2Active ? enumerateHunks(files) : [];
+    const ledgerOn = expectedHunks.length > 0;
+    const batchSchema =
+      ctx.claims || ledgerOn
+        ? {
+            ...SCHEMA,
+            properties: {
+              ...SCHEMA.properties,
+              ...(ctx.claims ? { claim_assignments: ASSIGNMENTS_SCHEMA } : {}),
+              ...(ledgerOn ? { hunk_ledger: HUNK_LEDGER_SCHEMA } : {}),
+            },
+            ...(ledgerOn ? { required: [...SCHEMA.required, "hunk_ledger"] } : {}),
+          }
+        : SCHEMA;
     const call = await attempt(
       () =>
         runProvider(
@@ -6630,7 +6718,7 @@ async function reviewBatch(
           patrolPrompt,
           dir,
           budgetUsd,
-          ctx.claims ? { ...SCHEMA, properties: { ...SCHEMA.properties, claim_assignments: ASSIGNMENTS_SCHEMA } } : SCHEMA,
+          batchSchema,
           siblings.dirs,
         ),
       budgetUsd,
@@ -6651,6 +6739,7 @@ async function reviewBatch(
         rejection: undefined,
         k9,
         own: own.settled,
+        hunkLedgerBatch: undefined,
       };
     }
     const result = call.value;
@@ -6663,9 +6752,26 @@ async function reviewBatch(
         deps.warn,
         ctx.commentsPointToDocs === true && ctx.ownPrompt?.runs !== "instead",
       );
+    const reviewSource = callSource(
+      deps,
+      limits,
+      ctx.ownPrompt?.runs === "instead" ? "prompt" : patrolV2Active ? "patrol-v2" : "patrol",
+      result.model,
+    );
+    let hunkLedgerBatch: LedgerBatch | undefined;
+    let promotedFindings: ReviewOutput["findings"] = [];
+    if (read && ledgerOn) {
+      const check = checkHunkLedger(read.hunk_ledger, expectedHunks, deps.lineCounter ?? repoLineCounter(ctx.headDir), deps.warn);
+      promotedFindings = promoteUnprovenClaims(check.entries, expectedHunks, read.findings);
+      hunkLedgerBatch = { expectedHunks, check, promoted: promotedFindings.length };
+      deps.log(
+        `Hunk ledger: ${check.coveredIds.length}/${expectedHunks.length} hunks covered${check.downgradedSafe > 0 ? `, ${check.downgradedSafe} safe claim(s) downgraded` : ""}${promotedFindings.length > 0 ? `, ${promotedFindings.length} unproven claim(s) raised as questions` : ""}`,
+      );
+    }
     const checked = read && {
       ...read,
-      findings: stampSource(read.findings, callSource(deps, limits, ctx.ownPrompt?.runs === "instead" ? "prompt" : "patrol", result.model)),
+      findings: stampSource([...read.findings, ...promotedFindings], reviewSource),
+      ...(hunkLedgerBatch ? { hunk_ledger: hunkLedgerBatch.check.entries } : {}),
     };
     // Why: docs/specs/2026-12-02-review-modes-design.md, "Failures".
     const extra = [...k9.findings, ...own.settled.findings];
@@ -6691,6 +6797,7 @@ async function reviewBatch(
           : undefined,
       k9,
       own: own.settled,
+      hunkLedgerBatch,
     };
   } finally {
     rmSync(dir, { recursive: true, force: true });

@@ -343,7 +343,7 @@ describe("wachiman local --prompt (the repository's own review prompt, beside pa
 });
 
 describe("parseLocalArgs", () => {
-  test("--mode takes patrol or detective, as --mode v or --mode=v, and nothing else", () => {
+  test("--mode takes patrol, patrol-v2 or detective, as --mode v or --mode=v, and nothing else", () => {
     expect(parseLocalArgs(["--mode", "detective"]).mode).toBe("detective");
     expect(parseLocalArgs(["--mode=patrol"]).mode).toBe("patrol");
     expect(parseLocalArgs([]).mode).toBeUndefined();
