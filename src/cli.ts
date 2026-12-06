@@ -531,6 +531,8 @@ export async function main(argv: string[], env: Record<string, string | undefine
     // The mode decides who started the run, whatever the environment says: the operator's
     // command is never held to the automatic ceiling, and a thread run always is (ADR 0012).
     const loaded = loadConfig(env);
+    // WACHIMAN_READ_DEPS reads the person's own checkout, so it is local only: here it is ignored, and said so (ADR 0064).
+    if (loaded.readDeps) console.error("WACHIMAN_READ_DEPS is ignored: it works only in wachiman local.");
     const commentLine = mode === "review" ? undefined : readCommentLine(env);
     // A thread reply that asks a question is answered in its thread, as a line question (ADR 0032
     // decision 4); the rest of the thread-only run is unchanged. Its trigger is the question's, not

@@ -211,6 +211,12 @@ export interface EngineConfig {
    */
   k9Coverage: boolean;
   /**
+   * `WACHIMAN_READ_DEPS` (`1`, `true`, `0`, `false`; unset means off): `wachiman local` only. The installed external
+   * packages the diff imports are resolved on disk and their paths are given to the model, read-only (ADR 0064).
+   * Outside `wachiman local` it has no effect, and the CLI says so.
+   */
+  readDeps: boolean;
+  /**
    * `WACHIMAN_DUMP_PROMPTS`: a directory. When set, every prompt sent to a provider is also written there, so a
    * reader can tell which block produced a catch. Unset means nothing is written.
    */
@@ -374,6 +380,10 @@ export function loadConfig(env: Env, warn: (line: string) => void = console.erro
   if (k9CoverageRaw !== undefined && !["0", "1", "true", "false"].includes(k9CoverageRaw)) {
     throw new UsageError(`WACHIMAN_K9_COVERAGE must be 1, true, 0 or false (unset means off), got "${k9CoverageRaw}".`);
   }
+  const readDepsRaw = get("READ_DEPS");
+  if (readDepsRaw !== undefined && !["0", "1", "true", "false"].includes(readDepsRaw)) {
+    throw new UsageError(`WACHIMAN_READ_DEPS must be 1, true, 0 or false (unset means off), got "${readDepsRaw}".`);
+  }
   const expStaticRaw = env.WACHIMAN_EXP_STATIC_SYSTEM_PROMPT;
   // Experimental operator-only rollout (explicit exception to ADR 0064's per-repository `.wachiman.yml`
   // rule while the prompt is measured, matching `WACHIMAN_CONTEXT_GRAPH`): applies to both local and review runs.
@@ -473,6 +483,7 @@ export function loadConfig(env: Env, warn: (line: string) => void = console.erro
     contextGraphSource: contextGraphRaw === undefined ? "default" : "env",
     contextGraphBytes: number("CONTEXT_GRAPH_BYTES", DEFAULT_CONTEXT_GRAPH_BYTES, true),
     k9Coverage: k9CoverageRaw === "1" || k9CoverageRaw === "true",
+    readDeps: readDepsRaw === "1" || readDepsRaw === "true",
     dumpPrompts: get("DUMP_PROMPTS")?.trim() || undefined,
     expStaticSystemPrompt: expStaticRaw === "1" || expStaticRaw === "true",
     ...(expPromptRaw ? { expPrompt: expPromptRaw as ExpPromptVersion } : {}),

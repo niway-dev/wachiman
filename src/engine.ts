@@ -197,6 +197,7 @@ import { renderReviewBody } from "./review-format/render";
 import { buildView, refusedView, type OwnPromptNotice, type ReviewView } from "./review-format/view";
 import { batchDistributed, distributedResultFields, plainText, verifierDistributed, type DistributedContext } from "./distributed";
 import { isCheckedLockfile, lockfileCheckOf } from "./lockfile-check";
+import { resolveLocalDeps } from "./deps/resolve-local";
 import { countable, settleModelText } from "./sibling-references";
 import { armFor, priorityOf, PRIORITY_GLOSS, PRIORITY_WORD, TRACK_RECORD, type Arm, type Priority } from "./priority";
 import {
@@ -4008,6 +4009,11 @@ export interface ReviewOptions {
   expPrompt?: ExpPromptVersion;
   /** `WACHIMAN_K9_COVERAGE`: every K9 call returns `checked_sites` and its prompt asks for them. Absent: off, and the K9 calls are what they were. */
   k9Coverage?: boolean;
+  /**
+   * `WACHIMAN_READ_DEPS` (ADR 0064), `wachiman local` only: the installed packages the diff imports are read from the
+   * checkout's `node_modules` and the Go module cache, read-only. Absent: no package is read and the prompt is unchanged.
+   */
+  readDeps?: { localRepoDir: string; goModCache: string };
 }
 
 /** Today's settings as the core's options. */
@@ -4182,9 +4188,24 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
     log: core.log,
     ...(contextGraph ? { channelOnly: graphCoversCalls(contextGraph) } : {}),
   });
+  // The installed packages the diff imports (`WACHIMAN_READ_DEPS`, local only): read on disk, never run, never fetched.
+  let readDeps: ReviewContext["readDeps"];
+  if (options.readDeps) {
+    const resolved = resolveLocalDeps({
+      localRepoDir: options.readDeps.localRepoDir,
+      headDir: input.headDir,
+      files: kept.map((f) => f.filename),
+      goModCache: options.readDeps.goModCache,
+    });
+    core.log(
+      `read deps: ${resolved.entries.length} installed package${resolved.entries.length === 1 ? "" : "s"}${resolved.entries.length > 0 ? `: ${resolved.entries.map((e) => e.name).join(", ")}` : ""}`,
+    );
+    if (resolved.dirs.length > 0) readDeps = { dirs: resolved.dirs, note: resolved.note };
+  }
   const context: ReviewContext = {
     evidenceRun,
     ...(contextGraph ? { contextGraph } : {}),
+    ...(readDeps ? { readDeps } : {}),
     describe: change.describe,
     headSha: change.head.sha,
     headDir: input.headDir,
@@ -6339,6 +6360,8 @@ export interface ReviewContext {
   evidenceRun?: EvidenceRun;
   /** The context graph of the whole change: the rendered block every batch's prompt carries before its own blocks, and what `context-graph.json` holds. Absent: the prompt is what it was before the graph. `coveredFiles` are the files whose changed symbols and uses the block genuinely carries (`renderContextGraphWithMeta`): only their plain calls leave `<evidence>`. */
   contextGraph?: { block: string; json: string; coveredFiles: ReadonlySet<string> };
+  /** The installed packages `WACHIMAN_READ_DEPS` resolved (`wachiman local` only): their directories go to every batch call's `addDirs`, and the note goes last in its prompt. Absent: nothing is read. */
+  readDeps?: { dirs: string[]; note: string };
   /** The K9 units every batch runs beside its review call; absent or empty in patrol, which makes the one call it always made. */
   k9Units?: readonly K9Unit[];
   /** The K9 calls ask for `checked_sites` (`WACHIMAN_K9_COVERAGE`). Absent: they do not. */
@@ -7033,6 +7056,9 @@ async function reviewBatch(
     deps.log(`Data-path questions for part ${part.index} of ${part.total}: ${questions.map((q) => q.id).join(", ") || "none"}`);
     // The sibling snapshots and their section, only when a file of this call triggered a contract.
     const siblings = batchDistributed(limits.distributed, files);
+    // The installed packages (`WACHIMAN_READ_DEPS`): read-only directories beside the sibling snapshots, and a note last in the prompt.
+    const readDirs = [...siblings.dirs, ...(ctx.readDeps?.dirs ?? [])];
+    const readNote = ctx.readDeps ? `\n\n${ctx.readDeps.note}` : "";
     if (ctx.contextGraph) {
       try {
         writeFileSync(join(dir, "context-graph.json"), ctx.contextGraph.json);
@@ -7061,10 +7087,11 @@ async function reviewBatch(
       ? {
           systemPrompt: STATIC_REVIEW_SYSTEM_PROMPT,
           sharedPrefix,
-          taskSuffix: buildBatchTaskSuffix(ctx, files, threads.length > 0, part, dir, evidence, questions) + siblings.section,
+          taskSuffix: buildBatchTaskSuffix(ctx, files, threads.length > 0, part, dir, evidence, questions) + siblings.section + readNote,
         }
       : buildBatchPrompt(ctx, files, threads.length > 0, part, dir, ctx.instructions, evidence, questions, ctx.contextGraph?.block) +
-        siblings.section;
+        siblings.section +
+        readNote;
     const callDiff = !splitMode && (units.length > 0 || ownRuns) ? annotateDiff(files) : "";
     const v2 = ctx.expPrompt === "v2";
     const framing = () => ({
@@ -7109,7 +7136,7 @@ async function reviewBatch(
             dir,
             budgetUsd,
             k9Schema,
-            siblings.dirs,
+            readDirs,
           ),
         budgetUsd,
       ).then((r) => ({ unit, r })),
@@ -7133,7 +7160,7 @@ async function reviewBatch(
                 dir,
                 budgetUsd,
                 SCHEMA,
-                siblings.dirs,
+                readDirs,
               ),
             budgetUsd,
           )
@@ -7165,7 +7192,7 @@ async function reviewBatch(
           dir,
           budgetUsd,
           batchSchema,
-          siblings.dirs,
+          readDirs,
         ),
       budgetUsd,
     );
