@@ -93,3 +93,19 @@ Three things need that fact:
   too fine to compare them; or
 - findings get a persistent identity across reviews that makes path, line and topic the wrong key
   to merge sources on.
+
+## Amendment 2026-12-06: a severity tie picks the kept finding
+
+**Status:** implemented on the branch of the open pull request for `fix/k9-findings-and-dedupe` (`dedupeFindings` in `src/engine.ts`); it takes effect when that pull request merges.
+Decision 3 ("Which finding is kept does not change") is replaced for one case only: a tie. Deduplication now picks the kept finding in this order:
+
+1. **Severity decides first**, as before. A lower severity never replaces a higher one.
+2. **On a tie of severity, the more confident finding is kept.** A finding without a confidence counts as medium.
+3. **On a tie of both, the narrower call's finding is kept**: a K9 unit's, then the repository's own prompt's, then the patrol call's, then the engine's notice. The call is judged by the kept finding's own source, never by the sources it collected from the findings it beat.
+4. **On a tie of all three, the first finding arrived is kept**, as before.
+
+Why the narrower call wins a tie: a K9 unit follows the change into the code it calls, so on the same path, line and topic its text is usually the deeper one. The patrol call looks at everything and writes the shallower text.
+
+Why confidence comes before the narrower call: the confidence rule (`enforceConfidenceRule`) turns a low-confidence "fix" into a question. If a low-confidence K9 finding could replace a surer patrol finding, the author would receive a question where the review was sure of the defect.
+
+What does not change: severity still decides first; sources are still merged, so the kept finding lists every merged call in the order they arrived (decision 3's union); and the key is still path, line and topic. The non-goal "changing how findings are matched or deduplicated" is narrowed by this amendment: the tie rule is the one deduplication change, and matching is untouched.
