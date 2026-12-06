@@ -63,7 +63,8 @@ const push = <K, V>(map: Map<K, V[]>, key: K, value: V) => {
 function innermost(defs: Def[] | undefined, line: number): Def | null {
   let best: Def | null = null;
   for (const d of defs ?? []) {
-    if (d.kind === "field" || line < d.startLine || line > d.endLine) continue;
+    // A field or an interface method signature belongs to the type around it, never a symbol of its own.
+    if (d.kind === "field" || d.kind === "interface_method" || line < d.startLine || line > d.endLine) continue;
     if (!best || d.endLine - d.startLine <= best.endLine - best.startLine) best = d;
   }
   return best;

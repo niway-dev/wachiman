@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { rmSync } from "node:fs";
 import { readHeadLines } from "../evidence.ts";
 import { buildIndex } from "../syntax/index.ts";
-import { buildContextGraph, type ContextGraph } from "./build.ts";
+import { buildContextGraph, type ContextGraph, type ReceiverFact, type SiblingCallerFact, type SymbolFact, type UseFact } from "./build.ts";
 import { rangesOf, renderContextGraph } from "./render.ts";
 import { GO_DIFF, GO_FILES, TS_DIFF, TS_FILES, writeRepo } from "./testing.ts";
 
@@ -95,7 +95,8 @@ describe("renderContextGraph budget", () => {
 
   test("cuts used bodies before dropping them, and never drops the changed lines", async () => {
     const graph = await graphOf(GO_FILES, GO_DIFF);
-    const cut = [480, 470, 460, 450, 440, 430, 420].map((b) => renderContextGraph(graph, b)).find((t) => t.includes("used bodies cut to"));
+    const budgets = Array.from({ length: 300 }, (_, i) => 600 - i);
+    const cut = budgets.map((b) => renderContextGraph(graph, b)).find((t) => t.includes("used bodies cut to"));
     expect(cut).toBeDefined();
     expect(cut).toContain("      | ...");
     let text = cut!;
@@ -151,5 +152,194 @@ describe("a removed symbol", () => {
     expect(text).toContain("removed: Deleted0 ");
     expect(text).toContain("more removed symbols not shown");
     expect(text).toContain("(trimmed to fit 1024 bytes");
+  });
+});
+
+/** A changed symbol with exact facts, so each dedupe rule is tested on its own rather than through a parsed fixture. */
+function symbolFact(over: Partial<SymbolFact> = {}): SymbolFact {
+  return {
+    file: "src/service.ts",
+    startLine: 1,
+    endLine: 6,
+    name: "run",
+    kind: "function",
+    container: null,
+    signature: "export function run() {",
+    changedLines: [2],
+    wholesale: false,
+    provenance: "ast",
+    receiver: null,
+    uses: [],
+    usesOmitted: 0,
+    ambiguous: [],
+    callers: { total: 0, shown: [], commonName: null },
+    tests: [],
+    hop2: [],
+    stateWriters: [],
+    siblingCallers: [],
+    ...over,
+  };
+}
+
+function graphWith(symbols: SymbolFact[], over: Partial<ContextGraph> = {}): ContextGraph {
+  return { head: "abc", pr: null, symbols, symbolsOmitted: 0, removed: [], notes: [], ...over };
+}
+
+const CAP: UseFact = {
+  file: "src/util.ts",
+  startLine: 1,
+  endLine: 3,
+  name: "cap",
+  kind: "function",
+  signature: "export function cap(b: string) {",
+  body: ["export function cap(b: string) {", "  return b;", "}"],
+  bodyCut: false,
+  provenance: "ast",
+};
+
+const STORE: ReceiverFact = {
+  file: "pkg/store.go",
+  startLine: 5,
+  endLine: 8,
+  name: "Store",
+  kind: "struct",
+  fieldsOmitted: 0,
+  provenance: "ast",
+  fields: [
+    { name: "mu", typeText: "sync.Mutex", line: 6, lock: { heldBy: [{ method: "Get", line: 17 }], changedHolds: null, provenance: "ast" } },
+    { name: "keys", typeText: "map[string]string", line: 7, lock: null },
+  ],
+};
+
+const SITE: SiblingCallerFact = {
+  callee: "release",
+  file: "src/cache.ts",
+  line: 40,
+  enclosingName: "evict",
+  contextLines: ["  if (!e) return;", "  release(e);"],
+};
+
+const countOf = (text: string, part: string) => text.split(part).length - 1;
+
+describe("a definition or site that is already in the outline", () => {
+  test("a used definition the diff added whole says (in diff) and prints no body", () => {
+    const text = renderContextGraph(graphWith([symbolFact({ uses: [{ ...CAP, inDiff: true }] })]));
+    expect(text).toContain("  uses:\n    export function cap(b: string) {   src/util.ts:1-3  (in diff)\n");
+    expect(text).not.toContain("      | ");
+  });
+
+  test("a body is printed once across two symbols, and the second one says it is shown above", () => {
+    const second = symbolFact({ name: "stop", signature: "export function stop() {", startLine: 8, endLine: 12, changedLines: [9], uses: [CAP] });
+    const text = renderContextGraph(graphWith([symbolFact({ uses: [CAP] }), second]));
+    expect(countOf(text, "      |   return b;")).toBe(1);
+    expect(text).toContain("    export function cap(b: string) {   src/util.ts:1-3  (body shown above)\n");
+  });
+
+  test("a receiver's fields print once; a later method keeps only the guarded field and says the rest is above", () => {
+    const text = renderContextGraph(
+      graphWith([
+        symbolFact({
+          file: "pkg/store.go",
+          name: "Redact",
+          kind: "method",
+          container: "Store",
+          signature: "func (s *Store) Redact(text string) string {",
+          startLine: 22,
+          endLine: 27,
+          changedLines: [24],
+          receiver: STORE,
+        }),
+        symbolFact({
+          file: "pkg/store.go",
+          name: "Set",
+          kind: "method",
+          container: "Store",
+          signature: "func (s *Store) Set(k, v string) {",
+          startLine: 9,
+          endLine: 13,
+          changedLines: [11],
+          receiver: STORE,
+        }),
+      ]),
+    );
+    expect(countOf(text, "keys map[string]string")).toBe(1);
+    expect(countOf(text, "← held by: Get (L17)")).toBe(2);
+    expect(countOf(text, "receiver Store")).toBe(2);
+    expect(text).toContain("    (other fields shown above)\n");
+  });
+
+  test("an ambiguous name lists three candidates and counts the rest; a repeat points to them", () => {
+    const candidates = [1, 2, 3, 4, 5].map((line) => ({ file: "src/a.ts", line }));
+    const text = renderContextGraph(
+      graphWith([
+        symbolFact({ ambiguous: [{ name: "run", candidates }] }),
+        symbolFact({ name: "stop", startLine: 8, endLine: 12, changedLines: [9], ambiguous: [{ name: "run", candidates }] }),
+      ]),
+    );
+    expect(text).toContain("    run   ambiguous: src/a.ts:1, src/a.ts:2, src/a.ts:3 and 2 more\n");
+    expect(text).toContain("    run   ambiguous (candidates shown above)\n");
+    expect(text).not.toContain("src/a.ts:4");
+  });
+
+  test("a sibling call site already shown says so, and a whole group already shown is named once", () => {
+    const other: SiblingCallerFact = { callee: "release", file: "src/pool.ts", line: 12, enclosingName: "drain", contextLines: ["  release(item);"] };
+    const text = renderContextGraph(
+      graphWith([
+        symbolFact({ siblingCallers: [SITE] }),
+        symbolFact({ name: "stop", startLine: 8, endLine: 12, changedLines: [9], siblingCallers: [SITE, other] }),
+        symbolFact({ name: "close", startLine: 14, endLine: 18, changedLines: [15], siblingCallers: [SITE] }),
+      ]),
+    );
+    expect(text).toContain("    src/cache.ts:39-40  (in evict)  (shown above)\n");
+    expect(text).toContain("    src/pool.ts:12-12  (in drain)\n      |   release(item);\n");
+    expect(countOf(text, "release(e);")).toBe(1);
+    expect(text).toContain("  sibling callers of release: shown above\n");
+  });
+});
+
+describe("the outline over budget, with the dedupe in place", () => {
+  test("symbols past the first twelve go before any detail of the first twelve", () => {
+    const symbols = Array.from({ length: 13 }, (_, i) =>
+      symbolFact({
+        name: `f${i}`,
+        signature: i === 12 ? `export function f${i}(${"x: number, ".repeat(250)}) {` : `export function f${i}() {`,
+        startLine: i * 10 + 1,
+        endLine: i * 10 + 4,
+        changedLines: [i * 10 + 2],
+        tests: [{ name: `Test${i}`, file: "src/a.test.ts", line: 3, provenance: "ast" }],
+      }),
+    );
+    const first12 = renderContextGraph(graphWith(symbols.slice(0, 12)));
+    const text = renderContextGraph(graphWith(symbols), bytes(first12) + 200);
+    expect(text).toContain("dropped trailing symbols)");
+    expect(text).toContain("1 more changed symbols not shown");
+    expect(text).not.toContain("changed: export function f12(");
+    expect(text).toContain("changed: export function f0() {");
+    expect(text).toContain("  tests naming it: Test11 (src/a.test.ts:3)\n");
+  });
+
+  test("rendering twice gives the same bytes at every budget tried, and the graph is left as it was", () => {
+    const graph = graphWith([
+      symbolFact({ uses: [{ ...CAP, inDiff: true }, CAP], siblingCallers: [SITE], receiver: STORE, changedLines: [24] }),
+      symbolFact({ name: "stop", startLine: 8, endLine: 12, changedLines: [9], uses: [CAP], receiver: STORE, siblingCallers: [SITE] }),
+    ]);
+    const before = JSON.stringify(graph);
+    for (let budget = 80; budget <= 2000; budget += 37) {
+      expect(renderContextGraph(graph, budget)).toBe(renderContextGraph(graph, budget));
+    }
+    expect(renderContextGraph(graph)).toBe(renderContextGraph(graph));
+    expect(JSON.stringify(graph)).toBe(before);
+  });
+
+  test("a step that removes nothing from this outline is not named in the note", () => {
+    const big: UseFact = { ...CAP, name: "big", signature: "export function big() {", body: Array.from({ length: 40 }, (_, i) => `  line${i};`) };
+    const graph = graphWith([symbolFact({ uses: [big] })]);
+    const text = renderContextGraph(graph, bytes(renderContextGraph(graph)) - 1);
+    const note = text.match(/\(trimmed to fit .*\)/)?.[0] ?? "";
+    expect(note).toContain("used bodies cut to 20 lines");
+    expect(note).not.toContain("tests");
+    expect(note).not.toContain("receiver fields");
+    expect(note).not.toContain("second hops");
+    expect(note).not.toContain("sibling callers");
   });
 });

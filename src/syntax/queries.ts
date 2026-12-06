@@ -9,7 +9,8 @@
 import type { Node, Query } from "web-tree-sitter";
 import { compileQuery, type LanguageName, type Parsed } from "./parser.ts";
 
-export type DefKind = "function" | "method" | "class" | "interface" | "type" | "struct" | "field" | "const" | "var";
+/** `interface_method` is a method signature inside a Go interface: no body, so not a symbol of its own. */
+export type DefKind = "function" | "method" | "interface_method" | "class" | "interface" | "type" | "struct" | "field" | "const" | "var";
 
 export type Def = {
   name: string;
@@ -162,7 +163,7 @@ function goDef(file: string, kind: string, main: Node, g: Group, out: Def[]): vo
       if (main.type === "method_elem") {
         const owner = main.parent?.parent;
         out.push(
-          spanOf(file, main, name, "method", owner?.type === "type_spec" ? (owner.childForFieldName("name")?.text ?? null) : null, null),
+          spanOf(file, main, name, "interface_method", owner?.type === "type_spec" ? (owner.childForFieldName("name")?.text ?? null) : null, null),
         );
         return;
       }
