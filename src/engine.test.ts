@@ -870,6 +870,11 @@ describe("adrNotices", () => {
     };
     const kept = dedupeFindings([...adrNotices(["docs/adr/0003-x.md"]), model]);
     expect(kept.map((f) => f.title)).toEqual(["Edits an accepted decision record"]);
+    // A model's confidence does not displace the notice, which carries none: confidence is compared between model findings only.
+    const sure: Finding = { ...model, confidence: "high", sources: [{ call: "patrol", provider: "p", model: "m" }] };
+    expect(dedupeFindings([sure, ...adrNotices(["docs/adr/0003-x.md"])]).map((f) => f.title)).toEqual([
+      "Edits an accepted decision record",
+    ]);
     expect(kept[0].sources).toEqual([{ call: "engine" }]);
   });
 });

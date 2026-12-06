@@ -100,7 +100,7 @@ Three things need that fact:
 Decision 3 ("Which finding is kept does not change") is replaced for one case only: a tie. Deduplication now picks the kept finding in this order:
 
 1. **Severity decides first**, as before. A lower severity never replaces a higher one.
-2. **On a tie of severity, the more confident finding is kept.** A finding without a confidence counts as medium.
+2. **On a tie of severity, the more confident finding is kept.** A model finding without a confidence counts as medium. Confidence is a model's word about its own finding, so it is compared only between model findings: an engine notice carries none, and goes straight to the next step.
 3. **On a tie of both, the narrower call's finding is kept**: a K9 unit's, then the repository's own prompt's, then the engine's notice, then the patrol call's. The call is judged by the kept finding's own source, never by the sources it collected from the findings it beat.
 4. **On a tie of all three, the first finding arrived is kept**, as before.
 

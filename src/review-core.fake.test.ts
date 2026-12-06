@@ -1,7 +1,7 @@
-import { describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { describe, expect, onTestFinished, test } from "bun:test";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { UsageError, loadConfig } from "./config";
 import { armFor } from "./priority";
 import { providerLine } from "./sinks/common";
@@ -813,10 +813,14 @@ describe("review modes", () => {
     test("a finding on a path that leaves the head, a missing file or a line past the end is dropped, and the log says so", async () => {
       const input = withSibling();
       // A real file beside the head: `../` reaches it, and it must still never be read or kept.
-      writeFileSync(join(dirname(input.headDir), "secret.txt"), "one\ntwo\nthree\n");
+      // Named after the head so parallel runs never share it, and removed once the test ends.
+      const secret = `${basename(input.headDir)}-secret.txt`;
+      const secretPath = join(dirname(input.headDir), secret);
+      writeFileSync(secretPath, "one\ntwo\nthree\n");
+      onTestFinished(() => rmSync(secretPath, { force: true }));
       const outside = [
-        at(`../${input.headDir.split("/").pop()}/../secret.txt`, 1, "traversal"),
-        at("../secret.txt", 1, "parent file"),
+        at(`../${basename(input.headDir)}/../${secret}`, 1, "traversal"),
+        at(`../${secret}`, 1, "parent file"),
         at("src/missing.ts", 1, "missing file"),
         at("src/sibling.ts", 9999, "line past the end"),
         at("src/sibling.ts", 10, "last line"),
