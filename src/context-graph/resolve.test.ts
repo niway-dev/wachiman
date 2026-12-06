@@ -69,10 +69,12 @@ describe("resolveName in Go", () => {
 
   test("a method call on a receiver of unknown type is never resolved to the one same-named method of the repository", async () => {
     const index = await indexOf({
-      "a/e.go": 'package a\n\ntype MyErr struct{}\n\nfunc (m *MyErr) Error() string {\n\treturn ""\n}\n',
+      "a/e.go": 'package a\n\ntype MyErr struct{}\n\nfunc (m *MyErr) Encode() string {\n\treturn ""\n}\n\nfunc (m *MyErr) Error() string {\n\treturn ""\n}\n',
       "b/use.go": "package b\n\nfunc Use() {}\n",
     });
-    expect(resolveName(index, "Error", "err", "b/use.go")).toMatchObject({ ambiguous: [{ container: "MyErr" }] });
+    expect(resolveName(index, "Encode", "err", "b/use.go")).toMatchObject({ ambiguous: [{ container: "MyErr" }] });
+    // `Error` is a standard-library member: with no candidate in this package it is not asked about at all.
+    expect(resolveName(index, "Error", "err", "b/use.go")).toBeNull();
     expect(resolveName(index, "Error", "err", "b/use.go", { types: { err: "MyErr" } })).toMatchObject({ def: { container: "MyErr" } });
   });
 
@@ -241,5 +243,36 @@ describe("resolveName in TypeScript", () => {
   test("never resolves a global's member to a repository method", async () => {
     const index = await indexOf({ "src/a.ts": "export class L {\n  log() {}\n}\nconsole.log(1);\n" });
     expect(resolveName(index, "log", "console", "src/a.ts")).toBeNull();
+  });
+});
+
+describe("resolveName in Go: members of standard-library types on an untyped receiver", () => {
+  test("cmd.Stdin, cmd.Dir, cmd.Run and buf.String resolve to nothing when the same names exist only in another package", async () => {
+    const index = await indexOf({
+      "a/t.go": "package a\n\ntype Config struct {\n\tDir string\n\tStdin string\n}\n\nfunc (Config) Run() {}\n\ntype Buf struct{}\n\nfunc (Buf) String() string {\n\treturn \"\"\n}\n",
+      "b/use.go": "package b\n\nfunc Use() {}\n",
+    });
+    expect(resolveName(index, "Stdin", "cmd", "b/use.go")).toBeNull();
+    expect(resolveName(index, "Dir", "cmd", "b/use.go")).toBeNull();
+    expect(resolveName(index, "Run", "cmd", "b/use.go")).toBeNull();
+    expect(resolveName(index, "String", "buf", "b/use.go")).toBeNull();
+  });
+
+  test("s.Run() with the receiver typed as Runner resolves to Runner.Run, even in another package", async () => {
+    const index = await indexOf({
+      "a/r.go": "package a\n\ntype Runner struct{}\n\nfunc (Runner) Run() {}\n",
+      "b/use.go": "package b\n\nfunc Use() {}\n",
+    });
+    expect(resolveName(index, "Run", "s", "b/use.go", { types: { s: "Runner" } })).toMatchObject({
+      def: { container: "Runner", file: "a/r.go" },
+    });
+  });
+
+  test("a Run with a candidate in the same package is not dropped, even when another package has one too", async () => {
+    const index = await indexOf({
+      "p/a.go": "package p\n\ntype A struct{}\n\nfunc (A) Run() {}\n\nfunc Use(s *A) {\n\ts.Run()\n}\n",
+      "q/o.go": "package q\n\ntype Q struct{}\n\nfunc (Q) Run() {}\n",
+    });
+    expect(resolveName(index, "Run", "s", "p/a.go")).toMatchObject({ ambiguous: [{ container: "A" }, { container: "Q" }] });
   });
 });

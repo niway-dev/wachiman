@@ -9,6 +9,8 @@ import type { Def, Ref, SyntaxIndex } from "../syntax/index.ts";
 import { changedSymbols, keyOf, removedSymbols, type ChangedSymbol, type DiffInput } from "./changed.ts";
 import { resolveName, type Resolver } from "./resolve.ts";
 
+type AskOutcome = { kind: "def"; def: Def } | { kind: "external" } | { kind: "unresolved" };
+
 export type Provenance = "ast" | "lsp";
 
 export type GraphCaps = {
@@ -149,6 +151,45 @@ function parameterTypes(signature: string): Record<string, string> {
   return out;
 }
 
+/** The type a Go local variable is marked with when a standard-library call built it: its members are not looked up. */
+export const EXTERNAL_TYPE = "__external__";
+
+/**
+ * Go local variables of a function body, name to type name, from short declarations (`s := &Store{`, `s := pkg.Store{`,
+ * `s := NewStore(`) and `var s *Store`. A variable assigned from a call into the standard library (`cmd :=
+ * exec.Command(`, `var buf bytes.Buffer`) is marked `EXTERNAL_TYPE`. A package is the standard library's when the
+ * file imports it under that name and its path has no dot in the first element (`os/exec`, not `github.com/...`).
+ */
+export function goLocalTypes(body: readonly string[], imports: readonly { module: string; bindings: { local: string }[] }[]): Record<string, string> {
+  const stdlib = new Set<string>();
+  for (const i of imports) if (!i.module.split("/")[0]!.includes(".")) for (const b of i.bindings) stdlib.add(b.local);
+  const out: Record<string, string> = {};
+  const set = (name: string, type: string) => {
+    if (name !== "_") out[name] ??= type;
+  };
+  for (const line of body) {
+    let m = /(\w+)\s*(?:,\s*\w+\s*)?:=\s*&?(\w+)\.\w+/.exec(line);
+    if (m && stdlib.has(m[2]!)) {
+      set(m[1]!, EXTERNAL_TYPE);
+      continue;
+    }
+    m = /\bvar\s+(\w+)\s+\*?(\w+)\.\w+/.exec(line);
+    if (m && stdlib.has(m[2]!)) {
+      set(m[1]!, EXTERNAL_TYPE);
+      continue;
+    }
+    // A composite literal names the type; a constructor `NewStore(` is taken to return a `Store`.
+    m = /(\w+)\s*:=\s*(?:&?(?:\w+\.)?([A-Z]\w*)\{|(?:\w+\.)?New([A-Z]\w*)\()/.exec(line);
+    if (m) {
+      set(m[1]!, (m[2] ?? m[3])!);
+      continue;
+    }
+    m = /\bvar\s+(\w+)\s+\*?(?:\w+\.)?([A-Z]\w*)\b/.exec(line);
+    if (m) set(m[1]!, m[2]!);
+  }
+  return out;
+}
+
 export async function buildContextGraph(input: ContextGraphInput): Promise<ContextGraph> {
   const { index } = input;
   const caps: GraphCaps = { ...DEFAULT_GRAPH_CAPS, ...input.caps };
@@ -185,20 +226,24 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
   }
 
   let resolverCalls = 0;
-  const askResolver = async (name: string, file: string, line: number, col: number): Promise<Def | null> => {
-    if (!input.resolver || resolverCalls >= caps.resolverCalls) return null;
+  const askResolver = async (name: string, file: string, line: number, col: number): Promise<AskOutcome> => {
+    if (!input.resolver || resolverCalls >= caps.resolverCalls) return { kind: "unresolved" };
     resolverCalls++;
     try {
-      const loc = await input.resolver.definition(file, line, col);
-      if (!loc) return null;
+      const res = await input.resolver.definition(file, line, col);
+      if (!res) return { kind: "unresolved" };
+      // Proved to be defined outside the repository: not one of the candidates, so not ambiguous either.
+      if (res.kind === "external") return { kind: "external" };
+      const { loc } = res;
       const here = (index.defsByFile.get(loc.file) ?? []).filter(
         (d) => d.kind !== "field" && loc.line >= d.startLine && loc.line <= d.endLine,
       );
       const named = here.filter((d) => d.name === name);
       const pool = named.length > 0 ? named : here;
-      return pool.sort((a, b) => a.endLine - a.startLine - (b.endLine - b.startLine))[0] ?? null;
+      const def = pool.sort((a, b) => a.endLine - a.startLine - (b.endLine - b.startLine))[0];
+      return def ? { kind: "def", def } : { kind: "unresolved" };
     } catch {
-      return null;
+      return { kind: "unresolved" };
     }
   };
 
@@ -224,6 +269,10 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
       if (go) types[go[1]!] = go[2]!;
     }
     Object.assign(types, parameterTypes(lineText(def.file, def.startLine)), types);
+    if (def.file.endsWith(".go")) {
+      const body = (linesOf(def.file) ?? []).slice(def.startLine, def.endLine);
+      for (const [name, type] of Object.entries(goLocalTypes(body, index.importsByFile.get(def.file) ?? []))) types[name] ??= type;
+    }
     const inside = (d: Def) => d.file === def.file && d.startLine >= def.startLine && d.endLine <= def.endLine;
 
     const changedLines = new Set(symbol.lines);
@@ -236,14 +285,20 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
     );
     ownRefs.sort((a, b) => a.line - b.line);
     for (const ref of ownRefs) {
+      // A variable built by a standard-library call (`cmd := exec.Command(...)`): its members are not the repository's.
+      if (ref.qualifier && types[ref.qualifier] === EXTERNAL_TYPE) continue;
       const resolved = resolveName(index, ref.name, ref.qualifier, ref.file, { types, line: ref.line });
       if (!resolved) continue;
       let target: Def | null;
       let provenance: Provenance = "ast";
       if ("def" in resolved) target = resolved.def;
       else {
-        target = await askResolver(ref.name, ref.file, ref.line, ref.column);
-        if (target) provenance = "lsp";
+        const outcome = await askResolver(ref.name, ref.file, ref.line, ref.column);
+        target = null;
+        if (outcome.kind === "def") {
+          target = outcome.def;
+          provenance = "lsp";
+        } else if (outcome.kind === "external") continue;
         else if (!seenAmbiguous.has(ref.name)) {
           seenAmbiguous.add(ref.name);
           ambiguous.push({
