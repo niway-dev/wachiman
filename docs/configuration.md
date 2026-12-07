@@ -839,10 +839,11 @@ paths:                  # optional: places a person should always look at, see "
 #   sibling_conventions: true
 #   rewritten_assertions: true
 #   lockfile_check: true
-# Optional, local reviews only. The repository's own review prompt (see "The prompt key" below).
+# Optional. The repository's own review prompt (see "The prompt key" below).
 # prompt:
 #   file: docs/review-task.md
 #   runs: beside   # or instead: the file replaces Wachiman's own patrol task
+#   paths: ["src/db/**"]   # beside only: run the extra call on batches that hold a matching file
 # Optional. Line budget of the repository memory (see "The memory key" below).
 # memory:
 #   min_evidence: 2
@@ -867,33 +868,63 @@ paths:                  # optional: places a person should always look at, see "
   workflow uses.
 - `paths` is a list of path rules; see [Path rules](#path-rules-paths) below.
 - `review` holds opt-in review behaviors; see "The `review` key" below.
-- `prompt` names the repository's own review prompt; see "The `prompt` key" below. Local reviews only.
+- `prompt` names the repository's own review prompt; see "The `prompt` key" below. Read by `wachiman local` and by GitHub Actions.
 - `init` does not ask for `model` or `effort`; a new file carries them commented out, and a commented-out
   `paths:` example.
 
 **The `prompt` key ([ADR 0069](adr/0069-a-repository-may-run-its-own-review-prompt-beside-or-instead-of-patrols-task-and-the-review-says-so.md)).**
-Off unless set, and read only by `wachiman local`: nothing in GitHub Actions reads it. `file` is a path
-relative to the repository root and `runs` is `beside` (the default) or `instead`. The file holds the
-task only: what to look for and how to judge it. With `beside`, on every batch, including one with no
-code, `wachiman local` makes one more model call whose task is the file's text, inside Wachiman's own
-framing (the diff, the repository instructions, the severity rules) and findings schema, with the same
+Off unless set. Read by `wachiman local` and by GitHub Actions. `file` is a path relative to the repository
+root, `runs` is `beside` (the default) or `instead`, and `paths` (optional, `beside` only) scopes the extra
+call. The file holds the task only: what to look for and how to judge it. With `beside`, on every batch,
+including one with no code, a review makes one more model call whose task is the file's text, inside Wachiman's
+own framing (the diff, the repository instructions, the severity rules) and findings schema, with the same
 tools and readable directories as the review call. Its findings carry the source `prompt`.
 
 With `instead`, no call is added: the review call of each batch, including a batch with no code, takes the
 file's text as its task, and **Wachiman's own patrol task does not run**. What stays is the framing, the
-severity rules, the findings schema, the risk facts, the questions about what the change does to the running
-product and the `contracts` they produce, the replies to review threads, batching, deduplication and the
-verifier. What goes is the built-in defect-finding text: the instruction on how to review (read every file in
-full, read callers to confirm a finding) and the optional paragraphs of the `review` key. Detective's K9 units
-run as before. Every finding of that call carries the source `prompt`, and the summary line says that the prompt ran
-instead of patrol's task and that Wachiman's own patrol task did not run. Treat such a review as the
-repository's own review, not as Wachiman's measured one. The setting is read at the merge-base (HEAD with `--working-tree`), so a branch cannot change it, and a run from an `--input` file reads no setting;
-`wachiman local --prompt <file>` (with `--prompt-runs beside` or `instead`) reads the file from the working tree instead,
-and wins over the setting. A file that is missing (at the merge-base, a link, folder or submodule counts as missing), empty, not UTF-8 text or over 64 KB stops the run with exit 2 before any
-model call; it is never cut. For `beside`, the estimate counts the extra call on every batch. A batch with room for the review call alone makes no beside call, and
-the summary line says on how many batches the prompt did not run and how many returned nothing usable (that call
-is dropped, like a failed K9 call); an `instead` call is the review call, which runs whenever its batch starts, so those counts do not apply to it. A broken `prompt` key is ignored with
-a notice, like a broken `review` value, and the rest of the file still applies; the run goes on without the prompt.
+severity rules, the findings schema, the replies to review threads, batching, deduplication and the verifier.
+What goes is everything Wachiman's own task adds: the built-in defect-finding text (the instruction on how to
+review: read every file in full, read callers to confirm a finding), the risk facts and judgement paragraph, the
+questions about what the change does to the running product and the `contracts` they produce, the data-path
+questions, and the optional paragraphs of the `review` key. The file owns the task completely, so it asks for
+whatever it wants. Detective's K9 units run as before. `patrol-v2` is compatible with `instead`: the hunk ledger
+and its check are added to the file's task, so the review accounts for every changed hunk. Every finding of that
+call carries the source `prompt`, and the summary line says that the prompt ran instead of patrol's task and that
+Wachiman's own patrol task did not run. Treat such a review as the repository's own review, not as Wachiman's
+measured one.
+
+`paths` is a glob or a list of globs, matched against each changed file (and the old name of a renamed one) the
+way the [memory](#the-memory-key) areas are. With it, the `beside` call runs only on batches that hold at least
+one matching file; a batch with none makes no extra call, the estimate does not count it, and the summary says
+how many batches the scope left out. A `paths` value that is not a glob or a non-empty list of globs ignores the
+whole `prompt` key with a notice. With `instead`, `paths` is ignored with a notice, because the call is
+patrol's own and runs on every batch.
+
+A finding of the prompt's call may sit on a file the change did not touch, when the file and the line exist at
+the head commit: the prompt is invited to report what the diff now reaches. A path that leaves the repository,
+a line past the end of the file, or a file another batch changed (that batch's own findings cover it) is dropped.
+
+**Where it is read.** The setting is read at the merge-base for `wachiman local` (HEAD with `--working-tree`),
+and at the pull request's **base commit** in GitHub Actions, so a branch can never change it; a run from an
+`--input` file reads no setting. In Actions the file is read from the same base commit through the contents API.
+A pull request that edits the file is reviewed under the base's copy, and the comment says so ("Own prompt
+changed"); the edit takes effect after merge. `wachiman local --prompt <file>` (with `--prompt-runs beside` or
+`instead`) reads the file from the working tree instead, and wins over the setting.
+
+**When the file cannot be used.** Locally, a file that is missing (at the merge-base, a link, folder or submodule
+counts as missing), empty, not UTF-8 text or over 64 KB stops the run with exit 2 before any model call; it is
+never cut. In GitHub Actions the same file does not stop the review: it runs as if no own prompt were set, with
+Wachiman's own review task, logs a warning, and the comment says "Own prompt not used" and why.
+
+**What the reader sees.** In the comment, a finding from the prompt's call carries the mark `📝 Own prompt` in its
+kind cell and "Raised by: the repository's own review prompt" in its inline body. The footer's cost line names the
+file, the base commit it was read at, whether it ran beside or instead, and for `instead` that the patrol task
+did not run. For `beside`, the estimate counts the extra call on every batch the scope covers. A batch with room
+for the review call alone makes no beside call, and the summary line says on how many batches the prompt did not
+run and how many returned nothing usable (that call is dropped, like a failed K9 call); an `instead` call is the
+review call, which runs whenever its batch starts, so those counts do not apply to it. A broken `prompt` key is
+ignored with a notice, like a broken `review` value, and the rest of the file still applies; the run goes on
+without the prompt.
 
 **The `review` key ([ADR 0064](adr/0064-new-review-behavior-is-opt-in-per-repository-and-off-by-default.md)).**
 Review behavior added after the first release ships off. A repository turns it on here, and

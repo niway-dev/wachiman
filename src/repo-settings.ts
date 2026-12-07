@@ -289,7 +289,7 @@ function parsePromptSetting(raw: unknown): { value?: OwnPromptSetting; notices: 
   const at = `${SETTINGS_PATH}: prompt`;
   const ignored = (reason: string) => ({ notices: [`${at}${reason}; ignored`] });
   if (typeof raw !== "object" || Array.isArray(raw)) return ignored(" must be a mapping with file and runs");
-  const { file, runs } = raw as Record<string, unknown>;
+  const { file, runs, paths } = raw as Record<string, unknown>;
   if (typeof file !== "string" || file.trim() === "")
     return ignored(`.file must be the path of the prompt file, relative to the repository root, got ${JSON.stringify(file)}`);
   const path = posix.normalize(file.trim());
@@ -298,7 +298,17 @@ function parsePromptSetting(raw: unknown): { value?: OwnPromptSetting; notices: 
   if (runs !== undefined && runs !== null && !(typeof runs === "string" && (OWN_PROMPT_ROLES as readonly string[]).includes(runs.trim())))
     return ignored(`.runs must be ${OWN_PROMPT_ROLES.join(" or ")}, got ${JSON.stringify(runs)}`);
   const role = typeof runs === "string" ? (runs.trim() as OwnPromptSetting["runs"]) : DEFAULT_OWN_PROMPT_ROLE;
-  return { value: { file: path, runs: role }, notices: [] };
+  if (paths === undefined || paths === null) return { value: { file: path, runs: role }, notices: [] };
+  const globs = typeof paths === "string" ? [paths] : paths;
+  if (!Array.isArray(globs) || globs.length === 0 || globs.some((g) => typeof g !== "string" || g.trim() === ""))
+    return ignored(`.paths must be a glob or a non-empty list of globs, got ${JSON.stringify(paths)}`);
+  // See the own-prompt spec, AC18.
+  if (role === "instead")
+    return {
+      value: { file: path, runs: role },
+      notices: [`${at}.paths applies only to runs: beside, so it is ignored when the prompt runs instead`],
+    };
+  return { value: { file: path, runs: role, paths: (globs as string[]).map((g) => g.trim()) }, notices: [] };
 }
 
 /**

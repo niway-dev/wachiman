@@ -213,7 +213,7 @@ only a copy of your `auth.json` ([providers/codex.md](providers/codex.md#in-loca
 
 **Files it reads.** From your repository: the committed or staged files of the change under review;
 the instruction files `CLAUDE.md`, `AGENTS.md` and `.github/wachiman.md`, read at the base commit,
-not the head; `.wachiman.yml`; `.wachiman/memory/`. From the Wachiman home: the files listed above,
+not the head; the own review prompt file that `prompt.file` names in `.wachiman.yml`, at the base commit (through the contents API in Actions, from the working tree with `wachiman local --prompt`), and its text is sent to the model as the review task; `.wachiman.yml`; `.wachiman/memory/`. From the Wachiman home: the files listed above,
 and a per-user `workspaces.json` when you use sibling repositories
 (`src/workspace/user-file.ts`). From a managed profile folder it reads `settings.json` only to warn
 if it holds hooks or MCP servers (`inspectIsolatedProfile` in `src/profiles.ts`).

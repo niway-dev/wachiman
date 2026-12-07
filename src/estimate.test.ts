@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { estimateReview, PER_BATCH_USD } from "./estimate";
-import { approvalBudget, batchRoom, estimateFor, estimateTerms, type ReviewFile } from "./engine";
+import { approvalBudget, batchRoom, estimateFor, estimateTerms, ownPromptRunsOn, type ReviewFile } from "./engine";
 import type { ExceptionPlan } from "./memory/mute";
 import { loadConfig } from "./config";
 
@@ -195,5 +195,52 @@ describe("the estimate counts the own prompt's extra call (AC8)", () => {
   test("a model with no measurement prices the extra call at the per-call cap", () => {
     const e = estimateReview([file("a.ts", 1)], { batches: 2, batchBudgetUsd: 0.75, model: "gpt-6.1-sol", ownPromptCalls: 2 });
     expect(e.usd).toBe(3);
+  });
+
+  describe("with a `paths` scope", () => {
+    test("counts the call only on batches that hold a matching file", () => {
+      const e = estimateFor(code, patrolConfig, undefined, { runs: "beside", paths: ["b/**"] });
+      expect(e.batches).toBe(3);
+      expect(e.ownPromptCalls).toBe(1);
+      expect(e.usd).toBeCloseTo(0.32 * 4, 10);
+    });
+
+    test("a scope that matches nothing adds no figure at all, as when the prompt is off", () => {
+      const e = estimateFor(code, patrolConfig, undefined, { runs: "beside", paths: ["nothing/**"] });
+      expect("ownPromptCalls" in e).toBe(false);
+      expect(e).toEqual(estimateFor(code, patrolConfig));
+    });
+
+    test("one batch with two matching files still counts one call", () => {
+      const e = estimateFor([file("a/x.ts", 100), file("a/y.ts", 100)], patrolConfig, undefined, { runs: "beside", paths: ["a/**"] });
+      expect(e.batches).toBe(1);
+      expect(e.ownPromptCalls).toBe(1);
+    });
+
+    test("without paths every batch counts, whatever the object form", () => {
+      expect(estimateFor(code, patrolConfig, undefined, { runs: "beside" }).ownPromptCalls).toBe(3);
+    });
+  });
+});
+
+describe("ownPromptRunsOn", () => {
+  const f = (filename: string, previous_filename?: string) => ({
+    ...file(filename, 1),
+    ...(previous_filename ? { previous_filename } : {}),
+  });
+
+  test("is true for an unscoped prompt and for instead whatever the scope, and false with no prompt", () => {
+    expect(ownPromptRunsOn({ runs: "beside" }, [f("a.ts")])).toBe(true);
+    expect(ownPromptRunsOn({ runs: "beside", paths: [] }, [f("a.ts")])).toBe(true);
+    expect(ownPromptRunsOn({ runs: "instead", paths: ["docs/**"] }, [f("a.ts")])).toBe(true);
+    expect(ownPromptRunsOn(undefined, [f("a.ts")])).toBe(false);
+  });
+
+  test("a scoped beside prompt runs when any file, or the name a file was renamed from, matches any glob", () => {
+    const own = { runs: "beside" as const, paths: ["docs/**", "*.sql"] };
+    expect(ownPromptRunsOn(own, [f("src/a.ts"), f("docs/x.md")])).toBe(true);
+    expect(ownPromptRunsOn(own, [f("src/a.ts"), f("db/init.sql")])).toBe(false);
+    expect(ownPromptRunsOn(own, [f("src/a.ts", "docs/old.md")])).toBe(true);
+    expect(ownPromptRunsOn(own, [f("src/a.ts")])).toBe(false);
   });
 });

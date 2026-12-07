@@ -15,6 +15,11 @@ export type OwnPromptSource = { kind: "commit"; sha: string } | { kind: "working
 export interface OwnPromptSetting {
   file: string;
   runs: OwnPromptRole;
+  /**
+   * Globs that scope a `beside` prompt: its call runs only on batches that hold at least one
+   * matching file. Absent means every batch. Never set for `instead`, which is patrol's own call.
+   */
+  paths?: string[];
 }
 
 export interface OwnPrompt extends OwnPromptSetting {
@@ -29,6 +34,10 @@ export interface OwnPromptRecord {
   batches: number;
   skipped?: number;
   unusable?: number;
+  /** The `paths` scope of a `beside` prompt, when it has one. */
+  paths?: string[];
+  /** How many of `batches` the scope left out because no file of the batch matched `paths`. */
+  outOfScope?: number;
 }
 
 export const ownPromptFrom = (source: OwnPromptSource) => (source.kind === "commit" ? `commit ${source.sha.slice(0, 7)}` : "working tree");
@@ -36,15 +45,23 @@ export const ownPromptFrom = (source: OwnPromptSource) => (source.kind === "comm
 export function ownPromptNote(record: OwnPromptRecord): string {
   if (record.runs === "instead")
     return `${record.file} (${record.from}), ran instead of patrol's task: Wachiman's own patrol task did not run`;
-  const plural = (n: number) => `${n} of ${record.batches} batch${record.batches === 1 ? "" : "es"}`;
+  const outOfScope = record.outOfScope ?? 0;
+  const applicable = record.batches - outOfScope;
+  const plural = (n: number) => `${n} of ${applicable} batch${applicable === 1 ? "" : "es"}`;
+  const scope =
+    outOfScope > 0 && record.paths?.length
+      ? `; it is limited to ${record.paths.join(", ")}, so it did not run on ${outOfScope} batch${outOfScope === 1 ? "" : "es"} with no such file`
+      : "";
+  if (applicable === 0)
+    return `${record.file} (${record.from}), did not run on any batch${scope || " (no batch holds a file under its paths)"}`;
   const skipped = record.skipped
     ? `; it did not run on ${plural(record.skipped)} (no room for the extra call, or the batch did not start)`
     : "";
   const unusable = record.unusable ? `; it returned nothing usable on ${plural(record.unusable)}` : "";
-  if (record.skipped === record.batches) {
-    return `${record.file} (${record.from}), did not run on any batch (no room for the extra call, or the batch did not start)`;
+  if (record.skipped === applicable) {
+    return `${record.file} (${record.from}), did not run on any batch (no room for the extra call, or the batch did not start)${scope}`;
   }
-  return `${record.file} (${record.from}), ran beside patrol${skipped}${unusable}`;
+  return `${record.file} (${record.from}), ran beside patrol${skipped}${unusable}${scope}`;
 }
 
 export function loadOwnPrompt(setting: OwnPromptSetting, source: OwnPromptSource, read: () => Buffer | null): OwnPrompt {

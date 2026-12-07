@@ -878,7 +878,7 @@ export async function runLocal(
         reviewable.map((f) => f.filename),
       ),
     );
-    const warning = sizeWarning(estimateFor(kept, config, input.pathRules, input.ownPrompt?.runs), config.budgetUsd, config.model, room);
+    const warning = sizeWarning(estimateFor(kept, config, input.pathRules, input.ownPrompt), config.budgetUsd, config.model, room);
     if (warning) io.stderr(warning);
     const usage = await usageOpening;
     const recorder = usage.begin(

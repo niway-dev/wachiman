@@ -1,6 +1,6 @@
 # A repository runs its own review prompt, and every finding names the call that produced it
 
-- **Status:** proposed (2026-12-03), nothing built. Tracker: [NIW2-946](https://linear.app/niway/issue/NIW2-946/wachiman-a-repository-runs-its-own-review-prompt-beside-or-instead-of).
+- **Status:** proposed (2026-12-03). Layers 1 to 3 are built. Layer 4 (GitHub Actions) is built for both roles, with `prompt.paths`, as amended on 2026-12-06 below. Tracker: [NIW2-946](https://linear.app/niway/issue/NIW2-946/wachiman-a-repository-runs-its-own-review-prompt-beside-or-instead-of).
 - **ADRs:** [a repository may run its own review prompt beside or instead of patrol's task](../adr/0069-a-repository-may-run-its-own-review-prompt-beside-or-instead-of-patrols-task-and-the-review-says-so.md), [every finding records the calls that produced it](../adr/0070-every-finding-records-the-calls-that-produced-it-and-the-engine-assigns-them.md).
 
 ## Summary (one minute)
@@ -58,7 +58,7 @@ flowchart LR
 | 1 | Finding sources: stamped per call, kept through deduplication and verification, written to the result, the run files and the index | AC1, AC2, AC3, AC4 | 🟡 Medium | — |
 | 2 | Own prompt beside patrol in `wachiman local`: the setting, the flag, the extra call, the estimate, the summary line | AC5, AC6, AC7, AC8, AC10, AC14, AC15, AC17 | 🟡 Medium | 1 |
 | 3 | Own prompt instead of patrol's task in `wachiman local` | AC9 | 🟡 Medium | 2 |
-| 4 | The beside role in GitHub Actions: read at the base commit, counted by the room gate, marked in the comment | AC11, AC12, AC13, AC16 | 🔴 High | 2 |
+| 4 | The beside and instead roles in GitHub Actions: read at the base commit, counted by the room gate, marked in the comment, optionally scoped by `prompt.paths` | AC11, AC12, AC13, AC16, AC18 | 🔴 High | 2, 3 |
 
 ## Open questions
 
@@ -73,14 +73,14 @@ flowchart LR
    prompt finds more as its own call, because experiment 1 of the research note needs them to run.
    Default: accept that order, keep the roles local and undocumented on the website until
    experiment 1 is scored, and start layer 4 only if the beside call beats both the focus file and
-   patrol repeated at equal spend. Layer 4 brings only the beside role to GitHub Actions; the
-   instead role stays local until its own arm of experiment 1 is scored.
+   patrol repeated at equal spend. *Superseded 2026-12-06:* layer 4 was built for both roles without
+   waiting for that score (see the amendment in "Layer 4"); the score now decides what the website
+   may claim.
 5. **A failed own-prompt call beside patrol.** Default: like a K9 unit: patrol's findings are posted,
    the summary says the own prompt did not run, and the batch is not retried for it.
 
 ## Out of scope
 
-- The instead role in GitHub Actions.
 - A second provider in the same review, and a partner call on another provider.
 - A model or provider per call.
 - Cheap watcher calls with a noise filter.
@@ -119,6 +119,7 @@ flowchart LR
 - [ ] **AC15** The provider request of an own-prompt call has the same tool list and the same readable directories as the patrol call of the same batch.
 - [ ] **AC16** In Actions, a configured prompt file that does not exist at the base commit does not stop the review: it runs as if no own prompt were set, and the comment says the file was not found.
 - [ ] **AC17** A batch that runs the patrol call alone for lack of room makes no beside call, and the summary says on how many batches the own prompt did not run. On a retry of a batch, a beside result from the first attempt is kept and the call is not made again.
+- [ ] **AC18** With `prompt.paths` set on a `beside` prompt, the own-prompt call runs only on batches that hold a file matching one of the globs; the estimate and the room count only those batches, and the summary says how many batches the scope left out. `paths` on an `instead` prompt is ignored with a notice.
 
 ---
 
@@ -191,9 +192,10 @@ the framing, outside the file's reach.
   same way and the call is not made again, while a beside call that failed in the first attempt
   stays dropped (open question 5: not retried).
 - **Instead** (layer 3): the patrol call's task section is the file's text. Everything else the
-  patrol call does (contracts, claim assignments, thread replies) follows its current prompt; the
-  layer's plan says which sections belong to "the task" and which to the framing, and AC9 checks
-  the first.
+  patrol call does (claim assignments, thread replies) follows its current prompt. *Amended
+  2026-12-06:* the task also owns the risk facts paragraph, the "what the change does to the running
+  product" questions with their `contracts`, and the data-path questions, so none of them is added
+  under `instead`, locally or in Actions; AC9 checks that.
 - **Where the file comes from.** From the setting, read like the focus file: at the merge base in
   `wachiman local`, so a branch under review cannot change it. From the flag, read from the
   working tree as given; the summary then says "working tree" in place of a commit.
@@ -212,6 +214,35 @@ the framing, outside the file's reach.
   count, and AC17's summary line reports the batches that then skipped.
 
 ### Layer 4: GitHub Actions
+
+**Amendment (2026-12-06).** Layer 4 now brings both roles to GitHub Actions, on the owner's decision to make
+bring-your-own-prompt first-class there. [ADR 0069](../adr/0069-a-repository-may-run-its-own-review-prompt-beside-or-instead-of-patrols-task-and-the-review-says-so.md)
+decision 7 had held the roles back until measurement; its reopen condition is replaced by that decision (the
+ADR carries a note). What changed from the text below:
+
+- `instead` runs in Actions. The patrol call's task is the file's text, with none of Wachiman's own task:
+  no risk facts paragraph, no "what the change does to the running product" questions, no data-path
+  questions. `patrol-v2` works with it: the hunk ledger and its check are added to the file's task, and
+  findings keep the source `prompt`.
+- `prompt.paths` (a glob or a list of globs, `beside` only, AC18) runs the extra call only on batches that
+  hold a matching file. The estimate, the call count that sizes a batch's room and the summary all count
+  only those batches; the summary says how many batches the scope left out. With `instead` it is ignored
+  with a notice.
+- A finding of the prompt's call on a file the change did not touch is kept when the file and the 1-based
+  line exist at the head. A path that leaves the repository, a bad line, or a file another batch changed is
+  dropped.
+- The file is read through the contents API at the base commit. A missing, unreadable, empty, over-64 KB or
+  non-UTF-8 file degrades to a review without the own prompt (AC16), with a warning in the log and an "Own
+  prompt not used" notice in the comment. A pull request that edits the file gets an "Own prompt changed"
+  notice (AC11).
+- The comment marks each finding of the call with `📝 Own prompt` (and a "Raised by" row inline), and the
+  footer's cost line names the file, the base commit, the role and, for `instead`, that the patrol task did
+  not run (AC12). Both sit in the existing slots (notices and footer) and need no new slot, so ADR 0055 is
+  not amended.
+
+The `prompt` key is the opt-in: a repository that set it only for `wachiman local` gets it in
+Actions on upgrade. The own prompt is read before the room gate's estimate, because a `beside` call is
+paid for. The original text of the layer follows.
 
 The beside role only. Read at the base commit, as [ADR 0049](../adr/0049-model-and-effort-in-wachiman-yml-read-from-the-base-commit.md)
 does for `model`, `effort` and `mode`. The room gate

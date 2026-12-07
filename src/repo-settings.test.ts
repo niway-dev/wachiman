@@ -51,6 +51,31 @@ describe("parseRepoSettings", () => {
       expect(parseRepoSettings("prompt:\n  file: a.md\n  runs: instead\n").prompt).toEqual({ file: "a.md", runs: "instead" });
     });
 
+    describe("paths", () => {
+      const read = (paths: string, runs = "beside") => parseRepoSettings(`prompt:\n  file: a.md\n  runs: ${runs}\n  paths: ${paths}\n`);
+
+      test("a glob, or a list of globs, scopes a beside prompt", () => {
+        expect(read("'docs/**'").prompt).toEqual({ file: "a.md", runs: "beside", paths: ["docs/**"] });
+        expect(read("['docs/**', ' src/db/** ']").prompt).toEqual({ file: "a.md", runs: "beside", paths: ["docs/**", "src/db/**"] });
+      });
+
+      test.each([["[]"], ["3"], ["['a', 3]"], ["['']"], ["'  '"]])("%s ignores the whole prompt with a notice", (paths) => {
+        const settings = read(paths);
+        expect(settings).not.toHaveProperty("prompt");
+        expect(settings.reviewNotices?.[0]).toContain("prompt.paths must be a glob or a non-empty list of globs");
+      });
+
+      test("instead keeps the prompt without the scope and says why", () => {
+        const settings = read("'docs/**'", "instead");
+        expect(settings.prompt).toEqual({ file: "a.md", runs: "instead" });
+        expect(settings.reviewNotices?.[0]).toContain("paths applies only to runs: beside");
+      });
+
+      test("no paths key leaves the prompt as it was", () => {
+        expect(parseRepoSettings("prompt:\n  file: a.md\n").prompt).not.toHaveProperty("paths");
+      });
+    });
+
     test("a role that is neither is ignored with a notice that names both, and the other keys are kept", () => {
       const settings = parseRepoSettings("effort: high\nprompt:\n  file: a.md\n  runs: before\n");
       expect(settings).not.toHaveProperty("prompt");
