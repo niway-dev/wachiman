@@ -19,7 +19,16 @@ import { loadConfig, UsageError } from "./config";
 import type { WachimanConfigV1 } from "./accounts/config";
 import { toResultV1 } from "./formats";
 import { DEFAULT_MAX_DEPTH, localFiles } from "./connectors/local-git";
-import { LOCAL_FLAGS, localUsage, parseLocalArgs, readInputFile, runLocal, sizeWarning, webFetchRefusal, withContextGraphFlag } from "./local";
+import {
+  LOCAL_FLAGS,
+  localUsage,
+  parseLocalArgs,
+  readInputFile,
+  runLocal,
+  sizeWarning,
+  webFetchRefusal,
+  withContextGraphFlag,
+} from "./local";
 import { parseAskArgs } from "./local-ask";
 import { entryId } from "./memory/entries";
 import { repositoryKey } from "./history/store";
