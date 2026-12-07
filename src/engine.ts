@@ -4521,7 +4521,10 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
   // The lead squad (`WACHIMAN_EXP_LEAD`, off by default): after patrol, before the confidence rule, the verifier and the anchors.
   let squadTurns = 0;
   if (options.lead && parts.length > 0 && !refused) {
-    const squad = await leadSquadStep(core, options, options.lead, context, kept, graphFacts, merged, batchTotal - spent);
+    const squad = await leadSquadStep(core, options, options.lead, context, kept, graphFacts, merged, batchTotal - spent, {
+      reviewedFiles: new Set(kept.map((f) => f.filename)),
+      changedFiles: new Set([...touchedPathsOf(input.files), ...(options.changedPaths ?? [])]),
+    });
     if (squad) {
       spent += squad.costUsd;
       usage = addUsage(usage, squad.usage);
@@ -4823,6 +4826,7 @@ async function leadSquadStep(
   graph: ContextGraph | undefined,
   patrol: ReviewOutput,
   room: number,
+  scope: { reviewedFiles: ReadonlySet<string>; changedFiles: ReadonlySet<string> },
 ): Promise<LeadSquadResult | undefined> {
   const gate = shouldRunLead(kept, graph, patrol, selectQuestions(kept), fileKind);
   if (!gate.run) {
@@ -4851,6 +4855,8 @@ async function leadSquadStep(
       callBudgetUsd: options.batchBudgetUsd,
       minCallUsd: MIN_BATCH_USD,
       maxTasks: lead.maxTasks,
+      reviewedFiles: scope.reviewedFiles,
+      changedFiles: scope.changedFiles,
       source: { provider: core.provider.name, model: options.model },
       log: core.log,
       warn: core.warn,

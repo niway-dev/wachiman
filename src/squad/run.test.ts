@@ -1,5 +1,5 @@
-import { beforeAll, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SEVERITY } from "../engine";
@@ -26,6 +26,9 @@ beforeAll(() => {
   writeFileSync(join(headDir, "src/changed.ts"), "a\nb\nc\nd\ne\n");
   // Not in the diff: the squad may still cite it.
   writeFileSync(join(headDir, "src/untouched.ts"), "1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n");
+});
+afterAll(() => {
+  rmSync(headDir, { recursive: true, force: true });
 });
 
 const task = (over: Partial<LeadTask> = {}): LeadTask => ({
@@ -93,6 +96,8 @@ function run(call: SquadCall, over: Partial<LeadSquadInput> = {}) {
     callBudgetUsd: 0.75,
     minCallUsd: 0.05,
     maxTasks: 3,
+    reviewedFiles: new Set(["src/changed.ts", "src/untouched.ts"]),
+    changedFiles: new Set(["src/changed.ts"]),
     call,
     source: { provider: "fake", model: "fake-model" },
     log: (l) => void logs.push(l),
@@ -165,7 +170,7 @@ describe("the lead squad", () => {
       answer({ verdict: "safe" }),
     ]);
     expect((await run(many.call, { maxTasks: 9 })).specialists).toBe(3);
-    expect(two.requests[0]!.prompt).toContain("up to\n2 specialists");
+    expect(two.requests[0]!.prompt).toMatch(/up to\s+2 specialists/);
   });
 
   test("a task that starts at a file the head does not have is dropped, and a valid one after it still runs", async () => {
@@ -224,6 +229,25 @@ describe("the lead squad", () => {
   test("a location with the checkout's directory in front of it is made relative", async () => {
     const { call } = scripted({ escalate: true, reason: "r", tasks: [task()] }, [answer({ location: `${headDir}/src/changed.ts:4` })]);
     expect((await run(call)).findings.map((f) => `${f.path}:${f.line}`)).toEqual(["src/changed.ts:4"]);
+  });
+
+  test('"breaks" at a line of a file too large to count is dropped with a warning', async () => {
+    const { call } = scripted({ escalate: true, reason: "r", tasks: [task()] }, [answer()]);
+    const r = await run(call, { lineCounter: () => Number.MAX_SAFE_INTEGER });
+    expect(r.findings).toEqual([]);
+    expect(r.breaks).toBe(0);
+    expect(r.warnings.join("\n")).toContain('"breaks" at "src/untouched.ts:7", which is not a line of the head');
+  });
+
+  test('"breaks" at a file the change touches but the review leaves out of its scope is dropped with a warning', async () => {
+    const { call } = scripted({ escalate: true, reason: "r", tasks: [task()] }, [answer()]);
+    const r = await run(call, {
+      changedFiles: new Set(["src/changed.ts", "src/untouched.ts"]),
+      reviewedFiles: new Set(["src/changed.ts"]),
+    });
+    expect(r.findings).toEqual([]);
+    expect(r.breaks).toBe(0);
+    expect(r.warnings.join("\n")).toContain("the change touches that this review excludes or leaves out of its scope");
   });
 
   test('"breaks" at a path that does not exist is dropped with a warning', async () => {

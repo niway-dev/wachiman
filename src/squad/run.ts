@@ -7,6 +7,7 @@
  * findings it returns. A failed call is a warning, never a failed review.
  */
 import { repoLineCounter, type LineCounter } from "../contracts";
+import { countable } from "../sibling-references";
 import type { Contract } from "../contracts";
 import type { TokenUsage } from "../cost";
 import { NO_USAGE, addUsage } from "../cost";
@@ -53,6 +54,10 @@ export interface LeadSquadInput {
   minCallUsd: number;
   /** `WACHIMAN_LEAD_MAX_TASKS`; never above `MAX_TASKS`. */
   maxTasks: number;
+  /** The files the review reviewed (its kept files). */
+  reviewedFiles: ReadonlySet<string>;
+  /** The files the change touches, whether or not the review covers them. */
+  changedFiles: ReadonlySet<string>;
   call: SquadCall;
   /** The provider and model that the findings' `sources` name. */
   source: Pick<FindingSource, "provider" | "model">;
@@ -268,11 +273,20 @@ export async function runLeadSquad(input: LeadSquadInput): Promise<LeadSquadResu
     else {
       total.breaks++;
       const where = splitLocation(read.location, input.headDir);
-      const count = lines(where.path);
-      if (count === null || where.line === undefined || where.line < 1 || where.line > count) {
+      // A file too large to count is not checked, so a finding on it is dropped, as the engine drops its own.
+      const fileLines = countable(lines(where.path));
+      if (fileLines === null || where.line === undefined || where.line < 1 || where.line > fileLines) {
         total.breaks--;
         input.warn(
           `The lead squad's ${name} said "breaks" at "${read.location}", which is not a line of the head; the finding is dropped.`,
+        );
+        continue;
+      }
+      // The change touches this file but the review leaves it out of its scope: nobody reviewed its change.
+      if (input.changedFiles.has(where.path) && !input.reviewedFiles.has(where.path)) {
+        total.breaks--;
+        input.warn(
+          `The lead squad's ${name} said "breaks" at "${read.location}", a file the change touches that this review excludes or leaves out of its scope; the finding is dropped.`,
         );
         continue;
       }
