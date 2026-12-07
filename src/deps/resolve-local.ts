@@ -109,6 +109,24 @@ function parseGoMod(text: string): GoModFile {
 }
 
 /** Repository-relative and inside the repository: no absolute path, no `..`, no NUL. */
+/**
+ * A module path from a branch's own files (a `go.mod` or an import): it names a directory under the cache or the
+ * package folder, so `.`, `..` and empty segments, absolute paths and backslashes are refused. Otherwise a
+ * `require ../../x` could point the read access at any directory on the reviewer's machine.
+ */
+function isSafeModulePath(path: string): boolean {
+  return (
+    path !== "" &&
+    !path.startsWith("/") &&
+    !path.includes("\\") &&
+    !path.includes("\0") &&
+    path.split("/").every((segment) => segment !== "" && segment !== "." && segment !== "..")
+  );
+}
+
+/** A Go module version as `go.mod` writes it, such as `v1.2.3`, `v0.0.0-20240101-abc+incompatible`. */
+const SAFE_GO_VERSION = /^v[0-9A-Za-z.+-]+$/;
+
 function isRepoPath(file: string): boolean {
   return file !== "" && !file.startsWith("/") && !file.includes("\0") && !file.split("/").includes("..");
 }
@@ -154,6 +172,7 @@ function versionOf(packageDir: string): string | undefined {
  * A symlink (pnpm's store) is followed to the real directory, which is what gets reported.
  */
 function resolveTs(localRepoDir: string, fileDir: string, name: string): ResolvedDep | undefined {
+  if (!isSafeModulePath(name)) return undefined;
   let dir = fileDir;
   for (;;) {
     const real = realDirectory(join(localRepoDir, dir, "node_modules", name));
@@ -184,6 +203,7 @@ function resolveGo(
   }
   if (module === undefined || mod.replaced.has(module)) return undefined;
   const version = mod.requires.get(module)!;
+  if (!isSafeModulePath(module) || !SAFE_GO_VERSION.test(version)) return undefined;
   const real = realDirectory(join(goModCache, `${escapeModulePath(module)}@${version}`));
   return real ? { name: module, version, dir: real } : undefined;
 }

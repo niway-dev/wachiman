@@ -204,14 +204,40 @@ describe("resolveLocalDeps: limits, skips and the prompt note", () => {
 
   test("a deleted changed file, a file outside the checkout and an unreadable file add nothing", () => {
     const local = tree({ "node_modules/lexical/package.json": pkg("lexical", "0.49.0") });
-    const head = tree({ "kept.ts": `import "lexical";\n` });
+    // The checkout is `head/`; `outside.ts` sits beside it and imports a package that is installed.
+    const root = tree({
+      "head/kept.ts": `export const x = 1;\n`,
+      "head/sub": null,
+      "outside.ts": `import "lexical";\n`,
+    });
     const deps = resolveLocalDeps({
       localRepoDir: local,
-      headDir: head,
-      files: ["gone.ts", "../kept.ts", "kept.ts"],
+      headDir: join(root, "head"),
+      files: ["gone.ts", "../outside.ts", "sub", "kept.ts"],
       goModCache: "/none",
     });
-    expect(deps.entries.map((e) => e.name)).toEqual(["lexical"]);
+    expect(deps.entries).toEqual([]);
+  });
+
+  test("a module name that climbs out of node_modules or the cache is refused, even when the target exists", () => {
+    const local = tree({ "package.json": pkg("root", "1.0.0"), "node_modules/x/package.json": pkg("x", "1.0.0") });
+    const head = tree({ "a.ts": `import "@../..";\n` });
+    expect(resolveLocalDeps({ localRepoDir: local, headDir: head, files: ["a.ts"], goModCache: "/none" }).entries).toEqual([]);
+  });
+
+  test("a Go require that climbs out of the module cache is refused, even when the target exists", () => {
+    const root = tree({ "escape@v1.0.0/x.go": "", "cache/keep": "" });
+    const head = tree({
+      "go.mod": `module example.com/app\n\nrequire ../escape v1.0.0\n`,
+      "main.go": `package main\n\nimport _ "../escape"\n`,
+    });
+    const deps = resolveLocalDeps({
+      localRepoDir: tree({}),
+      headDir: head,
+      files: ["main.go"],
+      goModCache: join(root, "cache"),
+    });
+    expect(deps.entries).toEqual([]);
   });
 
   test("the note lists each resolved path, is deterministic, and stays within about 2 KB", () => {
