@@ -53,7 +53,7 @@ flowchart LR
 | 8 | Without `--force`, the seed runs only when fewer than 5 entries are loaded | The memory seed issue's default for its open question 1 | — |
 | 9 | `--at <commit>` reads files at that commit and only pull requests merged before it | The replay needs the seed to see only history before the evaluated commits | — |
 | 10 | Remote: a reusable workflow with only a `workflow_call` trigger; the consumer's caller uses `workflow_dispatch`. A drafting job with read-only permissions calls the model and hands the drafts on as an artifact; a writing job with no model call re-runs the hygiene check and writes through the existing `wachiman/memory` path, one commit per entry, one draft pull request; when the branch or its draft pull request already exists, the commits are added to it, as `proposeCandidate` does today. That pull request is the approval: memory is read from the base commit, so nothing takes effect until a person merges it. The workflow takes the same `operator` input as `wachiman-memory.yml` and refuses a run dispatched by anyone else; that dispatch is the explicit request ADR 0056 decision 11 requires before Wachiman writes a memory branch to a repository with no memory. The pull request body says the entries are seed drafts awaiting review and lists each entry's evidence; each entry is its own commit, so a reviewer drops an unwanted one before merging | Wachiman never pushes a memory branch unasked. Review threads hold text other people wrote, so the job that reads them holds no write token; what reaches the writing job is model output, re-checked by the hygiene rules in code, and a person still merges the pull request | 0075 (new), amends 0056 |
-| 11 | The seed stores no code map. Tree-sitter, when it lands, checks scopes and named symbols; it never derives a scope | The independent attack in the memory seed issue showed where code is today is not where a rule applies | 0075 (new) |
+| 11 | The seed stores no code map. Tree-sitter (layer 4, built) checks scopes and named symbols; it never derives a scope | The independent attack in the memory seed issue showed where code is today is not where a rule applies | 0075 (new) |
 
 ## Layers
 
@@ -62,7 +62,7 @@ flowchart LR
 | 1 | Scope filtering before the prompt, and where `propose` writes a new committed entry | AC1, AC2, AC3, AC4, AC19 | 🟡 Medium | — |
 | 2 | `seed` evidence source and `wachiman memory seed` in local mode | AC5, AC6, AC7, AC8, AC9, AC10, AC18 (its own outbound calls) | 🟡 Medium | 1 |
 | 3 | Remote mode: manual reusable workflow, one draft pull request | AC11, AC12, AC13, AC18 (the workflow) | 🟡 Medium | 1, 2 |
-| 4 | Tree-sitter assists: scope counterexamples, named-symbol check, area-table proposal | AC14, AC15, AC16 | 🔴 High | 2, the context graph's tree-sitter layer on `main` |
+| 4 | Tree-sitter assists: scope counterexamples, named-symbol check, area-table proposal | AC14, AC15, AC16 | 🔴 High | 2, the syntax index on `main` (ADR 0074) |
 | 5 | Replay with and without the seed, and the docs | AC17, AC18 | 🟢 Low | 2 |
 
 ## Open questions
@@ -78,7 +78,7 @@ flowchart LR
 - Running the seed automatically, on a schedule or on push.
 - A stored code map, personal or committed (decision 11; reopen condition in ADR 0075).
 - Proposing edits to, or removal of, existing entries.
-- Layer 4 while the context graph's tree-sitter layer is not on `main`: it becomes a follow-up issue.
+- Checking named symbols during a review (against the base and head snapshots, with the symbol's file added to `holds while`): layer 4 checks them in `memory check` only, on the working tree. Review-time checks are a follow-up.
 
 ## Failures this must protect against
 
@@ -106,9 +106,9 @@ flowchart LR
 - [ ] **AC11** The reusable seed workflow's only trigger is `workflow_call`, the caller example in the docs uses `workflow_dispatch`, and the job that calls the model has no write permission; a test fails on any other trigger or on write permission in the drafting job.
 - [ ] **AC12** The remote seed opens one draft pull request on `wachiman/memory` with one commit per valid draft, through the existing write path, and its body says the entries are seed drafts awaiting review with each entry's evidence (fake test with git and `gh` seams).
 - [ ] **AC13** A remote seed with no valid draft opens no pull request and says so.
-- [ ] **AC14** *(deferred to the follow-up issue while the context graph's tree-sitter layer is not on `main`)* When the context graph can parse the repository, the seed lists scope counterexamples (matching files outside the proposed scope) next to each draft; it never changes the scope itself.
-- [ ] **AC15** *(deferred to the follow-up issue while the context graph's tree-sitter layer is not on `main`)* At review time an entry that names a symbol is checked against the base and head snapshots and reported `missing`, `ambiguous` or `unsupported`; a found symbol never marks the entry validated, and its file is added to `holds while`.
-- [ ] **AC16** *(deferred to the follow-up issue while the context graph's tree-sitter layer is not on `main`)* The seed proposes an area table from the parsed module structure, falling back to directory structure without a grammar.
+- [x] **AC14** When the syntax index can parse the repository and the checked-out tree is the commit the seed reads, the seed lists scope counterexamples (files outside the proposed scope that define or use a symbol the draft names) next to each draft, in the convention seed and in `--invariants`; it never changes the scope itself. Without a checked-out commit it says so in one line.
+- [x] **AC15** `memory check` checks every symbol an entry names against the syntax index of the working tree and reports `missing` and `ambiguous` as warnings and `unsupported` as a note; a found symbol never marks the entry validated, and when its defining file is outside the scope and `holds while` a suggestion names it. *Review time, with base and head snapshots and adding the file to `holds while` automatically, is not built: the follow-up in "Out of scope".*
+- [x] **AC16** The seed proposes an area table from the parsed module structure (workspace packages, Go packages), falling back to directory structure without a grammar, only when the repository has no `index.md`.
 - [ ] **AC17** `docs/memory-replay.md` Results holds a run with the seeded arm and the no-memory arm per its protocol, or says it has not run and why.
 - [ ] **AC18** `docs/cli.md` documents `memory seed` and the workflow, `docs/on-your-machine.md` lists what the seed sends (repository files and review comments to the model provider, the `gh` reads, and in remote mode the branch and pull request it writes), and no doc claims the seed improves reviews unless AC17 shows it.
 - [ ] **AC19** Layer 1 lands as a `fix(memory):` commit whose message says reviews with memory no longer show conventions outside their scope, so the release changelog carries the note ADR 0064 asks of a bug fix a consumer may rely on.
@@ -197,12 +197,16 @@ for a seed run is its own text (seed drafts awaiting review, each entry's eviden
 
 ### Tree-sitter assists (layer 4)
 
-As decided in the memory seed issue after the independent attack: tree-sitter reports scope
-counterexamples to the person approving, checks named symbols against named base and head
-snapshots with three outcomes (`missing`, `ambiguous`, `unsupported`), adds the symbol's file to
-`holds while`, never counts as validation, and proposes the area table. It depends on the context
-graph's tree-sitter layer (ADR 0074 on its own branch). That layer is not on `main` on 2026-12-05,
-so this layer is not built here; a follow-up issue tracks it.
+Built in `src/memory/ast-assist.ts` on the syntax index of ADR 0074 (`buildIndex`, the files of
+`indexableFiles`). It reports and never decides, as decision 11 says: a scope counterexample is a
+file outside the draft's scope that defines or uses a symbol the draft names, listed for the person
+approving; a named symbol is `found`, `missing`, `ambiguous` (several files define it and the entry's
+scope does not pick one) or `unsupported` (no grammar for its scope); an area table comes from the
+workspace packages and Go packages the index read, falling back to directories. A found symbol is
+never validation. The index reads the files on disk, so the seed runs it only when the commit it reads
+is the checked-out one, and otherwise says so; `memory check` reads the working tree, which is the
+tree an author is about to commit. The assists add output only: nothing is written and no draft or
+entry changes.
 
 ### Replay (layer 5)
 

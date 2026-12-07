@@ -852,13 +852,14 @@ const MEMORY_USAGE = [
   "wachiman memory archive <id> [--repo-dir <dir>]",
   "wachiman memory report [--since <date>] [--format terminal|json] [--repo-dir <dir>]",
   "wachiman memory candidates [--format terminal|json] [--repo-dir <dir>]",
-  "wachiman memory add --kind convention|exception --scope <glob> --rule <text> --why <text> [options]",
+  "wachiman memory add --kind convention|exception|invariant --scope <glob> --rule <text> --why <text> [options]",
   "wachiman memory show <id> [--repo-dir <dir>]",
   "wachiman memory propose <id> [--personal | --team] [--repo-dir <dir>]",
   "wachiman memory propose --from-personal [<id>...] [--repo-dir <dir>]",
   "wachiman memory remember <pr> [--repo-dir <dir>]",
   "wachiman memory seed [--at <commit>] [--limit-prs <n>] [--force] [--format terminal|json] [--output <file>] [--profile <name>] [--repo-dir <dir>]",
   "wachiman memory seed --accept <id>... [--repo-dir <dir>]",
+  "wachiman memory seed --invariants --at <commit> [--output <file>] [--format terminal|json] [--profile <name>] [--repo-dir <dir>]",
 ].join("\n");
 const memoryPage: Page = {
   usage: MEMORY_USAGE,
@@ -916,7 +917,7 @@ const memoryPage: Page = {
       docs: MEMORY_DOCS,
     },
     add: {
-      usage: "wachiman memory add --kind convention|exception --scope <glob> --rule <text> --why <text> [options]",
+      usage: "wachiman memory add --kind convention|exception|invariant --scope <glob> --rule <text> --why <text> [options]",
       summary:
         "Record a drafted entry as a candidate, with its first piece of evidence. This is how a coding agent hands over the entry it drafted from the code and the owner's intent; no model is called here. The same entry again (same kind, scope, rule, why and holds-while) only adds evidence.",
       options: [
@@ -992,9 +993,9 @@ const memoryPage: Page = {
     },
     seed: {
       usage:
-        "wachiman memory seed [--at <commit>] [--limit-prs <n>] [--force] [--format terminal|json] [--output <file>] [--profile <name>] [--repo-dir <dir>]\nwachiman memory seed --accept <id>... [--repo-dir <dir>]",
+        "wachiman memory seed [--at <commit>] [--limit-prs <n>] [--force] [--format terminal|json] [--output <file>] [--profile <name>] [--repo-dir <dir>]\nwachiman memory seed --accept <id>... [--repo-dir <dir>]\nwachiman memory seed --invariants --at <commit> [--output <file>] [--format terminal|json] [--profile <name>] [--repo-dir <dir>]",
       summary:
-        "Propose first memory entries for a repository that has few, in two steps. Without --accept it reads the repository's ADRs, linter configuration, CODEOWNERS and CONTRIBUTING.md at one commit, and the review threads of the merged pull requests before that commit, makes one model call on your signed-in Claude Code, and keeps up to 10 drafts on this machine, each shown in full with its id. It stops, with exit 0, when 5 or more entries are already loaded (index.md, every area file its table names, and your personal memory), before any model call or GitHub read. A draft takes no effect: `--accept <id>...` writes each draft you name into your personal memory, with its seed evidence. There is no accept-all.",
+        "Propose first memory entries for a repository that has few, in two steps. Without --accept it reads the repository's ADRs, linter configuration, CODEOWNERS and CONTRIBUTING.md at one commit, and the review threads of the merged pull requests before that commit, makes one model call on your signed-in Claude Code, and keeps up to 10 drafts on this machine, each shown in full with its id. It stops, with exit 0, when 5 or more entries are already loaded (index.md, every area file its table names, and your personal memory), before any model call or GitHub read. A draft takes no effect: `--accept <id>...` writes each draft you name into your personal memory, with its seed evidence. There is no accept-all. `--invariants` is a separate run: it reads the fix commits reachable from `--at` (never a later one), makes one model call, checks every draft against the files at `--at`, and prints up to 15 `kind: invariant` entries as a memory file for you to review and commit. It reads no pull request, has no gate and writes nothing to your repository or your personal memory.",
       options: [
         [
           "--at <commit>",
@@ -1002,8 +1003,15 @@ const memoryPage: Page = {
         ],
         ["--limit-prs <n>", "How many merged pull requests to read, newest created first, 1 to 1000 (default 100)"],
         ["--force", "Draft even when 5 or more entries are loaded"],
+        [
+          "--invariants",
+          "Mine invariant entries from the focused fix commits (1 to 5 files, at most 120 changed lines) reachable from --at, instead of drafting conventions. Needs --at for a reproducible result; takes no --force or --limit-prs",
+        ],
         ["--format terminal|json", "Terminal text (default) or the stable JSON object `wachiman.memory-seed/1`"],
-        ["--output <file>", "Write the result to this file instead of printing it"],
+        [
+          "--output <file>",
+          "Write the result to this file instead of printing it (with --invariants: the memory file, ready to commit as .wachiman/memory/invariants.md)",
+        ],
         ["--profile <name>", "The account to call the model with, as `wachiman local` takes it"],
         ["--accept <id>...", "Write the named drafts into your personal memory; each id is a deliberate choice, so `all` is refused"],
         REPO_DIR,

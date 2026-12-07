@@ -11,6 +11,8 @@ import { branchRepo, git, removeTempRepos } from "../../test/support/temp-repo";
 import { parseMemoryFile } from "./entries";
 import {
   candidatesDir,
+  evidenceLine,
+  parseEvidenceLine,
   isCandidate,
   newCandidate,
   proposability,
@@ -22,6 +24,7 @@ import {
   type Evidence,
 } from "./candidates";
 import { runMemory } from "./command";
+import { staleProblems } from "./seed";
 
 const temps: string[] = [];
 const temp = (prefix: string) => {
@@ -377,5 +380,73 @@ describe("the candidate lock", () => {
       }),
     ).toThrow("boom");
     expect(existsSync(lock)).toBe(false);
+  });
+});
+
+describe("invariant candidates and fix-commit evidence (layer 4 of the memory seed)", () => {
+  const INVARIANT = {
+    kind: "invariant",
+    scope: "src/**",
+    rule: "Every path that calls `takeLock` must reach `releaseLock`.",
+    why: "A lock that is never released stalls every later job.",
+    holdsWhile: "src/lock.ts",
+  };
+  const fixCommit = (commit: string): Evidence => ({ date: "2026-12-06", source: "seed", seed: "fix-commit", commit, agent: false });
+  const seedFile: Evidence = { date: "2026-12-06", source: "seed", seed: "file", file: "src/lock.ts", agent: false };
+
+  test("a candidate may be an invariant, and it round-trips through the entry text", () => {
+    const c = newCandidate(INVARIANT, fixCommit("a1b2c3d"), "2026-12-06");
+    expect(c.kind).toBe("invariant");
+    expect(isCandidate(JSON.parse(JSON.stringify(c)))).toBe(true);
+    const parsed = parseMemoryFile("invariants.md", renderEntry(c));
+    expect(parsed.problems).toEqual([]);
+    expect(parsed.entries[0]).toMatchObject({ kind: "invariant", id: c.id });
+    expect(renderEntry(c)).toContain("2026-12-06 seed from a fix commit, commit a1b2c3d");
+  });
+
+  test("a kind other than convention, exception or invariant is refused", () => {
+    expect(() => newCandidate({ ...INVARIANT, kind: "rule" }, seedFile, "2026-12-06")).toThrow(
+      'kind must be "convention", "exception" or "invariant"',
+    );
+  });
+
+  test("one fix commit or one file is enough alone for an invariant", () => {
+    expect(proposability(newCandidate(INVARIANT, fixCommit("a1b2c3d"), "2026-12-06"), 2)).toMatchObject({ proposable: true, counted: 1 });
+    expect(proposability(newCandidate(INVARIANT, seedFile, "2026-12-06"), 2).proposable).toBe(true);
+  });
+
+  test("a fix commit supports an invariant only, never a convention or an exception", () => {
+    for (const kind of ["convention", "exception"]) {
+      const q = proposability(newCandidate({ ...INVARIANT, kind, holdsWhile: undefined }, fixCommit("a1b2c3d"), "2026-12-06"), 2);
+      expect(q.proposable).toBe(false);
+      expect(q.counted).toBe(0);
+      expect(q.why).toContain("a fix commit only an invariant");
+    }
+  });
+
+  test("the same fix commit is not counted twice", () => {
+    const c = withEvidence(newCandidate(INVARIANT, fixCommit("a1b2c3d"), "2026-12-06"), [fixCommit("a1b2c3d"), fixCommit("b2c3d4e")]);
+    expect(c.evidence.map((e) => e.commit)).toEqual(["a1b2c3d", "b2c3d4e"]);
+  });
+
+  test("evidence with a commit that is not a hash is not a candidate", () => {
+    const c = newCandidate(INVARIANT, fixCommit("a1b2c3d"), "2026-12-06");
+    expect(isCandidate({ ...c, evidence: [{ ...fixCommit("not-a-hash") }] })).toBe(false);
+    expect(isCandidate({ ...c, evidence: [{ ...seedFile, commit: "a1b2c3d" }] })).toBe(false);
+  });
+
+  test("the hygiene check refuses a hash, a pull request, a date, a version pin or a line number in a rule or a why, never in evidence", () => {
+    const stale = (text: string) => staleProblems("rule", text).length > 0;
+    expect(stale("Since a1b2c3d4 every path that calls `takeLock` must reach `releaseLock`.")).toBe(true);
+    expect(stale("After #412 every path that calls `takeLock` must reach `releaseLock`.")).toBe(true);
+    expect(stale("As of 2026-12-06 `takeLock` must reach `releaseLock`.")).toBe(true);
+    expect(stale("`takeLock` from v1.2.3 must reach `releaseLock`.")).toBe(true);
+    expect(stale("`takeLock` in lock.ts:42 must reach `releaseLock`.")).toBe(true);
+    expect(stale("Every path that calls `takeLock` must reach `releaseLock`.")).toBe(false);
+    // The commit is evidence: it is written as evidence, where the check does not look.
+    expect(evidenceLine(fixCommit("a1b2c3d"))).toContain("commit a1b2c3d");
+    expect(parseEvidenceLine(evidenceLine(fixCommit("a1b2c3d")))).toEqual(fixCommit("a1b2c3d"));
+    expect(parseEvidenceLine("2026-12-06 seed from a fix commit, pull request 4")).toBeUndefined();
+    expect(parseEvidenceLine("2026-12-06 seed from a file, commit a1b2c3d")).toBeUndefined();
   });
 });

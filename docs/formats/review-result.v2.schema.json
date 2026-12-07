@@ -255,6 +255,22 @@
             }
           }
         },
+        "invariants": {
+          "description": "How many invariants the memory loaded and how many of them reached the prompt: an invariant is rendered, like a convention, only when one of its scope globs matches a file the run reviews. Present only when the loaded memory holds at least one invariant.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["loaded", "inScope"],
+          "properties": {
+            "loaded": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "inScope": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
         "leftOut": {
           "type": "array",
           "items": {

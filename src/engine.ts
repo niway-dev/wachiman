@@ -139,7 +139,10 @@ import {
   planExceptions,
   conventionCounts,
   conventionsNotice,
+  invariantCounts,
+  invariantsNotice,
   renderConventions,
+  renderInvariants,
   renderMuting,
   type ExceptionPlan,
   type MutedFinding,
@@ -4062,9 +4065,13 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
     // Every path the whole change touches, so a file the review excluded or scoped out is not taken for an untouched one.
     changedFiles: new Set([...touchedPathsOf(input.files), ...(options.changedPaths ?? [])]),
     meta: { title: change.title, body: change.description, author: change.author },
-    // The hand-written files first, then the learned conventions, which they outrank (ADR 0057). No exception is ever here.
+    // The hand-written files first, then the invariants and the learned conventions, which they outrank (ADR 0057). No exception is ever here.
     instructions:
       renderInstructions(input.instructions) +
+      renderInvariants(
+        options.memory,
+        kept.map((f) => f.filename),
+      ) +
       renderConventions(
         options.memory,
         kept.map((f) => f.filename),
@@ -4612,6 +4619,7 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
   const arm =
     options.priorityTrial && change.kind === "pull-request" && number ? armFor(change.repository.name, Number(number)) : undefined;
   const conventions = conventionCounts(options.memory, expected);
+  const invariants = invariantCounts(options.memory, expected);
   return {
     format: REVIEW_RESULT_V2,
     change,
@@ -4652,9 +4660,10 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
       options.memory,
       conventions,
       settled ? settled.texts[0] : memoryStep.text,
+      invariants,
     ),
     riskMap,
-    ...(options.memory ? { memory: { ...memoryRecord(options.memory), conventions } } : {}),
+    ...(options.memory ? { memory: { ...memoryRecord(options.memory), conventions, ...(invariants ? { invariants } : {}) } } : {}),
     ...(memoryStep.muted.length > 0 ? { muted: settled?.muted ?? memoryStep.muted } : {}),
     batches: reports,
     threadReplies,
@@ -4966,10 +4975,19 @@ async function matchExceptions<F extends Finding>(
   }
 }
 
-function withMemoryNotices(summary: string, memory: MemoryLoad | undefined, counts: ConventionCounts, muting?: string) {
-  const notices = [memory ? memoryNotice(memoryRecord(memory)) : undefined, memory ? conventionsNotice(counts) : undefined, muting].filter(
-    (n): n is string => n !== undefined,
-  );
+function withMemoryNotices(
+  summary: string,
+  memory: MemoryLoad | undefined,
+  counts: ConventionCounts,
+  muting?: string,
+  invariants?: ConventionCounts,
+) {
+  const notices = [
+    memory ? memoryNotice(memoryRecord(memory)) : undefined,
+    memory ? conventionsNotice(counts) : undefined,
+    memory ? invariantsNotice(invariants) : undefined,
+    muting,
+  ].filter((n): n is string => n !== undefined);
   return notices.reduce((text, notice) => (text === "" ? notice : `${text}\n\n${notice}`), summary);
 }
 

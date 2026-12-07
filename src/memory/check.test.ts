@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { UsageError } from "../config";
 import { parseRepoSettings } from "../repo-settings";
 import { git } from "../../test/support/temp-repo";
-import { checkMemory, runMemory } from "./command";
+import { checkMemory, runMemory, runMemoryWithAssists } from "./command";
 import { entryId } from "./entries";
 
 function entry(rule: string, scope: string, over: { why?: string } = {}) {
@@ -28,7 +28,48 @@ describe("checkMemory", () => {
   test("a malformed entry is reported with its file and line", () => {
     const bad = entry("rule", "src/**").replace("- kind: convention\n", "- kind: rule\n");
     const problems = check({ "index.md": INDEX([["src/**", "src.md"]]), "src.md": `# Src\n\n${bad}` });
-    expect(problems).toContainEqual({ file: "src.md", line: 5, message: 'kind must be "convention" or "exception", got "rule"' });
+    expect(problems).toContainEqual({
+      file: "src.md",
+      line: 5,
+      message: 'kind must be "convention", "exception" or "invariant", got "rule"',
+    });
+  });
+
+  describe("invariants", () => {
+    const invariant = (holdsWhile: string | undefined) => {
+      const fields = {
+        kind: "invariant" as const,
+        scope: "src/**",
+        rule: "Call releaseLock() after takeLock().",
+        why: "A leaked lock stalls the queue.",
+        holdsWhile,
+      };
+      return `### ${entryId(fields)} Release the lock\n\n- kind: invariant\n- scope: src/**\n- rule: ${fields.rule}\n- why: ${fields.why}\n${holdsWhile ? `- holds while: ${holdsWhile}\n` : ""}- evidence:\n  - commit a1b2c3d4e5f6\n- added: 2026-12-06\n`;
+    };
+    const index = INDEX([["src/**", "src.md"]]);
+
+    test("one whose holds while file exists is healthy", () => {
+      expect(check({ "index.md": index, "src.md": invariant("src/a.ts") })).toEqual([]);
+    });
+
+    test("one whose holds while file is gone may be out of date", () => {
+      const problems = check({ "index.md": index, "src.md": invariant("src/deleted.ts") });
+      expect(problems).toHaveLength(1);
+      expect(problems[0]).toMatchObject({ file: "src.md", line: 1 });
+      expect(problems[0].message).toContain("`holds while` path `src/deleted.ts`");
+      expect(problems[0].message).toContain("may be out of date");
+    });
+
+    test("one without holds while is reported", () => {
+      const problems = check({ "index.md": index, "src.md": invariant(undefined) });
+      expect(problems.map((p) => p.message)).toEqual(["an invariant needs `holds while`: the files its rule depends on"]);
+    });
+
+    test("a convention with a gone holds while path is not checked: only invariants are", () => {
+      const fields = { kind: "convention" as const, scope: "src/**", rule: "r", why: "w", holdsWhile: "src/deleted.ts" };
+      const text = `### ${entryId(fields)} r\n\n- kind: convention\n- scope: src/**\n- rule: r\n- why: w\n- holds while: src/deleted.ts\n- evidence:\n  - e\n- added: 2026-12-06\n`;
+      expect(check({ "index.md": index, "src.md": text })).toEqual([]);
+    });
   });
 
   test("an entry whose heading id does not match its digest is reported", () => {
@@ -121,5 +162,76 @@ describe("wachiman memory check", () => {
   test("a broken .wachiman.yml is a usage error", () => {
     const dir = repo({ ".wachiman/memory/index.md": "x\n", ".wachiman.yml": "model: [unclosed\n" });
     expect(() => runMemory(["check"], dir, io().io)).toThrow(UsageError);
+  });
+});
+
+describe("wachiman memory check: named symbols (AC15)", () => {
+  const repoWith = (files: Record<string, string>) => {
+    const dir = mkdtempSync(join(tmpdir(), "memory-check-ast-"));
+    git(dir, "init", "-q");
+    for (const [path, content] of Object.entries(files)) {
+      mkdirSync(join(dir, path, ".."), { recursive: true });
+      writeFileSync(join(dir, path), content);
+    }
+    return dir;
+  };
+  const run = async (dir: string) => {
+    const out: string[] = [];
+    const err: string[] = [];
+    const code = await runMemoryWithAssists(["check"], dir, { stdout: (t) => void out.push(t), stderr: (l) => void err.push(l) });
+    return { code, out: out.join(""), err: err.join("\n") };
+  };
+  const files = (rule: string, source: Record<string, string> = { "src/a.ts": "export function flushStore() {\n  return 1;\n}\n" }) => ({
+    ...source,
+    ".wachiman/memory/index.md": INDEX([["src/**", "src.md"]]),
+    ".wachiman/memory/src.md": entry(rule, "src/**"),
+  });
+
+  test("a missing symbol is a warning after the result and never changes the exit code", async () => {
+    const r = await run(repoWith(files("Call `removedLongAgo` first.")));
+    expect(r.code).toBe(0);
+    expect(r.out).toContain("memory ok");
+    expect(r.out).toContain("names `removedLongAgo`, which no parsed file defines or uses");
+    expect(r.out).toContain("a found symbol does not make an entry valid");
+  });
+
+  test("a found symbol prints nothing while a missing one beside it does, and an entry without symbols prints nothing", async () => {
+    const both = await run(repoWith(files("Call `flushStore` first, never `removedLongAgo`.")));
+    expect(both.code).toBe(0);
+    expect(both.out).toContain("names `removedLongAgo`");
+    expect(both.out).not.toContain("`flushStore`");
+    expect(both.out).not.toContain("is valid");
+    const found = await run(repoWith(files("Call `flushStore` first.")));
+    expect(found.out).not.toContain("warning:");
+    const plain = await run(repoWith(files("Prefer small functions.")));
+    expect(plain.out).not.toContain("symbol checks");
+  });
+
+  test("it reads the working tree, so an uncommitted symbol counts", async () => {
+    const dir = repoWith(files("Call `flushStore` first, never `removedLongAgo`."));
+    const r = await run(dir);
+    // Nothing is committed in this repository: the warning proves the assist ran on the files on disk.
+    expect(r.out).toContain("names `removedLongAgo`");
+    expect(r.out).not.toContain("`flushStore`");
+  });
+
+  test("a repository in a language the index does not parse is told so, and still passes", async () => {
+    const r = await run(repoWith(files("Call `run_job()` first.", { "src/a.py": "def run_job():\n    pass\n" })));
+    expect(r.code).toBe(0);
+    expect(r.out).toContain("not checked");
+  });
+
+  test("problems still exit 1 and are not hidden by the assist", async () => {
+    const dir = repoWith({ ...files("Call `removedLongAgo` first."), ".wachiman/memory/index.md": INDEX([["nowhere/**", "src.md"]]) });
+    const r = await run(dir);
+    expect(r.code).toBe(1);
+    expect(r.err).toContain("matches no file");
+  });
+
+  test("--help and other subcommands skip the assist", async () => {
+    const out: string[] = [];
+    const code = await runMemoryWithAssists(["check", "--help"], "/tmp", { stdout: (t) => void out.push(t), stderr: () => {} });
+    expect(code).toBe(0);
+    expect(out.join("")).toContain("wachiman memory check");
   });
 });
