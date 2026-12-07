@@ -6,6 +6,8 @@
  * The module never imports the engine's values: the engine hands it a `call` that wraps `runProvider`, and merges the
  * findings it returns. A failed call is a warning, never a failed review.
  */
+import { realpathSync } from "node:fs";
+import { posix } from "node:path";
 import { repoLineCounter, type LineCounter } from "../contracts";
 import { countable } from "../sibling-references";
 import type { Contract } from "../contracts";
@@ -105,9 +107,27 @@ function splitLocation(text: string, headDir: string): { path: string; line: num
   const trimmed = text.trim().replace(/^`+|`+$/g, "");
   const match = trimmed.match(/^(.+?):(\d+)(?:-\d+)?$/);
   const raw = match ? match[1] : trimmed;
-  const root = headDir.replace(/\/+$/, "");
-  const path = root !== "" && raw.startsWith(`${root}/`) ? raw.slice(root.length + 1) : raw;
-  return { path, line: match ? Number(match[2]) : undefined };
+  return { path: spellPath(raw, headDir), line: match ? Number(match[2]) : undefined };
+}
+
+/**
+ * One spelling per file, as the engine spells the paths it merges (`relativisePaths`): the checkout's
+ * directory, its real path, backslashes and `./` or `a/../` segments are taken out, so the scope guard
+ * and the dedupe see the same path the patrol call reported. A path that leaves the head is kept as it is.
+ */
+function spellPath(text: string, headDir: string): string {
+  const roots = [headDir, safeRealpath(headDir)].map((r) => r.replace(/\\/g, "/").replace(/\/+$/, "")).filter((r) => r !== "");
+  let path = text.replace(/\\/g, "/");
+  for (const root of roots) if (path.startsWith(`${root}/`)) path = path.slice(root.length + 1);
+  return path.startsWith("/") ? path : posix.normalize(path);
+}
+
+function safeRealpath(dir: string): string {
+  try {
+    return realpathSync(dir);
+  } catch {
+    return "";
+  }
 }
 
 /** The lead's answer when it has the schema's shape; anything else is no answer. Tasks with a field of the wrong type are dropped one by one. */

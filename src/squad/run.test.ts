@@ -231,6 +231,12 @@ describe("the lead squad", () => {
     expect((await run(call)).findings.map((f) => `${f.path}:${f.line}`)).toEqual(["src/changed.ts:4"]);
   });
 
+  test('"breaks" at a location spelled with "./" or a backslash is kept under the path the engine uses', async () => {
+    const { call } = scripted({ escalate: true, reason: "r", tasks: [task()] }, [answer({ location: "./src\\untouched.ts:7" })]);
+    const r = await run(call);
+    expect(r.findings.map((f) => f.path)).toEqual(["src/untouched.ts"]);
+  });
+
   test('"breaks" at a line of a file too large to count is dropped with a warning', async () => {
     const { call } = scripted({ escalate: true, reason: "r", tasks: [task()] }, [answer()]);
     const r = await run(call, { lineCounter: () => Number.MAX_SAFE_INTEGER });
