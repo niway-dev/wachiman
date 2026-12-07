@@ -47,4 +47,4 @@ This is a guard against accidents, not a security boundary. Author emails can be
 - **Claude Code only.** The Codex provider cannot bound its shell; `--exec` with it exits 2.
 - **Not verified in a full paid run.** The arguments and the settings are tested against a stub binary; whether Claude Code 2.1.x prompts, refuses or runs a compound command such as `cd <dir> && bun -e '...'` is unverified.
 
-Why this and not that: [ADR 0077](adr/0077-bounded-local-execution-is-an-experimental-local-only-flag-with-a-repro-unit.md).
+Why this and not that: [ADR 0079](adr/0079-bounded-local-execution-is-an-experimental-local-only-flag-with-a-repro-unit.md).

@@ -1,4 +1,4 @@
-# ADR 0077: Bounded local execution is an experimental, local-only flag with a `repro` unit
+# ADR 0079: Bounded local execution is an experimental, local-only flag with a `repro` unit
 
 - **Status:** proposed on 2026-12-06. The owner's acceptance is pending. It narrows
   [ADR 0034](0034-a-review-loop-driven-by-the-cli-that-never-edits-code.md) in one place and applies
