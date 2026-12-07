@@ -130,9 +130,9 @@ on:
         type: number
         default: 1
       verifier_model:
-        description: Model the verifier uses; it always runs at effort high
+        description: Model the verifier uses; it always runs at effort high. Empty (the default) means not set here, so `verifier_model` in .wachiman.yml at the pull request's base commit applies, else claude-opus-5-5. A value set here always wins
         type: string
-        default: claude-opus-5-5
+        default: ""
       ranker:
         description: >-
           Set to `jev` to rank the Consider findings with TypeSafe's Jev: likely minor ones are collapsed under

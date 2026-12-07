@@ -121,6 +121,8 @@ interface Framing {
    * calls share one prefix; without one the prompt is what it always was.
    */
   graph?: string;
+  /** Optional untrusted-content notice placed right before `<diff>` (used by `WACHIMAN_EXP_PROMPT=v2`). */
+  diffNotice?: string;
 }
 
 const K9_LINES = `Each diff line starts with its line number in the file at the head commit (blank for removed
@@ -142,12 +144,12 @@ ${K9_LINES}
 const RETURN_INSTRUCTION = `Return \`contracts\` and \`thread_replies\` as empty lists, \`files_reviewed\` with the files you read
 in full, and a one-sentence \`summary\`.`;
 
+const diffBlock = (o: Framing) => `${o.diffNotice ? `${o.diffNotice}\n\n` : ""}<diff>\n${o.diff}\n</diff>`;
+
 const framingTail = (o: Framing) => `${o.evidence ? `\n${o.evidence}\n` : ""}
 ${o.rules}${o.instructions}
 
-<diff>
-${o.diff}
-</diff>`;
+${diffBlock(o)}`;
 
 /**
  * The framing around one task (no trailing newline). Without a graph: the head, the task, then evidence, rules and diff.
@@ -174,9 +176,7 @@ ${K9_LINES}
 
 ${task}
 ${o.evidence ? `\n${o.evidence}\n` : ""}
-<diff>
-${o.diff}
-</diff>`;
+${diffBlock(o)}`;
 }
 
 export interface SplitTaskFraming {

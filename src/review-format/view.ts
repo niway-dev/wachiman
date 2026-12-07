@@ -22,6 +22,17 @@ import { displayLocation, displayPaths } from "./paths";
 /** The slots that hold findings, in the order of the body (spec slots 4, 5, 6, 9, 10). */
 export type FindingSlot = "toFix" | "investigate" | "consider" | "preExisting" | "info";
 
+/** What the review body says about the repository's own prompt when something about it needs saying beyond the footer. */
+export interface OwnPromptNotice {
+  file: string;
+  /** The base commit the prompt was read at (or would have been). */
+  baseSha: string;
+  /** Why the base commit's file was not used: it is missing, empty, over the size cap or unreadable. The review ran without an own prompt. */
+  problem?: string;
+  /** The pull request edits the file; the base commit's copy is what ran. */
+  changedByPr?: true;
+}
+
 /** One finding as a table row. */
 export interface FindingRow {
   severity: Severity;
@@ -32,6 +43,8 @@ export interface FindingRow {
   topic: Topic;
   confidence?: Confidence;
   origin: Origin;
+  /** The repository's own review prompt produced this finding (one of its sources is the call `prompt`). Absent for any other. */
+  fromOwnPrompt?: true;
   /** The full repository path: the link target. */
   path: string;
   /** 0 for a finding about the whole file. */
@@ -178,6 +191,7 @@ export interface ReviewView {
   notices: {
     instructionChanges?: { files: string[]; baseSha: string };
     pathPolicyChange?: { baseSha: string };
+    ownPrompt?: OwnPromptNotice;
   };
   verifier: VerifierView;
   earlierThreads: EarlierThreads;
@@ -241,7 +255,7 @@ export function refusedView(view: ReviewView): ReviewView {
 export interface ViewInput {
   /** A finding's `anchor`, when given (a `ReviewResult`'s), decides whether it has a thread; else `commentable` does. */
   output: Omit<ReviewOutput, "findings"> & {
-    findings: (Finding & Partial<Pick<ResultFinding, "anchor" | "origin" | "verification" | "priority" | "rank" | "ranker">>)[];
+    findings: (Finding & Partial<Pick<ResultFinding, "anchor" | "origin" | "verification" | "priority" | "rank" | "ranker" | "sources">>)[];
   };
   files: ReviewFile[];
   /** `owner/name`: with `headSha` it makes a location a link to its file and line. */
@@ -262,6 +276,7 @@ export interface ViewInput {
   unreviewable?: Unreviewable[];
   instructionChanges?: { files: string[]; baseSha: string };
   pathPolicyChange?: { baseSha: string };
+  ownPromptNotice?: OwnPromptNotice;
   verification?: ResultVerificationV2;
   riskMap?: RiskMap;
   fidelity?: Fidelity;
@@ -331,6 +346,7 @@ export function buildView(input: ViewInput): ReviewView {
       topic: f.topic,
       ...(f.confidence ? { confidence: f.confidence } : {}),
       origin: f.origin ?? "unknown",
+      ...(f.sources?.length && f.sources.every((source) => source.call === "prompt") ? { fromOwnPrompt: true as const } : {}),
       path: f.path,
       line: f.line,
       ...where(f.path, f.line),
@@ -442,6 +458,7 @@ export function buildView(input: ViewInput): ReviewView {
     notices: {
       ...(input.instructionChanges && input.instructionChanges.files.length > 0 ? { instructionChanges: input.instructionChanges } : {}),
       ...(input.pathPolicyChange ? { pathPolicyChange: input.pathPolicyChange } : {}),
+      ...(input.ownPromptNotice ? { ownPrompt: input.ownPromptNotice } : {}),
     },
     verifier,
     earlierThreads,

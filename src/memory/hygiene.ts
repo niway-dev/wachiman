@@ -220,13 +220,13 @@ export function recordMemoryUse(home: string, key: string, ids: string[], date: 
 }
 
 /**
- * The entries a review used: every loaded convention whose scope matches a changed path (it was in
+ * The entries a review used: every loaded convention or invariant whose scope matches a changed path (it was in
  * the prompt for that diff), and every exception that muted a finding.
  */
 export function entriesUsed(memory: MemoryLoad | undefined, changedPaths: string[], muted: { entry: string }[]): string[] {
   const ids = new Set<string>(muted.map((m) => m.entry));
   for (const e of memory?.entries ?? []) {
-    if (e.kind === "convention" && changedPaths.some((p) => matchesGlob(e.scope, p))) ids.add(e.id);
+    if ((e.kind === "convention" || e.kind === "invariant") && changedPaths.some((p) => matchesGlob(e.scope, p))) ids.add(e.id);
   }
   return [...ids];
 }

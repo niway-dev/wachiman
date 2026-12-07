@@ -1,6 +1,7 @@
 /** The `WACHIMAN_*` settings, read once, with the old `CLAUDE_REVIEW_*` names as a fallback. */
 import { DEFAULT_MODELS } from "./providers";
 import { DEFAULT_MODE, REVIEW_MODES, parseMode, type ReviewMode } from "./lenses";
+import { EXP_PROMPT_VERSIONS, type ExpPromptVersion } from "./prompt-v2";
 import { DEFAULT_CALL_TIMEOUT_S, DEFAULT_EFFORT, DEFAULT_MAX_TURNS, EFFORTS, type Effort } from "./providers/types";
 
 export class UsageError extends Error {}
@@ -143,8 +144,19 @@ export interface EngineConfig {
   verify: boolean;
   /** `WACHIMAN_VERIFY_BUDGET_USD`: the verifier's reserve, taken out of `budgetUsd` (at most half of it). */
   verifyBudgetUsd: number;
-  /** `WACHIMAN_VERIFIER_MODEL`: the verifier's model; it always runs at effort `high`. */
+  /**
+   * `WACHIMAN_VERIFIER_MODEL`, else `verifier_model` of the repository's `.wachiman.yml` (`applyRepoSettings`), else
+   * `DEFAULT_VERIFIER_MODEL`: the verifier's model; it always runs at effort `high`.
+   */
   verifierModel: string;
+  /** Where `verifierModel` came from, as for `modelSource`. */
+  verifierModelSource?: SettingSource;
+  /**
+   * `WACHIMAN_VERIFY_MIN_SEVERITY`: the lowest severity the verifier is asked about. `consider` (the default) verifies every
+   * finding above `info`; `fix` leaves the nits unverified, and `blocker` verifies only blockers. A finding below it is
+   * posted as the reviewer wrote it, `unverified`.
+   */
+  verifyMinSeverity: VerifyMinSeverity;
   /**
    * `WACHIMAN_CONFIDENCE`: PR Confidence (ADR 0033). A full review of a pull request lists the
    * claims in its title and body with one more small call, grades the change against them and
@@ -203,6 +215,11 @@ export interface EngineConfig {
    * Operator environment only; never read from `.wachiman.yml`.
    */
   expStaticSystemPrompt: boolean;
+  /**
+   * `WACHIMAN_EXP_PROMPT` (`v2`; unset or empty means the released prompt): experimental lean adversarial
+   * Patrol prompt (Arm D). Operator environment only; never read from `.wachiman.yml`. Any other value is a usage error.
+   */
+  expPrompt?: ExpPromptVersion;
 }
 
 export const DEFAULT_CONTEXT_GRAPH_BYTES = 24 * 1024;
@@ -216,6 +233,12 @@ export const parseRanker = (value: string): RankerSetting | undefined => {
   const v = value.trim().toLowerCase();
   return (RANKER_SETTINGS as readonly string[]).includes(v) ? (v as RankerSetting) : undefined;
 };
+
+/** The severities `WACHIMAN_VERIFY_MIN_SEVERITY` takes, lowest first; `info` is never verified. */
+export const VERIFY_MIN_SEVERITIES = ["consider", "fix", "blocker"] as const;
+export type VerifyMinSeverity = (typeof VERIFY_MIN_SEVERITIES)[number];
+/** What `WACHIMAN_VERIFY_MIN_SEVERITY` means when unset: everything above `info` is verified, as before the setting existed. */
+export const DEFAULT_VERIFY_MIN_SEVERITY: VerifyMinSeverity = "consider";
 
 /** The verifier's model when `WACHIMAN_VERIFIER_MODEL` is unset (Claude Code only). */
 export const DEFAULT_VERIFIER_MODEL = "claude-opus-5-5";
@@ -316,7 +339,12 @@ export function loadConfig(env: Env, warn: (line: string) => void = console.erro
   if (verifyRaw !== undefined && verifyRaw !== "0" && verifyRaw !== "1" && verifyRaw !== "true" && verifyRaw !== "false") {
     throw new UsageError(`WACHIMAN_VERIFY must be 1, true, 0 or false (unset means off), got "${verifyRaw}".`);
   }
-  const verifierModel = get("VERIFIER_MODEL") ?? (provider === "claude-code" ? DEFAULT_VERIFIER_MODEL : undefined);
+  const verifyMinSeverity = get("VERIFY_MIN_SEVERITY") ?? DEFAULT_VERIFY_MIN_SEVERITY;
+  if (!(VERIFY_MIN_SEVERITIES as readonly string[]).includes(verifyMinSeverity)) {
+    throw new UsageError(`WACHIMAN_VERIFY_MIN_SEVERITY must be ${VERIFY_MIN_SEVERITIES.join(", ")}, got "${verifyMinSeverity}".`);
+  }
+  const verifierModelFromEnv = get("VERIFIER_MODEL");
+  const verifierModel = verifierModelFromEnv ?? (provider === "claude-code" ? DEFAULT_VERIFIER_MODEL : undefined);
   // Verification is opt-in, including when a verifier model is configured.
   const verify = verifyRaw === "1" || verifyRaw === "true";
   if (verify && verifierModel === undefined) {
@@ -337,6 +365,12 @@ export function loadConfig(env: Env, warn: (line: string) => void = console.erro
     throw new UsageError(`WACHIMAN_CONTEXT_GRAPH must be 1, true, 0 or false (unset means on), got "${contextGraphRaw}".`);
   }
   const expStaticRaw = env.WACHIMAN_EXP_STATIC_SYSTEM_PROMPT;
+  // Experimental operator-only rollout (explicit exception to ADR 0064's per-repository `.wachiman.yml`
+  // rule while the prompt is measured, matching `WACHIMAN_CONTEXT_GRAPH`): applies to both local and review runs.
+  const expPromptRaw = env.WACHIMAN_EXP_PROMPT?.trim();
+  if (expPromptRaw && !(EXP_PROMPT_VERSIONS as readonly string[]).includes(expPromptRaw)) {
+    throw new UsageError(`WACHIMAN_EXP_PROMPT must be v2 (unset means the released prompt), got "${expPromptRaw}".`);
+  }
   const confidenceRaw = get("CONFIDENCE");
   if (confidenceRaw !== undefined && !["0", "1", "true", "false"].includes(confidenceRaw)) {
     throw new UsageError(`WACHIMAN_CONFIDENCE must be 1, true, 0 or false (unset means off), got "${confidenceRaw}".`);
@@ -416,6 +450,8 @@ export function loadConfig(env: Env, warn: (line: string) => void = console.erro
     verify,
     verifyBudgetUsd: number("VERIFY_BUDGET_USD", 1),
     verifierModel: verifierModel ?? DEFAULT_VERIFIER_MODEL,
+    verifierModelSource: verifierModelFromEnv === undefined ? "default" : "env",
+    verifyMinSeverity: verifyMinSeverity as VerifyMinSeverity,
     confidence: confidenceRaw === "1" || confidenceRaw === "true",
     priorityTrial: get("PRIORITY_TRIAL") === "1",
     memoryProposals: memoryProposalsRaw === "1" || memoryProposalsRaw === "true",
@@ -428,6 +464,7 @@ export function loadConfig(env: Env, warn: (line: string) => void = console.erro
     contextGraphBytes: number("CONTEXT_GRAPH_BYTES", DEFAULT_CONTEXT_GRAPH_BYTES, true),
     dumpPrompts: get("DUMP_PROMPTS")?.trim() || undefined,
     expStaticSystemPrompt: expStaticRaw === "1" || expStaticRaw === "true",
+    ...(expPromptRaw ? { expPrompt: expPromptRaw as ExpPromptVersion } : {}),
     ledgerUrl,
     dailyBudgetUsd: get("DAILY_BUDGET_USD") === undefined ? undefined : number("DAILY_BUDGET_USD", 0),
     weeklyBudgetUsd: get("WEEKLY_BUDGET_USD") === undefined ? undefined : number("WEEKLY_BUDGET_USD", 0),

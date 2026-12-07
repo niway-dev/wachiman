@@ -4,7 +4,8 @@
  * command. It resolves the base commit, runs the gate, then reads the commit and GitHub, makes one model call
  * and stores the valid drafts. `--accept` stays in `seed.ts`: it is synchronous and calls no model.
  */
-import { writeFileSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { wachimanHome } from "../accounts/config";
 import { spawnGit, type GitRunner } from "../evidence";
 import { loadConfig, UsageError, type EngineConfig } from "../config";
@@ -18,8 +19,11 @@ import { renderEntry } from "./candidates";
 import { writeRemote } from "./seed-remote";
 import { draftSeed } from "./seed-draft";
 import { collectSeed, DEFAULT_LIMIT_PRS, resolveSeedCommit, SEED_GH_BUDGET_MS, type SeedCollected } from "./seed-collect";
+import { INDEX_FILE, MEMORY_DIR } from "./load";
 import { loadMemorySettings } from "./settings";
 import { runSeedDrafting, SEED_FORMAT, MAX_SEED_DRAFTS, type SeedRun } from "./seed";
+import { renderCounterexamples, renderSeedAssistTail, seedAssist, seedAssistJson, type SeedAssist } from "./ast-assist";
+import { draftInvariants, INVARIANT_FILE, INVARIANT_FORMAT, runInvariantSeed, type InvariantRun } from "./seed-invariants";
 
 export interface SeedArgs {
   at?: string;
@@ -28,6 +32,8 @@ export interface SeedArgs {
   format: "terminal" | "json";
   output?: string;
   profile?: string;
+  /** Mine invariant entries from the fix commits at `--at` instead of drafting conventions (spec 07C). */
+  invariants: boolean;
   /** The drafts file to write to the repository: the writing half of the remote seed. It calls no model, so it takes no drafting option. */
   writeRemote?: string;
 }
@@ -35,6 +41,7 @@ export interface SeedArgs {
 export function parseSeedArgs(argv: string[]): SeedArgs {
   const args: SeedArgs = {
     limitPrs: DEFAULT_LIMIT_PRS,
+    invariants: false,
     force: false,
     format: "terminal",
   };
@@ -54,6 +61,9 @@ export function parseSeedArgs(argv: string[]): SeedArgs {
     else if (flag === "--force") {
       if (eq !== -1) throw new UsageError("--force takes no value.");
       args.force = true;
+    } else if (flag === "--invariants") {
+      if (eq !== -1) throw new UsageError("--invariants takes no value.");
+      args.invariants = true;
     } else if (flag === "--at") args.at = value();
     else if (flag === "--output") args.output = value();
     else if (flag === "--profile") args.profile = value();
@@ -67,6 +77,12 @@ export function parseSeedArgs(argv: string[]): SeedArgs {
       args.format = f;
     } else if (flag.startsWith("--")) throw new UsageError(`Unknown option "${flag}" for wachiman memory seed.`);
     else throw new UsageError(`wachiman memory seed takes no argument without --accept, got "${flag}".`);
+  }
+  if (args.invariants) {
+    const unfit = ["--limit-prs", "--force"].filter((f) => given.has(f));
+    if (unfit.length > 0)
+      throw new UsageError(`--invariants reads fix commits, not pull requests, and has no gate: it takes no ${unfit.join(" or ")}.`);
+    if (args.writeRemote !== undefined) throw new UsageError("--invariants and --write-remote exclude each other.");
   }
   if (args.writeRemote !== undefined && given.size > 0)
     throw new UsageError(`--write-remote only writes a drafts file and takes no other option, got ${[...given].join(", ")}.`);
@@ -143,7 +159,7 @@ export function githubSlug(repoDir: string, gh: GhFn, git: GitRunner): string {
  * signed-in `claude` and refuses an API key, neither of which a job has. Settings come from the environment
  * only: the job reads no file of the repository that could change the model.
  */
-function openActionsSession(
+export function openActionsSession(
   env: Record<string, string | undefined>,
   warn: (line: string) => void,
   getProvider: typeof defaultGetProvider,
@@ -171,7 +187,14 @@ interface Report {
   run: SeedRun;
   base: { sha: string; date: string };
   collected?: SeedCollected;
+  /** Layer 4: scope counterexamples and the area table; absent when there was nothing to answer. */
+  assist?: SeedAssist;
 }
+
+/** AC16 proposes a table only for a repository that has none: an existing `index.md` is the owner's. */
+const needsAreaTable = (repoDir: string) => !existsSync(join(repoDir, MEMORY_DIR, INDEX_FILE));
+
+const withNewline = (text: string) => (text === "" ? "" : `\n${text}`);
 
 function terminalText(r: Report): string {
   const { run } = r;
@@ -199,7 +222,8 @@ function terminalText(r: Report): string {
       ? "No valid draft."
       : `${run.drafts.length} draft${run.drafts.length === 1 ? "" : "s"}, each shown in full. Nothing is in your memory yet.\n`,
   );
-  for (const d of run.drafts) out.push(`draft ${d.id}:\n${renderEntry(d)}`);
+  for (const d of run.drafts)
+    out.push(`draft ${d.id}:\n${renderEntry(d)}${withNewline(renderCounterexamples(r.assist?.counterexamples.get(d.id)))}`);
   if (run.overCap > 0)
     out.push(`${run.overCap} more valid draft${run.overCap === 1 ? " was" : "s were"} not stored: the limit is ${MAX_SEED_DRAFTS}.`);
   if (run.rejected.length > 0) {
@@ -207,6 +231,8 @@ function terminalText(r: Report): string {
     for (const x of run.rejected) out.push(`- ${x.title}\n${x.reasons.map((reason) => `    ${reason}`).join("\n")}`);
   }
   if (earlierLine) out.push(earlierLine);
+  const tail = renderSeedAssistTail(r.assist);
+  if (tail) out.push(tail);
   if (run.drafts.length > 0)
     out.push(`Next: wachiman memory seed --accept <id>... writes the drafts you name into your personal memory (there is no accept-all).`);
   return `${out.join("\n")}\n`;
@@ -231,7 +257,167 @@ function jsonObject(r: Report) {
     malformed: run.malformed,
     ...(run.earlier ? { earlierDrafts: run.earlier } : {}),
     notes: r.collected?.notes ?? [],
+    ...(r.assist ? { assist: seedAssistJson(r.assist) } : {}),
   };
+}
+
+function invariantsText(r: InvariantRun, sha: string, output?: string, assist?: SeedAssist): string {
+  const out: string[] = [
+    `memory seed --invariants: ${r.mined} fix commit${r.mined === 1 ? "" : "s"} at or before ${sha.slice(0, 7)}, ${r.focused} focused; ${r.entries.length} invariant${r.entries.length === 1 ? "" : "s"} kept, ${r.rejected.length} rejected; ${r.loaded} entr${r.loaded === 1 ? "y" : "ies"} already committed there.`,
+    ...r.notes,
+  ];
+  if (r.malformed) out.push("The model's output was not a list of drafts, so nothing was kept.");
+  if (r.overCap > 0) out.push(`${r.overCap} more valid invariant${r.overCap === 1 ? " was" : "s were"} not kept: the limit is 15.`);
+  if (r.rejected.length > 0) {
+    out.push(`${r.rejected.length} rejected:`);
+    for (const x of r.rejected) out.push(`- ${x.title}\n${x.reasons.map((reason) => `    ${reason}`).join("\n")}`);
+  }
+  if (r.entries.length > 0) {
+    if (output === undefined) out.push(`\n${r.file}`);
+    for (const e of r.entries) {
+      const found = renderCounterexamples(assist?.counterexamples.get(e.id));
+      if (found) out.push(`invariant ${e.id}: ${found}`);
+    }
+    out.push(
+      `Next: put the entries in .wachiman/memory/${INVARIANT_FILE}, add this row to the table of .wachiman/memory/index.md, run \`wachiman memory check\`, and commit both. Nothing was written to your repository or your personal memory.`,
+      `index.md row: ${r.indexRow}`,
+    );
+  }
+  const tail = renderSeedAssistTail(assist);
+  if (tail) out.push(tail);
+  return `${out.join("\n")}\n`;
+}
+
+function invariantsJson(r: InvariantRun, base: { sha: string; date: string }, assist?: SeedAssist) {
+  return {
+    format: INVARIANT_FORMAT,
+    base,
+    mined: r.mined,
+    focused: r.focused,
+    loaded: r.loaded,
+    entries: r.entries.map((e) => ({
+      id: e.id,
+      title: e.title,
+      kind: e.kind,
+      scope: e.scope,
+      rule: e.rule,
+      why: e.why,
+      holdsWhile: e.holdsWhile,
+      evidence: e.evidence,
+      added: e.added,
+    })),
+    rejected: r.rejected,
+    overCap: r.overCap,
+    malformed: r.malformed,
+    file: r.file,
+    indexRow: r.indexRow,
+    notes: r.notes,
+    ...(assist ? { assist: seedAssistJson(assist) } : {}),
+  };
+}
+
+/** `wachiman memory seed --invariants --at <commit>`: no GitHub read, no gate; the model reads only fix commits reachable from `<at>`. */
+async function runInvariantsCommand(
+  args: SeedArgs,
+  base: { sha: string; date: string },
+  repoDir: string,
+  env: Record<string, string | undefined>,
+  io: Io,
+  deps: SeedCommandDeps,
+  git: GitRunner,
+  date: string,
+): Promise<number> {
+  let session: ReturnType<NonNullable<SeedCommandDeps["session"]>> | undefined;
+  let interrupted = false;
+  let run: InvariantRun;
+  try {
+    run = await runInvariantSeed(
+      { repoDir, sha: base.sha, date },
+      {
+        git,
+        draft: async (commits, loaded) => {
+          session =
+            deps.session?.() ??
+            (env.GITHUB_ACTIONS === "true"
+              ? openActionsSession(env, io.stderr, deps.local?.getProvider ?? defaultGetProvider)
+              : openLocalSession({
+                  profile: args.profile,
+                  verify: false,
+                  repoDir,
+                  env,
+                  stderr: io.stderr,
+                  deps: deps.local ?? {},
+                  scope: { inputBase: base.sha },
+                }));
+          const ready = session;
+          const state = ready.state ?? { interrupted: false };
+          const usage = env.GITHUB_ACTIONS === "true" ? NOTHING : await openUsageRun(env, io.stderr, undefined, repoDir);
+          const onSigint = () => {
+            state.interrupted = true;
+          };
+          process.on("SIGINT", onSigint);
+          const recorder = usage.begin(
+            seedRunStart({ repoDir, sha: base.sha, config: ready.config, provider: ready.provider, engineVersion: io.engineVersion }),
+          );
+          try {
+            const reply = await draftInvariants(
+              {
+                provider: ready.provider,
+                config: ready.config,
+                repoDir,
+                sha: base.sha,
+                repository: "this repository",
+                log: io.stderr,
+                warn: io.stderr,
+                git,
+                ...(recorder ? { usage: recorder } : {}),
+              },
+              commits,
+              loaded,
+            );
+            usage.end({ state: "complete", stop: "complete" });
+            return reply;
+          } catch (error) {
+            interrupted = state.interrupted;
+            usage.end({ state: "failed", stop: state.interrupted ? "interrupted" : "error" });
+            throw error;
+          } finally {
+            process.off("SIGINT", onSigint);
+            usage.close();
+          }
+        },
+      },
+      io.stderr,
+    );
+  } catch (error) {
+    if (error instanceof UsageError) throw error;
+    if (interrupted) {
+      io.stderr("Interrupted: nothing was drafted.");
+      return 130;
+    }
+    io.stderr(
+      `memory seed --invariants: could not draft (${error instanceof Error ? error.message : String(error)}); nothing was written.`,
+    );
+    return 1;
+  }
+  const json = args.format === "json";
+  const assist = run.malformed ? undefined : await seedAssist(repoDir, base.sha, git, run.entries, needsAreaTable(repoDir));
+  const summary = json
+    ? `${JSON.stringify(invariantsJson(run, base, assist), null, 2)}\n`
+    : invariantsText(run, base.sha, args.output, assist);
+  if (args.output !== undefined) {
+    try {
+      writeFileSync(args.output, json ? summary : run.file);
+      io.stdout(json ? `memory seed: wrote ${args.output}\n` : `${summary}memory seed: wrote ${args.output}\n`);
+    } catch (error) {
+      io.stdout(summary);
+      io.stderr(
+        `memory seed: could not write ${args.output} (${error instanceof Error ? error.message : String(error)}); the result is shown above.`,
+      );
+      return 1;
+    }
+  } else io.stdout(summary);
+  return run.malformed ? 1 : 0;
 }
 
 export async function runSeedCommand(
@@ -269,6 +455,7 @@ export async function runSeedCommand(
       io,
     );
   const base = resolveSeedCommit(repoDir, args.at, git);
+  if (args.invariants) return runInvariantsCommand(args, base, repoDir, env, io, deps, git, date);
   let collected: SeedCollected | undefined;
   let operator: string | undefined;
   let session: ReturnType<NonNullable<SeedCommandDeps["session"]>> | undefined;
@@ -379,7 +566,8 @@ export async function runSeedCommand(
     return 1;
   }
 
-  const report: Report = { run, base, collected };
+  const assist = !run.gated && !run.malformed ? await seedAssist(repoDir, base.sha, git, run.drafts, needsAreaTable(repoDir)) : undefined;
+  const report: Report = { run, base, collected, ...(assist ? { assist } : {}) };
   const text = args.format === "json" ? `${JSON.stringify(jsonObject(report), null, 2)}\n` : terminalText(report);
   if (args.output !== undefined) {
     try {

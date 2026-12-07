@@ -208,7 +208,7 @@ function notices(view: ReviewView): string | null {
       "ℹ️ **GitHub would not anchor these findings on their lines**, so none of them is an inline comment. Each finding is listed once below, with a number.",
     );
   }
-  const { instructionChanges, pathPolicyChange } = view.notices;
+  const { instructionChanges, pathPolicyChange, ownPrompt } = view.notices;
   if (instructionChanges) {
     const names = instructionChanges.files.map(codeSpan).join(", ");
     out.push(
@@ -218,6 +218,16 @@ function notices(view: ReviewView): string | null {
   if (pathPolicyChange) {
     out.push(
       `ℹ️ **Review policy changed**: this pull request edits the path rules in ${codeSpan(SETTINGS_PATH)}. The review ran under the rules at the base commit ${codeSpan(short(pathPolicyChange.baseSha))}; the change takes effect after merge.`,
+    );
+  }
+  if (ownPrompt?.problem !== undefined) {
+    out.push(
+      `⚠️ **Own prompt not used**: ${oneLineText(ownPrompt.problem)} This review ran as if no own prompt were set, with Wachiman's own review task.`,
+    );
+  }
+  if (ownPrompt?.changedByPr) {
+    out.push(
+      `ℹ️ **Own prompt changed**: this pull request edits ${codeSpan(ownPrompt.file)}. The review ran under the copy at the base commit ${codeSpan(short(ownPrompt.baseSha))}; the change takes effect after merge.`,
     );
   }
   if (view.verifier.status === "failed") {
@@ -366,6 +376,9 @@ function glanceTable(view: ReviewView, fit: Fit): string {
 
 // ---- The finding tables (slots 4, 5, 6, 9, 10) ---------------------------------------------------
 
+/** The mark of a finding the repository's own prompt produced (AC12 of the own-prompt spec). */
+const OWN_PROMPT_MARK = "📝 Own prompt";
+
 /** What a row's first cell says before the severity, by slot. */
 type RowPrefix = "" | "Needs investigation" | "Pre-existing";
 
@@ -383,7 +396,7 @@ function kindCell(view: ReviewView, row: FindingRow, prefix: RowPrefix): string 
           : "Nit"
         : row.tier
       : PRIORITY_WORD[row.priority];
-  return `${prefix ? `${prefix} · ` : ""}${sev.emoji} ${sev.word} · ${word} · ${topic.emoji} ${topic.word}`;
+  return `${prefix ? `${prefix} · ` : ""}${sev.emoji} ${sev.word} · ${word} · ${topic.emoji} ${topic.word}${row.fromOwnPrompt ? ` · ${OWN_PROMPT_MARK}` : ""}`;
 }
 
 /** A row's number in the 422 body: its place among the rows of the body, slot by slot, as the tables list them. */
@@ -435,7 +448,8 @@ function minorSection(view: ReviewView, fit: Fit): string | null {
   const rows = view.minor ?? [];
   if (rows.length === 0) return null;
   const numbers = view.inlineRefused ? numbering(view) : null;
-  const head = (r: FindingRow) => `${numbers ? `${numbers.get(r)}. ` : ""}${where(view, r)} · ${oneLineText(r.title)}`;
+  const head = (r: FindingRow) =>
+    `${numbers ? `${numbers.get(r)}. ` : ""}${where(view, r)} · ${oneLineText(r.title)}${r.fromOwnPrompt ? ` · ${OWN_PROMPT_MARK}` : ""}`;
   let inner: string;
   if (fit.minorCount) {
     inner = `${rows.length} more probably minor, not shown because of GitHub's size limit. They are in the result JSON.`;
@@ -562,7 +576,7 @@ function details(view: ReviewView, fit: Fit): string | null {
   const items = rows.map((r) => {
     const confidence = r.confidence ? ` (confidence ${r.confidence})` : "";
     const text = fit.bodiesShortened && demanding(r) ? firstParagraph(r.body) : r.body;
-    return `**${numbers ? `${numbers.get(r)}. ` : ""}${oneLineText(r.title)}${confidence}** (${where(view, r)})\n\n${block(text)}`;
+    return `**${numbers ? `${numbers.get(r)}. ` : ""}${oneLineText(r.title)}${confidence}** (${where(view, r)})${r.fromOwnPrompt ? ` · ${OWN_PROMPT_MARK}` : ""}\n\n${block(text)}`;
   });
   return collapsed(
     numbers ? `Details of each finding (${rows.length})` : `Details of findings with no thread (${rows.length})`,

@@ -73,7 +73,7 @@ import { parseProfileArgs, parseProjectArgs, runProfile, runProject } from "./ac
 import { wachimanHome } from "./accounts/config";
 import { parseSkillsArgs, runSkills } from "./skills/install";
 import { runPrTemplate } from "./pr-template/run";
-import { runMemory } from "./memory/command";
+import { runMemoryWithAssists } from "./memory/command";
 import { runSeedCommand } from "./memory/seed-command";
 import { parseUpgradeArgs, runUpgrade } from "./upgrade/command";
 import { parseDoctorArgs, runDoctor } from "./doctor/run";
@@ -109,6 +109,22 @@ export function readVersion(dir = import.meta.dir) {
 /** The environment the engine reads, with `--mode` (when given) as `WACHIMAN_MODE`. */
 export function envWithMode(env: NodeJS.ProcessEnv, mode: string | undefined): NodeJS.ProcessEnv {
   return mode === undefined ? env : { ...env, WACHIMAN_MODE: mode };
+}
+
+/**
+ * The environment a `local` run reads: `--mode`, `--verifier-model` and `--verify-min-severity` (each when given) as
+ * `WACHIMAN_MODE`, `WACHIMAN_VERIFIER_MODEL` and `WACHIMAN_VERIFY_MIN_SEVERITY`, so a flag wins over the environment
+ * and `.wachiman.yml` (ADR 0049).
+ */
+export function envWithLocalFlags(
+  env: NodeJS.ProcessEnv,
+  flags: { mode?: string; verifierModel?: string; verifyMinSeverity?: string },
+): NodeJS.ProcessEnv {
+  return {
+    ...envWithMode(env, flags.mode),
+    ...(flags.verifierModel === undefined ? {} : { WACHIMAN_VERIFIER_MODEL: flags.verifierModel }),
+    ...(flags.verifyMinSeverity === undefined ? {} : { WACHIMAN_VERIFY_MIN_SEVERITY: flags.verifyMinSeverity }),
+  };
 }
 
 /**
@@ -430,7 +446,7 @@ export async function main(argv: string[], env: Record<string, string | undefine
       // No GitHub: no token, no repository, no `gh` function anywhere on this path.
       const localArgs = parseLocalArgs(args.slice(1));
       // Why: docs/adr/0067-review-depth-is-one-mode-setting-and-patrol-stays-the-default.md, decision 4.
-      return await runLocal(localArgs, repoDir, envWithMode(env, localArgs.mode), {
+      return await runLocal(localArgs, repoDir, envWithLocalFlags(env, localArgs), {
         stdout: (text) => writeAll(1, text),
         stderr: (line) => console.error(line),
         engineVersion: readVersion(),
@@ -465,7 +481,7 @@ export async function main(argv: string[], env: Record<string, string | undefine
     }
     if (mode === "memory") {
       // No model, no provider. `check`, `candidates`, `add` and `show` read files and git; `propose` also pushes with the developer's git credentials and calls `gh`.
-      return runMemory(
+      return await runMemoryWithAssists(
         args.slice(1),
         repoDir,
         { stdout: (text) => writeAll(1, text), stderr: (line) => console.error(line) },
@@ -524,7 +540,7 @@ export async function main(argv: string[], env: Record<string, string | undefine
       effective === "comment" ? { ...loaded, trigger: "comment" } : effective === "threads" ? { ...loaded, trigger: "thread" } : loaded;
     const mainProvider = (c: typeof routed) => getProvider(c.provider, c);
     // The verifier is its own adapter on its own model, always at effort high (ADR 0027).
-    const verifier =
+    let verifier =
       routed.verify && mode !== "threads"
         ? getProvider(routed.provider, { ...routed, model: routed.verifierModel, effort: "high" })
         : undefined;
@@ -554,7 +570,7 @@ export async function main(argv: string[], env: Record<string, string | undefine
       () => void (settingsMissing = true),
     );
     if (config.model !== routed.model || config.effort !== routed.effort) {
-      // Settings never change the verifier (own model, effort high), so only the main provider is rebuilt.
+      // The verifier has its own model and effort high, so it is rebuilt separately below.
       const before = provider;
       provider = mainProvider(config);
       try {
@@ -566,6 +582,20 @@ export async function main(argv: string[], env: Record<string, string | undefine
         );
         provider = before;
         config = withoutFileModelAndEffort(routed, config);
+      }
+    }
+    // The base file's `verifier_model` reaches the verifier only through a rebuilt adapter: it was built from the
+    // workflow's values before the file was read. A model it cannot use falls back to the workflow's value.
+    if (verifier && config.verifierModel !== routed.verifierModel) {
+      const rebuilt = getProvider(config.provider, { ...config, model: config.verifierModel, effort: "high" });
+      try {
+        rebuilt.preflight();
+        verifier = rebuilt;
+      } catch (error) {
+        console.error(
+          `wachiman: ignored verifier_model from .wachiman.yml at the base commit: ${error instanceof Error ? error.message : error}; using ${routed.verifierModel}.`,
+        );
+        config = { ...config, verifierModel: routed.verifierModel, verifierModelSource: routed.verifierModelSource };
       }
     }
     const costs: CallCost[] = [];

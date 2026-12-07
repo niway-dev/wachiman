@@ -2,7 +2,9 @@ import { describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { canAskOnTerminal, envWithMode, extractRepoDir, runResetConfidence } from "./cli";
+import { loadConfig } from "./config";
+import { applyRepoSettings } from "./repo-settings";
+import { canAskOnTerminal, envWithLocalFlags, envWithMode, extractRepoDir, runResetConfidence } from "./cli";
 import { UsageError } from "./config";
 import type { GhFn } from "./engine";
 
@@ -416,6 +418,45 @@ describe("canAskOnTerminal", () => {
     expect(canAskOnTerminal({ isTTY: true }, { isTTY: true }, { isTTY: false })).toBe(false);
     expect(canAskOnTerminal({ isTTY: false }, { isTTY: true }, { isTTY: true })).toBe(false);
     expect(canAskOnTerminal({}, {}, {})).toBe(false);
+  });
+});
+
+describe("the local flags that become environment", () => {
+  test("--verifier-model and --verify-min-severity win over the environment, and without them the environment is untouched", () => {
+    const env = { WACHIMAN_VERIFIER_MODEL: "claude-opus-5-5", WACHIMAN_VERIFY_MIN_SEVERITY: "consider", A: "1" };
+    expect(envWithLocalFlags(env, { verifierModel: "claude-sonnet-5-5", verifyMinSeverity: "fix" })).toEqual({
+      WACHIMAN_VERIFIER_MODEL: "claude-sonnet-5-5",
+      WACHIMAN_VERIFY_MIN_SEVERITY: "fix",
+      A: "1",
+    });
+    expect(envWithLocalFlags(env, {})).toEqual(env);
+    expect(envWithLocalFlags({ A: "1" }, { mode: "detective" })).toEqual({ WACHIMAN_MODE: "detective", A: "1" });
+  });
+
+  test("precedence: the flag beats WACHIMAN_VERIFIER_MODEL, which beats .wachiman.yml, which beats the default", () => {
+    const file = { verifierModel: "claude-haiku-5-5" };
+    const warn = () => {};
+    const resolved = (env: Record<string, string>, flags: { verifierModel?: string }) =>
+      applyRepoSettings(loadConfig(envWithLocalFlags({ WACHIMAN_VERIFY: "1", ...env }, flags)), file, { where: "x", warn });
+    expect(resolved({}, {})).toMatchObject({ verifierModel: "claude-haiku-5-5", verifierModelSource: "file" });
+    expect(resolved({ WACHIMAN_VERIFIER_MODEL: "claude-sonnet-5-5" }, {})).toMatchObject({
+      verifierModel: "claude-sonnet-5-5",
+      verifierModelSource: "env",
+    });
+    expect(resolved({ WACHIMAN_VERIFIER_MODEL: "claude-sonnet-5-5" }, { verifierModel: "claude-opus-5-5" })).toMatchObject({
+      verifierModel: "claude-opus-5-5",
+      verifierModelSource: "env",
+    });
+    expect(applyRepoSettings(loadConfig(envWithLocalFlags({}, {})), {}, { where: "x", warn })).toMatchObject({
+      verifierModel: "claude-opus-5-5",
+      verifierModelSource: "default",
+    });
+  });
+
+  test("local rejects an unknown --verify-min-severity with exit 2", () => {
+    const out = run(["local", "--verify-min-severity", "bogus"]);
+    expect(out.code).toBe(2);
+    expect(out.stderr).toContain("--verify-min-severity must be consider, fix, blocker");
   });
 });
 

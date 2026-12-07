@@ -15,7 +15,7 @@ import {
   EVIDENCE_SOURCES,
   newCandidate,
   proposability,
-  SEED_KINDS,
+  SEED_PR_KINDS,
   readCandidate,
   readCandidates,
   renderEntry,
@@ -144,7 +144,7 @@ function parseSeedFile(v: string): Evidence {
 function parseSeedPr(v: string, date: string): Evidence {
   const m = /^([1-9]\d*)=(.+)$/.exec(v);
   const kind = m?.[2] as SeedKind | undefined;
-  if (!m || !Number.isSafeInteger(Number(m[1])) || !kind || kind === "file" || !SEED_KINDS.includes(kind))
+  if (!m || !Number.isSafeInteger(Number(m[1])) || !kind || !SEED_PR_KINDS.includes(kind))
     throw new UsageError(`--seed-pr must be <pull request number>=fixed|rejected|instruction|operator-instruction; got "${v}".`);
   return { date, source: "seed", seed: kind, pr: Number(m[1]), agent: false };
 }

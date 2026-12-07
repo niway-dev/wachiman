@@ -94,7 +94,6 @@ function fieldLines(symbol: SymbolFact, printed: Printed): string[] {
   return rows;
 }
 
-
 function useLines(use: UseFact, bodyLines: number, printed: Printed, suffix = ""): string[] {
   const head = `    ${use.signature}   ${where(use)}${tag(use.provenance)}${suffix}`;
   if (use.inDiff) return [`${head}  (in diff)`];
@@ -248,18 +247,40 @@ const STEPS: { shape: Partial<Shape>; says: string }[] = [
 
 const FAMILIES = ["used bodies", "second hops and state writers"];
 
+/**
+ * The outline and the files it genuinely covers: a file is covered when every changed symbol of it is rendered (none was past
+ * the symbol cap, none was cut off the tail for the byte budget) and the budget kept what those symbols use, with at least
+ * the first lines of each used body. Whatever else the outline says about a file, it cannot stand in for a text search of
+ * the calls of a file that fails this test, so `<evidence>` keeps searching it in full.
+ */
+export type RenderedContextGraph = { text: string; coveredFiles: ReadonlySet<string> };
+
+function coveredFilesOf(graph: ContextGraph, shape: Shape): ReadonlySet<string> {
+  if (!shape.uses || shape.bodyLines <= 0) return new Set();
+  const rendered = Math.min(shape.symbols, graph.symbols.length);
+  const covered = new Set(graph.symbols.slice(0, rendered).map((s) => s.file));
+  for (const symbol of graph.symbols.slice(rendered)) covered.delete(symbol.file);
+  for (const file of graph.omittedFiles) covered.delete(file);
+  return covered;
+}
+
 export function renderContextGraph(graph: ContextGraph, budgetBytes: number = DEFAULT_BUDGET_BYTES): string {
+  return renderContextGraphWithMeta(graph, budgetBytes).text;
+}
+
+export function renderContextGraphWithMeta(graph: ContextGraph, budgetBytes: number = DEFAULT_BUDGET_BYTES): RenderedContextGraph {
   let shape: Shape = { ...FULL };
   const dropped: string[] = [];
   const note = () => `(trimmed to fit ${budgetBytes} bytes: dropped ${dropped.join(", ")})`;
   let text = render(graph, shape, "");
+  const result = (): RenderedContextGraph => ({ text, coveredFiles: coveredFilesOf(graph, shape) });
   while (bytesOf(text) > budgetBytes && Math.min(shape.symbols, graph.symbols.length) > FULL_DETAIL_SYMBOLS) {
     shape = { ...shape, symbols: Math.min(shape.symbols, graph.symbols.length) - 1 };
     if (!dropped.includes("trailing symbols")) dropped.push("trailing symbols");
     text = render(graph, shape, note());
   }
   for (const step of STEPS) {
-    if (bytesOf(text) <= budgetBytes) return text;
+    if (bytesOf(text) <= budgetBytes) return result();
     const next = { ...shape, ...step.shape };
     // A step that removes nothing from this graph is not noted: the note says only what was given up.
     const same = render(graph, next, "") === render(graph, shape, "");
@@ -282,5 +303,5 @@ export function renderContextGraph(graph: ContextGraph, budgetBytes: number = DE
     shape = { ...shape, symbols: Math.min(shape.symbols, graph.symbols.length) - 1 };
     text = render(graph, shape, note());
   }
-  return text;
+  return result();
 }

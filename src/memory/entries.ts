@@ -21,7 +21,14 @@
  */
 import { createHash } from "node:crypto";
 
-export type MemoryKind = "convention" | "exception";
+/**
+ * `convention` says how code is written here; `exception` says a kind of finding is not wanted;
+ * `invariant` says a rule of correctness whose violation is a bug. An invariant reaches the review
+ * prompt in scope like a convention and, unlike an exception, never mutes anything.
+ */
+export type MemoryKind = "convention" | "exception" | "invariant";
+export const MEMORY_KINDS: readonly MemoryKind[] = ["convention", "exception", "invariant"];
+export const isKind = (kind: string): kind is MemoryKind => (MEMORY_KINDS as readonly string[]).includes(kind);
 
 export interface MemoryEntry {
   /** Seven hex characters: the digest of `kind`, `scope`, `rule`, `why` and `holds while` (`entryId`). */
@@ -107,8 +114,8 @@ export function parseMemoryFile(file: string, content: string): { entries: Memor
     const why = need("why");
     const added = need("added");
     if (d.evidence.length === 0) problem(d.heading.line, "missing evidence");
-    if (kind !== undefined && kind !== "convention" && kind !== "exception") {
-      problem(d.values.get("kind")!.line, `kind must be "convention" or "exception", got "${kind}"`);
+    if (kind !== undefined && !isKind(kind)) {
+      problem(d.values.get("kind")!.line, `kind must be "convention", "exception" or "invariant", got "${kind}"`);
     }
     if (added !== undefined && !DATE.test(added)) {
       problem(d.values.get("added")!.line, `added must be a date like 2026-11-18, got "${added}"`);
@@ -117,7 +124,7 @@ export function parseMemoryFile(file: string, content: string): { entries: Memor
     const holdsWhile = text("holds while");
     const id = entryId({ kind, scope, rule, why, ...(holdsWhile ? { holdsWhile } : {}) });
     if (id !== d.heading.id) problem(d.heading.line, `entry id ${d.heading.id} does not match its digest ${id}`);
-    if (kind !== "convention" && kind !== "exception") return;
+    if (!isKind(kind)) return;
     entries.push({
       id: d.heading.id,
       title: d.heading.title.trim(),

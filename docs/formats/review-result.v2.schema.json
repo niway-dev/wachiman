@@ -100,6 +100,16 @@
               "description": "The batches whose own-prompt call failed or returned nothing usable. Absent when none.",
               "type": "integer",
               "minimum": 1
+            },
+            "paths": {
+              "description": "The globs that scope a `beside` prompt: its call ran only on batches that hold a matching file. Absent when the prompt had no scope, and always absent for `instead`.",
+              "type": "array",
+              "items": { "type": "string" }
+            },
+            "outOfScope": {
+              "description": "With `paths`, the batches that held no matching file, so the own prompt made no call on them. Absent when none.",
+              "type": "integer",
+              "minimum": 1
             }
           }
         },
@@ -241,6 +251,22 @@
         },
         "conventions": {
           "description": "How many conventions the memory loaded and how many of them reached the prompt: a convention is rendered only when one of its scope globs matches a file the run reviews. Exceptions are not counted. Absent in results written before the field existed.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["loaded", "inScope"],
+          "properties": {
+            "loaded": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "inScope": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        "invariants": {
+          "description": "How many invariants the memory loaded and how many of them reached the prompt: an invariant is rendered, like a convention, only when one of its scope globs matches a file the run reviews. Present only when the loaded memory holds at least one invariant.",
           "type": "object",
           "additionalProperties": false,
           "required": ["loaded", "inScope"],

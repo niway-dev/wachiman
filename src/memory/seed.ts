@@ -15,7 +15,7 @@ import {
   newCandidate,
   proposability,
   renderEntry,
-  SEED_KINDS,
+  SEED_DRAFT_KINDS,
   withEvidence,
   withoutUnsafeCharacters,
   type Candidate,
@@ -75,7 +75,7 @@ const STALE: [string, RegExp][] = [
 /** A digit and a letter are required, so words such as "defaced" pass. */
 const hashesIn = (text: string) => (text.match(/\b[0-9a-f]{7,40}\b/gi) ?? []).filter((w) => /\d/.test(w) && /[a-f]/i.test(w));
 
-function staleProblems(field: "title" | "rule" | "why" | "holds while", text: string): string[] {
+export function staleProblems(field: "title" | "rule" | "why" | "holds while", text: string): string[] {
   const out: string[] = [];
   for (const [what, pattern] of STALE) {
     const m = pattern.exec(text);
@@ -100,8 +100,8 @@ function evidenceOf(raw: unknown, ctx: SeedContext): { evidence: Evidence[]; pro
   const evidence: Evidence[] = [];
   const problems: string[] = [];
   for (const item of raw) {
-    if (!isRecord(item) || typeof item.kind !== "string" || !(SEED_KINDS as readonly string[]).includes(item.kind)) {
-      problems.push(`an evidence item is not one of ${SEED_KINDS.join(", ")}`);
+    if (!isRecord(item) || typeof item.kind !== "string" || !(SEED_DRAFT_KINDS as readonly string[]).includes(item.kind)) {
+      problems.push(`an evidence item is not one of ${SEED_DRAFT_KINDS.join(", ")}`);
       continue;
     }
     let kind = item.kind as SeedKind;

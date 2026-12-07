@@ -32,7 +32,7 @@ here makes a review approve, request changes or block a merge.
 | --- | --- | --- |
 | Caller workflow: `with:` and `secrets:` | The repository that installs Wachiman | Everything the [reusable workflow](#reusable-workflow) accepts. The workflow turns the inputs into `WACHIMAN_*` environment variables for the engine. |
 | Environment variables | Whoever runs the CLI directly, or a copied install | The [engine settings](#engine-settings) and [other variables](#other-environment-variables). Three of them (`DRY_RUN`, `EXCLUDE`, `PRICE_PER_MTOK`) have no reusable-workflow input. |
-| `.wachiman.yml` at the repository root | The repository | `model`, `effort` and `mode` (read from the base commit, and only where no input or variable set them), `paths` (the repository's own path rules) and `review` (opt-in review behaviors, off unless turned on), both always read from the base commit, and the metadata `kind`. See [The settings file](#the-settings-file-wachimanyml). |
+| `.wachiman.yml` at the repository root | The repository | `model`, `verifier_model`, `effort` and `mode` (read from the base commit, and only where no input or variable set them), `paths` (the repository's own path rules) and `review` (opt-in review behaviors, off unless turned on), both always read from the base commit, and the metadata `kind`. See [The settings file](#the-settings-file-wachimanyml). |
 | Instruction files in the repository | The repository | What the reviewer is told to look for. They are not settings. See [Repository files](#repository-files). |
 
 Rules that hold everywhere:
@@ -88,7 +88,7 @@ engine through the environment variable in the third column; those variables are
 | `verify_budget_usd` | number | `WACHIMAN_VERIFY_BUDGET_USD` | `1` | The verifier's reserve, taken out of `budget_usd` before the batches run, at most half of it. The verifier gets this plus whatever the batches did not spend. Counts against `auto_budget_usd` like any call. |
 | `pr_confidence` | boolean | `WACHIMAN_CONFIDENCE` | `false` | PR Confidence ([ADR 0033](adr/0033-a-fidelity-grade-the-engine-computes-from-checked-claims.md), [page](pr-confidence.md)): a full review of a pull request lists the claims in its title and body with one more small call, grades the change against them and writes the grade between two markers at the top of the description. On each push that starts a review run (`synchronize`, with `review_on_push` on and the pull request not a draft), a step that makes no model call first sets that block to `cannot say` for the commit under review. Needs the `pull-requests: write` permission the review job already has. Not used by `wachiman local`. Off by default. |
 | `memory_proposals` | boolean | `WACHIMAN_MEMORY_PROPOSALS` | `false` | Let a thread reply propose an entry for the [repository memory](cli.md#memory) when the operator's latest reply in the thread is an instruction with a reason. The reply shows the exact entry text and its id and says how to approve it; this job writes nothing and its token stays `contents: read`; the operator's approval is acted on by the separate `wachiman-memory.yml` workflow. The thread run sends the model one more optional field and a paragraph of instructions only when this is on, so with it off the prompt and the schema are unchanged. Only the operator's own reply can lead to a proposal. The reply counts toward the two replies Wachiman writes in a thread. See [Capturing memory in Actions](cli.md#capturing-memory-in-actions-layer-5). |
-| `verifier_model` | string | `WACHIMAN_VERIFIER_MODEL` | `claude-opus-5-5` | The verifier's model. It always runs at effort `high`, whatever `effort` says. |
+| `verifier_model` | string | `WACHIMAN_VERIFIER_MODEL` | empty | The verifier's model. It always runs at effort `high`, whatever `effort` says. Empty means not set here: the engine then uses `verifier_model` from [`.wachiman.yml`](#the-settings-file-wachimanyml) at the pull request's base commit, else `claude-opus-5-5`. A value set here always wins. A cheaper verifier such as `claude-sonnet-5-5` is a choice you make; the default stays Opus until a benchmark says otherwise. |
 | `ranker` | string | `WACHIMAN_RANKER` | empty | `jev` ranks the Consider findings with TypeSafe's Jev: likely minor ones are collapsed under "Probably minor" and the others are ordered by score. Empty means not set here: the engine then uses `ranker` from [`.wachiman.yml`](#the-settings-file-wachimanyml) at the pull request's base commit, else off. Needs the `TYPESAFE_API_KEY` secret, and a finding's code goes to `api.typesafe.ai`. See [The finding ranker](#the-finding-ranker). |
 | `max_turns` | number | `WACHIMAN_MAX_TURNS` | `40` | Most agent turns one provider call may take. A whole number. **New in v1.4.0.** Sent as `--max-turns` to Claude Code, the only provider the workflow runs. A call that reaches the cap is reported and its files get one retry. See [Turn cap and call timeout](#turn-cap-and-call-timeout). |
 | `call_timeout_s` | number | `WACHIMAN_CALL_TIMEOUT_S` | `900` | Wall-clock seconds one provider call may run before the process is killed. A whole number. **New in v1.4.0.** Keep it well under the job's 30-minute limit. See [Turn cap and call timeout](#turn-cap-and-call-timeout). |
@@ -216,11 +216,13 @@ applies.
 | `WACHIMAN_PRIORITY_TRIAL` | flag | off | `1` | The finding priority A/B (ADR 0059): each pull request review shows either the Important/Nit word or the Priority row, chosen by a hash of the repository and the pull request number, so a push never changes it; the result records `arm` (`word` or `priority`). `priority` and `rank` are computed in both arms. Only the exact value `1` turns it on; off, every review shows the priority and the result has no `arm`. Never applies to `wachiman local`. | pull request reviews only |
 | `WACHIMAN_MEMORY_PROPOSALS` | flag | off | `1`, `true`, `0`, `false` | A thread reply may propose a memory entry from the operator's instruction. The same flag tells the push review, the thread run and the on-demand comment step that `<mention> remember <id>` belongs to the memory write job, so none of them answers it as a question. Any other value is a usage error (exit 2). | `threads`, `review`, `comment` |
 | `WACHIMAN_CONTEXT_LSP` | string | `auto` | `auto`, `on`, `off` | Experimental, with the context graph ([ADR 0074](adr/0074-the-context-graph-goes-from-changed-code-to-what-it-uses-on-vendored-tree-sitter-with-an-optional-language-server.md)): a language server that is already on the PATH (`gopls`, `typescript-language-server`) is asked about names tree-sitter cannot tie to one definition, with 10 s to start and 2 s per request. `auto` starts one only in the local review (`wachiman local`, your own checkout) and none in CI, where the checkout is a pull request's content; `on` starts one anywhere, CI included; `off` never starts one. Wachiman never installs a server, and any failure leaves the graph without it. Any other value is a usage error (exit 2). | both |
-| `WACHIMAN_CONTEXT_GRAPH` | flag | on | `1`, `true`, `0`, `false` | The context graph ([ADR 0074](adr/0074-the-context-graph-goes-from-changed-code-to-what-it-uses-on-vendored-tree-sitter-with-an-optional-language-server.md), on by default since 2026-12-06): build an outline of the changed symbols once per review (what the changed lines use, the receiver's fields and locks, callers, tests) from the parsed head, and put it before every per-part block of each prompt so the provider can cache it. With it on, the prompt tells the reviewer to start from the outline and read by line range what it still needs instead of every file in full, and `<evidence>` keeps only the channel strings of TypeScript, TSX, JavaScript and Go files (their plain calls are in the outline) while every other language keeps the full evidence. `0` or `false` leaves the prompt and the evidence byte for byte as they were before the graph. Any failure logs `context graph: skipped: <reason>` and the review goes on without it, with the full evidence. Precedence: `local --context-graph` / `--no-context-graph`, then this variable, then `context_graph` in [`.wachiman.yml`](#the-settings-file-wachimanyml), then on. Any other value is a usage error (exit 2). | both |
+| `WACHIMAN_CONTEXT_GRAPH` | flag | on | `1`, `true`, `0`, `false` | The context graph ([ADR 0074](adr/0074-the-context-graph-goes-from-changed-code-to-what-it-uses-on-vendored-tree-sitter-with-an-optional-language-server.md), on by default since 2026-12-06): build an outline of the changed symbols once per review (what the changed lines use, the receiver's fields and locks, callers, tests) from the parsed head, and put it before every per-part block of each prompt so the provider can cache it. With it on, the prompt tells the reviewer to start from the outline and read by line range what it still needs instead of every file in full, and `<evidence>` keeps only the channel strings of the TypeScript, TSX, JavaScript and Go files the outline fully covers (every changed symbol rendered, with what it uses; their plain calls are in the outline) while every other file keeps the full evidence, including a file whose symbols or uses the byte budget (`WACHIMAN_CONTEXT_GRAPH_BYTES`) cut. With `WACHIMAN_VERIFY` on, the verifier call gets the same block after its diff, with a line telling it to consult the outline before spending a `Read` or `Grep`; its refutations still have to cite a line it read in the snapshot. `0` or `false` leaves the prompt and the evidence byte for byte as they were before the graph, the verifier's included. Any failure logs `context graph: skipped: <reason>` and the review goes on without it, with the full evidence. Precedence: `local --context-graph` / `--no-context-graph`, then this variable, then `context_graph` in [`.wachiman.yml`](#the-settings-file-wachimanyml), then on. Any other value is a usage error (exit 2). | both |
 | `WACHIMAN_CONTEXT_GRAPH_BYTES` | integer | `24576` | positive integer | Byte budget of the rendered context graph block. When it is hit, the order of what is kept is changed symbols, used bodies, receiver fields, callers, tests. Only matters with `WACHIMAN_CONTEXT_GRAPH`. Anything else is a usage error (exit 2). | both |
 | `WACHIMAN_EXP_STATIC_SYSTEM_PROMPT` | flag | off | `1`, `true`, `0`, `false` | Experimental for `wachiman local` with Claude Code in `patrol` or `detective`. Reads the operator environment. Sends a static `--system-prompt` and one per-batch shared user prefix (head identity, file list, rules, repository instructions, context graph, annotated diff) to Patrol, K9 and the `beside` own-prompt call, with paths, scratch locations and the task after it. `patrol-v2`, ask, GitHub mode, threads, verification and Codex keep the single-string prompt. With `WACHIMAN_DUMP_PROMPTS` each such call writes `<label>.<n>.system.txt` and `<label>.<n>.user.txt`. The Claude Code CLI sends prefix, locators and task as one text block, so this is a deterministic layout and does not by itself establish cross-call cache hits. All other values leave the experiment off. | local |
+| `WACHIMAN_EXP_PROMPT` | string | unset | `v2` | Experimental. Reads the operator environment only (an explicit exception to [ADR 0064](adr/0064-new-review-behavior-is-opt-in-per-repository-and-off-by-default.md) while the prompt is measured, matching `WACHIMAN_CONTEXT_GRAPH`): unknown keys in `.wachiman.yml` are ignored and the stock reusable workflow exposes no input for it. Trimmed, case-sensitive `v2` enables it; unset or whitespace-only keeps the released prompt byte for byte; any other nonempty value (such as `V2` or `0`) is a usage error (exit 2). Replaces the shared rules and primary Patrol task with a shorter prompt that reads in a targeted way (starting from each changed hunk and, when `WACHIMAN_CONTEXT_GRAPH=1`, the context graph) instead of reading each changed file in full, asks for a concrete proof before a finding, and names six places where defects hide. K9 units still read changed files in full, and both `ownPrompt` modes (`instead` and `beside`) keep their custom task. The severity, topic and confidence values and output fields (`contracts`, `risk_facts`, `judgement`, `claim_assignments`, `thread_replies`, `hunk_ledger`, coverage) stay. Combines with `WACHIMAN_EXP_STATIC_SYSTEM_PROMPT=1`: the shared prefix stays identical across Patrol, K9 and the `beside` own prompt. | both |
 | `WACHIMAN_DUMP_PROMPTS` | string | unset | a directory | Writes every prompt sent to a provider (batches, verifier, and the other calls) to `<dir>/<label>.<n>.txt` (a split-prompt call under `WACHIMAN_EXP_STATIC_SYSTEM_PROMPT` writes `<label>.<n>.system.txt` and `<label>.<n>.user.txt` instead), creating the directory. For telling which block produced a catch. The files hold the diff, so keep the directory out of any artifact you publish. | both |
-| `WACHIMAN_VERIFIER_MODEL` | string | `claude-opus-5-5` for `claude-code`, none for `codex` | Any string the provider accepts | The verifier's model; always at effort `high`. | both |
+| `WACHIMAN_VERIFIER_MODEL` | string | `claude-opus-5-5` for `claude-code`, none for `codex` | Any string the provider accepts | The verifier's model; always at effort `high`. Empty counts as not set. Over `verifier_model` in [`.wachiman.yml`](#the-settings-file-wachimanyml); `wachiman local --verifier-model <model>` sets it for one run and wins over both. | both |
+| `WACHIMAN_VERIFY_MIN_SEVERITY` | string | `consider` | `consider`, `fix`, `blocker` | The lowest severity the verifier is asked about. `consider` verifies every finding above `info`, as before this setting existed. `fix` leaves the `consider` findings unverified (posted as the reviewer wrote them, marked `unverified`) and spends the verifier only on `fix` and `blocker`; `blocker` verifies blockers only. `info` is never verified. Any other value is a usage error (exit 2). `wachiman local --verify-min-severity <level>` sets it for one run. It has no effect while `WACHIMAN_VERIFY` is off. Not a workflow input: a pull request review uses the default. | both |
 | `WACHIMAN_DRY_RUN` | flag | off | `1` | Only the exact value `1` turns it on. Reads GitHub, runs the provider, and prints the review and replies instead of posting them. It still spends: see [Dry run](#dry-run). | both |
 | `WACHIMAN_FULL_REVIEW` | flag | off | `1` | Only with `WACHIMAN_DRY_RUN=1` (alone it is a usage error, exit 2). The dry run reviews the whole pull request without reading the previous-review marker, as a first review would. See [Dry run](#dry-run). | both |
 | `WACHIMAN_EXCLUDE` | list | none | Comma-separated globs | Extra files to leave out, on top of the [built-in list](#excluded-files). | both |
@@ -820,6 +822,7 @@ It takes these optional keys; unknown keys are ignored:
 kind: monorepo          # or single; metadata only, nothing reads it yet
 # Optional. Wachiman's defaults are what its benchmarks measure; change them knowing that.
 # model: claude-sonnet-5-5
+# verifier_model: claude-sonnet-5-5   # only with verification on; default claude-opus-5-5
 # effort: high
 # mode: patrol         # or patrol-v2 (hunk ledger, same call count), or detective (about 4x the cost); see "Review modes"
 # ranker: jev          # rank Consider findings with TypeSafe's Jev, see "The finding ranker"; CI only
@@ -837,10 +840,11 @@ paths:                  # optional: places a person should always look at, see "
 #   sibling_conventions: true
 #   rewritten_assertions: true
 #   lockfile_check: true
-# Optional, local reviews only. The repository's own review prompt (see "The prompt key" below).
+# Optional. The repository's own review prompt (see "The prompt key" below).
 # prompt:
 #   file: docs/review-task.md
 #   runs: beside   # or instead: the file replaces Wachiman's own patrol task
+#   paths: ["src/db/**"]   # beside only: run the extra call on batches that hold a matching file
 # Optional. Line budget of the repository memory (see "The memory key" below).
 # memory:
 #   min_evidence: 2
@@ -851,6 +855,7 @@ paths:                  # optional: places a person should always look at, see "
 
 - `kind` is metadata. It never chooses an account, a profile or a binary.
 - `model` is a model name, not checked beyond being non-empty (like `WACHIMAN_MODEL`).
+- `verifier_model` is the model of the [verifier](adr/0027-one-verifier-call-per-pull-request-drops-a-finding-only-with-a-checked-disproof.md) call, with the same rules as `model`: read from the base commit (Actions) or the merge-base (local), never from the head, and only where `WACHIMAN_VERIFIER_MODEL`, the workflow input or `--verifier-model` did not set one. It is read only when verification is on, and has no effect otherwise. On Claude Code a name that is not a Claude model Wachiman knows is skipped with a warning, as for `model`.
 - `effort` is `low`, `medium`, `high`, `xhigh` or `max`.
 - `mode` is `patrol`, `patrol-v2` or `detective` (see [Review modes](#review-modes)); any other value is ignored with a warning and the review runs as patrol.
 - `context_graph` is `true` or `false` (see `WACHIMAN_CONTEXT_GRAPH` above for what it changes). The context graph is on when the key is absent. The environment variable and the `local` flags win over the file, and in Actions the file is read from the base commit like `model` and `effort`. Any other value is ignored with a warning and the graph stays on.
@@ -865,33 +870,63 @@ paths:                  # optional: places a person should always look at, see "
   workflow uses.
 - `paths` is a list of path rules; see [Path rules](#path-rules-paths) below.
 - `review` holds opt-in review behaviors; see "The `review` key" below.
-- `prompt` names the repository's own review prompt; see "The `prompt` key" below. Local reviews only.
+- `prompt` names the repository's own review prompt; see "The `prompt` key" below. Read by `wachiman local` and by GitHub Actions.
 - `init` does not ask for `model` or `effort`; a new file carries them commented out, and a commented-out
   `paths:` example.
 
 **The `prompt` key ([ADR 0069](adr/0069-a-repository-may-run-its-own-review-prompt-beside-or-instead-of-patrols-task-and-the-review-says-so.md)).**
-Off unless set, and read only by `wachiman local`: nothing in GitHub Actions reads it. `file` is a path
-relative to the repository root and `runs` is `beside` (the default) or `instead`. The file holds the
-task only: what to look for and how to judge it. With `beside`, on every batch, including one with no
-code, `wachiman local` makes one more model call whose task is the file's text, inside Wachiman's own
-framing (the diff, the repository instructions, the severity rules) and findings schema, with the same
+Off unless set. Read by `wachiman local` and by GitHub Actions. `file` is a path relative to the repository
+root, `runs` is `beside` (the default) or `instead`, and `paths` (optional, `beside` only) scopes the extra
+call. The file holds the task only: what to look for and how to judge it. With `beside`, on every batch,
+including one with no code, a review makes one more model call whose task is the file's text, inside Wachiman's
+own framing (the diff, the repository instructions, the severity rules) and findings schema, with the same
 tools and readable directories as the review call. Its findings carry the source `prompt`.
 
 With `instead`, no call is added: the review call of each batch, including a batch with no code, takes the
 file's text as its task, and **Wachiman's own patrol task does not run**. What stays is the framing, the
-severity rules, the findings schema, the risk facts, the questions about what the change does to the running
-product and the `contracts` they produce, the replies to review threads, batching, deduplication and the
-verifier. What goes is the built-in defect-finding text: the instruction on how to review (read every file in
-full, read callers to confirm a finding) and the optional paragraphs of the `review` key. Detective's K9 units
-run as before. Every finding of that call carries the source `prompt`, and the summary line says that the prompt ran
-instead of patrol's task and that Wachiman's own patrol task did not run. Treat such a review as the
-repository's own review, not as Wachiman's measured one. The setting is read at the merge-base (HEAD with `--working-tree`), so a branch cannot change it, and a run from an `--input` file reads no setting;
-`wachiman local --prompt <file>` (with `--prompt-runs beside` or `instead`) reads the file from the working tree instead,
-and wins over the setting. A file that is missing (at the merge-base, a link, folder or submodule counts as missing), empty, not UTF-8 text or over 64 KB stops the run with exit 2 before any
-model call; it is never cut. For `beside`, the estimate counts the extra call on every batch. A batch with room for the review call alone makes no beside call, and
-the summary line says on how many batches the prompt did not run and how many returned nothing usable (that call
-is dropped, like a failed K9 call); an `instead` call is the review call, which runs whenever its batch starts, so those counts do not apply to it. A broken `prompt` key is ignored with
-a notice, like a broken `review` value, and the rest of the file still applies; the run goes on without the prompt.
+severity rules, the findings schema, the replies to review threads, batching, deduplication and the verifier.
+What goes is everything Wachiman's own task adds: the built-in defect-finding text (the instruction on how to
+review: read every file in full, read callers to confirm a finding), the risk facts and judgement paragraph, the
+questions about what the change does to the running product and the `contracts` they produce, the data-path
+questions, and the optional paragraphs of the `review` key. The file owns the task completely, so it asks for
+whatever it wants. Detective's K9 units run as before. `patrol-v2` is compatible with `instead`: the hunk ledger
+and its check are added to the file's task, so the review accounts for every changed hunk. Every finding of that
+call carries the source `prompt`, and the summary line says that the prompt ran instead of patrol's task and that
+Wachiman's own patrol task did not run. Treat such a review as the repository's own review, not as Wachiman's
+measured one.
+
+`paths` is a glob or a list of globs, matched against each changed file (and the old name of a renamed one) the
+way the [memory](#the-memory-key) areas are. With it, the `beside` call runs only on batches that hold at least
+one matching file; a batch with none makes no extra call, the estimate does not count it, and the summary says
+how many batches the scope left out. A `paths` value that is not a glob or a non-empty list of globs ignores the
+whole `prompt` key with a notice. With `instead`, `paths` is ignored with a notice, because the call is
+patrol's own and runs on every batch.
+
+A finding of the prompt's call may sit on a file the change did not touch, when the file and the line exist at
+the head commit: the prompt is invited to report what the diff now reaches. A path that leaves the repository,
+a line past the end of the file, or a file another batch changed (that batch's own findings cover it) is dropped.
+
+**Where it is read.** The setting is read at the merge-base for `wachiman local` (HEAD with `--working-tree`),
+and at the pull request's **base commit** in GitHub Actions, so a branch can never change it; a run from an
+`--input` file reads no setting. In Actions the file is read from the same base commit through the contents API.
+A pull request that edits the file is reviewed under the base's copy, and the comment says so ("Own prompt
+changed"); the edit takes effect after merge. `wachiman local --prompt <file>` (with `--prompt-runs beside` or
+`instead`) reads the file from the working tree instead, and wins over the setting.
+
+**When the file cannot be used.** Locally, a file that is missing (at the merge-base, a link, folder or submodule
+counts as missing), empty, not UTF-8 text or over 64 KB stops the run with exit 2 before any model call; it is
+never cut. In GitHub Actions the same file does not stop the review: it runs as if no own prompt were set, with
+Wachiman's own review task, logs a warning, and the comment says "Own prompt not used" and why.
+
+**What the reader sees.** In the comment, a finding from the prompt's call carries the mark `📝 Own prompt` in its
+kind cell and "Raised by: the repository's own review prompt" in its inline body. The footer's cost line names the
+file, the base commit it was read at, whether it ran beside or instead, and for `instead` that the patrol task
+did not run. For `beside`, the estimate counts the extra call on every batch the scope covers. A batch with room
+for the review call alone makes no beside call, and the summary line says on how many batches the prompt did not
+run and how many returned nothing usable (that call is dropped, like a failed K9 call); an `instead` call is the
+review call, which runs whenever its batch starts, so those counts do not apply to it. A broken `prompt` key is
+ignored with a notice, like a broken `review` value, and the rest of the file still applies; the run goes on
+without the prompt.
 
 **The `review` key ([ADR 0064](adr/0064-new-review-behavior-is-opt-in-per-repository-and-off-by-default.md)).**
 Review behavior added after the first release ships off. A repository turns it on here, and
@@ -927,8 +962,9 @@ must be a positive whole number, got ...; using <default>`) and the default appl
 
 **Precedence, highest first:** an explicit workflow input or `WACHIMAN_MODEL` / `WACHIMAN_EFFORT` / `WACHIMAN_MODE`
 (an empty value counts as not set), then `.wachiman.yml`, then the built-in default. The workflow's
-`model` and `effort` inputs default to empty so the file can apply in Actions. The file never
-changes the verifier's model (`verifier_model`).
+`model` and `effort` inputs default to empty so the file can apply in Actions. The file's `verifier_model`
+follows the same order for the verifier's model, and is read only when verification is on
+([ADR 0077](adr/0077-verifier-model-in-wachiman-yml-read-from-the-base-commit.md)).
 
 **Where it is read from ([ADR 0049](adr/0049-model-and-effort-in-wachiman-yml-read-from-the-base-commit.md)):**
 these two keys change what a review costs, so the file is read at the pull request's **base
@@ -1140,7 +1176,7 @@ Wachiman results.
 
 Each of these is a fixed behaviour of the engine at this release:
 
-- Anything in `.wachiman.yml` beyond `kind`, `model`, `effort`, `paths`, `memory` and `review` (every other setting stays an input or a variable): the verifier's model, budgets, an account, a profile or a binary are not read from it.
+- Anything in `.wachiman.yml` beyond `kind`, `model`, `verifier_model`, `effort`, `mode`, `ranker`, `paths`, `memory` and `review` (every other setting stays an input or a variable): budgets, an account, a profile or a binary are not read from it.
 - A way to include a file that matches a built-in exclude pattern.
 - The built-in file risk scores and the order they produce (a repository can only add [path rules](#path-rules-paths) over them).
 - The set of severities and topics.

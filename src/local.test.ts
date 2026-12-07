@@ -19,7 +19,7 @@ import { loadConfig, UsageError } from "./config";
 import type { WachimanConfigV1 } from "./accounts/config";
 import { toResultV1 } from "./formats";
 import { DEFAULT_MAX_DEPTH, localFiles } from "./connectors/local-git";
-import { LOCAL_FLAGS, parseLocalArgs, readInputFile, runLocal, sizeWarning, withContextGraphFlag } from "./local";
+import { LOCAL_FLAGS, localUsage, parseLocalArgs, readInputFile, runLocal, sizeWarning, withContextGraphFlag } from "./local";
 import { parseAskArgs } from "./local-ask";
 import { entryId } from "./memory/entries";
 import { repositoryKey } from "./history/store";
@@ -452,6 +452,37 @@ describe("parseLocalArgs", () => {
     expect(parseLocalArgs(["--input", file]).input).toBe(file);
     expect(() => parseLocalArgs(["--input", file, "src"])).toThrow("takes no --base, --from or --commit, and no paths");
     expect(() => parseLocalArgs(["--input", file, "--base", "main"])).toThrow(UsageError);
+  });
+});
+
+describe("parseLocalArgs: the verifier flags", () => {
+  test("--verifier-model takes a model name, as --verifier-model m or --verifier-model=m, and needs a value", () => {
+    expect(parseLocalArgs(["--verifier-model", "claude-sonnet-5-5"]).verifierModel).toBe("claude-sonnet-5-5");
+    expect(parseLocalArgs(["--verifier-model=claude-sonnet-5-5", "--verify"])).toMatchObject({
+      verifierModel: "claude-sonnet-5-5",
+      verify: true,
+    });
+    expect(parseLocalArgs([]).verifierModel).toBeUndefined();
+    expect(() => parseLocalArgs(["--verifier-model"])).toThrow("--verifier-model needs a value");
+    expect(() => parseLocalArgs(["--verifier-model", "--verify"])).toThrow("--verifier-model needs a value");
+  });
+
+  test("--verify-min-severity takes consider, fix or blocker and nothing else", () => {
+    for (const level of ["consider", "fix", "blocker"] as const) {
+      expect(parseLocalArgs(["--verify-min-severity", level]).verifyMinSeverity).toBe(level);
+    }
+    expect(parseLocalArgs(["--verify-min-severity=fix"]).verifyMinSeverity).toBe("fix");
+    expect(parseLocalArgs([]).verifyMinSeverity).toBeUndefined();
+    expect(() => parseLocalArgs(["--verify-min-severity", "info"])).toThrow("--verify-min-severity must be consider, fix, blocker");
+    expect(() => parseLocalArgs(["--verify-min-severity", "high"])).toThrow(UsageError);
+    expect(() => parseLocalArgs(["--verify-min-severity"])).toThrow(UsageError);
+  });
+
+  test("both are listed in the usage text and are local flags", () => {
+    expect(localUsage).toContain("[--verifier-model <model>]");
+    expect(localUsage).toContain("[--verify-min-severity consider|fix|blocker]");
+    expect(LOCAL_FLAGS).toContain("--verifier-model");
+    expect(LOCAL_FLAGS).toContain("--verify-min-severity");
   });
 });
 

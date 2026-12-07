@@ -160,6 +160,26 @@ describe("caps and limits", () => {
     const graph = await graphOf({ "src/many.ts": defs }, diff, { caps: { symbols: 3 } });
     expect(graph.symbols.map((s) => s.name)).toEqual(["f0", "f1", "f2"]);
     expect(graph.symbolsOmitted).toBe(1);
+    expect(graph.omittedFiles).toEqual(["src/many.ts"]);
+  });
+
+  test("names the file of the changed symbols past the cap, and none when nothing was cut", async () => {
+    const def = (name: string) => `export function ${name}() {\n  return 1;\n}\n`;
+    const patch = (file: string, text: string) => {
+      const rows = text.trimEnd().split("\n");
+      return [`+++ b/${file}`, `@@ -0,0 +1,${rows.length} @@`, ...rows.map((l) => `+${l}`)].join("\n");
+    };
+    const a = def("fa");
+    const b = def("fb");
+    const diff = `${patch("src/a.ts", a)}\n${patch("src/b.ts", b)}`;
+    const cut = await graphOf({ "src/a.ts": a, "src/b.ts": b }, diff, { caps: { symbols: 1 } });
+    expect(cut.symbols).toHaveLength(1);
+    expect(cut.symbolsOmitted).toBe(1);
+    const kept = cut.symbols[0]!.file;
+    expect(cut.omittedFiles).toEqual([kept === "src/a.ts" ? "src/b.ts" : "src/a.ts"]);
+    const whole = await graphOf({ "src/a.ts": a, "src/b.ts": b }, diff);
+    expect(whole.symbolsOmitted).toBe(0);
+    expect(whole.omittedFiles).toEqual([]);
   });
 });
 
@@ -256,7 +276,9 @@ describe("ambiguous names and the resolver", () => {
   test("asks about the column of the reference itself, not of the first occurrence of the name on the line", async () => {
     const lines = { ...files, "c/main.go": "package c\n\nfunc Main() int {\n\treturn Wrap(ReShared) + Shared()\n}\n" };
     const asked: number[] = [];
-    const resolver: Resolver = { definition: async (_file, _line, col) => (asked.push(col), { kind: "local", loc: { file: "b/two.go", line: 3 } }) };
+    const resolver: Resolver = {
+      definition: async (_file, _line, col) => (asked.push(col), { kind: "local", loc: { file: "b/two.go", line: 3 } }),
+    };
     await graphOf(lines, "+++ b/c/main.go\n@@ -4,1 +4,1 @@\n-\treturn 0\n+\treturn Wrap(ReShared) + Shared()", { resolver });
     expect(asked).toEqual(["\treturn Wrap(ReShared) + Shared()".lastIndexOf("Shared")]);
   });
@@ -307,14 +329,22 @@ describe("ambiguous names the language server answers", () => {
   const diff = "+++ b/c/main.go\n@@ -4,1 +4,1 @@\n-\treturn 0\n+\treturn Shared()";
 
   test("a name the server proved external is neither ambiguous nor a use", async () => {
-    const resolver: Resolver = { async definition() { return { kind: "external" }; } };
+    const resolver: Resolver = {
+      async definition() {
+        return { kind: "external" };
+      },
+    };
     const main = (await graphOf(files, diff, { resolver })).symbols[0]!;
     expect(main.ambiguous).toEqual([]);
     expect(main.uses).toEqual([]);
   });
 
   test("a name the server could not answer falls back to the candidates", async () => {
-    const resolver: Resolver = { async definition() { return null; } };
+    const resolver: Resolver = {
+      async definition() {
+        return null;
+      },
+    };
     const main = (await graphOf(files, diff, { resolver })).symbols[0]!;
     expect(main.uses).toEqual([]);
     expect(main.ambiguous).toEqual([

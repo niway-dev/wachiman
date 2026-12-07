@@ -13,7 +13,15 @@
  */
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { loadConfig, parseRanker, UsageError, type EngineConfig, type RankerSetting } from "./config";
+import {
+  loadConfig,
+  parseRanker,
+  UsageError,
+  VERIFY_MIN_SEVERITIES,
+  type EngineConfig,
+  type RankerSetting,
+  type VerifyMinSeverity,
+} from "./config";
 import {
   DEFAULT_OWN_PROMPT_ROLE,
   loadOwnPrompt,
@@ -119,6 +127,10 @@ export interface LocalArgs {
   /** `--mode patrol|patrol-v2|detective`: the review depth for this run. The CLI hands it to the engine as `WACHIMAN_MODE`, so it wins over the environment and `.wachiman.yml`. */
   mode?: ReviewMode;
   prompt?: OwnPromptSetting;
+  /** `--verifier-model <model>`: the verifier's model for this run. The CLI hands it to the engine as `WACHIMAN_VERIFIER_MODEL`, so it wins over the environment and `.wachiman.yml`. */
+  verifierModel?: string;
+  /** `--verify-min-severity consider|fix|blocker`: the lowest severity the verifier is asked about. The CLI hands it to the engine as `WACHIMAN_VERIFY_MIN_SEVERITY`. */
+  verifyMinSeverity?: VerifyMinSeverity;
   /** `--ranker jev` turns the finding ranker on for this run, `--ranker off` turns it off. It and `WACHIMAN_RANKER` are the only local switches: `.wachiman.yml` is ignored (ADR 0072). */
   ranker?: RankerSetting;
 }
@@ -127,6 +139,7 @@ export const localUsage = `wachiman local [paths…] [--base <ref> | --from <com
                [--input <file>] [--format terminal|markdown|json] [--output <file>]
                [--profile <name>] [--agent-prompt] [--history] [--verify | --no-verify] [--context-graph | --no-context-graph]
                [--no-memory]
+               [--verifier-model <model>] [--verify-min-severity consider|fix|blocker]
                [--result-version 1|2] [--working-tree staged|all] [--mode patrol|patrol-v2|detective] [--ranker jev|off]
                [--prompt <file> [--prompt-runs beside|instead]] [--distributed-repo | --no-distributed-repo] [--sibling <dir>]…`;
 
@@ -138,6 +151,8 @@ export const LOCAL_FLAGS = [
   "--no-verify",
   "--context-graph",
   "--no-context-graph",
+  "--verifier-model",
+  "--verify-min-severity",
   "--no-memory",
   "--distributed-repo",
   "--no-distributed-repo",
@@ -235,6 +250,12 @@ export function parseFlags(argv: string[], command: string, accepted: readonly s
     } else if (name === "--no-context-graph" && eq === -1) {
       args.contextGraph = false;
       sawNoContextGraph = true;
+    } else if (name === "--verifier-model") args.verifierModel = value();
+    else if (name === "--verify-min-severity") {
+      const v = value();
+      if (!(VERIFY_MIN_SEVERITIES as readonly string[]).includes(v))
+        throw new UsageError(`--verify-min-severity must be ${VERIFY_MIN_SEVERITIES.join(", ")}, got "${v}".`);
+      args.verifyMinSeverity = v as VerifyMinSeverity;
     } else if (name === "--result-version") {
       const v = value();
       if (v !== "1" && v !== "2") throw new UsageError(`--result-version must be 1 or 2, got "${v}".`);
@@ -475,7 +496,9 @@ export function openLocalSession(p: {
   resolved?: ResolvedRefs;
 }): LocalSession {
   const { env, repoDir, deps } = p;
-  const loadedEnv = loadConfig(env, p.stderr);
+  const fromEnv = loadConfig(env, p.stderr);
+  // `--verify` / `--no-verify` before the file is read: the file's `verifier_model` is read only for a run that verifies.
+  const loadedEnv = p.verify === undefined ? fromEnv : { ...fromEnv, verify: p.verify };
   const codex = localCodexAllowed(loadedEnv.provider, env, p);
   const loaded = withRankerFlag(
     withLocalSettings(withContextGraphFlag(loadedEnv, p.contextGraph), repoDir, p.scope ?? {}, p.stderr, p.resolved),
@@ -879,7 +902,7 @@ export async function runLocal(
         reviewable.map((f) => f.filename),
       ),
     );
-    const warning = sizeWarning(estimateFor(kept, config, input.pathRules, input.ownPrompt?.runs), config.budgetUsd, config.model, room);
+    const warning = sizeWarning(estimateFor(kept, config, input.pathRules, input.ownPrompt), config.budgetUsd, config.model, room);
     if (warning) io.stderr(warning);
     const usage = await usageOpening;
     const recorder = usage.begin(

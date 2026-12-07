@@ -155,7 +155,7 @@ describe("the reading task by graph", () => {
     const off = suffix(FULL);
     expect(off).toContain(reviewReadingTask(false));
     expect(off).not.toContain("offset and limit");
-    const on = suffix({ ...FULL, contextGraph: { block: "<context-graph>\n</context-graph>\n", json: "{}" } });
+    const on = suffix({ ...FULL, contextGraph: { block: "<context-graph>\n</context-graph>\n", json: "{}", coveredFiles: new Set() } });
     expect(on).toContain(reviewReadingTask(true));
     expect(on).toContain("Read with offset and limit");
     expect(on).not.toContain("read that file in full");

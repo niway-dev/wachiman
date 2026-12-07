@@ -26,7 +26,7 @@ import {
 import { join } from "node:path";
 import { UsageError } from "../config";
 import { loopFiles, readVerdicts } from "../history/store";
-import { entryId, parseMemoryFile, type MemoryKind } from "./entries";
+import { entryId, isKind, parseMemoryFile, type MemoryKind } from "./entries";
 import { matchesGlob } from "./load";
 
 export const CANDIDATE_FORMAT = "wachiman.memory-candidate/1";
@@ -34,9 +34,16 @@ export const CANDIDATE_FORMAT = "wachiman.memory-candidate/1";
 export type EvidenceSource = "instruction" | "judged" | "fixed" | "seed";
 export const EVIDENCE_SOURCES: readonly EvidenceSource[] = ["instruction", "judged", "fixed", "seed"];
 
-/** What one `seed` evidence line names (ADR 0075 decision 1): a file at the base commit, or a pull request thread. */
-export type SeedKind = "file" | "fixed" | "rejected" | "operator-instruction" | "instruction";
-export const SEED_KINDS: readonly SeedKind[] = ["file", "fixed", "rejected", "operator-instruction", "instruction"];
+/**
+ * What one `seed` evidence line names (ADR 0075 decision 1): a file at the base commit, a pull request thread,
+ * or, for an invariant only, a historical fix commit reachable from the base commit.
+ */
+export type SeedKind = "file" | "fixed" | "rejected" | "operator-instruction" | "instruction" | "fix-commit";
+export const SEED_KINDS: readonly SeedKind[] = ["file", "fixed", "rejected", "operator-instruction", "instruction", "fix-commit"];
+/** What the conventions seed may cite: everything but a fix commit, which only the invariants seed reads. */
+export const SEED_DRAFT_KINDS: readonly SeedKind[] = SEED_KINDS.filter((k) => k !== "fix-commit");
+/** The seed kinds a pull request thread can carry, which `--seed-pr` accepts. */
+export const SEED_PR_KINDS: readonly SeedKind[] = SEED_DRAFT_KINDS.filter((k) => k !== "file");
 
 const SOURCE_LABEL: Record<Exclude<EvidenceSource, "seed">, string> = {
   instruction: "operator instruction",
@@ -50,13 +57,17 @@ const SEED_LABEL: Record<SeedKind, string> = {
   rejected: "seed from a rejected finding",
   "operator-instruction": "seed from an operator instruction",
   instruction: "seed from an instruction",
+  "fix-commit": "seed from a fix commit",
 };
 
 /** A fix supports only a convention (ADR 0056 decision 4), whether the local loop or the seed saw it. */
 const isFix = (e: Evidence) => e.source === "fixed" || (e.source === "seed" && e.seed === "fixed");
 /** Evidence that is enough alone: an operator's instruction, or a file at the base commit (ADR 0075 decision 1). */
 const isEnoughAlone = (e: Evidence) =>
-  e.source === "instruction" || (e.source === "seed" && (e.seed === "file" || e.seed === "operator-instruction"));
+  e.source === "instruction" ||
+  (e.source === "seed" && (e.seed === "file" || e.seed === "operator-instruction" || e.seed === "fix-commit"));
+/** A fix commit backs an invariant only: it shows a bug the rule would have caught, not a style choice. */
+const isFixCommit = (e: Evidence) => e.source === "seed" && e.seed === "fix-commit";
 
 export interface Evidence {
   /** `YYYY-MM-DD`. */
@@ -68,6 +79,8 @@ export interface Evidence {
   /** The kind of a `seed` item; `file` items name `file` instead of a pull request. */
   seed?: SeedKind;
   file?: string;
+  /** The abbreviated hash of the fix commit a `fix-commit` item names. */
+  commit?: string;
   /** An agent wrote the reply or the instruction on the owner's behalf (spec open question 1). */
   agent: boolean;
   /** The local history id of the finding, for `judged` and `fixed`. Never written into the repository. */
@@ -100,14 +113,27 @@ export interface Candidate {
 const squash = (text: string) => text.replace(/\s+/g, " ").trim();
 export const today = (now: Date = new Date()) => now.toISOString().slice(0, 10);
 
-const refKey = (e: Evidence) => (e.file !== undefined ? `file:${e.file}` : e.pr !== undefined ? `pr:${e.pr}` : `branch:${e.branch ?? ""}`);
+const refKey = (e: Evidence) =>
+  e.commit !== undefined
+    ? `commit:${e.commit}`
+    : e.file !== undefined
+      ? `file:${e.file}`
+      : e.pr !== undefined
+        ? `pr:${e.pr}`
+        : `branch:${e.branch ?? ""}`;
 const evidenceKey = (e: Evidence) => `${e.source}|${e.seed ?? ""}|${refKey(e)}|${e.finding ?? ""}|${e.text ?? ""}`;
 
 /** The evidence line as it is written in the entry. */
 export function evidenceLine(e: Evidence): string {
   if (e.text !== undefined) return squash(e.text);
   const ref =
-    e.file !== undefined ? `file ${squash(e.file)}` : e.pr !== undefined ? `pull request ${e.pr}` : `branch ${squash(e.branch ?? "")}`;
+    e.commit !== undefined
+      ? `commit ${squash(e.commit)}`
+      : e.file !== undefined
+        ? `file ${squash(e.file)}`
+        : e.pr !== undefined
+          ? `pull request ${e.pr}`
+          : `branch ${squash(e.branch ?? "")}`;
   const label = e.source === "seed" ? SEED_LABEL[e.seed ?? "instruction"] : SOURCE_LABEL[e.source];
   return `${e.date} ${label}, ${ref}${e.agent ? ", written by an agent" : ""}`;
 }
@@ -125,20 +151,24 @@ export function parseEvidenceLine(line: string): Evidence | undefined {
     ]),
     ...SEED_KINDS.map((kind): [EvidenceSource, SeedKind, string] => ["seed", kind, SEED_LABEL[kind]]),
   ];
-  const m = /^(\d{4}-\d{2}-\d{2}) (.+?), (?:pull request ([1-9]\d*)|branch (.+?)|file (.+?))(, written by an agent)?$/.exec(line);
+  const m =
+    /^(\d{4}-\d{2}-\d{2}) (.+?), (?:pull request ([1-9]\d*)|branch (.+?)|file (.+?)|commit ([0-9a-f]{7,40}))(, written by an agent)?$/.exec(
+      line,
+    );
   const found = labels.find(([, , label]) => label === m?.[2]);
   if (!m || !found) return undefined;
   const [source, seed] = found;
   if ((m[5] !== undefined) !== (seed === "file")) return undefined;
-  if (seed !== undefined && seed !== "file" && m[3] === undefined) return undefined;
+  if ((m[6] !== undefined) !== (seed === "fix-commit")) return undefined;
+  if (seed !== undefined && seed !== "file" && seed !== "fix-commit" && m[3] === undefined) return undefined;
   const pr = m[3] !== undefined ? Number(m[3]) : undefined;
   if (pr !== undefined && !Number.isSafeInteger(pr)) return undefined;
   return {
     date: m[1],
     source,
     ...(seed ? { seed } : {}),
-    agent: m[6] !== undefined,
-    ...(m[5] !== undefined ? { file: m[5] } : pr !== undefined ? { pr } : { branch: m[4] }),
+    agent: m[7] !== undefined,
+    ...(m[6] !== undefined ? { commit: m[6] } : m[5] !== undefined ? { file: m[5] } : pr !== undefined ? { pr } : { branch: m[4] }),
   };
 }
 
@@ -229,7 +259,7 @@ export function newCandidate(fields: EntryFields, first: Evidence, date: string)
     return squash(value);
   };
   const kind = need("kind", fields.kind);
-  if (kind !== "convention" && kind !== "exception") throw new UsageError(`kind must be "convention" or "exception", got "${kind}".`);
+  if (!isKind(kind)) throw new UsageError(`kind must be "convention", "exception" or "invariant", got "${kind}".`);
   const scope = need("scope", fields.scope);
   const rule = need("rule", fields.rule);
   const why = need("why (the reason an owner gave)", fields.why);
@@ -282,13 +312,14 @@ export interface Proposability {
  * convention. The seed adds a file and an operator instruction as enough alone (ADR 0075 decision 1).
  */
 export function proposability(c: Candidate, minEvidence: number): Proposability {
-  const eligible = c.evidence.filter((e) => !isFix(e) || c.kind === "convention");
+  // A fix supports only a convention; a fix commit supports only an invariant.
+  const eligible = c.evidence.filter((e) => (isFixCommit(e) ? c.kind === "invariant" : !isFix(e) || c.kind === "convention"));
   const distinct = new Set(eligible.map(refKey)).size;
   const base = { counted: eligible.length, distinct, needed: minEvidence };
   if (eligible.some(isEnoughAlone)) return { ...base, proposable: true };
   if (distinct >= minEvidence) return { ...base, proposable: true };
   const ignored = c.evidence.length - eligible.length;
-  const why = `needs evidence from ${minEvidence} different pull requests or branches, has ${distinct}${ignored > 0 ? "; a fix supports only a convention, so it does not count for an exception" : ""}`;
+  const why = `needs evidence from ${minEvidence} different pull requests or branches, has ${distinct}${ignored > 0 ? "; a fix supports only a convention and a fix commit only an invariant, so it does not count for this kind" : ""}`;
   return { ...base, proposable: false, why };
 }
 
@@ -366,7 +397,8 @@ export function isCandidate(v: any): v is Candidate {
     typeof v.id === "string" &&
     ID.test(v.id) &&
     typeof v.title === "string" &&
-    (v.kind === "convention" || v.kind === "exception") &&
+    typeof v.kind === "string" &&
+    isKind(v.kind) &&
     typeof v.scope === "string" &&
     typeof v.rule === "string" &&
     typeof v.why === "string" &&
@@ -382,11 +414,14 @@ export function isCandidate(v: any): v is Candidate {
         (e.source !== "seed" || SEED_KINDS.includes(e.seed)) &&
         (e.seed === undefined || e.source === "seed") &&
         (e.file === undefined || (e.source === "seed" && e.seed === "file" && typeof e.file === "string")) &&
+        (e.commit === undefined || (e.seed === "fix-commit" && typeof e.commit === "string" && /^[0-9a-f]{7,40}$/.test(e.commit))) &&
         (e.source !== "seed"
           ? typeof e.pr === "number" || typeof e.branch === "string"
           : e.seed === "file"
             ? typeof e.file === "string"
-            : typeof e.pr === "number"),
+            : e.seed === "fix-commit"
+              ? typeof e.commit === "string"
+              : typeof e.pr === "number"),
     )
   );
 }

@@ -9,6 +9,7 @@ import { requestPromptText, type ProviderAdapter, type ProviderRequest, type Pro
 import { validate } from "../../test/support/json-schema";
 import { parseRepoSettings } from "../repo-settings";
 import { newCandidate, renderEntry } from "./candidates";
+import { entryId } from "./entries";
 import { loadMemory, type MemorySource } from "./load";
 
 class FakeProvider implements ProviderAdapter {
@@ -169,5 +170,138 @@ describe("conventions reach the prompt only in scope of the reviewed files (AC1,
     const provider = new FakeProvider();
     await reviewChange(branchInput(), options({ memory: memoryOf("docs/**") }), deps(provider));
     expect(provider.requests.map((r) => r.prompt).join("\n")).not.toContain("Learned conventions");
+  });
+});
+
+describe("invariants reach the patrol and K9 prompts in scope and change nothing without them", () => {
+  const entryText = (kind: "convention" | "invariant", scope: string, rule: string) => {
+    const fields = { kind, scope, rule, why: "Because.", ...(kind === "invariant" ? { holdsWhile: "src/a.ts" } : {}) };
+    return `### ${entryId(fields)} ${rule}\n\n- kind: ${kind}\n- scope: ${scope}\n- rule: ${rule}\n- why: Because.\n${kind === "invariant" ? "- holds while: src/a.ts\n" : ""}- evidence:\n  - 2026-12-01 instruction\n- added: 2026-12-01\n`;
+  };
+  const memoryOf = (...texts: string[]) =>
+    loadMemory(source({ "index.md": `# Memory\n\n${texts.join("\n")}` }), REV, ["src/a.ts"], () => {})!;
+  const isK9 = (r: ProviderRequest) => requestPromptText(r).includes("## Your only task:");
+  const HEADING = '## Repository invariants (violations are bugs, severity "fix" or higher)';
+
+  test("the in-scope invariant is in the patrol prompt and in every K9 prompt; an out-of-scope one is in none", async () => {
+    const provider = new FakeProvider();
+    const memory = memoryOf(
+      entryText("invariant", "src/**", "Call releaseLock() after takeLock()."),
+      entryText("invariant", "docs/**", "Never mention docsOnlyRule."),
+    );
+    await reviewChange(branchInput(), options({ memory, mode: "detective" }), deps(provider));
+    const prompts = provider.requests.map((r) => requestPromptText(r));
+    const k9 = prompts.filter((p) => p.includes("## Your only task:"));
+    const patrol = prompts.filter((p) => !p.includes("## Your only task:"));
+    expect(patrol).toHaveLength(1);
+    expect(k9.length).toBeGreaterThan(0);
+    for (const prompt of [...patrol, ...k9]) {
+      expect(prompt).toContain(HEADING);
+      expect(prompt).toContain("Call releaseLock() after takeLock().");
+      expect(prompt).not.toContain("docsOnlyRule");
+    }
+    expect(provider.requests.filter(isK9).length).toBe(k9.length);
+  });
+
+  test("no invariant in scope emits no section, and the prompt is byte-identical to a review with no memory", async () => {
+    const plain = new FakeProvider();
+    await reviewChange(branchInput(), options({ mode: "detective" }), deps(plain));
+    const scoped = new FakeProvider();
+    const memory = memoryOf(entryText("invariant", "docs/**", "Never mention docsOnlyRule."));
+    await reviewChange(branchInput(), options({ memory, mode: "detective" }), deps(scoped));
+    const norm = (p: FakeProvider) =>
+      p.requests
+        .map((r) =>
+          requestPromptText(r)
+            .replace(/memory-head-\w+/g, "H")
+            .replace(/wachiman-review-\w+/g, "R"),
+        )
+        .sort();
+    expect(norm(scoped)).toEqual(norm(plain));
+    expect(norm(scoped).join("\n")).not.toContain("Repository invariants");
+  });
+
+  test("an invariant does not count as a convention in the record or the summary", async () => {
+    const provider = new FakeProvider();
+    const memory = memoryOf(
+      entryText("invariant", "src/**", "Call releaseLock() after takeLock()."),
+      entryText("convention", "docs/**", "Docs rule."),
+    );
+    const result = await reviewChange(branchInput(), options({ memory }), deps(provider));
+    expect(result.memory?.conventions).toEqual({ loaded: 1, inScope: 0 });
+    expect(provider.requests.map((r) => requestPromptText(r)).join("\n")).toContain(HEADING);
+  });
+
+  test("an invariant never mutes a finding: no matching call is made and the finding is posted", async () => {
+    const provider = new FakeProvider();
+    const noisy = {
+      async run(request: ProviderRequest) {
+        const base = await provider.run(request);
+        return {
+          ...base,
+          structuredOutput: {
+            ...(base.structuredOutput as ReviewOutput),
+            findings: [
+              {
+                path: "src/a.ts",
+                line: 1,
+                severity: "consider",
+                topic: "bug",
+                title: "Lock leaks",
+                body: "takeLock() is never released.",
+                confidence: "high",
+              },
+            ],
+          },
+        };
+      },
+    };
+    const wrapped = Object.assign(Object.create(provider), noisy) as FakeProvider;
+    const memory = memoryOf(entryText("invariant", "src/**", "Call releaseLock() after takeLock()."));
+    const result = await reviewChange(branchInput(), options({ memory }), deps(wrapped));
+    expect(result.muted ?? []).toEqual([]);
+    expect(result.findings.map((f) => f.title)).toEqual(["Lock leaks"]);
+    // One review call; an exception would have added a matching call.
+    expect(provider.requests.length).toBe(1);
+  });
+  test("the record and the summary count invariants on their own, and only when the memory holds one", async () => {
+    const provider = new FakeProvider();
+    const memory = memoryOf(
+      entryText("invariant", "src/**", "Call releaseLock() after takeLock()."),
+      entryText("invariant", "docs/**", "Never mention docsOnlyRule."),
+    );
+    const result = await reviewChange(branchInput(), options({ memory }), deps(provider));
+    expect(result.memory?.invariants).toEqual({ loaded: 2, inScope: 1 });
+    expect(result.summary).toContain("1 of 2 invariants in scope for the reviewed files.");
+    expect(validate(resultSchema, JSON.parse(JSON.stringify(result)))).toEqual([]);
+
+    const none = await reviewChange(
+      branchInput(),
+      options({ memory: memoryOf(entryText("convention", "src/**", "Docs rule.")) }),
+      deps(new FakeProvider()),
+    );
+    expect(none.memory).toBeDefined();
+    expect("invariants" in (none.memory ?? {})).toBe(false);
+  });
+
+  test("an own prompt, instead of patrol or beside it, receives the in-scope invariants too", async () => {
+    const own = (runs: "instead" | "beside") => ({
+      file: "docs/review.md",
+      runs,
+      text: "Look for broken locking.",
+      readFrom: { kind: "working-tree" } as never,
+    });
+    for (const runs of ["instead", "beside"] as const) {
+      const provider = new FakeProvider();
+      const memory = memoryOf(entryText("invariant", "src/**", "Call releaseLock() after takeLock()."));
+      await reviewChange({ ...branchInput(), ownPrompt: own(runs) }, options({ memory }), deps(provider));
+      const prompts = provider.requests.map((r) => requestPromptText(r));
+      const ownCalls = prompts.filter((p) => p.includes("Look for broken locking."));
+      expect(ownCalls.length).toBeGreaterThan(0);
+      for (const prompt of ownCalls) {
+        expect(prompt).toContain(HEADING);
+        expect(prompt).toContain("Call releaseLock() after takeLock().");
+      }
+    }
   });
 });

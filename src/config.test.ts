@@ -39,6 +39,8 @@ describe("loadConfig", () => {
       verify: false,
       verifyBudgetUsd: 1,
       verifierModel: "claude-opus-5-5",
+      verifierModelSource: "default",
+      verifyMinSeverity: "consider",
       confidence: false,
       priorityTrial: false,
       memoryProposals: false,
@@ -102,6 +104,18 @@ describe("loadConfig", () => {
     expect(load({ WACHIMAN_EXP_STATIC_SYSTEM_PROMPT: "true" }).config.expStaticSystemPrompt).toBe(true);
     for (const bad of ["yes", "on", "2", "TRUE"]) {
       expect(load({ WACHIMAN_EXP_STATIC_SYSTEM_PROMPT: bad }).config.expStaticSystemPrompt).toBe(false);
+    }
+  });
+
+  test("the experimental lean prompt is off unless the operator sets WACHIMAN_EXP_PROMPT=v2", () => {
+    expect(load({}).config.expPrompt).toBeUndefined();
+    expect(load({ WACHIMAN_EXP_PROMPT: "" }).config.expPrompt).toBeUndefined();
+    expect(load({ WACHIMAN_EXP_PROMPT: "  " }).config.expPrompt).toBeUndefined();
+    expect(load({ WACHIMAN_EXP_PROMPT: "v2" }).config.expPrompt).toBe("v2");
+    expect(load({ WACHIMAN_EXP_PROMPT: " v2 " }).config.expPrompt).toBe("v2");
+    for (const bad of ["v1", "V2", "2", "1", "true", "on", "off", "v2,v3"]) {
+      expect(() => load({ WACHIMAN_EXP_PROMPT: bad })).toThrow(UsageError);
+      expect(() => load({ WACHIMAN_EXP_PROMPT: bad })).toThrow(/WACHIMAN_EXP_PROMPT must be v2/);
     }
   });
 
@@ -225,6 +239,30 @@ describe("loadConfig", () => {
     expect(load({ WACHIMAN_PROVIDER: "codex", WACHIMAN_VERIFIER_MODEL: "claude-opus-5-5" }).config.verify).toBe(false);
     expect(() => load({ WACHIMAN_VERIFY: "yes" })).toThrow(/WACHIMAN_VERIFY must be/);
     expect(() => load({ WACHIMAN_VERIFY: "1", WACHIMAN_PROVIDER: "codex" })).toThrow(/WACHIMAN_VERIFIER_MODEL/);
+  });
+
+  test("the verifier model records where it came from", () => {
+    expect(load({}).config.verifierModelSource).toBe("default");
+    expect(load({ WACHIMAN_VERIFIER_MODEL: "claude-sonnet-5-5" }).config).toMatchObject({
+      verifierModel: "claude-sonnet-5-5",
+      verifierModelSource: "env",
+    });
+    // An empty value is not set: a workflow input left empty must let the repository file decide.
+    expect(load({ WACHIMAN_VERIFIER_MODEL: "" }).config).toMatchObject({
+      verifierModel: "claude-opus-5-5",
+      verifierModelSource: "default",
+    });
+  });
+
+  test("the lowest severity the verifier is asked about defaults to consider and rejects anything else", () => {
+    expect(load({}).config.verifyMinSeverity).toBe("consider");
+    expect(load({ WACHIMAN_VERIFY_MIN_SEVERITY: "" }).config.verifyMinSeverity).toBe("consider");
+    for (const level of ["consider", "fix", "blocker"] as const) {
+      expect(load({ WACHIMAN_VERIFY_MIN_SEVERITY: level }).config.verifyMinSeverity).toBe(level);
+    }
+    // `info` is never verified, so it is not a level; case matters like every other enum here.
+    expect(() => load({ WACHIMAN_VERIFY_MIN_SEVERITY: "info" })).toThrow(/WACHIMAN_VERIFY_MIN_SEVERITY must be consider, fix, blocker/);
+    expect(() => load({ WACHIMAN_VERIFY_MIN_SEVERITY: "Fix" })).toThrow(UsageError);
   });
 
   test("a full review is a dry-run option only", () => {
