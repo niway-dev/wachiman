@@ -237,6 +237,10 @@ const localPage: Page = {
       "--sibling <dir>",
       "With --distributed-repo: also read this member of the workspace manifest in full, by its manifest dir. Repeatable. Exits 2 for a dir that is not a member",
     ],
+    [
+      "--allow-web-fetch",
+      "Let the patrol and K9 calls of each batch read official library and command documentation with WebFetch, at most 3 pages a call, read-only. Local only: refused in CI, and with the Codex provider. Prints a banner line while on. Default: off. See SECURITY.md",
+    ],
     REPO_DIR,
   ],
   env: [
@@ -256,7 +260,7 @@ const localPage: Page = {
     ["1", "No call returned a review, or the claude binary did not run"],
     [
       "2",
-      "Usage error: an unknown option, ANTHROPIC_API_KEY set, a profile that cannot be resolved, a detached HEAD, a range deeper than --max-depth, no merge-base, conflicting --distributed-repo flags, --distributed-repo outside a workspace, a --sibling that is not a member or has no distributed-repo mode, --result-version 1 with a distributed-repo run that lists a sibling (read or not) or applied a contract",
+      "Usage error: an unknown option, ANTHROPIC_API_KEY set, a profile that cannot be resolved, a detached HEAD, a range deeper than --max-depth, no merge-base, conflicting --distributed-repo flags, --distributed-repo outside a workspace, --allow-web-fetch in CI or with the Codex provider, a --sibling that is not a member or has no distributed-repo mode, --result-version 1 with a distributed-repo run that lists a sibling (read or not) or applied a contract",
     ],
     ["130", "Interrupted (Ctrl-C); the snapshot was removed"],
   ],

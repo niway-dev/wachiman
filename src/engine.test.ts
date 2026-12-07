@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, test } from "bun:test";
 import {
   instructionsFrom,
   adrNotices,
@@ -67,7 +67,7 @@ import {
   k9UnitsSkippedForBatch,
 } from "./engine";
 import { EXPERIMENTAL_K9_UNITS, K9_UNITS } from "./lenses";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadConfig } from "./config";
@@ -777,6 +777,7 @@ describe("dedupeFindings", () => {
 
 describe("relativisePaths", () => {
   const head = mkdtempSync(join(tmpdir(), "spell-"));
+  afterAll(() => rmSync(head, { recursive: true, force: true }));
   const onLine3 = (path: string): Finding => ({ path, line: 3, severity: "fix", topic: "bug", title: "x", body: "It breaks." });
   const spelled = (...paths: string[]) =>
     relativisePaths(
@@ -904,7 +905,7 @@ describe("adrNotices", () => {
     };
     const kept = dedupeFindings([...adrNotices(["docs/adr/0003-x.md"]), model]);
     expect(kept.map((f) => f.title)).toEqual(["Edits an accepted decision record"]);
-    // A model's confidence does not displace the notice, which carries none: confidence is compared between model findings only.
+    // A model's high confidence does not displace the notice: the notice ranks as high too, and it is the narrower call.
     const sure: Finding = { ...model, confidence: "high", sources: [{ call: "patrol", provider: "p", model: "m" }] };
     expect(dedupeFindings([sure, ...adrNotices(["docs/adr/0003-x.md"])]).map((f) => f.title)).toEqual([
       "Edits an accepted decision record",

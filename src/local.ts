@@ -134,6 +134,8 @@ export interface LocalArgs {
   verifyMinSeverity?: VerifyMinSeverity;
   /** `--ranker jev` turns the finding ranker on for this run, `--ranker off` turns it off. It and `WACHIMAN_RANKER` are the only local switches: `.wachiman.yml` is ignored (ADR 0072). */
   ranker?: RankerSetting;
+  /** `--allow-web-fetch`: the review calls may fetch documentation pages, read-only. Local only; off by default (SECURITY.md). */
+  allowWebFetch?: boolean;
 }
 
 export const localUsage = `wachiman local [paths…] [--base <ref> | --from <commit> | --commit <commit>] [--max-depth <n>] [--repo-dir <dir>]
@@ -142,7 +144,8 @@ export const localUsage = `wachiman local [paths…] [--base <ref> | --from <com
                [--no-memory]
                [--verifier-model <model>] [--verify-min-severity consider|fix|blocker]
                [--result-version 1|2] [--working-tree staged|all] [--mode patrol|patrol-v2|detective] [--ranker jev|off]
-               [--prompt <file> [--prompt-runs beside|instead]] [--distributed-repo | --no-distributed-repo] [--sibling <dir>]…`;
+               [--prompt <file> [--prompt-runs beside|instead]] [--distributed-repo | --no-distributed-repo] [--sibling <dir>]…
+               [--allow-web-fetch]`;
 
 /** Every flag `local` takes. `ask` takes the subset it names in `ask-command`. */
 export const LOCAL_FLAGS = [
@@ -172,6 +175,7 @@ export const LOCAL_FLAGS = [
   "--prompt",
   "--prompt-runs",
   "--ranker",
+  "--allow-web-fetch",
 ] as const;
 
 /** `config` with the `--ranker` flag applied over `WACHIMAN_RANKER`; no flag leaves it as the environment set it. */
@@ -181,6 +185,23 @@ export const withRankerFlag = (config: EngineConfig, flag: RankerSetting | undef
 /** `config` with `--context-graph` / `--no-context-graph` applied over `WACHIMAN_CONTEXT_GRAPH`; it counts as explicit, so `.wachiman.yml` cannot change it. */
 export const withContextGraphFlag = (config: EngineConfig, flag: boolean | undefined): EngineConfig =>
   flag === undefined ? config : { ...config, contextGraph: flag, contextGraphSource: "env" };
+
+/**
+ * Why `--allow-web-fetch` cannot run here, or undefined when it can. The grant is for a developer's
+ * laptop and a provider that has the WebFetch tool: a CI run (`CI` or `GITHUB_ACTIONS` set) and the
+ * Codex adapter refuse it before any call is paid for. Without the flag there is nothing to refuse.
+ */
+export function webFetchRefusal(
+  args: Pick<LocalArgs, "allowWebFetch">,
+  providerName: string,
+  env: Record<string, string | undefined>,
+): string | undefined {
+  if (!args.allowWebFetch) return undefined;
+  if (env.GITHUB_ACTIONS || env.CI) return "--allow-web-fetch is local only: it is refused in CI.";
+  if (providerName !== "claude-code")
+    return `--allow-web-fetch needs the Claude Code provider; the ${providerName} adapter has no web fetch.`;
+  return undefined;
+}
 
 /** The arguments after `local` (`--repo-dir` is already taken out). Both `--x v` and `--x=v`. */
 export function parseLocalArgs(argv: string[]): LocalArgs {
@@ -229,6 +250,7 @@ export function parseFlags(argv: string[], command: string, accepted: readonly s
     if (name === "--agent-prompt" && eq === -1) args.agentPrompt = true;
     else if (name === "--history" && eq === -1) args.history = true;
     else if (name === "--no-memory" && eq === -1) args.noMemory = true;
+    else if (name === "--allow-web-fetch" && eq === -1) args.allowWebFetch = true;
     else if (name === "--distributed-repo" && eq === -1) {
       args.distributedRepo = true;
       sawDistributed = true;
@@ -788,6 +810,10 @@ export async function runLocal(
     },
   });
 
+  const refusal = webFetchRefusal(args, provider.name, env);
+  if (refusal !== undefined) throw new UsageError(refusal);
+  if (args.allowWebFetch) io.stderr("web fetch: enabled (--allow-web-fetch; read-only spec lookups, local only)");
+
   // Spec, "How a run is recorded", step 1, "Off the start-up path".
   const usageOpening = openUsageRun(env, io.stderr, undefined, repoDir);
   let release: (() => void) | undefined;
@@ -925,6 +951,7 @@ export async function runLocal(
         ...(config.readDeps ? { readDeps: { localRepoDir: repoDir, goModCache: goModCacheOf(env) } } : {}),
         ...(memory ? { memory } : {}),
         ...(siblingContext ? { distributed: siblingContext } : {}),
+        ...(args.allowWebFetch ? { allowWebFetch: true } : {}),
       },
       {
         provider,

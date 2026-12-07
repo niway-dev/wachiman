@@ -911,3 +911,35 @@ printf '{"is_error":false,"subtype":"success","num_turns":1,"total_cost_usd":0.0
     );
   });
 });
+
+describe("the web fetch grant (--allow-web-fetch, spec 7B phase 2)", () => {
+  const base = {
+    addDirs: ["/d"],
+    budgetUsd: 0.6,
+    model: "m",
+    effort: "xhigh" as const,
+    settings: "/s/claude-code.settings.json",
+    schema: { type: "object" },
+  };
+
+  test("webfetch is WebFetch in both tool lists, and nothing else of the call changes", () => {
+    expect(toolNames(["read", "glob", "grep", "webfetch"])).toBe("Read,Glob,Grep,WebFetch");
+    const read = buildClaudeArgs({ ...base, tools: ["read", "glob", "grep"] });
+    const web = buildClaudeArgs({ ...base, tools: ["read", "glob", "grep", "webfetch"] });
+    expect(web).toHaveLength(read.length);
+    // Only the two tool lists differ: `--tools` and `--allowedTools`. The hardening and the prompt are the same.
+    const differing = read.flatMap((arg, i) => (arg === web[i] ? [] : [[arg, web[i]]]));
+    expect(differing).toEqual([
+      ["Read,Glob,Grep", "Read,Glob,Grep,WebFetch"],
+      ["Read,Glob,Grep", "Read,Glob,Grep,WebFetch"],
+    ]);
+    expect(web[web.indexOf("--disallowedTools") + 1]).toBe("Bash,Read(//proc/**),Grep(//proc/**),Glob(//proc/**)");
+  });
+
+  test("a call without the grant keeps the read-only tool lists", () => {
+    const args = buildClaudeArgs({ ...base, tools: ["read", "glob", "grep"] });
+    expect(args[args.indexOf("--tools") + 1]).toBe("Read,Glob,Grep");
+    expect(args[args.indexOf("--allowedTools") + 1]).toBe("Read,Glob,Grep");
+    expect(args.join(" ")).not.toContain("WebFetch");
+  });
+});

@@ -7,6 +7,7 @@ import { armFor } from "./priority";
 import { providerLine } from "./sinks/common";
 import { evaluate, type LoopFinding } from "./loop/stop-rule";
 import {
+  WEB_FETCH_PARAGRAPH,
   reviewChange,
   reviewOptionsOf,
   type CoreDeps,
@@ -104,6 +105,15 @@ const partFiles = (prompt: string) =>
   [
     ...prompt
       .split("This part holds exactly these files")[1]
+      .split("\n\n")[0]
+      .matchAll(/^- (\S+) \+/gm),
+  ].map((m) => m[1]);
+
+/** The files a K9 prompt says its batch holds. */
+const k9Files = (prompt: string) =>
+  [
+    ...prompt
+      .split("You look at these files, and their diff is at the end of this prompt:\n")[1]
       .split("\n\n")[0]
       .matchAll(/^- (\S+) \+/gm),
   ].map((m) => m[1]);
@@ -767,14 +777,6 @@ describe("review modes", () => {
   });
 
   describe("K9 findings on files outside the batch", () => {
-    /** The files a K9 prompt says its batch holds. */
-    const k9Files = (prompt: string) =>
-      [
-        ...prompt
-          .split("You look at these files, and their diff is at the end of this prompt:\n")[1]
-          .split("\n\n")[0]
-          .matchAll(/^- (\S+) \+/gm),
-      ].map((m) => m[1]);
     const at = (path: string, line: number, title: string) => ({ ...finding(title, line), path });
     const outsideOnly = (findings: ReturnType<typeof at>[]) => (r: ProviderRequest) =>
       requestPromptText(r).includes("The outside answer")
@@ -842,13 +844,6 @@ describe("review modes", () => {
   });
 
   describe("K9 findings on files the change touches but the review does not cover", () => {
-    const k9Files = (prompt: string) =>
-      [
-        ...prompt
-          .split("You look at these files, and their diff is at the end of this prompt:\n")[1]
-          .split("\n\n")[0]
-          .matchAll(/^- (\S+) \+/gm),
-      ].map((m) => m[1]);
     const at = (path: string, line: number, title: string) => ({ ...finding(title, line), path });
     const outsideAnswers = (findings: ReturnType<typeof at>[]) => (r: ProviderRequest) =>
       requestPromptText(r).includes("The outside answer")
@@ -1904,5 +1899,69 @@ describe("review modes", () => {
       expect(offFailure).not.toBe("");
       expect(await failure(branchInput({ ownPrompt: ownPrompt() }))).toBe(offFailure);
     });
+  });
+});
+
+describe("--allow-web-fetch: the patrol and K9 calls (spec 7B phase 2)", () => {
+  const isK9 = (r: ProviderRequest) => requestPromptText(r).includes("## Your only task:");
+  /** Four calls for a detective batch: the review and three K9 units. Each answer is chosen by what the call is. */
+  const answer = (r: ProviderRequest): Partial<ProviderResult> =>
+    isK9(r)
+      ? { costUsd: 0.1, structuredOutput: out({ summary: "k9" }) }
+      : { costUsd: 0.2, structuredOutput: out({ files_reviewed: partFiles(requestPromptText(r)), summary: "ok" }) };
+  const fourAnswers = () => Array.from({ length: 4 }, () => answer);
+  /** A prompt with the run directory's random name and the fetch rule taken out: what the rule must leave alone. */
+  const withoutRule = (r: ProviderRequest) =>
+    requestPromptText(r)
+      .replace(/wachiman-review-\w+/g, "wachiman-review-TMP")
+      .replace(`\n\n${WEB_FETCH_PARAGRAPH}`, "");
+
+  test("off: the review and K9 calls keep read-only tools and carry no fetch rule", async () => {
+    const provider = new FakeProvider(fourAnswers());
+    await reviewChange(branchInput(), options({ mode: "detective" }), coreDeps(provider).deps);
+    expect(provider.requests).toHaveLength(4);
+    for (const r of provider.requests) {
+      expect(r.allowedTools).toEqual(["read", "glob", "grep"]);
+      expect(requestPromptText(r)).not.toContain(WEB_FETCH_PARAGRAPH);
+    }
+  });
+
+  test("on: every review and K9 call gets WebFetch and the rule, and the prompts are otherwise the same", async () => {
+    const off = new FakeProvider(fourAnswers());
+    const on = new FakeProvider(fourAnswers());
+    const offResult = await reviewChange(branchInput(), options({ mode: "detective" }), coreDeps(off).deps);
+    const onResult = await reviewChange(branchInput(), options({ mode: "detective", allowWebFetch: true }), coreDeps(on).deps);
+    expect(on.requests).toHaveLength(4);
+    for (const r of on.requests) {
+      expect(r.allowedTools).toEqual(["read", "glob", "grep", "webfetch"]);
+      expect(requestPromptText(r).endsWith(WEB_FETCH_PARAGRAPH)).toBe(true);
+    }
+    expect(on.requests.map(withoutRule).sort()).toEqual(off.requests.map(withoutRule).sort());
+    expect(onResult.findings).toEqual(offResult.findings);
+    expect(WEB_FETCH_PARAGRAPH).toContain("at most 3 pages");
+  });
+
+  test("on, with the split prompt of local Claude Code: the rule ends the task, the shared prefix is untouched", async () => {
+    const claude = (allow: boolean) => {
+      const provider = new FakeProvider(fourAnswers());
+      Object.defineProperty(provider, "name", { value: "claude-code" });
+      return { provider, opts: options({ mode: "detective", staticSystemPrompt: true, ...(allow ? { allowWebFetch: true } : {}) }) };
+    };
+    const off = claude(false);
+    const on = claude(true);
+    await reviewChange(branchInput(), off.opts, coreDeps(off.provider).deps);
+    await reviewChange(branchInput(), on.opts, coreDeps(on.provider).deps);
+    const split = (r: ProviderRequest) => r as ProviderRequest & { sharedPrefix: string; taskSuffix: string };
+    for (const r of on.provider.requests) {
+      expect(split(r).taskSuffix.endsWith(WEB_FETCH_PARAGRAPH)).toBe(true);
+      expect(r.allowedTools).toEqual(["read", "glob", "grep", "webfetch"]);
+    }
+    const prefixes = (p: FakeProvider) => p.requests.map((r) => split(r).sharedPrefix.replace(/wachiman-review-\w+/g, "TMP")).sort();
+    expect(prefixes(on.provider)).toEqual(prefixes(off.provider));
+  });
+
+  test("the options a pull request run or a workflow gets never carry the grant", () => {
+    expect(reviewOptionsOf(loadConfig({ WACHIMAN_VERIFY: "0" }), 5)).not.toHaveProperty("allowWebFetch");
+    expect(reviewOptionsOf(loadConfig({ WACHIMAN_VERIFY: "0" }), 5, "ci", true)).not.toHaveProperty("allowWebFetch");
   });
 });

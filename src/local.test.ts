@@ -19,7 +19,16 @@ import { loadConfig, UsageError } from "./config";
 import type { WachimanConfigV1 } from "./accounts/config";
 import { toResultV1 } from "./formats";
 import { DEFAULT_MAX_DEPTH, localFiles } from "./connectors/local-git";
-import { LOCAL_FLAGS, localUsage, parseLocalArgs, readInputFile, runLocal, sizeWarning, withContextGraphFlag } from "./local";
+import {
+  LOCAL_FLAGS,
+  localUsage,
+  parseLocalArgs,
+  readInputFile,
+  runLocal,
+  sizeWarning,
+  webFetchRefusal,
+  withContextGraphFlag,
+} from "./local";
 import { parseAskArgs } from "./local-ask";
 import { entryId } from "./memory/entries";
 import { repositoryKey } from "./history/store";
@@ -2299,5 +2308,52 @@ describe("the usage log of wachiman local (always on, never on stdout)", () => {
     expect(broken.stderr).toContain("could not write the usage log");
     expect(broken.stdout).not.toContain("usage log");
     expect(working.stderr).not.toContain("usage log");
+  }, 30_000);
+});
+
+describe("wachiman local --allow-web-fetch (spec 7B phase 2)", () => {
+  test("is a boolean flag, off by default, and takes no value", () => {
+    expect(parseLocalArgs([]).allowWebFetch).toBeUndefined();
+    expect(parseLocalArgs(["--allow-web-fetch"]).allowWebFetch).toBe(true);
+    expect(() => parseLocalArgs(["--allow-web-fetch=yes"])).toThrow(UsageError);
+  });
+
+  test("ask does not take it", () => {
+    expect(() => parseAskArgs(["--allow-web-fetch", "why?"])).toThrow("Unknown option --allow-web-fetch");
+  });
+
+  test("is refused in CI, with the Codex provider, and nothing is refused without the flag", () => {
+    expect(webFetchRefusal({}, "codex", { CI: "true" })).toBeUndefined();
+    expect(webFetchRefusal({ allowWebFetch: true }, "claude-code", {})).toBeUndefined();
+    expect(webFetchRefusal({ allowWebFetch: true }, "claude-code", { CI: "true" })).toBe(
+      "--allow-web-fetch is local only: it is refused in CI.",
+    );
+    expect(webFetchRefusal({ allowWebFetch: true }, "claude-code", { GITHUB_ACTIONS: "true" })).toContain("refused in CI");
+    expect(webFetchRefusal({ allowWebFetch: true }, "codex", {})).toContain("the codex adapter has no web fetch");
+  });
+
+  test("on: the banner names it, and every review call of the run may ask for WebFetch", () => {
+    const r = local("ok", ["--allow-web-fetch"]);
+    expect(r.code).toBe(0);
+    expect(r.stderr.split("\n")).toContain("web fetch: enabled (--allow-web-fetch; read-only spec lookups, local only)");
+    const args = (r.read("args") ?? "").split("\n");
+    expect(args[args.indexOf("--tools") + 1]).toBe("Read,Glob,Grep,WebFetch");
+    expect(args[args.indexOf("--allowedTools") + 1]).toBe("Read,Glob,Grep,WebFetch");
+  }, 30_000);
+
+  test("off: no banner, and the review's tool lists are the read-only ones", () => {
+    const r = local("ok");
+    expect(r.code).toBe(0);
+    expect(r.stderr).not.toContain("web fetch:");
+    const args = (r.read("args") ?? "").split("\n");
+    expect(args[args.indexOf("--tools") + 1]).toBe("Read,Glob,Grep");
+    expect(args[args.indexOf("--allowedTools") + 1]).toBe("Read,Glob,Grep");
+  }, 30_000);
+
+  test("in CI it exits 2 before any model call", () => {
+    const r = local("ok", ["--allow-web-fetch"], { CI: "true" });
+    expect(r.code).toBe(2);
+    expect(r.stderr).toContain("--allow-web-fetch is local only: it is refused in CI.");
+    expect(r.calls()).toEqual([]);
   }, 30_000);
 });

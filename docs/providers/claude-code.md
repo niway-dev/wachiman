@@ -197,7 +197,7 @@ load. Hosted runners have none.
   `.claude/` settings and hooks do not load. Managed settings and an explicit `--settings` still
   apply.
 - `--strict-mcp-config`: no MCP servers other than those passed explicitly (none are).
-- `--tools Read,Glob,Grep`: the only tools that exist.
+- `--tools Read,Glob,Grep`: the only tools that exist. With `--allow-web-fetch` the list also gets `WebFetch`.
 - `--settings` and `--disallowedTools`: deny `Bash` and reads of `/proc`.
 - `--max-budget-usd`: a soft, client-side cap. A call can overshoot it. How the engine adds up
   these caps across batches and retries: [costs.md](../costs.md).

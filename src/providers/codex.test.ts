@@ -359,6 +359,11 @@ echo '{"type":"turn.completed","usage":{"input_tokens":10,"output_tokens":1}}'`)
     await expect(provider.run({ ...request, allowedTools: ["shell" as never] })).rejects.toThrow("only grants reads");
   });
 
+  test("refuses web fetch by name, before any call: --allow-web-fetch needs the Claude Code provider", async () => {
+    const provider = new CodexProvider({ model: "gpt-6.1-sol", requireApiKey: false, binary: "/bin/false" });
+    await expect(provider.run({ ...request, allowedTools: ["read", "webfetch"] })).rejects.toThrow("has no web fetch");
+  });
+
   test("preflight needs a price, the binary and the key", () => {
     const binary = stubBinary('echo "codex-cli 0.164.0"');
     expect(() => new CodexProvider({ model: "gpt-unknown", requireApiKey: false, binary }).preflight()).toThrow("WACHIMAN_PRICE_PER_MTOK");

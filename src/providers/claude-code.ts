@@ -27,7 +27,7 @@ const BINARY = "claude";
 const SETTINGS_FILE = "claude-code.settings.json";
 const KEY_SHAPE = /sk-ant-[a-z0-9]+-[A-Za-z0-9_-]{20,}/;
 
-const TOOL_NAMES: Record<NeutralTool, string> = { read: "Read", glob: "Glob", grep: "Grep" };
+const TOOL_NAMES: Record<NeutralTool, string> = { read: "Read", glob: "Glob", grep: "Grep", webfetch: "WebFetch" };
 
 export function toolNames(tools: NeutralTool[]): string {
   return tools
