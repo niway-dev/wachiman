@@ -117,7 +117,7 @@ describe("the context graph through the engine, against a fake provider", () => 
     for (const text of provider.graphFiles) expect(JSON.parse(text!)).toMatchObject({ head: "head1234567", pr: "#7", lsp: "off" });
   });
 
-  test("detective mode: the K9 prompts carry the same outline as a prefix, and none without the switch", async () => {
+  test("the K9 units: their prompts carry the same outline as a prefix, and none without the switch", async () => {
     const close = "</context-graph>";
     const on = await run({ WACHIMAN_CONTEXT_GRAPH: "1", WACHIMAN_LENSES: "all" });
     const k9 = on.provider.requests.filter((r) => requestPromptText(r).includes("## Your only task"));

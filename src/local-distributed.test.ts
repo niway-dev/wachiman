@@ -440,7 +440,6 @@ describe("wachiman local --distributed-repo: the result", () => {
     commit(s.webSite, { [OTHER]: "# readme\n\nOnly this.\n" }, "readme only");
     const result = json(run(s, ["--distributed-repo", "--format", "json"]));
     expect(result.format).toBe("wachiman.review-result/2");
-    // /2 states that nothing was read or applied; /1 has no such fields.
     expect(result.siblings).toEqual([]);
     expect(result.workspaceContractsApplied).toEqual([]);
     const v1 = json(run(s, ["--distributed-repo", "--format", "json", "--result-version", "1"]));

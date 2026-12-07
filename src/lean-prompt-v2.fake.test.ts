@@ -852,7 +852,6 @@ describe("Arm D with --history and ask", () => {
       structuredOutput: out({
         files_reviewed: filesOf(r),
         contracts: [{ action: "a is now 2", location: "a.ts:1", status: "closed", evidence: ["a.ts:1"] }],
-        // Patrol v2 is the default, so the model owes its hunk ledger; without it the engine asks again.
         hunk_ledger: [
           {
             hunk: "H1",

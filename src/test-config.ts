@@ -1,10 +1,6 @@
 import { loadConfig, type EngineConfig } from "./config";
 
-/**
- * Every default that changed in v2 (ADR 0078), pinned to the value the engine tests were written against, so a test of
- * one mechanism (the room gate, a resume, a verifier call) is not moved by an unrelated default. The defaults themselves
- * are tested in `config.test.ts`; a test that wants one of these on passes it in `env`.
- */
+/** The v2 defaults (ADR 0078) set back to the 1.x values the engine tests were written against. */
 export const PINNED_ENV: Record<string, string> = {
   WACHIMAN_VERIFY: "0",
   WACHIMAN_MEMORY_PROPOSALS: "0",

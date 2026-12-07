@@ -215,7 +215,6 @@ describe("review() of a pull request with a workspace around it", () => {
     expect(before.length).toBeGreaterThan(0);
     expect(after).toHaveLength(before.length);
     for (const [i, request] of after.entries()) {
-      // The sibling-conventions rule is on by default (ADR 0078) and says "siblings"; no other line may.
       expect((request.prompt ?? "").replace(SIBLING_CONVENTIONS_PARAGRAPH, "")).not.toContain("sibling");
       expect(request.prompt).not.toContain("brand-palette");
       expect(request.addDirs).toHaveLength(before[i]!.addDirs.length);

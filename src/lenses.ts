@@ -3,7 +3,7 @@
  * ledger, the lean adversarial prompt and the context graph. The K9 units below are no longer a
  * user-facing mode (`detective` is retired); they stay as an undocumented research hook that
  * `WACHIMAN_LENSES` switches on, to isolate what Patrol missed.
- * Why: docs/adr/0078-wachiman-v2-adaptive-patrol-defaults-daily-limits-and-internal-k9.md.
+ * Why: docs/adr/0078-version-2-turns-the-proven-review-capabilities-on-by-default-and-limits-spend-by-day.md.
  */
 export const REVIEW_MODES = ["patrol"] as const;
 export type ReviewMode = (typeof REVIEW_MODES)[number];

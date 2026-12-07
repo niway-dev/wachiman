@@ -771,7 +771,6 @@ export async function runLocal(
     },
   });
 
-  // The optional daily cap (ADR 0078): what this machine spent today, from the usage log, before any call is paid for.
   if (config.localDailyBudgetUsd !== undefined) {
     const spent = await (deps.spentToday ?? spentTodayUsd)(env);
     if (spent === undefined) {

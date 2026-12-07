@@ -92,7 +92,6 @@ const options = (over: Partial<ReviewOptions> = {}): ReviewOptions => ({
   ...over,
 });
 
-// Patrol v2 is the default review since v2.0.0 (ADR 0078); `options()` pins the old prompt so the tests below can compare.
 const v2 = () => options({ expPrompt: "v2", patrolV2: true });
 const reviewed = (over: Partial<ReviewOutput> = {}): ReviewOutput => ({
   files_reviewed: ["src/a.ts", "src/b.ts"],
@@ -142,12 +141,10 @@ const prompt = (
 describe("patrol-v2: the mode and its words", () => {
   test("the mode list, the parser and the K9 units", () => {
     expect(REVIEW_MODES).toEqual(["patrol"]);
-    // The retired words still parse, as patrol (ADR 0078), so an old `.wachiman.yml` or a `--mode` in a script keeps working.
     expect(parseMode(" Patrol ")).toBe("patrol");
     expect(parseMode(" Patrol-V2 ")).toBe("patrol");
     expect(parseMode("detective")).toBe("patrol");
     expect(parseMode("squad")).toBeUndefined();
-    // No user-facing mode runs the K9 units: only the undocumented research hook does.
     expect(k9UnitsFor(undefined)).toEqual([]);
     expect(k9UnitsFor("patrol-v2")).toEqual([]);
     expect(k9UnitsFor("none")).toEqual([]);
@@ -360,7 +357,6 @@ describe("patrol-v2: through the review core", () => {
       () => ({ structuredOutput: reviewed({ findings: [finding()], hunk_ledger: [trivial("H1"), trivial("H2")] }) }),
     ]);
     const own = { file: "p.md", text: "Look for X.", runs: "instead", readFrom: { kind: "working-tree" } } as never;
-    // The ledger beside an own prompt that runs instead belongs to the 1.x prompt (`WACHIMAN_EXP_PROMPT=v1`); the lean v2 prompt leaves it out.
     const result = await reviewChange({ ...input(), ownPrompt: own }, options({ patrolV2: true }), coreDeps(provider).deps);
     const request = provider.requests[0];
     const schema = request.outputSchema as { properties: Record<string, unknown>; required: string[] };

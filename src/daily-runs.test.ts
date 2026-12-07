@@ -17,7 +17,6 @@ interface World {
   logs: string[];
 }
 
-/** `total` is what the workflow's run listing says; `reviews` are the bot's earlier review bodies on the pull request. */
 function world(
   p: {
     total?: string;
@@ -88,13 +87,13 @@ describe("runsStartedToday", () => {
 
 describe("dailyRunsReached", () => {
   test("below the limit the run goes on and nothing is posted", () => {
-    const w = world({ total: "20" }); // 19 earlier runs + this one
+    const w = world({ total: "20" });
     expect(dailyRunsReached(w.deps, "o/r", 7, "head1234567")).toBe(false);
     expect(w.posted).toEqual([]);
   });
 
   test("at the limit the run stops, with one notice that says when it resumes and how to review anyway", () => {
-    const w = world({ total: "21" }); // 20 earlier runs
+    const w = world({ total: "21" });
     expect(dailyRunsReached(w.deps, "o/r", 7, "head1234567")).toBe(true);
     expect(w.posted).toHaveLength(1);
     expect(w.posted[0]).toContain("**Daily run limit reached.**");
@@ -102,7 +101,6 @@ describe("dailyRunsReached", () => {
     expect(w.posted[0]).toContain("00:00 UTC");
     expect(w.posted[0]).toContain("`/wachiman review`");
     expect(w.posted[0]).toContain("<!-- wachi:daily-runs:2026-12-05 -->");
-    // The engine appends an attempt id after the signed state block; the block is read without it.
     const signed = w.posted[0]!.replace(/\n\n<!-- wachi:attempt [^>]*-->\s*$/, "");
     expect(readSignedStateBlock(signed)).toMatchObject({ status: "not-reviewed", reason: "limit" });
   });
@@ -111,7 +109,6 @@ describe("dailyRunsReached", () => {
     const w = world({ total: "30", reviews: [`earlier\n\n${SIGNATURE.review}\n\n<!-- wachi:daily-runs:2026-12-05 -->`] });
     expect(dailyRunsReached(w.deps, "o/r", 7, "head1234567")).toBe(true);
     expect(w.posted).toEqual([]);
-    // A notice from yesterday does not silence today's.
     const next = world({ total: "30", reviews: [`old\n\n${SIGNATURE.review}\n\n<!-- wachi:daily-runs:2026-12-04 -->`] });
     expect(dailyRunsReached(next.deps, "o/r", 7, "head1234567")).toBe(true);
     expect(next.posted).toHaveLength(1);
@@ -137,7 +134,7 @@ describe("dailyRunsReached", () => {
     expect(w.calls).toEqual([]);
   });
 
-  test("a push and a thread reply are automatic runs and count like the first review", () => {
+  test("a push, a ready-for-review and a thread reply are limited like the first review", () => {
     for (const trigger of ["synchronize", "thread", "ready_for_review"]) {
       expect(dailyRunsReached(world({ total: "21", trigger }).deps, "o/r", 7, "head1234567")).toBe(true);
     }

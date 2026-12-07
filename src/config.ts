@@ -264,7 +264,7 @@ export const DEFAULT_VERIFIER_MODEL = "claude-opus-5-5";
 type Env = Record<string, string | undefined>;
 
 /** `WACHIMAN_<name>`. An empty value counts as unset. (The `CLAUDE_REVIEW_<name>` names of v1 are no longer read.) */
-export function readSetting(env: Env, name: string, _warn?: (line: string) => void) {
+export function readSetting(env: Env, name: string) {
   const current = env[`WACHIMAN_${name}`];
   return current !== undefined && current !== "" ? current : undefined;
 }
@@ -284,7 +284,7 @@ function readEffort(env: Env): { value: Effort; source: SettingSource } {
 
 /** `WACHIMAN_MODE`, else the default; an unknown value warns and runs as patrol, and a retired one (`detective`, `patrol-v2`) says so. */
 function readMode(env: Env, warn: (line: string) => void): { value: ReviewMode; source: SettingSource } {
-  const raw = readSetting(env, "MODE", warn);
+  const raw = readSetting(env, "MODE");
   if (raw === undefined) return { value: DEFAULT_MODE, source: "default" };
   const mode = parseMode(raw);
   if (mode === undefined) {
@@ -364,8 +364,6 @@ export function loadConfig(env: Env, warn: (line: string) => void = console.erro
   }
   const verifierModelFromEnv = get("VERIFIER_MODEL");
   const verifierModel = verifierModelFromEnv ?? (provider === "claude-code" ? DEFAULT_VERIFIER_MODEL : undefined);
-  // Verification is on by default (ADR 0078). A provider with no verifier model cannot run the default, so the default
-  // quietly stays off there; only an explicit request for it, without a model to run it on, is a configuration error.
   const verifyAsked = verifyRaw === "1" || verifyRaw === "true";
   const verify = verifyRaw === undefined ? verifierModel !== undefined : verifyAsked;
   if (verifyAsked && verifierModel === undefined) {
@@ -428,7 +426,6 @@ export function loadConfig(env: Env, warn: (line: string) => void = console.erro
       `WACHIMAN_PROVIDER ${provider} cannot run in a job that holds an OIDC request token: its sandbox can read it from the engine's environment. Use claude-code, or call review.yml instead of wachiman-platform.yml.`,
     );
   }
-  // `0` is a valid value (unlimited), unlike the money settings, which must be above 0.
   const maxDailyRunsRaw = get("MAX_DAILY_RUNS");
   const maxDailyRuns = maxDailyRunsRaw === undefined ? DEFAULT_MAX_DAILY_RUNS : Number(maxDailyRunsRaw);
   if (!Number.isInteger(maxDailyRuns) || maxDailyRuns < 0) {

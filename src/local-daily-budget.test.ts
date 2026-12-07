@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -29,8 +29,6 @@ function usageLog(rows: [string, number | null][]): Record<string, string> {
   db.close();
   return { HOME: home, WACHIMAN_HOME: join(home, ".wachiman") };
 }
-
-afterEach(() => {});
 
 describe("todaySpendUsd", () => {
   test("sums the cost of the runs that started since 00:00 UTC, over every repository", () => {

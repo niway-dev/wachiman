@@ -566,7 +566,6 @@ describe("the Actions read: the base commit, never the head", () => {
 
 describe("the review key (ADR 0064, defaults on since v2.0.0, ADR 0078)", () => {
   const parse = (yaml: string) => parseRepoSettings(yaml);
-  // What nothing in the file says: the three checks run, the comment rule does not.
   const DEFAULTS = { siblingConventions: true, rewrittenAssertions: true, lockfileCheck: true } as const;
 
   test("absent: nothing is set, and the policy is the defaults", () => {

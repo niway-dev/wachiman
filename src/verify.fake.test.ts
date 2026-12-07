@@ -574,7 +574,7 @@ describe("the verifier through the review core", () => {
     expect(result.verification).toBeDefined();
   });
 
-  test("off by default: no reserve, no call, no verification block", async () => {
+  test("with WACHIMAN_VERIFY=0: no reserve, no call, no verification block", async () => {
     const provider = new FakeProvider([batch(three)]);
     const { deps: d } = deps(provider);
     const result = await reviewChange(branchInput(), reviewOptionsOf(explicitConfig({}), 5), d);

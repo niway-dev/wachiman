@@ -709,7 +709,6 @@ export function parseCommand(body: string, keyword = DEFAULT_MENTION): Command |
   const words = match[1].trim().split(/\s+/).filter(Boolean);
   const word = words[0]?.toLowerCase();
   if (word === "review" || word === "detective" || word === "patrol-v2") {
-    // `detective` and `patrol-v2` are retired words (ADR 0078): they still start a review, as `patrol`, and say so.
     const { rest: unmoded, request } = splitMode(words.slice(1), word === "review" ? undefined : word);
     // `paths` is every word after `review` but the approval's, as before the ledger: `comment` drops `--force` from it only when a ledger is set.
     const { rest, approve } = splitApproval(unmoded);
@@ -4075,7 +4074,6 @@ export function reviewOptionsOf(config: EngineConfig, totalBudgetUsd: number, pr
     ...(config.contextGraph ? { contextGraph: { bytes: config.contextGraphBytes, lsp: config.contextLsp, local } } : {}),
     ...(config.dumpPrompts ? { dumpPrompts: config.dumpPrompts } : {}),
     ...(local && config.provider === "claude-code" && config.expStaticSystemPrompt ? { staticSystemPrompt: true } : {}),
-    // Patrol v2 is the default review (ADR 0078): the lean prompt and the checked hunk ledger. `v1` is the rollback.
     ...(config.expPrompt === "v1" ? {} : { expPrompt: "v2" as const, patrolV2: true as const }),
   };
 }
@@ -5420,7 +5418,6 @@ export async function review(
     bodyOnly(problem);
     return;
   }
-  // A retired mode word (`/wachiman detective`) is read as `patrol` and says so, once, in the log and on the pull request.
   if (modeRequest?.notice !== undefined) {
     deps.warn(`Mode: ${modeRequest.notice}.`);
     bodyOnly(`${modeRequest.notice[0].toUpperCase()}${modeRequest.notice.slice(1)}.`);
