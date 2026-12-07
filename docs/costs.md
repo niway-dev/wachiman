@@ -42,7 +42,7 @@ posts one "Automatic reviews paused" notice and does nothing else, and later pus
 until you raise the limit or ask yourself.
 
 - `/wachiman review` and `/wachiman <question>` are not limited and not counted.
-- The first review counts. A large first review ($1.36 on a big pull request) uses about a quarter of the default $6 (`auto_budget_usd`);
+- The first review counts. A large first review ($1.36 on a big pull request) uses about 7% of the default $20 (`auto_budget_usd`);
   once the ceiling is reached the notice tells you how to continue.
 - A run that posts nothing (a failed post, a cancelled run, or a thread-reply run that posted no
   reply) leaves its spend in no footer and is not counted. The ceiling can

@@ -215,8 +215,8 @@ covers):
 | `CLAUDE_CODE_VERSION` | `2.1.304` | Pinned Claude Code; bump by hand and run a review |
 | `WACHIMAN_BATCH_LINES` | `1000` | Changed lines per batch |
 | `WACHIMAN_BATCH_BUDGET_USD` | `1.5` | Limit for one batch call; retries count against the total |
-| `WACHIMAN_BUDGET_USD` | `3` | Total for all batches (and retries) of one review |
-| `WACHIMAN_AUTO_BUDGET_USD` | `6` | The most all automatic runs on one pull request spend together; the same default as the reusable workflow's `auto_budget_usd` (`/wachiman review` is not limited by it) |
+| `WACHIMAN_BUDGET_USD` | `10` | Total for all batches (and retries) of one review |
+| `WACHIMAN_AUTO_BUDGET_USD` | `20` | The most all automatic runs on one pull request spend together; the same default as the reusable workflow's `auto_budget_usd` (`/wachiman review` is not limited by it) |
 | `WACHIMAN_ANSWER_BUDGET_USD` | `1` | Limit for one question |
 | `WACHIMAN_APPROVE_MAX_USD` | `20` | The most the operator may approve for one head with `/wachiman review --budget N --head <sha>` |
 | `WACHIMAN_OPERATOR` | (edit) | The login allowed to command the tool |
