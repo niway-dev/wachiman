@@ -4610,24 +4610,33 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
   let squadTurns = 0;
   let escalation: ResultEscalation | undefined;
   if (options.lead && parts.length > 0 && !refused) {
-    const step = await adaptiveSquadStep(
-      core,
-      options,
-      options.lead,
-      context,
-      kept,
-      graphFacts,
-      merged,
-      ledgerBatches,
-      input.pathRules,
-      batchTotal - spent,
-    );
-    escalation = step.escalation;
-    if (step.squad) {
+    let step: Awaited<ReturnType<typeof adaptiveSquadStep>> | undefined;
+    try {
+      step = await adaptiveSquadStep(
+        core,
+        options,
+        options.lead,
+        context,
+        kept,
+        graphFacts,
+        merged,
+        ledgerBatches,
+        input.pathRules,
+        batchTotal - spent,
+      );
+    } catch (e) {
+      core.warn(`The adaptive squad failed and is skipped: ${e instanceof Error ? e.message : String(e)}`);
+    }
+    escalation = step?.escalation;
+    if (step?.squad) {
       spent += step.squad.costUsd;
       usage = addUsage(usage, step.squad.usage);
       squadTurns = step.squad.turns;
-      if (step.squad.findings.length > 0) merged.findings = dedupeFindings([...merged.findings, ...step.squad.findings]);
+      // A file of the change the review left out (excluded, or outside a scoped review's paths) is not asked about; an untouched file may be.
+      const changed = new Set(input.files.map((f) => f.filename));
+      const reviewed = new Set(kept.map((f) => f.filename));
+      const inReach = step.squad.findings.filter((f) => !changed.has(f.path) || reviewed.has(f.path));
+      if (inReach.length > 0) merged.findings = dedupeFindings([...merged.findings, ...inReach]);
     }
   }
   if (parts.length > 0) {

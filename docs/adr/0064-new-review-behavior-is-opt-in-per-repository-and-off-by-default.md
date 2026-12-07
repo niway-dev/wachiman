@@ -9,6 +9,9 @@
 - **Pending exception:** [ADR 0072](0072-a-third-party-scoring-service-receives-code-only-with-the-consumers-own-key.md) makes local reviews ignore the
   `ranker` setting and adds a `ranker` input, `WACHIMAN_RANKER` and `--ranker`, because that setting
   sends code off the machine. Not implemented.
+- **Pending exception:** [ADR 0078](0078-patrol-escalates-by-risk-with-a-lead-and-at-most-three-specialists.md)
+  turns the adaptive squad on by default for `patrol` and `patrol-v2`, with an operator switch to
+  turn it off. Proposed; not accepted yet.
 
 ## Context
 

@@ -1,5 +1,5 @@
-import { beforeAll, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SEVERITY } from "../engine";
@@ -29,6 +29,7 @@ beforeAll(() => {
   // Not in the diff: the squad may still cite it.
   writeFileSync(join(headDir, "src/untouched.ts"), "1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n");
 });
+afterAll(() => rmSync(headDir, { recursive: true, force: true }));
 
 const task = (over: Partial<LeadTask> = {}): LeadTask => ({
   start: "src/changed.ts:2",

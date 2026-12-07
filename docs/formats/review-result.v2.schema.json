@@ -411,7 +411,10 @@
           "description": "Every signal behind the tier, the dangers first. Empty for `light`."
         },
         "maxSpecialists": { "type": "integer", "minimum": 0, "description": "The most specialists the tier allows." },
-        "escalated": { "type": "boolean", "description": "The lead decided to ask specialists. Absent when the lead did not run." },
+        "escalated": {
+          "type": "boolean",
+          "description": "The lead decided to ask specialists. Absent for a light change, where the lead does not run."
+        },
         "specialists": { "type": "integer", "minimum": 0 },
         "breaks": { "type": "integer", "minimum": 0 },
         "safe": { "type": "integer", "minimum": 0 },

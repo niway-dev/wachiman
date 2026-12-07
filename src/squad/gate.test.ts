@@ -150,7 +150,7 @@ describe("the light tier: nothing to investigate, nothing to pay", () => {
     }
   });
 
-  test("a docs-only exhaustive-looking path under a high rule never reaches the lead, and light carries no specialist", () => {
+  test("a light change allows no specialist, whatever the tier table says for the others", () => {
     expect(TIER_MAX_TASKS.light).toBe(0);
     expect(gate([file("src/format.ts", plain(5))]).maxTasks).toBe(0);
   });

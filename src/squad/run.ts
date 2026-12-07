@@ -259,8 +259,6 @@ export async function runLeadSquad(input: LeadSquadInput): Promise<LeadSquadResu
   );
 
   total.escalated = true;
-  total.specialists = running.length;
-  total.playbooks = running.map((t) => t.playbook);
   total.calls += running.length;
   const source: FindingSource = { call: "squad:specialist", ...input.source };
   for (const [i, answer] of answers.entries()) {
@@ -278,6 +276,8 @@ export async function runLeadSquad(input: LeadSquadInput): Promise<LeadSquadResu
       input.warn(`The lead squad's ${name} returned no usable output (${answer.value.terminalReason}) and is dropped.`);
       continue;
     }
+    total.specialists++;
+    total.playbooks.push(running[i]!.playbook);
     if (read.verdict === "safe") total.safe++;
     else if (read.verdict === "cannot_tell") total.cannotTell++;
     else {

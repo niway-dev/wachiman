@@ -1,5 +1,5 @@
-import { describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { afterAll, describe, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadConfig } from "../config";
@@ -80,8 +80,14 @@ const SOURCES: FileSpec[] = [
   },
 ];
 
+const headDirs: string[] = [];
+afterAll(() => {
+  for (const d of headDirs) rmSync(d, { recursive: true, force: true });
+});
+
 function input(files: FileSpec[] = SOURCES, over: Partial<ReviewInput> = {}): ReviewInput {
   const headDir = mkdtempSync(join(tmpdir(), "adaptive-head-"));
+  headDirs.push(headDir);
   const base = structuredClone(branchFixture);
   const template = base.files.find((f: { filename: string }) => f.filename === "src/a.ts");
   for (const f of files) {
@@ -257,7 +263,7 @@ describe("standard: a claim the hunk ledger could not prove sends the lead, and 
     const specialistPrompt = requestPromptText(provider.of("specialist")[0]);
     expect(specialistPrompt).toContain("Playbook `between`");
 
-    const found = result.findings.find((f) => f.title === "c is read before it is set" || f.title.includes("init sets it"));
+    const found = result.findings.find((f) => f.title.includes("init sets it"));
     expect(found).toBeDefined();
     expect(found?.sources).toEqual([{ call: "squad:specialist", provider: "fake", model: expect.any(String) }]);
     expect(result.escalation).toMatchObject({ tier: "standard", escalated: true, specialists: 1, breaks: 1, playbooks: ["between"] });
@@ -386,6 +392,26 @@ describe("exhaustive: a rule the repository wrote, or a graph fact, asks for the
   });
 });
 
+describe("scope", () => {
+  test("a finding in a changed file the scoped review left out is dropped; one in the scoped file stays", async () => {
+    const provider = new SquadProvider({
+      patrol: patrolAnswer(),
+      lead: leadAnswer([task({ start: "src/b.ts:2" }), task({ start: "src/b.ts:1", question: "Other?" })]),
+      specialist: (request) =>
+        requestPromptText(request).includes("Other?")
+          ? { structuredOutput: breaks({ location: "src/a.ts:2", title: "Out of scope" }) }
+          : { structuredOutput: breaks({ location: "src/b.ts:2", title: "In scope" }) },
+    });
+    const result = await reviewChange(
+      input(SOURCES, { pathRules: [{ match: "src/b.ts", severity: "high", reason: "scoped" }], scope: ["src/b.ts"] }),
+      options(),
+      coreDeps(provider).deps,
+    );
+    expect(provider.count("specialist")).toBe(2);
+    expect(result.findings.map((f) => f.title)).toEqual(["In scope"]);
+  });
+});
+
 describe("opting out and failing safe", () => {
   test.each([
     ["WACHIMAN_ADAPTIVE_SQUAD", "0"],
@@ -432,6 +458,6 @@ describe("opting out and failing safe", () => {
     const result = await reviewChange(input(SOURCES, { pathRules: CRITICAL }), options(), coreDeps(provider).deps);
     expect(provider.count("specialist")).toBe(2);
     expect(result.findings.filter((f) => f.sources?.[0]?.call === "squad:specialist")).toHaveLength(1);
-    expect(result.escalation).toMatchObject({ tier: "exhaustive", escalated: true, breaks: 1 });
+    expect(result.escalation).toMatchObject({ tier: "exhaustive", escalated: true, specialists: 1, breaks: 1 });
   });
 });
