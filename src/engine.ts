@@ -4188,7 +4188,6 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
     log: core.log,
     ...(contextGraph ? { channelOnly: graphCoversCalls(contextGraph) } : {}),
   });
-  // The installed packages the diff imports (`WACHIMAN_READ_DEPS`, local only): read on disk, never run, never fetched.
   let readDeps: ReviewContext["readDeps"];
   if (options.readDeps) {
     const resolved = resolveLocalDeps({

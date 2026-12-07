@@ -532,7 +532,7 @@ export async function main(argv: string[], env: Record<string, string | undefine
     // command is never held to the automatic ceiling, and a thread run always is (ADR 0012).
     const loaded = loadConfig(env);
     // WACHIMAN_READ_DEPS reads the person's own checkout, so it is local only: here it is ignored. It is on by default,
-    // so the line is printed only when it was set on explicitly (ADR 0064).
+    // so the line is printed only when it was set on explicitly, to keep default CI output quiet.
     if (loaded.readDeps && (env.WACHIMAN_READ_DEPS ?? "") !== "") {
       console.error("WACHIMAN_READ_DEPS is ignored: it works only in wachiman local.");
     }
