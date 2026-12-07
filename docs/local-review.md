@@ -382,7 +382,8 @@ A change that calls an external library or command is easier to judge with its d
 `--allow-web-fetch`, the review's patrol and K9 calls may read pages with the `WebFetch` tool:
 
 - **Off by default.** Without the flag, the agent reads only the repository and the packages it
-  already has on disk, and the network is not used by the review.
+  already has on disk, and no web page is fetched. The review still calls its model provider over
+  the network, as [what the network row covers](on-your-machine.md#who-it-talks-to) lists.
 - **Local only, Claude Code only.** The flag exits 2 in CI (`CI` or `GITHUB_ACTIONS` set) and with
   the Codex provider.
 - **Capped by the prompt.** The model is asked to read at most 3 pages a call, and only the official

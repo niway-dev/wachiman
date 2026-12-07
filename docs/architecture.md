@@ -592,9 +592,9 @@ agent never receives `GH_TOKEN`, a base URL, a proxy, `NODE_OPTIONS`, `BUN_*` or
 
 | Flag | What it removes |
 | --- | --- |
-| `--restricted` | Built-in tools that run commands or code, `WebFetch`, and the user, project and local settings of the head (its `.claude/` hooks do not load) |
+| `--restricted` | Built-in tools that run commands or code, `WebFetch` unless `--tools` names it (only with `--allow-web-fetch`, local runs), and the user, project and local settings of the head (its `.claude/` hooks do not load) |
 | `--strict-mcp-config` | Any MCP server the head's configuration would start |
-| `--tools Read,Glob,Grep` | Every tool except these three |
+| `--tools Read,Glob,Grep` | Every tool except these three, and `WebFetch` too when `--allow-web-fetch` adds it |
 | `--settings` and `--disallowedTools` | `Bash` and reads of `/proc` (the second is unverified) |
 | `--max-budget-usd` | Unbounded spend per call (a soft cap) |
 
