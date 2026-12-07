@@ -22,6 +22,7 @@ import {
   type RankerSetting,
   type VerifyMinSeverity,
 } from "./config";
+import { goModCacheOf } from "./deps/resolve-local";
 import {
   DEFAULT_OWN_PROMPT_ROLE,
   loadOwnPrompt,
@@ -921,6 +922,7 @@ export async function runLocal(
       input,
       {
         ...reviewOptionsOf(config, config.budgetUsd, profile.kind === "managed" ? "isolated" : "default", true),
+        ...(config.readDeps ? { readDeps: { localRepoDir: repoDir, goModCache: goModCacheOf(env) } } : {}),
         ...(memory ? { memory } : {}),
         ...(siblingContext ? { distributed: siblingContext } : {}),
       },
