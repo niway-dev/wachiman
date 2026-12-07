@@ -3,7 +3,7 @@ import { rmSync } from "node:fs";
 import { readHeadLines } from "../evidence.ts";
 import { buildIndex } from "../syntax/index.ts";
 import { buildContextGraph, type ContextGraph, type ReceiverFact, type SiblingCallerFact, type SymbolFact, type UseFact } from "./build.ts";
-import { rangesOf, renderContextGraph } from "./render.ts";
+import { rangesOf, renderContextGraph, renderContextGraphWithMeta } from "./render.ts";
 import { GO_DIFF, GO_FILES, TS_DIFF, TS_FILES, writeRepo } from "./testing.ts";
 
 const roots: string[] = [];
@@ -139,6 +139,7 @@ describe("a removed symbol", () => {
       pr: null,
       symbols: [],
       symbolsOmitted: 0,
+      omittedFiles: [],
       removed: [{ file: "p/a.go", name: "Deleted", removed: true }],
       notes: [],
     });
@@ -147,7 +148,7 @@ describe("a removed symbol", () => {
 
   test("many removed rows are dropped, last and with the trimmed note, to fit the budget", () => {
     const removed = Array.from({ length: 200 }, (_, i) => ({ file: "p/a.go", name: `Deleted${i}`, removed: true as const }));
-    const text = renderContextGraph({ head: "abc", pr: null, symbols: [], symbolsOmitted: 0, removed, notes: [] }, 1024);
+    const text = renderContextGraph({ head: "abc", pr: null, symbols: [], symbolsOmitted: 0, omittedFiles: [], removed, notes: [] }, 1024);
     expect(Buffer.byteLength(text, "utf8")).toBeLessThanOrEqual(1024);
     expect(text).toContain("removed: Deleted0 ");
     expect(text).toContain("more removed symbols not shown");
@@ -182,7 +183,7 @@ function symbolFact(over: Partial<SymbolFact> = {}): SymbolFact {
 }
 
 function graphWith(symbols: SymbolFact[], over: Partial<ContextGraph> = {}): ContextGraph {
-  return { head: "abc", pr: null, symbols, symbolsOmitted: 0, removed: [], notes: [], ...over };
+  return { head: "abc", pr: null, symbols, symbolsOmitted: 0, omittedFiles: [], removed: [], notes: [], ...over };
 }
 
 const CAP: UseFact = {
@@ -359,5 +360,90 @@ describe("the outline over budget, with the dedupe in place", () => {
     expect(note).not.toContain("receiver fields");
     expect(note).not.toContain("second hops");
     expect(note).not.toContain("sibling callers");
+  });
+});
+
+describe("coveredFiles: the files the rendered outline genuinely covers", () => {
+  const sym = (file: string, name: string, over: Partial<SymbolFact> = {}) =>
+    symbolFact({ file, name, signature: `export function ${name}() {`, uses: [CAP], ...over });
+  const padded = (file: string, n: number) =>
+    Array.from({ length: n }, (_, i) =>
+      sym(file, `${file.replace(/\W/g, "")}${i}`, { callers: { total: 0, shown: [], commonName: null } }),
+    );
+
+  test("every file whose changed symbols are rendered with their uses, and renderContextGraph is its text", () => {
+    const graph = graphWith([sym("src/a.ts", "a"), sym("src/b.ts", "b")]);
+    const rendered = renderContextGraphWithMeta(graph);
+    expect([...rendered.coveredFiles].sort()).toEqual(["src/a.ts", "src/b.ts"]);
+    expect(rendered.text).toBe(renderContextGraph(graph));
+  });
+
+  test("a file with a changed symbol past the cap is not covered, though another symbol of it is rendered", () => {
+    const graph = graphWith([sym("src/a.ts", "a"), sym("src/b.ts", "b")], { symbolsOmitted: 1, omittedFiles: ["src/a.ts"] });
+    expect([...renderContextGraphWithMeta(graph).coveredFiles]).toEqual(["src/b.ts"]);
+  });
+
+  test("a file whose symbols the byte budget cut off the tail is not covered, one that kept all of them is", () => {
+    const first = padded("src/head.ts", 12);
+    const tail = padded("src/tail.ts", 6);
+    const graph = graphWith([...first, ...tail]);
+    const full = renderContextGraphWithMeta(graph, 1_000_000);
+    expect([...full.coveredFiles].sort()).toEqual(["src/head.ts", "src/tail.ts"]);
+    const small = bytes(renderContextGraph(graphWith(first), 1_000_000)) + 200;
+    const trimmed = renderContextGraphWithMeta(graph, small);
+    expect(trimmed.text).toContain("trailing symbols");
+    expect(trimmed.text).not.toContain("srctailts5");
+    expect([...trimmed.coveredFiles]).toEqual(["src/head.ts"]);
+  });
+
+  test("a file whose symbol was cut in the middle of the file is not covered", () => {
+    // Same file on both sides of the cut: the cut drops its later symbols, so the file is not covered even though the first is.
+    const mixed = [...padded("src/mixed.ts", 12), ...padded("src/mixed.ts", 12).map((s) => ({ ...s, name: `${s.name}b` }))];
+    const graph = graphWith(mixed);
+    const small = bytes(renderContextGraph(graphWith(mixed.slice(0, 12)), 1_000_000)) + 200;
+    const trimmed = renderContextGraphWithMeta(graph, small);
+    expect(trimmed.text).toContain("trailing symbols");
+    expect(trimmed.coveredFiles.size).toBe(0);
+  });
+
+  test("once the budget drops what the symbols use, no file is covered", () => {
+    const graph = graphWith([
+      sym("src/a.ts", "a", { uses: [CAP, { ...CAP, name: "cap2", file: "src/util2.ts", startLine: 1, endLine: 3 }] }),
+    ]);
+    const withUses = renderContextGraphWithMeta(graph, 1_000_000);
+    expect([...withUses.coveredFiles]).toEqual(["src/a.ts"]);
+    // Tight enough that the used list (then bodies) has to go, yet roomy enough to keep the changed symbol itself.
+    const tight = bytes(renderContextGraphWithMeta(graphWith([sym("src/a.ts", "a", { uses: [] })]), 1_000_000).text) + 60;
+    const trimmed = renderContextGraphWithMeta(graph, tight);
+    expect(trimmed.text).toContain("changed: export function a() {");
+    expect(trimmed.text).not.toContain("  uses:");
+    expect(trimmed.coveredFiles.size).toBe(0);
+  });
+
+  test("bodies cut to nothing leave only signatures: no file is covered, while a body cut to a few lines still covers", () => {
+    const big = (name: string, file: string): UseFact => ({
+      ...CAP,
+      name,
+      file,
+      signature: `export function ${name}() {`,
+      body: Array.from({ length: 30 }, (_, i) => `  const step${i} = ${"x".repeat(60)};`),
+    });
+    const uses = [big("one", "src/u1.ts"), big("two", "src/u2.ts"), big("three", "src/u3.ts")];
+    const graph = graphWith([sym("src/a.ts", "a", { uses })]);
+    const signaturesOnly = bytes(
+      renderContextGraph(graphWith([sym("src/a.ts", "a", { uses: uses.map((u) => ({ ...u, body: [] })) })]), 1_000_000),
+    );
+    const bare = renderContextGraphWithMeta(graph, signaturesOnly + 120);
+    expect(bare.text).toContain("  uses:");
+    expect(bare.text).not.toContain("      | ");
+    expect(bare.coveredFiles.size).toBe(0);
+    const some = renderContextGraphWithMeta(graph, signaturesOnly + 3 * 2 * 80 + 200);
+    expect(some.text).toContain("      | ");
+    expect([...some.coveredFiles]).toEqual(["src/a.ts"]);
+  });
+
+  test("an outline of removed rows only covers nothing", () => {
+    const graph = graphWith([], { removed: [{ file: "src/gone.ts", name: "gone", removed: true }] });
+    expect(renderContextGraphWithMeta(graph).coveredFiles.size).toBe(0);
   });
 });

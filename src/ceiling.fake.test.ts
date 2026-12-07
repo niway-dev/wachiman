@@ -634,7 +634,8 @@ describe("a run on a Claude subscription token", () => {
     const deps: Deps = {
       gh,
       provider,
-      config: loadConfig({ WACHIMAN_TRIGGER: "opened", ...opts.env }),
+      // The graph is not under test here, and each review would build it: three reviews in one test exceeded the 5 s timeout.
+      config: loadConfig({ WACHIMAN_TRIGGER: "opened", WACHIMAN_CONTEXT_GRAPH: "0", ...opts.env }),
       log: (l) => void logs.push(l),
       warn: () => {},
       sleep: () => {},

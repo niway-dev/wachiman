@@ -160,6 +160,26 @@ describe("caps and limits", () => {
     const graph = await graphOf({ "src/many.ts": defs }, diff, { caps: { symbols: 3 } });
     expect(graph.symbols.map((s) => s.name)).toEqual(["f0", "f1", "f2"]);
     expect(graph.symbolsOmitted).toBe(1);
+    expect(graph.omittedFiles).toEqual(["src/many.ts"]);
+  });
+
+  test("names the file of the changed symbols past the cap, and none when nothing was cut", async () => {
+    const def = (name: string) => `export function ${name}() {\n  return 1;\n}\n`;
+    const patch = (file: string, text: string) => {
+      const rows = text.trimEnd().split("\n");
+      return [`+++ b/${file}`, `@@ -0,0 +1,${rows.length} @@`, ...rows.map((l) => `+${l}`)].join("\n");
+    };
+    const a = def("fa");
+    const b = def("fb");
+    const diff = `${patch("src/a.ts", a)}\n${patch("src/b.ts", b)}`;
+    const cut = await graphOf({ "src/a.ts": a, "src/b.ts": b }, diff, { caps: { symbols: 1 } });
+    expect(cut.symbols).toHaveLength(1);
+    expect(cut.symbolsOmitted).toBe(1);
+    const kept = cut.symbols[0]!.file;
+    expect(cut.omittedFiles).toEqual([kept === "src/a.ts" ? "src/b.ts" : "src/a.ts"]);
+    const whole = await graphOf({ "src/a.ts": a, "src/b.ts": b }, diff);
+    expect(whole.symbolsOmitted).toBe(0);
+    expect(whole.omittedFiles).toEqual([]);
   });
 });
 

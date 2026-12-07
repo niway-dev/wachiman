@@ -232,6 +232,30 @@ describe("runContextGraph", () => {
     expect(run.line).toMatch(/, truncated$/);
   });
 
+  test("coveredFiles names the files whose symbols and uses the block carries, and none once the budget cut the uses", async () => {
+    const root = gitRepo(GO_FILES);
+    const full = await runContextGraph({ repoDir: root, head: "h", files: filesOfDiff(GO_DIFF), budgetBytes: 24_576, lsp: "off" });
+    if ("skipped" in full) throw new Error(full.skipped);
+    expect([...full.coveredFiles]).toEqual(["pkg/store/store.go"]);
+    const tight = await runContextGraph({ repoDir: root, head: "h", files: filesOfDiff(GO_DIFF), budgetBytes: 300, lsp: "off" });
+    if ("skipped" in tight) throw new Error(tight.skipped);
+    expect(tight.block).toContain("changed:");
+    expect(tight.block).not.toContain("  uses:");
+    expect(tight.coveredFiles.size).toBe(0);
+  });
+
+  test("a file the index has no grammar for, or with no changed symbol, is never covered", async () => {
+    const root = gitRepo({ ...GO_FILES, "README.md": "hello\n", "tool.py": "def f():\n    return 1\n" });
+    const files = [
+      ...filesOfDiff(GO_DIFF),
+      { filename: "README.md", patch: "@@ -1 +1 @@\n-hi\n+hello" },
+      { filename: "tool.py", patch: "@@ -1,2 +1,2 @@\n def f():\n-    return 0\n+    return 1" },
+    ];
+    const run = await runContextGraph({ repoDir: root, head: "h", files, budgetBytes: 24_576, lsp: "off" });
+    if ("skipped" in run) throw new Error(run.skipped);
+    expect([...run.coveredFiles]).toEqual(["pkg/store/store.go"]);
+  });
+
   test("a change with no symbol the index knows gives an empty block", async () => {
     const root = gitRepo({ ...GO_FILES, "README.md": "hello\n" });
     const files = [{ filename: "README.md", patch: "@@ -1 +1 @@\n-hi\n+hello" }];

@@ -13,7 +13,7 @@ import {
   type StartResult,
 } from "./lsp/client.ts";
 import { indexableFiles } from "./indexable.ts";
-import { renderContextGraph } from "./render.ts";
+import { renderContextGraphWithMeta } from "./render.ts";
 import type { Resolver, ResolveResult } from "./resolve.ts";
 
 export type ContextGraphRunInput = {
@@ -44,6 +44,8 @@ export type ContextGraphRun =
       json: string;
       /** The graph itself, for what plans from its edges (the batches). */
       graph: ContextGraph;
+      /** The files the rendered outline genuinely covers (`renderContextGraphWithMeta`): their plain calls are not searched again. Empty when the block is. */
+      coveredFiles: ReadonlySet<string>;
       /** The one log line. */
       line: string;
     }
@@ -175,7 +177,11 @@ export async function runContextGraph(input: ContextGraphRunInput): Promise<Cont
     const lspText =
       lspNotes.length > 0 ? lspNotes.sort().join("; ") : input.lsp === "auto" && !serversAllowed ? "off (auto: not a local review)" : "off";
 
-    const block = graph.symbols.length + graph.removed.length > 0 ? renderContextGraph(graph, input.budgetBytes) : "";
+    const rendered =
+      graph.symbols.length + graph.removed.length > 0
+        ? renderContextGraphWithMeta(graph, input.budgetBytes)
+        : { text: "", coveredFiles: new Set<string>() };
+    const block = rendered.text;
     const bytes = Buffer.byteLength(block);
     const truncated = block.includes("(trimmed to fit ");
     const json = JSON.stringify(
@@ -184,7 +190,7 @@ export async function runContextGraph(input: ContextGraphRunInput): Promise<Cont
       2,
     );
     const line = `context graph: ${graph.symbols.length} symbol(s), index ${indexMs} ms (${index.parsed} files), graph ${graphMs} ms, lsp ${lspText}, ${bytes} bytes${truncated ? ", truncated" : ""}`;
-    return { block, json, line, graph };
+    return { block, json, line, graph, coveredFiles: rendered.coveredFiles };
   } catch (error) {
     return { skipped: String((error as Error)?.message ?? error) };
   } finally {

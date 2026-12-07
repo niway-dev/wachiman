@@ -47,7 +47,8 @@ describe("loadConfig", () => {
       ranker: "off",
       rankerSource: "default",
       contextLsp: "auto",
-      contextGraph: false,
+      contextGraph: true,
+      contextGraphSource: "default",
       contextGraphBytes: 24576,
       dumpPrompts: undefined,
       expStaticSystemPrompt: false,
@@ -69,14 +70,14 @@ describe("loadConfig", () => {
   });
 
   test("the context graph switch is 1, true, 0 or false, and anything else is a configuration error", () => {
-    expect(load({}).config.contextGraph).toBe(false);
-    expect(load({ WACHIMAN_CONTEXT_GRAPH: "" }).config.contextGraph).toBe(false);
+    expect(load({}).config).toMatchObject({ contextGraph: true, contextGraphSource: "default" });
+    expect(load({ WACHIMAN_CONTEXT_GRAPH: "" }).config.contextGraph).toBe(true);
     expect(load({ WACHIMAN_CONTEXT_GRAPH: "1" }).config.contextGraph).toBe(true);
     expect(load({ WACHIMAN_CONTEXT_GRAPH: "true" }).config.contextGraph).toBe(true);
-    expect(load({ WACHIMAN_CONTEXT_GRAPH: "0" }).config.contextGraph).toBe(false);
+    expect(load({ WACHIMAN_CONTEXT_GRAPH: "0" }).config).toMatchObject({ contextGraph: false, contextGraphSource: "env" });
     expect(load({ WACHIMAN_CONTEXT_GRAPH: "false" }).config.contextGraph).toBe(false);
     expect(() => load({ WACHIMAN_CONTEXT_GRAPH: "yes" })).toThrow(
-      'WACHIMAN_CONTEXT_GRAPH must be 1, true, 0 or false (unset means off), got "yes".',
+      'WACHIMAN_CONTEXT_GRAPH must be 1, true, 0 or false (unset means on), got "yes".',
     );
   });
 

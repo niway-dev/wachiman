@@ -110,6 +110,8 @@ export interface LocalArgs {
   history: boolean;
   /** `--verify` forces the verifier on, `--no-verify` off; unset follows `WACHIMAN_VERIFY` (off by default, ADR 0027). */
   verify: boolean | undefined;
+  /** `--context-graph` forces the context graph on, `--no-context-graph` off; unset follows `WACHIMAN_CONTEXT_GRAPH`, then `.wachiman.yml`, then on (ADR 0074). */
+  contextGraph?: boolean;
   /** `--no-memory`: review as a repository without a `.wachiman/memory/` folder (the control arm of the memory replay). */
   noMemory?: boolean;
   /** `--result-version`: with `--format json`, which result version to write (default 1 for a committed change). */
@@ -135,7 +137,8 @@ export interface LocalArgs {
 
 export const localUsage = `wachiman local [paths…] [--base <ref> | --from <commit> | --commit <commit>] [--max-depth <n>] [--repo-dir <dir>]
                [--input <file>] [--format terminal|markdown|json] [--output <file>]
-               [--profile <name>] [--agent-prompt] [--history] [--verify | --no-verify] [--no-memory]
+               [--profile <name>] [--agent-prompt] [--history] [--verify | --no-verify] [--context-graph | --no-context-graph]
+               [--no-memory]
                [--verifier-model <model>] [--verify-min-severity consider|fix|blocker]
                [--result-version 1|2] [--working-tree staged|all] [--mode patrol|patrol-v2|detective] [--ranker jev|off]
                [--prompt <file> [--prompt-runs beside|instead]] [--distributed-repo | --no-distributed-repo] [--sibling <dir>]…`;
@@ -146,6 +149,8 @@ export const LOCAL_FLAGS = [
   "--history",
   "--verify",
   "--no-verify",
+  "--context-graph",
+  "--no-context-graph",
   "--verifier-model",
   "--verify-min-severity",
   "--no-memory",
@@ -172,6 +177,10 @@ export const LOCAL_FLAGS = [
 export const withRankerFlag = (config: EngineConfig, flag: RankerSetting | undefined): EngineConfig =>
   flag === undefined ? config : { ...config, ranker: flag, rankerSource: "env" };
 
+/** `config` with `--context-graph` / `--no-context-graph` applied over `WACHIMAN_CONTEXT_GRAPH`; it counts as explicit, so `.wachiman.yml` cannot change it. */
+export const withContextGraphFlag = (config: EngineConfig, flag: boolean | undefined): EngineConfig =>
+  flag === undefined ? config : { ...config, contextGraph: flag, contextGraphSource: "env" };
+
 /** The arguments after `local` (`--repo-dir` is already taken out). Both `--x v` and `--x=v`. */
 export function parseLocalArgs(argv: string[]): LocalArgs {
   return parseFlags(argv, "local", LOCAL_FLAGS);
@@ -195,6 +204,8 @@ export function parseFlags(argv: string[], command: string, accepted: readonly s
   let base: string | undefined;
   let sawVerify = false;
   let sawNoVerify = false;
+  let sawContextGraph = false;
+  let sawNoContextGraph = false;
   let sawDistributed = false;
   let sawNoDistributed = false;
   const picked: string[] = [];
@@ -233,6 +244,12 @@ export function parseFlags(argv: string[], command: string, accepted: readonly s
     } else if (name === "--no-verify" && eq === -1) {
       args.verify = false;
       sawNoVerify = true;
+    } else if (name === "--context-graph" && eq === -1) {
+      args.contextGraph = true;
+      sawContextGraph = true;
+    } else if (name === "--no-context-graph" && eq === -1) {
+      args.contextGraph = false;
+      sawNoContextGraph = true;
     } else if (name === "--verifier-model") args.verifierModel = value();
     else if (name === "--verify-min-severity") {
       const v = value();
@@ -291,6 +308,7 @@ export function parseFlags(argv: string[], command: string, accepted: readonly s
   if (promptRuns !== undefined && promptFile === undefined) throw new UsageError("--prompt-runs needs --prompt.");
   if (promptFile !== undefined) args.prompt = { file: promptFile, runs: (promptRuns ?? DEFAULT_OWN_PROMPT_ROLE) as OwnPromptRole };
   if (sawVerify && sawNoVerify) throw new UsageError("--verify and --no-verify cannot be used together.");
+  if (sawContextGraph && sawNoContextGraph) throw new UsageError("--context-graph and --no-context-graph cannot be used together.");
   if (sawDistributed && sawNoDistributed) throw new UsageError("--distributed-repo and --no-distributed-repo cannot be used together.");
   if (sawNoDistributed && args.siblings)
     throw new UsageError("--sibling needs distributed-repo mode: it cannot be used with --no-distributed-repo.");
@@ -464,6 +482,8 @@ export function withLocalSettings(
 export function openLocalSession(p: {
   profile?: string;
   verify: boolean | undefined;
+  /** `--context-graph` / `--no-context-graph`: over `WACHIMAN_CONTEXT_GRAPH` and `.wachiman.yml`. */
+  contextGraph?: boolean;
   /** `--ranker`: over `WACHIMAN_RANKER`; never from `.wachiman.yml`. */
   ranker?: RankerSetting;
   repoDir: string;
@@ -480,7 +500,10 @@ export function openLocalSession(p: {
   // `--verify` / `--no-verify` before the file is read: the file's `verifier_model` is read only for a run that verifies.
   const loadedEnv = p.verify === undefined ? fromEnv : { ...fromEnv, verify: p.verify };
   const codex = localCodexAllowed(loadedEnv.provider, env, p);
-  const loaded = withRankerFlag(withLocalSettings(loadedEnv, repoDir, p.scope ?? {}, p.stderr, p.resolved), p.ranker);
+  const loaded = withRankerFlag(
+    withLocalSettings(withContextGraphFlag(loadedEnv, p.contextGraph), repoDir, p.scope ?? {}, p.stderr, p.resolved),
+    p.ranker,
+  );
   // A person ran it: no automatic ceiling (decision 14).
   const config = {
     ...loaded,
@@ -747,6 +770,7 @@ export async function runLocal(
   const { config, profile, profileNote, provider, verifier, state } = openLocalSession({
     profile: args.profile,
     verify: args.verify,
+    contextGraph: args.contextGraph,
     ranker: args.ranker,
     repoDir,
     env,

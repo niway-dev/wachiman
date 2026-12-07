@@ -193,6 +193,10 @@ const localPage: Page = {
     PROFILE,
     ["--verify | --no-verify", "One more call tries to refute each finding above info. Default: follows WACHIMAN_VERIFY (off)"],
     [
+      "--context-graph | --no-context-graph",
+      "Build the context graph (an outline of what the changed code uses) or not. Default: follows WACHIMAN_CONTEXT_GRAPH, then context_graph in .wachiman.yml, then on",
+    ],
+    [
       "--verifier-model <model>",
       "The verifier's model for this run. Wins over WACHIMAN_VERIFIER_MODEL and `verifier_model` in .wachiman.yml. Default: claude-opus-5-5",
     ],

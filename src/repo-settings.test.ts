@@ -317,7 +317,7 @@ describe("precedence: an explicit value beats the file, the file beats the defau
 
   test("an explicit WACHIMAN_MODEL and WACHIMAN_EFFORT win over the file", () => {
     const config = applyRepoSettings(
-      loadConfig({ WACHIMAN_MODEL: "claude-haiku-5-5", WACHIMAN_EFFORT: "max", WACHIMAN_MODE: "patrol" }),
+      loadConfig({ WACHIMAN_MODEL: "claude-haiku-5-5", WACHIMAN_EFFORT: "max", WACHIMAN_MODE: "patrol", WACHIMAN_CONTEXT_GRAPH: "1" }),
       file,
       opts(),
     );
@@ -424,10 +424,10 @@ describe("verifier_model (ADR 0049: env, then the base commit's file, then the d
   });
 
   test("the file is read for it only when verification is on", () => {
-    expect(wantsRepoSettings({ ...loadConfig({ WACHIMAN_MODEL: "m", WACHIMAN_EFFORT: "low", WACHIMAN_MODE: "patrol" }) })).toBe(false);
-    expect(
-      wantsRepoSettings(loadConfig({ WACHIMAN_VERIFY: "1", WACHIMAN_MODEL: "m", WACHIMAN_EFFORT: "low", WACHIMAN_MODE: "patrol" })),
-    ).toBe(true);
+    // The context graph is pinned too: its setting is read from the file when nothing pins it, and that is not what this test is about.
+    const pinned = { WACHIMAN_MODEL: "m", WACHIMAN_EFFORT: "low", WACHIMAN_MODE: "patrol", WACHIMAN_CONTEXT_GRAPH: "0" };
+    expect(wantsRepoSettings({ ...loadConfig({ ...pinned }) })).toBe(false);
+    expect(wantsRepoSettings(loadConfig({ WACHIMAN_VERIFY: "1", ...pinned }))).toBe(true);
     expect(
       wantsRepoSettings(
         loadConfig({
@@ -436,6 +436,7 @@ describe("verifier_model (ADR 0049: env, then the base commit's file, then the d
           WACHIMAN_MODEL: "m",
           WACHIMAN_EFFORT: "low",
           WACHIMAN_MODE: "patrol",
+          WACHIMAN_CONTEXT_GRAPH: "0",
         }),
       ),
     ).toBe(false);
@@ -496,7 +497,13 @@ describe("the Actions read: the base commit, never the head", () => {
   test("an explicit model, effort, mode and ranker win, and then nothing is read at all", () => {
     const { gh, calls } = fakeGh({ base: "effort: low\nmodel: claude-opus-5-5\n" });
     const config = withBaseSettings(
-      loadConfig({ WACHIMAN_MODEL: "claude-haiku-5-5", WACHIMAN_EFFORT: "max", WACHIMAN_MODE: "patrol", WACHIMAN_RANKER: "off" }),
+      loadConfig({
+        WACHIMAN_MODEL: "claude-haiku-5-5",
+        WACHIMAN_EFFORT: "max",
+        WACHIMAN_MODE: "patrol",
+        WACHIMAN_RANKER: "off",
+        WACHIMAN_CONTEXT_GRAPH: "1",
+      }),
       gh,
       "o/r",
       5,
@@ -805,6 +812,58 @@ describe("the review mode", () => {
 
   test("a file is read for the mode alone when the model and the effort are explicit", () => {
     expect(wantsRepoSettings(loadConfig({ WACHIMAN_MODEL: "m", WACHIMAN_EFFORT: "max" }))).toBe(true);
-    expect(wantsRepoSettings(loadConfig({ WACHIMAN_MODEL: "m", WACHIMAN_EFFORT: "max", WACHIMAN_MODE: "detective" }))).toBe(false);
+    expect(
+      wantsRepoSettings(
+        loadConfig({ WACHIMAN_MODEL: "m", WACHIMAN_EFFORT: "max", WACHIMAN_MODE: "detective", WACHIMAN_CONTEXT_GRAPH: "1" }),
+      ),
+    ).toBe(false);
+  });
+});
+
+describe("context_graph (ADR 0074)", () => {
+  test("true and false are read; absent, empty or a non-boolean is not set", () => {
+    expect(parseRepoSettings("context_graph: false\n").contextGraph).toBe(false);
+    expect(parseRepoSettings("context_graph: true\n").contextGraph).toBe(true);
+    expect(parseRepoSettings("effort: high\n")).not.toHaveProperty("contextGraph");
+    expect(parseRepoSettings("context_graph:\n")).not.toHaveProperty("contextGraph");
+    const bad = parseRepoSettings("effort: high\ncontext_graph: maybe\n");
+    expect(bad).not.toHaveProperty("contextGraph");
+    expect(bad.effort).toBe("high");
+    expect(bad.contextGraphNotice).toBe('.wachiman.yml: context_graph must be true or false, got "maybe"; the context graph is on');
+  });
+
+  test("the file turns it off where nothing explicit set it, and the note says so", () => {
+    const config = applyRepoSettings(loadConfig({}), { contextGraph: false }, opts());
+    expect(config).toMatchObject({ contextGraph: false, contextGraphSource: "file" });
+    expect(fileSettingsNote(config, "the base commit bbbbbbb")).toBe("context_graph false from .wachiman.yml at the base commit bbbbbbb");
+  });
+
+  test("the environment wins over the file in both directions", () => {
+    expect(applyRepoSettings(loadConfig({ WACHIMAN_CONTEXT_GRAPH: "1" }), { contextGraph: false }, opts())).toMatchObject({
+      contextGraph: true,
+      contextGraphSource: "env",
+    });
+    expect(applyRepoSettings(loadConfig({ WACHIMAN_CONTEXT_GRAPH: "0" }), { contextGraph: true }, opts())).toMatchObject({
+      contextGraph: false,
+      contextGraphSource: "env",
+    });
+  });
+
+  test("a bad value warns once and the default stays on", () => {
+    const config = applyRepoSettings(loadConfig({}), parseRepoSettings("context_graph: maybe\n"), opts());
+    expect(config).toMatchObject({ contextGraph: true, contextGraphSource: "default" });
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain("context_graph must be true or false");
+  });
+
+  test("an Actions run reads it from the base commit", () => {
+    const { gh } = fakeGh({ base: "context_graph: false\n", head: "context_graph: true\n" });
+    expect(withBaseSettings(loadConfig({}), gh, "o/r", 5, () => {})).toMatchObject({ contextGraph: false, contextGraphSource: "file" });
+  });
+
+  test("a file is read for it alone when model, effort and mode are explicit", () => {
+    const explicit = { WACHIMAN_MODEL: "m", WACHIMAN_EFFORT: "max", WACHIMAN_MODE: "patrol" };
+    expect(wantsRepoSettings(loadConfig(explicit))).toBe(true);
+    expect(wantsRepoSettings(loadConfig({ ...explicit, WACHIMAN_CONTEXT_GRAPH: "0" }))).toBe(false);
   });
 });

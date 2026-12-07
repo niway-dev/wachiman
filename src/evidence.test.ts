@@ -128,6 +128,22 @@ describe("planEvidence", () => {
     expect(plan.symbols.map((s) => s.name)).toEqual(["other"]);
   });
 
+  test("channelOnly keeps just the channel strings of the files the graph covers, and plans the others as before", () => {
+    const covered = (f: string) => f.endsWith(".ts") || f.endsWith(".go");
+    const files = [
+      file("a.ts", "tsHelper(1);", 'ipcRenderer.send("copy:done");'),
+      file("b.go", "goHelper(1)"),
+      file("c.py", "py_helper(1)", 'bus.emit("copy:done")'),
+      file("d.rs", "rs_helper(1);"),
+    ];
+    const plan = planEvidence(files, { channelOnly: covered });
+    const planned = plan.symbols.map((s) => `${s.kind}:${s.name}`).sort();
+    expect(planned).toEqual(["call:py_helper", "call:rs_helper", "channel:copy:done"]);
+    expect(plan.symbols.find((s) => s.kind === "channel")?.files).toEqual(["a.ts", "c.py"]);
+    expect(planEvidence(files).symbols.map((s) => s.name)).toEqual(expect.arrayContaining(["tsHelper", "goHelper"]));
+    expect(planEvidence(files, { channelOnly: () => false })).toEqual(planEvidence(files));
+  });
+
   test("keeps at most the cap and reports the rest", () => {
     const lines = Array.from({ length: 20 }, (_, i) => `symbol${String(i).padStart(2, "0")}(x);`);
     const plan = planEvidence([file("a.ts", ...lines)]);

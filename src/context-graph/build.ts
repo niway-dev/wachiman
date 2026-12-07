@@ -141,6 +141,8 @@ export type ContextGraph = {
   symbols: SymbolFact[];
   /** Changed symbols past the cap. */
   symbolsOmitted: number;
+  /** The files of the changed symbols past the cap, sorted: the outline says nothing about those symbols, so it cannot stand in for a search of their file. */
+  omittedFiles: string[];
   /** Definitions the diff deleted whole: no head location, no uses, no callers. */
   removed: RemovedFact[];
   notes: string[];
@@ -313,7 +315,15 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
   if (removedAll.length > caps.symbols) notes.push(`${removedAll.length - caps.symbols} more removed symbols not shown`);
   const removed = removedAll.slice(0, caps.symbols).map((r) => ({ ...r, removed: true as const }));
 
-  return { head: input.head ?? null, pr: input.pr ?? null, symbols, symbolsOmitted: changed.length - kept.length, removed, notes };
+  return {
+    head: input.head ?? null,
+    pr: input.pr ?? null,
+    symbols,
+    symbolsOmitted: changed.length - kept.length,
+    omittedFiles: [...new Set(changed.slice(caps.symbols).map((s) => s.def.file))].sort(),
+    removed,
+    notes,
+  };
 
   async function factsFor(symbol: ChangedSymbol): Promise<SymbolFact> {
     const { def } = symbol;

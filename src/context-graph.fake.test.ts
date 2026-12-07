@@ -51,8 +51,8 @@ class FakeProvider implements ProviderAdapter {
   }
 }
 
-function headRepo() {
-  const repo = writeRepo(GO_FILES);
+function headRepo(extra: Record<string, string> = {}) {
+  const repo = writeRepo({ ...GO_FILES, ...extra });
   roots.push(repo.root);
   const git = (...args: string[]) => Bun.spawnSync(["git", ...args], { cwd: repo.root });
   git("init", "-q");
@@ -61,28 +61,30 @@ function headRepo() {
 }
 
 const BASE = "b".repeat(40);
-const fakeGh = (): GhFn => (args) => {
-  const line = args.join(" ");
-  if (line.match(/contents\/(.+)\?ref=/)) throw new GhError("gh: Not Found (HTTP 404)", 404, "Not Found");
-  if (line.startsWith("api repos/o/r/pulls/7 ")) return BASE;
-  if (line.startsWith("pr view"))
-    return JSON.stringify({ headRefOid: "head1234567", baseRefName: "main", title: "t", body: "b", author: { login: "u" } });
-  if (line.includes("/pulls/7/files")) return prFiles.map((f) => JSON.stringify(f)).join("\n");
-  if (line.includes("/pulls/7/reviews") && !args.includes("POST")) return "";
-  if (line.includes("-X POST repos/o/r/pulls/7/reviews")) return "{}";
-  throw new Error(`unexpected gh call: ${line}`);
-};
+const fakeGh =
+  (files = prFiles): GhFn =>
+  (args) => {
+    const line = args.join(" ");
+    if (line.match(/contents\/(.+)\?ref=/)) throw new GhError("gh: Not Found (HTTP 404)", 404, "Not Found");
+    if (line.startsWith("api repos/o/r/pulls/7 ")) return BASE;
+    if (line.startsWith("pr view"))
+      return JSON.stringify({ headRefOid: "head1234567", baseRefName: "main", title: "t", body: "b", author: { login: "u" } });
+    if (line.includes("/pulls/7/files")) return files.map((f) => JSON.stringify(f)).join("\n");
+    if (line.includes("/pulls/7/reviews") && !args.includes("POST")) return "";
+    if (line.includes("-X POST repos/o/r/pulls/7/reviews")) return "{}";
+    throw new Error(`unexpected gh call: ${line}`);
+  };
 
-async function run(env: Record<string, string>) {
+async function run(env: Record<string, string>, over: { files?: typeof prFiles; repo?: Record<string, string> } = {}) {
   const provider = new FakeProvider();
   const logs: string[] = [];
   const deps: Deps = {
-    gh: fakeGh(),
+    gh: fakeGh(over.files),
     provider,
     config: loadConfig({ WACHIMAN_VERIFY: "0", WACHIMAN_CONTEXT_LSP: "off", WACHIMAN_BATCH_LINES: "3", WACHIMAN_BUDGET_USD: "50", ...env }),
     log: (line) => logs.push(line),
     warn: (line) => logs.push(`warn: ${line}`),
-    repoDir: headRepo(),
+    repoDir: headRepo(over.repo),
   };
   await review(deps, "o/r", 7, []);
   return { provider, logs };
@@ -123,7 +125,7 @@ describe("the context graph through the engine, against a fake provider", () => 
     for (const r of k9) expect(requestPromptText(r)).toContain("<context-graph");
     expect(new Set(prefixes).size).toBe(1);
     expect(prefixes[0]).toContain("Redact");
-    const off = await run({ WACHIMAN_MODE: "detective" });
+    const off = await run({ WACHIMAN_MODE: "detective", WACHIMAN_CONTEXT_GRAPH: "0" });
     const k9Off = off.provider.requests.filter((r) => requestPromptText(r).includes("## Your only task"));
     expect(k9Off.length).toBeGreaterThanOrEqual(2);
     for (const r of k9Off) expect(requestPromptText(r)).not.toContain("<context-graph");
@@ -134,14 +136,14 @@ describe("the context graph through the engine, against a fake provider", () => 
       const prompt = requestPromptText(r);
       return [STORE, RUNNER, "pkg/rzz.go"].filter((f) => prompt.slice(prompt.indexOf("<diff>")).includes(f));
     };
-    const off = await run({ WACHIMAN_BATCH_LINES: "4" });
+    const off = await run({ WACHIMAN_BATCH_LINES: "4", WACHIMAN_CONTEXT_GRAPH: "0" });
     expect(off.provider.requests.map(filesOf).sort()).toEqual([[RUNNER, "pkg/rzz.go"], [STORE]].sort());
     const on = await run({ WACHIMAN_BATCH_LINES: "4", WACHIMAN_CONTEXT_GRAPH: "1" });
     expect(on.provider.requests.map(filesOf).sort()).toEqual([[STORE, RUNNER], ["pkg/rzz.go"]].sort());
   });
 
   test("off: no graph line and no block, whatever else is set", async () => {
-    const { provider, logs } = await run({ WACHIMAN_CONTEXT_GRAPH_BYTES: "4096" });
+    const { provider, logs } = await run({ WACHIMAN_CONTEXT_GRAPH: "0", WACHIMAN_CONTEXT_GRAPH_BYTES: "4096" });
     expect(logs.some((l) => l.startsWith("context graph:"))).toBe(false);
     for (const r of provider.requests) expect(r.prompt).not.toContain("<context-graph");
     expect(provider.graphFiles.every((f) => f === null)).toBe(true);
@@ -240,8 +242,16 @@ describe("the verifier and the context graph, against a fake provider", () => {
     expect(JSON.parse(verifier.graphFiles[0]!)).toMatchObject({ head: "head1234567", pr: "#7", lsp: "off" });
   });
 
+  test("by default (the graph is on), the verifier gets the reviewer's block too", async () => {
+    const { provider, verifier } = await verified({});
+    const block = (text: string) => text.slice(text.indexOf("\n<context-graph ") + 1, text.indexOf("\n</context-graph>"));
+    expect(block(requestPromptText(verifier.requests[0]))).toContain("Redact");
+    expect(block(requestPromptText(verifier.requests[0]))).toBe(block(requestPromptText(provider.requests[0])));
+    expect(verifier.graphFiles[0]).not.toBeNull();
+  });
+
   test("with the graph off, the verifier prompt carries no graph and no file is written", async () => {
-    const { verifier } = await verified({});
+    const { verifier } = await verified({ WACHIMAN_CONTEXT_GRAPH: "0" });
     expect(verifier.requests).toHaveLength(1);
     expect(verifier.requests[0].prompt).not.toContain("context-graph");
     expect(verifier.graphFiles).toEqual([null]);
@@ -255,5 +265,48 @@ describe("the verifier and the context graph, against a fake provider", () => {
     expect([...prompt.matchAll(/<candidate id="(c\d+)"/g)]).toHaveLength(1);
     expect(prompt).toContain("fix one");
     expect(prompt).not.toContain("nit one");
+  });
+});
+
+describe("the plain-call <evidence> and the files the outline genuinely covers", () => {
+  const PY = "tool.py";
+  const pyFiles = [
+    ...prFiles,
+    { filename: PY, additions: 1, deletions: 0, patch: "@@ -1,2 +1,3 @@\n import os\n+scrub_secrets(os.environ)\n x = 1" },
+  ];
+  const pyRepo = {
+    [PY]: "import os\nscrub_secrets(os.environ)\nx = 1\n",
+    "other.py": "def scrub_secrets(env):\n    return env\n\nscrub_secrets({})\n",
+  };
+  const prompts = async (env: Record<string, string>) => {
+    const { provider } = await run({ WACHIMAN_BATCH_LINES: "1000", ...env }, { files: pyFiles, repo: pyRepo });
+    return provider.requests.map((r) => requestPromptText(r)).join("\n=====\n");
+  };
+
+  test("graph off: every file keeps its full evidence, Go and Python alike", async () => {
+    const text = await prompts({ WACHIMAN_CONTEXT_GRAPH: "0" });
+    expect(text).toContain("## Redact (written ks.Redact)");
+    expect(text).toContain("## scrub_secrets");
+  });
+
+  test("a Go file the outline carries leaves its plain calls out of <evidence>; a Python file keeps its full evidence", async () => {
+    const text = await prompts({ WACHIMAN_CONTEXT_GRAPH: "1" });
+    expect(text).toContain("<context-graph");
+    expect(text).not.toContain("## Redact (written ks.Redact)");
+    expect(text).toContain("## scrub_secrets");
+  });
+
+  test("a budget that cuts the used bodies gives the Go file its plain-call evidence back", async () => {
+    const text = await prompts({ WACHIMAN_CONTEXT_GRAPH: "1", WACHIMAN_CONTEXT_GRAPH_BYTES: "800" });
+    expect(text).toContain("dropped tests, callers, receiver fields, used bodies");
+    expect(text).toContain("## Redact (written ks.Redact)");
+    expect(text).toContain("## scrub_secrets");
+  });
+
+  test("a budget that drops a Go file's symbols and uses gives it its plain-call evidence back", async () => {
+    const text = await prompts({ WACHIMAN_CONTEXT_GRAPH: "1", WACHIMAN_CONTEXT_GRAPH_BYTES: "400" });
+    const graph = text.slice(text.indexOf("<context-graph"), text.indexOf("</context-graph>"));
+    expect(graph).not.toContain("  uses:");
+    expect(text).toContain("## Redact (written ks.Redact)");
   });
 });
