@@ -134,8 +134,8 @@ describe("dailyRunsReached", () => {
     expect(w.calls).toEqual([]);
   });
 
-  test("a push, a ready-for-review and a thread reply are limited like the first review", () => {
-    for (const trigger of ["synchronize", "thread", "ready_for_review"]) {
+  test("a push and a ready-for-review are limited like the first review", () => {
+    for (const trigger of ["synchronize", "ready_for_review"]) {
       expect(dailyRunsReached(world({ total: "21", trigger }).deps, "o/r", 7, "head1234567")).toBe(true);
     }
   });

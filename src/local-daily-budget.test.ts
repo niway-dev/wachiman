@@ -1,6 +1,6 @@
-import { describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
@@ -15,9 +15,16 @@ import { requestPromptText, type ProviderAdapter, type ProviderRequest, type Pro
 
 const NOON = new Date("2026-12-05T12:00:00Z");
 
+const made: string[] = [];
 function tmp(prefix: string): string {
-  return mkdtempSync(join(tmpdir(), prefix));
+  const dir = mkdtempSync(join(tmpdir(), prefix));
+  made.push(dir);
+  return dir;
 }
+
+afterAll(() => {
+  for (const dir of made) rmSync(dir, { recursive: true, force: true });
+});
 
 /** A usage log with the two columns the daily read uses; `rows` are [started_at, cost_usd]. */
 function usageLog(rows: [string, number | null][]): Record<string, string> {

@@ -470,6 +470,6 @@ describe("--mode", () => {
   test("local rejects an unknown mode with exit 2", () => {
     const out = run(["local", "--mode", "bogus"]);
     expect(out.code).toBe(2);
-    expect(out.stderr).toContain("--mode must be one of patrol");
+    expect(out.stderr).toContain("--mode must be one of patrol, got");
   });
 });

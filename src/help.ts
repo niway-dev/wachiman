@@ -251,11 +251,11 @@ const localPage: Page = {
   exit: [
     ["0", "A report was printed (complete, partial, or ended by the account's usage limit)"],
     ["1", "No call returned a review, or the claude binary did not run"],
-    ["3", "WACHIMAN_LOCAL_DAILY_BUDGET_USD was already spent today; nothing ran"],
     [
       "2",
       "Usage error: an unknown option, ANTHROPIC_API_KEY set, a profile that cannot be resolved, a detached HEAD, a range deeper than --max-depth, no merge-base, conflicting --distributed-repo flags, --distributed-repo outside a workspace, a --sibling that is not a member or has no distributed-repo mode, --result-version 1 with a distributed-repo run that lists a sibling (read or not) or applied a contract",
     ],
+    ["3", "WACHIMAN_LOCAL_DAILY_BUDGET_USD was already spent today; nothing ran"],
     ["130", "Interrupted (Ctrl-C); the snapshot was removed"],
   ],
   examples: ["wachiman local --base main", "wachiman local --working-tree staged --format markdown --output review.md"],

@@ -483,7 +483,7 @@ const options = (env: Record<string, string>, budget = 10, ledger = false): Revi
 };
 
 describe("WACHIMAN_EXP_PROMPT wiring", () => {
-  test("reviewOptionsOf carries expPrompt only when the operator set v2, in local and GitHub mode alike", () => {
+  test("with the 1.x prompt pinned, reviewOptionsOf carries no expPrompt until the operator sets v2, in local and GitHub mode alike", () => {
     expect(reviewOptionsOf(explicitConfig({}), 3, "default", true).expPrompt).toBeUndefined();
     expect("expPrompt" in reviewOptionsOf(explicitConfig({}), 3)).toBe(false);
     const on = explicitConfig({ WACHIMAN_EXP_PROMPT: "v2" });

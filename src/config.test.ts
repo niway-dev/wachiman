@@ -107,7 +107,7 @@ describe("loadConfig", () => {
     }
   });
 
-  test("the lean prompt and the hunk ledger are the default; WACHIMAN_EXP_PROMPT=v1 is the rollback", () => {
+  test("WACHIMAN_EXP_PROMPT: unset leaves the config to the Patrol v2 default, and v1 is the rollback", () => {
     expect(load({}).config.expPrompt).toBeUndefined();
     expect(load({ WACHIMAN_EXP_PROMPT: "" }).config.expPrompt).toBeUndefined();
     expect(load({ WACHIMAN_EXP_PROMPT: "  " }).config.expPrompt).toBeUndefined();
