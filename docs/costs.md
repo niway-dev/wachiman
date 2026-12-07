@@ -229,7 +229,7 @@ estimate is above `budget_usd` (less the verifier and memory reserves when they 
 carries on, stopping at that budget. For example (the estimate this code computes from the diff of [pingdotgg/t3code#28845](https://github.com/pingdotgg/t3code/pull/28845)):
 
 ```text
-warning: reviewing all of this would cost about $20.80 at API prices (65 batches × $0.32 for claude-sonnet-5-5), above this run's budget, $3.00 (WACHIMAN_BUDGET_USD). Local runs are never refused; this one continues and stops at that budget, so the review may be partial. Raise WACHIMAN_BUDGET_USD to cover the estimate, or review less.
+warning: reviewing all of this would cost about $20.80 at API prices (65 batches × $0.32 for claude-sonnet-5-5), above this run's budget, $10.00 (WACHIMAN_BUDGET_USD). Local runs are never refused; this one continues and stops at that budget, so the review may be partial. Raise WACHIMAN_BUDGET_USD to cover the estimate, or review less.
 ```
 
 `WACHIMAN_LOCAL_DAILY_BUDGET_USD` is an optional cap per UTC day. When the usage log shows that much already spent today (over
