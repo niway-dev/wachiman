@@ -97,7 +97,7 @@ function coreDeps(provider: FakeProvider, verifier?: FakeProvider) {
 }
 
 const options = (over: Partial<ReviewOptions> = {}): ReviewOptions => ({
-  ...reviewOptionsOf(loadConfig({ WACHIMAN_VERIFY: "0" }), 5),
+  ...reviewOptionsOf(loadConfig({ WACHIMAN_ADAPTIVE_SQUAD: "0", WACHIMAN_VERIFY: "0" }), 5),
   ...over,
 });
 
@@ -1291,7 +1291,7 @@ describe("review modes", () => {
       const verifier = new FakeProvider([() => ({ costUsd: 0.1, structuredOutput: verdicts })]);
       const verified = await reviewChange(
         branchInput(),
-        { ...reviewOptionsOf(loadConfig({ WACHIMAN_VERIFY: "1" }), 5) },
+        { ...reviewOptionsOf(loadConfig({ WACHIMAN_ADAPTIVE_SQUAD: "0", WACHIMAN_VERIFY: "1" }), 5) },
         coreDeps(
           byKind(reviewAnswer, () => ({}), 1),
           verifier,

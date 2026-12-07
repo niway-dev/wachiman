@@ -29,6 +29,7 @@
  */
 import { defaultRunner } from "./pr-template/gh";
 import { fileAffinity } from "./context-graph/affinity";
+import type { ContextGraph } from "./context-graph/build";
 import { runContextGraph } from "./context-graph/run";
 import { dumpPrompt, dumpSplitPrompt } from "./prompt-dump";
 import { rankerRunLine } from "./ranker/line";
@@ -63,6 +64,8 @@ import {
   type ReviewMode,
 } from "./lenses";
 import { EXEC_ALLOWED_BASH_PATTERNS } from "./exec/sandbox";
+import { assessEscalation, unprovenClaimsOf, type Escalation } from "./squad/gate";
+import { runLeadSquad, type LeadSquadResult } from "./squad/run";
 import {
   ESTIMATE_NOTE,
   NO_USAGE,
@@ -260,6 +263,7 @@ import {
   REVIEW_RESULT_V2,
   assertReviewInputFormat,
   type Origin,
+  type ResultEscalation,
   type RunRanker,
   type Profile,
   type ResultFinding,
@@ -268,6 +272,7 @@ import {
   type ReviewResult,
   type Stop,
   type VerifierStop,
+  escalationNote,
 } from "./formats";
 
 /** One changed file, as GitHub's files list has it; every connector fills this shape (spec Q8). */
@@ -1582,6 +1587,8 @@ export function buildReview(input: {
   effort?: string;
   /** What the footer says about the review mode, e.g. `detective (patrol + 3 K9 units)`, shown as `Mode: ...`; empty when no K9 unit ran. */
   modeNote?: string;
+  /** What the footer says about the adaptive squad (`escalationNote`), shown as `Squad: ...`; empty for a light change. */
+  squadNote?: string;
   /** An automatic run: its footer gets the flag the pull request's ceiling sums (ADR 0012). */
   automatic?: boolean;
   /** What the ranker did, when it was on: one `<sub>` line before the receipt and the cost line. */
@@ -1731,6 +1738,7 @@ export function buildReview(input: {
         operation: input.operation,
         extra: [
           ...(input.modeNote ? [`Mode: ${input.modeNote}`] : []),
+          ...(input.squadNote ? [`Squad: ${input.squadNote}`] : []),
           ...(input.ownPromptNote ? [`Own prompt: ${input.ownPromptNote}`] : []),
           ...(batches.length > 1 ? [`${batches.length} batches`] : []),
           ...(input.commits?.length && since && !input.rebased ? [countOf(input.commits.length, "commit")] : []),
@@ -4022,6 +4030,13 @@ export interface ReviewOptions {
    * checkout's `node_modules` and the Go module cache, read-only. Absent: no package is read and the prompt is unchanged.
    */
   readDeps?: { localRepoDir: string; goModCache: string };
+  /**
+   * Risk-aware adaptive escalation (`WACHIMAN_ADAPTIVE_SQUAD`, on by default for `patrol` and `patrol-v2`): after the
+   * batches, a deterministic gate picks a tier from the change's risk to the product; a `standard` or `exhaustive` change
+   * gets one lead call that may dispatch up to `maxTasks` specialist calls for the whole pull request. Absent: off, and
+   * no call, prompt or result field differs from before it.
+   */
+  lead?: { maxTasks: number };
 }
 
 /** Today's settings as the core's options. */
@@ -4049,6 +4064,10 @@ export function reviewOptionsOf(config: EngineConfig, totalBudgetUsd: number, pr
     ...(config.dumpPrompts ? { dumpPrompts: config.dumpPrompts } : {}),
     ...(local && config.provider === "claude-code" && config.expStaticSystemPrompt ? { staticSystemPrompt: true } : {}),
     ...(config.expPrompt ? { expPrompt: config.expPrompt } : {}),
+    // `detective` already runs the K9 units for every batch: the squad is for the cheaper modes.
+    ...(config.adaptiveSquad && (config.mode === "patrol" || config.mode === "patrol-v2")
+      ? { lead: { maxTasks: config.leadMaxTasks } }
+      : {}),
   };
 }
 
@@ -4143,6 +4162,8 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
   const startFloor = batchStartFloor(options.model, batchBudget, MIN_BATCH_USD);
   // Built before the batches are planned, because their grouping reads its edges; never a condition: a failure is one log line.
   let contextGraph: ReviewContext["contextGraph"];
+  // The graph itself, for the adaptive gate.
+  let graphFacts: ContextGraph | undefined;
   let affinity: ((a: string, b: string) => number) | undefined;
   if (options.contextGraph) {
     const built = await runContextGraph({
@@ -4159,6 +4180,7 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
     else {
       core.log(built.line);
       if (built.block) contextGraph = { block: built.block, json: built.json, coveredFiles: built.coveredFiles };
+      graphFacts = built.graph;
       affinity = fileAffinity(
         built.graph,
         kept.map((f) => f.filename),
@@ -4584,6 +4606,30 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
     parts.length > 0
       ? mergeOutputs(parts)
       : { files_reviewed: [], files_skipped: [], findings: [], contracts: [], thread_replies: [], summary: "" };
+  // The adaptive squad (`options.lead`): after patrol, before the confidence rule, the verifier and the anchors.
+  let squadTurns = 0;
+  let escalation: ResultEscalation | undefined;
+  if (options.lead && parts.length > 0 && !refused) {
+    const step = await adaptiveSquadStep(
+      core,
+      options,
+      options.lead,
+      context,
+      kept,
+      graphFacts,
+      merged,
+      ledgerBatches,
+      input.pathRules,
+      batchTotal - spent,
+    );
+    escalation = step.escalation;
+    if (step.squad) {
+      spent += step.squad.costUsd;
+      usage = addUsage(usage, step.squad.usage);
+      squadTurns = step.squad.turns;
+      if (step.squad.findings.length > 0) merged.findings = dedupeFindings([...merged.findings, ...step.squad.findings]);
+    }
+  }
   if (parts.length > 0) {
     const ruled = enforceConfidenceRule(merged.findings);
     if (ruled.rewritten > 0)
@@ -4847,7 +4893,7 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
       usage,
       calls: costs.length - callsBefore - jevRows,
       callsWithOutput: parts.length,
-      turns: reports.reduce((sum, r) => sum + r.turns, 0),
+      turns: reports.reduce((sum, r) => sum + r.turns, 0) + squadTurns,
       durationMs: Date.now() - started,
       stop,
       ...(firstRejection ? { rejection: firstRejection } : {}),
@@ -4857,7 +4903,117 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
     ...(verification ? { verification: settled?.verification ?? verification } : {}),
     ...(fidelity ? { fidelity } : {}),
     ...(ledgerBatches.length > 0 ? { hunkLedger: summarizeHunkLedger(ledgerBatches) } : {}),
+    ...(escalation ? { escalation } : {}),
     ...(arm ? { arm } : {}),
+  };
+}
+
+/** The most characters of diff the squad's shared prefix carries: past it the agents read the files themselves. */
+const SQUAD_DIFF_CHARS = 80_000;
+
+/**
+ * The adaptive squad: the gate first, at no cost; then, only for a `standard` or `exhaustive` change, one lead call and up
+ * to `min(tier limit, configured limit, 3)` specialist calls for the whole pull request (`squad/run.ts`). The squad runs
+ * once, after every batch, so its cap is the pull request's and not each batch's, and what it spends comes out of the
+ * room the batches left (the verifier's reserve was never part of it). It never fails the review: a call that dies is a warning.
+ */
+async function adaptiveSquadStep(
+  core: CoreDeps,
+  options: ReviewOptions,
+  lead: { maxTasks: number },
+  ctx: ReviewContext,
+  kept: ReviewFile[],
+  graph: ContextGraph | undefined,
+  patrol: ReviewOutput,
+  ledger: readonly LedgerBatch[],
+  pathRules: PathRule[] | undefined,
+  room: number,
+): Promise<{ escalation: ResultEscalation; squad?: LeadSquadResult }> {
+  const unproven = unprovenClaimsOf(ledger);
+  const gate = assessEscalation({
+    files: kept,
+    graph,
+    patrol,
+    questions: selectQuestions(kept),
+    kindOf: fileKind,
+    pathRules,
+    unproven,
+  });
+  if (!gate.run || gate.tier === "light") {
+    core.log(`adaptive squad: tier=light (${gate.reason}), escalated=no, $0.00`);
+    return { escalation: escalationRecord(gate) };
+  }
+  const maxTasks = Math.max(1, Math.min(gate.maxTasks, lead.maxTasks));
+  core.log(`adaptive squad: tier=${gate.tier} (${gate.reason}), up to ${maxTasks} specialist(s), signals=[${gate.signals.join("; ")}]`);
+  const dir = mkdtempSync(join(tmpdir(), "wachiman-squad-"));
+  try {
+    writeFileSync(join(dir, "pr.json"), JSON.stringify({ title: ctx.meta.title, body: ctx.meta.body, author: ctx.meta.author }, null, 2));
+    const full = annotateDiff(kept.filter((f) => fileKind(f.filename) === "code"));
+    const diff = full.length > SQUAD_DIFF_CHARS ? `${full.slice(0, SQUAD_DIFF_CHARS)}\n(the diff is cut here; read the files)` : full;
+    const squad = await runLeadSquad({
+      tier: gate.tier,
+      signals: gate.signals,
+      unproven,
+      framing: {
+        describe: ctx.describe,
+        headSha: ctx.headSha,
+        everyFile: ctx.everyFile,
+        ...(ctx.contextGraph ? { graph: ctx.contextGraph.block } : {}),
+        diff,
+        dir,
+      },
+      findings: patrol.findings,
+      contracts: patrol.contracts ?? [],
+      headDir: ctx.headDir,
+      budgetUsd: room,
+      callBudgetUsd: options.batchBudgetUsd,
+      minCallUsd: MIN_BATCH_USD,
+      maxTasks,
+      source: { provider: core.provider.name, model: options.model },
+      log: core.log,
+      warn: core.warn,
+      ...(core.lineCounter ? { lineCounter: core.lineCounter } : {}),
+      call: (req) =>
+        attempt(
+          () =>
+            runProvider(
+              core,
+              { ...options, maxTurns: req.maxTurns ?? options.maxTurns },
+              ctx.headDir,
+              { operation: ctx.since ? "re-review" : "review", label: `squad ${req.label}`, ...ctx.costTags },
+              req.prompt,
+              dir,
+              req.budgetUsd,
+              req.schema,
+            ),
+          req.budgetUsd,
+        ),
+    });
+    return { escalation: escalationRecord(gate, squad), squad };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+/** What the result and the footer say about the tier: why it was chosen and what the squad did. */
+function escalationRecord(gate: Escalation, squad?: LeadSquadResult): ResultEscalation {
+  return {
+    tier: gate.tier,
+    reason: gate.reason,
+    signals: gate.signals,
+    maxSpecialists: gate.maxTasks,
+    ...(squad
+      ? {
+          escalated: squad.escalated,
+          specialists: squad.specialists,
+          breaks: squad.breaks,
+          safe: squad.safe,
+          cannotTell: squad.cannotTell,
+          playbooks: squad.playbooks,
+          costUsd: squad.costUsd,
+          status: squad.status,
+        }
+      : {}),
   };
 }
 
@@ -5315,6 +5471,7 @@ export function githubReview(
     batches: result.batches,
     modelLabel: result.provider.label,
     modeNote: modeNote(result.provider.mode ?? "patrol", result.provider.k9Units?.length ?? 0, result.provider.k9Dropped ?? 0),
+    squadNote: escalationNote(result.escalation),
     effort: result.provider.effort,
     automatic: github.automatic,
     ranker: result.execution.ranker,

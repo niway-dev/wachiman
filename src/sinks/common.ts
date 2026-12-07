@@ -15,7 +15,7 @@ import {
   type ReviewResult,
 } from "../engine";
 import { plainText, privateContextLine, type ResultSibling } from "../distributed";
-import type { Citation, ResultFinding } from "../formats";
+import { escalationNote, type Citation, type ResultFinding } from "../formats";
 import { rankerRunLine } from "../ranker/line";
 import { orderByRanker } from "../ranker/order";
 import { sectionOf, verificationSegment, type Section } from "../verify";
@@ -198,8 +198,10 @@ export function providerLine(result: ReviewResult, from: SettingsFrom = {}) {
   const file = " (from .wachiman.yml)";
   const note = modeNote(result.provider.mode ?? "patrol", result.provider.k9Units?.length ?? 0, result.provider.k9Dropped ?? 0);
   const mode = note ? ` · Mode: ${note}${from.mode ? file : ""}` : "";
+  const squadNote = escalationNote(result.escalation);
+  const squad = squadNote ? ` · Squad: ${squadNote}` : "";
   const own = result.provider.ownPrompt ? ` · Own prompt: ${ownPromptNote(result.provider.ownPrompt)}` : "";
-  return `${result.provider.label}${from.model ? file : ""} · effort ${result.provider.effort}${from.effort ? file : ""}${mode}${own} · profile ${result.provider.profile} · Wachiman ${result.engine.version}${verified ? ` · ${verified}` : ""}`;
+  return `${result.provider.label}${from.model ? file : ""} · effort ${result.provider.effort}${from.effort ? file : ""}${mode}${squad}${own} · profile ${result.provider.profile} · Wachiman ${result.engine.version}${verified ? ` · ${verified}` : ""}`;
 }
 
 /** The note on review-instruction files the change edits, or null. */

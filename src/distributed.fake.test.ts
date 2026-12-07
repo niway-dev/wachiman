@@ -131,7 +131,7 @@ function context(siblings: ResolvedSibling[], contracts: ContractReading[]): Dis
 }
 
 const options = (over: Partial<ReviewOptions> = {}): ReviewOptions => ({
-  ...reviewOptionsOf(loadConfig({ WACHIMAN_VERIFY: "0" }), 5),
+  ...reviewOptionsOf(loadConfig({ WACHIMAN_ADAPTIVE_SQUAD: "0", WACHIMAN_VERIFY: "0" }), 5),
   batchLines: 1,
   ...over,
 });
@@ -295,7 +295,7 @@ describe("the verifier of a distributed-repo run", () => {
     const result = await reviewChange(
       input(headDir, TWO_FILES),
       options({
-        ...reviewOptionsOf(loadConfig({ WACHIMAN_VERIFY: "1" }), 5),
+        ...reviewOptionsOf(loadConfig({ WACHIMAN_ADAPTIVE_SQUAD: "0", WACHIMAN_VERIFY: "1" }), 5),
         batchLines: 1,
         distributed: context([desktop, billing], [palette(desktop), billingContract]),
       }),
@@ -357,7 +357,7 @@ describe("the verifier of a distributed-repo run", () => {
       const result = await reviewChange(
         input(headDir, TWO_FILES),
         options({
-          ...reviewOptionsOf(loadConfig({ WACHIMAN_VERIFY: "1" }), 5),
+          ...reviewOptionsOf(loadConfig({ WACHIMAN_ADAPTIVE_SQUAD: "0", WACHIMAN_VERIFY: "1" }), 5),
           batchLines: 1,
           distributed: context([billing], [contract]),
         }),
@@ -395,7 +395,11 @@ describe("the verifier of a distributed-repo run", () => {
       const verifier = new FakeProvider(() => ({ costUsd: 0.1, structuredOutput: verdicts }));
       await reviewChange(
         input(headDir, TWO_FILES),
-        options({ ...reviewOptionsOf(loadConfig({ WACHIMAN_VERIFY: "1" }), 5), batchLines: 1, ...(distributed ? { distributed } : {}) }),
+        options({
+          ...reviewOptionsOf(loadConfig({ WACHIMAN_ADAPTIVE_SQUAD: "0", WACHIMAN_VERIFY: "1" }), 5),
+          batchLines: 1,
+          ...(distributed ? { distributed } : {}),
+        }),
         coreDeps(provider, verifier),
       );
       return verifier.requests[0];
@@ -509,7 +513,7 @@ describe("the result of a distributed-repo run", () => {
     const result = await reviewChange(
       input(headDir, TWO_FILES),
       options({
-        ...reviewOptionsOf(loadConfig({ WACHIMAN_VERIFY: "1" }), 5),
+        ...reviewOptionsOf(loadConfig({ WACHIMAN_ADAPTIVE_SQUAD: "0", WACHIMAN_VERIFY: "1" }), 5),
         batchLines: 1,
         distributed: context([desktop], [palette(desktop)]),
       }),

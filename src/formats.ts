@@ -336,6 +336,41 @@ export interface ProviderV2 {
   account?: { name: string; kind: "default" | "managed" | "external"; rung: ResultRung };
 }
 
+/** How hard Patrol decided to look at a change, and what the squad did about it. */
+export interface ResultEscalation {
+  tier: "light" | "standard" | "exhaustive";
+  /** One sentence: why the tier was chosen. */
+  reason: string;
+  /** Every signal behind the tier, the dangers first. Empty for `light`. */
+  signals: string[];
+  /** The most specialists the tier allows. */
+  maxSpecialists: number;
+  /** The lead decided to ask specialists. Absent when the lead did not run (`light`). */
+  escalated?: boolean;
+  specialists?: number;
+  breaks?: number;
+  safe?: number;
+  cannotTell?: number;
+  /** The playbook each specialist was given, in order. */
+  playbooks?: string[];
+  /** What the lead and the specialists cost together. */
+  costUsd?: number;
+  /** In a few words, how the squad ended. */
+  status?: string;
+}
+
+/**
+ * What the footer says about the squad: nothing for a `light` change (most reviews), otherwise the tier and what the
+ * specialists found, e.g. `exhaustive, 3 specialists, 1 break`. Empty when there is nothing to say.
+ */
+export function escalationNote(escalation: ResultEscalation | undefined): string {
+  if (!escalation || escalation.tier === "light") return "";
+  const n = escalation.specialists ?? 0;
+  if (n === 0) return `${escalation.tier}, no specialist`;
+  const breaks = escalation.breaks ?? 0;
+  return `${escalation.tier}, ${n} specialist${n === 1 ? "" : "s"}, ${breaks} break${breaks === 1 ? "" : "s"}`;
+}
+
 /** `wachiman.review-result/2`: what the core produces and every sink renders. */
 export interface ReviewResultV2 extends Partial<DistributedResultFields> {
   format: typeof REVIEW_RESULT_V2;
@@ -355,6 +390,12 @@ export interface ReviewResultV2 extends Partial<DistributedResultFields> {
   fidelity?: Fidelity;
   /** `patrol-v2` only: how many changed hunks the model accounted for, and what the engine did with its safe and unproven claims. Only `/2` has it: `toResultV1` leaves it out. */
   hunkLedger?: HunkLedgerSummary;
+  /**
+   * Risk-aware adaptive escalation: the tier Patrol chose for the change (`light`, `standard` or `exhaustive`), the signals
+   * behind it and, when the squad ran, what its specialists did. Absent when the squad is off. Only `/2` has it: `toResultV1`
+   * leaves it out.
+   */
+  escalation?: ResultEscalation;
   batches: BatchReport[];
   threadReplies: ReviewOutput["thread_replies"];
   instructionChanges: { files: string[]; baseSha: string };
@@ -455,6 +496,7 @@ export function toResultV1(result: ReviewResultV2): ReviewResultV1 {
     riskMap: _riskMap,
     fidelity: _fidelity,
     hunkLedger: _hunkLedger,
+    escalation: _escalation,
     pathPolicyChanged: _pathPolicyChanged,
     arm: _arm,
     memory: _memory,

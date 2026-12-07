@@ -81,7 +81,14 @@ async function run(env: Record<string, string>, over: { files?: typeof prFiles; 
   const deps: Deps = {
     gh: fakeGh(over.files),
     provider,
-    config: loadConfig({ WACHIMAN_VERIFY: "0", WACHIMAN_CONTEXT_LSP: "off", WACHIMAN_BATCH_LINES: "3", WACHIMAN_BUDGET_USD: "50", ...env }),
+    config: loadConfig({
+      WACHIMAN_ADAPTIVE_SQUAD: "0",
+      WACHIMAN_VERIFY: "0",
+      WACHIMAN_CONTEXT_LSP: "off",
+      WACHIMAN_BATCH_LINES: "3",
+      WACHIMAN_BUDGET_USD: "50",
+      ...env,
+    }),
     log: (line) => logs.push(line),
     warn: (line) => logs.push(`warn: ${line}`),
     repoDir: headRepo(over.repo),
@@ -142,6 +149,16 @@ describe("the context graph through the engine, against a fake provider", () => 
     expect(on.provider.requests.map(filesOf).sort()).toEqual([[STORE, RUNNER], ["pkg/rzz.go"]].sort());
   });
 
+  test("the adaptive squad reads the graph: a changed method that forgets its receiver's lock makes the tier exhaustive", async () => {
+    const { provider, logs } = await run({ WACHIMAN_CONTEXT_GRAPH: "1", WACHIMAN_ADAPTIVE_SQUAD: "1" });
+    const tier = logs.find((l) => l.startsWith("adaptive squad: tier="));
+    expect(tier).toContain("tier=exhaustive");
+    expect(tier).toMatch(/lock/i);
+    // The fake answers every call with a patrol answer, so the lead's answer is unusable and the squad is dropped with a warning.
+    expect(provider.requests.some((r) => requestPromptText(r).includes("Patrol chose an exhaustive review"))).toBe(true);
+    expect(logs.some((l) => l.startsWith("warn:") && l.includes("lead"))).toBe(true);
+  });
+
   test("off: no graph line and no block, whatever else is set", async () => {
     const { provider, logs } = await run({ WACHIMAN_CONTEXT_GRAPH: "0", WACHIMAN_CONTEXT_GRAPH_BYTES: "4096" });
     expect(logs.some((l) => l.startsWith("context graph:"))).toBe(false);
@@ -155,7 +172,7 @@ describe("the context graph through the engine, against a fake provider", () => 
     const deps: Deps = {
       gh: fakeGh(),
       provider,
-      config: loadConfig({ WACHIMAN_VERIFY: "0", WACHIMAN_CONTEXT_GRAPH: "1" }),
+      config: loadConfig({ WACHIMAN_ADAPTIVE_SQUAD: "0", WACHIMAN_VERIFY: "0", WACHIMAN_CONTEXT_GRAPH: "1" }),
       log: (l) => logs.push(l),
       warn: () => {},
       repoDir: headRepo(),
