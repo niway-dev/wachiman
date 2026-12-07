@@ -58,6 +58,7 @@ import {
   k9UnitsFor,
   modeNote,
   parseMode,
+  retiredModeNotice,
   REVIEW_MODES,
   type K9Unit,
   type ReviewMode,
@@ -416,14 +417,15 @@ export interface ApproveRequest {
 }
 
 /**
- * The review mode a command asked for: `/wachiman detective` (or `patrol-v2`), or `--mode <value>` after `review`.
- * `mode` is the value when it is one; `problem` says why the words cannot be read as a mode (an
- * unknown value, a missing one, `--mode=x`, the flag twice). A problem is answered, not guessed at:
- * a reviewer who typed a mode wants that one.
+ * The review mode a command asked for: `--mode <value>` after `review`, or the retired `/wachiman detective` and
+ * `/wachiman patrol-v2`. `mode` is the value when it is one; `problem` says why the words cannot be read as a mode
+ * (an unknown value, a missing one, `--mode=x`, the flag twice); `notice` says a retired word was read as `patrol`.
+ * A problem is answered, not guessed at: a reviewer who typed a mode wants that one.
  */
 export interface ModeRequest {
   mode?: ReviewMode;
   problem?: string;
+  notice?: string;
 }
 
 /** `force` is `--force` after `review`: spend past a spent limit. Only the operator's comment may honour it. */
@@ -433,13 +435,14 @@ export type Command =
   | { kind: "answer" };
 
 /**
- * Takes `--mode <value>` out of the words after `review` or `detective`. Like `--budget`, `--mode=x`
- * is named as a problem instead of being read as `--mode x`. `named` is the mode the command word
- * already gave (`detective`), which `--mode` may not name again.
+ * Takes `--mode <value>` out of the words after `review`, `detective` or `patrol-v2`. Like `--budget`, `--mode=x`
+ * is named as a problem instead of being read as `--mode x`. `named` is the retired mode the command word
+ * already gave (`detective`), which `--mode` may not name again; it reads as `patrol`, with a notice.
  */
-export function splitMode(words: string[], named?: ReviewMode): { rest: string[]; request?: ModeRequest } {
+export function splitMode(words: string[], named?: string): { rest: string[]; request?: ModeRequest } {
   const rest: string[] = [];
-  let mode = named;
+  let mode: ReviewMode | undefined = named !== undefined ? parseMode(named) : undefined;
+  let notice = named !== undefined ? retiredModeNotice(named) : undefined;
   const problems: string[] = [];
   let seen = named !== undefined;
   for (let i = 0; i < words.length; i++) {
@@ -468,14 +471,13 @@ export function splitMode(words: string[], named?: ReviewMode): { rest: string[]
     }
     i += 1;
     const parsed = parseMode(value);
-    if (parsed) mode = parsed;
-    else
-      problems.push(
-        `\`--mode\` must be ${REVIEW_MODES.slice(0, -1).join(", ")} or ${REVIEW_MODES[REVIEW_MODES.length - 1]}, got \`${oneLine(value, 40)}\``,
-      );
+    if (parsed) {
+      mode = parsed;
+      notice = retiredModeNotice(value) ?? notice;
+    } else problems.push(`\`--mode\` must be ${REVIEW_MODES.join(", ")}, got \`${oneLine(value, 40)}\``);
   }
   if (!seen) return { rest };
-  return { rest, request: problems.length > 0 ? { problem: problems.join("; ") } : { mode } };
+  return { rest, request: problems.length > 0 ? { problem: problems.join("; ") } : { mode, ...(notice !== undefined ? { notice } : {}) } };
 }
 
 /**
@@ -707,6 +709,7 @@ export function parseCommand(body: string, keyword = DEFAULT_MENTION): Command |
   const words = match[1].trim().split(/\s+/).filter(Boolean);
   const word = words[0]?.toLowerCase();
   if (word === "review" || word === "detective" || word === "patrol-v2") {
+    // `detective` and `patrol-v2` are retired words (ADR 0078): they still start a review, as `patrol`, and say so.
     const { rest: unmoded, request } = splitMode(words.slice(1), word === "review" ? undefined : word);
     // `paths` is every word after `review` but the approval's, as before the ledger: `comment` drops `--force` from it only when a ledger is set.
     const { rest, approve } = splitApproval(unmoded);
@@ -1326,6 +1329,19 @@ export const ceilingFooter = (usd: number) => `<!-- wachi:ceiling usd=${usd.toFi
 const CEILING_NOTICE = new RegExp(`\\n\\n${SIGNATURE_REVIEW_SOURCE}\\n\\n${CEILING_SOURCE}${STATE_LINE}${ATTEMPT_LINE}$`);
 
 /**
+ * The notice an automatic run posts instead of reviewing once the repository has started `max_daily_runs` runs today (ADR 0078).
+ * Its footer names the UTC day, so a second stopped run on the same day posts nothing.
+ */
+const DAILY_RUNS_SOURCE = "<!-- wachi:daily-runs:(\\d{4}-\\d{2}-\\d{2}) -->";
+const dailyRunsMarker = (day: string) => `<!-- wachi:daily-runs:${day} -->`;
+const DAILY_RUNS_NOTICE = new RegExp(`\\n\\n${SIGNATURE_REVIEW_SOURCE}\\n\\n${DAILY_RUNS_SOURCE}${STATE_LINE}${ATTEMPT_LINE}$`);
+
+/** The UTC day of a signed daily-run-limit notice, or null when the body is not one. */
+export function readDailyRunsNotice(body: string) {
+  return body.trimEnd().match(DAILY_RUNS_NOTICE)?.[1] ?? null;
+}
+
+/**
  * The footer of an answer to someone but the operator: its cost line, the ask signature, then the
  * answer signature, at the end of the body. Anchored, so text a model wrote earlier is never read.
  */
@@ -1378,7 +1394,7 @@ const STATE_TAIL = new RegExp(`\\n\\n${STATE_SOURCE}${ATTEMPT_LINE}$`);
  * A refusal notice ends its body with the signature, so it is the bare form.
  */
 const STATE_ANCHOR = new RegExp(
-  `\\n\\n${SIGNATURE_REVIEW_SOURCE}(?:\\n\\n(?:${MARKER_SOURCE}|${PARTIAL_SOURCE}|${CEILING_SOURCE}|${LIMIT_SOURCE}))?$`,
+  `\\n\\n${SIGNATURE_REVIEW_SOURCE}(?:\\n\\n(?:${MARKER_SOURCE}|${PARTIAL_SOURCE}|${CEILING_SOURCE}|${LIMIT_SOURCE}|${DAILY_RUNS_SOURCE}))?$`,
 );
 
 /**
@@ -2423,6 +2439,8 @@ export interface Deps extends CoreDeps {
   ledgerEnv?: LedgerEnv;
   /** What the ledger did or could not do in this run, one line each: the CLI writes them into the job summary. */
   ledgerNotes?: string[];
+  /** Where the daily run check reads `GITHUB_ACTIONS` and `GITHUB_RUN_ID` from. Default: `process.env`. */
+  runEnv?: Record<string, string | undefined>;
 }
 
 const blockingSleep = (ms: number) => void Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
@@ -3199,6 +3217,68 @@ function postLimitNotice(deps: Deps, repo: string, pr: number, headSha: string, 
   });
 }
 
+// ---------------------------------------------------------------------------------------------
+// The daily run limit (ADR 0078): how many automatic runs one repository may start per UTC day.
+
+/** How many runs of the workflow that is running now started today (UTC) for pull request events, this one excluded. `null` when GitHub does not say. */
+export function runsStartedToday(deps: Deps, repo: string, runId: string, day: string): number | null {
+  try {
+    const workflowId = deps.gh(["api", `repos/${repo}/actions/runs/${runId}`, "--jq", ".workflow_id"]).trim();
+    if (!/^\d+$/.test(workflowId)) return null;
+    const total = deps
+      .gh([
+        "api",
+        `repos/${repo}/actions/workflows/${workflowId}/runs?event=pull_request&created=%3E%3D${day}&per_page=1`,
+        "--jq",
+        ".total_count",
+      ])
+      .trim();
+    if (!/^\d+$/.test(total)) return null;
+    return Math.max(0, Number(total) - 1);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Stops an automatic run once this repository has started `max_daily_runs` of them today (UTC). The count is read from GitHub with the
+ * job's own token; nothing else is called. A lookup that fails lets the run go on with one warning, and `/wachiman review` is never
+ * limited. Returns true when the run must not start; the one notice per day is posted here.
+ */
+export function dailyRunsReached(deps: Deps, repo: string, pr: number, headSha: string): boolean {
+  const { config } = deps;
+  if (!isAutomatic(config.trigger) || config.maxDailyRuns === 0) return false;
+  const env = deps.runEnv ?? process.env;
+  const runId = env.GITHUB_RUN_ID;
+  if (env.GITHUB_ACTIONS !== "true" || runId === undefined || runId === "") return false;
+  const now = (deps.now ?? Date.now)();
+  const day = new Date(now).toISOString().slice(0, 10);
+  const before = runsStartedToday(deps, repo, runId, day);
+  if (before === null) {
+    deps.warn("Could not count today's runs, so the daily run limit (max_daily_runs) is not applied to this run.");
+    return false;
+  }
+  if (before < config.maxDailyRuns) return false;
+  deps.log(`${before} automatic runs already started today (UTC); max_daily_runs is ${config.maxDailyRuns}. Not starting one.`);
+  const jq = '.[] | select(.user.login == "github-actions[bot]") | {body} | @json';
+  const told = jsonLines<{ body: string | null }>(deps.gh(["api", "--paginate", `repos/${repo}/pulls/${pr}/reviews`, "--jq", jq])).some(
+    (r) => readDailyRunsNotice(r.body ?? "") === day,
+  );
+  if (told) return true;
+  postReview(deps, repo, pr, headSha, {
+    body: [
+      branded(
+        `**Daily run limit reached.** This repository has already started ${before} automatic Wachiman runs today (UTC), the limit set by \`max_daily_runs\` (${config.maxDailyRuns}). Automatic reviews resume at 00:00 UTC. To review this pull request now, comment \`${config.mention} review\`.`,
+      ),
+      SIGNATURE.review,
+      dailyRunsMarker(day),
+    ].join("\n\n"),
+    comments: [],
+    state: { status: "not-reviewed", reason: "limit", findings: noFindings() },
+  });
+  return true;
+}
+
 const ledgerNote = (deps: Deps, note: string) => void deps.ledgerNotes?.push(note);
 const short200 = (error: unknown) => (error instanceof Error ? error.message : String(error)).slice(0, 200);
 
@@ -3385,10 +3465,10 @@ async function settledOnError<T>(deps: Deps, grant: SpendGrant, run: () => Promi
 }
 
 /**
- * The K9 units a run of this configuration adds to every batch: the mode's list, or what the
- * experiment variable `WACHIMAN_LENSES` names. One place, so the estimate, the calls and the footer agree.
+ * The K9 units a run adds to every batch: none, unless the undocumented research variable `WACHIMAN_LENSES`
+ * names some (ADR 0078). One place, so the estimate, the calls and the footer agree.
  */
-export const k9UnitsOf = (mode: ReviewMode): K9Unit[] => k9UnitsFor(mode, process.env.WACHIMAN_LENSES);
+export const k9UnitsOf = (lenses?: string): K9Unit[] => k9UnitsFor(lenses);
 
 /** Why: docs/adr/0067-review-depth-is-one-mode-setting-and-patrol-stays-the-default.md, decision 5. */
 export function k9UnitsForBatch<U>(files: readonly { filename: string }[], units: readonly U[]): U[] {
@@ -3414,8 +3494,8 @@ export function ownPromptRunsOn(
 
 /**
  * The estimate of reviewing `files` with this configuration: the batches `planBatches` makes,
- * priced per batch, times the calls each makes in the mode (the review call, and in detective
- * one more for each K9 unit, but only in a batch that has code: see `k9UnitsForBatch`). A `beside`
+ * priced per batch, times the calls each makes (the review call, and one more for each K9 unit the research
+ * variable `WACHIMAN_LENSES` turns on, but only in a batch that has code: see `k9UnitsForBatch`). A `beside`
  * own prompt adds one call on each batch it applies to (`ownPromptRunsOn`), so a `paths` scope that
  * leaves a batch out takes that call out of the estimate too.
  */
@@ -3426,7 +3506,7 @@ export function estimateFor(
   ownPrompt?: OwnPromptRole | { runs: OwnPromptRole; paths?: readonly string[] },
 ): ReviewEstimate {
   const planned = planBatches(files, { maxLines: config.batchLines, maxChars: config.batchChars }, rules);
-  const units = k9UnitsOf(config.mode);
+  const units = k9UnitsOf(config.lenses);
   const own = typeof ownPrompt === "string" ? { runs: ownPrompt } : ownPrompt;
   const ownBatches = own?.runs === "beside" ? planned.filter((b) => ownPromptRunsOn(own, b.files)).length : 0;
   return estimateReview(files, {
@@ -3564,7 +3644,7 @@ export function sizeGateBody(o: {
 
 function modeCommand(config: Pick<EngineConfig, "mode" | "modeSource">): string {
   if (config.modeSource !== "command") return "review";
-  return config.mode === "detective" ? "detective" : config.mode === "patrol-v2" ? "patrol-v2" : "review --mode patrol";
+  return "review --mode patrol";
 }
 
 /**
@@ -3903,8 +3983,15 @@ export interface ReviewOptions {
   callTimeoutS: number;
   model: string;
   effort: Effort;
-  /** `patrol` (the default) or `detective`: the mode fixes the K9 units every batch adds to its review call. Absent means patrol. */
+  /** `patrol`, the only mode since v2.0.0. Absent means patrol. */
   mode?: ReviewMode;
+  /** The undocumented `WACHIMAN_LENSES` research value (ADR 0078): which K9 units run beside patrol. Absent means none. */
+  lenses?: string;
+  /**
+   * Patrol v2 (ADR 0078): each batch's prompt asks for a hunk ledger, the engine checks it, and the schema requires it.
+   * Set by `reviewOptionsOf` unless `WACHIMAN_EXP_PROMPT=v1`. Absent: the released pre-2.0 review, call for call.
+   */
+  patrolV2?: true;
   trigger?: Trigger;
   profile: Profile;
   /**
@@ -3961,7 +4048,7 @@ export interface ReviewOptions {
    * shared per-batch user prefix. Set ONLY by `reviewOptionsOf` for `wachiman local` with Claude Code.
    */
   staticSystemPrompt?: boolean;
-  /** Experimental (`WACHIMAN_EXP_PROMPT=v2`): the lean adversarial Patrol prompt. Absent: the released prompt, byte for byte. */
+  /** `v2`: the lean adversarial Patrol prompt, which `reviewOptionsOf` sets by default. Absent or `v1`: the released pre-2.0 prompt, byte for byte. */
   expPrompt?: ExpPromptVersion;
 }
 
@@ -3978,6 +4065,7 @@ export function reviewOptionsOf(config: EngineConfig, totalBudgetUsd: number, pr
     model: config.model,
     effort: config.effort,
     mode: config.mode,
+    ...(config.lenses !== undefined ? { lenses: config.lenses } : {}),
     trigger: config.trigger,
     profile,
     ...(config.verify
@@ -3987,7 +4075,8 @@ export function reviewOptionsOf(config: EngineConfig, totalBudgetUsd: number, pr
     ...(config.contextGraph ? { contextGraph: { bytes: config.contextGraphBytes, lsp: config.contextLsp, local } } : {}),
     ...(config.dumpPrompts ? { dumpPrompts: config.dumpPrompts } : {}),
     ...(local && config.provider === "claude-code" && config.expStaticSystemPrompt ? { staticSystemPrompt: true } : {}),
-    ...(config.expPrompt ? { expPrompt: config.expPrompt } : {}),
+    // Patrol v2 is the default review (ADR 0078): the lean prompt and the checked hunk ledger. `v1` is the rollback.
+    ...(config.expPrompt === "v1" ? {} : { expPrompt: "v2" as const, patrolV2: true as const }),
   };
 }
 
@@ -4065,7 +4154,7 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
   if (lockfile.findings.length > 0) core.log(`Lockfile check: ${lockfile.findings.length} finding(s), no model call.`);
   const { reviewable: kept, unreviewable } = splitUnreviewable(filtered.kept, input.headDir);
   const mode = options.mode ?? "patrol";
-  const k9Units = k9UnitsOf(mode);
+  const k9Units = k9UnitsOf(options.lenses);
   const totalBudget = options.totalBudgetUsd;
   // The memory exceptions that may act on this diff (ADR 0057). The reserves of the verifier and of
   // the matching call are taken first, so the batches cannot spend them; the gate in `review`
@@ -4169,9 +4258,9 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
     costTags: { repo: change.repository.name, ...(number ? { pr: Number(number) } : {}) },
     ...(k9Units.length > 0 ? { k9Units } : {}),
     ...(input.ownPrompt ? { ownPrompt: input.ownPrompt } : {}),
-    ...(mode === "patrol-v2" ? { patrolV2: true as const } : {}),
+    ...(options.patrolV2 ? { patrolV2: true as const } : {}),
     // Patrol v2 has its own hunk-ledger prompt and schema. Keep it off the split path.
-    ...(options.staticSystemPrompt && mode !== "patrol-v2" && deps.provider.name === "claude-code"
+    ...(options.staticSystemPrompt && !options.patrolV2 && deps.provider.name === "claude-code"
       ? { staticSystemPrompt: true as const }
       : {}),
     ...(options.expPrompt ? { expPrompt: options.expPrompt } : {}),
@@ -5308,7 +5397,7 @@ export async function review(
   words: string[],
   force = false,
   approve?: ApproveRequest,
-  /** The mode the operator's command asked for (`/wachiman detective`): the highest rung, over `WACHIMAN_MODE` and `.wachiman.yml`. */
+  /** The mode the operator's command asked for (`/wachiman review --mode patrol`): the highest rung, over `WACHIMAN_MODE` and `.wachiman.yml`. */
   modeRequest?: ModeRequest,
 ) {
   if (modeRequest?.mode !== undefined) deps = { ...deps, config: { ...deps.config, mode: modeRequest.mode, modeSource: "command" } };
@@ -5326,10 +5415,15 @@ export async function review(
   // The budget of this run: `budget_usd`, or what the operator approved for this head. Checked before
   // anything else, so a stale or malformed approval spends nothing and is answered once.
   if (modeRequest?.problem !== undefined) {
-    const problem = `Not started: ${modeRequest.problem}. Comment \`${config.mention} detective\` for a detective review, or \`${config.mention} review --mode patrol\` for a patrol review.`;
+    const problem = `Not started: ${modeRequest.problem}. Comment \`${config.mention} review\` for a review.`;
     deps.log(`Mode refused: ${problem}`);
     bodyOnly(problem);
     return;
+  }
+  // A retired mode word (`/wachiman detective`) is read as `patrol` and says so, once, in the log and on the pull request.
+  if (modeRequest?.notice !== undefined) {
+    deps.warn(`Mode: ${modeRequest.notice}.`);
+    bodyOnly(`${modeRequest.notice[0].toUpperCase()}${modeRequest.notice.slice(1)}.`);
   }
   let budgetUsd = config.budgetUsd;
   let approved: number | undefined;
@@ -5350,7 +5444,7 @@ export async function review(
   );
   if (ignored.length > 0) deps.log(`Not paths in this pull request, ignored: ${ignored.join(" ")}`);
   // A dry run may ask for the whole pull request again (WACHIMAN_FULL_REVIEW): no marker read.
-  // Why: docs/reviews.md, the `/wachiman detective` row.
+  // Why: docs/reviews.md, the `--mode` row.
   const modeAsked = modeRequest?.mode !== undefined;
   const state = config.fullReview ? null : lastReviewState(gh, repo, pr);
   const last = modeAsked ? null : (state?.sha ?? null);
@@ -5641,6 +5735,7 @@ export async function review(
   // The ceiling is read first: it is the term of the room that changes between runs, and it keeps its
   // own notice for less than a call's minimum. After the rebase exits above (they cost nothing and
   // move the marker) and before any paid step.
+  if (dailyRunsReached(deps, repo, pr, headSha)) return;
   const ceiling = ceilingRoom(deps, repo, pr, headSha);
   if (ceiling === null) return;
   // What the automatic runs before this one cost; an operator's run is not counted and shows none.
@@ -6293,11 +6388,11 @@ export interface ReviewContext {
   /** The K9 units every batch runs beside its review call; absent or empty in patrol, which makes the one call it always made. */
   k9Units?: readonly K9Unit[];
   ownPrompt?: OwnPrompt;
-  /** The mode is `patrol-v2`: each batch's prompt asks for a hunk ledger and its schema requires one. */
+  /** Patrol v2: each batch's prompt asks for a hunk ledger and its schema requires one. */
   patrolV2?: true;
-  /** Experimental split prompt mode for local Claude Code in patrol and detective. */
+  /** Experimental split prompt mode for local Claude Code, only with `WACHIMAN_EXP_PROMPT=v1` (Patrol v2 has its own prompt). */
   staticSystemPrompt?: true;
-  /** Experimental lean adversarial prompt (`WACHIMAN_EXP_PROMPT=v2`) for the Patrol, K9 and own-prompt calls of this review. */
+  /** The lean adversarial prompt (Patrol v2, the default) for the Patrol, K9 and own-prompt calls of this review. Absent: the released pre-2.0 prompt. */
   expPrompt?: ExpPromptVersion;
 }
 

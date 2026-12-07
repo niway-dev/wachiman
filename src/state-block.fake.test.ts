@@ -1,5 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { loadConfig } from "./config";
 import {
   GhError,
   type GhFn,
@@ -28,6 +27,7 @@ import {
   type ReviewOutput,
 } from "./engine";
 import { STATE_SOURCE, countFindings, decodeStateBlock, noFindings, type ReviewStateDraft } from "./review-state";
+import { explicitConfig } from "./test-config";
 
 // ADR 0060: the state block in the signed footer of every review. Trust (AC3), the footer readers
 // that must give the same answer with and without it (AC5), the kinds of review that carry it
@@ -46,7 +46,7 @@ const block = (draft: ReviewStateDraft = { status: "complete", findings: noFindi
       return "{}";
     },
     provider: undefined as never,
-    config: loadConfig({}),
+    config: explicitConfig({}),
     log: () => {},
     warn: () => {},
     sleep: () => {},
@@ -233,7 +233,7 @@ describe("what postReview writes (AC1, AC16)", () => {
         return "{}";
       },
       provider: undefined as never,
-      config: loadConfig({}),
+      config: explicitConfig({}),
       log: () => {},
       warn: () => {},
       sleep: () => {},
@@ -334,7 +334,7 @@ describe("what postReview writes (AC1, AC16)", () => {
         return "{}";
       },
       provider: undefined as never,
-      config: loadConfig({}),
+      config: explicitConfig({}),
       log: () => {},
       warn: () => {},
       sleep: () => {},

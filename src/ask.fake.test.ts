@@ -3,8 +3,8 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { comment, GhError, type Deps, type GhFn } from "./engine";
-import { loadConfig } from "./config";
 import type { ProviderAdapter, ProviderRequest, ProviderResult } from "./providers/types";
+import { explicitConfig } from "./test-config";
 
 /** Plays back one scripted answer per call and records what the engine asked for. */
 class FakeProvider implements ProviderAdapter {
@@ -93,7 +93,7 @@ function depsFor(provider: FakeProvider, gh: GhFn, posted: string[], repoDir = c
       return gh(args, input);
     },
     provider,
-    config: loadConfig({ WACHIMAN_OPERATOR: "boss" }),
+    config: explicitConfig({ WACHIMAN_OPERATOR: "boss" }),
     repoDir,
     log: () => {},
     warn: () => {},

@@ -2,7 +2,6 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { chmodSync, lstatSync, mkdtempSync as mkdtempRaw, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { loadConfig } from "../config";
 import { THREAD_SCHEMA, THREAD_SCHEMA_WITH_MEMORY } from "../engine";
 import {
   buildChildEnv,
@@ -23,6 +22,7 @@ import {
   tokenUsageOf,
 } from "./codex";
 import { codexSignInHome, DEFAULT_MODELS, getProvider, PROVIDER_NAMES } from "./index";
+import { explicitConfig } from "../test-config";
 
 const temps: string[] = [];
 const mkdtempSync = (prefix: string) => {
@@ -511,9 +511,9 @@ describe("selection", () => {
   test("codex is an accepted provider with its own default model", () => {
     expect(PROVIDER_NAMES).toContain("codex");
     expect(getProvider("codex", { model: "gpt-6.1-sol", dryRun: false, effort: "high" }).name).toBe("codex");
-    expect(loadConfig({ WACHIMAN_PROVIDER: "codex" }).model).toBe(DEFAULT_MODELS.codex);
-    expect(loadConfig({}).model).toBe("claude-sonnet-5-5");
-    expect(loadConfig({ WACHIMAN_PROVIDER: "codex", WACHIMAN_MODEL: "gpt-6-sol" }).model).toBe("gpt-6-sol");
+    expect(explicitConfig({ WACHIMAN_PROVIDER: "codex" }).model).toBe(DEFAULT_MODELS.codex);
+    expect(explicitConfig({}).model).toBe("claude-sonnet-5-5");
+    expect(explicitConfig({ WACHIMAN_PROVIDER: "codex", WACHIMAN_MODEL: "gpt-6-sol" }).model).toBe("gpt-6-sol");
   });
 });
 

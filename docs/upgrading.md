@@ -26,6 +26,76 @@ If a workflow file cannot be read, `upgrade` names it and exits 1, because that 
 The steps below are the manual route, and the way to review what a new release changes before you commit
 the pin.
 
+## Upgrading from v1 to v2
+
+Wachiman 2.0.0 is a breaking release. It turns on the review capabilities that 1.x kept off, removes
+settings that 1.x had deprecated, and replaces per-run cost gates with a limit per day. The reasons are in
+[ADR 0078](adr/0078-version-2-turns-the-proven-review-capabilities-on-by-default-and-limits-spend-by-day.md).
+A caller on `@v1` keeps the 1.x behavior until you edit its pin; nothing here reaches it by itself.
+
+1. **Change the pin** in your caller file from `@v1` to `@v2` (or to an exact `v2.x.y` tag).
+2. **Add `actions: read`** to the caller's `permissions:` (the job that calls `review.yml`). The daily run
+   limit counts the repository's pull request runs through the GitHub API with the job's own token.
+   Without the permission the count cannot be read, the limit does not apply, and the run logs one warning.
+   The caller template already has it.
+3. **Remove the `size_gate_usd` input** from the `with:` block of the caller, if you set one. The input no
+   longer exists on `@v2`, so GitHub rejects the call with "invalid input". `WACHIMAN_SIZE_GATE_USD` as a
+   variable is ignored with a notice, and so are the other removed names below.
+4. **Read the new defaults** (next table) and turn off what you do not want, with the workflow input, the variable or `.wachiman.yml`. To go back to the 1.x review prompt, set `WACHIMAN_EXP_PROMPT=v1`.
+5. **Check your spend limits.** The per-run budgets are now safety fuses with larger defaults, and a new
+   daily run limit is on at 20 automatic runs. See [costs.md](costs.md#the-daily-run-limit).
+
+### What is now on by default
+
+| Capability | v1 default | v2 default | Turn it off |
+| --- | --- | --- | --- |
+| `patrol` | One review call per batch | Patrol v2: the lean adversarial prompt, a checked hunk ledger, the Context Graph and risk-aware escalation ([ADR 0076](adr/0076-patrol-v2-adds-a-checked-hunk-ledger-as-an-opt-in-review-mode.md)) | `WACHIMAN_EXP_PROMPT=v1` |
+| Verifier | off | on, on the default verifier model | the `verify: false` input, or `WACHIMAN_VERIFY=0` |
+| Context Graph | off | on | `WACHIMAN_CONTEXT_GRAPH=0` |
+| `memory_proposals` | off | on | the `memory_proposals: false` input, or `WACHIMAN_MEMORY_PROPOSALS=0` |
+| `review.lockfile_check`, `review.rewritten_assertions`, `review.sibling_conventions` | off | on | set the key to `false` in `.wachiman.yml` |
+| `--result-version` | `1` for committed changes | `2` | `--result-version 1` |
+| `wachiman local` on the signed-in Codex | needs `WACHIMAN_EXP_LOCAL_CODEX=1` | works with `WACHIMAN_PROVIDER=codex`; the variable is not needed | |
+| `budget_usd` / `auto_budget_usd` / `batch_budget_usd` | 3 / 6 / 0.75 | 10 / 20 / 1.5 (safety fuses) | set your own |
+| `max_daily_runs` | not a setting | 20 automatic runs per repository per UTC day (`0` is unlimited) | the `max_daily_runs: 0` input |
+
+These stay off in v2: `ranker: jev`, `--exec`, `--allow-web-fetch`, `review.comments_point_to_docs`, the
+multi-provider ensemble, `pr_confidence` and `--history`.
+
+### What was removed
+
+| Removed | What happens now | Use instead |
+| --- | --- | --- |
+| The `size_gate_usd` workflow input | The workflow rejects the call | Delete the line |
+| `size_gate_usd`, `WACHIMAN_SIZE_GATE_USD`, `CLAUDE_REVIEW_SIZE_GATE_USD` | Ignored, with one notice | `budget_usd` and `auto_budget_usd`, and `max_daily_runs` |
+| Every `CLAUDE_REVIEW_<NAME>` variable | Ignored, with one notice naming each | `WACHIMAN_<NAME>` |
+| `WACHIMAN_REASONING_EFFORT` | Ignored, with one notice | `WACHIMAN_EFFORT` |
+| `mode: detective` and `mode: patrol-v2`, `--mode detective`, `/wachiman detective`, `/wachiman patrol-v2` | Read as `patrol`, with one notice that the word is retired | `patrol` (the default), which now does what `patrol-v2` did |
+| `WACHIMAN_EXP_LOCAL_CODEX` | Not needed, and ignored | `WACHIMAN_PROVIDER=codex` |
+
+Detective's K9 calls are not a setting any more. The machinery stays in the engine as an internal
+research hook and is not documented or supported.
+
+### The two lines the release pull request changes
+
+The caller template and the default pin of `wachiman init` name `@v1` until the release exists, because a
+test compares them with the package's major. The release pull request that publishes 2.0.0 (the
+`chore: release 2.0.0` pull request that release-please opens) makes exactly two more edits:
+
+- `src/init/options.ts`: `DEFAULT_WORKFLOW_REF = "v2"`.
+- `templates/wachiman-review-caller.yml`: `@v1` becomes `@v2`.
+
+Nothing else may follow `@v2` before that release, and no `@v1` consumer is touched by it.
+
+### Limits you can now set
+
+- `max_daily_runs` (`WACHIMAN_MAX_DAILY_RUNS`, default 20, `0` is unlimited) skips an automatic run when
+  the repository already started that many pull request runs today (UTC). A skipped run posts one short
+  notice, once a day. An operator's `/wachiman review` and `--force` ignore it, and a failed read of the
+  count lets the review run.
+- `WACHIMAN_LOCAL_DAILY_BUDGET_USD` caps what `wachiman local` may spend per UTC day, from the usage log.
+  Unset means no cap. At the cap a run exits 3 without a call. See [local-review.md](local-review.md).
+
 ## What chooses the code that runs
 
 One line in your caller file, usually `.github/workflows/wachiman-review.yml`:
@@ -157,7 +227,7 @@ run has (`budget_usd` less the reserves, the ceiling left and the ledger grant, 
 and nothing is spent. With the defaults, an estimate between $3 and $6 used to get a partial review and
 is now skipped until you approve a budget.
 
-- `size_gate_usd` / `WACHIMAN_SIZE_GATE_USD` is deprecated and ignored. You can delete it.
+- `size_gate_usd` / `WACHIMAN_SIZE_GATE_USD` is deprecated and ignored (removed in v2.0.0, see [Upgrading from v1 to v2](#upgrading-from-v1-to-v2)). You can delete it.
 - To review the head once, the operator comments `/wachiman review --budget N --head <sha>`, with the
   `N` and the SHA the skip comment prints, up to `approve_max_usd` (default $20).
 - To make it routine, raise `budget_usd` in your caller file.
@@ -243,7 +313,7 @@ Check these as well:
 
 | Before | Now | Status |
 | --- | --- | --- |
-| `CLAUDE_REVIEW_<NAME>` environment variables | `WACHIMAN_<NAME>` | Both read. The old one prints `CLAUDE_REVIEW_<NAME> is deprecated; use WACHIMAN_<NAME>.` and loses to the new one. `WACHIMAN_COMMENT_AUTHOR` has no old name. The reusable workflow sets only the new names, so this matters for copy installs and direct CLI use. |
+| `CLAUDE_REVIEW_<NAME>` environment variables | `WACHIMAN_<NAME>` | Both read in v1. **Removed in v2.0.0:** the old name is ignored with a notice. In v1 the old one prints `CLAUDE_REVIEW_<NAME> is deprecated; use WACHIMAN_<NAME>.` and loses to the new one. `WACHIMAN_COMMENT_AUTHOR` has no old name. The reusable workflow sets only the new names, so this matters for copy installs and direct CLI use. |
 | `.github/claude-review.md` | `.github/wachiman.md` | The old file is read only when the new one is missing, with a warning in the job log. Rename it with `git mv`. |
 | `<!-- claude-review sha=… -->` marker | `<!-- wachiman sha=… -->` | Both are read, so pull requests reviewed under the old name keep their incremental state. A marker written by an earlier release under another name is no longer read: such a thread loses its link, and the next review of that pull request starts from the whole diff. |
 | Default `mention` `/wachi` (v1.2.0 to the naming release) | `/wachiman` | `/wachi` and `@claude` still start a run and are still read, whatever `mention` is. If you set `mention` yourself, your value stays and `/wachiman` works next to it. |

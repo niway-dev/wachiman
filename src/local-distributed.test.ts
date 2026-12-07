@@ -140,6 +140,8 @@ function run(s: Site, args: string[], stub = stubs()) {
     USER: "dev",
     WACHIMAN_HOME: s.home,
     WACHIMAN_VERIFY: "0",
+    WACHIMAN_EXP_PROMPT: "v1",
+    WACHIMAN_CONTEXT_GRAPH: "0",
     WACHIMAN_BATCH_LINES: "1",
   };
   const out = Bun.spawnSync([process.execPath, cli, "local", "--repo-dir", s.webSite, "--base", "main", ...args], { env, stdin: "ignore" });
@@ -432,14 +434,18 @@ describe("wachiman local --distributed-repo: the result", () => {
     expect(result.noWorkspaceContractApplied).toBe(true);
   });
 
-  test("a run that read no sibling and applied no contract writes /1 by default, with none of the new fields", () => {
+  test("a run that read no sibling and applied no contract writes /2 by default and /1 on request, with none of the new fields", () => {
     const s = site({ manifest: true, sibling: true });
     git(s.webSite, "reset", "-q", "--hard", "main");
     commit(s.webSite, { [OTHER]: "# readme\n\nOnly this.\n" }, "readme only");
     const result = json(run(s, ["--distributed-repo", "--format", "json"]));
-    expect(result.format).toBe("wachiman.review-result/1");
-    for (const key of NEW_KEYS) expect(result, key).not.toHaveProperty(key);
-    expect(json(run(s, ["--distributed-repo", "--format", "json", "--result-version", "1"])).format).toBe("wachiman.review-result/1");
+    expect(result.format).toBe("wachiman.review-result/2");
+    // /2 states that nothing was read or applied; /1 has no such fields.
+    expect(result.siblings).toEqual([]);
+    expect(result.workspaceContractsApplied).toEqual([]);
+    const v1 = json(run(s, ["--distributed-repo", "--format", "json", "--result-version", "1"]));
+    expect(v1.format).toBe("wachiman.review-result/1");
+    for (const key of NEW_KEYS) expect(v1, key).not.toHaveProperty(key);
   });
 
   test("--result-version 1 when a sibling is read is exit 2 before any call, and names the way out", () => {
@@ -467,11 +473,11 @@ describe("wachiman local --distributed-repo: the result", () => {
     expect(missing.stdout).not.toContain("private context");
   });
 
-  test("without the mode the JSON is what it was: /1 by default, and /2 with none of the new fields", () => {
+  test("without the mode the JSON is what it was: /2 by default, and /1 on request, with none of the new fields", () => {
     const s = site({ manifest: true, sibling: true });
-    const v1 = json(run(s, ["--format", "json"]));
+    const v1 = json(run(s, ["--format", "json", "--result-version", "1"]));
     expect(v1.format).toBe("wachiman.review-result/1");
-    const v2 = json(run(s, ["--format", "json", "--result-version", "2"]));
+    const v2 = json(run(s, ["--format", "json"]));
     expect(v2.format).toBe("wachiman.review-result/2");
     for (const key of NEW_KEYS) {
       expect(v1, key).not.toHaveProperty(key);

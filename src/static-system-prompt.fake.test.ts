@@ -3,7 +3,6 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
-import { loadConfig } from "./config";
 import type { ContractReading, DistributedContext, ResolvedSibling } from "./distributed";
 import {
   CONTEXT_GRAPH_PARAGRAPH,
@@ -28,6 +27,7 @@ import {
 import { parseLocalArgs, runLocal } from "./local";
 import { parseAskArgs, runAsk } from "./local-ask";
 import { applyRepoSettings, parseRepoSettings } from "./repo-settings";
+import { explicitConfig, PINNED_ENV } from "./test-config";
 
 const createdDirs: string[] = [];
 function tmp(prefix: string) {
@@ -149,22 +149,22 @@ const isOwn = (r: ProviderRequest, marker: string) => requestPromptText(r).inclu
 
 describe("WACHIMAN_EXP_STATIC_SYSTEM_PROMPT scoping", () => {
   test("enabled ONLY for local=true + claude-code + WACHIMAN_EXP_STATIC_SYSTEM_PROMPT=1|true", () => {
-    const off = loadConfig({});
+    const off = explicitConfig({});
     expect(reviewOptionsOf(off, 3, "default", true).staticSystemPrompt).toBeUndefined();
 
-    const on = loadConfig({ WACHIMAN_EXP_STATIC_SYSTEM_PROMPT: "1" });
+    const on = explicitConfig({ WACHIMAN_EXP_STATIC_SYSTEM_PROMPT: "1" });
     expect(reviewOptionsOf(on, 3, "default", true).staticSystemPrompt).toBe(true);
     // GitHub mode (local=false) stays off even when env var is set.
     expect(reviewOptionsOf(on, 3, "ci", false).staticSystemPrompt).toBeUndefined();
     expect(reviewOptionsOf(on, 3).staticSystemPrompt).toBeUndefined();
 
     // Codex provider stays off even in local mode with env var set.
-    const codex = loadConfig({ WACHIMAN_PROVIDER: "codex", WACHIMAN_EXP_STATIC_SYSTEM_PROMPT: "1" });
+    const codex = explicitConfig({ WACHIMAN_PROVIDER: "codex", WACHIMAN_EXP_STATIC_SYSTEM_PROMPT: "1" });
     expect(reviewOptionsOf(codex, 3, "default", true).staticSystemPrompt).toBeUndefined();
   });
 
   test(".wachiman.yml cannot turn expStaticSystemPrompt on", () => {
-    const base = loadConfig({});
+    const base = explicitConfig({});
     const parsed = parseRepoSettings("model: claude-sonnet-5-5\nexp_static_system_prompt: true\n");
     const applied = applyRepoSettings(base, parsed, { where: "base", warn: () => {} });
     expect(applied.expStaticSystemPrompt).toBe(false);
@@ -174,7 +174,7 @@ describe("WACHIMAN_EXP_STATIC_SYSTEM_PROMPT scoping", () => {
     const headDir = makeGitHead({ "src/a.ts": "export const a = 1;\n" });
     const files: ReviewFile[] = [{ filename: "src/a.ts", additions: 1, deletions: 0, patch: "@@ -0,0 +1,1 @@\n+export const a = 1;" }];
     const provider = new RecordingProvider((r) => ({ structuredOutput: out({ files_reviewed: filesListedIn(r) }) }), "codex");
-    const opts: ReviewOptions = { ...reviewOptionsOf(loadConfig({}), 3, "default", true), staticSystemPrompt: true };
+    const opts: ReviewOptions = { ...reviewOptionsOf(explicitConfig({}), 3, "default", true), staticSystemPrompt: true };
     await reviewChange(makeInput(headDir, files), opts, coreDeps(provider));
     expect(provider.requests).toHaveLength(1);
     expect(isSplitPromptRequest(provider.requests[0])).toBe(false);
@@ -201,7 +201,7 @@ describe("split-prompt batch prefix invariants and matrix", () => {
     const headDir = makeGitHead({ "src/a.ts": "export function loadCache() {}\n" });
     const files: ReviewFile[] = [{ filename: "src/a.ts", additions: 4, deletions: 0, patch: LITERAL_TEMP_PATCH }];
     const provider = new RecordingProvider((r) => ({ structuredOutput: out({ files_reviewed: filesListedIn(r) }) }));
-    const opts = reviewOptionsOf(loadConfig({ WACHIMAN_MODE: "detective" }), 5, "default", true);
+    const opts = reviewOptionsOf(explicitConfig({ WACHIMAN_LENSES: "all" }), 5, "default", true);
     await reviewChange(makeInput(headDir, files, { ownPrompt: besideOwn() }), opts, coreDeps(provider));
     expect(provider.requests).toHaveLength(5);
     for (const r of provider.requests) {
@@ -294,8 +294,8 @@ describe("split-prompt batch prefix invariants and matrix", () => {
         },
       }));
 
-      const config = loadConfig({
-        WACHIMAN_MODE: "detective",
+      const config = explicitConfig({
+        WACHIMAN_LENSES: "all",
         WACHIMAN_EXP_STATIC_SYSTEM_PROMPT: "1",
         WACHIMAN_VERIFY: "1",
         ...(graphOn ? { WACHIMAN_CONTEXT_GRAPH: "1", WACHIMAN_CONTEXT_LSP: "off" } : {}),
@@ -407,7 +407,7 @@ describe("split-prompt batch prefix invariants and matrix", () => {
             ],
       }),
     }));
-    const config = loadConfig({ WACHIMAN_MODE: "detective", WACHIMAN_EXP_STATIC_SYSTEM_PROMPT: "1" });
+    const config = explicitConfig({ WACHIMAN_LENSES: "all", WACHIMAN_EXP_STATIC_SYSTEM_PROMPT: "1" });
     const result = await reviewChange(
       makeInput(headDir, files, { ownPrompt: insteadOwn() }),
       reviewOptionsOf(config, 10, "default", true),
@@ -492,8 +492,8 @@ describe("split-prompt batch prefix invariants and matrix", () => {
       return { structuredOutput: out({ files_reviewed: listed }) };
     });
 
-    const config = loadConfig({
-      WACHIMAN_MODE: "detective",
+    const config = explicitConfig({
+      WACHIMAN_LENSES: "all",
       WACHIMAN_BATCH_LINES: "1",
       WACHIMAN_EXP_STATIC_SYSTEM_PROMPT: "1",
     });
@@ -546,8 +546,8 @@ describe("split-prompt batch prefix invariants and matrix", () => {
       patrolAttempts++;
       return { structuredOutput: out({ files_reviewed: patrolAttempts === 1 ? [] : listed }) };
     });
-    const splitConfig = loadConfig({
-      WACHIMAN_MODE: "detective",
+    const splitConfig = explicitConfig({
+      WACHIMAN_LENSES: "all",
       WACHIMAN_EXP_STATIC_SYSTEM_PROMPT: "1",
       WACHIMAN_DUMP_PROMPTS: splitDumpDir,
     });
@@ -577,7 +577,7 @@ describe("split-prompt batch prefix invariants and matrix", () => {
     // Flag OFF -> legacy single <label>.<n>.txt files unchanged.
     const legacyDumpDir = tmp("dump-legacy-");
     const legacyProvider = new RecordingProvider((r) => ({ structuredOutput: out({ files_reviewed: filesListedIn(r) }) }));
-    const legacyConfig = loadConfig({ WACHIMAN_DUMP_PROMPTS: legacyDumpDir });
+    const legacyConfig = explicitConfig({ WACHIMAN_DUMP_PROMPTS: legacyDumpDir });
     await reviewChange(makeInput(headDir, files), reviewOptionsOf(legacyConfig, 10, "default", true), coreDeps(legacyProvider));
     const legacyFiles = readdirSync(legacyDumpDir).sort();
     expect(legacyFiles).toEqual(["batch-1-1.1.txt"]);
@@ -619,7 +619,7 @@ describe("end-to-end local command scoping (runLocal & runAsk)", () => {
       HOME: home,
       WACHIMAN_HOME: join(home, ".wachiman"),
       WACHIMAN_TELEMETRY: "0",
-      WACHIMAN_VERIFY: "0",
+      ...PINNED_ENV,
     };
 
     const runWith = async (extraEnv: Record<string, string>, providerName = "claude-code") => {
@@ -652,7 +652,6 @@ describe("end-to-end local command scoping (runLocal & runAsk)", () => {
     const codex = await runWith(
       {
         WACHIMAN_PROVIDER: "codex",
-        WACHIMAN_EXP_LOCAL_CODEX: "1",
         WACHIMAN_EXP_STATIC_SYSTEM_PROMPT: "1",
         CODEX_HOME: codexHome,
       },

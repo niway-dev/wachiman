@@ -155,12 +155,12 @@ describe("renderMarkdown", () => {
     expect(renderMarkdown(r, { settingsFrom: { effort: true } })).toContain(
       `${r.provider.label} · effort ${r.provider.effort} (from .wachiman.yml) · profile`,
     );
-    const detective = { ...r, provider: { ...r.provider, mode: "detective" as const, k9Units: ["between", "outside", "twice"] } };
-    expect(renderMarkdown(detective, { settingsFrom: { mode: true } })).toContain(
-      "· Mode: detective (patrol + 3 K9 units) (from .wachiman.yml) · profile",
+    const withK9 = { ...r, provider: { ...r.provider, mode: "patrol" as const, k9Units: ["between", "outside", "twice"] } };
+    expect(renderMarkdown(withK9, { settingsFrom: { mode: true } })).toContain(
+      "· Mode: patrol + 3 K9 units (from .wachiman.yml) · profile",
     );
-    const lossy = { ...detective, provider: { ...detective.provider, k9Dropped: 2 } };
-    expect(renderMarkdown(lossy, {})).toContain("Mode: detective (patrol + 3 K9 units, 2 K9 calls dropped)");
+    const lossy = { ...withK9, provider: { ...withK9.provider, k9Dropped: 2 } };
+    expect(renderMarkdown(lossy, {})).toContain("Mode: patrol + 3 K9 units, 2 K9 calls dropped");
     expect(renderMarkdown(r, { settingsFrom: { mode: true } })).not.toContain("Mode:");
     expect(renderMarkdown(r, {})).not.toContain("from .wachiman.yml");
     expect(renderJson(r, 1)).not.toContain("from .wachiman.yml");

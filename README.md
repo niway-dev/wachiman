@@ -165,8 +165,9 @@ record, goes in the review body. Every comment opens with "👮 **Wachiman**".
   `/wachiman …` text to ask a question. An answer reads the latest review and checks its file and
   line references against the pull request's head. `/wachiman` alone, or `/wachiman explain`, gets
   a walkthrough of the change. A reply the operator writes in a review thread gets an answer
-  without a push. All automatic runs on one pull request together stop at $6 by default
-  (`auto_budget_usd`); `/wachiman review` is not limited. Only the operator can ask by default. A
+  without a push. All automatic runs on one pull request together stop at $20 by default
+  (`auto_budget_usd`, a safety fuse), and a repository starts at most 20 automatic runs a day
+  (`max_daily_runs`); `/wachiman review` is not limited by either. Only the operator can ask by default. A
   collaborator can be allowed to ask too (set the `askers` input to `write`; their questions then
   share a ceiling of $3 per pull request, `ask_ceiling_usd`). Details: [docs/reviews.md](docs/reviews.md).
 - **Large pull requests are reviewed in batches**, riskiest files first (the risk is a score
@@ -214,9 +215,8 @@ This is not a sandbox. What is enforced, what the tests show and what is still u
 
 The current release is on [npm](https://www.npmjs.com/package/wachiman) and in
 [CHANGELOG.md](CHANGELOG.md). The command-line contract ([docs/cli.md](docs/cli.md)) and the
-provider adapter boundary are in place. The older `CLAUDE_REVIEW_*` variables,
-`.github/claude-review.md`, `/wachi` and the `@claude` mention are still
-read with a notice; see [docs/upgrading.md](docs/upgrading.md).
+provider adapter boundary are in place. `.github/claude-review.md`, `/wachi` and the `@claude` mention are still
+read with a notice. The `CLAUDE_REVIEW_*` variables were removed in v2.0.0; see [docs/upgrading.md](docs/upgrading.md#upgrading-from-v1-to-v2) for the v1 to v2 steps.
 
 - **Claude Code** (`claude -p`) is the provider the reusable workflow installs and runs, with
   `ANTHROPIC_API_KEY`, or `CLAUDE_CODE_OAUTH_TOKEN` to run on a Claude subscription

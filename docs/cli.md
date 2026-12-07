@@ -240,13 +240,13 @@ builds, with the `local-git` connector, and sends the same prompt
 | `--output <file>` | stdout | Write the report to a file; its path is printed on stderr |
 | `--agent-prompt` | off | With `terminal`, also print the prompt for your agent (Markdown always has it, JSON never) |
 | `--profile <name>` | see "Which account" below | `default` is your own `claude`; a name is a registered profile (managed or external); `isolated` and `isolated:<name>` name the managed profile `~/.wachiman/claude-<name>` (which must exist and hold nothing but a sign-in) |
-| `--verify` | off (follows `WACHIMAN_VERIFY`); `--verify` forces it on | After the batches, one more call on `WACHIMAN_VERIFIER_MODEL` (default Opus 5.5) tries to refute each finding above `info`. A finding is dropped only when the verifier shows a checked disproof; one it cannot settle stays, marked `inconclusive`; a true bug that predates the change is `supported` with origin `pre-existing`. The verifier can read the base commit as well as the head. The record is `verification` in `--format json --result-version 2` ([ADR 0027](adr/0027-one-verifier-call-per-pull-request-drops-a-finding-only-with-a-checked-disproof.md), [ADR 0030](adr/0030-review-result-2-carries-verification-and-origin-with-an-explicit-downgrade-to-1.md)) |
+| `--verify` | on (follows `WACHIMAN_VERIFY`, unset means on); `--verify` forces it on | After the batches, one more call on `WACHIMAN_VERIFIER_MODEL` (default Opus 5.5) tries to refute each finding above `info`. A finding is dropped only when the verifier shows a checked disproof; one it cannot settle stays, marked `inconclusive`; a true bug that predates the change is `supported` with origin `pre-existing`. The verifier can read the base commit as well as the head. The record is `verification` in `--format json --result-version 2` ([ADR 0027](adr/0027-one-verifier-call-per-pull-request-drops-a-finding-only-with-a-checked-disproof.md), [ADR 0030](adr/0030-review-result-2-carries-verification-and-origin-with-an-explicit-downgrade-to-1.md)) |
 | `--no-verify` | — | Turn verification off for this run, even when `WACHIMAN_VERIFY` is on. With `--verify` it is a usage error |
 | `--verifier-model <model>` | `WACHIMAN_VERIFIER_MODEL`, else `verifier_model` in `.wachiman.yml`, else `claude-opus-5-5` | The verifier's model for this run, such as `claude-sonnet-5-5` for a cheaper check. Wins over the environment and the settings file. It changes nothing unless verification is on; the verifier always runs at effort `high`. On Codex it must be a Codex model |
 | `--verify-min-severity consider\|fix\|blocker` | `WACHIMAN_VERIFY_MIN_SEVERITY`, else `consider` | The lowest severity the verifier is asked about. `fix` verifies only `fix` and `blocker` findings; the `consider` ones are posted as the reviewer wrote them, `unverified`, and the verifier is not paid for them. `blocker` verifies blockers only. Any other value exits 2 |
-| `--result-version 1\|2` | `1` for committed; `2` for working-tree, and for a [distributed-repo](formats/workspace-manifest.md) run that lists a sibling (read or not) or applied a contract | With `--format json` only (any other use exits 2): which result version to write. `1` with a distributed-repo run that lists a sibling (read or not) or applied a contract exits 2 before any call (pass `--no-distributed-repo` or `--result-version 2`). `1` is the committed form (`toResultV1`): no `verification` block, and one line in `execution.notices` saying how verification went. `2` is the full result, with each finding's `origin`, `verification` and `tier` |
+| `--result-version 1\|2` | `2` | With `--format json` only (any other use exits 2): which result version to write. `2` is the default since v2.0.0 (it was `1` for committed changes in 1.x). `1` with a working-tree run or a distributed-repo run that lists a sibling (read or not) or applied a contract exits 2 before any call (pass `--no-distributed-repo` or `--result-version 2`). `1` is the committed form (`toResultV1`): no `verification` block, and one line in `execution.notices` saying how verification went. `2` is the full result, with each finding's `origin`, `verification` and `tier` |
 | `--history` | off (or `WACHIMAN_HISTORY=1`) | Save the run under `~/.wachiman/history` (the [usage log](usage-log.md) is always written, with or without this flag) and label each finding `new` or `open since <sha7>`; see [local review](local-review.md#keep-a-history-of-your-runs-optional). The prompts are the same with or without it |
-| `--mode patrol\|detective` | patrol (follows `WACHIMAN_MODE`, then `mode` in `.wachiman.yml`) | Review depth for this run. Detective adds three K9 units per batch for about 4x the cost; the flag wins over the variable and the file. Any other value is a usage error. See [review modes](configuration.md#review-modes); `ask` and the GitHub mode do not take it |
+| `--mode patrol` | patrol (follows `WACHIMAN_MODE`, then `mode` in `.wachiman.yml`) | The review mode for this run; patrol is the only mode, and `detective` and `patrol-v2` are retired words that read as patrol with a warning. The flag wins over the variable and the file. Any other value is a usage error. See [review modes](configuration.md#review-modes); `ask` and the GitHub mode do not take it |
 | `--prompt <file>` | off (or `prompt` in `.wachiman.yml`, read at the merge-base, or at HEAD with `--working-tree`; an `--input` file reads no setting) | Run the repository's own review prompt: the file's text is the task of one more model call per batch (`beside`) or of the review call itself (`instead`); with the flag it is read from the working tree (a path relative to `--repo-dir`, or absolute). The flag wins over the setting. A file that is missing, empty, not UTF-8 text or over 64 KB exits 2 before any call. Local only; see [the `prompt` key](configuration.md#the-settings-file-wachimanyml). `ask` and the GitHub mode do not take it |
 | `--prompt-runs beside\|instead` | `beside` | The role of `--prompt`. `beside` adds one call per batch; `instead` replaces Wachiman's own patrol task in the review call, adds no call, and the summary says that task did not run. Any other value, and the flag without `--prompt`, is a usage error |
 | `--no-memory` | off | Review as if the repository had no `.wachiman/memory/` folder and you had no personal memory for it: nothing is loaded, no conventions reach the prompt, no exception is matched, and the result has no `memory` or `muted` field. Stderr says `memory: off (--no-memory)`. It exists for the control arm of the [memory replay](memory-replay.md); `ask` and the GitHub mode do not take it |
@@ -263,37 +263,42 @@ the result alone.
 
 Size never blocks a run. When the estimated cost of the whole review is above
 `WACHIMAN_BUDGET_USD` (less the verifier and memory reserves when they apply), `local` prints one warning on stderr before the first model call and
-continues (`WACHIMAN_SIZE_GATE_USD` has no effect). The run is capped by `WACHIMAN_BUDGET_USD`
-(default $3) and each call by `WACHIMAN_BATCH_BUDGET_USD` (passed to Claude Code as
+continues. The run is capped by `WACHIMAN_BUDGET_USD`
+(default $10, a safety fuse) and each call by `WACHIMAN_BATCH_BUDGET_USD` (passed to Claude Code as
 `--max-budget-usd`, soft); there is no `WACHIMAN_AUTO_BUDGET_USD` ceiling locally. In GitHub mode the
 same estimate is compared with the room the run may spend and the review is skipped instead: see
 [the room gate](costs.md#the-room-gate) and
 [ADR 0062](adr/0062-a-review-the-run-cannot-pay-for-in-full-is-skipped-and-the-operator-approves-a-budget-for-one-head.md).
 
+A daily cap is optional. With `WACHIMAN_LOCAL_DAILY_BUDGET_USD` set, `local` first reads what the [usage log](usage-log.md) says
+this machine spent today (UTC, over every repository). At or over the cap it exits 3 without any call, and under the cap
+it prints how much is left on stderr. When the log cannot be read it prints one warning and reviews anyway. Unset means no
+cap.
+
 It refuses to start, with exit 2, when `ANTHROPIC_API_KEY` is set, when `WACHIMAN_PROVIDER`
-is not `claude-code` (`codex` is accepted only with `WACHIMAN_EXP_LOCAL_CODEX=1`, below), for a detached or unborn `HEAD`, a `HEAD` on the base branch without `--base`, a range deeper than `--max-depth`, a base with no merge-base, `--base`, `--from` and `--commit` used together, a `--from` that is not an ancestor of `HEAD`, a `--commit` or `--from` that is not a commit, a refused
+is not `claude-code` (`codex` is accepted, below), for a detached or unborn `HEAD`, a `HEAD` on the base branch without `--base`, a range deeper than `--max-depth`, a base with no merge-base, `--base`, `--from` and `--commit` used together, a `--from` that is not an ancestor of `HEAD`, a `--commit` or `--from` that is not a commit, a refused
 isolated profile, or an `--input` whose format is not `/1` or whose head is not in the clone.
 Each `claude` call runs in subscription mode: no key, `USER` and the no-telemetry switches in its
 environment, `--no-session-persistence` (see
 [providers/claude-code.md](providers/claude-code.md#in-local-mode-auth-subscription)).
 
-**Experimental: the signed-in `codex`.** With `WACHIMAN_PROVIDER=codex` and
-`WACHIMAN_EXP_LOCAL_CODEX=1`, every call of the run (the review, detective's K9 units, the
+**The signed-in `codex`.** With `WACHIMAN_PROVIDER=codex` (since v2.0.0 it needs no
+`WACHIMAN_EXP_LOCAL_CODEX=1`; a script that still sets it keeps working), every call of the run (the review and the
 verifier) goes to your signed-in `codex` instead
 ([ADR 0073](adr/0073-the-local-review-may-run-on-the-signed-in-codex-behind-an-experimental-switch.md)).
 Only its `auth.json` is lent to a fresh Codex home for each call; no key is read from the
 environment. It refuses, with exit 2, `--profile` (a Claude Code account), and `--verify` unless
 `WACHIMAN_VERIFIER_MODEL` names a Codex model; a `codex` with no `auth.json` stops before any call.
-A model missing from the price table needs `WACHIMAN_PRICE_PER_MTOK`. For example, detective on
+A model missing from the price table needs `WACHIMAN_PRICE_PER_MTOK`. For example, a review on
 GPT-6.2 Sol at high reasoning:
 
 ```sh
-WACHIMAN_PROVIDER=codex WACHIMAN_EXP_LOCAL_CODEX=1 WACHIMAN_MODEL=gpt-6.2-sol WACHIMAN_EFFORT=high \
-WACHIMAN_PRICE_PER_MTOK="2,0.1,10,5" wachiman local --mode detective
+WACHIMAN_PROVIDER=codex WACHIMAN_MODEL=gpt-6.2-sol WACHIMAN_EFFORT=high \
+WACHIMAN_PRICE_PER_MTOK="2,0.1,10,5" wachiman local
 ```
 
 What it keeps out, and the two guarantees Codex cannot give (no per-call spend cap; its sandbox can
-read the sign-in), are in [providers/codex.md](providers/codex.md#in-local-mode-experimental).
+read the sign-in), are in [providers/codex.md](providers/codex.md#in-local-mode).
 
 ### Which account `local` uses
 
@@ -1614,11 +1619,11 @@ All optional settings (`WACHIMAN_BUDGET_USD`, `WACHIMAN_MODEL`, `WACHIMAN_PROVID
 which provider they apply to. Two things hold for every one of them: budgets and sizes must be
 positive numbers (lines and chars, whole numbers), and anything else is a usage error.
 
-### Deprecated names
+### Removed names
 
-`WACHIMAN_X` settings fall back to the old `CLAUDE_REVIEW_X` names, with a notice on stderr.
-Installed copies can migrate one variable at a time; the new name wins when both are set. The
-fallback covers the engine settings only: [configuration.md](configuration.md#deprecated-names).
+The old `CLAUDE_REVIEW_X` names were removed in v2.0.0. A variable that is set is ignored, with one notice on
+stderr that names it; use the `WACHIMAN_X` name. See [configuration.md](configuration.md#removed-names) and
+[upgrading.md](upgrading.md#upgrading-from-v1-to-v2).
 
 ### Repository files
 
@@ -1757,6 +1762,7 @@ rest are listed as not reviewed.
 | `0` | A report was printed: complete, partial, or ended by the account's usage limit (`stop: quota`) |
 | `1` | No call returned a review (a refused sign-in, an unclassified error, every batch failed), after printing the report that says why; or the `claude` binary did not run |
 | `2` | Usage error: an unknown option or format, `ANTHROPIC_API_KEY` set, a profile that cannot be resolved or is refused, a corrupt `config.json`, a provider other than `claude-code`, a refused or missing isolated profile, no merge-base, a detached or unborn `HEAD`, a `HEAD` on the base branch, a range deeper than the maximum depth, an `--input` of another format or whose head is not in the clone |
+| `3` | `WACHIMAN_LOCAL_DAILY_BUDGET_USD` was already spent today (UTC); nothing ran |
 | `130` | Interrupted with `Ctrl-C`; the snapshot was removed |
 
 `loop` has its own codes: 0 converged, 10 findings still open, 11 stopped without converging, 2 usage error, 130 interrupted.

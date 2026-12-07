@@ -2,7 +2,7 @@ import { describe, expect, onTestFinished, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
-import { UsageError, loadConfig } from "./config";
+import { UsageError } from "./config";
 import { armFor } from "./priority";
 import { providerLine } from "./sinks/common";
 import { evaluate, type LoopFinding } from "./loop/stop-rule";
@@ -18,6 +18,7 @@ import {
 import type { FindingSource } from "./finding-sources";
 import { requestPromptText, type ProviderAdapter, type ProviderRequest, type ProviderResult } from "./providers/types";
 import { validate } from "../test/support/json-schema";
+import { explicitConfig } from "./test-config";
 
 // ADR 0019 decision 1: the review core runs from a ReviewInput alone. No `gh` exists in these
 // tests: the deps are a proxy that throws on any name the core is not given.
@@ -95,7 +96,7 @@ function coreDeps(provider: FakeProvider, verifier?: FakeProvider) {
 }
 
 const options = (over: Partial<ReviewOptions> = {}): ReviewOptions => ({
-  ...reviewOptionsOf(loadConfig({ WACHIMAN_VERIFY: "0" }), 5),
+  ...reviewOptionsOf(explicitConfig({ WACHIMAN_VERIFY: "0" }), 5),
   ...over,
 });
 
@@ -516,7 +517,7 @@ describe("review modes", () => {
     costUsd: 0.2,
     structuredOutput: out({ files_reviewed: ["src/a.ts"], findings: [finding("review found this", 1)], summary: "ok" }),
   });
-  const detective = () => options({ mode: "detective" });
+  const k9 = () => options({ lenses: "all" });
 
   test("off state: no mode set makes exactly one model call per batch and builds no K9 prompt", async () => {
     const provider = byKind(reviewAnswer, () => ({}), 4);
@@ -528,7 +529,7 @@ describe("review modes", () => {
     expect(result.execution.calls).toBe(1);
   });
 
-  test("detective makes four calls per batch, and the K9 findings join the output without a label", async () => {
+  test("the K9 units make four calls per batch, and the K9 findings join the output without a label", async () => {
     const provider = byKind(
       reviewAnswer,
       (r) => ({
@@ -545,10 +546,10 @@ describe("review modes", () => {
       }),
       4,
     );
-    const result = await reviewChange(branchInput(), detective(), coreDeps(provider).deps);
+    const result = await reviewChange(branchInput(), k9(), coreDeps(provider).deps);
     expect(provider.requests).toHaveLength(4);
     expect(provider.requests.filter(isK9)).toHaveLength(3);
-    expect(result.provider).toMatchObject({ mode: "detective", k9Units: ["between", "outside", "twice"] });
+    expect(result.provider).toMatchObject({ mode: "patrol", k9Units: ["between", "outside", "twice"] });
     const titles = result.findings.map((f) => f.title);
     expect(titles).toContain("review found this");
     expect(titles).toContain("k9 between found this");
@@ -557,14 +558,14 @@ describe("review modes", () => {
     expect(result.execution.calls).toBe(4);
   });
 
-  test("a detective batch reserves room for all four calls, so their caps never add up past the run's budget", async () => {
+  test("a K9 batch reserves room for all four calls, so their caps never add up past the run's budget", async () => {
     const roomy = byKind(reviewAnswer, () => ({ costUsd: 0.1 }), 4);
-    await reviewChange(branchInput(), options({ mode: "detective", totalBudgetUsd: 5, batchBudgetUsd: 0.75 }), coreDeps(roomy).deps);
+    await reviewChange(branchInput(), options({ lenses: "all", totalBudgetUsd: 5, batchBudgetUsd: 0.75 }), coreDeps(roomy).deps);
     // Room for every call: each one, review or K9 unit, is capped by batch_budget_usd.
     expect(roomy.requests.map((r) => r.maxBudgetUsd)).toEqual([0.75, 0.75, 0.75, 0.75]);
 
     const tight = byKind(reviewAnswer, () => ({ costUsd: 0.1 }), 4);
-    await reviewChange(branchInput(), options({ mode: "detective", totalBudgetUsd: 2, batchBudgetUsd: 0.75 }), coreDeps(tight).deps);
+    await reviewChange(branchInput(), options({ lenses: "all", totalBudgetUsd: 2, batchBudgetUsd: 0.75 }), coreDeps(tight).deps);
     const caps = tight.requests.map((r) => r.maxBudgetUsd);
     expect(caps).toHaveLength(4);
     expect(new Set(caps).size).toBe(1);
@@ -585,7 +586,7 @@ describe("review modes", () => {
       4,
     );
     const { deps, warnings: seen } = coreDeps(provider);
-    const result = await reviewChange(branchInput(), detective(), deps);
+    const result = await reviewChange(branchInput(), k9(), deps);
     expect(result.findings.map((f) => f.title)).toEqual(["review found this"]);
     expect(result.batches[0].status).toBe("reviewed");
     expect(seen.filter((w) => w.includes("K9 unit"))).toHaveLength(3);
@@ -605,15 +606,15 @@ describe("review modes", () => {
       },
       4,
     );
-    const dropped = await reviewChange(branchInput(), detective(), coreDeps(dropOne).deps);
+    const dropped = await reviewChange(branchInput(), k9(), coreDeps(dropOne).deps);
     expect(dropped.provider.k9Units).toEqual(["between", "outside", "twice"]);
     expect(dropped.provider.k9Dropped).toBe(1);
-    expect(providerLine(dropped)).toContain("Mode: detective (patrol + 3 K9 units, 1 K9 call dropped)");
+    expect(providerLine(dropped)).toContain("Mode: patrol + 3 K9 units, 1 K9 call dropped");
 
     const clean = byKind(reviewAnswer, () => ({ costUsd: 0.1, structuredOutput: out({ files_reviewed: ["src/a.ts"], findings: [] }) }), 4);
-    const whole = await reviewChange(branchInput(), detective(), coreDeps(clean).deps);
+    const whole = await reviewChange(branchInput(), k9(), coreDeps(clean).deps);
     expect(whole.provider.k9Dropped).toBeUndefined();
-    expect(providerLine(whole)).toContain("Mode: detective (patrol + 3 K9 units) ");
+    expect(providerLine(whole)).toContain("Mode: patrol + 3 K9 units ");
   });
 
   /** A change of exactly these files (their size in changed lines is `lines`), with each one on disk at the head. */
@@ -633,9 +634,9 @@ describe("review modes", () => {
   });
 
   describe("a batch without code", () => {
-    test("a detective review of only docs and tests makes one call and builds no K9 prompt", async () => {
+    test("a K9 review of only docs and tests makes one call and builds no K9 prompt", async () => {
       const provider = byKind(reviewsItsFiles, () => ({}), 4);
-      const result = await reviewChange(inputOf(["docs/guide.md", "src/a.test.ts"]), detective(), coreDeps(provider).deps);
+      const result = await reviewChange(inputOf(["docs/guide.md", "src/a.test.ts"]), k9(), coreDeps(provider).deps);
       expect(provider.requests).toHaveLength(1);
       expect(provider.requests.some(isK9)).toBe(false);
       expect(result.execution.calls).toBe(1);
@@ -650,7 +651,7 @@ describe("review modes", () => {
       // Room for exactly 5 full caps: 4 for the code batch, 1 for the docs batch.
       const result = await reviewChange(
         inputOf(["src/a.ts", "docs/guide.md"], {}, 600),
-        options({ mode: "detective", totalBudgetUsd: 3.75, batchBudgetUsd: 0.75, batchLines: 1000 }),
+        options({ lenses: "all", totalBudgetUsd: 3.75, batchBudgetUsd: 0.75, batchLines: 1000 }),
         coreDeps(provider).deps,
       );
       expect(result.batches).toHaveLength(2);
@@ -669,7 +670,7 @@ describe("review modes", () => {
     const { deps, logs } = coreDeps(provider);
     const result = await reviewChange(
       inputOf(["src/a.ts", "src/b.ts"], {}, 600),
-      options({ mode: "detective", totalBudgetUsd, batchBudgetUsd, batchLines: 1000 }),
+      options({ lenses: "all", totalBudgetUsd, batchBudgetUsd, batchLines: 1000 }),
       deps,
     );
     expect(result.batches).toHaveLength(2);
@@ -718,7 +719,7 @@ describe("review modes", () => {
       // The retry of the review call fails the same way: only the K9 units ever gave an answer.
       const provider = byKind(failing, k9Answer, 6);
       const { deps, warnings } = coreDeps(provider);
-      const result = await reviewChange(branchInput(), detective(), deps);
+      const result = await reviewChange(branchInput(), k9(), deps);
       // 3 K9 units and the review call, then the gap retry: one call and no K9 unit.
       expect(provider.requests).toHaveLength(5);
       expect(provider.requests.filter(isK9)).toHaveLength(3);
@@ -737,7 +738,7 @@ describe("review modes", () => {
       const logs: string[] = [];
       const { deps } = coreDeps(provider);
       const logging = new Proxy(deps, { get: (t, prop) => (prop === "log" ? (l: string) => void logs.push(l) : Reflect.get(t, prop)) });
-      await reviewChange(branchInput(), detective(), logging);
+      await reviewChange(branchInput(), k9(), logging);
       expect(logs.some((l) => /review call failed or gave no output; 3 K9 finding\(s\) kept/.test(l))).toBe(true);
     });
 
@@ -754,7 +755,7 @@ describe("review modes", () => {
         k9Answer,
         6,
       );
-      const result = await reviewChange(branchInput(), detective(), coreDeps(provider).deps);
+      const result = await reviewChange(branchInput(), k9(), coreDeps(provider).deps);
       expect(provider.requests).toHaveLength(5);
       expect(provider.requests.filter(isK9)).toHaveLength(3);
       const titles = result.findings.map((f) => f.title);
@@ -789,7 +790,7 @@ describe("review modes", () => {
     test("a finding on an untouched file that exists at the head is kept, outside the diff, with the unit as its source", async () => {
       const provider = byKind(reviewAnswer, outsideOnly([at("src/sibling.ts", 4, "sibling forgets the new case")]), 4);
       const { deps, logs } = coreDeps(provider);
-      const result = await reviewChange(withSibling(), detective(), deps);
+      const result = await reviewChange(withSibling(), k9(), deps);
       const kept = result.findings.find((f) => f.title === "sibling forgets the new case");
       expect(kept).toMatchObject({ path: "src/sibling.ts", line: 4, anchor: "outside" });
       expect(kept?.sources?.map((s) => s.call)).toEqual(["k9:outside"]);
@@ -806,7 +807,7 @@ describe("review modes", () => {
         8,
       );
       const { deps, logs } = coreDeps(provider);
-      const result = await reviewChange(inputOf(["src/a.ts", "src/b.ts"], {}, 600), options({ mode: "detective", batchLines: 1000 }), deps);
+      const result = await reviewChange(inputOf(["src/a.ts", "src/b.ts"], {}, 600), options({ lenses: "all", batchLines: 1000 }), deps);
       expect(result.batches).toHaveLength(2);
       expect(provider.requests.filter(isK9)).toHaveLength(6);
       expect(result.findings.filter((f) => f.title.includes("from the other batch"))).toEqual([]);
@@ -831,7 +832,7 @@ describe("review modes", () => {
       ];
       const provider = byKind(reviewAnswer, outsideOnly(outside), 4);
       const { deps, logs } = coreDeps(provider);
-      const result = await reviewChange(input, detective(), deps);
+      const result = await reviewChange(input, k9(), deps);
       const titles = result.findings.map((f) => f.title);
       for (const dropped of ["traversal", "parent file", "missing file", "line past the end"]) expect(titles).not.toContain(dropped);
       expect(titles).toContain("last line");
@@ -867,7 +868,7 @@ describe("review modes", () => {
         4,
       );
       const { deps, logs } = coreDeps(provider);
-      const result = await reviewChange(input, options({ mode: "detective", exclude: ["gen/**"] }), deps);
+      const result = await reviewChange(input, options({ lenses: "all", exclude: ["gen/**"] }), deps);
       expect(result.findings.map((f) => f.title)).toEqual(["sibling"]);
       expect(result.findings[0]).toMatchObject({ path: "src/sibling.ts", anchor: "outside" });
       expect(
@@ -883,7 +884,7 @@ describe("review modes", () => {
       const input = withSibling(inputOf(["src/a.ts", "src/b.ts"], { scope: ["src/a.ts"] }));
       const provider = byKind(reviewsItsFiles, outsideAnswers([at("src/b.ts", 2, "out of scope"), at("src/sibling.ts", 3, "sibling")]), 4);
       const { deps, logs } = coreDeps(provider);
-      const result = await reviewChange(input, detective(), deps);
+      const result = await reviewChange(input, k9(), deps);
       expect(result.findings.map((f) => f.title)).toEqual(["sibling"]);
       expect(
         logs.some((l) => l.includes("Also dropped 1 on files the change touches that this review excludes or leaves out of its scope.")),
@@ -896,7 +897,7 @@ describe("review modes", () => {
       const provider = byKind(reviewsItsFiles, outsideAnswers([at("src/old-a.ts", 2, "old name")]), 4);
       const result = await reviewChange(
         input,
-        options({ mode: "detective", changedPaths: ["src/a.ts", "src/old-a.ts"] }),
+        options({ lenses: "all", changedPaths: ["src/a.ts", "src/old-a.ts"] }),
         coreDeps(provider).deps,
       );
       expect(result.findings.map((f) => f.title)).toEqual([]);
@@ -929,7 +930,7 @@ describe("review modes", () => {
         8,
       );
       const { deps } = coreDeps(provider);
-      const result = await reviewChange(input, options({ mode: "detective", batchLines: 1000 }), deps);
+      const result = await reviewChange(input, options({ lenses: "all", batchLines: 1000 }), deps);
       expect(result.batches).toHaveLength(2);
       const titles = result.findings.map((f) => f.title);
       expect(titles.filter((t) => t.startsWith("alias of") || t.startsWith("inner dot") || t.startsWith("backslash"))).toEqual([]);
@@ -954,7 +955,7 @@ describe("review modes", () => {
         ]),
         4,
       );
-      const result = await reviewChange(input, detective(), coreDeps(provider).deps);
+      const result = await reviewChange(input, k9(), coreDeps(provider).deps);
       expect(result.findings.map((f) => f.title)).toEqual(["stays"]);
       expect(result.findings[0].path).toBe("src/sibling.ts");
     });
@@ -968,7 +969,7 @@ describe("review modes", () => {
         4,
       );
       const { deps, logs } = coreDeps(provider);
-      const result = await reviewChange(input, detective(), deps);
+      const result = await reviewChange(input, k9(), deps);
       expect(result.findings.map((f) => f.title).sort()).toEqual(["big file", "small line"]);
       expect(logs.some((l) => l.includes("Also dropped 1 on a line of a file too large to check."))).toBe(true);
     });
@@ -980,7 +981,7 @@ describe("review modes", () => {
 
     test("a re-review says what it covers, in the review call's words", async () => {
       const provider = byKind(reviewAnswer, answer, 4);
-      await reviewChange(branchInput({ since: { sha: "abc1234", rebased: false } }), detective(), coreDeps(provider).deps);
+      await reviewChange(branchInput({ since: { sha: "abc1234", rebased: false } }), k9(), coreDeps(provider).deps);
       const review = provider.requests.find((r) => !isK9(r))!.prompt;
       expect(review).toContain("The review covers only the changes since commit abc1234, the last reviewed one");
       for (const prompt of k9Prompts(provider)) {
@@ -992,7 +993,7 @@ describe("review modes", () => {
     test("a rebased re-review and the files the previous review did not reach are worded as the review call words them", async () => {
       const provider = byKind(reviewAnswer, answer, 4);
       const since = { sha: "abc1234", rebased: true, carried: ["src/a.ts"] };
-      await reviewChange(branchInput({ since }), detective(), coreDeps(provider).deps);
+      await reviewChange(branchInput({ since }), k9(), coreDeps(provider).deps);
       const review = requestPromptText(provider.requests.find((r) => !isK9(r))!);
       const scope = review.match(/The review covers (.*?)\.\nIt is split/s)![1];
       expect(scope).toContain("1 file(s) the previous review, at commit abc1234, did not reach");
@@ -1004,7 +1005,7 @@ describe("review modes", () => {
 
     test("a first review's K9 prompt carries no scope sentence", async () => {
       const provider = byKind(reviewAnswer, answer, 4);
-      await reviewChange(branchInput(), detective(), coreDeps(provider).deps);
+      await reviewChange(branchInput(), k9(), coreDeps(provider).deps);
       expect(k9Prompts(provider)).toHaveLength(3);
       for (const prompt of k9Prompts(provider)) {
         expect(prompt).not.toContain("The review covers");
@@ -1040,7 +1041,7 @@ describe("review modes", () => {
 
     test("the retry pays for the review call alone when every K9 unit already answered", async () => {
       const provider = byKind(limitedOnce(), k9Answer, 8);
-      const result = await reviewChange(branchInput(), detective(), coreDeps(provider).deps);
+      const result = await reviewChange(branchInput(), k9(), coreDeps(provider).deps);
       // Three units and the review call, then the review call again.
       expect(provider.requests).toHaveLength(5);
       expect(provider.requests.filter(isK9)).toHaveLength(3);
@@ -1065,7 +1066,7 @@ describe("review modes", () => {
         },
         8,
       );
-      const result = await reviewChange(branchInput(), detective(), coreDeps(provider).deps);
+      const result = await reviewChange(branchInput(), k9(), coreDeps(provider).deps);
       expect(provider.requests).toHaveLength(6);
       const k9Prompts = provider.requests.filter(isK9);
       expect(k9Prompts.filter((r) => requestPromptText(r).includes("between two steps"))).toHaveLength(2);
@@ -1080,22 +1081,16 @@ describe("review modes", () => {
     });
   });
 
-  test("WACHIMAN_LENSES stays an override: units by id, all, or none", async () => {
-    const run = async (value: string, mode: "patrol" | "detective") => {
-      const saved = process.env.WACHIMAN_LENSES;
-      process.env.WACHIMAN_LENSES = value;
-      try {
-        const provider = byKind(reviewAnswer, () => ({ structuredOutput: out({ files_reviewed: ["src/a.ts"] }) }), 4);
-        await reviewChange(branchInput(), options({ mode }), coreDeps(provider).deps);
-        return provider.requests.filter(isK9).length;
-      } finally {
-        if (saved === undefined) delete process.env.WACHIMAN_LENSES;
-        else process.env.WACHIMAN_LENSES = saved;
-      }
+  test("WACHIMAN_LENSES is the only way to K9 units (ADR 0078): units by id, all, or none", async () => {
+    const run = async (lenses: string | undefined) => {
+      const provider = byKind(reviewAnswer, () => ({ structuredOutput: out({ files_reviewed: ["src/a.ts"] }) }), 4);
+      await reviewChange(branchInput(), options(lenses === undefined ? {} : { lenses }), coreDeps(provider).deps);
+      return provider.requests.filter(isK9).length;
     };
-    expect(await run("between,twice", "patrol")).toBe(2);
-    expect(await run("all", "patrol")).toBe(3);
-    expect(await run("none", "detective")).toBe(0);
+    expect(await run("between,twice")).toBe(2);
+    expect(await run("all")).toBe(3);
+    expect(await run("none")).toBe(0);
+    expect(await run(undefined)).toBe(0);
   });
 
   describe("finding sources (ADR 0070)", () => {
@@ -1115,9 +1110,9 @@ describe("review modes", () => {
       structuredOutput: out({ files_reviewed: ["src/a.ts"], findings: [finding(`k9 ${unitOf(r)}`, lineOfUnit[unitOf(r)])] }),
     });
 
-    test("every finding of a detective run names its calls, and an ADR notice names the engine alone", async () => {
+    test("every finding of a K9 run names its calls, and an ADR notice names the engine alone", async () => {
       const provider = byKind(reviewAnswer, k9OwnLine, 4);
-      const result = await reviewChange(withAdr(), detective(), coreDeps(provider).deps);
+      const result = await reviewChange(withAdr(), k9(), coreDeps(provider).deps);
       const { model } = result.provider;
       const byTitle = new Map(result.findings.map((f) => [f.title, f.sources]));
       expect(byTitle.get("review found this")).toEqual([{ call: "patrol", provider: "fake", model }]);
@@ -1149,7 +1144,7 @@ describe("review modes", () => {
         }),
         4,
       );
-      const result = await reviewChange(branchInput(), detective(), coreDeps(provider).deps);
+      const result = await reviewChange(branchInput(), k9(), coreDeps(provider).deps);
       const { model } = result.provider;
       const merged = result.findings.filter((f) => f.line === 3);
       expect(merged).toHaveLength(1);
@@ -1173,7 +1168,7 @@ describe("review modes", () => {
         }),
         4,
       );
-      const result = await reviewChange(branchInput(), detective(), coreDeps(provider).deps);
+      const result = await reviewChange(branchInput(), k9(), coreDeps(provider).deps);
       const merged = result.findings.filter((f) => f.line === 3);
       expect(merged).toHaveLength(1);
       expect(merged[0].sources).toEqual([
@@ -1194,7 +1189,7 @@ describe("review modes", () => {
       const verifier = new FakeProvider([() => ({ costUsd: 0.1, structuredOutput: verdicts })]);
       const verified = await reviewChange(
         branchInput(),
-        { ...reviewOptionsOf(loadConfig({ WACHIMAN_VERIFY: "1" }), 5) },
+        { ...reviewOptionsOf(explicitConfig({ WACHIMAN_VERIFY: "1" }), 5) },
         coreDeps(
           byKind(reviewAnswer, () => ({}), 1),
           verifier,
@@ -1246,18 +1241,18 @@ describe("review modes", () => {
       expect(provider.requests.some(isOwn)).toBe(false);
       expect(result.provider.ownPrompt).toBeUndefined();
       expect(result.execution.calls).toBe(1);
-      const detectiveRun = byRole({});
-      await reviewChange(branchInput(), detective(), coreDeps(detectiveRun).deps);
-      expect(detectiveRun.requests).toHaveLength(4);
+      const k9Run = byRole({});
+      await reviewChange(branchInput(), k9(), coreDeps(k9Run).deps);
+      expect(k9Run.requests).toHaveLength(4);
     });
 
     test("the prompts of patrol's call and of the K9 units are the same with the feature on and off (AC5)", async () => {
       const prompts = (rs: ProviderRequest[], keep: (r: ProviderRequest) => boolean) =>
         rs.filter(keep).map((r) => requestPromptText(r).replace(/\/\S*wachiman[^\s/]*/g, "<dir>"));
       const off = byRole({});
-      await reviewChange(branchInput(), detective(), coreDeps(off).deps);
+      await reviewChange(branchInput(), k9(), coreDeps(off).deps);
       const on = byRole({ own: ownAnswer() });
-      await reviewChange(branchInput({ ownPrompt: ownPrompt() }), detective(), coreDeps(on).deps);
+      await reviewChange(branchInput({ ownPrompt: ownPrompt() }), k9(), coreDeps(on).deps);
       expect(prompts(on.requests, (r) => !isOwn(r) && !isK9(r))).toEqual(prompts(off.requests, (r) => !isK9(r)));
       expect(prompts(on.requests, isK9)).toEqual(prompts(off.requests, isK9));
       expect(prompts(on.requests, isK9)).toHaveLength(3);
@@ -1284,9 +1279,9 @@ describe("review modes", () => {
       expect(result.findings.find((f) => f.title === "review found this")?.sources?.[0].call).toBe("patrol");
     });
 
-    test("the own prompt's call is not a K9 unit: detective keeps its three units and adds this call (1 + 3 + 1)", async () => {
+    test("the own prompt's call is not a K9 unit: the K9 run keeps its three units and adds this call (1 + 3 + 1)", async () => {
       const provider = byRole({ own: ownAnswer() });
-      const result = await reviewChange(branchInput({ ownPrompt: ownPrompt() }), detective(), coreDeps(provider).deps);
+      const result = await reviewChange(branchInput({ ownPrompt: ownPrompt() }), k9(), coreDeps(provider).deps);
       expect(provider.requests).toHaveLength(5);
       expect(provider.requests.filter(isOwn)).toHaveLength(1);
       expect(provider.requests.filter(isK9)).toHaveLength(3);
@@ -1295,7 +1290,7 @@ describe("review modes", () => {
 
     test("a batch with no code still makes the own prompt's call, and nothing else beside patrol", async () => {
       const provider = byRole({ review: reviewsItsFiles, own: () => ({ costUsd: 0.1, structuredOutput: out({}) }) });
-      const result = await reviewChange(inputOf(["docs/guide.md"], { ownPrompt: ownPrompt() }), detective(), coreDeps(provider).deps);
+      const result = await reviewChange(inputOf(["docs/guide.md"], { ownPrompt: ownPrompt() }), k9(), coreDeps(provider).deps);
       expect(provider.requests).toHaveLength(2);
       expect(provider.requests.filter(isK9)).toHaveLength(0);
       expect(result.execution.calls).toBe(2);
@@ -1546,7 +1541,7 @@ describe("review modes", () => {
         const { deps, logs } = coreDeps(provider);
         await reviewChange(
           inputOf(["src/a.ts", "src/b.ts"], { ownPrompt: ownPrompt() }, 600),
-          options({ mode: "detective", totalBudgetUsd: 1.2, batchBudgetUsd: 0.75, batchLines: 1000 }),
+          options({ lenses: "all", totalBudgetUsd: 1.2, batchBudgetUsd: 0.75, batchLines: 1000 }),
           deps,
         );
         const skippedLines = logs.filter((l) => l.includes("room for the review call only"));
@@ -1690,7 +1685,7 @@ describe("review modes", () => {
 
     test("a batch with no code gets the file's text as its task too", async () => {
       const provider = insteadProvider(reviewsItsFiles);
-      await reviewChange(inputOf(["docs/guide.md"], { ownPrompt: ownPrompt() }), detective(), coreDeps(provider).deps);
+      await reviewChange(inputOf(["docs/guide.md"], { ownPrompt: ownPrompt() }), k9(), coreDeps(provider).deps);
       expect(provider.requests).toHaveLength(1);
       expect(isInstead(provider.requests[0])).toBe(true);
     });
@@ -1698,9 +1693,9 @@ describe("review modes", () => {
     test("K9 units run as before, with the same prompts (AC9b)", async () => {
       const dir = (rs: ProviderRequest[]) => rs.filter(isK9).map((r) => requestPromptText(r).replace(/\/\S*wachiman[^\s/]*/g, "<dir>"));
       const off = insteadProvider();
-      await reviewChange(branchInput(), detective(), coreDeps(off).deps);
+      await reviewChange(branchInput(), k9(), coreDeps(off).deps);
       const on = insteadProvider();
-      await reviewChange(branchInput({ ownPrompt: ownPrompt() }), detective(), coreDeps(on).deps);
+      await reviewChange(branchInput({ ownPrompt: ownPrompt() }), k9(), coreDeps(on).deps);
       expect(dir(on.requests)).toHaveLength(3);
       expect(dir(on.requests)).toEqual(dir(off.requests));
       expect(on.requests.filter(isK9).some(isInstead)).toBe(false);
@@ -1742,14 +1737,15 @@ describe("review modes", () => {
     });
 
     test("no extra call is made: the count equals the off state's (AC9e)", async () => {
-      for (const [mode, expected] of [
-        ["patrol", 1],
-        ["detective", 4],
+      for (const [lenses, expected] of [
+        [undefined, 1],
+        ["all", 4],
       ] as const) {
+        const extra = lenses === undefined ? {} : { lenses };
         const off = insteadProvider();
-        const offResult = await reviewChange(branchInput(), options({ mode }), coreDeps(off).deps);
+        const offResult = await reviewChange(branchInput(), options(extra), coreDeps(off).deps);
         const on = insteadProvider();
-        const onResult = await reviewChange(branchInput({ ownPrompt: ownPrompt() }), options({ mode }), coreDeps(on).deps);
+        const onResult = await reviewChange(branchInput({ ownPrompt: ownPrompt() }), options(extra), coreDeps(on).deps);
         expect(off.requests).toHaveLength(expected);
         expect(on.requests).toHaveLength(expected);
         expect(onResult.execution.calls).toBe(offResult.execution.calls);
@@ -1761,7 +1757,7 @@ describe("review modes", () => {
       const { deps, logs } = coreDeps(provider);
       const result = await reviewChange(
         inputOf(["src/a.ts", "src/b.ts"], { ownPrompt: ownPrompt() }, 600),
-        options({ mode: "detective", totalBudgetUsd: 1.2, batchBudgetUsd: 0.75, batchLines: 1000 }),
+        options({ lenses: "all", totalBudgetUsd: 1.2, batchBudgetUsd: 0.75, batchLines: 1000 }),
         deps,
       );
       expect(result.batches).toHaveLength(2);

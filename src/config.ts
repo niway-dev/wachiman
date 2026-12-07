@@ -1,6 +1,6 @@
-/** The `WACHIMAN_*` settings, read once, with the old `CLAUDE_REVIEW_*` names as a fallback. */
+/** The `WACHIMAN_*` settings, read once. */
 import { DEFAULT_MODELS } from "./providers";
-import { DEFAULT_MODE, REVIEW_MODES, parseMode, type ReviewMode } from "./lenses";
+import { DEFAULT_MODE, REVIEW_MODES, parseMode, retiredModeNotice, type ReviewMode } from "./lenses";
 import { EXP_PROMPT_VERSIONS, type ExpPromptVersion } from "./prompt-v2";
 import { DEFAULT_CALL_TIMEOUT_S, DEFAULT_EFFORT, DEFAULT_MAX_TURNS, EFFORTS, type Effort } from "./providers/types";
 
@@ -26,21 +26,28 @@ export type LimitMode = "fail" | "notice";
 export type LedgerUnavailableMode = "run" | "stop";
 
 export interface EngineConfig {
-  /** Total per review invocation, USD. */
+  /**
+   * Total per review invocation, USD. An anti-runaway safety fuse (default 10), not the cost of a typical
+   * review: Wachiman measures what each run spends, and the limit people steer by is `maxDailyRuns`.
+   */
   budgetUsd: number;
   /**
    * `WACHIMAN_AUTO_BUDGET_USD`: the most all automatic runs on one pull request may spend
    * together (the first review, push reviews, thread runs), summed from the engine's own signed
-   * footers. The operator's `comment` is not limited by it.
+   * footers. The operator's `comment` is not limited by it. Another safety fuse (default 20).
    */
   autoBudgetUsd: number;
   /**
-   * `WACHIMAN_SIZE_GATE_USD`: deprecated (ADR 0062). The gate is the room the run may spend
-   * (`batchRoom` in engine.ts), so this value gates nothing. It is still read and validated so a
-   * caller that sets it does not fail; one deprecation line is logged when it is set, none when it
-   * is not. Removed in the next major version.
+   * `WACHIMAN_MAX_DAILY_RUNS`: the most automatic review runs of one repository per UTC day (default 20,
+   * `0` is unlimited). Checked by the workflow job against the GitHub API with the job's own token; the
+   * operator's `/wachiman review` and `--force` are not limited by it.
    */
-  sizeGateUsd?: number;
+  maxDailyRuns: number;
+  /**
+   * `WACHIMAN_LOCAL_DAILY_BUDGET_USD`: the most `wachiman local` may spend per UTC day, read from the usage log
+   * on this machine. Unset means no cap.
+   */
+  localDailyBudgetUsd?: number;
   /**
    * `WACHIMAN_APPROVE_MAX_USD`: the most an operator's `/wachiman review --budget N --head SHA`
    * may approve for one run (default 20). Above it the command is refused and the skip comment
@@ -103,6 +110,8 @@ export interface EngineConfig {
    * `patrol`. A command on one pull request (`/wachiman detective`) replaces it for that run.
    */
   mode: ReviewMode;
+  /** `WACHIMAN_LENSES`: the undocumented research hook (ADR 0078) that runs K9 units beside patrol, to isolate what Patrol misses. Unset means none. */
+  lenses?: string;
   /** Where `mode` came from, as for `modelSource`; `command` is set by the review that honours the command. */
   modeSource?: ModeSource;
   /**
@@ -139,7 +148,8 @@ export interface EngineConfig {
   exclude: string[];
   /**
    * `WACHIMAN_VERIFY`: after the batches, one more call tries to refute every finding above
-   * `info` before it is posted (ADR 0027). Off by default; enabled only by `1` or `true`.
+   * `info` before it is posted (ADR 0027). On by default since v2 (ADR 0078); `0` or `false` turns it off.
+   * A provider with no verifier model (`WACHIMAN_VERIFIER_MODEL`) runs without it unless it was asked for.
    */
   verify: boolean;
   /** `WACHIMAN_VERIFY_BUDGET_USD`: the verifier's reserve, taken out of `budgetUsd` (at most half of it). */
@@ -173,8 +183,8 @@ export interface EngineConfig {
   priorityTrial: boolean;
   /**
    * `WACHIMAN_MEMORY_PROPOSALS`: a thread reply may propose an entry for repository memory from the
-   * operator's instruction (layer 5); the operator approves it with `/wachiman remember <id>`. Off by
-   * default; enabled only by `1` or `true`. Read by the thread-only run.
+   * operator's instruction (layer 5); the operator approves it with `/wachiman remember <id>`. On by
+   * default since v2 (ADR 0078); `0` or `false` turns it off. Read by the thread-only run.
    */
   memoryProposals: boolean;
   /**
@@ -195,8 +205,8 @@ export interface EngineConfig {
    */
   contextLsp: ContextLspSetting;
   /**
-   * `WACHIMAN_CONTEXT_GRAPH` (`1`, `true`, `0`, `false`; unset means off): build the context graph once per review and
-   * put it before every per-part block of the prompt (ADR 0074).
+   * `WACHIMAN_CONTEXT_GRAPH` (`1`, `true`, `0`, `false`; unset means on since v2, ADR 0078): build the context graph
+   * once per review and put it before every per-part block of the prompt (ADR 0074).
    */
   contextGraph: boolean;
   /** `WACHIMAN_CONTEXT_GRAPH_BYTES`: the byte budget of the rendered graph block. A positive integer, default 24576. */
@@ -213,13 +223,24 @@ export interface EngineConfig {
    */
   expStaticSystemPrompt: boolean;
   /**
-   * `WACHIMAN_EXP_PROMPT` (`v2`; unset or empty means the released prompt): experimental lean adversarial
-   * Patrol prompt (Arm D). Operator environment only; never read from `.wachiman.yml`. Any other value is a usage error.
+   * `WACHIMAN_EXP_PROMPT` (`v1` or `v2`; unset or empty means `v2`): Patrol v2 is the lean adversarial prompt plus the
+   * checked hunk ledger. `v1` is the rollback to the pre-2.0 prompt without the ledger. Operator environment only; never
+   * read from `.wachiman.yml`. Any other value is a usage error.
    */
   expPrompt?: ExpPromptVersion;
 }
 
 export const DEFAULT_CONTEXT_GRAPH_BYTES = 24 * 1024;
+
+/**
+ * The money settings below are anti-runaway safety fuses, not the cost of a typical review (ADR 0078): Wachiman
+ * measures every run, and the limit people steer by is the daily one.
+ */
+export const DEFAULT_BUDGET_USD = 10;
+export const DEFAULT_AUTO_BUDGET_USD = 20;
+export const DEFAULT_BATCH_BUDGET_USD = 1.5;
+/** Automatic review runs of one repository per UTC day; `0` is unlimited. */
+export const DEFAULT_MAX_DAILY_RUNS = 20;
 
 export const CONTEXT_LSP_SETTINGS = ["auto", "on", "off"] as const;
 export type ContextLspSetting = (typeof CONTEXT_LSP_SETTINGS)[number];
@@ -242,46 +263,26 @@ export const DEFAULT_VERIFIER_MODEL = "claude-opus-5-5";
 
 type Env = Record<string, string | undefined>;
 
-/**
- * `WACHIMAN_<name>`, else the deprecated `CLAUDE_REVIEW_<name>` (with a one-line notice on
- * stderr), else undefined. An empty value counts as unset.
- */
-export function readSetting(env: Env, name: string, warn: (line: string) => void) {
+/** `WACHIMAN_<name>`. An empty value counts as unset. (The `CLAUDE_REVIEW_<name>` names of v1 are no longer read.) */
+export function readSetting(env: Env, name: string, _warn?: (line: string) => void) {
   const current = env[`WACHIMAN_${name}`];
-  if (current !== undefined && current !== "") return current;
-  const old = env[`CLAUDE_REVIEW_${name}`];
-  if (old !== undefined && old !== "") {
-    warn(`CLAUDE_REVIEW_${name} is deprecated; use WACHIMAN_${name}.`);
-    return old;
-  }
-  return undefined;
+  return current !== undefined && current !== "" ? current : undefined;
 }
 
 /**
- * `WACHIMAN_EFFORT`, else the deprecated `WACHIMAN_REASONING_EFFORT` (Codex only before),
- * else the default. An unknown value is a configuration error: a silent fallback would run the
- * review at an effort nobody chose.
+ * `WACHIMAN_EFFORT`, else the default. An unknown value is a configuration error: a silent fallback
+ * would run the review at an effort nobody chose.
  */
-function readEffort(env: Env, warn: (line: string) => void): { value: Effort; source: SettingSource } {
-  const current = readSetting(env, "EFFORT", warn);
-  const old = readSetting(env, "REASONING_EFFORT", () => {});
-  let name = "WACHIMAN_EFFORT";
-  let raw = current;
-  if (old !== undefined) {
-    warn("WACHIMAN_REASONING_EFFORT is deprecated; use WACHIMAN_EFFORT.");
-    if (raw === undefined) {
-      raw = old;
-      name = "WACHIMAN_REASONING_EFFORT";
-    }
-  }
+function readEffort(env: Env): { value: Effort; source: SettingSource } {
+  const raw = readSetting(env, "EFFORT");
   if (raw === undefined) return { value: DEFAULT_EFFORT, source: "default" };
   if (!(EFFORTS as readonly string[]).includes(raw)) {
-    throw new UsageError(`${name} must be one of ${EFFORTS.join(", ")}, got "${raw}".`);
+    throw new UsageError(`WACHIMAN_EFFORT must be one of ${EFFORTS.join(", ")}, got "${raw}".`);
   }
   return { value: raw as Effort, source: "env" };
 }
 
-/** `WACHIMAN_MODE`, else the default; an unknown value warns and runs as patrol. */
+/** `WACHIMAN_MODE`, else the default; an unknown value warns and runs as patrol, and a retired one (`detective`, `patrol-v2`) says so. */
 function readMode(env: Env, warn: (line: string) => void): { value: ReviewMode; source: SettingSource } {
   const raw = readSetting(env, "MODE", warn);
   if (raw === undefined) return { value: DEFAULT_MODE, source: "default" };
@@ -290,6 +291,8 @@ function readMode(env: Env, warn: (line: string) => void): { value: ReviewMode; 
     warn(`WACHIMAN_MODE must be one of ${REVIEW_MODES.join(", ")}, got "${raw}"; reviewing as ${DEFAULT_MODE}.`);
     return { value: DEFAULT_MODE, source: "env" };
   }
+  const retired = retiredModeNotice(raw);
+  if (retired !== undefined) warn(`WACHIMAN_MODE: ${retired}.`);
   return { value: mode, source: "env" };
 }
 
@@ -305,8 +308,27 @@ function readRanker(env: Env, warn: (line: string) => void): { value: RankerSett
   return { value, source: "env" };
 }
 
+/** The v1 settings that v2.0.0 stopped reading (ADR 0078): one line each, so a caller that still sets one learns it does nothing. */
+export function removedSettingNotices(env: Env): string[] {
+  const set = (name: string) => (env[name] ?? "").trim() !== "";
+  const notices: string[] = [];
+  if (set("WACHIMAN_SIZE_GATE_USD") || set("CLAUDE_REVIEW_SIZE_GATE_USD")) {
+    notices.push("WACHIMAN_SIZE_GATE_USD was removed in v2.0.0 and is ignored: the room gate uses `budget_usd` and `auto_budget_usd`.");
+  }
+  if (set("WACHIMAN_REASONING_EFFORT"))
+    notices.push("WACHIMAN_REASONING_EFFORT was removed in v2.0.0 and is ignored: use WACHIMAN_EFFORT.");
+  const legacy = Object.keys(env).filter((k) => k.startsWith("CLAUDE_REVIEW_") && k !== "CLAUDE_REVIEW_SIZE_GATE_USD" && set(k));
+  if (legacy.length > 0) {
+    notices.push(
+      `${legacy.join(", ")} ${legacy.length === 1 ? "was" : "were"} removed in v2.0.0 and ${legacy.length === 1 ? "is" : "are"} ignored: use the WACHIMAN_ name.`,
+    );
+  }
+  return notices;
+}
+
 export function loadConfig(env: Env, warn: (line: string) => void = console.error): EngineConfig {
-  const get = (name: string) => readSetting(env, name, warn);
+  for (const notice of removedSettingNotices(env)) warn(notice);
+  const get = (name: string) => readSetting(env, name);
   const number = (name: string, fallback: number, integer = false) => {
     const raw = get(name);
     if (raw === undefined) return fallback;
@@ -316,7 +338,7 @@ export function loadConfig(env: Env, warn: (line: string) => void = console.erro
     }
     return value;
   };
-  const effort = readEffort(env, warn);
+  const effort = readEffort(env);
   const mode = readMode(env, warn);
   const ranker = readRanker(env, warn);
   const onProviderUnavailable = get("ON_PROVIDER_UNAVAILABLE") ?? "warn";
@@ -334,7 +356,7 @@ export function loadConfig(env: Env, warn: (line: string) => void = console.erro
   }
   const verifyRaw = get("VERIFY");
   if (verifyRaw !== undefined && verifyRaw !== "0" && verifyRaw !== "1" && verifyRaw !== "true" && verifyRaw !== "false") {
-    throw new UsageError(`WACHIMAN_VERIFY must be 1, true, 0 or false (unset means off), got "${verifyRaw}".`);
+    throw new UsageError(`WACHIMAN_VERIFY must be 1, true, 0 or false (unset means on), got "${verifyRaw}".`);
   }
   const verifyMinSeverity = get("VERIFY_MIN_SEVERITY") ?? DEFAULT_VERIFY_MIN_SEVERITY;
   if (!(VERIFY_MIN_SEVERITIES as readonly string[]).includes(verifyMinSeverity)) {
@@ -342,16 +364,18 @@ export function loadConfig(env: Env, warn: (line: string) => void = console.erro
   }
   const verifierModelFromEnv = get("VERIFIER_MODEL");
   const verifierModel = verifierModelFromEnv ?? (provider === "claude-code" ? DEFAULT_VERIFIER_MODEL : undefined);
-  // Verification is opt-in, including when a verifier model is configured.
-  const verify = verifyRaw === "1" || verifyRaw === "true";
-  if (verify && verifierModel === undefined) {
+  // Verification is on by default (ADR 0078). A provider with no verifier model cannot run the default, so the default
+  // quietly stays off there; only an explicit request for it, without a model to run it on, is a configuration error.
+  const verifyAsked = verifyRaw === "1" || verifyRaw === "true";
+  const verify = verifyRaw === undefined ? verifierModel !== undefined : verifyAsked;
+  if (verifyAsked && verifierModel === undefined) {
     throw new UsageError(
       `WACHIMAN_VERIFY needs WACHIMAN_VERIFIER_MODEL with the ${provider} provider: the default verifier is a Claude model.`,
     );
   }
   const memoryProposalsRaw = get("MEMORY_PROPOSALS");
   if (memoryProposalsRaw !== undefined && !["0", "1", "true", "false"].includes(memoryProposalsRaw)) {
-    throw new UsageError(`WACHIMAN_MEMORY_PROPOSALS must be 1, true, 0 or false (unset means off), got "${memoryProposalsRaw}".`);
+    throw new UsageError(`WACHIMAN_MEMORY_PROPOSALS must be 1, true, 0 or false (unset means on), got "${memoryProposalsRaw}".`);
   }
   const contextLspRaw = get("CONTEXT_LSP") ?? "auto";
   if (contextLspRaw !== "auto" && contextLspRaw !== "on" && contextLspRaw !== "off") {
@@ -359,14 +383,14 @@ export function loadConfig(env: Env, warn: (line: string) => void = console.erro
   }
   const contextGraphRaw = get("CONTEXT_GRAPH");
   if (contextGraphRaw !== undefined && !["0", "1", "true", "false"].includes(contextGraphRaw)) {
-    throw new UsageError(`WACHIMAN_CONTEXT_GRAPH must be 1, true, 0 or false (unset means off), got "${contextGraphRaw}".`);
+    throw new UsageError(`WACHIMAN_CONTEXT_GRAPH must be 1, true, 0 or false (unset means on), got "${contextGraphRaw}".`);
   }
   const expStaticRaw = env.WACHIMAN_EXP_STATIC_SYSTEM_PROMPT;
   // Experimental operator-only rollout (explicit exception to ADR 0064's per-repository `.wachiman.yml`
   // rule while the prompt is measured, matching `WACHIMAN_CONTEXT_GRAPH`): applies to both local and review runs.
   const expPromptRaw = env.WACHIMAN_EXP_PROMPT?.trim();
   if (expPromptRaw && !(EXP_PROMPT_VERSIONS as readonly string[]).includes(expPromptRaw)) {
-    throw new UsageError(`WACHIMAN_EXP_PROMPT must be v2 (unset means the released prompt), got "${expPromptRaw}".`);
+    throw new UsageError(`WACHIMAN_EXP_PROMPT must be v1 or v2 (unset means v2), got "${expPromptRaw}".`);
   }
   const confidenceRaw = get("CONFIDENCE");
   if (confidenceRaw !== undefined && !["0", "1", "true", "false"].includes(confidenceRaw)) {
@@ -404,24 +428,21 @@ export function loadConfig(env: Env, warn: (line: string) => void = console.erro
       `WACHIMAN_PROVIDER ${provider} cannot run in a job that holds an OIDC request token: its sandbox can read it from the engine's environment. Use claude-code, or call review.yml instead of wachiman-platform.yml.`,
     );
   }
-  // Deprecated and without effect (ADR 0062): validated like before, and said once when it is set.
-  // Read once, so a legacy CLAUDE_REVIEW_ name is reported once: NaN is the fallback of an unset value,
-  // and a set one is finite and above 0.
-  const sizeGate = number("SIZE_GATE_USD", Number.NaN);
-  const sizeGateUsd = Number.isNaN(sizeGate) ? undefined : sizeGate;
-  if (sizeGateUsd !== undefined) {
-    warn(
-      "WACHIMAN_SIZE_GATE_USD (size_gate_usd) is deprecated and no longer gates a review: the gate is the room the run may spend. Remove it; it will be removed in the next major version.",
-    );
+  // `0` is a valid value (unlimited), unlike the money settings, which must be above 0.
+  const maxDailyRunsRaw = get("MAX_DAILY_RUNS");
+  const maxDailyRuns = maxDailyRunsRaw === undefined ? DEFAULT_MAX_DAILY_RUNS : Number(maxDailyRunsRaw);
+  if (!Number.isInteger(maxDailyRuns) || maxDailyRuns < 0) {
+    throw new UsageError(`WACHIMAN_MAX_DAILY_RUNS must be a whole number of runs, 0 or more (0 is unlimited), got "${maxDailyRunsRaw}".`);
   }
   return {
-    budgetUsd: number("BUDGET_USD", 3),
-    autoBudgetUsd: number("AUTO_BUDGET_USD", 6),
-    sizeGateUsd,
+    budgetUsd: number("BUDGET_USD", DEFAULT_BUDGET_USD),
+    autoBudgetUsd: number("AUTO_BUDGET_USD", DEFAULT_AUTO_BUDGET_USD),
+    maxDailyRuns,
+    localDailyBudgetUsd: get("LOCAL_DAILY_BUDGET_USD") === undefined ? undefined : number("LOCAL_DAILY_BUDGET_USD", 0),
     approveMaxUsd: number("APPROVE_MAX_USD", 20),
     threadsBudgetUsd: number("THREADS_BUDGET_USD", 0.25),
     trigger: trigger || undefined,
-    batchBudgetUsd: number("BATCH_BUDGET_USD", 0.75),
+    batchBudgetUsd: number("BATCH_BUDGET_USD", DEFAULT_BATCH_BUDGET_USD),
     answerBudgetUsd: number("ANSWER_BUDGET_USD", 1),
     batchLines: number("BATCH_LINES", 1000, true),
     batchChars: number("BATCH_CHARS", 140000, true),
@@ -435,6 +456,7 @@ export function loadConfig(env: Env, warn: (line: string) => void = console.erro
     effort: effort.value,
     effortSource: effort.source,
     mode: mode.value,
+    ...(get("LENSES") !== undefined ? { lenses: get("LENSES")! } : {}),
     modeSource: mode.source,
     maxTurns: number("MAX_TURNS", DEFAULT_MAX_TURNS, true),
     callTimeoutS: number("CALL_TIMEOUT_S", DEFAULT_CALL_TIMEOUT_S, true),
@@ -451,12 +473,12 @@ export function loadConfig(env: Env, warn: (line: string) => void = console.erro
     verifyMinSeverity: verifyMinSeverity as VerifyMinSeverity,
     confidence: confidenceRaw === "1" || confidenceRaw === "true",
     priorityTrial: get("PRIORITY_TRIAL") === "1",
-    memoryProposals: memoryProposalsRaw === "1" || memoryProposalsRaw === "true",
+    memoryProposals: memoryProposalsRaw === undefined || memoryProposalsRaw === "1" || memoryProposalsRaw === "true",
     ranker: ranker.value,
     rankerSource: ranker.source,
     rankerUrl: env.WACHIMAN_RANKER_URL?.trim() || undefined,
     contextLsp: contextLspRaw,
-    contextGraph: contextGraphRaw === "1" || contextGraphRaw === "true",
+    contextGraph: contextGraphRaw === undefined || contextGraphRaw === "1" || contextGraphRaw === "true",
     contextGraphBytes: number("CONTEXT_GRAPH_BYTES", DEFAULT_CONTEXT_GRAPH_BYTES, true),
     dumpPrompts: get("DUMP_PROMPTS")?.trim() || undefined,
     expStaticSystemPrompt: expStaticRaw === "1" || expStaticRaw === "true",

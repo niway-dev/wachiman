@@ -2,9 +2,9 @@ import { describe, expect, test } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { loadConfig } from "../config";
 import { GhError, review, type Deps, type GhFn, type ReviewOutput } from "../engine";
 import { requestPromptText, type ProviderAdapter, type ProviderRequest, type ProviderResult } from "../providers/types";
+import { explicitConfig } from "../test-config";
 
 // Which files select memory on the GitHub path: the files the run reviews, not every changed one.
 
@@ -69,7 +69,7 @@ async function run(words: string[]) {
   const deps: Deps = {
     gh,
     provider: new FakeProvider(),
-    config: loadConfig({ WACHIMAN_VERIFY: "0", WACHIMAN_TRIGGER: "synchronize", WACHIMAN_MODEL: "claude-sonnet-5-5" }),
+    config: explicitConfig({ WACHIMAN_VERIFY: "0", WACHIMAN_TRIGGER: "synchronize", WACHIMAN_MODEL: "claude-sonnet-5-5" }),
     repoDir: mkdtempSync(join(tmpdir(), "memory-gh-head-")),
     log: () => {},
     warn: () => {},

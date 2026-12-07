@@ -151,7 +151,7 @@ All names are in `src/engine.ts` unless a file is given.
    [precision](precision.md). *Why of the no-rationing sentence:* the model reasons about effort it cannot see; the harness owns the budget, so
    the model should not trade coverage for it.
 
-   *Sibling conventions.* Only when `review.sibling_conventions` is on at the base commit (ADR 0064, off by default), after the risk paragraph (`RISK_PARAGRAPH`) and before the claims, comment
+   *Sibling conventions.* Only when `review.sibling_conventions` is on at the base commit (ADR 0064; on by default since v2.0.0, ADR 0078), after the risk paragraph (`RISK_PARAGRAPH`) and before the claims, comment
    and flow-question paragraphs, every batch prompt carries `SIBLING_CONVENTIONS_PARAGRAPH`. When the
    part adds a new member to a group of siblings (a route, controller, handler, use case), the model
    reads two or three siblings in the repository, lists the conventions all of them share (guards,
@@ -231,7 +231,7 @@ All names are in `src/engine.ts` unless a file is given.
    `⚪🏛️ Info · adr` finding for every reviewed file under a `docs/adr/` directory, deduplicated with
    the model's findings the same way.
 
-   **Verification (off by default; on with `WACHIMAN_VERIFY=1`, `verify: true` or `local --verify`).** When on,
+   **Verification (on by default since v2.0.0, ADR 0078; off with `WACHIMAN_VERIFY=0`, `verify: false` or `local --no-verify`).** When on,
    `verifyFindings` makes one more call after dedupe ([ADR 0027](adr/0027-one-verifier-call-per-pull-request-drops-a-finding-only-with-a-checked-disproof.md)).
    `selectCandidates` takes every finding above `info`; `buildVerifyPrompt` (`src/verify.ts`)
    gives each one 15 head lines on each side of its cited line, plus the hunks of the cited files
@@ -663,8 +663,7 @@ the second adapter does not fit.
 
 ## Configuration
 
-Settings are read once by `loadConfig` in `src/config.ts`; each `WACHIMAN_X` falls back to the
-deprecated `CLAUDE_REVIEW_X` with a notice. The variables, their defaults and the workflow inputs
+Settings are read once by `loadConfig` in `src/config.ts`; the old `CLAUDE_REVIEW_X` names were removed in v2.0.0 and `removedSettingNotices` reports a set one. The variables, their defaults and the workflow inputs
 that set them are listed in [configuration.md](configuration.md), the one home for defaults, and
 [cli.md](cli.md) describes the command line. This page does not repeat them.
 

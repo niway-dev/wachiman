@@ -78,20 +78,21 @@ shared `locatePrompt` in `src/providers/locate.ts`; Codex was not run for that c
   ChatGPT account. The first CI run with an API key is the check. The local mode above never uses
   it: it lends the CLI's own sign-in.
 
-## In local mode (experimental)
+## In local mode
 
-`wachiman local` can run on your signed-in `codex` instead of `claude`, behind a switch
+`wachiman local` can run on your signed-in `codex` instead of `claude`. It was behind an experimental
+switch (`WACHIMAN_EXP_LOCAL_CODEX=1`) until v2.0.0; since then `WACHIMAN_PROVIDER=codex` is enough, and a script that still
+sets the switch keeps working
 ([ADR 0073](../adr/0073-the-local-review-may-run-on-the-signed-in-codex-behind-an-experimental-switch.md)).
-It exists to compare the two providers on the same changes; it may change or go.
+It exists to compare the two providers on the same changes.
 
 ```sh
 codex login            # once, with your ChatGPT account (or an API key, through codex itself)
-WACHIMAN_PROVIDER=codex WACHIMAN_EXP_LOCAL_CODEX=1 \
+WACHIMAN_PROVIDER=codex \
 WACHIMAN_MODEL=gpt-6.2-sol WACHIMAN_EFFORT=high WACHIMAN_PRICE_PER_MTOK="2,0.1,10,5" \
-wachiman local --mode detective
+wachiman local
 ```
 
-Without `WACHIMAN_EXP_LOCAL_CODEX=1`, `WACHIMAN_PROVIDER=codex` stops `local` with exit 2.
 `gpt-6.2-sol` is not in the price table, so it needs `WACHIMAN_PRICE_PER_MTOK`; the figures above
 are `gpt-6.1-sol`'s, not a confirmed quote for 6.2.
 
@@ -110,11 +111,11 @@ What changes from the GitHub mode, and how it compares with
 | Profiles | `--profile` | Refused: a profile is a Claude Code account |
 | `--verify` | The default verifier model | Needs `WACHIMAN_VERIFIER_MODEL` set to a Codex model; refused otherwise |
 
-Detective's K9 units and the verifier run through the same adapter, so every call of the run is
+The verifier runs through the same adapter, so every call of the run is
 Codex. The cost lines are Codex's token counts priced from the table below (or
 `WACHIMAN_PRICE_PER_MTOK`); on a ChatGPT sign-in they are an API-equivalent estimate, not a bill.
 Your code goes to OpenAI through your Codex account; stderr says
-`provider: codex (experimental, WACHIMAN_EXP_LOCAL_CODEX=1)` before any call. Codex's own traffic
+`provider: codex, signed in through <path>/auth.json` before any call. Codex's own traffic
 with these switches off has not been checked with a packet capture.
 
 ## Models and cost
@@ -151,9 +152,8 @@ from v1.4.0, the setting works for both providers,
 defaults to `high` and is always passed, so the model's own default no longer applies. It accepts
 `low`, `medium`, `high`, `xhigh` or `max`, and any other value stops the run at startup. A value
 from that list is still passed through as is: Codex may refuse `xhigh` or `max` for some models, so
-choose one the model accepts. `WACHIMAN_REASONING_EFFORT` is a deprecated alias that logs a
-warning; `WACHIMAN_EFFORT` wins when both are set. Before this change, the old variable was
-Codex-only, was not validated, and left the model's default in place when unset.
+choose one the model accepts. `WACHIMAN_REASONING_EFFORT`, the old name, was removed in v2.0.0 and is
+ignored with a notice.
 
 ## Verified run
 

@@ -69,11 +69,11 @@ What changes when you migrate:
 | `CLAUDE_CODE_VERSION`, `CLAUDE_CODE_SHA256` | `claude_code_version`, `claude_code_sha256` |
 | Bun version in the workflow | `bun_version` |
 | The `release-please--` branch check in the job `if:` | `skip_branch_prefixes` |
-| Old `CLAUDE_REVIEW_*` variables | Rename to the `WACHIMAN_*` input above ([cli.md](cli.md#deprecated-names)) |
+| Old `CLAUDE_REVIEW_*` variables | Removed in v2.0.0: rename to the `WACHIMAN_*` input above ([cli.md](cli.md#removed-names)) |
 | `WACHIMAN_RIPGREP` | no input in either setup: both install the pinned ripgrep in their own "Install ripgrep" step ([configuration.md](configuration.md#ripgrep)) |
 | `WACHIMAN_EXCLUDE` | no input |
 | `WACHIMAN_DRY_RUN` | no input |
-| `WACHIMAN_REASONING_EFFORT` | `effort`, new in v1.4.0 (variable `WACHIMAN_EFFORT`, default `high`, both providers); the old name still works but is deprecated and ignored when the new one is set ([configuration.md](configuration.md)). At v1.3.0 there is no input |
+| `WACHIMAN_REASONING_EFFORT` | `effort`, new in v1.4.0 (variable `WACHIMAN_EFFORT`, default `high`, both providers); the old name was removed in v2.0.0 and is ignored with a notice ([configuration.md](configuration.md)). At v1.3.0 there is no input |
 | `WACHIMAN_PRICE_PER_MTOK` | no input (Codex setting) |
 | Edits you made to the copied engine, such as `RISK_RULES` weights | not carried over |
 
@@ -214,7 +214,7 @@ covers):
 | --- | --- | --- |
 | `CLAUDE_CODE_VERSION` | `2.1.304` | Pinned Claude Code; bump by hand and run a review |
 | `WACHIMAN_BATCH_LINES` | `1000` | Changed lines per batch |
-| `WACHIMAN_BATCH_BUDGET_USD` | `0.75` | Limit for one batch call; retries count against the total |
+| `WACHIMAN_BATCH_BUDGET_USD` | `1.5` | Limit for one batch call; retries count against the total |
 | `WACHIMAN_BUDGET_USD` | `3` | Total for all batches (and retries) of one review |
 | `WACHIMAN_AUTO_BUDGET_USD` | `6` | The most all automatic runs on one pull request spend together; the same default as the reusable workflow's `auto_budget_usd` (`/wachiman review` is not limited by it) |
 | `WACHIMAN_ANSWER_BUDGET_USD` | `1` | Limit for one question |

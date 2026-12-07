@@ -1,10 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { BATCH_CONCURRENCY, GhError, review, type Deps, type GhFn, type ReviewOutput } from "./engine";
-import { loadConfig as loadConfigWithDefaults } from "./config";
 import { requestPromptText, type ProviderAdapter, type ProviderAuth, type ProviderRequest, type ProviderResult } from "./providers/types";
+import { explicitConfig } from "./test-config";
 
 /** Batches run side by side: these tests use a provider whose calls last as long as the test says. */
-const loadConfig = (env: Record<string, string | undefined>) => loadConfigWithDefaults({ WACHIMAN_VERIFY: "0", ...env });
 
 const BASE = "b".repeat(40);
 
@@ -114,7 +113,7 @@ function run(count: number, provider: TimedProvider, env: Record<string, string>
   const deps: Deps = {
     gh: fakeGh(filesOf(count), posted),
     provider,
-    config: loadConfig({ ...ONE_FILE_EACH, ...env }),
+    config: explicitConfig({ ...ONE_FILE_EACH, ...env }),
     log: (line) => {
       onLog?.(line);
       logs.push(line);

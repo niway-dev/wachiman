@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { loadConfig } from "./config";
 import {
   MAX_BODY_CHARS,
   githubReview,
@@ -18,6 +17,7 @@ import { renderMarkdown } from "./sinks/markdown";
 import { renderTerminal } from "./sinks/terminal";
 import type { ProviderAdapter, ProviderRequest, ProviderResult } from "./providers/types";
 import { validate } from "../test/support/json-schema";
+import { explicitConfig } from "./test-config";
 
 // The risk map end to end: a batch's facts and judgement items are checked, merged, rendered on
 // GitHub, in Markdown and in the terminal, and kept in result /2 only (ADR 0031).
@@ -75,7 +75,7 @@ const deps = (provider: FakeProvider): CoreDeps => ({
   engineVersion: undefined,
 });
 
-const options = (): ReviewOptions => reviewOptionsOf(loadConfig({ WACHIMAN_VERIFY: "0" }), 5);
+const options = (): ReviewOptions => reviewOptionsOf(explicitConfig({ WACHIMAN_VERIFY: "0" }), 5);
 
 const GITHUB = {
   since: null,

@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
-import { loadConfig, UsageError } from "./config";
+import { UsageError } from "./config";
 import {
   buildBatchPrompt,
   buildBatchSharedPrefix,
@@ -47,6 +47,7 @@ import {
 import { STATIC_REVIEW_SYSTEM_PROMPT } from "./providers/review-system-prompt";
 import { applyRepoSettings, parseRepoSettings } from "./repo-settings";
 import { validate } from "../test/support/json-schema";
+import { explicitConfig } from "./test-config";
 
 const FIXTURES = join(import.meta.dir, "..", "test", "fixtures");
 const ROOT = join(import.meta.dir, "..");
@@ -475,25 +476,29 @@ const besideOwn = (): NonNullable<ReviewInput["ownPrompt"]> => ({
   runs: "beside",
   readFrom: { kind: "commit", sha: "b".repeat(40) },
 });
-const options = (env: Record<string, string>, budget = 10): ReviewOptions => reviewOptionsOf(loadConfig(env), budget, "default", true);
+/** The lean prompt under test (Arm D) without the hunk ledger, which is Patrol v2's other half and has its own tests; `ledger` keeps it. */
+const options = (env: Record<string, string>, budget = 10, ledger = false): ReviewOptions => {
+  const { patrolV2, ...rest } = reviewOptionsOf(explicitConfig(env), budget, "default", true);
+  return ledger && patrolV2 ? { ...rest, patrolV2 } : rest;
+};
 
 describe("WACHIMAN_EXP_PROMPT wiring", () => {
   test("reviewOptionsOf carries expPrompt only when the operator set v2, in local and GitHub mode alike", () => {
-    expect(reviewOptionsOf(loadConfig({}), 3, "default", true).expPrompt).toBeUndefined();
-    expect("expPrompt" in reviewOptionsOf(loadConfig({}), 3)).toBe(false);
-    const on = loadConfig({ WACHIMAN_EXP_PROMPT: "v2" });
+    expect(reviewOptionsOf(explicitConfig({}), 3, "default", true).expPrompt).toBeUndefined();
+    expect("expPrompt" in reviewOptionsOf(explicitConfig({}), 3)).toBe(false);
+    const on = explicitConfig({ WACHIMAN_EXP_PROMPT: "v2" });
     expect(reviewOptionsOf(on, 3, "default", true).expPrompt).toBe("v2");
     expect(reviewOptionsOf(on, 3, "ci", false).expPrompt).toBe("v2");
   });
 
   test("an invalid value is a usage error and .wachiman.yml cannot turn it on", () => {
-    expect(() => loadConfig({ WACHIMAN_EXP_PROMPT: "v3" })).toThrow(UsageError);
-    const base = loadConfig({});
+    expect(() => explicitConfig({ WACHIMAN_EXP_PROMPT: "v3" })).toThrow(UsageError);
+    const base = explicitConfig({});
     const parsed = parseRepoSettings("model: claude-sonnet-5-5\nexp_prompt: v2\n");
     const applied = applyRepoSettings(base, parsed, { where: "base", warn: () => {} });
-    expect(applied.expPrompt).toBeUndefined();
+    expect(applied.expPrompt).toBe("v1");
     // And a yml cannot turn it off either: the operator's value stands.
-    const operator = loadConfig({ WACHIMAN_EXP_PROMPT: "v2" });
+    const operator = explicitConfig({ WACHIMAN_EXP_PROMPT: "v2" });
     expect(applyRepoSettings(operator, parseRepoSettings("model: claude-sonnet-5-5\n"), { where: "base", warn: () => {} }).expPrompt).toBe(
       "v2",
     );
@@ -543,7 +548,7 @@ describe("Arm D across the review matrix", () => {
     const provider = new RecordingProvider(handler);
     return reviewChange(
       makeInput(headDir, [CACHE_FILE, HELPER_FILE], { conversation: [thread], ownPrompt: besideOwn() }),
-      options({ WACHIMAN_MODE: "detective", ...env }),
+      options({ WACHIMAN_LENSES: "all", ...env }),
       coreDeps(provider),
     ).then((result) => ({ result, provider, headDir }));
   };
@@ -691,7 +696,7 @@ describe("Arm D across the review matrix", () => {
     }));
     const result = await reviewChange(
       makeInput(headDir, [CACHE_FILE]),
-      options({ WACHIMAN_MODE: "patrol-v2", WACHIMAN_EXP_PROMPT: "v2" }),
+      options({ WACHIMAN_EXP_PROMPT: "v2" }, 10, true),
       coreDeps(provider),
     );
     expect(provider.requests).toHaveLength(1);
@@ -706,7 +711,7 @@ describe("Arm D across the review matrix", () => {
     const both = new RecordingProvider((r) => ({ structuredOutput: out({ files_reviewed: filesOf(r), hunk_ledger: [] }) }));
     await reviewChange(
       makeInput(headDir, [CACHE_FILE]),
-      options({ WACHIMAN_MODE: "patrol-v2", WACHIMAN_EXP_PROMPT: "v2", WACHIMAN_EXP_STATIC_SYSTEM_PROMPT: "1" }),
+      options({ WACHIMAN_EXP_PROMPT: "v2", WACHIMAN_EXP_STATIC_SYSTEM_PROMPT: "1" }, 10, true),
       coreDeps(both),
     ).catch(() => undefined);
     expect(isSplitPromptRequest(both.requests[0]!)).toBe(false);
@@ -784,7 +789,7 @@ describe("Arm D across the review matrix", () => {
       await reviewChange(
         makeInput(headDir, [injected], { ownPrompt: besideOwn() }),
         options({
-          WACHIMAN_MODE: "detective",
+          WACHIMAN_LENSES: "all",
           WACHIMAN_EXP_PROMPT: "v2",
           WACHIMAN_EXP_STATIC_SYSTEM_PROMPT: split,
           WACHIMAN_CONTEXT_GRAPH: graph,
@@ -847,7 +852,16 @@ describe("Arm D with --history and ask", () => {
       structuredOutput: out({
         files_reviewed: filesOf(r),
         contracts: [{ action: "a is now 2", location: "a.ts:1", status: "closed", evidence: ["a.ts:1"] }],
-      }),
+        // Patrol v2 is the default, so the model owes its hunk ledger; without it the engine asks again.
+        hunk_ledger: [
+          {
+            hunk: "H1",
+            claims: [
+              { claim: "A plain change.", disposition: "trivial", evidence: [], why: "", if_true_severity: "", missing_evidence: "" },
+            ],
+          },
+        ],
+      } as Partial<ReviewOutput>),
     }));
     const io = { stdout: () => {}, stderr: () => {}, engineVersion: "test" };
     const code = await runLocal(parseLocalArgs(["--base", "main", "--history"]), repoDir, env, io, {
@@ -876,14 +890,29 @@ describe("Arm D with --history and ask", () => {
     expect(requestPromptText(ask.requests[0]!)).not.toContain("Where defects hide");
   });
 
-  test("runLocal turns the experiment on from the operator environment only, and a bad value stops it before any call", async () => {
+  test("runLocal runs the lean prompt by default, WACHIMAN_EXP_PROMPT=v1 is the rollback, and a bad value stops it before any call", async () => {
     const repoDir = makeBranchRepo();
     const home = tmp("lean-home-");
     const base = { HOME: home, WACHIMAN_HOME: join(home, ".wachiman"), WACHIMAN_TELEMETRY: "0", WACHIMAN_VERIFY: "0" };
     const io = { stdout: () => {}, stderr: () => {}, engineVersion: "test" };
+    const ledger = {
+      hunk_ledger: [
+        {
+          hunk: "H1",
+          claims: [{ claim: "A plain change.", disposition: "trivial", evidence: [], why: "", if_true_severity: "", missing_evidence: "" }],
+        },
+      ],
+    } as Partial<ReviewOutput>;
+    const on = new RecordingProvider((r) => ({ structuredOutput: out({ files_reviewed: filesOf(r), ...ledger }) }));
+    await runLocal(parseLocalArgs(["--base", "main"]), repoDir, base, io, { spawn: okSpawn, getProvider: () => on });
+    expect(requestPromptText(on.requests[0]!)).toContain(RULES_V2);
     const off = new RecordingProvider((r) => ({ structuredOutput: out({ files_reviewed: filesOf(r) }) }));
-    await runLocal(parseLocalArgs(["--base", "main"]), repoDir, base, io, { spawn: okSpawn, getProvider: () => off });
+    await runLocal(parseLocalArgs(["--base", "main"]), repoDir, { ...base, WACHIMAN_EXP_PROMPT: "v1" }, io, {
+      spawn: okSpawn,
+      getProvider: () => off,
+    });
     expect(requestPromptText(off.requests[0]!)).toContain(RULES);
+    expect(requestPromptText(off.requests[0]!)).not.toContain(RULES_V2);
     const bad = new RecordingProvider((r) => ({ structuredOutput: out({ files_reviewed: filesOf(r) }) }));
     // A usage error is thrown before any call, as for every other malformed setting; the CLI turns it into exit 2.
     await expect(
@@ -891,7 +920,7 @@ describe("Arm D with --history and ask", () => {
         spawn: okSpawn,
         getProvider: () => bad,
       }),
-    ).rejects.toThrow(/WACHIMAN_EXP_PROMPT must be v2/);
+    ).rejects.toThrow(/WACHIMAN_EXP_PROMPT must be v1 or v2/);
     expect(bad.requests).toHaveLength(0);
   });
 });

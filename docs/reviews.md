@@ -16,7 +16,7 @@ approves, never requests changes and never blocks a merge, including when a find
 | Open a pull request, or mark a draft ready for review | The automatic review runs. |
 | Push more commits | If your caller lists `synchronize` (the templates do), a review of only the commits that are new since the last complete review. See [Reviews on push](#reviews-on-push). Otherwise nothing. |
 | Comment `/wachiman review` (as the operator) | A review of what is new since the last complete review, or of the whole pull request if there is none. |
-| Comment `/wachiman detective` (as the operator) | A full detective review of the current head, within the configured budgets, not only what is new since the last review, and it runs even when the head was already reviewed. If it does not fit, the skip comment offers an approval command that keeps the mode. It is a patrol plus three K9 units per batch, for this pull request only, at about four times patrol's cost. Short for `/wachiman review --mode detective`. Any command that names a mode, such as `/wachiman review --mode patrol`, also reviews the whole pull request and runs on a reviewed head. See [review modes](configuration.md#review-modes). |
+| Comment `/wachiman review --mode patrol` (as the operator) | A full review of the current head, not only what is new since the last review, and it runs even when the head was already reviewed, within the configured budgets. `/wachiman detective` and `/wachiman patrol-v2` are retired words that do the same, with a notice. See [review modes](configuration.md#review-modes). |
 | Comment `/wachiman review <path> [path…]` | A review of only those paths. See [Limit a review to some paths](#limit-a-review-to-some-paths). |
 | Comment `/wachiman review --budget N --head <sha>` (as the operator) | Approves a budget of `N` dollars for the review of that one head, after a skipped review offered it. See [how to approve a budget](costs.md#how-to-approve-a-budget). |
 | Comment `/wachiman` followed by anything else | The comment is treated as a question and answered. See [Ask a question](#ask-a-question). |
@@ -205,7 +205,7 @@ full list is in the run's scratch directory as `evidence.json`; caps and limits 
 [architecture.md](architecture.md#call-site-evidence-evidencejson).
 
 With [`review.rewritten_assertions`](configuration.md#the-rewritten-assertion-rule-reviewrewritten_assertions)
-on (off by default), every batch prompt carries one rule on tests: when the diff changes logic in a source file and
+on (the default since v2.0.0), every batch prompt carries one rule on tests: when the diff changes logic in a source file and
 also rewrites the expected value of an existing assertion in the test that covers it (for example
 `toBe(true)` becomes `toBe(false)`), the model rates that test change "fix" at least and asks
 whether the new expectation matches the documented behavior. The model is told to ask a question, and

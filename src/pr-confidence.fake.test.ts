@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { loadConfig } from "./config";
 import {
   githubReview,
   githubReviewInput,
@@ -18,6 +17,7 @@ import { BLOCK_END, BLOCK_START, claimsDigest } from "./fidelity/digest";
 import { toResultV1 } from "./formats";
 import { requestPromptText, type ProviderAdapter, type ProviderRequest, type ProviderResult } from "./providers/types";
 import { validate } from "../test/support/json-schema";
+import { explicitConfig } from "./test-config";
 
 // PR Confidence through the review core, with a fake provider: the claims call, the batches'
 // assignments, the grade, and what a review that is not a full pull request review must not do.
@@ -98,7 +98,7 @@ const deps = (provider: FakeProvider): CoreDeps => ({
   engineVersion: undefined,
 });
 
-const base = (budget = 5): ReviewOptions => reviewOptionsOf(loadConfig({ WACHIMAN_VERIFY: "0" }), budget);
+const base = (budget = 5): ReviewOptions => reviewOptionsOf(explicitConfig({ WACHIMAN_VERIFY: "0" }), budget);
 const graded = (budget = 5): ReviewOptions => ({ ...base(budget), confidence: { budgetUsd: CLAIMS_BUDGET_USD } });
 
 const claimsAnswer =

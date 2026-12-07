@@ -214,6 +214,10 @@ function local(
     HOME: home,
     USER: "dev",
     WACHIMAN_VERIFY: "0",
+    WACHIMAN_EXP_PROMPT: "v1",
+    WACHIMAN_CONTEXT_GRAPH: "0",
+    WACHIMAN_BUDGET_USD: "3",
+    WACHIMAN_BATCH_BUDGET_USD: "0.75",
     ...extraEnv,
   };
   for (const [k, v] of Object.entries(env)) if (v === "<unset>") delete env[k];
@@ -343,9 +347,14 @@ describe("wachiman local --prompt (the repository's own review prompt, beside pa
 });
 
 describe("parseLocalArgs", () => {
-  test("--mode takes patrol, patrol-v2 or detective, as --mode v or --mode=v, and nothing else", () => {
-    expect(parseLocalArgs(["--mode", "detective"]).mode).toBe("detective");
+  test("--mode takes patrol, as --mode v or --mode=v; the retired detective and patrol-v2 read as patrol with a notice", () => {
     expect(parseLocalArgs(["--mode=patrol"]).mode).toBe("patrol");
+    expect(parseLocalArgs(["--mode=patrol"]).modeNotice).toBeUndefined();
+    for (const retired of ["detective", "patrol-v2"]) {
+      const args = parseLocalArgs(["--mode", retired]);
+      expect(args.mode).toBe("patrol");
+      expect(args.modeNotice).toContain(`\`${retired}\` is`);
+    }
     expect(parseLocalArgs([]).mode).toBeUndefined();
     expect(() => parseLocalArgs(["--mode", "bogus"])).toThrow(UsageError);
     expect(() => parseLocalArgs(["--mode"])).toThrow(UsageError);
@@ -639,7 +648,7 @@ describe("wachiman local", () => {
     const r = local("ok", ["--format", "json"]);
     expect(r.code).toBe(0);
     const result = JSON.parse(r.stdout);
-    expect(result.format).toBe("wachiman.review-result/1");
+    expect(result.format).toBe("wachiman.review-result/2");
     expect(result.provider.profile).toBe("default");
     expect(result.change.kind).toBe("branch");
     expect(result.execution.costUsdEstimate).toBe(0.01);
@@ -738,26 +747,19 @@ describe("wachiman local", () => {
       expect(r.stderr).not.toContain("warning: reviewing all of this");
     }, 30_000);
 
-    test("an estimate between budget_usd and the old $6 gate now warns, whatever size_gate_usd says", () => {
-      // 12 files: $3.84, above the $3 budget and below the old $6 default gate.
+    test("an estimate above budget_usd warns and the run goes on", () => {
+      // 12 files: $3.84, above the $3 budget.
       const repo = branchRepo();
-      for (const gate of [undefined, "100", "0.5"]) {
-        const r = local(
-          "ok",
-          ["--input", sizedInput(repo, 12)],
-          { WACHIMAN_MODEL: "claude-sonnet-5-5", ...(gate ? { WACHIMAN_SIZE_GATE_USD: gate } : {}) },
-          repo,
-        );
-        expect(r.code).toBe(0);
-        expect(r.stderr.match(/^warning: reviewing all of this/gm)).toHaveLength(1);
-        expect(r.calls().length).toBeGreaterThan(0);
-      }
+      const r = local("ok", ["--input", sizedInput(repo, 12)], { WACHIMAN_MODEL: "claude-sonnet-5-5" }, repo);
+      expect(r.code).toBe(0);
+      expect(r.stderr.match(/^warning: reviewing all of this/gm)).toHaveLength(1);
+      expect(r.calls().length).toBeGreaterThan(0);
     }, 60_000);
 
-    test("an estimate below budget_usd prints no warning even with a tiny size_gate_usd", () => {
+    test("an estimate below budget_usd prints no warning", () => {
       // 5 files: $1.60.
       const repo = branchRepo();
-      const r = local("ok", ["--input", sizedInput(repo, 5)], { WACHIMAN_MODEL: "claude-sonnet-5-5", WACHIMAN_SIZE_GATE_USD: "0.5" }, repo);
+      const r = local("ok", ["--input", sizedInput(repo, 5)], { WACHIMAN_MODEL: "claude-sonnet-5-5" }, repo);
       expect(r.code).toBe(0);
       expect(r.stderr).not.toContain("warning: reviewing all of this");
     }, 30_000);
@@ -862,17 +864,14 @@ describe("wachiman local", () => {
     expect(config.profiles.work).toMatchObject({ kind: "managed", configDir: join(home, ".wachiman", "claude-work") });
   }, 30_000);
 
-  test("codex is refused in local mode without the experimental switch, and another provider always", () => {
-    const r = local("ok", [], { WACHIMAN_PROVIDER: "codex" });
-    expect(r.code).toBe(2);
-    expect(r.stderr).toContain("WACHIMAN_EXP_LOCAL_CODEX=1");
-    expect(r.read("calls")).toBeUndefined();
-    const other = local("ok", [], { WACHIMAN_PROVIDER: "other", WACHIMAN_EXP_LOCAL_CODEX: "1" });
+  test("another provider than claude-code and codex is refused in local mode", () => {
+    const other = local("ok", [], { WACHIMAN_PROVIDER: "other" });
     expect(other.code).toBe(2);
-    expect(other.stderr).toContain("only on Claude Code");
+    expect(other.stderr).toContain("signed-in `claude`, or on Codex");
+    expect(other.read("calls")).toBeUndefined();
   }, 30_000);
 
-  describe("on the signed-in codex (WACHIMAN_EXP_LOCAL_CODEX=1)", () => {
+  describe("on the signed-in codex (no switch since v2.0.0)", () => {
     const CODEX_ANSWER = JSON.stringify(JSON.parse(OK_RESULT).structured_output);
     const codexStub = (bin: string) => {
       const log = join(bin, "codex-log");
@@ -901,24 +900,26 @@ echo '{"type":"turn.completed","usage":{"input_tokens":1000,"cached_input_tokens
       return codexHome;
     };
 
-    test("detective runs every call on codex, lends only the sign-in, passes no key, and never calls claude or gh", () => {
+    test("a review with K9 units runs every call on codex, lends only the sign-in, passes no key, and never calls claude or gh", () => {
       const repo = branchRepo();
       const s = stubs("ok", repo.dir);
       const readCodex = codexStub(s.bin);
       const codexHome = signedIn();
       const home = temp("wachiman-home-");
-      const out = runCli(["local", "--repo-dir", repo.dir, "--mode", "detective", "--format", "json"], {
+      const out = runCli(["local", "--repo-dir", repo.dir, "--format", "json"], {
         PATH: `${s.bin}:${process.env.PATH ?? ""}`,
         HOME: home,
         USER: "dev",
         WACHIMAN_VERIFY: "0",
+        WACHIMAN_EXP_PROMPT: "v1",
+        WACHIMAN_CONTEXT_GRAPH: "0",
         WACHIMAN_PROVIDER: "codex",
-        WACHIMAN_EXP_LOCAL_CODEX: "1",
+        WACHIMAN_LENSES: "all",
         CODEX_HOME: codexHome,
         OPENAI_API_KEY: "sk-proj-not-for-local-0123456789abcdef",
       });
       expect(out.code).toBe(0);
-      expect(out.stderr).toContain("provider: codex (experimental");
+      expect(out.stderr).toContain("provider: codex, signed in through");
       expect(out.stderr).toContain("is not used");
       const calls = (readCodex("calls") ?? "").split("\n").filter(Boolean);
       expect(calls.length).toBeGreaterThan(1);
@@ -940,17 +941,15 @@ echo '{"type":"turn.completed","usage":{"input_tokens":1000,"cached_input_tokens
     test("--profile and a --verify with no Codex verifier model are refused before any call", () => {
       const r = local("ok", ["--profile", "default"], {
         WACHIMAN_PROVIDER: "codex",
-        WACHIMAN_EXP_LOCAL_CODEX: "1",
         CODEX_HOME: signedIn(),
       });
       expect(r.code).toBe(2);
       expect(r.stderr).toContain("takes no profile");
-      const v = local("ok", ["--verify"], { WACHIMAN_PROVIDER: "codex", WACHIMAN_EXP_LOCAL_CODEX: "1", CODEX_HOME: signedIn() });
+      const v = local("ok", ["--verify"], { WACHIMAN_PROVIDER: "codex", CODEX_HOME: signedIn() });
       expect(v.code).toBe(2);
       expect(v.stderr).toContain("WACHIMAN_VERIFIER_MODEL");
       const c = local("ok", ["--verify"], {
         WACHIMAN_PROVIDER: "codex",
-        WACHIMAN_EXP_LOCAL_CODEX: "1",
         CODEX_HOME: signedIn(),
         WACHIMAN_VERIFIER_MODEL: "claude-opus-5-5",
       });
@@ -970,8 +969,9 @@ echo '{"type":"turn.completed","usage":{"input_tokens":1000,"cached_input_tokens
         HOME: temp("wachiman-home-"),
         USER: "dev",
         WACHIMAN_VERIFY: "0",
+        WACHIMAN_EXP_PROMPT: "v1",
+        WACHIMAN_CONTEXT_GRAPH: "0",
         WACHIMAN_PROVIDER: "codex",
-        WACHIMAN_EXP_LOCAL_CODEX: "1",
         CODEX_HOME: temp("wachiman-codex-empty-"),
       });
       expect(out.code).not.toBe(0);
@@ -1218,7 +1218,7 @@ describe("--history", () => {
   }, 30_000);
 
   test("--history saves one run file, 0600, whose result is the JSON sink's output", () => {
-    const r = local("ok", ["--history", "--format", "json"]);
+    const r = local("ok", ["--history", "--format", "json", "--result-version", "1"]);
     expect(r.code).toBe(0);
     const files = runFiles(r.home);
     expect(files).toHaveLength(1);
@@ -1264,8 +1264,8 @@ describe("--history", () => {
 
   test("--format json on stdout is unchanged with --history, and the block goes to stderr", () => {
     const repo = branchRepo();
-    const without = local("ok", ["--format", "json"], {}, repo);
-    const withHistory = local("ok", ["--history", "--format", "json"], {}, repo);
+    const without = local("ok", ["--format", "json", "--result-version", "1"], {}, repo);
+    const withHistory = local("ok", ["--history", "--format", "json", "--result-version", "1"], {}, repo);
     const strip = (text: string) => {
       const r = JSON.parse(text);
       delete r.change.snapshot;
@@ -1290,7 +1290,7 @@ describe("--history", () => {
     expect(id(second.stderr)).toBe(id(first.stderr));
     expect(second.stderr.indexOf("This run (history):")).toBeLessThan(second.stderr.indexOf("Since the last run"));
     expect(second.stdout).not.toContain("This run");
-    expect(JSON.parse(second.stdout).format).toBe("wachiman.review-result/1");
+    expect(JSON.parse(second.stdout).format).toBe("wachiman.review-result/2");
   }, 30_000);
 
   test("--result-version 2 with --history prints an id on every finding, the one `history --verdict` accepts; /1 and a run without history carry none", async () => {
@@ -1320,7 +1320,7 @@ describe("--history", () => {
     const again = local("ok", ["--history", "--format", "json", "--result-version", "2"], { HOME: home }, repo);
     expect(JSON.parse(again.stdout).findings[0].id).toBe(findings[0].id);
     // /1 is unchanged, and without history there is no id.
-    const one = local("ok", ["--history", "--format", "json"], { HOME: home }, repo);
+    const one = local("ok", ["--history", "--format", "json", "--result-version", "1"], { HOME: home }, repo);
     expect(JSON.parse(one.stdout).findings.every((f: object) => !("id" in f))).toBe(true);
     const bare = local("ok", ["--format", "json", "--result-version", "2"], {}, repo);
     expect(JSON.parse(bare.stdout).findings.every((f: object) => !("id" in f))).toBe(true);
@@ -1886,13 +1886,13 @@ describe("verification flags", () => {
     expect(r.calls()).toEqual([]);
   });
 
-  test("a committed change writes result /1 by default, and /2 on request, each valid against its schema", async () => {
+  test("a committed change writes result /2 by default (ADR 0078), and /1 on request, each valid against its schema", async () => {
     const validate = await loadedValidate();
-    const one = local("ok", ["--format", "json"]);
+    const one = local("ok", ["--format", "json", "--result-version", "1"]);
     expect(one.code).toBe(0);
     expect(JSON.parse(one.stdout).format).toBe("wachiman.review-result/1");
     expect(validate(schema("review-result.v1.schema.json"), JSON.parse(one.stdout))).toEqual([]);
-    const two = local("ok", ["--format", "json", "--result-version", "2"]);
+    const two = local("ok", ["--format", "json"]);
     expect(JSON.parse(two.stdout).format).toBe("wachiman.review-result/2");
     expect(validate(schema("review-result.v2.schema.json"), JSON.parse(two.stdout))).toEqual([]);
   });
@@ -1910,11 +1910,11 @@ describe("verification flags", () => {
     expect(on.calls()).toHaveLength(2);
   });
 
-  test("with WACHIMAN_VERIFY unset verification is off, and --verify turns it on", () => {
-    const on = local("ok", ["--verify"], { WACHIMAN_VERIFY: "<unset>" });
+  test("with WACHIMAN_VERIFY unset verification is on since v2.0.0 (ADR 0078), and --no-verify turns it off", () => {
+    const on = local("ok", [], { WACHIMAN_VERIFY: "<unset>" });
     expect(on.stderr.split("\n").some((l) => l.startsWith("verify: on ("))).toBe(true);
     expect(on.calls()).toHaveLength(2);
-    const off = local("ok", [], { WACHIMAN_VERIFY: "<unset>" });
+    const off = local("ok", ["--no-verify"], { WACHIMAN_VERIFY: "<unset>" });
     expect(off.stderr.split("\n")).toContain("verify: off");
     expect(off.calls()).toHaveLength(1);
   });
@@ -2085,7 +2085,15 @@ describe("usage telemetry after a review (opt-in; src/telemetry/)", () => {
   async function localAsync(env: Record<string, string>, repo: BranchRepo = branchRepo(), variant: Variant = "ok") {
     const s = stubs(variant, repo.dir);
     const child = Bun.spawn([process.execPath, cli, "local", "--repo-dir", repo.dir], {
-      env: { PATH: `${s.bin}:${process.env.PATH ?? ""}`, HOME: temp("wachiman-home-"), USER: "dev", WACHIMAN_VERIFY: "0", ...env },
+      env: {
+        PATH: `${s.bin}:${process.env.PATH ?? ""}`,
+        HOME: temp("wachiman-home-"),
+        USER: "dev",
+        WACHIMAN_VERIFY: "0",
+        WACHIMAN_EXP_PROMPT: "v1",
+        WACHIMAN_CONTEXT_GRAPH: "0",
+        ...env,
+      },
       stdin: "ignore",
       stdout: "pipe",
       stderr: "pipe",
@@ -2187,7 +2195,14 @@ describe("one resolution of the refs per review", () => {
     const repo = branchRepo();
     const s = stubs("none", repo.dir);
     const calls = loggedGit(s.bin);
-    const env = { PATH: `${s.bin}:${process.env.PATH ?? ""}`, HOME: temp("wachiman-home-"), USER: "dev", WACHIMAN_VERIFY: "0" };
+    const env = {
+      PATH: `${s.bin}:${process.env.PATH ?? ""}`,
+      HOME: temp("wachiman-home-"),
+      USER: "dev",
+      WACHIMAN_VERIFY: "0",
+      WACHIMAN_EXP_PROMPT: "v1",
+      WACHIMAN_CONTEXT_GRAPH: "0",
+    };
     const out = runCli(["local", "--repo-dir", repo.dir, "--base", "main"], env);
     expect(out.code).toBe(0);
     // The settings stage and the input stage read the same flags; the second reuses the first's refs.

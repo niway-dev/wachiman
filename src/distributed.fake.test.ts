@@ -2,12 +2,12 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { loadConfig } from "./config";
 import type { ContractReading, DistributedContext, ResolvedSibling } from "./distributed";
 import { reviewChange, reviewOptionsOf, type CoreDeps, type ReviewInput, type ReviewOptions, type ReviewOutput } from "./engine";
 import { REMOVED_REFERENCE } from "./sibling-references";
 import { VERIFY_SCHEMA, verifySchema } from "./verify";
 import { requestPromptText, type ProviderAdapter, type ProviderRequest, type ProviderResult } from "./providers/types";
+import { explicitConfig } from "./test-config";
 
 // Distributed-repo design, "How a run picks its siblings" step 6: only the batches that hold a file
 // which triggered a contract get the snapshots (as extra directories) and the contract section;
@@ -131,7 +131,7 @@ function context(siblings: ResolvedSibling[], contracts: ContractReading[]): Dis
 }
 
 const options = (over: Partial<ReviewOptions> = {}): ReviewOptions => ({
-  ...reviewOptionsOf(loadConfig({ WACHIMAN_VERIFY: "0" }), 5),
+  ...reviewOptionsOf(explicitConfig({ WACHIMAN_VERIFY: "0" }), 5),
   batchLines: 1,
   ...over,
 });
@@ -295,7 +295,7 @@ describe("the verifier of a distributed-repo run", () => {
     const result = await reviewChange(
       input(headDir, TWO_FILES),
       options({
-        ...reviewOptionsOf(loadConfig({ WACHIMAN_VERIFY: "1" }), 5),
+        ...reviewOptionsOf(explicitConfig({ WACHIMAN_VERIFY: "1" }), 5),
         batchLines: 1,
         distributed: context([desktop, billing], [palette(desktop), billingContract]),
       }),
@@ -357,7 +357,7 @@ describe("the verifier of a distributed-repo run", () => {
       const result = await reviewChange(
         input(headDir, TWO_FILES),
         options({
-          ...reviewOptionsOf(loadConfig({ WACHIMAN_VERIFY: "1" }), 5),
+          ...reviewOptionsOf(explicitConfig({ WACHIMAN_VERIFY: "1" }), 5),
           batchLines: 1,
           distributed: context([billing], [contract]),
         }),
@@ -395,7 +395,11 @@ describe("the verifier of a distributed-repo run", () => {
       const verifier = new FakeProvider(() => ({ costUsd: 0.1, structuredOutput: verdicts }));
       await reviewChange(
         input(headDir, TWO_FILES),
-        options({ ...reviewOptionsOf(loadConfig({ WACHIMAN_VERIFY: "1" }), 5), batchLines: 1, ...(distributed ? { distributed } : {}) }),
+        options({
+          ...reviewOptionsOf(explicitConfig({ WACHIMAN_VERIFY: "1" }), 5),
+          batchLines: 1,
+          ...(distributed ? { distributed } : {}),
+        }),
         coreDeps(provider, verifier),
       );
       return verifier.requests[0];
@@ -509,7 +513,7 @@ describe("the result of a distributed-repo run", () => {
     const result = await reviewChange(
       input(headDir, TWO_FILES),
       options({
-        ...reviewOptionsOf(loadConfig({ WACHIMAN_VERIFY: "1" }), 5),
+        ...reviewOptionsOf(explicitConfig({ WACHIMAN_VERIFY: "1" }), 5),
         batchLines: 1,
         distributed: context([desktop], [palette(desktop)]),
       }),

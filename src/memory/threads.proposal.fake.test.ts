@@ -7,7 +7,6 @@ import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { loadConfig } from "../config";
 import {
   SIGNATURE,
   THREAD_SCHEMA,
@@ -23,6 +22,7 @@ import {
 import type { ProviderAdapter, ProviderRequest, ProviderResult } from "../providers/types";
 import { entryId } from "./entries";
 import { proposalsIn, REMEMBER_SIGNATURE } from "./proposal";
+import { explicitConfig } from "../test-config";
 
 class FakeProvider implements ProviderAdapter {
   readonly name = "fake";
@@ -112,7 +112,7 @@ function setup(output: unknown, opts: { memoryProposals?: boolean; threads?: Raw
   const deps: Deps = {
     gh,
     provider,
-    config: { ...loadConfig(env), trigger: "thread" },
+    config: { ...explicitConfig(env), trigger: "thread" },
     repoDir: dir,
     log: () => {},
     warn: () => {},

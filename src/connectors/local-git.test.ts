@@ -576,12 +576,15 @@ describe("the rewritten-assertion rule in buildLocalInput (ADR 0064)", () => {
     return built.input;
   };
 
-  test("on at the merge-base: the input says so; no setting, false, or only the branch's copy leaves it off", () => {
+  test("on by default (v2.0.0, ADR 0078); only the merge-base turns it off, and the branch's own copy never does either way", () => {
+    const OFF = "review:\n  rewritten_assertions: false\n";
+    expect(build(repoWith(undefined, undefined)).rewrittenAssertions).toBe(true);
     expect(build(repoWith(ON, undefined)).rewrittenAssertions).toBe(true);
     expect(build(repoWith(ON, "effort: high\n")).rewrittenAssertions).toBe(true);
-    expect(build(repoWith(undefined, undefined))).not.toHaveProperty("rewrittenAssertions");
-    expect(build(repoWith("review:\n  rewritten_assertions: false\n", undefined))).not.toHaveProperty("rewrittenAssertions");
-    expect(build(repoWith(undefined, ON))).not.toHaveProperty("rewrittenAssertions");
+    expect(build(repoWith(undefined, OFF)).rewrittenAssertions).toBe(true);
+    expect(build(repoWith(ON, OFF)).rewrittenAssertions).toBe(true);
+    expect(build(repoWith(OFF, undefined))).not.toHaveProperty("rewrittenAssertions");
+    expect(build(repoWith(OFF, ON))).not.toHaveProperty("rewrittenAssertions");
   });
 });
 
@@ -624,13 +627,13 @@ describe("the comment rule in buildLocalInput (ADR 0064)", () => {
     expect(build(repoWith(ON, undefined)).input.commentsPointToDocs).toBe(true);
   });
 
-  test("sibling_conventions follows the same rule: the merge-base turns it on, the branch's own copy never does", () => {
-    const sib = "review:\n  sibling_conventions: true\n";
-    expect(build(repoWith(sib, undefined)).input.siblingConventions).toBe(true);
-    expect(build(repoWith(sib, OFF)).input.siblingConventions).toBe(true);
-    expect(build(repoWith(undefined, sib)).input).not.toHaveProperty("siblingConventions");
-    expect(build(repoWith(ON, undefined)).input).not.toHaveProperty("siblingConventions");
-    expect(build(repoWith(undefined, undefined)).input).not.toHaveProperty("siblingConventions");
+  test("sibling_conventions is on by default (ADR 0078): only the merge-base turns it off, and the branch's own copy never does", () => {
+    const off = "review:\n  sibling_conventions: false\n";
+    expect(build(repoWith(undefined, undefined)).input.siblingConventions).toBe(true);
+    expect(build(repoWith(ON, undefined)).input.siblingConventions).toBe(true);
+    expect(build(repoWith(undefined, off)).input.siblingConventions).toBe(true);
+    expect(build(repoWith(off, undefined)).input).not.toHaveProperty("siblingConventions");
+    expect(build(repoWith(off, "review:\n  sibling_conventions: true\n")).input).not.toHaveProperty("siblingConventions");
   });
 
   test("an invalid value is ignored with one warning and the rule stays off", () => {

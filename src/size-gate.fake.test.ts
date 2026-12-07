@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { loadConfig } from "./config";
 import {
   GhError,
   SIGNATURE,
@@ -16,6 +15,7 @@ import {
   type ReviewOutput,
 } from "./engine";
 import { requestPromptText, type ProviderAdapter, type ProviderRequest, type ProviderResult } from "./providers/types";
+import { explicitConfig } from "./test-config";
 
 // The room gate (ADR 0062): a review whose estimate is above the room the run may spend is not
 // started, spends nothing and gets one comment, updated on each push. The estimate is priced from
@@ -139,7 +139,7 @@ async function run(w: ReturnType<typeof world>, env: Record<string, string> = {}
   const deps: Deps = {
     gh: w.gh,
     provider,
-    config: loadConfig({
+    config: explicitConfig({
       WACHIMAN_VERIFY: "0",
       WACHIMAN_TRIGGER: "synchronize",
       WACHIMAN_MODEL: "claude-sonnet-5-5",
@@ -163,7 +163,7 @@ async function say(w: ReturnType<typeof world>, request: string, author = "owner
   const deps: Deps = {
     gh: w.gh,
     provider,
-    config: loadConfig({
+    config: explicitConfig({
       WACHIMAN_VERIFY: "0",
       WACHIMAN_TRIGGER: "comment",
       WACHIMAN_MODEL: "claude-sonnet-5-5",
@@ -568,38 +568,42 @@ describe("a pull request below the gate is reviewed as before", () => {
 
 describe("the review mode by command, over the environment (precedence rung 1 over 2)", () => {
   const SIX = Array.from({ length: 6 }, (_, i) => bigFile(i));
+  const K9 = { WACHIMAN_LENSES: "all" };
 
-  test("`/wachiman detective` beats WACHIMAN_MODE=patrol: the estimate is four times higher and the skip comment says why", async () => {
+  test("`/wachiman detective` is retired: it reviews as patrol, says so once, and prices one call a batch", async () => {
     const w = world(SIX);
-    const { provider } = await say(w, "/wachiman detective", "owner", { WACHIMAN_MODE: "patrol" });
+    const { provider } = await say(w, "/wachiman detective", "owner");
+    expect(provider.requests).toHaveLength(6);
+    expect(provider.requests.some((r) => requestPromptText(r).includes("## Your only task:"))).toBe(false);
+    const notices = w.posted.filter((p) => p.body.includes("`detective` is retired"));
+    expect(notices).toHaveLength(1);
+    expect(w.posted.find((p) => p.kind === "review")?.body).not.toContain("Mode:");
+  });
+
+  test("with the undocumented K9 research hook the estimate is four times higher and the skip comment says why", async () => {
+    const w = world(SIX);
+    const { provider } = await say(w, "/wachiman review", "owner", K9);
     expect(provider.requests).toHaveLength(0);
     expect(w.posted).toHaveLength(1);
     expect(w.posted[0].body).toContain("about **$7.68**");
     expect(w.posted[0].body).toContain("6 batches × 4 calls a batch (the review and 3 K9 units) × $0.32 a call");
   });
 
-  test("`/wachiman review --mode patrol` beats WACHIMAN_MODE=detective: the review runs, one call a batch", async () => {
+  test("`/wachiman review --mode patrol` reads the retired WACHIMAN_MODE=detective as patrol: one call a batch", async () => {
     const w = world(SIX);
     const { provider } = await say(w, "/wachiman review --mode patrol", "owner", { WACHIMAN_MODE: "detective" });
     expect(provider.requests).toHaveLength(6);
     expect(provider.requests.some((r) => requestPromptText(r).includes("## Your only task:"))).toBe(false);
   });
 
-  test("with no command mode the environment's mode stands", async () => {
-    const w = world(SIX);
-    const { provider } = await say(w, "/wachiman review", "owner", { WACHIMAN_MODE: "detective" });
-    expect(provider.requests).toHaveLength(0);
-    expect(w.posted[0].body).toContain("about **$7.68**");
-  });
-
-  test("the approved detective review runs four calls a batch", async () => {
+  test("the approved review with the K9 hook runs four calls a batch", async () => {
     const w = world([bigFile(0), bigFile(1)]);
-    const { provider, logs } = await say(w, `/wachiman detective --budget 5 --head ${HEAD.slice(0, 7)}`, "owner");
+    const { provider, logs } = await say(w, `/wachiman review --budget 5 --head ${HEAD.slice(0, 7)}`, "owner", K9);
     expect(provider.requests).toHaveLength(8);
     expect(logs).not.toMatch(/K9 unit \S+ failed/);
     expect(logs.match(/K9 unit \S+: 0 finding/g)).toHaveLength(6);
     expect(provider.requests.filter((r) => requestPromptText(r).includes("## Your only task:"))).toHaveLength(6);
-    expect(w.posted.find((p) => p.kind === "review")?.body).toContain("effort high · review · Mode: detective (patrol + 3 K9 units)");
+    expect(w.posted.find((p) => p.kind === "review")?.body).toContain("effort high · review · Mode: patrol + 3 K9 units");
   });
 
   test("the footer of a patrol review has no Mode segment", async () => {
@@ -610,15 +614,15 @@ describe("the review mode by command, over the environment (precedence rung 1 ov
     expect(body).not.toContain("Mode:");
   });
 
-  test("`/wachiman detective` on a head already reviewed runs a full detective review, not the already-reviewed answer", async () => {
+  test("`/wachiman detective` on a head already reviewed still runs a full review, not the already-reviewed answer", async () => {
     const complete = `👮 review\n\n<sub>m · $1.00</sub>\n\n${SIGNATURE.review}\n\n<!-- wachiman sha=${HEAD} -->`;
     const w = world([bigFile(0)], [], {}, [complete]);
     const { provider, logs } = await say(w, "/wachiman detective", "owner");
-    expect(provider.requests).toHaveLength(4);
+    expect(provider.requests).toHaveLength(1);
     expect(logs).not.toContain("Already reviewed");
     expect(w.calls.some((c) => c.includes("/compare/"))).toBe(false);
     expect(w.posted.some((p) => p.body.includes("Already reviewed"))).toBe(false);
-    expect(w.posted.find((p) => p.kind === "review")?.body).toContain("Mode: detective (patrol + 3 K9 units)");
+    expect(w.posted.find((p) => p.kind === "review")).toBeDefined();
     const again = world([bigFile(0)], [], {}, [complete]);
     const plain = await say(again, "/wachiman review", "owner");
     expect(plain.provider.requests).toHaveLength(0);
@@ -635,25 +639,23 @@ describe("the review mode by command, over the environment (precedence rung 1 ov
     expect(w.posted.find((p) => p.kind === "review")).toBeDefined();
   });
 
-  test("the skip of a review asked with `/wachiman detective` offers an approval that stays detective", async () => {
+  test("the skip of a review asked with `/wachiman detective` offers an approval in patrol's words", async () => {
     const w = world(SIX);
-    await say(w, "/wachiman detective", "owner");
-    expect(w.posted[0].body).toContain("/wachiman detective --budget 12 --head abc1234");
-    expect(w.posted[0].body).not.toContain("/wachiman review --budget");
-    const refused = world(SIX);
-    await say(refused, "/wachiman detective --budget 8", "owner");
-    expect(refused.posted[0].body).toContain("`/wachiman detective --budget <dollars> --head <sha>`");
+    await say(w, "/wachiman detective", "owner", { WACHIMAN_BUDGET_USD: "1" });
+    const skip = w.posted.find((p) => p.body.includes("--budget"));
+    expect(skip?.body).toContain("/wachiman review --mode patrol --budget");
+    expect(skip?.body).not.toContain("/wachiman detective --budget");
   });
 
-  test("a detective set by the environment keeps `review --budget` in the approval offer, which runs detective too", async () => {
+  test("a K9 hook set by the environment keeps `review --budget` in the approval offer", async () => {
     const w = world(SIX);
-    await say(w, "/wachiman review", "owner", { WACHIMAN_MODE: "detective" });
+    await say(w, "/wachiman review", "owner", K9);
     expect(w.posted[0].body).toMatch(/\/wachiman review --budget \d+ --head abc1234/);
   });
 
-  test("the skip of `/wachiman review --mode patrol` over a detective environment offers an approval that stays patrol", async () => {
+  test("the skip of `/wachiman review --mode patrol` offers an approval that stays patrol", async () => {
     const w = world(SIX);
-    await say(w, "/wachiman review --mode patrol", "owner", { WACHIMAN_MODE: "detective", WACHIMAN_BUDGET_USD: "1" });
+    await say(w, "/wachiman review --mode patrol", "owner", { ...K9, WACHIMAN_BUDGET_USD: "1" });
     expect(w.posted[0].body).toContain("/wachiman review --mode patrol --budget");
   });
 
@@ -662,6 +664,6 @@ describe("the review mode by command, over the environment (precedence rung 1 ov
     const { provider } = await say(w, "/wachiman review --mode squad", "owner");
     expect(provider.requests).toHaveLength(0);
     expect(w.posted).toHaveLength(1);
-    expect(w.posted[0].body).toContain("Not started: `--mode` must be patrol, patrol-v2 or detective, got `squad`.");
+    expect(w.posted[0].body).toContain("Not started: `--mode` must be patrol, got `squad`.");
   });
 });

@@ -90,9 +90,6 @@
     "TS1375": {
       "scripts/prompt-golden.ts": 1
     },
-    "TS1484": {
-      "src/providers/claude-code.ts": 2
-    },
     "TS18047": {
       "src/memory/report.test.ts": 4
     },

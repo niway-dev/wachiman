@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { isAutomatic, loadConfig, operatorProblem, UsageError } from "./config";
+import { isAutomatic, loadConfig, operatorProblem, removedSettingNotices, UsageError } from "./config";
 
 const load = (env: Record<string, string>) => {
   const warnings: string[] = [];
@@ -10,12 +10,13 @@ describe("loadConfig", () => {
   test("has the documented defaults", () => {
     const { config, warnings } = load({});
     expect(config).toEqual({
-      budgetUsd: 3,
-      autoBudgetUsd: 6,
+      budgetUsd: 10,
+      autoBudgetUsd: 20,
+      maxDailyRuns: 20,
       approveMaxUsd: 20,
       threadsBudgetUsd: 0.25,
       trigger: undefined,
-      batchBudgetUsd: 0.75,
+      batchBudgetUsd: 1.5,
       answerBudgetUsd: 1,
       batchLines: 1000,
       batchChars: 140000,
@@ -36,18 +37,18 @@ describe("loadConfig", () => {
       askers: "operator",
       askCeilingUsd: 3,
       exclude: [],
-      verify: false,
+      verify: true,
       verifyBudgetUsd: 1,
       verifierModel: "claude-opus-5-5",
       verifierModelSource: "default",
       verifyMinSeverity: "consider",
       confidence: false,
       priorityTrial: false,
-      memoryProposals: false,
+      memoryProposals: true,
       ranker: "off",
       rankerSource: "default",
       contextLsp: "auto",
-      contextGraph: false,
+      contextGraph: true,
       contextGraphBytes: 24576,
       dumpPrompts: undefined,
       expStaticSystemPrompt: false,
@@ -69,14 +70,14 @@ describe("loadConfig", () => {
   });
 
   test("the context graph switch is 1, true, 0 or false, and anything else is a configuration error", () => {
-    expect(load({}).config.contextGraph).toBe(false);
-    expect(load({ WACHIMAN_CONTEXT_GRAPH: "" }).config.contextGraph).toBe(false);
+    expect(load({}).config.contextGraph).toBe(true);
+    expect(load({ WACHIMAN_CONTEXT_GRAPH: "" }).config.contextGraph).toBe(true);
     expect(load({ WACHIMAN_CONTEXT_GRAPH: "1" }).config.contextGraph).toBe(true);
     expect(load({ WACHIMAN_CONTEXT_GRAPH: "true" }).config.contextGraph).toBe(true);
     expect(load({ WACHIMAN_CONTEXT_GRAPH: "0" }).config.contextGraph).toBe(false);
     expect(load({ WACHIMAN_CONTEXT_GRAPH: "false" }).config.contextGraph).toBe(false);
     expect(() => load({ WACHIMAN_CONTEXT_GRAPH: "yes" })).toThrow(
-      'WACHIMAN_CONTEXT_GRAPH must be 1, true, 0 or false (unset means off), got "yes".',
+      'WACHIMAN_CONTEXT_GRAPH must be 1, true, 0 or false (unset means on), got "yes".',
     );
   });
 
@@ -106,15 +107,15 @@ describe("loadConfig", () => {
     }
   });
 
-  test("the experimental lean prompt is off unless the operator sets WACHIMAN_EXP_PROMPT=v2", () => {
+  test("the lean prompt and the hunk ledger are the default; WACHIMAN_EXP_PROMPT=v1 is the rollback", () => {
     expect(load({}).config.expPrompt).toBeUndefined();
     expect(load({ WACHIMAN_EXP_PROMPT: "" }).config.expPrompt).toBeUndefined();
     expect(load({ WACHIMAN_EXP_PROMPT: "  " }).config.expPrompt).toBeUndefined();
     expect(load({ WACHIMAN_EXP_PROMPT: "v2" }).config.expPrompt).toBe("v2");
-    expect(load({ WACHIMAN_EXP_PROMPT: " v2 " }).config.expPrompt).toBe("v2");
-    for (const bad of ["v1", "V2", "2", "1", "true", "on", "off", "v2,v3"]) {
+    expect(load({ WACHIMAN_EXP_PROMPT: " v1 " }).config.expPrompt).toBe("v1");
+    for (const bad of ["V2", "2", "1", "true", "on", "off", "v2,v3"]) {
       expect(() => load({ WACHIMAN_EXP_PROMPT: bad })).toThrow(UsageError);
-      expect(() => load({ WACHIMAN_EXP_PROMPT: bad })).toThrow(/WACHIMAN_EXP_PROMPT must be v2/);
+      expect(() => load({ WACHIMAN_EXP_PROMPT: bad })).toThrow(/WACHIMAN_EXP_PROMPT must be v1 or v2/);
     }
   });
 
@@ -223,19 +224,18 @@ describe("loadConfig", () => {
     expect(() => load({ WACHIMAN_CONFIDENCE: "yes" })).toThrow(/WACHIMAN_CONFIDENCE must be/);
   });
 
-  test("the verifier is opt-in and needs a model outside Claude Code", () => {
+  test("the verifier is on by default, off with 0 or false, and an explicit 1 needs a verifier model", () => {
     expect(load({ WACHIMAN_VERIFY: "1" }).config).toMatchObject({ verify: true, verifierModel: "claude-opus-5-5", verifyBudgetUsd: 1 });
     expect(
       load({ WACHIMAN_VERIFY: "true", WACHIMAN_VERIFIER_MODEL: "claude-sonnet-5-5", WACHIMAN_VERIFY_BUDGET_USD: "0.5" }).config,
     ).toMatchObject({ verify: true, verifierModel: "claude-sonnet-5-5", verifyBudgetUsd: 0.5 });
     expect(load({ WACHIMAN_VERIFY: "0" }).config.verify).toBe(false);
     expect(load({ WACHIMAN_VERIFY: "false" }).config.verify).toBe(false);
-    expect(load({ WACHIMAN_VERIFY: "" }).config.verify).toBe(false);
-    expect(load({}).config.verify).toBe(false);
-    expect(load({ WACHIMAN_VERIFIER_MODEL: "claude-opus-5-5" }).config.verify).toBe(false);
-    // Selecting a verifier model alone must not enable an extra paid call.
+    expect(load({ WACHIMAN_VERIFY: "" }).config.verify).toBe(true);
+    expect(load({}).config.verify).toBe(true);
+    // A provider with no verifier model runs without verification and does not fail, unless it was asked for.
     expect(load({ WACHIMAN_PROVIDER: "codex" }).config.verify).toBe(false);
-    expect(load({ WACHIMAN_PROVIDER: "codex", WACHIMAN_VERIFIER_MODEL: "claude-opus-5-5" }).config.verify).toBe(false);
+    expect(load({ WACHIMAN_PROVIDER: "codex", WACHIMAN_VERIFIER_MODEL: "claude-opus-5-5" }).config.verify).toBe(true);
     expect(() => load({ WACHIMAN_VERIFY: "yes" })).toThrow(/WACHIMAN_VERIFY must be/);
     expect(() => load({ WACHIMAN_VERIFY: "1", WACHIMAN_PROVIDER: "codex" })).toThrow(/WACHIMAN_VERIFIER_MODEL/);
   });
@@ -284,30 +284,40 @@ describe("loadConfig", () => {
     expect(() => load({ WACHIMAN_AUTO_BUDGET_USD: "abc" })).toThrow("WACHIMAN_AUTO_BUDGET_USD");
   });
 
-  test("AC9: the size gate has no default: unset is empty and logs nothing", () => {
-    const { config, warnings } = load({});
-    expect(config.sizeGateUsd).toBeUndefined();
-    expect(warnings).toEqual([]);
-    expect(load({ WACHIMAN_SIZE_GATE_USD: "" }).config.sizeGateUsd).toBeUndefined();
+  test("v2 safety fuses: $10 a run, $20 for the automatic runs of a pull request, $1.50 a batch", () => {
+    expect(load({}).config).toMatchObject({ budgetUsd: 10, autoBudgetUsd: 20, batchBudgetUsd: 1.5 });
   });
 
-  test("AC9: a size gate that is set still validates, logs one deprecation line, and is kept without effect", () => {
-    const { config, warnings } = load({ WACHIMAN_SIZE_GATE_USD: "12.5" });
-    expect(config.sizeGateUsd).toBe(12.5);
-    expect(warnings).toHaveLength(1);
-    expect(warnings[0]).toContain("WACHIMAN_SIZE_GATE_USD");
-    expect(warnings[0]).toContain("deprecated");
-    for (const bad of ["0", "-1", "two", "NaN", "Infinity"]) {
-      expect(() => load({ WACHIMAN_SIZE_GATE_USD: bad })).toThrow(UsageError);
+  test("the daily run limit is 20 by default, 0 means unlimited, and anything else than a whole number is an error", () => {
+    expect(load({}).config.maxDailyRuns).toBe(20);
+    expect(load({ WACHIMAN_MAX_DAILY_RUNS: "" }).config.maxDailyRuns).toBe(20);
+    expect(load({ WACHIMAN_MAX_DAILY_RUNS: "5" }).config.maxDailyRuns).toBe(5);
+    expect(load({ WACHIMAN_MAX_DAILY_RUNS: "0" }).config.maxDailyRuns).toBe(0);
+    for (const bad of ["-1", "1.5", "two", "NaN", "Infinity"]) {
+      expect(() => load({ WACHIMAN_MAX_DAILY_RUNS: bad })).toThrow(UsageError);
     }
-    expect(() => load({ WACHIMAN_SIZE_GATE_USD: "abc" })).toThrow("WACHIMAN_SIZE_GATE_USD");
+    expect(() => load({ WACHIMAN_MAX_DAILY_RUNS: "abc" })).toThrow("WACHIMAN_MAX_DAILY_RUNS");
   });
 
-  test("AC9: a size gate under the legacy CLAUDE_REVIEW_ name is reported once for the prefix and once as deprecated", () => {
-    const { config, warnings } = load({ CLAUDE_REVIEW_SIZE_GATE_USD: "9" });
-    expect(config.sizeGateUsd).toBe(9);
-    expect(warnings.filter((w) => w.includes("CLAUDE_REVIEW_SIZE_GATE_USD is deprecated"))).toHaveLength(1);
-    expect(warnings).toHaveLength(2);
+  test("the local daily budget is unset unless WACHIMAN_LOCAL_DAILY_BUDGET_USD is a positive number", () => {
+    expect(load({}).config.localDailyBudgetUsd).toBeUndefined();
+    expect(load({ WACHIMAN_LOCAL_DAILY_BUDGET_USD: "" }).config.localDailyBudgetUsd).toBeUndefined();
+    expect(load({ WACHIMAN_LOCAL_DAILY_BUDGET_USD: "7.5" }).config.localDailyBudgetUsd).toBe(7.5);
+    for (const bad of ["0", "-1", "two", "NaN", "Infinity"]) {
+      expect(() => load({ WACHIMAN_LOCAL_DAILY_BUDGET_USD: bad })).toThrow(UsageError);
+    }
+  });
+
+  test("settings removed in v2.0.0 are not read, and each says so once", () => {
+    const gate = load({ WACHIMAN_SIZE_GATE_USD: "12.5" });
+    expect(gate.config).not.toHaveProperty("sizeGateUsd");
+    expect(gate.warnings).toEqual([
+      "WACHIMAN_SIZE_GATE_USD was removed in v2.0.0 and is ignored: the room gate uses `budget_usd` and `auto_budget_usd`.",
+    ]);
+    expect(load({ WACHIMAN_SIZE_GATE_USD: "abc" }).warnings).toHaveLength(1);
+    expect(removedSettingNotices({ CLAUDE_REVIEW_SIZE_GATE_USD: "9" })).toHaveLength(1);
+    expect(removedSettingNotices({ WACHIMAN_SIZE_GATE_USD: "" })).toEqual([]);
+    expect(removedSettingNotices({})).toEqual([]);
   });
 
   test("approve_max_usd defaults to $20 and must be a positive number", () => {
@@ -365,32 +375,40 @@ describe("loadConfig", () => {
     }
   });
 
-  test("the mode is patrol from the default, and detective from WACHIMAN_MODE", () => {
+  test("the mode is patrol: from the default, from WACHIMAN_MODE, and for the retired words with one notice", () => {
     expect(load({}).config).toMatchObject({ mode: "patrol", modeSource: "default" });
-    expect(load({ WACHIMAN_MODE: "detective" }).config).toMatchObject({ mode: "detective", modeSource: "env" });
     expect(load({ WACHIMAN_MODE: " Patrol " }).config).toMatchObject({ mode: "patrol", modeSource: "env" });
     expect(load({ WACHIMAN_MODE: "" }).config).toMatchObject({ mode: "patrol", modeSource: "default" });
+    for (const retired of ["detective", "patrol-v2"]) {
+      const { config, warnings } = load({ WACHIMAN_MODE: retired });
+      expect(config).toMatchObject({ mode: "patrol", modeSource: "env" });
+      expect(warnings).toHaveLength(1);
+      expect(warnings[0]).toContain(`WACHIMAN_MODE: \`${retired}\``);
+    }
+  });
+
+  test("WACHIMAN_LENSES is the undocumented research hook for K9 units: unset means none", () => {
+    expect(load({}).config.lenses).toBeUndefined();
+    expect(load({ WACHIMAN_LENSES: "" }).config.lenses).toBeUndefined();
+    expect(load({ WACHIMAN_LENSES: "all" }).config.lenses).toBe("all");
   });
 
   test("an unknown WACHIMAN_MODE warns and falls back to patrol, and still counts as set", () => {
-    const { config, warnings } = load({ WACHIMAN_MODE: "detectiv" });
+    const { config, warnings } = load({ WACHIMAN_MODE: "squad" });
     expect(config).toMatchObject({ mode: "patrol", modeSource: "env" });
-    expect(warnings).toEqual(['WACHIMAN_MODE must be one of patrol, patrol-v2, detective, got "detectiv"; reviewing as patrol.']);
+    expect(warnings).toEqual(['WACHIMAN_MODE must be one of patrol, got "squad"; reviewing as patrol.']);
   });
 
   test("rejects an unknown effort instead of falling back", () => {
     expect(() => load({ WACHIMAN_EFFORT: "ultra" })).toThrow(UsageError);
     expect(() => load({ WACHIMAN_EFFORT: "ultra" })).toThrow("low, medium, high, xhigh, max");
-    expect(() => load({ WACHIMAN_REASONING_EFFORT: "turbo" })).toThrow("WACHIMAN_REASONING_EFFORT");
   });
 
-  test("keeps WACHIMAN_REASONING_EFFORT as a deprecated alias that loses to WACHIMAN_EFFORT", () => {
+  test("WACHIMAN_REASONING_EFFORT is no longer read (removed in v2.0.0)", () => {
     const alias = load({ WACHIMAN_REASONING_EFFORT: "low" });
-    expect(alias.config.effort).toBe("low");
-    expect(alias.warnings.some((w) => w.includes("deprecated"))).toBe(true);
-    const both = load({ WACHIMAN_REASONING_EFFORT: "low", WACHIMAN_EFFORT: "max" });
-    expect(both.config.effort).toBe("max");
-    expect(both.warnings.some((w) => w.includes("WACHIMAN_REASONING_EFFORT is deprecated"))).toBe(true);
+    expect(alias.config.effort).toBe("high");
+    expect(alias.warnings).toEqual(["WACHIMAN_REASONING_EFFORT was removed in v2.0.0 and is ignored: use WACHIMAN_EFFORT."]);
+    expect(load({ WACHIMAN_REASONING_EFFORT: "turbo" }).config.effort).toBe("high");
   });
 
   test("reads the WACHIMAN_ names", () => {
@@ -411,15 +429,13 @@ describe("loadConfig", () => {
     expect(warnings).toEqual([]);
   });
 
-  test("falls back to the old CLAUDE_REVIEW_ name with one notice, and the new name wins", () => {
-    const { config, warnings } = load({
-      CLAUDE_REVIEW_BATCH_LINES: "500",
-      CLAUDE_REVIEW_MODEL: "old-model",
-      WACHIMAN_MODEL: "new-model",
-    });
-    expect(config.batchLines).toBe(500);
+  test("the CLAUDE_REVIEW_ names are no longer read (removed in v2.0.0), and the WACHIMAN_ name works", () => {
+    const { config, warnings } = load({ CLAUDE_REVIEW_BATCH_LINES: "500", CLAUDE_REVIEW_MODEL: "old-model", WACHIMAN_MODEL: "new-model" });
+    expect(config.batchLines).toBe(1000);
     expect(config.model).toBe("new-model");
-    expect(warnings).toEqual(["CLAUDE_REVIEW_BATCH_LINES is deprecated; use WACHIMAN_BATCH_LINES."]);
+    expect(warnings).toEqual([
+      "CLAUDE_REVIEW_BATCH_LINES, CLAUDE_REVIEW_MODEL were removed in v2.0.0 and are ignored: use the WACHIMAN_ name.",
+    ]);
   });
 
   test("rejects a number that is not positive", () => {

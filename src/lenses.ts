@@ -1,14 +1,36 @@
-/** Review modes (patrol, detective) and the K9 units detective adds to every batch. */
-
-/** `patrol` is today's review; `patrol-v2` is patrol plus a checked hunk ledger in the same call; `detective` is patrol plus the K9 units. */
-export const REVIEW_MODES = ["patrol", "patrol-v2", "detective"] as const;
+/**
+ * Review modes. Since v2.0.0 there is one public mode, `patrol`, which is Patrol v2: a checked hunk
+ * ledger, the lean adversarial prompt and the context graph. The K9 units below are no longer a
+ * user-facing mode (`detective` is retired); they stay as an undocumented research hook that
+ * `WACHIMAN_LENSES` switches on, to isolate what Patrol missed.
+ * Why: docs/adr/0078-wachiman-v2-adaptive-patrol-defaults-daily-limits-and-internal-k9.md.
+ */
+export const REVIEW_MODES = ["patrol"] as const;
 export type ReviewMode = (typeof REVIEW_MODES)[number];
 export const DEFAULT_MODE: ReviewMode = "patrol";
 
-/** The mode a word names, case and spacing aside; undefined for anything else. */
+/**
+ * Every mode a result written by any version may name. `patrol-v2` (an opt-in value of 1.x) and
+ * `detective` (patrol plus K9 units) are retired as settings but still appear in older results and ledgers.
+ */
+export type RecordedMode = ReviewMode | "patrol-v2" | "detective";
+
+/** The words v1 accepted as a mode and v2 retired, with what a reader should do instead. */
+const RETIRED_MODES: Record<string, string> = {
+  "patrol-v2": "`patrol-v2` is now `patrol`: Patrol v2 is the default review, so the value is accepted as `patrol`",
+  detective: "`detective` is retired: Patrol now adapts how deep it looks, so a separate deeper mode is not offered; reviewing as `patrol`",
+};
+
+/** The mode a word names, case and spacing aside; undefined for anything else. A retired word reads as `patrol` (see `retiredModeNotice`). */
 export function parseMode(raw: string): ReviewMode | undefined {
   const word = raw.trim().toLowerCase();
-  return (REVIEW_MODES as readonly string[]).includes(word) ? (word as ReviewMode) : undefined;
+  if ((REVIEW_MODES as readonly string[]).includes(word)) return word as ReviewMode;
+  return word in RETIRED_MODES ? DEFAULT_MODE : undefined;
+}
+
+/** Why a retired mode word is read as `patrol`, or undefined when the word is not retired. */
+export function retiredModeNotice(raw: string): string | undefined {
+  return RETIRED_MODES[raw.trim().toLowerCase()];
 }
 
 export interface K9Unit {
@@ -82,25 +104,24 @@ lost (left on the page body) or when the trigger cannot be reached again from th
 ];
 
 /**
- * The K9 units a batch runs. The mode fixes the list: none in patrol, every unit in detective.
- * `override` is the undocumented experiment variable `WACHIMAN_LENSES`: when it is set it replaces
- * the list, as "all", a comma list of unit ids, or "0", "false" and "none" for no unit. Unset or
- * empty, the mode decides.
+ * The K9 units a batch runs: none, unless the undocumented research variable `WACHIMAN_LENSES` names
+ * some, as "all", a comma list of unit ids, or "0", "false" and "none" for no unit. Unset or empty,
+ * none run: v2 has no user-facing mode that runs them.
  */
-export function k9UnitsFor(mode: ReviewMode, override?: string): K9Unit[] {
+export function k9UnitsFor(override?: string): K9Unit[] {
   const value = (override ?? "").trim();
-  if (value === "") return mode === "detective" ? [...K9_UNITS] : [];
-  if (value === "0" || value === "false" || value === "none") return [];
+  if (value === "" || value === "0" || value === "false" || value === "none") return [];
   if (value === "1" || value === "all" || value === "true") return [...K9_UNITS];
   const ids = new Set(value.split(",").map((s) => s.trim()));
   return K9_UNITS.filter((u) => ids.has(u.id));
 }
 
-export function modeNote(mode: ReviewMode, k9Count: number, k9Dropped = 0): string {
-  if (k9Count === 0) return mode === "patrol-v2" ? "patrol-v2" : "";
+/** The footer's mode note: empty for a plain review, the K9 units that ran when the research hook is on. */
+export function modeNote(_mode: RecordedMode, k9Count: number, k9Dropped = 0): string {
+  if (k9Count === 0) return "";
   const units = `${k9Count} K9 unit${k9Count === 1 ? "" : "s"}`;
   const lost = k9Dropped > 0 ? `, ${k9Dropped} K9 call${k9Dropped === 1 ? "" : "s"} dropped` : "";
-  return mode === "patrol" ? `patrol + ${units}${lost}` : `${mode} (patrol + ${units}${lost})`;
+  return `patrol + ${units}${lost}`;
 }
 
 interface Framing {

@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { loadConfig } from "./config";
 import {
   SIGNATURE,
   THREAD_SCHEMA,
@@ -17,6 +16,7 @@ import {
 } from "./engine";
 import type { ProviderAdapter, ProviderRequest, ProviderResult } from "./providers/types";
 import { checkGoldenPrompts, recordPrompt } from "../test/support/golden-prompts";
+import { explicitConfig } from "./test-config";
 
 // ADR 0012, part B: the thread-only run. It answers the operator's replies without a push, only on
 // a reviewed head, and follows ADR 0008: it reports, it never resolves.
@@ -200,7 +200,7 @@ describe("threadReplies (cli.ts threads)", () => {
     const deps: Deps = {
       gh,
       provider,
-      config: { ...loadConfig({ WACHIMAN_OPERATOR: opts.operator ?? "owner", ...opts.env }), trigger: "thread" },
+      config: { ...explicitConfig({ WACHIMAN_OPERATOR: opts.operator ?? "owner", ...opts.env }), trigger: "thread" },
       repoDir: dir,
       log: () => {},
       warn: () => void warnings.push("w"),

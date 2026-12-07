@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { loadConfig } from "./config";
 import {
   GhError,
   LedgerStopped,
@@ -30,6 +29,7 @@ import { parseModel } from "./precision";
 import { readCurlConfig } from "./fixtures/curl-config";
 import { readReceipt, type CurlFn } from "./ledger";
 import type { ProviderAdapter, ProviderAuth, ProviderRequest, ProviderResult } from "./providers/types";
+import { explicitConfig } from "./test-config";
 
 // The engine reserves from the spend ledger before a run and settles after it. The ledger is a
 // fake `curl`; the model is a fake provider. Both write to one event log, so the tests can assert
@@ -238,7 +238,7 @@ function setup(opts: Opts = {}) {
   const deps: Deps = {
     gh: guarded,
     provider,
-    config: loadConfig({ WACHIMAN_OPERATOR: "owner", ...opts.env }),
+    config: explicitConfig({ WACHIMAN_OPERATOR: "owner", ...opts.env }),
     repoDir: dir,
     curl: fake.curl,
     ledgerEnv: TOKEN_ENV,

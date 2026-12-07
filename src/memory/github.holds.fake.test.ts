@@ -2,10 +2,10 @@ import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { loadConfig } from "../config";
 import { GhError, SIGNATURE, marker, review, type Deps, type GhFn, type ReviewOutput } from "../engine";
 import { requestPromptText, type ProviderAdapter, type ProviderRequest, type ProviderResult } from "../providers/types";
 import { entryId } from "./entries";
+import { explicitConfig } from "../test-config";
 
 // `holds while` on the GitHub path is checked against every path the whole pull request touches,
 // old and new names included, even when the review is incremental (ADR 0057 decision 4).
@@ -126,7 +126,7 @@ async function run(holdsWhile: string, prFiles: PrFile[], sinceLast?: PrFile[]) 
   const deps: Deps = {
     gh,
     provider,
-    config: loadConfig({ WACHIMAN_VERIFY: "0", WACHIMAN_TRIGGER: "synchronize", WACHIMAN_MODEL: "claude-sonnet-5-5" }),
+    config: explicitConfig({ WACHIMAN_VERIFY: "0", WACHIMAN_TRIGGER: "synchronize", WACHIMAN_MODEL: "claude-sonnet-5-5" }),
     repoDir: headDir,
     log: () => {},
     warn: () => {},

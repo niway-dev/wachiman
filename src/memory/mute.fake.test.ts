@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { loadConfig } from "../config";
 import {
   githubReview,
   reviewChange,
@@ -19,6 +18,7 @@ import { validate } from "../../test/support/json-schema";
 import { parseRepoSettings } from "../repo-settings";
 import { entryId } from "./entries";
 import { loadMemory, type MemorySource } from "./load";
+import { explicitConfig } from "../test-config";
 
 // ADR 0057 through the review core, with a fake provider: conventions in the prompt, exceptions
 // matched after discovery, the severity floor, and the visible "Muted by memory" list.
@@ -80,7 +80,7 @@ const deps = (provider: ProviderAdapter, verifier?: ProviderAdapter) => {
   return { deps: d, warnings };
 };
 const options = (over: Partial<ReviewOptions> = {}, verify = "0"): ReviewOptions => ({
-  ...reviewOptionsOf(loadConfig({ WACHIMAN_VERIFY: verify }), 5),
+  ...reviewOptionsOf(explicitConfig({ WACHIMAN_VERIFY: verify }), 5),
   ...over,
 });
 

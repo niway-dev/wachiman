@@ -3,9 +3,9 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BRAND, GhError, SIGNATURE, comment, readAskCost, type Deps, type GhFn, type RawThread, type ReviewLineComment } from "./engine";
-import { loadConfig } from "./config";
 import { readCommentLine, routeMode } from "./cli";
 import type { ProviderAdapter, ProviderRequest, ProviderResult } from "./providers/types";
+import { explicitConfig } from "./test-config";
 
 // ADR 0032 decisions 4, 5 and 9: who may ask, where the answer goes, and what it may spend.
 // The fake GitHub answers only the calls these tests make; any other call fails the test.
@@ -122,7 +122,7 @@ function depsFor(provider: FakeProvider, s: Site, env: Record<string, string> = 
   return {
     gh: fakeGh(s),
     provider,
-    config: loadConfig({ WACHIMAN_OPERATOR: "boss", ...env }),
+    config: explicitConfig({ WACHIMAN_OPERATOR: "boss", ...env }),
     repoDir: checkout(),
     log: () => {},
     warn: (line) => s.warnings.push(line),

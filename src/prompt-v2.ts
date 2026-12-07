@@ -1,7 +1,7 @@
 /**
- * The text of the experimental lean adversarial Patrol prompt (`WACHIMAN_EXP_PROMPT=v2`, "Arm D").
+ * The text of the lean adversarial Patrol prompt that Patrol v2 uses by default ("Arm D"; `WACHIMAN_EXP_PROMPT=v1` is the rollback).
  * Pure strings and one pure builder: nothing here reads the repository, so the engine can import it
- * without a cycle. With the switch unset none of it is used and the released prompt keeps its bytes.
+ * without a cycle. With `WACHIMAN_EXP_PROMPT=v1` none of it is used and the released pre-2.0 prompt keeps its bytes.
  *
  * What stays from the released prompt: the severity, topic and confidence values, the citation
  * rules, `contracts`, `risk_facts`, `judgement`, coverage (`files_reviewed`, `files_skipped`),
@@ -10,8 +10,11 @@
  * short prompts for the gap kinds.
  */
 
-/** The only value of `WACHIMAN_EXP_PROMPT` besides unset. */
-export const EXP_PROMPT_VERSIONS = ["v2"] as const;
+/**
+ * The values of `WACHIMAN_EXP_PROMPT`. Unset is `v2`, the Patrol v2 prompt (ADR 0078); `v1` is the rollback to the
+ * released pre-2.0 prompt, without the hunk ledger.
+ */
+export const EXP_PROMPT_VERSIONS = ["v1", "v2"] as const;
 export type ExpPromptVersion = (typeof EXP_PROMPT_VERSIONS)[number];
 
 /** The two label axes in prose for the model; the words match `SEVERITY`, `TOPIC` and `CONFIDENCE`. */

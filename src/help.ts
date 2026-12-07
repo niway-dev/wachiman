@@ -134,10 +134,7 @@ const commentPage: Page = {
     ...GH_ENV.slice(2),
   ],
   exit: GH_EXIT,
-  examples: [
-    'REQUEST="@wachiman review" wachiman comment 42 --repo-dir ./head',
-    'REQUEST="@wachiman detective" wachiman comment 42 --repo-dir ./head',
-  ],
+  examples: ['REQUEST="@wachiman review" wachiman comment 42 --repo-dir ./head'],
   docs: `${DOCS}/cli.md#what-comment-does`,
 };
 
@@ -191,7 +188,7 @@ const localPage: Page = {
     ["--output <file>", "Write the report to a file; its path is printed on stderr. Default: stdout"],
     ["--agent-prompt", "With terminal, also print the prompt for your agent. Default: off"],
     PROFILE,
-    ["--verify | --no-verify", "One more call tries to refute each finding above info. Default: follows WACHIMAN_VERIFY (off)"],
+    ["--verify | --no-verify", "One more call tries to refute each finding above info. Default: follows WACHIMAN_VERIFY (on)"],
     [
       "--verifier-model <model>",
       "The verifier's model for this run. Wins over WACHIMAN_VERIFIER_MODEL and `verifier_model` in .wachiman.yml. Default: claude-opus-5-5",
@@ -202,11 +199,11 @@ const localPage: Page = {
     ],
     [
       "--result-version 1|2",
-      "With --format json only. Default: 1 for committed changes, 2 for --working-tree and for a distributed-repo run that lists a sibling (read or not) or applied a contract. An explicit 1 with such a run exits 2",
+      "With --format json only. Default: 2. An explicit 1 writes the older result and exits 2 for --working-tree and for a distributed-repo run that lists a sibling (read or not) or applied a contract",
     ],
     [
-      "--mode patrol|patrol-v2|detective",
-      "Review depth for this run. Patrol is one review call per batch; patrol-v2 is the same single call plus a checked hunk ledger that makes the model account for every changed hunk (opt-in); detective adds three K9 units per batch for about 4x the cost. Wins over WACHIMAN_MODE and `mode` in .wachiman.yml. Default: patrol",
+      "--mode patrol",
+      "The review mode for this run. Patrol is the only mode: the checked hunk ledger and the lean adversarial prompt, with the context graph. `detective` and `patrol-v2` are retired and read as patrol, with a warning. Wins over WACHIMAN_MODE and `mode` in .wachiman.yml. Default: patrol",
     ],
     [
       "--ranker jev|off",
@@ -240,16 +237,21 @@ const localPage: Page = {
     HOME_ENV,
     PROFILE_ENV,
     ["WACHIMAN_HISTORY", "1 saves the run, as --history"],
-    ["WACHIMAN_MODE", "patrol, patrol-v2 or detective, as --mode (the flag wins)"],
-    ["WACHIMAN_VERIFY, WACHIMAN_VERIFIER_MODEL", "Turn verification on, and pick the verifier's model"],
+    ["WACHIMAN_MODE", "patrol, as --mode (the flag wins)"],
+    ["WACHIMAN_VERIFY, WACHIMAN_VERIFIER_MODEL", "Turn verification off (0) or on (1), and pick the verifier's model. Default: on"],
     ["WACHIMAN_VERIFY_MIN_SEVERITY", "Lowest severity the verifier is asked about: consider (default), fix or blocker"],
-    ["WACHIMAN_BUDGET_USD", "The most one run may spend. Default: 3. An estimate above it prints one warning and the run continues"],
-    ["WACHIMAN_BATCH_BUDGET_USD", "The cap on each call (soft)"],
+    [
+      "WACHIMAN_BUDGET_USD",
+      "The most one run may spend, a safety fuse. Default: 10. An estimate above it prints one warning and the run continues",
+    ],
+    ["WACHIMAN_BATCH_BUDGET_USD", "The cap on each call (soft), a safety fuse. Default: 1.5"],
+    ["WACHIMAN_LOCAL_DAILY_BUDGET_USD", "Stop before a run when the usage log shows this much spent today (UTC). Default: unset, no cap"],
     OTHER_ENV,
   ],
   exit: [
     ["0", "A report was printed (complete, partial, or ended by the account's usage limit)"],
     ["1", "No call returned a review, or the claude binary did not run"],
+    ["3", "WACHIMAN_LOCAL_DAILY_BUDGET_USD was already spent today; nothing ran"],
     [
       "2",
       "Usage error: an unknown option, ANTHROPIC_API_KEY set, a profile that cannot be resolved, a detached HEAD, a range deeper than --max-depth, no merge-base, conflicting --distributed-repo flags, --distributed-repo outside a workspace, a --sibling that is not a member or has no distributed-repo mode, --result-version 1 with a distributed-repo run that lists a sibling (read or not) or applied a contract",
@@ -273,7 +275,7 @@ const loopPage: Page = {
     ["--max-depth <n>", "The most commits from the start to HEAD. Default: 250"],
     ["--format terminal|json", "The round as text or wachiman.loop-round/1. Default: terminal"],
     PROFILE,
-    ["--verify | --no-verify", "Verification of each finding. Default: follows WACHIMAN_VERIFY"],
+    ["--verify | --no-verify", "Verification of each finding. Default: follows WACHIMAN_VERIFY (on)"],
     [
       "--distributed-repo | --no-distributed-repo",
       "Every round also reads the sibling repositories declared in the workspace manifest, as `local` does; the other flag turns a per-user default off. A round that read a non-public sibling prints the private-context line. Default: off (or the default in ~/.wachiman/workspaces.json)",
@@ -285,7 +287,7 @@ const loopPage: Page = {
     KEY_ENV,
     HOME_ENV,
     PROFILE_ENV,
-    ["WACHIMAN_VERIFY, WACHIMAN_VERIFIER_MODEL", "Turn verification on, and pick the verifier's model"],
+    ["WACHIMAN_VERIFY, WACHIMAN_VERIFIER_MODEL", "Turn verification off (0) or on (1), and pick the verifier's model. Default: on"],
     OTHER_ENV,
   ],
   exit: [

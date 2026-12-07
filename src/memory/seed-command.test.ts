@@ -3,7 +3,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { loadConfig, UsageError } from "../config";
+import { UsageError } from "../config";
 import type { GhFn } from "../engine";
 import { spawnGit } from "../evidence";
 import { repositoryKey } from "../history/store";
@@ -13,6 +13,7 @@ import { newCandidate, renderEntry } from "./candidates";
 import { runMemory } from "./command";
 import { parseSeedArgs, runSeedCommand, type SeedCommandDeps } from "./seed-command";
 import { readSeedDrafts } from "./seed";
+import { explicitConfig } from "../test-config";
 
 const temps: string[] = [];
 afterAll(() => {
@@ -123,7 +124,7 @@ function setup(
     git: spawnGit,
     gh,
     operator: () => operator,
-    session: () => ({ provider, config: loadConfig({}, () => {}) }),
+    session: () => ({ provider, config: explicitConfig({}, () => {}) }),
     now: () => new Date("2026-12-05T10:00:00Z"),
   };
   const run = async (...argv: string[]) => {
@@ -418,7 +419,7 @@ describe("the usage log and an interrupt", () => {
         git: spawnGit,
         gh: (args) => (args[0] === "pr" ? "[]" : "acme/widgets\n"),
         operator: () => "ana",
-        session: () => ({ provider, config: loadConfig({}, () => {}) }),
+        session: () => ({ provider, config: explicitConfig({}, () => {}) }),
         now: () => new Date("2026-12-05T10:00:00Z"),
       },
     );
@@ -467,7 +468,7 @@ describe("the repository on GitHub", () => {
             git: spawnGit,
             gh,
             operator: () => undefined,
-            session: () => ({ provider: s.provider, config: loadConfig({}, () => {}) }),
+            session: () => ({ provider: s.provider, config: explicitConfig({}, () => {}) }),
           },
         ).catch((e: Error) => e),
       );
@@ -496,7 +497,7 @@ describe("the repository on GitHub", () => {
         git: spawnGit,
         gh,
         operator: () => undefined,
-        session: () => ({ provider: s.provider, config: loadConfig({}, () => {}) }),
+        session: () => ({ provider: s.provider, config: explicitConfig({}, () => {}) }),
       },
     ).catch((e: Error) => e);
     expect(code).toBeInstanceOf(UsageError);
@@ -522,7 +523,7 @@ describe("the repository on GitHub", () => {
         operator: () => undefined,
         session: () => ({
           provider: s.provider,
-          config: loadConfig({}, () => {}),
+          config: explicitConfig({}, () => {}),
         }),
       },
     ).catch((e: Error) => e);

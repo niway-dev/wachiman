@@ -330,7 +330,7 @@ warning, writes no list, and the next plain run starts again from the last compl
 
 The comment reads:
 
-> The agent ran out of its budget ($0.75 a batch, $3 the pull request) before finishing any batch: nothing here was reviewed reliably. Review part of it: `/wachiman review <path> [path…]`.
+> The agent ran out of its budget ($1.5 a batch, $10 the run) before finishing any batch: nothing here was reviewed reliably. Review part of it: `/wachiman review <path> [path…]`.
 
 The numbers are your settings. The job is green and exit 0, and the comment is the only output.
 On the local path, the same comment appears when `budget_usd` is below a batch's start floor (60% of the
@@ -369,6 +369,17 @@ bill", and the amount is what the calls would cost at API prices ([costs.md](cos
 
 A question failed. The reason is `budget` when the answer cap ended the call, `turns` when it reached `max_turns`, `timeout` when `call_timeout_s` killed it, or `error`. Nothing is
 posted and the job is red. Narrow the question, or raise `answer_budget_usd`.
+
+### "Daily run limit reached"
+
+**New in v2.0.0.** The pull request got one comment that starts `Daily run limit reached` and no review. The repository has
+already started `max_daily_runs` automatic runs today (UTC), 20 by default, so this one stopped before any model call. It
+counts every `pull_request` run of the day, including runs that were themselves skipped.
+
+- To review this pull request now, the operator comments `/wachiman review`: a comment is never limited.
+- Automatic reviews resume at 00:00 UTC. To change the number, set the `max_daily_runs` input (`0` is unlimited).
+- A log line `Could not count today's runs` means the limit did not apply and the review ran. The usual cause is a
+  caller without `actions: read` in its `permissions:`; add it. See [costs.md](costs.md#the-daily-run-limit).
 
 ## The spend ledger
 
@@ -503,7 +514,7 @@ in the body instead of on their lines. The job is green.
   read only when the new one is missing.
 - `<path> at the base commit is over 64 KB: cut.` An instruction file is longer than 64 KiB, and
   the review sees only the first part, with a notice. See [review-policy.md](review-policy.md).
-- `CLAUDE_REVIEW_<NAME> is deprecated; use WACHIMAN_<NAME>.` An old variable name still works.
+- `CLAUDE_REVIEW_X was removed in v2.0.0 and is ignored: use the WACHIMAN_ name.` (also for `WACHIMAN_SIZE_GATE_USD` and `WACHIMAN_REASONING_EFFORT`). The setting has no effect; rename the variable. A caller that passes the `size_gate_usd` input to `@v2` fails with "invalid input": delete the line. See [upgrading.md](upgrading.md#upgrading-from-v1-to-v2).
   See [upgrading.md](upgrading.md).
 
 ## The job is red but a review is there

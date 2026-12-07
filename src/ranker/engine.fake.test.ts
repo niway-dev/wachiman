@@ -3,7 +3,6 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { loadConfig } from "../config";
 import {
   reviewChange,
   type CallRecorder,
@@ -16,6 +15,7 @@ import {
 import type { CallCost } from "../cost";
 import type { ProviderAdapter, ProviderRequest, ProviderResult } from "../providers/types";
 import { validate } from "../../test/support/json-schema";
+import { explicitConfig } from "../test-config";
 
 class FakeProvider implements ProviderAdapter {
   readonly name = "fake";
@@ -97,7 +97,7 @@ async function run(opts: { on: boolean; ranker?: CoreDeps["ranker"]; costs?: Cal
     ...(opts.ranker ? { ranker: opts.ranker } : {}),
   };
   const options: ReviewOptions = {
-    ...reviewOptionsOf(loadConfig({ WACHIMAN_VERIFY: "0", ...(opts.on ? { WACHIMAN_RANKER: "jev" } : {}) }), 5),
+    ...reviewOptionsOf(explicitConfig({ WACHIMAN_VERIFY: "0", ...(opts.on ? { WACHIMAN_RANKER: "jev" } : {}) }), 5),
   };
   const result = await reviewChange(input(), options, deps);
   return { result, logs, warnings, provider };

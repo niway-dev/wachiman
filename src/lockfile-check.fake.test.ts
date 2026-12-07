@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { loadConfig } from "./config";
 import {
   GhError,
   readSignedStateBlock,
@@ -16,6 +15,7 @@ import {
 } from "./engine";
 import { LOCKFILE_MESSAGES } from "./lockfile-check";
 import { requestPromptText, type ProviderAdapter, type ProviderRequest, type ProviderResult } from "./providers/types";
+import { explicitConfig } from "./test-config";
 
 // The lockfile check (`review.lockfile_check`, ADR 0064): a diff that changes only a lockfile is
 // not "Nothing to review" any more when the setting is on. It posts the check's findings, at no
@@ -157,7 +157,7 @@ describe("the core", () => {
     headDir: headWith({ "bun.lock": BUN_LOCK, "package.json": JSON.stringify({ name: "shop", dependencies: { "left-pad": "1.3.0" } }) }),
     ...over,
   });
-  const options = () => reviewOptionsOf(loadConfig({ WACHIMAN_VERIFY: "0" }), 5);
+  const options = () => reviewOptionsOf(explicitConfig({ WACHIMAN_VERIFY: "0" }), 5);
 
   test("a diff of only bun.lock that adds an undeclared package and trusts it yields both findings, with no model call", async () => {
     const provider = new NoModel();
@@ -269,7 +269,7 @@ async function githubRun(
   const deps: Deps = {
     gh: fakeGh(posted, patch, settings, extra.files, extra.readFails),
     provider,
-    config: loadConfig({ WACHIMAN_VERIFY: "0" }, () => {}),
+    config: explicitConfig({ WACHIMAN_VERIFY: "0" }, () => {}),
     repoDir: headWith({
       "bun.lock": BUN_LOCK,
       "package.json": JSON.stringify({ name: "shop", dependencies: { "left-pad": "1.3.0" } }),
@@ -332,19 +332,23 @@ describe("a pull request in Actions that changes only bun.lock", () => {
     expect(posted.review?.comments).toEqual([]);
   });
 
-  test("no .wachiman.yml: the notice, as before the check", async () => {
+  test("no .wachiman.yml: the check is on (v2.0.0, ADR 0078) and posts its findings", async () => {
     const { posted } = await githubRun(PLANT_PATCH, {});
-    expect(posted.review?.body.split("\n")[0]).toContain("Nothing to review at `head123`");
-    expect(posted.review?.comments).toEqual([]);
+    expect(posted.review?.body).not.toContain("Nothing to review");
+    expect(posted.review?.comments.map((c) => [c.path, c.line])).toEqual([
+      ["bun.lock", ENTRY_LINE],
+      ["bun.lock", TRUSTED_LINE],
+    ]);
   });
 
-  test("the setting false at the base is the same as absent", async () => {
+  test("the setting false at the base turns the check off", async () => {
     const { posted } = await githubRun(PLANT_PATCH, { base: "review:\n  lockfile_check: false\n" });
     expect(posted.review?.body.split("\n")[0]).toContain("Nothing to review at `head123`");
   });
 
-  test("only the head turns it on: this review does not apply it", async () => {
-    const { posted } = await githubRun(PLANT_PATCH, { head: ON });
-    expect(posted.review?.body.split("\n")[0]).toContain("Nothing to review at `head123`");
+  test("only the head turns it off: this review does not honour it", async () => {
+    const { posted } = await githubRun(PLANT_PATCH, { head: "review:\n  lockfile_check: false\n" });
+    expect(posted.review?.body).not.toContain("Nothing to review");
+    expect(posted.review?.comments).toHaveLength(2);
   });
 });

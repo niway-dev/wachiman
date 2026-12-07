@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { loadConfig } from "./config";
 import {
   GhError,
   SIGNATURE,
@@ -19,6 +18,7 @@ import {
 } from "./engine";
 import type { ProviderErrorClass } from "./providers/errors";
 import type { ProviderAdapter, ProviderAuth, ProviderRequest, ProviderResult } from "./providers/types";
+import { explicitConfig } from "./test-config";
 
 // Not-reviewed notices and the base-update notice (ADR 0055): the "What to do" table, a $0 refusal
 // edited in place with one PUT, and the one-line notice that makes no model call.
@@ -136,7 +136,7 @@ async function run(w: ReturnType<typeof world>, provider: ProviderAdapter, env: 
   const deps: Deps = {
     gh: w.gh,
     provider,
-    config: loadConfig({ WACHIMAN_VERIFY: "0", WACHIMAN_TRIGGER: "synchronize", WACHIMAN_MODEL: "claude-sonnet-5-5", ...env }),
+    config: explicitConfig({ WACHIMAN_VERIFY: "0", WACHIMAN_TRIGGER: "synchronize", WACHIMAN_MODEL: "claude-sonnet-5-5", ...env }),
     repoDir: mkdtempSync(join(tmpdir(), "notices-head-")),
     log: () => {},
     warn: (l) => void warnings.push(l),
@@ -497,7 +497,7 @@ describe("the base-update notice", () => {
     const deps: Deps = {
       gh: wrapped,
       provider,
-      config: loadConfig({ WACHIMAN_VERIFY: "0", WACHIMAN_TRIGGER: "synchronize", WACHIMAN_MODEL: "claude-sonnet-5-5" }),
+      config: explicitConfig({ WACHIMAN_VERIFY: "0", WACHIMAN_TRIGGER: "synchronize", WACHIMAN_MODEL: "claude-sonnet-5-5" }),
       repoDir: mkdtempSync(join(tmpdir(), "notices-head-")),
       log: () => {},
       warn: () => {},
@@ -559,7 +559,7 @@ describe("the state block on the base-update line (ADR 0060, AC1, AC2)", () => {
     const deps: Deps = {
       gh: wrapped,
       provider: new Refusing("other", "must not be called"),
-      config: loadConfig({ WACHIMAN_VERIFY: "0", WACHIMAN_TRIGGER: "synchronize", WACHIMAN_MODEL: "claude-sonnet-5-5" }),
+      config: explicitConfig({ WACHIMAN_VERIFY: "0", WACHIMAN_TRIGGER: "synchronize", WACHIMAN_MODEL: "claude-sonnet-5-5" }),
       repoDir: mkdtempSync(join(tmpdir(), "notices-head-")),
       log: () => {},
       warn: () => {},

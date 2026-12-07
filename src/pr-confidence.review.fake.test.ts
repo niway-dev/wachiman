@@ -2,11 +2,11 @@ import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { loadConfig } from "./config";
 import { GhError, review, type Deps, type GhFn, type ReviewOutput } from "./engine";
 import { CLAIMS_SCHEMA } from "./fidelity/claims-call";
 import { BLOCK_END, BLOCK_START } from "./fidelity/digest";
 import type { ProviderAdapter, ProviderRequest, ProviderResult } from "./providers/types";
+import { explicitConfig } from "./test-config";
 
 // PR Confidence through review(): the description block is written after the review, never in a
 // dry run, never fails the review, and an incremental or scoped review does not grade.
@@ -86,7 +86,7 @@ async function run(env: Record<string, string>, opts: { failPatch?: boolean; wor
   const deps: Deps = {
     gh: fakeGh(world, opts),
     provider,
-    config: loadConfig({ WACHIMAN_VERIFY: "0", ...env }, () => {}),
+    config: explicitConfig({ WACHIMAN_VERIFY: "0", ...env }, () => {}),
     repoDir: head,
     log: (l) => logs.push(l),
     warn: (w) => warnings.push(w),

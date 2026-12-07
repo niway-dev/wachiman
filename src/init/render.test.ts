@@ -64,7 +64,7 @@ describe("renderCallerWorkflow on the real template", () => {
     const out = renderCallerWorkflow(template, { operator: "me", tag: "v1.5.0" });
     for (const kept of [
       "pull_request: { types: [opened, ready_for_review, synchronize] }",
-      "permissions: { contents: read, pull-requests: write, issues: read }",
+      "permissions: { contents: read, pull-requests: write, issues: read, actions: read }",
       "ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}",
       "CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}",
     ]) {

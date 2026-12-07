@@ -2,9 +2,9 @@ import { describe, expect, test } from "bun:test";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { loadConfig } from "./config";
 import { GhError, marker, review, SIGNATURE, type Deps, type GhFn, type ReviewOutput } from "./engine";
 import type { ProviderAdapter, ProviderRequest, ProviderResult } from "./providers/types";
+import { explicitConfig } from "./test-config";
 
 // Plan decision 13: WACHIMAN_FULL_REVIEW=1 in a dry run ignores the previous-review marker.
 // In its own file: the golden prompts of engine.fake must not gain a prompt.
@@ -68,7 +68,7 @@ async function run(env: Record<string, string>, reviewed = true) {
   const deps: Deps = {
     gh: fakeGh(posts, graphql, reviewed),
     provider,
-    config: loadConfig(env, () => {}),
+    config: explicitConfig(env, () => {}),
     repoDir: head,
     log: (l) => logs.push(l),
     warn: () => {},
