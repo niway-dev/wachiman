@@ -50,6 +50,7 @@ describe("loadConfig", () => {
       contextGraph: true,
       contextGraphSource: "default",
       contextGraphBytes: 24576,
+      k9Coverage: false,
       dumpPrompts: undefined,
       expStaticSystemPrompt: false,
       limitMode: "fail",
@@ -78,6 +79,18 @@ describe("loadConfig", () => {
     expect(load({ WACHIMAN_CONTEXT_GRAPH: "false" }).config.contextGraph).toBe(false);
     expect(() => load({ WACHIMAN_CONTEXT_GRAPH: "yes" })).toThrow(
       'WACHIMAN_CONTEXT_GRAPH must be 1, true, 0 or false (unset means on), got "yes".',
+    );
+  });
+
+  test("the K9 coverage switch is 1, true, 0 or false, off unless set, and anything else is a configuration error", () => {
+    expect(load({}).config.k9Coverage).toBe(false);
+    expect(load({ WACHIMAN_K9_COVERAGE: "" }).config.k9Coverage).toBe(false);
+    expect(load({ WACHIMAN_K9_COVERAGE: "1" }).config.k9Coverage).toBe(true);
+    expect(load({ WACHIMAN_K9_COVERAGE: "true" }).config.k9Coverage).toBe(true);
+    expect(load({ WACHIMAN_K9_COVERAGE: "0" }).config.k9Coverage).toBe(false);
+    expect(load({ WACHIMAN_K9_COVERAGE: "false" }).config.k9Coverage).toBe(false);
+    expect(() => load({ WACHIMAN_K9_COVERAGE: "yes" })).toThrow(
+      'WACHIMAN_K9_COVERAGE must be 1, true, 0 or false (unset means off), got "yes".',
     );
   });
 

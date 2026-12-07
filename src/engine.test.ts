@@ -61,7 +61,12 @@ import {
   type Review,
   reviewOptionsOf,
   relativisePaths,
+  K9_SCHEMA,
+  k9SchemaFor,
+  k9UnitsForBatch,
+  k9UnitsSkippedForBatch,
 } from "./engine";
+import { EXPERIMENTAL_K9_UNITS, K9_UNITS } from "./lenses";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -2557,5 +2562,36 @@ describe("reviewOptionsOf: the context graph and the local review", () => {
   test("a review is not local unless the caller says so", () => {
     expect(reviewOptionsOf(config, 1).contextGraph).toEqual({ bytes: 24576, lsp: "auto", local: false });
     expect(reviewOptionsOf(config, 1, "default", true).contextGraph).toEqual({ bytes: 24576, lsp: "auto", local: true });
+  });
+});
+
+describe("the K9 schema and the units a batch runs", () => {
+  const file = (filename: string, patch?: string): ReviewFile => ({ filename, additions: 1, deletions: 0, patch });
+  const settle = EXPERIMENTAL_K9_UNITS[0];
+
+  test("the K9 schema is the batch schema unless the coverage switch is on, and then it requires checked_sites", () => {
+    expect(k9SchemaFor(false)).toBe(SCHEMA);
+    expect(k9SchemaFor(true)).toBe(K9_SCHEMA);
+    expect(K9_SCHEMA.required).toEqual([...SCHEMA.required, "checked_sites"]);
+    expect(Object.keys(K9_SCHEMA.properties)).toEqual([...Object.keys(SCHEMA.properties), "checked_sites"]);
+  });
+
+  test("a batch without code runs no unit, and a code batch runs every unit that has no trigger", () => {
+    expect(k9UnitsForBatch([file("docs/guide.md", "@@ -1 +1 @@\n+releaseLock")], [...K9_UNITS, settle])).toEqual([]);
+    expect(k9UnitsForBatch([file("src/a.ts", "@@ -1 +1 @@\n+const b = 2;")], K9_UNITS)).toEqual([...K9_UNITS]);
+  });
+
+  test("a unit with a trigger runs only when an added line of the batch matches it", () => {
+    const releases = [file("src/a.ts", "@@ -1 +1 @@\n+releaseLock(key);")];
+    const plain = [file("src/a.ts", "@@ -1 +1 @@\n+const b = 2;")];
+    expect(k9UnitsForBatch(releases, [settle]).map((u) => u.id)).toEqual(["settle"]);
+    expect(k9UnitsForBatch(plain, [settle])).toEqual([]);
+    expect(k9UnitsSkippedForBatch(plain, [...K9_UNITS, settle]).map((u) => u.id)).toEqual(["settle"]);
+    expect(k9UnitsSkippedForBatch(releases, [...K9_UNITS, settle])).toEqual([]);
+  });
+
+  test("a removed line does not trigger settle: only what the batch adds counts", () => {
+    const removedOnly = [file("src/a.ts", "@@ -1,2 +1,1 @@\n-releaseLock(key);\n const b = 2;")];
+    expect(k9UnitsForBatch(removedOnly, [settle])).toEqual([]);
   });
 });
