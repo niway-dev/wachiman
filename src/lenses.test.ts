@@ -47,9 +47,9 @@ describe("buildK9Prompt", () => {
 describe("the K9 units a mode and WACHIMAN_LENSES select", () => {
   const ids = (units: readonly { id: string }[]) => units.map((u) => u.id);
 
-  test("the built-in units are the three, and settle is experimental", () => {
+  test("the built-in units are the three, and settle and repro are experimental", () => {
     expect(ids(K9_UNITS)).toEqual(["between", "outside", "twice"]);
-    expect(ids(EXPERIMENTAL_K9_UNITS)).toEqual(["settle"]);
+    expect(ids(EXPERIMENTAL_K9_UNITS)).toEqual(["settle", "repro"]);
   });
 
   test("detective without an override runs exactly the three built-in units; patrol runs none", () => {
