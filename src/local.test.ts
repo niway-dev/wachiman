@@ -30,6 +30,7 @@ import {
   withContextGraphFlag,
 } from "./local";
 import { parseAskArgs } from "./local-ask";
+import { parseLoopArgs } from "./loop/command";
 import { entryId } from "./memory/entries";
 import { repositoryKey } from "./history/store";
 import { SUBSCRIPTION_ENV, SUBSCRIPTION_KEY_REFUSAL } from "./providers/claude-code";
@@ -349,6 +350,92 @@ describe("wachiman local --prompt (the repository's own review prompt, beside pa
       expect(r.calls()).toEqual([]);
     }, 30_000);
   });
+});
+
+describe("parseLocalArgs: --exec", () => {
+  test("--exec and --trust-head are plain switches, off unless typed", () => {
+    expect(parseLocalArgs([]).exec).toBeUndefined();
+    expect(parseLocalArgs([]).trustHead).toBeUndefined();
+    expect(parseLocalArgs(["--exec"])).toMatchObject({ exec: true });
+    expect(parseLocalArgs(["--exec", "--trust-head"])).toMatchObject({ exec: true, trustHead: true });
+    expect(() => parseLocalArgs(["--exec=1"])).toThrow(UsageError);
+  });
+
+  test("--trust-head alone is a usage error", () => {
+    expect(() => parseLocalArgs(["--trust-head"])).toThrow("--trust-head only means something with --exec");
+  });
+
+  test("ask and loop do not take them", () => {
+    expect(() => parseAskArgs(["--exec", "why?"])).toThrow(UsageError);
+    expect(() => parseAskArgs(["--trust-head", "why?"])).toThrow(UsageError);
+    expect(() => parseLoopArgs(["--exec"])).toThrow(UsageError);
+  });
+});
+
+describe("wachiman local --exec", () => {
+  /** A branch repository whose commits are authored by `t@example.com`, with `user.email` set (or not). */
+  const repoFor = (email: string | undefined) => {
+    const repo = branchRepo();
+    if (email !== undefined) git(repo.dir, "config", "user.email", email);
+    return repo;
+  };
+  const GIT_ENV = { GIT_CONFIG_NOSYSTEM: "1" };
+
+  test("off by default: one call, Bash denied, no command rule, no repro unit", () => {
+    const r = local("none", [], GIT_ENV, repoFor("t@example.com"));
+    expect(r.code).toBe(0);
+    expect(r.calls()).toHaveLength(1);
+    expect(r.calls()[0]).toContain("--disallowedTools Bash,");
+    expect(r.calls()[0]).not.toContain("Bash(");
+    expect(r.stderr).not.toContain("exec:");
+  }, 30_000);
+
+  test("with your own commits it adds the repro call, and only that call may run the bounded commands", () => {
+    const r = local("none", ["--exec"], GIT_ENV, repoFor("t@example.com"));
+    expect(r.code).toBe(0);
+    expect(r.stderr).toContain("exec: on");
+    expect(r.stderr).toContain("every commit is yours");
+    const calls = r.calls();
+    expect(calls).toHaveLength(2);
+    const withShell = calls.filter((c) => c.includes("Bash(bun test:*)"));
+    const without = calls.filter((c) => !c.includes("Bash("));
+    expect(withShell).toHaveLength(1);
+    expect(without).toHaveLength(1);
+    expect(withShell[0]).toContain("Bash(bun -e:*),Bash(go test:*),Bash(node -e:*),Bash(vitest:*),Bash(pytest:*)");
+    expect(withShell[0]).not.toMatch(/--disallowedTools Bash,/);
+    expect(without[0]).toContain("--disallowedTools Bash,");
+    // The tool exists in that one call, but it is never allowed whole.
+    const allowed = withShell[0].split(" ")[withShell[0].split(" ").indexOf("--allowedTools") + 1].split(",");
+    expect(allowed).not.toContain("Bash");
+  }, 30_000);
+
+  test("another author's commit stops the run with exit 2 before any model call", () => {
+    const r = local("none", ["--exec"], GIT_ENV, repoFor("someone-else@example.com"));
+    expect(r.code).toBe(2);
+    expect(r.stderr).toContain("--trust-head");
+    expect(r.stderr).toContain("t@example.com");
+    expect(r.calls()).toEqual([]);
+  }, 30_000);
+
+  test("an unset user.email stops the run with exit 2 before any model call", () => {
+    const r = local("none", ["--exec"], { ...GIT_ENV, GIT_CONFIG_GLOBAL: "/nonexistent" }, repoFor(undefined));
+    expect(r.code).toBe(2);
+    expect(r.stderr).toContain("user.email is not set");
+    expect(r.calls()).toEqual([]);
+  }, 30_000);
+
+  test("--trust-head runs on commits that are not yours, and says the authors were not checked", () => {
+    const r = local("none", ["--exec", "--trust-head"], GIT_ENV, repoFor("someone-else@example.com"));
+    expect(r.code).toBe(0);
+    expect(r.stderr).toContain("commit authors not checked");
+    expect(r.calls()).toHaveLength(2);
+  }, 30_000);
+
+  test("--trust-head without --exec exits 2", () => {
+    const r = local("none", ["--trust-head"], GIT_ENV, repoFor("t@example.com"));
+    expect(r.code).toBe(2);
+    expect(r.calls()).toEqual([]);
+  }, 30_000);
 });
 
 describe("parseLocalArgs", () => {

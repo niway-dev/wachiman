@@ -236,6 +236,12 @@ token you give to `wachiman ledger connect`.
   `src/providers/claude-code.ts`). `src/providers/claude-code.test.ts` pins these arguments. It is not a
   sandbox ([SECURITY.md](../SECURITY.md)). Codex reads through shell commands in its own read-only sandbox
   and is not used by the workflow.
+- **Test commands, only with `wachiman local --exec`.** With that flag, one K9 unit (`repro`) gets a
+  `claude` call with `Bash` limited to `bun test`, `bun -e`, `node -e`, `go test`, `vitest` and
+  `pytest`, run in a copy of the head, with a scrubbed offline environment and a 30 second limit per
+  command. It starts nothing else, the flag does not exist in the GitHub mode, and it is not a sandbox
+  ([bounded local execution](exec.md), `src/exec/sandbox.ts`, `execTools` in
+  `src/providers/claude-code.ts`).
 - **`gh`, `git`, `npm`, `bun` and `bash`/`curl`** as listed in the table above, each started when
   its command or mode runs.
 - **No background process.** The launcher (`bin/launcher-args.js`) runs Bun with the package's

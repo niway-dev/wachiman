@@ -226,6 +226,11 @@ const localPage: Page = {
       "The role of --prompt. beside adds one call per batch; instead replaces Wachiman's own patrol task in the review call and adds no call. Any other value, or the flag without --prompt, exits 2. Default: beside",
     ],
     [
+      "--exec",
+      "Let one more K9 unit, repro, run a short list of test commands (bun test, bun -e, node -e, go test, vitest, pytest; at most 5 per call, 30 s each, no network, a scrubbed environment) on a copy of the head to reproduce a suspected defect. Runs only if every commit in the reviewed range is authored by your git user.email, unless --trust-head. Needs the claude-code provider. Experimental, and not a sandbox: the commands run code from the reviewed commits with your privileges. Never available in GitHub Actions. Default: off (see docs/exec.md)",
+    ],
+    ["--trust-head", "With --exec: run on commits you did not write, without the author check. Exits 2 without --exec. Default: off"],
+    [
       "--no-memory",
       "Ignore .wachiman/memory/ for this run, as if the repository had none (the control arm of the memory replay). Default: off",
     ],

@@ -47,9 +47,9 @@ describe("buildK9Prompt", () => {
 describe("the K9 units a mode and WACHIMAN_LENSES select", () => {
   const ids = (units: readonly { id: string }[]) => units.map((u) => u.id);
 
-  test("the built-in units are the three, and settle is experimental", () => {
+  test("the built-in units are the three, and settle and repro are experimental", () => {
     expect(ids(K9_UNITS)).toEqual(["between", "outside", "twice"]);
-    expect(ids(EXPERIMENTAL_K9_UNITS)).toEqual(["settle"]);
+    expect(ids(EXPERIMENTAL_K9_UNITS)).toEqual(["settle", "repro"]);
   });
 
   test("detective without an override runs exactly the three built-in units; patrol runs none", () => {
@@ -100,5 +100,52 @@ describe("the settle trigger", () => {
     expect(SETTLE_TRIGGER.test("gcCollect")).toBe(true);
     expect(SETTLE_TRIGGER.test("forgetful")).toBe(true);
     expect(SETTLE_TRIGGER.test("const undone = true")).toBe(false);
+  });
+});
+
+describe("the experimental repro unit", () => {
+  const repro = EXPERIMENTAL_K9_UNITS.find((u) => u.id === "repro")!;
+  const ids = (units: { id: string }[]) => units.map((u) => u.id);
+
+  test("is not one of the detective units, so detective is unchanged", () => {
+    expect(ids([...K9_UNITS])).toEqual(["between", "outside", "twice"]);
+    expect(ids(k9UnitsFor("detective"))).toEqual(["between", "outside", "twice"]);
+    expect(k9UnitsFor("patrol")).toEqual([]);
+  });
+
+  test("is chosen by name, joined to all with a plus, and never by all alone", () => {
+    expect(ids(k9UnitsFor("patrol", "repro"))).toEqual(["repro"]);
+    expect(ids(k9UnitsFor("patrol", "between,repro"))).toEqual(["between", "repro"]);
+    expect(ids(k9UnitsFor("patrol", "all+repro"))).toEqual(["between", "outside", "twice", "repro"]);
+    expect(ids(k9UnitsFor("patrol", "all"))).toEqual(["between", "outside", "twice"]);
+    expect(ids(k9UnitsFor("detective", "none"))).toEqual([]);
+  });
+
+  test("--exec adds it to whatever the mode runs, once, and an explicit none still means none", () => {
+    expect(ids(k9UnitsFor("patrol", undefined, true))).toEqual(["repro"]);
+    expect(ids(k9UnitsFor("detective", undefined, true))).toEqual(["between", "outside", "twice", "repro"]);
+    expect(ids(k9UnitsFor("patrol", "repro", true))).toEqual(["repro"]);
+    expect(ids(k9UnitsFor("patrol", "all+repro", true))).toEqual(["between", "outside", "twice", "repro"]);
+    expect(ids(k9UnitsFor("patrol", "none", true))).toEqual([]);
+    expect(ids(k9UnitsFor("patrol", "between", true))).toEqual(["between", "repro"]);
+  });
+
+  test("without exec nothing about the existing selection changes", () => {
+    expect(ids(k9UnitsFor("patrol", "between,twice", false))).toEqual(["between", "twice"]);
+    expect(ids(k9UnitsFor("patrol", "all", false))).toEqual(["between", "outside", "twice"]);
+    expect(ids(k9UnitsFor("patrol", "all,between", false))).toEqual(["between"]);
+    expect(ids(k9UnitsFor("patrol", "bogus", false))).toEqual([]);
+  });
+
+  test("its task asks for a reproduction, caps the commands and says what to do without a shell", () => {
+    const prompt = buildK9Prompt({ ...k9Input(""), unit: repro });
+    expect(prompt).toContain("## Your only task: Reproduce a suspected defect by running it");
+    expect(prompt).toMatch(/parser|regular expression|validator|state machine/);
+    expect(prompt).toContain("at most 5 commands");
+    expect(prompt).toContain("30 seconds");
+    expect(prompt).toContain("ten lines or fewer");
+    expect(prompt).toContain("observed output");
+    expect(prompt).toContain("expected output");
+    expect(prompt).toContain("report nothing");
   });
 });
