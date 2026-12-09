@@ -1,11 +1,12 @@
 import { loadConfig, type EngineConfig } from "./config";
 
-/** The v2 defaults (ADR 0080) set back to the 1.x values the engine tests were written against. */
+/** The v2 defaults (ADR 0080, and the adaptive squad of ADR 0078) set back to the 1.x values the engine tests were written against. */
 export const PINNED_ENV: Record<string, string> = {
   WACHIMAN_VERIFY: "0",
   WACHIMAN_MEMORY_PROPOSALS: "0",
   WACHIMAN_CONTEXT_GRAPH: "0",
   WACHIMAN_EXP_PROMPT: "v1",
+  WACHIMAN_ADAPTIVE_SQUAD: "0",
   WACHIMAN_BUDGET_USD: "3",
   WACHIMAN_AUTO_BUDGET_USD: "6",
   WACHIMAN_BATCH_BUDGET_USD: "0.75",

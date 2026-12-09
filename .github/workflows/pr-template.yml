@@ -1,0 +1,297 @@
+name: Wachiman PR template (reusable)
+
+# Reusable workflow: checks or formats a pull request description with `wachiman pr-template` at
+# zero LLM cost. Kept completely separate from `review.yml` and `wachiman-platform.yml` so PR body
+# edits (`edited`) never trigger paid code reviews and callers that use only `review.yml` are
+# unaffected.
+#
+# Call it from a short caller file (`templates/wachiman-pr-template-caller.yml`); see
+# `docs/pr-template.md`.
+#
+# Security and least privilege:
+#   - Calls no model and takes no secrets.
+#   - Never checks out the pull request's code. Only the Wachiman engine is checked out into
+#     `engine/` at this workflow's own version (`job.workflow_repository` / `job.workflow_sha`)
+#     with `persist-credentials: false`, and Bun runs with `--no-env-file` and `engine/bunfig.toml`.
+#     The PR's title, body, diff, `.github/pr-template.json` (at the PR head commit) and
+#     `.github/pr-risk.toml` (at the base branch) are read purely as data via the GitHub API.
+#   - Default `mode: check` (`auto_format: false`) runs in the `check` job, which narrows its token
+#     to `contents: read` and `pull-requests: read`.
+#   - The opt-in write jobs (`format` and `format-on-demand`) omit a job-level `permissions:` block
+#     so they inherit what the caller granted: a read-only caller (`contents: read`,
+#     `pull-requests: read`) is never rejected by GitHub Actions at workflow startup, and a caller
+#     opting into `auto_format: true`, `mode: format`, or `/format-pr` grants
+#     `pull-requests: write` (and `issues: read` for `issue_comment`).
+
+on:
+  workflow_call:
+    inputs:
+      mode:
+        description: >-
+          What to run on `pull_request`: `check` (default, runs `wachiman pr-template check --pr`
+          and fails on findings) or `format` (reorders the PR body with `wachiman pr-template
+          format` and updates it via `gh pr edit` without failing on remaining findings; needs
+          `pull-requests: write` in the caller)
+        type: string
+        default: check
+      auto_format:
+        description: >-
+          When true, reorder the PR body with `wachiman pr-template format` and update it via
+          `gh pr edit` before checking on same-repository pull requests. Off by default; enabling it
+          requires `pull-requests: write` in the caller workflow
+        type: boolean
+        default: false
+      skip_drafts:
+        description: Skip draft pull requests (default true)
+        type: boolean
+        default: true
+      skip_branch_prefixes:
+        description: >-
+          Comma-separated head branch prefixes or `*` glob patterns skipped by this workflow
+          (default: `design/,release-please--,dependabot/`)
+        type: string
+        default: "design/,release-please--,dependabot/"
+      skip_label:
+        description: >-
+          Pull request label that skips checking and auto-formatting (empty disables label skipping)
+        type: string
+        default: "skip-pr-template"
+      operator:
+        description: >-
+          GitHub login allowed to trigger on-demand `/format-pr` via issue comments. Leave
+          empty when using `pull_request` events only; required when enabling `/format-pr`
+        type: string
+        default: ""
+      allow_breaking:
+        description: Pass `--allow-breaking` to `wachiman pr-template check` (off by default)
+        type: boolean
+        default: false
+      bun_version:
+        description: Pinned Bun version
+        type: string
+        default: 1.4.5
+
+# Every `labeled` and `unlabeled` event runs the job again: GitHub reports a skipped job as a success,
+# so skipping on an unrelated label would let that label turn an earlier failing check green.
+#
+# Concurrency is per job, never workflow-wide, so a skipped `format-on-demand` job on a comment
+# never cancels a running PR template check.
+
+jobs:
+  check:
+    name: PR template check
+    if: |
+      github.event_name == 'pull_request' &&
+      !inputs.auto_format &&
+      inputs.mode != 'format' &&
+      (!inputs.skip_drafts || github.event.pull_request.draft == false)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency:
+      group: wachiman-pr-template-check-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Skip exempted branches and labels
+        id: gate
+        env:
+          HEAD_REF: ${{ github.head_ref }}
+          PREFIXES: ${{ inputs.skip_branch_prefixes }}
+          SKIP_LABEL: ${{ inputs.skip_label }}
+          SKIP_LABEL_PRESENT: ${{ inputs.skip_label != '' && contains(github.event.pull_request.labels.*.name, inputs.skip_label) }}
+        run: |
+          if [ "$SKIP_LABEL_PRESENT" = "true" ]; then
+            echo "Pull request carries escape label '$SKIP_LABEL'; skipping."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          IFS=',' read -ra list <<< "$PREFIXES"
+          for raw in "${list[@]}"; do
+            p="${raw#"${raw%%[![:space:]]*}"}"
+            p="${p%"${p##*[![:space:]]}"}"
+            [ -z "$p" ] && continue
+            if [[ "$p" == *"*"* ]]; then
+              # Only `*` is a wildcard, as in the TypeScript skip logic; `?`, `[` and `]` match literally.
+              p="${p//\?/\\?}"; p="${p//\[/\\[}"; p="${p//\]/\\]}"
+              # shellcheck disable=SC2053
+              if [[ "$HEAD_REF" == $p ]]; then
+                echo "Branch $HEAD_REF matches skipped pattern '$p'; skipping."
+                echo "skip=true" >> "$GITHUB_OUTPUT"
+                exit 0
+              fi
+            elif [[ "$HEAD_REF" == "$p"* ]]; then
+              echo "Branch $HEAD_REF matches skipped prefix '$p'; skipping."
+              echo "skip=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          done
+
+      # See the `review` job of review.yml for why this is `job.workflow_sha` and not `github.workflow_sha`.
+      - name: Checkout the engine at this workflow's version
+        if: steps.gate.outputs.skip != 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: engine
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Setup Bun
+        if: steps.gate.outputs.skip != 'true'
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ inputs.bun_version }}
+
+      - name: Check the pull request description
+        if: steps.gate.outputs.skip != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          WACHIMAN_PR_TEMPLATE_EVENT: pull_request
+          WACHIMAN_PR_TEMPLATE_MODE: ${{ inputs.mode }}
+          WACHIMAN_PR_TEMPLATE_AUTO_FORMAT: ${{ inputs.auto_format }}
+          WACHIMAN_PR_TEMPLATE_ALLOW_BREAKING: ${{ inputs.allow_breaking }}
+          WACHIMAN_PR_TEMPLATE_SKIP_DRAFTS: ${{ inputs.skip_drafts }}
+          WACHIMAN_PR_TEMPLATE_SKIP_BRANCH_PREFIXES: ${{ inputs.skip_branch_prefixes }}
+          WACHIMAN_PR_TEMPLATE_SKIP_LABEL: ${{ inputs.skip_label }}
+          WACHIMAN_PR_DRAFT: ${{ github.event.pull_request.draft }}
+          WACHIMAN_PR_HEAD_REF: ${{ github.head_ref }}
+          WACHIMAN_PR_LABELS_JSON: ${{ toJSON(github.event.pull_request.labels.*.name) }}
+        working-directory: engine
+        run: bun --no-env-file --config=bunfig.toml src/pr-template/workflow.ts
+
+  format:
+    name: PR template format
+    if: |
+      github.event_name == 'pull_request' &&
+      (inputs.mode == 'format' || inputs.auto_format) &&
+      (!inputs.skip_drafts || github.event.pull_request.draft == false)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency:
+      group: wachiman-pr-template-format-${{ github.event.pull_request.number }}
+      cancel-in-progress: false
+    steps:
+      - name: Skip exempted branches and labels
+        id: gate
+        env:
+          HEAD_REF: ${{ github.head_ref }}
+          PREFIXES: ${{ inputs.skip_branch_prefixes }}
+          SKIP_LABEL: ${{ inputs.skip_label }}
+          SKIP_LABEL_PRESENT: ${{ inputs.skip_label != '' && contains(github.event.pull_request.labels.*.name, inputs.skip_label) }}
+        run: |
+          if [ "$SKIP_LABEL_PRESENT" = "true" ]; then
+            echo "Pull request carries escape label '$SKIP_LABEL'; skipping."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          IFS=',' read -ra list <<< "$PREFIXES"
+          for raw in "${list[@]}"; do
+            p="${raw#"${raw%%[![:space:]]*}"}"
+            p="${p%"${p##*[![:space:]]}"}"
+            [ -z "$p" ] && continue
+            if [[ "$p" == *"*"* ]]; then
+              # Only `*` is a wildcard, as in the TypeScript skip logic; `?`, `[` and `]` match literally.
+              p="${p//\?/\\?}"; p="${p//\[/\\[}"; p="${p//\]/\\]}"
+              # shellcheck disable=SC2053
+              if [[ "$HEAD_REF" == $p ]]; then
+                echo "Branch $HEAD_REF matches skipped pattern '$p'; skipping."
+                echo "skip=true" >> "$GITHUB_OUTPUT"
+                exit 0
+              fi
+            elif [[ "$HEAD_REF" == "$p"* ]]; then
+              echo "Branch $HEAD_REF matches skipped prefix '$p'; skipping."
+              echo "skip=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          done
+
+      - name: Checkout the engine at this workflow's version
+        if: steps.gate.outputs.skip != 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: engine
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Setup Bun
+        if: steps.gate.outputs.skip != 'true'
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ inputs.bun_version }}
+
+      - name: Format (and check) the pull request description
+        if: steps.gate.outputs.skip != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          WACHIMAN_PR_TEMPLATE_EVENT: pull_request
+          WACHIMAN_PR_TEMPLATE_MODE: ${{ inputs.mode }}
+          WACHIMAN_PR_TEMPLATE_AUTO_FORMAT: ${{ inputs.auto_format }}
+          WACHIMAN_PR_TEMPLATE_ALLOW_BREAKING: ${{ inputs.allow_breaking }}
+          WACHIMAN_PR_TEMPLATE_SKIP_DRAFTS: ${{ inputs.skip_drafts }}
+          WACHIMAN_PR_TEMPLATE_SKIP_BRANCH_PREFIXES: ${{ inputs.skip_branch_prefixes }}
+          WACHIMAN_PR_TEMPLATE_SKIP_LABEL: ${{ inputs.skip_label }}
+          WACHIMAN_PR_DRAFT: ${{ github.event.pull_request.draft }}
+          WACHIMAN_PR_HEAD_REF: ${{ github.head_ref }}
+          WACHIMAN_PR_LABELS_JSON: ${{ toJSON(github.event.pull_request.labels.*.name) }}
+        working-directory: engine
+        run: bun --no-env-file --config=bunfig.toml src/pr-template/workflow.ts
+
+  format-on-demand:
+    name: PR template format (on demand)
+    if: |
+      github.event_name == 'issue_comment' &&
+      github.event.issue.pull_request &&
+      inputs.operator != '' &&
+      github.event.comment.user.type != 'Bot' &&
+      github.event.comment.user.login == inputs.operator &&
+      startsWith(github.event.comment.body, '/format-pr')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency:
+      # Same group as `format`, so an automatic and an on-demand format never edit the body at once.
+      group: wachiman-pr-template-format-${{ github.event.issue.number }}
+      cancel-in-progress: false
+    steps:
+      - name: Check the operator input
+        env:
+          OPERATOR: ${{ inputs.operator }}
+        run: |
+          op="${OPERATOR//[[:space:]]/}"
+          lower="${op,,}"
+          if [ -z "$op" ] || [[ "$lower" == edit* ]] || [ "$lower" = "your-github-login" ]; then
+            echo "::error title=operator is not set::The workflow input 'operator' is empty or still a template placeholder ('$op'). Set it to your GitHub login in the caller workflow. A placeholder can be registered by anyone and would make them the operator."
+            exit 1
+          fi
+
+      - name: Checkout the engine at this workflow's version
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: engine
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ inputs.bun_version }}
+
+      - name: Format the pull request description on demand
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.issue.number }}
+          REQUEST: ${{ github.event.comment.body }}
+          WACHIMAN_PR_TEMPLATE_EVENT: issue_comment
+          WACHIMAN_COMMENT_AUTHOR: ${{ github.event.comment.user.login }}
+          WACHIMAN_COMMENT_AUTHOR_TYPE: ${{ github.event.comment.user.type }}
+          WACHIMAN_OPERATOR: ${{ inputs.operator }}
+        working-directory: engine
+        run: bun --no-env-file --config=bunfig.toml src/pr-template/workflow.ts

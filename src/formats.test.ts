@@ -7,6 +7,7 @@ import {
   REVIEW_RESULT_V1,
   REVIEW_RESULT_V2,
   assertReviewInputFormat,
+  escalationNote,
   readReviewResultFormat,
   toResultV1,
   type ReviewInput,
@@ -388,4 +389,31 @@ test("working-tree /2 schemas require explicit metadata and /1 stays committed-o
   ).toBeGreaterThan(0);
   expect(validate(resultSchemaV2, { ...fixtures.resultV2, change })).toEqual([]);
   expect(validate(resultSchema, { ...fixtures.result, change }).length).toBeGreaterThan(0);
+});
+
+describe("escalationNote", () => {
+  const base = { reason: "r", signals: ["s"], maxSpecialists: 3 };
+
+  test("is empty for light and for no record", () => {
+    expect(escalationNote(undefined)).toBe("");
+    expect(escalationNote({ ...base, tier: "light", maxSpecialists: 0 })).toBe("");
+  });
+
+  test("counts the specialists that answered and the breaks they found", () => {
+    expect(escalationNote({ ...base, tier: "exhaustive", specialists: 3, breaks: 1 })).toBe("exhaustive, 3 specialists, 1 break");
+    expect(escalationNote({ ...base, tier: "standard", specialists: 1, breaks: 0 })).toBe("standard, 1 specialist, 0 breaks");
+  });
+
+  test("says how the squad ended and what it cost when no specialist answered", () => {
+    expect(
+      escalationNote({ ...base, tier: "exhaustive", escalated: false, specialists: 0, costUsd: 0.75, status: "the lead call failed" }),
+    ).toBe("exhaustive, the lead call failed, $0.75");
+    expect(
+      escalationNote({ ...base, tier: "exhaustive", specialists: 0, costUsd: 0.4, status: "no specialist gave a usable answer" }),
+    ).toBe("exhaustive, no specialist gave a usable answer, $0.40");
+  });
+
+  test("says the squad did not run when the record has no status", () => {
+    expect(escalationNote({ ...base, tier: "standard" })).toBe("standard, the squad did not run");
+  });
 });

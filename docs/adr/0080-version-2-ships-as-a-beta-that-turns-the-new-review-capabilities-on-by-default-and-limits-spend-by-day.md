@@ -37,10 +37,14 @@ Three things changed:
    `templates/wachiman-review-caller.yml`. The version pin tests compare these with the package major,
    so they cannot move before the release commit. [docs/upgrading.md](../upgrading.md) lists both.
 2. **`patrol` is Patrol v2.** The default review is the lean adversarial prompt with the checked hunk
-   ledger and the context graph. Risk-aware escalation of the batch (the adaptive lead squad) is not
-   part of this change: it is a separate pull request, `niway-dev/wachiman` #426, and arrives in a later
-   beta if it is merged, with its own decision. `WACHIMAN_EXP_PROMPT=v1` is the rollback to the 1.x
-   prompt. The words `patrol-v2` and `detective` stay parseable and mean `patrol`;
+   ledger and the context graph. Risk-aware escalation, the adaptive lead squad of
+   [ADR 0078](0078-patrol-escalates-by-risk-with-a-lead-and-at-most-three-specialists.md), is included
+   and on by default: after the batches a free gate rates the change, and only a `standard` or
+   `exhaustive` one gets a lead and at most three specialists. The squad gets the hunk ledger's unproven
+   claims, because the ledger is on by default. `WACHIMAN_ADAPTIVE_SQUAD=0` turns it off, and it does
+   not run when `WACHIMAN_LENSES` selects internal K9 units, which already add calls to every batch.
+   `WACHIMAN_EXP_PROMPT=v1` is the rollback to the 1.x prompt; the squad still runs there, without
+   ledger claims. The words `patrol-v2` and `detective` stay parseable and mean `patrol`;
    each prints one notice that the word is retired.
 3. **These are on by default:**
    - the context graph (already on in the engine since the 2026-12-06 amendment of [ADR 0074](0074-the-context-graph-goes-from-changed-code-to-what-it-uses-on-vendored-tree-sitter-with-an-optional-language-server.md); v2 is the first release to ship it on);
@@ -133,8 +137,7 @@ Three things changed:
 
 - Changing `@v1`, or the 1.x line.
 - Measuring cost per catch for the new default on production reviews. The data does not exist yet.
-- Re-implementing the context graph in the verifier prompt, and the adaptive lead squad with its
-  risk-aware escalation (a separate change, see decision 2).
+- Re-implementing the context graph in the verifier prompt.
 - Giving normal reviews execution (`--exec`) or web access.
 
 ## Reopen when
