@@ -42,7 +42,7 @@ Three things changed:
    and on by default: after the batches a free gate rates the change, and only a `standard` or
    `exhaustive` one gets a lead and at most three specialists. The squad gets the hunk ledger's unproven
    claims, because the ledger is on by default. `WACHIMAN_ADAPTIVE_SQUAD=0` turns it off, and it does
-   not run when `WACHIMAN_LENSES` selects internal K9 units, which already add calls to every batch.
+   not run when `WACHIMAN_LENSES` selects internal K9 units, which already add calls to every batch. The single `repro` unit that `--exec` adds does not count: it is one experimental, local-only call, and the squad still runs beside it.
    `WACHIMAN_EXP_PROMPT=v1` is the rollback to the 1.x prompt; the squad still runs there, without
    ledger claims. The words `patrol-v2` and `detective` stay parseable and mean `patrol`;
    each prints one notice that the word is retired.

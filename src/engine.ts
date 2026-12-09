@@ -4153,6 +4153,7 @@ export function reviewOptionsOf(config: EngineConfig, totalBudgetUsd: number, pr
     ...(local && config.provider === "claude-code" && config.expStaticSystemPrompt ? { staticSystemPrompt: true } : {}),
     ...(config.expPrompt === "v1" ? {} : { expPrompt: "v2" as const, patrolV2: true as const }),
     // Units chosen with `WACHIMAN_LENSES` already add K9 calls to every batch: the squad is for the review without them.
+    // The `repro` unit of `--exec` is not counted on purpose (ADR 0080, decision 2): `exec` is left out of this call.
     ...(config.adaptiveSquad && k9UnitsOf(config.lenses).length === 0 ? { lead: { maxTasks: config.leadMaxTasks } } : {}),
   };
 }
