@@ -41,13 +41,21 @@ What this means:
   from creating a new `v*` tag that does not exist yet.
 - Nothing here is a separate GitHub "immutable releases" setting; this page does not claim one.
 
+The first ruleset covers only `main`. `release/v1` is a branch that runs the release secrets and
+`npm publish`, so it needs the same protection (a pull request required, no deletion, no
+force-push); until the ruleset's branch pattern includes `refs/heads/release/v1`, anyone with write
+access can push to it and start a release. The `production` and `npm` environments have no
+deployment branch policy, so they accept it. Both are settings the owner changes, not files here.
+
 Tracking issue for the floating tag: [#8](https://github.com/niway-dev/wachiman/issues/8).
 
 ## How a release happens
 
 This is the maintenance branch of the 1.x line, `release/v1`. The branch runs its own copy of
 `release-please.yml`, which releases `v1.x.y` from here (`target-branch: release/v1`), moves the
-floating `v1` tag and publishes to npm as `latest`. Version 2 releases from `main`, first as betas
+floating `v1` tag and publishes to npm as `latest`. When 2.0.0 becomes stable and takes `latest`, change
+the `tag=latest` line of the `publish` job in this branch's workflow to a 1.x tag such as `v1`, so a 1.x
+patch does not take `latest` back. Version 2 releases from `main`, first as betas
 (see `docs/releasing.md` on `main`). Fixes reach this branch by cherry-pick from `main`, in a pull
 request whose base is `release/v1`.
 
@@ -226,14 +234,16 @@ on them.
 
 ## Hotfix
 
-1. Branch from `main`, fix, and open a pull request titled `fix: ...`.
+1. Land the fix on `main` first, so 2.0 has it. Then branch from `release/v1`, cherry-pick it, and open
+   a pull request titled `fix: ...` whose base is `release/v1`. A fix that only 1.x needs goes straight
+   to that branch.
 2. Merge it. The release pull request updates itself to the next patch version.
 3. Merge the release pull request. `v1` moves to the fix for every caller that follows it. Dependabot
    offers the fix to each consumer that holds an exact tag and has it enabled.
 
-If `main` has unreleased work that must not ship yet, hold the release PR unmerged only if the
-other changes are already acceptable to ship, because it contains everything on `main`. There is
-no maintenance branch: if one is ever needed, add a second release-please configuration for it.
+If `release/v1` has unreleased work that must not ship yet, hold the release PR unmerged only if the
+other changes are already acceptable to ship, because it contains everything on `release/v1`. A fix
+for 1.x is cherry-picked here from `main`.
 
 ## Before merging a release pull request
 

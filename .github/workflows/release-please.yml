@@ -22,7 +22,9 @@ permissions:
   pull-requests: write
 
 concurrency:
-  group: release-please
+  # One group per branch. The copy on main uses `release-please`; sharing it would let a push to main
+  # replace a release cut that is still waiting here (a group keeps one pending run, the newest).
+  group: release-please-release-v1
   # Never cancel a half-finished release cut; queue instead.
   cancel-in-progress: false
 
