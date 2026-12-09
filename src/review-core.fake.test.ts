@@ -2115,6 +2115,17 @@ describe("K9 units on another provider (WACHIMAN_K9_PROVIDERS)", () => {
     expect(main.requests.filter((r) => isK9(r) && unitOf(r) === "outside")).toHaveLength(1);
   });
 
+  test("an empty Codex answer, which the real adapter reports as an error result, falls back to the primary", async () => {
+    const main = primary(4);
+    const codex = codexAnswers(() => ({ costUsd: 0.05, terminalReason: "error", isError: true, structuredOutput: undefined }));
+    const { deps, warnings } = withK9(main, new Map([["outside", { provider: codex, limits: codexLimits }]]));
+    const result = await reviewChange(branchInput(), detective(), deps);
+
+    expect(warnings.some((w) => w.includes("K9 unit outside failed on codex") && w.includes("falling back to fake"))).toBe(true);
+    expect(main.requests.filter((r) => isK9(r) && unitOf(r) === "outside")).toHaveLength(1);
+    expect(result.findings.map((f) => f.title)).toContain("k9 outside found this");
+  });
+
   test("a secondary answer with no output and no error flag is dropped and does not fall back", async () => {
     const main = primary(3);
     const codex = codexAnswers(() => ({ costUsd: 0.05, structuredOutput: undefined }));

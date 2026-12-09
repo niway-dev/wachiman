@@ -647,9 +647,6 @@ function openK9Providers(
   const setting = config.k9Providers;
   if (!setting) return undefined;
   const entries = Object.entries(setting);
-  if (entries.some(([, s]) => s.provider === "codex") && env[LOCAL_CODEX_SWITCH] !== "1") {
-    throw new UsageError(`${K9_PROVIDERS_ENV} runs a K9 unit on codex: set ${LOCAL_CODEX_SWITCH}=1 too (experimental, ADR 0073).`);
-  }
   const signIn = codexSignInHome(env);
   const map = new Map<string, { provider: ProviderAdapter; limits: CallLimits }>();
   for (const [unit, { model }] of entries) {

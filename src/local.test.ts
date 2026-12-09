@@ -1017,6 +1017,38 @@ echo '{"type":"turn.completed","usage":{"input_tokens":1000,"cached_input_tokens
       return codexHome;
     };
 
+    test("WACHIMAN_K9_PROVIDERS runs only the named K9 unit on codex, with no switch, and the other calls stay on claude", () => {
+      const repo = branchRepo();
+      const s = stubs("ok", repo.dir);
+      const readCodex = codexStub(s.bin);
+      const out = runCli(["local", "--repo-dir", repo.dir, "--format", "json"], {
+        PATH: `${s.bin}:${process.env.PATH ?? ""}`,
+        HOME: temp("wachiman-home-"),
+        USER: "dev",
+        WACHIMAN_VERIFY: "0",
+        WACHIMAN_EXP_PROMPT: "v1",
+        WACHIMAN_CONTEXT_GRAPH: "0",
+        WACHIMAN_LENSES: "all",
+        WACHIMAN_K9_PROVIDERS: "outside=codex:gpt-6.1-sol",
+        CODEX_HOME: signedIn(),
+      });
+      expect(out.code).toBe(0);
+      expect(out.stderr).toContain("k9 providers: outside on codex (gpt-6.1-sol)");
+      expect((readCodex("calls") ?? "").split("\n").filter(Boolean)).toHaveLength(1);
+      expect(s.calls().length).toBeGreaterThan(1);
+    }, 60_000);
+
+    test("WACHIMAN_K9_PROVIDERS without a signed-in codex stops before any review call", () => {
+      const r = local("ok", [], {
+        WACHIMAN_LENSES: "all",
+        WACHIMAN_K9_PROVIDERS: "outside=codex:gpt-6.1-sol",
+        CODEX_HOME: temp("wachiman-codex-home-"),
+      });
+      expect(r.code).not.toBe(0);
+      expect(r.stderr).toContain("codex is not signed in");
+      expect((r.read("calls") ?? "").split("\n").filter((line) => line !== "" && line !== "--version")).toEqual([]);
+    }, 30_000);
+
     test("a review with K9 units runs every call on codex, lends only the sign-in, passes no key, and never calls claude or gh", () => {
       const repo = branchRepo();
       const s = stubs("ok", repo.dir);
