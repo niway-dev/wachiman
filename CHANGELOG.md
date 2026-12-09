@@ -5,6 +5,40 @@
 > (`FSL-1.1-ALv2`). The `LICENSE` file in each release tag says which applies. See the README and
 > [ADR 0013](docs/adr/0013-license-fsl-1-1-alv2.md).
 
+## [1.26.0](https://github.com/niway-dev/wachiman/compare/v1.25.0...v1.26.0) (2026-12-08)
+
+
+### Features
+
+* **context-graph:** turn the graph on by default and read from it first ([#425](https://github.com/niway-dev/wachiman/issues/425)) ([499f513](https://github.com/niway-dev/wachiman/commit/499f513bb381d2baa98e48d2e45f129966ef061f))
+* **local:** bounded local execution via wachiman local --exec and experimental repro K9 unit ([#418](https://github.com/niway-dev/wachiman/issues/418)) ([4a4d437](https://github.com/niway-dev/wachiman/commit/4a4d43711b7b47525b55d8990029c7fea4df6ad0))
+* **local:** opt-in read-only WebFetch via wachiman local --allow-web-fetch ([#417](https://github.com/niway-dev/wachiman/issues/417)) ([8c405b2](https://github.com/niway-dev/wachiman/commit/8c405b2023421d55a3a28e1b0e53b97741cbfe69))
+* **local:** resolve installed external dependencies read-only via WACHIMAN_READ_DEPS ([#414](https://github.com/niway-dev/wachiman/issues/414)) ([c54dabc](https://github.com/niway-dev/wachiman/commit/c54dabcaca2bf76d01edb97e702841f36011a51b))
+* **local:** run the local review on the signed-in codex behind an experimental switch ([#389](https://github.com/niway-dev/wachiman/issues/389)) ([22f642b](https://github.com/niway-dev/wachiman/commit/22f642b4ec06fbfcadc71a178deb37ab6c086c97))
+* **memory:** draft first memory entries from a repository's files and past reviews ([#397](https://github.com/niway-dev/wachiman/issues/397)) ([3ad6d5f](https://github.com/niway-dev/wachiman/commit/3ad6d5f80de2a4ee35b135a0c1af448fd892ade7))
+* **memory:** invariant entries, leak-free invariant seed and tree-sitter assists ([#421](https://github.com/niway-dev/wachiman/issues/421)) ([c6d2d2f](https://github.com/niway-dev/wachiman/commit/c6d2d2f023b878bd3e4200fa174ca62dfc7b07b2))
+* **memory:** seed committed memory from Actions through one draft pull request ([#398](https://github.com/niway-dev/wachiman/issues/398)) ([a8ea6e0](https://github.com/niway-dev/wachiman/commit/a8ea6e00f475d737e6b22e29328c2e064dc0aae1))
+* record the calls that produced each finding ([#375](https://github.com/niway-dev/wachiman/issues/375)) ([1ed1df4](https://github.com/niway-dev/wachiman/commit/1ed1df46e58b4b1c72e1da4dde0b1f282713be9c))
+* **review:** add experimental lean adversarial patrol prompt (WACHIMAN_EXP_PROMPT=v2) ([#412](https://github.com/niway-dev/wachiman/issues/412)) ([620eb94](https://github.com/niway-dev/wachiman/commit/620eb944c2865fd982578ca4f80df23a79d577bd))
+* **review:** add experimental settle K9 unit and required checked_sites K9 coverage ([#413](https://github.com/niway-dev/wachiman/issues/413)) ([3914362](https://github.com/niway-dev/wachiman/commit/3914362645169dad8527aee95eb486e1b6d928bb))
+* **review:** add opt-in patrol-v2 mode with checked hunk ledger (3/3) ([#411](https://github.com/niway-dev/wachiman/issues/411)) ([3138f36](https://github.com/niway-dev/wachiman/commit/3138f366456dcdfdb4fe3cf99ab0319906968201))
+* **review:** context graph of each change, on vendored tree-sitter and an optional language server ([#396](https://github.com/niway-dev/wachiman/issues/396)) ([0f4e6cd](https://github.com/niway-dev/wachiman/commit/0f4e6cd2ea7afdb445aa45ab4c84f1a6f4013ab8))
+* **review:** experimental static Claude system prompt and shared batch prefix ([#408](https://github.com/niway-dev/wachiman/issues/408)) ([6585689](https://github.com/niway-dev/wachiman/commit/65856895d2b2ea4825cc4c3c77bca5eb0a8aba89))
+* **review:** run the repository's own prompt in GitHub Actions, beside or instead, with an optional paths scope ([#422](https://github.com/niway-dev/wachiman/issues/422)) ([d3a8fe1](https://github.com/niway-dev/wachiman/commit/d3a8fe12aed9457d19369b5ca1a953ac99989d17))
+* run a repository's own review prompt beside patrol in wachiman local ([#377](https://github.com/niway-dev/wachiman/issues/377)) ([bc28b02](https://github.com/niway-dev/wachiman/commit/bc28b0213e0f381e57cc040e51efd15fb1b8c5a3))
+* run a repository's own review prompt instead of patrol's task in wachiman local ([#378](https://github.com/niway-dev/wachiman/issues/378)) ([cd39dd0](https://github.com/niway-dev/wachiman/commit/cd39dd09cae8e78f3ba61b2ecf7ae378ac2a0bf1))
+* **verify:** give the verifier the context graph, a verifier model control and a severity floor ([#424](https://github.com/niway-dev/wachiman/issues/424)) ([f0746f7](https://github.com/niway-dev/wachiman/commit/f0746f7c169a8d5236509a9b3e3e4c55cf5d456d))
+
+
+### Bug Fixes
+
+* **codex:** report defects established in contracts and classify CLI errors ([#402](https://github.com/niway-dev/wachiman/issues/402)) ([dcbe3c8](https://github.com/niway-dev/wachiman/commit/dcbe3c80abb1ccd51b81dc6c92888713efeef22f))
+* **context-graph:** let gopls answer on newer Go workspaces and stop asking about standard-library names ([#404](https://github.com/niway-dev/wachiman/issues/404)) ([3e4d7d0](https://github.com/niway-dev/wachiman/commit/3e4d7d01853715a12d79329ac36546c492a516e3))
+* **context-graph:** put the code that holds the change in the graph, with who writes and guards its state ([#405](https://github.com/niway-dev/wachiman/issues/405)) ([baa0f40](https://github.com/niway-dev/wachiman/commit/baa0f4078f63d9f42174d409564746a231af4bc6))
+* **engine:** keep K9 findings on untouched files and the narrower call's text on severity ties ([#406](https://github.com/niway-dev/wachiman/issues/406)) ([958faa7](https://github.com/niway-dev/wachiman/commit/958faa7495961ce00737337673ae08d56ddcb646))
+* **memory:** apply a learned convention only to the files its scope names ([#394](https://github.com/niway-dev/wachiman/issues/394)) ([8b13b50](https://github.com/niway-dev/wachiman/commit/8b13b50cf60b0c2471edf55965ce77f8ab7af646))
+* **verify:** ban sibling, off-trigger test, and restated-premise refutations (2/3) ([#410](https://github.com/niway-dev/wachiman/issues/410)) ([97da120](https://github.com/niway-dev/wachiman/commit/97da120265e56805d90b91997fe803c620214d9d))
+
 ## [1.25.0](https://github.com/niway-dev/wachiman/compare/v1.24.0...v1.25.0) (2026-12-05)
 
 
