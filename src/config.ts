@@ -223,6 +223,16 @@ export interface EngineConfig {
    */
   readDeps: boolean;
   /**
+   * `WACHIMAN_ADAPTIVE_SQUAD` (`1`, `true`, `0`, `false`; unset means on), with `WACHIMAN_EXP_LEAD` read as its older
+   * name when the first is unset: risk-aware adaptive escalation for `patrol` and `patrol-v2`. After the review, a
+   * deterministic gate picks a tier (light, standard or exhaustive) from the change's risk to the product; only a
+   * standard or exhaustive change gets one lead call that may dispatch specialists, each asked one falsifiable question.
+   * Off, nothing runs and no prompt changes.
+   */
+  adaptiveSquad: boolean;
+  /** `WACHIMAN_LEAD_MAX_TASKS`: the most specialists one pull request may use, across all its batches (a positive integer, default 3, never more than 3). */
+  leadMaxTasks: number;
+  /**
    * `WACHIMAN_DUMP_PROMPTS`: a directory. When set, every prompt sent to a provider is also written there, so a
    * reader can tell which block produced a catch. Unset means nothing is written.
    */
@@ -241,6 +251,9 @@ export interface EngineConfig {
 }
 
 export const DEFAULT_CONTEXT_GRAPH_BYTES = 24 * 1024;
+
+/** The most specialists one pull request may use when `WACHIMAN_LEAD_MAX_TASKS` is unset. */
+export const DEFAULT_LEAD_MAX_TASKS = 3;
 
 export const CONTEXT_LSP_SETTINGS = ["auto", "on", "off"] as const;
 export type ContextLspSetting = (typeof CONTEXT_LSP_SETTINGS)[number];
@@ -391,6 +404,16 @@ export function loadConfig(env: Env, warn: (line: string) => void = console.erro
     throw new UsageError(`WACHIMAN_READ_DEPS must be 1, true, 0 or false (unset means on), got "${readDepsRaw}".`);
   }
   const expStaticRaw = env.WACHIMAN_EXP_STATIC_SYSTEM_PROMPT;
+  const adaptiveSquadRaw = get("ADAPTIVE_SQUAD");
+  if (adaptiveSquadRaw !== undefined && !["0", "1", "true", "false"].includes(adaptiveSquadRaw)) {
+    throw new UsageError(`WACHIMAN_ADAPTIVE_SQUAD must be 1, true, 0 or false (unset means on), got "${adaptiveSquadRaw}".`);
+  }
+  // The experiment's first name, honoured when the new variable is unset.
+  const expLeadRaw = get("EXP_LEAD");
+  if (expLeadRaw !== undefined && !["0", "1", "true", "false"].includes(expLeadRaw)) {
+    throw new UsageError(`WACHIMAN_EXP_LEAD must be 1, true, 0 or false (an alias of WACHIMAN_ADAPTIVE_SQUAD), got "${expLeadRaw}".`);
+  }
+  const squadRaw = adaptiveSquadRaw ?? expLeadRaw;
   // Experimental operator-only rollout (explicit exception to ADR 0064's per-repository `.wachiman.yml`
   // rule while the prompt is measured, matching `WACHIMAN_CONTEXT_GRAPH`): applies to both local and review runs.
   const expPromptRaw = env.WACHIMAN_EXP_PROMPT?.trim();
@@ -490,6 +513,8 @@ export function loadConfig(env: Env, warn: (line: string) => void = console.erro
     contextGraphBytes: number("CONTEXT_GRAPH_BYTES", DEFAULT_CONTEXT_GRAPH_BYTES, true),
     k9Coverage: k9CoverageRaw === "1" || k9CoverageRaw === "true",
     readDeps: readDepsRaw !== "0" && readDepsRaw !== "false",
+    adaptiveSquad: squadRaw === undefined || squadRaw === "1" || squadRaw === "true",
+    leadMaxTasks: Math.min(number("LEAD_MAX_TASKS", DEFAULT_LEAD_MAX_TASKS, true), DEFAULT_LEAD_MAX_TASKS),
     dumpPrompts: get("DUMP_PROMPTS")?.trim() || undefined,
     expStaticSystemPrompt: expStaticRaw === "1" || expStaticRaw === "true",
     ...(expPromptRaw ? { expPrompt: expPromptRaw as ExpPromptVersion } : {}),

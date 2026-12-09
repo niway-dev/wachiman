@@ -181,6 +181,7 @@ describe("the batch loop against a fake provider", () => {
       gh: fakeGh(posted),
       provider,
       config: loadConfig({
+        WACHIMAN_ADAPTIVE_SQUAD: "0",
         WACHIMAN_BATCH_LINES: "10",
         WACHIMAN_BATCH_BUDGET_USD: "0.5",
         WACHIMAN_BUDGET_USD: "0.8",
@@ -251,7 +252,7 @@ describe("the batch loop against a fake provider", () => {
               .join("\n")
           : gh(args, input),
       provider,
-      config: loadConfig({}),
+      config: loadConfig({ WACHIMAN_ADAPTIVE_SQUAD: "0" }),
       log: () => {},
       warn: () => {},
     };
@@ -269,7 +270,7 @@ describe("the batch loop against a fake provider", () => {
     const deps: Deps = {
       gh: fakeGh(posted),
       provider,
-      config: loadConfig({}),
+      config: loadConfig({ WACHIMAN_ADAPTIVE_SQUAD: "0" }),
       log: () => {},
       warn: () => {},
     };
@@ -286,7 +287,7 @@ describe("the turn cap and the wall-clock kill", () => {
     const deps: Deps = {
       gh: fakeGh(posted),
       provider,
-      config: loadConfig({ WACHIMAN_MAX_TURNS: "12", WACHIMAN_CALL_TIMEOUT_S: "60", ...env }),
+      config: loadConfig({ WACHIMAN_ADAPTIVE_SQUAD: "0", WACHIMAN_MAX_TURNS: "12", WACHIMAN_CALL_TIMEOUT_S: "60", ...env }),
       log: () => {},
       warn: (line) => warnings.push(line),
     };
@@ -382,7 +383,7 @@ describe("provider rejections (no credit, bad key, rate limit)", () => {
     const deps: Deps = {
       gh: fakeGh(posted),
       provider,
-      config: loadConfig({ ...env }),
+      config: loadConfig({ WACHIMAN_ADAPTIVE_SQUAD: "0", ...env }),
       log: (line) => logs.push(line),
       warn: (line) => warnings.push(line),
       sleep: (ms) => sleeps.push(ms),
@@ -554,7 +555,7 @@ describe("flow questions and contracts against a fake provider", () => {
     const deps: Deps = {
       gh: fakeGh(posted),
       provider,
-      config: loadConfig(env),
+      config: loadConfig({ WACHIMAN_ADAPTIVE_SQUAD: "0", ...env }),
       log: () => {},
       warn: (w) => warnings.push(w),
       lineCounter,
@@ -728,7 +729,13 @@ describe("one review carries its inline comments (issue #17)", () => {
         }),
       }),
     ]);
-    const deps: Deps = { gh, provider, config: loadConfig({}), log: () => {}, warn: () => {} };
+    const deps: Deps = {
+      gh,
+      provider,
+      config: loadConfig({ WACHIMAN_ADAPTIVE_SQUAD: "0" }),
+      log: () => {},
+      warn: () => {},
+    };
     await review(deps, "o/r", 7, []);
 
     const reviews = posts.filter((p) => p.url.endsWith("/pulls/7/reviews"));
@@ -779,7 +786,7 @@ describe("one review carries its inline comments (issue #17)", () => {
         };
       },
     ]);
-    await review({ gh, provider, config: loadConfig({}), log: () => {}, warn: () => {} }, "o/r", 7, []);
+    await review({ gh, provider, config: loadConfig({ WACHIMAN_ADAPTIVE_SQUAD: "0" }), log: () => {}, warn: () => {} }, "o/r", 7, []);
 
     expect(seen[0].map((t) => [t.comment_id, t.wachi_replies])).toEqual([
       [101, 0],
@@ -830,7 +837,7 @@ describe("the confidence rule through review()", () => {
     const deps: Deps = {
       gh: fakeGh(posted),
       provider,
-      config: loadConfig({}),
+      config: loadConfig({ WACHIMAN_ADAPTIVE_SQUAD: "0" }),
       log: (l) => logs.push(l),
       warn: () => {},
     };
@@ -862,7 +869,18 @@ describe("the confidence rule through review()", () => {
         }),
       }),
     ]);
-    await review({ gh: fakeGh(posted), provider, config: loadConfig({}), log: (l) => logs.push(l), warn: () => {} }, "o/r", 7, []);
+    await review(
+      {
+        gh: fakeGh(posted),
+        provider,
+        config: loadConfig({ WACHIMAN_ADAPTIVE_SQUAD: "0" }),
+        log: (l) => logs.push(l),
+        warn: () => {},
+      },
+      "o/r",
+      7,
+      [],
+    );
     expect(logs.some((l) => l.startsWith("Confidence rule:"))).toBe(false);
   });
 });
@@ -885,7 +903,7 @@ describe("the ADR notice", () => {
     const deps: Deps = {
       gh: (args, input) => (args.join(" ").includes("/pulls/7/files") ? withAdr.map((f) => JSON.stringify(f)).join("\n") : gh(args, input)),
       provider,
-      config: loadConfig(exclude ? { WACHIMAN_EXCLUDE: exclude } : {}),
+      config: loadConfig(exclude ? { WACHIMAN_ADAPTIVE_SQUAD: "0", WACHIMAN_EXCLUDE: exclude } : { WACHIMAN_ADAPTIVE_SQUAD: "0" }),
       log: () => {},
       warn: () => {},
     };
@@ -917,7 +935,7 @@ describe("comment", () => {
         throw new Error("must not call GitHub");
       },
       provider,
-      config: loadConfig({ WACHIMAN_OPERATOR: "Boss" }),
+      config: loadConfig({ WACHIMAN_ADAPTIVE_SQUAD: "0", WACHIMAN_OPERATOR: "Boss" }),
       log: () => {},
       warn: () => {},
     };
@@ -938,7 +956,7 @@ describe("review instructions come from the base commit", () => {
     const deps: Deps = {
       gh: fakeGh(posted, base, files),
       provider,
-      config: loadConfig({}),
+      config: loadConfig({ WACHIMAN_ADAPTIVE_SQUAD: "0" }),
       repoDir: headDir,
       log: () => {},
       warn: (l) => void warnings.push(l),
@@ -977,7 +995,7 @@ describe("review instructions come from the base commit", () => {
     const deps: Deps = {
       gh: fakeGh(posted, {}, files),
       provider,
-      config: loadConfig({}),
+      config: loadConfig({ WACHIMAN_ADAPTIVE_SQUAD: "0" }),
       repoDir: headDir,
       log: () => {},
       warn: () => {},
@@ -1017,7 +1035,7 @@ describe("review instructions come from the base commit", () => {
         return gh(args, input);
       },
       provider: new FakeProvider([]),
-      config: loadConfig({}),
+      config: loadConfig({ WACHIMAN_ADAPTIVE_SQUAD: "0" }),
       log: () => {},
       warn: () => {},
     };
@@ -1075,7 +1093,7 @@ describe("the answer path reads the instructions from the base commit", () => {
         throw new Error(`unexpected gh call: ${line}`);
       },
       provider,
-      config: loadConfig({ WACHIMAN_OPERATOR: "boss" }),
+      config: loadConfig({ WACHIMAN_ADAPTIVE_SQUAD: "0", WACHIMAN_OPERATOR: "boss" }),
       repoDir: headDir,
       log: () => {},
       warn: () => {},
@@ -1119,7 +1137,7 @@ describe("the on-demand answer reports its cost", () => {
         throw new Error(`unexpected gh call: ${line}`);
       },
       provider,
-      config: loadConfig({ WACHIMAN_OPERATOR: "boss" }),
+      config: loadConfig({ WACHIMAN_ADAPTIVE_SQUAD: "0", WACHIMAN_OPERATOR: "boss" }),
       repoDir: mkdtempSync(join(tmpdir(), "head-")),
       costs,
       log: () => {},
@@ -1139,7 +1157,9 @@ describe("comment with an operator that is not a real login", () => {
         throw new Error("must not call GitHub");
       },
       provider,
-      config: loadConfig(operator === "" ? {} : { WACHIMAN_OPERATOR: operator }),
+      config: loadConfig(
+        operator === "" ? { WACHIMAN_ADAPTIVE_SQUAD: "0" } : { WACHIMAN_ADAPTIVE_SQUAD: "0", WACHIMAN_OPERATOR: operator },
+      ),
       log: () => {},
       warn: () => {},
     };
@@ -1231,7 +1251,14 @@ describe("a push after a review (incremental, rebase-aware)", () => {
       },
     ]);
     const logs: string[] = [];
-    const deps: Deps = { gh, provider, config: loadConfig({}), log: (l) => void logs.push(l), warn: () => {}, engineVersion: "1.2.3" };
+    const deps: Deps = {
+      gh,
+      provider,
+      config: loadConfig({ WACHIMAN_ADAPTIVE_SQUAD: "0" }),
+      log: (l) => void logs.push(l),
+      warn: () => {},
+      engineVersion: "1.2.3",
+    };
     await review(deps, "o/r", 7, []);
     return { posted: posted.review, provider, prompts, logs, calls };
   }
@@ -1629,7 +1656,7 @@ describe("call-site evidence reaches the batch", () => {
     const deps: Deps = {
       gh: fakeGh(posted, {}, files),
       provider,
-      config: loadConfig({}),
+      config: loadConfig({ WACHIMAN_ADAPTIVE_SQUAD: "0" }),
       repoDir: headDir,
       log: (l) => void logs.push(l),
       warn: (l) => void warnings.push(l),
@@ -1706,7 +1733,7 @@ describe("call-site evidence reaches the batch", () => {
     const deps: Deps = {
       gh: fakeGh({}, {}, quiet),
       provider,
-      config: loadConfig({}),
+      config: loadConfig({ WACHIMAN_ADAPTIVE_SQUAD: "0" }),
       repoDir: headDir,
       log: () => {},
       warn: () => {},
@@ -1739,7 +1766,13 @@ describe("data-path questions reach the batch the added lines select them for", 
       () => ({ structuredOutput: out({ files_reviewed: prFilesForRun.map((f) => f.filename), summary: "ok" }) }),
     ]);
     await review(
-      { gh: fakeGh(posted, {}, prFilesForRun), provider, config: loadConfig({}), log: (l) => void logs.push(l), warn: () => {} },
+      {
+        gh: fakeGh(posted, {}, prFilesForRun),
+        provider,
+        config: loadConfig({ WACHIMAN_ADAPTIVE_SQUAD: "0" }),
+        log: (l) => void logs.push(l),
+        warn: () => {},
+      },
       "o/r",
       7,
       [],
@@ -1838,7 +1871,7 @@ describe("a pull request with a PNG, over three pushes", () => {
     const deps = (trigger: string): Deps => ({
       gh: w.gh,
       provider,
-      config: loadConfig({ WACHIMAN_TRIGGER: trigger }),
+      config: loadConfig({ WACHIMAN_ADAPTIVE_SQUAD: "0", WACHIMAN_TRIGGER: trigger }),
       log: () => {},
       warn: () => {},
       repoDir: headWithLogo(),
@@ -1898,7 +1931,7 @@ describe("path rules come from the base commit", () => {
     const deps: Deps = {
       gh: fakeGh(posted, base, files),
       provider,
-      config: loadConfig(env),
+      config: loadConfig({ WACHIMAN_ADAPTIVE_SQUAD: "0", ...env }),
       repoDir: headDir,
       log: () => {},
       warn: (l) => void warnings.push(l),
@@ -2002,7 +2035,7 @@ describe("a pull request that edits paths: cannot weaken its own review", () => 
     const deps: Deps = {
       gh: fakeGh(posted, base, changed, head),
       provider,
-      config: loadConfig({}),
+      config: loadConfig({ WACHIMAN_ADAPTIVE_SQUAD: "0" }),
       repoDir: mkdtempSync(join(tmpdir(), "head-")),
       log: () => {},
       warn: () => {},

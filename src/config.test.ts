@@ -54,6 +54,8 @@ describe("loadConfig", () => {
       readDeps: true,
       dumpPrompts: undefined,
       expStaticSystemPrompt: false,
+      adaptiveSquad: true,
+      leadMaxTasks: 3,
       limitMode: "fail",
       limitBypass: false,
       ledgerUnavailable: "run",
@@ -143,6 +145,30 @@ describe("loadConfig", () => {
       expect(() => load({ WACHIMAN_EXP_PROMPT: bad })).toThrow(UsageError);
       expect(() => load({ WACHIMAN_EXP_PROMPT: bad })).toThrow(/WACHIMAN_EXP_PROMPT must be v2/);
     }
+  });
+
+  test("the adaptive squad is on unless the operator opts out, and WACHIMAN_EXP_LEAD is its older name", () => {
+    expect(load({}).config.adaptiveSquad).toBe(true);
+    for (const on of ["1", "true"]) expect(load({ WACHIMAN_ADAPTIVE_SQUAD: on }).config.adaptiveSquad).toBe(true);
+    for (const off of ["0", "false"]) {
+      expect(load({ WACHIMAN_ADAPTIVE_SQUAD: off }).config.adaptiveSquad).toBe(false);
+      expect(load({ WACHIMAN_EXP_LEAD: off }).config.adaptiveSquad).toBe(false);
+    }
+    expect(load({ WACHIMAN_EXP_LEAD: "1" }).config.adaptiveSquad).toBe(true);
+    // The new name wins when both are set.
+    expect(load({ WACHIMAN_ADAPTIVE_SQUAD: "1", WACHIMAN_EXP_LEAD: "0" }).config.adaptiveSquad).toBe(true);
+    expect(load({ WACHIMAN_ADAPTIVE_SQUAD: "0", WACHIMAN_EXP_LEAD: "1" }).config.adaptiveSquad).toBe(false);
+    for (const bad of ["yes", "on", "2", "TRUE"]) {
+      expect(() => load({ WACHIMAN_ADAPTIVE_SQUAD: bad })).toThrow(/WACHIMAN_ADAPTIVE_SQUAD must be/);
+      expect(() => load({ WACHIMAN_EXP_LEAD: bad })).toThrow(/WACHIMAN_EXP_LEAD must be/);
+    }
+  });
+
+  test("the squad's specialist limit defaults to 3 and never goes above it", () => {
+    expect(load({}).config.leadMaxTasks).toBe(3);
+    expect(load({ WACHIMAN_LEAD_MAX_TASKS: "2" }).config.leadMaxTasks).toBe(2);
+    expect(load({ WACHIMAN_LEAD_MAX_TASKS: "9" }).config.leadMaxTasks).toBe(3);
+    expect(() => load({ WACHIMAN_LEAD_MAX_TASKS: "0" })).toThrow(UsageError);
   });
 
   test("the priority trial is on only with the exact value 1", () => {

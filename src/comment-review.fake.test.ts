@@ -128,7 +128,7 @@ function coreDeps(provider: FakeProvider): CoreDeps {
   return { provider, log: () => {}, warn: () => {}, sleep: () => {}, rateLimitBackoffMs: 0 } as CoreDeps;
 }
 
-const options = () => reviewOptionsOf(loadConfig({ WACHIMAN_VERIFY: "0" }), 5);
+const options = () => reviewOptionsOf(loadConfig({ WACHIMAN_ADAPTIVE_SQUAD: "0", WACHIMAN_VERIFY: "0" }), 5);
 
 describe("the core, with the comment rule off", () => {
   checkGoldenPrompts("comment-review.fake");
@@ -189,7 +189,7 @@ async function github(files: { base?: string; head?: string }) {
   const deps: Deps = {
     gh: fakeGh(files),
     provider,
-    config: loadConfig({ WACHIMAN_DRY_RUN: "1", WACHIMAN_VERIFY: "0" }, () => {}),
+    config: loadConfig({ WACHIMAN_ADAPTIVE_SQUAD: "0", WACHIMAN_DRY_RUN: "1", WACHIMAN_VERIFY: "0" }, () => {}),
     repoDir: head,
     log: () => {},
     warn: (l) => warnings.push(l),

@@ -61,6 +61,8 @@ export type LockInfo = {
   heldBy: { method: string; line: number }[];
   /** Set when the changed symbol is a method of the receiver and locks the field. */
   changedHolds: { line: number } | null;
+  /** See ADR 0078 decision 4. */
+  changedUses: string[];
   provenance: Provenance;
 };
 
@@ -591,7 +593,7 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
       .sort((a, b) => a.startLine - b.startLine);
     const methods = (methodsByContainer.get(name) ?? []).filter((d) => (recv.file.endsWith(".go") ? samePackage(d) : d.file === recv.file));
     const fields: FieldFact[] = allFields.slice(0, caps.fields).map((f) => {
-      const lock = f.typeText && LOCK_TYPES.has(f.typeText.trim()) ? lockInfo(f, methods, def) : null;
+      const lock = f.typeText && LOCK_TYPES.has(f.typeText.trim()) ? lockInfo(f, methods, def, allFields) : null;
       return { name: f.name, typeText: f.typeText, line: f.startLine, lock };
     });
     return {
@@ -604,7 +606,7 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
     };
   }
 
-  function lockInfo(field: Def, methods: Def[], changed: Def): LockInfo {
+  function lockInfo(field: Def, methods: Def[], changed: Def, allFields: Def[]): LockInfo {
     const embedded = field.typeText?.replace(/^\*/, "").split(".").pop() === field.name;
     const call = new RegExp(embedded ? "\\.(?:R?Lock|TryLock)\\(" : `\\.${escapeRe(field.name)}\\.(?:R?Lock|TryLock)\\(`);
     const firstLock = (m: Def): number | null => {
@@ -621,7 +623,18 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
       else heldBy.push({ method: m.name, line });
     }
     heldBy.sort((a, b) => (a.method < b.method ? -1 : a.method > b.method ? 1 : a.line - b.line));
-    return { heldBy, changedHolds, provenance: "ast" };
+    const mentions = (m: Def, name: string) =>
+      new RegExp(`\\.${escapeRe(name)}\\b`).test((linesOf(m.file) ?? []).slice(m.startLine - 1, m.endLine).join("\n"));
+    const holders = methods.filter((m) => keyOf(m) !== keyOf(changed) && firstLock(m) !== null);
+    const changedUses = [
+      ...new Set(
+        allFields
+          .filter((f) => f.name !== field.name && !(f.typeText && LOCK_TYPES.has(f.typeText.trim())))
+          .map((f) => f.name)
+          .filter((name) => holders.some((m) => mentions(m, name)) && mentions(changed, name)),
+      ),
+    ];
+    return { heldBy, changedHolds, changedUses, provenance: "ast" };
   }
 
   function callersFor(def: Def): { callers: SymbolFact["callers"]; tests: TestFact[] } {
