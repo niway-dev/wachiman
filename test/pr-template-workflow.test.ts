@@ -133,6 +133,10 @@ describe("pr-template.yml (reusable)", () => {
     expect(job.concurrency).toMatchObject({ group: "wachiman-pr-template-format-${{ github.event.issue.number }}" });
     expect(doc.jobs.format?.concurrency).toMatchObject({ group: "wachiman-pr-template-format-${{ github.event.pull_request.number }}" });
     expect(job.steps?.[0]?.name).toBe("Check the operator input");
+    const opCheck = job.steps?.[0]?.run ?? "";
+    expect(opCheck).toContain("your-github-login");
+    expect(opCheck).toContain("edit*");
+    expect(opCheck).toContain("exit 1");
   });
 
   test("actionlint.yaml covers pr-template.yml for job.workflow_repository/sha", () => {

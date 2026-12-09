@@ -346,8 +346,10 @@ rewriting author text) and apply the change via `gh pr edit` when something move
   `issues: read` alongside `pull-requests: write` in `permissions:`, and set `operator` to the
   GitHub login allowed to trigger it. Only a comment from that login whose entire text is
   `/format-pr` runs it. The command is not a Wachiman mention, so `review.yml` never answers it
-  with a model call. Before writing, the workflow reads the description again and leaves it as is
-  if the author changed it meanwhile.
+  with a model call.
+
+Every format path reads the description again right before `gh pr edit` and leaves it as is if the
+author changed it meanwhile.
 
 ### Workflow inputs
 
