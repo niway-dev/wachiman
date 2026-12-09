@@ -156,7 +156,7 @@ budget, a permission, the caller template, or a security statement.
 
 When a release includes such a change, use a visible type for the commit (`fix:`, `feat:`), or
 add a line to the release notes by hand. Do that last, right before merging the release pull
-request: release-please regenerates the pull request when new commits land on `main`, so earlier
+request: release-please regenerates the pull request when new commits land on `release/v1`, so earlier
 manual edits can be overwritten. The same pass is where to remove duplicate entries: the 1.3.0 section of
 `CHANGELOG.md` lists each of its features twice.
 
