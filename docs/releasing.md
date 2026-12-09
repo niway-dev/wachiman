@@ -45,8 +45,14 @@ Tracking issue for the floating tag: [#8](https://github.com/niway-dev/wachiman/
 
 ## How a release happens
 
-1. Changes land on `main` with Conventional Commit titles (see the README, "Commit messages").
-2. On every push to `main`, `.github/workflows/release-please.yml` opens or updates one pull
+This is the maintenance branch of the 1.x line, `release/v1`. The branch runs its own copy of
+`release-please.yml`, which releases `v1.x.y` from here (`target-branch: release/v1`), moves the
+floating `v1` tag and publishes to npm as `latest`. Version 2 releases from `main`, first as betas
+(see `docs/releasing.md` on `main`). Fixes reach this branch by cherry-pick from `main`, in a pull
+request whose base is `release/v1`.
+
+1. Changes land on `release/v1` with Conventional Commit titles (see the README, "Commit messages").
+2. On every push to `release/v1`, `.github/workflows/release-please.yml` opens or updates one pull
    request titled `chore: release X.Y.Z`. It bumps `package.json` and adds a section to
    `CHANGELOG.md` from the commits since the last release. `feat:` is a minor bump, `fix:` a
    patch, and `feat!:` or a `BREAKING CHANGE:` footer a major one. The other types are listed in
