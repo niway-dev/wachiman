@@ -5,6 +5,19 @@
 > (`FSL-1.1-ALv2`). The `LICENSE` file in each release tag says which applies. See the README and
 > [ADR 0013](docs/adr/0013-license-fsl-1-1-alv2.md).
 
+## [2.0.0-beta.1](https://github.com/niway-dev/wachiman/compare/v1.26.0...v2.0.0-beta.1) (2026-12-09)
+
+
+### ⚠ BREAKING CHANGES
+
+* the size_gate_usd input of the reusable workflow is removed (a caller that passes it fails), CLAUDE_REVIEW_* variables, WACHIMAN_SIZE_GATE_USD and WACHIMAN_REASONING_EFFORT are ignored, detective is no longer a mode, and capabilities that were off by default are on. Callers add `actions: read`. See docs/upgrading.md.
+
+### Features
+
+* **pr-template:** reusable zero-cost PR description workflow ([#430](https://github.com/niway-dev/wachiman/issues/430)) ([9de31a0](https://github.com/niway-dev/wachiman/commit/9de31a028d23472103bae5daa5d331fc686ca232))
+* **squad:** risk-aware adaptive escalation with a lead, playbooks and a hunk-ledger gate ([#426](https://github.com/niway-dev/wachiman/issues/426)) ([3508ace](https://github.com/niway-dev/wachiman/commit/3508ace5bc58b1bc4641a262eebed88ffee2e88b))
+* Wachiman v2.0.0 — adaptive patrol defaults, daily limits, internal K9, and v1 cleanup ([#427](https://github.com/niway-dev/wachiman/issues/427)) ([caf0c1e](https://github.com/niway-dev/wachiman/commit/caf0c1ef287991bf8b4e224a7102f647152d376d))
+
 ## [1.26.0](https://github.com/niway-dev/wachiman/compare/v1.25.0...v1.26.0) (2026-12-08)
 
 
