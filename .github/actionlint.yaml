@@ -21,3 +21,7 @@ paths:
   .github/workflows/wachiman-memory-seed.yml:
     ignore:
       - 'property "workflow_(repository|sha)" is not defined in object type'
+  # The PR template workflow checks out its engine the same way.
+  .github/workflows/pr-template.yml:
+    ignore:
+      - 'property "workflow_(repository|sha)" is not defined in object type'

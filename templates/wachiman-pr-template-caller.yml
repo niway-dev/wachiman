@@ -1,0 +1,40 @@
+name: Wachiman PR template
+# Checks pull request descriptions against `.github/pr-template.json` (or the default Wachiman
+# catalog) at zero LLM cost and with no repository secrets.
+#
+# Kept separate from `wachiman-review.yml` so editing a PR body (`edited`) never triggers paid LLM
+# code reviews, and repositories using only `review.yml` are unaffected.
+#
+# Built-in exemptions (all configurable under `with:` below):
+#   - Draft pull requests are skipped (`skip_drafts: true`).
+#   - Design and automated branches are skipped (`skip_branch_prefixes: design/,release-please--,dependabot/`).
+#   - Pull requests carrying the escape label are skipped (`skip_label: skip-pr-template`).
+#     `labeled` and `unlabeled` re-run the check, so adding or removing the label takes effect at once.
+#
+# Opt-in formatting (reorders the PR body with `wachiman pr-template format` without deleting
+# author text, and updates the PR via `gh pr edit`):
+#   - Automatic formatting before check: change `pull-requests: read` to `pull-requests: write`
+#     below and uncomment `auto_format: true` (or set `mode: format` to format without failing on
+#     remaining findings).
+#   - On-demand `/format-pr` comment trigger (operator-gated): uncomment `issue_comment`
+#     under `on:`, change `pull-requests: read` to `pull-requests: write`, add `issues: read` to
+#     `permissions:`, and set `operator: <your-github-login>` under `with:`.
+#
+# Follows the floating `@v1` tag; pin an exact release tag (`@vX.Y.Z`) or full commit SHA to hold
+# one version. See `docs/pr-template.md`.
+on:
+  pull_request: { types: [opened, edited, synchronize, ready_for_review, labeled, unlabeled] }
+  # issue_comment: { types: [created] }  # uncomment to enable `/format-pr`
+permissions: { contents: read, pull-requests: read }
+# For `auto_format: true`, `mode: format`, or `/format-pr`:
+# permissions: { contents: read, pull-requests: write, issues: read }
+jobs:
+  pr-template:
+    uses: niway-dev/wachiman/.github/workflows/pr-template.yml@v1
+    with:
+      mode: check
+      # auto_format: true
+      # skip_drafts: true
+      # skip_branch_prefixes: "design/,release-please--,dependabot/"
+      # skip_label: "skip-pr-template"
+      # operator: EDIT-THIS-github-login  # required only for `/format-pr`

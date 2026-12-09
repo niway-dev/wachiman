@@ -88,6 +88,7 @@ describe.skipIf(!npm)("npm pack --json", () => {
     expect(files.some((f) => f.startsWith("skills/wachiman-loop/"))).toBe(true);
     expect(files.some((f) => f.startsWith("skills/wachiman-audit/"))).toBe(true);
     expect(files).toContain("templates/wachiman-review-caller.yml");
+    expect(files).toContain("templates/wachiman-pr-template-caller.yml");
   });
 
   test("ships the vendored tree-sitter runtime, grammars, licences and manifest (ADR 0074)", () => {
