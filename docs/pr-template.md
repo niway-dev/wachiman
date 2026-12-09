@@ -292,6 +292,12 @@ The workflow never checks out the pull request's code. It checks out only Wachim
 workflow's own version and reads the pull request, its diff, `.github/pr-template.json` (at the
 head commit) and `.github/pr-risk.toml` (at the base branch) through the GitHub API.
 
+Wachiman's own caller (`.github/workflows/wachiman-pr-template.yml`) is the one exception to running
+a released engine: it calls the local `./.github/workflows/pr-template.yml`, so the engine comes from
+the pull request's own merge commit and changes to the checker are exercised on the pull request that
+makes them. That is acceptable only because the job runs on `pull_request` with a read-only token and
+no secrets; consumers pin `@v1`, a release tag or a commit SHA.
+
 Copy [`templates/wachiman-pr-template-caller.yml`](../templates/wachiman-pr-template-caller.yml)
 to `.github/workflows/wachiman-pr-template.yml`:
 
@@ -320,8 +326,9 @@ Three exemptions are built in and configurable through workflow inputs:
   `design/,release-please--,dependabot/`). Entries are comma-separated: a plain entry matches as a
   prefix, and an entry containing `*` (such as `design/*`) matches as an anchored glob.
 - **Escape label** (`skip_label`, default `skip-pr-template`): adding this label to a pull request
-  skips checking and auto-formatting. On `labeled` and `unlabeled` events, only changes to the
-  configured escape label itself run the job; unrelated labels are ignored.
+  skips checking and auto-formatting. Every `labeled` and `unlabeled` event runs the check again,
+  so the label takes effect at once. An unrelated label is not skipped at the job level, because
+  GitHub reports a skipped job as a success and it would hide an earlier failing check.
 
 ### Opt-in formatting
 

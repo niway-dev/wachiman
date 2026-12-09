@@ -83,6 +83,14 @@ describe("pr-template.yml (reusable)", () => {
     expect(doc.jobs["format-on-demand"]?.permissions).toBeUndefined();
   });
 
+  test("check and format never skip on the event's label: a skipped job reports success and would hide a failing check", () => {
+    for (const jobName of ["check", "format"] as const) {
+      const cond = String(doc.jobs[jobName]?.if ?? "");
+      expect(cond, jobName).not.toContain("github.event.action");
+      expect(cond, jobName).not.toContain("github.event.label");
+    }
+  });
+
   test("every step after gate in check and format is gated on steps.gate.outputs.skip != 'true'", () => {
     for (const jobName of ["check", "format"] as const) {
       const steps = doc.jobs[jobName]?.steps ?? [];

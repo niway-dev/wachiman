@@ -9,7 +9,7 @@ name: Wachiman PR template
 #   - Draft pull requests are skipped (`skip_drafts: true`).
 #   - Design and automated branches are skipped (`skip_branch_prefixes: design/,release-please--,dependabot/`).
 #   - Pull requests carrying the escape label are skipped (`skip_label: skip-pr-template`).
-#     `labeled` and `unlabeled` only run when the escape label itself is added or removed.
+#     `labeled` and `unlabeled` re-run the check, so adding or removing the label takes effect at once.
 #
 # Opt-in formatting (reorders the PR body with `wachiman pr-template format` without deleting
 # author text, and updates the PR via `gh pr edit`):

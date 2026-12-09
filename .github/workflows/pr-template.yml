@@ -77,6 +77,9 @@ on:
         type: string
         default: 1.4.5
 
+# Every `labeled` and `unlabeled` event runs the job again: GitHub reports a skipped job as a success,
+# so skipping on an unrelated label would let that label turn an earlier failing check green.
+#
 # Concurrency is per job, never workflow-wide, so a skipped `format-on-demand` job on a comment
 # never cancels a running PR template check.
 
@@ -87,9 +90,7 @@ jobs:
       github.event_name == 'pull_request' &&
       !inputs.auto_format &&
       inputs.mode != 'format' &&
-      (!inputs.skip_drafts || github.event.pull_request.draft == false) &&
-      ((github.event.action != 'labeled' && github.event.action != 'unlabeled') ||
-       (inputs.skip_label != '' && github.event.label.name == inputs.skip_label))
+      (!inputs.skip_drafts || github.event.pull_request.draft == false)
     runs-on: ubuntu-latest
     timeout-minutes: 5
     concurrency:
@@ -173,9 +174,7 @@ jobs:
     if: |
       github.event_name == 'pull_request' &&
       (inputs.mode == 'format' || inputs.auto_format) &&
-      (!inputs.skip_drafts || github.event.pull_request.draft == false) &&
-      ((github.event.action != 'labeled' && github.event.action != 'unlabeled') ||
-       (inputs.skip_label != '' && github.event.label.name == inputs.skip_label))
+      (!inputs.skip_drafts || github.event.pull_request.draft == false)
     runs-on: ubuntu-latest
     timeout-minutes: 5
     concurrency:
