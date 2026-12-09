@@ -280,7 +280,10 @@ same `verify-tests`, `verify` and `publish` jobs as for a stable release.
    that release pull request, and nowhere before it, make the two edits: `DEFAULT_WORKFLOW_REF = "v2"` in
    `src/init/options.ts` and `@v1` to `@v2` in `templates/wachiman-review-caller.yml`. Update
    the render test that names the template pin with them.
-3. Merge it. The alias step creates the floating `v2` tag. The CHANGELOG section of `2.0.0` covers only the
+3. Merge it. The alias step creates the floating `v2` tag. On `release/v1`, change the `tag=latest`
+   line of the `publish` job to `release-v1` in a pull request there, before the next 1.x patch, so a 1.x
+   release does not take `latest` back from 2.0.0 (npm refuses `v1` as a tag name, since it is a valid
+   semver range). The CHANGELOG section of `2.0.0` covers only the
    commits since the last beta; the beta sections above it carry the rest.
 
 ## Maintaining 1.x on release/v1
@@ -294,7 +297,13 @@ While `main` carries 2.0, the 1.x line lives on the branch `release/v1`, cut fro
   `release-please.yml` on the branch is the one that runs for those pushes. It opens
   `chore: release 1.x.y` against `release/v1`, which publishes to npm as `latest`, and moves the floating
   `v1` tag, exactly as before 2.0.
-- CI (`ci.yml`) runs for pull requests into `release/v1` too.
+- Its copy of the workflow uses its own concurrency group (`release-please-release-v1`), so a push to
+  `main` cannot replace a 1.x release cut that is waiting.
+- CI (`ci.yml`) runs for pull requests into `release/v1` (it has no branch filter) and for pushes to it.
+- The ruleset `main: changes only through pull requests` covers `refs/heads/main` only. Add
+  `refs/heads/release/v1` to it (a repository setting, changed by the owner): the branch runs the
+  release secrets and `npm publish`. If the `production` or `npm` environment gets a deployment branch
+  policy, it must allow `release/v1`.
 - The `main` branch keeps its own `package.json` version (a beta of 2.0). The 1.x version lives on
   `release/v1` and in its tags; do not copy a 1.x version bump into `main`.
 - A 1.x pull request never edits the beta configuration, and a beta pull request never edits `release/v1`.
