@@ -7419,12 +7419,14 @@ async function reviewBatch(
                   sharedPrefix,
                   taskSuffix: buildK9TaskSuffix({ ...splitFraming(), unit, requireCoverage: ctx.k9Coverage === true }) + webSection,
                 }
-              : buildK9Prompt({ ...framing(), unit, requireCoverage: ctx.k9Coverage === true }) + webSection,
+              : buildK9Prompt({ ...framing(), unit, requireCoverage: ctx.k9Coverage === true }) +
+                  // The Codex adapter has no web fetch and throws on it: a unit on another provider gets neither the rule nor the tool.
+                  (on.provider === deps.provider ? webSection : ""),
             dir,
             budgetUsd,
             k9Schema,
             readDirs,
-            ctx.allowWebFetch === true,
+            ctx.allowWebFetch === true && on.provider === deps.provider,
             ctx.exec && unit.id === "repro" ? EXEC_ALLOWED_BASH_PATTERNS : undefined,
           ),
         budgetUsd,

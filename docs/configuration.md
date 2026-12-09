@@ -428,8 +428,9 @@ GitHub-side applies.
   `WACHIMAN_OPERATOR`, `WACHIMAN_MENTION`, `WACHIMAN_TRIGGER` (ignored: the run is a
   person's) and `WACHIMAN_ON_PROVIDER_UNAVAILABLE` (a refused call is the `stop:` line of the
   report and the exit code).
-- **Accepted only here:** `WACHIMAN_K9_PROVIDERS` (see [the CLI reference](cli.md)); every other
-  entry point refuses it with exit 2.
+- **Accepted only here:** `WACHIMAN_K9_PROVIDERS` (see [the CLI reference](cli.md)). `wachiman ask`
+  ignores it with a note, since it runs no K9 unit; every other entry point, `memory seed` and the
+  CI ones included, refuses it with exit 2.
 - **Refused:** `WACHIMAN_PROVIDER` other than `claude-code` (`codex` is accepted, see
   [providers/codex.md](providers/codex.md#in-local-mode)), and `ANTHROPIC_API_KEY`
   set on Claude Code: both exit 2 before any call. `WACHIMAN_DRY_RUN` changes nothing, since nothing is posted anyway;

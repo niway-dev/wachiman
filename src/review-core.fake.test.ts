@@ -2138,6 +2138,24 @@ describe("K9 units on another provider (WACHIMAN_K9_PROVIDERS)", () => {
     expect(result.provider.k9Dropped).toBe(1);
   });
 
+  test("with web fetch allowed, a unit on codex gets neither the fetch tool nor the rule, and the primary's calls keep both", async () => {
+    const main = primary(3);
+    const codex = codexAnswers((r) => ({
+      costUsd: 0.3,
+      structuredOutput: out({ files_reviewed: ["src/a.ts"], findings: [k9Finding(r)] }),
+    }));
+    const { deps } = withK9(main, new Map([["outside", { provider: codex, limits: codexLimits }]]));
+    await reviewChange(branchInput(), options({ lenses: "all", allowWebFetch: true }), deps);
+
+    expect(codex.requests).toHaveLength(1);
+    expect(codex.requests[0].allowedTools).not.toContain("webfetch");
+    expect(requestPromptText(codex.requests[0])).not.toContain(WEB_FETCH_PARAGRAPH);
+    for (const r of main.requests) {
+      expect(r.allowedTools).toContain("webfetch");
+      expect(requestPromptText(r)).toContain(WEB_FETCH_PARAGRAPH);
+    }
+  });
+
   test("without a map, every unit runs on the primary and no finding names another provider", async () => {
     const main = primary(4);
     const result = await reviewChange(branchInput(), detective(), coreDeps(main).deps);
