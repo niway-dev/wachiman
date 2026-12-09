@@ -110,9 +110,9 @@ them.
 
 The built-in exclude list (lockfiles, build output, generated files) removed every file, or your
 paths matched only excluded files. `WACHIMAN_EXCLUDE` adds patterns where it can be set. See [configuration.md](configuration.md).
-A lockfile is excluded from the model's review on purpose; to have a changed `bun.lock` or
-`package-lock.json` checked for undeclared packages and install-script allowances (no model call),
-turn on [`review.lockfile_check`](configuration.md#the-lockfile-check-reviewlockfile_check).
+A lockfile is excluded from the model's review on purpose. Since v2.0.0 a changed `bun.lock` or
+`package-lock.json` is still checked for undeclared packages and install-script allowances (no model call), unless the
+base commit's `.wachiman.yml` sets [`review.lockfile_check`](configuration.md#the-lockfile-check-reviewlockfile_check) to `false`.
 
 **7. A reply in a review thread got no answer.** Check, in this order: (a) your caller lists
 `pull_request_review_comment: { types: [created] }` (a caller written before ADR 0012 does not, and
@@ -378,8 +378,11 @@ counts every `pull_request` run of the day, including runs that were themselves 
 
 - To review this pull request now, the operator comments `/wachiman review`: a comment is never limited.
 - Automatic reviews resume at 00:00 UTC. To change the number, set the `max_daily_runs` input (`0` is unlimited).
-- A log line `Could not count today's runs` means the limit did not apply and the review ran. The usual cause is a
-  caller without `actions: read` in its `permissions:`; add it. See [costs.md](costs.md#the-daily-run-limit).
+- A log line `Could not count today's runs` means the limit did not apply and the review ran. The cause is a GitHub API error or an unreadable
+  answer. See [costs.md](costs.md#the-daily-run-limit).
+- A run that fails at startup, with GitHub reporting that the nested job is requesting `actions: read` but is only allowed
+  `actions: none`, means the caller does not grant it. Add `actions: read` to the `permissions:` of the job that calls
+  `review.yml`: a called workflow cannot raise the caller's permissions.
 
 ## The spend ledger
 

@@ -244,8 +244,8 @@ Read the number as "files in this run", not "files in the pull request":
   minified files, source maps, snapshots, `*.generated.*` files and `worker-configuration.d.ts`.
   "All files reviewed" does not include them. The exact list is `DEFAULT_EXCLUDE` in
   `src/engine.ts`. The reusable workflow cannot add to it. A changed `bun.lock` or
-  `package-lock.json` still gets a check with no model call when the repository turns on
-  [`review.lockfile_check`](configuration.md#the-lockfile-check-reviewlockfile_check).
+  `package-lock.json` still gets a check with no model call since v2.0.0, unless the repository sets
+  [`review.lockfile_check`](configuration.md#the-lockfile-check-reviewlockfile_check) to `false` (it was opt-in in 1.x).
 - **A scoped review counts only its paths.** Its first line still says "the whole pull request",
   and the count is the number of scoped files that ran.
 - **Coverage is reported by the model.** The engine asks the model to list the files it reviewed
@@ -325,8 +325,7 @@ run of the same workflow exists for the newer head. Two gaps remain (a push righ
 a run not yet listed), so a head can still go unreviewed; see
 [ADR 0011](adr/0011-review-every-push-incrementally.md). If that cannot be looked up, it reviews as
 before. The lookup needs the `actions: read` permission
-(the copy template has it; the reusable workflow cannot ask for it, so a private repository gets a
-warning and the review goes ahead).
+(the copy template and, since v2.0.0, the reusable workflow's jobs ask for it, so on `@v2` the caller must grant it).
 
 | The push… | …and the engine does |
 | --- | --- |

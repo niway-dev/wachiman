@@ -45,7 +45,8 @@ The 1.x line keeps getting fixes on its own branch ([releasing.md](releasing.md#
    once the stable release exists, to `@v2` (or an exact `v2.x.y` tag).
 2. **Add `actions: read`** to the caller's `permissions:` (the job that calls `review.yml`). The daily run
    limit counts the repository's pull request runs through the GitHub API with the job's own token.
-   Without the permission the count cannot be read, the limit does not apply, and the run logs one warning.
+   The reusable workflow's jobs declare `actions: read`, and a called workflow cannot hold a permission its
+   caller lacks, so **a caller without it fails to start on `@v2`**. This is a breaking change from 1.x.
    The caller template already has it.
 3. **Remove the `size_gate_usd` input** from the `with:` block of the caller, if you set one. The input no
    longer exists on `@v2`, so GitHub rejects the call with "invalid input". `WACHIMAN_SIZE_GATE_USD` as a

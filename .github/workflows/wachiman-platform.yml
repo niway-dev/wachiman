@@ -307,7 +307,8 @@ jobs:
       contents: read
       pull-requests: write
       id-token: write
-      # Counts today's runs for `max_daily_runs` (docs/upgrading.md, v1 to v2).
+      # Counts today's runs for `max_daily_runs`. A called job cannot hold a permission its caller lacks, so a caller
+      # without `actions: read` fails to start on v2 (docs/upgrading.md).
       actions: read
     steps:
       - name: Check the operator input
@@ -556,7 +557,8 @@ jobs:
       contents: read
       pull-requests: write
       id-token: write
-      # Counts today's runs for `max_daily_runs` (docs/upgrading.md, v1 to v2).
+      # Counts today's runs for `max_daily_runs`. A called job cannot hold a permission its caller lacks, so a caller
+      # without `actions: read` fails to start on v2 (docs/upgrading.md).
       actions: read
     steps:
       - name: Check the operator input

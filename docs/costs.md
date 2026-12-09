@@ -76,14 +76,16 @@ may start in one repository on one UTC day. The default is 20, and `0` is unlimi
 
 - **What it counts.** The `pull_request` workflow runs created since 00:00 UTC, other than the current one. Every such run
   counts, including one that is then skipped, because a run that starts is a run that can cost money. The count is read from
-  the GitHub API with the job's own token, so the caller must grant `actions: read` (the templates do). No other service is
-  called.
+  the GitHub API with the job's own token. The reusable workflow's jobs declare `actions: read`, and GitHub lets a called
+  workflow keep or reduce the caller's token permissions but never raise them, so **the caller must grant `actions: read`**
+  (the templates do) or the workflow does not start on `@v2`. No other service is called.
 - **What it limits.** Automatic runs only: the first review and push reviews. An operator's `/wachiman review` comment and
   `--force` bypass it, and so does a review run outside GitHub Actions.
 - **What happens at the limit.** The run posts one short notice on the pull request (once per day per pull request) and
   stops before any model call. The next automatic run after 00:00 UTC reviews normally.
-- **When it cannot count.** It fails open. A read that fails, a missing `actions: read` or an unreadable answer logs one
-  warning and the review runs, so a GitHub error never silently stops reviews.
+- **When it cannot count.** It fails open. A read that fails or an unreadable answer logs one
+  warning and the review runs, so a GitHub error never silently stops reviews. A missing `actions: read` grant is not this
+  case: the workflow fails to start before the engine runs (see above).
 
 ## The room gate
 
@@ -233,7 +235,7 @@ warning: reviewing all of this would cost about $20.80 at API prices (65 batches
 ```
 
 `WACHIMAN_LOCAL_DAILY_BUDGET_USD` is an optional cap per UTC day. When the usage log shows that much already spent today (over
-every repository on the machine), the run exits 3 before any call; when the log cannot be read it prints one warning and
+every repository and every command on the machine: `local`, `loop` and `ask`; only `local` checks the cap), the run exits 3 before any call; when the log cannot be read it prints one warning and
 reviews anyway. Unset means no cap.
 
 The money caps of a local run are `budget_usd` for the run (`WACHIMAN_BUDGET_USD`, default $10) and

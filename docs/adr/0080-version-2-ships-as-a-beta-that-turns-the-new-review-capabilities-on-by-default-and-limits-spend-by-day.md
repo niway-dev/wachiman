@@ -122,8 +122,8 @@ Three things changed:
   calls. The usage log and the daily limit are how it sees and bounds that. The fuses are larger on
   purpose, so a runaway is bounded and a normal pull request is never skipped for cost.
 - A 1.x caller moved to `@v2` without the edits fails or warns: the `size_gate_usd` input fails the
-  workflow, and a missing `actions: read` makes the daily count unreadable, so the limit does not
-  apply and the run warns once.
+  workflow, and a missing `actions: read` fails the workflow at startup, because the reusable
+  workflow's jobs declare it and a called workflow cannot hold a permission its caller lacks.
 - Findings can be more numerous and more specific, and comments carry result version 2.
 - Anything that parsed result version 1 by default must pass `--result-version 1`.
 - The tests that build a review directly keep the old behavior until they ask for the new one. The
