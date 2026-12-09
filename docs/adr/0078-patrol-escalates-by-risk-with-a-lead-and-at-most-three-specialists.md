@@ -1,7 +1,8 @@
 # ADR 0078: Patrol escalates by risk, with a lead and at most three specialists
 
-- **Status:** proposed on 2026-12-06. The owner's acceptance is pending, and nothing here is on
-  `main` yet. It is **an exception to** [ADR 0064, new review behavior is opt-in and off by
+- **Status:** accepted by the owner on 2026-12-06, as part of Wachiman v2.0.0
+  ([#423](https://github.com/niway-dev/wachiman/issues/423)), including shipping the squad on by default. It is **an
+  exception to** [ADR 0064, new review behavior is opt-in and off by
   default](0064-new-review-behavior-is-opt-in-per-repository-and-off-by-default.md): the squad is on
   by default. The reasons and the condition that reopens this are below. It builds on
   [ADR 0067, the review-depth setting](0067-review-depth-is-one-mode-setting-and-patrol-stays-the-default.md)
@@ -51,7 +52,9 @@ doubts as input.
 8. **A specialist's `breaks` verdict is a finding** with source `squad:specialist`. A location in a
    file the change did not touch is allowed and is anchored `outside`.
 9. **It is on by default for `patrol` and `patrol-v2`, and off for `detective`.** The operator turns it
-   off with `WACHIMAN_ADAPTIVE_SQUAD=0` (`WACHIMAN_EXP_LEAD` is the older name).
+   off with `WACHIMAN_ADAPTIVE_SQUAD=0` (`WACHIMAN_EXP_LEAD` is the older name). The word `squad`, which
+   [ADR 0067](0067-review-depth-is-one-mode-setting-and-patrol-stays-the-default.md) reserved for a
+   multi-agent review mode, is taken by this feature: the product has no other mode with that name.
 10. **The result's optional `escalation` field** (`tier`, `reason`, `signals`, `maxSpecialists`, and
     what the squad did) is additive to `wachiman.review-result/2`. `/1` omits it.
 

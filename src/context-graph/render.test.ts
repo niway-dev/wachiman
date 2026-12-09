@@ -207,7 +207,12 @@ const STORE: ReceiverFact = {
   fieldsOmitted: 0,
   provenance: "ast",
   fields: [
-    { name: "mu", typeText: "sync.Mutex", line: 6, lock: { heldBy: [{ method: "Get", line: 17 }], changedHolds: null, provenance: "ast" } },
+    {
+      name: "mu",
+      typeText: "sync.Mutex",
+      line: 6,
+      lock: { heldBy: [{ method: "Get", line: 17 }], changedHolds: null, changedUses: ["keys"], provenance: "ast" },
+    },
     { name: "keys", typeText: "map[string]string", line: 7, lock: null },
   ],
 };

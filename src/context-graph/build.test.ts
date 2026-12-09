@@ -44,7 +44,30 @@ describe("buildContextGraph for Go", () => {
         { method: "Set", line: 11 },
       ],
       changedHolds: null,
+      changedUses: ["keys"],
       provenance: "ast",
+    });
+  });
+
+  test("a changed method that never names a field the lock holders use has no guarded use", async () => {
+    const files = {
+      ...GO_FILES,
+      "pkg/store/store.go": GO_FILES["pkg/store/store.go"]!.replace(
+        "\tfor k := range s.keys {\n\t\ttext = capText(text, len(k))\n\t}\n\treturn text",
+        "\treturn capText(text, 3)",
+      ),
+    };
+    const diff = [
+      "+++ b/pkg/store/store.go",
+      "@@ -22,2 +22,2 @@",
+      " func (s *Store) Redact(text string) string {",
+      "+\treturn capText(text, 3)",
+    ].join("\n");
+    const redact = (await graphOf(files, diff)).symbols[0]!;
+    expect(redact.receiver!.fields[0]!.lock).toMatchObject({
+      changedHolds: null,
+      changedUses: [],
+      heldBy: [{ method: "Get" }, { method: "Set" }],
     });
   });
 

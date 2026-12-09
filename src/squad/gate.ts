@@ -40,7 +40,26 @@ const DESTRUCTIVE_NAME =
   /^(?:[Dd]elete|[Cc]lear|[Cc]omplete|[Rr]eset|[Rr]emove|[Dd]rop|[Cc]lose|[Dd]estroy|[Pp]urge|[Cc]ancel|[Aa]bort|DELETE|CLEAR|COMPLETE|RESET|REMOVE|DROP|CLOSE|DESTROY|PURGE|CANCEL|ABORT)(?![a-z])/;
 
 /** The words with which a closed `patrol` contract admits a window, a race or a silent loss. */
-const WINDOW_LANGUAGE = /\b(brief|narrow|window|race|best-effort|silently)\b/i;
+const WINDOW_LANGUAGE = /\b(?:brief|narrow|window|race|best-effort|silently)\b(?!\s+(?:object|\.))/gi;
+
+/** A word that denies what follows it within a few words: "no race", "not a window", "without a race", "eliminates the window". */
+const NEGATION_BEFORE =
+  /\b(?:no|not|never|nothing|without|neither|nor|cannot|can't|isn't|aren't|eliminat\w*|remov\w*|clos\w*|prevent\w*|avoid\w*|rules? out)\b(?:\s+[\w'-]+){0,3}\s*$/i;
+
+/** True when the text admits a window, a race or a silent loss, and not when it denies one. */
+export function admitsWindow(text: string): boolean {
+  for (const m of text.matchAll(WINDOW_LANGUAGE)) {
+    const clauseStart =
+      Math.max(
+        text.lastIndexOf(".", m.index),
+        text.lastIndexOf(";", m.index),
+        text.lastIndexOf(":", m.index),
+        text.lastIndexOf("\n", m.index),
+      ) + 1;
+    if (!NEGATION_BEFORE.test(text.slice(clauseStart, m.index))) return true;
+  }
+  return false;
+}
 
 /** Tokens that show a parser, a regular expression or a branch over a state in the added lines: any one is a signal. */
 const STRONG_TOKEN = /\bRegExp\b|\.match\(|\.exec\(|\bswitch\s*\(|\.test\(|(^|[=(,:\s])\/[^/\s*][^/\n]*\/[dgimsuvy]*[.;,)\s]/;
@@ -211,10 +230,15 @@ function graphDanger(graph: ContextGraph | undefined, production: ReadonlySet<st
     if (isMethod(symbol) && symbol.receiver) {
       for (const field of symbol.receiver.fields) {
         const lock = field.lock;
-        if (lock && lock.changedHolds === null && lock.heldBy.length > 0) {
+        if (lock && lock.changedHolds === null && lock.heldBy.length > 0 && lock.changedUses.length > 0) {
           const holders = lock.heldBy.map((h) => h.method);
           signals.push(
-            `unheld lock: ${symbol.name} (${symbol.file}:${symbol.startLine}) does not hold \`${field.name}\`, which ${holders.length} method${holders.length === 1 ? "" : "s"} hold: ${holders.slice(0, 3).join(", ")}${holders.length > 3 ? ", ..." : ""}`,
+            `unheld lock: ${symbol.name} (${symbol.file}:${symbol.startLine}) uses ${lock.changedUses
+              .map((u) => `\`${u}\``)
+              .slice(0, 3)
+              .join(
+                ", ",
+              )} without holding \`${field.name}\`, which ${holders.length} method${holders.length === 1 ? "" : "s"} hold: ${holders.slice(0, 3).join(", ")}${holders.length > 3 ? ", ..." : ""}`,
           );
         }
       }
@@ -262,7 +286,7 @@ function contractSignals(contracts: readonly Contract[] | undefined): string[] {
   const signals: string[] = [];
   for (const c of contracts ?? []) {
     if (c.status === "open") signals.push(`open contract: ${c.action} (${c.location})`);
-    else if (WINDOW_LANGUAGE.test(contractText(c))) signals.push(`closed contract with window language: ${c.action} (${c.location})`);
+    else if (admitsWindow(contractText(c))) signals.push(`closed contract with window language: ${c.action} (${c.location})`);
   }
   return signals;
 }

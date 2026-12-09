@@ -9,9 +9,10 @@
 - **Pending exception:** [ADR 0072](0072-a-third-party-scoring-service-receives-code-only-with-the-consumers-own-key.md) makes local reviews ignore the
   `ranker` setting and adds a `ranker` input, `WACHIMAN_RANKER` and `--ranker`, because that setting
   sends code off the machine. Not implemented.
-- **Pending exception:** [ADR 0078](0078-patrol-escalates-by-risk-with-a-lead-and-at-most-three-specialists.md)
+- **Accepted exception:** [ADR 0078](0078-patrol-escalates-by-risk-with-a-lead-and-at-most-three-specialists.md)
   turns the adaptive squad on by default for `patrol` and `patrol-v2`, with an operator switch to
-  turn it off. Proposed; not accepted yet.
+  turn it off. Accepted by the owner on 2026-12-06, as part of Wachiman v2.0.0
+  ([#423](https://github.com/niway-dev/wachiman/issues/423)).
 
 ## Context
 

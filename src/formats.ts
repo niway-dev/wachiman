@@ -361,12 +361,17 @@ export interface ResultEscalation {
 
 /**
  * What the footer says about the squad: nothing for a `light` change (most reviews), otherwise the tier and what the
- * specialists found, e.g. `exhaustive, 3 specialists, 1 break`. Empty when there is nothing to say.
+ * specialists found, e.g. `exhaustive, 3 specialists, 1 break`. When no specialist answered it says how the squad ended
+ * and what it cost, e.g. `exhaustive, the lead call failed, $0.75`: the lead may have run and been paid. Empty when
+ * there is nothing to say.
  */
 export function escalationNote(escalation: ResultEscalation | undefined): string {
   if (!escalation || escalation.tier === "light") return "";
   const n = escalation.specialists ?? 0;
-  if (n === 0) return `${escalation.tier}, no specialist`;
+  if (n === 0) {
+    const paid = escalation.costUsd && escalation.costUsd > 0 ? `, $${escalation.costUsd.toFixed(2)}` : "";
+    return `${escalation.tier}, ${escalation.status ?? "the squad did not run"}${paid}`;
+  }
   const breaks = escalation.breaks ?? 0;
   return `${escalation.tier}, ${n} specialist${n === 1 ? "" : "s"}, ${breaks} break${breaks === 1 ? "" : "s"}`;
 }

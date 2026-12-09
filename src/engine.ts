@@ -37,6 +37,7 @@ import { RANKER_MODEL } from "./ranker/prompt";
 import { readerForChange } from "./ranker/read";
 import { runRankerStep, type CoreRankerDeps } from "./ranker/step";
 import { loadOwnPrompt, ownPromptFrom, ownPromptNote, type OwnPrompt, type OwnPromptRole, type OwnPromptSetting } from "./own-prompt";
+import { defuseDiffTags } from "./diff-tags";
 import { ENGINE_SOURCE, stampSource, unionSources, type FindingCall, type FindingSource } from "./finding-sources";
 import {
   checkHunkLedger,
@@ -6715,9 +6716,6 @@ outside the diff's hunks. Read files of other parts or callers in the repository
 finding that crosses them. Report findings only on this
 part's files. You do not manage a budget: the harness that runs you enforces its own limits, so
 never shorten your reading to save effort.`;
-
-/** Defuses `<diff>` / `</diff>` tags inside untrusted diff content so it cannot break out of its wrapper. */
-const defuseDiffTags = (text: string) => text.replace(/<(\/?)\s*diff\s*>/gi, "&lt;$1diff&gt;");
 
 /** Untrusted-content boundary placed before `<diff>` in v2 prompts (single-string Patrol, K9, own prompt and v2 split). */
 const UNTRUSTED_DIFF_NOTICE_V2 =

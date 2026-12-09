@@ -86,13 +86,13 @@ const unprovenClaim = (over: Partial<UnprovenClaim> = {}): UnprovenClaim => ({
   ...over,
 });
 
-const receiverOf = (changedHolds: { line: number } | null, heldBy: { method: string; line: number }[]) => ({
+const receiverOf = (changedHolds: { line: number } | null, heldBy: { method: string; line: number }[], changedUses = ["items"]) => ({
   file: "src/store.go",
   startLine: 5,
   endLine: 8,
   name: "Store",
   kind: "struct",
-  fields: [{ name: "mu", typeText: "sync.Mutex", line: 6, lock: { heldBy, changedHolds, provenance: "ast" as const } }],
+  fields: [{ name: "mu", typeText: "sync.Mutex", line: 6, lock: { heldBy, changedHolds, changedUses, provenance: "ast" as const } }],
   fieldsOmitted: 0,
   provenance: "ast" as const,
 });
@@ -192,6 +192,35 @@ describe("the standard tier: a concrete signal patrol could not settle", () => {
       expect(result.tier).toBe("standard");
       expect(result.signals[0]).toStartWith("closed contract with window language");
     }
+  });
+
+  test("a closed contract that denies a race or a window is light", () => {
+    for (const text of [
+      "no race: the writes are serialized",
+      "the write is not a window",
+      "this change closes the narrow window",
+      "it works without a race",
+      "the retry eliminates the race",
+      "the window object is guarded",
+      "nothing is silently lost",
+    ]) {
+      const result = gate([file("src/format.ts", plain(5))], undefined, [contract({ failure_mode: text })]);
+      expect([text, result.tier]).toEqual([text, "light"]);
+    }
+  });
+
+  test("a denial in one clause does not hide an admission in the next", () => {
+    const text = "no data is lost on the happy path; there is a brief window on retry";
+    expect(gate([file("src/format.ts", plain(5))], undefined, [contract({ failure_mode: text })]).tier).toBe("standard");
+    expect(gate([file("src/format.ts", plain(5))], undefined, [contract({ failure_mode: "the window is not closed" })]).tier).toBe(
+      "standard",
+    );
+  });
+
+  test("the parser tokens count from exactly 20 changed lines, not from 19", () => {
+    const token = "const m = text.match(/^`+/);";
+    expect(gate([file("src/parse.ts", [...plain(SMALL_CHANGE_LINES - 2), token])], undefined, [], []).tier).toBe("light");
+    expect(gate([file("src/parse.ts", [...plain(SMALL_CHANGE_LINES - 1), token])], undefined, [], []).tier).toBe("standard");
   });
 
   test("a fired data-path question, one signal per question", () => {
@@ -331,8 +360,18 @@ describe("the exhaustive tier: a change that can put the product in danger", () 
     expect(result).toMatchObject({ run: true, tier: "exhaustive", maxTasks: 3 });
     expect(result.signals).toHaveLength(1);
     expect(result.signals[0]).toContain("unheld lock: Get");
-    expect(result.signals[0]).toContain("`mu`");
+    expect(result.signals[0]).toContain("uses `items` without holding `mu`");
     expect(result.signals[0]).toContain("Set, Del");
+  });
+
+  test("a changed method that never names a field the lock guards is not an unheld lock", () => {
+    const unrelated = symbol({
+      name: "String",
+      kind: "method",
+      file: "src/store.go",
+      receiver: receiverOf(null, [{ method: "Set", line: 12 }], []),
+    });
+    expect(gate([file("src/store.go", plain(5))], graphOf(unrelated))).toMatchObject(LIGHT);
   });
 
   test("a method that holds the lock itself, or a lock nobody holds, is not", () => {

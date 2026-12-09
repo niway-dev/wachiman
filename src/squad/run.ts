@@ -178,7 +178,7 @@ export async function runLeadSquad(input: LeadSquadInput): Promise<LeadSquadResu
   const leadBudget = Math.min(input.callBudgetUsd, input.budgetUsd);
   if (leadBudget < input.minCallUsd) {
     input.log("adaptive squad: no room for the lead call; skipped.");
-    return none("not run: budget spent", input.tier);
+    return none("no budget left for the lead", input.tier);
   }
 
   const leadCall = await input.call({
@@ -215,7 +215,7 @@ export async function runLeadSquad(input: LeadSquadInput): Promise<LeadSquadResu
   }
   const signalText = `tier=${input.tier}, signals=[${input.signals.join("; ")}]`;
   if (!lead.escalate || lead.tasks.length === 0) {
-    total.status = "no escalation";
+    total.status = "the lead asked for no specialist";
     input.log(
       `adaptive squad: ${signalText}, escalated=no, $${total.costUsd.toFixed(2)}${lead.reason ? `, ${lead.reason.replace(/\s+/g, " ").trim()}` : ""}`,
     );
@@ -232,7 +232,7 @@ export async function runLeadSquad(input: LeadSquadInput): Promise<LeadSquadResu
   const tasks = valid.slice(0, cap);
   if (valid.length > cap) input.warn(`Lead squad: the lead named ${valid.length} tasks; only the first ${cap} run.`);
   if (tasks.length === 0) {
-    total.status = "no valid task";
+    total.status = "no task started at a file of the head";
     input.log(`adaptive squad: ${signalText}, escalated=yes but no task starts at a file of the head, $${total.costUsd.toFixed(2)}`);
     return total;
   }
@@ -241,7 +241,7 @@ export async function runLeadSquad(input: LeadSquadInput): Promise<LeadSquadResu
   const affordable = Math.min(tasks.length, Math.floor(room / input.minCallUsd + 1e-9));
   if (affordable < tasks.length) input.warn(`Lead squad: room for ${affordable} of ${tasks.length} specialist(s); the rest are not run.`);
   if (affordable <= 0) {
-    total.status = "not run: budget spent";
+    total.status = "no budget left for a specialist";
     input.log(`adaptive squad: ${signalText}, escalated=yes, no room for a specialist, $${total.costUsd.toFixed(2)}`);
     return total;
   }
@@ -317,7 +317,10 @@ export async function runLeadSquad(input: LeadSquadInput): Promise<LeadSquadResu
       total.findings.push(finding);
     }
   }
-  total.status = `${total.breaks} breaks, ${total.safe} safe, ${total.cannotTell} cannot tell`;
+  total.status =
+    total.specialists === 0
+      ? "no specialist gave a usable answer"
+      : `${total.breaks} breaks, ${total.safe} safe, ${total.cannotTell} cannot tell`;
   input.log(
     `adaptive squad: ${signalText}, escalated=yes (${running.length} specialist${running.length === 1 ? "" : "s"}), ${total.breaks} breaks / ${total.safe} safe${total.cannotTell > 0 ? ` / ${total.cannotTell} cannot tell` : ""}, $${total.costUsd.toFixed(2)}`,
   );

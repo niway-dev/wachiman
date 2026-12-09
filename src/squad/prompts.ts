@@ -6,6 +6,7 @@
  * the specialists of one review share one cached prefix; what differs by call comes after it.
  */
 import type { Contract } from "../contracts";
+import { defuseDiffTags } from "../diff-tags";
 import type { Finding } from "../engine";
 import { TASK_PLAYBOOKS, renderPlaybookChecklist, renderPlaybookLibrary, type TaskPlaybook } from "./playbooks";
 import type { EscalationTier, UnprovenClaim } from "./gate";
@@ -159,7 +160,7 @@ ${o.everyFile}${graph}
 Each diff line starts with its line number in the file at the head commit (blank for removed lines).
 
 <diff>
-${o.diff}
+${defuseDiffTags(o.diff)}
 </diff>`;
 }
 
