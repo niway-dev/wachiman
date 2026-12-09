@@ -6,6 +6,16 @@ import { initUsage, parseInitFlags } from "./args";
 import { DEFAULT_WORKFLOW_REF, resolveInitOptions, type RawInitFlags } from "./options";
 
 const REF = "v1.5.0";
+
+/**
+ * What `DEFAULT_WORKFLOW_REF` must be for a package version. A stable version follows its own major tag. A
+ * pre-release (the version has a hyphen, such as `2.0.0-beta.1`) belongs to a major that has no stable release
+ * yet, so new callers stay on the previous major's floating tag until the stable release changes it.
+ */
+function expectedDefaultWorkflowRef(version: string): string {
+  const major = Number(version.split(".")[0]);
+  return version.includes("-") ? `v${major - 1}` : `v${major}`;
+}
 const resolve = (flags: RawInitFlags, ctx: { interactive?: boolean; defaultWorkflowRef?: string } = {}) =>
   resolveInitOptions(flags, { interactive: false, defaultWorkflowRef: REF, ...ctx });
 const ok = (flags: RawInitFlags, ctx?: { interactive?: boolean; defaultWorkflowRef?: string }) => {
@@ -98,10 +108,19 @@ describe("resolveInitOptions: the pinned tag", () => {
     expect(ok({ mode: "github", operator: "me", version: "v1.5.0" }, { defaultWorkflowRef: undefined }).github?.tag).toBe("v1.5.0");
   });
 
-  test("the bundled default is the major tag of this package's version, so a new caller follows @v1", () => {
+  test("the bundled default is the major tag of a stable version and the previous major of a pre-release", () => {
     const { version } = JSON.parse(readFileSync(join(import.meta.dir, "..", "..", "package.json"), "utf8")) as { version: string };
-    expect(DEFAULT_WORKFLOW_REF).toBe(`v${version.split(".")[0]}`);
+    expect(DEFAULT_WORKFLOW_REF).toBe(expectedDefaultWorkflowRef(version));
     expect(DEFAULT_WORKFLOW_REF).toMatch(/^v\d+$/);
+  });
+
+  test("the rule: a pre-release of a new major keeps callers on the previous major until the stable release", () => {
+    expect(expectedDefaultWorkflowRef("1.26.0")).toBe("v1");
+    expect(expectedDefaultWorkflowRef("2.0.0-beta.1")).toBe("v1");
+    expect(expectedDefaultWorkflowRef("2.0.0-beta.12")).toBe("v1");
+    expect(expectedDefaultWorkflowRef("2.0.0")).toBe("v2");
+    expect(expectedDefaultWorkflowRef("2.1.3")).toBe("v2");
+    expect(expectedDefaultWorkflowRef("3.0.0-rc.1")).toBe("v2");
   });
 
   test("without --version the tag is the bundled major tag, and an exact --version is written as given", () => {
