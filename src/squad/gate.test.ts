@@ -212,9 +212,21 @@ describe("the standard tier: a concrete signal patrol could not settle", () => {
   test("a denial in one clause does not hide an admission in the next", () => {
     const text = "no data is lost on the happy path; there is a brief window on retry";
     expect(gate([file("src/format.ts", plain(5))], undefined, [contract({ failure_mode: text })]).tier).toBe("standard");
-    expect(gate([file("src/format.ts", plain(5))], undefined, [contract({ failure_mode: "the window is not closed" })]).tier).toBe(
-      "standard",
-    );
+  });
+
+  test("a negation before a denying verb still admits the window, however many words sit between", () => {
+    for (const text of [
+      "the window is not closed",
+      "this does not close the window",
+      "it cannot prevent a race",
+      "it does not avoid the race",
+      "this does not close the 50 ms window",
+      "it never prevents the race",
+      "doesn't eliminate the race",
+    ]) {
+      const result = gate([file("src/format.ts", plain(5))], undefined, [contract({ failure_mode: text })]);
+      expect([text, result.tier]).toEqual([text, "standard"]);
+    }
   });
 
   test("the parser tokens count from exactly 20 changed lines, not from 19", () => {

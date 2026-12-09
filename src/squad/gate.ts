@@ -44,9 +44,10 @@ const WINDOW_LANGUAGE = /\b(?:brief|narrow|window(?!\s+object)|race|best-effort|
 
 const NEGATION = /\b(?:no|not|never|nothing|without|neither|nor|cannot|can't|isn't|aren't|doesn't|don't|won't)\b/i;
 const DENYING_VERB = /\b(?:eliminat|remov|clos|prevent|avoid)\w*\b/i;
-const WORDS_LOOKED_BACK = 4;
+const NEGATION_REACH = 4;
+const VERB_REACH = 6;
 
-// See ADR 0078 decision 3: a denial before the word keeps a closed contract light, "does not close the window" does not.
+/** Whether a closed contract's text admits a window, a race or a silent loss. See ADR 0078 decision 3. */
 export function admitsWindow(text: string): boolean {
   for (const m of text.matchAll(WINDOW_LANGUAGE)) {
     const clauseStart =
@@ -56,10 +57,10 @@ export function admitsWindow(text: string): boolean {
         text.lastIndexOf(":", m.index),
         text.lastIndexOf("\n", m.index),
       ) + 1;
-    const before = text.slice(clauseStart, m.index).trim().split(/\s+/).filter(Boolean).slice(-WORDS_LOOKED_BACK);
-    const verb = before.findIndex((w) => DENYING_VERB.test(w));
-    const negatedVerb = verb > 0 && before.slice(0, verb).some((w) => NEGATION.test(w));
-    const denies = !negatedVerb && (verb >= 0 || before.some((w) => NEGATION.test(w)));
+    const words = text.slice(clauseStart, m.index).trim().split(/\s+/).filter(Boolean);
+    const verb = words.findLastIndex((w, i) => i >= words.length - VERB_REACH && DENYING_VERB.test(w));
+    const negatedVerb = verb >= 0 && words.slice(Math.max(0, verb - 3), verb).some((w) => NEGATION.test(w));
+    const denies = !negatedVerb && (verb >= 0 || words.slice(-NEGATION_REACH).some((w) => NEGATION.test(w)));
     if (!denies) return true;
   }
   return false;
