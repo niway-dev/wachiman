@@ -281,6 +281,81 @@ They differ from the review engine's own path weights on authentication and CI w
 authentication is always High and a CI workflow is Medium) until the two tables are unified. Treat
 the two as separate for now.
 
+## Run it in GitHub Actions
+
+`.github/workflows/pr-template.yml` is a reusable workflow that runs `wachiman pr-template` on
+pull requests at zero LLM cost and with no repository secrets. It is separate from `review.yml`
+and `wachiman-platform.yml` so editing a pull request body (`edited`) never triggers paid code
+reviews, and repositories that call only `review.yml` are unaffected.
+
+The workflow never checks out the pull request's code. It checks out only Wachiman at the called
+workflow's own version and reads the pull request, its diff, `.github/pr-template.json` (at the
+head commit) and `.github/pr-risk.toml` (at the base branch) through the GitHub API.
+
+Copy [`templates/wachiman-pr-template-caller.yml`](../templates/wachiman-pr-template-caller.yml)
+to `.github/workflows/wachiman-pr-template.yml`:
+
+```yaml
+name: Wachiman PR template
+on:
+  pull_request: { types: [opened, edited, synchronize, ready_for_review, labeled, unlabeled] }
+permissions: { contents: read, pull-requests: read }
+jobs:
+  pr-template:
+    uses: niway-dev/wachiman/.github/workflows/pr-template.yml@v1
+    with:
+      mode: check
+```
+
+In the default `mode: check` (`auto_format: false`), the workflow is strictly read-only: it runs
+`wachiman pr-template check --pr <n>` and works on fork pull requests too.
+
+### Exemptions
+
+Three exemptions are built in and configurable through workflow inputs:
+
+- **Draft pull requests** are skipped by default (`skip_drafts: true`). They are checked once they
+  leave draft (`ready_for_review`).
+- **Exempted branches** are skipped before checkout or Bun setup (`skip_branch_prefixes`, default
+  `design/,release-please--,dependabot/`). Entries are comma-separated: a plain entry matches as a
+  prefix, and an entry containing `*` (such as `design/*`) matches as an anchored glob.
+- **Escape label** (`skip_label`, default `skip-pr-template`): adding this label to a pull request
+  skips checking and auto-formatting. On `labeled` and `unlabeled` events, only changes to the
+  configured escape label itself run the job; unrelated labels are ignored.
+
+### Opt-in formatting
+
+By default the workflow never edits a pull request description and needs only `pull-requests: read`.
+To let it reorder a pull request description with `wachiman pr-template format` (never deleting or
+rewriting author text) and apply the change via `gh pr edit` when something moved, grant
+`pull-requests: write` in your caller workflow and choose one of:
+
+- **`auto_format: true`** (with `mode: check`): on same-repository pull requests, formats the
+  description first if needed, then runs `check`. Fork pull requests skip automatic formatting and
+  still run the read-only check.
+- **`mode: format`**: formats same-repository pull requests without failing on remaining content
+  findings (such as an empty `## Needs you` or an unstated risk).
+- **On-demand `/wachiman format-pr`**: add `issue_comment: { types: [created] }` to `on:`, add
+  `issues: read` alongside `pull-requests: write` in `permissions:`, and set `operator` to the
+  GitHub login allowed to trigger it. Only a top-level comment from that login whose entire text is
+  `<mention> format-pr` (default `/wachiman format-pr`; `/wachi` and `@claude` are accepted too)
+  runs it. If the repository also runs `review.yml`, `review.yml`'s `comment` handler skips
+  top-level `/wachiman format-pr` comments with no model call.
+
+### Workflow inputs
+
+| Input | Type | Default | What it does |
+| --- | --- | --- | --- |
+| `mode` | string | `check` | `check` checks the PR and fails on findings; `format` reorders the PR body via `gh pr edit` and exits 0 (needs `pull-requests: write`) |
+| `auto_format` | boolean | `false` | Format same-repository PR bodies before checking (needs `pull-requests: write`) |
+| `skip_drafts` | boolean | `true` | Skip draft pull requests |
+| `skip_branch_prefixes` | string | `design/,release-please--,dependabot/` | Comma-separated branch prefixes or `*` globs to skip |
+| `skip_label` | string | `skip-pr-template` | Label that skips checking and auto-formatting (empty disables) |
+| `operator` | string | `""` | GitHub login allowed to run `/wachiman format-pr` (required only for the comment trigger) |
+| `mention` | string | `/wachiman` | Command prefix accepted for on-demand `format-pr` (`/wachi`, `/wachiman` and `@claude` always work too) |
+| `allow_breaking` | boolean | `false` | Pass `--allow-breaking` to `wachiman pr-template check` |
+| `bun_version` | string | `1.4.5` | Pinned Bun version |
+
 ## Using it from a coding agent
 
 1. `wachiman pr-template show` (or read `.github/pull_request_template.md`) to see the sections.

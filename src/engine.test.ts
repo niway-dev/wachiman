@@ -247,6 +247,16 @@ describe("parseCommand", () => {
     expect(parseCommand("/wachiman why is this async?")).toEqual({ kind: "answer" });
   });
 
+  test("recognizes whole-comment format-pr commands and keeps extra words or mid-body mentions as questions", () => {
+    expect(parseCommand("/wachiman format-pr")).toEqual({ kind: "format-pr" });
+    expect(parseCommand("/wachi FORMAT-PR\n")).toEqual({ kind: "format-pr" });
+    expect(parseCommand("@claude format-pr  ")).toEqual({ kind: "format-pr" });
+    expect(parseCommand("/bot format-pr", "/bot")).toEqual({ kind: "format-pr" });
+    expect(parseCommand("/wachiman format-pr please")).toEqual({ kind: "answer" });
+    expect(parseCommand("thanks, /wachiman format-pr")).toEqual({ kind: "answer" });
+    expect(parseCommand(" /wachiman format-pr")).toEqual({ kind: "answer" });
+  });
+
   test("ignores comments that do not mention the tool", () => {
     expect(parseCommand("looks good, thanks")).toBeNull();
     expect(parseCommand("/wachi-bot review")).toBeNull();
