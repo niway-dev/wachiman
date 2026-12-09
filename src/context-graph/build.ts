@@ -61,7 +61,7 @@ export type LockInfo = {
   heldBy: { method: string; line: number }[];
   /** Set when the changed symbol is a method of the receiver and locks the field. */
   changedHolds: { line: number } | null;
-  /** The other fields of the receiver that a lock holder uses and the changed method also names: what the lock may be guarding there. */
+  /** Fields of the receiver that a lock holder and the changed method both name (ADR 0078 decision 4). */
   changedUses: string[];
   provenance: Provenance;
 };

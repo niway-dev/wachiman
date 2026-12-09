@@ -40,13 +40,13 @@ const DESTRUCTIVE_NAME =
   /^(?:[Dd]elete|[Cc]lear|[Cc]omplete|[Rr]eset|[Rr]emove|[Dd]rop|[Cc]lose|[Dd]estroy|[Pp]urge|[Cc]ancel|[Aa]bort|DELETE|CLEAR|COMPLETE|RESET|REMOVE|DROP|CLOSE|DESTROY|PURGE|CANCEL|ABORT)(?![a-z])/;
 
 /** The words with which a closed `patrol` contract admits a window, a race or a silent loss. */
-const WINDOW_LANGUAGE = /\b(?:brief|narrow|window|race|best-effort|silently)\b(?!\s+(?:object|\.))/gi;
+const WINDOW_LANGUAGE = /\b(?:brief|narrow|window(?!\s+object)|race|best-effort|silently)\b/gi;
 
-/** A word that denies what follows it within a few words: "no race", "not a window", "without a race", "eliminates the window". */
-const NEGATION_BEFORE =
-  /\b(?:no|not|never|nothing|without|neither|nor|cannot|can't|isn't|aren't|eliminat\w*|remov\w*|clos\w*|prevent\w*|avoid\w*|rules? out)\b(?:\s+[\w'-]+){0,3}\s*$/i;
+const NEGATION = /\b(?:no|not|never|nothing|without|neither|nor|cannot|can't|isn't|aren't|doesn't|don't|won't)\b/i;
+const DENYING_VERB = /\b(?:eliminat|remov|clos|prevent|avoid)\w*\b/i;
+const WORDS_LOOKED_BACK = 4;
 
-/** True when the text admits a window, a race or a silent loss, and not when it denies one. */
+// See ADR 0078 decision 3: a denial before the word keeps a closed contract light, "does not close the window" does not.
 export function admitsWindow(text: string): boolean {
   for (const m of text.matchAll(WINDOW_LANGUAGE)) {
     const clauseStart =
@@ -56,7 +56,11 @@ export function admitsWindow(text: string): boolean {
         text.lastIndexOf(":", m.index),
         text.lastIndexOf("\n", m.index),
       ) + 1;
-    if (!NEGATION_BEFORE.test(text.slice(clauseStart, m.index))) return true;
+    const before = text.slice(clauseStart, m.index).trim().split(/\s+/).filter(Boolean).slice(-WORDS_LOOKED_BACK);
+    const verb = before.findIndex((w) => DENYING_VERB.test(w));
+    const negatedVerb = verb > 0 && before.slice(0, verb).some((w) => NEGATION.test(w));
+    const denies = !negatedVerb && (verb >= 0 || before.some((w) => NEGATION.test(w)));
+    if (!denies) return true;
   }
   return false;
 }

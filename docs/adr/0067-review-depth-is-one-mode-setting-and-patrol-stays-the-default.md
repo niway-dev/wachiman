@@ -41,7 +41,7 @@ not. Making the deeper review the default would raise every consumer's bill with
    them: a batch runs K9 units only when it has at least one code file), so the budget gate applies unchanged. A batch that runs K9 units makes 1 + the K9 units model calls, and the estimate carries that count only when some batch runs them, so a patrol estimate has none. Budgets are the same in both modes.
 6. The comment footer names the mode, and only when a K9 unit ran: a patrol review, or a detective
    review in which no K9 unit ran, shows no mode note.
-7. Product names are police names (patrol, detective, K9 unit, judge; squad reserved). Research code
+7. Product names are police names (patrol, detective, K9 unit, judge; `squad` was reserved and is now taken by the adaptive squad, [ADR 0078](0078-patrol-escalates-by-risk-with-a-lead-and-at-most-three-specialists.md)). Research code
    names do not appear in the product.
 
 ## Alternatives rejected
@@ -70,7 +70,7 @@ not. Making the deeper review the default would raise every consumer's bill with
 
 ## Non-goals
 
-- The multi-agent `squad` mode.
+- The multi-agent `squad` mode (the adaptive squad of ADR 0078 is not a mode: it runs inside `patrol` and `patrol-v2`).
 - Per-lens configuration for consumers.
 - Changing patrol.
 

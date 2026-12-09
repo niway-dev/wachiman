@@ -34,11 +34,14 @@ doubts as input.
    structural signal get no extra call. Size alone is not a signal.
 3. **`standard` fires on:** a blocker or fix claim the hunk ledger could not prove (a safe claim with
    no valid citation counts), an open contract, or a closed one worded as a window, race or silent
-   loss, a fired data-path question, a destructive-looking name called from outside the change, or
+   loss (text that denies one, such as "no race", "closes the window" or "the window object", does not
+   count; "does not close the window" does), a fired data-path question, a destructive-looking name called from outside the change, or
    parser, regex and state-machine code at 20 changed lines or more.
 4. **`exhaustive` fires on any of:** a `.wachiman.yml` path rule of severity critical or high
    ([ADR 0058](0058-path-rules-in-wachiman-yml-read-from-the-base-commit.md)); a receiver field
-   whose lock the changed method does not hold while other methods do; sibling callers of a
+   whose lock the changed method does not hold while other methods do and the changed method names a
+   field that a lock holder also names (a `String()` or a getter on an unrelated field is not a
+   danger); sibling callers of a
    destructive change; state the receiver writes from elsewhere; a security, authentication, billing,
    cryptography, migration, permission or persistence boundary (path words, symbol words or added
    lines); a change of 150 lines or more together with an open question.
@@ -56,7 +59,12 @@ doubts as input.
    [ADR 0067](0067-review-depth-is-one-mode-setting-and-patrol-stays-the-default.md) reserved for a
    multi-agent review mode, is taken by this feature: the product has no other mode with that name.
 10. **The result's optional `escalation` field** (`tier`, `reason`, `signals`, `maxSpecialists`, and
-    what the squad did) is additive to `wachiman.review-result/2`. `/1` omits it.
+    what the squad did) is additive to `wachiman.review-result/2`. `/1` omits it. Its `status` is a short
+    phrase for how the squad ended (`the lead call failed`, `the lead gave no usable answer`, `the lead
+    asked for no specialist`, `no task started at a file of the head`, `no budget left for the lead`,
+    `no budget left for a specialist`, `no specialist gave a usable answer`, or the counts of breaks,
+    safe and cannot-tell answers). When no specialist answered, the footer prints the tier, that phrase
+    and the cost, because the lead may have been paid.
 
 ## Alternatives rejected
 
