@@ -1,12 +1,13 @@
-# ADR 0080: Version 2 turns the proven review capabilities on by default and limits spend by day
+# ADR 0080: Version 2 ships as a beta that turns the new review capabilities on by default and limits spend by day
 
-- **Status:** proposed on 2026-12-06. The owner's acceptance is pending. It reverses the "off by
+- **Status:** proposed on 2026-12-06. The owner's acceptance is pending. Version 2 ships first as
+  beta pre-releases from `main` (decision 9), not as a stable release. It reverses the "off by
   default" rule of [ADR 0064](0064-new-review-behavior-is-opt-in-per-repository-and-off-by-default.md)
   for the capabilities listed in decision 3, and only on the new major version. It replaces
   `detective` from [ADR 0067, the review-depth setting](0067-review-depth-is-one-mode-setting-and-patrol-stays-the-default.md)
   and makes [ADR 0076, patrol v2](0076-patrol-v2-adds-a-checked-hunk-ledger-as-an-opt-in-review-mode.md)
   the meaning of `patrol`. Tracking issue: `niway-dev/wachiman` #423.
-- **Date:** 2026-12-06
+- **Date:** 2026-12-06 (amended 2026-12-09: the beta rollout, and the scope of decision 2)
 
 ## Context
 
@@ -36,8 +37,10 @@ Three things changed:
    `templates/wachiman-review-caller.yml`. The version pin tests compare these with the package major,
    so they cannot move before the release commit. [docs/upgrading.md](../upgrading.md) lists both.
 2. **`patrol` is Patrol v2.** The default review is the lean adversarial prompt with the checked hunk
-   ledger, the context graph, and risk-aware escalation of the batch. `WACHIMAN_EXP_PROMPT=v1` is the
-   rollback to the 1.x prompt. The words `patrol-v2` and `detective` stay parseable and mean `patrol`;
+   ledger and the context graph. Risk-aware escalation of the batch (the adaptive lead squad) is not
+   part of this change: it is a separate pull request, `niway-dev/wachiman` #426, and arrives in a later
+   beta if it is merged, with its own decision. `WACHIMAN_EXP_PROMPT=v1` is the rollback to the 1.x
+   prompt. The words `patrol-v2` and `detective` stay parseable and mean `patrol`;
    each prints one notice that the word is retired.
 3. **These are on by default:**
    - the context graph (already on in the engine since the 2026-12-06 amendment of [ADR 0074](0074-the-context-graph-goes-from-changed-code-to-what-it-uses-on-vendored-tree-sitter-with-an-optional-language-server.md); v2 is the first release to ship it on);
@@ -47,7 +50,11 @@ Three things changed:
    - result version 2 as the default of `--result-version`
      ([ADR 0030](0030-review-result-2-carries-verification-and-origin-with-an-explicit-downgrade-to-1.md));
    - `wachiman local` on the signed-in Codex, without `WACHIMAN_EXP_LOCAL_CODEX`
-     ([ADR 0073](0073-the-local-review-may-run-on-the-signed-in-codex-behind-an-experimental-switch.md)).
+     ([ADR 0073](0073-the-local-review-may-run-on-the-signed-in-codex-behind-an-experimental-switch.md));
+   - `WACHIMAN_READ_DEPS` for `wachiman local`: the installed packages that the diff imports are read
+     by the model, read-only ([ADR 0064](0064-new-review-behavior-is-opt-in-per-repository-and-off-by-default.md)).
+     The code already treats an unset variable as on, so v2 changes nothing for it; it is listed so
+     the defaults of 2.0 are in one place. `0` or `false` turns it off.
 
    A repository turns any of them off in `.wachiman.yml` or with its variable.
 4. **These stay off:** `ranker: jev`, `--exec`, `--allow-web-fetch`, `review.comments_point_to_docs`,
@@ -78,8 +85,21 @@ Three things changed:
    the cost by phase. Estimates in `src/estimate.ts` are unchanged: there are no measurements that
    separate light batches from code batches, so a new estimate would be a guess.
 
+9. **Version 2 ships first as beta pre-releases from `main`, until it is measured.** The release is not
+   called proven: the capabilities in decision 3 are built and tested, and their cost and catch rate on
+   real pull requests have not been measured. `v2.0.0-beta.1`, `v2.0.0-beta.2` and so on are published
+   as GitHub pre-releases and to npm under the `next` tag; the 1.x line continues on the branch
+   `release/v1` and keeps `latest` and the floating `v1` tag. A beta does not move a floating tag, does
+   not change `DEFAULT_WORKFLOW_REF` or the caller template (both stay on `v1`), and does not rewrite the
+   install documents. The stable `2.0.0` follows when the measurement supports it, and its release pull
+   request makes the two edits of decision 1. The procedure is in
+   [docs/releasing.md](../releasing.md#pre-releases-of-a-new-major).
+
 ## Alternatives rejected
 
+- **Ship 2.0.0 as a stable release at once.** It would put defaults whose cost and catch rate are not
+  measured on every caller that adopts `@v2`. A beta lets testers pin an exact tag while `@v1` and
+  `latest` stay untouched.
 - **Keep every capability off and document how to turn them on.** It leaves the default install on the
   weakest configuration, and a v2 with no change in behavior has no reason to be a major.
 - **Flip the defaults inside 1.x.** It changes cost and comments for every `@v1` caller without a
@@ -96,6 +116,8 @@ Three things changed:
 
 ## Consequences
 
+- Testers adopt 2.0 by pinning an exact beta tag, and the defaults may still change between betas.
+  Nobody is moved to 2.0 by `@v1`, `wachiman init` or `npm install wachiman`.
 - A repository that upgrades pays more per review on average: the context graph and the verifier add
   calls. The usage log and the daily limit are how it sees and bounds that. The fuses are larger on
   purpose, so a runaway is bounded and a normal pull request is never skipped for cost.
@@ -111,11 +133,14 @@ Three things changed:
 
 - Changing `@v1`, or the 1.x line.
 - Measuring cost per catch for the new default on production reviews. The data does not exist yet.
-- Re-implementing the context graph in the verifier prompt or the adaptive lead squad.
+- Re-implementing the context graph in the verifier prompt, and the adaptive lead squad with its
+  risk-aware escalation (a separate change, see decision 2).
 - Giving normal reviews execution (`--exec`) or web access.
 
 ## Reopen when
 
+- The betas measure well enough to release `2.0.0`, or measure badly enough to change decision 3: decide
+  which, and record it here.
 - The usage log shows a median review cost on `@v2` that a typical consumer cannot afford: tune the
   capabilities that are on, starting with the one that adds the most cost per catch.
 - The daily run count proves wrong in practice (for example reruns or forks are counted so that a

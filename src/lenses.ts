@@ -5,7 +5,7 @@ import { EXEC_COMMAND_TIMEOUT_S, EXEC_MAX_COMMANDS } from "./exec/limits";
  * ledger, the lean adversarial prompt and the context graph. The K9 units below are no longer a
  * user-facing mode (`detective` is retired); they stay as an undocumented research hook that
  * `WACHIMAN_LENSES` switches on, to isolate what Patrol missed.
- * Why: docs/adr/0080-version-2-turns-the-proven-review-capabilities-on-by-default-and-limits-spend-by-day.md.
+ * Why: docs/adr/0080-version-2-ships-as-a-beta-that-turns-the-new-review-capabilities-on-by-default-and-limits-spend-by-day.md.
  */
 export const REVIEW_MODES = ["patrol"] as const;
 
