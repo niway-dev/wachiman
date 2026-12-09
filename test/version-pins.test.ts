@@ -17,7 +17,8 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
 const ROOT = resolve(import.meta.dir, "..");
-const PIN = /@v\d+\.\d+\.\d+/;
+/** A pin. The placeholder `@v2.0.0-beta.N` of a beta is not one: it names no version that can go stale. */
+const PIN = /@v\d+\.\d+\.\d+(?!-[A-Za-z]+\.N\b)/;
 const START = "<!-- x-release-please-start-version -->";
 const END = "<!-- x-release-please-end -->";
 /** A marker counts only on a line of its own, as the updater needs; prose that quotes one does not. */
@@ -154,5 +155,10 @@ describe("release pins are kept current by release-please", () => {
       "uses: x/review.yml@v1.2.3 <!-- x-release-please-version -->",
     ].join("\n");
     expect(unmanagedPins(text).map((h) => h.line)).toEqual([1]);
+  });
+
+  test("the beta placeholder is not a pin, and a concrete beta tag is", () => {
+    expect(unmanagedPins("uses: x/review.yml@v2.0.0-beta.N")).toEqual([]);
+    expect(unmanagedPins("uses: x/review.yml@v2.0.0-beta.1").map((h) => h.line)).toEqual([1]);
   });
 });
