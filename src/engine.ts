@@ -8118,7 +8118,7 @@ export async function comment(deps: Deps, repo: string, pr: number, request: str
   const command =
     parsed?.kind === "remember" && !(deps.config.memoryProposals && line?.replyTo && operatorAsked)
       ? ({ kind: "answer" } as const)
-      : parsed?.kind === "format-pr" && line?.replyTo
+      : parsed?.kind === "format-pr" && (line || !operatorAsked)
         ? ({ kind: "answer" } as const)
         : parsed;
   // With the write job wired it is neither a review nor a question, so no model call.
@@ -8126,7 +8126,8 @@ export async function comment(deps: Deps, repo: string, pr: number, request: str
     deps.log("A `remember` command is handled by the memory write job; nothing to do here.");
     return;
   }
-  // `/wachiman format-pr` on a top-level PR comment is handled by `pr-template.yml` at zero LLM cost.
+  // `pr-template.yml` runs `format-pr` only for the operator's top-level PR comment, so only that one is left to it;
+  // on a diff line or from anyone else it stays an ordinary comment, answered or refused, never dropped silently.
   if (command?.kind === "format-pr") {
     deps.log("A `format-pr` command is handled by the PR template workflow; nothing to do here.");
     return;

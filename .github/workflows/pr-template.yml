@@ -118,6 +118,8 @@ jobs:
             p="${p%"${p##*[![:space:]]}"}"
             [ -z "$p" ] && continue
             if [[ "$p" == *"*"* ]]; then
+              # Only `*` is a wildcard, as in the TypeScript skip logic; `?`, `[` and `]` match literally.
+              p="${p//\?/\\?}"; p="${p//\[/\\[}"; p="${p//\]/\\]}"
               # shellcheck disable=SC2053
               if [[ "$HEAD_REF" == $p ]]; then
                 echo "Branch $HEAD_REF matches skipped pattern '$p'; skipping."
@@ -199,6 +201,8 @@ jobs:
             p="${p%"${p##*[![:space:]]}"}"
             [ -z "$p" ] && continue
             if [[ "$p" == *"*"* ]]; then
+              # Only `*` is a wildcard, as in the TypeScript skip logic; `?`, `[` and `]` match literally.
+              p="${p//\?/\\?}"; p="${p//\[/\\[}"; p="${p//\]/\\]}"
               # shellcheck disable=SC2053
               if [[ "$HEAD_REF" == $p ]]; then
                 echo "Branch $HEAD_REF matches skipped pattern '$p'; skipping."

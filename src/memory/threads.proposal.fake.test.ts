@@ -361,3 +361,28 @@ describe("the remember command is not a question", () => {
     expect(pendingThreads([thread(nodes)], "/wachiman", true, "owner")).toEqual([]);
   });
 });
+
+describe("the format-pr command is left to the PR template workflow only where that workflow runs it", () => {
+  test("the operator's top-level `format-pr` costs no model call and no GitHub call", async () => {
+    const t = setup(output());
+    t.deps.gh = () => {
+      throw new Error("comment must not call GitHub for a format-pr command");
+    };
+    await comment(t.deps, "o/r", 7, "/wachiman format-pr", "owner");
+    expect(t.provider.requests).toHaveLength(0);
+  });
+
+  test("on a diff line, or from anyone but the operator, it is an ordinary comment, not dropped", async () => {
+    const t = setup(output());
+    t.deps.gh = () => {
+      throw new Error("reached GitHub: the comment was treated as a question");
+    };
+    await expect(
+      comment(t.deps, "o/r", 7, "/wachiman format-pr", "owner", { id: 50, replyTo: null, path: "src/a.ts", line: 3 }),
+    ).rejects.toThrow("reached GitHub");
+    const warnings: string[] = [];
+    t.deps.warn = (line) => void warnings.push(line);
+    await comment(t.deps, "o/r", 7, "/wachiman format-pr", "mate");
+    expect(warnings.join("\n")).toContain("Comment by mate, not the operator owner; nothing to do.");
+  });
+});
