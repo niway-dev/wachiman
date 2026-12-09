@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { isAutomatic, loadConfig, operatorProblem, removedSettingNotices, UsageError } from "./config";
+import { isAutomatic, loadConfig, operatorProblem, parseK9Providers, removedSettingNotices, UsageError } from "./config";
 import { explicitConfig } from "./test-config";
 
 const load = (env: Record<string, string>) => {
@@ -531,5 +531,50 @@ describe("operatorProblem", () => {
     expect(operatorProblem("your-github-login")).toContain("placeholder");
     expect(operatorProblem("editor-bot")).toContain("placeholder"); // anything starting with "edit"
     expect(operatorProblem("csdev19")).toBeUndefined();
+  });
+});
+
+describe("WACHIMAN_K9_PROVIDERS (local only)", () => {
+  const SET = { WACHIMAN_K9_PROVIDERS: "outside=codex:gpt-6.1-sol,twice=codex:gpt-6.1-sol" };
+
+  test("is unset by default: no K9 provider map", () => {
+    expect(loadConfig({}).k9Providers).toBeUndefined();
+  });
+
+  test("parses unit=provider:model pairs into a map keyed by unit id, for wachiman local", () => {
+    const config = loadConfig(SET, () => {}, { local: true });
+    expect(config.k9Providers).toEqual({
+      outside: { provider: "codex", model: "gpt-6.1-sol" },
+      twice: { provider: "codex", model: "gpt-6.1-sol" },
+    });
+  });
+
+  test("is refused with a UsageError outside wachiman local, so a CI run stays on one provider", () => {
+    expect(() => loadConfig(SET)).toThrow(UsageError);
+    expect(() => loadConfig(SET)).toThrow(/works only with `wachiman local`/);
+    expect(() => loadConfig(SET, () => {}, { local: false })).toThrow(UsageError);
+  });
+
+  test("an empty value counts as unset, in CI too", () => {
+    expect(loadConfig({ WACHIMAN_K9_PROVIDERS: "  " }).k9Providers).toBeUndefined();
+    expect(loadConfig({ WACHIMAN_K9_PROVIDERS: "" }, () => {}, { local: true }).k9Providers).toBeUndefined();
+  });
+
+  test("names a K9 unit that exists, once, and a provider that is accepted for K9 units", () => {
+    expect(() => parseK9Providers("nope=codex:gpt-6.1-sol")).toThrow(/"nope" is not a K9 unit/);
+    expect(() => parseK9Providers("outside=claude-code:claude-opus-5-5")).toThrow(/only codex can run a K9 unit/);
+    expect(() => parseK9Providers("outside=openai:gpt-6.1-sol")).toThrow(/only codex/);
+    expect(() => parseK9Providers("outside=codex:gpt-6.1-sol,outside=codex:gpt-6.1-sol")).toThrow(/"outside" twice/);
+  });
+
+  test("rejects a pair that is not unit=provider:model, and a list with no pair", () => {
+    expect(() => parseK9Providers("outside")).toThrow(/takes unit=provider:model pairs/);
+    expect(() => parseK9Providers("outside=codex")).toThrow(/takes unit=provider:model pairs/);
+    expect(() => parseK9Providers("outside=codex:gpt 6")).toThrow(/takes unit=provider:model pairs/);
+    expect(() => parseK9Providers(" , ")).toThrow(/names no K9 unit/);
+  });
+
+  test("tolerates spaces around the pairs and a trailing comma", () => {
+    expect(parseK9Providers(" outside = codex:gpt-6.1-sol , ")).toEqual({ outside: { provider: "codex", model: "gpt-6.1-sol" } });
   });
 });

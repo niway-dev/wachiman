@@ -305,6 +305,18 @@ WACHIMAN_PRICE_PER_MTOK="2,0.1,10,5" wachiman local
 What it keeps out, and the two guarantees Codex cannot give (no per-call spend cap; its sandbox can
 read the sign-in), are in [providers/codex.md](providers/codex.md#in-local-mode).
 
+**Experimental: some K9 units on Codex.** `WACHIMAN_K9_PROVIDERS` names K9 units (the ones
+`WACHIMAN_LENSES` selects) that run on your signed-in `codex` while the rest stay on the primary
+provider. It needs no switch beyond a signed-in `codex`. A unit on Codex sends the code it reads
+to OpenAI, through your ChatGPT account, not to Anthropic. For example, `WACHIMAN_K9_PROVIDERS=outside=codex:gpt-6.1-sol`
+runs the `outside` unit on GPT-6.1 Sol and the other units and the review call on Claude. A Codex
+call is capped at 300 seconds (a lower `WACHIMAN_CALL_TIMEOUT_S` still applies). When a Codex call
+fails, for example on a quota or a timeout, the unit runs once more on the primary, with the
+primary's own timeout, so a unit can take up to the Codex cap plus that timeout. The log names the
+fallback. Each finding's `sources` names the call and the provider that produced it. Only
+`codex` is accepted as the other provider, and the variable is refused with exit 2 outside
+`wachiman local`, so a CI review stays on one provider and one key; `wachiman ask` and `wachiman memory seed` ignore it. With no K9 unit selected, nothing runs on Codex and the log says so.
+
 ### Which account `local` uses
 
 `local` picks the account by the first rule that applies. A rule that applies and then fails (a
