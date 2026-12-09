@@ -249,12 +249,11 @@ does this: `v2.0.0-beta.1`, `v2.0.0-beta.2` and so on, then the stable `2.0.0`.
 pre-release (a release with a pre-release version is flagged when `prerelease` is true), and runs the
 same `verify-tests`, `verify` and `publish` jobs as for a stable release.
 
-- **The first beta needs `"release-as": "2.0.0-beta.1"`.** From `1.26.0` the prerelease strategy computes
-  `2.0.0-beta` with no number; the number appears only on the next bump. `release-as` forces the exact
-  first version. **It must be removed in the first pull request merged after `v2.0.0-beta.1` is
-  tagged**, because the option is applied to every release pull request: with it left in, release-please
-  keeps proposing `2.0.0-beta.1` again. Without it, the next `feat`, `fix` or breaking commit gives
-  `beta.2`, then `beta.3`.
+- **The first beta needed `"release-as": "2.0.0-beta.1"`, and it is removed.** From `1.26.0` the prerelease
+  strategy computes `2.0.0-beta` with no number; the number appears only on the next bump, so `release-as`
+  forced the exact first version. `v2.0.0-beta.1` is tagged and the option is gone, because it applies to every
+  release pull request: left in, release-please would keep proposing `2.0.0-beta.1` again. The next `feat`,
+  `fix` or breaking commit gives `beta.2`, then `beta.3`.
 - **What a consumer pins.** An exact tag: `review.yml@v2.0.0-beta.N`. The reusable workflow checks the
   engine out at `job.workflow_sha`, so that pin runs the beta engine. There is no floating `v2` tag
   during the betas, and `@v1` never moves to a beta. The pins in `docs/install.md`,
