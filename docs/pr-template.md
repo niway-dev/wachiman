@@ -297,6 +297,7 @@ a released engine: it calls the local `./.github/workflows/pr-template.yml`, so 
 the pull request's own merge commit and changes to the checker are exercised on the pull request that
 makes them. That is acceptable only because the job runs on `pull_request` with a read-only token and
 no secrets; consumers pin `@v1`, a release tag or a commit SHA.
+It passes `allow_breaking` when the pull request carries the `breaking` label, the owner's explicit request for a breaking change.
 
 Copy [`templates/wachiman-pr-template-caller.yml`](../templates/wachiman-pr-template-caller.yml)
 to `.github/workflows/wachiman-pr-template.yml`:

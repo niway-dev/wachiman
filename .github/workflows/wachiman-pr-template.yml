@@ -13,3 +13,5 @@ jobs:
     uses: ./.github/workflows/pr-template.yml
     with:
       mode: check
+      # The `breaking` label is the owner's explicit request for a breaking change; it turns the breaking-marker rule off.
+      allow_breaking: ${{ contains(github.event.pull_request.labels.*.name, 'breaking') }}
