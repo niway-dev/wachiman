@@ -8,7 +8,7 @@ no payment. This page explains
 what bounds the spend of one run, where those bounds are weaker than they sound, and how to read
 the cost a review reports.
 
-**Most budgets limit one run. One limit covers a pull request's automatic runs together: `auto_budget_usd` (default $6).** Nothing limits a month. For the supported
+**Most budgets limit one run. One limit covers a pull request's automatic runs together: `auto_budget_usd` (default $20).** Since v2.0.0 the per-run budgets are safety fuses against a runaway, with generous defaults ($10 a run, $1.5 a call), and the limit to steer spend by is [`max_daily_runs`](#the-daily-run-limit). Nothing limits a month. For the supported
 Claude workflow the per-call cap is soft: a call can spend more than its cap. For Codex there is no
 per-call dollar cap at all. Treat the settings as guard rails, and set a spend limit at the provider
 if you need a hard ceiling. Since 1.22.0, a review whose estimated cost is above the
@@ -42,7 +42,7 @@ posts one "Automatic reviews paused" notice and does nothing else, and later pus
 until you raise the limit or ask yourself.
 
 - `/wachiman review` and `/wachiman <question>` are not limited and not counted.
-- The first review counts. A large first review ($1.36 on a big pull request) uses about a quarter of the default $6 (`auto_budget_usd`);
+- The first review counts. A large first review ($1.36 on a big pull request) uses about 7% of the default $20 (`auto_budget_usd`);
   once the ceiling is reached the notice tells you how to continue.
 - A run that posts nothing (a failed post, a cancelled run, or a thread-reply run that posted no
   reply) leaves its spend in no footer and is not counted. The ceiling can
@@ -51,41 +51,41 @@ until you raise the limit or ask yourself.
 - It bounds the engine's own accounting. For Claude the per-call cap is soft, so a pull request can
   still go past the ceiling by a call's overshoot.
 
-## Detective reviews
+## How cost is controlled in v2
 
-[Detective mode](configuration.md#review-modes) is billed like patrol, per call. A batch makes the
-review call plus three K9 units (`between`, `outside`, `twice`) on the same model, in parallel, so a
-batch with code costs about four times a patrol batch. Every K9 call is billed, including one that
-is dropped.
+Version 2 measures every run and lets you limit by day, instead of guessing a price before each run
+([ADR 0080](adr/0080-version-2-ships-as-a-beta-that-turns-the-new-review-capabilities-on-by-default-and-limits-spend-by-day.md)).
 
-- K9 units run only on batches that contain at least one code file. A batch of only documentation
-  and tests runs the review call alone, and the estimate counts K9 calls only for batches that will
-  run them.
-- On a later push every call in a batch, the review call and the K9 units, reads only what changed
-  since the last reviewed commit, and the K9 units run again on that new part. After a rebase, files
-  whose change differs are read with their whole pull-request diff. When the last reviewed commit
-  cannot be compared, the whole pull request is reviewed.
-- When a batch's review call fails, returns nothing or is cut at its cap, the K9 findings already
-  paid for are still posted. The batch's files do not count as reviewed: the next review carries
-  them for the patrol pass they missed.
-- A K9 unit that fails or is cut at its cap is dropped. Its cost still counts, and the footer says
-  how many K9 calls were dropped. After a rate limit, the one retry runs again only the units that
-  failed or gave no output: a unit cut at its cap is not rerun, because a rerun would meet the same
-  cap, and it stays dropped. The retry of a batch's unaccounted-for files runs no K9 units.
-- Near a review's budget, a batch whose room cannot fund its K9 units at the start floor but can fund
-  the review call runs the review call alone, so its files are still reviewed.
-- K9 calls count against all three budgets: `batch_budget_usd` caps each call, `budget_usd` caps one
-  review and `auto_budget_usd` caps all automatic reviews on a pull request. K9 units do not run on
-  replies to review threads.
-- Budgets do not change with the mode. One detective review stops starting calls once `budget_usd`
-  (default $3) is nearly spent, and automatic reviews on one pull request once `auto_budget_usd`
-  (default $6) is, the same as patrol. Both bound the engine's accounting: for Claude the per-call cap
-  is soft, so a review can still pass them by a call's overshoot. A very large pull request may need approval through the skip comment of the
-  [room gate](#the-room-gate).
+- **Measure everything.** The [usage log](usage-log.md) records every run on the machine, and the review footer shows the
+  cost by phase. Read your own figures there; this page gives no average price, because what a review costs depends on the
+  pull request.
+- **Limit by day.** [`max_daily_runs`](#the-daily-run-limit) bounds how many automatic reviews a repository starts per UTC
+  day. On a laptop, `WACHIMAN_LOCAL_DAILY_BUDGET_USD` bounds what `wachiman local` spends per day ([Local runs](#local-runs)).
+- **Fuse every run.** `budget_usd` (default $10), `auto_budget_usd` (default $20 for one pull request's automatic runs) and
+  `batch_budget_usd` (default $1.5 a call) stop a runaway. They are no longer the setting you tune to control spend, and a
+  normal pull request does not reach them.
 
-Measured on four pull requests, one run each: detective cost $1.45 per pull request on average and
-patrol $0.37. On one large pull request detective cost $2.75. Both are under the default $3. Four
-runs show the order of magnitude, not a price to plan on.
+The default review makes more calls than a 1.x review did: the verifier, the context graph and the hunk ledger are on.
+Detective's K9 calls are not part of it. The per-batch estimate behind the [room gate](#the-room-gate) is unchanged from 1.x:
+there is no measurement that separates light batches from code batches, so it stays the same until there is one.
+
+## The daily run limit
+
+**New in v2.0.0.** `max_daily_runs` (the workflow input, or `WACHIMAN_MAX_DAILY_RUNS`) is the most automatic review runs that
+may start in one repository on one UTC day. The default is 20, and `0` is unlimited.
+
+- **What it counts.** The `pull_request` workflow runs created since 00:00 UTC, other than the current one. Every such run
+  counts, including one that is then skipped, because a run that starts is a run that can cost money. The count is read from
+  the GitHub API with the job's own token. The reusable workflow's jobs declare `actions: read`, and GitHub lets a called
+  workflow keep or reduce the caller's token permissions but never raise them, so **the caller must grant `actions: read`**
+  (the templates do) or the workflow does not start on `@v2`. No other service is called.
+- **What it limits.** Automatic runs only: the first review and push reviews. An operator's `/wachiman review` comment and
+  `--force` bypass it, and so does a review run outside GitHub Actions.
+- **What happens at the limit.** The run posts one short notice on the pull request (once per day per pull request) and
+  stops before any model call. The next automatic run after 00:00 UTC reviews normally.
+- **When it cannot count.** It fails open. A read that fails or an unreadable answer logs one
+  warning and the review runs, so a GitHub error never silently stops reviews. A missing `actions: read` grant is not this
+  case: the workflow fails to start before the engine runs (see above).
 
 ## The room gate
 
@@ -101,8 +101,7 @@ and says so.
 
 Before any model call, the engine takes the files the run would send (after exclusions, scope and
 the binary split) and plans the batches exactly as the review would. It multiplies the number of
-batches by a per-batch figure for the model, and adds one such figure for every K9 call the mode
-will make on a batch that runs them ([detective reviews](#detective-reviews)). In patrol that is the
+batches by a per-batch figure for the model, and and adds a figure for each internal K9 call, which the default review does not make. The estimate is the
 batch count alone:
 
 | Model | Per batch | Sample | Range |
@@ -209,8 +208,8 @@ the comment offers a plain `/wachiman review` instead (an operator's review is n
 ceiling). When the ledger's grant is below the estimate, `--budget` cannot lift it: the run settles
 $0.00 with the ledger before posting, names the grant, and offers `/wachiman review --force`.
 
-`size_gate_usd` (`WACHIMAN_SIZE_GATE_USD`) is deprecated. Setting it is still valid, logs one
-deprecation line and has no effect; leaving it unset logs nothing.
+`size_gate_usd` (`WACHIMAN_SIZE_GATE_USD`) was removed in v2.0.0: the workflow input no longer exists, and the variable is
+ignored with one notice.
 
 ### Re-reviews, resume and the ceiling
 
@@ -227,15 +226,19 @@ deprecation line and has no effect; leaving it unset logs nothing.
 
 ### Local runs
 
-`wachiman local` never refuses and never prompts, and `size_gate_usd` has no effect on it. When the
+`wachiman local` never refuses on the size of a pull request and never prompts. When the
 estimate is above `budget_usd` (less the verifier and memory reserves when they apply), it prints one warning on stderr before the first model call and
 carries on, stopping at that budget. For example (the estimate this code computes from the diff of [pingdotgg/t3code#28845](https://github.com/pingdotgg/t3code/pull/28845)):
 
 ```text
-warning: reviewing all of this would cost about $20.80 at API prices (65 batches × $0.32 for claude-sonnet-5-5), above this run's budget, $3.00 (WACHIMAN_BUDGET_USD). Local runs are never refused; this one continues and stops at that budget, so the review may be partial. Raise WACHIMAN_BUDGET_USD to cover the estimate, or review less.
+warning: reviewing all of this would cost about $20.80 at API prices (65 batches × $0.32 for claude-sonnet-5-5), above this run's budget, $10.00 (WACHIMAN_BUDGET_USD). Local runs are never refused; this one continues and stops at that budget, so the review may be partial. Raise WACHIMAN_BUDGET_USD to cover the estimate, or review less.
 ```
 
-The money caps of a local run are `budget_usd` for the run (`WACHIMAN_BUDGET_USD`, default $3) and
+`WACHIMAN_LOCAL_DAILY_BUDGET_USD` is an optional cap per UTC day. When the usage log shows that much already spent today (over
+every repository and every command on the machine: `local`, `loop` and `ask`; only `local` checks the cap), the run exits 3 before any call; when the log cannot be read it prints one warning and
+reviews anyway. Unset means no cap.
+
+The money caps of a local run are `budget_usd` for the run (`WACHIMAN_BUDGET_USD`, default $10) and
 `batch_budget_usd` for each call, passed to Claude Code as `--max-budget-usd` (a soft cap, like in
 GitHub mode). There is no `auto_budget_usd` ceiling locally. On a subscription the cost shown is
 Claude Code's API-equivalent figure, not a bill.
@@ -247,14 +250,14 @@ There are three settings, all in USD. Their defaults and names are in
 
 | Setting | Default | What it bounds |
 | --- | --- | --- |
-| `budget_usd` / `WACHIMAN_BUDGET_USD` | `3` | The total the engine allows itself across every batch and retry of one `review` run |
-| `batch_budget_usd` / `WACHIMAN_BATCH_BUDGET_USD` | `0.75` | The cap passed to **each provider call** |
+| `budget_usd` / `WACHIMAN_BUDGET_USD` | `10` | The total the engine allows itself across every batch and retry of one `review` run |
+| `batch_budget_usd` / `WACHIMAN_BATCH_BUDGET_USD` | `1.5` | The cap passed to **each provider call** |
 | `answer_budget_usd` / `WACHIMAN_ANSWER_BUDGET_USD` | `1` | The cap for the one call that answers a question |
 
 `approve_max_usd` / `WACHIMAN_APPROVE_MAX_USD` (default `20`, since 1.22.0) is not a
 budget either: it is the most the operator may approve for one head with `--budget`. Whether a run
 starts at all is decided by the room, not by a setting. See [The room gate](#the-room-gate).
-`size_gate_usd` is deprecated and has no effect.
+`size_gate_usd` was removed in v2.0.0.
 
 A review splits the changed files into batches and sends each batch to the agent as one call, riskiest
 files first (the risk score is a heuristic on file paths; see [architecture.md](architecture.md)).
@@ -284,7 +287,7 @@ Four rules follow from that code:
 3. **The engine does not start a batch with less than its start floor left, and no call with less
    than $0.05.** The start floor is 60% of the model's mean batch figure, never below $0.05 (about
    $0.19 for Sonnet). A model outside the Sonnet, Opus and Haiku families has no measured figure, so
-   its floor is 60% of the per-call cap (about $0.45 at the default $0.75). The $0.05 limit applies to the retry. A total below the start floor is accepted
+   its floor is 60% of the per-call cap (about $0.90 at the default $1.5). The $0.05 limit applies to the retry. A total below the start floor is accepted
    as a setting but starts no batch: on the local path the run reports that it ran out of its budget,
    and the GitHub path stops before any batch starts (see the troubleshooting page).
 4. **The total can be overshot.** The engine checks `spent` after each call, using what the call
@@ -512,7 +515,7 @@ Open **Coverage by batch** in the review for one row per batch:
 ### A worked example
 
 This example is illustrative. The numbers are invented to show the arithmetic, not measured from any
-repository or provider. Take the defaults ($3 total, $0.75 per call) and a pull request that splits
+repository or provider. Take a $3 total and $0.75 per call (the v1 defaults, chosen so the arithmetic stays short; v2 defaults to $10 and $1.5) and a pull request that splits
 into six batches.
 
 | Step | Cap given to the call | Reported cost | Total spent after | Outcome |

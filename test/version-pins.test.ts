@@ -5,13 +5,20 @@
  * (Markdown; the updater ignores an end marker on the same line as the start), or on a line that ends
  * with `<!-- x-release-please-version -->`, and the file is in `extra-files` of
  * release-please-config.json. Without that, the pin goes stale on the first release after it is written.
+ *
+ * While the config marks the releases as pre-releases (`prerelease: true`, the beta of a new major), the rule
+ * inverts for those files: a beta release must not rewrite the install instructions, so none of them is in
+ * `extra-files` and their pins stay on the latest stable version. The markers stay in the files, so the stable
+ * release re-adds the three `extra-files` entries and edits no document. A beta pin appears in the docs only
+ * as the placeholder `@v2.0.0-beta.N`, never as a concrete tag that the next beta would make stale.
  */
 import { describe, expect, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
 const ROOT = resolve(import.meta.dir, "..");
-const PIN = /@v\d+\.\d+\.\d+/;
+/** A pin. The placeholder `@v2.0.0-beta.N` of a beta is not one: it names no version that can go stale. */
+const PIN = /@v\d+\.\d+\.\d+(?!-[A-Za-z]+\.N\b)/;
 const START = "<!-- x-release-please-start-version -->";
 const END = "<!-- x-release-please-end -->";
 /** A marker counts only on a line of its own, as the updater needs; prose that quotes one does not. */
@@ -60,7 +67,13 @@ export function unmanagedPins(text: string): { line: number; text: string }[] {
 
 describe("release pins are kept current by release-please", () => {
   const config = JSON.parse(readFileSync(join(ROOT, "release-please-config.json"), "utf8"));
-  const extra: string[] = config.packages["."]["extra-files"].map((e: { path: string }) => e.path);
+  const extra: string[] = (config.packages["."]["extra-files"] ?? []).map((e: { path: string }) => e.path);
+  const beta = config.packages["."].prerelease === true;
+  const marked = () =>
+    files().filter((f) => {
+      const t = readFileSync(join(ROOT, f), "utf8");
+      return t.split("\n").some(isStart) || new RegExp(LINE.source, "m").test(t);
+    });
 
   test("every pin is marked or allowlisted", () => {
     const loose: string[] = [];
@@ -73,28 +86,46 @@ describe("release pins are kept current by release-please", () => {
     expect(loose, "wrap these in the release-please markers, or add them to ALLOWLIST with a reason").toEqual([]);
   });
 
-  test("every file with a marker is listed in extra-files, and the reverse", () => {
-    const marked = files().filter((f) => {
-      const t = readFileSync(join(ROOT, f), "utf8");
-      return t.split("\n").some(isStart) || new RegExp(LINE.source, "m").test(t);
-    });
-    for (const f of marked) expect(extra, `${f} has markers but is not in extra-files`).toContain(f);
+  test.skipIf(beta)("every file with a marker is listed in extra-files, and the reverse (stable releases)", () => {
+    for (const f of marked()) expect(extra, `${f} has markers but is not in extra-files`).toContain(f);
     for (const f of extra) {
-      expect(marked, `${f} is in extra-files but has no marker`).toContain(f);
+      expect(marked(), `${f} is in extra-files but has no marker`).toContain(f);
     }
   });
 
-  test("every marked pin in the docs names the same version", () => {
+  test.skipIf(!beta)("during a beta no marked install doc is in extra-files, so a pre-release never rewrites its pins", () => {
+    expect(config.packages["."]["prerelease-type"], "a pre-release config needs a type").toBe("beta");
+    expect(marked().length, "the markers stay in the docs for the stable release to re-enable").toBeGreaterThan(0);
+    for (const f of marked()) {
+      expect(extra, `${f} would be rewritten to the beta version; drop it from extra-files until the stable release`).not.toContain(f);
+    }
+  });
+
+  test("every marked pin in the docs names the same stable version", () => {
     const versions = new Set<string>();
-    for (const f of extra) {
+    for (const f of marked()) {
       let inBlock = false;
       for (const raw of readFileSync(join(ROOT, f), "utf8").split("\n")) {
         if (isStart(raw)) inBlock = true;
         else if (isEnd(raw)) inBlock = false;
-        else if (inBlock || LINE.test(raw)) for (const m of raw.matchAll(/@v(\d+\.\d+\.\d+)/g)) versions.add(m[1]);
+        else if (inBlock || LINE.test(raw)) {
+          for (const m of raw.matchAll(/@v(\d+\.\d+\.\d+)(-[\w.]+)?/g)) {
+            expect(m[2], `${f}: a marked pin is a stable version, not ${m[0]}`).toBeUndefined();
+            versions.add(m[1]);
+          }
+        }
       }
     }
     expect([...versions], "a hand edit moved one marked pin away from the others").toHaveLength(1);
+  });
+
+  test("a pre-release pin is written only as the placeholder @vX.Y.Z-beta.N", () => {
+    const concrete = /@v\d+\.\d+\.\d+-[A-Za-z]+\.\d+/;
+    for (const f of files()) {
+      for (const [i, line] of readFileSync(join(ROOT, f), "utf8").split("\n").entries()) {
+        expect(concrete.test(line), `${f}:${i + 1} names a concrete pre-release tag; write @v2.0.0-beta.N`).toBe(false);
+      }
+    }
   });
 
   test("every start marker has an end marker", () => {
@@ -122,5 +153,10 @@ describe("release pins are kept current by release-please", () => {
       "uses: x/review.yml@v1.2.3 <!-- x-release-please-version -->",
     ].join("\n");
     expect(unmanagedPins(text).map((h) => h.line)).toEqual([1]);
+  });
+
+  test("the beta placeholder is not a pin, and a concrete beta tag is", () => {
+    expect(unmanagedPins("uses: x/review.yml@v2.0.0-beta.N")).toEqual([]);
+    expect(unmanagedPins("uses: x/review.yml@v2.0.0-beta.1").map((h) => h.line)).toEqual([1]);
   });
 });

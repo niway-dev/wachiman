@@ -60,25 +60,32 @@ on:
         type: string
         default: "/wachiman"
       budget_usd:
-        description: Most one review run may spend, in USD
+        description: >-
+          Safety fuse, in USD: the most one review run may spend. It is not the typical cost of a
+          review (measure that in the review footer); it stops a runaway run. Since v2 the limit
+          people steer by is `max_daily_runs`.
         type: number
-        default: 3
+        default: 10
       auto_budget_usd:
         description: >-
           Most all automatic runs on one pull request (the first review, push reviews and thread
           replies) may spend together, in USD, summed from the signed footers of Wachiman's own
           reviews. At the limit one notice is posted and automatic runs stop; `/wachiman review` is
-          not limited by it. The default leaves room for one full review (`budget_usd`, $3) and
-          several push reviews
+          not limited by it. A safety fuse like `budget_usd`: the default leaves room for one full
+          review (`budget_usd`, $10) and several push reviews
         type: number
-        default: 6
-      size_gate_usd:
+        default: 20
+      max_daily_runs:
         description: >-
-          Deprecated, no effect. The gate is the room the run may spend (`budget_usd`, and for
-          automatic runs also `auto_budget_usd`, less the verifier and memory reserves): a review
-          whose estimate is above it is skipped with one comment. Setting this input only logs one
-          deprecation line, and it will be removed in the next major version
+          Most automatic review runs that may start on one UTC day in this repository (the first
+          review of a pull request and push reviews; every run the caller starts for a pull request
+          event counts, including one that is then skipped). The count is read from GitHub with the
+          job's own `GITHUB_TOKEN` (the caller must grant `actions: read`); no other server is
+          called, and a failed lookup lets the run go ahead with a warning. At the limit one notice
+          is posted and automatic runs stop until 00:00 UTC; `/wachiman review` is never limited by
+          it. 0 means unlimited
         type: number
+        default: 20
       approve_max_usd:
         description: >-
           The most the operator may approve for one head with `/wachiman review --budget N --head
@@ -91,9 +98,9 @@ on:
         type: number
         default: 0.25
       batch_budget_usd:
-        description: Most one batch may spend, in USD
+        description: Safety fuse, in USD, for one batch (a light docs or test batch costs far less than a code batch; the estimate separates the two)
         type: number
-        default: 0.75
+        default: 1.5
       answer_budget_usd:
         description: Most one on-demand question may spend, in USD
         type: number
@@ -130,13 +137,17 @@ on:
         type: string
         default: ""
       mode:
-        description: Review depth, patrol, patrol-v2 or detective. Patrol (the default) is one review call per batch; patrol-v2 adds a checked hunk ledger in that same call; detective adds three K9 units per batch for about 4x the cost. Empty (the default) means not set here, so `mode` in .wachiman.yml at the pull request's base commit applies, else patrol. A value set here wins over the file; a `/wachiman patrol-v2` or `/wachiman detective` comment wins over it for one review
+        description: >-
+          Review mode. `patrol` is the only mode: one review call per batch with a checked hunk
+          ledger, the Context Graph and risk-aware escalation (Patrol v2, ADR 0080). `patrol-v2` and
+          `detective` are retired words that read as `patrol` with one notice. Empty (the default)
+          means not set here, so `mode` in .wachiman.yml at the pull request's base commit applies
         type: string
         default: ""
       verify:
-        description: After the batches, one more call tries to refute every finding above info before it is posted; a finding is dropped only with a disproof whose line exists at head (ADR 0027). Off by default; set true to enable verification
+        description: After the batches, one more call tries to refute every finding above info before it is posted; a finding is dropped only with a disproof whose line exists at head (ADR 0027). On by default since v2 (ADR 0080); set false to turn it off. A provider with no verifier model runs without it
         type: boolean
-        default: false
+        default: true
       verify_budget_usd:
         description: The verifier's reserve, taken out of budget_usd before the batches run (at most half of it)
         type: number
@@ -248,9 +259,10 @@ on:
           operator's latest reply there is an instruction with a reason. The reply shows the exact entry
           and its id; nothing is written by this workflow. The operator approves with
           `/wachiman remember <id>`, which only the separate `wachiman-memory.yml` job can act on, so
-          without that job in the caller a proposal can be shown but not recorded. See docs/cli.md
+          without that job in the caller a proposal can be shown but not recorded. On by default
+          since v2 (ADR 0080); set false to turn it off. See docs/cli.md
         type: boolean
-        default: false
+        default: true
     # Pass one or both. Which one wins, and why a run is never retried with the other, is in docs/install.md, "Review on a Claude subscription".
     secrets:
       ANTHROPIC_API_KEY:
@@ -295,6 +307,9 @@ jobs:
       contents: read
       pull-requests: write
       id-token: write
+      # Counts today's runs for `max_daily_runs`. A called job cannot hold a permission its caller lacks, so a caller
+      # without `actions: read` fails to start on v2 (docs/upgrading.md).
+      actions: read
     steps:
       - name: Check the operator input
         env:
@@ -474,9 +489,9 @@ jobs:
           # Why: docs/adr/0011-review-every-push-incrementally.md, amendment 2026-12-02.
           WACHIMAN_EXPECTED_HEAD: ${{ github.event.action == 'synchronize' && inputs.review_on_push && github.event.pull_request.head.sha || steps.newer.outputs.expected || '' }}
           WACHIMAN_BUDGET_USD: ${{ inputs.budget_usd }}
-          WACHIMAN_SIZE_GATE_USD: ${{ inputs.size_gate_usd != 0 && inputs.size_gate_usd || '' }}
           WACHIMAN_APPROVE_MAX_USD: ${{ inputs.approve_max_usd }}
           WACHIMAN_AUTO_BUDGET_USD: ${{ inputs.auto_budget_usd }}
+          WACHIMAN_MAX_DAILY_RUNS: ${{ inputs.max_daily_runs }}
           WACHIMAN_BATCH_BUDGET_USD: ${{ inputs.batch_budget_usd }}
           WACHIMAN_ANSWER_BUDGET_USD: ${{ inputs.answer_budget_usd }}
           WACHIMAN_BATCH_LINES: ${{ inputs.batch_lines }}
@@ -542,6 +557,9 @@ jobs:
       contents: read
       pull-requests: write
       id-token: write
+      # Counts today's runs for `max_daily_runs`. A called job cannot hold a permission its caller lacks, so a caller
+      # without `actions: read` fails to start on v2 (docs/upgrading.md).
+      actions: read
     steps:
       - name: Check the operator input
         env:
@@ -760,7 +778,6 @@ jobs:
           # The operator's own request: `auto_budget_usd` does not limit it.
           WACHIMAN_TRIGGER: comment
           WACHIMAN_BUDGET_USD: ${{ inputs.budget_usd }}
-          WACHIMAN_SIZE_GATE_USD: ${{ inputs.size_gate_usd != 0 && inputs.size_gate_usd || '' }}
           WACHIMAN_APPROVE_MAX_USD: ${{ inputs.approve_max_usd }}
           WACHIMAN_BATCH_BUDGET_USD: ${{ inputs.batch_budget_usd }}
           WACHIMAN_ANSWER_BUDGET_USD: ${{ inputs.answer_budget_usd }}

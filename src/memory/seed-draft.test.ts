@@ -1,6 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
-import { loadConfig } from "../config";
 import { commit, emptyRepo, removeTempRepos } from "../../test/support/temp-repo";
 import type { ProviderAdapter, ProviderRequest, ProviderResult } from "../providers/types";
 import { draftSeed, renderSeedThreads, SEED_HYGIENE_RULES, SEED_SCHEMA } from "./seed-draft";
@@ -8,6 +7,7 @@ import type { SeedCollected } from "./seed-collect";
 import { newCandidate, renderEntry } from "./candidates";
 import { parseMemoryFile } from "./entries";
 import { validate } from "../../test/support/json-schema";
+import { explicitConfig } from "../test-config";
 
 afterAll(removeTempRepos);
 
@@ -87,7 +87,7 @@ describe("the drafting call", () => {
     const provider = new Fake(reply);
     const deps = {
       provider,
-      config: loadConfig({}, () => {}),
+      config: explicitConfig({}, () => {}),
       repoDir: dir,
       sha,
       repository: "o/r",

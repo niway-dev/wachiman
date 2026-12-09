@@ -524,49 +524,49 @@ test("working-tree input carries the path rules committed at HEAD, not the worki
   }
 });
 
-test("working-tree input carries the rewritten-assertion rule committed at HEAD, not the working copy's", () => {
-  const on = "review:\n  rewritten_assertions: true\n";
+test("working-tree input carries the rewritten-assertion rule, on by default, as committed at HEAD and not as the working copy says", () => {
+  const off = "review:\n  rewritten_assertions: false\n";
   const dir = emptyRepo();
-  commit(dir, { "a.ts": "base\n", ".wachiman.yml": on }, "base");
-  writeFileSync(join(dir, ".wachiman.yml"), "review:\n  rewritten_assertions: false\n");
+  commit(dir, { "a.ts": "base\n", ".wachiman.yml": off }, "base");
+  writeFileSync(join(dir, ".wachiman.yml"), "review:\n  rewritten_assertions: true\n");
   writeFileSync(join(dir, "a.ts"), "edited\n");
   const b = capture(dir, "all");
   try {
-    expect(b.input.rewrittenAssertions).toBe(true);
+    expect(b.input).not.toHaveProperty("rewrittenAssertions");
   } finally {
     b.release();
   }
   const other = emptyRepo();
   commit(other, { "a.ts": "base\n" }, "base");
-  writeFileSync(join(other, ".wachiman.yml"), on);
+  writeFileSync(join(other, ".wachiman.yml"), off);
   writeFileSync(join(other, "a.ts"), "edited\n");
   const c = capture(other, "all");
   try {
-    expect(c.input).not.toHaveProperty("rewrittenAssertions");
+    expect(c.input.rewrittenAssertions).toBe(true);
   } finally {
     c.release();
   }
 });
 
-test("working-tree input carries sibling_conventions committed at HEAD, not the working copy's", () => {
-  const on = "review:\n  sibling_conventions: true\n";
+test("working-tree input carries sibling_conventions, on by default, as committed at HEAD and not as the working copy says", () => {
+  const off = "review:\n  sibling_conventions: false\n";
   const dir = emptyRepo();
-  commit(dir, { "a.ts": "base\n", ".wachiman.yml": on }, "base");
-  writeFileSync(join(dir, ".wachiman.yml"), "review:\n  sibling_conventions: false\n");
+  commit(dir, { "a.ts": "base\n", ".wachiman.yml": off }, "base");
+  writeFileSync(join(dir, ".wachiman.yml"), "review:\n  sibling_conventions: true\n");
   writeFileSync(join(dir, "a.ts"), "edited\n");
   const b = capture(dir, "all");
   try {
-    expect(b.input.siblingConventions).toBe(true);
+    expect(b.input).not.toHaveProperty("siblingConventions");
   } finally {
     b.release();
   }
   const other = emptyRepo();
   commit(other, { "a.ts": "base\n" }, "base");
-  writeFileSync(join(other, ".wachiman.yml"), on);
+  writeFileSync(join(other, ".wachiman.yml"), off);
   writeFileSync(join(other, "a.ts"), "edited\n");
   const c = capture(other, "all");
   try {
-    expect(c.input).not.toHaveProperty("siblingConventions");
+    expect(c.input.siblingConventions).toBe(true);
   } finally {
     c.release();
   }

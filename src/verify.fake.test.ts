@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { loadConfig } from "./config";
 import { toResultV1 } from "./formats";
 import {
   githubReview,
@@ -16,6 +15,8 @@ import {
 } from "./engine";
 import type { ProviderAdapter, ProviderRequest, ProviderResult } from "./providers/types";
 import { validate } from "../test/support/json-schema";
+import { loadConfig } from "./config";
+import { explicitConfig } from "./test-config";
 
 // ADR 0027 and ADR 0030: the verifier through the review core, with a fake provider. One test per
 // verifier acceptance check in docs/specs/2026-11-09-review-and-config-types.md.
@@ -91,7 +92,7 @@ function deps(provider: FakeProvider, verifier?: FakeProvider, base?: CoreDeps["
 }
 
 const options = (over: Partial<ReviewOptions> = {}): ReviewOptions => ({
-  ...reviewOptionsOf(loadConfig({ WACHIMAN_VERIFY: "1" }), 5),
+  ...reviewOptionsOf(explicitConfig({ WACHIMAN_VERIFY: "1" }), 5),
   ...over,
 });
 
@@ -568,15 +569,15 @@ describe("the verifier through the review core", () => {
     // $1 in total: the reserve is half, so the batch gets $0.50 instead of its usual $0.75.
     const provider = new FakeProvider([batch(three)]);
     const { deps: d } = deps(provider);
-    const result = await reviewChange(branchInput(), reviewOptionsOf(loadConfig({ WACHIMAN_VERIFY: "1" }), 1), d);
+    const result = await reviewChange(branchInput(), reviewOptionsOf(explicitConfig({ WACHIMAN_VERIFY: "1" }), 1), d);
     expect(provider.requests[0].maxBudgetUsd).toBeCloseTo(0.5);
     expect(result.verification).toBeDefined();
   });
 
-  test("off by default: no reserve, no call, no verification block", async () => {
+  test("with WACHIMAN_VERIFY=0: no reserve, no call, no verification block", async () => {
     const provider = new FakeProvider([batch(three)]);
     const { deps: d } = deps(provider);
-    const result = await reviewChange(branchInput(), reviewOptionsOf(loadConfig({}), 5), d);
+    const result = await reviewChange(branchInput(), reviewOptionsOf(explicitConfig({}), 5), d);
     expect(provider.requests).toHaveLength(1);
     expect(provider.requests[0].maxBudgetUsd).toBeCloseTo(0.75);
     expect(result.verification).toBeUndefined();

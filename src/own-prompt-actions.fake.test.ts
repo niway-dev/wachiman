@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { loadConfig } from "./config";
+import { explicitConfig } from "./test-config";
 import { GhError, review, type Deps, type GhFn } from "./engine";
 import { OWN_PROMPT_MAX_BYTES } from "./own-prompt";
 import { requestPromptText, type ProviderAdapter, type ProviderRequest, type ProviderResult } from "./providers/types";
@@ -134,7 +134,7 @@ async function run(scenario: Scenario) {
   const deps: Deps = {
     gh: fakeGh(posted, scenario),
     provider,
-    config: loadConfig({ WACHIMAN_VERIFY: "0" }, () => {}),
+    config: explicitConfig({}, () => {}),
     repoDir: headDir(),
     log: (l) => logs.push(l),
     warn: (l) => logs.push(l),

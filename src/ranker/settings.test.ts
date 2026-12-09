@@ -1,10 +1,10 @@
 /** AC9: how `ranker` is decided. CI: input or env, then the base commit's file, then off. Locally the file is ignored. */
 import { afterAll, describe, expect, test } from "bun:test";
-import { loadConfig } from "../config";
 import { GhError, withBaseSettings, type GhFn } from "../engine";
 import { parseLocalArgs, withLocalSettings, withRankerFlag } from "../local";
 import { applyRepoSettings, fileSettingsNote, parseRepoSettings, wantsRepoSettings, withoutFileModelAndEffort } from "../repo-settings";
 import { commit, emptyRepo, git, removeTempRepos } from "../../test/support/temp-repo";
+import { explicitConfig } from "../test-config";
 
 const BASE = "b".repeat(40);
 
@@ -28,7 +28,7 @@ const ci = (env: Record<string, string>, files: { base?: string; head?: string }
   const { gh, refs } = fakeGh(files);
   const warnings: string[] = [];
   const config = withBaseSettings(
-    loadConfig(env, () => {}),
+    explicitConfig(env, () => {}),
     gh,
     "o/r",
     5,
@@ -52,20 +52,20 @@ describe("parseRepoSettings: ranker", () => {
 
 describe("loadConfig: WACHIMAN_RANKER and WACHIMAN_RANKER_URL", () => {
   test("empty and unset are the default; only an explicit off or jev is an environment value", () => {
-    expect(loadConfig({})).toMatchObject({ ranker: "off", rankerSource: "default" });
-    expect(loadConfig({ WACHIMAN_RANKER: "" })).toMatchObject({ ranker: "off", rankerSource: "default" });
-    expect(loadConfig({ WACHIMAN_RANKER: "jev" })).toMatchObject({ ranker: "jev", rankerSource: "env" });
-    expect(loadConfig({ WACHIMAN_RANKER: "off" })).toMatchObject({ ranker: "off", rankerSource: "env" });
+    expect(explicitConfig({})).toMatchObject({ ranker: "off", rankerSource: "default" });
+    expect(explicitConfig({ WACHIMAN_RANKER: "" })).toMatchObject({ ranker: "off", rankerSource: "default" });
+    expect(explicitConfig({ WACHIMAN_RANKER: "jev" })).toMatchObject({ ranker: "jev", rankerSource: "env" });
+    expect(explicitConfig({ WACHIMAN_RANKER: "off" })).toMatchObject({ ranker: "off", rankerSource: "env" });
   });
   test("an unknown value warns and means off, and it still counts as explicit so the file cannot turn it on", () => {
     const warnings: string[] = [];
-    const config = loadConfig({ WACHIMAN_RANKER: "yes" }, (l) => warnings.push(l));
+    const config = explicitConfig({ WACHIMAN_RANKER: "yes" }, (l) => warnings.push(l));
     expect(config).toMatchObject({ ranker: "off", rankerSource: "env" });
     expect(warnings.join("\n")).toContain("WACHIMAN_RANKER must be off or jev");
   });
   test("the endpoint comes from the environment only", () => {
-    expect(loadConfig({}).rankerUrl).toBeUndefined();
-    expect(loadConfig({ WACHIMAN_RANKER_URL: " http://localhost:9/x " }).rankerUrl).toBe("http://localhost:9/x");
+    expect(explicitConfig({}).rankerUrl).toBeUndefined();
+    expect(explicitConfig({ WACHIMAN_RANKER_URL: " http://localhost:9/x " }).rankerUrl).toBe("http://localhost:9/x");
   });
 });
 
@@ -92,11 +92,11 @@ describe("CI: the input or environment, then the base commit's file, then off (A
     for (const { refs } of [turnedOn, turnedOff, noBase]) expect(refs).toEqual([BASE]);
   });
   test("the file is read for the ranker alone when model, effort and mode are explicit", () => {
-    const explicit = { WACHIMAN_MODEL: "claude-haiku-5-5", WACHIMAN_EFFORT: "max", WACHIMAN_MODE: "patrol", WACHIMAN_CONTEXT_GRAPH: "1" };
-    expect(wantsRepoSettings(loadConfig(explicit))).toBe(false);
-    expect(wantsRepoSettings(loadConfig(explicit), { ranker: true })).toBe(true);
+    const explicit = { WACHIMAN_MODEL: "claude-haiku-5-5", WACHIMAN_EFFORT: "max", WACHIMAN_MODE: "patrol" };
+    expect(wantsRepoSettings(explicitConfig(explicit))).toBe(false);
+    expect(wantsRepoSettings(explicitConfig(explicit), { ranker: true })).toBe(true);
     expect(ci(explicit, { base: "ranker: jev\n" }).config).toMatchObject({ ranker: "jev", rankerSource: "file" });
-    expect(wantsRepoSettings(loadConfig({ ...explicit, WACHIMAN_RANKER: "off" }), { ranker: true })).toBe(false);
+    expect(wantsRepoSettings(explicitConfig({ ...explicit, WACHIMAN_RANKER: "off" }), { ranker: true })).toBe(false);
   });
   test("a bad ranker value at the base warns once and leaves it off", () => {
     const { config, warnings } = ci({}, { base: "ranker: maybe\n" });
@@ -109,8 +109,8 @@ describe("CI: the input or environment, then the base commit's file, then off (A
   });
   test("applyRepoSettings ignores the file's ranker unless the caller says it reads the base commit", () => {
     const where = { where: "x", warn: () => {} };
-    expect(applyRepoSettings(loadConfig({}), { ranker: "jev" }, where)).toMatchObject({ ranker: "off", rankerSource: "default" });
-    expect(applyRepoSettings(loadConfig({}), { ranker: "jev" }, { ...where, ranker: true })).toMatchObject({ ranker: "jev" });
+    expect(applyRepoSettings(explicitConfig({}), { ranker: "jev" }, where)).toMatchObject({ ranker: "off", rankerSource: "default" });
+    expect(applyRepoSettings(explicitConfig({}), { ranker: "jev" }, { ...where, ranker: true })).toMatchObject({ ranker: "jev" });
   });
 });
 
@@ -123,7 +123,7 @@ describe("local: the file is ignored for the ranker (AC9, ADR 0072 decision 3)",
     commit(dir, { "a.txt": "2\n" }, "change");
     const lines: string[] = [];
     const config = withLocalSettings(
-      loadConfig({}, () => {}),
+      explicitConfig({}, () => {}),
       dir,
       { base: "main" },
       (l) => lines.push(l),
@@ -137,7 +137,7 @@ describe("local: the file is ignored for the ranker (AC9, ADR 0072 decision 3)",
     git(dir, "checkout", "-q", "-b", "feat");
     commit(dir, { "a.txt": "2\n" }, "change");
     const config = withLocalSettings(
-      loadConfig({ WACHIMAN_RANKER: "jev" }, () => {}),
+      explicitConfig({ WACHIMAN_RANKER: "jev" }, () => {}),
       dir,
       { base: "main" },
       () => {},
@@ -155,16 +155,16 @@ describe("local: --ranker", () => {
     expect(() => parseLocalArgs(["--ranker"])).toThrow(/needs a value/);
   });
   test("the flag beats the environment, and with no flag the environment stays", () => {
-    expect(withRankerFlag(loadConfig({}), "jev")).toMatchObject({ ranker: "jev", rankerSource: "env" });
-    expect(withRankerFlag(loadConfig({ WACHIMAN_RANKER: "jev" }), "off")).toMatchObject({ ranker: "off" });
-    expect(withRankerFlag(loadConfig({ WACHIMAN_RANKER: "jev" }), undefined)).toMatchObject({ ranker: "jev" });
-    expect(withRankerFlag(loadConfig({}), undefined)).toMatchObject({ ranker: "off" });
+    expect(withRankerFlag(explicitConfig({}), "jev")).toMatchObject({ ranker: "jev", rankerSource: "env" });
+    expect(withRankerFlag(explicitConfig({ WACHIMAN_RANKER: "jev" }), "off")).toMatchObject({ ranker: "off" });
+    expect(withRankerFlag(explicitConfig({ WACHIMAN_RANKER: "jev" }), undefined)).toMatchObject({ ranker: "jev" });
+    expect(withRankerFlag(explicitConfig({}), undefined)).toMatchObject({ ranker: "off" });
   });
 });
 
 describe("CI: the provider fallback after a refused model or effort", () => {
   test("falls back to the workflow's model and effort and keeps the ranker the base file set", () => {
-    const routed = loadConfig({});
+    const routed = explicitConfig({});
     const applied = ci({}, { base: "model: claude-haiku-5-5\neffort: low\nranker: jev\n" }).config;
     expect(applied.effort).toBe("low");
     const kept = withoutFileModelAndEffort(routed, applied);

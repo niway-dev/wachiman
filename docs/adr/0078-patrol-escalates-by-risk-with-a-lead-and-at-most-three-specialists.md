@@ -54,7 +54,9 @@ doubts as input.
    or finds no room is a warning; the patrol findings stay.
 8. **A specialist's `breaks` verdict is a finding** with source `squad:specialist`. A location in a
    file the change did not touch is allowed and is anchored `outside`.
-9. **It is on by default for `patrol` and `patrol-v2`, and off for `detective`.** The operator turns it
+9. **It is on by default for `patrol`.** (Before 2.0.0 it was on for `patrol` and `patrol-v2` and off for
+   `detective`, which already ran the K9 units. Since [ADR 0080](0080-version-2-ships-as-a-beta-that-turns-the-new-review-capabilities-on-by-default-and-limits-spend-by-day.md)
+   `patrol` is the only mode, and the squad is skipped only when `WACHIMAN_LENSES` selects internal K9 units.) The operator turns it
    off with `WACHIMAN_ADAPTIVE_SQUAD=0` (`WACHIMAN_EXP_LEAD` is the older name). The word `squad`, which
    [ADR 0067](0067-review-depth-is-one-mode-setting-and-patrol-stays-the-default.md) reserved for a
    multi-agent review mode, is taken by this feature: the product has no other mode with that name.

@@ -74,10 +74,16 @@ the updater ignores an end marker on the line of the start. `test/version-pins.t
 exact pin that is neither marked nor allowlisted with a reason. Every other place that names a
 version is updated by hand.
 
+While a new major is in beta, the config marks the releases as pre-releases and the three install docs are
+not in `extra-files`: a beta must not rewrite the install instructions, so their pins stay on the latest
+stable release. See [Pre-releases of a new major](#pre-releases-of-a-new-major).
+
 `DEFAULT_WORKFLOW_REF` in `src/init/options.ts` (what `wachiman init` writes) and the `uses:` line of
 `templates/wachiman-review-caller.yml` are the major tag, `v1`. They are not rewritten by
-release-please. Cutting a new major version means changing both by hand; a test fails when
-`DEFAULT_WORKFLOW_REF` is not the major of `package.json`.
+release-please. Cutting a new major version means changing both by hand, in the stable release pull
+request. A test fails when `DEFAULT_WORKFLOW_REF` is not the major of a stable `package.json` version, or,
+for a pre-release version (one with a hyphen, such as `2.0.0-beta.1`), not the previous major: the beta
+keeps new callers on `v1`.
 
 ## Publishing to npm
 
@@ -194,7 +200,9 @@ on them.
 
 - `v1` moves only for backward-compatible releases: bug fixes and additions that keep every
   input, secret and behaviour of `v1.x` working. A breaking change is `feat!:` and makes the
-  next release `2.0.0`, which does not move `v1`; the alias step then creates and moves `v2`.
+  next release `2.0.0` (first as a beta, see
+  [Pre-releases of a new major](#pre-releases-of-a-new-major)), which does not move `v1`; the alias
+  step then creates and moves `v2` at the stable release.
 - A policy change (what reviews ask for, default budgets that change cost, trigger or permission
   changes) never rides a tag move. Ship it under a new major version, or as a pull request to
   each consumer.
@@ -226,8 +234,79 @@ on them.
    offers the fix to each consumer that holds an exact tag and has it enabled.
 
 If `main` has unreleased work that must not ship yet, hold the release PR unmerged only if the
-other changes are already acceptable to ship, because it contains everything on `main`. There is
-no maintenance branch: if one is ever needed, add a second release-please configuration for it.
+other changes are already acceptable to ship, because it contains everything on `main`. While `main`
+carries a new major, a 1.x fix is released from the maintenance branch instead: see
+[Maintaining 1.x on release/v1](#maintaining-1x-on-releasev1).
+
+## Pre-releases of a new major
+
+A new major version ships first as betas from `main`, until its new defaults are measured. Wachiman 2.0
+does this: `v2.0.0-beta.1`, `v2.0.0-beta.2` and so on, then the stable `2.0.0`.
+
+**How a beta is cut.** `release-please-config.json` has, for the package, `"versioning": "prerelease"`,
+`"prerelease": true` and `"prerelease-type": "beta"`. Release-please then proposes
+`chore: release 2.0.0-beta.N` as usual, and merging it tags `v2.0.0-beta.N`, marks the GitHub Release as a
+pre-release (a release with a pre-release version is flagged when `prerelease` is true), and runs the
+same `verify-tests`, `verify` and `publish` jobs as for a stable release.
+
+- **The first beta needs `"release-as": "2.0.0-beta.1"`.** From `1.26.0` the prerelease strategy computes
+  `2.0.0-beta` with no number; the number appears only on the next bump. `release-as` forces the exact
+  first version. **It must be removed in the first pull request merged after `v2.0.0-beta.1` is
+  tagged**, because the option is applied to every release pull request: with it left in, release-please
+  keeps proposing `2.0.0-beta.1` again. Without it, the next `feat`, `fix` or breaking commit gives
+  `beta.2`, then `beta.3`.
+- **What a consumer pins.** An exact tag: `review.yml@v2.0.0-beta.N`. The reusable workflow checks the
+  engine out at `job.workflow_sha`, so that pin runs the beta engine. There is no floating `v2` tag
+  during the betas, and `@v1` never moves to a beta. The pins in `docs/install.md`,
+  `docs/upgrading.md` and `docs/cli.md` are not in `extra-files` while the config is a pre-release
+  config, so a beta pull request does not rewrite them (`test/version-pins.test.ts` fails if one is
+  listed). The docs name a beta only as the placeholder `@v2.0.0-beta.N`.
+- **The CLI.** `publish` uses `npm publish --tag next` for a version with a hyphen, so `latest` stays on
+  1.x and `npm install -g wachiman@next` is the beta.
+- **The floating tag does not move.** The alias step skips a tag that contains `-`, as it did for
+  `v1.0.0-rc.1` and `v1.0.0-rc.2`.
+- **New callers stay on 1.x.** `DEFAULT_WORKFLOW_REF` and the caller template stay on `v1` through
+  every beta; the test accepts the previous major for a pre-release version and the package major for
+  a stable one.
+
+**Going stable (`2.0.0`).** In one pull request:
+
+1. In `release-please-config.json` remove `"versioning"`, `"prerelease"` and `"prerelease-type"`, add
+   `"release-as": "2.0.0"` (the stable version must not depend on which commits are left since the last
+   beta), and add back the three `extra-files` entries (`docs/install.md`, `docs/upgrading.md`,
+   `docs/cli.md`, each `{ "type": "generic", "path": ... }`). The markers are still in those files.
+   Remove the `release-as` again in the first pull request after `v2.0.0` is tagged, for the reason above.
+2. Merge it and read the release pull request that release-please opens: `chore: release 2.0.0`. In
+   that release pull request, and nowhere before it, make the two edits: `DEFAULT_WORKFLOW_REF = "v2"` in
+   `src/init/options.ts` and `@v1` to `@v2` in `templates/wachiman-review-caller.yml`. Update
+   the render test that names the template pin with them.
+3. Merge it. The alias step creates the floating `v2` tag. On `release/v1`, change the `tag=latest`
+   line of the `publish` job to `release-v1` in a pull request there, before the next 1.x patch, so a 1.x
+   release does not take `latest` back from 2.0.0 (npm refuses `v1` as a tag name, since it is a valid
+   semver range). The CHANGELOG section of `2.0.0` covers only the
+   commits since the last beta; the beta sections above it carry the rest.
+
+## Maintaining 1.x on release/v1
+
+While `main` carries 2.0, the 1.x line lives on the branch `release/v1`, cut from the tag `v1.26.0`.
+
+- A fix lands on `main` first, then is cherry-picked into `release/v1` in a pull request that targets
+  `release/v1` (a normal base branch, not a stack), with the same `fix:` or `feat:` title, so the
+  1.x CHANGELOG describes it. A fix that only 1.x needs goes straight to `release/v1`.
+- Release-please runs on pushes to `release/v1` with `target-branch` set to that branch. The copy of
+  `release-please.yml` on the branch is the one that runs for those pushes. It opens
+  `chore: release 1.x.y` against `release/v1`, which publishes to npm as `latest`, and moves the floating
+  `v1` tag, exactly as before 2.0.
+- Its copy of the workflow uses its own concurrency group (`release-please-release-v1`), so a push to
+  `main` cannot replace a 1.x release cut that is waiting.
+- CI (`ci.yml`) runs for pull requests into `release/v1` (it has no branch filter) and for pushes to it.
+- The ruleset `main: changes only through pull requests` covers `refs/heads/main` only. Add
+  `refs/heads/release/v1` to it (a repository setting, changed by the owner): the branch runs the
+  release secrets and `npm publish`. If the `production` or `npm` environment gets a deployment branch
+  policy, it must allow `release/v1`.
+- The `main` branch keeps its own `package.json` version (a beta of 2.0). The 1.x version lives on
+  `release/v1` and in its tags; do not copy a 1.x version bump into `main`.
+- A 1.x pull request never edits the beta configuration, and a beta pull request never edits `release/v1`.
 
 ## Before merging a release pull request
 
@@ -245,8 +324,10 @@ no maintenance branch: if one is ever needed, add a second release-please config
    (`claude_code_sha256`), re-run the opt-in isolation harness against that binary
    (`test/provider-isolation.test.ts`, described in
    [the Claude Code provider](providers/claude-code.md)) and keep the version and hash together.
-7. Check that CI is green on the release pull request. Before merging a release that starts a new
-   major version, change `DEFAULT_WORKFLOW_REF` and the template's `uses:` line to it.
+7. Check that CI is green on the release pull request. The release pull request of the stable first
+   release of a new major makes two edits, `DEFAULT_WORKFLOW_REF` and the template's `uses:` line
+   (see [Pre-releases of a new major](#pre-releases-of-a-new-major)); a beta release pull request makes
+   neither.
 
 ## Consumer upgrades
 

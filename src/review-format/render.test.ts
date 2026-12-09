@@ -109,7 +109,7 @@ describe("size-trimmed and 422 goldens: what must survive", () => {
 
   test("no rendered review carries the missing-settings notice, which goes to the log and the job summary only", () => {
     for (const [name, body] of Object.entries(bodies)) {
-      expect(body, name).not.toContain("path rules and opt-in review rules are off");
+      expect(body, name).not.toContain("path rules are off and the review rules use their defaults");
       expect(body, name).not.toContain("the-settings-file-wachimanyml");
     }
   });

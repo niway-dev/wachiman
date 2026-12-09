@@ -126,7 +126,7 @@ export interface LeadPromptInput extends SquadFraming {
   maxTasks: number;
   /** How hard Patrol decided to look: `exhaustive` changes the lead's instruction. */
   tier?: Exclude<EscalationTier, "light">;
-  /** High-severity claims that `patrol-v2`'s hunk ledger could not prove safe. */
+  /** High-severity claims that the hunk ledger could not prove safe. */
   unproven?: readonly UnprovenClaim[];
 }
 

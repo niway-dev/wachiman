@@ -70,10 +70,10 @@ import { EXPERIMENTAL_K9_UNITS, K9_UNITS } from "./lenses";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { loadConfig } from "./config";
 import { priorityOf } from "./priority";
 import type { PathRule } from "./repo-settings";
 import type { Contract } from "./contracts";
+import { explicitConfig } from "./test-config";
 
 // Synthetic pull requests only: these tests never call GitHub or an agent.
 const file = (filename: string, additions: number, deletions = 0, patch = ""): ReviewFile => ({
@@ -98,9 +98,19 @@ const output = (over: Partial<ReviewOutput> = {}): ReviewOutput => ({
 });
 
 describe("parseCommand: the review mode", () => {
-  test("`detective` is a review in detective mode", () => {
-    expect(parseCommand("/wachiman detective")).toEqual({ kind: "review", paths: [], force: false, modeRequest: { mode: "detective" } });
-    expect(parseCommand("/wachi Detective")).toMatchObject({ modeRequest: { mode: "detective" } });
+  const retired = expect.stringContaining("`detective` is retired");
+
+  test("`detective` still starts a review, as patrol, with a notice (retired in v2.0.0, ADR 0080)", () => {
+    expect(parseCommand("/wachiman detective")).toEqual({
+      kind: "review",
+      paths: [],
+      force: false,
+      modeRequest: { mode: "patrol", notice: retired },
+    });
+    expect(parseCommand("/wachi Detective")).toMatchObject({ modeRequest: { mode: "patrol", notice: retired } });
+    expect(parseCommand("/wachiman patrol-v2")).toMatchObject({
+      modeRequest: { mode: "patrol", notice: expect.stringContaining("`patrol-v2` is now `patrol`") },
+    });
   });
 
   test("it takes the same budget, head and paths as `review`", () => {
@@ -109,22 +119,22 @@ describe("parseCommand: the review mode", () => {
       paths: [],
       force: false,
       approve: { budget: "5", head: "abc1234" },
-      modeRequest: { mode: "detective" },
+      modeRequest: { mode: "patrol", notice: retired },
     });
-    expect(parseCommand("/wachiman detective src/ docs/")).toMatchObject({ paths: ["src/", "docs/"], modeRequest: { mode: "detective" } });
+    expect(parseCommand("/wachiman detective src/ docs/")).toMatchObject({ paths: ["src/", "docs/"], modeRequest: { mode: "patrol" } });
   });
 
-  test("`review --mode` names either mode", () => {
+  test("`review --mode` names patrol, and a retired word reads as patrol with a notice", () => {
     expect(parseCommand("/wachiman review --mode detective")).toEqual({
       kind: "review",
       paths: [],
       force: false,
-      modeRequest: { mode: "detective" },
+      modeRequest: { mode: "patrol", notice: retired },
     });
     expect(parseCommand("/wachiman review --mode patrol src/")).toMatchObject({ paths: ["src/"], modeRequest: { mode: "patrol" } });
     expect(parseCommand("/wachiman review --mode detective --budget 5 --head abc1234")).toMatchObject({
       approve: { budget: "5", head: "abc1234" },
-      modeRequest: { mode: "detective" },
+      modeRequest: { mode: "patrol", notice: retired },
     });
   });
 
@@ -135,7 +145,7 @@ describe("parseCommand: the review mode", () => {
   test("a bad `--mode` is a problem to answer, never a guess", () => {
     expect(parseCommand("/wachiman review --mode squad")).toMatchObject({
       paths: [],
-      modeRequest: { problem: "`--mode` must be patrol, patrol-v2 or detective, got `squad`" },
+      modeRequest: { problem: "`--mode` must be patrol, got `squad`" },
     });
     expect(parseCommand("/wachiman review --mode")).toMatchObject({ modeRequest: { problem: "`--mode` needs a value" } });
     expect(parseCommand("/wachiman review --mode=detective")).toMatchObject({
@@ -2363,7 +2373,7 @@ describe("postReview", () => {
         return landed.map((l) => JSON.stringify({ commit_id: SHA, body: l(posts[0]?.body ?? "") })).join("\n");
       },
       provider: undefined as never,
-      config: loadConfig({}),
+      config: explicitConfig({}),
       log: () => {},
       warn: () => {},
       sleep: (ms) => void sleeps.push(ms),
@@ -2559,7 +2569,7 @@ describe("buildReview with unreviewable files, commits and the running total", (
 });
 
 describe("reviewOptionsOf: the context graph and the local review", () => {
-  const config = loadConfig({ WACHIMAN_CONTEXT_GRAPH: "1" });
+  const config = explicitConfig({ WACHIMAN_CONTEXT_GRAPH: "1" });
   test("a review is not local unless the caller says so", () => {
     expect(reviewOptionsOf(config, 1).contextGraph).toEqual({ bytes: 24576, lsp: "auto", local: false });
     expect(reviewOptionsOf(config, 1, "default", true).contextGraph).toEqual({ bytes: 24576, lsp: "auto", local: true });

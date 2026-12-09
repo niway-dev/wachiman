@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { loadConfig } from "./config";
 import {
   GhError,
   review,
@@ -16,6 +15,7 @@ import {
 } from "./engine";
 import { requestPromptText, type ProviderAdapter, type ProviderRequest, type ProviderResult } from "./providers/types";
 import { checkGoldenPrompts, recordPrompt } from "../test/support/golden-prompts";
+import { explicitConfig } from "./test-config";
 
 // The comment rule (`review.comments_point_to_docs`, ADR 0064): off by default. The off-state
 // prompts are pinned byte for byte in test/fixtures/golden-prompts/comment-review.fake.jsonl,
@@ -128,7 +128,7 @@ function coreDeps(provider: FakeProvider): CoreDeps {
   return { provider, log: () => {}, warn: () => {}, sleep: () => {}, rateLimitBackoffMs: 0 } as CoreDeps;
 }
 
-const options = () => reviewOptionsOf(loadConfig({ WACHIMAN_ADAPTIVE_SQUAD: "0", WACHIMAN_VERIFY: "0" }), 5);
+const options = () => reviewOptionsOf(explicitConfig({ WACHIMAN_VERIFY: "0" }), 5);
 
 describe("the core, with the comment rule off", () => {
   checkGoldenPrompts("comment-review.fake");
@@ -189,7 +189,7 @@ async function github(files: { base?: string; head?: string }) {
   const deps: Deps = {
     gh: fakeGh(files),
     provider,
-    config: loadConfig({ WACHIMAN_ADAPTIVE_SQUAD: "0", WACHIMAN_DRY_RUN: "1", WACHIMAN_VERIFY: "0" }, () => {}),
+    config: explicitConfig({ WACHIMAN_DRY_RUN: "1", WACHIMAN_VERIFY: "0" }, () => {}),
     repoDir: head,
     log: () => {},
     warn: (l) => warnings.push(l),
@@ -227,12 +227,12 @@ describe("the sibling-conventions setting", () => {
     expect(off.requests[0].prompt).not.toContain(SIBLING_HEADING);
   });
 
-  test("a pull request in Actions: off without the file, on from the base, never from the head alone", async () => {
-    const yml = "review:\n  sibling_conventions: true\n";
-    expect((await github({})).provider.requests[0].prompt).not.toContain(SIBLING_HEADING);
-    expect((await github({ base: yml })).provider.requests[0].prompt).toContain(SIBLING_HEADING);
-    expect((await github({ head: yml })).provider.requests[0].prompt).not.toContain(SIBLING_HEADING);
-    expect((await github({ base: yml, head: "review:\n  sibling_conventions: false\n" })).provider.requests[0].prompt).toContain(
+  test("a pull request in Actions: on without the file (v2.0.0, ADR 0080), off only from the base, never from the head alone", async () => {
+    const off = "review:\n  sibling_conventions: false\n";
+    expect((await github({})).provider.requests[0].prompt).toContain(SIBLING_HEADING);
+    expect((await github({ base: off })).provider.requests[0].prompt).not.toContain(SIBLING_HEADING);
+    expect((await github({ head: off })).provider.requests[0].prompt).toContain(SIBLING_HEADING);
+    expect((await github({ base: "review:\n  sibling_conventions: true\n", head: off })).provider.requests[0].prompt).toContain(
       SIBLING_HEADING,
     );
   });

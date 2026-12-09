@@ -1,15 +1,39 @@
-/** Review modes (patrol, detective) and the K9 units detective adds to every batch. */
 import { EXEC_COMMAND_TIMEOUT_S, EXEC_MAX_COMMANDS } from "./exec/limits";
 
-/** `patrol` is today's review; `patrol-v2` is patrol plus a checked hunk ledger in the same call; `detective` is patrol plus the K9 units. */
-export const REVIEW_MODES = ["patrol", "patrol-v2", "detective"] as const;
+/**
+ * Review modes. Since v2.0.0 there is one public mode, `patrol`, which is Patrol v2: a checked hunk
+ * ledger, the lean adversarial prompt and the context graph. The K9 units below are no longer a
+ * user-facing mode (`detective` is retired); they stay as an undocumented research hook that
+ * `WACHIMAN_LENSES` switches on, to isolate what Patrol missed.
+ * Why: docs/adr/0080-version-2-ships-as-a-beta-that-turns-the-new-review-capabilities-on-by-default-and-limits-spend-by-day.md.
+ */
+export const REVIEW_MODES = ["patrol"] as const;
+
 export type ReviewMode = (typeof REVIEW_MODES)[number];
 export const DEFAULT_MODE: ReviewMode = "patrol";
 
-/** The mode a word names, case and spacing aside; undefined for anything else. */
+/**
+ * Every mode a result written by any version may name. `patrol-v2` (an opt-in value of 1.x) and
+ * `detective` (patrol plus K9 units) are retired as settings but still appear in older results and ledgers.
+ */
+export type RecordedMode = ReviewMode | "patrol-v2" | "detective";
+
+/** The words v1 accepted as a mode and v2 retired, with what a reader should do instead. */
+const RETIRED_MODES: Record<string, string> = {
+  "patrol-v2": "`patrol-v2` is now `patrol`: Patrol v2 is the default review, so the value is accepted as `patrol`",
+  detective: "`detective` is retired: Patrol now adapts how deep it looks, so a separate deeper mode is not offered; reviewing as `patrol`",
+};
+
+/** The mode a word names, case and spacing aside; undefined for anything else. A retired word reads as `patrol` (see `retiredModeNotice`). */
 export function parseMode(raw: string): ReviewMode | undefined {
   const word = raw.trim().toLowerCase();
-  return (REVIEW_MODES as readonly string[]).includes(word) ? (word as ReviewMode) : undefined;
+  if ((REVIEW_MODES as readonly string[]).includes(word)) return word as ReviewMode;
+  return word in RETIRED_MODES ? DEFAULT_MODE : undefined;
+}
+
+/** Why a retired mode word is read as `patrol`, or undefined when the word is not retired. */
+export function retiredModeNotice(raw: string): string | undefined {
+  return RETIRED_MODES[raw.trim().toLowerCase()];
 }
 
 export interface K9Unit {
@@ -148,18 +172,19 @@ const NO_UNIT = new Set(["0", "false", "none"]);
 const ALL_UNITS = new Set(["1", "all", "true"]);
 
 /**
- * The K9 units a batch runs. The mode fixes the list: none in patrol, every unit in detective.
- * `override` is the undocumented experiment variable `WACHIMAN_LENSES`: when it is set it replaces
- * the list, as "all", a list of unit ids separated by commas or plus signs (`all+settle` or
- * `all+repro` runs the built-in units and the named experimental unit), or "0", "false" and "none"
- * for no unit. Unset or empty, the mode decides. "all" never includes experimental units.
+/**
+ * The K9 units a batch runs: none, unless the undocumented research variable `WACHIMAN_LENSES` names
+ * some. `override` is that variable: "all", a list of unit ids separated by commas or plus signs
+ * (`all+settle` or `all+repro` runs the built-in units and the named experimental unit), or "0",
+ * "false" and "none" for no unit. Unset or empty, none run: v2 has no user-facing mode that runs them.
+ * "all" never includes experimental units.
  *
  * `exec` is `wachiman local --exec`: it appends `repro` to the list, unless the variable asked for no
  * unit at all. Without it the list is what it always was.
  */
-export function k9UnitsFor(mode: ReviewMode, override?: string, exec = false): K9Unit[] {
+export function k9UnitsFor(override?: string, exec = false): K9Unit[] {
   const value = (override ?? "").trim();
-  if (value === "") return withExec(mode === "detective" ? [...K9_UNITS] : [], exec);
+  if (value === "") return withExec([], exec);
   if (NO_UNIT.has(value)) return [];
   const words = new Set(value.split(/[,+]/).map((s) => s.trim()));
   const everyUnit = ALL_UNITS.has(value) || (value.includes("+") && [...words].some((w) => ALL_UNITS.has(w)));
@@ -173,11 +198,12 @@ function withExec(units: K9Unit[], exec: boolean): K9Unit[] {
   return [...units, ...EXPERIMENTAL_K9_UNITS.filter((u) => u.id === "repro" && !units.some((have) => have.id === u.id))];
 }
 
-export function modeNote(mode: ReviewMode, k9Count: number, k9Dropped = 0): string {
-  if (k9Count === 0) return mode === "patrol-v2" ? "patrol-v2" : "";
+/** The footer's mode note: empty for a plain review, the K9 units that ran when the research hook is on. */
+export function modeNote(_mode: RecordedMode, k9Count: number, k9Dropped = 0): string {
+  if (k9Count === 0) return "";
   const units = `${k9Count} K9 unit${k9Count === 1 ? "" : "s"}`;
   const lost = k9Dropped > 0 ? `, ${k9Dropped} K9 call${k9Dropped === 1 ? "" : "s"} dropped` : "";
-  return mode === "patrol" ? `patrol + ${units}${lost}` : `${mode} (patrol + ${units}${lost})`;
+  return `patrol + ${units}${lost}`;
 }
 
 interface Framing {

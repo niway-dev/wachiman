@@ -130,6 +130,8 @@ function review(repoDir: string, findings: unknown[], format: "json" | "terminal
     USER: "dev",
     WACHIMAN_HOME: temp("wachiman-home-"),
     WACHIMAN_VERIFY: "0",
+    WACHIMAN_EXP_PROMPT: "v1",
+    WACHIMAN_CONTEXT_GRAPH: "0",
     WACHIMAN_BATCH_LINES: "1",
   };
   const out = Bun.spawnSync(

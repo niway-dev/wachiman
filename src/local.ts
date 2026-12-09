@@ -46,7 +46,7 @@ import {
   warnSnapshotDifferences,
 } from "./connectors/local-git";
 import { planExceptions } from "./memory/mute";
-import { parseMode, REVIEW_MODES, type ReviewMode } from "./lenses";
+import { parseMode, retiredModeNotice, REVIEW_MODES, type ReviewMode } from "./lenses";
 import {
   DEFAULT_EXCLUDE,
   batchRoom,
@@ -76,7 +76,7 @@ import {
 } from "./repo-settings";
 import { workingTreeInput, snapshotWorkingTree } from "./connectors/working-tree";
 import { historyRoot, historySettings, saveRun } from "./history";
-import { openUsageRun, runEndOf, runStartOf, type UsageContext } from "./local-usage";
+import { openUsageRun, runEndOf, runStartOf, spentTodayUsd, type UsageContext } from "./local-usage";
 import { readConfig, wachimanHome } from "./accounts/config";
 import { plainText, withoutControl, type DistributedContext, type ResolvedSibling } from "./distributed";
 import { decideDistributed, homeRelative, prepareDistributed } from "./workspace/run";
@@ -116,7 +116,7 @@ export interface LocalArgs {
   contextGraph?: boolean;
   /** `--no-memory`: review as a repository without a `.wachiman/memory/` folder (the control arm of the memory replay). */
   noMemory?: boolean;
-  /** `--result-version`: with `--format json`, which result version to write (default 1 for a committed change). */
+  /** `--result-version`: with `--format json`, which result version to write (default 2 since v2.0.0, ADR 0080; `1` is still accepted for a committed change). */
   resultVersion?: 1 | 2;
   /**
    * `--distributed-repo` (true) or `--no-distributed-repo` (false) for this run; unset leaves it to the
@@ -126,8 +126,10 @@ export interface LocalArgs {
   /** `--sibling <dir>`, repeatable: members of the workspace manifest to read in full, by `dir`. */
   siblings?: string[];
   input?: string;
-  /** `--mode patrol|patrol-v2|detective`: the review depth for this run. The CLI hands it to the engine as `WACHIMAN_MODE`, so it wins over the environment and `.wachiman.yml`. */
+  /** `--mode patrol`: the review mode for this run. The CLI hands it to the engine as `WACHIMAN_MODE`, so it wins over the environment and `.wachiman.yml`. */
   mode?: ReviewMode;
+  /** Set when `--mode` named a retired mode (`detective`, `patrol-v2`), which reads as `patrol`: the run says so once. */
+  modeNotice?: string;
   /**
    * `--exec`: the `repro` K9 unit may run a bounded list of test commands against a snapshot of the head (docs/exec.md).
    * Off unless typed; there is no environment variable, no `.wachiman.yml` key and no other entry point for it.
@@ -151,7 +153,7 @@ export const localUsage = `wachiman local [paths…] [--base <ref> | --from <com
                [--profile <name>] [--agent-prompt] [--history] [--verify | --no-verify] [--context-graph | --no-context-graph]
                [--no-memory]
                [--verifier-model <model>] [--verify-min-severity consider|fix|blocker]
-               [--result-version 1|2] [--working-tree staged|all] [--mode patrol|patrol-v2|detective] [--ranker jev|off]
+               [--result-version 1|2] [--working-tree staged|all] [--mode patrol] [--ranker jev|off]
                [--prompt <file> [--prompt-runs beside|instead]] [--distributed-repo | --no-distributed-repo] [--sibling <dir>]…
                [--allow-web-fetch] [--exec [--trust-head]]`;
 
@@ -322,6 +324,8 @@ export function parseFlags(argv: string[], command: string, accepted: readonly s
       const mode = parseMode(v);
       if (!mode) throw new UsageError(`--mode must be one of ${REVIEW_MODES.join(", ")}, got "${v}".`);
       args.mode = mode;
+      const notice = retiredModeNotice(v);
+      if (notice !== undefined) args.modeNotice = notice;
     } else if (name === "--prompt") {
       if (promptFile !== undefined) throw new UsageError("--prompt was given twice.");
       promptFile = value();
@@ -463,6 +467,8 @@ const startText = (refs: LocalRefs) => (refs.baseRef === EMPTY_TREE_LABEL ? `${E
 export interface LocalDeps {
   spawn?: SpawnFn;
   getProvider?: typeof defaultGetProvider;
+  /** What the usage log says was spent today (UTC), for `WACHIMAN_LOCAL_DAILY_BUDGET_USD`; undefined when unreadable. Tests pass their own. */
+  spentToday?: (env: Record<string, string | undefined>) => Promise<number | undefined>;
 }
 
 /** What a local command settles before any call: the settings, the account and the providers. */
@@ -615,17 +621,18 @@ export function openLocalSession(p: {
   return { config, profile, profileNote, provider, verifier, state };
 }
 
-/** The switch that lets `local` run on the signed-in `codex` (ADR 0073). Experimental: it may change or go. */
+/**
+ * The switch that opened `local` on the signed-in `codex` while it was experimental (ADR 0073). Since v2.0.0 (ADR 0080)
+ * `WACHIMAN_PROVIDER=codex` needs no switch; a script that still sets this keeps working and nothing reads it.
+ */
 export const LOCAL_CODEX_SWITCH = "WACHIMAN_EXP_LOCAL_CODEX";
 
 /** True when this local run uses Codex; a refused provider throws (ADR 0073 decisions 1 and 6). */
-export function localCodexAllowed(provider: string, env: Record<string, string | undefined>, p: { profile?: string }): boolean {
+export function localCodexAllowed(provider: string, _env: Record<string, string | undefined>, p: { profile?: string }): boolean {
   if (provider === "claude-code") return false;
-  if (provider !== "codex" || env[LOCAL_CODEX_SWITCH] !== "1") {
+  if (provider !== "codex") {
     throw new UsageError(
-      provider === "codex"
-        ? `WACHIMAN_PROVIDER=codex: the local review runs on Claude Code, your signed-in \`claude\`. To try your signed-in \`codex\` instead, set ${LOCAL_CODEX_SWITCH}=1 (experimental).`
-        : `WACHIMAN_PROVIDER=${provider}: the local review runs only on Claude Code, your signed-in \`claude\`.`,
+      `WACHIMAN_PROVIDER=${provider}: the local review runs on Claude Code, your signed-in \`claude\`, or on Codex, your signed-in \`codex\`.`,
     );
   }
   if (p.profile !== undefined) {
@@ -652,7 +659,7 @@ function openLocalCodexSession(
     stderr("note: OPENAI_API_KEY or CODEX_API_KEY is set and is not used: the local review runs on your signed-in `codex`.");
   }
   const signIn = codexSignInHome(env);
-  stderr(`provider: codex (experimental, ${LOCAL_CODEX_SWITCH}=1), signed in through ${signIn}/auth.json`);
+  stderr(`provider: codex, signed in through ${signIn}/auth.json`);
   const state = { interrupted: false };
   const make = (model: string, effort: EngineConfig["effort"]) =>
     interruptible(
@@ -776,6 +783,7 @@ export async function runLocal(
   deps: LocalDeps = {},
   context?: UsageContext,
 ): Promise<number> {
+  if (args.modeNotice !== undefined) io.stderr(`warning: --mode: ${args.modeNotice}.`);
   const fileInput = args.input === undefined ? undefined : readInputFile(args.input);
   if ((args.workingTree || fileInput?.change.kind === "working-tree") && args.resultVersion === 1) {
     throw new UsageError("Working-tree reviews require --result-version 2; a tree is not a commit.");
@@ -837,6 +845,21 @@ export async function runLocal(
   const config = args.exec ? { ...loadedConfig, exec: true as const } : loadedConfig;
   if (args.exec && config.provider !== "claude-code") {
     throw new UsageError(`--exec needs the claude-code provider: ${config.provider} cannot limit the commands it runs.`);
+  }
+  if (config.localDailyBudgetUsd !== undefined) {
+    const spent = await (deps.spentToday ?? spentTodayUsd)(env);
+    if (spent === undefined) {
+      io.stderr(
+        "warning: WACHIMAN_LOCAL_DAILY_BUDGET_USD is set but the usage log could not be read, so today's spend is unknown; reviewing anyway.",
+      );
+    } else if (spent >= config.localDailyBudgetUsd) {
+      io.stderr(
+        `wachiman: the daily budget is spent: about $${spent.toFixed(2)} today (UTC) against WACHIMAN_LOCAL_DAILY_BUDGET_USD=$${config.localDailyBudgetUsd}. Nothing was run. Raise it, unset it, or try again after 00:00 UTC.`,
+      );
+      return 3;
+    } else {
+      io.stderr(`daily budget: about $${spent.toFixed(2)} of $${config.localDailyBudgetUsd} spent today (UTC)`);
+    }
   }
 
   // Spec, "How a run is recorded", step 1, "Off the start-up path".
@@ -1062,8 +1085,7 @@ export async function runLocal(
       args.format === "json"
         ? renderJson(
             result,
-            args.resultVersion ??
-              (input.change.kind === "working-tree" || result.siblings?.length || result.workspaceContractsApplied?.length ? 2 : 1),
+            args.resultVersion ?? 2,
             // ADR 0034: with history on, a `/2` finding names itself by the id `history --verdict` takes.
             annotation ? result.findings.map((_, i) => annotation!.byIndex.get(i)?.id) : undefined,
           )

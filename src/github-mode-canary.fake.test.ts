@@ -14,11 +14,19 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { commit, git } from "../test/support/temp-repo";
-import { loadConfig } from "./config";
-import { GhError, githubReview as buildGithubReview, review, type Deps, type ReviewOutput, type ReviewResult } from "./engine";
+import {
+  GhError,
+  githubReview as buildGithubReview,
+  review,
+  SIBLING_CONVENTIONS_PARAGRAPH,
+  type Deps,
+  type ReviewOutput,
+  type ReviewResult,
+} from "./engine";
 import type { ProviderAdapter, ProviderRequest, ProviderResult } from "./providers/types";
 import { MANIFEST_FILE } from "./workspace/manifest";
 import { userFilePath } from "./workspace/user-file";
+import { explicitConfig } from "./test-config";
 
 const temps: string[] = [];
 const temp = (prefix: string) => {
@@ -168,7 +176,7 @@ async function githubReview(repoDir: string) {
   const deps: Deps = {
     gh: gh(),
     provider,
-    config: loadConfig({ WACHIMAN_VERIFY: "0", WACHIMAN_BATCH_LINES: "10" }),
+    config: explicitConfig({ WACHIMAN_VERIFY: "0", WACHIMAN_BATCH_LINES: "10" }),
     log: () => {},
     warn: () => {},
     repoDir,
@@ -207,7 +215,7 @@ describe("review() of a pull request with a workspace around it", () => {
     expect(before.length).toBeGreaterThan(0);
     expect(after).toHaveLength(before.length);
     for (const [i, request] of after.entries()) {
-      expect(request.prompt).not.toContain("sibling");
+      expect((request.prompt ?? "").replace(SIBLING_CONVENTIONS_PARAGRAPH, "")).not.toContain("sibling");
       expect(request.prompt).not.toContain("brand-palette");
       expect(request.addDirs).toHaveLength(before[i]!.addDirs.length);
       expect(request.addDirs.some((d) => d.startsWith(desktop))).toBe(false);

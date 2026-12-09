@@ -1,8 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { loadConfig as loadConfigWithDefaults } from "./config";
 
 /** These tests script the batches only; the opt-in verifier has its own tests. */
-const loadConfig = (env: Record<string, string | undefined>) => loadConfigWithDefaults({ WACHIMAN_VERIFY: "0", ...env });
 import {
   GhError,
   SIGNATURE,
@@ -25,6 +23,7 @@ import { ClaudeCodeProvider } from "./providers/claude-code";
 import { CodexProvider } from "./providers/codex";
 import type { ProviderAdapter, ProviderAuth, ProviderRequest, ProviderResult } from "./providers/types";
 import { checkGoldenPrompts, recordPrompt } from "../test/support/golden-prompts";
+import { explicitConfig } from "./test-config";
 
 // ADR 0012, part A: one ceiling for all automatic runs on a pull request, summed from the
 // engine's own signed footers.
@@ -273,7 +272,7 @@ describe("review() under the ceiling", () => {
     const deps: Deps = {
       gh,
       provider,
-      config: loadConfig(opts.env ?? {}),
+      config: explicitConfig(opts.env ?? {}),
       log: () => {},
       warn: () => {},
       sleep: () => {},
@@ -634,8 +633,7 @@ describe("a run on a Claude subscription token", () => {
     const deps: Deps = {
       gh,
       provider,
-      // The graph is not under test here, and each review would build it: three reviews in one test exceeded the 5 s timeout.
-      config: loadConfig({ WACHIMAN_TRIGGER: "opened", WACHIMAN_CONTEXT_GRAPH: "0", ...opts.env }),
+      config: explicitConfig({ WACHIMAN_TRIGGER: "opened", ...opts.env }),
       log: (l) => void logs.push(l),
       warn: () => {},
       sleep: () => {},

@@ -2,9 +2,9 @@ import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { loadConfig } from "./config";
 import { GhError, review, REWRITTEN_ASSERTION_RULE, type Deps, type GhFn } from "./engine";
 import { requestPromptText, type ProviderAdapter, type ProviderRequest, type ProviderResult } from "./providers/types";
+import { explicitConfig } from "./test-config";
 
 // The rewritten-assertion rule (`review.rewritten_assertions`, ADR 0064) on the GitHub path: the
 // setting is read from the pull request's base commit, never its head, and a repository without it
@@ -72,7 +72,7 @@ async function prompts(files: { base?: string; head?: string }): Promise<string[
   const deps: Deps = {
     gh: fakeGh(files),
     provider,
-    config: loadConfig({ WACHIMAN_DRY_RUN: "1", WACHIMAN_VERIFY: "0" }, () => {}),
+    config: explicitConfig({ WACHIMAN_DRY_RUN: "1", WACHIMAN_VERIFY: "0" }, () => {}),
     repoDir: head,
     log: () => {},
     warn: () => {},
@@ -86,14 +86,21 @@ async function prompts(files: { base?: string; head?: string }): Promise<string[
 const HINT = "The engine noticed that this part changes logic";
 
 describe("the rewritten-assertion rule on the GitHub path", () => {
-  test("a repository without the setting gets neither the rule nor the hint", async () => {
-    for (const files of [{}, { base: "effort: high\n" }, { base: "review:\n  rewritten_assertions: false\n" }, { head: ON }]) {
+  test("a base that turns the setting off gets neither the rule nor the hint", async () => {
+    const sent = await prompts({ base: "review:\n  rewritten_assertions: false\n" });
+    expect(sent.length).toBeGreaterThan(0);
+    for (const p of sent) {
+      expect(p).not.toContain(REWRITTEN_ASSERTION_RULE);
+      expect(p).not.toContain(HINT);
+    }
+  });
+
+  test("on without the setting (v2.0.0, ADR 0080), and a head's copy of it changes nothing", async () => {
+    for (const files of [{}, { base: "effort: high\n" }, { head: "review:\n  rewritten_assertions: false\n" }]) {
       const sent = await prompts(files);
       expect(sent.length).toBeGreaterThan(0);
-      for (const p of sent) {
-        expect(p).not.toContain(REWRITTEN_ASSERTION_RULE);
-        expect(p).not.toContain(HINT);
-      }
+      expect(sent[0]).toContain(REWRITTEN_ASSERTION_RULE);
+      expect(sent[0]).toContain(HINT);
     }
   });
 

@@ -145,7 +145,7 @@ export interface PatrolOutcome {
   contracts?: readonly Contract[];
 }
 
-/** A claim the hunk ledger of `patrol-v2` could not prove safe, with where it is. Only `blocker` and `fix` claims are kept. */
+/** A claim the hunk ledger could not prove safe, with where it is. Only `blocker` and `fix` claims are kept. */
 export interface UnprovenClaim {
   hunk: string;
   path: string;
@@ -359,7 +359,7 @@ export interface EscalationInput {
   kindOf: (path: string) => FileKind;
   /** The repository's `.wachiman.yml` `paths` rules. */
   pathRules?: readonly PathRule[] | undefined;
-  /** What `unprovenClaimsOf` read from the hunk ledger of `patrol-v2`; absent for plain `patrol`. */
+  /** What `unprovenClaimsOf` read from the hunk ledger; absent when the ledger is off (`WACHIMAN_EXP_PROMPT=v1`). */
   unproven?: readonly UnprovenClaim[] | undefined;
 }
 

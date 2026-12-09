@@ -269,7 +269,7 @@ describe("thread replies without a push (ADR 0012)", () => {
     const input = (name: string) =>
       workflow.match(new RegExp(`\\n {6}${name}:\\n([\\s\\S]*?)(?=\\n {6}[a-z_]+:\\n|\\n {4}secrets:)`))?.[1] ?? "";
     expect(input("auto_budget_usd")).toMatch(/type: number/);
-    expect(input("auto_budget_usd")).toMatch(/default: 6\b/);
+    expect(input("auto_budget_usd")).toMatch(/default: 20\b/);
     expect(input("threads_budget_usd")).toMatch(/type: number/);
     expect(input("threads_budget_usd")).toMatch(/default: 0\.25\b/);
     expect(jobOf(workflow, "review")).toContain("WACHIMAN_TRIGGER: ${{ github.event.action }}");
@@ -282,7 +282,7 @@ describe("thread replies without a push (ADR 0012)", () => {
     expect(jobOf(workflow, "threads")).toContain("WACHIMAN_THREADS_BUDGET_USD: ${{ inputs.threads_budget_usd }}");
   });
 
-  test("size_gate_usd has no default and approve_max_usd defaults to 20, passed by the review and on-demand jobs (AC9)", () => {
+  test("size_gate_usd is gone (v2.0.0), approve_max_usd defaults to 20 and max_daily_runs to 20, approve_max_usd passed by the review and on-demand jobs, max_daily_runs by the review job (AC9)", () => {
     for (const file of [
       ".github/workflows/review.yml",
       ".github/workflows/review-platform.yml",
@@ -291,16 +291,15 @@ describe("thread replies without a push (ADR 0012)", () => {
       const text = read(file);
       const input = (name: string) =>
         text.match(new RegExp(`\\n {6}${name}:\\n([\\s\\S]*?)(?=\\n {6}[a-z_]+:\\n|\\n {4}secrets:)`))?.[1] ?? "";
-      expect(input("size_gate_usd")).toMatch(/type: number/);
-      expect(input("size_gate_usd")).not.toMatch(/default:/);
-      expect(input("size_gate_usd")).toMatch(/Deprecated, no effect/);
+      expect(input("size_gate_usd")).toBe("");
+      expect(text).not.toContain("WACHIMAN_SIZE_GATE_USD");
       expect(input("approve_max_usd")).toMatch(/type: number/);
       expect(input("approve_max_usd")).toMatch(/default: 20\b/);
-      // An unset number input reaches the env as 0, which loadConfig rejects: it is mapped to empty (unset), like daily_budget_usd.
-      expect(text.match(/WACHIMAN_SIZE_GATE_USD: \$\{\{ inputs\.size_gate_usd != 0 && inputs\.size_gate_usd \|\| '' \}\}/g)).toHaveLength(
-        2,
-      );
+      expect(input("max_daily_runs")).toMatch(/type: number/);
+      expect(input("max_daily_runs")).toMatch(/default: 20\b/);
       expect(text.match(/WACHIMAN_APPROVE_MAX_USD: \$\{\{ inputs\.approve_max_usd \}\}/g)).toHaveLength(2);
+      // Only the automatic review job counts runs; an on-demand review is never limited.
+      expect(text.match(/WACHIMAN_MAX_DAILY_RUNS: \$\{\{ inputs\.max_daily_runs \}\}/g)).toHaveLength(1);
     }
   });
 });

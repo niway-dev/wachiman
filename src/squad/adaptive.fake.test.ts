@@ -131,15 +131,17 @@ const options = (env: Record<string, string> = {}, over: Partial<ReviewOptions> 
   ...over,
 });
 
-const partFiles = (prompt: string) =>
-  [
-    ...prompt
-      .split("This part holds exactly these files")[1]
-      .split("\n\n")[0]
-      .matchAll(/^- (\S+) \+/gm),
-  ].map((m) => m[1]);
+/** The files a call is asked to review: the annotated diff's own headings, which every prompt version carries. */
+const partFiles = (prompt: string) => [...prompt.slice(prompt.lastIndexOf("<diff>")).matchAll(/^### (\S+)$/gm)].map((m) => m[1]);
 
-/** A patrol answer that accounts for the files of its own part. */
+const hunkIdsOf = (prompt: string) => [...prompt.matchAll(/^- (H\d+): /gm)].map((m) => m[1]);
+
+const trivial = (hunk: string): HunkLedgerEntry => ({
+  hunk,
+  claims: [{ claim: "A plain addition.", disposition: "trivial", evidence: [], why: "", if_true_severity: "", missing_evidence: "" }],
+});
+
+/** A patrol answer that accounts for the files of its own part and, as the default prompt asks, calls every hunk of it trivial unless `over` says otherwise. */
 const patrolAnswer =
   (over: Partial<ReviewOutput> = {}): Step =>
   (request) => ({
@@ -149,14 +151,10 @@ const patrolAnswer =
       findings: [],
       thread_replies: [],
       summary: "ok",
+      hunk_ledger: hunkIdsOf(requestPromptText(request)).map(trivial),
       ...over,
     } satisfies ReviewOutput,
   });
-
-const trivial = (hunk: string): HunkLedgerEntry => ({
-  hunk,
-  claims: [{ claim: "A plain addition.", disposition: "trivial", evidence: [], why: "", if_true_severity: "", missing_evidence: "" }],
-});
 
 const UNPROVEN_CLAIM = "c may be read before it is set.";
 const unprovenLedger = (): HunkLedgerEntry[] => [
@@ -206,14 +204,36 @@ const specialistAnswer =
 
 const CRITICAL: PathRule[] = [{ match: "src/a.ts", severity: "critical", reason: "payments live here" }];
 
-describe("the adaptive squad is on for patrol and patrol-v2, off for the rest, and off with the switch", () => {
-  test("patrol and patrol-v2 carry the lead limit; detective and the switch off do not", () => {
+describe("the adaptive squad is on by default, off with the switch, and skipped when K9 units are selected", () => {
+  test("patrol carries the lead limit; the switch, its older name and the unit selection take it away", () => {
     expect(options().lead).toEqual({ maxTasks: 3 });
+    expect(options({ WACHIMAN_MODE: "detective" }).lead).toEqual({ maxTasks: 3 });
     expect(options({ WACHIMAN_MODE: "patrol-v2" }).lead).toEqual({ maxTasks: 3 });
-    expect(options({ WACHIMAN_MODE: "detective" }).lead).toBeUndefined();
     expect(options({ WACHIMAN_ADAPTIVE_SQUAD: "0" }).lead).toBeUndefined();
+    expect(options({ WACHIMAN_ADAPTIVE_SQUAD: "false" }).lead).toBeUndefined();
     expect(options({ WACHIMAN_EXP_LEAD: "false" }).lead).toBeUndefined();
     expect(options({ WACHIMAN_LEAD_MAX_TASKS: "2" }).lead).toEqual({ maxTasks: 2 });
+    expect(options({ WACHIMAN_EXP_PROMPT: "v1" }).lead).toEqual({ maxTasks: 3 });
+  });
+
+  test("units chosen with WACHIMAN_LENSES already run K9 calls on every batch, so the squad does not start", () => {
+    expect(options({ WACHIMAN_LENSES: "all" }).lead).toBeUndefined();
+    expect(options({ WACHIMAN_LENSES: "settle" }).lead).toBeUndefined();
+    expect(options({ WACHIMAN_LENSES: "none" }).lead).toEqual({ maxTasks: 3 });
+    expect(options({ WACHIMAN_LENSES: "" }).lead).toEqual({ maxTasks: 3 });
+  });
+
+  test("the rollback prompt has no hunk ledger, so the squad runs without claims and does not crash", async () => {
+    const provider = new SquadProvider({ patrol: patrolAnswer({ hunk_ledger: undefined }), lead: leadAnswer([], "nothing to ask") });
+    const result = await reviewChange(
+      input(SOURCES, { pathRules: CRITICAL }),
+      options({ WACHIMAN_EXP_PROMPT: "v1" }),
+      coreDeps(provider).deps,
+    );
+    expect(result.hunkLedger).toBeUndefined();
+    expect(provider.count("lead")).toBe(1);
+    expect(provider.count("specialist")).toBe(0);
+    expect(result.escalation).toMatchObject({ tier: "exhaustive", escalated: false });
   });
 });
 
@@ -235,11 +255,11 @@ describe("light: a change with nothing structural to ask runs no squad call", ()
     expect(validate(resultSchema, JSON.parse(JSON.stringify(result)))).toEqual([]);
   });
 
-  test("a small code change with no signal is light too, even under patrol-v2", async () => {
+  test("a small code change with no signal is light too, with the hunk ledger on", async () => {
     const provider = new SquadProvider({
       patrol: patrolAnswer({ hunk_ledger: [trivial("H1"), trivial("H2")] }),
     });
-    const result = await reviewChange(input(), options({ WACHIMAN_MODE: "patrol-v2" }), coreDeps(provider).deps);
+    const result = await reviewChange(input(), options(), coreDeps(provider).deps);
     expect(provider.requests).toHaveLength(1);
     expect(result.escalation).toMatchObject({ tier: "light" });
   });
@@ -253,7 +273,7 @@ describe("standard: a claim the hunk ledger could not prove sends the lead, and 
       specialist: specialistAnswer(),
     });
     const { deps, logs } = coreDeps(provider);
-    const result = await reviewChange(input(), options({ WACHIMAN_MODE: "patrol-v2" }), deps);
+    const result = await reviewChange(input(), options(), deps);
 
     expect(provider.count("lead")).toBe(1);
     expect(provider.count("specialist")).toBe(1);
@@ -281,7 +301,7 @@ describe("standard: a claim the hunk ledger could not prove sends the lead, and 
       lead: leadAnswer([task({ other_side: "lib/untouched.ts:7" })]),
       specialist: specialistAnswer(breaks({ location: "lib/untouched.ts:7", title: "The reader of untouched.ts sees a stale value" })),
     });
-    const result = await reviewChange(input(), options({ WACHIMAN_MODE: "patrol-v2" }), coreDeps(provider).deps);
+    const result = await reviewChange(input(), options(), coreDeps(provider).deps);
     const outside = result.findings.find((f) => f.path === "lib/untouched.ts");
     expect(outside).toMatchObject({ line: 7, anchor: "outside" });
     expect(outside?.sources?.[0]?.call).toBe("squad:specialist");
@@ -294,7 +314,7 @@ describe("standard: a claim the hunk ledger could not prove sends the lead, and 
       lead: leadAnswer([], "the doubt is answered by the guard on line 1"),
     });
     const { deps, logs } = coreDeps(provider);
-    const result = await reviewChange(input(), options({ WACHIMAN_MODE: "patrol-v2" }), deps);
+    const result = await reviewChange(input(), options(), deps);
     expect(provider.count("specialist")).toBe(0);
     expect(result.escalation).toMatchObject({ tier: "standard", escalated: false });
     expect(logs.some((l) => l.includes("escalated=no"))).toBe(true);

@@ -44,7 +44,7 @@ describe("buildK9Prompt", () => {
   });
 });
 
-describe("the K9 units a mode and WACHIMAN_LENSES select", () => {
+describe("the K9 units WACHIMAN_LENSES selects", () => {
   const ids = (units: readonly { id: string }[]) => units.map((u) => u.id);
 
   test("the built-in units are the three, and settle and repro are experimental", () => {
@@ -52,27 +52,26 @@ describe("the K9 units a mode and WACHIMAN_LENSES select", () => {
     expect(ids(EXPERIMENTAL_K9_UNITS)).toEqual(["settle", "repro"]);
   });
 
-  test("detective without an override runs exactly the three built-in units; patrol runs none", () => {
-    expect(ids(k9UnitsFor("detective"))).toEqual(["between", "outside", "twice"]);
-    expect(ids(k9UnitsFor("detective", ""))).toEqual(["between", "outside", "twice"]);
-    expect(ids(k9UnitsFor("patrol"))).toEqual([]);
+  test("without the override no unit runs: v2 has no mode that runs them", () => {
+    expect(k9UnitsFor()).toEqual([]);
+    expect(k9UnitsFor("")).toEqual([]);
+    expect(k9UnitsFor("  ")).toEqual([]);
   });
 
   test("all+settle runs the built-in units and settle, in list order", () => {
-    expect(ids(k9UnitsFor("detective", "all+settle"))).toEqual(["between", "outside", "twice", "settle"]);
-    expect(ids(k9UnitsFor("patrol", "all+settle"))).toEqual(["between", "outside", "twice", "settle"]);
+    expect(ids(k9UnitsFor("all+settle"))).toEqual(["between", "outside", "twice", "settle"]);
   });
 
   test("settle can be named in a comma list, alone or with some built-in units", () => {
-    expect(ids(k9UnitsFor("detective", "settle"))).toEqual(["settle"]);
-    expect(ids(k9UnitsFor("detective", "twice,settle"))).toEqual(["twice", "settle"]);
-    expect(ids(k9UnitsFor("detective", "between,settle"))).toEqual(["between", "settle"]);
+    expect(ids(k9UnitsFor("settle"))).toEqual(["settle"]);
+    expect(ids(k9UnitsFor("twice,settle"))).toEqual(["twice", "settle"]);
+    expect(ids(k9UnitsFor("between,settle"))).toEqual(["between", "settle"]);
   });
 
   test("all alone and the zero words keep their meaning: no settle", () => {
-    expect(ids(k9UnitsFor("patrol", "all"))).toEqual(["between", "outside", "twice"]);
-    expect(ids(k9UnitsFor("detective", "none"))).toEqual([]);
-    expect(ids(k9UnitsFor("detective", "0"))).toEqual([]);
+    expect(ids(k9UnitsFor("all"))).toEqual(["between", "outside", "twice"]);
+    expect(ids(k9UnitsFor("none"))).toEqual([]);
+    expect(ids(k9UnitsFor("0"))).toEqual([]);
   });
 });
 
@@ -107,34 +106,33 @@ describe("the experimental repro unit", () => {
   const repro = EXPERIMENTAL_K9_UNITS.find((u) => u.id === "repro")!;
   const ids = (units: { id: string }[]) => units.map((u) => u.id);
 
-  test("is not one of the detective units, so detective is unchanged", () => {
+  test("is not one of the built-in units, so the built-in list is unchanged", () => {
     expect(ids([...K9_UNITS])).toEqual(["between", "outside", "twice"]);
-    expect(ids(k9UnitsFor("detective"))).toEqual(["between", "outside", "twice"]);
-    expect(k9UnitsFor("patrol")).toEqual([]);
+    expect(k9UnitsFor()).toEqual([]);
   });
 
   test("is chosen by name, joined to all with a plus, and never by all alone", () => {
-    expect(ids(k9UnitsFor("patrol", "repro"))).toEqual(["repro"]);
-    expect(ids(k9UnitsFor("patrol", "between,repro"))).toEqual(["between", "repro"]);
-    expect(ids(k9UnitsFor("patrol", "all+repro"))).toEqual(["between", "outside", "twice", "repro"]);
-    expect(ids(k9UnitsFor("patrol", "all"))).toEqual(["between", "outside", "twice"]);
-    expect(ids(k9UnitsFor("detective", "none"))).toEqual([]);
+    expect(ids(k9UnitsFor("repro"))).toEqual(["repro"]);
+    expect(ids(k9UnitsFor("between,repro"))).toEqual(["between", "repro"]);
+    expect(ids(k9UnitsFor("all+repro"))).toEqual(["between", "outside", "twice", "repro"]);
+    expect(ids(k9UnitsFor("all"))).toEqual(["between", "outside", "twice"]);
+    expect(ids(k9UnitsFor("none"))).toEqual([]);
   });
 
-  test("--exec adds it to whatever the mode runs, once, and an explicit none still means none", () => {
-    expect(ids(k9UnitsFor("patrol", undefined, true))).toEqual(["repro"]);
-    expect(ids(k9UnitsFor("detective", undefined, true))).toEqual(["between", "outside", "twice", "repro"]);
-    expect(ids(k9UnitsFor("patrol", "repro", true))).toEqual(["repro"]);
-    expect(ids(k9UnitsFor("patrol", "all+repro", true))).toEqual(["between", "outside", "twice", "repro"]);
-    expect(ids(k9UnitsFor("patrol", "none", true))).toEqual([]);
-    expect(ids(k9UnitsFor("patrol", "between", true))).toEqual(["between", "repro"]);
+  test("--exec adds it to whatever the override runs, once, and an explicit none still means none", () => {
+    expect(ids(k9UnitsFor(undefined, true))).toEqual(["repro"]);
+    expect(ids(k9UnitsFor("all", true))).toEqual(["between", "outside", "twice", "repro"]);
+    expect(ids(k9UnitsFor("repro", true))).toEqual(["repro"]);
+    expect(ids(k9UnitsFor("all+repro", true))).toEqual(["between", "outside", "twice", "repro"]);
+    expect(ids(k9UnitsFor("none", true))).toEqual([]);
+    expect(ids(k9UnitsFor("between", true))).toEqual(["between", "repro"]);
   });
 
   test("without exec nothing about the existing selection changes", () => {
-    expect(ids(k9UnitsFor("patrol", "between,twice", false))).toEqual(["between", "twice"]);
-    expect(ids(k9UnitsFor("patrol", "all", false))).toEqual(["between", "outside", "twice"]);
-    expect(ids(k9UnitsFor("patrol", "all,between", false))).toEqual(["between"]);
-    expect(ids(k9UnitsFor("patrol", "bogus", false))).toEqual([]);
+    expect(ids(k9UnitsFor("between,twice", false))).toEqual(["between", "twice"]);
+    expect(ids(k9UnitsFor("all", false))).toEqual(["between", "outside", "twice"]);
+    expect(ids(k9UnitsFor("all,between", false))).toEqual(["between"]);
+    expect(ids(k9UnitsFor("bogus", false))).toEqual([]);
   });
 
   test("its task asks for a reproduction, caps the commands and says what to do without a shell", () => {

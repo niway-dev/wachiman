@@ -88,7 +88,8 @@ async function run(env: Record<string, string>, git?: GitRunner) {
   const deps: Deps = {
     gh: fakeGh(),
     provider,
-    config: loadConfig({ WACHIMAN_VERIFY: "0", WACHIMAN_CONTEXT_LSP: "off", WACHIMAN_BUDGET_USD: "50", ...env }),
+    // The v1 prompt carries the reading task of the context graph (engine.ts); the default v2 prompt words it on its own.
+    config: loadConfig({ WACHIMAN_VERIFY: "0", WACHIMAN_EXP_PROMPT: "v1", WACHIMAN_CONTEXT_LSP: "off", WACHIMAN_BUDGET_USD: "50", ...env }),
     log: (line) => logs.push(line),
     warn: (line) => logs.push(`warn: ${line}`),
     repoDir: headRepo(),

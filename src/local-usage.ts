@@ -12,12 +12,29 @@ export interface UsageContext {
 
 // Spec, "How a run is recorded", step 1.
 const STORE = "./usage/store.ts";
+const TODAY = "./usage/today.ts";
 type StoreModule = {
   openUsageStore(
     env: Record<string, string | undefined>,
     options?: { warn?: (text: string) => void; git?: GitRunner; deferTidy?: boolean },
   ): UsageStore;
 };
+
+/**
+ * What the usage log says this machine spent today (UTC), or undefined when it cannot be read; never throws.
+ * Read for `WACHIMAN_LOCAL_DAILY_BUDGET_USD` (ADR 0080). Loads the module only when a daily budget is set.
+ */
+export async function spentTodayUsd(
+  env: Record<string, string | undefined>,
+  now: Date = new Date(),
+  load: () => Promise<{ todaySpendUsd(env: Record<string, string | undefined>, now?: Date): number | undefined }> = () => import(TODAY),
+): Promise<number | undefined> {
+  try {
+    return (await load()).todaySpendUsd(env, now);
+  } catch {
+    return undefined;
+  }
+}
 
 // Spec, "How a run is recorded", step 1, "Off the start-up path".
 export const IDENTITY_CALLS = [

@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { loadConfig } from "./config";
 import {
   buildBatchPrompt,
   parseCommand,
@@ -23,6 +22,7 @@ import { modeNote, parseMode, k9UnitsFor, REVIEW_MODES } from "./lenses";
 import { strictSchema } from "./providers/codex";
 import { requestPromptText, type ProviderAdapter, type ProviderRequest, type ProviderResult } from "./providers/types";
 import { validate } from "../test/support/json-schema";
+import { explicitConfig } from "./test-config";
 
 class FakeProvider implements ProviderAdapter {
   readonly requests: ProviderRequest[] = [];
@@ -88,11 +88,11 @@ function coreDeps(provider: FakeProvider) {
 }
 
 const options = (over: Partial<ReviewOptions> = {}): ReviewOptions => ({
-  ...reviewOptionsOf(loadConfig({ WACHIMAN_VERIFY: "0" }), 5),
+  ...reviewOptionsOf(explicitConfig({ WACHIMAN_VERIFY: "0" }), 5),
   ...over,
 });
 
-const v2 = () => options({ mode: "patrol-v2" });
+const v2 = () => options({ expPrompt: "v2", patrolV2: true });
 const reviewed = (over: Partial<ReviewOutput> = {}): ReviewOutput => ({
   files_reviewed: ["src/a.ts", "src/b.ts"],
   files_skipped: [{ path: "assets/icon.png", reason: "binary" }],
@@ -140,25 +140,39 @@ const prompt = (
 
 describe("patrol-v2: the mode and its words", () => {
   test("the mode list, the parser and the K9 units", () => {
-    expect(REVIEW_MODES).toEqual(["patrol", "patrol-v2", "detective"]);
-    expect(parseMode(" Patrol-V2 ")).toBe("patrol-v2");
+    expect(REVIEW_MODES).toEqual(["patrol"]);
+    expect(parseMode(" Patrol ")).toBe("patrol");
+    expect(parseMode(" Patrol-V2 ")).toBe("patrol");
+    expect(parseMode("detective")).toBe("patrol");
+    expect(parseMode("squad")).toBeUndefined();
+    expect(k9UnitsFor(undefined)).toEqual([]);
     expect(k9UnitsFor("patrol-v2")).toEqual([]);
-    expect(k9UnitsFor("detective").length).toBe(3);
+    expect(k9UnitsFor("none")).toEqual([]);
+    expect(k9UnitsFor("all").length).toBe(3);
+    expect(k9UnitsFor("between,twice").map((u) => u.id)).toEqual(["between", "twice"]);
   });
 
-  test("modeNote: patrol stays empty, patrol-v2 names itself, detective is unchanged", () => {
+  test("modeNote: empty for a plain review, the K9 units when the research hook ran them", () => {
     expect(modeNote("patrol", 0)).toBe("");
-    expect(modeNote("patrol-v2", 0)).toBe("patrol-v2");
-    expect(modeNote("detective", 3)).toBe("detective (patrol + 3 K9 units)");
     expect(modeNote("patrol", 3)).toBe("patrol + 3 K9 units");
+    expect(modeNote("patrol", 1)).toBe("patrol + 1 K9 unit");
+    expect(modeNote("patrol", 3, 2)).toBe("patrol + 3 K9 units, 2 K9 calls dropped");
   });
 
   test("the CLI flag and the comment commands", () => {
-    expect(parseLocalArgs(["--mode", "patrol-v2"]).mode).toBe("patrol-v2");
-    expect(parseLocalArgs(["--mode=patrol-v2"]).mode).toBe("patrol-v2");
-    expect(() => parseLocalArgs(["--mode", "bogus"])).toThrow("patrol, patrol-v2, detective");
-    expect(parseCommand("/wachiman patrol-v2")).toEqual({ kind: "review", paths: [], force: false, modeRequest: { mode: "patrol-v2" } });
-    expect(parseCommand("/wachiman review --mode patrol-v2")).toMatchObject({ modeRequest: { mode: "patrol-v2" } });
+    expect(parseLocalArgs(["--mode", "patrol"]).mode).toBe("patrol");
+    expect(parseLocalArgs(["--mode=patrol"]).mode).toBe("patrol");
+    const retired = parseLocalArgs(["--mode", "patrol-v2"]);
+    expect(retired.mode).toBe("patrol");
+    expect(retired.modeNotice).toContain("`patrol-v2` is now `patrol`");
+    expect(() => parseLocalArgs(["--mode", "bogus"])).toThrow("must be one of patrol");
+    expect(parseCommand("/wachiman patrol-v2")).toEqual({
+      kind: "review",
+      paths: [],
+      force: false,
+      modeRequest: { mode: "patrol", notice: expect.stringContaining("`patrol-v2` is now `patrol`") },
+    });
+    expect(parseCommand("/wachiman review --mode patrol")).toMatchObject({ modeRequest: { mode: "patrol" } });
     expect(parseCommand("/wachiman patrol-v2 --mode detective")).toMatchObject({
       modeRequest: { problem: expect.stringContaining("cannot follow `patrol-v2`") },
     });
@@ -218,7 +232,7 @@ describe("patrol-v2: through the review core", () => {
     expect(result.provider.mode).toBe("patrol");
   });
 
-  test("patrol-v2 asks for the ledger, stamps patrol-v2, and summarizes it; /1 omits it", async () => {
+  test("patrol v2 asks for the ledger, stamps patrol-v2 on its findings, and summarizes it; /1 omits it", async () => {
     const provider = new FakeProvider([
       () => ({ structuredOutput: reviewed({ findings: [finding()], hunk_ledger: [trivial("H1"), trivial("H2")] }) }),
     ]);
@@ -232,7 +246,7 @@ describe("patrol-v2: through the review core", () => {
     expect(Object.keys(schema.properties)).toContain("hunk_ledger");
     expect(schema.required).toContain("hunk_ledger");
     expect(result.findings[0].sources).toEqual([expect.objectContaining({ call: "patrol-v2" })]);
-    expect(result.provider.mode).toBe("patrol-v2");
+    expect(result.provider.mode).toBe("patrol");
     expect(result.hunkLedger).toMatchObject({ totalHunks: 2, coveredHunks: 2, missingHunks: [], downgradedSafe: 0, promotedUnproven: 0 });
     expect(logs.some((l) => l.includes("Hunk ledger: 2/2 hunks covered"))).toBe(true);
     expect(validate(resultSchema, JSON.parse(JSON.stringify(result)))).toEqual([]);
@@ -244,7 +258,7 @@ describe("patrol-v2: through the review core", () => {
       [() => ({ structuredOutput: reviewed({ hunk_ledger: [trivial("H1"), trivial("H2")] }) })],
       "claude-code",
     );
-    const config = loadConfig({ WACHIMAN_MODE: "patrol-v2", WACHIMAN_EXP_STATIC_SYSTEM_PROMPT: "1" });
+    const config = explicitConfig({ WACHIMAN_EXP_PROMPT: "v2", WACHIMAN_EXP_STATIC_SYSTEM_PROMPT: "1" });
     const result = await reviewChange(input(), reviewOptionsOf(config, 5, "default", true), coreDeps(provider).deps);
     expect(provider.requests).toHaveLength(1);
     expect(provider.requests[0].prompt).toContain("## Hunk ledger");
@@ -343,7 +357,7 @@ describe("patrol-v2: through the review core", () => {
       () => ({ structuredOutput: reviewed({ findings: [finding()], hunk_ledger: [trivial("H1"), trivial("H2")] }) }),
     ]);
     const own = { file: "p.md", text: "Look for X.", runs: "instead", readFrom: { kind: "working-tree" } } as never;
-    const result = await reviewChange({ ...input(), ownPrompt: own }, v2(), coreDeps(provider).deps);
+    const result = await reviewChange({ ...input(), ownPrompt: own }, options({ patrolV2: true }), coreDeps(provider).deps);
     const request = provider.requests[0];
     const schema = request.outputSchema as { properties: Record<string, unknown>; required: string[] };
     expect(request.prompt).toContain("## Hunk ledger");

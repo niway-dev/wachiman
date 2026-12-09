@@ -3,8 +3,8 @@
  *
  * `init` writes it with plain string handling (`src/init/settings.ts`); everything that reads it
  * goes through `parseRepoSettings`, so what counts as valid is decided in one place. The keys are
- * `kind` (metadata), `model`, `verifier_model`, `effort`, `mode` (patrol or detective), `context_graph` (ADR 0074), `paths` (the maintainer's path rules, ADR 0058), `memory`,
- * `review` (opt-in review behavior, ADR 0064) and `prompt` (the repository's own review prompt). Unknown keys are ignored.
+ * `kind` (metadata), `model`, `verifier_model`, `effort`, `mode` (patrol), `context_graph` (ADR 0074), `paths` (the maintainer's path rules, ADR 0058), `memory`,
+ * `review` (review behavior switches, ADR 0064 and ADR 0080) and `prompt` (the repository's own review prompt). Unknown keys are ignored.
  *
  * Where the file is read from is a spend decision, not a convenience: in Actions it comes from the
  * pull request's base commit and locally from the merge-base, never from the head, so a change
@@ -18,7 +18,7 @@ import { posix } from "node:path";
 import { parseRanker, RANKER_SETTINGS, UsageError, type EngineConfig, type RankerSetting, type SettingSource } from "./config";
 import { PER_BATCH_USD } from "./estimate";
 import { DEFAULT_MODELS } from "./providers";
-import { DEFAULT_MODE, REVIEW_MODES, parseMode, type ReviewMode } from "./lenses";
+import { DEFAULT_MODE, REVIEW_MODES, parseMode, retiredModeNotice, type ReviewMode } from "./lenses";
 import { DEFAULT_EFFORT, EFFORTS, type Effort } from "./providers/types";
 import { DEFAULT_OWN_PROMPT_ROLE, OWN_PROMPT_ROLES, type OwnPromptSetting } from "./own-prompt";
 
@@ -61,8 +61,9 @@ const MEMORY_KEYS = {
 } as const;
 
 /**
- * The `review` settings: behaviors a repository opts into, each off unless the file says `true`
- * (ADR 0064). A new key here needs an off-state test.
+ * The `review` settings. Since v2.0.0 (ADR 0080) `commentsPointToDocs` is off unless the file says `true`
+ * (ADR 0064); the other three checks are on unless the file says `false`. A new key here needs a test for
+ * the state it has when the file does not mention it.
  */
 export interface ReviewSettings {
   /** Report comments added in the diff that are not a pointer to a document or a tool directive. */
@@ -89,7 +90,7 @@ export interface RepoSettings {
   /** The verifier's model, `WACHIMAN_VERIFIER_MODEL`'s file counterpart; it has no effect unless verification is on. */
   verifierModel?: string;
   effort?: Effort;
-  /** `patrol` or `detective`; absent when the file sets none or sets one that is not a mode. */
+  /** `patrol`; absent when the file sets none or sets one that is not a mode. A retired `detective` or `patrol-v2` reads as `patrol`, with a notice. */
   mode?: ReviewMode;
   /** Why `mode` was ignored, said once by `applyRepoSettings` when the file's mode would have counted. */
   modeNotice?: string;
@@ -260,8 +261,11 @@ export function parseRepoSettings(content: string): RepoSettings {
   const mode = map.mode;
   if (mode !== undefined && mode !== null) {
     const parsed = typeof mode === "string" ? parseMode(mode) : undefined;
-    if (parsed) settings.mode = parsed;
-    else
+    const retired = typeof mode === "string" ? retiredModeNotice(mode) : undefined;
+    if (parsed) {
+      settings.mode = parsed;
+      if (retired !== undefined) settings.modeNotice = `${SETTINGS_PATH}: mode: ${retired}`;
+    } else
       settings.modeNotice = `${SETTINGS_PATH}: mode must be one of ${REVIEW_MODES.join(", ")}, got ${JSON.stringify(mode)}; reviewing as ${DEFAULT_MODE}`;
   }
   const ranker = map.ranker;
@@ -336,19 +340,24 @@ function parseReviewSettings(raw: unknown): { values?: ReviewSettings; notices: 
     const value = (raw as Record<string, unknown>)[key];
     if (value === undefined || value === null) continue;
     if (typeof value === "boolean") values[name] = value;
-    else notices.push(`${SETTINGS_PATH}: review.${key} must be true or false, got ${JSON.stringify(value)}; using false`);
+    else
+      notices.push(
+        `${SETTINGS_PATH}: review.${key} must be true or false, got ${JSON.stringify(value)}; using ${name === "commentsPointToDocs" ? "false" : "true"}`,
+      );
   }
   return { ...(Object.keys(values).length > 0 ? { values } : {}), notices };
 }
 
-/** The review policy of a settings file, as the connectors hand it to the core: `paths` and the opt-in behaviors that are on. */
+/** The review policy of a settings file, as the connectors hand it to the core: `paths` and the review behaviors that are on. */
 export interface ReviewPolicy {
   pathRules?: PathRule[];
   /** True only when the file says so; absent means off. */
   commentsPointToDocs?: true;
+  /** On unless the file says `false` (ADR 0080); a repository with no settings file has it on. */
   siblingConventions?: true;
+  /** On unless the file says `false` (ADR 0080). */
   rewrittenAssertions?: true;
-  /** True only when the file says so; absent means off. */
+  /** On unless the file says `false` (ADR 0080). */
   lockfileCheck?: true;
   ownPrompt?: OwnPromptSetting;
 }
@@ -359,9 +368,9 @@ export function reviewPolicyOf(settings: RepoSettings | undefined, warn: (line: 
   return {
     ...(settings?.paths ? { pathRules: settings.paths } : {}),
     ...(settings?.review?.commentsPointToDocs === true ? { commentsPointToDocs: true as const } : {}),
-    ...(settings?.review?.siblingConventions === true ? { siblingConventions: true as const } : {}),
-    ...(settings?.review?.rewrittenAssertions === true ? { rewrittenAssertions: true as const } : {}),
-    ...(settings?.review?.lockfileCheck === true ? { lockfileCheck: true as const } : {}),
+    ...(settings?.review?.siblingConventions !== false ? { siblingConventions: true as const } : {}),
+    ...(settings?.review?.rewrittenAssertions !== false ? { rewrittenAssertions: true as const } : {}),
+    ...(settings?.review?.lockfileCheck !== false ? { lockfileCheck: true as const } : {}),
     ...(settings?.prompt ? { ownPrompt: settings.prompt } : {}),
   };
 }
@@ -403,7 +412,7 @@ export function resolveMemorySettings(settings: RepoSettings | undefined): { set
  * summary, the job log and the local command's stderr, never to the review comment, which a consumer's tooling parses.
  */
 export const missingSettingsNotice = (where: string) =>
-  `No ${SETTINGS_PATH} at ${where}: path rules and opt-in review rules are off. See https://github.com/niway-dev/wachiman/blob/main/docs/configuration.md#the-settings-file-wachimanyml`;
+  `No ${SETTINGS_PATH} at ${where}: path rules are off and the review rules use their defaults. See https://github.com/niway-dev/wachiman/blob/main/docs/configuration.md#the-settings-file-wachimanyml`;
 
 /** The warning for a broken file that a run ignores (it never blocks a review): what was wrong, and that defaults apply. */
 export const ignoredSettingsNote = (reason: string, where: string) =>
@@ -487,6 +496,7 @@ export function applyRepoSettings(
     if (settings.mode !== undefined) {
       next.mode = settings.mode;
       next.modeSource = "file";
+      if (settings.modeNotice !== undefined) opts.warn(`${settings.modeNotice} (read at ${opts.where})`);
     } else if (settings.modeNotice !== undefined) {
       opts.warn(`${settings.modeNotice} (read at ${opts.where})`);
     }
@@ -559,9 +569,9 @@ export function effectiveSettings(
   settings: RepoSettings | undefined,
 ): { model: EffectiveSetting; effort: EffectiveSetting } {
   const first = (...names: string[]) => names.map((n) => env[n]).find((v) => v !== undefined && v !== "");
-  const provider = first("WACHIMAN_PROVIDER", "CLAUDE_REVIEW_PROVIDER") ?? "claude-code";
-  const model = first("WACHIMAN_MODEL", "CLAUDE_REVIEW_MODEL");
-  const effort = first("WACHIMAN_EFFORT", "CLAUDE_REVIEW_EFFORT", "WACHIMAN_REASONING_EFFORT", "CLAUDE_REVIEW_REASONING_EFFORT");
+  const provider = first("WACHIMAN_PROVIDER") ?? "claude-code";
+  const model = first("WACHIMAN_MODEL");
+  const effort = first("WACHIMAN_EFFORT");
   const defaultModel = DEFAULT_MODELS[provider as keyof typeof DEFAULT_MODELS] ?? DEFAULT_MODELS["claude-code"];
   const skipped = settings?.model !== undefined ? skippedFileModel(provider, settings.model) : undefined;
   return {

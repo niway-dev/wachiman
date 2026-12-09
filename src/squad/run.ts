@@ -1,5 +1,5 @@
 /**
- * The adaptive squad (`WACHIMAN_ADAPTIVE_SQUAD`, on by default for patrol and patrol-v2): after `patrol`, one lead call reads what patrol reported and the
+ * The adaptive squad (`WACHIMAN_ADAPTIVE_SQUAD`, on by default for `patrol`): after `patrol`, one lead call reads what patrol reported and the
  * context graph and names up to `MAX_TASKS` falsifiable questions; one specialist call answers each. Only a specialist's
  * "breaks" verdict whose location exists at the head becomes a finding.
  *
@@ -43,7 +43,7 @@ export interface LeadSquadInput {
   /** The tier and signals, already decided: this module does not run the gate. */
   tier: Exclude<EscalationTier, "light">;
   signals: readonly string[];
-  /** The high-severity claims of `patrol-v2`'s hunk ledger that patrol could not prove safe. */
+  /** The high-severity claims of the hunk ledger that patrol could not prove safe. */
   unproven?: readonly UnprovenClaim[];
   framing: SquadFraming;
   /** What patrol reported. */

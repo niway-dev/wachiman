@@ -13,7 +13,6 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { loadConfig } from "../src/config";
 import { localFiles, localInstructions, removeSnapshot, snapshotHead } from "../src/connectors/local-git";
 import {
   defaultGh,
@@ -26,6 +25,7 @@ import {
 } from "../src/engine";
 import { requestPromptText, type ProviderAdapter, type ProviderRequest, type ProviderResult } from "../src/providers/types";
 import { recordPrFixture, type PrFixture } from "../scripts/record-pr-fixture";
+import { explicitConfig } from "../src/test-config";
 
 const ROOT = join(import.meta.dir, "..");
 const FIXTURES = join(import.meta.dir, "fixtures", "parity");
@@ -104,7 +104,7 @@ async function prompts(input: ReviewInput, verify = false, baseSnapshot?: () => 
     verify,
   );
   const options = reviewOptionsOf(
-    loadConfig(verify ? { WACHIMAN_VERIFY: "1" } : {}, () => {}),
+    explicitConfig(verify ? { WACHIMAN_VERIFY: "1" } : {}, () => {}),
     3,
   );
   await reviewChange(input, options, {

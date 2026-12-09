@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { loadConfig } from "../config";
 import { reviewChange, reviewOptionsOf, type CoreDeps, type ReviewInput, type ReviewOptions, type ReviewOutput } from "../engine";
 import { toResultV1 } from "../formats";
 import { requestPromptText, type ProviderAdapter, type ProviderRequest, type ProviderResult } from "../providers/types";
@@ -11,6 +10,7 @@ import { parseRepoSettings } from "../repo-settings";
 import { newCandidate, renderEntry } from "./candidates";
 import { entryId } from "./entries";
 import { loadMemory, type MemorySource } from "./load";
+import { explicitConfig } from "../test-config";
 
 class FakeProvider implements ProviderAdapter {
   readonly name = "fake";
@@ -60,7 +60,7 @@ const deps = (provider: FakeProvider): CoreDeps => ({
   engineVersion: undefined,
 });
 const options = (over: Partial<ReviewOptions> = {}): ReviewOptions => ({
-  ...reviewOptionsOf(loadConfig({ WACHIMAN_VERIFY: "0" }), 5),
+  ...reviewOptionsOf(explicitConfig({ WACHIMAN_VERIFY: "0" }), 5),
   ...over,
 });
 
@@ -189,7 +189,7 @@ describe("invariants reach the patrol and K9 prompts in scope and change nothing
       entryText("invariant", "src/**", "Call releaseLock() after takeLock()."),
       entryText("invariant", "docs/**", "Never mention docsOnlyRule."),
     );
-    await reviewChange(branchInput(), options({ memory, mode: "detective" }), deps(provider));
+    await reviewChange(branchInput(), options({ memory, lenses: "all" }), deps(provider));
     const prompts = provider.requests.map((r) => requestPromptText(r));
     const k9 = prompts.filter((p) => p.includes("## Your only task:"));
     const patrol = prompts.filter((p) => !p.includes("## Your only task:"));
@@ -205,10 +205,10 @@ describe("invariants reach the patrol and K9 prompts in scope and change nothing
 
   test("no invariant in scope emits no section, and the prompt is byte-identical to a review with no memory", async () => {
     const plain = new FakeProvider();
-    await reviewChange(branchInput(), options({ mode: "detective" }), deps(plain));
+    await reviewChange(branchInput(), options({ lenses: "all" }), deps(plain));
     const scoped = new FakeProvider();
     const memory = memoryOf(entryText("invariant", "docs/**", "Never mention docsOnlyRule."));
-    await reviewChange(branchInput(), options({ memory, mode: "detective" }), deps(scoped));
+    await reviewChange(branchInput(), options({ memory, lenses: "all" }), deps(scoped));
     const norm = (p: FakeProvider) =>
       p.requests
         .map((r) =>

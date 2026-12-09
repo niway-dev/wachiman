@@ -2,16 +2,14 @@ import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { loadConfig as loadConfigWithDefaults } from "./config";
 import { GhError, lastEngineMarker, readAutoCost, readSignedStateBlock, review, type Deps, type GhFn, type ReviewOutput } from "./engine";
 import type { ProviderAdapter, ProviderRequest, ProviderResult } from "./providers/types";
+import { explicitConfig } from "./test-config";
 
 // ADR 0060, through the whole engine: `review()` posts one review and its signed footer ends with
 // the marker (when there is one), the state block and the attempt line, in that order. Each kind of
 // review is driven the way a real run reaches it; the pieces (the codec, the footer readers, the
 // notices) have their own files.
-
-const loadConfig = (env: Record<string, string | undefined>) => loadConfigWithDefaults({ WACHIMAN_VERIFY: "0", ...env });
 
 const MANAGER = "src/manager.ts";
 const STORE = "src/store.ts";
@@ -130,7 +128,7 @@ function world(
   const deps: Deps = {
     gh,
     provider,
-    config: loadConfig(opts.env ?? {}),
+    config: explicitConfig(opts.env ?? {}),
     log: () => {},
     warn: () => {},
     sleep: () => {},

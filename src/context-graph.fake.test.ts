@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
-import { loadConfig } from "./config";
 import { GO_DIFF, GO_FILES, writeRepo } from "./context-graph/testing";
 import { GhError, review, type Deps, type GhFn, type ReviewOutput } from "./engine";
 import { requestPromptText, type ProviderAdapter, type ProviderRequest, type ProviderResult } from "./providers/types";
+import { explicitConfig } from "./test-config";
 
 const roots: string[] = [];
 afterEach(() => {
@@ -81,8 +81,7 @@ async function run(env: Record<string, string>, over: { files?: typeof prFiles; 
   const deps: Deps = {
     gh: fakeGh(over.files),
     provider,
-    config: loadConfig({
-      WACHIMAN_ADAPTIVE_SQUAD: "0",
+    config: explicitConfig({
       WACHIMAN_VERIFY: "0",
       WACHIMAN_CONTEXT_LSP: "off",
       WACHIMAN_BATCH_LINES: "3",
@@ -120,9 +119,9 @@ describe("the context graph through the engine, against a fake provider", () => 
     for (const text of provider.graphFiles) expect(JSON.parse(text!)).toMatchObject({ head: "head1234567", pr: "#7", lsp: "off" });
   });
 
-  test("detective mode: the K9 prompts carry the same outline as a prefix, and none without the switch", async () => {
+  test("the K9 units: their prompts carry the same outline as a prefix, and none without the switch", async () => {
     const close = "</context-graph>";
-    const on = await run({ WACHIMAN_CONTEXT_GRAPH: "1", WACHIMAN_MODE: "detective" });
+    const on = await run({ WACHIMAN_CONTEXT_GRAPH: "1", WACHIMAN_LENSES: "all" });
     const k9 = on.provider.requests.filter((r) => requestPromptText(r).includes("## Your only task"));
     expect(k9.length).toBeGreaterThanOrEqual(2);
     const prefixes = k9.map((r) => {
@@ -132,7 +131,7 @@ describe("the context graph through the engine, against a fake provider", () => 
     for (const r of k9) expect(requestPromptText(r)).toContain("<context-graph");
     expect(new Set(prefixes).size).toBe(1);
     expect(prefixes[0]).toContain("Redact");
-    const off = await run({ WACHIMAN_MODE: "detective", WACHIMAN_CONTEXT_GRAPH: "0" });
+    const off = await run({ WACHIMAN_LENSES: "all" });
     const k9Off = off.provider.requests.filter((r) => requestPromptText(r).includes("## Your only task"));
     expect(k9Off.length).toBeGreaterThanOrEqual(2);
     for (const r of k9Off) expect(requestPromptText(r)).not.toContain("<context-graph");
@@ -172,7 +171,7 @@ describe("the context graph through the engine, against a fake provider", () => 
     const deps: Deps = {
       gh: fakeGh(),
       provider,
-      config: loadConfig({ WACHIMAN_ADAPTIVE_SQUAD: "0", WACHIMAN_VERIFY: "0", WACHIMAN_CONTEXT_GRAPH: "1" }),
+      config: explicitConfig({ WACHIMAN_VERIFY: "0", WACHIMAN_CONTEXT_GRAPH: "1" }),
       log: (l) => logs.push(l),
       warn: () => {},
       repoDir: headRepo(),
@@ -223,7 +222,7 @@ describe("the verifier and the context graph, against a fake provider", () => {
     }
   }
 
-  async function verified(env: Record<string, string>) {
+  async function verified(env: Record<string, string | undefined>) {
     const provider = new FindingProvider();
     const verifier = new RecordingVerifier();
     const logs: string[] = [];
@@ -231,7 +230,7 @@ describe("the verifier and the context graph, against a fake provider", () => {
       gh: fakeGh(),
       provider,
       verifier,
-      config: loadConfig({
+      config: explicitConfig({
         WACHIMAN_VERIFY: "1",
         WACHIMAN_CONTEXT_LSP: "off",
         WACHIMAN_BATCH_LINES: "100",
@@ -260,7 +259,8 @@ describe("the verifier and the context graph, against a fake provider", () => {
   });
 
   test("by default (the graph is on), the verifier gets the reviewer's block too", async () => {
-    const { provider, verifier } = await verified({});
+    // `explicitConfig` pins the graph off; this test is about the default, so the pin is lifted.
+    const { provider, verifier } = await verified({ WACHIMAN_CONTEXT_GRAPH: undefined });
     const block = (text: string) => text.slice(text.indexOf("\n<context-graph ") + 1, text.indexOf("\n</context-graph>"));
     expect(block(requestPromptText(verifier.requests[0]))).toContain("Redact");
     expect(block(requestPromptText(verifier.requests[0]))).toBe(block(requestPromptText(provider.requests[0])));

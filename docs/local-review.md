@@ -453,15 +453,15 @@ export WACHIMAN_DIR="$PWD"   # in your shell profile
 ## 6. Limits
 
 - **Work limits, and the estimate guard.** Each call is bounded by `WACHIMAN_MAX_TURNS` and
-  `WACHIMAN_CALL_TIMEOUT_S`; the run by `WACHIMAN_BUDGET_USD` (default $3), counted in the
+  `WACHIMAN_CALL_TIMEOUT_S`; the run by `WACHIMAN_BUDGET_USD` (default $10, a safety fuse), counted in the
   API-equivalent estimate. See [configuration](configuration.md#local-mode).
 - **Size warning, never a refusal.** Before the first call, `local` estimates what reviewing all of
   the change would cost. When that is above your budget (`WACHIMAN_BUDGET_USD`, less the verifier and memory reserves when they apply), it prints one
-  warning line on stderr and carries on, so the review may be partial. `WACHIMAN_SIZE_GATE_USD` has
-  no effect. The money caps are
-  `WACHIMAN_BUDGET_USD` for the run (default $3) and `WACHIMAN_BATCH_BUDGET_USD` for each
+  warning line on stderr and carries on, so the review may be partial. The money caps are
+  `WACHIMAN_BUDGET_USD` for the run (default $10) and `WACHIMAN_BATCH_BUDGET_USD` for each
   call (passed to Claude Code as `--max-budget-usd`, a soft cap); there is no per-pull-request
-  ceiling. On a subscription the cost is Claude Code's API-equivalent figure, not a bill. See
+  ceiling. `WACHIMAN_LOCAL_DAILY_BUDGET_USD`, when set, stops a run (exit 3, before any call) once the usage log shows that
+  much spent today (UTC); unset means no daily cap. On a subscription the cost is Claude Code's API-equivalent figure, not a bill. See
   [the room gate](costs.md#the-room-gate), which GitHub mode applies instead of a warning, and the
   [ADR on the room gate](adr/0062-a-review-the-run-cannot-pay-for-in-full-is-skipped-and-the-operator-approves-a-budget-for-one-head.md).
 - **A usage limit ends the run.** When your plan's usage runs out mid-review, the run stops (it

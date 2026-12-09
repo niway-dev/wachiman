@@ -2,9 +2,9 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { loadConfig } from "./config";
 import { GhError, review, type Deps, type GhFn, type ReviewOutput } from "./engine";
 import { requestPromptText, type ProviderAdapter, type ProviderRequest, type ProviderResult } from "./providers/types";
+import { explicitConfig } from "./test-config";
 
 // NIW2-726: a review that cannot finish (its budget is spent, or a model skipped files) leaves
 // files unreviewed. The next push must resume with those files, not start the whole review over
@@ -177,7 +177,7 @@ async function run(world: World, provider: Provider, env: Record<string, string>
   const deps: Deps = {
     gh: world.gh,
     provider,
-    config: loadConfig({
+    config: explicitConfig({
       WACHIMAN_VERIFY: "0",
       WACHIMAN_TRIGGER: "synchronize",
       WACHIMAN_BATCH_LINES: "20",

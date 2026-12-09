@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test } from "bun:test";
-import { loadConfig, UsageError } from "./config";
+import { UsageError, loadConfig } from "./config";
 import { GhError, readBaseSettings, settingsFileMissing, withBaseSettings, type GhFn } from "./engine";
 import {
   applyRepoSettings,
@@ -16,6 +16,7 @@ import {
   type PathRule,
 } from "./repo-settings";
 import { settingsContent } from "./init/settings";
+import { explicitConfig } from "./test-config";
 
 const BASE = "b".repeat(40);
 const HEAD = "a".repeat(40);
@@ -271,13 +272,13 @@ const opts = () => {
 
 describe("an unknown model on Claude Code", () => {
   test("a known Claude model is applied", () => {
-    const config = applyRepoSettings(loadConfig({}), { model: "claude-haiku-5-5" }, opts());
+    const config = applyRepoSettings(explicitConfig({}), { model: "claude-haiku-5-5" }, opts());
     expect(config).toMatchObject({ model: "claude-haiku-5-5", modelSource: "file" });
     expect(warnings).toEqual([]);
   });
 
   test.each(["my-sonnet-proxy", "gpt-6.1-sol", "llama-3"])("%p is skipped with a warning and the default stays", (model) => {
-    const config = applyRepoSettings(loadConfig({}), { model, effort: "low" }, opts());
+    const config = applyRepoSettings(explicitConfig({}), { model, effort: "low" }, opts());
     expect(config).toMatchObject({ model: "claude-sonnet-5-5", modelSource: "default", effort: "low", effortSource: "file" });
     expect(warnings).toHaveLength(1);
     expect(warnings[0]).toContain(`ignored model "${model}" from .wachiman.yml at the base commit bbbbbbb`);
@@ -285,13 +286,13 @@ describe("an unknown model on Claude Code", () => {
   });
 
   test("an explicit model is untouched and nothing is warned", () => {
-    const config = applyRepoSettings(loadConfig({ WACHIMAN_MODEL: "my-proxy" }), { model: "llama-3" }, opts());
+    const config = applyRepoSettings(explicitConfig({ WACHIMAN_MODEL: "my-proxy" }), { model: "llama-3" }, opts());
     expect(config).toMatchObject({ model: "my-proxy", modelSource: "env" });
     expect(warnings).toEqual([]);
   });
 
   test("on Codex the file model is applied; its own preflight checks it", () => {
-    const config = applyRepoSettings(loadConfig({ WACHIMAN_PROVIDER: "codex" }), { model: "gpt-6.1-sol" }, opts());
+    const config = applyRepoSettings(explicitConfig({ WACHIMAN_PROVIDER: "codex" }), { model: "gpt-6.1-sol" }, opts());
     expect(config).toMatchObject({ model: "gpt-6.1-sol" });
     expect(warnings).toEqual([]);
   });
@@ -308,7 +309,7 @@ describe("precedence: an explicit value beats the file, the file beats the defau
   const file = { model: "claude-opus-5-5", effort: "low" as const };
 
   test("nothing explicit: the file's values apply and are marked as from the file", () => {
-    const config = applyRepoSettings(loadConfig({}), file, opts());
+    const config = applyRepoSettings(explicitConfig({}), file, opts());
     expect(config).toMatchObject({ model: "claude-opus-5-5", modelSource: "file", effort: "low", effortSource: "file" });
     expect(fileSettingsNote(config, "the base commit bbbbbbb")).toBe(
       "model claude-opus-5-5, effort low from .wachiman.yml at the base commit bbbbbbb",
@@ -317,7 +318,7 @@ describe("precedence: an explicit value beats the file, the file beats the defau
 
   test("an explicit WACHIMAN_MODEL and WACHIMAN_EFFORT win over the file", () => {
     const config = applyRepoSettings(
-      loadConfig({ WACHIMAN_MODEL: "claude-haiku-5-5", WACHIMAN_EFFORT: "max", WACHIMAN_MODE: "patrol", WACHIMAN_CONTEXT_GRAPH: "1" }),
+      explicitConfig({ WACHIMAN_MODEL: "claude-haiku-5-5", WACHIMAN_EFFORT: "max", WACHIMAN_MODE: "patrol" }),
       file,
       opts(),
     );
@@ -327,18 +328,18 @@ describe("precedence: an explicit value beats the file, the file beats the defau
   });
 
   test("each setting is decided on its own", () => {
-    const config = applyRepoSettings(loadConfig({ WACHIMAN_EFFORT: "medium" }), file, opts());
+    const config = applyRepoSettings(explicitConfig({ WACHIMAN_EFFORT: "medium" }), file, opts());
     expect(config).toMatchObject({ model: "claude-opus-5-5", modelSource: "file", effort: "medium", effortSource: "env" });
   });
 
   test("an empty workflow input counts as not set, so the file applies", () => {
-    const loaded = loadConfig({ WACHIMAN_MODEL: "", WACHIMAN_EFFORT: "" });
+    const loaded = explicitConfig({ WACHIMAN_MODEL: "", WACHIMAN_EFFORT: "" });
     expect(loaded).toMatchObject({ modelSource: "default", effortSource: "default", model: "claude-sonnet-5-5", effort: "high" });
     expect(applyRepoSettings(loaded, file, opts())).toMatchObject({ model: "claude-opus-5-5", effort: "low" });
   });
 
   test("a file with no model or effort leaves the defaults, marked as defaults", () => {
-    expect(applyRepoSettings(loadConfig({}), { kind: "single" }, opts())).toMatchObject({
+    expect(applyRepoSettings(explicitConfig({}), { kind: "single" }, opts())).toMatchObject({
       model: "claude-sonnet-5-5",
       modelSource: "default",
       effort: "high",
@@ -424,10 +425,14 @@ describe("verifier_model (ADR 0049: env, then the base commit's file, then the d
   });
 
   test("the file is read for it only when verification is on", () => {
-    // The context graph is pinned too: its setting is read from the file when nothing pins it, and that is not what this test is about.
-    const pinned = { WACHIMAN_MODEL: "m", WACHIMAN_EFFORT: "low", WACHIMAN_MODE: "patrol", WACHIMAN_CONTEXT_GRAPH: "0" };
-    expect(wantsRepoSettings({ ...loadConfig({ ...pinned }) })).toBe(false);
-    expect(wantsRepoSettings(loadConfig({ WACHIMAN_VERIFY: "1", ...pinned }))).toBe(true);
+    expect(wantsRepoSettings({ ...explicitConfig({ WACHIMAN_MODEL: "m", WACHIMAN_EFFORT: "low", WACHIMAN_MODE: "patrol" }) })).toBe(false);
+    expect(
+      wantsRepoSettings(explicitConfig({ WACHIMAN_VERIFY: "1", WACHIMAN_MODEL: "m", WACHIMAN_EFFORT: "low", WACHIMAN_MODE: "patrol" })),
+    ).toBe(true);
+    // The same config with verification off must not ask for the file: only `verifierModelSource` made the line above true.
+    expect(
+      wantsRepoSettings(explicitConfig({ WACHIMAN_VERIFY: "0", WACHIMAN_MODEL: "m", WACHIMAN_EFFORT: "low", WACHIMAN_MODE: "patrol" })),
+    ).toBe(false);
     expect(
       wantsRepoSettings(
         loadConfig({
@@ -479,7 +484,7 @@ describe("the Actions read: the base commit, never the head", () => {
   test("a pull request that edits effort is reviewed under the base's value", () => {
     const { gh, refs } = fakeGh({ base: "effort: low\nmodel: claude-opus-5-5\n", head: "effort: max\nmodel: claude-opus-5-5\n" });
     const logs: string[] = [];
-    const config = withBaseSettings(loadConfig({}), gh, "o/r", 5, (l) => logs.push(l));
+    const config = withBaseSettings(explicitConfig({}), gh, "o/r", 5, (l) => logs.push(l));
     expect(config).toMatchObject({ effort: "low", effortSource: "file", model: "claude-opus-5-5" });
     expect(refs).toEqual([BASE]);
     expect(logs).toEqual([`settings: model claude-opus-5-5, effort low from .wachiman.yml at the base commit ${BASE.slice(0, 7)}`]);
@@ -488,7 +493,7 @@ describe("the Actions read: the base commit, never the head", () => {
   test("a file that exists only in the head is ignored: the base has none", () => {
     const { gh, refs } = fakeGh({ head: "effort: max\n" });
     const logs: string[] = [];
-    const config = withBaseSettings(loadConfig({}), gh, "o/r", 5, (l) => logs.push(l));
+    const config = withBaseSettings(explicitConfig({}), gh, "o/r", 5, (l) => logs.push(l));
     expect(config).toMatchObject({ effort: "high", effortSource: "default", model: "claude-sonnet-5-5", modelSource: "default" });
     expect(refs).toEqual([BASE]);
     expect(logs).toEqual([]);
@@ -497,13 +502,7 @@ describe("the Actions read: the base commit, never the head", () => {
   test("an explicit model, effort, mode and ranker win, and then nothing is read at all", () => {
     const { gh, calls } = fakeGh({ base: "effort: low\nmodel: claude-opus-5-5\n" });
     const config = withBaseSettings(
-      loadConfig({
-        WACHIMAN_MODEL: "claude-haiku-5-5",
-        WACHIMAN_EFFORT: "max",
-        WACHIMAN_MODE: "patrol",
-        WACHIMAN_RANKER: "off",
-        WACHIMAN_CONTEXT_GRAPH: "1",
-      }),
+      explicitConfig({ WACHIMAN_MODEL: "claude-haiku-5-5", WACHIMAN_EFFORT: "max", WACHIMAN_MODE: "patrol", WACHIMAN_RANKER: "off" }),
       gh,
       "o/r",
       5,
@@ -515,7 +514,7 @@ describe("the Actions read: the base commit, never the head", () => {
 
   test("an explicit effort with no model: the file still supplies the model", () => {
     const { gh } = fakeGh({ base: "effort: low\nmodel: claude-opus-5-5\n" });
-    expect(withBaseSettings(loadConfig({ WACHIMAN_EFFORT: "max" }), gh, "o/r", 5, () => {})).toMatchObject({
+    expect(withBaseSettings(explicitConfig({ WACHIMAN_EFFORT: "max" }), gh, "o/r", 5, () => {})).toMatchObject({
       model: "claude-opus-5-5",
       effort: "max",
       effortSource: "env",
@@ -526,7 +525,7 @@ describe("the Actions read: the base commit, never the head", () => {
     const { gh } = fakeGh({ base: "effort: turbo\n" });
     const warnings: string[] = [];
     const config = withBaseSettings(
-      loadConfig({}),
+      explicitConfig({}),
       gh,
       "o/r",
       5,
@@ -544,7 +543,7 @@ describe("the Actions read: the base commit, never the head", () => {
     const { gh } = fakeGh({ base: "model: [unclosed\n" });
     const warnings: string[] = [];
     const config = withBaseSettings(
-      loadConfig({ WACHIMAN_EFFORT: "max" }),
+      explicitConfig({ WACHIMAN_EFFORT: "max" }),
       gh,
       "o/r",
       5,
@@ -561,7 +560,7 @@ describe("the Actions read: the base commit, never the head", () => {
       if (args[1] === "repos/o/r/pulls/5") return BASE;
       throw new GhError("gh api failed: HTTP 502", 502, "Bad Gateway");
     };
-    expect(() => withBaseSettings(loadConfig({}), gh, "o/r", 5, () => {})).toThrow(GhError);
+    expect(() => withBaseSettings(explicitConfig({}), gh, "o/r", 5, () => {})).toThrow(GhError);
   });
 
   test("a file too large for the contents API is a usage error", () => {
@@ -570,38 +569,39 @@ describe("the Actions read: the base commit, never the head", () => {
   });
 });
 
-describe("the review key (ADR 0064)", () => {
+describe("the review key (ADR 0064, defaults on since v2.0.0, ADR 0080)", () => {
   const parse = (yaml: string) => parseRepoSettings(yaml);
+  const DEFAULTS = { siblingConventions: true, rewrittenAssertions: true, lockfileCheck: true } as const;
 
-  test("absent: nothing is set, and the policy has no comment rule", () => {
+  test("absent: nothing is set, and the policy is the defaults", () => {
     expect(parse("effort: low\n").review).toBeUndefined();
-    expect(reviewPolicyOf(parse("effort: low\n"), () => {})).toEqual({});
-    expect(reviewPolicyOf(undefined, () => {})).toEqual({});
-    expect(reviewPolicyOf(parse(""), () => {})).toEqual({});
+    expect(reviewPolicyOf(parse("effort: low\n"), () => {})).toEqual(DEFAULTS);
+    expect(reviewPolicyOf(undefined, () => {})).toEqual(DEFAULTS);
+    expect(reviewPolicyOf(parse(""), () => {})).toEqual(DEFAULTS);
   });
 
-  test("true turns the comment rule on", () => {
+  test("comments_point_to_docs stays off until the file says true", () => {
     const settings = parse("review:\n  comments_point_to_docs: true\n");
     expect(settings.review).toEqual({ commentsPointToDocs: true });
-    expect(reviewPolicyOf(settings, () => {})).toEqual({ commentsPointToDocs: true });
+    expect(reviewPolicyOf(settings, () => {})).toEqual({ ...DEFAULTS, commentsPointToDocs: true });
   });
 
-  test("sibling_conventions: true turns the sibling rule on, and false or absent leaves it off", () => {
+  test("sibling_conventions: false turns the sibling rule off, and true or absent leaves it on", () => {
     const on = parse("review:\n  sibling_conventions: true\n");
     expect(on.review).toEqual({ siblingConventions: true });
-    expect(reviewPolicyOf(on, () => {})).toEqual({ siblingConventions: true });
+    expect(reviewPolicyOf(on, () => {})).toEqual(DEFAULTS);
     const off = parse("review:\n  sibling_conventions: false\n");
-    expect(reviewPolicyOf(off, () => {})).toEqual({});
-    expect(reviewPolicyOf(parse("review:\n  comments_point_to_docs: true\n"), () => {})).toEqual({ commentsPointToDocs: true });
+    expect(reviewPolicyOf(off, () => {})).toEqual({ rewrittenAssertions: true, lockfileCheck: true });
     const bad = parse("review:\n  sibling_conventions: yes please\n");
     expect(bad.reviewNotices![0]).toContain(".wachiman.yml: review.sibling_conventions must be true or false, got ");
-    expect(reviewPolicyOf(bad, () => {})).toEqual({});
+    expect(bad.reviewNotices![0]).toContain("using true");
+    expect(reviewPolicyOf(bad, () => {})).toEqual(DEFAULTS);
   });
 
-  test("false is the same as absent for the policy", () => {
+  test("false comments_point_to_docs is the same as absent for the policy", () => {
     const settings = parse("review:\n  comments_point_to_docs: false\n");
     expect(settings.review).toEqual({ commentsPointToDocs: false });
-    expect(reviewPolicyOf(settings, () => {})).toEqual({});
+    expect(reviewPolicyOf(settings, () => {})).toEqual(DEFAULTS);
   });
 
   test("an empty value counts as not set", () => {
@@ -609,33 +609,34 @@ describe("the review key (ADR 0064)", () => {
     expect(parse("review:\n").review).toBeUndefined();
   });
 
-  test("a value that is not a boolean is ignored with a notice, never an error, and the rule stays off", () => {
+  test("a value that is not a boolean is ignored with a notice, never an error, and the default applies", () => {
     for (const value of ['"true"', "1", "yes please", "[true]"]) {
       const settings = parse(`effort: low\nreview:\n  comments_point_to_docs: ${value}\n`);
       expect(settings.effort).toBe("low");
       expect(settings.review).toBeUndefined();
       expect(settings.reviewNotices).toHaveLength(1);
       expect(settings.reviewNotices![0]).toContain(".wachiman.yml: review.comments_point_to_docs must be true or false, got ");
+      expect(settings.reviewNotices![0]).toContain("using false");
       const warnings: string[] = [];
-      expect(reviewPolicyOf(settings, (l) => warnings.push(l))).toEqual({});
+      expect(reviewPolicyOf(settings, (l) => warnings.push(l))).toEqual(DEFAULTS);
       expect(warnings).toEqual(settings.reviewNotices!);
     }
   });
 
-  test("true turns the lockfile check on, and it is independent of the comment rule", () => {
-    const settings = parse("review:\n  lockfile_check: true\n");
-    expect(settings.review).toEqual({ lockfileCheck: true });
-    expect(reviewPolicyOf(settings, () => {})).toEqual({ lockfileCheck: true });
+  test("lockfile_check: false turns the check off, independent of the comment rule", () => {
+    const settings = parse("review:\n  lockfile_check: false\n");
+    expect(settings.review).toEqual({ lockfileCheck: false });
+    expect(reviewPolicyOf(settings, () => {})).toEqual({ siblingConventions: true, rewrittenAssertions: true });
     const both = parse("review:\n  comments_point_to_docs: true\n  lockfile_check: true\n");
-    expect(reviewPolicyOf(both, () => {})).toEqual({ commentsPointToDocs: true, lockfileCheck: true });
+    expect(reviewPolicyOf(both, () => {})).toEqual({ ...DEFAULTS, commentsPointToDocs: true });
   });
 
-  test("the lockfile check is off when false, empty, absent or unreadable", () => {
-    expect(reviewPolicyOf(parse("review:\n  lockfile_check: false\n"), () => {})).toEqual({});
+  test("the lockfile check is on when true, empty, absent or unreadable", () => {
+    expect(reviewPolicyOf(parse("review:\n  lockfile_check: true\n"), () => {})).toEqual(DEFAULTS);
     expect(parse("review:\n  lockfile_check:\n").review).toBeUndefined();
     const warnings: string[] = [];
     const settings = parse("review:\n  lockfile_check: yes please\n");
-    expect(reviewPolicyOf(settings, (l) => warnings.push(l))).toEqual({});
+    expect(reviewPolicyOf(settings, (l) => warnings.push(l))).toEqual(DEFAULTS);
     expect(warnings[0]).toContain(".wachiman.yml: review.lockfile_check must be true or false, got ");
   });
 
@@ -647,16 +648,18 @@ describe("the review key (ADR 0064)", () => {
     }
   });
 
-  test("rewritten_assertions follows the same rules: true is on, false or absent is off, a bad value is a notice", () => {
+  test("rewritten_assertions follows the same rules: false is off, true or absent is on, a bad value is a notice", () => {
     const on = parse("review:\n  rewritten_assertions: true\n");
     expect(on.review).toEqual({ rewrittenAssertions: true });
-    expect(reviewPolicyOf(on, () => {})).toEqual({ rewrittenAssertions: true });
-    expect(reviewPolicyOf(parse("review:\n  rewritten_assertions: false\n"), () => {})).toEqual({});
-    expect(reviewPolicyOf(parse("review:\n  comments_point_to_docs: true\n"), () => {})).toEqual({ commentsPointToDocs: true });
+    expect(reviewPolicyOf(on, () => {})).toEqual(DEFAULTS);
+    expect(reviewPolicyOf(parse("review:\n  rewritten_assertions: false\n"), () => {})).toEqual({
+      siblingConventions: true,
+      lockfileCheck: true,
+    });
     const bad = parse("review:\n  rewritten_assertions: yes please\n");
     expect(bad.review).toBeUndefined();
     expect(bad.reviewNotices![0]).toContain(".wachiman.yml: review.rewritten_assertions must be true or false, got ");
-    expect(reviewPolicyOf(bad, () => {})).toEqual({});
+    expect(reviewPolicyOf(bad, () => {})).toEqual(DEFAULTS);
   });
 
   test("unknown keys inside review are ignored", () => {
@@ -668,6 +671,7 @@ describe("the review key (ADR 0064)", () => {
     expect(reviewPolicyOf(settings, () => {})).toEqual({
       pathRules: [{ match: "a/**", severity: "high", reason: "r" }],
       commentsPointToDocs: true,
+      ...DEFAULTS,
     });
   });
 });
@@ -730,7 +734,7 @@ describe("the notice for a repository with no .wachiman.yml", () => {
       let missing = 0;
       const { gh, calls } = fakeGh(files);
       withBaseSettings(
-        loadConfig({}),
+        explicitConfig({}),
         gh,
         "o/r",
         5,
@@ -774,47 +778,58 @@ describe("the review mode", () => {
   beforeEach(() => void (warnings.length = 0));
   const where = () => ({ where: "the base commit bbbbbbb", warn: (line: string) => void warnings.push(line) });
 
-  test("the file's mode is read, and an unknown one is ignored with a notice instead of an error", () => {
-    expect(parseRepoSettings("mode: detective\n")).toEqual({ mode: "detective" });
+  test("the file's mode is read; the retired words read as patrol with a notice, and an unknown one is ignored with a notice instead of an error", () => {
     expect(parseRepoSettings("mode: Patrol\n")).toEqual({ mode: "patrol" });
+    const retired = parseRepoSettings("mode: detective\n");
+    expect(retired.mode).toBe("patrol");
+    expect(retired.modeNotice).toContain("`detective` is retired");
+    expect(parseRepoSettings("mode: patrol-v2\n").modeNotice).toContain("`patrol-v2` is now `patrol`");
     const bad = parseRepoSettings("effort: low\nmode: squad\n");
     expect(bad.effort).toBe("low");
     expect(bad.mode).toBeUndefined();
-    expect(bad.modeNotice).toContain('mode must be one of patrol, patrol-v2, detective, got "squad"');
+    expect(bad.modeNotice).toContain('mode must be one of patrol, got "squad"');
     expect(parseRepoSettings("mode: 3\n").modeNotice).toContain("got 3");
   });
 
   test("the file beats the default, and the environment beats the file", () => {
-    expect(loadConfig({}).mode).toBe("patrol");
-    const fromFile = applyRepoSettings(loadConfig({}), { mode: "detective" }, where());
-    expect(fromFile).toMatchObject({ mode: "detective", modeSource: "file" });
-    expect(fileSettingsNote(fromFile, "the base commit bbbbbbb")).toBe("mode detective from .wachiman.yml at the base commit bbbbbbb");
-    const fromEnv = applyRepoSettings(loadConfig({ WACHIMAN_MODE: "patrol" }), { mode: "detective" }, where());
+    expect(explicitConfig({}).mode).toBe("patrol");
+    const fromFile = applyRepoSettings(explicitConfig({}), { mode: "patrol" }, where());
+    expect(fromFile).toMatchObject({ mode: "patrol", modeSource: "file" });
+    expect(fileSettingsNote(fromFile, "the base commit bbbbbbb")).toBe("mode patrol from .wachiman.yml at the base commit bbbbbbb");
+    const fromEnv = applyRepoSettings(explicitConfig({ WACHIMAN_MODE: "patrol" }), { mode: "patrol" }, where());
     expect(fromEnv).toMatchObject({ mode: "patrol", modeSource: "env" });
   });
 
   test("an unknown file mode warns once and the run stays on patrol; an environment mode hides the warning", () => {
-    const config = applyRepoSettings(loadConfig({}), { modeNotice: "bad mode" }, where());
+    const config = applyRepoSettings(explicitConfig({}), { modeNotice: "bad mode" }, where());
     expect(config).toMatchObject({ mode: "patrol", modeSource: "default" });
     expect(warnings).toEqual(["bad mode (read at the base commit bbbbbbb)"]);
     warnings.length = 0;
-    applyRepoSettings(loadConfig({ WACHIMAN_MODE: "detective" }), { modeNotice: "bad mode" }, where());
+    applyRepoSettings(explicitConfig({ WACHIMAN_MODE: "patrol" }), { modeNotice: "bad mode" }, where());
     expect(warnings).toEqual([]);
   });
 
-  test("the base commit decides: a head that sets detective changes nothing", () => {
+  test("a retired mode in the file warns once when the file decides, and stays quiet when the environment decides", () => {
+    applyRepoSettings(explicitConfig({}), { mode: "patrol", modeNotice: "`detective` is retired" }, where());
+    expect(warnings).toEqual(["`detective` is retired (read at the base commit bbbbbbb)"]);
+    warnings.length = 0;
+    applyRepoSettings(explicitConfig({ WACHIMAN_MODE: "patrol" }), { mode: "patrol", modeNotice: "`detective` is retired" }, where());
+    expect(warnings).toEqual([]);
+  });
+
+  test("the base commit decides: a head that sets a mode changes nothing", () => {
     const { gh, refs } = fakeGh({ head: "mode: detective\n", base: "mode: patrol\n" });
-    expect(withBaseSettings(loadConfig({}), gh, "o/r", 5, () => {})).toMatchObject({ mode: "patrol" });
+    expect(withBaseSettings(explicitConfig({}), gh, "o/r", 5, () => {})).toMatchObject({ mode: "patrol" });
     expect(refs).toEqual([BASE]);
-    const detective = fakeGh({ base: "mode: detective\n" });
-    expect(withBaseSettings(loadConfig({}), detective.gh, "o/r", 5, () => {})).toMatchObject({ mode: "detective", modeSource: "file" });
+    const retired = fakeGh({ base: "mode: detective\n" });
+    expect(withBaseSettings(explicitConfig({}), retired.gh, "o/r", 5, () => {})).toMatchObject({ mode: "patrol", modeSource: "file" });
   });
 
   test("a file is read for the mode alone when the model and the effort are explicit", () => {
-    expect(wantsRepoSettings(loadConfig({ WACHIMAN_MODEL: "m", WACHIMAN_EFFORT: "max" }))).toBe(true);
+    expect(wantsRepoSettings(explicitConfig({ WACHIMAN_MODEL: "m", WACHIMAN_EFFORT: "max" }))).toBe(true);
     expect(
       wantsRepoSettings(
-        loadConfig({ WACHIMAN_MODEL: "m", WACHIMAN_EFFORT: "max", WACHIMAN_MODE: "detective", WACHIMAN_CONTEXT_GRAPH: "1" }),
+        explicitConfig({ WACHIMAN_MODEL: "m", WACHIMAN_EFFORT: "max", WACHIMAN_MODE: "patrol", WACHIMAN_CONTEXT_GRAPH: "1" }),
       ),
     ).toBe(false);
   });
@@ -863,7 +878,8 @@ describe("context_graph (ADR 0074)", () => {
 
   test("a file is read for it alone when model, effort and mode are explicit", () => {
     const explicit = { WACHIMAN_MODEL: "m", WACHIMAN_EFFORT: "max", WACHIMAN_MODE: "patrol" };
-    expect(wantsRepoSettings(loadConfig(explicit))).toBe(true);
-    expect(wantsRepoSettings(loadConfig({ ...explicit, WACHIMAN_CONTEXT_GRAPH: "0" }))).toBe(false);
+    // `explicitConfig` pins the graph, so the pin is lifted to leave the graph at its default.
+    expect(wantsRepoSettings(explicitConfig({ ...explicit, WACHIMAN_CONTEXT_GRAPH: undefined }))).toBe(true);
+    expect(wantsRepoSettings(explicitConfig({ ...explicit, WACHIMAN_CONTEXT_GRAPH: "0" }))).toBe(false);
   });
 });
