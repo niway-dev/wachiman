@@ -49,7 +49,7 @@ describe("pr-template.yml (reusable)", () => {
     });
     expect(inputs.skip_label).toMatchObject({ type: "string", default: "skip-pr-template" });
     expect(inputs.operator).toMatchObject({ type: "string", default: "" });
-    expect(inputs.mention).toMatchObject({ type: "string", default: "/wachiman" });
+    expect(inputs.mention).toBeUndefined();
     expect(inputs.allow_breaking).toMatchObject({ type: "boolean", default: false });
     expect(inputs.bun_version).toMatchObject({ type: "string", default: "1.4.5" });
   });
@@ -126,8 +126,12 @@ describe("pr-template.yml (reusable)", () => {
     expect(gate).toContain("inputs.operator != ''");
     expect(gate).toContain("github.event.comment.user.type != 'Bot'");
     expect(gate).toContain("github.event.comment.user.login == inputs.operator");
-    expect(gate).toContain("startsWith(github.event.comment.body, inputs.mention)");
-    expect(gate).toContain("contains(github.event.comment.body, 'format-pr')");
+    expect(gate).toContain("startsWith(github.event.comment.body, '/format-pr')");
+    // Not a Wachiman mention, so the review workflow's comment job never answers it with a model call.
+    expect(gate).not.toContain("/wachi");
+    expect(gate).not.toContain("@claude");
+    expect(job.concurrency).toMatchObject({ group: "wachiman-pr-template-format-${{ github.event.issue.number }}" });
+    expect(doc.jobs.format?.concurrency).toMatchObject({ group: "wachiman-pr-template-format-${{ github.event.pull_request.number }}" });
     expect(job.steps?.[0]?.name).toBe("Check the operator input");
   });
 
@@ -163,7 +167,7 @@ describe("caller template and dogfood enrollment", () => {
     expect(doc.jobs["pr-template"]?.uses).toBe("niway-dev/wachiman/.github/workflows/pr-template.yml@v1");
     expect(text).toContain("pull-requests: write");
     expect(text).toContain("auto_format: true");
-    expect(text).toContain("/wachiman format-pr");
+    expect(text).toContain("/format-pr");
   });
 
   test(".github/workflows/wachiman-pr-template.yml enrolls this repo with read-only permissions", () => {

@@ -16,7 +16,7 @@ name: Wachiman PR template
 #   - Automatic formatting before check: change `pull-requests: read` to `pull-requests: write`
 #     below and uncomment `auto_format: true` (or set `mode: format` to format without failing on
 #     remaining findings).
-#   - On-demand `/wachiman format-pr` comment trigger (operator-gated): uncomment `issue_comment`
+#   - On-demand `/format-pr` comment trigger (operator-gated): uncomment `issue_comment`
 #     under `on:`, change `pull-requests: read` to `pull-requests: write`, add `issues: read` to
 #     `permissions:`, and set `operator: <your-github-login>` under `with:`.
 #
@@ -24,9 +24,9 @@ name: Wachiman PR template
 # one version. See `docs/pr-template.md`.
 on:
   pull_request: { types: [opened, edited, synchronize, ready_for_review, labeled, unlabeled] }
-  # issue_comment: { types: [created] }  # uncomment to enable `/wachiman format-pr`
+  # issue_comment: { types: [created] }  # uncomment to enable `/format-pr`
 permissions: { contents: read, pull-requests: read }
-# For `auto_format: true`, `mode: format`, or `/wachiman format-pr`:
+# For `auto_format: true`, `mode: format`, or `/format-pr`:
 # permissions: { contents: read, pull-requests: write, issues: read }
 jobs:
   pr-template:
@@ -37,4 +37,4 @@ jobs:
       # skip_drafts: true
       # skip_branch_prefixes: "design/,release-please--,dependabot/"
       # skip_label: "skip-pr-template"
-      # operator: EDIT-THIS-github-login  # required only for `/wachiman format-pr`
+      # operator: EDIT-THIS-github-login  # required only for `/format-pr`

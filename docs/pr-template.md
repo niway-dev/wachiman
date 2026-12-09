@@ -342,12 +342,12 @@ rewriting author text) and apply the change via `gh pr edit` when something move
   still run the read-only check.
 - **`mode: format`**: formats same-repository pull requests without failing on remaining content
   findings (such as an empty `## Needs you` or an unstated risk).
-- **On-demand `/wachiman format-pr`**: add `issue_comment: { types: [created] }` to `on:`, add
+- **On-demand `/format-pr`**: add `issue_comment: { types: [created] }` to `on:`, add
   `issues: read` alongside `pull-requests: write` in `permissions:`, and set `operator` to the
-  GitHub login allowed to trigger it. Only a top-level comment from that login whose entire text is
-  `<mention> format-pr` (default `/wachiman format-pr`; `/wachi` and `@claude` are accepted too)
-  runs it. If the repository also runs `review.yml`, `review.yml`'s `comment` handler skips
-  top-level `/wachiman format-pr` comments with no model call.
+  GitHub login allowed to trigger it. Only a comment from that login whose entire text is
+  `/format-pr` runs it. The command is not a Wachiman mention, so `review.yml` never answers it
+  with a model call. Before writing, the workflow reads the description again and leaves it as is
+  if the author changed it meanwhile.
 
 ### Workflow inputs
 
@@ -358,8 +358,7 @@ rewriting author text) and apply the change via `gh pr edit` when something move
 | `skip_drafts` | boolean | `true` | Skip draft pull requests |
 | `skip_branch_prefixes` | string | `design/,release-please--,dependabot/` | Comma-separated branch prefixes or `*` globs to skip |
 | `skip_label` | string | `skip-pr-template` | Label that skips checking and auto-formatting (empty disables) |
-| `operator` | string | `""` | GitHub login allowed to run `/wachiman format-pr` (required only for the comment trigger) |
-| `mention` | string | `/wachiman` | Command prefix accepted for on-demand `format-pr` (`/wachi`, `/wachiman` and `@claude` always work too) |
+| `operator` | string | `""` | GitHub login allowed to run `/format-pr` (required only for the comment trigger) |
 | `allow_breaking` | boolean | `false` | Pass `--allow-breaking` to `wachiman pr-template check` |
 | `bun_version` | string | `1.4.5` | Pinned Bun version |
 

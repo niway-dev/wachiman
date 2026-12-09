@@ -20,7 +20,7 @@ name: Wachiman PR template (reusable)
 #   - The opt-in write jobs (`format` and `format-on-demand`) omit a job-level `permissions:` block
 #     so they inherit what the caller granted: a read-only caller (`contents: read`,
 #     `pull-requests: read`) is never rejected by GitHub Actions at workflow startup, and a caller
-#     opting into `auto_format: true`, `mode: format`, or `/wachiman format-pr` grants
+#     opting into `auto_format: true`, `mode: format`, or `/format-pr` grants
 #     `pull-requests: write` (and `issues: read` for `issue_comment`).
 
 on:
@@ -58,16 +58,10 @@ on:
         default: "skip-pr-template"
       operator:
         description: >-
-          GitHub login allowed to trigger on-demand `/wachiman format-pr` via issue comments. Leave
-          empty when using `pull_request` events only; required when enabling `/wachiman format-pr`
+          GitHub login allowed to trigger on-demand `/format-pr` via issue comments. Leave
+          empty when using `pull_request` events only; required when enabling `/format-pr`
         type: string
         default: ""
-      mention:
-        description: >-
-          Command word the on-demand comment starts with (`/wachi`, `/wachiman` and `@claude` are
-          always accepted too)
-        type: string
-        default: "/wachiman"
       allow_breaking:
         description: Pass `--allow-breaking` to `wachiman pr-template check` (off by default)
         type: boolean
@@ -257,14 +251,12 @@ jobs:
       inputs.operator != '' &&
       github.event.comment.user.type != 'Bot' &&
       github.event.comment.user.login == inputs.operator &&
-      (startsWith(github.event.comment.body, inputs.mention) ||
-       startsWith(github.event.comment.body, '/wachi') ||
-       startsWith(github.event.comment.body, '@claude')) &&
-      contains(github.event.comment.body, 'format-pr')
+      startsWith(github.event.comment.body, '/format-pr')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     concurrency:
-      group: wachiman-pr-template-format-on-demand-${{ github.event.issue.number }}
+      # Same group as `format`, so an automatic and an on-demand format never edit the body at once.
+      group: wachiman-pr-template-format-${{ github.event.issue.number }}
       cancel-in-progress: false
     steps:
       - name: Check the operator input
@@ -300,7 +292,6 @@ jobs:
           WACHIMAN_PR_TEMPLATE_EVENT: issue_comment
           WACHIMAN_COMMENT_AUTHOR: ${{ github.event.comment.user.login }}
           WACHIMAN_COMMENT_AUTHOR_TYPE: ${{ github.event.comment.user.type }}
-          WACHIMAN_MENTION: ${{ inputs.mention }}
           WACHIMAN_OPERATOR: ${{ inputs.operator }}
         working-directory: engine
         run: bun --no-env-file --config=bunfig.toml src/pr-template/workflow.ts

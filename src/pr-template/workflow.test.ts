@@ -1,7 +1,5 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
-import { loadConfig } from "../config";
-import { comment, type Deps } from "../engine";
 import type { CommandResult, CommandRunner } from "./gh";
 import {
   formatPrBody,
@@ -246,18 +244,18 @@ describe("shouldSkipPullRequest", () => {
 });
 
 describe("isFormatPrCommand", () => {
-  test("matches whole-comment format-pr commands with default and alias mentions", () => {
-    expect(isFormatPrCommand("/wachiman format-pr")).toBe(true);
-    expect(isFormatPrCommand("/wachiman format-pr  \r\n")).toBe(true);
-    expect(isFormatPrCommand("/wachi FORMAT-PR")).toBe(true);
-    expect(isFormatPrCommand("@claude format-pr")).toBe(true);
-    expect(isFormatPrCommand("/bot format-pr", "/bot")).toBe(true);
+  test("matches `/format-pr` as the whole comment, in any case, with trailing whitespace", () => {
+    expect(isFormatPrCommand("/format-pr")).toBe(true);
+    expect(isFormatPrCommand("/format-pr  \r\n")).toBe(true);
+    expect(isFormatPrCommand("/FORMAT-PR")).toBe(true);
   });
 
   test("rejects mid-body mentions, leading whitespace, and extra words", () => {
-    expect(isFormatPrCommand("thanks, /wachiman format-pr")).toBe(false);
-    expect(isFormatPrCommand(" /wachiman format-pr")).toBe(false);
-    expect(isFormatPrCommand("/wachiman format-pr please")).toBe(false);
+    expect(isFormatPrCommand("thanks, /format-pr")).toBe(false);
+    expect(isFormatPrCommand(" /format-pr")).toBe(false);
+    expect(isFormatPrCommand("/format-pr please")).toBe(false);
+    // A Wachiman mention is the review workflow's, never this one's: it would also start a model answer.
+    expect(isFormatPrCommand("/wachiman format-pr")).toBe(false);
     expect(isFormatPrCommand("/wachiman review")).toBe(false);
     expect(isFormatPrCommand("hello world")).toBe(false);
   });
@@ -408,16 +406,15 @@ describe("runPrTemplateWorkflow", () => {
     expect(err.join("\n")).toContain('Invalid mode "bogus"');
   });
 
-  test("issue_comment /wachiman format-pr formats when sent by operator and ignores others/bots/non-commands", () => {
+  test("issue_comment /format-pr formats when sent by operator and ignores others/bots/non-commands", () => {
     const commentEnv = {
       GITHUB_REPOSITORY: "acme/app",
       PR: "42",
       WACHIMAN_PR_TEMPLATE_EVENT: "issue_comment",
       WACHIMAN_OPERATOR: "csdev19",
-      WACHIMAN_MENTION: "/wachiman",
       WACHIMAN_COMMENT_AUTHOR: "csdev19",
       WACHIMAN_COMMENT_AUTHOR_TYPE: "User",
-      REQUEST: "/wachiman format-pr",
+      REQUEST: "/format-pr",
     };
 
     // Operator happy path
@@ -441,7 +438,7 @@ describe("runPrTemplateWorkflow", () => {
     // Extra words ignored
     const extra = fakeRunner({ body: OUT_OF_ORDER_BODY });
     const extraIo = makeIo();
-    expect(runPrTemplateWorkflow({ ...commentEnv, REQUEST: "/wachiman format-pr now" }, extraIo.io, { run: extra.run })).toBe(0);
+    expect(runPrTemplateWorkflow({ ...commentEnv, REQUEST: "/format-pr now" }, extraIo.io, { run: extra.run })).toBe(0);
     expect(extra.state.commands).toEqual([]);
 
     // Placeholder operator exits 2
@@ -452,33 +449,17 @@ describe("runPrTemplateWorkflow", () => {
   });
 });
 
-describe("engine comment() ignores top-level /wachiman format-pr without calling a model", () => {
-  test("returns early with a log line and zero provider or gh calls", async () => {
-    const logs: string[] = [];
-    let providerCalled = false;
-    let ghCalled = false;
-    const deps: Deps = {
-      config: loadConfig({ WACHIMAN_OPERATOR: "csdev19" }),
-      gh: () => {
-        ghCalled = true;
-        throw new Error("gh should not be called");
-      },
-      provider: {
-        name: "fake",
-        preflight: () => {},
-        modelLabel: () => "fake",
-        leaksSecret: () => false,
-        run: async () => {
-          providerCalled = true;
-          throw new Error("provider should not be called");
-        },
-      },
-      log: (line) => void logs.push(line),
-      warn: (line) => void logs.push(line),
+describe("formatPrBody writes only over the description it read", () => {
+  test("a description edited while it was formatted is left as is", () => {
+    const fake = fakeRunner({ body: OUT_OF_ORDER_BODY });
+    let views = 0;
+    const run: CommandRunner = (cmd) => {
+      if (cmd[0] === "gh" && cmd[1] === "pr" && cmd[2] === "view" && ++views === 2) fake.state.body = "edited by the author";
+      return fake.run(cmd);
     };
-    await comment(deps, "acme/app", 42, "/wachiman format-pr", "csdev19");
-    expect(providerCalled).toBe(false);
-    expect(ghCalled).toBe(false);
-    expect(logs.join("\n")).toContain("PR template workflow");
+    const { out, io } = makeIo();
+    expect(formatPrBody(42, "acme/app", io, { run })).toEqual({ status: "skipped-stale" });
+    expect(fake.state.editedBodies).toEqual([]);
+    expect(out.join("")).toContain("changed while it was formatted");
   });
 });

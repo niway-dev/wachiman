@@ -438,7 +438,6 @@ export interface ModeRequest {
 export type Command =
   | { kind: "review"; paths: string[]; force: boolean; approve?: ApproveRequest; modeRequest?: ModeRequest }
   | { kind: "remember"; id: string }
-  | { kind: "format-pr" }
   | { kind: "answer" };
 
 /**
@@ -734,13 +733,6 @@ export function parseCommand(body: string, keyword = DEFAULT_MENTION): Command |
   if (words[0]?.toLowerCase() === "remember" && words.length === 2 && /^[0-9a-f]{7}$/i.test(words[1])) {
     const whole = body.match(new RegExp(`^${mentionSource(keyword)}\\s+remember\\s+[0-9a-f]{7}\\s*$`, "i"));
     if (whole) return { kind: "remember", id: words[1].toLowerCase() };
-  }
-  // `format-pr` reorders a PR description in the separate `pr-template.yml` workflow at zero LLM cost.
-  // Like `remember`, the command must be the whole comment starting at column 0 (`startsWith` in the
-  // workflow gate); extra text or a mid-body mention stays an ordinary comment.
-  if (words[0]?.toLowerCase() === "format-pr" && words.length === 1) {
-    const whole = body.match(new RegExp(`^${mentionSource(keyword)}\\s+format-pr\\s*$`, "i"));
-    if (whole) return { kind: "format-pr" };
   }
   return { kind: "answer" };
 }
@@ -8118,18 +8110,10 @@ export async function comment(deps: Deps, repo: string, pr: number, request: str
   const command =
     parsed?.kind === "remember" && !(deps.config.memoryProposals && line?.replyTo && operatorAsked)
       ? ({ kind: "answer" } as const)
-      : parsed?.kind === "format-pr" && (line || !operatorAsked)
-        ? ({ kind: "answer" } as const)
-        : parsed;
+      : parsed;
   // With the write job wired it is neither a review nor a question, so no model call.
   if (command?.kind === "remember") {
     deps.log("A `remember` command is handled by the memory write job; nothing to do here.");
-    return;
-  }
-  // `pr-template.yml` runs `format-pr` only for the operator's top-level PR comment, so only that one is left to it;
-  // on a diff line or from anyone else it stays an ordinary comment, answered or refused, never dropped silently.
-  if (command?.kind === "format-pr") {
-    deps.log("A `format-pr` command is handled by the PR template workflow; nothing to do here.");
     return;
   }
   if (operatorAsked) {
