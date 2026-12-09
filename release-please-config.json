@@ -22,11 +22,10 @@
     ".": {
       "package-name": "wachiman",
       "changelog-path": "CHANGELOG.md",
-      "extra-files": [
-        { "type": "generic", "path": "docs/install.md" },
-        { "type": "generic", "path": "docs/upgrading.md" },
-        { "type": "generic", "path": "docs/cli.md" }
-      ]
+      "versioning": "prerelease",
+      "prerelease": true,
+      "prerelease-type": "beta",
+      "release-as": "2.0.0-beta.1"
     }
   }
 }
