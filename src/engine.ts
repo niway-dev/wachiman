@@ -262,6 +262,7 @@ export { REVIEW_INPUT_FORMAT, REVIEW_RESULT_V1, REVIEW_RESULT_V2 } from "./forma
 export { tierWord };
 import {
   REVIEW_INPUT_FORMAT,
+  REVIEW_RESULT_V1,
   REVIEW_RESULT_V2,
   assertReviewInputFormat,
   type Origin,
@@ -5315,6 +5316,97 @@ async function verifyFindings(
     baseSnap?.release();
     if (dir) rmSync(dir, { recursive: true, force: true });
   }
+}
+
+/**
+ * The entry of `scripts/replay-verifier.ts` (internal; see docs/local-review.md): runs `verifyFindings`
+ * on the findings of a saved verifier-off `/2` result. The engine's own lockfile findings never go to
+ * the verifier, as in a review. Only `findings`, `verification` and the verifier's cost in `execution`
+ * change; every other field is the saved run's.
+ */
+export async function replayVerifier(
+  result: ReviewResult,
+  p: { headDir: string; files: ReviewFile[]; options: ReviewOptions & { verify: { model: string; budgetUsd: number } } },
+  deps: CoreDeps,
+): Promise<ReviewResult> {
+  const format = (result as { format?: unknown } | null)?.format;
+  if (format === REVIEW_RESULT_V1) {
+    throw new UsageError(
+      `The result is ${REVIEW_RESULT_V1}, which carries no origin or verification fields; replay needs ${REVIEW_RESULT_V2} (wachiman local --result-version 2).`,
+    );
+  }
+  if (format !== REVIEW_RESULT_V2) {
+    throw new UsageError(`Not a ${REVIEW_RESULT_V2} file: format is ${JSON.stringify(format)}.`);
+  }
+  const change = result.change;
+  if (
+    !Array.isArray(result.findings) ||
+    typeof change?.describe !== "string" ||
+    typeof change.head?.sha !== "string" ||
+    typeof change.repository?.name !== "string" ||
+    typeof result.execution?.costUsdEstimate !== "number"
+  ) {
+    throw new UsageError(
+      `Malformed ${REVIEW_RESULT_V2}: it needs findings, execution, change.describe, change.head.sha and change.repository.name.`,
+    );
+  }
+  if (result.verification)
+    throw new UsageError("The result already carries a verification; replay needs a run with the verifier off (--no-verify).");
+  const key = (f: { path: string; line: number; title: string }) => `${f.path}:${f.line}:${f.title}`;
+  const saved = new Map(result.findings.map((f) => [key(f), f]));
+  // A lockfile is never reviewed by the model, so a finding on one is the engine's own and is never verified.
+  const own = result.findings.filter((f) => isCheckedLockfile(f.path) !== null);
+  const bare = result.findings
+    .filter((f) => !own.includes(f))
+    .map((f): Finding => {
+      const {
+        anchor: _a,
+        id: _i,
+        references: _r,
+        origin: _o,
+        originReason: _or,
+        originEvidence: _oe,
+        verification: _v,
+        tier: _t,
+        priority: _p,
+        rank: _k,
+        ...finding
+      } = f;
+      return finding;
+    });
+  const context: ReviewContext = {
+    describe: change.describe,
+    headSha: change.head.sha,
+    headDir: p.headDir,
+    since: null,
+    paths: [],
+    dropped: 0,
+    everyFile: "",
+    meta: { title: change.title, body: change.description, author: change.author },
+    instructions: "",
+    costTags: { repo: change.repository.name },
+  };
+  const verified = await verifyFindings(deps, p.options, context, bare, p.files, p.options.verify.budgetUsd);
+  const findings = verified.findings.map((f): ResultFinding => {
+    const before = saved.get(key(f));
+    return {
+      ...f,
+      anchor: before?.anchor ?? "outside",
+      ...(before?.id ? { id: before.id } : {}),
+      ...(before?.references ? { references: before.references } : {}),
+    };
+  });
+  return {
+    ...result,
+    findings: [...findings, ...own],
+    verification: verified.record,
+    execution: {
+      ...result.execution,
+      costUsdEstimate: result.execution.costUsdEstimate + verified.record.costUsd,
+      usage: addUsage(result.execution.usage, verified.usage),
+      calls: result.execution.calls + (verified.record.status === "nothing" || verified.record.status === "skipped" ? 0 : 1),
+    },
+  };
 }
 
 /** The most the matching call may spend (ADR 0057): a small call, since it compares a few findings with a few entries. */
