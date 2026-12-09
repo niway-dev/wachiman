@@ -41,7 +41,15 @@ const symbol = (over: Partial<SymbolFact>): SymbolFact =>
     ...over,
   }) as SymbolFact;
 
-const graphOf = (...symbols: SymbolFact[]): ContextGraph => ({ head: null, pr: null, symbols, symbolsOmitted: 0, removed: [], notes: [] });
+const graphOf = (...symbols: SymbolFact[]): ContextGraph => ({
+  head: null,
+  pr: null,
+  symbols,
+  symbolsOmitted: 0,
+  omittedFiles: [],
+  removed: [],
+  notes: [],
+});
 
 const contract = (over: Partial<Contract>): Contract => ({
   action: "the new retry",
