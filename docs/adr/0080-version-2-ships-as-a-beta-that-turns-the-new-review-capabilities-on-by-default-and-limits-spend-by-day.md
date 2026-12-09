@@ -1,6 +1,6 @@
 # ADR 0080: Version 2 ships as a beta that turns the new review capabilities on by default and limits spend by day
 
-- **Status:** proposed on 2026-12-06. The owner's acceptance is pending. Version 2 ships first as
+- **Status:** accepted by the owner on 2026-12-09 (proposed on 2026-12-06). Version 2 ships first as
   beta pre-releases from `main` (decision 9), not as a stable release. It reverses the "off by
   default" rule of [ADR 0064](0064-new-review-behavior-is-opt-in-per-repository-and-off-by-default.md)
   for the capabilities listed in decision 3, and only on the new major version. It replaces
