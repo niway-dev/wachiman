@@ -44,8 +44,9 @@ What this means:
 The first ruleset covers only `main`. `release/v1` is a branch that runs the release secrets and
 `npm publish`, so it needs the same protection (a pull request required, no deletion, no
 force-push); until the ruleset's branch pattern includes `refs/heads/release/v1`, anyone with write
-access can push to it and start a release. The `production` and `npm` environments have no
-deployment branch policy, so they accept it. Both are settings the owner changes, not files here.
+access can push to it and start a release. On 2026-12-09 the `production` and `npm` environments had no
+deployment branch policy, so they accept it; if one is added, it must allow `release/v1` as well as
+`main`. Both are settings the owner changes, not files here.
 
 Tracking issue for the floating tag: [#8](https://github.com/niway-dev/wachiman/issues/8).
 
@@ -54,7 +55,7 @@ Tracking issue for the floating tag: [#8](https://github.com/niway-dev/wachiman/
 This is the maintenance branch of the 1.x line, `release/v1`. The branch runs its own copy of
 `release-please.yml`, which releases `v1.x.y` from here (`target-branch: release/v1`), moves the
 floating `v1` tag and publishes to npm as `latest`. When 2.0.0 becomes stable and takes `latest`, change
-the `tag=latest` line of the `publish` job in this branch's workflow to a 1.x tag such as `v1`, so a 1.x
+the `tag=latest` line of the `publish` job in this branch's workflow to a 1.x tag such as `release-v1` (not `v1`: npm refuses a tag that is a valid semver range), so a 1.x
 patch does not take `latest` back. Version 2 releases from `main`, first as betas
 (see `docs/releasing.md` on `main`). Fixes reach this branch by cherry-pick from `main`, in a pull
 request whose base is `release/v1`.
@@ -201,8 +202,8 @@ maintainer's release process; they do not appear in any consumer setup.
 Add it under Settings, Environments, `production` (create it if missing), "Add environment
 secret". The release job declares `environment: production`; repository-level secrets are still
 readable, but an environment secret with the same name takes precedence. Do not add required
-reviewers or a wait timer to this environment: the job runs on every push to `main` and would block
-on them.
+reviewers or a wait timer to this environment: the job runs on every push to `release/v1` (and to `main`, in its own copy of the workflow) and
+would block on them.
 
 ## Rules
 
