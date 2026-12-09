@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
-import { UsageError } from "./config";
+import { loadConfig, UsageError } from "./config";
 import {
   buildBatchPrompt,
   buildBatchSharedPrefix,
@@ -491,8 +491,9 @@ describe("WACHIMAN_EXP_PROMPT wiring", () => {
     expect(reviewOptionsOf(on, 3, "ci", false).expPrompt).toBe("v2");
   });
 
-  test("an invalid value is a usage error and .wachiman.yml cannot turn it on", () => {
+  test("an invalid value is a usage error and .wachiman.yml cannot change what the operator set", () => {
     expect(() => explicitConfig({ WACHIMAN_EXP_PROMPT: "v3" })).toThrow(UsageError);
+    // The operator pinned v1: a yml that asks for v2 does not turn it on.
     const base = explicitConfig({});
     const parsed = parseRepoSettings("model: claude-sonnet-5-5\nexp_prompt: v2\n");
     const applied = applyRepoSettings(base, parsed, { where: "base", warn: () => {} });
@@ -502,6 +503,23 @@ describe("WACHIMAN_EXP_PROMPT wiring", () => {
     expect(applyRepoSettings(operator, parseRepoSettings("model: claude-sonnet-5-5\n"), { where: "base", warn: () => {} }).expPrompt).toBe(
       "v2",
     );
+  });
+});
+
+describe("WACHIMAN_EXP_PROMPT unpinned (the v2 default)", () => {
+  const settle = (yml: string) =>
+    applyRepoSettings(loadConfig({}), parseRepoSettings(`model: claude-sonnet-5-5\n${yml}`), { where: "base", warn: () => {} });
+
+  test("unset means v2, and an `exp_prompt` key in .wachiman.yml cannot change it, either way", () => {
+    expect(loadConfig({}).expPrompt).toBeUndefined();
+    expect(reviewOptionsOf(loadConfig({}), 3, "default", true).expPrompt).toBe("v2");
+    for (const yml of ["", "exp_prompt: v1\n", "exp_prompt: v2\n"]) {
+      const applied = settle(yml);
+      expect(applied.expPrompt).toBeUndefined();
+      expect(reviewOptionsOf(applied, 3, "default", true).expPrompt).toBe("v2");
+    }
+    // Only the operator's variable selects the 1.x prompt.
+    expect(reviewOptionsOf(loadConfig({ WACHIMAN_EXP_PROMPT: "v1" }), 3, "default", true).expPrompt).toBeUndefined();
   });
 });
 

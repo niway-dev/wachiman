@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/niway-dev/wachiman/docs/formats/review-result.v2.schema.json",
   "title": "Wachiman review result, version 2",
-  "description": "What the review core returns for one review input, with the verifier's verdict and the origin of each finding. `wachiman local --format json --result-version 2` writes it; committed-change JSON stays on version 1 by default (docs/formats/README.md). Every sink renders this object.",
+  "description": "What the review core returns for one review input, with the verifier's verdict and the origin of each finding. `wachiman local --format json` writes it by default since v2.0.0 (`--result-version 1` writes the closed /1 form, docs/formats/README.md). Every sink renders this object.",
   "type": "object",
   "additionalProperties": false,
   "required": [

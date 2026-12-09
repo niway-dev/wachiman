@@ -276,7 +276,7 @@ same estimate is compared with the room the run may spend and the review is skip
 [ADR 0062](adr/0062-a-review-the-run-cannot-pay-for-in-full-is-skipped-and-the-operator-approves-a-budget-for-one-head.md).
 
 A daily cap is optional. With `WACHIMAN_LOCAL_DAILY_BUDGET_USD` set, `local` first reads what the [usage log](usage-log.md) says
-this machine spent today (UTC, over every repository). At or over the cap it exits 3 without any call, and under the cap
+this machine spent today (UTC, over every repository and every command: `local`, `loop` and `ask`). At or over the cap it exits 3 without any call, and under the cap
 it prints how much is left on stderr. When the log cannot be read it prints one warning and reviews anyway. Unset means no
 cap.
 

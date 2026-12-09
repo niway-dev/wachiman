@@ -86,16 +86,14 @@ describe("release pins are kept current by release-please", () => {
     expect(loose, "wrap these in the release-please markers, or add them to ALLOWLIST with a reason").toEqual([]);
   });
 
-  test("every file with a marker is listed in extra-files, and the reverse (stable releases)", () => {
-    if (beta) return;
+  test.skipIf(beta)("every file with a marker is listed in extra-files, and the reverse (stable releases)", () => {
     for (const f of marked()) expect(extra, `${f} has markers but is not in extra-files`).toContain(f);
     for (const f of extra) {
       expect(marked(), `${f} is in extra-files but has no marker`).toContain(f);
     }
   });
 
-  test("during a beta no marked install doc is in extra-files, so a pre-release never rewrites its pins", () => {
-    if (!beta) return;
+  test.skipIf(!beta)("during a beta no marked install doc is in extra-files, so a pre-release never rewrites its pins", () => {
     expect(config.packages["."]["prerelease-type"], "a pre-release config needs a type").toBe("beta");
     expect(marked().length, "the markers stay in the docs for the stable release to re-enable").toBeGreaterThan(0);
     for (const f of marked()) {

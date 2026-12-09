@@ -427,8 +427,12 @@ describe("verifier_model (ADR 0049: env, then the base commit's file, then the d
   test("the file is read for it only when verification is on", () => {
     expect(wantsRepoSettings({ ...explicitConfig({ WACHIMAN_MODEL: "m", WACHIMAN_EFFORT: "low", WACHIMAN_MODE: "patrol" }) })).toBe(false);
     expect(
-      wantsRepoSettings(loadConfig({ WACHIMAN_VERIFY: "1", WACHIMAN_MODEL: "m", WACHIMAN_EFFORT: "low", WACHIMAN_MODE: "patrol" })),
+      wantsRepoSettings(explicitConfig({ WACHIMAN_VERIFY: "1", WACHIMAN_MODEL: "m", WACHIMAN_EFFORT: "low", WACHIMAN_MODE: "patrol" })),
     ).toBe(true);
+    // The same config with verification off must not ask for the file: only `verifierModelSource` made the line above true.
+    expect(
+      wantsRepoSettings(explicitConfig({ WACHIMAN_VERIFY: "0", WACHIMAN_MODEL: "m", WACHIMAN_EFFORT: "low", WACHIMAN_MODE: "patrol" })),
+    ).toBe(false);
     expect(
       wantsRepoSettings(
         loadConfig({

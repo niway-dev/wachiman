@@ -114,6 +114,20 @@ describe("resolveInitOptions: the pinned tag", () => {
     expect(DEFAULT_WORKFLOW_REF).toMatch(/^v\d+$/);
   });
 
+  test("the rule, as literals: a stable version names its own major, a pre-release names the major before it", () => {
+    const cases: [string, string][] = [
+      ["1.26.0", "v1"],
+      ["2.0.0-beta.1", "v1"],
+      ["2.0.0", "v2"],
+      ["3.0.0-beta.1", "v2"],
+    ];
+    for (const [version, ref] of cases) expect(expectedDefaultWorkflowRef(version), version).toBe(ref);
+    // The product constant is one of these literals for the version the repository is at now.
+    const { version } = JSON.parse(readFileSync(join(import.meta.dir, "..", "..", "package.json"), "utf8")) as { version: string };
+    const literal = cases.find(([v]) => v === version);
+    if (literal) expect(DEFAULT_WORKFLOW_REF).toBe(literal[1]);
+  });
+
   test("the rule: a pre-release of a new major keeps callers on the previous major until the stable release", () => {
     expect(expectedDefaultWorkflowRef("1.26.0")).toBe("v1");
     expect(expectedDefaultWorkflowRef("2.0.0-beta.1")).toBe("v1");

@@ -258,7 +258,10 @@ const localPage: Page = {
       "The most one run may spend, a safety fuse. Default: 10. An estimate above it prints one warning and the run continues",
     ],
     ["WACHIMAN_BATCH_BUDGET_USD", "The cap on each call (soft), a safety fuse. Default: 1.5"],
-    ["WACHIMAN_LOCAL_DAILY_BUDGET_USD", "Stop before a run when the usage log shows this much spent today (UTC). Default: unset, no cap"],
+    [
+      "WACHIMAN_LOCAL_DAILY_BUDGET_USD",
+      "local stops before a run when the usage log shows this much spent today (UTC), counting every run on this machine (local, loop, ask). Default: unset, no cap",
+    ],
     OTHER_ENV,
   ],
   exit: [

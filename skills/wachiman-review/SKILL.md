@@ -34,7 +34,7 @@ fall back to GitHub modes.
 
 Run it from a directory outside the reviewed clone, and write `--output` to a temp directory:
 `--history` already keeps the result on the laptop. `--format json` writes the
-`wachiman.review-result/1` document. The history goes to stderr, hence `run.log`: the
+`wachiman.review-result/2` document (pass `--result-version 1` for the older closed form). The history goes to stderr, hence `run.log`: the
 `This run (history):` block gives each finding's label (`new` / `open since <sha7>`), id and any
 earlier verdict; `Since the last run` lists earlier findings this run did not repeat.
 

@@ -44,8 +44,9 @@ export interface EngineConfig {
    */
   maxDailyRuns: number;
   /**
-   * `WACHIMAN_LOCAL_DAILY_BUDGET_USD`: the most `wachiman local` may spend per UTC day, read from the usage log
-   * on this machine. Unset means no cap.
+   * `WACHIMAN_LOCAL_DAILY_BUDGET_USD`: the usage log's spend per UTC day at which `wachiman local` refuses to start. The
+   * sum covers every run the log holds on this machine (`local`, `loop` and `ask`, every repository), and only `local` checks it.
+   * Unset means no cap.
    */
   localDailyBudgetUsd?: number;
   /**
@@ -387,6 +388,11 @@ export function loadConfig(env: Env, warn: (line: string) => void = console.erro
   const verifierModel = verifierModelFromEnv ?? (provider === "claude-code" ? DEFAULT_VERIFIER_MODEL : undefined);
   const verifyAsked = verifyRaw === "1" || verifyRaw === "true";
   const verify = verifyRaw === undefined ? verifierModel !== undefined : verifyAsked;
+  if (verifyRaw === undefined && verifierModel === undefined) {
+    warn(
+      `Verification stays off: the ${provider} provider has no default verifier model. Set WACHIMAN_VERIFIER_MODEL to turn it on, or WACHIMAN_VERIFY=0 to silence this notice.`,
+    );
+  }
   if (verifyAsked && verifierModel === undefined) {
     throw new UsageError(
       `WACHIMAN_VERIFY needs WACHIMAN_VERIFIER_MODEL with the ${provider} provider: the default verifier is a Claude model.`,

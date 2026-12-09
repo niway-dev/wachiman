@@ -267,6 +267,20 @@ describe("loadConfig", () => {
     expect(() => load({ WACHIMAN_VERIFY: "1", WACHIMAN_PROVIDER: "codex" })).toThrow(/WACHIMAN_VERIFIER_MODEL/);
   });
 
+  test("unset WACHIMAN_VERIFY on a provider with no verifier model keeps verification off and says so", () => {
+    const silent = load({ WACHIMAN_PROVIDER: "codex", WACHIMAN_VERIFY: "0" });
+    expect(silent.config.verify).toBe(false);
+    expect(silent.warnings).toEqual([]);
+    const unset = load({ WACHIMAN_PROVIDER: "codex" });
+    expect(unset.config.verify).toBe(false);
+    expect(unset.warnings).toEqual([
+      "Verification stays off: the codex provider has no default verifier model. Set WACHIMAN_VERIFIER_MODEL to turn it on, or WACHIMAN_VERIFY=0 to silence this notice.",
+    ]);
+    // With a verifier model, or on the default provider, verification is on and nothing is said.
+    expect(load({ WACHIMAN_PROVIDER: "codex", WACHIMAN_VERIFIER_MODEL: "claude-opus-5-5" }).warnings).toEqual([]);
+    expect(load({}).warnings).toEqual([]);
+  });
+
   test("the verifier model records where it came from", () => {
     expect(load({}).config.verifierModelSource).toBe("default");
     expect(load({ WACHIMAN_VERIFIER_MODEL: "claude-sonnet-5-5" }).config).toMatchObject({

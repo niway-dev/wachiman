@@ -26,13 +26,15 @@ afterAll(() => {
   for (const dir of made) rmSync(dir, { recursive: true, force: true });
 });
 
-/** A usage log with the two columns the daily read uses; `rows` are [started_at, cost_usd]. */
-function usageLog(rows: [string, number | null][]): Record<string, string> {
+/** A usage log with the columns the daily read uses; `rows` are [started_at, cost_usd, command]. */
+function usageLog(rows: [string, number | null, string?][]): Record<string, string> {
   const home = tmp("wachiman-usage-home-");
   mkdirSync(join(home, ".wachiman"), { recursive: true });
   const db = new Database(join(home, ".wachiman", "usage.sqlite"));
-  db.run("create table runs (id text, started_at text not null, cost_usd real)");
-  rows.forEach(([at, cost], i) => db.run("insert into runs (id, started_at, cost_usd) values (?, ?, ?)", [`r${i}`, at, cost]));
+  db.run("create table runs (id text, started_at text not null, cost_usd real, command text)");
+  rows.forEach(([at, cost, command], i) =>
+    db.run("insert into runs (id, started_at, cost_usd, command) values (?, ?, ?, ?)", [`r${i}`, at, cost, command ?? "local"]),
+  );
   db.close();
   return { HOME: home, WACHIMAN_HOME: join(home, ".wachiman") };
 }
@@ -46,6 +48,15 @@ describe("todaySpendUsd", () => {
       ["2026-12-05T11:30:00.000Z", null],
     ]);
     expect(todaySpendUsd(env, NOON)).toBe(2);
+  });
+
+  test("counts every command that spends on this machine, not only `local`: the cap is the machine's day, and `loop` and `ask` are never refused by it", () => {
+    const env = usageLog([
+      ["2026-12-05T01:00:00.000Z", 1, "local"],
+      ["2026-12-05T02:00:00.000Z", 2, "loop"],
+      ["2026-12-05T03:00:00.000Z", 4, "ask"],
+    ]);
+    expect(todaySpendUsd(env, NOON)).toBe(7);
   });
 
   test("no log yet is nothing spent, and a log that cannot be read is unknown", () => {

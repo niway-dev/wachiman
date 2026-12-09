@@ -1055,6 +1055,30 @@ echo '{"type":"turn.completed","usage":{"input_tokens":1000,"cached_input_tokens
       expect(result.findings.length).toBeGreaterThan(0);
     }, 60_000);
 
+    test("with WACHIMAN_VERIFY unset and no verifier model, verification stays off, says so once, and every call is the review's", () => {
+      const repo = branchRepo();
+      const s = stubs("ok", repo.dir);
+      const readCodex = codexStub(s.bin);
+      const out = runCli(["local", "--repo-dir", repo.dir], {
+        PATH: `${s.bin}:${process.env.PATH ?? ""}`,
+        HOME: temp("wachiman-home-"),
+        USER: "dev",
+        WACHIMAN_EXP_PROMPT: "v1",
+        WACHIMAN_CONTEXT_GRAPH: "0",
+        WACHIMAN_PROVIDER: "codex",
+        CODEX_HOME: signedIn(),
+      });
+      expect(out.code).toBe(0);
+      const lines = out.stderr.split("\n");
+      expect(lines).toContain("verify: off");
+      expect(lines.some((l) => l.startsWith("verify: on"))).toBe(false);
+      expect(lines.filter((l) => l.startsWith("Verification stays off: the codex provider has no default verifier model."))).toHaveLength(
+        1,
+      );
+      expect((readCodex("calls") ?? "").split("\n").filter(Boolean)).toHaveLength(1);
+      expect(s.calls()).toEqual([]);
+    }, 60_000);
+
     test("--profile and a --verify with no Codex verifier model are refused before any call", () => {
       const r = local("ok", ["--profile", "default"], {
         WACHIMAN_PROVIDER: "codex",
