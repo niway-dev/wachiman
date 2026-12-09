@@ -4,9 +4,11 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { UsageError } from "./config";
 import { armFor } from "./priority";
+import { EXEC_ALLOWED_BASH_PATTERNS } from "./exec/sandbox";
 import { providerLine } from "./sinks/common";
 import { evaluate, type LoopFinding } from "./loop/stop-rule";
 import {
+  WEB_FETCH_PARAGRAPH,
   reviewChange,
   reviewOptionsOf,
   type CoreDeps,
@@ -105,6 +107,15 @@ const partFiles = (prompt: string) =>
   [
     ...prompt
       .split("This part holds exactly these files")[1]
+      .split("\n\n")[0]
+      .matchAll(/^- (\S+) \+/gm),
+  ].map((m) => m[1]);
+
+/** The files a K9 prompt says its batch holds. */
+const k9Files = (prompt: string) =>
+  [
+    ...prompt
+      .split("You look at these files, and their diff is at the end of this prompt:\n")[1]
       .split("\n\n")[0]
       .matchAll(/^- (\S+) \+/gm),
   ].map((m) => m[1]);
@@ -768,14 +779,6 @@ describe("review modes", () => {
   });
 
   describe("K9 findings on files outside the batch", () => {
-    /** The files a K9 prompt says its batch holds. */
-    const k9Files = (prompt: string) =>
-      [
-        ...prompt
-          .split("You look at these files, and their diff is at the end of this prompt:\n")[1]
-          .split("\n\n")[0]
-          .matchAll(/^- (\S+) \+/gm),
-      ].map((m) => m[1]);
     const at = (path: string, line: number, title: string) => ({ ...finding(title, line), path });
     const outsideOnly = (findings: ReturnType<typeof at>[]) => (r: ProviderRequest) =>
       requestPromptText(r).includes("The outside answer")
@@ -843,13 +846,6 @@ describe("review modes", () => {
   });
 
   describe("K9 findings on files the change touches but the review does not cover", () => {
-    const k9Files = (prompt: string) =>
-      [
-        ...prompt
-          .split("You look at these files, and their diff is at the end of this prompt:\n")[1]
-          .split("\n\n")[0]
-          .matchAll(/^- (\S+) \+/gm),
-      ].map((m) => m[1]);
     const at = (path: string, line: number, title: string) => ({ ...finding(title, line), path });
     const outsideAnswers = (findings: ReturnType<typeof at>[]) => (r: ProviderRequest) =>
       requestPromptText(r).includes("The outside answer")
@@ -1081,7 +1077,7 @@ describe("review modes", () => {
     });
   });
 
-  test("WACHIMAN_LENSES is the only way to K9 units (ADR 0078): units by id, all, or none", async () => {
+  test("WACHIMAN_LENSES is the only way to K9 units (ADR 0080): units by id, all, or none", async () => {
     const run = async (lenses: string | undefined) => {
       const provider = byKind(reviewAnswer, () => ({ structuredOutput: out({ files_reviewed: ["src/a.ts"] }) }), 4);
       await reviewChange(branchInput(), options(lenses === undefined ? {} : { lenses }), coreDeps(provider).deps);
@@ -1091,6 +1087,96 @@ describe("review modes", () => {
     expect(await run("all")).toBe(3);
     expect(await run("none")).toBe(0);
     expect(await run(undefined)).toBe(0);
+  });
+
+  describe("the settle unit and the checked_sites coverage (WACHIMAN_LENSES, WACHIMAN_K9_COVERAGE)", () => {
+    /** One file whose one added line is `added`: the trigger of settle is the only thing this varies. */
+    const fileWith = (added: string): Partial<ReviewInput> => ({
+      files: [{ filename: "src/a.ts", additions: 2, deletions: 0, patch: `@@ -1,1 +1,3 @@\n const a = 1;\n+${added}\n+const c = 3;` }],
+    });
+    const isSettle = (r: ProviderRequest) => (r.prompt ?? "").includes("## Your only task: Released or marked done too early");
+    const k9Answer =
+      (extra: object = {}) =>
+      () => ({ structuredOutput: { ...out({ files_reviewed: ["src/a.ts"] }), ...extra } });
+
+    test("settle is skipped in a batch whose added lines match no trigger: no call for it, and the skip is logged", async () => {
+      const provider = byKind(reviewAnswer, k9Answer(), 5);
+      const { deps, logs } = coreDeps(provider);
+      const result = await reviewChange(branchInput(fileWith("const b = 2;")), options({ lenses: "all+settle" }), deps);
+      expect(provider.requests.filter(isK9)).toHaveLength(3);
+      expect(provider.requests.some(isSettle)).toBe(false);
+      expect(logs).toContain("batch 1/1: K9 settle skipped: no added line of this batch matches its trigger");
+      // A unit that no batch ran is not reported as run.
+      expect(result.provider).toMatchObject({ k9Units: ["between", "outside", "twice"] });
+    });
+
+    test("settle runs beside the built-in units when a batch releases something, and is not logged as skipped", async () => {
+      const provider = byKind(reviewAnswer, k9Answer(), 5);
+      const { deps, logs } = coreDeps(provider);
+      const result = await reviewChange(branchInput(fileWith("releaseLock(key);")), options({ lenses: "all+settle" }), deps);
+      expect(provider.requests.filter(isK9)).toHaveLength(4);
+      expect(provider.requests.filter(isSettle)).toHaveLength(1);
+      expect(logs.some((l) => l.includes("K9 settle skipped"))).toBe(false);
+      expect(result.provider).toMatchObject({ k9Units: ["between", "outside", "twice", "settle"] });
+    });
+
+    test("the default K9 calls keep the review's schema and prompt, and warn about nothing", async () => {
+      const provider = byKind(reviewAnswer, k9Answer(), 4);
+      const { deps, warnings } = coreDeps(provider);
+      await reviewChange(branchInput(), options({ lenses: "all" }), deps);
+      expect(provider.requests.filter(isK9)).toHaveLength(3);
+      for (const request of provider.requests) {
+        expect(JSON.stringify(request.outputSchema)).not.toContain("checked_sites");
+        expect(request.prompt).not.toContain("checked_sites");
+      }
+      expect(warnings.some((w) => w.includes("checked_sites"))).toBe(false);
+    });
+
+    test("the coverage switch reaches the options only when it is on", () => {
+      expect(reviewOptionsOf(explicitConfig({}), 5).k9Coverage).toBeUndefined();
+      expect(reviewOptionsOf(explicitConfig({ WACHIMAN_K9_COVERAGE: "0" }), 5).k9Coverage).toBeUndefined();
+      expect(reviewOptionsOf(explicitConfig({ WACHIMAN_K9_COVERAGE: "1" }), 5).k9Coverage).toBe(true);
+    });
+
+    test("with the coverage switch, every K9 call requires checked_sites and asks for it; the review call does not", async () => {
+      const provider = byKind(reviewAnswer, k9Answer(), 4);
+      await reviewChange(branchInput(), options({ lenses: "all", k9Coverage: true }), coreDeps(provider).deps);
+      const k9 = provider.requests.filter(isK9);
+      expect(k9).toHaveLength(3);
+      for (const request of k9) {
+        const schema = request.outputSchema as { required: string[]; properties: Record<string, unknown> };
+        expect(schema.required).toContain("checked_sites");
+        expect(schema.properties).toHaveProperty("checked_sites");
+        expect(request.prompt).toContain("fill `checked_sites` with one row for every production function or method changed in this batch");
+      }
+      const review = provider.requests.find((r) => !isK9(r));
+      expect(JSON.stringify(review?.outputSchema)).not.toContain("checked_sites");
+      expect(review?.prompt).not.toContain("checked_sites");
+    });
+
+    test("checked_sites is counted in the log and never becomes a finding or part of the result", async () => {
+      const marker = "ROW-MARKER-7f3";
+      const answer = k9Answer({
+        checked_sites: [
+          { symbol: "releaseLock", path: "src/a.ts", line: 2, worst_case: marker, outcome: "safe", evidence: "src/a.ts:1" },
+          { symbol: "releaseLock", path: "src/a.ts", line: 2, worst_case: marker, outcome: "finding", evidence: "none" },
+        ],
+      });
+      const provider = byKind(reviewAnswer, answer, 4);
+      const { deps, logs, warnings } = coreDeps(provider);
+      const result = await reviewChange(branchInput(), options({ lenses: "all", k9Coverage: true }), deps);
+      expect(logs).toContain("batch 1/1: K9 unit between: 2 checked_sites, 1 of them findings");
+      expect(warnings.some((w) => w.includes("returned no checked_sites list"))).toBe(false);
+      expect(result.findings.map((f) => f.title)).toEqual(["review found this"]);
+      expect(JSON.stringify(result)).not.toContain(marker);
+    });
+
+    test("a K9 answer without checked_sites keeps its result and warns, once for each unit, when coverage is on", async () => {
+      const provider = byKind(reviewAnswer, k9Answer(), 4);
+      const { deps, warnings } = coreDeps(provider);
+      await reviewChange(branchInput(), options({ lenses: "all", k9Coverage: true }), deps);
+      expect(warnings.filter((w) => w.includes("returned no checked_sites list"))).toHaveLength(3);
+    });
   });
 
   describe("finding sources (ADR 0070)", () => {
@@ -1535,7 +1621,7 @@ describe("review modes", () => {
         expect(providerLine(result)).toContain("it did not run on 1 of 2 batches");
       });
 
-      test("a detective batch that skips its K9 units skips the own prompt too, with the one log line", async () => {
+      test("a batch with K9 units that skips its K9 units skips the own prompt too, with the one log line", async () => {
         const paid = () => ({ costUsd: 0.1, structuredOutput: out({}) });
         const provider = byRole({ review: reviewsItsFiles, k9: paid, own: paid });
         const { deps, logs } = coreDeps(provider);
@@ -1799,5 +1885,140 @@ describe("review modes", () => {
       expect(offFailure).not.toBe("");
       expect(await failure(branchInput({ ownPrompt: ownPrompt() }))).toBe(offFailure);
     });
+  });
+});
+
+describe("--allow-web-fetch: the patrol and K9 calls (spec 7B phase 2)", () => {
+  const isK9 = (r: ProviderRequest) => requestPromptText(r).includes("## Your only task:");
+  /** Four calls for a detective batch: the review and three K9 units. Each answer is chosen by what the call is. */
+  const answer = (r: ProviderRequest): Partial<ProviderResult> =>
+    isK9(r)
+      ? { costUsd: 0.1, structuredOutput: out({ summary: "k9" }) }
+      : { costUsd: 0.2, structuredOutput: out({ files_reviewed: partFiles(requestPromptText(r)), summary: "ok" }) };
+  const fourAnswers = () => Array.from({ length: 4 }, () => answer);
+  /** A prompt with the run directory's random name and the fetch rule taken out: what the rule must leave alone. */
+  const withoutRule = (r: ProviderRequest) =>
+    requestPromptText(r)
+      .replace(/wachiman-review-\w+/g, "wachiman-review-TMP")
+      .replace(`\n\n${WEB_FETCH_PARAGRAPH}`, "");
+
+  test("off: the review and K9 calls keep read-only tools and carry no fetch rule", async () => {
+    const provider = new FakeProvider(fourAnswers());
+    await reviewChange(branchInput(), options({ lenses: "all" }), coreDeps(provider).deps);
+    expect(provider.requests).toHaveLength(4);
+    for (const r of provider.requests) {
+      expect(r.allowedTools).toEqual(["read", "glob", "grep"]);
+      expect(requestPromptText(r)).not.toContain(WEB_FETCH_PARAGRAPH);
+    }
+  });
+
+  test("on: every review and K9 call gets WebFetch and the rule, and the prompts are otherwise the same", async () => {
+    const off = new FakeProvider(fourAnswers());
+    const on = new FakeProvider(fourAnswers());
+    const offResult = await reviewChange(branchInput(), options({ lenses: "all" }), coreDeps(off).deps);
+    const onResult = await reviewChange(branchInput(), options({ lenses: "all", allowWebFetch: true }), coreDeps(on).deps);
+    expect(on.requests).toHaveLength(4);
+    for (const r of on.requests) {
+      expect(r.allowedTools).toEqual(["read", "glob", "grep", "webfetch"]);
+      expect(requestPromptText(r).endsWith(WEB_FETCH_PARAGRAPH)).toBe(true);
+    }
+    expect(on.requests.map(withoutRule).sort()).toEqual(off.requests.map(withoutRule).sort());
+    expect(onResult.findings).toEqual(offResult.findings);
+    expect(WEB_FETCH_PARAGRAPH).toContain("at most 3 pages");
+  });
+
+  test("on, with the split prompt of local Claude Code: the rule ends the task, the shared prefix is untouched", async () => {
+    const claude = (allow: boolean) => {
+      const provider = new FakeProvider(fourAnswers());
+      Object.defineProperty(provider, "name", { value: "claude-code" });
+      return { provider, opts: options({ lenses: "all", staticSystemPrompt: true, ...(allow ? { allowWebFetch: true } : {}) }) };
+    };
+    const off = claude(false);
+    const on = claude(true);
+    await reviewChange(branchInput(), off.opts, coreDeps(off.provider).deps);
+    await reviewChange(branchInput(), on.opts, coreDeps(on.provider).deps);
+    const split = (r: ProviderRequest) => r as ProviderRequest & { sharedPrefix: string; taskSuffix: string };
+    for (const r of on.provider.requests) {
+      expect(split(r).taskSuffix.endsWith(WEB_FETCH_PARAGRAPH)).toBe(true);
+      expect(r.allowedTools).toEqual(["read", "glob", "grep", "webfetch"]);
+    }
+    const prefixes = (p: FakeProvider) => p.requests.map((r) => split(r).sharedPrefix.replace(/wachiman-review-\w+/g, "TMP")).sort();
+    expect(prefixes(on.provider)).toEqual(prefixes(off.provider));
+  });
+
+  test("the options a pull request run or a workflow gets never carry the grant", () => {
+    expect(reviewOptionsOf(explicitConfig({ WACHIMAN_VERIFY: "0" }), 5)).not.toHaveProperty("allowWebFetch");
+    expect(reviewOptionsOf(explicitConfig({ WACHIMAN_VERIFY: "0" }), 5, "ci", true)).not.toHaveProperty("allowWebFetch");
+  });
+});
+
+describe("bounded local execution (`exec`)", () => {
+  const isRepro = (r: ProviderRequest) => requestPromptText(r).includes("## Your only task: Reproduce a suspected defect by running it");
+  const answer = () => ({ costUsd: 0.1, structuredOutput: out({ files_reviewed: ["src/a.ts"], summary: "ok" }) });
+  const providerFor = (calls: number) => new FakeProvider(Array.from({ length: calls }, () => answer));
+  test("off by default: one call, and no request of any kind carries a command rule", async () => {
+    const provider = providerFor(4);
+    await reviewChange(branchInput(), options(), coreDeps(provider).deps);
+    expect(provider.requests).toHaveLength(1);
+    expect(provider.requests.some((r) => r.execTools !== undefined)).toBe(false);
+  });
+
+  test("the three built-in units without exec, none of them with a shell", async () => {
+    const provider = providerFor(4);
+    const result = await reviewChange(branchInput(), options({ lenses: "all" }), coreDeps(provider).deps);
+    expect(provider.requests).toHaveLength(4);
+    expect(result.provider.k9Units).toEqual(["between", "outside", "twice"]);
+    expect(provider.requests.some((r) => "execTools" in r)).toBe(false);
+  });
+
+  test("exec adds one repro call per batch with code, and that call alone carries the bounded rules", async () => {
+    const provider = providerFor(4);
+    const result = await reviewChange(branchInput(), options({ exec: true }), coreDeps(provider).deps);
+    expect(provider.requests).toHaveLength(2);
+    const repro = provider.requests.filter(isRepro);
+    expect(repro).toHaveLength(1);
+    expect(repro[0].execTools).toEqual([...EXEC_ALLOWED_BASH_PATTERNS]);
+    expect(repro[0].execTools).not.toContain("Bash");
+    expect(repro[0].allowedTools).toEqual(["read", "glob", "grep"]);
+    expect(provider.requests.filter((r) => !isRepro(r)).every((r) => r.execTools === undefined)).toBe(true);
+    expect(result.provider.k9Units).toEqual(["repro"]);
+  });
+
+  test("exec on top of the three units runs the three units and repro, and only repro gets a shell", async () => {
+    const provider = providerFor(5);
+    const result = await reviewChange(branchInput(), options({ lenses: "all", exec: true }), coreDeps(provider).deps);
+    expect(provider.requests).toHaveLength(5);
+    expect(result.provider.k9Units).toEqual(["between", "outside", "twice", "repro"]);
+    expect(provider.requests.filter((r) => r.execTools !== undefined).every(isRepro)).toBe(true);
+    expect(provider.requests.filter(isRepro)).toHaveLength(1);
+  });
+
+  test("a batch without code runs no repro call even with exec", async () => {
+    const input = branchInput();
+    input.files = [{ filename: "docs/guide.md", additions: 1, deletions: 0, patch: "@@ -1,1 +1,2 @@\n one\n+two" }];
+    mkdirSync(join(input.headDir, "docs"), { recursive: true });
+    writeFileSync(join(input.headDir, "docs/guide.md"), "one\ntwo\n");
+    const provider = new FakeProvider([
+      (r) => ({ costUsd: 0.1, structuredOutput: out({ files_reviewed: partFiles(requestPromptText(r)), summary: "ok" }) }),
+    ]);
+    await reviewChange(input, options({ exec: true }), coreDeps(provider).deps);
+    expect(provider.requests).toHaveLength(1);
+    expect(provider.requests.some(isRepro)).toBe(false);
+  });
+
+  test("WACHIMAN_LENSES=all+repro without exec runs the repro prompt with no shell at all", async () => {
+    const provider = providerFor(5);
+    await reviewChange(branchInput(), options({ lenses: "all+repro" }), coreDeps(provider).deps);
+    expect(provider.requests.filter(isRepro)).toHaveLength(1);
+    expect(provider.requests.some((r) => r.execTools !== undefined)).toBe(false);
+  });
+
+  test("the repro prompt gives the unit's limits and its reproduction rule", async () => {
+    const provider = providerFor(2);
+    await reviewChange(branchInput(), options({ exec: true }), coreDeps(provider).deps);
+    const text = requestPromptText(provider.requests.find(isRepro)!);
+    expect(text).toContain("at most 5 commands");
+    expect(text).toContain("30 seconds");
+    expect(text).toContain("ten lines or fewer");
   });
 });

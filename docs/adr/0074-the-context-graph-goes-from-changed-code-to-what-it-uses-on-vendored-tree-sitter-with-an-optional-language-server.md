@@ -1,7 +1,19 @@
 # 0074. The context graph goes from changed code to what it uses, on vendored tree-sitter with an optional language server
 
-Status: accepted for the experiment behind `WACHIMAN_CONTEXT_GRAPH`; default only after the gate in the
-[context graph design](../specs/2026-12-05-context-graph-design.md) passes.
+Status: accepted, on by default since 2026-12-06 (see the amendment below). Originally accepted as an experiment behind
+`WACHIMAN_CONTEXT_GRAPH`, with the default to follow the gate in the [context graph design](../specs/2026-12-05-context-graph-design.md).
+
+**Amendment 2026-12-06:** The owner turned the context graph on by default before that gate ran; the gate is now
+a check on this default, not a condition for it, as for the verifier in [ADR 0027](0027-one-verifier-call-per-pull-request-drops-a-finding-only-with-a-checked-disproof.md).
+Off with `WACHIMAN_CONTEXT_GRAPH=0`, `context_graph: false` in `.wachiman.yml` or `local --no-context-graph`; the order
+is the flag, then the variable, then the file, then on. Two things change with it, both only when the graph was built for
+the review: the prompt tells the reviewer to start from `<context-graph>` and read by line range what it still needs,
+instead of every changed file in full, and `<evidence>` keeps only the channel strings of the files the rendered outline
+genuinely covers, because their plain calls are already in it. A file is covered when tree-sitter parses it (TypeScript,
+TSX, JavaScript, Go), every changed symbol of it is in the outline (none past the symbol cap, none cut off the tail for
+the byte budget) and the budget kept what those symbols use, with at least the first lines of each used body. A file the
+outline leaves out or trims, and a file with no grammar, keeps the full evidence, and so does every file when the graph is
+off or skipped. With the graph off the prompt is unchanged.
 
 ## Context
 

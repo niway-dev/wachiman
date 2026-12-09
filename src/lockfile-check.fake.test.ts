@@ -332,7 +332,7 @@ describe("a pull request in Actions that changes only bun.lock", () => {
     expect(posted.review?.comments).toEqual([]);
   });
 
-  test("no .wachiman.yml: the check is on (v2.0.0, ADR 0078) and posts its findings", async () => {
+  test("no .wachiman.yml: the check is on (v2.0.0, ADR 0080) and posts its findings", async () => {
     const { posted } = await githubRun(PLANT_PATCH, {});
     expect(posted.review?.body).not.toContain("Nothing to review");
     expect(posted.review?.comments.map((c) => [c.path, c.line])).toEqual([

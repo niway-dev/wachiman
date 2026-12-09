@@ -32,8 +32,12 @@ export const DEFAULT_MAX_TURNS = 40;
 /** Default wall-clock limit on one provider call, in seconds (`WACHIMAN_CALL_TIMEOUT_S`). */
 export const DEFAULT_CALL_TIMEOUT_S = 900;
 
-/** Tool names the engine may ask for. Each adapter maps them to its own names. */
-export type NeutralTool = "read" | "glob" | "grep";
+/**
+ * Tool names the engine may ask for. Each adapter maps them to its own names. `webfetch` is read-only
+ * network access, granted only by `wachiman local --allow-web-fetch` (SECURITY.md, docs/local-review.md);
+ * an adapter without it refuses the request rather than dropping the grant.
+ */
+export type NeutralTool = "read" | "glob" | "grep" | "webfetch";
 
 export interface ProviderRequestBase {
   /** The directory the agent works in: the checked-out head of the pull request. */
@@ -55,6 +59,12 @@ export interface ProviderRequestBase {
   timeoutMs?: number;
   /** JSON schema for the structured answer. Omit it to get free text in `text`. */
   outputSchema?: object;
+  /**
+   * `wachiman local --exec` only, for the `repro` K9 unit: the bounded shell-command rules the call may run
+   * (`Bash(bun test:*)`, ...). Unset, always, for every other call: the agent has no shell. An adapter that
+   * cannot bound a shell ignores it and keeps its read-only sandbox.
+   */
+  execTools?: readonly string[];
   /** Send the prompt through stdin instead of an argument (a large diff would exceed argv limits). */
   promptViaStdin: boolean;
 }

@@ -151,7 +151,7 @@ All names are in `src/engine.ts` unless a file is given.
    [precision](precision.md). *Why of the no-rationing sentence:* the model reasons about effort it cannot see; the harness owns the budget, so
    the model should not trade coverage for it.
 
-   *Sibling conventions.* Only when `review.sibling_conventions` is on at the base commit (ADR 0064; on by default since v2.0.0, ADR 0078), after the risk paragraph (`RISK_PARAGRAPH`) and before the claims, comment
+   *Sibling conventions.* Only when `review.sibling_conventions` is on at the base commit (ADR 0064; on by default since v2.0.0, ADR 0080), after the risk paragraph (`RISK_PARAGRAPH`) and before the claims, comment
    and flow-question paragraphs, every batch prompt carries `SIBLING_CONVENTIONS_PARAGRAPH`. When the
    part adds a new member to a group of siblings (a route, controller, handler, use case), the model
    reads two or three siblings in the repository, lists the conventions all of them share (guards,
@@ -231,7 +231,7 @@ All names are in `src/engine.ts` unless a file is given.
    `⚪🏛️ Info · adr` finding for every reviewed file under a `docs/adr/` directory, deduplicated with
    the model's findings the same way.
 
-   **Verification (on by default since v2.0.0, ADR 0078; off with `WACHIMAN_VERIFY=0`, `verify: false` or `local --no-verify`).** When on,
+   **Verification (on by default since v2.0.0, ADR 0080; off with `WACHIMAN_VERIFY=0`, `verify: false` or `local --no-verify`).** When on,
    `verifyFindings` makes one more call after dedupe ([ADR 0027](adr/0027-one-verifier-call-per-pull-request-drops-a-finding-only-with-a-checked-disproof.md)).
    `selectCandidates` takes every finding above `info`; `buildVerifyPrompt` (`src/verify.ts`)
    gives each one 15 head lines on each side of its cited line, plus the hunks of the cited files
@@ -592,9 +592,9 @@ agent never receives `GH_TOKEN`, a base URL, a proxy, `NODE_OPTIONS`, `BUN_*` or
 
 | Flag | What it removes |
 | --- | --- |
-| `--restricted` | Built-in tools that run commands or code, `WebFetch`, and the user, project and local settings of the head (its `.claude/` hooks do not load) |
+| `--restricted` | Built-in tools that run commands or code, `WebFetch` unless `--tools` names it (only with `--allow-web-fetch`, local runs), and the user, project and local settings of the head (its `.claude/` hooks do not load) |
 | `--strict-mcp-config` | Any MCP server the head's configuration would start |
-| `--tools Read,Glob,Grep` | Every tool except these three |
+| `--tools Read,Glob,Grep` | Every tool except these three, and `WebFetch` too when `--allow-web-fetch` adds it |
 | `--settings` and `--disallowedTools` | `Bash` and reads of `/proc` (the second is unverified) |
 | `--max-budget-usd` | Unbounded spend per call (a soft cap) |
 

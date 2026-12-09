@@ -21,6 +21,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameS
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { TokenUsage } from "../cost";
+import { classifyProviderError } from "./errors";
 import { locatePrompt as locate } from "./locate";
 import {
   DEFAULT_CALL_TIMEOUT_S,
@@ -300,9 +301,29 @@ export function buildCodexArgs(opts: {
   ];
 }
 
+/**
+ * Codex models (e.g. GPT Sol) tend to record real failure modes inside closed `contracts` entries
+ * while returning an empty `findings` list. Added to the framing header on calls that actually fill
+ * `contracts` (not K9 or own-prompt calls, which return `contracts: []`).
+ */
+export const CODEX_CONTRACT_FINDING_NOTE =
+  "When a `contracts` entry establishes an unhandled failure, race, uncancellable or unbounded wait, or lost state in `failure_mode` or `before_after`, report it in `findings` too; never leave an established defect only inside `contracts`.";
+
+function asksForContracts(prompt: string, outputSchema: unknown): boolean {
+  if (!outputSchema || typeof outputSchema !== "object") return false;
+  const props = (outputSchema as { properties?: Record<string, unknown> }).properties;
+  if (!props || !("contracts" in props)) return false;
+  return !prompt.includes("Return `contracts` and `thread_replies` as empty lists");
+}
+
 /** See `locatePrompt` in locate.ts; Codex's model has a shell, so it may also `cd` into the head. */
-export function locatePrompt(prompt: string, repoDir: string, addDirs: string[]) {
-  return locate(prompt, repoDir, addDirs, { shell: true });
+export function locatePrompt(prompt: string, repoDir: string, addDirs: string[], opts?: { withContracts?: boolean }) {
+  const located = locate(prompt, repoDir, addDirs, { shell: true });
+  if (!opts?.withContracts) return located;
+  const split = located.indexOf("\n\n");
+  return split === -1
+    ? `${CODEX_CONTRACT_FINDING_NOTE}\n\n${located}`
+    : `${located.slice(0, split)} ${CODEX_CONTRACT_FINDING_NOTE}${located.slice(split)}`;
 }
 
 interface CodexEvent {
@@ -420,6 +441,8 @@ export class CodexProvider implements ProviderAdapter {
     if (isSplitPromptRequest(request)) {
       throw new Error("The Codex adapter does not support split system/prefix requests.");
     }
+    if (request.allowedTools.includes("webfetch"))
+      throw new Error("The Codex adapter has no web fetch; use the Claude Code provider for --allow-web-fetch.");
     const unknown = request.allowedTools.filter((t) => !READ_TOOLS.includes(t));
     if (unknown.length > 0) throw new Error(`The Codex adapter only grants reads; asked for ${unknown.join(", ")}.`);
     const scratch = mkdtempSync(join(tmpdir(), "wachiman-review-codex-"));
@@ -450,7 +473,9 @@ export class CodexProvider implements ProviderAdapter {
         }),
         {
           cwd: workDir,
-          input: locatePrompt(request.prompt, request.cwd, request.addDirs),
+          input: locatePrompt(request.prompt, request.cwd, request.addDirs, {
+            withContracts: asksForContracts(request.prompt, request.outputSchema),
+          }),
           env: buildChildEnv(process.env, { home, codexHome }, { auth: this.auth }),
           maxBuffer: 256 * 1024 * 1024,
           timeoutMs: request.timeoutMs ?? this.opts.timeoutMs ?? DEFAULT_CALL_TIMEOUT_S * 1000,
@@ -493,6 +518,14 @@ export class CodexProvider implements ProviderAdapter {
         }
       }
       const isError = timedOut || run.status !== 0 || failure !== null || (request.outputSchema !== undefined && !structuredOutput);
+      const errorText =
+        isError && !timedOut
+          ? [failure, run.stderr?.trim()]
+              .filter((s): s is string => Boolean(s))
+              .join("\n")
+              .slice(-2000) || undefined
+          : undefined;
+      const providerError = errorText ? classifyProviderError(errorText) : undefined;
       const costUsd = costOf(usage, this.price ?? { input: 0, cachedInput: 0, output: 0 });
       return {
         structuredOutput,
@@ -508,6 +541,8 @@ export class CodexProvider implements ProviderAdapter {
         // flag); only the time limit ends a call early. The engine totals what it spent.
         terminalReason: timedOut ? "timeout" : isError ? "error" : "success",
         isError,
+        ...(errorText ? { errorText } : {}),
+        ...(providerError ? { providerError } : {}),
         raw: { status: run.status, timedOut, failure, usage, stderr: run.stderr?.slice(-2000) },
       };
     } finally {

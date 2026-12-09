@@ -190,6 +190,10 @@ const localPage: Page = {
     PROFILE,
     ["--verify | --no-verify", "One more call tries to refute each finding above info. Default: follows WACHIMAN_VERIFY (on)"],
     [
+      "--context-graph | --no-context-graph",
+      "Build the context graph (an outline of what the changed code uses) or not. Default: follows WACHIMAN_CONTEXT_GRAPH, then context_graph in .wachiman.yml, then on",
+    ],
+    [
       "--verifier-model <model>",
       "The verifier's model for this run. Wins over WACHIMAN_VERIFIER_MODEL and `verifier_model` in .wachiman.yml. Default: claude-opus-5-5",
     ],
@@ -219,6 +223,11 @@ const localPage: Page = {
       "The role of --prompt. beside adds one call per batch; instead replaces Wachiman's own patrol task in the review call and adds no call. Any other value, or the flag without --prompt, exits 2. Default: beside",
     ],
     [
+      "--exec",
+      "Let one more K9 unit, repro, run a short list of test commands (bun test, bun -e, node -e, go test, vitest, pytest; at most 5 per call, 30 s each, no network, a scrubbed environment) on a copy of the head to reproduce a suspected defect. Runs only if every commit in the reviewed range is authored by your git user.email, unless --trust-head. Needs the claude-code provider. Experimental, and not a sandbox: the commands run code from the reviewed commits with your privileges. Never available in GitHub Actions. Default: off (see docs/exec.md)",
+    ],
+    ["--trust-head", "With --exec: run on commits you did not write, without the author check. Exits 2 without --exec. Default: off"],
+    [
       "--no-memory",
       "Ignore .wachiman/memory/ for this run, as if the repository had none (the control arm of the memory replay). Default: off",
     ],
@@ -229,6 +238,10 @@ const localPage: Page = {
     [
       "--sibling <dir>",
       "With --distributed-repo: also read this member of the workspace manifest in full, by its manifest dir. Repeatable. Exits 2 for a dir that is not a member",
+    ],
+    [
+      "--allow-web-fetch",
+      "Let the patrol and K9 calls of each batch read official library and command documentation with WebFetch, at most 3 pages a call, read-only. Local only: refused in CI, and with the Codex provider. Prints a banner line while on. Default: off. See SECURITY.md",
     ],
     REPO_DIR,
   ],
@@ -253,7 +266,7 @@ const localPage: Page = {
     ["1", "No call returned a review, or the claude binary did not run"],
     [
       "2",
-      "Usage error: an unknown option, ANTHROPIC_API_KEY set, a profile that cannot be resolved, a detached HEAD, a range deeper than --max-depth, no merge-base, conflicting --distributed-repo flags, --distributed-repo outside a workspace, a --sibling that is not a member or has no distributed-repo mode, --result-version 1 with a distributed-repo run that lists a sibling (read or not) or applied a contract",
+      "Usage error: an unknown option, ANTHROPIC_API_KEY set, a profile that cannot be resolved, a detached HEAD, a range deeper than --max-depth, no merge-base, conflicting --distributed-repo flags, --distributed-repo outside a workspace, --allow-web-fetch in CI or with the Codex provider, a --sibling that is not a member or has no distributed-repo mode, --result-version 1 with a distributed-repo run that lists a sibling (read or not) or applied a contract",
     ],
     ["3", "WACHIMAN_LOCAL_DAILY_BUDGET_USD was already spent today; nothing ran"],
     ["130", "Interrupted (Ctrl-C); the snapshot was removed"],

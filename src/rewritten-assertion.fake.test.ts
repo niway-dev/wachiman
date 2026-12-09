@@ -95,7 +95,7 @@ describe("the rewritten-assertion rule on the GitHub path", () => {
     }
   });
 
-  test("on without the setting (v2.0.0, ADR 0078), and a head's copy of it changes nothing", async () => {
+  test("on without the setting (v2.0.0, ADR 0080), and a head's copy of it changes nothing", async () => {
     for (const files of [{}, { base: "effort: high\n" }, { head: "review:\n  rewritten_assertions: false\n" }]) {
       const sent = await prompts(files);
       expect(sent.length).toBeGreaterThan(0);

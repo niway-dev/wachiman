@@ -343,7 +343,7 @@ describe("Arm D prompt", () => {
   });
 
   test("the split layout puts the lean rules and graph in the prefix and the lean task in the suffix", () => {
-    const ctx: ReviewContext = { ...V2(FULL), contextGraph: { block: PARTIAL_GRAPH, json: "{}" } };
+    const ctx: ReviewContext = { ...V2(FULL), contextGraph: { block: PARTIAL_GRAPH, json: "{}", coveredFiles: new Set() } };
     const prefix = buildBatchSharedPrefix(ctx, FILES, PARTIAL_GRAPH);
     const suffix = buildBatchTaskSuffix(ctx, FILES, true, { index: 1, total: 2 }, "/tmp/d", EVIDENCE);
     expect(prefix).toContain(RULES_V2);
@@ -562,7 +562,7 @@ describe("Arm D across the review matrix", () => {
       const env = {
         WACHIMAN_EXP_STATIC_SYSTEM_PROMPT: "1",
         WACHIMAN_EXP_PROMPT: "v2",
-        ...(graphOn ? { WACHIMAN_CONTEXT_GRAPH: "1", WACHIMAN_CONTEXT_LSP: "off" } : {}),
+        ...(graphOn ? { WACHIMAN_CONTEXT_GRAPH: "1", WACHIMAN_CONTEXT_LSP: "off" } : { WACHIMAN_CONTEXT_GRAPH: "0" }),
       };
       const { result, provider, headDir } = await runMatrix(env);
       // 1 patrol + 3 K9 + 1 own prompt.
@@ -630,7 +630,7 @@ describe("Arm D across the review matrix", () => {
 
   test("the control with the switch unset keeps the released rules and read-in-full instruction, split or not", async () => {
     for (const split of ["0", "1"]) {
-      const { provider } = await runMatrix({ WACHIMAN_EXP_STATIC_SYSTEM_PROMPT: split });
+      const { provider } = await runMatrix({ WACHIMAN_EXP_STATIC_SYSTEM_PROMPT: split, WACHIMAN_CONTEXT_GRAPH: "0" });
       for (const r of provider.requests) {
         const text = requestPromptText(r);
         expect(text).toContain(RULES);

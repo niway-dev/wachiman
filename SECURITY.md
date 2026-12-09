@@ -51,6 +51,10 @@ sentence says otherwise. If an assumption does not hold for your repository, do 
   at the versions and checks listed under "What is unverified". They do not cover Codex (see
   "Codex is not the workflow's provider" below). Each call has a spend cap, which for Claude Code
   is soft: a call can overshoot it (see [docs/costs.md](docs/costs.md)).
+  The one exception is `wachiman local --allow-web-fetch` on a developer's own machine: it adds
+  `WebFetch`, so the agent may read web pages (at most 3 a call, by the prompt's instruction). It is
+  off unless that flag is given, refused in CI, and every destination it contacts is named by kind in
+  [docs/on-your-machine.md](docs/on-your-machine.md); the hosts themselves are chosen by the model and are not listed.
 - **The CLI holds the credentials.** It posts the review and posts nothing at all (it stops with an
   error) if any text it would post (the review body, its inline comments, thread replies and
   answers) contains the active provider's API key, either the job's exact key (and, on a subscription
@@ -132,6 +136,14 @@ private repository.
   never removes one.
 
 ## What from the head is executed, and what is read
+
+The one exception is `wachiman local --exec` on a developer's laptop (never in Actions, where the
+flag does not exist): one K9 unit, `repro`, may run `bun test`, `bun -e`, `node -e`, `go test`,
+`vitest` and `pytest` on a copy of the head. It runs only when every commit under review is authored
+by the developer's own `git user.email`, or with `--trust-head`. It is not a sandbox: those commands
+run code from the head with the developer's privileges
+([bounded local execution](docs/exec.md),
+[ADR 0079](docs/adr/0079-bounded-local-execution-is-an-experimental-local-only-flag-with-a-repro-unit.md)).
 
 Never executed by the engine: the head's Bun configuration and environment files, and its Claude
 Code settings and hooks (see above). Still read as data: the head's files through the agent's read

@@ -54,7 +54,7 @@ until you raise the limit or ask yourself.
 ## How cost is controlled in v2
 
 Version 2 measures every run and lets you limit by day, instead of guessing a price before each run
-([ADR 0078](adr/0078-version-2-turns-the-proven-review-capabilities-on-by-default-and-limits-spend-by-day.md)).
+([ADR 0080](adr/0080-version-2-turns-the-proven-review-capabilities-on-by-default-and-limits-spend-by-day.md)).
 
 - **Measure everything.** The [usage log](usage-log.md) records every run on the machine, and the review footer shows the
   cost by phase. Read your own figures there; this page gives no average price, because what a review costs depends on the

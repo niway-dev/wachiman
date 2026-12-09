@@ -22,6 +22,7 @@ import {
   type RankerSetting,
   type VerifyMinSeverity,
 } from "./config";
+import { goModCacheOf } from "./deps/resolve-local";
 import {
   DEFAULT_OWN_PROMPT_ROLE,
   loadOwnPrompt,
@@ -62,6 +63,7 @@ import {
 } from "./engine";
 import type { ReviewEstimate } from "./estimate";
 import { spawnGit } from "./evidence";
+import { checkExecConsent, EXEC_ALLOWED_BASH_PATTERNS } from "./exec/sandbox";
 import { personalSourceFor } from "./memory/personal";
 import { assertReviewInputFormat, NO_V1_DISTRIBUTED, REVIEW_INPUT_V2 } from "./formats";
 import {
@@ -110,9 +112,11 @@ export interface LocalArgs {
   history: boolean;
   /** `--verify` forces the verifier on, `--no-verify` off; unset follows `WACHIMAN_VERIFY` (off by default, ADR 0027). */
   verify: boolean | undefined;
+  /** `--context-graph` forces the context graph on, `--no-context-graph` off; unset follows `WACHIMAN_CONTEXT_GRAPH`, then `.wachiman.yml`, then on (ADR 0074). */
+  contextGraph?: boolean;
   /** `--no-memory`: review as a repository without a `.wachiman/memory/` folder (the control arm of the memory replay). */
   noMemory?: boolean;
-  /** `--result-version`: with `--format json`, which result version to write (default 2 since v2.0.0, ADR 0078; `1` is still accepted for a committed change). */
+  /** `--result-version`: with `--format json`, which result version to write (default 2 since v2.0.0, ADR 0080; `1` is still accepted for a committed change). */
   resultVersion?: 1 | 2;
   /**
    * `--distributed-repo` (true) or `--no-distributed-repo` (false) for this run; unset leaves it to the
@@ -126,6 +130,13 @@ export interface LocalArgs {
   mode?: ReviewMode;
   /** Set when `--mode` named a retired mode (`detective`, `patrol-v2`), which reads as `patrol`: the run says so once. */
   modeNotice?: string;
+  /**
+   * `--exec`: the `repro` K9 unit may run a bounded list of test commands against a snapshot of the head (docs/exec.md).
+   * Off unless typed; there is no environment variable, no `.wachiman.yml` key and no other entry point for it.
+   */
+  exec?: boolean;
+  /** `--trust-head`, with `--exec`: skip the author check of ADR 0053 and run on commits that are not yours. */
+  trustHead?: boolean;
   prompt?: OwnPromptSetting;
   /** `--verifier-model <model>`: the verifier's model for this run. The CLI hands it to the engine as `WACHIMAN_VERIFIER_MODEL`, so it wins over the environment and `.wachiman.yml`. */
   verifierModel?: string;
@@ -133,14 +144,18 @@ export interface LocalArgs {
   verifyMinSeverity?: VerifyMinSeverity;
   /** `--ranker jev` turns the finding ranker on for this run, `--ranker off` turns it off. It and `WACHIMAN_RANKER` are the only local switches: `.wachiman.yml` is ignored (ADR 0072). */
   ranker?: RankerSetting;
+  /** `--allow-web-fetch`: the review calls may fetch documentation pages, read-only. Local only; off by default (SECURITY.md). */
+  allowWebFetch?: boolean;
 }
 
 export const localUsage = `wachiman local [paths…] [--base <ref> | --from <commit> | --commit <commit>] [--max-depth <n>] [--repo-dir <dir>]
                [--input <file>] [--format terminal|markdown|json] [--output <file>]
-               [--profile <name>] [--agent-prompt] [--history] [--verify | --no-verify] [--no-memory]
+               [--profile <name>] [--agent-prompt] [--history] [--verify | --no-verify] [--context-graph | --no-context-graph]
+               [--no-memory]
                [--verifier-model <model>] [--verify-min-severity consider|fix|blocker]
                [--result-version 1|2] [--working-tree staged|all] [--mode patrol] [--ranker jev|off]
-               [--prompt <file> [--prompt-runs beside|instead]] [--distributed-repo | --no-distributed-repo] [--sibling <dir>]…`;
+               [--prompt <file> [--prompt-runs beside|instead]] [--distributed-repo | --no-distributed-repo] [--sibling <dir>]…
+               [--allow-web-fetch] [--exec [--trust-head]]`;
 
 /** Every flag `local` takes. `ask` takes the subset it names in `ask-command`. */
 export const LOCAL_FLAGS = [
@@ -148,6 +163,8 @@ export const LOCAL_FLAGS = [
   "--history",
   "--verify",
   "--no-verify",
+  "--context-graph",
+  "--no-context-graph",
   "--verifier-model",
   "--verify-min-severity",
   "--no-memory",
@@ -168,11 +185,35 @@ export const LOCAL_FLAGS = [
   "--prompt",
   "--prompt-runs",
   "--ranker",
+  "--allow-web-fetch",
+  "--exec",
+  "--trust-head",
 ] as const;
 
 /** `config` with the `--ranker` flag applied over `WACHIMAN_RANKER`; no flag leaves it as the environment set it. */
 export const withRankerFlag = (config: EngineConfig, flag: RankerSetting | undefined): EngineConfig =>
   flag === undefined ? config : { ...config, ranker: flag, rankerSource: "env" };
+
+/** `config` with `--context-graph` / `--no-context-graph` applied over `WACHIMAN_CONTEXT_GRAPH`; it counts as explicit, so `.wachiman.yml` cannot change it. */
+export const withContextGraphFlag = (config: EngineConfig, flag: boolean | undefined): EngineConfig =>
+  flag === undefined ? config : { ...config, contextGraph: flag, contextGraphSource: "env" };
+
+/**
+ * Why `--allow-web-fetch` cannot run here, or undefined when it can. The grant is for a developer's
+ * laptop and a provider that has the WebFetch tool: a CI run (`CI` or `GITHUB_ACTIONS` set) and the
+ * Codex adapter refuse it before any call is paid for. Without the flag there is nothing to refuse.
+ */
+export function webFetchRefusal(
+  args: Pick<LocalArgs, "allowWebFetch">,
+  providerName: string,
+  env: Record<string, string | undefined>,
+): string | undefined {
+  if (!args.allowWebFetch) return undefined;
+  if (env.GITHUB_ACTIONS || env.CI) return "--allow-web-fetch is local only: it is refused in CI.";
+  if (providerName !== "claude-code")
+    return `--allow-web-fetch needs the Claude Code provider; the ${providerName} adapter has no web fetch.`;
+  return undefined;
+}
 
 /** The arguments after `local` (`--repo-dir` is already taken out). Both `--x v` and `--x=v`. */
 export function parseLocalArgs(argv: string[]): LocalArgs {
@@ -197,6 +238,8 @@ export function parseFlags(argv: string[], command: string, accepted: readonly s
   let base: string | undefined;
   let sawVerify = false;
   let sawNoVerify = false;
+  let sawContextGraph = false;
+  let sawNoContextGraph = false;
   let sawDistributed = false;
   let sawNoDistributed = false;
   const picked: string[] = [];
@@ -219,6 +262,9 @@ export function parseFlags(argv: string[], command: string, accepted: readonly s
     if (name === "--agent-prompt" && eq === -1) args.agentPrompt = true;
     else if (name === "--history" && eq === -1) args.history = true;
     else if (name === "--no-memory" && eq === -1) args.noMemory = true;
+    else if (name === "--allow-web-fetch" && eq === -1) args.allowWebFetch = true;
+    else if (name === "--exec" && eq === -1) args.exec = true;
+    else if (name === "--trust-head" && eq === -1) args.trustHead = true;
     else if (name === "--distributed-repo" && eq === -1) {
       args.distributedRepo = true;
       sawDistributed = true;
@@ -235,6 +281,12 @@ export function parseFlags(argv: string[], command: string, accepted: readonly s
     } else if (name === "--no-verify" && eq === -1) {
       args.verify = false;
       sawNoVerify = true;
+    } else if (name === "--context-graph" && eq === -1) {
+      args.contextGraph = true;
+      sawContextGraph = true;
+    } else if (name === "--no-context-graph" && eq === -1) {
+      args.contextGraph = false;
+      sawNoContextGraph = true;
     } else if (name === "--verifier-model") args.verifierModel = value();
     else if (name === "--verify-min-severity") {
       const v = value();
@@ -292,9 +344,11 @@ export function parseFlags(argv: string[], command: string, accepted: readonly s
       args.input = v;
     } else throw new UsageError(`Unknown option ${name} for ${command}.`);
   }
+  if (args.trustHead && !args.exec) throw new UsageError("--trust-head only means something with --exec.");
   if (promptRuns !== undefined && promptFile === undefined) throw new UsageError("--prompt-runs needs --prompt.");
   if (promptFile !== undefined) args.prompt = { file: promptFile, runs: (promptRuns ?? DEFAULT_OWN_PROMPT_ROLE) as OwnPromptRole };
   if (sawVerify && sawNoVerify) throw new UsageError("--verify and --no-verify cannot be used together.");
+  if (sawContextGraph && sawNoContextGraph) throw new UsageError("--context-graph and --no-context-graph cannot be used together.");
   if (sawDistributed && sawNoDistributed) throw new UsageError("--distributed-repo and --no-distributed-repo cannot be used together.");
   if (sawNoDistributed && args.siblings)
     throw new UsageError("--sibling needs distributed-repo mode: it cannot be used with --no-distributed-repo.");
@@ -470,6 +524,8 @@ export function withLocalSettings(
 export function openLocalSession(p: {
   profile?: string;
   verify: boolean | undefined;
+  /** `--context-graph` / `--no-context-graph`: over `WACHIMAN_CONTEXT_GRAPH` and `.wachiman.yml`. */
+  contextGraph?: boolean;
   /** `--ranker`: over `WACHIMAN_RANKER`; never from `.wachiman.yml`. */
   ranker?: RankerSetting;
   repoDir: string;
@@ -486,7 +542,10 @@ export function openLocalSession(p: {
   // `--verify` / `--no-verify` before the file is read: the file's `verifier_model` is read only for a run that verifies.
   const loadedEnv = p.verify === undefined ? fromEnv : { ...fromEnv, verify: p.verify };
   const codex = localCodexAllowed(loadedEnv.provider, env, p);
-  const loaded = withRankerFlag(withLocalSettings(loadedEnv, repoDir, p.scope ?? {}, p.stderr, p.resolved), p.ranker);
+  const loaded = withRankerFlag(
+    withLocalSettings(withContextGraphFlag(loadedEnv, p.contextGraph), repoDir, p.scope ?? {}, p.stderr, p.resolved),
+    p.ranker,
+  );
   // A person ran it: no automatic ceiling (decision 14).
   const config = {
     ...loaded,
@@ -563,7 +622,7 @@ export function openLocalSession(p: {
 }
 
 /**
- * The switch that opened `local` on the signed-in `codex` while it was experimental (ADR 0073). Since v2.0.0 (ADR 0078)
+ * The switch that opened `local` on the signed-in `codex` while it was experimental (ADR 0073). Since v2.0.0 (ADR 0080)
  * `WACHIMAN_PROVIDER=codex` needs no switch; a script that still sets this keeps working and nothing reads it.
  */
 export const LOCAL_CODEX_SWITCH = "WACHIMAN_EXP_LOCAL_CODEX";
@@ -752,9 +811,17 @@ export async function runLocal(
     );
   }
   const resolved: ResolvedRefs = {};
-  const { config, profile, profileNote, provider, verifier, state } = openLocalSession({
+  const {
+    config: loadedConfig,
+    profile,
+    profileNote,
+    provider,
+    verifier,
+    state,
+  } = openLocalSession({
     profile: args.profile,
     verify: args.verify,
+    contextGraph: args.contextGraph,
     ranker: args.ranker,
     repoDir,
     env,
@@ -771,6 +838,14 @@ export async function runLocal(
     },
   });
 
+  const refusal = webFetchRefusal(args, provider.name, env);
+  if (refusal !== undefined) throw new UsageError(refusal);
+  if (args.allowWebFetch) io.stderr("web fetch: enabled (--allow-web-fetch; read-only spec lookups, local only)");
+  // `--exec` is the only way to set `config.exec`; the CI entry point never parses the flag.
+  const config = args.exec ? { ...loadedConfig, exec: true as const } : loadedConfig;
+  if (args.exec && config.provider !== "claude-code") {
+    throw new UsageError(`--exec needs the claude-code provider: ${config.provider} cannot limit the commands it runs.`);
+  }
   if (config.localDailyBudgetUsd !== undefined) {
     const spent = await (deps.spentToday ?? spentTodayUsd)(env);
     if (spent === undefined) {
@@ -786,6 +861,7 @@ export async function runLocal(
       io.stderr(`daily budget: about $${spent.toFixed(2)} of $${config.localDailyBudgetUsd} spent today (UTC)`);
     }
   }
+
   // Spec, "How a run is recorded", step 1, "Off the start-up path".
   const usageOpening = openUsageRun(env, io.stderr, undefined, repoDir);
   let release: (() => void) | undefined;
@@ -841,6 +917,13 @@ export async function runLocal(
           : {}),
       };
       io.stderr(`head: ${short(head)}`);
+    }
+    if (args.exec) {
+      // ADR 0053's consent rule, before any model call: the commands run code from these commits.
+      checkExecConsent(repoDir, input.change.base.sha, input.change.head.sha, args.trustHead === true, spawnGit);
+      io.stderr(
+        `exec: on (the repro unit may run ${EXEC_ALLOWED_BASH_PATTERNS.length} kinds of test command on a copy of the head; ${args.trustHead ? "--trust-head: commit authors not checked" : "every commit is yours"})`,
+      );
     }
     const { kept, dropped } = filterFiles(input.files, [...DEFAULT_EXCLUDE, ...config.exclude], input.scope);
     const batches = planBatches(
@@ -920,8 +1003,10 @@ export async function runLocal(
       input,
       {
         ...reviewOptionsOf(config, config.budgetUsd, profile.kind === "managed" ? "isolated" : "default", true),
+        ...(config.readDeps ? { readDeps: { localRepoDir: repoDir, goModCache: goModCacheOf(env) } } : {}),
         ...(memory ? { memory } : {}),
         ...(siblingContext ? { distributed: siblingContext } : {}),
+        ...(args.allowWebFetch ? { allowWebFetch: true } : {}),
       },
       {
         provider,

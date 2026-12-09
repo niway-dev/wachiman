@@ -1,7 +1,14 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { buildBatchPrompt, CONTEXT_GRAPH_PARAGRAPH, type ReviewContext, type ReviewFile } from "./engine";
+import {
+  buildBatchPrompt,
+  buildBatchTaskSuffix,
+  CONTEXT_GRAPH_PARAGRAPH,
+  reviewReadingTask,
+  type ReviewContext,
+  type ReviewFile,
+} from "./engine";
 
 const FIXTURES = join(import.meta.dir, "..", "test", "fixtures");
 
@@ -107,11 +114,50 @@ describe("buildBatchPrompt with the context graph on", () => {
     expect(text.split("<diff>").length).toBe(2);
   });
 
-  test("it carries the same text as the off prompt, only moved", () => {
-    const off = render(FULL, FILES, true);
-    const on = withGraph(FULL, FILES, 1, "/tmp/d", true);
+  test("it carries the same text as the off prompt, only moved, once the reading task is taken out of both", () => {
+    const off = render(FULL, FILES, true).replace(reviewReadingTask(false), "");
+    const on = withGraph(FULL, FILES, 1, "/tmp/d", true).replace(reviewReadingTask(true), "");
     const lines = (text: string) => text.split("\n").filter((line) => line !== "");
     const onLines = new Set(lines(on));
     for (const line of lines(off)) expect(onLines.has(line)).toBe(true);
+  });
+
+  test("graph-first targeted reads replace the blind full-file read mandate", () => {
+    const on = withGraph(FULL, FILES, 1, "/tmp/d", true);
+    expect(on).toContain("Start from\n<context-graph>");
+    expect(on).toContain("Read with offset and limit");
+    expect(on).toContain("Read a whole\nfile only when <context-graph> does not cover it");
+    expect(on).not.toContain("read that file in full");
+    expect(on).not.toContain("never shorten your reading to save effort");
+    expect(on).toContain("never shorten the verification of a premise you rely on");
+  });
+
+  test("an own prompt that runs instead keeps its own task and no reading task", () => {
+    const own = { ...FULL, ownPrompt: { file: "REVIEW.md", runs: "instead", text: "Find bugs.\n" } } as ReviewContext;
+    const on = withGraph(own, FILES, 1, "/tmp/d");
+    expect(on).toContain("Find bugs.");
+    expect(on).not.toContain("offset and limit");
+    expect(on).not.toContain("read that file in full");
+  });
+});
+
+describe("the reading task by graph", () => {
+  test("with no graph the prompt keeps the legacy full-file wording verbatim", () => {
+    const off = render(FULL, FILES, true);
+    expect(off).toContain("read that file in full: the line that disproves a finding is often");
+    expect(off).toContain("never shorten your reading to save effort.");
+    expect(off).not.toContain("offset and limit");
+    expect(off).toContain(reviewReadingTask(false));
+  });
+
+  test("the split-prompt task suffix follows the graph the context carries", () => {
+    const suffix = (ctx: ReviewContext) => buildBatchTaskSuffix(ctx, FILES, false, { index: 1, total: 2 }, "/tmp/d", EVIDENCE);
+    const off = suffix(FULL);
+    expect(off).toContain(reviewReadingTask(false));
+    expect(off).not.toContain("offset and limit");
+    const on = suffix({ ...FULL, contextGraph: { block: "<context-graph>\n</context-graph>\n", json: "{}", coveredFiles: new Set() } });
+    expect(on).toContain(reviewReadingTask(true));
+    expect(on).toContain("Read with offset and limit");
+    expect(on).not.toContain("read that file in full");
   });
 });

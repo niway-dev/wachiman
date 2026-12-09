@@ -1,4 +1,4 @@
-# ADR 0078: Version 2 turns the proven review capabilities on by default and limits spend by day
+# ADR 0080: Version 2 turns the proven review capabilities on by default and limits spend by day
 
 - **Status:** proposed on 2026-12-06. The owner's acceptance is pending. It reverses the "off by
   default" rule of [ADR 0064](0064-new-review-behavior-is-opt-in-per-repository-and-off-by-default.md)
@@ -40,7 +40,7 @@ Three things changed:
    rollback to the 1.x prompt. The words `patrol-v2` and `detective` stay parseable and mean `patrol`;
    each prints one notice that the word is retired.
 3. **These are on by default:**
-   - the context graph;
+   - the context graph (already on in the engine since the 2026-12-06 amendment of [ADR 0074](0074-the-context-graph-goes-from-changed-code-to-what-it-uses-on-vendored-tree-sitter-with-an-optional-language-server.md); v2 is the first release to ship it on);
    - the verifier ([ADR 0027](0027-one-verifier-call-per-pull-request-drops-a-finding-only-with-a-checked-disproof.md));
    - `memory_proposals`;
    - `review.lockfile_check`, `review.rewritten_assertions` and `review.sibling_conventions`;

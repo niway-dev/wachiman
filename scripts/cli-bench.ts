@@ -152,13 +152,25 @@ function build(): Case[] {
       warmup: 1,
       env: base,
     },
+    // The context graph is pinned in both cases, never left to its default: a base that predates a default change
+    // would otherwise be compared with a head that builds the graph, and the table would read the switch as a regression.
+    // The first case is the engine without the graph; the second is the same review with it, so its cost is read directly.
     {
       name: "local review (fake claude, e2e)",
       cmd: [pinned, "bin/wachiman.js", "local", "--repo-dir", repo.dir, "--base", "main"],
       cwd: root,
       runs,
       warmup: 2,
-      env: reviewEnv,
+      env: { ...reviewEnv, WACHIMAN_CONTEXT_GRAPH: "0" },
+      expect: "Fake finding",
+    },
+    {
+      name: "local review (fake claude, e2e, context graph)",
+      cmd: [pinned, "bin/wachiman.js", "local", "--repo-dir", repo.dir, "--base", "main"],
+      cwd: root,
+      runs,
+      warmup: 2,
+      env: { ...reviewEnv, WACHIMAN_CONTEXT_GRAPH: "1" },
       expect: "Fake finding",
     },
   ];

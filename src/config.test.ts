@@ -49,7 +49,10 @@ describe("loadConfig", () => {
       rankerSource: "default",
       contextLsp: "auto",
       contextGraph: true,
+      contextGraphSource: "default",
       contextGraphBytes: 24576,
+      k9Coverage: false,
+      readDeps: true,
       dumpPrompts: undefined,
       expStaticSystemPrompt: false,
       limitMode: "fail",
@@ -70,14 +73,38 @@ describe("loadConfig", () => {
   });
 
   test("the context graph switch is 1, true, 0 or false, and anything else is a configuration error", () => {
-    expect(load({}).config.contextGraph).toBe(true);
+    expect(load({}).config).toMatchObject({ contextGraph: true, contextGraphSource: "default" });
     expect(load({ WACHIMAN_CONTEXT_GRAPH: "" }).config.contextGraph).toBe(true);
     expect(load({ WACHIMAN_CONTEXT_GRAPH: "1" }).config.contextGraph).toBe(true);
     expect(load({ WACHIMAN_CONTEXT_GRAPH: "true" }).config.contextGraph).toBe(true);
-    expect(load({ WACHIMAN_CONTEXT_GRAPH: "0" }).config.contextGraph).toBe(false);
+    expect(load({ WACHIMAN_CONTEXT_GRAPH: "0" }).config).toMatchObject({ contextGraph: false, contextGraphSource: "env" });
     expect(load({ WACHIMAN_CONTEXT_GRAPH: "false" }).config.contextGraph).toBe(false);
     expect(() => load({ WACHIMAN_CONTEXT_GRAPH: "yes" })).toThrow(
       'WACHIMAN_CONTEXT_GRAPH must be 1, true, 0 or false (unset means on), got "yes".',
+    );
+  });
+
+  test("the K9 coverage switch is 1, true, 0 or false, off unless set, and anything else is a configuration error", () => {
+    expect(load({}).config.k9Coverage).toBe(false);
+    expect(load({ WACHIMAN_K9_COVERAGE: "" }).config.k9Coverage).toBe(false);
+    expect(load({ WACHIMAN_K9_COVERAGE: "1" }).config.k9Coverage).toBe(true);
+    expect(load({ WACHIMAN_K9_COVERAGE: "true" }).config.k9Coverage).toBe(true);
+    expect(load({ WACHIMAN_K9_COVERAGE: "0" }).config.k9Coverage).toBe(false);
+    expect(load({ WACHIMAN_K9_COVERAGE: "false" }).config.k9Coverage).toBe(false);
+    expect(() => load({ WACHIMAN_K9_COVERAGE: "yes" })).toThrow(
+      'WACHIMAN_K9_COVERAGE must be 1, true, 0 or false (unset means off), got "yes".',
+    );
+  });
+
+  test("the dependency read switch is 1, true, 0 or false, on by default, and anything else is a configuration error", () => {
+    expect(load({}).config.readDeps).toBe(true);
+    expect(load({ WACHIMAN_READ_DEPS: "" }).config.readDeps).toBe(true);
+    expect(load({ WACHIMAN_READ_DEPS: "1" }).config.readDeps).toBe(true);
+    expect(load({ WACHIMAN_READ_DEPS: "true" }).config.readDeps).toBe(true);
+    expect(load({ WACHIMAN_READ_DEPS: "0" }).config.readDeps).toBe(false);
+    expect(load({ WACHIMAN_READ_DEPS: "false" }).config.readDeps).toBe(false);
+    expect(() => load({ WACHIMAN_READ_DEPS: "yes" })).toThrow(
+      'WACHIMAN_READ_DEPS must be 1, true, 0 or false (unset means on), got "yes".',
     );
   });
 

@@ -15,12 +15,22 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BATCH_CONCURRENCY } from "./engine";
-import { UsageError } from "./config";
+import { loadConfig, UsageError } from "./config";
 import type { WachimanConfigV1 } from "./accounts/config";
 import { toResultV1 } from "./formats";
 import { DEFAULT_MAX_DEPTH, localFiles } from "./connectors/local-git";
-import { LOCAL_FLAGS, localUsage, parseLocalArgs, readInputFile, runLocal, sizeWarning } from "./local";
+import {
+  LOCAL_FLAGS,
+  localUsage,
+  parseLocalArgs,
+  readInputFile,
+  runLocal,
+  sizeWarning,
+  webFetchRefusal,
+  withContextGraphFlag,
+} from "./local";
 import { parseAskArgs } from "./local-ask";
+import { parseLoopArgs } from "./loop/command";
 import { entryId } from "./memory/entries";
 import { repositoryKey } from "./history/store";
 import { SUBSCRIPTION_ENV, SUBSCRIPTION_KEY_REFUSAL } from "./providers/claude-code";
@@ -346,6 +356,92 @@ describe("wachiman local --prompt (the repository's own review prompt, beside pa
   });
 });
 
+describe("parseLocalArgs: --exec", () => {
+  test("--exec and --trust-head are plain switches, off unless typed", () => {
+    expect(parseLocalArgs([]).exec).toBeUndefined();
+    expect(parseLocalArgs([]).trustHead).toBeUndefined();
+    expect(parseLocalArgs(["--exec"])).toMatchObject({ exec: true });
+    expect(parseLocalArgs(["--exec", "--trust-head"])).toMatchObject({ exec: true, trustHead: true });
+    expect(() => parseLocalArgs(["--exec=1"])).toThrow(UsageError);
+  });
+
+  test("--trust-head alone is a usage error", () => {
+    expect(() => parseLocalArgs(["--trust-head"])).toThrow("--trust-head only means something with --exec");
+  });
+
+  test("ask and loop do not take them", () => {
+    expect(() => parseAskArgs(["--exec", "why?"])).toThrow(UsageError);
+    expect(() => parseAskArgs(["--trust-head", "why?"])).toThrow(UsageError);
+    expect(() => parseLoopArgs(["--exec"])).toThrow(UsageError);
+  });
+});
+
+describe("wachiman local --exec", () => {
+  /** A branch repository whose commits are authored by `t@example.com`, with `user.email` set (or not). */
+  const repoFor = (email: string | undefined) => {
+    const repo = branchRepo();
+    if (email !== undefined) git(repo.dir, "config", "user.email", email);
+    return repo;
+  };
+  const GIT_ENV = { GIT_CONFIG_NOSYSTEM: "1" };
+
+  test("off by default: one call, Bash denied, no command rule, no repro unit", () => {
+    const r = local("none", [], GIT_ENV, repoFor("t@example.com"));
+    expect(r.code).toBe(0);
+    expect(r.calls()).toHaveLength(1);
+    expect(r.calls()[0]).toContain("--disallowedTools Bash,");
+    expect(r.calls()[0]).not.toContain("Bash(");
+    expect(r.stderr).not.toContain("exec:");
+  }, 30_000);
+
+  test("with your own commits it adds the repro call, and only that call may run the bounded commands", () => {
+    const r = local("none", ["--exec"], GIT_ENV, repoFor("t@example.com"));
+    expect(r.code).toBe(0);
+    expect(r.stderr).toContain("exec: on");
+    expect(r.stderr).toContain("every commit is yours");
+    const calls = r.calls();
+    expect(calls).toHaveLength(2);
+    const withShell = calls.filter((c) => c.includes("Bash(bun test:*)"));
+    const without = calls.filter((c) => !c.includes("Bash("));
+    expect(withShell).toHaveLength(1);
+    expect(without).toHaveLength(1);
+    expect(withShell[0]).toContain("Bash(bun -e:*),Bash(go test:*),Bash(node -e:*),Bash(vitest:*),Bash(pytest:*)");
+    expect(withShell[0]).not.toMatch(/--disallowedTools Bash,/);
+    expect(without[0]).toContain("--disallowedTools Bash,");
+    // The tool exists in that one call, but it is never allowed whole.
+    const allowed = withShell[0].split(" ")[withShell[0].split(" ").indexOf("--allowedTools") + 1].split(",");
+    expect(allowed).not.toContain("Bash");
+  }, 30_000);
+
+  test("another author's commit stops the run with exit 2 before any model call", () => {
+    const r = local("none", ["--exec"], GIT_ENV, repoFor("someone-else@example.com"));
+    expect(r.code).toBe(2);
+    expect(r.stderr).toContain("--trust-head");
+    expect(r.stderr).toContain("t@example.com");
+    expect(r.calls()).toEqual([]);
+  }, 30_000);
+
+  test("an unset user.email stops the run with exit 2 before any model call", () => {
+    const r = local("none", ["--exec"], { ...GIT_ENV, GIT_CONFIG_GLOBAL: "/nonexistent" }, repoFor(undefined));
+    expect(r.code).toBe(2);
+    expect(r.stderr).toContain("user.email is not set");
+    expect(r.calls()).toEqual([]);
+  }, 30_000);
+
+  test("--trust-head runs on commits that are not yours, and says the authors were not checked", () => {
+    const r = local("none", ["--exec", "--trust-head"], GIT_ENV, repoFor("someone-else@example.com"));
+    expect(r.code).toBe(0);
+    expect(r.stderr).toContain("commit authors not checked");
+    expect(r.calls()).toHaveLength(2);
+  }, 30_000);
+
+  test("--trust-head without --exec exits 2", () => {
+    const r = local("none", ["--trust-head"], GIT_ENV, repoFor("t@example.com"));
+    expect(r.code).toBe(2);
+    expect(r.calls()).toEqual([]);
+  }, 30_000);
+});
+
 describe("parseLocalArgs", () => {
   test("--mode takes patrol, as --mode v or --mode=v; the retired detective and patrol-v2 read as patrol with a notice", () => {
     expect(parseLocalArgs(["--mode=patrol"]).mode).toBe("patrol");
@@ -358,6 +454,27 @@ describe("parseLocalArgs", () => {
     expect(parseLocalArgs([]).mode).toBeUndefined();
     expect(() => parseLocalArgs(["--mode", "bogus"])).toThrow(UsageError);
     expect(() => parseLocalArgs(["--mode"])).toThrow(UsageError);
+  });
+
+  test("--context-graph and --no-context-graph set the switch, and give both is a usage error", () => {
+    expect(parseLocalArgs([]).contextGraph).toBeUndefined();
+    expect(parseLocalArgs(["--context-graph"]).contextGraph).toBe(true);
+    expect(parseLocalArgs(["--no-context-graph"]).contextGraph).toBe(false);
+    expect(() => parseLocalArgs(["--context-graph", "--no-context-graph"])).toThrow(
+      "--context-graph and --no-context-graph cannot be used together.",
+    );
+    expect(() => parseLocalArgs(["--context-graph=1"])).toThrow(UsageError);
+    expect(LOCAL_FLAGS).toContain("--context-graph");
+    expect(LOCAL_FLAGS).toContain("--no-context-graph");
+  });
+
+  test("the flag beats the environment and counts as explicit, so the file cannot change it", () => {
+    const off = withContextGraphFlag(loadConfig({ WACHIMAN_CONTEXT_GRAPH: "1" }), false);
+    expect(off).toMatchObject({ contextGraph: false, contextGraphSource: "env" });
+    expect(withContextGraphFlag(loadConfig({ WACHIMAN_CONTEXT_GRAPH: "0" }), true)).toMatchObject({ contextGraph: true });
+    const unset = loadConfig({});
+    expect(withContextGraphFlag(unset, undefined)).toBe(unset);
+    expect(unset).toMatchObject({ contextGraph: true, contextGraphSource: "default" });
   });
 
   test("--prompt names the own prompt file, and --prompt-runs beside or instead; both as --x v or --x=v", () => {
@@ -1886,7 +2003,7 @@ describe("verification flags", () => {
     expect(r.calls()).toEqual([]);
   });
 
-  test("a committed change writes result /2 by default (ADR 0078), and /1 on request, each valid against its schema", async () => {
+  test("a committed change writes result /2 by default (ADR 0080), and /1 on request, each valid against its schema", async () => {
     const validate = await loadedValidate();
     const one = local("ok", ["--format", "json", "--result-version", "1"]);
     expect(one.code).toBe(0);
@@ -1910,7 +2027,7 @@ describe("verification flags", () => {
     expect(on.calls()).toHaveLength(2);
   });
 
-  test("with WACHIMAN_VERIFY unset verification is on since v2.0.0 (ADR 0078), and --no-verify turns it off", () => {
+  test("with WACHIMAN_VERIFY unset verification is on since v2.0.0 (ADR 0080), and --no-verify turns it off", () => {
     const on = local("ok", [], { WACHIMAN_VERIFY: "<unset>" });
     expect(on.stderr.split("\n").some((l) => l.startsWith("verify: on ("))).toBe(true);
     expect(on.calls()).toHaveLength(2);
@@ -2293,5 +2410,52 @@ describe("the usage log of wachiman local (always on, never on stdout)", () => {
     expect(broken.stderr).toContain("could not write the usage log");
     expect(broken.stdout).not.toContain("usage log");
     expect(working.stderr).not.toContain("usage log");
+  }, 30_000);
+});
+
+describe("wachiman local --allow-web-fetch (spec 7B phase 2)", () => {
+  test("is a boolean flag, off by default, and takes no value", () => {
+    expect(parseLocalArgs([]).allowWebFetch).toBeUndefined();
+    expect(parseLocalArgs(["--allow-web-fetch"]).allowWebFetch).toBe(true);
+    expect(() => parseLocalArgs(["--allow-web-fetch=yes"])).toThrow(UsageError);
+  });
+
+  test("ask does not take it", () => {
+    expect(() => parseAskArgs(["--allow-web-fetch", "why?"])).toThrow("Unknown option --allow-web-fetch");
+  });
+
+  test("is refused in CI, with the Codex provider, and nothing is refused without the flag", () => {
+    expect(webFetchRefusal({}, "codex", { CI: "true" })).toBeUndefined();
+    expect(webFetchRefusal({ allowWebFetch: true }, "claude-code", {})).toBeUndefined();
+    expect(webFetchRefusal({ allowWebFetch: true }, "claude-code", { CI: "true" })).toBe(
+      "--allow-web-fetch is local only: it is refused in CI.",
+    );
+    expect(webFetchRefusal({ allowWebFetch: true }, "claude-code", { GITHUB_ACTIONS: "true" })).toContain("refused in CI");
+    expect(webFetchRefusal({ allowWebFetch: true }, "codex", {})).toContain("the codex adapter has no web fetch");
+  });
+
+  test("on: the banner names it, and every review call of the run may ask for WebFetch", () => {
+    const r = local("ok", ["--allow-web-fetch"]);
+    expect(r.code).toBe(0);
+    expect(r.stderr.split("\n")).toContain("web fetch: enabled (--allow-web-fetch; read-only spec lookups, local only)");
+    const args = (r.read("args") ?? "").split("\n");
+    expect(args[args.indexOf("--tools") + 1]).toBe("Read,Glob,Grep,WebFetch");
+    expect(args[args.indexOf("--allowedTools") + 1]).toBe("Read,Glob,Grep,WebFetch");
+  }, 30_000);
+
+  test("off: no banner, and the review's tool lists are the read-only ones", () => {
+    const r = local("ok");
+    expect(r.code).toBe(0);
+    expect(r.stderr).not.toContain("web fetch:");
+    const args = (r.read("args") ?? "").split("\n");
+    expect(args[args.indexOf("--tools") + 1]).toBe("Read,Glob,Grep");
+    expect(args[args.indexOf("--allowedTools") + 1]).toBe("Read,Glob,Grep");
+  }, 30_000);
+
+  test("in CI it exits 2 before any model call", () => {
+    const r = local("ok", ["--allow-web-fetch"], { CI: "true" });
+    expect(r.code).toBe(2);
+    expect(r.stderr).toContain("--allow-web-fetch is local only: it is refused in CI.");
+    expect(r.calls()).toEqual([]);
   }, 30_000);
 });

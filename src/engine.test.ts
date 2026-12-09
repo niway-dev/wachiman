@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, test } from "bun:test";
 import {
   instructionsFrom,
   adrNotices,
@@ -61,8 +61,13 @@ import {
   type Review,
   reviewOptionsOf,
   relativisePaths,
+  K9_SCHEMA,
+  k9SchemaFor,
+  k9UnitsForBatch,
+  k9UnitsSkippedForBatch,
 } from "./engine";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { EXPERIMENTAL_K9_UNITS, K9_UNITS } from "./lenses";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { priorityOf } from "./priority";
@@ -95,7 +100,7 @@ const output = (over: Partial<ReviewOutput> = {}): ReviewOutput => ({
 describe("parseCommand: the review mode", () => {
   const retired = expect.stringContaining("`detective` is retired");
 
-  test("`detective` still starts a review, as patrol, with a notice (retired in v2.0.0, ADR 0078)", () => {
+  test("`detective` still starts a review, as patrol, with a notice (retired in v2.0.0, ADR 0080)", () => {
     expect(parseCommand("/wachiman detective")).toEqual({
       kind: "review",
       paths: [],
@@ -782,6 +787,7 @@ describe("dedupeFindings", () => {
 
 describe("relativisePaths", () => {
   const head = mkdtempSync(join(tmpdir(), "spell-"));
+  afterAll(() => rmSync(head, { recursive: true, force: true }));
   const onLine3 = (path: string): Finding => ({ path, line: 3, severity: "fix", topic: "bug", title: "x", body: "It breaks." });
   const spelled = (...paths: string[]) =>
     relativisePaths(
@@ -909,7 +915,7 @@ describe("adrNotices", () => {
     };
     const kept = dedupeFindings([...adrNotices(["docs/adr/0003-x.md"]), model]);
     expect(kept.map((f) => f.title)).toEqual(["Edits an accepted decision record"]);
-    // A model's confidence does not displace the notice, which carries none: confidence is compared between model findings only.
+    // A model's high confidence does not displace the notice: the notice ranks as high too, and it is the narrower call.
     const sure: Finding = { ...model, confidence: "high", sources: [{ call: "patrol", provider: "p", model: "m" }] };
     expect(dedupeFindings([sure, ...adrNotices(["docs/adr/0003-x.md"])]).map((f) => f.title)).toEqual([
       "Edits an accepted decision record",
@@ -2567,5 +2573,36 @@ describe("reviewOptionsOf: the context graph and the local review", () => {
   test("a review is not local unless the caller says so", () => {
     expect(reviewOptionsOf(config, 1).contextGraph).toEqual({ bytes: 24576, lsp: "auto", local: false });
     expect(reviewOptionsOf(config, 1, "default", true).contextGraph).toEqual({ bytes: 24576, lsp: "auto", local: true });
+  });
+});
+
+describe("the K9 schema and the units a batch runs", () => {
+  const file = (filename: string, patch?: string): ReviewFile => ({ filename, additions: 1, deletions: 0, patch });
+  const settle = EXPERIMENTAL_K9_UNITS[0];
+
+  test("the K9 schema is the batch schema unless the coverage switch is on, and then it requires checked_sites", () => {
+    expect(k9SchemaFor(false)).toBe(SCHEMA);
+    expect(k9SchemaFor(true)).toBe(K9_SCHEMA);
+    expect(K9_SCHEMA.required).toEqual([...SCHEMA.required, "checked_sites"]);
+    expect(Object.keys(K9_SCHEMA.properties)).toEqual([...Object.keys(SCHEMA.properties), "checked_sites"]);
+  });
+
+  test("a batch without code runs no unit, and a code batch runs every unit that has no trigger", () => {
+    expect(k9UnitsForBatch([file("docs/guide.md", "@@ -1 +1 @@\n+releaseLock")], [...K9_UNITS, settle])).toEqual([]);
+    expect(k9UnitsForBatch([file("src/a.ts", "@@ -1 +1 @@\n+const b = 2;")], K9_UNITS)).toEqual([...K9_UNITS]);
+  });
+
+  test("a unit with a trigger runs only when an added line of the batch matches it", () => {
+    const releases = [file("src/a.ts", "@@ -1 +1 @@\n+releaseLock(key);")];
+    const plain = [file("src/a.ts", "@@ -1 +1 @@\n+const b = 2;")];
+    expect(k9UnitsForBatch(releases, [settle]).map((u) => u.id)).toEqual(["settle"]);
+    expect(k9UnitsForBatch(plain, [settle])).toEqual([]);
+    expect(k9UnitsSkippedForBatch(plain, [...K9_UNITS, settle]).map((u) => u.id)).toEqual(["settle"]);
+    expect(k9UnitsSkippedForBatch(releases, [...K9_UNITS, settle])).toEqual([]);
+  });
+
+  test("a removed line does not trigger settle: only what the batch adds counts", () => {
+    const removedOnly = [file("src/a.ts", "@@ -1,2 +1,1 @@\n-releaseLock(key);\n const b = 2;")];
+    expect(k9UnitsForBatch(removedOnly, [settle])).toEqual([]);
   });
 });

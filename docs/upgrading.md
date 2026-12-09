@@ -30,7 +30,7 @@ the pin.
 
 Wachiman 2.0.0 is a breaking release. It turns on the review capabilities that 1.x kept off, removes
 settings that 1.x had deprecated, and replaces per-run cost gates with a limit per day. The reasons are in
-[ADR 0078](adr/0078-version-2-turns-the-proven-review-capabilities-on-by-default-and-limits-spend-by-day.md).
+[ADR 0080](adr/0080-version-2-turns-the-proven-review-capabilities-on-by-default-and-limits-spend-by-day.md).
 A caller on `@v1` keeps the 1.x behavior until you edit its pin; nothing here reaches it by itself.
 
 1. **Change the pin** in your caller file from `@v1` to `@v2` (or to an exact `v2.x.y` tag).

@@ -227,7 +227,7 @@ describe("the sibling-conventions setting", () => {
     expect(off.requests[0].prompt).not.toContain(SIBLING_HEADING);
   });
 
-  test("a pull request in Actions: on without the file (v2.0.0, ADR 0078), off only from the base, never from the head alone", async () => {
+  test("a pull request in Actions: on without the file (v2.0.0, ADR 0080), off only from the base, never from the head alone", async () => {
     const off = "review:\n  sibling_conventions: false\n";
     expect((await github({})).provider.requests[0].prompt).toContain(SIBLING_HEADING);
     expect((await github({ base: off })).provider.requests[0].prompt).not.toContain(SIBLING_HEADING);

@@ -110,10 +110,16 @@ export interface EngineConfig {
    * `patrol`. A command on one pull request (`/wachiman detective`) replaces it for that run.
    */
   mode: ReviewMode;
-  /** `WACHIMAN_LENSES`: the undocumented research hook (ADR 0078) that runs K9 units beside patrol, to isolate what Patrol misses. Unset means none. */
+  /** `WACHIMAN_LENSES`: the undocumented research hook (ADR 0080) that runs K9 units beside patrol, to isolate what Patrol misses. Unset means none. */
   lenses?: string;
   /** Where `mode` came from, as for `modelSource`; `command` is set by the review that honours the command. */
   modeSource?: ModeSource;
+  /**
+   * `wachiman local --exec`: the `repro` K9 unit may run a bounded list of test commands (docs/exec.md).
+   * Set only by `runLocal` after the consent check; `loadConfig` never sets it and no environment
+   * variable or `.wachiman.yml` key can, so no CI path reaches it (ADR 0064, SECURITY.md).
+   */
+  exec?: true;
   /**
    * `WACHIMAN_MAX_TURNS`: the most agent turns one provider call may take. Passed as
    * `--max-turns` (Claude Code); Codex has no equivalent and ignores it.
@@ -148,7 +154,7 @@ export interface EngineConfig {
   exclude: string[];
   /**
    * `WACHIMAN_VERIFY`: after the batches, one more call tries to refute every finding above
-   * `info` before it is posted (ADR 0027). On by default since v2 (ADR 0078); `0` or `false` turns it off.
+   * `info` before it is posted (ADR 0027). On by default since v2 (ADR 0080); `0` or `false` turns it off.
    * A provider with no verifier model (`WACHIMAN_VERIFIER_MODEL`) runs without it unless it was asked for.
    */
   verify: boolean;
@@ -184,7 +190,7 @@ export interface EngineConfig {
   /**
    * `WACHIMAN_MEMORY_PROPOSALS`: a thread reply may propose an entry for repository memory from the
    * operator's instruction (layer 5); the operator approves it with `/wachiman remember <id>`. On by
-   * default since v2 (ADR 0078); `0` or `false` turns it off. Read by the thread-only run.
+   * default since v2 (ADR 0080); `0` or `false` turns it off. Read by the thread-only run.
    */
   memoryProposals: boolean;
   /**
@@ -205,12 +211,27 @@ export interface EngineConfig {
    */
   contextLsp: ContextLspSetting;
   /**
-   * `WACHIMAN_CONTEXT_GRAPH` (`1`, `true`, `0`, `false`; unset means on since v2, ADR 0078): build the context graph
-   * once per review and put it before every per-part block of the prompt (ADR 0074).
+   * `WACHIMAN_CONTEXT_GRAPH` (`1`, `true`, `0`, `false`; unset means on): build the context graph once per review and
+   * put it before every per-part block of the prompt (ADR 0074, amended 2026-12-06). Precedence: `local --context-graph` /
+   * `--no-context-graph`, then the variable, then `context_graph` in `.wachiman.yml` (`applyRepoSettings`), then on.
    */
   contextGraph: boolean;
+  /** Where `contextGraph` came from, as for `modelSource`; `local --context-graph` and `--no-context-graph` set `env`. */
+  contextGraphSource: SettingSource;
   /** `WACHIMAN_CONTEXT_GRAPH_BYTES`: the byte budget of the rendered graph block. A positive integer, default 24576. */
   contextGraphBytes: number;
+  /**
+   * `WACHIMAN_K9_COVERAGE` (`1`, `true`, `0`, `false`; unset means off): every K9 call must return `checked_sites`, one row per
+   * changed function, and its prompt asks for them. Off, the K9 calls are the calls they were before the switch. Read by the
+   * pull request review and the local review alike; the rows are never posted.
+   */
+  k9Coverage: boolean;
+  /**
+   * `WACHIMAN_READ_DEPS` (`1`, `true`, `0`, `false`; unset means on): `wachiman local` only. The installed external
+   * packages the diff imports are resolved on disk and their paths are given to the model, read-only (ADR 0064).
+   * `0` or `false` turns it off. Outside `wachiman local` it has no effect; the CLI says so only when it is set on.
+   */
+  readDeps: boolean;
   /**
    * `WACHIMAN_DUMP_PROMPTS`: a directory. When set, every prompt sent to a provider is also written there, so a
    * reader can tell which block produced a catch. Unset means nothing is written.
@@ -233,7 +254,7 @@ export interface EngineConfig {
 export const DEFAULT_CONTEXT_GRAPH_BYTES = 24 * 1024;
 
 /**
- * The money settings below are anti-runaway safety fuses, not the cost of a typical review (ADR 0078): Wachiman
+ * The money settings below are anti-runaway safety fuses, not the cost of a typical review (ADR 0080): Wachiman
  * measures every run, and the limit people steer by is the daily one.
  */
 export const DEFAULT_BUDGET_USD = 10;
@@ -308,7 +329,7 @@ function readRanker(env: Env, warn: (line: string) => void): { value: RankerSett
   return { value, source: "env" };
 }
 
-/** The v1 settings that v2.0.0 stopped reading (ADR 0078): one line each, so a caller that still sets one learns it does nothing. */
+/** The v1 settings that v2.0.0 stopped reading (ADR 0080): one line each, so a caller that still sets one learns it does nothing. */
 export function removedSettingNotices(env: Env): string[] {
   const set = (name: string) => (env[name] ?? "").trim() !== "";
   const notices: string[] = [];
@@ -382,6 +403,14 @@ export function loadConfig(env: Env, warn: (line: string) => void = console.erro
   const contextGraphRaw = get("CONTEXT_GRAPH");
   if (contextGraphRaw !== undefined && !["0", "1", "true", "false"].includes(contextGraphRaw)) {
     throw new UsageError(`WACHIMAN_CONTEXT_GRAPH must be 1, true, 0 or false (unset means on), got "${contextGraphRaw}".`);
+  }
+  const k9CoverageRaw = get("K9_COVERAGE");
+  if (k9CoverageRaw !== undefined && !["0", "1", "true", "false"].includes(k9CoverageRaw)) {
+    throw new UsageError(`WACHIMAN_K9_COVERAGE must be 1, true, 0 or false (unset means off), got "${k9CoverageRaw}".`);
+  }
+  const readDepsRaw = get("READ_DEPS");
+  if (readDepsRaw !== undefined && !["0", "1", "true", "false"].includes(readDepsRaw)) {
+    throw new UsageError(`WACHIMAN_READ_DEPS must be 1, true, 0 or false (unset means on), got "${readDepsRaw}".`);
   }
   const expStaticRaw = env.WACHIMAN_EXP_STATIC_SYSTEM_PROMPT;
   // Experimental operator-only rollout (explicit exception to ADR 0064's per-repository `.wachiman.yml`
@@ -475,8 +504,11 @@ export function loadConfig(env: Env, warn: (line: string) => void = console.erro
     rankerSource: ranker.source,
     rankerUrl: env.WACHIMAN_RANKER_URL?.trim() || undefined,
     contextLsp: contextLspRaw,
-    contextGraph: contextGraphRaw === undefined || contextGraphRaw === "1" || contextGraphRaw === "true",
+    contextGraph: contextGraphRaw === undefined ? true : contextGraphRaw === "1" || contextGraphRaw === "true",
+    contextGraphSource: contextGraphRaw === undefined ? "default" : "env",
     contextGraphBytes: number("CONTEXT_GRAPH_BYTES", DEFAULT_CONTEXT_GRAPH_BYTES, true),
+    k9Coverage: k9CoverageRaw === "1" || k9CoverageRaw === "true",
+    readDeps: readDepsRaw !== "0" && readDepsRaw !== "false",
     dumpPrompts: get("DUMP_PROMPTS")?.trim() || undefined,
     expStaticSystemPrompt: expStaticRaw === "1" || expStaticRaw === "true",
     ...(expPromptRaw ? { expPrompt: expPromptRaw as ExpPromptVersion } : {}),

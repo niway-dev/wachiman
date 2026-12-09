@@ -437,6 +437,7 @@ describe("verifier_model (ADR 0049: env, then the base commit's file, then the d
           WACHIMAN_MODEL: "m",
           WACHIMAN_EFFORT: "low",
           WACHIMAN_MODE: "patrol",
+          WACHIMAN_CONTEXT_GRAPH: "0",
         }),
       ),
     ).toBe(false);
@@ -564,7 +565,7 @@ describe("the Actions read: the base commit, never the head", () => {
   });
 });
 
-describe("the review key (ADR 0064, defaults on since v2.0.0, ADR 0078)", () => {
+describe("the review key (ADR 0064, defaults on since v2.0.0, ADR 0080)", () => {
   const parse = (yaml: string) => parseRepoSettings(yaml);
   const DEFAULTS = { siblingConventions: true, rewrittenAssertions: true, lockfileCheck: true } as const;
 
@@ -822,6 +823,59 @@ describe("the review mode", () => {
 
   test("a file is read for the mode alone when the model and the effort are explicit", () => {
     expect(wantsRepoSettings(explicitConfig({ WACHIMAN_MODEL: "m", WACHIMAN_EFFORT: "max" }))).toBe(true);
-    expect(wantsRepoSettings(explicitConfig({ WACHIMAN_MODEL: "m", WACHIMAN_EFFORT: "max", WACHIMAN_MODE: "patrol" }))).toBe(false);
+    expect(
+      wantsRepoSettings(
+        explicitConfig({ WACHIMAN_MODEL: "m", WACHIMAN_EFFORT: "max", WACHIMAN_MODE: "patrol", WACHIMAN_CONTEXT_GRAPH: "1" }),
+      ),
+    ).toBe(false);
+  });
+});
+
+describe("context_graph (ADR 0074)", () => {
+  test("true and false are read; absent, empty or a non-boolean is not set", () => {
+    expect(parseRepoSettings("context_graph: false\n").contextGraph).toBe(false);
+    expect(parseRepoSettings("context_graph: true\n").contextGraph).toBe(true);
+    expect(parseRepoSettings("effort: high\n")).not.toHaveProperty("contextGraph");
+    expect(parseRepoSettings("context_graph:\n")).not.toHaveProperty("contextGraph");
+    const bad = parseRepoSettings("effort: high\ncontext_graph: maybe\n");
+    expect(bad).not.toHaveProperty("contextGraph");
+    expect(bad.effort).toBe("high");
+    expect(bad.contextGraphNotice).toBe('.wachiman.yml: context_graph must be true or false, got "maybe"; the context graph is on');
+  });
+
+  test("the file turns it off where nothing explicit set it, and the note says so", () => {
+    const config = applyRepoSettings(loadConfig({}), { contextGraph: false }, opts());
+    expect(config).toMatchObject({ contextGraph: false, contextGraphSource: "file" });
+    expect(fileSettingsNote(config, "the base commit bbbbbbb")).toBe("context_graph false from .wachiman.yml at the base commit bbbbbbb");
+  });
+
+  test("the environment wins over the file in both directions", () => {
+    expect(applyRepoSettings(loadConfig({ WACHIMAN_CONTEXT_GRAPH: "1" }), { contextGraph: false }, opts())).toMatchObject({
+      contextGraph: true,
+      contextGraphSource: "env",
+    });
+    expect(applyRepoSettings(loadConfig({ WACHIMAN_CONTEXT_GRAPH: "0" }), { contextGraph: true }, opts())).toMatchObject({
+      contextGraph: false,
+      contextGraphSource: "env",
+    });
+  });
+
+  test("a bad value warns once and the default stays on", () => {
+    const config = applyRepoSettings(loadConfig({}), parseRepoSettings("context_graph: maybe\n"), opts());
+    expect(config).toMatchObject({ contextGraph: true, contextGraphSource: "default" });
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain("context_graph must be true or false");
+  });
+
+  test("an Actions run reads it from the base commit", () => {
+    const { gh } = fakeGh({ base: "context_graph: false\n", head: "context_graph: true\n" });
+    expect(withBaseSettings(loadConfig({}), gh, "o/r", 5, () => {})).toMatchObject({ contextGraph: false, contextGraphSource: "file" });
+  });
+
+  test("a file is read for it alone when model, effort and mode are explicit", () => {
+    const explicit = { WACHIMAN_MODEL: "m", WACHIMAN_EFFORT: "max", WACHIMAN_MODE: "patrol" };
+    // `explicitConfig` pins the graph, so the pin is lifted to leave the graph at its default.
+    expect(wantsRepoSettings(explicitConfig({ ...explicit, WACHIMAN_CONTEXT_GRAPH: undefined }))).toBe(true);
+    expect(wantsRepoSettings(explicitConfig({ ...explicit, WACHIMAN_CONTEXT_GRAPH: "0" }))).toBe(false);
   });
 });

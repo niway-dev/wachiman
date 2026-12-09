@@ -1,4 +1,4 @@
-/** What `wachiman local` has spent today, for `WACHIMAN_LOCAL_DAILY_BUDGET_USD` (ADR 0078). Loaded only by `src/local-usage.ts`, so GitHub Actions never reaches it. */
+/** What `wachiman local` has spent today, for `WACHIMAN_LOCAL_DAILY_BUDGET_USD` (ADR 0080). Loaded only by `src/local-usage.ts`, so GitHub Actions never reaches it. */
 import { Database } from "bun:sqlite";
 import { existsSync } from "node:fs";
 import { join } from "node:path";

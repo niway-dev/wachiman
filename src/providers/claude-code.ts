@@ -4,13 +4,14 @@
  */
 import { spawnSync } from "node:child_process";
 import { spawnCapture, type SpawnOutcome } from "./spawn";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { UsageError } from "../config";
 import type { TokenUsage } from "../cost";
 import { assembleSplitUserPrompt, locatePrompt } from "./locate";
 import { classifyProviderError } from "./errors";
+import { execChildEnv, execSettings } from "../exec/sandbox";
 import {
   DEFAULT_CALL_TIMEOUT_S,
   DEFAULT_EFFORT,
@@ -27,7 +28,7 @@ const BINARY = "claude";
 const SETTINGS_FILE = "claude-code.settings.json";
 const KEY_SHAPE = /sk-ant-[a-z0-9]+-[A-Za-z0-9_-]{20,}/;
 
-const TOOL_NAMES: Record<NeutralTool, string> = { read: "Read", glob: "Glob", grep: "Grep" };
+const TOOL_NAMES: Record<NeutralTool, string> = { read: "Read", glob: "Glob", grep: "Grep", webfetch: "WebFetch" };
 
 export function toolNames(tools: NeutralTool[]): string {
   return tools
@@ -189,6 +190,13 @@ export function findEngineSettings(dir: string) {
   throw new Error(`${SETTINGS_FILE} not found in ${dir}`);
 }
 
+/** The settings file of a call that may run commands, written into the call's scratch directory (removed with it). */
+function writeExecSettings(dir: string, execTools: readonly string[]) {
+  const path = join(dir, "claude-code.exec.settings.json");
+  writeFileSync(path, JSON.stringify(execSettings(execTools), null, 2));
+  return path;
+}
+
 /**
  * The `claude` arguments; the prompt itself goes through stdin, never as an argument, unless the
  * request says otherwise. `--restricted` drops the code-running tools and ignores the head's user,
@@ -213,8 +221,15 @@ export function buildClaudeArgs(opts: {
   prompt?: string;
   /** False in subscription mode: `--no-session-persistence` keeps the transcript out of the profile's `projects/`. */
   sessionPersistence?: boolean;
+  /**
+   * `wachiman local --exec` only: the bounded `Bash(<command>:*)` rules the call may run. Unset (every
+   * other call), the arguments are what they always were: `Bash` is denied. Set, `Bash` exists and only
+   * these rules are allowed; `/proc` stays denied.
+   */
+  execTools?: readonly string[];
 }) {
   const tools = toolNames(opts.tools);
+  const exec = opts.execTools !== undefined && opts.execTools.length > 0;
   return [
     "-p",
     "--model",
@@ -227,14 +242,14 @@ export function buildClaudeArgs(opts: {
     "--restricted",
     "--strict-mcp-config",
     "--tools",
-    tools,
+    exec ? `${tools},Bash` : tools,
     "--settings",
     opts.settings,
     ...opts.addDirs.flatMap((d) => ["--add-dir", d]),
     "--allowedTools",
-    tools,
+    exec ? [tools, ...opts.execTools!].join(",") : tools,
     "--disallowedTools",
-    "Bash,Read(//proc/**),Grep(//proc/**),Glob(//proc/**)",
+    exec ? "Read(//proc/**),Grep(//proc/**),Glob(//proc/**)" : "Bash,Read(//proc/**),Grep(//proc/**),Glob(//proc/**)",
     ...(opts.sessionPersistence === false ? ["--no-session-persistence"] : []),
     ...(opts.systemPrompt === undefined ? [] : ["--system-prompt", opts.systemPrompt]),
     "--output-format",
@@ -367,11 +382,13 @@ export class ClaudeCodeProvider implements ProviderAdapter {
 
   async run(request: ProviderRequest): Promise<ProviderResult> {
     // The agent never gets a GitHub token, a base URL or a proxy: see CHILD_ENV_ALLOWLIST.
-    const childEnv = this.childEnv();
     // The session starts in an empty scratch directory, never in the head: Claude Code discovers
     // `CLAUDE.md` (and `.claude/`) from its working directory and its parents, and a pull request
     // must not supply instructions. The head is only an `--add-dir`, which does not load them.
     const workDir = mkdtempSync(join(tmpdir(), "wachiman-review-claude-"));
+    const exec = request.execTools !== undefined && request.execTools.length > 0;
+    // Only a call that may run commands (`local --exec`) differs: offline switches, a scratch TMPDIR and the 30 s Bash limit.
+    const childEnv = exec ? execChildEnv(this.childEnv(), workDir) : this.childEnv();
     const split = isSplitPromptRequest(request);
     const prompt = split
       ? assembleSplitUserPrompt(request, request.cwd, request.addDirs, { shell: false })
@@ -382,8 +399,9 @@ export class ClaudeCodeProvider implements ProviderAdapter {
       maxTurns: request.maxTurns,
       model: this.opts.model,
       effort: this.opts.effort ?? DEFAULT_EFFORT,
-      settings: findEngineSettings(this.settingsDir),
+      settings: exec ? writeExecSettings(workDir, request.execTools!) : findEngineSettings(this.settingsDir),
       tools: request.allowedTools,
+      ...(exec ? { execTools: request.execTools } : {}),
       schema: request.outputSchema,
       ...(split ? { systemPrompt: request.systemPrompt } : {}),
       prompt: request.promptViaStdin ? undefined : prompt,

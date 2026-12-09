@@ -658,6 +658,25 @@ describe("startEvidenceRun", () => {
     expect(logs).toEqual([]);
   });
 
+  test("channelOnly: a batch of covered files with only plain calls searches nothing, one with an uncovered file still does", async () => {
+    const logs: string[] = [];
+    const covered = (f: string) => f.endsWith(".ts");
+    const missing = () => ({ found: false as const, tried: ["rg did not answer --version"] });
+    const tsOnly = await startEvidenceRun({ ...base, customGit: false, ripgrep: never, log: (l) => logs.push(l), channelOnly: covered });
+    expect(tsOnly.searcher).toBeUndefined();
+    expect(logs).toEqual([]);
+    const mixed = [...files, { filename: "job.py", patch: "@@ -0,0 +1 @@\n+pyOnlyCall(id)\n" }];
+    await startEvidenceRun({
+      ...base,
+      batches: [mixed],
+      customGit: false,
+      ripgrep: missing,
+      log: (l) => logs.push(l),
+      channelOnly: covered,
+    });
+    expect(logs).toEqual([ripgrepMissingLine(["rg did not answer --version"])]);
+  });
+
   test("without a qualifying ripgrep it falls back to git grep and logs one clear line", async () => {
     const logs: string[] = [];
     const run = await startEvidenceRun({

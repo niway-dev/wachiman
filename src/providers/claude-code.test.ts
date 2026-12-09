@@ -911,3 +911,141 @@ printf '{"is_error":false,"subtype":"success","num_turns":1,"total_cost_usd":0.0
     );
   });
 });
+
+describe("the web fetch grant (--allow-web-fetch, spec 7B phase 2)", () => {
+  const base = {
+    addDirs: ["/d"],
+    budgetUsd: 0.6,
+    model: "m",
+    effort: "xhigh" as const,
+    settings: "/s/claude-code.settings.json",
+    schema: { type: "object" },
+  };
+
+  test("webfetch is WebFetch in both tool lists, and nothing else of the call changes", () => {
+    expect(toolNames(["read", "glob", "grep", "webfetch"])).toBe("Read,Glob,Grep,WebFetch");
+    const read = buildClaudeArgs({ ...base, tools: ["read", "glob", "grep"] });
+    const web = buildClaudeArgs({ ...base, tools: ["read", "glob", "grep", "webfetch"] });
+    expect(web).toHaveLength(read.length);
+    // Only the two tool lists differ: `--tools` and `--allowedTools`. The hardening and the prompt are the same.
+    const differing = read.flatMap((arg, i) => (arg === web[i] ? [] : [[arg, web[i]]]));
+    expect(differing).toEqual([
+      ["Read,Glob,Grep", "Read,Glob,Grep,WebFetch"],
+      ["Read,Glob,Grep", "Read,Glob,Grep,WebFetch"],
+    ]);
+    expect(web[web.indexOf("--disallowedTools") + 1]).toBe("Bash,Read(//proc/**),Grep(//proc/**),Glob(//proc/**)");
+  });
+
+  test("a call without the grant keeps the read-only tool lists", () => {
+    const args = buildClaudeArgs({ ...base, tools: ["read", "glob", "grep"] });
+    expect(args[args.indexOf("--tools") + 1]).toBe("Read,Glob,Grep");
+    expect(args[args.indexOf("--allowedTools") + 1]).toBe("Read,Glob,Grep");
+    expect(args.join(" ")).not.toContain("WebFetch");
+  });
+});
+
+describe("bounded execution (`wachiman local --exec`)", () => {
+  const EXEC_TOOLS = ["Bash(bun test:*)", "Bash(bun -e:*)"];
+  const base = {
+    addDirs: ["/d"],
+    budgetUsd: 0.6,
+    model: "m",
+    effort: "high" as const,
+    settings: "/s/claude-code.settings.json",
+    tools: ["read" as const, "glob" as const, "grep" as const],
+  };
+  const after = (args: string[], flag: string) => args[args.indexOf(flag) + 1];
+
+  test("by default Bash is denied and the arguments carry no command rule", () => {
+    const args = buildClaudeArgs(base);
+    expect(after(args, "--tools")).toBe("Read,Glob,Grep");
+    expect(after(args, "--allowedTools")).toBe("Read,Glob,Grep");
+    expect(after(args, "--disallowedTools")).toBe("Bash,Read(//proc/**),Grep(//proc/**),Glob(//proc/**)");
+  });
+
+  test("an empty or absent execTools changes nothing, byte for byte", () => {
+    const plain = buildClaudeArgs(base);
+    expect(buildClaudeArgs({ ...base, execTools: undefined })).toEqual(plain);
+    expect(buildClaudeArgs({ ...base, execTools: [] })).toEqual(plain);
+  });
+
+  test("execTools grants Bash only through the bounded rules, and keeps /proc denied", () => {
+    const args = buildClaudeArgs({ ...base, execTools: EXEC_TOOLS });
+    expect(after(args, "--tools")).toBe("Read,Glob,Grep,Bash");
+    expect(after(args, "--allowedTools")).toBe("Read,Glob,Grep,Bash(bun test:*),Bash(bun -e:*)");
+    const denied = after(args, "--disallowedTools");
+    expect(denied).toBe("Read(//proc/**),Grep(//proc/**),Glob(//proc/**)");
+    expect(denied.split(",")).not.toContain("Bash");
+    // Every other hardening flag stays.
+    expect(args).toContain("--restricted");
+    expect(args).toContain("--strict-mcp-config");
+  });
+
+  describe("through the adapter", () => {
+    const request = {
+      prompt: "the prompt",
+      cwd: process.cwd(),
+      addDirs: [],
+      allowedTools: ["read" as const],
+      maxBudgetUsd: 0.5,
+      promptViaStdin: true,
+    };
+    /** Reports the arguments, the file `--settings` names, and the variables the call started with. */
+    const reporting = () =>
+      stubBinary(`
+cat >/dev/null
+prev=""; settings=""
+for a in "$@"; do [ "$prev" = "--settings" ] && settings="$a"; prev="$a"; done
+printf '{"is_error":false,"subtype":"success","result":"%s"}' "$(printf 'ARGS=%s\\nSETTINGS=%s\\nFILE=%s\\nTMPDIR=%s\\nGOPROXY=%s\\nGOTOOLCHAIN=%s\\nCGO=%s\\nNPM=%s\\nBUN=%s\\nBASHT=%s\\nGH=%s\\nKEY=%s\\nHOMEV=%s' "$*" "$settings" "$(cat "$settings" 2>/dev/null | tr -d '\\n')" "$TMPDIR" "$GOPROXY" "$GOTOOLCHAIN" "$CGO_ENABLED" "$npm_config_offline" "$BUN_INSTALL_OFFLINE" "$BASH_DEFAULT_TIMEOUT_MS" "$GH_TOKEN" "$ANTHROPIC_API_KEY" "$HOME" | sed 's/"/\\\\"/g' | tr '\\n' '|')"`);
+    const field = (text: string, name: string) =>
+      text
+        .split("|")
+        .find((p) => p.startsWith(`${name}=`))
+        ?.slice(name.length + 1) ?? "";
+
+    test("a call without execTools runs the shipped settings and inherits no offline switch", async () => {
+      process.env.GH_TOKEN = "must-not-reach-the-child";
+      try {
+        const text = (await new ClaudeCodeProvider({ model: "m", requireApiKey: false, binary: reporting() }).run(request)).text ?? "";
+        expect(field(text, "SETTINGS")).toEndWith("claude-code.settings.json");
+        expect(field(text, "ARGS")).toContain("--disallowedTools Bash,");
+        expect(field(text, "ARGS")).not.toContain("Bash(");
+        expect(field(text, "GOPROXY")).toBe("");
+        expect(field(text, "BASHT")).toBe("");
+      } finally {
+        delete process.env.GH_TOKEN;
+      }
+    });
+
+    test("a call with execTools gets a scratch settings file, the offline environment and no credential", async () => {
+      process.env.GH_TOKEN = "must-not-reach-the-child";
+      process.env.ANTHROPIC_API_KEY = "sk-ant-api03-must-not-reach-the-child-aaaa";
+      try {
+        const provider = new ClaudeCodeProvider({ model: "m", requireApiKey: false, binary: reporting(), auth: "subscription" });
+        const text = (await provider.run({ ...request, execTools: EXEC_TOOLS })).text ?? "";
+        const settings = field(text, "SETTINGS");
+        expect(settings).not.toEndWith("claude-code.settings.json");
+        expect(settings).toEndWith("claude-code.exec.settings.json");
+        const file = JSON.parse(field(text, "FILE"));
+        expect(file.permissions.allow).toEqual(EXEC_TOOLS);
+        expect(file.permissions.deny).toEqual(["Read(//proc/**)", "Grep(//proc/**)", "Glob(//proc/**)"]);
+        expect(field(text, "ARGS")).toContain("--allowedTools Read,Bash(bun test:*),Bash(bun -e:*)");
+        expect(field(text, "ARGS")).not.toContain("--disallowedTools Bash");
+        expect(field(text, "GOPROXY")).toBe("off");
+        expect(field(text, "GOTOOLCHAIN")).toBe("local");
+        expect(field(text, "CGO")).toBe("0");
+        expect(field(text, "NPM")).toBe("true");
+        expect(field(text, "BUN")).toBe("1");
+        expect(field(text, "BASHT")).toBe("30000");
+        expect(field(text, "TMPDIR")).toMatch(/wachiman-review-claude-/);
+        expect(field(text, "GH")).toBe("");
+        expect(field(text, "KEY")).toBe("");
+        // The settings file lived in the scratch directory, which is gone with the call.
+        expect(existsSync(settings)).toBe(false);
+      } finally {
+        delete process.env.GH_TOKEN;
+        delete process.env.ANTHROPIC_API_KEY;
+      }
+    });
+  });
+});

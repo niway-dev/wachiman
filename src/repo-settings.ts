@@ -3,14 +3,14 @@
  *
  * `init` writes it with plain string handling (`src/init/settings.ts`); everything that reads it
  * goes through `parseRepoSettings`, so what counts as valid is decided in one place. The keys are
- * `kind` (metadata), `model`, `verifier_model`, `effort`, `mode` (patrol), `paths` (the maintainer's path rules, ADR 0058), `memory`,
- * `review` (review behavior switches, ADR 0064 and ADR 0078) and `prompt` (the repository's own review prompt). Unknown keys are ignored.
+ * `kind` (metadata), `model`, `verifier_model`, `effort`, `mode` (patrol), `context_graph` (ADR 0074), `paths` (the maintainer's path rules, ADR 0058), `memory`,
+ * `review` (review behavior switches, ADR 0064 and ADR 0080) and `prompt` (the repository's own review prompt). Unknown keys are ignored.
  *
  * Where the file is read from is a spend decision, not a convenience: in Actions it comes from the
  * pull request's base commit and locally from the merge-base, never from the head, so a change
  * cannot raise the model or the effort it is reviewed under (`readBaseSettings` in engine.ts,
  * `localRepoSettings` in connectors/local-git.ts). The values lose to an explicit
- * `WACHIMAN_MODEL` / `WACHIMAN_VERIFIER_MODEL` / `WACHIMAN_EFFORT` / `WACHIMAN_MODE` (a workflow input or the environment) and win over the
+ * `WACHIMAN_MODEL` / `WACHIMAN_VERIFIER_MODEL` / `WACHIMAN_EFFORT` / `WACHIMAN_MODE` / `WACHIMAN_CONTEXT_GRAPH` (a workflow input or the environment) and win over the
  * built-in defaults. `paths` and `review` are read whatever those say: they are review policy, not
  * a spend choice.
  */
@@ -61,7 +61,7 @@ const MEMORY_KEYS = {
 } as const;
 
 /**
- * The `review` settings. Since v2.0.0 (ADR 0078) `commentsPointToDocs` is off unless the file says `true`
+ * The `review` settings. Since v2.0.0 (ADR 0080) `commentsPointToDocs` is off unless the file says `true`
  * (ADR 0064); the other three checks are on unless the file says `false`. A new key here needs a test for
  * the state it has when the file does not mention it.
  */
@@ -98,6 +98,10 @@ export interface RepoSettings {
   ranker?: RankerSetting;
   /** Why `ranker` was ignored, said once by `applyRepoSettings` when the file's ranker would have counted. */
   rankerNotice?: string;
+  /** `context_graph: true | false` (ADR 0074); absent when the file sets none or sets something that is not a boolean. */
+  contextGraph?: boolean;
+  /** Why `contextGraph` was ignored, said once by `applyRepoSettings` when the file's value would have counted. */
+  contextGraphNotice?: string;
   /** The `memory` values that were valid; the rest keep their defaults (`resolveMemorySettings`). */
   memory?: Partial<MemorySettings>;
   /** Why a `memory` value was ignored, one line each. Set only when something was. */
@@ -225,7 +229,7 @@ export function parseRepoSettings(content: string): RepoSettings {
   if (doc === null || doc === undefined) return {};
   if (typeof doc !== "object" || Array.isArray(doc)) {
     throw new UsageError(
-      `${SETTINGS_PATH} must be a mapping of settings (kind, model, verifier_model, effort, mode, ranker, paths, memory, review, prompt), like \`effort: high\`.`,
+      `${SETTINGS_PATH} must be a mapping of settings (kind, model, verifier_model, effort, mode, ranker, context_graph, paths, memory, review, prompt), like \`effort: high\`.`,
     );
   }
   const map = doc as Record<string, unknown>;
@@ -270,6 +274,12 @@ export function parseRepoSettings(content: string): RepoSettings {
     if (parsed) settings.ranker = parsed;
     else
       settings.rankerNotice = `${SETTINGS_PATH}: ranker must be ${RANKER_SETTINGS.join(" or ")}, got ${JSON.stringify(ranker)}; the ranker is off`;
+  }
+  const contextGraph = map.context_graph;
+  if (contextGraph !== undefined && contextGraph !== null) {
+    if (typeof contextGraph === "boolean") settings.contextGraph = contextGraph;
+    else
+      settings.contextGraphNotice = `${SETTINGS_PATH}: context_graph must be true or false, got ${JSON.stringify(contextGraph)}; the context graph is on`;
   }
   if (map.paths !== undefined && map.paths !== null) {
     const paths = parsePathRules(map.paths);
@@ -343,11 +353,11 @@ export interface ReviewPolicy {
   pathRules?: PathRule[];
   /** True only when the file says so; absent means off. */
   commentsPointToDocs?: true;
-  /** On unless the file says `false` (ADR 0078); a repository with no settings file has it on. */
+  /** On unless the file says `false` (ADR 0080); a repository with no settings file has it on. */
   siblingConventions?: true;
-  /** On unless the file says `false` (ADR 0078). */
+  /** On unless the file says `false` (ADR 0080). */
   rewrittenAssertions?: true;
-  /** On unless the file says `false` (ADR 0078). */
+  /** On unless the file says `false` (ADR 0080). */
   lockfileCheck?: true;
   ownPrompt?: OwnPromptSetting;
 }
@@ -491,6 +501,14 @@ export function applyRepoSettings(
       opts.warn(`${settings.modeNotice} (read at ${opts.where})`);
     }
   }
+  if (config.contextGraphSource === "default") {
+    if (settings.contextGraph !== undefined) {
+      next.contextGraph = settings.contextGraph;
+      next.contextGraphSource = "file";
+    } else if (settings.contextGraphNotice !== undefined) {
+      opts.warn(`${settings.contextGraphNotice} (read at ${opts.where})`);
+    }
+  }
   if (opts.ranker && config.rankerSource === "default") {
     if (settings.ranker !== undefined) {
       next.ranker = settings.ranker;
@@ -505,20 +523,23 @@ export function applyRepoSettings(
 /** Whether the file may change anything: only a default is ever replaced, so an explicit pair needs no read. */
 export const wantsRepoSettings = (
   config: Pick<EngineConfig, "modelSource" | "effortSource" | "modeSource"> &
-    Partial<Pick<EngineConfig, "rankerSource" | "verify" | "verifierModelSource">>,
+    Partial<Pick<EngineConfig, "rankerSource" | "contextGraphSource" | "verify" | "verifierModelSource">>,
   /** `ranker: true` for the pull request path, which reads `ranker` from the base commit; a local read leaves it out. */
   opts: { ranker?: boolean } = {},
 ) =>
   config.modelSource === "default" ||
   config.effortSource === "default" ||
   config.modeSource === "default" ||
+  config.contextGraphSource === "default" ||
   (config.verify === true && config.verifierModelSource === "default") ||
   (opts.ranker === true && config.rankerSource === "default");
 
 /** `model`, `verifier_model`, `effort` and `mode` that came from the file, for a log line; undefined when none did. */
 export function fileSettingsNote(
   config: Pick<EngineConfig, "model" | "modelSource" | "effort" | "effortSource" | "mode" | "modeSource"> &
-    Partial<Pick<EngineConfig, "ranker" | "rankerSource" | "verifierModel" | "verifierModelSource">>,
+    Partial<
+      Pick<EngineConfig, "ranker" | "rankerSource" | "contextGraph" | "contextGraphSource" | "verifierModel" | "verifierModelSource">
+    >,
   where: string,
 ): string | undefined {
   const parts = [
@@ -527,6 +548,7 @@ export function fileSettingsNote(
     ...(config.effortSource === "file" ? [`effort ${config.effort}`] : []),
     ...(config.modeSource === "file" ? [`mode ${config.mode}`] : []),
     ...(config.rankerSource === "file" ? [`ranker ${config.ranker}`] : []),
+    ...(config.contextGraphSource === "file" ? [`context_graph ${config.contextGraph}`] : []),
   ];
   return parts.length === 0 ? undefined : `${parts.join(", ")} from ${SETTINGS_PATH} at ${where}`;
 }
