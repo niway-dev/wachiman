@@ -41,12 +41,27 @@ What this means:
   from creating a new `v*` tag that does not exist yet.
 - Nothing here is a separate GitHub "immutable releases" setting; this page does not claim one.
 
+The first ruleset covers only `main`. `release/v1` is a branch that runs the release secrets and
+`npm publish`, so it needs the same protection (a pull request required, no deletion, no
+force-push); until the ruleset's branch pattern includes `refs/heads/release/v1`, anyone with write
+access can push to it and start a release. On 2026-12-09 the `production` and `npm` environments had no
+deployment branch policy, so they accept it; if one is added, it must allow `release/v1` as well as
+`main`. Both are settings the owner changes, not files here.
+
 Tracking issue for the floating tag: [#8](https://github.com/niway-dev/wachiman/issues/8).
 
 ## How a release happens
 
-1. Changes land on `main` with Conventional Commit titles (see the README, "Commit messages").
-2. On every push to `main`, `.github/workflows/release-please.yml` opens or updates one pull
+This is the maintenance branch of the 1.x line, `release/v1`. The branch runs its own copy of
+`release-please.yml`, which releases `v1.x.y` from here (`target-branch: release/v1`), moves the
+floating `v1` tag and publishes to npm as `latest`. When 2.0.0 becomes stable and takes `latest`, change
+the `tag=latest` line of the `publish` job in this branch's workflow to a 1.x tag such as `release-v1` (not `v1`: npm refuses a tag that is a valid semver range), so a 1.x
+patch does not take `latest` back. Version 2 releases from `main`, first as betas
+(see `docs/releasing.md` on `main`). Fixes reach this branch by cherry-pick from `main`, in a pull
+request whose base is `release/v1`.
+
+1. Changes land on `release/v1` with Conventional Commit titles (see the README, "Commit messages").
+2. On every push to `release/v1`, `.github/workflows/release-please.yml` opens or updates one pull
    request titled `chore: release X.Y.Z`. It bumps `package.json` and adds a section to
    `CHANGELOG.md` from the commits since the last release. `feat:` is a minor bump, `fix:` a
    patch, and `feat!:` or a `BREAKING CHANGE:` footer a major one. The other types are listed in
@@ -141,7 +156,7 @@ budget, a permission, the caller template, or a security statement.
 
 When a release includes such a change, use a visible type for the commit (`fix:`, `feat:`), or
 add a line to the release notes by hand. Do that last, right before merging the release pull
-request: release-please regenerates the pull request when new commits land on `main`, so earlier
+request: release-please regenerates the pull request when new commits land on `release/v1`, so earlier
 manual edits can be overwritten. The same pass is where to remove duplicate entries: the 1.3.0 section of
 `CHANGELOG.md` lists each of its features twice.
 
@@ -187,8 +202,8 @@ maintainer's release process; they do not appear in any consumer setup.
 Add it under Settings, Environments, `production` (create it if missing), "Add environment
 secret". The release job declares `environment: production`; repository-level secrets are still
 readable, but an environment secret with the same name takes precedence. Do not add required
-reviewers or a wait timer to this environment: the job runs on every push to `main` and would block
-on them.
+reviewers or a wait timer to this environment: the job runs on every push to `release/v1` (and to `main`, in its own copy of the workflow) and
+would block on them.
 
 ## Rules
 
@@ -220,14 +235,16 @@ on them.
 
 ## Hotfix
 
-1. Branch from `main`, fix, and open a pull request titled `fix: ...`.
+1. Land the fix on `main` first, so 2.0 has it. Then branch from `release/v1`, cherry-pick it, and open
+   a pull request titled `fix: ...` whose base is `release/v1`. A fix that only 1.x needs goes straight
+   to that branch.
 2. Merge it. The release pull request updates itself to the next patch version.
 3. Merge the release pull request. `v1` moves to the fix for every caller that follows it. Dependabot
    offers the fix to each consumer that holds an exact tag and has it enabled.
 
-If `main` has unreleased work that must not ship yet, hold the release PR unmerged only if the
-other changes are already acceptable to ship, because it contains everything on `main`. There is
-no maintenance branch: if one is ever needed, add a second release-please configuration for it.
+If `release/v1` has unreleased work that must not ship yet, hold the release PR unmerged only if the
+other changes are already acceptable to ship, because it contains everything on `release/v1`. A fix
+for 1.x is cherry-picked here from `main`.
 
 ## Before merging a release pull request
 

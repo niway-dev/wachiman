@@ -1,7 +1,11 @@
 name: Release Please
 
+# This copy lives on the maintenance branch `release/v1` and releases only the 1.x line from it. The
+# copy on `main` releases 2.0 (as betas first) and never runs for a push here, and this copy never
+# runs for a push to `main`; each branch runs the workflow file it holds (docs/releasing.md).
+#
 # Maintains one release PR (version bump in package.json + CHANGELOG.md) from Conventional
-# Commits on main. Merging it creates the exact tag vX.Y.Z and a GitHub Release. Then the
+# Commits on release/v1. Merging it creates the exact tag vX.Y.Z and a GitHub Release. Then the
 # last step moves the floating major tag (v1) to the release commit.
 # When it cuts a release, the same run then verifies the tagged commit and publishes the package
 # to npm (jobs `verify-tests`, `verify` and `publish` below). That lives in this workflow on purpose: a workflow
@@ -11,14 +15,16 @@ name: Release Please
 
 on:
   push:
-    branches: [main]
+    branches: [release/v1]
 
 permissions:
   contents: write
   pull-requests: write
 
 concurrency:
-  group: release-please
+  # One group per branch. The copy on main uses `release-please`; sharing it would let a push to main
+  # replace a release cut that is still waiting here (a group keeps one pending run, the newest).
+  group: release-please-release-v1
   # Never cancel a half-finished release cut; queue instead.
   cancel-in-progress: false
 
@@ -34,7 +40,7 @@ jobs:
       sha: ${{ steps.rp.outputs.sha }}
     # The release tokens live in the `production` environment, as in the maintainer's other
     # repositories, so the job must declare it to read them. This workflow only runs on pushes
-    # to main; keep the environment's deployment branch policy allowing main, and do not add
+    # to release/v1; keep the environment's deployment branch policy allowing release/v1, and do not add
     # required reviewers to it, or every release cut would wait for a manual approval.
     environment: production
     steps:
@@ -45,6 +51,8 @@ jobs:
           # Falls back to GITHUB_TOKEN so the release PR still opens before the secret exists,
           # but without CI running on it.
           token: ${{ secrets.RELEASE_PLEASE_TOKEN || secrets.GITHUB_TOKEN }}
+          # Without target-branch the action releases the repository's default branch (main), not this one.
+          target-branch: release/v1
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
 
