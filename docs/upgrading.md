@@ -30,10 +30,19 @@ the pin.
 
 Wachiman 2.0.0 is a breaking release. It turns on the review capabilities that 1.x kept off, removes
 settings that 1.x had deprecated, and replaces per-run cost gates with a limit per day. The reasons are in
-[ADR 0080](adr/0080-version-2-turns-the-proven-review-capabilities-on-by-default-and-limits-spend-by-day.md).
+[ADR 0080](adr/0080-version-2-ships-as-a-beta-that-turns-the-new-review-capabilities-on-by-default-and-limits-spend-by-day.md).
 A caller on `@v1` keeps the 1.x behavior until you edit its pin; nothing here reaches it by itself.
 
-1. **Change the pin** in your caller file from `@v1` to `@v2` (or to an exact `v2.x.y` tag).
+**2.0 ships first as a beta.** The releases `v2.0.0-beta.1`, `v2.0.0-beta.2` and so on are published from
+`main` as pre-releases until the new defaults are measured; the stable `2.0.0` follows. A beta never moves
+`@v1` and never becomes the default of `wachiman init` or of the caller template, and the floating `@v2`
+tag does not exist until the stable release. To try a beta, pin its exact tag, and read the
+[Releases page](https://github.com/niway-dev/wachiman/releases) for the newest one. The CLI of a beta is on
+the npm tag `next`: `npm install -g wachiman@next`. Do not point a repository you depend on at a beta.
+The 1.x line keeps getting fixes on its own branch ([releasing.md](releasing.md#maintaining-1x-on-releasev1)).
+
+1. **Change the pin** in your caller file from `@v1` to the exact tag of the beta, `@v2.0.0-beta.N`, or,
+   once the stable release exists, to `@v2` (or an exact `v2.x.y` tag).
 2. **Add `actions: read`** to the caller's `permissions:` (the job that calls `review.yml`). The daily run
    limit counts the repository's pull request runs through the GitHub API with the job's own token.
    Without the permission the count cannot be read, the limit does not apply, and the run logs one warning.
@@ -49,7 +58,7 @@ A caller on `@v1` keeps the 1.x behavior until you edit its pin; nothing here re
 
 | Capability | v1 default | v2 default | Turn it off |
 | --- | --- | --- | --- |
-| `patrol` | One review call per batch | Patrol v2: the lean adversarial prompt, a checked hunk ledger, the Context Graph and risk-aware escalation ([ADR 0076](adr/0076-patrol-v2-adds-a-checked-hunk-ledger-as-an-opt-in-review-mode.md)) | `WACHIMAN_EXP_PROMPT=v1` |
+| `patrol` | One review call per batch | Patrol v2: the lean adversarial prompt, a checked hunk ledger, the Context Graph ([ADR 0076](adr/0076-patrol-v2-adds-a-checked-hunk-ledger-as-an-opt-in-review-mode.md)) | `WACHIMAN_EXP_PROMPT=v1` |
 | Verifier | off | on, on the default verifier model | the `verify: false` input, or `WACHIMAN_VERIFY=0` |
 | Context Graph | off | on | `WACHIMAN_CONTEXT_GRAPH=0` |
 | `memory_proposals` | off | on | the `memory_proposals: false` input, or `WACHIMAN_MEMORY_PROPOSALS=0` |
@@ -76,16 +85,21 @@ multi-provider ensemble, `pr_confidence` and `--history`.
 Detective's K9 calls are not a setting any more. The machinery stays in the engine as an internal
 research hook and is not documented or supported.
 
-### The two lines the release pull request changes
+### The two lines the stable release pull request changes
 
-The caller template and the default pin of `wachiman init` name `@v1` until the release exists, because a
-test compares them with the package's major. The release pull request that publishes 2.0.0 (the
-`chore: release 2.0.0` pull request that release-please opens) makes exactly two more edits:
+The caller template and the default pin of `wachiman init` name `@v1` through every beta, because a
+test compares them with the package version: a stable version must equal the package major, and a
+pre-release such as `2.0.0-beta.1` keeps the previous major (`v1`). The release pull request that
+publishes the stable 2.0.0 (the `chore: release 2.0.0` pull request that release-please opens once the beta
+configuration is removed, see [releasing.md](releasing.md#pre-releases-of-a-new-major)) makes exactly two
+more edits:
 
 - `src/init/options.ts`: `DEFAULT_WORKFLOW_REF = "v2"`.
 - `templates/wachiman-review-caller.yml`: `@v1` becomes `@v2`.
 
-Nothing else may follow `@v2` before that release, and no `@v1` consumer is touched by it.
+Nothing else may follow `@v2` before that release, and no `@v1` consumer is touched by it. The beta
+releases do not rewrite the pins in [install.md](install.md), this page or [cli.md](cli.md): they stay on the
+latest stable release until the stable 2.0.0.
 
 ### Limits you can now set
 
