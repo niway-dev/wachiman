@@ -88,7 +88,7 @@ call: it fails when a source file with a network call site is not cited in the t
 or when a URL host in the source is not named in this section. The test scans `src`, `bin`,
 `scripts` and `templates`; the rows for `.github/workflows` are kept by hand.
 
-`wachiman local --allow-web-fetch` also uses the web row below, and `wachiman local` and `wachiman ask` on your laptop otherwise use only the first two rows below (or the `codex` row instead of the first, with `WACHIMAN_PROVIDER=codex`), plus the usage-summary row if you opted in. `wachiman local` will also use the TypeSafe row, after you opt in to the ranker. They never call the GitHub API, `gh` or the ledger. `wachiman setup` (not `local` or `ask`) can download ripgrep from github.com, see the ripgrep row below.
+`wachiman local --allow-web-fetch` also uses the web row below, and `wachiman local` and `wachiman ask` on your laptop otherwise use only the first two rows below (or the `codex` row instead of the first, with `WACHIMAN_PROVIDER=codex`; with `WACHIMAN_K9_PROVIDERS` set, `wachiman local` also uses the `codex` row for the K9 units it names, and the rest still use the first), plus the usage-summary row if you opted in. `wachiman local` will also use the TypeSafe row, after you opt in to the ranker. They never call the GitHub API, `gh` or the ledger. `wachiman setup` (not `local` or `ask`) can download ripgrep from github.com, see the ripgrep row below.
 
 | Destination | When | What is sent | Where in the code |
 | --- | --- | --- | --- |

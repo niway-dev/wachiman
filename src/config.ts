@@ -1,6 +1,6 @@
 /** The `WACHIMAN_*` settings, read once. */
-import { DEFAULT_MODELS } from "./providers";
-import { DEFAULT_MODE, REVIEW_MODES, parseMode, retiredModeNotice, type ReviewMode } from "./lenses";
+import { DEFAULT_MODELS, PROVIDER_NAMES } from "./providers";
+import { DEFAULT_MODE, K9_UNITS, REVIEW_MODES, parseMode, retiredModeNotice, type ReviewMode } from "./lenses";
 import { EXP_PROMPT_VERSIONS, type ExpPromptVersion } from "./prompt-v2";
 import { DEFAULT_CALL_TIMEOUT_S, DEFAULT_EFFORT, DEFAULT_MAX_TURNS, EFFORTS, type Effort } from "./providers/types";
 
@@ -260,7 +260,20 @@ export interface EngineConfig {
    * read from `.wachiman.yml`. Any other value is a usage error.
    */
   expPrompt?: ExpPromptVersion;
+  /**
+   * `WACHIMAN_K9_PROVIDERS`, read only by `wachiman local` (`loadConfig` with `local: true`): the K9
+   * units that run on another provider, keyed by unit id. Absent: every unit runs on the
+   * primary provider. Set in a CI run, it is refused.
+   */
+  k9Providers?: Record<string, K9ProviderSetting>;
 }
+
+export interface K9ProviderSetting {
+  provider: (typeof PROVIDER_NAMES)[number];
+  model: string;
+}
+
+export const K9_PROVIDERS_ENV = "WACHIMAN_K9_PROVIDERS";
 
 export const DEFAULT_CONTEXT_GRAPH_BYTES = 24 * 1024;
 
@@ -361,9 +374,45 @@ export function removedSettingNotices(env: Env): string[] {
   return notices;
 }
 
-export function loadConfig(env: Env, warn: (line: string) => void = console.error): EngineConfig {
+/**
+ * `WACHIMAN_K9_PROVIDERS`: comma-separated `unit=provider:model` pairs, such as
+ * `outside=codex:gpt-6.1-sol,twice=codex:gpt-6.1-sol`. Only `codex` is accepted (ADR 0081). Each unit
+ * may appear once; the unit ids are the K9 units of `lenses.ts`.
+ */
+export function parseK9Providers(raw: string): Record<string, K9ProviderSetting> {
+  const pairs = raw
+    .split(",")
+    .map((item) => item.trim())
+    .filter((item) => item !== "");
+  if (pairs.length === 0) throw new UsageError(`${K9_PROVIDERS_ENV} names no K9 unit; write unit=provider:model pairs.`);
+  const unitIds = K9_UNITS.map((unit) => unit.id);
+  const out: Record<string, K9ProviderSetting> = {};
+  for (const pair of pairs) {
+    const match = /^([a-z]+)\s*=\s*([a-z-]+)\s*:\s*([A-Za-z0-9._-]+)$/.exec(pair);
+    if (!match)
+      throw new UsageError(`${K9_PROVIDERS_ENV} takes unit=provider:model pairs, such as outside=codex:gpt-6.1-sol; got "${pair}".`);
+    const [, unit, provider, model] = match;
+    if (!unitIds.includes(unit))
+      throw new UsageError(`${K9_PROVIDERS_ENV}: "${unit}" is not a K9 unit; the units are ${unitIds.join(", ")}.`);
+    if (provider !== "codex") {
+      throw new UsageError(`${K9_PROVIDERS_ENV}: only codex can run a K9 unit on another provider; "${provider}" is not supported.`);
+    }
+    if (Object.hasOwn(out, unit)) throw new UsageError(`${K9_PROVIDERS_ENV} names the K9 unit "${unit}" twice.`);
+    out[unit] = { provider, model };
+  }
+  return out;
+}
+
+/** `options.local` is true only from `openLocalSession`; any other caller refuses `WACHIMAN_K9_PROVIDERS` (ADR 0081). */
+export function loadConfig(env: Env, warn: (line: string) => void = console.error, options: { local?: boolean } = {}): EngineConfig {
   for (const notice of removedSettingNotices(env)) warn(notice);
   const get = (name: string) => readSetting(env, name);
+  const k9ProvidersRaw = env[K9_PROVIDERS_ENV]?.trim() || undefined;
+  if (k9ProvidersRaw !== undefined && !options.local) {
+    throw new UsageError(
+      `${K9_PROVIDERS_ENV} works only with \`wachiman local\`: a CI review stays on one provider and one key. Unset it for this run.`,
+    );
+  }
   const number = (name: string, fallback: number, integer = false) => {
     const raw = get(name);
     if (raw === undefined) return fallback;
@@ -549,6 +598,7 @@ export function loadConfig(env: Env, warn: (line: string) => void = console.erro
     limitMode,
     limitBypass: bypass === "1" || bypass === "true",
     ledgerUnavailable,
+    k9Providers: k9ProvidersRaw === undefined ? undefined : parseK9Providers(k9ProvidersRaw),
   };
 }
 

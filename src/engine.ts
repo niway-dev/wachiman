@@ -2421,6 +2421,8 @@ export interface CoreDeps {
   provider: ProviderAdapter;
   /** The verifier's adapter, on its own model (ADR 0027). Default: `provider`. */
   verifier?: ProviderAdapter;
+  /** K9 units that run on another provider, keyed by unit id (`WACHIMAN_K9_PROVIDERS`, ADR 0081). */
+  k9Providers?: ReadonlyMap<string, { provider: ProviderAdapter; limits: CallLimits }>;
   /**
    * A read-only copy of the base commit, made only when the verifier has candidates and is about
    * to run, and released when it ends (ADR 0030 decision 4). Absent: the verifier cannot cite the
@@ -7300,7 +7302,7 @@ function callGaps(files: ReviewFile[], result: { output: ReviewOutput | undefine
 }
 
 /** The settings a provider call reads. `EngineConfig` and the core's options both carry them. */
-type CallLimits = Pick<EngineConfig, "maxTurns" | "callTimeoutS" | "model" | "trigger"> & { distributed?: DistributedContext };
+export type CallLimits = Pick<EngineConfig, "maxTurns" | "callTimeoutS" | "model" | "trigger"> & { distributed?: DistributedContext };
 
 /** One provider call over one batch, with the batch's diff inside the prompt. */
 async function reviewBatch(
@@ -7374,7 +7376,9 @@ async function reviewBatch(
         siblings.section +
         readNote +
         webSection;
-    const callDiff = !splitMode && (units.length > 0 || ownRuns) ? annotateDiff(files) : "";
+    // A unit on another provider takes its diff from this string, so the split layout still needs it.
+    const onAnotherProvider = units.some((unit) => core.k9Providers?.has(unit.id));
+    const callDiff = (!splitMode || onAnotherProvider) && (units.length > 0 || ownRuns) ? annotateDiff(files) : "";
     const v2 = ctx.expPrompt === "v2";
     const framing = () => ({
       describe: ctx.describe,
@@ -7400,31 +7404,48 @@ async function reviewBatch(
       ...(ctx.since ? { scope: scopeOf(ctx) } : {}),
       evidence: evidence ? `${ctx.expPrompt === "v2" ? EVIDENCE_PARAGRAPH_V2 : EVIDENCE_PARAGRAPH}\n${evidence}` : "",
     });
-    const k9Calls = units.map((unit) =>
+    const runK9 = (unit: K9Unit, on: Pick<CoreDeps, "provider"> & { limits: CallLimits }) =>
       attempt(
         () =>
           runProvider(
-            deps,
-            limits,
+            { ...deps, provider: on.provider },
+            on.limits,
             ctx.headDir,
             { operation: ctx.since ? "re-review" : "review", label: `${label} K9 ${unit.id}`, ...ctx.costTags },
-            splitMode
+            // The static prompt is a Claude Code layout: a unit on another provider gets the single-string prompt.
+            splitMode && on.provider === deps.provider
               ? {
                   systemPrompt: STATIC_REVIEW_SYSTEM_PROMPT,
                   sharedPrefix,
                   taskSuffix: buildK9TaskSuffix({ ...splitFraming(), unit, requireCoverage: ctx.k9Coverage === true }) + webSection,
                 }
-              : buildK9Prompt({ ...framing(), unit, requireCoverage: ctx.k9Coverage === true }) + webSection,
+              : buildK9Prompt({ ...framing(), unit, requireCoverage: ctx.k9Coverage === true }) +
+                  // The Codex adapter has no web fetch and throws on it: a unit on another provider gets neither the rule nor the tool.
+                  (on.provider === deps.provider ? webSection : ""),
             dir,
             budgetUsd,
             k9Schema,
             readDirs,
-            ctx.allowWebFetch === true,
+            ctx.allowWebFetch === true && on.provider === deps.provider,
             ctx.exec && unit.id === "repro" ? EXEC_ALLOWED_BASH_PATTERNS : undefined,
           ),
         budgetUsd,
-      ).then((r) => ({ unit, r })),
-    );
+      );
+    // The fallback rule: ADR 0081, decision 4.
+    const k9Calls = units.map(async (unit) => {
+      const alt = core.k9Providers?.get(unit.id);
+      const primary = { provider: deps.provider, limits };
+      if (!alt) return { unit, r: await runK9(unit, primary), runOn: primary };
+      const first = await runK9(unit, { provider: alt.provider, limits: alt.limits });
+      if (first.ok && !first.value.isError) return { unit, r: first, runOn: { provider: alt.provider, limits: alt.limits } };
+      deps.warn(
+        `K9 unit ${unit.id} failed on ${alt.provider.name} (${first.ok ? (first.value.errorText ?? (first.value.structuredOutput === undefined ? "no structured output" : first.value.terminalReason)) : first.error}); falling back to ${deps.provider.name}.`,
+      );
+      const prior = first.ok
+        ? { costUsd: first.value.costUsd, turns: first.value.turns, usage: first.value.usage ?? NO_USAGE }
+        : { costUsd: first.costUsd, turns: 0, usage: NO_USAGE as TokenUsage };
+      return { unit, r: await runK9(unit, primary), runOn: primary, prior };
+    });
     const ownCall =
       ownRuns && ctx.ownPrompt
         ? attempt(
@@ -7486,7 +7507,7 @@ async function reviewBatch(
       allFiles: ctx.allFiles ?? new Set(files.map((f) => f.filename)),
       changedFiles: ctx.changedFiles ?? new Set(),
     };
-    const k9 = settleK9Calls(deps, limits, await Promise.all(k9Calls), files, scope, ctx.headDir, carried, ctx.k9Coverage === true);
+    const k9 = settleK9Calls(deps, await Promise.all(k9Calls), files, scope, ctx.headDir, carried, ctx.k9Coverage === true);
     const own = settleOwnCall(deps, limits, ownCall && (await ownCall), files, scope, ctx.headDir, carriedOwn);
     if (!call.ok) {
       deps.warn(`A batch call failed: ${call.error}`);
@@ -7650,8 +7671,12 @@ type K9Settled = { findings: Finding[]; settled: Set<string>; dropped: Set<strin
 /** Why: docs/costs.md and docs/specs/2026-12-02-review-modes-design.md, "Failures". */
 function settleK9Calls(
   deps: CoreDeps,
-  limits: Pick<CallLimits, "model">,
-  calls: { unit: K9Unit; r: Awaited<ReturnType<typeof attempt<Awaited<ReturnType<typeof runProvider>>>>> }[],
+  calls: {
+    unit: K9Unit;
+    r: Awaited<ReturnType<typeof attempt<Awaited<ReturnType<typeof runProvider>>>>>;
+    runOn: { provider: ProviderAdapter; limits: Pick<CallLimits, "model"> };
+    prior?: { costUsd: number; turns: number; usage: TokenUsage };
+  }[],
   files: ReviewFile[],
   scope: ReviewScope,
   headDir: string,
@@ -7667,8 +7692,13 @@ function settleK9Calls(
     usage: NO_USAGE as TokenUsage,
   };
   const batchFiles = new Set(files.map((f) => f.filename));
-  for (const { unit, r } of calls) {
+  for (const { unit, r, runOn, prior } of calls) {
     total.dropped.delete(unit.id);
+    if (prior) {
+      total.costUsd += prior.costUsd;
+      total.turns += prior.turns;
+      total.usage = addUsage(total.usage, prior.usage);
+    }
     if (!r.ok) {
       total.dropped.add(unit.id);
       total.costUsd += r.costUsd;
@@ -7691,7 +7721,7 @@ function settleK9Calls(
       const findingRows = rows.filter((row) => (row as { outcome?: unknown } | null)?.outcome === "finding").length;
       deps.log(`K9 unit ${unit.id}: ${rows.length} checked_sites, ${findingRows} of them findings`);
     } else if (coverage) deps.warn(`K9 unit ${unit.id} returned no checked_sites list.`);
-    const found = batchFileFindings(deps, raw, headDir, batchFiles, scope, callSource(deps, limits, `k9:${unit.id}`, r.value.model));
+    const found = batchFileFindings(deps, raw, headDir, batchFiles, scope, callSource(runOn, runOn.limits, `k9:${unit.id}`, r.value.model));
     deps.log(`K9 unit ${unit.id}: ${found.length} finding(s), ${r.value.turns} turns, $${r.value.costUsd.toFixed(2)}`);
     total.findings.push(...found);
   }
@@ -7788,8 +7818,13 @@ async function reviewBatchBackingOff(...args: Parameters<typeof reviewBatch>): P
   };
 }
 
-function callSource(deps: CoreDeps, limits: Pick<CallLimits, "model">, call: FindingCall, ranOn: string | undefined): FindingSource {
-  return { call, provider: deps.provider.name, model: ranOn ?? limits.model };
+function callSource(
+  runOn: Pick<CoreDeps, "provider">,
+  limits: Pick<CallLimits, "model">,
+  call: FindingCall,
+  ranOn: string | undefined,
+): FindingSource {
+  return { call, provider: runOn.provider.name, model: ranOn ?? limits.model };
 }
 
 /** What every provider call may use: reading the checkout and its scratch folder, nothing that runs or writes. */

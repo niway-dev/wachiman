@@ -58,6 +58,7 @@ import {
   reviewChange,
   reviewOptionsOf,
   splitUnreviewable,
+  type CallLimits,
   type ReviewInput,
   type ReviewResult,
 } from "./engine";
@@ -478,6 +479,7 @@ export interface LocalSession {
   profileNote?: string;
   provider: ProviderAdapter;
   verifier?: ProviderAdapter;
+  k9Providers?: ReadonlyMap<string, { provider: ProviderAdapter; limits: CallLimits }>;
   /** Set by Ctrl-C: every later call then fails at once. */
   state: { interrupted: boolean };
 }
@@ -536,9 +538,11 @@ export function openLocalSession(p: {
   scope?: SettingsScope;
   /** Receives the refs the settings commit was resolved from; pass the same box to `localScopeInput` as `refs`. */
   resolved?: ResolvedRefs;
+  /** Only `wachiman local` runs K9 units, so only it opens `WACHIMAN_K9_PROVIDERS`. */
+  k9?: boolean;
 }): LocalSession {
   const { env, repoDir, deps } = p;
-  const fromEnv = loadConfig(env, p.stderr);
+  const fromEnv = loadConfig(env, p.stderr, { local: true });
   // `--verify` / `--no-verify` before the file is read: the file's `verifier_model` is read only for a run that verifies.
   const loadedEnv = p.verify === undefined ? fromEnv : { ...fromEnv, verify: p.verify };
   const codex = localCodexAllowed(loadedEnv.provider, env, p);
@@ -552,7 +556,13 @@ export function openLocalSession(p: {
     trigger: undefined,
     verify: p.verify ?? loaded.verify,
   };
-  if (codex) return openLocalCodexSession(config, env, p.stderr, deps);
+  if (!p.k9 && loaded.k9Providers) {
+    p.stderr("note: WACHIMAN_K9_PROVIDERS is not used here: K9 units run only in wachiman local.");
+  }
+  if (codex) {
+    const session = openLocalCodexSession(config, env, p.stderr, deps);
+    return { ...session, k9Providers: p.k9 ? openK9Providers(config, env, p.stderr, deps, session.state) : undefined };
+  }
   // Before the provider exists; the adapter's own check in preflight() is the second line.
   if (env.ANTHROPIC_API_KEY) throw new UsageError(SUBSCRIPTION_KEY_REFUSAL);
 
@@ -618,7 +628,52 @@ export function openLocalSession(p: {
       )
     : undefined;
   verifier?.preflight();
-  return { config, profile, profileNote, provider, verifier, state };
+  const k9Providers = p.k9 ? openK9Providers(config, env, p.stderr, deps, state) : undefined;
+  return { config, profile, profileNote, provider, verifier, k9Providers, state };
+}
+
+/** The most seconds one K9 call on Codex may take (ADR 0081, decision 3). A lower `WACHIMAN_CALL_TIMEOUT_S` still wins. */
+export const K9_CODEX_CALL_TIMEOUT_S = 300;
+
+/** The adapters of `WACHIMAN_K9_PROVIDERS`, built and preflighted before any call (ADR 0081). */
+function openK9Providers(
+  config: EngineConfig,
+  env: Record<string, string | undefined>,
+  stderr: (line: string) => void,
+  deps: LocalDeps,
+  state: { interrupted: boolean },
+): LocalSession["k9Providers"] {
+  const setting = config.k9Providers;
+  if (!setting) return undefined;
+  const entries = Object.entries(setting);
+  const signIn = codexSignInHome(env);
+  const map = new Map<string, { provider: ProviderAdapter; limits: CallLimits }>();
+  for (const [unit, { model }] of entries) {
+    const provider = interruptible(
+      (deps.getProvider ?? defaultGetProvider)("codex", {
+        ...config,
+        model,
+        effort: config.effort,
+        dryRun: false,
+        auth: "subscription",
+        signInHome: signIn,
+      }),
+      state,
+    );
+    provider.preflight();
+    map.set(unit, {
+      provider,
+      limits: {
+        maxTurns: config.maxTurns,
+        callTimeoutS: Math.min(config.callTimeoutS, K9_CODEX_CALL_TIMEOUT_S),
+        model,
+        trigger: config.trigger,
+      },
+    });
+  }
+  const summary = entries.map(([unit, s]) => `${unit} on ${s.provider} (${s.model})`).join(", ");
+  stderr(`k9 providers: ${summary}${config.lenses === undefined ? "; they run only when WACHIMAN_LENSES selects K9 units" : ""}`);
+  return map;
 }
 
 /**
@@ -817,6 +872,7 @@ export async function runLocal(
     profileNote,
     provider,
     verifier,
+    k9Providers,
     state,
   } = openLocalSession({
     profile: args.profile,
@@ -828,6 +884,7 @@ export async function runLocal(
     stderr: io.stderr,
     deps,
     resolved,
+    k9: true,
     scope: {
       workingTree: args.workingTree,
       base: args.base,
@@ -1011,6 +1068,7 @@ export async function runLocal(
       {
         provider,
         ...(verifier ? { verifier } : {}),
+        ...(k9Providers ? { k9Providers } : {}),
         // The verifier reads the code before the change too; made once, only when there is something to check.
         ...(verifier
           ? {

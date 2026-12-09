@@ -27,9 +27,11 @@ import { explicitConfig } from "./test-config";
 
 /** Plays back one scripted answer per call and records what the core asked for. */
 class FakeProvider implements ProviderAdapter {
-  readonly name = "fake";
   readonly requests: ProviderRequest[] = [];
-  constructor(private readonly script: ((request: ProviderRequest) => Partial<ProviderResult>)[]) {}
+  constructor(
+    private readonly script: ((request: ProviderRequest) => Partial<ProviderResult>)[],
+    readonly name = "fake",
+  ) {}
   preflight() {}
   modelLabel() {
     return "Fake Model 1 via Fake CLI 0.1";
@@ -2020,5 +2022,144 @@ describe("bounded local execution (`exec`)", () => {
     expect(text).toContain("at most 5 commands");
     expect(text).toContain("30 seconds");
     expect(text).toContain("ten lines or fewer");
+  });
+});
+
+describe("K9 units on another provider (WACHIMAN_K9_PROVIDERS)", () => {
+  const finding = (title: string, line = 2) => ({
+    path: "src/a.ts",
+    line,
+    severity: "fix" as const,
+    topic: "bug" as const,
+    confidence: "high" as const,
+    title,
+    body: "It breaks.",
+  });
+  const isK9 = (request: ProviderRequest) => requestPromptText(request).includes("## Your only task:");
+  const UNIT_PHRASES = { between: "two things in sequence", outside: "takes from outside itself", twice: "enforces in two places" };
+  const TOPICS = { between: "security", outside: "perf", twice: "cleanup" } as const;
+  const unitOf = (request: ProviderRequest) =>
+    (Object.keys(UNIT_PHRASES) as (keyof typeof UNIT_PHRASES)[]).find((id) => requestPromptText(request).includes(UNIT_PHRASES[id]));
+  const k9Finding = (r: ProviderRequest) => ({ ...finding(`k9 ${unitOf(r)} found this`), topic: TOPICS[unitOf(r)!] });
+  const reviewAnswer = () => ({
+    costUsd: 0.2,
+    structuredOutput: out({ files_reviewed: ["src/a.ts"], findings: [finding("review found this", 1)], summary: "ok" }),
+  });
+  const k9Answer = (r: ProviderRequest) => ({
+    costUsd: 0.1,
+    structuredOutput: out({ files_reviewed: ["src/a.ts"], findings: [k9Finding(r)] }),
+  });
+  const primary = (calls: number) =>
+    new FakeProvider(Array.from({ length: calls }, () => (r: ProviderRequest) => (isK9(r) ? k9Answer(r) : reviewAnswer())));
+  const codexLimits = { maxTurns: 10, callTimeoutS: 300, model: "gpt-6.1-sol", trigger: undefined };
+  const codexAnswers = (...script: ((r: ProviderRequest) => Partial<ProviderResult>)[]) => new FakeProvider(script, "codex");
+  const withK9 = (main: FakeProvider, k9Providers: NonNullable<CoreDeps["k9Providers"]>) => {
+    const { deps, warnings, logs } = coreDeps(main);
+    return { deps: { ...deps, k9Providers }, warnings, logs };
+  };
+  const detective = () => options({ lenses: "all" });
+
+  test("a unit mapped to codex runs there alone; the others stay on the primary, and each finding names the call and provider that made it", async () => {
+    const main = primary(3);
+    const codex = codexAnswers((r) => ({
+      costUsd: 0.3,
+      structuredOutput: out({ files_reviewed: ["src/a.ts"], findings: [k9Finding(r)] }),
+    }));
+    const { deps } = withK9(main, new Map([["outside", { provider: codex, limits: codexLimits }]]));
+    const result = await reviewChange(branchInput(), detective(), deps);
+
+    expect(codex.requests).toHaveLength(1);
+    expect(unitOf(codex.requests[0])).toBe("outside");
+    expect(codex.requests[0].timeoutMs).toBe(300_000);
+    expect(main.requests.filter(isK9).map(unitOf).sort()).toEqual(["between", "twice"]);
+    expect(result.provider).toMatchObject({ k9Units: ["between", "outside", "twice"] });
+
+    const sources = new Map(result.findings.map((f) => [f.title, f.sources]));
+    expect(sources.get("k9 outside found this")).toEqual([{ call: "k9:outside", provider: "codex", model: "gpt-6.1-sol" }]);
+    expect(sources.get("k9 between found this")).toEqual([{ call: "k9:between", provider: "fake", model: result.provider.model }]);
+    expect(sources.get("review found this")).toEqual([{ call: "patrol", provider: "fake", model: result.provider.model }]);
+  });
+
+  test("a secondary call that reports a quota error reruns that unit once on the primary, logs it, and counts the failed call's cost", async () => {
+    const main = primary(4);
+    const codex = codexAnswers(() => ({
+      costUsd: 0.05,
+      terminalReason: "error",
+      isError: true,
+      errorText: "usage limit reached for this plan",
+    }));
+    const { deps, warnings } = withK9(main, new Map([["outside", { provider: codex, limits: codexLimits }]]));
+    const result = await reviewChange(branchInput(), detective(), deps);
+
+    expect(codex.requests).toHaveLength(1);
+    expect(main.requests.filter((r) => isK9(r) && unitOf(r) === "outside")).toHaveLength(1);
+    expect(
+      warnings.some((w) => w.endsWith("K9 unit outside failed on codex (usage limit reached for this plan); falling back to fake.")),
+    ).toBe(true);
+    const outside = result.findings.find((f) => f.title === "k9 outside found this");
+    expect(outside?.sources).toEqual([{ call: "k9:outside", provider: "fake", model: result.provider.model }]);
+    expect(result.execution.costUsdEstimate).toBeCloseTo(0.55, 5);
+    expect(result.execution.calls).toBe(5);
+  });
+
+  test("a secondary call that throws falls back the same way, with the thrown error in the log", async () => {
+    const main = primary(4);
+    const codex = codexAnswers(() => {
+      throw new Error("connection reset");
+    });
+    const { deps, warnings } = withK9(main, new Map([["outside", { provider: codex, limits: codexLimits }]]));
+    const result = await reviewChange(branchInput(), detective(), deps);
+
+    expect(warnings.some((w) => w.includes("K9 unit outside failed on codex") && w.includes("falling back to fake"))).toBe(true);
+    expect(result.findings.map((f) => f.title)).toContain("k9 outside found this");
+    expect(main.requests.filter((r) => isK9(r) && unitOf(r) === "outside")).toHaveLength(1);
+  });
+
+  test("an empty Codex answer, which the real adapter reports as an error result, falls back to the primary", async () => {
+    const main = primary(4);
+    const codex = codexAnswers(() => ({ costUsd: 0.05, terminalReason: "error", isError: true, structuredOutput: undefined }));
+    const { deps, warnings } = withK9(main, new Map([["outside", { provider: codex, limits: codexLimits }]]));
+    const result = await reviewChange(branchInput(), detective(), deps);
+
+    expect(warnings.some((w) => w.includes("K9 unit outside failed on codex") && w.includes("falling back to fake"))).toBe(true);
+    expect(main.requests.filter((r) => isK9(r) && unitOf(r) === "outside")).toHaveLength(1);
+    expect(result.findings.map((f) => f.title)).toContain("k9 outside found this");
+  });
+
+  test("a secondary answer with no output and no error flag is dropped and does not fall back", async () => {
+    const main = primary(3);
+    const codex = codexAnswers(() => ({ costUsd: 0.05, structuredOutput: undefined }));
+    const { deps, warnings } = withK9(main, new Map([["outside", { provider: codex, limits: codexLimits }]]));
+    const result = await reviewChange(branchInput(), detective(), deps);
+
+    expect(main.requests.some((r) => isK9(r) && unitOf(r) === "outside")).toBe(false);
+    expect(warnings.some((w) => w.includes("K9 unit outside returned no usable output"))).toBe(true);
+    expect(result.findings.map((f) => f.title)).not.toContain("k9 outside found this");
+    expect(result.provider.k9Dropped).toBe(1);
+  });
+
+  test("with web fetch allowed, a unit on codex gets neither the fetch tool nor the rule, and the primary's calls keep both", async () => {
+    const main = primary(3);
+    const codex = codexAnswers((r) => ({
+      costUsd: 0.3,
+      structuredOutput: out({ files_reviewed: ["src/a.ts"], findings: [k9Finding(r)] }),
+    }));
+    const { deps } = withK9(main, new Map([["outside", { provider: codex, limits: codexLimits }]]));
+    await reviewChange(branchInput(), options({ lenses: "all", allowWebFetch: true }), deps);
+
+    expect(codex.requests).toHaveLength(1);
+    expect(codex.requests[0].allowedTools).not.toContain("webfetch");
+    expect(requestPromptText(codex.requests[0])).not.toContain(WEB_FETCH_PARAGRAPH);
+    for (const r of main.requests) {
+      expect(r.allowedTools).toContain("webfetch");
+      expect(requestPromptText(r)).toContain(WEB_FETCH_PARAGRAPH);
+    }
+  });
+
+  test("without a map, every unit runs on the primary and no finding names another provider", async () => {
+    const main = primary(4);
+    const result = await reviewChange(branchInput(), detective(), coreDeps(main).deps);
+    expect(main.requests.filter(isK9)).toHaveLength(3);
+    for (const f of result.findings) expect(f.sources?.every((s) => s.provider === "fake")).toBe(true);
   });
 });
