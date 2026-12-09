@@ -129,7 +129,9 @@ function build(): Case[] {
 
   // The fixed fixture: test/support/temp-repo.ts `branchRepo()`, five files changed between main and feat/x.
   const repo = branchRepo();
-  // Every capability v2 turns on by default is pinned to what 1.x ran, so the same script measures the same work on both sides
+  // Every capability v2 turns on by default is pinned to what 1.x ran, except the prompt: `WACHIMAN_EXP_PROMPT` is not pinned because
+  // a base on main rejects `v1` (it accepts only `v2`), and the fake `claude` returns a fixed review, so the prompt text changes
+  // what is sent, not the work measured (an earlier measurement found it within noise). The rest keep the same work on both sides
   // of the comparison and the table shows the engine, not a default. The verifier alone is a second `claude` process per run
   // (about 17 ms on the fake). The context graph is pinned per case below, because one case measures it.
   const reviewEnv = {
