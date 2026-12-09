@@ -315,7 +315,7 @@ fails, for example on a quota or a timeout, the unit runs once more on the prima
 primary's own timeout, so a unit can take up to the Codex cap plus that timeout. The log names the
 fallback. Each finding's `sources` names the call and the provider that produced it. Only
 `codex` is accepted as the other provider, and the variable is refused with exit 2 outside
-`wachiman local`, so a CI review stays on one provider and one key; `wachiman ask` and `wachiman memory seed` ignore it. With no K9 unit selected, nothing runs on Codex and the log says so.
+`wachiman local`, so a CI review stays on one provider and one key; `wachiman ask` ignores it with a note, and `wachiman memory seed` refuses it like the CI entry points. With no K9 unit selected, nothing runs on Codex and the log says so.
 
 ### Which account `local` uses
 

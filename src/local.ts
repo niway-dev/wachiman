@@ -14,7 +14,6 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import {
-  K9_PROVIDERS_ENV,
   loadConfig,
   parseRanker,
   UsageError,
