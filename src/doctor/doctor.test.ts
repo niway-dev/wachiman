@@ -472,14 +472,16 @@ describe("configuration, profile and project rows", () => {
       expect(m.calls.filter((c) => c.binary === "claude").some((c) => c.env.CLAUDE_CODE_OAUTH_TOKEN === token)).toBe(true);
     });
 
-    test("on Windows a mixed-case spelling is stripped from the git, tar and ripgrep probes", () => {
+    test("on Windows the probes get the platform's case-insensitive allowlist, and a mixed-case token name is still stripped", () => {
       const m = machine({ auth: (dir) => signedIn(dir, { authMethod: "oauth_token" }) }, { platform: "win32" });
-      m.report({}, { Claude_Code_Oauth_Token: token });
+      m.report({}, { Path: "/usr/bin", Claude_Code_Oauth_Token: token });
       const others = m.calls.filter((c) => c.binary !== "claude");
       expect(others.map((c) => c.binary)).toEqual(expect.arrayContaining(["git", "tar"]));
-      const holds = (env: Record<string, string>) =>
-        Object.entries(env).some(([name, value]) => name.toUpperCase() === "CLAUDE_CODE_OAUTH_TOKEN" && value === token);
-      for (const call of others) expect(holds(call.env)).toBe(false);
+      for (const call of others) {
+        // `Path` is only forwarded when `buildChildEnv` is told the platform is win32, whatever the host is.
+        expect(call.env).toHaveProperty("Path", "/usr/bin");
+        expect(Object.keys(call.env).map((n) => n.toUpperCase())).not.toContain("CLAUDE_CODE_OAUTH_TOKEN");
+      }
     });
 
     test("with ANTHROPIC_API_KEY also set the environment row fails, and still reports the token as present", () => {

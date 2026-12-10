@@ -439,7 +439,7 @@ export function exitCodeOf(result: ReviewResult) {
 export function interruptible(
   provider: ProviderAdapter,
   state: { interrupted: boolean },
-  /** True for the signed-in Claude Code sessions: a call whose output holds a credential fails instead of reaching the report. */
+  /** See ADR 0082 decision 5. */
   refuseLeaks = false,
 ): ProviderAdapter {
   return {
@@ -452,8 +452,7 @@ export function interruptible(
       if (state.interrupted) throw new InterruptedError("the review was interrupted");
       try {
         const result = await provider.run(request);
-        // The local path has no posting step to refuse at, so the one place every output passes (review, verifier,
-        // ask, memory seed) is the call itself. The error names no value. See ADR 0082 decision 5.
+        // See docs/adr/0082-the-local-review-can-run-on-a-claude-code-subscription-token.md.
         if (
           refuseLeaks &&
           provider.leaksSecret([result.text ?? "", JSON.stringify(result.structuredOutput ?? null), result.errorText ?? ""])

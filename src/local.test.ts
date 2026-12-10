@@ -109,7 +109,6 @@ const LEAKY_RESULT = JSON.stringify({
     summary: "LEAK-SUMMARY-4471",
   },
 });
-/** An `ok` answer that echoes the subscription token in its summary; the stub swaps the placeholder for the token it was given. */
 const ECHO_TOKEN_RESULT = JSON.stringify({
   is_error: false,
   subtype: "success",
@@ -2503,9 +2502,8 @@ describe("wachiman local with CLAUDE_CODE_OAUTH_TOKEN (a remote or headless mach
   );
 
   test(
-    "an opaque token echoed in the model's output is withheld: not printed, not in the report, not in the history",
+    "an opaque token (only the exact-value check can catch it) echoed in the model's output is withheld: not printed, not in the report, not in the history",
     () => {
-      // Not shaped like an Anthropic key, so only the exact-value check can catch it.
       const token = "opaqueSubscriptionToken0123456789";
       const home = temp("wachiman-home-");
       const out = join(temp("wachiman-out-"), "report.md");
@@ -2516,10 +2514,10 @@ describe("wachiman local with CLAUDE_CODE_OAUTH_TOKEN (a remote or headless mach
         expect(r.stdout + r.stderr).not.toContain(token);
         expect(r.stderr).toContain("something shaped like a provider credential");
       }
-      // The report of a review whose only call was withheld is still written, without the token.
       expect(readFileSync(out, "utf8")).not.toContain(token);
-      const stored = Bun.spawnSync(["grep", "-rl", token, home]);
-      expect(stored.stdout.toString()).toBe("");
+      const files = readdirSync(home, { recursive: true, withFileTypes: true }).filter((e) => e.isFile());
+      expect(files.some((e) => e.parentPath.includes("history"))).toBe(true);
+      for (const e of files) expect(readFileSync(join(e.parentPath, e.name)).includes(token)).toBe(false);
     },
     { timeout: 30_000 },
   );
