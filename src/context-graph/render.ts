@@ -270,8 +270,7 @@ const FAMILIES = ["used bodies", "second hops and state writers"];
  * The outline and the files it genuinely covers: a file is covered when every changed symbol of it is rendered (none was past
  * the symbol cap, none was cut off the tail for the byte budget) and the budget kept what those symbols use, with at least
  * the first lines of each used body. Whatever else the outline says about a file, it cannot stand in for a text search of
- * the calls of a file that fails this test, so `<evidence>` keeps searching it in full. A test or generated file never passes it:
- * its symbols carry no uses.
+ * the calls of a file that fails this test, so `<evidence>` keeps searching it in full.
  */
 export type RenderedContextGraph = { text: string; coveredFiles: ReadonlySet<string> };
 
