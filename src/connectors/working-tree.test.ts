@@ -13,7 +13,7 @@ import {
   rmSync,
   utimesSync,
 } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { emptyRepo, commit, git, removeTempRepos } from "../../test/support/temp-repo";
 import { commentableLines, annotateDiff } from "../engine";
 import { addedLinesOf } from "../evidence";
@@ -261,6 +261,27 @@ test("linked worktrees use their own index, and paths scope only the selected lo
       expect(b.input.scope).toEqual(["a.ts"]);
       expect(readFileSync(join(b.input.headDir, "a.ts"), "utf8")).toBe("linked edit\n");
       expect(readFileSync(join(dir, "a.ts"), "utf8")).toBe("base\n");
+      expect(b.input.change.repository.name).toBe(basename(dir));
+      expect(b.input.change.describe).toBe(`the working tree of ${basename(dir)}`);
+    } finally {
+      b.release();
+    }
+  } finally {
+    git(dir, "worktree", "remove", "--force", linked);
+  }
+});
+test("linked worktree uses origin remote name in repository.name and describe", () => {
+  const dir = fixture();
+  git(dir, "reset", "--hard", "HEAD");
+  git(dir, "remote", "add", "origin", "https://github.com/acme/outlayr.git");
+  const linked = dir + "-linked";
+  try {
+    git(dir, "worktree", "add", "-b", "linked", linked);
+    writeFileSync(join(linked, "a.ts"), "linked edit\n");
+    const b = workingTreeInput({ repoDir: linked, mode: "all", paths: [], log: () => {}, warn: () => {} });
+    try {
+      expect(b.input.change.repository.name).toBe("outlayr");
+      expect(b.input.change.describe).toBe("the working tree of outlayr");
     } finally {
       b.release();
     }
