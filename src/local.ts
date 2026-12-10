@@ -456,14 +456,13 @@ export function interruptible(
         // See docs/adr/0082-the-local-review-can-run-on-a-claude-code-subscription-token.md.
         if (
           refuseLeaks &&
-          // An adapter without `leaksToken` is checked with its own `leaksSecret`: the gate never fails open.
           (provider.leaksToken ?? provider.leaksSecret).call(provider, [
             result.text ?? "",
             JSON.stringify(result.structuredOutput ?? null),
             result.errorText ?? "",
           ])
         ) {
-          throw new Error("the output holds the subscription token; it was withheld.");
+          throw new Error("the output holds a credential; it was withheld.");
         }
         return result;
       } catch (error) {

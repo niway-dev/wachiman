@@ -49,7 +49,7 @@ record narrows that last clause for one variable the user sets on purpose.
    posting step where the GitHub path refuses (`refuseLeak` in `src/engine.ts`), so each Claude
    provider call in `interruptible` (`src/local.ts`) is checked, for the review, the verifier,
    `ask` and `memory seed`: a call whose text, structured output or error text holds the exact
-   value of `CLAUDE_CODE_OAUTH_TOKEN` fails with "the output holds the subscription token; it was withheld." (no value), before its output
+   value of `CLAUDE_CODE_OAUTH_TOKEN` fails with "the output holds a credential; it was withheld." (no value), before its output
    reaches the report, `--output` or the history store. The check is
    `ClaudeCodeProvider.leaksToken`, separate from `leaksSecret`: it is on only in subscription mode
    (the one local mode that can forward the token), it is an optional method of the provider
