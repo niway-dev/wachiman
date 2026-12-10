@@ -714,11 +714,8 @@ describe("the CI subscription token (CLAUDE_CODE_OAUTH_TOKEN)", () => {
   });
 
   test("the key mode and named profiles strip the token, while the default local mode forwards a non-empty token", () => {
-    // Key mode: the token never reaches the child.
     expect(buildChildEnv(parent)).not.toHaveProperty("CLAUDE_CODE_OAUTH_TOKEN");
-    // A named profile (configDir set) keeps its own isolation: the ambient token is stripped.
     expect(buildChildEnv(parent, { auth: "subscription", configDir: "/iso" })).not.toHaveProperty("CLAUDE_CODE_OAUTH_TOKEN");
-    // The default local mode forwards a non-empty token, drops an empty one, and still drops the key.
     const child = buildChildEnv(parent, { auth: "subscription" });
     expect(child.CLAUDE_CODE_OAUTH_TOKEN).toBe(TOKEN);
     expect(child).not.toHaveProperty("ANTHROPIC_API_KEY");

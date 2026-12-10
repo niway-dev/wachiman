@@ -75,7 +75,7 @@ separate from the local `subscription` mode, and changes only this (`buildChildE
 
 | Variable | In `oauth-token` mode |
 | --- | --- |
-| `CLAUDE_CODE_OAUTH_TOKEN` | Passed (allowlisted only in this mode; the key and local modes never pass it) |
+| `CLAUDE_CODE_OAUTH_TOKEN` | Passed (allowlisted in this mode, and in the local mode on the `default` profile only, per [ADR 0082](../adr/0082-the-local-review-can-run-on-a-claude-code-subscription-token.md); the key mode and named profiles never pass it) |
 | `ANTHROPIC_API_KEY` | Never passed, even when set in the parent. `preflight()` does not refuse a key |
 | everything else | As in the key mode. None of the local mode's extras (`USER`, the isolated `CLAUDE_CONFIG_DIR`, `SUBSCRIPTION_ENV`, `--no-session-persistence`) |
 

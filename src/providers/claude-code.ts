@@ -147,7 +147,7 @@ export function buildChildEnv(
 ) {
   const subscription = opts.auth === "subscription";
   const token = opts.auth === "oauth-token";
-  // The default local profile (no configDir) forwards a subscription token too; named profiles do not.
+  // See docs/adr/0082-the-local-review-can-run-on-a-claude-code-subscription-token.md.
   const forwardToken = token || (subscription && !opts.configDir);
   // Windows names are case-insensitive and the search path is usually `Path`, so match them so.
   const windows = (opts.platform ?? process.platform) === "win32";
@@ -383,7 +383,7 @@ export class ClaudeCodeProvider implements ProviderAdapter {
   }
 
   leaksSecret(texts: string[]) {
-    // The token is checked in the CI token mode and in the local mode, which may forward it: it is a credential in the engine's environment.
+    // See docs/adr/0082-the-local-review-can-run-on-a-claude-code-subscription-token.md.
     return leaksKey(
       texts,
       process.env.ANTHROPIC_API_KEY ?? "",

@@ -186,11 +186,15 @@ function unregisteredManagedDirs(home: string, fs: DoctorFs, registered: Record<
     .sort();
 }
 
-/** Runs `<tool> --version` from a neutral directory with the allowlisted environment. */
+/** Runs `<tool> --version` from a neutral directory with the allowlisted environment, minus the subscription token: only `claude` gets it. */
 function probeBinary(ctx: DoctorContext, tool: string) {
+  // Case-insensitive: on Windows `buildChildEnv` keeps the parent's own spelling of the name.
+  const env = Object.fromEntries(
+    Object.entries(buildChildEnv(ctx.env, { auth: "subscription" })).filter(([name]) => name.toUpperCase() !== OAUTH_TOKEN_VAR),
+  );
   return ctx.spawn(tool, ["--version"], {
     cwd: ctx.neutralDir,
-    env: buildChildEnv(ctx.env, { auth: "subscription" }),
+    env,
     timeout: TIMEOUT_MS,
     maxBuffer: MAX_BUFFER,
     shell: false,
