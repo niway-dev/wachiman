@@ -2,18 +2,7 @@
  * What the local sinks share: the lines that must read the same in the terminal and in the
  * Markdown report. Every sink reads only the `ReviewResult` and computes no anchor.
  */
-import {
-  detail,
-  label,
-  neutralise,
-  oneLine,
-  priorityLead,
-  SEVERITY,
-  TOPIC,
-  type Finding,
-  type Profile,
-  type ReviewResult,
-} from "../engine";
+import { detail, neutralise, oneLine, priorityLead, SEVERITY, TOPIC, type Finding, type Profile, type ReviewResult } from "../engine";
 import { plainText, privateContextLine, type ResultSibling } from "../distributed";
 import type { Citation, ResultFinding } from "../formats";
 import { rankerRunLine } from "../ranker/line";
@@ -31,12 +20,12 @@ export type Reported = Finding & Partial<Pick<ResultFinding, "origin" | "originR
 /** What the verifier found, for the label: nothing for a finding nobody verified. */
 const statusOf = (f: Reported) => (f.verification && f.verification.status !== "unverified" ? f.verification.status : undefined);
 
-/** `Should · 🟠🐛 Fix · bug: <title> (confidence high, supported)`: `label` without the Markdown bold. */
-export const plainLabel = (f: Reported) =>
-  `${priorityLead(f)} · ${SEVERITY[f.severity].emoji}${TOPIC[f.topic].emoji} ${SEVERITY[f.severity].word} · ${TOPIC[f.topic].word}: ${neutralise(f.title)}${detail(f, statusOf(f))}`;
+const labelWith = (f: Reported, bold: string) =>
+  `${priorityLead(f)} · ${SEVERITY[f.severity].emoji}${TOPIC[f.topic].emoji} ${bold}${TOPIC[f.topic].word}: ${neutralise(f.title)}${detail(f, statusOf(f))}${bold}`;
 
-/** `Should · 🟠🐛 **Fix · bug: <title> (confidence high, supported)**`: the GitHub label plus the verdict, for a report. */
-export const markdownLabel = (f: Reported) => label(f, statusOf(f));
+export const plainLabel = (f: Reported) => labelWith(f, "");
+
+export const markdownLabel = (f: Reported) => labelWith(f, "**");
 
 /** `path:line` (with `base:` for the base commit); a line of a sibling is `member@sha7:path:line`, as the model writes it in text. */
 const cite = (c: Citation) =>

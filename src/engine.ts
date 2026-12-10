@@ -555,7 +555,7 @@ export const priorityLead = (f: Finding & { origin?: Origin; priority?: Priority
 
 /**
  * `Should · 🟠📝 **Fix · docs: stale cell (confidence high)**`: the label every list in the review
- * body and every local report shows, led by the priority word.
+ * body shows, led by the priority word. The local sinks print their own form (`src/sinks/common.ts`).
  */
 export const label = (f: Finding & { origin?: Origin; priority?: Priority }, status?: string) => oneLineLabel(priorityLead(f), f, status);
 
