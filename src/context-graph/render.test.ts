@@ -403,7 +403,13 @@ describe("test and generated symbols over budget", () => {
 
   test("symbols hidden as non-production do not count toward the 12 full-detail symbols", () => {
     const many = Array.from({ length: 12 }, (_, i) =>
-      symbolFact({ name: `p${i}`, signature: `export function p${i}() {`, startLine: i * 10 + 1, endLine: i * 10 + 4, changedLines: [i * 10 + 2] }),
+      symbolFact({
+        name: `p${i}`,
+        signature: `export function p${i}() {`,
+        startLine: i * 10 + 1,
+        endLine: i * 10 + 4,
+        changedLines: [i * 10 + 2],
+      }),
     );
     const nonProd = Array.from({ length: 4 }, (_, i) => testSymbol(`TestX${i}`));
     const prodOnly = bytes(renderContextGraph(graphWith(many)));
