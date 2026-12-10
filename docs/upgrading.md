@@ -53,8 +53,8 @@ The [Releases page](https://github.com/niway-dev/wachiman/releases) lists each r
 | Ref | What it is | Consequence |
 | --- | --- | --- |
 | Floating major tag, `@v1` | A tag the maintainer moves to each stable 1.x release. The default and the recommendation ([install.md](install.md)). | Each release, security fixes included, reaches you without a pull request. A release runs with your key before you have read it, and whoever can move the tag changes what runs. A breaking change ships as v2 and needs an edit. |
-| Exact tag, `@v1.26.0` | A release tag. The opt-in to hold one version. | Readable in your file. It changes only when you edit the file. See the limits below. | <!-- x-release-please-version -->
-| Full commit SHA, `@<40 characters>` | A commit. GitHub accepts it. | Does not depend on any tag rule. Unreadable by itself, so keep the version in a trailing comment, such as `# v1.26.0`. | <!-- x-release-please-version -->
+| Exact tag, `@v1.27.0` | A release tag. The opt-in to hold one version. | Readable in your file. It changes only when you edit the file. See the limits below. | <!-- x-release-please-version -->
+| Full commit SHA, `@<40 characters>` | A commit. GitHub accepts it. | Does not depend on any tag rule. Unreadable by itself, so keep the version in a trailing comment, such as `# v1.27.0`. | <!-- x-release-please-version -->
 
 ### What an exact tag guarantees, and what it does not
 

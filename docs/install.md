@@ -176,7 +176,7 @@ workflow runs from the pull request's own branch.
 2. In the repository's **Actions** tab, open the run named after your workflow (`Wachiman review`).
    The job summary starts with a line such as `Engine niway-dev/wachiman@<sha>`. That is the
    exact commit of the engine that ran with your key; it should be the commit your `uses:` ref points to: `v1` points to the latest stable 1.x release,
-   and `v1.26.0` to that release <!-- x-release-please-version -->
+   and `v1.27.0` to that release <!-- x-release-please-version -->
    (see the next section).
 3. The job installs Bun and Claude Code, checks the Claude Code download against a SHA-256, runs
    the review and posts it.
@@ -271,7 +271,7 @@ per release. A breaking change ships as v2, and moving to it means editing the `
 
 The cost is that a new release runs with your credentials before you have read it, and whoever can
 move `v1` runs code with your key. To hold one version instead, pin an exact release tag such as
-`@v1.26.0`, or a full commit SHA. <!-- x-release-please-version -->
+`@v1.27.0`, or a full commit SHA. <!-- x-release-please-version -->
 The rest of this section says what such a pin does and does not guarantee.
 
 **What a ref does.** `@v1`, an exact tag or a SHA each chooses the workflow file and the engine together. The workflow
@@ -288,7 +288,7 @@ release too. With an exact tag or a SHA they change when you change the pin or p
   admin bypass, which the release process needs for the floating alias. Someone with that
   authority could re-point a tag. A full 40-character commit SHA cannot be re-pointed, so it is
   the stronger pin against a moved tag. Read the commit a tag points to with
-  `git ls-remote https://github.com/niway-dev/wachiman refs/tags/v1.26.0`. <!-- x-release-please-version -->
+  `git ls-remote https://github.com/niway-dev/wachiman refs/tags/v1.27.0`. <!-- x-release-please-version -->
   The cost of a SHA is readability: add a trailing comment with the version, as this
   repository's own workflows do, so a person can tell what is pinned.
 - **It does not review the code for you.** A pin selects a release. Reading what it does is
