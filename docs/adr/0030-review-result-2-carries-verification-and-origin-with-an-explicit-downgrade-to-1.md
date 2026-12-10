@@ -11,6 +11,7 @@
   lands second must cross-reference the other Status line. Reuses
   [ADR 0003](0003-two-axis-finding-labels.md) and
   [ADR 0019](0019-a-review-core-behind-source-and-sink-ports-and-a-local-subscription-mode.md).
+  Amended 2026-12-09: an explicit verifier `inconclusive` verdict steps `high` confidence down one level to `medium` (`medium`, `low`, absent, and rejected/unanswered verdicts still land at `low`).
 - **Date:** 2026-11-09
 - **Spec:** [canonical design](../specs/2026-11-09-cli-and-verified-reviews-design.md),
   [types §5](../specs/2026-11-09-review-and-config-types.md),
