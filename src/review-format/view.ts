@@ -204,7 +204,7 @@ export interface ReviewView {
   contracts: { open: Contract[]; closed: Contract[] };
   /** The batches' prose, as the engine merged it (memory notices left out), raw. */
   batchProse: string;
-  /** What memory exceptions did and the "Muted by memory" list: visible, never collapsed (ADR 0057), raw. Empty when none. */
+  /** What memory exceptions did and the "Muted by memory" list: visible, never collapsed (docs/features/repository-memory.md), raw. Empty when none. */
   memoryNotices: string;
   coverage: { rows: BatchReport[]; estimate: boolean };
   footer: FooterView;
@@ -295,7 +295,7 @@ const MEMORY_NOTICE_START = new RegExp(
   `^(?:${[MEMORY_OVER_BUDGET, MEMORY_CONVENTIONS_NOTICE, MEMORY_ENTRY_NOTICE, MEMORY_EXCEPTIONS_NOT_APPLIED, MUTED_HEADING].map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})`,
 );
 
-/** The summary split at the first memory notice: the model's prose, then what the engine appended (ADR 0057 keeps that visible). */
+/** The summary split at the first memory notice: the model's prose, then what the engine appended (docs/features/repository-memory.md keeps that visible). */
 export function splitMemoryNotices(summary: string): { prose: string; notices: string } {
   const paragraphs = summary.split("\n\n");
   const at = paragraphs.findIndex((p) => MEMORY_NOTICE_START.test(p));

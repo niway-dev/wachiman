@@ -1,9 +1,9 @@
 /**
- * Memory in the review (ADR 0057): what a loaded memory does to a review's prompt and findings.
+ * Memory in the review (docs/features/repository-memory.md): what a loaded memory does to a review's prompt and findings.
  *
  * Conventions say how code is written here. They go into the discovery prompt, after the
  * hand-written instruction files, which win when they disagree (`renderConventions`). Which of them
- * go in: docs/adr/0075-memory-seed-is-a-memory-source-and-conventions-reach-the-prompt-only-in-scope.md.
+ * go in: docs/features/repository-memory.md.
  *
  * Invariants say a rule of correctness holds; a violation is a bug. They go into the discovery prompt
  * in their own section (`renderInvariants`), in scope like conventions, and never mute anything.
@@ -71,7 +71,7 @@ export const invariantsNotice = (counts: ConventionCounts | undefined): string |
     ? `${MEMORY_CONVENTIONS_NOTICE}${counts.inScope} of ${counts.loaded} invariants in scope for the reviewed files.`
     : undefined;
 
-/** See docs/adr/0075-memory-seed-is-a-memory-source-and-conventions-reach-the-prompt-only-in-scope.md */
+/** See docs/features/repository-memory.md */
 export function renderConventions(memory: MemoryLoad | undefined, reviewedPaths: string[]): string {
   const conventions = inScope(conventionsOf(memory), reviewedPaths);
   if (!memory || conventions.length === 0) return "";
@@ -186,7 +186,7 @@ export function planExceptions(
 }
 
 /**
- * The floor of ADR 0057: a Blocker or Fix finding, and a finding of any severity about security,
+ * The floor of docs/features/repository-memory.md: a Blocker or Fix finding, and a finding of any severity about security,
  * are never muted. The engine checks it twice, before asking and on the answer.
  */
 export const isProtected = (f: Pick<Finding, "severity" | "topic">) =>

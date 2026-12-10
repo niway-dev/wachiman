@@ -1,6 +1,6 @@
 /**
  * The pointer `wachiman init` writes into the repository's agent instruction file (decision 13 of
- * the repository memory design). It is two or three lines between stable markers: a re-run replaces
+ * docs/features/repository-memory.md). It is two or three lines between stable markers: a re-run replaces
  * the block between them and never adds a second one, and text outside the markers is kept byte for
  * byte. The file is `AGENTS.md` when it exists, else `CLAUDE.md` when it exists, else a new
  * `AGENTS.md`. The skill itself is not in the repository; `wachiman skills install` puts it on the

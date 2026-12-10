@@ -110,7 +110,7 @@ describe("wachiman-memory.yml", () => {
   });
 });
 
-// AC11 (docs/specs/2026-12-05-memory-seed-design.md decision 10): the remote seed is manual, its drafting job
+// AC11 (https://github.com/niway-dev/wachiman/blob/8c311238/docs/specs/2026-12-05-memory-seed-design.md decision 10): the remote seed is manual, its drafting job
 // holds the model key and no write permission, and its writing job holds a write token and no model key.
 describe("wachiman-memory-seed.yml", () => {
   const path = ".github/workflows/wachiman-memory-seed.yml";

@@ -1,8 +1,8 @@
 # Repository review instructions
 
 How a repository tells Wachiman what to look for, and what that can and cannot change. This page
-describes `v1.3.0`. There is no YAML configuration file and no policy folder yet; see
-[What does not exist yet](#what-does-not-exist-yet).
+describes `v1.3.0`. The settings file `.wachiman.yml` is in [configuration.md](configuration.md);
+there is no policy folder, see [What does not exist yet](#what-does-not-exist-yet).
 
 In one paragraph: Wachiman reads up to three plain-text files from your repository, at the pull
 request's **base commit**, and puts them in front of the model as instructions for that review.
@@ -39,8 +39,7 @@ What this means in practice:
   review body says so: "Review instructions changed: … the change takes effect after merge."
 - **For a stacked pull request**, the base commit is the commit GitHub reports for that pull
   request's own base branch, not the point where it left the default branch. Choosing the
-  merge-base instead is part of the proposed [ADR 0006](adr/0006-repository-review-policy.md) and
-  is not implemented.
+  merge-base instead is not implemented.
 - **The questions you ask on a pull request** (`/wachiman <question>`) read the same files from the
   same base commit. See [reviews.md](reviews.md).
 
@@ -105,9 +104,8 @@ Only three parts of that are held by code:
 - **Not enforced:** everything else. The prompt tells the model that instructions do not change
   the severity tests or the evidence rules, but no code checks that the model obeys. A rule such
   as "never report anything about tests" is an instruction the model may follow; the engine does
-  not verify it, and it does not mark the review when the model followed it. The proposal that
-  would make a downgrade explicit and visible (`severity_overrides`, ADR 0006) is not
-  implemented.
+  not verify it, and it does not mark the review when the model followed it. No setting makes
+  such a downgrade explicit and visible.
 
 ## An opt-in prompt instruction: sibling conventions
 
@@ -195,11 +193,10 @@ which instruction files it read.
 
 ## What does not exist yet
 
-[ADR 0006](adr/0006-repository-review-policy.md) proposes a policy folder (`.github/wachi/`) with
-a `wachi.yml` file, `rules/*.md`, `learned/*.md`, a `policy_dir` workflow input and
-`severity_overrides`. Its status is **proposed**, and none of it is implemented. [ADR
-0007](adr/0007-learned-memory-by-draft-pr.md) (a `/wachiman learn` command) is proposed and not
-implemented either. Do not create those files expecting them to be read.
+There is no policy folder (`.github/wachi/`), no `wachi.yml`, no `rules/*.md` or `learned/*.md`, no
+`policy_dir` workflow input, no `severity_overrides` and no `/wachiman learn` command. An earlier
+design proposed them and was never built. Do not create those files expecting them to be read.
+What a review learns lives in [repository memory](features/repository-memory.md).
 
 What is implemented is what this page describes: the focus file, `CLAUDE.md` and `AGENTS.md`,
 read from the base commit. Check an ADR's status line before relying on what it describes.

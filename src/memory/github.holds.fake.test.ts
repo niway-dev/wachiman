@@ -8,7 +8,7 @@ import { entryId } from "./entries";
 import { explicitConfig } from "../test-config";
 
 // `holds while` on the GitHub path is checked against every path the whole pull request touches,
-// old and new names included, even when the review is incremental (ADR 0057 decision 4).
+// old and new names included, even when the review is incremental (docs/features/repository-memory.md).
 
 const BASE = "b".repeat(40);
 const LAST = "1".repeat(40);

@@ -1,6 +1,6 @@
 /**
  * `wachiman memory seed`, the parts that call no model and read no GitHub (spec
- * docs/specs/2026-12-05-memory-seed-design.md, ADR 0075): the entry-count gate, the hygiene check on the
+ * docs/features/repository-memory.md): the entry-count gate, the hygiene check on the
  * model's drafts, the drafts store and `--accept`. Drafting itself plugs in through `SeedSeams`.
  */
 import { chmodSync, existsSync, mkdirSync, readFileSync } from "node:fs";
@@ -28,7 +28,7 @@ import { ARCHIVE_FILE, globsOf, INDEX_FILE, loadableRows, type MemorySource } fr
 import { personalSourceFor, proposePersonal } from "./personal";
 import type { CaptureContext } from "./capture";
 
-/** ADR 0075 decision 4: the hygiene limits, in code. */
+/** docs/features/repository-memory.md: the hygiene limits, in code. */
 export const MAX_SEED_DRAFTS = 10;
 export const MAX_SEED_RULE = 240;
 /** Spec decision 8: without `--force`, the seed runs only when fewer than this many entries are loaded. */
@@ -57,7 +57,7 @@ export interface SeedContext {
 const MONTH =
   "(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)";
 
-/** What goes stale in an entry's text: [what it is, the pattern]. Deliberately narrow, so ordinary technical text passes (ADR 0075). */
+/** What goes stale in an entry's text: [what it is, the pattern]. Deliberately narrow, so ordinary technical text passes (docs/features/repository-memory.md). */
 const STALE: [string, RegExp][] = [
   ["a pull request reference", /#\d+\b/],
   ["a pull request reference", /\b(?:PRs?|pull requests?)\s+#?\d+\b/i],

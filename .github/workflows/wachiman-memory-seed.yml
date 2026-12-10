@@ -2,7 +2,7 @@ name: Wachiman memory seed (reusable)
 
 # Reusable workflow: drafts first memory entries for a repository from its files and the review threads of its
 # merged pull requests, and opens ONE draft pull request on `wachiman/memory` with one commit per entry.
-# Spec: docs/specs/2026-12-05-memory-seed-design.md, decision 10; ADR 0075. Call it from its own caller file with a
+# Spec: https://github.com/niway-dev/wachiman/blob/8c311238/docs/specs/2026-12-05-memory-seed-design.md, decision 10; docs/features/repository-memory.md. Call it from its own caller file with a
 # `workflow_dispatch` trigger and the `operator` input (docs/cli.md, "Seeding memory in Actions").
 #
 # Two jobs, so that the job that reads other people's text never holds a write token:
@@ -14,7 +14,7 @@ name: Wachiman memory seed (reusable)
 #     claim again from git and GitHub, and writes what survives through the same path as `wachiman-memory.yml`.
 # A person merges the pull request; reviews read memory from the base commit, so nothing is active before that.
 #
-# Both jobs run only when `github.actor` is the `operator` input. That dispatch is the explicit request ADR 0056
+# Both jobs run only when `github.actor` is the `operator` input. That dispatch is the explicit request docs/features/repository-memory.md
 # decision 11 requires before Wachiman writes a memory branch to a repository that has none. A token can open the
 # draft pull request only when "Allow GitHub Actions to create and approve pull requests" is on (Settings, Actions,
 # General); when it is off the entries are still pushed to the branch and the job fails with a message that names it.

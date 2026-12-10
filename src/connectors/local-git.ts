@@ -571,7 +571,7 @@ export function localPathPolicy(
 
 /**
  * The memory folder and `.wachiman.yml` at `sha`, read from git's object store: the merge-base for a
- * branch, never the head, so a branch cannot change the memory it is reviewed under (ADR 0056).
+ * branch, never the head, so a branch cannot change the memory it is reviewed under (docs/features/repository-memory.md).
  * A `sha` that is not in this clone (an `--input` file can name one) has no memory.
  */
 export function localMemorySource(

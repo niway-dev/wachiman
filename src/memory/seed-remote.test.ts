@@ -1,5 +1,5 @@
 /**
- * `memory seed --write-remote` (spec docs/specs/2026-12-05-memory-seed-design.md, decision 10; AC12, AC13):
+ * `memory seed --write-remote` (spec https://github.com/niway-dev/wachiman/blob/8c311238/docs/specs/2026-12-05-memory-seed-design.md, decision 10; AC12, AC13):
  * temporary repositories whose `origin` is a local bare repository, a fake for the pull-request calls and a fake `gh`.
  * Nothing here touches a real remote, and no test passes a provider: the writing step makes no model call.
  */

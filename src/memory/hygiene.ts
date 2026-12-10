@@ -1,5 +1,5 @@
 /**
- * Memory hygiene (spec decision 12, ADR 0056 decision 9): Wachiman points at likely problems and
+ * Memory hygiene (spec decision 12, docs/features/repository-memory.md): Wachiman points at likely problems and
  * never applies a change. Everything here is deterministic: no model is called.
  *
  * - Likely duplicates: two entries of the same kind whose scopes overlap and whose rule text is

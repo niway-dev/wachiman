@@ -877,7 +877,7 @@ the behavior takes its default (`true` for the three that are on since v2.0.0).
 | `review.rewritten_assertions` | `true` (`false` before v2.0.0) | The [rewritten-assertion rule](#the-rewritten-assertion-rule-reviewrewritten_assertions), described after the comment rule below. |
 | `review.lockfile_check` | `true` (`false` before v2.0.0) | The [lockfile check](#the-lockfile-check-reviewlockfile_check), described after the comment rule below. |
 
-**The `memory` key ([ADR 0056](adr/0056-repository-memory-lives-in-wachiman-memory-and-changes-only-through-one-draft-pull-request.md)).**
+**The `memory` key ([repository memory](features/repository-memory.md)).**
 It sets the line budget of the [repository memory](cli.md#memory), a folder of Markdown files in
 `.wachiman/memory/`. It is read from the same commit as `model` and `effort`. Unlike them it is
 read whenever that folder exists, even when the model and the effort were set explicitly, because
@@ -1001,7 +1001,7 @@ lockfile line that caused it:
 | Lockfile lets a new package run install scripts | `bun.lock`: a new entry in `trustedDependencies`. |
 | Lockfile adds a package that runs an install script | `package-lock.json`: an added `"hasInstallScript": true` line, reported on that line even when the package is declared. A bump to a version that newly gains the line is reported too; an entry npm only moved (hoisted or deduped) is not. |
 
-The findings cannot be muted by [memory](adr/0057-a-memory-exception-is-applied-after-discovery-and-every-muted-finding-is-shown.md)
+The findings cannot be muted by [memory](features/repository-memory.md)
 (they are `Fix` findings on security), so a known false positive, such as a package you trusted on
 purpose, is answered by a person in the review thread; the only way to stop the check is to turn
 `review.lockfile_check` off.

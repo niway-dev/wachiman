@@ -5,7 +5,7 @@
   [ADR 0064](0064-new-review-behavior-is-opt-in-per-repository-and-off-by-default.md) (opt-in, off by
   default; local reviews ignore the file, a named exception in ADR 0072) and [ADR 0049](0049-model-and-effort-in-wachiman-yml-read-from-the-base-commit.md) (read at
   the base commit). It follows the limit of
-  [ADR 0057](0057-a-memory-exception-is-applied-after-discovery-and-every-muted-finding-is-shown.md)
+  [repository memory](../features/repository-memory.md)
   (only Consider and Info can be set aside, never security). Once implemented, it amends decision 10 of
   [ADR 0059](0059-the-finding-priority-is-derived-from-a-calibration-table.md) for Consider findings
   only (the order inside To consider changes when the ranker runs), and, in the [comment layout spec](../specs/2026-11-14-review-comment-layout-design.md), decision 5,
@@ -66,7 +66,7 @@ cut).
 - **A per-PR percentile cut.** It always moves findings, even on a pull request where all of them are
   real. The benchmark never measured a per-PR rule.
 - **Score Blocker and Fix too.** No hidden golden was Blocker or Fix, and collapsing one would break the
-  rule ADR 0057 states for memory: nothing serious is set aside by a cheap signal.
+  rule [repository memory](../features/repository-memory.md) states for memory: nothing serious is set aside by a cheap signal.
 - **Rule R1 (`behaves` only).** It gained more against Martian goldens (+0.066 against +0.047), which
   include typos and dead code. Against "runtime defect" labels R2 is better (0.898 against 0.827), and that
   is the question a "Probably minor" section asks. R1 can be measured later from the stored scores.

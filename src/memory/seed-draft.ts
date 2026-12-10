@@ -1,6 +1,6 @@
 /**
- * The seed's one model call (spec docs/specs/2026-12-05-memory-seed-design.md, "The seed (layer 2)" step 4,
- * ADR 0075): the threads go in a temporary directory, not the prompt, because other people wrote them.
+ * The seed's one model call (spec https://github.com/niway-dev/wachiman/blob/8c311238/docs/specs/2026-12-05-memory-seed-design.md, "The seed (layer 2)" step 4,
+ * docs/features/repository-memory.md): the threads go in a temporary directory, not the prompt, because other people wrote them.
  * What comes back is untrusted: `validateSeedDrafts` checks it.
  */
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";

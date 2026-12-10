@@ -74,12 +74,11 @@ is saved under the Wachiman home (`~/.wachiman/history`) on your machine only, w
   read from the base commit on every review. A convention in it is added to the review prompt; an
   exception can keep a Consider or Info finding out of the comments, and the review summary lists every
   finding it muted. It never mutes a Blocker, a Fix or a security finding. See [`memory`](cli.md#memory).
-  Nothing writes to it yet: a person adds entries by hand and merges them as any other change.
+  Wachiman proposes entries only through one draft pull request that a person merges.
 
-A policy folder ([ADR 0006](adr/0006-repository-review-policy.md)) is marked proposed and is not
-implemented, and neither is the automatic proposal of "learned" lessons
-([ADR 0007](adr/0007-learned-memory-by-draft-pr.md), narrowed by the
-[memory design](specs/2026-11-18-repository-memory-design.md)). What you can tune today is in
+There is no policy folder, and Wachiman never learns on its own: every memory entry is approved by
+a person and merged through one draft pull request
+([repository memory](features/repository-memory.md)). What you can tune today is in
 [review-policy.md](review-policy.md). The accuracy script ([precision.md](precision.md)) reads GitHub when
 you run it; the engine does not run it.
 

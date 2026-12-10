@@ -137,7 +137,7 @@ The base is the exact `base.sha` from the pull request event. If the pull reques
 another pull request's branch (a stack), that branch is not accepted policy yet. Policy is
 read at the merge-base with the default branch instead, and the review body says so.
 
-### Learning flow (ADR 0007)
+### Learning flow ([repository memory](../features/repository-memory.md))
 
 The input is the operator's strict verdicts (#42) on merged pull requests since the head of
 the last merged learn PR. The model groups agreeing verdicts by area and proposes lesson

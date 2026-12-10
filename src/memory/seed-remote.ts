@@ -1,6 +1,6 @@
 /**
- * `wachiman memory seed --write-remote <file>` (spec docs/specs/2026-12-05-memory-seed-design.md decision 10,
- * ADR 0075): the writing half of the remote seed. The drafting job hands over a drafts file, which is model output
+ * `wachiman memory seed --write-remote <file>` (spec https://github.com/niway-dev/wachiman/blob/8c311238/docs/specs/2026-12-05-memory-seed-design.md decision 10,
+ * docs/features/repository-memory.md): the writing half of the remote seed. The drafting job hands over a drafts file, which is model output
  * that passed through an artifact, so nothing in it is trusted: every draft is rebuilt from its text and evidence
  * items, checked again by the same hygiene code as the local seed, and each evidence claim is read again from git
  * and GitHub. What survives is written through `proposeCandidate`, one commit per entry on `wachiman/memory` and one

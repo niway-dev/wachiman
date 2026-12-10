@@ -39,7 +39,7 @@ export interface PathRule {
   reason: string;
 }
 
-/** The `memory` settings after defaults (ADR 0056 decision 10). */
+/** The `memory` settings after defaults (docs/features/repository-memory.md). */
 export interface MemorySettings {
   /** Pieces of evidence a tool-found candidate needs. Used by capture, not by the reader. */
   minEvidence: number;

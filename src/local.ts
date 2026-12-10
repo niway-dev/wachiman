@@ -1017,7 +1017,7 @@ export async function runLocal(
     }
 
     // The memory of the commit the diff starts at (the merge-base), selected by the files this run reviews, binaries
-    // excluded as the Actions path does (ADR 0056).
+    // excluded as the Actions path does (docs/features/repository-memory.md).
     const reviewable = splitUnreviewable(kept, input.headDir).reviewable;
     if (args.noMemory) io.stderr("memory: off (--no-memory)");
     // The developer's personal memory for this repository (keyed by `origin`) is loaded after it, on the laptop only.
