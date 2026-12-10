@@ -448,7 +448,6 @@ export function interruptible(
     preflight: () => provider.preflight(),
     modelLabel: () => provider.modelLabel(),
     leaksSecret: (texts) => provider.leaksSecret(texts),
-    leaksToken: provider.leaksToken ? (texts) => provider.leaksToken?.(texts) ?? false : undefined,
     run: async (request) => {
       if (state.interrupted) throw new InterruptedError("the review was interrupted");
       try {

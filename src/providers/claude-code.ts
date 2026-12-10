@@ -391,10 +391,7 @@ export class ClaudeCodeProvider implements ProviderAdapter {
     );
   }
 
-  /**
-   * True when a text holds the exact value of `CLAUDE_CODE_OAUTH_TOKEN`, in subscription mode.
-   * See docs/adr/0082-the-local-review-can-run-on-a-claude-code-subscription-token.md decision 5.
-   */
+  /** See docs/adr/0082-the-local-review-can-run-on-a-claude-code-subscription-token.md decision 5. */
   leaksToken(texts: string[]) {
     const token = process.env[OAUTH_TOKEN_VAR] ?? "";
     return this.subscription && token !== "" && texts.some((t) => t.includes(token));

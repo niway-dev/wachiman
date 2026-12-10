@@ -2516,7 +2516,7 @@ describe("wachiman local with CLAUDE_CODE_OAUTH_TOKEN (a remote or headless mach
         expect(r.calls()).not.toEqual([]);
         expect(r.code).not.toBe(0);
         expect(r.stdout + r.stderr).not.toContain(token);
-        expect(r.stderr).toContain("holds a credential");
+        expect(r.stderr).toContain("the output holds a credential; it was withheld.");
       }
       expect(readFileSync(out, "utf8")).not.toContain(token);
       const files = readdirSync(home, { recursive: true, withFileTypes: true }).filter((e) => e.isFile());
@@ -2533,7 +2533,7 @@ describe("wachiman local with CLAUDE_CODE_OAUTH_TOKEN (a remote or headless mach
       const home = temp("wachiman-home-");
       const r = local("echo-shape", ["--history"], { CLAUDE_CODE_OAUTH_TOKEN: token, HOME: home }, branchRepo(), "oauth_token");
       expect(r.code).toBe(0);
-      expect(r.stderr).not.toContain("holds a credential");
+      expect(r.stderr).not.toContain("the output holds a credential; it was withheld.");
       expect(r.stdout).toContain("sk-ant-oat01-FixtureThatIsNotTheToken0123456789");
       expect(r.stdout + r.stderr).not.toContain(token);
     },
