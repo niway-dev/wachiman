@@ -478,7 +478,6 @@ describe("configuration, profile and project rows", () => {
       const others = m.calls.filter((c) => c.binary !== "claude");
       expect(others.map((c) => c.binary)).toEqual(expect.arrayContaining(["git", "tar"]));
       for (const call of others) {
-        // `Path` is only forwarded when `buildChildEnv` is told the platform is win32, whatever the host is.
         expect(call.env).toHaveProperty("Path", "/usr/bin");
         expect(Object.keys(call.env).map((n) => n.toUpperCase())).not.toContain("CLAUDE_CODE_OAUTH_TOKEN");
       }

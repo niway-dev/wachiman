@@ -55,7 +55,11 @@ record narrows that last clause for one variable the user sets on purpose.
    exact-value comparison, not the shape of the token. Before this record, the local path had no
    such check for any credential (it never held a key, which is refused). `--exec` runs `claude`
    with bounded shell commands that can read their own environment (see `docs/exec.md`): the
-   check is the backstop there, not a sandbox.
+   check is the backstop there, not a sandbox. The experimental local Codex session
+   (`WACHIMAN_EXP_LOCAL_CODEX=1`, ADR 0073) is left out on purpose: this record is about the Claude
+   token, and Codex's own check stays as ADR 0073 describes it. The shape check applies to every
+   local user and has no setting: it is a security fix, so the default-off rule for new failing
+   checks does not apply, and the token is the one secret a local run holds.
 6. **`doctor` reports presence, never the value.** The `auth` row names the sign-in method, and the
    `environment` row says whether the variable is set and whether the chosen profile forwards or
    ignores it. When the profile cannot be determined (a corrupt `config.json`), it says only that
