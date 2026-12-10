@@ -5,7 +5,6 @@ const EXCLUDED_ROOT_DIRECTORIES = new Set(["dist", "build"]);
 
 const GENERATED = [/\.pb\.go$/, /_generated\.[^/]+$/, /\.gen\.go$/, /\.sql\.go$/, /\.min\.js$/];
 
-/** Machine-written source (protobuf, sqlc, code generators, minified bundles): never indexed unless changed, and never production logic. */
 export function isGeneratedFile(file: string): boolean {
   return GENERATED.some((pattern) => pattern.test(file));
 }

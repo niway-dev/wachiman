@@ -330,8 +330,6 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
   async function factsFor(symbol: ChangedSymbol): Promise<SymbolFact> {
     const { def } = symbol;
     const tier = symbolTier(symbol);
-    // A changed test or generated symbol keeps its changed lines, callers and tests, nothing else: expanding what it calls would spend
-    // the body budget and the language server's questions that production symbols need.
     const shared = {
       name: def.name,
       kind: def.kind,

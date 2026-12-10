@@ -26,7 +26,6 @@ export const DEFAULT_BUDGET_BYTES = 24 * 1024;
 export const FULL_DETAIL_SYMBOLS = 12;
 
 type Shape = {
-  /** Changed symbols in test and generated files; over budget they go before anything of production does. */
   nonProdSymbols: boolean;
   tests: boolean;
   callers: boolean;
@@ -46,14 +45,12 @@ type Shape = {
 
 const isNonProd = (file: string) => isTestFile(file) || isGeneratedFile(file);
 
-/** The symbols a shape renders, from the first: the non-production ones leave unless that would leave nothing. */
 function shownSymbols(graph: ContextGraph, shape: Shape): SymbolFact[] {
   const kept = graph.symbols.slice(0, shape.symbols);
   const production = shape.nonProdSymbols ? kept : kept.filter((s) => !isNonProd(s.file));
   return production.length > 0 ? production : kept;
 }
 
-/** The symbol cap one shown symbol lower: past the non-production tail that is already hidden, so each step changes the text. */
 function nextSymbolLimit(graph: ContextGraph, shape: Shape): number {
   let limit = Math.min(shape.symbols, graph.symbols.length);
   if (!shape.nonProdSymbols) while (limit > 1 && isNonProd(graph.symbols[limit - 1]!.file)) limit--;
@@ -223,7 +220,6 @@ function render(graph: ContextGraph, shape: Shape, trimmed: string): string {
   const printed: Printed = new Set();
   shownSymbols(graph, shape).forEach((symbol, i) => rows.push(...symbolLines(symbol, shape, printed, i)));
   for (const removed of graph.removed.slice(0, shape.removed)) rows.push(`removed: ${removed.name}   ${removed.file}`);
-  // Symbols past the cap, not the non-production ones already left out on purpose.
   const past = graph.symbols.slice(Math.min(shape.symbols, graph.symbols.length));
   const omitted = graph.symbolsOmitted + (shape.nonProdSymbols ? past.length : past.filter((s) => !isNonProd(s.file)).length);
   if (omitted > 0) rows.push(`${omitted} more changed symbols not shown`);
@@ -274,7 +270,8 @@ const FAMILIES = ["used bodies", "second hops and state writers"];
  * The outline and the files it genuinely covers: a file is covered when every changed symbol of it is rendered (none was past
  * the symbol cap, none was cut off the tail for the byte budget) and the budget kept what those symbols use, with at least
  * the first lines of each used body. Whatever else the outline says about a file, it cannot stand in for a text search of
- * the calls of a file that fails this test, so `<evidence>` keeps searching it in full.
+ * the calls of a file that fails this test, so `<evidence>` keeps searching it in full. A test or generated file never passes it:
+ * its symbols carry no uses.
  */
 export type RenderedContextGraph = { text: string; coveredFiles: ReadonlySet<string> };
 
@@ -284,7 +281,6 @@ function coveredFilesOf(graph: ContextGraph, shape: Shape): ReadonlySet<string> 
   const covered = new Set(graph.symbols.slice(0, rendered).map((s) => s.file));
   for (const symbol of graph.symbols.slice(rendered)) covered.delete(symbol.file);
   for (const file of graph.omittedFiles) covered.delete(file);
-  // A test or generated file's uses are never in the outline, so a text search of its calls is still worth doing.
   for (const file of covered) if (isNonProd(file)) covered.delete(file);
   return covered;
 }
@@ -299,7 +295,6 @@ export function renderContextGraphWithMeta(graph: ContextGraph, budgetBytes: num
   const note = () => `(trimmed to fit ${budgetBytes} bytes: dropped ${dropped.join(", ")})`;
   let text = render(graph, shape, "");
   const result = (): RenderedContextGraph => ({ text, coveredFiles: coveredFilesOf(graph, shape) });
-  // First to go: the changed test and generated symbols, so they never evict a production symbol or its tests and callers.
   if (bytesOf(text) > budgetBytes) {
     const next = { ...shape, nonProdSymbols: false };
     if (render(graph, next, "") !== render(graph, shape, "")) {
