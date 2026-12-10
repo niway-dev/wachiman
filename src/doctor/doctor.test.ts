@@ -463,7 +463,7 @@ describe("configuration, profile and project rows", () => {
       expect(JSON.stringify(report)).not.toContain(token);
     });
 
-    test("only claude receives it: the bun, git, tar and ripgrep probes never do", () => {
+    test("only claude receives it: the git, tar and ripgrep probes never do", () => {
       const m = machine({ auth: (dir) => signedIn(dir, { authMethod: "oauth_token" }) });
       m.report({}, { CLAUDE_CODE_OAUTH_TOKEN: token });
       const others = m.calls.filter((c) => c.binary !== "claude");
