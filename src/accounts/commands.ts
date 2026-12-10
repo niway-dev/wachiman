@@ -258,15 +258,23 @@ const realOrResolved = (path: string) => {
 };
 
 /** The refusals for a new profile name, before anything is written; the same for `profile add` and the `setup` wizard. */
-export function checkNewProfileName(name: string, home: string) {
+export function checkNewProfileName(name: string, home: string, opts?: { registered?: boolean }) {
   if (name === "default" || name === DEFAULT_ISOLATED_NAME) {
     throw new UsageError(
       `"${name}" is reserved (${name === "default" ? "the built-in profile" : "the managed profile of that name"}); choose another name.`,
     );
   }
   checkProfileName(name);
-  if (existsSync(managedDir(home, name))) {
-    throw new UsageError(`${managedDir(home, name)} is the managed directory of a profile named "${name}"; choose another name.`);
+  const dir = managedDir(home, name);
+  if (existsSync(dir)) {
+    if (opts?.registered) {
+      throw new UsageError(
+        `${dir} is the managed directory of registered profile "${name}"; run \`wachiman profile remove ${name} --delete-dir\` first, or choose another name.`,
+      );
+    }
+    throw new UsageError(
+      `${dir} already exists as an unregistered managed directory for "${name}" (for example from an unfinished \`wachiman setup\`); run \`wachiman profile remove ${name} --delete-dir\` to remove it, use \`--profile isolated:${name}\`, or choose another name.`,
+    );
   }
 }
 
@@ -301,7 +309,11 @@ function addProfile(
 ) {
   const home = wachimanHome(env);
   const { name } = cmd;
-  checkNewProfileName(name, home);
+  // Reserved and syntax checks first, so a corrupt config.json cannot mask a bad name.
+  if (name === "default" || name === DEFAULT_ISOLATED_NAME) checkNewProfileName(name, home);
+  checkProfileName(name);
+  const registered = existsSync(managedDir(home, name)) && Object.hasOwn(loadConfig(home)?.profiles ?? {}, name);
+  checkNewProfileName(name, home, { registered });
   const configDir = checkExternalConfigDir(cmd.configDir, home, deps.userHome ?? homedir());
   if (cmd.binary !== undefined) {
     const problem = binaryProblem(cmd.binary);

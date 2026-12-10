@@ -173,6 +173,19 @@ describe("profile add", () => {
     expect(Object.keys(h.config()!.profiles)).toEqual(["first"]);
   });
 
+  test("refuses an unregistered managed directory with removal/isolated hints and a registered managed directory with registered wording", () => {
+    const h = harness();
+    const dir = temp("claude-w-");
+    mkdirSync(join(h.home, "claude-taken"), { recursive: true });
+    expect(() => h.run(["add", "taken", "--config-dir", dir])).toThrow(/unregistered managed directory/);
+    expect(() => h.run(["add", "taken", "--config-dir", dir])).toThrow(/wachiman profile remove taken --delete-dir/);
+    expect(() => h.run(["add", "taken", "--config-dir", dir])).toThrow(/--profile isolated:taken/);
+    seed(h, { profiles: { managed1: { kind: "managed", configDir: join(h.home, "claude-managed1"), createdAt: "t" } } });
+    mkdirSync(join(h.home, "claude-managed1"), { recursive: true });
+    expect(() => h.run(["add", "managed1", "--config-dir", dir])).toThrow(/registered profile/);
+    expect(() => h.run(["add", "managed1", "--config-dir", dir])).toThrow(/wachiman profile remove managed1 --delete-dir/);
+  });
+
   test("needs a name and --config-dir", () => {
     const h = harness();
     expect(() => h.run(["add", "--config-dir", "/x"])).toThrow(UsageError);
