@@ -1588,7 +1588,7 @@ describe("--no-memory", () => {
     };
     const env = { WACHIMAN_HOME: wachimanHome };
     const flags = ["--format", "json", "--result-version", "2"];
-    // The prompt names the repository by its remote; this repo has none, so its folder name is normalized.
+    // The two repos with a remote are named "widgets"; the one without is named by its folder, which `scrub` renders as REPO.
     const prompt = (r: { read: (s: string) => string | undefined }) =>
       scrub(r.read("prompt") as string).replace("of widgets against", "of REPO against");
 
