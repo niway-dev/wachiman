@@ -46,8 +46,16 @@ record narrows that last clause for one variable the user sets on purpose.
    (`api_key`, `api_key_helper`, `third_party`, unknown) are still rejected, and the message names
    both accepted routes.
 5. **The leak check covers the token's exact value** in local mode, as it does in the
-   `oauth-token` mode (ADR 0037 decision 4). A review that contains the token is refused. The
-   guarantee is the exact-value comparison, not the shape of the token.
+   `oauth-token` mode (ADR 0037 decision 4). The local path has no posting step where the GitHub
+   path refuses (`refuseLeak` in `src/engine.ts`), so the check runs on each provider call in
+   `interruptible` (`src/local.ts`), for the review, the verifier, `ask` and `memory seed`: a call
+   whose text, structured output or error text holds the token, or anything shaped like an
+   Anthropic key, fails with a message that names no value, before its output reaches the report,
+   `--output` or the history store. The other calls of the run still finish. The guarantee is the
+   exact-value comparison, not the shape of the token. Before this record, the local path had no
+   such check for any credential (it never held a key, which is refused). `--exec` runs `claude`
+   with bounded shell commands that can read their own environment (see `docs/exec.md`): the
+   check is the backstop there, not a sandbox.
 6. **`doctor` reports presence, never the value.** The `auth` row names the sign-in method, and the
    `environment` row says whether the variable is set and whether the chosen profile forwards or
    ignores it. When the profile cannot be determined (a corrupt `config.json`), it says only that
@@ -74,7 +82,12 @@ record narrows that last clause for one variable the user sets on purpose.
   long-lived credential: keep it out of shared shells and shell history.
 - A personal plan is under Consumer terms (training setting, retention); see ADR 0019.
 - The cost figures stay an API-price estimate and not a bill (ADR 0019 decision 6).
-- A token lasts a year, then local runs stop with a rejected-token message until a new one is made.
+- A token lasts a year. After that, `claude auth status` reports no sign-in and the run stops
+  before any call with "no sign-in" and the `claude auth login` fix; a token that expires mid-run
+  fails the call, and the message is the generic one for a refused call (it can name the
+  `ANTHROPIC_API_KEY` secret). Neither message names the token: tracked as a gap, not a promise.
+- A review that quotes something shaped like an Anthropic key (a key committed in the change, for
+  example) now fails its call in local mode, as it already refuses to post in the GitHub modes.
 - **Unproven until a real run:** that a local run on a real `setup-token` value completes, and what
   `claude` reports for it.
 

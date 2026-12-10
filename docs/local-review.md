@@ -184,7 +184,8 @@ interactive sign-in. Use a long-lived subscription token instead:
 
 Only the `default` profile uses the variable. A named profile (chosen with `--profile` or by a
 project binding) ignores `CLAUDE_CODE_OAUTH_TOKEN` and keeps using its own `CLAUDE_CONFIG_DIR`, so
-an exported variable cannot override a profile you picked. See
+an exported variable cannot override a profile you picked. A model answer that contains the token
+is withheld: that call fails and nothing of it reaches the report or the history. See
 [ADR 0082](adr/0082-the-local-review-can-run-on-a-claude-code-subscription-token.md).
 
 ### Configure this project

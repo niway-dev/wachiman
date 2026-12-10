@@ -472,6 +472,28 @@ describe("configuration, profile and project rows", () => {
       expect(m.calls.filter((c) => c.binary === "claude").some((c) => c.env.CLAUDE_CODE_OAUTH_TOKEN === token)).toBe(true);
     });
 
+    test("on Windows a mixed-case spelling is stripped from the git, tar and ripgrep probes", () => {
+      const m = machine({ auth: (dir) => signedIn(dir, { authMethod: "oauth_token" }) }, { platform: "win32" });
+      m.report({}, { Claude_Code_Oauth_Token: token });
+      const others = m.calls.filter((c) => c.binary !== "claude");
+      expect(others.map((c) => c.binary)).toEqual(expect.arrayContaining(["git", "tar"]));
+      const holds = (env: Record<string, string>) =>
+        Object.entries(env).some(([name, value]) => name.toUpperCase() === "CLAUDE_CODE_OAUTH_TOKEN" && value === token);
+      for (const call of others) expect(holds(call.env)).toBe(false);
+    });
+
+    test("with ANTHROPIC_API_KEY also set the environment row fails, and still reports the token as present", () => {
+      const m = machine({ auth: (dir) => signedIn(dir, { authMethod: "oauth_token" }) });
+      const report = m.report({}, { CLAUDE_CODE_OAUTH_TOKEN: token, ANTHROPIC_API_KEY: "sk-ant-api03-key" });
+      expect(row(report, "environment")).toMatchObject({
+        status: "fail",
+        evidence: expect.stringContaining("ANTHROPIC_API_KEY is set: a local run would be refused"),
+        detail: { anthropicApiKey: true, claudeCodeOauthToken: true },
+      });
+      expect(report.exitCode).toBe(1);
+      expect(JSON.stringify(report)).not.toContain(token);
+    });
+
     test("a named profile ignores it, and no claude call it makes receives it", () => {
       const m = machine({ auth: (dir) => signedIn(dir, { authMethod: "oauth_token" }) });
       const dir = temp("claude-work-");

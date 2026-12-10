@@ -109,6 +109,22 @@ const LEAKY_RESULT = JSON.stringify({
     summary: "LEAK-SUMMARY-4471",
   },
 });
+/** An `ok` answer that echoes the subscription token in its summary; the stub swaps the placeholder for the token it was given. */
+const ECHO_TOKEN_RESULT = JSON.stringify({
+  is_error: false,
+  subtype: "success",
+  num_turns: 3,
+  total_cost_usd: 0.01,
+  duration_ms: 10,
+  structured_output: {
+    files_reviewed: BRANCH_FILES,
+    files_skipped: [],
+    findings: [],
+    contracts: [],
+    thread_replies: [],
+    summary: "echoed __TOKEN__ here",
+  },
+});
 const NONE_RESULT = JSON.stringify({
   is_error: false,
   subtype: "success",
@@ -126,7 +142,7 @@ const QUOTA_RESULT = JSON.stringify({
   duration_ms: 1,
 });
 
-type Variant = "ok" | "leaky" | "none" | "quota" | "edit" | "garbage" | "interrupt";
+type Variant = "ok" | "echo-token" | "leaky" | "none" | "quota" | "edit" | "garbage" | "interrupt";
 type AuthVariant = "claude.ai" | "api_key" | "oauth_token" | "signed-out" | "no-directory";
 
 /**
@@ -149,15 +165,17 @@ function stubs(variant: Variant, repoDir: string, auth: AuthVariant = "claude.ai
   const answer =
     variant === "quota"
       ? `cat <<'JSON'\n${QUOTA_RESULT}\nJSON`
-      : variant === "leaky"
-        ? `cat <<'JSON'\n${LEAKY_RESULT}\nJSON`
-        : variant === "none"
-          ? `cat <<'JSON'\n${NONE_RESULT}\nJSON`
-          : variant === "garbage"
-            ? "echo 'not json at all'; exit 3"
-            : variant === "interrupt"
-              ? "kill -INT $PPID; kill -INT $$"
-              : `cat <<'JSON'\n${OK_RESULT}\nJSON`;
+      : variant === "echo-token"
+        ? `cat <<'JSON' | sed "s/__TOKEN__/$CLAUDE_CODE_OAUTH_TOKEN/"\n${ECHO_TOKEN_RESULT}\nJSON`
+        : variant === "leaky"
+          ? `cat <<'JSON'\n${LEAKY_RESULT}\nJSON`
+          : variant === "none"
+            ? `cat <<'JSON'\n${NONE_RESULT}\nJSON`
+            : variant === "garbage"
+              ? "echo 'not json at all'; exit 3"
+              : variant === "interrupt"
+                ? "kill -INT $PPID; kill -INT $$"
+                : `cat <<'JSON'\n${OK_RESULT}\nJSON`;
   writeFileSync(
     join(bin, "claude"),
     `#!/bin/sh
@@ -2462,6 +2480,46 @@ describe("wachiman local with CLAUDE_CODE_OAUTH_TOKEN (a remote or headless mach
       expect(refused.code).toBe(2);
       expect(refused.stderr).toContain(SUBSCRIPTION_KEY_REFUSAL);
       expect(refused.calls()).toEqual([]);
+    },
+    { timeout: 30_000 },
+  );
+
+  test(
+    "--profile <named> strips the token from the claude call: an exported variable cannot override the chosen profile",
+    () => {
+      const token = "sk-ant-oat01-SyntheticLocalToken0123456789";
+      const home = temp("wachiman-home-");
+      const dir = join(home, ".wachiman", "claude-isolated");
+      mkdirSync(dir, { recursive: true });
+      const r = local("ok", ["--profile", "isolated"], { HOME: home, CLAUDE_CODE_OAUTH_TOKEN: token });
+      expect(r.code).toBe(0);
+      expect(r.calls().length).toBeGreaterThan(0);
+      expect(r.env().CLAUDE_CONFIG_DIR).toBe(dir);
+      expect(r.env()).not.toHaveProperty("CLAUDE_CODE_OAUTH_TOKEN");
+      expect(r.read("env") ?? "").not.toContain(token);
+      expect(r.stdout + r.stderr).not.toContain(token);
+    },
+    { timeout: 30_000 },
+  );
+
+  test(
+    "an opaque token echoed in the model's output is withheld: not printed, not in the report, not in the history",
+    () => {
+      // Not shaped like an Anthropic key, so only the exact-value check can catch it.
+      const token = "opaqueSubscriptionToken0123456789";
+      const home = temp("wachiman-home-");
+      const out = join(temp("wachiman-out-"), "report.md");
+      for (const extra of [["--history"], ["--history", "--output", out]]) {
+        const r = local("echo-token", extra, { CLAUDE_CODE_OAUTH_TOKEN: token, HOME: home }, branchRepo(), "oauth_token");
+        expect(r.calls()).not.toEqual([]);
+        expect(r.code).not.toBe(0);
+        expect(r.stdout + r.stderr).not.toContain(token);
+        expect(r.stderr).toContain("something shaped like a provider credential");
+      }
+      // The report of a review whose only call was withheld is still written, without the token.
+      expect(readFileSync(out, "utf8")).not.toContain(token);
+      const stored = Bun.spawnSync(["grep", "-rl", token, home]);
+      expect(stored.stdout.toString()).toBe("");
     },
     { timeout: 30_000 },
   );

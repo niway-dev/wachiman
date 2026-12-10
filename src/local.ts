@@ -436,7 +436,12 @@ export function exitCodeOf(result: ReviewResult) {
  * The provider, with Ctrl-C turned into "stop the review": after an interrupted call every later
  * call fails at once, without starting `claude`, so the core winds down in milliseconds.
  */
-export function interruptible(provider: ProviderAdapter, state: { interrupted: boolean }): ProviderAdapter {
+export function interruptible(
+  provider: ProviderAdapter,
+  state: { interrupted: boolean },
+  /** True for the signed-in Claude Code sessions: a call whose output holds a credential fails instead of reaching the report. */
+  refuseLeaks = false,
+): ProviderAdapter {
   return {
     name: provider.name,
     auth: provider.auth,
@@ -446,7 +451,16 @@ export function interruptible(provider: ProviderAdapter, state: { interrupted: b
     run: async (request) => {
       if (state.interrupted) throw new InterruptedError("the review was interrupted");
       try {
-        return await provider.run(request);
+        const result = await provider.run(request);
+        // The local path has no posting step to refuse at, so the one place every output passes (review, verifier,
+        // ask, memory seed) is the call itself. The error names no value. See ADR 0082 decision 5.
+        if (
+          refuseLeaks &&
+          provider.leaksSecret([result.text ?? "", JSON.stringify(result.structuredOutput ?? null), result.errorText ?? ""])
+        ) {
+          throw new Error("the output contains something shaped like a provider credential; it was withheld.");
+        }
+        return result;
       } catch (error) {
         if (error instanceof InterruptedError) state.interrupted = true;
         throw error;
@@ -597,6 +611,7 @@ export function openLocalSession(p: {
       binary: profile.kind === "external" ? profile.binary : undefined,
     }),
     state,
+    true,
   );
   provider.preflight();
   // The verifier is its own adapter on its own model, always at effort high (ADR 0027).
@@ -612,6 +627,7 @@ export function openLocalSession(p: {
           binary: profile.kind === "external" ? profile.binary : undefined,
         }),
         state,
+        true,
       )
     : undefined;
   verifier?.preflight();

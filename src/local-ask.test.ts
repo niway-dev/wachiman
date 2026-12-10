@@ -72,9 +72,10 @@ function envelope(structured: object) {
 /**
  * A temporary `bin/`: a `gh` that leaves a canary, and a `claude` that records its prompt, the
  * material it was given (ask.diff, ask.json, review.md) and its working directory. A review prompt
- * gets `REVIEW_OUTPUT`; an ask prompt gets `ANSWER_OUTPUT`, or garbage with `garbage`.
+ * gets `REVIEW_OUTPUT`; an ask prompt gets `ANSWER_OUTPUT`, or garbage with `garbage`, or an answer that
+ * echoes `CLAUDE_CODE_OAUTH_TOKEN` in `not_answered` with `echoToken`.
  */
-function stubs(garbage = false) {
+function stubs(garbage = false, echoToken = false) {
   const bin = temp("wachiman-ask-bin-");
   const log = join(bin, "log");
   const canary = join(bin, "gh-called");
@@ -101,7 +102,13 @@ for f in ask.diff ask.json review.md; do
   if [ -n "$material" ] && [ -f "$material/$f" ]; then cat "$material/$f" > "${log}.$f"; fi
 done
 if grep -q "Rules for every answer" "${log}.prompt"; then
-  ${garbage ? `echo 'not json at all'; exit 3` : `cat <<'JSON'\n${envelope(ANSWER_OUTPUT)}\nJSON\nexit 0`}
+  ${
+    garbage
+      ? `echo 'not json at all'; exit 3`
+      : echoToken
+        ? `cat <<'JSON' | sed "s/__TOKEN__/$CLAUDE_CODE_OAUTH_TOKEN/"\n${envelope({ ...ANSWER_OUTPUT, not_answered: "echoed __TOKEN__ here" })}\nJSON\nexit 0`
+        : `cat <<'JSON'\n${envelope(ANSWER_OUTPUT)}\nJSON\nexit 0`
+  }
 fi
 cat <<'JSON'
 ${envelope(REVIEW_OUTPUT)}
@@ -122,8 +129,11 @@ function runCli(args: string[], env: Record<string, string>) {
 }
 
 /** One CLI run on `repo` with the stubs first on PATH and the given HOME (a fresh one by default). */
-function run(args: string[], opts: { repo: BranchRepo; home?: string; garbage?: boolean; extraEnv?: Record<string, string> }) {
-  const s = stubs(opts.garbage);
+function run(
+  args: string[],
+  opts: { repo: BranchRepo; home?: string; garbage?: boolean; echoToken?: boolean; extraEnv?: Record<string, string> },
+) {
+  const s = stubs(opts.garbage, opts.echoToken);
   const home = opts.home ?? temp("wachiman-ask-home-");
   const env: Record<string, string> = {
     PATH: `${s.bin}:${process.env.PATH ?? ""}`,
@@ -396,6 +406,15 @@ describe("wachiman ask", () => {
     const r = run(["ask", "What is b?", "--format", "json"], { repo, garbage: true });
     expect(r.code).toBe(1);
     expect(r.stdout).toBe("");
+    expect(r.stderr).toContain("Wachiman could not answer");
+  }, 60_000);
+
+  test("an answer that echoes CLAUDE_CODE_OAUTH_TOKEN is withheld: exit 1, the token on neither stream", () => {
+    const repo = branchRepo();
+    const token = "opaqueSubscriptionToken0123456789";
+    const r = run(["ask", "What is b?"], { repo, echoToken: true, extraEnv: { CLAUDE_CODE_OAUTH_TOKEN: token } });
+    expect(r.code).toBe(1);
+    expect(r.stdout + r.stderr).not.toContain(token);
     expect(r.stderr).toContain("Wachiman could not answer");
   }, 60_000);
 
