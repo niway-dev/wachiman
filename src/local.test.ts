@@ -16,10 +16,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BATCH_CONCURRENCY } from "./engine";
 import { loadConfig, UsageError } from "./config";
+import type { ProviderAdapter, ProviderRequest, ProviderResult } from "./providers/types";
 import type { WachimanConfigV1 } from "./accounts/config";
 import { toResultV1 } from "./formats";
 import { DEFAULT_MAX_DEPTH, localFiles } from "./connectors/local-git";
 import {
+  interruptible,
   LOCAL_FLAGS,
   localUsage,
   parseLocalArgs,
@@ -2537,4 +2539,39 @@ describe("wachiman local with CLAUDE_CODE_OAUTH_TOKEN (a remote or headless mach
     },
     { timeout: 30_000 },
   );
+});
+
+describe("interruptible's leak gate", () => {
+  const adapter = (leaksSecret: (t: string[]) => boolean, leaksToken?: (t: string[]) => boolean): ProviderAdapter => ({
+    name: "claude-code",
+    auth: "subscription",
+    preflight() {},
+    modelLabel: () => "x",
+    leaksSecret,
+    ...(leaksToken ? { leaksToken } : {}),
+    run: async () => ({ text: "output SECRET-VALUE", costUsd: 0, turns: 1, durationMs: 1, terminalReason: "success" }) as ProviderResult,
+  });
+  const call = (a: ProviderAdapter) => interruptible(a, { interrupted: false }, true).run({} as ProviderRequest);
+
+  test("an adapter without leaksToken is checked with its own leaksSecret: the gate does not fail open", async () => {
+    await expect(call(adapter((t) => t.some((x) => x.includes("SECRET-VALUE"))))).rejects.toThrow("withheld");
+  });
+
+  test("an adapter with leaksToken is checked with it alone", async () => {
+    const r = await call(
+      adapter(
+        () => true,
+        () => false,
+      ),
+    );
+    expect(r.text).toContain("SECRET-VALUE");
+    await expect(
+      call(
+        adapter(
+          () => false,
+          (t) => t.some((x) => x.includes("SECRET-VALUE")),
+        ),
+      ),
+    ).rejects.toThrow("withheld");
+  });
 });

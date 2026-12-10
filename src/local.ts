@@ -448,6 +448,7 @@ export function interruptible(
     preflight: () => provider.preflight(),
     modelLabel: () => provider.modelLabel(),
     leaksSecret: (texts) => provider.leaksSecret(texts),
+    leaksToken: provider.leaksToken ? (texts) => provider.leaksToken?.(texts) ?? false : undefined,
     run: async (request) => {
       if (state.interrupted) throw new InterruptedError("the review was interrupted");
       try {
@@ -455,7 +456,12 @@ export function interruptible(
         // See docs/adr/0082-the-local-review-can-run-on-a-claude-code-subscription-token.md.
         if (
           refuseLeaks &&
-          provider.leaksToken?.([result.text ?? "", JSON.stringify(result.structuredOutput ?? null), result.errorText ?? ""])
+          // An adapter without `leaksToken` is checked with its own `leaksSecret`: the gate never fails open.
+          (provider.leaksToken ?? provider.leaksSecret).call(provider, [
+            result.text ?? "",
+            JSON.stringify(result.structuredOutput ?? null),
+            result.errorText ?? "",
+          ])
         ) {
           throw new Error("the output holds the subscription token; it was withheld.");
         }

@@ -49,13 +49,14 @@ record narrows that last clause for one variable the user sets on purpose.
    posting step where the GitHub path refuses (`refuseLeak` in `src/engine.ts`), so each Claude
    provider call in `interruptible` (`src/local.ts`) is checked, for the review, the verifier,
    `ask` and `memory seed`: a call whose text, structured output or error text holds the exact
-   value of `CLAUDE_CODE_OAUTH_TOKEN` fails with a message that names no value, before its output
+   value of `CLAUDE_CODE_OAUTH_TOKEN` fails with "the output holds the subscription token; it was withheld." (no value), before its output
    reaches the report, `--output` or the history store. The check is
    `ClaudeCodeProvider.leaksToken`, separate from `leaksSecret`: it is on only in subscription mode
    (the one local mode that can forward the token), it is an optional method of the provider
    interface, and it does not look at the shape of a key. A review that quotes a key-looking
    string from the repository (a test fixture, a document) is not refused, since a shape match
-   would cost the call for nothing the token's value was in. The GitHub paths keep `leaksSecret`
+   would cost the call for nothing the token's value was in. An adapter that lacks `leaksToken` is
+   checked with its own `leaksSecret`, so the gate never fails open. The GitHub paths keep `leaksSecret`
    as it was, shape check included. The other calls of the run still finish. Before this record,
    the local path had no such check for any credential (it never held a key, which is refused).
    `--exec` runs `claude` with bounded shell commands that can read their own environment (see

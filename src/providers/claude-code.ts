@@ -392,9 +392,8 @@ export class ClaudeCodeProvider implements ProviderAdapter {
   }
 
   /**
-   * True when a text holds the exact value of `CLAUDE_CODE_OAUTH_TOKEN`, in subscription mode (the
-   * only local mode that can forward it). Not the key shape: a review may quote a key-looking
-   * string from the repository. See docs/adr/0082-the-local-review-can-run-on-a-claude-code-subscription-token.md.
+   * True when a text holds the exact value of `CLAUDE_CODE_OAUTH_TOKEN`, in subscription mode.
+   * See docs/adr/0082-the-local-review-can-run-on-a-claude-code-subscription-token.md decision 5.
    */
   leaksToken(texts: string[]) {
     const token = process.env[OAUTH_TOKEN_VAR] ?? "";
