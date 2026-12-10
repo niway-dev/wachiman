@@ -769,7 +769,6 @@ What this page cannot promise, in the order a reader is most likely to rely on i
   page does not claim more than that list.
 
 Planned work is not in the code described above: ADRs
-[0006](adr/0006-repository-review-policy.md), [0007](adr/0007-learned-memory-by-draft-pr.md),
 [0008](adr/0008-thread-follow-up-authority.md) and
 [0009](adr/0009-investigation-is-requested-by-the-model-and-admitted-by-the-engine.md) are
 proposals with their specs in `docs/specs/`. Actions in this repository's own workflows are

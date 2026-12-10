@@ -1,6 +1,6 @@
 /**
  * `wachiman memory seed --invariants --at <commit>`: invariant entries mined from the fix commits of
- * the repository's own history (spec 07C; formats and base-commit reading: ADR 0056, ADR 0075).
+ * the repository's own history (spec 07C; formats and base-commit reading: docs/features/repository-memory.md).
  *
  * An invariant is a rule of correctness that a past bug fix revealed ("every drag handler calls
  * `markCopySeen`"). The seed reads the fix commits reachable from `<at>`, never anything later, so a

@@ -407,13 +407,13 @@ export interface ReviewResultV2 extends Partial<DistributedResultFields> {
   /** The change edits the path rules; the review ran under the base's. Only `/2` has it: `toResultV1` leaves it out. */
   pathPolicyChanged?: true;
   /**
-   * The repository's memory this review loaded (ADR 0056): the base commit it was read at, the files
+   * The repository's memory this review loaded (docs/features/repository-memory.md): the base commit it was read at, the files
    * loaded, what was left out and whether it was over budget. Absent when the repository has none.
    * Only `/2` has it: `toResultV1` leaves it out.
    */
   memory?: MemoryRecord;
   /**
-   * The findings a memory exception muted (ADR 0057): not posted as comments, listed in the summary
+   * The findings a memory exception muted (docs/features/repository-memory.md): not posted as comments, listed in the summary
    * under "Muted by memory" with the id of the entry. Absent when nothing was muted. Only `/2` has it.
    */
   muted?: MutedFinding[];

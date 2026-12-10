@@ -1,5 +1,5 @@
 /**
- * The entries of repository memory (ADR 0056): the Markdown format, its parser and the entry id.
+ * The entries of repository memory (docs/features/repository-memory.md): the Markdown format, its parser and the entry id.
  *
  * A memory file is ordinary Markdown. Headings, prose and tables are free text; an entry is a
  * `###` heading followed by `- field: value` lines:

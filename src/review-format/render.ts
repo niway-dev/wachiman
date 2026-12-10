@@ -239,7 +239,7 @@ function notices(view: ReviewView): string | null {
       "⚠️ **Partly verified**: the second reader that checks each finding stopped early, so some findings are posted as the review wrote them.",
     );
   }
-  // ADR 0057: every muted finding is shown, so what memory did never goes inside a collapsed block.
+  // docs/features/repository-memory.md: every muted finding is shown, so what memory did never goes inside a collapsed block.
   if (view.memoryNotices) out.push(neutralise(view.memoryNotices));
   return out.length > 0 ? out.join("\n\n") : null;
 }
@@ -678,7 +678,7 @@ const join = (slots: Slot[]) => slots.map((s) => s.text).join("\n\n");
 
 /**
  * The "Muted by memory" paragraph cut to `room` characters: a count line, then as many entries as
- * fit. The count stays even when no entry fits (ADR 0057: every muted finding is counted).
+ * fit. The count stays even when no entry fits (docs/features/repository-memory.md: every muted finding is counted).
  */
 export function fitMemoryNotices(notices: string, room: number): string {
   const at = notices.indexOf(MUTED_HEADING);

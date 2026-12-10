@@ -20,7 +20,7 @@ import { entryId } from "./entries";
 import { loadMemory, type MemorySource } from "./load";
 import { explicitConfig } from "../test-config";
 
-// ADR 0057 through the review core, with a fake provider: conventions in the prompt, exceptions
+// docs/features/repository-memory.md through the review core, with a fake provider: conventions in the prompt, exceptions
 // matched after discovery, the severity floor, and the visible "Muted by memory" list.
 
 type Step = (request: ProviderRequest) => Partial<ProviderResult>;

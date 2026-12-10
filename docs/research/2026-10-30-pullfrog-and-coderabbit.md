@@ -88,7 +88,7 @@ CodeRabbit is a hosted service. Its useful ideas for Wachi are configuration ide
   the merge check.
 - **Learnings.** CodeRabbit stores them server-side per repository or organisation, and has a
   command that gathers recent learnings and opens a PR against `.coderabbit.yaml`. Wachi keeps
-  only the second half: `/wachi learn` opens a draft PR into the repository (ADR 0007). Nothing
+  only the second half: `/wachi learn` opens a draft PR into the repository ([ADR 0007](https://github.com/niway-dev/wachiman/blob/8c311238/docs/adr/0007-learned-memory-by-draft-pr.md)). Nothing
   is stored server-side.
 - **Linked-issue assessment** (does the PR meet the issue's acceptance criteria). Fits Wachi;
   in the backlog.

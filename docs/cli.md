@@ -843,8 +843,8 @@ wachiman memory seed --write-remote <file> [--repo-dir <dir>]
 ```
 
 Repository memory is a set of Markdown files in `.wachiman/memory/` at the repository root
-([ADR 0056](adr/0056-repository-memory-lives-in-wachiman-memory-and-changes-only-through-one-draft-pull-request.md),
-[the design](specs/2026-11-18-repository-memory-design.md)). The folder name is fixed.
+([repository memory](features/repository-memory.md),
+[the design](features/repository-memory.md)). The folder name is fixed.
 
 - `index.md` is always loaded. It holds repository-wide entries and a table that maps a path glob to
   an area file, one row per file: ``| `apps/desktop/**` | `apps-desktop.md` |``.
@@ -1043,8 +1043,8 @@ only after the owner approves it.
   the pull request by hand or run the command again).
 
 **Seeding memory (layer 2).** `memory seed` drafts first entries for a repository that has few
-([ADR 0075](adr/0075-memory-seed-is-a-memory-source-and-conventions-reach-the-prompt-only-in-scope.md),
-[the design](specs/2026-12-05-memory-seed-design.md)). It is two steps, and nothing takes effect
+([repository memory](features/repository-memory.md),
+[the design](features/repository-memory.md)). It is two steps, and nothing takes effect
 before the second.
 
 1. `wachiman memory seed` reads, then makes one model call on your signed-in Claude Code (the
@@ -1100,7 +1100,7 @@ unaccepted ones and says so; a run with none keeps them and says when they were 
 run; Ctrl-C stops it, removes its temporary copies, stores nothing and exits 130.
 
 **Seeding invariants.** `wachiman memory seed --invariants --at <commit>` drafts `invariant` entries from the
-bug fixes in a repository's history ([ADR 0077](adr/0077-invariant-memory-never-mutes-and-is-mined-only-from-history-reachable-from-the-base-commit.md)).
+bug fixes in a repository's history ([repository memory](features/repository-memory.md)).
 It is a separate run from the convention seed: it reads no pull request and never calls `gh`, has no gate,
 and writes nothing to the repository or to your personal memory. `--at` is optional (the default is the base commit, as for the convention seed), and the run is
 bounded by the commit: it lists `git log <commit> --no-merges` fix commits (the message matches `^fix`, `revert`, `bug`,
@@ -1141,7 +1141,7 @@ lists nothing. Check the commit out to get the assists.
 and opens one draft pull request, so no one needs a laptop with a signed-in Claude Code. Its only trigger is
 `workflow_call`; your caller starts it by hand with `workflow_dispatch`, and the `operator` input is required.
 Both jobs run only when the person who dispatched is that `operator` login (compared without regard to case), and
-that dispatch is the request ADR 0056 requires before Wachiman writes a memory branch to a repository that has none.
+that dispatch is the request [repository memory](features/repository-memory.md) requires before Wachiman writes a memory branch to a repository that has none.
 
 ```yaml
 name: Wachiman memory seed

@@ -19,9 +19,9 @@ It also differs from a history of past review results.
 At the [collection baseline](README.md#status-and-maintenance), the [settings parser](../../src/repo-settings.ts)
 recognizes `kind`, `model`, `effort` and `paths` (the repository's path rules) in root `.wachiman.yml`. It does not implement a setting
 that points at a folder of review documents. The [review-policy guide](../review-policy.md)
-documents current instruction files. The proposed [repository policy](../adr/0006-repository-review-policy.md)
-and [learned-memory decision](../adr/0007-learned-memory-by-draft-pr.md) contain earlier designs;
-they are not evidence that the folder or automatic learning is implemented.
+documents current instruction files. Earlier designs of a policy folder and of
+batch learning were never built; what a review learns now lives in
+[repository memory](../features/repository-memory.md).
 
 The current proposal differs from the earlier policy decision, which rejects selecting its
 folder from a repository file. Resolving that trust rule needs a separate design: a pointer and

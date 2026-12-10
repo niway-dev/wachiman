@@ -1,7 +1,7 @@
 # Memory replay: does repository memory lower review noise without hiding real bugs?
 
 This is the protocol for the experiment behind
-[the memory design](specs/2026-11-18-repository-memory-design.md) (acceptance criterion 14). It is
+[the memory design](https://github.com/niway-dev/wachiman/blob/8c311238/docs/specs/2026-11-18-repository-memory-design.md) (acceptance criterion 14). It is
 written before any run so that the commits, the counts and the decision rules cannot be chosen after
 the results are known. Only the [Results](#results) section holds results, and it says
 whether the experiment has been run.

@@ -1,6 +1,6 @@
 /**
- * What `wachiman memory seed` reads (spec docs/specs/2026-12-05-memory-seed-design.md, "The seed (layer 2)"
- * steps 2 and 3, ADR 0075): files at one commit through git, the merged pull requests before that
+ * What `wachiman memory seed` reads (spec https://github.com/niway-dev/wachiman/blob/8c311238/docs/specs/2026-12-05-memory-seed-design.md, "The seed (layer 2)"
+ * steps 2 and 3, docs/features/repository-memory.md): files at one commit through git, the merged pull requests before that
  * commit's date and their review threads through `gh`. Every git and `gh` call goes through a seam.
  */
 import { UsageError } from "../config";

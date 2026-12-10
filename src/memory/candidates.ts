@@ -35,7 +35,7 @@ export type EvidenceSource = "instruction" | "judged" | "fixed" | "seed";
 export const EVIDENCE_SOURCES: readonly EvidenceSource[] = ["instruction", "judged", "fixed", "seed"];
 
 /**
- * What one `seed` evidence line names (ADR 0075 decision 1): a file at the base commit, a pull request thread,
+ * What one `seed` evidence line names (docs/features/repository-memory.md): a file at the base commit, a pull request thread,
  * or, for an invariant only, a historical fix commit reachable from the base commit.
  */
 export type SeedKind = "file" | "fixed" | "rejected" | "operator-instruction" | "instruction" | "fix-commit";
@@ -60,9 +60,9 @@ const SEED_LABEL: Record<SeedKind, string> = {
   "fix-commit": "seed from a fix commit",
 };
 
-/** A fix supports only a convention (ADR 0056 decision 4), whether the local loop or the seed saw it. */
+/** A fix supports only a convention (docs/features/repository-memory.md), whether the local loop or the seed saw it. */
 const isFix = (e: Evidence) => e.source === "fixed" || (e.source === "seed" && e.seed === "fixed");
-/** Evidence that is enough alone: an operator's instruction, or a file at the base commit (ADR 0075 decision 1). */
+/** Evidence that is enough alone: an operator's instruction, or a file at the base commit (docs/features/repository-memory.md). */
 const isEnoughAlone = (e: Evidence) =>
   e.source === "instruction" ||
   (e.source === "seed" && (e.seed === "file" || e.seed === "operator-instruction" || e.seed === "fix-commit"));
@@ -309,7 +309,7 @@ export interface Proposability {
 /**
  * Spec decision 6: an explicit instruction is enough alone; a finding judged wrong or intentional, or
  * fixed, needs `minEvidence` pieces from different pull requests or branches; a fix supports only a
- * convention. The seed adds a file and an operator instruction as enough alone (ADR 0075 decision 1).
+ * convention. The seed adds a file and an operator instruction as enough alone (docs/features/repository-memory.md).
  */
 export function proposability(c: Candidate, minEvidence: number): Proposability {
   // A fix supports only a convention; a fix commit supports only an invariant.

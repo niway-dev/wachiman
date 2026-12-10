@@ -1,5 +1,5 @@
 /**
- * `wachiman memory propose <id>`: the laptop write path of repository memory (ADR 0056 decision 6,
+ * `wachiman memory propose <id>`: the laptop write path of repository memory (docs/features/repository-memory.md,
  * spec decision 8 and "The write path, step by step").
  *
  * The developer's checkout is never used. The command fetches, builds one commit in a temporary
@@ -161,7 +161,7 @@ function areaFileFor(current: Record<string, string>, scope: string): string | u
 /**
  * The memory files after `candidate` is applied. An entry with the candidate's id already in any
  * file only gains the evidence lines it lacks; otherwise the exact text of `renderEntry` is appended
- * to `index.md`, which is created when absent (placement of a new entry: docs/adr/0075-memory-seed-is-a-memory-source-and-conventions-reach-the-prompt-only-in-scope.md).
+ * to `index.md`, which is created when absent (placement of a new entry: docs/features/repository-memory.md).
  */
 export function applyCandidate(current: Record<string, string>, candidate: Candidate, placement: "index" | "area" = "index"): Applied {
   for (const [name, text] of Object.entries(current)) {

@@ -1,5 +1,5 @@
 /**
- * Personal memory (ADR 0056, spec decision 16): the same entry format as `.wachiman/memory/`, kept
+ * Personal memory (docs/features/repository-memory.md, spec decision 16): the same entry format as `.wachiman/memory/`, kept
  * outside the repository at `<wachiman home>/memory/<host>/<owner>/<repository>/`, for a developer
  * whose team has not adopted Wachiman. Nothing here is ever committed or pushed, so nothing appears
  * in `git status`.

@@ -115,7 +115,7 @@ Each with options, the strongest argument against the recommendation, and the re
 - Any change to the public formats: `wachiman.review-result/1` gains no field; the history file
   wraps it.
 - A local incremental review that skips files or lines based on the history (open question 1).
-- Suppressing findings from verdicts (open question 3; ADR 0007's territory).
+- Suppressing findings from verdicts (open question 3; [repository memory](../features/repository-memory.md)'s territory).
 - Export, sync between machines, a shared team history, anything that leaves the laptop.
 - GitHub mode (D12), the working tree (`--working-tree` is its own next slice, ADR 0019
   decision 8), host API connectors.

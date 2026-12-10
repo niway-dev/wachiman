@@ -1,6 +1,6 @@
 /**
  * `wachiman memory seed [--at <commit>] [--limit-prs <n>] [--force] [--format terminal|json] [--output <file>]`
- * (spec docs/specs/2026-12-05-memory-seed-design.md, "The seed (layer 2)", ADR 0075): the async half of the
+ * (spec https://github.com/niway-dev/wachiman/blob/8c311238/docs/specs/2026-12-05-memory-seed-design.md, "The seed (layer 2)", docs/features/repository-memory.md): the async half of the
  * command. It resolves the base commit, runs the gate, then reads the commit and GitHub, makes one model call
  * and stores the valid drafts. `--accept` stays in `seed.ts`: it is synchronous and calls no model.
  */

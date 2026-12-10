@@ -4077,14 +4077,14 @@ export interface ReviewOptions {
    */
   distributed?: DistributedContext;
   /**
-   * The repository's memory, loaded from the base commit by the connector (ADR 0056). It is
+   * The repository's memory, loaded from the base commit by the connector (docs/features/repository-memory.md). It is
    * recorded in the result and, when over budget, announced in the summary. Its conventions go
    * into the discovery prompt; its exceptions are matched against the findings afterwards, in one
-   * small call, and never reach a discovery prompt (ADR 0057). Absent when the repository has no `.wachiman/memory/` folder.
+   * small call, and never reach a discovery prompt (docs/features/repository-memory.md). Absent when the repository has no `.wachiman/memory/` folder.
    */
   memory?: MemoryLoad;
   /**
-   * Every path the whole change touches, for the memory exceptions' `holds while` check (ADR 0057
+   * Every path the whole change touches, for the memory exceptions' `holds while` check (docs/features/repository-memory.md
    * decision 4): the names before and after a rename, and the deleted files, also when this run
    * reviews only what changed since the last review. Absent: the paths of `input.files`.
    */
@@ -4163,7 +4163,7 @@ export function reviewOptionsOf(config: EngineConfig, totalBudgetUsd: number, pr
 /**
  * What a run holds back from its total before the batches start (ADR 0062). The verifier's reserve
  * is its budget, at most half the total, so a small budget still reviews something (a review with
- * no findings has nothing to verify). When memory exceptions may act on the diff (ADR 0057), the
+ * no findings has nothing to verify). When memory exceptions may act on the diff (docs/features/repository-memory.md), the
  * matching call's money is held back too, a quarter of what is left at most `MEMORY_MATCH_BUDGET_USD`;
  * no active exception, no reserve.
  */
@@ -4236,7 +4236,7 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
   const mode = options.mode ?? "patrol";
   const k9Units = k9UnitsOf(options.lenses, options.exec === true);
   const totalBudget = options.totalBudgetUsd;
-  // The memory exceptions that may act on this diff (ADR 0057). The reserves of the verifier and of
+  // The memory exceptions that may act on this diff (docs/features/repository-memory.md). The reserves of the verifier and of
   // the matching call are taken first, so the batches cannot spend them; the gate in `review`
   // asks `batchRoom` the same question before the first call.
   const exceptionPlan = planExceptions(
@@ -4337,7 +4337,7 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
     allFiles: keptNames,
     changedFiles: new Set([...touchedPathsOf(input.files), ...(options.changedPaths ?? [])]),
     meta: { title: change.title, body: change.description, author: change.author },
-    // The hand-written files first, then the invariants and the learned conventions, which they outrank (ADR 0057). No exception is ever here.
+    // The hand-written files first, then the invariants and the learned conventions, which they outrank (docs/features/repository-memory.md). No exception is ever here.
     instructions:
       renderInstructions(input.instructions) +
       renderInvariants(
@@ -4759,7 +4759,7 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
   // sees them, so it cannot refute a comparison that needs no judgement. Memory cannot mute one: they are
   // fix/security findings, which are protected, and a lockfile is never among the reviewed files.
   if (lockfile.findings.length > 0) checked = [...checked, ...annotateUnverified(stampSource(lockfile.findings, ENGINE_SOURCE))];
-  // After verification, so the floor applies to the final severity (ADR 0057). Muted findings leave
+  // After verification, so the floor applies to the final severity (docs/features/repository-memory.md). Muted findings leave
   // the list here: nothing below, the anchors, the fidelity grade or the posting, ever sees them.
   const memoryStep = await matchExceptions(core, options, context, exceptionPlan, checked, Math.max(totalBudget - spent, 0), refused?.text);
   spent += memoryStep.costUsd;
@@ -5317,11 +5317,11 @@ async function verifyFindings(
   }
 }
 
-/** The most the matching call may spend (ADR 0057): a small call, since it compares a few findings with a few entries. */
+/** The most the matching call may spend (docs/features/repository-memory.md): a small call, since it compares a few findings with a few entries. */
 export const MEMORY_MATCH_BUDGET_USD = 0.25;
 
 /**
- * The matching step of ADR 0057: one call, after discovery and verification, that says which
+ * The matching step of docs/features/repository-memory.md: one call, after discovery and verification, that says which
  * Consider and Info findings an in-scope memory exception covers. The engine decides what the
  * answer does (`applyMatches`): the floor, the known ids and the exception's scope are checked in
  * code. No call is made without a candidate and an exception that can cover it. The step fails
@@ -5985,7 +5985,7 @@ export async function review(
   // What the automatic runs before this one cost; an operator's run is not counted and shows none.
   const automatic = isAutomatic(config.trigger);
   const prior = automatic ? { spent: ceiling.spent, runs: ceiling.runs } : undefined;
-  // The memory of the base commit, selected by the files this run reviews (ADR 0056): not the
+  // The memory of the base commit, selected by the files this run reviews (docs/features/repository-memory.md): not the
   // excluded, out-of-scope or binary ones that `files` still holds. Read before the gate because
   // an active exception reserves money out of the room (`batchRoom`).
   const memory = readBaseMemory(

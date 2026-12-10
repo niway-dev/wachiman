@@ -1,5 +1,5 @@
 /**
- * Reading repository memory for a review (ADR 0056 decisions 1, 2 and 8): which files of
+ * Reading repository memory for a review (docs/features/repository-memory.md): which files of
  * `.wachiman/memory/` a review loads, within what budget, and what it records about it.
  *
  * The files are read from the base commit through a `MemorySource`, never from the head, so the

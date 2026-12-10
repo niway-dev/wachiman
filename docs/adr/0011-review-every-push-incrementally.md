@@ -176,7 +176,7 @@ whose detective mode makes a cancelled run about four times as expensive.
 ## Non-goals
 
 - Thread follow-up and learned memory, still in #43 (see [ADR 0008](0008-thread-follow-up-authority.md)
-  and [ADR 0007](0007-learned-memory-by-draft-pr.md)).
+  and [repository memory](../features/repository-memory.md)).
 - The strict verdict parser, #42.
 - Any dollar saving other than skipping an unchanged rebase and reviewing only what is new.
 
