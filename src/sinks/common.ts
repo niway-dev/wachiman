@@ -2,18 +2,7 @@
  * What the local sinks share: the lines that must read the same in the terminal and in the
  * Markdown report. Every sink reads only the `ReviewResult` and computes no anchor.
  */
-import {
-  detail,
-  label,
-  neutralise,
-  oneLine,
-  priorityLead,
-  SEVERITY,
-  TOPIC,
-  type Finding,
-  type Profile,
-  type ReviewResult,
-} from "../engine";
+import { detail, neutralise, oneLine, priorityLead, SEVERITY, TOPIC, type Finding, type Profile, type ReviewResult } from "../engine";
 import { plainText, privateContextLine, type ResultSibling } from "../distributed";
 import type { Citation, ResultFinding } from "../formats";
 import { rankerRunLine } from "../ranker/line";
@@ -31,12 +20,13 @@ export type Reported = Finding & Partial<Pick<ResultFinding, "origin" | "originR
 /** What the verifier found, for the label: nothing for a finding nobody verified. */
 const statusOf = (f: Reported) => (f.verification && f.verification.status !== "unverified" ? f.verification.status : undefined);
 
-/** `Should · 🟠🐛 Fix · bug: <title> (confidence high, supported)`: `label` without the Markdown bold. */
+/** `Should · 🟠🐛 bug: <title> (confidence high, supported)`: priority, severity/topic icons, topic, title and detail. */
 export const plainLabel = (f: Reported) =>
-  `${priorityLead(f)} · ${SEVERITY[f.severity].emoji}${TOPIC[f.topic].emoji} ${SEVERITY[f.severity].word} · ${TOPIC[f.topic].word}: ${neutralise(f.title)}${detail(f, statusOf(f))}`;
+  `${priorityLead(f)} · ${SEVERITY[f.severity].emoji}${TOPIC[f.topic].emoji} ${TOPIC[f.topic].word}: ${neutralise(f.title)}${detail(f, statusOf(f))}`;
 
-/** `Should · 🟠🐛 **Fix · bug: <title> (confidence high, supported)**`: the GitHub label plus the verdict, for a report. */
-export const markdownLabel = (f: Reported) => label(f, statusOf(f));
+/** `Should · 🟠🐛 **bug: <title> (confidence high, supported)**`: Markdown form of `plainLabel` for local reports. */
+export const markdownLabel = (f: Reported) =>
+  `${priorityLead(f)} · ${SEVERITY[f.severity].emoji}${TOPIC[f.topic].emoji} **${TOPIC[f.topic].word}: ${neutralise(f.title)}${detail(f, statusOf(f))}**`;
 
 /** `path:line` (with `base:` for the base commit); a line of a sibling is `member@sha7:path:line`, as the model writes it in text. */
 const cite = (c: Citation) =>

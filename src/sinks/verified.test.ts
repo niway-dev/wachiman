@@ -30,11 +30,11 @@ const withInconclusiveFix = (): ReviewResult => {
 describe("terminal", () => {
   test("every label leads with its priority word and ends with what the verifier found", () => {
     const text = renderTerminal(fixture(), { agentPrompt: false });
-    expect(text).toContain("Should · 🟠🐛 Fix · bug: The store drops the last session (confidence high, supported)");
-    expect(text).toContain("Should · Pre-existing · 🟠🐛 Fix · bug: The manager never closes the store (confidence high, supported)");
-    expect(text).toContain("Could · 🟡🧪 Consider · tests: No test covers the export (confidence low, inconclusive)");
+    expect(text).toContain("Should · 🟠🐛 bug: The store drops the last session (confidence high, supported)");
+    expect(text).toContain("Should · Pre-existing · 🟠🐛 bug: The manager never closes the store (confidence high, supported)");
+    expect(text).toContain("Could · 🟡🧪 tests: No test covers the export (confidence low, inconclusive)");
     // An info notice nobody verified shows no status.
-    expect(text).toContain("FYI · ⚪🏛️ Info · adr: Edits an accepted decision record\n");
+    expect(text).toContain("FYI · ⚪🏛️ adr: Edits an accepted decision record\n");
   });
 
   test("a supported finding shows why and the lines the verifier read; an inconclusive one shows what it could not settle", () => {
@@ -51,7 +51,7 @@ describe("terminal", () => {
   test("pre-existing and inconclusive fixes are grouped after the findings of this change", () => {
     const text = renderTerminal(withInconclusiveFix(), { agentPrompt: false });
     const at = (needle: string) => text.indexOf(needle);
-    expect(at("Should · 🟠🐛 Fix · bug: The store drops")).toBeLessThan(at("Inconclusive (the verifier could not settle these):"));
+    expect(at("Should · 🟠🐛 bug: The store drops")).toBeLessThan(at("Inconclusive (the verifier could not settle these):"));
     expect(at("Inconclusive (the verifier could not settle these):")).toBeLessThan(at("The flush may race"));
     expect(at("The flush may race")).toBeLessThan(at("Pre-existing (true, but not introduced by this change):"));
     expect(at("Pre-existing (true, but not introduced by this change):")).toBeLessThan(at("The manager never closes"));
@@ -75,7 +75,7 @@ describe("terminal", () => {
       verification: { status: "unverified", reason: "", checked: [] },
     }));
     const text = renderTerminal(r, { agentPrompt: false });
-    expect(text).toContain("Should · 🟠🐛 Fix · bug: The store drops the last session (confidence high)\n");
+    expect(text).toContain("Should · 🟠🐛 bug: The store drops the last session (confidence high)\n");
     expect(text).not.toContain("Pre-existing (true");
     expect(text).not.toContain("Verified:");
   });
@@ -84,15 +84,15 @@ describe("terminal", () => {
 describe("markdown", () => {
   test("labels, verification lines and sections", () => {
     const md = renderMarkdown(withInconclusiveFix(), {});
-    expect(md).toContain("### Should · 🟠🐛 **Fix · bug: The store drops the last session (confidence high, supported)**");
-    expect(md).toContain("### Could · 🟡🧪 **Consider · tests: No test covers the export (confidence low, inconclusive)**");
+    expect(md).toContain("### Should · 🟠🐛 **bug: The store drops the last session (confidence high, supported)**");
+    expect(md).toContain("### Could · 🟡🧪 **tests: No test covers the export (confidence low, inconclusive)**");
     expect(md).toContain(
       "Verified: Line 2 assigns y over x before the flush on line 3.\n\nChecked: `apps/api/src/main/session/store.ts:2`, `apps/api/src/main/session/store.ts:3`",
     );
     expect(md).toContain("## Inconclusive\n\nThe verifier looked at these and could not settle them.\n\n### Should · ");
     expect(md).toContain("Inconclusive: The lock on line 9 may serialise it.");
     expect(md).toContain(
-      "## Pre-existing\n\nTrue, but not introduced by this change.\n\n### Should · Pre-existing · 🟠🐛 **Fix · bug: The manager never closes the store (confidence high, supported)**",
+      "## Pre-existing\n\nTrue, but not introduced by this change.\n\n### Should · Pre-existing · 🟠🐛 **bug: The manager never closes the store (confidence high, supported)**",
     );
     expect(md.indexOf("## Findings")).toBeLessThan(md.indexOf("## Inconclusive"));
     expect(md.indexOf("## Inconclusive")).toBeLessThan(md.indexOf("## Pre-existing"));
@@ -116,7 +116,31 @@ describe("markdown", () => {
 describe("the agent prompt", () => {
   test("carries the priority word and the status", () => {
     expect(agentPrompt(fixture())).toContain(
-      "1. apps/api/src/main/session/store.ts:2 · Should · 🟠🐛 Fix · bug: The store drops the last session (confidence high, supported)",
+      "1. apps/api/src/main/session/store.ts:2 · Should · 🟠🐛 bug: The store drops the last session (confidence high, supported)",
     );
   });
+});
+
+test("a low-confidence fix rewritten as a question does not print contradictory Could · Fix · question", () => {
+  const r = fixture();
+  const [first] = r.findings;
+  r.findings = [
+    {
+      ...first,
+      severity: "fix",
+      topic: "question",
+      confidence: "low",
+      priority: "could",
+      title: "Writes read stale rows",
+      verification: { status: "inconclusive", reason: "depends on render timing", checked: [] },
+      origin: "unknown",
+    },
+  ];
+  const label = "Could · 🟠❓ question: Writes read stale rows (confidence low, inconclusive)";
+  expect(renderTerminal(r, { agentPrompt: false })).toContain(label);
+  expect(agentPrompt(r)).toContain(label);
+  expect(renderMarkdown(r, {})).toContain(`### Could · 🟠❓ **question: Writes read stale rows (confidence low, inconclusive)**`);
+  for (const text of [renderTerminal(r, { agentPrompt: false }), agentPrompt(r), renderMarkdown(r, {})]) {
+    expect(String(text)).not.toMatch(/Fix · question/);
+  }
 });
