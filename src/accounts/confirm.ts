@@ -281,9 +281,9 @@ function* confirmSteps(p: ResolvedProfile, env: Env, io: ConfirmIo): Generator<P
         "remove the key from that profile and sign in with your subscription",
       );
     }
-    if (authMethod !== "claude.ai") {
+    if (authMethod !== "claude.ai" && authMethod !== "oauth_token") {
       return fail(
-        `Profile "${label}" signs in with ${authMethod}, which is unsupported by the local mode (it needs a claude.ai sign-in).`,
+        `Profile "${label}" signs in with ${authMethod}, which is unsupported by the local mode (it needs a claude.ai sign-in or CLAUDE_CODE_OAUTH_TOKEN).`,
         login,
       );
     }

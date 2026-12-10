@@ -168,6 +168,25 @@ shim that `npm i -g bun` creates. The Windows install line is
 Prefer no install? The raw command is
 `bun --no-env-file --config=<engine>/bunfig.toml <engine>/src/cli.ts local --repo-dir <clone>`.
 
+### Remote or headless machines (CLAUDE_CODE_OAUTH_TOKEN)
+
+On a machine with no browser (an SSH session, a VPS, a container) `claude` cannot finish an
+interactive sign-in. Use a long-lived subscription token instead:
+
+1. On a machine with a browser, run `claude setup-token` and copy the token it prints.
+2. On the remote host, export it: `export CLAUDE_CODE_OAUTH_TOKEN=<token>`. Keep it out of shared
+   shells and shell history.
+3. Make sure `ANTHROPIC_API_KEY` is unset. The local mode still refuses to start when a key is
+   set, even if the token is also set.
+4. Run `wachiman doctor`. It says whether the variable is set and whether the chosen profile uses
+   it; it never prints the value.
+5. Run `wachiman local`.
+
+Only the `default` profile uses the variable. A named profile (chosen with `--profile` or by a
+project binding) ignores `CLAUDE_CODE_OAUTH_TOKEN` and keeps using its own `CLAUDE_CONFIG_DIR`, so
+an exported variable cannot override a profile you picked. See
+[ADR 0082](adr/0082-the-local-review-can-run-on-a-claude-code-subscription-token.md).
+
 ### Configure this project
 
 From an existing Git worktree, run:

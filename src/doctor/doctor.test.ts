@@ -448,6 +448,42 @@ describe("configuration, profile and project rows", () => {
     expect(row(m.report({ profile: "work-a" }, { CLAUDE_CONFIG_DIR: "/somewhere" }), "environment").status).toBe("ok");
   });
 
+  test("CLAUDE_CODE_OAUTH_TOKEN is forwarded on the default profile, ignored on named profiles, and never printed", () => {
+    const token = "sk-ant-oat01-secret";
+    const m = machine({ auth: (dir) => signedIn(dir, { authMethod: "oauth_token" }) });
+    // (1) The default profile forwards the token, and the auth row names the sign-in method.
+    const report = m.report({}, { CLAUDE_CODE_OAUTH_TOKEN: token });
+    expect(row(report, "auth")).toMatchObject({ status: "ok", evidence: expect.stringContaining("signed in with oauth_token") });
+    expect(row(report, "environment")).toMatchObject({
+      status: "ok",
+      evidence: expect.stringContaining("forwards it to claude"),
+      detail: { claudeCodeOauthToken: true },
+    });
+    expect(JSON.stringify(report)).not.toContain(token);
+    // (2) A named profile ignores it, and no claude call it makes receives the token.
+    const dir = temp("claude-work-");
+    seed(m, { profiles: { "work-a": { kind: "external", configDir: dir, createdAt: "t" } } });
+    const before = m.calls.length;
+    const named = m.report({ profile: "work-a" }, { CLAUDE_CODE_OAUTH_TOKEN: token });
+    expect(row(named, "environment").evidence).toContain("ignored");
+    const claudeCalls = m.calls.slice(before).filter((c) => c.binary === "claude");
+    expect(claudeCalls.length).toBeGreaterThan(0);
+    for (const call of claudeCalls) expect(call.env).not.toHaveProperty("CLAUDE_CODE_OAUTH_TOKEN");
+    expect(JSON.stringify(named)).not.toContain(token);
+    // (3) An empty value is treated as absent.
+    const empty = machine().report({}, { CLAUDE_CODE_OAUTH_TOKEN: "" });
+    expect(row(empty, "environment").detail).toMatchObject({ claudeCodeOauthToken: false });
+    expect(row(empty, "environment").evidence).not.toContain("CLAUDE_CODE_OAUTH_TOKEN");
+    // (4) A corrupt config.json makes the profile unknown: the token is noted, and nothing claims a profile forwards it.
+    const corrupt = machine();
+    mkdirSync(corrupt.home, { recursive: true });
+    writeFileSync(join(corrupt.home, "config.json"), JSON.stringify({ version: 2, profiles: {}, projects: {} }));
+    const broken = corrupt.report({}, { CLAUDE_CODE_OAUTH_TOKEN: token });
+    expect(row(broken, "environment").evidence).toContain("CLAUDE_CODE_OAUTH_TOKEN is set");
+    expect(row(broken, "environment").evidence).not.toContain("forwards it to claude");
+    expect(JSON.stringify(broken)).not.toContain(token);
+  });
+
   test("a name that resolves to nothing fails the profile row (exit 1), not a usage error", () => {
     const report = machine().report({ profile: "ghost" });
     expect(row(report, "profile")).toMatchObject({ status: "fail", fix: expect.stringContaining("wachiman profile list") });

@@ -583,6 +583,9 @@ export function openLocalSession(p: {
   }
   const confirmation = confirmProfile(resolved, env, deps.spawn);
   if (!confirmation.ok) throw new UsageError(`${confirmation.problem} Fix: ${confirmation.fix}.`);
+  if (profile.kind === "default" && confirmation.auth.authMethod === "oauth_token") {
+    profileNote = "CLAUDE_CODE_OAUTH_TOKEN (subscription token from environment)";
+  }
 
   const state = { interrupted: false };
   const provider = interruptible(

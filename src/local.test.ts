@@ -127,7 +127,7 @@ const QUOTA_RESULT = JSON.stringify({
 });
 
 type Variant = "ok" | "leaky" | "none" | "quota" | "edit" | "garbage" | "interrupt";
-type AuthVariant = "claude.ai" | "api_key" | "signed-out" | "no-directory";
+type AuthVariant = "claude.ai" | "api_key" | "oauth_token" | "signed-out" | "no-directory";
 
 /**
  * A temporary `bin/` with a `gh` that leaves a canary and fails, and a `claude` that records its
@@ -2445,4 +2445,24 @@ describe("wachiman local --allow-web-fetch (spec 7B phase 2)", () => {
     expect(r.stderr).toContain("--allow-web-fetch is local only: it is refused in CI.");
     expect(r.calls()).toEqual([]);
   }, 30_000);
+});
+
+describe("wachiman local with CLAUDE_CODE_OAUTH_TOKEN (a remote or headless machine's subscription token)", () => {
+  test(
+    "wachiman local runs with CLAUDE_CODE_OAUTH_TOKEN on the default profile and still refuses ANTHROPIC_API_KEY",
+    () => {
+      const token = "sk-ant-oat01-SyntheticLocalToken0123456789";
+      const r = local("ok", [], { CLAUDE_CODE_OAUTH_TOKEN: token }, branchRepo(), "oauth_token");
+      expect(r.code).toBe(0);
+      expect(r.env().CLAUDE_CODE_OAUTH_TOKEN).toBe(token);
+      expect(r.stdout).toContain("CLAUDE_CODE_OAUTH_TOKEN (subscription token from environment)");
+      expect(r.stdout + r.stderr).not.toContain(token);
+
+      const refused = local("ok", [], { CLAUDE_CODE_OAUTH_TOKEN: token, ANTHROPIC_API_KEY: "sk-ant-x" }, branchRepo(), "oauth_token");
+      expect(refused.code).toBe(2);
+      expect(refused.stderr).toContain(SUBSCRIPTION_KEY_REFUSAL);
+      expect(refused.calls()).toEqual([]);
+    },
+    { timeout: 30_000 },
+  );
 });
