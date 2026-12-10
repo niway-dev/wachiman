@@ -329,6 +329,29 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
 
   async function factsFor(symbol: ChangedSymbol): Promise<SymbolFact> {
     const { def } = symbol;
+    const tier = symbolTier(symbol);
+    // A changed test or generated symbol keeps its changed lines, callers and tests, nothing else: expanding what it calls would spend
+    // the body budget and the language server's questions that production symbols need.
+    if (tier === 2) {
+      return {
+        name: def.name,
+        kind: def.kind,
+        container: def.container,
+        ...span(def),
+        signature: signatureOf(def),
+        changedLines: symbol.lines,
+        wholesale: symbol.wholesale,
+        provenance: "ast",
+        receiver: null,
+        uses: [],
+        usesOmitted: 0,
+        ambiguous: [],
+        ...callersFor(def),
+        hop2: [],
+        stateWriters: [],
+        siblingCallers: [],
+      };
+    }
     const receiverName = def.kind === "method" ? def.container : null;
     const types: Record<string, string> = {};
     if (receiverName) {
@@ -389,7 +412,7 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
     const usesOmitted = Math.max(0, uses.length - caps.uses);
     uses.length -= usesOmitted;
 
-    const logic = symbolTier(symbol) === 0;
+    const logic = tier === 0;
     const hop2 = logic ? secondHops(def, uses) : [];
     const stateWriters = logic ? stateWritersFor(def, symbol.lines, hop2) : [];
     const siblingCallers = logic ? siblingCallersFor(def, symbol.lines) : [];
