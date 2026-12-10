@@ -3,7 +3,7 @@
 - **Status:** accepted 2026-12-04 by the owner. Implemented (the ranker is wired and off by default). Design: [Jev finding ranker](../specs/2026-12-04-jev-finding-ranker-design.md).
   Tracker: [NIW2-951](https://linear.app/niway/issue/NIW2-951). Applies
   [ADR 0064](0064-new-review-behavior-is-opt-in-per-repository-and-off-by-default.md) (opt-in, off by
-  default; local reviews ignore the file, a named exception in ADR 0072) and [ADR 0049](0049-model-and-effort-in-wachiman-yml-read-from-the-base-commit.md) (read at
+  default; local reviews ignore the file, a named exception in ADR 0072) and [repository settings](../features/repository-settings.md) (read at
   the base commit). It follows the limit of
   [repository memory](../features/repository-memory.md)
   (only Consider and Info can be set aside, never security). Once implemented, it amends decision 10 of

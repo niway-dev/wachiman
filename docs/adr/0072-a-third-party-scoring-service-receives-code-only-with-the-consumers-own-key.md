@@ -3,7 +3,7 @@
 - **Status:** accepted 2026-12-04 by the owner, including sending excerpts of this repository's own reviews to TypeSafe. Implemented (the ranker is wired and off by default). Design: [Jev finding ranker](../specs/2026-12-04-jev-finding-ranker-design.md).
   Tracker: [NIW2-951](https://linear.app/niway/issue/NIW2-951). Applies
   [ADR 0064](0064-new-review-behavior-is-opt-in-per-repository-and-off-by-default.md) and
-  [ADR 0049](0049-model-and-effort-in-wachiman-yml-read-from-the-base-commit.md), with two named
+  [repository settings](../features/repository-settings.md), with two named
   exceptions to ADR 0064: decision 3 here makes local reviews ignore the setting that ADR 0064 decision 3
   reads from the merge-base, and the design adds a workflow input, an environment variable and a CLI
   flag where ADR 0064 decision 2 keeps the existing ones as they are. Both exist because this setting

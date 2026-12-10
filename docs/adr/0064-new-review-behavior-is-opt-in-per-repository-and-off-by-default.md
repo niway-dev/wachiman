@@ -1,8 +1,8 @@
 # ADR 0064: New review behavior is opt-in per repository and off by default
 
 - **Status:** accepted by the owner on 2026-11-23. Builds on
-  [ADR 0048](0048-a-repository-settings-file-at-the-root-wachiman-yml.md) (the settings file) and
-  [ADR 0049](0049-model-and-effort-in-wachiman-yml-read-from-the-base-commit.md) (the base-commit
+  [repository settings](../features/repository-settings.md) (the settings file) and
+  [repository settings](../features/repository-settings.md) (the base-commit
   rule for keys that change what a review costs or does). No code changes with this ADR; it governs
   the behavior added after it.
 - **Date:** 2026-11-22
@@ -23,7 +23,7 @@ only when a build fails.
 
 The project already leans this way without having said it. The verifier (`verify`) and PR Confidence
 (`pr_confidence`) are off by default as workflow inputs and environment variables
-([configuration reference](../configuration.md)), and `.wachiman.yml` ([ADR 0048](0048-a-repository-settings-file-at-the-root-wachiman-yml.md)) exists so
+([configuration reference](../configuration.md)), and `.wachiman.yml` ([repository settings](../features/repository-settings.md)) exists so
 a repository can carry its own choices. What is missing is the rule: nothing says that a new
 behavior must start off, so the next one could ship on by default.
 
@@ -44,7 +44,7 @@ overnight. The rule suits some codebases and would be noise in others.
    [the release rule](../releasing.md) and may ride the floating `v1` tag: the release rule's "policy change" is a change to what existing repositories are asked, which an off-by-default flag does not make until the repository turns it on. Changing a default to on is a policy change and follows that rule. For new behavior the
    settings file is the home; the existing workflow inputs and environment variables stay as they are.
 3. **The setting is read like the other keys of the file**: from the base commit in Actions and from
-   the merge-base locally ([ADR 0049](0049-model-and-effort-in-wachiman-yml-read-from-the-base-commit.md)),
+   the merge-base locally ([repository settings](../features/repository-settings.md)),
    so a pull request cannot switch a rule off for itself.
 4. **Wachiman's own repository turns a flag on first**, for itself, and uses it before any consumer
    is asked to. A flag is not offered to others as ready until it has run here.

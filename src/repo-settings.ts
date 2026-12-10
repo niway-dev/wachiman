@@ -1,9 +1,9 @@
 /**
- * The repository settings file `.wachiman.yml` as the engine reads it (ADR 0048, ADR 0049).
+ * The repository settings file `.wachiman.yml` as the engine reads it (docs/features/repository-settings.md).
  *
  * `init` writes it with plain string handling (`src/init/settings.ts`); everything that reads it
  * goes through `parseRepoSettings`, so what counts as valid is decided in one place. The keys are
- * `kind` (metadata), `model`, `verifier_model`, `effort`, `mode` (patrol), `context_graph` (ADR 0074), `paths` (the maintainer's path rules, ADR 0058), `memory`,
+ * `kind` (metadata), `model`, `verifier_model`, `effort`, `mode` (patrol), `context_graph` (ADR 0074), `paths` (the maintainer's path rules, docs/features/repository-settings.md), `memory`,
  * `review` (review behavior switches, ADR 0064 and ADR 0080) and `prompt` (the repository's own review prompt). Unknown keys are ignored.
  *
  * Where the file is read from is a spend decision, not a convenience: in Actions it comes from the
@@ -28,7 +28,7 @@ export const SETTINGS_PATH = ".wachiman.yml";
 /** The older place of a development build; never read, only reported by `wachiman doctor`. */
 export const OLD_SETTINGS_PATH = ".github/wachiman.yml";
 
-/** How dangerous a path is. A set of its own, separate from finding severities (ADR 0058). */
+/** How dangerous a path is. A set of its own, separate from finding severities (docs/features/repository-settings.md). */
 export const PATH_SEVERITIES = ["critical", "high", "medium"] as const;
 export type PathSeverity = (typeof PATH_SEVERITIES)[number];
 
@@ -181,7 +181,7 @@ function matchOne(path: string, rules: readonly PathRule[] | undefined): PathRul
 /**
  * The rule a pull request that edits the path rules is reviewed under, added to the base's rules
  * for that review only and never written anywhere: the file that sets the review's policy is read
- * first and a person decides on it (ADR 0058 decision 5).
+ * first and a person decides on it (docs/features/repository-settings.md, "A policy edit is flagged").
  */
 export const POLICY_EDIT_RULE: PathRule = { match: SETTINGS_PATH, severity: "critical", reason: "edits the review's path rules" };
 

@@ -2,13 +2,13 @@
 
 - **Status:** accepted on 2026-12-02, implemented with this setting. Applies
   [ADR 0064](0064-new-review-behavior-is-opt-in-per-repository-and-off-by-default.md) (opt-in, off by
-  default), [ADR 0049](0049-model-and-effort-in-wachiman-yml-read-from-the-base-commit.md) (read at
+  default), [repository settings](../features/repository-settings.md) (read at
   the base commit) and
   [ADR 0062](0062-a-review-the-run-cannot-pay-for-in-full-is-skipped-and-the-operator-approves-a-budget-for-one-head.md)
   (the budget gate). Design: [review modes](../specs/2026-12-02-review-modes-design.md).
   It departs from ADR 0064 decision 2 (new behavior lives in the settings file only) by also adding
   a workflow input and `WACHIMAN_MODE`, because `mode` changes cost like `model` and `effort` do
-  (ADR 0049). ADR 0064 decision 4 (this repository turns a flag on first) is left to the owner: this
+  ([repository settings](../features/repository-settings.md)). ADR 0064 decision 4 (this repository turns a flag on first) is left to the owner: this
   change does not turn detective on in this repository's `.wachiman.yml`.
 - **Date:** 2026-12-02
 - **Amended 2026-12-02:**

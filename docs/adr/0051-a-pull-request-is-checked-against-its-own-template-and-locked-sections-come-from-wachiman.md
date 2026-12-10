@@ -3,7 +3,7 @@
 - **Status:** proposed 2026-11-14. Not implemented.
 - **Date:** 2026-11-14
 - **Issue:** [NIW2-776](https://linear.app/niway/issue/NIW2-776/wachiman-build-install-check-and-format-the-pr-description-template)
-- **Departs from:** the base-commit rule of [ADR 0006](0006-repository-review-policy.md), for
+- **Departs from:** the base-commit rule of [repository settings](../features/repository-settings.md), for
   description format only.
 
 ## Context
@@ -12,7 +12,7 @@
 `.github/pr-template.json` ([ADR 0050](0050-wachiman-owns-the-pr-description-template-built-from-a-section-catalog.md)).
 A PR can change that JSON. Which version applies to that PR's own description?
 
-Reading from the base commit, as [ADR 0006](0006-repository-review-policy.md) does for review
+Reading from the base commit, as [repository settings](../features/repository-settings.md) does for review
 policy, means a PR cannot weaken the rules it is judged by. But it also means a PR that changes
 the template cannot show the new template working: its description, written in the new shape,
 fails the old rules. The owner's position: whoever changes the template in a PR wants to see the
@@ -54,7 +54,7 @@ in PRs opened after the merge
 
 ## Non-goals
 
-- Model, effort or spend settings. Those keep the base-commit rule (ADR 0006, and ADR 0049 in open
+- Model, effort or spend settings. Those keep the base-commit rule ([repository settings](../features/repository-settings.md), and ADR 0049 in open
   PR [#234](https://github.com/niway-dev/wachiman/pull/234)).
 
 ## Reopen if

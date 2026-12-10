@@ -345,7 +345,7 @@ filesystem, no model), saves the run, and hands the sinks an annotation. `review
 **`ReviewInput`** (`wachiman.review-input/1`, `src/formats.ts`). Required: `change.describe`, the
 sentence the prompt's first line uses ("pull request #7 in o/r"); `change.head.sha`;
 `change.base.sha`; `files[]` with `filename`, `additions` and `deletions`; `instructions`, read
-from the base commit by the connector (ADR 0006); `headDir`, the checkout the agent reads, the
+from the base commit by the connector ([repository settings](features/repository-settings.md)); `headDir`, the checkout the agent reads, the
 evidence searches and the citations are checked against (in memory only, never written to a
 file); and `scope`. Optional, because a host or a local branch may not have them: `title`,
 `description` and `author` (they become `pr.json`), `identifier`, a file's `patch` (absent for a
@@ -612,7 +612,7 @@ instructions. The head's copy is never a fallback, so a pull request cannot rewr
 is reviewed under ([#10](https://github.com/niway-dev/wachiman/issues/10)). When the pull
 request edits one of these files, the review body says the change takes effect after merge.
 This is a stacked pull request's base branch tip, not the merge base with the default branch;
-the latter is a later change ([ADR 0006](adr/0006-repository-review-policy.md) decision 3, on
+the latter is a later change ([ADR 0006](https://github.com/niway-dev/wachiman/blob/8c311238/docs/adr/0006-repository-review-policy.md) decision 3, on
 its design branch).
 
 **What from the head is read as data, and what is never executed.** The agent reads the head's

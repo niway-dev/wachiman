@@ -334,7 +334,7 @@ pipes the output to `gh pr edit`.
 
 The PR's own `.github/pr-template.json`, with the catalog of the installed Wachiman. See ADR 0051
 for why this departs from the base-commit rule of
-[ADR 0006](../adr/0006-repository-review-policy.md).
+[repository settings](../features/repository-settings.md).
 
 ### Commands
 
