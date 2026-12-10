@@ -1640,6 +1640,8 @@ Every finding is labelled on two axes, each an emoji followed by its word, and s
 for example `Should · 🟠📝 **Fix · docs: stale 'Read by' cell**`. The two-axis
 decision is [ADR 0003](adr/0003-two-axis-finding-labels.md); the tier word and the result
 version that carries it are [ADR 0030](adr/0030-review-result-2-carries-verification-and-origin-with-an-explicit-downgrade-to-1.md).
+The local terminal and Markdown reports and the agent prompt keep the severity as its emoji only
+and print the topic word (`Should · 🟠📝 docs: …`); see [reviews.md](reviews.md).
 
 The tier word is derived by code, never written by the model: `Pre-existing` when verification
 showed the defect in the base commit (origin `pre-existing`), else `Important` for `blocker` and
