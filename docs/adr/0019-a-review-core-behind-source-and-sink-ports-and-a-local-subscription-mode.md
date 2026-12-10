@@ -60,8 +60,7 @@ is what `claude -p` bills.
 2. **Source connectors produce the input.** `github` is today's path (`gh pr view`, the files
    list, instructions through the contents API, the incremental and rebase logic, the threads).
    `local-git` is new: it reads the clone, computes `merge-base(base, HEAD) → HEAD` with
-   `git diff -M --inter-hunk-context=1`, reads the instructions from the merge-base commit (ADR
-   0006, same rule), and snapshots `HEAD` into a temporary directory that the diff, the agent's
+   `git diff -M --inter-hunk-context=1`, reads the instructions from the merge-base commit ([repository settings](../features/repository-settings.md), same rule), and snapshots `HEAD` into a temporary directory that the diff, the agent's
    reads, the evidence and the citation checks all share. The local connector needs no host and
    so serves every host; host API connectors (GitLab, Bitbucket, Gitea) are a non-goal here, and
    the format carries only fields they can fill, with blob SHAs, title, description, author and

@@ -6,7 +6,7 @@
   to verify, `confidence` on findings). Nothing else is built: decisions 4 to 8 and 10 to 14, and
   the ablation and replay under Measurement, have not been done.
 - **Creates:** ADR 0009 (investigation requested by the model, admitted by the engine).
-  Reuses ADR 0001 (budgets in the workflow, no hosted service), ADR 0003 (labels), ADR 0006
+  Reuses ADR 0001 (budgets in the workflow, no hosted service), ADR 0003 (labels), [repository settings](../features/repository-settings.md)
   (repository policy from base).
 - **Refs:** #43; [field benchmark](https://github.com/niway-dev/wachiman-benchmarks/blob/main/2026-10-31/README.md);
   [Sol's critique](../research/2026-10-31-sol-critique-risk-map-and-depth.md);
@@ -51,7 +51,7 @@ needed, and paid for from a separate reserve.
    yes/no) should pre-screen `needs_investigation`. Acceptable only with the consumer's own key,
    like any provider. Default: not in v1; log the data the classifier would need.
 3. Where the bridge list lives (`electronAPI`, `ipcRenderer`, event names) for qualified calls.
-   Default: the focus file, read from base (ADR 0006).
+   Default: the focus file, read from base ([repository settings](../features/repository-settings.md)).
 
 **Out of scope.** Automatic resolution of investigated threads. A persistent index. A verification
 pass (deferred; Anthropic's Code Review shows one at $15–25 per review). Thresholds tuned on the

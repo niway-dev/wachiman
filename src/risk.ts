@@ -51,7 +51,7 @@ const JUDGEMENT_CAP = 3;
 /** At most this many paths are listed under "Read first". */
 const READ_FIRST_CAP = 5;
 
-/** The path level a maintainer's rule sets: `critical` and `high` are high, `medium` is medium (ADR 0058). */
+/** The path level a maintainer's rule sets: `critical` and `high` are high, `medium` is medium (docs/features/repository-settings.md). */
 export const RULE_LEVEL: Record<PathSeverity, RiskLevel> = { critical: "high", high: "high", medium: "medium" };
 
 /**

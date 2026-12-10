@@ -244,7 +244,7 @@ The `prompt` key is the opt-in: a repository that set it only for `wachiman loca
 Actions on upgrade. The own prompt is read before the room gate's estimate, because a `beside` call is
 paid for. The original text of the layer follows.
 
-The beside role only. Read at the base commit, as [ADR 0049](../adr/0049-model-and-effort-in-wachiman-yml-read-from-the-base-commit.md)
+The beside role only. Read at the base commit, as [repository settings](../features/repository-settings.md)
 does for `model`, `effort` and `mode`. The room gate
 ([ADR 0062](../adr/0062-a-review-the-run-cannot-pay-for-in-full-is-skipped-and-the-operator-approves-a-budget-for-one-head.md))
 uses the same estimate as layer 2. The comment marks own-prompt findings and the footer names the

@@ -863,7 +863,7 @@ const KIND_WEIGHT: Record<FileKind, number> = { code: 4, test: 2, docs: 1 };
 const riskGlobs = RISK_RULES.map((r) => ({ ...r, matcher: new Bun.Glob(r.glob) }));
 
 /**
- * The ordering score of a file a maintainer's path rule matched (ADR 0058): above every heuristic
+ * The ordering score of a file a maintainer's path rule matched (docs/features/repository-settings.md): above every heuristic
  * weight, `critical` above `high` above `medium`. Derived from the tables, so a heavier heuristic
  * weight added later cannot outrank a rule. Today: medium 9, high 10, critical 11.
  */
@@ -2099,7 +2099,7 @@ export function settingsFileMissing(gh: GhFn, repo: string, pr: number): boolean
 
 /**
  * What the base commit's `.wachiman.yml` says about how the change is reviewed, read in one
- * request: the `paths` rules (ADR 0058) and the opt-in `review` behaviors (ADR 0064). Read on every
+ * request: the `paths` rules (docs/features/repository-settings.md) and the opt-in `review` behaviors (ADR 0064). Read on every
  * run, whether or not `model` and `effort` were set explicitly: this is review policy, not a spend
  * choice. Like `withBaseSettings`, a broken file is ignored with one warning and the run continues
  * with no rules and every opt-in off, so the pull request that fixes the file can be reviewed;
@@ -2168,7 +2168,7 @@ export function readBaseOwnPrompt(
 
 /**
  * Whether the pull request's head `.wachiman.yml` sets different path rules than the base's
- * (`baseRules`), read from the contents API at the head sha (ADR 0058 decision 5). Only to tell
+ * (`baseRules`), read from the contents API at the head sha (docs/features/repository-settings.md, "A policy edit is flagged"). Only to tell
  * the author and the reader: the head's rules are never applied. A head copy that is gone and had
  * no base rules is no change; one that cannot be parsed, or is over the size limit, is.
  */

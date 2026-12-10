@@ -3,7 +3,7 @@
 - **Status:** proposed on 2026-12-06. The owner's acceptance is pending, and nothing here is on
   `main` yet. It applies [ADR 0064](0064-new-review-behavior-is-opt-in-per-repository-and-off-by-default.md)
   (opt-in, off by default) and reads the mode the way
-  [ADR 0049](0049-model-and-effort-in-wachiman-yml-read-from-the-base-commit.md) does (the base
+  [repository settings](../features/repository-settings.md) does (the base
   commit). It adds a third value to the mode setting of
   [ADR 0067, the review-depth setting](0067-review-depth-is-one-mode-setting-and-patrol-stays-the-default.md),
   and changes that ADR's footer rule for the new value only. Design:

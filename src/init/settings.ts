@@ -1,6 +1,6 @@
 /**
- * The repository settings file `.wachiman.yml`, written by `init` (ADR 0048). `init` records one
- * key, `kind`, and a new file carries `model` and `effort` commented out (ADR 0049); the engine reads
+ * The repository settings file `.wachiman.yml`, written by `init` (docs/features/repository-settings.md). `init` records one
+ * key, `kind`, and a new file carries `model` and `effort` commented out (docs/features/repository-settings.md); the engine reads
  * the file through `parseRepoSettings` in `src/repo-settings.ts`. It never chooses an account, a
  * profile or a binary. Writing is plain string handling on purpose: init only ever creates the file
  * or replaces the one top-level `kind:` line, and keeps every other line as it was.

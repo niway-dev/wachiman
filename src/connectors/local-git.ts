@@ -419,7 +419,7 @@ export function blobReader(
 }
 
 /**
- * The instruction files at the merge-base, never at the head (ADR 0006): the same paths, fallback,
+ * The instruction files at the merge-base, never at the head (docs/features/repository-settings.md): the same paths, fallback,
  * cut and warnings as `readBaseInstructions` on GitHub.
  */
 export function localInstructions(
@@ -498,7 +498,7 @@ export function localRepoSettings(
 }
 
 /**
- * The review policy of the `.wachiman.yml` at `sha`: the `paths` rules (ADR 0058) and the opt-in
+ * The review policy of the `.wachiman.yml` at `sha`: the `paths` rules (docs/features/repository-settings.md) and the opt-in
  * `review` behaviors (ADR 0064); empty when the file has none. Read at the commit the instruction
  * files are read at, never at the head. A broken file is ignored with one warning naming `where`,
  * like the model and effort read: the change that fixes it must be reviewable.
@@ -548,7 +548,7 @@ export function localOwnPrompt(p: {
 }
 
 /**
- * The path rules a local review applies and whether the change edits them (ADR 0058 decision 5).
+ * The path rules a local review applies and whether the change edits them (docs/features/repository-settings.md, "A policy edit is flagged").
  * `readHead` returns the head's `.wachiman.yml` bytes, or null when the head has none: the head
  * commit's blob, or the snapshot's file for a working-tree review. They are compared with the
  * base's (`baseRules`) only to tell the reader; the head's rules are never applied. When the change

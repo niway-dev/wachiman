@@ -5,7 +5,7 @@
   Design: [own review prompt](../specs/2026-12-03-own-review-prompt-design.md). Applies
   [ADR 0064](0064-new-review-behavior-is-opt-in-per-repository-and-off-by-default.md) (opt-in, off
   by default) and
-  [ADR 0049](0049-model-and-effort-in-wachiman-yml-read-from-the-base-commit.md) (read at the base
+  [repository settings](../features/repository-settings.md) (read at the base
   commit). Leaves [ADR 0067](0067-review-depth-is-one-mode-setting-and-patrol-stays-the-default.md)
   and
   [ADR 0068](0068-a-k9-unit-joins-or-stays-in-detective-only-on-repeated-held-out-evidence-within-a-budget.md)

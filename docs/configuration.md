@@ -746,7 +746,7 @@ topics ([cli.md](cli.md#finding-labels)), change a budget, or turn off a check. 
 
 ### The settings file `.wachiman.yml`
 
-`wachiman init` writes `.wachiman.yml` at the repository root ([ADR 0048](adr/0048-a-repository-settings-file-at-the-root-wachiman-yml.md)).
+`wachiman init` writes `.wachiman.yml` at the repository root ([repository settings](features/repository-settings.md)).
 A repository with no `.wachiman.yml` at the base commit runs with path rules and every opt-in review rule off; the engine says so once, in the job log and the job summary, never in the review comment. `wachiman local` says so on stderr, naming where it looked (the merge-base, or HEAD with `--working-tree`); `wachiman ask` does not, since it is not a review. A file that exists but is empty or only comments counts as present.
 
 It takes these optional keys; unknown keys are ignored:
@@ -898,9 +898,9 @@ must be a positive whole number, got ...; using <default>`) and the default appl
 (an empty value counts as not set), then `.wachiman.yml`, then the built-in default. The workflow's
 `model` and `effort` inputs default to empty so the file can apply in Actions. The file's `verifier_model`
 follows the same order for the verifier's model, and is read only when verification is on
-([ADR 0077](adr/0077-verifier-model-in-wachiman-yml-read-from-the-base-commit.md)).
+([repository settings](features/repository-settings.md)).
 
-**Where it is read from ([ADR 0049](adr/0049-model-and-effort-in-wachiman-yml-read-from-the-base-commit.md)):**
+**Where it is read from ([repository settings](features/repository-settings.md)):**
 these two keys change what a review costs, so the file is read at the pull request's **base
 commit** in Actions, never from the head, like `.github/wachiman.md`. A pull request that edits
 `model` or `effort` is reviewed under the base's values, and the change applies after merge.
@@ -1040,7 +1040,7 @@ It costs more: the reviewer makes extra read calls and turns per batch to read t
 
 A repository can name the places a person should always look at. The built-in path heuristic
 (`ipc`, `preload`, workflows and similar) stays as it is; a rule adds the maintainer's own say on top
-of it. The design is in the [path rules decision](adr/0058-path-rules-in-wachiman-yml-read-from-the-base-commit.md).
+of it. The design is in the [path rules decision](features/repository-settings.md).
 
 ```yaml
 paths:

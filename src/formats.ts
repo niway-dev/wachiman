@@ -35,7 +35,7 @@ export interface CommittedReviewChange {
   /** One sentence for the prompt's first line and every report's headline. */
   describe: string;
   repository: { name: string; url?: string };
-  /** `base.sha` for a pull request (ADR 0006); the merge-base for a local branch. */
+  /** `base.sha` for a pull request (docs/features/repository-settings.md); the merge-base for a local branch. */
   base: { sha: string; ref?: string };
   head: { sha: string; ref?: string };
   title?: string;
@@ -56,7 +56,7 @@ export interface ReviewInput {
   format: typeof REVIEW_INPUT_FORMAT | typeof REVIEW_INPUT_V2;
   change: ReviewChange;
   files: ReviewFile[];
-  /** Read from `change.base.sha` by the connector (ADR 0006). */
+  /** Read from `change.base.sha` by the connector (docs/features/repository-settings.md). */
   instructions: BaseInstructions;
   /** In memory only, never in a file: the checkout or snapshot of `change.head.sha`. */
   headDir: string;
@@ -72,14 +72,14 @@ export interface ReviewInput {
   /** Open threads for the model to answer. */
   conversation?: Thread[];
   /**
-   * The repository's path rules (`paths` in `.wachiman.yml`, ADR 0058), read by the connector from
+   * The repository's path rules (`paths` in `.wachiman.yml`, docs/features/repository-settings.md), read by the connector from
    * `change.base.sha`, never from the head. Absent when the repository has none.
    */
   pathRules?: PathRule[];
   /**
    * The change edits the path rules (or `.wachiman.yml` no longer parses), so `pathRules` also
    * holds the rule that makes `.wachiman.yml` a critical path for this review, and the review says
-   * its policy changed (ADR 0058 decision 5). Set by the connector; absent otherwise.
+   * its policy changed (docs/features/repository-settings.md, "A policy edit is flagged"). Set by the connector; absent otherwise.
    */
   pathPolicyChanged?: true;
   /**

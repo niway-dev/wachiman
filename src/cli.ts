@@ -114,7 +114,7 @@ export function envWithMode(env: NodeJS.ProcessEnv, mode: string | undefined): N
 /**
  * The environment a `local` run reads: `--mode`, `--verifier-model` and `--verify-min-severity` (each when given) as
  * `WACHIMAN_MODE`, `WACHIMAN_VERIFIER_MODEL` and `WACHIMAN_VERIFY_MIN_SEVERITY`, so a flag wins over the environment
- * and `.wachiman.yml` (ADR 0049).
+ * and `.wachiman.yml` (docs/features/repository-settings.md).
  */
 export function envWithLocalFlags(
   env: NodeJS.ProcessEnv,
@@ -562,7 +562,7 @@ export async function main(argv: string[], env: Record<string, string | undefine
       return 1;
     }
     // Where no workflow input or WACHIMAN_* set them, the model and the effort come from the base
-    // commit's `.wachiman.yml` (never the head's, ADR 0049), so the estimate, the size gate and every
+    // commit's `.wachiman.yml` (never the head's, docs/features/repository-settings.md), so the estimate, the size gate and every
     // call agree. The adapters are rebuilt only when the file changed one of them.
     let settingsMissing: boolean | undefined;
     let config = withBaseSettings(

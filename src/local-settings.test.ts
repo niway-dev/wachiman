@@ -1,5 +1,5 @@
 /**
- * `wachiman local` and `.wachiman.yml` (ADR 0049): the model and the effort come from the file at
+ * `wachiman local` and `.wachiman.yml` (docs/features/repository-settings.md): the model and the effort come from the file at
  * the merge-base, never from the branch's own copy, and never over an explicit environment value.
  * A fake `claude` records its arguments; no model, no network, no GitHub.
  */

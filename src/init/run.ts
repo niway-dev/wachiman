@@ -1,7 +1,7 @@
 /**
  * `wachiman init` (command contract section 5.5): parse, prompt, resolve, then the one impure
  * half. It writes the chosen workflow file and its `.bak` copy and, when the repository kind is
- * given or answered, the settings file `.wachiman.yml` (ADR 0048), after the person has seen what
+ * given or answered, the settings file `.wachiman.yml` (docs/features/repository-settings.md), after the person has seen what
  * will be written (or named `--yes` or no terminal with every mandatory flag). In every mode it also
  * adds the pointer to the wachiman-loop skill to `AGENTS.md` or `CLAUDE.md` (src/init/agents.ts). With
  * `--pr-template` (or a yes to the question) it also installs the PR description template, files

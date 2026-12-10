@@ -549,7 +549,7 @@ opens a PR or creates a secret.
 of repository is this?" (Monorepo, Single project, or Distributed repository, which is listed as
 coming soon and cannot be picked); `--project-kind monorepo|single` answers it. The kind is
 metadata only, and the file never chooses an account, a profile
-or a binary ([ADR 0048](adr/0048-a-repository-settings-file-at-the-root-wachiman-yml.md)). It applies
+or a binary ([repository settings](features/repository-settings.md)). It applies
 in all three modes. Without a terminal and without `--project-kind` the file is not written or
 changed. A new file holds two comment lines, `kind: monorepo` (or `single`), and `model` and `effort` commented out under a line saying Wachiman's defaults are what its benchmarks measure (`init` never asks for them; see [configuration](configuration.md#the-settings-file-wachimanyml)). The same kind
 leaves it untouched (`.wachiman.yml already says kind: X.`); a different or missing `kind:`
