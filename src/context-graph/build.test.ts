@@ -343,6 +343,23 @@ describe("ambiguous names and the resolver", () => {
   });
 });
 
+describe("struct field selectors", () => {
+  const files = {
+    "pkg/work/a.go": "package work\n\ntype A struct {\n\tStage string\n}\n\nfunc (A) Sync() error {\n\treturn nil\n}\n",
+    "pkg/work/b.go": "package work\n\ntype B struct {\n\tStage string\n}\n\nfunc (B) Sync() error {\n\treturn nil\n}\n",
+    "pkg/work/check.go": "package work\n\nfunc Check(a any, b any) error {\n\t_ = a.Stage\n\treturn b.Sync()\n}\n",
+  };
+  const diff = "+++ b/pkg/work/check.go\n@@ -4,2 +4,2 @@\n-\t_ = 0\n-\treturn nil\n+\t_ = a.Stage\n+\treturn b.Sync()";
+
+  test("struct field selectors do not burn resolver calls or appear as ambiguous", async () => {
+    const asked: number[] = [];
+    const resolver: Resolver = { definition: async (_file, line) => (asked.push(line), null) };
+    const check = (await graphOf(files, diff, { resolver, caps: { resolverCalls: 1 } })).symbols.find((s) => s.name === "Check")!;
+    expect(asked).toEqual([5]);
+    expect(check.ambiguous.map((a) => a.name)).toEqual(["Sync"]);
+  });
+});
+
 describe("tier-2 changed symbols", () => {
   const files = {
     "pkg/a/a.go": "package a\n\nfunc Helper() int {\n\treturn 1\n}\n",
