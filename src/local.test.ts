@@ -1588,7 +1588,7 @@ describe("--no-memory", () => {
     };
     const env = { WACHIMAN_HOME: wachimanHome };
     const flags = ["--format", "json", "--result-version", "2"];
-    // The review names the repository after its remote, so the repo without a remote is named by its folder.
+    // The prompt names the repository by its remote; this repo has none, so its folder name is normalized.
     const prompt = (r: { read: (s: string) => string | undefined }) =>
       scrub(r.read("prompt") as string).replace("of widgets against", "of REPO against");
 

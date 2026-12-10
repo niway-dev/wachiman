@@ -1,5 +1,16 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { UsageError } from "../config";
@@ -111,6 +122,18 @@ describe("repositoryKey", () => {
     expect(k.keyedBy).toBe("path");
     expect(k.remote).toBeUndefined();
     expect(repositoryKey(wt).key).toBe(k.key);
+  });
+
+  test("without origin and without a .git common directory, the name is the sanitized folder of that directory", () => {
+    const work = join(home(), "work");
+    const gitDir = join(home(), ".my store");
+    mkdirSync(work);
+    git(work, "init", "-q", "--separate-git-dir", gitDir);
+    const k = repositoryKey(work);
+    expect(k.keyedBy).toBe("path");
+    expect(k.name).toBe("my-store");
+    expect(k.key).toMatch(/^my-store-[0-9a-f]{8}$/);
+    expect(k.path).toBe(realpathSync(gitDir));
   });
 });
 
