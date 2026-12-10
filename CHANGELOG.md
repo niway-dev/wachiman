@@ -5,6 +5,13 @@
 > (`FSL-1.1-ALv2`). The `LICENSE` file in each release tag says which applies. See the README and
 > [ADR 0013](docs/adr/0013-license-fsl-1-1-alv2.md).
 
+## [2.0.0-beta.2](https://github.com/niway-dev/wachiman/compare/v2.0.0-beta.1...v2.0.0-beta.2) (2026-12-09)
+
+
+### Features
+
+* **local:** run some K9 units on Codex with WACHIMAN_K9_PROVIDERS ([#416](https://github.com/niway-dev/wachiman/issues/416)) ([fac5fee](https://github.com/niway-dev/wachiman/commit/fac5fee9eb685bf247f5165d026c61ae56cb0b78))
+
 ## [2.0.0-beta.1](https://github.com/niway-dev/wachiman/compare/v1.26.0...v2.0.0-beta.1) (2026-12-09)
 
 
