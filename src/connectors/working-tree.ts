@@ -16,10 +16,11 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, dirname, join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { createHash } from "node:crypto";
 import { UsageError } from "../config";
 import { GIT_BASE_ARGS, gitEnv, spawnGit, type GitRunner } from "../evidence";
+import { repositoryKey } from "../history/store";
 import { REVIEW_INPUT_V2, type ReviewInput } from "../formats";
 import { resolveScope } from "../engine";
 import { SETTINGS_PATH } from "../repo-settings";
@@ -280,7 +281,7 @@ export function workingTreeInput(p: {
     }
     // Evidence uses git grep in its own index; symlink entries remain textual blobs there too.
     indexRawSnapshot(snapshot, treeEntries, (a, input) => exec(["-C", snapshot, ...a], input));
-    const name = basename(top);
+    const name = repositoryKey(p.repoDir, source).name;
     // The instruction files and the settings file at the base commit come from one listing of its tree.
     const atBase = blobReader(top, base, git);
     const policy = localReviewPolicy(top, base, "HEAD", p.warn, git, atBase, !p.quietMissingSettings);

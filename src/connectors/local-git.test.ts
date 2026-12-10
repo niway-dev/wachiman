@@ -753,6 +753,25 @@ describe("buildLocalInput", () => {
     expect(existsSync(snapshotDir)).toBe(false);
   });
 
+  test("linked worktree reports the repository name from origin and from the common git dir", () => {
+    const r = branchRepo();
+    const linked = `${r.dir}-linked`;
+    git(r.dir, "worktree", "add", "-b", "wt-branch", linked);
+    try {
+      const a = buildLocalInput({ repoDir: linked, paths: [], log: () => {}, warn: () => {} });
+      snapshots.push(a.snapshotDir);
+      expect(a.input.change.repository.name).toBe(basename(r.dir));
+      expect(a.input.change.describe).toContain(`of ${basename(r.dir)} against main`);
+      git(r.dir, "remote", "add", "origin", "https://github.com/acme/outlayr.git");
+      const b = buildLocalInput({ repoDir: linked, paths: [], log: () => {}, warn: () => {} });
+      snapshots.push(b.snapshotDir);
+      expect(b.input.change.repository.name).toBe("outlayr");
+      expect(b.input.change.describe).toContain("of outlayr against main");
+    } finally {
+      git(r.dir, "worktree", "remove", "--force", linked);
+    }
+  });
+
   test("refs the caller already resolved give the same input and are not resolved again", () => {
     const r = branchRepo();
     const calls: string[][] = [];

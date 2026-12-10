@@ -12,7 +12,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, dirname, join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { UsageError } from "../config";
 import {
   instructionFileOf,
@@ -42,6 +42,7 @@ import {
 } from "../repo-settings";
 import { loadOwnPrompt, workingTreeReader, type OwnPrompt, type OwnPromptSetting } from "../own-prompt";
 import { MEMORY_DIR, cutMemoryNote, loadMemory, type MemoryLoad, type MemorySource } from "../memory/load";
+import { repositoryKey } from "../history/store";
 
 const TIMEOUT_MS = 60_000;
 /** The whole branch diff is one output; a large branch can be far over the evidence step's 8 MB. */
@@ -844,8 +845,7 @@ export function buildLocalInput(p: {
     read: atStart,
     quiet: p.quietMissingSettings,
   });
-  const top = run(git, p.repoDir, ["rev-parse", "--show-toplevel"]).trim();
-  const name = basename(top);
+  const name = repositoryKey(p.repoDir, git).name;
   const subjects = run(git, p.repoDir, ["log", "--reverse", "--format=%s", ...subjectRange(refs)]).trim();
   const author = run(git, p.repoDir, ["log", "-1", "--format=%an", refs.headSha]).trim();
   const snapshot = snapshotHead(p.repoDir, refs.headSha, git);

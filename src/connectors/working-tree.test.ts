@@ -13,7 +13,7 @@ import {
   rmSync,
   utimesSync,
 } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { emptyRepo, commit, git, removeTempRepos } from "../../test/support/temp-repo";
 import { commentableLines, annotateDiff } from "../engine";
 import { addedLinesOf } from "../evidence";
@@ -249,24 +249,46 @@ test("history matches working-tree findings and never asks ancestry about epheme
   expect(runs[0].result.change.workingTree?.mode).toBe("all");
 });
 
+/** Runs `fn` with a linked worktree of `dir` holding an edit to a.ts, and removes the worktree after. */
+function withLinkedWorktree(dir: string, fn: (linked: string) => void) {
+  const linked = dir + "-linked";
+  git(dir, "worktree", "add", "-b", "linked", linked);
+  try {
+    writeFileSync(join(linked, "a.ts"), "linked edit\n");
+    fn(linked);
+  } finally {
+    git(dir, "worktree", "remove", "--force", linked);
+  }
+}
 test("linked worktrees use their own index, and paths scope only the selected local changes", () => {
   const dir = fixture();
   git(dir, "reset", "--hard", "HEAD");
-  const linked = dir + "-linked";
-  try {
-    git(dir, "worktree", "add", "-b", "linked", linked);
-    writeFileSync(join(linked, "a.ts"), "linked edit\n");
+  withLinkedWorktree(dir, (linked) => {
     const b = workingTreeInput({ repoDir: linked, mode: "all", paths: ["a.ts"], log: () => {}, warn: () => {} });
     try {
       expect(b.input.scope).toEqual(["a.ts"]);
       expect(readFileSync(join(b.input.headDir, "a.ts"), "utf8")).toBe("linked edit\n");
       expect(readFileSync(join(dir, "a.ts"), "utf8")).toBe("base\n");
+      expect(b.input.change.repository.name).toBe(basename(dir));
+      expect(b.input.change.describe).toBe(`the working tree of ${basename(dir)}`);
     } finally {
       b.release();
     }
-  } finally {
-    git(dir, "worktree", "remove", "--force", linked);
-  }
+  });
+});
+test("linked worktree uses origin remote name in repository.name and describe", () => {
+  const dir = fixture();
+  git(dir, "reset", "--hard", "HEAD");
+  git(dir, "remote", "add", "origin", "https://github.com/acme/outlayr.git");
+  withLinkedWorktree(dir, (linked) => {
+    const b = workingTreeInput({ repoDir: linked, mode: "all", paths: [], log: () => {}, warn: () => {} });
+    try {
+      expect(b.input.change.repository.name).toBe("outlayr");
+      expect(b.input.change.describe).toBe("the working tree of outlayr");
+    } finally {
+      b.release();
+    }
+  });
 });
 test("gitlinks and sparse/skip-worktree entries are refused without executing submodules", () => {
   const dir = fixture();

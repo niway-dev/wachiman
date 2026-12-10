@@ -1588,7 +1588,9 @@ describe("--no-memory", () => {
     };
     const env = { WACHIMAN_HOME: wachimanHome };
     const flags = ["--format", "json", "--result-version", "2"];
-    const prompt = (r: { read: (s: string) => string | undefined }) => scrub(r.read("prompt") as string);
+    // The two repos with a remote are named "widgets"; the one without is named by its folder, which `scrub` renders as REPO.
+    const prompt = (r: { read: (s: string) => string | undefined }) =>
+      scrub(r.read("prompt") as string).replace("of widgets against", "of REPO against");
 
     const loaded = local("ok", flags, env, withPersonal());
     expect(JSON.parse(loaded.stdout).memory?.personalEntries).toEqual(["4c1e9a2"]);
