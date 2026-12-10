@@ -170,7 +170,7 @@ only when it is one step from the finding's own.
 | --- | --- | --- |
 | `refuted` | yes | not posted; recorded in `verification` and counted in the footer |
 | `refuted` | no, or missing | as `unconfirmed` |
-| `unconfirmed` or no verdict | — | posted; `confidence` becomes `low`; `fix`/`blocker` become a question through the existing rule |
+| `unconfirmed` or no verdict | — | posted; `confidence` becomes `low` (an explicit `inconclusive` verdict steps `high` to `medium`, see ADR 0030); `fix`/`blocker` become a question through the existing rule |
 | `confirmed` | — | posted; severity moves one step if the verifier said so, else unchanged |
 
 "Exists at head" is the same check `checkOutput` already makes on a finding's own citation: the

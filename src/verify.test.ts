@@ -166,7 +166,7 @@ describe("stepDownConfidence and explicit inconclusive verdicts", () => {
   const snapshots: Snapshots = { headDir: "/head", head: lines({ "a.ts": 10 }) };
   const ok = { reason: "r", checked: [head("a.ts", 1)] };
 
-  test("an explicit inconclusive verdict steps high down to medium, and medium, low or absent down to low", () => {
+  test("stepDownConfidence maps high to medium, and medium, low or absent to low", () => {
     expect(stepDownConfidence("high")).toBe("medium");
     expect(stepDownConfidence("medium")).toBe("low");
     expect(stepDownConfidence("low")).toBe("low");
