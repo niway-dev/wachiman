@@ -1,6 +1,6 @@
 # ADR 0003: Finding labels have two axes, severity and topic
 
-- **Status:** accepted
+- **Status:** accepted; amended 2026-12-10 for local reports (see "Amendment: local labels")
 - **Date:** 2026-10-26
 - **Spec:** `docs/specs/2026-10-26-finding-labels.md`
 
@@ -32,6 +32,23 @@ A finding label has two independent axes, each rendered as an emoji followed by 
 Any severity may combine with any topic, so an urgent documentation error and a minor security
 nit are both expressible. `Info` is never an inline thread. The notice that a pull request edits
 an ADR is produced by the engine from the changed paths, as `⚪🏛️ Info · adr`, not by the model.
+
+## Amendment: local labels
+
+Local reports (terminal, Markdown, agent prompt) no longer print the severity word. Severity is
+carried by the emoji (🔴🟠🟡⚪) and the priority word (Must / Should / Could / FYI); the topic stays
+as a word. GitHub comments keep the two-axis emoji-plus-word label above.
+
+Why: the priority word already answers "when do I act", and three stacked qualifiers could
+contradict each other (`Could · Fix · question`).
+
+Residual cost: in a local label a high-confidence Fix and a high-confidence Consider both read
+`Should`, so only the emoji colour tells them apart, and that colour is not searchable or read by
+screen readers. The full severity stays in the JSON output (`severity` field). This accepts the
+"emojis alone" alternative below for severity in local output only.
+
+Reopen the local part when a user reports confusing a Fix with a Consider in local output: restore
+the word.
 
 ## Alternatives rejected
 
