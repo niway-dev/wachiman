@@ -11,7 +11,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import type { ConfigRead } from "../accounts/config";
 import type { Confirmation, Env, SpawnFn } from "../accounts/confirm";
-import { failureText, RUNG_LABEL, type ProfileRef, type ResolveFailure, type ResolvedProfile } from "../accounts/resolve";
+import { failureText, PROFILE_NAME, RUNG_LABEL, type ProfileRef, type ResolveFailure, type ResolvedProfile } from "../accounts/resolve";
 import type { HistoryRepository } from "../history/types";
 import { detectInstall, type InstallKind } from "../install-kind";
 import { inspectIsolatedProfile } from "../profiles";
@@ -174,6 +174,18 @@ const atLeast = (v: [number, number, number], min: number[]) => {
 const BUN_MIN: number[] = [1, 4, 5];
 const GIT_MIN: number[] = [2, 30];
 
+const UNREGISTERED_FIX = "run `wachiman profile list` to inspect, or `wachiman profile remove <name> --delete-dir` to remove an unused one";
+
+/** Profile names of `claude-<name>` managed directories under `home` that no `config.json` profile registers. */
+function unregisteredManagedDirs(home: string, fs: DoctorFs, registered: Record<string, unknown>): string[] {
+  return fs
+    .list(home)
+    .filter((entry) => entry.startsWith("claude-") && fs.isDirectory(join(home, entry)))
+    .map((entry) => entry.slice("claude-".length))
+    .filter((name) => PROFILE_NAME.test(name) && !Object.hasOwn(registered, name))
+    .sort();
+}
+
 /** Runs `<tool> --version` from a neutral directory with the allowlisted environment. */
 function probeBinary(ctx: DoctorContext, tool: string) {
   return ctx.spawn(tool, ["--version"], {
@@ -314,15 +326,7 @@ export const CHECKS: DoctorCheck[] = [
   {
     id: "config",
     level: "required",
-    run: ({ config }) => {
-      if (config.kind === "absent")
-        return {
-          id: "config",
-          level: "required",
-          status: "ok",
-          evidence: "no config file: no profiles registered",
-          detail: { profiles: 0, bindings: 0 },
-        };
+    run: ({ config, home, fs }) => {
       if (config.kind === "corrupt") {
         return {
           id: "config",
@@ -332,14 +336,45 @@ export const CHECKS: DoctorCheck[] = [
           fix: `fix or remove ${config.path}`,
         };
       }
+      const registered = config.kind === "ok" ? config.config.profiles : {};
+      const unregistered = unregisteredManagedDirs(home, fs, registered);
+      const n = unregistered.length;
+      const note = `${n} unregistered managed ${n === 1 ? "directory" : "directories"} (${unregistered.join(", ")})`;
+      if (config.kind === "absent") {
+        if (n === 0)
+          return {
+            id: "config",
+            level: "required",
+            status: "ok",
+            evidence: "no config file: no profiles registered",
+            detail: { profiles: 0, bindings: 0, unregistered: 0 },
+          };
+        return {
+          id: "config",
+          level: "required",
+          status: "warn",
+          evidence: `no config file: no profiles registered; ${note}`,
+          fix: UNREGISTERED_FIX,
+          detail: { profiles: 0, bindings: 0, unregistered: n },
+        };
+      }
       const profiles = Object.keys(config.config.profiles).length;
       const bindings = Object.keys(config.config.projects).length;
+      if (n === 0)
+        return {
+          id: "config",
+          level: "required",
+          status: "ok",
+          evidence: `${config.path}: ${profiles} profile(s), ${bindings} binding(s)`,
+          detail: { profiles, bindings, unregistered: 0 },
+        };
       return {
         id: "config",
         level: "required",
-        status: "ok",
-        evidence: `${config.path}: ${profiles} profile(s), ${bindings} binding(s)`,
-        detail: { profiles, bindings },
+        status: "warn",
+        evidence: `${config.path}: ${profiles} profile(s), ${bindings} binding(s); ${note}`,
+        fix: UNREGISTERED_FIX,
+        detail: { profiles, bindings, unregistered: n },
       };
     },
   },

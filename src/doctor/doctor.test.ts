@@ -83,6 +83,7 @@ function machine(tools: Tools = {}, extra: Partial<DoctorDeps> = {}): Machine {
 }
 
 const row = (report: { checks: DoctorRow[] }, id: string) => report.checks.find((r) => r.id === id)!;
+const UNREGISTERED_FIX = "run `wachiman profile list` to inspect, or `wachiman profile remove <name> --delete-dir` to remove an unused one";
 const seed = (m: Machine, config: object) => {
   mkdirSync(m.home, { recursive: true });
   writeFileSync(join(m.home, "config.json"), JSON.stringify({ version: 1, profiles: {}, projects: {}, ...config }));
@@ -390,6 +391,51 @@ describe("configuration, profile and project rows", () => {
     const repo = emptyRepo();
     expect(row(m.report({ repoDir: repo }), "project")).toMatchObject({ status: "ok", detail: { bound: false } });
     expect(row(m.report(), "project").status).toBe("skip");
+  });
+
+  test("config warns when an unregistered managed directory exists without config.json", () => {
+    const m = machine();
+    mkdirSync(join(m.home, "claude-personal"), { recursive: true });
+    const report = m.report();
+    expect(row(report, "config")).toMatchObject({
+      status: "warn",
+      evidence: expect.stringContaining("1 unregistered managed directory (personal)"),
+      fix: UNREGISTERED_FIX,
+      detail: { unregistered: 1 },
+    });
+    expect(report.exitCode).toBe(0);
+  });
+
+  test("config warns when an unregistered managed directory exists alongside config.json", () => {
+    const m = machine();
+    seed(m, { profiles: { "managed-a": { kind: "managed", configDir: join(m.home, "claude-managed-a"), createdAt: "t" } } });
+    mkdirSync(join(m.home, "claude-managed-a"), { recursive: true });
+    mkdirSync(join(m.home, "claude-personal"), { recursive: true });
+    const report = m.report();
+    expect(row(report, "config")).toMatchObject({
+      status: "warn",
+      evidence: expect.stringContaining("1 unregistered managed directory (personal)"),
+      fix: UNREGISTERED_FIX,
+      detail: { profiles: 1, unregistered: 1 },
+    });
+    expect(String(row(report, "config").evidence)).not.toMatch(/\(managed-a\)/);
+    expect(report.exitCode).toBe(0);
+  });
+
+  test("config ignores claude-* entries that are files, invalid names or registered external profiles", () => {
+    const m = machine();
+    seed(m, { profiles: { ext1: { kind: "external", configDir: "/x", createdAt: "t" } } });
+    mkdirSync(join(m.home, "claude-ext1"), { recursive: true });
+    mkdirSync(join(m.home, "claude-Bad_Name"), { recursive: true });
+    writeFileSync(join(m.home, "claude-afile"), "");
+    expect(row(m.report(), "config")).toMatchObject({ status: "ok", detail: { unregistered: 0 } });
+  });
+
+  test("config stays failed when config.json is corrupt, whatever directories exist", () => {
+    const m = machine();
+    mkdirSync(join(m.home, "claude-personal"), { recursive: true });
+    writeFileSync(join(m.home, "config.json"), "{ not json");
+    expect(row(m.report(), "config").status).toBe("fail");
   });
 
   test("CLAUDE_CONFIG_DIR exported is a warning for the default profile only, and a warning never fails the run", () => {
