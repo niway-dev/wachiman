@@ -47,7 +47,7 @@ design (spend tier, obligation ledger, reader/judge split) that has not moved.
    down; `unconfirmed`. It never adds a finding.
 3. **A finding is dropped only with a checked disproof.** `refuted` removes a finding only when the
    disproof's path and line exist at the head commit; otherwise the verdict counts as
-   `unconfirmed`. `unconfirmed` keeps the finding at `low` confidence, so the existing confidence
+   `unconfirmed`. `unconfirmed` keeps the finding at `low` confidence (an explicit `inconclusive` verdict now steps `high` down to `medium`; see the 2026-12-09 amendment in ADR 0030), so the existing confidence
    rule posts a `fix` or `blocker` as a question. `confirmed` keeps it.
 4. **Dropped findings are recorded**: in the result JSON (`verification`, additive), as a count in
    the footer, and in the log. The author sees the count, the benchmark sees the findings.

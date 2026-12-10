@@ -391,7 +391,7 @@ function validCitations(raw: unknown, snapshots: Snapshots): Citation[] {
 
 const text = (v: unknown) => (typeof v === "string" ? v.trim() : "");
 
-/** One step down for an explicit verifier `inconclusive` verdict: `high` -> `medium`; `medium`, `low` or absent -> `low`. */
+/** See the 2026-12-09 amendment in ADR 0030 (docs/adr/0030-review-result-2-carries-verification-and-origin-with-an-explicit-downgrade-to-1.md). */
 export function stepDownConfidence(confidence: Confidence | undefined): Confidence {
   return confidence === "high" ? "medium" : "low";
 }
@@ -407,7 +407,7 @@ export function stepDownConfidence(confidence: Confidence | undefined): Confiden
  *   (`introduced`: a reason and one existing line; `pre-existing`: a reason and one existing line
  *   of the base);
  * - an explicit `inconclusive` verdict: kept as `inconclusive`, one confidence level down (`high` to
- *   `medium`; `medium`, `low` or absent to `low`), because the verifier honestly could not tell;
+ *   `medium`; `medium`, `low` or absent to `low`; the reason is in the ADR 0030 amendment);
  * - anything else, an evidence the engine cannot check included: kept as `inconclusive` at `low`
  *   confidence, with what the verifier claimed;
  * - no verdict, an unknown verdict word or an id answered twice: `inconclusive` with a reason that
