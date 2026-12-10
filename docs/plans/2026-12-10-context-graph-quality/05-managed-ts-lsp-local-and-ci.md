@@ -1,6 +1,6 @@
 # 05 — Add explicit managed TypeScript LSP installer for local CLI, doctor, and CI
 
-Priority `P1` · Depends on `04` · Branch `feat/managed-ts-lsp`
+Priority `P1` · Kind `feature` · Depends on `04` · Branch `feat/managed-ts-lsp` · Criteria `AC17`–`AC23`
 
 ## Problem
 
@@ -197,13 +197,13 @@ Decisions:
 
 ## Acceptance criteria
 
-- [ ] **AC1** (judgment) `resolveLspBinary` prefers `PATH` over `<WACHIMAN_HOME>/tools/lsp`, falls back to the managed binary when `PATH` lacks it, and returns `null` without throwing when `WACHIMAN_HOME` is relative — test `"resolveLspBinary prefers PATH, falls back to managed dir, and handles invalid WACHIMAN_HOME"` in `src/context-graph/lsp/install.test.ts`
-- [ ] **AC2** (judgment) `ensureTypeScriptLsp` spawns `bun add --exact --ignore-scripts` with pinned `typescript-language-server@4.3.3` and `typescript@5.8.3` in `<WACHIMAN_HOME>/tools/lsp`, skips spawning when matching versions + binary + `tsserver.js` already exist, and returns `{ ok: false, result: { status: "failed", reason } }` on non-zero exit — tests in `src/context-graph/lsp/install.test.ts`
-- [ ] **AC3** (judgment) `startLanguageServer("typescript", ...)` starts a managed fake server under `<WACHIMAN_HOME>/tools/lsp/node_modules/.bin/typescript-language-server` without calling `withoutShim` when `PATH` lacks it, and still refuses when `<WACHIMAN_HOME>` is inside `root` — test `"falls back to managed typescript-language-server under WACHIMAN_HOME and still rejects inside root"` in `src/context-graph/lsp/client.test.ts`
-- [ ] **AC4** (judgment) `parseLspArgs` and `runLsp` handle `status`, `install`, `--help`, empty args, and invalid subcommands (`UsageError`) and are wired in `src/cli.ts` and `src/help.ts` — tests in `src/context-graph/lsp/command.test.ts`
-- [ ] **AC5** (judgment) `wachiman doctor` includes optional row `id: "lsp"` right after `"ripgrep"`, reports `ok` when present and `warn` with `fix: "wachiman lsp install"` when absent, never fails exit code, and makes zero network calls — tests in `src/doctor/doctor.test.ts`
-- [ ] **AC6** (mechanical) `.github/workflows/review.yml`, `wachiman-platform.yml`, and `review-platform.yml` expose `context_lsp` (`default: "auto"`), pass `WACHIMAN_CONTEXT_LSP`, gate `actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9` and `Install TypeScript LSP` (`working-directory: engine`) on `inputs.context_lsp == 'on'` (plus `steps.gate.outputs.skip != 'true'` in `review`), and pass `test/wachiman-platform.test.ts`, `test/workflow-gate.test.ts`, and `test/dependencies.test.ts`
-- [ ] **AC7** (judgment) ADR `0074`, `docs/on-your-machine.md` (files table, `Destination` egress table citing `` `src/context-graph/lsp/install.ts` ``, and LSP row), `docs/cli.md`, and `docs/configuration.md` accurately document the opt-in installer, `<WACHIMAN_HOME>/tools/lsp`, and `context_lsp` — verified by `bun test test/egress.test.ts test/version-pins.test.ts`
+- [ ] **AC17** `resolveLspBinary` prefers `PATH` over `<WACHIMAN_HOME>/tools/lsp`, falls back to the managed binary when `PATH` lacks it, and returns `null` without throwing when `WACHIMAN_HOME` is relative — test `"resolveLspBinary prefers PATH, falls back to managed dir, and handles invalid WACHIMAN_HOME"` in `src/context-graph/lsp/install.test.ts`
+- [ ] **AC18** `ensureTypeScriptLsp` spawns `bun add --exact --ignore-scripts` with pinned `typescript-language-server@4.3.3` and `typescript@5.8.3` in `<WACHIMAN_HOME>/tools/lsp`, skips spawning when matching versions + binary + `tsserver.js` already exist, and returns `{ ok: false, result: { status: "failed", reason } }` on non-zero exit — tests in `src/context-graph/lsp/install.test.ts`
+- [ ] **AC19** `startLanguageServer("typescript", ...)` starts a managed fake server under `<WACHIMAN_HOME>/tools/lsp/node_modules/.bin/typescript-language-server` without calling `withoutShim` when `PATH` lacks it, and still refuses when `<WACHIMAN_HOME>` is inside `root` — test `"falls back to managed typescript-language-server under WACHIMAN_HOME and still rejects inside root"` in `src/context-graph/lsp/client.test.ts`
+- [ ] **AC20** `parseLspArgs` and `runLsp` handle `status`, `install`, `--help`, empty args, and invalid subcommands (`UsageError`) and are wired in `src/cli.ts` and `src/help.ts` — tests in `src/context-graph/lsp/command.test.ts`
+- [ ] **AC21** `wachiman doctor` includes optional row `id: "lsp"` right after `"ripgrep"`, reports `ok` when present and `warn` with `fix: "wachiman lsp install"` when absent, never fails exit code, and makes zero network calls — tests in `src/doctor/doctor.test.ts`
+- [ ] **AC22** `.github/workflows/review.yml`, `wachiman-platform.yml`, and `review-platform.yml` expose `context_lsp` (`default: "auto"`), pass `WACHIMAN_CONTEXT_LSP`, gate `actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9` and `Install TypeScript LSP` (`working-directory: engine`) on `inputs.context_lsp == 'on'` (plus `steps.gate.outputs.skip != 'true'` in `review`), and pass `test/wachiman-platform.test.ts`, `test/workflow-gate.test.ts`, and `test/dependencies.test.ts`
+- [ ] **AC23** ADR `0074`, `docs/on-your-machine.md` (files table, `Destination` egress table citing `` `src/context-graph/lsp/install.ts` ``, and LSP row), `docs/cli.md`, and `docs/configuration.md` accurately document the opt-in installer, `<WACHIMAN_HOME>/tools/lsp`, and `context_lsp` — verified by `bun test test/egress.test.ts test/version-pins.test.ts`
 
 ## Verification
 

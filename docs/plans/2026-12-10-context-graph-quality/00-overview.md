@@ -35,15 +35,24 @@ Keep `<context-graph>` enabled by default in v2 while making its 24 KB outline, 
 
 The default applies unless the owner vetoes it in a PR comment.
 
-## Issue index
+## Layers
 
-| ID | Issue | Priority | Depends on |
-| --- | --- | --- | --- |
-| 01 | [Keep test and generated symbols out of the body budget and LSP quota](./01-budget-tests-and-generated-files.md) | P0 | None |
-| 02 | [Skip struct fields and built-in members before LSP and ambiguous lists](./02-skip-fields-and-common-members-before-lsp.md) | P0 | 01 |
-| 03 | [Scope state writers by receiver type and tighten unheld-lock detection](./03-accurate-state-writers-and-lock-signals.md) | P0 | 02 |
-| 04 | [Frame context-graph as a callee shortcut, not an exhaustive risk list](./04-context-graph-prompt-framing.md) | P1 | 03 |
-| 05 | [Add explicit managed TypeScript LSP installer for local CLI, doctor, and CI](./05-managed-ts-lsp-local-and-ci.md) | P1 | 04 |
+Cook executes these layers in order (`01` -> `05`) using `cs-cook`. Each layer is one PR with globally unique stable criterion IDs (`AC1`–`AC23`).
+
+| Layer | Title | Branch | Kind | Priority | Depends on | Criteria | Spec |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `01` | Keep test and generated symbols out of the body budget and LSP quota | `fix/context-graph-budget-tests` | `bug` | P0 | None | `AC1`–`AC5` | [01-budget-tests-and-generated-files.md](./01-budget-tests-and-generated-files.md) |
+| `02` | Skip struct fields and built-in members before LSP and ambiguous lists | `fix/context-graph-skip-fields-common-members` | `bug` | P0 | `01` | `AC6`–`AC10` | [02-skip-fields-and-common-members-before-lsp.md](./02-skip-fields-and-common-members-before-lsp.md) |
+| `03` | Scope state writers by receiver type and tighten unheld-lock detection | `fix/context-graph-accurate-signals` | `bug` | P0 | `02` | `AC11`–`AC14` | [03-accurate-state-writers-and-lock-signals.md](./03-accurate-state-writers-and-lock-signals.md) |
+| `04` | Frame context-graph as a callee shortcut, not an exhaustive risk list | `fix/context-graph-prompt-framing` | `feature` | P1 | `03` | `AC15`–`AC16` | [04-context-graph-prompt-framing.md](./04-context-graph-prompt-framing.md) |
+| `05` | Add explicit managed TypeScript LSP installer for local CLI, doctor, and CI | `feat/managed-ts-lsp` | `feature` | P1 | `04` | `AC17`–`AC23` | [05-managed-ts-lsp-local-and-ci.md](./05-managed-ts-lsp-local-and-ci.md) |
+
+## Cooking protocol (`cs-cook`)
+
+- **One layer per PR, in `## Layers` order.** Start from the first unticked layer in Draft PR `#445`'s checklist.
+- **Stacking vs trunk:** If the previous layer's PR is still open (unmerged), join a native GitHub stack (`gh stack init` for `01`, `gh stack add` for `02`–`05`, `gh stack submit --auto --open`; never `gh pr create --base`). If the previous layer is already merged into `main`, branch directly from `origin/main`.
+- **Per-layer gates:** Run `cs-cook` steps 1–8 (`Build` by `Kind`, `Validate`, `Evidence`, `Local review` via `cs-review-loop`, `PR` copying only this layer's `AC` rows into its Evidence table, `Remote rounds`, `Conflicts`, `Ready`). Never merge.
+- **Handoff between threads:** When a layer reaches `Ready`, tick its box on Draft PR `#445` with its PR link (`- [x] 01 — ... (#NNN)`), and proceed to the next unticked layer until `05` is ready. Once all 5 layers are merged, verify `outcomes.md` (`O1`–`O5`, `N1`–`N5`) and close Draft PR `#445`.
 
 ## Deferred
 

@@ -1,6 +1,6 @@
 # 01 — Keep test and generated symbols out of the body budget and LSP quota
 
-Priority `P0` · Depends on `None` · Branch `fix/context-graph-budget-tests`
+Priority `P0` · Kind `bug` · Depends on `None` · Branch `fix/context-graph-budget-tests` · Criteria `AC1`–`AC5`
 
 ## Problem
 
@@ -122,11 +122,11 @@ Decisions:
 
 ## Acceptance criteria
 
-- [ ] **AC1** (mechanical) `isGeneratedFile("a/b/foo.sql.go")` returns `true`, `isGeneratedFile("a/b/foo.go")` returns `false`, and `indexableFiles` drops unchanged `*.sql.go` while keeping changed `*.sql.go` — test `"drops *.sql.go generated files unless changed"` in `src/context-graph/indexable.test.ts`
-- [ ] **AC2** (mechanical) `symbolTier` returns `2` for functions >= 3 lines in `*.sql.go` and `*.pb.go` files — test `"anything in a generated file is tier 2, whatever its kind"` in `src/context-graph/changed.test.ts`
-- [ ] **AC3** (judgment) `buildContextGraph` returns `uses: []`, `ambiguous: []`, `receiver: null`, `hop2: []`, `stateWriters: []`, `siblingCallers: []` for changed symbols in test and `*.sql.go` files, and invokes `resolver.definition` 0 times for them — test `"test and generated symbols do not expand uses or spend resolver calls"` in `src/context-graph/build.test.ts`
-- [ ] **AC4** (judgment) `renderContextGraphWithMeta` drops test and generated symbols before trailing production symbols or production `tests`/`callers`, notes `"test and generated symbols"` only when at least one was dropped, and never empties a test-only graph — test `"drops test and generated symbols before production tests and callers, and keeps test-only graphs non-empty"` in `src/context-graph/render.test.ts`
-- [ ] **AC5** (judgment) `coveredFilesOf` excludes test and generated files even when rendered under budget while keeping truncation and `omittedFiles` exclusions — test `"excludes test and generated files from coveredFiles"` in `src/context-graph/render.test.ts`
+- [ ] **AC1** `isGeneratedFile("a/b/foo.sql.go")` returns `true`, `isGeneratedFile("a/b/foo.go")` returns `false`, and `indexableFiles` drops unchanged `*.sql.go` while keeping changed `*.sql.go` — test `"drops *.sql.go generated files unless changed"` in `src/context-graph/indexable.test.ts`
+- [ ] **AC2** `symbolTier` returns `2` for functions >= 3 lines in `*.sql.go` and `*.pb.go` files — test `"anything in a generated file is tier 2, whatever its kind"` in `src/context-graph/changed.test.ts`
+- [ ] **AC3** `buildContextGraph` returns `uses: []`, `ambiguous: []`, `receiver: null`, `hop2: []`, `stateWriters: []`, `siblingCallers: []` for changed symbols in test and `*.sql.go` files, and invokes `resolver.definition` 0 times for them — test `"test and generated symbols do not expand uses or spend resolver calls"` in `src/context-graph/build.test.ts`
+- [ ] **AC4** `renderContextGraphWithMeta` drops test and generated symbols before trailing production symbols or production `tests`/`callers`, notes `"test and generated symbols"` only when at least one was dropped, and never empties a test-only graph — test `"drops test and generated symbols before production tests and callers, and keeps test-only graphs non-empty"` in `src/context-graph/render.test.ts`
+- [ ] **AC5** `coveredFilesOf` excludes test and generated files even when rendered under budget while keeping truncation and `omittedFiles` exclusions — test `"excludes test and generated files from coveredFiles"` in `src/context-graph/render.test.ts`
 
 ## Verification
 

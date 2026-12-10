@@ -1,6 +1,6 @@
 # 02 — Skip struct fields and built-in members before LSP and ambiguous lists
 
-Priority `P0` · Depends on `01` · Branch `fix/context-graph-skip-fields-common-members`
+Priority `P0` · Kind `bug` · Depends on `01` · Branch `fix/context-graph-skip-fields-common-members` · Criteria `AC6`–`AC10`
 
 ## Problem
 
@@ -102,22 +102,22 @@ Reuse: `resolveModuleFiles` in `src/context-graph/resolve.ts:131-146` and the `G
 | `resolveName` called without `excludeFields` or `refKind` | Both default to `undefined`/`false`, preserving backwards compatibility for all existing callers and tests |
 
 Concrete test fixture hints:
-- `resolve.test.ts` AC1: Go repo with `struct A { Stage string }` and `struct B { Stage string }`; call `resolveName(index, "Stage", "x", "pkg/c.go", { excludeFields: true })` and assert `null` (while `{ excludeFields: false }` returns `{ ambiguous: [...] }`).
-- `build.test.ts` AC2: Go repo with two structs `A` and `B` in `pkg/work` each declaring `Stage string` and `Sync() error` (note: `Sync` is NOT in `GO_COMMON_UNTYPED_MEMBERS`), and a changed function `Check(a any, b any)` with `_ = a.Stage` followed by `_ = b.Sync()`, with `caps: { resolverCalls: 1 }` and a spy `resolver`. Assert `resolver` is called once (for `Sync`, not `Stage`) and `Stage` is not in `symbol.ambiguous`.
-- `resolve.test.ts` AC3: Go repo with `pkg/other/db.go` defining `type FakeDB struct{}; func (FakeDB) QueryContext() {}; func (FakeDB) Scan() {}`; in `pkg/app/app.go`, assert `resolveName(index, "QueryContext", "db", "pkg/app/app.go")` and `resolveName(index, "Scan", "rows", "pkg/app/app.go")` return `null`.
-- `resolve.test.ts` AC4: TS repo with `src/unrelated.ts` (`class Other { join() {}; find() {}; push() {}; focus() {} }`), `src/store.ts` (`export class Store { find() {} }`), `src/plain.ts` (imports nothing; assert untyped `arr.join`, `arr.find`, `arr.push`, `el.focus` all return `null`), and `src/app.ts` (imports `Store` from `./store`; assert untyped `store.find` returns `{ ambiguous: [...] }` and typed `{ types: { s: "Store" } }` for `s.find` returns `{ def }` for `Store.find`).
-- `resolve.test.ts` AC5: TS repo with `src/a.ts` (`export function customOp() {}`), `src/b.ts` (`export function customOp() {}`), and `src/app.ts` (imports neither); call `resolveName(index, "customOp", "obj", "src/app.ts", { refKind: "call" })` and assert `null`.
+- `resolve.test.ts` AC6: Go repo with `struct A { Stage string }` and `struct B { Stage string }`; call `resolveName(index, "Stage", "x", "pkg/c.go", { excludeFields: true })` and assert `null` (while `{ excludeFields: false }` returns `{ ambiguous: [...] }`).
+- `build.test.ts` AC7: Go repo with two structs `A` and `B` in `pkg/work` each declaring `Stage string` and `Sync() error` (note: `Sync` is NOT in `GO_COMMON_UNTYPED_MEMBERS`), and a changed function `Check(a any, b any)` with `_ = a.Stage` followed by `_ = b.Sync()`, with `caps: { resolverCalls: 1 }` and a spy `resolver`. Assert `resolver` is called once (for `Sync`, not `Stage`) and `Stage` is not in `symbol.ambiguous`.
+- `resolve.test.ts` AC8: Go repo with `pkg/other/db.go` defining `type FakeDB struct{}; func (FakeDB) QueryContext() {}; func (FakeDB) Scan() {}`; in `pkg/app/app.go`, assert `resolveName(index, "QueryContext", "db", "pkg/app/app.go")` and `resolveName(index, "Scan", "rows", "pkg/app/app.go")` return `null`.
+- `resolve.test.ts` AC9: TS repo with `src/unrelated.ts` (`class Other { join() {}; find() {}; push() {}; focus() {} }`), `src/store.ts` (`export class Store { find() {} }`), `src/plain.ts` (imports nothing; assert untyped `arr.join`, `arr.find`, `arr.push`, `el.focus` all return `null`), and `src/app.ts` (imports `Store` from `./store`; assert untyped `store.find` returns `{ ambiguous: [...] }` and typed `{ types: { s: "Store" } }` for `s.find` returns `{ def }` for `Store.find`).
+- `resolve.test.ts` AC10: TS repo with `src/a.ts` (`export function customOp() {}`), `src/b.ts` (`export function customOp() {}`), and `src/app.ts` (imports neither); call `resolveName(index, "customOp", "obj", "src/app.ts", { refKind: "call" })` and assert `null`.
 
 Decisions:
 - Settled: run the TS qualified-call top-level filter and `TS_COMMON_UNTYPED_MEMBERS` guard **after** `typed` narrowing and `importedQualifier` (lines 241-259) so typed receivers and namespace imports resolve normally first.
 
 ## Acceptance criteria
 
-- [ ] **AC1** (mechanical) `resolveName` with `{ excludeFields: true }` filters out `d.kind === "field"` and returns `null` when all candidates for a qualified selector are fields — test `"excludeFields drops struct fields so multi-struct fields are neither uses nor ambiguous"` in `src/context-graph/resolve.test.ts`
-- [ ] **AC2** (judgment) `buildContextGraph` emits no `ambiguous` entry and makes 0 `resolver.definition` calls for field selectors shared by two structs, preserving a `resolverCalls: 1` budget for an actual ambiguous method call — test `"struct field selectors do not burn resolver calls or appear as ambiguous"` in `src/context-graph/build.test.ts`
-- [ ] **AC3** (mechanical) `GO_COMMON_UNTYPED_MEMBERS` includes all 14 `database/sql` methods (`Query`, `QueryContext`, `QueryRow`, `QueryRowContext`, `Exec`, `ExecContext`, `Next`, `Scan`, `Begin`, `BeginTx`, `Commit`, `Rollback`, `Prepare`, `PrepareContext`) and returns `null` for untyped `db.QueryContext`/`rows.Scan` with no same-package candidate — test `"database/sql untyped members resolve to nothing outside the package"` in `src/context-graph/resolve.test.ts`
-- [ ] **AC4** (judgment) `TS_COMMON_UNTYPED_MEMBERS` returns `null` for untyped `arr.join`, `arr.find`, `arr.push`, `el.focus` when no candidate is in `fromFile` or an imported module, while returning `{ def }` or `{ ambiguous }` when a candidate is imported or on a typed receiver — test `"TS common untyped members drop unrelated candidates but keep imported or typed ones"` in `src/context-graph/resolve.test.ts`
-- [ ] **AC5** (judgment) A qualified TS call (`refKind: "call"`) on an untyped, non-imported qualifier excludes top-level functions in unimported files — test `"qualified TS call does not treat unimported top-level functions as ambiguous candidates"` in `src/context-graph/resolve.test.ts`
+- [ ] **AC6** `resolveName` with `{ excludeFields: true }` filters out `d.kind === "field"` and returns `null` when all candidates for a qualified selector are fields — test `"excludeFields drops struct fields so multi-struct fields are neither uses nor ambiguous"` in `src/context-graph/resolve.test.ts`
+- [ ] **AC7** `buildContextGraph` emits no `ambiguous` entry and makes 0 `resolver.definition` calls for field selectors shared by two structs, preserving a `resolverCalls: 1` budget for an actual ambiguous method call — test `"struct field selectors do not burn resolver calls or appear as ambiguous"` in `src/context-graph/build.test.ts`
+- [ ] **AC8** `GO_COMMON_UNTYPED_MEMBERS` includes all 14 `database/sql` methods (`Query`, `QueryContext`, `QueryRow`, `QueryRowContext`, `Exec`, `ExecContext`, `Next`, `Scan`, `Begin`, `BeginTx`, `Commit`, `Rollback`, `Prepare`, `PrepareContext`) and returns `null` for untyped `db.QueryContext`/`rows.Scan` with no same-package candidate — test `"database/sql untyped members resolve to nothing outside the package"` in `src/context-graph/resolve.test.ts`
+- [ ] **AC9** `TS_COMMON_UNTYPED_MEMBERS` returns `null` for untyped `arr.join`, `arr.find`, `arr.push`, `el.focus` when no candidate is in `fromFile` or an imported module, while returning `{ def }` or `{ ambiguous }` when a candidate is imported or on a typed receiver — test `"TS common untyped members drop unrelated candidates but keep imported or typed ones"` in `src/context-graph/resolve.test.ts`
+- [ ] **AC10** A qualified TS call (`refKind: "call"`) on an untyped, non-imported qualifier excludes top-level functions in unimported files — test `"qualified TS call does not treat unimported top-level functions as ambiguous candidates"` in `src/context-graph/resolve.test.ts`
 
 ## Verification
 

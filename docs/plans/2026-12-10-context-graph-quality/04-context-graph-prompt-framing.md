@@ -1,6 +1,6 @@
 # 04 — Frame context-graph as a callee shortcut, not an exhaustive risk list
 
-Priority `P1` · Depends on `03` · Branch `fix/context-graph-prompt-framing`
+Priority `P1` · Kind `feature` · Depends on `03` · Branch `fix/context-graph-prompt-framing` · Criteria `AC15`–`AC16`
 
 ## Problem
 
@@ -61,8 +61,8 @@ Decisions:
 
 ## Acceptance criteria
 
-- [ ] **AC1** (mechanical) `reviewTaskV2(true)` contains `"Treat <context-graph> as a shortcut for reading callees, never as an exhaustive list of what can break: still trace repeated-call state, error and uncached paths, and lock waits inside the changed code."` and `reviewTaskV2(false)` does not contain `"context-graph"` — test `"frames context-graph as a callee shortcut rather than an exhaustive risk list"` in `src/lean-prompt-v2.fake.test.ts`
-- [ ] **AC2** (mechanical) All graph-off golden prompt tests and Arm D length assertions pass unmodified — verified by `bun test src/engine.context-graph-prompt.test.ts src/lean-prompt-v2.fake.test.ts src/context-graph-evidence.fake.test.ts`
+- [ ] **AC15** `reviewTaskV2(true)` contains `"Treat <context-graph> as a shortcut for reading callees, never as an exhaustive list of what can break: still trace repeated-call state, error and uncached paths, and lock waits inside the changed code."` and `reviewTaskV2(false)` does not contain `"context-graph"` — test `"frames context-graph as a callee shortcut rather than an exhaustive risk list"` in `src/lean-prompt-v2.fake.test.ts`
+- [ ] **AC16** All graph-off golden prompt tests and Arm D length assertions pass unmodified — verified by `bun test src/engine.context-graph-prompt.test.ts src/lean-prompt-v2.fake.test.ts src/context-graph-evidence.fake.test.ts`
 
 ## Verification
 

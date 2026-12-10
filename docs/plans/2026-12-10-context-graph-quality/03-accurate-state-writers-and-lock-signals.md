@@ -1,6 +1,6 @@
 # 03 — Scope state writers by receiver type and tighten unheld-lock detection
 
-Priority `P0` · Depends on `02` · Branch `fix/context-graph-accurate-signals`
+Priority `P0` · Kind `bug` · Depends on `02` · Branch `fix/context-graph-accurate-signals` · Criteria `AC11`–`AC14`
 
 ## Problem
 
@@ -117,19 +117,19 @@ Reuse: `goDirsFor`, `resolveModuleFiles`, `typeNameOf` from `src/context-graph/r
 | `types[simple] === EXTERNAL_TYPE` (e.g., `cmd` from `exec.Command`) | Pair is skipped immediately in `stateWritersFor` (does not fall into `inScope` or `field`/`var` lookup) |
 
 Concrete test fixture hints (write `check` and `recover` across >= 3 lines so `symbolTier === 0` exercises `stateWritersFor`):
-- AC1: `pkg/auth/catalog.go` (`type cacheEntry struct { modTime int64 }` + multi-line changed `func check(c cacheEntry) bool` with `if c.modTime > 0`), `pkg/other/other.go` (`type binaryIdentity struct { modTime int64 }` + `func probe() binaryIdentity { return binaryIdentity{modTime: 1} }`). Assert `stateWriters` is `[]`.
-- AC2: `pkg/domain/move.go` (`type SessionVersionMove struct { Attempts int }`), `pkg/store/move_store.go` (`func Save() domain.SessionVersionMove { return domain.SessionVersionMove{Attempts: 1} }`), `pkg/lifecycle/reactions.go` (`type reactionPayload struct { Attempts int }; func Persist() reactionPayload { return reactionPayload{\n\tAttempts: 1,\n} }`), `pkg/mgr/recovery.go` (imports `pkg/domain`, multi-line changed `func recover(m domain.SessionVersionMove) bool` with `if m.Attempts > 0`). Assert `stateWriters` contains `pkg/store/move_store.go` and does NOT contain `pkg/lifecycle/reactions.go`.
-- AC3: Go struct `Service` with `keysMu sync.Mutex`, `dataDir string`, `cache map[string]string`; `Save` locks `keysMu`, reads `s.dataDir`, writes `s.cache[k] = v`; `Load` locks `keysMu`, reads `s.cache[k]`; `ReadDir` reads `s.dataDir` unlocked; changed `Start` reads both `s.dataDir` and `s.cache` unlocked. Assert `changedUses` is `["cache"]` (not `["cache", "dataDir"]`).
+- AC11: `pkg/auth/catalog.go` (`type cacheEntry struct { modTime int64 }` + multi-line changed `func check(c cacheEntry) bool` with `if c.modTime > 0`), `pkg/other/other.go` (`type binaryIdentity struct { modTime int64 }` + `func probe() binaryIdentity { return binaryIdentity{modTime: 1} }`). Assert `stateWriters` is `[]`.
+- AC12: `pkg/domain/move.go` (`type SessionVersionMove struct { Attempts int }`), `pkg/store/move_store.go` (`func Save() domain.SessionVersionMove { return domain.SessionVersionMove{Attempts: 1} }`), `pkg/lifecycle/reactions.go` (`type reactionPayload struct { Attempts int }; func Persist() reactionPayload { return reactionPayload{\n\tAttempts: 1,\n} }`), `pkg/mgr/recovery.go` (imports `pkg/domain`, multi-line changed `func recover(m domain.SessionVersionMove) bool` with `if m.Attempts > 0`). Assert `stateWriters` contains `pkg/store/move_store.go` and does NOT contain `pkg/lifecycle/reactions.go`.
+- AC13: Go struct `Service` with `keysMu sync.Mutex`, `dataDir string`, `cache map[string]string`; `Save` locks `keysMu`, reads `s.dataDir`, writes `s.cache[k] = v`; `Load` locks `keysMu`, reads `s.cache[k]`; `ReadDir` reads `s.dataDir` unlocked; changed `Start` reads both `s.dataDir` and `s.cache` unlocked. Assert `changedUses` is `["cache"]` (not `["cache", "dataDir"]`).
 
 Decisions:
 - Settled: export `goDirsFor` and `typeNameOf` from `src/context-graph/resolve.ts` instead of duplicating them in `build.ts`.
 
 ## Acceptance criteria
 
-- [ ] **AC1** (judgment) `stateWritersFor` does not match a same-named field write on a different struct in another package — test `"stateWriters ignores same-named fields on unrelated structs in other packages"` in `src/context-graph/build.test.ts`
-- [ ] **AC2** (judgment) `stateWritersFor` finds a cross-package writer of the matching struct type while rejecting a multi-line struct literal of a different struct — test `"stateWriters keeps writers of the matching struct across packages and skips other struct literals"` in `src/context-graph/build.test.ts`
-- [ ] **AC3** (judgment) `lockInfo` omits immutable or widely unlocked fields from `changedUses` while flagging mutated fields consistently guarded by the lock — test `"lockInfo ignores unmutated or widely unlocked fields and still flags genuinely guarded fields"` in `src/context-graph/build.test.ts`
-- [ ] **AC4** (mechanical) Existing `GO_FILES` lock test (`src/context-graph/build.test.ts:21-50`) and `src/squad/gate.test.ts` pass unmodified — verified by `bun test src/context-graph src/squad/gate.test.ts src/context-graph.fake.test.ts`
+- [ ] **AC11** `stateWritersFor` does not match a same-named field write on a different struct in another package — test `"stateWriters ignores same-named fields on unrelated structs in other packages"` in `src/context-graph/build.test.ts`
+- [ ] **AC12** `stateWritersFor` finds a cross-package writer of the matching struct type while rejecting a multi-line struct literal of a different struct — test `"stateWriters keeps writers of the matching struct across packages and skips other struct literals"` in `src/context-graph/build.test.ts`
+- [ ] **AC13** `lockInfo` omits immutable or widely unlocked fields from `changedUses` while flagging mutated fields consistently guarded by the lock — test `"lockInfo ignores unmutated or widely unlocked fields and still flags genuinely guarded fields"` in `src/context-graph/build.test.ts`
+- [ ] **AC14** Existing `GO_FILES` lock test (`src/context-graph/build.test.ts:21-50`) and `src/squad/gate.test.ts` pass unmodified — verified by `bun test src/context-graph src/squad/gate.test.ts src/context-graph.fake.test.ts`
 
 ## Verification
 
