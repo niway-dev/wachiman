@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Finding } from "./engine";
+import { enforceConfidenceRule, type Finding } from "./engine";
 import type { ResultVerificationV2 } from "./formats";
 import {
   annotateUnverified,
@@ -11,6 +11,7 @@ import {
   selectCandidates,
   VERIFY_GRAPH_PARAGRAPH,
   snippet,
+  stepDownConfidence,
   tierWord,
   VERDICTS,
   verificationSegment,
@@ -130,7 +131,7 @@ describe("priority after verification (AC17)", () => {
     ]);
   });
 
-  test("a finding the verifier lowers to low confidence is prioritised at its final confidence", () => {
+  test("a finding whose confidence the verifier degrades is prioritised at its final confidence", () => {
     const { findings } = run(
       [f({ severity: "blocker", line: 1 }), f({ severity: "fix", line: 2 }), f({ severity: "consider", line: 3 })],
       [
@@ -140,7 +141,7 @@ describe("priority after verification (AC17)", () => {
       ],
     );
     expect(findings.map((x) => [x.confidence, x.severity, x.priority, x.rank, x.tier])).toEqual([
-      ["low", "blocker", "could", 40, "Important"],
+      ["medium", "blocker", "must", 90, "Important"],
       ["low", "fix", "could", 40, "Important"],
       ["high", "consider", "should", 70, "Nit"],
     ]);
@@ -158,6 +159,40 @@ describe("priority after verification (AC17)", () => {
       ["fix", "should"],
       ["consider", "should"],
     ]);
+  });
+});
+
+describe("stepDownConfidence and explicit inconclusive verdicts", () => {
+  const snapshots: Snapshots = { headDir: "/head", head: lines({ "a.ts": 10 }) };
+  const ok = { reason: "r", checked: [head("a.ts", 1)] };
+
+  test("stepDownConfidence maps high to medium, and medium, low or absent to low", () => {
+    expect(stepDownConfidence("high")).toBe("medium");
+    expect(stepDownConfidence("medium")).toBe("low");
+    expect(stepDownConfidence("low")).toBe("low");
+    expect(stepDownConfidence(undefined)).toBe("low");
+  });
+
+  test("a high-confidence fix + bug left inconclusive keeps its bug topic and should priority", () => {
+    const findings = [f({ severity: "fix", topic: "bug", confidence: "high" })];
+    const { findings: verified } = applyVerdicts(
+      findings,
+      selectCandidates(findings),
+      [{ id: "c1", verdict: "inconclusive", ...ok }],
+      snapshots,
+    );
+    expect(enforceConfidenceRule(verified).findings).toMatchObject([{ confidence: "medium", topic: "bug", priority: "should", rank: 70 }]);
+  });
+
+  test("a medium-confidence fix + bug left inconclusive collapses to a could question", () => {
+    const findings = [f({ severity: "fix", topic: "bug", confidence: "medium" })];
+    const { findings: verified } = applyVerdicts(
+      findings,
+      selectCandidates(findings),
+      [{ id: "c1", verdict: "inconclusive", ...ok }],
+      snapshots,
+    );
+    expect(enforceConfidenceRule(verified).findings).toMatchObject([{ confidence: "low", topic: "question", priority: "could", rank: 40 }]);
   });
 });
 

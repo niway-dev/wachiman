@@ -391,6 +391,11 @@ function validCitations(raw: unknown, snapshots: Snapshots): Citation[] {
 
 const text = (v: unknown) => (typeof v === "string" ? v.trim() : "");
 
+/** See the 2026-12-09 amendment in ADR 0030 (docs/adr/0030-review-result-2-carries-verification-and-origin-with-an-explicit-downgrade-to-1.md). */
+export function stepDownConfidence(confidence: Confidence | undefined): Confidence {
+  return confidence === "high" ? "medium" : "low";
+}
+
 /**
  * What the verdicts do to the findings. Pure. `findings` is the whole list (info included, in its
  * order); `candidates` are the ones that were sent. Every finding comes back annotated with its
@@ -401,8 +406,10 @@ const text = (v: unknown) => (typeof v === "string" ? v.trim() : "");
  *   the finding's own is applied; the origin is recorded only when the verdict substantiates it
  *   (`introduced`: a reason and one existing line; `pre-existing`: a reason and one existing line
  *   of the base);
- * - anything else, `inconclusive` and an evidence the engine cannot check included: kept as
- *   `inconclusive` at `low` confidence, with what the verifier claimed;
+ * - an explicit `inconclusive` verdict: kept as `inconclusive`, one confidence level down (`high` to
+ *   `medium`; `medium`, `low` or absent to `low`; the reason is in the ADR 0030 amendment);
+ * - anything else, an evidence the engine cannot check included: kept as `inconclusive` at `low`
+ *   confidence, with what the verifier claimed;
  * - no verdict, an unknown verdict word or an id answered twice: `inconclusive` with a reason that
  *   starts `not verified:` and `unreached: true`. Confidence drops, unless the call `stop`ped (a budget or a quota is
  *   not doubt about the finding), in which case the reason is `not verified: <stop kind>`.
@@ -436,6 +443,7 @@ export function applyVerdicts(
         unreached?: true;
         origin?: Pick<VerifiedFields, "origin" | "originReason" | "originEvidence">;
         severityAfter?: Severity;
+        confidence?: Confidence;
       } = {},
     ) => {
       const origin = extra.origin ?? { origin: "unknown" as const };
@@ -460,7 +468,7 @@ export function applyVerdicts(
         ...(extra.claimed ? { claimed: extra.claimed } : {}),
         ...(extra.unreached ? { unreached: true as const } : {}),
       };
-      const confidence: Confidence | undefined = outcome === "degraded" ? "low" : f.confidence;
+      const confidence: Confidence | undefined = extra.confidence ?? (outcome === "degraded" ? "low" : f.confidence);
       changed.set(f, {
         ...f,
         severity,
@@ -508,7 +516,7 @@ export function applyVerdicts(
       continue;
     }
     if (known === "inconclusive") {
-      settle("inconclusive", reason, "degraded", { checked });
+      settle("inconclusive", reason, "degraded", { checked, confidence: stepDownConfidence(f.confidence) });
       continue;
     }
     if (!reason || checked.length === 0) {

@@ -512,7 +512,7 @@ describe("the verifier through the review core", () => {
   test("a finding the verifier left inconclusive collapses with a question already on its line", async () => {
     const provider = new FakeProvider([
       batch([
-        finding({ line: 2, title: "b is wrong" }),
+        finding({ line: 2, title: "b is wrong", confidence: "medium" }),
         finding({ line: 2, title: "is b meant?", topic: "question", severity: "consider" }),
       ]),
     ]);
@@ -529,6 +529,35 @@ describe("the verifier through the review core", () => {
     const { deps: d } = deps(provider, verifier);
     const result = await reviewChange(branchInput(), options(), d);
     expect(result.findings.map((f) => [f.line, f.topic, f.severity, f.title])).toEqual([[2, "question", "fix", "b is wrong"]]);
+  });
+
+  test("a high-confidence fix left inconclusive steps to medium and keeps its bug topic", async () => {
+    const provider = new FakeProvider([
+      batch([
+        finding({ line: 2, title: "b is wrong" }),
+        finding({ line: 2, title: "is b meant?", topic: "question", severity: "consider" }),
+      ]),
+    ]);
+    const verifier = new FakeProvider([
+      () => ({
+        structuredOutput: {
+          verdicts: [
+            { id: "c1", verdict: "inconclusive", reason: "cannot tell", checked: [{ snapshot: "head", path: "src/a.ts", line: 2 }] },
+            { id: "c2", verdict: "supported", reason: "yes", checked: [{ snapshot: "head", path: "src/a.ts", line: 2 }] },
+          ],
+        },
+      }),
+    ]);
+    const { deps: d } = deps(provider, verifier);
+    const result = await reviewChange(branchInput(), options(), d);
+    expect(result.findings).toHaveLength(2);
+    expect(result.findings.find((f) => f.title === "b is wrong")).toMatchObject({
+      topic: "bug",
+      severity: "fix",
+      confidence: "medium",
+      priority: "should",
+      verification: { status: "inconclusive" },
+    });
   });
 
   test("after the provider refused a batch, the verifier is not called and the record says why", async () => {
