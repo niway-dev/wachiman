@@ -642,6 +642,7 @@ and the assumption that everyone who can push is trusted is what holds it togeth
 | `preflight()` | Throws before any call is paid for when the binary, settings or credential is missing |
 | `modelLabel()` | Text for the review footer |
 | `leaksSecret(texts)` | True when any text holds a credential of this provider; the engine throws and posts nothing |
+| `leaksToken?(texts)` | Optional. True when any text holds the exact value of the subscription token the adapter forwards; the local review refuses that call's output ([ADR 0082](adr/0082-the-local-review-can-run-on-a-claude-code-subscription-token.md) decision 5) |
 | `run(request)` | One call to completion: returns structured output or text, cost, turns, duration and a terminal reason (`success`, `budget`, `turns`, `timeout`, `error`); throws when there is no result at all |
 
 The request carries the prompt, the head's directory (which an adapter must not use as the agent's working directory), extra readable directories, neutral tool

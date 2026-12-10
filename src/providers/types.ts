@@ -165,6 +165,8 @@ export interface ProviderAdapter {
    * or anything shaped like one). The engine throws and posts nothing.
    */
   leaksSecret(texts: string[]): boolean;
+  /** Optional; the local review refuses a call whose output it flags. See ADR 0082 decision 5. */
+  leaksToken?(texts: string[]): boolean;
   /**
    * Runs one call to completion without blocking the process: the engine keeps several calls in
    * flight at once (the batches of one review). Rejects when the call produced no result at all.

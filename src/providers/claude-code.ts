@@ -76,7 +76,10 @@ export const CHILD_ENV_ALLOWLIST = [
   "GITHUB_ACTIONS",
 ] as const;
 
-/** The variable `claude setup-token` documents for CI; allowlisted only in the `oauth-token` mode. */
+/**
+ * The variable `claude setup-token` documents. Allowlisted in the `oauth-token` mode, and in the
+ * `subscription` mode when no `configDir` is set (the default profile); never in `api-key` mode.
+ */
 export const OAUTH_TOKEN_VAR = "CLAUDE_CODE_OAUTH_TOKEN";
 
 /**
@@ -133,7 +136,8 @@ export const SUBSCRIPTION_ENV = {
  * `CLAUDE_CODE_OAUTH_TOKEN`, and nothing else changes: the extras below are the local mode's. In
  * subscription mode the allowlist loses `ANTHROPIC_API_KEY` and gains
  * `USER` (without it, `claude` on macOS cannot find its own sign-in: spec D17) and the D10
- * switches; `configDir` (an isolated profile) replaces any `CLAUDE_CONFIG_DIR` of the parent. The
+ * switches; `configDir` (an isolated profile) replaces any `CLAUDE_CONFIG_DIR` of the parent and
+ * drops `CLAUDE_CODE_OAUTH_TOKEN`, while the default profile (no `configDir`) forwards a non-empty one. The
  * sign-in itself is never read here: the binary finds it through `HOME`, `USER` and
  * `CLAUDE_CONFIG_DIR`.
  */
@@ -143,10 +147,12 @@ export function buildChildEnv(
 ) {
   const subscription = opts.auth === "subscription";
   const token = opts.auth === "oauth-token";
+  // See docs/adr/0082-the-local-review-can-run-on-a-claude-code-subscription-token.md.
+  const forwardToken = token || (subscription && !opts.configDir);
   // Windows names are case-insensitive and the search path is usually `Path`, so match them so.
   const windows = (opts.platform ?? process.platform) === "win32";
   const allowed = new Set<string>(
-    [...CHILD_ENV_ALLOWLIST, ...(token ? [OAUTH_TOKEN_VAR] : []), ...(windows ? WINDOWS_CHILD_ENV_ALLOWLIST : [])].map((n) =>
+    [...CHILD_ENV_ALLOWLIST, ...(forwardToken ? [OAUTH_TOKEN_VAR] : []), ...(windows ? WINDOWS_CHILD_ENV_ALLOWLIST : [])].map((n) =>
       windows ? n.toUpperCase() : n,
     ),
   );
@@ -155,6 +161,7 @@ export function buildChildEnv(
     if (value === undefined) continue;
     const key = windows ? name.toUpperCase() : name;
     if ((subscription || token) && key === "ANTHROPIC_API_KEY") continue;
+    if (key === OAUTH_TOKEN_VAR && value === "") continue;
     if (allowed.has(key) || name.startsWith(LOCALE_PREFIX)) {
       child[name] = value;
     }
@@ -376,8 +383,18 @@ export class ClaudeCodeProvider implements ProviderAdapter {
   }
 
   leaksSecret(texts: string[]) {
-    // The token is checked too in the CI modes: it is a credential in the engine's environment.
-    return leaksKey(texts, process.env.ANTHROPIC_API_KEY ?? "", this.auth === "oauth-token" ? (process.env[OAUTH_TOKEN_VAR] ?? "") : "");
+    // See docs/adr/0082-the-local-review-can-run-on-a-claude-code-subscription-token.md.
+    return leaksKey(
+      texts,
+      process.env.ANTHROPIC_API_KEY ?? "",
+      this.auth === "oauth-token" || this.subscription ? (process.env[OAUTH_TOKEN_VAR] ?? "") : "",
+    );
+  }
+
+  /** See docs/adr/0082-the-local-review-can-run-on-a-claude-code-subscription-token.md decision 5. */
+  leaksToken(texts: string[]) {
+    const token = process.env[OAUTH_TOKEN_VAR] ?? "";
+    return this.subscription && token !== "" && texts.some((t) => t.includes(token));
   }
 
   async run(request: ProviderRequest): Promise<ProviderResult> {

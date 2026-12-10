@@ -75,7 +75,7 @@ separate from the local `subscription` mode, and changes only this (`buildChildE
 
 | Variable | In `oauth-token` mode |
 | --- | --- |
-| `CLAUDE_CODE_OAUTH_TOKEN` | Passed (allowlisted only in this mode; the key and local modes never pass it) |
+| `CLAUDE_CODE_OAUTH_TOKEN` | Passed (allowlisted in this mode, and in the local mode on the `default` profile only, per [ADR 0082](../adr/0082-the-local-review-can-run-on-a-claude-code-subscription-token.md); the key mode and named profiles never pass it) |
 | `ANTHROPIC_API_KEY` | Never passed, even when set in the parent. `preflight()` does not refuse a key |
 | everything else | As in the key mode. None of the local mode's extras (`USER`, the isolated `CLAUDE_CONFIG_DIR`, `SUBSCRIPTION_ENV`, `--no-session-persistence`) |
 
@@ -139,13 +139,18 @@ changes in these ways (`buildChildEnv(env, { auth: "subscription", configDir })`
 | Variable | In local mode |
 | --- | --- |
 | `ANTHROPIC_API_KEY` | Never passed. `preflight()` refuses to start when it is set, before the `--version` probe runs anything: with a key present, `claude -p` would bill the key |
+| `CLAUDE_CODE_OAUTH_TOKEN` | Passed when non-empty and the profile is `default` (no configuration directory of its own); removed for a named (`isolated`, `external`) profile, whatever the shell exports ([ADR 0082](../adr/0082-the-local-review-can-run-on-a-claude-code-subscription-token.md)). An empty value counts as unset. `ANTHROPIC_API_KEY` is still refused when the token is set |
 | `USER` | Added. Without it, `claude` on macOS answers "Not logged in" (spec D17) |
 | `CLAUDE_CONFIG_DIR` | Passed as today for the `default` profile; forced to `~/.wachiman/claude-<name>` for an `isolated` profile, whatever the parent has |
 | `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`, `DISABLE_TELEMETRY`, `DISABLE_ERROR_REPORTING`, `DISABLE_AUTOUPDATER`, `CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY`, `CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL` | Set to `1` (`SUBSCRIPTION_ENV`, spec D10): metrics, error reports, the updater, the feedback survey and the marketplace auto-install are switched off |
 
 Every call also gets `--no-session-persistence`, so the transcript, which holds the reviewed
-code, is not written to the profile's `projects/`. The OAuth token is never read by Wachiman: the
-binary finds its own sign-in through `HOME`, `USER` and `CLAUDE_CONFIG_DIR`. A signed-out
+code, is not written to the profile's `projects/`. Wachiman never reads the sign-in or the
+OAuth token itself: the binary finds its own sign-in through `HOME`, `USER` and
+`CLAUDE_CONFIG_DIR`, or reads `CLAUDE_CODE_OAUTH_TOKEN` when the table above lets it through. The
+local path has no posting step, so a model answer that holds the exact token value
+makes that call fail in `src/local.ts` (`interruptible`) before it reaches the report,
+the history store or `--output`; the other batches still run. A signed-out
 `claude` fails the first call with "Not logged in · Please run /login", which
 `src/providers/errors.ts` classifies as `auth`; the run then ends with `stop: "error"` and that
 text. A usage limit is `billing`, and the run ends with `stop: "quota"`. If `claude` dies of

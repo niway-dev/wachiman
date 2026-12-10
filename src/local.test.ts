@@ -16,10 +16,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BATCH_CONCURRENCY } from "./engine";
 import { loadConfig, UsageError } from "./config";
+import type { ProviderAdapter, ProviderRequest, ProviderResult } from "./providers/types";
 import type { WachimanConfigV1 } from "./accounts/config";
 import { toResultV1 } from "./formats";
 import { DEFAULT_MAX_DEPTH, localFiles } from "./connectors/local-git";
 import {
+  interruptible,
   LOCAL_FLAGS,
   localUsage,
   parseLocalArgs,
@@ -109,6 +111,21 @@ const LEAKY_RESULT = JSON.stringify({
     summary: "LEAK-SUMMARY-4471",
   },
 });
+const ECHO_TOKEN_RESULT = JSON.stringify({
+  is_error: false,
+  subtype: "success",
+  num_turns: 3,
+  total_cost_usd: 0.01,
+  duration_ms: 10,
+  structured_output: {
+    files_reviewed: BRANCH_FILES,
+    files_skipped: [],
+    findings: [],
+    contracts: [],
+    thread_replies: [],
+    summary: "echoed __TOKEN__ here",
+  },
+});
 const NONE_RESULT = JSON.stringify({
   is_error: false,
   subtype: "success",
@@ -126,8 +143,8 @@ const QUOTA_RESULT = JSON.stringify({
   duration_ms: 1,
 });
 
-type Variant = "ok" | "leaky" | "none" | "quota" | "edit" | "garbage" | "interrupt";
-type AuthVariant = "claude.ai" | "api_key" | "signed-out" | "no-directory";
+type Variant = "ok" | "echo-token" | "echo-shape" | "leaky" | "none" | "quota" | "edit" | "garbage" | "interrupt";
+type AuthVariant = "claude.ai" | "api_key" | "oauth_token" | "signed-out" | "no-directory";
 
 /**
  * A temporary `bin/` with a `gh` that leaves a canary and fails, and a `claude` that records its
@@ -149,15 +166,19 @@ function stubs(variant: Variant, repoDir: string, auth: AuthVariant = "claude.ai
   const answer =
     variant === "quota"
       ? `cat <<'JSON'\n${QUOTA_RESULT}\nJSON`
-      : variant === "leaky"
-        ? `cat <<'JSON'\n${LEAKY_RESULT}\nJSON`
-        : variant === "none"
-          ? `cat <<'JSON'\n${NONE_RESULT}\nJSON`
-          : variant === "garbage"
-            ? "echo 'not json at all'; exit 3"
-            : variant === "interrupt"
-              ? "kill -INT $PPID; kill -INT $$"
-              : `cat <<'JSON'\n${OK_RESULT}\nJSON`;
+      : variant === "echo-token"
+        ? `cat <<'JSON' | sed "s/__TOKEN__/$CLAUDE_CODE_OAUTH_TOKEN/"\n${ECHO_TOKEN_RESULT}\nJSON`
+        : variant === "echo-shape"
+          ? `cat <<'JSON' | sed "s/__TOKEN__/sk-ant-oat01-FixtureThatIsNotTheToken0123456789/"\n${ECHO_TOKEN_RESULT}\nJSON`
+          : variant === "leaky"
+            ? `cat <<'JSON'\n${LEAKY_RESULT}\nJSON`
+            : variant === "none"
+              ? `cat <<'JSON'\n${NONE_RESULT}\nJSON`
+              : variant === "garbage"
+                ? "echo 'not json at all'; exit 3"
+                : variant === "interrupt"
+                  ? "kill -INT $PPID; kill -INT $$"
+                  : `cat <<'JSON'\n${OK_RESULT}\nJSON`;
   writeFileSync(
     join(bin, "claude"),
     `#!/bin/sh
@@ -2445,4 +2466,112 @@ describe("wachiman local --allow-web-fetch (spec 7B phase 2)", () => {
     expect(r.stderr).toContain("--allow-web-fetch is local only: it is refused in CI.");
     expect(r.calls()).toEqual([]);
   }, 30_000);
+});
+
+describe("wachiman local with CLAUDE_CODE_OAUTH_TOKEN (a remote or headless machine's subscription token)", () => {
+  test(
+    "wachiman local runs with CLAUDE_CODE_OAUTH_TOKEN on the default profile and still refuses ANTHROPIC_API_KEY",
+    () => {
+      const token = "sk-ant-oat01-SyntheticLocalToken0123456789";
+      const r = local("ok", [], { CLAUDE_CODE_OAUTH_TOKEN: token }, branchRepo(), "oauth_token");
+      expect(r.code).toBe(0);
+      expect(r.env().CLAUDE_CODE_OAUTH_TOKEN).toBe(token);
+      expect(r.stdout).toContain("CLAUDE_CODE_OAUTH_TOKEN (subscription token from environment)");
+      expect(r.stdout + r.stderr).not.toContain(token);
+
+      const refused = local("ok", [], { CLAUDE_CODE_OAUTH_TOKEN: token, ANTHROPIC_API_KEY: "sk-ant-x" }, branchRepo(), "oauth_token");
+      expect(refused.code).toBe(2);
+      expect(refused.stderr).toContain(SUBSCRIPTION_KEY_REFUSAL);
+      expect(refused.calls()).toEqual([]);
+    },
+    { timeout: 30_000 },
+  );
+
+  test(
+    "--profile <named> strips the token from the claude call: an exported variable cannot override the chosen profile",
+    () => {
+      const token = "sk-ant-oat01-SyntheticLocalToken0123456789";
+      const home = temp("wachiman-home-");
+      const dir = join(home, ".wachiman", "claude-isolated");
+      mkdirSync(dir, { recursive: true });
+      const r = local("ok", ["--profile", "isolated"], { HOME: home, CLAUDE_CODE_OAUTH_TOKEN: token });
+      expect(r.code).toBe(0);
+      expect(r.calls().length).toBeGreaterThan(0);
+      expect(r.env().CLAUDE_CONFIG_DIR).toBe(dir);
+      expect(r.env()).not.toHaveProperty("CLAUDE_CODE_OAUTH_TOKEN");
+      expect(r.read("env") ?? "").not.toContain(token);
+      expect(r.stdout + r.stderr).not.toContain(token);
+    },
+    { timeout: 30_000 },
+  );
+
+  test(
+    "an opaque token (only the exact-value check can catch it) echoed in the model's output is withheld: not printed, not in the report, not in the history",
+    () => {
+      const token = "opaqueSubscriptionToken0123456789";
+      const home = temp("wachiman-home-");
+      const out = join(temp("wachiman-out-"), "report.md");
+      for (const extra of [["--history"], ["--history", "--output", out]]) {
+        const r = local("echo-token", extra, { CLAUDE_CODE_OAUTH_TOKEN: token, HOME: home }, branchRepo(), "oauth_token");
+        expect(r.calls()).not.toEqual([]);
+        expect(r.code).not.toBe(0);
+        expect(r.stdout + r.stderr).not.toContain(token);
+        expect(r.stderr).toContain("the output holds a credential; it was withheld.");
+      }
+      expect(readFileSync(out, "utf8")).not.toContain(token);
+      const files = readdirSync(home, { recursive: true, withFileTypes: true }).filter((e) => e.isFile());
+      expect(files.some((e) => e.parentPath.includes("history"))).toBe(true);
+      for (const e of files) expect(readFileSync(join(e.parentPath, e.name)).includes(token)).toBe(false);
+    },
+    { timeout: 30_000 },
+  );
+
+  test(
+    "a key-shaped string that is not the token (a fixture quoted from the repository) passes through: only the exact value is refused",
+    () => {
+      const token = "sk-ant-oat01-SyntheticLocalToken0123456789";
+      const home = temp("wachiman-home-");
+      const r = local("echo-shape", ["--history"], { CLAUDE_CODE_OAUTH_TOKEN: token, HOME: home }, branchRepo(), "oauth_token");
+      expect(r.code).toBe(0);
+      expect(r.stderr).not.toContain("the output holds a credential; it was withheld.");
+      expect(r.stdout).toContain("sk-ant-oat01-FixtureThatIsNotTheToken0123456789");
+      expect(r.stdout + r.stderr).not.toContain(token);
+    },
+    { timeout: 30_000 },
+  );
+});
+
+describe("interruptible's leak gate", () => {
+  const adapter = (leaksSecret: (t: string[]) => boolean, leaksToken?: (t: string[]) => boolean): ProviderAdapter => ({
+    name: "claude-code",
+    auth: "subscription",
+    preflight() {},
+    modelLabel: () => "x",
+    leaksSecret,
+    ...(leaksToken ? { leaksToken } : {}),
+    run: async () => ({ text: "output SECRET-VALUE", costUsd: 0, turns: 1, durationMs: 1, terminalReason: "success" }) as ProviderResult,
+  });
+  const call = (a: ProviderAdapter) => interruptible(a, { interrupted: false }, true).run({} as ProviderRequest);
+
+  test("an adapter without leaksToken is checked with its own leaksSecret: the gate does not fail open", async () => {
+    await expect(call(adapter((t) => t.some((x) => x.includes("SECRET-VALUE"))))).rejects.toThrow("withheld");
+  });
+
+  test("an adapter with leaksToken is checked with it alone", async () => {
+    const r = await call(
+      adapter(
+        () => true,
+        () => false,
+      ),
+    );
+    expect(r.text).toContain("SECRET-VALUE");
+    await expect(
+      call(
+        adapter(
+          () => false,
+          (t) => t.some((x) => x.includes("SECRET-VALUE")),
+        ),
+      ),
+    ).rejects.toThrow("withheld");
+  });
 });

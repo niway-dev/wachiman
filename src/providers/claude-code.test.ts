@@ -645,6 +645,27 @@ printf '{"is_error":false,"subtype":"success","num_turns":1,"total_cost_usd":0,"
     expect(provider.leaksSecret(["the guard matches `sk-ant-` literally"])).toBe(false);
   });
 
+  test("leaksToken is true only for the exact token value, in subscription mode", () => {
+    const saved = process.env.CLAUDE_CODE_OAUTH_TOKEN;
+    const provider = new ClaudeCodeProvider({ model: "m", requireApiKey: false, auth: "subscription" });
+    try {
+      process.env.CLAUDE_CODE_OAUTH_TOKEN = "opaqueSubscriptionToken0123456789";
+      expect(provider.leaksToken(["a", "text with opaqueSubscriptionToken0123456789 inside"])).toBe(true);
+      expect(provider.leaksToken(["sk-ant-oat01-SyntheticSyntheticSynthetic0123"])).toBe(false);
+      expect(provider.leaksToken([])).toBe(false);
+      process.env.CLAUDE_CODE_OAUTH_TOKEN = "";
+      expect(provider.leaksToken(["", "anything"])).toBe(false);
+      delete process.env.CLAUDE_CODE_OAUTH_TOKEN;
+      expect(provider.leaksToken(["anything"])).toBe(false);
+      process.env.CLAUDE_CODE_OAUTH_TOKEN = "opaqueSubscriptionToken0123456789";
+      const ci = new ClaudeCodeProvider({ model: "m", requireApiKey: false });
+      expect(ci.leaksToken(["opaqueSubscriptionToken0123456789"])).toBe(false);
+    } finally {
+      if (saved === undefined) delete process.env.CLAUDE_CODE_OAUTH_TOKEN;
+      else process.env.CLAUDE_CODE_OAUTH_TOKEN = saved;
+    }
+  });
+
   test("getProvider passes the auth mode and the config directory through", () => {
     const provider = getProvider("claude-code", { model: "m", dryRun: false, effort: "high", auth: "subscription", configDir: "/iso" });
     expect(provider.name).toBe("claude-code");
@@ -713,9 +734,26 @@ describe("the CI subscription token (CLAUDE_CODE_OAUTH_TOKEN)", () => {
     expect(buildChildEnv(parent, { auth: "oauth-token", configDir: "/iso" }).CLAUDE_CONFIG_DIR).toBe("/c");
   });
 
-  test("the key mode never forwards the token, and the local mode never does either", () => {
+  test("the key mode and named profiles strip the token, while the default local mode forwards a non-empty token", () => {
     expect(buildChildEnv(parent)).not.toHaveProperty("CLAUDE_CODE_OAUTH_TOKEN");
-    expect(buildChildEnv(parent, { auth: "subscription" })).not.toHaveProperty("CLAUDE_CODE_OAUTH_TOKEN");
+    expect(buildChildEnv(parent, { auth: "subscription", configDir: "/iso" })).not.toHaveProperty("CLAUDE_CODE_OAUTH_TOKEN");
+    const child = buildChildEnv(parent, { auth: "subscription" });
+    expect(child.CLAUDE_CODE_OAUTH_TOKEN).toBe(TOKEN);
+    expect(child).not.toHaveProperty("ANTHROPIC_API_KEY");
+    for (const name of Object.keys(SUBSCRIPTION_ENV)) expect(child).toHaveProperty(name);
+    expect(buildChildEnv({ PATH: "/p", CLAUDE_CODE_OAUTH_TOKEN: "" }, { auth: "subscription" })).not.toHaveProperty(
+      "CLAUDE_CODE_OAUTH_TOKEN",
+    );
+  });
+
+  test("on Windows the local mode forwards the token under a mixed-case name, and strips it with a configDir", () => {
+    const winParent = { Path: "C:\\x", Claude_Code_Oauth_Token: TOKEN, Anthropic_Api_Key: "k" };
+    const child = buildChildEnv(winParent, { auth: "subscription", platform: "win32" });
+    expect(child.Claude_Code_Oauth_Token).toBe(TOKEN);
+    expect(child).not.toHaveProperty("Anthropic_Api_Key");
+    expect(buildChildEnv(winParent, { auth: "subscription", configDir: "C:\\iso", platform: "win32" })).not.toHaveProperty(
+      "Claude_Code_Oauth_Token",
+    );
   });
 
   test("on Windows the names are matched without case", () => {
@@ -814,10 +852,20 @@ printf '{"is_error":false,"subtype":"success","num_turns":1,"total_cost_usd":0.1
     expect(leaksKey(["the guard matches `sk-ant-` literally"], "")).toBe(false);
   });
 
-  test("the unchanged local mode still refuses a key and still ignores a token in its environment", () => {
+  test("the local mode still refuses a key even when a token is set", () => {
     const provider = new ClaudeCodeProvider({ model: "m", requireApiKey: false, auth: "subscription" });
-    withEnv({ ANTHROPIC_API_KEY: "sk-ant-x" }, () => expect(() => provider.preflight()).toThrow("ANTHROPIC_API_KEY is set."));
+    withEnv({ ANTHROPIC_API_KEY: "sk-ant-x", CLAUDE_CODE_OAUTH_TOKEN: TOKEN }, () =>
+      expect(() => provider.preflight()).toThrow("ANTHROPIC_API_KEY is set."),
+    );
     expect(provider.auth).toBe("subscription");
+  });
+
+  test("the local leak check refuses the token's exact value", () => {
+    withEnv({ CLAUDE_CODE_OAUTH_TOKEN: "plain-opaque-value-1234567890" }, () => {
+      const provider = new ClaudeCodeProvider({ model: "m", requireApiKey: false, auth: "subscription" });
+      expect(provider.leaksSecret(["quoted: plain-opaque-value-1234567890 here"])).toBe(true);
+      expect(provider.leaksSecret(["nothing here"])).toBe(false);
+    });
   });
 });
 

@@ -203,7 +203,7 @@ the `WACHIMAN_*` and older `CLAUDE_REVIEW_*` settings are read by name in `src/c
 `TMPDIR`, `TERM`, `LANG`, `LC_*`, `CLAUDE_CONFIG_DIR`, `CI`, `GITHUB_ACTIONS`, and the credential.
 In Actions that is `ANTHROPIC_API_KEY`, or `CLAUDE_CODE_OAUTH_TOKEN` instead (never both). It never
 receives `GH_TOKEN`, `TYPESAFE_API_KEY`, `WACHIMAN_RANKER`, `WACHIMAN_RANKER_URL`, `ANTHROPIC_BASE_URL`, proxy variables, `NODE_OPTIONS` or `BUN_*`. In local mode
-`ANTHROPIC_API_KEY` is dropped, and the run refuses to start if it is set. Local mode also adds `USER`
+`ANTHROPIC_API_KEY` is dropped, and the run refuses to start if it is set; a non-empty `CLAUDE_CODE_OAUTH_TOKEN` is passed to `claude` on the `default` profile only, never on a named profile ([ADR 0082](adr/0082-the-local-review-can-run-on-a-claude-code-subscription-token.md)). Local mode also adds `USER`
 and sets six switches to `1`: `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`, `DISABLE_TELEMETRY`,
 `DISABLE_ERROR_REPORTING`, `DISABLE_AUTOUPDATER`, `CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY` and
 `CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL` (`SUBSCRIPTION_ENV`). Wachiman does not set

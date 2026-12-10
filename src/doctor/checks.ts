@@ -15,7 +15,7 @@ import { failureText, PROFILE_NAME, RUNG_LABEL, type ProfileRef, type ResolveFai
 import type { HistoryRepository } from "../history/types";
 import { detectInstall, type InstallKind } from "../install-kind";
 import { inspectIsolatedProfile } from "../profiles";
-import { buildChildEnv } from "../providers/claude-code";
+import { buildChildEnv, OAUTH_TOKEN_VAR } from "../providers/claude-code";
 import { effectiveSettings, OLD_SETTINGS_PATH, parseRepoSettings, SETTINGS_PATH } from "../repo-settings";
 import { UsageError } from "../config";
 import { RIPGREP_MIN_MAJOR, RIPGREP_VERSION, rejectionReasons, resolveRipgrep } from "../ripgrep";
@@ -186,11 +186,17 @@ function unregisteredManagedDirs(home: string, fs: DoctorFs, registered: Record<
     .sort();
 }
 
-/** Runs `<tool> --version` from a neutral directory with the allowlisted environment. */
+/** Runs `<tool> --version` from a neutral directory with the allowlisted environment, minus the subscription token: only `claude` gets it. */
 function probeBinary(ctx: DoctorContext, tool: string) {
+  // Case-insensitive: on Windows `buildChildEnv` keeps the parent's own spelling of the name.
+  const env = Object.fromEntries(
+    Object.entries(buildChildEnv(ctx.env, { auth: "subscription", platform: ctx.platform })).filter(
+      ([name]) => name.toUpperCase() !== OAUTH_TOKEN_VAR,
+    ),
+  );
   return ctx.spawn(tool, ["--version"], {
     cwd: ctx.neutralDir,
-    env: buildChildEnv(ctx.env, { auth: "subscription" }),
+    env,
     timeout: TIMEOUT_MS,
     maxBuffer: MAX_BUFFER,
     shell: false,
@@ -448,7 +454,7 @@ export const CHECKS: DoctorCheck[] = [
           id: "auth",
           level: "required",
           status: "ok",
-          evidence: `signed in with claude.ai; directory ${confirmation.auth.directory}; ${unobserved}`,
+          evidence: `signed in with ${confirmation.auth.authMethod ?? "claude.ai"}; directory ${confirmation.auth.directory}; ${unobserved}`,
           detail,
         });
       }
@@ -488,6 +494,11 @@ export const CHECKS: DoctorCheck[] = [
         else if (primary.rung === "env") notes.push("WACHIMAN_PROFILE is set and chooses the profile");
         else notes.push(`WACHIMAN_PROFILE is set and ignored: ${RUNG_LABEL[primary.rung]} wins`);
       }
+      if (env[OAUTH_TOKEN_VAR]) {
+        if (!primary) notes.push(`${OAUTH_TOKEN_VAR} is set`);
+        else if (primary.profile.kind === "default") notes.push(`${OAUTH_TOKEN_VAR} is set and the default profile forwards it to claude`);
+        else notes.push(`${OAUTH_TOKEN_VAR} is set and ignored: the chosen profile uses its own directory`);
+      }
       return {
         id: "environment",
         level: "required",
@@ -498,6 +509,7 @@ export const CHECKS: DoctorCheck[] = [
           anthropicApiKey: Boolean(env.ANTHROPIC_API_KEY),
           claudeConfigDir: Boolean(env.CLAUDE_CONFIG_DIR),
           wachimanProfile: Boolean(env.WACHIMAN_PROFILE),
+          claudeCodeOauthToken: Boolean(env[OAUTH_TOKEN_VAR]),
         },
       };
     },

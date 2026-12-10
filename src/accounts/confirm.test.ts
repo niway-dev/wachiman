@@ -142,12 +142,34 @@ describe("confirmProfile", () => {
     expect(result).toMatchObject({ ok: false, stage: "auth", problem: expect.stringContaining("billed to a key") });
   });
 
-  test.each(["api_key_helper", "third_party", "unknown", "oauth_token", "something-new"])(
+  test("oauth_token is accepted on the default profile and forwards CLAUDE_CODE_OAUTH_TOKEN", () => {
+    const f = fake({ auth: { stdout: signedIn({ authMethod: "oauth_token" }) } });
+    const result = confirmProfile(builtIn, { ...ENV, CLAUDE_CODE_OAUTH_TOKEN: "tok" }, f.spawn, io().impl);
+    expect(result).toMatchObject({ ok: true, auth: { authMethod: "oauth_token", directory: "n/a" } });
+    expect(f.calls[1].options.env.CLAUDE_CODE_OAUTH_TOKEN).toBe("tok");
+  });
+
+  test("named profiles strip CLAUDE_CODE_OAUTH_TOKEN from child env", () => {
+    const withToken = { ...ENV, CLAUDE_CODE_OAUTH_TOKEN: "tok" };
+    const ext = fake({ auth: { stdout: signedIn() } });
+    expect(confirmProfile(external(), withToken, ext.spawn, io().impl)).toMatchObject({ ok: true });
+    expect(ext.calls[1].options.env.CLAUDE_CODE_OAUTH_TOKEN).toBeUndefined();
+
+    const man = fake({ auth: { stdout: signedIn({}, "/wh/claude-personal") } });
+    expect(confirmProfile(managed, withToken, man.spawn, io().impl)).toMatchObject({ ok: true });
+    expect(man.calls[1].options.env.CLAUDE_CODE_OAUTH_TOKEN).toBeUndefined();
+  });
+
+  test.each(["api_key_helper", "third_party", "unknown", "something-new"])(
     "authMethod %s is unsupported by the local mode",
     (authMethod) => {
       const f = fake({ auth: { stdout: signedIn({ authMethod }) } });
       const result = confirmProfile(external(), ENV, f.spawn, io().impl);
-      expect(result).toMatchObject({ ok: false, stage: "auth", problem: expect.stringContaining("unsupported by the local mode") });
+      expect(result).toMatchObject({
+        ok: false,
+        stage: "auth",
+        problem: expect.stringMatching(/unsupported by the local mode \(it needs a claude\.ai sign-in or CLAUDE_CODE_OAUTH_TOKEN\)\.$/),
+      });
     },
   );
 

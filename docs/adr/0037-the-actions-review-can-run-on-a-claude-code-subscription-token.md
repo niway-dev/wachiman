@@ -2,6 +2,8 @@
 
 - **Status:** proposed 2026-11-12; implemented by the pull request that adds this record.
   Not yet proven with a real token: see "Consequences" and the pull request's "Not proven".
+  Extended to local mode on the default profile by
+  [ADR 0082](0082-the-local-review-can-run-on-a-claude-code-subscription-token.md).
 - **Date:** 2026-11-12
 - **Relates to:** [ADR 0019](0019-a-review-core-behind-source-and-sink-ports-and-a-local-subscription-mode.md)
   decisions 4 and 6, [ADR 0001](0001-distribution-and-trust.md) (the key reaches the child only
