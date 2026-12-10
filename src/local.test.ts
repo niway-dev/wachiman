@@ -1588,7 +1588,9 @@ describe("--no-memory", () => {
     };
     const env = { WACHIMAN_HOME: wachimanHome };
     const flags = ["--format", "json", "--result-version", "2"];
-    const prompt = (r: { read: (s: string) => string | undefined }) => scrub(r.read("prompt") as string);
+    // The review names the repository after its remote, so the repo without a remote is named by its folder.
+    const prompt = (r: { read: (s: string) => string | undefined }) =>
+      scrub(r.read("prompt") as string).replace("of widgets against", "of REPO against");
 
     const loaded = local("ok", flags, env, withPersonal());
     expect(JSON.parse(loaded.stdout).memory?.personalEntries).toEqual(["4c1e9a2"]);
