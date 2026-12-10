@@ -11,7 +11,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import type { ConfigRead } from "../accounts/config";
 import type { Confirmation, Env, SpawnFn } from "../accounts/confirm";
-import { failureText, RUNG_LABEL, type ProfileRef, type ResolveFailure, type ResolvedProfile } from "../accounts/resolve";
+import { failureText, PROFILE_NAME, RUNG_LABEL, type ProfileRef, type ResolveFailure, type ResolvedProfile } from "../accounts/resolve";
 import type { HistoryRepository } from "../history/types";
 import { detectInstall, type InstallKind } from "../install-kind";
 import { inspectIsolatedProfile } from "../profiles";
@@ -182,7 +182,7 @@ function unregisteredManagedDirs(home: string, fs: DoctorFs, registered: Record<
     .list(home)
     .filter((entry) => entry.startsWith("claude-") && fs.isDirectory(join(home, entry)))
     .map((entry) => entry.slice("claude-".length))
-    .filter((name) => /^[a-z0-9][a-z0-9-]{0,31}$/.test(name) && !Object.hasOwn(registered, name))
+    .filter((name) => PROFILE_NAME.test(name) && !Object.hasOwn(registered, name))
     .sort();
 }
 

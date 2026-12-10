@@ -422,6 +422,22 @@ describe("configuration, profile and project rows", () => {
     expect(report.exitCode).toBe(0);
   });
 
+  test("config ignores claude-* entries that are files, invalid names or registered external profiles", () => {
+    const m = machine();
+    seed(m, { profiles: { ext1: { kind: "external", configDir: "/x", createdAt: "t" } } });
+    mkdirSync(join(m.home, "claude-ext1"), { recursive: true });
+    mkdirSync(join(m.home, "claude-Bad_Name"), { recursive: true });
+    writeFileSync(join(m.home, "claude-afile"), "");
+    expect(row(m.report(), "config")).toMatchObject({ status: "ok", detail: { unregistered: 0 } });
+  });
+
+  test("config stays failed when config.json is corrupt, whatever directories exist", () => {
+    const m = machine();
+    mkdirSync(join(m.home, "claude-personal"), { recursive: true });
+    writeFileSync(join(m.home, "config.json"), "{ not json");
+    expect(row(m.report(), "config").status).toBe("fail");
+  });
+
   test("CLAUDE_CONFIG_DIR exported is a warning for the default profile only, and a warning never fails the run", () => {
     const m = machine();
     const warn = m.report({}, { CLAUDE_CONFIG_DIR: "/somewhere" });

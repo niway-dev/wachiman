@@ -186,6 +186,21 @@ describe("profile add", () => {
     expect(() => h.run(["add", "managed1", "--config-dir", dir])).toThrow(/wachiman profile remove managed1 --delete-dir/);
   });
 
+  test("an external profile that shares its name with a stray managed directory is not told to --delete-dir", () => {
+    const h = harness();
+    const dir = temp("claude-w-");
+    seed(h, { profiles: { ext1: { kind: "external", configDir: dir, createdAt: "t" } } });
+    mkdirSync(join(h.home, "claude-ext1"), { recursive: true });
+    let message = "";
+    try {
+      h.run(["add", "ext1", "--config-dir", dir]);
+    } catch (e) {
+      message = (e as Error).message;
+    }
+    expect(message).toMatch(/already registered as an external profile/);
+    expect(message).not.toMatch(/--delete-dir/);
+  });
+
   test("needs a name and --config-dir", () => {
     const h = harness();
     expect(() => h.run(["add", "--config-dir", "/x"])).toThrow(UsageError);
