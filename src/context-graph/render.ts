@@ -3,9 +3,8 @@
  * looks like"). The text is deterministic: the graph is sorted when built and nothing here depends on time or
  * order of discovery, so the block is byte-stable across the batches of one review.
  *
- * Over budget, the outline gives up what matters least first: the changed test and generated symbols, the production symbols
- * past the first twelve, tests, callers,
- * receiver fields, used bodies cut to five lines, second hops and state writers past the first four symbols, the rest
+ * Over budget, the outline gives up what matters least first: the changed test and generated symbols, the production
+ * symbols past the first twelve, tests, callers, receiver fields, used bodies cut to five lines, second hops and state writers past the first four symbols, the rest
  * of the used bodies, the remaining second hops and state writers, sibling callers, then the used list, the receiver, removed rows and trailing symbols (they come ranked, the least useful
  * last). The changed lines never go.
  *
@@ -52,6 +51,13 @@ function shownSymbols(graph: ContextGraph, shape: Shape): SymbolFact[] {
   const kept = graph.symbols.slice(0, shape.symbols);
   const production = shape.nonProdSymbols ? kept : kept.filter((s) => !isNonProd(s.file));
   return production.length > 0 ? production : kept;
+}
+
+/** The symbol cap one shown symbol lower: past the non-production tail that is already hidden, so each step changes the text. */
+function nextSymbolLimit(graph: ContextGraph, shape: Shape): number {
+  let limit = Math.min(shape.symbols, graph.symbols.length);
+  if (!shape.nonProdSymbols) while (limit > 1 && isNonProd(graph.symbols[limit - 1]!.file)) limit--;
+  return Math.max(1, limit - 1);
 }
 
 const bytesOf = (text: string) => Buffer.byteLength(text, "utf8");
@@ -303,11 +309,7 @@ export function renderContextGraphWithMeta(graph: ContextGraph, budgetBytes: num
     }
   }
   while (bytesOf(text) > budgetBytes && shownSymbols(graph, shape).length > FULL_DETAIL_SYMBOLS) {
-    const current = Math.min(shape.symbols, graph.symbols.length);
-    // Step down past any non-production symbol already hidden, so each step removes a symbol that was shown.
-    let limit = current - 1;
-    if (!shape.nonProdSymbols) while (limit > 1 && isNonProd(graph.symbols[limit - 1]!.file)) limit--;
-    shape = { ...shape, symbols: Math.max(1, limit) };
+    shape = { ...shape, symbols: nextSymbolLimit(graph, shape) };
     if (!dropped.includes("trailing symbols")) dropped.push("trailing symbols");
     text = render(graph, shape, note());
   }
@@ -331,8 +333,8 @@ export function renderContextGraphWithMeta(graph: ContextGraph, budgetBytes: num
     shape = { ...shape, removed: Math.min(shape.removed, graph.removed.length) - 1 };
     text = render(graph, shape, note());
   }
-  while (bytesOf(text) > budgetBytes && Math.min(shape.symbols, graph.symbols.length) > 1) {
-    shape = { ...shape, symbols: Math.min(shape.symbols, graph.symbols.length) - 1 };
+  while (bytesOf(text) > budgetBytes && shownSymbols(graph, shape).length > 1) {
+    shape = { ...shape, symbols: nextSymbolLimit(graph, shape) };
     text = render(graph, shape, note());
   }
   return result();

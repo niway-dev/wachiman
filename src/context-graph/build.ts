@@ -332,16 +332,19 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
     const tier = symbolTier(symbol);
     // A changed test or generated symbol keeps its changed lines, callers and tests, nothing else: expanding what it calls would spend
     // the body budget and the language server's questions that production symbols need.
+    const shared = {
+      name: def.name,
+      kind: def.kind,
+      container: def.container,
+      ...span(def),
+      signature: signatureOf(def),
+      changedLines: symbol.lines,
+      wholesale: symbol.wholesale,
+      provenance: "ast" as const,
+    };
     if (tier === 2) {
       return {
-        name: def.name,
-        kind: def.kind,
-        container: def.container,
-        ...span(def),
-        signature: signatureOf(def),
-        changedLines: symbol.lines,
-        wholesale: symbol.wholesale,
-        provenance: "ast",
+        ...shared,
         receiver: null,
         uses: [],
         usesOmitted: 0,
@@ -418,14 +421,7 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
     const siblingCallers = logic ? siblingCallersFor(def, symbol.lines) : [];
 
     return {
-      name: def.name,
-      kind: def.kind,
-      container: def.container,
-      ...span(def),
-      signature: signatureOf(def),
-      changedLines: symbol.lines,
-      wholesale: symbol.wholesale,
-      provenance: "ast",
+      ...shared,
       receiver: receiverFor(def),
       uses,
       usesOmitted,

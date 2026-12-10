@@ -416,7 +416,28 @@ describe("test and generated symbols over budget", () => {
     const text = renderContextGraph(graphWith([...many, ...nonProd]), prodOnly + 96);
     expect(text).toContain("dropped test and generated symbols");
     expect(text).not.toContain("trailing symbols");
+    expect(text).not.toContain("more changed symbols not shown");
     expect(text).toContain("changed: export function p11() {");
+  });
+
+  test("past twelve production symbols the hidden ones are skipped in one step and not counted as omitted", () => {
+    const many = Array.from({ length: 14 }, (_, i) =>
+      symbolFact({
+        name: `p${i}`,
+        signature: `export function p${i}() {`,
+        startLine: i * 10 + 1,
+        endLine: i * 10 + 4,
+        changedLines: [i * 10 + 2],
+      }),
+    );
+    const nonProd = Array.from({ length: 3 }, (_, i) => testSymbol(`TestX${i}`));
+    const twelve = bytes(renderContextGraph(graphWith(many.slice(0, 12))));
+    const text = renderContextGraph(graphWith([...many, ...nonProd]), twelve + 200);
+    expect(text).toContain("dropped test and generated symbols, trailing symbols)");
+    expect(text).toContain("2 more changed symbols not shown\n");
+    expect(text).not.toContain("TestX");
+    expect(text).toContain("changed: export function p11() {");
+    expect(text).not.toContain("changed: export function p12() {");
   });
 
   test("excludes test and generated files from coveredFiles", () => {
