@@ -166,6 +166,11 @@ export interface ProviderAdapter {
    */
   leaksSecret(texts: string[]): boolean;
   /**
+   * Optional. True when any text holds the exact value of the subscription token this provider
+   * forwards. The local review refuses such a call's output (ADR 0082 decision 5).
+   */
+  leaksToken?(texts: string[]): boolean;
+  /**
    * Runs one call to completion without blocking the process: the engine keeps several calls in
    * flight at once (the batches of one review). Rejects when the call produced no result at all.
    */

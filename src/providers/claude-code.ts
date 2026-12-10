@@ -391,6 +391,16 @@ export class ClaudeCodeProvider implements ProviderAdapter {
     );
   }
 
+  /**
+   * True when a text holds the exact value of `CLAUDE_CODE_OAUTH_TOKEN`, in subscription mode (the
+   * only local mode that can forward it). Not the key shape: a review may quote a key-looking
+   * string from the repository. See docs/adr/0082-the-local-review-can-run-on-a-claude-code-subscription-token.md.
+   */
+  leaksToken(texts: string[]) {
+    const token = process.env[OAUTH_TOKEN_VAR] ?? "";
+    return this.subscription && token !== "" && texts.some((t) => t.includes(token));
+  }
+
   async run(request: ProviderRequest): Promise<ProviderResult> {
     // The agent never gets a GitHub token, a base URL or a proxy: see CHILD_ENV_ALLOWLIST.
     // The session starts in an empty scratch directory, never in the head: Claude Code discovers

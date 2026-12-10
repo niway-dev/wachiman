@@ -45,21 +45,25 @@ record narrows that last clause for one variable the user sets on purpose.
 4. **`confirmProfile` accepts the `oauth_token` sign-in** alongside `claude.ai`. The other methods
    (`api_key`, `api_key_helper`, `third_party`, unknown) are still rejected, and the message names
    both accepted routes.
-5. **The leak check covers the token's exact value** in local mode, as it does in the
-   `oauth-token` mode (ADR 0037 decision 4). The local path has no posting step where the GitHub
-   path refuses (`refuseLeak` in `src/engine.ts`), so the check runs on each provider call in
-   `interruptible` (`src/local.ts`), for the review, the verifier, `ask` and `memory seed`: a call
-   whose text, structured output or error text holds the token, or anything shaped like an
-   Anthropic key, fails with a message that names no value, before its output reaches the report,
-   `--output` or the history store. The other calls of the run still finish. The guarantee is the
-   exact-value comparison, not the shape of the token. Before this record, the local path had no
-   such check for any credential (it never held a key, which is refused). `--exec` runs `claude`
-   with bounded shell commands that can read their own environment (see `docs/exec.md`): the
-   check is the backstop there, not a sandbox. The experimental local Codex session
-   (`WACHIMAN_EXP_LOCAL_CODEX=1`, ADR 0073) is left out on purpose: this record is about the Claude
-   token, and Codex's own check stays as ADR 0073 describes it. The shape check applies to every
-   local user and has no setting: it is a security fix, so the default-off rule for new failing
-   checks does not apply, and the token is the one secret a local run holds.
+5. **The local leak gate refuses the token's exact value, and only that.** The local path has no
+   posting step where the GitHub path refuses (`refuseLeak` in `src/engine.ts`), so each Claude
+   provider call in `interruptible` (`src/local.ts`) is checked, for the review, the verifier,
+   `ask` and `memory seed`: a call whose text, structured output or error text holds the exact
+   value of `CLAUDE_CODE_OAUTH_TOKEN` fails with a message that names no value, before its output
+   reaches the report, `--output` or the history store. The check is
+   `ClaudeCodeProvider.leaksToken`, separate from `leaksSecret`: it is on only in subscription mode
+   (the one local mode that can forward the token), it is an optional method of the provider
+   interface, and it does not look at the shape of a key. A review that quotes a key-looking
+   string from the repository (a test fixture, a document) is not refused, since a shape match
+   would cost the call for nothing the token's value was in. The GitHub paths keep `leaksSecret`
+   as it was, shape check included. The other calls of the run still finish. Before this record,
+   the local path had no such check for any credential (it never held a key, which is refused).
+   `--exec` runs `claude` with bounded shell commands that can read their own environment (see
+   `docs/exec.md`): the check is the backstop there, not a sandbox. The experimental local Codex
+   session (`WACHIMAN_EXP_LOCAL_CODEX=1`, ADR 0073) is left out on purpose: this record is about
+   the Claude token, and Codex's own check stays as ADR 0073 describes it. The check has no
+   setting: it is a security fix, so the default-off rule for new failing checks does not apply,
+   and the token is the one secret a local run holds.
 6. **`doctor` reports presence, never the value.** The `auth` row names the sign-in method, and the
    `environment` row says whether the variable is set and whether the chosen profile forwards or
    ignores it. When the profile cannot be determined (a corrupt `config.json`), it says only that
@@ -91,7 +95,9 @@ record narrows that last clause for one variable the user sets on purpose.
   fails the call, and the message is the generic one for a refused call (it can name the
   `ANTHROPIC_API_KEY` secret). Neither message names the token: tracked as a gap, not a promise.
 - A review that quotes something shaped like an Anthropic key (a key committed in the change, for
-  example) now fails its call in local mode, as it already refuses to post in the GitHub modes.
+  example) is not affected in local mode: only the exact token value fails a call. A model that
+  re-encodes the token (split, reversed, base64) is not caught; the check is a backstop, not a
+  sandbox.
 - **Unproven until a real run:** that a local run on a real `setup-token` value completes, and what
   `claude` reports for it.
 

@@ -148,8 +148,8 @@ Every call also gets `--no-session-persistence`, so the transcript, which holds 
 code, is not written to the profile's `projects/`. Wachiman never reads the sign-in or the
 OAuth token itself: the binary finds its own sign-in through `HOME`, `USER` and
 `CLAUDE_CONFIG_DIR`, or reads `CLAUDE_CODE_OAUTH_TOKEN` when the table above lets it through. The
-local path has no posting step, so a model answer that holds the token (or anything shaped like a
-credential) makes that call fail in `src/local.ts` (`interruptible`) before it reaches the report,
+local path has no posting step, so a model answer that holds the exact token value
+makes that call fail in `src/local.ts` (`interruptible`) before it reaches the report,
 the history store or `--output`; the other batches still run. A signed-out
 `claude` fails the first call with "Not logged in · Please run /login", which
 `src/providers/errors.ts` classifies as `auth`; the run then ends with `stop: "error"` and that

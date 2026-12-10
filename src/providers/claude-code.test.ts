@@ -645,6 +645,27 @@ printf '{"is_error":false,"subtype":"success","num_turns":1,"total_cost_usd":0,"
     expect(provider.leaksSecret(["the guard matches `sk-ant-` literally"])).toBe(false);
   });
 
+  test("leaksToken is true only for the exact token value, in subscription mode", () => {
+    const saved = process.env.CLAUDE_CODE_OAUTH_TOKEN;
+    const provider = new ClaudeCodeProvider({ model: "m", requireApiKey: false, auth: "subscription" });
+    try {
+      process.env.CLAUDE_CODE_OAUTH_TOKEN = "opaqueSubscriptionToken0123456789";
+      expect(provider.leaksToken(["a", "text with opaqueSubscriptionToken0123456789 inside"])).toBe(true);
+      expect(provider.leaksToken(["sk-ant-oat01-SyntheticSyntheticSynthetic0123"])).toBe(false);
+      expect(provider.leaksToken([])).toBe(false);
+      process.env.CLAUDE_CODE_OAUTH_TOKEN = "";
+      expect(provider.leaksToken(["", "anything"])).toBe(false);
+      delete process.env.CLAUDE_CODE_OAUTH_TOKEN;
+      expect(provider.leaksToken(["anything"])).toBe(false);
+      process.env.CLAUDE_CODE_OAUTH_TOKEN = "opaqueSubscriptionToken0123456789";
+      const ci = new ClaudeCodeProvider({ model: "m", requireApiKey: false });
+      expect(ci.leaksToken(["opaqueSubscriptionToken0123456789"])).toBe(false);
+    } finally {
+      if (saved === undefined) delete process.env.CLAUDE_CODE_OAUTH_TOKEN;
+      else process.env.CLAUDE_CODE_OAUTH_TOKEN = saved;
+    }
+  });
+
   test("getProvider passes the auth mode and the config directory through", () => {
     const provider = getProvider("claude-code", { model: "m", dryRun: false, effort: "high", auth: "subscription", configDir: "/iso" });
     expect(provider.name).toBe("claude-code");
