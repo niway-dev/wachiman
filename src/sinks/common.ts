@@ -20,13 +20,12 @@ export type Reported = Finding & Partial<Pick<ResultFinding, "origin" | "originR
 /** What the verifier found, for the label: nothing for a finding nobody verified. */
 const statusOf = (f: Reported) => (f.verification && f.verification.status !== "unverified" ? f.verification.status : undefined);
 
-/** `Should · 🟠🐛 bug: <title> (confidence high, supported)`: priority, severity/topic icons, topic, title and detail. */
-export const plainLabel = (f: Reported) =>
-  `${priorityLead(f)} · ${SEVERITY[f.severity].emoji}${TOPIC[f.topic].emoji} ${TOPIC[f.topic].word}: ${neutralise(f.title)}${detail(f, statusOf(f))}`;
+const labelWith = (f: Reported, bold: string) =>
+  `${priorityLead(f)} · ${SEVERITY[f.severity].emoji}${TOPIC[f.topic].emoji} ${bold}${TOPIC[f.topic].word}: ${neutralise(f.title)}${detail(f, statusOf(f))}${bold}`;
 
-/** `Should · 🟠🐛 **bug: <title> (confidence high, supported)**`: Markdown form of `plainLabel` for local reports. */
-export const markdownLabel = (f: Reported) =>
-  `${priorityLead(f)} · ${SEVERITY[f.severity].emoji}${TOPIC[f.topic].emoji} **${TOPIC[f.topic].word}: ${neutralise(f.title)}${detail(f, statusOf(f))}**`;
+export const plainLabel = (f: Reported) => labelWith(f, "");
+
+export const markdownLabel = (f: Reported) => labelWith(f, "**");
 
 /** `path:line` (with `base:` for the base commit); a line of a sibling is `member@sha7:path:line`, as the model writes it in text. */
 const cite = (c: Citation) =>

@@ -141,6 +141,6 @@ test("a low-confidence fix rewritten as a question does not print contradictory 
   expect(agentPrompt(r)).toContain(label);
   expect(renderMarkdown(r, {})).toContain(`### Could · 🟠❓ **question: Writes read stale rows (confidence low, inconclusive)**`);
   for (const text of [renderTerminal(r, { agentPrompt: false }), agentPrompt(r), renderMarkdown(r, {})]) {
-    expect(String(text)).not.toMatch(/Fix · question/);
+    expect(String(text)).not.toMatch(/\bFix\b/);
   }
 });
