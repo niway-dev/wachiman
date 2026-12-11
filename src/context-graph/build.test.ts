@@ -464,3 +464,133 @@ describe("goLocalTypes: the local variables of a Go body", () => {
     expect(goLocalTypes(['\tcmd := exec.Command("go")'], imports)).toEqual({});
   });
 });
+
+describe("state writers scoped by the struct that holds the field", () => {
+  const goLines = (rows: string[]) => `${rows.join("\n")}\n`;
+  const replaceDiff = (file: string, line: number, before: string, after: string) =>
+    [`+++ b/${file}`, `@@ -${line},1 +${line},1 @@`, `-${before}`, `+${after}`].join("\n");
+
+  test("stateWriters ignores same-named fields on unrelated structs in other packages", async () => {
+    const files = {
+      "pkg/auth/catalog.go": goLines([
+        "package auth",
+        "",
+        "type cacheEntry struct {",
+        "\tmodTime int64",
+        "}",
+        "",
+        "func check(c cacheEntry) bool {",
+        "\tif c.modTime > 0 {",
+        "\t\treturn true",
+        "\t}",
+        "\treturn false",
+        "}",
+      ]),
+      "pkg/other/other.go": goLines([
+        "package other",
+        "",
+        "type binaryIdentity struct {",
+        "\tmodTime int64",
+        "}",
+        "",
+        "func probe(prev binaryIdentity) binaryIdentity {",
+        "\tif prev.modTime == 0 {",
+        "\t\treturn binaryIdentity{modTime: 1}",
+        "\t}",
+        "\treturn prev",
+        "}",
+      ]),
+    };
+    const check = (await graphOf(files, replaceDiff("pkg/auth/catalog.go", 8, "\tif c.modTime > 1 {", "\tif c.modTime > 0 {"))).symbols[0]!;
+    expect(check.name).toBe("check");
+    expect(check.stateWriters).toEqual([]);
+  });
+
+  test("stateWriters keeps writers of the matching struct across packages and skips other struct literals", async () => {
+    const files = {
+      "pkg/domain/move.go": goLines(["package domain", "", "type SessionVersionMove struct {", "\tAttempts int", "}"]),
+      "pkg/store/move_store.go": goLines([
+        "package store",
+        "",
+        'import "example.com/app/pkg/domain"',
+        "",
+        "func Save() domain.SessionVersionMove {",
+        "\treturn domain.SessionVersionMove{Attempts: 1}",
+        "}",
+      ]),
+      "pkg/lifecycle/reactions.go": goLines([
+        "package lifecycle",
+        "",
+        'import "example.com/app/pkg/domain"',
+        "",
+        "type reactionPayload struct {",
+        "\tAttempts int",
+        "}",
+        "",
+        "func Persist(m domain.SessionVersionMove) reactionPayload {",
+        "\treturn reactionPayload{",
+        "\t\tAttempts: m.Attempts + 1,",
+        "\t}",
+        "}",
+      ]),
+      "pkg/mgr/recovery.go": goLines([
+        "package mgr",
+        "",
+        'import "example.com/app/pkg/domain"',
+        "",
+        "func recoverMove(m domain.SessionVersionMove) bool {",
+        "\tif m.Attempts > 0 {",
+        "\t\treturn true",
+        "\t}",
+        "\treturn false",
+        "}",
+      ]),
+    };
+    const recovered = (await graphOf(files, replaceDiff("pkg/mgr/recovery.go", 6, "\tif m.Attempts > 1 {", "\tif m.Attempts > 0 {")))
+      .symbols[0]!;
+    expect(recovered.name).toBe("recoverMove");
+    expect(recovered.stateWriters.map((w) => [w.field, w.file, w.writeLine])).toEqual([["Attempts", "pkg/store/move_store.go", 6]]);
+  });
+});
+
+describe("lock-guarded fields the changed method uses", () => {
+  test("lockInfo ignores unmutated or widely unlocked fields and still flags genuinely guarded fields", async () => {
+    const service = [
+      "package svc",
+      "",
+      'import "sync"',
+      "",
+      "type Service struct {",
+      "\tkeysMu  sync.Mutex",
+      "\tdataDir string",
+      "\tcache   map[string]string",
+      "}",
+      "",
+      "func (s *Service) Save(k, v string) {",
+      "\ts.keysMu.Lock()",
+      "\tdefer s.keysMu.Unlock()",
+      "\t_ = s.dataDir",
+      "\ts.cache[k] = v",
+      "}",
+      "",
+      "func (s *Service) Load(k string) string {",
+      "\ts.keysMu.Lock()",
+      "\tdefer s.keysMu.Unlock()",
+      "\treturn s.cache[k]",
+      "}",
+      "",
+      "func (s *Service) ReadDir() string {",
+      "\treturn s.dataDir",
+      "}",
+      "",
+      "func (s *Service) Start() string {",
+      "\t_ = s.dataDir",
+      '\treturn s.cache["x"]',
+      "}",
+    ];
+    const diff = ["+++ b/pkg/svc/service.go", "@@ -29,1 +29,1 @@", '-\treturn ""', '+\treturn s.cache["x"]'].join("\n");
+    const start = (await graphOf({ "pkg/svc/service.go": `${service.join("\n")}\n` }, diff)).symbols[0]!;
+    expect(start.name).toBe("Start");
+    expect(start.receiver!.fields.find((f) => f.name === "keysMu")!.lock!.changedUses).toEqual(["cache"]);
+  });
+});
