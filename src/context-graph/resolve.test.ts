@@ -278,3 +278,95 @@ describe("resolveName in Go: members of standard-library types on an untyped rec
     expect(resolveName(index, "Run", "s", "p/a.go")).toMatchObject({ ambiguous: [{ container: "A" }, { container: "Q" }] });
   });
 });
+
+describe("resolveName: struct fields and built-in members never become candidates", () => {
+  test("excludeFields drops struct fields so multi-struct fields are neither uses nor ambiguous", async () => {
+    const index = await indexOf({
+      "pkg/a.go": "package pkg\n\ntype A struct {\n\tStage string\n}\n",
+      "pkg/b.go": "package pkg\n\ntype B struct {\n\tStage string\n}\n",
+      "pkg/c.go": "package pkg\n\nfunc Use(x any) {\n\t_ = x\n}\n",
+    });
+    expect(resolveName(index, "Stage", "x", "pkg/c.go")).toMatchObject({ ambiguous: [{ container: "A" }, { container: "B" }] });
+    expect(resolveName(index, "Stage", "x", "pkg/c.go", { excludeFields: false })).toMatchObject({ ambiguous: [{}, {}] });
+    expect(resolveName(index, "Stage", "x", "pkg/c.go", { excludeFields: true })).toBeNull();
+  });
+
+  test("excludeFields keeps a package-qualified function value and a typed method", async () => {
+    const index = await indexOf({
+      "pkg/h.go": "package pkg\n\ntype S struct {\n\tOnError func()\n}\n\nfunc (S) Fire() {}\n\nfunc DefaultHandler() {}\n",
+      "app/m.go": 'package app\n\nimport "example.com/app/pkg"\n\nfunc Run() {\n\tpkg.DefaultHandler()\n}\n',
+    });
+    expect(resolveName(index, "OnError", "cfg", "app/m.go", { excludeFields: true })).toBeNull();
+    expect(resolveName(index, "DefaultHandler", "pkg", "app/m.go", { excludeFields: true })).toMatchObject({
+      def: { name: "DefaultHandler" },
+    });
+    expect(resolveName(index, "Fire", "s", "app/m.go", { excludeFields: true, types: { s: "S" } })).toMatchObject({
+      def: { container: "S" },
+    });
+  });
+
+  test("database/sql untyped members resolve to nothing outside the package", async () => {
+    const index = await indexOf({
+      "pkg/other/db.go":
+        "package other\n\ntype FakeDB struct{}\n\nfunc (FakeDB) QueryContext() {}\n\nfunc (FakeDB) Scan() {}\n\nfunc (FakeDB) Commit() {}\n",
+      "pkg/app/app.go": "package app\n\nfunc Use() {}\n",
+    });
+    for (const name of [
+      "Query", "QueryContext", "QueryRow", "QueryRowContext", "Exec", "ExecContext", "Next", "Scan",
+      "Begin", "BeginTx", "Commit", "Rollback", "Prepare", "PrepareContext",
+    ]) {
+      const withMember = await indexOf({
+        "pkg/other/db.go": `package other\n\ntype FakeDB struct{}\n\nfunc (FakeDB) ${name}() {}\n`,
+        "pkg/app/app.go": "package app\n\nfunc Use() {}\n",
+      });
+      expect(resolveName(withMember, name, "db", "pkg/app/app.go")).toBeNull();
+    } // prettier-ignore
+    expect(resolveName(index, "QueryContext", "db", "pkg/app/app.go")).toBeNull();
+    expect(resolveName(index, "Scan", "rows", "pkg/app/app.go")).toBeNull();
+    const typed = await indexOf({
+      "pkg/other/db.go": "package other\n\ntype MyStore struct{}\n\nfunc (MyStore) QueryContext() {}\n",
+      "pkg/app/app.go": "package app\n\nfunc Use() {}\n",
+    });
+    expect(resolveName(typed, "QueryContext", "db", "pkg/app/app.go", { types: { db: "MyStore" } })).toMatchObject({
+      def: { container: "MyStore" },
+    });
+  });
+
+  const tsFiles = {
+    "src/unrelated.ts": "export class Other {\n  join() {}\n  find() {}\n  push() {}\n  focus() {}\n}\n",
+    "src/store.ts": "export class Store {\n  find() {}\n}\n",
+    "src/plain.ts": "export const plain = 1;\n",
+    "src/app.ts": 'import { Store } from "./store";\n\nexport function run() {\n  return Store;\n}\n',
+  };
+
+  test("TS common untyped members drop unrelated candidates but keep imported or typed ones", async () => {
+    const index = await indexOf(tsFiles);
+    for (const [name, qualifier] of [["join", "arr"], ["find", "arr"], ["push", "arr"], ["focus", "el"]] as const)
+      expect(resolveName(index, name, qualifier, "src/plain.ts")).toBeNull();
+    expect(resolveName(index, "find", "store", "src/app.ts")).toMatchObject({ ambiguous: [{ container: "Other" }, { container: "Store" }] });
+    expect(resolveName(index, "find", "s", "src/app.ts", { types: { s: "Store" } })).toMatchObject({
+      def: { container: "Store", file: "src/store.ts" },
+    });
+  }); // prettier-ignore
+
+  test("qualified TS call does not treat unimported top-level functions as ambiguous candidates", async () => {
+    const index = await indexOf({
+      "src/a.ts": "export function customOp() {}\n",
+      "src/b.ts": "export function customOp() {}\n",
+      "src/app.ts": "export function run(obj: unknown) {\n  return obj;\n}\n",
+    });
+    expect(resolveName(index, "customOp", "obj", "src/app.ts", { refKind: "call" })).toBeNull();
+    expect(resolveName(index, "customOp", "obj", "src/app.ts")).toMatchObject({ ambiguous: [{}, {}] });
+  });
+
+  test("a qualified TS call still reaches a top-level function in the same file or an imported file", async () => {
+    const index = await indexOf({
+      "src/lib.ts": "export function sharedOp() {}\n",
+      "src/other.ts": "export function sharedOp() {}\n",
+      "src/app.ts":
+        'import { sharedOp } from "./lib";\n\nfunction localOp() {}\n\nexport function run(obj: unknown) {\n  return [obj, sharedOp, localOp];\n}\n',
+    });
+    expect(resolveName(index, "localOp", "obj", "src/app.ts", { refKind: "call" })).toMatchObject({ def: { file: "src/app.ts" } });
+    expect(resolveName(index, "sharedOp", "obj", "src/app.ts", { refKind: "call" })).toMatchObject({ def: { file: "src/lib.ts" } });
+  });
+});

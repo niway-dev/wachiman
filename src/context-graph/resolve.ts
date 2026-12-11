@@ -30,6 +30,8 @@ export type ResolveOptions = {
   types?: Record<string, string>;
   /** The line of the reference, so `this` can be typed by the class around it. */
   line?: number;
+  excludeFields?: boolean;
+  refKind?: "call" | "selector";
 };
 
 const MAX_CANDIDATES = 8;
@@ -74,6 +76,21 @@ const GO_COMMON_UNTYPED_MEMBERS = new Set([
   "Now", "Since", "Until", "Sub", "After", "Before", "Equal", "Unix", "UTC", "Format", "IsZero", "Stop",
   "Fatalf", "Fatal", "Errorf", "Helper", "Cleanup", "TempDir", "Context", "Skip", "Logf", "Log", "Parallel",
   "Info", "Warn", "Debug", "With",
+  "Query", "QueryContext", "QueryRow", "QueryRowContext", "Exec", "ExecContext", "Next", "Scan",
+  "Begin", "BeginTx", "Commit", "Rollback", "Prepare", "PrepareContext",
+]); // prettier-ignore
+
+const TS_COMMON_UNTYPED_MEMBERS = new Set([
+  "join", "find", "findIndex", "push", "pop", "shift", "unshift", "map", "filter", "reduce",
+  "forEach", "some", "every", "includes", "indexOf", "lastIndexOf", "slice", "splice", "concat",
+  "flat", "flatMap", "sort", "reverse",
+  "trim", "trimStart", "trimEnd", "split", "replace", "replaceAll", "match", "matchAll",
+  "startsWith", "endsWith", "toLowerCase", "toUpperCase", "substring", "padStart", "padEnd",
+  "repeat", "test", "exec",
+  "get", "set", "has", "delete", "add", "clear", "keys", "values", "entries",
+  "then", "catch", "finally", "toString", "valueOf",
+  "focus", "blur", "select", "click", "preventDefault", "stopPropagation",
+  "addEventListener", "removeEventListener", "querySelector", "querySelectorAll",
 ]); // prettier-ignore
 
 const knownFilesCache = new WeakMap<SyntaxIndex, Set<string>>();
@@ -233,9 +250,10 @@ export function resolveName(
     }
   }
 
-  let all = (index.defsByName.get(lookup) ?? []).filter((d) =>
-    qualifier ? true : d.kind !== "method" && d.kind !== "interface_method" && d.kind !== "field",
-  );
+  let all = (index.defsByName.get(lookup) ?? []).filter((d) => {
+    if (opts.excludeFields && d.kind === "field") return false;
+    return qualifier ? true : d.kind !== "method" && d.kind !== "interface_method" && d.kind !== "field";
+  });
   if (all.length === 0) return null;
 
   let typed = false;
@@ -261,6 +279,14 @@ export function resolveName(
     const pkg = index.packageByFile.get(fromFile) ?? dirname(fromFile);
     const near = all.some((d) => d.file === fromFile || (index.packageByFile.get(d.file) ?? dirname(d.file)) === pkg);
     if (!near) return null;
+  }
+  if (qualifier && !typed && !importedQualifier && !isGo && (opts.refKind === "call" || TS_COMMON_UNTYPED_MEMBERS.has(name))) {
+    const importedSet = new Set(imports.flatMap((i) => resolveModuleFiles(index, fromFile, i.module)));
+    if (opts.refKind === "call") {
+      all = all.filter((d) => d.container !== null || d.file === fromFile || importedSet.has(d.file));
+      if (all.length === 0) return null;
+    }
+    if (TS_COMMON_UNTYPED_MEMBERS.has(name) && !all.some((d) => d.file === fromFile || importedSet.has(d.file))) return null;
   }
   if (qualifier && !typed && !importedQualifier && new Set(all.map((d) => d.container)).size > 1)
     return { ambiguous: all.slice(0, MAX_CANDIDATES) };

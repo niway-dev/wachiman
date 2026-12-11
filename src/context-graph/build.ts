@@ -379,7 +379,12 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
     for (const ref of ownRefs) {
       // A variable built by a standard-library call (`cmd := exec.Command(...)`): its members are not the repository's.
       if (ref.qualifier && types[ref.qualifier] === EXTERNAL_TYPE) continue;
-      const resolved = resolveName(index, ref.name, ref.qualifier, ref.file, { types, line: ref.line });
+      const resolved = resolveName(index, ref.name, ref.qualifier, ref.file, {
+        types,
+        line: ref.line,
+        excludeFields: true,
+        refKind: ref.kind,
+      });
       if (!resolved) continue;
       let target: Def | null;
       let provenance: Provenance = "ast";
