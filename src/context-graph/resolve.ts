@@ -292,7 +292,7 @@ export function resolveName(
     const near = all.some((d) => d.file === fromFile || (index.packageByFile.get(d.file) ?? dirname(d.file)) === pkg);
     if (!near) return null;
   }
-  if (qualifier && !typed && !importedQualifier && !isGo) {
+  if (qualifier && !typed && !importedQualifier && !isGo && (opts.refKind === "call" || TS_COMMON_UNTYPED_MEMBERS.has(name))) {
     const importedSet = new Set(imports.flatMap((i) => resolveModuleFiles(index, fromFile, i.module)));
     if (opts.refKind === "call") {
       all = all.filter((d) => d.container !== null || d.file === fromFile || importedSet.has(d.file));

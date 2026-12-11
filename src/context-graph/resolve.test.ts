@@ -359,4 +359,15 @@ describe("resolveName: struct fields and built-in members never become candidate
     expect(resolveName(index, "customOp", "obj", "src/app.ts", { refKind: "call" })).toBeNull();
     expect(resolveName(index, "customOp", "obj", "src/app.ts")).toMatchObject({ ambiguous: [{}, {}] });
   });
+
+  test("a qualified TS call still reaches a top-level function in the same file or an imported file", async () => {
+    const index = await indexOf({
+      "src/lib.ts": "export function sharedOp() {}\n",
+      "src/other.ts": "export function sharedOp() {}\n",
+      "src/app.ts":
+        'import { sharedOp } from "./lib";\n\nfunction localOp() {}\n\nexport function run(obj: unknown) {\n  return [obj, sharedOp, localOp];\n}\n',
+    });
+    expect(resolveName(index, "localOp", "obj", "src/app.ts", { refKind: "call" })).toMatchObject({ def: { file: "src/app.ts" } });
+    expect(resolveName(index, "sharedOp", "obj", "src/app.ts", { refKind: "call" })).toMatchObject({ def: { file: "src/lib.ts" } });
+  });
 });
