@@ -132,7 +132,7 @@ export function reconcile(p: ReconcileInput): { tracking: Tracking[]; settled: S
 
 export interface ReplayedFinding extends TrackedFinding {
   verdict?: VerdictLine;
-  /** The calls that produced the finding at its latest sighting (ADR 0070); absent in a run file from before the field. */
+  /** The calls that produced the finding at its latest sighting (docs/features/finding-sources.md); absent in a run file from before the field. */
   sources?: FindingSource[];
 }
 

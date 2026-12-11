@@ -114,7 +114,7 @@ describe("CI: the input or environment, then the base commit's file, then off (A
   });
 });
 
-describe("local: the file is ignored for the ranker (AC9, ADR 0072 decision 3)", () => {
+describe("local: the file is ignored for the ranker (AC9, docs/features/ranker-service.md)", () => {
   afterAll(removeTempRepos);
   test("a committed `ranker: jev` changes nothing, even when the model and effort come from the same file", () => {
     const dir = emptyRepo("ranker-local-");

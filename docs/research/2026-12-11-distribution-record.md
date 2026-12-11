@@ -90,6 +90,29 @@ as today. That moves trigger policy into Wachiman, and it also makes Wachiman an
 App private key, which reopens the no-hosted-service rule. Not designed; this is the place to start if
 consumers' trigger edits become the main friction.
 
+## Version 2 as a beta
+
+Proposed on 2026-12-06, accepted by the owner on 2026-12-09, and amended the same day to add the beta
+rollout. Tracking issue: [niway-dev/wachiman#423](https://github.com/niway-dev/wachiman/issues/423).
+The defaults version 2 turns on are in the [repository settings record](2026-12-12-repository-settings-record.md#what-version-2-turns-on-and-what-stays-off);
+this section keeps the release side.
+
+Why a beta: the capabilities version 2 turns on are built and tested, but their cost and catch rate on
+real pull requests have not been measured, so the release is not called proven. A beta lets testers pin
+an exact tag while `@v1` and `latest` stay untouched. The stable `2.0.0` follows when the measurement
+supports it. As of 2026-12-12 `package.json` is `2.0.0-beta.2`, and the tags `v2.0.0-beta.1` and
+`v2.0.0-beta.2` exist.
+
+Why the caller must edit its pin: version 2 removes `size_gate_usd` (input and `WACHIMAN_SIZE_GATE_USD` variable), the
+`CLAUDE_REVIEW_*` variables and `WACHIMAN_REASONING_EFFORT`. A 1.x caller that still passes the
+`size_gate_usd` input fails with "invalid input" on `@v2`, which is the point: the caller edit is the
+migration step. A removed repository setting or variable that is still present prints one notice and is
+ignored (`removedSettingNotices` in `src/config.ts`). Version 2 also needs `actions: read` for the daily
+run limit, which the caller templates now grant.
+
+Non-goals at the time: changing `@v1` or the 1.x line; measuring cost per catch of the new default on
+production reviews (the data did not exist).
+
 ## Status unclear (owner to confirm)
 
 **A review policy versioned separately from the engine.** The original trust design said: "The review
@@ -108,3 +131,6 @@ default budgets that change cost, trigger or permission changes) never rides a t
 new major version or as a pull request to each consumer. With `@v1` the default, an engine release can
 still change the prompts a minor release sends. Whether separate policy versioning is abandoned or only
 deferred is not recorded.
+
+Also open: when the stable `2.0.0` ships, and whether any beta has been measured on real pull requests.
+No measurement of a beta is recorded in this repository.

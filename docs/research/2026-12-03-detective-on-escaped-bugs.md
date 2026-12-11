@@ -69,4 +69,4 @@ samples is small.
   judged: some may be real bugs.
 
 The rule for adding or removing K9 units that came out of this measurement is
-[ADR 0068](../adr/0068-a-k9-unit-joins-or-stays-in-detective-only-on-repeated-held-out-evidence-within-a-budget.md).
+[the K9 admission rule](2026-12-12-k9-units-record.md#admission-rule).

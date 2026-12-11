@@ -128,7 +128,7 @@ providers, whether agreement improves precision.
 ## Experiments
 
 Rules for all of them, from
-[ADR 0068](../adr/0068-a-k9-unit-joins-or-stays-in-detective-only-on-repeated-held-out-evidence-within-a-budget.md):
+[the K9 admission rule](2026-12-12-k9-units-record.md#admission-rule):
 prompts frozen before the test; cases the prompt's author has not seen; blind scoring; at least
 three runs per arm per case; a run that does not finish is counted and reported, not dropped; every
 arm is compared with the same money spent on patrol again with findings merged. Report catches,
@@ -138,7 +138,7 @@ None has started. Order matters: 0 is the baseline for 1 and 2.
 
 ### 0. The equal-spend control for today's units
 
-Already owed by ADR 0068 rule 3 and deferred on 2026-12-03: patrol repeated with detective's extra
+Already owed by [the K9 admission rule](2026-12-12-k9-units-record.md#admission-rule) rule 3 and deferred on 2026-12-03: patrol repeated with detective's extra
 spend, findings merged, against detective. Without it no later arm can be told apart from "one
 more attempt".
 
@@ -158,7 +158,7 @@ B must beat both A and C for the "beside" role to be worth shipping to GitHub Ac
 A says what a repository loses and gains by replacing patrol's task; the "instead" role stays
 local until that is known. This is
 also the open question 4 of the spec and the first reopen condition of
-[ADR 0069](../adr/0069-a-repository-may-run-its-own-review-prompt-beside-or-instead-of-patrols-task-and-the-review-says-so.md).
+[own prompt decisions](../features/own-prompt.md#decisions).
 
 ### 2. Does a second provider find more than a second attempt?
 

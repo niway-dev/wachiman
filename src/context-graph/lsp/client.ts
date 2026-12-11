@@ -1,5 +1,5 @@
 /**
- * A language-server client for the context graph (ADR 0074 decision 3): `gopls` for Go,
+ * A language-server client for the context graph (docs/features/context-graph-lsp.md): `gopls` for Go,
  * `typescript-language-server` for TypeScript, found on the PATH and never installed. It asks two questions,
  * where a name is defined and where it is referenced, about names tree-sitter cannot tie to one definition.
  *

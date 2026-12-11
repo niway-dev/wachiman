@@ -242,7 +242,7 @@ builds, with the `local-git` connector, and sends the same prompt
 | `--profile <name>` | see "Which account" below | `default` is your own `claude`; a name is a registered profile (managed or external); `isolated` and `isolated:<name>` name the managed profile `~/.wachiman/claude-<name>` (which must exist and hold nothing but a sign-in) |
 | `--verify` | on (follows `WACHIMAN_VERIFY`, unset means on); `--verify` forces it on | After the batches, one more call on `WACHIMAN_VERIFIER_MODEL` (default Opus 5.5) tries to refute each finding above `info`. A finding is dropped only when the verifier shows a checked disproof; one it cannot settle stays, marked `inconclusive`; a true bug that predates the change is `supported` with origin `pre-existing`. The verifier can read the base commit as well as the head. The record is `verification` in `--format json --result-version 2` ([verification](features/verify.md), [review core](features/review-core.md#contracts)) |
 | `--no-verify` | — | Turn verification off for this run, even when `WACHIMAN_VERIFY` is on. With `--verify` it is a usage error |
-| `--context-graph` | on (follows `WACHIMAN_CONTEXT_GRAPH`, then `context_graph` in `.wachiman.yml`) | Build the context graph for this run even when the variable or the file turns it off ([ADR 0074](adr/0074-the-context-graph-goes-from-changed-code-to-what-it-uses-on-vendored-tree-sitter-with-an-optional-language-server.md)). With it the reviewer starts from the outline and reads by line range, and `<evidence>` skips the plain calls of the TypeScript, TSX, JavaScript and Go files the outline fully covers; a file whose symbols or uses the byte budget cut keeps its full evidence |
+| `--context-graph` | on (follows `WACHIMAN_CONTEXT_GRAPH`, then `context_graph` in `.wachiman.yml`) | Build the context graph for this run even when the variable or the file turns it off ([context graph decisions](features/context-graph.md#decisions)). With it the reviewer starts from the outline and reads by line range, and `<evidence>` skips the plain calls of the TypeScript, TSX, JavaScript and Go files the outline fully covers; a file whose symbols or uses the byte budget cut keeps its full evidence |
 | `--no-context-graph` | — | Turn the context graph off for this run, even when `WACHIMAN_CONTEXT_GRAPH` is on or the file says nothing. The prompt and the evidence are then what they were before the graph. With `--context-graph` it is a usage error. `ask` does not take either flag |
 | `--verifier-model <model>` | `WACHIMAN_VERIFIER_MODEL`, else `verifier_model` in `.wachiman.yml`, else `claude-opus-5-5` | The verifier's model for this run, such as `claude-sonnet-5-5` for a cheaper check. Wins over the environment and the settings file. It changes nothing unless verification is on; the verifier always runs at effort `high`. On Codex it must be a Codex model |
 | `--verify-min-severity consider\|fix\|blocker` | `WACHIMAN_VERIFY_MIN_SEVERITY`, else `consider` | The lowest severity the verifier is asked about. `fix` verifies only `fix` and `blocker` findings; the `consider` ones are posted as the reviewer wrote them, `unverified`, and the verifier is not paid for them. `blocker` verifies blockers only. Any other value exits 2 |
@@ -273,7 +273,7 @@ continues. The run is capped by `WACHIMAN_BUDGET_USD`
 `--max-budget-usd`, soft); there is no `WACHIMAN_AUTO_BUDGET_USD` ceiling locally. In GitHub mode the
 same estimate is compared with the room the run may spend and the review is skipped instead: see
 [the room gate](costs.md#the-room-gate) and
-[ADR 0062](adr/0062-a-review-the-run-cannot-pay-for-in-full-is-skipped-and-the-operator-approves-a-budget-for-one-head.md).
+[its decisions](features/room-gate.md#decisions).
 
 A daily cap is optional. With `WACHIMAN_LOCAL_DAILY_BUDGET_USD` set, `local` first reads what the [usage log](usage-log.md) says
 this machine spent today (UTC, over every repository and every command: `local`, `loop` and `ask`). At or over the cap it exits 3 without any call, and under the cap
@@ -290,7 +290,7 @@ environment, `--no-session-persistence` (see
 **The signed-in `codex`.** With `WACHIMAN_PROVIDER=codex` (since v2.0.0 it needs no
 `WACHIMAN_EXP_LOCAL_CODEX=1`; a script that still sets it keeps working), every call of the run (the review and the
 verifier) goes to your signed-in `codex` instead
-([ADR 0073](adr/0073-the-local-review-may-run-on-the-signed-in-codex-behind-an-experimental-switch.md)).
+([local review on Codex](features/local-codex.md#decisions)).
 Only its `auth.json` is lent to a fresh Codex home for each call; no key is read from the
 environment. It refuses, with exit 2, `--profile` (a Claude Code account), and `--verify` unless
 `WACHIMAN_VERIFIER_MODEL` names a Codex model; a `codex` with no `auth.json` stops before any call.
@@ -934,7 +934,7 @@ is written. Exit codes: 0 clean, or no memory folder; 1 problems found; 2 a usag
 
 **Named symbols (tree-sitter).** After the result, `memory check` looks at every backticked identifier, dotted path
 or call in an entry's `rule` and `why` (such as `` `flushStore` ``, `` `Store.write` `` or `` `close()` ``; a file name, a glob, a command or a
-plain lowercase word is not a symbol) and asks the [syntax index](adr/0074-the-context-graph-goes-from-changed-code-to-what-it-uses-on-vendored-tree-sitter-with-an-optional-language-server.md) of the working tree
+plain lowercase word is not a symbol) and asks the [syntax index](features/context-graph.md#decisions) of the working tree
 whether the code defines or uses it. A symbol no parsed file defines or uses prints a `warning:` line (`missing`); one that
 files in two or more places define, where the entry's scope does not pick one, prints a `warning:` line (`ambiguous`); and a symbol
 whose scope holds no file in a language the index parses (Python, for example) is counted in one `note:` line (`unsupported`) and is not checked.

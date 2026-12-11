@@ -3,8 +3,8 @@
  *
  * `init` writes it with plain string handling (`src/init/settings.ts`); everything that reads it
  * goes through `parseRepoSettings`, so what counts as valid is decided in one place. The keys are
- * `kind` (metadata), `model`, `verifier_model`, `effort`, `mode` (patrol), `context_graph` (ADR 0074), `paths` (the maintainer's path rules, docs/features/repository-settings.md), `memory`,
- * `review` (review behavior switches, ADR 0064 and ADR 0080) and `prompt` (the repository's own review prompt). Unknown keys are ignored.
+ * `kind` (metadata), `model`, `verifier_model`, `effort`, `mode` (patrol), `context_graph` (docs/features/context-graph.md), `paths` (the maintainer's path rules, docs/features/repository-settings.md), `memory`,
+ * `review` (review behavior switches, the repository-settings opt-in rule and its version 2 exceptions) and `prompt` (the repository's own review prompt). Unknown keys are ignored.
  *
  * Where the file is read from is a spend decision, not a convenience: in Actions it comes from the
  * pull request's base commit and locally from the merge-base, never from the head, so a change
@@ -61,8 +61,8 @@ const MEMORY_KEYS = {
 } as const;
 
 /**
- * The `review` settings. Since v2.0.0 (ADR 0080) `commentsPointToDocs` is off unless the file says `true`
- * (ADR 0064); the other three checks are on unless the file says `false`. A new key here needs a test for
+ * The `review` settings. Since v2.0.0 `commentsPointToDocs` is off unless the file says `true`
+ * (repository-settings opt-in rule); the other three checks are on unless the file says `false`. A new key here needs a test for
  * the state it has when the file does not mention it.
  */
 export interface ReviewSettings {
@@ -94,11 +94,11 @@ export interface RepoSettings {
   mode?: ReviewMode;
   /** Why `mode` was ignored, said once by `applyRepoSettings` when the file's mode would have counted. */
   modeNotice?: string;
-  /** `off` or `jev`; absent when the file sets none or sets another value. Only a CI run reads it, from the base commit (ADR 0072). */
+  /** `off` or `jev`; absent when the file sets none or sets another value. Only a CI run reads it, from the base commit (docs/features/ranker-service.md). */
   ranker?: RankerSetting;
   /** Why `ranker` was ignored, said once by `applyRepoSettings` when the file's ranker would have counted. */
   rankerNotice?: string;
-  /** `context_graph: true | false` (ADR 0074); absent when the file sets none or sets something that is not a boolean. */
+  /** `context_graph: true | false` (docs/features/context-graph.md); absent when the file sets none or sets something that is not a boolean. */
   contextGraph?: boolean;
   /** Why `contextGraph` was ignored, said once by `applyRepoSettings` when the file's value would have counted. */
   contextGraphNotice?: string;
@@ -353,11 +353,11 @@ export interface ReviewPolicy {
   pathRules?: PathRule[];
   /** True only when the file says so; absent means off. */
   commentsPointToDocs?: true;
-  /** On unless the file says `false` (ADR 0080); a repository with no settings file has it on. */
+  /** On unless the file says `false` (a v2.0.0 default); a repository with no settings file has it on. */
   siblingConventions?: true;
-  /** On unless the file says `false` (ADR 0080). */
+  /** On unless the file says `false` (a v2.0.0 default). */
   rewrittenAssertions?: true;
-  /** On unless the file says `false` (ADR 0080). */
+  /** On unless the file says `false` (a v2.0.0 default). */
   lockfileCheck?: true;
   ownPrompt?: OwnPromptSetting;
 }
@@ -463,7 +463,7 @@ export function applyRepoSettings(
   settings: RepoSettings,
   /**
    * `ranker: true` only for a read of the pull request's base commit (`withBaseSettings`): the file's `ranker` sends
-   * code to a third party, so a local read never applies it (ADR 0072 decision 3).
+   * code to a third party, so a local read never applies it (docs/features/ranker-service.md).
    */
   opts: { where: string; warn: (line: string) => void; ranker?: boolean },
 ): EngineConfig {

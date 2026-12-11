@@ -4,7 +4,7 @@ Status: [merged in PR #408](https://github.com/niway-dev/wachiman/pull/408) as `
 `WACHIMAN_EXP_STATIC_SYSTEM_PROMPT` defaults to off. It enables split prompts only for local
 Claude Code calls in Patrol and Detective. Flag-off tests confirmed the legacy prompt bytes,
 CLI arguments and dump format. GitHub Actions and `patrol-v2` keep their existing request paths. See the
-[opt-in ADR](../adr/0064-new-review-behavior-is-opt-in-per-repository-and-off-by-default.md).
+[opt-in ADR](../features/repository-settings.md#decisions).
 
 ## Evidence and limits
 

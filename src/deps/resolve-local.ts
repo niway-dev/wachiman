@@ -1,6 +1,6 @@
 /**
  * Read-only resolution of the installed external packages that a diff imports (`WACHIMAN_READ_DEPS=1`, `wachiman local`
- * only, ADR 0064). The agent gets the on-disk source of a library instead of guessing how it behaves.
+ * only; repository-settings opt-in rule). The agent gets the on-disk source of a library instead of guessing how it behaves.
  *
  * Strictly local: this reads files and directory entries. It never runs a tool, never opens a network connection and
  * never writes. Packages come from the checkout's own `node_modules` (TypeScript and JavaScript) and from the Go module

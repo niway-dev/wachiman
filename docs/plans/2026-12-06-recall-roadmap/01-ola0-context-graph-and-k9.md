@@ -85,7 +85,7 @@ Three independent, zero-token fixes to `origin/main` (`0f4e6cd`) identified by o
    - Keep severity strictly first (`blocker > fix > consider > info`).
    - On equal severity, break ties by source specificity (`k9:*` > `prompt` > `patrol` > `engine`; findings without `sources` default to `patrol` rank so legacy/unsourced ties still keep the first).
    - Within equal specificity, prefer higher `confidence` (`high > medium > low`); otherwise keep first.
-   - Preserve `unionSources(old.sources, f.sources)` in arrival order (ADR 0070) without mutating input findings.
+   - Preserve `unionSources(old.sources, f.sources)` in arrival order ([finding sources](../../features/finding-sources.md)) without mutating input findings.
 
 ### Acceptance tests
 - `bun test src/engine.test.ts src/review-core.fake.test.ts src/lenses.test.ts src/review-format/`

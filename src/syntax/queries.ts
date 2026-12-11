@@ -1,5 +1,5 @@
 /**
- * Our own tree-sitter queries for TypeScript, TSX and Go (ADR 0074), and the code that turns a parsed file into
+ * Our own tree-sitter queries for TypeScript, TSX and Go (docs/features/context-graph.md), and the code that turns a parsed file into
  * facts: definitions, call and selector occurrences, imports. The grammars' official `tags.scm` files capture
  * calls by name only and have no receivers, so these are written for this index.
  *

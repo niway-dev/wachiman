@@ -86,6 +86,18 @@ another model scores no higher than the same model reviewing itself (arXiv 2610.
 The field run showed Sonnet keeping half of what Opus keeps (16% against 35% of candidates, at 24%
 against 49% of the proposer's cost), and nobody has judged which kept set is right.
 
+## Three grounds that never refute
+
+Decided with the hunk ledger (patrol's checked claims, 2026-12-06), but independent of it: the verifier
+prompt may not call a finding refuted because a sibling with the same code is fine, because a test does
+not exercise the trigger, or because it restates the defect without naming a blocking guard, caller or
+type. At the time verification was opt-in, so this was a bug fix to an already opt-in feature, which the
+opt-in rule's exemption list exempts from a flag; it still needed a changelog note. The rules are prompt
+instructions (`src/verify.ts`); the engine cannot check them. Expected consequence, not measured:
+consumers with verification on see more findings posted for the same diff, wherever the verifier would
+otherwise have refuted on the banned grounds. Re-implementing the context graph inside the verifier prompt
+was named a non-goal of version 2.
+
 ## No retry
 
 The verifier call gets no retry at all, not even the rate-limit backoff the batches get. A

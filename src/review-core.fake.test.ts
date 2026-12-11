@@ -1079,7 +1079,7 @@ describe("review modes", () => {
     });
   });
 
-  test("WACHIMAN_LENSES is the only way to K9 units (ADR 0080): units by id, all, or none", async () => {
+  test("WACHIMAN_LENSES is the only way to K9 units: units by id, all, or none", async () => {
     const run = async (lenses: string | undefined) => {
       const provider = byKind(reviewAnswer, () => ({ structuredOutput: out({ files_reviewed: ["src/a.ts"] }) }), 4);
       await reviewChange(branchInput(), options(lenses === undefined ? {} : { lenses }), coreDeps(provider).deps);
@@ -1181,7 +1181,7 @@ describe("review modes", () => {
     });
   });
 
-  describe("finding sources (ADR 0070)", () => {
+  describe("finding sources", () => {
     const adrFile = { filename: "docs/adr/0001-x.md", additions: 1, deletions: 0, patch: "@@ -1,1 +1,2 @@\n x\n+y" };
     const withAdr = () => {
       const input = branchInput();

@@ -210,7 +210,7 @@
       "type": "string"
     },
     "memory": {
-      "description": "The repository's memory this review loaded (ADR 0056): the base commit it was read at, the files loaded in load order, the area files left out for lack of room and whether the memory was over budget. Absent when the repository has no .wachiman/memory/ folder, unless a laptop review loaded the developer's personal memory (then it describes only that). A review in GitHub Actions never has personal memory. Only version 2 has it.",
+      "description": "The repository's memory this review loaded (docs/features/repository-memory.md): the base commit it was read at, the files loaded in load order, the area files left out for lack of room and whether the memory was over budget. Absent when the repository has no .wachiman/memory/ folder, unless a laptop review loaded the developer's personal memory (then it describes only that). A review in GitHub Actions never has personal memory. Only version 2 has it.",
       "type": "object",
       "additionalProperties": false,
       "required": ["revision", "files", "leftOut", "overBudget", "indexOverBudget", "budget"],
@@ -315,7 +315,7 @@
       }
     },
     "muted": {
-      "description": "The findings a memory exception muted (ADR 0057): not posted as comments, listed in the summary under \"Muted by memory\" with the id of the entry that muted each. Only a Consider or Info finding without the security topic can be muted. Absent when nothing was muted. Only version 2 has it.",
+      "description": "The findings a memory exception muted (docs/features/repository-memory.md): not posted as comments, listed in the summary under \"Muted by memory\" with the id of the entry that muted each. Only a Consider or Info finding without the security topic can be muted. Absent when nothing was muted. Only version 2 has it.",
       "type": "array",
       "items": {
         "type": "object",
@@ -1020,7 +1020,7 @@
           "items": {
             "$ref": "#/$defs/FindingSource"
           },
-          "description": "The calls that produced this finding (ADR 0070), set by the engine and never by the model. When two calls report the same path, line and topic, the one finding lists both. Absent in a result written before the field existed."
+          "description": "The calls that produced this finding (docs/features/finding-sources.md), set by the engine and never by the model. When two calls report the same path, line and topic, the one finding lists both. Absent in a result written before the field existed."
         },
         "ranker": {
           "description": "What the ranker recorded for this finding. Absent unless the ranker scored it.",

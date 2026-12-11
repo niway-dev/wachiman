@@ -1,5 +1,5 @@
 /**
- * Step 3 of the context graph (ADR 0074): which definition does a name in a file mean?
+ * Step 3 of the context graph (docs/features/context-graph.md): which definition does a name in a file mean?
  * Order: the same file, then the same or an imported Go package (directory) or the TypeScript modules the file imports, then
  * one unique definition in the whole index. More than one candidate at the deciding level is ambiguous; the
  * caller may ask a language server (`Resolver`) about those, and only those.

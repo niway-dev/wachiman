@@ -1,0 +1,95 @@
+---
+title: Adaptive squad
+description: After patrol's batches, a free gate rates the change light, standard or exhaustive, and only a risky change gets one lead call and at most three specialists per pull request.
+lastVerified: 2026-12-12
+paths:
+  - src/squad
+---
+
+## What it does
+
+Patrol spends one call per batch and never looks twice at a risky hunk. The adaptive squad spends more only
+where the change is dangerous, and picks the question from the change instead of from a fixed list. After
+every batch has run, a deterministic gate rates the whole change; a `light` change costs nothing more, and a
+`standard` or `exhaustive` one gets a lead call that names tasks and up to three specialists that check
+them. It is on by default and is not a mode: it runs inside [patrol](patrol.md). Evidence and history:
+[record](../research/2026-12-12-adaptive-squad-record.md).
+
+## How it works
+
+1. The squad runs once per review, after all batches and before the confidence rule, the verifier and the
+   anchors (`src/engine.ts`), with the room the batches left (`batchTotal - spent`).
+2. The gate (`assessEscalation`, `src/squad/gate.ts`) costs nothing. A change with no production code
+   (documentation, tests, translations, styles) is `light`. Otherwise any danger signal makes it
+   `exhaustive`, any other structural signal `standard`, and none `light`, whatever its size.
+3. `standard` signals: an `unproven` blocker or fix claim of the hunk ledger (a `safe` dismissal without a
+   valid citation counts); an open contract, or a closed one worded as a window, race or silent loss
+   (`brief`, `narrow`, `window` but not "window object", `race`, `best-effort`, `silently`; a denial such as
+   "no race" or "closes the window" does not count, "does not close the window" does); a fired data-path
+   question; a destructive-looking name called from outside the change; parser, regex or state-machine
+   code, asked only at 20 changed production lines or more (`SMALL_CHANGE_LINES`).
+4. `exhaustive` signals: a `.wachiman.yml` path rule of severity critical or high
+   ([repository settings](repository-settings.md)); a receiver field whose lock the changed method does not
+   hold while other methods do, when the changed method names a field a lock holder names (a `String()` or
+   a getter on an unrelated field is not a danger); sibling callers of a destructive change; state the
+   receiver writes from elsewhere; a security, authentication, billing, cryptography, migration,
+   permission or persistence boundary (path, symbol or added-line words); and at least 150 changed
+   production lines (`LARGE_CHANGE_LINES`) together with an open contract or at least two unproven claims.
+5. The lead (`src/squad/prompts.ts`, at most 10 turns, budget the smaller of one call's budget and the room)
+   names tasks, each with a playbook: `between`, `outside`, `twice`, `settle` (the four K9 shapes, written
+   once in `src/squad/playbooks.ts`) or `custom`. `exhaustive` tells it to name one task per distinct risk.
+6. Specialists run in parallel, each with an equal share of the room left, and answer `breaks`, `safe` or
+   `cannot_tell`. A `breaks` answer becomes a finding; findings on files the change touched but the review
+   left out are dropped, the rest merge through deduplication.
+
+## Modes & flags
+
+| Flag / Mode | Default | Precedence & scope | What changes when ON | Retire when |
+| --- | --- | --- | --- | --- |
+| `WACHIMAN_ADAPTIVE_SQUAD` | on | Operator environment only (`WACHIMAN_EXP_LEAD` is the older name); no `.wachiman.yml` key. Skipped when `WACHIMAN_LENSES` selects K9 units; the `repro` unit of `--exec` does not count | The gate runs after the batches, and a risky change gets the lead and specialists. `0` or `false` turns it off | Not planned |
+| `WACHIMAN_LEAD_MAX_TASKS` | `3` | Operator environment. A positive integer, never above 3 | Lowers the most specialists one pull request may use; a tier's own cap is never raised | Not planned |
+
+## Contracts
+
+- **Read-only:** the squad runs no code and does not change the verifier.
+- **Caps:** `light` 0 specialists, `standard` at most 2, `exhaustive` at most 3 (`TIER_MAX_TASKS`); 3 per pull
+  request in all (`PR_SPECIALIST_CAP`). No room left means the squad, or the next specialist, is skipped.
+- **It never fails the review:** a lead or specialist that errors, returns nothing usable or finds no room is
+  a warning, and so is a throw of the whole step; the patrol findings stay.
+- **Findings:** a specialist's `breaks` verdict has source `squad:specialist`
+  ([finding sources](finding-sources.md)). A location in a file the change did not touch is allowed and is
+  anchored `outside`.
+- **Result and footer:** the optional `escalation` field (`tier`, `reason`, `signals`, `maxSpecialists`, and
+  what the squad did) is additive to `/2`; `/1` omits it. Its `status` is one phrase: "the lead call
+  failed", "the lead gave no usable answer", "the lead asked for no specialist", "no task started at a file
+  of the head", "no budget left for the lead", "no budget left for a specialist", "no specialist gave a
+  usable answer", or the counts of breaks, safe and cannot-tell answers (`src/squad/run.ts`). When no
+  specialist answered, the `Squad:` footer prints the tier, that phrase and the cost, because the lead may
+  have been paid. The log and the lead's prompt record the tier and every signal.
+
+## Decisions
+
+- **On by default, an accepted exception to the opt-in rule.** A `light` review is unchanged and free, and
+  the benefit is on the risky changes where a missed defect costs most. Accepted by the owner on
+  2026-12-06 with the [version 2 tracking issue](https://github.com/niway-dev/wachiman/issues/423).
+  *Rejected:* off by default as the [opt-in rule](repository-settings.md#decisions) asks (it would leave risky
+  repositories unprotected until they find the switch). *Reopen when:* the owner rejects the exception
+  (switch it off and add a settings key), or measured cost or false positives on `standard` reviews are worse
+  than the tier choice justifies.
+- **A free gate decides before any call.** *Rejected:* always running the lead (a documentation change would
+  pay for a call that answers "nothing to ask"); size as a danger signal (a large mechanical change is not
+  risky). Evidence: an ungated lead escalated on 26 of 26 runs
+  ([record](../research/2026-12-12-adaptive-squad-record.md#evidence-before-the-gate)). *Reopen when:* the same
+  measurement as the exception above.
+- **The cap is the pull request's, not the batch's.** The squad runs once per review, after every batch, and
+  its cost comes out of the room the batches left. *Rejected:* a per-batch cap (specialists would multiply
+  with the pull request's size). *Reopen when:* the same measurement as the exception above.
+
+## Gotchas
+
+- A `standard` or `exhaustive` review costs one lead call plus up to three specialist calls more, out of the
+  same total budget; a `light` one costs the same as before. The estimate does not count the squad.
+- The signals are a heuristic: the gate is deterministic and tested without a model, and a defect in a change
+  it rates `light` is left to patrol alone.
+- Existing consumers see new findings and a `Squad:` footer note on risky changes after upgrading to v2.
+- With `WACHIMAN_EXP_PROMPT=v1` there is no ledger, so no unproven claims reach the gate.

@@ -14,11 +14,11 @@ measurements and one live one-PR A/B probe (2026-12-06) are recorded in
 establish a saving or a regression, and the removable system-prompt text is only ~693 tokens.
 
 Each review experiment is opt-in and off by default. The
-[review modes ADR](../adr/0067-review-depth-is-one-mode-setting-and-patrol-stays-the-default.md)
+[patrol](../features/patrol.md#decisions)
 keeps released Patrol as the default and Detective as the blind K9 mode. The
-[K9 admission ADR](../adr/0068-a-k9-unit-joins-or-stays-in-detective-only-on-repeated-held-out-evidence-within-a-budget.md)
+[the K9 admission rule](../research/2026-12-12-k9-units-record.md#admission-rule)
 governs changes to Detective and informs the Adaptive Patrol experiment. The
-[context graph ADR](../adr/0074-the-context-graph-goes-from-changed-code-to-what-it-uses-on-vendored-tree-sitter-with-an-optional-language-server.md)
+[context graph decisions](../features/context-graph.md#decisions)
 has its own gate.
 
 ## Plan suite
@@ -172,15 +172,15 @@ Levers with **measured positive signal** to build on:
 Dispatch one implementation agent at a time. Each handoff names its commit, changed behavior,
 zero-cost checks and remaining paid gate. Use the current target base for implementation and
 preserve the historical benchmark SHA for reproducibility. Keep the rollout and approval gates
-from the [opt-in ADR](../adr/0064-new-review-behavior-is-opt-in-per-repository-and-off-by-default.md)
-and the [review budget ADR](../adr/0062-a-review-the-run-cannot-pay-for-in-full-is-skipped-and-the-operator-approves-a-budget-for-one-head.md).
+from the [opt-in ADR](../features/repository-settings.md#decisions)
+and the [review budget ADR](../features/room-gate.md#decisions).
 
 | PR | Branch or status | Scope | Exit evidence |
 | --- | --- | --- | --- |
 | 1 | [Merged in #408](https://github.com/niway-dev/wachiman/pull/408) | Repair the harness, then implement and dump the split request for local Claude behind `WACHIMAN_EXP_STATIC_SYSTEM_PROMPT=1`. | Legacy golden tests, structured output and isolation, actual request blocks. The live cache probe has a separate spending gate. |
 | 2a | `exp/codex-static-instructions` *(independent of Claude Arm D)* | Static instructions and bounded observed-command loop for local Codex. | Strict config, partial JSONL, stop reasons, process tree and cost. Native delegation stays off. |
 | 2b | `exp/gemini-api-provider` *(independent of Claude Arm D)* | Explicit opt-in local Gemini API route. | Mock API contract and bounded read-tool isolation. CLI and Vertex qualification are separate from initial enablement. |
-| 3 | [PR #412](https://github.com/niway-dev/wachiman/pull/412) (`exp/lean-adversarial-patrol-v2`) | Arm D behind operator-env `WACHIMAN_EXP_PROMPT=v2` (explicit experimental exception to ADR 0064 while measured). Preserves `patrol-v2` hunk ledger and separate verifier rules landed in [#411](https://github.com/niway-dev/wachiman/pull/411). | Flag-off golden tests, untrusted diff boundary, and preserved report, ask, coverage, hunk-ledger and Confidence fields. |
+| 3 | [PR #412](https://github.com/niway-dev/wachiman/pull/412) (`exp/lean-adversarial-patrol-v2`) | Arm D behind operator-env `WACHIMAN_EXP_PROMPT=v2` (explicit experimental exception to the opt-in rule while measured). Preserves `patrol-v2` hunk ledger and separate verifier rules landed in [#411](https://github.com/niway-dev/wachiman/pull/411). | Flag-off golden tests, untrusted diff boundary, and preserved report, ask, coverage, hunk-ledger and Confidence fields. |
 | 4a | `exp/adaptive-patrol-engine` | Arm E behind `WACHIMAN_EXP_ADAPTIVE_PATROL=engine`. | Deterministic zero-specialist gate, tool-less Lead, PR-wide cap, budget and failure fixtures. |
 | 4b | `exp/adaptive-patrol-native` | Arm F behind `WACHIMAN_EXP_ADAPTIVE_PATROL=native`, Claude first. | Actual child isolation and enforceable total count and reservation. Keep providers without this evidence disabled. |
 | 5 | `exp/adaptive-patrol-evidence` | Verifier replay, held-out results and promotion decision. | Evidence and approvals below. If promotion passes, document rollback and update the governing ADRs before changing defaults. |

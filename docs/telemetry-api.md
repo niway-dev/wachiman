@@ -3,7 +3,7 @@
 This is the contract between the Wachiman CLI and the receiver of its opt-in usage summaries. It is
 written so that you can check what the client sends, and so that anyone can point
 `WACHIMAN_TELEMETRY_URL` at a receiver of their own while testing. The receiver itself is not in this
-repository. The decision is [ADR 0065](adr/0065-usage-metrics-are-sent-only-after-opt-in-and-never-carry-an-account-identifier.md);
+repository. The decisions are in [telemetry](features/telemetry.md#decisions);
 the design is the [optional usage telemetry spec](specs/2026-11-24-optional-usage-telemetry-design.md);
 what the CLI does and when is in [on-your-machine.md](on-your-machine.md#telemetry).
 

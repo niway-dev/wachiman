@@ -464,7 +464,7 @@ export WACHIMAN_DIR="$PWD"   # in your shell profile
   ceiling. `WACHIMAN_LOCAL_DAILY_BUDGET_USD`, when set, stops a run (exit 3, before any call) once the usage log shows that
   much spent today (UTC); unset means no daily cap. On a subscription the cost is Claude Code's API-equivalent figure, not a bill. See
   [the room gate](costs.md#the-room-gate), which GitHub mode applies instead of a warning, and the
-  [ADR on the room gate](adr/0062-a-review-the-run-cannot-pay-for-in-full-is-skipped-and-the-operator-approves-a-budget-for-one-head.md).
+  [room gate decisions](features/room-gate.md#decisions).
 - **A usage limit ends the run.** When your plan's usage runs out mid-review, the run stops (it
   never waits for the window to reset) and prints a partial report:
   `stop: quota — the account's usage limit ended the run; N file(s) not reviewed: …`. Exit code 0.

@@ -445,7 +445,7 @@ export async function main(argv: string[], env: Record<string, string | undefine
     if (mode === "local") {
       // No GitHub: no token, no repository, no `gh` function anywhere on this path.
       const localArgs = parseLocalArgs(args.slice(1));
-      // Why: docs/adr/0067-review-depth-is-one-mode-setting-and-patrol-stays-the-default.md, decision 4.
+      // Why: docs/features/patrol.md, "The mode is read like `model` and `effort`".
       return await runLocal(localArgs, repoDir, envWithLocalFlags(env, localArgs), {
         stdout: (text) => writeAll(1, text),
         stderr: (line) => console.error(line),

@@ -11,7 +11,7 @@ import { PINNED_ENV } from "./test-config";
 import { todaySpendUsd, utcDayStart } from "./usage/today";
 import { requestPromptText, type ProviderAdapter, type ProviderRequest, type ProviderResult } from "./providers/types";
 
-// ADR 0080: WACHIMAN_LOCAL_DAILY_BUDGET_USD caps what `wachiman local` may spend per UTC day, read from the usage log.
+// docs/features/spend-limits.md: WACHIMAN_LOCAL_DAILY_BUDGET_USD caps what `wachiman local` may spend per UTC day, read from the usage log.
 
 const NOON = new Date("2026-12-05T12:00:00Z");
 

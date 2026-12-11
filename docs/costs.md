@@ -54,7 +54,7 @@ until you raise the limit or ask yourself.
 ## How cost is controlled in v2
 
 Version 2 measures every run and lets you limit by day, instead of guessing a price before each run
-([ADR 0080](adr/0080-version-2-ships-as-a-beta-that-turns-the-new-review-capabilities-on-by-default-and-limits-spend-by-day.md)).
+([the version 2 defaults](research/2026-12-12-spend-limits-record.md#version-2-daily-limits-and-fuses)).
 
 - **Measure everything.** The [usage log](usage-log.md) records every run on the machine, and the review footer shows the
   cost by phase. Read your own figures there; this page gives no average price, because what a review costs depends on the
@@ -89,7 +89,7 @@ may start in one repository on one UTC day. The default is 20, and `0` is unlimi
 
 ## The room gate
 
-**Since 1.22.0** ([ADR 0062](adr/0062-a-review-the-run-cannot-pay-for-in-full-is-skipped-and-the-operator-approves-a-budget-for-one-head.md), which
+**Since 1.22.0** ([room gate](features/room-gate.md#decisions), which
 amends the fixed dollar gate of [the first fixed gate](research/2026-12-12-spend-limits-record.md#the-first-form-a-fixed-dollar-gate-replaced)).
 The budgets above bound what a run spends. They do not bound what a run would need to spend to be
 complete. On a very large pull request a run spent its whole budget on the riskiest batches and

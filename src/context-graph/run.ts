@@ -27,7 +27,7 @@ export type ContextGraphRunInput = {
   lsp: "auto" | "on" | "off";
   /**
    * The review of the developer's own checkout (`wachiman local`). `auto` starts a language server only then: in CI
-   * the checkout is a pull request's content, and a server can run code from it (ADR 0074 decision 3).
+   * the checkout is a pull request's content, and a server can run code from it (docs/features/context-graph-lsp.md).
    */
   local?: boolean;
   git?: GitRunner;

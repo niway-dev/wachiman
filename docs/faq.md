@@ -176,7 +176,7 @@ room and the head it estimated. The operator approves a budget for that head by 
 command the comment gives, `/wachiman review --budget N --head <sha>`; it is offered only when `N`
 is at or below `approve_max_usd` (default $20). A push cancels the approval. Or ask for part with
 `/wachiman review <path>`. See [costs.md](costs.md#the-room-gate) and the
-[ADR on the room gate](adr/0062-a-review-the-run-cannot-pay-for-in-full-is-skipped-and-the-operator-approves-a-budget-for-one-head.md).
+[room gate decisions](features/room-gate.md#decisions).
 
 ### What does a dry run cost?
 

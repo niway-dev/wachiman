@@ -29,7 +29,7 @@ export function getProvider(
     dryRun: boolean;
     pricePerMTok?: string;
     effort: Effort;
-    /** `subscription`: the local command, on the signed-in `claude` or (ADR 0073) the signed-in `codex`. */
+    /** `subscription`: the local command, on the signed-in `claude` or (docs/features/local-codex.md) the signed-in `codex`. */
     auth?: ClaudeAuth;
     configDir?: string;
     /** Claude Code, subscription mode: the stored path of an external profile's binary. */

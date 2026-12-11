@@ -97,7 +97,7 @@ Status of the ADRs below: the [local store](../features/local-store.md) feature 
 | [review history](../features/history.md), "Retention is 30 days, pruned only for the repository being written." | History is pruned after 30 days by default; `history --forget` deletes on request. | A log that must never be missing needs its own retention and forget rule; otherwise old cost rows are deleted on the next save. |
 | [local store](../features/local-store.md#decisions), decision 2 and its rejected alternative | Run files are the only record; SQLite as the record was rejected as a corruptible single file. | The owner wants SQLite as the record, or an always-written copy. Reopen conditions: slow rebuilds (not met) **or** the owner wants one dashboard for laptop and GitHub reviews (close to the centralizing goal; the owner judges it). |
 | [architecture invariants](../architecture.md), "Dependencies need the owner" | No libraries unless the owner asks. Each approval is a table line with an exact version and an allowed import location, recorded before the code merges; dependencies stay out of code that sees the key and out of GitHub Actions; `test/dependencies.test.ts` fails when modules reachable from `src/cli.ts` import `chalk` or `@clack/*` (a fixed list of names, so a storage library would need the test changed). | A logger in the review path, always on, would import its storage library next to the key, so the import-location rule would have to change. This bears on the Reylo or Drizzle choice. |
-| [ADR 0065](../adr/0065-usage-metrics-are-sent-only-after-opt-in-and-never-carry-an-account-identifier.md), decisions 2 and 4 and a rejected alternative | The upload is an allowlisted summary, "never the SQLite index, history files, code, prompts, model output"; never repository names, remotes or paths; uploading the local SQLite history was rejected. Decision 3: only a resettable installation UUID. | **Conflicts.** The intent uploads the local log in batches keyed by a project id and a project name. ADR 0065 needs an amendment or reversal. How a batch upload relates to the existing `wachiman.telemetry/1` contract (`docs/telemetry-api.md`, one summary per review) is open. |
+| [the telemetry decisions](../features/telemetry.md#decisions) "No account identifier" and "An allowlisted summary" and a rejected alternative | The upload is an allowlisted summary, "never the SQLite index, history files, code, prompts, model output"; never repository names, remotes or paths; uploading the local SQLite history was rejected. Decision 3: only a resettable installation UUID. | **Conflicts.** The intent uploads the local log in batches keyed by a project id and a project name. The telemetry decisions need an amendment or reversal. How a batch upload relates to the existing `wachiman.telemetry/1` contract (`docs/telemetry-api.md`, one summary per review) is open. |
 | The "No hosted service" non-goal, now in the out-of-scope list of [distribution](../features/distribution.md) | "No hosted service" is superseded only for the usage receiver (and by the spend ledger in [spend limits](../features/spend-limits.md)). | A remote store that takes batches of the local log is a new receiver; whether the existing exception covers it is open. |
 | [Ledger HTTP contract](../ledger-api.md) | Record is idempotent per repository, run id and run attempt; version 1 has no idempotency key for repeated jobs. | A laptop log has no run id or attempt; it needs its own row identity. |
 
@@ -107,13 +107,13 @@ Status of the ADRs below: the [local store](../features/local-store.md) feature 
    projects; something per worktree. Needs the project identity rule first.
 2. **Project identity.** The baseline is ADR 0020's repo key (normalised `origin` URL, else the git
    directory). What changes for a monorepo with several Wachiman roots, a workspace of mini-projects,
-   a repository with no remote, or a stored id in the repository? ADR 0065 bars sending remotes and paths. Can the owner assign a display name?
+   a repository with no remote, or a stored id in the repository? The telemetry decisions bar sending remotes and paths. Can the owner assign a display name?
 3. **Record or copy.** Does SQLite replace the run files as the record (reverses the [local store](../features/local-store.md) feature doc decision 2), or
    is it written beside them on every run?
 4. **What is logged.** Every Wachiman call, or also plain Claude Code sessions? The engine only sees its
    own calls; the sessions that burn the subscription are outside it.
 5. **Row identity for de-duplication and batches.** Needs a key per cost row that is not an account id
-   (ADR 0065), usable when a laptop has no CI run id or attempt.
+   (the telemetry decisions), usable when a laptop has no CI run id or attempt.
 6. **Reylo.** `bun:sqlite` support, license, maturity, build-time versus runtime, and a benchmark against
    `bun:sqlite` used directly and against Drizzle. Judge it against the ADR 0002 import rules above (build-time versus runtime). Fork and read before choosing.
 7. **Credential column.** Reuse `api-key`, `oauth-token`, `subscription` from the ledger contract.
@@ -131,4 +131,4 @@ Status of the ADRs below: the [local store](../features/local-store.md) feature 
 ## Next step
 
 Opus review when credit is available, answer the open questions, then write the real spec and the ADRs it
-amends or reverses (0020 decisions 1, 2 and 8, the [local store](../features/local-store.md#contracts) rule "the run files stay the record", 0065 decisions 1 to 4 and its Actions non-goal, and the 0002 import rule), and one tracker issue.
+amends or reverses (0020 decisions 1, 2 and 8, the [local store](../features/local-store.md#contracts) rule "the run files stay the record", the [telemetry decisions](../features/telemetry.md#decisions) 1 to 4 and their Actions non-goal, and the 0002 import rule), and one tracker issue.

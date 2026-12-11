@@ -3,8 +3,10 @@
 - **Status:** proposed 2026-10-31. Written on Claude Fable 5.1 after an adversarial review by
   GPT-6.1 Sol and two research notes. **Implemented: decisions 1, 2, 3 and 9** (flow questions and
   failure-path question in the prompt, `contracts[]` with a citation check, the PR body as a claim
-  to verify, `confidence` on findings). Nothing else is built: decisions 4 to 8 and 10 to 14, and
-  the ablation and replay under Measurement, have not been done.
+  to verify, `confidence` on findings). Decision 14's AST layer (vendored tree-sitter) is built for
+  TypeScript, TSX, JavaScript (through the TSX grammar) and Go, as the [context graph](../features/context-graph.md).
+  Nothing else is built: decisions 4 to 8 and 10 to 13, the rest of 14, and the ablation and replay under
+  Measurement, have not been done.
 - **Creates:** ADR 0009 (investigation requested by the model, admitted by the engine).
   Reuses ADR 0001 (budgets in the workflow, no hosted service), ADR 0003 (labels), [repository settings](../features/repository-settings.md)
   (repository policy from base).

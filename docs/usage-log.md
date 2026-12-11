@@ -3,7 +3,7 @@
 Every `wachiman local`, `wachiman loop`, `wachiman ask` and `wachiman memory seed` (its drafting call) records what the run cost and how big it
 was, in one SQLite file on your machine. You do not turn it on. Nothing in it is sent anywhere.
 
-The decision is [the usage log is always on and stays on the machine](adr/0066-the-usage-log-is-always-on-and-stays-on-the-machine.md).
+The decisions are in [the usage log feature doc](features/usage-log.md#decisions).
 The design, with the full schema, is the [stage 1 spec](specs/2026-12-02-local-usage-log-design.md).
 
 ## What is stored

@@ -111,14 +111,14 @@ export interface EngineConfig {
    * `patrol`. A command on one pull request (`/wachiman detective`) replaces it for that run.
    */
   mode: ReviewMode;
-  /** `WACHIMAN_LENSES`: the undocumented research hook (ADR 0080) that runs K9 units beside patrol, to isolate what Patrol misses. Unset means none. */
+  /** `WACHIMAN_LENSES`: the undocumented research hook (docs/features/patrol.md) that runs K9 units beside patrol, to isolate what Patrol misses. Unset means none. */
   lenses?: string;
   /** Where `mode` came from, as for `modelSource`; `command` is set by the review that honours the command. */
   modeSource?: ModeSource;
   /**
    * `wachiman local --exec`: the `repro` K9 unit may run a bounded list of test commands (docs/exec.md).
    * Set only by `runLocal` after the consent check; `loadConfig` never sets it and no environment
-   * variable or `.wachiman.yml` key can, so no CI path reaches it (ADR 0064, SECURITY.md).
+   * variable or `.wachiman.yml` key can, so no CI path reaches it (repository-settings opt-in rule, SECURITY.md).
    */
   exec?: true;
   /**
@@ -155,7 +155,7 @@ export interface EngineConfig {
   exclude: string[];
   /**
    * `WACHIMAN_VERIFY`: after the batches, one more call tries to refute every finding above
-   * `info` before it is posted (docs/features/verify.md). On by default since v2 (ADR 0080); `0` or `false` turns it off.
+   * `info` before it is posted (docs/features/verify.md). On by default since v2; `0` or `false` turns it off.
    * A provider with no verifier model (`WACHIMAN_VERIFIER_MODEL`) runs without it unless it was asked for.
    */
   verify: boolean;
@@ -191,11 +191,11 @@ export interface EngineConfig {
   /**
    * `WACHIMAN_MEMORY_PROPOSALS`: a thread reply may propose an entry for repository memory from the
    * operator's instruction (layer 5); the operator approves it with `/wachiman remember <id>`. On by
-   * default since v2 (ADR 0080); `0` or `false` turns it off. Read by the thread-only run.
+   * default since v2 (the version 2 defaults); `0` or `false` turns it off. Read by the thread-only run.
    */
   memoryProposals: boolean;
   /**
-   * `WACHIMAN_RANKER` (`off` or `jev`): whether the optional finding ranker runs (ADR 0071, 0072). Empty or unset
+   * `WACHIMAN_RANKER` (`off` or `jev`): whether the optional finding ranker runs (docs/features/ranker.md, docs/features/ranker-service.md). Empty or unset
    * is the default, which lets `.wachiman.yml` at the base commit decide in CI (`applyRepoSettings`); a local
    * review ignores the file. Only an explicit `off` or `jev` is an environment value.
    */
@@ -206,14 +206,14 @@ export interface EngineConfig {
   rankerUrl?: string;
   /**
    * `WACHIMAN_CONTEXT_LSP` (`auto`, `on` or `off`): whether the context graph asks a language server that is
-   * already on the PATH (ADR 0074 decision 3). `auto` is the default: a server starts only in the local review, on
+   * already on the PATH (docs/features/context-graph-lsp.md). `auto` is the default: a server starts only in the local review, on
    * the developer's own checkout, and never in CI. `on` starts one anywhere. It only matters when the graph is on.
    * Anything else is a usage error.
    */
   contextLsp: ContextLspSetting;
   /**
    * `WACHIMAN_CONTEXT_GRAPH` (`1`, `true`, `0`, `false`; unset means on): build the context graph once per review and
-   * put it before every per-part block of the prompt (ADR 0074, amended 2026-12-06). Precedence: `local --context-graph` /
+   * put it before every per-part block of the prompt (docs/features/context-graph.md, amended 2026-12-06). Precedence: `local --context-graph` /
    * `--no-context-graph`, then the variable, then `context_graph` in `.wachiman.yml` (`applyRepoSettings`), then on.
    */
   contextGraph: boolean;
@@ -229,7 +229,7 @@ export interface EngineConfig {
   k9Coverage: boolean;
   /**
    * `WACHIMAN_READ_DEPS` (`1`, `true`, `0`, `false`; unset means on): `wachiman local` only. The installed external
-   * packages the diff imports are resolved on disk and their paths are given to the model, read-only (ADR 0064).
+   * packages the diff imports are resolved on disk and their paths are given to the model, read-only (repository-settings opt-in rule).
    * `0` or `false` turns it off. Outside `wachiman local` it has no effect; the CLI says so only when it is set on.
    */
   readDeps: boolean;
@@ -278,7 +278,7 @@ export const K9_PROVIDERS_ENV = "WACHIMAN_K9_PROVIDERS";
 export const DEFAULT_CONTEXT_GRAPH_BYTES = 24 * 1024;
 
 /**
- * The money settings below are anti-runaway safety fuses, not the cost of a typical review (ADR 0080): Wachiman
+ * The money settings below are anti-runaway safety fuses, not the cost of a typical review (docs/features/spend-limits.md): Wachiman
  * measures every run, and the limit people steer by is the daily one.
  */
 export const DEFAULT_BUDGET_USD = 10;
@@ -356,7 +356,7 @@ function readRanker(env: Env, warn: (line: string) => void): { value: RankerSett
   return { value, source: "env" };
 }
 
-/** The v1 settings that v2.0.0 stopped reading (ADR 0080): one line each, so a caller that still sets one learns it does nothing. */
+/** The v1 settings that v2.0.0 stopped reading (docs/research/2026-12-11-distribution-record.md, version 2 as a beta): one line each, so a caller that still sets one learns it does nothing. */
 export function removedSettingNotices(env: Env): string[] {
   const set = (name: string) => (env[name] ?? "").trim() !== "";
   const notices: string[] = [];
@@ -376,7 +376,7 @@ export function removedSettingNotices(env: Env): string[] {
 
 /**
  * `WACHIMAN_K9_PROVIDERS`: comma-separated `unit=provider:model` pairs, such as
- * `outside=codex:gpt-6.1-sol,twice=codex:gpt-6.1-sol`. Only `codex` is accepted (ADR 0081). Each unit
+ * `outside=codex:gpt-6.1-sol,twice=codex:gpt-6.1-sol`. Only `codex` is accepted (docs/features/codex-provider.md). Each unit
  * may appear once; the unit ids are the K9 units of `lenses.ts`.
  */
 export function parseK9Providers(raw: string): Record<string, K9ProviderSetting> {
@@ -403,7 +403,7 @@ export function parseK9Providers(raw: string): Record<string, K9ProviderSetting>
   return out;
 }
 
-/** `options.local` is true only from `openLocalSession`; any other caller refuses `WACHIMAN_K9_PROVIDERS` (ADR 0081). */
+/** `options.local` is true only from `openLocalSession`; any other caller refuses `WACHIMAN_K9_PROVIDERS` (docs/features/codex-provider.md). */
 export function loadConfig(env: Env, warn: (line: string) => void = console.error, options: { local?: boolean } = {}): EngineConfig {
   for (const notice of removedSettingNotices(env)) warn(notice);
   const get = (name: string) => readSetting(env, name);
@@ -491,7 +491,7 @@ export function loadConfig(env: Env, warn: (line: string) => void = console.erro
     throw new UsageError(`WACHIMAN_EXP_LEAD must be 1, true, 0 or false (an alias of WACHIMAN_ADAPTIVE_SQUAD), got "${expLeadRaw}".`);
   }
   const squadRaw = adaptiveSquadRaw ?? expLeadRaw;
-  // Experimental operator-only rollout (explicit exception to ADR 0064's per-repository `.wachiman.yml`
+  // Experimental operator-only rollout (explicit exception to the opt-in rule's per-repository `.wachiman.yml`
   // rule while the prompt is measured, matching `WACHIMAN_CONTEXT_GRAPH`): applies to both local and review runs.
   const expPromptRaw = env.WACHIMAN_EXP_PROMPT?.trim();
   if (expPromptRaw && !(EXP_PROMPT_VERSIONS as readonly string[]).includes(expPromptRaw)) {

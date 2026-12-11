@@ -1,0 +1,109 @@
+---
+title: Usage log
+description: The always-on SQLite log on the developer's machine that records the cost, tokens and duration of every laptop run, and never touches the review.
+lastVerified: 2026-12-12
+paths:
+  - src/local-usage.ts
+  - src/usage-admin.ts
+  - src/usage/store.ts
+  - src/usage/database.ts
+  - src/usage/spill.ts
+  - src/usage/identity.ts
+  - src/usage/admin.ts
+  - src/usage/constants.ts
+  - src/usage/notice.ts
+  - src/usage/rows.ts
+  - src/usage/types.ts
+  - src/usage/schema/schema.sql
+---
+
+## What it does
+
+Before the log, a laptop run left a record only when it wrote a run file: `wachiman loop` always did,
+`local` only with `--history`, `ask` never, so most laptop spend was never stored. Run files quote
+code, so they stay opt-in ([history](history.md)). The usage log keeps figures instead of text: tokens,
+cost, duration and stop reason per model call, and the size and target of each run, in one SQLite file
+per machine. Every `local`, `loop`, `ask` and `memory seed` run writes a few rows; the review itself is
+unchanged. It survives a run that dies, several processes at once and a disk that refuses a write. The
+user page, with every stored and never-stored field, is [usage-log.md](../usage-log.md).
+
+## How it works
+
+1. A laptop entry point calls `openUsageRun` (`src/local-usage.ts`), the only module that loads
+   `src/usage/`, by dynamic import. It starts the two identity git calls early; they share one
+   2-second budget (`GIT_CAP_MS`), and clean-up is deferred off the start-up path (`deferTidy`).
+2. The store opens `<home>/usage.sqlite` in a fixed order: busy timeout first (2 s), WAL,
+   `synchronous = NORMAL` only when WAL took (`FULL` on a rollback journal), `foreign_keys = ON`;
+   a busy file is retried until one 2-second deadline, other failures up to 3 attempts
+   (`src/usage/database.ts`). A file that
+   cannot be read is renamed `usage.sqlite.damaged-<date>` (with its `-wal` and `-shm`) and a new
+   one is started.
+3. Each call's row is inserted `pending` before the provider is called and completed after. A pending
+   run whose process is gone, or whose heartbeat is over 6 hours old (`STALE_HEARTBEAT_MS`), is marked
+   `failed`; a later completion still wins, because states only move forward
+   (`pending`, `failed`, `complete`). Run totals are recomputed from the calls.
+4. A write that fails goes to that process's spill file, `<home>/usage-spill/<pid>-<uuid>.jsonl`
+   (folder 0700, files 0600), and is imported later by id; an importer claims a file by renaming it
+   `.importing`, a claim older than 10 minutes counts as abandoned, and a line that cannot be imported
+   goes to `rejected.jsonl` (`src/usage/spill.ts`). If the spill fails too, one warning on stderr.
+5. Old rows are pruned at most once a day (`last_prune_at`), after `WACHIMAN_USAGE_DAYS` (default 365).
+   `history --forget` also deletes the usage rows of every project of that repository; it bumps a
+   `forget_generation` and leaves a `forget_in_progress` marker until it finishes, so an import racing
+   it stops and `usage import` refuses to start meanwhile.
+6. `wachiman usage import` (`src/usage-admin.ts`, `src/usage/admin.ts`) adds each run file under
+   `<home>/history/` once, marked imported, with what the file lacks left empty; running it again adds
+   nothing.
+
+## Contracts
+
+- **Nothing reaches the review:** every store call is wrapped so a throw costs one stderr warning and a
+  fallback; no path reaches the review's output or exit code, and the log prints nothing to stdout.
+- **Actions never loads it:** `test/dependencies.test.ts` keeps `src/usage/` out of the static import
+  closure of the engine and providers. The build of the store module is in
+  [usage store build](usage-store-build.md).
+- **Names come from the engine:** commands (`local`, `loop`, `ask`, `seed`), operations (from `src/cost.ts`),
+  target kinds, run states and credentials are exported from `src/usage/constants.ts` and shared by the engine, recorder and tests;
+  the schema repeats no list. Stop reasons are `success`, `budget`, `turns`, `timeout`, `error`,
+  `no result`.
+
+## Decisions
+
+- **One database per machine, never in a repository.** `<home>/usage.sqlite` (`~/.wachiman` unless
+  `WACHIMAN_HOME`), mode 0600. *Rejected:* one database per repository (cross-project questions, the
+  owner's first, would need a query per file, and a database in the checkout could be committed by
+  mistake); a JSON lines file (completing a pending row means a rewrite, every question a full scan);
+  extending `index.sqlite` (a cache rebuilt whole from run files cannot hold the only copy of a fact,
+  see [local store](local-store.md)). *Reopen when:* one machine's database passes 100 MB in a year of
+  normal use, or Bun drops or breaks `bun:sqlite`.
+- **Always on for the laptop entry points, no flag, no code.** It holds no code and no finding titles or
+  bodies; run files stay as they are. It is exempt from the
+  [opt-in rule](repository-settings.md#decisions) because it changes no review, nothing on stdout and no
+  exit code, never runs on Actions, and a failed write is only a stderr warning; a per-repository switch
+  would bring back the lost spend. *Rejected:* making run files mandatory (they quote code, and
+  plaintext code on every machine was never asked for); an opt-in log per machine or repository (the
+  old state, and why the spend was lost). *Reopen when:* a log write ever changes a review's output or
+  exit code, or the owner decides the log should be opt-in after all.
+- **A call is recorded before it runs.** *Rejected:* writing only at the end of a run (a run killed
+  halfway, when cost matters most, would leave nothing). *Reopen when:* (proposed) the pending writes
+  measurably slow a review.
+- **A project is a repository key plus the folder of its `.wachiman.yml`**, the
+  [history](history.md) repository key. Each project also gets a random upload id now, so a later
+  upload rewrites no rows (`upload_id`, `shared_id`, `send` and `send_from` exist and are unused).
+- **Retention is 365 days, and forget reaches the log.** Paths and branch names stay up to a year,
+  against 30 days for run files; project rows stay until forget.
+- **Import is manual and repeatable**, not the one-time import first planned
+  ([record](../research/2026-12-12-usage-log-record.md#what-changed-after-the-decision)).
+- **Nothing is sent.** Sending is a later stage and needs its own amendment of the
+  [telemetry](telemetry.md#decisions) decisions. Not goals: sending to Niway or a team; recording
+  Actions runs (a runner keeps no disk); logging plain Claude Code sessions outside Wachiman.
+  *Reopen when:* (proposed) stage 2 is designed.
+
+## Gotchas
+
+- A database set aside as damaged is not removed by forget; forget names it for the user to delete.
+- Files the model opened and searches it made are not counted: the engine's output format reports
+  only turns.
+- When the project identity cannot be resolved (not a git repository, or git does not answer within
+  2 seconds), the run is not recorded and one warning goes to stderr; the review goes on.
+- The local dashboard still reads run files, not this log, so cross-project spend from one query is
+  intended, not built; `WACHIMAN_LOCAL_DAILY_BUDGET_USD` does read it (`src/usage/today.ts`).

@@ -107,7 +107,7 @@ the code is under "What exists today".
 
 1. **Does Reylo's runner sit beside the credential?** Answered: yes, inside the built module, which the
    lab showed imports only `bun:sqlite` and reads no environment. The owner accepted it; the
-   "The usage store is one committed build" rule in [architecture invariants](../architecture.md) records it.
+   "The usage store is built ahead of time and committed" decision in [how the usage store is built](../features/usage-store-build.md#decisions) records it.
 2. **Files the model opened by itself.** Not available: `claude -p` runs with `--output-format json`
    (`src/providers/claude-code.ts:236`), which reports only a turn count. Counting them needs the stream
    format. No column is created for a fact that cannot be measured; a later migration adds them when
@@ -454,13 +454,13 @@ one of those cannot be made to work, the fallback is the same schema and `.sql` 
 
 ## ADRs this creates
 
-- **New:** [ADR 0066, the usage log is always on and stays on the machine](../adr/0066-the-usage-log-is-always-on-and-stays-on-the-machine.md).
+- **New:** [the usage log is always on and stays on the machine](../features/usage-log.md#decisions).
   It amends the "The history is off unless asked for" rule of [review history](../features/history.md) and the [local store](../features/local-store.md) feature doc decision 2.
 - **Amendment to ADR 0002:** the build step for the store module, Reylo's exact version and where it may
   be imported.
 - **Amendment to the [development toolchain](../features/development-toolchain.md)** rule that the consumer runtime did not change, and with it the Bun pin of ADR 0028: the consumer runtime moves to
   the newest Bun.
-- ADR 0065 (telemetry) is not touched in this stage, because nothing is sent.
+- The telemetry decisions are not touched in this stage, because nothing is sent.
 
 All of them are proposed and take effect when stage 1 merges. The build order is
 the stage 1 plan, which was deleted when stage 1 shipped (git keeps it).
@@ -517,7 +517,7 @@ the stage 1 plan, which was deleted when stage 1 shipped (git keeps it).
 | 46 | The build step contradicted ADR 0028 decision 1 ("no bundle, no build step") | The ADR 0002 amendment now names it |
 | 47 | A killed run's calls were not counted as unknown cost, so it showed $0 as if known | Marking stale calls `failed` adds them to `unknown_cost_calls` |
 | 48 | Two processes opening a new database could create two machine rows | One-row constraint and insert-or-ignore, for machine and project |
-| 49 | Other stale passages (ADR 0066 "no output", the development-toolchain header and non-goals, flow 4 diagram, target kinds, base decision 9, the ledger's storage promise) | Each corrected; the ledger promise is named as a stage 2 change |
+| 49 | Other stale passages (the usage-log decision "no output", the development-toolchain header and non-goals, flow 4 diagram, target kinds, base decision 9, the ledger's storage promise) | Each corrected; the ledger promise is named as a stage 2 change |
 | 50 | A late completion left the run's totals wrong | Totals are recomputed from the calls on every change |
 | 51 | No rule for a damaged database or a broken spill line | Renamed aside and recreated; broken lines kept apart |
 | 52 | Layers 3 and 4 could ship in different releases | The plan releases the stack together |

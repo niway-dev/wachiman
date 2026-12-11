@@ -1,7 +1,7 @@
 # Skip a review the run cannot pay for in full, and stop paying for calls that cannot work
 
 - **Status:** proposed (2026-11-21). Tracker: [NIW2-910](https://linear.app/niway/issue/NIW2-910/wachiman-skip-a-review-the-run-cannot-pay-for-in-full-and-let-the).
-- **ADRs:** [a review the run cannot pay for in full is skipped, and the operator approves a budget for one head](../adr/0062-a-review-the-run-cannot-pay-for-in-full-is-skipped-and-the-operator-approves-a-budget-for-one-head.md); [files changed only by commits in `.git-blame-ignore-revs` are reviewed by a cheaper model](../adr/0063-files-changed-only-by-commits-in-git-blame-ignore-revs-are-reviewed-by-a-cheaper-model.md).
+- **ADRs:** [a review the run cannot pay for in full is skipped, and the operator approves a budget for one head](../features/room-gate.md#decisions); [files changed only by commits in `.git-blame-ignore-revs` are reviewed by a cheaper model](../research/2026-12-12-spend-limits-record.md#designed-not-built-format-routing-by-git-blame-ignore-revs).
 
 ## Summary (one minute)
 
@@ -45,16 +45,16 @@ flowchart TD
 
 | # | Decision | Why | ADR |
 | --- | --- | --- | --- |
-| 1 | The gate is the room: `min(budget, ceiling left, ledger grant)` | A review the run cannot finish is known before the first call | 0062 (new), amends the first fixed size gate (spend limits) |
-| 2 | Approval is `/wachiman review --budget N --head SHA`, operator only, capped by `approve_max_usd` ($20) | Same authority as today's `review` and `--force`; bound to one head | 0062 (new) |
-| 3 | `size_gate_usd` deprecated, ignored, removed in the next major | With the room as the gate it is either equal or skips affordable reviews | 0062 (new) |
-| 4 | No content filtering: formatting-only changes are reviewed | Owner's decision: a formatting change can still break something | 0062 (non-goal) |
+| 1 | The gate is the room: `min(budget, ceiling left, ledger grant)` | A review the run cannot finish is known before the first call | [room gate](../features/room-gate.md), amends the first fixed size gate (spend limits) |
+| 2 | Approval is `/wachiman review --budget N --head SHA`, operator only, capped by `approve_max_usd` ($20) | Same authority as today's `review` and `--force`; bound to one head | [room gate](../features/room-gate.md) |
+| 3 | `size_gate_usd` deprecated, ignored, removed in the next major | With the room as the gate it is either equal or skips affordable reviews | [room gate](../features/room-gate.md) |
+| 4 | No content filtering: formatting-only changes are reviewed | Owner's decision: a formatting change can still break something | [room gate](../features/room-gate.md) (non-goal) |
 | 5 | Batch floor = 0.6 × the model's per-batch mean, never below $0.05 | The cheapest first turn on pull request 287 cost $0.17; $0.05 buys nothing | — |
 | 6 | A batch whose call ended on its budget is not retried when that budget was the run's remaining room (below `batch_budget_usd`); a call cut at the per-call cap is still retried | A room-limited retry meets the same limit with less room; a cap-limited retry gets a fresh cap | — |
 | 7 | Partial comment: one count line, list collapsed; hidden marker unchanged | The 312-file comment was unreadable; the incremental-review partial marker is not touched | reuses incremental review |
 | 8 | `linguist-generated` and `linguist-vendored` from the base commit exclude a file | The owner's own marker, like `exclude`; base so a pull request cannot mark itself | reuses 0058's base-commit rule |
 | 9 | Release: `release: direct` for each layer, with a changelog line for the behaviour change | No flag: the old partial path is the defect | — |
-| 10 | Files touched only by commits listed in `.git-blame-ignore-revs` (read from the head) go to `format_model`, default Haiku at low effort; nothing is dropped | The standard place repositories name formatting commits; the owner wants them read, cheaper | 0063 (new) |
+| 10 | Files touched only by commits listed in `.git-blame-ignore-revs` (read from the head) go to `format_model`, default Haiku at low effort; nothing is dropped | The standard place repositories name formatting commits; the owner wants them read, cheaper | [spend limits record](../research/2026-12-12-spend-limits-record.md) |
 
 ## Layers
 
@@ -194,13 +194,13 @@ Reading the decisions in order:
 - Routing itself never drops a file: each file goes to a batch, and the batch is read by a model.
   The budget can still stop a run before some batches start; those files are listed as not
   reviewed, as the partial comment above says. The budget gate of this spec can skip a whole review.
-- Open, not decided here: [ADR 0064](../adr/0064-new-review-behavior-is-opt-in-per-repository-and-off-by-default.md),
+- Open, not decided here: [the opt-in rule](../features/repository-settings.md#decisions),
   accepted on 2026-11-23, makes new review behavior opt-in and off by default. Format routing, as
   implemented on that pull request, is on by default, as decision 10 and AC17 state; those lines
-  predate ADR 0064 and are not changed here. The owner must decide whether routing stays on by
+  predate the opt-in rule and are not changed here. The owner must decide whether routing stays on by
   default or becomes opt-in before that pull request merges. This question blocks that pull
   request, not this spec, so "None blocking" in the opening block still holds for this spec.
-  Once that pull request merges, this paragraph describes `main`, and the link to ADR 0063 is no
+  Once that pull request merges, this paragraph describes `main`, and the link to the format-routing decision is no
   longer broken.
 
 ### Evidence

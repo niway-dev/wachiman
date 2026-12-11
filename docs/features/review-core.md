@@ -17,7 +17,8 @@ Every review, in Actions or on a laptop, runs through `reviewChange(input, optio
 connector builds a `ReviewInput` (GitHub's API, or a local clone), the core reviews it, and a sink
 renders the `ReviewResult` (a GitHub review, the terminal, Markdown or JSON). The core has no `gh`.
 The pipeline itself is in [pipeline.md](../pipeline.md#the-review-core-and-its-ports); the laptop
-command that uses it is [local review](local-review.md).
+command that uses it is [local review](local-review.md). Which calls produced each finding, and how
+deduplication breaks a severity tie, is in [finding sources](finding-sources.md).
 
 ## How it works
 

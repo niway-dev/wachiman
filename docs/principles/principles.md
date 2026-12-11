@@ -70,4 +70,4 @@ automation does not authorize it here.
 
 A new review rule that could change what an existing repository sees, or fail its build, is off by
 default and turned on in `.wachiman.yml` by the repository when ready. This is an accepted decision,
-in force since 2026-11-23; see [ADR 0064](../adr/0064-new-review-behavior-is-opt-in-per-repository-and-off-by-default.md).
+in force since 2026-11-23; see [the opt-in rule](../features/repository-settings.md#decisions).

@@ -15,6 +15,8 @@ rule shared with Claude Code (the adapter interface, the output schema, the leak
 [model providers](providers.md); this page keeps what only Codex does. Setup and the price table are
 in the [Codex reference page](../providers/codex.md). Codex exists so a reviewer from another model
 family reads the change ([record](../research/2026-12-11-providers-record.md#why-a-second-provider-2026-10-26)).
+`wachiman local` on the signed-in `codex` (lending only `auth.json`, `--verify` needing a Codex verifier
+model) is [local review on Codex](local-codex.md).
 
 ## How it works
 
@@ -31,9 +33,7 @@ family reads the change ([record](../research/2026-12-11-providers-record.md#why
 | --- | --- | --- | --- | --- |
 | `WACHIMAN_PRICE_PER_MTOK` | unset | Codex only. Overrides the price table | Prices a model missing from the table: `input,cached_input,output[,cache_write]` in USD per million tokens | When every model in use is in the table |
 | `WACHIMAN_DRY_RUN=1` | off | Both providers; this row is Codex's behavior | Codex uses the machine's own `CODEX_HOME` (else `~/.codex`) instead of fresh homes. Posting is skipped, but the model is still called and billed | Not retired |
-| `wachiman local` with `WACHIMAN_PROVIDER=codex` | off | Local command only. Refused with `--profile` | Runs on the signed-in `codex`: only its `auth.json` is lent to each call | Not retired |
-| `WACHIMAN_K9_PROVIDERS` | unset | Local command only; any other run refuses it. Codex is the only value | Named K9 units run on Codex: `unit=codex:model` pairs, each call capped at 300 s, and a lower `WACHIMAN_CALL_TIMEOUT_S` still wins | Not retired |
-| `WACHIMAN_EXP_LOCAL_CODEX` | unset | None. No code reads it | Ignored; kept so existing scripts do not break | When no script sets it |
+| `WACHIMAN_K9_PROVIDERS` | unset | Local command only: any other caller gets a usage error (exit 2), and `ask` and `memory seed` do not open it. Codex is the only value; units are `between`, `outside`, `twice` | Named K9 units run on Codex, for example `outside=codex:gpt-6.1-sol`; an unnamed unit runs on the primary. Each call is capped at 300 s, and a lower `WACHIMAN_CALL_TIMEOUT_S` still wins. Used only when `WACHIMAN_LENSES` selects units | When its decision gate fails (see Decisions) |
 
 ## Contracts
 
@@ -47,11 +47,14 @@ family reads the change ([record](../research/2026-12-11-providers-record.md#why
   provider other than `claude-code` is a usage error (`src/config.ts`). Without a ledger, the
   engine does not refuse Codex by name; `preflight` fails because the reusable workflows install no
   `codex` binary.
-- **Local Codex lends one file:** only `auth.json` from the signed-in home is copied into each
-  call's fresh home. `OPENAI_API_KEY` and `CODEX_API_KEY` are not passed, and the answer is checked
-  against the strings of that file.
+- **Local Codex lends one file:** only `auth.json` is copied into each call's fresh home; the
+  flags, write-back and leak check are in [local review on Codex](local-codex.md#contracts).
 - **K9 units on Codex stay local:** a CI run keeps one provider and one key, so `src/config.ts`
   refuses `WACHIMAN_K9_PROVIDERS` outside `wachiman local`.
+- **A failed Codex K9 call falls back once:** a throw, an error result (a quota, say) or no structured output
+  runs the same unit once more on the primary, with the warning "K9 unit X failed on codex (...); falling back
+  to ..."; the failed call's cost still counts (`src/engine.ts`). Each K9 finding's source names the
+  provider and model that answered, so a fallback finding names the primary ([finding sources](finding-sources.md)).
 
 ## Decisions
 
@@ -73,9 +76,18 @@ family reads the change ([record](../research/2026-12-11-providers-record.md#why
   has no spend or turn limit to pass, so time is the only bound it enforces. *Rejected:* a fixed
   per-call dollar figure, which the CLI cannot enforce. *Reopen when:* `codex exec`
   exposes a spend or turn limit.
-- **K9 units can run on Codex only locally.** The CI path keeps one provider and one key.
-  *Rejected:* a mixed-provider CI run, which needs a second secret and a second sandbox check.
-  *Reopen when:* a consumer needs a CI K9 unit on another provider.
+- **K9 units can run on Codex, only locally, as an experiment with a gate.** On one 13-bug catalogue
+  version 1's detective mode on Sonnet and on Opus each found defects the other missed; mixing a second
+  family is the hypothesis, and a K9 unit's output has no `contracts` section, so what Codex sees must be a
+  finding. The variable stays only if a measured comparison shows a Codex unit adds at least one important
+  defect the primary alone misses in two runs, with at most one extra false positive; not yet run
+  ([record](../research/2026-12-12-k9-units-record.md#codex-k9-units)). *Rejected:* the whole review on both
+  families, merged (doubles every batch and adds duplicate noise); Codex as the primary (that exists as
+  `WACHIMAN_PROVIDER=codex` and loses the primary's review call); a mixed-provider CI run (a second
+  provider's key path in a consumer's job breaks the one-key promise of [SECURITY.md](../../SECURITY.md)); a
+  Claude unit on another model (needs the primary's account wiring; not needed for the hypothesis).
+  *Reopen when:* the gate fails (remove the variable); Codex changes how it refreshes its sign-in, or the
+  local sign-in rules change; a consumer asks for it in CI (a decision about keys comes first).
 
 ## Gotchas
 
@@ -85,11 +97,14 @@ family reads the change ([record](../research/2026-12-11-providers-record.md#why
   shell (`buildChildEnv` in `src/providers/codex.ts`).
 - A Codex dry run is not free: it skips posting but still calls the model under the machine's own
   login (`src/providers/codex.ts`).
-- `--verify` on Codex needs `WACHIMAN_VERIFIER_MODEL` set to a Codex model, or the local run is refused
-  (`src/local.ts`).
 - Models missing from the price table fail `preflight` until `WACHIMAN_PRICE_PER_MTOK` is set. The
   table holds only `gpt-6.1-sol` and `gpt-6-sol` (`PRICES` in `src/providers/codex.ts`). Codex budgets
   are only as accurate as that table.
+- A Codex K9 unit sends its prompt's code to OpenAI through the developer's ChatGPT account; the stderr line
+  `k9 providers: ...` names each unit's provider before any call (`src/local.ts`). Each unit is one more
+  call with no spend cap of its own (only time bounds it), priced by the adapter's estimate; Codex quotas are
+  narrower, so a call can fail mid-review, and a quota failure costs the failed call plus one primary call. Parallel calls share one Codex refresh token. The fallback acts on any error
+  result, so its cause shows only in the log text.
 - Codex refuses some models on a ChatGPT sign-in; see the [Codex page](../providers/codex.md).
 - The Codex Linux sandbox has not been verified; the checks ran on macOS only
   ([SECURITY.md](../../SECURITY.md) lists the trust assumption).

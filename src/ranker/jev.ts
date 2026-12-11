@@ -1,5 +1,5 @@
 /**
- * The Jev client: one `POST` per finding with the consumer's own key (ADR 0072). The fetch function is
+ * The Jev client: one `POST` per finding with the consumer's own key (docs/features/ranker-service.md). The fetch function is
  * injected so tests use no network. A failed or timed-out call leaves its finding unscored; nothing here
  * throws out of `scoreStates`. The key goes only in the `Authorization` header and never into a message.
  */
@@ -54,7 +54,7 @@ const scoreOf = (answers: unknown, name: string): number | undefined => {
   return typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= 4 ? v : undefined;
 };
 
-/** The URL rule of ADR 0072: https, or http to loopback, with no user name or password. */
+/** The URL rule of docs/features/ranker-service.md: https, or http to loopback, with no user name or password. */
 export function isAllowedRankerUrl(url: string): boolean {
   try {
     const u = new URL(url);

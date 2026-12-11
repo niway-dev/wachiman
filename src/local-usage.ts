@@ -1,4 +1,4 @@
-/** How `local`, `loop` and `ask` record a run in the usage log (spec, "How a run is recorded"). The only module that loads `src/usage/` (by dynamic import), so GitHub Actions never does (AC9, ADR 0066 decision 6). */
+/** How `local`, `loop` and `ask` record a run in the usage log (spec, "How a run is recorded"). The only module that loads `src/usage/` (by dynamic import), so GitHub Actions never does (AC9; docs/features/usage-log.md, contract "Actions never loads it"). */
 import type { LocalRefs } from "./connectors/local-git";
 import type { CallRecorder, ReviewInput, ReviewResult } from "./engine";
 import type { ProviderAdapter } from "./providers/types";
@@ -22,7 +22,7 @@ type StoreModule = {
 
 /**
  * What the usage log says this machine spent today (UTC), or undefined when it cannot be read; never throws.
- * Read for `WACHIMAN_LOCAL_DAILY_BUDGET_USD` (ADR 0080). Loads the module only when a daily budget is set.
+ * Read for `WACHIMAN_LOCAL_DAILY_BUDGET_USD` (docs/features/spend-limits.md). Loads the module only when a daily budget is set.
  */
 export async function spentTodayUsd(
   env: Record<string, string | undefined>,
@@ -106,7 +106,7 @@ export async function openUsageRun(
     return NOTHING;
   }
   let warned = false;
-  // Spec, "When a write fails": a store that throws costs one warning and never reaches the review (ADR 0066 decision 4).
+  // Spec, "When a write fails": a store that throws costs one warning and never reaches the review (docs/features/usage-log.md, contract "Nothing reaches the review").
   const isolated = <T>(fallback: T, step: () => T): T => {
     try {
       return step();

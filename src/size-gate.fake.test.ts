@@ -17,7 +17,7 @@ import {
 import { requestPromptText, type ProviderAdapter, type ProviderRequest, type ProviderResult } from "./providers/types";
 import { explicitConfig } from "./test-config";
 
-// The room gate (ADR 0062): a review whose estimate is above the room the run may spend is not
+// The room gate (docs/features/room-gate.md): a review whose estimate is above the room the run may spend is not
 // started, spends nothing and gets one comment, updated on each push. The estimate is priced from
 // the diff alone. The operator approves one head with `--budget N --head SHA`.
 

@@ -140,13 +140,13 @@ on:
       mode:
         description: >-
           Review mode. `patrol` is the only mode: one review call per batch with a checked hunk
-          ledger, the Context Graph and risk-aware escalation (Patrol v2, ADR 0080). `patrol-v2` and
+          ledger, the Context Graph and risk-aware escalation (Patrol v2, docs/features/patrol.md). `patrol-v2` and
           `detective` are retired words that read as `patrol` with one notice. Empty (the default)
           means not set here, so `mode` in .wachiman.yml at the pull request's base commit applies
         type: string
         default: ""
       verify:
-        description: After the batches, one more call tries to refute every finding above info before it is posted; a finding is dropped only with a disproof whose line exists at head (docs/features/verify.md). On by default since v2 (ADR 0080); set false to turn it off. A provider with no verifier model runs without it
+        description: After the batches, one more call tries to refute every finding above info before it is posted; a finding is dropped only with a disproof whose line exists at head (docs/features/verify.md). On by default since v2; set false to turn it off. A provider with no verifier model runs without it
         type: boolean
         default: true
       verify_budget_usd:
@@ -261,7 +261,7 @@ on:
           and its id; nothing is written by this workflow. The operator approves with
           `/wachiman remember <id>`, which only the separate `wachiman-memory.yml` job can act on, so
           without that job in the caller a proposal can be shown but not recorded. On by default
-          since v2 (ADR 0080); set false to turn it off. See docs/cli.md
+          since v2; set false to turn it off. See docs/cli.md
         type: boolean
         default: true
     # Pass one or both. Which one wins, and why a run is never retried with the other, is in docs/install.md, "Review on a Claude subscription".

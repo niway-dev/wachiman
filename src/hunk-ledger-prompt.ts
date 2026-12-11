@@ -1,5 +1,5 @@
 /**
- * The hunk-ledger section of the opt-in `patrol-v2` review mode. The batch prompt appends it so
+ * The hunk-ledger section of the default `patrol` review (Patrol v2). The batch prompt appends it so
  * the reviewer accounts for every hunk of its batch, one claim at a time, in the structured
  * output's `hunk_ledger` array. The engine verifies each cited line against the head; it never
  * judges whether a claim is true.

@@ -47,7 +47,7 @@ const DENYING_VERB = /\b(?:eliminat|remov|clos|prevent|avoid)\w*\b/i;
 const NEGATION_REACH = 4;
 const VERB_REACH = 6;
 
-/** Whether a closed contract's text admits a window, a race or a silent loss. See ADR 0078 decision 3. */
+/** Whether a closed contract's text admits a window, a race or a silent loss. See docs/features/adaptive-squad.md. */
 export function admitsWindow(text: string): boolean {
   for (const m of text.matchAll(WINDOW_LANGUAGE)) {
     const clauseStart =

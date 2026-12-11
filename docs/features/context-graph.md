@@ -1,0 +1,103 @@
+---
+title: Context graph
+description: An outline built once per review from the parsed head, going from each changed symbol to what its changed lines use, the receiver's fields and locks, callers and tests, placed before every batch's prompt; on by default.
+lastVerified: 2026-12-12
+paths:
+  - src/context-graph/
+  - src/syntax/
+  - src/evidence.ts
+  - src/prompt-dump.ts
+---
+
+## What it does
+
+The evidence slice (6 KB, `sliceBytes` in `src/evidence.ts`) lists call sites of names the added lines call,
+found by text match, one line per definition guess. Many misses need more: the definition or body of an
+unchanged function, store or service the changed code uses. The context graph parses the head with vendored
+tree-sitter and writes one PR-wide outline, from each changed symbol to what it uses, which every batch's
+prompt carries in a `<context-graph>` block. An optional language server ties names tree-sitter cannot
+([context graph language server](context-graph-lsp.md)). Evidence, the gate and how to add a language are in
+the [record](../research/2026-12-12-context-graph-record.md).
+
+## How it works
+
+1. Index the tracked source files of the language families the change touches, at the head, leaving out
+   dependency and vendored directories, root build output, generated files and declaration files
+   (`src/context-graph/indexable.ts`). Files that fail to parse still contribute.
+2. Map each hunk to its enclosing definition, plus definitions removed or added (`changed.ts`).
+3. For each changed symbol, in this order: the symbol, the bodies of what its changed lines use, the
+   receiver's fields and, for a lock-type field (`sync.Mutex`, `sync.RWMutex`, `Mutex`), which methods lock it
+   and whether the changed one does; callers that are not noise, production first; tests that name it (files
+   matching the language's test pattern). Second-hop definitions and state writers follow within their caps
+   (`build.ts`).
+4. Resolve a name in the same file, then the same package or directory (Go) or the imported module
+   (TypeScript: relative and workspace imports, workspace package names and tsconfig `paths`, then directory
+   name), then a unique global definition. An ambiguous name goes to the language server, else is listed with
+   its candidates' locations only (`resolve.ts`). Each fact carries its provenance, `ast` or `lsp`.
+5. Render the outline: lines cut to 160 characters, bodies to 40 lines, the block to
+   `WACHIMAN_CONTEXT_GRAPH_BYTES`, trimmed from the end in the order changed symbols, used bodies, receiver
+   fields, callers, tests (`render.ts`). Caps: symbols 24, uses 8, callers 6, tests 5, fields 24, language
+   server questions 20, second hop 6 (`DEFAULT_GRAPH_CAPS`).
+6. The block goes before every per-part block of each prompt, and the prompt tells the reviewer to start from
+   it and read by line range what it still needs, instead of every changed file in full. The verifier gets the
+   same block after its diff. `context-graph.json` is written beside `evidence.json` with a provenance per
+   fact, and each review logs `context graph: N symbol(s), index X ms …` (`run.ts`).
+7. With the graph on, a pull request larger than one batch groups files by graph proximity
+   (`src/context-graph/affinity.ts`, `affinity` in `src/engine.ts`); a small one keeps one batch.
+8. The same syntax index serves `memory check`, which asks whether an entry's named symbols exist
+   (`src/memory/ast-assist.ts`).
+
+## Modes & flags
+
+| Flag / Mode | Default | Precedence & scope | What changes when ON | Retire when |
+| --- | --- | --- | --- | --- |
+| `WACHIMAN_CONTEXT_GRAPH` / `context_graph` | on | `local --context-graph` / `--no-context-graph`, then the variable, then `context_graph` in `.wachiman.yml`, then on. Both modes | The outline is built and added; evidence is trimmed for covered files | When its gate fails (see Decisions) |
+| `WACHIMAN_CONTEXT_GRAPH_BYTES` | `24576` | Environment; only with the graph on | The byte budget of the rendered block | Not planned |
+| `WACHIMAN_CONTEXT_LSP` | `auto` | Environment; only with the graph on | See [context graph language server](context-graph-lsp.md) | Not planned |
+| `WACHIMAN_DUMP_PROMPTS` | unset | Environment, both modes | Every prompt sent is written to the directory (`src/prompt-dump.ts`) | Not planned |
+
+## Contracts
+
+- **Off means unchanged:** with the graph off or skipped, the prompt and the evidence are byte for byte what
+  they were before the graph, the verifier's included. Any failure logs `context graph: skipped: <reason>` and
+  the review goes on with the full evidence.
+- **Evidence is trimmed only for covered files:** `<evidence>` keeps only the channel strings of a file the
+  outline genuinely covers, because its plain calls are already in it and the graph's call links do not reach
+  an IPC or event name (`planEvidence` in `src/evidence.ts`). A file is covered when tree-sitter parses it
+  (TypeScript, TSX, JavaScript, Go), every changed symbol of it is in the outline (none past the symbol cap,
+  none cut for the byte budget) and the budget kept what those symbols use, with at least the first lines of
+  each used body. A file left out or trimmed, or with no grammar, keeps the full evidence
+  (`src/context-graph-evidence.fake.test.ts`).
+
+## Decisions
+
+- **From changed code to what it uses, not to its consumers.** In a catalogue of 21 decisive sites from
+  reference reviews, 11 were inside the diff and 6 needed the definition or body of an unchanged used function,
+  store or service. *Rejected:* consumers first, the impact-evidence build (it found 0 of the 21 and gained
+  nothing in a paid A/B; it answers "who breaks" when the misses needed "what does this call do").
+- **One PR-wide outline before every batch's prompt.** The provider bills it as a cache read on each batch,
+  and the model ignored code it had in 11 of the 21 sites. Related files share context, so with the graph on
+  batches group by proximity: splitting by module separated caller and callee.
+- **Vendored tree-sitter, not a binary.** web-tree-sitter 0.25.10 and official grammar WASM for TypeScript, TSX and Go
+  under `src/vendor/tree-sitter/`, each pinned by sha256 in a manifest a test recomputes; measured in Bun with
+  no `node_modules`; asked for by the owner on 2026-12-05 ([runtime and dependencies](runtime-and-dependencies.md)).
+  *Rejected:* the ast-grep binary (about 9 MB per platform and a binary to download per runner; worth it only
+  past about four languages); embeddings or a hosted index (a service would hold the consumer's code, and the
+  consumer runs Wachiman with their own key and nothing else). *Reopen when:* a language without a vendored
+  grammar becomes most of the reviewed pull requests, or a PR in Python, Java or Rust enters a benchmark set
+  (add its grammar).
+- **Names with 50 or more references are dropped, not capped:** 420 of 625 listed sites were under such names.
+- **On by default before its gate ran.** The owner turned it on on 2026-12-06; the gate is a check on the
+  default, not a condition for it, as for the [verifier](verify.md). *Reopen when:* the gate fails twice on
+  different sets ([gate](../research/2026-12-12-context-graph-record.md#gate)).
+- **Out of scope:** type inference beyond a language server's answer, cross-repository resolution, persisting
+  the index between runs, languages other than TypeScript, TSX (with JavaScript) and Go.
+
+## Gotchas
+
+- JavaScript, JSX, MJS and CJS files are parsed with the TSX grammar (`EXTENSION_LANGUAGE` in
+  `src/syntax/parser.ts`).
+- About 0.9% of TypeScript files carry ERROR nodes; do not gate on `hasError`.
+- `WACHIMAN_DUMP_PROMPTS` exists because a critique could not tell which block produced a catch. The files hold
+  the diff: keep the directory out of anything you publish.
+- Index time is added to every review with the graph on.

@@ -17,7 +17,7 @@ import { LOCKFILE_MESSAGES } from "./lockfile-check";
 import { requestPromptText, type ProviderAdapter, type ProviderRequest, type ProviderResult } from "./providers/types";
 import { explicitConfig } from "./test-config";
 
-// The lockfile check (`review.lockfile_check`, ADR 0064): a diff that changes only a lockfile is
+// The lockfile check (`review.lockfile_check`; repository-settings opt-in rule): a diff that changes only a lockfile is
 // not "Nothing to review" any more when the setting is on. It posts the check's findings, at no
 // cost and with no model call. Scenario s-032 of the demo shop is the shape: `bun.lock` gains
 // `telemetry-helper@2.3.1`, which nothing declares, and trusts it.
@@ -332,7 +332,7 @@ describe("a pull request in Actions that changes only bun.lock", () => {
     expect(posted.review?.comments).toEqual([]);
   });
 
-  test("no .wachiman.yml: the check is on (v2.0.0, ADR 0080) and posts its findings", async () => {
+  test("no .wachiman.yml: the check is on (a v2.0.0 default) and posts its findings", async () => {
     const { posted } = await githubRun(PLANT_PATCH, {});
     expect(posted.review?.body).not.toContain("Nothing to review");
     expect(posted.review?.comments.map((c) => [c.path, c.line])).toEqual([

@@ -1,7 +1,7 @@
 ---
 title: Verifier
 description: One extra model call per review that tries to refute each finding; a finding is dropped only when it names a line at the head that the engine can check.
-lastVerified: 2026-12-11
+lastVerified: 2026-12-12
 paths:
   - src/verify.ts
   - src/engine.ts
@@ -17,11 +17,9 @@ with the code it cites and tries to show the finding is wrong. A finding leaves 
 only when the verifier names a line that exists at the head commit as the disproof. Every other
 finding is posted. One the verifier cannot confirm is kept at `low` confidence, so a `fix` or
 `blocker` becomes a question. The footer and the result JSON count what was dropped and what the
-call cost. The [costs page](../costs.md) has the money side and [configuration](../configuration.md)
-lists every key; the verifier's model comes from [repository settings](repository-settings.md).
-This page keeps the rules behind them. It exists because wrong findings cost the author's time: on the
-2026-11-07 Martian bench Wachiman posted 1.5 wrong findings per right one
-([record](../research/2026-12-11-verify-record.md#why-a-verifier-the-martian-bench-of-2026-11-07)).
+call cost. The [costs page](../costs.md) has the money side, [configuration](../configuration.md)
+every key, and [repository settings](repository-settings.md) the verifier's model. It exists because on
+the 2026-11-07 Martian bench Wachiman posted 1.5 wrong findings per right one ([record](../research/2026-12-11-verify-record.md#why-a-verifier-the-martian-bench-of-2026-11-07)).
 
 ## How it works
 
@@ -38,11 +36,9 @@ This page keeps the rules behind them. It exists because wrong findings cost the
 5. `applyVerdicts` decides each finding in code. A usable `refuted` with a disproof drops it.
    `supported` needs a reason and one existing checked line to keep it; it may move its severity one
    step and records an origin. Anything else is `inconclusive` and kept at `low` confidence.
-6. Verdicts match findings by id. A verdict for an unknown id is ignored. Two verdicts for one id
-   count as none, and a candidate with no verdict is `inconclusive`.
-7. The result gets a `verification` block with every entry, reason, check and disproof. The footer
-   reads as a count of dropped, inconclusive and pre-existing findings, with the cost. Dropped
-   findings are not posted; they appear in the JSON and the log.
+6. Verdicts match by id: an unknown id is ignored, two for one id count as none, none is `inconclusive`.
+7. The result's `verification` block holds every entry, reason, check and disproof; dropped findings
+   appear only there and in the log. The footer counts dropped, inconclusive and pre-existing, with the cost.
 8. In a distributed-repo run, the verifier also reads the sibling snapshots. A citation may name a
    sibling by member and commit, and it counts as a disproof when that line exists there.
 
@@ -100,16 +96,20 @@ This page keeps the rules behind them. It exists because wrong findings cost the
   deterministic check can settle the premise of findings the verifier now decides.
 - **Opus by default, independent of the reviewer.** The role that decides is not made cheaper, and a
   lighter model of another family reviews no better than the same model. *Rejected:* Sonnet as the
-  default verifier. In the field run it kept 16% of candidates to Opus's 35% at 24% of the proposer's
-  cost, and nobody has judged which kept set is right. *Reopen when:* a measured run shows the cheaper
-  model keeps the same true findings. Evidence: [record](../research/2026-12-11-verify-record.md#why-opus-is-the-default-verifier).
+  default verifier, which kept half as many candidates in the field run, unjudged. *Reopen when:* a
+  measured run shows the cheaper model keeps the same true findings. Evidence: [record](../research/2026-12-11-verify-record.md#why-opus-is-the-default-verifier).
 - **On by default since v2, without a passing bench run.** `verify` defaults to `true` in the reusable
   workflow and an unset `WACHIMAN_VERIFY` means on (`src/config.ts`). The only measured verified run
-  was negative: Haiku plus the Opus verifier cost $28.62 against $25.01 for Opus alone, with 302 against
-  174 false positives, and verification went opt-in on 2026-11-10 until v2. *Rejected:* opt-in until the
-  gate passes. *Reopen when:* two runs of an Opus reviewer with the verifier on the Martian bench cut
-  false positives by less than 30%, or lose more than three High or Critical goldens. No such run is
-  recorded. Evidence and protocol: [record](../research/2026-12-11-verify-record.md#the-measured-verified-run-and-the-default-since-then).
+  (a Haiku reviewer) was negative, and verification was opt-in from 2026-11-10 until v2. *Rejected:*
+  opt-in until the gate passes. *Reopen when:* two runs of an Opus reviewer with the verifier on the
+  Martian bench cut false positives by less than 30%, or lose more than three High or Critical goldens.
+  No such run is recorded. Evidence and protocol: [record](../research/2026-12-11-verify-record.md#the-measured-verified-run-and-the-default-since-then).
+- **Three grounds never refute a finding:** a sibling with the same code being fine (it may share the
+  bug), a test that does not exercise the trigger, or restating the premise without citing a real guard,
+  caller or type in the head. Prompt rules the engine cannot check (`src/verify.ts`), shipped as a bug fix
+  exempt from a flag under [the opt-in rule](repository-settings.md#decisions); more findings get posted.
+  No alternative was recorded. *Reopen when (proposed):* kept findings judged wrong rise after the rules.
+  [Record](../research/2026-12-11-verify-record.md#three-grounds-that-never-refute).
 
 ## Gotchas
 

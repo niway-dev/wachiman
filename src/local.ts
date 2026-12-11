@@ -113,11 +113,11 @@ export interface LocalArgs {
   history: boolean;
   /** `--verify` forces the verifier on, `--no-verify` off; unset follows `WACHIMAN_VERIFY`, which is on by default when the provider has a verifier model (see `verify` in src/config.ts). */
   verify: boolean | undefined;
-  /** `--context-graph` forces the context graph on, `--no-context-graph` off; unset follows `WACHIMAN_CONTEXT_GRAPH`, then `.wachiman.yml`, then on (ADR 0074). */
+  /** `--context-graph` forces the context graph on, `--no-context-graph` off; unset follows `WACHIMAN_CONTEXT_GRAPH`, then `.wachiman.yml`, then on (docs/features/context-graph.md). */
   contextGraph?: boolean;
   /** `--no-memory`: review as a repository without a `.wachiman/memory/` folder (the control arm of the memory replay). */
   noMemory?: boolean;
-  /** `--result-version`: with `--format json`, which result version to write (default 2 since v2.0.0, ADR 0080; `1` is still accepted for a committed change). */
+  /** `--result-version`: with `--format json`, which result version to write (default 2 since v2.0.0; `1` is still accepted for a committed change). */
   resultVersion?: 1 | 2;
   /**
    * `--distributed-repo` (true) or `--no-distributed-repo` (false) for this run; unset leaves it to the
@@ -143,7 +143,7 @@ export interface LocalArgs {
   verifierModel?: string;
   /** `--verify-min-severity consider|fix|blocker`: the lowest severity the verifier is asked about. The CLI hands it to the engine as `WACHIMAN_VERIFY_MIN_SEVERITY`. */
   verifyMinSeverity?: VerifyMinSeverity;
-  /** `--ranker jev` turns the finding ranker on for this run, `--ranker off` turns it off. It and `WACHIMAN_RANKER` are the only local switches: `.wachiman.yml` is ignored (ADR 0072). */
+  /** `--ranker jev` turns the finding ranker on for this run, `--ranker off` turns it off. It and `WACHIMAN_RANKER` are the only local switches: `.wachiman.yml` is ignored (docs/features/ranker-service.md). */
   ranker?: RankerSetting;
   /** `--allow-web-fetch`: the review calls may fetch documentation pages, read-only. Local only; off by default (SECURITY.md). */
   allowWebFetch?: boolean;
@@ -632,10 +632,10 @@ export function openLocalSession(p: {
   return { config, profile, profileNote, provider, verifier, k9Providers, state };
 }
 
-/** The most seconds one K9 call on Codex may take (ADR 0081, decision 3). A lower `WACHIMAN_CALL_TIMEOUT_S` still wins. */
+/** The most seconds one K9 call on Codex may take (docs/features/codex-provider.md). A lower `WACHIMAN_CALL_TIMEOUT_S` still wins. */
 export const K9_CODEX_CALL_TIMEOUT_S = 300;
 
-/** The adapters of `WACHIMAN_K9_PROVIDERS`, built and preflighted before any call (ADR 0081). */
+/** The adapters of `WACHIMAN_K9_PROVIDERS`, built and preflighted before any call (docs/features/codex-provider.md). */
 function openK9Providers(
   config: EngineConfig,
   env: Record<string, string | undefined>,
@@ -677,12 +677,12 @@ function openK9Providers(
 }
 
 /**
- * The switch that opened `local` on the signed-in `codex` while it was experimental (ADR 0073). Since v2.0.0 (ADR 0080)
+ * The switch that opened `local` on the signed-in `codex` while it was experimental (docs/features/local-codex.md). Since v2.0.0
  * `WACHIMAN_PROVIDER=codex` needs no switch; a script that still sets this keeps working and nothing reads it.
  */
 export const LOCAL_CODEX_SWITCH = "WACHIMAN_EXP_LOCAL_CODEX";
 
-/** True when this local run uses Codex; a refused provider throws (ADR 0073 decisions 1 and 6). */
+/** True when this local run uses Codex; a refused provider throws (docs/features/local-codex.md). */
 export function localCodexAllowed(provider: string, _env: Record<string, string | undefined>, p: { profile?: string }): boolean {
   if (provider === "claude-code") return false;
   if (provider !== "codex") {
@@ -698,7 +698,7 @@ export function localCodexAllowed(provider: string, _env: Record<string, string 
   return true;
 }
 
-/** The Codex half of `openLocalSession` (ADR 0073). */
+/** The Codex half of `openLocalSession` (docs/features/local-codex.md). */
 function openLocalCodexSession(
   config: EngineConfig,
   env: Record<string, string | undefined>,
@@ -809,7 +809,7 @@ export function localScopeInput(p: {
 }
 
 /**
- * The one warning a local run prints when its estimate is above `budget_usd` (ADR 0062 decision 6;
+ * The one warning a local run prints when its estimate is above `budget_usd` (docs/features/room-gate.md, How it works step 7;
  * `size_gate_usd` has no effect), or null. Local runs are never refused: the run continues and
  * stops at its budget.
  */

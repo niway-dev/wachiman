@@ -1,5 +1,5 @@
 /**
- * The in-memory syntax index of a checked-out head (ADR 0074): every definition by name, every call and
+ * The in-memory syntax index of a checked-out head (docs/features/context-graph.md): every definition by name, every call and
  * selector occurrence by name with the definition that holds it, every file's imports, and the Go package
  * (directory) of every Go file. Built once per review from the files the caller names; never persisted.
  *

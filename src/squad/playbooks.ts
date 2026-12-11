@@ -1,7 +1,7 @@
 /**
  * The investigation playbooks of the squad: the four bug shapes K9 hunts (`between`, `outside`, `twice`, `settle`),
  * distilled so the lead can pick one per question and a specialist gets the checklist for exactly that shape.
- * K9's own units (`lenses.ts`) stay what they are for `detective` mode; this module only borrows their reasoning.
+ * K9's own units (`lenses.ts`) stay what they are for the `WACHIMAN_LENSES` research hook; this module only borrows their reasoning.
  */
 
 export const PLAYBOOK_IDS = ["between", "outside", "twice", "settle"] as const;

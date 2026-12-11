@@ -67,7 +67,7 @@ Each has the default the build uses if nobody answers.
    and report "has uncommitted changes, not read". A tracked-only working-tree snapshot, like the
    `staged|all` one ADR 0019's status line records for the reviewed repository, is the later
    option.
-4. **Size gate and estimate.** [spend limits on the size gate](../features/spend-limits.md#decisions)'s estimate is a pure function of the diff, so sibling reads
+4. **Size gate and estimate.** The [room gate](../features/room-gate.md#decisions)'s estimate is a pure function of the diff, so sibling reads
    are not in it. *Default:* unchanged in phase 1; phase 0 measures the extra cost; if it exceeds
    the bar, the estimate gains a sibling term in its own decision.
 5. **`pinned` beyond a JSON key.** Lockfiles, Swift packages, Gradle catalogs pin versions in

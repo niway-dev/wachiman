@@ -15,7 +15,7 @@ paths:
 workspace and reads the siblings a declared contract ties to the change, so a finding can rest on
 another repository's line (`billing-service@3f2a9c1:src/routes/invoices.ts:42`). [Workspace
 contracts](workspace-contracts.md) choose siblings and commits; this doc covers how they are read,
-cited and kept out of public places. Local only: no GitHub request, no telemetry.
+cited and kept out of public places. Local only: no GitHub request, and no [telemetry](telemetry.md) without opt-in.
 
 ## How it works
 

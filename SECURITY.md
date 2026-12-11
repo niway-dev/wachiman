@@ -145,7 +145,13 @@ flag does not exist): one K9 unit, `repro`, may run `bun test`, `bun -e`, `node 
 by the developer's own `git user.email`, or with `--trust-head`. It is not a sandbox: those commands
 run code from the head with the developer's privileges
 ([bounded local execution](docs/exec.md),
-[ADR 0079](docs/adr/0079-bounded-local-execution-is-an-experimental-local-only-flag-with-a-repro-unit.md)).
+[its decisions](docs/features/exec.md#decisions)).
+
+The context graph can also start a language server (`gopls`, `typescript-language-server`) that is
+already on the PATH, in the reviewed checkout with a scrubbed environment; a server can still run
+code from that checkout. With the default `WACHIMAN_CONTEXT_LSP=auto` it starts only in
+`wachiman local`; in Actions only with `WACHIMAN_CONTEXT_LSP=on`
+([context graph language server](docs/features/context-graph-lsp.md)).
 
 Never executed by the engine: the head's Bun configuration and environment files, and its Claude
 Code settings and hooks (see above). Still read as data: the head's files through the agent's read

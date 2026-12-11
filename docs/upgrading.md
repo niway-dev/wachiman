@@ -30,7 +30,7 @@ the pin.
 
 Wachiman 2.0.0 is a breaking release. It turns on the review capabilities that 1.x kept off, removes
 settings that 1.x had deprecated, and replaces per-run cost gates with a limit per day. The reasons are in
-[ADR 0080](adr/0080-version-2-ships-as-a-beta-that-turns-the-new-review-capabilities-on-by-default-and-limits-spend-by-day.md).
+[the version 2 defaults](research/2026-12-12-repository-settings-record.md#what-version-2-turns-on-and-what-stays-off).
 A caller on `@v1` keeps the 1.x behavior until you edit its pin; nothing here reaches it by itself.
 
 **2.0 ships first as a beta.** The releases `v2.0.0-beta.1`, `v2.0.0-beta.2` and so on are published from
@@ -59,7 +59,7 @@ The 1.x line keeps getting fixes on its own branch ([releasing.md](releasing.md#
 
 | Capability | v1 default | v2 default | Turn it off |
 | --- | --- | --- | --- |
-| `patrol` | One review call per batch | Patrol v2: the lean adversarial prompt, a checked hunk ledger, the Context Graph ([ADR 0076](adr/0076-patrol-v2-adds-a-checked-hunk-ledger-as-an-opt-in-review-mode.md)) | `WACHIMAN_EXP_PROMPT=v1` |
+| `patrol` | One review call per batch | Patrol v2: the lean adversarial prompt, a checked hunk ledger, the Context Graph ([patrol's hunk ledger](features/patrol.md)) | `WACHIMAN_EXP_PROMPT=v1` |
 | Verifier | off | on, on the default verifier model | the `verify: false` input, or `WACHIMAN_VERIFY=0` |
 | Context Graph | off | on | `WACHIMAN_CONTEXT_GRAPH=0` |
 | `memory_proposals` | off | on | the `memory_proposals: false` input, or `WACHIMAN_MEMORY_PROPOSALS=0` |

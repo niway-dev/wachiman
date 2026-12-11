@@ -88,7 +88,7 @@ describe("seed evidence lines (AC5)", () => {
   });
 });
 
-describe("seed proposability (AC5, ADR 0075 decision 1)", () => {
+describe('seed proposability (AC5, "Evidence before a rule" in docs/features/repository-memory.md)', () => {
   const conv = (...evidence: Evidence[]) =>
     evidence.slice(1).reduce((c, e) => withEvidence(c, [e]), newCandidate(FIELDS, evidence[0], DATE));
   const exception = (...evidence: Evidence[]) =>

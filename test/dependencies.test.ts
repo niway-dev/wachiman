@@ -114,7 +114,7 @@ describe("chalk and @clack/* stay in the terminal screens", () => {
   });
 });
 
-/** Approval rows in docs/features/runtime-and-dependencies.md, ADR 0074: the vendored tree-sitter runtime and grammars are loaded by `src/syntax/` only. */
+/** Approval rows in docs/features/runtime-and-dependencies.md and docs/features/context-graph.md: the vendored tree-sitter runtime and grammars are loaded by `src/syntax/` only. */
 describe("vendored tree-sitter stays in src/syntax", () => {
   const VENDORED = /(^|\/)vendor\/tree-sitter(\/|$)/;
 
@@ -140,7 +140,7 @@ describe("vendored tree-sitter stays in src/syntax", () => {
   });
 });
 
-/** ADR 0066 decision 6, AC9: GitHub Actions never opens the usage log, so nothing it loads may reach the store or SQLite. */
+/** docs/features/usage-log.md, contract "Actions never loads it" (AC9): GitHub Actions never opens the usage log, so nothing it loads may reach the store or SQLite. */
 describe("the usage log stays out of GitHub Actions", () => {
   const USAGE_DIR = join(SRC, "usage") + "/";
   const reviewRoots = () => [join(SRC, "engine.ts"), ...sourceFiles(SRC).filter((f) => /\/providers\//.test(f))];

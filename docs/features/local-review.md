@@ -26,8 +26,9 @@ Usage and flags are in [local-review.md](../local-review.md); this page keeps th
    ([repository settings](repository-settings.md)).
 3. The change is snapshotted: committed heads come from git objects, working-tree reviews through a
    temporary index (`src/connectors/working-tree.ts`), so later edits cannot change the review.
-4. The provider is the Claude Code adapter in `subscription` mode (`src/providers/claude-code.ts`).
-   `src/local.ts` resolves the account: a managed profile, an external profile or the default.
+4. The provider is the Claude Code adapter in `subscription` mode (`src/providers/claude-code.ts`), whose
+   account `src/local.ts` resolves (a managed profile, an external profile or the default), or, with
+   `WACHIMAN_PROVIDER=codex`, the signed-in Codex ([local review on Codex](local-codex.md)).
 5. `reviewChange` runs the shared core ([the review core](../pipeline.md#the-review-core-and-its-ports)),
    and a sink prints the `ReviewResult` (`src/formats.ts`, schemas in [docs/formats](../formats/README.md)).
 6. A run with `--history` also compares its findings with other local runs ([history](history.md)).
@@ -38,7 +39,7 @@ Usage and flags are in [local-review.md](../local-review.md); this page keeps th
 | --- | --- | --- | --- | --- |
 | `--working-tree staged\|all` | Off: the committed range | Excludes `--base`, `--from` and `--commit` | `staged` is the index against `HEAD`; `all` adds unstaged edits and deletions of tracked paths. Untracked and ignored files are never read. The JSON result is `/2` | Not planned |
 | `--profile <name>` | Default account | Flag, then the repository's binding, then `WACHIMAN_PROFILE`, then the stored default (`src/accounts/resolve.ts`) | Chooses which Claude Code profile the calls use; a managed profile must hold only a sign-in | Not planned |
-| `WACHIMAN_PROVIDER=codex` | `claude-code` | Refused with `--profile`; the sign-in is the developer's `codex` | Runs the same core on the signed-in Codex CLI instead of `claude` | Not planned |
+| `WACHIMAN_PROVIDER=codex` | `claude-code` | Refused with `--profile`; the sign-in is the developer's `codex` | Runs the same core on the signed-in Codex CLI instead of `claude` ([local review on Codex](local-codex.md)) | Not planned |
 
 ## Contracts
 
@@ -51,8 +52,7 @@ Usage and flags are in [local-review.md](../local-review.md); this page keeps th
   keychain reads, so a macOS Keychain sign-in would not be found ([Claude Code provider](../providers/claude-code.md)).
 - **No GitHub call by construction:** neither `src/local.ts` nor the core builds a `gh` function.
   `wachiman setup` may download ripgrep once; that is outside the review.
-- **Telemetry needs a stored yes:** a usage summary is sent only when the developer opted in, never
-  for an interrupted run (`src/telemetry/report.ts`).
+- **Telemetry needs a stored yes:** a usage summary is sent only after opt-in, never for an interrupted run (`src/telemetry/report.ts`).
 - **A managed profile is only a sign-in:** a populated one (hooks, MCP servers, plugins, customisation
   files) is refused before any call (`inspectIsolatedProfile` in `src/profiles.ts`). An external
   profile runs with a warning, because its plugins could reach the review.
