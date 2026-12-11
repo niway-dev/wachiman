@@ -27,7 +27,7 @@ review panel, or `wachiman ask` on the laptop. Both use the review's own result 
 contracts, coverage), and the engine checks every file and line they cite. That is what a chat
 agent reading the same diff does not give.
 
-| # | Decision | Why | ADR |
+| # | Decision | Why | Recorded in |
 | --- | --- | --- | --- |
 | 1 | The risk level is computed by the engine from path rules and model-reported **risk facts**; the model never picks the level | Model-picked scores were close to random in Greptile's published attempt; a rule can be read, tested and corrected | risk-map (new) |
 | 2 | Risk facts come from a closed list of kinds, each with a `path:line` the engine checks, reported by the batch calls the review already makes | No extra call; same check as a finding's line; reuses `RISK_RULES` | risk-map (new) |

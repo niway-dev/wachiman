@@ -24,7 +24,7 @@ by code from data the engine already has. **No prompt, schema or model call chan
 costs the same.** The build is four pull requests, each protected by golden Markdown files and
 parser round-trip tests instead of more string assertions.
 
-| # | Decision | Why | ADR |
+| # | Decision | Why | Recorded in |
 | --- | --- | --- | --- |
 | 1 | The review body has fixed slots in a fixed order; an empty slot is omitted, never moved | A reader learns where to look once | review-comment (new) |
 | 2 | The first line is a computed status with nine modes (Not reviewed > Partial > Blocker > Fix > Needs investigation > Questions for you > No new findings to fix > Nothing to fix with Consider > Wachiman found nothing to fix); partial coverage always shows beside it. Amended 2026-11-21 | The answer comes first; a failure never looks like "no findings"; a question only a person can answer is never hidden behind a reassuring lead | review-comment (amended) |

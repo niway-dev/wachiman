@@ -52,7 +52,7 @@ flowchart TD
 
 ## Decisions
 
-| # | Decision | Why | ADR |
+| # | Decision | Why | Recorded in |
 | --- | --- | --- | --- |
 | 1 | Every review the engine POSTs carries one versioned state block in the signed footer, including notices | Notices (refusal, ceiling, limit, base update) carry no sha today, so "not reviewed, and why" is unreadable by code | [pr-state](../features/pr-state.md) (new) |
 | 2 | The block counts only inside the signed footer of an own-author review, under the existing trust rule; model text is neutralised as today | A forged block in a finding or a PR description must never change the state | [pr-state](../features/pr-state.md), extends incremental-review signed-footer rule |

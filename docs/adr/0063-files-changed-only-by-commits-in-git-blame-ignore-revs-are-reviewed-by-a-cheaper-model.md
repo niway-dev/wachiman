@@ -45,7 +45,7 @@ files were touched by the formatter commit and by no other commit of the pull re
 
 - The author of a pull request decides which of its files get the cheaper model, by listing a
   commit. It lowers the review depth of those files, never removes them from the review.
-- The saving is not measured yet: the per-batch figures of the spend-limits estimate put Haiku at $0.28 and Sonnet
+- The saving is not measured yet: the per-batch figures of the spend-limits estimate ([record](../research/2026-12-12-spend-limits-record.md#why-price-before-reviewing)) put Haiku at $0.28 and Sonnet
   at $0.32, both at high effort. Layer 4 of the spec measures Haiku at low effort on pull request
   287 and records the figure in `src/estimate.ts` before the estimate uses it.
 - `format_model` is a new reusable-workflow input.

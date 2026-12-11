@@ -35,7 +35,7 @@ shown. Wachiman reports impact; it never edits a sibling. Before any of it is bu
 frozen-snapshot experiment measures whether sibling context finds real defects a
 single-repository review misses, at a cost worth paying.
 
-| # | Decision | Why | ADR |
+| # | Decision | Why | Recorded in |
 | --- | --- | --- | --- |
 | 1 | The concept is a **workspace** (a coordinator repository with a manifest of member repositories); the flag is `--distributed-repo`, opt-in per run. Its default is `off` and lives in a per-user workspace file the user, or their agent on the user's word, can change | Reading siblings costs more and widens what the model sees; it must be asked for. The owner chose the flag name over `--cross-repo` | reuses 0029 (home-kept settings) |
 | 2 | Version 1 is local only: `wachiman local` and `wachiman ask`. No GitHub-mode path reads a manifest or a sibling | The siblings are already on disk; no token or app install is needed; ADR 0019's "no GitHub request" holds | reuses 0019 |

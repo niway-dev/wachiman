@@ -24,7 +24,7 @@ Three slices, built in this order.
 3. **Local store.** A SQLite index rebuilt from the history run files, and a local page that shows
    spend, findings, loop rounds and how the PR Confidence trial is going.
 
-| # | Decision | Why | ADR |
+| # | Decision | Why | Recorded in |
 | --- | --- | --- | --- |
 | 1 | `wachiman loop` runs one round per call: a local review, a comparison with the previous round, an outcome. The agent fixes between calls. The CLI never edits code | The agent keeps no books in prose; retries, finding tracking and the stop rule live in tested code. The README promise that Wachiman changes no code stays true | review-loop (new) |
 | 2 | Result `/2` carries each finding's history id when history is on. The loop turns history on | The agent and the CLI need one name for a finding. Today the id is only printed in the stderr history block (`src/sinks/common.ts:215-229`) | review-loop |
