@@ -1,5 +1,5 @@
 /**
- * Where the context graph finds its language servers, and the one installer for them (ADR 0074 amendment).
+ * Where the context graph finds its language servers, and the one installer for them (docs/features/context-graph-lsp.md).
  *
  * `typescript-language-server` is looked for on the `PATH` first, then in `<WACHIMAN_HOME>/tools/lsp`, a directory
  * outside every repository. It is put there only by an explicit command (`wachiman lsp install`) or an explicit CI
