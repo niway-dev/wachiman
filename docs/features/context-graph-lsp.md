@@ -12,8 +12,9 @@ paths:
 Tree-sitter cannot resolve every name: overloads and some imports need a type checker. When `gopls` (Go) or
 `typescript-language-server` (TypeScript) is already on the PATH, the [context graph](context-graph.md) asks it
 `textDocument/definition` for the names tree-sitter could not tie to one definition, and marks those facts
-with provenance `lsp`. Wachiman never installs a server, and any failure falls back to tree-sitter without
-failing the review.
+with provenance `lsp`. A review never installs a server (only `wachiman lsp install`, or the workflow's
+`context_lsp: "on"`, puts the TypeScript one on disk), and any failure falls back to tree-sitter without failing the
+review.
 
 ## How it works
 
@@ -44,6 +45,11 @@ failing the review.
 - **Pinned TypeScript:** the server uses the `tsserver.js` installed next to it, outside the checkout, with no
   plugins; it does not start when there is no such `tsserver.js` (`trustedTsserver`).
 - **No `processId`:** the client sends none in `initialize`.
+- **Managed TypeScript server:** when `typescript-language-server` is not on the PATH, the client uses the one in
+  `<WACHIMAN_HOME>/tools/lsp` (`src/context-graph/lsp/install.ts`), installed only by `wachiman lsp install` or by the
+  workflow step of `context_lsp: "on"`, with `bun add --exact --ignore-scripts` of the pinned
+  `typescript-language-server` and `typescript`. That directory is outside every checkout, so the pinned-TypeScript
+  rule above still holds, and a managed binary is never sent through the version-manager shim lookup.
 
 ## Decisions
 
@@ -56,7 +62,13 @@ failing the review.
   `wachiman local --exec`, this is the one way the head's code can run
   ([SECURITY.md](../../SECURITY.md#what-from-the-head-is-executed-and-what-is-read)). *Reopen when (proposed):*
   a server is shown to run checkout code despite the scrubbed environment, or CI runs need its answers.
-
+- **The install is an explicit command, never part of a review.** A server runs on a pull request's content, so
+  putting one on disk is the owner's act: `wachiman lsp install`, or `context_lsp: "on"` in a repository's
+  workflow (default `auto`, no install). In the workflow the cache is restored before the install and saved right
+  after a good one, before the review, so a failed install or anything the review does is never cached.
+  *Rejected:* installing on first use (a review would reach the npm registry unasked), and a tarball table
+  (transitive npm dependencies make it costlier to keep than a pinned `bun add`). *Reopen when:* a server is shown
+  to run checkout code despite the scrubbed environment, or `gopls` needs the same treatment.
 ## Gotchas
 
 - The first request waits 8 seconds, not 2: it makes the server load the package of the opened file (`gopls`
