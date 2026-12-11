@@ -1,6 +1,6 @@
 /**
- * Checking the claims the model proposed and deciding which changed files they explain (ADR 0033
- * decisions 1, 2, 9 and 13). Pure: the caller says which lines exist.
+ * Checking the claims the model proposed and deciding which changed files they explain (docs/features/pr-confidence.md
+ * How it works). Pure: the caller says which lines exist.
  */
 import { explainedByRule } from "./rules";
 import { CLAIM_STATUSES, type Assignment, type ChangedFile, type Claim, type Evidence } from "./types";

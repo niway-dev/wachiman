@@ -1,5 +1,5 @@
 /**
- * The risk map of a review (ADR 0031). The level is computed here from path rules and from the
+ * The risk map of a review (docs/features/risk-map.md). The level is computed here from path rules and from the
  * risk facts the batch calls reported; the model never states a level. Judgement items say where
  * a person must decide, and they never change the level. Pure: no I/O, so every rule is tested
  * directly.
@@ -27,7 +27,7 @@ export interface JudgementItem {
   why: string;
 }
 
-/** The level a fact kind sets, whatever its path (ADR 0031). */
+/** The level a fact kind sets, whatever its path (docs/features/risk-map.md). */
 export const KIND_LEVEL: Record<RiskKind, RiskLevel> = {
   "data-migration": "high",
   irreversible: "high",
@@ -40,7 +40,7 @@ export const KIND_LEVEL: Record<RiskKind, RiskLevel> = {
 };
 
 /*
- * Uncalibrated defaults (ADR 0031). The plan calibrates them on merged pull requests of the
+ * Uncalibrated defaults (docs/features/risk-map.md). The plan calibrates them on merged pull requests of the
  * consumer repositories before release; change them together with their tests.
  */
 export const HIGH_PATH_WEIGHT = 8;

@@ -1,7 +1,7 @@
 /**
  * The read credentials of the ledger: `<home>/ledger/credentials.json` (`{url, token}`, mode 0600),
  * or `WACHIMAN_LEDGER_URL` / `WACHIMAN_LEDGER_TOKEN`, which override the file field by field. The
- * token is written only here. It is never printed, logged or put in any other file (ADR 0039).
+ * token is written only here. It is never printed, logged or put in any other file (docs/features/spend-report.md).
  */
 import { chmodSync, closeSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, unlinkSync, writeSync } from "node:fs";
 import { dirname, join } from "node:path";

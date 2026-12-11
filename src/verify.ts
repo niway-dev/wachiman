@@ -1,5 +1,5 @@
 /**
- * The verifier (docs/features/verify.md; result fields in ADR 0030): one more model call per review, after the batches
+ * The verifier (docs/features/verify.md; result fields in docs/features/review-core.md): one more model call per review, after the batches
  * are merged and deduplicated, that tries to refute every finding above `info`. This file is the
  * pure part: which findings go in, the prompt, the answer's schema and what each verdict does to
  * a finding. The call itself is `verifyFindings` in `engine.ts`, next to the other provider calls.
@@ -47,7 +47,7 @@ const CITATION = {
 };
 
 /**
- * A citation in a distributed-repo run (ADR 0043 decision 2): the same, and optionally the sibling it
+ * A citation in a distributed-repo run (docs/features/distributed-repo.md, "A reference is {member, sha, path, line}"): the same, and optionally the sibling it
  * is in: `member` (the manifest `dir`) and `sha` (7 characters or more of that snapshot's commit).
  * A citation with neither is in the reviewed repository, as always.
  */
@@ -129,7 +129,7 @@ export interface Snapshots {
   head: LineCounter;
   baseDir?: string;
   base?: LineCounter;
-  /** The sibling snapshots a distributed-repo run read (ADR 0043 decision 4): a citation may name one by `member` and `sha`. */
+  /** The sibling snapshots a distributed-repo run read (docs/features/distributed-repo.md, "Every reader sees the same snapshots"): a citation may name one by `member` and `sha`. */
   siblings?: SiblingSnapshot[];
 }
 
@@ -394,7 +394,7 @@ const text = (v: unknown) => (typeof v === "string" ? v.trim() : "");
 /**
  * What the verdicts do to the findings. Pure. `findings` is the whole list (info included, in its
  * order); `candidates` are the ones that were sent. Every finding comes back annotated with its
- * origin, verification and tier. Rules (docs/features/verify.md, ADR 0030 decisions 4-6):
+ * origin, verification and tier. Rules (docs/features/verify.md; docs/research/2026-12-12-verify-record.md):
  * - `refuted` with a reason, a checked line and a disproof that exists in the snapshot it names:
  *   dropped;
  * - `supported` with a reason and a checked line that exists: kept; a severity one step away from

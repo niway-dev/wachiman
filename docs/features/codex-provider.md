@@ -1,0 +1,95 @@
+---
+title: Codex provider
+description: The second reading adapter, `codex exec`: its read-only sandbox, its time-only bound, its pinned models and why it stays out of CI.
+lastVerified: 2026-12-12
+paths:
+  - src/providers/codex.ts
+  - src/config.ts
+  - src/local.ts
+---
+
+## What it does
+
+`WACHIMAN_PROVIDER=codex` hands each batch's reading to `codex exec` instead of `claude -p`. Every
+rule shared with Claude Code (the adapter interface, the output schema, the leak check) is in
+[model providers](providers.md); this page keeps what only Codex does. Setup and the price table are
+in the [Codex reference page](../providers/codex.md). Codex exists so a reviewer from another model
+family reads the change ([record](../research/2026-12-11-providers-record.md#why-a-second-provider-2026-10-26)).
+
+## How it works
+
+1. `preflight` checks that the binary answers, a sign-in or key exists, and the model has a known
+   price (`PRICES` in `src/providers/codex.ts`, or `WACHIMAN_PRICE_PER_MTOK`).
+2. Each call starts in an empty scratch directory with a fresh `CODEX_HOME`, a read-only sandbox,
+   and the features in `DISABLED_FEATURES` turned off. The prompt gives the head's absolute path.
+3. The call is bounded by `WACHIMAN_CALL_TIMEOUT_S` only. Its cost is priced from token usage
+   afterwards.
+
+## Modes & flags
+
+| Flag / Mode | Default | Precedence & scope | What changes when ON | Retire when |
+| --- | --- | --- | --- | --- |
+| `WACHIMAN_PRICE_PER_MTOK` | unset | Codex only. Overrides the price table | Prices a model missing from the table: `input,cached_input,output[,cache_write]` in USD per million tokens | When every model in use is in the table |
+| `WACHIMAN_DRY_RUN=1` | off | Both providers; this row is Codex's behavior | Codex uses the machine's own `CODEX_HOME` (else `~/.codex`) instead of fresh homes. Posting is skipped, but the model is still called and billed | Not retired |
+| `wachiman local` with `WACHIMAN_PROVIDER=codex` | off | Local command only. Refused with `--profile` | Runs on the signed-in `codex`: only its `auth.json` is lent to each call | Not retired |
+| `WACHIMAN_K9_PROVIDERS` | unset | Local command only; any other run refuses it. Codex is the only value | Named K9 units run on Codex: `unit=codex:model` pairs, each call capped at 300 s, and a lower `WACHIMAN_CALL_TIMEOUT_S` still wins | Not retired |
+| `WACHIMAN_EXP_LOCAL_CODEX` | unset | None. No code reads it | Ignored; kept so existing scripts do not break | When no script sets it |
+
+## Contracts
+
+- **Codex reads and nothing else:** a read-only sandbox, no web search, and the features listed in
+  `DISABLED_FEATURES` in `src/providers/codex.ts` turned off. The model's shell inherits no
+  environment.
+- **Codex calls are bounded by time only:** `codex exec` has no spend cap or turn cap, so the
+  adapter ignores the dollar cap and `WACHIMAN_MAX_TURNS`. A killed call still reports the cost it
+  has, which can be below what it spent.
+- **Codex never runs with an OIDC request token:** when `wachiman-platform.yml` sets a ledger URL, a
+  provider other than `claude-code` is a usage error (`src/config.ts`). Without a ledger, the
+  engine does not refuse Codex by name; `preflight` fails because the reusable workflows install no
+  `codex` binary.
+- **Local Codex lends one file:** only `auth.json` from the signed-in home is copied into each
+  call's fresh home. `OPENAI_API_KEY` and `CODEX_API_KEY` are not passed, and the answer is checked
+  against the strings of that file.
+- **K9 units on Codex stay local:** a CI run keeps one provider and one key, so `src/config.ts`
+  refuses `WACHIMAN_K9_PROVIDERS` outside `wachiman local`.
+
+## Decisions
+
+- **Codex reads through its own read-only sandbox, not a tool list.** Codex has no read-only tool
+  list, so isolation comes from the sandbox, fresh homes and the empty start directory. *Rejected:*
+  an engine-owned agent loop over the OpenAI Responses API (the engine would then own file tools and
+  their path checks, beside the key); starting Codex inside the head, where a skill planted in the
+  branch loaded and was obeyed in a test. *Reopen when:* Codex gains a read-only tool list, which
+  would let it match Claude Code's posture.
+- **Codex models are pinned IDs, not "the newest".** A review that changes model without a commit
+  makes precision runs incomparable. *Rejected:* the newest Sol at run time, which another consumer
+  picks up silently. *Reopen when:* a pinned model is retired or a newer one has been measured for
+  [precision](../precision.md).
+- **Codex is not in the reusable workflows.** Its Linux sandbox on GitHub runners and the
+  `CODEX_API_KEY` path have not been checked. *Rejected:* adding a Codex install step now, which
+  would offer a provider the CI checks have not run. *Reopen when:* both checks pass on
+  `ubuntu-latest` with an API key.
+- **Codex has no dollar cap; the adapter bounds calls by time and prices tokens afterwards.** `codex exec`
+  has no spend or turn limit to pass, so time is the only bound it enforces. *Rejected:* a fixed
+  per-call dollar figure, which the CLI cannot enforce. *Reopen when:* `codex exec`
+  exposes a spend or turn limit.
+- **K9 units can run on Codex only locally.** The CI path keeps one provider and one key.
+  *Rejected:* a mixed-provider CI run, which needs a second secret and a second sandbox check.
+  *Reopen when:* a consumer needs a CI K9 unit on another provider.
+
+## Gotchas
+
+- Codex's residual risk is the sign-in. In local mode the lent `auth.json` sits in the scratch home,
+  which the model's read-only shell can read. What keeps it from leaving is the sandbox's closed
+  network and `leaksSecret`. In CI API-key mode the key reaches only the `codex` process, not the
+  shell (`buildChildEnv` in `src/providers/codex.ts`).
+- A Codex dry run is not free: it skips posting but still calls the model under the machine's own
+  login (`src/providers/codex.ts`).
+- `--verify` on Codex needs `WACHIMAN_VERIFIER_MODEL` set to a Codex model, or the local run is refused
+  (`src/local.ts`).
+- Models missing from the price table fail `preflight` until `WACHIMAN_PRICE_PER_MTOK` is set. The
+  table holds only `gpt-6.1-sol` and `gpt-6-sol` (`PRICES` in `src/providers/codex.ts`). Codex budgets
+  are only as accurate as that table.
+- Codex refuses some models on a ChatGPT sign-in; see the [Codex page](../providers/codex.md).
+- The Codex Linux sandbox has not been verified; the checks ran on macOS only
+  ([SECURITY.md](../../SECURITY.md) lists the trust assumption).

@@ -40,7 +40,7 @@ export function getProvider(
 ): ProviderAdapter {
   if (name === "claude-code") {
     const subscription = options.auth === "subscription";
-    // GitHub mode names no auth: the credential in the environment decides (ADR 0037 decision 1).
+    // GitHub mode names no auth: the credential in the environment decides (docs/features/providers.md).
     const auth = options.auth ?? resolveClaudeAuth(process.env);
     return new ClaudeCodeProvider({
       model: options.model,

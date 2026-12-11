@@ -1,6 +1,6 @@
 /**
  * `wachiman dashboard`: brings the local index up to date from the history files, then prints the
- * figures as `wachiman.dashboard/1` JSON or writes them as one static HTML file (ADR 0035). It writes
+ * figures as `wachiman.dashboard/1` JSON or writes them as one static HTML file (docs/features/local-store.md). It writes
  * only the index and, without `--json`, the page; like `wachiman history`, it moves a damaged run
  * file aside. No `claude`, no GitHub, no network, no server, and it never opens a browser.
  */
@@ -109,7 +109,7 @@ export function runDashboard(args: DashboardArgs, env: Record<string, string | u
     scope: LOCAL_ONLY,
     ...loadFigures(home, io.stderr),
   };
-  // A ledger is "connected" when a credentials file exists or a pull left files (nothing is parsed or resolved here: only `--refresh` makes a request, and the CLI does that first); otherwise the page is as before (ADR 0039).
+  // A ledger is "connected" when a credentials file exists or a pull left files (nothing is parsed or resolved here: only `--refresh` makes a request, and the CLI does that first); otherwise the page is as before (docs/features/spend-report.md).
   if (existsSync(credentialsPath(home)) || listLedgerAccounts(home).length > 0) {
     const spend = readSpendRows(refreshIndex(home, io.stderr).path);
     const report = buildReport({

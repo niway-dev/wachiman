@@ -194,7 +194,7 @@ export function writeAll(fd: number, text: string) {
 
 /**
  * The command a run executes. A `threads` run whose trigger is a review comment and whose request asks
- * a question is `comment`: it is answered in the thread (ADR 0032 decision 4). Everything else keeps
+ * a question is `comment`: it is answered in the thread (docs/features/ask.md, decision "A line comment that invokes the mention is answered in its thread"). Everything else keeps
  * its command.
  */
 export function routeMode(mode: string, commentLine: ReviewLineComment | undefined, request: string, keyword: string) {
@@ -202,7 +202,7 @@ export function routeMode(mode: string, commentLine: ReviewLineComment | undefin
 }
 
 /**
- * The review comment a question was written on, from the workflow's environment (ADR 0032 decision 4).
+ * The review comment a question was written on, from the workflow's environment (docs/features/ask.md, decision "A line comment that invokes the mention is answered in its thread").
  * Unset when the run is not about a review comment. Only the numbers and the path are read; the
  * comment's text is `REQUEST`.
  */
@@ -295,8 +295,8 @@ async function runWizard(
 }
 
 /**
- * `wachiman reset-confidence <pr> [--commit <sha>]`: the first step of a review run (ADR 0033
- * decision 14). It rewrites the PR Confidence block to `cannot say` for the commit under review
+ * `wachiman reset-confidence <pr> [--commit <sha>]`: the first step of a review run (docs/features/pr-confidence.md,
+ * decision "The review body is the record"). It rewrites the PR Confidence block to `cannot say` for the commit under review
  * before the push wait, so a run cancelled during it leaves no letter from an older commit. No
  * model, no provider. A failure inside the reset itself (reading or writing the description) is a
  * warning and the exit code stays 0. A usage or configuration error is not: a bad pull request
@@ -422,13 +422,13 @@ export async function main(argv: string[], env: Record<string, string | undefine
       return await runUsage(argv.slice(1), env, { stdout: (text) => writeAll(1, text), stderr: (line) => console.error(line) });
     }
     if (mode === "ledger") {
-      // Before extractRepoDir: no repository is read. The only command that contacts the ledger (ADR 0039).
+      // Before extractRepoDir: no repository is read. The only command that contacts the ledger (docs/features/spend-report.md).
       const parsed = parseLedgerArgs(argv.slice(1));
       if ("help" in parsed) return (writeAll(1, commandHelp(["ledger"])!), 0);
       return await runLedger(parsed, env, { stdout: (text) => writeAll(1, text), stderr: (text) => void process.stderr.write(text) });
     }
     if (mode === "pr-state") {
-      // Before extractRepoDir: no clone is read, so `--repo-dir` is a usage error here. Read-only: it never posts (ADR 0060).
+      // Before extractRepoDir: no clone is read, so `--repo-dir` is a usage error here. Read-only: it never posts (docs/features/pr-state.md).
       const parsed = parsePrStateArgs(argv.slice(1));
       if ("help" in parsed) return (writeAll(1, commandHelp(["pr-state"])!), 0);
       const io = { stdout: (text: string) => writeAll(1, text), stderr: (line: string) => console.error(line) };
@@ -537,8 +537,8 @@ export async function main(argv: string[], env: Record<string, string | undefine
       console.error("WACHIMAN_READ_DEPS is ignored: it works only in wachiman local.");
     }
     const commentLine = mode === "review" ? undefined : readCommentLine(env);
-    // A thread reply that asks a question is answered in its thread, as a line question (ADR 0032
-    // decision 4); the rest of the thread-only run is unchanged. Its trigger is the question's, not
+    // A thread reply that asks a question is answered in its thread, as a line question (docs/features/ask.md
+    // (line comments)); the rest of the thread-only run is unchanged. Its trigger is the question's, not
     // an automatic run's, so it does not spend from the automatic ceiling.
     const effective = routeMode(mode, commentLine, env.REQUEST ?? "", loaded.mention);
     const routed =

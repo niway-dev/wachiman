@@ -1,5 +1,5 @@
 /**
- * The review state block (ADR 0060): one versioned JSON object, base64url-encoded in an HTML
+ * The review state block (docs/features/pr-state.md): one versioned JSON object, base64url-encoded in an HTML
  * comment, that the engine writes in the signed footer of every review it posts. It says what the
  * review is (complete, partial, scoped, not reviewed and why) and counts its findings by severity
  * and by placement. It never holds finding text.

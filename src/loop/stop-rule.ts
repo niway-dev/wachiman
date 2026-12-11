@@ -1,5 +1,5 @@
 /**
- * The stop rule of `wachiman loop` (ADR 0034 decision 5), pure: no filesystem, no git, no model.
+ * The stop rule of `wachiman loop` (docs/features/review-loop.md, stop rule), pure: no filesystem, no git, no model.
  * The command gathers one `LoopFinding` per finding the loop has seen and this module says which
  * of them keep the loop open.
  *

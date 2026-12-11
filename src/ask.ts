@@ -1,5 +1,5 @@
 /**
- * The ask core (ADR 0032): one prompt, one structured answer, one rendering. It knows nothing
+ * The ask core (docs/features/ask.md): one prompt, one structured answer, one rendering. It knows nothing
  * about GitHub. The caller gathers the material, checks each reference against its checkout and
  * posts the text. The pull request comment is the first caller; line comments and `wachiman ask`
  * will call the same functions.
@@ -13,7 +13,7 @@ import { validate } from "./json-schema";
 /**
  * One reference a section makes: a line the model read, in a file of the checkout. In an answer
  * grounded in a distributed-repo review it may instead name a sibling: `member` and the commit `sha`
- * (7 characters or more) the line was read at (ADR 0043 decision 2). Absent means the reviewed head.
+ * (7 characters or more) the line was read at (docs/features/distributed-repo.md, "A reference is {member, sha, path, line}"). Absent means the reviewed head.
  */
 export interface AskRef {
   path: string;

@@ -429,7 +429,7 @@
       }
     },
     "riskMap": {
-      "description": "The risk map (ADR 0031): the level, the checked facts and judgement items behind it, the files to read first. Only version 2 has it.",
+      "description": "The risk map (docs/features/risk-map.md): the level, the checked facts and judgement items behind it, the files to read first. Only version 2 has it.",
       "type": "object",
       "additionalProperties": false,
       "required": ["level", "floor", "facts", "judgement", "pathReasons", "readFirst", "unreadFiles", "droppedFacts"],
@@ -526,7 +526,7 @@
       }
     },
     "fidelity": {
-      "description": "PR Confidence (ADR 0033): the claims in the pull request title and body, the changed files nothing explains, and the grade the engine computed from them. Only the version 2 result of a pull request review has it; local reviews and version 1 never do.",
+      "description": "PR Confidence (docs/features/pr-confidence.md): the claims in the pull request title and body, the changed files nothing explains, and the grade the engine computed from them. Only the version 2 result of a pull request review has it; local reviews and version 1 never do.",
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -683,7 +683,7 @@
       "items": {
         "$ref": "#/$defs/Sibling"
       },
-      "description": "Present only when the review ran with `--distributed-repo` (ADR 0042 to 0044): every sibling of the run, those read and those not cloned or not watched. Only version 2 has it; a result with it has no version 1 form."
+      "description": "Present only when the review ran with `--distributed-repo` (docs/features/distributed-repo.md, docs/features/workspace-contracts.md): every sibling of the run, those read and those not cloned or not watched. Only version 2 has it; a result with it has no version 1 form."
     },
     "workspaceContractsApplied": {
       "type": "array",
@@ -709,7 +709,7 @@
           "description": "The members that were read and are not `public`."
         }
       },
-      "description": "Present when any sibling that was read is not public (ADR 0042 decision 5): the result must not be written to a place others can read. The GitHub sink refuses a result that carries it."
+      "description": "Present when any sibling that was read is not public (docs/features/distributed-repo.md, \"The label\"): the result must not be written to a place others can read. The GitHub sink refuses a result that carries it."
     },
     "removedSiblingReferences": {
       "type": "integer",
@@ -995,7 +995,7 @@
           "enum": ["Important", "Nit", "Pre-existing"]
         },
         "priority": {
-          "description": "The finding priority, derived by the engine from the final severity, confidence and topic after verification (ADR 0059); never taken from a model. Optional: a result written before it existed has none.",
+          "description": "The finding priority, derived by the engine from the final severity, confidence and topic after verification (docs/features/finding-priority.md); never taken from a model. Optional: a result written before it existed has none.",
           "enum": ["must", "should", "could", "fyi"]
         },
         "rank": {
@@ -1013,7 +1013,7 @@
           "items": {
             "$ref": "#/$defs/SiblingReference"
           },
-          "description": "References into a sibling this finding makes in its text, each checked against the snapshot of that member at that commit (ADR 0043). Only a distributed-repo review has it."
+          "description": "References into a sibling this finding makes in its text, each checked against the snapshot of that member at that commit (docs/features/distributed-repo.md). Only a distributed-repo review has it."
         },
         "sources": {
           "type": "array",
@@ -1396,7 +1396,7 @@
         },
         "visibility": {
           "enum": ["public", "private"],
-          "description": "A member the manifest does not mark `public` is `private` (ADR 0042 decision 3)."
+          "description": "A member the manifest does not mark `public` is `private` (docs/features/distributed-repo.md, \"Destination first\")."
         },
         "contracts": {
           "type": "array",

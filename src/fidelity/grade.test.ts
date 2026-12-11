@@ -1,4 +1,4 @@
-/** The grade table of ADR 0033 / spec section 3: first matching row wins. Pure, no model. */
+/** The grade table of docs/features/pr-confidence.md and docs/pr-confidence.md: first matching row wins. Pure, no model. */
 import { describe, expect, test } from "bun:test";
 import { KIND_LEVEL, buildRiskMap } from "../risk";
 import { FACT_LEVEL, buildFidelity, computeGrade, groupByFile, trialBound, type GradeInput } from "./grade";

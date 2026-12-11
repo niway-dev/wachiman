@@ -97,7 +97,7 @@ Only three parts of that are held by code:
   commit that exists; otherwise the origin stays `unknown`. A verdict that cites nothing that
   exists, or names a line outside its snapshot, does not drop or confirm anything: the finding
   is posted as `inconclusive`. Repository instructions cannot change any of this, and the tier
-  word is never taken from the model ([ADR 0030](adr/0030-review-result-2-carries-verification-and-origin-with-an-explicit-downgrade-to-1.md)).
+  word is never taken from the model ([review core](features/review-core.md#decisions), decision "Origin is its own field, derived from evidence, never a severity").
 - **Held by the engine, for contracts:** each answer to a flow question has the right shape, and
   every `file:line` it cites exists in the checked-out head. That checks existence, not truth: an
   answer can cite real lines and still be wrong, and the engine does not judge it.

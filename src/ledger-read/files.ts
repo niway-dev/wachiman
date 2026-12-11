@@ -1,5 +1,5 @@
 /**
- * The ledger as files on the laptop (ADR 0039): `<home>/ledger/<account>/<day>.json` holds the entries
+ * The ledger as files on the laptop (docs/features/spend-report.md): `<home>/ledger/<account>/<day>.json` holds the entries
  * of one UTC day, replaced as a whole by each pull, and `pull.json` beside them holds when the pull
  * happened, the days it covered and the limits the ledger reported. These files are the record; the
  * SQLite index is rebuilt from them. No token is ever written here.

@@ -1,19 +1,18 @@
 # A risk map on every review, and questions about the change
 
-- **Status:** proposed 2026-11-11. **Partly implemented:** the risk map (ADR 0031) on branch
+- **Status:** proposed 2026-11-11. **Partly implemented:** the risk map (the [risk map](../features/risk-map.md) feature doc) on branch
   `feat/risk-map-core` and the stack after it; the ask core, its pull request path and
-  `wachiman ask` (ADR 0032) on `feat/ask-core`, `feat/ask-line-comments-and-askers` and
+  `wachiman ask` (the [ask](../features/ask.md) feature doc) on `feat/ask-core`, `feat/ask-line-comments-and-askers` and
   `feat/local-ask`. Not yet run in a real workflow or against a real provider. Written on Claude
   Fable 5.2.
 - **Date:** 2026-11-11
 - **Issue:** [#170](https://github.com/niway-dev/wachiman/issues/170)
-- **Creates:** [ADR 0031](../adr/0031-a-risk-map-whose-level-the-engine-computes-from-checked-facts.md)
-  (risk map), [ADR 0032](../adr/0032-one-ask-core-for-pull-request-and-laptop-grounded-in-the-review.md)
-  (ask). **Numbering:** `main` holds up to 0030; open branches hold 0014–0015 (#80), 0017–0018
-  (#90), 0021–0022 (#124, #129) and 0024–0026 (#135). 0031 is the first free number.
+- **Creates:** [risk map](../features/risk-map.md#decisions)
+  (risk map), [ask](../features/ask.md#decisions)
+  (ask).
 - **Reuses:** ADR 0003 (labels), ADR 0009 and ADR 0016 (the model proposes, the engine decides),
   ADR 0012 (per-PR ceiling), ADR 0019 (one core behind ports; local promise), ADR 0020 (history),
-  ADR 0030 (result `/2`). **Amends:** one non-goal of ADR 0008 (see decision 8).
+  the review-core result `/2` decision ([review core](../features/review-core.md#decisions)). **Amends:** one non-goal of ADR 0008 (see decision 8).
 
 ## Summary (one minute)
 
@@ -28,18 +27,18 @@ review panel, or `wachiman ask` on the laptop. Both use the review's own result 
 contracts, coverage), and the engine checks every file and line they cite. That is what a chat
 agent reading the same diff does not give.
 
-| # | Decision | Why | ADR |
+| # | Decision | Why | Recorded in |
 | --- | --- | --- | --- |
-| 1 | The risk level is computed by the engine from path rules and model-reported **risk facts**; the model never picks the level | Model-picked scores were close to random in Greptile's published attempt; a rule can be read, tested and corrected | 0031 (new) |
-| 2 | Risk facts come from a closed list of kinds, each with a `path:line` the engine checks, reported by the batch calls the review already makes | No extra call; same check as a finding's line; reuses `RISK_RULES` | 0031 (new) |
-| 3 | Three named levels with their reasons shown; no number, no gate, no approval | A bare score cannot be argued with; README already refuses approval and merge gating | 0031 (new) |
-| 4 | The map is one section at the top of the review and an optional `riskMap` field in result `/2`. "Read first" is in every review, also when there are no facts; then the map is two lines | Same result on both surfaces. Telling the person where to look is the fixed part (owner, 2026-11-11); small changes must still stay quiet | reuses 0030, 0019 |
-| 5 | One `ask` core serves the pull request comment, the line comment and `wachiman ask` | One prompt, one format, one set of tests | 0032 (new) |
-| 6 | The ask prompt carries the latest review result; with none, the answer says so | This is the difference from a chat agent | 0032 (new) |
-| 7 | An answer's references are structured fields; the engine removes any that do not exist at the head commit and says how many | A wrong reference costs the reader more than a missing one | 0032 (new) |
-| 8 | A line comment that invokes the mention is answered in its own thread; Wachiman still never resolves a human thread and never answers one that does not invoke it | Owner's request: ask from the review panel. Scope follows where you comment, as in Qodo and Graphite | 0032 (new), amends 0008 |
-| 9 | The operator may always ask. `askers: write` opts a repository in to collaborators with write access; nobody else, ever. Non-operator questions spend from a per-PR ask ceiling | The owner reviews teammates' PRs; an upgrade must not widen who can spend | 0032 (new) |
-| 10 | No stored conversation. A follow-up on GitHub reads the thread it is in; on the laptop the developer's agent holds the conversation and calls `wachiman ask --format json` | No service (ADR 0001); Claude Code already converses well, so Wachiman supplies checked material instead of competing | 0032 (new) |
+| 1 | The risk level is computed by the engine from path rules and model-reported **risk facts**; the model never picks the level | Model-picked scores were close to random in Greptile's published attempt; a rule can be read, tested and corrected | risk-map (new) |
+| 2 | Risk facts come from a closed list of kinds, each with a `path:line` the engine checks, reported by the batch calls the review already makes | No extra call; same check as a finding's line; reuses `RISK_RULES` | risk-map (new) |
+| 3 | Three named levels with their reasons shown; no number, no gate, no approval | A bare score cannot be argued with; README already refuses approval and merge gating | risk-map (new) |
+| 4 | The map is one section at the top of the review and an optional `riskMap` field in result `/2`. "Read first" is in every review, also when there are no facts; then the map is two lines | Same result on both surfaces. Telling the person where to look is the fixed part (owner, 2026-11-11); small changes must still stay quiet | reuses review-core result `/2`, 0019 |
+| 5 | One `ask` core serves the pull request comment, the line comment and `wachiman ask` | One prompt, one format, one set of tests | ask (new) |
+| 6 | The ask prompt carries the latest review result; with none, the answer says so | This is the difference from a chat agent | ask (new) |
+| 7 | An answer's references are structured fields; the engine removes any that do not exist at the head commit and says how many | A wrong reference costs the reader more than a missing one | ask (new) |
+| 8 | A line comment that invokes the mention is answered in its own thread; Wachiman still never resolves a human thread and never answers one that does not invoke it | Owner's request: ask from the review panel. Scope follows where you comment, as in Qodo and Graphite | ask (new), amends 0008 |
+| 9 | The operator may always ask. `askers: write` opts a repository in to collaborators with write access; nobody else, ever. Non-operator questions spend from a per-PR ask ceiling | The owner reviews teammates' PRs; an upgrade must not widen who can spend | ask (new) |
+| 10 | No stored conversation. A follow-up on GitHub reads the thread it is in; on the laptop the developer's agent holds the conversation and calls `wachiman ask --format json` | No service (ADR 0001); Claude Code already converses well, so Wachiman supplies checked material instead of competing | ask (new) |
 
 ## Open questions
 

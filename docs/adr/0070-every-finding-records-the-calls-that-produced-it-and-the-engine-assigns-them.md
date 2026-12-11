@@ -4,7 +4,7 @@
   `patrol`, `k9:<unit id>` and `engine` sources, deduplication keeps their union, the `/2` result
   and the index (schema version 4) carry them, and nothing depends on them. `prompt` is typed but
   not produced. Decision 6 (the comment mark) is not built. Design: [own review prompt](../specs/2026-12-03-own-review-prompt-design.md), layer 1.
-  Builds on [ADR 0035](0035-a-rebuildable-sqlite-index-beside-the-run-files.md) (the index is
+  Builds on [local store](../features/local-store.md#decisions) (the index is
   rebuilt from the run files).
 - **Date:** 2026-12-03
 
@@ -38,7 +38,7 @@ Three things need that fact:
    produced after this change.
 2. **The engine assigns it.** The source is set when the engine reads a call's output. It is not in
    the schema sent to the model, so a model can neither claim nor see a source. This follows the
-   rule of [ADR 0059](0059-the-finding-priority-is-derived-from-a-calibration-table.md) for
+   rule of [finding priority](../features/finding-priority.md#decisions) for
    priority: the model never supplies it.
 3. **Deduplication keeps the union.** When two findings share a key, the kept finding carries both
    findings' sources. Which finding is kept does not change (except on a severity tie, see the

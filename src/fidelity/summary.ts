@@ -1,5 +1,5 @@
 /**
- * The short PR Confidence result the review comment carries (ADR 0033 decision 14: the review body
+ * The short PR Confidence result the review comment carries (docs/features/pr-confidence.md, decision "The review body is the record": the review body
  * is the record, the description holds a mirror). One line. A reason can hold a claim's text, which
  * comes from the author, so each reason goes through `inertText`: one line that cannot open a
  * link, a code span, a tag, an autolink or a mention.

@@ -6,7 +6,7 @@ on:
 permissions:
   contents: read
 jobs:
-  # The tests run in four parallel jobs, split by scripts/test-shard.ts (why: ADR 0061, amendment 2026-12-02).
+  # The tests run in four parallel jobs, split by scripts/test-shard.ts (why: docs/features/development-toolchain.md, Gotchas).
   # scripts/test-shard.ts splits the files by recorded time (scripts/test-timings.json) and its
   # --check step fails when a file it finds would be in no shard or in two, or when a tracked test
   # file is outside what it finds; each shard also checks that Bun ran as many files as it listed.
@@ -65,7 +65,7 @@ jobs:
         run: |
           echo "tests: $RESULT"
           [ "$RESULT" = success ]
-  # ADR 0061 and its 2026-12-02 amendment.
+  # Format, lint and typecheck: docs/features/development-toolchain.md.
   format:
     runs-on: ubuntu-latest
     timeout-minutes: 5

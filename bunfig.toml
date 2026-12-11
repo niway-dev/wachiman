@@ -5,7 +5,7 @@
 [install]
 auto = "disable"
 
-# Development tooling only (ADR 0061). The sections below are read by `bun fmt` and `bun lint`, and ignored
+# Development tooling only (docs/features/development-toolchain.md). The sections below are read by `bun fmt` and `bun lint`, and ignored
 # when the engine runs; they are not runtime settings and never need a `preload` or an `env`.
 # `bun fmt` leaves Markdown, TOML, test fixtures and the templates alone: tests compare those byte for byte.
 [fmt]

@@ -16,7 +16,7 @@ import {
   type ReviewState,
 } from "./engine";
 
-// ADR 0036: what a partial review records so that the next run can resume. The marker is read only
+// docs/features/incremental-review.md: what a partial review records so that the next run can resume. The marker is read only
 // from the engine's signed footer, and any file name GitHub allows must survive it.
 
 const SHA = "abc1234def5678";

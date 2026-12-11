@@ -141,7 +141,7 @@ the output. A summary over the size cap is not sent.
 - `README.md`, [local-review.md](../local-review.md), [faq.md](../faq.md): "sends no telemetry"
   becomes "sends no telemetry unless you opted in (in `wachiman init` or with
   `wachiman telemetry on`)".
-- ADR 0019 decision 5, ADR 0039 and ADR 0042, by [ADR 0065](../adr/0065-usage-metrics-are-sent-only-after-opt-in-and-never-carry-an-account-identifier.md).
+- ADR 0019 decision 5, the [spend report](../features/spend-report.md) feature doc and the [distributed-repo review](../features/distributed-repo.md) feature doc, by [ADR 0065](../adr/0065-usage-metrics-are-sent-only-after-opt-in-and-never-carry-an-account-identifier.md).
 - The network-call inventory test behind on-your-machine.md gains the new call site.
 - An entry in `wachimanDataCollection` in `package.json` (printed by `wachiman upgrade`) and a
   `CHANGELOG.md` call-out, as CONTRIBUTING.md requires for any change that sends usage data.

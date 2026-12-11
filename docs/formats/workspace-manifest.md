@@ -4,8 +4,8 @@ Two files tell a distributed-repo review which repositories belong together. Wac
 the keys below and ignores every other key; the workspace kit that creates the coordinator folder
 owns the manifest. Names in the examples are invented. Design:
 [the distributed-repo review spec](../specs/2026-11-13-distributed-repo-review-design.md),
-[ADR 0043](../adr/0043-sibling-references-carry-the-member-and-the-commit.md) (snapshots) and
-[ADR 0044](../adr/0044-contracts-name-a-source-of-truth-and-a-version-rule.md) (contracts and version rules).
+the [distributed-repo review](../features/distributed-repo.md) (snapshots) and
+[workspace contracts](../features/workspace-contracts.md) (contracts and version rules) feature docs.
 The code is `src/workspace/`.
 
 ## `workspace.manifest.json`

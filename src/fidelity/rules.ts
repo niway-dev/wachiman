@@ -1,5 +1,5 @@
 /**
- * The fixed rules that explain a changed file without a claim (ADR 0033 decision 2): lockfiles,
+ * The fixed rules that explain a changed file without a claim (docs/features/pr-confidence.md, fixed rules): lockfiles,
  * generated files, formatting-only changes and tests of a confirmed claim. The list is short on
  * purpose and decided by the engine, never by the model: a file no rule here covers, and no claim
  * explains, is reported as unexplained. Rules look at the path, and at the diff only for

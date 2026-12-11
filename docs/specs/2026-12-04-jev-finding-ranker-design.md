@@ -53,7 +53,7 @@ flowchart LR
 | 6 | In CI, `ranker` is read like `model`, `effort` and `mode`: workflow input or environment, then `.wachiman.yml` at the base commit, then off. Locally, the file is ignored: only `--ranker jev` or `WACHIMAN_RANKER=jev` turns it on | A pull request's edit to `.wachiman.yml` must not turn on a service that receives the repository's code. Input and environment values come from the caller workflow, the same trust ADR 0001 accepts for the Anthropic key. Local reviews often run on code that must not leave the machine | reuses 0049, 0072 (new) |
 | 7 | When the key is missing or a call fails, that finding stays unscored and visible in To consider. The review proceeds. Run details names the status (`ran`, `none` when no finding was eligible, `no-key`, `partial` with the unscored count, or `failed`) | A ranking aid must never block or change a review it could not run | 0071 (new) |
 | 8 | Jev cost is priced from a table and counted in the run cost at the end of the cost line, the budget estimate and the ledger. Its tokens and dollars are itemized in Run details, so the cost line keeps its shape. On a subscription run, the line's "estimate, not a bill" note covers the Claude part only; Run details marks the Jev dollars as billed. The spend ceiling counts the total, the cautious side. A call that ends without an answer (timeout, step cap, error after sending) is counted at an estimate of its input tokens, marked as an estimate, as the engine counts a model call that dies without a result | Every paid call is counted (ADR 0062, ADR 0021) | reuses 0062, 0021 |
-| 9 | Order inside To consider changes when the ranker runs. Once implemented, this amends ADR 0059 decision 10 ("the order of findings is unchanged") for Consider only | The priority trial compares words, and the Jev order applies to both of its arms equally | 0071 (new), amends 0059 |
+| 9 | Order inside To consider changes when the ranker runs. Once implemented, this amends the [finding priority](../features/finding-priority.md) trial's "the order of findings is unchanged" for Consider only | The priority trial compares words, and the Jev order applies to both of its arms equally | 0071 (new), amends finding-priority |
 
 ## Layers
 
@@ -108,7 +108,7 @@ a constraint T is fitted under (AC16); it becomes a stop only when no T meets it
 - The key appears in a log, the result JSON or the comment.
 - A cited line falls outside the file (deleted file, or a finding with no line), and the state builder throws.
 - The Jev cost is missing from the cost line or the ledger, so the budget gate under-counts.
-- The comment's size fitting drops "Probably minor" before lower slots, or drops a slot that ADR 0055 says is never dropped.
+- The comment's size fitting drops "Probably minor" before lower slots, or drops a slot that [review comment](../features/review-comment.md#contracts) says is never dropped.
 - The rule silently changes between releases, so results JSON from two versions cannot be compared.
 
 ## Acceptance criteria
@@ -199,7 +199,7 @@ the body and the evidence stay in the result JSON and the local report.
 
 **This is an exception to the layout spec's size-fitting paragraph**, which keeps every threadless row
 of slot 6 and shrinks only the threaded ones to a count. Once implemented, ADR 0071 amends that
-paragraph (and ADR 0055 where it restates it): after the slots already dropped before slot 6 (12, 11, 13,
+paragraph (and [review comment](../features/review-comment.md) where it restates it): after the slots already dropped before slot 6 (12, 11, 13,
 13a, 14, 10, 9), "Probably minor" rows first lose their paragraph and Track record and become one line
 each (number, location, title, priority word), before any main row of To consider is touched. Only if those lines still do not fit
 does the rest become a count naming the result JSON. That is reachable only by reviews too large for
@@ -226,7 +226,7 @@ needs no new code, and the other two need the reporting work of AC15 (layer 2):
 For a CI-only repository, the reopen conditions are checked on the demo-shop runs and the blind
 sample, not on replies.
 
-The priority trial (ADR 0059) keeps every finding in its denominators, as decision 6 there requires:
+The priority trial ([finding priority](../features/finding-priority.md)) keeps every finding in its denominators, as decision 6 there requires:
 nothing is dropped from a count. Its reports split each cell by section, so a lower answered rate in
 "Probably minor" shows up instead of diluting the main rows. The section is not a key of the
 calibration table. It changes neither severity nor confidence, the table's keys, and the judged
@@ -257,4 +257,4 @@ Anthropic key.
 
 - State of the art: CodeRabbit `reviews.profile: quiet` keeps only the important comments inline and groups the rest in the summary ([docs](https://docs.coderabbit.ai/reference/configuration)). Greptile has `strictness` and a `collapsible` confidence section ([docs](https://www.greptile.com/docs/code-review-bot/greptile-json)). Qodo PR-Agent removes suggestions below a score threshold (setting names reported by third parties, not verified). Cursor Bugbot filters inside its pipeline and reports no precision or recall ([blog](https://cursor.com/blog/building-bugbot)). This spec relocates, as CodeRabbit and Greptile do, and does not remove.
 - Jev API: `POST /v1/systemone`, a `score` question with 2 to 10 ordered criteria, an answer with `score`, `probabilities` and `confidence`, and a 64k context ([docs](https://docs.typesafe.ai/primitives/score), [models](https://docs.typesafe.ai/models)).
-- Related decisions: ADR 0003 (severity), ADR 0027 (the verifier drops only with a disproof), [repository settings](../features/repository-settings.md) (settings read from the base), ADR 0055 (comment slots), [repository memory](../features/repository-memory.md) (muting limited to Consider and Info), ADR 0059 (priority trial), ADR 0062 and ADR 0021 (budgets), ADR 0064 (new behavior is opt-in), the [comment layout spec](2026-11-14-review-comment-layout-design.md), the [calibrated priority spec](2026-11-18-calibrated-finding-priority-design.md) (which rejects "dropping or capping low-priority findings before posting"; this spec does neither), and the [verifier](../features/verify.md), "Opus by default, independent of the reviewer." (the role that decides is not made cheaper). Jev decides no drop and no label, only order and section.
+- Related decisions: ADR 0003 (severity), ADR 0027 (the verifier drops only with a disproof), [repository settings](../features/repository-settings.md) (settings read from the base), [review comment](../features/review-comment.md) (comment slots), [repository memory](../features/repository-memory.md) (muting limited to Consider and Info), [finding priority](../features/finding-priority.md) (priority trial), ADR 0062 and ADR 0021 (budgets), ADR 0064 (new behavior is opt-in), the [comment layout spec](2026-11-14-review-comment-layout-design.md), the [calibrated priority spec](2026-11-18-calibrated-finding-priority-design.md) (which rejects "dropping or capping low-priority findings before posting"; this spec does neither), and the [verifier](../features/verify.md), "Opus by default, independent of the reviewer." (the role that decides is not made cheaper). Jev decides no drop and no label, only order and section.

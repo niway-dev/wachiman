@@ -346,7 +346,7 @@ jobs:
         with:
           bun-version: ${{ inputs.bun_version }}
 
-      # PR Confidence (ADR 0033 decision 14): before the push wait and with no model call, the
+      # PR Confidence (docs/features/pr-confidence.md, decision "The review body is the record"): before the push wait and with no model call, the
       # description block becomes "cannot say" for the commit under review. A run that fails later
       # leaves no grade of an older commit.
       # It is best-effort: a failure is a warning and never stops the review.
@@ -506,7 +506,7 @@ jobs:
           # against `auto_budget_usd`.
           WACHIMAN_TRIGGER: ${{ github.event.action }}
           WACHIMAN_CONFIDENCE: ${{ inputs.pr_confidence }}
-        # Bun's working directory is `engine/`, which this repository owns. `--config=`, not `-c`: ADR 0061, amendment 2026-12-02.
+        # Bun's working directory is `engine/`, which this repository owns. `--config=`, not `-c`: docs/features/development-toolchain.md, Gotchas.
         working-directory: engine
         run: bun --no-env-file --config=bunfig.toml src/cli.ts review "$PR" --repo-dir "$GITHUB_WORKSPACE/head"
 
@@ -607,7 +607,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
           WACHIMAN_COMMENT_AUTHOR: ${{ github.event.comment.user.login }}
-          # The reply's text and place: a question in a thread is answered in it (ADR 0032 decision 4).
+          # The reply's text and place: a question in a thread is answered in it (docs/features/ask.md, decision "A line comment that invokes the mention is answered in its thread").
           # Environment only, never interpolated into the script.
           REQUEST: ${{ github.event.comment.body }}
           WACHIMAN_COMMENT_ID: ${{ github.event.comment.id }}
@@ -646,7 +646,7 @@ jobs:
     # The operator's login starts a run. So does a comment that starts with the mention from an OWNER,
     # MEMBER or COLLABORATOR (`author_association` is `OWNER` for a user-owned repository but `MEMBER`
     # in an organisation), and only when `askers` is `write`: a cheap pre-filter only. The engine
-    # refuses every such comment unless GitHub confirms the author's write access (ADR 0032 decision 9).
+    # refuses every such comment unless GitHub confirms the author's write access (docs/features/ask.md, contract "Who is answered").
     if: |
       github.event_name == 'issue_comment' &&
       github.event.issue.pull_request &&

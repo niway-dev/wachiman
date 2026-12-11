@@ -1,5 +1,5 @@
 /**
- * `wachiman pr-state --wait` (ADR 0060 decision 8): a bounded loop over `readPrState`.
+ * `wachiman pr-state --wait` (docs/features/pr-state.md): a bounded loop over `readPrState`.
  *
  * The loop reads the state at most once per interval and stops at the first answer that is not
  * `wait`, or at the timeout. `gh event listen` is optional acceleration: an event only wakes the

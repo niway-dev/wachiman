@@ -161,7 +161,7 @@ What to know before choosing it:
 - **The trust rule is the same as for the key.** Anyone who can push a branch of the repository
   can change the workflow and read the token. A personal plan is under Anthropic's consumer
   terms (training setting, retention); a Team or Enterprise plan is under commercial terms.
-  [ADR 0037](adr/0037-the-actions-review-can-run-on-a-claude-code-subscription-token.md) records
+  [Model providers](features/providers.md#decisions) records
   the decision.
 - **The token lasts a year.** When it expires or is revoked, calls are refused with an
   authentication error; make a new one with the same steps.

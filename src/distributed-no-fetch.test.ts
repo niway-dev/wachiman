@@ -1,5 +1,5 @@
 /**
- * A distributed-repo review never touches the network (ADR 0043): `git` on PATH is a wrapper that
+ * A distributed-repo review never touches the network (docs/features/distributed-repo.md, "Snapshots only"): `git` on PATH is a wrapper that
  * refuses fetch, pull, clone and ls-remote and writes down every call, and `gh` always fails. Each
  * version rule runs through the real CLI, and so does `ask` on a stored review. The wrapper must never
  * have refused anything. Names are invented; no model, no network.

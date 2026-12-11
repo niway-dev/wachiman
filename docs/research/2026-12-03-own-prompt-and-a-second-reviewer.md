@@ -111,7 +111,7 @@ briefed without the main session's conclusions. Both rejected it as one change. 
 3. **Reading the prompt at the base commit protects who writes the task, not what the task makes
    the model read.** With Claude Code the tool list has no shell; with Codex it does. What a call
    may read has to be enforced outside the prompt
-   ([ADR 0042](../adr/0042-what-a-run-may-read-depends-on-where-its-output-goes.md)).
+   ([distributed-repo review](../features/distributed-repo.md), decision "Read by destination").
 4. **A noise filter is a new rule.** The verifier drops a finding only on a disproof whose path and
    line exist ([verification](../features/verify.md)).
    A reviewer that removes findings on judgment needs its own decision.

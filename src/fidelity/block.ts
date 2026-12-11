@@ -1,5 +1,5 @@
 /**
- * The PR Confidence block in a pull request description (ADR 0033 decisions 7 and 14, spec "The
+ * The PR Confidence block in a pull request description (docs/features/pr-confidence.md, decision "The review body is the record", spec "The
  * description block"). The review body is the record; this block is a mirror of it between two
  * markers. `renderBlock` writes the grade, `cannotSayBlock` writes the reset that goes in before
  * any model call, and `upsertBlock` puts either into a body without touching a byte outside the

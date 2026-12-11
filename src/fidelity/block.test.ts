@@ -1,4 +1,4 @@
-/** The description block (ADR 0033 decisions 7 and 14, spec "The description block"). Pure string work. */
+/** The description block (docs/features/pr-confidence.md, decision "The review body is the record", spec "The description block"). Pure string work. */
 import { describe, expect, test } from "bun:test";
 import { BLOCK_END, BLOCK_START, blockDigest, blockRegions, claimsDigest, stripBlock } from "./digest";
 import { buildFidelity, type GradeInput } from "./grade";

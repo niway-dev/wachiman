@@ -3,12 +3,11 @@
 - **Status:** proposed 2026-11-11. Nothing here is implemented. Written on Claude Fable 5.2.
 - **Date:** 2026-11-11
 - **Issue:** [#181](https://github.com/niway-dev/wachiman/issues/181)
-- **Creates:** [ADR 0033](../adr/0033-a-fidelity-grade-the-engine-computes-from-checked-claims.md)
-  (PR Confidence), [ADR 0034](../adr/0034-a-review-loop-driven-by-the-cli-that-never-edits-code.md)
-  (review loop), [ADR 0035](../adr/0035-a-rebuildable-sqlite-index-beside-the-run-files.md)
-  (local index). **Numbering:** `main` holds up to 0032; open pull requests hold 0014, 0015, 0017,
-  0018, 0021, 0022 and 0024 to 0026.
-- **Amends:** ADR 0031 (a grade now reads the risk map; the map itself stays "not a verdict") and
+- **Creates:** [PR Confidence](../features/pr-confidence.md#decisions)
+  (PR Confidence), [review loop](../features/review-loop.md#decisions)
+  (review loop), [local store](../features/local-store.md#decisions)
+  (local index).
+- **Amends:** the [risk map](../features/risk-map.md) feature doc (a grade now reads the risk map; the map itself stays "not a verdict") and
   ADR 0020 (its first reopen condition is met by the loop).
 
 ## Summary (one minute)
@@ -25,27 +24,27 @@ Three slices, built in this order.
 3. **Local store.** A SQLite index rebuilt from the history run files, and a local page that shows
    spend, findings, loop rounds and how the PR Confidence trial is going.
 
-| # | Decision | Why | ADR |
+| # | Decision | Why | Recorded in |
 | --- | --- | --- | --- |
-| 1 | `wachiman loop` runs one round per call: a local review, a comparison with the previous round, an outcome. The agent fixes between calls. The CLI never edits code | The agent keeps no books in prose; retries, finding tracking and the stop rule live in tested code. The README promise that Wachiman changes no code stays true | 0034 (new) |
-| 2 | Result `/2` carries each finding's history id when history is on. The loop turns history on | The agent and the CLI need one name for a finding. Today the id is only printed in the stderr history block (`src/sinks/common.ts:215-229`) | 0034 |
-| 3 | `loop` has its own exit codes: `0` converged, `10` findings still open, `11` stopped without converging, `2` usage. `local` keeps its codes | `local` exits `0` whenever a review ran (`src/local.ts:234-237`), so a caller cannot branch on it | 0034 |
-| 4 | Round 1 reviews the whole range. Later rounds review the commits since the previous round's head, as an ordinary range. Earlier findings are carried in the loop's own ledger (ADR 0034, amended 2026-11-12) | Meets ADR 0020's first reopen condition without skipping files by history, so the prompt stays the one GitHub mode uses | 0034, amends 0020 |
-| 5 | The loop stays open while a 🔴 Blocker or 🟠 Fix (ADR 0003) is `new`, `open` or `not-repeated`, not refuted by the verifier and not judged `wrong` with a reason. A finding is released without a judgement only when its lines changed and the round that read that change did not report it again; the loop decides this itself from the round's result and the code, not from history statuses (ADR 0034, amended 2026-11-12). When the cited line is too short, repeated or missing, the loop fingerprints the file's blob and any edit to that file releases the finding (an accepted limit, see `docs/cli.md`). 🟡 Consider and ⚪ Info are listed and never keep it open | A loop that chases every note never ends; the two top levels are the ones the author is expected to act on in this pull request | 0034 |
-| 6 | Three rounds by default (`--max-rounds`). A review call that fails is retried once. Every stop prints its reason. A stop is never an approval | Other tools cap at 3 to 5 rounds and report that the first round carries most of the value (section 5) | 0034 |
-| 7 | A `wachiman-loop` skill ships beside `skills/wachiman-review` | The loop is useless without telling the agent what to do between rounds | 0034 |
-| 8 | Each pull request review lists the **claims** found in the title and body. Each is `confirmed`, `contradicted`, `unverified` or `vague`, with a path and line the engine checks | A grade built on "the reviewer found nothing" certifies whatever the reviewer missed. This asks for positive evidence | 0033 (new) |
-| 9 | Each changed file is assigned to a claim, or explained by a fixed engine rule (lockfiles, generated files, formatting-only changes, tests of a confirmed claim), or reported as **unexplained** | "And nothing else" is the half of fidelity no finding expresses | 0033 |
-| 10 | The grade is `cannot say`, C, B, A- or A, computed by a pure engine function. The model never states it. A plus is added per extra countable proof, from slice 2c on | Same rule as the risk map (ADR 0031): the model proposes facts, the engine decides | 0033 |
-| 11 | The grade fails closed. An incomplete run, unread files, or a new commit whose review has not finished give `cannot say`. Each review reads the current text as the claim and records its digest; if the text changes while the run is working, the run writes `cannot say`. Between reviews only the digest shows an edit. Dropped risk facts lower A to A- | An unknown must not read as safe | 0033 |
-| 12 | A risk level of `high` caps the grade at B. Medium risk facts become listed questions | A faithful change to payments or auth still needs a person | 0033 |
-| 13 | A pull request with no checkable claim gets C with the reason "the pull request does not say what it changes". A claim that names nothing checkable is `vague` and counts as no claim | Owner's rule. It also stops a broad claim from covering every change | 0033 |
-| 14 | The review body is the record. The description holds a mirror between markers, rewritten on every review, stamped with the reviewed commit and a digest of the author's text. Wachiman strips its own block before reading the body as the author's claim. On every run of the review job, a step with no model call rewrites the block to `cannot say` for the commit under review. It runs before the push wait, so a run that is cancelled while waiting, fails or hits the ceiling leaves no old letter | Agents rewrite whole pull request bodies, so the description cannot be the record. The owner wants the grade at the top of the pull request | 0033 |
-| 15 | The human check is a reply in a Wachiman thread opened at each place that needs attention, recorded against the commit | GitHub does not let an author approve their own pull request. Reuses the thread follow-up of ADR 0008 and ADR 0012 | 0033 |
-| 16 | Every A is marked "trial" until the owner has judged A-graded pull requests. The count and the bound it supports are shown. After 30 judged with no serious miss the owner may move to sampled reading, never to none | 0 misses in 30 only bounds the miss rate below about 10% (section 6) | 0033 |
-| 17 | The feature is shown as "PR Confidence". The result field is `fidelity` | Findings already carry a `confidence` field (`src/engine.ts:153-166`) | 0033 |
-| 18 | A SQLite index is built from the history run files with Bun's built-in SQLite. The run files stay the record, no existing command depends on the index, and it can be rebuilt | ADR 0020 rejected an index that every command depends on. Bun's built-in SQLite adds no dependency (ADR 0002) | 0035 (new) |
-| 19 | `wachiman dashboard` writes a static local page from the index. No server | Owner's request; ADR 0001 keeps "no hosted service" | 0035 |
+| 1 | `wachiman loop` runs one round per call: a local review, a comparison with the previous round, an outcome. The agent fixes between calls. The CLI never edits code | The agent keeps no books in prose; retries, finding tracking and the stop rule live in tested code. The README promise that Wachiman changes no code stays true | review-loop (new) |
+| 2 | Result `/2` carries each finding's history id when history is on. The loop turns history on | The agent and the CLI need one name for a finding. Today the id is only printed in the stderr history block (`src/sinks/common.ts:215-229`) | review-loop |
+| 3 | `loop` has its own exit codes: `0` converged, `10` findings still open, `11` stopped without converging, `2` usage. `local` keeps its codes | `local` exits `0` whenever a review ran (`src/local.ts:234-237`), so a caller cannot branch on it | review-loop |
+| 4 | Round 1 reviews the whole range. Later rounds review the commits since the previous round's head, as an ordinary range. Earlier findings are carried in the loop's own ledger (the [review loop](../features/review-loop.md) feature doc, amended 2026-11-12) | Meets ADR 0020's first reopen condition without skipping files by history, so the prompt stays the one GitHub mode uses | review-loop, amends 0020 |
+| 5 | The loop stays open while a 🔴 Blocker or 🟠 Fix (ADR 0003) is `new`, `open` or `not-repeated`, not refuted by the verifier and not judged `wrong` with a reason. A finding is released without a judgement only when its lines changed and the round that read that change did not report it again; the loop decides this itself from the round's result and the code, not from history statuses (the [review loop](../features/review-loop.md) feature doc, amended 2026-11-12). When the cited line is too short, repeated or missing, the loop fingerprints the file's blob and any edit to that file releases the finding (an accepted limit, see `docs/cli.md`). 🟡 Consider and ⚪ Info are listed and never keep it open | A loop that chases every note never ends; the two top levels are the ones the author is expected to act on in this pull request | review-loop |
+| 6 | Three rounds by default (`--max-rounds`). A review call that fails is retried once. Every stop prints its reason. A stop is never an approval | Other tools cap at 3 to 5 rounds and report that the first round carries most of the value (section 5) | review-loop |
+| 7 | A `wachiman-loop` skill ships beside `skills/wachiman-review` | The loop is useless without telling the agent what to do between rounds | review-loop |
+| 8 | Each pull request review lists the **claims** found in the title and body. Each is `confirmed`, `contradicted`, `unverified` or `vague`, with a path and line the engine checks | A grade built on "the reviewer found nothing" certifies whatever the reviewer missed. This asks for positive evidence | pr-confidence (new) |
+| 9 | Each changed file is assigned to a claim, or explained by a fixed engine rule (lockfiles, generated files, formatting-only changes, tests of a confirmed claim), or reported as **unexplained** | "And nothing else" is the half of fidelity no finding expresses | pr-confidence |
+| 10 | The grade is `cannot say`, C, B, A- or A, computed by a pure engine function. The model never states it. A plus is added per extra countable proof, from slice 2c on | Same rule as the risk map (the [risk map](../features/risk-map.md) feature doc): the model proposes facts, the engine decides | pr-confidence |
+| 11 | The grade fails closed. An incomplete run, unread files, or a new commit whose review has not finished give `cannot say`. Each review reads the current text as the claim and records its digest; if the text changes while the run is working, the run writes `cannot say`. Between reviews only the digest shows an edit. Dropped risk facts lower A to A- | An unknown must not read as safe | pr-confidence |
+| 12 | A risk level of `high` caps the grade at B. Medium risk facts become listed questions | A faithful change to payments or auth still needs a person | pr-confidence |
+| 13 | A pull request with no checkable claim gets C with the reason "the pull request does not say what it changes". A claim that names nothing checkable is `vague` and counts as no claim | Owner's rule. It also stops a broad claim from covering every change | pr-confidence |
+| 14 | The review body is the record. The description holds a mirror between markers, rewritten on every review, stamped with the reviewed commit and a digest of the author's text. Wachiman strips its own block before reading the body as the author's claim. On every run of the review job, a step with no model call rewrites the block to `cannot say` for the commit under review. It runs before the push wait, so a run that is cancelled while waiting, fails or hits the ceiling leaves no old letter | Agents rewrite whole pull request bodies, so the description cannot be the record. The owner wants the grade at the top of the pull request | pr-confidence |
+| 15 | The human check is a reply in a Wachiman thread opened at each place that needs attention, recorded against the commit | GitHub does not let an author approve their own pull request. Reuses the thread follow-up of ADR 0008 and ADR 0012 | pr-confidence |
+| 16 | Every A is marked "trial" until the owner has judged A-graded pull requests. The count and the bound it supports are shown. After 30 judged with no serious miss the owner may move to sampled reading, never to none | 0 misses in 30 only bounds the miss rate below about 10% (section 6) | pr-confidence |
+| 17 | The feature is shown as "PR Confidence". The result field is `fidelity` | Findings already carry a `confidence` field (`src/engine.ts:153-166`) | pr-confidence |
+| 18 | A SQLite index is built from the history run files with Bun's built-in SQLite. The run files stay the record, no existing command depends on the index, and it can be rebuilt | ADR 0020 rejected an index that every command depends on. Bun's built-in SQLite adds no dependency (ADR 0002) | local-store (new) |
+| 19 | `wachiman dashboard` writes a static local page from the index. No server | Owner's request; ADR 0001 keeps "no hosted service" | local-store |
 | 20 | Product code stays TypeScript on Bun. Python is for tooling outside the product | Bun is the one runtime the npm package installs (ADR 0028) | reuses 0002 |
 
 ## Open questions
@@ -298,8 +297,8 @@ This table is what was taken from them.
 | Three places may not bound the work | No cap on the attention list; a human check never turns B into A |
 | Description edits change the claim | Partly. The shipped callers start no run on a description edit (`templates/caller-workflow.yml:68`), so the old letter stays until the next push. The digest lets a reader or the next review detect it; nothing updates the block. Open question 8 |
 | Events from the Actions token start no run | The block is written inside the reviewing run |
-| "Skip reading" changes the product promise | Decision 16 and ADR 0033: the grade approves nothing |
-| The same agent writes code and claims | Decision 13; reading the issue's criteria is out of scope and reopens ADR 0033 |
+| "Skip reading" changes the product promise | Decision 16 and the [PR Confidence](../features/pr-confidence.md) feature doc: the grade approves nothing |
+| The same agent writes code and claims | Decision 13; reading the issue's criteria is out of scope and reopens the [PR Confidence](../features/pr-confidence.md) feature doc |
 | Coordinates do not prove a claim | Accepted and stated in the block's wording |
 | 30 clean pull requests | Decision 16 and section 6 |
 | Plus signs overstate proof | Each proof stays a visible row; CI is out of scope |

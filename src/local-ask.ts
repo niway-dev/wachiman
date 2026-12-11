@@ -1,5 +1,5 @@
 /**
- * `wachiman ask` (ADR 0032, decisions 1, 6, 7 and 8): one question about the local change, or its
+ * `wachiman ask` (docs/features/ask.md): one question about the local change, or its
  * walkthrough when no question is given. It is the same core a pull request comment uses, fed with
  * the change the scope flags select and with the latest stored review of that change (docs/features/history.md).
  *
@@ -99,7 +99,7 @@ export function storedReviewOf(
 const RUN_LOCAL_FIRST = 'Run "wachiman local --distributed-repo --history" first.';
 
 /**
- * The flag rules of "`ask` and history" (ADR 0043 decision 5). `ask` selects no sibling: it reads what the
+ * The flag rules of "`ask` and history" (docs/features/distributed-repo.md, Modes & flags). `ask` selects no sibling: it reads what the
  * stored review read. `--distributed-repo` on a change whose stored review read no sibling, or has none, is a
  * usage error. A per-user default of `on` in that situation does nothing, and one line says so.
  */

@@ -78,7 +78,7 @@ Where defects hide; check each that applies:
 ${GAP_KIND_PROMPTS.map((line) => `- ${line}`).join("\n")}`;
 }
 
-/** The paragraph that asks each batch for its risk facts and judgement items (ADR 0031), evidence-only. */
+/** The paragraph that asks each batch for its risk facts and judgement items (docs/features/risk-map.md), evidence-only. */
 export const RISK_PARAGRAPH_V2 = `## Risk facts and judgement
 
 Report \`risk_facts\` only for a line of this batch that you read and that makes the change dangerous to ship: data-migration (stored data or its shape), irreversible (deletes data or sends something outside the system), auth, money, concurrency (locks, queues, ordering, retries), public-contract (a shape something outside this change consumes), config-or-ci, dependency. Name the file and line and say in one sentence what happens there. In \`judgement\`, report at most three places where a person must decide because the code cannot settle it: direction, pattern-others-will-copy, tradeoff. Both lists are empty for most changes: add an entry only when concrete evidence supports it, never to summarise unchanged behaviour. Do not state a risk level.`;

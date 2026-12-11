@@ -6,7 +6,7 @@ import { GhError, lastEngineMarker, readAutoCost, readSignedStateBlock, review, 
 import type { ProviderAdapter, ProviderRequest, ProviderResult } from "./providers/types";
 import { explicitConfig } from "./test-config";
 
-// ADR 0060, through the whole engine: `review()` posts one review and its signed footer ends with
+// docs/features/pr-state.md, through the whole engine: `review()` posts one review and its signed footer ends with
 // the marker (when there is one), the state block and the attempt line, in that order. Each kind of
 // review is driven the way a real run reaches it; the pieces (the codec, the footer readers, the
 // notices) have their own files.

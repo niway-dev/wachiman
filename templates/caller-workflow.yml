@@ -281,7 +281,7 @@ jobs:
           WACHIMAN_EXPECTED_HEAD: ${{ github.event.action == 'synchronize' && github.event.pull_request.head.sha || steps.newer.outputs.expected || '' }}
           # `opened`, `ready_for_review` or `synchronize`: each counts against the automatic ceiling.
           WACHIMAN_TRIGGER: ${{ github.event.action }}
-        # `--config=`, not `-c`: ADR 0061, amendment 2026-12-02. `--no-env-file` keeps the head's `.env` out of this process.
+        # `--config=`, not `-c`: docs/features/development-toolchain.md in the niway-dev/wachiman repository. `--no-env-file` keeps the head's `.env` out of this process.
         run: bun --no-env-file --config=scripts/wachiman/bunfig.toml scripts/wachiman/cli.ts review "$PR" --repo-dir .
 
   threads:

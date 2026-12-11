@@ -1,5 +1,5 @@
 /**
- * One spend report for laptop runs and GitHub Actions runs (ADR 0039). Pure: rows in, report out. No
+ * One spend report for laptop runs and GitHub Actions runs (docs/features/spend-report.md). Pure: rows in, report out. No
  * file, no network, no Bun-only API, so a web page can reuse it. Dollars are never summed across the
  * credential split without the split travelling with them: every figure is a `Split`.
  *

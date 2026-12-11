@@ -51,7 +51,7 @@ export const hasUsage = (u: TokenUsage) => u.input + u.output + u.cacheRead + u.
 
 /**
  * True when the dollar figure of a call is an API-price equivalent, not a charge: a run on a
- * Claude subscription, locally or with a CI token (docs/features/local-review.md, ADR 0037 decision 5).
+ * Claude subscription, locally or with a CI token (docs/features/local-review.md, docs/features/providers.md).
  */
 export const isEstimate = (auth: ProviderAuth | undefined) => auth === "oauth-token" || auth === "subscription";
 

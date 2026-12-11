@@ -102,7 +102,7 @@ const LOCALE_PREFIX = "LC_";
 
 /**
  * `api-key`: the CI path, billed to `ANTHROPIC_API_KEY`. `oauth-token`: the CI path on a
- * subscription, with the token `claude setup-token` made, in `CLAUDE_CODE_OAUTH_TOKEN` (ADR 0037);
+ * subscription, with the token `claude setup-token` made, in `CLAUDE_CODE_OAUTH_TOKEN` (docs/features/providers.md);
  * the key is never forwarded. `subscription`: the local review, on the developer's own signed-in
  * `claude` (docs/features/local-review.md); the key is refused and never forwarded.
  */

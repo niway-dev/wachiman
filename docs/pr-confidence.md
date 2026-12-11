@@ -2,7 +2,7 @@
 
 A trial feature of the GitHub review. After a full review of a pull request, Wachiman writes a
 grade into the pull request description: does the diff do what the title and body say? It is
-off by default. Design: [ADR 0033](adr/0033-a-fidelity-grade-the-engine-computes-from-checked-claims.md). `wachiman local` does not produce it.
+off by default. Design: [PR Confidence feature doc](features/pr-confidence.md#decisions). `wachiman local` does not produce it.
 
 In one paragraph: one extra small model call lists the claims in the title and body ("Retries
 failed uploads"). The review batches say which claim each changed file serves and cite the lines

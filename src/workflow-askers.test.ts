@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-// ADR 0032 decision 9 and the workflow rule: a workflow may pre-filter by author so that a
+// docs/features/ask.md, contract "Who is answered" and the workflow rule: a workflow may pre-filter by author so that a
 // collaborator's question reaches the engine, but the engine decides. The text of each workflow is
 // checked line by line; the project has no YAML parser, and none is added for this.
 

@@ -70,7 +70,7 @@ sentence says otherwise. If an assumption does not hold for your repository, do 
   ([Anthropic's page](https://code.claude.com/docs/en/authentication#generate-a-long-lived-token)).
   When it is present the agent gets it and never the API key; the engine only passes the variable
   to the unmodified `claude` binary, never reads `~/.claude` or the keychain, and never calls the
-  API with the token itself ([ADR 0037](docs/adr/0037-the-actions-review-can-run-on-a-claude-code-subscription-token.md)).
+  API with the token itself ([model providers](docs/features/providers.md#decisions)).
   What changes for the trust assumptions: the token is tied to one person's subscription and shares
   that plan's usage limits; anyone who can change the workflow on a branch of the same repository can
   read it, exactly as with the key; Anthropic recommends an API key for a secret shared across an

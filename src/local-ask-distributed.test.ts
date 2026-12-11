@@ -1,5 +1,5 @@
 /**
- * `wachiman ask` on a stored distributed-repo review (ADR 0043 decision 5): the real CLI, a stub
+ * `wachiman ask` on a stored distributed-repo review (docs/features/distributed-repo.md, Modes & flags): the real CLI, a stub
  * `claude` that records every call, and a `gh` that leaves a canary. No model, no network. The review
  * is stored by a real `local --distributed-repo --history` run, so ask reads what that run wrote.
  */

@@ -52,27 +52,41 @@ diff, and a footer. Everything the engine posts starts with "👮 **Wachiman**" 
 `github-actions[bot]` account, because that is who GitHub says posted it. The name is plain text;
 the avatar does not identify the tool.
 
+The body opens with a status line (what to act on, then the scope), an "At a glance" table, the
+findings to act on as tables, and optional detail collapsed. The last lines tell you how to answer
+a finding and what the run cost. Layout and rules: [review comment](features/review-comment.md).
+
 **Illustrative review.** The layout below follows what the engine's formatter produces; the
 content and amounts are invented. It is not a recorded review.
 
 ```text
-👮 **Wachiman** · review of the changes since `a1b2c3d`, at `e4f5a6b`: all 3 files reviewed.
+👮 **Wachiman** · 🟠 **1 to fix in this PR** · 1 to consider · changes since `a1b2c3d` at `e4f5a6b`
 
-2 finding(s): 1 to fix, 1 to consider; 1 on their lines. Reply in a comment's thread to answer it.
+| At a glance | |
+| --- | --- |
+| **Findings** | 🔴 0 blockers · 🟠 1 to fix · 🟡 1 to consider · ⚪ 0 for your information (2) · 1 Should · 1 Could |
+| **Risk** | Low: no risk facts reported, no risky paths |
+| **Coverage** | 3 of 3 files reviewed, changes since `a1b2c3d` |
 
-### Outside the diff
+### To fix (1)
 
-- 🟡🧪 **Consider · tests: No test for the empty list** (`src/page.ts`): …
+| | Where | Finding |
+| --- | --- | --- |
+| 🟠 Fix · Should · 🐛 bug | page.ts:12 (linked at the head commit) | Zero limit breaks the page count |
 
-### Summary
+### To consider (1)
 
-…
+| | Where | Finding |
+| --- | --- | --- |
+| 🟡 Consider · Could · 🧪 tests | page.ts:30 | No test for the empty list |
 
-▸ What the change connects to (1 closed, 1 open)  (collapsed: the flow questions answered)
+▸ What the reviewer checked (collapsed: one paragraph per batch)
 
 ▸ Coverage by batch (collapsed table: batch, files, lines, highest risk, status, turns, cost)
 
-Claude Sonnet 5.5 via Claude Code 2.1.304 · effort high · 2 batches · $0.42
+Answer a finding in its thread: `Verdict: correct` or `Verdict: wrong`, and why.
+
+Claude Sonnet 5.5 via Claude Code 2.1.304 · effort high · review · 5 in / 1.2k out · $0.42
 ```
 
 An inline finding, on its line in the diff, is a small table followed by the reasoning:
@@ -99,15 +113,15 @@ confidence: **Must** (the highest priority: a change is requested before merge; 
 finding is read and answered; the word says how much weight it carries, not whether to read it.
 A low-confidence blocker or fix is never above Could, and a blocker is never below Must otherwise.
 The words come from a versioned table of seeds, and the inline table shows `no record yet · seed`
-until a track record exists. Each review's findings open with one line of counts, for example
-`**9 findings:** 1 Must, 4 Should, 3 Could, 1 FYI · 6 at high confidence`.
+until a track record exists. The Findings row of the "At a glance" table ends with the counts by
+word, for example `… (9) · 1 Must · 4 Should · 3 Could · 1 FYI` (a word with no finding is left out).
 
 Setting `WACHIMAN_PRIORITY_TRIAL=1` assigns each pull request, by a hash of its repository and
 number, either the priority word or the former tier word (the `arm` field of the result), so the
 two can be compared. The priority arm adds a Priority row to the inline table and drops the tier
 word from the Severity cell; the word arm keeps the tier word (`· Important`, `· Nit` or
-`· Pre-existing`) in the Severity cell. The summary line counts by each arm's own word
-(`1 Must, 4 Should` against `5 Important, 3 Nit, 1 Pre-existing`). The
+`· Pre-existing`) in the Severity cell. The Findings row counts by each arm's own word
+(`1 Must · 4 Should` against `5 Important · 3 Nit · 1 Pre-existing`). The
 Track record row and the order of findings are the same in both arms.
 
 ### The tier word
@@ -379,11 +393,12 @@ push posts one "Automatic reviews paused" notice and no review, and `/wachiman r
 | `/wachiman review`, the branch was rewritten since the last complete review (a rebase, a force-push) | Compares the pull request's lines as in [Reviews on push](#reviews-on-push): no model call if they are the same, only the files that differ otherwise, the whole pull request if that cannot be compared. |
 | `/wachiman review`, but every changed file is excluded | Posts "Nothing to review at `…`", saying the files are lockfiles, build output, generated, or outside the requested paths. With [`review.lockfile_check`](configuration.md#the-lockfile-check-reviewlockfile_check) on and a lockfile finding, it posts that finding as a review instead, with no model call. |
 
-Only a **complete, unscoped** review moves the starting point for the next one. A partial review
-or a scoped review does not, so after either, the next plain `/wachiman review` starts from the last
-complete one and covers everything since, including files the partial or scoped review already
-read. A pull request that always comes back partial therefore keeps being reviewed from the same
-older commit.
+Every **unscoped** review moves the starting point for the next one. A complete review moves it
+plainly; a partial review moves it too and records the files it did not reach, so the next plain
+`/wachiman review` (or push) reviews the changes since plus those files, not the files the partial
+review already read. A **scoped** review does not move it: after one, the next plain
+`/wachiman review` starts from the last unscoped review and covers everything since
+([incremental review](features/incremental-review.md)).
 
 ## Limit a review to some paths
 

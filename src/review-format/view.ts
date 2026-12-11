@@ -1,5 +1,5 @@
 /**
- * The review body as data (ADR 0055 decision 1, spec "How the format is protected"). `buildView`
+ * The review body as data (docs/features/review-comment.md, spec "How the format is protected"). `buildView`
  * gathers what the engine already has when it builds a review, with no new model output, and sorts
  * it into the slots of the body. A renderer turns the view into Markdown; behaviour tests assert
  * on the view ("this Blocker is in To fix"), which does not move when wording does.
@@ -38,7 +38,7 @@ export interface FindingRow {
   severity: Severity;
   /** The stored priority, or the one `priorityOf` gives a result written before it existed. */
   priority: Priority;
-  /** The word of the trial's word arm (ADR 0059): `Pre-existing`, else `Important` for a Blocker or Fix, else `Nit`. */
+  /** The word of the trial's word arm (docs/features/finding-priority.md): `Pre-existing`, else `Important` for a Blocker or Fix, else `Nit`. */
   tier: Tier;
   topic: Topic;
   confidence?: Confidence;
@@ -175,7 +175,7 @@ export interface ReviewView {
   repo?: string;
   /** The command keyword that asks for the rest of a partial review. */
   mention: string;
-  /** The trial arm (ADR 0059): which word a finding row and the priority counts show. */
+  /** The trial arm (docs/features/finding-priority.md): which word a finding row and the priority counts show. */
   arm: Arm;
   scope: ScopeView;
   files: {

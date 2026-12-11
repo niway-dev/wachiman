@@ -3,7 +3,8 @@
  * Schemas in `docs/formats/` are the contract; these types follow them. Inside a version only
  * optional fields are added; removing, renaming or retyping a field, or adding a field a closed
  * object does not allow, is the next version. The review input is `/1`; the review result is `/2`
- * inside the core and `/1` on the wire by default for committed changes (ADR 0030).
+ * inside the core and on the wire by default since v2.0.0; `/1` is still written on request for a committed change
+ * (docs/features/review-core.md, decision "Verification and origin need result `/2`").
  */
 import { UsageError } from "./config";
 import type { Contract } from "./contracts";
@@ -186,7 +187,7 @@ export interface Citation {
   /** Positive: line 0 is not evidence. */
   line: number;
   /**
-   * A distributed-repo review only (ADR 0043 decision 2): the sibling the line is in, by its manifest
+   * A distributed-repo review only (docs/features/distributed-repo.md, "A reference is {member, sha, path, line}"): the sibling the line is in, by its manifest
    * `dir`, with `sha`, the full commit of its snapshot. Absent means the reviewed repository, as always.
    */
   member?: string;
@@ -217,10 +218,10 @@ export interface VerifiedFields {
   originReason?: string;
   originEvidence?: Citation[];
   verification: FindingVerification;
-  /** Derived by `tierWord`, never trusted from a model. Deprecated beside `priority`; `/3` drops it (ADR 0059). */
+  /** Derived by `tierWord`, never trusted from a model. Deprecated beside `priority`; `/3` drops it (docs/features/finding-priority.md). */
   tier: Tier;
   /**
-   * The finding priority (ADR 0059), derived by `priorityOf` from the final severity, confidence
+   * The finding priority (docs/features/finding-priority.md), derived by `priorityOf` from the final severity, confidence
    * and topic, after verification; never trusted from a model. Optional: a result written before it existed has none.
    */
   priority?: Priority;
@@ -265,13 +266,13 @@ export interface ResultFindingV2 extends Finding, VerifiedFields {
   /** Whether the line is one a diff-anchored comment can target (`commentableLines`). */
   anchor: "diff" | "outside";
   /**
-   * The finding's history id, the one `wachiman history --verdict` takes (ADR 0034). Only a
+   * The finding's history id, the one `wachiman history --verdict` takes (docs/features/review-loop.md). Only a
    * `local` JSON `/2` written with history on carries it; the core never sets it.
    */
   id?: string;
   /**
    * The references into a sibling this finding makes in its text, as `member@sha:path:line`, each
-   * checked against the snapshot of that member at that commit (ADR 0043). Only a distributed-repo
+   * checked against the snapshot of that member at that commit (docs/features/distributed-repo.md). Only a distributed-repo
    * run has it; a reference that could not be checked is not here and is counted in the result.
    */
   references?: SiblingReference[];
@@ -386,10 +387,10 @@ export interface ReviewResultV2 extends Partial<DistributedResultFields> {
   findings: ResultFindingV2[];
   contracts: Contract[];
   summary: string;
-  /** The risk map (ADR 0031). Only `/2` has it: `toResultV1` leaves it out. */
+  /** The risk map (docs/features/risk-map.md). Only `/2` has it: `toResultV1` leaves it out. */
   riskMap?: RiskMap;
   /**
-   * PR Confidence (ADR 0033): the claims, the unexplained files and the grade. Only the `/2` result
+   * PR Confidence (docs/features/pr-confidence.md): the claims, the unexplained files and the grade. Only the `/2` result
    * of a GitHub pull request review has it; a local review never does, and `toResultV1` leaves it out.
    */
   fidelity?: Fidelity;
@@ -423,7 +424,7 @@ export interface ReviewResultV2 extends Partial<DistributedResultFields> {
   /** Absent when verification was off. */
   verification?: ResultVerificationV2;
   /**
-   * The trial arm of this pull request (ADR 0059 decision 10): `word` renders today's Important/Nit
+   * The trial arm of this pull request (docs/features/finding-priority.md, "Modes & flags"): `word` renders today's Important/Nit
    * word, `priority` the priority row. Only a pull request review under `WACHIMAN_PRIORITY_TRIAL=1`
    * has it; `toResultV1` leaves it out.
    */
@@ -478,7 +479,7 @@ export const NO_V1_DISTRIBUTED =
   "A distributed-repo review that read a sibling or applied a contract has no result /1: it carries its siblings and a private-context label that /1 cannot hold. Use --result-version 2, leave it out, or pass --no-distributed-repo.";
 
 /**
- * The `/1` form of a result, for committed-change JSON (ADR 0030). Pure. It keeps the surviving
+ * The `/1` form of a result, for committed-change JSON (docs/features/review-core.md, contract "Result `/2` has a `/1` downgrade"). Pure. It keeps the surviving
  * findings and every `/1` field, drops what `/1` has no place for (the account, the root
  * verification, each finding's origin, verification, tier, priority and rank, the trial arm, and the ranker's `execution.ranker` and per-finding `ranker`) and says in one notice what the
  * verifier did. A working-tree result has no `/1` form: its head is a tree id, and a tree id must

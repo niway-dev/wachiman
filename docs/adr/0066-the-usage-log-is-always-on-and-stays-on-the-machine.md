@@ -3,7 +3,7 @@
 - **Status:** proposed 2026-12-02. The owner accepted these decisions in the design conversation; none
   is implemented. They take effect with the release that ships stage 1 of the usage log. It amends decision 1 of
   [review history](../features/history.md) and
-  decision 2 of [ADR 0035](0035-a-rebuildable-sqlite-index-beside-the-run-files.md). The design it
+  the [local store](../features/local-store.md#contracts) rule "the run files stay the record". The design it
   follows is the [stage 1 spec](../specs/2026-12-02-local-usage-log-design.md); the wider picture,
   including what may later be sent, is in the [base decisions](../specs/2026-12-02-usage-log-base-decisions.md).
   Amended by [repository memory](../features/repository-memory.md)
@@ -62,7 +62,7 @@ exists to stop.
   why the spend was lost.
 - **A JSON lines file instead of SQLite.** Appends are easy, but completing a pending row means a
   rewrite, and every question becomes a full scan in code.
-- **Extend `index.sqlite`.** ADR 0035 makes it a cache rebuilt whole from the run files; a record that
+- **Extend `index.sqlite`.** the [local store](../features/local-store.md) feature doc makes it a cache rebuilt whole from the run files; a record that
   is the only copy of its facts cannot live in a file that is thrown away.
 - **One database per repository.** Cross-project questions, the owner's first question, would need one
   query per file, and a database inside the checkout could be committed by mistake.

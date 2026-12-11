@@ -6,11 +6,11 @@
   default; local reviews ignore the file, a named exception in ADR 0072) and [repository settings](../features/repository-settings.md) (read at
   the base commit). It follows the limit of
   [repository memory](../features/repository-memory.md)
-  (only Consider and Info can be set aside, never security). Once implemented, it amends decision 10 of
-  [ADR 0059](0059-the-finding-priority-is-derived-from-a-calibration-table.md) for Consider findings
+  (only Consider and Info can be set aside, never security). Once implemented, it amends the trial rule of
+  [finding priority](../features/finding-priority.md) that "the order of findings is unchanged", for Consider findings
   only (the order inside To consider changes when the ranker runs), and, in the [comment layout spec](../specs/2026-11-14-review-comment-layout-design.md), decision 5,
   size fitting, slot 6 (the eight-row collapse counts only the main rows, and a "Probably minor" sub-section is added) and the 422 "Details of each finding" paragraph ("Probably minor" rows are not repeated there), and
-  [ADR 0055](0055-the-review-comment-is-rendered-in-fixed-slots-from-a-view-model.md) decision 2, which states size fitting in brief (Consequences).
+  the [review comment](../features/review-comment.md) decision "Fixed slots, a named drop order", which states size fitting in brief (Consequences).
 - **Date:** 2026-12-04
 
 ## Context
@@ -53,7 +53,7 @@ cut).
 7. A collapsed finding has no thread, so its answers come from the outcomes the engine already counts
    (the local verdict and the loop's probably-fixed settling), from the blind sample of
    `calibrate --judge` once that command ships, which keeps drawing collapsed findings, and from planted bugs on demo-shop runs.
-   The priority trial of ADR 0059 keeps them in every denominator and splits each cell by section. The
+   The priority trial of [finding priority](../features/finding-priority.md) keeps them in every denominator and splits each cell by section. The
    section is not a key of the calibration table.
 8. The section is decided per run and is never sticky. The engine cannot match a finding to an earlier
    push's thread, so a finding below the threshold gets a row and no new thread, and any earlier thread
@@ -90,7 +90,7 @@ cut).
   earlier thread and a "Probably minor" row; the engine keeps no finding ledger in CI to prevent it.
 - The calibrated threshold is tied to Jev's model and prompt version. A new model or prompt needs a new
   replay before its threshold changes.
-- The priority trial (ADR 0059) keeps comparing words. Both of its arms get the same Jev order.
+- The priority trial ([finding priority](../features/finding-priority.md)) keeps comparing words. Both of its arms get the same Jev order.
 
 ## Non-goals
 

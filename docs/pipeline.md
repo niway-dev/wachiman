@@ -262,7 +262,8 @@ All names are in `src/engine.ts` unless a file is given.
    by batch" table (and, between the summary and that table, the collapsed "What the change
    connects to" block from `renderContracts`: open contracts as questions with their candidate
    files, closed ones one line each), a footer with the model label, batch count and cost, and, only for a complete,
-   unscoped review, the marker for the next incremental run. Every piece of model text (summary,
+   unscoped review, the marker for the next incremental run (a partial, unscoped review writes the
+   partial marker instead). Every piece of model text (summary,
    finding titles and bodies, thread replies, answers) and every repository-controlled string
    (file names in the lists and the moved findings, batch labels, skip reasons) goes through
    `neutralise`, which turns `<!--` and `-->` into entities, so neither the model nor a file name
@@ -587,7 +588,7 @@ nothing from the head is loaded. `test/bun-isolation.test.ts` checks this with a
 comment text as `REQUEST`; untrusted text is never interpolated into a `run:` script. The Claude
 Code adapter builds the agent's environment from `CHILD_ENV_ALLOWLIST` (`PATH`, `HOME`, `TMPDIR`,
 `TERM`, `LANG`, `LC_*`, `ANTHROPIC_API_KEY`, `CLAUDE_CONFIG_DIR`, `CI`, `GITHUB_ACTIONS`; in the
-`oauth-token` mode `ANTHROPIC_API_KEY` is replaced by `CLAUDE_CODE_OAUTH_TOKEN`, ADR 0037), so the
+`oauth-token` mode `ANTHROPIC_API_KEY` is replaced by `CLAUDE_CODE_OAUTH_TOKEN`; [model providers](features/providers.md#decisions)), so the
 agent never receives `GH_TOKEN`, a base URL, a proxy, `NODE_OPTIONS`, `BUN_*` or `LD_PRELOAD`.
 
 **Claude Code flags** (`buildClaudeArgs` in `src/providers/claude-code.ts`; details in

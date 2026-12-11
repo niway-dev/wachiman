@@ -93,7 +93,7 @@ jobs:
             warn "Pushing ${MAJOR_TAG} failed (token expired, missing contents: write, or the account is not a ruleset bypass actor)."
           fi
 
-  # Mirrors the `tests` job in ci.yml (ADR 0061, amendment 2026-12-02).
+  # Mirrors the `tests` job in ci.yml (docs/features/development-toolchain.md).
   verify-tests:
     name: Test the tagged commit (shard ${{ matrix.shard }} of ${{ strategy.job-total }})
     needs: release-please

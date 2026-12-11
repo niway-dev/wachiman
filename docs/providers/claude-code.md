@@ -66,7 +66,7 @@ Bash,Read(//proc/**),Grep(//proc/**),Glob(//proc/**)`. The settings file denies 
 
 ## The CI subscription token (`oauth-token` mode)
 
-The CI route on a Claude subscription ([ADR 0037](../adr/0037-the-actions-review-can-run-on-a-claude-code-subscription-token.md)).
+The CI route on a Claude subscription ([model providers](../features/providers.md#decisions)).
 In GitHub mode the credential is chosen by presence (`resolveClaudeAuth`): a non-empty
 `CLAUDE_CODE_OAUTH_TOKEN` selects `oauth-token`, otherwise the run is `api-key`. In Claude Code's own
 precedence the API key outranks the token in `claude -p`, so with both set the key would be billed;

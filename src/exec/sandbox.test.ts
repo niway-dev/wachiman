@@ -135,7 +135,7 @@ describe("execSettings", () => {
   });
 });
 
-describe("checkExecConsent (ADR 0053)", () => {
+describe("checkExecConsent (the consent rule)", () => {
   test("passes when every commit in the range is the developer's own", () => {
     const { git, calls } = fakeGit("Dev@Example.com", "aaa111 dev@example.com\nbbb222 DEV@example.com\n");
     expect(() => checkExecConsent("/repo", "base", "head", false, git)).not.toThrow();

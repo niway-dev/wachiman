@@ -1,5 +1,5 @@
 /**
- * The PR Confidence grade (ADR 0033, spec section 3), a pure function: the model proposes claims
+ * The PR Confidence grade (docs/features/pr-confidence.md, grade table in docs/pr-confidence.md), a pure function: the model proposes claims
  * and facts, the engine decides the letter. The first matching row of the table wins, so an
  * incomplete run is `cannot say` whatever else is true, and no row ever depends on a number the
  * model states. There are no plus signs yet (slice 2c).
@@ -30,7 +30,7 @@ export const FACT_LEVEL: Record<RiskKind, RiskLevel> = {
   dependency: "low",
 };
 
-/** What the grade reads from the risk map (ADR 0031). */
+/** What the grade reads from the risk map (docs/features/risk-map.md). */
 export type GradeRisk = Pick<RiskMap, "level" | "facts" | "judgement" | "pathReasons" | "droppedFacts">;
 
 /** How the run ended and what it read. Every field is required, so a caller cannot forget one and get a letter. */

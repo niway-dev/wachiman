@@ -84,6 +84,11 @@ keeps the rules behind it.
   spend the owner's key. *Rejected:* any commenter (a stranger could spend the key); collaborators'
   replies are read inside runs the operator starts. *Reopen when:* a team needs collaborator replies
   answered without the operator present; that needs its own trust decision.
+- **A human thread is answered only when its comment invokes the mention.** The owner wanted to ask
+  from the review panel (direction of 2026-11-11); the answer is the [ask](ask.md) path, in that
+  thread, and resolving stays out. The false-resolution and two-reply signals were not met.
+  *Rejected:* never answering human threads (no way to ask about a line). *Reopen when:* (proposed)
+  mention-invoked answers in human threads are marked wrong more often than review findings.
 - **A thread run answers only a reviewed head and never cancels a review.** An unreviewed head is left
   to its push review, which reads the same replies. The thread group is separate, so a reply cannot
   cancel the review of a push that arrived seconds earlier (an author's agent replies about 13 s after it pushes). *Rejected:* one concurrency group for

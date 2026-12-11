@@ -47,3 +47,36 @@ How a rename affects callers' `uses:` lines is in the
 
 Rejected: a folder (`.github/wachiman/`) for the focus file. There is one file, and no policy folder is
 implemented; a folder is for when there is more than one file to put in it.
+
+## Removing the first name
+
+The rename to Wachiman first kept the old name `agent-review` working next to the new one: a
+second command, a second mention, a second focus file, the `AGENT_REVIEW_*` variables and the hidden
+`<!-- agent-review sha=… -->` signature, so a caller written before the rename would not break.
+Those paths were then removed with no fallback. What each old name became is in
+[upgrading](../upgrading.md#the-first-name-agent-review).
+
+- **Why.** The owner was the only user, and every caller was one of the owner's own repositories,
+  so the compatibility paths protected no one. They cost two names to read in every doc, an alias
+  list the engine and three workflow `if:` expressions had to keep in step, and an environment
+  prefix naming a name the product no longer had.
+- **The prefix had no collision.** `WACHIMAN_HOME`, `WACHIMAN_PROFILE`, `WACHIMAN_DIR` and
+  `WACHIMAN_CLAUDE_BIN` already existed; none had an `AGENT_REVIEW_` twin, so moving every
+  variable to `WACHIMAN_<NAME>` overwrote nothing.
+- **Everything else went with it:** the workflow name, the repository's own caller file, the
+  concurrency groups, the scratch directory prefixes, the copy-install folder in the template and
+  the migration page, and the partial-review sentence that said "the agent reviewed".
+- **Rejected:** keeping aliases with a deprecation notice, as was done for `CLAUDE_REVIEW_*`: with
+  one user and no outside caller nobody reads the notice, and the old name stays for no reason.
+  Reading the old variables as a fallback for one release: the same reason, and it keeps the prefix
+  in `src/config.ts` and the `docs/configuration.md` tables. Keeping a reader for only the old
+  signature: it keeps open reviews linked but leaves the old name in the parser regex, and open
+  threads are short-lived.
+- **Not done:** the hidden `wachi:` signatures and the `claude-review` marker and focus file were not
+  renamed; they are another name's fallbacks ("Internal names stay" in
+  [architecture.md](../architecture.md)). Consumer repositories were not migrated: the owner updates
+  each one when it moves to the release. `CHANGELOG.md`, older specs and records keep the old name as
+  history; nothing rewrote them.
+- **Reopen when:** a second person or repository outside the owner's is found to depend on an old
+  name (add that name back as a documented alias, not a silent fallback); or a consumer pinned to an
+  older release reports a lost thread that matters (add a one-time reader for the old signature).

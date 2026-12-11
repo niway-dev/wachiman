@@ -14,7 +14,7 @@ import {
   type ReviewStateDraft,
 } from "./review-state";
 
-// ADR 0060: the block's schema, writer, size cap and strict decoder. Where a block is trusted is
+// docs/features/pr-state.md: the block's schema, writer, size cap and strict decoder. Where a block is trusted is
 // the signed-footer rule in engine.ts, tested next to the other footer markers.
 
 const HEAD = "9f2c1234abcd5678";

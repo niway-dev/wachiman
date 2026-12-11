@@ -60,7 +60,7 @@ export interface ResolvedSibling {
 }
 
 /**
- * A reference into a sibling, as a finding of the result carries it (ADR 0043 decision 2): rendered as
+ * A reference into a sibling, as a finding of the result carries it (docs/features/distributed-repo.md, "A reference is {member, sha, path, line}"): rendered as
  * `member@sha:path:line`, with the short commit in text and the full one here.
  */
 export interface SiblingReference {
@@ -108,7 +108,7 @@ export interface DistributedResultFields {
   workspaceContractsApplied: string[];
   /** Present, and true, when none applied. */
   noWorkspaceContractApplied?: true;
-  /** Present when a sibling that was read is not public: its members (ADR 0042 decision 5). */
+  /** Present when a sibling that was read is not public: its members (docs/features/distributed-repo.md, "The label"). */
   privateContext?: { members: string[] };
   /** How many references into a sibling could not be checked and were removed. */
   removedSiblingReferences: number;
@@ -245,7 +245,7 @@ export function verifierDistributed(context: DistributedContext | undefined): {
 }
 
 /**
- * What `wachiman ask` gets of a stored distributed-repo review (ADR 0043 decision 5): the snapshots the
+ * What `wachiman ask` gets of a stored distributed-repo review (docs/features/distributed-repo.md, Modes & flags): the snapshots the
  * review read, re-created at the same commits, and a line for each sibling that could not be re-created,
  * so the model does not guess what it holds. Every readable sibling is listed, whichever contract asked
  * for it: `ask` selects none of its own. Empty when the review listed no sibling.
@@ -296,6 +296,6 @@ export function distributedResultFields(context: DistributedContext, removedRefe
   };
 }
 
-/** The label of ADR 0042 decision 5, as the terminal, the Markdown report and the review loop print it. */
+/** The private-context label (docs/features/distributed-repo.md, "The label"), as the terminal, the Markdown report and the review loop print it. */
 export const privateContextLine = (members: string[]) =>
   `Built with private context from: ${members.join(", ")}. Do not paste its text into a public place.`;

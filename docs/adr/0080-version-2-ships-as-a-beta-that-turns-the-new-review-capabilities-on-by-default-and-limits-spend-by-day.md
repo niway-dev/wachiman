@@ -52,7 +52,7 @@ Three things changed:
    - `memory_proposals`;
    - `review.lockfile_check`, `review.rewritten_assertions` and `review.sibling_conventions`;
    - result version 2 as the default of `--result-version`
-     ([ADR 0030](0030-review-result-2-carries-verification-and-origin-with-an-explicit-downgrade-to-1.md));
+     ([review core](../features/review-core.md#decisions));
    - `wachiman local` on the signed-in Codex, without `WACHIMAN_EXP_LOCAL_CODEX`
      ([ADR 0073](0073-the-local-review-may-run-on-the-signed-in-codex-behind-an-experimental-switch.md));
    - `WACHIMAN_READ_DEPS` for `wachiman local`: the installed packages that the diff imports are read

@@ -1,5 +1,5 @@
 /**
- * `wachiman pr-state` (ADR 0060): what Wachiman's own review needs from whoever works a pull request,
+ * `wachiman pr-state` (docs/features/pr-state.md): what Wachiman's own review needs from whoever works a pull request,
  * as one JSON object and an exit code. It reads the pull request's head, the engine's own reviews
  * and their state blocks, the engine's own finding threads and the "Wachiman review" check run, and
  * decides `next` with a fixed, ordered rule table (`decide`). It never posts, resolves, replies or

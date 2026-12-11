@@ -1,5 +1,5 @@
 /**
- * `wachiman loop`: one review round per call (ADR 0034). A round is a local review with history on,
+ * `wachiman loop`: one review round per call (docs/features/review-loop.md). A round is a local review with history on,
  * a comparison with the rounds before it, and an outcome the caller can branch on. The agent fixes
  * between calls; this command never edits code.
  *

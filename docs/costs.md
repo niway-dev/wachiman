@@ -90,7 +90,7 @@ may start in one repository on one UTC day. The default is 20, and `0` is unlimi
 ## The room gate
 
 **Since 1.22.0** ([ADR 0062](adr/0062-a-review-the-run-cannot-pay-for-in-full-is-skipped-and-the-operator-approves-a-budget-for-one-head.md), which
-amends the fixed dollar gate of [ADR 0037](adr/0037-a-pull-request-above-the-size-gate-is-not-reviewed.md)).
+amends the fixed dollar gate of [the first fixed gate](research/2026-12-12-spend-limits-record.md#the-first-form-a-fixed-dollar-gate-replaced)).
 The budgets above bound what a run spends. They do not bound what a run would need to spend to be
 complete. On a very large pull request a run spent its whole budget on the riskiest batches and
 posted that as a review of a small part of the change. The room gate asks the other question first:
@@ -156,7 +156,7 @@ again after the ledger's grant arrives.
 
 A review that starts can still stop short: the estimate is a guess ("about 40% either way"), and
 [When the budget runs out](#when-the-budget-runs-out) describes what happens then. The next push
-resumes it ([ADR 0036](adr/0036-a-partial-review-records-the-files-it-did-not-reach-so-the-next-push-resumes.md)).
+resumes it ([incremental review](features/incremental-review.md#decisions)).
 
 The comment carries a hidden marker (`<!-- wachi:size-gate -->`). A later skip on the same pull
 request finds it and edits the comment instead of posting another, so a pull request that keeps
@@ -214,7 +214,7 @@ ignored with one notice.
 ### Re-reviews, resume and the ceiling
 
 - An incremental push on a reviewed pull request is estimated on its own delta. A resumed run
-  ([ADR 0036](adr/0036-a-partial-review-records-the-files-it-did-not-reach-so-the-next-push-resumes.md))
+  ([incremental review](features/incremental-review.md#decisions))
   is estimated on its delta plus the files it carries.
 - A skipped pull request has no marker, so its next push estimates the whole pull request again and
   updates the same comment.

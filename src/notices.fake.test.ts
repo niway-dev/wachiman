@@ -20,7 +20,7 @@ import type { ProviderErrorClass } from "./providers/errors";
 import type { ProviderAdapter, ProviderAuth, ProviderRequest, ProviderResult } from "./providers/types";
 import { explicitConfig } from "./test-config";
 
-// Not-reviewed notices and the base-update notice (ADR 0055): the "What to do" table, a $0 refusal
+// Not-reviewed notices and the base-update notice (docs/features/review-comment.md): the "What to do" table, a $0 refusal
 // edited in place with one PUT, and the one-line notice that makes no model call.
 
 const BASE = "b".repeat(40);
@@ -120,7 +120,7 @@ function world(initial: Item[] = []) {
     calls,
     putErrors,
     push: (sha: string) => void (head = sha),
-    /** The bodies, without the `wachi:attempt` line a POST adds and without the `wachi:state` block (ADR 0060; see `states`). */
+    /** The bodies, without the `wachi:attempt` line a POST adds and without the `wachi:state` block (docs/features/pr-state.md; see `states`). */
     bodies: () =>
       reviews.map((r) =>
         r.body.replace(/\n\n<!-- wachi:attempt id=[0-9a-f-]{36} -->$/, "").replace(/\n\n<!-- wachi:state [A-Za-z0-9_-]+ -->$/, ""),
@@ -387,7 +387,7 @@ describe("the refusal notice names who acts and what to do", () => {
   });
 });
 
-describe("the state block on a not-reviewed notice (ADR 0060, AC1)", () => {
+describe("the state block on a not-reviewed notice (pr-state, AC1)", () => {
   test("an automatic refusal carries a not-reviewed block with its reason and the head", async () => {
     const w = world();
     await run(w, new Refusing("billing", CREDIT));
@@ -520,7 +520,7 @@ describe("the base-update notice", () => {
   });
 });
 
-describe("the state block on the base-update line (ADR 0060, AC1, AC2)", () => {
+describe("the state block on the base-update line (pr-state, AC1, AC2)", () => {
   const earlierBody = (head: string, state: string | null) =>
     [
       "👮 **Wachiman** · review of the whole pull request: all 1 files reviewed.",

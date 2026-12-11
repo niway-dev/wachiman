@@ -186,7 +186,7 @@ describe("review result /2", () => {
     const badStatus = clone();
     (badStatus.fidelity!.claims[0] as { status: string }).status = "proven";
     expect(validate(resultSchemaV2, badStatus).length).toBeGreaterThan(0);
-    // ADR 0030: /1 has no place for it, and the downgrade drops it.
+    // docs/features/review-core.md, contract "Result `/2` has a `/1` downgrade": /1 has no place for it, and the downgrade drops it.
     const v1 = toResultV1(withFidelity);
     expect(v1).not.toHaveProperty("fidelity");
     expect(validate(resultSchema, JSON.parse(JSON.stringify(v1)))).toEqual([]);
@@ -262,7 +262,7 @@ describe("review result /2", () => {
     expect(validate(resultSchemaV2, badMarker).length).toBeGreaterThan(0);
   });
 
-  describe("a distributed-repo run (ADR 0042, ADR 0043)", () => {
+  describe("a distributed-repo run (docs/features/distributed-repo.md)", () => {
     const distributed = () => json("test/fixtures/formats/review-result.v2.distributed.example.json") as ReviewResultV2;
 
     test("the example validates, and the fields are optional: every other /2 fixture still does", () => {

@@ -1,4 +1,4 @@
-/** Checking the model's claims and deciding which files they explain (ADR 0033 decisions 1, 2, 9, 13). */
+/** Checking the model's claims and deciding which files they explain (docs/features/pr-confidence.md). */
 import { describe, expect, test } from "bun:test";
 import { checkClaims, unexplainedFiles } from "./claims";
 import type { Assignment, Claim } from "./types";

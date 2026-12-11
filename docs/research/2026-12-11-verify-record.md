@@ -3,6 +3,8 @@
 This page keeps the measurements, the rejected designs and the measurement protocol behind
 [the verifier](../features/verify.md): why one more model call tries to refute every finding, why it is
 on by default, and how it was meant to be measured. Text is close to the design of 2026-11-08.
+The verifier rules that came with result `/2` (limits, accounting, snapshots, admission, status words)
+are in the [verifier record of 2026-12-12](2026-12-12-verify-record.md).
 
 ## Why a verifier: the Martian bench of 2026-11-07
 

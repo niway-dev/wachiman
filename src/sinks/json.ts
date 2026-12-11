@@ -6,7 +6,7 @@ import type { ReviewResult } from "../engine";
 import { toResultV1 } from "../formats";
 
 /**
- * `ids[i]` is the history id of `result.findings[i]` (ADR 0034). Only `/2` carries it, as an
+ * `ids[i]` is the history id of `result.findings[i]` (docs/features/review-loop.md). Only `/2` carries it, as an
  * optional `id` on a finding; `/1` is never changed.
  */
 export const renderJson = (result: ReviewResult, version: 1 | 2 = 1, ids?: (string | undefined)[]) => {

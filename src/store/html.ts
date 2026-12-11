@@ -7,7 +7,7 @@ import { GRADES } from "../fidelity/types";
 import { SEVERITY_ORDER, type Figures } from "./figures";
 import type { Aside, Bucket, Group, Limits, Money, Report, Source, Split } from "../spend/report";
 
-/** The laptop-plus-ledger section (ADR 0039): present only when a ledger is connected or was pulled. */
+/** The laptop-plus-ledger section (docs/features/spend-report.md): present only when a ledger is connected or was pulled. */
 export interface UsageSection {
   report: Report;
   /** False when credentials exist but nothing was pulled yet. */

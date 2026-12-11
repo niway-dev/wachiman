@@ -1,6 +1,6 @@
 /**
  * The keys of `workspace.manifest.json` that Wachiman reads (spec "The manifest keys Wachiman
- * reads", ADR 0044). The workspace kit owns the file; any other key is ignored. Everything that
+ * reads", docs/features/workspace-contracts.md). The workspace kit owns the file; any other key is ignored. Everything that
  * can name a place on disk is checked here, before a sibling is touched: a member `dir` or a path
  * glob that climbs out of its folder is refused, never cleaned up.
  */

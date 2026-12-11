@@ -3,7 +3,9 @@
 This page keeps the evidence, the longer reasoning and an unbuilt design behind
 [reviews on push](../features/review-on-push.md): why every push is reviewed, why a merge sends only the
 author's rows, why a started run is not cancelled, and the "fix check" that was designed but never built.
-The feature doc holds the current rules.
+The feature doc holds the current rules. The rebase and merge sections back
+[incremental review](../features/incremental-review.md), which now owns those rules; why a partial
+review resumes is in the [record of 2026-12-12](2026-12-12-review-on-push-record.md).
 
 ## Why every push is reviewed
 

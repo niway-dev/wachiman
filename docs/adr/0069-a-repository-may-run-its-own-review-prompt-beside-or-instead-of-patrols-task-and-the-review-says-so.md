@@ -100,7 +100,7 @@ prompt as a separate call.
 - A repository that replaces patrol's task loses whatever patrol's task finds. That is its choice,
   and the summary states it.
 - The comment needs a place for the prompt's name and the per-finding mark. That may amend
-  [ADR 0055](0055-the-review-comment-is-rendered-in-fixed-slots-from-a-view-model.md), in the layer
+  [review comment](../features/review-comment.md), in the layer
   that brings this to GitHub Actions.
 - Marking findings by source needs
   [ADR 0070](0070-every-finding-records-the-calls-that-produced-it-and-the-engine-assigns-them.md)

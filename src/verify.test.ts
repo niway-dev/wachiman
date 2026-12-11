@@ -607,7 +607,7 @@ describe("the prompt", () => {
   });
 });
 
-// ADR 0043 decision 4: in a distributed-repo run the verifier may cite a line of a sibling snapshot, as
+// docs/features/distributed-repo.md, "Every reader sees the same snapshots": in a distributed-repo run the verifier may cite a line of a sibling snapshot, as
 // `{snapshot: "head", member, sha, path, line}`, checked against this run's snapshots like any citation.
 describe("citations into a sibling", () => {
   const SHA = "3f2a9c1".padEnd(40, "0");

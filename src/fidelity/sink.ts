@@ -1,5 +1,5 @@
 /**
- * Writing PR Confidence into the pull request description (ADR 0033 decisions 11 and 14), and the
+ * Writing PR Confidence into the pull request description (docs/features/pr-confidence.md: fails closed; the review body is the record), and the
  * reset that runs before any model call. Everything here is best-effort: the review is the record
  * and is already posted, so a failed read or write of the description is a warning, never an error.
  * Nothing is written in a dry run.
