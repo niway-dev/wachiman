@@ -34,6 +34,7 @@ import {
   GAP_KIND_PROMPTS,
   RISK_PARAGRAPH_V2,
   RULES_V2,
+  reviewTaskV2,
 } from "./prompt-v2";
 import { CLAIMS_SCHEMA } from "./fidelity/claims-call";
 import { toResultV1 } from "./formats";
@@ -182,6 +183,13 @@ describe("Arm D prompt", () => {
     expect(text).toContain("3 more changed symbols not shown");
     expect(text).toContain("or it is partial or truncated, or the language is not covered, do not assume the code is fine");
     expect(text).not.toContain(CONTEXT_GRAPH_PARAGRAPH);
+  });
+
+  test("frames context-graph as a callee shortcut rather than an exhaustive risk list", () => {
+    expect(reviewTaskV2(true)).toContain(
+      "Treat <context-graph> as a shortcut for reading callees, never as an exhaustive list of what can break: still trace repeated-call state, error and uncached paths, and lock waits inside the changed code.",
+    );
+    expect(reviewTaskV2(false)).not.toContain("context-graph");
   });
 
   test("with a complete graph the graph block sits after the rules, before the part, the diff last", () => {
