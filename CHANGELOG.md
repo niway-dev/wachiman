@@ -5,6 +5,21 @@
 > (`FSL-1.1-ALv2`). The `LICENSE` file in each release tag says which applies. See the README and
 > [ADR 0013](docs/adr/0013-license-fsl-1-1-alv2.md).
 
+## [1.27.0](https://github.com/niway-dev/wachiman/compare/v1.26.0...v1.27.0) (2026-12-10)
+
+
+### Features
+
+* **local:** run local review and doctor on headless machines with CLAUDE_CODE_OAUTH_TOKEN ([#441](https://github.com/niway-dev/wachiman/issues/441)) ([bdf3a3d](https://github.com/niway-dev/wachiman/commit/bdf3a3d798ceb7b1cf07454756f545f0a8445055))
+
+
+### Bug Fixes
+
+* **doctor:** warn about unregistered managed profile directories and name the fix in profile add ([#436](https://github.com/niway-dev/wachiman/issues/436)) ([c42622c](https://github.com/niway-dev/wachiman/commit/c42622ca3260b6d87f4647fab1ec266f8ba0dcae))
+* **local:** drop the redundant severity word from local finding labels ([#442](https://github.com/niway-dev/wachiman/issues/442)) ([0e71e36](https://github.com/niway-dev/wachiman/commit/0e71e36c1ac806246c6173adeab3b27a0e39a8d3))
+* **local:** name the repository, not the worktree folder, in local reviews ([#435](https://github.com/niway-dev/wachiman/issues/435)) ([e2d0e54](https://github.com/niway-dev/wachiman/commit/e2d0e549dc8056fe803c144d7d83b73f51692a1b))
+* **verify:** step high confidence down one level on an explicit inconclusive verdict ([#443](https://github.com/niway-dev/wachiman/issues/443)) ([442b785](https://github.com/niway-dev/wachiman/commit/442b785d5e6e5827eaef468f0a2ab1afb16665cd))
+
 ## [1.26.0](https://github.com/niway-dev/wachiman/compare/v1.25.0...v1.26.0) (2026-12-08)
 
 
