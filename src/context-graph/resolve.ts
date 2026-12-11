@@ -80,7 +80,6 @@ const GO_COMMON_UNTYPED_MEMBERS = new Set([
   "Begin", "BeginTx", "Commit", "Rollback", "Prepare", "PrepareContext",
 ]); // prettier-ignore
 
-/** Members of built-in JavaScript and DOM types, treated like `GO_COMMON_UNTYPED_MEMBERS` on an untyped receiver. */
 const TS_COMMON_UNTYPED_MEMBERS = new Set([
   "join", "find", "findIndex", "push", "pop", "shift", "unshift", "map", "filter", "reduce",
   "forEach", "some", "every", "includes", "indexOf", "lastIndexOf", "slice", "splice", "concat",
