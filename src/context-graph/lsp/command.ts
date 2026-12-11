@@ -3,6 +3,7 @@
  * installs one. `status` reads the `PATH` and the managed directory and makes no request; `install` is the only
  * thing besides the CI step that puts `typescript-language-server` on disk, and a review never does.
  */
+import { wachimanHome } from "../../accounts/config";
 import { UsageError } from "../../config";
 import { ensureTypeScriptLsp, lspBinaryName, resolveLspBinary } from "./install";
 
@@ -37,6 +38,8 @@ export function runLsp(cmd: Exclude<LspCommand, { help: true }>, env: NodeJS.Pro
     io.stdout(`${lspBinaryName("go")}: ${go ? `${go.path} (${go.source})` : "not found"}\n`);
     return 0;
   }
+  // A relative WACHIMAN_HOME is a usage error (exit 2), as for every other command, not an install failure.
+  wachimanHome(env);
   const install = deps.install ?? ensureTypeScriptLsp;
   const { ok, result } = install(env, (line) => io.stdout(`${line}\n`));
   if (!ok) {

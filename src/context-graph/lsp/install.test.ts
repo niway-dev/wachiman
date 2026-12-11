@@ -121,6 +121,15 @@ describe("ensureTypeScriptLsp", () => {
     expect(f.spawned).toHaveLength(1);
   });
 
+  test("repairs a package.json that parses but is not an object (null, an array, a string)", () => {
+    for (const content of ["null", "[]", '"x"', "7"]) {
+      const f = fake({ files: { [PKG]: content, [BIN]: "", [TSSERVER]: "" } });
+      expect(ensureTypeScriptLsp(env, undefined, f.deps).ok).toBe(true);
+      expect(JSON.parse(f.files.get(PKG)!)).toEqual({ private: true });
+      expect(f.spawned).toHaveLength(1);
+    }
+  });
+
   test("a non-zero exit comes back as a failure with the stderr as the reason, and does not throw", () => {
     const f = fake({ spawn: () => ({ status: 1, stderr: "  error: network down\n" }) });
     const lines: string[] = [];

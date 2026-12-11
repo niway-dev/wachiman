@@ -104,7 +104,9 @@ export function ensureTypeScriptLsp(env: NodeJS.ProcessEnv, log?: (line: string)
   let pkgValid = false;
   if (exists(pkgPath)) {
     try {
-      const pkg = JSON.parse(readFile(pkgPath)) as { dependencies?: Record<string, string> };
+      const pkg = JSON.parse(readFile(pkgPath)) as { dependencies?: Record<string, string> } | null;
+      // Only a JSON object is a package.json to keep; `null`, an array or a string is rewritten below.
+      if (pkg === null || typeof pkg !== "object" || Array.isArray(pkg)) throw new Error("not a package.json object");
       pkgValid = true;
       if (
         exists(bin) &&
@@ -116,7 +118,7 @@ export function ensureTypeScriptLsp(env: NodeJS.ProcessEnv, log?: (line: string)
         return { ok: true, result: { status: "already-installed", path: bin, tsserver } };
       }
     } catch {
-      // a package.json that does not parse is rewritten below
+      // a package.json that does not parse, or is not an object, is rewritten below
     }
   }
 

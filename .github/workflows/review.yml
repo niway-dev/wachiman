@@ -442,20 +442,31 @@ jobs:
         working-directory: engine
         run: bun --no-env-file --config=bunfig.toml src/install-ripgrep.ts
 
-      - name: Cache TypeScript LSP
+      - name: Restore TypeScript LSP cache
+        id: lsp-cache
         if: inputs.context_lsp == 'on' && steps.gate.outputs.skip != 'true' && steps.wait.outputs.superseded != 'true'
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.wachiman/tools/lsp
           key: ts-lsp-${{ runner.os }}-4.3.3-5.8.3
 
       - name: Install TypeScript LSP
+        id: lsp
         if: inputs.context_lsp == 'on' && steps.gate.outputs.skip != 'true' && steps.wait.outputs.superseded != 'true'
         # Opt-in (`context_lsp: "on"`). The versions are pinned in src/context-graph/lsp/install.ts and
         # installed with `bun add --exact --ignore-scripts` outside the checkout; a failed install only
         # warns, and the review runs on tree-sitter alone.
         working-directory: engine
         run: bun --no-env-file --config=bunfig.toml src/install-ts-lsp.ts
+
+      # Saved here, right after a good install and before the review, never in a post-job hook: a failed or
+      # half-written install is not cached, and nothing the review does can reach the saved directory.
+      - name: Save TypeScript LSP cache
+        if: inputs.context_lsp == 'on' && steps.gate.outputs.skip != 'true' && steps.wait.outputs.superseded != 'true' && steps.lsp.outputs.installed == 'true' && steps.lsp-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.wachiman/tools/lsp
+          key: ts-lsp-${{ runner.os }}-4.3.3-5.8.3
 
       # Why: docs/features/review-on-push.md.
       - name: Look for a run of a newer head
@@ -772,18 +783,29 @@ jobs:
         working-directory: engine
         run: bun --no-env-file --config=bunfig.toml src/install-ripgrep.ts
 
-      - name: Cache TypeScript LSP
+      - name: Restore TypeScript LSP cache
+        id: lsp-cache
         if: inputs.context_lsp == 'on'
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.wachiman/tools/lsp
           key: ts-lsp-${{ runner.os }}-4.3.3-5.8.3
 
       - name: Install TypeScript LSP
+        id: lsp
         if: inputs.context_lsp == 'on'
         # See the `review` job.
         working-directory: engine
         run: bun --no-env-file --config=bunfig.toml src/install-ts-lsp.ts
+
+      # Saved here, right after a good install and before the review, never in a post-job hook: a failed or
+      # half-written install is not cached, and nothing the review does can reach the saved directory.
+      - name: Save TypeScript LSP cache
+        if: inputs.context_lsp == 'on' && steps.lsp.outputs.installed == 'true' && steps.lsp-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.wachiman/tools/lsp
+          key: ts-lsp-${{ runner.os }}-4.3.3-5.8.3
 
       # The comment reaches the engine through the environment, never interpolated into the
       # shell, so its text cannot run as a command.

@@ -65,6 +65,17 @@ describe("runLsp install", () => {
     expect(sink.err()).toBe("");
   });
 
+  test("a relative WACHIMAN_HOME is a usage error before anything is installed", () => {
+    const sink = io();
+    let called = false;
+    const install = (): EnsureLspOutcome => {
+      called = true;
+      return { ok: true, result: { status: "installed", path: "/p", tsserver: "/t" } };
+    };
+    expect(() => runLsp({ kind: "install" }, { WACHIMAN_HOME: "relative" }, sink.sink, { install })).toThrow(UsageError);
+    expect(called).toBe(false);
+  });
+
   test("a failed install writes the reason to stderr and exits 1", () => {
     const sink = io();
     const install = (): EnsureLspOutcome => ({ ok: false, result: { status: "failed", reason: "network down" } });
@@ -91,6 +102,7 @@ describe("wachiman lsp on the command line", () => {
       expect(help.code).toBe(0);
       expect(help.stdout).toContain("wachiman lsp <status|install>");
       expect(run(["lsp", "bogus"], home).code).toBe(2);
+      expect(run(["lsp", "install"], "relative/home").code).toBe(2);
     } finally {
       rmSync(home, { recursive: true, force: true });
     }

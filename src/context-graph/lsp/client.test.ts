@@ -293,29 +293,39 @@ describe("startLanguageServer: finding the binary", () => {
 
   test("falls back to managed typescript-language-server under WACHIMAN_HOME and still rejects inside root", async () => {
     const root = tempDir();
-    const empty = tempDir();
     const logFile = join(tempDir(), "server.log");
+    // Like a real bun install: `.bin/typescript-language-server` is a symlink to `cli.mjs`, whose name is not the
+    // binary's, so a version-manager lookup would fire if the managed path went through `withoutShim`.
     const install = (home: string) => {
       const managed = join(home, "tools", "lsp");
       const bin = join(managed, "node_modules", ".bin");
+      const pkg = join(managed, "node_modules", "typescript-language-server", "lib");
       mkdirSync(bin, { recursive: true });
+      mkdirSync(pkg, { recursive: true });
       fakeTsserver(managed);
       writeFileSync(
-        join(bin, "typescript-language-server"),
+        join(pkg, "cli.mjs"),
         `#!/bin/sh\nexport FAKE_LSP_MODE=normal\nexport FAKE_LSP_LOG='${logFile}'\nexec "${process.execPath}" "${FIXTURE}" "$@"\n`,
       );
-      chmodSync(join(bin, "typescript-language-server"), 0o755);
+      chmodSync(join(pkg, "cli.mjs"), 0o755);
+      symlinkSync(join(pkg, "cli.mjs"), join(bin, "typescript-language-server"));
     };
+    // A `mise` that records being run: the managed binary must never be sent to a version manager.
+    const marker = join(tempDir(), "mise-ran");
+    const managers = tempDir();
+    writeFileSync(join(managers, "mise"), `#!/bin/sh\ntouch '${marker}'\nexit 1\n`);
+    chmodSync(join(managers, "mise"), 0o755);
 
     const outside = tempDir();
     install(outside);
     const started = await startLanguageServer({
       language: "typescript",
       root,
-      env: { ...process.env, PATH: empty, WACHIMAN_HOME: outside },
+      env: { ...process.env, PATH: managers, WACHIMAN_HOME: outside },
     });
     if (started.client) clients.push(started.client);
     expect(started.reason).toBeUndefined();
+    expect(existsSync(marker)).toBe(false);
     expect(started.client).not.toBeNull();
     expect(readFileSync(logFile, "utf8")).toContain('"--stdio"');
 
@@ -324,7 +334,7 @@ describe("startLanguageServer: finding the binary", () => {
     const refused = await startLanguageServer({
       language: "typescript",
       root,
-      env: { ...process.env, PATH: empty, WACHIMAN_HOME: inside },
+      env: { ...process.env, PATH: managers, WACHIMAN_HOME: inside },
     });
     expect(refused.client).toBeNull();
     expect(refused.reason).toBe("no trusted tsserver outside the checkout");
