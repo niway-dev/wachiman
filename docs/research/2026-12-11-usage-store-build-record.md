@@ -15,9 +15,10 @@ yet shown to match, and CI on Linux is the authority.
 
 ## The lab run (2026-12-02)
 
-Checked with `reylo@0.9.0`, Bun 1.4.5 and Reylo's own Bun example: one built file of 125 kB, importing
-only `bun:sqlite`, ran alone with no `node_modules`, the same with `DATABASE_URL` unset and set to an
-unrelated database. The 125 kB is for three queries, almost all of it Reylo's runner, so more queries add
+Checked with `reylo@0.9.0`, Bun 1.4.5 and Reylo's own Bun example, built through `Bun.build` and the
+`reylo/esbuild` plugin: one built file of 125 kB, importing only `bun:sqlite`, ran alone with no
+`node_modules`. The text `DATABASE_URL` is absent from the file, and it ran the same with the variable
+unset and set to an unrelated database. The 125 kB is for three queries, almost all of it Reylo's runner, so more queries add
 little.
 
 ## What the dependency test checks

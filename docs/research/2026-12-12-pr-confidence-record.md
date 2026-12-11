@@ -216,7 +216,7 @@ areas at once: PR Confidence, the [review loop](../features/review-loop.md) and 
 grade reads the map; the map stays "not a verdict") and the history decision whose first reopen
 condition the loop met ([history](../features/history.md)). The loop and store parts are recorded
 in their own feature docs and the [review loop record](2026-12-12-review-loop-record.md). The design
-left a merge with the usage dashboard spec open; it is settled: the local index reads the ledger
+left a merge with the usage dashboard design open (see [Designed, not built](2026-12-12-spend-report-record.md#designed-not-built-usage-and-spend-by-model-from-github-data)); it is settled: the local index reads the ledger
 day files and the spend report ([local store](../features/local-store.md)).
 
 ## Out of scope

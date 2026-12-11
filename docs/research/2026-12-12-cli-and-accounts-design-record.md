@@ -52,7 +52,7 @@ contract details as designed, the probes, the assumptions and the reconciliation
 
 | As designed | On `main` | Proof |
 | --- | --- | --- |
-| A Windows `wachiman.exe` built with `bun build --compile` (`--no-compile-autoload-dotenv`, `--no-compile-autoload-bunfig`), "built and smoke-tested" until the Windows rows pass; embedded assets through `Bun.embeddedFiles`, version through a build-time define, settings JSON written to a `0600` temp file per call | Canceled; Windows uses npm with Bun ([npm package record](2026-12-11-npm-package-record.md)) | `package.json` has no compile step |
+| A Windows `wachiman.exe` built with `bun build --compile` (`--no-compile-autoload-dotenv`, `--no-compile-autoload-bunfig`), "built and smoke-tested" until the Windows rows pass (a compiled binary proves nothing about `tar`, paths or the Claude binary on Windows, so the tier is earned by rows, not asserted; promotion needs the Windows rows green on `windows-latest`); embedded assets through `Bun.embeddedFiles`, version through a build-time define, settings JSON written to a `0600` temp file per call | Canceled; Windows uses npm with Bun ([npm package record](2026-12-11-npm-package-record.md)) | `package.json` has no compile step |
 | `engines.bun >= 1.3`; launcher message `wachiman needs Bun 1.3 or later` | Bun 1.4.5 or later | `package.json` `engines`, `bin/launcher-args.js` |
 | Prompts on `node:readline`, no `@clack` dependency; plain one-question-at-a-time screens | `@clack/prompts` and `chalk` adopted 2026-11-13; the one-resolver shape stayed ([runtime and dependencies](../features/runtime-and-dependencies.md)) | `package.json` `dependencies` |
 | No telemetry, no update check, no uninstall command | Opt-in telemetry ([telemetry](../features/telemetry.md)) and an `upgrade` command exist; still no `uninstall` | `docs/cli.md` |
@@ -62,17 +62,18 @@ contract details as designed, the probes, the assumptions and the reconciliation
 | `init --mode local` with `--dry-run` is exit 2 | Allowed; previews and writes nothing ([agent-operated setup](../features/agent-operated-setup.md)) | `docs/cli.md` |
 | `init` writes only the workflow | Also `.wachiman.yml` (`--project-kind`), the PR template, and the agent-instruction pointer | `docs/cli.md` |
 | `doctor` rows `wachiman` … `isolation` (12) | Adds `settings`, `workflow-pin`, `ripgrep` | `docs/cli.md` |
-| `doctor` tier per platform (`supported`, `built-and-smoke-tested`, `built-untested`) | No tier field in `src/` | `grep built-and-smoke-tested src` finds nothing |
+| `doctor` tier per platform (`supported`, `built-and-smoke-tested`, `built-untested`) | Built: darwin arm64/x64 and linux x64 are `supported`, win32 x64 is `built-and-smoke-tested` | `src/doctor/checks.ts:57-63,144`, `src/doctor/render.ts:27` |
 | Environment names `AGENT_REVIEW_*` | Renamed to `WACHIMAN_*`; the old verify names are no longer read | `docs/configuration.md` |
 
 ## Contradictions found while absorbing
 
 - **Shell spawning.** The design's invariant "spawn by path, never a shell", tested by a grep for
   `shell: true` over `src/`, does not hold literally: `src/upgrade/command.ts:71` uses `shell: true` on
-  Windows for the upgrade command, and `src/providers/codex.ts:320` passes `{ shell: true }` to its
-  binary locator. No grep test exists. Whether either reaches a `claude` or `bun` spawn was not checked.
-- **Git minimum.** The design asked `doctor` to require git 2.30 ("to confirm at implementation"); no
-  such minimum is documented or found.
+  Windows for the upgrade command. That is the only real shell case: the Codex locator
+  (`src/providers/locate.ts:9-12`) only changes prompt text. No grep test exists. Whether the upgrade
+  spawn reaches a `claude` or `bun` process was not checked.
+- **Git minimum.** The design asked `doctor` to require git 2.30 ("to confirm at implementation"; 2.30
+  is the oldest the `local-git.ts` code was exercised with); no such minimum is documented or found.
 
 ## The decisions as designed, and where they live now
 
@@ -538,6 +539,6 @@ nothing; a second identical run reports every file `unchanged`; `init --help` an
 
 ## Status unclear (owner to confirm)
 
-- Whether `doctor` should carry the platform tier and a git minimum version, as designed; neither exists.
+- Whether `doctor` should carry a git minimum version, as designed; the platform tier exists, the minimum does not.
 - Whether the "spawn by path, never a shell" invariant still holds as a rule now that `upgrade` uses a
-  shell on Windows, and whether its grep test should be written.
+  shell on Windows (`src/upgrade/command.ts:71`), and whether its grep test should be written.

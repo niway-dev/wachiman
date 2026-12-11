@@ -78,7 +78,8 @@ Wachiman rewards. The grade table, explained files and the write rules for users
   listed questions. No checkable claim gives C: the owner's rule, and it stops one broad claim from
   covering every change. *Reopen when:* (proposed) sensitive changes in ordinary paths are found
   graded A because their risk fact was never proposed.
-- **The review body is the record; the description is a mirror reset on every push.** Agents rewrite
+- **The review body is the record; the description is a mirror reset on every push.** The owner wants the
+  grade at the top of the pull request, but agents rewrite
   whole bodies, a tick can outlive its commit and GitHub keeps 100 edits, so the description cannot
   be the record. The reset cannot live in the review: a run a newer push overtakes during the push
   wait (180 s) stops before any model call. *Rejected:* the description as record with checkboxes as the

@@ -21,11 +21,10 @@ unreachable, rate-limited or failing) fails the job and stays in its log.
 
 1. `buildView` (`src/review-format/view.ts`) sorts what the engine already has into a typed view:
    status, glance rows, finding rows per slot, notices, cost line. No new model output.
-2. `computeStatus` (`status.ts`) picks the lead: the first of eight modes that apply (Partial,
+2. `computeStatus` (`status.ts`) picks the lead: the first of nine modes that apply (Partial,
    Blocker, Fix, Needs investigation, Questions for you, No new findings to fix, Nothing to fix
-   with Consider, nothing to fix; Not reviewed comes only from `notReviewedStatus`), then
-   plain-text parts in a fixed order, then the scope (`whole PR at`, `changes since … at`,
-   `(after a rebase)`).
+   with Consider, nothing to fix; Not reviewed comes only from `notReviewedStatus`), then plain-text
+   parts in a fixed order, then the scope (`whole PR at`, `changes since … at`, `(after a rebase)`).
 3. `renderReviewBody` (`render.ts`) writes the slots in one order, an empty slot omitted, never
    moved: status; partial callout and notices; At a glance (Findings that add up, Risk, Needs a
    person when present, Coverage, earlier threads, Read first, PR Confidence when graded); To fix;
@@ -49,8 +48,8 @@ unreachable, rate-limited or failing) fails the job and stays in its log.
 ## Contracts
 
 - **The cost line is the machine contract:** one `<sub>` line starting "<model> via" whose last `$`
-  is the run's cost (`readAutoCost`, the spend ceiling); a subscription's estimate note sits before
-  the figures. The answer line above it holds no `$`.
+  is the run's cost (`readAutoCost`, the spend ceiling); a subscription's estimate note sits before the
+  figures. The answer line above it holds no `$`.
 - **Never dropped:** status line, glance table, needs-a-person slot, answer line, receipt, cost
   line, hidden markers. Blocker and Fix rows and risk facts are cut row by row only when those
   alone pass the limit, Blockers first, ending "and N more not shown because of GitHub's size limit".
@@ -63,8 +62,8 @@ unreachable, rate-limited or failing) fails the job and stays in its log.
   `escapeCell` in a cell and `neutralise` elsewhere, so they cannot break a row or forge a marker.
 - **Goldens hold the format:** one file per scenario in `src/review-format/fixtures/`, byte for byte
   (`WACHI_UPDATE_GOLDEN=1 bun test src/review-format/render.test.ts`), with real pre-change bodies
-  (`legacy-*`) read back by every reader. Unseen inputs render a safe fallback, never throw or drop
-  a finding or the cost line.
+  (`legacy-*`) read back by every reader. Unseen inputs render a safe fallback, never throw or drop a
+  finding or the cost line.
 
 ## Decisions
 
@@ -81,8 +80,8 @@ unreachable, rate-limited or failing) fails the job and stays in its log.
   line. "before merge" only for Blocker (Fix is "to fix in this PR"); no ✅, since a green check
   reads as approval. The clean lead "Wachiman found nothing to fix" says what the reviewer did and
   needs no open bot thread and no pre-existing Fix (either gives "No new findings to fix"); an
-  unfinished verifier is named beside it. "Status", not "verdict": `Verdict: correct|wrong` is a
-  person's reply that `src/precision.ts` reads.
+  unfinished verifier is named beside it. "Status", not "verdict": `Verdict: correct|wrong` is a person's
+  reply that `src/precision.ts` reads.
   *Reopen when:* the owner wants the status to say a PR can merge, which must also change the risk
   map's "not a verdict" rule, PR Confidence and the README's "never approves".
 - **Blocker and Fix are listed in the body whatever their anchor;** a skimmer must see what to fix
@@ -95,8 +94,9 @@ unreachable, rate-limited or failing) fails the job and stays in its log.
   exists when the body is rendered; the 422 fallback has no threads; a second request per review).
   *Reopen when:* the engine gains a persistent finding identity. A displayed name shared by two
   locations shows the shortest distinguishing suffix (`init/run.ts`, `setup/run.ts`; `paths.ts`).
-- **The confidence meter is squares:** more red is more certain, and squares never read as the 🔴 or
-  🟠 severity. The topic emoji stays inline ([two label axes](../architecture.md#invariants)).
+- **The confidence meter is squares:** the owner wants confidence as visible as severity and the labels predictable;
+  a filled meter reads without a legend, and squares never read as the 🔴 or 🟠 severity. The brand stays
+  first for notification previews; the topic emoji stays inline ([two label axes](../architecture.md#invariants)).
 - **The cost stays visible in the `<sub>` line.** *Rejected:* a hidden marker and the footer in
   `<details>` (an older engine, the model reader and the benchmark parser read the line; the owner
   wants cost visible without a click). The versioned line and Run details table are designed, not
@@ -104,8 +104,8 @@ unreachable, rate-limited or failing) fails the job and stays in its log.
 - **Only a $0 refusal is edited in place;** it says who acts, where and what was spent, and keeps the
   replacing run's receipt. *Rejected:* editing every repeated notice (erases spend the ceiling sums
   and the head marker a rebase notice advances). A rebase stays a new one-line review for that reason.
-- **Goldens and round-trip tests, not string assertions.** *Reopen when:* a reader of posted comments
-  outside this repository and the benchmarks repository cannot follow the format.
+- **Goldens and round-trip tests, not string assertions.** *Reopen when:* a reader of posted comments outside
+  this repository and the benchmarks repository cannot follow the format.
 
 ## Gotchas
 

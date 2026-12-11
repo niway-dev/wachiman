@@ -4,7 +4,7 @@ Every `wachiman local`, `wachiman loop`, `wachiman ask` and `wachiman memory see
 was, in one SQLite file on your machine. You do not turn it on. Nothing in it is sent anywhere.
 
 The decisions are in [the usage log feature doc](features/usage-log.md#decisions).
-The design, with the full schema, is the [stage 1 design in the usage log record](research/2026-12-12-usage-log-record.md#the-stage-1-design-section-by-section).
+The design is the [stage 1 design in the usage log record](research/2026-12-12-usage-log-record.md#the-stage-1-design-section-by-section).
 
 ## What is stored
 

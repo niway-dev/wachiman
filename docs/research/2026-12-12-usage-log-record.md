@@ -19,7 +19,7 @@ than built behavior. The current behavior is in the feature doc and the user pag
   this record held them.
 - [Repository memory](../features/repository-memory.md) amended it: the drafting call of `memory seed` is
   also recorded ([memory seed issue](https://github.com/niway-dev/wachiman/issues/381)). Built:
-  `src/memory/seed-command.ts` opens a usage run unless `GITHUB_ACTIONS` is set, with command `seed`.
+  `src/memory/seed-command.ts` opens a usage run unless `GITHUB_ACTIONS` is `true`, with command `seed`.
 
 ## Why the log is not behind a setting
 
@@ -181,7 +181,7 @@ and are designed, not built.
 | 13 | Telemetry is per project | Decided | Accepting telemetry does not send everything; each project is marked as allowed to send or not, so a user can send only their own, or only the public ones | Column `send` exists, unused |
 | 14 | Machine | Decided | A machine UUID with the machine's specs beside it (OS, architecture, CPU, memory). The telemetry decisions bar machine ids and allow only one resettable installation UUID created on yes; this UUID is created always, so it and the specs need the telemetry amendment before either is uploaded, including how coarse the specs must be | Built locally (`describeMachine` in `src/usage/identity.ts`); never sent |
 | 15 | Project shape | Decided in principle | The tool adapts to what the developer has and restricts nothing. Many projects each with Wachiman is fine; two repositories of one product (an API and a web app) can be linked | Roots built; links not built (`group_name` unused) |
-| 16 | Losing no call | Decided | The pending-row rule (feature doc) | Built |
+| 16 | Losing no call: writes are single short transactions in WAL mode, made by the process that ran the call, before it exits. A run that crashes or is killed leaves a pending row, which is itself information | Decided | The pending-row rule (feature doc) | Built |
 | 17 | Review target | Decided | Each run records what it reviewed: a pull request (number, round, head commit), a branch against its base, one commit, a range, or the uncommitted working tree; a review of a finished pull request and of one commit are never mixed in the figures | Built (`target_kind`) |
 | 18 | Team dashboard | Decided, shape open | A customer creates a project in the hosted product and their managers see it there, with real names: a second kind of sending, apart from anonymous telemetry | Not built |
 
