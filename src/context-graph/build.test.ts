@@ -553,6 +553,71 @@ describe("state writers scoped by the struct that holds the field", () => {
   });
 });
 
+describe("state writers beyond the typed Go struct", () => {
+  const lines = (rows: string[]) => `${rows.join("\n")}\n`;
+  const diffAt = (file: string, line: number, before: string, after: string) =>
+    [`+++ b/${file}`, `@@ -${line},1 +${line},1 @@`, `-${before}`, `+${after}`].join("\n");
+
+  test("a field promoted from an embedded Go struct still finds its writers", async () => {
+    const files = {
+      "pkg/rec/rec.go": lines([
+        "package rec",
+        "",
+        "type Record struct {",
+        "\tStaleBinary *int",
+        "}",
+        "",
+        "type Wrapper struct {",
+        "\tRecord",
+        "}",
+        "",
+        "func check(w Wrapper) bool {",
+        "\tif w.StaleBinary == nil {",
+        "\t\treturn true",
+        "\t}",
+        "\treturn false",
+        "}",
+        "",
+        "func clear(r *Record) {",
+        "\tr.StaleBinary = nil",
+        "}",
+      ]),
+    };
+    const check = (await graphOf(files, diffAt("pkg/rec/rec.go", 12, "\tif w.StaleBinary != nil {", "\tif w.StaleBinary == nil {")))
+      .symbols[0]!;
+    expect(check.name).toBe("check");
+    expect(check.stateWriters.map((w) => [w.field, w.enclosingName, w.writeLine])).toEqual([["StaleBinary", "clear", 19]]);
+  });
+
+  test("a TypeScript field finds writers in files that import its declaration and ignores other files", async () => {
+    const files = {
+      "src/types.ts": lines(["export class Rec {", "  stale: boolean | null = null;", "}"]),
+      "src/check.ts": lines([
+        'import type { Rec } from "./types";',
+        "",
+        "export function check(rec: Rec) {",
+        "  if (rec.stale == null) {",
+        "    return 1;",
+        "  }",
+        "  return 2;",
+        "}",
+      ]),
+      "src/writer.ts": lines([
+        'import type { Rec } from "./types";',
+        "",
+        "export function mark(rec: Rec) {",
+        "  rec.stale = true;",
+        "  return rec;",
+        "}",
+      ]),
+      "src/other.ts": lines(["export function unrelated(box: { stale: boolean }) {", "  box.stale = false;", "  return box;", "}"]),
+    };
+    const check = (await graphOf(files, diffAt("src/check.ts", 4, "  if (rec.stale != null) {", "  if (rec.stale == null) {"))).symbols[0]!;
+    expect(check.name).toBe("check");
+    expect(check.stateWriters.map((w) => [w.field, w.file, w.writeLine])).toEqual([["stale", "src/writer.ts", 4]]);
+  });
+});
+
 describe("lock-guarded fields the changed method uses", () => {
   test("lockInfo ignores unmutated or widely unlocked fields and still flags genuinely guarded fields", async () => {
     const service = [

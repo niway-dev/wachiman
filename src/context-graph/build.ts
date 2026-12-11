@@ -174,7 +174,6 @@ const GUARD_LINE = /\bif\b|&&|\|\||==\s*nil|!=\s*nil|===\s*null|!==\s*null/;
 const WRAPPER_LINES = 12;
 /** Lines kept before a sibling call. */
 const SIBLING_CONTEXT_LINES = 6;
-/** Share of the other methods using a field that may skip the lock before the field no longer counts as guarded by it. */
 const UNHELD_SHARE = 0.2;
 /** Files searched for the writers of one field. */
 const WRITER_FILES = 200;
@@ -574,8 +573,7 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
 
   /**
    * Who sets a field the changed lines test in a condition (`if rec.StaleBinary == nil`): the field must be one the
-   * repository declares and not a common name. The struct is the one the tested value is typed as, or, when the value is
-   * untyped, the only one in scope that declares the field. Writers are assignments (`x.Field = `) and keys of composite
+   * repository declares and not a common name. Writers are assignments (`x.Field = `) and keys of composite
    * or object literals (`Field: `) in production files outside the symbol, nearest package first, two per field. What
    * the writer assigns from, when it is a call to a repository function, is taken as a second hop.
    */
@@ -609,13 +607,15 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
       if (simple && types[qualifier] === EXTERNAL_TYPE) continue;
       const container = qualifierType(qualifier, def, types);
       const fieldDecls = (index.defsByName.get(field) ?? []).filter((d) => d.kind === "field");
-      const decls = container
-        ? fieldDecls.filter((d) => d.container === container)
-        : fieldDecls.filter(
-            (d) => d.file === def.file || samePkg(d.file) || importedBy().dirs.has(dirOf(d.file)) || importedBy().files.has(d.file),
-          );
+      const typed = container ? fieldDecls.filter((d) => d.container === container) : [];
+      const decls =
+        typed.length > 0
+          ? typed
+          : fieldDecls.filter(
+              (d) => d.file === def.file || samePkg(d.file) || importedBy().dirs.has(dirOf(d.file)) || importedBy().files.has(d.file),
+            );
       const containers = new Set(decls.map((d) => d.container));
-      if (decls.length === 0 || (!container && containers.size > 1)) continue;
+      if (decls.length === 0 || (typed.length === 0 && containers.size > 1)) continue;
       const refs = index.refsByName.get(field) ?? [];
       if (refs.length >= caps.commonRefs) continue;
       const only = containers.size === 1 ? [...containers][0]! : null;
