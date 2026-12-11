@@ -47,7 +47,7 @@ flowchart LR
 | 3 | Off by default. In Actions the prompt is read at the base commit; on a laptop the operator may also pass a file | A pull request must not edit its own reviewer; on a laptop the person running it already controls the machine | reuses 0064, 0049 |
 | 4 | A review that used an own prompt names it, and one that replaced patrol's task says Wachiman's task did not run | Published results describe patrol and detective; a reader must know when they do not apply | 0069 (new) |
 | 5 | The engine stamps every finding with the calls that produced it, and deduplication keeps the union | The model must not name its own source, and "two calls saw it" is lost today at the merge | 0070 (new) |
-| 6 | Sources are stored in the result, the run files and the SQLite index; the comment marks only own-prompt findings | The index is rebuilt from run files, so the field must live in them; patrol and K9 marks would add noise to the comment | 0070 (new), reuses 0035 |
+| 6 | Sources are stored in the result, the run files and the SQLite index; the comment marks only own-prompt findings | The index is rebuilt from run files, so the field must live in them; patrol and K9 marks would add noise to the comment | 0070 (new), reuses local-store |
 | 7 | The K9 list, its budget and its admission rule do not change; the own prompt is not a K9 unit | The repository writes it, pays for it and turns it on; Wachiman makes no claim about it | reuses 0067, 0068 |
 | 8 | A second provider, per-unit models and cheap watchers get no setting until measured | Each has a confound or an open safety question, listed in the [research note](../research/2026-12-03-own-prompt-and-a-second-reviewer.md) | reuses 0004 |
 
@@ -142,7 +142,7 @@ flowchart LR
   and logs.
 - **The index.** `src/store/index.ts`, `INDEX_SCHEMA_VERSION = 3`. The `findings` table has no
   source, provider or model column. The index is rebuilt from the run files and never repaired
-  ([ADR 0035](../adr/0035-a-rebuildable-sqlite-index-beside-the-run-files.md)).
+  ([local store](../features/local-store.md#decisions)).
 - **Settings.** `.wachiman.yml` is parsed in `src/repo-settings.ts`. `review` holds four boolean
   keys. An unknown key is ignored silently.
 
@@ -237,7 +237,7 @@ ADR carries a note). What changed from the text below:
   notice (AC11).
 - The comment marks each finding of the call with `📝 Own prompt` (and a "Raised by" row inline), and the
   footer's cost line names the file, the base commit, the role and, for `instead`, that the patrol task did
-  not run (AC12). Both sit in the existing slots (notices and footer) and need no new slot, so ADR 0055 is
+  not run (AC12). Both sit in the existing slots (notices and footer) and need no new slot, so the [review comment](../features/review-comment.md) layout is
   not amended.
 
 The `prompt` key is the opt-in: a repository that set it only for `wachiman local` gets it in
@@ -249,7 +249,7 @@ does for `model`, `effort` and `mode`. The room gate
 ([ADR 0062](../adr/0062-a-review-the-run-cannot-pay-for-in-full-is-skipped-and-the-operator-approves-a-budget-for-one-head.md))
 uses the same estimate as layer 2. The comment marks own-prompt findings and the footer names the
 file and the commit; where those marks go in the fixed slots of
-[ADR 0055](../adr/0055-the-review-comment-is-rendered-in-fixed-slots-from-a-view-model.md) is this
+[review comment](../features/review-comment.md) is this
 layer's design work, and may need an amendment to that ADR. The provider stays Claude Code, whose
 tool list has no shell.
 

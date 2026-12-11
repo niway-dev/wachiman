@@ -29,7 +29,7 @@ import {
 import { STATE_SOURCE, countFindings, decodeStateBlock, noFindings, type ReviewStateDraft } from "./review-state";
 import { explicitConfig } from "./test-config";
 
-// ADR 0060: the state block in the signed footer of every review. Trust (AC3), the footer readers
+// docs/features/pr-state.md: the state block in the signed footer of every review. Trust (AC3), the footer readers
 // that must give the same answer with and without it (AC5), the kinds of review that carry it
 // (AC1) and the 422 fallback (AC16). Each kind through the whole engine is in the file that already
 // drives that kind (notices, ceiling, spend, review-state).

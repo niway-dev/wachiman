@@ -3,21 +3,17 @@
 - **Status:** phase 1 is implemented (local only, behind the explicit mode); phase 0 was measured on 2026-11-19. Proposed 2026-11-13. Written on Claude Opus 5.5.
 - **Date:** 2026-11-13
 - **Tracker:** NIW2-761 (this spec and its ADRs), child of NIW2-760 (the feature).
-- **Creates:** [ADR 0042](../adr/0042-what-a-run-may-read-depends-on-where-its-output-goes.md)
-  (what a run may read depends on where its output goes),
-  [ADR 0043](../adr/0043-sibling-references-carry-the-member-and-the-commit.md) (sibling
-  references carry the member and the commit),
-  [ADR 0044](../adr/0044-contracts-name-a-source-of-truth-and-a-version-rule.md) (contracts name a
-  source of truth and a version rule).
-- **Numbering:** `main` holds up to 0039 (0037 is used twice there, by the size gate and by the
-  subscription-token Actions review). Open pull requests hold 0040 and 0041 (#202, reserved in
-  its text) and 0045 to 0048 (#210, #223, #232). 0042 is the first free number.
+- **Created three decisions, now in feature docs:** what a run may read depends on where its
+  output goes, and sibling references carry the member and the commit
+  ([distributed-repo review](../features/distributed-repo.md)); contracts name a source of truth
+  and a version rule ([workspace contracts](../features/workspace-contracts.md)). Evidence and
+  unbuilt phases: [record](../research/2026-12-12-distributed-repo-record.md).
 - **Reuses:** ADR 0016 (the engine, not the model, picks what to add), ADR 0019 (local mode makes
-  no GitHub request; snapshots), ADR 0029 (per-user settings kept in the home directory), ADR 0034
+  no GitHub request; snapshots), ADR 0029 (per-user settings kept in the home directory), the [review loop](../features/review-loop.md) feature doc
   (Wachiman never edits code), ADR 0048 in open PR
   [#232](https://github.com/niway-dev/wachiman/pull/232) (`kind` in `.github/wachiman.yml`).
-- **Supersedes, for runs with `--distributed-repo` only:** decision 3 of ADR 0031 and of ADR 0032,
-  and ADR 0032's non-goal "answering questions about code outside the change's repository".
+- **Supersedes, for runs with `--distributed-repo` only:** decision 3 of the [risk map](../features/risk-map.md) feature doc and of the [ask](../features/ask.md) feature doc,
+  and the [ask](../features/ask.md) feature doc non-goal "answering questions about code outside the change's repository".
   **Amends:** decisions 1 and 3 of ADR 0027 (the verifier sees the same sibling snapshots).
 
 ## Summary (one minute)
@@ -43,14 +39,14 @@ single-repository review misses, at a cost worth paying.
 | --- | --- | --- | --- |
 | 1 | The concept is a **workspace** (a coordinator repository with a manifest of member repositories); the flag is `--distributed-repo`, opt-in per run. Its default is `off` and lives in a per-user workspace file the user, or their agent on the user's word, can change | Reading siblings costs more and widens what the model sees; it must be asked for. The owner chose the flag name over `--cross-repo` | reuses 0029 (home-kept settings) |
 | 2 | Version 1 is local only: `wachiman local` and `wachiman ask`. No GitHub-mode path reads a manifest or a sibling | The siblings are already on disk; no token or app install is needed; ADR 0019's "no GitHub request" holds | reuses 0019 |
-| 3 | What a run may read depends on where its output goes. Output that reaches a public place never reads a private sibling; laptop output may read any cloned sibling. Unknown visibility counts as private | A run that never read private code cannot paraphrase it; a name filter cannot catch a paraphrase | 0042 (new) |
-| 4 | A result built with any non-public sibling carries a `privateContext` label in the JSON, history, `ask`, the review loop, the terminal and the Markdown report; any sink that writes outside the laptop refuses a labelled result | Local output does not stay local by itself: history and `ask` reuse it | 0042 (new) |
-| 5 | The engine picks siblings from the manifest's `contracts`, never the model. A contract applies when a changed path (either side of a rename, or a deleted path) matches the reviewed member's side paths in it, or the contract's source-of-truth paths when the reviewed member holds the source. `--sibling <dir>` adds a member by hand. With no workspace contract applied, the report says so in one line | Reproducible and testable, like the data-path questions; a silent miss would read as coverage | 0044 (new), reuses 0016 |
-| 6 | Each contract names its sides with a role (`provider` or `consumer`, which gives the direction) and its **source of truth**. A review of the side that does not hold the source reads the source when it is cloned and says "source of truth not cloned: not checked" when it is not | The owner: the source of truth does not move, but every side must know where it is and try to consult it | 0044 (new) |
-| 7 | A **version rule** per contract or member: `pinned` (default; the version the consumer pins), `local` (the sibling's `HEAD` commit), `tip` (the sibling's recorded `origin/<default>`, never fetched). A per-user file overrides it. The report states the rule applied, why, and the SHA read | Reading the tip of a dependency the consumer pins gives false alarms and false passes; an all-local test needs the version made up locally; one place holds all these rules | 0044 (new) |
-| 8 | Siblings are read as snapshots: `git archive` of the resolved commit, tracked files under the contract's paths only (globs expanded by the engine's own matcher, never by git pathspecs), no `.git`, symlinks dropped and listed, manifest paths with `..` or absolute paths refused. Never the live checkout | `--add-dir` on a checkout grants the whole tree, untracked files included | 0043 (new) |
-| 9 | References into a sibling are structured `{member, sha, path, line}` and survive only if that line exists in that member's snapshot at that commit; the verifier and `ask` get the same snapshots | Today a sibling reference is dropped by the head-only check, and the verifier cannot see the sibling premise | 0043 (new), supersedes 0031/0032 decision 3 and the 0032 non-goal; amends 0027 |
-| 10 | Wachiman reports impact (which consumer or copy is affected and where) and never edits a sibling or proposes a change set across members | Propagating edits is delicate when not everyone can see them; the review loop already never edits code | reuses 0034 |
+| 3 | What a run may read depends on where its output goes. Output that reaches a public place never reads a private sibling; laptop output may read any cloned sibling. Unknown visibility counts as private | A run that never read private code cannot paraphrase it; a name filter cannot catch a paraphrase | distributed-repo (new) |
+| 4 | A result built with any non-public sibling carries a `privateContext` label in the JSON, history, `ask`, the review loop, the terminal and the Markdown report; any sink that writes outside the laptop refuses a labelled result | Local output does not stay local by itself: history and `ask` reuse it | distributed-repo (new) |
+| 5 | The engine picks siblings from the manifest's `contracts`, never the model. A contract applies when a changed path (either side of a rename, or a deleted path) matches the reviewed member's side paths in it, or the contract's source-of-truth paths when the reviewed member holds the source. `--sibling <dir>` adds a member by hand. With no workspace contract applied, the report says so in one line | Reproducible and testable, like the data-path questions; a silent miss would read as coverage | workspace-contracts (new), reuses 0016 |
+| 6 | Each contract names its sides with a role (`provider` or `consumer`, which gives the direction) and its **source of truth**. A review of the side that does not hold the source reads the source when it is cloned and says "source of truth not cloned: not checked" when it is not | The owner: the source of truth does not move, but every side must know where it is and try to consult it | workspace-contracts (new) |
+| 7 | A **version rule** per contract or member: `pinned` (default; the version the consumer pins), `local` (the sibling's `HEAD` commit), `tip` (the sibling's recorded `origin/<default>`, never fetched). A per-user file overrides it. The report states the rule applied, why, and the SHA read | Reading the tip of a dependency the consumer pins gives false alarms and false passes; an all-local test needs the version made up locally; one place holds all these rules | workspace-contracts (new) |
+| 8 | Siblings are read as snapshots: `git archive` of the resolved commit, tracked files under the contract's paths only (globs expanded by the engine's own matcher, never by git pathspecs), no `.git`, symlinks dropped and listed, manifest paths with `..` or absolute paths refused. Never the live checkout | `--add-dir` on a checkout grants the whole tree, untracked files included | distributed-repo (new) |
+| 9 | References into a sibling are structured `{member, sha, path, line}` and survive only if that line exists in that member's snapshot at that commit; the verifier and `ask` get the same snapshots | Today a sibling reference is dropped by the head-only check, and the verifier cannot see the sibling premise | distributed-repo (new), supersedes the risk-map and ask anchoring rule and the ask non-goal; amends 0027 |
+| 10 | Wachiman reports impact (which consumer or copy is affected and where) and never edits a sibling or proposes a change set across members | Propagating edits is delicate when not everyone can see them; the review loop already never edits code | reuses review-loop |
 | 11 | `kind: distributed` in `.github/wachiman.yml` is informative. It never turns on sibling reads; the flag and the contracts decide | A label that changes what is read would widen reads on a file edit nobody reviews as a security change | reuses 0048 (open PR #232) |
 | 12 | Measure before building: phase 0 replays frozen snapshots with and without siblings, on seeded mutations, known fix pairs and a consecutive sample, against a bar the owner sets before the run | No cross-repository defect found by Wachiman has been measured yet | — |
 
@@ -71,7 +67,7 @@ Each has the default the build uses if nobody answers.
    and report "has uncommitted changes, not read". A tracked-only working-tree snapshot, like the
    `staged|all` one ADR 0019's status line records for the reviewed repository, is the later
    option.
-4. **Size gate and estimate.** [ADR 0037 on the size gate](../adr/0037-a-pull-request-above-the-size-gate-is-not-reviewed.md)'s estimate is a pure function of the diff, so sibling reads
+4. **Size gate and estimate.** [spend limits on the size gate](../features/spend-limits.md#decisions)'s estimate is a pure function of the diff, so sibling reads
    are not in it. *Default:* unchanged in phase 1; phase 0 measures the extra cost; if it exceeds
    the bar, the estimate gains a sibling term in its own decision.
 5. **`pinned` beyond a JSON key.** Lockfiles, Swift packages, Gradle catalogs pin versions in
@@ -179,8 +175,8 @@ Phase 1 is done when every item holds. Phase 0 is a precondition, recorded first
 - Local mode snapshots `HEAD` with `git archive` into a temporary directory that the diff, the
   agent's reads and the citation checks share (`src/connectors/local-git.ts:387-417`).
 - References are kept only if their path and line exist at the head of the reviewed repository:
-  risk facts ([ADR 0031](../adr/0031-a-risk-map-whose-level-the-engine-computes-from-checked-facts.md)
-  decision 3) and answers ([ADR 0032](../adr/0032-one-ask-core-for-pull-request-and-laptop-grounded-in-the-review.md)
+  risk facts ([risk map](../features/risk-map.md#decisions)
+  decision 3) and answers ([ask](../features/ask.md#decisions)
   decision 3). A reference into another repository would be dropped.
 - The verifier drops a finding only with a disproof at the head commit
   ([verification](../features/verify.md), "A finding is dropped only on a disproof the engine can check.").
@@ -188,7 +184,7 @@ Phase 1 is done when every item holds. Phase 0 is a precondition, recorded first
   and local `ask` picks the latest stored review of the same change and gives it to another model
   call (`src/local-ask.ts:51-75`).
 - `refuseLeak` (`src/engine.ts:2888`) checks credential shapes only.
-- ADR 0032 lists "answering questions about code outside the change's repository" as a non-goal.
+- the [ask](../features/ask.md) feature doc lists "answering questions about code outside the change's repository" as a non-goal.
   Its reopen conditions (wrong answers, removed references, the ask ceiling) are not met; this
   design supersedes the non-goal by the owner's decision of 2026-11-13, not by a reopen condition.
 - ADR 0048 (open PR #232) records `kind: monorepo | single` in `.github/wachiman.yml`, lists
@@ -339,10 +335,10 @@ any fallback with its reason, the SHA read, and for `tip` the age of the last fe
    truth's paths when another member holds it. A member that is not cloned, or not watched, is
    reported, never silently skipped. `--sibling <dir>` adds a member by hand with its whole
    tracked tree. The directory must be a member of the manifest (matched by `dir`); it keeps that member's name, `visibility` and version rule from the usual precedence, and a directory that is not a member exits 2.
-4. **Resolve versions** (table above), then **check the destination** (ADR 0042): in version 1 the
+4. **Resolve versions** (table above), then **check the destination** ([distributed-repo review](../features/distributed-repo.md)): in version 1 the
    destination is always the laptop, so every cloned sibling may be read, and a non-public one sets
    the `privateContext` label.
-5. **Snapshot** each `(member, sha)` with `git archive`, restricted to the chosen paths (ADR 0043).
+5. **Snapshot** each `(member, sha)` with `git archive`, restricted to the chosen paths ([distributed-repo review](../features/distributed-repo.md); the build writes blobs from `git cat-file --batch` instead of `git archive`).
 6. **Review.** Only the batches that hold a file which triggered a contract get the snapshots as
    `--add-dir` and a prompt section naming each contract, the roles, the source of truth, the
    member, the SHA and what to check (a copy that drifts from its source; consumers of a changed
@@ -350,18 +346,18 @@ any fallback with its reason, the SHA read, and for `tip` the age of the last fe
    does for questions. The verifier gets every snapshot of the run.
 7. **Report.** The terminal, Markdown and JSON outputs list the siblings (decision 7's line), the
    contracts applied, and the impact: which consumer or copy is affected and where, as references
-   into the sibling. Nothing is edited (ADR 0034).
+   into the sibling. Nothing is edited (the [review loop](../features/review-loop.md) feature doc).
 
 ### Result format
 
 Additive, optional fields on result `/2` (ADR 0019 decision 9's rule). The published schema
 (`docs/formats/review-result.v2.schema.json`, closed with `additionalProperties: false`) gains them
-in the same change (ADR 0043, Consequences):
+in the same change ([distributed-repo review](../features/distributed-repo.md), Gotchas):
 
 - `siblings[]`: `member`, `repo`, `visibility`, `rule`, `ruleSource`, `fallback?`, `sha`,
   `fetchedAt?`, `paths[]`, `status` (`read`, `not-cloned`, `not-watched`, `uncommitted-not-read`).
 - `workspaceContractsApplied[]`: names; and `noWorkspaceContractApplied: true` when none did.
-  The prefix keeps them apart from the review's existing contract lines (ADR 0044 decision 1).
+  The prefix keeps them apart from the review's existing contract lines ([workspace contracts](../features/workspace-contracts.md), "Workspace contract" is its own name).
 - `privateContext?`: `{ members: [...] }`, present when any read sibling is not public.
 - On every structured reference (finding evidence, contract-line facts, risk facts, verifier disproofs,
   `ask` references): optional `member` and `sha`. Absent means the reviewed head, as today.
@@ -373,7 +369,7 @@ re-materialises the same snapshots from each sibling's repository by the stored 
 gone or the member is not cloned, the answer says which sibling it could not read, and references
 into it are removed and counted. An answer grounded in a labelled review is labelled.
 
-`ask` selects no sibling of its own: it reads exactly what the stored review read. `ask --distributed-repo` on a range whose stored review has no siblings, or with no stored review, exits 2 and says to run `wachiman local --distributed-repo --history` first; a per-user default of `on` in that case does nothing and says so in one line. `ask` without the flag on a review that read siblings still re-materialises them and labels the answer, because the answer must stand on the same evidence as the review (ADR 0043 decisions 4 and 5).
+`ask` selects no sibling of its own: it reads exactly what the stored review read. `ask --distributed-repo` on a range whose stored review has no siblings, or with no stored review, exits 2 and says to run `wachiman local --distributed-repo --history` first; a per-user default of `on` in that case does nothing and says so in one line. `ask` without the flag on a review that read siblings still re-materialises them and labels the answer, because the answer must stand on the same evidence as the review ([distributed-repo review](../features/distributed-repo.md)).
 
 ## Phase 0: measure before building
 

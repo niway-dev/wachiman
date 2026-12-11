@@ -1,9 +1,9 @@
 # ADR 0079: Bounded local execution is an experimental, local-only flag with a `repro` unit
 
 - **Status:** proposed on 2026-12-06. The owner's acceptance is pending. It narrows
-  [ADR 0034](0034-a-review-loop-driven-by-the-cli-that-never-edits-code.md) in one place and applies
-  the consent rule of [ADR 0053](0053-local-reviews-run-the-repository-formatters-and-linters-it-already-installed.md)
-  (itself still proposed) and [ADR 0064](0064-new-review-behavior-is-opt-in-per-repository-and-off-by-default.md)
+  [review loop](../features/review-loop.md#decisions) in one place and applies
+  the [consent rule](../features/local-review.md#decisions)
+  (designed for a tooling check that is not built) and [ADR 0064](0064-new-review-behavior-is-opt-in-per-repository-and-off-by-default.md)
   (off by default). Operational page: [docs/exec.md](../exec.md).
 - **Date:** 2026-12-06
 
@@ -29,10 +29,10 @@ consumer's key and runs on branches that others can push.
    as Claude Code permission rules. At most 5 commands per call in the prompt; 30 seconds per command
    through Claude Code's Bash timeout. A request without `execTools` keeps the exact arguments and
    settings file it always had.
-4. **Consent first (ADR 0053).** Every commit in `base..HEAD` authored by `git config user.email`,
+4. **Consent first ([consent rule](../features/local-review.md#decisions)).** Every commit in `base..HEAD` authored by `git config user.email`,
    or `--trust-head`; an unset email never passes. Checked before any model call.
 5. **A copy, a scrubbed environment, offline switches.** Commands start in the review snapshot, not
-   the developer's tree (ADR 0034), with the child allowlist plus `GOPROXY=off`, `GOTOOLCHAIN=local`,
+   the developer's tree (the [review loop](../features/review-loop.md) feature doc), with the child allowlist plus `GOPROXY=off`, `GOTOOLCHAIN=local`,
    `CGO_ENABLED=0`, `npm_config_offline=true`, `BUN_INSTALL_OFFLINE=1` and a scratch `TMPDIR`.
 6. **Claude Code only.** Another provider exits 2.
 
@@ -45,7 +45,7 @@ consumer's key and runs on branches that others can push.
   process calls the model. Stated as a non-goal, not hidden.
 - **Enable it in Actions behind a setting.** The job holds the consumer's key and runs branches
   anyone with push access controls.
-- **Gate on the tool's config not changing.** ADR 0053 rejected the same idea: gating on whose
+- **Gate on the tool's config not changing.** The [repository tooling design](../research/2026-12-12-repository-tooling-record.md#alternatives-rejected) rejected the same idea: gating on whose
   commits they are is simpler and covers every file.
 
 ## Consequences

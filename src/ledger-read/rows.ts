@@ -1,5 +1,5 @@
 /**
- * Ledger entries as spend rows (ADR 0039), read straight from the pulled day files. `status` uses this,
+ * Ledger entries as spend rows (docs/features/spend-report.md), read straight from the pulled day files. `status` uses this,
  * so it never depends on the index; the index holds the same entries for the dashboard.
  */
 import { mergeRanges, weekStart, type Limits, type Range, type SpendRow } from "../spend/report";

@@ -332,9 +332,35 @@ Check these as well:
 | `.github/claude-review.md` | `.github/wachiman.md` | The old file is read only when the new one is missing, with a warning in the job log. Rename it with `git mv`. |
 | `<!-- claude-review sha=… -->` marker | `<!-- wachiman sha=… -->` | Both are read, so pull requests reviewed under the old name keep their incremental state. A marker written by an earlier release under another name is no longer read: such a thread loses its link, and the next review of that pull request starts from the whole diff. |
 | Default `mention` `/wachi` (v1.2.0 to the naming release) | `/wachiman` | `/wachi` and `@claude` still start a run and are still read, whatever `mention` is. If you set `mention` yourself, your value stays and `/wachiman` works next to it. |
-| The environment variables, the `@` mention, the focus file and the command name of the first releases, and the review marker of those releases | `WACHIMAN_*`, `/wachiman`, `.github/wachiman.md`, `wachiman`, `<!-- wachiman sha=… -->` | Removed with no fallback: nothing reads the old names. ADR 0038 lists each old name and its replacement. Change them in one pull request before you move to this release. |
+| The environment variables, the `@` mention, the focus file and the command name of the first releases, and the review marker of those releases | `WACHIMAN_*`, `/wachiman`, `.github/wachiman.md`, `wachiman`, `<!-- wachiman sha=… -->` | Removed with no fallback: nothing reads the old names. [The first name](#the-first-name-agent-review) lists each old name and its replacement. Change them in one pull request before you move to this release. |
 | Comments with no brand line | Every posted comment opens with `👮 **Wachiman**` (v1.3.0) | The engine recognises its own comments by hidden signatures and not by this text, so older comments stay valid. |
 | A caller that names an earlier repository path in `uses:` | `niway-dev/wachiman/.github/workflows/review.yml` | The project was renamed along the way. The links in [CHANGELOG.md](../CHANGELOG.md) show the earlier names. GitHub does not redirect `uses:` to a renamed repository, so an old path fails with `repository not found` ([GitHub Docs](https://docs.github.com/en/repositories/creating-and-managing-repositories/renaming-a-repository)); web URLs and git operations are redirected. Name the current one. |
+
+### The first name, `agent-review`
+
+The tool was first named `agent-review`. Every name below was removed with no fallback and no
+notice, so an unchanged old name fails silently:
+
+- **`AGENT_REVIEW_<NAME>` environment variables** are now `WACHIMAN_<NAME>` (for example
+  `AGENT_REVIEW_BUDGET_USD` is `WACHIMAN_BUDGET_USD`). An old name is ignored without a message and
+  the default applies; for a budget, that is the default budget. Check callers, `.env` files and
+  shell profiles.
+- **The `agent-review` command** is no longer installed. A script that calls it must call
+  `wachiman`.
+- **The `@agent-review` mention** no longer starts a run; the comment is ignored. Use `/wachiman`.
+- **`.github/agent-review.md`** is no longer read. Until it is renamed with
+  `git mv .github/agent-review.md .github/wachiman.md`, reviews run without its focus.
+- **`<!-- agent-review sha=… -->`** is not read. A pull request whose last review ends with it is
+  treated as never reviewed completely: the next push or `/wachiman review` reviews the whole pull
+  request again, the `WACHIMAN_AUTO_BUDGET_USD` ceiling starts again from $0 without a message, and
+  replies treat that review as not the engine's.
+- **The workflow, its concurrency groups and its check names** changed. The `Agent review`
+  workflow is now `Wachiman review`, the repository's own caller is
+  `.github/workflows/wachiman-review.yml`, and the groups are `wachiman-review-<pr>`,
+  `wachiman-review-threads-<pr>` and `wachiman-review-on-demand-<pr>`. A repository that cancels
+  runs by group name or requires the old check by name must follow.
+- **A copied installation** keeps working from the folder it already has. Only the template and
+  the [copy setup](setup-copy.md) name the new default folder, `scripts/wachiman/`.
 
 ### Reviews written before signatures
 

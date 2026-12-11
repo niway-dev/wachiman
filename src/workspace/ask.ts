@@ -1,5 +1,5 @@
 /**
- * The workspace side of `wachiman ask` (ADR 0043 decision 5, spec "`ask` and history"): turn the
+ * The workspace side of `wachiman ask` (docs/features/distributed-repo.md, Modes & flags; spec "`ask` and history"): turn the
  * `siblings` rows a stored review kept into snapshots again, each at the commit the review read.
  * `ask` selects no sibling of its own, so the rows are the only input: no manifest contract is
  * matched and no version rule is resolved here, the SHA is the one stored.

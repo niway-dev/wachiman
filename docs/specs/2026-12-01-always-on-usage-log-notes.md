@@ -16,7 +16,7 @@ stage) an opt-in upload of that log in batches to a remote store, without duplic
 | --- | --- |
 | Only one of three machines has a SQLite index. | M5: `~/.wachiman/index.sqlite` (1181 runs, `day` 5–24 Nov in UTC; file last modified 23 Nov 21:55 in the M5's local time, which is probably 24 Nov in UTC, not checked). kurapika: none. goodspeed: none. |
 | The history run files are sparse where history is opt-in. | M5 1509 files, goodspeed 19, kurapika 2. |
-| The index is not a logger. It is a cache that only `wachiman dashboard` rebuilds from run files (ADR 0035). | Stale on the one machine that has it. |
+| The index is not a logger. It is a cache that only `wachiman dashboard` rebuilds from run files (the [local store](../features/local-store.md) feature doc). | Stale on the one machine that has it. |
 | The M5 index has no pulled hosted-ledger day files. This says nothing about what the laptops sent, and the index is stale. | M5 `ledger_entries` is empty; that table holds files downloaded by `wachiman ledger connect` and `ledger pull`. |
 | `wachiman loop` already writes the history unconditionally (`src/loop/command.ts:324` sets `history: true`), so "off means off" is already broken for that command. | Wachiman review of this note. |
 | Telemetry upload is off. | goodspeed `~/.wachiman/telemetry.json` is `{"choice":"no"}`. |
@@ -46,7 +46,7 @@ stage) an opt-in upload of that log in batches to a remote store, without duplic
 ## Owner's answers (same day, recorded as said, no verdict)
 
 - **The history is mandatory, from now.** It causes no problem because users do not send it anywhere by
-  default. The owner wants it immediately and reverses the opt-in of ADR 0020 and the ADR 0035 stance.
+  default. The owner wants it immediately and reverses the opt-in of ADR 0020 and the [local store](../features/local-store.md) feature doc stance.
 - **Measuring is one thing, sending is another.** Wachiman always measures and always stores locally.
   "Telemetry off" means only "nothing is sent to Niway's servers". The telemetry page must say so, and the
   product must announce the change. The owner wants telemetry on for the owner's own machines.
@@ -86,7 +86,7 @@ those files.
 
 ## Where this contradicts what is already decided
 
-Status of the ADRs below: ADR 0035 is `proposed`; check each one's status before treating it as settled.
+Status of the ADRs below: the [local store](../features/local-store.md) feature doc is `proposed`; check each one's status before treating it as settled.
 
 | Existing decision | What it says | Conflict |
 | --- | --- | --- |
@@ -95,7 +95,7 @@ Status of the ADRs below: ADR 0035 is `proposed`; check each one's status before
 | [architecture invariants](../architecture.md), "Local state stays local" | No export, upload or benchmark hook; export and sync are non-goals. | Stage 1 plus the opt-in upload reverses both. |
 | [review history](../features/history.md), "The key is the remote, not the clone path." | The repo key is `<basename>-<hash8>` from the normalised `origin` URL, falling back to the common git directory, so clones and worktrees of one remote share a history. | Not a conflict: the baseline for the project identity question. |
 | [review history](../features/history.md), "Retention is 30 days, pruned only for the repository being written." | History is pruned after 30 days by default; `history --forget` deletes on request. | A log that must never be missing needs its own retention and forget rule; otherwise old cost rows are deleted on the next save. |
-| [ADR 0035](../adr/0035-a-rebuildable-sqlite-index-beside-the-run-files.md), decision 2 and its rejected alternative | Run files are the only record; SQLite as the record was rejected as a corruptible single file. | The owner wants SQLite as the record, or an always-written copy. Reopen conditions: slow rebuilds (not met) **or** the owner wants one dashboard for laptop and GitHub reviews (close to the centralizing goal; the owner judges it). |
+| [local store](../features/local-store.md#decisions), decision 2 and its rejected alternative | Run files are the only record; SQLite as the record was rejected as a corruptible single file. | The owner wants SQLite as the record, or an always-written copy. Reopen conditions: slow rebuilds (not met) **or** the owner wants one dashboard for laptop and GitHub reviews (close to the centralizing goal; the owner judges it). |
 | [architecture invariants](../architecture.md), "Dependencies need the owner" | No libraries unless the owner asks. Each approval is a table line with an exact version and an allowed import location, recorded before the code merges; dependencies stay out of code that sees the key and out of GitHub Actions; `test/dependencies.test.ts` fails when modules reachable from `src/cli.ts` import `chalk` or `@clack/*` (a fixed list of names, so a storage library would need the test changed). | A logger in the review path, always on, would import its storage library next to the key, so the import-location rule would have to change. This bears on the Reylo or Drizzle choice. |
 | [ADR 0065](../adr/0065-usage-metrics-are-sent-only-after-opt-in-and-never-carry-an-account-identifier.md), decisions 2 and 4 and a rejected alternative | The upload is an allowlisted summary, "never the SQLite index, history files, code, prompts, model output"; never repository names, remotes or paths; uploading the local SQLite history was rejected. Decision 3: only a resettable installation UUID. | **Conflicts.** The intent uploads the local log in batches keyed by a project id and a project name. ADR 0065 needs an amendment or reversal. How a batch upload relates to the existing `wachiman.telemetry/1` contract (`docs/telemetry-api.md`, one summary per review) is open. |
 | The "No hosted service" non-goal, now in the out-of-scope list of [distribution](../features/distribution.md) | "No hosted service" is superseded only for the usage receiver (and by the spend ledger in [spend limits](../features/spend-limits.md)). | A remote store that takes batches of the local log is a new receiver; whether the existing exception covers it is open. |
@@ -108,7 +108,7 @@ Status of the ADRs below: ADR 0035 is `proposed`; check each one's status before
 2. **Project identity.** The baseline is ADR 0020's repo key (normalised `origin` URL, else the git
    directory). What changes for a monorepo with several Wachiman roots, a workspace of mini-projects,
    a repository with no remote, or a stored id in the repository? ADR 0065 bars sending remotes and paths. Can the owner assign a display name?
-3. **Record or copy.** Does SQLite replace the run files as the record (reverses ADR 0035 decision 2), or
+3. **Record or copy.** Does SQLite replace the run files as the record (reverses the [local store](../features/local-store.md) feature doc decision 2), or
    is it written beside them on every run?
 4. **What is logged.** Every Wachiman call, or also plain Claude Code sessions? The engine only sees its
    own calls; the sessions that burn the subscription are outside it.
@@ -131,4 +131,4 @@ Status of the ADRs below: ADR 0035 is `proposed`; check each one's status before
 ## Next step
 
 Opus review when credit is available, answer the open questions, then write the real spec and the ADRs it
-amends or reverses (0020 decisions 1, 2 and 8, 0035 decision 2, 0065 decisions 1 to 4 and its Actions non-goal, and the 0002 import rule), and one tracker issue.
+amends or reverses (0020 decisions 1, 2 and 8, the [local store](../features/local-store.md#contracts) rule "the run files stay the record", 0065 decisions 1 to 4 and its Actions non-goal, and the 0002 import rule), and one tracker issue.

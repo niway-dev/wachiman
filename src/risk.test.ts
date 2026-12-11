@@ -222,7 +222,7 @@ describe("rendering", () => {
     expect(renderRiskMap(map, "### Risk map")).toContain("see &lt;!-- wachi:review --&gt;");
   });
 
-  test("a full map renders exactly as ADR 0031 shows it", () => {
+  test("a full map renders exactly as docs/features/risk-map.md describes it", () => {
     const map = build({
       files: [file("db/migrations/0042_split_name.sql", 30), file("src/api/session.ts", 12), file("src/billing/retry.ts", 8)],
       facts: [

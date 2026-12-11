@@ -240,7 +240,7 @@ builds, with the `local-git` connector, and sends the same prompt
 | `--output <file>` | stdout | Write the report to a file; its path is printed on stderr |
 | `--agent-prompt` | off | With `terminal`, also print the prompt for your agent (Markdown always has it, JSON never) |
 | `--profile <name>` | see "Which account" below | `default` is your own `claude`; a name is a registered profile (managed or external); `isolated` and `isolated:<name>` name the managed profile `~/.wachiman/claude-<name>` (which must exist and hold nothing but a sign-in) |
-| `--verify` | on (follows `WACHIMAN_VERIFY`, unset means on); `--verify` forces it on | After the batches, one more call on `WACHIMAN_VERIFIER_MODEL` (default Opus 5.5) tries to refute each finding above `info`. A finding is dropped only when the verifier shows a checked disproof; one it cannot settle stays, marked `inconclusive`; a true bug that predates the change is `supported` with origin `pre-existing`. The verifier can read the base commit as well as the head. The record is `verification` in `--format json --result-version 2` ([verification](features/verify.md), [ADR 0030](adr/0030-review-result-2-carries-verification-and-origin-with-an-explicit-downgrade-to-1.md)) |
+| `--verify` | on (follows `WACHIMAN_VERIFY`, unset means on); `--verify` forces it on | After the batches, one more call on `WACHIMAN_VERIFIER_MODEL` (default Opus 5.5) tries to refute each finding above `info`. A finding is dropped only when the verifier shows a checked disproof; one it cannot settle stays, marked `inconclusive`; a true bug that predates the change is `supported` with origin `pre-existing`. The verifier can read the base commit as well as the head. The record is `verification` in `--format json --result-version 2` ([verification](features/verify.md), [review core](features/review-core.md#contracts)) |
 | `--no-verify` | — | Turn verification off for this run, even when `WACHIMAN_VERIFY` is on. With `--verify` it is a usage error |
 | `--context-graph` | on (follows `WACHIMAN_CONTEXT_GRAPH`, then `context_graph` in `.wachiman.yml`) | Build the context graph for this run even when the variable or the file turns it off ([ADR 0074](adr/0074-the-context-graph-goes-from-changed-code-to-what-it-uses-on-vendored-tree-sitter-with-an-optional-language-server.md)). With it the reviewer starts from the outline and reads by line range, and `<evidence>` skips the plain calls of the TypeScript, TSX, JavaScript and Go files the outline fully covers; a file whose symbols or uses the byte budget cut keeps its full evidence |
 | `--no-context-graph` | — | Turn the context graph off for this run, even when `WACHIMAN_CONTEXT_GRAPH` is on or the file says nothing. The prompt and the evidence are then what they were before the graph. With `--context-graph` it is a usage error. `ask` does not take either flag |
@@ -345,7 +345,7 @@ repository or under an external profile's directory.
 ### `loop`
 
 `loop` runs **one review round per call** and says whether to stop
-([ADR 0034](adr/0034-a-review-loop-driven-by-the-cli-that-never-edits-code.md)). It is `local` with
+([review loop](features/review-loop.md#decisions)). It is `local` with
 history turned on, result `/2` and a stop rule. The CLI never edits code: an agent (see
 `skills/wachiman-loop`) fixes between calls.
 
@@ -1513,7 +1513,7 @@ the page could not be written; 2 usage error.
 
 `wachiman ledger` connects the laptop to the spend ledger (the Worker of the daily spend limit) and
 downloads its entries, so `status` and `dashboard` show GitHub Actions runs next to laptop runs
-([ADR 0039](adr/0039-the-laptop-reads-the-ledger-and-one-report-covers-laptop-and-actions-runs.md)).
+([spend report](features/spend-report.md#decisions)).
 The laptop only reads, only when you configured it, and only on an explicit command: local mode
 still sends nothing and makes no GitHub request.
 
@@ -1554,7 +1554,7 @@ unexpected; 2 usage error, or `pull` with no ledger connected.
   review is `<sub>{model label} · {n} batches · ${cost}</sub>` and has no effort field. A finding on a line of the diff is an
   inline comment on that line; one on a line outside the diff goes in the body under "Outside the
   diff". Coverage is reported by the agent per file, not measured line by line.
-  Right after the count line, a review carries a risk map (ADR 0031): a level (low, medium or high)
+  Right after the count line, a review carries a [risk map](features/risk-map.md): a level (low, medium or high)
   computed by the engine from the path of each changed file and from the risk facts the batches
   report, each with a `path:line` the engine checks against the head; then the judgement items
   (at most three places a person must decide) and the files to read first. On a review of one
@@ -1656,7 +1656,7 @@ Every finding is labelled on two axes, each an emoji followed by its word, and s
 **priority word** (Must, Should, Could or FYI; see [reviews.md](reviews.md#the-priority-word)),
 for example `Should · 🟠📝 **Fix · docs: stale 'Read by' cell**`. The two-axis
 decision is the "Two label axes" rule in [architecture invariants](architecture.md); the tier word and the result
-version that carries it are [ADR 0030](adr/0030-review-result-2-carries-verification-and-origin-with-an-explicit-downgrade-to-1.md).
+version that carries it are in [review core](features/review-core.md#decisions), decision "Origin is its own field, derived from evidence, never a severity".
 
 The tier word is derived by code, never written by the model: `Pre-existing` when verification
 showed the defect in the base commit (origin `pre-existing`), else `Important` for `blocker` and

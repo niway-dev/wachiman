@@ -1,5 +1,5 @@
 /**
- * What `wachiman loop` keeps per branch beside the history (ADR 0034): the base the loop started
+ * What `wachiman loop` keeps per branch beside the history (docs/features/review-loop.md): the base the loop started
  * from, the head of every round and the findings it has seen. It is read at the start of a call
  * and rewritten at its end; the review itself is saved by the history, not here.
  */

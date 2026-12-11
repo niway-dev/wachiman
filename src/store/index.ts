@@ -1,6 +1,6 @@
 /**
- * The local index (ADR 0035): one SQLite file under the Wachiman home, filled by replaying the history
- * run files, `verdicts.jsonl`, the loop state files and the pulled ledger day files (ADR 0039). It holds
+ * The local index (docs/features/local-store.md): one SQLite file under the Wachiman home, filled by replaying the history
+ * run files, `verdicts.jsonl`, the loop state files and the pulled ledger day files (docs/features/spend-report.md). It holds
  * nothing that cannot be rebuilt from them, and no other command reads it: `wachiman dashboard` is the
  * only reader (`status` reads the same files directly). A missing, outdated or
  * unreadable index is deleted and built again, never repaired; it is written to a temporary file and
@@ -269,7 +269,7 @@ function fill(db: Database, root: string, warn: (line: string) => void): number 
   return skipped;
 }
 
-/** The downloaded ledger entries (ADR 0039): one row per entry and per call, from the day files. */
+/** The downloaded ledger entries (docs/features/spend-report.md): one row per entry and per call, from the day files. */
 function fillLedger(db: Database, root: string, warn: (line: string) => void) {
   const pull = db.prepare("INSERT INTO ledger_pulls (account, pulled_at, daily_limit_usd, weekly_limit_usd) VALUES (?, ?, ?, ?)");
   const range = db.prepare("INSERT INTO ledger_ranges (account, from_day, to_day) VALUES (?, ?, ?)");

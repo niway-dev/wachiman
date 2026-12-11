@@ -6,7 +6,6 @@ paths:
   - src/memory/
   - .github/workflows/wachiman-memory.yml
   - .github/workflows/wachiman-memory-seed.yml
-  - skills/wachiman-loop/SKILL.md
 ---
 
 ## What it does
@@ -32,7 +31,8 @@ laptop reviews use. Settings live under `memory:` in `.wachiman.yml` ([configura
    memory" with the entry id.
 5. Candidates come from an operator instruction, a finding judged wrong or intentional, a fix, or the
    seed. `wachiman memory propose <id>` (laptop) or `/wachiman remember <id>` (Actions, operator only)
-   writes the approved text as one commit on `wachiman/memory`.
+   writes the approved text as one commit on `wachiman/memory`. Each [review loop](review-loop.md)
+   round lists the candidates worth asking the owner about, and its skill says how to ask.
 6. `memory seed` drafts first entries from repository files and past review threads; `memory seed
    --invariants --at <commit>` drafts invariants from small fix commits. Both are checked in code.
 7. `memory check`, `memory report` and the hygiene suggestions point at problems and change nothing.

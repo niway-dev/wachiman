@@ -20,7 +20,7 @@ import { validate } from "../test/support/json-schema";
 import { explicitConfig } from "./test-config";
 
 // The risk map end to end: a batch's facts and judgement items are checked, merged, rendered on
-// GitHub, in Markdown and in the terminal, and kept in result /2 only (ADR 0031).
+// GitHub, in Markdown and in the terminal, and kept in result /2 only (docs/features/risk-map.md).
 
 class FakeProvider implements ProviderAdapter {
   readonly name = "fake";

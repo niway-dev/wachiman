@@ -64,8 +64,8 @@ how findings are matched and labelled is in [finding tracking](finding-tracking.
 - **The history labels; it never changes what is reviewed.** A `--history` run reviews the whole range, like
   any local run. *Rejected:* skipping files whose blob is unchanged since the last run with no finding open,
   which saves most of a second run's cost but changes the batch lists and the prompt, so it breaks parity
-  with GitHub mode and needs its own design. *Reopen when:* the owner wants a history run to skip unchanged
-  files (the review-loop proposal asks for it).
+  with GitHub mode and needs its own design. *Reopen when:* a run must skip unchanged files and a range
+  review cannot meet the need; the [review loop](review-loop.md) met it with range reviews instead.
 - **The history is off unless asked for.** The owner's rule for local review is that nothing is kept
   without a choice, and the review text quotes employer code. *Rejected:* on by default with an opt-out
   (keeps code text on disks where the developer did not ask for it). *Reopen when:* the owner asks for a

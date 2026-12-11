@@ -1,5 +1,5 @@
 /**
- * The GitHub mode never reads a workspace (spec "Acceptance criteria", ADR 0042): not the manifest,
+ * The GitHub mode never reads a workspace (spec "Acceptance criteria", docs/features/distributed-repo.md): not the manifest,
  * not the per-user file, not a sibling. These are the canaries. Each one is written so that wiring
  * the mode into the GitHub path makes it fail:
  *
@@ -240,7 +240,7 @@ async function withHome<T>(home: string, body: () => Promise<T>): Promise<T> {
   }
 }
 
-describe("the GitHub sink and a distributed-repo result (ADR 0042 decision 6)", () => {
+describe("the GitHub sink and a distributed-repo result (docs/features/distributed-repo.md, 'The GitHub sink refuses every distributed-repo result')", () => {
   const distributed = (): ReviewResult =>
     JSON.parse(readFileSync(join(SRC, "../test/fixtures/formats/review-result.v2.distributed.example.json"), "utf8"));
   const plain = (): ReviewResult => JSON.parse(readFileSync(join(SRC, "../test/fixtures/formats/review-result.v2.example.json"), "utf8"));

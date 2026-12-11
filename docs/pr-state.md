@@ -4,7 +4,7 @@
 needs next: wait, act, stop or finish. It reads GitHub, prints one JSON object and exits with a
 code that matches. It never posts, resolves, replies or edits, and it stores nothing: every field
 is derived from GitHub on each call
-([ADR 0060](adr/0060-the-review-state-is-one-versioned-block-in-the-signed-footer-and-pr-state-derives-the-next-step.md),
+([decisions](features/pr-state.md#decisions),
 [design](specs/2026-11-19-pr-state-design.md)).
 
 ```sh

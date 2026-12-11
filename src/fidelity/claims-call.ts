@@ -1,5 +1,5 @@
 /**
- * The model's two jobs in PR Confidence (ADR 0033 decisions 8 and 9), as pure data and text: one
+ * The model's two jobs in PR Confidence (docs/features/pr-confidence.md, decision "Claims come from one small call"), as pure data and text: one
  * small call that lists the claims in the title and body, and a paragraph that asks every batch
  * which claim each of its files serves. The model proposes; `checkClaims` and `computeGrade`
  * decide. The title, the body and every claim text are untrusted author data: they reach a prompt

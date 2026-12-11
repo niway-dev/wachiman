@@ -331,7 +331,7 @@ export function readVerdicts(root: string, key: string): Map<string, VerdictLine
 }
 
 /**
- * One file per branch under `<root>/<repo-key>/loops/` for `wachiman loop` (ADR 0034): the loop's
+ * One file per branch under `<root>/<repo-key>/loops/` for `wachiman loop` (docs/features/review-loop.md): the loop's
  * state lives beside the runs it reads, so `history --forget` removes both. The branch name is only
  * a label in the file name; the hash keeps two names that sanitise alike apart.
  */

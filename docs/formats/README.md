@@ -31,17 +31,17 @@ and `workspaces.json`, are inputs read by Wachiman, not review formats: see
 - **Why `/2` exists.** The `/1` root and `provider` are closed, so a root `verification` block or a
   `provider.account` would make every existing `/1` validator reject the file, and each finding
   gains three required fields. `/2` carries them; `/1` is unchanged
-  ([ADR 0030](../adr/0030-review-result-2-carries-verification-and-origin-with-an-explicit-downgrade-to-1.md)).
+  ([review core](../features/review-core.md#decisions), decision "Verification and origin need result `/2`, with an explicit `/1` downgrade").
 - **Which version a command writes.** The core produces `/2`, and since v2.0.0 `wachiman local --format json`
   writes `/2` by default. `--result-version 1` writes `/1` for a committed change, by `toResultV1` (src/formats.ts): the same findings, no
   `/2`-only field, and one line in `execution.notices` saying what the verifier did. With `--history` each finding also carries an optional `id`, the
-  one `wachiman history --verdict` accepts ([ADR 0034](../adr/0034-a-review-loop-driven-by-the-cli-that-never-edits-code.md)).
+  one `wachiman history --verdict` accepts ([review loop](../features/review-loop.md#decisions)).
   The default moved from `/1` to `/2` in v2.0.0, a major release ([upgrading.md](../upgrading.md)).
   A working-tree review defaults to `/2` and has no `/1` form.
   A distributed-repo review that lists a sibling (read or not) or applied a contract writes `/2` by default and has
   no `/1` form: `/1` has no place for the siblings or the `privateContext` label, and a downgrade
   that dropped the label would hide it
-  ([ADR 0042](../adr/0042-what-a-run-may-read-depends-on-where-its-output-goes.md)). Those fields
+  ([distributed-repo review](../features/distributed-repo.md#contracts)). Those fields
   are optional additions to `/2` (as `riskMap` and `memory` were). A run with the mode on that lists
   no sibling and applied no contract writes the usual default (`/2`) and
   emits none of them, `noWorkspaceContractApplied` included; the terminal and Markdown reports still

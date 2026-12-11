@@ -4,8 +4,8 @@
   `src/telemetry/`, the `init` question and `wachiman telemetry`; the HTTP contract is
   [telemetry-api.md](../telemetry-api.md)). It amends decision 5 of
   [local review](../features/local-review.md) and the
-  statements of it that [ADR 0039](0039-the-laptop-reads-the-ledger-and-one-report-covers-laptop-and-actions-runs.md)
-  and [ADR 0042](0042-what-a-run-may-read-depends-on-where-its-output-goes.md) rely on, and it
+  statements of it that [spend report](../features/spend-report.md#decisions)
+  and the [distributed-repo review](../features/distributed-repo.md) rely on, and it
   supersedes in part the "no hosted service" non-goal of
   [architecture invariants](../architecture.md), for the usage receiver only. The
   [optional usage telemetry spec](../specs/2026-11-24-optional-usage-telemetry-design.md) is the design it follows.

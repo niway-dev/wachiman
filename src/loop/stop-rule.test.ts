@@ -1,4 +1,4 @@
-/** The stop rule of `wachiman loop` (ADR 0034 decision 5): pure, so no model call and no repository. */
+/** The stop rule of `wachiman loop` (docs/features/review-loop.md, stop rule): pure, so no model call and no repository. */
 import { describe, expect, test } from "bun:test";
 import { evaluate, isRefutedBy, roundCapReached, type LoopFinding } from "./stop-rule";
 

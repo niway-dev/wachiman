@@ -6,7 +6,7 @@ import { agentPrompt } from "./agent-prompt";
 import { renderMarkdown } from "./markdown";
 import { renderTerminal } from "./terminal";
 
-// ADR 0030: what a local report shows of verification. The fixture is the /2 example: one supported
+// docs/features/review-core.md and docs/features/verify.md: what a local report shows of verification. The fixture is the /2 example: one supported
 // introduced fix, one supported pre-existing fix, an inconclusive nit that was never reached, and an info notice.
 
 const fixture = (): ReviewResult =>

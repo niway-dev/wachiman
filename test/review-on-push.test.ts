@@ -157,7 +157,7 @@ describe("push debounce", () => {
   });
 });
 
-// ADR 0033 decision 14: a run cancelled during the push wait must leave "cannot say" for the new
+// docs/features/pr-confidence.md, decision "The review body is the record": a run cancelled during the push wait must leave "cannot say" for the new
 // commit, never a letter from an older one. The reset runs before the wait and calls no model.
 describe("PR Confidence reset before the push wait", () => {
   const reusable = read(".github/workflows/review.yml");

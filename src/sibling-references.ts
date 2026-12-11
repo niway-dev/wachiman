@@ -1,12 +1,12 @@
 /**
- * The check on references into a sibling (ADR 0043 decision 3). A finding on the reviewed head names
+ * The check on references into a sibling (docs/features/distributed-repo.md, "References carry member and commit, and are checked"). A finding on the reviewed head names
  * the sibling location that is its evidence as `member@sha:path:line`. The reference survives only if
  * `member` is a sibling this run read, `sha` is a prefix (7 characters or more) of that snapshot's
  * commit, and the line exists in that snapshot. One that fails is replaced in the text by
  * `REMOVED_REFERENCE` and counted: a reader must never take it for evidence that was checked.
  *
  * The finding itself stays: its own location is in the reviewed diff, and the sibling reference is
- * evidence for it (ADR 0043 decision 3). Pure over the snapshot directories, so it runs before the
+ * evidence for it (the same decision). Pure over the snapshot directories, so it runs before the
  * local command removes them, and it imports nothing from `src/workspace/`.
  */
 import { realpathSync } from "node:fs";

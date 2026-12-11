@@ -1,4 +1,4 @@
-/** The fixed rules that explain a changed file without a claim (ADR 0033 decision 2). */
+/** The fixed rules that explain a changed file without a claim (docs/features/pr-confidence.md, fixed rules). */
 import { describe, expect, test } from "bun:test";
 import { explainedByRule, isFormattingOnly, isLockfile, isGeneratedPath, isTestPath } from "./rules";
 

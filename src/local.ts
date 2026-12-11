@@ -136,7 +136,7 @@ export interface LocalArgs {
    * Off unless typed; there is no environment variable, no `.wachiman.yml` key and no other entry point for it.
    */
   exec?: boolean;
-  /** `--trust-head`, with `--exec`: skip the author check of ADR 0053 and run on commits that are not yours. */
+  /** `--trust-head`, with `--exec`: skip the consent rule's author check and run on commits that are not yours. */
   trustHead?: boolean;
   prompt?: OwnPromptSetting;
   /** `--verifier-model <model>`: the verifier's model for this run. The CLI hands it to the engine as `WACHIMAN_VERIFIER_MODEL`, so it wins over the environment and `.wachiman.yml`. */
@@ -976,7 +976,7 @@ export async function runLocal(
       io.stderr(`head: ${short(head)}`);
     }
     if (args.exec) {
-      // ADR 0053's consent rule, before any model call: the commands run code from these commits.
+      // The consent rule (docs/features/local-review.md), before any model call: the commands run code from these commits.
       checkExecConsent(repoDir, input.change.base.sha, input.change.head.sha, args.trustHead === true, spawnGit);
       io.stderr(
         `exec: on (the repro unit may run ${EXEC_ALLOWED_BASH_PATTERNS.length} kinds of test command on a copy of the head; ${args.trustHead ? "--trust-head: commit authors not checked" : "every commit is yours"})`,
@@ -1144,7 +1144,7 @@ export async function runLocal(
         ? renderJson(
             result,
             args.resultVersion ?? 2,
-            // ADR 0034: with history on, a `/2` finding names itself by the id `history --verdict` takes.
+            // docs/features/review-loop.md: with history on, a `/2` finding names itself by the id `history --verdict` takes.
             annotation ? result.findings.map((_, i) => annotation!.byIndex.get(i)?.id) : undefined,
           )
         : args.format === "markdown"

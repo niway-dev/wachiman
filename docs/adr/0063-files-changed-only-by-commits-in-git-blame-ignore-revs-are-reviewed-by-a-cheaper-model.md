@@ -2,7 +2,7 @@
 
 - **Status:** proposed 2026-11-21. Builds on
   [ADR 0062](0062-a-review-the-run-cannot-pay-for-in-full-is-skipped-and-the-operator-approves-a-budget-for-one-head.md)
-  (the room is the gate) and [ADR 0037](0037-a-pull-request-above-the-size-gate-is-not-reviewed.md)
+  (the room is the gate) and [spend limits](../features/spend-limits.md#decisions)
   decision 1 (the estimate). Design: [budget gate spec](../specs/2026-11-21-budget-gate-design.md).
 - **Date:** 2026-11-21
 
@@ -29,7 +29,7 @@ files were touched by the formatter commit and by no other commit of the pull re
 3. **The cheaper model is an input.** `format_model` (default Haiku, effort low) reviews those files
    in their own batches, planned apart from the rest. The review lists them under their own line
    ("reviewed by `<model>`: changed only by commits in `.git-blame-ignore-revs`").
-4. **The estimate prices each group with its own model.** ADR 0037's figure per batch applies per
+4. **The estimate prices each group with its own model.** The spend-limits figure per batch applies per
    group; the gate of ADR 0062 compares the sum with the room.
 5. **Local runs do the same,** from the working tree's `.git-blame-ignore-revs` and the range under
    review.
@@ -45,7 +45,7 @@ files were touched by the formatter commit and by no other commit of the pull re
 
 - The author of a pull request decides which of its files get the cheaper model, by listing a
   commit. It lowers the review depth of those files, never removes them from the review.
-- The saving is not measured yet: the per-batch figures of ADR 0037 put Haiku at $0.28 and Sonnet
+- The saving is not measured yet: the per-batch figures of the spend-limits estimate put Haiku at $0.28 and Sonnet
   at $0.32, both at high effort. Layer 4 of the spec measures Haiku at low effort on pull request
   287 and records the figure in `src/estimate.ts` before the estimate uses it.
 - `format_model` is a new reusable-workflow input.

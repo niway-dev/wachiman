@@ -1,6 +1,6 @@
 /**
- * Wachiman's block in a pull request description and the digest of the author's own text (ADR 0033
- * decisions 4 and 7). The block is a mirror of the review, so it is never read as the author's
+ * Wachiman's block in a pull request description and the digest of the author's own text (docs/features/pr-confidence.md
+ * contracts). The block is a mirror of the review, so it is never read as the author's
  * claim: `stripBlock` removes it before the title and body become the claims input, and the digest
  * is taken over what is left. Pure string work.
  */

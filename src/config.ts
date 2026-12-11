@@ -141,7 +141,7 @@ export interface EngineConfig {
   /** Login allowed to command the tool. `comment` refuses to run when it is empty or a placeholder. */
   operator: string;
   /**
-   * `WACHIMAN_ASKERS`: who may ask a question (ADR 0032 decision 5). `operator` (default): only
+   * `WACHIMAN_ASKERS`: who may ask a question (docs/features/ask.md, decision "The operator by default; write collaborators opt in"). `operator` (default): only
    * the operator. `write`: also a collaborator whose permission on the repository is admin,
    * maintain or write, checked by the engine on each question. Reviews stay operator-only.
    */
@@ -175,14 +175,14 @@ export interface EngineConfig {
    */
   verifyMinSeverity: VerifyMinSeverity;
   /**
-   * `WACHIMAN_CONFIDENCE`: PR Confidence (ADR 0033). A full review of a pull request lists the
+   * `WACHIMAN_CONFIDENCE`: PR Confidence (docs/features/pr-confidence.md). A full review of a pull request lists the
    * claims in its title and body with one more small call, grades the change against them and
    * writes the grade into the description. Off by default; enabled only by `1` or `true`. Read by
    * the pull request review only: `wachiman local` never grades.
    */
   confidence: boolean;
   /**
-   * `WACHIMAN_PRIORITY_TRIAL`: the A/B of the finding priority (ADR 0059 decision 10). Each pull
+   * `WACHIMAN_PRIORITY_TRIAL`: the A/B of the finding priority (docs/features/finding-priority.md). Each pull
    * request review gets the old Important/Nit word or the priority row, by a hash of the repository
    * and the pull request number, and the result records `arm`. On only with the exact value `1`;
    * off, every review shows the priority and records no arm. Local reviews never join the trial.

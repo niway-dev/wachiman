@@ -18,7 +18,7 @@ import { validate } from "../test/support/json-schema";
 import { loadConfig } from "./config";
 import { explicitConfig } from "./test-config";
 
-// docs/features/verify.md and ADR 0030: the verifier through the review core, with a fake provider. One test per
+// docs/features/verify.md and docs/research/2026-12-12-verify-record.md: the verifier through the review core, with a fake provider. One test per
 // verifier acceptance check in docs/specs/2026-11-09-review-and-config-types.md.
 
 class FakeProvider implements ProviderAdapter {

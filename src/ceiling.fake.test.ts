@@ -448,7 +448,7 @@ describe("review() under the ceiling", () => {
     expect(t.posted[0]).toContain("Automatic reviews paused: $0.50 of $0.50 spent on this pull request.");
     expect(t.posted[0]).toContain("Comment `/wachiman review` to review now.");
     expect(readCeilingNotice(t.posted[0].trimEnd().replace(/\n\n<!-- wachi:attempt id=[0-9a-f-]+ -->$/, ""))).toBe("0.50");
-    // ADR 0060: the notice carries a not-reviewed block with the ceiling as its reason, before the attempt line.
+    // docs/features/pr-state.md: the notice carries a not-reviewed block with the ceiling as its reason, before the attempt line.
     expect(readSignedStateBlock(t.posted[0])).toMatchObject({ status: "not-reviewed", reason: "ceiling", findings: { total: 0 } });
     expect(t.posted[0]).toMatch(/<!-- wachi:state [A-Za-z0-9_-]+ -->\n\n<!-- wachi:attempt id=[0-9a-f-]{36} -->$/);
 
@@ -555,7 +555,7 @@ describe("review() under the ceiling", () => {
     expect(manual.posted[0]).not.toContain(SIGNATURE.auto);
   });
 
-  // ADR 0060, AC1: the notices of a run that stopped before any batch finished say so in a block.
+  // docs/features/pr-state.md, AC1: the notices of a run that stopped before any batch finished say so in a block.
   for (const [stop, reason] of [
     ["budget", "budget"],
     ["turns", "turn_limit"],

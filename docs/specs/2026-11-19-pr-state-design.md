@@ -1,7 +1,7 @@
 # A machine-readable review state and `wachiman pr-state`
 
 - **Status:** proposed (2026-11-19); implemented by the pull request that adds it. Tracker: [NIW2-881](https://linear.app/niway/issue/NIW2-881/wachiman-a-machine-readable-review-state-and-wachiman-pr-state-so-any).
-- **ADRs:** [the review state is one versioned block in the signed footer, and `pr-state` derives the next step from it](../adr/0060-the-review-state-is-one-versioned-block-in-the-signed-footer-and-pr-state-derives-the-next-step.md) (new; extends the signed-footer-only reading rule of [ADR 0036](../adr/0036-a-partial-review-records-the-files-it-did-not-reach-so-the-next-push-resumes.md) decision 1 to one more marker, and reuses the advisory posture of [ADR 0034](../adr/0034-a-review-loop-driven-by-the-cli-that-never-edits-code.md)).
+- **ADRs:** [review state and pr-state](../features/pr-state.md#decisions) (new; extends the signed-footer-only reading rule of [incremental review](../features/incremental-review.md#decisions) decision 1 to one more marker, and reuses the advisory posture of [review loop](../features/review-loop.md#decisions)).
 
 ## Summary (one minute)
 
@@ -54,15 +54,15 @@ flowchart TD
 
 | # | Decision | Why | ADR |
 | --- | --- | --- | --- |
-| 1 | Every review the engine POSTs carries one versioned state block in the signed footer, including notices | Notices (refusal, ceiling, limit, base update) carry no sha today, so "not reviewed, and why" is unreadable by code | 0060 (new) |
-| 2 | The block counts only inside the signed footer of an own-author review, under the existing trust rule; model text is neutralised as today | A forged block in a finding or a PR description must never change the state | 0060, extends 0036 |
-| 3 | The block lives beside today's markers for one minor release, then the engine's own readers move to it | The engine reads `wachiman sha=` and `wachi:partial` to pick re-review starting points; changing both at once is an avoidable risk | 0060 |
-| 4 | `pr-state` covers Wachiman's own review and findings only; `done` means "Wachiman has nothing pending on this head" | The owner's scope; other bots, CI and conflicts have their own sources, and a `done` read as "ready to merge" would be wrong | 0060 |
-| 5 | `pr-state` stores nothing; it derives every field from GitHub on each call | A local copy goes stale with every push from another machine and cannot be the authority on a thread | 0060 |
-| 6 | `next` comes from a fixed, ordered rule table in code; the model is never asked | Determinism is the point of the command | 0060 |
-| 7 | Exit codes 0 (done or closed), 20 (act), 21 (wait), 22 (blocked), 1 (GitHub error), 2 (usage); 20-22 are new | 3, 10, 11 and 130 already mean other things in the CLI | 0060 |
-| 8 | `--wait` makes one state read per interval (one GraphQL query plus pagination and the head check), with a timeout that defaults under ten minutes; it may use `gh event listen` when that command exists and works, and always re-reads state after an event | `gh event listen` is a preview behind a waitlist, drops events during a disconnect and reports nothing that happened before it started | 0060 |
-| 9 | `pr-state` never posts, resolves, replies or edits code | Same posture as the loop (ADR 0034) and thread authority (ADR 0008) | reuses 0034, 0008 |
+| 1 | Every review the engine POSTs carries one versioned state block in the signed footer, including notices | Notices (refusal, ceiling, limit, base update) carry no sha today, so "not reviewed, and why" is unreadable by code | [pr-state](../features/pr-state.md) (new) |
+| 2 | The block counts only inside the signed footer of an own-author review, under the existing trust rule; model text is neutralised as today | A forged block in a finding or a PR description must never change the state | [pr-state](../features/pr-state.md), extends incremental-review signed-footer rule |
+| 3 | The block lives beside today's markers for one minor release, then the engine's own readers move to it | The engine reads `wachiman sha=` and `wachi:partial` to pick re-review starting points; changing both at once is an avoidable risk | [pr-state](../features/pr-state.md) |
+| 4 | `pr-state` covers Wachiman's own review and findings only; `done` means "Wachiman has nothing pending on this head" | The owner's scope; other bots, CI and conflicts have their own sources, and a `done` read as "ready to merge" would be wrong | [pr-state](../features/pr-state.md) |
+| 5 | `pr-state` stores nothing; it derives every field from GitHub on each call | A local copy goes stale with every push from another machine and cannot be the authority on a thread | [pr-state](../features/pr-state.md) |
+| 6 | `next` comes from a fixed, ordered rule table in code; the model is never asked | Determinism is the point of the command | [pr-state](../features/pr-state.md) |
+| 7 | Exit codes 0 (done or closed), 20 (act), 21 (wait), 22 (blocked), 1 (GitHub error), 2 (usage); 20-22 are new | 3, 10, 11 and 130 already mean other things in the CLI | [pr-state](../features/pr-state.md) |
+| 8 | `--wait` makes one state read per interval (one GraphQL query plus pagination and the head check), with a timeout that defaults under ten minutes; it may use `gh event listen` when that command exists and works, and always re-reads state after an event | `gh event listen` is a preview behind a waitlist, drops events during a disconnect and reports nothing that happened before it started | [pr-state](../features/pr-state.md) |
+| 9 | `pr-state` never posts, resolves, replies or edits code | Same posture as the loop (the [review loop](../features/review-loop.md) feature doc) and thread authority (ADR 0008) | reuses review-loop, 0008 |
 
 ## Layers
 

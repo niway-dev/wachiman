@@ -587,7 +587,7 @@ nothing from the head is loaded. `test/bun-isolation.test.ts` checks this with a
 comment text as `REQUEST`; untrusted text is never interpolated into a `run:` script. The Claude
 Code adapter builds the agent's environment from `CHILD_ENV_ALLOWLIST` (`PATH`, `HOME`, `TMPDIR`,
 `TERM`, `LANG`, `LC_*`, `ANTHROPIC_API_KEY`, `CLAUDE_CONFIG_DIR`, `CI`, `GITHUB_ACTIONS`; in the
-`oauth-token` mode `ANTHROPIC_API_KEY` is replaced by `CLAUDE_CODE_OAUTH_TOKEN`, ADR 0037), so the
+`oauth-token` mode `ANTHROPIC_API_KEY` is replaced by `CLAUDE_CODE_OAUTH_TOKEN`; [model providers](features/providers.md#decisions)), so the
 agent never receives `GH_TOKEN`, a base URL, a proxy, `NODE_OPTIONS`, `BUN_*` or `LD_PRELOAD`.
 
 **Claude Code flags** (`buildClaudeArgs` in `src/providers/claude-code.ts`; details in

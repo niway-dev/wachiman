@@ -1,5 +1,5 @@
 /**
- * The review body as Markdown (spec "The review body", ADR 0055): the slots of a `ReviewView`, in
+ * The review body as Markdown (spec "The review body", docs/features/review-comment.md): the slots of a `ReviewView`, in
  * one fixed order, an empty slot left out, never moved:
  *
  *      1 status line          2 callout and notices     3 At a glance

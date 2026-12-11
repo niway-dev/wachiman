@@ -1,6 +1,6 @@
 /**
  * Spend rows read from the index: laptop runs and downloaded ledger entries in the one row shape
- * of `src/spend/report.ts` (ADR 0039). A plain reader; the report itself is a pure function.
+ * of `src/spend/report.ts` (docs/features/spend-report.md). A plain reader; the report itself is a pure function.
  */
 import { Database } from "bun:sqlite";
 import { mergeRanges, weekStart, type Limits, type Range, type SpendCall, type SpendRow } from "../spend/report";

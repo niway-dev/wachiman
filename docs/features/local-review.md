@@ -7,6 +7,7 @@ paths:
   - src/connectors/local-git.ts
   - src/connectors/working-tree.ts
   - src/providers/claude-code.ts
+  - src/exec/sandbox.ts
 ---
 
 ## What it does
@@ -93,6 +94,13 @@ Usage and flags are in [local-review.md](../local-review.md); this page keeps th
   key or profile its own review uses. The binding lives in the home directory (`src/accounts/resolve.ts`).
   *Rejected:* a `.wachiman.yml` profile key ([repository settings](repository-settings.md)). *Reopen when:*
   a repository must choose an account for everyone who reviews it.
+- **Repository code runs only on the developer's own commits.** `--exec` needs every commit in
+  `base..HEAD` authored by `git config user.email` (unset never passes; `--trust-head` overrides;
+  `checkExecConsent`, [exec](../exec.md)). A config can load any local file, so the rule keys on whose
+  work it is: a guard against running a colleague's branch, not a boundary (emails can be forged).
+  *Rejected:* gating on "the tool's config did not change" (a changed plugin or imported rule file
+  passes). *Reopen when:* it blocks a normal workflow (pair commits, rebased branches with
+  co-authors). A formatter and linter check is designed, not built: [record](../research/2026-12-12-repository-tooling-record.md).
 
 ## Gotchas
 

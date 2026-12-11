@@ -1,5 +1,5 @@
 /**
- * The finding priority (ADR 0059, spec 2026-11-18): a word the engine derives from severity,
+ * The finding priority (docs/features/finding-priority.md): a word the engine derives from severity,
  * confidence and topic through a versioned calibration table. The model never supplies it, the
  * rank is recorded but not used to order findings yet, and nothing gates on either. Layer 1 ships
  * table v1, seeded and not measured.
@@ -37,7 +37,7 @@ const row = (high: Priority, medium: Priority, low: Priority): Record<Confidence
   low: seed(low),
 });
 
-/** Spec decision 4. Seeds are set, not computed from fix rates: a fix rate measures compliance. */
+/** Seeds are set, not computed from fix rates: a fix rate measures compliance. */
 export const TABLE_V1: CalibrationTable = {
   version: "v1",
   cells: {
@@ -48,7 +48,7 @@ export const TABLE_V1: CalibrationTable = {
   },
 };
 
-/** Topics where a missed fix is a defect: their Fix is at least Should (decision 10). */
+/** Topics where a missed fix is a defect: their Fix is at least Should. */
 const DEFECT_TOPICS: readonly Topic[] = ["bug", "security", "perf"];
 
 export interface PriorityResult {
@@ -62,7 +62,7 @@ const stronger = (a: Priority, b: Priority) => (ORDER.indexOf(a) >= ORDER.indexO
 const weaker = (a: Priority, b: Priority) => (ORDER.indexOf(a) <= ORDER.indexOf(b) ? a : b);
 
 /**
- * The priority of a finding as it will be posted (after verification). Precedence, decision 10:
+ * The priority of a finding as it will be posted (after verification). Precedence:
  * a low-confidence Blocker or Fix is a question and at most Could; Info is FYI; every other
  * Blocker is Must; every other Fix on a defect topic is at least Should. The table's cell can
  * raise a word above its floor, never lower it. A finding without confidence uses the medium cell.
@@ -98,10 +98,10 @@ export const PRIORITY_GLOSS: Record<Priority, string> = {
   fyi: "context, no code decision",
 };
 
-/** The Track record row. Layer 1 counts no outcomes, so every finding says so (spec decision 19). */
+/** The Track record row. Layer 1 counts no outcomes, so every finding says so. */
 export const TRACK_RECORD = "no record yet · seed";
 
-/** Which word a pull request's comments show during the trial (ADR 0059 decision 10). */
+/** Which word a pull request's comments show during the trial. */
 export type Arm = "word" | "priority";
 
 /**

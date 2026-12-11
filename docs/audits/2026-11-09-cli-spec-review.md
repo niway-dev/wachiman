@@ -19,7 +19,7 @@ is existing work, not a verifier implemented or tested in this documentation tas
 
 - Kept committed JSON output /1 by default; new semantics use /2 explicitly. No tree-id-to-commit
   disguise on downgrade. Existing consumers need no surprise default switch.
-- Aligned ADR 0030 and types on exact severity/verdict/status vocabularies; origin unknown is
+- Aligned the result `/2` decision (now the review-core feature doc) and types on exact severity/verdict/status vocabularies; origin unknown is
   explicit. Base/head evidence is available; an unchanged line alone is not pre-existing proof.
 - Preserved usable verdicts on partial stops; reference existence does not prove semantic truth.
 - Made registration+binding a single final config transaction; cancellation reports completed

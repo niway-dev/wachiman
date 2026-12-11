@@ -48,7 +48,7 @@
 - **The marker means complete:** `<!-- wachiman sha=… -->` is written only when every file is accounted for. A
   partial review writes `<!-- wachi:partial … -->`, so the next push resumes from the files it did not reach.
   *Enforced by:* `marker`, `PARTIAL_SOURCE` in `src/engine.ts`. *Rejected:* marking partial reviews complete,
-  which skips files. *Reopen when:* the partial marker cannot list every unreached file.
+  which skips files. *Reopen when:* the partial marker cannot list every unreached file (its 10,000-character cap is hit on a real pull request; [incremental review](features/incremental-review.md)).
 - **The core makes no GitHub call:** `reviewChange` has no `gh` and no network call. The senders on the review
   path are `defaultGh`, the provider adapter and the optional spend ledger (`src/ledger.ts`), which gets
   amounts, the trigger and the PR number, never code, findings, titles or credentials. *Enforced by:*

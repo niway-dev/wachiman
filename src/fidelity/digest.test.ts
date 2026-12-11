@@ -1,4 +1,4 @@
-/** The author's text and Wachiman's own block (ADR 0033 decisions 4 and 7): pure string work. */
+/** The author's text and Wachiman's own block (docs/features/pr-confidence.md: fails closed, edits only its block): pure string work. */
 import { describe, expect, test } from "bun:test";
 import { BLOCK_END, BLOCK_START, blockDigest, claimsDigest, claimsInput, stripBlock } from "./digest";
 

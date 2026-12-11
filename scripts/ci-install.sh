@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Bounded `bun install` for CI: ADR 0061, amendment 2026-12-02. Extra arguments go to `bun install`.
+# Bounded `bun install` for CI: docs/features/development-toolchain.md. Extra arguments go to `bun install`.
 set -uo pipefail
 
 args=("$@")

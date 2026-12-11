@@ -30,13 +30,13 @@ The prompt asks for at most 5 commands per call. Each command has a 30 second li
 
 ## The consent rule
 
-[ADR 0053](adr/0053-local-reviews-run-the-repository-formatters-and-linters-it-already-installed.md) decides who may have their code run. `--exec` runs only when every commit in the reviewed range (`base..HEAD`) is authored by your `git config user.email`. An unset `user.email` never passes. Any other author stops the run with exit 2, before a model call, and names the commit. `--trust-head` skips that check; `--trust-head` without `--exec` exits 2.
+The [consent rule](features/local-review.md#decisions) decides who may have their code run. `--exec` runs only when every commit in the reviewed range (`base..HEAD`) is authored by your `git config user.email`. An unset `user.email` never passes. Any other author stops the run with exit 2, before a model call, and names the commit. `--trust-head` skips that check; `--trust-head` without `--exec` exits 2.
 
 This is a guard against accidents, not a security boundary. Author emails can be forged, and a hostile commit pushed under your own email passes it. It stops the common case: running a colleague's code while reviewing their branch.
 
 ## What the commands inherit
 
-- **A copy, never your working tree.** The commands start in the review's snapshot of the head (an extracted copy), so nothing they write reaches your checkout ([ADR 0034](adr/0034-a-review-loop-driven-by-the-cli-that-never-edits-code.md)). The copy has no `node_modules`: a test that needs an installed dependency fails and says so.
+- **A copy, never your working tree.** The commands start in the review's snapshot of the head (an extracted copy), so nothing they write reaches your checkout ([review loop](features/review-loop.md#decisions)). The copy has no `node_modules`: a test that needs an installed dependency fails and says so.
 - **A scrubbed environment.** The `claude` process, and so every command it starts, gets the allowlisted environment of the other calls (no `GITHUB_TOKEN`, no `ANTHROPIC_API_KEY`, no proxy or base URL), plus `GOPROXY=off`, `GOTOOLCHAIN=local`, `CGO_ENABLED=0`, `npm_config_offline=true`, `BUN_INSTALL_OFFLINE=1` and a `TMPDIR` inside the call's scratch directory. `HOME` is the scratch directory too when `claude` is given its own profile directory (`CLAUDE_CONFIG_DIR`, as the managed profiles are); otherwise `HOME` is left alone, because `claude` finds its sign-in there.
 - **`/proc` stays denied** to the read tools, as in every call.
 

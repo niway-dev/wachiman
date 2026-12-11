@@ -3,6 +3,8 @@
 This page keeps the evidence, the rejected alternatives in full and the unbuilt designs behind
 [the review core](../features/review-core.md): the source-neutral `reviewChange`, its two public
 formats, and the `local-git` connector that feeds it on a laptop.
+Result `/2`, origin and the `/1` downgrade are in the
+[review-core record of 2026-12-12](2026-12-12-review-core-record.md).
 
 ## Diff parity with GitHub
 

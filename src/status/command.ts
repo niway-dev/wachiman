@@ -2,7 +2,7 @@
  * `wachiman status`: what this laptop knows about its own local runs, and what they cost. It reads
  * the history files (`local --history`) and local git metadata only: no `claude`, no GitHub, no
  * network. Damaged history files are moved aside with a warning. Runs made by the GitHub Actions workflow
- * are not in these files and are not counted, unless the user connected a ledger and pulled it (ADR 0039):
+ * are not in these files and are not counted, unless the user connected a ledger and pulled it (docs/features/spend-report.md):
  * then the pulled day files are read directly (never the index, so `status` answers even when the index
  * cannot be written) and one report covers both sources.
  */

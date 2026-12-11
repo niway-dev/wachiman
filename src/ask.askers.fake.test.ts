@@ -7,7 +7,7 @@ import { readCommentLine, routeMode } from "./cli";
 import type { ProviderAdapter, ProviderRequest, ProviderResult } from "./providers/types";
 import { explicitConfig } from "./test-config";
 
-// ADR 0032 decisions 4, 5 and 9: who may ask, where the answer goes, and what it may spend.
+// docs/features/ask.md: line comments, askers and the ask ceiling: who may ask, where the answer goes, and what it may spend.
 // The fake GitHub answers only the calls these tests make; any other call fails the test.
 
 class FakeProvider implements ProviderAdapter {

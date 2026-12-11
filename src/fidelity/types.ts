@@ -1,5 +1,5 @@
 /**
- * The shapes of PR Confidence (ADR 0033, spec section 3). Pure data: nothing here reads a file,
+ * The shapes of PR Confidence (docs/features/pr-confidence.md, grade table in docs/pr-confidence.md). Pure data: nothing here reads a file,
  * a repository or a model. The model proposes claims; the engine checks them and computes the
  * grade from the checked facts.
  */

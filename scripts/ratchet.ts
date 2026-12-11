@@ -13,7 +13,7 @@
  * script can read, exits 2: a broken run must never pass as a clean one.
  *
  * The tools are run through `bunx bun@<exact version>`, so a developer's own Bun does not change the
- * result. The consumer runtime (the `bun` dependency in package.json) is not involved: see ADR 0061.
+ * result. The consumer runtime (the `bun` dependency in package.json) is not involved: see docs/features/development-toolchain.md.
  */
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
@@ -21,7 +21,7 @@ import { join, relative, sep } from "node:path";
 
 /** `fmt` and `check` run on this stable release. */
 export const CHECK_BUN = "1.4.5";
-/** `bun lint` is not in a stable release yet (1.4.5 has none): this canary is the first with it. Move to the stable release that ships it (ADR 0061). */
+/** `bun lint` is not in a stable release yet (1.4.5 has none): this canary is the first with it. Move to the stable release that ships it. */
 export const LINT_BUN = "1.4.5-canary.20261121.1";
 
 export type Tool = "lint" | "check";

@@ -102,7 +102,7 @@ See the [transition announcement](https://developers.googleblog.com/an-important
 | Gemini | PR 2b Developer API with explicitly selected key. Future isolated official CLI only with an eligible account or paid key. | Explicit API key or qualified Vertex auth, after CI integration is enabled | No exported CLI OAuth. Follow service, billing and data-handling terms. Keep sensitive, confidential and personal data out of Unpaid Services under the Gemini API terms. |
 
 See the [local subscription ADR](../features/local-review.md),
-[Claude CI token ADR](../adr/0037-the-actions-review-can-run-on-a-claude-code-subscription-token.md),
+[Claude CI token decision](../features/providers.md#decisions),
 [Gemini CLI terms](https://geminicli.com/docs/resources/tos-privacy/) and
 [Gemini API terms](https://aistudio.google.com/docs/terms).
 

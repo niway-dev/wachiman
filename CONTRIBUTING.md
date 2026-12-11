@@ -53,7 +53,7 @@ report and is merged only after its author has accepted the agreement.
   push. The last two compare with `scripts/ratchet-baseline.json`: a change may not add a lint
   diagnostic or a type error, and may remove some (then run `bun run ratchet:update` and commit the
   baseline). The tools run on pinned Bun versions through `bunx`; see
-  [ADR 0061](docs/adr/0061-bun-is-the-development-toolchain-with-a-ratchet-for-what-already-exists.md).
+  [development toolchain](docs/features/development-toolchain.md).
 - A change that makes Wachiman send any usage or diagnostic data must: (a) gate it on `usageDataAllowed()` in
   `src/tracking.ts` (never read `doNotTrack()` directly), so a set `DO_NOT_TRACK` always wins over a stored opt-in; (b) be listed in
   `docs/on-your-machine.md` before the release; (c) add an entry for its release version to

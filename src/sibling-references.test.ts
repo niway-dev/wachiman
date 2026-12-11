@@ -5,7 +5,7 @@ import { join } from "node:path";
 import type { ResolvedSibling } from "./distributed";
 import { checkSiblingReferences, REMOVED_REFERENCE, settleModelText } from "./sibling-references";
 
-// ADR 0043 decision 3: a reference into a sibling survives only if the member is one the run read,
+// docs/features/distributed-repo.md, "A reference ... survives only if": a reference into a sibling survives only if the member is one the run read,
 // the sha is that snapshot's commit, and the line exists in that snapshot. The names are invented.
 
 const SHA = "3f2a9c1".padEnd(40, "0");

@@ -5,7 +5,7 @@ import { githubReview, label, type ReviewResult } from "./engine";
 import { parseLabel } from "./precision";
 import { sectionOf, tierWord } from "./verify";
 
-// ADR 0030: the tier word leads every label, GitHub's included, and some findings leave the inline threads.
+// docs/features/review-core.md, decision "Origin is its own field": the tier word leads every label, GitHub's included, and some findings leave the inline threads.
 
 const fixture = (): ReviewResult =>
   JSON.parse(readFileSync(join(import.meta.dir, "../test/fixtures/formats/review-result.v2.example.json"), "utf8"));

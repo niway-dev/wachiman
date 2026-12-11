@@ -28,7 +28,7 @@ runs and always split by source (Actions, laptop) and by credential (billed API 
 subscription). The page draws the limit only on the chart of what the ledger counts (Actions runs,
 whole account); a second chart shows spend by source with no limit line. Laptop runs are never
 counted against the ledger limit. See
-[ADR 0039](adr/0039-the-laptop-reads-the-ledger-and-one-report-covers-laptop-and-actions-runs.md) and
+[spend report](features/spend-report.md#decisions) and
 [`ledger`](cli.md#ledger). Reservations that never settled and runs that were not reserved are shown
 as their own lines, not as spend, and a period the downloaded days do not cover says "no data".
 
@@ -56,8 +56,9 @@ as their own lines, not as spend, and a period the downloaded days do not cover 
 ## The index
 
 The figures are read from an index, `~/.wachiman/index.sqlite` (or `$WACHIMAN_HOME/index.sqlite`),
-that the dashboard builds by replaying the history run files, `verdicts.jsonl` and the loop state
-files, using Bun's built-in SQLite ([ADR 0035](adr/0035-a-rebuildable-sqlite-index-beside-the-run-files.md)).
+that the dashboard builds by replaying the history run files, `verdicts.jsonl`, the loop state
+files and any pulled ledger day files, using Bun's built-in SQLite
+([local store](features/local-store.md#decisions)).
 
 - **The run files stay the record.** The index holds nothing that cannot be rebuilt from them.
   Deleting it loses nothing.

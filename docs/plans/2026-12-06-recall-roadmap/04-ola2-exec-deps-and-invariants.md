@@ -2,13 +2,13 @@
 
 Three independent, opt-in capabilities targeting the 33+ of 108 catalogued misses that no prompt or static graph alone can close (needs execution: 11; outside library/protocol rule: 11; repo-specific invariants).
 
-All execution and external-read capabilities are strictly **local-only and opt-in**, preserving `SECURITY.md` and ADR 0053's trust boundaries (never in GitHub Actions).
+All execution and external-read capabilities are strictly **local-only and opt-in**, preserving `SECURITY.md` and the [consent rule](../../features/local-review.md#decisions)'s trust boundaries (never in GitHub Actions).
 
 ---
 
 ## 7A — Bounded local execution (`wachiman local --exec`)
 
-- **Consent & isolation (ADR 0053 + ADR 0034):**
+- **Consent & isolation (the [consent rule](../../features/local-review.md#decisions) + the [review loop](../../features/review-loop.md) feature doc):**
   - Strictly `wachiman local --exec` (rejected in CI). Defaults to developer-authored commits (`git user.email`) unless `--trust-head` is passed.
   - Runs in an isolated temporary worktree/copy with scrubbed environment (`env -i`, `GOPROXY=off`, `GOTOOLCHAIN=local`, `CGO_ENABLED=0`, `npm_config_offline=true`, `BUN_INSTALL_OFFLINE=1`, zero API keys or GitHub tokens; `unshare -rn` when available on Linux).
 - **Bounded tool surface:** never grant unrestricted `Bash`. Allow only scoped test/eval commands (`bun test`, `bun -e`, `go test -run`, `node -e`, `vitest`, `pytest`), 30 s per command, max 5 invocations per call.

@@ -21,13 +21,13 @@ that fixes it; `--fix-format` runs that command. In Actions, where the consumer'
 not installed, it tells the model which tools are enforced and how, and flags one shape
 deterministically: Markdown tables a Prettier-family formatter would rewrite.
 
-| # | Decision | Why | ADR |
+| # | Decision | Why | Recorded in |
 | --- | --- | --- | --- |
 | 1 | A detector reads the repository's formatter and linter configs and where they are enforced (hooks, scripts, CI) | Both later steps need the same facts; reading files is free and deterministic | — |
-| 2 | `wachiman local` runs the detected tools in check mode on the changed files, from the checkout's root with its own `node_modules/.bin`; nothing is fetched | A real check is the only reliable answer; no network, no new dependency | 0053 (new) |
-| 3 | Tools run by default only on the developer's own work: every commit between the base and `HEAD` authored by the configured `user.email`, for the default `--base` range and `--working-tree`. Otherwise `--run-tooling` is needed | Running a repository's tools runs its code (configs, plugins, local rules); that is consent the developer gives for their own branch, not for someone else's | 0053 (new) |
+| 2 | `wachiman local` runs the detected tools in check mode on the changed files, from the checkout's root with its own `node_modules/.bin`; nothing is fetched | A real check is the only reliable answer; no network, no new dependency | [record](../research/2026-12-12-repository-tooling-record.md) |
+| 3 | Tools run by default only on the developer's own work: every commit between the base and `HEAD` authored by the configured `user.email`, for the default `--base` range and `--working-tree`. Otherwise `--run-tooling` is needed | Running a repository's tools runs its code (configs, plugins, local rules); that is consent the developer gives for their own branch, not for someone else's | [record](../research/2026-12-12-repository-tooling-record.md) |
 | 4 | A formatter failure is a `fix` finding, topic `rules`, on line 0 of the file, with the exact fix command; linters report errors only, and only on lines the change added | It breaks the hook or CI, so it is not style; old warnings are not the change's fault | — |
-| 5 | `--fix-format` runs the formatter's write mode on the files that failed, in the working tree, and never commits; linters are never auto-fixed; `loop` never sets it | The owner asked for a self-fix; formatter output is mechanical and safe to apply, linter fixes can change behaviour | 0053 (new) |
+| 5 | `--fix-format` runs the formatter's write mode on the files that failed, in the working tree, and never commits; linters are never auto-fixed; `loop` never sets it | The owner asked for a self-fix; formatter output is mechanical and safe to apply, linter fixes can change behaviour | [record](../research/2026-12-12-repository-tooling-record.md) |
 | 6 | Actions: the prompt gets an "enforced tooling" section, and the rule becomes "skip what the formatter fixes silently; report a file the enforced formatter would reject" | The model cannot run the tool there, but it can know the tool exists | — |
 | 7 | Actions and local: a deterministic notice for a Markdown table whose separator cells are narrower than their column, or whose rows are not padded to equal width, in a file a Prettier-family formatter covers with `proseWrap` other than `never` | The exact failure that happened, caught without the tool; narrow on purpose | — |
 
@@ -176,9 +176,9 @@ anyone else needs `--run-tooling`, a deliberate choice the summary names. Author
 the commits' author email, which a hostile branch can forge; the rule protects against reviewing a
 colleague's branch by accident, not against a forged author, and the docs page says so.
 
-### Why `--fix-format` does not reopen ADR 0034
+### Why `--fix-format` does not reopen the [review loop](../features/review-loop.md) feature doc
 
-[ADR 0034](../adr/0034-a-review-loop-driven-by-the-cli-that-never-edits-code.md) rejected "the CLI
+[review loop](../features/review-loop.md#decisions) rejected "the CLI
 applies the fixes" because a reviewer that writes code is a different product. A formatter's write
 mode is not a review fix: its output is decided by the repository's own tool, it touches only files
 that tool rejected, it refuses a file with edits the review did not see, it never commits, and it

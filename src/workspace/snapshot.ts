@@ -1,5 +1,5 @@
 /**
- * A sibling's files at one commit, as a plain directory (ADR 0043, spec "How a run picks its
+ * A sibling's files at one commit, as a plain directory (docs/features/distributed-repo.md, spec "How a run picks its
  * siblings" step 5). The review reads this directory, never the sibling's clone: untracked files,
  * `.git`, uncommitted edits and anything outside the chosen globs are not in it. Symbolic links
  * are dropped and listed, because a link could point out of the tree; submodules are dropped.

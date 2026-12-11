@@ -21,7 +21,8 @@ reasons and the import boundaries.
 - **Runtime.** Bun runs the TypeScript sources and the tests (`bun test`). The engine uses Bun APIs
   (`Bun.Glob`, `bun:sqlite`), so it does not run on plain Node. Bun's version is pinned in
   `package.json`, in CI and in the reusable workflow (`bun_version`), so a new Bun release cannot
-  change behavior under a consumer unannounced. Contributors need Bun to run the tests.
+  change behavior under a consumer unannounced. Contributors need Bun to run the tests; the format,
+  lint and typecheck tools are in [development toolchain](development-toolchain.md).
 - **Bun's own hazards.** Bun reads `bunfig.toml` (whose `preload` runs code) and `.env` from its
   working directory, so the workflow runs it from the engine's own checkout with
   `--no-env-file --config=bunfig.toml`, never from the reviewed head.

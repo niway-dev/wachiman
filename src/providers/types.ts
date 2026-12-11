@@ -144,7 +144,7 @@ export interface ProviderResult {
 
 /**
  * What pays for a call: `api-key` (a Console key, billed per token), `oauth-token` (a Claude Code
- * token made with `claude setup-token`, the CI route on a subscription: ADR 0037) or `subscription`
+ * token made with `claude setup-token`, the CI route on a subscription: docs/features/providers.md) or `subscription`
  * (the developer's own sign-in, the local mode: docs/features/local-review.md). The last two report a dollar figure that
  * is an API-price equivalent, not a charge.
  */

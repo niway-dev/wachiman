@@ -7,7 +7,7 @@
   and the path rule (decisions 2, 4 and 16 to 19; "Amendment 2026-11-21" below). The owner chose
   them after comparing six layouts on five real review bodies (wachiman #281, #236, #277, #242,
   #276).
-- **ADR:** [ADR 0055](../adr/0055-the-review-comment-is-rendered-in-fixed-slots-from-a-view-model.md) (new).
+- **Feature doc:** [review comment](../features/review-comment.md); evidence and the unbuilt part: [record](../research/2026-12-12-review-comment-record.md).
 - **Issue:** [NIW2-810](https://linear.app/niway/issue/NIW2-810/wachiman-one-fixed-layout-for-every-comment-on-a-pull-request-summary)
 - **Pending amendment:** [ADR 0071](../adr/0071-an-optional-ranker-orders-consider-findings-and-collapses-the-likely-minor-ones.md) amends, once implemented,
   decision 5 and size fitting, slot 6 (the eight-row collapse counts only the main rows, and a "Probably minor" sub-section is added) and the 422 "Details of each finding" paragraph ("Probably minor" rows are not repeated there) ([Jev finding ranker](2026-12-04-jev-finding-ranker-design.md), Rendering).
@@ -26,25 +26,25 @@ parser round-trip tests instead of more string assertions.
 
 | # | Decision | Why | ADR |
 | --- | --- | --- | --- |
-| 1 | The review body has fixed slots in a fixed order; an empty slot is omitted, never moved | A reader learns where to look once | 0055 (new) |
-| 2 | The first line is a computed status with nine modes (Not reviewed > Partial > Blocker > Fix > Needs investigation > Questions for you > No new findings to fix > Nothing to fix with Consider > Wachiman found nothing to fix); partial coverage always shows beside it. Amended 2026-11-21 | The answer comes first; a failure never looks like "no findings"; a question only a person can answer is never hidden behind a reassuring lead | 0055 (amended) |
-| 3 | "before merge" is said only for Blocker; Fix is "to fix in this PR"; there is no ✅ | ADR 0003 defines Fix as not blocking; a green check reads as approval, which ADR 0031 point 5 and ADR 0033 reject | reuses 0003, 0031, 0033 |
-| 4 | An "At a glance" two-column table: findings (adds up, Info included), risk with its top reason, needs a person (only when there is one), coverage, earlier threads, read first. How to answer a finding is a `<sub>` line above the cost line, not a row. Amended 2026-11-21 | Two columns stay narrow; every row is a question a reader asks; a row that reads the same on every review is not one | 0055 (amended) |
-| 5 | Blocker and Fix findings of this pull request are listed in the body as a table, whatever their anchor; Consider too, collapsed above eight rows | A skimmer must see what to fix without opening threads | 0055 |
-| 6 | Pre-existing and Needs investigation (inconclusive) keep their own slots, routed by origin as the engine does today; a slot holding a Blocker or Fix is visible and never dropped; PR Confidence is a row of the glance table; the verifier and instructions notices keep a visible slot | They carry origin and uncertainty, not severity | reuses 0030, 0033 |
-| 7 | "Where" links to the file and line at the head SHA, never to a thread | Threads do not exist when the body is rendered; on the 422 fallback they never exist | 0055 |
-| 8 | The re-review row uses only computable numbers: new findings, unresolved bot threads, replies that look addressed | The engine has no complete finding ledger; "2 fixed" would be a guess | 0055 |
-| 9 | The risk row never claims a checklist: "Low: no risk facts reported, no risky paths"; no colour on the level; facts stay outside `<details>` | The level is path rules plus facts the model chose to report | reuses 0031 |
-| 10 | Model-written prose (the batch summaries) moves into "What the reviewer checked", collapsed | It is per batch, not a summary of the pull request | 0055 |
-| 11 | The footer is one shortened `<sub>` line that keeps "<model> via" first and the run cost last, plus a collapsed "Run details" table above it | Keeps the spend ceiling, the model reader and the benchmark parser working; adds the Wachiman version | 0055, keeps 0012, 0036 |
-| 12 | Inline finding: a table led by the brand and the title, then rows for Severity (with the Important/Nit word), Area and Confidence; confidence is a meter of red squares (🟥🟥🟥 High, 🟥🟥⬜ Medium, 🟥⬜⬜ Low); the model's body follows the table, unchanged | The owner wants confidence as visible as severity and the labels predictable; a filled meter reads without a legend, and squares stay apart from the round severity emoji; the brand stays first for ADR 0010 and for notification previews | 0055, reuses 0030 decision 7 |
-| 13 | A not-reviewed notice says who acts, where, and what was spent; a $0 refusal (billing, auth) that is the latest bot notice is edited in place, every other notice stays a new review | 68 identical no-credit reviews in three days; notices that spent money must stay separate for the ceiling | 0055, keeps 0012 |
-| 14 | A rebase or base-merge with no new changes stays a new one-line review with one wording | It must advance the head marker; editing an older review would rewrite its marker and its cost | 0055 |
-| 15 | The format is protected by a view model, golden Markdown files and parser round-trip tests, not by string assertions spread over tests | ~280 test lines assert on today's strings; the next change would move them all again | 0055 |
-| 16 | One colour per status line: only the lead carries a colour emoji and it is bold; the parts after it are plain text. Risk never appears on the status line | "🟢 nothing blocks · 🔴 high risk" on one line reads as a contradiction (owner, 2026-11-21, on #281) | 0055 (amended) |
-| 17 | A partial review adds a callout under the status line: a blockquote with the count of files not reviewed per reason and how to ask for the rest. The file list moves to a collapsed "Files not reviewed" slot | Today the first line of #242 is 52 file names long; the reader needs the count and the next step, the list is for lookup | 0055 (amended) |
-| 18 | The clean lead is "⚪ Wachiman found nothing to fix", never "good to merge" | Says what the reviewer did, not what the PR is; keeps ADR 0031 point 5, ADR 0033 and the README's "never approves" true | reuses 0031, 0033 |
-| 19 | A displayed file name that two locations of the same body share shows the shortest path suffix that tells them apart | `run.ts` and `prompt.ts` exist in several directories; a bare name would point at the wrong file | 0055 (amended) |
+| 1 | The review body has fixed slots in a fixed order; an empty slot is omitted, never moved | A reader learns where to look once | review-comment (new) |
+| 2 | The first line is a computed status with nine modes (Not reviewed > Partial > Blocker > Fix > Needs investigation > Questions for you > No new findings to fix > Nothing to fix with Consider > Wachiman found nothing to fix); partial coverage always shows beside it. Amended 2026-11-21 | The answer comes first; a failure never looks like "no findings"; a question only a person can answer is never hidden behind a reassuring lead | review-comment (amended) |
+| 3 | "before merge" is said only for Blocker; Fix is "to fix in this PR"; there is no ✅ | ADR 0003 defines Fix as not blocking; a green check reads as approval, which the [risk map](../features/risk-map.md) feature doc point 5 and the [PR Confidence](../features/pr-confidence.md) feature doc reject | reuses 0003, risk-map, pr-confidence |
+| 4 | An "At a glance" two-column table: findings (adds up, Info included), risk with its top reason, needs a person (only when there is one), coverage, earlier threads, read first. How to answer a finding is a `<sub>` line above the cost line, not a row. Amended 2026-11-21 | Two columns stay narrow; every row is a question a reader asks; a row that reads the same on every review is not one | review-comment (amended) |
+| 5 | Blocker and Fix findings of this pull request are listed in the body as a table, whatever their anchor; Consider too, collapsed above eight rows | A skimmer must see what to fix without opening threads | review-comment |
+| 6 | Pre-existing and Needs investigation (inconclusive) keep their own slots, routed by origin as the engine does today; a slot holding a Blocker or Fix is visible and never dropped; PR Confidence is a row of the glance table; the verifier and instructions notices keep a visible slot | They carry origin and uncertainty, not severity | reuses review-core origin, pr-confidence |
+| 7 | "Where" links to the file and line at the head SHA, never to a thread | Threads do not exist when the body is rendered; on the 422 fallback they never exist | review-comment |
+| 8 | The re-review row uses only computable numbers: new findings, unresolved bot threads, replies that look addressed | The engine has no complete finding ledger; "2 fixed" would be a guess | review-comment |
+| 9 | The risk row never claims a checklist: "Low: no risk facts reported, no risky paths"; no colour on the level; facts stay outside `<details>` | The level is path rules plus facts the model chose to report | reuses risk-map |
+| 10 | Model-written prose (the batch summaries) moves into "What the reviewer checked", collapsed | It is per batch, not a summary of the pull request | review-comment |
+| 11 | The footer is one shortened `<sub>` line that keeps "<model> via" first and the run cost last, plus a collapsed "Run details" table above it | Keeps the spend ceiling, the model reader and the benchmark parser working; adds the Wachiman version | review-comment, keeps 0012, incremental-review partial marker |
+| 12 | Inline finding: a table led by the brand and the title, then rows for Severity (with the Important/Nit word), Area and Confidence; confidence is a meter of red squares (🟥🟥🟥 High, 🟥🟥⬜ Medium, 🟥⬜⬜ Low); the model's body follows the table, unchanged | The owner wants confidence as visible as severity and the labels predictable; a filled meter reads without a legend, and squares stay apart from the round severity emoji; the brand stays first for ADR 0010 and for notification previews | review-comment, reuses review-core decision "Origin is its own field" |
+| 13 | A not-reviewed notice says who acts, where, and what was spent; a $0 refusal (billing, auth) that is the latest bot notice is edited in place, every other notice stays a new review | 68 identical no-credit reviews in three days; notices that spent money must stay separate for the ceiling | review-comment, keeps 0012 |
+| 14 | A rebase or base-merge with no new changes stays a new one-line review with one wording | It must advance the head marker; editing an older review would rewrite its marker and its cost | review-comment |
+| 15 | The format is protected by a view model, golden Markdown files and parser round-trip tests, not by string assertions spread over tests | ~280 test lines assert on today's strings; the next change would move them all again | review-comment |
+| 16 | One colour per status line: only the lead carries a colour emoji and it is bold; the parts after it are plain text. Risk never appears on the status line | "🟢 nothing blocks · 🔴 high risk" on one line reads as a contradiction (owner, 2026-11-21, on #281) | review-comment (amended) |
+| 17 | A partial review adds a callout under the status line: a blockquote with the count of files not reviewed per reason and how to ask for the rest. The file list moves to a collapsed "Files not reviewed" slot | Today the first line of #242 is 52 file names long; the reader needs the count and the next step, the list is for lookup | review-comment (amended) |
+| 18 | The clean lead is "⚪ Wachiman found nothing to fix", never "good to merge" | Says what the reviewer did, not what the PR is; keeps the [risk map](../features/risk-map.md) feature doc point 5, the [PR Confidence](../features/pr-confidence.md) feature doc and the README's "never approves" true | reuses risk-map, pr-confidence |
+| 19 | A displayed file name that two locations of the same body share shows the shortest path suffix that tells them apart | `run.ts` and `prompt.ts` exist in several directories; a bare name would point at the wrong file | review-comment (amended) |
 
 ### Open questions
 
@@ -93,7 +93,7 @@ parser round-trip tests instead of more string assertions.
 1. The spend ceiling stops counting because the cost moved or the last `$` in the `<sub>` line is
    no longer the run cost (`readAutoCost`, `src/engine.ts`; ADR 0012).
 2. Size fitting drops the cost line, the markers or the findings before the prose
-   (`trimMiddle`, `src/engine.ts`; ADR 0036 point 5), or the 422 fallback loses its
+   (`trimMiddle`, `src/engine.ts`; incremental-review contract "Read only from the signed footer"), or the 422 fallback loses its
    split point (`moveCommentsToBody`, `src/engine.ts`, splits on `### Summary`).
 3. A comment posted before the change can no longer be read by the new code (ceiling, `parseLabel`,
    the model reader in `src/precision.ts`), or a comment posted after it cannot be read by an
@@ -458,7 +458,7 @@ marker. A rate-limit refusal is $0 too, and its notice says "Re-run later"; a go
 The edited notice keeps its receipt, as the slot rule above says.
 On the next refusal, the engine lists the pull request's reviews; if the latest bot review carries
 that marker, it replaces that review's body with one `PUT` (the update-review endpoint) instead of
-posting a new review, the way the size gate already updates its own comment by marker (`SIZE_GATE_MARKER`, [ADR 0037](../adr/0037-a-pull-request-above-the-size-gate-is-not-reviewed.md)). A `PUT` with the
+posting a new review, the way the size gate already updates its own comment by marker (`SIZE_GATE_MARKER`, [spend limits](../features/spend-limits.md#decisions)). A `PUT` with the
 same body is idempotent, so the transient-error retry repeats it without the `wachi:attempt` check
 that a `POST` needs. Any other latest item, or a failed `PUT`, falls back to a new review.
 

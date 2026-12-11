@@ -4,7 +4,7 @@
  * `--exec` lets the `repro` K9 unit run a short list of test and evaluation commands against the
  * head, to turn a suspicion into a reproduction. It exists only in `wachiman local`: the CI entry
  * point never parses the flag, and `loadConfig` never sets it (SECURITY.md, "What from the head is
- * executed"; ADR 0053 for the consent rule, ADR 0064 for off-by-default).
+ * executed"; docs/features/local-review.md for the consent rule, ADR 0064 for off-by-default).
  *
  * This is not a sandbox. It narrows which commands the agent may start, scrubs the environment they
  * inherit and asks the developer's consent first; `node -e` and `bun -e` still run arbitrary code
@@ -89,7 +89,7 @@ export const EXEC_NO_EMAIL =
   "--exec runs code from the reviewed commits, and only your own commits qualify: git config user.email is not set. Set it, or pass --trust-head to run on commits you did not write.";
 
 /**
- * The consent rule of ADR 0053: `--exec` runs only when every commit in `base..head` is authored by
+ * The consent rule (docs/features/local-review.md, Decisions): `--exec` runs only when every commit in `base..head` is authored by
  * the configured `user.email`, or with `--trust-head`. An unset `user.email` never passes, even with
  * no commit to check. A guard against accidents, not a security boundary: author emails can be forged.
  * Throws a `UsageError` that names the first foreign commit.

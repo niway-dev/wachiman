@@ -118,7 +118,7 @@ describe("a sibling that is not cloned", () => {
 });
 
 describe("the private-context line", () => {
-  test("the wording of ADR 0042", () => {
+  test("the wording in docs/features/distributed-repo.md", () => {
     expect(privateContextLine(["desktop-app", "billing-service"])).toBe(
       "Built with private context from: desktop-app, billing-service. Do not paste its text into a public place.",
     );

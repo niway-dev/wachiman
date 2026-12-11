@@ -1,7 +1,7 @@
 ---
 title: Review core and formats
 description: One source-neutral review core, reviewChange, behind a versioned input and result format, fed by the GitHub and local-git connectors and rendered by the GitHub, terminal, Markdown and JSON sinks.
-lastVerified: 2026-12-11
+lastVerified: 2026-12-12
 paths:
   - src/engine.ts
   - src/formats.ts
@@ -39,10 +39,15 @@ command that uses it is [local review](local-review.md).
 
 - **Format versions only grow:** within one `format` string a version only gains optional fields;
   removing, renaming, retyping or requiring a field makes a new version. Unknown versions are refused
-  (`src/formats.ts`; [formats](../formats/README.md)).
-- **Prompts are pinned:** every prompt the fake-provider tests send is a golden fixture
-  (`test/fixtures/golden-prompts/`), and level (b) of `test/parity.test.ts` requires byte-identical
-  prompts from both connectors on the same commits.
+  (`src/formats.ts`; [formats](../formats/README.md)). A wire default changes only in a major
+  release: committed JSON moved from result `/1` to `/2` in v2.0.0 (`src/local.ts`, `?? 2`).
+- **Result `/2` has a `/1` downgrade:** `toResultV1` drops every `/2`-only field, keeps the findings
+  and writes one verification notice (`src/formats.test.ts` checks it against the `/1` schema). A
+  working-tree or distributed-repo result has no `/1`; asking for one is refused before any provider
+  call. A `/2` field change updates schema, `toResultV1`, sinks, history and parity together.
+- **`provider.account` is a label** (name, kind, rung), never a directory, executable, e-mail or URL;
+  `/1`'s `provider.profile` stays `isolated` (managed) or `default`. No mode has its own loop, retry
+  or budget logic: modes differ only in connector, sign-in and sinks.
 
 ## Decisions
 
@@ -84,7 +89,27 @@ command that uses it is [local review](local-review.md).
   sink computes its own. *Rejected:* per-destination logic in the sinks. *Reopen when:* a destination
   needs a fact the result cannot carry.
 
+- **Verification and origin need result `/2`, with an explicit `/1` downgrade.** The `/1` root and
+  provider are closed, so new keys or retyped values cannot enter it; `/2` adds per-finding origin,
+  verification and the account. *Rejected:* top-level verification in `/1` (existing validators reject
+  it); switching the JSON default in a minor release (breaks consumers for no gain). *Reopen when:* a
+  consumer needs a deliberate major wire-format or default change.
+  Record: [review-core record](../research/2026-12-12-review-core-record.md#why-result-2-is-a-new-version).
+- **Origin is its own field, derived from evidence, never a severity.** `introduced`, `pre-existing`
+  or `unknown`: unknown is not an error, invented origin is. A true bug that predates the change stays
+  a finding; the display word (`tierWord`, `src/verify.ts`; now deprecated beside the priority word)
+  is computed, never written by the model, and Pre-existing findings go in the review body, not
+  inline, so the diff is not annotated for code the author did not write. *Rejected:* unchanged lines
+  as proof (a changed caller can make old code fail); pre-existing as a severity (it can still be a
+  blocker). *Reopen when:* base evidence cannot be supplied under the provider boundary.
+  Record: [review-core record](../research/2026-12-12-review-core-record.md#origin-and-the-display-word).
+
 ## Gotchas
+
+- **GitHub-mode reviews never know origin.** The shallow, credential-free Actions checkout has no base
+  commit, and only `src/local.ts` passes `baseSnapshot`, so on GitHub the verifier cites the head only
+  and origin stays `unknown`. Open item: build base evidence there, or keep it unknown
+  ([record](../research/2026-12-12-review-core-record.md#open-items)).
 
 - **The no-patch notice names GitHub in local runs too.** `annotateDiff` (`src/engine.ts`) prints
   "(no diff from GitHub: binary or too large; …)", although a local file without a patch is binary, a

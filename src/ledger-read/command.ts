@@ -1,5 +1,5 @@
 /**
- * `wachiman ledger connect <url> | disconnect | pull [--since <n>d]` (ADR 0039). `pull` is the only
+ * `wachiman ledger connect <url> | disconnect | pull [--since <n>d]` (docs/features/spend-report.md). `pull` is the only
  * command here that makes a request, and only to the URL the user connected, with `GET /v1/entries`.
  * The token is read from standard input without echo and never printed.
  */
