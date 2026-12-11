@@ -7,7 +7,7 @@
 import { isTestFile } from "../evidence.ts";
 import type { Def, Ref, SyntaxIndex } from "../syntax/index.ts";
 import { changedSymbols, keyOf, rankChangedSymbols, removedSymbols, symbolTier, type ChangedSymbol, type DiffInput } from "./changed.ts";
-import { resolveName, type Resolver } from "./resolve.ts";
+import { goDirsFor, resolveModuleFiles, resolveName, type Resolver, typeNameOf } from "./resolve.ts";
 
 type AskOutcome = { kind: "def"; def: Def } | { kind: "external" } | { kind: "unresolved" };
 
@@ -174,12 +174,52 @@ const GUARD_LINE = /\bif\b|&&|\|\||==\s*nil|!=\s*nil|===\s*null|!==\s*null/;
 const WRAPPER_LINES = 12;
 /** Lines kept before a sibling call. */
 const SIBLING_CONTEXT_LINES = 6;
+const UNHELD_SHARE = 0.2;
 /** Files searched for the writers of one field. */
 const WRITER_FILES = 200;
 
 const escapeRe = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const byPlace = (a: { file: string; line: number }, b: { file: string; line: number }) =>
   a.file < b.file ? -1 : a.file > b.file ? 1 : a.line - b.line;
+const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+
+const STRUCT_KEYWORDS = new Set([
+  "if",
+  "else",
+  "for",
+  "switch",
+  "select",
+  "func",
+  "struct",
+  "interface",
+  "map",
+  "chan",
+  "case",
+  "default",
+  "return",
+  "defer",
+  "go",
+  "type",
+]);
+const STRUCT_LOOKBACK = 8;
+
+function otherStructLiteral(text: string, expected: string): boolean {
+  if (new RegExp(`\\b${escapeRe(expected)}\\{`).test(text)) return false;
+  for (const m of text.matchAll(/\b([A-Za-z_]\w*)\{/g)) if (!STRUCT_KEYWORDS.has(m[1]!) && m[1] !== expected) return true;
+  return false;
+}
+
+function wrongStructLiteral(text: readonly string[], index: number, keyColumn: number, expected: string): boolean {
+  if (otherStructLiteral(text[index]!.slice(0, keyColumn), expected)) return true;
+  let depth = 0;
+  for (let j = index - 1; j >= Math.max(0, index - STRUCT_LOOKBACK); j--) {
+    const row = text[j]!;
+    if (row.trim() === "" || /^\s*func\b/.test(row)) return false;
+    depth += (row.match(/\}/g) ?? []).length - (row.match(/\{/g) ?? []).length;
+    if (depth < 0) return otherStructLiteral(row, expected);
+  }
+  return false;
+}
 
 /**
  * The parameters a signature line declares, name to type name: Go `a, b *B`, TypeScript `b: B`. Only the first
@@ -253,6 +293,7 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
   if (index.truncated) notes.push("the syntax index hit its time budget; facts may be missing");
 
   const cache = new Map<string, string[] | null>();
+  const goDirsOf = new Map<string, Set<string>>();
   const linesOf = (file: string) => {
     if (!cache.has(file)) cache.set(file, input.readFile(file));
     return cache.get(file) ?? null;
@@ -420,7 +461,7 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
 
     const logic = tier === 0;
     const hop2 = logic ? secondHops(def, uses) : [];
-    const stateWriters = logic ? stateWritersFor(def, symbol.lines, hop2) : [];
+    const stateWriters = logic ? stateWritersFor(def, symbol.lines, hop2, types) : [];
     const siblingCallers = logic ? siblingCallersFor(def, symbol.lines) : [];
 
     return {
@@ -483,40 +524,128 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
     return out;
   }
 
+  function importedGoDirs(module: string): Set<string> {
+    let dirs = goDirsOf.get(module);
+    if (!dirs) goDirsOf.set(module, (dirs = goDirsFor(index, module)));
+    return dirs;
+  }
+
+  function goPackageFiles(dir: string): string[] {
+    const files: string[] = [];
+    for (const [f, p] of index.packageByFile) if (p === dir) files.push(f);
+    for (const [f, imports] of index.importsByFile) {
+      if (f.endsWith(".go") && imports.some((i) => importedGoDirs(i.module).has(dir))) files.push(f);
+    }
+    return files;
+  }
+
+  function writerFilesFor(decls: Def[], refs: Ref[]): Set<string> {
+    const files = new Set<string>();
+    for (const d of decls) {
+      files.add(d.file);
+      if (d.container) for (const r of index.refsByName.get(d.container) ?? []) files.add(r.file);
+      const dir = index.packageByFile.get(d.file);
+      if (d.file.endsWith(".go")) {
+        if (dir !== undefined) for (const f of goPackageFiles(dir)) files.add(f);
+        continue;
+      }
+      const importsDecl = (r: Ref) =>
+        (index.importsByFile.get(r.file) ?? []).some((i) => resolveModuleFiles(index, r.file, i.module).includes(d.file));
+      for (const r of refs) if (importsDecl(r)) files.add(r.file);
+    }
+    return files;
+  }
+
+  function mayPromoteFields(type: string): boolean {
+    const header = (t: Def) => {
+      const text = linesOf(t.file) ?? [];
+      const end = text.findIndex((row, i) => i >= t.startLine - 1 && row.includes("{"));
+      return text.slice(t.startLine - 1, end < 0 ? t.startLine : Math.min(end + 1, t.startLine + 4)).join(" ");
+    };
+    return (index.defsByName.get(type) ?? []).some(
+      (t) =>
+        RECEIVER_KINDS.has(t.kind) &&
+        (t.kind === "type" ||
+          /\bextends\b/.test(header(t)) ||
+          (index.defsByFile.get(t.file) ?? []).some(
+            (f) => f.kind === "field" && f.container === type && typeNameOf(f.typeText) === f.name,
+          )),
+    );
+  }
+
+  function qualifierType(qualifier: string, def: Def, types: Readonly<Record<string, string>>): string | null {
+    if (/^[A-Za-z_$][\w$]*$/.test(qualifier)) {
+      if (Object.hasOwn(types, qualifier)) return types[qualifier] === EXTERNAL_TYPE ? null : types[qualifier]!;
+      if (qualifier === "this") return def.container;
+    }
+    const dirOf = (f: string) => index.packageByFile.get(f) ?? f.slice(0, f.lastIndexOf("/"));
+    const named = (index.defsByName.get(qualifier.split(".").pop()!) ?? []).filter(
+      (d) => (d.kind === "field" || d.kind === "var") && d.typeText,
+    );
+    const here = named.filter((d) => d.file === def.file);
+    const pool = here.length > 0 ? here : named.filter((d) => dirOf(d.file) === dirOf(def.file));
+    const resolved = new Set(pool.map((d) => typeNameOf(d.typeText)).filter((t): t is string => t !== null));
+    return resolved.size === 1 ? [...resolved][0]! : null;
+  }
+
   /**
    * Who sets a field the changed lines test in a condition (`if rec.StaleBinary == nil`): the field must be one the
-   * repository declares and not a common name. Writers are assignments (`x.Field = `) and keys of composite or object
-   * literals (`Field: `) in production files outside the symbol, nearest package first, two per field. What the writer
-   * assigns from, when it is a call to a repository function, is taken as a second hop.
+   * repository declares and not a common name. Writers are assignments (`x.Field = `) and keys of composite
+   * or object literals (`Field: `) in production files outside the symbol, nearest package first, two per field. What
+   * the writer assigns from, when it is a call to a repository function, is taken as a second hop.
    */
-  function stateWritersFor(def: Def, lines: number[], hop2: Hop2Fact[]): StateWriterFact[] {
+  function stateWritersFor(def: Def, lines: number[], hop2: Hop2Fact[], types: Readonly<Record<string, string>>): StateWriterFact[] {
     const out: StateWriterFact[] = [];
     const own = new Set(lines);
-    const fields = new Set<string>();
+    const guarded = new Map<string, { field: string; qualifier: string }>();
     for (const ref of refsInFile.get(def.file) ?? []) {
       if (ref.kind !== "selector" || !ref.qualifier || !own.has(ref.line)) continue;
       if (!GUARD_LINE.test(lineText(ref.file, ref.line))) continue;
-      fields.add(ref.name);
+      guarded.set(`${ref.name}\0${ref.qualifier}`, { field: ref.name, qualifier: ref.qualifier });
     }
-    const pkg = index.packageByFile.get(def.file) ?? def.file.slice(0, def.file.lastIndexOf("/"));
+    const pairs = [...guarded.values()].sort((a, b) => cmp(a.field, b.field) || cmp(a.qualifier, b.qualifier));
+    const dirOf = (f: string) => index.packageByFile.get(f) ?? f.slice(0, f.lastIndexOf("/"));
+    const samePkg = (f: string) => dirOf(f) === dirOf(def.file);
     const skip = new Set([keyOf(def), ...hop2.map((h) => `${h.file}\0${h.kind}\0${h.name}\0${h.startLine}`)]);
-    for (const field of [...fields].sort()) {
+    const seenByField = new Map<string, Set<string>>();
+    let imported: { dirs: Set<string>; files: Set<string> } | null = null;
+    const importedBy = () => {
+      if (imported) return imported;
+      const imports = index.importsByFile.get(def.file) ?? [];
+      imported = {
+        dirs: new Set(imports.flatMap((i) => [...importedGoDirs(i.module)])),
+        files: new Set(imports.flatMap((i) => resolveModuleFiles(index, def.file, i.module))),
+      };
+      return imported;
+    };
+    for (const { field, qualifier } of pairs) {
       if (hop2Left <= 0) break;
-      const decls = (index.defsByName.get(field) ?? []).filter((d) => d.kind === "field");
-      if (decls.length === 0) continue;
+      const simple = /^[A-Za-z_$][\w$]*$/.test(qualifier);
+      if (simple && types[qualifier] === EXTERNAL_TYPE) continue;
+      const container = qualifierType(qualifier, def, types);
+      const fieldDecls = (index.defsByName.get(field) ?? []).filter((d) => d.kind === "field");
+      const typed = container ? fieldDecls.filter((d) => d.container === container) : [];
+      if (container && typed.length === 0 && !mayPromoteFields(container)) continue;
+      const decls =
+        typed.length > 0
+          ? typed
+          : fieldDecls.filter(
+              (d) => d.file === def.file || samePkg(d.file) || importedBy().dirs.has(dirOf(d.file)) || importedBy().files.has(d.file),
+            );
+      const containers = new Set(decls.map((d) => d.container));
+      if (decls.length === 0 || (typed.length === 0 && containers.size > 1)) continue;
       const refs = index.refsByName.get(field) ?? [];
       if (refs.length >= caps.commonRefs) continue;
+      const only = containers.size === 1 ? [...containers][0]! : null;
       const write = new RegExp(`(?:\\.|^|[\\s{,(])${escapeRe(field)}\\s*(?::(?!=)|=(?!=))`);
-      // Files that read the field or name the type that holds it: where a literal of that type sets it.
-      const files = new Set<string>();
-      for (const r of refs) files.add(r.file);
-      for (const container of new Set(decls.map((d) => d.container).filter((c): c is string => !!c))) {
-        for (const r of index.refsByName.get(container) ?? []) files.add(r.file);
-      }
+      const literalKey = new RegExp(`(^|[\\s{,(])${escapeRe(field)}\\s*:(?!=)`);
+      const files = writerFilesFor(decls, refs);
       const found: { file: string; line: number; enclosing: Def }[] = [];
+      const named = new Set([...refs, ...(only ? (index.refsByName.get(only) ?? []) : [])].map((r) => r.file));
+      const rank = (f: string) => (named.has(f) ? 0 : samePkg(f) ? 1 : 2);
       for (const file of [...files]
         .filter((f) => !isTestFile(f))
-        .sort()
+        .sort((a, b) => rank(a) - rank(b) || cmp(a, b))
         .slice(0, WRITER_FILES)) {
         const text = linesOf(file) ?? [];
         for (let i = 0; i < text.length; i++) {
@@ -524,14 +653,16 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
           const line = i + 1;
           if (decls.some((d) => d.file === file && d.startLine === line)) continue;
           if (file === def.file && line >= def.startLine && line <= def.endLine) continue;
+          const key = only && file.endsWith(".go") ? literalKey.exec(text[i]!) : null;
+          if (key && wrongStructLiteral(text, i, key.index + key[1]!.length, only!)) continue;
           const enclosing = index.enclosingDef(file, line);
           if (!enclosing || enclosing.kind === "struct" || enclosing.kind === "interface" || enclosing.kind === "type") continue;
           found.push({ file, line, enclosing });
         }
       }
-      const samePkg = (f: string) => (index.packageByFile.get(f) ?? f.slice(0, f.lastIndexOf("/"))) === pkg;
       found.sort((a, b) => Number(samePkg(b.file)) - Number(samePkg(a.file)) || byPlace(a, b));
-      const seen = new Set<string>();
+      const seen = seenByField.get(field) ?? new Set<string>();
+      seenByField.set(field, seen);
       for (const w of found) {
         if (out.filter((o) => o.field === field).length >= 2 || hop2Left <= 0) break;
         const key = keyOf(w.enclosing);
@@ -647,13 +778,28 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
     heldBy.sort((a, b) => (a.method < b.method ? -1 : a.method > b.method ? 1 : a.line - b.line));
     const mentions = (m: Def, name: string) =>
       new RegExp(`\\.${escapeRe(name)}\\b`).test((linesOf(m.file) ?? []).slice(m.startLine - 1, m.endLine).join("\n"));
-    const holders = methods.filter((m) => keyOf(m) !== keyOf(changed) && firstLock(m) !== null);
+    const bodyOf = (m: Def) => (linesOf(m.file) ?? []).slice(m.startLine - 1, m.endLine).join("\n");
+    const mutates = (m: Def, name: string) => {
+      const esc = escapeRe(name);
+      return new RegExp(
+        `\\.${esc}(?:\\s*(?:[+\\-*/%&|^]?=(?!=)|\\+\\+|--)|\\[[^\\]]+\\]\\s*(?:[+\\-*/%&|^]?=(?!=)|\\+\\+|--)|\\.(?:set|delete|clear|push|pop|splice|add|Set|Delete|Store|Add|Put|Remove|Append)\\()|\\bdelete\\([^\\n]*\\.${esc}\\b`,
+      ).test(bodyOf(m));
+    };
+    const guardedUse = (name: string) => {
+      if (!mentions(changed, name)) return false;
+      const others = methods.filter((m) => keyOf(m) !== keyOf(changed) && mentions(m, name));
+      const holders = others.filter((m) => firstLock(m) !== null);
+      const unheld = others.length - holders.length;
+      return (
+        holders.length > 0 && unheld <= Math.floor(others.length * UNHELD_SHARE) && [...holders, changed].some((m) => mutates(m, name))
+      );
+    };
     const changedUses = [
       ...new Set(
         allFields
           .filter((f) => f.name !== field.name && !(f.typeText && LOCK_TYPES.has(f.typeText.trim())))
           .map((f) => f.name)
-          .filter((name) => holders.some((m) => mentions(m, name)) && mentions(changed, name)),
+          .filter(guardedUse),
       ),
     ];
     return { heldBy, changedHolds, changedUses, provenance: "ast" };
