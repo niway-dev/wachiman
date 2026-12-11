@@ -178,7 +178,7 @@ function isExternalModule(index: SyntaxIndex, fromFile: string, module: string):
 }
 
 /** The Go package directories an import path points at (the path's tail matches the directory, either way). */
-function goDirsFor(index: SyntaxIndex, importPath: string): Set<string> {
+export function goDirsFor(index: SyntaxIndex, importPath: string): Set<string> {
   const dirs = new Set<string>();
   for (const dir of index.packageByFile.values()) {
     if (dir === ".") continue;
@@ -188,7 +188,7 @@ function goDirsFor(index: SyntaxIndex, importPath: string): Set<string> {
 }
 
 /** `*KeyStore`, `[]*KeyStore`, `pkg.KeyStore`, `Cache[K, V]` -> `KeyStore`, `Cache`. */
-function typeNameOf(typeText: string | null): string | null {
+export function typeNameOf(typeText: string | null): string | null {
   if (!typeText) return null;
   const m = /^(?:[*[\]\d]|map\[[^\]]*\])*(?:[A-Za-z_][\w]*\.)?([A-Za-z_]\w*)/.exec(typeText.trim());
   return m?.[1] ?? null;
