@@ -1,9 +1,12 @@
 ---
 title: Local review history
-description: The opt-in review history on the laptop, the deterministic matching that labels findings new, open, probably fixed or not repeated, and the history command.
+description: The opt-in review history on the laptop, how each run is stored, and the `wachiman history` command; how findings are matched across runs is in finding tracking.
 lastVerified: 2026-12-11
 paths:
-  - src/history
+  - src/history/index.ts
+  - src/history/store.ts
+  - src/history/command.ts
+  - src/history/types.ts
   - src/local.ts
   - src/cli.ts
 ---

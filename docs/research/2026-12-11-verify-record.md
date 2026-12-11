@@ -25,7 +25,8 @@ only reading the code decides that.
 
 On the 50-PR Martian run, Haiku as the reviewer plus the Opus verifier cost $28.62 versus $25.01 for
 Opus alone, with 302 versus 174 false positives. The experiment did not justify that configuration
-(Haiku reviewer, verifier on), and on 2026-11-10 Opus 5.5 at effort `high` became the default reviewer
+(Haiku reviewer, verifier on). On 2026-11-09 the owner had turned the verifier on by default and made
+Haiku 5.5 at effort `high` the default reviewer, before the arm 2 gate ran; on 2026-11-10 Opus 5.5 at effort `high` became the default reviewer
 again, with verification opt-in.
 
 This was an arm with a Haiku proposer. The arm the gate was written for (an Opus proposer with an Opus
@@ -56,8 +57,9 @@ The reserve `verify_budget_usd` (default $1.00, at most half of `budget_usd`) is
 `budget_usd` before the batches start, so the verifier always has money when the batches end. It is a
 floor, not the call's cap: the call may spend everything the batches left, which is the reserve plus
 what they did not use (`src/engine.ts` passes `totalBudget - spent - matchReserve`). It counts against
-`auto_budget_usd` like every automatic call. The field prototype's cap was $1.50 and no call reached it
-(max $0.80). At most half, so that a small budget still runs a batch: a review without findings has
+`auto_budget_usd` like every automatic call. The field prototype, a nightly run on kaipu-record since
+2026-11-06 (Haiku proposes, one Opus and one Sonnet call per pull request judge every candidate), had a
+$1.50 cap and no call reached it (max $0.80). Its Opus verifier cost $0.21 to $0.80 per pull request. At most half, so that a small budget still runs a batch: a review without findings has
 nothing to verify.
 
 ## Which runs it covers

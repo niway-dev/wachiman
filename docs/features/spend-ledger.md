@@ -47,7 +47,7 @@ contract in [ledger-api.md](../ledger-api.md). Evidence: [record](../research/20
 | `daily_budget_usd`, `weekly_budget_usd` | unset (`0`) | Repository. Can only lower the account's limit | Sent with each reservation; the grant is the least of them | Permanent setting |
 | `limit_mode` | `fail` | Repository. Applies to a limit refusal | `fail` exits 3 (red job). `notice` exits 0 after the comment | Permanent setting |
 | `limit_bypass` | `false` | Repository, at its own risk | No reservation and no record; the footer says the limit was bypassed | Permanent setting |
-| `ledger_unavailable` | `run` | Repository. Applies only when the ledger cannot be reached | `stop` exits 3 before any model call. `run` reviews and records afterwards, uncounted | Permanent setting |
+| `ledger_unavailable` | `run` | Repository. Applies only when the ledger cannot be reached | `stop` exits 3 before any model call. `run` reviews unreserved and records afterwards: counted in the totals, never refused | Permanent setting |
 
 ## Contracts
 
@@ -55,8 +55,9 @@ contract in [ledger-api.md](../ledger-api.md). Evidence: [record](../research/20
 - **The limit is best-effort, not a hard maximum:** a grant is one ledger answer, so two runs cannot both
   receive the same room. A call can still overshoot its own cap, a run the ledger never reserved is never
   refused, and a failed settle keeps the reserved amount counted.
-- **An unreachable ledger never blocks by default:** with `ledger_unavailable: run`, the run goes on.
-  The ledger records it afterwards if it answers, and the record is not counted against the limit.
+- **An unreachable ledger never blocks by default:** with `ledger_unavailable: run`, the run goes on with
+  no reservation, so no limit can refuse it. If the ledger answers by the end, it records the run as
+  `unreserved`, which counts in the day and week totals ([ledger-api.md](../ledger-api.md#post-v1record)).
 - **Configuration failures always stop the run:** a repository the ledger does not know, a rejected
   identity, or a job without an OIDC token exits 3 with no model call, whatever `ledger_unavailable` says.
 - **Identity comes from GitHub:** the OIDC token names the repository by `repository_id`; neither a
@@ -67,8 +68,7 @@ contract in [ledger-api.md](../ledger-api.md). Evidence: [record](../research/20
   token and cost rows. No prompts, diffs, findings or keys ([ledger-api.md](../ledger-api.md)).
 - **The receipt is verifiable:** `verifyReceipt` in `src/ledger.ts` checks the ledger's Ed25519
   signature. The model cannot write a receipt into the footer.
-- **Out of scope:** a monthly limit, invoices, reading the provider's bill, a console or SSO, and the
-  Codex provider's own cost accounting ([record](../research/2026-12-11-spend-ledger-record.md#out-of-scope)).
+- **Out of scope:** limits, billing and accounting listed in the [record](../research/2026-12-11-spend-ledger-record.md#out-of-scope).
 
 ## Decisions
 
@@ -92,10 +92,13 @@ contract in [ledger-api.md](../ledger-api.md). Evidence: [record](../research/20
 - **Every run counts, the operator's review included.** A ceiling a comment can skip is not a ceiling;
   `--force` is the one explicit override. *Rejected:* exempting commands. *Reopen when:* operators use `--force`
   on most limit refusals. Evidence: [record](../research/2026-12-11-spend-ledger-record.md#every-run-counts).
-- **An unreachable ledger lets the run go on, uncounted, by default.** On a Claude subscription an
+- **An unreachable ledger lets the run go on, unreserved, by default.** On a Claude subscription an
   overshoot costs plan usage, not cash, so a missed review costs more than a late limit. *Rejected:*
   failing closed by default. *Reopen when:* over a month, more than 10 % of runs on a repository set to
-  `stop` exit 3 for availability alone; then add a short grace cache or revisit the default.
+  `stop` exit 3 for availability alone; then add a short grace cache or revisit the default. [Record](../research/2026-12-11-spend-ledger-record.md#an-unreachable-ledger).
+- **Enrolled callers use `wachiman-platform.yml`, which grants `id-token: write`.** `review.yml` keeps no
+  OIDC permission, so no existing caller changes. *Rejected:* the permission in `review.yml` and every
+  caller. *Reopen when:* every caller enrolls. [Record](../research/2026-12-11-spend-ledger-record.md#a-second-reusable-workflow).
 - **A limit refusal turns the job red by default.** A previous limiter "just passed" unseen. *Rejected:* a
   green job with only a comment; `notice` stays for repositories with a required check. *Reopen when:* the
   owner drops the requirement that an overrun must be visible in the pipeline.
@@ -111,7 +114,7 @@ contract in [ledger-api.md](../ledger-api.md). Evidence: [record](../research/20
 
 - A thread run reserves too, and its grant is also capped by the ceiling room. A question answer
   reserves against the daily and weekly limits only (`src/engine.ts`, thread and answer paths).
+- The footer's "Not counted against the spend limit" (`LEDGER_NOT_COUNTED_NOTE`) means only "not gated".
 - No receipt without a settle: if the settle call fails, the review is still posted, with no receipt, and
   the job summary says the reservation stays counted (`spendSettle`).
-- A cancelled run's reservation stays counted until a later attempt settles it: the opposite bias to the
-  ceiling, on purpose.
+- A cancelled run's reservation stays counted until a later attempt settles it: the ceiling's opposite bias.

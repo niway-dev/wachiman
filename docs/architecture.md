@@ -30,7 +30,7 @@
   read-only sandbox; CI does not install it. A new provider needs its own sandbox (no shell, no network beyond
   the model, no credentials), output schema and cost accounting. *Enforced by:*
   `src/providers/claude-code.ts`. *Rejected:* inheriting the parent environment. *Reopen when:* a provider
-  lacks one of them.
+  lacks one of them, or tests show `--restricted` does not hold what this relies on: shrink the claims to what tests show.
 - **Never blocks:** the model never approves or requests changes; the event is always `COMMENT`. *Enforced
   by:* `src/engine.ts`. *Rejected:* a blocking review. *Reopen when:* the owner decides reviews gate merges.
 - **Fixed sources:** budgets and batch sizes come from caller inputs or the environment, never the pull
@@ -117,4 +117,4 @@
   environment, and only laptop entry points load it ([how it is built](features/usage-store-build.md)).
   *Enforced by:* `scripts/build-usage.ts`, the `usage` job in `.github/workflows/ci.yml`. *Rejected:* Reylo's
   runtime preload, which reads `DATABASE_URL`. *Reopen when:* the built module imports anything besides
-  `bun:sqlite`, reads the environment, or needs Reylo.
+  `bun:sqlite` and `node:*`, reads the environment, or needs Reylo.

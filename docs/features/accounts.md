@@ -4,8 +4,6 @@ description: Named Claude Code accounts kept in the home config and bound per re
 lastVerified: 2026-12-11
 paths:
   - src/accounts
-  - src/setup
-  - src/wizard
   - src/profiles.ts
 ---
 
@@ -56,13 +54,12 @@ account rule for `local` are in [cli.md](../cli.md); this page keeps the rules b
 - **Managed directories must be bare.** A managed directory with hooks or MCP servers in its
   `settings.json` is refused for `local`. An external directory is used as it is, with a stderr
   note that its plugins are untested.
-- **Only a deliberate command stores a binary.** `profile add` or `setup` store it, and it must be an
-  absolute existing executable, not a `.cmd`, `.bat` or `.ps1` shim. No environment variable names a binary.
 - **The `/1` result keeps its profile values:** a managed profile reports `provider.profile: isolated`,
   an external profile or the built-in default reports `default` (`src/local.ts`); the named account
   appears only in `/2` ([record](../research/2026-12-11-accounts-record.md#what-a-profile-does-to-the-result-format)).
-- **External directories stay where they are.** `profile add` refuses a relative, missing or
-  home-internal directory, and Wachiman never writes into it. `profile remove` never deletes it.
+- **Registering and removing a profile:** what `profile add` accepts as a directory or a binary, and what
+  `profile remove` deletes, are in [account setup](account-setup.md#contracts).
+
 ## Decisions
 
 - **Profiles and bindings live in the home directory, keyed by repository identity.** A binding must
@@ -74,8 +71,8 @@ account rule for `local` are in [cli.md](../cli.md); this page keeps the rules b
   an exported variable that is easy to forget. *Rejected:* environment above binding, because an
   exported name could send an employer's code to a personal account. *Reopen when:*
   a real run is blocked by a binding that a user cannot remove from the command line.
-- **A failing rung stops the run.** *Rejected:* falling back to `default`, which is exactly how code
-  reaches the wrong account. *Reopen when:* a case appears where stopping loses work and a fallback
+- **A failing rung stops the run.** A silent fallback is exactly how code reaches the wrong account.
+  *Rejected:* falling back to `default`. *Reopen when:* a case appears where stopping loses work and a fallback
   is shown to be safe.
 - **External directories are used in place.** On macOS the keychain entry is tied to the path, so a
   move signs the account out. *Rejected:* copying or moving a populated directory into the home.
@@ -96,6 +93,7 @@ account rule for `local` are in [cli.md](../cli.md); this page keeps the rules b
   *Rejected:* refusing populated external directories (would refuse every real one). *Reopen when:* the
   populated-home harness shows a customisation reaching a review.
   Evidence: [record](../research/2026-12-11-accounts-record.md#external-directories-are-not-inspected).
+
 ## Gotchas
 
 - The header comment of `src/profiles.ts` describes a `default` and `isolated` pair. Its

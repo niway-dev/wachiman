@@ -34,7 +34,7 @@ contract in [ledger-api.md](../ledger-api.md); this page keeps the rules behind 
 
 | Flag / Mode | Default | Precedence & scope | What changes when ON | Retire when |
 | --- | --- | --- | --- | --- |
-| `auto_budget_usd` | `20` | Workflow input or env var; not read from `.wachiman.yml`. Automatic runs on one pull request | The ceiling applies and a run gets at most what is left | Permanent setting |
+| `auto_budget_usd` | `20` | Workflow input or env var; not read from `.wachiman.yml`. Automatic runs on one pull request, summed from signed automatic footers | The ceiling applies and a run gets at most what is left; at the ceiling, automatic runs stop with one notice. `/wachiman review` is not limited | Never; it is a safety fuse |
 
 ## Contracts
 
@@ -49,6 +49,11 @@ contract in [ledger-api.md](../ledger-api.md); this page keeps the rules behind 
   cost. *Reopen when:* cancelled runs spend more than 20 % of the ceiling on typical pull requests; then
   count spend somewhere a cancelled run can still write. The daily and weekly limit's own decisions are in
   [spend ledger](spend-ledger.md#decisions).
+- **The ceiling is summed from signed footers on the pull request.** The ceiling must hold for a
+  repository that never configures the optional spend ledger, and the pull request already holds every
+  posted footer. *Rejected:* a counter in a server or in a cache (it would be state outside the pull
+  request, which the ceiling must not depend on). *Reopen when:* a pull request needs more than one
+  ceiling, or a run must count against the ceiling before its footer is posted.
 - **The ceiling covers automatic runs; the operator's review is outside it.** An operator who asks for
   a review must be able to continue after a ceiling notice. *Rejected:* a ceiling the operator's
   command obeys too, which leaves the notice with no way forward. *Reopen when:* most ceiling notices

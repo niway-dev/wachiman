@@ -28,14 +28,18 @@ command that uses it is [local review](local-review.md).
 3. A sink renders the same result: `githubReview` (then `buildReview`, `refuseLeak`, `postReview`),
    or `renderTerminal`, `renderMarkdown`, `renderJson` (`src/sinks/`).
 
+## Modes & flags
+
+| Flag / Mode | Default | Precedence & scope | What changes when ON | Retire when |
+| --- | --- | --- | --- | --- |
+| `--input <file>` (with `--repo-dir <clone>`) | unset | `wachiman local`; takes no `--base`, `--from`, `--commit` or paths | A `ReviewInput` file replaces the connector. Input files never carry `headDir` (the connector sets it in memory): a file that has it, or `ownPrompt`, is refused (`readInputFile` in `src/local.ts`) | Not planned |
+| `WACHI_PARITY=1` | unset | `test/parity.test.ts` only; needs `gh` and the network | Runs level (a) of the parity test; level (b) runs offline either way | Not planned |
+
 ## Contracts
 
 - **Format versions only grow:** within one `format` string a version only gains optional fields;
   removing, renaming, retyping or requiring a field makes a new version. Unknown versions are refused
   (`src/formats.ts`; [formats](../formats/README.md)).
-- **Input files never carry `headDir`:** it is set in memory by the connector. `--input` refuses a file
-  that has it, or `ownPrompt`, and takes no `--base`, `--from`, `--commit` or paths (`readInputFile`
-  in `src/local.ts`).
 - **Prompts are pinned:** every prompt the fake-provider tests send is a golden fixture
   (`test/fixtures/golden-prompts/`), and level (b) of `test/parity.test.ts` requires byte-identical
   prompts from both connectors on the same commits.
@@ -86,4 +90,3 @@ command that uses it is [local review](local-review.md).
   "(no diff from GitHub: binary or too large; …)", although a local file without a patch is binary, a
   pure rename or a mode change, never too large. Open item: a source-neutral wording needs the golden
   prompts re-recorded ([record](../research/2026-12-11-review-core-record.md#open-item-the-no-diff-from-github-notice)).
-- **Level (a) needs `gh` and the network** and is opt-in (`WACHI_PARITY=1`); level (b) runs offline.

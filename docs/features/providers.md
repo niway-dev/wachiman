@@ -93,8 +93,9 @@ Two providers combined on one pull request, and other OpenAI-compatible or local
   `CODEX_API_KEY` path have not been checked. *Rejected:* adding a Codex install step now, which
   would offer a provider the CI checks have not run. *Reopen when:* both checks pass on
   `ubuntu-latest` with an API key.
-- **Codex has no dollar cap; the adapter bounds calls by time and prices tokens afterwards.**
-  *Rejected:* a fixed per-call dollar figure, which the CLI cannot enforce. *Reopen when:* `codex exec`
+- **Codex has no dollar cap; the adapter bounds calls by time and prices tokens afterwards.** `codex exec`
+  has no spend or turn limit to pass, so time is the only bound it enforces. *Rejected:* a fixed
+  per-call dollar figure, which the CLI cannot enforce. *Reopen when:* `codex exec`
   exposes a spend or turn limit.
 - **K9 units can run on Codex only locally.** The CI path keeps one provider and one key.
   *Rejected:* a mixed-provider CI run, which needs a second secret and a second sandbox check.

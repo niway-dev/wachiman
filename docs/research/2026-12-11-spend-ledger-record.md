@@ -29,6 +29,25 @@ that a comment can skip is not a ceiling; the owner keeps one explicit override,
 operator only, which is granted past the limit and settled like any run. `limit_mode: notice` exists
 because a repository with a required check can choose the quiet mode.
 
+## An unreachable ledger
+
+Failing open when the ledger is down was rejected by the owner on 2026-11-06: a missed review was judged
+cheaper than an unbounded day. The owner reversed that on 2026-11-12: on a Claude subscription an
+overshoot costs plan usage, not cash, so a missed review is now costlier than a slightly late limit. The
+review runs with no reservation and is recorded afterwards as `unreserved` if the ledger answers by the
+end. Unreserved runs count in the day and week totals but are never refused, which is why the limit is
+best-effort, not a hard maximum. A repository can still choose `ledger_unavailable: stop`.
+
+## A second reusable workflow
+
+A repository enrolled in a ledger calls a second reusable workflow that grants `id-token: write` in each
+job, and the caller grants it too, because a called workflow cannot hold a permission its caller did not
+grant. `review.yml` stays without the OIDC permission, so no existing caller of `review.yml` changes;
+this replaced the first plan, in which the caller template itself grew `permissions: id-token: write`.
+The workflow was first named `review-platform.yml`; it is now `wachiman-platform.yml`, generated from
+`review.yml` by `scripts/generate-wachiman-platform.ts`, and `review-platform.yml` stays as a deprecated
+name so existing callers keep working.
+
 ## The account model
 
 A GitHub OIDC token proves `repository` and `repository_owner`; it carries no team or group. Any

@@ -7,10 +7,6 @@ paths:
   - src/connectors/local-git.ts
   - src/connectors/working-tree.ts
   - src/providers/claude-code.ts
-  - src/accounts
-  - src/profiles.ts
-  - src/formats.ts
-  - docs/formats
 ---
 
 ## What it does

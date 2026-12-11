@@ -32,8 +32,13 @@ releases) is in [distribution](distribution.md); setup is in [local-review.md](.
    it with and without Bun (`scripts/verify-package.sh`). The publish job uploads that same tarball.
 6. Contributors run a clone. `scripts/install-local.sh` links `bin/wachiman` to `~/.local/bin/wachiman`
    and the skills into each agent's skills directory; it never touches `~/.wachiman` and refuses to run
-   from a linked worktree. `bin/wachiman` runs `src/cli.ts` with the `bun` on `PATH`, from the clone named
-   by `WACHIMAN_DIR` or the one the link points to.
+   from a linked worktree. `bin/wachiman` runs `src/cli.ts` with the `bun` on `PATH`.
+
+## Modes & flags
+
+| Flag / Mode | Default | Precedence & scope | What changes when ON | Retire when |
+| --- | --- | --- | --- | --- |
+| `WACHIMAN_DIR` | unset: the clone the `bin/wachiman` link points to | Environment; the contributor entry point `bin/wachiman` only, not the npm launcher | `bin/wachiman` runs the engine from that clone; without `src/cli.ts` there it exits 2 | Not planned |
 
 ## Contracts
 

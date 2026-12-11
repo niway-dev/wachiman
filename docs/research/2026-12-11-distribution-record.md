@@ -13,13 +13,14 @@ the consumer reads, and a bad release is rolled back by the consumer alone by ed
 previous release. The maintainer applies the same rule to this repository's own dependencies (SHA pins
 updated by Dependabot).
 
-**Why it is the default anyway.** For a while an exact release tag was the recommended pin. The
+**Why it is the default anyway.** From 2026-10-26 an exact release tag was the recommended pin. The
 maintainer then moved Wachiman's own review to `@v1` in
 [PR #283](https://github.com/niway-dev/wachiman/pull/283), so that each stable 1.x release, security
 fixes included, reaches the repository without a pull request per release. After that, the install
 guide, `wachiman init` and the caller template still told everyone else to pin an exact tag, so installs
 drifted from the maintainer's own callers and missed fixes. A caller now follows `@v1` by default;
-pinning an exact tag (`@v1.22.2`) or a full commit SHA is the opt-in to hold one version.
+pinning an exact tag (`@v1.22.2`) or a full commit SHA is the opt-in to hold one version (the
+owner's decision of 2026-12-02).
 [Issue #8](https://github.com/niway-dev/wachiman/issues/8) keeps tracking the floating-tag risk.
 
 **Rejected: a flag or a prompt that asks every installer to choose.** It adds friction to the install,

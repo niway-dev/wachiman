@@ -41,13 +41,19 @@ commands and flags are in [cli.md](../cli.md).
 
 - **Writes refuse symlinks.** A symlinked `config.json` is refused, and a lock held by another
   process is reported with its owner; Wachiman does not remove a lock it does not own.
+- **`profile add` checks what it stores.** An external directory must be absolute (a leading `~` is
+  expanded), existing, a directory, and not under the Wachiman home; Wachiman never writes into it.
+- **Only a deliberate command stores a binary.** `profile add` or `setup` store it, and it must be an
+  absolute, existing, executable regular file, not a `.cmd`, `.bat` or `.ps1` shim (on Windows, an
+  `.exe`). It is checked when stored and again at run time (`binaryProblem`).
 - **`profile remove` never deletes an external directory**, and a managed one only with `--delete-dir`.
 - **A signed-out profile stays repairable:** `profile login` works on it, and `setup` may save a
   signed-out binding and end with exit 1 and the repair command.
 
 ## Decisions
 
-- **A stale lock is never removed automatically.** *Rejected:* removing a lock by age or process id,
+- **A stale lock is never removed automatically.** Only its owner knows whether a lock is live, and
+  taking a live writer's lock loses its entry. *Rejected:* removing a lock by age or process id,
   which can take a live writer's lock and lose its entry. *Reopen when:* crashed writers leave locks
   often enough that the manual step becomes a routine support request.
 - **Creating a profile is a choice made in the wizard, never by a flag-only setup.** A profile

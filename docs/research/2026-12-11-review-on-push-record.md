@@ -15,7 +15,8 @@ The benchmark showed what that cost. On kaipu-record #463 the author pushed fixe
 review. Pullfrog's re-review of those commits found a High bug (a queued camera-on reopens the camera
 after a newer off) that was still open on `main`. Wachiman never ran again on that pull request
 ([benchmark](https://github.com/niway-dev/wachiman-benchmarks/blob/main/2026-10-31/README.md)).
-Pullfrog and CodeRabbit both re-review on push, so a reader comparing the tools sees the gap. The
+Pullfrog and CodeRabbit both re-review on push, so a reader comparing the tools sees the gap. Push
+reviews were designed on 2026-11-01 and have run since that day (v1.4.0, on kaipu-record). The
 rejected alternative, review on `/wachi review` by hand only, fails exactly here: "The owner forgets,
 and #463 is the case: the bug was in the fix commits and nobody asked."
 
@@ -46,7 +47,7 @@ it, and GitHub refused those inline comments because the lines are not in the pu
 Replayed on the same commits, the sent patches shrink from 52, 27 and 6 KB to 24, 7 and 0.8 KB, and
 what is left is the author's merge resolution.
 
-The narrowing was then reviewed independently and made to fail open: when the engine is unsure who
+The narrowing was then reviewed independently and, on 2026-11-03, made to fail open: when the engine is unsure who
 owns a row, it sends the row, and never turns doubt into an empty set that skips the model.
 
 **Still open, for the owner:** sending only the delta on the rebased path too. Today a file whose change
@@ -62,9 +63,10 @@ request with images now keeps its incremental reviews.
 
 ## Why a started review is not cancelled
 
-`cancel-in-progress: true` cancelled a review that had already started its model calls: the calls were
+Until 2026-12-02 the `review` job's group used `cancel-in-progress: true`, which cancelled a review that
+had already started its model calls: the calls were
 paid, nothing was posted, and because the per-pull-request ceiling sums posted footers, the spend was
-not counted against `auto_budget_usd`. The decision was recorded together with the
+not counted against `auto_budget_usd`. On 2026-12-02 the group became `cancel-in-progress: false`; the decision was recorded together with the
 review-depth setting, whose detective mode makes a cancelled run about four times as expensive. The cost of the change: a review
 overtaken after its model calls began finishes its batches on the older commit.
 

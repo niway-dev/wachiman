@@ -45,7 +45,8 @@ replies run apart from push reviews: [thread-replies.md](thread-replies.md).
 | --- | --- | --- | --- | --- |
 | `review_on_push` | `true` | Reusable-workflow input; the caller must also list `synchronize` | Push runs start. `false` skips them; `synchronize` alone does nothing | Never; it is the opt-out |
 | `push_debounce_seconds` | `180` | Reusable-workflow input; only `synchronize` runs wait | A push waits this long before any model call; `0` starts at once | A burst of pushes is reviewed once without a wait |
-| `auto_budget_usd` | `20` | Reusable-workflow input; per pull request, summed from signed automatic footers | Automatic runs stop at the ceiling with one notice; `/wachiman review` is not limited | Never; it is a safety fuse |
+
+Push runs count against the per-pull-request ceiling, `auto_budget_usd`: its flag and decisions are in [spend limits](spend-limits.md).
 
 ## Contracts
 
@@ -92,11 +93,6 @@ replies run apart from push reviews: [thread-replies.md](thread-replies.md).
   when:* a burst still produces more than one posted review of the same head, or a superseded run posts
   findings on a stale head. Detective mode makes a cancelled run about four times as expensive
   ([record](../research/2026-12-11-review-on-push-record.md#why-a-started-review-is-not-cancelled)).
-- **The ceiling is summed from signed footers on the pull request.** The ceiling must hold for a
-  repository that never configures the optional spend ledger, and the pull request already holds every
-  posted footer. *Rejected:* a counter in a server or in a cache (it would be state outside the pull
-  request, which the ceiling must not depend on). *Reopen when:* a pull request needs more than one
-  ceiling, or a run must count against the ceiling before its footer is posted.
 
 ## Gotchas
 

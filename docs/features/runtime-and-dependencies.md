@@ -9,8 +9,6 @@ paths:
   - src/wizard/style.ts
 ---
 
-# Runtime and dependencies
-
 ## What it does
 
 The engine is TypeScript run directly by Bun, with no build step except one:
@@ -46,8 +44,13 @@ reasons and the import boundaries.
   `comment`, `threads` and `reset-confidence` work in a checkout where neither package is installed;
   only a terminal screen reports them missing, and `--yes` or flags skip it.
   `scripts/verify-package.sh` installs the packed tarball and loads the real packages from it.
-- **Color.** `chalk` does not read `NO_COLOR`, so `src/wizard/style.ts` decides the level (not a
-  terminal, `TERM=dumb`, or a non-empty `NO_COLOR` means none) and hands chalk that level.
+
+## Modes & flags
+
+| Flag / Mode | Default | Precedence & scope | What changes when ON | Retire when |
+| --- | --- | --- | --- | --- |
+| `NO_COLOR` (non-empty) | unset | Environment; terminal screens only. `chalk` does not read it, so `src/wizard/style.ts` decides the level and hands chalk that level | No color | Permanent (a standard) |
+| `TERM=dumb` | the terminal's | Environment; terminal screens only. Output that is not a terminal also means no color | No color, and ASCII glyphs instead of symbols | Permanent (a standard) |
 
 ## Contracts
 
