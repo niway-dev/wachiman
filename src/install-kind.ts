@@ -5,7 +5,7 @@
  * - `npm`: the package directory under `node_modules`, started by the Node launcher; it has the
  *   same layout as the clone, so assets are plain files in both;
  * - `exe`: a Bun-compiled executable, whose assets are embedded and read through
- *   `Bun.embeddedFiles`. Nothing builds one: the Windows executable was tried and abandoned (docs/features/distribution.md).
+ *   `Bun.embeddedFiles`. Nothing builds one: the Windows executable was tried and abandoned (docs/features/npm-package.md).
  *
  * Nothing calls `readAsset` yet; its `exe` branch throws.
  */
@@ -41,7 +41,7 @@ export function detectInstall(version: string, dir = import.meta.dir): InstallKi
 export function readAsset(install: InstallKind, name: AssetName): string | Uint8Array {
   if (isAbsolute(name) || /^[a-zA-Z]:/.test(name) || name.startsWith("/")) throw new Error(`readAsset: ${name} is not an asset name`);
   if (install.kind === "exe") {
-    // Extension point, unused (no executable is built; docs/features/distribution.md): read `name` from `Bun.embeddedFiles` here.
+    // Extension point, unused (no executable is built; docs/features/npm-package.md): read `name` from `Bun.embeddedFiles` here.
     throw new Error("readAsset: the executable layout is not implemented yet");
   }
   const path = resolve(install.root, name);

@@ -149,7 +149,7 @@ caches). The held-out misses are a different class, which is the point of a held
 
 ## Measurement plan
 
-1. Implement the three detectors and questions behind the same registry as ADR 0016.
+1. Implement the three detectors and questions behind the same registry as the data-path questions ([review questions](../features/review-questions.md)).
 2. Firing check on the five held-out PRs (each must select the bug's batch) and on the exhibition
    set (firing rate on batches without the pattern, which is the cost).
 3. **Register the hypothesis before running**, in wachiman-benchmarks: for example, #402 found in

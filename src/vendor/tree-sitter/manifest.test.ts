@@ -1,4 +1,4 @@
-/** Approval rows in docs/architecture.md ("Dependencies need the owner"): every vendored tree-sitter artefact is pinned by sha256 in MANIFEST.json. */
+/** Approval rows in docs/features/runtime-and-dependencies.md: every vendored tree-sitter artefact is pinned by sha256 in MANIFEST.json. */
 import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -41,7 +41,7 @@ describe("vendored tree-sitter manifest", () => {
     expect(problems(VENDOR)).toEqual([]);
   });
 
-  test("pins the versions approved in docs/architecture.md and ships a licence per package", () => {
+  test("pins the versions approved in docs/features/runtime-and-dependencies.md and ships a licence per package", () => {
     const rows: Row[] = JSON.parse(readFileSync(join(VENDOR, "MANIFEST.json"), "utf8"));
     const versions = Object.fromEntries(rows.map((r) => [r.name, r.version]));
     expect(versions).toEqual({ "web-tree-sitter": "0.25.10", "tree-sitter-typescript": "0.23.2", "tree-sitter-go": "0.25.0" });

@@ -3,7 +3,7 @@
 > **Licensing.** Releases up to and including v1.3.0 were published under the GNU Affero General
 > Public License version 3 or any later version. Later releases are published under the Functional Source License 1.1
 > (`FSL-1.1-ALv2`). The `LICENSE` file in each release tag says which applies. See the README and
-> [ADR 0013](https://github.com/niway-dev/wachiman/blob/901bc6dd/docs/adr/0013-license-fsl-1-1-alv2.md).
+> [the license rationale](https://github.com/niway-dev/wachiman/blob/main/README.md#why-this-license).
 
 ## [2.0.0-beta.2](https://github.com/niway-dev/wachiman/compare/v2.0.0-beta.1...v2.0.0-beta.2) (2026-12-09)
 

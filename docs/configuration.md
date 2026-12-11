@@ -409,7 +409,7 @@ printed and not posted. To review a branch without GitHub at all, use
 A person runs it by hand, so it is never an automatic run, and it has no pull request, so nothing
 GitHub-side applies.
 
-- **Apply:** `WACHIMAN_BUDGET_USD` (the whole run, counted in the API-equivalent estimate, $3
+- **Apply:** `WACHIMAN_BUDGET_USD` (the whole run, counted in the API-equivalent estimate, $10
   by default), `WACHIMAN_BATCH_BUDGET_USD`, `WACHIMAN_BATCH_LINES`,
   `WACHIMAN_BATCH_CHARS`, `WACHIMAN_MODEL`, `WACHIMAN_EFFORT`, `WACHIMAN_MODE` (or `--mode`), `WACHIMAN_RANKER` (or `--ranker jev`), `WACHIMAN_RANKER_URL`, `TYPESAFE_API_KEY`, `WACHIMAN_CONTEXT_GRAPH` (or `--context-graph` / `--no-context-graph`),
   `WACHIMAN_MAX_TURNS`, `WACHIMAN_CALL_TIMEOUT_S` and `WACHIMAN_EXCLUDE`.
@@ -473,7 +473,7 @@ comment counts, and they accept the same words.
    only when the word stands alone (rules below).
 
 So `/wachiman` is the documented command, and the other words are accepted only so a caller or a
-habit from before [architecture invariants](architecture.md) keeps working.
+habit from before the rename to Wachiman (the "One public name" and "Command words" rules in [architecture invariants](architecture.md)) keeps working.
 A custom `mention` such as `/reviewbot` works next to them; it does not replace them.
 
 What each kind of comment does (illustrative comments from the operator on a pull request):
@@ -569,7 +569,7 @@ model writes, and the footer is read only at the very end of the body.
   later pushes post nothing. Raising `auto_budget_usd` lets the next push run.
 - Otherwise the run's budget is the smaller of `budget_usd` (or `threads_budget_usd`) and what is
   left, so the pull request cannot go far past the ceiling (Claude's per-call cap is still soft).
-- The first review counts. A large first review ($1.36 on a big pull request) uses about a quarter of the default $6.
+- The first review counts. A large first review ($1.36 on a big pull request) uses about 7% of the default $20 (`auto_budget_usd`).
 - `/wachiman review` and `/wachiman <question>` are not limited and not counted. A rebase or merge with
   no change in the pull request's lines is still posted at the ceiling: it costs nothing and moves
   the marker.

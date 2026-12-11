@@ -235,7 +235,7 @@ describe("the toolchain pins", () => {
   test("the typecheck's and the usage build's inputs are exact pins: bun-types asks for any @types/node, so an unpinned one would move the baseline", () => {
     const dev = pkg.devDependencies ?? {};
     expect(Object.keys(dev).sort()).toEqual(["@types/bun", "@types/node", "reylo", "typescript"]);
-    // Why `reylo` and `typescript` are here: docs/architecture.md ("The usage store is one committed build").
+    // Why `reylo` and `typescript` are here: docs/features/runtime-and-dependencies.md (the approval table).
     for (const version of Object.values(dev)) expect(version).toMatch(/^\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?$/);
     expect(dev["@types/bun"]).toBe(pkg.dependencies["bun"]);
   });

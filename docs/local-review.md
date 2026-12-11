@@ -16,8 +16,7 @@ token, no `gh`, and nothing is posted anywhere.
 
 It is for a developer who wants a second reader before opening a pull request, including on an
 employer's code that cannot run through a CI key. The design is in
-[local review](features/local-review.md)
-and [local review](features/local-review.md).
+[local review](features/local-review.md).
 
 ## 2. Before you run it on someone else's code
 
@@ -30,7 +29,9 @@ read 2026-11-03):
 | Personal Free, Pro, Max or Ultra (Consumer Terms) | Used for training **when the training setting is on**. Turn it off in the [privacy controls](https://claude.ai/settings/data-privacy-controls) first | 30 days with the setting off (5 years with it on) |
 | Team or Enterprise (commercial terms) | Not used for training unless the organisation opts in | 30 days, or zero data retention for qualified Enterprise organisations |
 
-A Team or Enterprise account of your employer is the easier request to approve.
+A Team or Enterprise account of your employer is the easier request to approve. Wachiman cannot
+check either point for you: it does not know which kind of account is signed in or whether its
+training setting is off, so confirm both before the first run.
 
 **What leaves the machine:** the diff of the branch, the files the model chooses to read in the
 snapshot (read-only tools only: `Read`, `Glob`, `Grep`), the repository's instruction files
@@ -475,7 +476,8 @@ export WACHIMAN_DIR="$PWD"   # in your shell profile
 
 ## 7. What is verified and what is not
 
-The probes below are recorded in [local review](features/local-review.md).
+The probes below are recorded in
+[the subscription probes](research/2026-11-03-claude-code-subscription-probes.md).
 They name Claude Code 2.1.318, but the same machine reported 2.1.311 on 2026-11-04, so the version
 of those rows is unconfirmed.
 
@@ -487,7 +489,7 @@ of those rows is unconfirmed.
 | On a subscription, `total_cost_usd` is reported and `--max-budget-usd` is enforced | Verified by the subscription probe of 2026-11-03 (enforced after the call that crosses it) | 2.1.318 as recorded (unconfirmed) |
 | No transcript is written with `--no-session-persistence` | Verified by the same probe | 2.1.318 as recorded (unconfirmed) |
 | `local` end to end on a subscription | One smoke run, 2026-11-04: a throwaway repository with a one-file branch, Haiku at effort `low`, the `default` profile pointed at a signed-in isolated directory, no API key. 1 call, 3 turns, 7 s, $0.0023 estimate, the planted off-by-one found, and no `projects/` or `session-env/` written to the profile. The wire was not observed | 2.1.311 |
-| Findings match a posted CI review on the same commits (level c) | Not yet run | — |
+| Findings match a posted CI review on the same commits (level c) | Not yet run ([protocol and kill condition](research/2026-12-11-review-core-record.md#local-and-posted-reviews-of-the-same-commits-the-kill-condition-and-level-c)) | — |
 | What the wire shows during a whole local review | Not yet run | — |
 | The shape of a real quota stop | Not yet run: the tests use Claude Code's "usage limit" wording | — |
 

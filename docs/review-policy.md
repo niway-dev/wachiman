@@ -84,7 +84,7 @@ Only three parts of that are held by code:
   confidence at Blocker or Fix whose topic is not already `question` is rewritten to topic
   `question`, whatever the model chose. Only the topic changes. The severity stays, because a
   question takes the severity of its worst plausible answer
-  ([architecture invariants](architecture.md)); the title and body are not edited, and the
+  (the "Confidence is a third field" rule in [architecture invariants](architecture.md)); the title and body are not edited, and the
   label already shows `(confidence low)`, so the text carries no "downgraded" note. The job log
   says how many findings were rewritten (`Confidence rule: N finding(s) …`). The rule never
   touches `medium` or `high` confidence, a finding below Fix, a finding with no confidence, or a

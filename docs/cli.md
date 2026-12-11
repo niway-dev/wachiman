@@ -690,7 +690,7 @@ path, including Ctrl-C. A command that the launcher starts does not repeat the i
 Nothing here changes what a command does: the same defaults, files, `--yes`, `--json`, `--dry-run`
 and exit codes apply, prompts and status stay on stderr, and no prompt or animation appears outside
 a terminal. `CI` set (to anything) also keeps the launcher and the animation off, and `init` and `setup` do not ask when `CI` is `true` or `1`. The terminal screens use the packages `chalk` and `@clack/prompts`
-([architecture invariants](architecture.md)); the review
+(the "Dependencies need the owner" rule in [architecture invariants](architecture.md)); the review
 engine and the GitHub Actions path never load them. A clone that never ran `bun install` runs every
 command; only a terminal screen stops, with a message that names `bun install`, and `--yes` or flags
 skip it.
@@ -1655,7 +1655,7 @@ implemented.
 Every finding is labelled on two axes, each an emoji followed by its word, and starts with a
 **priority word** (Must, Should, Could or FYI; see [reviews.md](reviews.md#the-priority-word)),
 for example `Should · 🟠📝 **Fix · docs: stale 'Read by' cell**`. The two-axis
-decision is [architecture invariants](architecture.md); the tier word and the result
+decision is the "Two label axes" rule in [architecture invariants](architecture.md); the tier word and the result
 version that carries it are [ADR 0030](adr/0030-review-result-2-carries-verification-and-origin-with-an-explicit-downgrade-to-1.md).
 
 The tier word is derived by code, never written by the model: `Pre-existing` when verification

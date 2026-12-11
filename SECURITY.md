@@ -26,7 +26,7 @@ sentence says otherwise. If an assumption does not hold for your repository, do 
   this tool defends against that. The same holds for `pull_request_review_comment`, the event that
   starts a thread-reply run: it is documented to run the workflow file from the pull request's merge
   commit and to give a same-repository head the repository's secrets, like `pull_request`, but the
-  first real install has not yet verified that ([spend limits](docs/features/spend-limits.md)).
+  first real install has not yet verified that ([thread replies](docs/features/thread-replies.md#gotchas)).
 - **Fork pull requests are excluded from review.** The automatic job skips them. The on-demand job
   reads the pull request's head repository name with the job's token, and stops before checking
   out or reviewing the head if it is not the calling repository. Data about a fork pull request
@@ -47,7 +47,8 @@ sentence says otherwise. If an assumption does not hold for your repository, do 
   [docs/providers/claude-code.md](docs/providers/claude-code.md)). With the default pinned
   version (2.1.304) and the tested configurations, that leaves it no shell, starts no MCP server, ignores
   the user, project and local settings of the branch under review, and gives it no GitHub token in
-  its environment. **Managed Claude Code settings on the runner still apply**, and the claims stop
+  its environment. **Managed Claude Code settings on the runner still apply**, so a self-hosted
+  runner with managed settings is unsupported until it is tested, and the claims stop
   at the versions and checks listed under "What is unverified". They do not cover Codex (see
   "Codex is not the workflow's provider" below). Each call has a spend cap, which for Claude Code
   is soft: a call can overshoot it (see [docs/costs.md](docs/costs.md)).
@@ -100,7 +101,8 @@ sentence says otherwise. If an assumption does not hold for your repository, do 
   publisher is trustworthy; a consumer can pin the hash itself (see
   [docs/providers/claude-code.md](docs/providers/claude-code.md)).
 
-This is not a sandbox. Managed Claude Code settings on the runner still apply.
+This is not a sandbox. Managed Claude Code settings on the runner still apply, and self-hosted
+runners with managed settings are unsupported until tested.
 
 ## Codex is not the workflow's provider
 

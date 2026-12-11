@@ -64,7 +64,7 @@ starts and the author differs, the engine prints `Comment by <author>, not the o
 **2. The workflow gate.** The job starts when the comment body contains your `mention` (default
 `/wachiman`), `/wachi` or `@claude`, anywhere in the text.
 
-- `/wachi` is the short command of releases before [the command words rule](architecture.md). It is still accepted, so a habit or an
+- `/wachi` is the short command of releases before the "Command words" rule in [architecture invariants](architecture.md). It is still accepted, so a habit or an
   old comment keeps working, but nothing documents it any more.
 - `/wachiman`, `/wachi` and `@claude` start a job whatever `mention` is, and the
   parser reads all three. With a custom `mention` such as `/reviewbot`, both it and `/wachiman`

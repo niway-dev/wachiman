@@ -13,7 +13,9 @@ Every review hands its reading work to one agent CLI, chosen with `WACHIMAN_PROV
 (the default) runs `claude -p`. `codex` runs `codex exec` and is the only other choice. Filtering,
 risk, batches, retries, budgets and posting do not change with the provider. The hardening, the
 cost rules and the setup of each adapter are in [Claude Code](../providers/claude-code.md) and
-[Codex](../providers/codex.md); this page keeps the rules that hold across both.
+[Codex](../providers/codex.md); this page keeps the rules that hold across both. Codex exists because a
+reviewer from the author's model family shares its blind spots ([record](../research/2026-12-11-providers-record.md#why-a-second-provider-2026-10-26)).
+Two providers combined on one pull request, and other OpenAI-compatible or local models, are non-goals.
 
 ## How it works
 
@@ -91,8 +93,9 @@ cost rules and the setup of each adapter are in [Claude Code](../providers/claud
   `CODEX_API_KEY` path have not been checked. *Rejected:* adding a Codex install step now, which
   would offer a provider the CI checks have not run. *Reopen when:* both checks pass on
   `ubuntu-latest` with an API key.
-- **Codex has no dollar cap; the adapter bounds calls by time and prices tokens afterwards.**
-  *Rejected:* a fixed per-call dollar figure, which the CLI cannot enforce. *Reopen when:* `codex exec`
+- **Codex has no dollar cap; the adapter bounds calls by time and prices tokens afterwards.** `codex exec`
+  has no spend or turn limit to pass, so time is the only bound it enforces. *Rejected:* a fixed
+  per-call dollar figure, which the CLI cannot enforce. *Reopen when:* `codex exec`
   exposes a spend or turn limit.
 - **K9 units can run on Codex only locally.** The CI path keeps one provider and one key.
   *Rejected:* a mixed-provider CI run, which needs a second secret and a second sandbox check.
@@ -109,7 +112,8 @@ cost rules and the setup of each adapter are in [Claude Code](../providers/claud
 - `--verify` on Codex needs `WACHIMAN_VERIFIER_MODEL` set to a Codex model, or the local run is refused
   (`src/local.ts`).
 - Models missing from the price table fail `preflight` until `WACHIMAN_PRICE_PER_MTOK` is set. The
-  table holds only `gpt-6.1-sol` and `gpt-6-sol` (`PRICES` in `src/providers/codex.ts`).
+  table holds only `gpt-6.1-sol` and `gpt-6-sol` (`PRICES` in `src/providers/codex.ts`). Codex budgets
+  are only as accurate as that table.
 - Codex refuses some models on a ChatGPT sign-in; see the [Codex page](../providers/codex.md).
 - The Codex Linux sandbox has not been verified; the checks ran on macOS only
   ([SECURITY.md](../../SECURITY.md) lists the trust assumption).

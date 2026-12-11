@@ -9,7 +9,7 @@ copied installations exist. For a new installation, use [install.md](install.md)
 ## Status: the copy setup is legacy
 
 The reusable workflow is implemented and is the recommended install
-([install.md](install.md), [architecture invariants](architecture.md)). The copy template is
+([install.md](install.md), [distribution](features/distribution.md)). The copy template is
 still in the repository and still runs, but it is a one-time snapshot: nothing updates it. To get
 a fix you copy `src/` again by hand.
 

@@ -1,5 +1,5 @@
 /**
- * The public, versioned formats of the review core (spec D15, docs/features/local-review.md). The JSON
+ * The public, versioned formats of the review core (spec D15, docs/features/review-core.md). The JSON
  * Schemas in `docs/formats/` are the contract; these types follow them. Inside a version only
  * optional fields are added; removing, renaming or retyping a field, or adding a field a closed
  * object does not allow, is the next version. The review input is `/1`; the review result is `/2`

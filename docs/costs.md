@@ -33,7 +33,7 @@ the agent. See [Dry runs](#dry-runs).
 
 Reviewing every push and answering thread replies means a pull request pays for many runs. All
 **automatic** runs on one pull request (the first review, push reviews and thread-reply runs) share
-`auto_budget_usd`, default **$6**, which leaves room for one full review (`budget_usd`, $3) and several push reviews. There is no server unless you set a spend ledger: before each automatic run the engine adds up
+`auto_budget_usd`, default **$20**, which leaves room for one full review (`budget_usd`, $10) and several push reviews. There is no server unless you set a spend ledger: before each automatic run the engine adds up
 the cost lines of its own signed review footers that carry the automatic flag
 (`<!-- wachi:auto -->`), and the run gets at most what is left. The `this run · PR so far` line under
 an inline reply carries no flag, so it is neither summed nor counted: the review body of the same run
@@ -590,7 +590,7 @@ maximum. A call can exceed its cap (see [How each provider enforces its cap](#ho
 two runs can reserve at the same moment, a run the ledger could not be asked about is not counted
 until it is recorded, and a failed settle leaves the reservation counted at the reserved amount. A run
 that is cancelled is killed before it settles, so the reservation it held stays counted at the
-reserved amount too (up to `budget_usd`, $3 by default). How long the ledger keeps it is the service's rule,
+reserved amount too (up to `budget_usd`, $10 by default). How long the ledger keeps it is the service's rule,
 not this repository's; the run posts no footer, so the amount is in no receipt.
 
 **An outage lifts the limit, on purpose.** With the default `ledger_unavailable: run`, a review that cannot

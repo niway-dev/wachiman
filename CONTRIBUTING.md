@@ -70,7 +70,7 @@ report and is merged only after its author has accepted the agreement.
   fixture. A migration that rewrites stored values on purpose, such as a backfill, fails it: change the test
   to expect the new values for that column in the same pull request.
 - Say whether an AI tool wrote part of the change, and confirm you ran it.
-- Do not add a dependency without an issue first. The review engine has none on purpose, and [docs/architecture.md](docs/architecture.md) lists the approved ones and where they may be imported;
+- Do not add a dependency without an issue first. The review engine has none on purpose, and [runtime and dependencies](docs/features/runtime-and-dependencies.md) lists the approved ones and where they may be imported;
   the only runtime dependencies are `chalk`, `@clack/prompts` and `bun`, the first two for the
   terminal screens only. Every dependency has to be compatible with the license: a dependency under the
   AGPL, GPL or SSPL conflicts with it. All current dependencies are MIT-licensed.

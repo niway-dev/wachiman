@@ -19,7 +19,9 @@ finding is posted. One the verifier cannot confirm is kept at `low` confidence, 
 `blocker` becomes a question. The footer and the result JSON count what was dropped and what the
 call cost. The [costs page](../costs.md) has the money side and [configuration](../configuration.md)
 lists every key; the verifier's model comes from [repository settings](repository-settings.md).
-This page keeps the rules behind them.
+This page keeps the rules behind them. It exists because wrong findings cost the author's time: on the
+2026-11-07 Martian bench Wachiman posted 1.5 wrong findings per right one
+([record](../research/2026-12-11-verify-record.md#why-a-verifier-the-martian-bench-of-2026-11-07)).
 
 ## How it works
 
@@ -51,7 +53,7 @@ This page keeps the rules behind them.
 | `WACHIMAN_VERIFY` (`verify` input) | On with a verifier model (Claude Code). Off for Codex unless `WACHIMAN_VERIFIER_MODEL` is set | Environment or input; `local --verify` / `--no-verify` for one run | The call runs after the batches. `0` or `false` turns it off | The verifier is removed (see Reopen when under Decisions) |
 | `WACHIMAN_VERIFY_BUDGET_USD` | `1` | Out of `WACHIMAN_BUDGET_USD`, at most half of it | The reserve is taken before the batches start, so they get less | Goes with the verifier |
 | `WACHIMAN_VERIFIER_MODEL` | `claude-opus-5-5` for Claude Code, none for Codex | Environment, then `verifier_model` in `.wachiman.yml` read at the base, then the default | The call runs on this model at effort `high`, whatever `effort` says | Not retired |
-| `WACHIMAN_VERIFY_MIN_SEVERITY` | `consider` | Environment | `fix` leaves `consider` findings unverified; `blocker` verifies only blockers. Unverified findings are posted as written | Not retired |
+| `WACHIMAN_VERIFY_MIN_SEVERITY` | `consider` | Environment | `fix` leaves `consider` findings unverified; `blocker` verifies only blockers. Unverified findings are posted as written. Blockers stay in: nothing shows they are less often wrong ([record](../research/2026-12-11-verify-record.md#why-every-severity-above-info-blockers-included)) | Not retired |
 
 ## Contracts
 
@@ -66,14 +68,20 @@ This page keeps the rules behind them.
 - **A stop is not doubt:** when the call stops (budget, turns, timeout, quota or error), an
   unanswered finding keeps its confidence. Without a stop, an unanswered finding drops to `low`.
 - **Engine-owned findings never reach it:** the lockfile check's findings bypass the verifier.
-- **The reserve comes first:** a verifier share under $0.05 means no call, reported as `skipped`.
+- **The reserve comes first, as a floor:** a verifier share under $0.05 means no call, reported as
+  `skipped`. The call may spend the reserve plus whatever the batches left, and it counts against
+  `auto_budget_usd`. A large pull request can lose a batch; `local`'s estimate line shows the reserve.
+- **Every review with candidates is verified:** first reviews, push re-reviews, `/wachiman review` and
+  `local`. Thread-reply runs post no findings and are not verified; neither are contracts.
 
 ## Decisions
 
 - **One call per review, after deduplication.** A finding repeated by two batches is checked once,
   and the cost is one call's cap however many batches ran. *Rejected:* one verifier per batch, which
-  sees one batch, checks duplicates twice and pays a cap per batch. *Reopen when:* a per-batch
-  verifier costs less than one call per review on the same bench.
+  sees one batch, checks duplicates twice and pays a cap per batch; several voters per finding, which
+  multiplies the cost of exactly the reviews with findings; a verifier only in the benchmark harness,
+  since the measurement must run the product. *Reopen when:* a per-batch verifier costs less than one
+  call per review on the same bench. Evidence: [record](../research/2026-12-11-verify-record.md#rejected-designs).
 - **A finding is dropped only on a disproof the engine can check.** The engine can confirm that a
   line exists, not that the disproof is right; that limit is the reason for the rule. *Rejected:*
   dropping on a bare verdict, which nobody can audit, so the drops cannot be measured; degrading
@@ -90,21 +98,23 @@ This page keeps the rules behind them.
   already cover shape: lines exist, paths are relative, duplicates collapse. *Rejected:* more
   deterministic filters in place of a model, which cannot judge a premise. *Reopen when:* a
   deterministic check can settle the premise of findings the verifier now decides.
-- **Opus by default, independent of the reviewer.** The role that decides is not made cheaper.
-  *Rejected:* Sonnet as the default verifier. In the field run it kept 16% of candidates to Opus's
-  35% at 24% of the proposer's cost, and nobody has judged which kept set is right. *Reopen when:*
-  a measured run shows the cheaper model keeps the same true findings.
-- **On by default, before the bench gate.** The owner turned it on before the measurement, so the
-  bench run checks this default; it is not a condition for it. *Rejected:* opt-in until the gate
-  passes, the original plan. *Reopen when:* two runs on the Martian bench cut false positives by
-  less than 30%, or lose more than three High or Critical goldens. No such run is recorded in this
-  repository.
+- **Opus by default, independent of the reviewer.** The role that decides is not made cheaper, and a
+  lighter model of another family reviews no better than the same model. *Rejected:* Sonnet as the
+  default verifier. In the field run it kept 16% of candidates to Opus's 35% at 24% of the proposer's
+  cost, and nobody has judged which kept set is right. *Reopen when:* a measured run shows the cheaper
+  model keeps the same true findings. Evidence: [record](../research/2026-12-11-verify-record.md#why-opus-is-the-default-verifier).
+- **On by default since v2, without a passing bench run.** `verify` defaults to `true` in the reusable
+  workflow and an unset `WACHIMAN_VERIFY` means on (`src/config.ts`). The only measured verified run
+  was negative: Haiku plus the Opus verifier cost $28.62 against $25.01 for Opus alone, with 302 against
+  174 false positives, and verification went opt-in on 2026-11-10 until v2. *Rejected:* opt-in until the
+  gate passes. *Reopen when:* two runs of an Opus reviewer with the verifier on the Martian bench cut
+  false positives by less than 30%, or lose more than three High or Critical goldens. No such run is
+  recorded. Evidence and protocol: [record](../research/2026-12-11-verify-record.md#the-measured-verified-run-and-the-default-since-then).
 
 ## Gotchas
 
-- `src/local.ts` (the comment on `--verify`) says verification is off by default. It is on: the
-  default is set in `src/config.ts`, so trust the config.
-- The reserve is taken from `budget_usd` before any batch runs. A large pull request can lose a batch,
-  and the estimate line in `local` shows the reserve (`src/engine.ts`, `src/local.ts`).
 - A finding dropped by the verifier is still in the JSON `verification` block. A consumer that reads only
   the posted findings will not see it (`src/formats.ts`, `ResultVerificationV2`).
+- The verifier call is never retried, not even on a rate limit: a rate-limited verifier fails open
+  (`attempt` in `src/engine.ts`).
+- `low` confidence has two sources, the model and an `inconclusive` verdict; precision per confidence mixes them.

@@ -13,6 +13,8 @@ is not a required check. A finding labelled "Blocker" is a severity word, not a 
 ## Thesis
 
 The model only judges. Everything that code can decide, code decides, before and after the call.
+"Code decides" means code governs execution (what runs, with what money and tools); it never meant
+that a score understands semantics, so judging what a change does stays with the model.
 A model that is handed a whole pull request chooses what to read, rations its own effort, and
 posts in an inconsistent shape: some files get read closely, some not at all, and nobody can tell
 which. So the engine picks the files, orders them by a path-based risk guess, cuts them into batches,
@@ -235,11 +237,11 @@ All names are in `src/engine.ts` unless a file is given.
    gives each one 15 head lines on each side of its cited line, plus the hunks of the cited files
    (60,000 characters at most), never the whole diff. The verifier runs on its own adapter
    (`verifier_model`, default Opus 5.5, always effort `high`) with the same read-only tools and a
-   JSON schema, and answers `refuted`, `confirmed` or `unconfirmed` per candidate. `applyVerdicts`
+   JSON schema, and answers `supported`, `refuted` or `inconclusive` per candidate. `applyVerdicts`
    drops a finding only when the refutation's `disproof` path and line exist in the head; any
-   other refutation, an `unconfirmed` and a missing verdict set `confidence: low`, and
+   other refutation, an `inconclusive` and a missing verdict set `confidence: low`, and
    `enforceConfidenceRule` runs again, so a doubted `fix` or `blocker` is posted as a question. A
-   `confirmed` may move the severity one step. Its money is reserved before the batches run
+   `supported` may move the severity one step. Its money is reserved before the batches run
    (`verify_budget_usd`, at most half of the total), and it gets whatever the batches left. It
    fails open: a failed call posts every finding with a "Not verified" line. Every verdict is in
    the result's `verification` block; the footer says how many findings were dropped. The batch
@@ -308,7 +310,7 @@ All names are in `src/engine.ts` unless a file is given.
    thread to the batch that holds its file, and the model may answer with "Looks addressed" or
    "Still open". A `review` on a head that was already reviewed returns "Already reviewed" before
    threads are read. Without a push (`threadReplies`, `cli.ts threads`, [thread replies](features/thread-replies.md)): the caller's
-   `pull_request_review_comment` starts a `threads` job only for the operator's reply; the engine
+   `pull_request_review_comment` starts a `threads` job for the operator's reply, or for a comment that begins with the mention from the operator or, with `askers: write`, from a collaborator; the engine
    exits without a model call unless the last reviewed commit is the head, then `pendingThreads`
    keeps the threads whose latest comment is a trusted reply and where fewer than two replies carry
    the reply signature. One call (`THREAD_SCHEMA`, no files, no findings) sees each thread, its
@@ -327,11 +329,10 @@ All names are in `src/engine.ts` unless a file is given.
 
 ## The review core and its ports
 
-[local review](features/local-review.md)
-decision 1 cuts the pipeline above into a source-neutral core and two adapters around it: the
+[The review core](features/review-core.md) cuts the pipeline above into a source-neutral core and two adapters around it: the
 GitHub connector and sink, and the `local-git` connector with the terminal, Markdown and JSON
 sinks of `wachiman local` (added by [#112](https://github.com/niway-dev/wachiman/pull/112),
-[local review](features/local-review.md)). The two formats are public and versioned: see
+[review core](features/review-core.md)). The two formats are public and versioned: see
 [docs/formats](formats/README.md).
 
 **The history** (`src/history/`, [review history](features/history.md))
@@ -346,8 +347,10 @@ sentence the prompt's first line uses ("pull request #7 in o/r"); `change.head.s
 from the base commit by the connector ([repository settings](features/repository-settings.md)); `headDir`, the checkout the agent reads, the
 evidence searches and the citations are checked against (in memory only, never written to a
 file); and `scope`. Optional, because a host or a local branch may not have them: `title`,
-`description` and `author` (they become `pr.json`), `identifier`, a file's `patch` (absent for a
-binary or too-large file, as GitHub sends it) and blob `sha`, `since` (the incremental context)
+`description` and `author` (they become `pr.json`), `identifier`, a file's `patch` (the GitHub
+connector leaves it out where GitHub sent none: a binary or too-large file; the `local-git`
+connector leaves it out only for a binary file, a pure rename or a mode change, and sends every text
+diff whatever its size, see [review core](features/review-core.md)) and blob `sha`, `since` (the incremental context)
 and `conversation` (the open threads). The GitHub connector, `githubReviewInput`, maps what
 `review()` already read through `gh` onto the input; it makes no call of its own.
 
@@ -412,7 +415,9 @@ same `ReviewInput` from a clone, reading it with `git` only (the minimal environ
    `git read-tree <head>` fills the index from the tree, and the index is trimmed to the files
    `tar` extracted (submodule gitlinks and `export-ignore` paths are dropped). If `read-tree`
    fails (a partial clone without the tree objects) it falls back to `git add -A -f`: slower, same
-   result, never a fetch. `git grep` then sees exactly the archived files. Each step may run for
+   result, never a fetch. (`git add -A -f` was the first design: it rehashed every file and took
+   about 50 s on a 32k-file repository, past the fixed 60 s timeout of the time,
+   [#193](https://github.com/niway-dev/wachiman/issues/193).) `git grep` then sees exactly the archived files. Each step may run for
    60 s plus 3 ms per file of the head (`snapshotTimeoutMs`); a step that times out is an error
    naming the step and the file count. A snapshot that differs from `git ls-tree` of the head
    (`export-ignore`, submodules) is a warning.
@@ -541,7 +546,7 @@ own, which a pull request cannot change. It reads excerpts only from regular fil
 | Job | Runs when | What it does |
 | --- | --- | --- |
 | `review` | `pull_request` (opened, ready for review, and each push when the caller lists `synchronize` and `review_on_push` is not `false`), not a draft, head repository equals the calling repository, actor is not Dependabot | For a push, waits `push_debounce_seconds` first, and stops before any model call if a newer push arrived meanwhile (the queued run reviews it; a running review is never cancelled); checks the operator input, skips branches with a prefix in `skip_branch_prefixes`, then runs `cli.ts review` |
-| `threads` | `pull_request_review_comment` that is a reply (`in_reply_to_id`), author login equals `operator` and is not a bot, head repository equals the calling repository | Checks the operator input, then runs `cli.ts threads` (answers pending Wachiman threads, only on an already reviewed head, counted against `auto_budget_usd`) |
+| `threads` | `pull_request_review_comment` that is a reply (`in_reply_to_id`) by the operator, or that begins with the mention (`/wachi`, `/wachiman`, `@claude`) by the operator or, with `askers: write`, by a collaborator; never a bot; head repository equals the calling repository | Checks the operator input, then runs `cli.ts threads` (answers pending Wachiman threads, only on an already reviewed head, counted against `auto_budget_usd`) |
 | `on-demand` | `issue_comment` on a pull request, commenter login equals `operator`, body contains the mention input, `/wachi` or `@claude` | Checks the operator input, refuses a pull request whose head repository is not the calling repository, then runs `cli.ts comment` |
 
 All have a 30-minute timeout and their own concurrency group per pull request. `on-demand` uses `cancel-in-progress: true`; `review` and `threads` use `false`, so neither a push nor

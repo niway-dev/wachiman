@@ -117,7 +117,7 @@ export interface DoctorContext {
   fs: DoctorFs;
   /** A directory that is not the repository, for the tool-version probes. */
   neutralDir: string;
-  /** Which Bun the launcher picks: docs/features/distribution.md. */
+  /** Which Bun the launcher picks: docs/features/npm-package.md. */
   runtime: { version: string | undefined; path: string };
   version: string;
   install: InstallKind;

@@ -1,4 +1,4 @@
-// Usage store bundle size guard: docs/architecture.md ("The usage store is one committed build").
+// Usage store bundle size guard: docs/features/usage-store-build.md.
 import { appendFileSync, readFileSync, statSync } from "node:fs";
 
 export const MAX_GROWTH_PCT = 20;

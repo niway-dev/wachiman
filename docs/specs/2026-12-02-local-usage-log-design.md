@@ -91,14 +91,14 @@ the code is under "What exists today".
 | # | Decision | Why | ADR |
 | --- | --- | --- | --- |
 | 1 | One database per machine at `<home>/usage.sqlite`, opened in WAL mode with a busy timeout | Cross-project questions are one query; several Wachiman processes write short transactions | New: "the usage log is always on" |
-| 2 | The log is mandatory on laptops and holds no code. Run files stay exactly as they are (written by `loop` always, by `local` only when history is on, never by `ask`), because they quote code | The owner wants spend never lost; plaintext code on every machine by default was never asked for | New ADR amends [review history](../features/history.md) (scope of decision 1) and [ADR 0035](../adr/0035-a-rebuildable-sqlite-index-beside-the-run-files.md) decision 2 |
+| 2 | The log is mandatory on laptops and holds no code. Run files stay exactly as they are (written by `loop` always, by `local` only when history is on, never by `ask`), because they quote code | The owner wants spend never lost; plaintext code on every machine by default was never asked for | New ADR amends [review history](../features/history.md) (scope of "The history is off unless asked for") and [ADR 0035](../adr/0035-a-rebuildable-sqlite-index-beside-the-run-files.md) decision 2 |
 | 3 | A call's row is inserted as `pending` before the provider runs and completed after | A killed run still leaves evidence | New ADR |
 | 4 | A failed write never stops or fails a review. The row is appended to a spill file of that process under `<home>/usage-spill/` and imported the next time the database opens | The review is the product; the log must not break it | New ADR |
-| 5 | A project is a repository plus a root: the repository key of ADR 0020 decision 4 (normalised `origin`, else the git directory) and the folder that holds the `.wachiman.yml`. Clones and worktrees of one remote are one project; a monorepo with a file in three folders is three projects; a repository with no remote is still a project. Projects can be grouped later without changing rows | The tool follows whatever shape the developer has. The repository key is what history already uses, so the backfill maps one to one | Reuses ADR 0020 decision 4 |
+| 5 | A project is a repository plus a root: the repository key of [review history](../features/history.md) (normalised `origin`, else the git directory) and the folder that holds the `.wachiman.yml`. Clones and worktrees of one remote are one project; a monorepo with a file in three folders is three projects; a repository with no remote is still a project. Projects can be grouped later without changing rows | The tool follows whatever shape the developer has. The repository key is what history already uses, so the backfill maps one to one | Reuses ADR 0020 decision 4 |
 | 6 | Each project gets a random upload id, stored only in the database | Stage 2 sends it instead of anything committed; creating it now avoids rewriting rows later | New ADR |
 | 7 | The recorder is an optional dependency of the engine, set only by the laptop entry points | `runProvider` is shared with the Actions path, which must never open SQLite | New ADR |
 | 8 | Queries are `.sql` files loaded through Reylo, built before publishing; migrations are Reylo Migrate | Owner's choice. The runtime preload reads `DATABASE_URL` from the user's shell, so it is not used | Amends [architecture invariants](../architecture.md): a build step, a new dependency line, and its import location |
-| 9 | Rows older than 365 days are pruned (`WACHIMAN_USAGE_DAYS` changes the number, as `WACHIMAN_HISTORY_DAYS` does for run files); `history --forget` works on a repository, so it also deletes the usage rows of every project of that repository, whatever its root, and `--forget --all` deletes them all. Paths and branch names therefore live up to a year on the machine, against 30 days for run files: accepted, since they never leave it and forget removes them | Owner's value. One forget command must forget everything about a project | New ADR; ADR 0020 decision 8 keeps its 30 days for run files |
+| 9 | Rows older than 365 days are pruned (`WACHIMAN_USAGE_DAYS` changes the number, as `WACHIMAN_HISTORY_DAYS` does for run files); `history --forget` works on a repository, so it also deletes the usage rows of every project of that repository, whatever its root, and `--forget --all` deletes them all. Paths and branch names therefore live up to a year on the machine, against 30 days for run files: accepted, since they never leave it and forget removes them | Owner's value. One forget command must forget everything about a project | New ADR; [review history](../features/history.md), "Retention is 30 days, pruned only for the repository being written." keeps its 30 days for run files |
 | 10 | Existing run files are imported once, marked `imported` | The owner wants the old data, and it is the first load on the migrations | none |
 | 11 | A value the engine already names (operation, credential, target kind, state) comes from one exported constant that the engine, the recorder and the tests share. The schema does not repeat the list | The first draft of this spec invented operation names the engine does not have. A new value must not need a migration | none |
 | 12 | The package moves to the newest Bun (1.4.5 on this date), as the runtime the consumer gets and the one CI tests on | Owner's call: no reason to stay behind. The lab below ran on it; the engine's own test suite has not been run on it yet, and unit 1 does that first | Amends ADR 0061 decision 3 ("the consumer runtime does not change") and the 1.3.4 pin of ADR 0028 |
@@ -107,7 +107,7 @@ the code is under "What exists today".
 
 1. **Does Reylo's runner sit beside the credential?** Answered: yes, inside the built module, which the
    lab showed imports only `bun:sqlite` and reads no environment. The owner accepted it; the
-   [amendment of 2026-12-02](../architecture.md) records it.
+   "The usage store is one committed build" rule in [architecture invariants](../architecture.md) records it.
 2. **Files the model opened by itself.** Not available: `claude -p` runs with `--output-format json`
    (`src/providers/claude-code.ts:236`), which reports only a turn count. Counting them needs the stream
    format. No column is created for a fact that cannot be measured; a later migration adds them when
@@ -152,7 +152,7 @@ CREATE TABLE machines (
 
 CREATE TABLE projects (
   id TEXT PRIMARY KEY,
-  repo_key TEXT NOT NULL,             -- ADR 0020 decision 4
+  repo_key TEXT NOT NULL,             -- review history: "The key is the remote, not the clone path."
   root TEXT NOT NULL DEFAULT '',      -- folder of the .wachiman.yml, relative to the repository
   group_name TEXT,                    -- optional; several projects read as one product
   name TEXT NOT NULL,                 -- editable display name; starts as the repository basename
@@ -320,7 +320,7 @@ Forget creates `usage.sqlite` only when spill files wait for it.
 
 ### Retention setting
 
-`WACHIMAN_USAGE_DAYS` reads like `WACHIMAN_HISTORY_DAYS` (`src/history/store.ts`; ADR 0020 decision 8
+`WACHIMAN_USAGE_DAYS` reads like `WACHIMAN_HISTORY_DAYS` (`src/history/store.ts`; [review history](../features/history.md), "Retention is 30 days, pruned only for the repository being written."
 still uses its older name): a whole number of
 days, and `0` keeps forever. An invalid value never stops a review, unlike the history setting: the
 store prints one warning and keeps 365.
@@ -455,7 +455,7 @@ one of those cannot be made to work, the fallback is the same schema and `.sql` 
 ## ADRs this creates
 
 - **New:** [ADR 0066, the usage log is always on and stays on the machine](../adr/0066-the-usage-log-is-always-on-and-stays-on-the-machine.md).
-  It amends ADR 0020 decision 1 and ADR 0035 decision 2.
+  It amends the "The history is off unless asked for" rule of [review history](../features/history.md) and ADR 0035 decision 2.
 - **Amendment to ADR 0002:** the build step for the store module, Reylo's exact version and where it may
   be imported.
 - **Amendment to ADR 0061** decision 3, and with it the Bun pin of ADR 0028: the consumer runtime moves to

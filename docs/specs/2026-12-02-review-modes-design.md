@@ -264,7 +264,7 @@ This sketch was implemented by the change that added review modes.
 - A run started by `opened` or `ready_for_review` does not wait. It stops when the engine sees the
   head moved and a run of the newer head exists; a push that lands after that check, before the
   engine reads the head, can still leave it reading the older commit's files. The window is
-  seconds long ([reviews on push](../features/review-on-push.md), amendment 2026-12-02).
+  seconds long ([reviews on push, How it works](../features/review-on-push.md#how-it-works)).
 
 ## References
 

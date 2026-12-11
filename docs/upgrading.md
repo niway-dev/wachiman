@@ -334,7 +334,7 @@ Check these as well:
 | Default `mention` `/wachi` (v1.2.0 to the naming release) | `/wachiman` | `/wachi` and `@claude` still start a run and are still read, whatever `mention` is. If you set `mention` yourself, your value stays and `/wachiman` works next to it. |
 | The environment variables, the `@` mention, the focus file and the command name of the first releases, and the review marker of those releases | `WACHIMAN_*`, `/wachiman`, `.github/wachiman.md`, `wachiman`, `<!-- wachiman sha=… -->` | Removed with no fallback: nothing reads the old names. ADR 0038 lists each old name and its replacement. Change them in one pull request before you move to this release. |
 | Comments with no brand line | Every posted comment opens with `👮 **Wachiman**` (v1.3.0) | The engine recognises its own comments by hidden signatures and not by this text, so older comments stay valid. |
-| A caller that names an earlier repository path in `uses:` | `niway-dev/wachiman/.github/workflows/review.yml` | The project was renamed along the way. The links in [CHANGELOG.md](../CHANGELOG.md) show the earlier names. Whether GitHub redirects an old path in `uses:` was not checked for this page. Name the current one. |
+| A caller that names an earlier repository path in `uses:` | `niway-dev/wachiman/.github/workflows/review.yml` | The project was renamed along the way. The links in [CHANGELOG.md](../CHANGELOG.md) show the earlier names. GitHub does not redirect `uses:` to a renamed repository, so an old path fails with `repository not found` ([GitHub Docs](https://docs.github.com/en/repositories/creating-and-managing-repositories/renaming-a-repository)); web URLs and git operations are redirected. Name the current one. |
 
 ### Reviews written before signatures
 

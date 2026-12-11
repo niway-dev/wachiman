@@ -68,20 +68,25 @@ shows the answers in a collapsed "What the change connects to" block. The prompt
 ## Decisions
 
 - **The engine picks data-path questions from added lines; the model does not.** The defects these
-  questions target were missed because the model never asked the question. Letting it choose
-  repeats that gap. The engine decides from text and the model still answers and judges.
+  questions target were missed because the model never asked the question (Wachiman found 2 of 11
+  real Medium+ bugs in the field run; CodeRabbit 6, Pullfrog 4). Letting it choose repeats that gap.
   *Rejected:* asking all five in every batch, which makes CSS, docs and CI batches pay for words and
-  entries they do not need; letting the model pick from the list; gating the questions on a risk
-  score, since no indicator is trusted before it is measured. *Reopen when:* a replay of the
-  field-run pull requests with the questions finds no more of their real bugs than without them;
-  or the firing rate on UI, docs or CI pull requests rises above 20 %.
+  reading they do not need (flow questions alone raised re-review cost from $0.27 to $0.57); letting
+  the model pick; gating on a risk score, since no indicator is trusted before it is measured. The
+  questions raised bugs found from 2 to 7 of 10 at $0.52 instead of $0.59 a batch, but were written
+  from those bugs. *Reopen when:* a replay of the field-run pull requests finds no more real bugs with
+  them (then remove the ones that found none); or firing batches cost over 25 % more than the field
+  average with no confirmed finding; or firing on UI, docs or CI pull requests exceeds 20 % of files
+  (then tighten that trigger). Evidence, costs and non-goals: [record](../research/2026-12-11-review-questions-record.md#the-field-run-behind-the-data-path-questions-2026-11-02).
 - **A batch with no match leaves the prompt unchanged, byte for byte.** Only batches that show a pattern
   pay for the section. *Rejected:* an always-present "no risks" section, which costs words in every
   batch. *Reopen when:* a question fires on many batches and its answers are never used or never
   lead to a finding.
 - **Flow questions go in every batch.** Breadth is kept; a risk gate would skip the small change
-  where the question matters most. *Rejected:* gating on fan-in, churn or key paths. *Reopen when:* a
-  measured indicator predicts confirmed findings on pull requests it was not tuned on.
+  where the question matters most. *Rejected:* gating on fan-in, churn or key paths; agent-driven
+  depth, bounded only by a timeout and blind wherever the agent did not look. *Reopen when:* a
+  measured indicator predicts confirmed findings on pull requests it was not tuned on. Depth through
+  investigations the model requests and the engine admits is designed, not built: [record](../research/2026-12-11-review-questions-record.md#depth-investigation-requested-by-the-model-admitted-by-the-engine-designed-not-built).
 - **The engine checks shape and citations, never truth.** A resolved citation shows that a line
   exists, not that the answer follows from it. *Rejected:* a second pass over batch summaries,
   which re-reads conclusions that already say "correct". *Reopen when:* a confirmed finding shows a
@@ -103,6 +108,7 @@ shows the answers in a collapsed "What the change connects to" block. The prompt
 - `src/questions/overlapping-calls.ts` does not check whether the await comes before or after the
   write.
 - `src/questions/destructive-step.ts` recognises only the calls its name list names, so a delete
-  helper with another name is not asked about.
+  helper with another name is not asked about, and a clear call only within three added lines of a
+  loop header. Each miss's example: [record](../research/2026-12-11-review-questions-record.md#known-trigger-misses-with-their-examples).
 - Tests for the selection and the byte-identical prompt: `src/questions/index.test.ts` and
   `src/questions/prompt-unchanged.test.ts`.

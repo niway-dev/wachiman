@@ -126,7 +126,7 @@ of a finding there is always `unknown` and nothing is marked Pre-existing.
 ### The two labels on a finding
 
 Every finding has a **severity** (when the author should act) and a **topic** (what it is about).
-Any severity can go with any topic. The decision is [architecture invariants](architecture.md);
+Any severity can go with any topic. The decision is the "Two label axes" rule in [architecture invariants](architecture.md);
 the contract is in [cli.md](cli.md#finding-labels).
 
 | Severity | Meaning |
@@ -411,7 +411,7 @@ first line gives the command, with the files it did not reach.
 Each inline finding is a normal review thread. You can reply to it, and Wachiman answers, in two ways.
 
 **Without a push: a thread-reply run.** The caller listens to `pull_request_review_comment`
-(created) as well as `pull_request` and `issue_comment` ([spend limits](features/spend-limits.md)).
+(created) as well as `pull_request` and `issue_comment` ([thread replies](features/thread-replies.md)).
 When **you** (the `operator`) reply in a thread, a short job starts:
 
 - It starts only for the operator's reply, on a head in the same repository, never for a bot. A
