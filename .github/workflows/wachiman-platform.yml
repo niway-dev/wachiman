@@ -243,6 +243,14 @@ on:
         description: When the ledger cannot be reached, `run` reviews under the normal budgets and says the run was not counted; `stop` ends the run with exit code 3 before any model call
         type: string
         default: run
+      context_lsp:
+        description: >-
+          Language server for the context graph: auto (off in CI), on (installs the pinned
+          typescript-language-server into ~/.wachiman/tools/lsp before the review, and the graph asks
+          it), or off. The install is a step of this workflow, never part of the review; if it fails
+          the review runs on tree-sitter alone. See docs/configuration.md
+        type: string
+        default: "auto"
       pr_confidence:
         description: >-
           Trial. Write PR Confidence, a grade of whether the diff does what the title and body say,
@@ -447,6 +455,21 @@ jobs:
         working-directory: engine
         run: bun --no-env-file --config=bunfig.toml src/install-ripgrep.ts
 
+      - name: Cache TypeScript LSP
+        if: inputs.context_lsp == 'on' && steps.gate.outputs.skip != 'true' && steps.wait.outputs.superseded != 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.wachiman/tools/lsp
+          key: ts-lsp-${{ runner.os }}-4.3.3-5.8.3
+
+      - name: Install TypeScript LSP
+        if: inputs.context_lsp == 'on' && steps.gate.outputs.skip != 'true' && steps.wait.outputs.superseded != 'true'
+        # Opt-in (`context_lsp: "on"`). The versions are pinned in src/context-graph/lsp/install.ts and
+        # installed with `bun add --exact --ignore-scripts` outside the checkout; a failed install only
+        # warns, and the review runs on tree-sitter alone.
+        working-directory: engine
+        run: bun --no-env-file --config=bunfig.toml src/install-ts-lsp.ts
+
       # Why: docs/features/review-on-push.md.
       - name: Look for a run of a newer head
         id: newer
@@ -486,6 +509,7 @@ jobs:
           WACHIMAN_RANKER: ${{ inputs.ranker }}
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
+          WACHIMAN_CONTEXT_LSP: ${{ inputs.context_lsp }}
           # Why: docs/features/review-on-push.md.
           WACHIMAN_EXPECTED_HEAD: ${{ github.event.action == 'synchronize' && inputs.review_on_push && github.event.pull_request.head.sha || steps.newer.outputs.expected || '' }}
           WACHIMAN_BUDGET_USD: ${{ inputs.budget_usd }}
@@ -763,6 +787,19 @@ jobs:
         working-directory: engine
         run: bun --no-env-file --config=bunfig.toml src/install-ripgrep.ts
 
+      - name: Cache TypeScript LSP
+        if: inputs.context_lsp == 'on'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.wachiman/tools/lsp
+          key: ts-lsp-${{ runner.os }}-4.3.3-5.8.3
+
+      - name: Install TypeScript LSP
+        if: inputs.context_lsp == 'on'
+        # See the `review` job.
+        working-directory: engine
+        run: bun --no-env-file --config=bunfig.toml src/install-ts-lsp.ts
+
       # The comment reaches the engine through the environment, never interpolated into the
       # shell, so its text cannot run as a command.
       - name: Review or answer
@@ -774,6 +811,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.issue.number }}
           REQUEST: ${{ github.event.comment.body }}
+          WACHIMAN_CONTEXT_LSP: ${{ inputs.context_lsp }}
           WACHIMAN_COMMENT_AUTHOR: ${{ github.event.comment.user.login }}
           # The operator's own request: `auto_budget_usd` does not limit it.
           WACHIMAN_TRIGGER: comment
