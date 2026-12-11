@@ -1,6 +1,6 @@
 /**
  * The guide comments of the PR description template that was copied by hand before the catalog
- * existed (version 0). Adopting an unmanaged file (ADR 0052) treats a comment with one of these
+ * existed (version 0). Adopting an unmanaged file (docs/features/pr-template.md) treats a comment with one of these
  * texts as guidance and replaces it, wherever it sits; every other comment that does not follow a
  * known heading, row or summary is the repository's own and is kept.
  *

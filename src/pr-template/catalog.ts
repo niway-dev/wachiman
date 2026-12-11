@@ -2,7 +2,7 @@
  * The PR description template's section catalog (`templates/pr/sections.json`) and a
  * repository's choice on top of it (`.github/pr-template.json`). Both are data: this file reads
  * them, checks them and returns typed entries. Resolving, rendering and checking live elsewhere
- * (ADR 0050).
+ * (docs/features/pr-template.md).
  *
  * Every error is a `PrTemplateConfigError`, a `UsageError` (exit 2), and there is never a
  * fallback to another version or to the default: a broken definition stops the command.

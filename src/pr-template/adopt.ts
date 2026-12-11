@@ -1,5 +1,5 @@
 /**
- * Adopting an unmanaged `.github/pull_request_template.md` (ADR 0052). The file is read in blocks
+ * Adopting an unmanaged `.github/pull_request_template.md` (docs/features/pr-template.md). The file is read in blocks
  * (a table row, a heading, a `<details>` element, an HTML comment, or a run of lines up to a blank
  * line) and split into the template's own structure, which the catalog replaces, and everything
  * else, which moves into `.github/pr-template.json`:

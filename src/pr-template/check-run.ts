@@ -4,7 +4,7 @@
  *
  * Exit codes: 0 passes, 1 findings, 2 a configuration, usage or tool problem. `check` reads
  * `.github/pr-template.json` (from the working tree for a file, from the PR's head commit for
- * `--pr`); `strip` and `risk` never read it (ADR 0051).
+ * `--pr`); `strip` and `risk` never read it (docs/features/pr-template.md).
  */
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";

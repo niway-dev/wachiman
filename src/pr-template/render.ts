@@ -1,6 +1,6 @@
 /**
  * Render the effective template as the Markdown that is installed, stamp it, and tell the state of
- * a file on disk (ADR 0052). Rendering is deterministic: the same catalog and choice give the same
+ * a file on disk (docs/features/pr-template.md). Rendering is deterministic: the same catalog and choice give the same
  * bytes, so the stamp hash can tell a file someone edited from one that is merely out of date. The
  * output is what Prettier and oxfmt print with their default options (padded tables, a blank line
  * after every heading), so a repository's formatter accepts it unchanged; and the hash covers a

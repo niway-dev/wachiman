@@ -1,6 +1,6 @@
 /**
  * The risk floor of a PR description: the lowest level the diff allows, from path and content
- * rules (ADR 0050 decision 5). The rules are a literal port of the earlier Python checker's,
+ * rules (docs/features/pr-template.md). The rules are a literal port of the earlier Python checker's,
  * including its weights: authentication is High and CI workflows are Medium here. The engine's own
  * `RISK_RULES` (src/engine.ts) disagree on purpose until the two tables are unified, so this file
  * never imports it.

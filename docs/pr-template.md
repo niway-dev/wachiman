@@ -2,10 +2,8 @@
 
 `wachiman pr-template` gives a repository one pull request description template, checks that a
 description follows it, and puts a description back in order when it does not. It makes no model
-call. Design: [the design spec](specs/2026-11-14-pr-template-command-design.md); the decisions
-are [Wachiman owns the template, built from a section catalog](adr/0050-wachiman-owns-the-pr-description-template-built-from-a-section-catalog.md),
-[a pull request is checked against its own template](adr/0051-a-pull-request-is-checked-against-its-own-template-and-locked-sections-come-from-wachiman.md)
-and [the installed template is generated](adr/0052-the-installed-template-is-generated-and-repository-lines-live-in-the-repository-json.md).
+call. The decisions behind it, and what each rejected, are in
+[the feature doc](features/pr-template.md).
 
 ## Why there is a template
 
