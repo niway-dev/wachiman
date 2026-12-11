@@ -72,9 +72,16 @@ shows the answers in a collapsed "What the change connects to" block. The prompt
   repeats that gap. The engine decides from text and the model still answers and judges.
   *Rejected:* asking all five in every batch, which makes CSS, docs and CI batches pay for words and
   entries they do not need; letting the model pick from the list; gating the questions on a risk
-  score, since no indicator is trusted before it is measured. *Reopen when:* a replay of the
-  field-run pull requests with the questions finds no more of their real bugs than without them;
-  or the firing rate on UI, docs or CI pull requests rises above 20 %.
+  score, since no indicator is trusted before it is measured. *Evidence:* on the five batches that
+  held the field run's 10 missed bugs, the questions raised the bugs found at least once from 2 to
+  7 of 10, with no invalid findings and cost per batch down from $0.59 to $0.52
+  ([A/B](https://github.com/niway-dev/wachiman-benchmarks/blob/main/2026-11-03-data-path-questions-ab/README.md)).
+  The questions were written from those same bugs, so this shows they reach their targets, not that
+  they generalise; held-out bugs decide that. *Reopen when:* a replay of the field-run pull
+  requests with the questions finds no more of their real bugs than without them; or the batches
+  that fire cost more than the field run's per-batch average by a margin the owner sets before the
+  replay (proposed: 25 %) without a confirmed finding to show for it; or the firing rate on UI,
+  docs or CI pull requests rises above 20 %.
 - **A batch with no match leaves the prompt unchanged, byte for byte.** Only batches that show a pattern
   pay for the section. *Rejected:* an always-present "no risks" section, which costs words in every
   batch. *Reopen when:* a question fires on many batches and its answers are never used or never

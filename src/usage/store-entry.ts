@@ -1,4 +1,4 @@
-/** The entry of the built usage store module, `generated/store.generated.js` (docs/architecture.md). Nothing here reads the environment. */
+/** The entry of the built usage store module, `generated/store.generated.js` (docs/features/runtime-and-dependencies.md). Nothing here reads the environment. */
 import type { Database } from "bun:sqlite";
 import { migrate as migrateStorage } from "reylo";
 import { asMigrationStorage } from "./sqlite-storage.ts";

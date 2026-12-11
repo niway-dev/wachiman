@@ -144,7 +144,7 @@ same material, in this repository:
 
 Design decisions are recorded as ADRs in [docs/adr/](docs/adr/), starting with
 [distribution and trust](docs/architecture.md) and
-[TypeScript on Bun, no libraries unless the owner asks for one](docs/architecture.md).
+[TypeScript on Bun, no libraries unless the owner asks for one](docs/features/runtime-and-dependencies.md).
 
 ## What a pull request review looks like
 

@@ -6,7 +6,7 @@
   ADR first.
 - **Related:** [review questions](../features/review-questions.md) (the data-path
   questions); #90 (draft: engine-extracted obligations, a spend tier, memory from contracts, which
-  builds on ADR 0016); the
+  builds on the data-path questions ([review questions](../features/review-questions.md)); the
   [field run](https://github.com/niway-dev/wachiman-benchmarks/blob/main/2026-11-02-field/README.md)
   and the
   [A/B](https://github.com/niway-dev/wachiman-benchmarks/blob/main/2026-11-03-data-path-questions-ab/README.md)
@@ -43,7 +43,7 @@ A diff states its intent in its operations, before any model reads it:
 | a dependency version or import path changes | behaviour from outside changes | What changed in the dependency that this code uses? |
 | a function gains I/O, a clock or global state (pure → impure) | testability and ordering change | Which callers assumed it was pure? |
 
-**Done:** the first five rows, as the five ADR 0016 questions (regex triggers in
+**Done:** the first five rows, as the five data-path questions ([review questions](../features/review-questions.md)) (regex triggers in
 `src/questions/`). **Ideas:** the other rows.
 
 ## 2. Accumulating more patterns
@@ -89,7 +89,7 @@ Two separate ideas:
    review is the one that never needs the model. **Open:** where the rule lives (the consumer's
    oxlint config), and how to avoid a rule that only matches one historical line.
 
-ADR 0002 (zero dependencies) applies to the engine. An oxlint-based detector would be an optional
+The dependency rule ([architecture invariants](../architecture.md)) applies to the engine. An oxlint-based detector would be an optional
 binary or a consumer-side tool, and that needs its own decision.
 
 ## 4. Metrics on everything

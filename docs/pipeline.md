@@ -235,11 +235,11 @@ All names are in `src/engine.ts` unless a file is given.
    gives each one 15 head lines on each side of its cited line, plus the hunks of the cited files
    (60,000 characters at most), never the whole diff. The verifier runs on its own adapter
    (`verifier_model`, default Opus 5.5, always effort `high`) with the same read-only tools and a
-   JSON schema, and answers `refuted`, `confirmed` or `unconfirmed` per candidate. `applyVerdicts`
+   JSON schema, and answers `supported`, `refuted` or `inconclusive` per candidate. `applyVerdicts`
    drops a finding only when the refutation's `disproof` path and line exist in the head; any
-   other refutation, an `unconfirmed` and a missing verdict set `confidence: low`, and
+   other refutation, an `inconclusive` and a missing verdict set `confidence: low`, and
    `enforceConfidenceRule` runs again, so a doubted `fix` or `blocker` is posted as a question. A
-   `confirmed` may move the severity one step. Its money is reserved before the batches run
+   `supported` may move the severity one step. Its money is reserved before the batches run
    (`verify_budget_usd`, at most half of the total), and it gets whatever the batches left. It
    fails open: a failed call posts every finding with a "Not verified" line. Every verdict is in
    the result's `verification` block; the footer says how many findings were dropped. The batch
@@ -308,7 +308,7 @@ All names are in `src/engine.ts` unless a file is given.
    thread to the batch that holds its file, and the model may answer with "Looks addressed" or
    "Still open". A `review` on a head that was already reviewed returns "Already reviewed" before
    threads are read. Without a push (`threadReplies`, `cli.ts threads`, [thread replies](features/thread-replies.md)): the caller's
-   `pull_request_review_comment` starts a `threads` job only for the operator's reply; the engine
+   `pull_request_review_comment` starts a `threads` job for the operator's reply, or for a comment that begins with the mention from the operator or, with `askers: write`, from a collaborator; the engine
    exits without a model call unless the last reviewed commit is the head, then `pendingThreads`
    keeps the threads whose latest comment is a trusted reply and where fewer than two replies carry
    the reply signature. One call (`THREAD_SCHEMA`, no files, no findings) sees each thread, its
@@ -541,7 +541,7 @@ own, which a pull request cannot change. It reads excerpts only from regular fil
 | Job | Runs when | What it does |
 | --- | --- | --- |
 | `review` | `pull_request` (opened, ready for review, and each push when the caller lists `synchronize` and `review_on_push` is not `false`), not a draft, head repository equals the calling repository, actor is not Dependabot | For a push, waits `push_debounce_seconds` first, and stops before any model call if a newer push arrived meanwhile (the queued run reviews it; a running review is never cancelled); checks the operator input, skips branches with a prefix in `skip_branch_prefixes`, then runs `cli.ts review` |
-| `threads` | `pull_request_review_comment` that is a reply (`in_reply_to_id`), author login equals `operator` and is not a bot, head repository equals the calling repository | Checks the operator input, then runs `cli.ts threads` (answers pending Wachiman threads, only on an already reviewed head, counted against `auto_budget_usd`) |
+| `threads` | `pull_request_review_comment` that is a reply (`in_reply_to_id`) by the operator, or that begins with the mention (`/wachi`, `/wachiman`, `@claude`) by the operator or, with `askers: write`, by a collaborator; never a bot; head repository equals the calling repository | Checks the operator input, then runs `cli.ts threads` (answers pending Wachiman threads, only on an already reviewed head, counted against `auto_budget_usd`) |
 | `on-demand` | `issue_comment` on a pull request, commenter login equals `operator`, body contains the mention input, `/wachi` or `@claude` | Checks the operator input, refuses a pull request whose head repository is not the calling repository, then runs `cli.ts comment` |
 
 All have a 30-minute timeout and their own concurrency group per pull request. `on-demand` uses `cancel-in-progress: true`; `review` and `threads` use `false`, so neither a push nor

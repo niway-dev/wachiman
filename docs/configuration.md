@@ -473,7 +473,7 @@ comment counts, and they accept the same words.
    only when the word stands alone (rules below).
 
 So `/wachiman` is the documented command, and the other words are accepted only so a caller or a
-habit from before [architecture invariants](architecture.md) keeps working.
+habit from before the rename to Wachiman (the "One public name" and "Command words" rules in [architecture invariants](architecture.md)) keeps working.
 A custom `mention` such as `/reviewbot` works next to them; it does not replace them.
 
 What each kind of comment does (illustrative comments from the operator on a pull request):

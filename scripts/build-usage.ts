@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 /**
  * Builds the usage store into `src/usage/generated/store.generated.js`, or type-checks `src/usage` with
- * `--check-types`. How and why: docs/architecture.md ("The usage store is one committed build").
+ * `--check-types`. How and why: docs/features/runtime-and-dependencies.md ("The usage store build").
  *
  *   bun scripts/build-usage.ts [--check-types]
  */
@@ -17,7 +17,7 @@ const migrations = join(usage, "schema", "migrations");
 const out = join(usage, "generated");
 const cache = join(usage, "schema", ".cache");
 
-process.chdir(root); // docs/architecture.md ("The usage store is one committed build")
+process.chdir(root); // docs/features/runtime-and-dependencies.md ("The usage store build")
 
 const scratch = mkdtempSync(join(tmpdir(), "wachiman-usage-build-"));
 const analysisDb = join(scratch, "analysis.db");
@@ -29,7 +29,7 @@ try {
     db.run(readFileSync(join(migrations, name), "utf8"));
   db.close();
 
-  // Where Reylo finds its project file and its analysis database: docs/architecture.md ("The usage store is one committed build").
+  // Where Reylo finds its project file and its analysis database: docs/features/runtime-and-dependencies.md ("The usage store build").
   process.env.REYLO_CONFIG = join(usage, ".reylo.yaml");
   process.env.DATABASE_URL = `sqlite:${analysisDb}`;
 
@@ -44,7 +44,7 @@ try {
   rmSync(cache, { recursive: true, force: true });
 }
 
-/** Prints the diagnostics of the files `src/usage/tsconfig.json` includes and returns the exit code; the root `bun check` ratchet owns the rest (docs/architecture.md ("The usage store is one committed build")). */
+/** Prints the diagnostics of the files `src/usage/tsconfig.json` includes and returns the exit code; the root `bun check` ratchet owns the rest (docs/features/runtime-and-dependencies.md ("The usage store build")). */
 function report(output: string, exitCode: number): number {
   let ours = false;
   const kept: string[] = [];
@@ -74,6 +74,6 @@ async function build() {
   mkdirSync(out, { recursive: true });
   writeFileSync(join(out, "store.generated.js"), store);
   writeFileSync(join(out, "reylo.LICENSE"), licence);
-  writeFileSync(join(out, "store.generated.d.ts"), 'export * from "../store-entry.ts";\n'); // docs/architecture.md ("The usage store is one committed build")
+  writeFileSync(join(out, "store.generated.d.ts"), 'export * from "../store-entry.ts";\n'); // docs/features/runtime-and-dependencies.md ("The usage store build")
   console.log(`built src/usage/generated/store.generated.js (${result.outputs[0]!.size} bytes)`);
 }

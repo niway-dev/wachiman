@@ -6,7 +6,6 @@
   by [ADR 0043](0043-sibling-references-carry-the-member-and-the-commit.md) (proposed 2026-11-13,
   not implemented): a fact may then point into a sibling snapshot as `member@sha:path:line`. Until
   that is implemented, and always without the flag, decision 3 holds. Reuses
-  [review questions](../features/review-questions.md) and
   [review questions](../features/review-questions.md) (the model proposes, the engine
   decides) and [ADR 0030](0030-review-result-2-carries-verification-and-origin-with-an-explicit-downgrade-to-1.md)
   (result `/2`).

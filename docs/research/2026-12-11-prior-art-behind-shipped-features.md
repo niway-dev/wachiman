@@ -6,6 +6,16 @@ spend limit and reviews on push, kept here when those specs were folded into the
 [spend limits](../features/spend-limits.md), [reviews on push](../features/review-on-push.md)).
 Text is as written at the time; claims marked unverified there are still unverified.
 
+The labels in this page (D5, D6, D7, D11, "open question 3", "the acceptance criteria") are the decision,
+question and criteria numbers of the design specs the sections came from. Those specs are deleted from
+`main`; read them at commit `901bc6dd`:
+
+- How other tools track a finding across runs: [local review history](https://github.com/niway-dev/wachiman/blob/901bc6dd/docs/specs/2026-11-05-local-review-history-design.md)
+- Findings verifier: [findings verifier](https://github.com/niway-dev/wachiman/blob/901bc6dd/docs/specs/2026-11-08-findings-verifier-design.md)
+- Daily spend limit: [daily spend limit](https://github.com/niway-dev/wachiman/blob/901bc6dd/docs/specs/2026-11-06-daily-spend-limit-design.md)
+- Reviews on push: [re-review on push](https://github.com/niway-dev/wachiman/blob/901bc6dd/docs/specs/2026-11-01-re-review-on-push-design.md)
+- Finding labels: [finding labels](https://github.com/niway-dev/wachiman/blob/901bc6dd/docs/specs/2026-10-26-finding-labels.md)
+
 ## How other tools track a finding across runs
 
 Fetched on 2026-11-05 by a Haiku research agent; each line links what was read. What is marked
@@ -115,4 +125,4 @@ stable contract, so Wachiman keeps the file format internal and versioned.
 - Current labels and rules: `src/engine.ts` (`label`, `RULES`, `buildReview`).
 - The review that motivated this change: a pull request in a consumer repository, whose only finding,
   a stale documentation cell with a one-line fix, was posted as `Note (other)`.
-- Decision record: `docs/adr/0003-two-axis-finding-labels.md`.
+- Invariant: the "Two label axes" rule in [architecture invariants](../architecture.md).

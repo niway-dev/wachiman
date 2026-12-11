@@ -13,9 +13,8 @@ paths:
 With `--history` (or `WACHIMAN_HISTORY=1`), `wachiman local` keeps each run under `~/.wachiman/history`
 and labels every finding as `new` or `open`, and an earlier finding the run did not repeat as
 `probably-fixed`, `not-repeated` or `unknown`. `wachiman history` lists those findings and records
-your verdict on each. Nothing leaves the machine. The commands and options are in
-[cli.md](../cli.md#history) and the user guide is [local review](../local-review.md#keep-a-history-of-your-runs-optional);
-this page keeps the rules behind them.
+your verdict on each. Nothing leaves the machine. Commands: [cli.md](../cli.md#history); guide:
+[local review](../local-review.md#keep-a-history-of-your-runs-optional). This page keeps the rules behind them.
 
 ## How it works
 
@@ -36,8 +35,8 @@ this page keeps the rules behind them.
    Then runs older than the retention are pruned for this repository only.
 7. `history` replays the run files in order, then applies the verdicts from the append-only `verdicts.jsonl`
    and prints the state. Verdict words are `correct`, `partial`, `wrong`, `intentional` and `not-important`.
-8. `history --forget` deletes one repository's directory (runs, verdicts, loop state, memory use) and the
-   matching usage-log rows, or everything with `--all`.
+8. `history --forget` deletes one repository's directory (runs, verdicts, loop state `loops/`, memory use
+   `memory-use.json`) and the matching usage-log rows, or everything with `--all`.
 
 ## Modes & flags
 
@@ -53,8 +52,8 @@ this page keeps the rules behind them.
 - **Off means off:** without the flag or `WACHIMAN_HISTORY=1`, `local` touches nothing under
   `~/.wachiman/history`. GitHub mode never imports `src/history`. The usage log `~/.wachiman/usage.sqlite`
   is a separate store and is still written on every local run, `--history` or not (`src/local-usage.ts`).
-- **Local only:** the store has no export, upload or sync. Directories are 0700 and files 0600; the
-  mode is set again on every save.
+- **Local only:** the store has no export, upload or sync (an explicit export would be needed before local
+  runs of an owned repository join the benchmarks). Directories are 0700 and files 0600, set on every save.
 - **A failed save does not fail a review:** the error is printed as `history: this run was not saved`
   and the review result stands (`src/local.ts`).
 - **Partial coverage never settles a finding:** a file outside the expected batch, a skip, a path scope
@@ -66,6 +65,11 @@ this page keeps the rules behind them.
 
 ## Decisions
 
+- **The history labels; it never changes what is reviewed.** A `--history` run reviews the whole range, like
+  any local run. *Rejected:* skipping files whose blob is unchanged since the last run with no finding open,
+  which saves most of a second run's cost but changes the batch lists and the prompt, so it breaks parity
+  with GitHub mode and needs its own design. *Reopen when:* the owner wants a history run to skip unchanged
+  files (the review-loop proposal asks for it).
 - **The history is off unless asked for.** The owner's rule for local review is that nothing is kept
   without a choice, and the review text quotes employer code. *Rejected:* on by default with an opt-out
   (keeps code text on disks where the developer did not ask for it). *Reopen when:* the owner asks for a
@@ -85,7 +89,8 @@ this page keeps the rules behind them.
 - **The line hash ignores topic; the title key does not.** The model's topic for one line flips between
   runs (a real run saw `bug` and `cleanup` on one line). The title key is weaker, so it keeps the topic
   check. *Rejected:* a topic check on both tiers (the same line is reported as new). *Reopen when:* a
-  line match takes a different defect on the same line.
+  line match takes a different defect on the same line, or `not-repeated` counts on real repositories show
+  the two tiers mislabel often enough that a third tier (context lines, or a model judgement) pays for itself.
 - **A finding is settled only on its own line of history.** The key has no branch, so a finding seen on
   another branch says nothing about this one. *Rejected:* settling without the ancestor check (a finding
   seen on a feature branch would read as fixed on main). *Reopen when:* the key gains a branch.
@@ -109,11 +114,7 @@ this page keeps the rules behind them.
   once in the file; otherwise the finding can match only by title and topic (`src/history/fingerprint.ts`).
 - A finding last seen on a working-tree run is never settled, so `unknown` is the expected label after
   an uncommitted review (`src/history/index.ts`, `isAncestor`).
-- Loop state (`loops/`) and memory-use records (`memory-use.json`) sit in the same repository directory,
-  so `--forget` removes them with the runs (`src/history/store.ts`, `src/memory/hygiene.ts`).
-- The files contain finding text that quotes your code, at mode 0600 for 30 days by default. Treat them
-  like a `--output` report.
-- `--forget` exits 1 and removes nothing from history when the usage log cannot be cleared; the message
-  says to fix the cause and run it again (`src/usage-admin.ts`).
+- Run files quote your code (mode 0600, 30 days by default): treat them like a `--output` report.
+- `--forget` exits 1 and removes nothing when the usage log cannot be cleared; fix it and rerun (`src/usage-admin.ts`).
 - `wachiman loop` always turns the history on (`history: true` in `src/loop/command.ts`), whatever
   `--history` or `WACHIMAN_HISTORY` say.

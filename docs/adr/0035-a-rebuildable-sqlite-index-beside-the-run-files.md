@@ -3,8 +3,8 @@
 - **Status:** proposed 2026-11-11. Implemented in `src/store/` (slice 3, #189). Builds on
   [review history](../features/history.md)
   without changing it: the run files stay the record. Reuses
-  [architecture invariants](../architecture.md) (no hosted service) and
-  [architecture invariants](../architecture.md) (no libraries unless the owner asks; the engine has none).
+  [distribution](../features/distribution.md) (no hosted service; see its out-of-scope list) and
+  [runtime and dependencies](../features/runtime-and-dependencies.md) (no libraries unless the owner asks).
 - **Date:** 2026-11-11
 - **Spec:** [PR Confidence, a review loop and a local store](../specs/2026-11-11-pr-confidence-review-loop-and-local-store-design.md)
 - **Issue:** #181
@@ -38,7 +38,7 @@ every command depends on.
   cross-repository question into reading every run file.
 - **A Python script with its own database.** Outside the product it would be the natural choice.
   Inside it, it adds a runtime the package does not install and a second reader of the run format.
-- **A hosted dashboard.** ADR 0001 excludes a hosted service.
+- **A hosted dashboard.** [Distribution](../features/distribution.md) keeps a hosted service out of scope.
 
 ## Consequences
 
@@ -46,7 +46,7 @@ every command depends on.
   share the types.
 - The index is one file for all repositories, so the dashboard can compare them. Deleting it
   loses nothing.
-- GitHub-side reviews are not in the local history (ADR 0020 decision 1). Their spend is the
+- GitHub-side reviews are not in the local history ([review history](../features/history.md), "Off means off": GitHub mode never imports it). Their spend is the
   subject of the usage dashboard spec, which is not implemented; one view of both is left open.
 
 ## Non-goals

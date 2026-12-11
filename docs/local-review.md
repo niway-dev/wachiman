@@ -16,8 +16,7 @@ token, no `gh`, and nothing is posted anywhere.
 
 It is for a developer who wants a second reader before opening a pull request, including on an
 employer's code that cannot run through a CI key. The design is in
-[local review](features/local-review.md)
-and [local review](features/local-review.md).
+[local review](features/local-review.md).
 
 ## 2. Before you run it on someone else's code
 
@@ -475,7 +474,8 @@ export WACHIMAN_DIR="$PWD"   # in your shell profile
 
 ## 7. What is verified and what is not
 
-The probes below are recorded in [local review](features/local-review.md).
+The probes below are recorded in
+[the subscription probes](research/2026-11-03-claude-code-subscription-probes.md).
 They name Claude Code 2.1.318, but the same machine reported 2.1.311 on 2026-11-04, so the version
 of those rows is unconfirmed.
 

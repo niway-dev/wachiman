@@ -7,8 +7,7 @@ someone can implement a ledger of their own and point `ledger_url` at it.
 **Where the service lives.** The hosted ledger's source is not in this repository. This repository
 holds what a consumer executes (the engine's client in `src/ledger.ts` and `src/cost.ts`, and the
 local dashboard) and this contract. [spend limits](features/spend-limits.md)
-explains the decision and [spend limits](features/spend-limits.md) the
-account model. How to turn the feature on in a workflow is in
+explains the decision and the account model. How to turn the feature on in a workflow is in
 [install.md](install.md#optional-enroll-in-a-spend-ledger); what the limit means for a run is in
 [costs.md](costs.md#the-spend-limit).
 

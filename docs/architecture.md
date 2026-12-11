@@ -106,15 +106,14 @@
   `.github/wachiman.md` (`.github/claude-review.md` is the fallback); settings are `WACHIMAN_*`; signatures
   keep `wachi:`. *Enforced by:* `FOCUS_PATH`, `OLD_FOCUS_PATHS`, `SIGNATURE` in `src/engine.ts`. *Rejected:*
   renaming signatures, which orphans open threads. *Reopen when:* a major release drops the fallbacks.
-- **Dependencies need the owner:** agents add no library unasked. Each package is one exact version: `bun`
-  1.4.5 (npm installs it; imported nowhere; CI-pinned); `chalk` 5.6.2 and `@clack/prompts` 1.9.0
-  (`src/wizard/` only; `style.ts` sets colour); `web-tree-sitter` 0.25.10 with grammars
-  `tree-sitter-typescript` 0.23.2 and `tree-sitter-go` 0.25.0 (vendored, sha256 in `MANIFEST.json`,
-  `src/syntax/` only); `reylo` 0.9.0, `typescript` 7.1.0-beta and `@types/bun`, `@types/node` (dev). *Enforced by:*
-  `test/dependencies.test.ts`, `src/vendor/tree-sitter/manifest.test.ts`. *Rejected:* unasked libraries; Node
-  for Bun. *Reopen when:* a package is vulnerable, FSL-incompatible, or a provider needs another runtime.
+- **Dependencies need the owner:** agents add no library unasked; each package is one exact version,
+  approved in the table of [runtime and dependencies](features/runtime-and-dependencies.md), and
+  imported only where that table says. *Enforced by:* `test/dependencies.test.ts`,
+  `src/vendor/tree-sitter/manifest.test.ts`. *Rejected:* unasked libraries; Node for Bun. *Reopen
+  when:* a package is vulnerable, FSL-incompatible, or a provider needs another runtime.
 - **The usage store is one committed build:** `src/usage/generated/store.generated.js` is rebuilt by `bun run
   build:usage`; CI's `usage` job fails on drift. The module imports only `bun:sqlite` and `node:*`, reads no
-  environment, and only laptop entry points load it. *Enforced by:* `scripts/build-usage.ts`, the `usage` job
-  in `.github/workflows/ci.yml`. *Rejected:* Reylo's runtime preload, which reads `DATABASE_URL`. *Reopen
-  when:* the built module imports anything besides `bun:sqlite`, reads the environment, or needs Reylo.
+  environment, and only laptop entry points load it ([how it is built](features/runtime-and-dependencies.md)).
+  *Enforced by:* `scripts/build-usage.ts`, the `usage` job in `.github/workflows/ci.yml`. *Rejected:* Reylo's
+  runtime preload, which reads `DATABASE_URL`. *Reopen when:* the built module imports anything besides
+  `bun:sqlite`, reads the environment, or needs Reylo.

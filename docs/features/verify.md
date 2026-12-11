@@ -102,8 +102,6 @@ This page keeps the rules behind them.
 
 ## Gotchas
 
-- `src/local.ts` (the comment on `--verify`) says verification is off by default. It is on: the
-  default is set in `src/config.ts`, so trust the config.
 - The reserve is taken from `budget_usd` before any batch runs. A large pull request can lose a batch,
   and the estimate line in `local` shows the reserve (`src/engine.ts`, `src/local.ts`).
 - A finding dropped by the verifier is still in the JSON `verification` block. A consumer that reads only

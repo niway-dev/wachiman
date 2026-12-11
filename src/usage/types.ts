@@ -1,4 +1,4 @@
-/** The shape the entry points use to record a run. Kept apart from `store.ts` so the engine's type check never follows the store's `.sql` imports (docs/architecture.md). */
+/** The shape the entry points use to record a run. Kept apart from `store.ts` so the engine's type check never follows the store's `.sql` imports (docs/features/runtime-and-dependencies.md). */
 import type { CallCost } from "../cost.ts";
 import type { Command, Credential, Operation, RunState, TargetKind } from "./constants.ts";
 import type { FileRow, FindingRow } from "./rows.ts";

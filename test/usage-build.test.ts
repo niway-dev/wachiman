@@ -1,4 +1,4 @@
-/** Guards the built usage store module (docs/architecture.md ("The usage store is one committed build"); AC13). */
+/** Guards the built usage store module (docs/features/runtime-and-dependencies.md). */
 import { afterAll, describe, expect, test } from "bun:test";
 import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";

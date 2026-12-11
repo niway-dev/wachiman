@@ -1,8 +1,8 @@
 # ADR 0034: A review loop driven by the CLI, which never edits code
 
 - **Status:** proposed 2026-11-11. Not implemented. Amends
-  [review history](../features/history.md): its
-  first reopen condition is met, and decision 4 here is the design it asked for. Reuses
+  [review history](../features/history.md): the reopen condition of its decision "The history
+  labels; it never changes what is reviewed" is met, and decision 4 here is the design it asked for. Reuses
   [architecture invariants](../architecture.md) (severity),
   [local review](../features/local-review.md)
   (local mode) and
@@ -23,7 +23,7 @@ things make that loop unreliable today:
 - `local` exits `0` whenever a review ran (`src/local.ts:234-237`), so a caller cannot tell
   "clean" from "findings remain".
 - A local run reviews the whole range every time
-  ([local history spec](../features/history.md), open question 1), so
+  ([review history](../features/history.md), "The history labels; it never changes what is reviewed"), so
   round 2 costs as much as round 1.
 
 ADR 0020 rejected skipping unchanged files because it changes the batch lists and the prompt, and

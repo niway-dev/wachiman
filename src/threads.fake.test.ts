@@ -18,7 +18,7 @@ import type { ProviderAdapter, ProviderRequest, ProviderResult } from "./provide
 import { checkGoldenPrompts, recordPrompt } from "../test/support/golden-prompts";
 import { explicitConfig } from "./test-config";
 
-// Thread replies (docs/features/thread-replies.md): the thread-only run. It answers the operator's replies without a push, only on
+// Thread replies: the thread-only run. It answers the operator's replies without a push, only on
 // a reviewed head, and follows docs/features/thread-replies.md: it reports, it never resolves.
 
 class FakeProvider implements ProviderAdapter {
