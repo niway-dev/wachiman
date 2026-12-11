@@ -5,6 +5,16 @@
 > (`FSL-1.1-ALv2`). The `LICENSE` file in each release tag says which applies. See the README and
 > [the license rationale](https://github.com/niway-dev/wachiman/blob/main/README.md#why-this-license).
 
+## [2.0.0-beta.3](https://github.com/niway-dev/wachiman/compare/v2.0.0-beta.2...v2.0.0-beta.3) (2026-12-11)
+
+
+### Bug Fixes
+
+* **context-graph:** keep test and generated symbols out of the body budget and LSP quota ([#446](https://github.com/niway-dev/wachiman/issues/446)) ([c48b2a4](https://github.com/niway-dev/wachiman/commit/c48b2a4ecec8295ff3c794134bdb6ff2946609ea))
+* **context-graph:** scope state writers to their struct and flag only mutated, guarded fields ([#449](https://github.com/niway-dev/wachiman/issues/449)) ([8eeff70](https://github.com/niway-dev/wachiman/commit/8eeff709f843c2358f6edcdcd231a5c2e4074b17))
+* **context-graph:** skip struct fields and built-in members before the language server and ambiguous lists ([#447](https://github.com/niway-dev/wachiman/issues/447)) ([0aa0840](https://github.com/niway-dev/wachiman/commit/0aa08406e692ffba5e1fcc1019f4ade1b3610851))
+* **prompt:** frame the context graph as a callee shortcut, not an exhaustive risk list ([#456](https://github.com/niway-dev/wachiman/issues/456)) ([849464d](https://github.com/niway-dev/wachiman/commit/849464d957aeab831b6d4afd1e56a0372e94e49c))
+
 ## [2.0.0-beta.2](https://github.com/niway-dev/wachiman/compare/v2.0.0-beta.1...v2.0.0-beta.2) (2026-12-09)
 
 
