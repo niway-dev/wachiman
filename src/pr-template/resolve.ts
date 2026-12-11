@@ -1,6 +1,6 @@
 /**
  * The effective template: the catalog's entries in catalog order, minus what a repository drops,
- * plus what it adds and its custom entries (ADR 0050). Pure; reads no file.
+ * plus what it adds and its custom entries (docs/features/pr-template.md). Pure; reads no file.
  */
 import { PrTemplateConfigError, type Catalog, type CatalogEntry, type CustomEntry, type RepoChoice } from "./catalog";
 

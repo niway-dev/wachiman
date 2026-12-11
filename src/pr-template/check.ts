@@ -1,5 +1,5 @@
 /**
- * Checks a PR description against a resolved template (ADR 0050, 0051). The rules are those of the
+ * Checks a PR description against a resolved template (docs/features/pr-template.md). The rules are those of the
  * earlier Python checker, and its finding codes are kept. What changed is where the lists come
  * from: headings, status rows, collapsed blocks and their order come from the template, and the
  * locked entries (the Risk row, `## Needs you`, the Wachiman block and the footer) come from the

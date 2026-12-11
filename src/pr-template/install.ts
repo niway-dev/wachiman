@@ -1,5 +1,5 @@
 /**
- * `wachiman pr-template show | install | status` (ADR 0050, ADR 0052). The installed
+ * `wachiman pr-template show | install | status` (docs/features/pr-template.md). The installed
  * `.github/pull_request_template.md` is generated from the catalog and the repository's
  * `.github/pr-template.json`; this file reads both, decides what to write, adopts an unmanaged
  * template, keeps backups where something hand-made would be replaced, and, when asked, makes one
