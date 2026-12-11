@@ -589,6 +589,37 @@ describe("state writers beyond the typed Go struct", () => {
     expect(check.stateWriters.map((w) => [w.field, w.enclosingName, w.writeLine])).toEqual([["StaleBinary", "clear", 19]]);
   });
 
+  test("a typed Go struct that embeds nothing does not borrow a same-named field from another struct", async () => {
+    const files = {
+      "pkg/rec/rec.go": lines([
+        "package rec",
+        "",
+        "type Wrapper struct {",
+        "\tName string",
+        "}",
+        "",
+        "type Other struct {",
+        "\tStaleBinary *int",
+        "}",
+        "",
+        "func check(w Wrapper) bool {",
+        "\tif w.StaleBinary == nil {",
+        "\t\treturn true",
+        "\t}",
+        "\treturn false",
+        "}",
+        "",
+        "func clear(o *Other) {",
+        "\to.StaleBinary = nil",
+        "}",
+      ]),
+    };
+    const check = (await graphOf(files, diffAt("pkg/rec/rec.go", 12, "\tif w.StaleBinary != nil {", "\tif w.StaleBinary == nil {")))
+      .symbols[0]!;
+    expect(check.name).toBe("check");
+    expect(check.stateWriters).toEqual([]);
+  });
+
   test("a TypeScript field finds writers in files that import its declaration and ignores other files", async () => {
     const files = {
       "src/types.ts": lines(["export class Rec {", "  stale: boolean | null = null;", "}"]),

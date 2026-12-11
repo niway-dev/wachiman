@@ -556,6 +556,17 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
     return files;
   }
 
+  function mayPromoteFields(type: string): boolean {
+    return (index.defsByName.get(type) ?? []).some(
+      (t) =>
+        RECEIVER_KINDS.has(t.kind) &&
+        (/\bextends\b/.test(lineText(t.file, t.startLine)) ||
+          (index.defsByFile.get(t.file) ?? []).some(
+            (f) => f.kind === "field" && f.container === type && typeNameOf(f.typeText) === f.name,
+          )),
+    );
+  }
+
   function qualifierType(qualifier: string, def: Def, types: Readonly<Record<string, string>>): string | null {
     if (/^[A-Za-z_$][\w$]*$/.test(qualifier)) {
       if (Object.hasOwn(types, qualifier)) return types[qualifier] === EXTERNAL_TYPE ? null : types[qualifier]!;
@@ -608,6 +619,7 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
       const container = qualifierType(qualifier, def, types);
       const fieldDecls = (index.defsByName.get(field) ?? []).filter((d) => d.kind === "field");
       const typed = container ? fieldDecls.filter((d) => d.container === container) : [];
+      if (container && typed.length === 0 && !mayPromoteFields(container)) continue;
       const decls =
         typed.length > 0
           ? typed
