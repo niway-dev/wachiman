@@ -1,5 +1,5 @@
 /**
- * docs/architecture.md ("Dependencies need the owner"): `chalk` and `@clack/prompts` are for the terminal screens only.
+ * docs/features/runtime-and-dependencies.md: `chalk` and `@clack/prompts` are for the terminal screens only.
  * The review engine and the providers handle the API key and run in GitHub Actions without a
  * `node_modules`, so they must never import either package, directly or through another module.
  */

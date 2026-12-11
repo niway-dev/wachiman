@@ -1,4 +1,4 @@
-/** Approval rows in docs/architecture.md ("Dependencies need the owner"): every vendored tree-sitter artefact is pinned by sha256 in MANIFEST.json. */
+/** Approval rows in docs/features/runtime-and-dependencies.md: every vendored tree-sitter artefact is pinned by sha256 in MANIFEST.json. */
 import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
