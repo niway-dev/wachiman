@@ -146,6 +146,29 @@ budget default.
 $6 gate loses reviews they wanted, or the estimate is shown off by more than 40% on several pull
 requests near the room.
 
+**The first layer of the same spec, also built: stop paying for calls that cannot work.** On pull
+request 287, batches 8, 10 and 11 started with $0.24, $0.18 and $0.06 of room and stopped on their
+budget at $0.26, $0.25 and $0.27; the retry of batch 11 cost $0.27 and produced nothing ($3.150325 over
+twelve calls). Then a batch started with $0.05 (`MIN_BATCH_USD`) and every batch with gaps was retried
+except after a timeout or its own refusal, so a budget cut was retried. Built since:
+
+- A batch starts only with its start floor left: 0.6 times the model's per-batch mean, never below
+  $0.05 (`batchStartFloor` in `src/estimate.ts`; about $0.19 on Sonnet then). Why: the cheapest first
+  turn on pull request 287 cost $0.17, so $0.05 buys nothing. It removes batches 10 and 11 of that run;
+  batch 8 would still run. A batch below the floor while others run waits for room and is reported as
+  not reached only when none comes back. *Reopen when:* (proposed) the per-batch figures change, or
+  batches that start at the floor still end with nothing.
+- A call cut on a budget that was the run's own remaining room is not retried; one cut at the full
+  per-call cap (`batch_budget_usd`) still is (the `roomCut` rule in `src/engine.ts`). Why: a
+  room-limited retry meets the same limit with less room, while a cap-limited retry gets a fresh cap.
+- The partial-review comment states the counts on one line ("Reviewed 138 of 312 files. Not reviewed:
+  174 (…)" for pull request 287, where the 312-file list was unreadable) with the per-file list folded
+  under "Files not reviewed" (`src/review-format/render.ts`); the hidden partial marker of incremental
+  review is built separately and did not change.
+- The spec released each layer as `release: direct` with a changelog line for the behaviour change, no
+  flag, because the old partial path was the defect. The spec's remaining layers (the `linguist-generated` exclusion, open pull
+  request 297, and the routing below, open pull request 299) keep the spec open.
+
 ## Designed, not built: format routing by `.git-blame-ignore-revs`
 
 Proposed on 2026-11-21, building on the room gate and the estimate; tracker NIW2-910; design in layer

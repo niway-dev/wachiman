@@ -18,7 +18,52 @@ and unbuilt later phases behind the [distributed-repo review](../features/distri
 - The design reused three earlier rules: the engine, not the model, chooses what to add to a
   prompt ([review questions](../features/review-questions.md)); local mode makes no GitHub request
   and reviews a snapshot ([local review](../features/local-review.md)); per-user settings live in
-  the home directory ([accounts](../features/accounts.md)).
+  the home directory ([accounts](../features/accounts.md)). It also reused "Wachiman never edits
+  code" ([review loop](../features/review-loop.md)) and `kind` in `.github/wachiman.yml`, then in
+  open PR #232 (no longer open).
+- The design was written on Claude Opus 5.5. For runs with `--distributed-repo` only, it superseded
+  the rule that risk-map and ask references must exist at the reviewed head, and the ask non-goal
+  "answering questions about code outside the change's repository" (by the owner's decision of
+  2026-11-13, not by a met reopen condition: wrong answers, removed references and the ask ceiling
+  had not occurred), and it gave the verifier the same sibling snapshots.
+
+## Before the design
+
+The model read with `Read`, `Glob` and `Grep` over the snapshot of the reviewed head plus extra
+directories passed as `--add-dir` each, with Bash disallowed; the only extra directory was the
+verifier's base snapshot. Local mode snapshotted `HEAD` with `git archive` into a temporary
+directory that the diff, the agent's reads and the citation checks shared. A reference into another
+repository would be dropped by the head-only check, and the verifier dropped a finding only on a
+disproof at the head commit, so it could not see a sibling premise. History stored the
+`ReviewResult` with no confidentiality label, and local `ask` gave the latest stored review of the
+same change to another model call. `refuseLeak` checked credential shapes only.
+
+## Acceptance criteria of phase 1
+
+Phase 0's result and the owner's decision to build were recorded first. Then, tested:
+
+- A fixture workspace (two members, one palette contract whose source of truth is in
+  `desktop-app`): a palette change in `desktop-app` reports the affected copy in `web-site` as
+  `web-site@<sha>:<path>:<line>`; reviewed from `web-site` with the copy changed, it reports the
+  drift, and with `desktop-app` not cloned it says "source of truth not cloned: not checked"
+  (`src/local-distributed.test.ts`, `src/distributed.fake.test.ts`).
+- Without the flag, with `kind: distributed` and a manifest present, nothing is read and the
+  prompts are byte-identical; no GitHub-mode path reads a manifest or sibling, a planted canary
+  never reaches a provider input, and the GitHub sink refuses `privateContext`
+  (`src/github-mode-canary.fake.test.ts`, `src/sinks/distributed.test.ts`).
+- A snapshot holds only tracked files under the contract's paths at the resolved commit: untracked
+  files, `.git`, escaping symlinks, `..` globs and a `dir` outside the coordinator are absent or
+  refused (`src/workspace/snapshot.test.ts`).
+- A sibling reference survives only if its line exists in that snapshot, and the report counts the
+  removed ones (`src/sibling-references.test.ts`); the verifier and `ask` get the same snapshots
+  (`src/local-ask-distributed.test.ts`).
+- The report lists per sibling the member, the rule and why (every fallback), the SHA, the age of
+  the last fetch for `tip` or "not cloned: not checked", and "no contract applied" when none did; a
+  per-user override is named as the rule's source.
+- A private or unknown-visibility sibling sets `privateContext` in JSON and history, and terminal,
+  Markdown, `ask` and loop output print the private-context line (`src/loop/loop-distributed.test.ts`).
+- No sibling is fetched: a throwing `gh` stub and a `git` wrapper failing on `fetch`, `pull` and
+  `clone` leave the run green (`src/distributed-no-fetch.test.ts`).
 
 ## Why the destination decides
 

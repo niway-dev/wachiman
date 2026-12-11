@@ -1,4 +1,4 @@
-/** The first-run notice (spec, open question 3 and AC14). */
+/** The first-run notice (usage log record, open question 3 and AC14). */
 import type { Database } from "bun:sqlite";
 import { getMeta, setMeta } from "./generated/store.generated.js";
 

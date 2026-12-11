@@ -1,8 +1,9 @@
 # Patrol v2 and the hunk ledger: the record
 
 This page keeps the reasons, the evidence, the history and the unmet measurements behind the hunk ledger
-decisions in [patrol](../features/patrol.md#decisions). The design detail is in the
-[patrol v2 hunk ledger spec](../specs/2026-12-06-patrol-v2-hunk-ledger-design.md).
+decisions in [patrol](../features/patrol.md#decisions). The design detail of the patrol v2 hunk ledger spec
+(2026-12-06) that the feature doc does not state is kept below in
+[design detail](#design-detail-and-the-measurement-plan).
 
 ## Why a ledger
 
@@ -104,6 +105,57 @@ Reopen conditions of the proposal, current form:
   budget covers both causes.
 - The verifier's three non-refutation rules were decided in the same proposal and ship independent of the
   ledger ([verifier record](2026-12-11-verify-record.md#three-grounds-that-never-refute)).
+
+## Design detail and the measurement plan
+
+- **Status when proposed.** Implemented on branch `feat/hunk-ledger` behind the opt-in `patrol-v2` mode,
+  pending owner review, merge and the read-only measurement; nothing was on `main` then.
+- **More limits of the evidence.** The experiment did not isolate the mechanisms: each variant shipped several
+  at once, so each part's contribution is unknown (arm 4 below exists for this). Five clean pull requests ran
+  as a smoke test: they show the mode does not fail outright and say little about wrong alarms over time.
+  Smoke tests are not evidence of stability.
+- **Claim shape.** Every claim has six properties (`claim`, `disposition`, `evidence`, `why`,
+  `if_true_severity`, `missing_evidence`), all required, because the output schema is strict and uses no
+  `anyOf`. The engine checks that each expected hunk ID is present with at least one claim; a mechanical hunk
+  (formatting, a comment typo) gets one `trivial` claim with a brief reason.
+- **The axes, with their examples:** atomicity and ordering (partial failure between two writes, stale state);
+  ownership and lifecycle (leaks, closing something still in use); bounds and edge inputs (empty, zero,
+  off-by-one, missing keys); cleanup and rollback (error paths, timers, temp files); concurrency and races
+  (re-entrancy, stale async completions, check-then-act); identity and totals (deduplication keys, counts
+  enforced in two places). The prompt forbids merging two defects into one finding whether they sit in one
+  hunk or two; each confirmed defect gets its own finding and its own `finding` claim.
+- **Citations.** `path:line` or `path:from-to`, checked with the same line counter and path rules as
+  `src/contracts.ts`; the check also catches a citation pointing outside the repository.
+- **Why promotion exists:** case 9076-C3 of the experiment, where a real defect was reasoned about but not
+  reported. A concern the model can state precisely should reach the reader, at a lower severity; a bare
+  suspicion posts nothing. Only a claim the model itself marked `unproven` can be promoted: a `safe` claim
+  downgraded for its citation is recorded in the ledger and logged, never promoted.
+- **Output as designed.** v1 of the ledger logged coverage counts and returned the ledger in JSON, without
+  rendering it in the comment.
+- **Cost as designed.** One primary call per batch, larger output, and a retry that rereads the batch; the
+  budget gate as for `patrol`, and "the estimate must count the retry". The estimate was left unchanged
+  ([patrol gotchas](../features/patrol.md#gotchas)), so that sentence is not built. The token and retry cost
+  is not measured; the first measurement must report it per review and per finding.
+- **The measurement plan, not run.** All read-only, on the same held-out pull requests, at least 3 runs per
+  arm: (1) `patrol`, the baseline; (2) `patrol` run twice with findings merged, the equal-spend control; (3)
+  `patrol-v2` with every mechanism; (4) `patrol-v2` with the citation check and promotion off, so the ledger
+  and claims stand alone. Arm 4 is a partial ablation: it separates the ledger and claims from the two engine
+  rules, not the citation check from promotion; a ledger-only arm, or one arm per rule, is added if the
+  results need that split. The nine development pull requests serve regression only; admission needs fresh
+  held-out pull requests not used to design the mechanisms. Wrong alarms: every finding that matches no known
+  defect, per arm, reported with the catches; a rate far above `patrol` needs a larger gain. Cost per extra
+  catch: extra spend over the baseline divided by extra defects caught, at most $10, labelled a benchmark
+  figure (benchmark cases all contain a bug; production reviews mostly do not). Work left: run arms 1 to 4 on
+  the development benchmark and on held-out pull requests and record cost, retries and wrong alarms; then
+  decide against the criteria above.
+- **Out of scope and a risk:** counterpart retrieval, reviewing code outside the diff that a changed line
+  depends on. Defects that depend on such code were not covered and needed a separate mechanism (the
+  [context graph](../features/context-graph.md) has since added used definitions to every prompt).
+- **Open question then, now moot:** should this repository's `.wachiman.yml` opt into `patrol-v2` at once,
+  since the opt-in rule asks Wachiman's own repository to dogfood an opt-in behavior first? Version 2 made the
+  ledger the default.
+- The verifier's three non-refutation rules came from case 8714-C3, where the verifier dropped a finding on
+  that reasoning ([verifier record](2026-12-11-verify-record.md#three-grounds-that-never-refute)).
 
 ## Status unclear (owner to confirm)
 

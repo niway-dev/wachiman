@@ -3,7 +3,7 @@
 - **Date:** 2026-12-04.
 - **Question:** do the engine's own states and client reproduce the scores the benchmark cached, does a finding keep
   its section across repeat calls, and which threshold T does the replay choose? (Layer 1c of the
-  [Jev finding ranker spec](../specs/2026-12-04-jev-finding-ranker-design.md): AC7 and AC16.)
+  Jev finding ranker design: AC7 and AC16, now in the ranker record's [gate and threshold rule](2026-12-12-ranker-record.md#gate-and-threshold-rule) and [design details](2026-12-12-ranker-record.md#design-details).)
 - **Answer:** the gate passes. Spearman on `s` is 0.994 and no sampled finding changed section. T is 5.1.
 - **Benchmark:** [`2026-12-04-jev-router/noise-filter/`](https://github.com/niway-dev/wachiman-benchmarks/tree/main/2026-12-04-jev-router/noise-filter)
   in wachiman-benchmarks, with pull requests [#65](https://github.com/niway-dev/wachiman-benchmarks/pull/65) and

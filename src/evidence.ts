@@ -2,8 +2,8 @@
  * Call-site evidence: what the rest of the repository does with the symbols a batch's added lines
  * call. A reviewer who reads only the diff cannot see that the sibling caller of a function pairs
  * it with a second call; this module finds those siblings with a text search so the batch prompt
- * can put them next to the new call (spec `2026-10-31-flow-questions-and-evidence-design.md`,
- * decisions 4 and 5; docs/features/review-questions.md).
+ * can put them next to the new call (the risk-map and map-file decisions of the 2026-10-31 design in
+ * docs/research/2026-12-11-review-questions-record.md; docs/features/review-questions.md).
  *
  * Three steps, each testable alone:
  *   1. `extractCalledSymbols` reads added lines and returns the call-like names in them.

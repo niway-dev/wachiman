@@ -50,7 +50,7 @@ export interface UsageStore {
   beginRun(start: RunStart): string;
   /** Inserts a `pending` call of the run and returns its id. */
   beginCall(runId: string, start: CallStart): string;
-  /** Spec, "How a run is recorded", step 3. */
+  /** Usage log record, "How a run is recorded", step 3. */
   endCall(callId: string, cost: CallCost, state?: Extract<RunState, "complete" | "failed">): void;
   endRun(runId: string, end: RunEnd): void;
   close(): void;
@@ -64,7 +64,7 @@ export interface ImportResult {
   interrupted: boolean;
 }
 
-// Spec, "Forget".
+// Usage log record, "Forget".
 export interface ForgetPending {
   all: boolean;
   repos: { key: string; path: string }[];

@@ -8,7 +8,7 @@
  */
 import type { Confidence } from "../engine";
 
-// See docs/specs/2026-12-04-jev-finding-ranker-design.md, AC16; report: docs/research/2026-12-04-jev-ranker-agreement.md
+// See docs/research/2026-12-12-ranker-record.md, "Gate and threshold rule"; report: docs/research/2026-12-04-jev-ranker-agreement.md
 export const MINOR_THRESHOLD = 5.1;
 
 export const RULE_NAME = "r2" as const;

@@ -24,16 +24,26 @@ the [record](../research/2026-12-12-context-graph-record.md).
 1. Index the tracked source files of the language families the change touches, at the head, leaving out
    dependency and vendored directories, root build output, generated files and declaration files
    (`src/context-graph/indexable.ts`). Files that fail to parse still contribute.
-2. Map each hunk to its enclosing definition, plus definitions removed or added (`changed.ts`).
+2. Map each hunk to its enclosing definition, plus definitions removed or added (`changed.ts`). A Go
+   interface method signature is `interface_method`, never an enclosing definition. `rankChangedSymbols`
+   orders them so the caps drop the least useful first: production functions and methods with a body, one
+   per file per round (files with more changed lines first; in a file, most changed lines, edited before
+   added, then line); then the rest of production; then tests.
 3. For each changed symbol, in this order: the symbol, the bodies of what its changed lines use, the
    receiver's fields and, for a lock-type field (`sync.Mutex`, `sync.RWMutex`, `Mutex`), which methods lock it
    and whether the changed one does; callers that are not noise, production first; tests that name it (files
    matching the language's test pattern). Second-hop definitions and state writers follow within their caps
-   (`build.ts`).
+   (`build.ts`): what a used wrapper of 12 lines or fewer calls; for a repository field a changed condition
+   tests, two production writers per field; and for a settling call (`delete`, `close`, `release`,
+   `complete`, ... in `SETTLE_CALLEE`), up to 4 other production call sites with the 6 lines before each, so
+   a missing guard stands out. A used symbol the diff adds wholesale is marked `(in diff)` with no body, and
+   a body already printed shows `(body shown above)`.
 4. Resolve a name in the same file, then the same package or directory (Go) or the imported module
    (TypeScript: relative and workspace imports, workspace package names and tsconfig `paths`, then directory
    name), then a unique global definition. An ambiguous name goes to the language server, else is listed with
-   its candidates' locations only (`resolve.ts`). Each fact carries its provenance, `ast` or `lsp`.
+   its candidates' locations only (`resolve.ts`). A Go standard-library member on a receiver of unknown type
+   (`Stdin`, `Run`, `String`, ...: `GO_COMMON_UNTYPED_MEMBERS`) is not asked about when no candidate is in
+   the same file or package. Each fact carries its provenance, `ast` or `lsp`.
 5. Render the outline: lines cut to 160 characters, bodies to 40 lines, the block to
    `WACHIMAN_CONTEXT_GRAPH_BYTES`, trimmed from the end in the order changed symbols, used bodies, receiver
    fields, callers, tests (`render.ts`). Caps: symbols 24, uses 8, callers 6, tests 5, fields 24, language

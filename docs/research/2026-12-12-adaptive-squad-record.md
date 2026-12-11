@@ -2,7 +2,7 @@
 
 This page keeps the context, the evidence and the history behind the decisions in
 [adaptive squad](../features/adaptive-squad.md#decisions). The roadmap that built it is in
-[the recall roadmap, wave 1](../plans/2026-12-06-recall-roadmap/02-ola1-settle-coverage-and-lead.md).
+[the recall roadmap, wave 1](2026-12-12-recall-roadmap-record.md#wave-1-the-lead-detective).
 
 ## Why a squad
 

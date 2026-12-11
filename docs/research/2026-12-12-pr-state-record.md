@@ -72,6 +72,25 @@ decides; AC11 legacy markers; AC12 pagination (a 150-thread fake test); AC13 `--
 times out; AC14 at most one read per interval; AC15 `gh event listen` is optional; AC16 the block is
 rebuilt after the 422 fallback; AC17 a scoped block never decides.
 
+## Before the design
+
+Review state on GitHub was loose markers: `wachiman sha=` on reviews that covered a head,
+`wachi:partial` with an opaque state, `wachi:refusal`, `wachi:ceiling` and `wachi:limit`; notices
+carried no sha, and no review carried the engine version. Why the headline count differed from the
+inline count was readable only from prose. To learn what Wachiman needed on a pull request an agent
+read the comments, or a private script parsed the markers, and the harness woke the agent on any
+event or the agent slept. Marker readers were spread across `src/engine.ts`; the design put the
+block's writer and reader in one module and left the existing readers on their markers. The local
+store (history run files and loop state) was unchanged: `pr-state` adds none.
+
+## Layers
+
+| # | What it built | Criteria | Risk | Depends on |
+| --- | --- | --- | --- | --- |
+| 1 | `src/review-state.ts` (schema, writer, reader, size cap); the block on every review POST; the footer pattern accepts it; fixtures | AC1-AC5, AC16 | Medium | — |
+| 2 | `wachiman pr-state [<pr>] [--repo] --json`, the rule table, exit codes, help page, `docs/cli.md` row, the [pr-state reference](../pr-state.md), a line in the shipped skills | AC6-AC12, AC17 | Medium | 1 |
+| 3 | `--wait`, `--timeout`, `--interval`; optional `gh event listen` acceleration | AC13-AC15 | Low | 2 |
+
 ## Status unclear (owner to confirm)
 
 - **Do the engine's own readers ever move to the block?** The design said the block would live
@@ -94,6 +113,6 @@ rebuilt after the 422 fallback; AC17 a scoped block never decides.
 
 ## Provenance
 
-- Proposed and implemented 2026-11-19 (tracker NIW2-881), with the design
-  [pr-state spec](../specs/2026-11-19-pr-state-design.md). It extended the signed-footer-only
+- Proposed and implemented 2026-11-19 (tracker NIW2-881); the design,
+  `docs/specs/2026-11-19-pr-state-design.md`, is in git history. It extended the signed-footer-only
   reading rule of [incremental review](../features/incremental-review.md#decisions) to one more marker.

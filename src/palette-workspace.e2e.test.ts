@@ -2,7 +2,7 @@
  * The palette workspace end to end: the real `wachiman local` CLI over two real git repositories
  * (`desktop-app` holds the palette, `web-site` holds a copy) under a workspace manifest, with a stub
  * `claude` that records every call and answers from a canned findings file. No model, no network.
- * The names are invented. Spec: docs/specs/2026-11-13-distributed-repo-review-design.md, "Acceptance criteria".
+ * The names are invented. Record: docs/research/2026-12-12-distributed-repo-record.md, "Acceptance criteria of phase 1".
  */
 import { afterAll, describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";

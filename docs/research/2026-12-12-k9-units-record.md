@@ -7,7 +7,8 @@ hook since version 2; nothing here is a documented setting.
 
 ## History of the mode setting
 
-Design: [review modes](../specs/2026-12-02-review-modes-design.md). Accepted on 2026-12-02. One setting, `mode`, chose how deep a review went, with two values: `patrol`
+Design: the review modes spec of 2026-12-02, kept in full below under
+[the mode as designed](#the-mode-as-designed-2026-12-02). Accepted on 2026-12-02. One setting, `mode`, chose how deep a review went, with two values: `patrol`
 (the default, the released engine unchanged) and `detective` (patrol plus one extra call per batch for
 each defect shape, a "K9 unit", on the review's model, merged into the same findings, judge and
 comment). It applied the opt-in rule ([repository settings](../features/repository-settings.md#decisions)),
@@ -53,6 +54,128 @@ caught 5 for $1.45 per pull request
 ([measurement](https://github.com/niway-dev/wachiman/blob/design/coderabbit-gap/docs/research/2026-11-29-what-the-reviewer-lacks.md#fair-test-on-four-fresh-pull-requests-2026-12-02)).
 Some owners will pay four times more to catch more than twice as many serious bugs; others will not.
 Making the deeper review the default would have raised every consumer's bill without asking.
+
+The full table, one run per arm, Sonnet 5.5 on both Wachiman arms:
+
+| Mode | Important defects caught (of 8) | Cost for the four pull requests | Per pull request |
+| --- | --- | --- | --- |
+| patrol (the released engine) | 2, plus 1 partly | $1.47 | $0.37 |
+| detective | 5, plus 1 partly | $5.78 | $1.45 |
+| Pullfrog, for reference (Opus 5.5) | 2, plus 2 partly | $6.25 | $1.56 |
+
+One run each, so the gap may be smaller or larger on a repeat; the owner settled on 2026-12-02 that it was
+not repeated before shipping the setting. Each extra important defect caught cost about $1.44. Over the four
+pull requests the K9 units returned 4 important, 11 minor, 0 false and 2 unclear findings: the cost is
+volume, not noise. Why it worked: the normal call spends most of its output on true but minor findings; the
+serious defects it misses come in a few shapes it does not look for on its own, and a call that looks only
+for that shape finds them. A second measurement on six t3code bugs no bot found
+([detective on escaped bugs](2026-12-03-detective-on-escaped-bugs.md)): detective 2 of 6, patrol 0 of 6, at
+2.6 times the cost, on units not designed on those bugs; worth measuring further, with a thin margin. The
+goal the mode served was the [close the CodeRabbit gap design](https://github.com/niway-dev/wachiman/blob/design/coderabbit-gap/docs/specs/2026-11-29-close-the-coderabbit-gap-design.md).
+
+Variants measured and rejected, so nobody runs them again (details in the
+[research note](https://github.com/niway-dev/wachiman/blob/design/coderabbit-gap/docs/research/2026-11-29-what-the-reviewer-lacks.md#names-of-the-arms-2026-11-30)):
+the three K9 tasks in one call (1 more important defect per review instead of 3); K9 units on Haiku 5.5
+(re-found what patrol already finds, twice the findings); K9 units at effort medium (closed in 2 to 4 turns,
+found almost nothing); five K9 units; smaller batches; Opus 5.5 and xhigh effort for patrol.
+
+### The mode as designed (2026-12-02)
+
+Kept so the history is complete; `detective` is retired and only the K9 hook below survives in code.
+
+- **The units.** `between`: something happens between two steps (a second call at the same time, a crash
+  between two writes, a late callback). `outside`: an outside answer that is valid but not what the code
+  assumes (a redirect, a stale local copy, two sources with the same derived key). `twice`: one rule enforced
+  in two places that disagree, a missing capability that leaves a silent empty state, focus lost after a
+  dialog. `settle`: a record deleted or marked done before the work it protects is safe (a journal row, a
+  retry marker, a lock, a temporary file); the owner settled on 2026-12-02 that it waited for the next
+  version of detective. Each unit was told that another reviewer covers everything else and that it looks
+  for one kind of defect only. The K9 calls ran side by side with the review call, over the same diff and
+  checkout, and their findings joined the same judge (when on), deduplication and comment.
+- **Settings.** `mode: detective` in `.wachiman.yml`, read at the base commit so a pull request could not
+  switch its own review; an unknown value was ignored with a warning and the review ran as patrol. The caller
+  workflow's `mode` input became `WACHIMAN_MODE`. Precedence, highest first: a command on one pull request
+  (`/wachiman detective`, short for `/wachiman review --mode detective`; `detective` a subcommand like
+  `review`, under the `/wachiman` name); the input or `WACHIMAN_MODE`; the file at the base commit;
+  `patrol`. Locally `wachiman local --mode detective` or `WACHIMAN_MODE=detective`. The command was the cheap
+  way to try it: the repository stayed on patrol and the owner paid four times only where they chose
+  (decided by the owner on 2026-12-02). Today these words still parse, as `patrol`, with a notice
+  ([configuration](../configuration.md#review-modes)).
+- **Budgets and the gate.** Both modes shared `batch_budget_usd` (0.75, capping each call, K9 included),
+  `budget_usd` (3) and `auto_budget_usd` (6); K9 calls counted against all three, and the per-call cap is
+  soft for Claude, so a review could pass either by one call's overshoot. Measured: $1.45 per pull request on
+  average over four, $2.75 on one large pull request, both under $3. The room gate counted K9 calls only for
+  batches that would run them: a pull request patrol would review for $0.90 was estimated at about $3.60 in
+  detective and skipped with a priced comment whose approval command kept the mode,
+  `/wachiman detective --budget N --head <sha>`. Near the review's budget, a batch whose room could not fund
+  its K9 units at the start floor but could fund the review call ran the review call alone (`skipK9`, still
+  true).
+- **Later pushes.** Every call of a batch read only what changed since the last reviewed commit, and the K9
+  units ran again on that new part; after a rebase, files whose change differs were read with their whole
+  pull-request diff, and an uncomparable last reviewed commit meant a whole review
+  ([incremental review](../features/incremental-review.md)).
+- **The comment and the record.** The footer was to read `Mode: detective (patrol + 3 K9 units)` next to the
+  cost; a patrol footer was unchanged (today: `patrol + N K9 units[, M K9 calls dropped]`, only when a unit
+  ran). Findings were not labelled by the call that found them (since then [finding
+  sources](../features/finding-sources.md) records it, and only own-prompt findings are marked). The run's
+  cost included every call, and the `/2` result recorded `provider.mode` and `provider.k9Units` (still in
+  `src/formats.ts`).
+- **Compatibility.** A repository that set nothing ran today's engine; the one change it saw was that a push
+  no longer cancelled a running review. Turning detective off was deleting one line. The opt-in rule asked for
+  an off-state test (no `mode`: exactly one model call per batch, no K9 prompt built) and a changelog line.
+- **Implementation sketch, as built then.** `src/lenses.ts` held the units and their prompt, the mode fixed the
+  list and `WACHIMAN_LENSES` still replaced it; `mode` joined the `.wachiman.yml` reader (base commit), the
+  `mode` input of `review.yml`, `review-platform.yml` and the generated `wachiman-platform.yml`, `--mode` on
+  the CLI and the `/wachiman review` parser, and the `/wachiman detective` subcommand; the estimate added K9
+  calls for batches that would run them; the footer and run record named the mode; docs gained a "Review
+  modes" section in `docs/configuration.md`, the input row and a detective section in `docs/costs.md` (that
+  section is gone with the mode). Tests: the off-state test; precedence (command, input, file, default); an
+  unknown value falls back to patrol with a warning; the estimate counts K9 calls only on batches with code.
+- **Out of scope then:** the multi-agent `squad` (name reserved, not designed); choosing lenses one by one in
+  `.wachiman.yml`; changing patrol's prompts, model or price; a different model for the lens calls.
+- **Open question then:** does an order of priorities inside patrol's single call (runtime defects first,
+  then contracts and tests that assert the wrong thing, then documentation and style) change the share of
+  important findings at patrol's price? Answered by
+  [a priority order in patrol](2026-12-02-priority-order-in-patrol.md): no detectable effect on catches
+  (8 of 24 against 7 of 24), more minor findings.
+
+### How the K9 hook handles failure, time and cost (current)
+
+These rules hold today for units selected with `WACHIMAN_LENSES` (`reviewBatch`, `settleK9Calls`,
+`reviewBatchBackingOff` in `src/engine.ts`); code comments point here.
+
+- **Time.** The K9 calls run in parallel with the review call, so wall-clock time grows little: 73 to 177 s
+  against 53 to 165 s per pull request in the 2026-12-02 measurement.
+- **Failures.** Each K9 call is capped by `batch_budget_usd`. A unit that fails or is cut at its cap is
+  dropped; its cost still counts and the footer says how many K9 calls were dropped. When the batch's review
+  call fails, returns nothing or is cut at its cap, the K9 findings already paid for are still posted and the
+  batch's files do not count as reviewed: they are carried to the next review for the review pass they
+  missed. K9 findings never mark a file as reviewed; only the review call does. The K9 calls are settled
+  before the review call's outcome is handled, so their cost counts whatever happens to it.
+- **Retries.** The retry of a batch's unaccounted-for files runs no K9 units. After a rate limit, the one
+  retry runs the review call again and only the units that failed or gave no output; a unit cut at its cap is
+  not rerun (it would meet the same cap) and stays dropped.
+- **Scope.** K9 units run only on batches with at least one code file, never on a batch of documentation and
+  tests alone, and never on replies to review threads.
+
+Known limits recorded on 2026-12-02 (not re-measured since; the last one is still described in
+[reviews on push](../features/review-on-push.md#how-it-works)):
+
+- Nothing records which files each K9 unit covered, so a dropped unit's files are not revisited.
+- A rebase, or a last reviewed commit that cannot be compared, can make a re-review read the whole pull
+  request without warning before it spends.
+- The spend of a run that posts nothing (a failed post) is not counted against `auto_budget_usd`.
+- A call cut at its cap that the gap retry runs again gets a second full cap.
+- A run started by `opened` or `ready_for_review` does not wait; it stops when the engine sees the head moved
+  and a run of the newer head exists, and a push that lands after that check, before the engine reads the
+  head, can still leave it reading the older commit's files. The window is seconds long.
+
+### Designed, not built
+
+- Showing the mode in the dashboard and the spend ledger, to see what detective cost over time, was
+  follow-up work; neither shows it (`src/usage/` records the model, not the mode). Moot since the mode was
+  retired, unless the K9 hook returns as a setting.
+- Whether this repository turned detective on first was left to the owner; it never did.
 
 ### Alternatives rejected for the mode setting
 

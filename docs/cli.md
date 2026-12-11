@@ -1715,7 +1715,7 @@ finding at `blocker` or `fix` that the model left under another topic is rewritt
 [review-policy.md](review-policy.md). [precision](precision.md) tabulates verdicts by confidence
 so the rule can be checked. A finding
 without a confidence (the engine's own notices, reviews from before the field existed) shows none. The decision
-is in the [flow questions spec](specs/2026-10-31-flow-questions-and-evidence-design.md), decision 9.
+is in the [flow questions design](research/2026-12-11-review-questions-record.md#the-flow-questions-and-evidence-design-of-2026-10-31-in-full) (`confidence` on findings).
 
 A repository's focus file (`.github/wachiman.md`) may say what to look for, but it may not add
 severities, topics or confidence levels: a label means the same thing in every repository that

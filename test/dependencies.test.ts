@@ -159,7 +159,7 @@ describe("the usage log stays out of GitHub Actions", () => {
     expect(adminLoader).toContain('"./usage/admin.ts"');
     expect(specifiers(join(SRC, "usage-admin.ts")).filter(({ spec }) => /usage\/admin/.test(spec))).toEqual([]);
     const roots = [join(SRC, "cli.ts"), join(SRC, "local.ts"), join(SRC, "local-ask.ts"), join(SRC, "loop", "command.ts")];
-    // Why only src/usage/ here: spec, AC9.
+    // Why only src/usage/ here: usage log record, AC9.
     expect([...staticClosure(roots)].filter((f) => f.startsWith(USAGE_DIR)).map(rel)).toEqual([]);
     const loader = readFileSync(join(SRC, "local-usage.ts"), "utf8");
     expect(loader).toContain('"./usage/store.ts"');

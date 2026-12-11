@@ -17,7 +17,7 @@
 | --- | --- |
 | Result | Detective caught **2 of 6** escaped bugs, patrol **0 of 6**, blind-scored. Detective was also partly right on 2 more cases, patrol on 1. |
 | What it means for a user | Nothing changes for a normal user: patrol stays the default and is unchanged, and detective is opt-in. Detective is an initial improvement, not yet everything we want from the reviewer: a promising step. |
-| Cost | About **$0.98 a review against $0.38**, 2.6 times as much (API-price estimate, Sonnet 5.5, effort high). The [review-modes spec](../specs/2026-12-02-review-modes-design.md) says "about 4x"; on these six cases it was 2.6x. |
+| Cost | About **$0.98 a review against $0.38**, 2.6 times as much (API-price estimate, Sonnet 5.5, effort high). The [review mode as designed](2026-12-12-k9-units-record.md#the-mode-as-designed-2026-12-02) says "about 4x"; on these six cases it was 2.6x. |
 | Time | Detective adds no time: the K9 units run in parallel with the patrol call. Mean engine time 137 s for patrol and 118 s for detective; the difference is run-to-run variance (detective faster on 4 of 6 cases, slower on 2), not a speed-up. |
 | Margin | The decision rested on one judgment. On the ssh stale-PID case, patrol's finding mentioned the recycled PID as a side remark and was scored partial. Counted as caught, the difference is 1, which the rule calls inconclusive. |
 

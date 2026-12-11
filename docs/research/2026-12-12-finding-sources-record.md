@@ -5,8 +5,10 @@ This page keeps the context, the history, a deviation from the roadmap and the o
 
 ## Why findings record their sources
 
-Proposed on 2026-12-03 (design: [own review prompt spec](../specs/2026-12-03-own-review-prompt-design.md),
-layer 1). Before it, a detective review made several calls per batch, the normal patrol call and one per K9
+Proposed on 2026-12-03 (design: layer 1 of the own review prompt spec, kept in the
+[own prompt record](2026-12-12-own-prompt-record.md#the-design-in-detail)). The index was at schema version 3,
+with no source, provider or model column in its `findings` table, and no field of `Finding`, `ResultFindingV2`
+or `VerifiedFields` recorded a call. Before it, a detective review made several calls per batch, the normal patrol call and one per K9
 unit, and their findings were joined into one list with no label (`settleK9Calls` and `reviewBatch` in
 `src/engine.ts`). Deduplication kept one finding per path, line and topic, the more severe, and dropped the
 other (`dedupeFindings`). After that, nothing said which call found a defect, or that two calls found the
@@ -33,7 +35,7 @@ the branch of the open pull request `fix/k9-findings-and-dedupe`"; it is on `mai
 ## The tie order against the roadmap
 
 The recall roadmap's wave 0, change 3
-([plan](../plans/2026-12-06-recall-roadmap/01-ola0-context-graph-and-k9.md)) kept verified K9 findings
+([plan](2026-12-12-recall-roadmap-record.md#wave-0-free-fixes)) kept verified K9 findings
 outside the batch (`batchFileFindings` with `allFiles`) and asked for `k9:*` to win a severity tie, ordering
 the narrower call before confidence and putting the engine last. The code follows the 2026-12-06 tie rule
 instead: confidence before the narrower call, and the engine's notice above the patrol call. Code wins.

@@ -1,6 +1,6 @@
 # Own prompts, a second reviewer and cheap watchers: what is known and what to measure
 
-Working record for the [own review prompt design](../specs/2026-12-03-own-review-prompt-design.md),
+Working record for the [own review prompt](../features/own-prompt.md) ([design in detail](2026-12-12-own-prompt-record.md#the-design-in-detail)),
 started 2026-12-03. It holds what the design left as experiments. Nothing in it is a product
 decision. Add to it as measurements come in.
 

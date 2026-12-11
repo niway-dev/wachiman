@@ -3,7 +3,7 @@
  *
  * The choice lives in the user's Wachiman home (`telemetry.json`), never in a repository, so a pull
  * request cannot turn it on. Unset (no file, or a file that is not exactly a choice) means never
- * asked, and never sends. See docs/specs/2026-11-24-optional-usage-telemetry-design.md.
+ * asked, and never sends. See docs/features/telemetry.md.
  */
 import { randomUUID } from "node:crypto";
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";

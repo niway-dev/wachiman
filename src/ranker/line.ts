@@ -1,4 +1,4 @@
-/** The one `Ranker:` line, printed next to the cost line whenever the ranker was on: docs/specs/2026-12-04-jev-finding-ranker-design.md, "Calls and failure". It never holds the key. */
+/** The one `Ranker:` line, printed next to the cost line whenever the ranker was on: docs/features/ranker.md, "How it works", and docs/research/2026-12-12-ranker-record.md, "Design details" (status order). It never holds the key. */
 import { formatTokens } from "../cost";
 import type { RunRanker } from "../formats";
 

@@ -66,7 +66,7 @@ PR 1 and isolate sequencing in probes.
 | Codex | Static base instructions and stable front of user input. | Usage from the tested CLI, model, auth and cache policy. The current adapter's estimated write pricing cannot establish the selected TTL. |
 | Gemini | Engine calls with stable input. Explicit cache only on a qualified model and endpoint. | Cache create/storage/expiry and usage, with endpoint-specific rates. Include any extra requests in the cost. |
 
-See [Plan 1](2026-12-05-plan-1-provider-request-and-cache-prefix.md) for the exact layout and
+See [Plan 1](../research/2026-12-12-static-system-prompt-record.md) for the exact layout and
 [Plan 2](2026-12-05-plan-2-multi-provider-native-adapters.md) for auth and native capabilities.
 A provider may change the tool list, schema envelope, instructions or request boundaries before
 sending user text. Byte-equal strings in Wachiman do not establish cross-call cache reuse.
@@ -94,7 +94,7 @@ sending user text. Byte-equal strings in Wachiman do not establish cross-call ca
 
 One PR (`wachiman` `8b13b50`, 12 files, +333/−38), one batch, Sonnet 5.5 `high`, graph off, one
 run per arm, $0.325 control versus $0.443 split (+36.6%). Full table in
-[Plan 1](2026-12-05-plan-1-provider-request-and-cache-prefix.md#live-gate).
+[Plan 1](../research/2026-12-12-static-system-prompt-record.md#live-gate).
 
 - cacheWrite rose 61,706 → 79,988 (+29.6%) and cacheRead rose 439,305 → 747,776 (+70.2%). Both
   arms returned valid JSON and reviewed 12/12 files.
