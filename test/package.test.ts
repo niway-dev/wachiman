@@ -34,7 +34,7 @@ describe("package.json", () => {
     expect(pkg.engines).toEqual({ bun: ">=1.4.5", node: ">=20" });
   });
 
-  test("depends on bun (docs/features/distribution.md), chalk and @clack/prompts (docs/architecture.md), each at one exact version, and on nothing else", () => {
+  test("depends on bun (docs/features/distribution.md), chalk and @clack/prompts (docs/features/runtime-and-dependencies.md), each at one exact version, and on nothing else", () => {
     expect(Object.keys(pkg.dependencies).sort()).toEqual(["@clack/prompts", "bun", "chalk"]);
     for (const version of Object.values<string>(pkg.dependencies)) expect(version).toMatch(/^\d+\.\d+\.\d+$/);
     for (const key of ["optionalDependencies", "peerDependencies", "bundledDependencies", "bundleDependencies"])
