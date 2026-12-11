@@ -1,10 +1,11 @@
 # ADR 0062: A review the run cannot pay for in full is skipped, and the operator approves a budget for one head
 
-- **Status:** proposed 2026-11-21. Amends the fixed-dollar size gate (its decisions 3, 4, 5, 6, 7, 8
-  and 10 and the rejected alternative "Ask in the pull request before reviewing"), which
-  [spend limits](../features/spend-limits.md#decisions) keeps as unnumbered bullets and the
-  [spend-limits record](../research/2026-12-12-spend-limits-record.md#the-first-form-a-fixed-dollar-gate-replaced)
-  keeps in full, with its original numbering. Builds on
+- **Status:** proposed 2026-11-21. Amends the fixed-dollar size gate: the gate itself, what happens above it,
+  the one input that lifts it, no unlimited value, the partial review between budget and gate,
+  re-reviews and the ceiling, local runs, and the rejected alternative "Ask in the pull request
+  before reviewing". The [spend-limits record](../research/2026-12-12-spend-limits-record.md#the-first-form-a-fixed-dollar-gate-replaced)
+  keeps that first form as unnumbered bullets, and
+  [spend limits](../features/spend-limits.md#decisions) keeps what survived. Builds on
   [spend limits](../features/spend-limits.md) (the per-pull-request ceiling)
   and [incremental review](../features/incremental-review.md#decisions)
   (a partial review resumes on the next push).
@@ -14,7 +15,7 @@
 ## Context
 
 The first fixed size gate (spend-limits record) made the size gate never lower than what a run may spend, and kept a partial review for
-every estimate between the run budget and the gate (its decision 7). With the defaults
+every estimate between the run budget and the gate. With the defaults
 (`budget_usd` $3, `size_gate_usd` $6) a pull request estimated anywhere from $3 to $6 starts a
 review it cannot finish.
 
@@ -66,8 +67,8 @@ configured `operator` may start a review from a comment today (`comment` in `src
    unread files (incremental review) and may spend up to `N` again, because a rerun is the operator's own
    action. When the unread list is over the incremental review's 10,000-character marker cap (about 110 files),
    no marker is written and a rerun reviews the whole pull request again; the comment of that
-   partial review says so, and the operator decides whether to rerun. The ledger still applies; `--force` stays the only way past it. This amends the size-gate
-   decision of the [first form](../research/2026-12-12-spend-limits-record.md#the-first-form-a-fixed-dollar-gate-replaced) ("the largest a run can spend is still `budget_usd`"): the largest is now `budget_usd`,
+   partial review says so, and the operator decides whether to rerun. The ledger still applies; `--force` stays the only way past it. This amends the first form's
+   [no-unlimited-value rule](../research/2026-12-12-spend-limits-record.md#the-first-form-a-fixed-dollar-gate-replaced), under which the largest a run can spend was still `budget_usd`: the largest is now `budget_usd`,
    or the approved `N`, which is itself a number at or below `approve_max_usd`. No value is
    unlimited.
 4. **The budget is soft and the comment says so.** A provider call can finish above its cap (the
