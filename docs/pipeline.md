@@ -13,6 +13,8 @@ is not a required check. A finding labelled "Blocker" is a severity word, not a 
 ## Thesis
 
 The model only judges. Everything that code can decide, code decides, before and after the call.
+"Code decides" means code governs execution (what runs, with what money and tools); it never meant
+that a score understands semantics, so judging what a change does stays with the model.
 A model that is handed a whole pull request chooses what to read, rations its own effort, and
 posts in an inconsistent shape: some files get read closely, some not at all, and nobody can tell
 which. So the engine picks the files, orders them by a path-based risk guess, cuts them into batches,
@@ -327,11 +329,10 @@ All names are in `src/engine.ts` unless a file is given.
 
 ## The review core and its ports
 
-[local review](features/local-review.md)
-decision 1 cuts the pipeline above into a source-neutral core and two adapters around it: the
+[The review core](features/review-core.md) cuts the pipeline above into a source-neutral core and two adapters around it: the
 GitHub connector and sink, and the `local-git` connector with the terminal, Markdown and JSON
 sinks of `wachiman local` (added by [#112](https://github.com/niway-dev/wachiman/pull/112),
-[local review](features/local-review.md)). The two formats are public and versioned: see
+[review core](features/review-core.md)). The two formats are public and versioned: see
 [docs/formats](formats/README.md).
 
 **The history** (`src/history/`, [review history](features/history.md))
@@ -346,8 +347,10 @@ sentence the prompt's first line uses ("pull request #7 in o/r"); `change.head.s
 from the base commit by the connector ([repository settings](features/repository-settings.md)); `headDir`, the checkout the agent reads, the
 evidence searches and the citations are checked against (in memory only, never written to a
 file); and `scope`. Optional, because a host or a local branch may not have them: `title`,
-`description` and `author` (they become `pr.json`), `identifier`, a file's `patch` (absent for a
-binary or too-large file, as GitHub sends it) and blob `sha`, `since` (the incremental context)
+`description` and `author` (they become `pr.json`), `identifier`, a file's `patch` (the GitHub
+connector leaves it out where GitHub sent none: a binary or too-large file; the `local-git`
+connector leaves it out only for a binary file, a pure rename or a mode change, and sends every text
+diff whatever its size, see [review core](features/review-core.md)) and blob `sha`, `since` (the incremental context)
 and `conversation` (the open threads). The GitHub connector, `githubReviewInput`, maps what
 `review()` already read through `gh` onto the input; it makes no call of its own.
 
@@ -412,7 +415,9 @@ same `ReviewInput` from a clone, reading it with `git` only (the minimal environ
    `git read-tree <head>` fills the index from the tree, and the index is trimmed to the files
    `tar` extracted (submodule gitlinks and `export-ignore` paths are dropped). If `read-tree`
    fails (a partial clone without the tree objects) it falls back to `git add -A -f`: slower, same
-   result, never a fetch. `git grep` then sees exactly the archived files. Each step may run for
+   result, never a fetch. (`git add -A -f` was the first design: it rehashed every file and took
+   about 50 s on a 32k-file repository, past the fixed 60 s timeout of the time,
+   [#193](https://github.com/niway-dev/wachiman/issues/193).) `git grep` then sees exactly the archived files. Each step may run for
    60 s plus 3 ms per file of the head (`snapshotTimeoutMs`); a step that times out is an error
    naming the step and the file count. A snapshot that differs from `git ls-tree` of the head
    (`export-ignore`, submodules) is a warning.

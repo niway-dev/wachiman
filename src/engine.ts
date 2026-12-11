@@ -4201,7 +4201,7 @@ export function approvalBudget(estimateUsd: number, roomOf: (total: number) => n
 }
 
 /**
- * The review core (docs/features/local-review.md): from a `ReviewInput` to a `ReviewResult`, with no
+ * The review core (docs/features/review-core.md): from a `ReviewInput` to a `ReviewResult`, with no
  * knowledge of where the change came from or where the result goes. Filtering, scope, batching,
  * instructions rendering, evidence, data-path questions, the prompt, the provider calls, output
  * checks, coverage, the one retry, budget arithmetic, merging, the confidence rule, dedupe, the

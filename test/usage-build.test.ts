@@ -1,4 +1,4 @@
-/** Guards the built usage store module (docs/features/runtime-and-dependencies.md). */
+/** Guards the built usage store module (docs/features/usage-store-build.md). */
 import { afterAll, describe, expect, test } from "bun:test";
 import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";

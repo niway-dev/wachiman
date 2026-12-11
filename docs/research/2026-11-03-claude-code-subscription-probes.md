@@ -99,7 +99,7 @@ the isolated profile, no API key. Target: kaipu-record #386 at its only commit `
 | Cost reported | $0.04 | $0.18 (`total_cost_usd`, API-equivalent) |
 | Findings | 3 × consider (bug, tests, cleanup) | 2 × consider: the same bug and the same test finding; the cleanup finding missed |
 
-Coverage 6 of 6, no errors, no `projects/` transcript. The kill condition cannot be judged:
+Coverage 6 of 6, no errors, no `projects/` transcript. The [kill condition](2026-12-11-review-core-record.md#local-and-posted-reviews-of-the-same-commits-the-kill-condition-and-level-c) cannot be judged:
 neither review has a finding above `consider`. One pull request and two engine versions make this
 a smoke test, not a comparison; level c proper still runs once the local connector exists.
 

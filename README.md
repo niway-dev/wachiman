@@ -276,14 +276,26 @@ Alternatives considered and rejected:
   license, so the code never opens.
 - **Closed source:** users give the tool an API key and need to read what runs with it.
 
+What the change costs, accepted with it:
+
+- **Not open source.** Some developers will decline to contribute or will fork the last AGPL version.
+- **Past versions stay forkable.** Anyone may keep using, modifying and forking releases up to v1.3.0
+  and earlier commits under the AGPL, including to run a hosted service if they publish their
+  modifications. The change protects new work only.
+- **The protection is two years per version.** After that, a competitor may offer that version
+  commercially under Apache 2.0.
+
 The license is not enforced by license keys, feature gating or telemetry, it does not change the terms
-of anything already published, and the project does not call itself open source.
+of anything already published, and the project does not call itself open source. Release notes and
+every public page say it plainly: "free to use" always stands next to the competing-use limit, and past
+versions are named as AGPL.
 
 The choice is reopened when two organizations or contributors the project wants decline in writing
 because the license is not OSI-approved; when a competing use appears and the license gives no
 practical remedy; when two years pass with no commercial license requested and no competing product
 (then consider granting Apache 2.0 for all earlier versions); or when a lawyer's review finds the FSL
-text or the contributor agreement unsuitable for the licensor's jurisdiction.
+text or the contributor agreement unsuitable for the licensor's jurisdiction; or when the Functional
+Source License publishes a new version.
 
 ### Licensing history
 
@@ -292,7 +304,16 @@ remains available under GNU AGPL version 3 or any later version, as stated in th
 LICENSE files. The
 `LICENSE` file inside each release tag says which license that release carries. The reason for the
 change is given under [Why this license](#why-this-license). Rights already granted under the AGPL are
-not withdrawn by the change.
+not withdrawn by the change. Those releases shipped a `LICENSE` that said "version 3 … or any later
+version", while their `package.json` said `AGPL-3.0-only`.
+
+When the license changed (2026-11-01) there was one copyright author (the only other commits were two
+Dependabot bumps of a workflow action), no outside contributions, forks or stars, and no dependency whose
+license limited the choice, so the change needed nobody else's consent.
+
+`LICENSE` stays verbatim: it is the unmodified official FSL-1.1-ALv2 template with the licensor "Niway
+S.A.C." and the year 2026, and no other word of it changed. The licensing history lives here and in the
+changelog, never in `LICENSE`.
 
 Benchmark reports and the review dataset live in
 [niway-dev/wachiman-benchmarks](https://github.com/niway-dev/wachiman-benchmarks); they moved there

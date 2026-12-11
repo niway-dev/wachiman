@@ -1,26 +1,22 @@
 ---
 title: Runtime and dependencies
-description: Why the engine is TypeScript on Bun, which packages it may use and where, and how the one built module (the usage store) is produced and checked.
+description: Why the engine is TypeScript on Bun, which packages it may use and where, and why each was approved. The one built module has its own page.
 lastVerified: 2026-12-11
 paths:
   - package.json
   - test/dependencies.test.ts
   - src/vendor/tree-sitter/
   - src/wizard/style.ts
-  - scripts/build-usage.ts
-  - scripts/usage-bundle-size.ts
-  - src/usage/sqlite-storage.ts
-  - src/usage/generated/
 ---
 
 # Runtime and dependencies
 
 ## What it does
 
-The engine is TypeScript run directly by Bun, with no build step except one: the usage store.
-The rule that gates every package is the "Dependencies need the owner" invariant in
-[architecture.md](../architecture.md); this page holds its reasons, the import boundaries, and how
-the usage store is built.
+The engine is TypeScript run directly by Bun, with no build step except one:
+[the usage store build](usage-store-build.md). The rule that gates every package is the
+"Dependencies need the owner" invariant in [architecture.md](../architecture.md); this page holds its
+reasons and the import boundaries.
 
 ## How it works
 
@@ -35,7 +31,7 @@ the usage store is built.
 
 | Package | Version | Why | Where it may be imported |
 | --- | --- | --- | --- |
-| `bun` | 1.4.5 | The runtime, installed by npm so `npm i -g wachiman` works ([distribution](distribution.md)) | Nowhere: `bin/wachiman.js` runs it |
+| `bun` | 1.4.5 | The runtime, installed by npm so `npm i -g wachiman` works ([npm package](npm-package.md)) | Nowhere: `bin/wachiman.js` runs it |
 | `chalk` | 5.6.2 | Colors for the interactive and help screens, instead of hand-written escape codes | `src/wizard/` only (`style.ts`) |
 | `@clack/prompts` | 1.9.0 | The prompt screens of the launcher, `init` and `setup`, instead of hand-rolled arrow keys. Its own packages resolve within its version ranges; `bun.lock` is not committed | `src/wizard/` only (`ui.ts`, by dynamic `import()`) |
 | `web-tree-sitter`, `tree-sitter-typescript` and `tree-sitter-go` grammars (vendored, not in `package.json`) | 0.25.10, 0.23.2, 0.25.0 | The parser for the context graph; runtime, types, WASM and licence under `src/vendor/tree-sitter/`, each file's sha256 in `MANIFEST.json` | `src/syntax/` only |
@@ -52,34 +48,13 @@ the usage store is built.
   `scripts/verify-package.sh` installs the packed tarball and loads the real packages from it.
 - **Color.** `chalk` does not read `NO_COLOR`, so `src/wizard/style.ts` decides the level (not a
   terminal, `TERM=dumb`, or a non-empty `NO_COLOR` means none) and hands chalk that level.
-- **The usage store build.** `bun run build:usage` (`scripts/build-usage.ts`) builds
-  `src/usage/store-entry.ts`, its `.sql` queries and Reylo's migration runner with `Bun.build` and
-  the `reylo/esbuild` plugin into `src/usage/generated/store.generated.js`, committed with Reylo's
-  licence and a one-line `store.generated.d.ts` that re-exports `store-entry.ts` for the types. Reylo
-  reads each query's types from a database with the migrations applied, so the script applies
-  `src/usage/schema/migrations/*.sql` to a throwaway database in a temp folder and deletes it and
-  Reylo's `.cache` afterwards. It sets `REYLO_CONFIG` to `src/usage/.reylo.yaml` and `DATABASE_URL`
-  to that database for its own process only, because the push hook allows no new top-level entry.
-  It changes into the repository root first, since Bun writes each bundled file's path relative to
-  the working directory into the output. Only a successful build replaces the committed files.
-- **Type check of the store.** `bun run check:usage` runs the same set-up, then `tsc`, and counts only
-  diagnostics of files under `src/usage/` and of `scripts/usage-schema-fixture.ts`; the root `bun
-  check` judges the rest.
-- **CI.** The `usage` job of `ci.yml` rebuilds the store and fails when anything under
-  `src/usage/generated` changed. It also compares the built file's size with the base branch tip's
-  (`scripts/usage-bundle-size.ts`) and fails above 20 % growth, unless the PR has the
-  `usage-bundle-growth` label.
 
 ## Contracts
 
-- The built store imports no package, only `bun:sqlite` and `node:*`, and reads no environment: the
-  caller passes the connection, `WACHIMAN_HOME` and the settings. A test checks it on every build.
-- The engine and the providers never load the store; only laptop entry points do, by dynamic import,
-  so GitHub Actions never runs it.
-- Reylo 0.9.0 embeds migrations in a bundle only for a Durable Object's storage, so
-  `src/usage/sqlite-storage.ts` shows a `bun:sqlite` database to the embedded runner in that shape. It
-  hands a migration's whole text to `db.run`, so a multi-statement migration runs every statement;
-  only the runner's own single `select` or `pragma` returns rows.
+- Vendored files count as dependencies for review and licensing: each needs an approval row, a sha256
+  in its `MANIFEST.json` and a licence file.
+- Every dependency must be compatible with the FSL-1.1-ALv2 license; one under the AGPL, GPL or SSPL
+  conflicts with it ([CONTRIBUTING.md](../../CONTRIBUTING.md)).
 
 ## Decisions
 
@@ -97,22 +72,16 @@ the usage store is built.
   hash manifest. *Rejected:* admitting a package after a measured experiment, the earlier rule.
   *Reopen when:* a listed package has a vulnerability or a malicious release, its licence stops
   fitting the FSL terms, or the terminal screens are no longer worth a dependency tree.
-- **The usage store is built ahead of time and committed.** The build is byte-reproducible (two
-  checkouts at different paths gave the same bytes), so CI can compare it, and the package ships it
-  with no build at install or publish time. *Rejected:* loading Reylo at run time; Reylo's runtime
-  preload, which reads `DATABASE_URL` from the user's shell and opens that database; emitting
-  declarations instead of a pinned compiler step, which would leave the store's own code untyped.
-  *Reopen when:* the built module imports anything besides `bun:sqlite` and `node:*`, reads the
-  environment, or needs Reylo installed to run; or Reylo stops being maintained.
+  Evidence: [record](../research/2026-12-11-runtime-and-dependencies-record.md#how-the-dependency-rule-changed).
+- **Provider adapters are TypeScript too.** Every adapter is a TypeScript module behind the
+  `ProviderAdapter` interface (`src/providers/types.ts`), so one runtime drives them all. *Rejected:* a
+  second implementation language for adapters. *Reopen when:* a provider adapter needs a runtime Bun
+  cannot drive.
 
 ## Gotchas
 
-- Reproducibility was checked on Linux only; CI on Linux is the authority.
-- If the byte comparison fails with no change to `src/usage/`, suspect the Bun that built it
-  (`bun --version`), then the platform, then a stale `node_modules/reylo`; `git diff` on the
-  generated file shows which moved (a path comment, a Reylo helper, or the embedded SQL). `reylo`
-  and its native engine are exact pins and `typescript` takes no part in the build.
-- The `usage` job reads the growth label from the push that started it: add the label, then push
-  again. A re-run does not see it.
-- A new file outside `src/usage/` in `src/usage/tsconfig.json`'s `include` needs the same entry in
-  the filter of `scripts/build-usage.ts`, or its errors are dropped.
+- `chalk` does not read `NO_COLOR` on its own (checked on 5.6.2 and 6.0.1); `src/wizard/style.ts` must
+  keep deciding the level, so the packages never decide whether color is allowed.
+- `@clack/prompts` pulls `@clack/core`, `sisteransi`, `fast-string-width`, `fast-string-truncated-width`
+  and `fast-wrap-ansi` within its own version ranges, and `bun.lock` is not committed, so those resolve at
+  install time. All are MIT-licensed.

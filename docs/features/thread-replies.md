@@ -49,7 +49,7 @@ keeps the rules behind it.
 
 - **Replies from people with access only:** the model reads replies from OWNER, MEMBER and
   COLLABORATOR only. A stranger's reply on a public repository never reaches the model
-  (`openBotThreads`).
+  (`openBotThreads`). Other bots' comments are never read.
 - **The operator starts a run:** a reply starts a thread run only when the operator wrote it. The
   engine checks the same login before it reads anything.
 - **Only threads the engine handed over:** a reply for a comment id the model made up is dropped,
@@ -62,13 +62,19 @@ keeps the rules behind it.
 
 ## Decisions
 
+- **A reply is answered without waiting for a push.** An author who answers a finding and pushes nothing
+  would otherwise get no answer, while competing reviewers answer within minutes. *Rejected:* reading
+  replies only in the next push review (a reply without a push stays unanswered). *Reopen when:* the
+  operator marks thread-run replies wrong more often than review findings; then stop answering without
+  a push. Evidence: [record](../research/2026-12-11-thread-replies-record.md#why-replies-are-answered-without-a-push-kaipu-record-475).
 - **Report, never resolve.** The reply often comes from an agent acting as the owner. A model that
   judged a fix "done" and that agent can share the same mistake, and a wrong resolve hides a finding
   the reviewer exists to show. *Rejected:* resolving on the model's judgment, as Pullfrog does (fewer
   open threads, but one wrong resolve hides a finding); resolving on an operator `Verdict:` reply
-  (not built; verdicts only feed the precision count). *Reopen when:* a sample of 50 or more
-  model-judged "appears addressed" replies shows under about 5% wrong, so automatic resolution
-  for that case is worth considering.
+  (not built; verdicts only feed the precision count). It gives up a short thread list: the owner, or the
+  owner's reply agent, resolves what the model reports as addressed. *Reopen when:* a sample of 50 or more
+  model-judged "appears addressed" replies shows under about 5% wrong; then consider automatic
+  resolution for that case, possibly as a team opt-in. Evidence: [record](../research/2026-12-11-thread-replies-record.md#why-wachiman-never-resolves-a-thread).
 - **Two replies per thread, counted from the thread.** The cap ends agent-to-agent loops across
   pushes, and the thread is the one state a cancelled run cannot leave stale. *Rejected:* a cap per
   round (two agents can still alternate across pushes); a counter in Wachiman's marker (it drifts
@@ -80,7 +86,7 @@ keeps the rules behind it.
   answered without the operator present; that needs its own trust decision.
 - **A thread run answers only a reviewed head and never cancels a review.** An unreviewed head is left
   to its push review, which reads the same replies. The thread group is separate, so a reply cannot
-  cancel the review of a push that arrived seconds earlier. *Rejected:* one concurrency group for
+  cancel the review of a push that arrived seconds earlier (an author's agent replies about 13 s after it pushes). *Rejected:* one concurrency group for
   reviews and thread runs. *Reopen when:* replies on unreviewed heads go unanswered in practice.
 - **A thread run counts against the pull request's automatic ceiling.** A thread that keeps getting
   replies could otherwise spend without limit. See [spend limits](spend-limits.md). *Rejected:* a
@@ -93,6 +99,8 @@ keeps the rules behind it.
   copy of the threads job. Change `review.yml`.
 - A caller written before the `pull_request_review_comment` trigger starts no thread run. See
   [upgrading.md](../upgrading.md#answering-thread-replies-without-a-push-pull_request_review_comment).
+- That a same-repository `pull_request_review_comment` run receives the repository's secrets is
+  documented by GitHub but not verified on a real install ([record](../research/2026-12-11-thread-replies-record.md#status-unclear-owner-to-confirm)).
 - A `Verdict:` reply does nothing to a thread. It only feeds the precision count in
   `src/precision.ts`.
 - A run that posts nothing still costs money, and its spend appears in no footer. The log line

@@ -2,8 +2,8 @@
 
 The research sections of the design specs for review history, the findings verifier, the daily
 spend limit and reviews on push, kept here when those specs were folded into their feature docs
-([history](../features/history.md), [verify](../features/verify.md),
-[spend limits](../features/spend-limits.md), [reviews on push](../features/review-on-push.md)).
+([history](../features/history.md) and [finding tracking](../features/finding-tracking.md), [verify](../features/verify.md),
+[spend ledger](../features/spend-ledger.md), [reviews on push](../features/review-on-push.md)).
 Text is as written at the time; claims marked unverified there are still unverified.
 
 The labels in this page (D5, D6, D7, D11, "open question 3", "the acceptance criteria") are the decision,

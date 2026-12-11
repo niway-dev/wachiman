@@ -67,20 +67,10 @@ Usage and flags are in [local-review.md](../local-review.md); this page keeps th
   retry message. Split indexes, unmerged paths, submodules and non-UTF-8 paths are refused.
 - **Cost is an estimate:** `--max-budget-usd` guards it, and calls, turns and time bound the run. A usage
   limit or sign-in stop ends with a partial report listing what was not reviewed; it never waits for a reset.
-- **Format versions only grow:** within one `format` string a version only gains optional fields;
-  removing, renaming, retyping or requiring a field makes a new version. Unknown versions are refused
-  (`src/formats.ts`; [formats](../formats/README.md)).
-- **Input files never carry `headDir`:** it is set in memory by the connector. `--input` refuses a file
-  that has it, or `ownPrompt`, and takes no `--base`, `--from`, `--commit` or paths (`readInputFile`
-  in `src/local.ts`).
+- **The core and its formats** are shared with the Actions review: see [review core](review-core.md).
 
 ## Decisions
 
-- **One review core for the Actions review and the laptop.** Both send the same prompts, so a
-  benchmark result applies to a local run and a prompt change is measured once. *Rejected:* a fake
-  `gh` answering from local git (keeps every pull request assumption), and a second pipeline for local
-  runs (two prompt assemblies drift). *Reopen when:* the core's output differs between the two modes
-  on the same commits in a way the inputs do not explain.
 - **The local provider is the subscription mode of the existing adapter, never a token reader.**
   Claude Code's terms forbid third parties from intermediating sign-in tokens, and the binary already
   runs, so Wachiman only launches it. *Rejected:* reading the OAuth token and calling the API directly
@@ -96,10 +86,13 @@ Usage and flags are in [local-review.md](../local-review.md); this page keeps th
   *Rejected:* reading the working tree directly (the diff and the files the agent reads would disagree
   during a 10-minute review); untracked files (their set is not pinned by the index). *Reopen when:* a
   user needs untracked files reviewed, which needs its own rule for what "untracked" means.
-- **Git output is pinned, not the developer's config.** A developer's `diff.external`, textconv or
-  colour setting would change the patches the review reads. The pinned flags (`-M`, `-U3`,
-  `--inter-hunk-context=1`) match GitHub's shape, so a local and a posted review see the same text.
-  *Rejected:* the default `git diff` (depends on config). *Reopen when:* GitHub changes its patch shape.
+- **Reviews run on request, never on every save.** A subscription is bounded by the plan's limits,
+  not dollars, and a many-batch run is already heavier than "ordinary, individual usage". Local is the
+  review before the pull request on the author's account; CI stays the record on the pull request for
+  everyone; where CI is not allowed, local is the whole product. The tool cannot check the account's
+  terms or training setting, so the guide explains them. *Rejected:* a watch mode or review on save
+  (spends the plan in the background). *Reopen when:* the plan terms define a heavier automated use.
+  Evidence and the open question about `wachiman loop`: [record](../research/2026-12-11-local-review-record.md#reviews-on-request-within-the-plans-limits).
 - **Account choice never comes from the reviewed repository.** A repository could otherwise pick the
   key or profile its own review uses. The binding lives in the home directory (`src/accounts/resolve.ts`).
   *Rejected:* a `.wachiman.yml` profile key ([repository settings](repository-settings.md)). *Reopen when:*
@@ -116,5 +109,8 @@ Usage and flags are in [local-review.md](../local-review.md); this page keeps th
 - **Working-tree review needs `HEAD`;** an unborn branch is a usage error (`src/connectors/working-tree.ts`).
 - **A review spans at most 250 commits** (`DEFAULT_MAX_DEPTH` in `src/connectors/local-git.ts`; `--max-depth`
   changes it for one run). Binary files, pure renames and mode changes stay in the file list with no patch.
+- **`Ctrl-C` needs its own path:** `spawnSync` blocks Bun's signal handlers, so the adapter throws
+  `InterruptedError` when `claude` dies of `SIGINT`, and `local` stops, removes the snapshot and exits 130
+  ([record](../research/2026-12-11-local-review-record.md#why-ctrl-c-needs-its-own-path)).
 - **Exit codes:** 0 when a report exists, including partial or usage-limited ones; 1 when no call
   produced a review; 2 for usage errors (`src/local.ts` header).

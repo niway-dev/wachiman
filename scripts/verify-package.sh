@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Install the packed tarball the way a user would and check that it runs. No model call and no
-# registry write. The package depends on the npm package `bun` (docs/features/distribution.md) and on `chalk` and
+# registry write. The package depends on the npm package `bun` (docs/features/npm-package.md) and on `chalk` and
 # `@clack/prompts` (docs/features/runtime-and-dependencies.md), so the default and `--without-bun` checks install
 # a copy of the tarball with its `dependencies` removed (npm cannot omit a regular dependency),
 # offline, from an empty cache, with the registry on a closed port and with --ignore-scripts: that is

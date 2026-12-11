@@ -31,17 +31,7 @@ account rule for `local` are in [cli.md](../cli.md); this page keeps the rules b
    report a `configDirectory` equal to the profile's directory. A binary that omits it leaves the
    profile `unverified`, which fails both `local` and `doctor`.
 5. Stderr names the profile, its kind, the rung that chose it and any lower rung it overrode.
-6. `setup` on a terminal runs the wizard: project, Claude account, checks. The wizard can create a
-   managed profile or register an existing directory, and saves that profile with the binding in
-   one locked write. With `--profile <name>` the setup writes only the binding, for a profile that
-   already resolves, and prints the doctor summary. If the account is still signed out after the
-   sign-in offer, the binding stays saved, `setup` prints the sign-in command, and it exits with the
-   doctor's code (1 when a required check fails).
-7. `profile create` makes a managed directory and starts `claude` in it. `profile login` starts the
-   official `claude` in the profile's directory, from an empty temporary folder, and never reads
-   the outcome.
-8. Writes take `config.json.lock` (created exclusively, waits up to 5 seconds), write a temporary
-   file, then rename it over `config.json` with mode `0600`.
+6. `setup`, `profile` and `project` create, bind and inspect profiles ([account setup](account-setup.md)).
 
 ## Modes & flags
 
@@ -68,11 +58,11 @@ account rule for `local` are in [cli.md](../cli.md); this page keeps the rules b
   note that its plugins are untested.
 - **Only a deliberate command stores a binary.** `profile add` or `setup` store it, and it must be an
   absolute existing executable, not a `.cmd`, `.bat` or `.ps1` shim. No environment variable names a binary.
+- **The `/1` result keeps its profile values:** a managed profile reports `provider.profile: isolated`,
+  an external profile or the built-in default reports `default` (`src/local.ts`); the named account
+  appears only in `/2` ([record](../research/2026-12-11-accounts-record.md#what-a-profile-does-to-the-result-format)).
 - **External directories stay where they are.** `profile add` refuses a relative, missing or
   home-internal directory, and Wachiman never writes into it. `profile remove` never deletes it.
-- **Writes refuse symlinks.** A symlinked `config.json` is refused, and a lock held by another
-  process is reported with its owner; Wachiman does not remove a lock it does not own.
-
 ## Decisions
 
 - **Profiles and bindings live in the home directory, keyed by repository identity.** A binding must
@@ -92,24 +82,32 @@ account rule for `local` are in [cli.md](../cli.md); this page keeps the rules b
   *Reopen when:* Claude Code stores sign-in in a location that survives a move.
 - **Wachiman confirms an account with `claude auth status` only.** That is the sign-in boundary the
   provider's terms draw for third-party tools. *Rejected:* reading the credential or account files to
-  confirm the account. *Reopen when:* `auth status` stops reporting `authMethod` or `configDirectory`,
-  or the terms change.
-- **A stale lock is never removed automatically.** *Rejected:* removing a lock by age or process id,
-  which can take a live writer's lock and lose its entry. *Reopen when:* crashed writers leave locks
-  often enough that the manual step becomes a routine support request.
-- **Creating a profile is a choice made in the wizard, never by a flag-only setup.** A profile
-  created or registered in the wrong place starts a sign-in nobody chose. *Rejected:* `setup --profile`
-  creating a profile when the name is unknown, or picking the first profile without a terminal (both
-  exit 2 instead). *Reopen when:* onboarding measurably stalls at the profile step.
-
+  confirm the account. This follows the terms' boundary; it claims no blanket approval for the product or
+  for any volume. *Reopen when:* `auth status` stops reporting `authMethod` or `configDirectory` (then
+  strictness is reconsidered, never silently loosened), or the terms change.
+  Evidence: [record](../research/2026-12-11-accounts-record.md#the-providers-terms).
+- **No environment variable names a binary.** A variable that names an executable is a path injection
+  surface with no owner, so only `profile add` or `setup` store a `binary`. *Rejected:* a
+  `WACHIMAN_CLAUDE_BIN` variable; a shell function, alias or wrapper script as the binary. *Reopen when:*
+  a supported install puts `claude` where no absolute path can name it.
+  Evidence: [record](../research/2026-12-11-accounts-record.md#no-environment-variable-names-a-binary).
+- **External directories are used as they are, never inspected.** Every real work directory is populated,
+  the hardening flags apply to every review, and the report does not call an external profile isolated.
+  *Rejected:* refusing populated external directories (would refuse every real one). *Reopen when:* the
+  populated-home harness shows a customisation reaching a review.
+  Evidence: [record](../research/2026-12-11-accounts-record.md#external-directories-are-not-inspected).
 ## Gotchas
 
 - The header comment of `src/profiles.ts` describes a `default` and `isolated` pair. Its
   managed-directory helpers (`profileDir`, `inspectIsolatedProfile`, `setupProfile`) are what `local`,
   `doctor` and `setup` still call; the header is out of date, the code is not.
-- `profile list` shows `~/.claude-<name>` directories in your home as external candidates. They are
-  not used until registered.
-- `--setup-profile` is an alias of `profile create`; it still works and stays out of the root help.
 - A binding to a deleted profile is not repaired by falling back. `project show` shows it, and
   `profile remove` drops every binding that names the profile.
+- A `claude` binary too old to report `configDirectory` leaves every profile on it `unverified`, so it
+  cannot run reviews until `claude` is upgraded ([record](../research/2026-12-11-accounts-record.md#older-claude-binaries)).
 - `local` refuses to start when `ANTHROPIC_API_KEY` is set, so the account rule never sees an API key.
+- A managed directory must not move either: the sign-in is keyed to its path, and Wachiman sets
+  `CLAUDE_CONFIG_DIR` itself because a shell function can override an inherited one
+  ([record](../research/2026-12-11-local-review-record.md#the-isolated-profiles-directory)).
+- If the populated-home harness ever shows customisations reaching a review, shrink the isolation claim
+  or require a dedicated directory ([record](../research/2026-12-11-local-review-record.md#if-the-populated-home-harness-fails)).

@@ -58,19 +58,19 @@
   start when `ANTHROPIC_API_KEY` is set, never reads OAuth tokens or `~/.claude` itself, and makes no GitHub
   request; a usage summary is sent only after opt-in. Code goes only to the user's Claude account. *Enforced by:* `src/local.ts` and its tests.
   *Rejected:* falling back to an API key. *Reopen when:* the terms for subscription use of Claude Code change.
-- **Bounds are work bounds:** `total_cost_usd` is an estimate, and a local run is bounded by calls, turns,
-  time and minutes. A quota or auth stop returns a partial result that lists the skipped files; the engine
-  never waits for a window. *Enforced by:* `src/local.ts`. *Rejected:* waiting for a quota window. *Reopen
-  when:* the binary stops reporting `total_cost_usd` under a subscription.
+- **Bounds are work bounds:** `total_cost_usd` is an estimate; a local run is bounded by calls, turns, time and
+  minutes. A quota or auth stop returns a partial result listing the skipped files; the engine never waits for a
+  window. *Enforced by:* `src/local.ts`. *Rejected:* waiting for a quota window. *Reopen when:* under a subscription the
+  binary stops reporting `total_cost_usd` or enforcing `--max-budget-usd`; then bound by work only ([record](research/2026-12-11-local-review-record.md#the-cost-estimate-on-a-subscription)).
 - **Local state stays local:** history (`~/.wachiman/history`) is written only with `--history` or
   `WACHIMAN_HISTORY=1`, by `local` and `history`, never in GitHub mode. Usage log (`~/.wachiman/usage.sqlite`)
   is written by `local`, `loop`, `ask` and `memory seed`'s drafting call; it holds no code or finding text,
   and GitHub never loads it. Neither leaves the machine. *Enforced by:* `src/history/index.ts`, `src/local-usage.ts`.
   *Rejected:* history on by default. *Reopen when:* history must be shared.
-- **Run files are removed:** a batch's run directory goes after its call, and `wachiman local` removes its
-  snapshot on every exit path, `Ctrl-C` included. A working-tree review takes an explicit `staged` or `all`
-  snapshot and never touches the checkout. *Enforced by:* `src/local.ts`, `src/connectors/local-git.ts`.
-  *Rejected:* keeping reviewed code on disk after exit. *Reopen when:* a run must resume from its files.
+- **Run files are removed:** a batch's run directory (`pr.json`, `threads.json`, `evidence.json`) goes after its call,
+  and `wachiman local` removes its snapshot on every exit path, `Ctrl-C` included. A working-tree review takes an explicit
+  `staged` or `all` snapshot and never touches the checkout. *Enforced by:* `src/local.ts`, `src/connectors/local-git.ts`.
+  *Rejected:* keeping reviewed code on disk, which left an employer's code in temporary directories ([record](research/2026-12-11-local-review-record.md#why-the-run-directory-is-removed)). *Reopen when:* a run must resume from its files.
 - **On-demand runs are the operator's:** the operator's login, or a command comment from `OWNER`, `MEMBER` or
   `COLLABORATOR`, starts a run; only their replies reach the agent. *Enforced by:*
   `.github/workflows/review.yml`. *Rejected:* a command open to any commenter. *Reopen when:* operators stop
@@ -78,10 +78,10 @@
 - **Two label axes:** severity says when to act (Blocker names the failing input; Fix is not arguable;
   Consider is judgement; Info asks nothing). Topic says what it concerns (bug, security, rules, adr, docs,
   tests, perf, cleanup, question; no `other`). Any pair is allowed. Info never becomes an inline thread; an
-  edited decision record's notice comes from changed paths. *Enforced by:* `SEVERITY`, `TOPIC` and the output
-  schema in `src/engine.ts`; a focus file cannot add either. *Rejected:* a flat list (urgent, critical,
-  insecure, warning). *Reopen when:* in the precision report, a third of Fix findings are declined or a third
-  of Consider findings are concrete defects.
+  edited decision record's notice comes from changed paths. *Enforced by:* `SEVERITY`, `TOPIC`, the schema
+  in `src/engine.ts`; a focus file cannot add either. *Rejected:* a flat list, two or five+ severities, a
+  third emoji, emojis alone ([record](research/2026-12-11-finding-labels-record.md#rejected-label-schemes)).
+  *Reopen when:* the precision report shows a third of Fix declined or a third of Consider real defects.
 - **Confidence is a third field:** `high`, `medium` or `low` confidence that it is real, apart from severity
   (how bad); the label prints `(confidence high)`. A `low` Blocker or Fix becomes a question, at the severity
   of its worst plausible answer. Dedup keeps the higher severity, then the higher confidence. *Enforced by:*
@@ -95,17 +95,18 @@
   *Reopen when:* a sink needs a fact the result cannot carry.
 - **One public name:** Wachiman (`niway-dev/wachiman`, pronounced "watchman"). Every comment the engine posts
   starts with `👮 **Wachiman**` (`BRAND`), the first cell of an inline finding's table. Reviews post as
-  `github-actions[bot]`; there is no GitHub App or backend. *Enforced by:* `BRAND` in `src/engine.ts`.
-  *Rejected:* a GitHub App for the mascot, which needs a service holding a private key. *Reopen when:* someone
-  other than the owner installs it.
+  `github-actions[bot]`; no GitHub App or backend. *Enforced by:* `BRAND` in `src/engine.ts`. *Rejected:* a GitHub
+  App for the mascot (a shared App needs a service holding a private key; one per consumer is setup work for a
+  cosmetic gain). *Reopen when:* someone other than the owner installs it, or the brand line proves to be noise.
 - **Command words:** `/wachiman` is the default (`DEFAULT_MENTION`); `/wachi` and `@claude` are always
   accepted, whatever `mention` says; keywords match whole words. `@agent-review` is not accepted. *Enforced
-  by:* `MENTION_ALIASES` in `src/engine.ts`. *Rejected:* `@wachi` as the command (it notifies an account);
-  dropping old words. *Reopen when:* an old word collides with another tool.
+  by:* `MENTION_ALIASES` in `src/engine.ts`. *Rejected:* `/wachi` as default (a second name needs a glossary);
+  `@wachi` (it notifies an account); dropping old words. *Reopen when:* an old word collides with another tool,
+  or a second user asks for a short command (add it as an alias, never the default).
 - **Internal names stay:** the caller is `.github/workflows/wachiman-review.yml`; the focus file is
   `.github/wachiman.md` (`.github/claude-review.md` is the fallback); settings are `WACHIMAN_*`; signatures
-  keep `wachi:`. *Enforced by:* `FOCUS_PATH`, `OLD_FOCUS_PATHS`, `SIGNATURE` in `src/engine.ts`. *Rejected:*
-  renaming signatures, which orphans open threads. *Reopen when:* a major release drops the fallbacks.
+  keep `wachi:`. *Enforced by:* `FOCUS_PATH`, `OLD_FOCUS_PATHS`, `SIGNATURE` in `src/engine.ts`. *Rejected:* renaming
+  signatures (orphans threads); a folder for one focus file. *Reopen when:* a major drops the fallbacks. [Record](research/2026-12-11-naming-record.md).
 - **Dependencies need the owner:** agents add no library unasked; each package is one exact version,
   approved in the table of [runtime and dependencies](features/runtime-and-dependencies.md), and
   imported only where that table says. *Enforced by:* `test/dependencies.test.ts`,
@@ -113,7 +114,7 @@
   when:* a package is vulnerable, FSL-incompatible, or a provider needs another runtime.
 - **The usage store is one committed build:** `src/usage/generated/store.generated.js` is rebuilt by `bun run
   build:usage`; CI's `usage` job fails on drift. The module imports only `bun:sqlite` and `node:*`, reads no
-  environment, and only laptop entry points load it ([how it is built](features/runtime-and-dependencies.md)).
+  environment, and only laptop entry points load it ([how it is built](features/usage-store-build.md)).
   *Enforced by:* `scripts/build-usage.ts`, the `usage` job in `.github/workflows/ci.yml`. *Rejected:* Reylo's
   runtime preload, which reads `DATABASE_URL`. *Reopen when:* the built module imports anything besides
   `bun:sqlite`, reads the environment, or needs Reylo.

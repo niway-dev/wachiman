@@ -6,8 +6,8 @@ someone can implement a ledger of their own and point `ledger_url` at it.
 
 **Where the service lives.** The hosted ledger's source is not in this repository. This repository
 holds what a consumer executes (the engine's client in `src/ledger.ts` and `src/cost.ts`, and the
-local dashboard) and this contract. [spend limits](features/spend-limits.md)
-explains the decision and the account model. How to turn the feature on in a workflow is in
+local dashboard) and this contract. [The spend ledger](features/spend-ledger.md) explains the decision,
+and [its account model](features/spend-ledger.md#how-it-works) how accounts, repositories, organizations and tags relate. How to turn the feature on in a workflow is in
 [install.md](install.md#optional-enroll-in-a-spend-ledger); what the limit means for a run is in
 [costs.md](costs.md#the-spend-limit).
 
@@ -60,7 +60,7 @@ settled amount, and the time it reserved and settled.
 engine chooses for the step (for example `review` with `claims`, or `verify` with `verifier`), not
 content from the repository.
 
-**Retention.** Rows are kept for 400 days (about 13 months). The hosted ledger deletes older rows
+**Retention.** Rows are kept for 400 days (about 13 months), so a year-over-year comparison stays possible. The hosted ledger deletes older rows
 at most once per UTC day for each account that is active. The GitHub OIDC token is verified and
 discarded. A read token (see [Reading entries](#get-v1entries)) is kept only as a SHA-256 hash.
 
@@ -288,7 +288,7 @@ The field names are mixed on purpose: the day fields keep the snake_case names o
 version, the week fields are camelCase. `weekLimitUsd` is `null` without a weekly limit.
 `unreservedUsd` is the part of `spent_usd` that came from unreserved runs, `weekUnreservedUsd` the
 same for the week. `by_tag` counts a repository's spend under each of its tags, so the tag totals
-can add up to more than `spent_usd`. Tags only report; they never limit ([spend limits](features/spend-limits.md)). The engine does
+can add up to more than `spent_usd`. Tags only report; they never limit ([account model](features/spend-ledger.md#how-it-works)). The engine does
 not call this route.
 
 ### `GET /v1/entries`
