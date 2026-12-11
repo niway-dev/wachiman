@@ -131,4 +131,4 @@ Status of the ADRs below: the [local store](../features/local-store.md) feature 
 ## Next step
 
 Opus review when credit is available, answer the open questions, then write the real spec and the ADRs it
-amends or reverses (0020 decisions 1, 2 and 8, the [local store](../features/local-store.md#contracts) rule "the run files stay the record", 0065 decisions 1 to 4 and its Actions non-goal, and the 0002 import rule), and one tracker issue.
+amends or reverses (0020 decisions 1, 2 and 8, the [local store](../features/local-store.md#contracts) rule "the run files stay the record", the [telemetry decisions](../features/telemetry.md#decisions) 1 to 4 and their Actions non-goal, and the 0002 import rule), and one tracker issue.
