@@ -282,7 +282,11 @@ describe("startLanguageServer: finding the binary", () => {
   });
 
   test("names no managed directory when WACHIMAN_HOME is not absolute", async () => {
-    const result = await startLanguageServer({ language: "typescript", root: tempDir(), env: { PATH: tempDir(), WACHIMAN_HOME: "relative" } });
+    const result = await startLanguageServer({
+      language: "typescript",
+      root: tempDir(),
+      env: { PATH: tempDir(), WACHIMAN_HOME: "relative" },
+    });
     expect(result.client).toBeNull();
     expect(result.reason).toBe("typescript-language-server not found on PATH");
   });
@@ -305,7 +309,11 @@ describe("startLanguageServer: finding the binary", () => {
 
     const outside = tempDir();
     install(outside);
-    const started = await startLanguageServer({ language: "typescript", root, env: { ...process.env, PATH: empty, WACHIMAN_HOME: outside } });
+    const started = await startLanguageServer({
+      language: "typescript",
+      root,
+      env: { ...process.env, PATH: empty, WACHIMAN_HOME: outside },
+    });
     if (started.client) clients.push(started.client);
     expect(started.reason).toBeUndefined();
     expect(started.client).not.toBeNull();
@@ -313,7 +321,11 @@ describe("startLanguageServer: finding the binary", () => {
 
     const inside = join(root, ".wachiman");
     install(inside);
-    const refused = await startLanguageServer({ language: "typescript", root, env: { ...process.env, PATH: empty, WACHIMAN_HOME: inside } });
+    const refused = await startLanguageServer({
+      language: "typescript",
+      root,
+      env: { ...process.env, PATH: empty, WACHIMAN_HOME: inside },
+    });
     expect(refused.client).toBeNull();
     expect(refused.reason).toBe("no trusted tsserver outside the checkout");
   });

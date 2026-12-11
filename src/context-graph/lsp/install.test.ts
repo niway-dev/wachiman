@@ -45,7 +45,9 @@ describe("resolveLspBinary", () => {
     // Go has no managed binary, even if a file sits at the TypeScript path.
     expect(resolveLspBinary("go", env, { which: () => null, exists: () => true, platform: "linux" })).toBeNull();
     // A relative WACHIMAN_HOME is treated as no managed directory and does not throw.
-    expect(resolveLspBinary("typescript", { PATH: "", WACHIMAN_HOME: "relative/home" }, { which: () => null, exists: () => true })).toBeNull();
+    expect(
+      resolveLspBinary("typescript", { PATH: "", WACHIMAN_HOME: "relative/home" }, { which: () => null, exists: () => true }),
+    ).toBeNull();
   });
 });
 

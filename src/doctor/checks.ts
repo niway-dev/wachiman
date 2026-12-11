@@ -17,6 +17,7 @@ import { detectInstall, type InstallKind } from "../install-kind";
 import { inspectIsolatedProfile } from "../profiles";
 import { buildChildEnv } from "../providers/claude-code";
 import { effectiveSettings, OLD_SETTINGS_PATH, parseRepoSettings, SETTINGS_PATH } from "../repo-settings";
+import { resolveLspBinary } from "../context-graph/lsp/install";
 import { UsageError } from "../config";
 import { RIPGREP_MIN_MAJOR, RIPGREP_VERSION, rejectionReasons, resolveRipgrep } from "../ripgrep";
 import { classifyRef, compareVersions, parseMajor, parseTag, scanWorkflows } from "../upgrade/pin";
@@ -29,6 +30,7 @@ export type CheckId =
   | "git"
   | "tar"
   | "ripgrep"
+  | "lsp"
   | "config"
   | "profile"
   | "auth"
@@ -123,6 +125,8 @@ export interface DoctorContext {
   install: InstallKind;
   platform: string;
   arch: string;
+  /** Where a binary is on a PATH: `Bun.which` unless a test stands in. */
+  which: (binary: string, pathEnv: string) => string | null;
   config: ConfigRead;
   /** The repository of `--repo-dir`, or why there is none. */
   repository: { ok: true; value: HistoryRepository } | { ok: false; reason: string };
@@ -308,6 +312,35 @@ export const CHECKS: DoctorCheck[] = [
         evidence: `no ripgrep ${RIPGREP_MIN_MAJOR} or newer: the call-site evidence uses git grep, which is slow on large repositories${reasons.length > 0 ? ` (${reasons.join("; ")})` : ""}`,
         fix: `wachiman setup (installs ripgrep ${RIPGREP_VERSION} for Wachiman)`,
         detail: { version: null, tried: found.tried.length },
+      };
+    },
+  },
+  {
+    id: "lsp",
+    level: "optional",
+    run: (ctx): DoctorRow => {
+      // Reads the PATH and the managed directory only; no request, and no failure: without a server the graph uses tree-sitter alone.
+      const deps = { which: ctx.which, exists: ctx.fs.exists, platform: ctx.platform };
+      const ts = resolveLspBinary("typescript", ctx.env, deps);
+      const go = resolveLspBinary("go", ctx.env, deps);
+      const goText = go ? go.path : "not found";
+      const detail = { typescript: ts ? ts.source : null, go: go ? go.source : null };
+      if (ts) {
+        return {
+          id: "lsp",
+          level: "optional",
+          status: "ok",
+          evidence: `typescript-language-server (${ts.source}): ${ts.path}; gopls: ${goText}`,
+          detail,
+        };
+      }
+      return {
+        id: "lsp",
+        level: "optional",
+        status: "warn",
+        evidence: `typescript-language-server not found (TypeScript context graph runs on tree-sitter only); gopls: ${goText}`,
+        fix: "wachiman lsp install",
+        detail,
       };
     },
   },

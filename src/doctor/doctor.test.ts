@@ -27,6 +27,7 @@ const ROWS = [
   "git",
   "tar",
   "ripgrep",
+  "lsp",
   "config",
   "profile",
   "auth",
@@ -61,6 +62,8 @@ function machine(tools: Tools = {}, extra: Partial<DoctorDeps> = {}): Machine {
     platform: "darwin",
     arch: "arm64",
     userHome,
+    // No language server is on the fake machine's PATH, whatever the host has installed.
+    which: () => null,
     runtime: { version: "1.4.5", path: "/opt/bun/bin/bun" },
     // The fake machine has an `rg` on PATH only as an absolute `/usr/bin/rg`; nothing else exists.
     fs: { ...realDoctorFs, exists: (p) => p === "/usr/bin/rg" || realDoctorFs.exists(p) },
@@ -170,6 +173,34 @@ describe("required checks that fail turn the exit code to 1", () => {
     // Only an optional row: a machine with no ripgrep still passes.
     expect(missing.failedRequired).toBe(0);
     expect(missing.exitCode).toBe(0);
+  });
+
+  test("the lsp row sits right after ripgrep, reports where the servers are, and warns without failing when TypeScript has none", () => {
+    const missing = machine().report();
+    const ids = missing.checks.map((r) => r.id);
+    expect(ids.indexOf("lsp")).toBe(ids.indexOf("ripgrep") + 1);
+    expect(row(missing, "lsp")).toMatchObject({
+      status: "warn",
+      level: "optional",
+      fix: "wachiman lsp install",
+      detail: { typescript: null, go: null },
+    });
+    expect(row(missing, "lsp").evidence).toContain("tree-sitter only");
+    expect(missing.failedRequired).toBe(0);
+    expect(missing.exitCode).toBe(0);
+
+    const onPath = machine({}, { which: (binary) => `/usr/local/bin/${binary}` }).report();
+    expect(row(onPath, "lsp")).toMatchObject({ status: "ok", detail: { typescript: "path", go: "path" } });
+    expect(row(onPath, "lsp").evidence).toContain(
+      "typescript-language-server (path): /usr/local/bin/typescript-language-server; gopls: /usr/local/bin/gopls",
+    );
+
+    // A server only in the managed directory under the Wachiman home counts, and is reported as managed.
+    const m = machine();
+    const managed = join(m.home, "tools", "lsp", "node_modules", ".bin", "typescript-language-server");
+    const base = m.deps.fs!;
+    m.deps.fs = { ...base, exists: (p) => p === managed || base.exists(p) };
+    expect(row(m.report(), "lsp")).toMatchObject({ status: "ok", detail: { typescript: "managed", go: null } });
   });
 
   test("a missing tar, an old bun and an old git each fail their own row", () => {
