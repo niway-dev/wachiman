@@ -589,6 +589,58 @@ describe("state writers beyond the typed Go struct", () => {
     expect(check.stateWriters.map((w) => [w.field, w.enclosingName, w.writeLine])).toEqual([["StaleBinary", "clear", 19]]);
   });
 
+  test("a Go defined type over a struct and a TypeScript subclass with a multi-line heritage clause keep their writers", async () => {
+    const go = {
+      "pkg/rec/rec.go": lines([
+        "package rec",
+        "",
+        "type Record struct {",
+        "\tStaleBinary *int",
+        "}",
+        "",
+        "type Alias Record",
+        "",
+        "func check(a Alias) bool {",
+        "\tif a.StaleBinary == nil {",
+        "\t\treturn true",
+        "\t}",
+        "\treturn false",
+        "}",
+        "",
+        "func clear(r *Record) {",
+        "\tr.StaleBinary = nil",
+        "}",
+      ]),
+    };
+    const alias = (await graphOf(go, diffAt("pkg/rec/rec.go", 10, "\tif a.StaleBinary != nil {", "\tif a.StaleBinary == nil {")))
+      .symbols[0]!;
+    expect(alias.stateWriters.map((w) => w.enclosingName)).toEqual(["clear"]);
+    const ts = {
+      "src/base.ts": lines(["export class Base {", "  stale: boolean | null = null;", "}"]),
+      "src/sub.ts": lines([
+        'import { Base } from "./base";',
+        "",
+        "export class Sub",
+        "  extends Base {}",
+        "",
+        "export function check(rec: Sub) {",
+        "  if (rec.stale == null) {",
+        "    return 1;",
+        "  }",
+        "  return 2;",
+        "}",
+        "",
+        "export function mark(rec: Sub) {",
+        "  rec.stale = true;",
+        "  return rec;",
+        "}",
+      ]),
+    };
+    const sub = (await graphOf(ts, diffAt("src/sub.ts", 7, "  if (rec.stale != null) {", "  if (rec.stale == null) {"))).symbols[0]!;
+    expect(sub.name).toBe("check");
+    expect(sub.stateWriters.map((w) => w.enclosingName)).toEqual(["mark"]);
+  });
+
   test("a typed Go struct that embeds nothing does not borrow a same-named field from another struct", async () => {
     const files = {
       "pkg/rec/rec.go": lines([

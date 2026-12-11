@@ -557,10 +557,16 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
   }
 
   function mayPromoteFields(type: string): boolean {
+    const header = (t: Def) => {
+      const text = linesOf(t.file) ?? [];
+      const end = text.findIndex((row, i) => i >= t.startLine - 1 && row.includes("{"));
+      return text.slice(t.startLine - 1, end < 0 ? t.startLine : Math.min(end + 1, t.startLine + 4)).join(" ");
+    };
     return (index.defsByName.get(type) ?? []).some(
       (t) =>
         RECEIVER_KINDS.has(t.kind) &&
-        (/\bextends\b/.test(lineText(t.file, t.startLine)) ||
+        (t.kind === "type" ||
+          /\bextends\b/.test(header(t)) ||
           (index.defsByFile.get(t.file) ?? []).some(
             (f) => f.kind === "field" && f.container === type && typeNameOf(f.typeText) === f.name,
           )),
