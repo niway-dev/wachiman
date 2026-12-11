@@ -27,8 +27,8 @@ contract in [ledger-api.md](../ledger-api.md); this page keeps the rules behind 
 2. A run gets at most the ceiling's room left. When less than the smallest batch ($0.05) is left, the
    engine posts one notice and starts no call.
 3. Thread runs take the same ceiling check, except the operator's `/wachiman review`, which is outside
-   it (`isAutomatic` is false for the `comment` trigger). A question answer reserves from the ledger but
-   has no ceiling check.
+   it (`isAutomatic` is false for the `comment` trigger). The operator's question answer reserves from the
+   ledger but has no ceiling check; other askers are held to `ask_ceiling_usd` ([ask](ask.md)).
 4. With `ledger_url` set, the run is also capped by the ledger's grant ([spend ledger](spend-ledger.md)).
 5. Before any model call, the room gate estimates the whole review: the files the run would send
    (after exclusions, scope and the binary split; for a push its delta plus carried files) are planned

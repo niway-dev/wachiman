@@ -32,8 +32,8 @@ although the code already had lint diagnostics and type errors. The runtime cons
   `package.json` and `scripts/ratchet.ts` name the versions and a test fails if they disagree, so
   neither the developer's Bun nor CI's changes the result.
 - **Formatter scope.** JavaScript, TypeScript, JSON and YAML at print width 140, no import sorting.
-  Markdown, TOML, `fixtures/` directories, `templates/` and `.claude/` are left alone: tests compare
-  them byte for byte or programs read them as they are.
+  Markdown, TOML, `fixtures/` directories, `templates/`, `.claude/`, `src/usage/generated/` and
+  `src/vendor/` are left alone: tests compare them byte for byte or programs read them as they are.
 - **Lint rules.** Bun's recommended set plus `no-empty` and `max-depth` (4, ESLint's default), both
   errors.
 - **The ratchet.** `scripts/ratchet.ts` counts `bun lint` diagnostics by rule and file and

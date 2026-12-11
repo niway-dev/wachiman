@@ -55,3 +55,8 @@ lines and that round does not report it; a review that fails twice exits 11 with
 ## Status unclear (owner to confirm)
 
 - Whether the final full pass should become the default; no evidence either way is recorded.
+
+## Provenance
+
+Part of the design tracked in [issue 181](https://github.com/niway-dev/wachiman/issues/181), with
+PR Confidence and the local store.

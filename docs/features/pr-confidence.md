@@ -31,8 +31,9 @@ Wachiman rewards. The grade table, explained files and the write rules for users
 5. The review body carries the short result (`summary.ts`); `sink.ts` re-reads the pull request and
    writes the block between markers in the description (`block.ts`), stamped with the reviewed
    commit and a digest of the author's text. Its links use the reviewed commit, never `HEAD`.
-6. On a push, the review job's first step (`wachiman reset-confidence`, no model call) sets the
-   block to `cannot say` for the new commit before the push wait.
+6. On a push, a review job step (`wachiman reset-confidence`, no model call; after the operator
+   check, branch gate, checkout and Bun setup, and only on `synchronize`) sets the block to `cannot say`
+   for the new commit before the push wait.
 
 ## Modes & flags
 

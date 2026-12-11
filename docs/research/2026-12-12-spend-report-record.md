@@ -2,7 +2,7 @@
 
 This record backs the [spend report](../features/spend-report.md) feature doc: why one report covers
 laptop and Actions runs, what the design excluded, the details the code changed, and the question
-left to the owner. Issue #205.
+left to the owner. Issue #205. It depends on the spend ledger of [pull request 129](https://github.com/niway-dev/wachiman/pull/129) (`GET /v1/entries`, ledger API contract v1): until it is deployed, `wachiman ledger pull` has nothing to talk to and everything else works without it.
 
 ## Why one report
 

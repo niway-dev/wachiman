@@ -35,7 +35,8 @@ unreachable, rate-limited or failing) fails the job and stays in its log.
 4. Size fitting (`fit`) drops whole slots by a named list, then cuts row tables. The 422 fallback
    (inline comments refused) renders the same view with a numbered "Details of each finding".
 5. An inline finding opens with a table: brand and title, Priority (priority arm), Severity, Area,
-   Confidence as red squares (🟥🟥🟥 High, 🟥🟥⬜ Medium, 🟥⬜⬜ Low), then the model's body unchanged.
+   Confidence as red squares (🟥🟥🟥 High, 🟥🟥⬜ Medium, 🟥⬜⬜ Low), a Track record row (and Raised by,
+   for a finding only the repository's own prompt raised), then the model's body unchanged.
    Pre-existing and inconclusive findings never open a thread; their rows carry the origin word.
 6. With the optional ranker on (`WACHIMAN_RANKER=jev`), To consider gains a collapsed "Probably
    minor" sub-section; the eight-row collapse counts only the main rows, and the 422 details omit them.
@@ -73,15 +74,15 @@ unreachable, rate-limited or failing) fails the job and stays in its log.
   call count are unchanged, so a review costs the same. *Rejected:* the model filling a template.
   *Reopen when:* (proposed) a format needs data only a model call can give.
 - **Fixed slots, a named drop order.** A reader learns where to look once; trimming never takes the
-  cost, markers or a Blocker before prose. Order and history:
-  [record](../research/2026-12-12-review-comment-record.md#slots-and-drop-order). *Reopen when:*
-  GitHub email or mobile rendering breaks the glance table for most readers.
+  cost, markers or a Blocker before prose. Order and history: [record](../research/2026-12-12-review-comment-record.md#slots-and-drop-order).
+  *Reopen when:* GitHub email or mobile rendering breaks the glance table for most readers.
 - **A computed status with one colour, never a verdict.** Only the bold lead carries a colour emoji
   ("🟢 nothing blocks · 🔴 high risk" read as a contradiction); risk is a glance row, not on the
   line. "before merge" only for Blocker (Fix is "to fix in this PR"); no ✅, since a green check
   reads as approval. The clean lead "Wachiman found nothing to fix" says what the reviewer did and
-  needs no open bot thread; an unfinished verifier or pre-existing Fix is named beside it. "Status",
-  not "verdict": `Verdict: correct|wrong` is a person's reply that `src/precision.ts` reads.
+  needs no open bot thread and no pre-existing Fix (either gives "No new findings to fix"); an
+  unfinished verifier is named beside it. "Status", not "verdict": `Verdict: correct|wrong` is a
+  person's reply that `src/precision.ts` reads.
   *Reopen when:* the owner wants the status to say a PR can merge, which must also change the risk
   map's "not a verdict" rule, PR Confidence and the README's "never approves".
 - **Blocker and Fix are listed in the body whatever their anchor;** a skimmer must see what to fix
@@ -102,8 +103,7 @@ unreachable, rate-limited or failing) fails the job and stays in its log.
   built ([record](../research/2026-12-12-review-comment-record.md#designed-not-built)).
 - **Only a $0 refusal is edited in place;** it says who acts, where and what was spent, and keeps the
   replacing run's receipt. *Rejected:* editing every repeated notice (erases spend the ceiling sums
-  and the head marker a rebase notice advances). A rebase stays a new one-line review so it advances
-  the head marker.
+  and the head marker a rebase notice advances). A rebase stays a new one-line review for that reason.
 - **Goldens and round-trip tests, not string assertions.** *Reopen when:* a reader of posted comments
   outside this repository and the benchmarks repository cannot follow the format.
 

@@ -13,7 +13,8 @@ loops behave and how the PR Confidence trial is going. Per-run files are right f
 repository's runs and slow for questions across repositories and time, so `wachiman dashboard`
 answers from an index. It writes one static HTML file or prints `wachiman.dashboard/1` JSON. A laptop
 that never connects a spend ledger sees only one extra line on the page saying how to connect.
-Figures, page and exit codes for users: [the local dashboard](../local-dashboard.md).
+Figures, page and exit codes for users: [the local dashboard](../local-dashboard.md). Built as
+slice 3 (pull request 189) of [issue 181](https://github.com/niway-dev/wachiman/issues/181).
 
 ## How it works
 
