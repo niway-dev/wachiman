@@ -343,7 +343,6 @@ describe("resolveName: struct fields and built-in members never become candidate
     const index = await indexOf(tsFiles);
     for (const [name, qualifier] of [["join", "arr"], ["find", "arr"], ["push", "arr"], ["focus", "el"]] as const)
       expect(resolveName(index, name, qualifier, "src/plain.ts")).toBeNull();
-    // `Store` is imported by app.ts, so `store.find` keeps the imported class among its candidates.
     expect(resolveName(index, "find", "store", "src/app.ts")).toMatchObject({ ambiguous: [{ container: "Other" }, { container: "Store" }] });
     expect(resolveName(index, "find", "s", "src/app.ts", { types: { s: "Store" } })).toMatchObject({
       def: { container: "Store", file: "src/store.ts" },
