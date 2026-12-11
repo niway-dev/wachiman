@@ -540,6 +540,23 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
     return files;
   }
 
+  function writerFilesFor(decls: Def[], refs: Ref[]): Set<string> {
+    const files = new Set<string>();
+    for (const d of decls) {
+      files.add(d.file);
+      if (d.container) for (const r of index.refsByName.get(d.container) ?? []) files.add(r.file);
+      const dir = index.packageByFile.get(d.file);
+      if (d.file.endsWith(".go")) {
+        if (dir !== undefined) for (const f of goPackageFiles(dir)) files.add(f);
+        continue;
+      }
+      const importsDecl = (r: Ref) =>
+        (index.importsByFile.get(r.file) ?? []).some((i) => resolveModuleFiles(index, r.file, i.module).includes(d.file));
+      for (const r of refs) if (importsDecl(r)) files.add(r.file);
+    }
+    return files;
+  }
+
   function qualifierType(qualifier: string, def: Def, types: Readonly<Record<string, string>>): string | null {
     if (/^[A-Za-z_$][\w$]*$/.test(qualifier)) {
       if (Object.hasOwn(types, qualifier)) return types[qualifier] === EXTERNAL_TYPE ? null : types[qualifier]!;
@@ -604,21 +621,7 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
       const only = containers.size === 1 ? [...containers][0]! : null;
       const write = new RegExp(`(?:\\.|^|[\\s{,(])${escapeRe(field)}\\s*(?::(?!=)|=(?!=))`);
       const literalKey = new RegExp(`(^|[\\s{,(])${escapeRe(field)}\\s*:(?!=)`);
-      const files = new Set<string>();
-      for (const d of decls) {
-        files.add(d.file);
-        if (d.container) for (const r of index.refsByName.get(d.container) ?? []) files.add(r.file);
-        if (d.file.endsWith(".go")) {
-          const dir = index.packageByFile.get(d.file);
-          if (dir === undefined) continue;
-          for (const f of goPackageFiles(dir)) files.add(f);
-        } else {
-          for (const r of refs) {
-            if ((index.importsByFile.get(r.file) ?? []).some((i) => resolveModuleFiles(index, r.file, i.module).includes(d.file)))
-              files.add(r.file);
-          }
-        }
-      }
+      const files = writerFilesFor(decls, refs);
       const found: { file: string; line: number; enclosing: Def }[] = [];
       const named = new Set([...refs, ...(only ? (index.refsByName.get(only) ?? []) : [])].map((r) => r.file));
       const rank = (f: string) => (named.has(f) ? 0 : samePkg(f) ? 1 : 2);
