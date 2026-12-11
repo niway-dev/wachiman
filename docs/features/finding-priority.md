@@ -20,7 +20,7 @@ calibration command and the prompt test are designed, not built
 ## How it works
 
 1. After verification, `priorityOf` (`src/verify.ts` calls it) looks up the finding's cell in
-   `TABLE_V1`, keyed by severity × confidence. A finding with no confidence uses the medium cell.
+   `TABLE_V1`, keyed by severity × confidence. A finding with no confidence uses the medium cell, for floors too.
 
    | Severity | high | medium | low |
    | --- | --- | --- | --- |
@@ -48,7 +48,7 @@ calibration command and the prompt test are designed, not built
 
 | Flag | Effect | Retire when |
 | --- | --- | --- |
-| `WACHIMAN_PRIORITY_TRIAL=1` | A/B of the word. `armFor` picks the arm from the parity of the first byte of `sha256("<repo>#<number>")`: even is `word` (today's Important/Nit/Pre-existing in the Severity cell), odd is `priority`. A push never changes it and nothing is stored. Pull request reviews only; off, every review shows the priority and records no `arm` ([configuration](../configuration.md)) | After at least two weeks of the trial and the A/B read |
+| `WACHIMAN_PRIORITY_TRIAL=1` | A/B of the word. `armFor` picks the arm from the parity of the first byte of `sha256("<repo>#<number>")`: even is `word` (today's Important/Nit/Pre-existing in the Severity cell), odd is `priority`. A push never changes it and nothing is stored to pick it. Pull request reviews only; off, every review shows the priority and records no `arm` ([configuration](../configuration.md)) | After at least two weeks of the trial and the A/B read |
 
 ## Contracts
 

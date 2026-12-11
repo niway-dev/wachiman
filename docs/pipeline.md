@@ -262,7 +262,8 @@ All names are in `src/engine.ts` unless a file is given.
    by batch" table (and, between the summary and that table, the collapsed "What the change
    connects to" block from `renderContracts`: open contracts as questions with their candidate
    files, closed ones one line each), a footer with the model label, batch count and cost, and, only for a complete,
-   unscoped review, the marker for the next incremental run. Every piece of model text (summary,
+   unscoped review, the marker for the next incremental run (a partial, unscoped review writes the
+   partial marker instead). Every piece of model text (summary,
    finding titles and bodies, thread replies, answers) and every repository-controlled string
    (file names in the lists and the moved findings, batch labels, skip reasons) goes through
    `neutralise`, which turns `<!--` and `-->` into entities, so neither the model nor a file name

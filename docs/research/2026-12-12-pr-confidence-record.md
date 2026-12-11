@@ -219,6 +219,10 @@ on by default with Claude Code since version 2 ([verify](../features/verify.md))
 
 ## Status unclear (owner to confirm)
 
+- **README sentence owed.** The design said the README's "What it will not do" gains a sentence
+  when this ships: the grade is information; it approves nothing and blocks nothing. The grade has
+  shipped (off by default) and the README has only the generic "does not approve, request changes,
+  gate a merge". Confirm whether to add it now or when the trial ends.
 - The trial-end rule and where judgements are recorded (issue #181) are unresolved, so the trial
   count can never move.
 - Whether the Martian cost and F1 check for the claims step is still owed.

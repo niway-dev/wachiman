@@ -116,9 +116,14 @@ the feature doc; a ceiling refusal that spends nothing; `wachiman ask` completin
 - Diagrams, a side panel, visual explainers.
 - Questions from people without write access, from forks, or from bots.
 - A numeric risk or effort score.
+- `REVIEW.md` or another repository review policy (then a proposal; repository settings and memory
+  now cover that ground, unconfirmed).
 
 ## Status unclear (owner to confirm)
 
+- **Language of the risk map.** The design's default was the language of the question for `ask`,
+  with the risk map staying English. The ask half is kept; whether the model-written fact sentences
+  of the risk map should stay English is unrecorded (the engine's own strings are English).
 - **Ask in a real workflow.** When ask shipped (stack `feat/ask-core`,
   `feat/ask-line-comments-and-askers`, `feat/local-ask`) it had not yet run in a real workflow or
   against a real provider. Nothing in the code or docs records that it has since.

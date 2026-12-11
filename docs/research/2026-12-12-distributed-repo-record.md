@@ -219,7 +219,8 @@ on 2026-11-19, the day the decisions were accepted.
 - Deciding which private repositories share an audience; an authorization model beyond a
   visibility flag.
 - Detecting whether a sentence carries private information.
-- Checking a member's real visibility on its host.
+- Checking a member's real visibility on its host. A member's `visibility` is declared in the
+  manifest because local mode makes no GitHub call, so it cannot be checked.
 - Editing a sibling, opening pull requests in it, proposing a change set across members, or a
   workspace-level review of one pull request per member. Wachiman reports impact.
 - Checking against deployed or released versions.

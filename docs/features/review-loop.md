@@ -58,7 +58,7 @@ The other flags (`--max-depth`, `--format terminal|json`, `--profile`, `--verify
 - **Consider and Info never keep it open;** they are listed as notes.
 - **Judged `wrong` needs a reason:** without one the finding still counts; with one it is released
   and listed in the outcome for the owner.
-- **Local only:** no loop in GitHub mode, and it never decides a change is ready to merge.
+- **Local only:** no loop in GitHub mode, which [already reviews every push](review-on-push.md), and it never decides a change is ready to merge.
 
 ## Decisions
 

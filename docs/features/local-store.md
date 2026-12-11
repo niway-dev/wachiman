@@ -23,7 +23,8 @@ Figures, page and exit codes for users: [the local dashboard](../local-dashboard
 2. Anything off (missing, corrupt, another schema version, older than its sources) deletes and
    rebuilds the whole index by replaying the [history](history.md) run files and `verdicts.jsonl`,
    the [review loop](review-loop.md) state files, and the pulled ledger day files of the
-   [spend report](spend-report.md), with Bun's built-in `bun:sqlite`.
+   [spend report](spend-report.md), with Bun's built-in `bun:sqlite` (the package takes no library unless the owner asks, see
+   [runtime and dependencies](runtime-and-dependencies.md)).
 3. The rebuild writes `index.sqlite.tmp-<pid>`, then renames it into place at mode 0600; a failed
    rebuild leaves the old index. Temporary files a crashed rebuild left for over a day are removed.
    A missing-file error during the scan or replay reruns the refresh once.

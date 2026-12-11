@@ -59,6 +59,9 @@ although the code already had lint diagnostics and type errors. The runtime cons
   engine runs with `bun --no-env-file --config=<engine bunfig.toml>`, which ignores them, and the
   file carries no `preload` and no `env`, so the reviewed checkout stays isolated.
   `test/bun-isolation.test.ts` runs the real CLI with the shipped config to prove it.
+- `@types/*` are development dependencies only and never published (the package `files` list is
+  unchanged; the runtime keeps `bun`, `chalk` and `@clack/prompts`); `@types/bun` matches the Bun
+  version consumers run.
 - The baseline is the gate. `ratchet:update` records a rise as readily as a fall, so a change to
   `scripts/ratchet-baseline.json` is reviewed as closely as code; a rise is debt accepted on purpose.
 - A pull request that fixes a counted diagnostic runs `bun run ratchet:update` and commits the

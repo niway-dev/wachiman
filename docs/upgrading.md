@@ -347,6 +347,7 @@ notice, so an unchanged old name fails silently:
   shell profiles.
 - **The `agent-review` command** is no longer installed. A script that calls it must call
   `wachiman`.
+- **The version check** reads only a package named `wachiman`.
 - **The `@agent-review` mention** no longer starts a run; the comment is ignored. Use `/wachiman`.
 - **`.github/agent-review.md`** is no longer read. Until it is renamed with
   `git mv .github/agent-review.md .github/wachiman.md`, reviews run without its focus.

@@ -36,8 +36,8 @@ This page keeps the rules behind them. It exists because wrong findings cost the
    `inconclusive`), a reason, the lines it checked, a disproof line for `refuted`, and optionally a
    severity one step away for `supported`.
 5. `applyVerdicts` decides each finding in code. A usable `refuted` with a disproof drops it.
-   `supported` keeps it, may move its severity one step, and records an origin. Anything else is
-   `inconclusive` and kept at `low` confidence.
+   `supported` needs a reason and one existing checked line to keep it; it may move its severity one
+   step and records an origin. Anything else is `inconclusive` and kept at `low` confidence.
 6. Verdicts match findings by id. A verdict for an unknown id is ignored. Two verdicts for one id
    count as none, and a candidate with no verdict is `inconclusive`.
 7. The result gets a `verification` block with every entry, reason, check and disproof. The footer
@@ -61,8 +61,8 @@ This page keeps the rules behind them. It exists because wrong findings cost the
   checked line, and a disproof line that exists in the head snapshot. Otherwise it is `inconclusive`.
 - **The verifier never adds a finding:** its output can only keep, move or drop what the batches
   produced.
-- **A true bug that predates the change is not refuted:** it is `supported` with origin
-  `pre-existing`, and that origin needs one existing base line.
+- **A true bug that predates the change is not refuted:** it is `supported`. Origin
+  `pre-existing` needs one existing base line, `introduced` one existing evidence line, else `unknown`.
 - **Fail open:** a failed, skipped or stopped call posts the review unverified, and the footer says
   so. A call the provider refused earlier in the run is not made.
 - **A stop is not doubt:** when the call stops (budget, turns, timeout, quota or error), an

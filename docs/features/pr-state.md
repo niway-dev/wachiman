@@ -70,7 +70,8 @@ schemas, the rule table, the exit codes and `--wait` are in the [pr-state refere
   `wachiman loop` and [thread replies](thread-replies.md): it never acts, and the
   operator resolves threads. *Rejected:* a babysit or listener service in Wachiman (harnesses already
   wake agents and GitHub ships an event stream; the missing piece is Wachiman's state, not the wake;
-  a hosted webhook receiver is outside what a consumer runs); a local database of pull-request rounds
+  a hosted webhook receiver is outside what a consumer runs, and the one hosted exception, the spend
+  ledger, never sees the key or the review, which a receiver would); a local database of pull-request rounds
   (it duplicates GitHub, goes stale on a push from another machine, fragments between worktrees and
   cannot be the authority on a thread; the history files and the loop already keep what never
   reaches GitHub). *Reopen when:* a harness or GitHub exposes a stable, structured review-state API

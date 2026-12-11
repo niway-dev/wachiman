@@ -140,6 +140,15 @@ triage: findings authors act on almost always stop reading as Nit, and a Could i
 optional. Authors may spend more on a Should, so rounds and commits after a PR opens are measured in
 the A/B against the measurement baseline (NIW2-874), not assumed.
 
+Also designed, not built:
+
+- **A count at high confidence.** The design had every review open its findings with one line of
+  what was reviewed: counts per priority and at high confidence. Only the per-word counts exist
+  (the "Findings" row of "At a glance"); no count at high confidence is built.
+- **"Not measured" for a finding with no confidence.** The design showed such a finding as not
+  measured. The cell choice is built (the medium cell, floors included, `priorityOf`); the
+  "not measured" display is not. The only display string is the track-record text.
+
 ## Failures this must protect against
 
 - A Blocker at high or medium confidence shown as anything but Must.
