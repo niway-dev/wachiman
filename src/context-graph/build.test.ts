@@ -593,4 +593,38 @@ describe("lock-guarded fields the changed method uses", () => {
     expect(start.name).toBe("Start");
     expect(start.receiver!.fields.find((f) => f.name === "keysMu")!.lock!.changedUses).toEqual(["cache"]);
   });
+
+  test("lockInfo counts index increments as mutations and index comparisons as reads", async () => {
+    const service = (loader: string) =>
+      [
+        "package svc",
+        "",
+        'import "sync"',
+        "",
+        "type Service struct {",
+        "\tkeysMu sync.Mutex",
+        "\thits    map[string]int",
+        "}",
+        "",
+        "func (s *Service) Load(k string) int {",
+        "\ts.keysMu.Lock()",
+        "\tdefer s.keysMu.Unlock()",
+        loader,
+        "}",
+        "",
+        "func (s *Service) Start(k string) int {",
+        "\treturn s.hits[k]",
+        "}",
+      ].join("\n");
+    const usesFor = async (loader: string) => {
+      const text = service(loader);
+      const line = text.split("\n").length;
+      const diff = ["+++ b/pkg/svc/service.go", `@@ -${line},1 +${line},1 @@`, "-\treturn 0", "+\treturn s.hits[k]"].join("\n");
+      const start = (await graphOf({ "pkg/svc/service.go": `${text}\n` }, diff)).symbols[0]!;
+      expect(start.name).toBe("Start");
+      return start.receiver!.fields.find((f) => f.name === "keysMu")!.lock!.changedUses;
+    };
+    expect(await usesFor("\ts.hits[k]++\n\treturn 0")).toEqual(["hits"]);
+    expect(await usesFor("\tif s.hits[k] == 0 {\n\t\treturn 1\n\t}\n\treturn 0")).toEqual([]);
+  });
 });

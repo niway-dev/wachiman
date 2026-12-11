@@ -620,9 +620,11 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
         }
       }
       const found: { file: string; line: number; enclosing: Def }[] = [];
+      const named = new Set([...refs, ...(only ? (index.refsByName.get(only) ?? []) : [])].map((r) => r.file));
+      const rank = (f: string) => (named.has(f) ? 0 : samePkg(f) ? 1 : 2);
       for (const file of [...files]
         .filter((f) => !isTestFile(f))
-        .sort()
+        .sort((a, b) => rank(a) - rank(b) || cmp(a, b))
         .slice(0, WRITER_FILES)) {
         const text = linesOf(file) ?? [];
         for (let i = 0; i < text.length; i++) {
@@ -759,7 +761,7 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
     const mutates = (m: Def, name: string) => {
       const esc = escapeRe(name);
       return new RegExp(
-        `\\.${esc}(?:\\s*(?:[+\\-*/%&|^]?=(?!=)|\\+\\+|--)|\\[[^\\]]+\\]\\s*=|\\.(?:set|delete|clear|push|pop|splice|add|Set|Delete|Store|Add|Put|Remove|Append)\\()|\\bdelete\\([^\\n]*\\.${esc}\\b`,
+        `\\.${esc}(?:\\s*(?:[+\\-*/%&|^]?=(?!=)|\\+\\+|--)|\\[[^\\]]+\\]\\s*(?:[+\\-*/%&|^]?=(?!=)|\\+\\+|--)|\\.(?:set|delete|clear|push|pop|splice|add|Set|Delete|Store|Add|Put|Remove|Append)\\()|\\bdelete\\([^\\n]*\\.${esc}\\b`,
       ).test(bodyOf(m));
     };
     const guardedUse = (name: string) => {
