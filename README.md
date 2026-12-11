@@ -68,7 +68,7 @@ Markdown or JSON. Nothing is posted, Wachiman makes no GitHub API calls (`wachim
 download ripgrep from github.com once) and sends no telemetry of its own unless you opted in (in
 `wachiman init` or with `wachiman telemetry on`). It switches off Claude Code's own telemetry, error
 reports, feedback survey, auto-updater and marketplace auto-install in every call (not yet verified
-by a packet capture); your code goes to your configured Claude account. Read [docs/local-review.md](docs/local-review.md)
+by a packet capture); your code goes to your configured Claude account (or, with the experimental `WACHIMAN_PROVIDER=codex`, to the signed-in [Codex](docs/providers/codex.md)). Read [docs/local-review.md](docs/local-review.md)
 before running it on an employer's code.
 
 ```sh

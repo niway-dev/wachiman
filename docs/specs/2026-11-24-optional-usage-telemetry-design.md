@@ -25,13 +25,13 @@ design is written now and the work starts when someone else uses Wachiman.
 | Decision | Why | ADR |
 | --- | --- | --- |
 | Opt-in, asked once in interactive `init`, default No | Consent where setup already happens, like Angular CLI's analytics question; declining costs nothing | [the telemetry decisions](../features/telemetry.md#decisions) |
-| No account identifier, raw, hashed or derived | A hash of a GitHub login is still that login to anyone who hashes the same login | 0065 |
-| A random UUID per installation, created on yes | Links reports from one installation over time without knowing who it is | 0065 |
-| A summary from an allowlist of fields, never the SQLite index or history files | What is sent is what the schema lists, and nothing else can slip in | 0065 |
+| No account identifier, raw, hashed or derived | A hash of a GitHub login is still that login to anyone who hashes the same login | [telemetry](../features/telemetry.md) |
+| A random UUID per installation, created on yes | Links reports from one installation over time without knowing who it is | [telemetry](../features/telemetry.md) |
+| A summary from an allowlist of fields, never the SQLite index or history files | What is sent is what the schema lists, and nothing else can slip in | [telemetry](../features/telemetry.md) |
 | Laptop only in the first version; Actions out | Consent belongs to the environment that runs; a workflow needs its own explicit switch, designed later | none |
 | The receiver is a new hosted endpoint, apart from the spend ledger | The ledger knows accounts; keeping the two apart makes "no account identifier" checkable | none |
 | Telemetry never fails a review and adds at most 2 seconds | One attempt with a 2-second timeout and a size cap, after the result is written | none |
-| The intended rules are published now; "sends no telemetry" changes only in the release that starts sending | The later change then fulfils a published promise instead of reversing one; never claim what is not running | 0065 |
+| The intended rules are published now; "sends no telemetry" changes only in the release that starts sending | The later change then fulfils a published promise instead of reversing one; never claim what is not running | [telemetry](../features/telemetry.md) |
 
 **Open questions.** Retention of stored summaries (proposed: deleted after 90 days, no aggregates kept). How
 `monorepo` is told apart from `single`. Whether the CLI shows the last payload

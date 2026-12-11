@@ -45,16 +45,16 @@ flowchart TD
 
 | # | Decision | Why | ADR |
 | --- | --- | --- | --- |
-| 1 | The gate is the room: `min(budget, ceiling left, ledger grant)` | A review the run cannot finish is known before the first call | 0062 (new), amends the first fixed size gate (spend limits) |
-| 2 | Approval is `/wachiman review --budget N --head SHA`, operator only, capped by `approve_max_usd` ($20) | Same authority as today's `review` and `--force`; bound to one head | 0062 (new) |
-| 3 | `size_gate_usd` deprecated, ignored, removed in the next major | With the room as the gate it is either equal or skips affordable reviews | 0062 (new) |
-| 4 | No content filtering: formatting-only changes are reviewed | Owner's decision: a formatting change can still break something | 0062 (non-goal) |
+| 1 | The gate is the room: `min(budget, ceiling left, ledger grant)` | A review the run cannot finish is known before the first call | [room gate](../features/room-gate.md), amends the first fixed size gate (spend limits) |
+| 2 | Approval is `/wachiman review --budget N --head SHA`, operator only, capped by `approve_max_usd` ($20) | Same authority as today's `review` and `--force`; bound to one head | [room gate](../features/room-gate.md) |
+| 3 | `size_gate_usd` deprecated, ignored, removed in the next major | With the room as the gate it is either equal or skips affordable reviews | [room gate](../features/room-gate.md) |
+| 4 | No content filtering: formatting-only changes are reviewed | Owner's decision: a formatting change can still break something | [room gate](../features/room-gate.md) (non-goal) |
 | 5 | Batch floor = 0.6 × the model's per-batch mean, never below $0.05 | The cheapest first turn on pull request 287 cost $0.17; $0.05 buys nothing | — |
 | 6 | A batch whose call ended on its budget is not retried when that budget was the run's remaining room (below `batch_budget_usd`); a call cut at the per-call cap is still retried | A room-limited retry meets the same limit with less room; a cap-limited retry gets a fresh cap | — |
 | 7 | Partial comment: one count line, list collapsed; hidden marker unchanged | The 312-file comment was unreadable; the incremental-review partial marker is not touched | reuses incremental review |
 | 8 | `linguist-generated` and `linguist-vendored` from the base commit exclude a file | The owner's own marker, like `exclude`; base so a pull request cannot mark itself | reuses 0058's base-commit rule |
 | 9 | Release: `release: direct` for each layer, with a changelog line for the behaviour change | No flag: the old partial path is the defect | — |
-| 10 | Files touched only by commits listed in `.git-blame-ignore-revs` (read from the head) go to `format_model`, default Haiku at low effort; nothing is dropped | The standard place repositories name formatting commits; the owner wants them read, cheaper | 0063 (new) |
+| 10 | Files touched only by commits listed in `.git-blame-ignore-revs` (read from the head) go to `format_model`, default Haiku at low effort; nothing is dropped | The standard place repositories name formatting commits; the owner wants them read, cheaper | [spend limits record](../research/2026-12-12-spend-limits-record.md) |
 
 ## Layers
 
