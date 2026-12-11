@@ -2069,7 +2069,7 @@ describe("verification flags", () => {
     expect(r.calls()).toEqual([]);
   });
 
-  test("a committed change writes result /2 by default (ADR 0080), and /1 on request, each valid against its schema", async () => {
+  test("a committed change writes result /2 by default (v2.0.0), and /1 on request, each valid against its schema", async () => {
     const validate = await loadedValidate();
     const one = local("ok", ["--format", "json", "--result-version", "1"]);
     expect(one.code).toBe(0);
@@ -2093,7 +2093,7 @@ describe("verification flags", () => {
     expect(on.calls()).toHaveLength(2);
   });
 
-  test("with WACHIMAN_VERIFY unset verification is on since v2.0.0 (ADR 0080), and --no-verify turns it off", () => {
+  test("with WACHIMAN_VERIFY unset verification is on since v2.0.0, and --no-verify turns it off", () => {
     const on = local("ok", [], { WACHIMAN_VERIFY: "<unset>" });
     expect(on.stderr.split("\n").some((l) => l.startsWith("verify: on ("))).toBe(true);
     expect(on.calls()).toHaveLength(2);

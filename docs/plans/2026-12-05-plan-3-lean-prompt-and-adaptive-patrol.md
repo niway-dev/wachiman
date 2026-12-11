@@ -3,7 +3,7 @@
 Status: audited at `8b3da39d`. PR 3 ([PR #412](https://github.com/niway-dev/wachiman/pull/412),
 `exp/lean-adversarial-patrol-v2`) implements Arm D behind operator-env `WACHIMAN_EXP_PROMPT=v2`
 (explicit experimental exception to
-[ADR 0064](../adr/0064-new-review-behavior-is-opt-in-per-repository-and-off-by-default.md) while
+[the opt-in rule](../features/repository-settings.md#decisions) while
 measured, matching `WACHIMAN_CONTEXT_GRAPH`) and preserves the `patrol-v2` checked hunk ledger and
 separate verifier non-refutation rules landed in
 [PR #411](https://github.com/niway-dev/wachiman/pull/411). Plan 2 (Codex and Gemini adapters) is
@@ -24,7 +24,7 @@ confidence values, coverage, thread replies, base instructions and both own-prom
    or shared state. Read the missing premise using ranged reads and targeted search, and widen
    when the evidence calls for it. For unsupported languages, graph errors or truncated context,
    keep targeted reading available and communicate incomplete coverage. Preserve the
-   [context graph ADR](../adr/0074-the-context-graph-goes-from-changed-code-to-what-it-uses-on-vendored-tree-sitter-with-an-optional-language-server.md)
+   [context graph decisions](../features/context-graph.md#decisions)
    defaults, provenance and LSP isolation.
 3. Ask for a concrete state/input sequence, observable consequence, exact file and line,
    and the guard checked before reporting. Clarify that ADR findings concern violations of
@@ -99,7 +99,7 @@ allocation the specialists share at most `$0.55` after the `$0.20` Lead reservat
 cannot fund them. Estimate the worst admissible schedule for the whole PR, including other
 review passes, and preserve the existing reserves, ledger and coverage behavior. Compare the
 estimate to available room for GitHub before the first call. Local mode warns and continues under
-the [review budget ADR](../adr/0062-a-review-the-run-cannot-pay-for-in-full-is-skipped-and-the-operator-approves-a-budget-for-one-head.md).
+the [review budget ADR](../features/room-gate.md#decisions).
 A failed or killed call with incomplete usage is charged at its reservation for accounting.
 Treat provider overshoot as possible. Record the incomplete work and stop launching when out of room.
 

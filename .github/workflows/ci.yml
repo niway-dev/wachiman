@@ -104,7 +104,7 @@ jobs:
         run: scripts/ci-install.sh
       - name: Typecheck, and compare with the baseline
         run: bun run check
-  # The built usage store and its type check: "The usage store is one committed build" in docs/architecture.md.
+  # The built usage store and its type check: "The usage store is built ahead of time and committed" in docs/features/usage-store-build.md.
   usage:
     runs-on: ubuntu-latest
     timeout-minutes: 5

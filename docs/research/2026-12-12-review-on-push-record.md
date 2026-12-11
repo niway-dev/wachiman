@@ -3,7 +3,8 @@
 This page keeps the evidence and provenance behind the partial-resume decisions of
 [incremental review](../features/incremental-review.md): why a partial review records the files it
 did not reach. The earlier [reviews-on-push record](2026-12-11-review-on-push-record.md) holds the
-rest of the push and rebase evidence.
+rest of the push and rebase evidence. It also keeps the legacy-reader detail of the signed-ownership
+invariant in [architecture](../architecture.md).
 
 ## Why a partial review resumes: pull request 591
 
@@ -34,3 +35,11 @@ It replaced the earlier rule that a partial review leaves the marker where it wa
 marker on a partial review too (`src/engine.ts`, the `partialMarker` call in the review body). Out of
 scope at the time: local mode, the verifier, the CLI surface, new workflow inputs, budget defaults,
 reviewing a file that failed twice, and moving the marker on a scoped review.
+
+## Unsigned items from before the signatures
+
+The signed-ownership invariant counts a review or thread as the engine's only when
+`github-actions[bot]` wrote it with the engine's signature. Unsigned items from `LEGACY_CUTOFF`
+(2026-11-01) on are imitations. Older unsigned ones are read only by the legacy branches
+(`lastEngineMarker` and `isWachiFinding` in `src/engine.ts`, and `src/precision.ts`), so threads open at
+the upgrade keep working; those branches are to be deleted once no pre-cutoff unsigned item stays open.

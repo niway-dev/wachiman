@@ -561,7 +561,7 @@ describe("snapshotHead", () => {
   });
 });
 
-describe("the rewritten-assertion rule in buildLocalInput (ADR 0064)", () => {
+describe("the rewritten-assertion rule in buildLocalInput (repository-settings opt-in rule)", () => {
   const ON = "review:\n  rewritten_assertions: true\n";
   const repoWith = (base: string | undefined, head: string | undefined) => {
     const dir = emptyRepo();
@@ -576,7 +576,7 @@ describe("the rewritten-assertion rule in buildLocalInput (ADR 0064)", () => {
     return built.input;
   };
 
-  test("on by default (v2.0.0, ADR 0080); only the merge-base turns it off, and the branch's own copy never does either way", () => {
+  test("on by default (v2.0.0); only the merge-base turns it off, and the branch's own copy never does either way", () => {
     const OFF = "review:\n  rewritten_assertions: false\n";
     expect(build(repoWith(undefined, undefined)).rewrittenAssertions).toBe(true);
     expect(build(repoWith(ON, undefined)).rewrittenAssertions).toBe(true);
@@ -588,7 +588,7 @@ describe("the rewritten-assertion rule in buildLocalInput (ADR 0064)", () => {
   });
 });
 
-describe("the comment rule in buildLocalInput (ADR 0064)", () => {
+describe("the comment rule in buildLocalInput (repository-settings opt-in rule)", () => {
   const ON = "review:\n  comments_point_to_docs: true\n";
   const OFF = "review:\n  comments_point_to_docs: false\n";
   const repoWith = (base: string | undefined, head: string | undefined) => {
@@ -627,7 +627,7 @@ describe("the comment rule in buildLocalInput (ADR 0064)", () => {
     expect(build(repoWith(ON, undefined)).input.commentsPointToDocs).toBe(true);
   });
 
-  test("sibling_conventions is on by default (ADR 0080): only the merge-base turns it off, and the branch's own copy never does", () => {
+  test("sibling_conventions is on by default (v2.0.0): only the merge-base turns it off, and the branch's own copy never does", () => {
     const off = "review:\n  sibling_conventions: false\n";
     expect(build(repoWith(undefined, undefined)).input.siblingConventions).toBe(true);
     expect(build(repoWith(ON, undefined)).input.siblingConventions).toBe(true);

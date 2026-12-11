@@ -1,7 +1,7 @@
 # A repository runs its own review prompt, and every finding names the call that produced it
 
 - **Status:** proposed (2026-12-03). Layers 1 to 3 are built. Layer 4 (GitHub Actions) is built for both roles, with `prompt.paths`, as amended on 2026-12-06 below. Tracker: [NIW2-946](https://linear.app/niway/issue/NIW2-946/wachiman-a-repository-runs-its-own-review-prompt-beside-or-instead-of).
-- **ADRs:** [a repository may run its own review prompt beside or instead of patrol's task](../adr/0069-a-repository-may-run-its-own-review-prompt-beside-or-instead-of-patrols-task-and-the-review-says-so.md), [every finding records the calls that produced it](../adr/0070-every-finding-records-the-calls-that-produced-it-and-the-engine-assigns-them.md).
+- **ADRs:** [a repository may run its own review prompt beside or instead of patrol's task](../features/own-prompt.md#decisions), [every finding records the calls that produced it](../features/finding-sources.md).
 
 ## Summary (one minute)
 
@@ -46,9 +46,9 @@ flowchart LR
 | 2 | It can also replace patrol's task; the engine keeps the framing, the rules about untrusted content, the tools and the findings schema | The owner wants one tool that fits a team's own way of reviewing; the schema and the framing are what make any prompt's output mergeable | 0069 (new) |
 | 3 | Off by default. In Actions the prompt is read at the base commit; on a laptop the operator may also pass a file | A pull request must not edit its own reviewer; on a laptop the person running it already controls the machine | reuses 0064, 0049 |
 | 4 | A review that used an own prompt names it, and one that replaced patrol's task says Wachiman's task did not run | Published results describe patrol and detective; a reader must know when they do not apply | 0069 (new) |
-| 5 | The engine stamps every finding with the calls that produced it, and deduplication keeps the union | The model must not name its own source, and "two calls saw it" is lost today at the merge | 0070 (new) |
-| 6 | Sources are stored in the result, the run files and the SQLite index; the comment marks only own-prompt findings | The index is rebuilt from run files, so the field must live in them; patrol and K9 marks would add noise to the comment | 0070 (new), reuses local-store |
-| 7 | The K9 list, its budget and its admission rule do not change; the own prompt is not a K9 unit | The repository writes it, pays for it and turns it on; Wachiman makes no claim about it | reuses 0067, 0068 |
+| 5 | The engine stamps every finding with the calls that produced it, and deduplication keeps the union | The model must not name its own source, and "two calls saw it" is lost today at the merge | [finding sources](../features/finding-sources.md) (new) |
+| 6 | Sources are stored in the result, the run files and the SQLite index; the comment marks only own-prompt findings | The index is rebuilt from run files, so the field must live in them; patrol and K9 marks would add noise to the comment | [finding sources](../features/finding-sources.md) (new), reuses local-store |
+| 7 | The K9 list, its budget and its admission rule do not change; the own prompt is not a K9 unit | The repository writes it, pays for it and turns it on; Wachiman makes no claim about it | reuses [patrol](../features/patrol.md#decisions), [the K9 admission rule](../research/2026-12-12-k9-units-record.md#admission-rule) |
 | 8 | A second provider, per-unit models and cheap watchers get no setting until measured | Each has a confound or an open safety question, listed in the [research note](../research/2026-12-03-own-prompt-and-a-second-reviewer.md) | reuses 0004 |
 
 ## Layers
@@ -216,9 +216,9 @@ the framing, outside the file's reach.
 ### Layer 4: GitHub Actions
 
 **Amendment (2026-12-06).** Layer 4 now brings both roles to GitHub Actions, on the owner's decision to make
-bring-your-own-prompt first-class there. [ADR 0069](../adr/0069-a-repository-may-run-its-own-review-prompt-beside-or-instead-of-patrols-task-and-the-review-says-so.md)
-decision 7 had held the roles back until measurement; its reopen condition is replaced by that decision (the
-ADR carries a note). What changed from the text below:
+bring-your-own-prompt first-class there. The own prompt decision that had held the roles back until
+measurement had its reopen condition replaced by that decision (now the "first-class in Actions" bullet of the
+[own prompt decisions](../features/own-prompt.md#decisions)). What changed from the text below:
 
 - `instead` runs in Actions. The patrol call's task is the file's text, with none of Wachiman's own task:
   no risk facts paragraph, no "what the change does to the running product" questions, no data-path
@@ -246,7 +246,7 @@ paid for. The original text of the layer follows.
 
 The beside role only. Read at the base commit, as [repository settings](../features/repository-settings.md)
 does for `model`, `effort` and `mode`. The room gate
-([ADR 0062](../adr/0062-a-review-the-run-cannot-pay-for-in-full-is-skipped-and-the-operator-approves-a-budget-for-one-head.md))
+([the room gate](../features/room-gate.md#decisions))
 uses the same estimate as layer 2. The comment marks own-prompt findings and the footer names the
 file and the commit; where those marks go in the fixed slots of
 [review comment](../features/review-comment.md) is this

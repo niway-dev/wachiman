@@ -83,7 +83,7 @@ shared `locatePrompt` in `src/providers/locate.ts`; Codex was not run for that c
 `wachiman local` can run on your signed-in `codex` instead of `claude`. It was behind an experimental
 switch (`WACHIMAN_EXP_LOCAL_CODEX=1`) until v2.0.0; since then `WACHIMAN_PROVIDER=codex` is enough, and a script that still
 sets the switch keeps working
-([ADR 0073](../adr/0073-the-local-review-may-run-on-the-signed-in-codex-behind-an-experimental-switch.md)).
+([its decisions](../features/local-codex.md#decisions)).
 It exists to compare the two providers on the same changes.
 
 ```sh
@@ -101,7 +101,7 @@ What changes from the GitHub mode, and how it compares with
 
 | | Claude Code, local | Codex, local |
 | --- | --- | --- |
-| Who pays | Your signed-in `claude` | Your signed-in `codex`: only `$CODEX_HOME/auth.json` (else `~/.codex/auth.json`) is copied into each call's fresh `CODEX_HOME`. If Codex refreshes the token during the call, the new file is written back, unless another `codex` changed it meanwhile or the copy is not whole JSON. Parallel calls (detective's K9 units) share one refresh token; if it expires mid-run, some calls may fail with an auth error |
+| Who pays | Your signed-in `claude` | Your signed-in `codex`: only `$CODEX_HOME/auth.json` (else `~/.codex/auth.json`) is copied into each call's fresh `CODEX_HOME`. If Codex refreshes the token during the call, the new file is written back, unless another `codex` changed it meanwhile or the copy is not whole JSON. Parallel calls (the review call and the K9 units named in `WACHIMAN_LENSES` or `WACHIMAN_K9_PROVIDERS`) share one refresh token; if it expires mid-run, some calls may fail with an auth error, so run `codex` once before a long run |
 | A key in the environment | `ANTHROPIC_API_KEY` set: refused | `OPENAI_API_KEY` or `CODEX_API_KEY` set: not passed, and a note says so |
 | Your customisations | Neutralised by flags; `isolated` profiles hold only a sign-in | Never loaded: the fresh home holds only `auth.json`, so your global `AGENTS.md`, hooks, plugins, memories and `config.toml` stay out |
 | Transcript kept | No (`--no-session-persistence`) | No (`--ephemeral`, `history.persistence="none"`); the fresh home and its logs are removed after the call |

@@ -1,5 +1,5 @@
 /**
- * Steps 3 to 5 of the context graph (ADR 0074): for each changed symbol, what it uses (with the used
+ * Steps 3 to 5 of the context graph (docs/features/context-graph.md): for each changed symbol, what it uses (with the used
  * definitions' bodies), its receiver and which methods hold each lock field, who calls it, and which tests name it.
  * Every fact carries its provenance: `ast` from the syntax index, `lsp` when a language server answered for an
  * ambiguous name. Pure apart from `readFile` and the optional `resolver`; the result is plain JSON.
@@ -61,7 +61,7 @@ export type LockInfo = {
   heldBy: { method: string; line: number }[];
   /** Set when the changed symbol is a method of the receiver and locks the field. */
   changedHolds: { line: number } | null;
-  /** See ADR 0078 decision 4. */
+  /** The `exhaustive` signals of the adaptive squad gate (docs/features/adaptive-squad.md). */
   changedUses: string[];
   provenance: Provenance;
 };

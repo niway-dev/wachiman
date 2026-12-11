@@ -143,7 +143,7 @@ describe("the local index", () => {
     expect(Object.values(v).reduce((a, b) => a + b, 0)).toBe(4);
   });
 
-  describe("finding sources (ADR 0070)", () => {
+  describe("finding sources", () => {
     const query = <T>(path: string, sql: string, ...args: string[]): T[] => {
       const db = new Database(path, { readonly: true });
       try {

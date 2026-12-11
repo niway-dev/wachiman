@@ -2,7 +2,7 @@
 
 **Status:** working list, 2026-12-02. It follows the
 [intake notes](2026-12-01-always-on-usage-log-notes.md). "Decided" means the owner said it; it is not
-built. The ADRs for stage 1 (the local record) are proposed: [ADR 0066](../adr/0066-the-usage-log-is-always-on-and-stays-on-the-machine.md)
+built. The ADRs for stage 1 (the local record) are proposed: [the usage log decisions](../features/usage-log.md#decisions)
 and its amendments. Those for stage 2 (sending) are not written. "Proposed" is a proposal the owner has not accepted.
 
 ## Summary
@@ -18,18 +18,18 @@ it anywhere is a separate, opt-in step, chosen per project. The query layer is R
 | 2 | File layout | Decided | Never inside the repository: the database is not committed and does not travel with the code. One file per machine under the Wachiman home (option A; the owner accepted either). See "File layout". |
 | 3 | What the log holds | Decided | Cost rows, not code. What becomes mandatory is this log; whether the run files, which quote code, stay opt-in is part of decision 6. Plus the size facts of each review (see "What a row holds") and the Wachiman version, model and effort of every run, so figures stay comparable as the product changes. |
 | 4 | Retention | Decided | One year by default, confirmed by the owner, with `--forget` kept. Open: what pruning and `--forget` do with rows not sent yet, and with rows the receiver already has. |
-| 5 | Scope: GitHub Actions | Decided | A runner has no local disk to keep. It has two independent switches. The team store keeps the run for the team's own dashboard, spend analysis and spend limit; it is proposed as the existing spend ledger with more fields. Telemetry sends anonymous figures to Niway. With both off nothing new is recorded; a spend ledger the repository already configured still records the run, as today. Telemetry from Actions reverses ADR 0065's non-goal "telemetry from Actions runs", its decision 1 (CI never counts as a yes) and the CI exclusion in `docs/telemetry-api.md`; a repository says yes with a `telemetry: on` input in its workflow. |
+| 5 | Scope: GitHub Actions | Decided | A runner has no local disk to keep. It has two independent switches. The team store keeps the run for the team's own dashboard, spend analysis and spend limit; it is proposed as the existing spend ledger with more fields. Telemetry sends anonymous figures to Niway. With both off nothing new is recorded; a spend ledger the repository already configured still records the run, as today. Telemetry from Actions reverses the telemetry non-goal "telemetry from Actions runs", its "Opt-in only" decision (CI never counts as a yes) and the CI exclusion in `docs/telemetry-api.md`; a repository says yes with a `telemetry: on` input in its workflow. |
 | 6 | Record or copy | Decided | Beside. SQLite is the mandatory record of cost and size, with no code. The JSON run files stay as they are, opt-in, because they quote code. |
 | 7 | Row identity and upload | Proposed | See "Upload without duplicates". |
-| 8 | What may be uploaded | Decided | The telemetry decision (ADR 0065) is to be amended in stage 2 (not written yet): the usage log may be uploaded after opt-in, for the projects the user enabled. Only figures travel: costs, tokens, durations, sizes of changes, versions. In anonymous telemetry the project's name never does; the receiver gets a generated placeholder name (two words, like `singing-frog`). The user sees real names in their own dashboard. The id that travels with the placeholder is an upload-only random id, never committed. |
-| 9 | How Reylo enters | Decided | The owner trusts and adopts Reylo. Queries are built ahead of time into one plain module that the package publishes, so no preload runs beside the key and Actions never load it. A lab build showed the built file imports only `bun:sqlite` and reads no environment variable; see the [stage 1 design](2026-12-02-local-usage-log-design.md). The lab ran on Bun 1.4.5 only; unit 1 repeats it on the pinned Bun and on the floor before merging. This adds the package's first build step; the "The usage store is one committed build" rule in [architecture invariants](../architecture.md) covers it. |
+| 8 | What may be uploaded | Decided | The telemetry decision (the telemetry decisions) is to be amended in stage 2 (not written yet): the usage log may be uploaded after opt-in, for the projects the user enabled. Only figures travel: costs, tokens, durations, sizes of changes, versions. In anonymous telemetry the project's name never does; the receiver gets a generated placeholder name (two words, like `singing-frog`). The user sees real names in their own dashboard. The id that travels with the placeholder is an upload-only random id, never committed. |
+| 9 | How Reylo enters | Decided | The owner trusts and adopts Reylo. Queries are built ahead of time into one plain module that the package publishes, so no preload runs beside the key and Actions never load it. A lab build showed the built file imports only `bun:sqlite` and reads no environment variable; see the [stage 1 design](2026-12-02-local-usage-log-design.md). The lab ran on Bun 1.4.5 only; unit 1 repeats it on the pinned Bun and on the floor before merging. This adds the package's first build step; the "The usage store is built ahead of time and committed" decision in [how the usage store is built](../features/usage-store-build.md#decisions) covers it. |
 | 10 | Migrations | Decided | Reylo Migrate. |
 | 11 | Backfill | Decided | Import the existing run files of every machine. It doubles as the first stress test of the migrations. |
 | 12 | Announcement | Decided | Say it plainly: on a laptop everything is stored on your machine and nothing is sent unless you turn it on; on GitHub Actions no local log is kept on the runner; a configured spend ledger or team store still records the run, and anonymous figures are sent only with `telemetry: on`. Present it as a feature, because local data is what lets the user see their own spend. |
 | 13 | Telemetry is per project | Decided | Accepting telemetry does not send everything. Each project is marked as allowed to send or not, so a user can send only their own, or only the public ones. |
-| 14 | Machine | Decided | A machine UUID, with the machine's specs stored beside it (OS, architecture, CPU, memory). ADR 0065 decision 2 bars machine ids, and decision 3 allows only one random installation UUID that is created on yes and can be reset. This UUID is created always and stored with specs, so it and the specs need the ADR 0065 amendment before either is uploaded; how coarse the specs must be is part of it. |
+| 14 | Machine | Decided | A machine UUID, with the machine's specs stored beside it (OS, architecture, CPU, memory). The telemetry decision "No account identifier" bars machine ids, and "A random installation UUID" allows only one random installation UUID that is created on yes and can be reset. This UUID is created always and stored with specs, so it and the specs need the telemetry amendment before either is uploaded; how coarse the specs must be is part of it. |
 | 15 | Project shape | Decided in principle | The tool adapts to what the developer has and restricts nothing. Many projects each with Wachiman is fine. Two repositories of one product (an API and a web app) can be linked. See "Hierarchy". |
-| 16 | Losing no call | Decided ([ADR 0066](../adr/0066-the-usage-log-is-always-on-and-stays-on-the-machine.md) decisions 3 and 4) | See "Losing no call". |
+| 16 | Losing no call | Decided ([the usage log decisions](../features/usage-log.md#decisions) decisions 3 and 4) | See "Losing no call". |
 | 17 | Review target | Decided | Each run records what it reviewed: a pull request (number, round, head commit), a branch against its base, one commit, a range, or the uncommitted working tree. A review of a finished pull request and a review of one commit are never mixed in the figures. |
 | 18 | Team dashboard | Decided, shape open | A customer can create a project in the hosted product and their managers see it there, with real names. This is a second kind of sending, apart from anonymous telemetry to Niway. See "Two kinds of sending". |
 
@@ -140,7 +140,7 @@ already has. Proposed, the same shape:
 
 ## Losing no call
 
-Decided ([ADR 0066](../adr/0066-the-usage-log-is-always-on-and-stays-on-the-machine.md) decisions 3 and 4): write the call's row before the model call starts, marked pending, and complete it when the
+Decided ([the usage log decisions](../features/usage-log.md#decisions) decisions 3 and 4): write the call's row before the model call starts, marked pending, and complete it when the
 call ends. A run that crashes or is killed leaves a pending row, which is itself information. Writes are
 single short transactions in WAL mode, made by the process that ran the call, before it exits.
 
@@ -179,7 +179,7 @@ The laptop part is specified in the [stage 1 design](2026-12-02-local-usage-log-
 
 - Which project id an Actions run sends, having no local database.
 - Whether plain Claude Code sessions, which the engine does not see, are ever logged.
-- The ADRs for stage 2: ADR 0065 (decisions 1 to 4, the Actions non-goal, and decision 5 if the
+- The ADRs for stage 2: the telemetry decisions (opt-in, no account identifier, installation UUID, allowlisted summary, the Actions non-goal, and the local-mode promise if the
   published local-mode promise changes), ADR 0001 (a new receiver), ADR 0020 decisions 2 and 8 for
   anything sent, and a row identity in the ledger contract. Stage 1's ADRs are written (see the status line).
 - What a team project sends as its id, and whether the shared id is the team's id.

@@ -100,7 +100,7 @@ const output = (over: Partial<ReviewOutput> = {}): ReviewOutput => ({
 describe("parseCommand: the review mode", () => {
   const retired = expect.stringContaining("`detective` is retired");
 
-  test("`detective` still starts a review, as patrol, with a notice (retired in v2.0.0, ADR 0080)", () => {
+  test("`detective` still starts a review, as patrol, with a notice (retired in v2.0.0)", () => {
     expect(parseCommand("/wachiman detective")).toEqual({
       kind: "review",
       paths: [],
@@ -640,7 +640,7 @@ describe("dedupeFindings", () => {
     expect(dedupeFindings([at3("fix", "First"), at3("fix", "Second")]).map((f) => f.title)).toEqual(["First"]);
   });
 
-  describe("sources (ADR 0070)", () => {
+  describe("sources (finding sources)", () => {
     const patrol = { call: "patrol", provider: "p", model: "m" } as const;
     const k9 = { call: "k9:between", provider: "p", model: "m" } as const;
     const from = (severity: Finding["severity"], title: string, ...sources: NonNullable<Finding["sources"]>): Finding => ({
@@ -1562,7 +1562,7 @@ describe("buildBatchPrompt", () => {
     expect(text.trimEnd().endsWith("</diff>")).toBe(true);
   });
 
-  test("without the sibling-conventions setting the prompt does not mention siblings and is the one before the setting existed (ADR 0064)", () => {
+  test("without the sibling-conventions setting the prompt does not mention siblings and is the one before the setting existed (repository-settings opt-in rule)", () => {
     const text = prompt();
     expect(text).not.toContain(SIBLING_CONVENTIONS_PARAGRAPH);
     expect(text).not.toContain("Conventions the siblings share");

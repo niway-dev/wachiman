@@ -1,6 +1,6 @@
 /**
  * The tree-sitter assists of the memory seed and `memory check` (layer 4 of
- * https://github.com/niway-dev/wachiman/blob/8c311238/docs/specs/2026-12-05-memory-seed-design.md, AC14 to AC16), on the syntax index of ADR 0074.
+ * https://github.com/niway-dev/wachiman/blob/8c311238/docs/specs/2026-12-05-memory-seed-design.md, AC14 to AC16), on the syntax index of docs/features/context-graph.md.
  *
  * Three questions the index can answer without a model, and each answer is advice for a person:
  *

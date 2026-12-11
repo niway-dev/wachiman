@@ -11,7 +11,7 @@
  */
 
 /**
- * The values of `WACHIMAN_EXP_PROMPT`. Unset is `v2`, the Patrol v2 prompt (ADR 0080); `v1` is the rollback to the
+ * The values of `WACHIMAN_EXP_PROMPT`. Unset is `v2`, the Patrol v2 prompt (docs/features/patrol.md); `v1` is the rollback to the
  * released pre-2.0 prompt, without the hunk ledger.
  */
 export const EXP_PROMPT_VERSIONS = ["v1", "v2"] as const;

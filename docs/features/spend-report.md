@@ -56,7 +56,8 @@ the dashboard saying how to connect. Commands for users: [`ledger`](../cli.md#le
 
 ## Decisions
 
-- **The laptop reads; it never sends.** Local mode sends no telemetry and makes no GitHub request;
+- **The laptop reads; it never sends.** Local mode makes no GitHub request and sends no telemetry unless the developer opted in
+  (`wachiman init` or `wachiman telemetry on`, see [telemetry](telemetry.md));
   reading from a service the user connected is not sending, but must be explicit and opt-in.
   *Rejected:* the laptop sending its runs to the ledger (contradicts that rule; may return as a
   separately designed opt-in); the dashboard calling the ledger live (breaks the offline page with no

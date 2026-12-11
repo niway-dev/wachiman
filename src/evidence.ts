@@ -280,7 +280,7 @@ export interface EvidencePlan {
  * then by files that are not tests, then by occurrences, then by name. A name defined by any
  * added line of the batch is dropped.
  *
- * `channelOnly` names the files whose plain calls are already in the context graph (ADR 0074): for them only channel
+ * `channelOnly` names the files whose plain calls are already in the context graph (docs/features/context-graph.md): for them only channel
  * strings are kept, because the graph's call links do not reach an IPC or event name. Every other file plans as before.
  */
 export function planEvidence(

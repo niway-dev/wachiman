@@ -6,7 +6,7 @@ import { GhError, review, REWRITTEN_ASSERTION_RULE, type Deps, type GhFn } from 
 import { requestPromptText, type ProviderAdapter, type ProviderRequest, type ProviderResult } from "./providers/types";
 import { explicitConfig } from "./test-config";
 
-// The rewritten-assertion rule (`review.rewritten_assertions`, ADR 0064) on the GitHub path: the
+// The rewritten-assertion rule (`review.rewritten_assertions`; repository-settings opt-in rule) on the GitHub path: the
 // setting is read from the pull request's base commit, never its head, and a repository without it
 // gets a prompt with neither the rule nor the hint.
 
@@ -95,7 +95,7 @@ describe("the rewritten-assertion rule on the GitHub path", () => {
     }
   });
 
-  test("on without the setting (v2.0.0, ADR 0080), and a head's copy of it changes nothing", async () => {
+  test("on without the setting (a v2.0.0 default), and a head's copy of it changes nothing", async () => {
     for (const files of [{}, { base: "effort: high\n" }, { head: "review:\n  rewritten_assertions: false\n" }]) {
       const sent = await prompts(files);
       expect(sent.length).toBeGreaterThan(0);

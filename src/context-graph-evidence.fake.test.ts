@@ -9,7 +9,7 @@ import { requestPromptText, type ProviderAdapter, type ProviderRequest, type Pro
 /**
  * With the context graph on, a file tree-sitter parses (TypeScript, Go) leaves its plain calls to `<context-graph>` and keeps only
  * its channel strings in `<evidence>`; a file with no grammar (Python, Rust) keeps the full evidence. With the graph off or skipped
- * every file keeps it (ADR 0074, amended 2026-12-06).
+ * every file keeps it (docs/features/context-graph.md, amended 2026-12-06).
  */
 const roots: string[] = [];
 afterEach(() => {

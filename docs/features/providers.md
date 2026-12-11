@@ -53,8 +53,8 @@ Two providers combined on one pull request, and other OpenAI-compatible or local
 | `WACHIMAN_EFFORT` | `high` | Environment. Passed to the CLI unchanged | Reasoning effort; nothing translates it between providers | Not retired |
 | `CLAUDE_CODE_OAUTH_TOKEN` | unset | Claude Code only. Wins over `ANTHROPIC_API_KEY` when set | Bills the call to a subscription token from `claude setup-token` | Not retired |
 
-Codex-only flags (`WACHIMAN_PRICE_PER_MTOK`, the Codex dry run, local Codex, `WACHIMAN_K9_PROVIDERS`)
-are in [Codex provider](codex-provider.md#modes--flags).
+Codex-only flags (`WACHIMAN_PRICE_PER_MTOK`, the Codex dry run, `WACHIMAN_K9_PROVIDERS`) are in
+[Codex provider](codex-provider.md#modes--flags); local Codex is in [local review on Codex](local-codex.md#modes--flags).
 
 ## Contracts
 

@@ -3,7 +3,7 @@
 - **Status:** proposed (2026-11-25). Designed, not built. Building waits for the trigger in
   [When to build it](#when-to-build-it).
 - **ADRs:** [Usage metrics are sent only after opt-in, and never carry an account
-  identifier](../adr/0065-usage-metrics-are-sent-only-after-opt-in-and-never-carry-an-account-identifier.md)
+  identifier](../features/telemetry.md#decisions)
   (amends decision 5 of
   [the local-review architecture decision](../features/local-review.md)).
 
@@ -24,7 +24,7 @@ design is written now and the work starts when someone else uses Wachiman.
 
 | Decision | Why | ADR |
 | --- | --- | --- |
-| Opt-in, asked once in interactive `init`, default No | Consent where setup already happens, like Angular CLI's analytics question; declining costs nothing | [0065](../adr/0065-usage-metrics-are-sent-only-after-opt-in-and-never-carry-an-account-identifier.md) |
+| Opt-in, asked once in interactive `init`, default No | Consent where setup already happens, like Angular CLI's analytics question; declining costs nothing | [the telemetry decisions](../features/telemetry.md#decisions) |
 | No account identifier, raw, hashed or derived | A hash of a GitHub login is still that login to anyone who hashes the same login | 0065 |
 | A random UUID per installation, created on yes | Links reports from one installation over time without knowing who it is | 0065 |
 | A summary from an allowlist of fields, never the SQLite index or history files | What is sent is what the schema lists, and nothing else can slip in | 0065 |
@@ -141,7 +141,7 @@ the output. A summary over the size cap is not sent.
 - `README.md`, [local-review.md](../local-review.md), [faq.md](../faq.md): "sends no telemetry"
   becomes "sends no telemetry unless you opted in (in `wachiman init` or with
   `wachiman telemetry on`)".
-- ADR 0019 decision 5, the [spend report](../features/spend-report.md) feature doc and the [distributed-repo review](../features/distributed-repo.md) feature doc, by [ADR 0065](../adr/0065-usage-metrics-are-sent-only-after-opt-in-and-never-carry-an-account-identifier.md).
+- ADR 0019 decision 5, the [spend report](../features/spend-report.md) feature doc and the [distributed-repo review](../features/distributed-repo.md) feature doc, by [the telemetry decisions](../features/telemetry.md#decisions).
 - The network-call inventory test behind on-your-machine.md gains the new call site.
 - An entry in `wachimanDataCollection` in `package.json` (printed by `wachiman upgrade`) and a
   `CHANGELOG.md` call-out, as CONTRIBUTING.md requires for any change that sends usage data.

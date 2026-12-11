@@ -1,7 +1,8 @@
 # The name, the command words and the internal names: the record
 
-This page keeps the reasons and rejected options behind three invariants in
-[architecture.md](../architecture.md): "One public name", "Command words" and "Internal names stay".
+This page keeps the reasons and rejected options behind two invariants in
+[architecture.md](../architecture.md), "One public name" and "Internal names stay", and behind the
+"Command words" decision in [reviews on push](../features/review-on-push.md#decisions).
 How a rename affects callers' `uses:` lines is in the
 [distribution record](2026-12-11-distribution-record.md#renames-and-uses-references).
 
@@ -42,6 +43,19 @@ How a rename affects callers' `uses:` lines is in the
 - Reopen when a second person installs the tool and asks for the short command: add it as an alias, not
   as a default. Or when an old command word is shown to collide with another tool in a consumer's
   repository.
+
+## Police names
+
+Decided with the review-depth setting (2026-11-29): product names are police names. `patrol` is the
+review, `detective` was the deeper mode (retired in version 2, see [patrol](../features/patrol.md)), a
+`K9 unit` is a blind extra call with one task, and the `judge` is the verifier. `squad` was reserved for a
+multi-agent review mode; that mode was never built, and the word is now taken by the
+[adaptive squad](../features/adaptive-squad.md), which is not a mode but runs inside `patrol`. Research
+code names (the experiment labels of the benchmarks) do not appear in the product.
+
+Open (owner to confirm): the hunk ledger's JSON names, `hunk_ledger` in the model's answer and
+`hunkLedger` in the result, are descriptive rather than police names. Whether a descriptive field name
+is acceptable under this rule was raised when the ledger shipped and never answered.
 
 ## The focus file
 

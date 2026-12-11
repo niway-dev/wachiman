@@ -7,7 +7,7 @@
   - Pullfrog (Opus 5.5): **2 of 8** (+2 partial), ~$1.56/PR
   - `split patrol` (2026-12-05, rejected): **3 of 8** (+2 partial), ~$0.48/PR
 - **Naming:** police names only (`patrol`, `detective`, `K9 unit`, `squad`, `judge`).
-- **Rule:** every new capability is opt-in and off by default (ADR 0064), zero new dependencies (ADR 0002), and every paid run is sequential, blind-judged, and counted from the TSV.
+- **Rule:** every new capability is opt-in and off by default (the opt-in rule), zero new dependencies (ADR 0002), and every paid run is sequential, blind-judged, and counted from the TSV.
 
 ---
 
@@ -63,7 +63,7 @@ WACHIMAN_CONTEXT_GRAPH=0 \
   wachiman local --repo-dir <wt> --base <base-sha> \
   --mode patrol --format json --result-version 2 --output <out>/patrol.json
 
-# 2b. Patrol + fixed Context Graph (ADR 0074 gate: continue if >= 4 of 8 at <= 1.5x patrol cost)
+# 2b. Patrol + fixed Context Graph (context graph gate: continue if >= 4 of 8 at <= 1.5x patrol cost)
 WACHIMAN_CONTEXT_GRAPH=1 \
 WACHIMAN_CONTEXT_LSP=auto \
 WACHIMAN_DUMP_PROMPTS=<out>/prompts \
@@ -123,7 +123,7 @@ wachiman memory seed --invariants --at <base-sha> --repo-dir <clone-dir>
 | Gate | Requirement to keep / promote | Action if not met |
 | --- | --- | --- |
 | **Ola 0 offline** | `gopls` 0 errors; decisive symbols present in `<context-graph>`; `bun test` green | Fix before spending tokens |
-| **Context Graph (ADR 0074)** | `patrol + graph` ≥ 4 of 8 at ≤ 1.5× `patrol` cost | Record in research note; keep off by default |
+| **Context Graph** | `patrol + graph` ≥ 4 of 8 at ≤ 1.5× `patrol` cost | Record in research note; keep off by default |
 | **`settle` K9 unit** | Catches ≥ 1 defect on `9194` **and** ≥ 1 unseen defect on a held-out set, ≤ 1 false/PR | Keep experimental or drop |
 | **Lead Detective (`squad`)** | ≤ 20% escalation on 10 clean PRs (0 false alarms) **and** ≥ 5 of 8 on `fresh4` / ≥ 4 of 13 on `t3code` | Tune gate or drop |
 | **Sonnet + Codex ensemble** | Adds ≥ 1 important defect over Sonnet-only `detective` across 2 runs, ≤ 1 extra false | Keep opt-in only |

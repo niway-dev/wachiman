@@ -9,7 +9,7 @@
   #276).
 - **Feature doc:** [review comment](../features/review-comment.md); evidence and the unbuilt part: [record](../research/2026-12-12-review-comment-record.md).
 - **Issue:** [NIW2-810](https://linear.app/niway/issue/NIW2-810/wachiman-one-fixed-layout-for-every-comment-on-a-pull-request-summary)
-- **Pending amendment:** [ADR 0071](../adr/0071-an-optional-ranker-orders-consider-findings-and-collapses-the-likely-minor-ones.md) amends, once implemented,
+- **Amended by the finding ranker:** the [ranker decisions](../features/ranker.md#decisions) amend
   decision 5 and size fitting, slot 6 (the eight-row collapse counts only the main rows, and a "Probably minor" sub-section is added) and the 422 "Details of each finding" paragraph ("Probably minor" rows are not repeated there) ([Jev finding ranker](2026-12-04-jev-finding-ranker-design.md), Rendering).
 
 ## Summary (one minute)
@@ -458,7 +458,7 @@ marker. A rate-limit refusal is $0 too, and its notice says "Re-run later"; a go
 The edited notice keeps its receipt, as the slot rule above says.
 On the next refusal, the engine lists the pull request's reviews; if the latest bot review carries
 that marker, it replaces that review's body with one `PUT` (the update-review endpoint) instead of
-posting a new review, the way the size gate already updates its own comment by marker (`SIZE_GATE_MARKER`, [spend limits](../features/spend-limits.md#decisions)). A `PUT` with the
+posting a new review, the way the size gate already updates its own comment by marker (`SIZE_GATE_MARKER`, [room gate](../features/room-gate.md#decisions)). A `PUT` with the
 same body is idempotent, so the transient-error retry repeats it without the `wachi:attempt` check
 that a `POST` needs. Any other latest item, or a failed `PUT`, falls back to a new review.
 

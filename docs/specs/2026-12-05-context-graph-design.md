@@ -20,7 +20,7 @@ provider can bill it as cache across batches.
 
 | Decision | Why | ADR |
 | --- | --- | --- |
-| Direction: from changed code to what it uses, then callers | 6 of 9 missed sites outside the diff needed a used definition's body; consumer lookups gained nothing | [0074](../adr/0074-the-context-graph-goes-from-changed-code-to-what-it-uses-on-vendored-tree-sitter-with-an-optional-language-server.md) |
+| Direction: from changed code to what it uses, then callers | 6 of 9 missed sites outside the diff needed a used definition's body; consumer lookups gained nothing | [context graph](../features/context-graph.md#decisions) |
 | Parser: vendored web-tree-sitter 0.25.10 WASM, grammars for TypeScript, TSX and Go, pinned by sha256 | Measured in Bun with no `node_modules`; Go and TS cover the benchmark sets; the owner asked for it on 2026-12-05 | [architecture invariants](../architecture.md) (approval rows), 0074 |
 | Language server optional, found on PATH (`gopls`, `typescript-language-server`), never installed by Wachiman | Resolves overloads and imports tree-sitter cannot; not guaranteed on a runner; installing one is a dependency | 0074 |
 | One PR-wide outline before every per-part block | The model ignored code it had (11 of 21); a stable prefix is billed as cache read on each batch | none |

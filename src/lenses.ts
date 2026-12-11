@@ -5,7 +5,7 @@ import { EXEC_COMMAND_TIMEOUT_S, EXEC_MAX_COMMANDS } from "./exec/limits";
  * ledger, the lean adversarial prompt and the context graph. The K9 units below are no longer a
  * user-facing mode (`detective` is retired); they stay as an undocumented research hook that
  * `WACHIMAN_LENSES` switches on, to isolate what Patrol missed.
- * Why: docs/adr/0080-version-2-ships-as-a-beta-that-turns-the-new-review-capabilities-on-by-default-and-limits-spend-by-day.md.
+ * Why: docs/features/patrol.md.
  */
 export const REVIEW_MODES = ["patrol"] as const;
 
@@ -52,8 +52,8 @@ export const SETTLE_TRIGGER =
   /\b(?:delete|remove|clear|complete|finish|close|drop|reset|release|mark|resolve|purge|evict|destroy|cancel|forget|done|settled|cleanup|prune|gc|expire)\w*/i;
 
 /**
- * The K9 units that run only when `WACHIMAN_LENSES` names them (ADR 0064: measured before they join a mode).
- * Not in `K9_UNITS`, so `patrol` and `detective` never run them by default.
+ * The K9 units that run only when `WACHIMAN_LENSES` names them (repository-settings opt-in rule: measured before they join a mode).
+ * Not in `K9_UNITS`, so `WACHIMAN_LENSES=all` does not run them; a unit's id (`all+settle`, say) does, and `--exec` adds `repro`.
  */
 export const EXPERIMENTAL_K9_UNITS: readonly K9Unit[] = [
   {

@@ -147,7 +147,7 @@ export function leaksKey(texts: string[], key: string, secrets: readonly string[
   return texts.some((t) => (key !== "" && t.includes(key)) || KEY_SHAPE.test(t) || secrets.some((s) => t.includes(s)));
 }
 
-/** Every string of 20 characters or more in a Codex sign-in file, for the leak check (ADR 0073 decision 5). */
+/** Every string of 20 characters or more in a Codex sign-in file, for the leak check (docs/features/local-codex.md). */
 export function signInSecrets(text: string): string[] {
   const found: string[] = [];
   const walk = (v: unknown) => {
@@ -190,7 +190,7 @@ export function buildChildEnv(
 
 export const SIGN_IN_FILE = "auth.json";
 
-/** Local mode only: telemetry and history off (ADR 0073 decision 4). */
+/** Local mode only: telemetry and history off (docs/features/local-codex.md). */
 export const LOCAL_CONFIG = [
   "analytics.enabled=false",
   "feedback.enabled=false",
@@ -200,7 +200,7 @@ export const LOCAL_CONFIG = [
   "check_for_update_on_startup=false",
 ] as const;
 
-/** ADR 0073 decision 2. */
+/** Lends only `auth.json` (docs/features/local-codex.md). */
 export function lendSignIn(fromHome: string, toHome: string): string {
   const bytes = readFileSync(join(fromHome, SIGN_IN_FILE));
   writeFileSync(join(toHome, SIGN_IN_FILE), bytes, { mode: 0o600 });
@@ -208,8 +208,7 @@ export function lendSignIn(fromHome: string, toHome: string): string {
 }
 
 /**
- * Writes a sign-in Codex refreshed during the call back to the developer's Codex home (ADR 0073
- * decision 2). A copy that is not JSON (a call killed mid-write) is never written back.
+ * Writes a sign-in Codex refreshed during the call back to the developer's Codex home (docs/features/local-codex.md). A copy that is not JSON (a call killed mid-write) is never written back.
  */
 export function returnSignIn(fromHome: string, toHome: string, lent: string): "unchanged" | "returned" | "kept" | "damaged" {
   let copy: string;
@@ -381,7 +380,7 @@ export class CodexProvider implements ProviderAdapter {
       /** For tests and a local dry run: the machine's own Codex login instead of a fresh home. */
       codexHome?: string;
       /**
-       * Local mode (`wachiman local` with `WACHIMAN_EXP_LOCAL_CODEX=1`): the developer's Codex home.
+       * Local mode (`wachiman local` with `WACHIMAN_PROVIDER=codex`): the developer's Codex home.
        * Only its `auth.json` is copied into each call's fresh Codex home; no key is read from the
        * environment, and `LOCAL_CONFIG` is added. See docs/providers/codex.md.
        */
@@ -420,7 +419,7 @@ export class CodexProvider implements ProviderAdapter {
     return `${prettyModel(this.opts.model)} via Codex${this.version ? ` ${this.version}` : ""}`;
   }
 
-  /** ADR 0073 decision 5. */
+  /** The leak check covers the sign-in (docs/features/local-codex.md). */
   private readonly lentSecrets = new Set<string>();
 
   private rememberSecrets(text: string) {
@@ -432,7 +431,7 @@ export class CodexProvider implements ProviderAdapter {
     try {
       this.rememberSecrets(readFileSync(join(this.opts.signInHome, SIGN_IN_FILE), "utf8"));
     } catch {
-      // ADR 0073 decision 5.
+      // The leak check covers the sign-in (docs/features/local-codex.md).
     }
     return leaksKey(texts, "", [...this.lentSecrets]);
   }
@@ -485,7 +484,7 @@ export class CodexProvider implements ProviderAdapter {
       const durationMs = Date.now() - started;
       const timedOut = run.signal === "SIGKILL";
       if (signInHome !== undefined && lent !== undefined) {
-        // ADR 0073 decision 2: the write-back is best effort and never fails a call already paid for.
+        // docs/features/local-codex.md: the write-back is best effort and never fails a call already paid for.
         let outcome: ReturnType<typeof returnSignIn> | "failed";
         try {
           outcome = returnSignIn(signInHome, codexHome, lent);

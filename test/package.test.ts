@@ -91,7 +91,7 @@ describe.skipIf(!npm)("npm pack --json", () => {
     expect(files).toContain("templates/wachiman-pr-template-caller.yml");
   });
 
-  test("ships the vendored tree-sitter runtime, grammars, licences and manifest (ADR 0074)", () => {
+  test("ships the vendored tree-sitter runtime, grammars, licences and manifest (docs/features/context-graph.md)", () => {
     for (const file of [
       "web-tree-sitter.js",
       "tree-sitter.wasm",

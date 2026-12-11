@@ -63,8 +63,14 @@ Rebase, doubt and restored-line contracts: [incremental review](incremental-revi
   cancelled run had already paid for its model calls, posted nothing, and did not count against the
   ceiling); no wait (every push in a burst pays for a review of a head that is already gone). *Reopen
   when:* a burst still produces more than one posted review of the same head, or a superseded run posts
-  findings on a stale head. Detective mode makes a cancelled run about four times as expensive
+  findings on a stale head. The retired detective mode made a cancelled run about four times as expensive
   ([record](../research/2026-12-11-review-on-push-record.md#why-a-started-review-is-not-cancelled)).
+- **Command words:** `/wachiman` is the default (`DEFAULT_MENTION` in `src/engine.ts`); `/wachi` and
+  `@claude` are always accepted, whatever `mention` says (`MENTION_ALIASES`); keywords match whole
+  words. `@agent-review` is not accepted. *Rejected:* `/wachi` as default (a second name needs a
+  glossary); `@wachi` (it notifies an account); dropping old words. *Reopen when:* an old word collides
+  with another tool, or a second user asks for a short command (add it as an alias, never the default).
+  [Record](../research/2026-12-11-naming-record.md#the-command-words).
 
 ## Gotchas
 

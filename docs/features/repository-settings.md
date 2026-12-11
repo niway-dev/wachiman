@@ -1,7 +1,7 @@
 ---
 title: Repository settings
 description: The root `.wachiman.yml` and the instruction files, read from the base commit so a change never chooses what it is reviewed under.
-lastVerified: 2026-12-10
+lastVerified: 2026-12-12
 paths:
   - src/repo-settings.ts
   - src/init/settings.ts
@@ -69,6 +69,31 @@ and other review switches. Every key, its default and its precedence are in
   a merge block. *Rejected:* reusing finding severities; importing CODEOWNERS as `high` (ownership is
   not danger). *Reopen when:* a consumer needs a rule to keep an excluded file, or a severity that
   changes more than order, wording and level.
+- **New review behavior is opt-in, off by default.** Wachiman runs in other people's CI, and a new
+  rule that could change what an existing consumer sees or fail their build (a new finding class, a
+  new check, a stricter check, a comment layout tooling may parse, a new failing exit code) would reach
+  them unasked, found when a build fails. Such a behavior ships behind a `.wachiman.yml` key, off by
+  default, read from the base like every key, so a pull request cannot switch it off for itself.
+  Upgrading alone changes nothing beyond bug fixes and chosen settings, so the addition is backward
+  compatible under [the release rule](../releasing.md) and may ride the floating tag: its "policy
+  change" (a change to what existing repositories are asked) happens only when a repository turns it
+  on. Turning a default on is a policy change and its own decision, with a changelog note and the
+  release type it warrants. Existing inputs and variables stay. Each flag is used by this repository
+  first (its `.wachiman.yml` turns on all four `review` keys and `ranker: jev`), ships with a test
+  that the off state reviews as before and a changelog entry saying how to turn it on, and gets its
+  default and effect in [configuration.md](../configuration.md). Exempt: bug fixes, security fixes,
+  and changes with no visible effect (refactors, documentation, speed); a fix to a behavior consumers
+  rely on still gets a changelog note. Out of scope: key names, wording or severity; a remote or
+  per-organization settings service; removing a flag. Defaults already on were left as they were.
+  Exceptions on `main` (the v2.0.0 default flips, the adaptive squad, `ranker`, `WACHIMAN_READ_DEPS`,
+  operator-only experiments) are [listed in the record](../research/2026-12-12-repository-settings-record.md#exceptions-on-main)
+  and argued in their own docs. *Rejected:* on by default with an opt-out (fewer settings and everyone gets
+  improvements, but the surprise lands on the consumer while the benefit is the maintainer's, and an
+  opt-out is used only after the damage); one global "strict" switch (easy to explain, but it bundles
+  unrelated rules and silently changes meaning every release). *Reopen when:* consumers routinely ask for new behavior on without configuring it, so the number of
+  flags becomes the main friction; or a flag hides a security or correctness behavior every consumer
+  should have, which then moves out of the flag by its own decision.
+  [Record](../research/2026-12-12-repository-settings-record.md#the-opt-in-rule).
 - **Instructions are plain files the team already keeps.** The focus file, `CLAUDE.md` and
   `AGENTS.md` are pasted whole (each cut at 64 KB) in their own tagged sections. *Rejected:* a policy
   folder with prose rules and severity overrides in YAML: never built, and long prose in YAML is hard
@@ -83,3 +108,6 @@ and other review switches. Every key, its default and its precedence are in
 - Stacked pull requests read at the pull request's `base.sha`, not at the merge-base with the
   default branch.
 - `ranker` applies only on a base-commit read in Actions; a local read leaves it out.
+- A repository with no `.wachiman.yml` at the base runs with no path rules and each `review` key at
+  its default; the run says so once in the job log and summary (stderr locally), never in the review
+  comment, which a consumer's tooling parses (`missingSettingsNotice`).

@@ -569,7 +569,7 @@ describe("the Actions read: the base commit, never the head", () => {
   });
 });
 
-describe("the review key (ADR 0064, defaults on since v2.0.0, ADR 0080)", () => {
+describe("the review key (repository-settings opt-in rule, defaults on since v2.0.0)", () => {
   const parse = (yaml: string) => parseRepoSettings(yaml);
   const DEFAULTS = { siblingConventions: true, rewrittenAssertions: true, lockfileCheck: true } as const;
 
@@ -835,7 +835,7 @@ describe("the review mode", () => {
   });
 });
 
-describe("context_graph (ADR 0074)", () => {
+describe("context_graph (docs/features/context-graph.md)", () => {
   test("true and false are read; absent, empty or a non-boolean is not set", () => {
     expect(parseRepoSettings("context_graph: false\n").contextGraph).toBe(false);
     expect(parseRepoSettings("context_graph: true\n").contextGraph).toBe(true);

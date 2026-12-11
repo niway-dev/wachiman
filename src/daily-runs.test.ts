@@ -3,7 +3,7 @@ import { dailyRunsReached, readDailyRunsNotice, readSignedStateBlock, runsStarte
 import type { ProviderAdapter } from "./providers/types";
 import { explicitConfig } from "./test-config";
 
-// ADR 0080: the daily limit on automatic runs, counted from GitHub with the job's own token.
+// The daily run limit (docs/features/spend-limits.md): on automatic runs, counted from GitHub with the job's own token.
 
 const NOW = Date.parse("2026-12-05T10:30:00Z");
 const RUN = { GITHUB_ACTIONS: "true", GITHUB_RUN_ID: "999" };

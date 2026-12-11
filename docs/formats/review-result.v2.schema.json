@@ -1020,7 +1020,7 @@
           "items": {
             "$ref": "#/$defs/FindingSource"
           },
-          "description": "The calls that produced this finding (ADR 0070), set by the engine and never by the model. When two calls report the same path, line and topic, the one finding lists both. Absent in a result written before the field existed."
+          "description": "The calls that produced this finding (docs/features/finding-sources.md), set by the engine and never by the model. When two calls report the same path, line and topic, the one finding lists both. Absent in a result written before the field existed."
         },
         "ranker": {
           "description": "What the ranker recorded for this finding. Absent unless the ranker scored it.",

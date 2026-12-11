@@ -499,7 +499,7 @@ export function localRepoSettings(
 
 /**
  * The review policy of the `.wachiman.yml` at `sha`: the `paths` rules (docs/features/repository-settings.md) and the opt-in
- * `review` behaviors (ADR 0064); empty when the file has none. Read at the commit the instruction
+ * `review` behaviors (repository-settings opt-in rule); empty when the file has none. Read at the commit the instruction
  * files are read at, never at the head. A broken file is ignored with one warning naming `where`,
  * like the model and effort read: the change that fixes it must be reviewable.
  */

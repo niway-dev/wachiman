@@ -23,8 +23,8 @@ The rest of this page applies when outside contributions open.
   the project will not take.
 - Read [docs/pipeline.md](docs/pipeline.md) (how a review runs), [docs/architecture.md](docs/architecture.md)
   (the invariants every change keeps) and the [feature docs](docs/features/). A change that contradicts a
-  recorded decision rewrites that decision in place and says why; older decisions not yet migrated are in
-  [docs/adr/](docs/adr/).
+  recorded decision rewrites that decision in place and says why; the evidence and history behind a decision
+  are in its record under [docs/research/](docs/research/).
 
 ## The contributor license agreement
 

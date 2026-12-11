@@ -1,7 +1,7 @@
 # Skip a review the run cannot pay for in full, and stop paying for calls that cannot work
 
 - **Status:** proposed (2026-11-21). Tracker: [NIW2-910](https://linear.app/niway/issue/NIW2-910/wachiman-skip-a-review-the-run-cannot-pay-for-in-full-and-let-the).
-- **ADRs:** [a review the run cannot pay for in full is skipped, and the operator approves a budget for one head](../adr/0062-a-review-the-run-cannot-pay-for-in-full-is-skipped-and-the-operator-approves-a-budget-for-one-head.md); [files changed only by commits in `.git-blame-ignore-revs` are reviewed by a cheaper model](../adr/0063-files-changed-only-by-commits-in-git-blame-ignore-revs-are-reviewed-by-a-cheaper-model.md).
+- **ADRs:** [a review the run cannot pay for in full is skipped, and the operator approves a budget for one head](../features/room-gate.md#decisions); [files changed only by commits in `.git-blame-ignore-revs` are reviewed by a cheaper model](../research/2026-12-12-spend-limits-record.md#designed-not-built-format-routing-by-git-blame-ignore-revs).
 
 ## Summary (one minute)
 
@@ -194,13 +194,13 @@ Reading the decisions in order:
 - Routing itself never drops a file: each file goes to a batch, and the batch is read by a model.
   The budget can still stop a run before some batches start; those files are listed as not
   reviewed, as the partial comment above says. The budget gate of this spec can skip a whole review.
-- Open, not decided here: [ADR 0064](../adr/0064-new-review-behavior-is-opt-in-per-repository-and-off-by-default.md),
+- Open, not decided here: [the opt-in rule](../features/repository-settings.md#decisions),
   accepted on 2026-11-23, makes new review behavior opt-in and off by default. Format routing, as
   implemented on that pull request, is on by default, as decision 10 and AC17 state; those lines
-  predate ADR 0064 and are not changed here. The owner must decide whether routing stays on by
+  predate the opt-in rule and are not changed here. The owner must decide whether routing stays on by
   default or becomes opt-in before that pull request merges. This question blocks that pull
   request, not this spec, so "None blocking" in the opening block still holds for this spec.
-  Once that pull request merges, this paragraph describes `main`, and the link to ADR 0063 is no
+  Once that pull request merges, this paragraph describes `main`, and the link to the format-routing decision is no
   longer broken.
 
 ### Evidence

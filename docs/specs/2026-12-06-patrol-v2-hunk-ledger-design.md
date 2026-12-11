@@ -14,21 +14,21 @@ that it finds more bugs in production.
 
 | Decision | Why | ADR |
 | --- | --- | --- |
-| `mode` gets a third value, `patrol-v2`; `patrol` stays the default and unchanged | Consumers pay the same and see the same comments until they choose otherwise | [ADR 0076, patrol v2](../adr/0076-patrol-v2-adds-a-checked-hunk-ledger-as-an-opt-in-review-mode.md) (new), applies [ADR 0064](../adr/0064-new-review-behavior-is-opt-in-per-repository-and-off-by-default.md) and extends [ADR 0067](../adr/0067-review-depth-is-one-mode-setting-and-patrol-stays-the-default.md) |
-| `patrol-v2` changes the primary batch call; it is not `detective` | The omissions happen in that call; detective only adds calls beside it | ADR 0076 |
-| Three mechanisms ship together: a hunk ledger, several claims per hunk with invariants, checked `safe` citations | The experiment's gains came from these together; each part is checkable | ADR 0076 |
-| An `unproven` claim with a trigger and named evidence posts as a question one level lower | A real defect reasoned about but not reported was lost; a bare suspicion posts nothing | ADR 0076 |
-| Mutation proof, the follow-up loop, execution in normal reviews, and the per-site sweep are not included | No attributed gain, or a change to the read-only guarantee | ADR 0076 |
-| Promotion to default and retirement follow fixed numeric criteria | Decide the test before the result, so the result cannot move the bar | ADR 0076, uses [ADR 0068](../adr/0068-a-k9-unit-joins-or-stays-in-detective-only-on-repeated-held-out-evidence-within-a-budget.md)'s $10 threshold |
-| The verifier gets three non-refutation rules, as a bug fix | A verifier refutation on those grounds dropped a real finding | ADR 0076, bug fix under [ADR 0064](../adr/0064-new-review-behavior-is-opt-in-per-repository-and-off-by-default.md) decision 6 |
+| `mode` gets a third value, `patrol-v2`; `patrol` stays the default and unchanged | Consumers pay the same and see the same comments until they choose otherwise | [patrol's hunk ledger](../features/patrol.md) (new), applies [the opt-in rule](../features/repository-settings.md#decisions) and extends [patrol](../features/patrol.md#decisions) |
+| `patrol-v2` changes the primary batch call; it is not `detective` | The omissions happen in that call; detective only adds calls beside it | [patrol's hunk ledger](../features/patrol.md) |
+| Three mechanisms ship together: a hunk ledger, several claims per hunk with invariants, checked `safe` citations | The experiment's gains came from these together; each part is checkable | [patrol's hunk ledger](../features/patrol.md) |
+| An `unproven` claim with a trigger and named evidence posts as a question one level lower | A real defect reasoned about but not reported was lost; a bare suspicion posts nothing | [patrol's hunk ledger](../features/patrol.md) |
+| Mutation proof, the follow-up loop, execution in normal reviews, and the per-site sweep are not included | No attributed gain, or a change to the read-only guarantee | [patrol's hunk ledger](../features/patrol.md) |
+| Promotion to default and retirement follow fixed numeric criteria | Decide the test before the result, so the result cannot move the bar | [patrol's hunk ledger](../features/patrol.md), uses [the K9 admission rule](../research/2026-12-12-k9-units-record.md#admission-rule)'s $10 threshold |
+| The verifier gets three non-refutation rules, as a bug fix | A verifier refutation on those grounds dropped a real finding | [patrol's hunk ledger](../features/patrol.md), bug fix under [the opt-in rule](../features/repository-settings.md#decisions) decision 6 |
 
 **Open questions**
 
-1. **Is `hunk_ledger` an acceptable name in JSON output?** [ADR 0067](../adr/0067-review-depth-is-one-mode-setting-and-patrol-stays-the-default.md)
+1. **Is `hunk_ledger` an acceptable name in JSON output?** [patrol](../features/patrol.md#decisions)
    keeps research code names out of the product. A descriptive field name is proposed; the owner
    decides.
 2. **Should `.wachiman.yml` in this repository opt into `patrol-v2` right away?** Under
-   [ADR 0064](../adr/0064-new-review-behavior-is-opt-in-per-repository-and-off-by-default.md)
+   [the opt-in rule](../features/repository-settings.md#decisions)
    decision 4, Wachiman's own repository dogfoods an opt-in behavior before recommending it to other
    consumers. That can be enabled in a follow-up commit once the owner accepts this ADR.
 
@@ -59,7 +59,7 @@ yet.
   contribution of each part is unknown. Measurement arm 3 below exists for this.
 - The nine pull requests were already used to design the mechanisms. The experiment shows
   regression, not admission to a default. Admission needs held-out pull requests, as
-  [ADR 0068](../adr/0068-a-k9-unit-joins-or-stays-in-detective-only-on-repeated-held-out-evidence-within-a-budget.md)
+  [the K9 admission rule](../research/2026-12-12-k9-units-record.md#admission-rule)
   requires for K9 units.
 - Five clean pull requests were run as a smoke test. They show that the mode does not fail
   outright; they say little about wrong alarms over time.
@@ -70,7 +70,7 @@ yet.
 | --- | --- |
 | **patrol** | The default mode: one review call per batch (unchanged) |
 | **patrol-v2** | `patrol` with the hunk ledger in the same call. Opt-in |
-| **detective** | Patrol plus K9 units, as [ADR 0067](../adr/0067-review-depth-is-one-mode-setting-and-patrol-stays-the-default.md) defines |
+| **detective** | Patrol plus K9 units, as [patrol](../features/patrol.md#decisions) defines |
 | **hunk ledger** | The structured `hunk_ledger` output of `patrol-v2`: one entry per hunk, with claims |
 | **claim** | One non-trivial statement about a hunk, with a disposition |
 | **disposition** | `finding`, `safe`, `trivial` or `unproven` |
@@ -170,7 +170,7 @@ gets three explicit rules on what does not refute a finding:
 They come from case 8714-C3, where the verifier dropped a finding on reasoning that these rules now
 name. They are prompt instructions, so the engine cannot check them. The existing check that a
 refutation cites a real path and line is unchanged. The verifier is still opt-in. The change is a bug
-fix to an opt-in feature, so [ADR 0064](../adr/0064-new-review-behavior-is-opt-in-per-repository-and-off-by-default.md)
+fix to an opt-in feature, so [the opt-in rule](../features/repository-settings.md#decisions)
 decision 6 exempts it from a flag, and it gets a changelog note.
 
 ## Setting and precedence
@@ -190,10 +190,10 @@ An unknown value falls back to `patrol` with a warning, as it does today.
 - `ReviewResultV2` gains an optional `hunkLedger` field: its entries, and counts of coverage,
   downgrades and promotions. `toResultV1` omits it, so v1 consumers see no change.
 - The footer shows `Mode: patrol-v2` whenever `patrol-v2` runs. This differs from detective, whose
-  footer shows a mode note only when a K9 unit ran ([ADR 0067](../adr/0067-review-depth-is-one-mode-setting-and-patrol-stays-the-default.md)).
+  footer shows a mode note only when a K9 unit ran ([patrol](../features/patrol.md#decisions)).
   The footer for `patrol` is unchanged.
 - `FindingCall` gains `"patrol-v2"`, so each finding records that the mode produced it, as
-  [ADR 0070](../adr/0070-every-finding-records-the-calls-that-produced-it-and-the-engine-assigns-them.md) requires.
+  [finding sources](../features/finding-sources.md) requires.
 
 ## Cost and budget
 
@@ -225,7 +225,7 @@ mechanisms.
 catches. A `patrol-v2` rate far above `patrol` needs a larger gain to justify it.
 
 **Cost per extra catch.** Extra spend over the baseline, divided by the extra defects caught. It must
-be at most $10, as [ADR 0068](../adr/0068-a-k9-unit-joins-or-stays-in-detective-only-on-repeated-held-out-evidence-within-a-budget.md)
+be at most $10, as [the K9 admission rule](../research/2026-12-12-k9-units-record.md#admission-rule)
 sets for K9 units. Benchmark cases all contain a bug; production reviews mostly do not, so this is
 labelled a benchmark figure.
 
@@ -254,6 +254,6 @@ and arm 2, at at most $10 per extra catch, with a stable false-alarm rate.
    read-only, at least 3 runs each. Record cost, retries, and wrong alarms.
 2. Decide promotion to default (or retirement) against the criteria above once the read-only numbers
    are in.
-3. Add the back-reference in [ADR 0067](../adr/0067-review-depth-is-one-mode-setting-and-patrol-stays-the-default.md)
-   once [ADR 0076](../adr/0076-patrol-v2-adds-a-checked-hunk-ledger-as-an-opt-in-review-mode.md) is
+3. Add the back-reference in [patrol](../features/patrol.md#decisions)
+   once [patrol's hunk ledger](../features/patrol.md) is
    accepted.

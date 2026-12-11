@@ -316,7 +316,7 @@ their own telemetry, described above.
 **Announced.** The release that starts sending is called out in `CHANGELOG.md` and printed by
 `wachiman upgrade` (`wachimanDataCollection` in `package.json`).
 
-The decision: [usage metrics are sent only after opt-in and never carry an account identifier](adr/0065-usage-metrics-are-sent-only-after-opt-in-and-never-carry-an-account-identifier.md).
+The decision: [usage metrics are sent only after opt-in and never carry an account identifier](features/telemetry.md#decisions).
 
 ## What is not verified
 

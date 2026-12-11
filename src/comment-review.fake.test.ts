@@ -17,7 +17,7 @@ import { requestPromptText, type ProviderAdapter, type ProviderRequest, type Pro
 import { checkGoldenPrompts, recordPrompt } from "../test/support/golden-prompts";
 import { explicitConfig } from "./test-config";
 
-// The comment rule (`review.comments_point_to_docs`, ADR 0064): off by default. The off-state
+// The comment rule (`review.comments_point_to_docs`; repository-settings opt-in rule): off by default. The off-state
 // prompts are pinned byte for byte in test/fixtures/golden-prompts/comment-review.fake.jsonl,
 // recorded before the rule existed, so "off" provably sends what Wachiman sent before.
 // The fake cannot read code: it plays a reviewer that answers only what the prompt asks for.
@@ -227,7 +227,7 @@ describe("the sibling-conventions setting", () => {
     expect(off.requests[0].prompt).not.toContain(SIBLING_HEADING);
   });
 
-  test("a pull request in Actions: on without the file (v2.0.0, ADR 0080), off only from the base, never from the head alone", async () => {
+  test("a pull request in Actions: on without the file (a v2.0.0 default), off only from the base, never from the head alone", async () => {
     const off = "review:\n  sibling_conventions: false\n";
     expect((await github({})).provider.requests[0].prompt).toContain(SIBLING_HEADING);
     expect((await github({ base: off })).provider.requests[0].prompt).not.toContain(SIBLING_HEADING);

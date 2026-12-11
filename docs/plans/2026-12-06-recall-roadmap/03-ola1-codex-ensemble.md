@@ -31,7 +31,7 @@ Instead of running a full review twice, split `detective`'s existing per-batch c
 - Extend `CoreDeps` with optional `k9Providers?: ReadonlyMap<string, { provider: ProviderAdapter; limits: CallLimits }>` (rejected with `UsageError` outside `wachiman local` to preserve the single-vendor CI trust model in `SECURITY.md`).
 - Apply a 300 s timeout cap to Codex K9 calls (since `codex exec` has no `--max-turns`).
 - **Automatic fallback:** if a secondary-provider K9 fails (`rate_limit`, `billing`/quota, or error), log the fallback and rerun that single K9 unit on the primary provider so quota limits never degrade `detective` below its Sonnet baseline.
-- `callSource()` automatically stamps `{ call: "k9:<id>", provider, model }` into `sources` (ADR 0070).
+- `callSource()` automatically stamps `{ call: "k9:<id>", provider, model }` into `sources` ([finding sources](../../features/finding-sources.md)).
 
 ### Evaluation gate
 - Adds ≥ 1 important defect on `fresh4` that Sonnet-only `detective` misses across 2 runs, with ≤ 1 extra false positive and controlled Codex quota usage.

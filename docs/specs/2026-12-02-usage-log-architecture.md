@@ -1,7 +1,7 @@
 # Usage log: architecture and flows (draft)
 
 **Status:** draft, 2026-12-02. It draws what the [base decisions](2026-12-02-usage-log-base-decisions.md)
-say. Nothing is built. The stage 1 ADRs are proposed ([ADR 0066](../adr/0066-the-usage-log-is-always-on-and-stays-on-the-machine.md)
+say. Nothing is built. The stage 1 ADRs are proposed ([the usage log decisions](../features/usage-log.md#decisions)
 and its amendments); those for sending (flows 3, 4 and 6) are not written. Where a flow depends on a
 choice still open, the diagram says so.
 
@@ -71,7 +71,7 @@ flowchart LR
 | Holds | The team tier of the base decisions, with real names | Figures and a placeholder name |
 | Exists today | Partly: the spend ledger ([contract](../ledger-api.md)) already reserves before a run, settles after it with the calls, and enforces the limit | No: telemetry excludes CI today |
 
-ADR 0065 rejected the spend ledger as the route for Niway's telemetry, because the ledger knows
+The telemetry decisions rejected the spend ledger as the route for Niway's telemetry, because the ledger knows
 accounts. That rejection stands for telemetry. The team store is something else: the customer's own
 data, under the customer's account, never read for Niway's figures. Stage 2's ADR says so explicitly.
 The team store is proposed as the spend ledger with more fields, not a third receiver: it already has
@@ -89,7 +89,7 @@ this needs a contract change; until then a cancelled run loses its calls, as it 
 A send that fails logs a warning and never changes the review result.
 
 SQLite is never opened here: only the laptop path does. An input written in the workflow is the
-repository owner's explicit yes; ADR 0065 decision 1 says CI never counts as one, so it must be amended.
+repository owner's explicit yes; the telemetry decision "Opt-in only, by two routes" says CI never counts as one, so it must be amended.
 
 Open for this path: which project id a runner sends, since it has no local database to hold a local id
 or a link. The per-project send flag lives in the local database, so on Actions the workflow input is

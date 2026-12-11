@@ -1,4 +1,4 @@
-// See docs/adr/0070-every-finding-records-the-calls-that-produced-it-and-the-engine-assigns-them.md
+// See docs/features/finding-sources.md
 
 export type FindingCall = "patrol" | "patrol-v2" | "engine" | "prompt" | `k9:${string}` | `squad:${string}`;
 

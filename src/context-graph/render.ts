@@ -1,5 +1,5 @@
 /**
- * Renders the context graph as the compact outline the reviewer reads (ADR 0074, the spec's "What the outline
+ * Renders the context graph as the compact outline the reviewer reads (docs/features/context-graph.md, the spec's "What the outline
  * looks like"). The text is deterministic: the graph is sorted when built and nothing here depends on time or
  * order of discovery, so the block is byte-stable across the batches of one review.
  *

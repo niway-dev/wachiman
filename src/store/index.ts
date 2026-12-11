@@ -56,7 +56,7 @@ CREATE TABLE findings (
   verdict TEXT,
   last_seen_at TEXT NOT NULL
 );
--- One row per call that produced a finding at its latest sighting (ADR 0070). A finding from a run file
+-- One row per call that produced a finding at its latest sighting (docs/features/finding-sources.md). A finding from a run file
 -- written before sources existed has one row with an empty call, provider and model.
 CREATE TABLE finding_sources (repo_key TEXT NOT NULL, first_id TEXT NOT NULL, call TEXT NOT NULL, provider TEXT NOT NULL, model TEXT NOT NULL);
 CREATE TABLE verdicts (repo_key TEXT NOT NULL, first_id TEXT NOT NULL, at TEXT, verdict TEXT NOT NULL);

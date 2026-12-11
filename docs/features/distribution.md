@@ -1,7 +1,7 @@
 ---
 title: Distribution
 description: How a repository gets Wachiman reviews: the reusable workflow pinned by a ref (the floating major tag by default), the release and tag process, and what a rename does to callers. The npm package has its own page.
-lastVerified: 2026-12-11
+lastVerified: 2026-12-12
 paths:
   - .github/workflows/review.yml
   - .github/workflows/release-please.yml
@@ -92,9 +92,24 @@ its own Bun. Setup is in [install.md](../install.md) and the release steps are i
   is abandoned or deferred is open: [status unclear](../research/2026-12-11-distribution-record.md#status-unclear-owner-to-confirm).
   *Rejected:* a policy fetched from a URL at run time. *Reopen when:* a consumer needs to hold a policy apart
   from the engine version.
+- **Version 2 ships first as beta pre-releases from `main`, until it is measured.** Its new defaults
+  are built and tested, but their cost and catch rate on real pull requests are not measured.
+  `v2.0.0-beta.N` goes out as a GitHub pre-release and to npm under `next`; 1.x continues on `release/v1`
+  and keeps `latest` and the floating `v1`. A beta moves no floating tag, keeps `DEFAULT_WORKFLOW_REF` and
+  the caller template on `v1`, and leaves the install docs alone ([procedure](../releasing.md#pre-releases-of-a-new-major)).
+  The stable 2.0.0 release pull request makes exactly two edits: `DEFAULT_WORKFLOW_REF = "v2"` in
+  `src/init/options.ts` and `@v1` to `@v2` in the caller template; the version pin tests tie both to the
+  package major, and [upgrading.md](../upgrading.md) lists them. *Rejected:* a stable 2.0.0 at once
+  (unmeasured defaults on every `@v2` caller); flipping the defaults inside 1.x (changes cost and comments
+  for every `@v1` caller unasked). *Reopen when:* the betas measure well enough for 2.0.0, or badly enough to
+  change the defaults. [Record](../research/2026-12-11-distribution-record.md#version-2-as-a-beta).
 
 ## Gotchas
 
+- A beta tester pins an exact `v2.0.0-beta.N`, and defaults may change between betas; `@v1`, `wachiman init`
+  and `npm install wachiman` move nobody to 2.0. A 1.x caller moved to `@v2` unedited fails: the removed
+  `size_gate_usd` input is invalid, and a missing `actions: read` fails at startup, because a called workflow
+  cannot hold a permission its caller lacks.
 - An exact tag is not immutable against a repository admin, who can bypass the ruleset (see
   [releasing.md](../releasing.md)). A commit SHA is the stronger pin.
 - If a new repository is ever created under an earlier name of this project (such as

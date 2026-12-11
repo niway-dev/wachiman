@@ -130,7 +130,7 @@ describe("the batch prompt", () => {
 
   // The golden prompts in test/fixtures/golden-prompts are recorded without the setting and pin the
   // off state byte for byte; this pins it for the diff that would trigger the rule.
-  test("off by default (ADR 0064): no rule and no hint, even for a rewritten assertion", () => {
+  test("off by default (repository-settings opt-in rule): no rule and no hint, even for a rewritten assertion", () => {
     const rewritten = [SOURCE, REWRITTEN_TEST];
     expect(prompt(rewritten)).not.toContain(REWRITTEN_ASSERTION_RULE);
     expect(prompt(rewritten)).not.toContain("The engine noticed that this part changes logic");

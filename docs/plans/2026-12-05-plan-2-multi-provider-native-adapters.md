@@ -50,7 +50,7 @@ the first comparisons. Validate model availability and a known price before addi
 
 See [Codex configuration](https://learn.chatgpt.com/docs/config-file/config-reference),
 [0.174.0 child configuration](https://raw.githubusercontent.com/openai/codex/rust-v0.174.0/codex-rs/core/src/agent/child_config.rs),
-and the [local Codex ADR](../adr/0073-the-local-review-may-run-on-the-signed-in-codex-behind-an-experimental-switch.md).
+and the [local Codex decisions](../features/local-codex.md#decisions).
 
 ## PR 2b — Gemini API first
 

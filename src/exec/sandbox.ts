@@ -4,7 +4,7 @@
  * `--exec` lets the `repro` K9 unit run a short list of test and evaluation commands against the
  * head, to turn a suspicion into a reproduction. It exists only in `wachiman local`: the CI entry
  * point never parses the flag, and `loadConfig` never sets it (SECURITY.md, "What from the head is
- * executed"; docs/features/local-review.md for the consent rule, ADR 0064 for off-by-default).
+ * executed"; docs/features/local-review.md for the consent rule, the opt-in rule in docs/features/repository-settings.md for off-by-default).
  *
  * This is not a sandbox. It narrows which commands the agent may start, scrubs the environment they
  * inherit and asks the developer's consent first; `node -e` and `bun -e` still run arbitrary code

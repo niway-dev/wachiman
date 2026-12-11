@@ -1,5 +1,5 @@
 /**
- * The ranker step of a review (spec 2026-12-04, "Calls and failure"; ADR 0071, 0072). It runs after the review, the
+ * The ranker step of a review (spec 2026-12-04, "Calls and failure"; docs/features/ranker.md). It runs after the review, the
  * verifier and memory muting, over the findings that are left. It scores only eligible Consider findings, sets
  * each scored finding's `ranker`, and returns the run-level `execution.ranker` record. Nothing in it throws: a
  * ranker that cannot run leaves the findings as they are and says why in the record.

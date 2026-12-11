@@ -1,0 +1,65 @@
+---
+title: Context graph language server
+description: The context graph may ask a language server already on the PATH about names tree-sitter cannot tie to one definition, in a scrubbed environment, locally by default and in CI only when asked.
+lastVerified: 2026-12-12
+paths:
+  - src/context-graph/lsp/
+  - src/context-graph/run.ts
+---
+
+## What it does
+
+Tree-sitter cannot resolve every name: overloads and some imports need a type checker. When `gopls` (Go) or
+`typescript-language-server` (TypeScript) is already on the PATH, the [context graph](context-graph.md) asks it
+`textDocument/definition` for the names tree-sitter could not tie to one definition, and marks those facts
+with provenance `lsp`. Wachiman never installs a server, and any failure falls back to tree-sitter without
+failing the review.
+
+## How it works
+
+1. With the graph on, `src/context-graph/run.ts` decides from `WACHIMAN_CONTEXT_LSP` and the mode whether a
+   server may start, and starts one per language at most once per review, in the reviewed checkout.
+2. Only ambiguous names are asked, at most 20 per graph (`resolverCalls` in `DEFAULT_GRAPH_CAPS`).
+3. The server has 10 seconds to start; the first request waits up to 8 seconds and every later one 2 seconds
+   (`src/context-graph/lsp/client.ts`). After three timeouts in a row (`MAX_CONSECUTIVE_TIMEOUTS`) it is not
+   asked again. Failures are logged; the server is killed at the end of the review.
+4. The client is JSON-RPC over stdio with `Content-Length` framing, written by hand (`lsp/jsonrpc.ts`),
+   because the architecture's library rule allows no library for it.
+
+## Modes & flags
+
+| Flag / Mode | Default | Precedence & scope | What changes when ON | Retire when |
+| --- | --- | --- | --- | --- |
+| `WACHIMAN_CONTEXT_LSP=auto` | `auto` | Environment only; matters only with the graph on | A server starts only in `wachiman local`, on the developer's own checkout; none in CI | Not planned |
+| `WACHIMAN_CONTEXT_LSP=on` | off in CI | Environment only | A server may start anywhere, CI included | Not planned |
+| `WACHIMAN_CONTEXT_LSP=off` | — | Environment only | No server starts. Any other value is a usage error (exit 2) | Not planned |
+
+## Contracts
+
+- **Scrubbed environment:** the server runs in the reviewed checkout, which in CI is the pull request's own
+  content, with only `PATH`, `LANG`, and a fresh temporary `HOME` and `TMPDIR`. Go also gets no network
+  (`GOPROXY=off`), the local toolchain (`GOTOOLCHAIN=local`), cgo off, `-mod=readonly`, a private `GOPATH`
+  and build cache, and the existing module cache read offline (`languageServerEnv`). Never the job's tokens
+  or keys.
+- **Pinned TypeScript:** the server uses the `tsserver.js` installed next to it, outside the checkout, with no
+  plugins; it does not start when there is no such `tsserver.js` (`trustedTsserver`).
+- **No `processId`:** the client sends none in `initialize`.
+
+## Decisions
+
+- **A language server is optional, used only where tree-sitter is ambiguous.** It resolves overloads and
+  imports tree-sitter cannot, but it is not guaranteed on a runner, and installing one would be a dependency.
+  *Rejected:* a language server as the only layer (absent on most runners, slow to start on large
+  repositories, and Wachiman would have to install it).
+- **`auto` starts one only locally.** A server can still run code from the checkout it is started in, so in
+  CI, where the checkout is a pull request's content, it starts only with `on`. Besides
+  `wachiman local --exec`, this is the one way the head's code can run
+  ([SECURITY.md](../../SECURITY.md#what-from-the-head-is-executed-and-what-is-read)). *Reopen when (proposed):*
+  a server is shown to run checkout code despite the scrubbed environment, or CI runs need its answers.
+
+## Gotchas
+
+- The first request waits 8 seconds, not 2: it makes the server load the package of the opened file (`gopls`
+  with an empty build cache).
+- A TypeScript checkout whose only `tsserver.js` is inside it gets no language server: the checkout's own
+  TypeScript is untrusted.

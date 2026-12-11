@@ -64,7 +64,7 @@ starts and the author differs, the engine prints `Comment by <author>, not the o
 **2. The workflow gate.** The job starts when the comment body contains your `mention` (default
 `/wachiman`), `/wachi` or `@claude`, anywhere in the text.
 
-- `/wachi` is the short command of releases before the "Command words" rule in [architecture invariants](architecture.md). It is still accepted, so a habit or an
+- `/wachi` is the short command of releases before the [command words](features/review-on-push.md#decisions) decision. It is still accepted, so a habit or an
   old comment keeps working, but nothing documents it any more.
 - `/wachiman`, `/wachi` and `@claude` start a job whatever `mention` is, and the
   parser reads all three. With a custom `mention` such as `/reviewbot`, both it and `/wachiman`
@@ -136,7 +136,7 @@ caller). If the ceiling was the limit, a plain `/wachiman review` is offered; if
 was, `/wachiman review --force`. A push cancels an approval. Or comment `/wachiman review <path>`
 for part of it. A refused approval (stale head, `N` out of range, one flag without the other)
 gets one reply and no model call. See [costs.md](costs.md#the-room-gate) and the
-[ADR on the room gate](adr/0062-a-review-the-run-cannot-pay-for-in-full-is-skipped-and-the-operator-approves-a-budget-for-one-head.md).
+[room gate decisions](features/room-gate.md#decisions).
 
 **7b. "Automatic reviews paused: $X of $Y spent on this pull request."** The pull request's automatic
 runs (first review, push reviews, thread replies) reached `auto_budget_usd`. Comment `/wachiman review`

@@ -151,7 +151,7 @@ All names are in `src/engine.ts` unless a file is given.
    [precision](precision.md). *Why of the no-rationing sentence:* the model reasons about effort it cannot see; the harness owns the budget, so
    the model should not trade coverage for it.
 
-   *Sibling conventions.* Only when `review.sibling_conventions` is on at the base commit (ADR 0064; on by default since v2.0.0, ADR 0080), after the risk paragraph (`RISK_PARAGRAPH`) and before the claims, comment
+   *Sibling conventions.* Only when `review.sibling_conventions` is on at the base commit ([the opt-in rule](features/repository-settings.md#decisions); on by default since v2.0.0, [the version 2 defaults](research/2026-12-12-repository-settings-record.md#what-version-2-turns-on-and-what-stays-off)), after the risk paragraph (`RISK_PARAGRAPH`) and before the claims, comment
    and flow-question paragraphs, every batch prompt carries `SIBLING_CONVENTIONS_PARAGRAPH`. When the
    part adds a new member to a group of siblings (a route, controller, handler, use case), the model
    reads two or three siblings in the repository, lists the conventions all of them share (guards,
@@ -222,16 +222,16 @@ All names are in `src/engine.ts` unless a file is given.
 
 8. **Merge and posting.** `mergeOutputs` joins the batches: `dedupeFindings` keeps one finding
    per path, line and topic (the higher severity wins, blocker > fix > consider > info; on a tie the
-   more confident finding, then the narrower call's, then the first one, as the
-   [findings-record ADR](adr/0070-every-finding-records-the-calls-that-produced-it-and-the-engine-assigns-them.md)
-   amendment says), it merges
+   more confident finding, then the narrower call's, then the first one, as
+   [finding sources](features/finding-sources.md#decisions)
+   says), it merges
    skips, merges the contracts of every batch (`mergeContracts`: one per action and location, a
    closed entry whose citations resolved beats one whose did not, which beats an open one), and
    treats a file reviewed in a retry as reviewed. `adrNotices` then adds one
    `⚪🏛️ Info · adr` finding for every reviewed file under a `docs/adr/` directory, deduplicated with
    the model's findings the same way.
 
-   **Verification (on by default since v2.0.0, ADR 0080; off with `WACHIMAN_VERIFY=0`, `verify: false` or `local --no-verify`).** When on,
+   **Verification (on by default since v2.0.0, [the version 2 defaults](research/2026-12-12-repository-settings-record.md#what-version-2-turns-on-and-what-stays-off); off with `WACHIMAN_VERIFY=0`, `verify: false` or `local --no-verify`).** When on,
    `verifyFindings` makes one more call after dedupe ([verification](features/verify.md)).
    `selectCandidates` takes every finding above `info`; `buildVerifyPrompt` (`src/verify.ts`)
    gives each one 15 head lines on each side of its cited line, plus the hunks of the cited files

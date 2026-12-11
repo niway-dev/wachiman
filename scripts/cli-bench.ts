@@ -138,7 +138,7 @@ function build(): Case[] {
     ...base,
     WACHIMAN_VERIFY: "0",
     WACHIMAN_MEMORY_PROPOSALS: "0",
-    // The adaptive squad (ADR 0078) is a gate and, past it, extra calls: off on both sides, so a base that has it and a head
+    // The adaptive squad (docs/features/adaptive-squad.md) is a gate and, past it, extra calls: off on both sides, so a base that has it and a head
     // that has it measure the same review, and a base that predates it ignores the variable.
     WACHIMAN_ADAPTIVE_SQUAD: "0",
     PATH: [fakeBin, base.PATH].join(delimiter),

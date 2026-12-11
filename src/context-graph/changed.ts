@@ -1,5 +1,5 @@
 /**
- * Step 2 of the context graph (ADR 0074): map the lines a diff changed to the definitions that hold them.
+ * Step 2 of the context graph (docs/features/context-graph.md): map the lines a diff changed to the definitions that hold them.
  * A hunk's added lines and the position of its removed lines are looked up with `index.enclosingDef`; a
  * definition that the diff added in full is also listed, so a new function shows even when its body is the
  * whole change. Pure: it reads the diff text and the index, never the disk.
