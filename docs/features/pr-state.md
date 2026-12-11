@@ -56,10 +56,11 @@ schemas, the rule table, the exit codes and `--wait` are in the [pr-state refere
 ## Decisions
 
 - **The state is one versioned block in the signed footer, written by the party that writes the
-  markers.** Before it, `wachiman sha=` appeared only on reviews that covered a head; notices carried
-  their own marker and no sha; `wachi:partial` was opaque; the engine version was absent; and the
-  headline "N finding(s)" counts findings that by design have no thread, so it differs from the inline
-  comments on about half of reviews ([record](../research/2026-12-12-pr-state-record.md#evidence)).
+  markers.** The separate markers cannot carry the state: `wachiman sha=` is on reviews that covered a head
+  only, notices have their own marker and no sha, `wachi:partial` is opaque, there is no engine
+  version, and the headline "N finding(s)" counts findings that by design have no thread, so it
+  differs from the inline comments on about half of reviews
+  ([record](../research/2026-12-12-pr-state-record.md#evidence)).
   Agents and harnesses share no output format, so the reading must be deterministic. No token saving
   is claimed. *Rejected:* reading today's markers without a block (notices have no sha or reason,
   so `blocked`, `wait` and `done` cannot be told apart); reading the "N finding(s)" prose (only

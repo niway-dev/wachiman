@@ -20,7 +20,8 @@ Wachiman rewards. The grade table, explained files and the write rules for users
 1. One small claims call per full review (`src/fidelity/claims-call.ts`, capped at $0.15) lists the
    claims in the title and body, with Wachiman's own block stripped first (`digest.ts`).
 2. The review batches say which claim each changed file serves, with cited lines. The engine checks
-   every cited line exists; missing evidence makes the claim `unverified`. A claim that names
+   every cited line exists; missing evidence makes the claim `unverified`; a claim the changed lines contradict is
+   `contradicted`. A claim that names
    nothing checkable is `vague` and counts as no claim (`claims.ts`).
 3. A file no confirmed claim covers is explained by a fixed rule (lockfile, generated, formatting
    only, test of a confirmed claim; `rules.ts`) or named as unexplained.

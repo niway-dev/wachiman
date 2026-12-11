@@ -10,7 +10,7 @@ paths:
 
 ## What it does
 
-`status` and `dashboard` used to show only what `local --history` kept, while GitHub Actions runs
+Without a ledger connection, `status` and `dashboard` show only what `local --history` kept, but GitHub Actions runs
 spend too and the [spend ledger](spend-ledger.md) records them per run, with their calls and
 credential. A developer may connect the laptop to that ledger and download its entries; one report
 then covers laptop and Actions runs. A laptop that never connects sees no change except one line on

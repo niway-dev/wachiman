@@ -142,6 +142,9 @@ the A/B against the measurement baseline (NIW2-874), not assumed.
 
 Also designed, not built:
 
+- **A Track record row in the review body.** The design put the word and Track record on the line
+  of a finding with no inline thread. The body line shows the word only; the Track record text
+  appears in inline tables and under "Probably minor".
 - **A count at high confidence.** The design had every review open its findings with one line of
   what was reviewed: counts per priority and at high confidence. Only the per-word counts exist
   (the "Findings" row of "At a glance"); no count at high confidence is built.

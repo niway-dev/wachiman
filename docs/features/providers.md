@@ -90,8 +90,8 @@ are in [Codex provider](codex-provider.md#modes--flags).
   token (precedence, bare mode, capability, CI terms); a run shows no `total_cost_usd` with the
   token (then drop the dollar guard for it and bound by work only); or the owner wants a fallback or a spend cap
   across both credentials.
-- Codex's decisions (sandbox, pinned models, not in CI, no dollar cap, K9 only locally) are in
-  [Codex provider](codex-provider.md#decisions).
+Codex's decisions (sandbox, pinned models, not in CI, no dollar cap, K9 only locally) are in
+[Codex provider](codex-provider.md#decisions).
 
 ## Gotchas
 

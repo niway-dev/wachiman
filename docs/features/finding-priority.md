@@ -40,15 +40,16 @@ calibration command and the prompt test are designed, not built
 5. The inline finding table shows a Priority row first under the title (word, gloss, and
    `· Pre-existing` as an origin badge), Severity without a tier word, and the Track record row
    last. A finding with no inline thread (Info, Pre-existing, Inconclusive, outside the diff) shows
-   the word and Track record on its line in the body. The glance Findings row ends with the counts
+   the word on its line in the body; the Track record text appears only in inline tables and under
+   "Probably minor" (`render.ts`). The glance Findings row ends with the counts
    by word, zeros left out (`src/review-format/render.ts`); the layout is in
    [review comment](review-comment.md).
 
 ## Modes & flags
 
-| Flag | Effect | Retire when |
-| --- | --- | --- |
-| `WACHIMAN_PRIORITY_TRIAL=1` | A/B of the word. `armFor` picks the arm from the parity of the first byte of `sha256("<repo>#<number>")`: even is `word` (today's Important/Nit/Pre-existing in the Severity cell), odd is `priority`. A push never changes it and nothing is stored to pick it. Pull request reviews only; off, every review shows the priority and records no `arm` ([configuration](../configuration.md)) | After at least two weeks of the trial and the A/B read |
+| Flag / Mode | Default | Precedence & scope | What changes when ON | Retire when |
+| --- | --- | --- | --- | --- |
+| `WACHIMAN_PRIORITY_TRIAL=1` | off | Environment flag; only the exact value `1` turns it on. Pull request reviews only, never `wachiman local` | A/B of the word. `armFor` picks the arm from the parity of the first byte of `sha256("<repo>#<number>")`: even is `word` (today's Important/Nit/Pre-existing in the Severity cell), odd is `priority`. A push never changes it and nothing is stored to pick it. Pull request reviews only; off, every review shows the priority and records no `arm` ([configuration](../configuration.md)). In the `word` arm `priority` and `rank` are still computed and stored in result `/2` for the comparison (`src/verify.ts`) | After at least two weeks of the trial and the A/B read |
 
 ## Contracts
 

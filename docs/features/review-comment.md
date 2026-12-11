@@ -21,10 +21,11 @@ unreachable, rate-limited or failing) fails the job and stays in its log.
 
 1. `buildView` (`src/review-format/view.ts`) sorts what the engine already has into a typed view:
    status, glance rows, finding rows per slot, notices, cost line. No new model output.
-2. `computeStatus` (`status.ts`) picks the lead: the first of nine modes that applies (Not
-   reviewed, Partial, Blocker, Fix, Needs investigation, Questions for you, No new findings to fix,
-   Nothing to fix with Consider, Wachiman found nothing to fix), then plain-text parts in a fixed
-   order, then the scope (`whole PR at`, `changes since … at`, `(after a rebase)`).
+2. `computeStatus` (`status.ts`) picks the lead: the first of eight modes that apply (Partial,
+   Blocker, Fix, Needs investigation, Questions for you, No new findings to fix, Nothing to fix
+   with Consider, nothing to fix; Not reviewed comes only from `notReviewedStatus`), then
+   plain-text parts in a fixed order, then the scope (`whole PR at`, `changes since … at`,
+   `(after a rebase)`).
 3. `renderReviewBody` (`render.ts`) writes the slots in one order, an empty slot omitted, never
    moved: status; partial callout and notices; At a glance (Findings that add up, Risk, Needs a
    person when present, Coverage, earlier threads, Read first, PR Confidence when graded); To fix;
@@ -37,8 +38,7 @@ unreachable, rate-limited or failing) fails the job and stays in its log.
    Confidence as red squares (🟥🟥🟥 High, 🟥🟥⬜ Medium, 🟥⬜⬜ Low), then the model's body unchanged.
    Pre-existing and inconclusive findings never open a thread; their rows carry the origin word.
 6. With the optional ranker on (`WACHIMAN_RANKER=jev`), To consider gains a collapsed "Probably
-   minor" sub-section; the eight-row collapse counts only the main rows and the 422 details do not
-   repeat them.
+   minor" sub-section; the eight-row collapse counts only the main rows, and the 422 details omit them.
 7. Notices: a not-reviewed notice is a "What to do" table (Who, Fix, Spent, Provider said; Who and
    Fix branch on subscription token or API key). A $0 refusal (billing, auth, rate limit) carries
    `<!-- wachi:refusal kind=… -->`; when the latest bot review carries it, the next refusal replaces
