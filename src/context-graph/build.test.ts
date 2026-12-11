@@ -343,6 +343,46 @@ describe("ambiguous names and the resolver", () => {
   });
 });
 
+describe("tier-2 changed symbols", () => {
+  const files = {
+    "pkg/a/a.go": "package a\n\nfunc Helper() int {\n\treturn 1\n}\n",
+    "pkg/b/b.go": "package b\n\nfunc Helper() int {\n\treturn 2\n}\n",
+    "pkg/c/c_test.go": "package c\n\nfunc TestFoo() {\n\t_ = Helper()\n}\n",
+    "pkg/c/queries.sql.go": "package c\n\nfunc ListItems() int {\n\treturn Helper()\n}\n",
+  };
+  const diff = [
+    "+++ b/pkg/c/c_test.go",
+    "@@ -4,1 +4,1 @@",
+    "-\t_ = 0",
+    "+\t_ = Helper()",
+    "+++ b/pkg/c/queries.sql.go",
+    "@@ -4,1 +4,1 @@",
+    "-\treturn 0",
+    "+\treturn Helper()",
+  ].join("\n");
+
+  test("test and generated symbols do not expand uses or spend resolver calls", async () => {
+    let asked = 0;
+    const resolver: Resolver = {
+      async definition() {
+        asked++;
+        return { kind: "local", loc: { file: "pkg/a/a.go", line: 3 } };
+      },
+    };
+    const graph = await graphOf(files, diff, { resolver });
+    expect(graph.symbols.map((s) => s.name).sort()).toEqual(["ListItems", "TestFoo"]);
+    for (const symbol of graph.symbols) {
+      expect(symbol.uses).toEqual([]);
+      expect(symbol.ambiguous).toEqual([]);
+      expect(symbol.receiver).toBeNull();
+      expect(symbol.hop2).toEqual([]);
+      expect(symbol.stateWriters).toEqual([]);
+      expect(symbol.siblingCallers).toEqual([]);
+    }
+    expect(asked).toBe(0);
+  });
+});
+
 describe("ambiguous names the language server answers", () => {
   const files = {
     "a/one.go": "package a\n\nfunc Shared() int {\n\treturn 1\n}\n",

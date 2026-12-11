@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { indexableFiles } from "./indexable.ts";
+import { indexableFiles, isGeneratedFile } from "./indexable.ts";
 
 describe("indexableFiles", () => {
   test("drops dependency and vendored directories at any depth, and build output at the root", () => {
@@ -21,6 +21,14 @@ describe("indexableFiles", () => {
   test("keeps a source directory called build or dist below the root", () => {
     const files = ["internal/build/plan.go", "src/dist/pack.ts", "web/build/index.ts", "build/gen.go", "dist/out.js"];
     expect(indexableFiles(files, [])).toEqual(["internal/build/plan.go", "src/dist/pack.ts", "web/build/index.ts"]);
+  });
+
+  test("drops *.sql.go generated files unless changed", () => {
+    expect(isGeneratedFile("a/b/foo.sql.go")).toBe(true);
+    expect(isGeneratedFile("a/b/foo.go")).toBe(false);
+    const files = ["db/queries.sql.go", "db/store.go"];
+    expect(indexableFiles(files, [])).toEqual(["db/store.go"]);
+    expect(indexableFiles(files, ["db/queries.sql.go"])).toEqual(["db/queries.sql.go", "db/store.go"]);
   });
 
   test("drops generated and minified files, and declaration files, unless the change touches them", () => {

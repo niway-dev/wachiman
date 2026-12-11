@@ -329,6 +329,30 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
 
   async function factsFor(symbol: ChangedSymbol): Promise<SymbolFact> {
     const { def } = symbol;
+    const tier = symbolTier(symbol);
+    const shared = {
+      name: def.name,
+      kind: def.kind,
+      container: def.container,
+      ...span(def),
+      signature: signatureOf(def),
+      changedLines: symbol.lines,
+      wholesale: symbol.wholesale,
+      provenance: "ast" as const,
+    };
+    if (tier === 2) {
+      return {
+        ...shared,
+        receiver: null,
+        uses: [],
+        usesOmitted: 0,
+        ambiguous: [],
+        ...callersFor(def),
+        hop2: [],
+        stateWriters: [],
+        siblingCallers: [],
+      };
+    }
     const receiverName = def.kind === "method" ? def.container : null;
     const types: Record<string, string> = {};
     if (receiverName) {
@@ -389,20 +413,13 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
     const usesOmitted = Math.max(0, uses.length - caps.uses);
     uses.length -= usesOmitted;
 
-    const logic = symbolTier(symbol) === 0;
+    const logic = tier === 0;
     const hop2 = logic ? secondHops(def, uses) : [];
     const stateWriters = logic ? stateWritersFor(def, symbol.lines, hop2) : [];
     const siblingCallers = logic ? siblingCallersFor(def, symbol.lines) : [];
 
     return {
-      name: def.name,
-      kind: def.kind,
-      container: def.container,
-      ...span(def),
-      signature: signatureOf(def),
-      changedLines: symbol.lines,
-      wholesale: symbol.wholesale,
-      provenance: "ast",
+      ...shared,
       receiver: receiverFor(def),
       uses,
       usesOmitted,

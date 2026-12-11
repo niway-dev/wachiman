@@ -368,6 +368,88 @@ describe("the outline over budget, with the dedupe in place", () => {
   });
 });
 
+describe("test and generated symbols over budget", () => {
+  const tests = [{ name: "TestRun", file: "src/service.test.ts", line: 3, provenance: "ast" as const }];
+  const callers = {
+    total: 1,
+    shown: [{ file: "src/main.ts", line: 9, snippet: "run();", test: false, provenance: "ast" as const }],
+    commonName: null,
+  };
+  const prod = symbolFact({ callers, tests });
+  const testSymbol = (name: string) =>
+    symbolFact({ file: "src/service.test.ts", name, signature: `function ${name}() {`, changedLines: [2], startLine: 1, endLine: 6 });
+  const generated = symbolFact({ file: "db/queries.sql.go", name: "ListItems", signature: "func ListItems() int {" });
+
+  test("drops test and generated symbols before production tests and callers, and keeps test-only graphs non-empty", () => {
+    const prodOnlyBytes = bytes(renderContextGraph(graphWith([prod])));
+    const graph = graphWith([prod, testSymbol("TestA"), testSymbol("TestB"), generated]);
+    const full = renderContextGraph(graph);
+    expect(bytes(full)).toBeGreaterThan(prodOnlyBytes + 96);
+    const text = renderContextGraph(graph, prodOnlyBytes + 96);
+    expect(text).not.toContain("TestA");
+    expect(text).not.toContain("ListItems");
+    expect(text).toContain("  callers (1 of 1):");
+    expect(text).toContain("  tests naming it: TestRun (src/service.test.ts:3)");
+    expect(text).toContain("dropped test and generated symbols");
+    expect(text).not.toContain("dropped tests");
+    // Nothing to drop: the note does not name the step.
+    const plain = renderContextGraph(graphWith([prod]), prodOnlyBytes - 1);
+    expect(plain).not.toContain("test and generated symbols");
+    // A test-only graph keeps at least one symbol.
+    const only = renderContextGraph(graphWith([testSymbol("TestA"), testSymbol("TestB")]), 100);
+    expect(only).toContain("changed: function TestA() {");
+    expect(only).not.toContain("test and generated symbols");
+  });
+
+  test("symbols hidden as non-production do not count toward the 12 full-detail symbols", () => {
+    const many = Array.from({ length: 12 }, (_, i) =>
+      symbolFact({
+        name: `p${i}`,
+        signature: `export function p${i}() {`,
+        startLine: i * 10 + 1,
+        endLine: i * 10 + 4,
+        changedLines: [i * 10 + 2],
+      }),
+    );
+    const nonProd = Array.from({ length: 4 }, (_, i) => testSymbol(`TestX${i}`));
+    const prodOnly = bytes(renderContextGraph(graphWith(many)));
+    const text = renderContextGraph(graphWith([...many, ...nonProd]), prodOnly + 96);
+    expect(text).toContain("dropped test and generated symbols");
+    expect(text).not.toContain("trailing symbols");
+    expect(text).not.toContain("more changed symbols not shown");
+    expect(text).toContain("changed: export function p11() {");
+  });
+
+  test("past twelve production symbols the hidden ones are skipped in one step and not counted as omitted", () => {
+    const many = Array.from({ length: 14 }, (_, i) =>
+      symbolFact({
+        name: `p${i}`,
+        signature: `export function p${i}() {`,
+        startLine: i * 10 + 1,
+        endLine: i * 10 + 4,
+        changedLines: [i * 10 + 2],
+      }),
+    );
+    const nonProd = Array.from({ length: 3 }, (_, i) => testSymbol(`TestX${i}`));
+    const twelve = bytes(renderContextGraph(graphWith(many.slice(0, 12))));
+    const text = renderContextGraph(graphWith([...many, ...nonProd]), twelve + 200);
+    expect(text).toContain("dropped test and generated symbols, trailing symbols)");
+    expect(text).toContain("2 more changed symbols not shown\n");
+    expect(text).not.toContain("TestX");
+    expect(text).toContain("changed: export function p11() {");
+    expect(text).not.toContain("changed: export function p12() {");
+  });
+
+  test("excludes test and generated files from coveredFiles", () => {
+    const g = graphWith([
+      symbolFact({ file: "src/a.ts", uses: [CAP] }),
+      symbolFact({ file: "src/a.test.ts", name: "t", uses: [CAP] }),
+      symbolFact({ file: "gen/queries.sql.go", name: "q", uses: [CAP] }),
+    ]);
+    expect(renderContextGraphWithMeta(g).coveredFiles).toEqual(new Set(["src/a.ts"]));
+  });
+});
+
 describe("coveredFiles: the files the rendered outline genuinely covers", () => {
   const sym = (file: string, name: string, over: Partial<SymbolFact> = {}) =>
     symbolFact({ file, name, signature: `export function ${name}() {`, uses: [CAP], ...over });

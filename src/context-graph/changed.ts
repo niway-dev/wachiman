@@ -6,6 +6,7 @@
  */
 import { isTestFile } from "../evidence.ts";
 import type { Def, SyntaxIndex } from "../syntax/index.ts";
+import { isGeneratedFile } from "./indexable.ts";
 
 /** What a diff did to one file, in new-side line numbers. */
 export type FileChange = {
@@ -198,10 +199,10 @@ export function changedSymbols(index: SyntaxIndex, diff: DiffInput): ChangedSymb
 /**
  * How much a changed symbol is worth a place in the graph: 0 is production logic (a function or method of three
  * lines or more), 1 is the rest of production (types, constants, variables, one- and two-line functions), 2 is a
- * test file.
+ * test file or a generated file.
  */
 export function symbolTier(s: ChangedSymbol): 0 | 1 | 2 {
-  if (isTestFile(s.def.file)) return 2;
+  if (isTestFile(s.def.file) || isGeneratedFile(s.def.file)) return 2;
   if ((s.def.kind === "function" || s.def.kind === "method") && s.def.endLine - s.def.startLine >= 2) return 0;
   return 1;
 }

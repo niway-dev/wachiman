@@ -188,6 +188,12 @@ describe("symbolTier", () => {
     expect(symbolTier(sym("pkg/store/store_test.go", "method", 1, 30))).toBe(2);
     expect(symbolTier(sym("tests/helpers.ts", "const", 1, 2))).toBe(2);
   });
+
+  test("anything in a generated file is tier 2, whatever its kind", () => {
+    expect(symbolTier(sym("db/queries.sql.go", "function", 1, 30))).toBe(2);
+    expect(symbolTier(sym("api/x.pb.go", "function", 1, 30))).toBe(2);
+    expect(symbolTier(sym("db/queries.sql.go", "struct", 1, 2))).toBe(2);
+  });
 });
 
 describe("rankChangedSymbols", () => {
