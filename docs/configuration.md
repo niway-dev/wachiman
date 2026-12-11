@@ -409,7 +409,7 @@ printed and not posted. To review a branch without GitHub at all, use
 A person runs it by hand, so it is never an automatic run, and it has no pull request, so nothing
 GitHub-side applies.
 
-- **Apply:** `WACHIMAN_BUDGET_USD` (the whole run, counted in the API-equivalent estimate, $3
+- **Apply:** `WACHIMAN_BUDGET_USD` (the whole run, counted in the API-equivalent estimate, $10
   by default), `WACHIMAN_BATCH_BUDGET_USD`, `WACHIMAN_BATCH_LINES`,
   `WACHIMAN_BATCH_CHARS`, `WACHIMAN_MODEL`, `WACHIMAN_EFFORT`, `WACHIMAN_MODE` (or `--mode`), `WACHIMAN_RANKER` (or `--ranker jev`), `WACHIMAN_RANKER_URL`, `TYPESAFE_API_KEY`, `WACHIMAN_CONTEXT_GRAPH` (or `--context-graph` / `--no-context-graph`),
   `WACHIMAN_MAX_TURNS`, `WACHIMAN_CALL_TIMEOUT_S` and `WACHIMAN_EXCLUDE`.

@@ -590,7 +590,7 @@ maximum. A call can exceed its cap (see [How each provider enforces its cap](#ho
 two runs can reserve at the same moment, a run the ledger could not be asked about is not counted
 until it is recorded, and a failed settle leaves the reservation counted at the reserved amount. A run
 that is cancelled is killed before it settles, so the reservation it held stays counted at the
-reserved amount too (up to `budget_usd`, $3 by default). How long the ledger keeps it is the service's rule,
+reserved amount too (up to `budget_usd`, $10 by default). How long the ledger keeps it is the service's rule,
 not this repository's; the run posts no footer, so the amount is in no receipt.
 
 **An outage lifts the limit, on purpose.** With the default `ledger_unavailable: run`, a review that cannot
