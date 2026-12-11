@@ -103,7 +103,7 @@ an exact tag while `@v1` and `latest` stay untouched. The stable `2.0.0` follows
 supports it. As of 2026-12-12 `package.json` is `2.0.0-beta.2`, and the tags `v2.0.0-beta.1` and
 `v2.0.0-beta.2` exist.
 
-Why the caller must edit its pin: version 2 removes `size_gate_usd` (input and variable), the
+Why the caller must edit its pin: version 2 removes `size_gate_usd` (input and `WACHIMAN_SIZE_GATE_USD` variable), the
 `CLAUDE_REVIEW_*` variables and `WACHIMAN_REASONING_EFFORT`. A 1.x caller that still passes the
 `size_gate_usd` input fails with "invalid input" on `@v2`, which is the point: the caller edit is the
 migration step. A removed repository setting or variable that is still present prints one notice and is

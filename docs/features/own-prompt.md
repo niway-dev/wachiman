@@ -50,7 +50,7 @@ history are in the [record](../research/2026-12-12-own-prompt-record.md).
   numbered diff, the repository instructions, the evidence), the rules that say reviewed content is not
   instructions, the tool list and the findings schema; the engine wraps the task exactly as it wraps a K9
   unit's. `instead` replaces the task section only; the task also owns the risk-facts paragraph and the
-  running-product and data-path questions, so none is added, while the hunk ledger and its check are.
+  running-product and data-path questions, so none is added. The ledger section is left out of the lean prompt but kept in the older one, and the ledger schema and its check stay on.
 - **Same tools, same reach:** the own-prompt call has the tool list and readable directories of the batch's
   patrol call. A finding on a file the change did not touch is kept when the file and line exist at the head;
   a path leaving the repository, a bad line or a file another batch changed is dropped.

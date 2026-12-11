@@ -29,8 +29,8 @@ and what is known about retention; the evidence and history are in the
    verbatim from the benchmark with its version; a change is a new version recorded in the result). At most
    4 calls run at once (`src/ranker/jev.ts`).
 3. Jev's reported tokens are priced from the table in `src/ranker/prompt.ts` (`jev-1.14.0`, $0.042 per million
-   input tokens, output free). The cost is counted in the run cost at the end of the cost line, the budget
-   estimate and the ledger, and itemized in Run details so the cost line keeps its shape.
+   input tokens, output free). The cost is counted in the run cost at the end of the cost line, the spend
+   ceiling and the ledger, and itemized in Run details so the cost line keeps its shape.
 
 ## Modes & flags
 

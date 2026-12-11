@@ -32,8 +32,8 @@ What was left out, and why (the numbers behind the "only these three mechanisms"
   2.4 to 3 times cost increase of the experiment variant.
 - **The `--resume` follow-up loop** ran 0 times in 26 reviews.
 - **`Bash` or subagents in normal reviews** would turn a read-only reviewer into one that runs code in
-  every consumer's CI; the read-only guarantee needs its own decision (the bounded local execution
-  feature doc, proposed slug `exec.md`, holds it).
+  every consumer's CI; the read-only guarantee needs its own decision ([bounded local execution](../features/exec.md)
+  holds it).
 - **The per-site sweep** was not included either.
 
 ## History: from opt-in mode to the default

@@ -54,7 +54,7 @@ until you raise the limit or ask yourself.
 ## How cost is controlled in v2
 
 Version 2 measures every run and lets you limit by day, instead of guessing a price before each run
-([the version 2 defaults](research/2026-12-12-repository-settings-record.md#what-version-2-turns-on-and-what-stays-off)).
+([the version 2 defaults](research/2026-12-12-spend-limits-record.md#version-2-daily-limits-and-fuses)).
 
 - **Measure everything.** The [usage log](usage-log.md) records every run on the machine, and the review footer shows the
   cost by phase. Read your own figures there; this page gives no average price, because what a review costs depends on the

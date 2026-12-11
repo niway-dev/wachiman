@@ -199,4 +199,4 @@ design proposed them and was never built. Do not create those files expecting th
 What a review learns lives in [repository memory](features/repository-memory.md).
 
 What is implemented is what this page describes: the focus file, `CLAUDE.md` and `AGENTS.md`,
-read from the base commit. Check an ADR's status line before relying on what it describes.
+read from the base commit.

@@ -7,7 +7,7 @@ hook since version 2; nothing here is a documented setting.
 
 ## History of the mode setting
 
-Accepted on 2026-12-02. One setting, `mode`, chose how deep a review went, with two values: `patrol`
+Design: [review modes](../specs/2026-12-02-review-modes-design.md). Accepted on 2026-12-02. One setting, `mode`, chose how deep a review went, with two values: `patrol`
 (the default, the released engine unchanged) and `detective` (patrol plus one extra call per batch for
 each defect shape, a "K9 unit", on the review's model, merged into the same findings, judge and
 comment). It applied the opt-in rule ([repository settings](../features/repository-settings.md#decisions)),

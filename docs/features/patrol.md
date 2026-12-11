@@ -12,7 +12,7 @@ paths:
 ## What it does
 
 `patrol` is the only review mode. Each batch of the diff gets one review call with the lean adversarial
-prompt, the [context graph](../configuration.md) and a hunk ledger: the model must account for every changed
+prompt, the [context graph](context-graph.md) and a hunk ledger: the model must account for every changed
 hunk, and the engine checks its answer. After the batches the [adaptive squad](adaptive-squad.md) may add a
 lead and specialists on a risky change. The user reference is in
 [configuration.md](../configuration.md#review-modes); this page keeps the rules behind it. The retired
@@ -23,8 +23,8 @@ lead and specialists on a risky change. The user reference is in
 1. The mode is read once per run (see Modes & flags). `patrol-v2` and `detective` parse as `patrol` and print
    one retirement notice each (`RETIRED_MODES`, `src/lenses.ts`); an unknown value warns and runs as `patrol`.
 2. Unless `WACHIMAN_EXP_PROMPT=v1`, the run is Patrol v2 (`reviewOptionsOf`, `src/engine.ts`): the lean
-   prompt (`src/prompt-v2.ts`) plus the ledger. The ledger is off when a repository's own prompt runs
-   "instead" of patrol's task.
+   prompt (`src/prompt-v2.ts`) plus the ledger. When a repository's own prompt runs "instead" of patrol's task,
+   the lean prompt leaves the ledger section out, but the schema and the check still ask for the ledger.
 3. The engine lists each batch's hunks `H1..Hn` from the patch's `@@` headers (`enumerateHunks`). The output
    must cover every one, with several claims per hunk, each `finding`, `safe`, `trivial` or `unproven`,
    checked against six invariant axes (atomicity and ordering, ownership and lifecycle, bounds and edge

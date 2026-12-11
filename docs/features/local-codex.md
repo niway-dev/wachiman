@@ -83,5 +83,5 @@ history is in the [record](../research/2026-12-12-local-codex-record.md).
   once before a long run makes it unlikely.
 - No per-call spend cap: a call is bounded by `WACHIMAN_CALL_TIMEOUT_S` only. The leak check catches literal
   tokens, not an encoded copy; the sandbox has no network, so the answer is the only way out.
-- Codex's own traffic with these switches off is not verified by a packet capture, as Claude Code's is.
+- Codex's own traffic with these switches off is not verified by a packet capture, neither is Claude Code's.
 - A ChatGPT sign-in does not serve every model; a refused model fails the first call.
