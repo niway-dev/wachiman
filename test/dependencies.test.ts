@@ -1,5 +1,5 @@
 /**
- * ADR 0002, amendment 2026-11-13: `chalk` and `@clack/prompts` are for the terminal screens only.
+ * docs/architecture.md ("Dependencies need the owner"): `chalk` and `@clack/prompts` are for the terminal screens only.
  * The review engine and the providers handle the API key and run in GitHub Actions without a
  * `node_modules`, so they must never import either package, directly or through another module.
  */
@@ -114,7 +114,7 @@ describe("chalk and @clack/* stay in the terminal screens", () => {
   });
 });
 
-/** ADR 0002 approval rows, ADR 0074: the vendored tree-sitter runtime and grammars are loaded by `src/syntax/` only. */
+/** Approval rows in docs/architecture.md ("Dependencies need the owner"), ADR 0074: the vendored tree-sitter runtime and grammars are loaded by `src/syntax/` only. */
 describe("vendored tree-sitter stays in src/syntax", () => {
   const VENDORED = /(^|\/)vendor\/tree-sitter(\/|$)/;
 

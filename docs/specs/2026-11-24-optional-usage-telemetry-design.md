@@ -5,7 +5,7 @@
 - **ADRs:** [Usage metrics are sent only after opt-in, and never carry an account
   identifier](../adr/0065-usage-metrics-are-sent-only-after-opt-in-and-never-carry-an-account-identifier.md)
   (amends decision 5 of
-  [the local-review architecture decision](../adr/0019-a-review-core-behind-source-and-sink-ports-and-a-local-subscription-mode.md)).
+  [the local-review architecture decision](../features/local-review.md)).
 
 ## Summary (one minute)
 

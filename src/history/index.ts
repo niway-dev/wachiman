@@ -1,5 +1,5 @@
 /**
- * What `local` and the `history` command use of the history (ADR 0020). `review()` and the engine
+ * What `local` and the `history` command use of the history (docs/features/history.md). `review()` and the engine
  * never import this module: GitHub mode has no path to the store.
  */
 import { spawnGit, type GitRunner } from "../evidence";

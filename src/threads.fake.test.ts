@@ -18,8 +18,8 @@ import type { ProviderAdapter, ProviderRequest, ProviderResult } from "./provide
 import { checkGoldenPrompts, recordPrompt } from "../test/support/golden-prompts";
 import { explicitConfig } from "./test-config";
 
-// ADR 0012, part B: the thread-only run. It answers the operator's replies without a push, only on
-// a reviewed head, and follows ADR 0008: it reports, it never resolves.
+// Thread replies (docs/features/thread-replies.md): the thread-only run. It answers the operator's replies without a push, only on
+// a reviewed head, and follows docs/features/thread-replies.md: it reports, it never resolves.
 
 class FakeProvider implements ProviderAdapter {
   readonly name = "fake";

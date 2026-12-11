@@ -9,7 +9,7 @@ copied installations exist. For a new installation, use [install.md](install.md)
 ## Status: the copy setup is legacy
 
 The reusable workflow is implemented and is the recommended install
-([install.md](install.md), [ADR 0001](adr/0001-distribution-and-trust.md)). The copy template is
+([install.md](install.md), [architecture invariants](architecture.md)). The copy template is
 still in the repository and still runs, but it is a one-time snapshot: nothing updates it. To get
 a fix you copy `src/` again by hand.
 
@@ -105,7 +105,7 @@ off altogether, see [uninstall.md](uninstall.md).
 
 This part describes the legacy setup. The review itself (batches, risk order, retries, coverage)
 works the same way in both installs and is described once, in
-[architecture.md](architecture.md#the-pipeline-stage-by-stage); costs and what the limits mean
+[pipeline.md](pipeline.md#the-pipeline-stage-by-stage); costs and what the limits mean
 are in [costs.md](costs.md).
 
 | When | What happens |

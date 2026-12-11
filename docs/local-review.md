@@ -16,8 +16,8 @@ token, no `gh`, and nothing is posted anywhere.
 
 It is for a developer who wants a second reader before opening a pull request, including on an
 employer's code that cannot run through a CI key. The design is in
-[ADR 0019](adr/0019-a-review-core-behind-source-and-sink-ports-and-a-local-subscription-mode.md)
-and [the spec](specs/2026-11-03-local-review-design.md).
+[local review](features/local-review.md)
+and [local review](features/local-review.md).
 
 ## 2. Before you run it on someone else's code
 
@@ -80,7 +80,7 @@ wachiman --version
 ```
 
 The package contains the TypeScript source, the skills and the templates, and three dependencies, each pinned to an exact version
-([ADR 0002](adr/0002-typescript-on-bun-zero-dependencies.md), amendment 2026-11-13): `chalk` and `@clack/prompts` for the
+([architecture invariants](architecture.md)): `chalk` and `@clack/prompts` for the
 interactive screens (a few small packages, loaded only when a terminal screen opens), and the
 official npm package [`bun`](https://www.npmjs.com/package/bun) (published by oven-sh, maintainers
 jarred and robobun, source [oven-sh/bun](https://github.com/oven-sh/bun)), pinned to an exact
@@ -475,7 +475,7 @@ export WACHIMAN_DIR="$PWD"   # in your shell profile
 
 ## 7. What is verified and what is not
 
-The probes below are recorded in [the spec](specs/2026-11-03-local-review-design.md#the-subscription-probe-2026-11-03).
+The probes below are recorded in [local review](features/local-review.md).
 They name Claude Code 2.1.318, but the same machine reported 2.1.311 on 2026-11-04, so the version
 of those rows is unconfirmed.
 

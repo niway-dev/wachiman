@@ -7,7 +7,7 @@
   and of [ADR 0032](0032-one-ask-core-for-pull-request-and-laptop-grounded-in-the-review.md), and
   ADR 0032's non-goal "answering questions about code outside the change's repository"; it
   **amends** decisions 1 and 3 of
-  [ADR 0027](0027-one-verifier-call-per-pull-request-drops-a-finding-only-with-a-checked-disproof.md).
+  [verification](../features/verify.md).
   Without the flag those decisions hold unchanged.
 - **Date:** 2026-11-13
 - **Spec:** [Distributed-repo review](../specs/2026-11-13-distributed-repo-review-design.md),

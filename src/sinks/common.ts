@@ -290,7 +290,7 @@ export const siblingReferences = (f: { references?: { member: string; sha: strin
   (f.references ?? []).map((r) => manifestText(`${r.member}@${sha7(r.sha)}:${r.path}:${r.line}`));
 
 /**
- * What a `--history` run adds to its report (ADR 0020): a label per finding and what this run
+ * What a `--history` run adds to its report (docs/features/history.md): a label per finding and what this run
  * settled about earlier ones. Built by `saveRun`; the sinks only print it.
  */
 export interface HistoryEntry {

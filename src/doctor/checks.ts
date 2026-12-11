@@ -117,7 +117,7 @@ export interface DoctorContext {
   fs: DoctorFs;
   /** A directory that is not the repository, for the tool-version probes. */
   neutralDir: string;
-  /** Which Bun the launcher picks: ADR 0028. */
+  /** Which Bun the launcher picks: docs/features/distribution.md. */
   runtime: { version: string | undefined; path: string };
   version: string;
   install: InstallKind;
@@ -590,7 +590,7 @@ export const CHECKS: DoctorCheck[] = [
         return row("skip", `the installed version "${version}" is not a release version, so pins cannot be compared`);
       const older = pins.filter((p) => classifyRef(p.ref) === "tag" && compareVersions(parseTag(p.ref)!, installed) < 0);
       const fixed = pins.filter((p) => classifyRef(p.ref) === "tag");
-      // See docs/adr/0001-distribution-and-trust.md (amendment 2026-12-02).
+      // See docs/architecture.md.
       const followers = pins.filter((p) => classifyRef(p.ref) === "major");
       const behind = followers.filter((p) => parseMajor(p.ref)! < installed[0]);
       const other = pins.filter((p) => !["tag", "major"].includes(classifyRef(p.ref)));

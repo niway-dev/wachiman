@@ -4,7 +4,7 @@ name: Wachiman review (reusable)
 # Call it from a short caller file (templates/wachiman-review-caller.yml); see docs/install.md.
 # The review is never a required check, an approval, a change request or a merge gate.
 #
-# What the consumer must trust (see SECURITY.md and docs/adr/0001-distribution-and-trust.md):
+# What the consumer must trust (see SECURITY.md and docs/architecture.md):
 #   - Everyone who can push a branch to the calling repository. On `pull_request` GitHub runs
 #     the caller file from the pull request's own merge commit, so a person who can push can
 #     edit the caller and read `ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN`, whichever it
@@ -34,7 +34,7 @@ name: Wachiman review (reusable)
 #     claimed only for what tests show.
 #   - Budgets and batch sizes come from the caller's `with:` values, never from the pull request.
 #     The automatic runs of one pull request share a ceiling (`auto_budget_usd`) that is summed
-#     from Wachiman's own signed review footers (docs/adr/0012-*.md).
+#     from Wachiman's own signed review footers (docs/features/spend-limits.md).
 
 on:
   workflow_call:
@@ -133,7 +133,7 @@ on:
         type: string
         default: ""
       verify:
-        description: After the batches, one more call tries to refute every finding above info before it is posted; a finding is dropped only with a disproof whose line exists at head (ADR 0027). On by default since v2 (ADR 0080); set false to turn it off. A provider with no verifier model runs without it
+        description: After the batches, one more call tries to refute every finding above info before it is posted; a finding is dropped only with a disproof whose line exists at head (docs/features/verify.md). On by default since v2 (ADR 0080); set false to turn it off. A provider with no verifier model runs without it
         type: boolean
         default: true
       verify_budget_usd:
@@ -278,7 +278,7 @@ jobs:
     # matched in an expression). These conditions hold for every `pull_request` action, so a
     # push (`synchronize`) to a draft, a fork or a skipped branch is skipped like an open is.
     # `review_on_push: false` skips the push runs; the trigger itself lives in the caller.
-    # Why: docs/adr/0011-review-every-push-incrementally.md, amendment 2026-12-02.
+    # Why: docs/features/review-on-push.md.
     if: |
       github.event_name == 'pull_request' &&
       (github.event.action != 'synchronize' || inputs.review_on_push) &&
@@ -289,7 +289,7 @@ jobs:
     timeout-minutes: 30 # batches run one after another
     concurrency:
       group: wachiman-review-${{ github.event.pull_request.number }}
-      # Why: docs/adr/0011-review-every-push-incrementally.md, amendment 2026-12-02.
+      # Why: docs/features/review-on-push.md.
       cancel-in-progress: false
     permissions:
       contents: read
@@ -361,7 +361,7 @@ jobs:
         working-directory: engine
         run: bun --no-env-file --config=bunfig.toml src/cli.ts reset-confidence "$PR" --commit "$HEAD_SHA"
 
-      # Why: docs/adr/0011-review-every-push-incrementally.md, amendment 2026-12-02.
+      # Why: docs/features/review-on-push.md.
       - name: Wait for further pushes
         id: wait
         if: steps.gate.outputs.skip != 'true' && github.event.action == 'synchronize'
@@ -434,7 +434,7 @@ jobs:
         working-directory: engine
         run: bun --no-env-file --config=bunfig.toml src/install-ripgrep.ts
 
-      # Why: docs/adr/0011-review-every-push-incrementally.md, amendment 2026-12-02.
+      # Why: docs/features/review-on-push.md.
       - name: Look for a run of a newer head
         id: newer
         if: steps.gate.outputs.skip != 'true' && steps.wait.outputs.superseded != 'true' && github.event.action != 'synchronize' && inputs.review_on_push
@@ -473,7 +473,7 @@ jobs:
           WACHIMAN_RANKER: ${{ inputs.ranker }}
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
-          # Why: docs/adr/0011-review-every-push-incrementally.md, amendment 2026-12-02.
+          # Why: docs/features/review-on-push.md.
           WACHIMAN_EXPECTED_HEAD: ${{ github.event.action == 'synchronize' && inputs.review_on_push && github.event.pull_request.head.sha || steps.newer.outputs.expected || '' }}
           WACHIMAN_BUDGET_USD: ${{ inputs.budget_usd }}
           WACHIMAN_APPROVE_MAX_USD: ${{ inputs.approve_max_usd }}

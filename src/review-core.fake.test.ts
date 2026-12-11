@@ -22,7 +22,7 @@ import { requestPromptText, type ProviderAdapter, type ProviderRequest, type Pro
 import { validate } from "../test/support/json-schema";
 import { explicitConfig } from "./test-config";
 
-// ADR 0019 decision 1: the review core runs from a ReviewInput alone. No `gh` exists in these
+// docs/features/local-review.md: the review core runs from a ReviewInput alone. No `gh` exists in these
 // tests: the deps are a proxy that throws on any name the core is not given.
 
 /** Plays back one scripted answer per call and records what the core asked for. */

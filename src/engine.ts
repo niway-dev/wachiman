@@ -581,7 +581,7 @@ export const detail = (f: Finding, status?: string) => {
 
 /**
  * The first thing on every comment the engine posts, so a reader knows at a glance it is Wachi's.
- * Reviews post as `github-actions[bot]` (ADR 0005), whose avatar and name say nothing about the tool.
+ * Reviews post as `github-actions[bot]` (docs/architecture.md), whose avatar and name say nothing about the tool.
  */
 export const BRAND = "👮 **Wachiman**";
 /** `text` after the brand, on the same first line. */
@@ -699,9 +699,8 @@ export const legacyFindingComment = (body: string) => findingLine(body, (t) => t
 /** The default command keyword. A slash command, so writing it notifies no GitHub account. */
 export const DEFAULT_MENTION = "/wachiman";
 /**
- * Keywords that work whatever the configured one is, so a caller or a habit from before ADR 0023
- * keeps answering: the full name (also the default), the short command (ADR 0005, 0010) and the
- * earlier handles. Only the default is documented. `/wachi` does not match `/wachiman`, since a
+ * Keywords that work whatever the configured one is, so a caller or an old habit keeps answering ("Command words" in
+ * docs/architecture.md): the full name (also the default), the short command and the earlier handles. Only the default is documented. `/wachi` does not match `/wachiman`, since a
  * keyword must end a word, so both are listed.
  */
 export const MENTION_ALIASES = ["/wachiman", "/wachi", "@claude"];
@@ -1081,7 +1080,7 @@ export function dedupeFindings<T extends Finding>(findings: T[]): T[] {
 /**
  * The confidence rule, held by code: a finding the model is only "low" confidence about, at
  * "fix" or above, is posted as a question to the author (spec 2026-10-31, decision 9; the same
- * rule is in `RULES`). Only the topic changes, to "question". The severity stays: ADR 0003 gives
+ * rule is in `RULES`). Only the topic changes, to "question". The severity stays: docs/architecture.md gives
  * a question the severity of its worst plausible answer, so the author still sees how much is at
  * stake if the answer is yes. Title and body are not touched, and the label already shows
  * "(confidence low)", so nothing is added to the text. A finding that is already a question, one
@@ -1269,7 +1268,7 @@ export const SIGNATURE = {
   reply: SIGNATURE_REPLY_SOURCE,
   /**
    * Written by the engine, between the cost line and the signature, in the footer of every
-   * automatic run that spent money. The ceiling reads only footers that carry it (ADR 0012).
+   * automatic run that spent money. The ceiling reads only footers that carry it (docs/features/spend-limits.md).
    */
   auto: AUTO_SOURCE,
   /** Written on every answer the engine posts (ADR 0032). */
@@ -1605,7 +1604,7 @@ export function buildReview(input: {
   modeNote?: string;
   /** What the footer says about the adaptive squad (`escalationNote`), shown as `Squad: ...`; empty for a light change. */
   squadNote?: string;
-  /** An automatic run: its footer gets the flag the pull request's ceiling sums (ADR 0012). */
+  /** An automatic run: its footer gets the flag the pull request's ceiling sums (docs/features/spend-limits.md). */
   automatic?: boolean;
   /** What the ranker did, when it was on: one `<sub>` line before the receipt and the cost line. */
   ranker?: RunRanker;
@@ -1639,7 +1638,7 @@ export function buildReview(input: {
   ownPromptNotice?: OwnPromptNotice;
   /** The own prompt's line for the footer: its file, where it was read, whether it ran beside or instead of patrol. One line, already neutralised. */
   ownPromptNote?: string;
-  /** The verifier's record (ADR 0027): its outcome goes in the footer's cost line. */
+  /** The verifier's record (docs/features/verify.md): its outcome goes in the footer's cost line. */
   verification?: ResultVerificationV2;
   /** The run is on a Claude subscription: its dollar figures are API-price estimates (ADR 0037). */
   estimate?: boolean;
@@ -1649,7 +1648,7 @@ export function buildReview(input: {
   riskMap?: RiskMap;
   /** PR Confidence (ADR 0033): the grade as one line in the glance table; the description block holds the rest. */
   fidelity?: Fidelity;
-  /** A review of one push to the pull request: the map says it covers that push (ADR 0011). */
+  /** A review of one push to the pull request: the map says it covers that push (docs/features/review-on-push.md). */
   pushOnly?: boolean;
   /**
    * The files of `files` reviewed whole because the previous partial review did not reach them
@@ -1969,7 +1968,7 @@ no shell output pasted in and no restating the diff; say what is wrong, cite the
 Write in English.`;
 
 /**
- * The flow questions (spec 2026-10-31, decisions 1-3; ADR 0009). They sit in the batch prompt as
+ * The flow questions (spec 2026-10-31, decisions 1-3; docs/features/review-questions.md). They sit in the batch prompt as
  * their own paragraph just before `RULES`. The `contracts` entries they ask for are checked by
  * `contracts.ts`: the engine verifies that the cited lines exist, never that the answer is true.
  */
@@ -2419,7 +2418,7 @@ export interface CallRecorder {
 /** What the review core needs from outside: the agent and the engine's own I/O. No GitHub. */
 export interface CoreDeps {
   provider: ProviderAdapter;
-  /** The verifier's adapter, on its own model (ADR 0027). Default: `provider`. */
+  /** The verifier's adapter, on its own model (docs/features/verify.md). Default: `provider`. */
   verifier?: ProviderAdapter;
   /** K9 units that run on another provider, keyed by unit id (`WACHIMAN_K9_PROVIDERS`, ADR 0081). */
   k9Providers?: ReadonlyMap<string, { provider: ProviderAdapter; limits: CallLimits }>;
@@ -3021,7 +3020,7 @@ export function renderReviewMaterial(material: { review: string; threads: Findin
   ].join("\n");
 }
 
-/** The most replies Wachiman writes in one thread over its lifetime (ADR 0008). */
+/** The most replies Wachiman writes in one thread over its lifetime (docs/features/thread-replies.md). */
 export const MAX_WACHI_REPLIES = 2;
 
 /**
@@ -4051,7 +4050,7 @@ export interface ReviewOptions {
   trigger?: Trigger;
   profile: Profile;
   /**
-   * The verifier (ADR 0027): when set, one more call after the batches tries to refute every
+   * The verifier (docs/features/verify.md): when set, one more call after the batches tries to refute every
    * finding above `info`. Its money is reserved out of `totalBudgetUsd` before the batches run.
    */
   verify?: { model: string; budgetUsd: number; minSeverity?: VerifyMinSeverity };
@@ -4202,7 +4201,7 @@ export function approvalBudget(estimateUsd: number, roomOf: (total: number) => n
 }
 
 /**
- * The review core (ADR 0019 decision 1): from a `ReviewInput` to a `ReviewResult`, with no
+ * The review core (docs/features/local-review.md): from a `ReviewInput` to a `ReviewResult`, with no
  * knowledge of where the change came from or where the result goes. Filtering, scope, batching,
  * instructions rendering, evidence, data-path questions, the prompt, the provider calls, output
  * checks, coverage, the one retry, budget arithmetic, merging, the confidence rule, dedupe, the
@@ -5187,7 +5186,7 @@ function verdictsOf(structured: unknown, schema: object = VERIFY_SCHEMA): Verifi
 }
 
 /**
- * The verifier call (ADR 0027, ADR 0030): every finding above `info`, with the head code it cites
+ * The verifier call (docs/features/verify.md, ADR 0030): every finding above `info`, with the head code it cites
  * and the hunks of the cited files, goes to one call that tries to refute each. The call reads the
  * immutable head, and a base snapshot made once, only now, when the connector can make one. It
  * fails open: when the call fails or answers nothing usable, every finding is posted as it was,
@@ -5650,7 +5649,7 @@ export async function review(
   const meta = JSON.parse(gh(["pr", "view", String(pr), "-R", repo, "--json", "headRefOid,baseRefName,title,body,author"]));
   const headSha: string = meta.headRefOid;
   const bodyOnly = (body: string) => postReview(deps, repo, pr, headSha, { body: branded(body), comments: [] });
-  // Why: docs/adr/0011-review-every-push-incrementally.md, amendment 2026-12-02.
+  // Why: docs/features/review-on-push.md.
   if (config.expectedHead && !headSha.toLowerCase().startsWith(config.expectedHead.toLowerCase())) {
     deps.log(
       `The pull request moved to ${short(headSha)} after this run checked out ${short(config.expectedHead)}; this run stops before any model call, and the run queued for the newer push reviews it.`,
@@ -6049,7 +6048,7 @@ export async function review(
   const instructions = readBaseInstructions(gh, repo, base, deps.warn);
   const batchBudget = config.batchBudgetUsd;
   // Only threads that wait for an answer (the owner wrote last, Wachiman has replies left): a
-  // thread Wachiman already answered is not read again, so it is not answered twice (ADR 0008).
+  // thread Wachiman already answered is not read again, so it is not answered twice (docs/features/thread-replies.md).
   const threads = last ? pendingThreads(fetchThreads(gh, repo, pr), config.mention, config.memoryProposals, config.operator) : [];
   const input = githubReviewInput({
     repo,
@@ -6260,7 +6259,7 @@ export async function review(
 }
 
 // ---------------------------------------------------------------------------------------------
-// The thread-only run (ADR 0012): answers the owner's replies without a push.
+// The thread-only run (docs/features/thread-replies.md): answers the owner's replies without a push.
 
 export interface ThreadReply {
   comment_id: number;
@@ -6407,7 +6406,7 @@ Answer every thread once. Answer no thread that is not in the file.${memoryPropo
  * The thread-only run: `cli.ts threads`. It answers the pending Wachiman threads
  * (`pendingThreads`) without a review, and only when the head was already reviewed; otherwise the
  * review of the push reads the same replies and answers them, so it exits without a model call.
- * It is an automatic run: it counts against the pull request's ceiling. It follows ADR 0008: it
+ * It is an automatic run: it counts against the pull request's ceiling. It follows docs/features/thread-replies.md: it
  * reports, it never resolves.
  */
 export async function threadReplies(deps: Deps, repo: string, pr: number, author?: string) {
@@ -6543,7 +6542,7 @@ export async function threadReplies(deps: Deps, repo: string, pr: number, author
   }
   refuseLeak(deps, [...replies.map((r) => r.reply.reply), ...[...proposals.values()].map(renderEntry)]);
 
-  // ADR 0008: recheck the head and each thread before posting. A push since the start means its
+  // docs/features/thread-replies.md: recheck the head and each thread before posting. A push since the start means its
   // review answers; a thread someone answered meanwhile is not answered twice.
   const stillPending = new Set<number>();
   if (headOf() === headSha)

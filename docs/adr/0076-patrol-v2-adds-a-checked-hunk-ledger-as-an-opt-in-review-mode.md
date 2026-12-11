@@ -67,7 +67,7 @@ regression evidence, not a fair admission test.
    - **Retire or reopen** if the read-only development benchmark gains fewer than 5 of 33 extra catches
      over `patrol`, or if false alarms rise to an unacceptable level.
 9. **The verifier gets three non-refutation rules, independent of `patrol-v2`.** The verifier of
-   [ADR 0027, the verifier](0027-one-verifier-call-per-pull-request-drops-a-finding-only-with-a-checked-disproof.md)
+   [ADR 0027, the verifier](../features/verify.md)
    may not call a finding refuted because a sibling with the same code is fine, because a test does not
    exercise the trigger, or because it restates the defect without naming a blocking guard, caller or
    type. This is a bug fix to an already opt-in feature, so [ADR 0064](0064-new-review-behavior-is-opt-in-per-repository-and-off-by-default.md)

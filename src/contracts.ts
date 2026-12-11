@@ -1,6 +1,6 @@
 /**
  * Contracts: the answers a batch gives to the flow questions (spec 2026-10-31, decisions 1 and 2;
- * ADR 0009). One entry per question: what a new action or call does, which existing path does the
+ * docs/features/review-questions.md). One entry per question: what a new action or call does, which existing path does the
  * same, how the result reaches the user, what happens when it fails, with `file:line` citations.
  *
  * The engine owns two checks and nothing else: the entry has the right shape, and every citation

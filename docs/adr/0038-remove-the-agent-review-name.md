@@ -2,7 +2,7 @@
 
 - **Status:** accepted 2026-11-12 by the owner. Implemented by the pull request that adds this file
   (`refactor/remove-agent-review`). Supersedes decisions 1, 2 and 4 of
-  [ADR 0023](0023-one-name-for-every-surface-people-type.md) where they keep `agent-review` alive
+  [architecture invariants](../architecture.md) where they keep `agent-review` alive
   as an alias, and the non-goal of ADR 0023 that left the `AGENT_REVIEW_*` variables and the
   `agent-review sha=` signature unchanged.
 - **Date:** 2026-11-12

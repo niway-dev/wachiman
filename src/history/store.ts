@@ -1,5 +1,5 @@
 /**
- * The on-laptop store of local review runs (ADR 0020). The only module that touches `~`: one
+ * The on-laptop store of local review runs (docs/features/history.md). The only module that touches `~`: one
  * immutable file per run under `<root>/<repo-key>/runs/`, an append-only `verdicts.jsonl` beside
  * it, directories 0700 and files 0600. A file that cannot be read is moved aside, never deleted.
  */

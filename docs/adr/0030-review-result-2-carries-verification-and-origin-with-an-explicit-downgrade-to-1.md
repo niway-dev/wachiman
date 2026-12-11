@@ -9,8 +9,8 @@
   mode, whose shallow credential-free checkout (ADR 0011) has no base commit. Amends the verifier
   contract proposed in [PR #138](https://github.com/niway-dev/wachiman/pull/138); whichever design
   lands second must cross-reference the other Status line. Reuses
-  [ADR 0003](0003-two-axis-finding-labels.md) and
-  [ADR 0019](0019-a-review-core-behind-source-and-sink-ports-and-a-local-subscription-mode.md).
+  [architecture invariants](../architecture.md) and
+  [local review](../features/local-review.md).
 - **Date:** 2026-11-09
 - **Spec:** [canonical design](../specs/2026-11-09-cli-and-verified-reviews-design.md),
   [types §5](../specs/2026-11-09-review-and-config-types.md),
@@ -39,7 +39,7 @@ hidden as a refutation; unknown causal origin must not be invented.
    Reuse the existing reserve min(verifyBudgetUsd,totalBudgetUsd/2), default configured reserve
    $1, existing DEFAULT_VERIFIER_MODEL and effort high. No retry/fan-out/recursive investigation;
    verification is on by default, as the owner decided on 2026-11-09 (the amendment to
-   [ADR 0027](0027-one-verifier-call-per-pull-request-drops-a-finding-only-with-a-checked-disproof.md));
+   [verification](../features/verify.md));
    the benchmark gate checks that default, it no longer conditions it. Off with `verify: false`,
    `AGENT_REVIEW_VERIFY=0` or `local --no-verify`. All cost/usage/calls/turns
    count in execution totals on the same account as coverage.

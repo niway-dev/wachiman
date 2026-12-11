@@ -3,7 +3,7 @@
 - **Status:** accepted 2026-11-12. Implemented in `src/ledger-read/`, `src/spend/report.ts` and
   `src/store/` (issue #205). Extends
   [ADR 0035](0035-a-rebuildable-sqlite-index-beside-the-run-files.md) and keeps
-  [ADR 0019](0019-a-review-core-behind-source-and-sink-ports-and-a-local-subscription-mode.md)
+  [local review](../features/local-review.md)
   decision 5 true: local mode sends no telemetry and makes no GitHub request.
 - **Date:** 2026-11-12
 - **Issue:** #205

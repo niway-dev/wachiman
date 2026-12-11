@@ -1,4 +1,4 @@
-// Usage store bundle size guard: ADR 0002, amendment 2026-12-02.
+// Usage store bundle size guard: docs/architecture.md ("The usage store is one committed build").
 import { appendFileSync, readFileSync, statSync } from "node:fs";
 
 export const MAX_GROWTH_PCT = 20;

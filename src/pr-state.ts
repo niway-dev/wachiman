@@ -26,7 +26,7 @@ import type { NotReviewedReason, ReviewStateBlock } from "./review-state";
 
 export const PR_STATE_FORMAT = "wachiman.pr-state/1";
 
-/** The engine's own reviews are posted by this login (ADR 0005); the REST name, with the `[bot]` suffix. */
+/** The engine's own reviews are posted by this login (docs/architecture.md); the REST name, with the `[bot]` suffix. */
 export const OWN_REVIEW_LOGIN = "github-actions[bot]";
 /** The same account as GraphQL names it, for review threads. */
 const OWN_THREAD_LOGIN = "github-actions";

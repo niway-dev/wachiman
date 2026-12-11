@@ -2,9 +2,9 @@
 
 - **Status:** proposed 2026-11-13, accepted 2026-11-19. **Implemented** by phase 1 of the
   [distributed-repo review design](../specs/2026-11-13-distributed-repo-review-design.md), local only
-  and behind the explicit mode. Reuses [ADR 0016](0016-data-path-questions-chosen-by-the-engine.md) (the engine,
+  and behind the explicit mode. Reuses [review questions](../features/review-questions.md) (the engine,
   not the model, chooses what to add, from text, deterministically) and
-  [ADR 0029](0029-named-account-profiles-external-config-directories-and-home-kept-project-bindings.md)
+  [accounts](../features/accounts.md)
   (per-user settings kept in the home directory, never in a repository).
 - **Date:** 2026-11-13
 - **Spec:** [Distributed-repo review](../specs/2026-11-13-distributed-repo-review-design.md),

@@ -9,7 +9,7 @@ export class UsageError extends Error {}
 /**
  * Why a run started. `comment` is the operator's command; every other value (`opened`,
  * `ready_for_review`, `synchronize`, `thread`, …) is an automatic run and counts against
- * `autoBudgetUsd` (ADR 0012).
+ * `autoBudgetUsd` (docs/features/spend-limits.md).
  */
 export type Trigger = string;
 
@@ -87,7 +87,7 @@ export interface EngineConfig {
    * reviewed, without reading the previous-review marker. Only together with `dryRun`.
    */
   fullReview: boolean;
-  /** Why: docs/adr/0011-review-every-push-incrementally.md, amendment 2026-12-02. */
+  /** Why: docs/features/review-on-push.md. */
   expectedHead?: string;
   /**
    * `WACHIMAN_MODEL`, else `model` of the repository's `.wachiman.yml` (`applyRepoSettings`), else the
@@ -155,7 +155,7 @@ export interface EngineConfig {
   exclude: string[];
   /**
    * `WACHIMAN_VERIFY`: after the batches, one more call tries to refute every finding above
-   * `info` before it is posted (ADR 0027). On by default since v2 (ADR 0080); `0` or `false` turns it off.
+   * `info` before it is posted (docs/features/verify.md). On by default since v2 (ADR 0080); `0` or `false` turns it off.
    * A provider with no verifier model (`WACHIMAN_VERIFIER_MODEL`) runs without it unless it was asked for.
    */
   verify: boolean;

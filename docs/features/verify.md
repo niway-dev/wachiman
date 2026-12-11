@@ -1,0 +1,110 @@
+---
+title: Verifier
+description: One extra model call per review that tries to refute each finding; a finding is dropped only when it names a line at the head that the engine can check.
+lastVerified: 2026-12-11
+paths:
+  - src/verify.ts
+  - src/engine.ts
+  - src/config.ts
+  - src/formats.ts
+  - src/distributed.ts
+---
+
+## What it does
+
+After the batches have produced their findings, one more model call reads each finding above `info`
+with the code it cites and tries to show the finding is wrong. A finding leaves the posted review
+only when the verifier names a line that exists at the head commit as the disproof. Every other
+finding is posted. One the verifier cannot confirm is kept at `low` confidence, so a `fix` or
+`blocker` becomes a question. The footer and the result JSON count what was dropped and what the
+call cost. The [costs page](../costs.md) has the money side and [configuration](../configuration.md)
+lists every key; the verifier's model comes from [repository settings](repository-settings.md).
+This page keeps the rules behind them.
+
+## How it works
+
+1. The batches run, their findings are merged, the confidence rule and deduplication run, and only
+   then the verifier is called. It is one call per review, never one per batch.
+2. `selectCandidates` (`src/verify.ts`) takes each finding at or above `WACHIMAN_VERIFY_MIN_SEVERITY`
+   that is not `info`. No candidates, no call.
+3. Each candidate goes in with an id (`c1`, `c2`, ...), its title and body, 15 lines of head code on
+   each side of the cited line, and the diff hunks of the cited files, capped at 60,000 characters.
+   The verifier never gets the whole diff or a batch summary, and it has read-only tools.
+4. The answer must match a JSON schema: per candidate a verdict (`supported`, `refuted` or
+   `inconclusive`), a reason, the lines it checked, a disproof line for `refuted`, and optionally a
+   severity one step away for `supported`.
+5. `applyVerdicts` decides each finding in code. A usable `refuted` with a disproof drops it.
+   `supported` keeps it, may move its severity one step, and records an origin. Anything else is
+   `inconclusive` and kept at `low` confidence.
+6. Verdicts match findings by id. A verdict for an unknown id is ignored. Two verdicts for one id
+   count as none, and a candidate with no verdict is `inconclusive`.
+7. The result gets a `verification` block with every entry, reason, check and disproof. The footer
+   reads as a count of dropped, inconclusive and pre-existing findings, with the cost. Dropped
+   findings are not posted; they appear in the JSON and the log.
+8. In a distributed-repo run, the verifier also reads the sibling snapshots. A citation may name a
+   sibling by member and commit, and it counts as a disproof when that line exists there.
+
+## Modes & flags
+
+| Flag / Mode | Default | Precedence & scope | What changes when ON | Retire when |
+| --- | --- | --- | --- | --- |
+| `WACHIMAN_VERIFY` (`verify` input) | On with a verifier model (Claude Code). Off for Codex unless `WACHIMAN_VERIFIER_MODEL` is set | Environment or input; `local --verify` / `--no-verify` for one run | The call runs after the batches. `0` or `false` turns it off | The verifier is removed (see Reopen when under Decisions) |
+| `WACHIMAN_VERIFY_BUDGET_USD` | `1` | Out of `WACHIMAN_BUDGET_USD`, at most half of it | The reserve is taken before the batches start, so they get less | Goes with the verifier |
+| `WACHIMAN_VERIFIER_MODEL` | `claude-opus-5-5` for Claude Code, none for Codex | Environment, then `verifier_model` in `.wachiman.yml` read at the base, then the default | The call runs on this model at effort `high`, whatever `effort` says | Not retired |
+| `WACHIMAN_VERIFY_MIN_SEVERITY` | `consider` | Environment | `fix` leaves `consider` findings unverified; `blocker` verifies only blockers. Unverified findings are posted as written | Not retired |
+
+## Contracts
+
+- **A drop needs a checked disproof:** `refuted` removes a finding only with a reason, at least one
+  checked line, and a disproof line that exists in the head snapshot. Otherwise it is `inconclusive`.
+- **The verifier never adds a finding:** its output can only keep, move or drop what the batches
+  produced.
+- **A true bug that predates the change is not refuted:** it is `supported` with origin
+  `pre-existing`, and that origin needs one existing base line.
+- **Fail open:** a failed, skipped or stopped call posts the review unverified, and the footer says
+  so. A call the provider refused earlier in the run is not made.
+- **A stop is not doubt:** when the call stops (budget, turns, timeout, quota or error), an
+  unanswered finding keeps its confidence. Without a stop, an unanswered finding drops to `low`.
+- **Engine-owned findings never reach it:** the lockfile check's findings bypass the verifier.
+- **The reserve comes first:** a verifier share under $0.05 means no call, reported as `skipped`.
+
+## Decisions
+
+- **One call per review, after deduplication.** A finding repeated by two batches is checked once,
+  and the cost is one call's cap however many batches ran. *Rejected:* one verifier per batch, which
+  sees one batch, checks duplicates twice and pays a cap per batch. *Reopen when:* a per-batch
+  verifier costs less than one call per review on the same bench.
+- **A finding is dropped only on a disproof the engine can check.** The engine can confirm that a
+  line exists, not that the disproof is right; that limit is the reason for the rule. *Rejected:*
+  dropping on a bare verdict, which nobody can audit, so the drops cannot be measured; degrading
+  every doubt and dropping nothing, which keeps the noise the review exists to remove. *Reopen when:*
+  over a month of use, dropped findings are judged correct more often than kept ones.
+- **A true pre-existing bug is supported, not refuted.** The change did not cause it, but it is
+  still real, and the origin tells the author it is old. *Rejected:* refuting every finding the
+  change does not cause, which hides real bugs the diff makes reachable. *Reopen when:* pre-existing
+  findings are a large share of posted findings and authors act on none of them.
+- **Fail open.** A cost limit should not become a missing review. *Rejected:* failing closed, which
+  posts nothing when the call fails. *Reopen when:* a defect reaches a merge in a review posted
+  unverified, and a verified run would have dropped its finding.
+- **The verifier reads code, not summaries.** Verdicts are about lines, and the deterministic checks
+  already cover shape: lines exist, paths are relative, duplicates collapse. *Rejected:* more
+  deterministic filters in place of a model, which cannot judge a premise. *Reopen when:* a
+  deterministic check can settle the premise of findings the verifier now decides.
+- **Opus by default, independent of the reviewer.** The role that decides is not made cheaper.
+  *Rejected:* Sonnet as the default verifier. In the field run it kept 16% of candidates to Opus's
+  35% at 24% of the proposer's cost, and nobody has judged which kept set is right. *Reopen when:*
+  a measured run shows the cheaper model keeps the same true findings.
+- **On by default, before the bench gate.** The owner turned it on before the measurement, so the
+  bench run checks this default; it is not a condition for it. *Rejected:* opt-in until the gate
+  passes, the original plan. *Reopen when:* two runs on the Martian bench cut false positives by
+  less than 30%, or lose more than three High or Critical goldens. No such run is recorded in this
+  repository.
+
+## Gotchas
+
+- `src/local.ts` (the comment on `--verify`) says verification is off by default. It is on: the
+  default is set in `src/config.ts`, so trust the config.
+- The reserve is taken from `budget_usd` before any batch runs. A large pull request can lose a batch,
+  and the estimate line in `local` shows the reserve (`src/engine.ts`, `src/local.ts`).
+- A finding dropped by the verifier is still in the JSON `verification` block. A consumer that reads only
+  the posted findings will not see it (`src/formats.ts`, `ResultVerificationV2`).

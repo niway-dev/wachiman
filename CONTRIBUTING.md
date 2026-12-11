@@ -21,8 +21,10 @@ The rest of this page applies when outside contributions open.
 
 - Open an issue first for anything beyond a typo or a documentation fix, so nobody writes a change
   the project will not take.
-- Read [docs/architecture.md](docs/architecture.md) and the [ADRs](docs/adr/). A change that
-  contradicts an ADR needs to say which one and why.
+- Read [docs/pipeline.md](docs/pipeline.md) (how a review runs), [docs/architecture.md](docs/architecture.md)
+  (the invariants every change keeps) and the [feature docs](docs/features/). A change that contradicts a
+  recorded decision rewrites that decision in place and says why; older decisions not yet migrated are in
+  [docs/adr/](docs/adr/).
 
 ## The contributor license agreement
 
@@ -33,6 +35,11 @@ broad enough to keep licensing the whole project, including selling commercial l
 your contribution and changing the terms for future versions. Versions already published keep their
 license. Each version published under FSL-1.1-ALv2 also becomes available under Apache 2.0 two
 years after that version is made available.
+
+A Developer Certificate of Origin sign-off is not enough. It certifies that the work is submitted
+under an open source license, which FSL is not, and it grants no right to relicense. The agreement is
+governed by the laws of Peru, with the courts of Lima as venue, and it has not yet been reviewed by a
+lawyer.
 
 A pull request without the accepted agreement is not merged. Code pasted in an issue is read as a
 report and is merged only after its author has accepted the agreement.
@@ -63,9 +70,10 @@ report and is merged only after its author has accepted the agreement.
   fixture. A migration that rewrites stored values on purpose, such as a backfill, fails it: change the test
   to expect the new values for that column in the same pull request.
 - Say whether an AI tool wrote part of the change, and confirm you ran it.
-- Do not add a dependency without an issue first. The review engine has none on purpose (ADR 0002);
+- Do not add a dependency without an issue first. The review engine has none on purpose, and [docs/architecture.md](docs/architecture.md) lists the approved ones and where they may be imported;
   the only runtime dependencies are `chalk`, `@clack/prompts` and `bun`, the first two for the
-  terminal screens only. Every dependency has to be compatible with the license.
+  terminal screens only. Every dependency has to be compatible with the license: a dependency under the
+  AGPL, GPL or SSPL conflicts with it. All current dependencies are MIT-licensed.
 
 ## Try a change before it is released
 

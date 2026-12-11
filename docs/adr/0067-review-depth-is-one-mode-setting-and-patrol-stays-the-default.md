@@ -17,7 +17,7 @@
     batch's files are carried to the next review.
   - Budgets are unchanged per mode; the suggestion of 12 and 24 for detective is withdrawn.
   - A running review is not cancelled by a push; GitHub keeps one pending run. This amends
-    [ADR 0011](0011-review-every-push-incrementally.md) decision 1 (see its amendment).
+    [reviews on push](../features/review-on-push.md) decision 1 (see its amendment).
 
 ## Context
 

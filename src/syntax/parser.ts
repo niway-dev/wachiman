@@ -1,5 +1,5 @@
 /**
- * The vendored tree-sitter runtime and grammars (ADR 0074, ADR 0002 approval rows), loaded lazily: nothing is
+ * The vendored tree-sitter runtime and grammars (ADR 0074, the approval table in docs/architecture.md), loaded lazily: nothing is
  * read until the first `parse` or `loadGrammar`, so a review with the context graph off pays nothing. Only
  * this folder imports `src/vendor/tree-sitter/`.
  *

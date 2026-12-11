@@ -2,7 +2,7 @@
  * The workflow pin: the `@<ref>` in a caller's `uses: niway-dev/wachiman/.github/workflows/<name>.yml@<ref>`.
  * `wachiman upgrade` rewrites it and `wachiman doctor` reads it, both through the functions here.
  * Only an exact release tag (`v1.2.3`) is ever compared or rewritten. A major tag (`v1`) is the
- * default of ADR 0001: it already follows every release of its major version, so it is current by
+ * default (docs/features/distribution.md): it already follows every release of its major version, so it is current by
  * definition and left alone. A commit SHA, a branch or a pre-release is reported and left alone.
  */
 

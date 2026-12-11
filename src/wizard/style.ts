@@ -1,7 +1,7 @@
 /**
  * Colors and the glyph set of the terminal UI. This is a presentation module: it is the one place
  * the terminal's colors come from (`chalk`), and it is only loaded through a dynamic `import()` in `src/cli.ts` and `src/wizard/load.ts`, never by
- * the review engine (ADR 0002, amendment 2026-11-13).
+ * the review engine (docs/architecture.md).
  *
  * Color is an enhancement: labels carry the meaning in plain output. chalk 5.6 does not read
  * `NO_COLOR` (it only honors `FORCE_COLOR`), so the level is decided here, from the stream and the

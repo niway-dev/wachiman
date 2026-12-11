@@ -1,5 +1,5 @@
 /**
- * The verifier (ADR 0027, amended by ADR 0030): one more model call per review, after the batches
+ * The verifier (docs/features/verify.md; result fields in ADR 0030): one more model call per review, after the batches
  * are merged and deduplicated, that tries to refute every finding above `info`. This file is the
  * pure part: which findings go in, the prompt, the answer's schema and what each verdict does to
  * a finding. The call itself is `verifyFindings` in `engine.ts`, next to the other provider calls.
@@ -248,7 +248,7 @@ function graphSection(block: string): string {
 }
 
 /**
- * The directive that goes with the graph: look there first, then read, and the refutation rule is unchanged (ADR 0027).
+ * The directive that goes with the graph: look there first, then read, and the refutation rule is unchanged (docs/features/verify.md).
  * Said once, only when a graph is sent.
  */
 export const VERIFY_GRAPH_PARAGRAPH = `The \`<context-graph>\` below was built by the engine from the parsed head of the repository, for the whole change: the
@@ -394,7 +394,7 @@ const text = (v: unknown) => (typeof v === "string" ? v.trim() : "");
 /**
  * What the verdicts do to the findings. Pure. `findings` is the whole list (info included, in its
  * order); `candidates` are the ones that were sent. Every finding comes back annotated with its
- * origin, verification and tier. Rules (ADR 0027 decision 3, ADR 0030 decisions 4-6):
+ * origin, verification and tier. Rules (docs/features/verify.md, ADR 0030 decisions 4-6):
  * - `refuted` with a reason, a checked line and a disproof that exists in the snapshot it names:
  *   dropped;
  * - `supported` with a reason and a checked line that exists: kept; a severity one step away from

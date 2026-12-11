@@ -160,7 +160,7 @@ not change, so the model can neither set nor see it.
 - The `/2` result format gains one optional field per finding, `sources`, on `ResultFindingV2`.
   The `/1` form is unchanged: `toResultV1` leaves the field out, as it does `mode` and the risk
   map, so a `/1` reader sees no difference. Within `/2` the change is additive, the condition
-  [ADR 0019](../adr/0019-a-review-core-behind-source-and-sink-ports-and-a-local-subscription-mode.md)
+  [local review](../features/local-review.md)
   sets for a format change.
 - The run file holds the `/2` result, so it holds the sources with no further change.
 - The index gains a source per finding and moves to schema version 4. An older index is rebuilt

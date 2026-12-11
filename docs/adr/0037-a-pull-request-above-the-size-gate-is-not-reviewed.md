@@ -1,7 +1,7 @@
 # ADR 0037: A pull request above the size gate is not reviewed, and one comment says how to lift it
 
 - **Status:** accepted 2026-11-12 by the owner. Implemented by the pull request that adds this
-  file (`feat/review-cost-gate`). Builds on [ADR 0012](0012-automatic-thread-replies-and-a-per-pr-ceiling.md)
+  file (`feat/review-cost-gate`). Builds on [spend limits](../features/spend-limits.md)
   (the per-pull-request ceiling) and [ADR 0036](0036-a-partial-review-records-the-files-it-did-not-reach-so-the-next-push-resumes.md)
   (a partial review resumes on the next push). It changes what a pull request far larger than one
   run budget gets: no review instead of a partial review of its riskiest batches.

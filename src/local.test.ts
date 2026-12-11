@@ -2231,7 +2231,7 @@ describe("memory use", () => {
     expect(inScope.stdout).not.toContain("conventions in scope");
   }, 60_000);
 
-  test("without history a review writes nothing under the Wachiman home but the usage log (ADR 0020)", () => {
+  test("without history a review writes nothing under the Wachiman home but the usage log (docs/features/history.md)", () => {
     const { repo } = repoWithMemory("src/**");
     const home = temp("wachiman-home-");
     expect(local("ok", [], { HOME: home }, repo).code).toBe(0);

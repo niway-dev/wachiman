@@ -1,10 +1,10 @@
 import type { Database } from "bun:sqlite";
 import type { MigrationStorage } from "reylo";
 
-/** One select or pragma statement and nothing after it (ADR 0002, amendment 2026-12-02). */
+/** One select or pragma statement and nothing after it (docs/architecture.md). */
 const SINGLE_READ = /^\s*(?:select|pragma)\b[^;]*;?\s*$/i;
 
-/** Shows a `bun:sqlite` database to Reylo's embedded runner in the shape of a Durable Object's storage (ADR 0002, amendment 2026-12-02). */
+/** Shows a `bun:sqlite` database to Reylo's embedded runner in the shape of a Durable Object's storage (docs/architecture.md). */
 export function asMigrationStorage(db: Database): MigrationStorage {
   return {
     sql: {

@@ -156,7 +156,7 @@ build output, generated files and similar. It splits them into batches and asks 
 the files it reviewed; the engine checks the list, retries missing files once and reports the rest
 as not reviewed. That is the model's report, not a measurement of lines read. Files go
 to the model in an order based on their paths, which is a heuristic. See
-[reviews.md](reviews.md) and [architecture.md](architecture.md).
+[reviews.md](reviews.md) and [pipeline.md](pipeline.md).
 
 ### Why did my reply in a thread get no answer?
 

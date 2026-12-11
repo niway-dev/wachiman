@@ -1,5 +1,5 @@
 /**
- * The confirmation a review passes before its first model call (ADR 0029 decision 4): the profile's
+ * The confirmation a review passes before its first model call (docs/features/accounts.md): the profile's
  * directory exists, its binary answers `--version`, and `claude auth status`, run under the
  * profile's own environment, reports a claude.ai sign-in in that directory.
  *

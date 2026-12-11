@@ -21,7 +21,7 @@ provider can bill it as cache across batches.
 | Decision | Why | ADR |
 | --- | --- | --- |
 | Direction: from changed code to what it uses, then callers | 6 of 9 missed sites outside the diff needed a used definition's body; consumer lookups gained nothing | [0074](../adr/0074-the-context-graph-goes-from-changed-code-to-what-it-uses-on-vendored-tree-sitter-with-an-optional-language-server.md) |
-| Parser: vendored web-tree-sitter 0.25.10 WASM, grammars for TypeScript, TSX and Go, pinned by sha256 | Measured in Bun with no `node_modules`; Go and TS cover the benchmark sets; the owner asked for it on 2026-12-05 | [0002](../adr/0002-typescript-on-bun-zero-dependencies.md) (approval rows), 0074 |
+| Parser: vendored web-tree-sitter 0.25.10 WASM, grammars for TypeScript, TSX and Go, pinned by sha256 | Measured in Bun with no `node_modules`; Go and TS cover the benchmark sets; the owner asked for it on 2026-12-05 | [architecture invariants](../architecture.md) (approval rows), 0074 |
 | Language server optional, found on PATH (`gopls`, `typescript-language-server`), never installed by Wachiman | Resolves overloads and imports tree-sitter cannot; not guaranteed on a runner; installing one is a dependency | 0074 |
 | One PR-wide outline before every per-part block | The model ignored code it had (11 of 21); a stable prefix is billed as cache read on each batch | none |
 | Drop names with 50 or more matches instead of capping them | 420 of 625 listed sites were under such names | none (from the catalogue note) |
@@ -116,4 +116,4 @@ Every step writes into `context-graph.json` beside `evidence.json`, with the pro
 - Decision 14 of the [flow questions and evidence design](2026-10-31-flow-questions-and-evidence-design.md)
 - [Multi-language mapping, deep](../research/2026-10-31-multi-language-mapping-deep.md): versions, sizes,
   timings, licences
-- [ADR 0002](../adr/0002-typescript-on-bun-zero-dependencies.md): the library rule and its approval table
+- [architecture invariants](../architecture.md): the library rule and its approval table

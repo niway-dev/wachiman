@@ -231,7 +231,7 @@ pull request from then on, including ones opened earlier.
 - **A push starts a review of the new commits.** The template lists `synchronize`, and the
   `review_on_push` input is `true` by default, so each push to an open pull request is reviewed
   (only the commits new since the last complete review), and each push can spend up to
-  `budget_usd`. A caller written before ADR 0011 lists only `opened` and `ready_for_review`:
+  `budget_usd`. A caller written before [review on every push](features/review-on-push.md) lists only `opened` and `ready_for_review`:
   bumping the pin does not add `synchronize`, so edit the caller. To review only on request,
   remove `synchronize` or pass `review_on_push: false` ([reviews.md](reviews.md#reviews-on-push)).
 - **An unchanged head gets no new review.** If the head commit was already reviewed completely

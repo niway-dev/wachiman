@@ -41,7 +41,7 @@ spent on calls that finished before it.
 | --- | --- | --- |
 | No run at all when the pull request opened | The caller file is not in the pull request's merge result. A pull request opened before the workflow reached the default branch gets no review. | Comment `/wachiman review` on it (the comment path reads the file from the default branch), or open the pull request after the file has merged. |
 | No run at all, pull request has a merge conflict | GitHub does not run `pull_request` workflows on a pull request that cannot be merged. This is GitHub's behaviour; this repository does not test it. | Resolve the conflict, then comment `/wachiman review`. |
-| No run after a push, a reopen or a new commit | The caller's `pull_request` types do not include `synchronize` (a caller written before ADR 0011 lists only `opened` and `ready_for_review`), or `review_on_push` is `false`, or the pull request is a draft, a fork's, Dependabot's or on a skipped branch prefix. A reusable workflow cannot add a trigger, so bumping the pinned release does not fix the first case. | Add `synchronize` to the `pull_request` types ([upgrading.md](upgrading.md#review-on-every-push-synchronize)), or comment `/wachiman review` to review what changed since the last reviewed commit. On an unchanged head that ends at `Already reviewed` (see below). |
+| No run after a push, a reopen or a new commit | The caller's `pull_request` types do not include `synchronize` (a caller written before [review on every push](features/review-on-push.md) lists only `opened` and `ready_for_review`), or `review_on_push` is `false`, or the pull request is a draft, a fork's, Dependabot's or on a skipped branch prefix. A reusable workflow cannot add a trigger, so bumping the pinned release does not fix the first case. | Add `synchronize` to the `pull_request` types ([upgrading.md](upgrading.md#review-on-every-push-synchronize)), or comment `/wachiman review` to review what changed since the last reviewed commit. On an unchanged head that ends at `Already reviewed` (see below). |
 | `Wachiman review` skipped on a `pull_request` event: the pull request is a draft | The job requires `draft == false`. | Mark it ready for review. That event starts the review. |
 | `Wachiman review` skipped: the pull request is from a fork | The job requires the head repository to equal your repository. Forks are skipped on purpose. See [Fork pull requests](#fork-pull-requests). | See that section. |
 | `Wachiman review` skipped: the actor is `dependabot[bot]` | Dependabot pull requests are skipped so they cost nothing. | Comment `/wachiman review` if you want one reviewed. The comment path has no Dependabot check. |
@@ -64,7 +64,7 @@ starts and the author differs, the engine prints `Comment by <author>, not the o
 **2. The workflow gate.** The job starts when the comment body contains your `mention` (default
 `/wachiman`), `/wachi` or `@claude`, anywhere in the text.
 
-- `/wachi` is the short command of releases before ADR 0023. It is still accepted, so a habit or an
+- `/wachi` is the short command of releases before [the command words rule](architecture.md). It is still accepted, so a habit or an
   old comment keeps working, but nothing documents it any more.
 - `/wachiman`, `/wachi` and `@claude` start a job whatever `mention` is, and the
   parser reads all three. With a custom `mention` such as `/reviewbot`, both it and `/wachiman`
@@ -115,7 +115,7 @@ A lockfile is excluded from the model's review on purpose. Since v2.0.0 a change
 base commit's `.wachiman.yml` sets [`review.lockfile_check`](configuration.md#the-lockfile-check-reviewlockfile_check) to `false`.
 
 **7. A reply in a review thread got no answer.** Check, in this order: (a) your caller lists
-`pull_request_review_comment: { types: [created] }` (a caller written before ADR 0012 does not, and
+`pull_request_review_comment: { types: [created] }` (a caller written before [thread replies](features/thread-replies.md) does not, and
 bumping the pin does not add it, see [upgrading.md](upgrading.md)); (b) you are the `operator`: a
 reply by anyone else starts a skipped job; (c) the head was reviewed: if you replied within seconds
 of a push, the push's review answers instead, and if that review has not posted, the `Agent thread

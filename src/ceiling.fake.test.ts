@@ -25,7 +25,7 @@ import type { ProviderAdapter, ProviderAuth, ProviderRequest, ProviderResult } f
 import { checkGoldenPrompts, recordPrompt } from "../test/support/golden-prompts";
 import { explicitConfig } from "./test-config";
 
-// ADR 0012, part A: one ceiling for all automatic runs on a pull request, summed from the
+// Per-PR ceiling (docs/features/spend-limits.md): one ceiling for all automatic runs on a pull request, summed from the
 // engine's own signed footers.
 
 class FakeProvider implements ProviderAdapter {

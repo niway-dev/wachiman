@@ -104,7 +104,7 @@ const LOCALE_PREFIX = "LC_";
  * `api-key`: the CI path, billed to `ANTHROPIC_API_KEY`. `oauth-token`: the CI path on a
  * subscription, with the token `claude setup-token` made, in `CLAUDE_CODE_OAUTH_TOKEN` (ADR 0037);
  * the key is never forwarded. `subscription`: the local review, on the developer's own signed-in
- * `claude` (ADR 0019 decision 3); the key is refused and never forwarded.
+ * `claude` (docs/features/local-review.md); the key is refused and never forwarded.
  */
 export type ClaudeAuth = ProviderAuth;
 
@@ -320,7 +320,7 @@ export class ClaudeCodeProvider implements ProviderAdapter {
       configDir?: string;
       /**
        * The executable to run instead of `claude` from PATH: the stored path of an external
-       * profile (ADR 0029 decision 6), or a stub in a test.
+       * profile (docs/features/accounts.md), or a stub in a test.
        */
       binary?: string;
       /** For tests: another folder for the settings file. */

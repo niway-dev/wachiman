@@ -104,7 +104,7 @@ jobs:
         run: scripts/ci-install.sh
       - name: Typecheck, and compare with the baseline
         run: bun run check
-  # The built usage store and its type check: ADR 0002, amendment 2026-12-02.
+  # The built usage store and its type check: "The usage store is one committed build" in docs/architecture.md.
   usage:
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -122,7 +122,7 @@ jobs:
           bun run build:usage
           changed="$(git status --porcelain --untracked-files=all -- src/usage/generated)"
           if [ -n "$changed" ]; then echo "$changed"; git diff -- src/usage/generated; exit 1; fi
-      - name: Bundle size against the base branch tip (ADR 0002, amendment 2026-12-02)
+      - name: Bundle size against the base branch tip
         env:
           BASE_REF: ${{ github.base_ref }}
           ALLOW_GROWTH: ${{ contains(github.event.pull_request.labels.*.name, 'usage-bundle-growth') }}

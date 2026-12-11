@@ -2,7 +2,7 @@
 
 `WACHIMAN_PROVIDER=codex`. Implemented in `src/providers/codex.ts`. It runs `codex exec` once
 per batch, so the review can be done by an OpenAI model such as GPT Sol. Default model:
-`gpt-6.1-sol`. Decision record: ADR 0004.
+`gpt-6.1-sol`. Decision record: [providers](../features/providers.md).
 
 > **CLI only. Not available in the reusable workflow.** The reusable workflow installs only Claude
 > Code and accepts only `ANTHROPIC_API_KEY`. The `provider` input is passed through to the engine,
@@ -52,7 +52,7 @@ enough.
 ### Review instructions
 
 The prompt carries the base commit's `CLAUDE.md`, `AGENTS.md` and focus file (see
-[architecture](../architecture.md)). Codex does not auto-load the head's `AGENTS.md`: the session
+[pipeline](../pipeline.md)). Codex does not auto-load the head's `AGENTS.md`: the session
 starts in an empty scratch directory (row "Start outside the head" above), so the only copies the
 model meets are the ones it opens on purpose, and the prompt calls those content under review. The
 adapter needs no flag for this. The `--cd` check above covered a skill; a planted `AGENTS.md` was

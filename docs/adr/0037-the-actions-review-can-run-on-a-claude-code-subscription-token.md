@@ -3,8 +3,8 @@
 - **Status:** proposed 2026-11-12; implemented by the pull request that adds this record.
   Not yet proven with a real token: see "Consequences" and the pull request's "Not proven".
 - **Date:** 2026-11-12
-- **Relates to:** [ADR 0019](0019-a-review-core-behind-source-and-sink-ports-and-a-local-subscription-mode.md)
-  decisions 4 and 6, [ADR 0001](0001-distribution-and-trust.md) (the key reaches the child only
+- **Relates to:** [local review](../features/local-review.md)
+  decisions 4 and 6, [architecture invariants](../architecture.md) (the key reaches the child only
   through an allowlist).
 - **Numbering:** 0036 is the latest record on `main` at the time of writing; no open pull request
   uses 0037.

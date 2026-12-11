@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-// Textual check, not a YAML parse: the repository has no YAML dependency (ADR 0002). Once the
+// Textual check, not a YAML parse: the repository has no YAML dependency (docs/architecture.md ("Dependencies need the owner")). Once the
 // "gate" step can set skip=true, every later step of that job must carry the skip condition, or a
 // skipped branch still pays for checkout, install or the push debounce sleep on a runner.
 const root = join(import.meta.dir, "..");

@@ -126,7 +126,7 @@ of a finding there is always `unknown` and nothing is marked Pre-existing.
 ### The two labels on a finding
 
 Every finding has a **severity** (when the author should act) and a **topic** (what it is about).
-Any severity can go with any topic. The decision is [ADR 0003](adr/0003-two-axis-finding-labels.md);
+Any severity can go with any topic. The decision is [architecture invariants](architecture.md);
 the contract is in [cli.md](cli.md#finding-labels).
 
 | Severity | Meaning |
@@ -202,7 +202,7 @@ around each call). The model is told to compare the new call with those siblings
 step a sibling takes and the new code skips is a bug the diff alone cannot show. The list is
 textual evidence, not a verdict: it can be incomplete and misses renamed or aliased uses. The
 full list is in the run's scratch directory as `evidence.json`; caps and limits are in
-[architecture.md](architecture.md#call-site-evidence-evidencejson).
+[pipeline.md](pipeline.md#call-site-evidence-evidencejson).
 
 With [`review.rewritten_assertions`](configuration.md#the-rewritten-assertion-rule-reviewrewritten_assertions)
 on (the default since v2.0.0), every batch prompt carries one rule on tests: when the diff changes logic in a source file and
@@ -290,7 +290,7 @@ line a batch prints starts with `batch i/n:`, so lines from batches that overlap
   `preload`), names that suggest credentials or access control, scripts, `package.json`,
   migrations and schemas, shell files and infrastructure score high. Other code scores 4, tests
   2, documentation and styles 1, whatever their path. The rules are listed in
-  [architecture.md](architecture.md).
+  [pipeline.md](pipeline.md).
 - It does not read the code. It cannot tell that an innocent-looking file holds the dangerous
   change, and the defaults were taken from one project's layout (`ipc`, `preload`, `main`,
   `apps/<name>/src`). Repositories laid out differently get a less useful order.
@@ -304,7 +304,7 @@ line a batch prints starts with `batch i/n:`, so lines from batches that overlap
 With `synchronize` in the caller's `pull_request` types (both templates have it) and
 `review_on_push` left at `true`, every push to an open pull request starts the automatic review
 job. It is the same incremental review as `/wachiman review`, so it covers only what is new since the
-last complete review ([ADR 0011](adr/0011-review-every-push-incrementally.md)). It still skips
+last complete review ([reviews on push](features/review-on-push.md)). It still skips
 drafts, forks, Dependabot and the skipped branch prefixes. A running review is not cancelled by a newer push: cancelling it would throw away the calls
 already paid. It finishes its review of the older commit, which can still spend its remaining
 batches; GitHub keeps one pending run, which then reviews only what changed after it.
@@ -323,7 +323,7 @@ Every push run also passes the commit it checked out to the engine, which stops 
 if the pull request has moved past it. An `opened` or `ready_for_review` run passes it only when a
 run of the same workflow exists for the newer head. Two gaps remain (a push right after the check, and
 a run not yet listed), so a head can still go unreviewed; see
-[ADR 0011](adr/0011-review-every-push-incrementally.md). If that cannot be looked up, it reviews as
+[reviews on push](features/review-on-push.md). If that cannot be looked up, it reviews as
 before. The lookup needs the `actions: read` permission
 (the copy template and, since v2.0.0, the reusable workflow's jobs ask for it, so on `@v2` the caller must grant it).
 
@@ -411,7 +411,7 @@ first line gives the command, with the files it did not reach.
 Each inline finding is a normal review thread. You can reply to it, and Wachiman answers, in two ways.
 
 **Without a push: a thread-reply run.** The caller listens to `pull_request_review_comment`
-(created) as well as `pull_request` and `issue_comment` ([ADR 0012](adr/0012-automatic-thread-replies-and-a-per-pr-ceiling.md)).
+(created) as well as `pull_request` and `issue_comment` ([spend limits](features/spend-limits.md)).
 When **you** (the `operator`) reply in a thread, a short job starts:
 
 - It starts only for the operator's reply, on a head in the same repository, never for a bot. A
@@ -447,7 +447,7 @@ threads and may answer them ("Looks addressed" or "Still open"), as before:
   addresses the finding, and may post a short reply with the commit it checked. It can answer only
   threads the engine handed over.
 
-**What it never does: resolve a thread.** You resolve threads yourself ([ADR 0008](adr/0008-thread-follow-up-authority.md):
+**What it never does: resolve a thread.** You resolve threads yourself ([thread replies](features/thread-replies.md):
 the model reports, it does not resolve). A resolved thread is not read again, which is also how you
 stop it from coming back.
 
@@ -460,10 +460,10 @@ the same happens with replies from people and from other review bots (seen on
 `niway-dev/kaipu-record#467`). [Issue #17](https://github.com/niway-dev/wachiman/issues/17)
 tracks whether to batch replies.
 
-Not implemented from ADR 0008: the operator's `Verdict:` reply resolving a thread. The `Verdict:`
+Not implemented from [thread replies](features/thread-replies.md): the operator's `Verdict:` reply resolving a thread. The `Verdict:`
 replies that [precision.md](precision.md) counts are read by that script only, not by the engine.
 
-If your caller was written before ADR 0012 it lacks the `pull_request_review_comment` trigger and a
+If your caller was written before [thread replies](features/thread-replies.md) were added it lacks the `pull_request_review_comment` trigger and a
 reply starts nothing; see [upgrading.md](upgrading.md#answering-thread-replies-without-a-push-pull_request_review_comment).
 
 ## Ask a question

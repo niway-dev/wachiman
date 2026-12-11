@@ -241,7 +241,7 @@ const notReviewed = (n: number) => (n === 1 ? "1 file was not reviewed." : `${n}
  * The map as text: `heading` is the title line when the map has content (`### Risk map` on GitHub,
  * `## Risk map` in Markdown, `Risk map:` in the terminal); the two-line form for a change with no
  * facts has none. `pushOnly` puts "This push only." in front of the level line, for a review that
- * covers one push of a pull request (ADR 0011).
+ * covers one push of a pull request (docs/features/review-on-push.md).
  */
 export function renderRiskMap(map: RiskMap, heading: string, opts: { pushOnly?: boolean; style?: RiskMapStyle } = {}): string {
   const { strong, code } = opts.style ?? MARKDOWN_STYLE;

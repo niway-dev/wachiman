@@ -1,10 +1,10 @@
 # ADR 0034: A review loop driven by the CLI, which never edits code
 
 - **Status:** proposed 2026-11-11. Not implemented. Amends
-  [ADR 0020](0020-an-opt-in-on-laptop-review-history-with-deterministic-finding-tracking.md): its
+  [review history](../features/history.md): its
   first reopen condition is met, and decision 4 here is the design it asked for. Reuses
-  [ADR 0003](0003-two-axis-finding-labels.md) (severity),
-  [ADR 0019](0019-a-review-core-behind-source-and-sink-ports-and-a-local-subscription-mode.md)
+  [architecture invariants](../architecture.md) (severity),
+  [local review](../features/local-review.md)
   (local mode) and
   [ADR 0030](0030-review-result-2-carries-verification-and-origin-with-an-explicit-downgrade-to-1.md)
   (result `/2`).
@@ -23,7 +23,7 @@ things make that loop unreliable today:
 - `local` exits `0` whenever a review ran (`src/local.ts:234-237`), so a caller cannot tell
   "clean" from "findings remain".
 - A local run reviews the whole range every time
-  ([local history spec](../specs/2026-11-05-local-review-history-design.md), open question 1), so
+  ([local history spec](../features/history.md), open question 1), so
   round 2 costs as much as round 1.
 
 ADR 0020 rejected skipping unchanged files because it changes the batch lists and the prompt, and

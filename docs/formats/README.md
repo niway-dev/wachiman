@@ -1,6 +1,6 @@
 # Review formats
 
-The review core (`reviewChange` in `src/engine.ts`, [ADR 0019](../adr/0019-a-review-core-behind-source-and-sink-ports-and-a-local-subscription-mode.md))
+The review core (`reviewChange` in `src/engine.ts`, [local review](../features/local-review.md))
 reads one format and writes another. Both are public, so a tool other than Wachiman can produce a
 change to review or read a review's result.
 
@@ -66,8 +66,8 @@ review prompt of a local run, already read: only `wachiman local --prompt` names
   `wachiman local --format json` writes it as is, and `--format terminal` and `markdown`
   render it (`src/sinks/`).
 
-Added by [#112](https://github.com/niway-dev/wachiman/pull/112) (not merged); spec
-[2026-11-03-local-review-design.md](../specs/2026-11-03-local-review-design.md).
+Added by [#112](https://github.com/niway-dev/wachiman/pull/112) (not merged); design in
+[the local review feature doc](../features/local-review.md).
 
 Example files that validate against the schemas: `test/fixtures/formats/`; `src/formats.test.ts`
 checks them.

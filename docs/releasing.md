@@ -36,7 +36,7 @@ What this means:
   from everyone except the maintainers", not "immutable". A consumer who needs more than that
   pins a commit SHA (below).
 - The floating `v1` tag is outside that guarantee by design: it is the default that consumers
-  follow, and it moves to each stable 1.x release (ADR 0001, amendment of 2026-12-02).
+  follow, and it moves to each stable 1.x release ([distribution](features/distribution.md)).
 - The ruleset has no rule restricting creation, so it does not stop someone with write access
   from creating a new `v*` tag that does not exist yet.
 - Nothing here is a separate GitHub "immutable releases" setting; this page does not claim one.
@@ -215,8 +215,7 @@ on them.
 - `@v1` is the default and the recommendation. It follows every stable 1.x release without the
   consumer's consent, so a fix reaches consumers without a pull request per release. The cost is
   that a release runs with the consumer's key before the consumer has read it, and whoever can move
-  `v1` changes what runs. A breaking change ships as `v2` and needs an edit (ADR 0001, amendment of
-  2026-12-02).
+  `v1` changes what runs. A breaking change ships as `v2` and needs an edit ([distribution](features/distribution.md)).
 - `@v1.2.3` is the opt-in to hold one version: protected by the `v*` ruleset (with the admin bypass
   above), readable in the caller, and updated through a Dependabot pull request that the consumer
   reads first when the consumer has Dependabot enabled for GitHub Actions. A consumer undoes a bad

@@ -398,7 +398,7 @@ export async function main(argv: string[], env: Record<string, string | undefine
     if (mode === "--setup-profile") {
       if (argv.length > 2) throw new UsageError("--setup-profile takes at most one profile name.");
       // One notice per run, before anything is created: the command is kept, but `profile create` is
-      // where it is going (ADR 0029).
+      // where it is going (docs/features/accounts.md).
       console.error(`wachiman: --setup-profile is kept as an alias of \`wachiman profile create ${argv[1] ?? DEFAULT_ISOLATED_NAME}\`.`);
       setupProfile({ name: argv[1], home: wachimanHome(env), env });
       return 0;
@@ -529,7 +529,7 @@ export async function main(argv: string[], env: Record<string, string | undefine
     }
     if (mode !== "review" && rest.length > 0) throw new UsageError(`${mode} takes no paths.`);
     // The mode decides who started the run, whatever the environment says: the operator's
-    // command is never held to the automatic ceiling, and a thread run always is (ADR 0012).
+    // command is never held to the automatic ceiling, and a thread run always is (docs/features/spend-limits.md).
     const loaded = loadConfig(env);
     // WACHIMAN_READ_DEPS reads the person's own checkout, so it is local only: here it is ignored. It is on by default,
     // so the line is printed only when it was set on explicitly, to keep default CI output quiet.
@@ -544,7 +544,7 @@ export async function main(argv: string[], env: Record<string, string | undefine
     const routed =
       effective === "comment" ? { ...loaded, trigger: "comment" } : effective === "threads" ? { ...loaded, trigger: "thread" } : loaded;
     const mainProvider = (c: typeof routed) => getProvider(c.provider, c);
-    // The verifier is its own adapter on its own model, always at effort high (ADR 0027).
+    // The verifier is its own adapter on its own model, always at effort high (docs/features/verify.md).
     let verifier =
       routed.verify && mode !== "threads"
         ? getProvider(routed.provider, { ...routed, model: routed.verifierModel, effort: "high" })

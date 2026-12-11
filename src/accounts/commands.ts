@@ -1,5 +1,5 @@
 /**
- * The account commands (ADR 0029, command contract sections 5.7, 5.8 and 5.4): `profile list`,
+ * The account commands (docs/features/accounts.md, command contract sections 5.7, 5.8 and 5.4): `profile list`,
  * `create`, `add`, `login`, `remove`, `default`; `project show` and `unbind`; and the
  * non-interactive path of `setup`.
  *
