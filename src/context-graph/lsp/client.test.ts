@@ -269,12 +269,53 @@ describe("the TypeScript server and the checkout", () => {
 describe("startLanguageServer: finding the binary", () => {
   test("returns null and a reason, without throwing, when the binary is not on the PATH", async () => {
     const empty = tempDir();
+    const home = tempDir();
     for (const language of ["go", "typescript"] as const) {
-      const result = await startLanguageServer({ language, root: tempDir(), env: { PATH: empty } });
+      const result = await startLanguageServer({ language, root: tempDir(), env: { PATH: empty, WACHIMAN_HOME: home } });
       expect(result.client).toBeNull();
       expect(result.reason).toContain(language === "go" ? "gopls" : "typescript-language-server");
       expect(result.reason).toContain("not found on PATH");
+      // Only TypeScript has a managed directory to name.
+      if (language === "typescript") expect(result.reason).toContain(`or in ${join(home, "tools", "lsp")}`);
+      else expect(result.reason).not.toContain("tools");
     }
+  });
+
+  test("names no managed directory when WACHIMAN_HOME is not absolute", async () => {
+    const result = await startLanguageServer({ language: "typescript", root: tempDir(), env: { PATH: tempDir(), WACHIMAN_HOME: "relative" } });
+    expect(result.client).toBeNull();
+    expect(result.reason).toBe("typescript-language-server not found on PATH");
+  });
+
+  test("falls back to managed typescript-language-server under WACHIMAN_HOME and still rejects inside root", async () => {
+    const root = tempDir();
+    const empty = tempDir();
+    const logFile = join(tempDir(), "server.log");
+    const install = (home: string) => {
+      const managed = join(home, "tools", "lsp");
+      const bin = join(managed, "node_modules", ".bin");
+      mkdirSync(bin, { recursive: true });
+      fakeTsserver(managed);
+      writeFileSync(
+        join(bin, "typescript-language-server"),
+        `#!/bin/sh\nexport FAKE_LSP_MODE=normal\nexport FAKE_LSP_LOG='${logFile}'\nexec "${process.execPath}" "${FIXTURE}" "$@"\n`,
+      );
+      chmodSync(join(bin, "typescript-language-server"), 0o755);
+    };
+
+    const outside = tempDir();
+    install(outside);
+    const started = await startLanguageServer({ language: "typescript", root, env: { ...process.env, PATH: empty, WACHIMAN_HOME: outside } });
+    if (started.client) clients.push(started.client);
+    expect(started.reason).toBeUndefined();
+    expect(started.client).not.toBeNull();
+    expect(readFileSync(logFile, "utf8")).toContain('"--stdio"');
+
+    const inside = join(root, ".wachiman");
+    install(inside);
+    const refused = await startLanguageServer({ language: "typescript", root, env: { ...process.env, PATH: empty, WACHIMAN_HOME: inside } });
+    expect(refused.client).toBeNull();
+    expect(refused.reason).toBe("no trusted tsserver outside the checkout");
   });
 
   test("starts gopls with no arguments and typescript-language-server with --stdio", async () => {

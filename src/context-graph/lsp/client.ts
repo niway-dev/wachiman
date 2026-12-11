@@ -1,7 +1,8 @@
 /**
  * A language-server client for the context graph (docs/features/context-graph-lsp.md): `gopls` for Go,
- * `typescript-language-server` for TypeScript, found on the PATH and never installed. It asks two questions,
- * where a name is defined and where it is referenced, about names tree-sitter cannot tie to one definition.
+ * `typescript-language-server` for TypeScript, found on the PATH or, for TypeScript, in the managed directory that
+ * `wachiman lsp install` fills (never installed during a review). It asks two questions, where a name is defined
+ * and where it is referenced, about names tree-sitter cannot tie to one definition.
  *
  * Nothing here throws to the caller and nothing here may fail a review: a server that is absent, slow, broken
  * or gone gives `null` (and a count in `stats`), and the graph goes on without it.
@@ -15,6 +16,8 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpath
 import { homedir, tmpdir } from "node:os";
 import { basename, delimiter, dirname, extname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { wachimanHome } from "../../accounts/config";
+import { managedLspDir, resolveLspBinary } from "./install";
 import { JsonRpcClosed, JsonRpcConnection, JsonRpcTimeout } from "./jsonrpc";
 
 export type LspLanguage = "go" | "typescript";
@@ -336,9 +339,20 @@ export function languageServerEnv(
 export async function startLanguageServer(opts: StartOptions): Promise<StartResult> {
   const parent = opts.env ?? process.env;
   const { binary, args } = SERVERS[opts.language];
-  const onPath = Bun.which(binary, { PATH: parent.PATH ?? "" });
-  if (onPath === null) return { client: null, reason: `${binary} not found on PATH` };
-  const found = withoutShim(onPath, binary, parent);
+  const resolved = resolveLspBinary(opts.language, parent);
+  if (resolved === null) {
+    let managedDir: string | null = null;
+    if (opts.language === "typescript") {
+      try {
+        managedDir = managedLspDir(wachimanHome(parent));
+      } catch {
+        // an invalid WACHIMAN_HOME has no managed directory to name
+      }
+    }
+    return { client: null, reason: managedDir ? `${binary} not found on PATH or in ${managedDir}` : `${binary} not found on PATH` };
+  }
+  // A version-manager shim is only on the PATH; the managed symlink points at a script in `node_modules`, not at a shim.
+  const found = resolved.source === "path" ? withoutShim(resolved.path, binary, parent) : resolved.path;
   const startTimeoutMs = opts.startTimeoutMs ?? 10_000;
   const requestTimeoutMs = opts.requestTimeoutMs ?? 2000;
   const firstRequestTimeoutMs = opts.firstRequestTimeoutMs ?? 8000;
