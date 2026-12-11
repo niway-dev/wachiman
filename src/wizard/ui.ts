@@ -1,8 +1,8 @@
 /**
  * The seam between the prompt wrapper (`./prompt.ts`) and Clack (`@clack/prompts`). `Ui` is the small
  * surface the wrapper needs; `loadUi` implements it over Clack, loaded with a dynamic `import()` so
- * that nothing outside a person's terminal session ever loads the package (ADR 0002, amendment
- * 2026-11-13). A test passes its own `Ui` and scripts the answers, with no terminal involved.
+ * that nothing outside a person's terminal session ever loads the package (docs/architecture.md).
+ * A test passes its own `Ui` and scripts the answers, with no terminal involved.
  *
  * Answers are option indexes, never the caller's values: a value may be a symbol or an object, and
  * Clack compares and prints values. A cancelled prompt (Escape, Ctrl-C) is `null`.

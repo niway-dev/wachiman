@@ -1,6 +1,6 @@
 /**
  * The one place every `git` the workspace modules run gets its environment. A sibling's clone is
- * read as it is: Wachiman never fetches (ADR 0019, ADR 0043), so a partial clone must not fetch a
+ * read as it is: Wachiman never fetches (docs/features/local-review.md, ADR 0043), so a partial clone must not fetch a
  * missing blob on the side, and replacement refs (`git replace`) must not change what a commit
  * or tag contains.
  */

@@ -136,15 +136,15 @@ same material, in this repository:
 | Give every pull request the same description template, and check it | [docs/pr-template.md](docs/pr-template.md) |
 | See what a provider adapter runs and inherits | [docs/providers/claude-code.md](docs/providers/claude-code.md), [docs/providers/codex.md](docs/providers/codex.md) |
 | Move from a copied installation | [docs/setup-copy.md](docs/setup-copy.md) |
-| Understand how a review is built | [docs/architecture.md](docs/architecture.md) |
+| Understand how a review is built | [docs/pipeline.md](docs/pipeline.md) |
 | Measure false positives | [docs/precision.md](docs/precision.md) |
 | See how it compares with Pullfrog and CodeRabbit | [wachiman-benchmarks](https://github.com/niway-dev/wachiman-benchmarks) |
 | See what changed in a release | [CHANGELOG.md](CHANGELOG.md) |
 | Cut a release (maintainers) | [docs/releasing.md](docs/releasing.md) |
 
 Design decisions are recorded as ADRs in [docs/adr/](docs/adr/), starting with
-[ADR 0001: distribution and trust](docs/adr/0001-distribution-and-trust.md) and
-[ADR 0002: TypeScript on Bun, no libraries unless the owner asks for one](docs/adr/0002-typescript-on-bun-zero-dependencies.md).
+[distribution and trust](docs/architecture.md) and
+[TypeScript on Bun, no libraries unless the owner asks for one](docs/architecture.md).
 
 ## What a pull request review looks like
 
@@ -252,6 +252,38 @@ Wachiman is **source available**, not open source. It is licensed under the
 - **Commercial license:** write to contact@niway.com. There is no price list.
 - **Name and logo:** the license grants no rights to them. See [TRADEMARKS.md](TRADEMARKS.md).
 - **Bundled third-party code:** the Reylo portions bundled in `src/usage/generated/` are MIT-licensed; see [reylo.LICENSE](src/usage/generated/reylo.LICENSE).
+- **What it means for adopters:** the Open Source Definition does not allow limits on competing use, so
+  an organization that accepts only OSI-approved licenses cannot adopt a version until it converts to
+  Apache 2.0. GitHub shows the license as "Other", and some scanners report it as unknown.
+
+### Why this license
+
+Wachiman runs in your own CI with your own key, and companies may use it freely, including inside the
+company. The AGPL allowed that, but some organizations forbid AGPL code, and it let a third party run a
+hosted review service built from this code while owing only the source of its own modifications.
+FSL keeps all internal and non-competing use free and reserves a competing hosted or packaged product
+for a commercial license.
+
+Alternatives considered and rejected:
+
+- **AGPL with a trademark policy:** a trademark protects the name, not the code, so a competitor could
+  host the same functionality under another name.
+- **AGPL with a commercial exception:** the same gap for anyone who complies with the AGPL.
+- **PolyForm Noncommercial:** forbids for-profit use, which includes a company running it in its own CI.
+- **Business Source License 1.1:** each project writes its own use grant and change date; FSL fixes both.
+- **FSL-1.1-MIT:** the same terms with MIT as the future license. Apache 2.0 adds an express patent license.
+- **Elastic License 2.0 or PolyForm Shield:** they restrict competing use but never convert to a permissive
+  license, so the code never opens.
+- **Closed source:** users give the tool an API key and need to read what runs with it.
+
+The license is not enforced by license keys, feature gating or telemetry, it does not change the terms
+of anything already published, and the project does not call itself open source.
+
+The choice is reopened when two organizations or contributors the project wants decline in writing
+because the license is not OSI-approved; when a competing use appears and the license gives no
+practical remedy; when two years pass with no commercial license requested and no competing product
+(then consider granting Apache 2.0 for all earlier versions); or when a lawyer's review finds the FSL
+text or the contributor agreement unsuitable for the licensor's jurisdiction.
 
 ### Licensing history
 
@@ -259,7 +291,8 @@ Everything published before the commit that replaced LICENSE, including releases
 remains available under GNU AGPL version 3 or any later version, as stated in those versions'
 LICENSE files. The
 `LICENSE` file inside each release tag says which license that release carries. The reason for the
-change is recorded in [ADR 0013](docs/adr/0013-license-fsl-1-1-alv2.md).
+change is given under [Why this license](#why-this-license). Rights already granted under the AGPL are
+not withdrawn by the change.
 
 Benchmark reports and the review dataset live in
 [niway-dev/wachiman-benchmarks](https://github.com/niway-dev/wachiman-benchmarks); they moved there

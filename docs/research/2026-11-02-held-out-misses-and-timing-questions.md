@@ -14,7 +14,7 @@
 | Result | Wachiman v1.4.0 (Opus, 3 runs) found **2 of 4** catalogued bugs (#255 in 3/3, #276 in 1/3). CodeRabbit (1 run) found **3 of 4** (#402, #255, #276). Nobody found #184. #269 carried no catalogued bug (catalogue error, since corrected to #286). |
 | Precision | Wachiman posted 49 findings, 40 valid, **1 invalid** (its first in 50 reviews). CodeRabbit posted 12, 7 valid. Message quality 4.17 against 3.22. |
 | The misses share a class | All three missed bugs are **ordering in time**: a message sent before its receiver exists (#402), a value that changes between the check and the act (#276), a pointer-capture target that does not survive the interaction (#184). |
-| Current questions do not reach them | Run offline on the five held-out diffs, none of the five data-path questions merged in #88 ([ADR 0016](../adr/0016-data-path-questions-chosen-by-the-engine.md)) selects the batch that holds a missed bug. Details below. |
+| Current questions do not reach them | Run offline on the five held-out diffs, none of the five data-path questions merged in #88 ([review questions](../features/review-questions.md)) selects the batch that holds a missed bug. Details below. |
 | Proposal | Three timing questions, each with an engine-side detector, measured with a hypothesis registered before the run. |
 | Limits | 4 useful PRs, one CodeRabbit run, no Pullfrog, judged by reading. Neither reviewer has a proven lead. |
 

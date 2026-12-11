@@ -2,7 +2,7 @@
  * Which commit of a sibling a review reads (spec "Version rules", ADR 0044). One rule per
  * (contract, member), chosen by precedence; a rule that cannot be resolved falls back, never
  * silently: the result says what was asked, what was read, and why they differ. Only local git
- * reads happen here. Wachiman never fetches, pulls or clones (ADR 0019).
+ * reads happen here. Wachiman never fetches, pulls or clones (docs/features/local-review.md).
  */
 import { statSync } from "node:fs";
 import { join, resolve } from "node:path";

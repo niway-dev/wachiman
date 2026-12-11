@@ -1,6 +1,6 @@
 /**
  * JSON-RPC 2.0 over a byte stream with `Content-Length` framing, as the Language Server Protocol uses it
- * (ADR 0074 decision 3). Written by hand: ADR 0002 allows no library for it.
+ * (ADR 0074 decision 3). Written by hand: docs/architecture.md allows no library for it.
  *
  * Two parts. `FrameParser` turns bytes into messages and knows nothing else. `JsonRpcConnection` sends
  * requests and notifications, matches each response to its request by id, times a request out, and answers

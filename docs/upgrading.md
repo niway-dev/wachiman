@@ -196,7 +196,7 @@ maintainer's rule, not something a workflow enforces, so do the comparison above
 
 ### Review on every push (`synchronize`)
 
-Since the release that adds ADR 0011, the templates list `synchronize` and the reusable workflow has
+Since the release that adds [review on every push](features/review-on-push.md), the templates list `synchronize` and the reusable workflow has
 a `review_on_push` input (default `true`). **Bumping the pin alone does not turn this on.** The
 trigger lives in your caller file, and a reusable workflow cannot add one. A caller written earlier
 lists `types: [opened, ready_for_review]`, so it keeps reviewing only on open and on `/wachiman review`
@@ -214,7 +214,7 @@ given an input the pinned release does not declare fails. If you copied the file
 
 ### Answering thread replies without a push (`pull_request_review_comment`)
 
-Since the release that adds ADR 0012, the templates also list `pull_request_review_comment` and the
+Since the release that adds [thread replies](features/thread-replies.md), the templates also list `pull_request_review_comment` and the
 reusable workflow has a `threads` job, so your reply in a review thread gets an answer without a
 push. **Bumping the pin alone does not turn this on**: add the trigger to your caller.
 
@@ -350,7 +350,7 @@ full on the next run, because the engine finds no review it trusts.
 
 ## Moving from a copied install
 
-Copying the files is a one-time snapshot. A copy made before ADR 0011 reviews only on open; add
+Copying the files is a one-time snapshot. A copy made before [review on every push](features/review-on-push.md) reviews only on open; add
 `synchronize` to its `pull_request` types, and copy the new `src/` as well (and the
 `pull_request_review_comment` trigger and `threads` job for thread replies), because the push review
 needs the engine that compares rebased changes. To switch to the reusable workflow, add the caller file

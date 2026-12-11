@@ -6,8 +6,8 @@ someone can implement a ledger of their own and point `ledger_url` at it.
 
 **Where the service lives.** The hosted ledger's source is not in this repository. This repository
 holds what a consumer executes (the engine's client in `src/ledger.ts` and `src/cost.ts`, and the
-local dashboard) and this contract. [ADR 0021](adr/0021-a-daily-spend-limit-kept-by-a-ledger-service.md)
-explains the decision and [ADR 0022](adr/0022-accounts-are-the-only-wallet-tags-only-report.md) the
+local dashboard) and this contract. [spend limits](features/spend-limits.md)
+explains the decision and [spend limits](features/spend-limits.md) the
 account model. How to turn the feature on in a workflow is in
 [install.md](install.md#optional-enroll-in-a-spend-ledger); what the limit means for a run is in
 [costs.md](costs.md#the-spend-limit).
@@ -289,7 +289,7 @@ The field names are mixed on purpose: the day fields keep the snake_case names o
 version, the week fields are camelCase. `weekLimitUsd` is `null` without a weekly limit.
 `unreservedUsd` is the part of `spent_usd` that came from unreserved runs, `weekUnreservedUsd` the
 same for the week. `by_tag` counts a repository's spend under each of its tags, so the tag totals
-can add up to more than `spent_usd`. Tags only report; they never limit (ADR 0022). The engine does
+can add up to more than `spent_usd`. Tags only report; they never limit ([spend limits](features/spend-limits.md)). The engine does
 not call this route.
 
 ### `GET /v1/entries`

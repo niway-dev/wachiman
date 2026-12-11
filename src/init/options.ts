@@ -54,7 +54,7 @@ export interface InitOptions {
 
 export type ResolveResult<T> = { ok: true; options: T } | { ok: false; error: string };
 
-/** The ref `init` writes without `--version`. See docs/adr/0001-distribution-and-trust.md and docs/releasing.md. */
+/** The ref `init` writes without `--version`. See docs/architecture.md and docs/releasing.md. */
 export const DEFAULT_WORKFLOW_REF: string | undefined = "v1";
 
 export const DEFAULT_WORKFLOW_PATH = ".github/workflows/wachiman-review.yml";

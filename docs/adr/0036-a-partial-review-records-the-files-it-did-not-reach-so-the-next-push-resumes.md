@@ -2,8 +2,8 @@
 
 - **Status:** proposed 2026-11-12. Implemented by the pull request that adds this line
   (`fix/resume-after-partial-review`, NIW2-726). Builds on
-  [ADR 0011](0011-review-every-push-incrementally.md) (review every push incrementally) and
-  [ADR 0012](0012-automatic-thread-replies-and-a-per-pr-ceiling.md) (the per-pull-request ceiling).
+  [reviews on push](../features/review-on-push.md) (review every push incrementally) and
+  [spend limits](../features/spend-limits.md) (the per-pull-request ceiling).
   It changes what ADR 0011 says about a partial review: it no longer leaves the marker where it was.
 - **Date:** 2026-11-12
 

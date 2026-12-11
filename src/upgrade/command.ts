@@ -7,7 +7,7 @@
  * `.github/workflows/*.yml` to that release and prints the git commands to commit them; it never
  * commits. Both the package manager and the registry lookup are injected, so no test touches
  * either. An exact pin is moved to the release. A caller on the major tag (`@v1`, the default of
- * ADR 0001) already follows every release of its major version, so it is reported as following and
+ * docs/features/distribution.md) already follows every release of its major version, so it is reported as following and
  * left alone.
  */
 import { spawnSync } from "node:child_process";

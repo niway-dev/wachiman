@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Install the packed tarball the way a user would and check that it runs. No model call and no
-# registry write. The package depends on the npm package `bun` (ADR 0028) and on `chalk` and
-# `@clack/prompts` (ADR 0002, amendment 2026-11-13), so the default and `--without-bun` checks install
+# registry write. The package depends on the npm package `bun` (docs/features/distribution.md) and on `chalk` and
+# `@clack/prompts` (docs/architecture.md ("Dependencies need the owner")), so the default and `--without-bun` checks install
 # a copy of the tarball with its `dependencies` removed (npm cannot omit a regular dependency),
 # offline, from an empty cache, with the registry on a closed port and with --ignore-scripts: that is
 # what an `--ignore-scripts` install leaves, a stub where Bun should be, and the stub is created here.

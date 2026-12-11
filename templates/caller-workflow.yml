@@ -152,12 +152,12 @@ jobs:
     timeout-minutes: 30 # batches run one after another
     concurrency:
       group: wachiman-review-${{ github.event.pull_request.number }}
-      # Why: docs/adr/0011-review-every-push-incrementally.md, amendment 2026-12-02.
+      # Why: docs/features/review-on-push.md.
       cancel-in-progress: false
     permissions:
       contents: read
       pull-requests: write
-      # Why: docs/adr/0011-review-every-push-incrementally.md, amendment 2026-12-02.
+      # Why: docs/features/review-on-push.md.
       actions: read
     steps:
       # The head, not the default merge commit, so the files match the diff's lines.
@@ -185,7 +185,7 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: bun --no-env-file --config=scripts/wachiman/bunfig.toml scripts/wachiman/cli.ts reset-confidence "$PR" --commit "$HEAD_SHA"
 
-      # Why: docs/adr/0011-review-every-push-incrementally.md, amendment 2026-12-02.
+      # Why: docs/features/review-on-push.md.
       - name: Wait for further pushes
         id: wait
         if: github.event.action == 'synchronize'
@@ -236,7 +236,7 @@ jobs:
             echo "::warning::scripts/wachiman/install-ripgrep.ts is missing (an older copy of src/); the call-site evidence will use git grep. Re-copy src/ into scripts/wachiman/."
           fi
 
-      # Why: docs/adr/0011-review-every-push-incrementally.md, amendment 2026-12-02.
+      # Why: docs/features/review-on-push.md.
       - name: Look for a run of a newer head
         id: newer
         if: steps.wait.outputs.superseded != 'true' && github.event.action != 'synchronize'
@@ -277,7 +277,7 @@ jobs:
           # WACHIMAN_RANKER: jev
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
-          # Why: docs/adr/0011-review-every-push-incrementally.md, amendment 2026-12-02.
+          # Why: docs/features/review-on-push.md.
           WACHIMAN_EXPECTED_HEAD: ${{ github.event.action == 'synchronize' && github.event.pull_request.head.sha || steps.newer.outputs.expected || '' }}
           # `opened`, `ready_for_review` or `synchronize`: each counts against the automatic ceiling.
           WACHIMAN_TRIGGER: ${{ github.event.action }}

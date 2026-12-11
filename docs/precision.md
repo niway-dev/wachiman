@@ -95,6 +95,6 @@ findings are in the `Findings` column but not in the percentage.
   because it is stated as fact. (`blocker` is a severity label. The review never blocks a merge.)
 - It says nothing about findings the reviewer missed, and nothing about whether a "correct"
   finding was worth the author's time.
-- [ADR 0003](adr/0003-two-axis-finding-labels.md) has a reopen condition about findings that
+- [architecture invariants](architecture.md) has a reopen condition about findings that
   should have had another severity. The verdict convention does not record that, so precision by
   severity is the nearest existing measure, not a test of that condition.

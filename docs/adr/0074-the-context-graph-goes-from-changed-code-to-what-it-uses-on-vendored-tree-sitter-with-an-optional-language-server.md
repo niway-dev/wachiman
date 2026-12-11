@@ -4,7 +4,7 @@ Status: accepted, on by default since 2026-12-06 (see the amendment below). Orig
 `WACHIMAN_CONTEXT_GRAPH`, with the default to follow the gate in the [context graph design](../specs/2026-12-05-context-graph-design.md).
 
 **Amendment 2026-12-06:** The owner turned the context graph on by default before that gate ran; the gate is now
-a check on this default, not a condition for it, as for the verifier in [ADR 0027](0027-one-verifier-call-per-pull-request-drops-a-finding-only-with-a-checked-disproof.md).
+a check on this default, not a condition for it, as for the verifier in [verification](../features/verify.md).
 Off with `WACHIMAN_CONTEXT_GRAPH=0`, `context_graph: false` in `.wachiman.yml` or `local --no-context-graph`; the order
 is the flag, then the variable, then the file, then on. Two things change with it, both only when the graph was built for
 the review: the prompt tells the reviewer to start from `<context-graph>` and read by line range what it still needs,

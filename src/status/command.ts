@@ -132,7 +132,7 @@ export interface StatusGroup {
   costUsdEstimate: number;
 }
 
-/** A laptop run in the row shape of the spend report. A local run is an API-equivalent estimate (ADR 0019). */
+/** A laptop run in the row shape of the spend report. A local run is an API-equivalent estimate (docs/features/local-review.md). */
 export function toRow(r: StatusRun): SpendRow {
   const day = r.at.slice(0, 10);
   return {

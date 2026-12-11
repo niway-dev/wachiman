@@ -1,6 +1,6 @@
 /**
  * `wachiman local`: the committed change of a branch, reviewed on the developer's own signed-in
- * `claude` (ADR 0019, spec D4–D14). Nothing is posted and no GitHub call is made: this module never
+ * `claude` (docs/features/local-review.md, spec D4–D14). Nothing is posted and no GitHub call is made: this module never
  * builds a `gh` function, and the core it calls has none. The review is printed (terminal), or
  * written as Markdown or JSON.
  *
@@ -111,7 +111,7 @@ export interface LocalArgs {
   profile?: string;
   agentPrompt: boolean;
   history: boolean;
-  /** `--verify` forces the verifier on, `--no-verify` off; unset follows `WACHIMAN_VERIFY` (off by default, ADR 0027). */
+  /** `--verify` forces the verifier on, `--no-verify` off; unset follows `WACHIMAN_VERIFY`, which is on by default when the provider has a verifier model (see `verify` in src/config.ts). */
   verify: boolean | undefined;
   /** `--context-graph` forces the context graph on, `--no-context-graph` off; unset follows `WACHIMAN_CONTEXT_GRAPH`, then `.wachiman.yml`, then on (ADR 0074). */
   contextGraph?: boolean;
@@ -519,7 +519,7 @@ export function withLocalSettings(
 }
 
 /**
- * The settings, the account (ADR 0029), the subscription-mode provider and, with `--verify`, the
+ * The settings, the account (docs/features/accounts.md), the subscription-mode provider and, with `--verify`, the
  * verifier, all checked before any call. Nothing in the reviewed repository takes part: a corrupt
  * store, a value that resolves to nothing, or a profile that does not confirm is a usage error.
  */
@@ -566,7 +566,7 @@ export function openLocalSession(p: {
   // Before the provider exists; the adapter's own check in preflight() is the second line.
   if (env.ANTHROPIC_API_KEY) throw new UsageError(SUBSCRIPTION_KEY_REFUSAL);
 
-  // Which account (ADR 0029): nothing in the reviewed repository takes part. A corrupt store, a
+  // Which account (docs/features/accounts.md): nothing in the reviewed repository takes part. A corrupt store, a
   // value that resolves to nothing, or a profile that does not confirm is exit 2 before any call.
   const home = wachimanHome(env);
   const stored = readConfig(home);
@@ -612,7 +612,7 @@ export function openLocalSession(p: {
     state,
   );
   provider.preflight();
-  // The verifier is its own adapter on its own model, always at effort high (ADR 0027).
+  // The verifier is its own adapter on its own model, always at effort high (docs/features/verify.md).
   const verifier = config.verify
     ? interruptible(
         (deps.getProvider ?? defaultGetProvider)("claude-code", {
@@ -737,7 +737,7 @@ function openLocalCodexSession(
 }
 
 /**
- * The change the scope flags select (ADR 0019 decision 2): the tracked working tree with
+ * The change the scope flags select (docs/features/local-review.md): the tracked working tree with
  * `--working-tree`, else the committed range. The input reads from a snapshot of the head; `release`
  * removes it, and the caller runs it once the change is no longer read.
  */
@@ -843,7 +843,7 @@ export async function runLocal(
   if ((args.workingTree || fileInput?.change.kind === "working-tree") && args.resultVersion === 1) {
     throw new UsageError("Working-tree reviews require --result-version 2; a tree is not a commit.");
   }
-  // Off unless asked for (ADR 0020): without this, nothing below touches ~/.wachiman/history.
+  // Off unless asked for (docs/features/history.md): without this, nothing below touches ~/.wachiman/history.
   // A bad WACHIMAN_HISTORY_DAYS stops here, before any call is paid for.
   const history = historySettings(env, args.history);
   const home = wachimanHome(env);
@@ -1096,7 +1096,7 @@ export async function runLocal(
       io.stderr("Interrupted: the review stopped and its snapshot was removed.");
       return 130;
     }
-    // The laptop's record of which memory entries a review used (`memory check` suggests archiving the unused). It lives in the history store, so it is written only when history is on (ADR 0020); it never leaves the laptop and never fails a review.
+    // The laptop's record of which memory entries a review used (`memory check` suggests archiving the unused). It lives in the history store, so it is written only when history is on (docs/features/history.md); it never leaves the laptop and never fails a review.
     if (memory && history.enabled) {
       try {
         recordMemoryUse(

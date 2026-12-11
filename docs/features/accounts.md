@@ -1,0 +1,115 @@
+---
+title: Account profiles
+description: Named Claude Code accounts kept in the home config and bound per repository, with a fixed precedence and no fallback when the chosen account fails.
+lastVerified: 2026-12-11
+paths:
+  - src/accounts
+  - src/setup
+  - src/wizard
+  - src/profiles.ts
+---
+
+## What it does
+
+A profile names one Claude Code account that a local review may use. It is either a managed
+directory Wachiman creates (`managed`), or a configuration directory you already use, with an
+optional `claude` binary (`external`). `wachiman setup` binds a repository to a profile, and
+`wachiman profile` and `wachiman project` manage and inspect them. The commands, flags and the
+account rule for `local` are in [cli.md](../cli.md); this page keeps the rules behind them.
+
+## How it works
+
+1. Profiles, the default and the bindings live in `<home>/config.json` (`version: 1`). The home is
+   `~/.wachiman`, or the absolute `WACHIMAN_HOME`.
+2. A binding is keyed by the repository key: the origin URL without credentials, hashed, or the git
+   common directory when there is no origin. Clones and worktrees of one origin share it.
+3. Precedence: `--profile`, the binding, `WACHIMAN_PROFILE`, the configured default, then the
+   built-in `default` (your own `claude`). Only the first rung that has a value is resolved.
+4. The resolved profile gives a directory and an optional binary. Before any model call, `local`
+   runs `claude --version` and `claude auth status` in that account's environment, each with a
+   15 second timeout and a 64 KB output cap. The sign-in must be `claude.ai`, and `auth status` must
+   report a `configDirectory` equal to the profile's directory. A binary that omits it leaves the
+   profile `unverified`, which fails both `local` and `doctor`.
+5. Stderr names the profile, its kind, the rung that chose it and any lower rung it overrode.
+6. `setup` on a terminal runs the wizard: project, Claude account, checks. The wizard can create a
+   managed profile or register an existing directory, and saves that profile with the binding in
+   one locked write. With `--profile <name>` the setup writes only the binding, for a profile that
+   already resolves, and prints the doctor summary. If the account is still signed out after the
+   sign-in offer, the binding stays saved, `setup` prints the sign-in command, and it exits with the
+   doctor's code (1 when a required check fails).
+7. `profile create` makes a managed directory and starts `claude` in it. `profile login` starts the
+   official `claude` in the profile's directory, from an empty temporary folder, and never reads
+   the outcome.
+8. Writes take `config.json.lock` (created exclusively, waits up to 5 seconds), write a temporary
+   file, then rename it over `config.json` with mode `0600`.
+
+## Modes & flags
+
+| Flag / Mode | Default | Precedence & scope | What changes when ON | Retire when |
+| --- | --- | --- | --- | --- |
+| `--profile <name>` | unset | First rung, one run | Overrides the binding and every lower rung | Not planned |
+| `WACHIMAN_PROFILE` | unset | Below the binding and above the configured default | Chooses the account when no flag or binding does | Not planned |
+| `WACHIMAN_HOME` | `~/.wachiman` | Must be absolute; read by every command | Moves the config, the lock, managed directories and the history | Not planned |
+
+## Contracts
+
+- **Nothing in the reviewed repository chooses an account or a binary.** No committed file is read
+  for either. The root `.wachiman.yml` never selects a profile ([repository settings](repository-settings.md)).
+- **No fallback.** A rung that does not resolve (a missing profile, a refused directory, an
+  unconfirmed sign-in, or a `configDirectory` that differs from the profile's) stops `local` with
+  exit 2 before any model call. A corrupt config is an error, never an empty store.
+- **Credentials are never read.** Wachiman does not open `.credentials.json`, `.claude.json` or the
+  keychain. Its only account check is `claude auth status`. Inside a managed directory it reads
+  `settings.json` for hooks and MCP servers; inside an external one it reads no file.
+- **Output stays bounded.** Wachiman never prints account emails or the raw `auth status` JSON. It
+  prints only the exit code, the `authMethod`, the directory verdict and the Claude Code version.
+- **Managed directories must be bare.** A managed directory with hooks or MCP servers in its
+  `settings.json` is refused for `local`. An external directory is used as it is, with a stderr
+  note that its plugins are untested.
+- **Only a deliberate command stores a binary.** `profile add` or `setup` store it, and it must be an
+  absolute existing executable, not a `.cmd`, `.bat` or `.ps1` shim. No environment variable names a binary.
+- **External directories stay where they are.** `profile add` refuses a relative, missing or
+  home-internal directory, and Wachiman never writes into it. `profile remove` never deletes it.
+- **Writes refuse symlinks.** A symlinked `config.json` is refused, and a lock held by another
+  process is reported with its owner; Wachiman does not remove a lock it does not own.
+
+## Decisions
+
+- **Profiles and bindings live in the home directory, keyed by repository identity.** A binding must
+  survive clones and worktrees, and a repository must never name a binary. *Rejected:* bindings keyed
+  by checkout path (lost when a checkout moves, one per worktree); a committed profile file (an
+  untrusted branch could pick the binary, and workstation paths would leak). *Reopen when:* a second
+  person needs one home directory, or a team asks for a shared account map in the repository.
+- **Precedence puts the binding above the environment.** A deliberate choice in the repository beats
+  an exported variable that is easy to forget. *Rejected:* environment above binding, because an
+  exported name could send an employer's code to a personal account. *Reopen when:*
+  a real run is blocked by a binding that a user cannot remove from the command line.
+- **A failing rung stops the run.** *Rejected:* falling back to `default`, which is exactly how code
+  reaches the wrong account. *Reopen when:* a case appears where stopping loses work and a fallback
+  is shown to be safe.
+- **External directories are used in place.** On macOS the keychain entry is tied to the path, so a
+  move signs the account out. *Rejected:* copying or moving a populated directory into the home.
+  *Reopen when:* Claude Code stores sign-in in a location that survives a move.
+- **Wachiman confirms an account with `claude auth status` only.** That is the sign-in boundary the
+  provider's terms draw for third-party tools. *Rejected:* reading the credential or account files to
+  confirm the account. *Reopen when:* `auth status` stops reporting `authMethod` or `configDirectory`,
+  or the terms change.
+- **A stale lock is never removed automatically.** *Rejected:* removing a lock by age or process id,
+  which can take a live writer's lock and lose its entry. *Reopen when:* crashed writers leave locks
+  often enough that the manual step becomes a routine support request.
+- **Creating a profile is a choice made in the wizard, never by a flag-only setup.** A profile
+  created or registered in the wrong place starts a sign-in nobody chose. *Rejected:* `setup --profile`
+  creating a profile when the name is unknown, or picking the first profile without a terminal (both
+  exit 2 instead). *Reopen when:* onboarding measurably stalls at the profile step.
+
+## Gotchas
+
+- The header comment of `src/profiles.ts` describes a `default` and `isolated` pair. Its
+  managed-directory helpers (`profileDir`, `inspectIsolatedProfile`, `setupProfile`) are what `local`,
+  `doctor` and `setup` still call; the header is out of date, the code is not.
+- `profile list` shows `~/.claude-<name>` directories in your home as external candidates. They are
+  not used until registered.
+- `--setup-profile` is an alias of `profile create`; it still works and stays out of the root help.
+- A binding to a deleted profile is not repaired by falling back. `project show` shows it, and
+  `profile remove` drops every binding that names the profile.
+- `local` refuses to start when `ANTHROPIC_API_KEY` is set, so the account rule never sees an API key.

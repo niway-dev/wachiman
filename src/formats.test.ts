@@ -17,7 +17,7 @@ import {
 import { buildRiskMap } from "./risk";
 import { checkKeywords, validate } from "../test/support/json-schema";
 
-// Spec D15, ADR 0019 decision 9: the review input and result are public, versioned JSON formats.
+// docs/architecture.md ("One ReviewResult feeds every sink"): the review input and result are public, versioned JSON formats.
 
 const ROOT = join(import.meta.dir, "..");
 const json = (path: string) => JSON.parse(readFileSync(join(ROOT, path), "utf8"));

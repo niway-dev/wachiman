@@ -29,7 +29,7 @@ export interface ProjectIdentity {
   name: string;
 }
 
-/** The project of the review in `repoDir` whose `.wachiman.yml` is in `configDir` (ADR 0020 decision 4). Throws when `repoDir` is not a git repository, and when a git call does not finish. */
+/** The project of the review in `repoDir` whose `.wachiman.yml` is in `configDir` (docs/features/history.md). Throws when `repoDir` is not a git repository, and when a git call does not finish. */
 export function projectIdentity(repoDir: string, configDir: string, runGit: GitRunner = spawnGit): ProjectIdentity {
   const deadline = Date.now() + GIT_CAP_MS;
   const git: GitRunner = (args, opts) => {

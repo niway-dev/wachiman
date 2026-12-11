@@ -8,7 +8,7 @@
   reads from the merge-base, and the design adds a workflow input, an environment variable and a CLI
   flag where ADR 0064 decision 2 keeps the existing ones as they are. Both exist because this setting
   sends code off the machine. Meets the provider
-  conditions of [ADR 0001](0001-distribution-and-trust.md) decision 7 (own structured output and own cost
+  conditions of [architecture invariants](../architecture.md) decision 7 (own structured output and own cost
   accounting; no tools, so no sandbox is needed).
 - **Date:** 2026-12-04
 
@@ -33,7 +33,7 @@ The issue is who receives the code and on whose terms.
    `ranker` setting in `.wachiman.yml` read at the base commit, so a pull request's edit to that file
    cannot turn it on. The input and the secret come from the caller workflow; the reusable workflows pass no endpoint, so CI uses the default URL. A pull
    request that edits its caller can change them, which is the trust
-   [ADR 0001](0001-distribution-and-trust.md) (Residual risk) already accepts for the Anthropic key.
+   [architecture invariants](../architecture.md) (Residual risk) already accepts for the Anthropic key.
 3. A local review ranks only with an explicit `--ranker jev` or `WACHIMAN_RANKER=jev`, and ignores
    `ranker` in `.wachiman.yml`. A key in the environment, or a committed setting, is not enough, because
    local reviews often run on code that must not leave the machine.

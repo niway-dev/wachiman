@@ -1,13 +1,13 @@
 # ADR 0032: One ask core for the pull request and the laptop, grounded in the review, with checked references
 
 - **Status:** proposed 2026-11-11. Implemented by the stack `feat/ask-core`, `feat/ask-line-comments-and-askers`, `feat/local-ask`; not yet run in a real workflow or against a real provider. **Decision 3 and the non-goal "answering questions about code outside the change's repository" are to be superseded, for `wachiman ask` on a review made with `--distributed-repo` only,** by [ADR 0043](0043-sibling-references-carry-the-member-and-the-commit.md) (proposed 2026-11-13, not implemented); until then, and always without the flag, both hold. Amends one non-goal of
-  [ADR 0008](0008-thread-follow-up-authority.md) ("Resolving or replying to human threads"): a
+  [thread replies](../features/thread-replies.md) ("Resolving or replying to human threads"): a
   human thread is answered when, and only when, its comment invokes the mention; resolving stays
   a non-goal. ADR 0008's reopen conditions (false-resolution rate, the two-reply cap) are not
   met; the amendment is the owner's direction of 2026-11-11. Reuses
-  [ADR 0012](0012-automatic-thread-replies-and-a-per-pr-ceiling.md) (a per-PR ceiling),
-  [ADR 0019](0019-a-review-core-behind-source-and-sink-ports-and-a-local-subscription-mode.md)
-  (one core, local promise) and [ADR 0020](0020-an-opt-in-on-laptop-review-history-with-deterministic-finding-tracking.md).
+  [spend limits](../features/spend-limits.md) (a per-PR ceiling),
+  [local review](../features/local-review.md)
+  (one core, local promise) and [review history](../features/history.md).
 - **Date:** 2026-11-11
 - **Spec:** [A risk map on every review, and questions about the change](../specs/2026-11-11-risk-map-and-ask-design.md)
 - **Issue:** #170

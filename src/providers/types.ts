@@ -8,7 +8,7 @@
  *
  * Non-goal: a plugin system. Each adapter brings its own sandbox story, its own structured-output
  * path and its own cost accounting. The shape was drawn from Claude Code and held for Codex
- * (ADR 0004); if a third adapter does not fit, redraw it.
+ * (docs/features/providers.md); if a third adapter does not fit, redraw it.
  */
 
 import type { TokenUsage } from "../cost";
@@ -145,7 +145,7 @@ export interface ProviderResult {
 /**
  * What pays for a call: `api-key` (a Console key, billed per token), `oauth-token` (a Claude Code
  * token made with `claude setup-token`, the CI route on a subscription: ADR 0037) or `subscription`
- * (the developer's own sign-in, the local mode: ADR 0019). The last two report a dollar figure that
+ * (the developer's own sign-in, the local mode: docs/features/local-review.md). The last two report a dollar figure that
  * is an API-price equivalent, not a charge.
  */
 export const PROVIDER_AUTHS = ["api-key", "oauth-token", "subscription"] as const;

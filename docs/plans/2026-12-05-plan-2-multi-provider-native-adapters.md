@@ -56,7 +56,7 @@ and the [local Codex ADR](../adr/0073-the-local-review-may-run-on-the-signed-in-
 
 Ship an explicit opt-in local route using the Gemini Developer API and `GEMINI_API_KEY`. Define
 Vertex AI as a separate auth and endpoint mode, qualified before enabling it. Reuse `fetch` and
-existing schema validation according to the [Bun dependency ADR](../adr/0002-typescript-on-bun-zero-dependencies.md).
+existing schema validation according to the [Bun dependency ADR](../architecture.md).
 Start without explicit caching. Enable `CachedContent` only on verified model/endpoint combinations
 and on requests meeting their minimum size. Include create, storage and cleanup in cost and
 failure handling. Gemini 4 and the Interactions API currently offer implicit caching only.
@@ -101,7 +101,7 @@ See the [transition announcement](https://developers.googleblog.com/an-important
 | Codex | Official signed-in CLI behind `WACHIMAN_EXP_LOCAL_CODEX=1`, with the isolated sign-in described in the local Codex ADR | `OPENAI_API_KEY` passed by the adapter as `CODEX_API_KEY` | Keep personal `auth.json` out of CI. |
 | Gemini | PR 2b Developer API with explicitly selected key. Future isolated official CLI only with an eligible account or paid key. | Explicit API key or qualified Vertex auth, after CI integration is enabled | No exported CLI OAuth. Follow service, billing and data-handling terms. Keep sensitive, confidential and personal data out of Unpaid Services under the Gemini API terms. |
 
-See the [local subscription ADR](../adr/0019-a-review-core-behind-source-and-sink-ports-and-a-local-subscription-mode.md),
+See the [local subscription ADR](../features/local-review.md),
 [Claude CI token ADR](../adr/0037-the-actions-review-can-run-on-a-claude-code-subscription-token.md),
 [Gemini CLI terms](https://geminicli.com/docs/resources/tos-privacy/) and
 [Gemini API terms](https://aistudio.google.com/docs/terms).

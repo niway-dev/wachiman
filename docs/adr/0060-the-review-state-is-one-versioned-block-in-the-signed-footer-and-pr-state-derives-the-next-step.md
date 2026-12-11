@@ -5,7 +5,7 @@
   decision 1 (a marker is read only from the engine's signed footer; the code is `SIGNED_FOOTER`
   and `neutralise` in `src/engine.ts`) to one more marker; reuses the
   advisory posture of [ADR 0034](0034-a-review-loop-driven-by-the-cli-that-never-edits-code.md) and
-  the thread authority of [ADR 0008](0008-thread-follow-up-authority.md). Design:
+  the thread authority of [thread replies](../features/thread-replies.md). Design:
   [pr-state spec](../specs/2026-11-19-pr-state-design.md).
 - **Date:** 2026-11-19
 
@@ -64,7 +64,7 @@ owned by the party that writes the markers.
 
 - **A babysit or listener service in Wachiman.** Harnesses already wake agents, and GitHub ships an
   event stream. A hosted receiver stays out: ADR 0001 names a hosted service as a non-goal, and
-  [ADR 0021](0021-a-daily-spend-limit-kept-by-a-ledger-service.md) supersedes that only for the
+  [spend limits](../features/spend-limits.md) supersedes that only for the
   optional spend ledger, which never sees the key or the review; a webhook receiver is a different
   thing and nothing accepted allows it. The missing piece is Wachiman's state,
   not the wake.

@@ -1,5 +1,5 @@
 /**
- * The `local-git` connector (spec "The `local-git` connector", ADR 0019 decision 4): the
+ * The `local-git` connector (spec "The `local-git` connector", docs/features/local-review.md): the
  * committed change of a branch in a local clone, `merge-base(base, HEAD) → HEAD`, as a
  * `ReviewInput`. It reads the clone with `git` only, never fetches, and never writes to it; the
  * head the agent reads is a snapshot, so later edits of the working tree change nothing.

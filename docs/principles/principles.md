@@ -17,7 +17,7 @@ consequence. Keep model assertions distinct from checks the engine actually perf
 line reference proves the line exists, not that the model's conclusion is correct.
 
 Current references: [review result formats](../formats/README.md), [precision](../precision.md)
-and [the verifier decision](../adr/0027-one-verifier-call-per-pull-request-drops-a-finding-only-with-a-checked-disproof.md).
+and [the verifier decision](../features/verify.md).
 
 ## 3. Bound work and expose uncertainty
 

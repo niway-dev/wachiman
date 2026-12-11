@@ -1,5 +1,5 @@
 /**
- * Claude Code profiles for the local review (spec open question 4, ADR 0019).
+ * Claude Code profiles for the local review (spec open question 4, docs/features/local-review.md).
  *
  * `default` is the developer's own `claude`, as their shell finds it. `isolated[:<name>]` is a
  * separate Claude Code configuration directory, `~/.wachiman/claude-<name>`, that holds only a

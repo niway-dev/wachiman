@@ -12,5 +12,5 @@ help, safe setup dry-run, error behavior and `npm exec` resolution. An existing 
 `wachi` is an installation conflict to document, not a reason to force an overwrite.
 
 This applies the optional-short-command direction in the
-[one-name decision](../adr/0023-one-name-for-every-surface-people-type.md#reopen-when).
+[one-name decision](../architecture.md).
 Implementation and release remain separate work. Until then, use `wachiman`.

@@ -159,7 +159,7 @@ suspicions to readers, which is the wrong-alarm risk measured below.
 
 ## The verifier rules
 
-Independent of `patrol-v2`, the verifier of [ADR 0027](../adr/0027-one-verifier-call-per-pull-request-drops-a-finding-only-with-a-checked-disproof.md)
+Independent of `patrol-v2`, the verifier of [verification](../features/verify.md)
 gets three explicit rules on what does not refute a finding:
 
 1. A sibling with the same code is not proof of safety.

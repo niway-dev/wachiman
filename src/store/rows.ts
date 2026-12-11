@@ -46,7 +46,7 @@ export function readSpendRows(indexPath: string): IndexedSpend {
         profile: r.profile,
         costUsd: r.cost_usd,
         reservedUsd: 0,
-        // A local run is on the signed-in Claude Code: an API-equivalent estimate, not a bill (ADR 0019).
+        // A local run is on the signed-in Claude Code: an API-equivalent estimate, not a bill (docs/features/local-review.md).
         calls: [{ model: r.effort ? `${r.model} (${r.effort})` : r.model, auth: "subscription", costUsd: r.cost_usd, costKnown: true }],
       });
     }

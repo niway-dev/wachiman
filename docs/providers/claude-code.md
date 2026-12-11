@@ -133,7 +133,7 @@ variables to the engine process either; see [SECURITY.md](../../SECURITY.md).
 ### In local mode (`auth: "subscription"`)
 
 `wachiman local` runs the adapter in subscription mode: the developer's own signed-in
-`claude`, never a key ([the local review guide](../local-review.md), ADR 0019). The list above
+`claude`, never a key ([the local review guide](../local-review.md), [local review decisions](../features/local-review.md)). The list above
 changes in these ways (`buildChildEnv(env, { auth: "subscription", configDir })`):
 
 | Variable | In local mode |

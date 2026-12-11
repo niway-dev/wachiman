@@ -183,7 +183,7 @@ Phase 1 is done when every item holds. Phase 0 is a precondition, recorded first
   decision 3) and answers ([ADR 0032](../adr/0032-one-ask-core-for-pull-request-and-laptop-grounded-in-the-review.md)
   decision 3). A reference into another repository would be dropped.
 - The verifier drops a finding only with a disproof at the head commit
-  ([ADR 0027](../adr/0027-one-verifier-call-per-pull-request-drops-a-finding-only-with-a-checked-disproof.md)
+  ([verification](../features/verify.md)
   decision 3).
 - History stores the `ReviewResult` with no confidentiality label (`src/history/types.ts:46-51`),
   and local `ask` picks the latest stored review of the same change and gives it to another model

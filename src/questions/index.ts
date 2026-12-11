@@ -1,9 +1,9 @@
 /**
- * The data-path questions and the rule that picks them per batch (ADR 0014).
+ * The data-path questions and the rule that picks them per batch (see docs/features/review-questions.md).
  *
  * A question is asked of a batch only when one of the batch's files shows its pattern in the
  * lines the pull request adds, so a batch without the pattern pays nothing. The choice is made
- * by the engine from text, never by the model (ADR 0009).
+ * by the engine from text, never by the model.
  */
 import type { ReviewFile } from "../engine";
 import { addedLinesOf } from "../evidence";

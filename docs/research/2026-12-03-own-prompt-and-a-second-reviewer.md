@@ -87,7 +87,7 @@ From outside: one study of 900 review sessions with 150 planted errors found a t
 on a different model not significantly different in F1 from a same-model reviewer, while the two
 found partly different errors (Jaccard 41.2%)
 ([arXiv 2610.01471](https://arxiv.org/abs/2610.01471), cited in the
-[findings verifier design](../specs/2026-11-08-findings-verifier-design.md)). Three more papers
+[findings verifier design](../features/verify.md)). Three more papers
 turned up in the 2026-12-03 search and were not read: a claim that aggregating several reviews
 raises F1 ([arXiv 2509.01494](https://arxiv.org/abs/2509.01494)), a claim that a smaller model
 scored a higher F1 than a larger one ([arXiv 2606.15689](https://arxiv.org/abs/2606.15689)), and
@@ -113,7 +113,7 @@ briefed without the main session's conclusions. Both rejected it as one change. 
    may read has to be enforced outside the prompt
    ([ADR 0042](../adr/0042-what-a-run-may-read-depends-on-where-its-output-goes.md)).
 4. **A noise filter is a new rule.** The verifier drops a finding only on a disproof whose path and
-   line exist ([ADR 0027](../adr/0027-one-verifier-call-per-pull-request-drops-a-finding-only-with-a-checked-disproof.md)).
+   line exist ([verification](../features/verify.md)).
    A reviewer that removes findings on judgment needs its own decision.
 5. **Agreement is not yet evidence.** Marking a finding two calls agree on as more likely correct
    has to be measured first.

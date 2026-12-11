@@ -2,14 +2,14 @@
 
 - **Status:** proposed 2026-11-14; amended 2026-11-21 (decision 3: nine status modes, one colour,
   the clean lead; decision 4: the partial callout and the answer line). Not implemented. Amends
-  [ADR 0019](0019-a-review-core-behind-source-and-sink-ports-and-a-local-subscription-mode.md)
+  [local review](../features/local-review.md)
   (the GitHub sink's output was to stay unchanged) and
-  [ADR 0010](0010-name-wachiman.md) decision 2 (an inline finding's first line is now the table
+  [architecture invariants](../architecture.md) decision 2 (an inline finding's first line is now the table
   header, whose first cell is the brand; `parseLabel` reads the table rows). Keeps
   [ADR 0030](0030-review-result-2-carries-verification-and-origin-with-an-explicit-downgrade-to-1.md)
   (its Important/Nit/Pre-existing word),
-  [ADR 0003](0003-two-axis-finding-labels.md),
-  [ADR 0012](0012-automatic-thread-replies-and-a-per-pr-ceiling.md),
+  [architecture invariants](../architecture.md),
+  [spend limits](../features/spend-limits.md),
   [ADR 0031](0031-a-risk-map-whose-level-the-engine-computes-from-checked-facts.md),
   [ADR 0036](0036-a-partial-review-records-the-files-it-did-not-reach-so-the-next-push-resumes.md)
   the size-gate [ADR 0037](0037-a-pull-request-above-the-size-gate-is-not-reviewed.md) and the

@@ -1,9 +1,9 @@
 /**
  * `wachiman ask` (ADR 0032, decisions 1, 6, 7 and 8): one question about the local change, or its
  * walkthrough when no question is given. It is the same core a pull request comment uses, fed with
- * the change the scope flags select and with the latest stored review of that change (ADR 0020).
+ * the change the scope flags select and with the latest stored review of that change (docs/features/history.md).
  *
- * One provider call, on the signed-in `claude` as `local` runs (ADR 0019 decision 4), and no GitHub
+ * One provider call, on the signed-in `claude` as `local` runs (docs/features/local-review.md), and no GitHub
  * call: this module never builds a `gh` function. The command never runs a review. It reads the
  * repository, reads the history store, and writes its material to a temporary directory it removes.
  *

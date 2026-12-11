@@ -2,7 +2,7 @@
  * The client of the spend ledger service: one synchronous call to reserve before a run, one to
  * settle after it (or to record a run that could not reserve), and the signed receipt that settling
  * returns. Like `gh`, the network goes through a binary the runner has (`curl`), so the engine stays
- * synchronous and dependency-free (ADR 0002). Imports only `node:` builtins.
+ * synchronous and dependency-free (docs/architecture.md). Imports only `node:` builtins.
  *
  * What may leave the machine is fixed by this file: a reserve carries amounts, the trigger and the
  * pull request number; a settle or record carries the amount spent and the calls the engine

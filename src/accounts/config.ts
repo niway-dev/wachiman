@@ -1,5 +1,5 @@
 /**
- * The account store, `<wachiman home>/config.json` (ADR 0029, types spec section 1): named
+ * The account store, `<wachiman home>/config.json` (docs/features/accounts.md, types spec section 1): named
  * profiles, per-repository bindings and a default. Read strictly, written under a lock.
  *
  * Wachiman stores references here, never credentials. A file that is not exactly what the types

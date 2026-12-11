@@ -2,7 +2,7 @@
 
 - **Status:** proposed 2026-12-02. The owner accepted these decisions in the design conversation; none
   is implemented. They take effect with the release that ships stage 1 of the usage log. It amends decision 1 of
-  [ADR 0020](0020-an-opt-in-on-laptop-review-history-with-deterministic-finding-tracking.md) and
+  [review history](../features/history.md) and
   decision 2 of [ADR 0035](0035-a-rebuildable-sqlite-index-beside-the-run-files.md). The design it
   follows is the [stage 1 spec](../specs/2026-12-02-local-usage-log-design.md); the wider picture,
   including what may later be sent, is in the [base decisions](../specs/2026-12-02-usage-log-base-decisions.md).

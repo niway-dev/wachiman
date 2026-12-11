@@ -198,7 +198,7 @@ A call that fails still posts a note with its cost, so the ceiling counts what w
 ### What `threads` does
 
 `threads` is an automatic run (`WACHIMAN_TRIGGER` is forced to `thread`): it counts against
-`WACHIMAN_AUTO_BUDGET_USD` ([ADR 0012](adr/0012-automatic-thread-replies-and-a-per-pr-ceiling.md)).
+`WACHIMAN_AUTO_BUDGET_USD` ([spend limits](features/spend-limits.md)).
 The checks run in this order, and each "exits 0" ends the run without a model call:
 
 1. An empty or placeholder `WACHIMAN_OPERATOR` is an error (exit 1).
@@ -225,7 +225,7 @@ Like `comment`, `threads` needs a working provider binary and credential before 
 current directory): the committed change only, read from a `git archive` snapshot of the head, so
 edits made during the run change nothing. It builds the same `ReviewInput` the GitHub mode
 builds, with the `local-git` connector, and sends the same prompt
-([architecture](architecture.md#the-review-core-and-its-ports)).
+([pipeline](pipeline.md#the-review-core-and-its-ports)).
 
 | Option | Default | What it does |
 | --- | --- | --- |
@@ -240,7 +240,7 @@ builds, with the `local-git` connector, and sends the same prompt
 | `--output <file>` | stdout | Write the report to a file; its path is printed on stderr |
 | `--agent-prompt` | off | With `terminal`, also print the prompt for your agent (Markdown always has it, JSON never) |
 | `--profile <name>` | see "Which account" below | `default` is your own `claude`; a name is a registered profile (managed or external); `isolated` and `isolated:<name>` name the managed profile `~/.wachiman/claude-<name>` (which must exist and hold nothing but a sign-in) |
-| `--verify` | on (follows `WACHIMAN_VERIFY`, unset means on); `--verify` forces it on | After the batches, one more call on `WACHIMAN_VERIFIER_MODEL` (default Opus 5.5) tries to refute each finding above `info`. A finding is dropped only when the verifier shows a checked disproof; one it cannot settle stays, marked `inconclusive`; a true bug that predates the change is `supported` with origin `pre-existing`. The verifier can read the base commit as well as the head. The record is `verification` in `--format json --result-version 2` ([ADR 0027](adr/0027-one-verifier-call-per-pull-request-drops-a-finding-only-with-a-checked-disproof.md), [ADR 0030](adr/0030-review-result-2-carries-verification-and-origin-with-an-explicit-downgrade-to-1.md)) |
+| `--verify` | on (follows `WACHIMAN_VERIFY`, unset means on); `--verify` forces it on | After the batches, one more call on `WACHIMAN_VERIFIER_MODEL` (default Opus 5.5) tries to refute each finding above `info`. A finding is dropped only when the verifier shows a checked disproof; one it cannot settle stays, marked `inconclusive`; a true bug that predates the change is `supported` with origin `pre-existing`. The verifier can read the base commit as well as the head. The record is `verification` in `--format json --result-version 2` ([verification](features/verify.md), [ADR 0030](adr/0030-review-result-2-carries-verification-and-origin-with-an-explicit-downgrade-to-1.md)) |
 | `--no-verify` | — | Turn verification off for this run, even when `WACHIMAN_VERIFY` is on. With `--verify` it is a usage error |
 | `--context-graph` | on (follows `WACHIMAN_CONTEXT_GRAPH`, then `context_graph` in `.wachiman.yml`) | Build the context graph for this run even when the variable or the file turns it off ([ADR 0074](adr/0074-the-context-graph-goes-from-changed-code-to-what-it-uses-on-vendored-tree-sitter-with-an-optional-language-server.md)). With it the reviewer starts from the outline and reads by line range, and `<evidence>` skips the plain calls of the TypeScript, TSX, JavaScript and Go files the outline fully covers; a file whose symbols or uses the byte budget cut keeps its full evidence |
 | `--no-context-graph` | — | Turn the context graph off for this run, even when `WACHIMAN_CONTEXT_GRAPH` is on or the file says nothing. The prompt and the evidence are then what they were before the graph. With `--context-graph` it is a usage error. `ask` does not take either flag |
@@ -451,7 +451,7 @@ Two differences from `local` that matter:
   answer. This is a deliberate exception to the `--history` row of the `local` table, which says
   the store is written only when that flag is given. `ask` writes nothing to the history store; the only
   file it writes besides `--output` (if you pass one) is its row in the [usage log](usage-log.md), which every `local`, `loop` and `ask` run writes, and so does the drafting call of `memory seed`. The local promise in
-  [ADR 0019](adr/0019-a-review-core-behind-source-and-sink-ports-and-a-local-subscription-mode.md)
+  [local review](features/local-review.md)
   (no telemetry unless you opted in, no GitHub request) is unchanged.
 - **It refuses `ANTHROPIC_API_KEY`, as `local` does**, so the call goes to your subscription.
 
@@ -690,7 +690,7 @@ path, including Ctrl-C. A command that the launcher starts does not repeat the i
 Nothing here changes what a command does: the same defaults, files, `--yes`, `--json`, `--dry-run`
 and exit codes apply, prompts and status stay on stderr, and no prompt or animation appears outside
 a terminal. `CI` set (to anything) also keeps the launcher and the animation off, and `init` and `setup` do not ask when `CI` is `true` or `1`. The terminal screens use the packages `chalk` and `@clack/prompts`
-([ADR 0002](adr/0002-typescript-on-bun-zero-dependencies.md), amendment 2026-11-13); the review
+([architecture invariants](architecture.md)); the review
 engine and the GitHub Actions path never load them. A clone that never ran `bun install` runs every
 command; only a terminal screen stops, with a message that names `bun install`, and `--yes` or flags
 skip it.
@@ -963,7 +963,7 @@ problems: they do not change the exit code, and Wachiman never applies one. No m
   suggestion and, if some entry is older than the limit by its `added` date, prints one `note:` line saying so
   and why (no record yet, or what made it unreadable); it never calls such an entry unused. An unreadable record
   is left as it is. A use is recorded
-  when a laptop review (`wachiman local`) runs with history on (`--history`, ADR 0020), loads memory and an entry was used: a convention whose scope
+  when a laptop review (`wachiman local`) runs with history on (`--history`, [local history](features/history.md)), loads memory and an entry was used: a convention whose scope
   matches a file of the diff (it was in the prompt for that diff), or an exception that muted a finding.
   A review that loads memory with history on creates the record even when no entry was used, so "nothing used"
   is known and "no record" is not mistaken for it.
@@ -1279,7 +1279,7 @@ To record exactly this text, the operator replies `/wachiman remember 4c1e9a2` i
 ```
 
 The proposing reply is an ordinary thread reply, so it counts toward the two replies Wachiman writes in
-a thread ([ADR 0008](adr/0008-thread-follow-up-authority.md)). A reply that is only `/wachiman remember
+a thread ([thread replies](features/thread-replies.md)). A reply that is only `/wachiman remember
 <id>` is not a question: the thread run does not answer it and `/wachiman` on-demand runs ignore it, so it
 costs no model call. That holds only with `memory_proposals` on: with it off no job handles the command,
 so `/wachiman remember <id>` is an ordinary comment, answered like any other question. The proposal is shown only by the thread-only run (an operator reply on a head that
@@ -1655,7 +1655,7 @@ implemented.
 Every finding is labelled on two axes, each an emoji followed by its word, and starts with a
 **priority word** (Must, Should, Could or FYI; see [reviews.md](reviews.md#the-priority-word)),
 for example `Should · 🟠📝 **Fix · docs: stale 'Read by' cell**`. The two-axis
-decision is [ADR 0003](adr/0003-two-axis-finding-labels.md); the tier word and the result
+decision is [architecture invariants](architecture.md); the tier word and the result
 version that carries it are [ADR 0030](adr/0030-review-result-2-carries-verification-and-origin-with-an-explicit-downgrade-to-1.md).
 
 The tier word is derived by code, never written by the model: `Pre-existing` when verification
@@ -1806,7 +1806,7 @@ duration and a terminal reason. Filtering, risk, batches, retries, coverage, bud
 threads stay in the engine.
 
 Two adapters exist: [Claude Code](providers/claude-code.md), the default and the only one the
-reusable workflow installs, and [Codex](providers/codex.md) (ADR 0004), which is available from the
+reusable workflow installs, and [Codex](providers/codex.md) ([provider decisions](features/providers.md)), which is available from the
 CLI only. Each brings its own sandbox story (what the agent may read or run), its own
 structured-output path and its own cost accounting; the differences that affect settings are in
 [configuration.md](configuration.md#providers-and-models). There is no plugin system.

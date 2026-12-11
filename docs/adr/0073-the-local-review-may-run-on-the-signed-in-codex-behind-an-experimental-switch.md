@@ -3,12 +3,12 @@
 - **Status:** accepted on 2026-12-05 (proposed on 2026-12-04). Implemented in `src/local.ts` (`localCodexAllowed`,
   `openLocalCodexSession`) and `src/providers/codex.ts` (`signInHome`, `LOCAL_CONFIG`).
 - **Date:** 2026-12-04
-- **Amends:** [ADR 0019](0019-a-review-core-behind-source-and-sink-ports-and-a-local-subscription-mode.md)
+- **Amends:** [local review](../features/local-review.md)
   decision 4 ("the provider stays the Claude Code adapter") and decision 5 (the promise names "your
   configured Claude account"), for a run that sets the switch. Without the switch both hold as written.
-- **Relates to:** [ADR 0004](0004-codex-provider.md) (the Codex adapter),
+- **Relates to:** [providers](../features/providers.md) (the Codex adapter),
   [ADR 0067](0067-review-depth-is-one-mode-setting-and-patrol-stays-the-default.md) (detective),
-  [ADR 0027](0027-one-verifier-call-per-pull-request-drops-a-finding-only-with-a-checked-disproof.md) (the verifier).
+  [verification](../features/verify.md) (the verifier).
 
 ## Context
 

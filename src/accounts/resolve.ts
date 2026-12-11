@@ -1,5 +1,5 @@
 /**
- * Which account a review runs on (ADR 0029): profile names, and the precedence that turns a flag,
+ * Which account a review runs on (docs/features/accounts.md): profile names, and the precedence that turns a flag,
  * a project binding, an environment variable and a configured default into one profile.
  *
  * Nothing here touches the disk or the environment: `resolveProfile` is a pure function of what

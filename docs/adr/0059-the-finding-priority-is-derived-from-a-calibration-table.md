@@ -7,7 +7,7 @@
   decision 8 on the same terms: the tier word leaves the inline finding's Severity cell, and the
   table gains a Priority row first under the title and a Track record row (decision 5); the thread
   text given back to the model is rebuilt to today's one-line label, so neither row reaches it.
-  Builds on [ADR 0003](0003-two-axis-finding-labels.md), and applies to findings the reasoning
+  Builds on [architecture invariants](../architecture.md), and applies to findings the reasoning
   [ADR 0031](0031-a-risk-map-whose-level-the-engine-computes-from-checked-facts.md) used for the
   risk-map level: the model does not pick the level, and a number does not become a gate. Design: [calibrated finding priority spec](../specs/2026-11-18-calibrated-finding-priority-design.md).
 - **Date:** 2026-11-18

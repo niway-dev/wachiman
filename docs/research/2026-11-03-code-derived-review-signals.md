@@ -4,7 +4,7 @@
 - **Status:** idea backlog from the owner's conversation after the A/B. Nothing here is decided
   or built beyond what is marked **done**. Ideas that change the engine go through a spec and an
   ADR first.
-- **Related:** [ADR 0016](../adr/0016-data-path-questions-chosen-by-the-engine.md) (the data-path
+- **Related:** [review questions](../features/review-questions.md) (the data-path
   questions); #90 (draft: engine-extracted obligations, a spend tier, memory from contracts, which
   builds on ADR 0016); the
   [field run](https://github.com/niway-dev/wachiman-benchmarks/blob/main/2026-11-02-field/README.md)

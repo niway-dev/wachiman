@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-// Textual, like workflow-gate.test.ts: no YAML dependency (ADR 0002).
+// Textual, like workflow-gate.test.ts: no YAML dependency (docs/architecture.md ("Dependencies need the owner")).
 const root = join(import.meta.dir, "..");
 const read = (path: string) => readFileSync(join(root, path), "utf8");
 

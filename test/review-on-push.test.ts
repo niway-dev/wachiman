@@ -2,12 +2,12 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-// Textual checks, not a YAML parse: the repository has no YAML dependency (ADR 0002). They pin the
-// three places that must agree for a push to be reviewed once (ADR 0011).
+// Textual checks, not a YAML parse: the repository has no YAML dependency (docs/architecture.md ("Dependencies need the owner")). They pin the
+// three places that must agree for a push to be reviewed once (docs/features/review-on-push.md).
 const root = join(import.meta.dir, "..");
 const read = (path: string) => readFileSync(join(root, path), "utf8");
 
-describe("review on push (ADR 0011)", () => {
+describe("review on push (docs/features/review-on-push.md)", () => {
   test("both caller templates listen for synchronize", () => {
     expect(read("templates/wachiman-review-caller.yml")).toMatch(
       /^\s*pull_request: \{ types: \[opened, ready_for_review, synchronize\] \}$/m,
@@ -216,7 +216,7 @@ describe("PR Confidence reset before the push wait", () => {
   });
 });
 
-describe("thread replies without a push (ADR 0012)", () => {
+describe("thread replies without a push (docs/features/thread-replies.md)", () => {
   const workflow = read(".github/workflows/review.yml");
   const jobOf = (text: string, name: string) => {
     const start = text.indexOf(`\n  ${name}:`);

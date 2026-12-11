@@ -112,7 +112,7 @@ prompt as a separate call.
 - More than one own prompt per repository.
 - A model or a provider chosen per call.
 - A second provider in the same review
-  ([ADR 0004](0004-codex-provider.md) leaves that to a separate decision, and it still is).
+  ([providers](../features/providers.md) leaves that to a separate decision, and it still is).
 - A catalogue of prompts, or sharing them between repositories.
 - Any claim about how well a repository's own prompt reviews.
 

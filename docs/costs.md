@@ -46,7 +46,7 @@ until you raise the limit or ask yourself.
   once the ceiling is reached the notice tells you how to continue.
 - A run that posts nothing (a failed post, a cancelled run, or a thread-reply run that posted no
   reply) leaves its spend in no footer and is not counted. The ceiling can
-  under-count them. Footers show cents. [ADR 0012](adr/0012-automatic-thread-replies-and-a-per-pr-ceiling.md)
+  under-count them. Footers show cents. [spend limits](features/spend-limits.md)
   says when this is reopened.
 - It bounds the engine's own accounting. For Claude the per-call cap is soft, so a pull request can
   still go past the ceiling by a call's overshoot.
@@ -125,7 +125,7 @@ Where the figures come from (all in the `wachiman-benchmarks` repository):
   estimates, not bills.
 
 The sample is small and comes from a handful of repositories. A codebase unlike them, a lower effort,
-retries and the opt-in verifier all move the real cost. **Expect the estimate to be off by about 40%
+retries and the verifier all move the real cost. **Expect the estimate to be off by about 40%
 either way.** It is a gate, not a quote. The verifier, the PR Confidence claims call and thread
 replies are not in the estimate; they are small and have their own budgets.
 
@@ -260,7 +260,7 @@ starts at all is decided by the room, not by a setting. See [The room gate](#the
 `size_gate_usd` was removed in v2.0.0.
 
 A review splits the changed files into batches and sends each batch to the agent as one call, riskiest
-files first (the risk score is a heuristic on file paths; see [architecture.md](architecture.md)).
+files first (the risk score is a heuristic on file paths; see [pipeline.md](pipeline.md)).
 The engine keeps a running total, `spent`, of what each call reports. Up to four batches run at
 once, so before each call it also counts what the calls still running may spend (`reserved`, each
 call's cap until it finishes, when the real cost replaces it). It works out the cap for that call:
@@ -379,14 +379,26 @@ the operator approves a budget for its head.
 ## Things that add to the total
 
 - **Retries.** Described above: a second call, with its own cap, for files the first call missed.
-- **The verifier, opt-in** (`verify`; set `true` to enable it, [ADR 0027](adr/0027-one-verifier-call-per-pull-request-drops-a-finding-only-with-a-checked-disproof.md)).
+- **The verifier, on by default for the Claude Code provider** (`verify`; `false` or `0` turns it off, see [the verifier](features/verify.md)). A provider with no verifier model runs without it.
   One more call per review that has findings above `info`, on `verifier_model` (Opus 5.5 by
   default). Its reserve, `verify_budget_usd` ($1, at most half of `budget_usd`), comes out of the
   review's own budget before the batches run, so a large pull request may get one batch less. Its
   input is the findings and the code they cite, not the diff, so its cost grows with the number of
-  findings. On the nightly kaipu-record field run an Opus verifier cost $0.21 to $0.80 per pull
-  request (an API-equivalent estimate on a subscription, 13 pull requests with findings); a review
-  with no findings above `info` makes no verifier call.
+  findings. A review with no findings above `info` makes no verifier call.
+
+  Field measurement, from the nightly kaipu-record run (20 pull requests since 2026-11-06, 13 with
+  candidates; Haiku proposer; API-equivalent cost on a subscription):
+
+  | Run | Total | Per pull request with candidates | Share of the proposer's cost | Candidates kept |
+  | --- | --- | --- | --- | --- |
+  | Haiku proposer | $9.82 | $0.76 | 100% | n/a |
+  | Opus 5.5 verifier, one call | $4.78 | $0.37 (min $0.21, max $0.80) | 49% | 55 of 157 (35%) |
+  | Sonnet 5.5 verifier, one call | $2.36 | $0.18 | 24% | 25 of 157 (16%) |
+
+  Against the Opus row of the Martian benchmark ($0.48 median per pull request), an Opus verifier at
+  this cost adds roughly 45 to 80% on a typical pull request, and less on a large one. On one pull
+  request both verifiers kept 0 of 5 candidates. Whether the dropped candidates were wrong has not
+  been judged yet, so the kept counts measure the verifier's selectivity, not its accuracy.
 - **Pushes.** With `synchronize` in the caller (the templates have it), every push to an open pull
   request starts a review with its own `budget_usd`, until the pull request's automatic runs reach
   `auto_budget_usd` ([above](#the-ceiling-per-pull-request)). It reads only what is new since the last
@@ -397,7 +409,7 @@ the operator approves a budget for its head.
   already paid. GitHub keeps one pending run, which reviews what changed since the last reviewed
   commit. To opt out, remove `synchronize` from the
   caller or set `review_on_push: false`. Whether the cost per pull request is worth the findings on
-  later commits is not measured yet ([ADR 0011](adr/0011-review-every-push-incrementally.md)).
+  later commits is not measured yet ([reviews on push](features/review-on-push.md)).
 - **Repeated runs.** A new `/wachiman review` after a change, a pull request that leaves draft,
   and a scoped review on an unchanged head each start a full budget. A plain `/wachiman review` on a head
   that already has a complete review stops with "Already reviewed" before any provider call.
@@ -648,7 +660,7 @@ in `WACHIMAN_EXCLUDE` are filtered out first and are not part of that count. So 
 bytes at the head hold a NUL byte. The headline names them (`all 3 files reviewed, not reviewable:
 \`mock.png\` (binary)`), and they never make a review partial or keep it from moving the
 incremental marker. See
-[architecture.md](architecture.md) and [configuration.md](configuration.md).
+[pipeline.md](pipeline.md) and [configuration.md](configuration.md).
 
 ## See also
 
