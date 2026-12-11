@@ -61,8 +61,8 @@ user page, with every stored and never-stored field, is [usage-log.md](../usage-
 - **Actions never loads it:** `test/dependencies.test.ts` keeps `src/usage/` out of the static import
   closure of the engine and providers. The build of the store module is in
   [usage store build](usage-store-build.md).
-- **Names come from the engine:** commands (`local`, `loop`, `ask`, `seed`), target kinds, run states and
-  credentials are exported from `src/usage/constants.ts` and shared by the engine, recorder and tests;
+- **Names come from the engine:** commands (`local`, `loop`, `ask`, `seed`), operations (from `src/cost.ts`),
+  target kinds, run states and credentials are exported from `src/usage/constants.ts` and shared by the engine, recorder and tests;
   the schema repeats no list. Stop reasons are `success`, `budget`, `turns`, `timeout`, `error`,
   `no result`.
 

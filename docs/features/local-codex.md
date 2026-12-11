@@ -14,13 +14,14 @@ developer's signed-in `codex`, with no API key, instead of `claude`. It exists t
 on the same changes. The code under review then goes to OpenAI through the developer's Codex account, not to
 Anthropic. The adapter itself is the [Codex provider](codex-provider.md); setup and the side-by-side table
 with Claude Code's local mode are on the [Codex reference page](../providers/codex.md#in-local-mode); the
-history is in the [record](../research/2026-12-12-codex-provider-record.md).
+history is in the [record](../research/2026-12-12-local-codex-record.md).
 
 ## How it works
 
 1. `localCodexAllowed` (`src/local.ts`) accepts `claude-code` (the default) or `codex` and refuses any other
    provider; on Codex it refuses `--profile`.
-2. `openLocalCodexSession` refuses `--verify` unless `WACHIMAN_VERIFIER_MODEL` names a Codex model, notes that
+2. `openLocalCodexSession` refuses `--verify` unless `WACHIMAN_VERIFIER_MODEL` names a Codex model (the default verifier is a Claude
+   model), notes that
    `OPENAI_API_KEY` or `CODEX_API_KEY` is set and not used, and prints
    `provider: codex, signed in through <path>/auth.json` before any call. The sign-in is `$CODEX_HOME`, else
    `~/.codex`; `preflight` stops the run when it holds no `auth.json` ("Run `codex login` first").
@@ -70,7 +71,7 @@ history is in the [record](../research/2026-12-12-codex-provider-record.md).
   `CODEX_HOME` other than through config; Codex changes how it stores or refreshes `auth.json` (another file, a
   keyring), so lending one file no longer signs the call in or the write-back loses a refresh.
 - **No switch since version 2; still not the default.** The experimental switch was dropped on the new major
-  ([record](../research/2026-12-12-codex-provider-record.md#history)); Claude Code stays the default provider.
+  ([record](../research/2026-12-12-local-codex-record.md#history)); Claude Code stays the default provider.
   Codex is not offered in the GitHub mode's workflows ([Codex provider](codex-provider.md#decisions)).
 
 ## Gotchas

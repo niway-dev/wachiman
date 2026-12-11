@@ -46,7 +46,7 @@ How a rename affects callers' `uses:` lines is in the
 
 ## Police names
 
-Decided with the review-depth setting (2026-11-29): product names are police names. `patrol` is the
+Decided with the review-depth setting (2026-12-02): product names are police names. `patrol` is the
 review, `detective` was the deeper mode (retired in version 2, see [patrol](../features/patrol.md)), a
 `K9 unit` is a blind extra call with one task, and the `judge` is the verifier. `squad` was reserved for a
 multi-agent review mode; that mode was never built, and the word is now taken by the

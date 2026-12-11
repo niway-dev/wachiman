@@ -79,7 +79,8 @@ and other review switches. Every key, its default and its precedence are in
   change" (a change to what existing repositories are asked) happens only when a repository turns it
   on. Turning a default on is a policy change and its own decision, with a changelog note and the
   release type it warrants. Existing inputs and variables stay. Each flag is used by this repository
-  first (its `.wachiman.yml` turns on all four `review` keys and `ranker: jev`), ships with a test
+  first and is not offered to others as ready until it has run here (its `.wachiman.yml` turns on all four
+  `review` keys and `ranker: jev`), ships with a test
   that the off state reviews as before and a changelog entry saying how to turn it on, and gets its
   default and effect in [configuration.md](../configuration.md). Exempt: bug fixes, security fixes,
   and changes with no visible effect (refactors, documentation, speed); a fix to a behavior consumers

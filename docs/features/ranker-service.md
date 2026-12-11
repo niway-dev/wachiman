@@ -85,6 +85,7 @@ in the file warns and means `off`; neither ever means `jev`. An unknown `--ranke
   or a committed setting is not enough, because local reviews often run on code that must not leave the
   machine. These are two named exceptions to the [opt-in rule](repository-settings.md#decisions): local
   reviews ignore the file's setting, and a workflow input, an environment variable and a CLI flag are added.
+  Both exist because this setting sends code off the machine.
   `ranker` is a top-level string like `mode`, not a `review.<name>` boolean, because it names which ranker
   runs and is read differently. *Rejected:* on whenever a key is present (a developer with a key in their
   shell would send employer code from a local review without deciding to).

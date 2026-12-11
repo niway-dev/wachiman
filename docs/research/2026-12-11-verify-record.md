@@ -88,7 +88,7 @@ against 49% of the proposer's cost), and nobody has judged which kept set is rig
 
 ## Three grounds that never refute
 
-Decided with the hunk ledger (patrol's checked claims, 2026-12-05), but independent of it: the verifier
+Decided with the hunk ledger (patrol's checked claims, 2026-12-06), but independent of it: the verifier
 prompt may not call a finding refuted because a sibling with the same code is fine, because a test does
 not exercise the trigger, or because it restates the defect without naming a blocking guard, caller or
 type. At the time verification was opt-in, so this was a bug fix to an already opt-in feature, which the

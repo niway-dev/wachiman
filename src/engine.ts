@@ -1600,7 +1600,7 @@ export function buildReview(input: {
   modelLabel: string;
   /** The reasoning effort the run used, shown in the footer so every review states it. */
   effort?: string;
-  /** What the footer says about the review mode, e.g. `detective (patrol + 3 K9 units)`, shown as `Mode: ...`; empty when no K9 unit ran. */
+  /** What the footer says about the review mode, e.g. `patrol + 3 K9 units`, shown as `Mode: ...`; empty when no K9 unit ran. */
   modeNote?: string;
   /** What the footer says about the adaptive squad (`escalationNote`), shown as `Squad: ...`; empty for a light change. */
   squadNote?: string;

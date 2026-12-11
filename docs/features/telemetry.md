@@ -46,7 +46,9 @@ wire contract is [telemetry-api.md](../telemetry-api.md); this page keeps the ru
   and a path in a run and asserts none reaches the summary.
 - **The local-mode promise:** "Wachiman makes no GitHub requests in local mode and sends no telemetry
   unless you opted in (in `wachiman init` or with `wachiman telemetry on`); your code is sent to your
-  configured Claude account for the review." Public pages carry it, not "sends no telemetry".
+  configured Claude account for the review." Public pages carry it, not "sends no telemetry". This is the
+  2026-11 wording: with `WACHIMAN_PROVIDER=codex` the code goes to the signed-in Codex instead
+  ([local Codex](local-codex.md)), and the README still says only "Claude account".
 - **Network inventory:** the receiver is listed in [on-your-machine.md](../on-your-machine.md), and
   `test/egress.test.ts` checks the inventory against the call sites.
 - **Announced:** `wachimanDataCollection` in `package.json` names the release that started sending

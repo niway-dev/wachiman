@@ -24,7 +24,7 @@
   consumers, a moved tag exposes a key, or the betas measure well enough for 2.0.0 (then callers follow `@v2`).
 - **New review behavior is opt-in:** a rule that could change what an existing consumer sees or fail their build
   ships behind a `.wachiman.yml` key, off by default, read from the base. Exceptions are named in [repository
-  settings](features/repository-settings.md#decisions); version 2 is the named one, on the new major only
+  settings](features/repository-settings.md#decisions); version 2 is the broadest, on the new major only
   ([its list](research/2026-12-12-repository-settings-record.md#what-version-2-turns-on-and-what-stays-off)).
   *Enforced by:* `reviewPolicyOf` in `src/repo-settings.ts`; the off-state test each flag ships with. *Rejected:* opt-out by default. *Reopen when:*
   consumers routinely ask for new behavior on without configuring it, so the number of flags is the main friction.
@@ -33,7 +33,7 @@
   bounded command prefixes, [exec](features/exec.md#decisions)); and a language server already on the PATH, which
   `auto` starts only locally ([context graph LSP](features/context-graph-lsp.md#decisions)). Bun runs from the
   engine's checkout with `--no-env-file --config=bunfig.toml`, since `bunfig.toml` preload runs code. *Enforced
-  by:* `.github/workflows/review.yml`, `src/evidence-search.ts`, `src/exec/sandbox.ts`, `src/config.ts`.
+  by:* `.github/workflows/review.yml`, `src/evidence-search.ts`, `src/exec/sandbox.ts`, `src/context-graph/run.ts`.
   *Rejected:* running the branch's scripts beside the key. *Reopen when:* a review in Actions must execute the head.
 - **Agent isolation:** the agent gets no GitHub token; its environment is `CHILD_ENV_ALLOWLIST`. Claude Code gets
   only read tools, with `--restricted` and `--strict-mcp-config` (not a sandbox); under `--exec` the `repro` unit
@@ -72,10 +72,10 @@
   subscription use of Claude Code change.
 - **Code leaves the machine only to a service the consumer chose:** reviewed code goes to the configured model
   provider and, only when turned on, to the finding ranker's service ([what it gets](features/ranker-service.md#contracts)),
-  each with the consumer's own key or sign-in; Wachiman holds no key and no hosted step sees code. *Enforced by:* `src/providers/`,
-  `src/ranker/jev.ts` (off by default, `redirect: "error"`), `src/ledger.ts`. *Rejected:* a maintainers' key behind
-  a hosted proxy ([why](features/ranker-service.md#decisions)). *Reopen when:* (proposed) a feature needs code to
-  reach a service the consumer did not name in their configuration.
+  each with the consumer's own key or sign-in (plus `local --allow-web-fetch`, which lets the model fetch pages it
+  picks: [SECURITY.md](../SECURITY.md)); Wachiman holds no key and no hosted step sees code. *Enforced by:* `src/providers/`,
+  `src/ranker/jev.ts` (off by default, `redirect: "error"`), `src/ledger.ts`. *Rejected:* a maintainers' key behind a
+  hosted proxy ([why](features/ranker-service.md#decisions)). *Reopen when:* (proposed) a feature needs code to reach a service the consumer did not name.
 - **Bounds are work bounds:** `total_cost_usd` is an estimate; a local run is bounded by calls, turns, time and
   minutes. A quota or auth stop returns a partial result listing the skipped files; the engine never waits for a
   window. *Enforced by:* `src/local.ts`. *Rejected:* waiting for a quota window. *Reopen when:* under a subscription the
