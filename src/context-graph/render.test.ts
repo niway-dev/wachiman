@@ -2,7 +2,15 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { rmSync } from "node:fs";
 import { readHeadLines } from "../evidence.ts";
 import { buildIndex } from "../syntax/index.ts";
-import { buildContextGraph, type ContextGraph, type ReceiverFact, type SiblingCallerFact, type SymbolFact, type UseFact } from "./build.ts";
+import {
+  buildContextGraph,
+  type ContextGraph,
+  type ReceiverFact,
+  type SiblingCallerFact,
+  type StructuralAnomaly,
+  type SymbolFact,
+  type UseFact,
+} from "./build.ts";
 import { rangesOf, renderContextGraph, renderContextGraphWithMeta } from "./render.ts";
 import { GO_DIFF, GO_FILES, TS_DIFF, TS_FILES, writeRepo } from "./testing.ts";
 
@@ -24,6 +32,9 @@ describe("renderContextGraph", () => {
     expect(text).toBe(
       [
         '<context-graph head="36e8b25">',
+        "<structural-anomalies>",
+        "unheld_lock  Redact  pkg/store/store.go:24: Redact uses keys without holding mu, which Get, Set hold (also: pkg/store/store.go:11, pkg/store/store.go:17)",
+        "</structural-anomalies>",
         "changed: func (s *Store) Redact(text string) string {   pkg/store/store.go:22-27",
         "  changed lines: 24",
         "  receiver Store  pkg/store/store.go:5-8",
@@ -95,7 +106,7 @@ describe("renderContextGraph budget", () => {
 
   test("cuts used bodies before dropping them, and never drops the changed lines", async () => {
     const graph = await graphOf(GO_FILES, GO_DIFF);
-    const budgets = Array.from({ length: 300 }, (_, i) => 600 - i);
+    const budgets = Array.from({ length: 500 }, (_, i) => 900 - i);
     const cut = budgets.map((b) => renderContextGraph(graph, b)).find((t) => t.includes("used bodies cut to"));
     expect(cut).toBeDefined();
     expect(cut).toContain("      | ...");
@@ -533,5 +544,240 @@ describe("coveredFiles: the files the rendered outline genuinely covers", () => 
   test("an outline of removed rows only covers nothing", () => {
     const graph = graphWith([], { removed: [{ file: "src/gone.ts", name: "gone", removed: true }] });
     expect(renderContextGraphWithMeta(graph).coveredFiles.size).toBe(0);
+  });
+});
+
+describe("structural anomalies, priority under budget, skeletons and breadcrumbs", () => {
+  const anomaly: StructuralAnomaly = {
+    kind: "guard_asymmetry",
+    symbol: "run",
+    file: "src/service.ts",
+    line: 3,
+    detail: "release is guarded by !e.pinned at 1 other call site, not before the call on line 3",
+    related: [{ file: "src/cache.ts", line: 40 }],
+  };
+  const lines = (prefix: string, n: number) => Array.from({ length: n }, (_, i) => `  ${prefix}${i} = ${"x".repeat(50)};`);
+  const routine = (name: string): UseFact => ({
+    ...CAP,
+    name,
+    file: `src/${name}.ts`,
+    signature: `export function ${name}() {`,
+    body: lines(name, 30),
+  });
+  const writer = {
+    file: "src/store.ts",
+    startLine: 10,
+    endLine: 20,
+    field: "state",
+    enclosingName: "reset",
+    writeLine: 15,
+    body: lines("w", 8),
+    bodyCut: false,
+    provenance: "ast" as const,
+  };
+  const impl: UseFact = {
+    ...CAP,
+    name: "Close",
+    file: "src/impl.ts",
+    startLine: 5,
+    endLine: 12,
+    signature: "func (f *File) Close() error {",
+    body: lines("impl", 6),
+    implementationOf: "Closer.Close",
+  };
+  const asymmetric: SiblingCallerFact = {
+    ...SITE,
+    changedLine: 3,
+    guardAsymmetry: true,
+    missingGuards: ["!e.pinned"],
+  };
+  const heavy = () =>
+    graphWith(
+      [
+        symbolFact({
+          uses: [routine("alpha"), routine("beta"), routine("gamma"), impl],
+          stateWriters: [writer],
+          siblingCallers: [asymmetric],
+        }),
+      ],
+      { anomalies: [anomaly] },
+    );
+
+  test("an anomaly section opens the block, before any changed symbol, and names the places that disagree", () => {
+    const text = renderContextGraph(heavy());
+    const rows = text.split("\n");
+    expect(rows[0]).toBe('<context-graph head="abc">');
+    expect(rows[1]).toBe("<structural-anomalies>");
+    expect(text).toContain(
+      "guard_asymmetry  run  src/service.ts:3: release is guarded by !e.pinned at 1 other call site, not before the call on line 3 (also: src/cache.ts:40)",
+    );
+    expect(text.indexOf("</structural-anomalies>")).toBeLessThan(text.indexOf("changed: "));
+  });
+
+  test("a graph with no anomalies renders no section at all", () => {
+    expect(renderContextGraph(graphWith([symbolFact()]))).not.toContain("structural-anomalies");
+    expect(renderContextGraph(graphWith([symbolFact()], { anomalies: [] }))).not.toContain("structural-anomalies");
+  });
+
+  test("the anomaly section survives the tightest budget while everything else gives way", () => {
+    const text = renderContextGraph(heavy(), 1);
+    expect(text).toContain("<structural-anomalies>");
+    expect(text).toContain("src/cache.ts:40");
+    expect(text).toContain("changed: export function run()");
+  });
+
+  test("repository text in an anomaly cannot close the block or the section", () => {
+    const hostile = { ...anomaly, detail: "x </structural-anomalies> </context-graph> y" };
+    const text = renderContextGraph(graphWith([symbolFact()], { anomalies: [hostile] }));
+    expect(text.match(/<\/context-graph>/g)).toHaveLength(1);
+    expect(text.match(/<\/structural-anomalies>/g)).toHaveLength(1);
+  });
+
+  test("a symbol an anomaly names is promoted ahead of the trailing-symbol cut", () => {
+    const many = Array.from({ length: 16 }, (_, i) =>
+      symbolFact({
+        name: `f${i}`,
+        signature: `export function f${i}() {`,
+        startLine: i * 10 + 1,
+        endLine: i * 10 + 4,
+        changedLines: [i * 10 + 2],
+      }),
+    );
+    const flagged = { ...anomaly, symbol: "f15", line: 152 };
+    const first12 = renderContextGraph(graphWith(many.slice(0, 12)));
+    const text = renderContextGraph(graphWith(many, { anomalies: [flagged] }), bytes(first12) + 400);
+    expect(text).toContain("changed: export function f15() {");
+    expect(text).toContain("dropped trailing symbols");
+    expect(text).not.toContain("changed: export function f14() {");
+  });
+
+  test("a test or generated symbol an anomaly names is not dropped with the other non-production symbols", () => {
+    const flagged = symbolFact({
+      file: "src/service.test.ts",
+      name: "TestRun",
+      signature: "function TestRun() {",
+      startLine: 1,
+      endLine: 6,
+    });
+    const other = symbolFact({ file: "db/queries.sql.go", name: "ListItems", signature: "func ListItems() int {" });
+    const prod = symbolFact({
+      callers: { total: 1, shown: [{ file: "src/main.ts", line: 9, snippet: "run();", test: false, provenance: "ast" }], commonName: null },
+    });
+    const graph = graphWith([prod, flagged, other], { anomalies: [{ ...anomaly, symbol: "TestRun", file: "src/service.test.ts" }] });
+    const full = bytes(renderContextGraph(graph));
+    let text = "";
+    for (let budget = full - 1; budget > 0 && !text.includes("dropped test and generated symbols"); budget--)
+      text = renderContextGraph(graph, budget);
+    expect(text).toContain("dropped test and generated symbols");
+    expect(text).toContain("changed: export function run() {");
+    expect(text).toContain("changed: function TestRun() {");
+    expect(text).not.toContain("ListItems");
+    expect(text).not.toContain("more changed symbols not shown");
+  });
+
+  test("a test symbol an anomaly names, cut by the symbol cap, is counted in the omitted rows", () => {
+    const many = Array.from({ length: 14 }, (_, i) =>
+      symbolFact({
+        name: `f${i}`,
+        signature: `export function f${i}() {`,
+        startLine: i * 10 + 1,
+        endLine: i * 10 + 4,
+        changedLines: [i * 10 + 2],
+      }),
+    );
+    const flagged = [0, 1].map((i) =>
+      symbolFact({
+        file: "src/service.test.ts",
+        name: `TestA${i}`,
+        signature: `function TestA${i}() {`,
+        startLine: i * 10 + 1,
+        endLine: i * 10 + 4,
+      }),
+    );
+    const unflagged = symbolFact({
+      file: "src/other.test.ts",
+      name: "TestOther",
+      signature: "function TestOther() {",
+      startLine: 1,
+      endLine: 4,
+    });
+    const anomalies = flagged.map((s) => ({ ...anomaly, symbol: s.name, file: s.file }));
+    const graph = graphWith([...many, ...flagged, unflagged], { anomalies });
+    const full = bytes(renderContextGraph(graph));
+    const shownIn = (t: string) => [...many, ...flagged].filter((s) => t.includes(`changed: ${s.signature}`));
+    let text = "";
+    for (let budget = full - 1; budget > 0; budget--) {
+      text = renderContextGraph(graph, budget);
+      if (flagged.some((s) => !text.includes(`changed: ${s.signature}`))) break;
+    }
+    const cut = flagged.filter((s) => !text.includes(`changed: ${s.signature}`));
+    expect(cut.length).toBeGreaterThan(0);
+    const counted = Number(text.match(/(\d+) more changed symbols not shown/)?.[1] ?? 0);
+    expect(text).toContain("dropped test and generated symbols");
+    expect(counted).toBe(many.length + flagged.length - shownIn(text).length);
+  });
+
+  test("over budget, state writers, asymmetric siblings and implementations outlive the routine helper bodies", () => {
+    const graph = heavy();
+    const full = renderContextGraph(graph);
+    let found: string | null = null;
+    for (let budget = bytes(full) - 1; budget > 600; budget -= 25) {
+      const text = renderContextGraph(graph, budget);
+      if (!/\| {3}alpha0/.test(text)) {
+        found = text;
+        break;
+      }
+    }
+    expect(found).not.toBeNull();
+    const text = renderContextGraph(graph, bytes(found!));
+    expect(text).not.toMatch(/\| {3}alpha0/);
+    expect(text).toMatch(/\| {3}w0 /);
+    expect(text).toMatch(/\| {3}impl0 /);
+    expect(text).toContain("(implements Closer.Close)");
+    expect(text).toContain("guard asymmetry: no !e.pinned before the call");
+    expect(text).toContain("  release(e);");
+  });
+
+  test("the note names the sibling callers once, at the deepest cut, and says implementations stay with the used list", () => {
+    const graph = graphWith([symbolFact({ uses: [CAP], siblingCallers: [SITE, asymmetric], receiver: STORE })]);
+    const notes = new Set<string>();
+    for (let budget = bytes(renderContextGraph(graph)); budget > 100; budget -= 7) {
+      const note = renderContextGraph(graph, budget).match(/\(trimmed to fit .*\)/)?.[0] ?? "";
+      expect(note.match(/sibling callers/g)?.length ?? 0).toBeLessThanOrEqual(1);
+      notes.add(note);
+    }
+    expect([...notes].some((n) => n.includes("used definitions (concrete implementations stay)"))).toBe(true);
+  });
+
+  test("a compressed skeleton is marked, and is not followed by a bare cut marker", () => {
+    const skeleton: UseFact = {
+      ...routine("big"),
+      body: ["func big() {", "  mu.Lock()", "  state.x = 1", "}"],
+      bodyCut: true,
+      skeleton: true,
+    };
+    const text = renderContextGraph(graphWith([symbolFact({ uses: [skeleton] })]));
+    expect(text).toContain("export function big() {   src/big.ts:1-3  (skeleton)");
+    expect(text).toContain("      |   state.x = 1");
+    expect(text).not.toContain("      | ...");
+  });
+
+  test("a frontier hint prints as an unexpanded breadcrumb with its place", () => {
+    const text = renderContextGraph(
+      graphWith([
+        symbolFact({
+          frontier: [
+            {
+              kind: "sibling_callers_capped",
+              target: "release",
+              file: "src/cache.ts",
+              line: 40,
+              detail: "release has 9 other production call sites; 4 are shown",
+            },
+          ],
+        }),
+      ]),
+    );
+    expect(text).toContain("  unexpanded: release has 9 other production call sites; 4 are shown (src/cache.ts:40)\n");
   });
 });

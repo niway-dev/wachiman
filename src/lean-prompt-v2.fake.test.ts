@@ -192,6 +192,14 @@ describe("Arm D prompt", () => {
     expect(reviewTaskV2(false)).not.toContain("context-graph");
   });
 
+  test("with a graph the task asks to reconcile every listed anomaly and to follow the unexpanded breadcrumbs, and without one it says neither", () => {
+    expect(reviewTaskV2(true)).toContain("<structural-anomalies>");
+    expect(reviewTaskV2(true)).toContain("reconcile every anomaly it lists whose symbol is in a file of this part");
+    expect(reviewTaskV2(true)).toContain("unexpanded:");
+    expect(reviewTaskV2(false)).not.toContain("anomal");
+    expect(reviewTaskV2(false)).not.toContain("unexpanded");
+  });
+
   test("with a complete graph the graph block sits after the rules, before the part, the diff last", () => {
     const text = prompt(V2(FULL), FILES, true, 2, GRAPH);
     const at = (needle: string) => {

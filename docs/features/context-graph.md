@@ -52,18 +52,27 @@ the [record](../research/2026-12-12-context-graph-record.md).
    (write sites, implementations, sibling call sites, a cut body, the language-server or second-hop budget; 16 per
    symbol, the rest counted in one hint). The yield anomaly counts a call as mutating only when its name is a verb
    such as `set` or `delete` followed by a capital letter or nothing (`SetState`, not `setup`). Both are in
-   `context-graph.json`; the rendered block shows them from the next layer of the
-   [context graph 5x spec](../specs/2026-12-11-context-graph-5x-and-squad-hygiene-design.md).
+   `context-graph.json` and in the rendered block (step 5).
 4. Resolve a name in the same file, then the same package or directory (Go) or the imported module
    (TypeScript: relative and workspace imports, workspace package names and tsconfig `paths`, then directory
    name), then a unique global definition. An ambiguous name goes to the language server, else is listed with
    its candidates' locations only (`resolve.ts`). A Go standard-library member on a receiver of unknown type
    (`Stdin`, `Run`, `String`, ...: `GO_COMMON_UNTYPED_MEMBERS`) is not asked about when no candidate is in
    the same file or package. Each fact carries its provenance, `ast` or `lsp`.
-5. Render the outline: lines cut to 160 characters, bodies to 40 lines, the block to
-   `WACHIMAN_CONTEXT_GRAPH_BYTES`, trimmed from the end in the order changed symbols, used bodies, receiver
-   fields, callers, tests (`render.ts`). Caps: symbols 24, uses 8, callers 6, tests 5, fields 24, language
-   server questions 20, second hop 6 (`DEFAULT_GRAPH_CAPS`).
+5. Render the outline (`render.ts`): lines cut to 160 characters, bodies to 40 lines, the block to
+   `WACHIMAN_CONTEXT_GRAPH_BYTES`. The block opens with `<structural-anomalies>`, one line per anomaly with the
+   places that disagree; the section is never trimmed, and a symbol an anomaly names is ranked first so the
+   symbol cut cannot drop it. Per symbol, a guard-asymmetric sibling call site carries a
+   `guard asymmetry: no <predicate> before the call` line, a concrete implementation of an interface method is
+   marked `(implements Iface.Method)`, a compressed body is marked `(skeleton)`, and each frontier hint is an
+   `unexpanded:` line with its place, so the reviewer knows where to read on. A skeleton is short by design and is not also marked as cut; the `unexpanded:` line says where the rest is. The section's own tags are the engine's: only the repository text between them is defanged. Without the used list, concrete implementations stay, because they are what the call runs. Over budget, routine detail goes
+   first, in this order: tests, callers, receiver fields, helper bodies cut to 20, 10 and 5 lines, second hops
+   past the first 8 symbols, sibling sites with no asymmetry, helper bodies to 2 lines and then none, the
+   remaining second hops. Only then does the outline give up what the graph computed: state writers past the
+   first 8 symbols, the bodies of state writers and implementations (10, 4, 0 lines), the used list (implementations
+   stay), the `unexpanded:` lines, the remaining state writers, sibling sites, receivers, removed rows and trailing
+   symbols. Caps: symbols 24, uses 8, callers 6, tests 5, fields 24, language server questions 20, second hop 6,
+   anomalies 24 (`DEFAULT_GRAPH_CAPS`).
 6. The block goes before every per-part block of each prompt, and the prompt tells the reviewer to start from
    it and read by line range what it still needs, instead of every changed file in full. The verifier gets the
    same block after its diff. `context-graph.json` is written beside `evidence.json` with a provenance per
@@ -112,6 +121,20 @@ the [record](../research/2026-12-12-context-graph-record.md).
   consumer runs Wachiman with their own key and nothing else). *Reopen when:* a language without a vendored
   grammar becomes most of the reviewed pull requests, or a PR in Python, Java or Rust enters a benchmark set
   (add its grammar).
+- **The anomaly section is never trimmed, and routine helper bodies go before the facts the graph computed.**
+  The computed contradictions (anomalies, state writers, guard-asymmetric siblings, concrete implementations) are what
+  the reviewer cannot get by reading a hunk; a helper body is easy to read again with a range read, and an
+  `unexpanded:` line says where. The prompt asks Patrol to reconcile every listed anomaly
+  (`reviewTaskV2(true)`; `reviewTaskV2(false)` and the graph-off prompts are unchanged). Under the budget the trim goes
+  in this order: test bodies, callers, receiver fields, routine body lines (20, 10, 5), routine second hops past the
+  first 8 symbols, sibling callers without a guard asymmetry, remaining routine bodies and second hops, state writers
+  past the first 8 symbols, state writer and implementation bodies, used definitions (concrete implementations stay),
+  `unexpanded:` breadcrumbs, then the rest of the writers, sibling callers and receiver fields. A test or generated
+  symbol an anomaly names survives the non-production drop, and counts in the omitted rows if the symbol cap cuts it.
+  *Rejected:* trimming the
+  outline uniformly (it cut the writers and sibling sites the anomalies point at before the bodies around them).
+  *Reopen when:* a block with an anomaly section regularly exceeds the byte budget on its own (the section's
+  size, not its priority, is the problem).
 - **Names with 50 or more references are dropped, not capped:** 420 of 625 listed sites were under such names.
 - **On by default before its gate ran.** The owner turned it on on 2026-12-06; the gate is a check on the
   default, not a condition for it, as for the [verifier](verify.md). *Reopen when:* the gate fails twice on
