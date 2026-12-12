@@ -1507,21 +1507,21 @@ const UNVERIFIED = " ⚠️ A citation did not resolve in the head.";
 /** A closed contract on one line: the action and where it is, what it does, how it fails, the lines behind it. */
 function closedLine(c: Contract) {
   const effect = c.visible_effect ?? c.before_after ?? c.equivalent_path;
-  const parts = [`- ${oneLine(c.action, 160)} (${code([c.location])})`];
-  if (effect) parts.push(` — ${sentence(effect)}`);
-  if (c.failure_mode) parts.push(` If it fails: ${sentence(c.failure_mode, 200)}`);
+  const parts = [`- ${sanitiseMarkdown(oneLine(c.action, 160))} (${code([c.location])})`];
+  if (effect) parts.push(` — ${sanitiseMarkdown(sentence(effect))}`);
+  if (c.failure_mode) parts.push(` If it fails: ${sanitiseMarkdown(sentence(c.failure_mode, 200))}`);
   if (c.evidence.length > 0) parts.push(` Evidence: ${code(c.evidence)}.`);
   if (c.evidence_checked === false) parts.push(UNVERIFIED);
-  return sanitiseMarkdown(parts.join(""));
+  return parts.join("");
 }
 
 /** An open contract as a question for the author, with the files that would answer it. */
 function openLine(c: Contract) {
   const question = c.open_question ?? "Not answered from the files the reviewer could read.";
-  const parts = [`- ${oneLine(c.action, 160)} (${code([c.location])}) — ${sentence(question)}`];
+  const parts = [`- ${sanitiseMarkdown(oneLine(c.action, 160))} (${code([c.location])}) — ${sanitiseMarkdown(sentence(question))}`];
   if (c.candidates?.length) parts.push(` Files that would answer it: ${code(c.candidates.slice(0, 6))}.`);
   if (c.evidence_checked === false) parts.push(UNVERIFIED);
-  return sanitiseMarkdown(parts.join(""));
+  return parts.join("");
 }
 
 /**
@@ -3621,7 +3621,9 @@ export function criticalPathsOf(
 }
 
 function criticalPathsSection(critical: readonly CriticalPath[]): string {
-  const listed = critical.slice(0, MAX_CRITICAL_LISTED).map((c) => `- \`${neutralise(c.path)}\`: ${neutralise(c.reason)}`);
+  const listed = critical
+    .slice(0, MAX_CRITICAL_LISTED)
+    .map((c) => `- \`${sanitiseMarkdown(c.path).replaceAll("`", "'")}\`: ${sanitiseMarkdown(c.reason)}`);
   const more = critical.length - listed.length;
   return [
     `**Critical paths in this change** (from \`${SETTINGS_PATH}\` at the base commit): a person should read these before merging, since nothing was reviewed.`,
@@ -8191,7 +8193,7 @@ export async function answer(deps: Deps, repo: string, pr: number, question: str
     });
   } else {
     if (asker === undefined) throw new Error(`The agent did not answer (${result?.terminalReason ?? failure}).`);
-    text = `Wachiman could not answer this question (${neutralise(result?.terminalReason ?? failure)}). It still counts toward the question budget.`;
+    text = `Wachiman could not answer this question (${sanitiseMarkdown(result?.terminalReason ?? failure)}). It still counts toward the question budget.`;
   }
   let body = build(text);
   // An answer to someone but the operator that leaks is replaced by a note: its cost is still recorded.

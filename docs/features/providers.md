@@ -95,14 +95,21 @@ Codex-only flags (`WACHIMAN_PRICE_PER_MTOK`, the Codex dry run, `WACHIMAN_K9_PRO
   token (then drop the dollar guard for it and bound by work only); or the owner wants a fallback or a spend cap
   across both credentials.
 - **Two-layer outgoing secret guard: refuse on configured secrets and provider key shapes, redact generic shapes.**
-  Configured environment/provider secrets of length ≥ 12 are checked in literal, reversed, 3-alignment
-  base64/base64url, hex (contiguous, space- or colon-separated), percent-/`\xNN`/`\uXXXX`-encoded,
-  whitespace-split, and alphanumeric-split forms (`src/secrets.ts`), and a hit throws before anything posts.
-  Only after that check passes are generic credential patterns redacted to `[REDACTED]` (skipping HTML
-  comments so engine markers stay intact; memory proposals carrying one are dropped rather than mutated to a
-  broken digest). *Rejected:* aborting the whole review on generic fixture tokens; entropy-based scanning
-  (false positives on commit SHAs/hashes). *Reopen when:* a false positive redacts non-secret prose, a
-  consumer wants hard refusal on generic shapes, or a realistic secret is shorter than 12 characters.
+  Layer 1 (`containsSecretValue` + `envSecrets` in `src/secrets.ts`) always runs before Layer 2
+  (`redactGenericSecrets`) so a leaked runner credential aborts posting instead of being silently
+  redacted. Configured environment/provider secrets of length ≥ 12 (the floor avoids spurious stripped
+  matches on short non-secret strings while covering every real token format) are checked in literal,
+  reversed, 3-alignment base64/base64url, hex (contiguous, space- or colon-separated),
+  percent-/`\xNN`/`\uXXXX`-encoded, whitespace-/U+200B-stripped, and alphanumeric-split forms (stripping
+  U+200B ensures secrets altered by `sanitiseMarkdown` still match). Only after that check passes are
+  generic credential patterns redacted to `[REDACTED]` (with linear-time PEM scanning, including
+  single-line or JSON-escaped truncated PEM blocks). Redaction skips HTML comments so signed engine
+  markers (`<!-- wachi:... -->`) are never altered; because model text passes `neutralise` first, model
+  output cannot hide a token inside a real HTML comment. Memory proposals carrying a generic token are
+  dropped rather than mutated to a broken digest. *Rejected:* aborting the whole review on generic
+  fixture tokens; entropy-based scanning (false positives on commit SHAs/hashes). *Reopen when:* a false
+  positive redacts non-secret prose, a consumer wants hard refusal on generic shapes, or a realistic secret
+  is shorter than 12 characters.
 Codex's decisions (sandbox, pinned models, not in CI, no dollar cap, K9 only locally) are in
 [Codex provider](codex-provider.md#decisions).
 

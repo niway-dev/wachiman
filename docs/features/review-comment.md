@@ -111,15 +111,20 @@ unreachable, rate-limited or failing) fails the job and stays in its log.
 - **GitHub-posted model Markdown defuses images, media HTML tags, and `@mentions` unconditionally, while keeping normal links.**
   Markdown image openers (`![`), media/embed HTML tags (`<img>`, `<image>`, `<picture>`, `<source>`,
   `<svg>`, `<video>`, `<audio>`, `<iframe>`, `<embed>`, `<object>`, `<input>`), and `@mentions`
-  (including `&#64;`, `&#x40;`, `&commat;` outside words and dotted-host `http(s)://` URLs) are defused
-  everywhere with U+200B — including inside code blocks and spans, matching `src/fidelity/inert.ts` — so
-  Markdown parser differentials with GitHub's renderer cannot bypass the filter. Visual rendering stays
-  readable; the trade-off is that text copied from a code block containing `![`, `<img`, or `@foo` carries
-  U+200B. Normal `[text](url)` links stay clickable for docs/RFC citations. `neutralise` stays
-  HTML-comment-only so terminal/prompt sinks and the memory-proposal check do not gain invisible
-  characters. *Rejected:* emulating GitHub's code-span/fence parser (7 confirmed parser-differential
-  bypasses); stripping all external links; mutating `neutralise` globally. *Reopen when:* a phishing link
-  causes an incident, copied code with U+200B causes friction, or GitHub strips U+200B before parsing.
+  (including `&#64;`, `&#x40;`, `&commat;`) are defused everywhere with U+200B — including inside code
+  blocks and spans, matching `src/fidelity/inert.ts` — so Markdown parser differentials with GitHub's
+  renderer cannot bypass the filter. Dotted-host `http(s)://` URLs are skipped by a single-pass matcher
+  (stopping before Markdown delimiters `` ` ``, `*`, `~` and shielding only `@` directly after `/`, `?`,
+  or an alphanumeric character) so links such as `https://www.npmjs.com/package/@clack/prompts` stay
+  clickable while `` `https://a.b/x`@admin ``, `**https://a.b/x**@admin`, and `_https://a.b/x_@admin`
+  still defuse `@admin`. Visual rendering stays readable; the trade-off is that text copied from a code
+  block containing `![`, `<img`, or `@foo` carries U+200B (engine-generated path code spans in contract
+  lines keep paths intact so scoped paths like `packages/@acme/ui/a.ts` remain copy-pasteable). Normal
+  `[text](url)` links stay clickable for docs/RFC citations. `neutralise` stays HTML-comment-only so
+  terminal/prompt sinks and the memory-proposal check do not gain invisible characters. *Rejected:*
+  emulating GitHub's code-span/fence parser (7 confirmed parser-differential bypasses); stripping all
+  external links; mutating `neutralise` globally. *Reopen when:* a phishing link causes an incident,
+  copied code with U+200B causes friction, or GitHub strips U+200B before parsing.
 
 ## Gotchas
 

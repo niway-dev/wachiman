@@ -2,7 +2,18 @@ import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { comment, GhError, marker, review, SIGNATURE, threadReplies, type Deps, type GhFn, type ReviewOutput } from "./engine";
+import {
+  comment,
+  GhError,
+  marker,
+  renderContracts,
+  review,
+  SIGNATURE,
+  threadReplies,
+  type Deps,
+  type GhFn,
+  type ReviewOutput,
+} from "./engine";
 import type { ProviderAdapter, ProviderResult } from "./providers/types";
 import { explicitConfig } from "./test-config";
 
@@ -218,7 +229,6 @@ describe("outgoing model sanitisation and secret guard (#11)", () => {
     const runnerGhToken = ["ghs", "RunnerSecretToken0123456789abcdef5678"].join("_");
     const genericGh = ["ghp", "fedcba9876543210fedcba9876543210fedc"].join("_");
 
-    // Operator answer: sanitised + generic token redacted
     const postedOp: Posted = { reviews: [], replies: [], comments: [] };
     const opProvider = new ScriptedProvider([
       {
@@ -244,7 +254,6 @@ describe("outgoing model sanitisation and secret guard (#11)", () => {
     expect(opBody).not.toContain(genericGh);
     expect(opBody).toContain("[REDACTED]");
 
-    // Collaborator answer leaking real env GH_TOKEN: withheld with notice
     const postedCollab: Posted = { reviews: [], replies: [], comments: [] };
     const collabProvider = new ScriptedProvider([
       {
@@ -364,7 +373,22 @@ describe("outgoing model sanitisation and secret guard (#11)", () => {
     expect(replyBody).toContain("&commat;\u200berin");
     expect(replyBody).not.toContain(genericGh);
     expect(replyBody).toContain("[REDACTED]_x");
-    // The memory proposal containing the token was dropped rather than mutated into a broken digest.
     expect(replyBody).toContain("No memory entry was proposed");
+  });
+
+  test("renderContracts preserves scoped @ paths in code spans while sanitising prose fields", () => {
+    const rendered = renderContracts([
+      {
+        status: "closed",
+        action: "Ping @alice with ![img](https://evil.example/c.png)",
+        location: "packages/@acme/ui/a.ts:3",
+        visible_effect: "Notifies @bob",
+        evidence: ["packages/@acme/ui/a.ts:3"],
+      },
+    ]);
+    expect(rendered).toContain("`packages/@acme/ui/a.ts:3`");
+    expect(rendered).not.toContain("![img]");
+    expect(rendered).toContain("@\u200balice");
+    expect(rendered).toContain("@\u200bbob");
   });
 });

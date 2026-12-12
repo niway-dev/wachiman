@@ -1,21 +1,7 @@
-/**
- * Outgoing credential checks and redaction (docs/features/providers.md, Decisions).
- *
- * Layer 1 (`containsSecretValue` + `envSecrets`): hard refusal when any text to be posted contains
- * a configured environment/provider secret in literal or obfuscated form (reversed, base64/base64url
- * at all 3 byte alignments, hex, percent-/`\xNN`/`\uXXXX`-encoded, whitespace-split, or
- * non-alphanumeric-split).
- *
- * Layer 2 (`redactGenericSecrets`): replaces non-environment credential shapes (GitHub tokens, AWS
- * access keys, Slack tokens, Google API keys, PEM private keys) with `[REDACTED]` outside HTML
- * comments so engine markers/receipts are never altered. Always run Layer 1 before Layer 2 so a
- * leaked runner secret aborts posting instead of being silently redacted.
- */
+/** Outgoing credential guard and generic-token redaction (docs/features/providers.md, "Decisions"). */
 
-/** Shortest secret length eligible for obfuscation checks (avoids spurious matches on short test stubs). */
 export const MIN_OBFUSCATED_SECRET_LENGTH = 12;
 
-/** Environment variables that may hold a credential in the engine process. */
 export const ENGINE_SECRET_ENV_VARS = [
   "ANTHROPIC_API_KEY",
   "CLAUDE_CODE_OAUTH_TOKEN",
@@ -27,7 +13,6 @@ export const ENGINE_SECRET_ENV_VARS = [
   "ACTIONS_ID_TOKEN_REQUEST_TOKEN",
 ] as const;
 
-/** Collects configured engine/provider secret values from `env` (length >= MIN_OBFUSCATED_SECRET_LENGTH). */
 export function envSecrets(env: Record<string, string | undefined> = process.env): string[] {
   const out: string[] = [];
   for (const name of ENGINE_SECRET_ENV_VARS) {
@@ -39,7 +24,6 @@ export function envSecrets(env: Record<string, string | undefined> = process.env
 
 const reverseString = (s: string) => [...s].reverse().join("");
 
-/** Decodes `%XX`, `\xNN`, and `\uXXXX` escapes without throwing on malformed sequences. */
 function decodeEscapes(text: string): string {
   let out = text;
   if (out.includes("%")) {
@@ -90,12 +74,7 @@ function buildVariants(secret: string): SecretVariants {
   };
 }
 
-/**
- * True when any text in `texts` holds any secret in `secrets` verbatim, or — for secrets of length
- * >= MIN_OBFUSCATED_SECRET_LENGTH — in reversed, base64/base64url (any 3-byte alignment), hex
- * (contiguous, space- or colon-separated), percent-/`\xNN`/`\uXXXX`-encoded, whitespace-split, or
- * punctuation-split form.
- */
+/** See docs/features/providers.md ("Decisions"). */
 export function containsSecretValue(texts: readonly string[], secrets: readonly string[]): boolean {
   const values = secrets.filter((v) => v !== "");
   if (values.length === 0 || texts.length === 0) return false;
@@ -111,15 +90,16 @@ export function containsSecretValue(texts: readonly string[], secrets: readonly 
     }
     if (longVariants.length === 0) continue;
 
-    const tDecoded = decodeEscapes(t);
-    const tNoWs = t.replace(/\s+/g, "");
-    const tDecodedNoWs = tDecoded === t ? tNoWs : tDecoded.replace(/\s+/g, "");
-    const tHex = t.replace(/[\s:]+/g, "").toLowerCase();
+    const tNoZwsp = t.replaceAll("\u200b", "");
+    const tDecoded = decodeEscapes(tNoZwsp);
+    const tNoWs = tNoZwsp.replace(/\s+/g, "");
+    const tDecodedNoWs = tDecoded === tNoZwsp ? tNoWs : tDecoded.replace(/\s+/g, "");
+    const tHex = tNoZwsp.replace(/[\s:]+/g, "").toLowerCase();
     const tAlnum = tDecoded.replace(/[^A-Za-z0-9]/g, "");
 
     for (const v of longVariants) {
-      if (tDecoded.includes(v.exact) || tNoWs.includes(v.exact) || tDecodedNoWs.includes(v.exact)) return true;
-      if (t.includes(v.rev) || tDecoded.includes(v.rev) || tNoWs.includes(v.rev) || tDecodedNoWs.includes(v.rev)) return true;
+      if (tNoZwsp.includes(v.exact) || tDecoded.includes(v.exact) || tNoWs.includes(v.exact) || tDecodedNoWs.includes(v.exact)) return true;
+      if (tNoZwsp.includes(v.rev) || tDecoded.includes(v.rev) || tNoWs.includes(v.rev) || tDecodedNoWs.includes(v.rev)) return true;
       if (tHex.includes(v.hex)) return true;
       for (const b of v.b64s) {
         if (tNoWs.includes(b) || tDecodedNoWs.includes(b)) return true;
@@ -132,9 +112,8 @@ export function containsSecretValue(texts: readonly string[], secrets: readonly 
 
 const PEM_BEGIN = /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----/g;
 const PEM_END = /-----END [A-Z0-9 ]*PRIVATE KEY-----/g;
-const PEM_TRUNCATED_BODY = /[ \t]*\r?\n[A-Za-z0-9+/=\r\n]{32,}/y;
+const PEM_TRUNCATED_BODY = /(?:[ \t]*(?:\r?\n|\\n)|[ \t]+)[A-Za-z0-9+/=\r\n\\]{32,}/y;
 
-/** Linear-time redaction of complete or truncated PEM private key blocks. */
 function redactPemPrivateKeys(text: string): string {
   if (!text.includes("PRIVATE KEY-----")) return text;
   let out = "";
@@ -189,10 +168,7 @@ function redactSegment(segment: string): string {
   return out;
 }
 
-/**
- * Replaces generic credential shapes with `[REDACTED]`, skipping HTML comments so engine markers
- * (`<!-- wachi:... -->`) are never altered.
- */
+/** See docs/features/providers.md ("Decisions"). */
 export function redactGenericSecrets(text: string): string {
   const parts = text.split(/(<!--[\s\S]*?-->)/g);
   for (let i = 0; i < parts.length; i += 2) {

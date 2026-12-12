@@ -136,8 +136,16 @@ describe("sanitiseMarkdown", () => {
       `See [MDN docs](https://developer.mozilla.org/en-US/docs/Web) and [@${ZWSP}clack/prompts](https://www.npmjs.com/package/@clack/prompts) and https://medium.com/@author/post`,
     );
 
-    // Fake URLs without a dotted host cannot shield a @mention.
-    for (const fake of ["https://(@admin", "https://x/@admin", "https://x.@admin"]) {
+    for (const fake of [
+      "https://(@admin",
+      "https://x/@admin",
+      "https://x.@admin",
+      "`https://a.b/x`@admin",
+      "**https://a.b/x**@admin",
+      "_https://a.b/x_@admin",
+      "~~https://a.b/x~~@admin",
+      "_italic_@admin",
+    ]) {
       expect(sanitiseMarkdown(fake)).toContain(`@${ZWSP}admin`);
     }
   });

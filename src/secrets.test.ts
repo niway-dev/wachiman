@@ -53,12 +53,14 @@ describe("containsSecretValue", () => {
     const quoted = `"${SYNTHETIC_KEY.slice(0, 20)}" + "${SYNTHETIC_KEY.slice(20)}"`;
     const revSplit = [...SYNTHETIC_KEY].reverse().join(" ");
     const short12 = "Secret12Char";
+    const withMention = "tok_@secret123456";
 
     expect(containsSecretValue([lineSplit], [SYNTHETIC_KEY])).toBe(true);
     expect(containsSecretValue([punctuated], [SYNTHETIC_KEY])).toBe(true);
     expect(containsSecretValue([quoted], [SYNTHETIC_KEY])).toBe(true);
     expect(containsSecretValue([revSplit], [SYNTHETIC_KEY])).toBe(true);
     expect(containsSecretValue([[...short12].join("\u200b")], [short12])).toBe(true);
+    expect(containsSecretValue(["tok_@\u200bsecret123456"], [withMention])).toBe(true);
   });
 
   test("does not run obfuscation transforms on very short values (< 12 chars)", () => {
@@ -108,10 +110,14 @@ describe("redactGenericSecrets", () => {
     expect(out.match(/\[REDACTED\]/g)?.length).toBe(6);
   });
 
-  test("redacts truncated PEM private keys without an END marker in linear time", () => {
+  test("redacts truncated PEM private keys without an END marker (multiline, single-line, and JSON-escaped) in linear time", () => {
     const beginHeader = "-----BEGIN " + "PRIVATE KEY-----";
     const truncated = `${beginHeader}\nMIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC`;
+    const oneLine = `${beginHeader} MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC`;
+    const jsonEscaped = `${beginHeader}\\nMIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC`;
     expect(redactGenericSecrets(truncated)).toBe("[REDACTED]");
+    expect(redactGenericSecrets(oneLine)).toBe("[REDACTED]");
+    expect(redactGenericSecrets(jsonEscaped)).toBe("[REDACTED]");
 
     const start = performance.now();
     const pathological = `${beginHeader}\n`.repeat(5_000);

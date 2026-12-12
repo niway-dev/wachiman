@@ -60,14 +60,16 @@ sentence says otherwise. If an assumption does not hold for your repository, do 
   error) if any text it would post (the review body, its inline comments, thread replies, refusal
   notices and answers) contains any configured credential in the engine's environment
   (`ANTHROPIC_API_KEY`, `CLAUDE_CODE_OAUTH_TOKEN`, `OPENAI_API_KEY`, `GH_TOKEN`, `GITHUB_TOKEN`,
-  `TYPESAFE_API_KEY`, `WACHIMAN_LEDGER_TOKEN`, `ACTIONS_ID_TOKEN_REQUEST_TOKEN`) — verbatim or in
-  reversed, base64/base64url, hex, percent-encoded, or whitespace-/punctuation-split form — or
-  anything shaped like a provider API key (`sk-ant-…` for Claude Code, `sk-…` for Codex). After
-  that refusal check passes, common non-environment credential shapes (GitHub `ghp_`/`ghs_`/`gho_`/
-  `ghu_`/`ghr_`/`github_pat_`, AWS `AKIA`/`ASIA`, Slack `xox*-`, Google `AIza`, and PEM private
-  keys) are redacted to `[REDACTED]` before posting. It is not a general entropy scanner and novel
-  encodings (such as custom ciphers) can still bypass it. Text that merely looks like a provider
-  API key (an example `sk-ant-…` key in a diff, say) still stops the post.
+  `TYPESAFE_API_KEY`, `WACHIMAN_LEDGER_TOKEN`, `ACTIONS_ID_TOKEN_REQUEST_TOKEN`) — verbatim (for the
+  active provider credential of any length, and for other engine environment credentials of at least
+  12 characters) or in reversed, base64/base64url, hex, percent-/`\xNN`/`\uXXXX`-encoded, or
+  whitespace-/punctuation-split form (for values of at least 12 characters) — or anything shaped like
+  a provider API key (`sk-ant-…` for Claude Code, `sk-…` for Codex). After that refusal check passes,
+  common non-environment credential shapes (GitHub `ghp_`/`ghs_`/`gho_`/`ghu_`/`ghr_`/`github_pat_`,
+  AWS `AKIA`/`ASIA`, Slack `xox*-`, Google `AIza`, and PEM private keys) are redacted to `[REDACTED]`
+  before posting. It is not a general entropy scanner and novel encodings (such as custom ciphers)
+  can still bypass it. Text that merely looks like a provider API key (an example `sk-ant-…` key in
+  a diff, say) still stops the post.
 - **A subscription token instead of a key.** The reusable workflow also accepts
   `CLAUDE_CODE_OAUTH_TOKEN`, a token made with `claude setup-token`
   ([Anthropic's page](https://code.claude.com/docs/en/authentication#generate-a-long-lived-token)).
