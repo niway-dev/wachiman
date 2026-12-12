@@ -204,6 +204,14 @@ describe("patrol-v2: the prompt", () => {
     expect(text.replace(`\n\n${section}`, "")).toBe(prompt(ctx()));
   });
 
+  test("patrol-v2 hunk ledger flags log-error-but-return-success branches and requires checking the caller before marking safe", () => {
+    const text = prompt(ctx({ patrolV2: true }));
+    expect(text).toContain("logs an error (ERR/error/warn)");
+    expect(text).toContain("returns a success sentinel (true, nil, ok, 200)");
+    expect(text).toContain('"The error is logged" or "another path retries later"');
+    expect(text).toContain("Check the caller before marking the branch safe.");
+  });
+
   test("a binary-only batch has no hunk, so no section", () => {
     const binary = { ...file, filename: "assets/icon.png", patch: undefined };
     expect(prompt(ctx({ patrolV2: true }), [binary])).not.toContain("## Hunk ledger");

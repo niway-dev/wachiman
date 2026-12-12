@@ -541,4 +541,9 @@ describe("the squad's schemas and prompts", () => {
     for (const unit of K9_UNITS) expect(PLAYBOOK_IDS.map(String)).toContain(unit.id);
     expect([...PLAYBOOK_IDS].sort()).toEqual(["between", "outside", "settle", "twice"]);
   });
+
+  test("the between playbook covers hidden log-error-but-return-success failures", () => {
+    const prompt = buildSpecialistPrompt({ ...framing, task: task({ playbook: "between" }) });
+    expect(prompt).toContain("logging an error while returning a success value to a caller");
+  });
 });

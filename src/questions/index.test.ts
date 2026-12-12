@@ -12,13 +12,14 @@ const file = (filename: string, ...added: string[]): ReviewFile => ({
 const ids = (files: ReviewFile[]) => selectQuestions(files).map((q) => q.id);
 
 describe("the registry", () => {
-  test("holds the five questions once each, in a fixed order", () => {
+  test("holds the six questions once each, in a fixed order", () => {
     expect(QUESTIONS.map((q) => q.id)).toEqual([
       "destructive-step",
       "read-error-as-empty",
       "overlapping-calls",
       "bounded-wait",
       "stale-write-back",
+      "log-error-return-success",
     ]);
   });
 
@@ -81,6 +82,7 @@ describe("selectQuestions", () => {
       "overlapping-calls": file("src/main/c.ts", "  const v = await load();", "  this.cache.set(key, v);"),
       "bounded-wait": file("src/main/d.ts", "const PROBE_TIMEOUT_MS = 2000;"),
       "stale-write-back": file("src/main/e.ts", "  await writeIdentity(dir, pendingName);"),
+      "log-error-return-success": file("src/main/f.ts", '  logger.error("init failed", err);', "  return true;"),
     };
     for (const [id, f] of Object.entries(shown)) expect(ids([f])).toContain(id);
   });
