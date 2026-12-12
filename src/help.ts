@@ -475,7 +475,7 @@ const ledgerPageWithSubs: Page = { ...ledgerRoot, options: undefined, subs: ledg
 const usageImportPage: Page = {
   usage: "wachiman usage import",
   summary:
-    "Copy every run file under ~/.wachiman/history into the local usage log, once each. Imported runs have no credential (shown as unknown) and no calls; what a run file lacks stays empty. A second run adds nothing. Prints a count; the first-run notice goes to standard error when this creates the log.",
+    "Copy every run file under ~/.wachiman/history into the local usage log, once each. Imported runs have no credential (shown as unknown) and no calls; what a run file lacks stays empty. A second run adds nothing, and neither does a run the log already holds from the live recording. Prints a count; the first-run notice goes to standard error when this creates the log.",
   env: [HOME_ENV],
   exit: [
     ["0", "Done, including when there is nothing to import"],
@@ -485,11 +485,32 @@ const usageImportPage: Page = {
   examples: ["wachiman usage import"],
   docs: `${DOCS}/usage-log.md`,
 };
+const usageRepairPage: Page = {
+  usage: "wachiman usage repair",
+  summary:
+    "Delete the imported runs that the usage log already holds from the live recording (a log that ran `usage import` after a version that records live counted those reviews twice). Prints how many rows it deleted and how much spend they had added. Live runs and run files are never touched; a second run deletes nothing.",
+  env: [HOME_ENV],
+  exit: [
+    ["0", "Done, including when there is nothing to repair"],
+    ["1", "The usage log could not be opened or written, or a history --forget did not finish"],
+    ["2", "Usage error"],
+  ],
+  examples: ["wachiman usage repair"],
+  docs: `${DOCS}/usage-log.md#repair-a-log-that-already-has-duplicates`,
+};
 const usagePage: Page = {
   ...usageImportPage,
-  usage: "wachiman usage import",
+  usage: "wachiman usage import | repair",
+  summary:
+    "Manage the local usage log: `import` copies saved run files into it once each (skipping runs it already recorded live), and `repair` deletes imported runs that a live run already holds.",
+  exit: [
+    ["0", "Done, including when there is nothing to do"],
+    ["1", "The usage log could not be opened or written, or a history --forget did not finish or ran during the import"],
+    ["2", "Usage error"],
+  ],
+  examples: ["wachiman usage import", "wachiman usage repair"],
   options: undefined,
-  subs: { import: usageImportPage },
+  subs: { import: usageImportPage, repair: usageRepairPage },
 };
 
 const setupPage: Page = {
@@ -1225,7 +1246,7 @@ export function rootHelp(paint: Paint = plain): string {
       ["status", "Show local usage and estimated cost"],
       ["dashboard", "Export a local usage dashboard"],
       ["ledger", "Download GitHub Actions spend from the ledger"],
-      ["usage", "Import saved runs into the local usage log"],
+      ["usage", "Import saved runs into the local usage log, or repair duplicates"],
       ["pr-state", "Read what Wachiman needs next on a pull request"],
     ]),
     "",

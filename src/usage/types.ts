@@ -64,6 +64,12 @@ export interface ImportResult {
   interrupted: boolean;
 }
 
+/** What `usage repair` reports: the imported runs it deleted because a live row already holds them, and the spend those rows had added. */
+export interface RepairResult {
+  removed: number;
+  spendUsd: number;
+}
+
 // Usage log record, "Forget".
 export interface ForgetPending {
   all: boolean;

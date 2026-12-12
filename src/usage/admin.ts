@@ -1,4 +1,4 @@
-/** `wachiman usage import` (AC10) and the usage half of `history --forget` (AC11). Loaded only by `src/usage-admin.ts`. */
+/** `wachiman usage import` (AC10), `wachiman usage repair` and the usage half of `history --forget` (AC11). Loaded only by `src/usage-admin.ts`. */
 import type { Database } from "bun:sqlite";
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, rmSync } from "node:fs";
@@ -19,8 +19,9 @@ import { countForgettable, deleteProjectRuns, deleteProjects, getRunState } from
 import { describeMachine, ensureMachine, newId } from "./identity.ts";
 import { claimNotice, NOTICE } from "./notice.ts";
 import type { FileRow, FindingRow, MachineRow, ProjectRow, RunRow, SpillLine } from "./rows.ts";
-import type { ForgetPending, ForgetResult, ImportResult } from "./types.ts";
-import { drainSpill, spillDir, spillFileCount } from "./spill.ts";
+import type { ForgetPending, ForgetResult, ImportResult, RepairResult } from "./types.ts";
+import { pairTwins, storedRuns, type TwinKey } from "./twins.ts";
+import { drainSpill, importSpill, newProcessState, spillDir, spillFileCount } from "./spill.ts";
 
 const BUSY_TIMEOUT_MS = 2000;
 
@@ -110,7 +111,7 @@ export class ForgetRunning extends Error {
 
 export function importHistory(
   env: Record<string, string | undefined>,
-  io: { warn: (line: string) => void; now?: () => Date; beforeApply?: () => void },
+  io: { warn: (line: string) => void; now?: () => Date; beforeApply?: () => void; isAlive?: (pid: number) => boolean },
 ): ImportResult {
   const home = wachimanHome(env);
   const now = io.now ?? (() => new Date());
@@ -120,32 +121,118 @@ export function importHistory(
     const pending = forgetInProgress(db);
     if (pending) throw new ForgetRunning(pending);
     if (claimNotice(db, now())) io.warn(NOTICE);
-    const machine = machineOf(db, now());
+    const generation = forgetGeneration(db);
     const root = historyRoot(home);
     const result: ImportResult = { imported: 0, skipped: 0, invalid: 0, interrupted: false };
-    const generation = forgetGeneration(db);
+    const machine = machineOf(db, now());
+    const entries: { line: SpillLine; usageRunId: string | undefined }[] = [];
     for (const key of listKeys(root)) {
       for (const { path: file, run } of readRunEntries(root, key, io.warn)) {
-        let line: SpillLine;
         try {
-          line = lineOfHistoryRun(run, machine);
+          entries.push({
+            line: lineOfHistoryRun(run, machine),
+            usageRunId: typeof run.usageRunId === "string" ? run.usageRunId : undefined,
+          });
         } catch (error) {
           result.invalid++;
           io.warn(`usage import: ${file} skipped (${error instanceof Error ? error.message : String(error)})`);
-          continue;
         }
-        if (getRunState.runSync(db, { id: line.run.id })) {
-          result.skipped++;
-          continue;
-        }
-        io.beforeApply?.();
-        if (!applied(db, line, generation)) {
-          result.interrupted = true;
-          return result;
-        }
-        result.imported++;
       }
     }
+    // See docs/features/usage-log.md, "Decisions".
+    applyWaitingSpill(db, home, now(), io, "usage import");
+    // Exact match by usageRunId, content match otherwise: docs/features/usage-log.md, "Decisions".
+    const hasRow = (id: string) => Boolean(getRunState.runSync(db, { id }));
+    const named = entries.map((e) => e.usageRunId !== undefined && hasRow(e.usageRunId));
+    // See docs/features/usage-log.md, "Decisions".
+    const claimed = new Set(entries.flatMap((e, i) => (named[i] ? [e.usageRunId!] : [])));
+    const unnamed = new Map<string, SpillLine>();
+    for (const e of entries) if (e.usageRunId === undefined && !hasRow(e.line.run.id)) unnamed.set(e.line.run.id, e.line);
+    const ids = [...unnamed.keys()];
+    const twins = pairTwins(
+      ids.map((id) => keyOf(unnamed.get(id)!)),
+      storedRuns(db, 0).filter((r) => !claimed.has(r.id)),
+    );
+    const twinned = new Set([...twins.keys()].map((n) => ids[n]!));
+    for (const [i, { line }] of entries.entries()) {
+      if (named[i] || twinned.has(line.run.id) || hasRow(line.run.id)) {
+        result.skipped++;
+        continue;
+      }
+      io.beforeApply?.();
+      if (!applied(db, line, generation)) {
+        result.interrupted = true;
+        return result;
+      }
+      result.imported++;
+    }
+    return result;
+  } finally {
+    db.close();
+  }
+}
+
+/** See docs/features/usage-log.md, "Decisions". */
+function applyWaitingSpill(
+  db: Database,
+  home: string,
+  now: Date,
+  io: { warn: (line: string) => void; isAlive?: (pid: number) => boolean },
+  who: string,
+): void {
+  try {
+    importSpill(db, home, newProcessState(), { now, isAlive: io.isAlive ?? processAlive });
+  } catch (error) {
+    io.warn(`${who}: a spill file could not be applied first (${error instanceof Error ? error.message : String(error)})`);
+  }
+}
+
+const processAlive = (pid: number) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "EPERM";
+  }
+};
+
+const keyOf = (line: SpillLine): TwinKey => ({
+  repoKey: line.project.repo_key,
+  headSha: line.run.head_sha,
+  findings: line.run.findings,
+  costUsd: line.run.cost_usd,
+  startedAt: line.run.started_at,
+});
+
+/**
+ * `wachiman usage repair`: deletes each imported run that has a live twin (the rule in `./twins.ts`), with its calls, files and
+ * finding counts. Live rows and run files are never touched. Running it again removes nothing.
+ */
+export function repairUsage(
+  env: Record<string, string | undefined>,
+  io: { warn: (line: string) => void; now?: () => Date; isAlive?: (pid: number) => boolean } = { warn: () => {} },
+): RepairResult {
+  const home = wachimanHome(env);
+  const path = join(home, "usage.sqlite");
+  const result: RepairResult = { removed: 0, spendUsd: 0 };
+  if (!existsSync(path)) return result;
+  const db = openDatabase(path, { busyTimeoutMs: BUSY_TIMEOUT_MS });
+  try {
+    const pending = forgetInProgress(db);
+    if (pending) throw new ForgetRunning(pending);
+    applyWaitingSpill(db, home, (io.now ?? (() => new Date()))(), io, "usage repair");
+    db.transaction(() => {
+      const during = forgetInProgress(db);
+      if (during) throw new ForgetRunning(during);
+      const imported = storedRuns(db, 1);
+      const twins = pairTwins(imported, storedRuns(db, 0));
+      const remove = db.query("delete from runs where id = ? and imported = 1");
+      for (const i of twins.keys()) {
+        remove.run(imported[i]!.id);
+        result.removed++;
+        result.spendUsd += imported[i]!.costUsd;
+      }
+    }).immediate();
     return result;
   } finally {
     db.close();

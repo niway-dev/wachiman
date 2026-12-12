@@ -79,6 +79,8 @@ const knownReason = (reason: string) => (TERMINAL_REASONS.includes(reason) ? rea
 
 export interface UsageRun {
   begin(start: RunStart): CallRecorder | undefined;
+  /** The id `begin` recorded the run under, for the run file to carry; undefined before `begin` or when nothing was recorded. */
+  runId(): string | undefined;
   /** Completes the run once; later calls do nothing. */
   end(end: RunEnd): void;
   /** Closes the run as failed when it was begun and not ended, then the store. */
@@ -86,7 +88,7 @@ export interface UsageRun {
 }
 
 /** A run that records nothing. */
-export const NOTHING: UsageRun = { begin: () => undefined, end: () => {}, close: () => {} };
+export const NOTHING: UsageRun = { begin: () => undefined, runId: () => undefined, end: () => {}, close: () => {} };
 
 export async function openUsageRun(
   env: Record<string, string | undefined>,
@@ -143,6 +145,7 @@ export async function openUsageRun(
           isolated(undefined, () => store.endCall(callId, { ...cost, terminalReason: knownReason(cost.terminalReason) }, state)),
       };
     },
+    runId: () => runId,
     end: finish,
     close() {
       try {

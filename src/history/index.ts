@@ -18,6 +18,8 @@ export interface SaveRunParams {
   result: ReviewResult;
   engineVersion: string;
   days: number;
+  /** The usage log's id for this run (`UsageRun.runId()`), written into the run file; absent when the run was not recorded there. */
+  usageRunId?: string;
   warn: (line: string) => void;
   now?: () => Date;
   git?: GitRunner;
@@ -83,6 +85,7 @@ export function saveRun(p: SaveRunParams): HistoryAnnotation {
     settled: out.settled,
     unknown: out.unknown,
     unknownIds: out.unknownIds,
+    ...(p.usageRunId !== undefined ? { usageRunId: p.usageRunId } : {}),
   });
   // The run is already saved: a pruning failure must not turn it into "not saved" or drop the annotation.
   try {

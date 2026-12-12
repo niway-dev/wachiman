@@ -86,7 +86,8 @@ equals sign: `-c <path>` did not replace the working directory's config in Bun 1
 | `pr-state [<pr>] [--repo <owner/repo>] [--json] [--wait [--timeout <s>] [--interval <s>]]` | Read-only: prints what Wachiman's own review of a pull request needs next as one JSON object (`wachiman.pr-state/1`: `wait`, `act`, `blocked`, `done` or `closed`) and exits 0, 20, 21 or 22 to match. Never posts, resolves or edits. `--wait` re-reads once per interval (default 30 s, at least 20 s) until `next` is not `wait` or the timeout (default 540 s) passes, then exits 21 with `why: timeout`. See [`pr-state`](pr-state.md). |
 | `dashboard [--json] [--out <file>] [--refresh]` | Writes one static HTML page, or prints JSON, with the spend, findings and loop rounds of every repository in the local history, from a rebuildable SQLite index. With a ledger connected it also shows GitHub Actions spend. No model call; a request only with `--refresh`. See [`dashboard`](#dashboard) and [the guide](local-dashboard.md). |
 | `ledger connect <url>`, `ledger disconnect`, `ledger pull [--since <n>d]` | Connect to the spend ledger with a read token, and download its entries to the laptop so `status` and `dashboard` can show Actions runs next to laptop runs. See [`ledger`](#ledger). |
-| `usage import` | Copies every run file under `~/.wachiman/history` into the local [usage log](usage-log.md#import-what-you-already-have), once each, and prints a count. See [`usage`](#usage). |
+| `usage import` | Copies every run file under `~/.wachiman/history` into the local [usage log](usage-log.md#import-what-you-already-have), once each, skipping runs the log already recorded live, and prints a count. See [`usage`](#usage). |
+| `usage repair` | Deletes the imported runs of the [usage log](usage-log.md#repair-a-log-that-already-has-duplicates) that a live row already holds, and prints how many. See [`usage`](#usage). |
 | `ask [question…]` | Answers one question about the local change (or walks through it when there is no question), on your own signed-in `claude`; no GitHub call, nothing posted. See [`ask`](#ask) below. |
 | `setup [--profile <name>]` | Binds this repository to an account profile; on a terminal without `--profile` it asks. See [`setup`](#setup-doctor-profile-and-project). |
 | `init` | Writes the GitHub caller workflow and the repository settings file, or hands over to `setup`. See [`init`](#init). |
@@ -1448,7 +1449,8 @@ matches no finding.
 
 `wachiman usage import` reads every run file under `~/.wachiman/history` and adds each run to the
 [usage log](usage-log.md#import-what-you-already-have) once, marked as imported, with credential
-`unknown` and what the file lacks left empty. A second run adds nothing. It reads no repository, calls no
+`unknown` and what the file lacks left empty. A second run adds nothing, and neither does a run the log already
+recorded live ([what counts](usage-log.md#what-counts-as-already-in-the-log)). It reads no repository, calls no
 `claude` and no GitHub, and prints one line: how many runs it imported, how many were already in the log,
 and how many records it skipped because they could not be mapped (each named on standard error). When it
 creates the log, the first-run notice goes to standard error.
@@ -1456,6 +1458,12 @@ creates the log, the first-run notice goes to standard error.
 Exit codes: 0 done (also when there is nothing to import); 1 the usage log could not be opened or
 written, a `history --forget` ran during the import and stopped it, or an unfinished forget blocks it (run that
 forget again; see [usage log](usage-log.md)); 2 usage error.
+
+`wachiman usage repair` deletes each imported run that has a live twin in the usage log (a log that imported on
+top of runs recorded live counted them twice), with its calls, files and finding counts. It prints how many runs
+it deleted and the spend they had added, never touches a live run or a run file, and a second run deletes
+nothing. It creates no log when there is none. Exit codes: 0 done (also when there is nothing to repair); 1 the log
+could not be opened or written, or an unfinished forget blocks it; 2 usage error.
 
 ### `status`
 

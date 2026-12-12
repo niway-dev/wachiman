@@ -1,7 +1,7 @@
 /** Loads `src/usage/admin.ts` by dynamic import, so the CLI's static closure stays free of the store (AC9). */
 import { resolve } from "node:path";
 import { UsageError } from "./config";
-import type { ForgetPending, ForgetResult, ImportResult } from "./usage/types.ts";
+import type { ForgetPending, ForgetResult, ImportResult, RepairResult } from "./usage/types.ts";
 import { repositoryKey } from "./history/store";
 import { runHistory, type HistoryArgs } from "./history/command";
 import { quoteArgument } from "./wizard/command";
@@ -11,6 +11,7 @@ type Env = Record<string, string | undefined>;
 type Io = { stdout: (text: string) => void; stderr: (line: string) => void };
 type AdminModule = {
   importHistory(env: Env, io: { warn: (line: string) => void }): ImportResult;
+  repairUsage(env: Env, io: { warn: (line: string) => void }): RepairResult;
   forgetUsage(env: Env, repoKey: string | undefined, hooks?: { repoPath?: string }): ForgetResult;
   finishForget(env: Env, repoKey: string | undefined): void;
   ForgetRunning: new (...args: never[]) => Error & { pending: ForgetPending };
@@ -30,14 +31,15 @@ const commandsFor = ({ all, repos }: ForgetPending): string => {
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
-export const USAGE_SUBCOMMANDS = ["import"];
+export const USAGE_SUBCOMMANDS = ["import", "repair"];
 
 export async function runUsage(argv: string[], env: Env, io: Io): Promise<number> {
   const [sub, ...extra] = argv;
-  if (sub !== "import" || extra.length > 0) {
+  if (!USAGE_SUBCOMMANDS.includes(sub ?? "") || extra.length > 0) {
     throw new UsageError(`usage takes ${USAGE_SUBCOMMANDS.join(", ")} and nothing more (got "${extra[0] ?? sub ?? ""}").`);
   }
   const admin = await load();
+  if (sub === "repair") return repair(admin, env, io);
   let result: ImportResult;
   try {
     result = admin.importHistory(env, { warn: io.stderr });
@@ -61,6 +63,28 @@ export async function runUsage(argv: string[], env: Env, io: Io): Promise<number
     io.stderr("wachiman: a forget ran during the import, so it stopped; run `wachiman usage import` again if you still want the rest.");
     return 1;
   }
+  return 0;
+}
+
+/** `usage repair`: drops the imported rows that a live row already holds (docs/features/usage-log.md, "Decisions"). */
+function repair(admin: AdminModule, env: Env, io: Io): number {
+  let result: RepairResult;
+  try {
+    result = admin.repairUsage(env, { warn: io.stderr });
+  } catch (error) {
+    if (!(error instanceof admin.ForgetRunning)) throw error;
+    const { pending } = error as unknown as { pending: ForgetPending };
+    io.stderr(
+      `wachiman: a forget did not finish, so nothing was repaired. Run ${commandsFor(pending)} again until it succeeds, then repair.`,
+    );
+    return 1;
+  }
+  const { removed, spendUsd } = result;
+  io.stdout(
+    removed === 0
+      ? "Nothing to repair: no imported run has a live twin.\n"
+      : `Deleted ${plural(removed, "imported run", "imported runs")} that the log already held from the live recording ($${spendUsd.toFixed(2)} of spend no longer counted twice). Live runs and run files were not touched.\n`,
+  );
   return 0;
 }
 

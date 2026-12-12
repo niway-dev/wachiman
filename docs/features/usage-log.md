@@ -10,6 +10,7 @@ paths:
   - src/usage/spill.ts
   - src/usage/identity.ts
   - src/usage/admin.ts
+  - src/usage/twins.ts
   - src/usage/constants.ts
   - src/usage/notice.ts
   - src/usage/rows.ts
@@ -52,7 +53,10 @@ user page, with every stored and never-stored field, is [usage-log.md](../usage-
    it stops and `usage import` refuses to start meanwhile.
 6. `wachiman usage import` (`src/usage-admin.ts`, `src/usage/admin.ts`) adds each run file under
    `<home>/history/` once, marked imported, with what the file lacks left empty; running it again adds
-   nothing.
+   nothing. It applies the spill files first, skips a file whose `usageRunId` (the live run's id, written
+   into the run file by `local` and `loop`) is in `runs`, and skips an older file that is the content
+   twin of a live row (`src/usage/twins.ts`). `wachiman usage repair` deletes imported rows that already
+   have a live twin.
 
 ## Contracts
 
@@ -93,6 +97,26 @@ user page, with every stored and never-stored field, is [usage-log.md](../usage-
   against 30 days for run files; project rows stay until forget.
 - **Import is manual and repeatable**, not the one-time import first planned
   ([record](../research/2026-12-12-usage-log-record.md#what-changed-after-the-decision)).
+- **Import never copies a run the log recorded live.** A run file carries the live run's id as an
+  optional `usageRunId` (the run format stays `/1`); the import skips a file whose id is in `runs`.
+  A file without one is matched to a live row by content: same repository key, same non-null head
+  commit, same finding count, cost within $0.000001 and start within 2 seconds, over complete `local`
+  and `loop` live rows, each live row used once, nearest start first. A row with an unknown head or
+  finding count, a failed live run, or a live run with a call of unknown cost, never matches, so a
+  duplicate that cannot be proven stays. Byte-identical run files are one candidate, and a live row that
+  a file named by id is not offered to the others. The run files are read first, then the spill files of
+  processes that are gone are applied (`local` ends its usage run before it saves the file, so a file
+  read first is already in `runs` or in a spill file); the spill file of a process still running is
+  skipped, so its live row can arrive later as a twin, which `usage repair` removes. A spill line is
+  never applied over a forget.
+  *Rejected:* matching on `started_at` alone (concurrent loop lenses collide); a hash of the live row
+  (the file never held it). *Reopen when:* a twin is found outside the window, or two different runs
+  match.
+- **Repair is its own command, `wachiman usage repair`.** It deletes only imported rows (`imported = 1`)
+  that have a live twin, by the same rule, and never a live row or a run file; the child tables go by
+  cascade. *Rejected:* repairing inside `import` (the import only adds; a silent delete); a one-time
+  migration at upgrade (no count shown, runs on every machine). *Reopen when:* users need it more than
+  once.
 - **Nothing is sent.** Sending is a later stage and needs its own amendment of the
   [telemetry](telemetry.md#decisions) decisions. Not goals: sending to Niway or a team; recording
   Actions runs (a runner keeps no disk); logging plain Claude Code sessions outside Wachiman.

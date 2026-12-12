@@ -141,6 +141,20 @@ describe("openUsageRun", () => {
     db.close();
   });
 
+  test("runId is the id of the row the run was recorded under, and undefined before the run begins", async () => {
+    const home = temp("wachiman-usage-home-");
+    const usage = await openUsageRun({ WACHIMAN_HOME: home }, () => {});
+    expect(usage.runId()).toBeUndefined();
+    usage.begin(start());
+    const id = usage.runId();
+    expect(id).toBeString();
+    usage.end({ state: "complete", stop: "complete" });
+    usage.close();
+    const db = new Database(join(home, "usage.sqlite"), { readonly: true });
+    expect(db.query("SELECT id FROM runs").all()).toEqual([{ id }]);
+    db.close();
+  });
+
   test("with the review's folder, the project is identified from git calls started at the open", async () => {
     const home = temp("wachiman-usage-home-");
     const repoDir = gitRepo();

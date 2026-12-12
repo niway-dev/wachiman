@@ -1124,6 +1124,7 @@ export async function runLocal(
           result,
           engineVersion: io.engineVersion,
           days: history.days,
+          ...(usage.runId() !== undefined ? { usageRunId: usage.runId() } : {}),
           warn: io.stderr,
         });
       } catch (error) {

@@ -6,10 +6,10 @@ import { join } from "node:path";
 import { REVIEW_RESULT_V2 } from "../formats";
 import { historyRoot, writeRun } from "../history/store";
 import { HISTORY_RUN_FORMAT, type HistoryRun } from "../history/types";
-import { finishForget, forgetUsage, ForgetRunning, importHistory } from "./admin.ts";
+import { finishForget, forgetUsage, ForgetRunning, importHistory, repairUsage } from "./admin.ts";
 import { openDatabase, applyLine } from "./database.ts";
 import { line } from "./fixtures.ts";
-import { importSpill, newProcessState, spillDir } from "./spill.ts";
+import { appendSpill, importSpill, newProcessState, spillDir } from "./spill.ts";
 
 const temps: string[] = [];
 afterAll(() => {
@@ -429,5 +429,214 @@ describe("an import that starts while forget is deleting run files", () => {
     );
     expect(result).toMatchObject({ imported: 0, interrupted: true });
     expect(query(dir, "select count(*) as n from runs")).toEqual([{ n: 0 }]);
+  });
+});
+
+const HEAD = "1a2b3c4d5e6f".padEnd(40, "0");
+const live = (
+  id: string,
+  startedAt: string,
+  over: { head?: string; findings?: number; cost?: number; repo?: string; state?: "complete" | "failed"; unknown?: number } = {},
+) =>
+  line({
+    project: {
+      id: `p-${over.repo ?? "shop-12345678"}`,
+      repo_key: over.repo ?? "shop-12345678",
+      upload_id: `u-${over.repo ?? "shop-12345678"}`,
+    },
+    run: {
+      id,
+      project_id: `p-${over.repo ?? "shop-12345678"}`,
+      state: over.state ?? "complete",
+      head_sha: over.head ?? HEAD,
+      findings: over.findings ?? 2,
+      cost_usd: over.cost ?? 0.5,
+      unknown_cost_calls: over.unknown ?? 0,
+      started_at: startedAt,
+      ended_at: startedAt,
+    },
+    call: null,
+  });
+const record = (dir: string, ...lines: ReturnType<typeof live>[]) => {
+  const db = openDatabase(join(dir, "usage.sqlite"), { busyTimeoutMs: 500 });
+  for (const l of lines) applyLine(db, l);
+  db.close();
+};
+const rows = (dir: string) =>
+  query(dir, "select id, imported, cost_usd from runs order by imported, id") as { id: string; imported: number; cost_usd: number }[];
+const warnNone = { warn: () => {}, now: NOW };
+const withId = (run: HistoryRun, usageRunId: string): HistoryRun => ({ ...run, usageRunId });
+const SAVED = "2026-11-01T10:00:01.000Z";
+const STARTED = "2026-11-01T10:00:00.000Z";
+
+describe("usage import and runs already recorded live (#372)", () => {
+  test("a run file that names its live run is skipped, even when its figures differ", () => {
+    const dir = home();
+    record(dir, live("live-1", STARTED, { cost: 9.99, findings: 7 }));
+    writeRun(historyRoot(dir), withId(historyRun(SAVED), "live-1"));
+    expect(importHistory({ WACHIMAN_HOME: dir }, warnNone)).toEqual({ imported: 0, skipped: 1, invalid: 0, interrupted: false });
+    expect(rows(dir)).toEqual([{ id: "live-1", imported: 0, cost_usd: 9.99 }]);
+  });
+
+  test("a run file that names a live run the log does not hold is imported once", () => {
+    const dir = home();
+    writeRun(historyRoot(dir), withId(historyRun(SAVED), "never-written"));
+    expect(importHistory({ WACHIMAN_HOME: dir }, warnNone).imported).toBe(1);
+    expect(importHistory({ WACHIMAN_HOME: dir }, warnNone)).toMatchObject({ imported: 0, skipped: 1 });
+    expect(rows(dir)).toHaveLength(1);
+  });
+
+  test("an older run file with no id is skipped when a live row has the same repository, head, findings and cost and starts within 2 s", () => {
+    const dir = home();
+    record(dir, live("live-1", "2026-11-01T10:00:00.080Z"));
+    writeRun(historyRoot(dir), historyRun(SAVED));
+    expect(importHistory({ WACHIMAN_HOME: dir }, warnNone)).toEqual({ imported: 0, skipped: 1, invalid: 0, interrupted: false });
+    expect(rows(dir)).toEqual([{ id: "live-1", imported: 0, cost_usd: 0.5 }]);
+  });
+
+  test.each([
+    ["another head", { head: "f".repeat(40) }],
+    ["another finding count", { findings: 3 }],
+    ["another cost", { cost: 0.51 }],
+    ["another repository", { repo: "other-87654321" }],
+    ["a start 3 s away", { at: "2026-11-01T10:00:03.000Z" }],
+    ["a failed live run", { state: "failed" as const }],
+    ["a call of unknown cost", { unknown: 1 }],
+  ])(
+    "an older run file with no id is imported when the live row has %s",
+    (_name, over: { head?: string; findings?: number; cost?: number; repo?: string; at?: string; state?: "failed"; unknown?: number }) => {
+      const dir = home();
+      record(dir, live("live-1", over.at ?? STARTED, over));
+      writeRun(historyRoot(dir), historyRun(SAVED));
+      expect(importHistory({ WACHIMAN_HOME: dir }, warnNone)).toMatchObject({ imported: 1, skipped: 0 });
+      expect(rows(dir)).toHaveLength(2);
+    },
+  );
+
+  test("two live runs on one head started in the same millisecond, then their two files: two rows, with or without ids", () => {
+    for (const named of [true, false]) {
+      const dir = home();
+      record(dir, live("live-a", STARTED), live("live-b", STARTED));
+      const first = historyRun(SAVED);
+      const second = historyRun("2026-11-01T10:00:01.001Z");
+      writeRun(historyRoot(dir), named ? withId(first, "live-a") : first);
+      writeRun(historyRoot(dir), named ? withId(second, "live-b") : second);
+      expect(importHistory({ WACHIMAN_HOME: dir }, warnNone)).toMatchObject({ imported: 0, skipped: 2 });
+      expect(rows(dir).map((r) => r.id)).toEqual(["live-a", "live-b"]);
+    }
+  });
+
+  test("one live row twins one of two identical-looking files; the other is a run of its own", () => {
+    const dir = home();
+    record(dir, live("live-a", STARTED));
+    writeRun(historyRoot(dir), historyRun(SAVED));
+    writeRun(historyRoot(dir), historyRun("2026-11-01T10:00:01.001Z"));
+    expect(importHistory({ WACHIMAN_HOME: dir }, warnNone)).toMatchObject({ imported: 1, skipped: 1 });
+    expect(rows(dir)).toHaveLength(2);
+  });
+
+  test("a live row that a file named is not offered to another file: the second, unnamed file is imported", () => {
+    const dir = home();
+    record(dir, live("live-a", STARTED));
+    writeRun(historyRoot(dir), withId(historyRun(SAVED), "live-a"));
+    writeRun(historyRoot(dir), historyRun("2026-11-01T10:00:01.200Z"));
+    expect(importHistory({ WACHIMAN_HOME: dir }, warnNone)).toMatchObject({ imported: 1, skipped: 1 });
+    expect(rows(dir)).toHaveLength(2);
+  });
+
+  test("two byte-identical unnamed files and one live row: neither is imported, and repair has nothing to delete", () => {
+    const dir = home();
+    record(dir, live("live-a", STARTED));
+    writeRun(historyRoot(dir), historyRun(SAVED));
+    writeRun(historyRoot(dir), historyRun(SAVED));
+    expect(importHistory({ WACHIMAN_HOME: dir }, warnNone)).toMatchObject({ imported: 0, skipped: 2 });
+    expect(repairUsage({ WACHIMAN_HOME: dir })).toEqual({ removed: 0, spendUsd: 0 });
+  });
+
+  test("a file with no recorded cost matches no live row", () => {
+    const dir = home();
+    record(dir, live("live-a", STARTED));
+    writeRun(historyRoot(dir), historyRun(SAVED, "shop-12345678", { execution: { costUsdEstimate: Number.NaN, durationMs: 1000 } }));
+    expect(importHistory({ WACHIMAN_HOME: dir }, warnNone)).toMatchObject({ imported: 1 });
+  });
+
+  test("a live row that is still in a spill file counts: it is applied before the files are matched", () => {
+    const dir = home();
+    appendSpill(dir, newProcessState(), live("live-spilled", STARTED));
+    writeRun(historyRoot(dir), historyRun(SAVED));
+    expect(importHistory({ WACHIMAN_HOME: dir }, { ...warnNone, isAlive: () => false })).toMatchObject({ imported: 0, skipped: 1 });
+    expect(rows(dir)).toEqual([{ id: "live-spilled", imported: 0, cost_usd: 0.5 }]);
+  });
+});
+
+describe("usage repair (#372)", () => {
+  const damaged = () => {
+    const dir = home();
+    const root = historyRoot(dir);
+    writeRun(root, historyRun(SAVED));
+    writeRun(root, historyRun("2026-11-01T10:00:01.001Z"));
+    writeRun(
+      root,
+      historyRun("2026-11-05T10:00:01.000Z", "shop-12345678", { execution: { costUsdEstimate: 2, durationMs: 1000, stop: "done" } }),
+    );
+    importHistory({ WACHIMAN_HOME: dir }, warnNone);
+    record(dir, live("live-a", STARTED), live("live-b", "2026-11-01T10:00:00.001Z"));
+    return { dir, files: readdirSync(join(root, "shop-12345678", "runs")) };
+  };
+
+  test("deletes each imported twin of a live row and keeps live rows, unrelated imports and the total of the real runs", () => {
+    const { dir, files } = damaged();
+    expect(rows(dir).reduce((sum, r) => sum + r.cost_usd, 0)).toBeCloseTo(4);
+    expect(repairUsage({ WACHIMAN_HOME: dir })).toEqual({ removed: 2, spendUsd: 1 });
+    const left = rows(dir);
+    expect(left.filter((r) => r.imported === 0).map((r) => r.id)).toEqual(["live-a", "live-b"]);
+    expect(left.filter((r) => r.imported === 1)).toHaveLength(1);
+    expect(left.reduce((sum, r) => sum + r.cost_usd, 0)).toBeCloseTo(3);
+    expect(readdirSync(join(historyRoot(dir), "shop-12345678", "runs"))).toEqual(files);
+  });
+
+  test("takes the calls, files and finding counts of a deleted row with it, and leaves the other rows' children", () => {
+    const { dir } = damaged();
+    const before = (query(dir, "select count(*) as n from run_files")[0] as { n: number }).n;
+    repairUsage({ WACHIMAN_HOME: dir });
+    expect(query(dir, "select count(*) as n from run_files")).toEqual([{ n: before - 4 }]);
+    expect(query(dir, "select count(distinct run_id) as n from run_files")).toEqual([{ n: 1 }]);
+  });
+
+  test("a second repair, and an import after it, change nothing", () => {
+    const { dir } = damaged();
+    repairUsage({ WACHIMAN_HOME: dir });
+    const after = rows(dir);
+    expect(repairUsage({ WACHIMAN_HOME: dir })).toEqual({ removed: 0, spendUsd: 0 });
+    expect(importHistory({ WACHIMAN_HOME: dir }, warnNone)).toMatchObject({ imported: 0, skipped: 3 });
+    expect(rows(dir)).toEqual(after);
+  });
+
+  test("does not delete an imported run that only looks alike: another head, or another cost", () => {
+    const dir = home();
+    writeRun(historyRoot(dir), historyRun(SAVED));
+    importHistory({ WACHIMAN_HOME: dir }, warnNone);
+    record(dir, live("live-1", STARTED, { head: "f".repeat(40) }), live("live-2", STARTED, { cost: 0.75 }));
+    expect(repairUsage({ WACHIMAN_HOME: dir })).toEqual({ removed: 0, spendUsd: 0 });
+    expect(rows(dir)).toHaveLength(3);
+  });
+
+  test("one live row pays for one imported row: a second imported copy stays", () => {
+    const dir = home();
+    writeRun(historyRoot(dir), historyRun(SAVED));
+    writeRun(historyRoot(dir), historyRun("2026-11-01T10:00:01.001Z"));
+    importHistory({ WACHIMAN_HOME: dir }, warnNone);
+    record(dir, live("live-1", STARTED));
+    expect(repairUsage({ WACHIMAN_HOME: dir })).toMatchObject({ removed: 1 });
+    expect(rows(dir)).toHaveLength(2);
+  });
+
+  test("does not create a database, and refuses while a forget has not finished", () => {
+    const empty = home();
+    expect(repairUsage({ WACHIMAN_HOME: empty })).toEqual({ removed: 0, spendUsd: 0 });
+    expect(existsSync(join(empty, "usage.sqlite"))).toBe(false);
+    const { dir } = damaged();
+    forgetUsage({ WACHIMAN_HOME: dir }, "shop-12345678");
+    expect(() => repairUsage({ WACHIMAN_HOME: dir })).toThrow(ForgetRunning);
   });
 });

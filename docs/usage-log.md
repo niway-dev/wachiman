@@ -116,6 +116,32 @@ that block in place, even after the process exits, because some run files may st
 would bring them back. Run the same forget again until it succeeds; that lifts the block. If the forget
 failed before `usage.sqlite` existed there is no block, so run the forget again before any import.
 
+### What counts as already in the log
+
+A run is not imported when the log already holds it. That is true of a run you imported before, and
+of a run Wachiman recorded live when it ran, which a run file would otherwise copy:
+
+- **A run file written by this version or a later one** names the live run it came from. If the log has
+  that run, the file is skipped. This is exact.
+- **An older run file** carries no such name, so it is compared with the live runs by content. It is
+  skipped when a live run of the same repository has the same head commit, the same number of
+  findings and the same cost (to within a millionth of a dollar), and started within two seconds of
+  it. Each live run matches at most one file, so two reviews of one commit that ran at the same moment
+  stay two runs. A live run that failed, or whose cost is partly unknown, never matches, so the import
+  never drops spend it cannot show is a duplicate.
+- Before it compares, the import applies any [spill files](#when-a-write-fails) so a live run that was
+  still waiting there counts.
+
+### Repair a log that already has duplicates
+
+An import made on 1.24.0, after reviews that version had already recorded, copied those reviews into
+the log a second time, and spend totals read from `runs` count them twice.
+`wachiman usage repair` deletes each imported run that has a live twin by the rule above, with its
+calls, files and finding counts, and prints how many runs it deleted and how much spend they had added.
+It never touches a live run or a run file, it deletes nothing else, and running it again deletes
+nothing. It refuses to start while a `history --forget` has not finished, like the import. Run it once
+on a machine that imported while the live log was on; after it, `wachiman usage import` is safe to run again.
+
 ## When a write fails
 
 A failed write never changes a review's output or exit code. Nothing the log prints goes to
