@@ -83,14 +83,15 @@ export function buildDirectTaskPlan(input: DirectTaskInput): DirectTaskPlan {
     if (!prodNames.has(sym.file)) continue;
     const asym = sym.siblingCallers.find((s) => s.guardAsymmetry && s.callee !== sym.name);
     if (!asym) continue;
-    const startLine = sym.changedLines[0] ?? sym.startLine;
+    const startLine = asym.ownLine ?? sym.changedLines[0] ?? sym.startLine;
+    const guardHint = asym.missingGuards && asym.missingGuards.length > 0 ? ` (${asym.missingGuards.slice(0, 2).join(", ")})` : "";
     pushTask(
       {
         start: `${sym.file}:${startLine}`,
         other_side: `${asym.file}:${asym.line}`,
         playbook: "settle",
-        question: `Does ${sym.name} call ${asym.callee} without proving the guard that sibling ${asym.enclosingName ?? asym.file} checks at ${asym.file}:${asym.line}?`,
-        hypothesis: `${sym.name} settles/deletes via ${asym.callee} without checking the precondition guarded at ${asym.file}:${asym.line}, allowing the record/resource to be cleared while work is unfinished or failed.`,
+        question: `Does ${sym.name} call ${asym.callee} at ${sym.file}:${startLine} without proving the guard${guardHint} that sibling ${asym.enclosingName ?? asym.file} checks at ${asym.file}:${asym.line}?`,
+        hypothesis: `${sym.name} settles/deletes via ${asym.callee} at ${sym.file}:${startLine} without checking the precondition${guardHint} guarded at ${asym.file}:${asym.line}, allowing the record/resource to be cleared while work is unfinished or failed.`,
         open_also: asym.file === sym.file ? [] : [asym.file],
       },
       true,
@@ -119,10 +120,11 @@ export function buildDirectTaskPlan(input: DirectTaskInput): DirectTaskPlan {
     }
   }
 
-  // 3. External state writers for a field/variable tested in changed guard lines -> `settle` task.
+  // 3. External state writers (cross-file or module-level mutable globals) for a field/variable tested in changed guard lines -> `settle` task.
   for (const sym of input.graph?.symbols ?? []) {
-    if (!prodNames.has(sym.file) || sym.stateWriters.length === 0) continue;
-    const writer = sym.stateWriters[0]!;
+    if (!prodNames.has(sym.file)) continue;
+    const writer = sym.stateWriters.find((w) => w.file !== sym.file || w.moduleVar === true);
+    if (!writer) continue;
     const startLine = sym.changedLines[0] ?? sym.startLine;
     pushTask({
       start: `${sym.file}:${startLine}`,

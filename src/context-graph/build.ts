@@ -93,6 +93,8 @@ export type StateWriterFact = Span & {
   body: string[];
   bodyCut: boolean;
   provenance: "ast";
+  /** True when the guarded name is a module/package-level mutable variable (`let`/`var`) rather than a struct/class field. */
+  moduleVar?: boolean;
 };
 
 /** Another call site of a settling call the changed lines make, with the lines before it, to compare their guards. */
@@ -105,6 +107,10 @@ export type SiblingCallerFact = {
   contextLines: string[];
   /** True when the sibling guards the settling call with a check that the changed symbol lacks before its own call. */
   guardAsymmetry?: boolean;
+  /** Line number of the least-guarded call to `callee` inside the changed symbol. */
+  ownLine?: number;
+  /** Guard predicate names checked by the sibling that are absent before the changed symbol's call. */
+  missingGuards?: string[];
 };
 
 export type AmbiguousUse = { name: string; candidates: { file: string; line: number }[] };
@@ -181,7 +187,7 @@ const SIBLING_CONTEXT_LINES = 6;
 const SIBLING_PROXIMITY_LINES = 12;
 const UNHELD_SHARE = 0.2;
 /** Files searched for the writers of one field. */
-const WRITER_FILES = 200;
+const WRITER_FILES = 1500;
 /**
  * Maximum distinct production write sites for a guarded field before treating it as too ubiquitous
  * (e.g. generic `ID`/`Name`). Scoping to production writes instead of all repo-wide references keeps
@@ -526,8 +532,11 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
     uses.length -= usesOmitted;
 
     const logic = tier === 0;
-    const hop2 = logic ? secondHops(def, uses) : [];
+    // Run stateWriters before wrapper secondHops so high-value cross-file state derivations (e.g. `StaleBinary`)
+    // are never starved when LSP resolves extra wrapper callees.
+    const hop2: Hop2Fact[] = [];
     const stateWriters = logic ? stateWritersFor(def, symbol.lines, hop2, types) : [];
+    if (logic) hop2.push(...secondHops(def, uses));
     const siblingCallers = logic ? siblingCallersFor(def, symbol.lines) : [];
 
     return {
@@ -721,8 +730,9 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
       const literalKey = new RegExp(`(^|[\\s{,(])${escapeRe(field)}\\s*:(?!=)`);
       const files = writerFilesFor(decls, refs);
       const found: { file: string; line: number; enclosing: Def }[] = [];
-      const named = new Set([...refs, ...(only ? (index.refsByName.get(only) ?? []) : [])].map((r) => r.file));
-      const rank = (f: string) => (named.has(f) ? 0 : samePkg(f) ? 1 : 2);
+      const refFiles = new Set(refs.map((r) => r.file));
+      const typeFiles = new Set(only ? (index.refsByName.get(only) ?? []).map((r) => r.file) : []);
+      const rank = (f: string) => (refFiles.has(f) ? 0 : samePkg(f) ? 1 : typeFiles.has(f) ? 2 : 3);
       for (const file of [...files]
         .filter((f) => !isTestFile(f))
         .sort((a, b) => rank(a) - rank(b) || cmp(a, b))
@@ -745,9 +755,11 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
       found.sort((a, b) => Number(samePkg(b.file)) - Number(samePkg(a.file)) || byPlace(a, b));
       candidates.push({ field, found });
     }
-    // Prefer domain-specific fields with fewer production write sites (e.g. `StaleBinary` with 1 writer) before
-    // frequently written fields (e.g. `Mode`) so the hop2 budget is not exhausted alphabetically.
-    candidates.sort((a, b) => a.found.length - b.found.length || cmp(a.field, b.field));
+    // Prefer cross-file writers outside the diff (e.g. `StaleBinary` in `session_store.go`) over wholesale-added
+    // in-diff constructors (`NewSessionVersionMove`), then fewest production write sites, then name.
+    const externalScore = (found: { file: string; enclosing: Def }[]) =>
+      found.some((w) => w.file !== def.file && !wholesaleKeys.has(keyOf(w.enclosing))) ? 0 : 1;
+    candidates.sort((a, b) => externalScore(a.found) - externalScore(b.found) || a.found.length - b.found.length || cmp(a.field, b.field));
     for (const { field, found } of candidates) {
       if (hop2Left <= 0) break;
       const seen = seenByField.get(field) ?? new Set<string>();
@@ -817,6 +829,7 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
           body: selfText.slice(from - 1, to).map(clip),
           bodyCut: !short,
           provenance: "ast",
+          moduleVar: true,
         });
       }
     }
@@ -868,19 +881,25 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
       const samePkgOnly = defPkgs.size > 1;
       // When the symbol calls `callee` more than once near the diff, evaluate the least-guarded site so an unguarded
       // call (e.g. an unconditional cleanup after retry) is not masked by an earlier guarded call in the same function.
+      // Check immediate guards (up to 3 lines before the call) for own-site ranking so an earlier unrelated `if`
+      // block (like a logged warning before `release()`) does not disguise an unguarded settling call.
       const ownCandidates = calleeLines.get(callee)!.map((line) => {
         const from = Math.max(def.startLine, line - SIBLING_CONTEXT_LINES);
-        const guards = guardsIn(selfText.slice(from - 1, line));
-        return { line, guards, changed: own.has(line) };
+        const rows = selfText.slice(from - 1, line);
+        const guards = guardsIn(rows);
+        const immediateGuard = rows.slice(-4, -1).some((l) => GUARD_LINE.test(l));
+        return { line, guards, immediateGuard, changed: own.has(line) };
       });
       ownCandidates.sort(
         (a, b) =>
+          Number(a.immediateGuard) - Number(b.immediateGuard) ||
           Number(a.guards.hasGuard) - Number(b.guards.hasGuard) ||
           a.guards.preds.size - b.guards.preds.size ||
           Number(b.changed) - Number(a.changed) ||
-          a.line - b.line,
+          b.line - a.line,
       );
-      const ownGuards = ownCandidates[0]!.guards;
+      const ownSite = ownCandidates[0]!;
+      const ownGuards = ownSite.guards;
       const near = (r: Ref) => (r.file === def.file ? 0 : dirOf(r.file) === pkg ? 1 : 2);
       const others = all
         .filter(
@@ -896,20 +915,22 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
           const text = linesOf(r.file) ?? [];
           const contextLines = text.slice(from - 1, r.line).map(clip);
           const sibGuards = guardsIn(contextLines);
-          const missingPred = [...sibGuards.preds].some((p) => !ownGuards.preds.has(p));
-          const guardAsymmetry = (sibGuards.hasGuard && !ownGuards.hasGuard) || missingPred;
-          return { r, contextLines, guardAsymmetry };
+          const missingGuards = [...sibGuards.preds].filter((p) => !ownGuards.preds.has(p));
+          const guardAsymmetry = (sibGuards.hasGuard && !ownGuards.hasGuard) || missingGuards.length > 0;
+          return { r, contextLines, guardAsymmetry, missingGuards };
         })
         .sort((a, b) => Number(b.guardAsymmetry) - Number(a.guardAsymmetry) || near(a.r) - near(b.r) || byPlace(a.r, b.r))
         .slice(0, caps.siblingCallers);
-      for (const { r, contextLines, guardAsymmetry } of others) {
+      for (const { r, contextLines, guardAsymmetry, missingGuards } of others) {
         out.push({
           callee,
           file: r.file,
           line: r.line,
           enclosingName: r.enclosing?.name ?? null,
           contextLines,
+          ownLine: ownSite.line,
           ...(guardAsymmetry ? { guardAsymmetry: true } : {}),
+          ...(missingGuards.length > 0 ? { missingGuards } : {}),
         });
       }
     }

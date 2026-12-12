@@ -275,12 +275,15 @@ function graphDanger(graph: ContextGraph | undefined, production: ReadonlySet<st
       if (asym.length > 0) asymmetric.push(line);
       else signals.push(line);
     }
-    if (symbol.stateWriters.length > 0) {
-      const where = symbol.stateWriters
+    // Escalate to exhaustive danger only for cross-file state writers or module-level mutable globals;
+    // same-file struct/class field writes stay visible in `<context-graph>` without forcing exhaustive on routine edits.
+    const externalWriters = symbol.stateWriters.filter((w) => w.file !== symbol.file || w.moduleVar === true);
+    if (externalWriters.length > 0) {
+      const where = externalWriters
         .slice(0, 3)
         .map((w) => `${w.file}:${w.writeLine}`)
         .join(", ");
-      const fields = [...new Set(symbol.stateWriters.map((w) => w.field))].slice(0, 3).join(", ");
+      const fields = [...new Set(externalWriters.map((w) => w.field))].slice(0, 3).join(", ");
       signals.push(
         `state written elsewhere: ${symbol.name} (${symbol.file}:${symbol.startLine}) tests ${fields}, which is set at ${where}`,
       );
