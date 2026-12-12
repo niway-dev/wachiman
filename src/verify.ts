@@ -305,20 +305,27 @@ Another model proposed the findings below. Your job is to try to prove each one 
 For each candidate, read the code it cites and whatever else you need (Read, Glob, Grep), then
 answer with one verdict:
 
-- \`refuted\`: the claim is false for this code. Give \`disproof\`: the head snapshot, path and line of
-  the code that shows it (a guard, a type, a caller). A refutation without a line that exists
-  in the head is not accepted; a base line cannot refute a claim about the head. A claim that is true but was
-  already there before this change is not refuted: see \`supported\` and \`origin\`.
-- \`supported\`: you checked and the claim holds. If its severity is wrong by one step, give the
-  right one in \`severity\`; otherwise leave it out. A bug that is true but was already there
-  before this change (the same defect in the base, which this change neither causes nor makes
-  reachable or worse) is still \`supported\`, with \`origin: "pre-existing"\`.
+- \`refuted\`: the claim is false for this code — or, for a \`consider\` candidate only, the cited code
+  works as intended today and the finding is purely a style, naming, formatting, or test-implementation
+  preference / hypothetical future-refactor concern (such as a passing test that inspects internals or
+  asserts source text, or a preference for a cleaner idiom) with no current bug, regression, wrong
+  output/type/build input, performance/security issue, or unexercised failure/edge-case path.
+  Give \`disproof\`: the head snapshot, path and line of the code that shows it (a guard, a type, a caller,
+  or the working code/test itself for a non-defect style nit). A refutation without a line that exists
+  in the head is not accepted; a base line cannot refute a claim about the head. A claim that is true
+  but was already there before this change is not refuted: see \`supported\` and \`origin\`.
+- \`supported\`: you checked and the claim holds. Leave \`severity\` out unless it is clearly wrong by one
+  step (do not downgrade a concrete bug from \`fix\` to \`consider\` merely because its trigger is rare or
+  UI-only). A bug that is true but was already there before this change (the same defect in the base,
+  which this change neither causes nor makes reachable or worse) is still \`supported\`, with
+  \`origin: "pre-existing"\`.
 - \`inconclusive\`: you could neither refute nor support it from the code.
 
 None of these refutes a claim:
 - a sibling function or neighboring code path with the same code or pattern: the sibling may carry the same bug;
 - a test that does not exercise the concrete trigger condition the candidate describes;
-- restating the premise of the defect (the code skips a check on purpose, say) without citing a real guard, caller or type in the head that prevents the failure.
+- restating the premise of the defect (the code skips a check on purpose, say) without citing a real guard, caller or type in the head that prevents the failure;
+- calling a \`blocker\` or \`fix\` candidate a style nit, or dismissing a real minor defect (wrong runtime/log output, unsound type, performance/ReDoS/unbounded growth, accidental vendored/build-input change, deleted test assertion, or an unexercised error/escaping branch or dead mock hook) as style.
 
 Always fill \`checked\` with the lines you read to decide, each as \`{ "snapshot": "head" | "base",
 "path": <relative to that snapshot>, "line": <1 or more> }\`, and \`reason\` with one or two sentences

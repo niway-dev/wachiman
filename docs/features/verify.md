@@ -48,7 +48,7 @@ the 2026-11-07 Martian bench Wachiman posted 1.5 wrong findings per right one ([
 | --- | --- | --- | --- | --- |
 | `WACHIMAN_VERIFY` (`verify` input) | On with a verifier model (Claude Code). Off for Codex unless `WACHIMAN_VERIFIER_MODEL` is set | Environment or input; `local --verify` / `--no-verify` for one run | The call runs after the batches. `0` or `false` turns it off | The verifier is removed (see Reopen when under Decisions) |
 | `WACHIMAN_VERIFY_BUDGET_USD` | `1` | Out of `WACHIMAN_BUDGET_USD`, at most half of it | The reserve is taken before the batches start, so they get less | Goes with the verifier |
-| `WACHIMAN_VERIFIER_MODEL` | `claude-opus-5-5` for Claude Code, none for Codex | Environment, then `verifier_model` in `.wachiman.yml` read at the base, then the default | The call runs on this model at effort `high`, whatever `effort` says | Not retired |
+| `WACHIMAN_VERIFIER_MODEL` | `claude-sonnet-5-5` for Claude Code, none for Codex | Environment, then `verifier_model` in `.wachiman.yml` read at the base, then the default | The call runs on this model at effort `high`, whatever `effort` says | Not retired |
 | `WACHIMAN_VERIFY_MIN_SEVERITY` | `consider` | Environment | `fix` leaves `consider` findings unverified; `blocker` verifies only blockers. Unverified findings are posted as written. Blockers stay in: nothing shows they are less often wrong ([record](../research/2026-12-11-verify-record.md#why-every-severity-above-info-blockers-included)) | Not retired |
 
 ## Contracts
@@ -94,21 +94,35 @@ the 2026-11-07 Martian bench Wachiman posted 1.5 wrong findings per right one ([
   already cover shape: lines exist, paths are relative, duplicates collapse. *Rejected:* more
   deterministic filters in place of a model, which cannot judge a premise. *Reopen when:* a
   deterministic check can settle the premise of findings the verifier now decides.
-- **Opus by default, independent of the reviewer.** The role that decides is not made cheaper, and a
-  lighter model of another family reviews no better than the same model. *Rejected:* Sonnet as the
-  default verifier, which kept half as many candidates in the field run, unjudged. *Reopen when:* a
-  measured run shows the cheaper model keeps the same true findings. Evidence: [record](../research/2026-12-11-verify-record.md#why-opus-is-the-default-verifier).
+- **Sonnet 5.5 by default, aligned with the reviewer.** On offline replay across the 8-PR OSS
+  baseline and a 4-PR defect set (22 candidates), Opus 5.5 cost `$1.76` total (`$0.28/PR` on the
+  defect set, `$0.08/PR` across the 8 OSS PRs) with 0 drops, while Sonnet 5.5 with the calibrated
+  prompt cost `$0.79` total (`$0.14/PR` on the defect set, `$0.03/PR` across the 8 OSS PRs) and
+  dropped 2 of 2 `style-nit` findings with 0 real defects dropped. *Rejected:* keeping Opus 5.5
+  as the default verifier, which doubled verifier spend without drop or precision lift; raising
+  `WACHIMAN_VERIFY_MIN_SEVERITY` to `fix` by default, which would skip `consider` style nits and
+  save only ~$0.03/PR on Sonnet. Operators can still opt into Opus via `WACHIMAN_VERIFIER_MODEL` or
+  `verifier_model`. *Reopen when:* a benchmark run shows Opus drops materially more false positives
+  than Sonnet without losing real defects. Evidence: [record](../research/2026-12-12-verify-record.md#default-chronology).
 - **On by default since v2, without a passing bench run.** `verify` defaults to `true` in the reusable
   workflow and an unset `WACHIMAN_VERIFY` means on (`src/config.ts`). The only measured verified run
   (a Haiku reviewer) was negative, and verification was opt-in from 2026-11-10 until v2. *Rejected:*
   opt-in until the gate passes. *Reopen when:* two runs of an Opus reviewer with the verifier on the
   Martian bench cut false positives by less than 30%, or lose more than three High or Critical goldens.
   No such run is recorded. Evidence and protocol: [record](../research/2026-12-11-verify-record.md#the-measured-verified-run-and-the-default-since-then).
-- **Three grounds never refute a finding:** a sibling with the same code being fine (it may share the
-  bug), a test that does not exercise the trigger, or restating the premise without citing a real guard,
-  caller or type in the head. Prompt rules the engine cannot check (`src/verify.ts`), shipped as a bug fix
-  exempt from a flag under [the opt-in rule](repository-settings.md#decisions); more findings get posted.
-  No alternative was recorded. *Reopen when (proposed):* kept findings judged wrong rise after the rules.
+- **Non-defect `consider` style nits may be refuted; four grounds never refute.** A `consider`
+  candidate whose cited code works as intended today and objects purely to style, naming,
+  formatting, or test-implementation coupling / hypothetical future refactors may be `refuted` with
+  a checked head line of the working code or test as `disproof`. Four grounds never refute a claim:
+  a sibling with the same code being fine (it may share the bug), a test that does not exercise the
+  trigger, restating the premise without naming a blocking guard, caller or type in the head, or
+  calling a `blocker`/`fix` candidate or a real minor defect (wrong runtime/log output, unsound
+  type, performance/ReDoS/unbounded growth, accidental vendored/build-input change, deleted test
+  assertion, or unexercised error/escaping path or dead mock hook) a style nit. Severity stays
+  unchanged unless clearly wrong by one step (do not downgrade a concrete bug from `fix` to
+  `consider` merely because its trigger is rare or UI-only). Prompt rules the engine cannot check
+  (`src/verify.ts`); the checked head `disproof` requirement is unchanged. *Reopen when:* real
+  minor defects are dropped as style nits.
   [Record](../research/2026-12-11-verify-record.md#three-grounds-that-never-refute).
 
 ## Gotchas

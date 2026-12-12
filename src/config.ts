@@ -307,7 +307,7 @@ export type VerifyMinSeverity = (typeof VERIFY_MIN_SEVERITIES)[number];
 export const DEFAULT_VERIFY_MIN_SEVERITY: VerifyMinSeverity = "consider";
 
 /** The verifier's model when `WACHIMAN_VERIFIER_MODEL` is unset (Claude Code only). */
-export const DEFAULT_VERIFIER_MODEL = "claude-opus-5-5";
+export const DEFAULT_VERIFIER_MODEL = "claude-sonnet-5-5";
 
 type Env = Record<string, string | undefined>;
 

@@ -464,6 +464,39 @@ describe("applyVerdicts", () => {
     ]);
     expect(findings[0]).toMatchObject({ ...info, origin: "unknown", tier: "Nit" });
   });
+
+  test("a refuted consider style nit drops only with a valid head disproof and degrades without one", () => {
+    const nit = f({ severity: "consider", topic: "tests", line: 2, title: "Regex test asserts source text" });
+    const dropped = run(
+      [nit],
+      [
+        {
+          id: "c1",
+          verdict: "refuted",
+          reason: "The test passes against the current code and is purely a test-style preference.",
+          checked: [head("a.ts", 2)],
+          disproof: head("a.ts", 2),
+        },
+      ],
+    );
+    expect(dropped.findings).toHaveLength(0);
+    expect(dropped.entries[0]).toMatchObject({ status: "refuted", outcome: "dropped", disproof: head("a.ts", 2) });
+
+    const unproved = run(
+      [nit],
+      [
+        {
+          id: "c1",
+          verdict: "refuted",
+          reason: "Purely a test-style preference.",
+          checked: [head("a.ts", 2)],
+          disproof: head("a.ts", 99),
+        },
+      ],
+    );
+    expect(unproved.findings).toHaveLength(1);
+    expect(unproved.entries[0]).toMatchObject({ status: "inconclusive", claimed: "refuted", outcome: "degraded" });
+  });
 });
 
 describe("the prompt", () => {
@@ -530,6 +563,23 @@ describe("the prompt", () => {
     expect(prompt).toContain("a test that does not exercise the concrete trigger condition");
     expect(prompt).toContain("restating the premise of the defect");
     expect(prompt).toContain("without citing a real guard, caller or type in the head");
+  });
+
+  test("non-defect consider style nits may be refuted with a head line, while blocker/fix and real minor defects stay protected", () => {
+    const dir = mkdtempSync(join(tmpdir(), "verify-style-nit-"));
+    writeFileSync(join(dir, "a.ts"), "x\n");
+    const prompt = buildVerifyPrompt({
+      describe: "branch x",
+      headSha: "1234567890abcdef",
+      headDir: dir,
+      candidates: selectCandidates([f({ severity: "consider", topic: "tests", line: 1 })]),
+      files: [],
+    });
+    expect(prompt).toContain("for a `consider` candidate only, the cited code");
+    expect(prompt).toContain("test-implementation");
+    expect(prompt).toContain("working code/test itself for a non-defect style nit");
+    expect(prompt).toContain("calling a `blocker` or `fix` candidate a style nit, or dismissing a real minor defect");
+    expect(prompt).toContain("do not downgrade a concrete bug from `fix` to `consider` merely because its trigger is rare or");
   });
 
   describe("the context graph", () => {
