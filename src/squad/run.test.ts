@@ -190,8 +190,7 @@ describe("the lead squad", () => {
 
   test("the configured limit lowers the cut and cannot raise it past five", async () => {
     const six = Array.from({ length: 6 }, () => task());
-    const five = six;
-    const two = scripted({ escalate: true, reason: "r", tasks: five }, [answer({ verdict: "safe" }), answer({ verdict: "safe" })]);
+    const two = scripted({ escalate: true, reason: "r", tasks: six }, [answer({ verdict: "safe" }), answer({ verdict: "safe" })]);
     expect((await run(two.call, { maxTasks: 2 })).specialists).toBe(2);
     const many = scripted(
       { escalate: true, reason: "r", tasks: six },

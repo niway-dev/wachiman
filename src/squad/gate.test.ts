@@ -346,7 +346,7 @@ describe("the exhaustive tier: a change that can put the product in danger", () 
 
   test("a file under a critical path rule", () => {
     const result = gate([file("src/pay/charge.ts", plain(3))], undefined, [], [], { pathRules: pay });
-    expect(result).toMatchObject({ run: true, tier: "exhaustive", maxTasks: 4 }); // a critical rule is high risk
+    expect(result).toMatchObject({ run: true, tier: "exhaustive", maxTasks: 4 });
     expect(result.signals).toEqual(["path rule critical: src/pay/charge.ts matches `src/pay/**` (moves money)"]);
   });
 
@@ -577,6 +577,13 @@ describe("signal hygiene: tests and generated files are not production", () => {
     }
   });
 
+  test("a path rule the maintainers wrote still fires on a generated file", () => {
+    const rules: PathRule[] = [{ match: "**/*.sql.go", severity: "critical", reason: "generated from the migrations" }];
+    const result = gate([file("internal/db/queries.sql.go", plain(5))], undefined, [], [], { pathRules: rules });
+    expect(result).toMatchObject({ tier: "exhaustive", maxTasks: 4 });
+    expect(result.signals).toHaveLength(1);
+  });
+
   test("a graph fact on a generated file is no danger", () => {
     const tester = symbol({ file: "internal/db/queries.sql.go", stateWriters: [stateWriter] });
     expect(gate([file("internal/db/queries.sql.go", plain(4))], graphOf(tester)).tier).toBe("light");
@@ -781,7 +788,7 @@ describe("the gate", () => {
     for (const c of cases) {
       expect(c.run).toBe(c.tier !== "light");
       expect(c.signals.length === 0).toBe(c.tier === "light");
-      expect(c.maxTasks).toBe(TIER_MAX_TASKS[c.tier]); // none of these four is high risk, so none is scaled
+      expect(c.maxTasks).toBe(TIER_MAX_TASKS[c.tier]);
     }
     expect(cases.map((c) => c.tier)).toEqual(["light", "light", "standard", "exhaustive"]);
   });

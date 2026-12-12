@@ -34,13 +34,13 @@ export type EscalationTier = (typeof ESCALATION_TIERS)[number];
 /** The most specialists one whole pull request may use, whatever its batches or tier: the squad runs once per review. */
 export const PR_SPECIALIST_CAP = 5;
 
-/** The most tasks the lead may name in each tier. `exhaustive` is the normal case: `specialistCap` raises it for a high-risk change. */
+/** The most tasks the lead may name in each tier; `specialistCap` raises `exhaustive` for a high-risk change. */
 export const TIER_MAX_TASKS: Record<EscalationTier, number> = { light: 0, standard: 2, exhaustive: 3 };
 
-/** An exhaustive change with this many distinct danger signals is high risk: it is not one worry, it is a cluster of them. */
+/** An exhaustive change with this many distinct danger signals is high risk (see docs/features/adaptive-squad.md). */
 export const HIGH_RISK_DANGER_SIGNALS = 5;
 
-/** An exhaustive change of this many changed production lines is high risk: it is too large for three questions. */
+/** An exhaustive change of this many changed production lines is high risk (see docs/features/adaptive-squad.md). */
 export const HIGH_RISK_LINES = 400;
 
 /** A name that deletes, closes or completes something: a caller that guards it is a sibling worth reading. */
@@ -63,7 +63,7 @@ const DESTRUCTIVE_VERBS = [
   "resolve",
 ] as const;
 
-/** The settling verbs of the context graph's `SETTLE_CALLEE`, minus `mark` (`mark` is too common a prefix to name a destructive change): a name starts with one in lower, Capitalised or UPPER case, and the next letter does not continue the word. */
+/** The verbs of the context graph's `SETTLE_CALLEE`, without `mark` and with `abort`: a name starts with one in lower, Capitalised or UPPER case, and the next letter does not continue the word. */
 const DESTRUCTIVE_NAME = new RegExp(
   `^(?:${DESTRUCTIVE_VERBS.map((v) => `[${v[0]!}${v[0]!.toUpperCase()}]${v.slice(1)}`).join("|")}|${DESTRUCTIVE_VERBS.map((v) => v.toUpperCase()).join("|")})(?![a-z])`,
 );
@@ -277,7 +277,7 @@ function graphDanger(graph: ContextGraph | undefined, production: ReadonlySet<st
         }
       }
     }
-    // A symbol that settles through its own name is a wrapper restating itself, not a sibling worth reading.
+    // A self-wrapper is no sibling signal (see docs/features/adaptive-squad.md).
     const siblings = symbol.siblingCallers.filter((s) => s.callee !== symbol.name);
     if (siblings.length > 0) {
       const sibling = siblings[0]!;
@@ -406,11 +406,7 @@ export interface Escalation {
   reason: string;
 }
 
-/**
- * How many specialists an exhaustive change may use: three, plus one for each way it is high risk, never above the
- * pull request's whole cap. Three ways: a cluster of distinct danger signals, a large change that carries a danger,
- * and a file under a `critical` path rule. A high path rule alone does not raise it.
- */
+/** How many specialists an exhaustive change may use: three, plus one for each way it is high risk, up to the whole cap (see docs/features/adaptive-squad.md). */
 export function specialistCap(input: { dangerSignals: number; changedLines: number; critical: boolean }): number {
   const ways = [
     input.dangerSignals >= HIGH_RISK_DANGER_SIGNALS,
@@ -420,7 +416,6 @@ export function specialistCap(input: { dangerSignals: number; changedLines: numb
   return Math.min(PR_SPECIALIST_CAP, TIER_MAX_TASKS.exhaustive + ways.filter(Boolean).length);
 }
 
-/** Each line once, in the order it first appears. */
 const dedupe = (lines: readonly string[]): string[] => [...new Set(lines)];
 
 const light = (reason: string): Escalation => ({ run: false, tier: "light", maxTasks: TIER_MAX_TASKS.light, signals: [], reason });
@@ -431,8 +426,11 @@ const light = (reason: string): Escalation => ({ run: false, tier: "light", maxT
  * other structural signal makes it `standard`; none makes it `light`, however many lines it touches.
  */
 export function assessEscalation(input: EscalationInput): Escalation {
-  const production = input.files.filter((f) => input.kindOf(f.filename) === "code" && !isGeneratedFile(f.filename));
-  if (production.length === 0) return light("no production code changed");
+  const code = input.files.filter((f) => input.kindOf(f.filename) === "code");
+  const production = code.filter((f) => !isGeneratedFile(f.filename));
+  // A path rule the maintainers wrote outranks the generated-file filter: they named that file on purpose.
+  const ruleDanger = pathRuleDanger(code, input.pathRules);
+  if (production.length === 0 && ruleDanger.length === 0) return light("no production code changed");
   const names = new Set(production.map((f) => f.filename));
   const changedLines = production.reduce((sum, f) => sum + f.additions + f.deletions, 0);
   const unproven = input.unproven ?? [];
@@ -440,7 +438,7 @@ export function assessEscalation(input: EscalationInput): Escalation {
   const openContracts = contracts.filter((c) => c.status === "open").length;
 
   const danger = dedupe([
-    ...pathRuleDanger(production, input.pathRules),
+    ...ruleDanger,
     ...graphDanger(input.graph, names),
     ...sensitiveBoundaries(production, input.graph),
     ...(changedLines >= LARGE_CHANGE_LINES && (openContracts > 0 || unproven.length >= 2)
@@ -468,7 +466,7 @@ export function assessEscalation(input: EscalationInput): Escalation {
       maxTasks: specialistCap({
         dangerSignals: danger.length,
         changedLines,
-        critical: production.some((f) => matchPathRule(f.filename, input.pathRules, f.previous_filename)?.severity === "critical"),
+        critical: code.some((f) => matchPathRule(f.filename, input.pathRules, f.previous_filename)?.severity === "critical"),
       }),
       signals,
       reason: `${danger.length} danger signal${danger.length === 1 ? "" : "s"}`,

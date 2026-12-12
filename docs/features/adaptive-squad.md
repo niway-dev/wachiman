@@ -23,14 +23,15 @@ specialists that check them. It is on by default and is not a mode: it runs insi
    (documentation, tests, translations, styles) is `light`. Otherwise any danger signal makes it
    `exhaustive`, any other structural signal `standard`, and none `light`, whatever its size. A test file (including `_test.go`, `test_*.py` and `e2e/`) and a generated
    file (`*.sql.go`, `*.pb.go`, `*.gen.go`, `*_generated.*`, `*.min.js`) are not production code: they raise no
-   signal, and a change made only of them is `light`.
+   signal (a `.wachiman.yml` path rule that names a generated file still fires), and a change made only of them
+   is `light`.
 3. `standard` signals: an `unproven` blocker or fix claim of the hunk ledger (a `safe` dismissal without a
    valid citation counts); an open contract, or a closed one worded as a window, race or silent loss
    (`brief`, `narrow`, `window` but not "window object", `race`, `best-effort`, `silently`; a denial such as
    "no race" or "closes the window" does not count, "does not close the window" does); a fired data-path
    question; a destructive-looking name called from outside the change (a name that starts with `delete`, `clear`,
    `complete`, `reset`, `remove`, `drop`, `close`, `destroy`, `purge`, `cancel`, `abort`, `forget`, `release`,
-   `evict`, `finish` or `resolve`, the context graph's settling verbs, minus `mark`); parser, regex or state-machine
+   `evict`, `finish` or `resolve`, the context graph's settling verbs, without `mark` and with `abort`); parser, regex or state-machine
    code, asked only at 20 changed production lines or more (`SMALL_CHANGE_LINES`).
 4. `exhaustive` signals: a `.wachiman.yml` path rule of severity critical or high
    ([repository settings](repository-settings.md)); a receiver field whose lock the changed method does not
@@ -98,7 +99,10 @@ specialists that check them. It is on by default and is not a mode: it runs insi
   no risk to ask). *Reopen when:* the cost of clean or routine pull requests rises by more than 20%.
 - **Tests and generated files carry no signal.** `fileKind` and the evidence module's `isTestFile` agree on
   what a test is, and `isGeneratedFile` of the context graph decides what is generated, so `store_test.go` and
-  `queries.sql.go` no longer fire a migration or state-handling danger. *Rejected:* keeping the gate's own
+  `queries.sql.go` no longer fire a migration or state-handling danger. A path rule the repository wrote still
+  fires on a generated file: it named that file on purpose. `fileKind` is shared, so the change also reaches
+  the risk score and batch order, which code batches get a context graph, and the squad's annotated diff: a
+  Go, Python or `e2e/` test now counts as a test there too. *Rejected:* keeping the gate's own
   list of test paths (it had drifted). *Reopen when:* a user wants a test-only Go pull request to run the squad.
 - **The cap is the pull request's, not the batch's.** The squad runs once per review, after every batch, and
   its cost comes out of the room the batches left. *Rejected:* a per-batch cap (specialists would multiply
