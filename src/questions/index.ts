@@ -11,13 +11,21 @@ import { QUESTION as boundedWait } from "./bounded-wait";
 import { QUESTION as destructiveStep } from "./destructive-step";
 import { QUESTION as overlappingCalls } from "./overlapping-calls";
 import { QUESTION as readErrorAsEmpty } from "./read-error-as-empty";
+import { QUESTION as secretRedaction } from "./secret-redaction";
 import { QUESTION as staleWriteBack } from "./stale-write-back";
 import type { DataPathQuestion } from "./types";
 
 export type { DataPathQuestion } from "./types";
 
 /** The order here is the order of the prompt section and of the log line: never sort it. */
-export const QUESTIONS: readonly DataPathQuestion[] = [destructiveStep, readErrorAsEmpty, overlappingCalls, boundedWait, staleWriteBack];
+export const QUESTIONS: readonly DataPathQuestion[] = [
+  destructiveStep,
+  readErrorAsEmpty,
+  overlappingCalls,
+  boundedWait,
+  staleWriteBack,
+  secretRedaction,
+];
 
 /**
  * The questions that apply to at least one of `files`, each once, in registry order. A file with
