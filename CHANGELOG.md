@@ -7,6 +7,25 @@
 > source license. The `LICENSE` file in each release tag says which applies. See the README and
 > [the license rationale](https://github.com/niway-dev/wachiman/blob/main/README.md#why-this-license).
 
+## [2.0.0-beta.4](https://github.com/niway-dev/wachiman/compare/v2.0.0-beta.3...v2.0.0-beta.4) (2026-12-12)
+
+
+### Features
+
+* **license:** relicense Wachiman to Apache-2.0 from v2.0.0 ([#475](https://github.com/niway-dev/wachiman/issues/475)) ([c0cdc3a](https://github.com/niway-dev/wachiman/commit/c0cdc3a9abcfec2cb76a2213150dc1db417b21e5))
+* **lsp:** add an opt-in managed TypeScript language server for the CLI, doctor and CI ([#457](https://github.com/niway-dev/wachiman/issues/457)) ([ba3fc69](https://github.com/niway-dev/wachiman/commit/ba3fc691d03aaa4707ce2000a1fa16c08ae0f65f))
+* **review:** add redaction and secret-regex encoding invariant checks ([#471](https://github.com/niway-dev/wachiman/issues/471)) ([bcc6146](https://github.com/niway-dev/wachiman/commit/bcc6146a31742d5c7a5d5f3f11d0e7a8df5b3f5e))
+* **review:** catch log-error-but-return-success failure paths ([#472](https://github.com/niway-dev/wachiman/issues/472)) ([f96568d](https://github.com/niway-dev/wachiman/commit/f96568d1b07ab33a787e3431780798c554ae786f))
+* **review:** name the decision-record directory in .wachiman.yml and skip the edit notice on added records ([#461](https://github.com/niway-dev/wachiman/issues/461)) ([e95ea3e](https://github.com/niway-dev/wachiman/commit/e95ea3ed5bf670f657e16b41101160bcf6a65285))
+* **security:** sanitise posted model Markdown and strengthen secret leak guard ([#468](https://github.com/niway-dev/wachiman/issues/468)) ([31ede03](https://github.com/niway-dev/wachiman/commit/31ede03c1300d690c599722ff74c2b2ac7a85e92))
+* **v2:** wave 1 recall and cost optimization ([#469](https://github.com/niway-dev/wachiman/issues/469)) ([cce3c50](https://github.com/niway-dev/wachiman/commit/cce3c50ace7a8544f1dc28321b6fa241276a883a))
+
+
+### Bug Fixes
+
+* **usage:** import skips runs the recorder already logged, and add usage repair ([#462](https://github.com/niway-dev/wachiman/issues/462)) ([f22fc47](https://github.com/niway-dev/wachiman/commit/f22fc4750490ff24a644d9fb7009b7ad384b4c21))
+* **verify:** align default verifier to Sonnet 5.5 and calibrate style-nit filtering ([#470](https://github.com/niway-dev/wachiman/issues/470)) ([f8e2abc](https://github.com/niway-dev/wachiman/commit/f8e2abcbc0b58b2feec90187b08d9c812d9c9694))
+
 ## [2.0.0-beta.3](https://github.com/niway-dev/wachiman/compare/v2.0.0-beta.2...v2.0.0-beta.3) (2026-12-11)
 
 
