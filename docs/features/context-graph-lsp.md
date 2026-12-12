@@ -13,9 +13,11 @@ Tree-sitter cannot resolve every name: overloads and some imports need a type ch
 `typescript-language-server` (TypeScript) is already on the PATH, the [context graph](context-graph.md) asks it
 `textDocument/definition` for the names tree-sitter could not tie to one definition, and marks those facts
 with provenance `lsp`. For a call that lands on a Go interface method it also asks `textDocument/implementation`,
-for the concrete methods behind it; the same safeguards apply (the budget, the give-up after three timeouts, no path outside the repository), with a budget of its own; without a server the index finds them. A review never installs a server (only `wachiman lsp install`, or the workflow's
-`context_lsp: "on"`, puts the TypeScript one on disk), and any failure falls back to tree-sitter without failing the
-review.
+for the concrete methods behind it. The same safeguards apply (the question budget, the give-up after three
+timeouts, no path outside the repository), and implementation questions have a budget of their own. Without a
+server the index finds the implementations. A review never installs a server (only `wachiman lsp install`, or the
+workflow's `context_lsp: "on"`, puts the TypeScript one on disk), and any failure falls back to tree-sitter without
+failing the review.
 
 ## How it works
 

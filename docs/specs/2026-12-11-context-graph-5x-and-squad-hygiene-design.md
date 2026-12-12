@@ -1,6 +1,6 @@
 # Context graph 5x: resolve what the guard protects, render what contradicts, and keep the squad gate honest
 
-- **Status:** proposed (2026-12-11). Tracker: [#463](https://github.com/niway-dev/wachiman/issues/463). Related: [#460](https://github.com/niway-dev/wachiman/issues/460) (v2 recall gates), [#423](https://github.com/niway-dev/wachiman/issues/423) (Wachiman v2.0.0).
+- **Status:** proposed (2026-12-11); the layers land in separate PRs, L2 (AC4-AC7) in [#465](https://github.com/niway-dev/wachiman/pull/465). Tracker: [#463](https://github.com/niway-dev/wachiman/issues/463). Related: [#460](https://github.com/niway-dev/wachiman/issues/460) (v2 recall gates), [#423](https://github.com/niway-dev/wachiman/issues/423) (Wachiman v2.0.0).
 - **Kind:** feature / bug. **Size:** L (4 layers). **Base:** `origin/main` (`18f5743d`).
 
 ## Summary (one minute)

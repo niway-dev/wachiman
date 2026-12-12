@@ -2,7 +2,16 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { rmSync } from "node:fs";
 import { readHeadLines } from "../evidence.ts";
 import { buildIndex } from "../syntax/index.ts";
-import { buildContextGraph, type ContextGraphInput, EXTERNAL_TYPE, goLocalTypes, guardPredicates, skeletonOf } from "./build.ts";
+import {
+  buildContextGraph,
+  type ContextGraphInput,
+  EXTERNAL_TYPE,
+  frontierOf,
+  goLocalTypes,
+  guardPredicates,
+  mutates,
+  skeletonOf,
+} from "./build.ts";
 import type { Resolver } from "./resolve.ts";
 import { GO_DIFF, GO_FILES, TS_DIFF, TS_FILES, writeRepo } from "./testing.ts";
 
@@ -1085,8 +1094,8 @@ describe("a call through an interface method", () => {
     const resolver: Resolver = {
       definition: async () => null,
       implementation: async () => [
-        { file: "pkg/store/logging.go", line: 5, column: 17 },
-        { file: "pkg/store/sqlsaver.go", line: 5, column: 17 },
+        { file: "pkg/store/logging.go", line: 5, col: 17 },
+        { file: "pkg/store/sqlsaver.go", line: 5, col: 17 },
       ],
     };
     const save = (await graphOf(files, diff, { resolver })).symbols[0]!;
@@ -1620,5 +1629,28 @@ describe("determinism", () => {
     expect(JSON.stringify(await graphOf(files, diff))).toBe(first);
     expect(first).toContain('"anomalies":[{"kind":"toctou_yield"');
     expect(first).toContain('"frontier":[]');
+  });
+});
+
+describe("mutating callee names", () => {
+  test("a name that starts like a mutating verb but is another word is not a mutating call", () => {
+    for (const name of ["address", "settings", "setup", "putty", "closer", "markdown"]) expect(mutates(name)).toBe(false);
+    for (const name of ["set", "Set", "SetState", "saveUser", "delete_row", "Close", "Update2"]) expect(mutates(name)).toBe(true);
+  });
+});
+
+describe("frontierOf", () => {
+  test("keeps the first sixteen hints in place order and counts the rest", () => {
+    const hints = Array.from({ length: 20 }, (_, i) => ({
+      kind: "hop2_capped" as const,
+      target: `callee${i}`,
+      file: "a.go",
+      line: i + 1,
+      detail: "not expanded",
+    }));
+    const out = frontierOf([...hints, ...hints]);
+    expect(out).toHaveLength(17);
+    expect(out[15]!.line).toBe(16);
+    expect(out[16]).toMatchObject({ kind: "frontier_capped", detail: "4 more hints not shown" });
   });
 });

@@ -34,7 +34,7 @@ the [record](../research/2026-12-12-context-graph-record.md).
    and whether the changed one does; callers that are not noise, production first; tests that name it (files
    matching the language's test pattern). Second-hop definitions and state writers follow within their caps
    (`build.ts`): what a used wrapper of 12 lines or fewer calls; for a repository field a changed condition
-   tests, two production writers per field (a field is searched however widely it is read, up to 1000 references; it is
+   tests, two production writers per field (a field is searched however widely it is read, fewer than 1000 references; it is
    skipped, and the frontier says so, past 20 production write sites), and the same for a Go package `var` or
    TypeScript module-level `let` a changed condition tests; and for a settling call (`delete`, `close`,
    `release`, `complete`, ... in `SETTLE_CALLEE`) anywhere in the changed function whose arguments or guards a

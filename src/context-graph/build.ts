@@ -38,9 +38,9 @@ export type GraphCaps = {
   siblingCallers: number;
   /** A guarded field with more production write sites than this is not expanded: the frontier says so instead. */
   writeSites: number;
-  /** Non-mock production implementations shown for an interface method. */
   /** Language-server questions for the implementations of interface methods, apart from the `resolverCalls` budget. */
   implementationCalls: number;
+  /** Non-mock production implementations shown for an interface method. */
   implementations: number;
   /** Structural anomalies kept for the whole graph. */
   anomalies: number;
@@ -132,7 +132,13 @@ export type SiblingCallerFact = {
 };
 
 export type FrontierKind =
-  "write_sites_capped" | "interface_impls_capped" | "body_truncated" | "resolver_capped" | "hop2_capped" | "sibling_callers_capped";
+  | "write_sites_capped"
+  | "interface_impls_capped"
+  | "body_truncated"
+  | "resolver_capped"
+  | "hop2_capped"
+  | "sibling_callers_capped"
+  | "frontier_capped";
 
 /** A place the expansion stopped, so the reviewer knows to read on: never left out silently. */
 export type FrontierHint = { kind: FrontierKind; target: string; file: string | null; line: number | null; detail: string };
@@ -310,7 +316,9 @@ function mutationPattern(name: string): RegExp {
 }
 /** A call that changes or settles what it is given. */
 const MUTATE_CALLEE =
-  /^(?:set|save|put|update|write|store|add|insert|push|persist|commit|apply|upsert|delete|remove|clear|complete|finish|close|drop|reset|release|mark|resolve|purge|evict|destroy|cancel|forget)/i;
+  /^(?:set|save|put|update|write|store|add|insert|push|persist|commit|apply|upsert|delete|remove|clear|complete|finish|close|drop|reset|release|mark|resolve|purge|evict|destroy|cancel|forget)(?:$|[A-Z_\d])/;
+/** `MUTATE_CALLEE` on a name whose first letter is lowered (Go exports `SetX`), so `address` and `setup` do not count. */
+export const mutates = (name: string) => MUTATE_CALLEE.test(name.charAt(0).toLowerCase() + name.slice(1));
 /** A line that lets other code run between the lines around it: an `await`, an unlock, a channel receive, a sleep. */
 const YIELD_LINE = /\bawait\b|\.(?:R?Unlock)\(|<-|\btime\.Sleep\(|\bsetTimeout\(/;
 
@@ -373,15 +381,28 @@ const WRITER_REF_CEILING = 1000;
 const INITIALIZER = /^(?:constructor|init|__init__|New[A-Z_]\w*|new)$/;
 
 /** Sorted by place, then kind and target, without duplicates: the JSON must not depend on the order the walk found them. */
-function frontierOf(hints: FrontierHint[]): FrontierHint[] {
+/** Hints kept per symbol: a long wrapper chain must not grow the graph without bound. */
+const FRONTIER_HINTS = 16;
+
+export function frontierOf(hints: FrontierHint[]): FrontierHint[] {
   const seen = new Set<string>();
   const unique = hints.filter((h) => {
     const key = `${h.kind}\0${h.target}\0${h.file}\0${h.line}`;
     return seen.has(key) ? false : (seen.add(key), true);
   });
-  return unique.sort(
+  const sorted = unique.sort(
     (a, b) => cmp(a.file ?? "", b.file ?? "") || (a.line ?? 0) - (b.line ?? 0) || cmp(a.kind, b.kind) || cmp(a.target, b.target),
   );
+  if (sorted.length <= FRONTIER_HINTS) return sorted;
+  const kept = sorted.slice(0, FRONTIER_HINTS);
+  kept.push({
+    kind: "frontier_capped",
+    target: "frontier",
+    file: null,
+    line: null,
+    detail: `${sorted.length - FRONTIER_HINTS} more hints not shown`,
+  });
+  return kept;
 }
 
 const escapeRe = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -1318,10 +1339,7 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
       const yieldAt = yieldFrom[a + 1] ?? 0;
       if (!yieldAt) continue;
       const use = calls.find(
-        (c) =>
-          c.line > yieldAt &&
-          MUTATE_CALLEE.test(c.name) &&
-          new RegExp(`(?<![\\w$.])${escapeRe(value)}(?![\\w$])`).test(text[c.line - 1] ?? ""),
+        (c) => c.line > yieldAt && mutates(c.name) && new RegExp(`(?<![\\w$.])${escapeRe(value)}(?![\\w$])`).test(text[c.line - 1] ?? ""),
       );
       if (!use || !lines.some((l) => l >= a && l <= use.line)) continue;
       for (const field of [...new Set(fields)].sort()) {
