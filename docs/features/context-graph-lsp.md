@@ -13,7 +13,7 @@ Tree-sitter cannot resolve every name: overloads and some imports need a type ch
 `typescript-language-server` (TypeScript) is already on the PATH, the [context graph](context-graph.md) asks it
 `textDocument/definition` for the names tree-sitter could not tie to one definition, and marks those facts
 with provenance `lsp`. For a call that lands on a Go interface method it also asks `textDocument/implementation`,
-for the concrete methods behind it; the same safeguards apply, and without a server the index finds them. A review never installs a server (only `wachiman lsp install`, or the workflow's
+for the concrete methods behind it; the same safeguards apply (the budget, the give-up after three timeouts, no path outside the repository), with a budget of its own; without a server the index finds them. A review never installs a server (only `wachiman lsp install`, or the workflow's
 `context_lsp: "on"`, puts the TypeScript one on disk), and any failure falls back to tree-sitter without failing the
 review.
 
@@ -21,7 +21,7 @@ review.
 
 1. With the graph on, `src/context-graph/run.ts` decides from `WACHIMAN_CONTEXT_LSP` and the mode whether a
    server may start, and starts one per language at most once per review, in the reviewed checkout.
-2. Only ambiguous names and interface-method calls are asked, at most 20 questions per graph (`resolverCalls` in `DEFAULT_GRAPH_CAPS`).
+2. Only ambiguous names are asked, at most 20 questions per graph (`resolverCalls` in `DEFAULT_GRAPH_CAPS`), and interface-method calls at most 8 more (`implementationCalls`).
 3. The server has 10 seconds to start; the first request waits up to 8 seconds and every later one 2 seconds
    (`src/context-graph/lsp/client.ts`). After three timeouts in a row (`MAX_CONSECUTIVE_TIMEOUTS`) it is not
    asked again. Failures are logged; the server is killed at the end of the review.

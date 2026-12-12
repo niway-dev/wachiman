@@ -39,6 +39,8 @@ export type GraphCaps = {
   /** A guarded field with more production write sites than this is not expanded: the frontier says so instead. */
   writeSites: number;
   /** Non-mock production implementations shown for an interface method. */
+  /** Language-server questions for the implementations of interface methods, apart from the `resolverCalls` budget. */
+  implementationCalls: number;
   implementations: number;
   /** Structural anomalies kept for the whole graph. */
   anomalies: number;
@@ -59,6 +61,7 @@ export const DEFAULT_GRAPH_CAPS: GraphCaps = {
   hop2BodyLines: 30,
   siblingCallers: 4,
   writeSites: 20,
+  implementationCalls: 8,
   implementations: 2,
   anomalies: 24,
 };
@@ -128,7 +131,8 @@ export type SiblingCallerFact = {
   missingGuards?: string[];
 };
 
-export type FrontierKind = "write_sites_capped" | "interface_impls_capped" | "body_truncated" | "resolver_capped" | "hop2_capped";
+export type FrontierKind =
+  "write_sites_capped" | "interface_impls_capped" | "body_truncated" | "resolver_capped" | "hop2_capped" | "sibling_callers_capped";
 
 /** A place the expansion stopped, so the reviewer knows to read on: never left out silently. */
 export type FrontierHint = { kind: FrontierKind; target: string; file: string | null; line: number | null; detail: string };
@@ -365,6 +369,8 @@ export function skeletonOf(lines: readonly string[], cap = SKELETON_LINES): stri
 const WRITER_FILES = 200;
 /** A field with this many references or more is too widely used to search for its writers at all (build time). */
 const WRITER_REF_CEILING = 1000;
+/** A constructor or an initializer sets a field before anything else runs: it is not a concurrent writer. */
+const INITIALIZER = /^(?:constructor|init|__init__|New[A-Z_]\w*|new)$/;
 
 /** Sorted by place, then kind and target, without duplicates: the JSON must not depend on the order the walk found them. */
 function frontierOf(hints: FrontierHint[]): FrontierHint[] {
@@ -524,6 +530,7 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
   }
 
   let resolverCalls = 0;
+  let implementationCalls = 0;
   const askResolver = async (name: string, file: string, line: number, col: number): Promise<AskOutcome> => {
     if (!input.resolver) return { kind: "unresolved" };
     if (resolverCalls >= caps.resolverCalls) {
@@ -690,7 +697,7 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
       pierced.push(use);
       const ref = use.kind === "interface_method" ? interfaceRef.get(`${use.file}\0${use.kind}\0${use.name}\0${use.startLine}`) : undefined;
       if (!ref) continue;
-      for (const impl of await implementationsOf(use, ref)) {
+      for (const impl of await implementationsOf(def, use, ref)) {
         const key = `${impl.file}\0${impl.kind}\0${impl.name}\0${impl.startLine}`;
         if (!seenUse.has(key)) {
           seenUse.add(key);
@@ -761,6 +768,8 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
     const required = (index.defsByFile.get(iface.file) ?? [])
       .filter((d) => d.kind === "interface_method" && d.container === interfaceName)
       .map((d) => d.name);
+    // One method names too many types (`Close`, `Run`): the index guesses only from an interface of two methods or more.
+    if (required.length < 2) return [];
     return (index.defsByName.get(iface.name) ?? []).filter((m) => {
       if (m.kind !== "method" || !m.container || m.container === interfaceName) return false;
       const have = new Set((methodsByContainer.get(m.container) ?? []).filter((x) => dirOf(x.file) === dirOf(m.file)).map((x) => x.name));
@@ -771,9 +780,10 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
   /**
    * Up to `caps.implementations` production implementations of the interface method `use` stands for, called at `ref`:
    * the language server's answer first, then, when it is absent, capped or empty, the types of the index that hold every
-   * method of the interface. Test doubles are left out. What is left over is named in the frontier.
+   * method of an interface of two methods or more. Test doubles are left out. What is left over is named in the frontier.
    */
-  async function implementationsOf(use: UseFact, ref: Ref): Promise<UseFact[]> {
+  async function implementationsOf(def: Def, use: UseFact, ref: Ref): Promise<UseFact[]> {
+    const inside = (d: Def) => d.file === def.file && d.startLine >= def.startLine && d.endLine <= def.endLine;
     const iface = (index.defsByFile.get(use.file) ?? []).find(
       (d) => d.kind === "interface_method" && d.startLine === use.startLine && d.name === use.name,
     );
@@ -781,16 +791,16 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
     let provenance: Provenance = "lsp";
     let defs: Def[] = [];
     if (input.resolver?.implementation) {
-      if (resolverCalls >= caps.resolverCalls) {
+      if (implementationCalls >= caps.implementationCalls) {
         frontierNow.push({
           kind: "resolver_capped",
           target: label,
           file: ref.file,
           line: ref.line,
-          detail: `${label} was not sent to the language server for its implementations: its ${caps.resolverCalls} questions were used`,
+          detail: `${label} was not sent to the language server for its implementations: its ${caps.implementationCalls} questions were used`,
         });
       } else {
-        resolverCalls++;
+        implementationCalls++;
         const places = await input.resolver.implementation(ref.file, ref.line, ref.column).catch(() => null);
         defs = (places ?? []).map((loc) => defAt(loc, use.name)).filter((d): d is Def => d !== null && d.kind === "method");
       }
@@ -798,7 +808,10 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
     const production = (list: Def[]) => {
       const seen = new Set<string>();
       return list
-        .filter((d) => !isMockImplementation(d) && !(d.file === use.file && d.startLine === use.startLine))
+        .filter(
+          (d) =>
+            !isMockImplementation(d) && !(d.file === use.file && d.startLine === use.startLine) && !inside(d) && keyOf(d) !== keyOf(def),
+        )
         .filter((d) => (seen.has(keyOf(d)) ? false : (seen.add(keyOf(d)), true)))
         .sort(byPlace2);
     };
@@ -816,7 +829,13 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
         detail: `${label} has ${found.length} production implementations; ${caps.implementations} are shown`,
       });
     }
-    return found.slice(0, caps.implementations).map((d) => ({ ...useOf(d, caps.bodyLines, provenance, true), implementationOf: label }));
+    return found
+      .slice(0, caps.implementations)
+      .map((d) =>
+        wholesaleKeys.has(keyOf(d))
+          ? { ...useOf(d, 0, provenance), body: [], bodyCut: false, inDiff: true, implementationOf: label }
+          : { ...useOf(d, caps.bodyLines, provenance, true), implementationOf: label },
+      );
   }
 
   /** The repository definition a call names, by the syntax index alone (no language server), or null. */
@@ -1174,8 +1193,17 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
     const out: SiblingCallerFact[] = [];
     for (const callee of [...sites.keys()].sort()) {
       const all = index.refsByName.get(callee) ?? [];
-      if (all.length >= caps.commonRefs) continue;
       const site = sites.get(callee)!;
+      if (all.length >= caps.commonRefs) {
+        frontierNow.push({
+          kind: "sibling_callers_capped",
+          target: callee,
+          file: site.file,
+          line: site.line,
+          detail: `${callee} has ${all.length} references repo-wide: its other call sites are not compared`,
+        });
+        continue;
+      }
       const changedGuards = new Set(
         guardPredicates(text.slice(Math.max(def.startLine, site.line - SIBLING_CONTEXT_LINES) - 1, site.line - 1)).map((p) => p.key),
       );
@@ -1188,9 +1216,17 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
             !(r.file === def.file && r.line >= def.startLine && r.line <= def.endLine) &&
             r.enclosing?.name !== callee,
         )
-        .sort((a, b) => near(a) - near(b) || byPlace(a, b))
-        .slice(0, caps.siblingCallers);
-      for (const r of others) {
+        .sort((a, b) => near(a) - near(b) || byPlace(a, b));
+      if (others.length > caps.siblingCallers) {
+        frontierNow.push({
+          kind: "sibling_callers_capped",
+          target: callee,
+          file: site.file,
+          line: site.line,
+          detail: `${callee} has ${others.length} other production call sites; the nearest ${caps.siblingCallers} are compared`,
+        });
+      }
+      for (const r of others.slice(0, caps.siblingCallers)) {
         const from = Math.max(r.enclosing?.startLine ?? 1, r.line - SIBLING_CONTEXT_LINES);
         const rows = linesOf(r.file) ?? [];
         const missing = guardPredicates(rows.slice(from - 1, r.line - 1))
@@ -1255,7 +1291,7 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
 
   /**
    * A value read from shared state, held across a point where other code can run (an `await`, an unlock) and then passed
-   * to a call that changes or settles something, while another production function of the module mutates that state: by
+   * to a call that changes or settles something, while another production function of the module (not a constructor) mutates that state: by
    * the time the call runs the value may be stale. Only a read-to-use window a changed line falls in is reported.
    */
   function yieldAnomalies(def: Def, lines: number[]): StructuralAnomaly[] {
@@ -1264,7 +1300,14 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
     const pkg = index.packageByFile.get(def.file);
     const inModule = (f: string) => (def.file.endsWith(".go") ? index.packageByFile.get(f) === pkg : f === def.file);
     const out: StructuralAnomaly[] = [];
-    for (let a = def.startLine + 1; a <= def.endLine && out.length < 2; a++) {
+    // The first yield at or after each line, found once, so a long function costs one pass and not one per read.
+    const yieldFrom: number[] = [];
+    for (let y = def.endLine; y > def.startLine; y--) {
+      const row = text[y - 1] ?? "";
+      yieldFrom[y] = !/^\s*defer\b/.test(row) && YIELD_LINE.test(row) ? y : (yieldFrom[y + 1] ?? 0);
+    }
+    const lastChange = Math.max(0, ...lines.filter((l) => l <= def.endLine));
+    for (let a = def.startLine + 1; a <= Math.min(def.endLine, lastChange) && out.length < 2; a++) {
       const read = /(?:^|[\s;(])(?:(?:const|let|var)\s+)?([A-Za-z_$][\w$]*)(?:\s*,\s*[A-Za-z_$][\w$]*)*\s*(?::=|=)(?![=>])\s*(.+)$/.exec(
         text[a - 1] ?? "",
       );
@@ -1272,13 +1315,7 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
       const value = read[1]!;
       const fields = [...read[2]!.matchAll(/\.([A-Za-z_$][\w$]*)(?![\w$]*\s*\()/g)].map((m) => m[1]!);
       if (fields.length === 0) continue;
-      let yieldAt = 0;
-      for (let y = a + 1; y <= def.endLine; y++) {
-        const row = text[y - 1] ?? "";
-        if (/^\s*defer\b/.test(row) || !YIELD_LINE.test(row)) continue;
-        yieldAt = y;
-        break;
-      }
+      const yieldAt = yieldFrom[a + 1] ?? 0;
       if (!yieldAt) continue;
       const use = calls.find(
         (c) =>
@@ -1297,7 +1334,8 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
               !isTestFile(r.file) &&
               !(r.file === def.file && r.line >= def.startLine && r.line <= def.endLine) &&
               writes.test(lineText(r.file, r.line)) &&
-              r.enclosing,
+              r.enclosing &&
+              !INITIALIZER.test(r.enclosing.name),
           )
           .sort(byPlace)[0];
         if (!writer) continue;

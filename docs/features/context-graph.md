@@ -34,8 +34,8 @@ the [record](../research/2026-12-12-context-graph-record.md).
    and whether the changed one does; callers that are not noise, production first; tests that name it (files
    matching the language's test pattern). Second-hop definitions and state writers follow within their caps
    (`build.ts`): what a used wrapper of 12 lines or fewer calls; for a repository field a changed condition
-   tests, two production writers per field (a field is searched however widely it is read; it is skipped,
-   and the frontier says so, only past 20 production write sites), and the same for a Go package `var` or
+   tests, two production writers per field (a field is searched however widely it is read, up to 1000 references; it is
+   skipped, and the frontier says so, past 20 production write sites), and the same for a Go package `var` or
    TypeScript module-level `let` a changed condition tests; and for a settling call (`delete`, `close`,
    `release`, `complete`, ... in `SETTLE_CALLEE`) anywhere in the changed function whose arguments or guards a
    changed line feeds, up to 4 other production call sites with the 6 lines before each, so a missing guard
@@ -43,12 +43,12 @@ the [record](../research/2026-12-12-context-graph-record.md).
    settles through a method of its own name is not compared). A used symbol the diff adds wholesale is marked
    `(in diff)` with no body, and a body already printed shows `(body shown above)`. A call through a Go
    interface method adds up to 2 production implementations (the language server's, else the index's types that
-   hold every method of the interface; test doubles left out), and a used body over 40 lines is a deterministic
+   hold every method of an interface of two methods or more; test doubles left out), and a used body over 40 lines is a deterministic
    skeleton of about 25 lines (locks, spawns, state writes, store calls, error returns, calls), marked
    `skeleton`.
    The graph also carries `anomalies` (a sibling guard the changed call lacks, a field used without the lock its
    holders take, a value read from shared state and passed to a mutating call across an `await` or an unlock
-   while another function rekeys that state) and, per symbol, a `frontier`: a hint wherever the expansion stopped
+   while another function (not a constructor) mutates that state) and, per symbol, a `frontier`: a hint wherever the expansion stopped
    (write sites, implementations, a cut body, the language-server or second-hop budget). Both are in
    `context-graph.json`; the rendered block shows them from the next layer of the
    [context graph 5x spec](../specs/2026-12-11-context-graph-5x-and-squad-hygiene-design.md).

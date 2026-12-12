@@ -1055,7 +1055,47 @@ describe("a call through an interface method", () => {
     }
   });
 
-  test("the implementation question counts against the language-server cap, and the frontier says when it is used up", async () => {
+  test("an interface of one method is not guessed from the index: too many types would match", async () => {
+    const files = {
+      ...repo(["SQLSaver"]),
+      "pkg/store/iface.go": rows(["package store", "", "type Saver interface {", "\tSave(id string) error", "}"]),
+    };
+    const doIt = (await graphOf(files, svcDiff)).symbols[0]!;
+    expect(doIt.uses.filter((u) => u.implementationOf)).toEqual([]);
+  });
+
+  test("a decorator that calls the interface it implements is not shown as its own implementation", async () => {
+    const files = {
+      ...repo(["SQLSaver"]),
+      "pkg/store/logging.go": rows([
+        "package store",
+        "",
+        "type Logging struct{ inner Saver }",
+        "",
+        "func (l *Logging) Save(id string) error {",
+        "\treturn l.inner.Save(id)",
+        "}",
+        "",
+        "func (l *Logging) Close() error {",
+        "\treturn nil",
+        "}",
+      ]),
+    };
+    const diff = oneLine("pkg/store/logging.go", 6, '\treturn l.inner.Save("")', "\treturn l.inner.Save(id)");
+    const resolver: Resolver = {
+      definition: async () => null,
+      implementation: async () => [
+        { file: "pkg/store/logging.go", line: 5, column: 17 },
+        { file: "pkg/store/sqlsaver.go", line: 5, column: 17 },
+      ],
+    };
+    const save = (await graphOf(files, diff, { resolver })).symbols[0]!;
+    const impls = save.uses.filter((u) => u.implementationOf).map((u) => u.file);
+    expect(impls).not.toContain("pkg/store/logging.go");
+    expect(impls).toContain("pkg/store/sqlsaver.go");
+  });
+
+  test("the implementation question has its own cap, and the frontier says when it is used up", async () => {
     let asked = 0;
     const resolver: Resolver = {
       definition: async () => null,
@@ -1064,7 +1104,7 @@ describe("a call through an interface method", () => {
         return null;
       },
     };
-    const doIt = (await graphOf(repo(["SQLSaver"]), svcDiff, { resolver, caps: { resolverCalls: 0 } })).symbols[0]!;
+    const doIt = (await graphOf(repo(["SQLSaver"]), svcDiff, { resolver, caps: { implementationCalls: 0 } })).symbols[0]!;
     expect(asked).toBe(0);
     expect(doIt.uses.filter((u) => u.implementationOf)).toHaveLength(1);
     expect(doIt.frontier.map((h) => h.kind)).toContain("resolver_capped");
@@ -1203,6 +1243,36 @@ describe("sibling callers of a settling call across the whole changed function",
       guardAsymmetry: true,
       missingGuards: ["rec.Locked", "rec.Pinned"],
     });
+  });
+
+  test("a settling call with more other call sites than the cap compares the nearest and the frontier counts the rest", async () => {
+    const files = jobs(EXPIRE);
+    for (let i = 0; i < 6; i++)
+      files[`pkg/jobs/extra${i}.go`] = rows([
+        "package jobs",
+        "",
+        `func Extra${i}(st *Store, id string) error {`,
+        "\treturn st.DeleteMove(id, 1)",
+        "}",
+      ]);
+    const retry = (await graphOf(files, inputDiff)).symbols[0]!;
+    expect(retry.siblingCallers).toHaveLength(4);
+    expect(retry.frontier.map((h) => h.kind)).toContain("sibling_callers_capped");
+  });
+
+  test("a settling call named everywhere is not compared, and the frontier says so", async () => {
+    const files = jobs(EXPIRE);
+    for (let i = 0; i < 50; i++)
+      files[`pkg/jobs/many${i}.go`] = rows([
+        "package jobs",
+        "",
+        `func Many${i}(st *Store, id string) error {`,
+        "\treturn st.DeleteMove(id, 1)",
+        "}",
+      ]);
+    const retry = (await graphOf(files, inputDiff)).symbols[0]!;
+    expect(retry.siblingCallers).toEqual([]);
+    expect(retry.frontier.map((h) => h.kind)).toContain("sibling_callers_capped");
   });
 
   test("a sibling with an extra predicate is asymmetric, and one with the same predicates is not", async () => {
