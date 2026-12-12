@@ -686,6 +686,15 @@ describe("readInputFile", () => {
     expect(() => readInputFile(file({ ...fixture(), siblingConventions: "yes" }))).toThrow(UsageError);
   });
 
+  test("adrDirs is optional and must be a non-empty list of clean directories when present", () => {
+    expect(readInputFile(file(fixture())).adrDirs).toBeUndefined();
+    expect(readInputFile(file({ ...fixture(), adrDirs: ["docs/decisions", "pkg/adr"] })).adrDirs).toEqual(["docs/decisions", "pkg/adr"]);
+    for (const bad of [[], "docs/decisions", ["docs/decisions/"], ["../x"], [3], ["/abs"]])
+      expect(() => readInputFile(file({ ...fixture(), adrDirs: bad }))).toThrow(
+        "adrDirs must be a non-empty list of repository-relative directories",
+      );
+  });
+
   test("lockfileCheck is optional and must be true when present", () => {
     expect(readInputFile(file(fixture())).lockfileCheck).toBeUndefined();
     expect(readInputFile(file({ ...fixture(), lockfileCheck: true })).lockfileCheck).toBe(true);

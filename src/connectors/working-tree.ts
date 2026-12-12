@@ -321,6 +321,7 @@ export function workingTreeInput(p: {
       ...(policy.siblingConventions ? { siblingConventions: true as const } : {}),
       ...(policy.rewrittenAssertions ? { rewrittenAssertions: true as const } : {}),
       ...(policy.lockfileCheck ? { lockfileCheck: true as const } : {}),
+      ...(policy.adrDirs ? { adrDirs: policy.adrDirs } : {}),
       ...(ownPrompt ? { ownPrompt } : {}),
     };
     return { input, release };

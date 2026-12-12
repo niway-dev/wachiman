@@ -1711,7 +1711,7 @@ posts can fail a required check.
 | `bug` | 🐛 | The code does the wrong thing for some input or state |
 | `security` | 🔐 | Credentials, user data, or a trust boundary the change weakens |
 | `rules` | 📜 | A violation of `CLAUDE.md`, `AGENTS.md` or a repository convention |
-| `adr` | 🏛️ | A change that contradicts a decision record, or (engine notice) one that edits a file under `docs/adr/` |
+| `adr` | 🏛️ | A change that contradicts a decision record, or (engine notice) one that edits a file under `docs/adr/` (or `review.adr_dir`) |
 | `docs` | 📝 | Documentation or comments that are stale or contradict the code |
 | `tests` | 🧪 | Missing coverage, or a test that does not test what its name says |
 | `perf` | ⚡ | Cost, latency, repeated work, N+1 queries |

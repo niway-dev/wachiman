@@ -88,6 +88,11 @@
     "lockfileCheck": {
       "description": "True when `review.lockfile_check` is on in `.wachiman.yml` at change.base.sha, never the head: a changed `bun.lock` or `package-lock.json` is also read, with no model call, for a package no package.json declares and for a new install-script allowance. Optional; absent when the setting is off or unset.",
       "const": true
+    },
+    "adrDirs": {
+      "description": "The repository-relative directories that hold the repository's decision records, from `review.adr_dir` in `.wachiman.yml` at change.base.sha, never the head: the prompts name them and the review posts its \"Edits an accepted decision record\" notice for a record the change edits in one of them. Optional; absent for the default, `docs/adr`. When present: a non-empty list of plain repository-relative directories (no leading `/`, no `..`, no trailing `/`); `wachiman review --input` rejects an empty list or entry, which this schema does not express.",
+      "type": "array",
+      "items": { "type": "string" }
     }
   },
   "$defs": {

@@ -74,6 +74,8 @@ export interface ReviewSettings {
   rewrittenAssertions?: boolean;
   /** Check a changed `bun.lock` or `package-lock.json` for undeclared packages and install-script allowances, with no model call. */
   lockfileCheck?: boolean;
+  /** The directories that hold the repository's decision records, repository-relative with no trailing slash; absent means `docs/adr`. */
+  adrDirs?: string[];
 }
 
 const REVIEW_KEYS = {
@@ -345,7 +347,43 @@ function parseReviewSettings(raw: unknown): { values?: ReviewSettings; notices: 
         `${SETTINGS_PATH}: review.${key} must be true or false, got ${JSON.stringify(value)}; using ${name === "commentsPointToDocs" ? "false" : "true"}`,
       );
   }
+  const adr = parseAdrDirs((raw as Record<string, unknown>).adr_dir);
+  if (adr.dirs) values.adrDirs = adr.dirs;
+  if (adr.notice) notices.push(adr.notice);
   return { ...(Object.keys(values).length > 0 ? { values } : {}), notices };
+}
+
+/** The decision-record directory the engine assumes when the file names none (docs/features/repository-settings.md). */
+export const DEFAULT_ADR_DIR = "docs/adr";
+
+/**
+ * One directory of `review.adr_dir`, or undefined when it is not a directory of the repository:
+ * trimmed, `./` and trailing slashes removed, no absolute path, no `..`, and not the root itself.
+ */
+export function normalizeAdrDir(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const slashed = value.trim().replace(/\\/g, "/");
+  if (slashed.split("/").includes("..")) return undefined;
+  const dir = posix
+    .normalize(slashed)
+    .replace(/^(\.\/)+/, "")
+    .replace(/\/+$/, "");
+  if (dir === "" || dir === "." || dir.startsWith("/") || /^[A-Za-z]:/.test(dir) || dir.split("/").includes("..")) return undefined;
+  return dir;
+}
+
+/** `review.adr_dir`: a directory or a non-empty list of them. Anything else is ignored with a notice and the default applies. */
+function parseAdrDirs(raw: unknown): { dirs?: string[]; notice?: string } {
+  if (raw === undefined || raw === null) return {};
+  const list = Array.isArray(raw) ? raw : [raw];
+  const dirs = list.map(normalizeAdrDir);
+  if (list.length === 0 || dirs.some((d) => d === undefined))
+    return {
+      notice: `${SETTINGS_PATH}: review.adr_dir must be a directory of the repository, such as docs/decisions, or a list of them, got ${JSON.stringify(raw)}; using ${DEFAULT_ADR_DIR}`,
+    };
+  const unique = [...new Set(dirs as string[])];
+  // The default spelled out is the default: the prompts stay as they were.
+  return unique.length === 1 && unique[0] === DEFAULT_ADR_DIR ? {} : { dirs: unique };
 }
 
 /** The review policy of a settings file, as the connectors hand it to the core: `paths` and the review behaviors that are on. */
@@ -359,6 +397,8 @@ export interface ReviewPolicy {
   rewrittenAssertions?: true;
   /** On unless the file says `false` (a v2.0.0 default). */
   lockfileCheck?: true;
+  /** The decision-record directories when the file names others than `docs/adr`; absent otherwise. */
+  adrDirs?: string[];
   ownPrompt?: OwnPromptSetting;
 }
 
@@ -371,6 +411,7 @@ export function reviewPolicyOf(settings: RepoSettings | undefined, warn: (line: 
     ...(settings?.review?.siblingConventions !== false ? { siblingConventions: true as const } : {}),
     ...(settings?.review?.rewrittenAssertions !== false ? { rewrittenAssertions: true as const } : {}),
     ...(settings?.review?.lockfileCheck !== false ? { lockfileCheck: true as const } : {}),
+    ...(settings?.review?.adrDirs ? { adrDirs: settings.review.adrDirs } : {}),
     ...(settings?.prompt ? { ownPrompt: settings.prompt } : {}),
   };
 }

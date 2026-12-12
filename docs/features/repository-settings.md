@@ -100,6 +100,16 @@ and other review switches. Every key, its default and its precedence are in
   folder with prose rules and severity overrides in YAML: never built, and long prose in YAML is hard
   to review. *Reopen when:* a consumer needs one policy across many repositories.
 
+- **The decision-record directory is `review.adr_dir`, a `.wachiman.yml` key, defaulting to `docs/adr/`.**
+  It is review policy, not spend, so it is read from the base commit like `paths` and `review.*`, in Actions
+  and locally, and a pull request cannot move the directory it is reviewed against. It travels in the review
+  input as `adrDirs`. *Rejected:* `WACHIMAN_ADR_DIR` plus a workflow input (a new contract on every consumer's
+  workflow, and a third path for local mode); defaulting to a list that includes `docs/features/` (the notice
+  would fire on every edit of a feature document, which also holds prose that is no decision). Decision
+  sections inside a larger file are not recognised: the notice and the `adr` topic are path-based, and a
+  record is a file. *Reopen when:* a consumer must set the directory per run without committing a file; or
+  the engine can tell an edit of a `## Decisions` section from an edit of the rest of its file.
+
 ## Gotchas
 
 - A pull request that edits `.wachiman.yml` sees no effect until it merges. The notice says so for

@@ -107,6 +107,12 @@ export interface ReviewInput {
    * package.json declares and for a new install-script allowance. Set by the connector; absent when off.
    */
   lockfileCheck?: true;
+  /**
+   * `review.adr_dir` in `.wachiman.yml` at `change.base.sha`, never the head: the repository-relative directories
+   * that hold the repository's decision records, which the prompts name and the engine's "edits a decision record"
+   * notice watches. Set by the connector; absent for the default, `docs/adr`.
+   */
+  adrDirs?: string[];
   ownPrompt?: OwnPrompt;
 }
 

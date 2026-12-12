@@ -228,8 +228,9 @@ All names are in `src/engine.ts` unless a file is given.
    skips, merges the contracts of every batch (`mergeContracts`: one per action and location, a
    closed entry whose citations resolved beats one whose did not, which beats an open one), and
    treats a file reviewed in a retry as reviewed. `adrNotices` then adds one
-   `⚪🏛️ Info · adr` finding for every reviewed file under a `docs/adr/` directory, deduplicated with
-   the model's findings the same way.
+   `⚪🏛️ Info · adr` finding for every reviewed file under a decision-record directory (`docs/adr/`, or
+   `review.adr_dir` at the base commit) that the change edits, renames or removes, never one it adds (a patch that is a
+   pure addition from `-0,0`); it is deduplicated with the model's findings the same way.
 
    **Verification (on by default since v2.0.0, [the version 2 defaults](research/2026-12-12-repository-settings-record.md#what-version-2-turns-on-and-what-stays-off); off with `WACHIMAN_VERIFY=0`, `verify: false` or `local --no-verify`).** When on,
    `verifyFindings` makes one more call after dedupe ([verification](features/verify.md)).
@@ -707,7 +708,7 @@ What this page cannot promise, in the order a reader is most likely to rely on i
   The built-in rules fit some layouts (`apps/*/src`, `ipc`, `preload`, `main`) better than others;
   a repository can add its own through `paths` in `.wachiman.yml` (see
   [Path rules](configuration.md#path-rules-paths)), which outrank them for the files they match. The
-  decision-record directory the prompt names, `docs/adr/`, is not configurable and is fixed too ([#5](https://github.com/niway-dev/wachiman/issues/5)).
+  decision-record directory defaults to `docs/adr/`; [`review.adr_dir`](configuration.md#the-decision-record-directory-reviewadr_dir) changes it.
 - **Spend caps are per call and soft.** Claude Code's cap can be overshot, Codex has no dollar cap
   (only a 15-minute timeout), a dry run still spends, and each run has its own total
   ([costs](costs.md)).

@@ -179,7 +179,9 @@ question. Definitions: [cli.md](cli.md#finding-labels).
   diff does not show. It has no thread.
 - **"For your information", in the review body.** Every "Info" finding goes here, never inline,
   because information asks for no reply. The engine adds one "Info · adr" notice itself for each
-  reviewed file under a `docs/adr/` directory ("Edits an accepted decision record").
+  reviewed file under a `docs/adr/` directory ("Edits an accepted decision record"), or under the
+  directories named by [`review.adr_dir`](configuration.md#the-decision-record-directory-reviewadr_dir). A
+  record the pull request adds gets no notice, only one it edits, renames or removes.
 - **If GitHub refuses the inline comments**, the engine posts them in the body under "On their
   lines (GitHub refused them inline)" instead, and says so. That only happens for a validation
   error. Other failures stop the run and post nothing.

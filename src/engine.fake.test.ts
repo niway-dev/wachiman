@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 /** These tests script the batches only; the opt-in verifier has its own tests. */
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -1976,6 +1976,64 @@ describe("path rules come from the base commit", () => {
     expect(r.prompt).not.toContain("<!-- wachi:review -->");
     expect(r.prompt).toContain("see &lt;!-- wachi:review --&gt;");
     expect(r.posted.review!.body).toContain("path rule medium");
+  });
+});
+
+describe("the decision-record directory comes from the base commit (review.adr_dir)", () => {
+  const added = { filename: "docs/decisions/0002-new.md", additions: 2, deletions: 0, patch: "@@ -0,0 +1,2 @@\n+a\n+b" };
+  const edited = { filename: "docs/decisions/0001-old.md", additions: 1, deletions: 1, patch: "@@ -1,2 +1,2 @@\n a\n-b\n+c" };
+  const legacy = { filename: "docs/adr/0003-old.md", additions: 1, deletions: 1, patch: "@@ -1,2 +1,2 @@\n a\n-b\n+c" };
+  const files = [added, edited, legacy];
+
+  const run = async (base: BaseFiles, head?: string) => {
+    const posted: { review?: { body: string; comments: unknown[] } } = {};
+    const provider = new FakeProvider([() => ({ structuredOutput: out({ files_reviewed: files.map((f) => f.filename), summary: "ok" }) })]);
+    provider.record = false;
+    const repoDir = mkdtempSync(join(tmpdir(), "head-"));
+    if (head !== undefined) writeFileSync(join(repoDir, ".wachiman.yml"), head);
+    const deps: Deps = {
+      gh: fakeGh(posted, base, files),
+      provider,
+      config: explicitConfig({}),
+      repoDir,
+      log: () => {},
+      warn: () => {},
+    };
+    try {
+      await review(deps, "o/r", 7, []);
+    } finally {
+      rmSync(repoDir, { recursive: true, force: true });
+    }
+    return { prompt: requestPromptText(provider.requests[0]), body: posted.review!.body };
+  };
+
+  test("the setting names the directory in the prompt and the notice follows it, for an edit and not for a new record", async () => {
+    const r = await run({ ".wachiman.yml": "review:\n  adr_dir: docs/decisions/\n" });
+    expect(r.prompt).toContain("the ADRs in docs/decisions/ hold its decisions.");
+    expect(r.prompt).toContain('- "adr": the change contradicts an accepted decision record in docs/decisions/ without superseding it.');
+    expect(r.prompt).toContain("Never report that the pull request edits a file in docs/decisions/");
+    expect(r.prompt).not.toContain("the ADRs in docs/adr/");
+    // The "Read first" line names every file by its basename; the notice's link carries the whole path.
+    expect(r.body).toContain("/docs/decisions/0001-old.md)");
+    expect(r.body).not.toContain("/docs/decisions/0002-new.md)");
+    expect(r.body).not.toContain("/docs/adr/0003-old.md)");
+  });
+
+  test("without the setting the default directory is named and watched", async () => {
+    const r = await run({});
+    expect(r.prompt).toContain("the ADRs in docs/adr/ hold its decisions.");
+    expect(r.body).toContain("/docs/adr/0003-old.md)");
+    expect(r.body).not.toContain("/docs/decisions/0001-old.md)");
+  });
+
+  test("a pull request cannot move the directory: the base commit's setting wins over the head's, set or not", async () => {
+    const moved = await run({ ".wachiman.yml": "review:\n  adr_dir: docs/decisions\n" }, "review:\n  adr_dir: docs/other\n");
+    expect(moved.prompt).toContain("the ADRs in docs/decisions/ hold its decisions.");
+    expect(moved.prompt).not.toContain("docs/other/");
+    const unset = await run({}, "review:\n  adr_dir: docs/decisions\n");
+    expect(unset.prompt).toContain("the ADRs in docs/adr/ hold its decisions.");
+    expect(unset.body).toContain("/docs/adr/0003-old.md)");
+    expect(unset.body).not.toContain("/docs/decisions/0001-old.md)");
   });
 });
 
