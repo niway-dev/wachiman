@@ -1020,45 +1020,67 @@ describe("lock-guarded fields the changed method uses", () => {
     expect(stop.uses.some((u) => u.file === "pkg/unrelated/db.go")).toBe(false);
   });
 
-  test("AST interface fallback handles Go channel/func params, TS arrow-function params, and fewer-parameter TS implementations", async () => {
-    // 1. Go interface with function-typed and directional channel parameters (`chan<-`).
+  test("AST interface fallback counts Go chan<- and unnamed pointer params accurately and rejects wrong arity", async () => {
     const goFiles = {
       "pkg/bus/iface.go": [
         "package bus",
+        "type Event struct{}",
         "type EventBus interface {",
-        "\tSubscribeTopic(cb func(string) error, ch chan<- string) error",
+        "\tSubscribeTopic(cb func(string) error, ch chan<- string, *Event) error",
         "}",
         "type Runner struct { bus EventBus }",
-        "func (r *Runner) Attach(cb func(string) error, ch chan<- string) error {",
-        "\treturn r.bus.SubscribeTopic(cb, ch)",
+        "func (r *Runner) Attach(cb func(string) error, ch chan<- string, ev *Event) error {",
+        "\treturn r.bus.SubscribeTopic(cb, ch, ev)",
         "}",
       ].join("\n"),
       "pkg/local/bus.go": [
         "package local",
         "type LocalBus struct{}",
-        "func (b *LocalBus) SubscribeTopic(cb func(string) error, ch chan<- string) error {",
+        "func (b *LocalBus) SubscribeTopic(cb func(string) error, ch chan<- string, ev *Event) error {",
+        "\treturn nil",
+        "}",
+      ].join("\n"),
+      "pkg/other/bad.go": [
+        "package other",
+        "type BadBus struct{}",
+        "func (b *BadBus) SubscribeTopic(cb func(string) error) error {",
         "\treturn nil",
         "}",
       ].join("\n"),
     };
-    const goDiff = ["+++ b/pkg/bus/iface.go", "@@ -7,1 +7,1 @@", "-\treturn nil", "+\treturn r.bus.SubscribeTopic(cb, ch)"].join("\n");
+    const goDiff = ["+++ b/pkg/bus/iface.go", "@@ -8,1 +8,1 @@", "-\treturn nil", "+\treturn r.bus.SubscribeTopic(cb, ch, ev)"].join("\n");
     const goGraph = await graphOf(goFiles, goDiff);
     const attachGo = goGraph.symbols.find((s) => s.name === "Attach")!;
     expect(attachGo.uses.some((u) => u.file === "pkg/local/bus.go" && u.name === "SubscribeTopic")).toBe(true);
+    expect(attachGo.uses.some((u) => u.file === "pkg/other/bad.go")).toBe(false);
+  });
 
-    // 2. TS interface_method with arrow-function callback (`=>`) and fewer-parameter concrete implementation.
+  test("AST interface fallback skips => in TS arity, allows fewer-arg TS impls, and rejects extra-arg impls", async () => {
     const tsFiles = {
       "src/bus/iface.ts": [
+        "export type Handler = (e: string) => void;",
         "export interface EventBus {",
         "  subscribeTopic(cb: (e: string) => void, once: boolean): void;",
         "}",
-        "export function attach(bus: EventBus, fn: (e: string) => void) {",
+        "export function attach(bus: EventBus, fn: Handler) {",
         "  bus.subscribeTopic(fn, true);",
         "}",
       ].join("\n"),
-      "src/bus/impl.ts": ["export class LocalBus {", "  subscribeTopic(cb: (e: string) => void) {", "    cb('ready');", "  }", "}"].join(
-        "\n",
-      ),
+      "src/bus/pair.ts": [
+        "export class PairBus {",
+        "  subscribeTopic(cb: Handler, once: boolean) {",
+        "    cb(String(once));",
+        "  }",
+        "}",
+      ].join("\n"),
+      "src/bus/short.ts": ["export class ShortBus {", "  subscribeTopic(cb: Handler) {", "    cb('ready');", "  }", "}"].join("\n"),
+      "src/bus/extra.ts": [
+        "export class ExtraBus {",
+        "  subscribeTopic(cb: Handler, once: boolean, extra: number) {",
+        "    cb(String(once) + extra);",
+        "  }",
+        "}",
+      ].join("\n"),
     };
     const repo = writeRepo(tsFiles);
     roots.push(repo.root);
@@ -1068,15 +1090,17 @@ describe("lock-guarded fields the changed method uses", () => {
       kind: "interface_method" as const,
       container: "EventBus",
       file: "src/bus/iface.ts",
-      startLine: 2,
-      endLine: 2,
+      startLine: 3,
+      endLine: 3,
       typeText: null,
     };
     index.defsByName.set("subscribeTopic", [...(index.defsByName.get("subscribeTopic") ?? []), ifaceMethod]);
     index.defsByFile.set("src/bus/iface.ts", [...(index.defsByFile.get("src/bus/iface.ts") ?? []), ifaceMethod]);
-    const tsDiff = ["+++ b/src/bus/iface.ts", "@@ -5,1 +5,1 @@", "-  return;", "+  bus.subscribeTopic(fn, true);"].join("\n");
+    const tsDiff = ["+++ b/src/bus/iface.ts", "@@ -6,1 +6,1 @@", "-  return;", "+  bus.subscribeTopic(fn, true);"].join("\n");
     const tsGraph = await buildContextGraph({ index, diff: tsDiff, readFile: (f) => readHeadLines(repo.root, f) });
     const attachTs = tsGraph.symbols.find((s) => s.name === "attach")!;
-    expect(attachTs.uses.some((u) => u.file === "src/bus/impl.ts" && u.name === "subscribeTopic")).toBe(true);
+    expect(attachTs.uses.some((u) => u.file === "src/bus/pair.ts" && u.name === "subscribeTopic")).toBe(true);
+    expect(attachTs.uses.some((u) => u.file === "src/bus/short.ts" && u.name === "subscribeTopic")).toBe(true);
+    expect(attachTs.uses.some((u) => u.file === "src/bus/extra.ts")).toBe(false);
   });
 });

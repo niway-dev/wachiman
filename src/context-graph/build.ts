@@ -456,8 +456,8 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
     if (depth !== 0) return null;
     const inner = raw.slice(start, i - 1).trim();
     if (inner === "") return 0;
-    // Skip exact arity checks when TS/JS rest params or Python *args/**kwargs are present.
-    if (/\.\.\./.test(inner) || /(?:^|,)\s*\*\w/.test(inner)) return null;
+    // Skip arity checks for variadic/rest parameters (Go/TS/JS `...`, Python `*args`/`**kwargs`).
+    if (/\.\.\./.test(inner) || (langFamily(d.file) === ".py" && /(?:^|,)\s*\*{1,2}\w/.test(inner))) return null;
     // Ignore a trailing comma (e.g. multi-line TypeScript/Go parameter lists).
     return inner.endsWith(",") ? commas : commas + 1;
   };
