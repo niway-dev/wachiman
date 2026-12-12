@@ -49,7 +49,9 @@ the [record](../research/2026-12-12-context-graph-record.md).
    The graph also carries `anomalies` (a sibling guard the changed call lacks, a field used without the lock its
    holders take, a value read from shared state and passed to a mutating call across an `await` or an unlock
    while another function (not a constructor) mutates that state) and, per symbol, a `frontier`: a hint wherever the expansion stopped
-   (write sites, implementations, a cut body, the language-server or second-hop budget). Both are in
+   (write sites, implementations, sibling call sites, a cut body, the language-server or second-hop budget; 16 per
+   symbol, the rest counted in one hint). The yield anomaly counts a call as mutating only when its name is a verb
+   such as `set` or `delete` followed by a capital letter or nothing (`SetState`, not `setup`). Both are in
    `context-graph.json`; the rendered block shows them from the next layer of the
    [context graph 5x spec](../specs/2026-12-11-context-graph-5x-and-squad-hygiene-design.md).
 4. Resolve a name in the same file, then the same package or directory (Go) or the imported module
