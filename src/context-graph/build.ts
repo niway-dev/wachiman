@@ -223,6 +223,20 @@ const SIBLING_CONTEXT_LINES = 6;
 const UNHELD_SHARE = 0.2;
 /** Files searched for the writers of one field. */
 const WRITER_FILES = 200;
+/** A field with this many references or more is too widely used to search for its writers at all (build time). */
+const WRITER_REF_CEILING = 1000;
+
+/** Sorted by place, then kind and target, without duplicates: the JSON must not depend on the order the walk found them. */
+function frontierOf(hints: FrontierHint[]): FrontierHint[] {
+  const seen = new Set<string>();
+  const unique = hints.filter((h) => {
+    const key = `${h.kind}\0${h.target}\0${h.file}\0${h.line}`;
+    return seen.has(key) ? false : (seen.add(key), true);
+  });
+  return unique.sort(
+    (a, b) => cmp(a.file ?? "", b.file ?? "") || (a.line ?? 0) - (b.line ?? 0) || cmp(a.kind, b.kind) || cmp(a.target, b.target),
+  );
+}
 
 const escapeRe = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const byPlace = (a: { file: string; line: number }, b: { file: string; line: number }) =>
@@ -370,7 +384,17 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
 
   let resolverCalls = 0;
   const askResolver = async (name: string, file: string, line: number, col: number): Promise<AskOutcome> => {
-    if (!input.resolver || resolverCalls >= caps.resolverCalls) return { kind: "unresolved" };
+    if (!input.resolver) return { kind: "unresolved" };
+    if (resolverCalls >= caps.resolverCalls) {
+      frontierNow.push({
+        kind: "resolver_capped",
+        target: name,
+        file,
+        line,
+        detail: `${name} is ambiguous and was not sent to the language server: its ${caps.resolverCalls} questions were used`,
+      });
+      return { kind: "unresolved" };
+    }
     resolverCalls++;
     try {
       const res = await input.resolver.definition(file, line, col);
@@ -396,6 +420,8 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
   const wholesaleKeys = new Set(changed.filter((s) => s.wholesale).map((s) => keyOf(s.def)));
   let hop2Left = caps.hop2;
   const seenHop2 = new Set<string>();
+  /** Where the expansion of the symbol being built stopped. Symbols are built one at a time. */
+  let frontierNow: FrontierHint[] = [];
   const symbols: SymbolFact[] = [];
   for (const symbol of kept) symbols.push(await factsFor(symbol));
   if (resolverCalls >= caps.resolverCalls) notes.push(`language server questions capped at ${caps.resolverCalls}`);
@@ -417,6 +443,7 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
 
   async function factsFor(symbol: ChangedSymbol): Promise<SymbolFact> {
     const { def } = symbol;
+    frontierNow = [];
     const tier = symbolTier(symbol);
     const shared = {
       name: def.name,
@@ -522,8 +549,21 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
       hop2,
       stateWriters,
       siblingCallers,
-      frontier: [],
+      frontier: frontierOf([...frontierNow, ...cutBodies(uses, hop2)]),
     };
+  }
+
+  /** The frontier hint of every definition shown with less than its whole body. */
+  function cutBodies(uses: readonly UseFact[], hop2: readonly Hop2Fact[]): FrontierHint[] {
+    return [...uses, ...hop2]
+      .filter((u) => u.bodyCut)
+      .map((u) => ({
+        kind: "body_truncated" as const,
+        target: u.name,
+        file: u.file,
+        line: u.startLine,
+        detail: `${u.name} is shown ${u.skeleton ? "as a skeleton" : "cut"} (${u.body.length} of ${u.endLine - u.startLine + 1} lines): read ${u.file}:${u.startLine}-${u.endLine}`,
+      }));
   }
 
   function useOf(target: Def, bodyLines: number, provenance: Provenance): UseFact {
@@ -550,7 +590,17 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
   /** Takes a second-hop place for `target` when one is left and it is not already shown anywhere near. */
   function takeHop2(target: Def, via: string, skip: Set<string>, out: Hop2Fact[]): boolean {
     const key = keyOf(target);
-    if (hop2Left <= 0 || skip.has(key) || changedKeys.has(key) || seenHop2.has(key)) return false;
+    if (skip.has(key) || changedKeys.has(key) || seenHop2.has(key)) return false;
+    if (hop2Left <= 0) {
+      frontierNow.push({
+        kind: "hop2_capped",
+        target: target.name,
+        file: target.file,
+        line: target.startLine,
+        detail: `${target.name} (via ${via}) is not expanded: the ${caps.hop2} second-hop places were used`,
+      });
+      return false;
+    }
     seenHop2.add(key);
     hop2Left--;
     out.push({ ...useOf(target, caps.hop2BodyLines, "ast"), via });
@@ -562,7 +612,6 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
     const out: Hop2Fact[] = [];
     const skip = new Set([keyOf(def), ...uses.map((u) => `${u.file}\0${u.kind}\0${u.name}\0${u.startLine}`)]);
     for (const use of uses) {
-      if (hop2Left <= 0) break;
       if (use.inDiff || use.endLine - use.startLine + 1 > WRAPPER_LINES) continue;
       const calls = (refsInFile.get(use.file) ?? []).filter((r) => r.kind === "call" && r.line >= use.startLine && r.line <= use.endLine);
       for (const ref of calls.sort((a, b) => a.line - b.line || a.column - b.column)) {
@@ -639,18 +688,24 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
 
   /**
    * Who sets a field the changed lines test in a condition (`if rec.StaleBinary == nil`): the field must be one the
-   * repository declares and not a common name. Writers are assignments (`x.Field = `) and keys of composite
-   * or object literals (`Field: `) in production files outside the symbol, nearest package first, two per field. What
-   * the writer assigns from, when it is a call to a repository function, is taken as a second hop.
+   * repository declares. Writers are assignments (`x.Field = `) and keys of composite or object literals (`Field: `)
+   * in production files outside the symbol, nearest package first, two per field. What the writer assigns from, when
+   * it is a call to a repository function, is taken as a second hop.
+   *
+   * A field is not dropped for being widely read: how many places read it says nothing about who sets it. What stops
+   * the expansion is the number of production write sites (`caps.writeSites`), and the frontier says so.
+   * Module-level mutable state (a TypeScript `let`, a Go package `var`) tested in the same guards is searched the same way.
    */
   function stateWritersFor(def: Def, lines: number[], hop2: Hop2Fact[], types: Readonly<Record<string, string>>): StateWriterFact[] {
     const out: StateWriterFact[] = [];
     const own = new Set(lines);
-    const guarded = new Map<string, { field: string; qualifier: string }>();
+    const guarded = new Map<string, { field: string; qualifier: string; line: number }>();
     for (const ref of refsInFile.get(def.file) ?? []) {
       if (ref.kind !== "selector" || !ref.qualifier || !own.has(ref.line)) continue;
       if (!GUARD_LINE.test(lineText(ref.file, ref.line))) continue;
-      guarded.set(`${ref.name}\0${ref.qualifier}`, { field: ref.name, qualifier: ref.qualifier });
+      const key = `${ref.name}\0${ref.qualifier}`;
+      const first = guarded.get(key);
+      if (!first || ref.line < first.line) guarded.set(key, { field: ref.name, qualifier: ref.qualifier, line: ref.line });
     }
     const pairs = [...guarded.values()].sort((a, b) => cmp(a.field, b.field) || cmp(a.qualifier, b.qualifier));
     const dirOf = (f: string) => index.packageByFile.get(f) ?? f.slice(0, f.lastIndexOf("/"));
@@ -667,49 +722,49 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
       };
       return imported;
     };
-    for (const { field, qualifier } of pairs) {
-      if (hop2Left <= 0) break;
-      const simple = /^[A-Za-z_$][\w$]*$/.test(qualifier);
-      if (simple && types[qualifier] === EXTERNAL_TYPE) continue;
-      const container = qualifierType(qualifier, def, types);
-      const fieldDecls = (index.defsByName.get(field) ?? []).filter((d) => d.kind === "field");
-      const typed = container ? fieldDecls.filter((d) => d.container === container) : [];
-      if (container && typed.length === 0 && !mayPromoteFields(container)) continue;
-      const decls =
-        typed.length > 0
-          ? typed
-          : fieldDecls.filter(
-              (d) => d.file === def.file || samePkg(d.file) || importedBy().dirs.has(dirOf(d.file)) || importedBy().files.has(d.file),
-            );
-      const containers = new Set(decls.map((d) => d.container));
-      if (decls.length === 0 || (typed.length === 0 && containers.size > 1)) continue;
-      const refs = index.refsByName.get(field) ?? [];
-      if (refs.length >= caps.commonRefs) continue;
-      const only = containers.size === 1 ? [...containers][0]! : null;
-      const write = new RegExp(`(?:\\.|^|[\\s{,(])${escapeRe(field)}\\s*(?::(?!=)|=(?!=))`);
-      const literalKey = new RegExp(`(^|[\\s{,(])${escapeRe(field)}\\s*:(?!=)`);
-      const files = writerFilesFor(decls, refs);
+    const capped = (field: string, line: number, detail: string) =>
+      frontierNow.push({ kind: "write_sites_capped", target: field, file: def.file, line, detail });
+    const notSearched = (field: string, line: number) =>
+      frontierNow.push({
+        kind: "hop2_capped",
+        target: field,
+        file: def.file,
+        line,
+        detail: `the writers of ${field} were not searched: the ${caps.hop2} second-hop places were used`,
+      });
+    /** Writes the lines of `files` hold to `names`, outside the changed symbol and the declarations, nearest first. */
+    const sitesIn = (
+      files: Iterable<string>,
+      isWrite: (text: string) => boolean,
+      isDecl: (file: string, line: number) => boolean,
+      literalKey: RegExp | null,
+      only: string | null,
+      rank: (file: string) => number,
+    ) => {
       const found: { file: string; line: number; enclosing: Def }[] = [];
-      const named = new Set([...refs, ...(only ? (index.refsByName.get(only) ?? []) : [])].map((r) => r.file));
-      const rank = (f: string) => (named.has(f) ? 0 : samePkg(f) ? 1 : 2);
       for (const file of [...files]
         .filter((f) => !isTestFile(f))
         .sort((a, b) => rank(a) - rank(b) || cmp(a, b))
         .slice(0, WRITER_FILES)) {
         const text = linesOf(file) ?? [];
         for (let i = 0; i < text.length; i++) {
-          if (!write.test(text[i]!) || /^\s*(?:\/\/|\*|\/\*)/.test(text[i]!)) continue;
+          if (!isWrite(text[i]!) || /^\s*(?:\/\/|\*|\/\*)/.test(text[i]!)) continue;
           const line = i + 1;
-          if (decls.some((d) => d.file === file && d.startLine === line)) continue;
+          if (isDecl(file, line)) continue;
           if (file === def.file && line >= def.startLine && line <= def.endLine) continue;
-          const key = only && file.endsWith(".go") ? literalKey.exec(text[i]!) : null;
+          const key = only && file.endsWith(".go") && literalKey ? literalKey.exec(text[i]!) : null;
           if (key && wrongStructLiteral(text, i, key.index + key[1]!.length, only!)) continue;
           const enclosing = index.enclosingDef(file, line);
           if (!enclosing || enclosing.kind === "struct" || enclosing.kind === "interface" || enclosing.kind === "type") continue;
+          if (enclosing.kind === "var" || enclosing.kind === "const") continue;
           found.push({ file, line, enclosing });
         }
       }
       found.sort((a, b) => Number(samePkg(b.file)) - Number(samePkg(a.file)) || byPlace(a, b));
+      return found;
+    };
+    /** Takes the first two writers of a field, each with the call that derives the value it sets. */
+    const surface = (field: string, found: { file: string; line: number; enclosing: Def }[]) => {
       const seen = seenByField.get(field) ?? new Set<string>();
       seenByField.set(field, seen);
       for (const w of found) {
@@ -741,8 +796,107 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
           if (target && keyOf(target) !== key) takeHop2(target, `${e.name} (sets ${field})`, skip, hop2);
         }
       }
+    };
+    for (const { field, qualifier, line: guardLine } of pairs) {
+      if (hop2Left <= 0) {
+        notSearched(field, guardLine);
+        continue;
+      }
+      const simple = /^[A-Za-z_$][\w$]*$/.test(qualifier);
+      if (simple && types[qualifier] === EXTERNAL_TYPE) continue;
+      const container = qualifierType(qualifier, def, types);
+      const fieldDecls = (index.defsByName.get(field) ?? []).filter((d) => d.kind === "field");
+      const typed = container ? fieldDecls.filter((d) => d.container === container) : [];
+      if (container && typed.length === 0 && !mayPromoteFields(container)) continue;
+      const decls =
+        typed.length > 0
+          ? typed
+          : fieldDecls.filter(
+              (d) => d.file === def.file || samePkg(d.file) || importedBy().dirs.has(dirOf(d.file)) || importedBy().files.has(d.file),
+            );
+      const containers = new Set(decls.map((d) => d.container));
+      if (decls.length === 0 || (typed.length === 0 && containers.size > 1)) continue;
+      const refs = index.refsByName.get(field) ?? [];
+      if (refs.length >= WRITER_REF_CEILING) {
+        capped(field, guardLine, `${field} has ${refs.length} references, too many to search for its writers`);
+        continue;
+      }
+      const only = containers.size === 1 ? [...containers][0]! : null;
+      const write = new RegExp(`(?:\\.|^|[\\s{,(])${escapeRe(field)}\\s*(?::(?!=)|=(?!=))`);
+      const literalKey = new RegExp(`(^|[\\s{,(])${escapeRe(field)}\\s*:(?!=)`);
+      const named = new Set([...refs, ...(only ? (index.refsByName.get(only) ?? []) : [])].map((r) => r.file));
+      const found = sitesIn(
+        writerFilesFor(decls, refs),
+        (text) => write.test(text),
+        (file, line) => decls.some((d) => d.file === file && d.startLine === line),
+        literalKey,
+        only,
+        (f) => (named.has(f) ? 0 : samePkg(f) ? 1 : 2),
+      );
+      if (found.length > caps.writeSites) {
+        capped(field, guardLine, `${field} has ${found.length} production write sites, over the cap of ${caps.writeSites}; none are shown`);
+        continue;
+      }
+      surface(field, found);
+    }
+
+    for (const { name, line: guardLine, decl } of moduleStateTested(def, own, types)) {
+      if (hop2Left <= 0) {
+        notSearched(name, guardLine);
+        continue;
+      }
+      const go = def.file.endsWith(".go");
+      const files = go ? [...index.packageByFile].filter(([, p]) => p === dirOf(def.file)).map(([f]) => f) : [def.file];
+      const assigns = new RegExp(`(?<![\\w.$])${escapeRe(name)}\\s*(?:\\[[^\\]]*\\]\\s*)?(?:[+\\-*/%&|^]?=(?![=>])|\\+\\+|--)`);
+      const declares = new RegExp(`\\b(?:let|const|var)\\s+${escapeRe(name)}\\b`);
+      const found = sitesIn(
+        files,
+        (text) => assigns.test(text) && !declares.test(text),
+        (file, line) => file === decl.file && line >= decl.startLine && line <= decl.endLine,
+        null,
+        null,
+        (f) => (f === def.file ? 0 : 1),
+      );
+      if (found.length > caps.writeSites) {
+        capped(name, guardLine, `${name} has ${found.length} production write sites, over the cap of ${caps.writeSites}; none are shown`);
+        continue;
+      }
+      surface(name, found);
     }
     return out;
+  }
+
+  /**
+   * The module-level mutable variables (a TypeScript `let`, a Go package `var`) the changed guard lines name: declared in
+   * the module (the file, or the Go package), not shadowed by a parameter or a local of the changed symbol. Sorted by name.
+   */
+  function moduleStateTested(def: Def, own: ReadonlySet<number>, types: Readonly<Record<string, string>>) {
+    const go = def.file.endsWith(".go");
+    const dirOf = (f: string) => index.packageByFile.get(f) ?? f.slice(0, f.lastIndexOf("/"));
+    const body = (linesOf(def.file) ?? []).slice(def.startLine - 1, def.endLine).join("\n");
+    const found = new Map<string, { name: string; line: number; decl: Def }>();
+    for (const line of [...own].sort((a, b) => a - b)) {
+      if (line < def.startLine || line > def.endLine) continue;
+      const text = lineText(def.file, line).replace(/\/\/.*$/, "");
+      if (!GUARD_LINE.test(text)) continue;
+      for (const m of text.matchAll(/(?<![\w.$])([A-Za-z_$][\w$]*)\b/g)) {
+        const name = m[1]!;
+        if (found.has(name) || Object.hasOwn(types, name)) continue;
+        const decl = (index.defsByName.get(name) ?? []).find(
+          (d) =>
+            d.kind === "var" &&
+            d.container === null &&
+            (go ? d.file.endsWith(".go") && dirOf(d.file) === dirOf(def.file) : d.file === def.file),
+        );
+        if (!decl) continue;
+        const local = new RegExp(
+          `\\b(?:let|const|var)\\s+${escapeRe(name)}\\b|\\b${escapeRe(name)}\\s*:=|[(,]\\s*${escapeRe(name)}\\s*[:\\w*[]`,
+        );
+        if (local.test(body)) continue;
+        found.set(name, { name, line, decl });
+      }
+    }
+    return [...found.values()].sort((a, b) => cmp(a.name, b.name));
   }
 
   /**

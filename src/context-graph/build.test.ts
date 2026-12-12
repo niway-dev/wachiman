@@ -776,3 +776,177 @@ describe("lock-guarded fields the changed method uses", () => {
     expect(await usesFor("\tif s.hits[k] == 0 {\n\t\treturn 1\n\t}\n\treturn 0")).toEqual([]);
   });
 });
+
+const rows = (list: string[]) => `${list.join("\n")}\n`;
+const oneLine = (file: string, line: number, before: string, after: string) =>
+  [`+++ b/${file}`, `@@ -${line},1 +${line},1 @@`, `-${before}`, `+${after}`].join("\n");
+
+describe("state writers of a widely read domain field", () => {
+  const recordFiles = (reads: number, writes: number): Record<string, string> => ({
+    "pkg/domain/record.go": rows(["package domain", "", "type Record struct {", "\tStaleBinary *string", "\tName string", "}"]),
+    "pkg/domain/reads.go": rows([
+      "package domain",
+      "",
+      "func Reads(r Record) int {",
+      "\tn := 0",
+      ...Array.from({ length: reads }, () => "\tif r.StaleBinary != nil { n++ }"),
+      "\treturn n",
+      "}",
+    ]),
+    "pkg/store/rows.go": rows([
+      "package store",
+      "",
+      'import "example.com/app/pkg/domain"',
+      "",
+      "func staleBinaryFromRow(row string) *string {",
+      "\treturn &row",
+      "}",
+      "",
+      "func Load(row string) domain.Record {",
+      "\tvar rec domain.Record",
+      "\trec.StaleBinary = staleBinaryFromRow(row)",
+      "\treturn rec",
+      "}",
+      ...Array.from({ length: Math.max(0, writes - 1) }, (_, i) => `func extra${i}(r *domain.Record) {\n\tr.StaleBinary = nil\n}`),
+    ]),
+    "pkg/store/rows_test.go": rows(["package store", "", "func TestRows(t *testing.T) {", "\tr.StaleBinary = nil", "}"]),
+    "pkg/mgr/check.go": rows([
+      "package mgr",
+      "",
+      'import "example.com/app/pkg/domain"',
+      "",
+      "func Check(rec domain.Record) bool {",
+      "\tif rec.StaleBinary == nil {",
+      "\t\treturn false",
+      "\t}",
+      "\treturn true",
+      "}",
+    ]),
+  });
+  const guardDiff = oneLine("pkg/mgr/check.go", 6, "\tif rec.StaleBinary != nil {", "\tif rec.StaleBinary == nil {");
+
+  test("a field with 150 repo-wide references still surfaces its production writer and the derivation it calls", async () => {
+    const check = (await graphOf(recordFiles(150, 1), guardDiff)).symbols[0]!;
+    expect(check.name).toBe("Check");
+    expect(check.stateWriters.map((w) => [w.field, w.file, w.enclosingName, w.writeLine])).toEqual([
+      ["StaleBinary", "pkg/store/rows.go", "Load", 11],
+    ]);
+    expect(check.hop2.map((h) => [h.name, h.via])).toEqual([["staleBinaryFromRow", "Load (sets StaleBinary)"]]);
+    expect(check.frontier).toEqual([]);
+  });
+
+  test("a field with more production write sites than the cap is not expanded, and the frontier says so", async () => {
+    const check = (await graphOf(recordFiles(5, 21), guardDiff)).symbols[0]!;
+    expect(check.stateWriters).toEqual([]);
+    expect(check.frontier).toEqual([
+      {
+        kind: "write_sites_capped",
+        target: "StaleBinary",
+        file: "pkg/mgr/check.go",
+        line: 6,
+        detail: "StaleBinary has 21 production write sites, over the cap of 20; none are shown",
+      },
+    ]);
+  });
+
+  test("exactly the cap of write sites is still expanded", async () => {
+    const check = (await graphOf(recordFiles(5, 20), guardDiff)).symbols[0]!;
+    expect(check.stateWriters).toHaveLength(2);
+    expect(check.frontier.filter((h) => h.kind === "write_sites_capped")).toEqual([]);
+  });
+
+  test("the write-site cap is a graph cap", async () => {
+    const check = (await graphOf(recordFiles(5, 3), guardDiff, { caps: { writeSites: 2 } })).symbols[0]!;
+    expect(check.stateWriters).toEqual([]);
+    expect(check.frontier[0]).toMatchObject({ kind: "write_sites_capped", target: "StaleBinary" });
+  });
+});
+
+describe("module-level mutable state tested in a changed guard", () => {
+  test("a Go package var tested in the guard finds the function that sets it, in another file of the package", async () => {
+    const files = {
+      "pkg/srv/state.go": rows(["package srv", "", "var draining bool"]),
+      "pkg/srv/drain.go": rows(["package srv", "", "func StartDrain() {", "\tdraining = true", "}"]),
+      "pkg/srv/accept.go": rows([
+        "package srv",
+        "",
+        "func Accept(id string) bool {",
+        "\tif draining {",
+        "\t\treturn false",
+        "\t}",
+        '\treturn id != ""',
+        "}",
+      ]),
+      "pkg/other/other.go": rows(["package other", "", "func Reset() {", "\tdraining = false", "}"]),
+    };
+    const accept = (await graphOf(files, oneLine("pkg/srv/accept.go", 4, "\tif !draining {", "\tif draining {"))).symbols[0]!;
+    expect(accept.stateWriters.map((w) => [w.field, w.file, w.enclosingName, w.writeLine])).toEqual([
+      ["draining", "pkg/srv/drain.go", "StartDrain", 4],
+    ]);
+  });
+
+  test("a Go local that shadows the package var is not a writer", async () => {
+    const files = {
+      "pkg/srv/state.go": rows(["package srv", "", "var draining bool"]),
+      "pkg/srv/local.go": rows(["package srv", "", "func Local() bool {", "\tdraining := true", "\treturn draining", "}"]),
+      "pkg/srv/accept.go": rows([
+        "package srv",
+        "",
+        "func Accept() bool {",
+        "\tif draining {",
+        "\t\treturn false",
+        "\t}",
+        "\treturn true",
+        "}",
+      ]),
+    };
+    const accept = (await graphOf(files, oneLine("pkg/srv/accept.go", 4, "\tif !draining {", "\tif draining {"))).symbols[0]!;
+    expect(accept.stateWriters).toEqual([]);
+  });
+
+  test("a TypeScript module-level let tested in the guard finds the other function of the module that sets it", async () => {
+    const files = {
+      "src/state.ts": rows([
+        "let ready = false;",
+        "",
+        "export function markReady() {",
+        "  ready = true;",
+        "}",
+        "",
+        "export function run(job: string) {",
+        "  if (!ready) {",
+        "    return job;",
+        "  }",
+        "  return job.trim();",
+        "}",
+      ]),
+    };
+    const run = (await graphOf(files, oneLine("src/state.ts", 8, "  if (ready) {", "  if (!ready) {"))).symbols[0]!;
+    expect(run.name).toBe("run");
+    expect(run.stateWriters.map((w) => [w.field, w.file, w.enclosingName, w.writeLine])).toEqual([
+      ["ready", "src/state.ts", "markReady", 4],
+    ]);
+  });
+
+  test("a module-level const or a name the guard does not test gives no writers", async () => {
+    const files = {
+      "src/state.ts": rows([
+        "const limit = 3;",
+        "let other = 0;",
+        "",
+        "export function bump() {",
+        "  other = other + 1;",
+        "}",
+        "",
+        "export function run(n: number) {",
+        "  if (n > limit) {",
+        "    return 0;",
+        "  }",
+        "  return n;",
+        "}",
+      ]),
+    };
+    const run = (await graphOf(files, oneLine("src/state.ts", 9, "  if (n > 4) {", "  if (n > limit) {"))).symbols[0]!;
+    expect(run.stateWriters).toEqual([]);
+  });
+});
