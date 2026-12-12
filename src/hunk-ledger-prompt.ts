@@ -24,7 +24,9 @@ hunk against these invariants, whichever apply to the code:
 - Bounds and edge inputs: empty, zero or negative values, off-by-one, truncation, missing keys,
   invalid or unexpected external responses.
 - Cleanup and rollback: error paths, cancellation, unmount or close leaving dangling state,
-  timers, listeners or temp files.
+  timers, listeners or temp files; or a failure branch that logs an error (ERR/error/warn) yet
+  still returns a success sentinel (true, nil, ok, 200) to a caller that relies on or reports
+  the return value.
 - Concurrency and races: parallel calls, re-entrancy, a stale async completion overwriting newer
   state, check-then-act across an await or a lock.
 - Identity and totals: deduplication keys, mismatched IDs or paths, counts or limits enforced in
@@ -46,7 +48,10 @@ The engine checks the citations; a "safe" claim with a missing or invalid one is
 - "A sibling function or neighboring path does the same thing". Code that shares the pattern can
   carry the same bug.
 - Restating the defect's premise as if it were intended, without citing a contract, a caller or
-  a type that prevents the failure.`;
+  a type that prevents the failure.
+- "The error is logged" or "another path retries later", when the failure branch still returns a
+  success value (\`true\`, \`nil\`, \`ok\`, \`200\`) to a caller that branches on or reports that result
+  as success. Check the caller before marking the branch safe.`;
 
 /** What to do with a doubt that cannot be settled by reading. */
 export const LEDGER_UNPROVEN = `Use "unproven" when you could neither prove the bug nor prove it safe from the code you read. Do
