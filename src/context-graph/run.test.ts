@@ -386,4 +386,26 @@ describe("runContextGraph: the language server's line", () => {
     if ("skipped" in run) throw new Error(run.skipped);
     expect(run.line).toContain(`(${diagnostic})`);
   });
+
+  test("exits early with zero indexing when no supported language files changed", async () => {
+    const root = gitRepo({ ...GO_FILES, "README.md": "hello\n", "notes.txt": "world\n" });
+    let serverCalled = false;
+    const run = await runContextGraph({
+      repoDir: root,
+      head: "abc1234",
+      files: [{ filename: "README.md", patch: "@@ -1,1 +1,1 @@\n-hello\n+hi" }],
+      budgetBytes: 24_576,
+      lsp: "on",
+      startServer: async () => {
+        serverCalled = true;
+        throw new Error("should not start");
+      },
+    });
+    if ("skipped" in run) throw new Error(run.skipped);
+    expect(serverCalled).toBe(false);
+    expect(run.block).toBe("");
+    expect(run.graph.symbols).toEqual([]);
+    expect(run.coveredFiles.size).toBe(0);
+    expect(run.line).toBe("context graph: 0 symbol(s), index 0 ms (0 files), graph 0 ms, lsp off, 0 bytes");
+  });
 });

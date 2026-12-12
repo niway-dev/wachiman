@@ -562,14 +562,27 @@ describe("the hunk ledger's unproven claims", () => {
     ...over,
   });
 
-  test("only unproven blocker and fix claims count, once each, most severe first", () => {
+  test("unproven blocker, fix, and boundary consider claims count, once each, most severe first", () => {
     const expectedHunks = [hunk("H1", "src/a.ts", 4), hunk("H2", "src/b.ts", 9)];
     const entries: HunkLedgerEntry[] = [
       {
         hunk: "H1",
         claims: [
           claim({ claim: "fix one" }),
-          claim({ claim: "consider only", if_true_severity: "consider" }),
+          claim({ claim: "consider style nit", if_true_severity: "consider" }),
+          claim({
+            claim: "stale lock state",
+            why: "concurrent writer may race after await",
+            missing_evidence: "lock ownership",
+            if_true_severity: "consider",
+          }),
+          claim({
+            claim: "downgraded stale consider",
+            why: "race",
+            missing_evidence: "lock",
+            if_true_severity: "consider",
+            downgraded: true,
+          }),
           claim({ claim: "safe", disposition: "safe", evidence: ["src/a.ts:4"] }),
           claim({ claim: "finding", disposition: "finding" }),
           claim({ claim: "no severity", if_true_severity: "" }),
@@ -582,7 +595,104 @@ describe("the hunk ledger's unproven claims", () => {
     expect(got.map((c) => [c.claim, c.severity, c.path, c.line, c.downgraded])).toEqual([
       ["blocker one", "blocker", "src/b.ts", 9, true],
       ["fix one", "fix", "src/a.ts", 4, false],
+      ["stale lock state", "consider", "src/a.ts", 4, false],
     ]);
+  });
+
+  test("gate ranks guard-asymmetric siblings ahead of plain siblings, scopes stateWriters danger, ignores kebab status tokens, and scopes async gaps to one hunk", () => {
+    // 1. Guard asymmetry is prefixed and ranked ahead of plain sibling callers.
+    const plainSib = symbol({
+      name: "PlainCleanup",
+      file: "src/a.ts",
+      siblingCallers: [{ callee: "removeItem", file: "src/other.ts", line: 10, enclosingName: "Other", contextLines: ["removeItem(id)"] }],
+    });
+    const asymSib = symbol({
+      name: "AsymCleanup",
+      file: "src/b.ts",
+      siblingCallers: [
+        {
+          callee: "completeMove",
+          file: "src/other.ts",
+          line: 20,
+          enclosingName: "Guarded",
+          contextLines: ["if ready { completeMove(id) }"],
+          guardAsymmetry: true,
+        },
+      ],
+    });
+    const asymGate = gate([file("src/a.ts", plain(3)), file("src/b.ts", plain(3))], graphOf(plainSib, asymSib));
+    expect(asymGate.tier).toBe("exhaustive");
+    expect(asymGate.signals[0]).toMatch(/^\[guard asymmetry\]/);
+
+    // 2. Same-file struct field stateWriters do not force exhaustive, while cross-file and moduleVar writers do.
+    const sameFileWriter = symbol({
+      name: "CheckLocal",
+      file: "src/local.ts",
+      stateWriters: [
+        {
+          field: "ready",
+          file: "src/local.ts",
+          startLine: 4,
+          endLine: 6,
+          enclosingName: "setReady",
+          writeLine: 5,
+          body: ["s.ready = true"],
+          bodyCut: false,
+          provenance: "ast",
+        },
+      ],
+    });
+    expect(gate([file("src/local.ts", plain(3))], graphOf(sameFileWriter)).tier).toBe("light");
+    const moduleVarWriter = symbol({
+      name: "CheckGlobal",
+      file: "src/local.ts",
+      stateWriters: [
+        {
+          field: "adopted",
+          file: "src/local.ts",
+          startLine: 4,
+          endLine: 6,
+          enclosingName: "init",
+          writeLine: 5,
+          body: ["adopted = true"],
+          bodyCut: false,
+          provenance: "ast",
+          moduleVar: true,
+        },
+      ],
+    });
+    expect(gate([file("src/local.ts", plain(3))], graphOf(moduleVarWriter)).tier).toBe("exhaustive");
+
+    // 3. Kebab-case CSS/data tokens like `text-status-ready` do not trigger WEAK_TOKEN.
+    const cssOnly = gate([
+      file("src/view.tsx", ['const a = "text-status-ready";', 'const b = "bg-state-active";', 'const c = "data-stage-one";', ...plain(20)]),
+    ]);
+    expect(cssOnly.tier).toBe("light");
+
+    // 4. Async gap fires when await precedes a destructive call in the same hunk (including `.delete()`),
+    //    but NOT across separate hunks, NOT before await, and NOT for benign DOM/timer cleanup.
+    const sameHunkGap = gate([file("src/sync.ts", [...plain(20), "const host = await fetchHost(id);", "cache.delete(host.id);"])]);
+    expect(sameHunkGap.tier).toBe("standard");
+    expect(sameHunkGap.signals).toContain("async gap before destructive call in src/sync.ts");
+
+    const crossHunkPatch = [
+      "@@ -1,0 +1,20 @@",
+      "+const host = await fetchHost(id);",
+      ...plain(19).map((l) => `+${l}`),
+      "@@ -80,0 +100,2 @@",
+      "+removeHost(otherId);",
+      "+const done = true;",
+    ].join("\n");
+    const crossHunk = gate([{ filename: "src/sync.ts", additions: 22, deletions: 0, patch: crossHunkPatch }]);
+    expect(crossHunk.signals).not.toContain("async gap before destructive call in src/sync.ts");
+
+    const benignCleanup = gate([
+      file("src/ui.ts", [...plain(20), "await loadView();", "window.removeEventListener('resize', onResize);", "clearTimeout(timer);"]),
+    ]);
+    expect(benignCleanup.signals).not.toContain("async gap before destructive call in src/ui.ts");
+
+    const beforeAwait = gate([file("src/order.ts", [...plain(20), "removeHost(id);", "await saveState();"])]);
+    expect(beforeAwait.signals).not.toContain("async gap before destructive call in src/order.ts");
   });
 
   test("an entry for a hunk the batch did not list is ignored, and no ledger is no claim", () => {

@@ -66,6 +66,7 @@ import {
   type ReviewMode,
 } from "./lenses";
 import { EXEC_ALLOWED_BASH_PATTERNS } from "./exec/sandbox";
+import { buildDirectTaskPlan } from "./squad/direct";
 import { assessEscalation, unprovenClaimsOf, type Escalation } from "./squad/gate";
 import { runLeadSquad, type LeadSquadResult } from "./squad/run";
 import {
@@ -826,7 +827,14 @@ export function splitUnreviewable(files: ReviewFile[], headDir: string) {
 
 export type FileKind = "code" | "test" | "docs";
 
-const TEST_PATH = [/(^|\/)(__tests__|tests?|fixtures)\//, /\.(test|spec)\.[cm]?[jt]sx?$/, /(^|\/)test-[^/]*$/];
+const TEST_PATH = [
+  /(^|\/)(__tests__|tests?|fixtures)\//,
+  /\.(test|spec)\.[cm]?[jt]sx?$/,
+  /_test\.go$/,
+  /(^|\/)test-[^/]*$/,
+  /(^|\/)test_[^/]*\.py$/,
+  /_test\.py$/,
+];
 const DOCS_PATH = [/\.(md|mdx|txt|css|scss)$/, /^docs\//, /(^|\/)(messages|locales|i18n)\/[^/]*\.json$/];
 
 /** Production code first, then tests, then documentation, styles and messages. */
@@ -4102,7 +4110,7 @@ export interface ReviewOptions {
    * The verifier (docs/features/verify.md): when set, one more call after the batches tries to refute every
    * finding above `info`. Its money is reserved out of `totalBudgetUsd` before the batches run.
    */
-  verify?: { model: string; budgetUsd: number; minSeverity?: VerifyMinSeverity };
+  verify?: { model: string; budgetUsd: number; minSeverity?: VerifyMinSeverity; riskGate?: boolean; effort?: Effort };
   /**
    * PR Confidence (docs/features/pr-confidence.md): for a pull request, one small call first lists the claims in its
    * title and body, every batch says which claim each of its files serves, and the engine computes
@@ -4194,7 +4202,15 @@ export function reviewOptionsOf(config: EngineConfig, totalBudgetUsd: number, pr
     trigger: config.trigger,
     profile,
     ...(config.verify
-      ? { verify: { model: config.verifierModel, budgetUsd: config.verifyBudgetUsd, minSeverity: config.verifyMinSeverity } }
+      ? {
+          verify: {
+            model: config.verifierModel,
+            budgetUsd: config.verifyBudgetUsd,
+            minSeverity: config.verifyMinSeverity,
+            riskGate: config.verifyRiskGate,
+            effort: config.verifierEffort,
+          },
+        }
       : {}),
     ...(config.ranker === "jev" ? { ranker: "jev" as const } : {}),
     ...(config.contextGraph ? { contextGraph: { bytes: config.contextGraphBytes, lsp: config.contextLsp, local } } : {}),
@@ -5095,8 +5111,20 @@ async function adaptiveSquadStep(
   const dir = mkdtempSync(join(tmpdir(), "wachiman-squad-"));
   try {
     writeFileSync(join(dir, "pr.json"), JSON.stringify({ title: ctx.meta.title, body: ctx.meta.body, author: ctx.meta.author }, null, 2));
-    const full = annotateDiff(kept.filter((f) => fileKind(f.filename) === "code"));
+    const prodFiles = kept.filter((f) => fileKind(f.filename) === "code");
+    const full = annotateDiff(prodFiles);
     const diff = full.length > SQUAD_DIFF_CHARS ? `${full.slice(0, SQUAD_DIFF_CHARS)}\n(the diff is cut here; read the files)` : full;
+    const fileDiffs = new Map<string, string>();
+    for (const f of prodFiles) fileDiffs.set(f.filename, annotateDiff([f]));
+    const directPlan = buildDirectTaskPlan({
+      tier: gate.tier,
+      files: kept,
+      graph,
+      contracts: patrol.contracts ?? [],
+      unproven,
+      kindOf: fileKind,
+      maxTasks,
+    });
     const squad = await runLeadSquad({
       tier: gate.tier,
       signals: gate.signals,
@@ -5107,6 +5135,7 @@ async function adaptiveSquadStep(
         everyFile: ctx.everyFile,
         ...(ctx.contextGraph ? { graph: ctx.contextGraph.block } : {}),
         diff,
+        fileDiffs,
         dir,
       },
       findings: patrol.findings,
@@ -5116,6 +5145,9 @@ async function adaptiveSquadStep(
       callBudgetUsd: options.batchBudgetUsd,
       minCallUsd: MIN_BATCH_USD,
       maxTasks,
+      directTasks: directPlan.tasks,
+      pinnedTasks: directPlan.pinned,
+      bypassLead: directPlan.bypassLead,
       source: { provider: core.provider.name, model: options.model },
       log: core.log,
       warn: core.warn,
@@ -5256,9 +5288,14 @@ async function verifyFindings(
 ): Promise<{ findings: VerifiedFinding[]; record: ResultVerificationV2; usage: TokenUsage }> {
   const verifier = deps.verifier ?? deps.provider;
   // Without its own adapter the call runs on the reviewer's, whose model and effort are fixed at construction.
-  const ran = deps.verifier ? { model: options.verify.model, effort: "high" } : { model: options.model, effort: options.effort };
+  const ran = deps.verifier
+    ? { model: options.verify.model, effort: options.verify.effort ?? "high" }
+    : { model: options.model, effort: options.effort };
   const base = { ...ran, label: verifier.modelLabel() };
-  const candidates = selectCandidates(findings, options.verify.minSeverity);
+  const candidates = selectCandidates(findings, options.verify.minSeverity, {
+    riskGate: options.verify.riskGate,
+    changedPaths: new Set(files.map((f) => f.filename)),
+  });
   if (candidates.length === 0) {
     return {
       findings: annotateUnverified(findings),

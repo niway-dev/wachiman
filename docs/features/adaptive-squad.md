@@ -23,22 +23,38 @@ them. It is on by default and is not a mode: it runs inside [patrol](patrol.md).
    (documentation, tests, translations, styles) is `light`. Otherwise any danger signal makes it
    `exhaustive`, any other structural signal `standard`, and none `light`, whatever its size.
 3. `standard` signals: an `unproven` blocker or fix claim of the hunk ledger (a `safe` dismissal without a
-   valid citation counts); an open contract, or a closed one worded as a window, race or silent loss
-   (`brief`, `narrow`, `window` but not "window object", `race`, `best-effort`, `silently`; a denial such as
-   "no race" or "closes the window" does not count, "does not close the window" does); a fired data-path
-   question; a destructive-looking name called from outside the change; parser, regex or state-machine
-   code, asked only at 20 changed production lines or more (`SMALL_CHANGE_LINES`).
+   valid citation counts), or an `unproven` `consider` claim (not downgraded) whose explanation touches a
+   stateful, async or destructive boundary (`BOUNDARY_CLAIM_WORDS`); an open contract, or a closed one worded
+   as a window, race or silent loss (`brief`, `narrow`, `window` but not "window object", `race`,
+   `best-effort`, `silently`; a denial such as "no race" or "closes the window" does not count, "does not
+   close the window" does); a fired data-path question; a destructive-looking name called from outside the
+   change (`DESTRUCTIVE_NAME`, aligned with the context graph's settling calls); parser, regex, state-machine
+   code, or an `await` followed by a destructive call in added lines, asked only at 20 changed production
+   lines or more (`SMALL_CHANGE_LINES`).
 4. `exhaustive` signals: a `.wachiman.yml` path rule of severity critical or high
    ([repository settings](repository-settings.md)); a receiver field whose lock the changed method does not
    hold while other methods do, when the changed method names a field a lock holder names (a `String()` or
-   a getter on an unrelated field is not a danger); sibling callers of a destructive change; state the
-   receiver writes from elsewhere; a security, authentication, billing, cryptography, migration,
-   permission or persistence boundary (path, symbol or added-line words); and at least 150 changed
-   production lines (`LARGE_CHANGE_LINES`) together with an open contract or at least two unproven claims.
-5. The lead (`src/squad/prompts.ts`, at most 10 turns, budget the smaller of one call's budget and the room)
-   names tasks, each with a playbook: `between`, `outside`, `twice`, `settle` (the four K9 shapes, written
-   once in `src/squad/playbooks.ts`) or `custom`. `exhaustive` tells it to name one task per distinct risk.
-6. Specialists run in parallel, each with an equal share of the room left, and answer `breaks`, `safe` or
+   a getter on an unrelated field is not a danger); sibling callers of a destructive change (with
+   guard-asymmetric siblings ranked first); state written elsewhere (struct fields or module-level mutable
+   variables); a security, authentication, billing, cryptography, migration, permission or persistence
+   boundary (path, symbol or added-line words); and at least 150 changed production lines
+   (`LARGE_CHANGE_LINES`) together with an open contract or at least two unproven claims.
+5. Deterministic direct dispatch (`buildDirectTaskPlan`, `src/squad/direct.ts`) runs before the lead at $0.
+   Ultra-high-precision structural hazards from the context graph — a guard-asymmetric sibling caller
+   (`settle`) or an unheld receiver lock on a mutated field (`between`) — are `pinned`. When pinned hazards
+   exist and there are no open contracts or severe (`blocker`/`fix`) unproven claims requiring lead
+   synthesis, the squad bypasses the lead call completely ($0 routing) and dispatches the deterministic tasks
+   directly. All broader signals (parser/regex code, `await` before a destructive call, plain state writers,
+   closed-contract window language, open contracts, unproven claims) go through the lead so it can answer
+   `escalate: false` ($0 specialists) when a pull request has no real risk. When the lead runs alongside
+   pinned hazards, pinned tasks are merged ahead of lower-priority lead tasks so they cannot be crowded out.
+6. The lead (`src/squad/prompts.ts`, at most 10 turns, budget the smaller of one call's budget and the room)
+   names tasks, each with a playbook: `between`, `outside`, `twice`, `settle`, `spec` (parser/regex/grammar
+   edge cases), `omission` (forwarded option, reset or cleanup omitted on another path) — written once in
+   `src/squad/playbooks.ts` — or `custom`. `exhaustive` tells it to name one task per distinct risk.
+7. Specialists run in parallel (each capped at 18 turns, `SPECIALIST_MAX_TURNS`, with its diff scoped to the
+   files named in `start`, `other_side` and `open_also` up to 24 KB, `SPECIALIST_DIFF_CHARS`, and instructed
+   to use ranged reads), each with an equal share of the room left, and answer `breaks`, `safe` or
    `cannot_tell`. A `breaks` answer becomes a finding; findings on files the change touched but the review
    left out are dropped, the rest merge through deduplication.
 

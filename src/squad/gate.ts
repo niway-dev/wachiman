@@ -35,9 +35,54 @@ export const PR_SPECIALIST_CAP = 3;
 /** The most tasks the lead may name in each tier. */
 export const TIER_MAX_TASKS: Record<EscalationTier, number> = { light: 0, standard: 2, exhaustive: PR_SPECIALIST_CAP };
 
-/** A name that deletes, closes or completes something: a caller that guards it is a sibling worth reading. */
+/** A name that deletes, closes, forgets or completes something: a caller that guards it is a sibling worth reading. */
 const DESTRUCTIVE_NAME =
-  /^(?:[Dd]elete|[Cc]lear|[Cc]omplete|[Rr]eset|[Rr]emove|[Dd]rop|[Cc]lose|[Dd]estroy|[Pp]urge|[Cc]ancel|[Aa]bort|DELETE|CLEAR|COMPLETE|RESET|REMOVE|DROP|CLOSE|DESTROY|PURGE|CANCEL|ABORT)(?![a-z])/;
+  /^(?:[Dd]elete|[Cc]lear|[Cc]omplete|[Rr]eset|[Rr]emove|[Dd]rop|[Cc]lose|[Dd]estroy|[Pp]urge|[Cc]ancel|[Aa]bort|[Ff]orget|[Rr]elease|[Ee]vict|[Ff]inish|[Pp]rune|[Ee]xpire|DELETE|CLEAR|COMPLETE|RESET|REMOVE|DROP|CLOSE|DESTROY|PURGE|CANCEL|ABORT|FORGET|RELEASE|EVICT|FINISH|PRUNE|EXPIRE)(?![a-z])/;
+
+/** Benign DOM/timer cleanup calls that should not count as stateful destructive operations in async-gap detection. */
+const BENIGN_CLEANUP_CALL = /\b(?:removeEventListener|cancelAnimationFrame|clearTimeout|clearInterval|clearImmediate)\s*\(/g;
+
+/** A call to a destructive/settling name inside a line (used for async-gap detection). */
+export const DESTRUCTIVE_CALL =
+  /(?:\.(?:delete|clear|close|remove|drop|destroy|purge|cancel|abort|forget|release|evict|reset)\s*\(|\b(?:delete|clear|complete|reset|remove|drop|close|destroy|purge|cancel|abort|forget|release|evict|finish|prune|expire)[A-Z_]\w*\s*\()/;
+
+const isDestructiveCall = (line: string) => DESTRUCTIVE_CALL.test(line.replace(BENIGN_CLEANUP_CALL, ""));
+
+/**
+ * Finds the first same-hunk async gap where an added `await` line precedes a later added destructive call.
+ * Scoping to a single hunk avoids matching unrelated functions in the same file, and tracking hunk state
+ * avoids skipping added lines whose content begins with `++` (e.g. `+++i;`).
+ */
+export function findAsyncDestructiveGap(patch: string | undefined): { awaitLine: number; destroyLine: number } | null {
+  if (!patch) return null;
+  let inHunk = false;
+  let lineNo = 0;
+  let awaitLine: number | null = null;
+  for (const row of patch.split("\n")) {
+    const hdr = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(row);
+    if (hdr) {
+      inHunk = true;
+      lineNo = Number(hdr[1]) - 1;
+      awaitLine = null;
+      continue;
+    }
+    if (!inHunk) continue;
+    if (row.startsWith("-") || row.startsWith("\\")) continue;
+    lineNo++;
+    if (!row.startsWith("+")) continue;
+    const content = row.slice(1);
+    if (awaitLine !== null) {
+      if (isDestructiveCall(content)) return { awaitLine, destroyLine: lineNo };
+    } else if (/\bawait\b/.test(content)) {
+      awaitLine = lineNo;
+    }
+  }
+  return null;
+}
+
+/** Words indicating an unproven `consider` claim still touches a stateful/async/destructive boundary worth escalating. */
+const BOUNDARY_CLAIM_WORDS =
+  /\b(?:stale|race|concurrent|interleav|await|async|lock|mutex|delete|remove|forget|clear|orphan|leak|overwrite|rekey|adopt|crash|partial|lost|unpaired|mismatch|guard)\w*\b/i;
 
 /** The words with which a closed `patrol` contract admits a window, a race or a silent loss. */
 const WINDOW_LANGUAGE = /\b(?:brief|narrow|window(?!\s+object)|race|best-effort|silently)\b/gi;
@@ -67,10 +112,10 @@ export function admitsWindow(text: string): boolean {
 }
 
 /** Tokens that show a parser, a regular expression or a branch over a state in the added lines: any one is a signal. */
-const STRONG_TOKEN = /\bRegExp\b|\.match\(|\.exec\(|\bswitch\s*\(|\.test\(|(^|[=(,:\s])\/[^/\s*][^/\n]*\/[dgimsuvy]*[.;,)\s]/;
+export const STRONG_TOKEN = /\bRegExp\b|\.match\(|\.exec\(|\bswitch\s*\(|\.test\(|(^|[=(,:\s])\/[^/\s*][^/\n]*\/[dgimsuvy]*[.;,)\s]/;
 
-/** Tokens that name a state machine only when they come in numbers: one `status` field is not one. */
-const WEAK_TOKEN = /\b(state|status|stage)\b/i;
+/** Tokens that name a state machine only when they come in numbers: one `status` field (or CSS/data-* kebab token like `text-status-ready`) is not one. */
+const WEAK_TOKEN = /(?<![-\w])(state|status|stage)(?![-\w])/i;
 
 /** How many added lines of one file must carry a weak token before the file counts as a state machine. */
 const WEAK_TOKEN_LINES = 3;
@@ -145,7 +190,7 @@ export interface PatrolOutcome {
   contracts?: readonly Contract[];
 }
 
-/** A claim the hunk ledger could not prove safe, with where it is. Only `blocker` and `fix` claims are kept. */
+/** A claim the hunk ledger could not prove safe, with where it is. High-severity claims and stateful/async boundary `consider` claims are kept. */
 export interface UnprovenClaim {
   hunk: string;
   path: string;
@@ -153,14 +198,16 @@ export interface UnprovenClaim {
   claim: string;
   why: string;
   missing: string;
-  severity: "blocker" | "fix";
+  severity: "blocker" | "fix" | "consider";
   /** A `safe` dismissal without a valid head citation, downgraded by the engine. */
   downgraded: boolean;
 }
 
+const CLAIM_RANK: Record<UnprovenClaim["severity"], number> = { blocker: 0, fix: 1, consider: 2 };
+
 /**
- * The high-severity unproven claims of every batch's ledger, once each (a retry over gap files repeats a hunk), most
- * severe first. A claim with no severity if true, or a low one, is not a doubt worth a specialist.
+ * The severe unproven claims (plus `consider` unproven claims touching stateful/async/destructive boundaries) of
+ * every batch's ledger, once each (a retry over gap files repeats a hunk), most severe first.
  */
 export function unprovenClaimsOf(
   batches: readonly { expectedHunks: readonly HunkRef[]; check: Pick<HunkLedgerCheckResult, "entries"> }[],
@@ -173,7 +220,14 @@ export function unprovenClaimsOf(
       if (!hunk) continue;
       for (const claim of entry.claims) {
         if (claim.disposition !== "unproven") continue;
-        if (claim.if_true_severity !== "blocker" && claim.if_true_severity !== "fix") continue;
+        const sev = claim.if_true_severity;
+        const boundaryConsider =
+          sev === "consider" &&
+          !claim.downgraded &&
+          claim.why.trim() !== "" &&
+          claim.missing_evidence.trim() !== "" &&
+          BOUNDARY_CLAIM_WORDS.test(`${claim.claim} ${claim.why} ${claim.missing_evidence}`);
+        if (sev !== "blocker" && sev !== "fix" && !boundaryConsider) continue;
         const key = `${hunk.path}\0${hunk.newStart}\0${claim.claim.trim()}`;
         if (out.has(key)) continue;
         out.set(key, {
@@ -183,13 +237,13 @@ export function unprovenClaimsOf(
           claim: claim.claim.trim(),
           why: claim.why.trim(),
           missing: claim.missing_evidence.trim(),
-          severity: claim.if_true_severity,
+          severity: sev,
           downgraded: claim.downgraded === true,
         });
       }
     }
   }
-  return [...out.values()].sort((a, b) => (a.severity === b.severity ? 0 : a.severity === "blocker" ? -1 : 1));
+  return [...out.values()].sort((a, b) => CLAIM_RANK[a.severity] - CLAIM_RANK[b.severity]);
 }
 
 /** The new-side lines a unified-diff patch adds, without the leading "+" and without the "+++" header. */
@@ -226,9 +280,10 @@ function sensitiveBoundary(text: string): string | undefined {
   return undefined;
 }
 
-/** Facts the context graph shows that put the product at risk. Only the symbols of production files count. */
+/** Facts the context graph shows that put the product at risk. Only the symbols of production files count. Guard-asymmetric siblings are ranked first. */
 function graphDanger(graph: ContextGraph | undefined, production: ReadonlySet<string>): string[] {
   if (!graph) return [];
+  const asymmetric: string[] = [];
   const signals: string[] = [];
   for (const symbol of graph.symbols) {
     if (!production.has(symbol.file)) continue;
@@ -237,7 +292,7 @@ function graphDanger(graph: ContextGraph | undefined, production: ReadonlySet<st
         const lock = field.lock;
         if (lock && lock.changedHolds === null && lock.heldBy.length > 0 && lock.changedUses.length > 0) {
           const holders = lock.heldBy.map((h) => h.method);
-          signals.push(
+          asymmetric.push(
             `unheld lock: ${symbol.name} (${symbol.file}:${symbol.startLine}) uses ${lock.changedUses
               .map((u) => `\`${u}\``)
               .slice(0, 3)
@@ -248,25 +303,30 @@ function graphDanger(graph: ContextGraph | undefined, production: ReadonlySet<st
         }
       }
     }
-    if (symbol.siblingCallers.length > 0) {
-      const sibling = symbol.siblingCallers[0];
-      const callees = [...new Set(symbol.siblingCallers.map((s) => s.callee))].slice(0, 3).join(", ");
-      signals.push(
-        `sibling callers of a destructive change: ${symbol.name} (${symbol.file}:${symbol.startLine}) settles through ${callees}, which ${symbol.siblingCallers.length} other call site${symbol.siblingCallers.length === 1 ? "" : "s"} also make, e.g. ${sibling.file}:${sibling.line}`,
-      );
+    const realSiblings = symbol.siblingCallers.filter((s) => s.callee !== symbol.name);
+    if (realSiblings.length > 0) {
+      const asym = realSiblings.filter((s) => s.guardAsymmetry);
+      const best = asym[0] ?? realSiblings[0]!;
+      const callees = [...new Set(realSiblings.map((s) => s.callee))].slice(0, 3).join(", ");
+      const line = `${asym.length > 0 ? "[guard asymmetry] " : ""}sibling callers of a destructive change: ${symbol.name} (${symbol.file}:${symbol.startLine}) settles through ${callees}, which ${realSiblings.length} other call site${realSiblings.length === 1 ? "" : "s"} also make, e.g. ${best.file}:${best.line}`;
+      if (asym.length > 0) asymmetric.push(line);
+      else signals.push(line);
     }
-    if (symbol.stateWriters.length > 0) {
-      const where = symbol.stateWriters
+    // Escalate to exhaustive danger only for cross-file state writers or module-level mutable globals;
+    // same-file struct/class field writes stay visible in `<context-graph>` without forcing exhaustive on routine edits.
+    const externalWriters = symbol.stateWriters.filter((w) => w.file !== symbol.file || w.moduleVar === true);
+    if (externalWriters.length > 0) {
+      const where = externalWriters
         .slice(0, 3)
         .map((w) => `${w.file}:${w.writeLine}`)
         .join(", ");
-      const fields = [...new Set(symbol.stateWriters.map((w) => w.field))].slice(0, 3).join(", ");
+      const fields = [...new Set(externalWriters.map((w) => w.field))].slice(0, 3).join(", ");
       signals.push(
         `state written elsewhere: ${symbol.name} (${symbol.file}:${symbol.startLine}) tests ${fields}, which is set at ${where}`,
       );
     }
   }
-  return signals;
+  return [...asymmetric, ...signals];
 }
 
 /** Facts the context graph shows that `patrol` could not settle alone but that are not a danger by themselves. */
@@ -296,7 +356,7 @@ function contractSignals(contracts: readonly Contract[] | undefined): string[] {
   return signals;
 }
 
-/** Signals the added production lines show: a regular expression, a parser step, a state machine. */
+/** Signals the added production lines show: a regular expression, a parser step, a state machine, or an await-before-destructive gap. */
 function tokenSignals(files: readonly ReviewFile[]): string[] {
   const signals: string[] = [];
   for (const file of files) {
@@ -305,7 +365,13 @@ function tokenSignals(files: readonly ReviewFile[]): string[] {
       signals.push(`parser or pattern code in ${file.filename}`);
       continue;
     }
-    if (added.filter((line) => WEAK_TOKEN.test(line)).length >= WEAK_TOKEN_LINES) signals.push(`state handling in ${file.filename}`);
+    if (added.filter((line) => WEAK_TOKEN.test(line)).length >= WEAK_TOKEN_LINES) {
+      signals.push(`state handling in ${file.filename}`);
+      continue;
+    }
+    if (findAsyncDestructiveGap(file.patch)) {
+      signals.push(`async gap before destructive call in ${file.filename}`);
+    }
   }
   return signals;
 }

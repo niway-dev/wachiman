@@ -175,6 +175,13 @@ export interface EngineConfig {
    */
   verifyMinSeverity: VerifyMinSeverity;
   /**
+   * `WACHIMAN_VERIFY_RISK_GATE`: when on (default), skip verifying high-confidence `consider` findings on changed
+   * files when a PR has 4 or fewer findings (and `WACHIMAN_VERIFY_MIN_SEVERITY` is `consider`), saving Opus calls on routine nits.
+   */
+  verifyRiskGate: boolean;
+  /** `WACHIMAN_VERIFIER_EFFORT`: reasoning effort for the verifier call (default `medium`, matching Opus high at ~22% lower cost). */
+  verifierEffort: Effort;
+  /**
    * `WACHIMAN_CONFIDENCE`: PR Confidence (docs/features/pr-confidence.md). A full review of a pull request lists the
    * claims in its title and body with one more small call, grades the change against them and
    * writes the grade into the description. Off by default; enabled only by `1` or `true`. Read by
@@ -308,6 +315,8 @@ export const DEFAULT_VERIFY_MIN_SEVERITY: VerifyMinSeverity = "consider";
 
 /** The verifier's model when `WACHIMAN_VERIFIER_MODEL` is unset (Claude Code only). */
 export const DEFAULT_VERIFIER_MODEL = "claude-opus-5-5";
+/** The verifier's reasoning effort when `WACHIMAN_VERIFIER_EFFORT` is unset. */
+export const DEFAULT_VERIFIER_EFFORT: Effort = "medium";
 
 type Env = Record<string, string | undefined>;
 
@@ -442,9 +451,19 @@ export function loadConfig(env: Env, warn: (line: string) => void = console.erro
   if (verifyRaw !== undefined && verifyRaw !== "0" && verifyRaw !== "1" && verifyRaw !== "true" && verifyRaw !== "false") {
     throw new UsageError(`WACHIMAN_VERIFY must be 1, true, 0 or false (unset means on), got "${verifyRaw}".`);
   }
-  const verifyMinSeverity = get("VERIFY_MIN_SEVERITY") ?? DEFAULT_VERIFY_MIN_SEVERITY;
+  const verifyMinSeverityEnv = get("VERIFY_MIN_SEVERITY");
+  const verifyMinSeverity = verifyMinSeverityEnv ?? DEFAULT_VERIFY_MIN_SEVERITY;
   if (!(VERIFY_MIN_SEVERITIES as readonly string[]).includes(verifyMinSeverity)) {
     throw new UsageError(`WACHIMAN_VERIFY_MIN_SEVERITY must be ${VERIFY_MIN_SEVERITIES.join(", ")}, got "${verifyMinSeverity}".`);
+  }
+  const verifyRiskGateRaw = get("VERIFY_RISK_GATE");
+  if (verifyRiskGateRaw !== undefined && !["0", "1", "true", "false"].includes(verifyRiskGateRaw)) {
+    throw new UsageError(`WACHIMAN_VERIFY_RISK_GATE must be 1, true, 0 or false, got "${verifyRiskGateRaw}".`);
+  }
+  const verifyRiskGate = verifyRiskGateRaw === undefined ? true : verifyRiskGateRaw === "1" || verifyRiskGateRaw === "true";
+  const verifierEffortRaw = get("VERIFIER_EFFORT") ?? DEFAULT_VERIFIER_EFFORT;
+  if (!(EFFORTS as readonly string[]).includes(verifierEffortRaw)) {
+    throw new UsageError(`WACHIMAN_VERIFIER_EFFORT must be one of ${EFFORTS.join(", ")}, got "${verifierEffortRaw}".`);
   }
   const verifierModelFromEnv = get("VERIFIER_MODEL");
   const verifierModel = verifierModelFromEnv ?? (provider === "claude-code" ? DEFAULT_VERIFIER_MODEL : undefined);
@@ -575,6 +594,8 @@ export function loadConfig(env: Env, warn: (line: string) => void = console.erro
     verifierModel: verifierModel ?? DEFAULT_VERIFIER_MODEL,
     verifierModelSource: verifierModelFromEnv === undefined ? "default" : "env",
     verifyMinSeverity: verifyMinSeverity as VerifyMinSeverity,
+    verifyRiskGate,
+    verifierEffort: verifierEffortRaw as Effort,
     confidence: confidenceRaw === "1" || confidenceRaw === "true",
     priorityTrial: get("PRIORITY_TRIAL") === "1",
     memoryProposals: memoryProposalsRaw === undefined || memoryProposalsRaw === "1" || memoryProposalsRaw === "true",

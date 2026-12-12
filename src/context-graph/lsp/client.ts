@@ -58,6 +58,8 @@ export interface LanguageServerClient {
   didOpen(file: string): boolean;
   /** Opens the file if needed. Null on a timeout, an error, an unreadable file, or a server that is gone. */
   definition(file: string, line: number, character: number): Promise<LspLocation[] | null>;
+  /** Concrete implementations of an interface or abstract method, when supported by the server. */
+  implementation?(file: string, line: number, character: number): Promise<LspLocation[] | null>;
   /** As `definition`. The declaration is left out of the answer unless asked for. */
   references(file: string, line: number, character: number, includeDeclaration?: boolean): Promise<LspLocation[] | null>;
   /** `shutdown`, `exit`, and a kill one second later if it is still running. Safe to call twice. */
@@ -464,6 +466,10 @@ class Client implements LanguageServerClient {
 
   definition(file: string, line: number, character: number): Promise<LspLocation[] | null> {
     return this.query("textDocument/definition", file, line, character, {});
+  }
+
+  implementation(file: string, line: number, character: number): Promise<LspLocation[] | null> {
+    return this.query("textDocument/implementation", file, line, character, {});
   }
 
   references(file: string, line: number, character: number, includeDeclaration = false): Promise<LspLocation[] | null> {

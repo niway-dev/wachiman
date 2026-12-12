@@ -18,9 +18,11 @@ export type Loc = { file: string; line: number; col?: number };
  */
 export type ResolveResult = { kind: "local"; loc: Loc } | { kind: "external" } | null;
 
-/** Optional, plugged in by the language-server unit. Called for ambiguous names only. */
+/** Optional, plugged in by the language-server unit. Called for ambiguous names and interface methods only. */
 export interface Resolver {
   definition(file: string, line: number, col: number): Promise<ResolveResult>;
+  /** Concrete local implementations of an interface method (capped by the caller). */
+  implementation?(file: string, line: number, col: number): Promise<Loc[]>;
 }
 
 export type Resolution = { def: Def } | { ambiguous: Def[] } | null;
@@ -194,10 +196,13 @@ export function typeNameOf(typeText: string | null): string | null {
   return m?.[1] ?? null;
 }
 
-function fieldTypeName(index: SyntaxIndex, variable: string, fromFile: string): string | null {
+function fieldTypeName(index: SyntaxIndex, variable: string, fromFile: string, container?: string): string | null {
   const named = (index.defsByName.get(variable) ?? []).filter((d) => (d.kind === "field" || d.kind === "var") && d.typeText);
+  const owned = container ? named.filter((d) => d.kind === "field" && d.container === container) : [];
+  const pkg = index.packageByFile.get(fromFile) ?? dirname(fromFile);
+  const ownedHere = owned.filter((d) => d.file === fromFile || (index.packageByFile.get(d.file) ?? dirname(d.file)) === pkg);
   const here = named.filter((d) => d.file === fromFile);
-  const pool = here.length > 0 ? here : named;
+  const pool = ownedHere.length > 0 ? ownedHere : owned.length > 0 ? owned : here.length > 0 ? here : named;
   const types = new Set(pool.map((d) => typeNameOf(d.typeText)));
   return types.size === 1 ? ([...types][0] ?? null) : null;
 }
@@ -258,10 +263,17 @@ export function resolveName(
 
   let typed = false;
   if (qualifier) {
+    const dotted = qualifier.includes(".") ? qualifier.split(".") : null;
+    const ownerContainer =
+      dotted && dotted.length === 2
+        ? (opts.types?.[dotted[0]!] ??
+          (dotted[0] === "this" && opts.line !== undefined ? index.enclosingDef(fromFile, opts.line)?.container : null) ??
+          undefined)
+        : undefined;
     const typeName =
       (simpleQualifier && opts.types?.[simpleQualifier]) ||
       (simpleQualifier === "this" && opts.line !== undefined ? index.enclosingDef(fromFile, opts.line)?.container : null) ||
-      (qualifier.includes(".") ? fieldTypeName(index, qualifier.split(".").pop()!, fromFile) : null) ||
+      (dotted ? fieldTypeName(index, dotted[dotted.length - 1]!, fromFile, ownerContainer) : null) ||
       (simpleQualifier ? fieldTypeName(index, simpleQualifier, fromFile) : null);
     if (typeName) {
       const narrowed = all.filter((d) => d.container === typeName);

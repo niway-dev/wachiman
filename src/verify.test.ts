@@ -86,6 +86,26 @@ describe("selectCandidates minSeverity", () => {
     expect(byTitle("c").verification?.candidateId).toBeUndefined();
     expect(byTitle("x").verification).toMatchObject({ status: "supported", candidateId: "c1" });
   });
+
+  test("riskGate skips high-confidence consider findings on changed files when total findings <= 4, but keeps fix, blocker, low-conf, outside and high-volume", () => {
+    const changed = new Set(["a.ts"]);
+    const highConsider = f({ severity: "consider", confidence: "high", path: "a.ts", title: "hc" });
+    const medConsider = f({ severity: "consider", confidence: "medium", path: "a.ts", title: "mc" });
+    const outsideConsider = f({ severity: "consider", confidence: "high", path: "outside.ts", title: "oc" });
+    const fixFinding = f({ severity: "fix", confidence: "high", path: "a.ts", title: "fx" });
+    // Routine PR with only high-conf consider on changed file -> 0 candidates ($0 verifier call!)
+    expect(selectCandidates([highConsider], "consider", { riskGate: true, changedPaths: changed })).toEqual([]);
+    // Mixed PR <= 4 -> skips highConsider, keeps medConsider, outsideConsider, fixFinding
+    expect(
+      selectCandidates([highConsider, medConsider, outsideConsider, fixFinding], "consider", {
+        riskGate: true,
+        changedPaths: changed,
+      }).map((c) => c.finding.title),
+    ).toEqual(["mc", "oc", "fx"]);
+    // High-volume PR (> 4 non-info findings) -> verifies all of them
+    const five = Array.from({ length: 5 }, (_, i) => f({ severity: "consider", confidence: "high", path: "a.ts", title: `n${i}` }));
+    expect(selectCandidates(five, "consider", { riskGate: true, changedPaths: changed })).toHaveLength(5);
+  });
 });
 
 describe("the verdict vocabulary", () => {

@@ -4,7 +4,7 @@
  * K9's own units (`lenses.ts`) stay what they are for the `WACHIMAN_LENSES` research hook; this module only borrows their reasoning.
  */
 
-export const PLAYBOOK_IDS = ["between", "outside", "twice", "settle"] as const;
+export const PLAYBOOK_IDS = ["between", "outside", "twice", "settle", "spec", "omission"] as const;
 export type PlaybookId = (typeof PLAYBOOK_IDS)[number];
 
 /** What a task may name: one of the four, or `custom` when none fits. */
@@ -64,6 +64,28 @@ export const PLAYBOOKS: readonly Playbook[] = [
       "Check whether a crash, restart or failure between two steps can make the condition look true when the protected work was never published or finished; read the functions that set or derive the fields the condition relies on, even outside the diff.",
       "Compare sibling callers that release the same record (the context graph lists them): when two paths prove it differently, the weaker one is the suspect.",
       'Answer "breaks" when the record can go while the work it protects is unfinished or lost, so nothing will retry or recover it.',
+    ],
+  },
+  {
+    id: "spec",
+    title: "Parser, regex or pure-logic edge case against its grammar",
+    when: "a regex, parser, tokenizer, linkifier, formatter, sanitizer, validator, glob/path matcher or pure state reducer.",
+    checklist: [
+      "Name the external grammar, standard or contract the logic implements (CommonMark, RFC 3986 URLs, JSON, SQL, glob, semver, path/URL encoding, UTF-16/Unicode).",
+      "Construct 5 to 8 concrete adversarial inputs for that grammar: multi-character delimiters (e.g. double backticks containing a single backtick), nested or escaped delimiters, trailing punctuation, empty/zero/whitespace strings, CRLF/Unicode boundaries, and repeated adjacent tokens.",
+      "Trace every input character-by-character through BOTH the scanner/regex and any helper predicate (such as caret/cursor checks) to find disagreements between helpers or between observed output and spec-required behavior.",
+      'Answer "breaks" when a concrete valid input produces wrong output, mis-parses delimiters, or behaves differently across two helpers for the same syntax.',
+    ],
+  },
+  {
+    id: "omission",
+    title: "Forwarded option, reset or cleanup omitted on another path",
+    when: "a new state field, cache, listener, flag or forwarded option whose lifecycle depends on existing reset/switch/cleanup paths or callers setting it.",
+    checklist: [
+      "Identify what new state, field, option or resource the change adds or forwards.",
+      "Find every existing place that switches context, resets state, unmounts, cancels, shuts down or constructs the enclosing object/call (including untouched sibling files).",
+      "Check whether any reset/cleanup path forgets to clear the new state, or whether a forwarded option/flag is never set by callers so the protective branch is dead code.",
+      'Answer "breaks" when stale state leaks across context switches, or a guard/timeout/cleanup path is unreachable because callers never supply the option.',
     ],
   },
 ];

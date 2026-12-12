@@ -17,6 +17,12 @@ export const MAX_TASKS = 3;
 /** The lead's own turn limit: its job is to point, not to solve. */
 export const LEAD_MAX_TURNS = 10;
 
+/** Bounded turn cap for each narrow specialist so a single hypothesis cannot burn 30+ turns wandering. */
+export const SPECIALIST_MAX_TURNS = 18;
+
+/** Maximum diff bytes sent to a specialist when scoped to its task's files (avoids 80 KB cold writes of unrelated files). */
+export const SPECIALIST_DIFF_CHARS = 24_000;
+
 /** The severities of `SEVERITY` in the engine, in rank order; a test holds the two lists equal. */
 export const SPECIALIST_SEVERITIES = ["blocker", "fix", "consider", "info"] as const;
 
@@ -113,6 +119,8 @@ export interface SquadFraming {
   graph?: string;
   /** The annotated diff of the production files, already capped. */
   diff: string;
+  /** Optional per-file annotated diffs so each specialist receives only the diffs relevant to its task. */
+  fileDiffs?: ReadonlyMap<string, string>;
   /** The run directory: `pr.json` holds the pull request's title, body and author. */
   dir: string;
 }
@@ -229,18 +237,55 @@ Never return more than ${o.maxTasks} task${o.maxTasks === 1 ? "" : "s"}.
 Put in \`reason\` one sentence that says why you escalated or why you did not.`;
 }
 
+/** Extracts the file path portion of a `path:line` or bare `path` reference. */
+function pathOfRef(ref: string): string {
+  const trimmed = ref.trim().replace(/^`+|`+$/g, "");
+  const match = trimmed.match(/^(.+?):(\d+)(?:-\d+)?$/);
+  return (match ? match[1]! : trimmed).replace(/^\.\//, "");
+}
+
+/**
+ * Builds a scoped diff for one specialist containing only the changed files named in `task.start`,
+ * `task.other_side` and `task.open_also` (capped at `SPECIALIST_DIFF_CHARS`). Falls back to the full
+ * framing diff when per-file diffs are unavailable or none of the referenced files is in the diff.
+ */
+export function scopedDiffForTask(framing: SquadFraming, task: LeadTask): string {
+  if (!framing.fileDiffs || framing.fileDiffs.size === 0) return framing.diff;
+  const wanted = new Set<string>();
+  for (const ref of [task.start, task.other_side, ...task.open_also]) {
+    const p = pathOfRef(ref);
+    if (p) wanted.add(p);
+  }
+  const chunks: string[] = [];
+  let bytes = 0;
+  for (const path of wanted) {
+    const patch = framing.fileDiffs.get(path);
+    if (!patch) continue;
+    if (bytes + patch.length > SPECIALIST_DIFF_CHARS && chunks.length > 0) break;
+    chunks.push(patch);
+    bytes += patch.length;
+  }
+  if (chunks.length === 0) return framing.diff;
+  const joined = chunks.join("\n\n");
+  const scoped =
+    joined.length > SPECIALIST_DIFF_CHARS ? `${joined.slice(0, SPECIALIST_DIFF_CHARS)}\n(scoped diff truncated; use Read)` : joined;
+  return `${scoped}\n\n(Diff scoped to files named in this task; every file in the repository is readable via Read/Grep.)`;
+}
+
 /** The prompt of one specialist call: one question, answered from the code. */
 export function buildSpecialistPrompt(o: SpecialistPromptInput): string {
   const { task } = o;
   const playbook = renderPlaybookChecklist(task.playbook);
-  return `${squadPrefix(o)}
+  const scopedFraming: SquadFraming = { ...o, diff: scopedDiffForTask(o, task) };
+  return `${squadPrefix(scopedFraming)}
 
 ## Your task: specialist
 
 A lead detective, who has read the change and what the first reviewer reported, asked you one question. You answer
-that question and nothing else; another reviewer covers the rest of the change. Read \`start\` and \`other_side\` in
-full, then every file the code on either side calls or is called by that you need to settle the case. You do not
-manage a budget.
+that question and nothing else; another reviewer covers the rest of the change. Use targeted ranged Read calls
+(offset and limit) around \`start\` and \`other_side\` and consult the \`<context-graph>\` first; widen your reads
+only to the specific callees, writers or callers needed to settle the case instead of reading whole large files top
+to bottom. You do not manage a budget.
 
 - start: ${oneLine(task.start)}
 - other side: ${oneLine(task.other_side)}

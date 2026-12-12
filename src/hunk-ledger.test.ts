@@ -222,8 +222,10 @@ describe("hunkGapFiles", () => {
 
 describe("promoteUnprovenClaims", () => {
   const hunks = [hunk({ id: "H1", newStart: 10, newLines: 5 })];
-  const promote = (c: HunkClaim | HunkClaim[], existing: { path: string; line: number }[] = []) =>
-    promoteUnprovenClaims([{ hunk: "H1", claims: Array.isArray(c) ? c : [c] }], hunks, existing);
+  const promote = (
+    c: HunkClaim | HunkClaim[],
+    existing: { path: string; line: number; severity?: "blocker" | "fix" | "consider" | "info" }[] = [],
+  ) => promoteUnprovenClaims([{ hunk: "H1", claims: Array.isArray(c) ? c : [c] }], hunks, existing);
 
   test("blocker becomes a fix-level question", () => {
     const [p] = promote(claim());
@@ -250,8 +252,11 @@ describe("promoteUnprovenClaims", () => {
     expect(promote(claim({ downgraded: true }))).toEqual([]);
   });
 
-  test("an existing finding inside the hunk suppresses promotion", () => {
+  test("an existing finding inside the hunk suppresses promotion, unless it is only a consider/info nit", () => {
     expect(promote(claim(), [{ path: "src/a.ts", line: 14 }])).toEqual([]);
+    expect(promote(claim(), [{ path: "src/a.ts", line: 14, severity: "fix" }])).toEqual([]);
+    expect(promote(claim(), [{ path: "src/a.ts", line: 14, severity: "consider" }])).toHaveLength(1);
+    expect(promote(claim(), [{ path: "src/a.ts", line: 14, severity: "info" }])).toHaveLength(1);
     expect(promote(claim(), [{ path: "src/a.ts", line: 15 }])).toHaveLength(1);
     expect(promote(claim(), [{ path: "src/other.ts", line: 12 }])).toHaveLength(1);
   });

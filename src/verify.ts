@@ -192,16 +192,43 @@ export function annotateUnverified(findings: Finding[]): VerifiedFinding[] {
 /** Severities by weight, for `minSeverity`: a finding is a candidate when its rank is at least the setting's. */
 const VERIFY_RANK: Record<Severity, number> = { info: 0, consider: 1, fix: 2, blocker: 3 };
 
+/** Threshold above which all findings above `info` are verified even under risk-gating. */
+export const VERIFY_RISK_GATE_VOLUME = 4;
+
+export interface SelectCandidatesOptions {
+  /**
+   * When true (with `minSeverity === "consider"`), skip burning verifier tokens on high-confidence
+   * `consider` findings on changed files when the PR has `<= VERIFY_RISK_GATE_VOLUME` non-info findings.
+   * Always verifies `blocker`, `fix`, non-`high` confidence, `outside`-file findings, and high-volume PRs.
+   */
+  riskGate?: boolean;
+  /** Changed file paths of the review, used to identify `outside`-anchored findings. */
+  changedPaths?: ReadonlySet<string>;
+}
+
 /**
  * Every finding above `info` and at or above `minSeverity` (default `consider`: all of them), in order, with an id.
- * Info notices (the engine's ADR notices included) are never verified; a finding below `minSeverity` is not either,
- * and stays as the reviewer wrote it (`annotateUnverified`).
+ * Info notices (the engine's ADR notices included) are never verified; a finding below `minSeverity` (or skipped by
+ * `options.riskGate`) is not either, and stays as the reviewer wrote it (`annotateUnverified`).
  */
-export function selectCandidates(findings: Finding[], minSeverity: VerifyMinSeverity = DEFAULT_VERIFY_MIN_SEVERITY): Candidate[] {
+export function selectCandidates(
+  findings: Finding[],
+  minSeverity: VerifyMinSeverity = DEFAULT_VERIFY_MIN_SEVERITY,
+  options?: SelectCandidatesOptions,
+): Candidate[] {
   const floor = VERIFY_RANK[minSeverity];
-  return findings
-    .filter((f) => f.severity !== "info" && VERIFY_RANK[f.severity] >= floor)
-    .map((finding, i) => ({ id: `c${i + 1}`, finding }));
+  const eligible = findings.filter((f) => f.severity !== "info" && VERIFY_RANK[f.severity] >= floor);
+  const selected =
+    options?.riskGate && minSeverity === "consider" && eligible.length <= VERIFY_RISK_GATE_VOLUME
+      ? eligible.filter(
+          (f) =>
+            f.severity === "blocker" ||
+            f.severity === "fix" ||
+            f.confidence !== "high" ||
+            (options.changedPaths !== undefined && !options.changedPaths.has(f.path)),
+        )
+      : eligible;
+  return selected.map((finding, i) => ({ id: `c${i + 1}`, finding }));
 }
 
 /** The head file's lines, or null when the path leaves the head (`..`, absolute, a symlink out) or is not a file: the path is the model's and the head is untrusted. */

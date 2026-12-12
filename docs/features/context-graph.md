@@ -23,21 +23,31 @@ the [record](../research/2026-12-12-context-graph-record.md).
 
 1. Index the tracked source files of the language families the change touches, at the head, leaving out
    dependency and vendored directories, root build output, generated files and declaration files
-   (`src/context-graph/indexable.ts`). Files that fail to parse still contribute.
+   (`src/context-graph/indexable.ts`). When the change touches no file of a supported language family,
+   `runContextGraph` exits early without indexing or starting a language server. Files that fail to parse
+   still contribute.
 2. Map each hunk to its enclosing definition, plus definitions removed or added (`changed.ts`). A Go
    interface method signature is `interface_method`, never an enclosing definition. `rankChangedSymbols`
    orders them so the caps drop the least useful first: production functions and methods with a body, one
    per file per round (files with more changed lines first; in a file, most changed lines, edited before
    added, then line); then the rest of production; then tests.
-3. For each changed symbol, in this order: the symbol, the bodies of what its changed lines use, the
-   receiver's fields and, for a lock-type field (`sync.Mutex`, `sync.RWMutex`, `Mutex`), which methods lock it
-   and whether the changed one does; callers that are not noise, production first; tests that name it (files
+3. For each changed symbol, in this order: the symbol, the bodies of what its changed lines use (including
+   concrete production implementations of `interface_method` targets — via LSP `textDocument/implementation`
+   when available, else up to 2 concrete production methods by name in the syntax index — and any
+   `interface_method` call on the line immediately following an edited guard/stage line), the receiver's
+   fields and, for a lock-type field (`sync.Mutex`, `sync.RWMutex`, `Mutex`), which methods lock it and
+   whether the changed one does; callers that are not noise, production first; tests that name it (files
    matching the language's test pattern). Second-hop definitions and state writers follow within their caps
-   (`build.ts`): what a used wrapper of 12 lines or fewer calls; for a repository field a changed condition
-   tests, two production writers per field; and for a settling call (`delete`, `close`, `release`,
-   `complete`, ... in `SETTLE_CALLEE`), up to 4 other production call sites with the 6 lines before each, so
-   a missing guard stands out. A used symbol the diff adds wholesale is marked `(in diff)` with no body, and
-   a body already printed shows `(body shown above)`.
+   (`build.ts`): what a used wrapper of 12 lines or fewer calls; for a repository field or module-level
+   mutable variable (`let`/`var`) a changed condition tests, up to two production function/method writers
+   per field — capped by distinct production write sites (`MAX_STATE_WRITE_SITES = 25`) rather than
+   repo-wide reads/tests and ranked by fewest write sites first so core domain fields are not starved; and
+   for a repository-defined settling call (`delete`, `close`, `release`, `complete`, `forget`, ... in
+   `SETTLE_CALLEE`, excluding tautological self-wrappers) on or within 12 lines of a changed line in the
+   modified symbol, up to 4 other production call sites with the 6 lines before each, sorted with
+   guard-asymmetric siblings first and marked `[GUARD ASYMMETRY]`, so a missing guard stands out. A used
+   symbol the diff adds wholesale is marked `(in diff)` with no body, and a body already printed shows
+   `(body shown above)`.
 4. Resolve a name in the same file, then the same package or directory (Go) or the imported module
    (TypeScript: relative and workspace imports, workspace package names and tsconfig `paths`, then directory
    name), then a unique global definition. An ambiguous name goes to the language server, else is listed with

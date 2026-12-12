@@ -188,7 +188,8 @@ function symbolLines(symbol: SymbolFact, shape: Shape, printed: Printed, positio
       for (const c of sites) {
         const from = c.line - c.contextLines.length + 1;
         const key = `sibling:${c.file}:${c.line}`;
-        const head = `    ${c.file}:${from}-${c.line}${c.enclosingName ? `  (in ${c.enclosingName})` : ""}`;
+        const asym = c.guardAsymmetry ? "  [GUARD ASYMMETRY]" : "";
+        const head = `    ${c.file}:${from}-${c.line}${c.enclosingName ? `  (in ${c.enclosingName})` : ""}${asym}`;
         if (printed.has(key)) {
           out.push(`${head}  (shown above)`);
           continue;
