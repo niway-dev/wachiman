@@ -14,7 +14,7 @@ import {
 } from "./lsp/client.ts";
 import { indexableFiles } from "./indexable.ts";
 import { renderContextGraphWithMeta } from "./render.ts";
-import type { Resolver, ResolveResult } from "./resolve.ts";
+import type { Loc, Resolver, ResolveResult } from "./resolve.ts";
 
 export type ContextGraphRunInput = {
   /** The checkout of the head: files are read and the servers started here. */
@@ -99,6 +99,14 @@ export function resolverOf(clients: Map<LspLanguage, LanguageServerClient>, tall
       if (local.length !== 1) return null;
       if (counts) counts.resolved++;
       return { kind: "local", loc: { file: local[0]!.file, line: local[0]!.line, col: local[0]!.character } };
+    },
+    async implementation(file, line, col): Promise<Loc[] | null> {
+      const language = languageOfFile(file);
+      const client = language ? clients.get(language) : undefined;
+      if (!client) return null;
+      const found = await client.implementation(file, line, col);
+      const local = (found ?? []).filter((l) => !isExternalPath(l.file));
+      return local.length === 0 ? null : local.map((l) => ({ file: l.file, line: l.line, col: l.character }));
     },
   };
 }

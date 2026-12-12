@@ -36,7 +36,7 @@ export interface LspStats {
   started: boolean;
   /** Time from spawning to the answer to `initialize`; the time spent before giving up when it failed. */
   startMs: number;
-  /** Definition and references requests sent. */
+  /** Definition, implementation and references requests sent. */
   requests: number;
   /** Requests that got no answer inside the request budget. */
   timeouts: number;
@@ -58,6 +58,8 @@ export interface LanguageServerClient {
   didOpen(file: string): boolean;
   /** Opens the file if needed. Null on a timeout, an error, an unreadable file, or a server that is gone. */
   definition(file: string, line: number, character: number): Promise<LspLocation[] | null>;
+  /** As `definition`, for `textDocument/implementation`: the concrete places that implement an interface method or type. */
+  implementation(file: string, line: number, character: number): Promise<LspLocation[] | null>;
   /** As `definition`. The declaration is left out of the answer unless asked for. */
   references(file: string, line: number, character: number, includeDeclaration?: boolean): Promise<LspLocation[] | null>;
   /** `shutdown`, `exit`, and a kill one second later if it is still running. Safe to call twice. */
@@ -404,6 +406,7 @@ export async function startLanguageServer(opts: StartOptions): Promise<StartResu
           textDocument: {
             synchronization: { dynamicRegistration: false },
             definition: { dynamicRegistration: false, linkSupport: true },
+            implementation: { dynamicRegistration: false, linkSupport: true },
             references: { dynamicRegistration: false },
           },
           workspace: { workspaceFolders: true },
@@ -464,6 +467,10 @@ class Client implements LanguageServerClient {
 
   definition(file: string, line: number, character: number): Promise<LspLocation[] | null> {
     return this.query("textDocument/definition", file, line, character, {});
+  }
+
+  implementation(file: string, line: number, character: number): Promise<LspLocation[] | null> {
+    return this.query("textDocument/implementation", file, line, character, {});
   }
 
   references(file: string, line: number, character: number, includeDeclaration = false): Promise<LspLocation[] | null> {

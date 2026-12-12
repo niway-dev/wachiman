@@ -178,6 +178,7 @@ function symbolFact(over: Partial<SymbolFact> = {}): SymbolFact {
     hop2: [],
     stateWriters: [],
     siblingCallers: [],
+    frontier: [],
     ...over,
   };
 }

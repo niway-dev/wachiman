@@ -1,6 +1,6 @@
 /**
  * A language server for tests, run with `bun`. It speaks just enough LSP for the client: initialize, didOpen,
- * definition, references, shutdown, exit. `FAKE_LSP_MODE` picks how it misbehaves; `FAKE_LSP_LOG` is a file
+ * definition, implementation, references, shutdown, exit. `FAKE_LSP_MODE` picks how it misbehaves; `FAKE_LSP_LOG` is a file
  * where it appends what it received (one JSON object per line) so a test can read it back. It has its own
  * framing on purpose: the client's parser is under test and must not check itself.
  */
@@ -53,7 +53,7 @@ async function handle(m: Wire): Promise<void> {
         jsonrpc: "2.0",
         id: m.id,
         result: {
-          capabilities: { definitionProvider: true, referencesProvider: true, textDocumentSync: 1 },
+          capabilities: { definitionProvider: true, implementationProvider: true, referencesProvider: true, textDocumentSync: 1 },
           serverInfo: { name: "fake-é" },
         },
       });
@@ -98,6 +98,10 @@ async function handle(m: Wire): Promise<void> {
       }
       return send({ jsonrpc: "2.0", id: m.id, result: [at("pkg/util.go", 9, 5)] });
     }
+    case "textDocument/implementation":
+      if (mode === "no-answers") return;
+      if (mode === "error") return send({ jsonrpc: "2.0", id: m.id, error: { code: -32603, message: "no package for this file" } });
+      return send({ jsonrpc: "2.0", id: m.id, result: [at("pkg/impl.go", 4, 2), at("pkg/other_impl.go", 11, 2)] });
     case "textDocument/references":
       if (mode === "no-answers") return;
       return send({ jsonrpc: "2.0", id: m.id, result: [at("a.go", 2, 4), at("pkg/b.go", 7, 1)] });

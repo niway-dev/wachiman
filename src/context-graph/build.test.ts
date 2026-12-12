@@ -2,7 +2,16 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { rmSync } from "node:fs";
 import { readHeadLines } from "../evidence.ts";
 import { buildIndex } from "../syntax/index.ts";
-import { buildContextGraph, type ContextGraphInput, EXTERNAL_TYPE, goLocalTypes } from "./build.ts";
+import {
+  buildContextGraph,
+  type ContextGraphInput,
+  EXTERNAL_TYPE,
+  frontierOf,
+  goLocalTypes,
+  guardPredicates,
+  mutates,
+  skeletonOf,
+} from "./build.ts";
 import type { Resolver } from "./resolve.ts";
 import { GO_DIFF, GO_FILES, TS_DIFF, TS_FILES, writeRepo } from "./testing.ts";
 
@@ -774,5 +783,874 @@ describe("lock-guarded fields the changed method uses", () => {
     };
     expect(await usesFor("\ts.hits[k]++\n\treturn 0")).toEqual(["hits"]);
     expect(await usesFor("\tif s.hits[k] == 0 {\n\t\treturn 1\n\t}\n\treturn 0")).toEqual([]);
+  });
+});
+
+const rows = (list: string[]) => `${list.join("\n")}\n`;
+const oneLine = (file: string, line: number, before: string, after: string) =>
+  [`+++ b/${file}`, `@@ -${line},1 +${line},1 @@`, `-${before}`, `+${after}`].join("\n");
+
+describe("state writers of a widely read domain field", () => {
+  const recordFiles = (reads: number, writes: number): Record<string, string> => ({
+    "pkg/domain/record.go": rows(["package domain", "", "type Record struct {", "\tStaleBinary *string", "\tName string", "}"]),
+    "pkg/domain/reads.go": rows([
+      "package domain",
+      "",
+      "func Reads(r Record) int {",
+      "\tn := 0",
+      ...Array.from({ length: reads }, () => "\tif r.StaleBinary != nil { n++ }"),
+      "\treturn n",
+      "}",
+    ]),
+    "pkg/store/rows.go": rows([
+      "package store",
+      "",
+      'import "example.com/app/pkg/domain"',
+      "",
+      "func staleBinaryFromRow(row string) *string {",
+      "\treturn &row",
+      "}",
+      "",
+      "func Load(row string) domain.Record {",
+      "\tvar rec domain.Record",
+      "\trec.StaleBinary = staleBinaryFromRow(row)",
+      "\treturn rec",
+      "}",
+      ...Array.from({ length: Math.max(0, writes - 1) }, (_, i) => `func extra${i}(r *domain.Record) {\n\tr.StaleBinary = nil\n}`),
+    ]),
+    "pkg/store/rows_test.go": rows(["package store", "", "func TestRows(t *testing.T) {", "\tr.StaleBinary = nil", "}"]),
+    "pkg/mgr/check.go": rows([
+      "package mgr",
+      "",
+      'import "example.com/app/pkg/domain"',
+      "",
+      "func Check(rec domain.Record) bool {",
+      "\tif rec.StaleBinary == nil {",
+      "\t\treturn false",
+      "\t}",
+      "\treturn true",
+      "}",
+    ]),
+  });
+  const guardDiff = oneLine("pkg/mgr/check.go", 6, "\tif rec.StaleBinary != nil {", "\tif rec.StaleBinary == nil {");
+
+  test("a field with 150 repo-wide references still surfaces its production writer and the derivation it calls", async () => {
+    const check = (await graphOf(recordFiles(150, 1), guardDiff)).symbols[0]!;
+    expect(check.name).toBe("Check");
+    expect(check.stateWriters.map((w) => [w.field, w.file, w.enclosingName, w.writeLine])).toEqual([
+      ["StaleBinary", "pkg/store/rows.go", "Load", 11],
+    ]);
+    expect(check.hop2.map((h) => [h.name, h.via])).toEqual([["staleBinaryFromRow", "Load (sets StaleBinary)"]]);
+    expect(check.frontier).toEqual([]);
+  });
+
+  test("a field with more production write sites than the cap is not expanded, and the frontier says so", async () => {
+    const check = (await graphOf(recordFiles(5, 21), guardDiff)).symbols[0]!;
+    expect(check.stateWriters).toEqual([]);
+    expect(check.frontier).toEqual([
+      {
+        kind: "write_sites_capped",
+        target: "StaleBinary",
+        file: "pkg/mgr/check.go",
+        line: 6,
+        detail: "StaleBinary has 21 production write sites, over the cap of 20; none are shown",
+      },
+    ]);
+  });
+
+  test("exactly the cap of write sites is still expanded", async () => {
+    const check = (await graphOf(recordFiles(5, 20), guardDiff)).symbols[0]!;
+    expect(check.stateWriters).toHaveLength(2);
+    expect(check.frontier.filter((h) => h.kind === "write_sites_capped")).toEqual([]);
+  });
+
+  test("the write-site cap is a graph cap", async () => {
+    const check = (await graphOf(recordFiles(5, 3), guardDiff, { caps: { writeSites: 2 } })).symbols[0]!;
+    expect(check.stateWriters).toEqual([]);
+    expect(check.frontier[0]).toMatchObject({ kind: "write_sites_capped", target: "StaleBinary" });
+  });
+});
+
+describe("module-level mutable state tested in a changed guard", () => {
+  test("a Go package var tested in the guard finds the function that sets it, in another file of the package", async () => {
+    const files = {
+      "pkg/srv/state.go": rows(["package srv", "", "var draining bool"]),
+      "pkg/srv/drain.go": rows(["package srv", "", "func StartDrain() {", "\tdraining = true", "}"]),
+      "pkg/srv/accept.go": rows([
+        "package srv",
+        "",
+        "func Accept(id string) bool {",
+        "\tif draining {",
+        "\t\treturn false",
+        "\t}",
+        '\treturn id != ""',
+        "}",
+      ]),
+      "pkg/other/other.go": rows(["package other", "", "func Reset() {", "\tdraining = false", "}"]),
+    };
+    const accept = (await graphOf(files, oneLine("pkg/srv/accept.go", 4, "\tif !draining {", "\tif draining {"))).symbols[0]!;
+    expect(accept.stateWriters.map((w) => [w.field, w.file, w.enclosingName, w.writeLine])).toEqual([
+      ["draining", "pkg/srv/drain.go", "StartDrain", 4],
+    ]);
+  });
+
+  test("a Go local that shadows the package var is not a writer", async () => {
+    const files = {
+      "pkg/srv/state.go": rows(["package srv", "", "var draining bool"]),
+      "pkg/srv/local.go": rows(["package srv", "", "func Local() bool {", "\tdraining := true", "\treturn draining", "}"]),
+      "pkg/srv/accept.go": rows([
+        "package srv",
+        "",
+        "func Accept() bool {",
+        "\tif draining {",
+        "\t\treturn false",
+        "\t}",
+        "\treturn true",
+        "}",
+      ]),
+    };
+    const accept = (await graphOf(files, oneLine("pkg/srv/accept.go", 4, "\tif !draining {", "\tif draining {"))).symbols[0]!;
+    expect(accept.stateWriters).toEqual([]);
+  });
+
+  test("a TypeScript module-level let tested in the guard finds the other function of the module that sets it", async () => {
+    const files = {
+      "src/state.ts": rows([
+        "let ready = false;",
+        "",
+        "export function markReady() {",
+        "  ready = true;",
+        "}",
+        "",
+        "export function run(job: string) {",
+        "  if (!ready) {",
+        "    return job;",
+        "  }",
+        "  return job.trim();",
+        "}",
+      ]),
+    };
+    const run = (await graphOf(files, oneLine("src/state.ts", 8, "  if (ready) {", "  if (!ready) {"))).symbols[0]!;
+    expect(run.name).toBe("run");
+    expect(run.stateWriters.map((w) => [w.field, w.file, w.enclosingName, w.writeLine])).toEqual([
+      ["ready", "src/state.ts", "markReady", 4],
+    ]);
+  });
+
+  test("a module-level const or a name the guard does not test gives no writers", async () => {
+    const files = {
+      "src/state.ts": rows([
+        "const limit = 3;",
+        "let other = 0;",
+        "",
+        "export function bump() {",
+        "  other = other + 1;",
+        "}",
+        "",
+        "export function run(n: number) {",
+        "  if (n > limit) {",
+        "    return 0;",
+        "  }",
+        "  return n;",
+        "}",
+      ]),
+    };
+    const run = (await graphOf(files, oneLine("src/state.ts", 9, "  if (n > 4) {", "  if (n > limit) {"))).symbols[0]!;
+    expect(run.stateWriters).toEqual([]);
+  });
+});
+
+describe("a call through an interface method", () => {
+  const impl = (type: string, extra = "") =>
+    rows([
+      "package store",
+      "",
+      `type ${type} struct{}`,
+      "",
+      `func (s *${type}) Save(id string) error {`,
+      "\treturn nil",
+      "}",
+      ...(extra ? ["", extra] : []),
+    ]);
+  const repo = (types: string[], mockLike: string[] = []): Record<string, string> => ({
+    "pkg/store/iface.go": rows(["package store", "", "type Saver interface {", "\tSave(id string) error", "\tClose() error", "}"]),
+    ...Object.fromEntries(
+      types.map((t) => [`pkg/store/${t.toLowerCase()}.go`, impl(t, `func (s *${t}) Close() error {\n\treturn nil\n}`)]),
+    ),
+    ...Object.fromEntries(
+      mockLike.map((t) => [`pkg/store/${t.toLowerCase()}.go`, impl(t, `func (s *${t}) Close() error {\n\treturn nil\n}`)]),
+    ),
+    "pkg/store/partial.go": rows([
+      "package store",
+      "",
+      "type Partial struct{}",
+      "",
+      "func (p *Partial) Save(id string) error {",
+      "\treturn nil",
+      "}",
+    ]),
+    "pkg/store/saver_test.go": rows([
+      "package store",
+      "",
+      "type testSaver struct{}",
+      "",
+      "func (s *testSaver) Save(id string) error {",
+      "\treturn nil",
+      "}",
+      "",
+      "func (s *testSaver) Close() error {",
+      "\treturn nil",
+      "}",
+    ]),
+    "pkg/svc/svc.go": rows([
+      "package svc",
+      "",
+      'import "example.com/app/pkg/store"',
+      "",
+      "func Do(s store.Saver, id string) error {",
+      "\treturn s.Save(id)",
+      "}",
+    ]),
+  });
+  const svcDiff = oneLine("pkg/svc/svc.go", 6, '\treturn s.Save("")', "\treturn s.Save(id)");
+
+  test("without a language server it takes the production types that hold every method of the interface", async () => {
+    const files = repo(["SQLSaver", "MemSaver"], ["MockSaver", "FakeSaver"]);
+    const doIt = (await graphOf(files, svcDiff)).symbols[0]!;
+    expect(doIt.uses.map((u) => [u.name, u.kind, u.file, u.provenance, u.implementationOf ?? null])).toEqual([
+      ["Save", "interface_method", "pkg/store/iface.go", "ast", null],
+      ["Save", "method", "pkg/store/memsaver.go", "ast", "Saver.Save"],
+      ["Save", "method", "pkg/store/sqlsaver.go", "ast", "Saver.Save"],
+    ]);
+    expect(doIt.frontier.filter((h) => h.kind === "interface_impls_capped")).toEqual([]);
+  });
+
+  test("more than two implementations show two and the frontier counts the rest", async () => {
+    const doIt = (await graphOf(repo(["AlphaSaver", "BetaSaver", "GammaSaver"]), svcDiff)).symbols[0]!;
+    expect(doIt.uses.filter((u) => u.implementationOf).map((u) => u.file)).toEqual(["pkg/store/alphasaver.go", "pkg/store/betasaver.go"]);
+    expect(doIt.frontier).toContainEqual({
+      kind: "interface_impls_capped",
+      target: "Saver.Save",
+      file: "pkg/svc/svc.go",
+      line: 6,
+      detail: "Saver.Save has 3 production implementations; 2 are shown",
+    });
+  });
+
+  test("the language server's implementations come first, with provenance lsp, and the question is asked at the call", async () => {
+    const asked: [string, number, number][] = [];
+    const resolver: Resolver = {
+      definition: async () => null,
+      implementation: async (file, line, col) => {
+        asked.push([file, line, col]);
+        return [{ file: "pkg/store/memsaver.go", line: 5, col: 13 }];
+      },
+    };
+    const doIt = (await graphOf(repo(["SQLSaver", "MemSaver"]), svcDiff, { resolver })).symbols[0]!;
+    expect(asked).toEqual([["pkg/svc/svc.go", 6, "\treturn s.Save(id)".indexOf("Save")]]);
+    expect(doIt.uses.filter((u) => u.implementationOf).map((u) => [u.file, u.provenance])).toEqual([["pkg/store/memsaver.go", "lsp"]]);
+  });
+
+  test("an implementation the language server places in a test or a mock is dropped, and an empty answer falls back to the index", async () => {
+    const files = repo(["SQLSaver"], ["MockSaver"]);
+    for (const answer of [
+      [{ file: "pkg/store/mocksaver.go", line: 5, col: 13 }],
+      [{ file: "pkg/store/saver_test.go", line: 5, col: 13 }],
+      null,
+    ]) {
+      const resolver: Resolver = { definition: async () => null, implementation: async () => answer };
+      const doIt = (await graphOf(files, svcDiff, { resolver })).symbols[0]!;
+      expect(doIt.uses.filter((u) => u.implementationOf).map((u) => [u.file, u.provenance])).toEqual([["pkg/store/sqlsaver.go", "ast"]]);
+    }
+  });
+
+  test("an interface of one method is not guessed from the index: too many types would match", async () => {
+    const files = {
+      ...repo(["SQLSaver"]),
+      "pkg/store/iface.go": rows(["package store", "", "type Saver interface {", "\tSave(id string) error", "}"]),
+    };
+    const doIt = (await graphOf(files, svcDiff)).symbols[0]!;
+    expect(doIt.uses.filter((u) => u.implementationOf)).toEqual([]);
+  });
+
+  test("a decorator that calls the interface it implements is not shown as its own implementation", async () => {
+    const files = {
+      ...repo(["SQLSaver"]),
+      "pkg/store/logging.go": rows([
+        "package store",
+        "",
+        "type Logging struct{ inner Saver }",
+        "",
+        "func (l *Logging) Save(id string) error {",
+        "\treturn l.inner.Save(id)",
+        "}",
+        "",
+        "func (l *Logging) Close() error {",
+        "\treturn nil",
+        "}",
+      ]),
+    };
+    const diff = oneLine("pkg/store/logging.go", 6, '\treturn l.inner.Save("")', "\treturn l.inner.Save(id)");
+    const resolver: Resolver = {
+      definition: async () => null,
+      implementation: async () => [
+        { file: "pkg/store/logging.go", line: 5, col: 17 },
+        { file: "pkg/store/sqlsaver.go", line: 5, col: 17 },
+      ],
+    };
+    const save = (await graphOf(files, diff, { resolver })).symbols[0]!;
+    const impls = save.uses.filter((u) => u.implementationOf).map((u) => u.file);
+    expect(impls).not.toContain("pkg/store/logging.go");
+    expect(impls).toContain("pkg/store/sqlsaver.go");
+  });
+
+  test("the implementation question has its own cap, and the frontier says when it is used up", async () => {
+    let asked = 0;
+    const resolver: Resolver = {
+      definition: async () => null,
+      implementation: async () => {
+        asked++;
+        return null;
+      },
+    };
+    const doIt = (await graphOf(repo(["SQLSaver"]), svcDiff, { resolver, caps: { implementationCalls: 0 } })).symbols[0]!;
+    expect(asked).toBe(0);
+    expect(doIt.uses.filter((u) => u.implementationOf)).toHaveLength(1);
+    expect(doIt.frontier.map((h) => h.kind)).toContain("resolver_capped");
+  });
+});
+
+describe("a callee longer than the body cap", () => {
+  const long = (inner: string[]) =>
+    rows([
+      "package store",
+      "",
+      "func Persist(s *Store, id string) error {",
+      ...Array.from({ length: 30 }, (_, i) => `\tx${i} := ${i}`),
+      ...inner,
+      ...Array.from({ length: 30 }, (_, i) => `\ty${i} := ${i}`),
+      "\treturn nil",
+      "}",
+    ]);
+  const files = (inner: string[]) => ({
+    "pkg/store/persist.go": long(inner),
+    "pkg/store/store.go": rows([
+      "package store",
+      "",
+      "type Store struct{}",
+      "",
+      "func (s *Store) Run(id string) error {",
+      "\treturn Persist(s, id)",
+      "}",
+    ]),
+  });
+  const diff = oneLine("pkg/store/store.go", 6, "\treturn Persist(nil, id)", "\treturn Persist(s, id)");
+  const INNER = [
+    "\ts.mu.Lock()",
+    "\tdefer s.mu.Unlock()",
+    "\ts.count++",
+    "\ts.items[id] = x1",
+    "\tif err := s.db.Exec(id); err != nil {",
+    '\t\treturn fmt.Errorf("persist: %w", err)',
+    "\t}",
+    "\tgo s.notify(id)",
+  ];
+
+  test("keeps the signature, lock operations, field writes, store calls, spawns and error returns, and marks it a skeleton", async () => {
+    const use = (await graphOf(files(INNER), diff)).symbols[0]!.uses[0]!;
+    expect(use.skeleton).toBe(true);
+    expect(use.bodyCut).toBe(true);
+    expect(use.body.length).toBeLessThanOrEqual(25);
+    expect(use.body[0]).toBe("func Persist(s *Store, id string) error {");
+    for (const kept of INNER.filter((l) => !/^\s*\}$/.test(l))) expect(use.body).toContain(kept);
+    expect(use.body.some((l) => l.includes("x7 :="))).toBe(false);
+    expect(use.body.some((l) => l.includes("…"))).toBe(true);
+    expect(use.body.at(-1)).toBe("}");
+  });
+
+  test("is the same on every run", async () => {
+    const a = (await graphOf(files(INNER), diff)).symbols[0]!.uses[0]!;
+    const b = (await graphOf(files(INNER), diff)).symbols[0]!.uses[0]!;
+    expect(JSON.stringify(a)).toBe(JSON.stringify(b));
+  });
+
+  test("a body of 40 lines or fewer stays whole, and one with nothing structural is cut at 40 as before", async () => {
+    const short = rows(["package store", "", "func Persist(s *Store, id string) error {", "\ts.mu.Lock()", "\treturn nil", "}"]);
+    const whole = (await graphOf({ ...files(INNER), "pkg/store/persist.go": short }, diff)).symbols[0]!.uses[0]!;
+    expect(whole.skeleton).toBeUndefined();
+    expect(whole.body).toHaveLength(4);
+    const plain = (await graphOf(files([]), diff)).symbols[0]!.uses[0]!;
+    expect(plain.skeleton).toBeUndefined();
+    expect(plain.body).toHaveLength(40);
+  });
+
+  test("names the cut in the frontier", async () => {
+    const symbol = (await graphOf(files(INNER), diff)).symbols[0]!;
+    expect(symbol.frontier.map((h) => [h.kind, h.target, h.file, h.line])).toContainEqual([
+      "body_truncated",
+      "Persist",
+      "pkg/store/persist.go",
+      3,
+    ]);
+  });
+});
+
+describe("sibling callers of a settling call across the whole changed function", () => {
+  const RETRY = rows([
+    "package jobs",
+    "",
+    "func RetryVersionMoves(st *Store, id string, rec Record) error {",
+    '\tif rec.Status != "failed" {',
+    "\t\treturn nil",
+    "\t}",
+    "\tn := len(id)",
+    "\treturn st.DeleteMove(id, n)",
+    "}",
+  ]);
+  const EXPIRE = rows([
+    "package jobs",
+    "",
+    "func ExpireMoves(st *Store, id string, rec Record) error {",
+    '\tif rec.Status != "failed" {',
+    "\t\treturn nil",
+    "\t}",
+    "\tif rec.Locked || rec.Pinned {",
+    "\t\treturn nil",
+    "\t}",
+    "\treturn st.DeleteMove(id, 0)",
+    "}",
+  ]);
+  const SAME = EXPIRE.replace("\tif rec.Locked || rec.Pinned {", "\tif len(id) > 0 {");
+  const jobs = (expire: string, retry = RETRY): Record<string, string> => ({
+    "pkg/jobs/store.go": rows([
+      "package jobs",
+      "",
+      "type Store struct{}",
+      "",
+      "type Record struct {",
+      "\tStatus string",
+      "\tLocked bool",
+      "\tPinned bool",
+      "}",
+    ]),
+    "pkg/jobs/retry.go": retry,
+    "pkg/jobs/expire.go": expire,
+  });
+  /** The change touches line 7, `n := len(id)`: an input of the settling call on line 8, which is not a changed line. */
+  const inputDiff = oneLine("pkg/jobs/retry.go", 7, "\tn := len(id) + 1", "\tn := len(id)");
+
+  test("a settling call the change did not touch is still compared when a changed line feeds its inputs", async () => {
+    const retry = (await graphOf(jobs(EXPIRE), inputDiff)).symbols[0]!;
+    expect(retry.name).toBe("RetryVersionMoves");
+    expect(retry.siblingCallers).toHaveLength(1);
+    expect(retry.siblingCallers[0]).toMatchObject({
+      callee: "DeleteMove",
+      file: "pkg/jobs/expire.go",
+      line: 10,
+      enclosingName: "ExpireMoves",
+      changedLine: 8,
+      guardAsymmetry: true,
+      missingGuards: ["rec.Locked", "rec.Pinned"],
+    });
+  });
+
+  test("a settling call with more other call sites than the cap compares the nearest and the frontier counts the rest", async () => {
+    const files = jobs(EXPIRE);
+    for (let i = 0; i < 6; i++)
+      files[`pkg/jobs/extra${i}.go`] = rows([
+        "package jobs",
+        "",
+        `func Extra${i}(st *Store, id string) error {`,
+        "\treturn st.DeleteMove(id, 1)",
+        "}",
+      ]);
+    const retry = (await graphOf(files, inputDiff)).symbols[0]!;
+    expect(retry.siblingCallers).toHaveLength(4);
+    expect(retry.frontier.map((h) => h.kind)).toContain("sibling_callers_capped");
+  });
+
+  test("a settling call named everywhere is not compared, and the frontier says so", async () => {
+    const files = jobs(EXPIRE);
+    for (let i = 0; i < 50; i++)
+      files[`pkg/jobs/many${i}.go`] = rows([
+        "package jobs",
+        "",
+        `func Many${i}(st *Store, id string) error {`,
+        "\treturn st.DeleteMove(id, 1)",
+        "}",
+      ]);
+    const retry = (await graphOf(files, inputDiff)).symbols[0]!;
+    expect(retry.siblingCallers).toEqual([]);
+    expect(retry.frontier.map((h) => h.kind)).toContain("sibling_callers_capped");
+  });
+
+  test("a sibling with an extra predicate is asymmetric, and one with the same predicates is not", async () => {
+    const retry = (await graphOf(jobs(SAME), inputDiff)).symbols[0]!;
+    expect(retry.siblingCallers[0]).toMatchObject({ guardAsymmetry: true, missingGuards: ["len(id) > 0"] });
+    const same = (await graphOf(jobs(EXPIRE.replace("\tif rec.Locked || rec.Pinned {", '\tif rec.Status != "failed" {')), inputDiff))
+      .symbols[0]!;
+    expect(same.siblingCallers[0]).toMatchObject({ guardAsymmetry: false, missingGuards: [] });
+  });
+
+  test("a guard that only differs by the variable it is read from is the same guard", async () => {
+    const renamed = EXPIRE.replace("rec.Status", "record.Status")
+      .replace("rec Record", "record Record")
+      .replace("\tif rec.Locked || rec.Pinned {", "\tif true {");
+    const retry = (await graphOf(jobs(renamed), inputDiff)).symbols[0]!;
+    expect(retry.siblingCallers[0]!.missingGuards).toEqual([]);
+  });
+
+  test("a change after the settling call, touching nothing it uses, gives no siblings", async () => {
+    const retry = rows([
+      "package jobs",
+      "",
+      "func RetryVersionMoves(st *Store, id string, rec Record) error {",
+      "\terr := st.DeleteMove(id, 1)",
+      "\tmetrics.Count(1)",
+      "\treturn err",
+      "}",
+    ]);
+    const diff = oneLine("pkg/jobs/retry.go", 5, "\tmetrics.Count(0)", "\tmetrics.Count(1)");
+    expect((await graphOf(jobs(EXPIRE, retry), diff)).symbols[0]!.siblingCallers).toEqual([]);
+  });
+
+  test("a wrapper that settles through a method of its own name is not compared, nor is a sibling that is such a wrapper", async () => {
+    const wrapper = rows([
+      "package jobs",
+      "",
+      "func (s *Service) DeleteMove(id string) error {",
+      '\tif id == "" {',
+      "\t\treturn nil",
+      "\t}",
+      "\treturn s.repo.DeleteMove(id, 1)",
+      "}",
+    ]);
+    const files = {
+      ...jobs(EXPIRE),
+      "pkg/jobs/service.go": wrapper,
+      "pkg/jobs/wrapper2.go": rows([
+        "package jobs",
+        "",
+        "func (w *Wrapper) DeleteMove(id string) error {",
+        "\treturn w.st.DeleteMove(id, 2)",
+        "}",
+      ]),
+    };
+    const wrapped = (await graphOf(files, oneLine("pkg/jobs/service.go", 4, '\tif id == "x" {', '\tif id == "" {'))).symbols[0]!;
+    expect(wrapped.name).toBe("DeleteMove");
+    expect(wrapped.siblingCallers).toEqual([]);
+    const retry = (await graphOf(files, inputDiff)).symbols[0]!;
+    expect(retry.siblingCallers.map((s) => s.enclosingName)).toEqual(["ExpireMoves"]);
+  });
+});
+
+describe("guardPredicates", () => {
+  const texts = (lines: string[]) => guardPredicates(lines).map((p) => p.text);
+
+  test("splits conditions on && and || and drops the wrapper of an if", () => {
+    expect(texts(["\tif rec.Locked || (rec.Pinned && ok) {"])).toEqual(["rec.Locked", "rec.Pinned"]);
+    expect(texts(["\t} else if x > 3 {", "\t\t&& y < 2 &&"])).toEqual(["x > 3", "y < 2"]);
+  });
+
+  test("takes the condition after a Go init statement and ignores error checks, constants and plain lines", () => {
+    expect(texts(["\tif err := load(); err != nil {", "\tif v := m[id]; v.Closed {", "\tn := 3", "\tif true {"])).toEqual(["v.Closed"]);
+  });
+
+  test("compares by the member read, not the variable it is read from", () => {
+    expect(guardPredicates(['\tif rec.Status != "x" {'])[0]!.key).toBe(guardPredicates(['\tif record.Status != "x" {'])[0]!.key);
+  });
+});
+
+describe("skeletonOf", () => {
+  test("returns null for a short body and for a long one with no structural line", () => {
+    expect(skeletonOf(["func f() {", "\treturn", "}"])).toBeNull();
+    expect(skeletonOf(["func f() {", ...Array.from({ length: 40 }, (_, i) => `\tx${i} := ${i}`), "}"])).toBeNull();
+  });
+
+  test("keeps the higher tiers first when the structural lines do not fit", () => {
+    const body = [
+      "func f() {",
+      ...Array.from({ length: 40 }, (_, i) => `\thelper${i}(${i})`),
+      "\ts.mu.Lock()",
+      ...Array.from({ length: 10 }, (_, i) => `\tother${i}(${i})`),
+      '\tpanic("x")',
+      "}",
+    ];
+    const out = skeletonOf(body)!;
+    expect(out.length).toBeLessThanOrEqual(25);
+    expect(out).toContain("\ts.mu.Lock()");
+    expect(out).toContain('\tpanic("x")');
+    expect(out[0]).toBe("func f() {");
+    expect(out.at(-1)).toBe("}");
+  });
+});
+
+describe("structural anomalies", () => {
+  const sibling = (retry: string, expire: string) => ({
+    "pkg/jobs/store.go": rows([
+      "package jobs",
+      "",
+      "type Store struct{}",
+      "",
+      "type Record struct {",
+      "\tStatus string",
+      "\tLocked bool",
+      "}",
+    ]),
+    "pkg/jobs/retry.go": retry,
+    "pkg/jobs/expire.go": expire,
+  });
+
+  test("a sibling settling call with a guard the changed call lacks is a guard_asymmetry anomaly, placed on the changed call", async () => {
+    const retry = rows([
+      "package jobs",
+      "",
+      "func RetryVersionMoves(st *Store, id string, rec Record) error {",
+      "\tn := len(id)",
+      "\treturn st.DeleteMove(id, n)",
+      "}",
+    ]);
+    const expire = rows([
+      "package jobs",
+      "",
+      "func ExpireMoves(st *Store, id string, rec Record) error {",
+      "\tif rec.Locked {",
+      "\t\treturn nil",
+      "\t}",
+      "\treturn st.DeleteMove(id, 0)",
+      "}",
+    ]);
+    const graph = await graphOf(sibling(retry, expire), oneLine("pkg/jobs/retry.go", 4, "\tn := len(id) + 1", "\tn := len(id)"));
+    expect(graph.anomalies).toEqual([
+      {
+        kind: "guard_asymmetry",
+        symbol: "RetryVersionMoves",
+        file: "pkg/jobs/retry.go",
+        line: 5,
+        detail: "DeleteMove is guarded by rec.Locked at 1 other call site, not before the call on line 5",
+        related: [{ file: "pkg/jobs/expire.go", line: 7 }],
+      },
+    ]);
+  });
+
+  test("a method that uses a field the lock holders mutate, without holding the lock, is an unheld_lock anomaly", async () => {
+    const graph = await graphOf(GO_FILES, GO_DIFF);
+    expect(graph.anomalies).toEqual([
+      {
+        kind: "unheld_lock",
+        symbol: "Redact",
+        file: "pkg/store/store.go",
+        line: 24,
+        detail: "Redact uses keys without holding mu, which Get, Set hold",
+        related: [
+          { file: "pkg/store/store.go", line: 11 },
+          { file: "pkg/store/store.go", line: 17 },
+        ],
+      },
+    ]);
+  });
+
+  test("a method that holds the lock has no unheld_lock anomaly", async () => {
+    const files = {
+      ...GO_FILES,
+      "pkg/store/store.go": GO_FILES["pkg/store/store.go"]!.replace(
+        "\tfor k := range s.keys {",
+        "\ts.mu.Lock()\n\tfor k := range s.keys {",
+      ).replace("\treturn text\n}", "\ts.mu.Unlock()\n\treturn text\n}"),
+    };
+    const diff = oneLine("pkg/store/store.go", 25, "\t\ttext = x(text)", "\t\ttext = capText(text, len(k))");
+    expect((await graphOf(files, diff)).anomalies).toEqual([]);
+  });
+
+  const registry = (read: string, yieldLine: string, use: string, mutator = "this.sessions.delete(oldId);") =>
+    rows([
+      "export class Registry {",
+      "  private sessions = new Map<string, Session>();",
+      "",
+      "  async renew(id: string) {",
+      `    ${read}`,
+      `    ${yieldLine}`,
+      `    ${use}`,
+      "  }",
+      "",
+      "  rekey(oldId: string, newId: string) {",
+      `    ${mutator}`,
+      "  }",
+      "}",
+    ]);
+
+  test("a variable read from shared state, held across an await and passed to a mutating call while another method rekeys the state, is a toctou_yield anomaly", async () => {
+    const files = {
+      "src/registry.ts": registry("const session = this.sessions.get(id);", "await this.refresh(id);", "this.store.save(session);"),
+    };
+    const graph = await graphOf(files, oneLine("src/registry.ts", 7, "    this.store.save(null);", "    this.store.save(session);"));
+    expect(graph.anomalies).toEqual([
+      {
+        kind: "toctou_yield",
+        symbol: "renew",
+        file: "src/registry.ts",
+        line: 7,
+        detail:
+          "session is read from sessions on line 5, an await on line 6 follows, then it is passed to save on line 7, while rekey also mutates sessions",
+        related: [{ file: "src/registry.ts", line: 11 }],
+      },
+    ]);
+  });
+
+  test("no yield between the read and the use, a use that is not a mutating call, or no other writer of the state gives no anomaly", async () => {
+    const changed = oneLine("src/registry.ts", 7, "    this.store.save(null);", "    this.store.save(session);");
+    const noYield = registry("const session = this.sessions.get(id);", "this.audit(id);", "this.store.save(session);");
+    expect((await graphOf({ "src/registry.ts": noYield }, changed)).anomalies).toEqual([]);
+    const readOnly = registry("const session = this.sessions.get(id);", "await this.refresh(id);", "this.log(session);");
+    expect(
+      (await graphOf({ "src/registry.ts": readOnly }, oneLine("src/registry.ts", 7, "    this.log(null);", "    this.log(session);")))
+        .anomalies,
+    ).toEqual([]);
+    const alone = registry(
+      "const session = this.sessions.get(id);",
+      "await this.refresh(id);",
+      "this.store.save(session);",
+      "this.other = 1;",
+    );
+    expect((await graphOf({ "src/registry.ts": alone }, changed)).anomalies).toEqual([]);
+  });
+
+  test("a changed line outside the read-to-use window gives no anomaly", async () => {
+    const files = {
+      "src/registry.ts": registry("const session = this.sessions.get(id);", "await this.refresh(id);", "this.store.save(session);"),
+    };
+    expect(
+      (
+        await graphOf(
+          files,
+          oneLine("src/registry.ts", 2, "  private sessions = new Map();", "  private sessions = new Map<string, Session>();"),
+        )
+      ).anomalies,
+    ).toEqual([]);
+  });
+
+  test("a Go value read from a map, held across an Unlock and passed to a settling call while another method rekeys the map", async () => {
+    const files = {
+      "pkg/srv/srv.go": rows([
+        "package srv",
+        "",
+        "type Server struct {",
+        "\tmu       sync.Mutex",
+        "\tsessions map[string]*Session",
+        "}",
+        "",
+        "func (s *Server) Renew(id string) {",
+        "\ts.mu.Lock()",
+        "\tsess := s.sessions[id]",
+        "\ts.mu.Unlock()",
+        "\ts.store.Save(sess)",
+        "}",
+        "",
+        "func (s *Server) Rekey(oldID, newID string) {",
+        "\ts.mu.Lock()",
+        "\ts.sessions[newID] = s.sessions[oldID]",
+        "\tdelete(s.sessions, oldID)",
+        "\ts.mu.Unlock()",
+        "}",
+      ]),
+    };
+    const graph = await graphOf(files, oneLine("pkg/srv/srv.go", 12, "\ts.store.Save(nil)", "\ts.store.Save(sess)"));
+    const toctou = graph.anomalies!.filter((a) => a.kind === "toctou_yield");
+    expect(toctou).toHaveLength(1);
+    expect(toctou[0]).toMatchObject({ symbol: "Renew", file: "pkg/srv/srv.go", line: 12, related: [{ file: "pkg/srv/srv.go", line: 17 }] });
+    expect(toctou[0]!.detail).toContain("an Unlock on line 11");
+  });
+
+  test("anomalies are capped, sorted, and the rest is counted in a note", async () => {
+    const files = {
+      "src/registry.ts": registry("const session = this.sessions.get(id);", "await this.refresh(id);", "this.store.save(session);"),
+    };
+    const graph = await graphOf(files, oneLine("src/registry.ts", 7, "    this.store.save(null);", "    this.store.save(session);"), {
+      caps: { anomalies: 0 },
+    });
+    expect(graph.anomalies).toEqual([]);
+    expect(graph.notes).toContain("1 more structural anomalies not shown");
+  });
+});
+
+describe("frontier hints", () => {
+  test("a graph with nothing cut has an empty frontier on every symbol", async () => {
+    const graph = await graphOf(GO_FILES, GO_DIFF);
+    expect(graph.symbols.map((s) => s.frontier)).toEqual([[]]);
+  });
+
+  test("a hop2 budget that runs out is named for the callee it left", async () => {
+    const files = {
+      "src/a.ts": 'import { w1 } from "./w";\nimport { w2 } from "./w";\nexport function main() {\n  w1();\n  w2();\n}\n',
+      "src/w.ts": [
+        "export function w1() {\n  return inner1();\n}",
+        "export function w2() {\n  return inner2();\n}",
+        "export function inner1() {\n  return 1;\n}",
+        "export function inner2() {\n  return 2;\n}",
+        "",
+      ].join("\n"),
+    };
+    const diff = "+++ b/src/a.ts\n@@ -4,2 +4,2 @@\n-  w0();\n-  w9();\n+  w1();\n+  w2();";
+    const main = (await graphOf(files, diff, { caps: { hop2: 1 } })).symbols[0]!;
+    expect(main.hop2.map((h) => h.name)).toEqual(["inner1"]);
+    expect(main.frontier).toContainEqual(expect.objectContaining({ kind: "hop2_capped", target: "inner2", file: "src/w.ts" }));
+  });
+
+  test("the frontier is sorted by place and holds no duplicates", async () => {
+    const symbol = (await graphOf(GO_FILES, GO_DIFF, { caps: { resolverCalls: 0 } })).symbols[0]!;
+    const places = symbol.frontier.map((h) => `${h.file}:${h.line}`);
+    expect(places).toEqual([...places].sort());
+    expect(new Set(symbol.frontier.map((h) => JSON.stringify(h))).size).toBe(symbol.frontier.length);
+  });
+});
+
+describe("determinism", () => {
+  test("the graph of the same change is the same bytes on every run, with the new facts in it", async () => {
+    const files = {
+      "src/registry.ts": [
+        "export class Registry {",
+        "  private sessions = new Map<string, Session>();",
+        "",
+        "  async renew(id: string) {",
+        "    const session = this.sessions.get(id);",
+        "    await this.refresh(id);",
+        "    this.store.save(session);",
+        "  }",
+        "",
+        "  rekey(oldId: string, newId: string) {",
+        "    this.sessions.delete(oldId);",
+        "  }",
+        "}",
+        "",
+      ].join("\n"),
+    };
+    const diff = oneLine("src/registry.ts", 7, "    this.store.save(null);", "    this.store.save(session);");
+    const first = JSON.stringify(await graphOf(files, diff));
+    expect(JSON.stringify(await graphOf(files, diff))).toBe(first);
+    expect(first).toContain('"anomalies":[{"kind":"toctou_yield"');
+    expect(first).toContain('"frontier":[]');
+  });
+});
+
+describe("mutating callee names", () => {
+  test("a name that starts like a mutating verb but is another word is not a mutating call", () => {
+    for (const name of ["address", "settings", "setup", "putty", "closer", "markdown"]) expect(mutates(name)).toBe(false);
+    for (const name of ["set", "Set", "SetState", "saveUser", "delete_row", "Close", "Update2"]) expect(mutates(name)).toBe(true);
+  });
+});
+
+describe("frontierOf", () => {
+  test("keeps the first sixteen hints in place order and counts the rest", () => {
+    const hints = Array.from({ length: 20 }, (_, i) => ({
+      kind: "hop2_capped" as const,
+      target: `callee${i}`,
+      file: "a.go",
+      line: i + 1,
+      detail: "not expanded",
+    }));
+    const out = frontierOf([...hints, ...hints]);
+    expect(out).toHaveLength(17);
+    expect(out[15]!.line).toBe(16);
+    expect(out[16]).toMatchObject({ kind: "frontier_capped", detail: "4 more hints not shown" });
   });
 });
