@@ -241,7 +241,7 @@ export interface EngineConfig {
    * Off, nothing runs and no prompt changes.
    */
   adaptiveSquad: boolean;
-  /** `WACHIMAN_LEAD_MAX_TASKS`: the most specialists one pull request may use, across all its batches (a positive integer, default 3, never more than 3). */
+  /** `WACHIMAN_LEAD_MAX_TASKS`: the most specialists one pull request may use, across all its batches (a positive integer, default 5, never more than 5). */
   leadMaxTasks: number;
   /**
    * `WACHIMAN_DUMP_PROMPTS`: a directory. When set, every prompt sent to a provider is also written there, so a
@@ -288,7 +288,7 @@ export const DEFAULT_BATCH_BUDGET_USD = 1.5;
 export const DEFAULT_MAX_DAILY_RUNS = 20;
 
 /** The most specialists one pull request may use when `WACHIMAN_LEAD_MAX_TASKS` is unset. */
-export const DEFAULT_LEAD_MAX_TASKS = 3;
+export const DEFAULT_LEAD_MAX_TASKS = 5;
 
 export const CONTEXT_LSP_SETTINGS = ["auto", "on", "off"] as const;
 export type ContextLspSetting = (typeof CONTEXT_LSP_SETTINGS)[number];

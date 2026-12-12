@@ -5,7 +5,17 @@ import { fileKind, type ReviewFile } from "../engine";
 import { selectQuestions } from "../questions";
 import type { HunkLedgerEntry, HunkRef } from "../hunk-ledger";
 import type { PathRule } from "../repo-settings";
-import { LARGE_CHANGE_LINES, SMALL_CHANGE_LINES, TIER_MAX_TASKS, assessEscalation, unprovenClaimsOf, type UnprovenClaim } from "./gate";
+import {
+  HIGH_RISK_DANGER_SIGNALS,
+  HIGH_RISK_LINES,
+  LARGE_CHANGE_LINES,
+  PR_SPECIALIST_CAP,
+  SMALL_CHANGE_LINES,
+  TIER_MAX_TASKS,
+  assessEscalation,
+  unprovenClaimsOf,
+  type UnprovenClaim,
+} from "./gate";
 
 const file = (filename: string, added: string[], deleted = 0): ReviewFile => ({
   filename,
@@ -336,7 +346,7 @@ describe("the exhaustive tier: a change that can put the product in danger", () 
 
   test("a file under a critical path rule", () => {
     const result = gate([file("src/pay/charge.ts", plain(3))], undefined, [], [], { pathRules: pay });
-    expect(result).toMatchObject({ run: true, tier: "exhaustive", maxTasks: 3 });
+    expect(result).toMatchObject({ run: true, tier: "exhaustive", maxTasks: 4 });
     expect(result.signals).toEqual(["path rule critical: src/pay/charge.ts matches `src/pay/**` (moves money)"]);
   });
 
@@ -539,6 +549,174 @@ describe("the exhaustive tier: a change that can put the product in danger", () 
       "outside callers of a destructive change",
       "parser or pattern code in src/pay/store.ts",
     ]);
+  });
+});
+
+describe("signal hygiene: tests and generated files are not production", () => {
+  const stateWriter = {
+    file: "src/boot.ts",
+    startLine: 3,
+    endLine: 9,
+    field: "ready",
+    enclosingName: "boot",
+    writeLine: 5,
+    body: [],
+    bodyCut: false,
+    provenance: "ast" as const,
+  };
+
+  test("a Go or Python test file is no production file, so it raises no signal", () => {
+    for (const path of ["internal/store/store_test.go", "pkg/tests/test_store.py", "e2e/login.ts", "web/e2e/login.ts"]) {
+      expect(gate([file(path, plain(5))]), path).toMatchObject(LIGHT);
+    }
+  });
+
+  test("a generated file is no production file: a migration path does not fire the migration boundary", () => {
+    for (const path of ["db/migrations/queries.sql.go", "api/auth/session.pb.go", "src/user_generated.ts", "src/x.gen.go"]) {
+      expect(gate([file(path, plain(5))]), path).toMatchObject(LIGHT);
+    }
+  });
+
+  test("a path rule the maintainers wrote still fires on a generated file", () => {
+    const rules: PathRule[] = [{ match: "**/*.sql.go", severity: "critical", reason: "generated from the migrations" }];
+    const result = gate([file("internal/db/queries.sql.go", plain(5))], undefined, [], [], { pathRules: rules });
+    expect(result).toMatchObject({ tier: "exhaustive", maxTasks: 4 });
+    expect(result.signals).toHaveLength(1);
+  });
+
+  test("a graph fact on a generated file is no danger", () => {
+    const tester = symbol({ file: "internal/db/queries.sql.go", stateWriters: [stateWriter] });
+    expect(gate([file("internal/db/queries.sql.go", plain(4))], graphOf(tester)).tier).toBe("light");
+    expect(gate([file("src/store.ts", plain(4)), file("internal/db/queries.sql.go", plain(4))], graphOf(tester)).tier).toBe("light");
+  });
+
+  test("state handling in a test file does not count", () => {
+    const state = Array.from({ length: SMALL_CHANGE_LINES }, () => "const status = state;");
+    expect(gate([file("src/store.ts", plain(2)), file("src/store_test.go", state)])).toMatchObject(LIGHT);
+  });
+
+  test("a destructive name widens to forget, release, evict, finish and resolve, whatever its case", () => {
+    const outside = [{ file: "src/other.ts", line: 3, snippet: "x", test: false, provenance: "ast" as const }];
+    for (const name of ["forgetSession", "ReleaseLock", "evictEntry", "FinishJob", "resolveConflict", "FORGET", "deleteOne"]) {
+      const s = symbol({ name, callers: { total: 1, shown: outside, commonName: null } });
+      const result = gate([file("src/store.ts", plain(4))], graphOf(s));
+      expect(result.signals, name).toEqual([`outside callers of a destructive change: ${name} is called from src/other.ts:3`]);
+    }
+    for (const name of ["forgettable", "released", "resolver", "finishing"]) {
+      const s = symbol({ name, callers: { total: 1, shown: outside, commonName: null } });
+      expect(gate([file("src/store.ts", plain(4))], graphOf(s)).tier, name).toBe("light");
+    }
+  });
+
+  test("a symbol that settles through its own name is no sibling signal", () => {
+    const settler = symbol({
+      name: "DeleteSessionVersionMove",
+      siblingCallers: [{ callee: "DeleteSessionVersionMove", file: "src/a.ts", line: 4, enclosingName: "a", contextLines: [] }],
+    });
+    expect(gate([file("src/store.ts", plain(4))], graphOf(settler))).toMatchObject(LIGHT);
+    const mixed = symbol({
+      name: "DeleteSessionVersionMove",
+      siblingCallers: [
+        { callee: "DeleteSessionVersionMove", file: "src/a.ts", line: 4, enclosingName: "a", contextLines: [] },
+        { callee: "journal.Delete", file: "src/b.ts", line: 8, enclosingName: "b", contextLines: [] },
+      ],
+    });
+    expect(gate([file("src/store.ts", plain(4))], graphOf(mixed)).signals).toEqual([
+      "sibling callers of a destructive change: DeleteSessionVersionMove (src/store.ts:10) settles through journal.Delete, which 1 other call site also make, e.g. src/b.ts:8",
+    ]);
+  });
+
+  test("a qualified callee that ends in the symbol's own name is kept: it may delegate to another type", () => {
+    const delegate = symbol({
+      name: "Delete",
+      siblingCallers: [{ callee: "repo.Delete", file: "src/b.ts", line: 8, enclosingName: "b", contextLines: [] }],
+    });
+    expect(gate([file("src/store.ts", plain(4))], graphOf(delegate)).tier).toBe("exhaustive");
+  });
+
+  test("an identical signal line is kept once", () => {
+    const twin = (line: number) => symbol({ name: "isReady", startLine: 10, stateWriters: [{ ...stateWriter }], changedLines: [line] });
+    const result = gate([file("src/store.ts", plain(4))], graphOf(twin(11), twin(12)));
+    expect(result.signals).toEqual(["state written elsewhere: isReady (src/store.ts:10) tests ready, which is set at src/boot.ts:5"]);
+    expect(result.reason).toBe("1 danger signal");
+  });
+
+  test("danger signals come ahead of standard ones", () => {
+    const result = gate([file("src/auth.ts", plain(3))], undefined, [contract({ status: "open" })]);
+    expect(result.signals.map((s) => s.split(":")[0])).toEqual(["authentication boundary", "open contract"]);
+  });
+});
+
+describe("the risk-scaled specialist cap", () => {
+  const CRITICAL: PathRule[] = [{ match: "src/pay/**", severity: "critical", reason: "moves money" }];
+  const HIGH: PathRule[] = [{ match: "src/jobs/**", severity: "high", reason: "runs unattended" }];
+  const dangers = (n: number) =>
+    Array.from({ length: n }, (_, i) =>
+      symbol({
+        name: `isReady${i}`,
+        startLine: 10 + i,
+        stateWriters: [
+          {
+            file: "src/boot.ts",
+            startLine: 3,
+            endLine: 9,
+            field: `f${i}`,
+            enclosingName: "boot",
+            writeLine: 5,
+            body: [],
+            bodyCut: false,
+            provenance: "ast" as const,
+          },
+        ],
+      }),
+    );
+
+  test("the table: light 0, standard 2, a normal exhaustive 3, and the pull request's whole cap 5", () => {
+    expect(TIER_MAX_TASKS).toEqual({ light: 0, standard: 2, exhaustive: 3 });
+    expect(PR_SPECIALIST_CAP).toBe(5);
+  });
+
+  test("a normal exhaustive change keeps 3, even with a high path rule, a few dangers and a large change", () => {
+    expect(gate([file("src/jobs/run.ts", plain(3))], undefined, [], [], { pathRules: HIGH }).maxTasks).toBe(3);
+    expect(gate([file("src/store.ts", plain(4))], graphOf(...dangers(HIGH_RISK_DANGER_SIGNALS - 1))).maxTasks).toBe(3);
+    expect(gate([file("src/auth.ts", plain(HIGH_RISK_LINES - 1))]).maxTasks).toBe(3);
+  });
+
+  test("a critical path rule raises it to 4", () => {
+    const result = gate([file("src/pay/charge.ts", plain(3))], undefined, [], [], { pathRules: CRITICAL });
+    expect(result).toMatchObject({ tier: "exhaustive", maxTasks: 4 });
+  });
+
+  test("a critical rule on a renamed file's old name raises it too", () => {
+    const moved = { ...file("src/elsewhere/charge.ts", plain(3)), previous_filename: "src/pay/charge.ts" };
+    expect(gate([moved], undefined, [], [], { pathRules: CRITICAL }).maxTasks).toBe(4);
+  });
+
+  test("5 distinct danger signals raise it to 4; a repeated one counts once", () => {
+    const five = gate([file("src/store.ts", plain(4))], graphOf(...dangers(HIGH_RISK_DANGER_SIGNALS)));
+    expect(five.signals).toHaveLength(HIGH_RISK_DANGER_SIGNALS);
+    expect(five.maxTasks).toBe(4);
+    const repeated = dangers(1)[0]!;
+    expect(gate([file("src/store.ts", plain(4))], graphOf(...Array.from({ length: 9 }, () => repeated))).maxTasks).toBe(3);
+  });
+
+  test("400 changed production lines with a danger signal raise it to 4; without a danger the change is not exhaustive at all", () => {
+    expect(gate([file("src/auth.ts", plain(HIGH_RISK_LINES))]).maxTasks).toBe(4);
+    expect(gate([file("src/format.ts", plain(HIGH_RISK_LINES * 2))]).tier).toBe("light");
+  });
+
+  test("two of the three conditions raise it to the whole cap, and it never passes it", () => {
+    const two = gate([file("src/pay/charge.ts", plain(HIGH_RISK_LINES))], undefined, [], [], { pathRules: CRITICAL });
+    expect(two.maxTasks).toBe(5);
+    const three = gate([file("src/pay/charge.ts", plain(HIGH_RISK_LINES))], graphOf(...dangers(HIGH_RISK_DANGER_SIGNALS)), [], [], {
+      pathRules: CRITICAL,
+    });
+    expect(three.maxTasks).toBe(PR_SPECIALIST_CAP);
+  });
+
+  test("a standard change is never scaled", () => {
+    const result = gate([file("src/format.ts", plain(HIGH_RISK_LINES * 2))], undefined, [], [], { unproven: [unprovenClaim()] });
+    expect(result).toMatchObject({ tier: "standard", maxTasks: 2 });
   });
 });
 

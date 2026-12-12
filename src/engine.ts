@@ -175,6 +175,7 @@ import {
   collectEvidence,
   defaultEvidenceIo,
   gitSymbolSearch,
+  isTestFile,
   emptyEvidence,
   evidenceLogLine,
   fitEvidence,
@@ -824,12 +825,13 @@ export function splitUnreviewable(files: ReviewFile[], headDir: string) {
 
 export type FileKind = "code" | "test" | "docs";
 
-const TEST_PATH = [/(^|\/)(__tests__|tests?|fixtures)\//, /\.(test|spec)\.[cm]?[jt]sx?$/, /(^|\/)test-[^/]*$/];
+/** What `isTestFile` does not name: a `test-` prefixed helper. Everything else (`_test.go`, `test_*.py`, `e2e/`) is `isTestFile`'s. */
+const TEST_HELPER = /(^|\/)test-[^/]*$/;
 const DOCS_PATH = [/\.(md|mdx|txt|css|scss)$/, /^docs\//, /(^|\/)(messages|locales|i18n)\/[^/]*\.json$/];
 
 /** Production code first, then tests, then documentation, styles and messages. */
 export function fileKind(path: string): FileKind {
-  if (TEST_PATH.some((r) => r.test(path))) return "test";
+  if (isTestFile(path) || TEST_HELPER.test(path)) return "test";
   if (DOCS_PATH.some((r) => r.test(path))) return "docs";
   return "code";
 }
