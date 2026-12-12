@@ -673,6 +673,17 @@ describe("structural anomalies, priority under budget, skeletons and breadcrumbs
     expect(text).toContain("  release(e);");
   });
 
+  test("the note names the sibling callers once, at the deepest cut, and says implementations stay with the used list", () => {
+    const graph = graphWith([symbolFact({ uses: [CAP], siblingCallers: [SITE, asymmetric], receiver: STORE })]);
+    const notes = new Set<string>();
+    for (let budget = bytes(renderContextGraph(graph)); budget > 100; budget -= 7) {
+      const note = renderContextGraph(graph, budget).match(/\(trimmed to fit .*\)/)?.[0] ?? "";
+      expect(note.match(/sibling callers/g)?.length ?? 0).toBeLessThanOrEqual(1);
+      notes.add(note);
+    }
+    expect([...notes].some((n) => n.includes("used definitions (concrete implementations stay)"))).toBe(true);
+  });
+
   test("a compressed skeleton is marked, and is not followed by a bare cut marker", () => {
     const skeleton: UseFact = {
       ...routine("big"),

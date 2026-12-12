@@ -199,7 +199,7 @@ function symbolLines(symbol: SymbolFact, shape: Shape, printed: Printed, positio
   }
   if (deep && symbol.hop2.length > 0) {
     out.push("  second hop:");
-    for (const hop of symbol.hop2) out.push(...hop2Lines(hop, shape.bodyLines, printed));
+    for (const hop of symbol.hop2) out.push(...hop2Lines(hop, linesFor(hop, shape), printed));
   }
   if (deepWriters && symbol.stateWriters.length > 0) {
     for (const field of [...new Set(symbol.stateWriters.map((w) => w.field))]) {
@@ -323,14 +323,14 @@ const STEPS: { shape: Partial<Shape>; says: string }[] = [
   { shape: { priorityLines: 10 }, says: "state writer and implementation bodies cut to 10 lines" },
   { shape: { priorityLines: 4 }, says: "state writer and implementation bodies cut to 4 lines" },
   { shape: { priorityLines: 0 }, says: "state writer and implementation bodies" },
-  { shape: { uses: false }, says: "used definitions" },
+  { shape: { uses: false }, says: "used definitions (concrete implementations stay)" },
   { shape: { frontier: false }, says: "unexpanded breadcrumbs" },
   { shape: { writers: 0 }, says: "state writers" },
   { shape: { siblingCallers: "none" }, says: "sibling callers" },
   { shape: { receiver: false }, says: "receivers" },
 ];
 
-const FAMILIES = ["used bodies", "second hops", "state writers", "state writer and implementation bodies"];
+const FAMILIES = ["used bodies", "second hops", "state writers", "state writer and implementation bodies", "sibling callers"];
 
 /**
  * The outline and the files it genuinely covers: a file is covered when every changed symbol of it is rendered (none was past
