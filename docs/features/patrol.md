@@ -27,8 +27,9 @@ lead and specialists on a risky change. The user reference is in
    the lean prompt leaves the ledger section out, but the schema and the check still ask for the ledger.
 3. The engine lists each batch's hunks `H1..Hn` from the patch's `@@` headers (`enumerateHunks`). The output
    must cover every one, with several claims per hunk, each `finding`, `safe`, `trivial` or `unproven`,
-   checked against six invariant axes (atomicity and ordering, ownership and lifecycle, bounds and edge
-   inputs, cleanup and rollback, concurrency and races, identity and totals; `src/hunk-ledger-prompt.ts`).
+   checked against seven invariant axes (atomicity and ordering, ownership and lifecycle, bounds and edge
+   inputs, cleanup and rollback, concurrency and races, identity and totals, redaction and encoding;
+   `src/hunk-ledger-prompt.ts`).
    Two defects may not be merged into one finding.
 4. A hunk left uncovered, with the files that own it, joins the batch's single retry: one retry budget for
    missing files and missing hunks.

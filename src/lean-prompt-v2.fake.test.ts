@@ -240,7 +240,7 @@ describe("Arm D prompt", () => {
     expect(text.trimEnd().endsWith("</diff>")).toBe(true);
   });
 
-  test("all six gap kinds are there, once each, as the short prompts", () => {
+  test("all seven gap kinds are there, once each, as the short prompts", () => {
     expect(GAP_KIND_PROMPTS).toEqual([
       "Outside the diff — Check the contract of the callee, store, registry or configuration.",
       "Between steps — Check check-then-act, ordering, stale overwrites and shared state.",
@@ -248,6 +248,7 @@ describe("Arm D prompt", () => {
       "External rules — Check redirects, limits, identifier rules and callback ordering.",
       "UI control and handler — Follow enabled/visible controls through to action and focus.",
       "Part and whole — Check truncation, priority, dedupe and key identity across sources.",
+      "Redaction — Check scrubbers cover keys and values (headers, params, nested) and secret regexes match encoded forms (%XX, base64url, JSON).",
     ]);
     const text = prompt(V2(MINIMAL));
     for (const line of GAP_KIND_PROMPTS) expect(text.split(`- ${line}`)).toHaveLength(2);
@@ -311,7 +312,7 @@ describe("Arm D prompt", () => {
   });
 
   test("is materially shorter than the released prompt, with the new guidance included", () => {
-    // The base prompt: no opt-in paragraph, one part. The guidance Arm D adds (targeted reading, proof, six gap kinds) is counted.
+    // The base prompt: no opt-in paragraph, one part. The guidance Arm D adds (targeted reading, proof, seven gap kinds) is counted.
     const oneLegacy = prompt(MINIMAL, ONE_FILE, false, 1);
     const oneLean = prompt({ ...V2(MINIMAL), everyFile: "- src/a.ts +2 −1", dropped: 0 }, ONE_FILE, false, 1);
     expect(oneLean.length).toBeLessThan(oneLegacy.length * 0.9);

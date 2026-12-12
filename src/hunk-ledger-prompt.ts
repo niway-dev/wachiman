@@ -29,6 +29,9 @@ hunk against these invariants, whichever apply to the code:
   state, check-then-act across an await or a lock.
 - Identity and totals: deduplication keys, mismatched IDs or paths, counts or limits enforced in
   two places that can disagree.
+- Redaction and encoding: recursive sanitizers and scrubbers cover both keys and values (plus
+  headers, query params and nested structures); secret/token regexes handle encoded variants
+  (URL-encoded \`%XX\`, base64url, escaped JSON) the path can carry.
 Never merge two distinct defects into one finding, whether they sit in different hunks or in the
 same one. Each confirmed defect gets its own entry in \`findings\` and its own "finding" claim in
 \`hunk_ledger\`.`;

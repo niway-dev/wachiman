@@ -194,11 +194,14 @@ describe("patrol-v2: the prompt", () => {
     expect(prompt(ctx())).not.toContain("## Hunk ledger");
   });
 
-  test("patrol-v2 lists every hunk as H1..Hn", () => {
+  test("patrol-v2 lists every hunk as H1..Hn and includes the redaction and encoding invariant", () => {
     const text = prompt(ctx({ patrolV2: true }));
     expect(text).toContain("## Hunk ledger");
     expect(text).toContain("- H1: src/a.ts:+1-3");
     expect(text).not.toContain("- H2:");
+    expect(text).toContain("Redaction and encoding:");
+    expect(text).toContain("both keys and values");
+    expect(text).toContain("URL-encoded `%XX`");
     // Nothing else in the prompt moved: taking the section out gives the patrol prompt, byte for byte.
     const section = buildPatrolV2Section(renderHunkList(enumerateHunks([file])));
     expect(text.replace(`\n\n${section}`, "")).toBe(prompt(ctx()));

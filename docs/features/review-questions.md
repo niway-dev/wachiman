@@ -1,7 +1,7 @@
 ---
 title: Review questions
 description: The questions each batch prompt asks, the contracts answers and their citation check, and the data-path questions the engine picks from added lines.
-lastVerified: 2026-12-11
+lastVerified: 2026-12-12
 paths:
   - src/questions
   - src/contracts.ts
@@ -13,7 +13,7 @@ paths:
 
 Every batch of a review answers the same flow questions: what the change does to the running
 product, and which existing path it resembles. Each answer is one `contracts` entry with `file:line`
-citations. A batch whose added lines show one of five known defect patterns also gets a question
+citations. A batch whose added lines show one of six known defect patterns also gets a question
 about that pattern. The engine checks that each entry has the right shape and that its citations
 point at real lines in the checked-out head. It never checks that an answer is true. The review
 shows the answers in a collapsed "What the change connects to" block. The prompt switch is in
@@ -110,5 +110,9 @@ shows the answers in a collapsed "What the change connects to" block. The prompt
 - `src/questions/destructive-step.ts` recognises only the calls its name list names, so a delete
   helper with another name is not asked about, and a clear call only within three added lines of a
   loop header. Each miss's example: [record](../research/2026-12-11-review-questions-record.md#known-trigger-misses-with-their-examples).
+- `src/questions/secret-redaction.ts` requires added lines in a non-test source file to show a
+  redaction/sanitization helper paired with sensitive-data, traversal or regex cues, or a secret/token
+  regex definition; helpers with generic names that only touch unchanged code are missed, though the
+  always-on Patrol v2 prompt and hunk ledger still carry the compact invariant check.
 - Tests for the selection and the byte-identical prompt: `src/questions/index.test.ts` and
   `src/questions/prompt-unchanged.test.ts`.
