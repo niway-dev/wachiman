@@ -63,6 +63,9 @@ lead and specialists on a risky change. The user reference is in
   calls dropped]`, else there is none (`src/lenses.ts`).
 - **K9 units run only on batches with a code file**, and a unit with an `applies` trigger (`settle`) only
   when a batch's added lines match it.
+- **A K9 finding outside the batch is kept when its file and line exist at the head and no batch changed
+  that file**; one on another batch's file or a missing line is dropped and counted in the log
+  (`batchFileFindings`). `checked_sites` rows are counted in the log, never posted.
 
 ## Decisions
 

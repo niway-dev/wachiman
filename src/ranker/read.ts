@@ -1,4 +1,4 @@
-/** Where the state builder reads the cited file from: see "The state sent to Jev" in docs/specs/2026-12-04-jev-finding-ranker-design.md. */
+/** Where the state builder reads the cited file from: see "The state sent to Jev" in docs/features/ranker-service.md, "Contracts". */
 import { lstatSync, readFileSync, realpathSync } from "node:fs";
 import { join, relative, isAbsolute, sep } from "node:path";
 import type { ReviewChange } from "../formats";

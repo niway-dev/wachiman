@@ -2119,7 +2119,7 @@ export function readBasePolicy(gh: GhFn, repo: string, sha: string, warn: (line:
  * What GitHub mode makes of the repository's own prompt (`prompt:` in the base commit's `.wachiman.yml`): the prompt, read from
  * the base commit and never from the head, or the reason it cannot be used. A pull request can therefore never edit the prompt
  * that reviews it. Unlike a laptop run, a prompt file that is missing, empty, over the size cap or unreadable does not stop the
- * review (AC16 of docs/specs/2026-12-03-own-review-prompt-design.md): it runs as if no own prompt were set, and the comment says why.
+ * review (docs/features/own-prompt.md, "Contracts", unusable file): it runs as if no own prompt were set, and the comment says why.
  */
 export interface BaseOwnPrompt {
   file: string;
@@ -4520,7 +4520,7 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
     if (first.hunkLedgerBatch) out.ledger.push(first.hunkLedgerBatch);
     if (first.output) out.parts.push({ label, output: first.output });
     else if (first.k9.findings.length + first.own.findings.length > 0) {
-      // Why: docs/specs/2026-12-02-review-modes-design.md, "Failures".
+      // Why: docs/research/2026-12-12-k9-units-record.md, "How the K9 hook handles failure, time and cost".
       const extraFindings = [...first.k9.findings, ...first.own.findings];
       core.log(
         `batch ${i + 1}/${batches.length}: the review call failed or gave no output; ${extraFindings.length} ${first.own.findings.length > 0 ? "K9 or own-prompt" : "K9"} finding(s) kept, and the batch's files stay unreviewed.`,
@@ -7347,7 +7347,7 @@ async function reviewBatch(
       }
     }
     const label = `batch ${part.index}/${part.total}${part.retry ? " retry" : ""}`;
-    // Why: docs/specs/2026-12-02-review-modes-design.md, "Time"; docs/costs.md, "Detective reviews".
+    // Why: docs/research/2026-12-12-k9-units-record.md, "How the K9 hook handles failure, time and cost".
     const units =
       part.retry || part.skipK9 ? [] : k9UnitsForBatch(files, ctx.k9Units ?? []).filter((unit) => !carried?.settled.has(unit.id));
     if (!part.retry && !part.skipK9)
@@ -7355,7 +7355,7 @@ async function reviewBatch(
         deps.log(`K9 ${unit.id} skipped: no added line of this batch matches its trigger`);
     const k9Schema = k9SchemaFor(ctx.k9Coverage === true);
     const carriedFiles = new Set(ctx.carried ?? []);
-    // See docs/specs/2026-12-03-own-review-prompt-design.md, "Layers 2 and 3": when the call is skipped and when a retry repeats it.
+    // See docs/features/own-prompt.md, "How it works": when the call is skipped and when a retry repeats it.
     const ownRuns =
       ctx.ownPrompt?.runs === "beside" && ownPromptRunsOn(ctx.ownPrompt, files) && !part.retry && !part.skipK9 && carriedOwn === undefined;
     const fileList = files
@@ -7501,7 +7501,7 @@ async function reviewBatch(
         ),
       budgetUsd,
     );
-    // Why: docs/specs/2026-12-02-review-modes-design.md, "Failures".
+    // Why: docs/research/2026-12-12-k9-units-record.md, "How the K9 hook handles failure, time and cost".
     const scope: ReviewScope = {
       allFiles: ctx.allFiles ?? new Set(files.map((f) => f.filename)),
       changedFiles: ctx.changedFiles ?? new Set(),
@@ -7555,7 +7555,7 @@ async function reviewBatch(
       findings: stampSource([...read.findings, ...promotedFindings], reviewSource),
       ...(hunkLedgerBatch ? { hunk_ledger: hunkLedgerBatch.check.entries } : {}),
     };
-    // Why: docs/specs/2026-12-02-review-modes-design.md, "Failures".
+    // Why: docs/research/2026-12-12-k9-units-record.md, "How the K9 hook handles failure, time and cost".
     const extra = [...k9.findings, ...own.settled.findings];
     const output = checked && extra.length > 0 ? { ...checked, findings: [...checked.findings, ...extra] } : checked;
     const stopped = result.terminalReason === "turns" || result.terminalReason === "timeout" ? result.terminalReason : undefined;
@@ -7667,7 +7667,7 @@ function batchFileFindings(
 /** The findings of the K9 units that answered, and the ids of the units a rate-limit retry must not run again. */
 type K9Settled = { findings: Finding[]; settled: Set<string>; dropped: Set<string> };
 
-/** Why: docs/costs.md and docs/specs/2026-12-02-review-modes-design.md, "Failures". */
+/** Why: docs/research/2026-12-12-k9-units-record.md, "How the K9 hook handles failure, time and cost". */
 function settleK9Calls(
   deps: CoreDeps,
   calls: {

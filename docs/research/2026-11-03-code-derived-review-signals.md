@@ -104,7 +104,7 @@ only for private adoption data:
 - for re-reviews: cost and turns against the size of the delta.
 
 The engine already logs the selected question ids per batch (`Data-path questions for part …`).
-The usage dashboard spec (`docs/specs/2026-10-31-usage-dashboard-design.md`) is the natural home.
+The [usage dashboard design](2026-12-12-spend-report-record.md#designed-not-built-usage-and-spend-by-model-from-github-data) (designed, not built) is the natural home.
 Public repositories that adopt Wachiman would give the largest sample, with their consent.
 
 ## 5. A/B tests as a routine, on the Claude Code subscription

@@ -1,4 +1,4 @@
-/** The rows of the usage log, with the column names of the schema (spec, Schema). A spill line carries these rows as they stand. */
+/** The rows of the usage log, with the column names of the schema (usage log record, Schema). A spill line carries these rows as they stand. */
 import type { Command, Credential, Operation, RunState, TargetKind } from "./constants.ts";
 
 export interface MachineRow {
@@ -91,7 +91,7 @@ export interface FindingRow {
   count: number;
 }
 
-/** One line of a spill file: a whole row as it stands, with the rows it needs, so no line depends on another (spec, "When a write fails"). */
+/** One line of a spill file: a whole row as it stands, with the rows it needs, so no line depends on another (usage log record, "When a write fails"). */
 export interface SpillLine {
   machine: MachineRow;
   project: ProjectRow;

@@ -1,4 +1,4 @@
-/** The names the usage log stores. No schema column lists them (spec "Schema"); every writer and reader uses these. */
+/** The names the usage log stores. No schema column lists them (usage log record, "Schema"); every writer and reader uses these. */
 import { OPERATIONS, type Operation } from "../cost.ts";
 import { PROVIDER_AUTHS, type ProviderAuth } from "../providers/types.ts";
 
@@ -13,9 +13,9 @@ export type Command = (typeof COMMANDS)[number];
 export const TARGET_KINDS = ["branch", "commit", "range", "working-tree", "pull-request"] as const;
 export type TargetKind = (typeof TARGET_KINDS)[number];
 
-/** Spec, "Runs that never finished". */
+/** Usage log record, "Runs that never finished". */
 export const RUN_STATES = ["pending", "failed", "complete"] as const;
 export type RunState = (typeof RUN_STATES)[number];
 
-/** Spec, "Runs that never finished". */
+/** Usage log record, "Runs that never finished". */
 export const stateRank = (state: RunState) => RUN_STATES.indexOf(state);

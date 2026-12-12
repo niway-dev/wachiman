@@ -79,7 +79,5 @@ These are starting points, not the boundary.
 
 ## Reference material
 
-- [Canonical design](../specs/2026-11-09-cli-and-verified-reviews-design.md)
-- [Command contract](../specs/2026-11-09-cli-command-contract.md#521---working-tree-semantics-implemented-slice-6)
-- [Types](../specs/2026-11-09-review-and-config-types.md)
+- [Canonical design, command contract and types](../research/2026-12-12-cli-and-accounts-design-record.md) (the working-tree semantics are in [cli.md](../cli.md))
 - [Format schemas](../formats/README.md)

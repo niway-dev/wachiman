@@ -4,9 +4,9 @@
 - **Method:** Pullfrog's action source (v0.1.109, cloned 2026-10-30) was read, not run, except
   for one observed run on niway-dev/kaipu-record#467 (see the benchmark spec). CodeRabbit was
   studied from its public documentation only.
-- **Used by:** [review memory spec](../specs/2026-10-30-review-memory-and-threads-design.md),
-  [usage dashboard spec](../specs/2026-10-31-usage-dashboard-design.md),
-  [benchmark spec](../specs/2026-10-31-review-benchmark-design.md)
+- **Used by:** [review memory design](2026-12-12-repository-memory-record.md),
+  [usage dashboard design](2026-12-12-spend-report-record.md#designed-not-built-usage-and-spend-by-model-from-github-data),
+  [benchmark design](2026-12-12-review-benchmark-record.md)
 
 ## In one minute
 
@@ -51,7 +51,7 @@ CodeRabbit is a hosted service. Its useful ideas for Wachi are configuration ide
 | Idea | Pullfrog | Wachi's version | Where |
 | --- | --- | --- | --- |
 | Follow up on its own threads | On incremental review it replies "Addressed in `<sha>`" and resolves; leaves doubtful ones open; never touches human threads | Resolution only on the operator's strict verdict; the model may only say "appears addressed"; two replies per thread at most | ADR 0008 |
-| Rebase-proof incremental diff | Synthetic merge-base→tip commits per PR version, compared with `git range-diff` (`utils/rangeDiff.ts`, `mcp/checkout.ts:837-867`) | Skip only with no new commits and an unchanged base under the PR's files; re-review the intersection on a base change. An empty range-diff alone is not a review | Memory spec, decision 10 |
+| Rebase-proof incremental diff | Synthetic merge-base→tip commits per PR version, compared with `git range-diff` (`utils/rangeDiff.ts`, `mcp/checkout.ts:837-867`) | Skip only with no new commits and an unchanged base under the PR's files; re-review the intersection on a base change. An empty range-diff alone is not a review | [Memory design](2026-12-12-repository-memory-record.md#incremental-review), base-aware skip (not built: see [incremental review](../features/incremental-review.md)) |
 | Retry transient 422s | Retries at 1 s and 3 s | Same delays, with a per-attempt id so a retry cannot duplicate a review; only a validation 422 moves comments to the body | #41, PR #46 |
 | Precomputed change impact | `impactPath`: changed declarations and their references, hard caps (24 candidates, 6 refs, 16 KB, 60 s) | Engine-side `git grep` of changed exported identifiers, put in the batch prompt. Not designed yet | #43 backlog |
 | Durable PR summary | A `pullfrog-summary.md` the next run reads before reviewing new commits | Not adopted yet; the incremental marker plus open threads cover the current need | — |
@@ -62,11 +62,13 @@ CodeRabbit is a hosted service. Its useful ideas for Wachi are configuration ide
   control to the model. If a verification pass is ever needed, the engine runs it, only on
   `blocker`/`fix` findings, with its own budget, and only if precision numbers ask for it.
 - **An approval check and auto-merge.** Wachi is advisory (ADR 0001). A blocking check is
-  deferred until blocker precision is measured (memory spec, decision 13).
+  deferred until blocker precision is measured ([memory design](2026-12-12-repository-memory-record.md#the-decisions-as-proposed),
+  "the merge check is deferred").
 - **Suggestion blocks.** Pullfrog supports them (`mcp/review.ts:729`) but its prompt pushes the
   concept plus a folded "Technical details" brief for an agent. Wachi states the failing
-  condition, the consequence and the fix direction, with no suggestion block (memory spec,
-  decision 11). The reason is Wachi's own: on a hard fix, suggested code spends tokens on what
+  condition, the consequence and the fix direction, with no suggestion block ([memory
+  design](2026-12-12-repository-memory-record.md#the-decisions-as-proposed), "no GitHub suggestion
+  blocks"). The reason is Wachi's own: on a hard fix, suggested code spends tokens on what
   may not be the best solution.
 - **Hosting the Claude subscription.** Pullfrog mints a one-year OAuth token
   (`sk-ant-oat01`, scope `user:inference`, the `claude setup-token` flow) and stores it on its
@@ -77,7 +79,7 @@ CodeRabbit is a hosted service. Its useful ideas for Wachi are configuration ide
   OpenCode or any other third-party harness it is prohibited.
 - **A hosted analytics dashboard.** Pullfrog's console (spend, runs, spend by repo) is fed by a
   `PATCH /api/workflow-run/{id}` carrying model, tokens and `costUsd` for each run. Wachi's
-  answer keeps the data in GitHub ([usage dashboard spec](../specs/2026-10-31-usage-dashboard-design.md)).
+  answer keeps the data in GitHub ([usage dashboard design](2026-12-12-spend-report-record.md#designed-not-built-usage-and-spend-by-model-from-github-data)).
 
 ## CodeRabbit
 

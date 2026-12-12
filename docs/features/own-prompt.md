@@ -28,8 +28,8 @@ history are in the [record](../research/2026-12-12-own-prompt-record.md).
    Actions; `--prompt` reads a working-tree file and wins. The own prompt is read before the room gate's
    estimate, because a beside call is paid for (`readBaseOwnPrompt`, `estimateFor` in `src/engine.ts`).
 3. A beside call is one more call per batch in the estimate, so the budget and the
-   [room gate](room-gate.md) apply unchanged. It runs on every batch, a batch with no code included, unlike K9
-   units, which run only on code batches; with `prompt.paths` it runs only on batches holding a matching file.
+   [room gate](room-gate.md) apply unchanged. It runs on every batch, a batch with no code included, because a team's prompt may be about documents;
+   K9 units run only on code batches; with `prompt.paths` it runs only on batches holding a matching file.
 4. A batch whose room covers the review call alone (`skipK9`) makes no beside call. On a retry, a beside result
    from the first attempt is kept and the call is not repeated; a failed beside call stays dropped
    (`ownRuns` in `src/engine.ts`).

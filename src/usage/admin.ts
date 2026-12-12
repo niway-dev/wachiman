@@ -101,7 +101,7 @@ export function lineOfHistoryRun(run: HistoryRun, machine: MachineRow): SpillLin
   return { machine, project, run: row, files, findings: [...counts.values()] };
 }
 
-// Spec, "Forget".
+// Usage log record, "Forget".
 export class ForgetRunning extends Error {
   constructor(readonly pending: ForgetPending) {
     super("a forget did not finish");
@@ -152,7 +152,7 @@ export function importHistory(
   }
 }
 
-// Spec, "Forget".
+// Usage log record, "Forget".
 function applied(db: Database, line: SpillLine, generation: number): boolean {
   try {
     applyLine(db, line, generation, true);
@@ -166,7 +166,7 @@ function applied(db: Database, line: SpillLine, generation: number): boolean {
 const machineOf = (db: Database, now: Date): MachineRow =>
   ensureMachine(db, { id: newId(), created_at: now.toISOString(), ...describeMachine() });
 
-/** Spec, "Forget". Without `repoKey` it deletes every project and run. */
+/** Usage log record, "Forget". Without `repoKey` it deletes every project and run. */
 export function forgetUsage(
   env: Record<string, string | undefined>,
   repoKey: string | undefined,
@@ -184,7 +184,7 @@ export function forgetUsage(
   if (existsSync(path) || spillFileCount(home) > 0) {
     const db = openDatabase(path, { busyTimeoutMs: BUSY_TIMEOUT_MS });
     try {
-      // Order matters: see the spec, "Forget".
+      // Order matters: see the usage log record, "Forget".
       beginForget(db, repoKey === undefined ? undefined : { key: repoKey, path: hooks.repoPath ?? "" });
       result.markerSet = true;
       result.spillFiles = drainSpill(db, home, hooks);
@@ -203,7 +203,7 @@ export function forgetUsage(
   return result;
 }
 
-// Spec, "Forget".
+// Usage log record, "Forget".
 export function finishForget(env: Record<string, string | undefined>, repoKey: string | undefined): void {
   const path = join(wachimanHome(env), "usage.sqlite");
   if (!existsSync(path)) return;

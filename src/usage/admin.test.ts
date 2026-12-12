@@ -236,7 +236,7 @@ describe("forget against live writers and importers", () => {
     const file = join(spillDir(dir), `${A}.jsonl`);
     writeFileSync(file, `${spillLine("shop-12345678", "m")}\n${spillLine("other-87654321", "o")}\n`);
     const late = spillLine("other-87654321", "late");
-    // Spec, "Forget".
+    // Usage log record, "Forget".
     forgetUsage({ WACHIMAN_HOME: dir }, "shop-12345678", { afterClaim: (plain) => appendFileSync(plain, `${late}\n`) });
     const stored = new Set<string>();
     const db = new Database(join(dir, "usage.sqlite"), { readonly: true });

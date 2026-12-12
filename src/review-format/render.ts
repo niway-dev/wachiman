@@ -470,7 +470,7 @@ function minorSection(view: ReviewView, fit: Fit): string | null {
 function considerSlot(view: ReviewView, fit: Fit): string | null {
   const all = view.findings.consider;
   const minor = minorSection(view, fit);
-  // See docs/specs/2026-12-04-jev-finding-ranker-design.md, "Rendering".
+  // See docs/features/ranker.md, "How it works".
   const total = all.length + (view.minor?.length ?? 0);
   if (all.length === 0) return minor ? `### To consider (${total})\n\n${minor}` : null;
   const kept = shownRows(view, fit).consider;

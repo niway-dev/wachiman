@@ -93,7 +93,9 @@ prompt may not call a finding refuted because a sibling with the same code is fi
 not exercise the trigger, or because it restates the defect without naming a blocking guard, caller or
 type. At the time verification was opt-in, so this was a bug fix to an already opt-in feature, which the
 opt-in rule's exemption list exempts from a flag; it still needed a changelog note. The rules are prompt
-instructions (`src/verify.ts`); the engine cannot check them. Expected consequence, not measured:
+instructions (`src/verify.ts`); the engine cannot check them. They came from case 8714-C3 of the hunk
+ledger experiment, where the verifier dropped a real finding on reasoning these rules now name. The existing
+check that a refutation cites a real path and line was left unchanged. Expected consequence, not measured:
 consumers with verification on see more findings posted for the same diff, wherever the verifier would
 otherwise have refuted on the banned grounds. Re-implementing the context graph inside the verifier prompt
 was named a non-goal of version 2.

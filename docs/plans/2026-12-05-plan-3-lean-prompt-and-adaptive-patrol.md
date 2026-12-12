@@ -58,6 +58,8 @@ rules.
 
 ## PR 4a — Arm E and cost Issue 4
 
+> Status: `src/squad/` ships on by default (`WACHIMAN_ADAPTIVE_SQUAD`; see [adaptive squad](../features/adaptive-squad.md)) and `WACHIMAN_EXP_ADAPTIVE_PATROL` does not exist. Whether Arm E is replaced by the squad or still planned is for the owner to confirm. Prompt v2 is the default now, not opt-in.
+
 Run a shared deterministic pre-gate before scheduling the Lead or reserving specialist spend.
 Use the same predicate for estimation and execution. The initial eligible set is a small
 explicit allowlist of documentation paths, inspecting all changes and both names of a rename.

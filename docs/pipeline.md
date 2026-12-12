@@ -135,7 +135,7 @@ All names are in `src/engine.ts` unless a file is given.
    claim to verify, not a summary to inherit. *Why:* in the
    [2026-11-01 benchmark](https://github.com/niway-dev/wachiman-benchmarks/blob/main/2026-11-01/README.md) the bugs Wachiman missed were questions
    the prompt never asked; the reasoning is in the
-   [spec](specs/2026-10-31-flow-questions-and-evidence-design.md) and
+   [flow-questions design](research/2026-12-11-review-questions-record.md#the-flow-questions-and-evidence-design-of-2026-10-31-in-full) and
    [review questions](features/review-questions.md).
    *Data-path questions.* When the added lines of a part show a pattern, `buildBatchPrompt` adds a section
    right after `FLOW_QUESTIONS` with the questions for it (a delete that does not re-verify its target, a read error
@@ -446,9 +446,9 @@ as a fixture diff in review.
 
 ## Call-site evidence (`evidence.json`)
 
-Implements the floor of decision 4 and decision 5 of the
-[flow-questions spec](specs/2026-10-31-flow-questions-and-evidence-design.md); the model-side
-half of that spec (`contracts`, `confidence`, admitted investigation, [review questions](features/review-questions.md)) is separate work.
+Implements the floor of the risk-map and map-file decisions of the
+[flow-questions design](research/2026-12-11-review-questions-record.md#the-flow-questions-and-evidence-design-of-2026-10-31-in-full); the model-side
+half of that design (`contracts`, `confidence`, admitted investigation, [review questions](features/review-questions.md)) is separate work.
 Code: `src/evidence.ts` (the per-batch rules), `src/evidence-search.ts` (the search backends) and
 `src/ripgrep.ts` (finding and installing ripgrep); `gatherEvidence` in `src/engine.ts` calls it once per
 provider call.

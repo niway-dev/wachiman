@@ -1,4 +1,4 @@
-/** Who a run belongs to: the machine, the project, and their ids (spec, "How a run is recorded", steps 1 and 2). */
+/** Who a run belongs to: the machine, the project, and their ids (usage log record, "How a run is recorded", steps 1 and 2). */
 import type { Database } from "bun:sqlite";
 import { randomUUID } from "node:crypto";
 import { realpathSync } from "node:fs";

@@ -54,7 +54,7 @@ each fix lowers the baseline in the same pull request.
 
 At adoption the consumer runtime stayed on Bun 1.3.4: the npm `bun` dependency, the launcher, the
 CI test shards, and `@types/bun` 1.3.4. On 2026-12-02, with the usage-log work
-([design](../specs/2026-12-02-local-usage-log-design.md)), the owner asked for the newest Bun ("no
+([design](2026-12-12-usage-log-record.md#the-stage-1-design-section-by-section)), the owner asked for the newest Bun ("no
 reason not to"). Every pin moved to 1.4.5: the `bun_version` default of `review.yml`,
 `review-platform.yml`, `wachiman-platform.yml` and `templates/caller-workflow.yml`, the npm `bun`
 dependency, the CI shards, and `@types/bun`. That met the old reopen condition "consumers move to 1.4

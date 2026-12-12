@@ -2,14 +2,19 @@
 
 This page keeps the evidence, the history, the gate, the measured numbers and how to add a language behind
 the [context graph](../features/context-graph.md#decisions) and its
-[language server](../features/context-graph-lsp.md#decisions). Design:
-[context graph spec](../specs/2026-12-05-context-graph-design.md).
+[language server](../features/context-graph-lsp.md#decisions). Design: the context graph spec of 2026-12-05,
+whose remaining detail is kept below in [the design in detail](#the-design-in-detail). Background:
+[multi-language mapping, deep](2026-10-31-multi-language-mapping-deep.md) (versions, sizes, timings,
+licences). Later quality work (budget, signal accuracy, TypeScript resolution, a managed language server) is
+planned in the open pull request niway-dev/wachiman#445, not in that spec.
 
 ## Evidence
 
-- A catalogue of 21 decisive sites from reference reviews: 11 inside the diff, 6 that needed the definition or
-  body of an unchanged function, store or service the changed code uses. The model also ignored code it had,
-  in 11 of the 21.
+- A catalogue of 21 decisive sites from reference reviews (the impact-lookups catalogue): 11 inside the diff,
+  6 that needed the definition or body of an unchanged function, store or service the changed code uses; in
+  the design's words, 6 of the 9 missed sites outside the diff needed a used definition's body. The model also
+  ignored code it had, in 11 of the 21. The evidence slice of the time listed call sites found by text match,
+  one line per definition and never its body.
 - A build that listed the consumers of changed definitions (the impact-evidence build) found 0 of the 21 and
   gained nothing in a paid A/B.
 - Of 625 listed sites, 420 were under names with 50 or more references, hence the drop rule.
@@ -18,7 +23,7 @@ the [context graph](../features/context-graph.md#decisions) and its
 
 ## History
 
-- The multi-language decision of the [flow questions and evidence spec](../specs/2026-10-31-flow-questions-and-evidence-design.md)
+- The multi-language decision of the [flow questions and evidence design](2026-12-11-review-questions-record.md#the-flow-questions-and-evidence-design-of-2026-10-31-in-full)
   (`git grep` as the floor everywhere) chose vendored tree-sitter as the AST layer on 2026-10-31 and left it
   unbuilt. It is now built for
   TypeScript, TSX, JavaScript (through the TSX grammar) and Go.
@@ -55,6 +60,46 @@ Limits: tree-sitter and ast-grep were measured on macOS arm64; Linux and the non
 small hand-written samples. The ast-grep binary was rejected at about 9 MB per platform, worth it only past
 about four languages.
 
+## The design in detail
+
+- **Why these grammars:** Go and TypeScript cover the benchmark sets; the parser was measured in Bun with no
+  `node_modules`.
+- **Queries.** Our own queries per language (`src/syntax/queries.ts`) capture definitions (functions,
+  methods, types, struct fields, interfaces, consts), calls and selector expressions, and imports.
+- **Vendored files.** `src/vendor/tree-sitter/` holds `web-tree-sitter.js`, `tree-sitter.wasm`, the grammar
+  `.wasm` files, their `LICENSE` files and `MANIFEST.json` (name, version, source URL, sha256), whose hashes a
+  test recomputes. `src/syntax/` holds the loader, the per-language queries and the index;
+  `src/context-graph/` the changed symbols, resolution, rendering and the language-server client; the engine
+  holds the switch, the block's position in `buildBatchPrompt`, the grouping in `planBatches` and the prompt
+  dump.
+- **Language server as designed:** `WACHIMAN_CONTEXT_LSP` defaults to `auto` when the graph is on; started
+  once per review, killed at the end, a 10 s start budget and 2 s per request (see Status unclear for the
+  first request).
+- **What the outline looks like** (illustrative, for a Go change that adds a field read under a mutex; the
+  format is `src/context-graph/render.ts`):
+
+  ```text
+  <context-graph pr="…" head="36e8b25">
+  changed: func (k *KeyStore) Redact(s string) string   pkg/opencode/opencode_key.go:140-160
+    receiver KeyStore  opencode_key.go:20-31
+      mu   sync.Mutex      ← held by: Set (L44), Get (L58); NOT held by: Redact (changed)
+      keys map[string]string
+    uses:
+      capStderr(b []byte, n int) []byte   pkg/opencode/stderr.go:12-25
+        | func capStderr(b []byte, n int) []byte {
+        |   if len(b) > n { return b[:n] }
+        |   return b
+        | }
+    callers (2 of 2):
+      runner.go:88   out := ks.Redact(string(capStderr(stderr, 4096)))
+      runner_test.go:41  (test)
+    tests naming it: TestRedactKey (opencode_key_test.go:30)
+  </context-graph>
+  ```
+
+Language-server timeouts: the design said 2 seconds per request; the code waits 8 seconds for the first request
+and 2 for the rest (`src/context-graph/lsp/client.ts:344`). That was deliberate ([Wave 0](2026-12-12-recall-roadmap-record.md#wave-0-free-fixes)).
+
 ## Non-goals
 
 Type inference beyond a language server's answer; cross-repository resolution; persisting the index between
@@ -64,7 +109,5 @@ model (a separate, cost-only question).
 
 ## Status unclear (owner to confirm)
 
-1. **The gate.** Plans cite it ([recall roadmap](../plans/2026-12-06-recall-roadmap/README.md)), but no result
+1. **The gate.** Plans cite it ([recall roadmap](2026-12-12-recall-roadmap-record.md#decision-gates-none-recorded-as-run)), but no result
    is in the tree. Has it run? Until told otherwise it is a designed check with no recorded result.
-2. **Language-server timeouts.** The design said 2 seconds per request; the code waits 8 seconds for the first
-   request and 2 for the rest (`src/context-graph/lsp/client.ts`). The feature doc states the code.

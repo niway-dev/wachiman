@@ -1,6 +1,6 @@
 /**
  * The state sent to Jev for one finding: see "The state sent to Jev" in
- * docs/specs/2026-12-04-jev-finding-ranker-design.md.
+ * docs/features/ranker-service.md, "Contracts".
  */
 import type { Finding } from "../engine";
 

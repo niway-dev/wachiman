@@ -19,7 +19,7 @@ import { loadConfig } from "./config";
 import { explicitConfig } from "./test-config";
 
 // docs/features/verify.md and docs/research/2026-12-12-verify-record.md: the verifier through the review core, with a fake provider. One test per
-// verifier acceptance check in docs/specs/2026-11-09-review-and-config-types.md.
+// verifier acceptance check in docs/research/2026-12-12-cli-and-accounts-design-record.md ("Acceptance criteria it set").
 
 class FakeProvider implements ProviderAdapter {
   readonly name = "fake";

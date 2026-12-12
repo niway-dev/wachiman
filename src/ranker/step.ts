@@ -61,7 +61,7 @@ export async function runRankerStep<F extends Candidate & { ranker?: FindingRank
 ): Promise<RankerStepResult<F>> {
   const at = findings.flatMap((f, i) => (isRankerEligible(f) ? [i] : []));
   try {
-    // See docs/specs/2026-12-04-jev-finding-ranker-design.md, "Calls and failure".
+    // See docs/features/ranker-service.md, "Contracts" (bounded time), and docs/research/2026-12-12-ranker-record.md, "Design details" (status order).
     const now = deps.now ?? Date.now;
     const started = now();
     const cap = deps.client?.stepCapMs ?? STEP_CAP_MS;

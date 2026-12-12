@@ -6,7 +6,8 @@ built, and for `--exec`, not for tooling: see [local review](../features/local-r
 
 ## Status
 
-- Designed 2026-11-14 (tracker NIW2-796; design: [repository tooling check](../specs/2026-11-14-repository-tooling-check-design.md)).
+- Designed 2026-11-14 (tracker NIW2-796; the design, `docs/specs/2026-11-14-repository-tooling-check-design.md`, is
+  in git history; this record holds all of it).
 - Built: the consent rule only, reused by `--exec` with `--trust-head` as the override
   (`checkExecConsent` in `src/exec/sandbox.ts`; `src/local.ts`). A range with no commits since the
   base passes, as designed.
@@ -66,7 +67,8 @@ passes: the rule stops reviewing a colleague's branch by accident, not a forged 
    "not checked: edited since the review".
 3. **Consent for tooling.** Default `--base` range and `--working-tree` only; a working-tree review
    checks the branch it sits on. Otherwise the summary says "tooling: not run, the branch has
-   commits by others; pass --run-tooling to run it". Several identities: `--run-tooling`.
+   commits by others; pass --run-tooling to run it". An unset or empty `user.email` never passes
+   (the `--exec` consent check keeps this). Several identities: `--run-tooling`.
    `--no-tooling` turns the step off. Tests: one foreign commit, unset `user.email`, a working-tree
    review on a colleague's branch.
 4. **Commands.** Prettier `--list-different` (exit 0 clean, 1 files listed, 2 error); oxfmt
@@ -187,5 +189,5 @@ Prettier and oxfmt form and its stamp survive a rewrite (NIW2-795): see
 ## Status unclear (owner to confirm)
 
 - Is NIW2-796 still open, or is the tooling check dropped now that `--exec` exists?
-- When bounded local execution gets its own feature doc, does the consent bullet move there from
-  local review?
+- Should the consent bullet move from [local review](../features/local-review.md) to the
+  [bounded local execution](../features/exec.md) doc?

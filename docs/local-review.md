@@ -429,7 +429,7 @@ read the others.
 - **Results of this mode never go to GitHub.** The GitHub sink refuses them, and they use result
   format `/2` (see [cli.md](cli.md)).
 
-Design detail: [the distributed-repo review spec](specs/2026-11-13-distributed-repo-review-design.md).
+Design detail: [the distributed-repo review record](research/2026-12-12-distributed-repo-record.md).
 
 ### Let your coding agent run it
 

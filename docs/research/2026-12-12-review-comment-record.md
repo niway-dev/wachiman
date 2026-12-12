@@ -5,8 +5,8 @@ part behind the fixed layout of the review comment. It backs [review comment](..
 
 ## Sources
 
-- Designed 2026-11-14 (tracker NIW2-810; design:
-  [review comment layout](../specs/2026-11-14-review-comment-layout-design.md)), revised 2026-11-18
+- Designed 2026-11-14 (tracker NIW2-810; the design,
+  `docs/specs/2026-11-14-review-comment-layout-design.md`, is in git history), revised 2026-11-18
   (the inline table) and amended 2026-11-21 (nine status modes, one colour, the clean lead, the
   partial callout, the answer line, the path rule). The owner chose the amendment after comparing
   six layouts on five real bodies (wachiman #281, #236, #277, #242, #276).
@@ -184,6 +184,27 @@ callout counts that add up; no "Answer a finding" row; totals equal their parts;
 markers and Blocker/Fix rows survive trimming; `markdownlint-cli2` default rules on every golden;
 two no-credit pushes leave one notice, two timeouts leave two and both count; a GitHub-rendered
 screenshot per changed scenario in each build PR's evidence.
+
+## Further detail
+
+- **Long names.** A displayed file name longer than 40 characters keeps its first and last words
+  around `…` (`MAX_NAME` in `src/review-format/paths.ts`); the link carries the full path.
+- **Inline Severity row.** It carries the Important/Nit word next to the label, from the word arm
+  of the renderer (`src/review-format/render.ts`).
+- **Rate-limit refusal.** It is $0 too, says "Re-run later", and has its own golden scenario.
+- **Why the refusal `PUT` needs no attempt check.** A `PUT` with the same body is idempotent, so the
+  transient-error retry repeats it without the `wachi:attempt` check a `POST` needs. It follows the
+  room gate, which already updates its own comment by `SIZE_GATE_MARKER`
+  ([room gate](../features/room-gate.md)).
+- **The rebase notice.** It merged the two wordings then posted ("Brought up to date with the base
+  branch…" and "Rebased onto …"). It made no model call, so it carries no cost, no auto flag and no
+  model, is not a counted run for the ceiling and needs no spend lookup. The
+  `<sub>Wachiman <version></sub>` line was new; the old notice had no `<sub>` line. The footer rule
+  applies only to reviews that ran a model.
+- **Build order detail.** Build PR 2 kept the `<sub>` cost line text unchanged; the shortened line
+  and Run details were left for build PR 3 (not built).
+- **The worked example** used the real data of wachiman #238; the version and duration in its Run
+  details were illustrative.
 
 ## Unverified claims
 

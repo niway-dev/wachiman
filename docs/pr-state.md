@@ -5,7 +5,7 @@ needs next: wait, act, stop or finish. It reads GitHub, prints one JSON object a
 code that matches. It never posts, resolves, replies or edits, and it stores nothing: every field
 is derived from GitHub on each call
 ([decisions](features/pr-state.md#decisions),
-[design](specs/2026-11-19-pr-state-design.md)).
+[record](research/2026-12-12-pr-state-record.md)).
 
 ```sh
 wachiman pr-state 42 --json                       # the pull request of the current repository

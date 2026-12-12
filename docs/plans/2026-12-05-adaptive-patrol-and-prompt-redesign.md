@@ -10,7 +10,7 @@ Since then, `main` landed Plan 1 as `65856895` ([PR #408](https://github.com/niw
 [PR #405](https://github.com/niway-dev/wachiman/pull/405)). PR 3 (Arm D, `WACHIMAN_EXP_PROMPT=v2`)
 is implemented in [PR #412](https://github.com/niway-dev/wachiman/pull/412). Plan 1's $0 mock
 measurements and one live one-PR A/B probe (2026-12-06) are recorded in
-[Plan 1](2026-12-05-plan-1-provider-request-and-cache-prefix.md#live-gate): one run per arm cannot
+[Plan 1](../research/2026-12-12-static-system-prompt-record.md#live-gate): one run per arm cannot
 establish a saving or a regression, and the removable system-prompt text is only ~693 tokens.
 
 Each review experiment is opt-in and off by default. The
@@ -26,7 +26,7 @@ has its own gate.
 | Document | Scope | Order |
 | --- | --- | --- |
 | [Cost backlog](2026-12-05-cost-optimization-issues.md) | Five cost issues, measured shares and conditional savings. | Reference across PRs |
-| [Plan 1](2026-12-05-plan-1-provider-request-and-cache-prefix.md) | Static Claude instructions, shared batch layout and mock isolation. | **PR 1** |
+| [Plan 1](../research/2026-12-12-static-system-prompt-record.md) | Static Claude instructions, shared batch layout and mock isolation. | **PR 1** |
 | [Plan 2](2026-12-05-plan-2-multi-provider-native-adapters.md) | Experimental Codex instructions and command limit, then Gemini API. | **PR 2a / 2b** |
 | [Plan 3](2026-12-05-plan-3-lean-prompt-and-adaptive-patrol.md) | Lean prompt, engine and native Adaptive Patrol, verifier and promotion. | **PR 3 / 4a / 4b / 5** |
 
@@ -75,7 +75,7 @@ Observed in code and the loopback audit:
    builders diverge even with the graph enabled. `reviewBatch` starts the calls in parallel.
 3. Actual Claude cache entries end at content-block boundaries. An identical substring inside a
    variable block is insufficient. Different tool schemas can also change everything that follows.
-   See the [cache acceptance test in Plan 1](2026-12-05-plan-1-provider-request-and-cache-prefix.md#acceptance-before-spending-quota).
+   See the [cache acceptance test in Plan 1](../research/2026-12-12-static-system-prompt-record.md#acceptance-before-spending-quota).
 
 ### 1.2 Prompt audit (`src/engine.ts`, `src/lenses.ts`, `src/evidence.ts`)
 
@@ -181,7 +181,7 @@ and the [review budget ADR](../features/room-gate.md#decisions).
 | 2a | `exp/codex-static-instructions` *(independent of Claude Arm D)* | Static instructions and bounded observed-command loop for local Codex. | Strict config, partial JSONL, stop reasons, process tree and cost. Native delegation stays off. |
 | 2b | `exp/gemini-api-provider` *(independent of Claude Arm D)* | Explicit opt-in local Gemini API route. | Mock API contract and bounded read-tool isolation. CLI and Vertex qualification are separate from initial enablement. |
 | 3 | [PR #412](https://github.com/niway-dev/wachiman/pull/412) (`exp/lean-adversarial-patrol-v2`) | Arm D behind operator-env `WACHIMAN_EXP_PROMPT=v2` (explicit experimental exception to the opt-in rule while measured). Preserves `patrol-v2` hunk ledger and separate verifier rules landed in [#411](https://github.com/niway-dev/wachiman/pull/411). | Flag-off golden tests, untrusted diff boundary, and preserved report, ask, coverage, hunk-ledger and Confidence fields. |
-| 4a | `exp/adaptive-patrol-engine` | Arm E behind `WACHIMAN_EXP_ADAPTIVE_PATROL=engine`. | Deterministic zero-specialist gate, tool-less Lead, PR-wide cap, budget and failure fixtures. |
+| 4a | `exp/adaptive-patrol-engine` | Arm E behind `WACHIMAN_EXP_ADAPTIVE_PATROL=engine` (status: that flag does not exist; `src/squad/` ships on by default as `WACHIMAN_ADAPTIVE_SQUAD`, see [adaptive squad](../features/adaptive-squad.md); whether Arm E is replaced or still planned is for the owner to confirm). | Deterministic zero-specialist gate, tool-less Lead, PR-wide cap, budget and failure fixtures. |
 | 4b | `exp/adaptive-patrol-native` | Arm F behind `WACHIMAN_EXP_ADAPTIVE_PATROL=native`, Claude first. | Actual child isolation and enforceable total count and reservation. Keep providers without this evidence disabled. |
 | 5 | `exp/adaptive-patrol-evidence` | Verifier replay, held-out results and promotion decision. | Evidence and approvals below. If promotion passes, document rollback and update the governing ADRs before changing defaults. |
 
@@ -233,7 +233,7 @@ Keep the flag off for baseline reruns and record the engine SHA and flags for ea
 Use the explicit opt-in for the Plan 1 comparison arm. The loopback probe confirmed
 structured output and isolation. Claude Code sent the shared prefix and variable suffix
 in a single user block with no cache marker at their boundary. The one-PR live probe (2026-12-06,
-[Plan 1](2026-12-05-plan-1-provider-request-and-cache-prefix.md#live-gate)) found the split arm
+[Plan 1](../research/2026-12-12-static-system-prompt-record.md#live-gate)) found the split arm
 +36.6% in cost on one run, with more turns and more cacheRead. Cross-call cache hits and live
 review quality on the `fresh4` set remain unmeasured.
 
@@ -263,7 +263,7 @@ separately. Record a repeatable catch when it appears in at least two of three r
   regression, fewer low-value findings, complete accounting, and the isolation gate for each
   provider that ran. Report arm unavailability and incomplete runs.
 - The graph must pass its own
-  [design gate](../specs/2026-12-05-context-graph-design.md#gate).
+  [design gate](../research/2026-12-12-context-graph-record.md#gate).
   Changing released Patrol or introducing a new default requires an owner decision and an
   updated review modes ADR. Remove experimental switches only after promotion and rollback are
   documented. Keep verifier model selection opt-in until its frozen-findings replay passes.

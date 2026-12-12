@@ -1,4 +1,4 @@
-/** The usage log store: what the entry points call to record a run (spec, "How a run is recorded" and "When a write fails"). Every function here catches and never throws; nothing it prints goes to standard output. */
+/** The usage log store: what the entry points call to record a run (usage log record, "How a run is recorded" and "When a write fails"). Every function here catches and never throws; nothing it prints goes to standard output. */
 import type { Database } from "bun:sqlite";
 import { join } from "node:path";
 import type { GitRunner } from "../evidence.ts";
@@ -24,7 +24,7 @@ export interface StoreOptions {
   /** What this process keeps across stores; a test passes its own. */
   state?: ProcessState;
   git?: GitRunner;
-  /** Spec, "How a run is recorded", step 1, "Off the start-up path". */
+  /** Usage log record, "How a run is recorded", step 1, "Off the start-up path". */
   deferTidy?: boolean;
 }
 
@@ -41,7 +41,7 @@ const processAlive = (pid: number) => {
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
-/** Opens the store: the open sequence of the spec, with any failure turned into the spill path and one warning. */
+/** Opens the store: the open sequence of the usage log record, with any failure turned into the spill path and one warning. */
 export function openUsageStore(env: Record<string, string | undefined>, options: StoreOptions = {}): UsageStore {
   const now = options.now ?? (() => new Date());
   const state = options.state ?? processState;
@@ -94,7 +94,7 @@ export function openUsageStore(env: Record<string, string | undefined>, options:
       giveUpOnLock(error);
     }
   }
-  // Spec, "How a run is recorded", step 1, "Off the start-up path".
+  // Usage log record, "How a run is recorded", step 1, "Off the start-up path".
   let tidyPending = db !== undefined && home !== undefined;
   const tidy = () => {
     if (!tidyPending || !db || home === undefined) return;
@@ -374,7 +374,7 @@ export function openUsageStore(env: Record<string, string | undefined>, options:
     },
 
     close() {
-      // Spec, "How a run is recorded", step 1, "Off the start-up path".
+      // Usage log record, "How a run is recorded", step 1, "Off the start-up path".
       try {
         tidy();
       } catch (error) {
@@ -391,7 +391,7 @@ export function openUsageStore(env: Record<string, string | undefined>, options:
   };
 }
 
-/** Spec, "Retention setting". */
+/** Usage log record, "Retention setting". */
 function retentionDays(env: Record<string, string | undefined>, warn: (text: string) => void): number {
   const raw = env.WACHIMAN_USAGE_DAYS;
   if (raw === undefined || raw === "") return DEFAULT_USAGE_DAYS;

@@ -1,4 +1,4 @@
-/** Everything that touches the database file: the open sequence, the forward-only upsert, stale runs and pruning (spec, "How a run is recorded", "Pruning", "Runs that never finished"). */
+/** Everything that touches the database file: the open sequence, the forward-only upsert, stale runs and pruning (usage log record, docs/research/2026-12-12-usage-log-record.md, "How a run is recorded", "Pruning", "Runs that never finished"). */
 import { Database } from "bun:sqlite";
 import { chmodSync, closeSync, existsSync, mkdirSync, openSync, renameSync, statSync } from "node:fs";
 import { dirname } from "node:path";
@@ -50,7 +50,7 @@ export const isBusy = (error: unknown) =>
 export const isDamaged = (error: unknown) =>
   chain(error).some((e) => /^SQLITE_(NOTADB|CORRUPT)/.test(e.code) || /file is not a database|malformed|corrupt/i.test(e.message));
 
-/** Spec, "When a write fails". */
+/** Usage log record, "When a write fails". */
 export const isBadRow = (error: unknown) =>
   !isBusy(error) && chain(error).every((e) => !/^SQLITE_/.test(e.code) || /^SQLITE_(CONSTRAINT|MISMATCH)/.test(e.code));
 
@@ -64,11 +64,11 @@ export function setBusyTimeout(db: Database, ms: number): void {
 
 export interface OpenOptions {
   busyTimeoutMs: number;
-  /** Spec, "A lock that does not clear". */
+  /** Usage log record, "A lock that does not clear". */
   deadline?: number;
 }
 
-/** Spec, "How a run is recorded", step 1. */
+/** Usage log record, "How a run is recorded", step 1. */
 export function openDatabase(path: string, { busyTimeoutMs, deadline = Date.now() + busyTimeoutMs }: OpenOptions): Database {
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
   if (!existsSync(path)) closeSync(openSync(path, "a", 0o600));
@@ -88,7 +88,7 @@ function prepare(db: Database, deadline: number): void {
     try {
       spendBudget(db, deadline);
       const journal = db.query("pragma journal_mode = wal").get() as { journal_mode?: string } | null;
-      // Spec, "How a run is recorded", step 1.
+      // Usage log record, "How a run is recorded", step 1.
       if (journal?.journal_mode === "wal") db.run("pragma synchronous = normal");
       db.run("pragma foreign_keys = on");
       migrate(db);
@@ -100,7 +100,7 @@ function prepare(db: Database, deadline: number): void {
   }
 }
 
-/** Spec, "A damaged database". */
+/** Usage log record, "A damaged database". */
 export function openOrReplaceDamaged(path: string, open: () => Database, now: () => Date, onRenamed: (renamed: string) => void): Database {
   const seen = fileId(path);
   try {
@@ -131,7 +131,7 @@ export function renameDamaged(path: string, now: Date): string {
   return target;
 }
 
-/** Thrown inside a line's transaction when `forget` ran since the importer began its file (spec, "Forget"). */
+/** Thrown inside a line's transaction when `forget` ran since the importer began its file (usage log record, "Forget"). */
 export class ForgetHappened extends Error {}
 
 const generationOf = (db: Database) => Number(getMeta.runSync(db, { key: "forget_generation" })?.value ?? 0);
@@ -155,7 +155,7 @@ const parseMarker = (value: string): { all?: unknown; repos?: unknown } => {
   }
 };
 
-// Spec, "Forget".
+// Usage log record, "Forget".
 const readPending = (db: Database): ForgetPending | undefined => {
   const value = getMeta.runSync(db, { key: MARKER })?.value;
   if (!value) return undefined;
@@ -169,7 +169,7 @@ const savePending = (db: Database, pending: ForgetPending) => {
   else deleteMeta.runSync(db, { key: MARKER });
 };
 
-// Spec, "Forget". `repo` undefined is `--all`.
+// Usage log record, "Forget". `repo` undefined is `--all`.
 export function beginForget(db: Database, repo: { key: string; path: string } | undefined): void {
   db.transaction(() => {
     const pending = readPending(db) ?? { all: false, repos: [] };
@@ -180,7 +180,7 @@ export function beginForget(db: Database, repo: { key: string; path: string } | 
   }).immediate();
 }
 
-// Spec, "Forget".
+// Usage log record, "Forget".
 export function clearForgetInProgress(db: Database, repoKey: string | undefined): void {
   db.transaction(() => {
     const pending = readPending(db);
@@ -192,7 +192,7 @@ export function clearForgetInProgress(db: Database, repoKey: string | undefined)
   }).immediate();
 }
 
-// Spec, "Forget".
+// Usage log record, "Forget".
 export function forgetInProgress(db: Database): ForgetPending | undefined {
   return readPending(db);
 }

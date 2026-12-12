@@ -25,6 +25,16 @@ failing the review.
    asked again. Failures are logged; the server is killed at the end of the review.
 4. The client is JSON-RPC over stdio with `Content-Length` framing, written by hand (`lsp/jsonrpc.ts`),
    because the architecture's library rule allows no library for it.
+5. Go: `requiredGoVersion` reads the `go` directive of the root `go.work`, else the highest of the `go.mod`
+   files nearest the changed Go files, else the root `go.mod`. `cachedGoToolchain` then looks for a toolchain
+   the `go` command already keeps in the module cache (`golang.org/toolchain@v0.0.1-go<version>.<goos>-<goarch>`):
+   the exact version, else the lowest above it. Nothing is downloaded. `goWorkspaceRoots` gives `gopls` the
+   root when it has a `go.work` or `go.mod`, else the modules holding the changed files (Go code under
+   `backend/`), else the root; locations stay relative to the root.
+6. An answer outside the root (`..` or an absolute path: the standard library, `node_modules`) is `external`
+   and the name is dropped, never listed as an ambiguous repository candidate (`run.ts`, `build.ts`).
+7. The last 1 KB of the server's stderr is kept (`STDERR_TAIL_BYTES`); with errors, the log line
+   `answered X local + Y external of Z ambiguous name(s)` carries the last error.
 
 ## Modes & flags
 
@@ -61,5 +71,9 @@ failing the review.
 
 - The first request waits 8 seconds, not 2: it makes the server load the package of the opened file (`gopls`
   with an empty build cache).
+- With `GOTOOLCHAIN=local` and a host `go` older than the checkout asks for, `go list` fails while `gopls`
+  still answers `initialize`, so every definition came back empty and the errors were silent (stderr was
+  discarded). The cached-toolchain lookup and the stderr tail exist for that
+  ([recall roadmap record](../research/2026-12-12-recall-roadmap-record.md#wave-0-free-fixes)).
 - A TypeScript checkout whose only `tsserver.js` is inside it gets no language server: the checkout's own
   TypeScript is untrusted.

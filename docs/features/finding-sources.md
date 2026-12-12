@@ -23,6 +23,8 @@ prompt text and cost per finding are not recorded. Batching and deduplication as
    `callSource` in `src/engine.ts`).
 2. Deduplication (`dedupeFindings`) keeps one finding per path, line and topic. The kept finding carries the
    union of every merged finding's sources, in the order they arrived (`unionSources`); no input is changed.
+   Every pass does so, including those after the confidence rule and after verification. A batch retry is the
+   same call: its findings carry the first attempt's source.
 3. The result `/2` carries the sources per finding; the run files hold `/2`, and the SQLite index built from
    them has a `finding_sources` table (one row per call at the finding's latest sighting).
 4. The comment marks only findings from a repository's own prompt, with `📝 Own prompt`

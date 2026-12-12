@@ -1,4 +1,4 @@
-/** The spill files: where a row goes when the database cannot take it, and how a later open brings it in (spec, "When a write fails"). */
+/** The spill files: where a row goes when the database cannot take it, and how a later open brings it in (usage log record, "When a write fails"). */
 import type { Database } from "bun:sqlite";
 import { randomUUID } from "node:crypto";
 import {
@@ -28,7 +28,7 @@ export interface ProcessState {
   pid: number;
   uuid: string;
   warned: Set<string>;
-  /** Set by the first lock timeout: every later row of the process spills (spec, "When a write fails"). */
+  /** Set by the first lock timeout: every later row of the process spills (usage log record, "When a write fails"). */
   spillOnly: boolean;
 }
 
@@ -73,7 +73,7 @@ export function parseSpillLine(text: string): SpillLine | undefined {
 export interface ImportOptions {
   now: Date;
   isAlive: (pid: number) => boolean;
-  /** Spec, "A lock that does not clear". */
+  /** Usage log record, "A lock that does not clear". */
   deadline?: number;
   beforeLine?: () => void;
 }
@@ -117,7 +117,7 @@ export function importSpill(
       try {
         utimesSync(source, now, now);
       } catch {
-        // spec, "Two importers, or a crash midway"
+        // usage log record, "Two importers, or a crash midway"
       }
     }
     let result: ImportResult = "stopped";
@@ -137,7 +137,7 @@ function releaseClaim(source: string, written: Date, now: Date) {
   try {
     utimesSync(source, old, old);
   } catch {
-    // spec, "Two importers, or a crash midway"
+    // usage log record, "Two importers, or a crash midway"
   }
 }
 
@@ -146,7 +146,7 @@ type ImportResult = "done" | "unread" | "stopped" | "forgotten";
 interface FileOptions {
   deadline?: number;
   beforeLine?: () => void;
-  // Spec, "Forget".
+  // Usage log record, "Forget".
   generation?: number;
 }
 
@@ -173,7 +173,7 @@ function importFile(db: Database, dir: string, path: string, { deadline, beforeL
     try {
       applyLine(db, parsed, generation);
     } catch (error) {
-      // Spec, "Forget".
+      // Usage log record, "Forget".
       if (error instanceof ForgetHappened) return "forgotten";
       if (!isBadRow(error)) throw error;
       rejected.push(raw);
@@ -192,7 +192,7 @@ function importFile(db: Database, dir: string, path: string, { deadline, beforeL
   return "done";
 }
 
-// Spec, "Forget". Throws when a file cannot be read.
+// Usage log record, "Forget". Throws when a file cannot be read.
 export function drainSpill(db: Database, home: string, hooks: { afterClaim?: (plain: string) => void } = {}): number {
   const dir = spillDir(home);
   if (!existsSync(dir)) return 0;

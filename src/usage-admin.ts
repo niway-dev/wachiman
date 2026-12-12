@@ -64,7 +64,7 @@ export async function runUsage(argv: string[], env: Env, io: Io): Promise<number
   return 0;
 }
 
-/** Spec, "Forget": usage rows first, then the run files. */
+/** Usage log record, "Forget": usage rows first, then the run files. */
 export async function runForget(
   args: HistoryArgs,
   repoDir: string,

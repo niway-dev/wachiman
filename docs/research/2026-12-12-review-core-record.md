@@ -9,7 +9,8 @@ result-version and origin decisions of [the review core](../features/review-core
 
 Accepted on 2026-11-09 and built by slice 2 of the CLI plan (verified results `/2`), with working-tree
 results added by slice 6. The designs were the canonical CLI and verified-reviews design, the types
-contract (section 5) and the command contract of 2026-11-09 in `docs/specs/`. Git keeps the branches.
+contract (section 5) and the command contract of 2026-11-09, now absorbed in the
+[CLI and accounts design record](2026-12-12-cli-and-accounts-design-record.md). Git keeps the branches.
 The one exception at acceptance is still true: no base evidence in GitHub mode (see
 [open items](#open-items)).
 

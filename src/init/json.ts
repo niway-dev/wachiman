@@ -1,7 +1,7 @@
 /**
  * The `wachiman.init/1` document that `wachiman init --json` prints on stdout: one JSON object, for
  * a result and for a failure alike, so a program (a coding agent) never has to parse human text.
- * Every human status line goes to stderr in that mode. See docs/specs/2026-11-18-agent-operated-setup-design.md.
+ * Every human status line goes to stderr in that mode. See docs/features/agent-operated-setup.md.
  */
 import { quoteArgument } from "../wizard/command";
 import type { InitMode } from "./options";

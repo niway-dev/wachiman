@@ -1,4 +1,4 @@
-/** How `local`, `loop` and `ask` record a run in the usage log (spec, "How a run is recorded"). The only module that loads `src/usage/` (by dynamic import), so GitHub Actions never does (AC9; docs/features/usage-log.md, contract "Actions never loads it"). */
+/** How `local`, `loop` and `ask` record a run in the usage log (usage log record, docs/research/2026-12-12-usage-log-record.md, "How a run is recorded"). The only module that loads `src/usage/` (by dynamic import), so GitHub Actions never does (AC9; docs/features/usage-log.md, contract "Actions never loads it"). */
 import type { LocalRefs } from "./connectors/local-git";
 import type { CallRecorder, ReviewInput, ReviewResult } from "./engine";
 import type { ProviderAdapter } from "./providers/types";
@@ -10,7 +10,7 @@ export interface UsageContext {
   round: number;
 }
 
-// Spec, "How a run is recorded", step 1.
+// Usage log record, "How a run is recorded", step 1.
 const STORE = "./usage/store.ts";
 const TODAY = "./usage/today.ts";
 type StoreModule = {
@@ -36,7 +36,7 @@ export async function spentTodayUsd(
   }
 }
 
-// Spec, "How a run is recorded", step 1, "Off the start-up path".
+// Usage log record, "How a run is recorded", step 1, "Off the start-up path".
 export const IDENTITY_CALLS = [
   ["rev-parse", "--git-common-dir", "--show-toplevel"],
   ["remote", "get-url", "origin"],
@@ -106,7 +106,7 @@ export async function openUsageRun(
     return NOTHING;
   }
   let warned = false;
-  // Spec, "When a write fails": a store that throws costs one warning and never reaches the review (docs/features/usage-log.md, contract "Nothing reaches the review").
+  // Usage log record, "When a write fails": a store that throws costs one warning and never reaches the review (docs/features/usage-log.md, contract "Nothing reaches the review").
   const isolated = <T>(fallback: T, step: () => T): T => {
     try {
       return step();
@@ -217,7 +217,7 @@ export function seedRunStart(p: {
   };
 }
 
-/** Spec, "How a run is recorded", step 4. */
+/** Usage log record, "How a run is recorded", step 4. */
 export function runEndOf(result: ReviewResult, input: ReviewInput, exitCode: number): RunEnd {
   const sizes = new Map(input.files.map((f) => [f.filename, f]));
   const reviewed = new Set(result.coverage.reviewed);

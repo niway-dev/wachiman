@@ -22,8 +22,7 @@ but not built, and the open questions. User-facing rules are in the
 
 Two attacks by GPT-6.1 Sol at high effort (2026-11-11), each given only the claim and the facts to
 hold against, never the reasoning behind it. Their briefs and replies are kept unchanged in
-`docs/specs/2026-11-11-pr-confidence-weak-points-1-merge-readiness-grade.md` and
-`docs/specs/2026-11-11-pr-confidence-weak-points-2-fidelity-grade.md` (in git history once removed).
+[the attacks record](2026-12-12-pr-confidence-attacks-record.md).
 
 Facts the attacks held against: the reviewer's best Martian F1 was about 48; an audit of 85 of its
 reported "false positives" found 40% real defects, 55% minor and 2% wrong; the verifier was then
@@ -199,6 +198,27 @@ request under the ceiling and F1 inside earlier runs' spread.
 1 loop; 2a claims, grade and block; 2b human check; 2c plus signs; 3 index and dashboard (to show the
 trial count). Slices 1, 2a and 3 shipped; 2b, 2c and judgement recording did not.
 
+What each slice needed, and why it sat where it did:
+
+| Slice | Needs | Why there |
+| --- | --- | --- |
+| 1. Loop | Finding id in result `/2`; the `loop` subcommand; the skill | Nothing to calibrate; most pieces existed (history, verdicts, `--agent-prompt`) |
+| 2a. Claims, unexplained files, grade, description block | A claims step; a new result field; a description writer | The evidence must exist before the letter means anything |
+| 2b. Human check in threads | Thread follow-up running in a real workflow (thread replies were then unimplemented, and thread follow-up had not run in one) | Depends on work not yet field-proven |
+| 2c. Plus signs | The verifier judging claims, not only findings | Extra proof on top of 2a |
+| 3. Index and dashboard | Loop rounds and grades recorded | Shows the trial count |
+
+## Provenance
+
+One design (2026-11-11, written on Claude Fable 5.2, tracker issue #181) created three feature
+areas at once: PR Confidence, the [review loop](../features/review-loop.md) and the
+[local store](../features/local-store.md). It amended the [risk map](../features/risk-map.md) (a
+grade reads the map; the map stays "not a verdict") and the history decision whose first reopen
+condition the loop met ([history](../features/history.md)). The loop and store parts are recorded
+in their own feature docs and the [review loop record](2026-12-12-review-loop-record.md). The design
+left a merge with the usage dashboard design open (see [Designed, not built](2026-12-12-spend-report-record.md#designed-not-built-usage-and-spend-by-model-from-github-data)); it is settled: the local index reads the ledger
+day files and the spend report ([local store](../features/local-store.md)).
+
 ## Out of scope
 
 - Approving, requesting changes, blocking, branch protection.
@@ -226,3 +246,9 @@ on by default with Claude Code since version 2 ([verify](../features/verify.md))
 - The trial-end rule and where judgements are recorded (issue #181) are unresolved, so the trial
   count can never move.
 - Whether the Martian cost and F1 check for the claims step is still owed.
+- **The tracker looks stale.** Issue #181 (the umbrella) and #183, #184 and #185 (slices 1, 2a and
+  3) were still open on 2026-12-11, last updated 2026-11-12, although those slices shipped. Close
+  them, or keep #181 open for slices 2b and 2c.
+- **An open pull request contradicts the design.** PR #221 (`wachiman local --confidence`, idle
+  since 2026-11-13) edits the removed design and adds PR Confidence to local runs, which the design
+  put out of scope. Close it or reopen that scope.

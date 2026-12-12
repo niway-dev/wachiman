@@ -55,6 +55,9 @@ model) is [local review on Codex](local-codex.md).
   runs the same unit once more on the primary, with the warning "K9 unit X failed on codex (...); falling back
   to ..."; the failed call's cost still counts (`src/engine.ts`). Each K9 finding's source names the
   provider and model that answered, so a fallback finding names the primary ([finding sources](finding-sources.md)).
+- **A defect may not stay inside `contracts`:** a Codex call whose schema asks for `contracts` gets
+  `CODEX_CONTRACT_FINDING_NOTE`, and a failed call carries `errorText` and its `providerError` class like
+  Claude Code's (`src/providers/codex.ts`; evidence in the [recall roadmap record](../research/2026-12-12-recall-roadmap-record.md#codex-fixes-and-the-ensemble)).
 
 ## Decisions
 

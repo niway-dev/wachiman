@@ -531,7 +531,7 @@ export function localReviewPolicy(
   }
 }
 
-// Where the own prompt is read from: docs/specs/2026-12-03-own-review-prompt-design.md, "Layers 2 and 3".
+// Where the own prompt is read from: docs/features/own-prompt.md, "How it works".
 export function localOwnPrompt(p: {
   policy: ReviewPolicy;
   flag?: OwnPromptSetting;

@@ -53,6 +53,13 @@ multi-agent review mode; that mode was never built, and the word is now taken by
 [adaptive squad](../features/adaptive-squad.md), which is not a mode but runs inside `patrol`. Research
 code names (the experiment labels of the benchmarks) do not appear in the product.
 
+From 2026-12-02 these were to be the only names, in conversation, specs, research notes and the product
+(reason: Wachiman is a watchman, and the names explain the mode without a glossary). Older research notes use
+internal names, kept readable by this map: a K9 unit was a "lens" or "hunter", the judge was the "verifier",
+and an "investigator" was the "impact lookups" call. The `verify` input keeps its name; "judge" is how the
+documentation describes it. **investigator** is reserved for a call that looks up who uses a changed
+function, and is not used.
+
 Open (owner to confirm): the hunk ledger's JSON names, `hunk_ledger` in the model's answer and
 `hunkLedger` in the result, are descriptive rather than police names. Whether a descriptive field name
 is acceptable under this rule was raised when the ledger shipped and never answered.

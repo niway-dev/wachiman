@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { UsageError } from "./config";
 
-// See docs/specs/2026-12-03-own-review-prompt-design.md
+// See docs/features/own-prompt.md
 
 export const OWN_PROMPT_MAX_BYTES = 64 * 1024;
 

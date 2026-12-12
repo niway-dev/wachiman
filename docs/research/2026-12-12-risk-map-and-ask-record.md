@@ -5,6 +5,15 @@ This record holds the evidence, prior art, guarded failures and open items behin
 design of 2026-11-11 (issue #170, the owner's direction that day: few developers write down how
 dangerous a finished feature is, and Wachiman has just read the whole change).
 
+The design was written on Claude Fable 5.2. The risk map was built on branch `feat/risk-map-core`
+and the stack after it. It reused the severity labels, the rule that the model proposes and the
+engine decides, the per-PR ceiling, one core behind ports with the local promise, history, and
+result `/2` ([review core](../features/review-core.md)); it amended one non-goal of
+[thread replies](../features/thread-replies.md) so that ask can reply in threads. Before it,
+`answer` forced English (`src/engine.ts:3612` at the time). The design placed the map as one
+section at the top of the review; it now lives as glance-table rows
+([risk map](../features/risk-map.md)).
+
 ## Risk map prior art
 
 Researched 2026-11-11, read on the linked pages unless marked.
