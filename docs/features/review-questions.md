@@ -13,7 +13,7 @@ paths:
 
 Every batch of a review answers the same flow questions: what the change does to the running
 product, and which existing path it resembles. Each answer is one `contracts` entry with `file:line`
-citations. A batch whose added lines show one of six known defect patterns also gets a question
+citations. A batch whose added lines show one of seven known defect patterns also gets a question
 about that pattern. The engine checks that each entry has the right shape and that its citations
 point at real lines in the checked-out head. It never checks that an answer is true. The review
 shows the answers in a collapsed "What the change connects to" block. The prompt switch is in
