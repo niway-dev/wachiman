@@ -47,10 +47,16 @@
 - **Fixed sources:** budgets and batch sizes come from caller inputs or the environment, never the pull
   request; instructions and `.wachiman.yml` are read at the base commit. *Enforced by:* `src/config.ts`.
   *Rejected:* a policy fetched from a URL at run time. *Reopen when:* a setting must vary per branch.
-- **Posted text is checked:** model text passes `neutralise`, which escapes HTML comment markers; a body that
-  holds the key, or something shaped like one, is refused and nothing is posted. *Enforced by:*
-  `src/review-format/escape.ts`, `refuseLeak` in `src/engine.ts`. *Rejected:* posting model text as written.
-  *Reopen when:* the key check refuses a legitimate comment.
+- **Posted text is checked:** GitHub-posted model text passes `sanitiseMarkdown`, which escapes HTML comment
+  markers and defuses Markdown image openers, HTML media/embed tags, and `@mentions` unconditionally with
+  U+200B (including inside code blocks/spans and contract path spans, avoiding parser differentials); a body
+  that holds a configured environment secret (verbatim or reversed/encoded/split) or a provider key shape is
+  refused and nothing is posted, and other generic credential shapes are redacted to `[REDACTED]`.
+  *Enforced by:* `src/review-format/escape.ts`, `src/secrets.ts`, `refuseLeak` in `src/engine.ts`.
+  *Rejected:* posting model text as written; skipping code blocks during sanitisation (parser differentials);
+  aborting whole reviews on generic fixture tokens.
+  *Reopen when:* the key check refuses a legitimate comment, copied code with U+200B becomes friction, or
+  normal links become an abuse vector.
 - **Signed ownership:** a review or thread is the engine's only when `github-actions[bot]` wrote it with the engine's
   signature; the login alone proves nothing. Unsigned items from `LEGACY_CUTOFF` (2026-11-01) on are imitations
   ([older ones](research/2026-12-12-review-on-push-record.md#unsigned-items-from-before-the-signatures)). *Enforced by:*

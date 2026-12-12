@@ -12,6 +12,7 @@ import type { TokenUsage } from "../cost";
 import { assembleSplitUserPrompt, locatePrompt } from "./locate";
 import { classifyProviderError } from "./errors";
 import { execChildEnv, execSettings } from "../exec/sandbox";
+import { containsSecretValue } from "../secrets";
 import {
   DEFAULT_CALL_TIMEOUT_S,
   DEFAULT_EFFORT,
@@ -49,13 +50,14 @@ export function prettyModel(model: string): string {
 }
 
 /**
- * True when a text holds a credential: the exact value of any of `exact` (the key, the CI token),
- * or anything shaped like an Anthropic key. The shape is not loosened for the CI token: Anthropic's
- * documentation does not state the token's shape, so the exact value is what the check relies on.
+ * True when a text holds a credential: any of `exact` (the key, the CI token) verbatim or in
+ * obfuscated form (reversed, base64/base64url, hex, percent-encoded, or split), or anything shaped
+ * like an Anthropic key. The shape is not loosened for the CI token: Anthropic's documentation does
+ * not state the token's shape, so the exact value (and its obfuscated forms) is what the check
+ * relies on.
  */
 export function leaksKey(texts: string[], ...exact: string[]) {
-  const values = exact.filter((v) => v !== "");
-  return texts.some((t) => values.some((v) => t.includes(v)) || KEY_SHAPE.test(t));
+  return containsSecretValue(texts, exact) || texts.some((t) => KEY_SHAPE.test(t));
 }
 
 /**

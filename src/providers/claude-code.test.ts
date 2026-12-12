@@ -118,6 +118,14 @@ describe("leaksKey", () => {
   test("lets a review that only quotes the prefix through", () => {
     expect(leaksKey(["the guard matches `sk-ant-` literally"], key)).toBe(false);
   });
+
+  test("catches obfuscated forms of the job's key (base64, hex, reversed, percent-encoded, split)", () => {
+    expect(leaksKey([Buffer.from(key, "utf8").toString("base64")], key)).toBe(true);
+    expect(leaksKey([Buffer.from(key, "utf8").toString("hex")], key)).toBe(true);
+    expect(leaksKey([[...key].reverse().join("")], key)).toBe(true);
+    expect(leaksKey([key.replaceAll("-", "%2D")], key)).toBe(true);
+    expect(leaksKey([`${key.slice(0, 15)}\n${key.slice(15)}`], key)).toBe(true);
+  });
 });
 
 describe("modelLabel", () => {

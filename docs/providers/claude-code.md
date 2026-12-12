@@ -240,16 +240,19 @@ Verified:
 - A live run of the batched engine (one batch, four files, four turns, about $0.07) reviewed every
   file and posted normally.
 
+- A $0 local mock-API run of `test/provider-isolation.test.ts` on Linux against Claude Code 2.1.336
+  (11/11 pass) verified that `Read("/proc/self/environ")` is denied in both the legacy and split-request
+  paths, and no `ANTHROPIC_API_KEY` value reaches any request.
+
 Not verified:
 
 - That the binary installed by `src/install-claude-code.sh` runs a full review on a hosted runner.
   The download, hash check and mismatch failure were tested in a shell; the first run of the
   workflow after this change is the real test.
-- That the `/proc` deny rules do anything under `--restricted`. `--restricted` confines file
-  tools to the working directories, which may already exclude `/proc`, but nothing here proves
-  it. The rules stay because they cost nothing.
-- Claude Code versions other than 2.1.304 against the harness below (a one-off `--restricted`
-  probe on 2.1.314 loaded nothing either, but the harness was not run on it). `--bare` and
+- That `/proc` reads are denied on the pinned 2.1.304 binary specifically (verified on Linux against
+  2.1.336 above; the `/proc` deny rules stay in settings alongside `--restricted` because they cost nothing).
+- Claude Code versions other than 2.1.304 (checked), 2.1.314 (a one-off `--restricted` probe only), and
+  2.1.336 (checked with `test/provider-isolation.test.ts`) against the harness below. `--bare` and
   `--safe-mode` were not evaluated and are not applied: the harness showed they are not needed.
 - The hardening flags against a hostile branch. Stage 2 of the plan is to test them with hostile
   fixtures; until then none of this is a guarantee against a malicious branch.

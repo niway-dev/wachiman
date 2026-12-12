@@ -198,7 +198,8 @@ import {
   type LineCounter,
 } from "./contracts";
 import { describeCall } from "./call-message";
-import { defuseDetails, neutralise } from "./review-format/escape";
+import { defuseDetails, neutralise, sanitiseMarkdown } from "./review-format/escape";
+import { containsSecretValue, envSecrets, redactGenericSecrets } from "./secrets";
 import { renderReviewBody } from "./review-format/render";
 import { buildView, refusedView, type OwnPromptNotice, type ReviewView } from "./review-format/view";
 import { batchDistributed, distributedResultFields, plainText, verifierDistributed, type DistributedContext } from "./distributed";
@@ -616,7 +617,7 @@ export const inlineFindingBody = (
   const severity = `${SEVERITY[f.severity].emoji} ${SEVERITY[f.severity].word}`;
   const word = f.priority ?? priorityOf(f).priority;
   return [
-    `| ${BRAND} | ${cell(neutralise(f.title))} |`,
+    `| ${BRAND} | ${cell(sanitiseMarkdown(f.title))} |`,
     "|:--|:--|",
     ...(arm === "priority"
       ? [
@@ -631,7 +632,7 @@ export const inlineFindingBody = (
     ...(f.confidence ? [`| **Confidence** | ${confidenceMeter(f.confidence)} |`] : []),
     `| **Track record** | ${TRACK_RECORD} |`,
     "",
-    neutralise(f.body),
+    sanitiseMarkdown(f.body),
   ].join("\n");
 };
 
@@ -1511,7 +1512,7 @@ function closedLine(c: Contract) {
   if (c.failure_mode) parts.push(` If it fails: ${sentence(c.failure_mode, 200)}`);
   if (c.evidence.length > 0) parts.push(` Evidence: ${code(c.evidence)}.`);
   if (c.evidence_checked === false) parts.push(UNVERIFIED);
-  return parts.join("");
+  return sanitiseMarkdown(parts.join(""));
 }
 
 /** An open contract as a question for the author, with the files that would answer it. */
@@ -1520,7 +1521,7 @@ function openLine(c: Contract) {
   const parts = [`- ${oneLine(c.action, 160)} (${code([c.location])}) — ${sentence(question)}`];
   if (c.candidates?.length) parts.push(` Files that would answer it: ${code(c.candidates.slice(0, 6))}.`);
   if (c.evidence_checked === false) parts.push(UNVERIFIED);
-  return parts.join("");
+  return sanitiseMarkdown(parts.join(""));
 }
 
 /**
@@ -3620,7 +3621,9 @@ export function criticalPathsOf(
 }
 
 function criticalPathsSection(critical: readonly CriticalPath[]): string {
-  const listed = critical.slice(0, MAX_CRITICAL_LISTED).map((c) => `- \`${neutralise(c.path)}\`: ${neutralise(c.reason)}`);
+  const listed = critical
+    .slice(0, MAX_CRITICAL_LISTED)
+    .map((c) => `- \`${sanitiseMarkdown(c.path).replaceAll("`", "'")}\`: ${sanitiseMarkdown(c.reason)}`);
   const more = critical.length - listed.length;
   return [
     `**Critical paths in this change** (from \`${SETTINGS_PATH}\` at the base commit): a person should read these before merging, since nothing was reviewed.`,
@@ -4018,10 +4021,22 @@ export async function attempt<T>(
   }
 }
 
+function leaksAnySecret(deps: Deps, texts: string[]) {
+  return deps.provider.leaksSecret(texts) || containsSecretValue(texts, envSecrets());
+}
+
 function refuseLeak(deps: Deps, texts: string[]) {
-  if (deps.provider.leaksSecret(texts)) {
+  if (leaksAnySecret(deps, texts)) {
     throw new Error("The output contains something shaped like a provider credential; not posting it.");
   }
+}
+
+function redactReview(review: Review): Review {
+  return {
+    ...review,
+    body: redactGenericSecrets(review.body),
+    comments: review.comments.map((c) => ({ ...c, body: redactGenericSecrets(c.body) })),
+  };
 }
 
 export interface ReviewOptions {
@@ -5912,7 +5927,7 @@ export async function review(
       estimate: onSubscription(deps),
     });
     refuseLeak(deps, [built.body, ...built.comments.map((c) => c.body)]);
-    postReview(deps, repo, pr, headSha, built);
+    postReview(deps, repo, pr, headSha, redactReview(built));
     return true;
   };
   if (kept.length === 0) {
@@ -6140,8 +6155,9 @@ export async function review(
       // Only a body signed as a review (an automatic run's) can carry a block the readers trust.
       const draft: ReviewStateDraft | undefined =
         reason && isAutomatic(config.trigger) ? { status: "not-reviewed", reason, findings: noFindings() } : undefined;
+      refuseLeak(deps, [body]);
       return (replaceable ? postRefusalReview : postReview)(deps, repo, pr, headSha, {
-        body,
+        body: redactGenericSecrets(body),
         comments: [],
         ...(draft ? { state: draft } : {}),
       });
@@ -6224,8 +6240,11 @@ export async function review(
         }
       : {}),
   });
-  refuseLeak(deps, [built.body, ...built.comments.map((c) => c.body), ...result.threadReplies.map((r) => r.reply)]);
-  const reviewUrl = postReview(deps, repo, pr, headSha, built);
+  const fidelityTexts = result.fidelity
+    ? [...result.fidelity.claims.map((c) => c.text), ...result.fidelity.questions.map((q) => q.text), ...result.fidelity.reasons]
+    : [];
+  refuseLeak(deps, [built.body, ...built.comments.map((c) => c.body), ...result.threadReplies.map((r) => r.reply), ...fidelityTexts]);
+  const reviewUrl = postReview(deps, repo, pr, headSha, redactReview(built));
   // After the review, best-effort: the review is the record and is already posted.
   if (config.confidence) {
     publishConfidence({ gh, dryRun: config.dryRun, log: deps.log, warn: deps.warn, now: deps.now }, repo, pr, {
@@ -6243,8 +6262,9 @@ export async function review(
     : "";
   for (const r of result.threadReplies) {
     const label = r.status === "addressed" ? "Looks addressed" : "Still open";
+    const safeReply = redactGenericSecrets(sanitiseMarkdown(r.reply));
     if (config.dryRun) {
-      deps.log(`--- reply to ${r.comment_id}: ${label} ---\n${r.reply}`);
+      deps.log(`--- reply to ${r.comment_id}: ${label} ---\n${safeReply}`);
       continue;
     }
     gh([
@@ -6253,7 +6273,7 @@ export async function review(
       "POST",
       `repos/${repo}/pulls/${pr}/comments/${r.comment_id}/replies`,
       "-f",
-      `body=${branded(`**${label}**`)} at \`${short(headSha)}\`: ${neutralise(r.reply)}${replyCost}\n\n${SIGNATURE.reply}`,
+      `body=${branded(`**${label}**`)} at \`${short(headSha)}\`: ${safeReply}${replyCost}\n\n${SIGNATURE.reply}`,
     ]);
   }
 }
@@ -6531,6 +6551,7 @@ export async function threadReplies(deps: Deps, repo: string, pr: number, author
         );
         const shown = renderEntry(candidate);
         if (neutralise(shown) !== shown) throw new UsageError("the entry contains an HTML comment marker");
+        if (redactGenericSecrets(shown) !== shown) throw new UsageError("the entry contains a credential-shaped token");
         if (proposability(candidate, 1).proposable === false) throw new UsageError("the entry is not proposable");
         proposals.set(reply.comment_id, candidate);
       } catch (error) {
@@ -6571,7 +6592,7 @@ export async function threadReplies(deps: Deps, repo: string, pr: number, author
       : why
         ? `\n\nNo memory entry was proposed: ${why}, so there is nothing to approve.`
         : "";
-    const body = `${branded(`**${label}**`)} at \`${short(headSha)}\`: ${neutralise(reply.reply)}${proposed}${cost}\n\n${SIGNATURE.reply}`;
+    const body = `${branded(`**${label}**`)} at \`${short(headSha)}\`: ${redactGenericSecrets(sanitiseMarkdown(reply.reply))}${proposed}${cost}\n\n${SIGNATURE.reply}`;
     if (config.dryRun) {
       deps.log(`--- reply to ${reply.comment_id}: ${label} ---\n${body}`);
       return;
@@ -8172,14 +8193,15 @@ export async function answer(deps: Deps, repo: string, pr: number, question: str
     });
   } else {
     if (asker === undefined) throw new Error(`The agent did not answer (${result?.terminalReason ?? failure}).`);
-    text = `Wachiman could not answer this question (${neutralise(result?.terminalReason ?? failure)}). It still counts toward the question budget.`;
+    text = `Wachiman could not answer this question (${sanitiseMarkdown(result?.terminalReason ?? failure)}). It still counts toward the question budget.`;
   }
   let body = build(text);
   // An answer to someone but the operator that leaks is replaced by a note: its cost is still recorded.
-  if (asker !== undefined && deps.provider.leaksSecret([body])) {
+  if (asker !== undefined && leaksAnySecret(deps, [body])) {
     body = build("Wachiman withheld this answer: it contained something shaped like a provider credential.");
   }
   refuseLeak(deps, [body]);
+  body = redactGenericSecrets(body);
   if (deps.config.dryRun) {
     deps.log(body);
     return;

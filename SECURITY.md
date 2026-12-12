@@ -57,14 +57,19 @@ sentence says otherwise. If an assumption does not hold for your repository, do 
   off unless that flag is given, refused in CI, and every destination it contacts is named by kind in
   [docs/on-your-machine.md](docs/on-your-machine.md); the hosts themselves are chosen by the model and are not listed.
 - **The CLI holds the credentials.** It posts the review and posts nothing at all (it stops with an
-  error) if any text it would post (the review body, its inline comments, thread replies and
-  answers) contains the active provider's API key, either the job's exact key (and, on a subscription
-  token run, the token's exact value) or anything shaped
-  like one: `sk-ant-…` for the Claude Code adapter, `sk-…` for the Codex adapter. That is all the
-  check does. It is not a secret scanner: it does not look for the GitHub token, other secrets in
-  the repository or the runner, or any credential of another shape, and an encoded or split key
-  would pass. Text that merely looks like a key (an example key in a diff, say) also stops the
-  post.
+  error) if any text it would post (the review body, its inline comments, thread replies, refusal
+  notices and answers) contains any configured credential in the engine's environment
+  (`ANTHROPIC_API_KEY`, `CLAUDE_CODE_OAUTH_TOKEN`, `OPENAI_API_KEY`, `GH_TOKEN`, `GITHUB_TOKEN`,
+  `TYPESAFE_API_KEY`, `WACHIMAN_LEDGER_TOKEN`, `ACTIONS_ID_TOKEN_REQUEST_TOKEN`) — verbatim (for the
+  active provider credential of any length, and for other engine environment credentials of at least
+  12 characters) or in reversed, base64/base64url, hex, percent-/`\xNN`/`\uXXXX`-encoded, or
+  whitespace-/punctuation-split form (for values of at least 12 characters) — or anything shaped like
+  a provider API key (`sk-ant-…` for Claude Code, `sk-…` for Codex). After that refusal check passes,
+  common non-environment credential shapes (GitHub `ghp_`/`ghs_`/`gho_`/`ghu_`/`ghr_`/`github_pat_`,
+  AWS `AKIA`/`ASIA`, Slack `xox*-`, Google `AIza`, and PEM private keys) are redacted to `[REDACTED]`
+  before posting. It is not a general entropy scanner and novel encodings (such as custom ciphers)
+  can still bypass it. Text that merely looks like a provider API key (an example `sk-ant-…` key in
+  a diff, say) still stops the post.
 - **A subscription token instead of a key.** The reusable workflow also accepts
   `CLAUDE_CODE_OAUTH_TOKEN`, a token made with `claude setup-token`
   ([Anthropic's page](https://code.claude.com/docs/en/authentication#generate-a-long-lived-token)).
@@ -165,12 +170,18 @@ Content the agent reads on purpose, by absolute path, can still
 try to steer the review (prompt injection); that is what the read-only tools, the budget caps and
 the trust assumption are for.
 
-The model's text cannot forge the engine's state: HTML comments in everything it writes are
-neutralised, so it cannot write the incremental marker (which would make the next run skip
-unreviewed commits) or the hidden signatures the engine uses to tell its reviews and threads from
-other `github-actions[bot]` workflows. Until reviews posted before signatures existed are gone,
-an unsigned review or thread in the old format is still accepted, and another workflow in the
-same repository could imitate it.
+The model's text cannot forge the engine's state, and GitHub-posted model text passes through
+`sanitiseMarkdown` (`src/review-format/escape.ts`): HTML comments are neutralised everywhere
+(`<!--` / `-->`), and Markdown image openers (`![`), HTML media/embed tags (`<img>`, `<image>`,
+`<picture>`, `<source>`, `<svg>`, `<video>`, `<audio>`, `<iframe>`, `<embed>`, `<object>`, `<input>`),
+and `@mentions` (including `&#64;`, `&#x40;`, `&commat;`, outside words and dotted-host `http(s)://`
+URLs) are defused unconditionally with U+200B (including inside code blocks/spans, so Markdown parser
+differentials cannot bypass the filter), while normal `[text](url)` links stay clickable. Because
+HTML comments are defused everywhere, the model cannot write the incremental marker (which would make
+the next run skip unreviewed commits) or the hidden signatures the engine uses to tell its reviews
+and threads from other `github-actions[bot]` workflows. Until reviews posted before signatures
+existed are gone, an unsigned review or thread in the old format is still accepted, and another
+workflow in the same repository could imitate it.
 
 The "copy the files" install cannot separate engine and head: the copied engine sits in the
 consumer repository, so on `pull_request` it is the pull request's own copy. It uses the same Bun
@@ -186,9 +197,11 @@ flags, but the reusable workflow is the preferred install.
 - The new workflow layout has not been exercised in a full paid run.
 - What TypeSafe does with the code it receives (retention, training): not found in its public documentation on 2026-12-04.
 
-- Whether the `/proc` deny rules in the engine settings have any effect under `--restricted`.
+- Whether `/proc` reads are denied on the pinned 2.1.304 binary specifically: the opt-in Linux
+  harness (`test/provider-isolation.test.ts`, `denies Read of /proc on Linux` and the split-request
+  read-boundary test) verified `/proc/self/environ` is denied on Claude Code 2.1.336, not on 2.1.304.
 - That the head's instruction files stay unloaded on a Claude Code version other than 2.1.304
-  (checked) and 2.1.314 (a `--restricted` probe only). The opt-in harness
+  (checked), 2.1.314 (a `--restricted` probe only), and 2.1.336 (checked with `test/provider-isolation.test.ts`). The opt-in harness
   `test/provider-isolation.test.ts` re-checks any binary; the child environment must never carry
   `CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD`, which makes `--add-dir` directories load.
 - The hardening flags have been checked to be accepted by the CLI, but they have not been

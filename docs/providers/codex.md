@@ -47,7 +47,7 @@ enough.
 | No web search | `web_search="disabled"` | Network | Flag passed |
 | No rules or session files | `--ignore-rules`, `--ephemeral`, `--ignore-user-config` | Execpolicy files; transcripts left on the runner | Flags passed |
 | Time limit | `WACHIMAN_CALL_TIMEOUT_S` (default 900 s) per call, then `SIGKILL`; reported as `timeout`. There is no turn cap: `codex exec` has no equivalent of `--max-turns`, so `WACHIMAN_MAX_TURNS` is ignored | A call that never ends; Codex has no spend cap | Unit test |
-| Key in output | `leaksSecret`: the exact key or any `sk-…` shape anywhere in the answer | Posting the key | Unit test |
+| Key in output | `leaksSecret`: the exact key, its obfuscated forms (reversed, base64/base64url, hex, percent-encoded, split), or any `sk-…` shape anywhere in the answer | Posting the key | Unit test |
 
 ### Review instructions
 
@@ -65,7 +65,9 @@ shared `locatePrompt` in `src/providers/locate.ts`; Codex was not run for that c
 - **The key is readable inside the sandbox.** The read-only sandbox lets commands read any file the
   user can, and on Linux that includes `/proc/<pid>/environ` of the Codex process, which holds
   `CODEX_API_KEY`. The network is closed, so the remaining way out is the answer itself:
-  `leaksSecret` stops the literal key and key-shaped strings, not an encoded one. The trust
+  `leaksSecret` stops the literal key, common obfuscated forms (reversed, base64/base64url, hex,
+  percent-encoded, split), and key-shaped strings, though a novel encoding (e.g. a custom cipher)
+  could still pass. The trust
   assumption of the consumer's caller file (only trusted people push) still carries this, as it
   does for the Claude Code adapter.
 - **The model can run the branch's code.** Nothing but the prompt stops it from running a test or a

@@ -11,6 +11,7 @@
  * block.
  */
 import type { GhFn } from "../engine";
+import { redactGenericSecrets } from "../secrets";
 import { cannotSayBlock, renderBlock, upsertBlock } from "./block";
 import { claimsDigest } from "./digest";
 import { computeGrade } from "./grade";
@@ -112,7 +113,7 @@ export function publishConfidence(deps: SinkDeps, repo: string, pr: number, p: P
       const f = failClosed(p.fidelity, { headCommit: live.headRefOid, title: live.title, body: live.body });
       block = renderBlock(f, { reviewUrl: p.reviewUrl, reviewedCommit: p.headSha, date, permalinkBase: p.permalinkBase });
     }
-    write(deps, repo, pr, live, block);
+    write(deps, repo, pr, live, redactGenericSecrets(block));
   } catch (error) {
     deps.warn(`PR Confidence: the description could not be updated (${String(error).slice(0, 200)}). The review is posted.`);
   }
