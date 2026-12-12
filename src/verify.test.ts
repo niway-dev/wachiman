@@ -517,6 +517,40 @@ describe("applyVerdicts", () => {
     expect(unproved.findings).toHaveLength(1);
     expect(unproved.entries[0]).toMatchObject({ status: "inconclusive", claimed: "refuted", outcome: "degraded" });
   });
+
+  test("with the risk gate on, only the consider nits that reach the verifier can be refuted; a fix is never downgraded or dropped as a nit", () => {
+    const changed = new Set(["a.ts", "b.ts"]);
+    const gatedNit = f({ severity: "consider", confidence: "high", path: "a.ts", line: 2, title: "gated nit" });
+    const sentNit = f({ severity: "consider", confidence: "medium", path: "b.ts", line: 1, title: "sent nit" });
+    const fix = f({ severity: "fix", confidence: "high", path: "a.ts", line: 3, title: "real fix" });
+    const findings = [gatedNit, sentNit, fix];
+
+    const candidates = selectCandidates(findings, "consider", { riskGate: true, changedPaths: changed });
+    // The gated high-confidence nit never reaches the verifier, so the calibrated refutation cannot touch it.
+    expect(candidates.map((c) => c.finding.title)).toEqual(["sent nit", "real fix"]);
+
+    const applied = applyVerdicts(
+      findings,
+      candidates,
+      [
+        {
+          id: "c1",
+          verdict: "refuted",
+          reason: "The code works as intended; this is a style preference.",
+          checked: [head("b.ts", 1)],
+          disproof: head("b.ts", 1),
+        },
+        { id: "c2", verdict: "supported", reason: "The bug is real, though rare.", checked: [head("a.ts", 3)] },
+      ],
+      snapshots,
+    );
+    expect(applied.findings.map((v) => v.title)).toEqual(["gated nit", "real fix"]);
+    const byTitle = (title: string) => applied.findings.find((v) => v.title === title)!;
+    expect(byTitle("gated nit").verification).toMatchObject({ status: "unverified" });
+    expect(byTitle("real fix")).toMatchObject({ severity: "fix" });
+    expect(byTitle("real fix").verification).toMatchObject({ status: "supported", candidateId: "c2" });
+    expect(applied.entries.map((e) => e.outcome)).not.toContain("downgraded");
+  });
 });
 
 describe("the prompt", () => {
