@@ -19,6 +19,7 @@ import {
   LEAD_MAX_TURNS,
   LEAD_SCHEMA,
   MAX_TASKS,
+  SPECIALIST_MAX_TURNS,
   SPECIALIST_SCHEMA,
   SPECIALIST_SEVERITIES,
   buildLeadPrompt,
@@ -65,6 +66,12 @@ export interface LeadSquadInput {
   warn: (line: string) => void;
   /** Swapped in tests. Default: reads `headDir`. */
   lineCounter?: LineCounter;
+  /** Optional deterministic tasks synthesized before calling the Lead (`direct.ts`). */
+  directTasks?: readonly LeadTask[];
+  /** High-precision deterministic tasks pinned ahead of lower-priority Lead tasks so they cannot be crowded out. */
+  pinnedTasks?: readonly LeadTask[];
+  /** When true and `directTasks` is non-empty, skip the Lead call ($0 routing) and dispatch `directTasks` directly. */
+  bypassLead?: boolean;
 }
 
 export interface LeadSquadResult {
@@ -175,66 +182,102 @@ function usable(r: Extract<Awaited<ReturnType<SquadCall>>, { ok: true }>["value"
 export async function runLeadSquad(input: LeadSquadInput): Promise<LeadSquadResult> {
   const lines = input.lineCounter ?? repoLineCounter(input.headDir);
   const cap = Math.max(1, Math.min(Math.floor(input.maxTasks), MAX_TASKS));
-  const leadBudget = Math.min(input.callBudgetUsd, input.budgetUsd);
-  if (leadBudget < input.minCallUsd) {
-    input.log("adaptive squad: no room for the lead call; skipped.");
-    return none("no budget left for the lead", input.tier);
-  }
-
-  const leadCall = await input.call({
-    label: "lead",
-    prompt: buildLeadPrompt({
-      ...input.framing,
-      signals: input.signals,
-      tier: input.tier,
-      ...(input.unproven ? { unproven: input.unproven } : {}),
-      findings: input.findings,
-      contracts: input.contracts,
-      maxTasks: cap,
-    }),
-    schema: LEAD_SCHEMA,
-    budgetUsd: leadBudget,
-    maxTurns: LEAD_MAX_TURNS,
-  });
   const total = none("", input.tier);
-  total.calls = 1;
-  if (!leadCall.ok) {
-    total.costUsd = leadCall.costUsd;
-    total.status = "the lead call failed";
-    input.warn(`The lead squad's lead call failed and the squad is dropped: ${leadCall.error}`);
-    return total;
-  }
-  total.costUsd = leadCall.value.costUsd;
-  total.turns = leadCall.value.turns;
-  total.usage = leadCall.value.usage ?? NO_USAGE;
-  const lead = parseLead(usable(leadCall.value), input.warn);
-  if (!lead) {
-    total.status = "the lead gave no usable answer";
-    input.warn(`The lead squad's lead call returned no usable output (${leadCall.value.terminalReason}) and the squad is dropped.`);
-    return total;
-  }
   const signalText = `tier=${input.tier}, signals=[${input.signals.join("; ")}]`;
-  if (!lead.escalate || lead.tasks.length === 0) {
-    total.status = "the lead asked for no specialist";
-    input.log(
-      `adaptive squad: ${signalText}, escalated=no, $${total.costUsd.toFixed(2)}${lead.reason ? `, ${lead.reason.replace(/\s+/g, " ").trim()}` : ""}`,
-    );
-    return total;
-  }
 
-  // A task starts where the diff says it does: a file that is not in the head is a question about nothing.
-  const valid = lead.tasks.filter((task) => {
+  const isValidStart = (task: LeadTask, sourceLabel: string) => {
     const { path } = splitLocation(task.start, input.headDir);
     if (lines(path) !== null) return true;
-    input.warn(`Lead squad: a task was dropped: its start "${task.start}" is not a file at the head.`);
+    input.warn(`${sourceLabel}: a task was dropped: its start "${task.start}" is not a file at the head.`);
     return false;
-  });
-  const tasks = valid.slice(0, cap);
-  if (valid.length > cap) input.warn(`Lead squad: the lead named ${valid.length} tasks; only the first ${cap} run.`);
-  if (tasks.length === 0) {
-    total.status = "no task started at a file of the head";
-    input.log(`adaptive squad: ${signalText}, escalated=yes but no task starts at a file of the head, $${total.costUsd.toFixed(2)}`);
-    return total;
+  };
+
+  let tasks: LeadTask[];
+  if (input.bypassLead && input.directTasks && input.directTasks.length > 0) {
+    // Deterministic direct dispatch: skip the $0.20 Lead LLM call completely.
+    tasks = input.directTasks.filter((t) => isValidStart(t, "Direct squad")).slice(0, cap);
+    if (tasks.length === 0) {
+      total.status = "no task started at a file of the head";
+      input.log(`adaptive squad: ${signalText}, direct dispatch skipped (no valid head file), $0.00`);
+      return total;
+    }
+    input.log(
+      `adaptive squad: ${signalText}, direct dispatch (${tasks.length} specialist${tasks.length === 1 ? "" : "s"}, skipped lead, $0.00)`,
+    );
+  } else {
+    const leadBudget = Math.min(input.callBudgetUsd, input.budgetUsd);
+    if (leadBudget < input.minCallUsd) {
+      input.log("adaptive squad: no room for the lead call; skipped.");
+      return none("no budget left for the lead", input.tier);
+    }
+
+    const leadCall = await input.call({
+      label: "lead",
+      prompt: buildLeadPrompt({
+        ...input.framing,
+        signals: input.signals,
+        tier: input.tier,
+        ...(input.unproven ? { unproven: input.unproven } : {}),
+        findings: input.findings,
+        contracts: input.contracts,
+        maxTasks: cap,
+      }),
+      schema: LEAD_SCHEMA,
+      budgetUsd: leadBudget,
+      maxTurns: LEAD_MAX_TURNS,
+    });
+    total.calls = 1;
+    if (!leadCall.ok) {
+      total.costUsd = leadCall.costUsd;
+      total.status = "the lead call failed";
+      input.warn(`The lead squad's lead call failed and the squad is dropped: ${leadCall.error}`);
+      return total;
+    }
+    total.costUsd = leadCall.value.costUsd;
+    total.turns = leadCall.value.turns;
+    total.usage = leadCall.value.usage ?? NO_USAGE;
+    const lead = parseLead(usable(leadCall.value), input.warn);
+    if (!lead) {
+      total.status = "the lead gave no usable answer";
+      input.warn(`The lead squad's lead call returned no usable output (${leadCall.value.terminalReason}) and the squad is dropped.`);
+      return total;
+    }
+    const pinnedValid = (input.pinnedTasks ?? []).filter((t) => isValidStart(t, "Pinned squad"));
+    if ((!lead.escalate || lead.tasks.length === 0) && pinnedValid.length === 0) {
+      total.status = "the lead asked for no specialist";
+      input.log(
+        `adaptive squad: ${signalText}, escalated=no, $${total.costUsd.toFixed(2)}${lead.reason ? `, ${lead.reason.replace(/\s+/g, " ").trim()}` : ""}`,
+      );
+      return total;
+    }
+
+    // A task starts where the diff says it does: a file that is not in the head is a question about nothing.
+    const valid = lead.escalate ? lead.tasks.filter((t) => isValidStart(t, "Lead squad")) : [];
+    // Merge pinned guard-asymmetry / unheld-lock tasks first so high-precision graph hazards are never crowded out.
+    const merged: LeadTask[] = [];
+    for (const p of pinnedValid) {
+      const startFile = splitLocation(p.start, input.headDir).path;
+      const alreadyCovered = valid.some((v) => v.playbook === p.playbook && splitLocation(v.start, input.headDir).path === startFile);
+      if (!alreadyCovered) {
+        merged.push(p);
+      }
+    }
+    for (const v of valid) {
+      merged.push(v);
+    }
+    tasks = merged.slice(0, cap);
+    if (merged.length > cap) {
+      input.warn(
+        pinnedValid.length === 0
+          ? `Lead squad: the lead named ${valid.length} tasks; only the first ${cap} run.`
+          : `Lead squad: ${merged.length} tasks nominated; only the first ${cap} run.`,
+      );
+    }
+    if (tasks.length === 0) {
+      total.status = "no task started at a file of the head";
+      input.log(`adaptive squad: ${signalText}, escalated=yes but no task starts at a file of the head, $${total.costUsd.toFixed(2)}`);
+      return total;
+    }
   }
 
   const room = input.budgetUsd - total.costUsd;
@@ -254,6 +297,7 @@ export async function runLeadSquad(input: LeadSquadInput): Promise<LeadSquadResu
         prompt: buildSpecialistPrompt({ ...input.framing, task }),
         schema: SPECIALIST_SCHEMA,
         budgetUsd: each,
+        maxTurns: SPECIALIST_MAX_TURNS,
       }),
     ),
   );

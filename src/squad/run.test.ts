@@ -476,11 +476,19 @@ describe("the squad's schemas and prompts", () => {
     for (const verdict of ['"breaks"', '"safe"', '"cannot_tell"']) expect(prompt).toContain(verdict);
   });
 
-  test("the lead's prompt names the four playbooks and asks each task to pick one", () => {
+  test("the lead's prompt names all playbooks and asks each task to pick one", () => {
     const prompt = buildLeadPrompt({ ...framing, signals: ["s"], findings: [], contracts: [], maxTasks: 2 });
     for (const id of PLAYBOOK_IDS) expect(prompt).toContain(`- \`${id}\` (`);
     expect(prompt).toContain("`playbook`:");
-    expect(LEAD_SCHEMA.properties.tasks.items.properties.playbook.enum).toEqual(["between", "outside", "twice", "settle", "custom"]);
+    expect(LEAD_SCHEMA.properties.tasks.items.properties.playbook.enum).toEqual([
+      "between",
+      "outside",
+      "twice",
+      "settle",
+      "spec",
+      "omission",
+      "custom",
+    ]);
   });
 
   test("the lead's prompt carries the doubts patrol's hunk ledger could not prove safe", () => {
@@ -537,8 +545,8 @@ describe("the squad's schemas and prompts", () => {
     );
   });
 
-  test("the playbooks cover every K9 unit, and settle", () => {
+  test("the playbooks cover every K9 unit, plus settle, spec and omission", () => {
     for (const unit of K9_UNITS) expect(PLAYBOOK_IDS.map(String)).toContain(unit.id);
-    expect([...PLAYBOOK_IDS].sort()).toEqual(["between", "outside", "settle", "twice"]);
+    expect([...PLAYBOOK_IDS].sort()).toEqual(["between", "omission", "outside", "settle", "spec", "twice"]);
   });
 });

@@ -43,6 +43,8 @@ describe("loadConfig", () => {
       verifierModel: "claude-opus-5-5",
       verifierModelSource: "default",
       verifyMinSeverity: "consider",
+      verifyRiskGate: true,
+      verifierEffort: "medium",
       confidence: false,
       priorityTrial: false,
       memoryProposals: true,
@@ -117,6 +119,23 @@ describe("loadConfig", () => {
     for (const value of ["0", "-1", "1.5", "abc"]) {
       expect(() => load({ WACHIMAN_CONTEXT_GRAPH_BYTES: value })).toThrow(/WACHIMAN_CONTEXT_GRAPH_BYTES must be a positive integer/);
     }
+  });
+
+  test("WACHIMAN_VERIFY_RISK_GATE defaults on when WACHIMAN_VERIFY_MIN_SEVERITY is unset, off when set, and honors explicit values", () => {
+    expect(load({}).config.verifyRiskGate).toBe(true);
+    expect(load({ WACHIMAN_VERIFY_MIN_SEVERITY: "consider" }).config.verifyRiskGate).toBe(false);
+    expect(load({ WACHIMAN_VERIFY_MIN_SEVERITY: "fix" }).config.verifyRiskGate).toBe(false);
+    expect(load({ WACHIMAN_VERIFY_RISK_GATE: "0" }).config.verifyRiskGate).toBe(false);
+    expect(load({ WACHIMAN_VERIFY_RISK_GATE: "false" }).config.verifyRiskGate).toBe(false);
+    expect(load({ WACHIMAN_VERIFY_MIN_SEVERITY: "consider", WACHIMAN_VERIFY_RISK_GATE: "1" }).config.verifyRiskGate).toBe(true);
+    expect(() => load({ WACHIMAN_VERIFY_RISK_GATE: "yes" })).toThrow(/WACHIMAN_VERIFY_RISK_GATE must be 1, true, 0 or false/);
+  });
+
+  test("WACHIMAN_VERIFIER_EFFORT defaults to medium and validates against efforts", () => {
+    expect(load({}).config.verifierEffort).toBe("medium");
+    expect(load({ WACHIMAN_VERIFIER_EFFORT: "high" }).config.verifierEffort).toBe("high");
+    expect(load({ WACHIMAN_VERIFIER_EFFORT: "low" }).config.verifierEffort).toBe("low");
+    expect(() => load({ WACHIMAN_VERIFIER_EFFORT: "turbo" })).toThrow(/WACHIMAN_VERIFIER_EFFORT must be one of/);
   });
 
   test("the prompt dump directory is unset unless WACHIMAN_DUMP_PROMPTS names one", () => {

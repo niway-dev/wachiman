@@ -80,7 +80,7 @@ const deps = (provider: ProviderAdapter, verifier?: ProviderAdapter) => {
   return { deps: d, warnings };
 };
 const options = (over: Partial<ReviewOptions> = {}, verify = "0"): ReviewOptions => ({
-  ...reviewOptionsOf(explicitConfig({ WACHIMAN_VERIFY: verify }), 5),
+  ...reviewOptionsOf(explicitConfig({ WACHIMAN_VERIFY: verify, ...(verify === "1" ? { WACHIMAN_VERIFY_RISK_GATE: "0" } : {}) }), 5),
   ...over,
 });
 

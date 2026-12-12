@@ -103,6 +103,8 @@ export type SiblingCallerFact = {
   enclosingName: string | null;
   /** Up to six lines before the call (its guards) and the call line. */
   contextLines: string[];
+  /** True when the sibling guards the settling call with a check that the changed symbol lacks before its own call. */
+  guardAsymmetry?: boolean;
 };
 
 export type AmbiguousUse = { name: string; candidates: { file: string; line: number }[] };
@@ -167,16 +169,27 @@ const LOCK_TYPES = new Set(["sync.Mutex", "sync.RWMutex", "*sync.Mutex", "*sync.
 const RECEIVER_KINDS = new Set(["class", "struct", "interface", "type"]);
 
 /** Callees whose name says they release, delete, close or finish a resource or a record for good. */
-const SETTLE_CALLEE = /^(?:delete|remove|clear|complete|finish|close|drop|reset|release|mark|resolve|purge|evict|destroy|cancel|forget)/i;
+const SETTLE_CALLEE =
+  /^(?:delete|remove|clear|complete|finish|close|drop|reset|release|mark|purge|evict|destroy|cancel|abort|forget|prune|expire)/i;
 /** A line that tests something: an `if`, a boolean operator, or a comparison with nil or null. */
 const GUARD_LINE = /\bif\b|&&|\|\||==\s*nil|!=\s*nil|===\s*null|!==\s*null/;
 /** A used definition this short or shorter is a wrapper: what it calls is shown as a second hop. */
 const WRAPPER_LINES = 12;
 /** Lines kept before a sibling call. */
 const SIBLING_CONTEXT_LINES = 6;
+/** Maximum distance from a changed line inside a modified symbol to consider an unchanged settling call. */
+const SIBLING_PROXIMITY_LINES = 12;
 const UNHELD_SHARE = 0.2;
 /** Files searched for the writers of one field. */
 const WRITER_FILES = 200;
+/**
+ * Maximum distinct production write sites for a guarded field before treating it as too ubiquitous
+ * (e.g. generic `ID`/`Name`). Scoping to production writes instead of all repo-wide references keeps
+ * core domain state fields (`StaleBinary`, `Status`) that have 100+ reads/tests but only a few writers.
+ */
+const MAX_STATE_WRITE_SITES = 25;
+/** Maximum concrete implementations resolved when a call targets an interface method. */
+const MAX_INTERFACE_IMPLS = 2;
 
 const escapeRe = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const byPlace = (a: { file: string; line: number }, b: { file: string; line: number }) =>
@@ -322,6 +335,13 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
     }
   }
 
+  const defAtLocation = (name: string, file: string, line: number): Def | null => {
+    const here = (index.defsByFile.get(file) ?? []).filter((d) => d.kind !== "field" && line >= d.startLine && line <= d.endLine);
+    const named = here.filter((d) => d.name === name);
+    const pool = named.length > 0 ? named : here;
+    return pool.sort((a, b) => a.endLine - a.startLine - (b.endLine - b.startLine))[0] ?? null;
+  };
+
   let resolverCalls = 0;
   const askResolver = async (name: string, file: string, line: number, col: number): Promise<AskOutcome> => {
     if (!input.resolver || resolverCalls >= caps.resolverCalls) return { kind: "unresolved" };
@@ -331,17 +351,43 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
       if (!res) return { kind: "unresolved" };
       // Proved to be defined outside the repository: not one of the candidates, so not ambiguous either.
       if (res.kind === "external") return { kind: "external" };
-      const { loc } = res;
-      const here = (index.defsByFile.get(loc.file) ?? []).filter(
-        (d) => d.kind !== "field" && loc.line >= d.startLine && loc.line <= d.endLine,
-      );
-      const named = here.filter((d) => d.name === name);
-      const pool = named.length > 0 ? named : here;
-      const def = pool.sort((a, b) => a.endLine - a.startLine - (b.endLine - b.startLine))[0];
+      const def = defAtLocation(name, res.loc.file, res.loc.line);
       return def ? { kind: "def", def } : { kind: "unresolved" };
     } catch {
       return { kind: "unresolved" };
     }
+  };
+
+  /**
+   * When a call resolves to an `interface_method` (e.g. `ChatLauncher.StartChat`), try to follow it to its concrete
+   * production implementation (via LSP `textDocument/implementation` when available, else unique concrete production
+   * method by name in the syntax index, capped at `MAX_INTERFACE_IMPLS`).
+   */
+  const concreteImplementations = async (
+    ifaceMethod: Def,
+    ref: { file: string; line: number; column: number },
+  ): Promise<{ def: Def; provenance: Provenance }[]> => {
+    if (input.resolver?.implementation && resolverCalls < caps.resolverCalls) {
+      resolverCalls++;
+      try {
+        const locs = await input.resolver.implementation(ref.file, ref.line, ref.column);
+        const defs: { def: Def; provenance: Provenance }[] = [];
+        for (const loc of locs.slice(0, MAX_INTERFACE_IMPLS)) {
+          const d = defAtLocation(ifaceMethod.name, loc.file, loc.line);
+          if (d && d.kind !== "interface_method" && !isTestFile(d.file)) defs.push({ def: d, provenance: "lsp" });
+        }
+        if (defs.length > 0) return defs;
+      } catch {
+        // Fall through to AST lookup.
+      }
+    }
+    const candidates = (index.defsByName.get(ifaceMethod.name) ?? []).filter(
+      (d) => d.kind === "method" && !isTestFile(d.file) && keyOf(d) !== keyOf(ifaceMethod),
+    );
+    if (candidates.length >= 1 && candidates.length <= MAX_INTERFACE_IMPLS) {
+      return candidates.map((def) => ({ def, provenance: "ast" }));
+    }
+    return [];
   };
 
   const changed = rankChangedSymbols(changedSymbols(index, input.diff));
@@ -414,10 +460,16 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
     const seenUse = new Set<string>();
     const seenAmbiguous = new Set<string>();
     const ownRefs = (refsInFile.get(def.file) ?? []).filter(
-      (r) => changedLines.has(r.line) && !(r.name === def.name && r.qualifier === null),
+      (r) =>
+        (changedLines.has(r.line) ||
+          (r.kind === "call" && r.line >= def.startLine && r.line <= def.endLine && changedLines.has(r.line - 1))) &&
+        !(r.name === def.name && r.qualifier === null),
     );
-    ownRefs.sort((a, b) => a.line - b.line);
+    ownRefs.sort((a, b) => Number(changedLines.has(b.line)) - Number(changedLines.has(a.line)) || a.line - b.line);
     for (const ref of ownRefs) {
+      // Adjacent calls immediately after an edited guard/stage line are resolved only while slots remain,
+      // so they never crowd out calls made on the changed lines themselves.
+      if (!changedLines.has(ref.line) && uses.length >= caps.uses) continue;
       // A variable built by a standard-library call (`cmd := exec.Command(...)`): its members are not the repository's.
       if (ref.qualifier && types[ref.qualifier] === EXTERNAL_TYPE) continue;
       const resolved = resolveName(index, ref.name, ref.qualifier, ref.file, {
@@ -430,6 +482,7 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
       let target: Def | null;
       let provenance: Provenance = "ast";
       if ("def" in resolved) target = resolved.def;
+      else if (!changedLines.has(ref.line)) continue;
       else {
         const outcome = await askResolver(ref.name, ref.file, ref.line, ref.column);
         target = null;
@@ -446,14 +499,27 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
         }
       }
       if (!target || target.kind === "field" || inside(target) || keyOf(target) === keyOf(def)) continue;
-      const key = keyOf(target);
-      if (seenUse.has(key)) continue;
-      seenUse.add(key);
-      if (wholesaleKeys.has(key)) {
-        uses.push({ ...useOf(target, 0, provenance), body: [], bodyCut: false, inDiff: true });
-        continue;
+      // Adjacent calls immediately after an edited guard/stage line are only followed when they hit an interface method
+      // (e.g. `m.chat.StartChat` right after `versionMoveStage`), so routine adjacent helpers don't crowd the hop2 budget.
+      if (!changedLines.has(ref.line) && target.kind !== "interface_method") continue;
+      // Follow interface methods to their concrete production implementation(s) so callers see real behavior/state writes.
+      const resolvedTargets: { def: Def; provenance: Provenance }[] =
+        target.kind === "interface_method" ? [] : [{ def: target, provenance }];
+      if (target.kind === "interface_method") {
+        const impls = await concreteImplementations(target, ref);
+        resolvedTargets.push(...(impls.length > 0 ? impls : [{ def: target, provenance }]));
       }
-      uses.push(useOf(target, caps.bodyLines, provenance));
+      for (const item of resolvedTargets) {
+        if (inside(item.def) || keyOf(item.def) === keyOf(def)) continue;
+        const key = keyOf(item.def);
+        if (seenUse.has(key)) continue;
+        seenUse.add(key);
+        if (wholesaleKeys.has(key)) {
+          uses.push({ ...useOf(item.def, 0, item.provenance), body: [], bodyCut: false, inDiff: true });
+          continue;
+        }
+        uses.push(useOf(item.def, caps.bodyLines, item.provenance));
+      }
     }
     uses.sort((a, b) => byPlace({ file: a.file, line: a.startLine }, { file: b.file, line: b.startLine }));
     const usesOmitted = Math.max(0, uses.length - caps.uses);
@@ -598,10 +664,24 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
     const out: StateWriterFact[] = [];
     const own = new Set(lines);
     const guarded = new Map<string, { field: string; qualifier: string }>();
+    const guardedVars = new Set<string>();
     for (const ref of refsInFile.get(def.file) ?? []) {
-      if (ref.kind !== "selector" || !ref.qualifier || !own.has(ref.line)) continue;
+      if (!own.has(ref.line)) continue;
       if (!GUARD_LINE.test(lineText(ref.file, ref.line))) continue;
-      guarded.set(`${ref.name}\0${ref.qualifier}`, { field: ref.name, qualifier: ref.qualifier });
+      if (ref.kind === "selector" && ref.qualifier) {
+        guarded.set(`${ref.name}\0${ref.qualifier}`, { field: ref.name, qualifier: ref.qualifier });
+      }
+    }
+    // Also detect module/package-level mutable variables (`let x = ...` / Go package `var x`) tested on guarded lines.
+    const fileVarDefs = (index.defsByFile.get(def.file) ?? []).filter(
+      (d) => d.kind === "var" && d.container === null && (d.endLine < def.startLine || d.startLine > def.endLine),
+    );
+    for (const lineNo of lines) {
+      const text = lineText(def.file, lineNo);
+      if (!GUARD_LINE.test(text)) continue;
+      for (const v of fileVarDefs) {
+        if (new RegExp(`\\b${escapeRe(v.name)}\\b`).test(text)) guardedVars.add(v.name);
+      }
     }
     const pairs = [...guarded.values()].sort((a, b) => cmp(a.field, b.field) || cmp(a.qualifier, b.qualifier));
     const dirOf = (f: string) => index.packageByFile.get(f) ?? f.slice(0, f.lastIndexOf("/"));
@@ -618,8 +698,8 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
       };
       return imported;
     };
+    const candidates: { field: string; found: { file: string; line: number; enclosing: Def }[] }[] = [];
     for (const { field, qualifier } of pairs) {
-      if (hop2Left <= 0) break;
       const simple = /^[A-Za-z_$][\w$]*$/.test(qualifier);
       if (simple && types[qualifier] === EXTERNAL_TYPE) continue;
       const container = qualifierType(qualifier, def, types);
@@ -635,7 +715,7 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
       const containers = new Set(decls.map((d) => d.container));
       if (decls.length === 0 || (typed.length === 0 && containers.size > 1)) continue;
       const refs = index.refsByName.get(field) ?? [];
-      if (refs.length >= caps.commonRefs) continue;
+      // Scope frequency cap to actual production write sites below, not total reads+tests (which dropped core domain fields like StaleBinary).
       const only = containers.size === 1 ? [...containers][0]! : null;
       const write = new RegExp(`(?:\\.|^|[\\s{,(])${escapeRe(field)}\\s*(?::(?!=)|=(?!=))`);
       const literalKey = new RegExp(`(^|[\\s{,(])${escapeRe(field)}\\s*:(?!=)`);
@@ -656,11 +736,20 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
           const key = only && file.endsWith(".go") ? literalKey.exec(text[i]!) : null;
           if (key && wrongStructLiteral(text, i, key.index + key[1]!.length, only!)) continue;
           const enclosing = index.enclosingDef(file, line);
-          if (!enclosing || enclosing.kind === "struct" || enclosing.kind === "interface" || enclosing.kind === "type") continue;
+          // Only runtime functions/methods are state writers; package-level var tables and type declarations are not.
+          if (!enclosing || (enclosing.kind !== "function" && enclosing.kind !== "method")) continue;
           found.push({ file, line, enclosing });
         }
       }
+      if (found.length === 0 || found.length > MAX_STATE_WRITE_SITES) continue;
       found.sort((a, b) => Number(samePkg(b.file)) - Number(samePkg(a.file)) || byPlace(a, b));
+      candidates.push({ field, found });
+    }
+    // Prefer domain-specific fields with fewer production write sites (e.g. `StaleBinary` with 1 writer) before
+    // frequently written fields (e.g. `Mode`) so the hop2 budget is not exhausted alphabetically.
+    candidates.sort((a, b) => a.found.length - b.found.length || cmp(a.field, b.field));
+    for (const { field, found } of candidates) {
+      if (hop2Left <= 0) break;
       const seen = seenByField.get(field) ?? new Set<string>();
       seenByField.set(field, seen);
       for (const w of found) {
@@ -693,41 +782,134 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
         }
       }
     }
+    // Check module/package-scoped mutable variables (`let x` / `var x`) mutated inside other functions/methods in the same file.
+    const selfText = linesOf(def.file) ?? [];
+    for (const varName of [...guardedVars].sort()) {
+      if (hop2Left <= 0) break;
+      const varDecls = fileVarDefs.filter((v) => v.name === varName);
+      const assignRe = new RegExp(`(?:^|[^.\\w$])${escapeRe(varName)}\\s*(?:[+\\-*/%&|^]?=(?!=)|\\+\\+|--)`);
+      const seen = seenByField.get(varName) ?? new Set<string>();
+      seenByField.set(varName, seen);
+      for (let i = 0; i < selfText.length; i++) {
+        if (out.filter((o) => o.field === varName).length >= 2 || hop2Left <= 0) break;
+        const row = selfText[i]!;
+        if (!assignRe.test(row) || /^\s*(?:\/\/|\*|\/\*|const\b|let\b|var\b|export\s+(?:const|let|var)\b)/.test(row)) continue;
+        const line = i + 1;
+        if (line >= def.startLine && line <= def.endLine) continue;
+        if (varDecls.some((v) => line >= v.startLine && line <= v.endLine)) continue;
+        const enclosing = index.enclosingDef(def.file, line);
+        if (!enclosing || (enclosing.kind !== "function" && enclosing.kind !== "method")) continue;
+        const key = keyOf(enclosing);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        hop2Left--;
+        const short = enclosing.endLine - enclosing.startLine + 1 <= caps.hop2BodyLines;
+        const half = Math.floor((caps.hop2BodyLines - 5) / 2);
+        const from = short ? enclosing.startLine : Math.max(enclosing.startLine, line - half);
+        const to = short ? enclosing.endLine : Math.min(enclosing.endLine, line + half);
+        out.push({
+          field: varName,
+          enclosingName: enclosing.name,
+          writeLine: line,
+          file: def.file,
+          startLine: from,
+          endLine: to,
+          body: selfText.slice(from - 1, to).map(clip),
+          bodyCut: !short,
+          provenance: "ast",
+        });
+      }
+    }
     return out;
   }
 
   /**
-   * Other production call sites of each settling call (delete, close, release...) on the changed lines, same file first,
-   * then same package, with the lines just before each call, so the reviewer can compare the guards around them.
+   * Other production call sites of each repository-defined settling call (delete, close, release, forget...) made on
+   * or near the changed lines of a modified symbol, same file first, then same package, with the lines just before each
+   * call and a deterministic guard-asymmetry flag.
    */
   function siblingCallersFor(def: Def, lines: number[]): SiblingCallerFact[] {
     const own = new Set(lines);
-    const callees = new Set<string>();
+    const nearChanged = (lineNo: number) =>
+      own.has(lineNo) || lines.some((changed) => Math.abs(changed - lineNo) <= SIBLING_PROXIMITY_LINES);
+    const calleeLines = new Map<string, number[]>();
     for (const ref of refsInFile.get(def.file) ?? []) {
-      if (ref.kind === "call" && own.has(ref.line) && SETTLE_CALLEE.test(ref.name)) callees.add(ref.name);
+      if (ref.kind !== "call" || !SETTLE_CALLEE.test(ref.name)) continue;
+      if (ref.line < def.startLine || ref.line > def.endLine) continue;
+      if (!nearChanged(ref.line)) continue;
+      // Drop tautological self-wrappers (`DeleteX` delegating to `store.DeleteX`).
+      if (ref.name === def.name) continue;
+      const list = calleeLines.get(ref.name) ?? [];
+      list.push(ref.line);
+      calleeLines.set(ref.name, list);
     }
-    const pkg = index.packageByFile.get(def.file) ?? def.file.slice(0, def.file.lastIndexOf("/"));
+    const selfText = linesOf(def.file) ?? [];
+    const predToken =
+      /\b(?:Has|Is|Can|Should|Check|Verify|Validate|Allow|Require)[A-Z]\w*|\b(?:has|is|can|should|check|verify|validate)[A-Z]\w*/g;
+    const guardsIn = (contextRows: readonly string[]) => {
+      const before = contextRows.slice(0, -1);
+      const hasGuard = before.some((l) => GUARD_LINE.test(l));
+      const preds = new Set<string>();
+      for (const l of before) for (const m of l.matchAll(predToken)) preds.add(m[0]!);
+      return { hasGuard, preds };
+    };
+    const dirOf = (f: string) => index.packageByFile.get(f) ?? f.slice(0, f.lastIndexOf("/"));
+    const pkg = dirOf(def.file);
     const out: SiblingCallerFact[] = [];
-    for (const callee of [...callees].sort()) {
+    for (const callee of [...calleeLines.keys()].sort()) {
+      // Only compare siblings of repository-defined functions/methods; skip stdlib/external calls like `slices.DeleteFunc` or `timer.Reset`.
+      const repoDefs = (index.defsByName.get(callee) ?? []).filter(
+        (d) => !isTestFile(d.file) && (d.kind === "function" || d.kind === "method" || d.kind === "interface_method"),
+      );
+      if (repoDefs.length === 0) continue;
       const all = index.refsByName.get(callee) ?? [];
       if (all.length >= caps.commonRefs) continue;
-      const near = (r: Ref) =>
-        r.file === def.file ? 0 : (index.packageByFile.get(r.file) ?? r.file.slice(0, r.file.lastIndexOf("/"))) === pkg ? 1 : 2;
+      const defPkgs = new Set(repoDefs.map((d) => dirOf(d.file)));
+      const samePkgOnly = defPkgs.size > 1;
+      // When the symbol calls `callee` more than once near the diff, evaluate the least-guarded site so an unguarded
+      // call (e.g. an unconditional cleanup after retry) is not masked by an earlier guarded call in the same function.
+      const ownCandidates = calleeLines.get(callee)!.map((line) => {
+        const from = Math.max(def.startLine, line - SIBLING_CONTEXT_LINES);
+        const guards = guardsIn(selfText.slice(from - 1, line));
+        return { line, guards, changed: own.has(line) };
+      });
+      ownCandidates.sort(
+        (a, b) =>
+          Number(a.guards.hasGuard) - Number(b.guards.hasGuard) ||
+          a.guards.preds.size - b.guards.preds.size ||
+          Number(b.changed) - Number(a.changed) ||
+          a.line - b.line,
+      );
+      const ownGuards = ownCandidates[0]!.guards;
+      const near = (r: Ref) => (r.file === def.file ? 0 : dirOf(r.file) === pkg ? 1 : 2);
       const others = all
         .filter(
-          (r) => r.kind === "call" && !isTestFile(r.file) && !(r.file === def.file && r.line >= def.startLine && r.line <= def.endLine),
+          (r) =>
+            r.kind === "call" &&
+            !isTestFile(r.file) &&
+            !(r.file === def.file && r.line >= def.startLine && r.line <= def.endLine) &&
+            r.enclosing?.name !== callee &&
+            (!samePkgOnly || near(r) <= 1),
         )
-        .sort((a, b) => near(a) - near(b) || byPlace(a, b))
+        .map((r) => {
+          const from = Math.max(r.enclosing?.startLine ?? 1, r.line - SIBLING_CONTEXT_LINES);
+          const text = linesOf(r.file) ?? [];
+          const contextLines = text.slice(from - 1, r.line).map(clip);
+          const sibGuards = guardsIn(contextLines);
+          const missingPred = [...sibGuards.preds].some((p) => !ownGuards.preds.has(p));
+          const guardAsymmetry = (sibGuards.hasGuard && !ownGuards.hasGuard) || missingPred;
+          return { r, contextLines, guardAsymmetry };
+        })
+        .sort((a, b) => Number(b.guardAsymmetry) - Number(a.guardAsymmetry) || near(a.r) - near(b.r) || byPlace(a.r, b.r))
         .slice(0, caps.siblingCallers);
-      for (const r of others) {
-        const from = Math.max(r.enclosing?.startLine ?? 1, r.line - SIBLING_CONTEXT_LINES);
-        const text = linesOf(r.file) ?? [];
+      for (const { r, contextLines, guardAsymmetry } of others) {
         out.push({
           callee,
           file: r.file,
           line: r.line,
           enclosingName: r.enclosing?.name ?? null,
-          contextLines: text.slice(from - 1, r.line).map(clip),
+          contextLines,
+          ...(guardAsymmetry ? { guardAsymmetry: true } : {}),
         });
       }
     }

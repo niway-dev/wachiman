@@ -612,13 +612,13 @@ export function openLocalSession(p: {
     state,
   );
   provider.preflight();
-  // The verifier is its own adapter on its own model, always at effort high (docs/features/verify.md).
+  // The verifier is its own adapter on its own model and effort (default medium; override with WACHIMAN_VERIFIER_EFFORT).
   const verifier = config.verify
     ? interruptible(
         (deps.getProvider ?? defaultGetProvider)("claude-code", {
           ...config,
           model: config.verifierModel,
-          effort: "high",
+          effort: config.verifierEffort,
           dryRun: false,
           auth: "subscription",
           configDir,
@@ -730,7 +730,7 @@ function openLocalCodexSession(
     );
   const provider = make(config.model, config.effort);
   provider.preflight();
-  const verifier = config.verify ? make(config.verifierModel, "high") : undefined;
+  const verifier = config.verify ? make(config.verifierModel, config.verifierEffort) : undefined;
   verifier?.preflight();
   const profileNote = "your signed-in `codex` (its sign-in only, lent to a fresh Codex home for each call)";
   return { config, profile: { kind: "default" }, profileNote, provider, verifier, state };

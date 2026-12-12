@@ -775,4 +775,216 @@ describe("lock-guarded fields the changed method uses", () => {
     expect(await usesFor("\ts.hits[k]++\n\treturn 0")).toEqual(["hits"]);
     expect(await usesFor("\tif s.hits[k] == 0 {\n\t\treturn 1\n\t}\n\treturn 0")).toEqual([]);
   });
+
+  test("stateWritersFor keeps core domain fields with >50 total reads/test refs when production write sites are few", async () => {
+    const store = [
+      "package svc",
+      "",
+      "type Session struct { StaleBinary *string }",
+      "",
+      "func staleBinaryFromRow() *string { return nil }",
+      "",
+      "func loadSession() Session {",
+      "\treturn Session{StaleBinary: staleBinaryFromRow()}",
+      "}",
+      "",
+      "func recoverMove(rec Session) bool {",
+      "\tif rec.StaleBinary == nil {",
+      "\t\treturn true",
+      "\t}",
+      "\treturn false",
+      "}",
+    ].join("\n");
+    // 60 read-only test references exceed commonRefs (50), yet only 1 production write site exists.
+    const testReads = [
+      "package svc",
+      "func TestManyReads() {",
+      "\tvar s Session",
+      ...Array.from({ length: 60 }, () => "\t_ = s.StaleBinary"),
+      "}",
+    ].join("\n");
+    const diff = ["+++ b/pkg/svc/store.go", "@@ -12,1 +12,1 @@", "-\tif false {", "+\tif rec.StaleBinary == nil {"].join("\n");
+    const graph = await graphOf({ "pkg/svc/store.go": `${store}\n`, "pkg/svc/store_test.go": `${testReads}\n` }, diff);
+    const rec = graph.symbols.find((s) => s.name === "recoverMove")!;
+    expect(rec.stateWriters.map((w) => [w.field, w.enclosingName])).toEqual([["StaleBinary", "loadSession"]]);
+  });
+
+  test("stateWritersFor tracks module-level mutable variables tested in changed guards", async () => {
+    const mod = [
+      "let adoptedFromNoId: string | null = null;",
+      "",
+      "export function adoptHost(next: string) {",
+      "  adoptedFromNoId = next;",
+      "}",
+      "",
+      "export function forgetHost(id: string): boolean {",
+      "  if (adoptedFromNoId !== null && id === adoptedFromNoId) {",
+      "    return true;",
+      "  }",
+      "  return false;",
+      "}",
+    ].join("\n");
+    const diff = [
+      "+++ b/src/hosts.ts",
+      "@@ -8,1 +8,1 @@",
+      "-  if (false) {",
+      "+  if (adoptedFromNoId !== null && id === adoptedFromNoId) {",
+    ].join("\n");
+    const graph = await graphOf({ "src/hosts.ts": `${mod}\n` }, diff);
+    const fn = graph.symbols.find((s) => s.name === "forgetHost")!;
+    expect(fn.stateWriters.map((w) => [w.field, w.enclosingName])).toEqual([["adoptedFromNoId", "adoptHost"]]);
+  });
+
+  test("siblingCallersFor detects unchanged settling calls in a modified function and flags guardAsymmetry", async () => {
+    const code = [
+      "package svc",
+      "",
+      "type Manager struct{}",
+      "func (m *Manager) HasLiveController(id string) bool { return true }",
+      "func (m *Manager) completeMove(id string) {}",
+      "",
+      "func (m *Manager) refreshStale(id string) {",
+      "\tif m.HasLiveController(id) {",
+      "\t\tm.completeMove(id)",
+      "\t}",
+      "}",
+      "",
+      "func (m *Manager) retryMoves(id string) {",
+      "\t_ = id",
+      "\tm.completeMove(id)",
+      "}",
+    ].join("\n");
+    // Only line 14 changed, line 15 (`completeMove`) is unchanged inside the modified function `retryMoves`.
+    const diff = ["+++ b/pkg/svc/refresh.go", "@@ -14,1 +14,1 @@", '-\t_ = ""', "+\t_ = id"].join("\n");
+    const graph = await graphOf({ "pkg/svc/refresh.go": `${code}\n` }, diff);
+    const retry = graph.symbols.find((s) => s.name === "retryMoves")!;
+    expect(retry.siblingCallers).toHaveLength(1);
+    expect(retry.siblingCallers[0]).toMatchObject({
+      callee: "completeMove",
+      enclosingName: "refreshStale",
+      guardAsymmetry: true,
+    });
+  });
+
+  test("resolves interface method calls to their concrete production implementation", async () => {
+    const files = {
+      "pkg/mgr/mgr.go": [
+        "package mgr",
+        "type Launcher interface { StartChat(id string) error }",
+        "type Manager struct { chat Launcher }",
+        "func (m *Manager) Run(id string) error {",
+        "\treturn m.chat.StartChat(id)",
+        "}",
+      ].join("\n"),
+      "pkg/chat/service.go": [
+        "package chat",
+        "type Service struct{}",
+        "func (s *Service) StartChat(id string) error {",
+        "\treturn nil",
+        "}",
+      ].join("\n"),
+    };
+    const diff = ["+++ b/pkg/mgr/mgr.go", "@@ -5,1 +5,1 @@", "-\treturn nil", "+\treturn m.chat.StartChat(id)"].join("\n");
+    const graph = await graphOf(files, diff);
+    const run = graph.symbols.find((s) => s.name === "Run")!;
+    expect(run.uses.some((u) => u.file === "pkg/chat/service.go" && u.name === "StartChat")).toBe(true);
+  });
+
+  test("resolves an interface method call on the line immediately following an edited guard", async () => {
+    const files = {
+      "pkg/mgr/mgr.go": [
+        "package mgr",
+        "type Launcher interface { StartChat(id string) error }",
+        "type Other struct { chat string }",
+        "type Manager struct { chat Launcher }",
+        "func (m *Manager) markStarting(id string) error { return nil }",
+        "func (m *Manager) Resume(id string) error {",
+        "\tif err := m.markStarting(id); err != nil {",
+        "\t\treturn err",
+        "\t}",
+        "\treturn m.chat.StartChat(id)",
+        "}",
+      ].join("\n"),
+      "pkg/chat/service.go": [
+        "package chat",
+        "type Service struct{}",
+        "func (s *Service) StartChat(id string) error {",
+        "\treturn nil",
+        "}",
+      ].join("\n"),
+    };
+    const diff = [
+      "+++ b/pkg/mgr/mgr.go",
+      "@@ -7,0 +7,3 @@",
+      "+\tif err := m.markStarting(id); err != nil {",
+      "+\t\treturn err",
+      "+\t}",
+    ].join("\n");
+    const graph = await graphOf(files, diff);
+    const resume = graph.symbols.find((s) => s.name === "Resume")!;
+    expect(resume.uses.some((u) => u.file === "pkg/chat/service.go" && u.name === "StartChat")).toBe(true);
+  });
+
+  test("stateWritersFor skips package-level var initializers and prioritizes fields with fewer write sites", async () => {
+    const code = [
+      "package svc",
+      "",
+      "type Record struct { Common string; StaleBinary *string }",
+      "",
+      "var (",
+      "\tpattern = compilePattern()",
+      ")",
+      "",
+      'func compilePattern() string { return "x" }',
+      'func w1() Record { return Record{Common: "a"} }',
+      'func w2() Record { return Record{Common: "b"} }',
+      'func w3() Record { return Record{Common: "c"} }',
+      "func loadRow() Record { return Record{StaleBinary: nil} }",
+      "",
+      "func check(rec Record) bool {",
+      '\tif rec.Common != "" && rec.StaleBinary == nil && pattern != "" {',
+      "\t\treturn true",
+      "\t}",
+      "\treturn false",
+      "}",
+    ].join("\n");
+    const diff = [
+      "+++ b/pkg/svc/check.go",
+      "@@ -16,1 +16,1 @@",
+      "-\tif false {",
+      '+\tif rec.Common != "" && rec.StaleBinary == nil && pattern != "" {',
+    ].join("\n");
+    // Cap hop2 to 1 so only the highest-priority (fewest write sites) field fits.
+    const graph = await graphOf({ "pkg/svc/check.go": `${code}\n` }, diff, { caps: { hop2: 1 } });
+    const check = graph.symbols.find((s) => s.name === "check")!;
+    expect(check.stateWriters.map((w) => [w.field, w.enclosingName])).toEqual([["StaleBinary", "loadRow"]]);
+  });
+
+  test("siblingCallersFor skips external/stdlib callees and far-away unchanged calls in large functions", async () => {
+    const filler = Array.from({ length: 20 }, (_, i) => `\t_ = ${i}`);
+    const code = [
+      "package svc",
+      "",
+      "func completeMove(id string) {}",
+      "func otherCaller(id string) {",
+      '\tif id != "" {',
+      "\t\tcompleteMove(id)",
+      "\t}",
+      "}",
+      "func otherStdlib(xs []int) {",
+      "\tif len(xs) > 0 {",
+      "\t\tslices.DeleteFunc(xs, nil)",
+      "\t}",
+      "}",
+      "func bigHandler(id string, xs []int) {",
+      "\tslices.DeleteFunc(xs, nil)",
+      ...filler,
+      "\tcompleteMove(id)",
+      "}",
+    ].join("\n");
+    const diff = ["+++ b/pkg/svc/handler.go", "@@ -15,1 +15,1 @@", "-\t_ = xs", "+\tslices.DeleteFunc(xs, nil)"].join("\n");
+    const graph = await graphOf({ "pkg/svc/handler.go": `${code}\n` }, diff);
+    const handler = graph.symbols.find((s) => s.name === "bigHandler")!;
+    expect(handler.siblingCallers).toEqual([]);
+  });
 });

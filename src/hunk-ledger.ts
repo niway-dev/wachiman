@@ -262,7 +262,7 @@ function oneLine(text: string, max: number): string {
 export function promoteUnprovenClaims(
   entries: readonly HunkLedgerEntry[],
   expectedHunks: readonly HunkRef[],
-  existingFindings: readonly { path: string; line: number; topic?: string }[],
+  existingFindings: readonly { path: string; line: number; topic?: string; severity?: Severity }[],
 ): PromotedFinding[] {
   const hunks = new Map(expectedHunks.map((h) => [h.id, h]));
   const out: PromotedFinding[] = [];
@@ -274,7 +274,15 @@ export function promoteUnprovenClaims(
     const start = Math.max(1, hunk.newStart);
     const from = Math.max(1, start - pad);
     const to = Math.max(1, hunk.newStart + Math.max(hunk.newLines, 1) - 1) + pad;
-    const covered = existingFindings.some((f) => f.path === hunk.path && f.line >= from && f.line <= to);
+    // A minor/info nit in the same hunk must never silence a severe unproven defect; only skip when a
+    // blocker/fix finding (or legacy finding with unset severity) already covers this hunk.
+    const covered = existingFindings.some(
+      (f) =>
+        f.path === hunk.path &&
+        f.line >= from &&
+        f.line <= to &&
+        (f.severity === undefined || f.severity === "blocker" || f.severity === "fix"),
+    );
     if (covered) continue;
     for (const claim of entry.claims) {
       if (claim.disposition !== "unproven" || claim.downgraded) continue;
