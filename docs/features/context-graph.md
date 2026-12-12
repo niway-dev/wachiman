@@ -125,7 +125,13 @@ the [record](../research/2026-12-12-context-graph-record.md).
   The computed contradictions (anomalies, state writers, guard-asymmetric siblings, concrete implementations) are what
   the reviewer cannot get by reading a hunk; a helper body is easy to read again with a range read, and an
   `unexpanded:` line says where. The prompt asks Patrol to reconcile every listed anomaly
-  (`reviewTaskV2(true)`; `reviewTaskV2(false)` and the graph-off prompts are unchanged). *Rejected:* trimming the
+  (`reviewTaskV2(true)`; `reviewTaskV2(false)` and the graph-off prompts are unchanged). Under the budget the trim goes
+  in this order: test bodies, callers, receiver fields, routine body lines (20, 10, 5), routine second hops past the
+  first 8 symbols, sibling callers without a guard asymmetry, remaining routine bodies and second hops, state writers
+  past the first 8 symbols, state writer and implementation bodies, used definitions (concrete implementations stay),
+  `unexpanded:` breadcrumbs, then the rest of the writers, sibling callers and receiver fields. A test or generated
+  symbol an anomaly names survives the non-production drop, and counts in the omitted rows if the symbol cap cuts it.
+  *Rejected:* trimming the
   outline uniformly (it cut the writers and sibling sites the anomalies point at before the bodies around them).
   *Reopen when:* a block with an anomaly section regularly exceeds the byte budget on its own (the section's
   size, not its priority, is the problem).

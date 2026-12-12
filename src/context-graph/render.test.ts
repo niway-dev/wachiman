@@ -664,10 +664,46 @@ describe("structural anomalies, priority under budget, skeletons and breadcrumbs
       callers: { total: 1, shown: [{ file: "src/main.ts", line: 9, snippet: "run();", test: false, provenance: "ast" }], commonName: null },
     });
     const graph = graphWith([prod, flagged, other], { anomalies: [{ ...anomaly, symbol: "TestRun", file: "src/service.test.ts" }] });
-    const text = renderContextGraph(graph, bytes(renderContextGraph(graphWith([prod, flagged], { anomalies: graph.anomalies }))) + 4);
+    const full = bytes(renderContextGraph(graph));
+    // The first budget at which the other non-production symbol goes: the production symbol and the flagged one both stay.
+    let text = "";
+    for (let budget = full - 1; budget > 0 && !text.includes("dropped test and generated symbols"); budget--)
+      text = renderContextGraph(graph, budget);
     expect(text).toContain("dropped test and generated symbols");
+    expect(text).toContain("changed: export function run() {");
     expect(text).toContain("changed: function TestRun() {");
     expect(text).not.toContain("ListItems");
+    expect(text).not.toContain("more changed symbols not shown");
+  });
+
+  test("a test symbol an anomaly names, cut by the symbol cap, is counted in the omitted rows", () => {
+    const many = Array.from({ length: 14 }, (_, i) =>
+      symbolFact({
+        name: `f${i}`,
+        signature: `export function f${i}() {`,
+        startLine: i * 10 + 1,
+        endLine: i * 10 + 4,
+        changedLines: [i * 10 + 2],
+      }),
+    );
+    const flagged = [0, 1].map((i) =>
+      symbolFact({
+        file: "src/service.test.ts",
+        name: `TestA${i}`,
+        signature: `function TestA${i}() {`,
+        startLine: i * 10 + 1,
+        endLine: i * 10 + 4,
+      }),
+    );
+    const anomalies = flagged.map((s) => ({ ...anomaly, symbol: s.name, file: s.file }));
+    const graph = graphWith([...many, ...flagged], { anomalies });
+    const full = bytes(renderContextGraph(graph));
+    let text = "";
+    for (let budget = full - 1; budget > 0 && !text.includes("trailing symbols"); budget--) text = renderContextGraph(graph, budget);
+    const cut = [...flagged].filter((s) => !text.includes(`changed: function ${s.name}()`));
+    const counted = Number(text.match(/(\d+) more changed symbols not shown/)?.[1] ?? 0);
+    const shownProduction = many.filter((s) => text.includes(`changed: export function ${s.name}()`)).length;
+    expect(counted).toBe(cut.length + (many.length - shownProduction));
   });
 
   test("over budget, state writers, asymmetric siblings and implementations outlive the routine helper bodies", () => {

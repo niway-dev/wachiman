@@ -63,7 +63,7 @@ function shownSymbols(graph: ContextGraph, shape: Shape): SymbolFact[] {
 function nextSymbolLimit(graph: ContextGraph, shape: Shape): number {
   const ranked = rankedSymbols(graph);
   let limit = Math.min(shape.symbols, ranked.length);
-  if (!shape.nonProdSymbols) while (limit > 1 && isNonProd(ranked[limit - 1]!.file)) limit--;
+  if (!shape.nonProdSymbols) while (limit > 1 && isNonProd(ranked[limit - 1]!.file) && !namedByAnomaly(graph, ranked[limit - 1]!)) limit--;
   return Math.max(1, limit - 1);
 }
 
@@ -256,7 +256,8 @@ function render(graph: ContextGraph, shape: Shape, trimmed: string): string {
   shownSymbols(graph, shape).forEach((symbol, i) => rows.push(...symbolLines(symbol, shape, printed, i)));
   for (const removed of graph.removed.slice(0, shape.removed)) rows.push(`removed: ${removed.name}   ${removed.file}`);
   const past = rankedSymbols(graph).slice(Math.min(shape.symbols, graph.symbols.length));
-  const omitted = graph.symbolsOmitted + (shape.nonProdSymbols ? past.length : past.filter((s) => !isNonProd(s.file)).length);
+  const omitted =
+    graph.symbolsOmitted + (shape.nonProdSymbols ? past.length : past.filter((s) => !isNonProd(s.file) || namedByAnomaly(graph, s)).length);
   if (omitted > 0) rows.push(`${omitted} more changed symbols not shown`);
   const removedOmitted = graph.removed.length - Math.min(shape.removed, graph.removed.length);
   if (removedOmitted > 0) rows.push(`${removedOmitted} more removed symbols not shown`);
