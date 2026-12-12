@@ -5,6 +5,20 @@
 > (`FSL-1.1-ALv2`). The `LICENSE` file in each release tag says which applies. See the README and
 > [the license rationale](https://github.com/niway-dev/wachiman/blob/main/README.md#why-this-license).
 
+## [2.0.0-beta.4](https://github.com/niway-dev/wachiman/compare/v2.0.0-beta.3...v2.0.0-beta.4) (2026-12-12)
+
+
+### Features
+
+* **lsp:** add an opt-in managed TypeScript language server for the CLI, doctor and CI ([#457](https://github.com/niway-dev/wachiman/issues/457)) ([ba3fc69](https://github.com/niway-dev/wachiman/commit/ba3fc691d03aaa4707ce2000a1fa16c08ae0f65f))
+* **review:** name the decision-record directory in .wachiman.yml and skip the edit notice on added records ([#461](https://github.com/niway-dev/wachiman/issues/461)) ([e95ea3e](https://github.com/niway-dev/wachiman/commit/e95ea3ed5bf670f657e16b41101160bcf6a65285))
+* **security:** sanitise posted model Markdown and strengthen secret leak guard ([#468](https://github.com/niway-dev/wachiman/issues/468)) ([31ede03](https://github.com/niway-dev/wachiman/commit/31ede03c1300d690c599722ff74c2b2ac7a85e92))
+
+
+### Bug Fixes
+
+* **usage:** import skips runs the recorder already logged, and add usage repair ([#462](https://github.com/niway-dev/wachiman/issues/462)) ([f22fc47](https://github.com/niway-dev/wachiman/commit/f22fc4750490ff24a644d9fb7009b7ad384b4c21))
+
 ## [2.0.0-beta.3](https://github.com/niway-dev/wachiman/compare/v2.0.0-beta.2...v2.0.0-beta.3) (2026-12-11)
 
 
