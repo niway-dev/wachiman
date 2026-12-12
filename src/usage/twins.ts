@@ -23,7 +23,7 @@ export interface TwinRow extends TwinKey {
 export function twinDistance(a: TwinKey, b: TwinKey): number | undefined {
   if (a.headSha === null || a.headSha !== b.headSha || a.repoKey !== b.repoKey) return undefined;
   if (a.findings === null || a.findings !== b.findings) return undefined;
-  if (Math.abs(a.costUsd - b.costUsd) > TWIN_COST_EPSILON) return undefined;
+  if (!(Math.abs(a.costUsd - b.costUsd) <= TWIN_COST_EPSILON)) return undefined;
   const gap = Math.abs(Date.parse(a.startedAt) - Date.parse(b.startedAt));
   return Number.isFinite(gap) && gap <= TWIN_WINDOW_MS ? gap : undefined;
 }
@@ -61,14 +61,16 @@ interface Stored {
   started_at: string;
 }
 
-/** Complete runs of `local` and `loop`, the only commands that write a run file; `imported` picks the live rows (0) or the imported ones (1). */
+/** Complete runs of `local` and `loop`, the only commands that write a run file; `imported` picks the live rows (0) or the imported ones (1). A row with a call of unknown cost is left out: its cost is partial, so it cannot prove a duplicate. */
 export function storedRuns(db: Database, imported: 0 | 1): TwinRow[] {
   const rows = db
     .query(
       `select runs.id as id, projects.repo_key as repo_key, runs.head_sha as head_sha, runs.findings as findings,
               runs.cost_usd as cost_usd, runs.started_at as started_at
        from runs join projects on projects.id = runs.project_id
-       where runs.imported = ? and runs.state = 'complete' and runs.command in ('local', 'loop')`,
+       where runs.imported = ? and runs.state = 'complete' and runs.command in ('local', 'loop')
+         and runs.unknown_cost_calls = 0
+       order by runs.started_at, runs.id`,
     )
     .all(imported) as Stored[];
   return rows.map((r) => ({

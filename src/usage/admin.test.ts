@@ -437,7 +437,7 @@ const HEAD = "1a2b3c4d5e6f".padEnd(40, "0");
 const live = (
   id: string,
   startedAt: string,
-  over: { head?: string; findings?: number; cost?: number; repo?: string; state?: "complete" | "failed" } = {},
+  over: { head?: string; findings?: number; cost?: number; repo?: string; state?: "complete" | "failed"; unknown?: number } = {},
 ) =>
   line({
     project: {
@@ -452,6 +452,7 @@ const live = (
       head_sha: over.head ?? HEAD,
       findings: over.findings ?? 2,
       cost_usd: over.cost ?? 0.5,
+      unknown_cost_calls: over.unknown ?? 0,
       started_at: startedAt,
       ended_at: startedAt,
     },
@@ -502,9 +503,10 @@ describe("usage import and runs already recorded live (#372)", () => {
     ["another repository", { repo: "other-87654321" }],
     ["a start 3 s away", { at: "2026-11-01T10:00:03.000Z" }],
     ["a failed live run", { state: "failed" as const }],
+    ["a call of unknown cost", { unknown: 1 }],
   ])(
     "an older run file with no id is imported when the live row has %s",
-    (_name, over: { head?: string; findings?: number; cost?: number; repo?: string; at?: string; state?: "failed" }) => {
+    (_name, over: { head?: string; findings?: number; cost?: number; repo?: string; at?: string; state?: "failed"; unknown?: number }) => {
       const dir = home();
       record(dir, live("live-1", over.at ?? STARTED, over));
       writeRun(historyRoot(dir), historyRun(SAVED));
@@ -535,11 +537,36 @@ describe("usage import and runs already recorded live (#372)", () => {
     expect(rows(dir)).toHaveLength(2);
   });
 
+  test("a live row that a file named is not offered to another file: the second, unnamed file is imported", () => {
+    const dir = home();
+    record(dir, live("live-a", STARTED));
+    writeRun(historyRoot(dir), withId(historyRun(SAVED), "live-a"));
+    writeRun(historyRoot(dir), historyRun("2026-11-01T10:00:01.200Z"));
+    expect(importHistory({ WACHIMAN_HOME: dir }, warnNone)).toMatchObject({ imported: 1, skipped: 1 });
+    expect(rows(dir)).toHaveLength(2);
+  });
+
+  test("two byte-identical unnamed files and one live row: neither is imported, and repair has nothing to delete", () => {
+    const dir = home();
+    record(dir, live("live-a", STARTED));
+    writeRun(historyRoot(dir), historyRun(SAVED));
+    writeRun(historyRoot(dir), historyRun(SAVED));
+    expect(importHistory({ WACHIMAN_HOME: dir }, warnNone)).toMatchObject({ imported: 0, skipped: 2 });
+    expect(repairUsage({ WACHIMAN_HOME: dir })).toEqual({ removed: 0, spendUsd: 0 });
+  });
+
+  test("a file whose cost is not a number matches no live row", () => {
+    const dir = home();
+    record(dir, live("live-a", STARTED));
+    writeRun(historyRoot(dir), historyRun(SAVED, "shop-12345678", { execution: { costUsdEstimate: Number.NaN, durationMs: 1000 } }));
+    expect(importHistory({ WACHIMAN_HOME: dir }, warnNone)).toMatchObject({ imported: 1 });
+  });
+
   test("a live row that is still in a spill file counts: it is applied before the files are matched", () => {
     const dir = home();
     appendSpill(dir, newProcessState(), live("live-spilled", STARTED));
     writeRun(historyRoot(dir), historyRun(SAVED));
-    expect(importHistory({ WACHIMAN_HOME: dir }, warnNone)).toMatchObject({ imported: 0, skipped: 1 });
+    expect(importHistory({ WACHIMAN_HOME: dir }, { ...warnNone, isAlive: () => false })).toMatchObject({ imported: 0, skipped: 1 });
     expect(rows(dir)).toEqual([{ id: "live-spilled", imported: 0, cost_usd: 0.5 }]);
   });
 });

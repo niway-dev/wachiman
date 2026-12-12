@@ -102,7 +102,8 @@ user page, with every stored and never-stored field, is [usage-log.md](../usage-
   A file without one is matched to a live row by content: same repository key, same non-null head
   commit, same finding count, cost within $0.000001 and start within 2 seconds, over complete `local`
   and `loop` live rows, each live row used once, nearest start first. A row with an unknown head or
-  finding count, or a failed live run, never matches, so a duplicate that cannot be proven stays.
+  finding count, a failed live run, or a live run with a call of unknown cost, never matches, so a
+  duplicate that cannot be proven stays. Spill files of processes that are gone are applied first.
   *Rejected:* matching on `started_at` alone (concurrent loop lenses collide); a hash of the live row
   (the file never held it). *Reopen when:* a twin is found outside the window, or two different runs
   match.

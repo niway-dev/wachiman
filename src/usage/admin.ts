@@ -21,7 +21,7 @@ import { claimNotice, NOTICE } from "./notice.ts";
 import type { FileRow, FindingRow, MachineRow, ProjectRow, RunRow, SpillLine } from "./rows.ts";
 import type { ForgetPending, ForgetResult, ImportResult, RepairResult } from "./types.ts";
 import { pairTwins, storedRuns, type TwinKey } from "./twins.ts";
-import { drainSpill, spillDir, spillFileCount } from "./spill.ts";
+import { drainSpill, importSpill, newProcessState, spillDir, spillFileCount } from "./spill.ts";
 
 const BUSY_TIMEOUT_MS = 2000;
 
@@ -111,7 +111,7 @@ export class ForgetRunning extends Error {
 
 export function importHistory(
   env: Record<string, string | undefined>,
-  io: { warn: (line: string) => void; now?: () => Date; beforeApply?: () => void },
+  io: { warn: (line: string) => void; now?: () => Date; beforeApply?: () => void; isAlive?: (pid: number) => boolean },
 ): ImportResult {
   const home = wachimanHome(env);
   const now = io.now ?? (() => new Date());
@@ -121,16 +121,10 @@ export function importHistory(
     const pending = forgetInProgress(db);
     if (pending) throw new ForgetRunning(pending);
     if (claimNotice(db, now())) io.warn(NOTICE);
-    // A live row that only reached a spill file would otherwise be imported and then arrive as its own twin.
-    try {
-      drainSpill(db, home);
-    } catch (error) {
-      io.warn(`usage import: a spill file could not be applied first (${error instanceof Error ? error.message : String(error)})`);
-    }
-    const machine = machineOf(db, now());
+    const generation = forgetGeneration(db);
     const root = historyRoot(home);
     const result: ImportResult = { imported: 0, skipped: 0, invalid: 0, interrupted: false };
-    const generation = forgetGeneration(db);
+    const machine = machineOf(db, now());
     const entries: { line: SpillLine; usageRunId: string | undefined }[] = [];
     for (const key of listKeys(root)) {
       for (const { path: file, run } of readRunEntries(root, key, io.warn)) {
@@ -145,18 +139,23 @@ export function importHistory(
         }
       }
     }
+    // Run files are read first: `local` ends its usage run before it saves the file, so every run file read here is already in `runs` or in a spill file when the spill is applied next.
+    applyWaitingSpill(db, home, now(), io, "usage import");
     // A file that names its live run is matched exactly. One that does not (saved before it existed) is matched by content, once per live row.
     const hasRow = (id: string) => Boolean(getRunState.runSync(db, { id }));
     const named = entries.map((e) => e.usageRunId !== undefined && hasRow(e.usageRunId));
-    const unnamed = entries.map((_, i) => i).filter((i) => entries[i]!.usageRunId === undefined && !hasRow(entries[i]!.line.run.id));
-    const live = storedRuns(db, 0);
+    // Byte-identical files share one imported id, so they are one candidate; a live row that a file named is not offered to the others.
+    const claimed = new Set(entries.flatMap((e, i) => (named[i] ? [e.usageRunId!] : [])));
+    const unnamed = new Map<string, SpillLine>();
+    for (const e of entries) if (e.usageRunId === undefined && !hasRow(e.line.run.id)) unnamed.set(e.line.run.id, e.line);
+    const ids = [...unnamed.keys()];
     const twins = pairTwins(
-      unnamed.map((i) => keyOf(entries[i]!.line)),
-      live,
+      ids.map((id) => keyOf(unnamed.get(id)!)),
+      storedRuns(db, 0).filter((r) => !claimed.has(r.id)),
     );
-    const twinned = new Set([...twins.keys()].map((n) => unnamed[n]!));
+    const twinned = new Set([...twins.keys()].map((n) => ids[n]!));
     for (const [i, { line }] of entries.entries()) {
-      if (named[i] || twinned.has(i) || hasRow(line.run.id)) {
+      if (named[i] || twinned.has(line.run.id) || hasRow(line.run.id)) {
         result.skipped++;
         continue;
       }
@@ -173,6 +172,30 @@ export function importHistory(
   }
 }
 
+/** A live row that only reached a spill file would otherwise be imported and then arrive as its own twin. Skips the files of a process that is still running, and never applies a line over a forget. */
+function applyWaitingSpill(
+  db: Database,
+  home: string,
+  now: Date,
+  io: { warn: (line: string) => void; isAlive?: (pid: number) => boolean },
+  who: string,
+): void {
+  try {
+    importSpill(db, home, newProcessState(), { now, isAlive: io.isAlive ?? processAlive });
+  } catch (error) {
+    io.warn(`${who}: a spill file could not be applied first (${error instanceof Error ? error.message : String(error)})`);
+  }
+}
+
+const processAlive = (pid: number) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "EPERM";
+  }
+};
+
 const keyOf = (line: SpillLine): TwinKey => ({
   repoKey: line.project.repo_key,
   headSha: line.run.head_sha,
@@ -187,7 +210,7 @@ const keyOf = (line: SpillLine): TwinKey => ({
  */
 export function repairUsage(
   env: Record<string, string | undefined>,
-  io: { warn: (line: string) => void; now?: () => Date } = { warn: () => {} },
+  io: { warn: (line: string) => void; now?: () => Date; isAlive?: (pid: number) => boolean } = { warn: () => {} },
 ): RepairResult {
   const home = wachimanHome(env);
   const path = join(home, "usage.sqlite");
@@ -197,12 +220,10 @@ export function repairUsage(
   try {
     const pending = forgetInProgress(db);
     if (pending) throw new ForgetRunning(pending);
-    try {
-      drainSpill(db, home);
-    } catch (error) {
-      io.warn(`usage repair: a spill file could not be applied first (${error instanceof Error ? error.message : String(error)})`);
-    }
+    applyWaitingSpill(db, home, (io.now ?? (() => new Date()))(), io, "usage repair");
     db.transaction(() => {
+      const during = forgetInProgress(db);
+      if (during) throw new ForgetRunning(during);
       const imported = storedRuns(db, 1);
       const twins = pairTwins(imported, storedRuns(db, 0));
       const remove = db.query("delete from runs where id = ? and imported = 1");

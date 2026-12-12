@@ -496,11 +496,19 @@ const usageRepairPage: Page = {
     ["2", "Usage error"],
   ],
   examples: ["wachiman usage repair"],
-  docs: `${DOCS}/usage-log.md#import-what-you-already-have`,
+  docs: `${DOCS}/usage-log.md#repair-a-log-that-already-has-duplicates`,
 };
 const usagePage: Page = {
   ...usageImportPage,
   usage: "wachiman usage import | repair",
+  summary:
+    "Manage the local usage log: `import` copies saved run files into it once each (skipping runs it already recorded live), and `repair` deletes imported runs that a live run already holds.",
+  exit: [
+    ["0", "Done, including when there is nothing to do"],
+    ["1", "The usage log could not be opened or written, or a history --forget did not finish or ran during the import"],
+    ["2", "Usage error"],
+  ],
+  examples: ["wachiman usage import", "wachiman usage repair"],
   options: undefined,
   subs: { import: usageImportPage, repair: usageRepairPage },
 };
