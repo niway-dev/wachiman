@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { rmSync } from "node:fs";
 import { readHeadLines } from "../evidence.ts";
 import { buildIndex } from "../syntax/index.ts";
-import { buildContextGraph, type ContextGraphInput, EXTERNAL_TYPE, goLocalTypes } from "./build.ts";
+import { buildContextGraph, type ContextGraphInput, EXTERNAL_TYPE, goLocalTypes, guardPredicates, skeletonOf } from "./build.ts";
 import type { Resolver } from "./resolve.ts";
 import { GO_DIFF, GO_FILES, TS_DIFF, TS_FILES, writeRepo } from "./testing.ts";
 
@@ -1143,5 +1143,165 @@ describe("a callee longer than the body cap", () => {
       "pkg/store/persist.go",
       3,
     ]);
+  });
+});
+
+describe("sibling callers of a settling call across the whole changed function", () => {
+  const RETRY = rows([
+    "package jobs",
+    "",
+    "func RetryVersionMoves(st *Store, id string, rec Record) error {",
+    '\tif rec.Status != "failed" {',
+    "\t\treturn nil",
+    "\t}",
+    "\tn := len(id)",
+    "\treturn st.DeleteMove(id, n)",
+    "}",
+  ]);
+  const EXPIRE = rows([
+    "package jobs",
+    "",
+    "func ExpireMoves(st *Store, id string, rec Record) error {",
+    '\tif rec.Status != "failed" {',
+    "\t\treturn nil",
+    "\t}",
+    "\tif rec.Locked || rec.Pinned {",
+    "\t\treturn nil",
+    "\t}",
+    "\treturn st.DeleteMove(id, 0)",
+    "}",
+  ]);
+  const SAME = EXPIRE.replace("\tif rec.Locked || rec.Pinned {", "\tif len(id) > 0 {");
+  const jobs = (expire: string, retry = RETRY): Record<string, string> => ({
+    "pkg/jobs/store.go": rows([
+      "package jobs",
+      "",
+      "type Store struct{}",
+      "",
+      "type Record struct {",
+      "\tStatus string",
+      "\tLocked bool",
+      "\tPinned bool",
+      "}",
+    ]),
+    "pkg/jobs/retry.go": retry,
+    "pkg/jobs/expire.go": expire,
+  });
+  /** The change touches line 7, `n := len(id)`: an input of the settling call on line 8, which is not a changed line. */
+  const inputDiff = oneLine("pkg/jobs/retry.go", 7, "\tn := len(id) + 1", "\tn := len(id)");
+
+  test("a settling call the change did not touch is still compared when a changed line feeds its inputs", async () => {
+    const retry = (await graphOf(jobs(EXPIRE), inputDiff)).symbols[0]!;
+    expect(retry.name).toBe("RetryVersionMoves");
+    expect(retry.siblingCallers).toHaveLength(1);
+    expect(retry.siblingCallers[0]).toMatchObject({
+      callee: "DeleteMove",
+      file: "pkg/jobs/expire.go",
+      line: 10,
+      enclosingName: "ExpireMoves",
+      changedLine: 8,
+      guardAsymmetry: true,
+      missingGuards: ["rec.Locked", "rec.Pinned"],
+    });
+  });
+
+  test("a sibling with an extra predicate is asymmetric, and one with the same predicates is not", async () => {
+    const retry = (await graphOf(jobs(SAME), inputDiff)).symbols[0]!;
+    expect(retry.siblingCallers[0]).toMatchObject({ guardAsymmetry: true, missingGuards: ["len(id) > 0"] });
+    const same = (await graphOf(jobs(EXPIRE.replace("\tif rec.Locked || rec.Pinned {", '\tif rec.Status != "failed" {')), inputDiff))
+      .symbols[0]!;
+    expect(same.siblingCallers[0]).toMatchObject({ guardAsymmetry: false, missingGuards: [] });
+  });
+
+  test("a guard that only differs by the variable it is read from is the same guard", async () => {
+    const renamed = EXPIRE.replace("rec.Status", "record.Status")
+      .replace("rec Record", "record Record")
+      .replace("\tif rec.Locked || rec.Pinned {", "\tif true {");
+    const retry = (await graphOf(jobs(renamed), inputDiff)).symbols[0]!;
+    expect(retry.siblingCallers[0]!.missingGuards).toEqual([]);
+  });
+
+  test("a change after the settling call, touching nothing it uses, gives no siblings", async () => {
+    const retry = rows([
+      "package jobs",
+      "",
+      "func RetryVersionMoves(st *Store, id string, rec Record) error {",
+      "\terr := st.DeleteMove(id, 1)",
+      "\tmetrics.Count(1)",
+      "\treturn err",
+      "}",
+    ]);
+    const diff = oneLine("pkg/jobs/retry.go", 5, "\tmetrics.Count(0)", "\tmetrics.Count(1)");
+    expect((await graphOf(jobs(EXPIRE, retry), diff)).symbols[0]!.siblingCallers).toEqual([]);
+  });
+
+  test("a wrapper that settles through a method of its own name is not compared, nor is a sibling that is such a wrapper", async () => {
+    const wrapper = rows([
+      "package jobs",
+      "",
+      "func (s *Service) DeleteMove(id string) error {",
+      '\tif id == "" {',
+      "\t\treturn nil",
+      "\t}",
+      "\treturn s.repo.DeleteMove(id, 1)",
+      "}",
+    ]);
+    const files = {
+      ...jobs(EXPIRE),
+      "pkg/jobs/service.go": wrapper,
+      "pkg/jobs/wrapper2.go": rows([
+        "package jobs",
+        "",
+        "func (w *Wrapper) DeleteMove(id string) error {",
+        "\treturn w.st.DeleteMove(id, 2)",
+        "}",
+      ]),
+    };
+    const wrapped = (await graphOf(files, oneLine("pkg/jobs/service.go", 4, '\tif id == "x" {', '\tif id == "" {'))).symbols[0]!;
+    expect(wrapped.name).toBe("DeleteMove");
+    expect(wrapped.siblingCallers).toEqual([]);
+    const retry = (await graphOf(files, inputDiff)).symbols[0]!;
+    expect(retry.siblingCallers.map((s) => s.enclosingName)).toEqual(["ExpireMoves"]);
+  });
+});
+
+describe("guardPredicates", () => {
+  const texts = (lines: string[]) => guardPredicates(lines).map((p) => p.text);
+
+  test("splits conditions on && and || and drops the wrapper of an if", () => {
+    expect(texts(["\tif rec.Locked || (rec.Pinned && ok) {"])).toEqual(["rec.Locked", "rec.Pinned"]);
+    expect(texts(["\t} else if x > 3 {", "\t\t&& y < 2 &&"])).toEqual(["x > 3", "y < 2"]);
+  });
+
+  test("takes the condition after a Go init statement and ignores error checks, constants and plain lines", () => {
+    expect(texts(["\tif err := load(); err != nil {", "\tif v := m[id]; v.Closed {", "\tn := 3", "\tif true {"])).toEqual(["v.Closed"]);
+  });
+
+  test("compares by the member read, not the variable it is read from", () => {
+    expect(guardPredicates(['\tif rec.Status != "x" {'])[0]!.key).toBe(guardPredicates(['\tif record.Status != "x" {'])[0]!.key);
+  });
+});
+
+describe("skeletonOf", () => {
+  test("returns null for a short body and for a long one with no structural line", () => {
+    expect(skeletonOf(["func f() {", "\treturn", "}"])).toBeNull();
+    expect(skeletonOf(["func f() {", ...Array.from({ length: 40 }, (_, i) => `\tx${i} := ${i}`), "}"])).toBeNull();
+  });
+
+  test("keeps the higher tiers first when the structural lines do not fit", () => {
+    const body = [
+      "func f() {",
+      ...Array.from({ length: 40 }, (_, i) => `\thelper${i}(${i})`),
+      "\ts.mu.Lock()",
+      ...Array.from({ length: 10 }, (_, i) => `\tother${i}(${i})`),
+      '\tpanic("x")',
+      "}",
+    ];
+    const out = skeletonOf(body)!;
+    expect(out.length).toBeLessThanOrEqual(25);
+    expect(out).toContain("\ts.mu.Lock()");
+    expect(out).toContain('\tpanic("x")');
+    expect(out[0]).toBe("func f() {");
+    expect(out.at(-1)).toBe("}");
   });
 });

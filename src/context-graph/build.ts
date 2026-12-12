@@ -221,6 +221,71 @@ const WRAPPER_LINES = 12;
 /** Lines kept before a sibling call. */
 const SIBLING_CONTEXT_LINES = 6;
 const UNHELD_SHARE = 0.2;
+/** Words that say nothing about what a changed line has to do with a call: they are never what links the two. */
+const COMMON_WORDS = new Set([
+  "nil",
+  "err",
+  "ctx",
+  "true",
+  "false",
+  "null",
+  "undefined",
+  "return",
+  "func",
+  "var",
+  "let",
+  "const",
+  "string",
+  "int",
+  "bool",
+  "else",
+  "for",
+  "range",
+]);
+const tokensOf = (text: string): Set<string> =>
+  new Set(
+    [...text.replace(/\/\/.*$/, "").matchAll(/[A-Za-z_$][\w$]*/g)].map((m) => m[0]).filter((t) => t.length >= 2 && !COMMON_WORDS.has(t)),
+  );
+/** A predicate that holds on almost every path and says nothing about the state: error and found checks, constants. */
+const NOISE_PREDICATE = /^!?(?:ok|err|true|false|nil|null)$|^err\s*[!=]=\s*nil$|^\d+$/;
+
+/** `(a` and `b)` are halves of `(a && b)`: a parenthesis with no partner in the atom is dropped. */
+function unwrapped(atom: string): string {
+  let text = atom.trim();
+  const count = (c: string) => text.split(c).length - 1;
+  while (text.startsWith("(") && count("(") > count(")")) text = text.slice(1).trim();
+  while (text.endsWith(")") && count(")") > count("(")) text = text.slice(0, -1).trim();
+  return text;
+}
+
+/**
+ * The atoms of the conditions the lines hold (`if a && b {` is two), as written, and their comparison key: the text
+ * without the variable a member is read from (`rec.Status` and `record.Status` are the same test) or its spacing.
+ */
+export function guardPredicates(rows: readonly string[]): { text: string; key: string }[] {
+  const out = new Map<string, string>();
+  for (const row of rows) {
+    let cond = row.replace(/\/\/.*$/, "").trim();
+    if (cond === "" || !GUARD_LINE.test(cond)) continue;
+    cond = cond.replace(/^\}?\s*(?:else\s+)?/, "");
+    if (/^if\b/.test(cond)) cond = cond.replace(/^if\b\s*/, "");
+    if (cond.includes(";")) cond = cond.slice(cond.lastIndexOf(";") + 1);
+    cond = cond
+      .replace(/\s*\{\s*$/, "")
+      .replace(/^(?:&&|\|\|)\s*/, "")
+      .replace(/\s*(?:&&|\|\|)$/, "")
+      .trim();
+    if (cond.startsWith("(") && cond.endsWith(")")) cond = cond.slice(1, -1).trim();
+    for (const atom of cond.split(/\s*(?:&&|\|\|)\s*/)) {
+      const text = unwrapped(atom);
+      const key = text.replace(/\b[A-Za-z_$][\w$]*\./g, "").replace(/\s+/g, " ");
+      if (text === "" || NOISE_PREDICATE.test(key) || out.has(key)) continue;
+      out.set(key, text);
+    }
+  }
+  return [...out].map(([key, text]) => ({ text, key }));
+}
+
 /** Lines of the compressed skeleton shown for a callee longer than the body cap. */
 const SKELETON_LINES = 25;
 /** Lines whose shape the skeleton keeps, most important first: what locks, spawns, writes or stores, then what fails, then any call. */
@@ -1040,37 +1105,72 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
   }
 
   /**
-   * Other production call sites of each settling call (delete, close, release...) on the changed lines, same file first,
-   * then same package, with the lines just before each call, so the reviewer can compare the guards around them.
+   * Other production call sites of each settling call (delete, close, release...) the changed function makes, same file
+   * first, then same package, with the lines just before each call, so the reviewer can compare the guards around them.
+   *
+   * A call counts when it is on a changed line, or when a changed line at or before it sits among the six lines before it
+   * or names something its guards or arguments name: a change to what a settling call depends on is a change to the call,
+   * though its own line is untouched. A call a wrapper makes to a method of its own name is not compared (a wrapper
+   * settles through itself), and neither are sibling sites inside such a wrapper.
+   *
+   * Each sibling carries the predicates guarding it that the six lines before the changed call do not hold, which is
+   * what `guardAsymmetry` says.
    */
   function siblingCallersFor(def: Def, lines: number[]): SiblingCallerFact[] {
-    const own = new Set(lines);
-    const callees = new Set<string>();
-    for (const ref of refsInFile.get(def.file) ?? []) {
-      if (ref.kind === "call" && own.has(ref.line) && SETTLE_CALLEE.test(ref.name)) callees.add(ref.name);
+    const changedInside = lines.filter((l) => l >= def.startLine && l <= def.endLine).sort((a, b) => a - b);
+    const text = linesOf(def.file) ?? [];
+    const sites = new Map<string, Ref>();
+    for (const ref of (refsInFile.get(def.file) ?? []).slice().sort((a, b) => a.line - b.line || a.column - b.column)) {
+      if (ref.kind !== "call" || ref.line < def.startLine || ref.line > def.endLine) continue;
+      if (!SETTLE_CALLEE.test(ref.name) || ref.name === def.name) continue;
+      const first = Math.max(def.startLine, ref.line - SIBLING_CONTEXT_LINES);
+      const near = new Set<string>();
+      for (let l = first; l <= ref.line; l++)
+        if (l === ref.line || GUARD_LINE.test(text[l - 1] ?? "")) for (const t of tokensOf(text[l - 1] ?? "")) near.add(t);
+      const relevant = changedInside.some(
+        (c) => c <= ref.line && (c >= first || [...tokensOf(text[c - 1] ?? "")].some((t) => near.has(t))),
+      );
+      if (!relevant) continue;
+      const known = sites.get(ref.name);
+      const touched = (r: Ref) => changedInside.includes(r.line);
+      if (!known || (!touched(known) && touched(ref))) sites.set(ref.name, ref);
     }
-    const pkg = index.packageByFile.get(def.file) ?? def.file.slice(0, def.file.lastIndexOf("/"));
+    const pkgOf = (f: string) => index.packageByFile.get(f) ?? f.slice(0, f.lastIndexOf("/"));
     const out: SiblingCallerFact[] = [];
-    for (const callee of [...callees].sort()) {
+    for (const callee of [...sites.keys()].sort()) {
       const all = index.refsByName.get(callee) ?? [];
       if (all.length >= caps.commonRefs) continue;
-      const near = (r: Ref) =>
-        r.file === def.file ? 0 : (index.packageByFile.get(r.file) ?? r.file.slice(0, r.file.lastIndexOf("/"))) === pkg ? 1 : 2;
+      const site = sites.get(callee)!;
+      const changedGuards = new Set(
+        guardPredicates(text.slice(Math.max(def.startLine, site.line - SIBLING_CONTEXT_LINES) - 1, site.line - 1)).map((p) => p.key),
+      );
+      const near = (r: Ref) => (r.file === def.file ? 0 : pkgOf(r.file) === pkgOf(def.file) ? 1 : 2);
       const others = all
         .filter(
-          (r) => r.kind === "call" && !isTestFile(r.file) && !(r.file === def.file && r.line >= def.startLine && r.line <= def.endLine),
+          (r) =>
+            r.kind === "call" &&
+            !isTestFile(r.file) &&
+            !(r.file === def.file && r.line >= def.startLine && r.line <= def.endLine) &&
+            r.enclosing?.name !== callee,
         )
         .sort((a, b) => near(a) - near(b) || byPlace(a, b))
         .slice(0, caps.siblingCallers);
       for (const r of others) {
         const from = Math.max(r.enclosing?.startLine ?? 1, r.line - SIBLING_CONTEXT_LINES);
-        const text = linesOf(r.file) ?? [];
+        const rows = linesOf(r.file) ?? [];
+        const missing = guardPredicates(rows.slice(from - 1, r.line - 1))
+          .filter((p) => !changedGuards.has(p.key))
+          .map((p) => clip(p.text))
+          .sort();
         out.push({
           callee,
           file: r.file,
           line: r.line,
           enclosingName: r.enclosing?.name ?? null,
-          contextLines: text.slice(from - 1, r.line).map(clip),
+          contextLines: rows.slice(from - 1, r.line).map(clip),
+          changedLine: site.line,
+          guardAsymmetry: missing.length > 0,
+          missingGuards: missing,
         });
       }
     }
