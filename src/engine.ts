@@ -108,6 +108,7 @@ import {
   type VerifyMinSeverity,
 } from "./config";
 import {
+  DEFAULT_ADR_DIR,
   SETTINGS_PATH,
   applyRepoSettings,
   fileSettingsNote,
@@ -124,7 +125,6 @@ import {
   type RepoSettings,
   type ReviewPolicy,
 } from "./repo-settings";
-import { DEFAULT_ADR_DIR } from "./repo-settings";
 import { newCandidate, proposability, renderEntry, today, type Candidate } from "./memory/candidates";
 import { renderProposal } from "./memory/proposal";
 import {
