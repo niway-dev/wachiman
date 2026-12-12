@@ -480,15 +480,7 @@ describe("the squad's schemas and prompts", () => {
     const prompt = buildLeadPrompt({ ...framing, signals: ["s"], findings: [], contracts: [], maxTasks: 2 });
     for (const id of PLAYBOOK_IDS) expect(prompt).toContain(`- \`${id}\` (`);
     expect(prompt).toContain("`playbook`:");
-    expect(LEAD_SCHEMA.properties.tasks.items.properties.playbook.enum).toEqual([
-      "between",
-      "outside",
-      "twice",
-      "settle",
-      "spec",
-      "omission",
-      "custom",
-    ]);
+    expect(LEAD_SCHEMA.properties.tasks.items.properties.playbook.enum).toEqual([...PLAYBOOK_IDS, "custom"]);
   });
 
   test("the lead's prompt carries the doubts patrol's hunk ledger could not prove safe", () => {

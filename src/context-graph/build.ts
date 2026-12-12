@@ -364,10 +364,109 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
     }
   };
 
+  /** Generic lifecycle/accessor method names too ambiguous to match across packages by name alone in AST fallback. */
+  const GENERIC_INTERFACE_METHODS = new Set([
+    "abort",
+    "apply",
+    "build",
+    "cancel",
+    "check",
+    "clear",
+    "close",
+    "create",
+    "delete",
+    "destroy",
+    "dispose",
+    "do",
+    "error",
+    "flush",
+    "format",
+    "get",
+    "handle",
+    "init",
+    "load",
+    "lock",
+    "marshaljson",
+    "next",
+    "open",
+    "parse",
+    "read",
+    "remove",
+    "render",
+    "reset",
+    "run",
+    "save",
+    "send",
+    "set",
+    "start",
+    "stop",
+    "string",
+    "unlock",
+    "unmarshaljson",
+    "update",
+    "validate",
+    "wait",
+    "write",
+  ]);
+
+  const langFamily = (file: string): string => {
+    const ext = file.slice(file.lastIndexOf(".")).toLowerCase();
+    if (
+      ext === ".ts" ||
+      ext === ".tsx" ||
+      ext === ".mts" ||
+      ext === ".cts" ||
+      ext === ".js" ||
+      ext === ".jsx" ||
+      ext === ".mjs" ||
+      ext === ".cjs"
+    ) {
+      return "ts";
+    }
+    return ext;
+  };
+
+  const dirOf = (file: string): string => {
+    const i = file.lastIndexOf("/");
+    return i === -1 ? "" : file.slice(0, i);
+  };
+
+  /** Count top-level parameters inside `name(...)` on the definition's signature, or null if not parseable. */
+  const paramCountOf = (d: Def): number | null => {
+    const raw = (linesOf(d.file) ?? []).slice(d.startLine - 1, Math.min(d.endLine, d.startLine + 3)).join(" ");
+    const escaped = d.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const m = new RegExp(`\\b${escaped}(?:\\s*<[^>]*>|\\s*\\[[^\\]]*\\])?\\s*\\(`).exec(raw);
+    if (!m) return null;
+    let depth = 1;
+    let i = m.index + m[0].length;
+    const start = i;
+    let commas = 0;
+    while (i < raw.length && depth > 0) {
+      const ch = raw[i]!;
+      if (ch === "(" || ch === "[" || ch === "{" || ch === "<") depth++;
+      else if (ch === ")" || ch === "]" || ch === "}" || ch === ">") depth--;
+      else if (ch === "," && depth === 1) commas++;
+      i++;
+    }
+    if (depth !== 0) return null;
+    const inner = raw.slice(start, i - 1).trim();
+    if (inner === "") return 0;
+    // Ignore a trailing comma (e.g. multi-line TypeScript/Go parameter lists).
+    const parts = inner.endsWith(",") ? commas : commas + 1;
+    return parts;
+  };
+
+  const fileMentionsIdent = (file: string, ident: string | null): boolean => {
+    if (!ident) return false;
+    const escaped = ident.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const re = new RegExp(`\\b${escaped}\\b`);
+    return (linesOf(file) ?? []).some((line) => re.test(line));
+  };
+
   /**
    * When a call resolves to an `interface_method` (e.g. `ChatLauncher.StartChat`), try to follow it to its concrete
-   * production implementation (via LSP `textDocument/implementation` when available, else unique concrete production
-   * method by name in the syntax index, capped at `MAX_INTERFACE_IMPLS`).
+   * production implementation (via LSP `textDocument/implementation` when available, else bounded AST lookup
+   * constrained by language family, parameter arity, and container proximity for generic names, capped at `MAX_INTERFACE_IMPLS`).
    */
   const concreteImplementations = async (
     ifaceMethod: Def,
@@ -387,9 +486,26 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
         // Fall through to AST lookup.
       }
     }
-    const candidates = (index.defsByName.get(ifaceMethod.name) ?? []).filter(
-      (d) => d.kind === "method" && !isTestFile(d.file) && keyOf(d) !== keyOf(ifaceMethod),
-    );
+    const ifaceLang = langFamily(ifaceMethod.file);
+    const ifaceArity = paramCountOf(ifaceMethod);
+    const genericName = GENERIC_INTERFACE_METHODS.has(ifaceMethod.name.toLowerCase());
+    const ifaceDir = dirOf(ifaceMethod.file);
+    const candidates = (index.defsByName.get(ifaceMethod.name) ?? []).filter((d) => {
+      if (d.kind !== "method" || isTestFile(d.file) || keyOf(d) === keyOf(ifaceMethod)) return false;
+      if (langFamily(d.file) !== ifaceLang) return false;
+      if (ifaceArity !== null) {
+        const candArity = paramCountOf(d);
+        if (candArity !== null && candArity !== ifaceArity) return false;
+      }
+      if (genericName) {
+        const linked =
+          dirOf(d.file) === ifaceDir ||
+          fileMentionsIdent(d.file, ifaceMethod.container) ||
+          fileMentionsIdent(ifaceMethod.file, d.container);
+        if (!linked) return false;
+      }
+      return true;
+    });
     if (candidates.length >= 1 && candidates.length <= MAX_INTERFACE_IMPLS) {
       return candidates.map((def) => ({ def, provenance: "ast" }));
     }

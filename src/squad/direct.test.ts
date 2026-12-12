@@ -122,6 +122,35 @@ describe("buildDirectTaskPlan", () => {
     });
   });
 
+  test("async-gap task cites the destructive call after await and keeps line numbers accurate after ++ lines", () => {
+    const plan = buildDirectTaskPlan({
+      tier: "standard",
+      files: [file("src/order.ts", ["++counter;", "deleteBefore(a);", "const host = await currentHost(opened);", "clearAfter(host.id);"])],
+      graph: undefined,
+      contracts: [],
+      unproven: [],
+      kindOf: fileKind,
+      maxTasks: 2,
+    });
+    expect(plan.tasks[0]).toMatchObject({
+      playbook: "between",
+      start: "src/order.ts:3",
+      other_side: "src/order.ts:4",
+    });
+
+    // Added `++i;` before a regex must not shift `firstAddedLine` off by one.
+    const regexPlan = buildDirectTaskPlan({
+      tier: "standard",
+      files: [file("src/parse.ts", ["++i;", "const m = s.match(/foo/);"])],
+      graph: undefined,
+      contracts: [],
+      unproven: [],
+      kindOf: fileKind,
+      maxTasks: 2,
+    });
+    expect(regexPlan.tasks[0]!.start).toBe("src/parse.ts:2");
+  });
+
   test("pins unheld receiver lock on a shared mutated field and bypasses Lead when no open contracts exist", () => {
     const graph = graphOf(
       sym({

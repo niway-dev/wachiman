@@ -39,9 +39,46 @@ export const TIER_MAX_TASKS: Record<EscalationTier, number> = { light: 0, standa
 const DESTRUCTIVE_NAME =
   /^(?:[Dd]elete|[Cc]lear|[Cc]omplete|[Rr]eset|[Rr]emove|[Dd]rop|[Cc]lose|[Dd]estroy|[Pp]urge|[Cc]ancel|[Aa]bort|[Ff]orget|[Rr]elease|[Ee]vict|[Ff]inish|[Pp]rune|[Ee]xpire|DELETE|CLEAR|COMPLETE|RESET|REMOVE|DROP|CLOSE|DESTROY|PURGE|CANCEL|ABORT|FORGET|RELEASE|EVICT|FINISH|PRUNE|EXPIRE)(?![a-z])/;
 
+/** Benign DOM/timer cleanup calls that should not count as stateful destructive operations in async-gap detection. */
+const BENIGN_CLEANUP_CALL = /\b(?:removeEventListener|cancelAnimationFrame|clearTimeout|clearInterval|clearImmediate)\s*\(/g;
+
 /** A call to a destructive/settling name inside a line (used for async-gap detection). */
 export const DESTRUCTIVE_CALL =
-  /\b(?:delete|clear|complete|reset|remove|drop|close|destroy|purge|cancel|abort|forget|release|evict|finish|prune|expire)[A-Z_]\w*\s*\(/;
+  /(?:\.(?:delete|clear|close|remove|drop|destroy|purge|cancel|abort|forget|release|evict|reset)\s*\(|\b(?:delete|clear|complete|reset|remove|drop|close|destroy|purge|cancel|abort|forget|release|evict|finish|prune|expire)[A-Z_]\w*\s*\()/;
+
+const isDestructiveCall = (line: string) => DESTRUCTIVE_CALL.test(line.replace(BENIGN_CLEANUP_CALL, ""));
+
+/**
+ * Finds the first same-hunk async gap where an added `await` line precedes a later added destructive call.
+ * Scoping to a single hunk avoids matching unrelated functions in the same file, and tracking hunk state
+ * avoids skipping added lines whose content begins with `++` (e.g. `+++i;`).
+ */
+export function findAsyncDestructiveGap(patch: string | undefined): { awaitLine: number; destroyLine: number } | null {
+  if (!patch) return null;
+  let inHunk = false;
+  let lineNo = 0;
+  let awaitLine: number | null = null;
+  for (const row of patch.split("\n")) {
+    const hdr = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(row);
+    if (hdr) {
+      inHunk = true;
+      lineNo = Number(hdr[1]) - 1;
+      awaitLine = null;
+      continue;
+    }
+    if (!inHunk) continue;
+    if (row.startsWith("-") || row.startsWith("\\")) continue;
+    lineNo++;
+    if (!row.startsWith("+")) continue;
+    const content = row.slice(1);
+    if (awaitLine !== null) {
+      if (isDestructiveCall(content)) return { awaitLine, destroyLine: lineNo };
+    } else if (/\bawait\b/.test(content)) {
+      awaitLine = lineNo;
+    }
+  }
+  return null;
+}
 
 /** Words indicating an unproven `consider` claim still touches a stateful/async/destructive boundary worth escalating. */
 const BOUNDARY_CLAIM_WORDS =
@@ -332,8 +369,7 @@ function tokenSignals(files: readonly ReviewFile[]): string[] {
       signals.push(`state handling in ${file.filename}`);
       continue;
     }
-    const awaitIdx = added.findIndex((line) => /\bawait\b/.test(line));
-    if (awaitIdx >= 0 && added.slice(awaitIdx).some((line) => DESTRUCTIVE_CALL.test(line))) {
+    if (findAsyncDestructiveGap(file.patch)) {
       signals.push(`async gap before destructive call in ${file.filename}`);
     }
   }

@@ -26,8 +26,8 @@ the 2026-11-07 Martian bench Wachiman posted 1.5 wrong findings per right one ([
 1. The batches run, their findings are merged, the confidence rule and deduplication run, and only
    then the verifier is called. It is one call per review, never one per batch.
 2. `selectCandidates` (`src/verify.ts`) takes each finding at or above `WACHIMAN_VERIFY_MIN_SEVERITY`
-   that is not `info`. When `WACHIMAN_VERIFY_RISK_GATE` is on (default when `WACHIMAN_VERIFY_MIN_SEVERITY`
-   is unset) and the pull request has 4 or fewer eligible findings (`VERIFY_RISK_GATE_VOLUME`), it skips
+   that is not `info`. When `WACHIMAN_VERIFY_RISK_GATE` is on (default) and `WACHIMAN_VERIFY_MIN_SEVERITY`
+   is `consider`, if the pull request has 4 or fewer eligible findings (`VERIFY_RISK_GATE_VOLUME`), it skips
    high-confidence `consider` findings on changed files while still verifying every `blocker`, `fix`,
    `low`/`medium`-confidence finding, `outside`-file finding, and every finding on larger-volume PRs (> 4).
    Skipped findings stay posted as written (`unverified`). No candidates, no call.
@@ -54,8 +54,8 @@ the 2026-11-07 Martian bench Wachiman posted 1.5 wrong findings per right one ([
 | `WACHIMAN_VERIFY_BUDGET_USD` | `1` | Out of `WACHIMAN_BUDGET_USD`, at most half of it | The reserve is taken before the batches start, so they get less | Goes with the verifier |
 | `WACHIMAN_VERIFIER_MODEL` | `claude-opus-5-5` for Claude Code, none for Codex | Environment, then `verifier_model` in `.wachiman.yml` read at the base, then the default | The call runs on this model at `WACHIMAN_VERIFIER_EFFORT` (default `medium`), whatever `effort` says | Not retired |
 | `WACHIMAN_VERIFIER_EFFORT` | `medium` | Environment (`low`, `medium`, `high`, `xhigh`, `max`) | Reasoning effort passed to the verifier adapter | Not retired |
-| `WACHIMAN_VERIFY_MIN_SEVERITY` | `consider` | Environment | `fix` leaves `consider` findings unverified; `blocker` verifies only blockers. Unverified findings are posted as written. Setting it disables `WACHIMAN_VERIFY_RISK_GATE` unless that flag is set explicitly. Blockers stay in: nothing shows they are less often wrong ([record](../research/2026-12-11-verify-record.md#why-every-severity-above-info-blockers-included)) | Not retired |
-| `WACHIMAN_VERIFY_RISK_GATE` | On when `WACHIMAN_VERIFY_MIN_SEVERITY` is unset; off otherwise | Environment (`1`, `true`, `0`, `false`) | Skips high-confidence `consider` findings on changed files when there are 4 or fewer non-`info` findings; always verifies `blocker`, `fix`, `low`/`medium` confidence, `outside` findings, and PRs with > 4 findings | Not retired |
+| `WACHIMAN_VERIFY_MIN_SEVERITY` | `consider` | Environment | `fix` leaves `consider` findings unverified; `blocker` verifies only blockers. Unverified findings are posted as written. Blockers stay in: nothing shows they are less often wrong ([record](../research/2026-12-11-verify-record.md#why-every-severity-above-info-blockers-included)) | Not retired |
+| `WACHIMAN_VERIFY_RISK_GATE` | On | Environment (`1`, `true`, `0`, `false`) | With `WACHIMAN_VERIFY_MIN_SEVERITY=consider`, skips high-confidence `consider` findings on changed files when there are 4 or fewer non-`info` findings; always verifies `blocker`, `fix`, `low`/`medium` confidence, `outside` findings, and PRs with > 4 findings | Not retired |
 
 ## Contracts
 

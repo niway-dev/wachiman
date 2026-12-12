@@ -987,4 +987,36 @@ describe("lock-guarded fields the changed method uses", () => {
     const handler = graph.symbols.find((s) => s.name === "bigHandler")!;
     expect(handler.siblingCallers).toEqual([]);
   });
+
+  test("AST interface fallback rejects unrelated generic methods and mismatched parameter arity", async () => {
+    const files = {
+      "pkg/mgr/mgr.go": [
+        "package mgr",
+        "type Closer interface { Close() error }",
+        "type Launcher interface { StartChat(id string, force bool) error }",
+        "type Manager struct { c Closer; l Launcher }",
+        "func (m *Manager) Stop(id string) error {",
+        "\t_ = m.l.StartChat(id, true)",
+        "\treturn m.c.Close()",
+        "}",
+      ].join("\n"),
+      "pkg/unrelated/db.go": [
+        "package unrelated",
+        "type DB struct{}",
+        "func (d *DB) Close() error { return nil }",
+        "func (d *DB) StartChat(id string) error { return nil }",
+      ].join("\n"),
+    };
+    const diff = [
+      "+++ b/pkg/mgr/mgr.go",
+      "@@ -6,2 +6,2 @@",
+      "-\t_ = id",
+      "-\treturn nil",
+      "+\t_ = m.l.StartChat(id, true)",
+      "+\treturn m.c.Close()",
+    ].join("\n");
+    const graph = await graphOf(files, diff);
+    const stop = graph.symbols.find((s) => s.name === "Stop")!;
+    expect(stop.uses.some((u) => u.file === "pkg/unrelated/db.go")).toBe(false);
+  });
 });

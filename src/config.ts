@@ -175,8 +175,8 @@ export interface EngineConfig {
    */
   verifyMinSeverity: VerifyMinSeverity;
   /**
-   * `WACHIMAN_VERIFY_RISK_GATE`: when on (default when `WACHIMAN_VERIFY_MIN_SEVERITY` is unset), skip verifying
-   * high-confidence `consider` findings on changed files when a PR has 4 or fewer findings, saving Opus calls on routine nits.
+   * `WACHIMAN_VERIFY_RISK_GATE`: when on (default), skip verifying high-confidence `consider` findings on changed
+   * files when a PR has 4 or fewer findings (and `WACHIMAN_VERIFY_MIN_SEVERITY` is `consider`), saving Opus calls on routine nits.
    */
   verifyRiskGate: boolean;
   /** `WACHIMAN_VERIFIER_EFFORT`: reasoning effort for the verifier call (default `medium`, matching Opus high at ~22% lower cost). */
@@ -460,8 +460,7 @@ export function loadConfig(env: Env, warn: (line: string) => void = console.erro
   if (verifyRiskGateRaw !== undefined && !["0", "1", "true", "false"].includes(verifyRiskGateRaw)) {
     throw new UsageError(`WACHIMAN_VERIFY_RISK_GATE must be 1, true, 0 or false, got "${verifyRiskGateRaw}".`);
   }
-  const verifyRiskGate =
-    verifyRiskGateRaw !== undefined ? verifyRiskGateRaw === "1" || verifyRiskGateRaw === "true" : verifyMinSeverityEnv === undefined;
+  const verifyRiskGate = verifyRiskGateRaw === undefined ? true : verifyRiskGateRaw === "1" || verifyRiskGateRaw === "true";
   const verifierEffortRaw = get("VERIFIER_EFFORT") ?? DEFAULT_VERIFIER_EFFORT;
   if (!(EFFORTS as readonly string[]).includes(verifierEffortRaw)) {
     throw new UsageError(`WACHIMAN_VERIFIER_EFFORT must be one of ${EFFORTS.join(", ")}, got "${verifierEffortRaw}".`);

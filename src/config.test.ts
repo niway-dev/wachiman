@@ -121,12 +121,13 @@ describe("loadConfig", () => {
     }
   });
 
-  test("WACHIMAN_VERIFY_RISK_GATE defaults on when WACHIMAN_VERIFY_MIN_SEVERITY is unset, off when set, and honors explicit values", () => {
+  test("WACHIMAN_VERIFY_RISK_GATE defaults on regardless of WACHIMAN_VERIFY_MIN_SEVERITY and honors explicit values", () => {
     expect(load({}).config.verifyRiskGate).toBe(true);
-    expect(load({ WACHIMAN_VERIFY_MIN_SEVERITY: "consider" }).config.verifyRiskGate).toBe(false);
-    expect(load({ WACHIMAN_VERIFY_MIN_SEVERITY: "fix" }).config.verifyRiskGate).toBe(false);
+    expect(load({ WACHIMAN_VERIFY_MIN_SEVERITY: "consider" }).config.verifyRiskGate).toBe(true);
+    expect(load({ WACHIMAN_VERIFY_MIN_SEVERITY: "fix" }).config.verifyRiskGate).toBe(true);
     expect(load({ WACHIMAN_VERIFY_RISK_GATE: "0" }).config.verifyRiskGate).toBe(false);
     expect(load({ WACHIMAN_VERIFY_RISK_GATE: "false" }).config.verifyRiskGate).toBe(false);
+    expect(load({ WACHIMAN_VERIFY_MIN_SEVERITY: "consider", WACHIMAN_VERIFY_RISK_GATE: "0" }).config.verifyRiskGate).toBe(false);
     expect(load({ WACHIMAN_VERIFY_MIN_SEVERITY: "consider", WACHIMAN_VERIFY_RISK_GATE: "1" }).config.verifyRiskGate).toBe(true);
     expect(() => load({ WACHIMAN_VERIFY_RISK_GATE: "yes" })).toThrow(/WACHIMAN_VERIFY_RISK_GATE must be 1, true, 0 or false/);
   });

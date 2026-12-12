@@ -153,8 +153,10 @@ describe("the context graph through the engine, against a fake provider", () => 
     const tier = logs.find((l) => l.startsWith("adaptive squad: tier="));
     expect(tier).toContain("tier=exhaustive");
     expect(tier).toMatch(/lock/i);
-    // Sharp unheld-lock danger signal bypasses the Lead call ($0 routing) and directly dispatches a `between` specialist.
+    // FakeProvider returns no open contracts and no unproven claims, so the pinned unheld-lock danger
+    // bypasses the Lead call ($0 routing) and directly dispatches a `between` specialist.
     expect(logs.some((l) => l.includes("direct dispatch") && l.includes("skipped lead"))).toBe(true);
+    expect(provider.requests.some((r) => requestPromptText(r).includes("## Your task: lead detective"))).toBe(false);
     expect(
       provider.requests.some(
         (r) => requestPromptText(r).includes("## Your task: specialist") && requestPromptText(r).includes("Playbook `between`"),

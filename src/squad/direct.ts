@@ -11,7 +11,7 @@
 import type { Contract } from "../contracts";
 import type { ContextGraph } from "../context-graph/build";
 import type { FileKind, ReviewFile } from "../engine";
-import { admitsWindow, DESTRUCTIVE_CALL, STRONG_TOKEN, type EscalationTier, type UnprovenClaim } from "./gate";
+import { admitsWindow, findAsyncDestructiveGap, STRONG_TOKEN, type EscalationTier, type UnprovenClaim } from "./gate";
 import type { LeadTask } from "./prompts";
 
 export interface DirectTaskPlan {
@@ -36,16 +36,18 @@ export interface DirectTaskInput {
 /** First added new-side line number in a unified diff patch matching `predicate`, or the first added line. */
 function firstAddedLine(patch: string | undefined, predicate?: (line: string) => boolean): number {
   if (!patch) return 1;
+  let inHunk = false;
   let lineNo = 0;
   let fallback = 0;
   for (const row of patch.split("\n")) {
     const hdr = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(row);
     if (hdr) {
+      inHunk = true;
       lineNo = Number(hdr[1]) - 1;
       continue;
     }
-    if (row.startsWith("+++") || row.startsWith("---")) continue;
-    if (row.startsWith("-")) continue;
+    if (!inHunk) continue;
+    if (row.startsWith("-") || row.startsWith("\\")) continue;
     lineNo++;
     if (row.startsWith("+")) {
       const content = row.slice(1);
@@ -166,18 +168,11 @@ export function buildDirectTaskPlan(input: DirectTaskInput): DirectTaskPlan {
     });
   }
 
-  // 6. Async await followed by a destructive/settling call -> `between` playbook task.
+  // 6. Async await followed by a destructive/settling call in the same hunk -> `between` playbook task.
   for (const file of production) {
-    if (!file.patch) continue;
-    const added = file.patch
-      .split("\n")
-      .filter((row) => row.startsWith("+") && !row.startsWith("+++"))
-      .map((row) => row.slice(1));
-    const awaitIdx = added.findIndex((l) => /\bawait\b/.test(l));
-    if (awaitIdx < 0) continue;
-    if (!added.slice(awaitIdx).some((l) => DESTRUCTIVE_CALL.test(l))) continue;
-    const awaitLine = firstAddedLine(file.patch, (l) => /\bawait\b/.test(l));
-    const destroyLine = firstAddedLine(file.patch, (l) => DESTRUCTIVE_CALL.test(l));
+    const gap = findAsyncDestructiveGap(file.patch);
+    if (!gap) continue;
+    const { awaitLine, destroyLine } = gap;
     pushTask({
       start: `${file.filename}:${awaitLine}`,
       other_side: `${file.filename}:${destroyLine}`,
