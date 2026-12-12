@@ -23,12 +23,16 @@ lead and specialists on a risky change. The user reference is in
 1. The mode is read once per run (see Modes & flags). `patrol-v2` and `detective` parse as `patrol` and print
    one retirement notice each (`RETIRED_MODES`, `src/lenses.ts`); an unknown value warns and runs as `patrol`.
 2. Unless `WACHIMAN_EXP_PROMPT=v1`, the run is Patrol v2 (`reviewOptionsOf`, `src/engine.ts`): the lean
-   prompt (`src/prompt-v2.ts`) plus the ledger. When a repository's own prompt runs "instead" of patrol's task,
-   the lean prompt leaves the ledger section out, but the schema and the check still ask for the ledger.
+   prompt (`src/prompt-v2.ts`) plus the ledger. Its review task lists seven short gap-kind prompts
+   (`GAP_KIND_PROMPTS`: outside the diff, between steps, partial failure, external rules, UI control
+   and handler, part and whole, and redaction). When a repository's own prompt runs "instead" of
+   patrol's task, the lean prompt leaves the ledger section out, but the schema and the check still
+   ask for the ledger.
 3. The engine lists each batch's hunks `H1..Hn` from the patch's `@@` headers (`enumerateHunks`). The output
    must cover every one, with several claims per hunk, each `finding`, `safe`, `trivial` or `unproven`,
-   checked against six invariant axes (atomicity and ordering, ownership and lifecycle, bounds and edge
-   inputs, cleanup and rollback, concurrency and races, identity and totals; `src/hunk-ledger-prompt.ts`).
+   checked against seven invariant axes (atomicity and ordering, ownership and lifecycle, bounds and edge
+   inputs, cleanup and rollback, concurrency and races, identity and totals, redaction and encoding;
+   `src/hunk-ledger-prompt.ts`).
    Two defects may not be merged into one finding.
 4. A hunk left uncovered, with the files that own it, joins the batch's single retry: one retry budget for
    missing files and missing hunks.
