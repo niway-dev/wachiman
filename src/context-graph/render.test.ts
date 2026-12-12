@@ -665,7 +665,6 @@ describe("structural anomalies, priority under budget, skeletons and breadcrumbs
     });
     const graph = graphWith([prod, flagged, other], { anomalies: [{ ...anomaly, symbol: "TestRun", file: "src/service.test.ts" }] });
     const full = bytes(renderContextGraph(graph));
-    // The first budget at which the other non-production symbol goes: the production symbol and the flagged one both stay.
     let text = "";
     for (let budget = full - 1; budget > 0 && !text.includes("dropped test and generated symbols"); budget--)
       text = renderContextGraph(graph, budget);
@@ -695,15 +694,29 @@ describe("structural anomalies, priority under budget, skeletons and breadcrumbs
         endLine: i * 10 + 4,
       }),
     );
+    // An unflagged test symbol makes the non-production drop change the render, so the drop (and the branch under test) applies.
+    const unflagged = symbolFact({
+      file: "src/other.test.ts",
+      name: "TestOther",
+      signature: "function TestOther() {",
+      startLine: 1,
+      endLine: 4,
+    });
     const anomalies = flagged.map((s) => ({ ...anomaly, symbol: s.name, file: s.file }));
-    const graph = graphWith([...many, ...flagged], { anomalies });
+    const graph = graphWith([...many, ...flagged, unflagged], { anomalies });
     const full = bytes(renderContextGraph(graph));
+    // Only the last loop of the trim (symbols down to 1) cuts a flagged symbol, so scan down to the first budget where one is missing.
+    const shownIn = (t: string) => [...many, ...flagged].filter((s) => t.includes(`changed: ${s.signature}`));
     let text = "";
-    for (let budget = full - 1; budget > 0 && !text.includes("trailing symbols"); budget--) text = renderContextGraph(graph, budget);
-    const cut = [...flagged].filter((s) => !text.includes(`changed: function ${s.name}()`));
+    for (let budget = full - 1; budget > 0; budget--) {
+      text = renderContextGraph(graph, budget);
+      if (flagged.some((s) => !text.includes(`changed: ${s.signature}`))) break;
+    }
+    const cut = flagged.filter((s) => !text.includes(`changed: ${s.signature}`));
+    expect(cut.length).toBeGreaterThan(0);
     const counted = Number(text.match(/(\d+) more changed symbols not shown/)?.[1] ?? 0);
-    const shownProduction = many.filter((s) => text.includes(`changed: export function ${s.name}()`)).length;
-    expect(counted).toBe(cut.length + (many.length - shownProduction));
+    expect(text).toContain("dropped test and generated symbols");
+    expect(counted).toBe(many.length + flagged.length - shownIn(text).length);
   });
 
   test("over budget, state writers, asymmetric siblings and implementations outlive the routine helper bodies", () => {
