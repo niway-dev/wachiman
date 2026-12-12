@@ -57,10 +57,12 @@ const temp = (prefix: string) => {
   temps.push(dir);
   return dir;
 };
+// Removing every temp repo of the file can take longer than Bun's 5 s default hook timeout on a
+// loaded CI runner (shard 1 hit "a beforeEach/afterEach hook timed out" here after 8.8 s).
 afterAll(() => {
   removeTempRepos();
   for (const dir of temps) rmSync(dir, { recursive: true, force: true });
-});
+}, 60_000);
 
 const USAGE_LOG_FILES = ["usage.sqlite", "usage.sqlite-wal", "usage.sqlite-shm"];
 const beyondUsageLog = (wachimanHome: string) =>
