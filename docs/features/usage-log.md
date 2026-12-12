@@ -107,7 +107,8 @@ user page, with every stored and never-stored field, is [usage-log.md](../usage-
   a file named by id is not offered to the others. The run files are read first, then the spill files of
   processes that are gone are applied (`local` ends its usage run before it saves the file, so a file
   read first is already in `runs` or in a spill file); the spill file of a process still running is
-  skipped, so its live row can arrive later as a twin, which `usage repair` removes.
+  skipped, so its live row can arrive later as a twin, which `usage repair` removes. A spill line is
+  never applied over a forget.
   *Rejected:* matching on `started_at` alone (concurrent loop lenses collide); a hash of the live row
   (the file never held it). *Reopen when:* a twin is found outside the window, or two different runs
   match.
