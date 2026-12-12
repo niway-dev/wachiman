@@ -312,7 +312,6 @@ describe("Arm D prompt", () => {
   });
 
   test("is materially shorter than the released prompt, with the new guidance included", () => {
-    // The base prompt: no opt-in paragraph, one part. The guidance Arm D adds (targeted reading, proof, seven gap kinds) is counted.
     const oneLegacy = prompt(MINIMAL, ONE_FILE, false, 1);
     const oneLean = prompt({ ...V2(MINIMAL), everyFile: "- src/a.ts +2 −1", dropped: 0 }, ONE_FILE, false, 1);
     expect(oneLean.length).toBeLessThan(oneLegacy.length * 0.9);

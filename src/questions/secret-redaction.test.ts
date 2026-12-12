@@ -82,10 +82,19 @@ describe("secret-redaction question", () => {
         ),
       ).toBe(true);
     });
+
+    test("private underscore and camelCase redaction/sanitization helpers", () => {
+      expect(applies(["def _redact(value):", "  return {k: _redact(v) for k, v in value.items()}"], "src/scrub.py")).toBe(true);
+      expect(applies(["def _scrub_value(obj):", "  if isinstance(obj, dict): return obj.items()"], "src/scrub.py")).toBe(true);
+      expect(applies(["function deepRedact(x: Record<string, unknown>) {", "  return Object.entries(x);", "}"], "src/log.ts")).toBe(true);
+      expect(applies(["function applyScrub(token: string) { return token; }"], "src/log.ts")).toBe(true);
+      expect(applies(["def deep_sanitize(d):", "  return {k: v for k, v in d.items()}"], "src/events.py")).toBe(true);
+      expect(applies(["function _mask_token(s: string) { return s.replace(/\\w+/, '***'); }"], "src/auth.ts")).toBe(true);
+    });
   });
 
   describe("stays quiet on clean non-redaction code, tests, docs and comments", () => {
-    test("normal dict/object transforms and non-secret regexes", () => {
+    test("normal dict/object transforms, non-secret regexes, and false-positive near misses", () => {
       expect(
         applies(
           ["def normalize_counts(value):", "  if isinstance(value, dict):", "    return {k: int(v) for k, v in value.items()}"],
@@ -97,6 +106,26 @@ describe("secret-redaction question", () => {
       expect(applies(["export function sanitizeFilename(name: string) { return name.replace(/[^a-z0-9]/gi, '_'); }"], "src/files.ts")).toBe(
         false,
       );
+      expect(applies(["const pk_url_kwarg = 'id';", "const pattern = /^[a-z]+$/;"], "src/views.py")).toBe(false);
+      expect(applies(["const out = redactLabel(x).replace('a', 'b');"], "src/ui.ts")).toBe(false);
+    });
+
+    test("cues farther apart than the proximity window stay quiet", () => {
+      const filler = Array.from({ length: 45 }, (_, i) => `const x${i} = ${i};`);
+      expect(applies(["function sanitizeHtml(s: string) { return s; }", ...filler, "const ks = Object.keys(obj);"], "src/view.ts")).toBe(
+        false,
+      );
+      expect(applies(["const re = /^[a-z]+$/;", ...filler, "const token = 'whsec_test';"], "src/app.ts")).toBe(false);
+    });
+
+    test("minified lines are skipped and pathological bracket lines stay linear", () => {
+      const minified = `const SECRETS = re.compile(r'(whsec_)[A-Za-z0-9+/=_-]{32,}')${" ".repeat(500)}`;
+      expect(applies([minified], "src/bundle.js")).toBe(false);
+
+      const pathological = `const x = /${"[a]".repeat(60)}`;
+      const start = performance.now();
+      expect(applies([pathological], "src/table.js")).toBe(false);
+      expect(performance.now() - start).toBeLessThan(100);
     });
 
     test("test files, markdown, config, and comment-only lines", () => {
