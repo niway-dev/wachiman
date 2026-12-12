@@ -221,6 +221,57 @@ const WRAPPER_LINES = 12;
 /** Lines kept before a sibling call. */
 const SIBLING_CONTEXT_LINES = 6;
 const UNHELD_SHARE = 0.2;
+/** Lines of the compressed skeleton shown for a callee longer than the body cap. */
+const SKELETON_LINES = 25;
+/** Lines whose shape the skeleton keeps, most important first: what locks, spawns, writes or stores, then what fails, then any call. */
+const SKELETON_TIERS: RegExp[] = [
+  /\.(?:R?Lock|R?Unlock|TryLock)\(|(?:^|[\s;{(])go\s+\S|\bawait\b|\basync\b|\bsetTimeout\(|\bPromise\.|\.then\(|<-|\b\w+(?:\.\w+|\[[^\]]+\])+\s*(?:[+\-*/%&|^]?=(?![=>])|\+\+|--)|\b(?:db|tx|store|repo|repository|conn|cache|queries|sql)\w*\.\w+\(|\.(?:Exec|Query|QueryRow|Begin|Commit|Rollback|Save|Put|Upsert|Insert|Update|Delete|Remove|Set|Store|Write)\w*\(/,
+  /\bif\s+err\s*(?:!=|:=)|\breturn\b[^\n]*\berr\b|\bthrow\b|\bpanic\(|\bfmt\.Errorf\(|\berrors\.(?:New|Wrap)|\bcatch\b|\.catch\(/,
+  /(?<![\w$])(?!(?:if|for|switch|while|func|return|select|catch)\b)[A-Za-z_$][\w$]*\(/,
+];
+/** A type or file of a test double: its implementation says nothing about production behavior. */
+const MOCK_FILE = /(?:^|[/_.-])(?:mocks?|fakes?|stubs?|testing|testdata)(?:[/_.-]|$)/i;
+const MOCK_TYPE = /^(?:[Mm]ock|[Ff]ake|[Ss]tub)(?=[A-Z_]|$)|(?:Mock|Fake|Stub|Spy)$/;
+
+/**
+ * A compressed call and mutation skeleton of a definition: its first line, the lines that lock, spawn, write state, store,
+ * fail or call, in source order, and its closing line, with a `// … N lines` marker where lines were left out. At most
+ * `SKELETON_LINES` lines. Null when no line besides the signature and the closing one has such a shape: the caller cuts instead.
+ */
+export function skeletonOf(lines: readonly string[], cap = SKELETON_LINES): string[] | null {
+  if (lines.length <= cap) return null;
+  const last = lines.length - 1;
+  const closes = /^\s*[})\]]+[;,]?\s*$/.test(lines[last]!);
+  const ranked: { index: number; tier: number }[] = [];
+  for (let i = 1; i < (closes ? last : lines.length); i++) {
+    const text = lines[i]!;
+    if (/^\s*(?:\/\/|\/\*|\*|#)/.test(text)) continue;
+    const tier = SKELETON_TIERS.findIndex((re) => re.test(text));
+    if (tier >= 0) ranked.push({ index: i, tier });
+  }
+  if (ranked.length === 0) return null;
+  ranked.sort((a, b) => a.tier - b.tier || a.index - b.index);
+  const render = (take: number) => {
+    const picked = ranked
+      .slice(0, take)
+      .map((r) => r.index)
+      .sort((a, b) => a - b);
+    const out = [lines[0]!];
+    let previous = 0;
+    for (const i of [...picked, ...(closes ? [last] : [])]) {
+      if (i - previous > 1) out.push(`${/^\s*/.exec(lines[i]!)![0]}// … ${i - previous - 1} lines`);
+      out.push(lines[i]!);
+      previous = i;
+    }
+    return out;
+  };
+  for (let take = Math.min(ranked.length, cap); take > 0; take--) {
+    const out = render(take);
+    if (out.length <= cap) return out;
+  }
+  return null;
+}
+
 /** Files searched for the writers of one field. */
 const WRITER_FILES = 200;
 /** A field with this many references or more is too widely used to search for its writers at all (build time). */
@@ -242,6 +293,7 @@ const escapeRe = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const byPlace = (a: { file: string; line: number }, b: { file: string; line: number }) =>
   a.file < b.file ? -1 : a.file > b.file ? 1 : a.line - b.line;
 const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+const byPlace2 = (a: Def, b: Def) => byPlace({ file: a.file, line: a.startLine }, { file: b.file, line: b.startLine });
 
 const STRUCT_KEYWORDS = new Set([
   "if",
@@ -401,18 +453,22 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
       if (!res) return { kind: "unresolved" };
       // Proved to be defined outside the repository: not one of the candidates, so not ambiguous either.
       if (res.kind === "external") return { kind: "external" };
-      const { loc } = res;
-      const here = (index.defsByFile.get(loc.file) ?? []).filter(
-        (d) => d.kind !== "field" && loc.line >= d.startLine && loc.line <= d.endLine,
-      );
-      const named = here.filter((d) => d.name === name);
-      const pool = named.length > 0 ? named : here;
-      const def = pool.sort((a, b) => a.endLine - a.startLine - (b.endLine - b.startLine))[0];
+      const def = defAt(res.loc, name);
       return def ? { kind: "def", def } : { kind: "unresolved" };
     } catch {
       return { kind: "unresolved" };
     }
   };
+
+  /** The smallest definition of the file that holds `loc`, preferring one named `name`. */
+  function defAt(loc: { file: string; line: number }, name: string): Def | null {
+    const here = (index.defsByFile.get(loc.file) ?? []).filter(
+      (d) => d.kind !== "field" && loc.line >= d.startLine && loc.line <= d.endLine,
+    );
+    const named = here.filter((d) => d.name === name);
+    const pool = named.length > 0 ? named : here;
+    return pool.sort((a, b) => a.endLine - a.startLine - (b.endLine - b.startLine))[0] ?? null;
+  }
 
   const changed = rankChangedSymbols(changedSymbols(index, input.diff));
   const kept = changed.slice(0, caps.symbols);
@@ -487,6 +543,7 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
     const uses: UseFact[] = [];
     const ambiguous: AmbiguousUse[] = [];
     const seenUse = new Set<string>();
+    const interfaceRef = new Map<string, Ref>();
     const seenAmbiguous = new Set<string>();
     const ownRefs = (refsInFile.get(def.file) ?? []).filter(
       (r) => changedLines.has(r.line) && !(r.name === def.name && r.qualifier === null),
@@ -528,11 +585,27 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
         uses.push({ ...useOf(target, 0, provenance), body: [], bodyCut: false, inDiff: true });
         continue;
       }
-      uses.push(useOf(target, caps.bodyLines, provenance));
+      uses.push(useOf(target, caps.bodyLines, provenance, true));
+      if (target.kind === "interface_method") interfaceRef.set(key, ref);
     }
     uses.sort((a, b) => byPlace({ file: a.file, line: a.startLine }, { file: b.file, line: b.startLine }));
     const usesOmitted = Math.max(0, uses.length - caps.uses);
     uses.length -= usesOmitted;
+    // A call through an interface lands on a signature: the concrete code behind it follows the signature.
+    const pierced: UseFact[] = [];
+    for (const use of uses) {
+      pierced.push(use);
+      const ref = use.kind === "interface_method" ? interfaceRef.get(`${use.file}\0${use.kind}\0${use.name}\0${use.startLine}`) : undefined;
+      if (!ref) continue;
+      for (const impl of await implementationsOf(use, ref)) {
+        const key = `${impl.file}\0${impl.kind}\0${impl.name}\0${impl.startLine}`;
+        if (!seenUse.has(key)) {
+          seenUse.add(key);
+          pierced.push(impl);
+        }
+      }
+    }
+    uses.splice(0, uses.length, ...pierced);
 
     const logic = tier === 0;
     const hop2 = logic ? secondHops(def, uses) : [];
@@ -566,17 +639,84 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
       }));
   }
 
-  function useOf(target: Def, bodyLines: number, provenance: Provenance): UseFact {
+  function useOf(target: Def, bodyLines: number, provenance: Provenance, compress = false): UseFact {
     const all = (linesOf(target.file) ?? []).slice(target.startLine - 1, target.endLine);
-    return {
-      name: target.name,
-      kind: target.kind,
-      ...span(target),
-      signature: signatureOf(target),
-      body: all.slice(0, bodyLines).map(clip),
-      bodyCut: all.length > bodyLines,
-      provenance,
+    const base = { name: target.name, kind: target.kind, ...span(target), signature: signatureOf(target), provenance };
+    if (compress && all.length > bodyLines) {
+      const skeleton = skeletonOf(all.map(clip));
+      if (skeleton) return { ...base, body: skeleton, bodyCut: true, skeleton: true };
+    }
+    return { ...base, body: all.slice(0, bodyLines).map(clip), bodyCut: all.length > bodyLines };
+  }
+
+  function isMockImplementation(d: Def): boolean {
+    return isTestFile(d.file) || MOCK_FILE.test(d.file) || MOCK_TYPE.test(d.container ?? "");
+  }
+
+  /** The concrete methods of the production types that hold every method of the interface `iface` is a method of, by the index alone. */
+  function structuralImplementations(iface: Def): Def[] {
+    const interfaceName = iface.container;
+    if (!interfaceName) return [];
+    const dirOf = (f: string) => index.packageByFile.get(f) ?? f.slice(0, f.lastIndexOf("/"));
+    const required = (index.defsByFile.get(iface.file) ?? [])
+      .filter((d) => d.kind === "interface_method" && d.container === interfaceName)
+      .map((d) => d.name);
+    return (index.defsByName.get(iface.name) ?? []).filter((m) => {
+      if (m.kind !== "method" || !m.container || m.container === interfaceName) return false;
+      const have = new Set((methodsByContainer.get(m.container) ?? []).filter((x) => dirOf(x.file) === dirOf(m.file)).map((x) => x.name));
+      return required.every((name) => have.has(name));
+    });
+  }
+
+  /**
+   * Up to `caps.implementations` production implementations of the interface method `use` stands for, called at `ref`:
+   * the language server's answer first, then, when it is absent, capped or empty, the types of the index that hold every
+   * method of the interface. Test doubles are left out. What is left over is named in the frontier.
+   */
+  async function implementationsOf(use: UseFact, ref: Ref): Promise<UseFact[]> {
+    const iface = (index.defsByFile.get(use.file) ?? []).find(
+      (d) => d.kind === "interface_method" && d.startLine === use.startLine && d.name === use.name,
+    );
+    const label = `${iface?.container ?? "interface"}.${use.name}`;
+    let provenance: Provenance = "lsp";
+    let defs: Def[] = [];
+    if (input.resolver?.implementation) {
+      if (resolverCalls >= caps.resolverCalls) {
+        frontierNow.push({
+          kind: "resolver_capped",
+          target: label,
+          file: ref.file,
+          line: ref.line,
+          detail: `${label} was not sent to the language server for its implementations: its ${caps.resolverCalls} questions were used`,
+        });
+      } else {
+        resolverCalls++;
+        const places = await input.resolver.implementation(ref.file, ref.line, ref.column).catch(() => null);
+        defs = (places ?? []).map((loc) => defAt(loc, use.name)).filter((d): d is Def => d !== null && d.kind === "method");
+      }
+    }
+    const production = (list: Def[]) => {
+      const seen = new Set<string>();
+      return list
+        .filter((d) => !isMockImplementation(d) && !(d.file === use.file && d.startLine === use.startLine))
+        .filter((d) => (seen.has(keyOf(d)) ? false : (seen.add(keyOf(d)), true)))
+        .sort(byPlace2);
     };
+    let found = production(defs);
+    if (found.length === 0) {
+      provenance = "ast";
+      found = iface ? production(structuralImplementations(iface)) : [];
+    }
+    if (found.length > caps.implementations) {
+      frontierNow.push({
+        kind: "interface_impls_capped",
+        target: label,
+        file: ref.file,
+        line: ref.line,
+        detail: `${label} has ${found.length} production implementations; ${caps.implementations} are shown`,
+      });
+    }
+    return found.slice(0, caps.implementations).map((d) => ({ ...useOf(d, caps.bodyLines, provenance, true), implementationOf: label }));
   }
 
   /** The repository definition a call names, by the syntax index alone (no language server), or null. */

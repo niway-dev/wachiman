@@ -950,3 +950,198 @@ describe("module-level mutable state tested in a changed guard", () => {
     expect(run.stateWriters).toEqual([]);
   });
 });
+
+describe("a call through an interface method", () => {
+  const impl = (type: string, extra = "") =>
+    rows([
+      "package store",
+      "",
+      `type ${type} struct{}`,
+      "",
+      `func (s *${type}) Save(id string) error {`,
+      "\treturn nil",
+      "}",
+      ...(extra ? ["", extra] : []),
+    ]);
+  const repo = (types: string[], mockLike: string[] = []): Record<string, string> => ({
+    "pkg/store/iface.go": rows(["package store", "", "type Saver interface {", "\tSave(id string) error", "\tClose() error", "}"]),
+    ...Object.fromEntries(
+      types.map((t) => [`pkg/store/${t.toLowerCase()}.go`, impl(t, `func (s *${t}) Close() error {\n\treturn nil\n}`)]),
+    ),
+    ...Object.fromEntries(
+      mockLike.map((t) => [`pkg/store/${t.toLowerCase()}.go`, impl(t, `func (s *${t}) Close() error {\n\treturn nil\n}`)]),
+    ),
+    "pkg/store/partial.go": rows([
+      "package store",
+      "",
+      "type Partial struct{}",
+      "",
+      "func (p *Partial) Save(id string) error {",
+      "\treturn nil",
+      "}",
+    ]),
+    "pkg/store/saver_test.go": rows([
+      "package store",
+      "",
+      "type testSaver struct{}",
+      "",
+      "func (s *testSaver) Save(id string) error {",
+      "\treturn nil",
+      "}",
+      "",
+      "func (s *testSaver) Close() error {",
+      "\treturn nil",
+      "}",
+    ]),
+    "pkg/svc/svc.go": rows([
+      "package svc",
+      "",
+      'import "example.com/app/pkg/store"',
+      "",
+      "func Do(s store.Saver, id string) error {",
+      "\treturn s.Save(id)",
+      "}",
+    ]),
+  });
+  const svcDiff = oneLine("pkg/svc/svc.go", 6, '\treturn s.Save("")', "\treturn s.Save(id)");
+
+  test("without a language server it takes the production types that hold every method of the interface", async () => {
+    const files = repo(["SQLSaver", "MemSaver"], ["MockSaver", "FakeSaver"]);
+    const doIt = (await graphOf(files, svcDiff)).symbols[0]!;
+    expect(doIt.uses.map((u) => [u.name, u.kind, u.file, u.provenance, u.implementationOf ?? null])).toEqual([
+      ["Save", "interface_method", "pkg/store/iface.go", "ast", null],
+      ["Save", "method", "pkg/store/memsaver.go", "ast", "Saver.Save"],
+      ["Save", "method", "pkg/store/sqlsaver.go", "ast", "Saver.Save"],
+    ]);
+    expect(doIt.frontier.filter((h) => h.kind === "interface_impls_capped")).toEqual([]);
+  });
+
+  test("more than two implementations show two and the frontier counts the rest", async () => {
+    const doIt = (await graphOf(repo(["AlphaSaver", "BetaSaver", "GammaSaver"]), svcDiff)).symbols[0]!;
+    expect(doIt.uses.filter((u) => u.implementationOf).map((u) => u.file)).toEqual(["pkg/store/alphasaver.go", "pkg/store/betasaver.go"]);
+    expect(doIt.frontier).toContainEqual({
+      kind: "interface_impls_capped",
+      target: "Saver.Save",
+      file: "pkg/svc/svc.go",
+      line: 6,
+      detail: "Saver.Save has 3 production implementations; 2 are shown",
+    });
+  });
+
+  test("the language server's implementations come first, with provenance lsp, and the question is asked at the call", async () => {
+    const asked: [string, number, number][] = [];
+    const resolver: Resolver = {
+      definition: async () => null,
+      implementation: async (file, line, col) => {
+        asked.push([file, line, col]);
+        return [{ file: "pkg/store/memsaver.go", line: 5, col: 13 }];
+      },
+    };
+    const doIt = (await graphOf(repo(["SQLSaver", "MemSaver"]), svcDiff, { resolver })).symbols[0]!;
+    expect(asked).toEqual([["pkg/svc/svc.go", 6, "\treturn s.Save(id)".indexOf("Save")]]);
+    expect(doIt.uses.filter((u) => u.implementationOf).map((u) => [u.file, u.provenance])).toEqual([["pkg/store/memsaver.go", "lsp"]]);
+  });
+
+  test("an implementation the language server places in a test or a mock is dropped, and an empty answer falls back to the index", async () => {
+    const files = repo(["SQLSaver"], ["MockSaver"]);
+    for (const answer of [
+      [{ file: "pkg/store/mocksaver.go", line: 5, col: 13 }],
+      [{ file: "pkg/store/saver_test.go", line: 5, col: 13 }],
+      null,
+    ]) {
+      const resolver: Resolver = { definition: async () => null, implementation: async () => answer };
+      const doIt = (await graphOf(files, svcDiff, { resolver })).symbols[0]!;
+      expect(doIt.uses.filter((u) => u.implementationOf).map((u) => [u.file, u.provenance])).toEqual([["pkg/store/sqlsaver.go", "ast"]]);
+    }
+  });
+
+  test("the implementation question counts against the language-server cap, and the frontier says when it is used up", async () => {
+    let asked = 0;
+    const resolver: Resolver = {
+      definition: async () => null,
+      implementation: async () => {
+        asked++;
+        return null;
+      },
+    };
+    const doIt = (await graphOf(repo(["SQLSaver"]), svcDiff, { resolver, caps: { resolverCalls: 0 } })).symbols[0]!;
+    expect(asked).toBe(0);
+    expect(doIt.uses.filter((u) => u.implementationOf)).toHaveLength(1);
+    expect(doIt.frontier.map((h) => h.kind)).toContain("resolver_capped");
+  });
+});
+
+describe("a callee longer than the body cap", () => {
+  const long = (inner: string[]) =>
+    rows([
+      "package store",
+      "",
+      "func Persist(s *Store, id string) error {",
+      ...Array.from({ length: 30 }, (_, i) => `\tx${i} := ${i}`),
+      ...inner,
+      ...Array.from({ length: 30 }, (_, i) => `\ty${i} := ${i}`),
+      "\treturn nil",
+      "}",
+    ]);
+  const files = (inner: string[]) => ({
+    "pkg/store/persist.go": long(inner),
+    "pkg/store/store.go": rows([
+      "package store",
+      "",
+      "type Store struct{}",
+      "",
+      "func (s *Store) Run(id string) error {",
+      "\treturn Persist(s, id)",
+      "}",
+    ]),
+  });
+  const diff = oneLine("pkg/store/store.go", 6, "\treturn Persist(nil, id)", "\treturn Persist(s, id)");
+  const INNER = [
+    "\ts.mu.Lock()",
+    "\tdefer s.mu.Unlock()",
+    "\ts.count++",
+    "\ts.items[id] = x1",
+    "\tif err := s.db.Exec(id); err != nil {",
+    '\t\treturn fmt.Errorf("persist: %w", err)',
+    "\t}",
+    "\tgo s.notify(id)",
+  ];
+
+  test("keeps the signature, lock operations, field writes, store calls, spawns and error returns, and marks it a skeleton", async () => {
+    const use = (await graphOf(files(INNER), diff)).symbols[0]!.uses[0]!;
+    expect(use.skeleton).toBe(true);
+    expect(use.bodyCut).toBe(true);
+    expect(use.body.length).toBeLessThanOrEqual(25);
+    expect(use.body[0]).toBe("func Persist(s *Store, id string) error {");
+    for (const kept of INNER.filter((l) => !/^\s*\}$/.test(l))) expect(use.body).toContain(kept);
+    expect(use.body.some((l) => l.includes("x7 :="))).toBe(false);
+    expect(use.body.some((l) => l.includes("…"))).toBe(true);
+    expect(use.body.at(-1)).toBe("}");
+  });
+
+  test("is the same on every run", async () => {
+    const a = (await graphOf(files(INNER), diff)).symbols[0]!.uses[0]!;
+    const b = (await graphOf(files(INNER), diff)).symbols[0]!.uses[0]!;
+    expect(JSON.stringify(a)).toBe(JSON.stringify(b));
+  });
+
+  test("a body of 40 lines or fewer stays whole, and one with nothing structural is cut at 40 as before", async () => {
+    const short = rows(["package store", "", "func Persist(s *Store, id string) error {", "\ts.mu.Lock()", "\treturn nil", "}"]);
+    const whole = (await graphOf({ ...files(INNER), "pkg/store/persist.go": short }, diff)).symbols[0]!.uses[0]!;
+    expect(whole.skeleton).toBeUndefined();
+    expect(whole.body).toHaveLength(4);
+    const plain = (await graphOf(files([]), diff)).symbols[0]!.uses[0]!;
+    expect(plain.skeleton).toBeUndefined();
+    expect(plain.body).toHaveLength(40);
+  });
+
+  test("names the cut in the frontier", async () => {
+    const symbol = (await graphOf(files(INNER), diff)).symbols[0]!;
+    expect(symbol.frontier.map((h) => [h.kind, h.target, h.file, h.line])).toContainEqual([
+      "body_truncated",
+      "Persist",
+      "pkg/store/persist.go",
+      3,
+    ]);
+  });
+});
