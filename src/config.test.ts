@@ -40,7 +40,7 @@ describe("loadConfig", () => {
       exclude: [],
       verify: true,
       verifyBudgetUsd: 1,
-      verifierModel: "claude-opus-5-5",
+      verifierModel: "claude-sonnet-5-5",
       verifierModelSource: "default",
       verifyMinSeverity: "consider",
       confidence: false,
@@ -289,10 +289,10 @@ describe("loadConfig", () => {
   });
 
   test("the verifier is on by default, off with 0 or false, and an explicit 1 needs a verifier model", () => {
-    expect(load({ WACHIMAN_VERIFY: "1" }).config).toMatchObject({ verify: true, verifierModel: "claude-opus-5-5", verifyBudgetUsd: 1 });
+    expect(load({ WACHIMAN_VERIFY: "1" }).config).toMatchObject({ verify: true, verifierModel: "claude-sonnet-5-5", verifyBudgetUsd: 1 });
     expect(
-      load({ WACHIMAN_VERIFY: "true", WACHIMAN_VERIFIER_MODEL: "claude-sonnet-5-5", WACHIMAN_VERIFY_BUDGET_USD: "0.5" }).config,
-    ).toMatchObject({ verify: true, verifierModel: "claude-sonnet-5-5", verifyBudgetUsd: 0.5 });
+      load({ WACHIMAN_VERIFY: "true", WACHIMAN_VERIFIER_MODEL: "claude-opus-5-5", WACHIMAN_VERIFY_BUDGET_USD: "0.5" }).config,
+    ).toMatchObject({ verify: true, verifierModel: "claude-opus-5-5", verifyBudgetUsd: 0.5 });
     expect(load({ WACHIMAN_VERIFY: "0" }).config.verify).toBe(false);
     expect(load({ WACHIMAN_VERIFY: "false" }).config.verify).toBe(false);
     expect(load({ WACHIMAN_VERIFY: "" }).config.verify).toBe(true);
@@ -320,13 +320,13 @@ describe("loadConfig", () => {
 
   test("the verifier model records where it came from", () => {
     expect(load({}).config.verifierModelSource).toBe("default");
-    expect(load({ WACHIMAN_VERIFIER_MODEL: "claude-sonnet-5-5" }).config).toMatchObject({
-      verifierModel: "claude-sonnet-5-5",
+    expect(load({ WACHIMAN_VERIFIER_MODEL: "claude-opus-5-5" }).config).toMatchObject({
+      verifierModel: "claude-opus-5-5",
       verifierModelSource: "env",
     });
     // An empty value is not set: a workflow input left empty must let the repository file decide.
     expect(load({ WACHIMAN_VERIFIER_MODEL: "" }).config).toMatchObject({
-      verifierModel: "claude-opus-5-5",
+      verifierModel: "claude-sonnet-5-5",
       verifierModelSource: "default",
     });
   });

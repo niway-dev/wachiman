@@ -196,7 +196,7 @@ const localPage: Page = {
     ],
     [
       "--verifier-model <model>",
-      "The verifier's model for this run. Wins over WACHIMAN_VERIFIER_MODEL and `verifier_model` in .wachiman.yml. Default: claude-opus-5-5",
+      "The verifier's model for this run. Wins over WACHIMAN_VERIFIER_MODEL and `verifier_model` in .wachiman.yml. Default: claude-sonnet-5-5",
     ],
     [
       "--verify-min-severity consider|fix|blocker",

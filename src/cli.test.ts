@@ -448,7 +448,7 @@ describe("the local flags that become environment", () => {
       verifierModelSource: "env",
     });
     expect(applyRepoSettings(loadConfig(envWithLocalFlags({}, {})), {}, { where: "x", warn })).toMatchObject({
-      verifierModel: "claude-opus-5-5",
+      verifierModel: "claude-sonnet-5-5",
       verifierModelSource: "default",
     });
   });
