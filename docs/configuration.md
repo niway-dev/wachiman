@@ -1054,7 +1054,7 @@ review:
 It applies from the next review after the merge (the file is read at the base commit, so a pull
 request cannot point the review away from its own records). The directory replaces `docs/adr/` in the prompt, in
 the `adr` topic's description and in the notice; with no `adr_dir` nothing changes. Each entry is a
-directory of the repository: `./` and a trailing `/` are dropped, and an absolute path, a path with `..` or an empty value is ignored with a
+directory of the repository: `./` and a trailing `/` are dropped, and an absolute path, a path with `..` (even one that would collapse into a valid directory, such as `docs/sub/../decisions`) or an empty value is ignored with a
 notice (`.wachiman.yml: review.adr_dir must be a directory of the repository ...; using docs/adr`).
 
 The notice is for a record the change **edits, renames or removes**. A record the change **adds** edits

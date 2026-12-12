@@ -1985,7 +1985,6 @@ describe("the decision-record directory comes from the base commit (review.adr_d
   const legacy = { filename: "docs/adr/0003-old.md", additions: 1, deletions: 1, patch: "@@ -1,2 +1,2 @@\n a\n-b\n+c" };
   const files = [added, edited, legacy];
 
-  // `head` is the pull request's own `.wachiman.yml` in the checkout; the review must never read it.
   const run = async (base: BaseFiles, head?: string) => {
     const posted: { review?: { body: string; comments: unknown[] } } = {};
     const provider = new FakeProvider([() => ({ structuredOutput: out({ files_reviewed: files.map((f) => f.filename), summary: "ok" }) })]);
