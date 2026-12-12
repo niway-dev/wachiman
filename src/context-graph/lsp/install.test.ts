@@ -33,18 +33,13 @@ describe("resolveLspBinary", () => {
     const onPath = (b: string) => `/usr/bin/${b}`;
     const present = new Set([BIN]);
     const exists = (p: string) => present.has(p);
-    // PATH wins when both exist.
     expect(resolveLspBinary("typescript", env, { which: onPath, exists, platform: "linux" })).toEqual({
       path: "/usr/bin/typescript-language-server",
       source: "path",
     });
-    // Managed copy when PATH lacks it.
     expect(resolveLspBinary("typescript", env, { which: () => null, exists, platform: "linux" })).toEqual({ path: BIN, source: "managed" });
-    // Nothing installed.
     expect(resolveLspBinary("typescript", env, { which: () => null, exists: () => false, platform: "linux" })).toBeNull();
-    // Go has no managed binary, even if a file sits at the TypeScript path.
     expect(resolveLspBinary("go", env, { which: () => null, exists: () => true, platform: "linux" })).toBeNull();
-    // A relative WACHIMAN_HOME is treated as no managed directory and does not throw.
     expect(
       resolveLspBinary("typescript", { PATH: "", WACHIMAN_HOME: "relative/home" }, { which: () => null, exists: () => true }),
     ).toBeNull();

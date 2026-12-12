@@ -786,6 +786,7 @@ and prints the reason when the install fails, 2 when `WACHIMAN_HOME` is not an a
 npm registry. A review never installs a server; with `WACHIMAN_CONTEXT_LSP` `on` or `auto` (local only) the graph uses
 the one on the `PATH`, else this one. `gopls` is never installed: put it on the `PATH` yourself. In Actions, the
 `context_lsp: "on"` workflow input runs the same install before the review.
+Neither subcommand reads a repository, so both run from any directory and take no repository argument.
 
 ### `skills`
 

@@ -62,7 +62,6 @@ function machine(tools: Tools = {}, extra: Partial<DoctorDeps> = {}): Machine {
     platform: "darwin",
     arch: "arm64",
     userHome,
-    // No language server is on the fake machine's PATH, whatever the host has installed.
     which: () => null,
     runtime: { version: "1.4.5", path: "/opt/bun/bin/bun" },
     // The fake machine has an `rg` on PATH only as an absolute `/usr/bin/rg`; nothing else exists.

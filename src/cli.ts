@@ -417,7 +417,6 @@ export async function main(argv: string[], env: Record<string, string | undefine
       );
     }
     if (mode === "lsp") {
-      // Before extractRepoDir: no repository is read. `install` is the one explicit way a language server reaches disk.
       const parsed = parseLspArgs(argv.slice(1));
       if ("help" in parsed) return (writeAll(1, commandHelp(["lsp"])!), 0);
       return runLsp(parsed, env, { stdout: (text) => writeAll(1, text), stderr: (line) => console.error(line) });

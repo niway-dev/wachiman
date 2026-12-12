@@ -453,14 +453,11 @@ jobs:
       - name: Install TypeScript LSP
         id: lsp
         if: inputs.context_lsp == 'on' && steps.gate.outputs.skip != 'true' && steps.wait.outputs.superseded != 'true'
-        # Opt-in (`context_lsp: "on"`). The versions are pinned in src/context-graph/lsp/install.ts and
-        # installed with `bun add --exact --ignore-scripts` outside the checkout; a failed install only
-        # warns, and the review runs on tree-sitter alone.
+        # Why: docs/features/context-graph-lsp.md.
         working-directory: engine
         run: bun --no-env-file --config=bunfig.toml src/install-ts-lsp.ts
 
-      # Saved here, right after a good install and before the review, never in a post-job hook: a failed or
-      # half-written install is not cached, and nothing the review does can reach the saved directory.
+      # Why here and not in a post-job hook: docs/features/context-graph-lsp.md.
       - name: Save TypeScript LSP cache
         if: inputs.context_lsp == 'on' && steps.gate.outputs.skip != 'true' && steps.wait.outputs.superseded != 'true' && steps.lsp.outputs.installed == 'true' && steps.lsp-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -798,8 +795,7 @@ jobs:
         working-directory: engine
         run: bun --no-env-file --config=bunfig.toml src/install-ts-lsp.ts
 
-      # Saved here, right after a good install and before the review, never in a post-job hook: a failed or
-      # half-written install is not cached, and nothing the review does can reach the saved directory.
+      # Why here and not in a post-job hook: docs/features/context-graph-lsp.md.
       - name: Save TypeScript LSP cache
         if: inputs.context_lsp == 'on' && steps.lsp.outputs.installed == 'true' && steps.lsp-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

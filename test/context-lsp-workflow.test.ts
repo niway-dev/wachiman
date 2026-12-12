@@ -27,7 +27,6 @@ for (const file of ["review.yml", "review-platform.yml", "wachiman-platform.yml"
     });
 
     test("the cache is saved right after a good install, never in a post-job hook", () => {
-      // `actions/cache@` saves in a post-job hook, after the review ran; only restore and save are used.
       expect(text).not.toMatch(/uses: actions\/cache@/);
       for (const s of named("Save TypeScript LSP cache")) {
         expect(s).toContain("steps.lsp.outputs.installed == 'true'");

@@ -275,7 +275,6 @@ describe("startLanguageServer: finding the binary", () => {
       expect(result.client).toBeNull();
       expect(result.reason).toContain(language === "go" ? "gopls" : "typescript-language-server");
       expect(result.reason).toContain("not found on PATH");
-      // Only TypeScript has a managed directory to name.
       if (language === "typescript") expect(result.reason).toContain(`or in ${join(home, "tools", "lsp")}`);
       else expect(result.reason).not.toContain("tools");
     }
@@ -294,8 +293,6 @@ describe("startLanguageServer: finding the binary", () => {
   test("falls back to managed typescript-language-server under WACHIMAN_HOME and still rejects inside root", async () => {
     const root = tempDir();
     const logFile = join(tempDir(), "server.log");
-    // Like a real bun install: `.bin/typescript-language-server` is a symlink to `cli.mjs`, whose name is not the
-    // binary's, so a version-manager lookup would fire if the managed path went through `withoutShim`.
     const install = (home: string) => {
       const managed = join(home, "tools", "lsp");
       const bin = join(managed, "node_modules", ".bin");
@@ -310,7 +307,6 @@ describe("startLanguageServer: finding the binary", () => {
       chmodSync(join(pkg, "cli.mjs"), 0o755);
       symlinkSync(join(pkg, "cli.mjs"), join(bin, "typescript-language-server"));
     };
-    // A `mise` that records being run: the managed binary must never be sent to a version manager.
     const marker = join(tempDir(), "mise-ran");
     const managers = tempDir();
     writeFileSync(join(managers, "mise"), `#!/bin/sh\ntouch '${marker}'\nexit 1\n`);

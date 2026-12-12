@@ -346,12 +346,12 @@ export async function startLanguageServer(opts: StartOptions): Promise<StartResu
       try {
         managedDir = managedLspDir(wachimanHome(parent));
       } catch {
-        // an invalid WACHIMAN_HOME has no managed directory to name
+        managedDir = null;
       }
     }
     return { client: null, reason: managedDir ? `${binary} not found on PATH or in ${managedDir}` : `${binary} not found on PATH` };
   }
-  // A version-manager shim is only on the PATH; the managed symlink points at a script in `node_modules`, not at a shim.
+  // Why only a PATH hit: docs/features/context-graph-lsp.md.
   const found = resolved.source === "path" ? withoutShim(resolved.path, binary, parent) : resolved.path;
   const startTimeoutMs = opts.startTimeoutMs ?? 10_000;
   const requestTimeoutMs = opts.requestTimeoutMs ?? 2000;

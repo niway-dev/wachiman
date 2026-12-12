@@ -319,7 +319,6 @@ export const CHECKS: DoctorCheck[] = [
     id: "lsp",
     level: "optional",
     run: (ctx): DoctorRow => {
-      // Reads the PATH and the managed directory only; no request, and no failure: without a server the graph uses tree-sitter alone.
       const deps = { which: ctx.which, exists: ctx.fs.exists, platform: ctx.platform };
       const ts = resolveLspBinary("typescript", ctx.env, deps);
       const go = resolveLspBinary("go", ctx.env, deps);

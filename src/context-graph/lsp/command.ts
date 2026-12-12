@@ -38,7 +38,6 @@ export function runLsp(cmd: Exclude<LspCommand, { help: true }>, env: NodeJS.Pro
     io.stdout(`${lspBinaryName("go")}: ${go ? `${go.path} (${go.source})` : "not found"}\n`);
     return 0;
   }
-  // A relative WACHIMAN_HOME is a usage error (exit 2), as for every other command, not an install failure.
   wachimanHome(env);
   const install = deps.install ?? ensureTypeScriptLsp;
   const { ok, result } = install(env, (line) => io.stdout(`${line}\n`));
