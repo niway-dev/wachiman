@@ -1019,4 +1019,64 @@ describe("lock-guarded fields the changed method uses", () => {
     const stop = graph.symbols.find((s) => s.name === "Stop")!;
     expect(stop.uses.some((u) => u.file === "pkg/unrelated/db.go")).toBe(false);
   });
+
+  test("AST interface fallback handles Go channel/func params, TS arrow-function params, and fewer-parameter TS implementations", async () => {
+    // 1. Go interface with function-typed and directional channel parameters (`chan<-`).
+    const goFiles = {
+      "pkg/bus/iface.go": [
+        "package bus",
+        "type EventBus interface {",
+        "\tSubscribeTopic(cb func(string) error, ch chan<- string) error",
+        "}",
+        "type Runner struct { bus EventBus }",
+        "func (r *Runner) Attach(cb func(string) error, ch chan<- string) error {",
+        "\treturn r.bus.SubscribeTopic(cb, ch)",
+        "}",
+      ].join("\n"),
+      "pkg/local/bus.go": [
+        "package local",
+        "type LocalBus struct{}",
+        "func (b *LocalBus) SubscribeTopic(cb func(string) error, ch chan<- string) error {",
+        "\treturn nil",
+        "}",
+      ].join("\n"),
+    };
+    const goDiff = ["+++ b/pkg/bus/iface.go", "@@ -7,1 +7,1 @@", "-\treturn nil", "+\treturn r.bus.SubscribeTopic(cb, ch)"].join("\n");
+    const goGraph = await graphOf(goFiles, goDiff);
+    const attachGo = goGraph.symbols.find((s) => s.name === "Attach")!;
+    expect(attachGo.uses.some((u) => u.file === "pkg/local/bus.go" && u.name === "SubscribeTopic")).toBe(true);
+
+    // 2. TS interface_method with arrow-function callback (`=>`) and fewer-parameter concrete implementation.
+    const tsFiles = {
+      "src/bus/iface.ts": [
+        "export interface EventBus {",
+        "  subscribeTopic(cb: (e: string) => void, once: boolean): void;",
+        "}",
+        "export function attach(bus: EventBus, fn: (e: string) => void) {",
+        "  bus.subscribeTopic(fn, true);",
+        "}",
+      ].join("\n"),
+      "src/bus/impl.ts": ["export class LocalBus {", "  subscribeTopic(cb: (e: string) => void) {", "    cb('ready');", "  }", "}"].join(
+        "\n",
+      ),
+    };
+    const repo = writeRepo(tsFiles);
+    roots.push(repo.root);
+    const index = await buildIndex(repo.root, repo.files);
+    const ifaceMethod = {
+      name: "subscribeTopic",
+      kind: "interface_method" as const,
+      container: "EventBus",
+      file: "src/bus/iface.ts",
+      startLine: 2,
+      endLine: 2,
+      typeText: null,
+    };
+    index.defsByName.set("subscribeTopic", [...(index.defsByName.get("subscribeTopic") ?? []), ifaceMethod]);
+    index.defsByFile.set("src/bus/iface.ts", [...(index.defsByFile.get("src/bus/iface.ts") ?? []), ifaceMethod]);
+    const tsDiff = ["+++ b/src/bus/iface.ts", "@@ -5,1 +5,1 @@", "-  return;", "+  bus.subscribeTopic(fn, true);"].join("\n");
+    const tsGraph = await buildContextGraph({ index, diff: tsDiff, readFile: (f) => readHeadLines(repo.root, f) });
+    const attachTs = tsGraph.symbols.find((s) => s.name === "attach")!;
+    expect(attachTs.uses.some((u) => u.file === "src/bus/impl.ts" && u.name === "subscribeTopic")).toBe(true);
+  });
 });

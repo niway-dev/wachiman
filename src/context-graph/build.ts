@@ -431,7 +431,7 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
     return i === -1 ? "" : file.slice(0, i);
   };
 
-  /** Count top-level parameters inside `name(...)` on the definition's signature, or null if not parseable. */
+  /** Count top-level parameters inside `name(...)` on the definition's signature, or null if not parseable / variadic. */
   const paramCountOf = (d: Def): number | null => {
     const raw = (linesOf(d.file) ?? []).slice(d.startLine - 1, Math.min(d.endLine, d.startLine + 3)).join(" ");
     const escaped = d.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -442,6 +442,11 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
     const start = i;
     let commas = 0;
     while (i < raw.length && depth > 0) {
+      const two = raw.slice(i, i + 2);
+      if (two === "=>" || two === "->" || two === "<-" || two === "<=" || two === ">=") {
+        i += 2;
+        continue;
+      }
       const ch = raw[i]!;
       if (ch === "(" || ch === "[" || ch === "{" || ch === "<") depth++;
       else if (ch === ")" || ch === "]" || ch === "}" || ch === ">") depth--;
@@ -451,9 +456,10 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
     if (depth !== 0) return null;
     const inner = raw.slice(start, i - 1).trim();
     if (inner === "") return 0;
+    // Skip exact arity checks when TS/JS rest params or Python *args/**kwargs are present.
+    if (/\.\.\./.test(inner) || /(?:^|,)\s*\*\w/.test(inner)) return null;
     // Ignore a trailing comma (e.g. multi-line TypeScript/Go parameter lists).
-    const parts = inner.endsWith(",") ? commas : commas + 1;
-    return parts;
+    return inner.endsWith(",") ? commas : commas + 1;
   };
 
   const fileMentionsIdent = (file: string, ident: string | null): boolean => {
@@ -495,7 +501,10 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
       if (langFamily(d.file) !== ifaceLang) return false;
       if (ifaceArity !== null) {
         const candArity = paramCountOf(d);
-        if (candArity !== null && candArity !== ifaceArity) return false;
+        if (candArity !== null) {
+          const flexible = ifaceLang === "ts" || ifaceLang === ".py";
+          if (flexible ? candArity > ifaceArity : candArity !== ifaceArity) return false;
+        }
       }
       if (genericName) {
         const linked =
