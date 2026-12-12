@@ -412,14 +412,14 @@ describe("verifier_model (ADR 0049: env, then the base commit's file, then the d
 
   test("with no file value the default stays, marked as the default", () => {
     expect(applyRepoSettings(loadConfig({}), { model: "claude-opus-5-5" }, opts())).toMatchObject({
-      verifierModel: "claude-opus-5-5",
+      verifierModel: "claude-sonnet-5-5",
       verifierModelSource: "default",
     });
   });
 
   test("on Claude Code a model Wachiman does not know as Claude is skipped with a warning", () => {
     const config = applyRepoSettings(loadConfig({}), { verifierModel: "llama-3" }, opts());
-    expect(config).toMatchObject({ verifierModel: "claude-opus-5-5", verifierModelSource: "default" });
+    expect(config).toMatchObject({ verifierModel: "claude-sonnet-5-5", verifierModelSource: "default" });
     expect(warnings).toHaveLength(1);
     expect(warnings[0]).toContain('ignored verifier_model "llama-3" from .wachiman.yml');
   });
