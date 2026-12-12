@@ -3,16 +3,8 @@
  * looks like"). The text is deterministic: the graph is sorted when built and nothing here depends on time or
  * order of discovery, so the block is byte-stable across the batches of one review.
  *
- * The block opens with `<structural-anomalies>`, the contradictions the graph computed by itself (a guard a sibling call has and
- * the changed one lacks, a field used without its lock, a stale read across an await). That section is never truncated and
- * never counts as something to give up; a symbol an anomaly names is ranked first, so the symbol cut cannot drop it.
- *
- * Over budget, the outline gives up routine detail before the facts the graph computed: the changed test and generated
- * symbols, the production symbols past the first twelve, tests, callers, receiver fields, routine used bodies cut to five
- * lines, second hops past the first eight symbols, sibling call sites that carry no guard asymmetry, the rest of the routine
- * bodies and second hops, and only then state writers, the bodies of state writers and concrete implementations, the
- * used list (implementations stay), the `unexpanded:` breadcrumbs, sibling call sites with a guard asymmetry, the receiver,
- * removed rows and trailing symbols (they come ranked, the least useful last). The changed lines never go.
+ * The block opens with `<structural-anomalies>` and is trimmed from the `STEPS` list below; why that order, and what is never
+ * trimmed, is in the Decisions of docs/features/context-graph.md. The changed lines never go.
  *
  * Nothing is printed twice: a used definition the diff added whole shows its signature and "(in diff)", one already
  * printed under an earlier symbol shows its signature and "(body shown above)", a receiver's fields print once (a later
@@ -35,18 +27,12 @@ type Shape = {
   nonProdSymbols: boolean;
   tests: boolean;
   callers: boolean;
-  /** Symbols, from the first, that keep their second hops. */
   hop2: number;
-  /** Symbols, from the first, that keep their state writers. */
   writers: number;
-  /** Sibling call sites rendered: every one, only those with a guard asymmetry, or none. */
   siblingCallers: "all" | "asymmetric" | "none";
   fields: boolean;
-  /** Body lines kept per routine used definition and second hop; 0 keeps the signature line only. */
   bodyLines: number;
-  /** Body lines kept per state writer and per concrete implementation of an interface method, which outlive the routine bodies. */
   priorityLines: number;
-  /** The `unexpanded:` breadcrumbs where the expansion stopped. */
   frontier: boolean;
   uses: boolean;
   receiver: boolean;
@@ -58,7 +44,6 @@ type Shape = {
 
 const isNonProd = (file: string) => isTestFile(file) || isGeneratedFile(file);
 
-/** The symbols in rendering order: the ones a structural anomaly names first, the rest in their ranking. */
 function rankedSymbols(graph: ContextGraph): SymbolFact[] {
   const named = new Set((graph.anomalies ?? []).map((a) => `${a.file}\0${a.symbol}`));
   if (named.size === 0) return graph.symbols;
@@ -66,9 +51,12 @@ function rankedSymbols(graph: ContextGraph): SymbolFact[] {
   return flagged.length === 0 ? graph.symbols : [...flagged, ...graph.symbols.filter((s) => !flagged.includes(s))];
 }
 
+const namedByAnomaly = (graph: ContextGraph, s: SymbolFact) =>
+  (graph.anomalies ?? []).some((a) => a.file === s.file && a.symbol === s.name);
+
 function shownSymbols(graph: ContextGraph, shape: Shape): SymbolFact[] {
   const kept = rankedSymbols(graph).slice(0, shape.symbols);
-  const production = shape.nonProdSymbols ? kept : kept.filter((s) => !isNonProd(s.file));
+  const production = shape.nonProdSymbols ? kept : kept.filter((s) => !isNonProd(s.file) || namedByAnomaly(graph, s));
   return production.length > 0 ? production : kept;
 }
 
@@ -295,14 +283,9 @@ const FULL: Shape = {
   removed: Number.POSITIVE_INFINITY,
 };
 
-/** Symbols that keep their second hops, and then their state writers, after the first cut of them: the top of the ranking. */
 const DEEP_SYMBOLS = 8;
 
-/**
- * The steps taken, in order, until the outline fits; each adds what it gives up to the note. Routine detail (helper bodies, second
- * hops, sibling sites with no asymmetry) goes before the facts the graph computed (state writers, concrete implementations,
- * guard-asymmetric siblings, breadcrumbs), which are the last detail to be given up.
- */
+/** The steps taken, in order, until the outline fits; each adds what it gives up to the note. The order is a decision of docs/features/context-graph.md. */
 const STEPS: { shape: Partial<Shape>; says: string }[] = [
   { shape: { tests: false }, says: "tests" },
   { shape: { callers: false }, says: "callers" },

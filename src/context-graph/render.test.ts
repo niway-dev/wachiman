@@ -651,6 +651,25 @@ describe("structural anomalies, priority under budget, skeletons and breadcrumbs
     expect(text).not.toContain("changed: export function f14() {");
   });
 
+  test("a test or generated symbol an anomaly names is not dropped with the other non-production symbols", () => {
+    const flagged = symbolFact({
+      file: "src/service.test.ts",
+      name: "TestRun",
+      signature: "function TestRun() {",
+      startLine: 1,
+      endLine: 6,
+    });
+    const other = symbolFact({ file: "db/queries.sql.go", name: "ListItems", signature: "func ListItems() int {" });
+    const prod = symbolFact({
+      callers: { total: 1, shown: [{ file: "src/main.ts", line: 9, snippet: "run();", test: false, provenance: "ast" }], commonName: null },
+    });
+    const graph = graphWith([prod, flagged, other], { anomalies: [{ ...anomaly, symbol: "TestRun", file: "src/service.test.ts" }] });
+    const text = renderContextGraph(graph, bytes(renderContextGraph(graphWith([prod, flagged], { anomalies: graph.anomalies }))) + 4);
+    expect(text).toContain("dropped test and generated symbols");
+    expect(text).toContain("changed: function TestRun() {");
+    expect(text).not.toContain("ListItems");
+  });
+
   test("over budget, state writers, asymmetric siblings and implementations outlive the routine helper bodies", () => {
     const graph = heavy();
     const full = renderContextGraph(graph);
