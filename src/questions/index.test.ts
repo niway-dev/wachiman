@@ -20,6 +20,7 @@ describe("the registry", () => {
       "bounded-wait",
       "stale-write-back",
       "secret-redaction",
+      "log-error-return-success",
     ]);
   });
 
@@ -83,6 +84,7 @@ describe("selectQuestions", () => {
       "bounded-wait": file("src/main/d.ts", "const PROBE_TIMEOUT_MS = 2000;"),
       "stale-write-back": file("src/main/e.ts", "  await writeIdentity(dir, pendingName);"),
       "secret-redaction": file("src/main/f.py", "SECRETS = re.compile(r'(whsec_)[A-Za-z0-9+/=_-]{32,}')"),
+      "log-error-return-success": file("src/main/f.ts", '  logger.error("init failed", err);', "  return true;"),
     };
     for (const [id, f] of Object.entries(shown)) expect(ids([f])).toContain(id);
   });

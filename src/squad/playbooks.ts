@@ -29,7 +29,7 @@ export const PLAYBOOKS: readonly Playbook[] = [
       "Name the two steps and the state the second one relies on.",
       "Put something between them: a second call of the same code, another component or the outside world changing the same thing, the process stopping between two writes that are each saved alone, one async operation finishing before or after another, a callback arriving late or after the thing it belongs to was removed.",
       "Work out the state left behind and what the next reader of that state does with it.",
-      'Answer "breaks" when the result is wrong: a duplicate action, a lost or leaked resource, a stale value over a newer one, an expected event treated as foreign, a hidden failure.',
+      'Answer "breaks" when the result is wrong: a duplicate action, a lost or leaked resource, a stale value over a newer one, an expected event treated as foreign, a hidden failure (such as logging an error while returning a success value to a caller).',
     ],
   },
   {

@@ -118,5 +118,8 @@ shows the answers in a collapsed "What the change connects to" block. The prompt
   regex op near a secret/token prefix or assignment). Helpers with generic names or cues farther
   apart are missed, though the always-on Patrol v2 prompt and hunk ledger still carry the compact
   invariant check.
+- `src/questions/log-error-return-success.ts` requires both the error-level log call and the
+  success return to appear in the same file's added lines (within 30 lines, before the next
+  function header) with no intervening failure exit. It skips test files.
 - Tests for the selection and the byte-identical prompt: `src/questions/index.test.ts` and
   `src/questions/prompt-unchanged.test.ts`.
