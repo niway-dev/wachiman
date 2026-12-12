@@ -57,7 +57,7 @@ reasons and the import boundaries.
 
 - Vendored files count as dependencies for review and licensing: each needs an approval row, a sha256
   in its `MANIFEST.json` and a licence file.
-- Every dependency must be compatible with the FSL-1.1-ALv2 license; one under the AGPL, GPL or SSPL
+- Every dependency must be compatible with the Apache-2.0 license; one under the AGPL, GPL or SSPL
   conflicts with it ([CONTRIBUTING.md](../../CONTRIBUTING.md)).
 
 ## Decisions
@@ -75,7 +75,7 @@ reasons and the import boundaries.
   in the table above, recorded before the code that uses it merges; vendored artefacts also need a
   hash manifest. *Rejected:* admitting a package after a measured experiment, the earlier rule.
   *Reopen when:* a listed package has a vulnerability or a malicious release, its licence stops
-  fitting the FSL terms, or the terminal screens are no longer worth a dependency tree.
+  fitting the Apache-2.0 terms, or the terminal screens are no longer worth a dependency tree.
   Evidence: [record](../research/2026-12-11-runtime-and-dependencies-record.md#how-the-dependency-rule-changed).
 - **Provider adapters are TypeScript too.** Every adapter is a TypeScript module behind the
   `ProviderAdapter` interface (`src/providers/types.ts`), so one runtime drives them all. *Rejected:* a

@@ -1,8 +1,10 @@
 # Changelog
 
 > **Licensing.** Releases up to and including v1.3.0 were published under the GNU Affero General
-> Public License version 3 or any later version. Later releases are published under the Functional Source License 1.1
-> (`FSL-1.1-ALv2`). The `LICENSE` file in each release tag says which applies. See the README and
+> Public License version 3 or any later version. Releases v1.4.0 through v1.x, and the v2.0.0 beta
+> prereleases, were published under the Functional Source License 1.1 (`FSL-1.1-ALv2`). Releases from
+> v2.0.0 on are published under the Apache License, Version 2.0 (`Apache-2.0`), an OSI-approved open
+> source license. The `LICENSE` file in each release tag says which applies. See the README and
 > [the license rationale](https://github.com/niway-dev/wachiman/blob/main/README.md#why-this-license).
 
 ## [2.0.0-beta.3](https://github.com/niway-dev/wachiman/compare/v2.0.0-beta.2...v2.0.0-beta.3) (2026-12-11)

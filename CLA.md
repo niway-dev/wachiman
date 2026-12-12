@@ -1,10 +1,27 @@
-# Wachiman Contributor License Agreement
+# Wachiman Contributor License Agreement (retired)
 
-**Version 0.1, draft, 2026-11-01.** Written for the project; not yet reviewed by a lawyer.
+> **Retired on 2026-12-12. Do not sign this, and do not ask anyone to.**
+>
+> Starting with v2.0.0, Wachiman is licensed under the [Apache License, Version 2.0](LICENSE).
+> Apache 2.0 section 5 already licenses an inbound contribution under the project's own license, so
+> no separate agreement is required: opening a pull request is enough. See
+> [CONTRIBUTING.md](CONTRIBUTING.md).
+>
+> This file is kept for historical context only. The draft below was the agreement asked of outside
+> contributors while releases v1.4.0 through v1.x were published under `FSL-1.1-ALv2`. It was never
+> reviewed by a lawyer, and nobody ever accepted it: every pull request in the repository's history
+> is the maintainer's own, apart from three Dependabot bumps. Nothing in it applies to a
+> contribution submitted today, and the text is left unchanged below only so the record of what was
+> asked is not rewritten.
 
-This agreement is between you ("You") and NIWAY (Niway S.A.C., a company incorporated in Peru and
+---
+
+**Version 0.1, draft, 2026-11-01. Retired, superseded by Apache 2.0 section 5.** Written for the
+project; not yet reviewed by a lawyer.
+
+This agreement was between you ("You") and NIWAY (Niway S.A.C., a company incorporated in Peru and
 based in Lima; "NIWAY"), the publisher of Wachiman.
-It applies to every Contribution You submit once You have accepted it.
+It applied to every Contribution You submitted once You had accepted it.
 
 ## In one minute
 
@@ -81,6 +98,7 @@ any dispute about it.
 
 ## How to sign
 
-Tick the box in the pull request template ("I have read CLA.md and I accept it"). The pull request
-(its text, author and time) is the record. The agreement covers that pull request and every later
-Contribution You submit, until You tell NIWAY in writing that You withdraw it for future ones.
+Nothing. This agreement is retired and there is nothing to sign. While it applied, acceptance was a
+ticked box in the pull request template, and the pull request (its text, author and time) was the
+record; that checkbox has been removed from the template. Contributions today are covered by Apache
+2.0 section 5 instead, which needs no act beyond submitting the pull request.

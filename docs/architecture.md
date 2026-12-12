@@ -123,4 +123,4 @@
 - **Dependencies need the owner:** agents add no library unasked; each package is one exact version, approved in
   the table of [runtime and dependencies](features/runtime-and-dependencies.md), and imported only where that
   table says. *Enforced by:* `test/dependencies.test.ts`, `src/vendor/tree-sitter/manifest.test.ts`. *Rejected:*
-  unasked libraries; Node for Bun. *Reopen when:* a package is vulnerable, FSL-incompatible, or a provider needs another runtime.
+  unasked libraries; Node for Bun. *Reopen when:* a package is vulnerable, incompatible with Apache-2.0, or a provider needs another runtime.
