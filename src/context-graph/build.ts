@@ -380,10 +380,13 @@ const WRITER_REF_CEILING = 1000;
 /** A constructor or an initializer sets a field before anything else runs: it is not a concurrent writer. */
 const INITIALIZER = /^(?:constructor|init|__init__|New[A-Z_]\w*|new)$/;
 
-/** Sorted by place, then kind and target, without duplicates: the JSON must not depend on the order the walk found them. */
 /** Hints kept per symbol: a long wrapper chain must not grow the graph without bound. */
 const FRONTIER_HINTS = 16;
 
+/**
+ * Sorted by place, then kind and target, without duplicates: the JSON must not depend on the order the walk found them.
+ * Past `FRONTIER_HINTS` the rest is counted in one `frontier_capped` hint.
+ */
 export function frontierOf(hints: FrontierHint[]): FrontierHint[] {
   const seen = new Set<string>();
   const unique = hints.filter((h) => {
@@ -1417,14 +1420,14 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
     const mentions = (m: Def, name: string) =>
       new RegExp(`\\.${escapeRe(name)}\\b`).test((linesOf(m.file) ?? []).slice(m.startLine - 1, m.endLine).join("\n"));
     const bodyOf = (m: Def) => (linesOf(m.file) ?? []).slice(m.startLine - 1, m.endLine).join("\n");
-    const mutates = (m: Def, name: string) => mutationPattern(name).test(bodyOf(m));
+    const bodyMutates = (m: Def, name: string) => mutationPattern(name).test(bodyOf(m));
     const guardedUse = (name: string) => {
       if (!mentions(changed, name)) return false;
       const others = methods.filter((m) => keyOf(m) !== keyOf(changed) && mentions(m, name));
       const holders = others.filter((m) => firstLock(m) !== null);
       const unheld = others.length - holders.length;
       return (
-        holders.length > 0 && unheld <= Math.floor(others.length * UNHELD_SHARE) && [...holders, changed].some((m) => mutates(m, name))
+        holders.length > 0 && unheld <= Math.floor(others.length * UNHELD_SHARE) && [...holders, changed].some((m) => bodyMutates(m, name))
       );
     };
     const changedUses = [
