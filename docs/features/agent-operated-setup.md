@@ -61,7 +61,7 @@ no `uninstall` command).
   *Reopen when (proposed):* a JSON caller needs an interactive answer it cannot pass as a flag.
 - **`--dry-run` is allowed with `--mode local`.** It previews `.wachiman.yml` and the PR template and
   writes nothing; without it an agent cannot preview a local install. This settled a conflict: the
-  shipped docs said exit 2, the earlier command contract said exit 0. *Rejected:* keeping exit 2.
+  shipped docs and the command contract's local-mode prose said exit 2, while its flag table said exit 0. *Rejected:* keeping exit 2.
   *Reopen when (proposed):* a local dry run is found writing anything.
 - **`--mode both` without a terminal keeps the hand-off to `setup`.** Binding needs an explicit
   `--profile`, which `init` does not take; the JSON names the exact `setup` command as pending, so the

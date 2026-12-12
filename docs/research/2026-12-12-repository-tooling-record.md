@@ -189,5 +189,5 @@ Prettier and oxfmt form and its stamp survive a rewrite (NIW2-795): see
 ## Status unclear (owner to confirm)
 
 - Is NIW2-796 still open, or is the tooling check dropped now that `--exec` exists?
-- When bounded local execution gets its own feature doc, does the consent bullet move there from
-  local review?
+- Should the consent bullet move from [local review](../features/local-review.md) to the
+  [bounded local execution](../features/exec.md) doc?

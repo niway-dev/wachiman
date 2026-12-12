@@ -97,6 +97,9 @@ about four languages.
   </context-graph>
   ```
 
+Language-server timeouts: the design said 2 seconds per request; the code waits 8 seconds for the first request
+and 2 for the rest (`src/context-graph/lsp/client.ts:344`). That was deliberate ([Wave 0](2026-12-12-recall-roadmap-record.md#wave-0-free-fixes)).
+
 ## Non-goals
 
 Type inference beyond a language server's answer; cross-repository resolution; persisting the index between
@@ -108,5 +111,3 @@ model (a separate, cost-only question).
 
 1. **The gate.** Plans cite it ([recall roadmap](2026-12-12-recall-roadmap-record.md#decision-gates-none-recorded-as-run)), but no result
    is in the tree. Has it run? Until told otherwise it is a designed check with no recorded result.
-2. **Language-server timeouts.** The design said 2 seconds per request; the code waits 8 seconds for the first
-   request and 2 for the rest (`src/context-graph/lsp/client.ts`). The feature doc states the code.

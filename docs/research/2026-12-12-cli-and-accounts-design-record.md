@@ -59,7 +59,7 @@ contract details as designed, the probes, the assumptions and the reconciliation
 | Verification on by default (2026-11-09), off from 2026-11-10 | On again from v2.0.0; chronology in the [verify record](2026-12-12-verify-record.md) | `src/config.ts` |
 | `setup` step "Confirm the binding" (`Bind <repo> to <profile>? [Y/n]`) | No confirm step: picking the profile is the confirmation | `docs/cli.md`, `setup` wizard |
 | `init --version` accepts `vX.Y.Z` or a 40-hex SHA | Also a major tag `vX`; default `DEFAULT_WORKFLOW_REF` (`v1` for 1.x) | `docs/cli.md`, `init` flags |
-| `init --mode local` with `--dry-run` is exit 2 | Allowed; previews and writes nothing ([agent-operated setup](../features/agent-operated-setup.md)) | `docs/cli.md` |
+| `init --mode local` with `--dry-run` is exit 2 (the command contract's local-mode prose; its flag table said exit 0) | Allowed; previews and writes nothing ([agent-operated setup](../features/agent-operated-setup.md)) | `docs/cli.md` |
 | `init` writes only the workflow | Also `.wachiman.yml` (`--project-kind`), the PR template, and the agent-instruction pointer | `docs/cli.md` |
 | `doctor` rows `wachiman` … `isolation` (12) | Adds `settings`, `workflow-pin`, `ripgrep` | `docs/cli.md` |
 | `doctor` tier per platform (`supported`, `built-and-smoke-tested`, `built-untested`) | Built: darwin arm64/x64 and linux x64 are `supported`, win32 x64 is `built-and-smoke-tested` | `src/doctor/checks.ts:57-63,144`, `src/doctor/render.ts:27` |
@@ -70,10 +70,11 @@ contract details as designed, the probes, the assumptions and the reconciliation
 - **Shell spawning.** The design's invariant "spawn by path, never a shell", tested by a grep for
   `shell: true` over `src/`, does not hold literally: `src/upgrade/command.ts:71` uses `shell: true` on
   Windows for the upgrade command. That is the only real shell case: the Codex locator
-  (`src/providers/locate.ts:9-12`) only changes prompt text. No grep test exists. Whether the upgrade
-  spawn reaches a `claude` or `bun` process was not checked.
-- **Git minimum.** The design asked `doctor` to require git 2.30 ("to confirm at implementation"; 2.30
-  is the oldest the `local-git.ts` code was exercised with); no such minimum is documented or found.
+  (`src/providers/locate.ts:9-12`) only changes prompt text. The upgrade spawn runs `npm` and `bun`
+  shims (`npm.cmd`, `bun.cmd`), never `claude` (`src/upgrade/command.ts:70-76`). No grep test exists.
+- **Git minimum (built).** The design asked `doctor` to require git 2.30 ("to confirm at implementation";
+  2.30 is the oldest the `local-git.ts` code was exercised with). It shipped as `GIT_MIN = [2, 30]`
+  (`src/doctor/checks.ts:175,278`).
 
 ## The decisions as designed, and where they live now
 
@@ -527,7 +528,7 @@ measures it); an unconditional compliance claim; publishing or editing GitHub is
 Tracker NIW2-868, written without a design conversation (GSD): every decision marked "your call" was an
 assumption the owner could reverse on the pull request. Its decisions are in
 [agent-operated setup](../features/agent-operated-setup.md). Sources it read: the `init` section of
-`docs/cli.md` and the command contract's `init` section (which disagreed on local `--dry-run`), and
+`docs/cli.md` and the command contract's `init` section (whose flag table said exit 0 for `--dry-run` while its local-mode prose and `docs/cli.md` said exit 2), and
 `src/init/args.ts`, `src/init/options.ts`, `src/init/run.ts` at `ef3e0f8`. Its acceptance rows: the
 guide covers discovery, install, configure, diagnose, upgrade and uninstall with the exact commands of
 the release; it maps every `init` and `setup` question to its flag, default and effect; it tells the
@@ -539,6 +540,5 @@ nothing; a second identical run reports every file `unchanged`; `init --help` an
 
 ## Status unclear (owner to confirm)
 
-- Whether `doctor` should carry a git minimum version, as designed; the platform tier exists, the minimum does not.
 - Whether the "spawn by path, never a shell" invariant still holds as a rule now that `upgrade` uses a
   shell on Windows (`src/upgrade/command.ts:71`), and whether its grep test should be written.
