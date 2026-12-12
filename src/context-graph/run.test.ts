@@ -24,8 +24,14 @@ const filesOfDiff = (diff: string) => {
   return [{ filename: name, patch: hunks.join("") }];
 };
 
-function fakeClient(language: LspLanguage, answer: Awaited<ReturnType<LanguageServerClient["definition"]>> = null, gaveUp = false) {
+function fakeClient(
+  language: LspLanguage,
+  answer: Awaited<ReturnType<LanguageServerClient["definition"]>> = null,
+  gaveUp = false,
+  implementations: Awaited<ReturnType<LanguageServerClient["implementation"]>> = null,
+) {
   const calls: [string, number, number][] = [];
+  const implementationCalls: [string, number, number][] = [];
   let shutdowns = 0;
   const client = {
     language,
@@ -36,12 +42,16 @@ function fakeClient(language: LspLanguage, answer: Awaited<ReturnType<LanguageSe
       calls.push([file, line, character]);
       return answer;
     },
+    implementation: async (file: string, line: number, character: number) => {
+      implementationCalls.push([file, line, character]);
+      return implementations;
+    },
     references: async () => null,
     shutdown: async () => {
       shutdowns++;
     },
   } satisfies LanguageServerClient;
-  return { client, calls, shutdowns: () => shutdowns };
+  return { client, calls, implementationCalls, shutdowns: () => shutdowns };
 }
 
 describe("runContextGraph", () => {
@@ -324,6 +334,29 @@ describe("resolverOf", () => {
     expect(await resolverOf(new Map([["go", two.client]])).definition("a.go", 1, 0)).toBeNull();
     expect(await resolverOf(new Map([["go", fakeClient("go").client]])).definition("a.go", 1, 0)).toBeNull();
     expect(await resolverOf(new Map([["go", two.client]])).definition("a.ts", 1, 0)).toBeNull();
+  });
+});
+
+describe("resolverOf: implementations", () => {
+  test("passes the position through and answers the places inside the repository, sorted by the server's order", async () => {
+    const go = fakeClient("go", null, false, [
+      { file: "pkg/a.go", line: 5, character: 2 },
+      { file: "../go/src/io/io.go", line: 9, character: 1 },
+      { file: "pkg/b.go", line: 8, character: 3 },
+    ]);
+    const resolver = resolverOf(new Map([["go", go.client]]));
+    expect(await resolver.implementation!("pkg/store/store.go", 24, 7)).toEqual([
+      { file: "pkg/a.go", line: 5, col: 2 },
+      { file: "pkg/b.go", line: 8, col: 3 },
+    ]);
+    expect(go.implementationCalls).toEqual([["pkg/store/store.go", 24, 7]]);
+  });
+
+  test("no server for the language, a null answer or only external places is no answer", async () => {
+    const external = fakeClient("go", null, false, [{ file: "/usr/lib/go/io.go", line: 1, character: 0 }]);
+    expect(await resolverOf(new Map([["go", external.client]])).implementation!("a.go", 1, 0)).toBeNull();
+    expect(await resolverOf(new Map([["go", fakeClient("go").client]])).implementation!("a.go", 1, 0)).toBeNull();
+    expect(await resolverOf(new Map([["go", external.client]])).implementation!("a.ts", 1, 0)).toBeNull();
   });
 });
 

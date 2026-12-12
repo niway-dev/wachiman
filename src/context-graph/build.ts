@@ -36,6 +36,12 @@ export type GraphCaps = {
   hop2BodyLines: number;
   /** Other call sites shown per settling call (delete, close, release...) a changed symbol makes. */
   siblingCallers: number;
+  /** A guarded field with more production write sites than this is not expanded: the frontier says so instead. */
+  writeSites: number;
+  /** Non-mock production implementations shown for an interface method. */
+  implementations: number;
+  /** Structural anomalies kept for the whole graph. */
+  anomalies: number;
 };
 
 export const DEFAULT_GRAPH_CAPS: GraphCaps = {
@@ -52,6 +58,9 @@ export const DEFAULT_GRAPH_CAPS: GraphCaps = {
   hop2: 6,
   hop2BodyLines: 30,
   siblingCallers: 4,
+  writeSites: 20,
+  implementations: 2,
+  anomalies: 24,
 };
 
 export type Span = { file: string; startLine: number; endLine: number };
@@ -80,6 +89,10 @@ export type UseFact = Span & {
   provenance: Provenance;
   /** The diff added this definition whole: the reviewer has its body in the diff, so it is not repeated. */
   inDiff?: boolean;
+  /** `body` is a compressed call and mutation skeleton of a definition longer than the body cap, not its first lines. */
+  skeleton?: true;
+  /** The interface method this definition implements: set on the implementations an interface method call was pierced to. */
+  implementationOf?: string;
 };
 
 /** A definition two steps away: what a short used definition, or a state writer, calls. */
@@ -103,6 +116,35 @@ export type SiblingCallerFact = {
   enclosingName: string | null;
   /** Up to six lines before the call (its guards) and the call line. */
   contextLines: string[];
+  /**
+   * The next three fields are always set by `buildContextGraph`; they are optional in the type only so the fixtures of
+   * the squad gate, which this layer does not touch, still type-check.
+   */
+  /** The line of the changed function's own call to `callee`, the one `contextLines` is compared with. */
+  changedLine?: number;
+  /** This site is guarded by a predicate that is absent before the changed call (`missingGuards`, at least one). */
+  guardAsymmetry?: boolean;
+  /** The predicates before this site that the six lines before the changed call do not hold, sorted. */
+  missingGuards?: string[];
+};
+
+export type FrontierKind = "write_sites_capped" | "interface_impls_capped" | "body_truncated" | "resolver_capped" | "hop2_capped";
+
+/** A place the expansion stopped, so the reviewer knows to read on: never left out silently. */
+export type FrontierHint = { kind: FrontierKind; target: string; file: string | null; line: number | null; detail: string };
+
+export type StructuralAnomalyKind = "guard_asymmetry" | "unheld_lock" | "toctou_yield";
+
+/** A contradiction the graph computed by itself, with the places that disagree. */
+export type StructuralAnomaly = {
+  kind: StructuralAnomalyKind;
+  /** The changed symbol the anomaly is about. */
+  symbol: string;
+  file: string;
+  line: number;
+  detail: string;
+  /** The other places (siblings, writers, lock holders) that disagree with the changed code. */
+  related: { file: string; line: number }[];
 };
 
 export type AmbiguousUse = { name: string; candidates: { file: string; line: number }[] };
@@ -135,6 +177,8 @@ export type SymbolFact = Span & {
   hop2: Hop2Fact[];
   stateWriters: StateWriterFact[];
   siblingCallers: SiblingCallerFact[];
+  /** Where the expansion of this symbol stopped. */
+  frontier: FrontierHint[];
 };
 
 export type ContextGraph = {
@@ -147,6 +191,8 @@ export type ContextGraph = {
   omittedFiles: string[];
   /** Definitions the diff deleted whole: no head location, no uses, no callers. */
   removed: RemovedFact[];
+  /** Contradictions computed from the symbols' facts, sorted by place. Always set by `buildContextGraph`; optional in the type like the sibling guard fields. */
+  anomalies?: StructuralAnomaly[];
   notes: string[];
 };
 
@@ -365,6 +411,7 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
     symbolsOmitted: changed.length - kept.length,
     omittedFiles: [...new Set(changed.slice(caps.symbols).map((s) => s.def.file))].sort(),
     removed,
+    anomalies: [],
     notes,
   };
 
@@ -392,6 +439,7 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
         hop2: [],
         stateWriters: [],
         siblingCallers: [],
+        frontier: [],
       };
     }
     const receiverName = def.kind === "method" ? def.container : null;
@@ -474,6 +522,7 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
       hop2,
       stateWriters,
       siblingCallers,
+      frontier: [],
     };
   }
 

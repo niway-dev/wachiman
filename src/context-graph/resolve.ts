@@ -21,6 +21,11 @@ export type ResolveResult = { kind: "local"; loc: Loc } | { kind: "external" } |
 /** Optional, plugged in by the language-server unit. Called for ambiguous names only. */
 export interface Resolver {
   definition(file: string, line: number, col: number): Promise<ResolveResult>;
+  /**
+   * The places in the repository that implement the interface method named at this position, in the server's order, or
+   * null when it cannot say. Absent when no server is running: the caller falls back to the syntax index.
+   */
+  implementation?(file: string, line: number, col: number): Promise<Loc[] | null>;
 }
 
 export type Resolution = { def: Def } | { ambiguous: Def[] } | null;

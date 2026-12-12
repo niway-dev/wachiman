@@ -365,7 +365,7 @@ describe("startLanguageServer: the handshake", () => {
     expect(init.params.workspaceFolders).toEqual([{ uri: rootUri, name: root.split("/").at(-1) }]);
     expect(init.params.processId).toBeNull();
     const textDocument = init.params.capabilities.textDocument;
-    expect(Object.keys(textDocument).sort()).toEqual(["definition", "references", "synchronization"]);
+    expect(Object.keys(textDocument).sort()).toEqual(["definition", "implementation", "references", "synchronization"]);
     await waitFor(() => log().filter((e) => e.received).length >= 2);
     const methods = log().flatMap((e) => (e.received ? [e.received.method] : []));
     expect(methods).toEqual(["initialize", "initialized"]);
@@ -476,6 +476,27 @@ describe("definition and references", () => {
     expect(await client.references("main.go", 3, 14, true)).toEqual(expected);
     const requests = received("textDocument/references");
     expect(requests.map((r) => r.params.context)).toEqual([{ includeDeclaration: false }, { includeDeclaration: true }]);
+  });
+
+  test("implementation asks textDocument/implementation at the same 0-based position and returns relative 1-based places", async () => {
+    const { result, received } = await start();
+    const found = await result.client!.implementation("main.go", 3, 14);
+    expect(found).toEqual([
+      { file: "pkg/impl.go", line: 5, character: 2 },
+      { file: "pkg/other_impl.go", line: 12, character: 2 },
+    ]);
+    const [request] = received("textDocument/implementation");
+    expect(request.params.position).toEqual({ line: 2, character: 14 });
+    expect(request.params.textDocument.uri).toMatch(/\/main\.go$/);
+    expect(result.client!.stats).toMatchObject({ requests: 1, errors: 0, timeouts: 0 });
+  });
+
+  test("implementation obeys the same give-up budget as definition", async () => {
+    const { result, received } = await start("no-answers", { requestTimeoutMs: 50, firstRequestTimeoutMs: 50 });
+    const client = result.client!;
+    for (let i = 0; i < 6; i++) expect(await client.implementation("main.go", 3, 14)).toBeNull();
+    expect(received("textDocument/implementation")).toHaveLength(3);
+    expect(client.stats).toMatchObject({ requests: 3, timeouts: 3, gaveUp: true });
   });
 
   test("an error answer returns null and counts as an error", async () => {
