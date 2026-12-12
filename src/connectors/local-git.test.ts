@@ -661,6 +661,18 @@ describe("path rules in buildLocalInput", () => {
     return { input: built.input, warnings };
   };
 
+  test("review.adr_dir at the merge-base reaches the input, and a head that moves it does not", () => {
+    const set = "review:\n  adr_dir: docs/decisions\n";
+    const { input, warnings } = build(repoWith(set, "review:\n  adr_dir: elsewhere\n"));
+    expect(input.adrDirs).toEqual(["docs/decisions"]);
+    expect(warnings).toEqual([]);
+    expect(build(repoWith(undefined, set)).input.adrDirs).toBeUndefined();
+    expect(build(repoWith("review:\n  adr_dir: docs/adr\n", undefined)).input.adrDirs).toBeUndefined();
+    const schema = JSON.parse(readFileSync(join(import.meta.dir, "../../docs/formats/review-input.v1.schema.json"), "utf8"));
+    const { headDir: _, ...onDisk } = input;
+    expect(validate(schema, JSON.parse(JSON.stringify(onDisk)))).toEqual([]);
+  });
+
   test("the rules at the merge-base reach the input", () => {
     const { input, warnings } = build(repoWith(RULES, undefined));
     expect(input.pathRules).toEqual([{ match: "src/billing/**", severity: "critical", reason: "charges customers" }]);

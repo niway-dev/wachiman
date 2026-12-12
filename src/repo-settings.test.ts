@@ -648,6 +648,34 @@ describe("the review key (repository-settings opt-in rule, defaults on since v2.
     }
   });
 
+  test("adr_dir takes a directory or a list, and is read whatever the other keys say", () => {
+    const one = parse("review:\n  adr_dir: docs/decisions\n");
+    expect(one.review).toEqual({ adrDirs: ["docs/decisions"] });
+    expect(reviewPolicyOf(one, () => {})).toEqual({ ...DEFAULTS, adrDirs: ["docs/decisions"] });
+    const many = parse("review:\n  adr_dir:\n    - ./docs/decisions/\n    - packages/api/adr\n    - docs/decisions\n");
+    expect(many.review).toEqual({ adrDirs: ["docs/decisions", "packages/api/adr"] });
+    expect(many.reviewNotices).toBeUndefined();
+  });
+
+  test("adr_dir absent, or spelling out the default, leaves the policy as it was", () => {
+    expect(reviewPolicyOf(parse("review:\n  lockfile_check: true\n"), () => {})).toEqual(DEFAULTS);
+    for (const yaml of ["review:\n  adr_dir: docs/adr\n", "review:\n  adr_dir: docs/adr/\n", "review:\n  adr_dir: [docs/adr]\n"]) {
+      const settings = parse(yaml);
+      expect(settings.review).toBeUndefined();
+      expect(reviewPolicyOf(settings, () => {})).toEqual(DEFAULTS);
+    }
+  });
+
+  test("adr_dir that is not a directory of the repository is a notice, and the default applies", () => {
+    for (const bad of ["/etc", "../outside", "docs/../../x", "''", "'.'", "[]", "[docs/x, 3]", "7", "true"]) {
+      const settings = parse(`review:\n  adr_dir: ${bad}\n`);
+      expect(settings.review).toBeUndefined();
+      expect(settings.reviewNotices![0]).toContain(".wachiman.yml: review.adr_dir must be a directory of the repository");
+      expect(settings.reviewNotices![0]).toContain("using docs/adr");
+      expect(reviewPolicyOf(settings, () => {})).toEqual(DEFAULTS);
+    }
+  });
+
   test("rewritten_assertions follows the same rules: false is off, true or absent is on, a bad value is a notice", () => {
     const on = parse("review:\n  rewritten_assertions: true\n");
     expect(on.review).toEqual({ rewrittenAssertions: true });

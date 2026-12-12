@@ -105,6 +105,15 @@ deduplication breaks a severity tie, is in [finding sources](finding-sources.md)
   blocker). *Reopen when:* base evidence cannot be supplied under the provider boundary.
   Record: [review-core record](../research/2026-12-12-review-core-record.md#origin-and-the-display-word).
 
+- **The "Edits an accepted decision record" notice skips a record the change adds.** `adrNotices` reads the
+  patch: a pure addition from `-0,0`, with no rename, is new and gets nothing, since it edits nothing accepted.
+  A modified, renamed or removed record, and a file with no patch (binary, or a diff GitHub left out), keep the
+  notice, so the failure direction is the old behaviour, never a missed edit. The status comes from the patch
+  because `ReviewFile` has no status field and adding one would change the public review-input format and every
+  connector. The record's own Status line (`proposed` or `accepted`) is not read. *Rejected:* a differently
+  worded notice for an added record (nothing useful to say); a `status` field on `ReviewFile`. *Reopen when:* a
+  consumer asks to be told a record was added, or reports notices on edits of records that are still `proposed`.
+
 ## Gotchas
 
 - **GitHub-mode reviews never know origin.** The shallow, credential-free Actions checkout has no base

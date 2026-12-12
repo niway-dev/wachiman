@@ -774,6 +774,7 @@ paths:                  # optional: places a person should always look at, see "
 #   sibling_conventions: false
 #   rewritten_assertions: false
 #   lockfile_check: false
+#   adr_dir: docs/decisions   # where the decision records live; default docs/adr
 # Optional. The repository's own review prompt (see "The prompt key" below).
 # prompt:
 #   file: docs/review-task.md
@@ -865,7 +866,7 @@ without the prompt.
 Review behavior added after the first release ships off on `@v1`: a repository turns it on here, and upgrading
 1.x never turns it on for you. **Since v2.0.0** ([the version 2 defaults](research/2026-12-12-repository-settings-record.md#what-version-2-turns-on-and-what-stays-off))
 `sibling_conventions`, `rewritten_assertions` and `lockfile_check` are on unless the file sets them to `false`;
-`comments_point_to_docs` stays off. Every key is `true` or `false`; absent means the default in the table below.
+`comments_point_to_docs` stays off. Every key is `true` or `false` (`adr_dir` is a directory); absent means the default in the table below.
 It is read from the same commit as `paths`, in Actions and locally, whatever `model` and `effort`
 say. A value that is not `true` or `false` is ignored with a notice
 (`.wachiman.yml: review.comments_point_to_docs must be true or false, got ...; using false`) and
@@ -877,6 +878,7 @@ the behavior takes its default (`true` for the three that are on since v2.0.0).
 | `review.sibling_conventions` | `true` (`false` before v2.0.0) | [Sibling conventions](#sibling-conventions-reviewsibling_conventions): a new route, handler or similar is compared with its siblings. |
 | `review.rewritten_assertions` | `true` (`false` before v2.0.0) | The [rewritten-assertion rule](#the-rewritten-assertion-rule-reviewrewritten_assertions), described after the comment rule below. |
 | `review.lockfile_check` | `true` (`false` before v2.0.0) | The [lockfile check](#the-lockfile-check-reviewlockfile_check), described after the comment rule below. |
+| `review.adr_dir` | `docs/adr` | The [decision-record directory](#the-decision-record-directory-reviewadr_dir) the prompts name and the edit notice watches. A directory or a list of them. |
 
 **The `memory` key ([repository memory](features/repository-memory.md)).**
 It sets the line budget of the [repository memory](cli.md#memory), a folder of Markdown files in
@@ -1036,6 +1038,30 @@ reads two or three siblings and reports each convention all of them share that t
 missing access check is at least `Fix`, a missing documentation annotation `Consider`.
 
 It costs more: the reviewer makes extra read calls and turns per batch to read the siblings.
+
+#### The decision-record directory (`review.adr_dir`)
+
+The review assumes a repository keeps its decision records in `docs/adr/`. It tells the model so ("the
+ADRs in `docs/adr/` hold its decisions"), tells it never to report an edit of a file there, and posts
+its own `Info · adr` notice, "Edits an accepted decision record", for each file under a `docs/adr/`
+directory (at any depth) that the change edits. If your records live elsewhere, name the directory:
+
+```yaml
+review:
+  adr_dir: docs/decisions        # or a list: [docs/decisions, packages/api/adr]
+```
+
+It applies from the next review after the merge (the file is read at the base commit, so a pull
+request cannot point the review away from its own records). The directory replaces `docs/adr/` in the prompt, in
+the `adr` topic's description and in the notice; with no `adr_dir` nothing changes. Each entry is a
+directory of the repository: `./` and a trailing `/` are dropped, and an absolute path, a path with `..` or an empty value is ignored with a
+notice (`.wachiman.yml: review.adr_dir must be a directory of the repository ...; using docs/adr`).
+
+The notice is for a record the change **edits, renames or removes**. A record the change **adds** edits
+nothing accepted, so it gets no notice. A file whose diff GitHub left out (a very large one) is
+not known to be new and keeps the notice. The setting names directories of record files only: a
+`## Decisions` section inside a feature document is not a record file, and no directory setting
+recognises it.
 
 ### Path rules (`paths`)
 

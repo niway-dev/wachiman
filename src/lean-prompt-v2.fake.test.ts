@@ -113,6 +113,33 @@ const prompt = (ctx: ReviewContext, files = FILES, threads = false, total = 2, g
   buildBatchPrompt(ctx, files, threads, { index: 1, total }, "/tmp/d", ctx.instructions, EVIDENCE, undefined, graph);
 const words = (text: string) => text.split(/\s+/).filter(Boolean).length;
 
+describe("review.adr_dir names the repository's decision-record directory in every prompt shape", () => {
+  const ADR = { ...FULL, adrDirs: ["docs/decisions", "doc/adr"] };
+  const named = (text: string) => {
+    expect(text).toContain("the ADRs in docs/decisions/ and doc/adr/ hold its decisions.");
+    expect(text).toContain("edits a file in docs/decisions/ and doc/adr/");
+    expect(text).not.toContain("docs/adr/ hold");
+    expect(text).not.toContain("edits a file in docs/adr/");
+  };
+  const part = { index: 1, total: 2 };
+
+  test("the released prompt, the lean prompt and the shared prefix", () => {
+    named(prompt(ADR));
+    expect(prompt(ADR)).toContain(
+      '"adr": the change contradicts an accepted decision record in docs/decisions/ and doc/adr/ without superseding it.',
+    );
+    named(prompt(V2(ADR)));
+    named(buildBatchSharedPrefix(ADR, FILES, GRAPH));
+    named(buildBatchSharedPrefix(V2(ADR), FILES, GRAPH));
+    expect(buildBatchTaskSuffix(ADR, FILES, true, part, "/tmp/d", EVIDENCE)).not.toContain("hold its decisions");
+  });
+
+  test("an empty list is the default, byte for byte", () => {
+    expect(prompt({ ...FULL, adrDirs: [] }, FILES, true)).toBe(prompt(FULL, FILES, true));
+    expect(prompt(V2({ ...FULL, adrDirs: [] }))).toBe(prompt(V2(FULL)));
+  });
+});
+
 describe("WACHIMAN_EXP_PROMPT unset: the released prompt, byte for byte", () => {
   test("the graph-off golden prompts do not change", () => {
     const render = (ctx: ReviewContext, threads: boolean) => prompt(ctx, FILES, threads);

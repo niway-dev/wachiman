@@ -1,7 +1,10 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import {
   instructionsFrom,
+  adrDirsText,
   adrNotices,
+  isAddedFile,
+  withAdrDirs,
   annotateDiff,
   attempt,
   checkOutput,
@@ -902,6 +905,78 @@ describe("adrNotices", () => {
 
   test("gives nothing when no decision record changed", () => {
     expect(adrNotices(["README.md", "src/adr.ts"])).toEqual([]);
+  });
+
+  const ADDED = { deletions: 0, patch: "@@ -0,0 +1,3 @@\n+a\n+b\n+c" };
+  const EDITED = { deletions: 1, patch: "@@ -1,2 +1,2 @@\n a\n-b\n+c" };
+
+  test("gives no notice for a record the change adds, and one for a record it edits, renames or removes", () => {
+    const notices = adrNotices([
+      { filename: "docs/adr/0100-new.md", ...ADDED },
+      { filename: "docs/adr/0003-x.md", ...EDITED },
+      { filename: "docs/adr/0004-renamed.md", ...EDITED, previous_filename: "docs/adr/0004-old.md" },
+      { filename: "docs/adr/0005-pure-rename.md", deletions: 0, previous_filename: "docs/adr/0005-old.md" },
+      { filename: "docs/adr/0006-removed.md", deletions: 3, patch: "@@ -1,3 +0,0 @@\n-a\n-b\n-c" },
+    ]);
+    expect(notices.map((f) => f.path)).toEqual([
+      "docs/adr/0003-x.md",
+      "docs/adr/0004-renamed.md",
+      "docs/adr/0005-pure-rename.md",
+      "docs/adr/0006-removed.md",
+    ]);
+  });
+
+  test("a file with no patch, or a bare name, is not known to be new, so it keeps the notice", () => {
+    expect(adrNotices([{ filename: "docs/adr/0007-big.md", deletions: 0 }]).map((f) => f.path)).toEqual(["docs/adr/0007-big.md"]);
+    expect(adrNotices(["docs/adr/0008-x.md"]).map((f) => f.path)).toEqual(["docs/adr/0008-x.md"]);
+  });
+
+  test("a change that only adds records produces no notice at all", () => {
+    expect(
+      adrNotices([
+        { filename: "docs/adr/0033-a.md", ...ADDED },
+        { filename: "packages/x/docs/adr/0034-b.md", ...ADDED },
+        { filename: "src/engine.ts", ...EDITED },
+      ]),
+    ).toEqual([]);
+  });
+
+  test("watches the repository's directories instead of docs/adr/, at any depth", () => {
+    const names = [
+      "docs/decisions/0001-x.md",
+      "pkg/docs/decisions/0002-x.md",
+      "doc/adr/0003-x.md",
+      "docs/adr/0004-x.md",
+      "docs/decisions-old/0005.md",
+    ];
+    expect(adrNotices(names, ["docs/decisions"]).map((f) => f.path)).toEqual(["docs/decisions/0001-x.md", "pkg/docs/decisions/0002-x.md"]);
+    expect(adrNotices(names, ["docs/decisions", "doc/adr"]).map((f) => f.path)).toEqual([
+      "docs/decisions/0001-x.md",
+      "pkg/docs/decisions/0002-x.md",
+      "doc/adr/0003-x.md",
+    ]);
+    expect(adrNotices(["a.b/0001.md", "axb/0001.md"], ["a.b"]).map((f) => f.path)).toEqual(["a.b/0001.md"]);
+    expect(adrNotices(names).map((f) => f.path)).toEqual(["docs/adr/0004-x.md"]);
+  });
+
+  test("isAddedFile needs a pure-addition patch and no rename", () => {
+    expect(isAddedFile({ ...ADDED })).toBe(true);
+    expect(isAddedFile({ ...ADDED, previous_filename: "a.md" })).toBe(false);
+    expect(isAddedFile({ ...ADDED, previous_filename: null })).toBe(true);
+    expect(isAddedFile({ deletions: 0 })).toBe(false);
+    expect(isAddedFile({ ...EDITED })).toBe(false);
+    expect(isAddedFile({ deletions: 0, patch: "@@ -0,0 +0,0 @@" })).toBe(true);
+  });
+
+  test("the prompt text names the repository's directories and is untouched for the default", () => {
+    const text = "the ADRs in docs/adr/ hold its decisions; never report an edit of docs/adr/ files; see docs/adr-x";
+    expect(withAdrDirs(text)).toBe(text);
+    expect(withAdrDirs(text, [])).toBe(text);
+    expect(withAdrDirs(text, ["docs/decisions"])).toBe(
+      "the ADRs in docs/decisions/ hold its decisions; never report an edit of docs/decisions/ files; see docs/adr-x",
+    );
+    expect(adrDirsText()).toBe("docs/adr/");
+    expect(adrDirsText(["docs/decisions", "doc/adr"])).toBe("docs/decisions/ and doc/adr/");
   });
 
   test("collapses with the model's own info notice on the same file; the notice's text and source are kept", () => {

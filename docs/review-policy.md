@@ -158,7 +158,8 @@ Invented example for a `.github/wachiman.md` (illustrative; not from a real repo
 
 ## Decision records
 - Our decision records live in `docs/decisions/`, not `docs/adr/`. Read them before judging a
-  change to the queue or payments code, and report code that contradicts one.
+  change to the queue or payments code, and report code that contradicts one. (Also set
+  `review.adr_dir: docs/decisions` in `.wachiman.yml`, so the prompt and the edit notice name that folder.)
 ```
 
 To see whether a rule works, open a small pull request that breaks it. The review does not list
@@ -174,11 +175,13 @@ which instruction files it read.
   are still read. Any other error from the contents API (permissions, rate limit, network) stops
   the run with an error, and no review is posted. The engine never reviews without rules that
   exist, and it does not fall back to the head's copy. A rerun when the error clears fixes it.
-- **The ADR directory is fixed.** The prompt names `docs/adr/` as where decisions live, and the
-  engine's "Edits an accepted decision record" notice is added only for changed files under a
-  `docs/adr/` directory at any depth. If your records live elsewhere, say so in the focus file so
-  the model can find them; the notice for edits will not appear. This is
-  [issue #5](https://github.com/niway-dev/wachiman/issues/5).
+- **The ADR directory is `docs/adr/` unless you say so.** The prompt names `docs/adr/` as where
+  decisions live, and the engine's "Edits an accepted decision record" notice is added for changed
+  files under a `docs/adr/` directory at any depth. If your records live elsewhere, set
+  [`review.adr_dir`](configuration.md#the-decision-record-directory-reviewadr_dir) in `.wachiman.yml`;
+  the prompt and the notice then follow it. The notice is not posted for a record the change adds.
+  A decision kept in a section of a larger document is not a record file: say where it lives in the
+  focus file.
 - **Risk order and excluded files are not set here.** Risk order is the built-in heuristic plus the
   `paths` rules of [`.wachiman.yml`](configuration.md#path-rules-paths). Which files are dropped
   (lockfiles, build output, generated files) is fixed in the engine. The reusable

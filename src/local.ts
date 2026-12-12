@@ -71,6 +71,7 @@ import {
   applyRepoSettings,
   fileSettingsNote,
   ignoredSettingsNote,
+  normalizeAdrDir,
   parsePathRules,
   wantsRepoSettings,
   type RepoSettings,
@@ -425,6 +426,11 @@ export function readInputFile(path: string): Omit<ReviewInput, "headDir"> {
     throw new UsageError(`--input ${path}: rewrittenAssertions must be true when present.`);
   if (input.lockfileCheck !== undefined && input.lockfileCheck !== true)
     throw new UsageError(`--input ${path}: lockfileCheck must be true when present.`);
+  if (input.adrDirs !== undefined) {
+    const dirs: unknown = input.adrDirs;
+    if (!Array.isArray(dirs) || dirs.length === 0 || dirs.some((d) => normalizeAdrDir(d) !== d))
+      throw new UsageError(`--input ${path}: adrDirs must be a non-empty list of repository-relative directories with no trailing slash.`);
+  }
   // In memory only (docs/formats): the head the agent reads is always the engine's own snapshot.
   if ("headDir" in input) throw new UsageError(`--input ${path} carries headDir, which a review input file never holds.`);
   if ("ownPrompt" in input) throw new UsageError(`--input ${path} carries ownPrompt, which a review input file never holds: use --prompt.`);
