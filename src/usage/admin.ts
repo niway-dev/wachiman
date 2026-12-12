@@ -139,12 +139,12 @@ export function importHistory(
         }
       }
     }
-    // See docs/features/usage-log.md, "Decisions" (run files are read before the spill is applied).
+    // Run files are read first, then the spill is applied: docs/features/usage-log.md, "Decisions".
     applyWaitingSpill(db, home, now(), io, "usage import");
     // Exact match by usageRunId, content match otherwise: docs/features/usage-log.md, "Decisions".
     const hasRow = (id: string) => Boolean(getRunState.runSync(db, { id }));
     const named = entries.map((e) => e.usageRunId !== undefined && hasRow(e.usageRunId));
-    // Byte-identical files share one imported id, so they are one candidate; a live row that a file named is not offered to the others.
+    // One candidate per distinct file, and a live row a file named is withheld from the rest: docs/features/usage-log.md, "Decisions".
     const claimed = new Set(entries.flatMap((e, i) => (named[i] ? [e.usageRunId!] : [])));
     const unnamed = new Map<string, SpillLine>();
     for (const e of entries) if (e.usageRunId === undefined && !hasRow(e.line.run.id)) unnamed.set(e.line.run.id, e.line);
@@ -172,7 +172,7 @@ export function importHistory(
   }
 }
 
-/** A live row that only reached a spill file would otherwise be imported and then arrive as its own twin. Skips the files of a process that is still running, and never applies a line over a forget. */
+/** Applies waiting spill files before matching (docs/features/usage-log.md, "Decisions"). */
 function applyWaitingSpill(
   db: Database,
   home: string,

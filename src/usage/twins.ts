@@ -61,7 +61,7 @@ interface Stored {
   started_at: string;
 }
 
-/** Complete runs of `local` and `loop`, the only commands that write a run file; `imported` picks the live rows (0) or the imported ones (1). A row with a call of unknown cost is left out: its cost is partial, so it cannot prove a duplicate. */
+/** Complete runs of `local` and `loop`, the only commands that write a run file; `imported` picks the live rows (0) or the imported ones (1). A row with a call of unknown cost is left out (docs/features/usage-log.md, "Decisions"). */
 export function storedRuns(db: Database, imported: 0 | 1): TwinRow[] {
   const rows = db
     .query(

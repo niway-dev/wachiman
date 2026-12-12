@@ -553,7 +553,7 @@ describe("usage import and runs already recorded live (#372)", () => {
     expect(repairUsage({ WACHIMAN_HOME: dir })).toEqual({ removed: 0, spendUsd: 0 });
   });
 
-  test("a file whose cost is not a number matches no live row", () => {
+  test("a file with no recorded cost matches no live row", () => {
     const dir = home();
     record(dir, live("live-a", STARTED));
     writeRun(historyRoot(dir), historyRun(SAVED, "shop-12345678", { execution: { costUsdEstimate: Number.NaN, durationMs: 1000 } }));
