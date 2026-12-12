@@ -1305,3 +1305,250 @@ describe("skeletonOf", () => {
     expect(out.at(-1)).toBe("}");
   });
 });
+
+describe("structural anomalies", () => {
+  const sibling = (retry: string, expire: string) => ({
+    "pkg/jobs/store.go": rows([
+      "package jobs",
+      "",
+      "type Store struct{}",
+      "",
+      "type Record struct {",
+      "\tStatus string",
+      "\tLocked bool",
+      "}",
+    ]),
+    "pkg/jobs/retry.go": retry,
+    "pkg/jobs/expire.go": expire,
+  });
+
+  test("a sibling settling call with a guard the changed call lacks is a guard_asymmetry anomaly, placed on the changed call", async () => {
+    const retry = rows([
+      "package jobs",
+      "",
+      "func RetryVersionMoves(st *Store, id string, rec Record) error {",
+      "\tn := len(id)",
+      "\treturn st.DeleteMove(id, n)",
+      "}",
+    ]);
+    const expire = rows([
+      "package jobs",
+      "",
+      "func ExpireMoves(st *Store, id string, rec Record) error {",
+      "\tif rec.Locked {",
+      "\t\treturn nil",
+      "\t}",
+      "\treturn st.DeleteMove(id, 0)",
+      "}",
+    ]);
+    const graph = await graphOf(sibling(retry, expire), oneLine("pkg/jobs/retry.go", 4, "\tn := len(id) + 1", "\tn := len(id)"));
+    expect(graph.anomalies).toEqual([
+      {
+        kind: "guard_asymmetry",
+        symbol: "RetryVersionMoves",
+        file: "pkg/jobs/retry.go",
+        line: 5,
+        detail: "DeleteMove is guarded by rec.Locked at 1 other call site, not before the call on line 5",
+        related: [{ file: "pkg/jobs/expire.go", line: 7 }],
+      },
+    ]);
+  });
+
+  test("a method that uses a field the lock holders mutate, without holding the lock, is an unheld_lock anomaly", async () => {
+    const graph = await graphOf(GO_FILES, GO_DIFF);
+    expect(graph.anomalies).toEqual([
+      {
+        kind: "unheld_lock",
+        symbol: "Redact",
+        file: "pkg/store/store.go",
+        line: 24,
+        detail: "Redact uses keys without holding mu, which Get, Set hold",
+        related: [
+          { file: "pkg/store/store.go", line: 11 },
+          { file: "pkg/store/store.go", line: 17 },
+        ],
+      },
+    ]);
+  });
+
+  test("a method that holds the lock has no unheld_lock anomaly", async () => {
+    const files = {
+      ...GO_FILES,
+      "pkg/store/store.go": GO_FILES["pkg/store/store.go"]!.replace(
+        "\tfor k := range s.keys {",
+        "\ts.mu.Lock()\n\tfor k := range s.keys {",
+      ).replace("\treturn text\n}", "\ts.mu.Unlock()\n\treturn text\n}"),
+    };
+    const diff = oneLine("pkg/store/store.go", 25, "\t\ttext = x(text)", "\t\ttext = capText(text, len(k))");
+    expect((await graphOf(files, diff)).anomalies).toEqual([]);
+  });
+
+  const registry = (read: string, yieldLine: string, use: string, mutator = "this.sessions.delete(oldId);") =>
+    rows([
+      "export class Registry {",
+      "  private sessions = new Map<string, Session>();",
+      "",
+      "  async renew(id: string) {",
+      `    ${read}`,
+      `    ${yieldLine}`,
+      `    ${use}`,
+      "  }",
+      "",
+      "  rekey(oldId: string, newId: string) {",
+      `    ${mutator}`,
+      "  }",
+      "}",
+    ]);
+
+  test("a variable read from shared state, held across an await and passed to a mutating call while another method rekeys the state, is a toctou_yield anomaly", async () => {
+    const files = {
+      "src/registry.ts": registry("const session = this.sessions.get(id);", "await this.refresh(id);", "this.store.save(session);"),
+    };
+    const graph = await graphOf(files, oneLine("src/registry.ts", 7, "    this.store.save(null);", "    this.store.save(session);"));
+    expect(graph.anomalies).toEqual([
+      {
+        kind: "toctou_yield",
+        symbol: "renew",
+        file: "src/registry.ts",
+        line: 7,
+        detail:
+          "session is read from sessions on line 5, an await on line 6 follows, then it is passed to save on line 7, while rekey also mutates sessions",
+        related: [{ file: "src/registry.ts", line: 11 }],
+      },
+    ]);
+  });
+
+  test("no yield between the read and the use, a use that is not a mutating call, or no other writer of the state gives no anomaly", async () => {
+    const changed = oneLine("src/registry.ts", 7, "    this.store.save(null);", "    this.store.save(session);");
+    const noYield = registry("const session = this.sessions.get(id);", "this.audit(id);", "this.store.save(session);");
+    expect((await graphOf({ "src/registry.ts": noYield }, changed)).anomalies).toEqual([]);
+    const readOnly = registry("const session = this.sessions.get(id);", "await this.refresh(id);", "this.log(session);");
+    expect(
+      (await graphOf({ "src/registry.ts": readOnly }, oneLine("src/registry.ts", 7, "    this.log(null);", "    this.log(session);")))
+        .anomalies,
+    ).toEqual([]);
+    const alone = registry(
+      "const session = this.sessions.get(id);",
+      "await this.refresh(id);",
+      "this.store.save(session);",
+      "this.other = 1;",
+    );
+    expect((await graphOf({ "src/registry.ts": alone }, changed)).anomalies).toEqual([]);
+  });
+
+  test("a changed line outside the read-to-use window gives no anomaly", async () => {
+    const files = {
+      "src/registry.ts": registry("const session = this.sessions.get(id);", "await this.refresh(id);", "this.store.save(session);"),
+    };
+    expect(
+      (
+        await graphOf(
+          files,
+          oneLine("src/registry.ts", 2, "  private sessions = new Map();", "  private sessions = new Map<string, Session>();"),
+        )
+      ).anomalies,
+    ).toEqual([]);
+  });
+
+  test("a Go value read from a map, held across an Unlock and passed to a settling call while another method rekeys the map", async () => {
+    const files = {
+      "pkg/srv/srv.go": rows([
+        "package srv",
+        "",
+        "type Server struct {",
+        "\tmu       sync.Mutex",
+        "\tsessions map[string]*Session",
+        "}",
+        "",
+        "func (s *Server) Renew(id string) {",
+        "\ts.mu.Lock()",
+        "\tsess := s.sessions[id]",
+        "\ts.mu.Unlock()",
+        "\ts.store.Save(sess)",
+        "}",
+        "",
+        "func (s *Server) Rekey(oldID, newID string) {",
+        "\ts.mu.Lock()",
+        "\ts.sessions[newID] = s.sessions[oldID]",
+        "\tdelete(s.sessions, oldID)",
+        "\ts.mu.Unlock()",
+        "}",
+      ]),
+    };
+    const graph = await graphOf(files, oneLine("pkg/srv/srv.go", 12, "\ts.store.Save(nil)", "\ts.store.Save(sess)"));
+    const toctou = graph.anomalies!.filter((a) => a.kind === "toctou_yield");
+    expect(toctou).toHaveLength(1);
+    expect(toctou[0]).toMatchObject({ symbol: "Renew", file: "pkg/srv/srv.go", line: 12, related: [{ file: "pkg/srv/srv.go", line: 17 }] });
+    expect(toctou[0]!.detail).toContain("an Unlock on line 11");
+  });
+
+  test("anomalies are capped, sorted, and the rest is counted in a note", async () => {
+    const files = {
+      "src/registry.ts": registry("const session = this.sessions.get(id);", "await this.refresh(id);", "this.store.save(session);"),
+    };
+    const graph = await graphOf(files, oneLine("src/registry.ts", 7, "    this.store.save(null);", "    this.store.save(session);"), {
+      caps: { anomalies: 0 },
+    });
+    expect(graph.anomalies).toEqual([]);
+    expect(graph.notes).toContain("1 more structural anomalies not shown");
+  });
+});
+
+describe("frontier hints", () => {
+  test("a graph with nothing cut has an empty frontier on every symbol", async () => {
+    const graph = await graphOf(GO_FILES, GO_DIFF);
+    expect(graph.symbols.map((s) => s.frontier)).toEqual([[]]);
+  });
+
+  test("a hop2 budget that runs out is named for the callee it left", async () => {
+    const files = {
+      "src/a.ts": 'import { w1 } from "./w";\nimport { w2 } from "./w";\nexport function main() {\n  w1();\n  w2();\n}\n',
+      "src/w.ts": [
+        "export function w1() {\n  return inner1();\n}",
+        "export function w2() {\n  return inner2();\n}",
+        "export function inner1() {\n  return 1;\n}",
+        "export function inner2() {\n  return 2;\n}",
+        "",
+      ].join("\n"),
+    };
+    const diff = "+++ b/src/a.ts\n@@ -4,2 +4,2 @@\n-  w0();\n-  w9();\n+  w1();\n+  w2();";
+    const main = (await graphOf(files, diff, { caps: { hop2: 1 } })).symbols[0]!;
+    expect(main.hop2.map((h) => h.name)).toEqual(["inner1"]);
+    expect(main.frontier).toContainEqual(expect.objectContaining({ kind: "hop2_capped", target: "inner2", file: "src/w.ts" }));
+  });
+
+  test("the frontier is sorted by place and holds no duplicates", async () => {
+    const symbol = (await graphOf(GO_FILES, GO_DIFF, { caps: { resolverCalls: 0 } })).symbols[0]!;
+    const places = symbol.frontier.map((h) => `${h.file}:${h.line}`);
+    expect(places).toEqual([...places].sort());
+    expect(new Set(symbol.frontier.map((h) => JSON.stringify(h))).size).toBe(symbol.frontier.length);
+  });
+});
+
+describe("determinism", () => {
+  test("the graph of the same change is the same bytes on every run, with the new facts in it", async () => {
+    const files = {
+      "src/registry.ts": [
+        "export class Registry {",
+        "  private sessions = new Map<string, Session>();",
+        "",
+        "  async renew(id: string) {",
+        "    const session = this.sessions.get(id);",
+        "    await this.refresh(id);",
+        "    this.store.save(session);",
+        "  }",
+        "",
+        "  rekey(oldId: string, newId: string) {",
+        "    this.sessions.delete(oldId);",
+        "  }",
+        "}",
+        "",
+      ].join("\n"),
+    };
+    const diff = oneLine("src/registry.ts", 7, "    this.store.save(null);", "    this.store.save(session);");
+    const first = JSON.stringify(await graphOf(files, diff));
+    expect(JSON.stringify(await graphOf(files, diff))).toBe(first);
+    expect(first).toContain('"anomalies":[{"kind":"toctou_yield"');
+    expect(first).toContain('"frontier":[]');
+  });
+});

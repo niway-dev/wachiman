@@ -249,6 +249,17 @@ const tokensOf = (text: string): Set<string> =>
 /** A predicate that holds on almost every path and says nothing about the state: error and found checks, constants. */
 const NOISE_PREDICATE = /^!?(?:ok|err|true|false|nil|null)$|^err\s*[!=]=\s*nil$|^\d+$/;
 
+/** Sorted by place, then kind and text, without duplicates. */
+function anomaliesOf(list: StructuralAnomaly[]): StructuralAnomaly[] {
+  const seen = new Set<string>();
+  return list
+    .filter((a) => {
+      const key = JSON.stringify(a);
+      return seen.has(key) ? false : (seen.add(key), true);
+    })
+    .sort((a, b) => cmp(a.file, b.file) || a.line - b.line || cmp(a.kind, b.kind) || cmp(a.symbol, b.symbol) || cmp(a.detail, b.detail));
+}
+
 /** `(a` and `b)` are halves of `(a && b)`: a parenthesis with no partner in the atom is dropped. */
 function unwrapped(atom: string): string {
   let text = atom.trim();
@@ -285,6 +296,19 @@ export function guardPredicates(rows: readonly string[]): { text: string; key: s
   }
   return [...out].map(([key, text]) => ({ text, key }));
 }
+
+/** A write to a member (`.name = `, `.name[i] += `, `.name++`, `.name.set(`) or a `delete(.. .name ..)` of it. */
+function mutationPattern(name: string): RegExp {
+  const esc = escapeRe(name);
+  return new RegExp(
+    `\\.${esc}(?:\\s*(?:[+\\-*/%&|^]?=(?!=)|\\+\\+|--)|\\[[^\\]]+\\]\\s*(?:[+\\-*/%&|^]?=(?!=)|\\+\\+|--)|\\.(?:set|delete|clear|push|pop|splice|add|Set|Delete|Store|Add|Put|Remove|Append)\\()|\\bdelete\\([^\\n]*\\.${esc}\\b`,
+  );
+}
+/** A call that changes or settles what it is given. */
+const MUTATE_CALLEE =
+  /^(?:set|save|put|update|write|store|add|insert|push|persist|commit|apply|upsert|delete|remove|clear|complete|finish|close|drop|reset|release|mark|resolve|purge|evict|destroy|cancel|forget)/i;
+/** A line that lets other code run between the lines around it: an `await`, an unlock, a channel receive, a sleep. */
+const YIELD_LINE = /\bawait\b|\.(?:R?Unlock)\(|<-|\btime\.Sleep\(|\bsetTimeout\(/;
 
 /** Lines of the compressed skeleton shown for a callee longer than the body cap. */
 const SKELETON_LINES = 25;
@@ -544,12 +568,16 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
   /** Where the expansion of the symbol being built stopped. Symbols are built one at a time. */
   let frontierNow: FrontierHint[] = [];
   const symbols: SymbolFact[] = [];
+  const anomalyList: StructuralAnomaly[] = [];
   for (const symbol of kept) symbols.push(await factsFor(symbol));
   if (resolverCalls >= caps.resolverCalls) notes.push(`language server questions capped at ${caps.resolverCalls}`);
 
   const removedAll = removedSymbols(input.diff);
   if (removedAll.length > caps.symbols) notes.push(`${removedAll.length - caps.symbols} more removed symbols not shown`);
   const removed = removedAll.slice(0, caps.symbols).map((r) => ({ ...r, removed: true as const }));
+
+  const anomalies = anomaliesOf(anomalyList);
+  if (anomalies.length > caps.anomalies) notes.push(`${anomalies.length - caps.anomalies} more structural anomalies not shown`);
 
   return {
     head: input.head ?? null,
@@ -558,7 +586,7 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
     symbolsOmitted: changed.length - kept.length,
     omittedFiles: [...new Set(changed.slice(caps.symbols).map((s) => s.def.file))].sort(),
     removed,
-    anomalies: [],
+    anomalies: anomalies.slice(0, caps.anomalies),
     notes,
   };
 
@@ -676,10 +704,17 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
     const hop2 = logic ? secondHops(def, uses) : [];
     const stateWriters = logic ? stateWritersFor(def, symbol.lines, hop2, types) : [];
     const siblingCallers = logic ? siblingCallersFor(def, symbol.lines) : [];
+    const receiver = receiverFor(def);
+    if (logic)
+      anomalyList.push(
+        ...guardAnomalies(def, siblingCallers),
+        ...lockAnomalies(def, receiver, symbol.lines),
+        ...yieldAnomalies(def, symbol.lines),
+      );
 
     return {
       ...shared,
-      receiver: receiverFor(def),
+      receiver,
       uses,
       usesOmitted,
       ambiguous,
@@ -1177,6 +1212,110 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
     return out;
   }
 
+  /** A settling call the changed function makes that other call sites guard with a predicate it lacks. */
+  function guardAnomalies(def: Def, siblings: readonly SiblingCallerFact[]): StructuralAnomaly[] {
+    const out: StructuralAnomaly[] = [];
+    for (const callee of [...new Set(siblings.map((s) => s.callee))].sort()) {
+      const asymmetric = siblings.filter((s) => s.callee === callee && s.guardAsymmetry);
+      if (asymmetric.length === 0) continue;
+      const line = asymmetric[0]!.changedLine ?? def.startLine;
+      const missing = [...new Set(asymmetric.flatMap((s) => s.missingGuards ?? []))].sort();
+      out.push({
+        kind: "guard_asymmetry",
+        symbol: def.name,
+        file: def.file,
+        line,
+        detail: `${callee} is guarded by ${missing.join(", ")} at ${asymmetric.length} other call site${asymmetric.length === 1 ? "" : "s"}, not before the call on line ${line}`,
+        related: asymmetric.map((s) => ({ file: s.file, line: s.line })).sort(byPlace),
+      });
+    }
+    return out;
+  }
+
+  /** A method that uses a field the lock holders mutate without holding the lock itself. */
+  function lockAnomalies(def: Def, receiver: ReceiverFact | null, lines: number[]): StructuralAnomaly[] {
+    const out: StructuralAnomaly[] = [];
+    for (const field of receiver?.fields ?? []) {
+      const lock = field.lock;
+      if (!lock || lock.changedHolds || lock.heldBy.length === 0 || lock.changedUses.length === 0) continue;
+      const methods = methodsByContainer.get(receiver!.name) ?? [];
+      out.push({
+        kind: "unheld_lock",
+        symbol: def.name,
+        file: def.file,
+        line: lines[0] ?? def.startLine,
+        detail: `${def.name} uses ${lock.changedUses.join(", ")} without holding ${field.name}, which ${lock.heldBy.map((h) => h.method).join(", ")} hold`,
+        related: lock.heldBy
+          .map((h) => ({ file: methods.find((m) => m.name === h.method)?.file ?? receiver!.file, line: h.line }))
+          .sort(byPlace),
+      });
+    }
+    return out;
+  }
+
+  /**
+   * A value read from shared state, held across a point where other code can run (an `await`, an unlock) and then passed
+   * to a call that changes or settles something, while another production function of the module mutates that state: by
+   * the time the call runs the value may be stale. Only a read-to-use window a changed line falls in is reported.
+   */
+  function yieldAnomalies(def: Def, lines: number[]): StructuralAnomaly[] {
+    const text = linesOf(def.file) ?? [];
+    const calls = (refsInFile.get(def.file) ?? []).filter((r) => r.kind === "call" && r.line > def.startLine && r.line <= def.endLine);
+    const pkg = index.packageByFile.get(def.file);
+    const inModule = (f: string) => (def.file.endsWith(".go") ? index.packageByFile.get(f) === pkg : f === def.file);
+    const out: StructuralAnomaly[] = [];
+    for (let a = def.startLine + 1; a <= def.endLine && out.length < 2; a++) {
+      const read = /(?:^|[\s;(])(?:(?:const|let|var)\s+)?([A-Za-z_$][\w$]*)(?:\s*,\s*[A-Za-z_$][\w$]*)*\s*(?::=|=)(?![=>])\s*(.+)$/.exec(
+        text[a - 1] ?? "",
+      );
+      if (!read || read[1] === "_") continue;
+      const value = read[1]!;
+      const fields = [...read[2]!.matchAll(/\.([A-Za-z_$][\w$]*)(?![\w$]*\s*\()/g)].map((m) => m[1]!);
+      if (fields.length === 0) continue;
+      let yieldAt = 0;
+      for (let y = a + 1; y <= def.endLine; y++) {
+        const row = text[y - 1] ?? "";
+        if (/^\s*defer\b/.test(row) || !YIELD_LINE.test(row)) continue;
+        yieldAt = y;
+        break;
+      }
+      if (!yieldAt) continue;
+      const use = calls.find(
+        (c) =>
+          c.line > yieldAt &&
+          MUTATE_CALLEE.test(c.name) &&
+          new RegExp(`(?<![\\w$.])${escapeRe(value)}(?![\\w$])`).test(text[c.line - 1] ?? ""),
+      );
+      if (!use || !lines.some((l) => l >= a && l <= use.line)) continue;
+      for (const field of [...new Set(fields)].sort()) {
+        const writes = mutationPattern(field);
+        const writer = (index.refsByName.get(field) ?? [])
+          .filter(
+            (r) =>
+              r.kind === "selector" &&
+              inModule(r.file) &&
+              !isTestFile(r.file) &&
+              !(r.file === def.file && r.line >= def.startLine && r.line <= def.endLine) &&
+              writes.test(lineText(r.file, r.line)) &&
+              r.enclosing,
+          )
+          .sort(byPlace)[0];
+        if (!writer) continue;
+        const kind = /\bawait\b/.test(text[yieldAt - 1]!) ? "an await" : /Unlock/.test(text[yieldAt - 1]!) ? "an Unlock" : "a yield";
+        out.push({
+          kind: "toctou_yield",
+          symbol: def.name,
+          file: def.file,
+          line: use.line,
+          detail: `${value} is read from ${field} on line ${a}, ${kind} on line ${yieldAt} follows, then it is passed to ${use.name} on line ${use.line}, while ${writer.enclosing!.name} also mutates ${field}`,
+          related: [{ file: writer.file, line: writer.line }],
+        });
+        break;
+      }
+    }
+    return out;
+  }
+
   function receiverFor(def: Def): ReceiverFact | null {
     const name = def.container;
     if (!name) return null;
@@ -1222,12 +1361,7 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
     const mentions = (m: Def, name: string) =>
       new RegExp(`\\.${escapeRe(name)}\\b`).test((linesOf(m.file) ?? []).slice(m.startLine - 1, m.endLine).join("\n"));
     const bodyOf = (m: Def) => (linesOf(m.file) ?? []).slice(m.startLine - 1, m.endLine).join("\n");
-    const mutates = (m: Def, name: string) => {
-      const esc = escapeRe(name);
-      return new RegExp(
-        `\\.${esc}(?:\\s*(?:[+\\-*/%&|^]?=(?!=)|\\+\\+|--)|\\[[^\\]]+\\]\\s*(?:[+\\-*/%&|^]?=(?!=)|\\+\\+|--)|\\.(?:set|delete|clear|push|pop|splice|add|Set|Delete|Store|Add|Put|Remove|Append)\\()|\\bdelete\\([^\\n]*\\.${esc}\\b`,
-      ).test(bodyOf(m));
-    };
+    const mutates = (m: Def, name: string) => mutationPattern(name).test(bodyOf(m));
     const guardedUse = (name: string) => {
       if (!mentions(changed, name)) return false;
       const others = methods.filter((m) => keyOf(m) !== keyOf(changed) && mentions(m, name));
