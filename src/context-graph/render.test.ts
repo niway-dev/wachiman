@@ -664,7 +664,6 @@ describe("structural anomalies, priority under budget, skeletons and breadcrumbs
     }
     expect(found).not.toBeNull();
     const text = renderContextGraph(graph, bytes(found!));
-    // Routine bodies are gone before the first priority detail is touched.
     expect(text).not.toMatch(/\| {3}alpha0/);
     expect(text).toMatch(/\| {3}w0 /);
     expect(text).toMatch(/\| {3}impl0 /);

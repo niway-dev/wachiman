@@ -133,7 +133,6 @@ function fieldLines(symbol: SymbolFact, printed: Printed): string[] {
   return rows;
 }
 
-/** Body lines kept for a used definition: a concrete implementation of an interface method is priority detail, the rest routine. */
 const linesFor = (use: UseFact, shape: Shape) => (use.implementationOf ? shape.priorityLines : shape.bodyLines);
 
 function useLines(use: UseFact, bodyLines: number, printed: Printed, suffix = ""): string[] {
@@ -146,7 +145,6 @@ function useLines(use: UseFact, bodyLines: number, printed: Printed, suffix = ""
   printed.add(key);
   const out = [head];
   for (const line of use.body.slice(0, bodyLines)) out.push(`      | ${line}`);
-  // A skeleton is short by design: the `unexpanded:` breadcrumb says where the rest is, so it is not also marked as cut.
   if (use.body.length > bodyLines || (use.bodyCut && !use.skeleton)) out.push("      | ...");
   return out;
 }
@@ -177,7 +175,6 @@ function symbolLines(symbol: SymbolFact, shape: Shape, printed: Printed, positio
     out.push(`  receiver ${receiver.name}  ${where(receiver)}${tag(receiver.provenance)}`);
     if (shape.fields && receiver.fields.length > 0) out.push(...fieldLines(symbol, printed));
   }
-  // Without the used list, the concrete implementations of an interface method stay: they are what the call runs.
   const uses = shape.uses ? symbol.uses : symbol.uses.filter((u) => u.implementationOf);
   const hasUses = uses.length > 0 || (shape.uses && symbol.ambiguous.length > 0);
   if (hasUses) {
@@ -277,7 +274,6 @@ function render(graph: ContextGraph, shape: Shape, trimmed: string): string {
   if (removedOmitted > 0) rows.push(`${removedOmitted} more removed symbols not shown`);
   for (const note of graph.notes) rows.push(`note: ${note}`);
   if (trimmed) rows.push(trimmed);
-  // The section's own tags are the engine's; only the repository text between them is defanged, and never cut.
   const section = anomalyLines(graph.anomalies ?? []).map((row, i, all) => (i === 0 || i === all.length - 1 ? row : defang(row)));
   return `<context-graph${attrs}>\n${[...section, ...rows.map(defang)].join("\n")}\n</context-graph>\n`;
 }

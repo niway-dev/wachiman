@@ -65,7 +65,7 @@ the [record](../research/2026-12-12-context-graph-record.md).
    symbol cut cannot drop it. Per symbol, a guard-asymmetric sibling call site carries a
    `guard asymmetry: no <predicate> before the call` line, a concrete implementation of an interface method is
    marked `(implements Iface.Method)`, a compressed body is marked `(skeleton)`, and each frontier hint is an
-   `unexpanded:` line with its place, so the reviewer knows where to read on. Over budget, routine detail goes
+   `unexpanded:` line with its place, so the reviewer knows where to read on. A skeleton is short by design and is not also marked as cut; the `unexpanded:` line says where the rest is. The section's own tags are the engine's: only the repository text between them is defanged. Without the used list, concrete implementations stay, because they are what the call runs. Over budget, routine detail goes
    first, in this order: tests, callers, receiver fields, helper bodies cut to 20, 10 and 5 lines, second hops
    past the first 8 symbols, sibling sites with no asymmetry, helper bodies to 2 lines and then none, the
    remaining second hops. Only then does the outline give up what the graph computed: state writers past the
