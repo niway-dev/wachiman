@@ -1137,7 +1137,7 @@ export function adrNotices(
           ? { filename: f, added: false, from: undefined }
           : { filename: f.filename, added: isAddedFile(f), from: f.previous_filename ?? undefined },
       )
-      // Rename-out rule: docs/features/review-core.md, Decisions, "The decision record notice skips a record the change adds".
+      // Rename-out rule: docs/features/review-core.md, Decisions.
       .filter((f) => (under.test(f.filename) && !f.added) || (f.from !== undefined && under.test(f.from)))
       .map(({ filename: path }) => ({
         path,
