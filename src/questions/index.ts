@@ -9,6 +9,7 @@ import type { ReviewFile } from "../engine";
 import { addedLinesOf } from "../evidence";
 import { QUESTION as boundedWait } from "./bounded-wait";
 import { QUESTION as destructiveStep } from "./destructive-step";
+import { QUESTION as logErrorReturnSuccess } from "./log-error-return-success";
 import { QUESTION as overlappingCalls } from "./overlapping-calls";
 import { QUESTION as readErrorAsEmpty } from "./read-error-as-empty";
 import { QUESTION as secretRedaction } from "./secret-redaction";
@@ -25,6 +26,7 @@ export const QUESTIONS: readonly DataPathQuestion[] = [
   boundedWait,
   staleWriteBack,
   secretRedaction,
+  logErrorReturnSuccess,
 ];
 
 /**

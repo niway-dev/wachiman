@@ -244,7 +244,7 @@ describe("Arm D prompt", () => {
     expect(GAP_KIND_PROMPTS).toEqual([
       "Outside the diff — Check the contract of the callee, store, registry or configuration.",
       "Between steps — Check check-then-act, ordering, stale overwrites and shared state.",
-      "Partial failure — Trace which state remains after an interrupted or failed operation.",
+      "Partial failure — Trace state left and result returned after a failure (error logged, success returned).",
       "External rules — Check redirects, limits, identifier rules and callback ordering.",
       "UI control and handler — Follow enabled/visible controls through to action and focus.",
       "Part and whole — Check truncation, priority, dedupe and key identity across sources.",

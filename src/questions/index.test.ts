@@ -12,7 +12,7 @@ const file = (filename: string, ...added: string[]): ReviewFile => ({
 const ids = (files: ReviewFile[]) => selectQuestions(files).map((q) => q.id);
 
 describe("the registry", () => {
-  test("holds the six questions once each, in a fixed order", () => {
+  test("holds the seven questions once each, in a fixed order", () => {
     expect(QUESTIONS.map((q) => q.id)).toEqual([
       "destructive-step",
       "read-error-as-empty",
@@ -20,6 +20,7 @@ describe("the registry", () => {
       "bounded-wait",
       "stale-write-back",
       "secret-redaction",
+      "log-error-return-success",
     ]);
   });
 
@@ -83,6 +84,7 @@ describe("selectQuestions", () => {
       "bounded-wait": file("src/main/d.ts", "const PROBE_TIMEOUT_MS = 2000;"),
       "stale-write-back": file("src/main/e.ts", "  await writeIdentity(dir, pendingName);"),
       "secret-redaction": file("src/main/f.py", "SECRETS = re.compile(r'(whsec_)[A-Za-z0-9+/=_-]{32,}')"),
+      "log-error-return-success": file("src/main/f.ts", '  logger.error("init failed", err);', "  return true;"),
     };
     for (const [id, f] of Object.entries(shown)) expect(ids([f])).toContain(id);
   });
