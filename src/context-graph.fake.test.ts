@@ -148,14 +148,20 @@ describe("the context graph through the engine, against a fake provider", () => 
     expect(on.provider.requests.map(filesOf).sort()).toEqual([[STORE, RUNNER], ["pkg/rzz.go"]].sort());
   });
 
-  test("the adaptive squad reads the graph: a changed method that forgets its receiver's lock makes the tier exhaustive", async () => {
+  test("the adaptive squad reads the graph: a changed method that forgets its receiver's lock makes the tier exhaustive and direct-dispatches a between specialist", async () => {
     const { provider, logs } = await run({ WACHIMAN_CONTEXT_GRAPH: "1", WACHIMAN_ADAPTIVE_SQUAD: "1" });
     const tier = logs.find((l) => l.startsWith("adaptive squad: tier="));
     expect(tier).toContain("tier=exhaustive");
     expect(tier).toMatch(/lock/i);
-    // The fake answers every call with a patrol answer, so the lead's answer is unusable and the squad is dropped with a warning.
-    expect(provider.requests.some((r) => requestPromptText(r).includes("Patrol chose an exhaustive review"))).toBe(true);
-    expect(logs.some((l) => l.startsWith("warn:") && l.includes("lead"))).toBe(true);
+    // FakeProvider returns no open contracts and no unproven claims, so the pinned unheld-lock danger
+    // bypasses the Lead call ($0 routing) and directly dispatches a `between` specialist.
+    expect(logs.some((l) => l.includes("direct dispatch") && l.includes("skipped lead"))).toBe(true);
+    expect(provider.requests.some((r) => requestPromptText(r).includes("## Your task: lead detective"))).toBe(false);
+    expect(
+      provider.requests.some(
+        (r) => requestPromptText(r).includes("## Your task: specialist") && requestPromptText(r).includes("Playbook `between`"),
+      ),
+    ).toBe(true);
   });
 
   test("off: no graph line and no block, whatever else is set", async () => {
@@ -274,8 +280,12 @@ describe("the verifier and the context graph, against a fake provider", () => {
     expect(verifier.graphFiles).toEqual([null]);
   });
 
-  test("WACHIMAN_VERIFY_MIN_SEVERITY=fix sends only the fix to the verifier", async () => {
-    const all = await verified({});
+  test("risk-gated verification skips high-confidence consider nits by default; WACHIMAN_VERIFY_RISK_GATE=0 verifies all and WACHIMAN_VERIFY_MIN_SEVERITY=fix sends only fixes", async () => {
+    const gated = await verified({});
+    expect([...requestPromptText(gated.verifier.requests[0]).matchAll(/<candidate id="(c\d+)"/g)]).toHaveLength(1);
+    expect(requestPromptText(gated.verifier.requests[0])).toContain("fix one");
+    expect(requestPromptText(gated.verifier.requests[0])).not.toContain("nit one");
+    const all = await verified({ WACHIMAN_VERIFY_RISK_GATE: "0" });
     expect([...requestPromptText(all.verifier.requests[0]).matchAll(/<candidate id="(c\d+)"/g)]).toHaveLength(2);
     const only = await verified({ WACHIMAN_VERIFY_MIN_SEVERITY: "fix" });
     const prompt = requestPromptText(only.verifier.requests[0]);

@@ -554,7 +554,7 @@ export async function main(argv: string[], env: Record<string, string | undefine
     // The verifier is its own adapter on its own model, always at effort high (docs/features/verify.md).
     let verifier =
       routed.verify && mode !== "threads"
-        ? getProvider(routed.provider, { ...routed, model: routed.verifierModel, effort: "high" })
+        ? getProvider(routed.provider, { ...routed, model: routed.verifierModel, effort: routed.verifierEffort })
         : undefined;
     let provider = mainProvider(routed);
     required(env, "GH_TOKEN");
@@ -599,7 +599,7 @@ export async function main(argv: string[], env: Record<string, string | undefine
     // The base file's `verifier_model` reaches the verifier only through a rebuilt adapter: it was built from the
     // workflow's values before the file was read. A model it cannot use falls back to the workflow's value.
     if (verifier && config.verifierModel !== routed.verifierModel) {
-      const rebuilt = getProvider(config.provider, { ...config, model: config.verifierModel, effort: "high" });
+      const rebuilt = getProvider(config.provider, { ...config, model: config.verifierModel, effort: config.verifierEffort });
       try {
         rebuilt.preflight();
         verifier = rebuilt;

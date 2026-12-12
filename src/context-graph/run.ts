@@ -1,5 +1,5 @@
 import { extname, isAbsolute } from "node:path";
-import { readHeadLines, spawnGit, type GitRunner } from "../evidence.ts";
+import { isTestFile, readHeadLines, spawnGit, type GitRunner } from "../evidence.ts";
 import { trackedFiles } from "../evidence-search.ts";
 import { buildIndex } from "../syntax/index.ts";
 import { isModuleConfig } from "../syntax/modules.ts";
@@ -100,6 +100,17 @@ export function resolverOf(clients: Map<LspLanguage, LanguageServerClient>, tall
       if (counts) counts.resolved++;
       return { kind: "local", loc: { file: local[0]!.file, line: local[0]!.line, col: local[0]!.character } };
     },
+    async implementation(file, line, col) {
+      const language = languageOfFile(file);
+      const client = language ? clients.get(language) : undefined;
+      if (!client?.implementation) return [];
+      const found = await client.implementation(file, line, col);
+      if (!found || found.length === 0) return [];
+      return found
+        .filter((l) => !isExternalPath(l.file) && !isTestFile(l.file))
+        .slice(0, 2)
+        .map((l) => ({ file: l.file, line: l.line, col: l.character }));
+    },
   };
 }
 
@@ -115,6 +126,39 @@ export async function runContextGraph(input: ContextGraphRunInput): Promise<Cont
     if ("failed" in listed) return { skipped: listed.failed };
 
     const families = new Set(input.files.map((f) => familyOf(f.filename)).filter((f): f is "go" | "typescript" => f !== null));
+    if (families.size === 0) {
+      const empty: ContextGraph = {
+        head: input.head,
+        pr: input.pr ?? null,
+        symbols: [],
+        symbolsOmitted: 0,
+        omittedFiles: [],
+        removed: [],
+        notes: [],
+      };
+      const json = JSON.stringify(
+        {
+          head: input.head,
+          pr: input.pr ?? null,
+          budgetBytes: input.budgetBytes,
+          bytes: 0,
+          truncated: false,
+          indexMs: 0,
+          graphMs: 0,
+          lsp: "off",
+          graph: empty,
+        },
+        null,
+        2,
+      );
+      return {
+        block: "",
+        json,
+        line: "context graph: 0 symbol(s), index 0 ms (0 files), graph 0 ms, lsp off, 0 bytes",
+        graph: empty,
+        coveredFiles: new Set(),
+      };
+    }
     const indexStarted = now();
     const index = await buildIndex(
       input.repoDir,
