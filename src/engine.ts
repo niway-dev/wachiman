@@ -1507,21 +1507,21 @@ const UNVERIFIED = " ⚠️ A citation did not resolve in the head.";
 /** A closed contract on one line: the action and where it is, what it does, how it fails, the lines behind it. */
 function closedLine(c: Contract) {
   const effect = c.visible_effect ?? c.before_after ?? c.equivalent_path;
-  const parts = [`- ${sanitiseMarkdown(oneLine(c.action, 160))} (${code([c.location])})`];
-  if (effect) parts.push(` — ${sanitiseMarkdown(sentence(effect))}`);
-  if (c.failure_mode) parts.push(` If it fails: ${sanitiseMarkdown(sentence(c.failure_mode, 200))}`);
+  const parts = [`- ${oneLine(c.action, 160)} (${code([c.location])})`];
+  if (effect) parts.push(` — ${sentence(effect)}`);
+  if (c.failure_mode) parts.push(` If it fails: ${sentence(c.failure_mode, 200)}`);
   if (c.evidence.length > 0) parts.push(` Evidence: ${code(c.evidence)}.`);
   if (c.evidence_checked === false) parts.push(UNVERIFIED);
-  return parts.join("");
+  return sanitiseMarkdown(parts.join(""));
 }
 
 /** An open contract as a question for the author, with the files that would answer it. */
 function openLine(c: Contract) {
   const question = c.open_question ?? "Not answered from the files the reviewer could read.";
-  const parts = [`- ${sanitiseMarkdown(oneLine(c.action, 160))} (${code([c.location])}) — ${sanitiseMarkdown(sentence(question))}`];
+  const parts = [`- ${oneLine(c.action, 160)} (${code([c.location])}) — ${sentence(question)}`];
   if (c.candidates?.length) parts.push(` Files that would answer it: ${code(c.candidates.slice(0, 6))}.`);
   if (c.evidence_checked === false) parts.push(UNVERIFIED);
-  return parts.join("");
+  return sanitiseMarkdown(parts.join(""));
 }
 
 /**

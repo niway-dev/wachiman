@@ -118,9 +118,9 @@ unreachable, rate-limited or failing) fails the job and stays in its log.
   or an alphanumeric character) so links such as `https://www.npmjs.com/package/@clack/prompts` stay
   clickable while `` `https://a.b/x`@admin ``, `**https://a.b/x**@admin`, and `_https://a.b/x_@admin`
   still defuse `@admin`. Visual rendering stays readable; the trade-off is that text copied from a code
-  block containing `![`, `<img`, or `@foo` carries U+200B (engine-generated path code spans in contract
-  lines keep paths intact so scoped paths like `packages/@acme/ui/a.ts` remain copy-pasteable). Normal
-  `[text](url)` links stay clickable for docs/RFC citations. `neutralise` stays HTML-comment-only so
+  block or contract path span containing `![`, `<img`, or `@foo` (such as a scoped package path) carries
+  U+200B, because sanitising the entire contract line prevents a stray backtick in model prose from
+  exposing a model-authored path span. Normal `[text](url)` links stay clickable for docs/RFC citations. `neutralise` stays HTML-comment-only so
   terminal/prompt sinks and the memory-proposal check do not gain invisible characters. *Rejected:*
   emulating GitHub's code-span/fence parser (7 confirmed parser-differential bypasses); stripping all
   external links; mutating `neutralise` globally. *Reopen when:* a phishing link causes an incident,

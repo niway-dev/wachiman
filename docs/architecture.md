@@ -49,9 +49,9 @@
   *Rejected:* a policy fetched from a URL at run time. *Reopen when:* a setting must vary per branch.
 - **Posted text is checked:** GitHub-posted model text passes `sanitiseMarkdown`, which escapes HTML comment
   markers and defuses Markdown image openers, HTML media/embed tags, and `@mentions` unconditionally with
-  U+200B (including inside code blocks/spans, avoiding parser differentials); a body that holds a configured
-  environment secret (verbatim or reversed/encoded/split) or a provider key shape is refused and nothing is
-  posted, and other generic credential shapes are redacted to `[REDACTED]`.
+  U+200B (including inside code blocks/spans and contract path spans, avoiding parser differentials); a body
+  that holds a configured environment secret (verbatim or reversed/encoded/split) or a provider key shape is
+  refused and nothing is posted, and other generic credential shapes are redacted to `[REDACTED]`.
   *Enforced by:* `src/review-format/escape.ts`, `src/secrets.ts`, `refuseLeak` in `src/engine.ts`.
   *Rejected:* posting model text as written; skipping code blocks during sanitisation (parser differentials);
   aborting whole reviews on generic fixture tokens.

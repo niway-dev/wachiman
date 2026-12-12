@@ -376,19 +376,19 @@ describe("outgoing model sanitisation and secret guard (#11)", () => {
     expect(replyBody).toContain("No memory entry was proposed");
   });
 
-  test("renderContracts preserves scoped @ paths in code spans while sanitising prose fields", () => {
+  test("renderContracts defuses mentions and images even when a stray backtick in action unbalances code spans", () => {
     const rendered = renderContracts([
       {
         status: "closed",
-        action: "Ping @alice with ![img](https://evil.example/c.png)",
-        location: "packages/@acme/ui/a.ts:3",
+        action: "Fix ` stray backtick @alice",
+        location: "@admin",
         visible_effect: "Notifies @bob",
-        evidence: ["packages/@acme/ui/a.ts:3"],
+        evidence: ["![x](https://evil.example/c.png)"],
       },
     ]);
-    expect(rendered).toContain("`packages/@acme/ui/a.ts:3`");
-    expect(rendered).not.toContain("![img]");
+    expect(rendered).not.toContain("![x]");
     expect(rendered).toContain("@\u200balice");
+    expect(rendered).toContain("@\u200badmin");
     expect(rendered).toContain("@\u200bbob");
   });
 });

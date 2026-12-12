@@ -97,11 +97,12 @@ Codex-only flags (`WACHIMAN_PRICE_PER_MTOK`, the Codex dry run, `WACHIMAN_K9_PRO
 - **Two-layer outgoing secret guard: refuse on configured secrets and provider key shapes, redact generic shapes.**
   Layer 1 (`containsSecretValue` + `envSecrets` in `src/secrets.ts`) always runs before Layer 2
   (`redactGenericSecrets`) so a leaked runner credential aborts posting instead of being silently
-  redacted. Configured environment/provider secrets of length ≥ 12 (the floor avoids spurious stripped
-  matches on short non-secret strings while covering every real token format) are checked in literal,
-  reversed, 3-alignment base64/base64url, hex (contiguous, space- or colon-separated),
-  percent-/`\xNN`/`\uXXXX`-encoded, whitespace-/U+200B-stripped, and alphanumeric-split forms (stripping
-  U+200B ensures secrets altered by `sanitiseMarkdown` still match). Only after that check passes are
+  redacted. Active provider credentials passed to `leaksKey` are checked verbatim at any non-empty
+  length; other engine environment secrets (`envSecrets`) and all obfuscated checks use a 12-character
+  floor (avoiding spurious stripped matches on short non-secret strings while covering every real token
+  format) across literal, reversed, 3-alignment base64/base64url, hex (contiguous, space- or
+  colon-separated), percent-/`\xNN`/`\uXXXX`-encoded, whitespace-/U+200B-stripped, and
+  alphanumeric-split forms (stripping U+200B ensures secrets altered by `sanitiseMarkdown` still match). Only after that check passes are
   generic credential patterns redacted to `[REDACTED]` (with linear-time PEM scanning, including
   single-line or JSON-escaped truncated PEM blocks). Redaction skips HTML comments so signed engine
   markers (`<!-- wachi:... -->`) are never altered; because model text passes `neutralise` first, model
