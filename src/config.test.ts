@@ -57,7 +57,7 @@ describe("loadConfig", () => {
       dumpPrompts: undefined,
       expStaticSystemPrompt: false,
       adaptiveSquad: true,
-      leadMaxTasks: 3,
+      leadMaxTasks: 5,
       limitMode: "fail",
       limitBypass: false,
       ledgerUnavailable: "run",
@@ -176,10 +176,10 @@ describe("loadConfig", () => {
     expect(explicitConfig({ WACHIMAN_ADAPTIVE_SQUAD: "1" }).adaptiveSquad).toBe(true);
   });
 
-  test("the squad's specialist limit defaults to 3 and never goes above it", () => {
-    expect(load({}).config.leadMaxTasks).toBe(3);
+  test("the squad's specialist limit defaults to 5 and never goes above it", () => {
+    expect(load({}).config.leadMaxTasks).toBe(5);
     expect(load({ WACHIMAN_LEAD_MAX_TASKS: "2" }).config.leadMaxTasks).toBe(2);
-    expect(load({ WACHIMAN_LEAD_MAX_TASKS: "9" }).config.leadMaxTasks).toBe(3);
+    expect(load({ WACHIMAN_LEAD_MAX_TASKS: "9" }).config.leadMaxTasks).toBe(5);
     expect(() => load({ WACHIMAN_LEAD_MAX_TASKS: "0" })).toThrow(UsageError);
   });
 

@@ -342,6 +342,12 @@ describe("fileKind", () => {
     expect(fileKind("apps/api/src/main/session/session-manager.test.ts")).toBe("test");
     expect(fileKind("apps/api/src/renderer/src/test/fake-api.ts")).toBe("test");
     expect(fileKind("apps/api/src/renderer/src/features/thread/test-thread-render.tsx")).toBe("test");
+    expect(fileKind("internal/store/store_test.go")).toBe("test");
+    expect(fileKind("tests/unit/test_store.py")).toBe("test");
+    expect(fileKind("pkg/test_store.py")).toBe("test");
+    expect(fileKind("web/e2e/login.ts")).toBe("test");
+    expect(fileKind("internal/store/store.go")).toBe("code");
+    expect(fileKind("pkg/contest_store.py")).toBe("code");
     expect(fileKind("docs/adr/0081-export-format.md")).toBe("docs");
     expect(fileKind("apps/documentation/src/content/docs/api/flow/home.mdx")).toBe("docs");
     expect(fileKind("apps/api/src/renderer/src/features/home/home.module.css")).toBe("docs");

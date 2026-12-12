@@ -8,13 +8,15 @@
  *   ledger, an open contract, a fired data-path question, parser or state-machine code). One lead and up to two specialists.
  * - `exhaustive`: a change that can put the product in danger (a critical or high path rule, an unheld lock, siblings of a
  *   settling call, state written elsewhere, a security, billing, crypto, migration or permission boundary, a large change
- *   that also carries open questions). The lead is told to leave no distinct risk unasked; up to three specialists.
+ *   that also carries open questions). The lead is told to leave no distinct risk unasked; up to three specialists, and
+ *   four or five when the change is high risk (`specialistCap`).
  *
  * Every signal is one line the lead's prompt quotes and the review's log and result record, so the reader can tell why
  * Patrol chose a tier. The module imports only types from the engine: the engine imports it.
  */
 import type { Contract } from "../contracts";
 import type { ContextGraph, SymbolFact } from "../context-graph/build";
+import { isGeneratedFile } from "../context-graph/indexable";
 import type { FileKind, ReviewFile } from "../engine";
 import type { HunkLedgerCheckResult, HunkRef } from "../hunk-ledger";
 import type { DataPathQuestion } from "../questions/types";
@@ -30,14 +32,41 @@ export const ESCALATION_TIERS = ["light", "standard", "exhaustive"] as const;
 export type EscalationTier = (typeof ESCALATION_TIERS)[number];
 
 /** The most specialists one whole pull request may use, whatever its batches or tier: the squad runs once per review. */
-export const PR_SPECIALIST_CAP = 3;
+export const PR_SPECIALIST_CAP = 5;
 
-/** The most tasks the lead may name in each tier. */
-export const TIER_MAX_TASKS: Record<EscalationTier, number> = { light: 0, standard: 2, exhaustive: PR_SPECIALIST_CAP };
+/** The most tasks the lead may name in each tier. `exhaustive` is the normal case: `specialistCap` raises it for a high-risk change. */
+export const TIER_MAX_TASKS: Record<EscalationTier, number> = { light: 0, standard: 2, exhaustive: 3 };
+
+/** An exhaustive change with this many distinct danger signals is high risk: it is not one worry, it is a cluster of them. */
+export const HIGH_RISK_DANGER_SIGNALS = 5;
+
+/** An exhaustive change of this many changed production lines is high risk: it is too large for three questions. */
+export const HIGH_RISK_LINES = 400;
 
 /** A name that deletes, closes or completes something: a caller that guards it is a sibling worth reading. */
-const DESTRUCTIVE_NAME =
-  /^(?:[Dd]elete|[Cc]lear|[Cc]omplete|[Rr]eset|[Rr]emove|[Dd]rop|[Cc]lose|[Dd]estroy|[Pp]urge|[Cc]ancel|[Aa]bort|DELETE|CLEAR|COMPLETE|RESET|REMOVE|DROP|CLOSE|DESTROY|PURGE|CANCEL|ABORT)(?![a-z])/;
+const DESTRUCTIVE_VERBS = [
+  "delete",
+  "clear",
+  "complete",
+  "reset",
+  "remove",
+  "drop",
+  "close",
+  "destroy",
+  "purge",
+  "cancel",
+  "abort",
+  "forget",
+  "release",
+  "evict",
+  "finish",
+  "resolve",
+] as const;
+
+/** The verbs the context graph's `SETTLE_CALLEE` reads as settling, minus `mark`: a name starts with one in lower, Capitalised or UPPER case, and the next letter does not continue the word. */
+const DESTRUCTIVE_NAME = new RegExp(
+  `^(?:${DESTRUCTIVE_VERBS.map((v) => `[${v[0]!}${v[0]!.toUpperCase()}]${v.slice(1)}`).join("|")}|${DESTRUCTIVE_VERBS.map((v) => v.toUpperCase()).join("|")})(?![a-z])`,
+);
 
 /** The words with which a closed `patrol` contract admits a window, a race or a silent loss. */
 const WINDOW_LANGUAGE = /\b(?:brief|narrow|window(?!\s+object)|race|best-effort|silently)\b/gi;
@@ -207,6 +236,9 @@ const contractText = (c: Contract) =>
 
 const isMethod = (s: SymbolFact) => s.kind === "method";
 
+/** `s.store.DeleteMove` -> `DeleteMove`: the name a call settles through, without its receiver or package. */
+const calleeBase = (callee: string) => callee.slice(Math.max(callee.lastIndexOf("."), callee.lastIndexOf(":")) + 1);
+
 /** `getAuthToken` -> `get`, `auth`, `token`; `db/migrations/0001_init.sql` -> `db`, `migrations`, `0001`, `init`, `sql`. */
 function words(text: string): string[] {
   return text
@@ -248,11 +280,13 @@ function graphDanger(graph: ContextGraph | undefined, production: ReadonlySet<st
         }
       }
     }
-    if (symbol.siblingCallers.length > 0) {
-      const sibling = symbol.siblingCallers[0];
-      const callees = [...new Set(symbol.siblingCallers.map((s) => s.callee))].slice(0, 3).join(", ");
+    // A symbol that settles through its own name is a wrapper restating itself, not a sibling worth reading.
+    const siblings = symbol.siblingCallers.filter((s) => calleeBase(s.callee) !== symbol.name);
+    if (siblings.length > 0) {
+      const sibling = siblings[0]!;
+      const callees = [...new Set(siblings.map((s) => s.callee))].slice(0, 3).join(", ");
       signals.push(
-        `sibling callers of a destructive change: ${symbol.name} (${symbol.file}:${symbol.startLine}) settles through ${callees}, which ${symbol.siblingCallers.length} other call site${symbol.siblingCallers.length === 1 ? "" : "s"} also make, e.g. ${sibling.file}:${sibling.line}`,
+        `sibling callers of a destructive change: ${symbol.name} (${symbol.file}:${symbol.startLine}) settles through ${callees}, which ${siblings.length} other call site${siblings.length === 1 ? "" : "s"} also make, e.g. ${sibling.file}:${sibling.line}`,
       );
     }
     if (symbol.stateWriters.length > 0) {
@@ -375,6 +409,23 @@ export interface Escalation {
   reason: string;
 }
 
+/**
+ * How many specialists an exhaustive change may use: three, plus one for each way it is high risk, never above the
+ * pull request's whole cap. Three ways: a cluster of distinct danger signals, a large change that carries a danger,
+ * and a file under a `critical` path rule. A high path rule alone does not raise it.
+ */
+export function specialistCap(input: { dangerSignals: number; changedLines: number; critical: boolean }): number {
+  const ways = [
+    input.dangerSignals >= HIGH_RISK_DANGER_SIGNALS,
+    input.dangerSignals > 0 && input.changedLines >= HIGH_RISK_LINES,
+    input.critical,
+  ];
+  return Math.min(PR_SPECIALIST_CAP, TIER_MAX_TASKS.exhaustive + ways.filter(Boolean).length);
+}
+
+/** Each line once, in the order it first appears. */
+const dedupe = (lines: readonly string[]): string[] => [...new Set(lines)];
+
 const light = (reason: string): Escalation => ({ run: false, tier: "light", maxTasks: TIER_MAX_TASKS.light, signals: [], reason });
 
 /**
@@ -383,7 +434,7 @@ const light = (reason: string): Escalation => ({ run: false, tier: "light", maxT
  * other structural signal makes it `standard`; none makes it `light`, however many lines it touches.
  */
 export function assessEscalation(input: EscalationInput): Escalation {
-  const production = input.files.filter((f) => input.kindOf(f.filename) === "code");
+  const production = input.files.filter((f) => input.kindOf(f.filename) === "code" && !isGeneratedFile(f.filename));
   if (production.length === 0) return light("no production code changed");
   const names = new Set(production.map((f) => f.filename));
   const changedLines = production.reduce((sum, f) => sum + f.additions + f.deletions, 0);
@@ -391,7 +442,7 @@ export function assessEscalation(input: EscalationInput): Escalation {
   const contracts = input.patrol.contracts ?? [];
   const openContracts = contracts.filter((c) => c.status === "open").length;
 
-  const danger = [
+  const danger = dedupe([
     ...pathRuleDanger(production, input.pathRules),
     ...graphDanger(input.graph, names),
     ...sensitiveBoundaries(production, input.graph),
@@ -400,8 +451,8 @@ export function assessEscalation(input: EscalationInput): Escalation {
           `large change with open questions: ${changedLines} production lines, ${openContracts} open contract${openContracts === 1 ? "" : "s"}, ${unproven.length} unproven claim${unproven.length === 1 ? "" : "s"}`,
         ]
       : []),
-  ];
-  const standard = [
+  ]);
+  const standard = dedupe([
     ...unproven.map(
       (u) =>
         `unproven ${u.severity} claim (${u.hunk}, ${u.path}:${u.line}): ${u.claim.replace(/\s+/g, " ").slice(0, 160)}${u.downgraded ? " [safe dismissal without a citation]" : ""}`,
@@ -411,13 +462,17 @@ export function assessEscalation(input: EscalationInput): Escalation {
     ...graphCallers(input.graph, names),
     // A word match on a handful of lines is not evidence of a parser: below the small-change line it is not asked.
     ...(changedLines >= SMALL_CHANGE_LINES ? tokenSignals(production) : []),
-  ];
-  const signals = [...danger, ...standard];
+  ]);
+  const signals = dedupe([...danger, ...standard]);
   if (danger.length > 0) {
     return {
       run: true,
       tier: "exhaustive",
-      maxTasks: TIER_MAX_TASKS.exhaustive,
+      maxTasks: specialistCap({
+        dangerSignals: danger.length,
+        changedLines,
+        critical: production.some((f) => matchPathRule(f.filename, input.pathRules, f.previous_filename)?.severity === "critical"),
+      }),
       signals,
       reason: `${danger.length} danger signal${danger.length === 1 ? "" : "s"}`,
     };

@@ -206,21 +206,21 @@ const CRITICAL: PathRule[] = [{ match: "src/a.ts", severity: "critical", reason:
 
 describe("the adaptive squad is on by default, off with the switch, and skipped when K9 units are selected", () => {
   test("patrol carries the lead limit; the switch, its older name and the unit selection take it away", () => {
-    expect(options().lead).toEqual({ maxTasks: 3 });
-    expect(options({ WACHIMAN_MODE: "detective" }).lead).toEqual({ maxTasks: 3 });
-    expect(options({ WACHIMAN_MODE: "patrol-v2" }).lead).toEqual({ maxTasks: 3 });
+    expect(options().lead).toEqual({ maxTasks: 5 });
+    expect(options({ WACHIMAN_MODE: "detective" }).lead).toEqual({ maxTasks: 5 });
+    expect(options({ WACHIMAN_MODE: "patrol-v2" }).lead).toEqual({ maxTasks: 5 });
     expect(options({ WACHIMAN_ADAPTIVE_SQUAD: "0" }).lead).toBeUndefined();
     expect(options({ WACHIMAN_ADAPTIVE_SQUAD: "false" }).lead).toBeUndefined();
     expect(options({ WACHIMAN_EXP_LEAD: "false" }).lead).toBeUndefined();
     expect(options({ WACHIMAN_LEAD_MAX_TASKS: "2" }).lead).toEqual({ maxTasks: 2 });
-    expect(options({ WACHIMAN_EXP_PROMPT: "v1" }).lead).toEqual({ maxTasks: 3 });
+    expect(options({ WACHIMAN_EXP_PROMPT: "v1" }).lead).toEqual({ maxTasks: 5 });
   });
 
   test("units chosen with WACHIMAN_LENSES already run K9 calls on every batch, so the squad does not start", () => {
     expect(options({ WACHIMAN_LENSES: "all" }).lead).toBeUndefined();
     expect(options({ WACHIMAN_LENSES: "settle" }).lead).toBeUndefined();
-    expect(options({ WACHIMAN_LENSES: "none" }).lead).toEqual({ maxTasks: 3 });
-    expect(options({ WACHIMAN_LENSES: "" }).lead).toEqual({ maxTasks: 3 });
+    expect(options({ WACHIMAN_LENSES: "none" }).lead).toEqual({ maxTasks: 5 });
+    expect(options({ WACHIMAN_LENSES: "" }).lead).toEqual({ maxTasks: 5 });
   });
 
   test("the rollback prompt has no hunk ledger, so the squad runs without claims and does not crash", async () => {
@@ -331,7 +331,7 @@ describe("exhaustive: a rule the repository wrote, or a graph fact, asks for the
       }),
     );
 
-  test("a critical path rule gives exhaustive, the instruction to name every distinct risk, and at most three specialists", async () => {
+  test("a critical path rule gives exhaustive, the instruction to name every distinct risk, and four specialists, because a critical rule is high risk", async () => {
     const provider = new SquadProvider({
       patrol: patrolAnswer(),
       lead: leadAnswer(tasks(5)),
@@ -340,19 +340,31 @@ describe("exhaustive: a rule the repository wrote, or a graph fact, asks for the
     const { deps, warnings } = coreDeps(provider);
     const result = await reviewChange(input(SOURCES, { pathRules: CRITICAL }), options(), deps);
 
-    expect(PR_SPECIALIST_CAP).toBe(3);
+    expect(PR_SPECIALIST_CAP).toBe(5);
     expect(provider.count("lead")).toBe(1);
-    expect(provider.count("specialist")).toBe(3);
+    expect(provider.count("specialist")).toBe(4);
     expect(requestPromptText(provider.of("lead")[0])).toContain("Patrol chose an exhaustive review");
     const playbooks = provider.of("specialist").map((r) => requestPromptText(r));
     expect(playbooks.some((p) => p.includes("Playbook `between`"))).toBe(true);
     expect(playbooks.some((p) => p.includes("Playbook `outside`"))).toBe(true);
     expect(playbooks.some((p) => p.includes("Playbook `twice`"))).toBe(true);
-    expect(result.escalation).toMatchObject({ tier: "exhaustive", maxSpecialists: 3, specialists: 3, safe: 3, breaks: 0 });
-    expect(result.escalation?.playbooks).toEqual(["between", "outside", "twice"]);
+    expect(result.escalation).toMatchObject({ tier: "exhaustive", maxSpecialists: 4, specialists: 4, safe: 4, breaks: 0 });
+    expect(result.escalation?.playbooks).toEqual(["between", "outside", "twice", "settle"]);
     expect(result.escalation?.signals.join(" ")).toContain("payments live here");
-    expect(warnings.some((w) => w.includes("only the first 3 run"))).toBe(true);
+    expect(warnings.some((w) => w.includes("only the first 4 run"))).toBe(true);
     expect(validate(resultSchema, JSON.parse(JSON.stringify(result)))).toEqual([]);
+  });
+
+  test("a high path rule is exhaustive but not high risk: three specialists, though the lead names five", async () => {
+    const provider = new SquadProvider({
+      patrol: patrolAnswer(),
+      lead: leadAnswer(tasks(5)),
+      specialist: specialistAnswer(breaks({ verdict: "safe", title: "Safe", summary: "The guard holds." })),
+    });
+    const high: PathRule[] = [{ match: "src/a.ts", severity: "high", reason: "runs unattended" }];
+    const result = await reviewChange(input(SOURCES, { pathRules: high }), options(), coreDeps(provider).deps);
+    expect(provider.count("specialist")).toBe(3);
+    expect(result.escalation).toMatchObject({ tier: "exhaustive", maxSpecialists: 3, specialists: 3 });
   });
 
   test("a medium path rule does not reach exhaustive", async () => {
@@ -366,7 +378,7 @@ describe("exhaustive: a rule the repository wrote, or a graph fact, asks for the
     expect(provider.requests).toHaveLength(1);
   });
 
-  test("the cap is the pull request's: many batches still make one lead call and three specialists at most", async () => {
+  test("the cap is the pull request's: many batches still make one lead call and four specialists at most (a critical rule)", async () => {
     const files: FileSpec[] = [
       ...SOURCES,
       {
@@ -388,8 +400,8 @@ describe("exhaustive: a rule the repository wrote, or a graph fact, asks for the
     const result = await reviewChange(input(files, { pathRules: CRITICAL }), options({}, { batchLines: 1 }), coreDeps(provider).deps);
     expect(provider.count("patrol")).toBeGreaterThan(1);
     expect(provider.count("lead")).toBe(1);
-    expect(provider.count("specialist")).toBe(3);
-    expect(result.escalation).toMatchObject({ tier: "exhaustive", specialists: 3, cannotTell: 3 });
+    expect(provider.count("specialist")).toBe(4);
+    expect(result.escalation).toMatchObject({ tier: "exhaustive", specialists: 4, cannotTell: 4 });
   });
 
   test("the squad's spend comes out of the review's budget, and a budget with no room for it skips the squad", async () => {

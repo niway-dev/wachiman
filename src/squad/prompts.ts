@@ -12,7 +12,7 @@ import { TASK_PLAYBOOKS, renderPlaybookChecklist, renderPlaybookLibrary, type Ta
 import type { EscalationTier, UnprovenClaim } from "./gate";
 
 /** The most tasks one lead call may name, and the most items the lead's schema accepts. */
-export const MAX_TASKS = 3;
+export const MAX_TASKS = 5;
 
 /** The lead's own turn limit: its job is to point, not to solve. */
 export const LEAD_MAX_TURNS = 10;

@@ -145,17 +145,28 @@ describe("the lead squad", () => {
     expect(requests[0]!.prompt).toContain("src/a.ts:4 [fix] Leaks the handle");
   });
 
-  test("five tasks are cut to three specialists", async () => {
+  test("six tasks are cut to five specialists, the most one lead call may name", async () => {
+    const six = Array.from({ length: 6 }, (_, i) => task({ question: `question ${i + 1}` }));
+    const { call, requests } = scripted(
+      { escalate: true, reason: "r", tasks: six },
+      Array.from({ length: 5 }, () => answer({ verdict: "safe" })),
+    );
+    const r = await run(call, { maxTasks: 9 });
+    expect(MAX_TASKS).toBe(5);
+    expect(requests.map((q) => q.label)).toEqual(["lead", "specialist 1", "specialist 2", "specialist 3", "specialist 4", "specialist 5"]);
+    expect(requests.slice(1).map((q) => q.prompt.includes("question 6"))).toEqual([false, false, false, false, false]);
+    expect(r.specialists).toBe(5);
+    expect(r.warnings.join("\n")).toContain("named 6 tasks; only the first 5 run");
+  });
+
+  test("a normal exhaustive limit of three cuts five tasks to three", async () => {
     const five = Array.from({ length: 5 }, (_, i) => task({ question: `question ${i + 1}` }));
-    const { call, requests } = scripted({ escalate: true, reason: "r", tasks: five }, [
-      answer({ verdict: "safe" }),
-      answer({ verdict: "safe" }),
-      answer({ verdict: "safe" }),
-    ]);
-    const r = await run(call);
-    expect(MAX_TASKS).toBe(3);
+    const { call, requests } = scripted(
+      { escalate: true, reason: "r", tasks: five },
+      Array.from({ length: 3 }, () => answer({ verdict: "safe" })),
+    );
+    const r = await run(call, { maxTasks: 3 });
     expect(requests.map((q) => q.label)).toEqual(["lead", "specialist 1", "specialist 2", "specialist 3"]);
-    expect(requests.slice(1).map((q) => q.prompt.includes("question 4") || q.prompt.includes("question 5"))).toEqual([false, false, false]);
     expect(r.specialists).toBe(3);
     expect(r.warnings.join("\n")).toContain("named 5 tasks; only the first 3 run");
   });
@@ -177,16 +188,16 @@ describe("the lead squad", () => {
     expect(r.logs.join("\n")).toContain("tier=exhaustive");
   });
 
-  test("the configured limit lowers the cut and cannot raise it past three", async () => {
-    const five = Array.from({ length: 5 }, () => task());
+  test("the configured limit lowers the cut and cannot raise it past five", async () => {
+    const six = Array.from({ length: 6 }, () => task());
+    const five = six;
     const two = scripted({ escalate: true, reason: "r", tasks: five }, [answer({ verdict: "safe" }), answer({ verdict: "safe" })]);
     expect((await run(two.call, { maxTasks: 2 })).specialists).toBe(2);
-    const many = scripted({ escalate: true, reason: "r", tasks: five }, [
-      answer({ verdict: "safe" }),
-      answer({ verdict: "safe" }),
-      answer({ verdict: "safe" }),
-    ]);
-    expect((await run(many.call, { maxTasks: 9 })).specialists).toBe(3);
+    const many = scripted(
+      { escalate: true, reason: "r", tasks: six },
+      Array.from({ length: 5 }, () => answer({ verdict: "safe" })),
+    );
+    expect((await run(many.call, { maxTasks: 9 })).specialists).toBe(5);
     expect(two.requests[0]!.prompt).toContain("up to 2 specialists");
   });
 
@@ -407,9 +418,9 @@ describe("the squad's schemas and prompts", () => {
     expect(strictSchema(SPECIALIST_SCHEMA)).toBe(SPECIALIST_SCHEMA);
   });
 
-  test("the lead's schema asks for both ends of a task and caps them at three", () => {
+  test("the lead's schema asks for both ends of a task and caps them at five", () => {
     expect(LEAD_SCHEMA.required).toEqual(["escalate", "reason", "tasks"]);
-    expect(LEAD_SCHEMA.properties.tasks.maxItems).toBe(3);
+    expect(LEAD_SCHEMA.properties.tasks.maxItems).toBe(5);
     expect(LEAD_SCHEMA.properties.tasks.items.required).toEqual(["start", "other_side", "question", "hypothesis", "playbook", "open_also"]);
   });
 
