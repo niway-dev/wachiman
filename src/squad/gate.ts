@@ -63,7 +63,7 @@ const DESTRUCTIVE_VERBS = [
   "resolve",
 ] as const;
 
-/** The verbs the context graph's `SETTLE_CALLEE` reads as settling, minus `mark`: a name starts with one in lower, Capitalised or UPPER case, and the next letter does not continue the word. */
+/** The settling verbs of the context graph's `SETTLE_CALLEE`, minus `mark` (`mark` is too common a prefix to name a destructive change): a name starts with one in lower, Capitalised or UPPER case, and the next letter does not continue the word. */
 const DESTRUCTIVE_NAME = new RegExp(
   `^(?:${DESTRUCTIVE_VERBS.map((v) => `[${v[0]!}${v[0]!.toUpperCase()}]${v.slice(1)}`).join("|")}|${DESTRUCTIVE_VERBS.map((v) => v.toUpperCase()).join("|")})(?![a-z])`,
 );
@@ -236,9 +236,6 @@ const contractText = (c: Contract) =>
 
 const isMethod = (s: SymbolFact) => s.kind === "method";
 
-/** `s.store.DeleteMove` -> `DeleteMove`: the name a call settles through, without its receiver or package. */
-const calleeBase = (callee: string) => callee.slice(Math.max(callee.lastIndexOf("."), callee.lastIndexOf(":")) + 1);
-
 /** `getAuthToken` -> `get`, `auth`, `token`; `db/migrations/0001_init.sql` -> `db`, `migrations`, `0001`, `init`, `sql`. */
 function words(text: string): string[] {
   return text
@@ -281,7 +278,7 @@ function graphDanger(graph: ContextGraph | undefined, production: ReadonlySet<st
       }
     }
     // A symbol that settles through its own name is a wrapper restating itself, not a sibling worth reading.
-    const siblings = symbol.siblingCallers.filter((s) => calleeBase(s.callee) !== symbol.name);
+    const siblings = symbol.siblingCallers.filter((s) => s.callee !== symbol.name);
     if (siblings.length > 0) {
       const sibling = siblings[0]!;
       const callees = [...new Set(siblings.map((s) => s.callee))].slice(0, 3).join(", ");

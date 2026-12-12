@@ -604,10 +604,7 @@ describe("signal hygiene: tests and generated files are not production", () => {
   test("a symbol that settles through its own name is no sibling signal", () => {
     const settler = symbol({
       name: "DeleteSessionVersionMove",
-      siblingCallers: [
-        { callee: "DeleteSessionVersionMove", file: "src/a.ts", line: 4, enclosingName: "a", contextLines: [] },
-        { callee: "s.store.DeleteSessionVersionMove", file: "src/b.ts", line: 8, enclosingName: "b", contextLines: [] },
-      ],
+      siblingCallers: [{ callee: "DeleteSessionVersionMove", file: "src/a.ts", line: 4, enclosingName: "a", contextLines: [] }],
     });
     expect(gate([file("src/store.ts", plain(4))], graphOf(settler))).toMatchObject(LIGHT);
     const mixed = symbol({
@@ -620,6 +617,14 @@ describe("signal hygiene: tests and generated files are not production", () => {
     expect(gate([file("src/store.ts", plain(4))], graphOf(mixed)).signals).toEqual([
       "sibling callers of a destructive change: DeleteSessionVersionMove (src/store.ts:10) settles through journal.Delete, which 1 other call site also make, e.g. src/b.ts:8",
     ]);
+  });
+
+  test("a qualified callee that ends in the symbol's own name is kept: it may delegate to another type", () => {
+    const delegate = symbol({
+      name: "Delete",
+      siblingCallers: [{ callee: "repo.Delete", file: "src/b.ts", line: 8, enclosingName: "b", contextLines: [] }],
+    });
+    expect(gate([file("src/store.ts", plain(4))], graphOf(delegate)).tier).toBe("exhaustive");
   });
 
   test("an identical signal line is kept once", () => {
@@ -673,6 +678,11 @@ describe("the risk-scaled specialist cap", () => {
   test("a critical path rule raises it to 4", () => {
     const result = gate([file("src/pay/charge.ts", plain(3))], undefined, [], [], { pathRules: CRITICAL });
     expect(result).toMatchObject({ tier: "exhaustive", maxTasks: 4 });
+  });
+
+  test("a critical rule on a renamed file's old name raises it too", () => {
+    const moved = { ...file("src/elsewhere/charge.ts", plain(3)), previous_filename: "src/pay/charge.ts" };
+    expect(gate([moved], undefined, [], [], { pathRules: CRITICAL }).maxTasks).toBe(4);
   });
 
   test("5 distinct danger signals raise it to 4; a repeated one counts once", () => {

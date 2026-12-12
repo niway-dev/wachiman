@@ -1,6 +1,6 @@
 ---
 title: Adaptive squad
-description: After patrol's batches, a free gate rates the change light, standard or exhaustive, and only a risky change gets one lead call and three to five specialists per pull request, by risk.
+description: After patrol's batches, a free gate rates the change light, standard or exhaustive, and only a risky change gets one lead call and up to five specialists per pull request, by risk.
 lastVerified: 2026-12-12
 paths:
   - src/squad
@@ -30,7 +30,7 @@ specialists that check them. It is on by default and is not a mode: it runs insi
    "no race" or "closes the window" does not count, "does not close the window" does); a fired data-path
    question; a destructive-looking name called from outside the change (a name that starts with `delete`, `clear`,
    `complete`, `reset`, `remove`, `drop`, `close`, `destroy`, `purge`, `cancel`, `abort`, `forget`, `release`,
-   `evict`, `finish` or `resolve`, the same settling verbs the context graph reads); parser, regex or state-machine
+   `evict`, `finish` or `resolve`, the context graph's settling verbs, minus `mark`); parser, regex or state-machine
    code, asked only at 20 changed production lines or more (`SMALL_CHANGE_LINES`).
 4. `exhaustive` signals: a `.wachiman.yml` path rule of severity critical or high
    ([repository settings](repository-settings.md)); a receiver field whose lock the changed method does not

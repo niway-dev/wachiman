@@ -1,5 +1,5 @@
 /**
- * The schemas and prompts of the lead squad: one lead call that points, and up to three specialist calls that each
+ * The schemas and prompts of the lead squad: one lead call that points, and up to five specialist calls that each
  * answer one falsifiable question about this change. The module imports only types from the engine.
  *
  * Both prompts open with the same prefix (the framing, every file, the context graph and the diff), so the lead and

@@ -402,7 +402,7 @@
       "properties": {
         "tier": {
           "enum": ["light", "standard", "exhaustive"],
-          "description": "`light`: documentation, tests or a change with no structural signal; no lead, no specialist. `standard`: a concrete signal Patrol could not settle; one lead and up to two specialists. `exhaustive`: a change that can put the product in danger; one lead and up to three specialists."
+          "description": "`light`: documentation, tests or a change with no structural signal; no lead, no specialist. `standard`: a concrete signal Patrol could not settle; one lead and up to two specialists. `exhaustive`: a change that can put the product in danger; one lead and up to three specialists, or four or five when the change is high risk (a cluster of danger signals, a large change with a danger signal, or a `critical` path rule)."
         },
         "reason": { "type": "string", "description": "One sentence: why the tier was chosen." },
         "signals": {
@@ -410,7 +410,11 @@
           "items": { "type": "string" },
           "description": "Every signal behind the tier, the dangers first. Empty for `light`."
         },
-        "maxSpecialists": { "type": "integer", "minimum": 0, "description": "The most specialists the tier allows." },
+        "maxSpecialists": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "The most specialists the tier allows for this change: 0 (`light`), 2 (`standard`), 3 (`exhaustive`), or 4 or 5 for a high-risk `exhaustive` change."
+        },
         "escalated": {
           "type": "boolean",
           "description": "The lead decided to ask specialists. Absent for a light change, where the lead does not run."
