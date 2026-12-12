@@ -3,10 +3,16 @@
  * looks like"). The text is deterministic: the graph is sorted when built and nothing here depends on time or
  * order of discovery, so the block is byte-stable across the batches of one review.
  *
- * Over budget, the outline gives up what matters least first: the changed test and generated symbols, the production
- * symbols past the first twelve, tests, callers, receiver fields, used bodies cut to five lines, second hops and state writers past the first four symbols, the rest
- * of the used bodies, the remaining second hops and state writers, sibling callers, then the used list, the receiver, removed rows and trailing symbols (they come ranked, the least useful
- * last). The changed lines never go.
+ * The block opens with `<structural-anomalies>`, the contradictions the graph computed by itself (a guard a sibling call has and
+ * the changed one lacks, a field used without its lock, a stale read across an await). That section is never truncated and
+ * never counts as something to give up; a symbol an anomaly names is ranked first, so the symbol cut cannot drop it.
+ *
+ * Over budget, the outline gives up routine detail before the facts the graph computed: the changed test and generated
+ * symbols, the production symbols past the first twelve, tests, callers, receiver fields, routine used bodies cut to five
+ * lines, second hops past the first eight symbols, sibling call sites that carry no guard asymmetry, the rest of the routine
+ * bodies and second hops, and only then state writers, the bodies of state writers and concrete implementations, the
+ * used list (implementations stay), the `unexpanded:` breadcrumbs, sibling call sites with a guard asymmetry, the receiver,
+ * removed rows and trailing symbols (they come ranked, the least useful last). The changed lines never go.
  *
  * Nothing is printed twice: a used definition the diff added whole shows its signature and "(in diff)", one already
  * printed under an earlier symbol shows its signature and "(body shown above)", a receiver's fields print once (a later
@@ -14,7 +20,7 @@
  * candidates and counts the rest.
  */
 import { isTestFile } from "../evidence.ts";
-import type { ContextGraph, FieldFact, Hop2Fact, StateWriterFact, SymbolFact, UseFact } from "./build.ts";
+import type { ContextGraph, FieldFact, Hop2Fact, StateWriterFact, StructuralAnomaly, SymbolFact, UseFact } from "./build.ts";
 import { isGeneratedFile } from "./indexable.ts";
 
 export const DEFAULT_BUDGET_BYTES = 24 * 1024;
@@ -29,12 +35,19 @@ type Shape = {
   nonProdSymbols: boolean;
   tests: boolean;
   callers: boolean;
-  /** Symbols, from the first, that keep their second hops and state writers. */
+  /** Symbols, from the first, that keep their second hops. */
   hop2: number;
-  siblingCallers: boolean;
+  /** Symbols, from the first, that keep their state writers. */
+  writers: number;
+  /** Sibling call sites rendered: every one, only those with a guard asymmetry, or none. */
+  siblingCallers: "all" | "asymmetric" | "none";
   fields: boolean;
-  /** Body lines kept per used definition; 0 keeps the signature line only. */
+  /** Body lines kept per routine used definition and second hop; 0 keeps the signature line only. */
   bodyLines: number;
+  /** Body lines kept per state writer and per concrete implementation of an interface method, which outlive the routine bodies. */
+  priorityLines: number;
+  /** The `unexpanded:` breadcrumbs where the expansion stopped. */
+  frontier: boolean;
   uses: boolean;
   receiver: boolean;
   /** Symbols rendered, from the first. */
@@ -45,20 +58,29 @@ type Shape = {
 
 const isNonProd = (file: string) => isTestFile(file) || isGeneratedFile(file);
 
+/** The symbols in rendering order: the ones a structural anomaly names first, the rest in their ranking. */
+function rankedSymbols(graph: ContextGraph): SymbolFact[] {
+  const named = new Set((graph.anomalies ?? []).map((a) => `${a.file}\0${a.symbol}`));
+  if (named.size === 0) return graph.symbols;
+  const flagged = graph.symbols.filter((s) => named.has(`${s.file}\0${s.name}`));
+  return flagged.length === 0 ? graph.symbols : [...flagged, ...graph.symbols.filter((s) => !flagged.includes(s))];
+}
+
 function shownSymbols(graph: ContextGraph, shape: Shape): SymbolFact[] {
-  const kept = graph.symbols.slice(0, shape.symbols);
+  const kept = rankedSymbols(graph).slice(0, shape.symbols);
   const production = shape.nonProdSymbols ? kept : kept.filter((s) => !isNonProd(s.file));
   return production.length > 0 ? production : kept;
 }
 
 function nextSymbolLimit(graph: ContextGraph, shape: Shape): number {
-  let limit = Math.min(shape.symbols, graph.symbols.length);
-  if (!shape.nonProdSymbols) while (limit > 1 && isNonProd(graph.symbols[limit - 1]!.file)) limit--;
+  const ranked = rankedSymbols(graph);
+  let limit = Math.min(shape.symbols, ranked.length);
+  if (!shape.nonProdSymbols) while (limit > 1 && isNonProd(ranked[limit - 1]!.file)) limit--;
   return Math.max(1, limit - 1);
 }
 
 const bytesOf = (text: string) => Buffer.byteLength(text, "utf8");
-const defang = (text: string) => text.replace(/<\/context-graph/gi, "<\\/context-graph");
+const defang = (text: string) => text.replace(/<\/(context-graph|structural-anomalies)/gi, "<\\/$1");
 const attr = (text: string) => text.replace(/["<>\n]/g, " ");
 const where = (s: { file: string; startLine: number; endLine: number }) => `${s.file}:${s.startLine}-${s.endLine}`;
 const tag = (provenance: string) => (provenance === "ast" ? "" : `  [${provenance}]`);
@@ -111,8 +133,12 @@ function fieldLines(symbol: SymbolFact, printed: Printed): string[] {
   return rows;
 }
 
+/** Body lines kept for a used definition: a concrete implementation of an interface method is priority detail, the rest routine. */
+const linesFor = (use: UseFact, shape: Shape) => (use.implementationOf ? shape.priorityLines : shape.bodyLines);
+
 function useLines(use: UseFact, bodyLines: number, printed: Printed, suffix = ""): string[] {
-  const head = `    ${use.signature}   ${where(use)}${tag(use.provenance)}${suffix}`;
+  const implements_ = use.implementationOf ? `  (implements ${use.implementationOf})` : "";
+  const head = `    ${use.signature}   ${where(use)}${tag(use.provenance)}${suffix}${implements_}${use.skeleton ? "  (skeleton)" : ""}`;
   if (use.inDiff) return [`${head}  (in diff)`];
   if (bodyLines <= 0 || use.body.length === 0) return [head];
   const key = where(use);
@@ -120,7 +146,8 @@ function useLines(use: UseFact, bodyLines: number, printed: Printed, suffix = ""
   printed.add(key);
   const out = [head];
   for (const line of use.body.slice(0, bodyLines)) out.push(`      | ${line}`);
-  if (use.body.length > bodyLines || use.bodyCut) out.push("      | ...");
+  // A skeleton is short by design: the `unexpanded:` breadcrumb says where the rest is, so it is not also marked as cut.
+  if (use.body.length > bodyLines || (use.bodyCut && !use.skeleton)) out.push("      | ...");
   return out;
 }
 
@@ -142,6 +169,7 @@ function writerLines(w: StateWriterFact, bodyLines: number): string[] {
 
 function symbolLines(symbol: SymbolFact, shape: Shape, printed: Printed, position: number): string[] {
   const deep = position < shape.hop2;
+  const deepWriters = position < shape.writers;
   const out = [`changed: ${symbol.signature}   ${where(symbol)}${tag(symbol.provenance)}`];
   out.push(`  changed lines: ${rangesOf(symbol.changedLines)}${symbol.wholesale ? " (added whole)" : ""}`);
   const receiver = symbol.receiver;
@@ -149,12 +177,14 @@ function symbolLines(symbol: SymbolFact, shape: Shape, printed: Printed, positio
     out.push(`  receiver ${receiver.name}  ${where(receiver)}${tag(receiver.provenance)}`);
     if (shape.fields && receiver.fields.length > 0) out.push(...fieldLines(symbol, printed));
   }
-  const hasUses = symbol.uses.length > 0 || symbol.ambiguous.length > 0;
-  if (shape.uses && hasUses) {
+  // Without the used list, the concrete implementations of an interface method stay: they are what the call runs.
+  const uses = shape.uses ? symbol.uses : symbol.uses.filter((u) => u.implementationOf);
+  const hasUses = uses.length > 0 || (shape.uses && symbol.ambiguous.length > 0);
+  if (hasUses) {
     out.push("  uses:");
-    for (const use of symbol.uses) out.push(...useLines(use, shape.bodyLines, printed));
-    if (symbol.usesOmitted > 0) out.push(`    ... ${symbol.usesOmitted} more`);
-    for (const a of symbol.ambiguous) {
+    for (const use of uses) out.push(...useLines(use, linesFor(use, shape), printed));
+    if (shape.uses && symbol.usesOmitted > 0) out.push(`    ... ${symbol.usesOmitted} more`);
+    for (const a of shape.uses ? symbol.ambiguous : []) {
       const places = a.candidates.map((c) => `${c.file}:${c.line}`);
       const key = `ambiguous:${a.name}:${places.join(",")}`;
       if (printed.has(key)) {
@@ -171,15 +201,16 @@ function symbolLines(symbol: SymbolFact, shape: Shape, printed: Printed, positio
     out.push("  second hop:");
     for (const hop of symbol.hop2) out.push(...hop2Lines(hop, shape.bodyLines, printed));
   }
-  if (deep && symbol.stateWriters.length > 0) {
+  if (deepWriters && symbol.stateWriters.length > 0) {
     for (const field of [...new Set(symbol.stateWriters.map((w) => w.field))]) {
       out.push(`  state writers of ${field} (who sets what the changed lines test):`);
-      for (const w of symbol.stateWriters.filter((x) => x.field === field)) out.push(...writerLines(w, shape.bodyLines));
+      for (const w of symbol.stateWriters.filter((x) => x.field === field)) out.push(...writerLines(w, shape.priorityLines));
     }
   }
-  if (shape.siblingCallers && symbol.siblingCallers.length > 0) {
-    for (const callee of [...new Set(symbol.siblingCallers.map((c) => c.callee))]) {
-      const sites = symbol.siblingCallers.filter((x) => x.callee === callee);
+  const siblings = shape.siblingCallers === "asymmetric" ? symbol.siblingCallers.filter((c) => c.guardAsymmetry) : symbol.siblingCallers;
+  if (shape.siblingCallers !== "none" && siblings.length > 0) {
+    for (const callee of [...new Set(siblings.map((c) => c.callee))]) {
+      const sites = siblings.filter((x) => x.callee === callee);
       if (sites.every((c) => printed.has(`sibling:${c.file}:${c.line}`))) {
         out.push(`  sibling callers of ${callee}: shown above`);
         continue;
@@ -189,14 +220,24 @@ function symbolLines(symbol: SymbolFact, shape: Shape, printed: Printed, positio
         const from = c.line - c.contextLines.length + 1;
         const key = `sibling:${c.file}:${c.line}`;
         const head = `    ${c.file}:${from}-${c.line}${c.enclosingName ? `  (in ${c.enclosingName})` : ""}`;
+        const asymmetry = c.guardAsymmetry ? [`      ← guard asymmetry: no ${(c.missingGuards ?? []).join(", ")} before the call`] : [];
         if (printed.has(key)) {
-          out.push(`${head}  (shown above)`);
+          out.push(`${head}  (shown above)`, ...asymmetry);
           continue;
         }
         printed.add(key);
-        out.push(head);
+        out.push(head, ...asymmetry);
         for (const line of c.contextLines) out.push(`      | ${line}`);
       }
+    }
+  }
+  if (shape.frontier) {
+    for (const hint of symbol.frontier) {
+      const key = `frontier:${hint.kind}:${hint.target}:${hint.file}:${hint.line}`;
+      if (printed.has(key)) continue;
+      printed.add(key);
+      const place = hint.file && !hint.detail.includes(`${hint.file}:`) ? ` (${hint.file}${hint.line ? `:${hint.line}` : ""})` : "";
+      out.push(`  unexpanded: ${hint.detail}${place}`);
     }
   }
   if (shape.callers) {
@@ -214,20 +255,31 @@ function symbolLines(symbol: SymbolFact, shape: Shape, printed: Printed, positio
   return out;
 }
 
+function anomalyLines(anomalies: readonly StructuralAnomaly[]): string[] {
+  if (anomalies.length === 0) return [];
+  const rows = anomalies.map((a) => {
+    const also = a.related.length > 0 ? ` (also: ${a.related.map((r) => `${r.file}:${r.line}`).join(", ")})` : "";
+    return `${a.kind}  ${a.symbol}  ${a.file}:${a.line}: ${a.detail}${also}`;
+  });
+  return ["<structural-anomalies>", ...rows, "</structural-anomalies>"];
+}
+
 function render(graph: ContextGraph, shape: Shape, trimmed: string): string {
   const attrs = [graph.pr ? ` pr="${attr(graph.pr)}"` : "", graph.head ? ` head="${attr(graph.head)}"` : ""].join("");
   const rows: string[] = [];
   const printed: Printed = new Set();
   shownSymbols(graph, shape).forEach((symbol, i) => rows.push(...symbolLines(symbol, shape, printed, i)));
   for (const removed of graph.removed.slice(0, shape.removed)) rows.push(`removed: ${removed.name}   ${removed.file}`);
-  const past = graph.symbols.slice(Math.min(shape.symbols, graph.symbols.length));
+  const past = rankedSymbols(graph).slice(Math.min(shape.symbols, graph.symbols.length));
   const omitted = graph.symbolsOmitted + (shape.nonProdSymbols ? past.length : past.filter((s) => !isNonProd(s.file)).length);
   if (omitted > 0) rows.push(`${omitted} more changed symbols not shown`);
   const removedOmitted = graph.removed.length - Math.min(shape.removed, graph.removed.length);
   if (removedOmitted > 0) rows.push(`${removedOmitted} more removed symbols not shown`);
   for (const note of graph.notes) rows.push(`note: ${note}`);
   if (trimmed) rows.push(trimmed);
-  return `<context-graph${attrs}>\n${rows.map(defang).join("\n")}\n</context-graph>\n`;
+  // The section's own tags are the engine's; only the repository text between them is defanged, and never cut.
+  const section = anomalyLines(graph.anomalies ?? []).map((row, i, all) => (i === 0 || i === all.length - 1 ? row : defang(row)));
+  return `<context-graph${attrs}>\n${[...section, ...rows.map(defang)].join("\n")}\n</context-graph>\n`;
 }
 
 const FULL: Shape = {
@@ -235,19 +287,26 @@ const FULL: Shape = {
   tests: true,
   callers: true,
   hop2: Number.POSITIVE_INFINITY,
-  siblingCallers: true,
+  writers: Number.POSITIVE_INFINITY,
+  siblingCallers: "all",
   fields: true,
   bodyLines: Number.POSITIVE_INFINITY,
+  priorityLines: Number.POSITIVE_INFINITY,
+  frontier: true,
   uses: true,
   receiver: true,
   symbols: Number.POSITIVE_INFINITY,
   removed: Number.POSITIVE_INFINITY,
 };
 
-/** Symbols that keep their second hops and state writers after the first cut of them: the top of the ranking. */
-const DEEP_SYMBOLS = 4;
+/** Symbols that keep their second hops, and then their state writers, after the first cut of them: the top of the ranking. */
+const DEEP_SYMBOLS = 8;
 
-/** The steps taken, in order, until the outline fits; each adds what it gives up to the note. */
+/**
+ * The steps taken, in order, until the outline fits; each adds what it gives up to the note. Routine detail (helper bodies, second
+ * hops, sibling sites with no asymmetry) goes before the facts the graph computed (state writers, concrete implementations,
+ * guard-asymmetric siblings, breadcrumbs), which are the last detail to be given up.
+ */
 const STEPS: { shape: Partial<Shape>; says: string }[] = [
   { shape: { tests: false }, says: "tests" },
   { shape: { callers: false }, says: "callers" },
@@ -255,16 +314,23 @@ const STEPS: { shape: Partial<Shape>; says: string }[] = [
   { shape: { bodyLines: 20 }, says: "used bodies cut to 20 lines" },
   { shape: { bodyLines: 10 }, says: "used bodies cut to 10 lines" },
   { shape: { bodyLines: 5 }, says: "used bodies cut to 5 lines" },
-  { shape: { hop2: DEEP_SYMBOLS }, says: `second hops and state writers past the first ${DEEP_SYMBOLS} symbols` },
+  { shape: { hop2: DEEP_SYMBOLS }, says: `second hops past the first ${DEEP_SYMBOLS} symbols` },
+  { shape: { siblingCallers: "asymmetric" }, says: "sibling callers without a guard asymmetry" },
   { shape: { bodyLines: 2 }, says: "used bodies cut to 2 lines" },
   { shape: { bodyLines: 0 }, says: "used bodies" },
-  { shape: { hop2: 0 }, says: "second hops and state writers" },
-  { shape: { siblingCallers: false }, says: "sibling callers" },
+  { shape: { hop2: 0 }, says: "second hops" },
+  { shape: { writers: DEEP_SYMBOLS }, says: `state writers past the first ${DEEP_SYMBOLS} symbols` },
+  { shape: { priorityLines: 10 }, says: "state writer and implementation bodies cut to 10 lines" },
+  { shape: { priorityLines: 4 }, says: "state writer and implementation bodies cut to 4 lines" },
+  { shape: { priorityLines: 0 }, says: "state writer and implementation bodies" },
   { shape: { uses: false }, says: "used definitions" },
+  { shape: { frontier: false }, says: "unexpanded breadcrumbs" },
+  { shape: { writers: 0 }, says: "state writers" },
+  { shape: { siblingCallers: "none" }, says: "sibling callers" },
   { shape: { receiver: false }, says: "receivers" },
 ];
 
-const FAMILIES = ["used bodies", "second hops and state writers"];
+const FAMILIES = ["used bodies", "second hops", "state writers", "state writer and implementation bodies"];
 
 /**
  * The outline and the files it genuinely covers: a file is covered when every changed symbol of it is rendered (none was past
@@ -276,9 +342,10 @@ export type RenderedContextGraph = { text: string; coveredFiles: ReadonlySet<str
 
 function coveredFilesOf(graph: ContextGraph, shape: Shape): ReadonlySet<string> {
   if (!shape.uses || shape.bodyLines <= 0) return new Set();
-  const rendered = Math.min(shape.symbols, graph.symbols.length);
-  const covered = new Set(graph.symbols.slice(0, rendered).map((s) => s.file));
-  for (const symbol of graph.symbols.slice(rendered)) covered.delete(symbol.file);
+  const ranked = rankedSymbols(graph);
+  const rendered = Math.min(shape.symbols, ranked.length);
+  const covered = new Set(ranked.slice(0, rendered).map((s) => s.file));
+  for (const symbol of ranked.slice(rendered)) covered.delete(symbol.file);
   for (const file of graph.omittedFiles) covered.delete(file);
   for (const file of covered) if (isNonProd(file)) covered.delete(file);
   return covered;
