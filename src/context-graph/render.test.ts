@@ -694,7 +694,6 @@ describe("structural anomalies, priority under budget, skeletons and breadcrumbs
         endLine: i * 10 + 4,
       }),
     );
-    // An unflagged test symbol makes the non-production drop change the render, so the drop (and the branch under test) applies.
     const unflagged = symbolFact({
       file: "src/other.test.ts",
       name: "TestOther",
@@ -705,7 +704,6 @@ describe("structural anomalies, priority under budget, skeletons and breadcrumbs
     const anomalies = flagged.map((s) => ({ ...anomaly, symbol: s.name, file: s.file }));
     const graph = graphWith([...many, ...flagged, unflagged], { anomalies });
     const full = bytes(renderContextGraph(graph));
-    // Only the last loop of the trim (symbols down to 1) cuts a flagged symbol, so scan down to the first budget where one is missing.
     const shownIn = (t: string) => [...many, ...flagged].filter((s) => t.includes(`changed: ${s.signature}`));
     let text = "";
     for (let budget = full - 1; budget > 0; budget--) {
