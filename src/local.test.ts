@@ -2097,7 +2097,7 @@ describe("verification flags", () => {
 
     const on = local("ok", ["--verify"]);
     const onLines = on.stderr.split("\n");
-    expect(onLines[onLines.indexOf("batches: 1") + 1]).toBe("verify: on (claude-opus-5-5, reserve $1.00)");
+    expect(onLines[onLines.indexOf("batches: 1") + 1]).toBe("verify: on (claude-sonnet-5-5, reserve $1.00)");
     // The verifier is a second call, from its own adapter on the same profile.
     expect(on.calls()).toHaveLength(2);
   });

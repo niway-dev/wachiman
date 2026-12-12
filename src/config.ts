@@ -163,7 +163,7 @@ export interface EngineConfig {
   verifyBudgetUsd: number;
   /**
    * `WACHIMAN_VERIFIER_MODEL`, else `verifier_model` of the repository's `.wachiman.yml` (`applyRepoSettings`), else
-   * `DEFAULT_VERIFIER_MODEL`: the verifier's model; it always runs at effort `high`.
+   * `DEFAULT_VERIFIER_MODEL`: the verifier's model; it runs at `verifierEffort`.
    */
   verifierModel: string;
   /** Where `verifierModel` came from, as for `modelSource`. */
@@ -314,7 +314,7 @@ export type VerifyMinSeverity = (typeof VERIFY_MIN_SEVERITIES)[number];
 export const DEFAULT_VERIFY_MIN_SEVERITY: VerifyMinSeverity = "consider";
 
 /** The verifier's model when `WACHIMAN_VERIFIER_MODEL` is unset (Claude Code only). */
-export const DEFAULT_VERIFIER_MODEL = "claude-opus-5-5";
+export const DEFAULT_VERIFIER_MODEL = "claude-sonnet-5-5";
 /** The verifier's reasoning effort when `WACHIMAN_VERIFIER_EFFORT` is unset. */
 export const DEFAULT_VERIFIER_EFFORT: Effort = "medium";
 

@@ -22,6 +22,14 @@ feature doc.
   [wachiman-benchmarks `martian/models.md` at 8acba099](https://github.com/niway-dev/wachiman-benchmarks/blob/8acba099ec3a00020a19d58294be25366055e906/martian/models.md).
 - v2.0.0: verification on again (`src/config.ts`). Off with `verify: false`, `WACHIMAN_VERIFY=0` or
   `local --no-verify`; the old `AGENT_REVIEW_VERIFY` names are no longer read.
+- 2026-12-12: `DEFAULT_VERIFIER_MODEL` aligned to `claude-sonnet-5-5` (`src/config.ts`) and
+  `buildVerifyPrompt` (`src/verify.ts`) calibrated to refute non-defect `consider` style/test-style
+  nits (still requiring a checked head `disproof`) while protecting `blocker`/`fix` candidates and
+  real minor defects and keeping `severity` unchanged unless clearly wrong. On offline replay across
+  the 8-PR OSS pilot and a 4-PR defect set (22 candidates), Opus 5.5 cost `$1.76` with 0 drops,
+  while calibrated Sonnet 5.5 cost `$0.79` (`$0.03/PR` across the 8 OSS PRs, `$0.14/PR` on the 4-PR
+  defect set), dropped 2 of 2 `style-nit` findings, dropped 0 of 20 real defects, and introduced 0
+  unjustified `fix` to `consider` downgrades.
 
 ## Limits
 

@@ -237,7 +237,7 @@ All names are in `src/engine.ts` unless a file is given.
    `selectCandidates` takes every finding above `info`; `buildVerifyPrompt` (`src/verify.ts`)
    gives each one 15 head lines on each side of its cited line, plus the hunks of the cited files
    (60,000 characters at most), never the whole diff. The verifier runs on its own adapter
-   (`verifier_model`, default Opus 5.5, always effort `high`) with the same read-only tools and a
+   (`verifier_model`, default Sonnet 5.5, effort `medium` unless `WACHIMAN_VERIFIER_EFFORT` says otherwise) with the same read-only tools and a
    JSON schema, and answers `supported`, `refuted` or `inconclusive` per candidate. `applyVerdicts`
    drops a finding only when the refutation's `disproof` path and line exist in the head; any
    other refutation, an `inconclusive` and a missing verdict set `confidence: low`, and

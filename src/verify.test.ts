@@ -484,6 +484,73 @@ describe("applyVerdicts", () => {
     ]);
     expect(findings[0]).toMatchObject({ ...info, origin: "unknown", tier: "Nit" });
   });
+
+  test("a refuted consider style nit drops only with a valid head disproof and degrades without one", () => {
+    const nit = f({ severity: "consider", topic: "tests", line: 2, title: "Regex test asserts source text" });
+    const dropped = run(
+      [nit],
+      [
+        {
+          id: "c1",
+          verdict: "refuted",
+          reason: "The test passes against the current code and is purely a test-style preference.",
+          checked: [head("a.ts", 2)],
+          disproof: head("a.ts", 2),
+        },
+      ],
+    );
+    expect(dropped.findings).toHaveLength(0);
+    expect(dropped.entries[0]).toMatchObject({ status: "refuted", outcome: "dropped", disproof: head("a.ts", 2) });
+
+    const unproved = run(
+      [nit],
+      [
+        {
+          id: "c1",
+          verdict: "refuted",
+          reason: "Purely a test-style preference.",
+          checked: [head("a.ts", 2)],
+          disproof: head("a.ts", 99),
+        },
+      ],
+    );
+    expect(unproved.findings).toHaveLength(1);
+    expect(unproved.entries[0]).toMatchObject({ status: "inconclusive", claimed: "refuted", outcome: "degraded" });
+  });
+
+  test("with the risk gate on, only the consider nits that reach the verifier can be refuted; a fix is never downgraded or dropped as a nit", () => {
+    const changed = new Set(["a.ts", "b.ts"]);
+    const gatedNit = f({ severity: "consider", confidence: "high", path: "a.ts", line: 2, title: "gated nit" });
+    const sentNit = f({ severity: "consider", confidence: "medium", path: "b.ts", line: 1, title: "sent nit" });
+    const fix = f({ severity: "fix", confidence: "high", path: "a.ts", line: 3, title: "real fix" });
+    const findings = [gatedNit, sentNit, fix];
+
+    const candidates = selectCandidates(findings, "consider", { riskGate: true, changedPaths: changed });
+    // The gated high-confidence nit never reaches the verifier, so the calibrated refutation cannot touch it.
+    expect(candidates.map((c) => c.finding.title)).toEqual(["sent nit", "real fix"]);
+
+    const applied = applyVerdicts(
+      findings,
+      candidates,
+      [
+        {
+          id: "c1",
+          verdict: "refuted",
+          reason: "The code works as intended; this is a style preference.",
+          checked: [head("b.ts", 1)],
+          disproof: head("b.ts", 1),
+        },
+        { id: "c2", verdict: "supported", reason: "The bug is real, though rare.", checked: [head("a.ts", 3)] },
+      ],
+      snapshots,
+    );
+    expect(applied.findings.map((v) => v.title)).toEqual(["gated nit", "real fix"]);
+    const byTitle = (title: string) => applied.findings.find((v) => v.title === title)!;
+    expect(byTitle("gated nit").verification).toMatchObject({ status: "unverified" });
+    expect(byTitle("real fix")).toMatchObject({ severity: "fix" });
+    expect(byTitle("real fix").verification).toMatchObject({ status: "supported", candidateId: "c2" });
+    expect(applied.entries.map((e) => e.outcome)).not.toContain("downgraded");
+  });
 });
 
 describe("the prompt", () => {
@@ -550,6 +617,23 @@ describe("the prompt", () => {
     expect(prompt).toContain("a test that does not exercise the concrete trigger condition");
     expect(prompt).toContain("restating the premise of the defect");
     expect(prompt).toContain("without citing a real guard, caller or type in the head");
+  });
+
+  test("non-defect consider style nits may be refuted with a head line, while blocker/fix and real minor defects stay protected", () => {
+    const dir = mkdtempSync(join(tmpdir(), "verify-style-nit-"));
+    writeFileSync(join(dir, "a.ts"), "x\n");
+    const prompt = buildVerifyPrompt({
+      describe: "branch x",
+      headSha: "1234567890abcdef",
+      headDir: dir,
+      candidates: selectCandidates([f({ severity: "consider", topic: "tests", line: 1 })]),
+      files: [],
+    });
+    expect(prompt).toContain("for a `consider` candidate only, the cited code");
+    expect(prompt).toContain("test-implementation");
+    expect(prompt).toContain("working code/test itself for a non-defect style nit");
+    expect(prompt).toContain("calling a `blocker` or `fix` candidate a style nit, or dismissing a real minor defect");
+    expect(prompt).toContain("do not downgrade a concrete bug from `fix` to `consider` merely because its trigger is rare or");
   });
 
   describe("the context graph", () => {
