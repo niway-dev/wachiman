@@ -1,21 +1,17 @@
 # Contributing to Wachiman
 
 Wachiman is maintained by Cristian Sotomayor ([@csdev19](https://github.com/csdev19)) and published
-by NIWAY (Niway S.A.C.) under the [Functional Source License](LICENSE) (`FSL-1.1-ALv2`). It is
-source available, not open source. It is a small project handled on a best-effort basis, with no response-time
-promise.
+by NIWAY (Niway S.A.C.) under the [Apache License, Version 2.0](LICENSE) (`Apache-2.0`). It is open
+source. It is a small project handled on a best-effort basis, with no response-time promise.
 
-## Pull requests from outside the team are not accepted for now
+## Pull requests are welcome
 
-The code is public, but the repository restricts pull request creation to collaborators, so
-outside pull requests cannot be opened. The contributor license agreement below is still an
-unreviewed draft, and that is why.
+Outside pull requests are accepted. There is no agreement to sign and no checkbox to tick before
+one is reviewed; see [the license of your contribution](#license-of-your-contribution) below.
 
 - Bugs, questions and ideas: open a [GitHub issue](https://github.com/niway-dev/wachiman/issues).
 - Security reports: use GitHub's private vulnerability reporting, never a public issue. See
   [SECURITY.md](SECURITY.md).
-
-The rest of this page applies when outside contributions open.
 
 ## Before you write code
 
@@ -26,23 +22,32 @@ The rest of this page applies when outside contributions open.
   recorded decision rewrites that decision in place and says why; the evidence and history behind a decision
   are in its record under [docs/research/](docs/research/).
 
-## The contributor license agreement
+## No contributor license agreement
 
-Outside contributors must accept [CLA.md](CLA.md) once by ticking the PR-template checkbox.
-Acceptance covers later contributions until withdrawn for future submissions; NIWAY checks the
-acceptance record before merging. You keep the copyright to your work. NIWAY gets a license
-broad enough to keep licensing the whole project, including selling commercial licenses that cover
-your contribution and changing the terms for future versions. Versions already published keep their
-license. Each version published under FSL-1.1-ALv2 also becomes available under Apache 2.0 two
-years after that version is made available.
+There is none, and none is needed. Apache 2.0 section 5 settles it:
 
-A Developer Certificate of Origin sign-off is not enough. It certifies that the work is submitted
-under an open source license, which FSL is not, and it grants no right to relicense. The agreement is
-governed by the laws of Peru, with the courts of Lima as venue, and it has not yet been reviewed by a
-lawyer.
+> Unless You explicitly state otherwise, any Contribution intentionally submitted for inclusion in
+> the Work by You to the Licensor shall be under the terms and conditions of this License, without
+> any additional terms or conditions.
 
-A pull request without the accepted agreement is not merged. Code pasted in an issue is read as a
-report and is merged only after its author has accepted the agreement.
+So opening a pull request against this repository licenses that contribution under Apache 2.0, the
+same license the project ships under. This is the "inbound equals outbound" rule. You keep the
+copyright to your work, and the patent grant in section 3 travels with it, from you to everyone who
+receives the project.
+
+Three consequences worth stating plainly:
+
+- **Nothing to sign.** No CLA, no DCO sign-off, no checkbox. A pull request is not held back for
+  paperwork.
+- **If you work for someone else**, make sure you have the right to submit the code before you open
+  the pull request. Some employment contracts assign what you write; that is between you and your
+  employer, and section 5 does not fix it for you.
+- **If part of the change is not yours** (code from another project, or generated from a source with
+  its own terms), say so in the pull request and name its license, so the project can check that it
+  is compatible with Apache 2.0.
+
+[CLA.md](CLA.md) is retired. It is kept only as the historical record of the draft agreement that
+applied while releases v1.4.0 through v1.x were published under `FSL-1.1-ALv2`.
 
 ## Pull requests
 
@@ -72,8 +77,8 @@ report and is merged only after its author has accepted the agreement.
 - Say whether an AI tool wrote part of the change, and confirm you ran it.
 - Do not add a dependency without an issue first. The review engine has none on purpose, and [runtime and dependencies](docs/features/runtime-and-dependencies.md) lists the approved ones and where they may be imported;
   the only runtime dependencies are `chalk`, `@clack/prompts` and `bun`, the first two for the
-  terminal screens only. Every dependency has to be compatible with the license: a dependency under the
-  AGPL, GPL or SSPL conflicts with it. All current dependencies are MIT-licensed.
+  terminal screens only. Every dependency has to be compatible with Apache 2.0: a dependency under
+  the AGPL, GPL or SSPL conflicts with it. All current dependencies are MIT-licensed.
 
 ## Try a change before it is released
 
@@ -97,5 +102,7 @@ left alone) to this build's version.
 
 ## License of your contribution
 
-Your contribution is distributed under the project's license, `FSL-1.1-ALv2`, and NIWAY may
-license it on other terms under the agreement above.
+Your contribution is distributed under the project's license, `Apache-2.0`, by the act of
+submitting it (Apache 2.0 section 5). Versions already published keep the license they were
+published under: v1.0.0 through v1.3.0 are AGPL v3 or later, v1.4.0 through v1.x are
+`FSL-1.1-ALv2`, and v2.0.0 onward is `Apache-2.0`.

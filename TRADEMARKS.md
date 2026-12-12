@@ -150,22 +150,22 @@ Not acting on a use is not permission for it.
 The license covers the code. This policy covers the names. A use can be fine under one and not the
 other.
 
-The code is licensed under the Functional Source License, Version 1.1, ALv2 Future License
-(FSL-1.1-ALv2); see [LICENSE](LICENSE). Its trademark clause reads:
-
-> Except for displaying the License Details and identifying us as the origin of the Software, you have
-> no right under these Terms and Conditions to use our trademarks, trade names, service marks or
-> product names.
-
-Two years after we make a version available, that version can also be used under the Apache License,
-Version 2.0, section 6 of which says:
+The code is licensed under the Apache License, Version 2.0 (`Apache-2.0`); see [LICENSE](LICENSE).
+Its trademark clause, section 6, reads:
 
 > This License does not grant permission to use the trade names, trademarks, service marks, or
 > product names of the Licensor, except as required for reasonable and customary use in describing
 > the origin of the Work and reproducing the content of the NOTICE file.
 
-This policy applies to every version, whichever license it was released under. We grant no trademark
-right through any license. Any commercial license is separate and says what it grants.
+So the license lets you fork the code, change it and ship it, and it gives you no right to the marks
+in section 1: the name *Wachiman*, the logo and the domain `wachiman.dev`. Describing where your
+fork came from ("based on Wachiman") is the reasonable and customary use section 6 allows; calling
+your fork Wachiman, or naming your product after it, is not. This repository ships no `NOTICE` file,
+so there is none to reproduce.
+
+This policy applies to every version, whichever license it was released under: the earlier AGPL v3
+releases and the `FSL-1.1-ALv2` releases granted no trademark right either. We grant no trademark
+right through any license.
 
 ## 9. Changes
 

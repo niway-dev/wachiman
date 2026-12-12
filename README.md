@@ -231,89 +231,86 @@ read with a notice. The `CLAUDE_REVIEW_*` variables were removed in v2.0.0; see 
 
 ## Contributing
 
-The code is public, but pull requests from outside the team are not accepted for now. Report
-bugs and questions in [GitHub Issues](https://github.com/niway-dev/wachiman/issues); see
-[CONTRIBUTING.md](CONTRIBUTING.md).
+Pull requests are welcome. Open an issue first for anything beyond a typo or a documentation fix,
+and read [CONTRIBUTING.md](CONTRIBUTING.md). There is no contributor license agreement to sign:
+under Apache 2.0 section 5, what you submit for inclusion is licensed under Apache 2.0 by the act
+of submitting it. Bugs and questions go to
+[GitHub Issues](https://github.com/niway-dev/wachiman/issues); security reports go through GitHub's
+private vulnerability reporting (see [SECURITY.md](SECURITY.md)).
 
 ## License
 
-Wachiman is **source available**, not open source. It is licensed under the
-[Functional Source License, Version 1.1, ALv2 Future License](LICENSE) (`FSL-1.1-ALv2`), a
-[Fair Source](https://fair.io/) license. Copyright 2026 Niway S.A.C.
+Wachiman is **open source**. Starting with v2.0.0 it is licensed under the
+[Apache License, Version 2.0](LICENSE) (`Apache-2.0`), an
+[OSI-approved](https://opensource.org/license/apache-2-0) license. Copyright 2026 Niway S.A.C.
 
-- **You may** use it for any purpose except a Competing Use: run it on your own repositories and
-  in your company, read and modify it, fork it for internal use, use it for non-commercial
-  education and research, and use it to give professional services to a client who may also
-  use it.
-- **You may not**, without a commercial license, make it available to others as a commercial
-  product or service that does what Wachiman does, hosted or packaged.
-- **Each version published under FSL-1.1-ALv2 also becomes available under Apache 2.0 two years
-  after that version is made available.** The license says so under "Grant of Future License".
-- **Commercial license:** write to contact@niway.com. There is no price list.
-- **Name and logo:** the license grants no rights to them. See [TRADEMARKS.md](TRADEMARKS.md).
+- **You may** use it for any purpose, commercial or not: run it on your own repositories and in
+  your company, read and modify it, fork it, redistribute it, build a product or a hosted service
+  on it, and use it to give professional services to a client.
+- **You get a patent grant.** Section 3 is an express, royalty-free patent license from every
+  contributor, and it ends only for a party that starts patent litigation over the Work.
+- **What you must do when you redistribute:** keep the license, the copyright notices and the
+  attribution notices, and state what you changed (section 4). Nothing has to be sent to NIWAY.
+- **Name and logo:** section 6 grants no trademark rights. See [TRADEMARKS.md](TRADEMARKS.md).
 - **Bundled third-party code:** the Reylo portions bundled in `src/usage/generated/` are MIT-licensed; see [reylo.LICENSE](src/usage/generated/reylo.LICENSE).
-- **What it means for adopters:** the Open Source Definition does not allow limits on competing use, so
-  an organization that accepts only OSI-approved licenses cannot adopt a version until it converts to
-  Apache 2.0. GitHub shows the license as "Other", and some scanners report it as unknown.
+- **No commercial license needed.** There is nothing to buy and nothing to ask for. Write to
+  contact@niway.com only for support, partnership or trademark permission.
 
 ### Why this license
 
-Wachiman runs in your own CI with your own key, and companies may use it freely, including inside the
-company. The AGPL allowed that, but some organizations forbid AGPL code, and it let a third party run a
-hosted review service built from this code while owing only the source of its own modifications.
-FSL keeps all internal and non-competing use free and reserves a competing hosted or packaged product
-for a commercial license.
+Wachiman runs in your own CI or on your own machine, with your own key, and the whole point is that
+you can read what runs beside that key. Apache 2.0 removes every reason to hesitate:
 
-Alternatives considered and rejected:
-
-- **AGPL with a trademark policy:** a trademark protects the name, not the code, so a competitor could
-  host the same functionality under another name.
-- **AGPL with a commercial exception:** the same gap for anyone who complies with the AGPL.
-- **PolyForm Noncommercial:** forbids for-profit use, which includes a company running it in its own CI.
-- **Business Source License 1.1:** each project writes its own use grant and change date; FSL fixes both.
-- **FSL-1.1-MIT:** the same terms with MIT as the future license. Apache 2.0 adds an express patent license.
-- **Elastic License 2.0 or PolyForm Shield:** they restrict competing use but never convert to a permissive
-  license, so the code never opens.
-- **Closed source:** users give the tool an API key and need to read what runs with it.
+- **Zero-friction adoption.** A solo developer can fork it on a Saturday, and a company whose
+  policy admits only OSI-approved licenses can adopt it without asking its legal team. Neither has
+  to reason about what counts as a competing use.
+- **An express patent grant.** Section 3 is a patent license from every contributor, which MIT and
+  BSD leave implicit. That is what makes Apache 2.0 the license most enterprise policies name as
+  pre-approved.
+- **No CLA gate on contributions.** Section 5 licenses an inbound contribution under the same terms
+  as the project, so an outside pull request needs no separate agreement and no signature chase
+  (this is the "inbound equals outbound" rule). The draft agreement that used to block outside
+  pull requests is retired; see [CLA.md](CLA.md).
+- **The name is still protected.** Section 6 grants no right to the trademarks, so a fork may use
+  the code and may not call itself Wachiman. [TRADEMARKS.md](TRADEMARKS.md) says what is and is not
+  allowed.
 
 What the change costs, accepted with it:
 
-- **Not open source.** Some developers will decline to contribute or will fork the last AGPL version.
-- **Past versions stay forkable.** Anyone may keep using, modifying and forking releases up to v1.3.0
-  and earlier commits under the AGPL, including to run a hosted service if they publish their
-  modifications. The change protects new work only.
-- **The protection is two years per version.** After that, a competitor may offer that version
-  commercially under Apache 2.0.
+- **Anyone may offer a competing hosted or packaged service** built from this code, including a
+  paid one. The license reserves nothing against it. The project's answer is the product and the
+  name, not the license.
+- **It cannot be taken back.** Every version published under Apache 2.0 stays under Apache 2.0 for
+  everyone who received it. A later relicense could only apply to versions published after it, and
+  would need every contributor's agreement.
 
-The license is not enforced by license keys, feature gating or telemetry, it does not change the terms
-of anything already published, and the project does not call itself open source. Release notes and
-every public page say it plainly: "free to use" always stands next to the competing-use limit, and past
-versions are named as AGPL.
-
-The choice is reopened when two organizations or contributors the project wants decline in writing
-because the license is not OSI-approved; when a competing use appears and the license gives no
-practical remedy; when two years pass with no commercial license requested and no competing product
-(then consider granting Apache 2.0 for all earlier versions); or when a lawyer's review finds the FSL
-text or the contributor agreement unsuitable for the licensor's jurisdiction; or when the Functional
-Source License publishes a new version.
+The choice is reopened when a competitor ships a hosted Wachiman that the trademark policy cannot
+reach and that measurably takes the project's users, and the owner is willing to accept the
+adoption cost of a source-available license for versions after that point.
 
 ### Licensing history
 
-Everything published before the commit that replaced LICENSE, including releases through v1.3.0,
-remains available under GNU AGPL version 3 or any later version, as stated in those versions'
-LICENSE files. The
-`LICENSE` file inside each release tag says which license that release carries. The reason for the
-change is given under [Why this license](#why-this-license). Rights already granted under the AGPL are
-not withdrawn by the change. Those releases shipped a `LICENSE` that said "version 3 … or any later
-version", while their `package.json` said `AGPL-3.0-only`.
+Three licenses have applied, and each version keeps the one it was published under. Rights already
+granted are never withdrawn.
 
-When the license changed (2026-11-01) there was one copyright author (the only other commits were two
-Dependabot bumps of a workflow action), no outside contributions, forks or stars, and no dependency whose
-license limited the choice, so the change needed nobody else's consent.
+| Versions | License |
+| --- | --- |
+| v1.0.0 – v1.3.0, and every commit before the 2026-11-01 license change | GNU AGPL version 3 or any later version |
+| v1.4.0 – v1.27.0, every later 1.x release, and the v2.0.0 beta prereleases | [Functional Source License 1.1, ALv2 Future License](https://fsl.software/) (`FSL-1.1-ALv2`); each of those versions also becomes available under Apache 2.0 two years after it was made available |
+| v2.0.0 and later, and the current `main` | **Apache License, Version 2.0** (`Apache-2.0`) |
 
-`LICENSE` stays verbatim: it is the unmodified official FSL-1.1-ALv2 template with the licensor "Niway
-S.A.C." and the year 2026, and no other word of it changed. The licensing history lives here and in the
-changelog, never in `LICENSE`.
+The `LICENSE` file inside each release tag is the authority for that release. The AGPL releases said
+"version 3 … or any later version" in `LICENSE` while their `package.json` said `AGPL-3.0-only`. The
+FSL releases keep their two-year conversion to Apache 2.0, which is now moot for anyone who takes
+v2.0.0 or later instead.
+
+When the license changed to Apache 2.0, every pull request in the repository's history was the
+maintainer's own apart from three Dependabot bumps of workflow actions, so the change needed nobody
+else's consent. Relicensing to a permissive license takes nothing away from anyone in any case.
+
+`LICENSE` is verbatim: the official Apache License 2.0 text, with the appendix's boilerplate notice
+filled in with the copyright owner and year and no other word changed. The licensing history lives
+here and in the changelog, never in `LICENSE`.
 
 Benchmark reports and the review dataset live in
 [niway-dev/wachiman-benchmarks](https://github.com/niway-dev/wachiman-benchmarks); they moved there
