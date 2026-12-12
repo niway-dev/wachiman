@@ -9,6 +9,7 @@ import { HISTORY_RUN_FORMAT, type HistoryRun } from "./history/types";
 import { Database } from "bun:sqlite";
 import { parseHistoryArgs } from "./history/command";
 import { runForget } from "./usage-admin";
+import { openUsageRun } from "./local-usage";
 
 const cli = join(import.meta.dir, "cli.ts");
 const NOTICE = "Wachiman now keeps a local log of what each run costs, on this machine only. Nothing is sent. See docs/usage-log.md.";
@@ -90,6 +91,30 @@ describe("wachiman usage import", () => {
     expect(out.stderr).toContain("skipped");
   });
 
+  test("a run recorded live and saved with its id is not imported again (#372)", async () => {
+    const dir = home();
+    const r = repo();
+    const usage = await openUsageRun({ WACHIMAN_HOME: dir }, () => {}, undefined, r);
+    usage.begin({
+      repoDir: r,
+      configDir: r,
+      command: "local",
+      targetKind: "branch",
+      headSha: "a".repeat(40),
+      wachimanVersion: "1.0.0",
+      provider: "claude-code",
+      credential: "subscription",
+    });
+    const id = usage.runId()!;
+    usage.end({ state: "complete", stop: "complete", findings: 0 });
+    usage.close();
+    const saved = historyRun(repositoryKey(r).key, "shop");
+    writeRun(historyRoot(dir), { ...saved, usageRunId: id });
+    const out = run(["usage", "import"], dir);
+    expect(out.stdout).toBe("Imported 0 runs from history; 1 was already in the log.\n");
+    expect(count(dir, "runs")).toBe(1);
+  });
+
   test("an unknown subcommand is a usage error, and --help is the page", () => {
     const dir = home();
     expect(run(["usage", "nope"], dir).code).toBe(2);
@@ -97,6 +122,53 @@ describe("wachiman usage import", () => {
     const help = run(["usage", "import", "--help"], dir);
     expect(help.code).toBe(0);
     expect(help.stdout).toContain("wachiman usage import");
+  });
+});
+
+describe("wachiman usage repair", () => {
+  test("says there is nothing to repair on a clean log, and on a machine with no log", () => {
+    const dir = home();
+    const none = run(["usage", "repair"], dir);
+    expect([none.code, none.stdout]).toEqual([0, "Nothing to repair: no imported run has a live twin.\n"]);
+    writeRun(historyRoot(dir), historyRun("shop-12345678", "shop"));
+    run(["usage", "import"], dir);
+    expect(run(["usage", "repair"], dir).stdout).toBe("Nothing to repair: no imported run has a live twin.\n");
+    expect(count(dir, "runs")).toBe(1);
+  });
+
+  test("deletes the imported twin of a live row, says how many and how much spend, and keeps the live row", () => {
+    const dir = home();
+    writeRun(historyRoot(dir), historyRun("shop-12345678", "shop"));
+    run(["usage", "import"], dir);
+    const db = new Database(join(dir, "usage.sqlite"));
+    // The live row of that run: the file's head, no findings, $0, started when the import says (savedAt minus no duration).
+    const project = db.query("select id from projects").get() as { id: string };
+    const machine = db.query("select id from machines").get() as { id: string };
+    db.run(
+      `insert into runs (id, project_id, machine_id, command, target_kind, head_sha, wachiman_version, provider, credential, state, findings, cost_usd, started_at, imported)
+       values ('live-1', ?, ?, 'local', 'branch', ?, '1.0.0', 'claude-code', 'subscription', 'complete', 0, 0, '2026-11-01T10:00:00.050Z', 0)`,
+      [project.id, machine.id, "a".repeat(40)],
+    );
+    db.close();
+    expect(count(dir, "runs")).toBe(2);
+    const out = run(["usage", "repair"], dir);
+    expect(out.code).toBe(0);
+    expect(out.stdout).toBe(
+      "Deleted 1 imported run that the log already held from the live recording ($0.00 of spend no longer counted twice). Live runs and run files were not touched.\n",
+    );
+    expect(count(dir, "runs")).toBe(1);
+    const check = new Database(join(dir, "usage.sqlite"), { readonly: true });
+    expect(check.query("select id, imported from runs").all()).toEqual([{ id: "live-1", imported: 0 }]);
+    check.close();
+    expect(readdirSync(join(historyRoot(dir), "shop-12345678", "runs"))).toHaveLength(1);
+  });
+
+  test("takes no argument, and --help is its page", () => {
+    const dir = home();
+    expect(run(["usage", "repair", "now"], dir).code).toBe(2);
+    const help = run(["usage", "repair", "--help"], dir);
+    expect(help.code).toBe(0);
+    expect(help.stdout).toContain("wachiman usage repair");
   });
 });
 

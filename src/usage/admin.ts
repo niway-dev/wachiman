@@ -1,4 +1,4 @@
-/** `wachiman usage import` (AC10) and the usage half of `history --forget` (AC11). Loaded only by `src/usage-admin.ts`. */
+/** `wachiman usage import` (AC10), `wachiman usage repair` and the usage half of `history --forget` (AC11). Loaded only by `src/usage-admin.ts`. */
 import type { Database } from "bun:sqlite";
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, rmSync } from "node:fs";
@@ -19,7 +19,8 @@ import { countForgettable, deleteProjectRuns, deleteProjects, getRunState } from
 import { describeMachine, ensureMachine, newId } from "./identity.ts";
 import { claimNotice, NOTICE } from "./notice.ts";
 import type { FileRow, FindingRow, MachineRow, ProjectRow, RunRow, SpillLine } from "./rows.ts";
-import type { ForgetPending, ForgetResult, ImportResult } from "./types.ts";
+import type { ForgetPending, ForgetResult, ImportResult, RepairResult } from "./types.ts";
+import { pairTwins, storedRuns, type TwinKey } from "./twins.ts";
 import { drainSpill, spillDir, spillFileCount } from "./spill.ts";
 
 const BUSY_TIMEOUT_MS = 2000;
@@ -120,32 +121,97 @@ export function importHistory(
     const pending = forgetInProgress(db);
     if (pending) throw new ForgetRunning(pending);
     if (claimNotice(db, now())) io.warn(NOTICE);
+    // A live row that only reached a spill file would otherwise be imported and then arrive as its own twin.
+    try {
+      drainSpill(db, home);
+    } catch (error) {
+      io.warn(`usage import: a spill file could not be applied first (${error instanceof Error ? error.message : String(error)})`);
+    }
     const machine = machineOf(db, now());
     const root = historyRoot(home);
     const result: ImportResult = { imported: 0, skipped: 0, invalid: 0, interrupted: false };
     const generation = forgetGeneration(db);
+    const entries: { line: SpillLine; usageRunId: string | undefined }[] = [];
     for (const key of listKeys(root)) {
       for (const { path: file, run } of readRunEntries(root, key, io.warn)) {
-        let line: SpillLine;
         try {
-          line = lineOfHistoryRun(run, machine);
+          entries.push({
+            line: lineOfHistoryRun(run, machine),
+            usageRunId: typeof run.usageRunId === "string" ? run.usageRunId : undefined,
+          });
         } catch (error) {
           result.invalid++;
           io.warn(`usage import: ${file} skipped (${error instanceof Error ? error.message : String(error)})`);
-          continue;
         }
-        if (getRunState.runSync(db, { id: line.run.id })) {
-          result.skipped++;
-          continue;
-        }
-        io.beforeApply?.();
-        if (!applied(db, line, generation)) {
-          result.interrupted = true;
-          return result;
-        }
-        result.imported++;
       }
     }
+    // A file that names its live run is matched exactly. One that does not (saved before it existed) is matched by content, once per live row.
+    const hasRow = (id: string) => Boolean(getRunState.runSync(db, { id }));
+    const named = entries.map((e) => e.usageRunId !== undefined && hasRow(e.usageRunId));
+    const unnamed = entries.map((_, i) => i).filter((i) => entries[i]!.usageRunId === undefined && !hasRow(entries[i]!.line.run.id));
+    const live = storedRuns(db, 0);
+    const twins = pairTwins(
+      unnamed.map((i) => keyOf(entries[i]!.line)),
+      live,
+    );
+    const twinned = new Set([...twins.keys()].map((n) => unnamed[n]!));
+    for (const [i, { line }] of entries.entries()) {
+      if (named[i] || twinned.has(i) || hasRow(line.run.id)) {
+        result.skipped++;
+        continue;
+      }
+      io.beforeApply?.();
+      if (!applied(db, line, generation)) {
+        result.interrupted = true;
+        return result;
+      }
+      result.imported++;
+    }
+    return result;
+  } finally {
+    db.close();
+  }
+}
+
+const keyOf = (line: SpillLine): TwinKey => ({
+  repoKey: line.project.repo_key,
+  headSha: line.run.head_sha,
+  findings: line.run.findings,
+  costUsd: line.run.cost_usd,
+  startedAt: line.run.started_at,
+});
+
+/**
+ * `wachiman usage repair`: deletes each imported run that has a live twin (the rule in `./twins.ts`), with its calls, files and
+ * finding counts. Live rows and run files are never touched. Running it again removes nothing.
+ */
+export function repairUsage(
+  env: Record<string, string | undefined>,
+  io: { warn: (line: string) => void; now?: () => Date } = { warn: () => {} },
+): RepairResult {
+  const home = wachimanHome(env);
+  const path = join(home, "usage.sqlite");
+  const result: RepairResult = { removed: 0, spendUsd: 0 };
+  if (!existsSync(path)) return result;
+  const db = openDatabase(path, { busyTimeoutMs: BUSY_TIMEOUT_MS });
+  try {
+    const pending = forgetInProgress(db);
+    if (pending) throw new ForgetRunning(pending);
+    try {
+      drainSpill(db, home);
+    } catch (error) {
+      io.warn(`usage repair: a spill file could not be applied first (${error instanceof Error ? error.message : String(error)})`);
+    }
+    db.transaction(() => {
+      const imported = storedRuns(db, 1);
+      const twins = pairTwins(imported, storedRuns(db, 0));
+      const remove = db.query("delete from runs where id = ? and imported = 1");
+      for (const i of twins.keys()) {
+        remove.run(imported[i]!.id);
+        result.removed++;
+        result.spendUsd += imported[i]!.costUsd;
+      }
+    }).immediate();
     return result;
   } finally {
     db.close();

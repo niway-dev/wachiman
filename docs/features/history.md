@@ -31,6 +31,9 @@ how findings are matched and labelled is in [finding tracking](finding-tracking.
    ones as `probably-fixed`, `not-repeated` or `unknown`. No model is asked.
 5. The run is written as one immutable JSON file under `<key>/runs/`, through a temp file, fsync and rename.
    Then runs older than the retention are pruned for this repository only.
+   The file carries the usage-log id of the run as an optional `usageRunId` (absent when the run was not
+   recorded there), so `wachiman usage import` can tell the run is already in the log
+   ([usage log](usage-log.md#decisions)).
 6. `history` replays the run files in order, then applies the verdicts from the append-only `verdicts.jsonl`
    and prints the state. Verdict words are `correct`, `partial`, `wrong`, `intentional` and `not-important`.
 7. `history --forget` deletes one repository's directory (runs, verdicts, loop state `loops/`, memory use

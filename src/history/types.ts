@@ -61,6 +61,12 @@ export interface HistoryRun {
   unknown: number;
   /** The first ids of those findings, so a replay can say which ones are unsettled. */
   unknownIds: string[];
+  /**
+   * The id of this run's row in the usage log, when the run was recorded there. Optional, so the run
+   * format stays `/1`: a file saved before it, or by a run that could not open the log, has none.
+   * `wachiman usage import` uses it to skip a run the log already holds (docs/features/usage-log.md).
+   */
+  usageRunId?: string;
 }
 
 /**
