@@ -9,6 +9,7 @@
  */
 import { neutralise } from "./engine";
 import { validate } from "./json-schema";
+import { sanitiseMarkdown } from "./review-format/escape";
 
 /**
  * One reference a section makes: a line the model read, in a file of the checkout. In an answer
@@ -238,17 +239,18 @@ export interface RenderOptions {
  */
 export function renderAnswer(answer: AskAnswer, opts: RenderOptions): string {
   const markdown = opts.style === "markdown";
+  const safe = markdown ? sanitiseMarkdown : neutralise;
   const parts: string[] = [];
   for (const section of answer.sections) {
-    parts.push(markdown ? `### ${neutralise(section.title)}` : neutralise(section.title));
-    parts.push(neutralise(section.body));
+    parts.push(markdown ? `### ${safe(section.title)}` : safe(section.title));
+    parts.push(safe(section.body));
     if (section.refs.length > 0) {
       const refs = section.refs.map((ref) => renderRef(ref, opts, markdown));
       parts.push(`Refs: ${refs.join(", ")}`);
     }
   }
   if (answer.not_answered.trim() !== "") {
-    const text = neutralise(answer.not_answered.trim());
+    const text = safe(answer.not_answered.trim());
     parts.push(markdown ? `**Not answered:** ${text}` : `Not answered: ${text}`);
   }
   if (opts.removed > 0) {

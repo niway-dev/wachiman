@@ -59,7 +59,9 @@ unreachable, rate-limited or failing) fails the job and stays in its log.
 - **The model never reads the table:** `openBotThreads` rebuilds the one-line label for
   `threads.json`; `parseLabel`/`parseInlineTable` read both the table and the old line.
 - **Untrusted text is escaped:** titles, paths, provider error text and needs-a-person text go through
-  `escapeCell` in a cell and `neutralise` elsewhere, so they cannot break a row or forge a marker.
+  `escapeCell` in a cell and `sanitiseMarkdown` elsewhere (defusing HTML comments, Markdown images,
+  HTML media/embed tags, and `@mentions` unconditionally with U+200B while keeping normal `[text](url)`
+  links and dotted-host URLs intact).
 - **Goldens hold the format:** one file per scenario in `src/review-format/fixtures/`, byte for byte
   (`WACHI_UPDATE_GOLDEN=1 bun test src/review-format/render.test.ts`), with real pre-change bodies
   (`legacy-*`) read back by every reader. Unseen inputs render a safe fallback, never throw or drop a
@@ -106,6 +108,18 @@ unreachable, rate-limited or failing) fails the job and stays in its log.
   and the head marker a rebase notice advances). A rebase stays a new one-line review for that reason.
 - **Goldens and round-trip tests, not string assertions.** *Reopen when:* a reader of posted comments outside
   this repository and the benchmarks repository cannot follow the format.
+- **GitHub-posted model Markdown defuses images, media HTML tags, and `@mentions` unconditionally, while keeping normal links.**
+  Markdown image openers (`![`), media/embed HTML tags (`<img>`, `<image>`, `<picture>`, `<source>`,
+  `<svg>`, `<video>`, `<audio>`, `<iframe>`, `<embed>`, `<object>`, `<input>`), and `@mentions`
+  (including `&#64;`, `&#x40;`, `&commat;` outside words and dotted-host `http(s)://` URLs) are defused
+  everywhere with U+200B — including inside code blocks and spans, matching `src/fidelity/inert.ts` — so
+  Markdown parser differentials with GitHub's renderer cannot bypass the filter. Visual rendering stays
+  readable; the trade-off is that text copied from a code block containing `![`, `<img`, or `@foo` carries
+  U+200B. Normal `[text](url)` links stay clickable for docs/RFC citations. `neutralise` stays
+  HTML-comment-only so terminal/prompt sinks and the memory-proposal check do not gain invisible
+  characters. *Rejected:* emulating GitHub's code-span/fence parser (7 confirmed parser-differential
+  bypasses); stripping all external links; mutating `neutralise` globally. *Reopen when:* a phishing link
+  causes an incident, copied code with U+200B causes friction, or GitHub strips U+200B before parsing.
 
 ## Gotchas
 

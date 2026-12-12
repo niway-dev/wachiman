@@ -25,7 +25,7 @@ import { MUTED_HEADING } from "../memory/mute";
 import { PRIORITY_GLOSS, PRIORITY_WORD, TRACK_RECORD } from "../priority";
 import { SETTINGS_PATH } from "../repo-settings";
 import type { RiskLevel } from "../risk";
-import { defuseDetails, escapeCell, neutralise } from "./escape";
+import { defuseDetails, escapeCell, neutralise, sanitiseMarkdown } from "./escape";
 import { computeStatus, renderStatusLine } from "./status";
 import type { FindingRow, GlanceRow, ReviewView } from "./view";
 
@@ -95,8 +95,8 @@ const short = (sha: string) => sha.slice(0, 7);
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 /** Inline code from text Wachiman did not write: no backtick to end the span, a pipe escaped for a table cell. */
 const codeSpan = (text: string) => `\`${neutralise(flat(text)).replaceAll("`", "'").replaceAll("|", "\\|")}\``;
-/** Model text as one line of a bullet or a bold title: comments defused, whitespace collapsed. */
-const oneLineText = (text: string) => defuseDetails(neutralise(flat(text)));
+/** Model text as one line of a bullet or a bold title: comments, images, media tags and mentions defused, whitespace collapsed. */
+const oneLineText = (text: string) => defuseDetails(sanitiseMarkdown(flat(text)));
 /** What GitHub starts a list with: a bullet, or an ordered item numbered 1, indented at most 3 spaces. */
 const LIST_START = /^ {0,3}(?:[-*+]|1[.)])[ \t]/;
 /** Any list item, whatever its number or indent. */
@@ -129,8 +129,8 @@ export function blankBeforeLists(text: string): string {
   }
   return out.join("\n");
 }
-/** Model text as a block inside `<details>`: a stray `</details>` in it cannot close the block early, and a list after a line of prose gets the blank line it needs. */
-const block = (text: string) => blankBeforeLists(defuseDetails(neutralise(text.trim())));
+/** Model text as a block inside `<details>`: a stray `</details>` in it cannot close the block early, images/mentions are defused, and a list after a line of prose gets the blank line it needs. */
+const block = (text: string) => blankBeforeLists(defuseDetails(sanitiseMarkdown(text.trim())));
 const collapsed = (summary: string, inner: string) => `<details><summary>${summary}</summary>\n\n${inner}\n\n</details>`;
 
 /** The address of a location at the head commit, or null when the repository is not known (decision 7). */
@@ -240,7 +240,7 @@ function notices(view: ReviewView): string | null {
     );
   }
   // docs/features/repository-memory.md: every muted finding is shown, so what memory did never goes inside a collapsed block.
-  if (view.memoryNotices) out.push(neutralise(view.memoryNotices));
+  if (view.memoryNotices) out.push(sanitiseMarkdown(view.memoryNotices));
   return out.length > 0 ? out.join("\n\n") : null;
 }
 
@@ -530,10 +530,10 @@ function questions(view: ReviewView): string | null {
     const location = c.location.trim();
     const at = CONTRACT_LOCATION.exec(location);
     const place = at ? where(view, { path: at[1]!, line: Number(at[2]), location }) : codeSpan(location);
-    const question = oneLine(c.open_question ?? "Not answered from the files the reviewer could read.", 400);
+    const question = sanitiseMarkdown(oneLine(c.open_question ?? "Not answered from the files the reviewer could read.", 400));
     const candidates = c.candidates?.length ? ` Files that would answer it: ${c.candidates.slice(0, 6).map(codeSpan).join(", ")}.` : "";
     const unverified = c.evidence_checked === false ? " ⚠️ A citation did not resolve in the head." : "";
-    return `- ${place} · open question — ${oneLine(c.action, 160)}: ${question}${candidates}${unverified}`;
+    return `- ${place} · open question — ${sanitiseMarkdown(oneLine(c.action, 160))}: ${question}${candidates}${unverified}`;
   });
   const items = [...people, ...open];
   return items.length === 0 ? null : visible("Questions for you", items.length, items.join("\n"));
@@ -588,7 +588,8 @@ function coverage(view: ReviewView): string | null {
   const { rows, estimate } = view.coverage;
   if (rows.length === 0) return null;
   const lines = rows.map(
-    (b) => `| ${neutralise(b.label)} | ${b.files} | ${b.lines} | ${b.maxRisk} | ${b.status} | ${b.turns} | $${b.costUsd.toFixed(2)} |`,
+    (b) =>
+      `| ${sanitiseMarkdown(b.label)} | ${b.files} | ${b.lines} | ${b.maxRisk} | ${b.status} | ${b.turns} | $${b.costUsd.toFixed(2)} |`,
   );
   const table = [
     `| Batch | Files | Lines | Highest risk | Status | Turns | Cost${estimate ? " (estimate)" : ""} |`,

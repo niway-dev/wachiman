@@ -23,6 +23,7 @@ import { join } from "node:path";
 import type { TokenUsage } from "../cost";
 import { classifyProviderError } from "./errors";
 import { locatePrompt as locate } from "./locate";
+import { containsSecretValue } from "../secrets";
 import {
   DEFAULT_CALL_TIMEOUT_S,
   isSplitPromptRequest,
@@ -144,7 +145,7 @@ export function prettyModel(model: string): string {
 }
 
 export function leaksKey(texts: string[], key: string, secrets: readonly string[] = []) {
-  return texts.some((t) => (key !== "" && t.includes(key)) || KEY_SHAPE.test(t) || secrets.some((s) => t.includes(s)));
+  return containsSecretValue(texts, [key, ...secrets]) || texts.some((t) => KEY_SHAPE.test(t));
 }
 
 /** Every string of 20 characters or more in a Codex sign-in file, for the leak check (docs/features/local-codex.md). */

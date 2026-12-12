@@ -226,6 +226,9 @@ test("leaksKey catches the job's key and any OpenAI-shaped key", () => {
   expect(leaksKey([`oops ${key}`], key)).toBe(true);
   expect(leaksKey(["sk-svcacct-AnotherSyntheticValue0123456789abc"], key)).toBe(true);
   expect(leaksKey(["the guard matches `sk-` literally"], key)).toBe(false);
+  expect(leaksKey([Buffer.from(key, "utf8").toString("base64")], key)).toBe(true);
+  expect(leaksKey([[...key].reverse().join("")], key)).toBe(true);
+  expect(leaksKey([`${key.slice(0, 12)}\n${key.slice(12)}`], key)).toBe(true);
 });
 
 test("prettyModel", () => {

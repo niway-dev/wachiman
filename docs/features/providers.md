@@ -35,7 +35,11 @@ Two providers combined on one pull request, and other OpenAI-compatible or local
    absolute path for the model to read by.
 5. The adapter returns a `ProviderResult`: the parsed answer or text, cost, token usage, and a
    `terminalReason` of `success`, `budget`, `turns`, `timeout` or `error`.
-6. Before posting, the engine calls `leaksSecret` on the answer. A hit throws and posts nothing.
+6. Before posting, the engine runs a two-layer credential guard (`src/secrets.ts`): `leaksSecret` plus
+   configured environment secrets (`GH_TOKEN`, `GITHUB_TOKEN`, `TYPESAFE_API_KEY`, `WACHIMAN_LEDGER_TOKEN`,
+   `ACTIONS_ID_TOKEN_REQUEST_TOKEN`) in literal or obfuscated forms throw and post nothing; after that
+   passes, generic credential shapes (`ghp_`/`ghs_`/`github_pat_`, `AKIA`/`ASIA`, `xox*-`, `AIza`, PEM
+   private keys) are redacted to `[REDACTED]` outside HTML comments.
 7. In CI, Claude Code picks its credential by presence: `CLAUDE_CODE_OAUTH_TOKEN` when set, else
    `ANTHROPIC_API_KEY` (`resolveClaudeAuth` in `src/providers/claude-code.ts`). The reusable
    `review.yml` declares both secrets with `required: false` and passes the token wherever it passes
@@ -90,6 +94,15 @@ Codex-only flags (`WACHIMAN_PRICE_PER_MTOK`, the Codex dry run, `WACHIMAN_K9_PRO
   token (precedence, bare mode, capability, CI terms); a run shows no `total_cost_usd` with the
   token (then drop the dollar guard for it and bound by work only); or the owner wants a fallback or a spend cap
   across both credentials.
+- **Two-layer outgoing secret guard: refuse on configured secrets and provider key shapes, redact generic shapes.**
+  Configured environment/provider secrets of length ≥ 12 are checked in literal, reversed, 3-alignment
+  base64/base64url, hex (contiguous, space- or colon-separated), percent-/`\xNN`/`\uXXXX`-encoded,
+  whitespace-split, and alphanumeric-split forms (`src/secrets.ts`), and a hit throws before anything posts.
+  Only after that check passes are generic credential patterns redacted to `[REDACTED]` (skipping HTML
+  comments so engine markers stay intact; memory proposals carrying one are dropped rather than mutated to a
+  broken digest). *Rejected:* aborting the whole review on generic fixture tokens; entropy-based scanning
+  (false positives on commit SHAs/hashes). *Reopen when:* a false positive redacts non-secret prose, a
+  consumer wants hard refusal on generic shapes, or a realistic secret is shorter than 12 characters.
 Codex's decisions (sandbox, pinned models, not in CI, no dollar cap, K9 only locally) are in
 [Codex provider](codex-provider.md#decisions).
 
