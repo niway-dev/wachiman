@@ -1,6 +1,6 @@
 # `usage import` must not duplicate runs the recorder already logged
 
-- **Status:** proposed (2026-12-11). Tracker: [#372](https://github.com/niway-dev/wachiman/issues/372).
+- **Status:** implemented (2026-12-12). Tracker: [#372](https://github.com/niway-dev/wachiman/issues/372).
 - **Decisions:** [the usage log feature doc](../features/usage-log.md#decisions) (`usage import` adds each run file once).
 
 ## Summary (one minute)
@@ -35,7 +35,7 @@ whose spend figures read `runs.cost_usd`.
 | 4 | Repair is its own command, `wachiman usage repair`, not part of `import`. | Your call. Import only adds today and its page says so; a command that deletes rows should be asked for by name. It reuses the content rule of decision 3 between imported and live rows. Rejected: repairing inside every `import` (silent deletion); a one-time migration (it would run on every machine at upgrade, with no count shown). | Users routinely need it more than once | `docs/features/usage-log.md`, `docs/usage-log.md`, `docs/cli.md` |
 | 5 | Repair deletes only imported rows (`imported = 1`) that have a live twin; their calls, files and finding counts go with them by foreign-key cascade. It never touches live rows or run files, and refuses while a forget has not finished, like import. | Source: issue acceptance ("never touches live rows or run files"). | None | `docs/features/usage-log.md` |
 | 6 | The import applies the spill files before it matches. | Your call. A live row that only reached a spill file would otherwise be imported and then arrive as a twin. Uses `drainSpill`, which `forget` already uses. | Spill handling changes | `docs/features/usage-log.md` |
-| 7 | The new queries are plain SQL in `src/usage/admin.ts`, not new `.sql` files. | Your call. Admin runs only on explicit commands, so it does not need the compiled store; adding `.sql` files would require rebuilding the committed generated module for no gain. | Admin queries are needed by the recorder | none |
+| 7 | The new queries are plain SQL in `src/usage/admin.ts` and `src/usage/twins.ts`, not new `.sql` files. | Your call. Admin runs only on explicit commands, so it does not need the compiled store; adding `.sql` files would require rebuilding the committed generated module for no gain. | Admin queries are needed by the recorder | none |
 
 ## Out of scope
 
@@ -53,14 +53,14 @@ whose spend figures read `runs.cost_usd`.
 
 ## Acceptance criteria
 
-- [ ] **AC1** A run recorded live with history on is saved with `usageRunId` equal to its `runs.id`; a run with history on and no usage log leaves the field out.
-- [ ] **AC2** After recording a run live and saving its run file, `usage import` leaves one row for it and counts it as already in the log.
-- [ ] **AC3** Two live runs on the same head started in the same millisecond with the same findings and cost, then an import of their two files (with or without `usageRunId`): two rows.
-- [ ] **AC4** A run file without `usageRunId` whose content matches a live row (decision 3) is skipped; one that differs in head, findings, cost or by more than 2 s is imported.
-- [ ] **AC5** `usage repair` removes the imported twin of a live row, keeps the live row and the total `cost_usd` of the unique runs, prints how many rows and how much spend, and a second repair removes nothing.
-- [ ] **AC6** `usage repair` leaves an unrelated imported run, every live row and every run file untouched.
-- [ ] **AC7** A live row only in a spill file is applied before the import matches.
-- [ ] **AC8** `docs/usage-log.md` "Import what you already have" says what counts as already in the log and documents `usage repair`; `docs/cli.md`, the help page and the feature docs agree.
+- [x] **AC1** A run recorded live with history on is saved with `usageRunId` equal to its `runs.id`; a run with history on and no usage log leaves the field out.
+- [x] **AC2** After recording a run live and saving its run file, `usage import` leaves one row for it and counts it as already in the log.
+- [x] **AC3** Two live runs on the same head started in the same millisecond with the same findings and cost, then an import of their two files (with or without `usageRunId`): two rows.
+- [x] **AC4** A run file without `usageRunId` whose content matches a live row (decision 3) is skipped; one that differs in head, findings, cost or by more than 2 s is imported.
+- [x] **AC5** `usage repair` removes the imported twin of a live row, keeps the live row and the total `cost_usd` of the unique runs, prints how many rows and how much spend, and a second repair removes nothing.
+- [x] **AC6** `usage repair` leaves an unrelated imported run, every live row and every run file untouched.
+- [x] **AC7** A live row only in a spill file is applied before the import matches.
+- [x] **AC8** `docs/usage-log.md` "Import what you already have" says what counts as already in the log and documents `usage repair`; `docs/cli.md`, the help page and the feature docs agree.
 
 ---
 

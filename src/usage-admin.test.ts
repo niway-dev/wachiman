@@ -141,7 +141,6 @@ describe("wachiman usage repair", () => {
     writeRun(historyRoot(dir), historyRun("shop-12345678", "shop"));
     run(["usage", "import"], dir);
     const db = new Database(join(dir, "usage.sqlite"));
-    // The live row of that run: the file's head, no findings, $0, started when the import says (savedAt minus no duration).
     const project = db.query("select id from projects").get() as { id: string };
     const machine = db.query("select id from machines").get() as { id: string };
     db.run(

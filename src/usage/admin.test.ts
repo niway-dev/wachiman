@@ -432,7 +432,6 @@ describe("an import that starts while forget is deleting run files", () => {
   });
 });
 
-// A run recorded live (imported = 0) for the run `historyRun(savedAt)` describes: shop-12345678, head 1a2b3c..., 2 findings, $0.50, 1 s long.
 const HEAD = "1a2b3c4d5e6f".padEnd(40, "0");
 const live = (
   id: string,
@@ -467,7 +466,6 @@ const rows = (dir: string) =>
   query(dir, "select id, imported, cost_usd from runs order by imported, id") as { id: string; imported: number; cost_usd: number }[];
 const warnNone = { warn: () => {}, now: NOW };
 const withId = (run: HistoryRun, usageRunId: string): HistoryRun => ({ ...run, usageRunId });
-// `historyRun("...T10:00:01.000Z")` started at 10:00:00.000: savedAt minus its 1000 ms duration.
 const SAVED = "2026-11-01T10:00:01.000Z";
 const STARTED = "2026-11-01T10:00:00.000Z";
 
@@ -572,7 +570,6 @@ describe("usage import and runs already recorded live (#372)", () => {
 });
 
 describe("usage repair (#372)", () => {
-  // The log of a machine that imported on top of live rows: the old import has no way to see them.
   const damaged = () => {
     const dir = home();
     const root = historyRoot(dir);

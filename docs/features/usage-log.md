@@ -1,7 +1,7 @@
 ---
 title: Usage log
 description: The always-on SQLite log on the developer's machine that records the cost, tokens and duration of every laptop run, and never touches the review.
-lastVerified: 2026-12-11
+lastVerified: 2026-12-12
 paths:
   - src/local-usage.ts
   - src/usage-admin.ts

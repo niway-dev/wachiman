@@ -1,9 +1,9 @@
 /** When two usage log rows are the same run: a run recorded live and the same run's imported copy (docs/features/usage-log.md, "Decisions"). Pure; the admin commands feed it rows. */
 import type { Database } from "bun:sqlite";
 
-/** How far apart two starts of one run may be: the gap seen was under 0.1 s (issue #372). */
+/** Largest gap between the starts of two copies of one run (docs/features/usage-log.md, "Decisions"). */
 export const TWIN_WINDOW_MS = 2000;
-/** Two costs of one run agree to this many dollars; both come from the same estimate. */
+/** Largest cost difference between two copies of one run, in dollars. */
 export const TWIN_COST_EPSILON = 1e-6;
 
 /** What identifies a run for twin matching. */

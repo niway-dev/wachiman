@@ -139,9 +139,9 @@ export function importHistory(
         }
       }
     }
-    // Run files are read first: `local` ends its usage run before it saves the file, so every run file read here is already in `runs` or in a spill file when the spill is applied next.
+    // See docs/features/usage-log.md, "Decisions" (run files are read before the spill is applied).
     applyWaitingSpill(db, home, now(), io, "usage import");
-    // A file that names its live run is matched exactly. One that does not (saved before it existed) is matched by content, once per live row.
+    // Exact match by usageRunId, content match otherwise: docs/features/usage-log.md, "Decisions".
     const hasRow = (id: string) => Boolean(getRunState.runSync(db, { id }));
     const named = entries.map((e) => e.usageRunId !== undefined && hasRow(e.usageRunId));
     // Byte-identical files share one imported id, so they are one candidate; a live row that a file named is not offered to the others.
