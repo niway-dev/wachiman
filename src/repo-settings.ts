@@ -362,8 +362,11 @@ export const DEFAULT_ADR_DIR = "docs/adr";
  */
 export function normalizeAdrDir(value: unknown): string | undefined {
   if (typeof value !== "string") return undefined;
+  const slashed = value.trim().replace(/\\/g, "/");
+  // Before normalising: `docs/sub/../decisions` would collapse into an accepted directory, but it is not a plain path.
+  if (slashed.split("/").includes("..")) return undefined;
   const dir = posix
-    .normalize(value.trim().replace(/\\/g, "/"))
+    .normalize(slashed)
     .replace(/^(\.\/)+/, "")
     .replace(/\/+$/, "");
   if (dir === "" || dir === "." || dir.startsWith("/") || /^[A-Za-z]:/.test(dir) || dir.split("/").includes("..")) return undefined;

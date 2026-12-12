@@ -931,6 +931,20 @@ describe("adrNotices", () => {
     expect(adrNotices(["docs/adr/0008-x.md"]).map((f) => f.path)).toEqual(["docs/adr/0008-x.md"]);
   });
 
+  test("a record renamed out of the directory keeps the notice, on its new path", () => {
+    const notices = adrNotices([
+      { filename: "docs/archive/0004-old.md", ...EDITED, previous_filename: "docs/adr/0004-old.md" },
+      { filename: "docs/archive/0005-moved.md", deletions: 0, previous_filename: "docs/adr/0005-moved.md" },
+      { filename: "docs/archive/0006-elsewhere.md", deletions: 0, previous_filename: "docs/other/0006.md" },
+    ]);
+    expect(notices.map((f) => f.path)).toEqual(["docs/archive/0004-old.md", "docs/archive/0005-moved.md"]);
+  });
+
+  test("a patch that is null (not a string) is not known to be new", () => {
+    const nullPatch = { filename: "docs/adr/0009-x.md", deletions: 0, patch: null } as unknown as ReviewFile;
+    expect(adrNotices([nullPatch]).map((f) => f.path)).toEqual(["docs/adr/0009-x.md"]);
+  });
+
   test("a change that only adds records produces no notice at all", () => {
     expect(
       adrNotices([
@@ -966,6 +980,10 @@ describe("adrNotices", () => {
     expect(isAddedFile({ deletions: 0 })).toBe(false);
     expect(isAddedFile({ ...EDITED })).toBe(false);
     expect(isAddedFile({ deletions: 0, patch: "@@ -0,0 +0,0 @@" })).toBe(true);
+  });
+
+  test("a directory name with replacement patterns is inserted literally", () => {
+    expect(withAdrDirs("see docs/adr/ here", ["docs/$&x"])).toBe("see docs/$&x/ here");
   });
 
   test("the prompt text names the repository's directories and is untouched for the default", () => {

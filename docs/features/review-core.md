@@ -108,7 +108,9 @@ deduplication breaks a severity tie, is in [finding sources](finding-sources.md)
 - **The "Edits an accepted decision record" notice skips a record the change adds.** `adrNotices` reads the
   patch: a pure addition from `-0,0`, with no rename, is new and gets nothing, since it edits nothing accepted.
   A modified, renamed or removed record, and a file with no patch (binary, or a diff GitHub left out), keep the
-  notice, so the failure direction is the old behaviour, never a missed edit. The status comes from the patch
+  notice, so the failure direction is the old behaviour, never a missed edit. A record renamed out of the
+  directory keeps it too. Known limit: an incremental review judges the delta since the last reviewed commit, so
+  a record an earlier push added and a later push edits gets the notice (an info finding, never a thread). The status comes from the patch
   because `ReviewFile` has no status field and adding one would change the public review-input format and every
   connector. The record's own Status line (`proposed` or `accepted`) is not read. *Rejected:* a differently
   worded notice for an added record (nothing useful to say); a `status` field on `ReviewFile`. *Reopen when:* a

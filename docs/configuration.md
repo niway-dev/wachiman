@@ -1059,7 +1059,10 @@ notice (`.wachiman.yml: review.adr_dir must be a directory of the repository ...
 
 The notice is for a record the change **edits, renames or removes**. A record the change **adds** edits
 nothing accepted, so it gets no notice. A file whose diff GitHub left out (a very large one) is
-not known to be new and keeps the notice. The setting names directories of record files only: a
+not known to be new and keeps the notice. A record renamed out of the directory keeps it too. In an
+incremental review (a later push), the new-or-edited call is made on what changed since the last
+reviewed commit, so a record added by an earlier push of the same pull request and edited by a later one
+gets the notice. The setting names directories of record files only: a
 `## Decisions` section inside a feature document is not a record file, and no directory setting
 recognises it.
 

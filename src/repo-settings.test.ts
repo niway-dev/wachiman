@@ -667,7 +667,7 @@ describe("the review key (repository-settings opt-in rule, defaults on since v2.
   });
 
   test("adr_dir that is not a directory of the repository is a notice, and the default applies", () => {
-    for (const bad of ["/etc", "../outside", "docs/../../x", "''", "'.'", "[]", "[docs/x, 3]", "7", "true"]) {
+    for (const bad of ["/etc", "../outside", "docs/../../x", "docs/sub/../decisions", "''", "'.'", "[]", "[docs/x, 3]", "7", "true"]) {
       const settings = parse(`review:\n  adr_dir: ${bad}\n`);
       expect(settings.review).toBeUndefined();
       expect(settings.reviewNotices![0]).toContain(".wachiman.yml: review.adr_dir must be a directory of the repository");

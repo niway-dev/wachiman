@@ -1108,14 +1108,14 @@ export const adrDirsText = (dirs?: readonly string[]): string =>
  * The default returns `text` itself, so a repository that sets nothing gets the prompt byte for byte.
  */
 export const withAdrDirs = (text: string, dirs?: readonly string[]): string =>
-  dirs?.length ? text.replaceAll(`${DEFAULT_ADR_DIR}/`, adrDirsText(dirs)) : text;
+  dirs?.length ? text.replaceAll(`${DEFAULT_ADR_DIR}/`, () => adrDirsText(dirs)) : text;
 
 /**
  * Whether the change creates `file` outright: a patch that is one addition from nothing (`@@ -0,0 ...`) of a
  * file that was not renamed. A file with no patch (binary, or a diff GitHub left out) is not known to be new.
  */
 export const isAddedFile = (file: Pick<ReviewFile, "deletions" | "patch" | "previous_filename">): boolean =>
-  file.deletions === 0 && !file.previous_filename && file.patch !== undefined && /^@@ -0,0 /.test(file.patch);
+  file.deletions === 0 && !file.previous_filename && typeof file.patch === "string" && /^@@ -0,0 /.test(file.patch);
 
 /**
  * The notice that a pull request edits a decision record, one per changed file under a decision-record
@@ -1130,18 +1130,25 @@ export function adrNotices(
 ): Finding[] {
   const roots = (dirs?.length ? dirs : [DEFAULT_ADR_DIR]).map((d) => d.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
   const under = new RegExp(`(^|/)(${roots.join("|")})/`);
-  return files
-    .map((f) => (typeof f === "string" ? { filename: f, added: false } : { filename: f.filename, added: isAddedFile(f) }))
-    .filter((f) => under.test(f.filename) && !f.added)
-    .map(({ filename: path }) => ({
-      path,
-      line: 0,
-      severity: "info",
-      topic: "adr",
-      title: "Edits an accepted decision record",
-      body: "This pull request edits an accepted decision record. If the change supersedes a decision, say so in the record.",
-      sources: [{ ...ENGINE_SOURCE }],
-    }));
+  return (
+    files
+      .map((f) =>
+        typeof f === "string"
+          ? { filename: f, added: false, from: undefined }
+          : { filename: f.filename, added: isAddedFile(f), from: f.previous_filename ?? undefined },
+      )
+      // A record renamed out of the directory is still an edit of an accepted record, reported on its new path.
+      .filter((f) => (under.test(f.filename) && !f.added) || (f.from !== undefined && under.test(f.from)))
+      .map(({ filename: path }) => ({
+        path,
+        line: 0,
+        severity: "info",
+        topic: "adr",
+        title: "Edits an accepted decision record",
+        body: "This pull request edits an accepted decision record. If the change supersedes a decision, say so in the record.",
+        sources: [{ ...ENGINE_SOURCE }],
+      }))
+  );
 }
 
 /**
