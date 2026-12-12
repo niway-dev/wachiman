@@ -14,6 +14,7 @@ import { initUsage } from "./init/args";
 import { localUsage } from "./local";
 import { loopUsage } from "./loop/command";
 import { profileUsage, projectUsage, setupUsage } from "./accounts/commands";
+import { lspUsage } from "./context-graph/lsp/command";
 import { skillsUsage } from "./skills/install";
 import { checkUsage, riskUsage, stripUsage } from "./pr-template/check-run";
 import { formatUsage } from "./pr-template/format";
@@ -727,6 +728,42 @@ const SKILLS_EXIT: readonly Row[] = [
   ["1", "A copy could not be written or removed"],
   ["2", "Usage error or a refused target (anything under the Wachiman home)"],
 ];
+const LSP_EXIT: readonly Row[] = [
+  ["0", "Status printed, or the managed TypeScript language server is installed"],
+  ["1", "Installation failed"],
+  ["2", "Usage error"],
+];
+const lspPage: Page = {
+  usage: lspUsage,
+  summary:
+    "Inspect language servers or install the managed TypeScript language server under <WACHIMAN_HOME>/tools/lsp. Nothing is installed during a review.",
+  env: [HOME_ENV],
+  exit: LSP_EXIT,
+  examples: ["wachiman lsp status", "wachiman lsp install"],
+  docs: `${DOCS}/cli.md#lsp`,
+  subs: {
+    status: {
+      usage: "wachiman lsp status",
+      summary: "Report where typescript-language-server and gopls are found (no network).",
+      env: [HOME_ENV],
+      exit: [
+        ["0", "Status printed"],
+        ["2", "Usage error"],
+      ],
+      examples: ["wachiman lsp status"],
+      docs: `${DOCS}/cli.md#lsp`,
+    },
+    install: {
+      usage: "wachiman lsp install",
+      summary: "Install the pinned typescript-language-server and typescript into <WACHIMAN_HOME>/tools/lsp.",
+      env: [HOME_ENV],
+      exit: LSP_EXIT,
+      examples: ["wachiman lsp install"],
+      docs: `${DOCS}/cli.md#lsp`,
+    },
+  },
+};
+
 const SKILLS_ENV: readonly Row[] = [HOME_ENV, ["CLAUDE_CONFIG_DIR", "Its skills folder is a target too, when it exists"]];
 const skillsPage: Page = {
   usage: skillsUsage,
@@ -1093,6 +1130,7 @@ const PAGES: Readonly<Record<string, Page>> = {
   profile: profilePage,
   project: projectPage,
   skills: skillsPage,
+  lsp: lspPage,
   upgrade: upgradePage,
   telemetry: telemetryPage,
   "pr-template": prTemplatePageRoot,
@@ -1199,6 +1237,7 @@ export function rootHelp(paint: Paint = plain): string {
       ["profile", "List, create, add, log in, remove and default profiles"],
       ["project", "Show or remove this repository's binding"],
       ["skills", "Install or remove the agent skills"],
+      ["lsp", "Inspect or install the managed TypeScript language server"],
       ["pr-template", "Install and check the PR description template"],
       ["memory", "Check and propose repository memory (.wachiman/memory)"],
       ["upgrade", "Update the CLI and the workflow pin in this repository"],

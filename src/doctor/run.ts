@@ -66,6 +66,7 @@ export interface DoctorDeps {
   version?: string;
   platform?: string;
   arch?: string;
+  which?: (binary: string, pathEnv: string) => string | null;
   userHome?: string;
   neutralDir?: string;
   runtime?: { version: string | undefined; path: string };
@@ -137,6 +138,7 @@ export function buildDoctorReport(opts: DoctorOptions, env: Record<string, strin
     install: deps.install ?? detectInstall(version),
     platform,
     arch,
+    which: deps.which ?? ((binary: string, pathEnv: string) => Bun.which(binary, { PATH: pathEnv })),
     config,
     repository,
     root,

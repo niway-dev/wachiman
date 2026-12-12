@@ -28,6 +28,7 @@
  *   wachiman memory check|archive|candidates|add|show|propose   repository memory in .wachiman/memory (src/memory/)
  *   wachiman upgrade [--check]     update the CLI, then the workflow pin in this repository (src/upgrade/)
  *   wachiman skills install|uninstall  copy the agent skills into place, or remove what was copied
+ *   wachiman lsp status|install     where the context graph finds its language servers, or install the TypeScript one
  *   wachiman pr-template show|install|status|check|format|risk|strip  the PR description template: install it,
  *                                       report its state, check and reorder a description, and compute the risk floor
  *   wachiman --setup-profile [name] sign in an isolated Claude Code profile under the Wachiman home
@@ -71,6 +72,7 @@ import { parseLoopArgs, runLoop } from "./loop/command";
 import { parseAskArgs, runAsk } from "./local-ask";
 import { parseProfileArgs, parseProjectArgs, runProfile, runProject } from "./accounts/commands";
 import { wachimanHome } from "./accounts/config";
+import { parseLspArgs, runLsp } from "./context-graph/lsp/command";
 import { parseSkillsArgs, runSkills } from "./skills/install";
 import { runPrTemplate } from "./pr-template/run";
 import { runMemoryWithAssists } from "./memory/command";
@@ -413,6 +415,11 @@ export async function main(argv: string[], env: Record<string, string | undefine
         { stdout: (text) => writeAll(1, text), stderr: (line) => console.error(line) },
         { version: readVersion() },
       );
+    }
+    if (mode === "lsp") {
+      const parsed = parseLspArgs(argv.slice(1));
+      if ("help" in parsed) return (writeAll(1, commandHelp(["lsp"])!), 0);
+      return runLsp(parsed, env, { stdout: (text) => writeAll(1, text), stderr: (line) => console.error(line) });
     }
     if (mode === "telemetry") {
       // Before extractRepoDir: no repository is read. Only the opt-in choice in the Wachiman home; no request is made here.

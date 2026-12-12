@@ -94,6 +94,7 @@ equals sign: `-c <path>` did not replace the working directory's config in Bun 1
 | `profile …`, `project …` | Manage account profiles and the repository's binding. |
 | `upgrade [--check] [--repo-only] [--to <version>]` | Updates the CLI, then moves the workflow pin in this repository to the new release. See [`upgrade`](#upgrade). |
 | `skills install\|uninstall` | Copies the `wachiman-review`, `wachiman-loop` and `wachiman-audit` agent skills into place, or removes the copies it made. See [`skills`](#skills). |
+| `lsp status\|install` | Reports where the context graph finds `typescript-language-server` and `gopls`, or installs the pinned TypeScript server under `<WACHIMAN_HOME>/tools/lsp`. See [`lsp`](#lsp). |
 | `pr-template show\|install\|status\|check\|format\|risk\|strip` | Installs the PR description template, reports its state, checks and reorders a description, and computes the risk floor. No model call. See [`pr-template`](#pr-template) and [the guide](pr-template.md). |
 | `memory check` | Checks the repository memory in `.wachiman/memory/`: malformed entries, globs that match no file, budget overruns; then suggests likely duplicates and entries to archive, and warns about a symbol an entry names that the code no longer defines. No model call. See [`memory`](#memory). |
 | `memory archive <id>` | Moves one entry to `.wachiman/memory/archive.md` in the working tree. See [`memory`](#memory). |
@@ -767,6 +768,25 @@ cannot be compared.
 
 Exit codes: 0 done, nothing to do, or a clone that was not upgraded; 1 the package manager failed, a version could not
 be read, or a workflow file could not be read or written; 2 a usage error.
+
+### `lsp`
+
+```
+wachiman lsp status
+wachiman lsp install
+```
+
+`status` prints where the context graph would find each language server and where it came from, `path` or
+`managed`, and exits 0; it reads the `PATH` and `<WACHIMAN_HOME>/tools/lsp` and makes no request.
+
+`install` runs `bun add --exact --ignore-scripts` for `typescript-language-server@4.3.3` and `typescript@5.8.3` into
+`<WACHIMAN_HOME>/tools/lsp` (default `~/.wachiman/tools/lsp`), a directory outside every repository, and prints what it
+does. No package runs a lifecycle script. A second run with the pinned versions already there spawns nothing. It exits 1
+and prints the reason when the install fails, 2 when `WACHIMAN_HOME` is not an absolute path. The only request is to the
+npm registry. A review never installs a server; with `WACHIMAN_CONTEXT_LSP` `on` or `auto` (local only) the graph uses
+the one on the `PATH`, else this one. `gopls` is never installed: put it on the `PATH` yourself. In Actions, the
+`context_lsp: "on"` workflow input runs the same install before the review.
+Neither subcommand reads a repository, so both run from any directory and take no repository argument.
 
 ### `skills`
 
