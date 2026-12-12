@@ -116,6 +116,149 @@ describe("log-error-return-success", () => {
     ).toBe(false);
   });
 
+  test("treats a multi-value return that carries an error or message as a failure, not a success", () => {
+    const goErrorf = [
+      "func load() (*Config, error) {",
+      '  slog.Error("config missing")',
+      '  return nil, fmt.Errorf("missing config")',
+      "}",
+    ];
+    expect(QUESTION.applies(goErrorf, "pkg/config/load.go")).toBe(false);
+
+    const goSentinel = ["if cfg == nil {", '  log.Errorf("config missing")', "  return nil, ErrNotFound", "}", "return nil"];
+    expect(QUESTION.applies(goSentinel, "pkg/config/load.go")).toBe(false);
+
+    const goErrorsNew = ["if cfg == nil {", '  log.Errorf("config missing")', '  return nil, errors.New("missing")', "}", "return nil"];
+    expect(QUESTION.applies(goErrorsNew, "pkg/config/load.go")).toBe(false);
+
+    const goErrVar = ["if cfg == nil {", '  log.Errorf("config missing")', "  return nil, errMissing", "}", "return true"];
+    expect(QUESTION.applies(goErrVar, "pkg/config/load.go")).toBe(false);
+
+    const pyMessage = [
+      "def load(path):",
+      "    if not exists(path):",
+      '        logging.error("missing %s", path)',
+      '        return None, "missing config"',
+      "    return True",
+    ];
+    expect(QUESTION.applies(pyMessage, "src/config.py")).toBe(false);
+
+    // A later tuple value that is an error is not a success even when the first value is true.
+    expect(QUESTION.applies(['slog.Error("x")', "return true, nil, err"], "pkg/x.go")).toBe(false);
+  });
+
+  test("still fires on bare nil, None, and sentinel-only multi-value success returns", () => {
+    expect(QUESTION.applies(['slog.Error("startup failed")', "return nil"], "pkg/server/init.go")).toBe(true);
+    expect(QUESTION.applies(['slog.Error("startup failed")', "return nil, nil"], "pkg/server/init.go")).toBe(true);
+    expect(QUESTION.applies(['logging.error("failed")', "return None"], "src/worker.py")).toBe(true);
+    expect(QUESTION.applies(['logging.error("failed")', "return True"], "src/worker.py")).toBe(true);
+    expect(QUESTION.applies(['self.logger:log(ERR, "failed")', 'return true, "ok"'], "src/worker.lua")).toBe(true);
+  });
+
+  test("a void method logging an error does not borrow a sibling's success return", () => {
+    const cases: Array<[string, string[]]> = [
+      [
+        "src/svc.ts",
+        [
+          "class Svc {",
+          "  async load(id: string): Promise<void> {",
+          '    logger.error("load failed");',
+          "  }",
+          "  isReady(): boolean {",
+          "    return true;",
+          "  }",
+          "}",
+        ],
+      ],
+      [
+        "src/svc.ts",
+        [
+          "const notify = async (id: string) => {",
+          '  logger.error("notify failed");',
+          "};",
+          "const ready = () => {",
+          "  return true;",
+          "};",
+        ],
+      ],
+      [
+        "src/svc.ts",
+        [
+          "export const notify = (id) => {",
+          '  console.error("notify failed");',
+          "};",
+          "export const ready = async () => {",
+          "  return true;",
+          "};",
+        ],
+      ],
+      [
+        "src/Svc.java",
+        ["public void save(Item item) {", '  logger.error("save failed");', "}", "public boolean isReady() {", "  return true;", "}"],
+      ],
+      [
+        "src/Svc.cs",
+        [
+          "private async Task SaveAsync(Item item) {",
+          '  logger.Error("save failed");',
+          "}",
+          "public bool IsReady() {",
+          "  return true;",
+          "}",
+        ],
+      ],
+      ["src/Svc.kt", ["fun notify() {", '  logger.error("notify failed")', "}", "override fun ready(): Boolean {", "  return true", "}"]],
+      ["src/Svc.kt", ["override fun run() {", '  logger.error("run failed")', "}", "fun ready(): Boolean {", "  return true", "}"]],
+    ];
+    for (const [file, lines] of cases) {
+      expect(QUESTION.applies(lines, file)).toBe(false);
+    }
+  });
+
+  test("control-flow headers inside the same function do not end the scan", () => {
+    const lines = [
+      "function sync() {",
+      "  try {",
+      "    run();",
+      "  } catch (err) {",
+      '    logger.error("sync failed", err);',
+      "  }",
+      "  if (retry) {",
+      "    wait();",
+      "  } else if (other) {",
+      "    for (const x of xs) {",
+      "      while (busy) {",
+      "        switch (x) {",
+      "        }",
+      "      }",
+      "    }",
+      "  }",
+      "  return true;",
+      "}",
+    ];
+    expect(QUESTION.applies(lines, "src/sync.ts")).toBe(true);
+
+    // A catch header right after the log (inside the branch window) also leaves the scan intact.
+    expect(
+      QUESTION.applies(
+        [
+          "public boolean sync() {",
+          "  try {",
+          "    run();",
+          "  } catch (IOException e) {",
+          '    logger.error("x", e);',
+          "  }",
+          "  if (retry) {",
+          "    wait();",
+          "  }",
+          "  return true;",
+          "}",
+        ],
+        "src/Sync.java",
+      ),
+    ).toBe(true);
+  });
+
   test("ignores test files, non-code files, and comments", () => {
     const lines = ['logger.error("failed");', "return true;"];
     expect(QUESTION.applies(lines, "tests/unit/worker_test.py")).toBe(false);

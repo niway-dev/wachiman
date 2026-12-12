@@ -32,12 +32,17 @@ const ERROR_LOG = new RegExp(
   ].join("|"),
 );
 
+/** Names that read as an error value inside a return: `err`, `error`, `errMissing`, `ErrNotFound`, `fmt.Errorf`, `errors.New`. */
+const ERROR_VALUE = String.raw`(?:fmt\.Errorf?\b|errors\.\w+|Err[A-Z]\w*|err(?:[A-Z_]\w*)?\b|error\b|new\s+\w*Error\b)`;
+
 /** The error branch itself propagates or aborts the failure instead of continuing to success. */
 const FAILURE_EXIT = new RegExp(
   [
     String.raw`\b(?:throw|raise|panic|abort)\b`,
     String.raw`\b(?:process|os|sys)\.exit\s*\(`,
-    String.raw`\breturn\b[^;\n]*(?:\b(?:false|False|Err\s*\(|err\b|error\b|new\s+\w*Error\b|fmt\.Error|errors\.New)\b|\b(?:ok|success)\s*[:=]\s*(?:false|False)\b)`,
+    String.raw`\breturn\b[^;\n]*(?:\b(?:false|False)\b|\bErr\s*\(|\b${ERROR_VALUE}|\b(?:ok|success)\s*[:=]\s*(?:false|False)\b)`,
+    // Multi-value failure return whose first value is empty and whose second is a message or error: `return None, "msg"`, `return nil, x`
+    String.raw`\breturn\s+(?:nil|None)\s*,\s*(?!(?:nil|None|true|True)\b)[^\s;})]`,
     String.raw`\bstatus\s*\(\s*[45]\d\d\s*\)`,
     String.raw`\bStatus(?:BadRequest|Unauthorized|Forbidden|NotFound|InternalServerError|BadGateway|ServiceUnavailable)\b`,
   ].join("|"),
@@ -46,7 +51,11 @@ const FAILURE_EXIT = new RegExp(
 /** A return or HTTP response that reports success to callers. */
 const SUCCESS_RETURN = new RegExp(
   [
-    String.raw`\breturn\s+(?:true|True|nil|None)\b`,
+    // Bare sentinel returns only: `return nil`, `return None`, `return nil, nil`, `return true;`, `return true end`.
+    // A trailing error or message value (`return nil, ErrNotFound`, `return None, "msg"`) is a failure, not success.
+    String.raw`\breturn\s+(?:(?:true|True|nil|None)\s*,\s*)*(?:true|True|nil|None)\s*;?\s*(?:\}|end\b)?\s*;?\s*(?:(?:--|//|#).*)?$`,
+    // `return true, "ok"` is a success unless a later value is an error: `return true, nil, err`.
+    String.raw`\breturn\s+(?:true|True)\b\s*,(?!.*\b${ERROR_VALUE})`,
     String.raw`\breturn\s+Ok\s*\(`,
     String.raw`\breturn\s+[\w.:]+\(\s*(?:true|True)\b`,
     String.raw`\breturn\s+\{[^}\n]*\b(?:ok|success)\s*[:=]\s*(?:true|True)\b`,
@@ -56,8 +65,19 @@ const SUCCESS_RETURN = new RegExp(
 );
 
 const BRANCH_END = /^\s*(?:\}|else\b|elseif\b|elif\b|end\b|except\b|catch\b|finally\b)/;
-const NEW_FUNCTION =
-  /^\s*(?:export\s+)?(?:default\s+)?(?:public\s+|private\s+|protected\s+)?(?:static\s+)?(?:async\s+)?(?:local\s+)?(?:function\b|def\b|func\b|(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?fn\b)/;
+const CONTROL_KEYWORD = String.raw`(?:if|else|elif|elseif|for|foreach|while|do|switch|when|catch|try|finally|with|using|lock|synchronized|return|throw|new|await|case|guard)`;
+const MODIFIER = String.raw`(?:export|default|public|private|protected|internal|static|async|override|final|abstract|open|suspend|virtual|readonly|local)`;
+const NEW_FUNCTION = new RegExp(
+  [
+    // Keyword declarations: function, def, func, fn, Kotlin fun
+    String.raw`^\s*(?:${MODIFIER}\s+)*(?:function\b|def\b|func\b|fun\b|(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?fn\b)`,
+    // Arrow function declarations: const f = (a) => {, export const f = async x => ...
+    String.raw`^\s*(?:export\s+)?(?:const|let|var)\s+[\w$]+\s*(?::[^=]+)?=\s*(?:async\s+)?(?:\([^)]*\)|[\w$]+)\s*(?::\s*[^=]+)?=>`,
+    // Class or object method headers: async load(id) {, public void save(x) throws E {, override fun run() {
+    // Control-flow headers (if/for/while/switch/catch/else if ...) are excluded by the leading lookahead.
+    String.raw`^(?!\s*${CONTROL_KEYWORD}\b)\s*(?:${MODIFIER}\s+)*(?:[\w<>\[\],.?]+\s+)?[A-Za-z_$][\w$]*\s*\([^)]*\)\s*(?::\s*[^{]+?)?(?:\s+throws\s+[\w.,\s]+)?\s*\{\s*$`,
+  ].join("|"),
+);
 
 /** How many added lines after an error log to scan within the same function. */
 const SCAN_WINDOW = 30;

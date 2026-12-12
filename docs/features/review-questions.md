@@ -112,6 +112,12 @@ shows the answers in a collapsed "What the change connects to" block. The prompt
   loop header. Each miss's example: [record](../research/2026-12-11-review-questions-record.md#known-trigger-misses-with-their-examples).
 - `src/questions/log-error-return-success.ts` requires both the error-level log call and the
   success return to appear in the same file's added lines (within 30 lines, before the next
-  function header) with no intervening failure exit. It skips test files.
+  function header) with no intervening failure exit. It skips test files. A success return is a bare
+  sentinel (`return nil`, `return None`, `return true, "ok"`); a multi-value return carrying an error
+  or message (`return nil, fmt.Errorf(...)`, `return nil, ErrNotFound`, `return None, "msg"`) counts
+  as a failure exit. Function headers are `function`, `def`, `func`, `fn`, Kotlin `fun`, arrow
+  declarations (`const f = (...) =>`), and brace-opened class or object methods; control-flow headers
+  (`if`, `for`, `while`, `switch`, `catch`, `else if`) are not headers. A method header whose
+  `{` is on the next line (Allman style) is not recognised.
 - Tests for the selection and the byte-identical prompt: `src/questions/index.test.ts` and
   `src/questions/prompt-unchanged.test.ts`.
