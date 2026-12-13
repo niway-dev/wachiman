@@ -3,6 +3,7 @@
  * and the one pure function that validates both. Nothing here touches the disk.
  */
 import { posix } from "node:path";
+import { DEFAULT_OWN_PROMPT_ROLE, OWN_PROMPT_ROLES, type OwnPromptRole } from "../own-prompt";
 
 export type InitMode = "github" | "local" | "both";
 
@@ -17,12 +18,44 @@ export function projectKindProblem(kind: string): string | undefined {
   return `--project-kind must be monorepo or single, got "${kind}".`;
 }
 
+/** The repository's own review prompt as `init` records it in `.wachiman.yml` (the `prompt` key, docs/configuration.md). */
+export interface PromptChoice {
+  /** Relative to the repository root, in the normal form `parseRepoSettings` reads back. */
+  file: string;
+  runs: OwnPromptRole;
+}
+
+/** The two roles `init` offers: the engine's own role names, nothing more. */
+export const promptRoles: readonly OwnPromptRole[] = OWN_PROMPT_ROLES;
+
+/** The prompt file path in normal form, or why it is refused: relative to the repository root, forward slashes, inside it, naming a file. */
+export function normalisePromptFile(file: string): { ok: true; file: string } | { ok: false; problem: string } {
+  const refuse = (why: string) => ({ ok: false as const, problem: `The prompt file "${file}" ${why}.` });
+  const trimmed = file.trim();
+  if (trimmed === "") return refuse("is empty; give the path of the prompt file, relative to the repository root");
+  if (posix.isAbsolute(trimmed) || /^[A-Za-z]:/.test(trimmed)) return refuse("is absolute; give a path relative to the repository root");
+  if (trimmed.includes("\u0000") || trimmed.includes("\\")) return refuse("contains a backslash or a NUL character; use forward slashes");
+  if (trimmed.split("/").includes("..")) return refuse("must stay inside the repository; it has a .. segment");
+  const normal = posix.normalize(trimmed);
+  if (normal === "." || normal.endsWith("/")) return refuse("must name a file, not a directory");
+  return { ok: true, file: normal };
+}
+
+/** Why `runs` is not a role `init` can write, or undefined when it is. */
+export function promptRunsProblem(runs: string): string | undefined {
+  return (promptRoles as readonly string[]).includes(runs) ? undefined : `--prompt-runs must be instead or beside, got "${runs}".`;
+}
+
 export interface RawInitFlags {
   mode?: string;
   operator?: string;
   version?: string;
   path?: string;
   projectKind?: string;
+  /** `--prompt <file>`: the repository's own review prompt, recorded as `prompt.file` in `.wachiman.yml`. */
+  prompt?: string;
+  /** `--prompt-runs instead|beside`: recorded as `prompt.runs`; `beside` when only `--prompt` is given. */
+  promptRuns?: string;
   force?: boolean;
   dryRun?: boolean;
   /** Print one `wachiman.init/1` document on stdout; never prompt. */
@@ -44,8 +77,11 @@ export interface InitOptions {
   prTemplate?: boolean;
   /** False (`--no-agent-pointer`) skips the pointer in AGENTS.md or CLAUDE.md; absent means write it. */
   agentPointer?: false;
-  /** Present iff the kind was given (flag or answer); then `.wachiman.yml` is written or checked. `force` allows changing a different `kind:` without asking. */
-  settings?: { kind: ProjectKind; force: boolean };
+  /**
+   * Present iff the kind was given (flag or answer); then `.wachiman.yml` is written or checked. `force` allows changing a
+   * different `kind:` or replacing a different `prompt:` without asking. `prompt` is absent unless the person chose one.
+   */
+  settings?: { kind: ProjectKind; force: boolean; prompt?: PromptChoice };
   /** Set only in local mode (github mode carries it in `github.dryRun`): preview `.wachiman.yml` and the PR template, write nothing. */
   dryRun?: true;
   repoDir: string;
@@ -98,6 +134,19 @@ export function normaliseWorkflowPath(path: string): { ok: true; path: string } 
   return { ok: true, path: normal };
 }
 
+/** The prompt flags, validated together: a role without a file, a bad role, a bad path. `prompt` is absent when none was asked for. */
+function promptProblem(flags: RawInitFlags): { error?: string; prompt?: PromptChoice } {
+  if (flags.prompt === undefined) {
+    return flags.promptRuns === undefined ? {} : { error: "--prompt-runs needs --prompt <file>: it says how that file runs." };
+  }
+  const runs = flags.promptRuns ?? DEFAULT_OWN_PROMPT_ROLE;
+  const runsError = promptRunsProblem(runs);
+  if (runsError) return { error: runsError };
+  const file = normalisePromptFile(flags.prompt);
+  if (!file.ok) return { error: file.problem };
+  return { prompt: { file: file.file, runs: runs as OwnPromptRole } };
+}
+
 /** Validates the flags, whoever produced them: a parser or the prompts. */
 export function resolveInitOptions(
   flags: RawInitFlags,
@@ -117,7 +166,18 @@ export function resolveInitOptions(
     const kindError = projectKindProblem(flags.projectKind);
     if (kindError) return fail(kindError);
   }
-  const settings = flags.projectKind === undefined ? undefined : { kind: flags.projectKind as ProjectKind, force: flags.force === true };
+  const promptFlagsProblem = promptProblem(flags);
+  if (promptFlagsProblem.error) return fail(promptFlagsProblem.error);
+  const settings =
+    flags.projectKind === undefined
+      ? undefined
+      : {
+          kind: flags.projectKind as ProjectKind,
+          force: flags.force === true,
+          ...(promptFlagsProblem.prompt ? { prompt: promptFlagsProblem.prompt } : {}),
+        };
+  if (promptFlagsProblem.prompt && !settings)
+    return fail("--prompt is recorded in .wachiman.yml next to the repository kind; also give --project-kind monorepo|single.");
 
   if (mode === "local") {
     // With a kind, --force means "change a different kind in the settings file", which local mode does write.

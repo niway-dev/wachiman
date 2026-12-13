@@ -291,3 +291,77 @@ describe("parseInitFlags: --project-kind", () => {
     expect(() => parseInitFlags(["--project-kind"], "/r")).toThrow(UsageError);
   });
 });
+
+describe("resolveInitOptions: --prompt and --prompt-runs", () => {
+  const base = { mode: "local", projectKind: "single" } as const;
+
+  test("a prompt file and its role become settings.prompt, next to the kind", () => {
+    expect(ok({ ...base, prompt: ".github/review-prompt.md", promptRuns: "instead" }).settings).toEqual({
+      kind: "single",
+      force: false,
+      prompt: { file: ".github/review-prompt.md", runs: "instead" },
+    });
+  });
+
+  test("--prompt alone runs beside Patrol, the default of the engine", () => {
+    expect(ok({ ...base, prompt: "docs/review-task.md" }).settings?.prompt).toEqual({ file: "docs/review-task.md", runs: "beside" });
+  });
+
+  test("a leading ./ is dropped so the stored path is the one the parser reads back", () => {
+    expect(ok({ ...base, prompt: "./docs//review-task.md" }).settings?.prompt?.file).toBe("docs/review-task.md");
+  });
+
+  test("without --prompt there is no prompt key at all: the off state is the absence", () => {
+    expect(ok(base).settings).toEqual({ kind: "single", force: false });
+    expect("prompt" in ok(base).settings!).toBe(false);
+  });
+
+  test("--prompt-runs without --prompt is refused", () => {
+    expect(error({ ...base, promptRuns: "instead" })).toContain("--prompt-runs needs --prompt");
+  });
+
+  test("a role other than instead or beside is refused", () => {
+    expect(error({ ...base, prompt: "p.md", promptRuns: "replace" })).toContain('--prompt-runs must be instead or beside, got "replace"');
+  });
+
+  test.each([
+    ["", "empty"],
+    ["   ", "empty"],
+    ["/etc/passwd", "absolute"],
+    ["C:\\prompts\\p.md", "absolute"],
+    ["../outside.md", "inside the repository"],
+    ["docs/../../outside.md", "inside the repository"],
+    ["docs\\p.md", "forward slashes"],
+    [".", "name a file"],
+    ["docs/", "name a file"],
+  ])("the path %j is refused (%s)", (prompt, why) => {
+    expect(error({ ...base, prompt })).toContain(why);
+  });
+
+  test("a prompt needs the project kind, because the settings file is written with it", () => {
+    expect(error({ mode: "local", prompt: "p.md" })).toContain("--project-kind");
+  });
+
+  test("both modes accept it", () => {
+    expect(ok({ mode: "github", operator: "me", projectKind: "single", prompt: "p.md" }).settings?.prompt?.file).toBe("p.md");
+    expect(ok({ mode: "both", operator: "me", projectKind: "single", prompt: "p.md" }).settings?.prompt?.file).toBe("p.md");
+  });
+});
+
+describe("parseInitFlags: --prompt and --prompt-runs", () => {
+  test("the values are carried and listed in the usage", () => {
+    expect(parseInitFlags(["--mode", "local", "--prompt", "p.md", "--prompt-runs", "instead"], "/r")).toEqual({
+      mode: "local",
+      prompt: "p.md",
+      promptRuns: "instead",
+      repoDir: "/r",
+    });
+    expect(initUsage).toContain("--prompt <file>");
+    expect(initUsage).toContain("--prompt-runs instead|beside");
+  });
+
+  test("a missing value is a usage error", () => {
+    expect(() => parseInitFlags(["--prompt"], "/r")).toThrow(UsageError);
+    expect(() => parseInitFlags(["--prompt-runs"], "/r")).toThrow(UsageError);
+  });
+});

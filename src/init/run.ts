@@ -13,7 +13,7 @@
  * (src/init/github-login.ts, up to 10 s) to suggest the operator, and only on a terminal in github
  * or both mode; Wachiman itself makes no request (no `fetch`).
  */
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import type { CommandIo } from "../accounts/commands";
 import { UsageError } from "../config";
@@ -31,7 +31,7 @@ import { buildDocument, failureDocument, printDocument, type FileAction, type In
 import { DEFAULT_WORKFLOW_REF, initModes, resolveInitOptions, type InitMode, type InitOptions, type RawInitFlags } from "./options";
 import { checkSupplied, promptForInit } from "./prompt";
 import { askTelemetry, telemetryState } from "./telemetry";
-import { planSettings, SETTINGS_PATH, writeSettings, type SettingsPlan } from "./settings";
+import { describeSettings, planSettings, promptBlock, SETTINGS_PATH, writeSettings, type SettingsPlan } from "./settings";
 import { callerHeader, renderCallerWorkflow } from "./render";
 import { inspectTarget, sameWorkflow, writeWorkflow, type WriteHooks } from "./write";
 import { describePointer, manualHint, planPointer, pointerBlock, type PointerPlan } from "./agents";
@@ -207,7 +207,11 @@ export async function runInitCommand(
       if (!deps.prompter) await session.prompter.intro(deps.version ?? "unknown", "Let's put a watch post on this repo.");
       session.prompter.step("Project", 1);
       session.prompter.say(root, "muted");
-      const asked = await promptForInit(flags, { defaultWorkflowRef, githubLogin: deps.githubLogin }, session.prompter);
+      const asked = await promptForInit(
+        flags,
+        { defaultWorkflowRef, githubLogin: deps.githubLogin, fileExists: (file) => isFile(join(root, file)) },
+        session.prompter,
+      );
       if (asked === null) {
         io.stderr("cancelled: nothing was written.");
         outcome = "cancelled";
@@ -318,44 +322,71 @@ export async function runInit(options: InitOptions, io: CommandIo, deps: InitDep
   };
 
   // The settings file: planned first (a link or a non-file in the way fails before anything is written), written under the same confirm.
-  const plan = options.settings ? planSettings(root, options.settings.kind) : undefined;
+  const plan = options.settings ? planSettings(root, options.settings.kind, options.settings.prompt) : undefined;
   let settingsToWrite = plan && plan.action !== "same" ? plan : undefined;
   let settingsWritten = false;
-  if (plan?.action === "same") io.stderr(`${SETTINGS_PATH} already says kind: ${plan.kind}.`);
+  /** An existing `kind:` or `prompt:` of another value is replaced only with --force (or a yes on a prompt). Adding a missing key never needs it. */
+  const replaced = plan?.action === "change" ? plan.replaces : [];
+  const prompt = options.settings?.prompt;
+  if (prompt && !prompter && !isFile(join(root, prompt.file)))
+    io.stderr(
+      `warning: ${prompt.file} does not exist yet. init does not write it for you: commit it before a review runs (Actions reads it from the base commit).`,
+    );
+  if (plan?.action === "same") io.stderr(`${SETTINGS_PATH} already says ${describeSettings(plan)}.`);
   if (report && plan?.action === "same") report.settings = { path: SETTINGS_PATH, action: "unchanged" };
   else if (report && plan && dryRun)
     report.settings = {
       path: SETTINGS_PATH,
-      action: plan.action === "create" ? "would-create" : options.settings?.force ? "would-replace" : "refused",
+      action: plan.action === "create" ? "would-create" : replaced.length === 0 || options.settings?.force ? "would-replace" : "refused",
+      // The planned file, only when a prompt is part of it: a program that asked for one wants to see the block before it is written.
+      ...(prompt && plan.action !== "same" ? { content: plan.content } : {}),
     };
   if (settingsToWrite && dryRun) {
-    io.stderr(`would write ${SETTINGS_PATH} (kind: ${settingsToWrite.kind})`);
-    if (settingsToWrite.action === "change" && !options.settings?.force) {
-      io.stderr(`note: ${SETTINGS_PATH} says kind: ${settingsToWrite.from ?? "(none)"}; a real run needs --force to change it.`);
+    io.stderr(`would write ${SETTINGS_PATH} (${describeSettings(settingsToWrite)})`);
+    if (prompt) {
+      io.stderr(`--- ${SETTINGS_PATH} (${settingsToWrite.action === "create" ? "would create" : "would change"})`);
+      io.stderr(settingsToWrite.content.replace(/\n$/, ""));
+    }
+    if (settingsToWrite.action === "change" && replaced.length > 0 && !options.settings?.force) {
+      io.stderr(`note: ${replacedProblem(settingsToWrite)}; a real run needs --force to change it.`);
     }
   }
-  if (settingsToWrite?.action === "change" && !dryRun && !prompter && !options.settings?.force) {
+  if (settingsToWrite?.action === "change" && replaced.length > 0 && !dryRun && !prompter && !options.settings?.force) {
     if (report) report.settings = { path: SETTINGS_PATH, action: "refused" };
-    throw new UsageError(
-      `${SETTINGS_PATH} says kind: ${settingsToWrite.from ?? "(none)"}, not ${settingsToWrite.kind}. Re-run with --force to change it.`,
-    );
+    throw new UsageError(`${replacedProblem(settingsToWrite)}. Re-run with --force to change it.`);
   }
   const settingsTitle = (p: Exclude<SettingsPlan, { action: "same" }>) =>
-    p.action === "create" ? `${SETTINGS_PATH} (new)` : `${SETTINGS_PATH} (kind: ${p.from ?? "none"} to ${p.kind})`;
+    p.action === "create"
+      ? `${SETTINGS_PATH} (new)`
+      : `${SETTINGS_PATH} (${[...(p.changes.includes("kind") ? [`kind: ${p.from ?? "none"} to ${p.kind}`] : []), ...(p.changes.includes("prompt") ? ["prompt"] : [])].join(", ")})`;
   const showSettings = (p: Exclude<SettingsPlan, { action: "same" }>) => {
-    const body = p.action === "create" ? p.content.replace(/\n$/, "") : `kind: ${p.kind}`;
+    const body =
+      p.action === "create"
+        ? p.content.replace(/\n$/, "")
+        : [
+            ...(p.changes.includes("kind") ? [`kind: ${p.kind}`] : []),
+            ...(p.changes.includes("prompt") && p.prompt ? promptBlock(p.prompt) : []),
+          ].join("\n");
     if (prompter?.fancy) prompter.note(body, settingsTitle(p));
     else {
       io.stderr(`--- ${settingsTitle(p)}`);
       io.stderr(body);
     }
   };
-  /** Asks before replacing a different `kind:`; false: kept as it is, null: cancelled. */
+  /** Asks before replacing a different `kind:` or an existing `prompt:`; false: kept as it is, null: cancelled. Adding a missing `prompt:` is asked too, as a change to a file the person owns. */
   const confirmChange = async (): Promise<boolean | null> => {
     if (!prompter || settingsToWrite?.action !== "change") return true;
-    const { from, kind } = settingsToWrite;
+    const { from, kind, changes, prompt: wanted } = settingsToWrite;
+    const kindPart = from === undefined ? `add kind: ${kind}` : `change kind from ${from} to ${kind}`;
+    const promptPart = replaced.includes("prompt") ? "replace its prompt" : "add a prompt";
     const answer = await prompter.confirm(
-      from === undefined ? `Add kind: ${kind} to ${SETTINGS_PATH}?` : `Change kind from ${from} to ${kind} in ${SETTINGS_PATH}?`,
+      changes.includes("kind") && changes.includes("prompt")
+        ? `In ${SETTINGS_PATH}: ${kindPart}, and ${promptPart} (${wanted?.file}, runs ${wanted?.runs})?`
+        : changes.includes("prompt")
+          ? `${promptPart[0]!.toUpperCase()}${promptPart.slice(1)} in ${SETTINGS_PATH} (${wanted?.file}, runs ${wanted?.runs})?`
+          : from === undefined
+            ? `Add kind: ${kind} to ${SETTINGS_PATH}?`
+            : `Change kind from ${from} to ${kind} in ${SETTINGS_PATH}?`,
       true,
     );
     if (answer === false) {
@@ -369,7 +400,9 @@ export async function runInit(options: InitOptions, io: CommandIo, deps: InitDep
     writeSettings(root, settingsToWrite, deps.settingsHooks);
     settingsWritten = true;
     if (report) report.settings = { path: SETTINGS_PATH, action: settingsToWrite.action === "create" ? "created" : "replaced" };
-    io.stderr(`wrote ${SETTINGS_PATH} (kind: ${settingsToWrite.kind}).`);
+    io.stderr(`wrote ${SETTINGS_PATH} (${describeSettings(settingsToWrite)}).`);
+    if (settingsToWrite.prompt)
+      io.stderr(`Commit ${settingsToWrite.prompt.file} too: Actions reads your prompt from the base commit, so it runs once it is merged.`);
   };
 
   /** The pointer to the wachiman-loop skill, last among the files: a run refused or cancelled above writes none of them. */
@@ -638,6 +671,23 @@ export async function runInit(options: InitOptions, io: CommandIo, deps: InitDep
     io.stderr(`Next, on this machine: ${command}   (binds this repository to a Claude account)`);
   return 0;
 }
+
+/** Why a settings change needs --force: what the file already says that the change would overwrite. */
+function replacedProblem(plan: Extract<SettingsPlan, { action: "change" }>): string {
+  const own = plan.replaces.includes("kind")
+    ? `${SETTINGS_PATH} says kind: ${plan.from ?? "(none)"}, not ${plan.kind}`
+    : `${SETTINGS_PATH} already has a prompt (${plan.fromPrompt ? `${plan.fromPrompt.file}, runs ${plan.fromPrompt.runs}` : "one init cannot read"})`;
+  return plan.replaces.includes("kind") && plan.replaces.includes("prompt") ? `${own}, and a prompt that differs` : own;
+}
+
+/** A regular file (a directory of that name is not a prompt). */
+const isFile = (path: string) => {
+  try {
+    return statSync(path).isFile();
+  } catch {
+    return false;
+  }
+};
 
 /** Workflows belong at the Git top level, including when init starts below it. */
 function worktreeRoot(repoDir: string, git: GitRunner = spawnGit): string {
