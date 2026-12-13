@@ -41,7 +41,7 @@ history are in the [record](../research/2026-12-12-own-prompt-record.md).
 
 | Flag / Mode | Default | Precedence & scope | What changes when ON | Retire when |
 | --- | --- | --- | --- | --- |
-| `prompt.file` / `prompt.runs` | unset (no own prompt); `runs` defaults to `beside` | `--prompt <file>` with `--prompt-runs`, then `.wachiman.yml` at the base commit (merge-base locally). Local and Actions | One more call per batch (`beside`), or the file's text replaces patrol's task (`instead`) | When the beside measurement fails (see Decisions) |
+| `prompt.file` / `prompt.runs` | unset (no own prompt); `runs` defaults to `beside` | `--prompt <file>` with `--prompt-runs`, then `.wachiman.yml` at the base commit (merge-base locally). Local and Actions. `wachiman init --prompt <file> --prompt-runs instead\|beside` writes the setting ([init](../cli.md#init)) | One more call per batch (`beside`), or the file's text replaces patrol's task (`instead`) | When the beside measurement fails (see Decisions) |
 | `prompt.paths` | unset (every batch) | `beside` only; ignored with a notice under `instead` | The beside call runs, is estimated and is counted only on batches holding a matching file | Not planned |
 
 ## Contracts
