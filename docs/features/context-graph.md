@@ -33,8 +33,8 @@ the [record](../research/2026-12-12-context-graph-record.md).
    added, then line); then the rest of production; then tests.
 3. For each changed symbol, in this order: the symbol, the bodies of what its changed lines use (including
    concrete production implementations of `interface_method` targets — via LSP `textDocument/implementation`
-   when available, else up to 2 concrete production methods by name in the syntax index; mocks, fakes, stubs,
-   spies and test files are not implementations (`isMockImplementation`), and a followed implementation is
+   when available, else up to 2 concrete production methods by name in the syntax index; types and files of mocks,
+   fakes, stubs and spies, and test files, are not implementations (`isMockImplementation`), and a followed implementation is
    marked `(implements Interface.Method)` — and any
    `interface_method` call on the line immediately following an edited guard/stage line), the receiver's
    fields and, for a lock-type field (`sync.Mutex`, `sync.RWMutex`, `Mutex`), which methods lock it and

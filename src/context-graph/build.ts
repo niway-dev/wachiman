@@ -198,9 +198,13 @@ const SKELETON_TIERS: RegExp[] = [
   /\bif\s+err\s*(?:!=|:=)|\breturn\b[^\n]*\berr\b|\bthrow\b|\bpanic\(|\bfmt\.Errorf\(|\berrors\.(?:New|Wrap)|\bcatch\b|\.catch\(/,
   /(?<![\w$])(?!(?:if|for|switch|while|func|return|select|catch)\b)[A-Za-z_$][\w$]*\(/,
 ];
-/** A type or file of a test double: its implementation says nothing about production behavior. */
-const MOCK_FILE = /(?:^|[/_.-])(?:mocks?|fakes?|stubs?|testing|testdata)(?:[/_.-]|$)/i;
-const MOCK_TYPE = /^(?:[Mm]ock|[Ff]ake|[Ss]tub)(?=[A-Z_]|$)|(?:Mock|Fake|Stub|Spy)$/;
+/**
+ * A file of a test double: a `mocks`, `fakes`, `testing` or `testdata` directory, or a file named `mock_x`, `fakes.go`,
+ * `x_mock.go` or `x.fake.ts`. Whole path segments only: `ab-testing/` and `load-testing/` are production code.
+ */
+const MOCK_FILE = /(?:^|\/)(?:mocks?|fakes?|testing|testdata)\/|(?:^|\/)(?:mocks?|fakes?)[_.-][^/]*$|[_.-](?:mocks?|fakes?)\.[^/.]+$/i;
+/** A type of a test double: `MockX`, `FakeX`, `StubX`, `SpyX` or `testX` in front, `XMock`, `XFake` or `XSpy` behind. A gRPC `XStub` is a real client. */
+const MOCK_TYPE = /^(?:[Mm]ock|[Ff]ake|[Ss]tub|[Ss]py|test)(?=[A-Z_]|$)|(?:Mock|Fake|Spy)$/;
 
 /**
  * A compressed call and mutation skeleton of a definition: its first line, the lines that lock, spawn, write state, store,
@@ -214,7 +218,7 @@ export function skeletonOf(lines: readonly string[], cap = SKELETON_LINES): stri
   const ranked: { index: number; tier: number }[] = [];
   for (let i = 1; i < (closes ? last : lines.length); i++) {
     const text = lines[i]!;
-    if (/^\s*(?:\/\/|\/\*|\*|#)/.test(text)) continue;
+    if (/^\s*(?:\/\/|\/\*|\*(?:\s|\/|$)|#(?:\s|!|$))/.test(text)) continue;
     const tier = SKELETON_TIERS.findIndex((re) => re.test(text));
     if (tier >= 0) ranked.push({ index: i, tier });
   }
@@ -232,6 +236,8 @@ export function skeletonOf(lines: readonly string[], cap = SKELETON_LINES): stri
       out.push(lines[i]!);
       previous = i;
     }
+    // A body with no closing line (Python, Ruby) ends where the last pick does: say what follows it.
+    if (!closes && last > previous) out.push(`${/^\s*/.exec(lines[previous]!)![0]}// … ${last - previous} lines`);
     return out;
   };
   for (let take = Math.min(ranked.length, cap); take > 0; take--) {
@@ -243,7 +249,7 @@ export function skeletonOf(lines: readonly string[], cap = SKELETON_LINES): stri
 
 /** Files searched for the writers of one field. */
 const WRITER_FILES = 1500;
-/** A field with this many references or more is too widely used to search for its writers at all (build time). */
+/** A field with this many references, reads and tests included, or more is too widely used to search for its writers at all (build time). */
 const WRITER_REF_CEILING = 1000;
 /**
  * Maximum distinct production write sites for a guarded field before treating it as too ubiquitous
@@ -709,7 +715,8 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
         if (seenUse.has(key)) continue;
         seenUse.add(key);
         if (wholesaleKeys.has(key)) {
-          uses.push({ ...useOf(item.def, 0, item.provenance), body: [], bodyCut: false, inDiff: true });
+          const whole = { ...useOf(item.def, 0, item.provenance), body: [], bodyCut: false, inDiff: true };
+          uses.push(implementing && item.def.kind !== "interface_method" ? { ...whole, implementationOf: label } : whole);
           continue;
         }
         const use = useOf(item.def, caps.bodyLines, item.provenance, true);
@@ -911,7 +918,7 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
       const containers = new Set(decls.map((d) => d.container));
       if (decls.length === 0 || (typed.length === 0 && containers.size > 1)) continue;
       const refs = index.refsByName.get(field) ?? [];
-      // A field this widely referenced costs a scan of the repository and names too many writers to be one signal.
+      // A field referenced this widely (reads included) costs a scan of the repository for its writers: skipped.
       if (refs.length >= WRITER_REF_CEILING) continue;
       // Scope frequency cap to actual production write sites below, not total reads+tests (which dropped core domain fields like StaleBinary).
       const only = containers.size === 1 ? [...containers][0]! : null;

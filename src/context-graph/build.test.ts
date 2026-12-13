@@ -1142,7 +1142,16 @@ describe("a callee longer than the body cap is shown as a skeleton", () => {
     expect(skeleton.length).toBeLessThanOrEqual(25);
     expect(skeleton.filter((l) => l.includes("s.mu.Lock()")).length).toBeGreaterThan(5);
     expect(skeletonOf(long(filler(5)))).toBeNull();
+    const pointers = long(Array.from({ length: 40 }, (_, i) => `\t*p.n${i} = ${i}`));
+    expect(skeletonOf(pointers)).not.toBeNull();
     expect(skeletonOf(long(filler(60)))).toBeNull();
+  });
+
+  test("a body with no closing line says how many lines follow the last one shown", () => {
+    const python = ["def flush(self):", ...Array.from({ length: 50 }, (_, i) => `    self.v${i} = ${i}`), "    return 1"];
+    const skeleton = skeletonOf(python)!;
+    expect(skeleton.length).toBeLessThanOrEqual(25);
+    expect(skeleton.at(-1)).toMatch(/^ *\/\/ … \d+ lines$/);
   });
 
   const store = (inner: string[]) => ({
@@ -1214,7 +1223,7 @@ describe("interface resolution skips test doubles", () => {
       files({
         "pkg/chat/mock_service.go": double("MockService"),
         "pkg/chat/fakes.go": double("FakeLauncher"),
-        "pkg/chat/spy.go": double("LauncherStub"),
+        "pkg/chat/spy.go": double("StubLauncher"),
       }),
       diff,
     );
@@ -1222,10 +1231,21 @@ describe("interface resolution skips test doubles", () => {
     expect(uses.map((u) => [u.file, u.implementationOf])).toEqual([["pkg/chat/service.go", "Launcher.StartChat"]]);
   });
 
-  test("a mock directory is a double, and a type that only contains the word is not", async () => {
-    const graph = await graphOf(files({ "pkg/mocks/chat.go": double("Chat"), "pkg/chat/mockingbird.go": double("Mockingbird") }), diff);
+  test("a mock directory is a double, and a type or path that only contains the word is not", async () => {
+    const graph = await graphOf(files({ "pkg/mocks/chat.go": double("Chat"), "pkg/ab-testing/assign.go": double("Assigner") }), diff);
     const uses = graph.symbols.find((s) => s.name === "Run")!.uses.filter((u) => u.name === "StartChat");
-    expect(uses.map((u) => u.file).sort()).toEqual(["pkg/chat/mockingbird.go", "pkg/chat/service.go"]);
+    expect(uses.map((u) => u.file).sort()).toEqual(["pkg/ab-testing/assign.go", "pkg/chat/service.go"]);
+    const bird = await graphOf(files({ "pkg/chat/mockingbird.go": double("Mockingbird") }), diff);
+    const birds = bird.symbols.find((s) => s.name === "Run")!.uses.filter((u) => u.name === "StartChat");
+    expect(birds.map((u) => u.file).sort()).toEqual(["pkg/chat/mockingbird.go", "pkg/chat/service.go"]);
+  });
+
+  test("type patterns: Spy and test prefixes and Mock, Fake, Spy suffixes are doubles; a gRPC Stub client is not", async () => {
+    const doubles = ["SpyLauncher", "testLauncher", "LauncherSpy", "LauncherFake"];
+    const extra = Object.fromEntries(doubles.map((t, i) => [`pkg/chat/d${i}.go`, double(t)]));
+    const graph = await graphOf(files({ ...extra, "pkg/chat/grpc.go": double("LauncherBlockingStub") }), diff);
+    const uses = graph.symbols.find((s) => s.name === "Run")!.uses.filter((u) => u.name === "StartChat");
+    expect(uses.map((u) => u.file).sort()).toEqual(["pkg/chat/grpc.go", "pkg/chat/service.go"]);
   });
 
   test("a language server answer is filtered before it is capped, and a plain call carries no implementationOf", async () => {
