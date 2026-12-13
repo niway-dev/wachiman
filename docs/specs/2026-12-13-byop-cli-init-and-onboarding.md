@@ -2,7 +2,7 @@
 
 - **Status:** ready for `cs-cook` (2026-12-13).
 - **Release framing:** **v2 Public Beta (`v2.0.0-beta.5+`, Apache-2.0)** — keep `v1.27.0` as `Latest` until early adopters validate v2 + BYOP in the field and the Patrol v2 A/B (`niway-dev/wachiman-benchmarks#87`) completes.
-- **Predecessor:** [Own review prompt design](2026-12-03-own-review-prompt-design.md), [own-prompt feature doc](../features/own-prompt.md), Hunk Ledger fix landed in `niway-dev/wachiman#476`, and public 21-PR BYOP report merged in `niway-dev/wachiman-benchmarks#88`.
+- **Predecessor:** [own-prompt feature doc](../features/own-prompt.md), Hunk Ledger fix landed in `niway-dev/wachiman#476`, and public 21-PR BYOP report merged in `niway-dev/wachiman-benchmarks#88`.
 - **Execution model:** `cs-cook` — **one Sonnet high thread per layer** in a clean git worktree (`wachiman/.claude/worktrees/`), sequential PRs, no parallel subagents inside a layer.
 
 ## Summary (one minute)

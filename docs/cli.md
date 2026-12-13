@@ -549,15 +549,15 @@ opens a PR or creates a secret.
 `init` also records what kind of repository this is, in `.wachiman.yml` (not under
 `.github/workflows/`, where GitHub would parse it as a workflow). On a terminal it asks "What kind
 of repository is this?" (Monorepo, Single project, or Distributed repository, which is listed as
-coming soon and cannot be picked); `--project-kind monorepo|single` answers it. The kind is
+coming soon and cannot be picked); `--project-kind monorepo|single` answers it. Right after the kind, the wizard asks "Do you already have a review prompt file in this repository?" (default no); a yes asks for the path (default `.github/review-prompt.md`; a missing file is only a warning) and offers exactly two roles: your prompt instead of Wachiman's built-in task (1 pass), or alongside Wachiman's review (2 passes). The question is skipped under `--dry-run` unless `--prompt` is given. The kind is
 metadata only, and the file never chooses an account, a profile
 or a binary ([repository settings](features/repository-settings.md)). It applies
 in all three modes. Without a terminal and without `--project-kind` the file is not written or
-changed. A new file holds two comment lines, `kind: monorepo` (or `single`), and `model` and `effort` commented out under a line saying Wachiman's defaults are what its benchmarks measure (`init` never asks for them; see [configuration](configuration.md#the-settings-file-wachimanyml)). The same kind
+changed. A new file holds two comment lines, `kind: monorepo` (or `single`), a commented `prompt:` hint, and `model` and `effort` commented out under a line saying Wachiman's defaults are what its benchmarks measure (`init` never asks for them; see [configuration](configuration.md#the-settings-file-wachimanyml)). The same kind
 leaves it untouched (`.wachiman.yml already says kind: X.`); a different or missing `kind:`
 line is replaced or appended, every other line kept, after a confirmation on a terminal or with
-`--force` without one. `--dry-run` never writes it and prints `would write .wachiman.yml
-(kind: X)` on stderr, in every mode. Init does not commit it: the closing steps say to add it with the workflow
+`--force` without one. `--prompt <file>` (with `--prompt-runs instead|beside`, `beside` when omitted) also records the `prompt:` block; it needs `--project-kind` (or a terminal answer), appends the block when the file has none, and replaces an existing block of other values only after a yes or with `--force`. The block is parsed back before anything is written; a file that cannot be rewritten safely is refused with an edit-by-hand message. `--dry-run` never writes it and prints `would write .wachiman.yml
+(kind: X)` (or `(kind: X, prompt: F, runs: R)`) on stderr, in every mode. Init does not commit it: the closing steps say to add it with the workflow
 (`local` mode: to commit it).
 
 `init` also writes a short pointer to the `wachiman-loop` skill into the repository's agent instruction
@@ -613,10 +613,12 @@ command that binds the repository later.
 | --- | --- |
 | `--mode` | Mandatory without a terminal |
 | `--project-kind <kind>` | `monorepo` or `single`; `distributed` is refused as not available yet. Written to `.wachiman.yml` in every mode. Asked on a terminal when absent; without a terminal and without it, the file is not touched |
+| `--prompt <file>` | The repository's own review prompt, recorded in `.wachiman.yml` as `prompt: file:`. A path relative to the repository, inside it, naming a file (no `..`, no absolute path, no directory). Needs `--project-kind` without a terminal. A missing file is a warning, not an error: commit it before a review runs, because Actions reads it from the base commit |
+| `--prompt-runs <role>` | `instead` (your prompt replaces Wachiman's built-in task) or `beside` (Wachiman's review runs too); `beside` when omitted. Needs `--prompt` |
 | `--operator <login>` | Mandatory for `github` and `both` without a terminal; a GitHub login |
 | `--version <tag>` | The ref written after `review.yml@`, to hold one version: `vX.Y.Z`, a major tag `vX`, or a 40-character commit SHA. Default: the major tag of this build (`DEFAULT_WORKFLOW_REF`, `v1` for 1.x), which follows every stable 1.x release; the CLI's own version is never used as a tag |
 | `--path <file>` | Default `.github/workflows/wachiman-review.yml`, relative to the repository top level (also when run from a subdirectory); a `.yml` or `.yaml` file directly in `.github/workflows/` |
-| `--force` | Replaces an existing workflow after copying it to `<file>.bak-<YYYYMMDD-HHMMSS>` (an existing backup is never overwritten); without it, an existing file that differs is exit 2 (one that is identical is reported unchanged). With `--project-kind` it also lets a run without a terminal change a different `kind:` in `.wachiman.yml` (no backup; only that line changes), and it is accepted in `--mode local` for that |
+| `--force` | Replaces an existing workflow after copying it to `<file>.bak-<YYYYMMDD-HHMMSS>` (an existing backup is never overwritten); without it, an existing file that differs is exit 2 (one that is identical is reported unchanged). With `--project-kind` it also lets a run without a terminal change a different `kind:` or replace an existing `prompt:` block of other values in `.wachiman.yml` (no backup; only those lines change), and it is accepted in `--mode local` for that |
 | `--dry-run` | Writes nothing. With `--mode github` or `both` it prints the rendered workflow to stdout. With `--mode local` there is no workflow: it reports on stderr that it would write `.wachiman.yml` (when `--project-kind` is given) and that `--pr-template` would install the template, and exits 0. The agent pointer is previewed on stderr in every mode. When there is nothing to write (neither flag, and the pointer is skipped, already in place or turned off with `--no-agent-pointer`) it prints `dry run: nothing would be written` and the `setup` command to run next, on stderr. It writes nothing in the repository or in the Wachiman home |
 | `--pr-template` / `--no-pr-template` | Also install the [PR description template](pr-template.md) (`wachiman pr-template install`, files only, no commit), in any mode; or do not. On a terminal, without either flag, `init` asks (default yes); a script that gives neither gets no template. A refusal (a hand-edited template, an invalid `.github/pr-template.json`) is reported and does not fail the rest of `init`. `--dry-run` installs nothing |
 | `--no-agent-pointer` | Do not write the pointer into `AGENTS.md` or `CLAUDE.md` (see above). For a repository whose team has not adopted Wachiman, where a shared instruction file must not change |

@@ -346,7 +346,7 @@ describe("init with scripted prompts", () => {
     scratch.push(home);
     const env = { WACHIMAN_HOME: home, PATH: "/usr/bin", USER: "fixture" };
     const tools = fakeToolchain();
-    const promptIO = scripted(["", "", "n", "", "", ""]); // kind, PR template (no), Write it? (both) or Write .wachiman.yml? (local), pointer, account; the binding is not asked
+    const promptIO = scripted(["", "", "n", "", "", ""]); // kind, prompt (no), PR template (no), Write it? (both) or Write .wachiman.yml? (local), pointer, account; the binding is not asked
     const code = await runInitCommand(
       {
         repoDir: w.repo,
@@ -401,7 +401,7 @@ describe("init with scripted prompts", () => {
 
   test("defaults taken by Enter equal the printed defaults", async () => {
     const w = world();
-    const io = scripted(["", "", "", "octocat", "", "", ""]); // kind, mode, operator, PR template, Write it?, pointer
+    const io = scripted(["", "", "", "octocat", "", "", ""]); // kind, prompt (default no), mode, operator, PR template, Write it?, pointer
     const code = await init(w, [], { interactive: true, promptIO: io });
     expect(code).toBe(0);
     const printed = io.printed();
@@ -436,7 +436,7 @@ describe("init with scripted prompts", () => {
 
   test("an invalid answer is shown and asked again; flags already given are not asked", async () => {
     const w = world();
-    const io = scripted(["", "", "bad login", "me", "n", "y", ""]); // kind, operator (twice), PR template, Write it?
+    const io = scripted(["", "", "bad login", "me", "n", "y", ""]); // kind, prompt (default no), operator (twice), PR template, Write it?
     const code = await init(w, ["--mode", "github", "--version", "v1.5.0"], { interactive: true, promptIO: io });
     expect(code).toBe(0);
     expect(io.printed()).toContain("is not a GitHub login");
@@ -1024,7 +1024,7 @@ describe("the repository settings file .wachiman.yml", () => {
 
     test("a kind given on the command line is not asked", async () => {
       const w = world();
-      const io = scripted(["", "n", "y", ""]); // PR template, Write .wachiman.yml?
+      const io = scripted(["", "n", "y", ""]); // prompt (default no), PR template, Write .wachiman.yml?
       expect(await init(w, ["--mode", "local", "--project-kind", "single"], { interactive: true, promptIO: io })).toBe(0);
       expect(io.printed()).not.toContain("What kind of repository");
       expect(readFileSync(settingsFile(w), "utf8")).toContain("kind: single\n");
@@ -1309,7 +1309,7 @@ describe("--prompt: the repository's own review prompt in .wachiman.yml", () => 
     }
   });
 
-  test("AC6: --dry-run prints the planned file, writes nothing, and mentions the missing prompt file is not checked", async () => {
+  test("AC6: --dry-run prints the planned file, writes nothing, and warns that the missing prompt file does not exist yet", async () => {
     const w = world();
     const before = snapshotTree(w.repo);
     expect(await init(w, [...local, "--prompt", "p.md", "--prompt-runs", "instead", "--dry-run"])).toBe(0);
@@ -1317,6 +1317,7 @@ describe("--prompt: the repository's own review prompt in .wachiman.yml", () => 
     const err = w.err.join("\n");
     expect(err).toContain("would write .wachiman.yml (kind: single, prompt: p.md, runs: instead)");
     expect(err).toContain("prompt:\n  file: p.md\n  runs: instead");
+    expect(err).toContain("warning: p.md does not exist yet");
   });
 
   test("a github run writes the prompt too, under the same file", async () => {
