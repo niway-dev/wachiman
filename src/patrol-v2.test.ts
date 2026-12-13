@@ -363,22 +363,31 @@ describe("patrol-v2: through the review core", () => {
     expect(result.findings.some((f) => f.title.startsWith("b could overflow"))).toBe(false);
   });
 
-  test("an own prompt that runs instead still gets the checked hunk ledger under patrol-v2, and its findings stay marked prompt", async () => {
-    const provider = new FakeProvider([
-      () => ({ structuredOutput: reviewed({ findings: [finding()], hunk_ledger: [trivial("H1"), trivial("H2")] }) }),
-    ]);
-    const own = { file: "p.md", text: "Look for X.", runs: "instead", readFrom: { kind: "working-tree" } } as never;
-    const result = await reviewChange({ ...input(), ownPrompt: own }, options({ patrolV2: true }), coreDeps(provider).deps);
-    const request = provider.requests[0];
-    const schema = request.outputSchema as { properties: Record<string, unknown>; required: string[] };
-    expect(request.prompt).toContain("## Hunk ledger");
-    expect(request.prompt).toContain("Look for X.");
-    expect(Object.keys(schema.properties)).toContain("hunk_ledger");
-    expect(schema.required).toContain("hunk_ledger");
-    expect(result.hunkLedger).toMatchObject({ totalHunks: 2, coveredHunks: 2, missingHunks: [] });
-    expect(result.findings[0].sources).toEqual([expect.objectContaining({ call: "prompt" })]);
-    expect(result.provider.ownPrompt).toMatchObject({ runs: "instead" });
-  });
+  test.each([
+    ["v1", () => options({ patrolV2: true })],
+    ["v2", () => v2()],
+  ])(
+    "an own prompt that runs instead still gets the checked hunk ledger under patrol-v2 (%s), and its findings stay marked prompt",
+    async (_label, makeOpts) => {
+      const provider = new FakeProvider([
+        () => ({ structuredOutput: reviewed({ findings: [finding()], hunk_ledger: [trivial("H1"), trivial("H2")] }) }),
+      ]);
+      const own = { file: "p.md", text: "Look for X.", runs: "instead", readFrom: { kind: "working-tree" } } as never;
+      const result = await reviewChange({ ...input(), ownPrompt: own }, makeOpts(), coreDeps(provider).deps);
+      expect(provider.requests).toHaveLength(1);
+      const request = provider.requests[0];
+      const schema = request.outputSchema as { properties: Record<string, unknown>; required: string[] };
+      expect(request.prompt).toContain("## Hunk ledger");
+      expect(request.prompt).toContain("- H1: src/a.ts:");
+      expect(request.prompt).toContain("- H2: src/b.ts:");
+      expect(request.prompt).toContain("Look for X.");
+      expect(Object.keys(schema.properties)).toContain("hunk_ledger");
+      expect(schema.required).toContain("hunk_ledger");
+      expect(result.hunkLedger).toMatchObject({ totalHunks: 2, coveredHunks: 2, missingHunks: [] });
+      expect(result.findings[0].sources).toEqual([expect.objectContaining({ call: "prompt" })]);
+      expect(result.provider.ownPrompt).toMatchObject({ runs: "instead" });
+    },
+  );
 
   test("an own prompt that runs instead gets neither the section nor the ledger schema when the mode is patrol", async () => {
     const provider = new FakeProvider([() => ({ structuredOutput: reviewed() })]);
