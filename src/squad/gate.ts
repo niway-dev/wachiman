@@ -442,7 +442,6 @@ export interface Escalation {
   reason: string;
 }
 
-/** The same line twice tells the lead nothing new: a signal is quoted, logged and counted once. */
 const dedupe = (lines: readonly string[]): string[] => [...new Set(lines)];
 
 const light = (reason: string): Escalation => ({ run: false, tier: "light", maxTasks: TIER_MAX_TASKS.light, signals: [], reason });
@@ -455,7 +454,7 @@ const light = (reason: string): Escalation => ({ run: false, tier: "light", maxT
 export function assessEscalation(input: EscalationInput): Escalation {
   const code = input.files.filter((f) => input.kindOf(f.filename) === "code");
   const production = code.filter((f) => !isGeneratedFile(f.filename));
-  // A path rule the maintainers wrote outranks the generated-file filter: they named that file on purpose.
+  // A generated file and a maintainer's path rule: docs/features/adaptive-squad.md.
   const ruleDanger = pathRuleDanger(code, input.pathRules);
   if (production.length === 0 && ruleDanger.length === 0) return light("no production code changed");
   const names = new Set(production.map((f) => f.filename));

@@ -80,9 +80,7 @@ export type UseFact = Span & {
   provenance: Provenance;
   /** The diff added this definition whole: the reviewer has its body in the diff, so it is not repeated. */
   inDiff?: boolean;
-  /** `body` is a compressed call and mutation skeleton of a definition longer than the body cap, not its first lines. */
   skeleton?: true;
-  /** The interface method this definition implements: set on the implementations an interface method call was followed to. */
   implementationOf?: string;
 };
 
@@ -190,27 +188,17 @@ const SIBLING_CONTEXT_LINES = 6;
 /** Maximum distance from a changed line inside a modified symbol to consider an unchanged settling call. */
 const SIBLING_PROXIMITY_LINES = 12;
 const UNHELD_SHARE = 0.2;
-/** Lines of the compressed skeleton shown for a callee longer than the body cap. */
+// Skeletons, tier order, test-double matching and the Stub asymmetry: docs/features/context-graph.md.
 const SKELETON_LINES = 25;
-/** Lines whose shape the skeleton keeps, most important first: what locks, spawns, writes or stores, then what fails, then any call. */
 const SKELETON_TIERS: RegExp[] = [
   /\.(?:R?Lock|R?Unlock|TryLock)\(|(?:^|[\s;{(])go\s+\S|\bawait\b|\basync\b|\bsetTimeout\(|\bPromise\.|\.then\(|<-|\b\w+(?:\.\w+|\[[^\]]+\])+\s*(?:[+\-*/%&|^]?=(?![=>])|\+\+|--)|\b(?:db|tx|store|repo|repository|conn|cache|queries|sql)\w*\.\w+\(|\.(?:Exec|Query|QueryRow|Begin|Commit|Rollback|Save|Put|Upsert|Insert|Update|Delete|Remove|Set|Store|Write)\w*\(/,
   /\bif\s+err\s*(?:!=|:=)|\breturn\b[^\n]*\berr\b|\bthrow\b|\bpanic\(|\bfmt\.Errorf\(|\berrors\.(?:New|Wrap)|\bcatch\b|\.catch\(/,
   /(?<![\w$])(?!(?:if|for|switch|while|func|return|select|catch)\b)[A-Za-z_$][\w$]*\(/,
 ];
-/**
- * A file of a test double: a `mocks`, `fakes`, `testing` or `testdata` directory, or a file named `mock_x`, `fakes.go`,
- * `x_mock.go` or `x.fake.ts`. Whole path segments only: `ab-testing/` and `load-testing/` are production code.
- */
 const MOCK_FILE = /(?:^|\/)(?:mocks?|fakes?|testing|testdata)\/|(?:^|\/)(?:mocks?|fakes?)[_.-][^/]*$|[_.-](?:mocks?|fakes?)\.[^/.]+$/i;
-/** A type of a test double: `MockX`, `FakeX`, `StubX`, `SpyX` or `testX` in front, `XMock`, `XFake` or `XSpy` behind. A gRPC `XStub` is a real client. */
 const MOCK_TYPE = /^(?:[Mm]ock|[Ff]ake|[Ss]tub|[Ss]py|test)(?=[A-Z_]|$)|(?:Mock|Fake|Spy)$/;
 
-/**
- * A compressed call and mutation skeleton of a definition: its first line, the lines that lock, spawn, write state, store,
- * fail or call, in source order, and its closing line, with a `// … N lines` marker where lines were left out. At most
- * `SKELETON_LINES` lines. Null when no line besides the signature and the closing one has such a shape: the caller cuts instead.
- */
+/** The skeleton of a definition, or null when it fits the cap or has no line worth keeping: the caller cuts instead. */
 export function skeletonOf(lines: readonly string[], cap = SKELETON_LINES): string[] | null {
   if (lines.length <= cap) return null;
   const last = lines.length - 1;
@@ -236,7 +224,6 @@ export function skeletonOf(lines: readonly string[], cap = SKELETON_LINES): stri
       out.push(lines[i]!);
       previous = i;
     }
-    // A body with no closing line (Python, Ruby) ends where the last pick does: say what follows it.
     if (!closes && last > previous) out.push(`${/^\s*/.exec(lines[previous]!)![0]}// … ${last - previous} lines`);
     return out;
   };
@@ -249,7 +236,7 @@ export function skeletonOf(lines: readonly string[], cap = SKELETON_LINES): stri
 
 /** Files searched for the writers of one field. */
 const WRITER_FILES = 1500;
-/** A field with this many references, reads and tests included, or more is too widely used to search for its writers at all (build time). */
+/** A latency guard, not a relevance cap: reads and tests count, unlike `MAX_STATE_WRITE_SITES`. */
 const WRITER_REF_CEILING = 1000;
 /**
  * Maximum distinct production write sites for a guarded field before treating it as too ubiquitous
@@ -532,7 +519,6 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
     return (linesOf(file) ?? []).some((line) => re.test(line));
   };
 
-  /** A test double (a mock, fake, stub or spy type, or a test or mock file): its behavior says nothing about production. */
   const isMockImplementation = (d: Def) => isTestFile(d.file) || MOCK_FILE.test(d.file) || MOCK_TYPE.test(d.container ?? "");
 
   /**
@@ -748,7 +734,6 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
     };
   }
 
-  /** `compress`: a definition longer than `bodyLines` is shown as its skeleton when it has one, not cut at `bodyLines`. */
   function useOf(target: Def, bodyLines: number, provenance: Provenance, compress = false): UseFact {
     const all = (linesOf(target.file) ?? []).slice(target.startLine - 1, target.endLine);
     const base = { name: target.name, kind: target.kind, ...span(target), signature: signatureOf(target), provenance };
@@ -918,7 +903,6 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
       const containers = new Set(decls.map((d) => d.container));
       if (decls.length === 0 || (typed.length === 0 && containers.size > 1)) continue;
       const refs = index.refsByName.get(field) ?? [];
-      // A field referenced this widely (reads included) costs a scan of the repository for its writers: skipped.
       if (refs.length >= WRITER_REF_CEILING) continue;
       // Scope frequency cap to actual production write sites below, not total reads+tests (which dropped core domain fields like StaleBinary).
       const only = containers.size === 1 ? [...containers][0]! : null;
