@@ -4,11 +4,14 @@ import {
   DEFAULT_WORKFLOW_PATH,
   initModes,
   normaliseWorkflowPath,
+  normalisePromptFile,
   operatorProblem,
   projectKindProblem,
+  promptRunsProblem,
   tagProblem,
   type InitMode,
   type ProjectKind,
+  type PromptChoice,
   type RawInitFlags,
 } from "./options";
 
@@ -16,7 +19,11 @@ import {
 export function checkSupplied(flags: RawInitFlags) {
   if (flags.mode !== undefined && !initModes.includes(flags.mode as InitMode))
     throw new UsageError(`--mode must be github, local or both, got "${flags.mode}".`);
+  if (flags.promptRuns !== undefined && flags.prompt === undefined)
+    throw new UsageError("--prompt-runs needs --prompt <file>: it says how that file runs.");
   const problem =
+    (flags.promptRuns !== undefined ? promptRunsProblem(flags.promptRuns) : undefined) ??
+    (flags.prompt !== undefined ? promptFileProblem(flags.prompt) : undefined) ??
     (flags.projectKind !== undefined ? projectKindProblem(flags.projectKind) : undefined) ??
     (flags.operator !== undefined ? operatorProblem(flags.operator) : undefined) ??
     (flags.version !== undefined ? tagProblem(flags.version) : undefined) ??
@@ -29,6 +36,55 @@ export function checkSupplied(flags: RawInitFlags) {
   if (problem) throw new UsageError(problem);
 }
 
+const promptFileProblem = (file: string) => {
+  const normal = normalisePromptFile(file);
+  return normal.ok ? undefined : normal.problem;
+};
+
+/** The two ways to bring a prompt, and the only two the wizard shows. Plain words, with what each costs per pull request. */
+const PROMPT_ROLE_CHOICES: { label: string; value: PromptChoice["runs"] }[] = [
+  { label: "Use my prompt instead of Wachiman's built-in task (1 pass, ~$0.33/PR)", value: "instead" },
+  { label: "Add my prompt alongside Wachiman's review (2 passes, ~$0.47/PR)", value: "beside" },
+];
+
+/**
+ * The review prompt the repository already has, if any: `undefined` fields mean none. Asks only what the flags left open
+ * (`null`: cancelled). It never writes or invents prompt text; a file that is not on disk yet is a warning, not a stop.
+ */
+async function askPrompt(
+  flags: RawInitFlags,
+  ctx: { fileExists?: (file: string) => boolean },
+  prompter: Prompter,
+): Promise<{ prompt?: string; promptRuns?: string } | null> {
+  let prompt = flags.prompt;
+  if (prompt === undefined) {
+    // A dry run writes nothing, so it asks nothing about a file (as with the PR template): `--prompt` previews one.
+    if (flags.dryRun) return {};
+    const has = await prompter.confirm("Do you already have a review prompt file in this repository?", false);
+    if (has === null) return null;
+    if (!has) return {};
+    const typed = await prompter.text("Path of the prompt file, relative to the repository root", ".github/review-prompt.md", (v) =>
+      promptFileProblem(v),
+    );
+    if (typed === null) return null;
+    prompt = typed;
+  }
+  const normal = normalisePromptFile(prompt);
+  if (normal.ok && ctx.fileExists && !ctx.fileExists(normal.file)) {
+    prompter.say(
+      `${normal.file} does not exist yet. Wachiman will not write it for you: commit it before a review runs (Actions reads it from the base commit).`,
+      "warning",
+    );
+  }
+  let promptRuns = flags.promptRuns;
+  if (promptRuns === undefined) {
+    const role = await prompter.select<PromptChoice["runs"]>("How should your prompt run?", PROMPT_ROLE_CHOICES, 1);
+    if (role === null) return null;
+    promptRuns = role;
+  }
+  return { prompt, promptRuns };
+}
+
 /**
  * Asks only for what the flags did not give, and returns the same raw flags the parser produces
  * (`null`: the person cancelled). Answers are validated as they are typed; the pure resolver
@@ -36,7 +92,7 @@ export function checkSupplied(flags: RawInitFlags) {
  */
 export async function promptForInit(
   flags: RawInitFlags,
-  ctx: { defaultWorkflowRef?: string; githubLogin?: () => string | undefined },
+  ctx: { defaultWorkflowRef?: string; githubLogin?: () => string | undefined; fileExists?: (file: string) => boolean },
   prompter: Prompter,
 ): Promise<RawInitFlags | null> {
   checkSupplied(flags);
@@ -55,7 +111,9 @@ export async function promptForInit(
     if (picked === null) return null;
     projectKind = picked as ProjectKind;
   }
-  flags = { ...flags, projectKind };
+  const own = await askPrompt(flags, ctx, prompter);
+  if (own === null) return null;
+  flags = { ...flags, projectKind, ...own };
 
   prompter.step("Review mode", 3);
   let mode = flags.mode as InitMode | undefined;

@@ -53,8 +53,8 @@ const deps = (extra: InitDeps = {}): InitDeps => ({
 });
 const init = (w: World, argv: string[], extra: InitDeps = {}) =>
   runInitCommand(parseInitFlags(argv, w.repo), w.env, w.io, deps({ interactive: false, ...extra }));
-/** An interactive run: the one earlier question (Write it?) takes its default (Enter); the last line answers the telemetry question. */
-const terminal = (answer: string, extra: string[] = []) => scripted([...extra, "", answer]);
+/** An interactive run: the two earlier questions (the review prompt, Write it?) take their default (Enter); the last line answers the telemetry question. */
+const terminal = (answer: string, extra: string[] = []) => scripted(["", ...extra, "", answer]);
 
 describe("telemetryState", () => {
   test("blocked by DO_NOT_TRACK over a stored yes, else the stored choice, else pending", () => {

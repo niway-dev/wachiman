@@ -363,5 +363,50 @@ describe("init --json: workflow and settings outcomes", () => {
   });
 });
 
+describe("init --json: --prompt", () => {
+  const settingsEntry = (w: World) =>
+    (doc(w).files as { path: string; action: string; content?: string }[]).find((f) => f.path === ".wachiman.yml");
+  const argv = ["--mode", "local", "--project-kind", "single", "--prompt", "docs/p.md", "--prompt-runs", "instead", "--json"];
+
+  test("AC6: a dry run reports would-create with the planned file, and writes nothing, never prompting", async () => {
+    const w = world();
+    const before = snapshotTree(w.repo);
+    expect(await init(w, [...argv, "--dry-run"])).toBe(0);
+    const settings = settingsEntry(w);
+    expect(settings?.action).toBe("would-create");
+    expect(settings?.content).toContain("prompt:\n  file: docs/p.md\n  runs: instead\n");
+    expect(doc(w)).toMatchObject({ format: "wachiman.init/1", ok: true, dryRun: true });
+    expect(snapshotTree(w.repo)).toEqual(before);
+  });
+
+  test("a real run reports created, then unchanged on the same flags", async () => {
+    const w = world();
+    expect(await init(w, argv)).toBe(0);
+    expect(settingsEntry(w)).toEqual({ path: ".wachiman.yml", action: "created" });
+    expect(readFileSync(join(w.repo, ".wachiman.yml"), "utf8")).toContain("  runs: instead\n");
+    w.out.length = 0;
+    expect(await init(w, argv)).toBe(0);
+    expect(settingsEntry(w)).toEqual({ path: ".wachiman.yml", action: "unchanged" });
+  });
+
+  test("adding a prompt to an existing file reports replaced; a different prompt without --force is refused with exit 2", async () => {
+    const w = world();
+    writeFileSync(join(w.repo, ".wachiman.yml"), "kind: single\n");
+    expect(await init(w, argv)).toBe(0);
+    expect(settingsEntry(w)?.action).toBe("replaced");
+    w.out.length = 0;
+    expect(await init(w, ["--mode", "local", "--project-kind", "single", "--prompt", "other.md", "--json"])).toBe(2);
+    expect(doc(w)).toMatchObject({ ok: false, error: { code: "usage" } });
+    expect(actions(w)).toEqual([[".wachiman.yml", "refused"]]);
+  });
+
+  test("a bad flag combination is a usage document, not a prompt", async () => {
+    const w = world();
+    expect(await init(w, ["--mode", "local", "--project-kind", "single", "--prompt-runs", "instead", "--json"])).toBe(2);
+    expect(doc(w)).toMatchObject({ ok: false, error: { code: "usage" } });
+    expect(doc(w).error.message).toContain("--prompt-runs needs --prompt");
+  });
+});
+
 /** What `cli.ts` does for `init`: parse (a failure there is still a document under --json), then run. */
 const runJson = (w: World, argv: string[], extra: InitDeps = {}) => runInitFromArgv(argv, w.repo, w.env, w.io, w.deps(extra));
