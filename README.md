@@ -17,6 +17,7 @@ warns you and lets you decide; the Spanish word comes from the English one.
 
 - [Install](#install)
 - [What you can do with it](#what-you-can-do-with-it)
+- [Bring your own prompt](#bring-your-own-prompt)
 - [Documentation](#documentation)
 - [What a pull request review looks like](#what-a-pull-request-review-looks-like)
 - [What it will not do](#what-it-will-not-do)
@@ -103,6 +104,34 @@ from an empty repository to a posted review; the caller file is
 [`templates/wachiman-review-caller.yml`](templates/wachiman-review-caller.yml). Already copied the
 engine into a repository? [docs/setup-copy.md](docs/setup-copy.md) explains how to move to the
 maintained workflow.
+
+## Bring your own prompt
+
+If your team already has a review prompt, Wachiman can run it. The file holds the task only: what to
+look for and how to judge it. Wachiman keeps the framing, the severity rules, the findings schema and
+the verifier. Two ways to run it:
+
+| `--prompt-runs` | What happens | Cost |
+| --- | --- | --- |
+| `beside` (default) | Your prompt runs as one more call per batch, next to Wachiman's own review. Both sets of findings are posted | One more call per batch |
+| `instead` | Your prompt replaces Wachiman's own patrol task in the review call. The summary says that task did not run | No extra call |
+
+Try it on your laptop, on your signed-in `claude`, with just a prompt file:
+
+```sh
+wachiman local --prompt ./my-prompt.md --prompt-runs instead
+```
+
+To keep it for the repository, record it in `.wachiman.yml` (init does not create the prompt file):
+
+```sh
+wachiman init --mode local --project-kind single --prompt ./my-prompt.md --prompt-runs instead
+```
+
+**GitHub Actions reads the prompt from the pull request's base commit**, never from the pull request
+itself, so a pull request cannot rewrite its own reviewer. Commit the prompt file and the `prompt` setting,
+and merge them; the flag `--prompt` is for your laptop only. Details: [own prompt](docs/features/own-prompt.md)
+and [the `prompt` key](docs/configuration.md#the-settings-file-wachimanyml). Nothing runs unless you set it.
 
 ## Documentation
 

@@ -68,6 +68,30 @@ describe("a page per command", () => {
     }
   });
 
+  test("local --help and init --help document --prompt and --prompt-runs, with the two roles told apart", () => {
+    for (const name of ["local", "init"]) {
+      const text = commandHelp([name])!;
+      expect(text).toMatch(/--prompt <file>\s/);
+      expect(text).toMatch(/--prompt-runs (beside\|instead|instead\|beside)\s/);
+      expect(text).toContain("beside");
+      expect(text).toContain("instead");
+    }
+  });
+
+  test("local --help says Actions reads the prompt from the base commit and gives a prompt example", () => {
+    const text = commandHelp(["local"])!;
+    expect(text.replace(/\s+/g, " ")).toContain("base commit");
+    expect(text).toContain("wachiman local --prompt ./my-prompt.md --prompt-runs instead");
+  });
+
+  test("init --help says --prompt is recorded in .wachiman.yml, needs --project-kind, and gives an example", () => {
+    const text = commandHelp(["init"])!.replace(/\s+/g, " ");
+    expect(text).toContain(".wachiman.yml");
+    expect(text).toContain("--project-kind");
+    expect(text).toContain("base commit");
+    expect(text).toContain("wachiman init --mode local --project-kind single --prompt ./my-prompt.md --prompt-runs instead");
+  });
+
   test("setup --help says it may download ripgrep from github.com", () => {
     const text = commandHelp(["setup"]);
     expect(text).toContain("ripgrep");

@@ -217,7 +217,7 @@ const localPage: Page = {
     ["--history", "Save the run under ~/.wachiman/history and label each finding new or open. Default: off (or WACHIMAN_HISTORY=1)"],
     [
       "--prompt <file>",
-      "Run the repository's own review prompt as one more model call per batch (beside) or as the review call's task (instead); the flag reads the file from the working tree. Wins over `prompt` in .wachiman.yml. A file that is missing, empty, not UTF-8 text or over 64 KB exits 2 before any call. Default: off (or `prompt` in .wachiman.yml)",
+      "Run the repository's own review prompt as one more model call per batch (beside) or as the review call's task (instead); the flag reads the file from the working tree. Wins over `prompt` in .wachiman.yml. A file that is missing, empty, not UTF-8 text or over 64 KB exits 2 before any call. GitHub Actions never takes the flag: it reads `prompt` and the file at the pull request's base commit, so a change to either counts after merge. Default: off (or `prompt` in .wachiman.yml)",
     ],
     [
       "--prompt-runs beside|instead",
@@ -275,7 +275,11 @@ const localPage: Page = {
     ["3", "WACHIMAN_LOCAL_DAILY_BUDGET_USD was already spent today; nothing ran"],
     ["130", "Interrupted (Ctrl-C); the snapshot was removed"],
   ],
-  examples: ["wachiman local --base main", "wachiman local --working-tree staged --format markdown --output review.md"],
+  examples: [
+    "wachiman local --base main",
+    "wachiman local --working-tree staged --format markdown --output review.md",
+    "wachiman local --prompt ./my-prompt.md --prompt-runs instead",
+  ],
   docs: `${DOCS}/local-review.md`,
 };
 
@@ -563,6 +567,14 @@ const initPage: Page = {
       "Also install the PR description template (`wachiman pr-template install`, files only, never a commit). A refusal is reported and does not fail init",
     ],
     ["--no-pr-template", "Do not install it and do not ask. Without either flag a terminal asks (default yes) and a script gets none"],
+    [
+      "--prompt <file>",
+      "Record your own review prompt as `prompt.file` in .wachiman.yml; init does not write the file and warns when it is missing. A path inside the repository, relative to its root. The setting is written next to the repository kind, so without a terminal also give --project-kind. `wachiman local` and GitHub Actions both read it; Actions reads the setting and the file at the pull request's base commit, so commit both and merge before expecting it there",
+    ],
+    [
+      "--prompt-runs instead|beside",
+      "With --prompt, how it runs. instead: the file replaces Wachiman's own patrol task in the review call and adds no call. beside: it adds one more call per batch next to Wachiman's own review. Needs --prompt. Default: beside",
+    ],
     ["--no-agent-pointer", "Do not write the wachiman pointer into AGENTS.md or CLAUDE.md. A failure to write it never fails init"],
     ["--yes", "No prompts"],
     [
@@ -585,6 +597,7 @@ const initPage: Page = {
     "wachiman init --mode both",
     "wachiman init --mode github --operator octocat --dry-run",
     "wachiman init --mode local --project-kind single --json",
+    "wachiman init --mode local --project-kind single --prompt ./my-prompt.md --prompt-runs instead",
   ],
   docs: `${DOCS}/cli.md#init`,
 };
