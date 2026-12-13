@@ -20,7 +20,9 @@ them. It is on by default and is not a mode: it runs inside [patrol](patrol.md).
 1. The squad runs once per review, after all batches and before the confidence rule, the verifier and the
    anchors (`src/engine.ts`), with the room the batches left (`batchTotal - spent`).
 2. The gate (`assessEscalation`, `src/squad/gate.ts`) costs nothing. A change with no production code
-   (documentation, tests, translations, styles) is `light`. Otherwise any danger signal makes it
+   (documentation, tests, translations, styles) is `light`. A generated file
+   (`isGeneratedFile`: `*.sql.go`, `*.pb.go`, `*_generated.*`, `*.gen.go`, `*.min.js`) is not production code here, except
+   to a `.wachiman.yml` path rule, which the maintainers wrote on purpose. A signal line is recorded once. Otherwise any danger signal makes it
    `exhaustive`, any other structural signal `standard`, and none `light`, whatever its size.
 3. `standard` signals: an `unproven` blocker or fix claim of the hunk ledger (a `safe` dismissal without a
    valid citation counts), or an `unproven` `consider` claim (not downgraded) whose explanation touches a
