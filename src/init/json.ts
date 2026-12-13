@@ -17,7 +17,7 @@ export interface InitFile {
   action: FileAction;
   /** Where the earlier file was kept, relative to the repository when it is inside it. */
   backup?: string;
-  /** The rendered workflow, only in a dry run (stdout stays one document). */
+  /** The rendered workflow, or the planned `.wachiman.yml` when a prompt is part of it, only in a dry run (stdout stays one document). */
   content?: string;
 }
 

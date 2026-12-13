@@ -5,7 +5,7 @@
  * the file through `parseRepoSettings` in `src/repo-settings.ts`. It never chooses an account, a
  * profile or a binary. Writing is plain string handling on purpose: init only ever creates the file,
  * replaces the one top-level `kind:` line, or sets `file:` and `runs:` of the top-level `prompt:` block (adding the block when
- * there is none), and keeps every other line as it was. Every result is parsed again before it is written.
+ * there is none), and keeps every other line as it was. A result that replaces or adds to an existing file is parsed again before it is written; a new file is built from a fixed template.
  *
  * It lives at the repository root so it is visible in every mode, including local mode where there
  * is no workflow and no `.github/` folder. It is never inside `.github/workflows/`: GitHub parses
@@ -23,8 +23,17 @@ export { SETTINGS_PATH };
 
 const KIND_LINE = /^kind:[^\r\n]*/m;
 
-/** A path as a YAML plain scalar when that is safe, otherwise double-quoted (JSON strings are valid YAML). */
-const yamlPath = (file: string) => (/^[A-Za-z0-9_./][A-Za-z0-9_./-]*$/.test(file) ? file : JSON.stringify(file));
+/** A path as a YAML plain scalar when it reads back as the same string (`123` or `true` would not), otherwise double-quoted (JSON strings are valid YAML). */
+const yamlPath = (file: string) => {
+  if (/^[A-Za-z0-9_./][A-Za-z0-9_./-]*$/.test(file)) {
+    try {
+      if (Bun.YAML.parse(file) === file) return file;
+    } catch {
+      // Quoted below.
+    }
+  }
+  return JSON.stringify(file);
+};
 
 /** The `prompt:` block, one line each, at `indent`. */
 export const promptBlock = (prompt: PromptChoice, indent = "  "): string[] => [

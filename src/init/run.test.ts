@@ -1301,6 +1301,14 @@ describe("--prompt: the repository's own review prompt in .wachiman.yml", () => 
     expect(parsed(w).prompt?.file).toBe("docs/my prompt: v2 #1.md");
   });
 
+  test("a path YAML would read as a number or a boolean is quoted, so the prompt is not silently dropped", async () => {
+    for (const file of ["123", "true", "1e3", "null"]) {
+      const w = world();
+      expect(await init(w, [...local, "--prompt", file])).toBe(0);
+      expect(parsed(w).prompt?.file).toBe(file);
+    }
+  });
+
   test("AC6: --dry-run prints the planned file, writes nothing, and mentions the missing prompt file is not checked", async () => {
     const w = world();
     const before = snapshotTree(w.repo);

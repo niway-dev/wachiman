@@ -13,7 +13,7 @@
  * (src/init/github-login.ts, up to 10 s) to suggest the operator, and only on a terminal in github
  * or both mode; Wachiman itself makes no request (no `fetch`).
  */
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import type { CommandIo } from "../accounts/commands";
 import { UsageError } from "../config";
@@ -209,7 +209,7 @@ export async function runInitCommand(
       session.prompter.say(root, "muted");
       const asked = await promptForInit(
         flags,
-        { defaultWorkflowRef, githubLogin: deps.githubLogin, fileExists: (file) => existsSync(join(root, file)) },
+        { defaultWorkflowRef, githubLogin: deps.githubLogin, fileExists: (file) => isFile(join(root, file)) },
         session.prompter,
       );
       if (asked === null) {
@@ -328,7 +328,7 @@ export async function runInit(options: InitOptions, io: CommandIo, deps: InitDep
   /** An existing `kind:` or `prompt:` of another value is replaced only with --force (or a yes on a prompt). Adding a missing key never needs it. */
   const replaced = plan?.action === "change" ? plan.replaces : [];
   const prompt = options.settings?.prompt;
-  if (prompt && !prompter && !existsSync(join(root, prompt.file)))
+  if (prompt && !prompter && !isFile(join(root, prompt.file)))
     io.stderr(
       `warning: ${prompt.file} does not exist yet. init does not write it for you: commit it before a review runs (Actions reads it from the base commit).`,
     );
@@ -679,6 +679,15 @@ function replacedProblem(plan: Extract<SettingsPlan, { action: "change" }>): str
     : `${SETTINGS_PATH} already has a prompt (${plan.fromPrompt ? `${plan.fromPrompt.file}, runs ${plan.fromPrompt.runs}` : "one init cannot read"})`;
   return plan.replaces.includes("kind") && plan.replaces.includes("prompt") ? `${own}, and a prompt that differs` : own;
 }
+
+/** A regular file (a directory of that name is not a prompt). */
+const isFile = (path: string) => {
+  try {
+    return statSync(path).isFile();
+  } catch {
+    return false;
+  }
+};
 
 /** Workflows belong at the Git top level, including when init starts below it. */
 function worktreeRoot(repoDir: string, git: GitRunner = spawnGit): string {
