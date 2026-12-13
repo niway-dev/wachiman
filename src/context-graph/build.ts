@@ -198,7 +198,6 @@ const SKELETON_TIERS: RegExp[] = [
 const MOCK_FILE = /(?:^|\/)(?:mocks?|fakes?|testing|testdata)\/|(?:^|\/)(?:mocks?|fakes?)[_.-][^/]*$|[_.-](?:mocks?|fakes?)\.[^/.]+$/i;
 const MOCK_TYPE = /^(?:[Mm]ock|[Ff]ake|[Ss]tub|[Ss]py|test)(?=[A-Z_]|$)|(?:Mock|Fake|Spy)$/;
 
-/** The skeleton of a definition, or null when it fits the cap or has no line worth keeping: the caller cuts instead. */
 export function skeletonOf(lines: readonly string[], cap = SKELETON_LINES): string[] | null {
   if (lines.length <= cap) return null;
   const last = lines.length - 1;
@@ -236,7 +235,7 @@ export function skeletonOf(lines: readonly string[], cap = SKELETON_LINES): stri
 
 /** Files searched for the writers of one field. */
 const WRITER_FILES = 1500;
-/** A latency guard, not a relevance cap: reads and tests count, unlike `MAX_STATE_WRITE_SITES`. */
+// WRITER_REF_CEILING: docs/features/context-graph.md.
 const WRITER_REF_CEILING = 1000;
 /**
  * Maximum distinct production write sites for a guarded field before treating it as too ubiquitous

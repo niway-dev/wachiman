@@ -121,7 +121,7 @@ function useLines(use: UseFact, bodyLines: number, printed: Printed, suffix = ""
   printed.add(key);
   const out = [head];
   for (const line of use.body.slice(0, bodyLines)) out.push(`      | ${line}`);
-  // A whole skeleton marks its own gaps; one cut by a smaller shape still ends in the marker.
+  // Skeleton cut markers: docs/features/context-graph.md.
   if (use.body.length > bodyLines || (use.bodyCut && !use.skeleton)) out.push("      | ...");
   return out;
 }

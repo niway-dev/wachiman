@@ -44,7 +44,7 @@ the [record](../research/2026-12-12-context-graph-record.md).
    mutable variable (`let`/`var`) a changed condition tests, up to two production function/method writers
    per field — capped by distinct production write sites (`MAX_STATE_WRITE_SITES = 25`) rather than
    repo-wide reads/tests and ranked by fewest write sites first so core domain fields are not starved, and not
-   searched at all for a field with 1000 or more references (`WRITER_REF_CEILING`); and
+   searched at all for a field with 1000 or more references (`WRITER_REF_CEILING`) (a latency guard: unlike the write-site cap, it counts reads and tests); and
    for a repository-defined settling call (`delete`, `close`, `release`, `complete`, `forget`, ... in
    `SETTLE_CALLEE`, excluding tautological self-wrappers) on or within 12 lines of a changed line in the
    modified symbol, up to 4 other production call sites with the 6 lines before each, sorted with
