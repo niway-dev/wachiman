@@ -534,3 +534,35 @@ describe("coveredFiles: the files the rendered outline genuinely covers", () => 
     expect(renderContextGraphWithMeta(graph).coveredFiles.size).toBe(0);
   });
 });
+
+describe("a skeleton and an implementation of an interface method", () => {
+  test("a skeleton says so on its header and does not end in a cut marker", () => {
+    const skeleton: UseFact = {
+      ...CAP,
+      name: "flush",
+      signature: "func flush() {",
+      body: ["func flush() {", "\t// … 20 lines", "\ts.mu.Lock()", "}"],
+      bodyCut: true,
+      skeleton: true,
+    };
+    const text = renderContextGraph(graphWith([symbolFact({ uses: [skeleton] })]));
+    expect(text).toContain("    func flush() {   src/util.ts:1-3  (skeleton)\n      | func flush() {\n");
+    expect(text).toContain("      | \t// … 20 lines\n");
+    expect(text).not.toContain("      | ...");
+    const cut = renderContextGraph(graphWith([symbolFact({ uses: [{ ...skeleton, skeleton: undefined }] })]));
+    expect(cut).toContain("      | ...");
+    expect(cut).not.toContain("(skeleton)");
+  });
+
+  test("an implementation names the interface method it stands for", () => {
+    const impl: UseFact = {
+      ...CAP,
+      name: "StartChat",
+      signature: "func (s *Service) StartChat(id string) error {",
+      implementationOf: "Launcher.StartChat",
+    };
+    const text = renderContextGraph(graphWith([symbolFact({ uses: [impl, CAP] })]));
+    expect(text).toContain("    func (s *Service) StartChat(id string) error {   src/util.ts:1-3  (implements Launcher.StartChat)\n");
+    expect(countOf(text, "(implements")).toBe(1);
+  });
+});
