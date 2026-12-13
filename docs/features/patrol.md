@@ -26,8 +26,8 @@ lead and specialists on a risky change. The user reference is in
    prompt (`src/prompt-v2.ts`) plus the ledger. Its review task lists seven short gap-kind prompts
    (`GAP_KIND_PROMPTS`: outside the diff, between steps, partial failure, external rules, UI control
    and handler, part and whole, and redaction). When a repository's own prompt runs "instead" of
-   patrol's task, the lean prompt leaves the ledger section out, but the schema and the check still
-   ask for the ledger.
+   patrol's task, the hunk ledger section, its schema, and its check still apply: the ledger is
+   engine tooling, not patrol's task.
 3. The engine lists each batch's hunks `H1..Hn` from the patch's `@@` headers (`enumerateHunks`). The output
    must cover every one, with several claims per hunk, each `finding`, `safe`, `trivial` or `unproven`,
    checked against seven invariant axes (atomicity and ordering, ownership and lifecycle, bounds and edge

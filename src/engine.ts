@@ -7111,9 +7111,8 @@ export function buildBatchPrompt(
   graph = "",
 ) {
   if (ctx.expPrompt === "v2") {
-    const instead = ctx.ownPrompt?.runs === "instead";
-    // Why: docs/features/patrol.md. Off in an instead-own-prompt, as in the released prompt.
-    const ledgerHunks = ctx.patrolV2 && !instead ? enumerateHunks(files) : [];
+    // Why: docs/features/patrol.md. Also works with an own prompt that runs instead: the ledger is engine tooling, not patrol's task.
+    const ledgerHunks = ctx.patrolV2 ? enumerateHunks(files) : [];
     const ledger = ledgerHunks.length > 0 ? `\n\n${buildPatrolV2Section(renderHunkList(ledgerHunks))}` : "";
     const body = partSectionV2(ctx, files, hasThreads, part, dir, evidence, questions, {
       diffWhere: "at the end of this prompt",

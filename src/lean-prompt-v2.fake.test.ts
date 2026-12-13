@@ -372,9 +372,13 @@ describe("Arm D prompt", () => {
     expect(text).toContain(ledger);
     expect(text.indexOf(ledger)).toBeGreaterThan(text.indexOf(FLOW_QUESTIONS_V2));
     expect(text.indexOf("<diff>")).toBeGreaterThan(text.indexOf(ledger));
-    // An own prompt that runs instead has no ledger, as before.
-    const own = { file: "p.md", text: "x", runs: "instead", readFrom: { kind: "commit", sha: "b".repeat(40) } } as const;
-    expect(prompt(V2({ ...MINIMAL, patrolV2: true, ownPrompt: own }))).not.toContain("## Hunk ledger");
+    // An own prompt that runs instead also gets the ledger under patrol-v2 (the ledger is engine tooling, not patrol's task).
+    const own = { file: "p.md", text: "OWN_LEDGER_TASK", runs: "instead", readFrom: { kind: "commit", sha: "b".repeat(40) } } as const;
+    const insteadOn = prompt(V2({ ...MINIMAL, patrolV2: true, ownPrompt: own }));
+    expect(insteadOn).toContain(ledger);
+    expect(insteadOn).toContain("OWN_LEDGER_TASK");
+    expect(insteadOn.indexOf("<diff>")).toBeGreaterThan(insteadOn.indexOf(ledger));
+    expect(prompt(V2({ ...MINIMAL, ownPrompt: own }))).not.toContain("## Hunk ledger");
   });
 
   test("the split layout puts the lean rules and graph in the prefix and the lean task in the suffix", () => {
@@ -768,6 +772,88 @@ describe("Arm D across the review matrix", () => {
       coreDeps(both),
     ).catch(() => undefined);
     expect(isSplitPromptRequest(both.requests[0]!)).toBe(false);
+  });
+
+  test("v2 defaults with ownPrompt runs: instead send the hunk ledger, complete in one call with no retry, and stamp findings as prompt", async () => {
+    const headDir = makeGitHead(HEAD_FILES);
+    const ownTask = "CUSTOM_INSTEAD_TASK: inspect exported functions for hardcoded paths.";
+    const own: NonNullable<ReviewInput["ownPrompt"]> = {
+      file: "docs/review-task.md",
+      text: ownTask,
+      runs: "instead",
+      readFrom: { kind: "commit", sha: "b".repeat(40) },
+    };
+    const provider = new RecordingProvider((r) => ({
+      structuredOutput: out({
+        files_reviewed: filesOf(r),
+        findings: [
+          {
+            path: "src/cache.ts",
+            line: 2,
+            severity: "fix",
+            topic: "bug",
+            confidence: "high",
+            title: "own prompt finding",
+            body: "Hardcoded cache path.",
+          },
+        ],
+        hunk_ledger: [
+          {
+            hunk: "H1",
+            claims: [
+              {
+                claim: "Hardcoded /tmp cache path.",
+                disposition: "finding",
+                evidence: ["src/cache.ts:2"],
+                why: "Shared /tmp path collides across runs.",
+                if_true_severity: "fix",
+                missing_evidence: "",
+              },
+            ],
+          },
+          {
+            hunk: "H2",
+            claims: [
+              {
+                claim: "Simple pure helper addition.",
+                disposition: "trivial",
+                evidence: [],
+                why: "",
+                if_true_severity: "",
+                missing_evidence: "",
+              },
+            ],
+          },
+        ],
+      } as Partial<ReviewOutput>),
+    }));
+    const v2Defaults = reviewOptionsOf(
+      loadConfig({ WACHIMAN_VERIFY: "0", WACHIMAN_ADAPTIVE_SQUAD: "0", WACHIMAN_CONTEXT_GRAPH: "0" }),
+      10,
+      "default",
+      true,
+    );
+    expect(v2Defaults.expPrompt).toBe("v2");
+    expect(v2Defaults.patrolV2).toBe(true);
+    const result = await reviewChange(makeInput(headDir, [CACHE_FILE, HELPER_FILE], { ownPrompt: own }), v2Defaults, coreDeps(provider));
+    // Completes in 1 call with no wasted retry.
+    expect(provider.requests).toHaveLength(1);
+    const request = provider.requests[0]!;
+    const text = requestPromptText(request);
+    expect(text).toContain(ownTask);
+    expect(text).not.toContain("Where defects hide");
+    expect(text).toContain("## Hunk ledger");
+    expect(text).toContain("- H1: src/cache.ts:");
+    expect(text).toContain("- H2: src/helper.ts:");
+    const schema = request.outputSchema as { properties: Record<string, unknown>; required: string[] };
+    expect(Object.keys(schema.properties)).toContain("hunk_ledger");
+    expect(schema.required).toContain("hunk_ledger");
+    expect(result.hunkLedger).toMatchObject({ totalHunks: 2, coveredHunks: 2, missingHunks: [] });
+    expect(result.batches[0]?.status).toBe("reviewed");
+    expect(result.findings).toHaveLength(1);
+    expect(result.findings[0]?.title).toBe("own prompt finding");
+    expect(result.findings[0]?.sources).toEqual([expect.objectContaining({ call: "prompt" })]);
+    expect(result.provider.ownPrompt).toMatchObject({ runs: "instead", file: "docs/review-task.md" });
   });
 
   test("PR Confidence: the claims paragraph is in the lean prompt and the claim assignments come back", async () => {

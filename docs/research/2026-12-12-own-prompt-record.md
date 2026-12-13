@@ -123,9 +123,10 @@ measured first in the research note.
 - In Actions the file is read through the contents API at the base commit (`readBaseOwnPrompt`). The original
   layer 4 brought only the beside role there, kept the provider Claude Code (whose tool list has no shell), and
   expected the marks might need a new comment slot.
-- **Contradiction, code wins:** the 2026-12-06 amendment said that under `instead` the hunk ledger and its
-  check are added to the file's task. The code leaves the ledger section out of the lean prompt (kept in the
-  1.x prompt) while the ledger schema and check stay on ([own prompt](../features/own-prompt.md#contracts)).
+- **Resolved bug (2026-12-13):** the 2026-12-06 amendment said that under `instead` the hunk ledger and its
+  check are added to the file's task. The lean prompt (`v2`) had accidentally left the ledger section out
+  while keeping the schema and check on, causing a wasted retry on every `instead` batch. Both prompts now
+  include the ledger section ([own prompt](../features/own-prompt.md#contracts)).
 
 **Failures the design protects against**, each covered by a contract or test: a pull request edits the prompt
 file so its own review finds nothing (base commit); a prompt asks for free text and returns nothing parseable
@@ -165,6 +166,5 @@ notice.
 3. **`detective` in the original text.** The decision named modes `patrol` and `detective`; only `patrol`
    exists (`src/lenses.ts`). The feature doc states the surviving form (works with any mode).
 4. **Not traced:** how the `instead` role interacts with the [adaptive squad](../features/adaptive-squad.md).
-5. **The ledger under `instead`.** The 2026-12-06 amendment added the hunk ledger to the file's task; the
-   code leaves the ledger section out of the lean prompt and keeps the schema and check (see the
-   contradiction in [the design in detail](#the-design-in-detail)). Is the code's form the intended one?
+5. **The ledger under `instead`.** Resolved: the 2026-12-06 amendment stands; the missing ledger section in
+   the lean prompt was a bug and is now included alongside the schema and check.
