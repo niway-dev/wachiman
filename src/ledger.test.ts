@@ -549,6 +549,7 @@ describe("the job key and the review metrics", () => {
     expect(cleanReview(withFindings({ blocker: 1 }))).toBeUndefined();
     expect(cleanReview({ ...metrics, verifier: { ...metrics.verifier!, kept: -1 } })).toBeUndefined();
     expect(cleanReview({ ...metrics, squad: { tier: "standard", specialists: 1.5 } })).toBeUndefined();
+    expect(cleanReview({ ...metrics, squad: { tier: "standard", escalated: "yes" as never } })).toBeUndefined();
   });
 
   test("a status, mode, reason or tier outside its closed set drops the review; an odd optional string is left out", () => {

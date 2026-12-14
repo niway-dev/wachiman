@@ -2,7 +2,8 @@
  * The client of the spend ledger service: one synchronous call to reserve before a run, one to
  * settle after it (or to record a run that could not reserve), and the signed receipt that settling
  * returns. Like `gh`, the network goes through a binary the runner has (`curl`), so the engine stays
- * synchronous and dependency-free (docs/architecture.md). Imports only `node:` builtins.
+ * synchronous and dependency-free (docs/architecture.md). Imports only `node:` builtins and two constant tables
+ * (`lenses`, `review-state`), for the closed lists `cleanReview` checks against.
  *
  * What may leave the machine is fixed by this file: a reserve carries amounts, the trigger, the
  * pull request number and the engine's job key; a settle or record carries the amount spent, the
@@ -199,7 +200,10 @@ export function cleanReview(raw: ReviewMetrics | undefined): ReviewMetrics | und
       if (!isCount(raw.squad.specialists)) return undefined;
       squad.specialists = raw.squad.specialists;
     }
-    if (typeof raw.squad.escalated === "boolean") squad.escalated = raw.squad.escalated;
+    if (raw.squad.escalated !== undefined) {
+      if (typeof raw.squad.escalated !== "boolean") return undefined;
+      squad.escalated = raw.squad.escalated;
+    }
     out.squad = squad;
   }
   return out;

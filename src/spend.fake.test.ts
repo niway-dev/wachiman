@@ -1352,7 +1352,7 @@ describe("the job key and the review metrics (ledger API v1 additions)", () => {
   test("findings are counted by severity, and nothing of their text is sent", async () => {
     const found = out({
       findings: [
-        finding(),
+        finding({ severity: "fix" }),
         finding({ severity: "fix", line: 2 }),
         finding({ severity: "consider", line: 3 }),
         finding({ severity: "info", line: 4 }),
@@ -1360,9 +1360,7 @@ describe("the job key and the review metrics (ledger API v1 additions)", () => {
     });
     const t = setup({ env: WITH_LEDGER, script: [() => ({ costUsd: 0.1, structuredOutput: found })] });
     await review(t.deps, "o/r", 7, []);
-    expect((review1(t).findings as Record<string, number>).fix + (review1(t).findings as Record<string, number>).blocker).toBeGreaterThan(
-      0,
-    );
+    expect(review1(t).findings).toEqual({ blocker: 0, fix: 2, consider: 1, info: 1, muted: 0 });
     const sent = JSON.stringify(t.settles[0]);
     for (const leak of ["Hardcoded", "hunter2", "a.ts", "row 1"]) expect(sent).not.toContain(leak);
   });
@@ -1511,6 +1509,23 @@ describe("reviewMetricsOf", () => {
     expect(m.squad).toEqual({ tier: "exhaustive", specialists: 2, escalated: true });
     const json = JSON.stringify(m);
     for (const leak of ["secret title", "src/auth.ts", "auth"]) expect(json).not.toContain(leak);
+  });
+
+  test("a verifier that did not answer is null, and its unreached candidates are never counted as kept", () => {
+    const unreached = [
+      { outcome: "kept", unreached: true },
+      { outcome: "kept", unreached: true },
+    ];
+    for (const status of ["nothing", "skipped", "failed"])
+      expect(
+        reviewMetricsOf(result({ verification: { status, dropped: 0, inconclusive: unreached.length, entries: unreached } }), false)
+          .verifier,
+      ).toBeNull();
+    const partial = reviewMetricsOf(
+      result({ verification: { status: "partial", dropped: 0, inconclusive: 2, entries: [{ outcome: "kept" }, ...unreached] } }),
+      false,
+    );
+    expect(partial.verifier).toEqual({ kept: 1, dropped: 0, degraded: 0, moved: 0, inconclusive: 2 });
   });
 
   test("a light change has a squad of its tier alone", () => {

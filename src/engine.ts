@@ -3542,11 +3542,13 @@ export function reviewMetricsOf(result: ReviewResult, scoped: boolean): ReviewMe
   const metrics: ReviewMetrics = { schema: 1, engineVersion: result.engine.version, status, notReviewedReason: null, findings };
   if (mode && (REVIEW_MODES as readonly string[]).includes(mode)) metrics.mode = mode as ReviewMode;
   if (result.provider.effort) metrics.effort = result.provider.effort;
+  // Only a verifier that answered counts. One that found nothing to check, was skipped or failed did not run: its
+  // candidates stay `kept` as unreached, which would read as findings it supported.
   const v = result.verification;
-  if (v) {
-    const n = (outcome: string) => v.entries.filter((e) => e.outcome === outcome).length;
+  if (v?.status === "verified" || v?.status === "partial") {
+    const n = (outcome: string) => v.entries.filter((e) => e.outcome === outcome && !e.unreached).length;
     metrics.verifier = { kept: n("kept"), dropped: n("dropped"), degraded: n("degraded"), moved: n("moved"), inconclusive: v.inconclusive };
-  }
+  } else if (v) metrics.verifier = null;
   const e = result.escalation;
   if (e) {
     metrics.squad = {

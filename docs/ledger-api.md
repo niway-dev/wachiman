@@ -52,12 +52,14 @@ The engine sends only what the client in `src/ledger.ts` builds:
 
 No prompt, source code, diff, pull request title, finding title or text, file path, API key or
 provider credential is sent, and the ledger has no field to store one. The `review` counts are
-non-negative integers and words from closed lists.
+non-negative integers, words from closed lists, and two short strings of a fixed format (the engine's
+version and the effort setting).
 
 **Per run** (one row per reserved or recorded run attempt) the hosted ledger stores: the
 repository (its numeric id and `owner/name`), the pull request number, the run id and attempt, the
 trigger, whether it was forced, whether it was recorded without a reservation, the reserved and the
-settled amount, and the time it reserved and settled.
+settled amount, and the time it reserved and settled. A ledger that reads the optional additions may
+also keep the `jobKey` and the `review` counts.
 
 **Per model call** (one row per element of `calls`): `operation`, `label`, `model`, `turns`,
 `duration_ms`, `input_tokens`, `output_tokens`, `cache_read_tokens`, `cache_write_tokens`,
@@ -210,8 +212,9 @@ replacing the first job's reservation would lose its spend. Both reservations ar
 each settling under its own id.
 
 Two reserves with the same `jobKey` are not two jobs, though: the second is a retry of the first (see
-[`jobKey`](#jobkey)), so a ledger that reads the key answers it with the existing reservation. Without a
-`jobKey` the consequence for a client stands: **do not repeat a reserve whose answer was lost.** A
+[`jobKey`](#jobkey)), so a ledger that reads the key answers it with the existing *unsettled*
+reservation. Without a `jobKey`, or against a ledger that ignores it, the consequence for a client
+stands: **do not repeat a reserve whose answer was lost.** The engine never does. A
 repeat holds a second reservation that, if it is never settled, stays counted in that day's and that
 week's totals. Run with the normal budgets instead and call `POST /v1/record` at the end: if the first
 reserve did reach the ledger, record settles that reservation.
@@ -232,7 +235,7 @@ Request: `{"reservationId": "…", "spentUsd": 1.42, "calls": [ … ], "review":
 ```
 
 Settling replaces the reservation's amount with `spentUsd` and stores the calls and the review counts. It is idempotent:
-settling the same reservation again replaces the earlier amount and calls and returns a receipt for
+settling the same reservation again replaces the earlier amount, calls and review counts and returns a receipt for
 the new amount. A reservation that does not exist, or that belongs to another repository or
 account, answers 404 `{"reason":"not_found"}`. A ledger may count only what settled and what is
 still reserved, so a failed settle leaves the reservation counted at the reserved amount.
@@ -365,7 +368,8 @@ every reserve and record of that process, so it names one job of a workflow run.
   entry of the same run and attempt. A record with no `jobKey` keeps the older behaviour above.
 - **Reserve.** A second reserve with the same repository, run id, attempt and `jobKey` as an
   *unsettled* entry is a retry of the same job: it answers with that entry's reservation instead of
-  holding a second one. Reserves with different keys, or with no key, are kept side by side as before.
+  holding a second one. An entry that is already settled is never reused: the same key then holds a new
+  reservation. Reserves with different keys, or with no key, are kept side by side as before.
 - A `jobKey` that does not match the pattern is a bad request (400) like any other malformed field, or
   may be ignored; the engine never sends one.
 
@@ -399,7 +403,7 @@ was and how many findings it had, so a ledger can report outcomes next to dollar
 | `status` | string, required | `complete`, `partial`, `scoped` or `not-reviewed`. |
 | `notReviewedReason` | string or `null`, optional | With `not-reviewed`: `billing`, `auth`, `rate_limit`, `ceiling`, `limit`, `size_gate`, `turn_limit`, `timeout` or `budget`. |
 | `findings` | object, required | Counts of `blocker`, `fix`, `consider`, `info` and `muted` (hidden by a memory exception). All five are present. |
-| `verifier` | object or `null`, optional | Counts of the verifier's outcomes: `kept`, `dropped`, `degraded`, `moved`, `inconclusive`. `null` or absent when the verifier did not run. |
+| `verifier` | object or `null`, optional | Counts of the verifier's outcomes: `kept`, `dropped`, `degraded`, `moved`, `inconclusive`. `null` when the verifier was on but did not answer (nothing to check, skipped for budget, or failed): its unreached candidates are not counted as kept. Absent when verification is off. |
 | `squad` | object or `null`, optional | The adaptive squad: `tier` (`light`, `standard` or `exhaustive`), and optionally `specialists` (a count) and `escalated` (boolean). |
 
 **What the engine sends.** Only a review that produced output sends `review`, on the settle (or on the
