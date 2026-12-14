@@ -15,6 +15,7 @@ import {
   readLimitNotice,
   readSignedStateBlock,
   review,
+  reviewMetricsOf,
   threadReplies,
   type Deps,
   type GhFn,
@@ -27,7 +28,7 @@ import {
 import type { CallCost } from "./cost";
 import { parseModel } from "./precision";
 import { readCurlConfig } from "./fixtures/curl-config";
-import { readReceipt, type CurlFn } from "./ledger";
+import { JOB_KEY_PATTERN, engineJobKey, readReceipt, type CurlFn } from "./ledger";
 import type { ProviderAdapter, ProviderAuth, ProviderRequest, ProviderResult } from "./providers/types";
 import { explicitConfig } from "./test-config";
 
@@ -367,7 +368,7 @@ describe("review() with the spend ledger", () => {
     const t = setup({ env: WITH_LEDGER });
     await review(t.deps, "o/r", 7, []);
     expect(t.events).toEqual(["token", "reserve", "model", "token", "settle"]);
-    expect(t.reserves[0]).toEqual({ wantedUsd: 3, trigger: "opened", forced: false, pr: 7 });
+    expect(t.reserves[0]).toEqual({ wantedUsd: 3, trigger: "opened", forced: false, pr: 7, jobKey: engineJobKey() });
     expect(t.settles[0]!.reservationId).toBe("res-1");
     expect(t.settles[0]!.spentUsd).toBe(0.1);
 
@@ -397,7 +398,7 @@ describe("review() with the spend ledger", () => {
     expect(t.reserves[0]).toMatchObject({ callerLimitUsd: 1.5, callerWeeklyLimitUsd: 6 });
     const unset = setup({ env: WITH_LEDGER });
     await review(unset.deps, "o/r", 7, []);
-    expect(Object.keys(unset.reserves[0]!).sort()).toEqual(["forced", "pr", "trigger", "wantedUsd"]);
+    expect(Object.keys(unset.reserves[0]!).sort()).toEqual(["forced", "jobKey", "pr", "trigger", "wantedUsd"]);
   });
 
   test("a grant smaller than wanted caps the run budget: $0.40 granted runs with $0.40", async () => {
@@ -423,10 +424,10 @@ describe("review() with the spend ledger", () => {
     expect(t.provider.requests[0]!.maxBudgetUsd).toBeCloseTo(0.4, 10);
   });
 
-  test("the settle carries only the reservation, the amount and the calls; each call has exactly the wachiman-cost fields that describe it", async () => {
+  test("the settle carries only the reservation, the amount, the calls and the review counts; each call has exactly the wachiman-cost fields that describe it", async () => {
     const t = setup({ env: WITH_LEDGER });
     await review(t.deps, "o/r", 7, []);
-    expect(Object.keys(t.settles[0]!).sort()).toEqual(["calls", "reservationId", "spentUsd"]);
+    expect(Object.keys(t.settles[0]!).sort()).toEqual(["calls", "reservationId", "review", "spentUsd"]);
     const calls = t.settles[0]!.calls as Record<string, unknown>[];
     expect(calls).toHaveLength(t.costs.length);
     expect(calls.length).toBeGreaterThan(0);
@@ -725,8 +726,9 @@ describe("an unreachable ledger", () => {
     await review(t.deps, "o/r", 7, []);
     expect(t.events.filter((e) => e === "record")).toHaveLength(1);
     expect(t.events.filter((e) => e === "settle")).toHaveLength(0);
-    expect(Object.keys(t.records[0]!).sort()).toEqual(["calls", "pr", "reason", "spentUsd", "trigger"]);
-    expect(t.records[0]).toMatchObject({ spentUsd: 0.1, trigger: "opened", pr: 7, reason: "unreserved" });
+    expect(Object.keys(t.records[0]!).sort()).toEqual(["calls", "jobKey", "pr", "reason", "review", "spentUsd", "trigger"]);
+    expect(t.records[0]).toMatchObject({ spentUsd: 0.1, trigger: "opened", pr: 7, reason: "unreserved", jobKey: engineJobKey() });
+    expect(t.records[0]!.review).toMatchObject({ schema: 1, status: "complete" });
     for (const call of t.records[0]!.calls as Record<string, unknown>[]) expect(Object.keys(call).sort()).toEqual(CALL_KEYS);
     expect(t.notes.join(" ")).toContain("recorded afterwards");
     expect(t.posted[0]).toContain(LEDGER_NOT_COUNTED_NOTE);
@@ -908,7 +910,7 @@ describe("threadReplies and answer with the spend ledger", () => {
     });
     await threadReplies(t.deps, "o/r", 7, "owner");
     expect(t.events).toEqual(["token", "reserve", "model", "token", "settle"]);
-    expect(t.reserves[0]).toEqual({ wantedUsd: 0.25, trigger: "thread", forced: false, pr: 7 });
+    expect(t.reserves[0]).toEqual({ wantedUsd: 0.25, trigger: "thread", forced: false, pr: 7, jobKey: engineJobKey() });
     expect(t.settles[0]!.spentUsd).toBe(0.12);
     expect(t.replies).toHaveLength(1);
     const lines = t.replies[0]!.split("\n\n");
@@ -922,7 +924,7 @@ describe("threadReplies and answer with the spend ledger", () => {
     const t = setup({ env: COMMENT, script: [() => ({ costUsd: 0.2, structuredOutput: ANSWER })] });
     await answer(t.deps, "o/r", 7, "why?");
     expect(t.events).toEqual(["token", "reserve", "model", "token", "settle"]);
-    expect(t.reserves[0]).toEqual({ wantedUsd: 1, trigger: "comment", forced: false, pr: 7 });
+    expect(t.reserves[0]).toEqual({ wantedUsd: 1, trigger: "comment", forced: false, pr: 7, jobKey: engineJobKey() });
     expect(t.settles[0]!.spentUsd).toBe(0.2);
     const lines = t.comments[0]!.split("\n\n");
     const receiptAt = lines.findIndex((l) => l.startsWith("<!-- wachi:receipt "));
@@ -1310,5 +1312,209 @@ describe("the ranker's cost (AC6)", () => {
     const on = ranked(jev(1000));
     await review(on.deps, "o/r", 7, []);
     expect(on.costs.filter((c) => c.operation !== "rank")).toHaveLength(t.costs.length);
+  });
+});
+
+describe("the job key and the review metrics (ledger API v1 additions)", () => {
+  const finding = (over: Partial<ReviewOutput["findings"][number]> = {}): ReviewOutput["findings"][number] => ({
+    path: "a.ts",
+    line: 1,
+    severity: "fix",
+    topic: "bug",
+    confidence: "high",
+    title: "Hardcoded credential in a.ts",
+    body: "The password hunter2 is written in the file.",
+    ...over,
+  });
+  const review1 = (t: ReturnType<typeof setup>) => t.settles[0]!.review as Record<string, unknown>;
+
+  test("every reserve of one process carries the same job key, and it fits the contract's pattern", async () => {
+    const a = setup({ env: WITH_LEDGER });
+    await review(a.deps, "o/r", 7, []);
+    const b = setup({ env: COMMENT, script: [() => ({ costUsd: 0.2, structuredOutput: ANSWER })] });
+    await answer(b.deps, "o/r", 7, "why?");
+    expect(a.reserves[0]!.jobKey).toMatch(JOB_KEY_PATTERN);
+    expect(b.reserves[0]!.jobKey).toBe(a.reserves[0]!.jobKey as string);
+  });
+
+  test("a review that finds nothing settles with a review of zero counts", async () => {
+    const t = setup({ env: WITH_LEDGER });
+    await review(t.deps, "o/r", 7, []);
+    expect(review1(t)).toMatchObject({
+      schema: 1,
+      status: "complete",
+      findings: { blocker: 0, fix: 0, consider: 0, info: 0, muted: 0 },
+    });
+    expect(review1(t).engineVersion).toBeString();
+    expect(review1(t).mode).toBe("patrol");
+  });
+
+  test("findings are counted by severity, and nothing of their text is sent", async () => {
+    const found = out({
+      findings: [
+        finding(),
+        finding({ severity: "fix", line: 2 }),
+        finding({ severity: "consider", line: 3 }),
+        finding({ severity: "info", line: 4 }),
+      ],
+    });
+    const t = setup({ env: WITH_LEDGER, script: [() => ({ costUsd: 0.1, structuredOutput: found })] });
+    await review(t.deps, "o/r", 7, []);
+    expect((review1(t).findings as Record<string, number>).fix + (review1(t).findings as Record<string, number>).blocker).toBeGreaterThan(
+      0,
+    );
+    const sent = JSON.stringify(t.settles[0]);
+    for (const leak of ["Hardcoded", "hunter2", "a.ts", "row 1"]) expect(sent).not.toContain(leak);
+  });
+
+  test("a review that did not cover every file settles as partial", async () => {
+    const t = setup({ env: WITH_LEDGER, script: [() => ({ costUsd: 0.1, structuredOutput: out({ files_reviewed: [] }) })] });
+    await review(t.deps, "o/r", 7, []);
+    expect(review1(t).status).toBe("partial");
+  });
+
+  test("a run with no usable batch output settles without a review", async () => {
+    const t = setup({
+      env: WITH_LEDGER,
+      script: [
+        () => ({ costUsd: 0.6, terminalReason: "budget", isError: true }),
+        () => ({ costUsd: 0.4, terminalReason: "budget", isError: true }),
+      ],
+    });
+    await review(t.deps, "o/r", 7, []);
+    expect(t.settles).toHaveLength(1);
+    expect(t.settles[0]).not.toHaveProperty("review");
+  });
+
+  test("a run that throws after the reservation settles without a review", async () => {
+    const t = setup({
+      env: WITH_LEDGER,
+      script: [
+        () => {
+          throw new Error("died");
+        },
+      ],
+    });
+    await expect(review(t.deps, "o/r", 7, [])).rejects.toThrow();
+    expect(t.settles).toHaveLength(1);
+    expect(t.settles[0]).not.toHaveProperty("review");
+  });
+
+  test("a grant below the estimate settles at $0.00 without a review", async () => {
+    const t = setup({
+      env: WITH_LEDGER,
+      ledger: {
+        reserve: () => ({
+          status: 200,
+          body: {
+            reservationId: "res-1",
+            grantedUsd: 0.01,
+            accountLeftUsd: 0.01,
+            repositoryLeftUsd: null,
+            day: DAY,
+            week: WEEK,
+            weekLeftUsd: 0.01,
+          },
+        }),
+      },
+    });
+    await review(t.deps, "o/r", 7, []);
+    expect(t.settles[0]).not.toHaveProperty("review");
+  });
+
+  test("an answer and thread replies send a job key but never a review", async () => {
+    const asked = setup({ env: COMMENT, script: [() => ({ costUsd: 0.2, structuredOutput: ANSWER })] });
+    await answer(asked.deps, "o/r", 7, "why?");
+    expect(asked.reserves[0]).toHaveProperty("jobKey");
+    expect(asked.settles[0]).not.toHaveProperty("review");
+    const thread = setup({
+      env: { WACHIMAN_LEDGER_URL: LEDGER, WACHIMAN_TRIGGER: "thread" },
+      reviewedAt: HEAD,
+      threads: [THREAD],
+      script: [() => ({ costUsd: 0.1, structuredOutput: THREAD_REPLY })],
+    });
+    await threadReplies(thread.deps, "o/r", 7, "owner");
+    expect(thread.reserves[0]).toHaveProperty("jobKey");
+    expect(thread.settles[0]).not.toHaveProperty("review");
+  });
+
+  test("the receipt the ledger signs is read as before: the review field does not touch it", async () => {
+    const t = setup({ env: WITH_LEDGER });
+    await review(t.deps, "o/r", 7, []);
+    expect(Object.keys(readReceipt(t.posted[0]!)!.receipt).sort()).toEqual(["account", "day", "repository", "run_id", "usd"]);
+  });
+});
+
+describe("reviewMetricsOf", () => {
+  const base = {
+    engine: { version: "2.4.1" },
+    provider: { label: "m", model: "m", effort: "high", profile: "default", mode: "patrol" },
+    coverage: { expected: ["a.ts", "b.ts"], reviewed: ["a.ts", "b.ts"], skipped: [], unreviewable: [] },
+    findings: [] as { severity: string }[],
+  };
+  const result = (over: Record<string, unknown> = {}) => ({ ...base, ...over }) as never;
+
+  test("counts findings by severity and the muted ones", () => {
+    const m = reviewMetricsOf(
+      result({
+        findings: [{ severity: "blocker" }, { severity: "fix" }, { severity: "fix" }, { severity: "consider" }, { severity: "info" }],
+        muted: [{}, {}],
+      }),
+      false,
+    );
+    expect(m).toMatchObject({
+      schema: 1,
+      engineVersion: "2.4.1",
+      mode: "patrol",
+      effort: "high",
+      status: "complete",
+      findings: { blocker: 1, fix: 2, consider: 1, info: 1, muted: 2 },
+    });
+    expect(m.verifier ?? null).toBeNull();
+    expect(m.squad ?? null).toBeNull();
+  });
+
+  test("status: scoped when paths were named, partial when a file is not reviewed", () => {
+    expect(reviewMetricsOf(result(), true).status).toBe("scoped");
+    expect(reviewMetricsOf(result({ coverage: { ...base.coverage, reviewed: ["a.ts"] } }), false).status).toBe("partial");
+    expect(reviewMetricsOf(result({ coverage: { ...base.coverage, reviewed: ["a.ts"] } }), true).status).toBe("scoped");
+  });
+
+  test("the verifier's outcomes and the squad's tier are counted, never described", () => {
+    const m = reviewMetricsOf(
+      result({
+        verification: {
+          status: "verified",
+          dropped: 1,
+          inconclusive: 2,
+          entries: [
+            { outcome: "kept", title: "secret title" },
+            { outcome: "kept" },
+            { outcome: "dropped" },
+            { outcome: "degraded" },
+            { outcome: "moved" },
+            { outcome: "moved" },
+          ],
+        },
+        escalation: {
+          tier: "exhaustive",
+          reason: "touches src/auth.ts",
+          signals: ["auth"],
+          maxSpecialists: 3,
+          escalated: true,
+          specialists: 2,
+        },
+      }),
+      false,
+    );
+    expect(m.verifier).toEqual({ kept: 2, dropped: 1, degraded: 1, moved: 2, inconclusive: 2 });
+    expect(m.squad).toEqual({ tier: "exhaustive", specialists: 2, escalated: true });
+    const json = JSON.stringify(m);
+    for (const leak of ["secret title", "src/auth.ts", "auth"]) expect(json).not.toContain(leak);
+  });
+
+  test("a light change has a squad of its tier alone", () => {
+    const m = reviewMetricsOf(result({ escalation: { tier: "light", reason: "r", signals: [], maxSpecialists: 0 } }), false);
+    expect(m.squad).toEqual({ tier: "light" });
   });
 });

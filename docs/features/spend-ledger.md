@@ -1,7 +1,7 @@
 ---
 title: Spend ledger
 description: The optional daily and weekly dollar limit across an account's repositories, the account model behind it, and how a run reserves and settles with the spend ledger service.
-lastVerified: 2026-12-11
+lastVerified: 2026-12-14
 paths:
   - src/ledger.ts
   - src/cost.ts
@@ -64,8 +64,13 @@ contract in [ledger-api.md](../ledger-api.md). Evidence: [record](../research/20
   workflow file nor a body can name another account. A fork pull request has no token.
 - **`--force` is operator-only:** only a comment trigger sends `forced` (`src/engine.ts`). The ledger
   grants past its limit, and the run settles and is footered like any other, with a forced line.
-- **Only numbers leave the runner:** repository and run identity, dollars, and the per-call model, turns,
-  token and cost rows. No prompts, diffs, findings or keys ([ledger-api.md](../ledger-api.md)).
+- **Only numbers leave the runner:** repository and run identity, dollars, the per-call model, turns,
+  token and cost rows, one `jobKey` per engine process and, for a review, finding counts by severity.
+  No prompts, diffs, finding text, paths or keys ([ledger-api.md](../ledger-api.md#additions-to-version-1)).
+  `cleanReview` rebuilds the counts from known fields, so nothing else can ride along.
+- **The review counts are best-effort and never gate the run:** a run with no output, a thread reply
+  and an answer send none; a ledger drops a malformed one and the settle still succeeds. The signed
+  receipt payload does not change.
 - **The receipt is verifiable:** `verifyReceipt` in `src/ledger.ts` checks the ledger's Ed25519
   signature. The model cannot write a receipt into the footer.
 - **Out of scope:** limits, billing and accounting listed in the [record](../research/2026-12-11-spend-ledger-record.md#out-of-scope).
