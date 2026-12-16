@@ -141,8 +141,10 @@ export function leaksKey(texts: string[], secrets: readonly string[] = []) {
 /** `LC_ALL`, `LC_CTYPE`, … along with the exact names below. */
 const LOCALE_PREFIX = "LC_";
 /**
- * `HOME` is the developer's own: `agy` keeps its sign-in there. The `XDG_*` names only say where, on a
- * machine that moved them. Nothing that carries a credential, a proxy or a loader (`GEMINI_API_KEY`,
+ * `HOME` is the developer's own: `agy` keeps its sign-in there. The `XDG_*` names and
+ * `DBUS_SESSION_BUS_ADDRESS` let `agy` reach its config and desktop keyring on Linux, and
+ * `SSH_CONNECTION`/`SSH_CLIENT`/`SSH_TTY` preserve its SSH file-based token lookup (never
+ * `SSH_AUTH_SOCK`). Nothing that carries a credential, a proxy or a loader (`GEMINI_API_KEY`,
  * `GOOGLE_API_KEY`, `HTTPS_PROXY`, `NODE_OPTIONS`) is passed.
  */
 const PASSED_THROUGH = [
@@ -157,6 +159,11 @@ const PASSED_THROUGH = [
   "XDG_DATA_HOME",
   "XDG_STATE_HOME",
   "XDG_CACHE_HOME",
+  "XDG_RUNTIME_DIR",
+  "DBUS_SESSION_BUS_ADDRESS",
+  "SSH_CONNECTION",
+  "SSH_CLIENT",
+  "SSH_TTY",
 ] as const;
 /** What a process needs to start on Windows. */
 const WINDOWS_BASICS = ["SYSTEMROOT", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "TEMP", "TMP", "COMSPEC", "PATHEXT"] as const;
@@ -192,6 +199,36 @@ export function buildSettings(readDirs: readonly string[]) {
       allow: readDirs.flatMap((dir) => [`read_file(${dir})`, `read_file(${dir}/**)`]),
     },
   };
+}
+
+/**
+ * Gemini's function-declaration schema validator rejects empty strings inside `enum`
+ * (`INVALID_ARGUMENT: ...enum[0]: cannot be empty`, e.g. `hunk_ledger`'s `if_true_severity`).
+ * Replace any `enum` that includes `""` with `{ type: "string", description }` naming the
+ * non-empty choices so the model can still return `""` when the field does not apply.
+ */
+export function geminiSchema(schema: unknown): unknown {
+  if (Array.isArray(schema)) return schema.map(geminiSchema);
+  if (schema === null || typeof schema !== "object") return schema;
+  const obj = schema as Record<string, unknown>;
+  const hasEmptyEnum = Array.isArray(obj.enum) && obj.enum.includes("");
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(obj)) {
+    if (hasEmptyEnum && key === "description") continue;
+    if (hasEmptyEnum && key === "enum") {
+      const choices = (value as unknown[]).filter((v): v is string => typeof v === "string" && v !== "");
+      if (out.type === undefined && obj.type === undefined) out.type = "string";
+      const hint =
+        choices.length > 0
+          ? `Allowed values: ${choices.map((c) => JSON.stringify(c)).join(", ")}, or "" when not applicable.`
+          : 'Use "" when not applicable.';
+      const existing = typeof obj.description === "string" ? obj.description : "";
+      out.description = existing ? `${existing} ${hint}` : hint;
+      continue;
+    }
+    out[key] = geminiSchema(value);
+  }
+  return out;
 }
 
 /**
@@ -374,7 +411,7 @@ export class AntigravityProvider implements ProviderAdapter {
       let schemaFile: string | undefined;
       if (request.outputSchema) {
         schemaFile = join(scratch, "schema.json");
-        writeFileSync(schemaFile, JSON.stringify(request.outputSchema));
+        writeFileSync(schemaFile, JSON.stringify(geminiSchema(request.outputSchema)));
       }
       const timeoutMs = request.timeoutMs ?? this.opts.timeoutMs ?? DEFAULT_CALL_TIMEOUT_S * 1000;
       const started = Date.now();

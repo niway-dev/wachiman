@@ -11,11 +11,10 @@ Antigravity CLI (`agy`) once per batch, so a Gemini model reads the change. Defa
 > Gemini API provider is a separate, later adapter; that is why this one is named for the CLI and
 > not for the vendor.
 
-> **Not yet exercised against a signed-in `agy`.** The adapter was built from the CLI's documented
-> headless protocol and tested against a stub binary. The permission patterns in the session
-> settings, the `agy models` output format and the effort-suffixed model slugs are assumptions
-> until a run on a signed-in machine confirms them. Run `wachiman doctor` and one small review
-> before relying on it.
+> **Verified against `agy` 1.5.32 on Linux.** `agy models` slug format (`gemini-4-neon-low`, etc.),
+> headless `stream-json` input/output, session `--settings` read permissions, `structured_output`,
+> `hunk_ledger`, token/cache accounting, and `effort: auto` were exercised end-to-end on a signed-in
+> `agy` session.
 
 Requirements: the `agy` binary on the `PATH` and a signed-in session (`agy` once, interactively).
 `preflight()` stops the run before any call if the model has no known price, `agy --version`
@@ -37,6 +36,9 @@ agy --input-format stream-json --output-format stream-json
   ends before its `result` is an error with an unknown cost.
 - The answer is `structured_output`; if only text came back, a JSON object in the `response`
   (bare or in a code fence) is read instead. A schema that was asked for and not answered is an error.
+- Before writing `--json-schema`, `geminiSchema()` converts any `enum` that contains `""` (such as
+  `hunk_ledger`'s `if_true_severity`) to `{ type: "string", description }` naming the non-empty
+  choices, because Gemini rejects empty enum values with `INVALID_ARGUMENT`.
 - Turns are the finished tool steps, else the result's `num_turns`, else 1.
 
 ## Why it is hardened differently
@@ -48,13 +50,15 @@ Like Codex, `agy` has no read-only tool list; the model reads and the settings f
 | Session settings | A per-call `--settings` file denies `command(*)`, `write_file(*)`, `mcp(*)`, `execute_url(*)` and `read_url(*)`, and allows `read_file` only for the head and the extra directories | Shell, writes, MCP tools and the network |
 | Sandbox | `--sandbox`, `--disable-slash-commands` | Terminal escapes; user slash commands |
 | Start outside the head | The working directory is a fresh empty scratch directory; the prompt names the head's absolute path | Project config, skills and `AGENTS.md` loading from the reviewed branch |
-| Allowlisted environment | `PATH`, `HOME`, `TMPDIR`, `TERM`, `LANG`, `LC_*`, `CI`, `GITHUB_ACTIONS`, the `XDG_*` base directories, and the Windows basics on Windows | `GEMINI_API_KEY`, `GOOGLE_API_KEY`, `GH_TOKEN`, proxies, `NODE_OPTIONS` |
+| Allowlisted environment | `PATH`, `HOME`, `TMPDIR`, `TERM`, `LANG`, `LC_*`, `CI`, `GITHUB_ACTIONS`, the `XDG_*` base/runtime directories, `DBUS_SESSION_BUS_ADDRESS`, `SSH_CONNECTION`/`SSH_CLIENT`/`SSH_TTY`, and the Windows basics on Windows | `GEMINI_API_KEY`, `GOOGLE_API_KEY`, `GH_TOKEN`, `SSH_AUTH_SOCK`, proxies, `NODE_OPTIONS` |
 | No web fetch | A request for `webfetch` is refused before the call, as in Codex | Network |
 | Key in output | `leaksSecret`: any `AIza…` key shape, and the exact `GEMINI_API_KEY` and `GOOGLE_API_KEY` values (and their obfuscated forms) | Posting a key |
 | Time limit | `WACHIMAN_CALL_TIMEOUT_S` per call, then `SIGKILL`; `--print-timeout` is set to five seconds more | A call that never ends; there is no turn cap or dollar cap |
 
-The `XDG_*` variables are passed because `agy` keeps its sign-in under them on Linux. If a key is set
-in the environment, `wachiman local` prints a note that it is not used.
+The `XDG_*` variables and `DBUS_SESSION_BUS_ADDRESS` are passed because `agy` uses them to reach its
+config and desktop keyring on Linux; `SSH_CONNECTION`/`SSH_CLIENT`/`SSH_TTY` preserve `agy`'s SSH
+file-based token storage (`SSH_AUTH_SOCK` is never passed). If a key is set in the environment,
+`wachiman local` prints a note that it is not used.
 
 ## Models, effort and cost
 
@@ -121,7 +125,8 @@ Limits:
 
 ## What is not covered
 
-- Nothing here was run against a signed-in `agy` (see the note at the top).
 - The footer's estimate note still reads "Claude subscription"; the wording is shared with Codex.
 - `agy` may have more tools than the ones the settings name. The deny list closes the ones known
   today; a new tool kind needs a new entry.
+- `wachiman doctor` still checks the Claude profile even when `WACHIMAN_PROVIDER=antigravity` is set
+  (settings prints the Antigravity model/effort default, while `profile`/`auth` check `claude`).

@@ -10,6 +10,7 @@ import {
   buildChildEnv,
   buildSettings,
   costOf,
+  geminiSchema,
   leaksKey,
   locatePrompt,
   prettyModel,
@@ -148,6 +149,10 @@ describe("the child environment", () => {
     CI: "true",
     GITHUB_ACTIONS: "true",
     XDG_CONFIG_HOME: "/home/dev/.config",
+    XDG_RUNTIME_DIR: "/run/user/1000",
+    DBUS_SESSION_BUS_ADDRESS: "unix:path=/run/user/1000/bus",
+    SSH_CONNECTION: "10.0.0.1 12345 10.0.0.2 22",
+    SSH_AUTH_SOCK: "/run/user/1000/ssh-agent.sock",
     GEMINI_API_KEY: "AIza" + "a".repeat(35),
     GOOGLE_API_KEY: "AIza" + "b".repeat(35),
     GH_TOKEN: "ghs_x",
@@ -169,12 +174,58 @@ describe("the child environment", () => {
       CI: "true",
       GITHUB_ACTIONS: "true",
       XDG_CONFIG_HOME: "/home/dev/.config",
+      XDG_RUNTIME_DIR: "/run/user/1000",
+      DBUS_SESSION_BUS_ADDRESS: "unix:path=/run/user/1000/bus",
+      SSH_CONNECTION: "10.0.0.1 12345 10.0.0.2 22",
     });
   });
 
   test("adds the Windows basics on win32 only", () => {
     expect(buildChildEnv(env, "win32").SYSTEMROOT).toBe("C:\\Windows");
     expect(buildChildEnv(env, "linux").SYSTEMROOT).toBeUndefined();
+  });
+});
+
+describe("geminiSchema", () => {
+  test("replaces an enum containing an empty string with a string type and description, leaving other enums intact", () => {
+    const schema = {
+      type: "object",
+      properties: {
+        disposition: { enum: ["finding", "safe", "trivial", "unproven"] },
+        if_true_severity: { enum: ["", "blocker", "fix", "consider"] },
+        nested: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              optional_code: { description: "Code if known.", enum: ["", "a", "b"] },
+            },
+          },
+        },
+      },
+    };
+    expect(geminiSchema(schema)).toEqual({
+      type: "object",
+      properties: {
+        disposition: { enum: ["finding", "safe", "trivial", "unproven"] },
+        if_true_severity: {
+          type: "string",
+          description: 'Allowed values: "blocker", "fix", "consider", or "" when not applicable.',
+        },
+        nested: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              optional_code: {
+                type: "string",
+                description: 'Code if known. Allowed values: "a", "b", or "" when not applicable.',
+              },
+            },
+          },
+        },
+      },
+    });
   });
 });
 
