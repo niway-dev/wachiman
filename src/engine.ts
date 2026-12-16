@@ -273,7 +273,7 @@ import {
   threadsParagraphV2,
   type ExpPromptVersion,
 } from "./prompt-v2";
-import { renderDataPathQuestions, selectQuestions, type DataPathQuestion } from "./questions";
+import { renderDataPathQuestions, renderLedgerObligations, resolveObligations, selectQuestions, type DataPathQuestion } from "./questions";
 import { buildRiskMap, wellFormed, type JudgementItem, type RiskFact, type RiskMap } from "./risk";
 import { ASK_SCHEMA, buildAskPrompt, checkRefs, isAskAnswer, renderAnswer } from "./ask";
 
@@ -7215,7 +7215,7 @@ Report findings only on this part's files.`
     : `This part holds exactly these files, and their diff is ${o.diffWhere}:\n${list}`;
   const sections = `${RISK_PARAGRAPH_V2}${instead || !ctx.siblingConventions ? "" : `\n\n${SIBLING_CONVENTIONS_PARAGRAPH}`}${ctx.claims ? `\n\n${claimsParagraph(ctx.claims)}` : ""}${instead || !ctx.commentsPointToDocs ? "" : `\n\n${COMMENT_PARAGRAPH}`}${instead ? "" : rewrittenParagraph}
 
-${flowQuestionsV2(ctx.contractTrace === true)}${renderDataPathQuestions(questions)}${o.ledger}`;
+${flowQuestionsV2(ctx.contractTrace === true)}${renderDataPathQuestions(questions, files)}${o.ledger}`;
   return `${meta}
 
 ${filesBlock}
@@ -7319,7 +7319,7 @@ Report findings only on this part's files.`
       : ""
     : `${RISK_PARAGRAPH}${!ctx.siblingConventions ? "" : `\n\n${SIBLING_CONVENTIONS_PARAGRAPH}`}${ctx.claims ? `\n\n${claimsParagraph(ctx.claims)}` : ""}${!ctx.commentsPointToDocs ? "" : `\n\n${COMMENT_PARAGRAPH}`}${rewrittenParagraph}
 
-${FLOW_QUESTIONS}${renderDataPathQuestions(questions)}`;
+${FLOW_QUESTIONS}${renderDataPathQuestions(questions, files)}`;
   const meta = `The pull request's title, body and author are in ${dir}/pr.json. The review covers ${scope}${ctx.paths.length ? `, limited to ${ctx.paths.join(", ")}` : ""}.
 It is split into parts that are reviewed separately; this is part ${part.index} of ${part.total}${part.retry ? ", a second pass over files the first pass did not account for" : ""}.`;
   const partBody = `This part holds exactly these files, and their diff is in <diff> above:
@@ -7368,7 +7368,9 @@ export function buildBatchPrompt(
   if (ctx.expPrompt === "v2") {
     // Why: docs/features/patrol.md. Also works with an own prompt that runs instead: the ledger is engine tooling, not patrol's task.
     const ledgerHunks = ctx.patrolV2 ? enumerateHunks(files) : [];
-    const ledger = ledgerHunks.length > 0 ? `\n\n${buildPatrolV2Section(renderHunkList(ledgerHunks), ctx.verifyEvidence === true)}` : "";
+    const obligationSummary =
+      ledgerHunks.length > 0 && ctx.ownPrompt?.runs !== "instead" ? renderLedgerObligations(resolveObligations(questions, files)) : "";
+    const ledger = ledgerHunks.length > 0 ? `\n\n${buildPatrolV2Section(renderHunkList(ledgerHunks), obligationSummary, ctx.verifyEvidence === true)}` : "";
     const body = partSectionV2(ctx, files, hasThreads, part, dir, evidence, questions, {
       diffWhere: "at the end of this prompt",
       graph: graph !== "",
@@ -7411,13 +7413,14 @@ Report findings only on this part's files.`
   // Why: docs/features/patrol.md. Off only with `WACHIMAN_EXP_PROMPT=v1`. It also works with an own prompt that
   // runs instead: the ledger is engine tooling, not patrol's task.
   const ledgerHunks = ctx.patrolV2 ? enumerateHunks(files) : [];
-  const patrolV2Section = ledgerHunks.length > 0 ? buildPatrolV2Section(renderHunkList(ledgerHunks), ctx.verifyEvidence === true) : "";
+  const obligationSummary = ledgerHunks.length > 0 && !instead ? renderLedgerObligations(resolveObligations(questions, files)) : "";
+  const patrolV2Section = ledgerHunks.length > 0 ? buildPatrolV2Section(renderHunkList(ledgerHunks), obligationSummary, ctx.verifyEvidence === true) : "";
   // `instead` owns the task: see the own-prompt spec, layer 4.
   const promptSections = instead
     ? [ctx.claims ? claimsParagraph(ctx.claims) : "", patrolV2Section].filter(Boolean).join("\n\n")
     : `${RISK_PARAGRAPH}${!ctx.siblingConventions ? "" : `\n\n${SIBLING_CONVENTIONS_PARAGRAPH}`}${ctx.claims ? `\n\n${claimsParagraph(ctx.claims)}` : ""}${!ctx.commentsPointToDocs ? "" : `\n\n${COMMENT_PARAGRAPH}`}${rewrittenParagraph}
 
-${FLOW_QUESTIONS}${renderDataPathQuestions(questions)}${patrolV2Section ? `\n\n${patrolV2Section}` : ""}`;
+${FLOW_QUESTIONS}${renderDataPathQuestions(questions, files)}${patrolV2Section ? `\n\n${patrolV2Section}` : ""}`;
   const framing = `You are reviewing ${ctx.describe}, checked out at its head commit ${ctx.headSha}.
 The repository's rules are in the "Repository instructions" section below; the ADRs in ${adrDirsText(ctx.adrDirs)} hold its decisions.`;
   const meta = `The pull request's title, body and author are in ${dir}/pr.json. The review covers ${scope}${ctx.paths.length ? `, limited to ${ctx.paths.join(", ")}` : ""}.
@@ -7729,11 +7732,19 @@ async function reviewBatch(
       ctx.contractHints,
     );
     const questions = selectQuestions(files, ctx.dataPathQuestions === true);
-    const obligationInputs = questions.map((q) => ({
-      questionId: q.id,
-      obligationId: q.id,
-      locations: files.filter((f) => q.applies(addedLinesOf(f.patch), f.filename)).map((f) => f.filename),
-    }));
+    const obligations = resolveObligations(questions, files);
+    const obligationInputs = obligations.map((ob) => {
+      const question = questions.find((q) => q.id === ob.questionId);
+      const locations =
+        ob.locations ??
+        (question ? files.filter((f) => question.applies(addedLinesOf(f.patch), f.filename)).map((f) => f.filename) : undefined);
+      return {
+        questionId: ob.questionId,
+        obligationId: ob.id,
+        ...(locations ? { locations } : {}),
+        ...(ob.keywords ? { keywords: ob.keywords } : {}),
+      };
+    });
     deps.log(`Data-path questions for part ${part.index} of ${part.total}: ${questions.map((q) => q.id).join(", ") || "none"}`);
     // The sibling snapshots and their section, only when a file of this call triggered a contract.
     const siblings = batchDistributed(limits.distributed, files);
