@@ -2,7 +2,7 @@ name: Wachiman review
 # Wachiman reviews its own pull requests with the latest v2 beta engine (pinned to v2.0.0-beta.4
 # until the stable @v2 tag exists) via wachiman-platform.yml and the spend ledger.
 # Uses v2 defaults (Patrol v2, Context Graph, Adaptive Squad, Verifier on, memory proposals on,
-# max_daily_runs: 20, safety fuses $10/$20) plus the managed TypeScript LSP.
+# safety fuses $10/$20) with max_daily_runs: 50 and the managed TypeScript LSP.
 # See docs/install.md and docs/upgrading.md.
 on:
   pull_request: { types: [opened, ready_for_review, synchronize] }
@@ -16,6 +16,7 @@ jobs:
       operator: csdev19
       context_lsp: "on"
       ledger_url: https://ledger.wachiman-api.dev
+      max_daily_runs: 50
     secrets:
       CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
       # For the finding ranker: see docs/configuration.md, "The finding ranker".
