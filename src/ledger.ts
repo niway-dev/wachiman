@@ -2,14 +2,19 @@
  * The client of the spend ledger service: one synchronous call to reserve before a run, one to
  * settle after it (or to record a run that could not reserve), and the signed receipt that settling
  * returns. Like `gh`, the network goes through a binary the runner has (`curl`), so the engine stays
- * synchronous and dependency-free (docs/architecture.md). Imports only `node:` builtins.
+ * synchronous and dependency-free (docs/architecture.md). Imports only `node:` builtins and two constant tables
+ * (`lenses`, `review-state`), for the closed lists `cleanReview` checks against.
  *
- * What may leave the machine is fixed by this file: a reserve carries amounts, the trigger and the
- * pull request number; a settle or record carries the amount spent and the calls the engine
- * already prints as `wachiman-cost` lines. No code, no finding text, no title, no credential.
+ * What may leave the machine is fixed by this file: a reserve carries amounts, the trigger, the
+ * pull request number and the engine's job key; a settle or record carries the amount spent, the
+ * calls the engine already prints as `wachiman-cost` lines and, for a review, a few counts
+ * (`ReviewMetrics`, rebuilt by `cleanReview` from known fields only). No code, no finding text, no
+ * title, no path, no credential.
  */
 import { spawnSync } from "node:child_process";
-import { createPublicKey, verify } from "node:crypto";
+import { createPublicKey, randomUUID, verify } from "node:crypto";
+import { REVIEW_MODES, type ReviewMode } from "./lenses";
+import { NOT_REVIEWED_REASONS, REVIEW_STATUSES, type NotReviewedReason, type ReviewStatus } from "./review-state";
 
 /**
  * `curl`'s exit status and output; the HTTP status is read from the output (see `call`). `stdin` is the
@@ -107,7 +112,111 @@ export interface ReserveRequest {
   trigger: string;
   forced: boolean;
   pr?: number;
+  /** The engine's job key (`engineJobKey`): tells this job's entry from another job's of the same run and attempt. */
+  jobKey?: string;
 }
+
+/** What the contract allows as a job key (docs/ledger-api.md). */
+export const JOB_KEY_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
+
+let jobKey: string | undefined;
+/**
+ * The key this engine process sends on reserve and record: one UUID per process, made on first use. Every job of a
+ * workflow run carries the same run id and attempt in its token, so this is what lets a ledger tell the jobs apart.
+ */
+export const engineJobKey = (): string => (jobKey ??= randomUUID());
+
+/** The most any count may be: a larger number is not a count of findings. */
+export const REVIEW_COUNT_MAX = 100_000;
+
+const SQUAD_TIERS = ["light", "standard", "exhaustive"] as const;
+
+/**
+ * What a review says about itself, as numbers and closed words only: no finding title or body, path, diff,
+ * pull request title or credential. The ledger may drop a malformed one (docs/ledger-api.md).
+ */
+export interface ReviewMetrics {
+  schema: 1;
+  engineVersion?: string;
+  mode?: ReviewMode;
+  effort?: string;
+  status: ReviewStatus;
+  notReviewedReason?: NotReviewedReason | null;
+  findings: { blocker: number; fix: number; consider: number; info: number; muted: number };
+  verifier?: { kept: number; dropped: number; degraded: number; moved: number; inconclusive: number } | null;
+  squad?: { tier: (typeof SQUAD_TIERS)[number]; specialists?: number; escalated?: boolean } | null;
+}
+
+const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+const isCount = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v) && v >= 0 && v <= REVIEW_COUNT_MAX;
+const oneOf = <T extends string>(set: readonly T[], v: unknown): v is T => typeof v === "string" && (set as readonly string[]).includes(v);
+const VERSION = /^[A-Za-z0-9._+-]{1,40}$/;
+const EFFORT = /^[A-Za-z0-9_-]{1,20}$/;
+
+/** The counts named by `keys`, or undefined when any is missing or is not a non-negative integer of at most `REVIEW_COUNT_MAX`. */
+function countsOf<K extends string>(raw: unknown, keys: readonly K[]): Record<K, number> | undefined {
+  if (!isObject(raw)) return undefined;
+  const out = {} as Record<K, number>;
+  for (const key of keys) {
+    const value = raw[key];
+    if (!isCount(value)) return undefined;
+    out[key] = value;
+  }
+  return out;
+}
+
+/**
+ * The review metrics rebuilt from known fields only, or undefined when a required one is wrong: a status, mode,
+ * reason or tier outside its closed set, or a count that is not a non-negative integer of at most 100,000. An
+ * optional free string (`engineVersion`, `effort`) that does not look like a version or an effort is left out.
+ * Whatever else an object carries never reaches the wire, so nothing can ride along by accident.
+ */
+export function cleanReview(raw: ReviewMetrics | undefined): ReviewMetrics | undefined {
+  if (!isObject(raw) || raw.schema !== 1 || !oneOf(REVIEW_STATUSES, raw.status)) return undefined;
+  const findings = countsOf(raw.findings, ["blocker", "fix", "consider", "info", "muted"] as const);
+  if (!findings) return undefined;
+  const out: ReviewMetrics = { schema: 1, status: raw.status, findings };
+  if (typeof raw.engineVersion === "string" && VERSION.test(raw.engineVersion)) out.engineVersion = raw.engineVersion;
+  if (raw.mode !== undefined) {
+    if (!oneOf(REVIEW_MODES, raw.mode)) return undefined;
+    out.mode = raw.mode;
+  }
+  if (typeof raw.effort === "string" && EFFORT.test(raw.effort)) out.effort = raw.effort;
+  if (raw.notReviewedReason !== undefined && raw.notReviewedReason !== null) {
+    if (!oneOf(NOT_REVIEWED_REASONS, raw.notReviewedReason)) return undefined;
+    out.notReviewedReason = raw.notReviewedReason;
+  } else if (raw.notReviewedReason === null) out.notReviewedReason = null;
+  if (raw.verifier === null) out.verifier = null;
+  else if (raw.verifier !== undefined) {
+    const verifier = countsOf(raw.verifier, ["kept", "dropped", "degraded", "moved", "inconclusive"] as const);
+    if (!verifier) return undefined;
+    out.verifier = verifier;
+  }
+  if (raw.squad === null) out.squad = null;
+  else if (raw.squad !== undefined) {
+    if (!isObject(raw.squad) || !oneOf(SQUAD_TIERS, raw.squad.tier)) return undefined;
+    const squad: NonNullable<ReviewMetrics["squad"]> = { tier: raw.squad.tier };
+    if (raw.squad.specialists !== undefined) {
+      if (!isCount(raw.squad.specialists)) return undefined;
+      squad.specialists = raw.squad.specialists;
+    }
+    if (raw.squad.escalated !== undefined) {
+      if (typeof raw.squad.escalated !== "boolean") return undefined;
+      squad.escalated = raw.squad.escalated;
+    }
+    out.squad = squad;
+  }
+  return out;
+}
+
+/** The `review` field of a settle or record body: present only when the metrics are valid. */
+const reviewField = (review: ReviewMetrics | undefined) => {
+  const clean = cleanReview(review);
+  return clean ? { review: clean } : {};
+};
+
+/** The `jobKey` field of a reserve or record body: present only when it fits `JOB_KEY_PATTERN`. */
+const jobKeyField = (key: string | undefined) => (key !== undefined && JOB_KEY_PATTERN.test(key) ? { jobKey: key } : {});
 
 /** One model call, with the field names of the `wachiman-cost` line (`ledgerCall` in `cost.ts`). */
 export interface LedgerCall {
@@ -243,6 +352,7 @@ export function reserve(ledgerUrl: string, token: string, req: ReserveRequest, c
     trigger: req.trigger,
     forced: req.forced,
     ...(req.pr === undefined ? {} : { pr: req.pr }),
+    ...jobKeyField(req.jobKey),
   };
   const { status, body } = post(ledgerUrl, "/v1/reserve", token, payload, curl);
   if (status >= 400 && status < 500) {
@@ -277,8 +387,9 @@ export function settle(
   spentUsd: number,
   calls: LedgerCall[],
   curl: CurlFn,
+  review?: ReviewMetrics,
 ): { receipt: Receipt; signature: string } {
-  const { status, body } = post(ledgerUrl, "/v1/settle", token, { reservationId, spentUsd, calls }, curl);
+  const { status, body } = post(ledgerUrl, "/v1/settle", token, { reservationId, spentUsd, calls, ...reviewField(review) }, curl);
   const json = parseObject(body);
   const receipt = json?.receipt;
   if (status !== 200 || !isReceipt(receipt) || typeof json?.signature !== "string") {
@@ -294,7 +405,7 @@ export function settle(
 export function record(
   ledgerUrl: string,
   token: string,
-  run: { spentUsd: number; calls: LedgerCall[]; trigger: string; pr?: number },
+  run: { spentUsd: number; calls: LedgerCall[]; trigger: string; pr?: number; jobKey?: string; review?: ReviewMetrics },
   curl: CurlFn,
 ): void {
   const payload = {
@@ -302,6 +413,8 @@ export function record(
     calls: run.calls,
     trigger: run.trigger,
     ...(run.pr === undefined ? {} : { pr: run.pr }),
+    ...jobKeyField(run.jobKey),
+    ...reviewField(run.review),
     reason: "unreserved",
   };
   const { status, body } = post(ledgerUrl, "/v1/record", token, payload, curl);

@@ -25,6 +25,10 @@ A run does three things with a ledger, in this order:
 3. **Record**, only when the reserve could not be made because the ledger was unreachable: the
    run tells the ledger afterwards what it spent, so the spend still counts.
 
+A reserve and a record also carry an optional `jobKey`, and a settle and a record an optional
+`review` of counts. Both are additions to version 1: a ledger that ignores them still works, and
+[Additions to version 1](#additions-to-version-1) says what a ledger that reads them must do.
+
 The engine calls only `POST /v1/reserve`, `POST /v1/settle` and `POST /v1/record`. The other three
 routes (`GET /v1/today`, `GET /v1/entries`, `GET /v1/public-key`) serve dashboards and receipt
 verification.
@@ -39,20 +43,23 @@ week in which it reserved, whenever it settles.
 
 The engine sends only what the client in `src/ledger.ts` builds:
 
-- On reserve: the amount it wants, optional caller limits, the trigger, whether the run is forced
-  and the pull request number.
-- On settle and record: the amount spent and, per model call, the same fields as the engine's
-  `wachiman-cost` log line (listed below). Record also sends the trigger and the pull request
-  number.
+- On reserve: the amount it wants, optional caller limits, the trigger, whether the run is forced,
+  the pull request number and the engine's `jobKey`.
+- On settle and record: the amount spent, per model call the same fields as the engine's
+  `wachiman-cost` log line (listed below), and, for a review, the counts in [`review`](#the-review-counts).
+  Record also sends the trigger, the pull request number and the `jobKey`.
 - The GitHub OIDC token of the job, as a bearer token. The agent that reads your code never sees it.
 
-No prompt, source code, diff, pull request title, finding text, API key or provider credential is
-sent, and the ledger has no field to store one.
+No prompt, source code, diff, pull request title, finding title or text, file path, API key or
+provider credential is sent, and the ledger has no field to store one. The `review` counts are
+non-negative integers, words from closed lists, and two short strings of a fixed format (the engine's
+version and the effort setting).
 
 **Per run** (one row per reserved or recorded run attempt) the hosted ledger stores: the
 repository (its numeric id and `owner/name`), the pull request number, the run id and attempt, the
 trigger, whether it was forced, whether it was recorded without a reservation, the reserved and the
-settled amount, and the time it reserved and settled.
+settled amount, and the time it reserved and settled. A ledger that reads the optional additions may
+also keep the `jobKey` and the `review` counts.
 
 **Per model call** (one row per element of `calls`): `operation`, `label`, `model`, `turns`,
 `duration_ms`, `input_tokens`, `output_tokens`, `cache_read_tokens`, `cache_write_tokens`,
@@ -125,7 +132,8 @@ Request:
   "callerWeeklyLimitUsd": 20,
   "trigger": "synchronize",
   "forced": false,
-  "pr": 123
+  "pr": 123,
+  "jobKey": "6f1c2d9e-0b7a-4f53-9d1e-2a5b8c7d4e10"
 }
 ```
 
@@ -137,6 +145,7 @@ Request:
 | `trigger` | string, required | Why the run started. The engine sends a lowercase string matching `^[a-z_]+$`: the event action that started it (`opened`, `synchronize`, `reopened`, …), `comment` for a command or question in a comment, `thread` for a thread reply, or `cli` when a person ran it. Treat it as an open string of at most 200 characters, not a fixed list. |
 | `forced` | boolean | The operator asked for this run past the limits (`/wachiman review --force`). |
 | `pr` | positive integer, optional | The pull request number. |
+| `jobKey` | string, optional | Tells this engine process apart from another job of the same run and attempt. See [`jobKey`](#jobkey). |
 
 **Granted.** 200:
 
@@ -197,19 +206,24 @@ timestamp: the next UTC midnight for `period: day`, the next UTC Monday midnight
 from a **lower** attempt (a GitHub re-run) replaces that entry; the old reservation id then answers
 404 on settle. A settled entry is never replaced: the retry gets a new entry beside it.
 
-A reserve from the **same** attempt never replaces anything. Every job of one workflow run carries
-the same run id and attempt in its token, so a second reserve may be another live job, and replacing
-the first job's reservation would lose its spend. Both reservations are kept and both count, each
-settling under its own id. The consequence for a client: **do not repeat a reserve whose answer was
-lost.** A repeat holds a second reservation that, if it is never settled, stays counted in that day's and that
-week's totals. Run with the
-normal budgets instead and call `POST /v1/record` at the end: if the first reserve did reach the
-ledger, record settles that reservation.
+A reserve from the **same** attempt never replaces another job's entry. Every job of one workflow run
+carries the same run id and attempt in its token, so a second reserve may be another live job, and
+replacing the first job's reservation would lose its spend. Both reservations are kept and both count,
+each settling under its own id.
+
+Two reserves with the same `jobKey` are not two jobs, though: the second is a retry of the first (see
+[`jobKey`](#jobkey)), so a ledger that reads the key answers it with the existing *unsettled*
+reservation. Without a `jobKey`, or against a ledger that ignores it, the consequence for a client
+stands: **do not repeat a reserve whose answer was lost.** The engine never does. A
+repeat holds a second reservation that, if it is never settled, stays counted in that day's and that
+week's totals. Run with the normal budgets instead and call `POST /v1/record` at the end: if the first
+reserve did reach the ledger, record settles that reservation.
 
 ### `POST /v1/settle`
 
-Request: `{"reservationId": "…", "spentUsd": 1.42, "calls": [ … ]}`. `reservationId` (string) and
-`spentUsd` (number) are required; `calls` is optional (see [Calls](#calls)).
+Request: `{"reservationId": "…", "spentUsd": 1.42, "calls": [ … ], "review": { … }}`. `reservationId`
+(string) and `spentUsd` (number) are required; `calls` is optional (see [Calls](#calls)) and so is
+`review` (see [The review counts](#the-review-counts)).
 
 200:
 
@@ -220,8 +234,8 @@ Request: `{"reservationId": "…", "spentUsd": 1.42, "calls": [ … ]}`. `reserv
 }
 ```
 
-Settling replaces the reservation's amount with `spentUsd` and stores the calls. It is idempotent:
-settling the same reservation again replaces the earlier amount and calls and returns a receipt for
+Settling replaces the reservation's amount with `spentUsd` and stores the calls and the review counts. It is idempotent:
+settling the same reservation again replaces the earlier amount, calls and review counts and returns a receipt for
 the new amount. A reservation that does not exist, or that belongs to another repository or
 account, answers 404 `{"reason":"not_found"}`. A ledger may count only what settled and what is
 still reserved, so a failed settle leaves the reservation counted at the reserved amount.
@@ -231,10 +245,10 @@ still reserved, so a failed settle leaves the reservation counted at the reserve
 Request:
 
 ```json
-{ "spentUsd": 0.9, "calls": [ … ], "trigger": "synchronize", "pr": 123, "reason": "unreserved" }
+{ "spentUsd": 0.9, "calls": [ … ], "trigger": "synchronize", "pr": 123, "jobKey": "6f1c2d9e-0b7a-4f53-9d1e-2a5b8c7d4e10", "review": { … }, "reason": "unreserved" }
 ```
 
-`spentUsd`, `trigger` and `reason` (exactly `"unreserved"`) are required. The engine uses it for a
+`spentUsd`, `trigger` and `reason` (exactly `"unreserved"`) are required. `jobKey` and `review` are optional. The engine uses it for a
 run that believes it reserved nothing, because the ledger was unreachable. 200:
 
 ```json
@@ -249,20 +263,21 @@ run that believes it reserved nothing, because the ledger was unreachable. 200:
 - `unreserved`: the run held none, so a new entry is stored. It counts in the day and week totals
   and is never refused.
 
-Record is idempotent per repository, run id and run attempt: calling it again replaces that entry
-(the amount, the calls and the trigger). A `pr` that is missing from the request keeps the stored one.
-When several entries share the repository, run id and attempt (every job of a run does), record
-settles the unsettled reservation first, because it is the one whose answer was lost, and otherwise
-the newest entry. The client reads only the status; any 200 is a success.
+Record is idempotent per repository, run id and run attempt, or per `jobKey` when it carries one
+(see below): calling it again replaces that entry (the amount, the calls, the review counts and the trigger). A `pr` that is missing from the request keeps the stored one.
+When several entries share the repository, run id and attempt (every job of a run does) and the
+record has no `jobKey`, record settles the unsettled reservation first, because it is the one whose
+answer was lost, and otherwise the newest entry. With a `jobKey` it considers only the entries of that
+key (see [`jobKey`](#jobkey)). The client reads only the status; any 200 is a success.
 
-**Limit of version 1: record carries no job identity.** The token names the run and the attempt, not
-the job. A record may therefore land on another job's entry of the same run and attempt and replace
-its amount and calls, whether that entry is settled or not. Three cases: the run's only entry is
-another job's settled reservation, which the record overwrites; job A is still running and job B,
-whose reserve never reached the ledger, records first, which settles A's live reservation with B's
-amount (A's later settle then replaces it, and B's spend is gone); and two jobs that both failed to
-reserve both record, so the second replaces the first one's `unreserved` entry. A client-chosen
-idempotency key would tell the jobs apart; version 1 does not have one.
+**Without a `jobKey`, record carries no job identity.** The token names the run and the attempt, not
+the job. A record with no `jobKey` may therefore land on another job's entry of the same run and
+attempt and replace its amount and calls, whether that entry is settled or not. Three cases: the run's
+only entry is another job's settled reservation, which the record overwrites; job A is still running
+and job B, whose reserve never reached the ledger, records first, which settles A's live reservation
+with B's amount (A's later settle then replaces it, and B's spend is gone); and two jobs that both
+failed to reserve both record, so the second replaces the first one's `unreserved` entry. The `jobKey`
+below is what tells the jobs apart.
 
 ### `GET /v1/today`
 
@@ -310,9 +325,16 @@ entry:
   "run_id": "42", "run_attempt": "1", "trigger": "synchronize", "forced": false,
   "state": "settled", "reservedUsd": 3, "settledUsd": 1.42,
   "created_at": "2026-11-12T10:00:00.000Z", "settled_at": "2026-11-12T10:04:00.000Z",
-  "calls": [ … ]
+  "calls": [ … ],
+  "review": { … }
 }
 ```
+
+`review` is optional: an entry has it only when the run sent valid review counts and the ledger kept
+them. A client must read an entry with no `review` (a run from an older engine, a thread reply, an
+answer, a failed run, or a ledger that does not store it) and must ignore a `review` it does not
+understand. The client on `main` (`src/ledger-read/types.ts`) reads only the fields it lists, so a
+newer ledger's `review` and an older ledger's lack of it both leave it working.
 
 Entries are ordered by `created_at`, then by insertion order. `settledUsd` and `settled_at` are
 `null` until settled. `state` is one of:
@@ -329,6 +351,78 @@ Entries are ordered by `created_at`, then by insertion order. `settledUsd` and `
 No authentication. 200 `{"alg": "Ed25519", "jwk": { … }, "pem": "-----BEGIN PUBLIC KEY-----…"}`:
 the key that verifies receipts, as a JWK and as an SPKI PEM. A ledger whose key is missing or
 invalid answers 500 `{"reason":"misconfigured","detail":"…"}`.
+
+## Additions to version 1
+
+Two optional additions, made without a version bump because a ledger that ignores them stays correct.
+An engine that predates them sends neither; a ledger that predates them ignores both.
+
+### `jobKey`
+
+`jobKey` is optional on `POST /v1/reserve` and `POST /v1/record`. It is a string that matches
+`^[A-Za-z0-9_-]{1,64}$`. The engine generates one UUID per engine process and sends the same value on
+every reserve and record of that process, so it names one job of a workflow run. A ledger that reads it:
+
+- **Record.** Replaces only an entry that has the same repository, run id, run attempt **and** `jobKey`.
+  With no such entry it stores a new `unreserved` one. A record can no longer overwrite another job's
+  entry of the same run and attempt. A record with no `jobKey` keeps the older behaviour above.
+- **Reserve.** A second reserve with the same repository, run id, attempt and `jobKey` as an
+  *unsettled* entry is a retry of the same job: it answers with that entry's reservation instead of
+  holding a second one. An entry that is already settled is never reused: the same key then holds a new
+  reservation. Reserves with different keys, or with no key, are kept side by side as before.
+- A `jobKey` that does not match the pattern is a bad request (400) like any other malformed field, or
+  may be ignored; the engine never sends one.
+
+The key is not a secret and not an identity: the token still decides the repository and the account.
+
+### The review counts
+
+`review` is optional on `POST /v1/settle` and `POST /v1/record`. It says what kind of review the run
+was and how many findings it had, so a ledger can report outcomes next to dollars.
+
+```json
+{
+  "schema": 1,
+  "engineVersion": "2.4.1",
+  "mode": "patrol",
+  "effort": "high",
+  "status": "complete",
+  "notReviewedReason": null,
+  "findings": { "blocker": 0, "fix": 2, "consider": 1, "info": 0, "muted": 0 },
+  "verifier": { "kept": 3, "dropped": 1, "degraded": 0, "moved": 1, "inconclusive": 0 },
+  "squad": { "tier": "standard", "specialists": 2, "escalated": true }
+}
+```
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `schema` | `1`, required | The version of this object. |
+| `engineVersion` | string, optional | The engine's version, at most 40 characters of `A-Z a-z 0-9 . _ + -`. |
+| `mode` | string, optional | The review mode: `patrol`. |
+| `effort` | string, optional | The effort setting, at most 20 characters of `A-Z a-z 0-9 _ -`. |
+| `status` | string, required | `complete`, `partial`, `scoped` or `not-reviewed`. |
+| `notReviewedReason` | string or `null`, optional | With `not-reviewed`: `billing`, `auth`, `rate_limit`, `ceiling`, `limit`, `size_gate`, `turn_limit`, `timeout` or `budget`. |
+| `findings` | object, required | Counts of `blocker`, `fix`, `consider`, `info` and `muted` (hidden by a memory exception). All five are present. |
+| `verifier` | object or `null`, optional | Counts of the verifier's outcomes: `kept`, `dropped`, `degraded`, `moved`, `inconclusive`. `null` when the verifier was on but did not answer (nothing to check, skipped for budget, or failed): its unreached candidates are not counted as kept. Absent when verification is off. |
+| `squad` | object or `null`, optional | The adaptive squad: `tier` (`light`, `standard` or `exhaustive`), and optionally `specialists` (a count) and `escalated` (boolean). |
+
+**What the engine sends.** Only a review that produced output sends `review`, on the settle (or on the
+record, when the reserve could not be made). A run with no `review`: a question answer, a thread reply,
+a grant below what a call needs, a run that failed with an error, and a run whose calls returned no
+output. A review that completes with no findings sends `review` with every count at zero: nothing found
+is a result.
+
+**What it never holds.** Every number is a non-negative integer of at most 100,000 and every word comes
+from a closed list above. No finding title or text, file path, diff, pull request title or credential
+is in it, and the client rebuilds the object from these fields only, so nothing else can ride along.
+
+**What a ledger does with it.** It must not refuse a request because of `review`. A `review` that is
+malformed (a wrong type, a count outside 0 to 100,000, a word outside its list, a `schema` it does not
+know) is dropped and the entry stores none: the settle or record still succeeds and the receipt is
+the same. Answer 200, never 400, for a bad `review`. An implementation may store less than is listed.
+
+**The receipt does not change.** The signed payload stays exactly
+`{ account, repository, run_id, usd, day }`; `review` and `jobKey` are not in it.
 
 ## Calls
 
@@ -357,6 +451,7 @@ The field names are those of the `wachiman-cost` log line (`ledgerCall` in `src/
 - **Text.** `trigger` and every text field of a call are at most 200 characters; longer is 400.
 - **Calls.** At most 200 per settle or record; more is 400.
 - **`pr`.** A positive integer; anything else is 400.
+- **`review` and `jobKey`.** A malformed `review` is dropped, never a 400 (see [Additions to version 1](#additions-to-version-1)). A `jobKey` outside `^[A-Za-z0-9_-]{1,64}$` is a 400 or is ignored, as the ledger chooses.
 - **Entries range.** At most 92 days per `GET /v1/entries`.
 
 A 400 body is `{"reason":"bad_request","detail":"…"}`.

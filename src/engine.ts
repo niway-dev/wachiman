@@ -162,6 +162,7 @@ import {
   LedgerRefused,
   LedgerUnavailable,
   defaultCurl,
+  engineJobKey,
   receiptFooter,
   record as ledgerRecord,
   requestIdToken,
@@ -170,6 +171,7 @@ import {
   type CurlFn,
   type LedgerEnv,
   type Refusal,
+  type ReviewMetrics,
 } from "./ledger";
 import {
   EVIDENCE_CAPS,
@@ -3200,6 +3202,8 @@ export interface SpendGrant {
   costsFrom: number;
   trigger: string;
   pr: number;
+  /** This engine process's job key (`engineJobKey`), sent on reserve and on the record of an unreserved run. */
+  jobKey: string;
 }
 
 /** Written where the receipt would be when a repository skips the ledger. */
@@ -3389,6 +3393,7 @@ export function spendReserve(deps: Deps, repo: string, pr: number, headSha: stri
     costsFrom: deps.costs?.length ?? 0,
     trigger: config.trigger ?? "cli",
     pr,
+    jobKey: engineJobKey(),
   };
   if (!config.ledgerUrl) return { kind: "none", ...open };
   // Laptop runs are not counted against the limit: `WACHIMAN_LEDGER_URL` there is the read side's
@@ -3418,6 +3423,7 @@ export function spendReserve(deps: Deps, repo: string, pr: number, headSha: stri
         trigger: open.trigger,
         forced,
         pr,
+        jobKey: open.jobKey,
       },
       curl,
     );
@@ -3475,9 +3481,10 @@ export function spendReserve(deps: Deps, repo: string, pr: number, headSha: stri
  * run. After a reservation: the signed receipt (a failed settle leaves the reservation counted at
  * the reserved amount, and the job summary says so). After an unreachable ledger: the run is
  * recorded once, apart from reserved runs; the footer says it was not counted, and the job summary
- * says whether it was recorded. A forced run's lines also carry the forced footer.
+ * says whether it was recorded. A forced run's lines also carry the forced footer. `review` is the
+ * counts of a review that produced output (`reviewMetricsOf`); every other settle omits it.
  */
-export function spendSettle(deps: Deps, grant: SpendGrant, spentUsd: number): string | null {
+export function spendSettle(deps: Deps, grant: SpendGrant, spentUsd: number, review?: ReviewMetrics): string | null {
   const { ledgerUrl } = deps.config;
   if (grant.kind === "bypassed") return `${LEDGER_BYPASSED_NOTE}\n\n${LEDGER_BYPASSED_FOOTER}`;
   if (grant.kind === "none" || !ledgerUrl) return null;
@@ -3488,7 +3495,7 @@ export function spendSettle(deps: Deps, grant: SpendGrant, spentUsd: number): st
       ledgerRecord(
         ledgerUrl,
         requestIdToken(deps.ledgerEnv ?? process.env, ledgerUrl, curl),
-        { spentUsd, calls, trigger: grant.trigger, pr: grant.pr },
+        { spentUsd, calls, trigger: grant.trigger, pr: grant.pr, jobKey: grant.jobKey, ...(review ? { review } : {}) },
         curl,
       );
       ledgerNote(
@@ -3507,7 +3514,7 @@ export function spendSettle(deps: Deps, grant: SpendGrant, spentUsd: number): st
   try {
     // A fresh token: a long run can outlive the one `spendReserve` used.
     const token = requestIdToken(deps.ledgerEnv ?? process.env, ledgerUrl, curl);
-    const { receipt, signature } = ledgerSettle(ledgerUrl, token, grant.reservationId!, spentUsd, calls, curl);
+    const { receipt, signature } = ledgerSettle(ledgerUrl, token, grant.reservationId!, spentUsd, calls, curl, review);
     const line = receiptFooter(receipt, signature);
     return grant.forced ? `${line}\n\n${LEDGER_FORCED_FOOTER}` : line;
   } catch (error) {
@@ -3518,6 +3525,39 @@ export function spendSettle(deps: Deps, grant: SpendGrant, spentUsd: number): st
     );
     return grant.forced ? LEDGER_FORCED_FOOTER : null;
   }
+}
+
+/**
+ * What a review says about itself, for the ledger (docs/ledger-api.md, `review`): counts and closed words only. Never a finding's
+ * title, body or path, a diff or a pull request title. `scoped` is a review of named paths. Findings are counted as the
+ * review stands after the verifier and the ranker; `muted` are the ones a repository memory exception hid. Only a review
+ * that produced output has these: the caller sends none for a run without output, a thread reply or an answer.
+ */
+export function reviewMetricsOf(result: ReviewResult, scoped: boolean): ReviewMetrics {
+  const findings = { blocker: 0, fix: 0, consider: 0, info: 0, muted: result.muted?.length ?? 0 };
+  for (const f of result.findings) if (f.severity in findings) findings[f.severity] += 1;
+  const reviewed = new Set(result.coverage.reviewed);
+  const status = scoped ? "scoped" : result.coverage.expected.some((f) => !reviewed.has(f)) ? "partial" : "complete";
+  const { mode } = result.provider;
+  const metrics: ReviewMetrics = { schema: 1, engineVersion: result.engine.version, status, notReviewedReason: null, findings };
+  if (mode && (REVIEW_MODES as readonly string[]).includes(mode)) metrics.mode = mode as ReviewMode;
+  if (result.provider.effort) metrics.effort = result.provider.effort;
+  // Only a verifier that answered counts. One that found nothing to check, was skipped or failed did not run: its
+  // candidates stay `kept` as unreached, which would read as findings it supported.
+  const v = result.verification;
+  if (v?.status === "verified" || v?.status === "partial") {
+    const n = (outcome: string) => v.entries.filter((e) => e.outcome === outcome && !e.unreached).length;
+    metrics.verifier = { kept: n("kept"), dropped: n("dropped"), degraded: n("degraded"), moved: n("moved"), inconclusive: v.inconclusive };
+  } else if (v) metrics.verifier = null;
+  const e = result.escalation;
+  if (e) {
+    metrics.squad = {
+      tier: e.tier,
+      ...(e.specialists === undefined ? {} : { specialists: e.specialists }),
+      ...(e.escalated === undefined ? {} : { escalated: e.escalated }),
+    };
+  }
+  return metrics;
 }
 
 /**
@@ -6205,7 +6245,9 @@ export async function review(
   const result = await settledOnError(deps, grant, () => reviewChange(input, options, deps));
   const { usage, costUsdEstimate: spent } = result.execution;
   const operation: Operation = since ? "re-review" : "review";
-  const receiptLine = spendSettle(deps, grant, spent) ?? undefined;
+  // A run with no usable batch output sends no review: its counts would say "found nothing" about a review that never happened.
+  const metrics = result.execution.callsWithOutput === 0 ? undefined : reviewMetricsOf(result, paths.length > 0);
+  const receiptLine = spendSettle(deps, grant, spent, metrics) ?? undefined;
 
   if (result.execution.callsWithOutput === 0) {
     // A failed automatic run still spent money: its notice carries the cost line the ceiling sums.

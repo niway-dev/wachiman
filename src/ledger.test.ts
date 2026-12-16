@@ -9,9 +9,12 @@ import {
   LedgerRefused,
   LedgerBadAnswer,
   LedgerUnavailable,
+  JOB_KEY_PATTERN,
   canonicalReceipt,
+  cleanReview,
   curlConfig,
   defaultCurl,
+  engineJobKey,
   readReceipt,
   receiptFooter,
   record,
@@ -21,6 +24,7 @@ import {
   verifyReceipt,
   type CurlFn,
   type Receipt,
+  type ReviewMetrics,
 } from "./ledger";
 
 /** A scripted curl: records every call and answers with a body and an HTTP status. */
@@ -466,5 +470,109 @@ describe("secrets and payloads stay out of the argument list", () => {
       server.kill();
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("the job key and the review metrics", () => {
+  const URL = "https://ledger.example";
+  const metrics: ReviewMetrics = {
+    schema: 1,
+    engineVersion: "2.4.1",
+    mode: "patrol",
+    effort: "high",
+    status: "complete",
+    notReviewedReason: null,
+    findings: { blocker: 1, fix: 2, consider: 3, info: 4, muted: 0 },
+    verifier: { kept: 5, dropped: 1, degraded: 0, moved: 2, inconclusive: 1 },
+    squad: { tier: "standard", specialists: 2, escalated: true },
+  };
+  const sent = (stdins: (string | undefined)[]) => JSON.parse(bodyOf(stdins[0])) as Record<string, unknown>;
+
+  test("one engine process has one job key, and it fits the contract's pattern", () => {
+    expect(engineJobKey()).toBe(engineJobKey());
+    expect(engineJobKey()).toMatch(JOB_KEY_PATTERN);
+    expect("a".repeat(64)).toMatch(JOB_KEY_PATTERN);
+    expect("a".repeat(65)).not.toMatch(JOB_KEY_PATTERN);
+  });
+
+  test("reserve and record carry a valid job key; a key outside the pattern is not sent", () => {
+    const reserved = fakeCurl(200, JSON.stringify({ reservationId: "r1", grantedUsd: 2, accountLeftUsd: 4, day: "d", week: "w" }));
+    reserve(URL, "tok", { wantedUsd: 3, trigger: "opened", forced: false, jobKey: "job_1-A" }, reserved.curl);
+    expect(sent(reserved.stdins).jobKey).toBe("job_1-A");
+    const bad = fakeCurl(200, JSON.stringify({ reservationId: "r1", grantedUsd: 2, accountLeftUsd: 4, day: "d", week: "w" }));
+    reserve(URL, "tok", { wantedUsd: 3, trigger: "opened", forced: false, jobKey: "has space" }, bad.curl);
+    expect(sent(bad.stdins)).not.toHaveProperty("jobKey");
+    const recorded = fakeCurl(200, "{}");
+    record(URL, "tok", { spentUsd: 0.5, calls: [], trigger: "opened", jobKey: "job_1-A" }, recorded.curl);
+    expect(sent(recorded.stdins)).toEqual({ spentUsd: 0.5, calls: [], trigger: "opened", jobKey: "job_1-A", reason: "unreserved" });
+  });
+
+  test("settle and record carry the review metrics; without them the bodies are what they were", () => {
+    const settled = fakeCurl(200, JSON.stringify({ receipt, signature: "c2ln" }));
+    settle(URL, "tok", "r1", 1.25, [CALL], settled.curl, metrics);
+    expect(sent(settled.stdins)).toEqual({ reservationId: "r1", spentUsd: 1.25, calls: [CALL], review: metrics });
+    const recorded = fakeCurl(200, "{}");
+    record(URL, "tok", { spentUsd: 0.5, calls: [], trigger: "opened", review: metrics }, recorded.curl);
+    expect(sent(recorded.stdins).review).toEqual(metrics);
+    const plain = fakeCurl(200, JSON.stringify({ receipt, signature: "c2ln" }));
+    settle(URL, "tok", "r1", 1.25, [CALL], plain.curl);
+    expect(sent(plain.stdins)).toEqual({ reservationId: "r1", spentUsd: 1.25, calls: [CALL] });
+  });
+
+  test("a review with zero counts is still sent: nothing found is a result, not a gap", () => {
+    const zero: ReviewMetrics = { schema: 1, status: "complete", findings: { blocker: 0, fix: 0, consider: 0, info: 0, muted: 0 } };
+    const settled = fakeCurl(200, JSON.stringify({ receipt, signature: "c2ln" }));
+    settle(URL, "tok", "r1", 0.2, [], settled.curl, zero);
+    expect(sent(settled.stdins).review).toEqual(zero);
+  });
+
+  test("the review is rebuilt from known fields only: an extra field never leaves the machine", () => {
+    const dirty = {
+      ...metrics,
+      title: "Hardcoded API key in auth.ts",
+      path: "src/auth.ts",
+      findings: { ...metrics.findings, body: "secret text" },
+      verifier: { ...metrics.verifier!, reason: "read src/x.ts" },
+      squad: { ...metrics.squad!, playbooks: ["security"] },
+    } as unknown as ReviewMetrics;
+    expect(cleanReview(dirty)).toEqual(metrics);
+    const json = JSON.stringify(cleanReview(dirty));
+    for (const leak of ["API key", "src/auth.ts", "secret text", "src/x.ts", "security"]) expect(json).not.toContain(leak);
+  });
+
+  test("a count that is not a non-negative integer of at most 100000 drops the whole review", () => {
+    const withFindings = (findings: unknown) => ({ ...metrics, findings }) as unknown as ReviewMetrics;
+    const base = metrics.findings;
+    expect(cleanReview(withFindings({ ...base, blocker: 100_000 }))?.findings.blocker).toBe(100_000);
+    for (const bad of [-1, 1.5, 100_001, Number.NaN, Number.POSITIVE_INFINITY, "3", null])
+      expect(cleanReview(withFindings({ ...base, fix: bad }))).toBeUndefined();
+    expect(cleanReview(withFindings({ blocker: 1 }))).toBeUndefined();
+    expect(cleanReview({ ...metrics, verifier: { ...metrics.verifier!, kept: -1 } })).toBeUndefined();
+    expect(cleanReview({ ...metrics, squad: { tier: "standard", specialists: 1.5 } })).toBeUndefined();
+    expect(cleanReview({ ...metrics, squad: { tier: "standard", escalated: "yes" as never } })).toBeUndefined();
+  });
+
+  test("a status, mode, reason or tier outside its closed set drops the review; an odd optional string is left out", () => {
+    expect(cleanReview({ ...metrics, status: "done" as never })).toBeUndefined();
+    expect(cleanReview({ ...metrics, schema: 2 as never })).toBeUndefined();
+    expect(cleanReview({ ...metrics, mode: "freeform" as never })).toBeUndefined();
+    expect(cleanReview({ ...metrics, notReviewedReason: "because" as never })).toBeUndefined();
+    expect(cleanReview({ ...metrics, squad: { tier: "huge" as never } })).toBeUndefined();
+    const odd = cleanReview({ ...metrics, engineVersion: "2.4.1 /home/me/secret", effort: "x".repeat(100) });
+    expect(odd).toBeDefined();
+    expect(odd).not.toHaveProperty("engineVersion");
+    expect(odd).not.toHaveProperty("effort");
+  });
+
+  test("an invalid review is left out of the request, and the request still goes", () => {
+    const settled = fakeCurl(200, JSON.stringify({ receipt, signature: "c2ln" }));
+    settle(URL, "tok", "r1", 1, [], settled.curl, { ...metrics, status: "nope" as never });
+    expect(sent(settled.stdins)).toEqual({ reservationId: "r1", spentUsd: 1, calls: [] });
+  });
+
+  test("the receipt's signed payload keeps its five keys whatever a review says", () => {
+    expect(new TextDecoder().decode(canonicalReceipt(receipt))).toBe(
+      '{"account":"acct","repository":"o/r","run_id":"42","usd":1.25,"day":"2026-11-06"}',
+    );
   });
 });
