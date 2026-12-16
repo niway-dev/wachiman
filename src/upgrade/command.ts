@@ -298,10 +298,12 @@ export function selectChannelTarget(
     stable.major === installed.major &&
     stable.minor === installed.minor &&
     stable.patch === installed.patch;
-  if (stable !== undefined && (nextV === undefined || compareVersions(stable, nextV) >= 0 || sameLine))
+  if (stable !== undefined && (sameLine || (nextV !== undefined && compareVersions(stable, nextV) >= 0)))
     return { channel: "latest", version: latest!, graduated };
   if (nextV !== undefined) return { channel: "next", version: next!, graduated: false };
-  if (latestV !== undefined) return { channel: "latest", version: latest!, graduated };
+  // `next` could not be read: only graduate when a newer stable release already superseded this pre-release.
+  if (graduated && stable !== undefined && installed !== undefined && compareVersions(stable, installed) > 0)
+    return { channel: "latest", version: latest!, graduated: true };
   return undefined;
 }
 
@@ -328,10 +330,13 @@ export function runUpgrade(opts: UpgradeOptions, io: Io, deps: UpgradeDeps): num
     const { latest, next, chosen } = chooseTarget();
     io.stdout(`Installed: v${deps.version}\n`);
     if (chosen === undefined) {
+      if (shown(latest) !== undefined) io.stdout(`Latest:    ${shown(latest)}\n`);
       io.stderr(
-        useNext
-          ? "wachiman: could not read the next or latest version from the npm registry."
-          : "wachiman: could not read the latest version from the npm registry.",
+        useNext && shown(latest) !== undefined
+          ? "wachiman: could not read the next version from the npm registry."
+          : useNext
+            ? "wachiman: could not read the next or latest version from the npm registry."
+            : "wachiman: could not read the latest version from the npm registry.",
       );
       return 1;
     }
@@ -375,18 +380,20 @@ export function runUpgrade(opts: UpgradeOptions, io: Io, deps: UpgradeDeps): num
     if (plan.kind === "refused") {
       io.stdout(`The CLI is not upgraded: ${plan.reason}.\n`);
     } else {
-      const chosen = opts.to === undefined ? chooseTarget().chosen : undefined;
+      const picked = opts.to === undefined ? chooseTarget() : undefined;
+      const chosen = picked?.chosen;
       const found = opts.to === undefined ? chosen?.version : opts.to.slice(1);
       if (found === undefined) {
+        const missing = useNext && shown(picked?.latest) !== undefined ? "next" : useNext ? "next or latest" : "latest";
         io.stderr(
-          `wachiman: could not read the ${useNext ? "next or latest" : "latest"} version from the npm registry; nothing changed. Pass --to vX.Y.Z to choose one.`,
+          `wachiman: could not read the ${missing} version from the npm registry; nothing changed. Pass --to vX.Y.Z to choose one.`,
         );
         return 1;
       }
       const channel = chosen?.channel ?? "latest";
       if (current !== undefined && compareVersions(parseTag(found)!, current) <= 0) {
         io.stdout(`The CLI is already on v${deps.version}${opts.to ? ` (newer than or equal to ${opts.to})` : ""}; nothing to install.\n`);
-        target ??= `v${found}`;
+        target ??= opts.to ?? `v${deps.version}`;
       } else {
         const run = opts.to === undefined ? withSpec(plan, channel) : plan;
         if (chosen?.graduated)
@@ -497,8 +504,8 @@ function majorLine(file: string, ref: string, target: string): { text: string; f
   const major = parseMajor(ref)!;
   const targetTag = parseTag(target);
   const newer = targetTag?.major ?? 0;
-  // A floating `v2` does not exist until stable 2.0.0, so a pre-release of a new major is pinned exactly.
-  if (major < newer && targetTag !== undefined && isPrerelease(targetTag))
+  // A floating `v2` does not exist until stable 2.0.0, so a pre-release of a new major's `.0.0` is pinned exactly.
+  if (major < newer && targetTag !== undefined && isPrerelease(targetTag) && targetTag.minor === 0 && targetTag.patch === 0)
     return {
       text: `  ${file}: follows ${ref}; ${target} is a new major pre-release, edit the line by hand to pin @${target}`,
       followed: false,

@@ -683,11 +683,13 @@ describe("selectChannelTarget", () => {
     expect(pick("1.2.0", "2.0.0", "2.0.0-beta.5")).toEqual({ channel: "latest", version: "2.0.0", graduated: false });
   });
 
-  test("it falls back to what can be read", () => {
-    expect(pick("2.0.0-beta.4", "2.0.0", undefined)).toMatchObject({ channel: "latest", version: "2.0.0" });
+  test("it handles partial lookups without masking a failed next check", () => {
+    expect(pick("2.0.0-beta.4", "2.0.0", undefined)).toMatchObject({ channel: "latest", version: "2.0.0", graduated: true });
+    expect(pick("2.0.0-beta.4", "2.1.0", undefined)).toMatchObject({ channel: "latest", version: "2.1.0", graduated: true });
     expect(pick("2.0.0-beta.4", undefined, "2.0.0-beta.5")).toMatchObject({ channel: "next" });
     expect(pick("2.0.0-beta.4", "not-a-version", "2.0.0-beta.5")).toMatchObject({ channel: "next" });
-    expect(pick("2.0.0-beta.4", "1.20.0", undefined)).toMatchObject({ channel: "latest", version: "1.20.0" });
+    expect(pick("2.0.0-beta.4", "1.20.0", undefined)).toBeUndefined();
+    expect(pick("1.20.0", "1.20.0", undefined)).toBeUndefined();
     expect(pick("2.0.0-beta.4", undefined, undefined)).toBeUndefined();
     expect(pick(undefined, "1.3.0", "2.0.0-beta.1")?.channel).toBe("next");
   });
@@ -744,11 +746,18 @@ describe("runUpgrade on the next channel", () => {
     expect(r.read("a.yml")).toContain("@v2.0.0-beta.4");
   });
 
-  test("a pre-release install never falls back to an older latest", () => {
+  test("a failed next lookup while latest is older exits 1 instead of claiming up to date", () => {
     const r = rig({ "a.yml": caller("v2.0.0-beta.4") });
-    expect(r.go({}, beta({ next: () => undefined }))).toBe(0);
+    expect(r.go({}, beta({ next: () => undefined }))).toBe(1);
     expect(r.runs).toEqual([]);
     expect(r.read("a.yml")).toContain("@v2.0.0-beta.4");
+    expect(r.err.join("")).toContain("could not read the next version");
+
+    const check = rig({});
+    expect(check.go({ check: true }, beta({ next: () => undefined }))).toBe(1);
+    expect(check.out.join("")).toContain("Latest:    v1.20.0");
+    expect(check.out.join("")).not.toContain("You are up to date");
+    expect(check.err.join("")).toContain("could not read the next version");
   });
 
   test("nothing readable exits 1 and changes nothing", () => {

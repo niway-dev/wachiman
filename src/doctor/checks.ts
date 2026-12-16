@@ -642,10 +642,11 @@ export const CHECKS: DoctorCheck[] = [
         );
       }
       if (behind.length > 0) {
-        // The floating `v2` tag does not exist until stable 2.0.0, so a pre-release install is pinned exactly.
-        const move = isPrerelease(installed)
-          ? `pin @v${version} (the floating v${installed.major} tag does not exist until stable ${installed.major}.0.0)`
-          : `move to v${installed.major}`;
+        // The floating `v2` tag does not exist until stable 2.0.0, so a pre-release of a new major's `.0.0` is pinned exactly.
+        const move =
+          isPrerelease(installed) && installed.minor === 0 && installed.patch === 0
+            ? `pin @v${version} (the floating v${installed.major} tag does not exist until stable ${installed.major}.0.0)`
+            : `move to v${installed.major}`;
         return row(
           "warn",
           `${list(behind)} follows an older major version than the installed v${version}: edit the line by hand to ${move}${unreadableNote}`,
