@@ -727,7 +727,7 @@ The choice lives in `~/.wachiman/telemetry.json` (`WACHIMAN_HOME`), never in a r
 ### `upgrade`
 
 ```
-wachiman upgrade [--check] [--repo-only] [--to <version>] [--repo-dir <dir>]
+wachiman upgrade [--check] [--next] [--repo-only] [--to <version>] [--repo-dir <dir>]
 ```
 
 A caller that follows the major tag (`uses: niway-dev/wachiman/.github/workflows/review.yml@v1`, the default) already
@@ -742,24 +742,35 @@ an exact release (`@v1.26.0`) never gets a new release without a change you revi
    names the path and says to update it with that tool, then run `wachiman upgrade --repo-only`. On
    Windows the package manager is started through a shell so that `npm.cmd` and `bun.cmd` are found. The package manager runs with your terminal. A clone or a `wachiman-dev`
    build is never upgraded: the command says to `git pull` or run `scripts/dev-build.sh`. A CLI that is already on the
-   latest version installs nothing. When a release between the installed one and the new one adds data collection, the
+   latest version installs nothing. A CLI installed from a pre-release (`2.0.0-beta.4`) follows the `next` dist-tag instead:
+   it reads `next` and `latest`, installs `wachiman@next` while `next` is the newer line, and graduates to `wachiman@latest`
+   once the stable release is at least as new as `next` or is the stable release of the same `major.minor.patch` (`2.0.0`
+   for `2.0.0-beta.4`), so `beta.4`, `beta.5` and `2.0.0` need only plain `wachiman upgrade`. When a release between the installed one and the new one adds data collection, the
    command prints a notice for it under `Data collection changes in this upgrade:` before it installs, and `--check` prints it
    too. It prints nothing when no release does, and today none does. Without `--to`, the notices come from the same request that reads the latest version, so if it fails the command stops with "could not read the latest version" and changes nothing. With `--to`, the command makes this one registry request too, to read the notices of the release you chose; if that lookup fails (the registry cannot be reached or answers with something unreadable), it prints one line on stderr saying so and carries on with the upgrade.
 2. **The repository.** In the current git repository it rewrites the `@<tag>` of every such `uses:` line in
    `.github/workflows/*.yml` to the new version and prints the files it changed and the commands to commit them
    (`git add …`, `git commit -m "chore: pin Wachiman to vX.Y.Z"`). The rest of each file stays byte for byte the same,
    and nothing is committed. A caller on a major tag (`@v1`) is reported as following it and is not a problem; the output
-   mentions it as something to edit only when the target is a newer major version. A pin that is a commit SHA, a branch
-   or a pre-release is listed and left alone, and a pin newer than the target is never moved down.
+   mentions it as something to edit only when the target is a newer major version. A pin that is a commit SHA or a branch
+   is listed and left alone. An exact pre-release pin (`@v2.0.0-beta.N`) is compared like a release tag and moves to a
+   newer pre-release or to the stable release (`v2.0.0-beta.2` < `v2.0.0-beta.10` < `v2.0.0`), and a pin newer than the
+   target is never moved down. A caller on `@v1` is told to edit the line by hand to pin the exact pre-release tag, never
+   to `@v2`: the floating `v2` tag does not exist until stable 2.0.0.
 
 If step 1 is skipped (a clone, or an install this command does not drive), step 2 runs only when you pass `--to`;
 otherwise it is skipped and the output says why. If step 1 fails, step 2 does not run, even with `--to`: the pins stay.
 When a pin moves across a major version, the output asks you to read the release notes before committing.
 
-- `--check` prints the installed and the latest version and changes nothing.
+- `--check` prints the installed and the latest version and changes nothing. On a pre-release install, or with `--next`,
+  it also prints the `next` version, says when the stable release has replaced the pre-release you are on, and reads the
+  data-collection notices of the channel it would install.
+- `--next` follows the `next` dist-tag from a stable install: `bun add -g wachiman@next` or `npm install -g wachiman@next`.
+  It works with `--check`, moves to the stable `latest` instead when that is at least as new as `next`, and cannot be
+  combined with `--to` or `--repo-only`.
 - `--repo-only` skips step 1 and pins the installed version (or `--to`); use it after upgrading the CLI another way, or
   when `wachiman doctor` reports the `workflow-pin` row as older than the CLI.
-- `--to <version>` (`v1.2.3`) installs that release instead of the latest and pins it. It never downgrades the
+- `--to <version>` (`v1.2.3` or `v2.0.0-beta.5`) installs that release instead of the latest and pins it. It never downgrades the
   CLI: when the installed version is the same or newer, nothing is installed and only the pins move to the version
   you named (a pin newer than it is still never moved down). If the install fails, for example for a version that
   does not exist, the pins stay where they were and the exit code is 1; with `--repo-only --to` no install is

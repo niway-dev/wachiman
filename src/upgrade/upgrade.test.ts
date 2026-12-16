@@ -12,10 +12,11 @@ import {
   parseUpgradeArgs,
   planCliUpgrade,
   runUpgrade,
+  selectChannelTarget,
   type UpgradeDeps,
   type UpgradeOptions,
 } from "./command";
-import { classifyRef, rewritePins } from "./pin";
+import { classifyRef, compareVersions, formatTag, formatVersion, isPrerelease, parseTag, rewritePins, type SemVer } from "./pin";
 
 const scratch: string[] = [];
 const temp = () => {
@@ -41,8 +42,8 @@ describe("rewritePins", () => {
       ["a".repeat(40), "sha"],
       ["main", "other"],
       ["v1", "major"],
-      ["v1.2.0-rc.1", "other"],
       ["v2.0.0", "newer"],
+      ["v2.0.0-beta.1", "newer"],
     ] as const) {
       const text = caller(ref);
       const out = rewritePins(text, "v1.3.0");
@@ -52,6 +53,37 @@ describe("rewritePins", () => {
     expect(classifyRef("v1.3.0")).toBe("tag");
     expect(classifyRef("v1")).toBe("major");
     expect(classifyRef("v1.3")).toBe("other");
+    expect(classifyRef("v2.0.0-beta.4")).toBe("prerelease");
+    expect(classifyRef("v1.2.0-rc.1")).toBe("prerelease");
+    expect(classifyRef("v2.0.0-beta.4-dev-abc1234")).toBe("other");
+  });
+
+  test("moves an older pre-release pin to a newer pre-release or to the stable release, and never downgrades", () => {
+    const text = caller("v2.0.0-beta.4");
+    expect(rewritePins(text, "v2.0.0-beta.5")).toEqual({
+      text: text.replace("@v2.0.0-beta.4", "@v2.0.0-beta.5"),
+      outcomes: [{ kind: "rewritten", from: "v2.0.0-beta.4" }],
+    });
+    expect(rewritePins(text, "v2.0.0").text).toBe(text.replace("@v2.0.0-beta.4", "@v2.0.0"));
+    expect(rewritePins(caller("v2.0.0-beta.2"), "v2.0.0-beta.10").outcomes).toEqual([{ kind: "rewritten", from: "v2.0.0-beta.2" }]);
+    expect(rewritePins(text, "v2.0.0-beta.4")).toEqual({ text, outcomes: [{ kind: "current" }] });
+    expect(rewritePins(text, "v2.0.0-beta.3")).toEqual({ text, outcomes: [{ kind: "newer", from: "v2.0.0-beta.4" }] });
+    for (const ref of ["v2.0.0", "v2.0.0-beta.10"]) {
+      const held = caller(ref);
+      expect(rewritePins(held, "v2.0.0-beta.9").text).toBe(held);
+    }
+    expect(rewritePins(caller("v1.9.0"), "v2.0.0-beta.1").outcomes).toEqual([{ kind: "rewritten", from: "v1.9.0" }]);
+  });
+
+  test("a pre-release target leaves @v1, a SHA and a branch alone", () => {
+    for (const [ref, kind] of [
+      ["v1", "major"],
+      ["a".repeat(40), "sha"],
+      ["main", "other"],
+    ] as const) {
+      const text = caller(ref);
+      expect(rewritePins(text, "v2.0.0-beta.5")).toEqual({ text, outcomes: [{ kind, from: ref }] });
+    }
   });
 
   test("an equal pin is current, and a different action is never touched", () => {
@@ -68,13 +100,98 @@ describe("rewritePins", () => {
   });
 });
 
+const v = (ref: string): SemVer => {
+  const tag = parseTag(ref);
+  if (!tag) throw new Error(`${ref} did not parse`);
+  return tag;
+};
+
+describe("parseTag and compareVersions", () => {
+  test("reads stable and pre-release tags with or without the v", () => {
+    expect(parseTag("v1.2.3")).toEqual({ major: 1, minor: 2, patch: 3, prerelease: [] });
+    expect(parseTag("1.2.3")).toEqual({ major: 1, minor: 2, patch: 3, prerelease: [] });
+    expect(parseTag("v2.0.0-beta.4")).toEqual({ major: 2, minor: 0, patch: 0, prerelease: ["beta", 4] });
+    expect(parseTag("2.0.0-beta.10")?.prerelease).toEqual(["beta", 10]);
+    expect(parseTag("v1.0.0-rc.1")?.prerelease).toEqual(["rc", 1]);
+    expect(parseTag("v1.0.0-0a.0")?.prerelease).toEqual(["0a", 0]);
+  });
+
+  test("rejects -dev- builds, leading zeros, build metadata, floating tags and malformed input", () => {
+    for (const bad of [
+      "1.15.0-dev-abc1234",
+      "v2.0.0-beta.4-dev-abc1234",
+      "v1.2.3-beta.01",
+      "v01.2.3",
+      "v1.02.3",
+      "v1.2.3+build.5",
+      "v2.0.0-beta.4+sha",
+      "latest",
+      "next",
+      "v1",
+      "v1.3",
+      "v1.2.3-",
+      "v1.2.3-beta.",
+      "v1.2.3-.beta",
+      "v1.2.3-be ta",
+      "v1.2..3",
+      "",
+    ])
+      expect(parseTag(bad)).toBeUndefined();
+  });
+
+  test("formats a version and a tag back to what was parsed", () => {
+    expect(formatVersion(v("v2.0.0-beta.4"))).toBe("2.0.0-beta.4");
+    expect(formatTag(v("2.0.0-beta.4"))).toBe("v2.0.0-beta.4");
+    expect(formatTag(v("1.2.3"))).toBe("v1.2.3");
+    expect(isPrerelease(v("2.0.0-beta.4"))).toBe(true);
+    expect(isPrerelease(v("2.0.0"))).toBe(false);
+  });
+
+  test("orders by SemVer 2.0.0 precedence, not lexically", () => {
+    const ascending = [
+      "1.9.0",
+      "1.10.0",
+      "2.0.0-alpha",
+      "2.0.0-alpha.1",
+      "2.0.0-alpha.beta",
+      "2.0.0-beta",
+      "2.0.0-beta.2",
+      "2.0.0-beta.10",
+      "2.0.0-beta.11",
+      "2.0.0-rc.1",
+      "2.0.0",
+      "2.0.1-beta.1",
+      "2.0.1",
+    ].map(v);
+    for (let i = 0; i < ascending.length; i++)
+      for (let j = 0; j < ascending.length; j++) expect(Math.sign(compareVersions(ascending[i], ascending[j]))).toBe(Math.sign(i - j));
+  });
+
+  test("a numeric identifier is older than a string one, and a longer list is newer than its prefix", () => {
+    expect(compareVersions(v("1.0.0-1"), v("1.0.0-alpha"))).toBeLessThan(0);
+    expect(compareVersions(v("1.0.0-alpha.1"), v("1.0.0-alpha"))).toBeGreaterThan(0);
+    expect(compareVersions(v("2.0.0-beta.5"), v("2.0.0"))).toBeLessThan(0);
+  });
+});
+
 describe("parseUpgradeArgs", () => {
   test("normalizes --to and refuses a bad version or --check with the others", () => {
-    expect(parseUpgradeArgs(["--to", "1.2.3"], "/r")).toMatchObject({ to: "v1.2.3", check: false, repoOnly: false });
+    expect(parseUpgradeArgs(["--to", "1.2.3"], "/r")).toMatchObject({ to: "v1.2.3", check: false, repoOnly: false, next: false });
     expect(() => parseUpgradeArgs(["--to", "latest"], "/r")).toThrow(UsageError);
     expect(() => parseUpgradeArgs(["--check", "--repo-only"], "/r")).toThrow(UsageError);
     expect(() => parseUpgradeArgs(["now"], "/r")).toThrow(UsageError);
     expect(parseUpgradeArgs(["--help"], "/r")).toEqual({ help: true });
+  });
+
+  test("--next stands alone or with --check, and --to takes a pre-release", () => {
+    expect(parseUpgradeArgs(["--next"], "/r")).toMatchObject({ next: true, check: false });
+    expect(parseUpgradeArgs(["--check", "--next"], "/r")).toMatchObject({ next: true, check: true });
+    expect(() => parseUpgradeArgs(["--next", "--to", "v2.0.0-beta.5"], "/r")).toThrow(UsageError);
+    expect(() => parseUpgradeArgs(["--next", "--repo-only"], "/r")).toThrow(UsageError);
+    expect(parseUpgradeArgs(["--to", "v2.0.0-beta.5"], "/r")).toMatchObject({ to: "v2.0.0-beta.5" });
+    expect(parseUpgradeArgs(["--to", "2.0.0-beta.5"], "/r")).toMatchObject({ to: "v2.0.0-beta.5" });
+    expect(() => parseUpgradeArgs(["--to", "v2.0.0-beta.4-dev-abc1234"], "/r")).toThrow(UsageError);
+    expect(() => parseUpgradeArgs(["--to", "v2.0.0-beta.01"], "/r")).toThrow(UsageError);
   });
 });
 
@@ -168,7 +285,7 @@ function rig(files: Record<string, string>, { inRepo = true }: { inRepo?: boolea
     read: (file) => readFileSync(join(repo, ".github/workflows", file), "utf8"),
     go: (opts, deps = {}) =>
       runUpgrade(
-        { repoDir: repo, check: false, repoOnly: false, ...opts },
+        { repoDir: repo, check: false, repoOnly: false, next: false, ...opts },
         { stdout: (t) => r.out.push(t), stderr: (l) => r.err.push(l) },
         {
           version: "1.2.0",
@@ -411,6 +528,14 @@ describe("runUpgrade", () => {
     expect(minor.out.join("")).not.toContain("major version");
   });
 
+  test("a pre-release pin moves with an upgrade, and is named in the commit commands", () => {
+    const r = rig({ "a.yml": caller("v2.0.0-beta.4") });
+    expect(r.go({}, { version: "2.0.0-beta.4", next: () => "2.0.0-beta.5", latest: () => "1.20.0" })).toBe(0);
+    expect(r.runs).toEqual(["npm install -g wachiman@next"]);
+    expect(r.read("a.yml")).toContain("@v2.0.0-beta.5");
+    expect(r.out.join("")).toContain('git commit -m "chore: pin Wachiman to v2.0.0-beta.5"');
+  });
+
   test("a SHA, a branch and a newer pin are reported and left alone", () => {
     const files = { "a.yml": caller("a".repeat(40)), "b.yml": caller("main"), "c.yml": caller("v9.0.0") };
     const r = rig(files);
@@ -520,7 +645,209 @@ describe("parseRegistryView", () => {
   test("malformed JSON and non-release versions give no version", () => {
     expect(parseRegistryView("not json")).toEqual({ lookupFailed: true });
     expect(parseRegistryView("")).toEqual({ lookupFailed: true });
-    expect(parseRegistryView('{"version":"1.3.0-beta.1"}').version).toBeUndefined();
+    expect(parseRegistryView('{"version":"1.3.0-beta.1"}').version).toBe("1.3.0-beta.1");
+    expect(parseRegistryView('"2.0.0-beta.5"').version).toBe("2.0.0-beta.5");
+    expect(parseRegistryView('{"version":"2.0.0-beta.4-dev-abc1234"}').version).toBeUndefined();
     expect(parseRegistryView('"latest"').version).toBeUndefined();
   });
 });
+
+describe("selectChannelTarget", () => {
+  const pick = (installed: string | undefined, latest: string | undefined, next: string | undefined, useNext = true) =>
+    selectChannelTarget(installed === undefined ? undefined : v(installed), latest, next, useNext);
+
+  test("without useNext it is latest, and nothing else is read", () => {
+    expect(pick("1.2.0", "1.3.0", "2.0.0-beta.5", false)).toEqual({ channel: "latest", version: "1.3.0", graduated: false });
+    expect(pick("1.2.0", undefined, "2.0.0-beta.5", false)).toBeUndefined();
+  });
+
+  test("a pre-release install follows next while next is the newer line", () => {
+    expect(pick("2.0.0-beta.4", "1.20.0", "2.0.0-beta.5")).toEqual({ channel: "next", version: "2.0.0-beta.5", graduated: false });
+    expect(pick("2.0.0-beta.9", "1.20.0", "2.0.0-beta.10")?.channel).toBe("next");
+    expect(pick("1.2.0", "1.3.0", "2.0.0-beta.1")?.channel).toBe("next");
+  });
+
+  test("it graduates to the stable release once latest is at least as new as next", () => {
+    expect(pick("2.0.0-beta.4", "2.0.0", "2.0.0-beta.5")).toEqual({ channel: "latest", version: "2.0.0", graduated: true });
+    expect(pick("2.0.0-beta.4", "2.0.0", "2.0.0")).toMatchObject({ channel: "latest", graduated: true });
+    expect(pick("2.0.0-beta.4", "2.1.0", "2.0.0-beta.5")).toMatchObject({ channel: "latest", version: "2.1.0" });
+  });
+
+  test("it graduates to the stable release of the installed line even when next moved on", () => {
+    expect(pick("2.0.0-beta.4", "2.0.0", "2.1.0-beta.1")).toEqual({ channel: "latest", version: "2.0.0", graduated: true });
+    expect(pick("2.0.0-beta.4", "1.20.0", "2.1.0-beta.1")?.channel).toBe("next");
+    expect(pick("2.0.0-beta.4", "2.0.1", "2.1.0-beta.1")?.channel).toBe("next");
+  });
+
+  test("a stable install on --next that is overtaken by latest is not marked as graduated", () => {
+    expect(pick("1.2.0", "2.0.0", "2.0.0-beta.5")).toEqual({ channel: "latest", version: "2.0.0", graduated: false });
+  });
+
+  test("it falls back to what can be read", () => {
+    expect(pick("2.0.0-beta.4", "2.0.0", undefined)).toMatchObject({ channel: "latest", version: "2.0.0" });
+    expect(pick("2.0.0-beta.4", undefined, "2.0.0-beta.5")).toMatchObject({ channel: "next" });
+    expect(pick("2.0.0-beta.4", "not-a-version", "2.0.0-beta.5")).toMatchObject({ channel: "next" });
+    expect(pick("2.0.0-beta.4", "1.20.0", undefined)).toMatchObject({ channel: "latest", version: "1.20.0" });
+    expect(pick("2.0.0-beta.4", undefined, undefined)).toBeUndefined();
+    expect(pick(undefined, "1.3.0", "2.0.0-beta.1")?.channel).toBe("next");
+  });
+});
+
+describe("runUpgrade on the next channel", () => {
+  const beta = (extra: Partial<UpgradeDeps> = {}): Partial<UpgradeDeps> => ({
+    version: "2.0.0-beta.4",
+    latest: () => "1.20.0",
+    next: () => "2.0.0-beta.5",
+    ...extra,
+  });
+
+  test("a pre-release install installs wachiman@next with npm, and moves the pins to the beta", () => {
+    const r = rig({ "a.yml": caller("v2.0.0-beta.4") });
+    expect(r.go({}, beta())).toBe(0);
+    expect(r.runs).toEqual(["npm install -g wachiman@next"]);
+    expect(r.read("a.yml")).toContain("@v2.0.0-beta.5");
+    expect(r.out.join("")).toContain("Installing v2.0.0-beta.5 with npm: npm install -g wachiman@next");
+    expect(r.out.join("")).not.toContain("Stable");
+  });
+
+  test("a bun install runs bun add -g wachiman@next", () => {
+    const r = rig({ "a.yml": caller("v2.0.0-beta.4") });
+    r.go({}, beta({ install: { kind: "npm", root: "/Users/me/.bun/install/global/node_modules/wachiman" } }));
+    expect(r.runs).toEqual(["bun add -g wachiman@next"]);
+  });
+
+  test("--next on a stable install follows next, and the registry is asked for next only then", () => {
+    const r = rig({ "a.yml": caller("v1.2.0") });
+    let asked = 0;
+    expect(r.go({ next: true }, { latest: () => "1.3.0", next: () => (asked++, "2.0.0-beta.1") })).toBe(0);
+    expect(r.runs).toEqual(["npm install -g wachiman@next"]);
+    expect(r.read("a.yml")).toContain("@v2.0.0-beta.1");
+    const plain = rig({ "a.yml": caller("v1.2.0") });
+    plain.go({}, { latest: () => "1.3.0", next: () => (asked++, "2.0.0-beta.1") });
+    expect(plain.runs).toEqual(["npm install -g wachiman@latest"]);
+    expect(asked).toBe(1);
+  });
+
+  test("it graduates from the beta to wachiman@latest when the stable release ships, and says so", () => {
+    const r = rig({ "a.yml": caller("v2.0.0-beta.4") });
+    expect(r.go({}, beta({ latest: () => "2.0.0", next: () => "2.0.0-beta.5" }))).toBe(0);
+    expect(r.runs).toEqual(["npm install -g wachiman@latest"]);
+    expect(r.read("a.yml")).toContain("@v2.0.0");
+    expect(r.out.join("")).toContain("Stable v2.0.0 has replaced the pre-release v2.0.0-beta.4");
+  });
+
+  test("an install already on the newest beta installs nothing and keeps the pin on it", () => {
+    const r = rig({ "a.yml": caller("v2.0.0-beta.3") });
+    expect(r.go({}, beta({ next: () => "2.0.0-beta.4" }))).toBe(0);
+    expect(r.runs).toEqual([]);
+    expect(r.out.join("")).toContain("nothing to install");
+    expect(r.read("a.yml")).toContain("@v2.0.0-beta.4");
+  });
+
+  test("a pre-release install never falls back to an older latest", () => {
+    const r = rig({ "a.yml": caller("v2.0.0-beta.4") });
+    expect(r.go({}, beta({ next: () => undefined }))).toBe(0);
+    expect(r.runs).toEqual([]);
+    expect(r.read("a.yml")).toContain("@v2.0.0-beta.4");
+  });
+
+  test("nothing readable exits 1 and changes nothing", () => {
+    const r = rig({ "a.yml": caller("v2.0.0-beta.4") });
+    expect(r.go({}, beta({ latest: () => undefined, next: () => undefined }))).toBe(1);
+    expect(r.runs).toEqual([]);
+    expect(r.err.join("")).toContain("could not read");
+  });
+
+  test("--to a pre-release installs that exact version, and the channel is not asked", () => {
+    const r = rig({ "a.yml": caller("v1.2.0") });
+    expect(r.go({ to: "v2.0.0-beta.5" }, { next: () => assertNever() })).toBe(0);
+    expect(r.runs).toEqual(["npm install -g wachiman@2.0.0-beta.5"]);
+    expect(r.read("a.yml")).toContain("@v2.0.0-beta.5");
+    expect(r.out.join("")).toContain("This crosses a major version (v1.2.0 to v2.0.0-beta.5)");
+  });
+
+  test("--to an older beta than the install installs nothing and moves the pins", () => {
+    const r = rig({ "a.yml": caller("v1.2.0") });
+    expect(r.go({ to: "v2.0.0-beta.3" }, { version: "2.0.0-beta.4" })).toBe(0);
+    expect(r.runs).toEqual([]);
+    expect(r.read("a.yml")).toContain("@v2.0.0-beta.3");
+  });
+
+  test("--check prints next and latest, and a pre-release install is told to run plain upgrade", () => {
+    const r = rig({ "a.yml": caller("v2.0.0-beta.4") });
+    expect(r.go({ check: true }, beta())).toBe(0);
+    const text = r.out.join("");
+    expect(text).toContain("Installed: v2.0.0-beta.4");
+    expect(text).toContain("Next:      v2.0.0-beta.5");
+    expect(text).toContain("Latest:    v1.20.0");
+    expect(text).toContain("Run `wachiman upgrade` to update.");
+    expect(r.runs).toEqual([]);
+    expect(r.read("a.yml")).toContain("@v2.0.0-beta.4");
+  });
+
+  test("--check --next from a stable install asks for --next, and a stable install without it never reads next", () => {
+    const r = rig({});
+    expect(r.go({ check: true, next: true }, { latest: () => "1.3.0", next: () => "2.0.0-beta.1" })).toBe(0);
+    expect(r.out.join("")).toContain("Next:      v2.0.0-beta.1");
+    expect(r.out.join("")).toContain("Run `wachiman upgrade --next` to update.");
+    const plain = rig({});
+    expect(plain.go({ check: true }, { next: () => assertNever() })).toBe(0);
+    expect(plain.out.join("")).not.toContain("Next:");
+  });
+
+  test("--check reports the graduation to stable and is up to date on the newest beta", () => {
+    const grad = rig({});
+    grad.go({ check: true }, beta({ latest: () => "2.0.0" }));
+    expect(grad.out.join("")).toContain("Stable v2.0.0 has replaced the pre-release you are on");
+    const current = rig({});
+    current.go({ check: true }, beta({ next: () => "2.0.0-beta.4" }));
+    expect(current.out.join("")).toContain("You are up to date.");
+  });
+
+  test("--check reads the data-collection notices of the channel it would install", () => {
+    const specs: string[] = [];
+    const r = rig({});
+    r.go({ check: true }, beta({ dataCollection: (spec) => (specs.push(spec), { "2.0.0-beta.5": "Sends a new field." }) }));
+    expect(specs).toEqual(["next"]);
+    expect(r.out.join("")).toContain("  v2.0.0-beta.5: Sends a new field.");
+    const grad = rig({});
+    const gradSpecs: string[] = [];
+    grad.go({ check: true }, beta({ latest: () => "2.0.0", dataCollection: (spec) => (gradSpecs.push(spec), undefined) }));
+    expect(gradSpecs).toEqual(["latest"]);
+  });
+
+  test("a -dev- build of a pre-release is not upgraded and reads nothing", () => {
+    const r = rig({ "a.yml": caller("v2.0.0-beta.4") });
+    expect(r.go({}, { version: "2.0.0-beta.4-dev-abc1234", next: () => assertNever() })).toBe(0);
+    expect(r.runs).toEqual([]);
+    expect(r.latestCalls).toBe(0);
+    expect(r.out.join("")).toContain("a development build");
+  });
+
+  test("a caller on @v1 is told to pin the beta tag by hand, never to move to @v2", () => {
+    const a = caller("v1");
+    const r = rig({ "a.yml": a });
+    expect(r.go({ repoOnly: true, to: "v2.0.0-beta.5" })).toBe(0);
+    expect(r.read("a.yml")).toBe(a);
+    const text = r.out.join("");
+    expect(text).toContain("a.yml: follows v1; v2.0.0-beta.5 is a new major pre-release, edit the line by hand to pin @v2.0.0-beta.5");
+    expect(text).not.toContain("@v2 ");
+    expect(text).not.toContain("move to it");
+  });
+
+  test("an older beta pin crossing a major version from v1 asks for the release notes", () => {
+    const r = rig({ "a.yml": caller("v1.9.0") });
+    r.go({ repoOnly: true, to: "v2.0.0-beta.5" });
+    expect(r.out.join("")).toContain("crosses a major version (v1.9.0 to v2.0.0-beta.5)");
+  });
+
+  test("the data-collection notices between two betas are read oldest first", () => {
+    expect(
+      dataNotices({ "2.0.0-beta.5": "b", "2.0.0-beta.10": "c", "2.0.0-beta.4": "old", "2.0.0": "d" }, "2.0.0-beta.4", "2.0.0-beta.10"),
+    ).toEqual(["  v2.0.0-beta.5: b", "  v2.0.0-beta.10: c"]);
+  });
+});
+
+const assertNever = (): never => {
+  throw new Error("this must not be read");
+};

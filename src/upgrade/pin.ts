@@ -1,9 +1,9 @@
 /**
  * The workflow pin: the `@<ref>` in a caller's `uses: niway-dev/wachiman/.github/workflows/<name>.yml@<ref>`.
  * `wachiman upgrade` rewrites it and `wachiman doctor` reads it, both through the functions here.
- * Only an exact release tag (`v1.2.3`) is ever compared or rewritten. A major tag (`v1`) is the
- * default (docs/features/distribution.md): it already follows every release of its major version, so it is current by
- * definition and left alone. A commit SHA, a branch or a pre-release is reported and left alone.
+ * Only an exact release tag (`v1.2.3`) or pre-release tag (`v2.0.0-beta.4`) is ever compared or rewritten. A major
+ * tag (`v1`) is the default (docs/features/distribution.md): it already follows every release of its major version,
+ * so it is current by definition and left alone. A commit SHA or a branch is reported and left alone.
  */
 
 export const WORKFLOWS_DIR = ".github/workflows";
@@ -11,19 +11,60 @@ export const WORKFLOWS_DIR = ".github/workflows";
 /** A `uses:` line (list item or not) that calls a Wachiman reusable workflow; group 1 is everything up to `@`, group 2 the ref. */
 const USES = /^([ \t]*(?:-[ \t]+)?uses:[ \t]*["']?niway-dev\/wachiman\/\.github\/workflows\/[A-Za-z0-9._-]+\.ya?ml@)([^\s"'#]+)/gm;
 
-export type SemVer = [number, number, number];
+/** A SemVer 2.0.0 version without build metadata. `prerelease` is empty for a stable release. */
+export interface SemVer {
+  major: number;
+  minor: number;
+  patch: number;
+  /** Dot-separated identifiers after `-`; numeric ones are numbers. Empty for a stable release. */
+  prerelease: readonly (string | number)[];
+}
 
+const NUMERIC = "0|[1-9]\\d*";
+const IDENTIFIER = `(?:${NUMERIC}|\\d*[A-Za-z-][0-9A-Za-z-]*)`;
+const TAG = new RegExp(`^v?(${NUMERIC})\\.(${NUMERIC})\\.(${NUMERIC})(?:-(${IDENTIFIER}(?:\\.${IDENTIFIER})*))?$`);
+
+/**
+ * A release tag or version: `v1.2.3`, `1.2.3`, `v2.0.0-beta.4`. A `-dev-` build (scripts/dev-build.sh), a
+ * numeric part with a leading zero, build metadata, a floating tag (`v1`, `latest`) and anything else is undefined.
+ */
 export function parseTag(ref: string): SemVer | undefined {
-  const m = /^v?(\d+)\.(\d+)\.(\d+)$/.exec(ref);
-  return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : undefined;
+  if (/-dev-/.test(ref)) return undefined;
+  const m = TAG.exec(ref);
+  if (!m) return undefined;
+  const numbers = [m[1], m[2], m[3]].map(Number);
+  const prerelease = m[4] === undefined ? [] : m[4].split(".").map((id) => (/^\d+$/.test(id) ? Number(id) : id));
+  if (![...numbers, ...prerelease.filter((id): id is number => typeof id === "number")].every(Number.isSafeInteger)) return undefined;
+  return { major: numbers[0], minor: numbers[1], patch: numbers[2], prerelease };
 }
 
-/** Negative when `a` is older than `b`, zero when equal, positive when newer. */
+export const isPrerelease = (v: SemVer): boolean => v.prerelease.length > 0;
+
+/** `2.0.0-beta.4`, without the `v`. */
+export const formatVersion = (v: SemVer): string =>
+  `${v.major}.${v.minor}.${v.patch}${v.prerelease.length > 0 ? `-${v.prerelease.join(".")}` : ""}`;
+
+/** `v2.0.0-beta.4`: the form of a git tag and of a workflow pin. */
+export const formatTag = (v: SemVer): string => `v${formatVersion(v)}`;
+
+/** Negative when `a` is older than `b`, zero when equal, positive when newer (SemVer 2.0.0, section 11). */
 export function compareVersions(a: SemVer, b: SemVer): number {
-  return a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
+  const core = a.major - b.major || a.minor - b.minor || a.patch - b.patch;
+  if (core !== 0) return core;
+  if (a.prerelease.length === 0 || b.prerelease.length === 0) return b.prerelease.length - a.prerelease.length;
+  for (let i = 0; i < Math.min(a.prerelease.length, b.prerelease.length); i++) {
+    const x = a.prerelease[i];
+    const y = b.prerelease[i];
+    if (x === y) continue;
+    if (typeof x === "number" && typeof y === "number") return x - y;
+    if (typeof x === "number") return -1;
+    if (typeof y === "number") return 1;
+    return x < y ? -1 : 1;
+  }
+  return a.prerelease.length - b.prerelease.length;
 }
 
-export type PinKind = "tag" | "major" | "sha" | "other";
+export type PinKind = "tag" | "prerelease" | "major" | "sha" | "other";
 
 /** The major version of a floating major tag (`v1` is 1), or undefined for any other ref. */
 export function parseMajor(ref: string): number | undefined {
@@ -32,7 +73,8 @@ export function parseMajor(ref: string): number | undefined {
 }
 
 export function classifyRef(ref: string): PinKind {
-  if (parseTag(ref)) return "tag";
+  const tag = parseTag(ref);
+  if (tag) return isPrerelease(tag) ? "prerelease" : "tag";
   if (parseMajor(ref) !== undefined) return "major";
   if (/^[0-9a-f]{40}$/i.test(ref)) return "sha";
   return "other";
@@ -50,7 +92,7 @@ export type PinOutcome =
   | { kind: "major" | "sha" | "other"; from: string };
 
 /**
- * Rewrites every release-tag pin older than `target` (`v1.2.3`) and leaves the rest of the text
+ * Rewrites every release-tag or pre-release pin older than `target` (`v1.2.3`, `v2.0.0-beta.5`) and leaves the rest of the text
  * byte for byte: the replacement touches the ref only, so line endings and comments stay.
  */
 export function rewritePins(text: string, target: string): { text: string; outcomes: PinOutcome[] } {
@@ -59,7 +101,7 @@ export function rewritePins(text: string, target: string): { text: string; outco
   const outcomes: PinOutcome[] = [];
   const next = text.replace(USES, (whole, head: string, ref: string) => {
     const kind = classifyRef(ref);
-    if (kind !== "tag") return (outcomes.push({ kind, from: ref }), whole);
+    if (kind !== "tag" && kind !== "prerelease") return (outcomes.push({ kind, from: ref }), whole);
     const order = compareVersions(parseTag(ref)!, wanted);
     if (order === 0) return (outcomes.push({ kind: "current" }), whole);
     if (order > 0) return (outcomes.push({ kind: "newer", from: ref }), whole);

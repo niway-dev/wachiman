@@ -10,16 +10,19 @@ The rest of this page is for a caller that holds one version, with an exact tag 
 `wachiman upgrade` ([cli.md](cli.md#upgrade)) updates the CLI on your machine and moves an exact pin in
 your caller file to that release. It never commits. It reports a caller on `@v1` as following and leaves
 it alone while v1 is the major it installs; on an older major it says to edit the line by hand. It
-leaves a pin that is a commit SHA, a branch or a pre-release for you to change by hand.
+leaves a pin that is a commit SHA or a branch for you to change by hand. An exact pre-release pin
+(`@v2.0.0-beta.N`) is moved like a release tag, to a newer beta or to the stable release.
 There is no uninstall command. The version that runs with your key in Actions is whatever your caller
 file names. `wachiman doctor` has a `workflow-pin` row that warns when an exact pin is older than the
-installed CLI. It treats `@v1` as current while the installed CLI is v1.x, and warns when the installed
-major is newer.
+installed CLI, a pre-release pin included. It treats `@v1` as current while the installed CLI is v1.x, and
+warns when the installed major is newer; while the installed CLI is a `2.0.0-beta.N`, it says to pin that exact tag
+by hand, because the floating `@v2` tag does not exist until the stable release.
 
 ```sh
 wachiman upgrade --check        # compare the installed and the latest version, change nothing
 wachiman upgrade                # install the latest CLI, then move the pins and print the commit commands
 wachiman upgrade --repo-only    # only move the pins, to the installed version
+wachiman upgrade --next         # from a stable install, follow the next channel (pre-releases)
 ```
 
 If a workflow file cannot be read, `upgrade` names it and exits 1, because that file keeps its old pin.
@@ -38,7 +41,10 @@ A caller on `@v1` keeps the 1.x behavior until you edit its pin; nothing here re
 `@v1` and never becomes the default of `wachiman init` or of the caller template, and the floating `@v2`
 tag does not exist until the stable release. To try a beta, pin its exact tag, and read the
 [Releases page](https://github.com/niway-dev/wachiman/releases) for the newest one. The CLI of a beta is on
-the npm tag `next`: `npm install -g wachiman@next`. Do not point a repository you depend on at a beta.
+the npm tag `next`: `npm install -g wachiman@next`, or `wachiman upgrade --next` from a stable install. Once on a
+beta, plain `wachiman upgrade` follows `next` (`beta.4`, then `beta.5`), moves your exact beta pin with it, and
+graduates to `latest` and to the pin `v2.0.0` when the stable release ships. A caller still on `@v1` is told to
+edit the line by hand to pin the beta tag, never to `@v2`. Do not point a repository you depend on at a beta.
 The 1.x line keeps getting fixes on its own branch ([releasing.md](releasing.md#maintaining-1x-on-releasev1)).
 
 1. **Change the pin** in your caller file from `@v1` to the exact tag of the beta, `@v2.0.0-beta.N`, or,

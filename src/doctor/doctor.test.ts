@@ -659,8 +659,42 @@ describe("workflow-pin row", () => {
     const r = row(m.report({ repoDir: repo }), "workflow-pin");
     expect(r.status).toBe("warn");
     expect(r.evidence).toContain("older major version");
-    expect(r.evidence).toContain("v2");
+    expect(r.evidence).toContain("edit the line by hand to move to v2");
     expect(r.fix).toBeUndefined();
+  });
+
+  describe("on a pre-release CLI", () => {
+    const betaRow = (version: string, ref: string) => {
+      const m = machine({}, { version });
+      const repo = emptyRepo();
+      write(repo, { ".github/workflows/w.yml": wf(ref) });
+      return row(m.report({ repoDir: repo }), "workflow-pin");
+    };
+
+    test("an older pre-release pin warns with the repo-only fix; equal and newer are ok", () => {
+      expect(betaRow("2.0.0-beta.10", "v2.0.0-beta.4")).toMatchObject({ status: "warn", fix: "wachiman upgrade --repo-only" });
+      expect(betaRow("2.0.0-beta.10", "v2.0.0-beta.10").status).toBe("ok");
+      expect(betaRow("2.0.0-beta.4", "v2.0.0-beta.10").status).toBe("ok");
+      expect(betaRow("2.0.0-beta.4", "v2.0.0").status).toBe("ok");
+    });
+
+    test("an exact release tag older than the beta warns, and a beta pin older than the stable CLI warns", () => {
+      expect(betaRow("2.0.0-beta.4", "v1.26.0")).toMatchObject({ status: "warn", fix: "wachiman upgrade --repo-only" });
+      expect(betaRow("2.0.0", "v2.0.0-beta.4")).toMatchObject({ status: "warn", fix: "wachiman upgrade --repo-only" });
+    });
+
+    test("a caller on @v1 is told to pin the exact beta tag, never to move to v2", () => {
+      const r = betaRow("2.0.0-beta.4", "v1");
+      expect(r.status).toBe("warn");
+      expect(r.evidence).toContain("edit the line by hand to pin @v2.0.0-beta.4");
+      expect(r.evidence).toContain("does not exist until stable 2.0.0");
+      expect(r.evidence).not.toContain("to move to v2");
+      expect(r.fix).toBeUndefined();
+    });
+
+    test("a -dev- build is not a release version, so the row skips", () => {
+      expect(betaRow("2.0.0-beta.4-dev-abc1234", "v1.0.0").status).toBe("skip");
+    });
   });
 
   test("a SHA or branch alone is informational; beside an older tag the warning stays", () => {

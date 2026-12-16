@@ -20,7 +20,7 @@ import { effectiveSettings, OLD_SETTINGS_PATH, parseRepoSettings, SETTINGS_PATH 
 import { resolveLspBinary } from "../context-graph/lsp/install";
 import { UsageError } from "../config";
 import { RIPGREP_MIN_MAJOR, RIPGREP_VERSION, rejectionReasons, resolveRipgrep } from "../ripgrep";
-import { classifyRef, compareVersions, parseMajor, parseTag, scanWorkflows } from "../upgrade/pin";
+import { classifyRef, compareVersions, isPrerelease, parseMajor, parseTag, scanWorkflows } from "../upgrade/pin";
 
 export type CheckLevel = "required" | "optional";
 export type CheckStatus = "ok" | "fail" | "warn" | "skip";
@@ -620,12 +620,14 @@ export const CHECKS: DoctorCheck[] = [
       }
       if (installed === undefined)
         return row("skip", `the installed version "${version}" is not a release version, so pins cannot be compared`);
-      const older = pins.filter((p) => classifyRef(p.ref) === "tag" && compareVersions(parseTag(p.ref)!, installed) < 0);
-      const fixed = pins.filter((p) => classifyRef(p.ref) === "tag");
+      // An exact pin is a release tag (`v1.9.0`) or a pre-release tag (`v2.0.0-beta.4`); both are compared.
+      const isExact = (p: { ref: string }) => ["tag", "prerelease"].includes(classifyRef(p.ref));
+      const older = pins.filter((p) => isExact(p) && compareVersions(parseTag(p.ref)!, installed) < 0);
+      const fixed = pins.filter(isExact);
       // See docs/architecture.md.
       const followers = pins.filter((p) => classifyRef(p.ref) === "major");
-      const behind = followers.filter((p) => parseMajor(p.ref)! < installed[0]);
-      const other = pins.filter((p) => !["tag", "major"].includes(classifyRef(p.ref)));
+      const behind = followers.filter((p) => parseMajor(p.ref)! < installed.major);
+      const other = pins.filter((p) => !isExact(p) && classifyRef(p.ref) !== "major");
       const list = (items: typeof pins) =>
         items.map((p) => `${p.file} @${classifyRef(p.ref) === "sha" ? p.ref.slice(0, 12) : p.ref}`).join(", ");
       const detail = { pins: pins.length, older: older.length, notReleaseTag: other.length, unreadable: unreadable.length };
@@ -640,9 +642,13 @@ export const CHECKS: DoctorCheck[] = [
         );
       }
       if (behind.length > 0) {
+        // The floating `v2` tag does not exist until stable 2.0.0, so a pre-release install is pinned exactly.
+        const move = isPrerelease(installed)
+          ? `pin @v${version} (the floating v${installed.major} tag does not exist until stable ${installed.major}.0.0)`
+          : `move to v${installed.major}`;
         return row(
           "warn",
-          `${list(behind)} follows an older major version than the installed v${version}: edit the line by hand to move to v${installed[0]}${unreadableNote}`,
+          `${list(behind)} follows an older major version than the installed v${version}: edit the line by hand to ${move}${unreadableNote}`,
           { detail },
         );
       }

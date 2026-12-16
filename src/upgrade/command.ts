@@ -16,33 +16,52 @@ import { UsageError } from "../config";
 import { spawnGit, type GitRunner } from "../evidence";
 import { parseFlags } from "../flags";
 import { detectInstall, type InstallKind } from "../install-kind";
-import { compareVersions, parseMajor, parseTag, rewritePins, scanWorkflows, type PinFs, type PinOutcome, type SemVer } from "./pin";
+import {
+  compareVersions,
+  formatTag,
+  isPrerelease,
+  parseMajor,
+  parseTag,
+  rewritePins,
+  scanWorkflows,
+  type PinFs,
+  type PinOutcome,
+  type SemVer,
+} from "./pin";
 
 export interface UpgradeOptions {
   repoDir: string;
   check: boolean;
   repoOnly: boolean;
-  /** `v1.2.3`, normalized. */
+  /** Follow the `next` dist-tag (pre-releases), unless a stable `latest` has overtaken it. */
+  next: boolean;
+  /** `v1.2.3` or `v2.0.0-beta.4`, normalized. */
   to?: string;
 }
 
-export const upgradeUsage = "wachiman upgrade [--check] [--repo-only] [--to <version>] [--repo-dir <dir>]";
+export const upgradeUsage = "wachiman upgrade [--check] [--next] [--repo-only] [--to <version>] [--repo-dir <dir>]";
 
 /** The arguments after `upgrade` (`--repo-dir` is already taken out and arrives as `repoDir`). */
 export function parseUpgradeArgs(argv: string[], repoDir: string): UpgradeOptions | { help: true } {
   if (argv.includes("--help") || argv.includes("-h")) return { help: true };
-  const { positionals, values, booleans } = parseFlags(argv, { values: ["--to"], booleans: ["--check", "--repo-only"] }, "upgrade");
+  const { positionals, values, booleans } = parseFlags(
+    argv,
+    { values: ["--to"], booleans: ["--check", "--next", "--repo-only"] },
+    "upgrade",
+  );
   if (positionals.length > 0) throw new UsageError(`upgrade takes no argument "${positionals[0]}".`);
   const check = booleans["--check"] === true;
   const repoOnly = booleans["--repo-only"] === true;
+  const next = booleans["--next"] === true;
   if (check && (repoOnly || values["--to"] !== undefined)) throw new UsageError("--check cannot be used with --repo-only or --to.");
+  if (next && (repoOnly || values["--to"] !== undefined)) throw new UsageError("--next cannot be used with --repo-only or --to.");
   let to: string | undefined;
   if (values["--to"] !== undefined) {
     const tag = parseTag(values["--to"]);
-    if (!tag) throw new UsageError(`--to needs a release version such as v1.2.3, got "${values["--to"]}".`);
-    to = `v${tag.join(".")}`;
+    if (!tag) throw new UsageError(`--to needs a release version such as v1.2.3 or v2.0.0-beta.4, got "${values["--to"]}".`);
+    to = formatTag(tag);
   }
-  return { repoDir, check, repoOnly, ...(to !== undefined ? { to } : {}) };
+  return { repoDir, check, repoOnly, next, ...(to !== undefined ? { to } : {}) };
 }
 
 export interface UpgradeDeps {
@@ -53,6 +72,8 @@ export interface UpgradeDeps {
   run?: (command: string, args: string[]) => number | null;
   /** The latest published version (`1.2.3`), or undefined when it cannot be read. */
   latest?: () => string | undefined;
+  /** The version published under the `next` dist-tag (`2.0.0-beta.5`), or undefined when it cannot be read. Asked only when a pre-release is followed. */
+  next?: () => string | undefined;
   /**
    * The `wachimanDataCollection` field of the release `spec` (`latest` or `1.2.3`) as the registry returns it, or
    * undefined. Not validated here: `dataNotices` ignores anything malformed. The default shares the one `npm view`
@@ -114,6 +135,7 @@ const registryView = (spec: string) => {
 };
 
 const defaultLatest = () => registryView("latest").version;
+const defaultNext = () => registryView("next").version;
 /** Throws when the request failed, so `noticesFor` can tell a failed lookup from an absent field. */
 const defaultDataCollection = (spec: string) => {
   const view = registryView(spec);
@@ -143,7 +165,7 @@ export function dataNotices(field: unknown, installed: string, target: string): 
     }
   }
   found.sort((a, b) => compareVersions(a.version, b.version));
-  return found.map((n) => `  v${n.version.join(".")}: ${n.text}`);
+  return found.map((n) => `  ${formatTag(n.version)}: ${n.text}`);
 }
 
 const NOTICES_URL = "https://github.com/niway-dev/wachiman/blob/main/docs/on-your-machine.md";
@@ -235,27 +257,97 @@ export function planCliUpgrade(
 
 type Io = { stdout: (text: string) => void; stderr: (line: string) => void };
 
+export type UpgradeChannel = "latest" | "next";
+
+/** The release an upgrade moves to, and the npm dist-tag it is installed from. */
+export interface ChannelTarget {
+  channel: UpgradeChannel;
+  /** `2.0.0-beta.5`, without the `v`. */
+  version: string;
+  /** A pre-release install is moving to a stable release. */
+  graduated: boolean;
+}
+
+const stableVersion = (version: string | undefined): SemVer | undefined => {
+  const v = version === undefined ? undefined : parseTag(version);
+  return v !== undefined && !isPrerelease(v) ? v : undefined;
+};
+
+/**
+ * Which dist-tag an upgrade follows. Without `useNext` it is `latest`. With it, `next` is followed unless the stable
+ * `latest` is at least as new as `next`, or is the stable release of the pre-release line installed (`2.0.0` for
+ * `2.0.0-beta.4`) even while `next` has moved on to another line: that is how a beta tester graduates to `2.0.0`
+ * and is never left on `next`. Whatever cannot be read or parsed is skipped; undefined when no release is left.
+ */
+export function selectChannelTarget(
+  installed: SemVer | undefined,
+  latest: string | undefined,
+  next: string | undefined,
+  useNext: boolean,
+): ChannelTarget | undefined {
+  const latestV = latest === undefined ? undefined : parseTag(latest);
+  if (!useNext) return latest !== undefined && latestV ? { channel: "latest", version: latest, graduated: false } : undefined;
+  const nextV = next === undefined ? undefined : parseTag(next);
+  const graduated = installed !== undefined && isPrerelease(installed);
+  const stable = stableVersion(latest);
+  const sameLine =
+    installed !== undefined &&
+    graduated &&
+    stable !== undefined &&
+    compareVersions(stable, installed) > 0 &&
+    stable.major === installed.major &&
+    stable.minor === installed.minor &&
+    stable.patch === installed.patch;
+  if (stable !== undefined && (nextV === undefined || compareVersions(stable, nextV) >= 0 || sameLine))
+    return { channel: "latest", version: latest!, graduated };
+  if (nextV !== undefined) return { channel: "next", version: next!, graduated: false };
+  if (latestV !== undefined) return { channel: "latest", version: latest!, graduated };
+  return undefined;
+}
+
+/** The package spec is the last argument of the install command, whichever package manager runs it. */
+const withSpec = <P extends { args: string[] }>(plan: P, spec: string): P => ({
+  ...plan,
+  args: [...plan.args.slice(0, -1), `wachiman@${spec}`],
+});
+
 export function runUpgrade(opts: UpgradeOptions, io: Io, deps: UpgradeDeps): number {
   const install = deps.install ?? detectInstall(deps.version);
   const current = parseTag(deps.version);
-  const latest = deps.latest ?? defaultLatest;
+  const useNext = opts.next || (current !== undefined && isPrerelease(current));
+  const readLatest = deps.latest ?? defaultLatest;
+  const readNext = deps.next ?? defaultNext;
+  const chooseTarget = () => {
+    const latest = readLatest();
+    const next = useNext ? readNext() : undefined;
+    return { latest, next, chosen: selectChannelTarget(current, latest, next, useNext) };
+  };
+  const shown = (version: string | undefined) => (version !== undefined && parseTag(version) ? `v${version}` : undefined);
 
   if (opts.check) {
-    const found = latest();
+    const { latest, next, chosen } = chooseTarget();
     io.stdout(`Installed: v${deps.version}\n`);
-    if (found === undefined) {
-      io.stderr("wachiman: could not read the latest version from the npm registry.");
+    if (chosen === undefined) {
+      io.stderr(
+        useNext
+          ? "wachiman: could not read the next or latest version from the npm registry."
+          : "wachiman: could not read the latest version from the npm registry.",
+      );
       return 1;
     }
+    if (useNext && shown(next) !== undefined) io.stdout(`Next:      ${shown(next)}\n`);
+    if (shown(latest) !== undefined) io.stdout(`Latest:    ${shown(latest)}\n`);
     if (current === undefined) {
-      io.stdout(
-        `Latest:    v${found}\nThe installed version "${deps.version}" is not a release version, so it cannot be compared with v${found}.\n`,
-      );
+      io.stdout(`The installed version "${deps.version}" is not a release version, so it cannot be compared with v${chosen.version}.\n`);
       return 0;
     }
-    const newer = compareVersions(parseTag(found)!, current) > 0;
-    io.stdout(`Latest:    v${found}\n${newer ? "Run `wachiman upgrade` to update.\n" : "You are up to date.\n"}`);
-    if (newer) io.stdout(noticesFor(deps, io, "latest", deps.version, found));
+    const newer = compareVersions(parseTag(chosen.version)!, current) > 0;
+    const command = `wachiman upgrade${opts.next && chosen.channel === "next" ? " --next" : ""}`;
+    if (!newer) io.stdout("You are up to date.\n");
+    else if (chosen.graduated)
+      io.stdout(`Stable v${chosen.version} has replaced the pre-release you are on. Run \`${command}\` to move to it.\n`);
+    else io.stdout(`Run \`${command}\` to update.\n`);
+    if (newer) io.stdout(noticesFor(deps, io, chosen.channel, deps.version, chosen.version));
     return 0;
   }
 
@@ -283,24 +375,31 @@ export function runUpgrade(opts: UpgradeOptions, io: Io, deps: UpgradeDeps): num
     if (plan.kind === "refused") {
       io.stdout(`The CLI is not upgraded: ${plan.reason}.\n`);
     } else {
-      const found = opts.to === undefined ? latest() : opts.to.slice(1);
+      const chosen = opts.to === undefined ? chooseTarget().chosen : undefined;
+      const found = opts.to === undefined ? chosen?.version : opts.to.slice(1);
       if (found === undefined) {
-        io.stderr("wachiman: could not read the latest version from the npm registry; nothing changed. Pass --to vX.Y.Z to choose one.");
+        io.stderr(
+          `wachiman: could not read the ${useNext ? "next or latest" : "latest"} version from the npm registry; nothing changed. Pass --to vX.Y.Z to choose one.`,
+        );
         return 1;
       }
+      const channel = chosen?.channel ?? "latest";
       if (current !== undefined && compareVersions(parseTag(found)!, current) <= 0) {
         io.stdout(`The CLI is already on v${deps.version}${opts.to ? ` (newer than or equal to ${opts.to})` : ""}; nothing to install.\n`);
         target ??= `v${found}`;
       } else {
-        io.stdout(noticesFor(deps, io, opts.to === undefined ? "latest" : found, deps.version, found));
-        const shown = [plan.command, ...plan.args].join(" ");
-        io.stdout(`Installing v${found} with ${plan.manager}: ${shown}\n`);
-        const status = (deps.run ?? defaultRun)(plan.command, plan.args);
+        const run = opts.to === undefined ? withSpec(plan, channel) : plan;
+        if (chosen?.graduated)
+          io.stdout(`Stable v${found} has replaced the pre-release v${deps.version}; moving from the next channel to latest.\n`);
+        io.stdout(noticesFor(deps, io, opts.to === undefined ? channel : found, deps.version, found));
+        const command = [run.command, ...run.args].join(" ");
+        io.stdout(`Installing v${found} with ${run.manager}: ${command}\n`);
+        const status = (deps.run ?? defaultRun)(run.command, run.args);
         if (status === 0) {
           target ??= `v${found}`;
           io.stdout(`The CLI is now v${found}.\n`);
         } else {
-          io.stderr(`wachiman: ${shown} ${status === null ? "could not start" : `failed with exit ${status}`}; the CLI is unchanged.`);
+          io.stderr(`wachiman: ${command} ${status === null ? "could not start" : `failed with exit ${status}`}; the CLI is unchanged.`);
           // The pins would name a release the CLI could not install (with --to it may not exist).
           if (opts.to !== undefined) {
             io.stdout(
@@ -353,7 +452,7 @@ function repoStep(opts: UpgradeOptions, target: string, io: Io, deps: UpgradeDep
   const following: string[] = [];
   const failed: string[] = [];
   let crossedMajor: string | undefined;
-  const targetMajor = parseTag(target)?.[0];
+  const targetMajor = parseTag(target)?.major;
   for (const { file } of files) {
     const path = `${root}/${file}`;
     try {
@@ -362,7 +461,7 @@ function repoStep(opts: UpgradeOptions, target: string, io: Io, deps: UpgradeDep
         fs.write(path, result.text);
         changed.push(file);
         for (const o of result.outcomes) {
-          const major = o.kind === "rewritten" ? parseTag(o.from)?.[0] : undefined;
+          const major = o.kind === "rewritten" ? parseTag(o.from)?.major : undefined;
           if (major !== undefined && targetMajor !== undefined && major < targetMajor) crossedMajor ??= o.from;
         }
       }
@@ -396,7 +495,14 @@ function repoStep(opts: UpgradeOptions, target: string, io: Io, deps: UpgradeDep
 
 function majorLine(file: string, ref: string, target: string): { text: string; followed: boolean } {
   const major = parseMajor(ref)!;
-  const newer = parseTag(target)?.[0] ?? 0;
+  const targetTag = parseTag(target);
+  const newer = targetTag?.major ?? 0;
+  // A floating `v2` does not exist until stable 2.0.0, so a pre-release of a new major is pinned exactly.
+  if (major < newer && targetTag !== undefined && isPrerelease(targetTag))
+    return {
+      text: `  ${file}: follows ${ref}; ${target} is a new major pre-release, edit the line by hand to pin @${target}`,
+      followed: false,
+    };
   return major < newer
     ? { text: `  ${file}: follows ${ref}; ${target} is a new major version, edit the line by hand to move to it`, followed: false }
     : { text: `${file} follows ${ref}, which already receives every stable ${major}.x release; nothing to pin.`, followed: true };

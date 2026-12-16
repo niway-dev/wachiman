@@ -625,13 +625,17 @@ const doctorPage: Page = {
 const upgradePage: Page = {
   usage: upgradeUsage,
   summary:
-    "Update the CLI to the latest release, then move the Wachiman workflow pin in this repository to it. Rewrites the files and prints the git commands; it never commits. A clone or a wachiman-dev build is not upgraded.",
+    "Update the CLI to the latest release, then move the Wachiman workflow pin in this repository to it. A CLI on a pre-release (2.0.0-beta.4) follows the next channel and moves to the stable release once it ships. Rewrites the files and prints the git commands; it never commits. A clone or a wachiman-dev build is not upgraded.",
   options: [
-    ["--check", "Print the installed and the latest version and change nothing"],
+    ["--check", "Print the installed and the latest version (and the next one on a pre-release or with --next) and change nothing"],
+    [
+      "--next",
+      "Follow the next channel (pre-releases such as 2.0.0-beta.5) from a stable install. It moves to the stable release instead when that is as new as next. Cannot be used with --to or --repo-only",
+    ],
     ["--repo-only", "Rewrite the pins to the installed version (or --to) and leave the CLI alone"],
     [
       "--to <version>",
-      "Install this release (v1.2.3) and pin it. It never downgrades the CLI: when the CLI is already on that version or newer, nothing is installed and the pins move. If the install fails the pins stay and the exit is 1; with --repo-only no install is attempted",
+      "Install this release (v1.2.3 or v2.0.0-beta.5) and pin it. It never downgrades the CLI: when the CLI is already on that version or newer, nothing is installed and the pins move. If the install fails the pins stay and the exit is 1; with --repo-only no install is attempted",
     ],
     REPO_DIR,
   ],
@@ -641,7 +645,7 @@ const upgradePage: Page = {
     ["1", "The package manager failed, a version could not be read, or a workflow file could not be read or written"],
     ["2", "Usage error"],
   ],
-  examples: ["wachiman upgrade --check", "wachiman upgrade", "wachiman upgrade --repo-only"],
+  examples: ["wachiman upgrade --check", "wachiman upgrade", "wachiman upgrade --next", "wachiman upgrade --repo-only"],
   docs: `${DOCS}/cli.md#upgrade`,
 };
 
