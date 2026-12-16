@@ -187,6 +187,18 @@ import {
   type GitRunner,
   type SymbolSearch,
 } from "./evidence";
+import {
+  attributionLogLine,
+  buildCandidateTraces,
+  buildEvidenceTrace,
+  buildVerificationReconciliation,
+  classifyObligationDispositions,
+  reconcileVerification,
+  type EvidenceTrace,
+  type ObligationTrace,
+  type RunAttribution,
+  type SquadTaskTrace,
+} from "./attribution";
 import { renderRewrittenAssertionHint } from "./rewritten-assertion";
 import { evidenceSummaryLine, startEvidenceRun, type EvidenceRun } from "./evidence-search";
 import { resolveRipgrep, type RipgrepResolution } from "./ripgrep";
@@ -1815,10 +1827,20 @@ export function buildReview(input: {
   });
   // What the review says about itself, for the state block `postReview` writes (docs/features/pr-state.md). Counted
   // from the findings above, which are the review's own layout; the size fitting cuts text, not findings.
+  const reconciledVer = reconcileVerification(input.verification);
   const state: ReviewStateDraft = {
     status: scoped ? "scoped" : notReviewed.length > 0 ? "partial" : "complete",
     ...(scoped && input.scopePaths ? { scope: input.scopePaths } : {}),
     ...countFindings(output.findings, onLines, outsideDiff),
+    ...(reconciledVer && reconciledVer.entries.length > 0
+      ? {
+          verification: {
+            checked: reconciledVer.entries.length,
+            dropped: reconciledVer.dropped,
+            inconclusive: reconciledVer.inconclusive,
+          },
+        }
+      : {}),
   };
   return { body: renderReviewBody(view, MAX_BODY_CHARS), comments, state, view };
 }
@@ -4474,6 +4496,9 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
   const parts: { label: string; output: ReviewOutput }[] = [];
   const reports: BatchReport[] = [];
   const ledgerBatches: LedgerBatch[] = [];
+  const evidenceTraces: EvidenceTrace[] = [];
+  const obligationTraces: ObligationTrace[] = [];
+  const triggeredQuestionIds = new Set<string>();
   const notRun: string[] = [];
   let spent = 0;
   let usage = NO_USAGE;
@@ -4534,6 +4559,10 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
     ownDropped: boolean;
     /** `patrol-v2`: the ledger of each call of the batch (the first, and the retry). */
     ledger: LedgerBatch[];
+    /** Per-batch evidence, obligation, and trigger traces for attribution. */
+    evidenceTraces: EvidenceTrace[];
+    obligationTraces: ObligationTrace[];
+    questionIds: string[];
     /** What the provider refused or failed with, to be reported in batch order, not in finish order. */
     rejections: NonNullable<BatchResult["rejection"]>[];
   }
@@ -4592,6 +4621,9 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
       ownRan: false,
       ownDropped: false,
       ledger: [],
+      evidenceTraces: [],
+      obligationTraces: [],
+      questionIds: [],
       rejections: [],
     };
     if (!skipK9) for (const unit of k9UnitsForBatch(batch.files, k9Units)) k9Ran.add(unit.id);
@@ -4624,6 +4656,9 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
     noteRejection(first.rejection);
     if (first.rejection) out.rejections.push(first.rejection);
     if (first.hunkLedgerBatch) out.ledger.push(first.hunkLedgerBatch);
+    if (first.evidenceTrace) out.evidenceTraces.push(first.evidenceTrace);
+    if (first.obligationTraces.length > 0) out.obligationTraces.push(...first.obligationTraces);
+    if (first.questionIds.length > 0) out.questionIds.push(...first.questionIds);
     if (first.output) out.parts.push({ label, output: first.output });
     else if (first.k9.findings.length + first.own.findings.length > 0) {
       // Why: docs/research/2026-12-12-k9-units-record.md, "How the K9 hook handles failure, time and cost".
@@ -4692,6 +4727,9 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
       if (retry.rejection) out.rejections.push(retry.rejection);
       if (retry.budget || retry.stopped) out.anyLimit = true;
       if (retry.hunkLedgerBatch) out.ledger.push(retry.hunkLedgerBatch);
+      if (retry.evidenceTrace) out.evidenceTraces.push(retry.evidenceTrace);
+      if (retry.obligationTraces.length > 0) out.obligationTraces.push(...retry.obligationTraces);
+      if (retry.questionIds.length > 0) out.questionIds.push(...retry.questionIds);
       if (retry.output) out.parts.push({ label: `${label}, retry`, output: retry.output });
       const left = callGaps(gaps, retry);
       const leftFiles = batchGaps(gaps, retry.output);
@@ -4731,6 +4769,9 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
       ownRan: false,
       ownDropped: false,
       ledger: [],
+      evidenceTraces: [],
+      obligationTraces: [],
+      questionIds: [],
       rejections: [],
     });
     const granted = await acquire(i, true);
@@ -4789,6 +4830,9 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
     if (outcome.ownRan) ownRan++;
     if (outcome.ownDropped) ownUnusable++;
     ledgerBatches.push(...outcome.ledger);
+    evidenceTraces.push(...outcome.evidenceTraces);
+    obligationTraces.push(...outcome.obligationTraces);
+    for (const qid of outcome.questionIds) triggeredQuestionIds.add(qid);
   }
   if (notRunBudget && limitError === undefined) budgetError = true;
 
@@ -4803,6 +4847,7 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
   // The adaptive squad (`options.lead`): after patrol, before the confidence rule, the verifier and the anchors.
   let squadTurns = 0;
   let escalation: ResultEscalation | undefined;
+  let squadTasks: SquadTaskTrace[] = [];
   if (options.lead && parts.length > 0 && !refused) {
     let step: Awaited<ReturnType<typeof adaptiveSquadStep>> | undefined;
     try {
@@ -4826,6 +4871,7 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
       spent += step.squad.costUsd;
       usage = addUsage(usage, step.squad.usage);
       squadTurns = step.squad.turns;
+      squadTasks = step.squad.taskTraces ?? [];
       // A file of the change the review left out (excluded, or outside a scoped review's paths) is not asked about; an untouched file may be.
       const changed = new Set(input.files.map((f) => f.filename));
       const reviewed = new Set(kept.map((f) => f.filename));
@@ -5035,6 +5081,20 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
     options.priorityTrial && change.kind === "pull-request" && number ? armFor(change.repository.name, Number(number)) : undefined;
   const conventions = conventionCounts(options.memory, expected);
   const invariants = invariantCounts(options.memory, expected);
+  const reconciledVerification = reconcileVerification(settled?.verification ?? verification);
+  const attribution: RunAttribution = {
+    triggers: [...triggeredQuestionIds],
+    obligations: obligationTraces,
+    evidence: evidenceTraces,
+    squadTasks,
+    candidates: buildCandidateTraces({
+      verification: reconciledVerification,
+      published: findings,
+      muted: settled?.muted ?? memoryStep.muted,
+    }),
+    verificationReconciliation: buildVerificationReconciliation(reconciledVerification, findings),
+  };
+  core.log(attributionLogLine(attribution));
   return {
     format: REVIEW_RESULT_V2,
     change,
@@ -5103,7 +5163,8 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
       notices,
       ...(rankerRun ? { ranker: rankerRun } : {}),
     },
-    ...(verification ? { verification: settled?.verification ?? verification } : {}),
+    ...(reconciledVerification ? { verification: reconciledVerification } : {}),
+    attribution,
     ...(fidelity ? { fidelity } : {}),
     ...(ledgerBatches.length > 0 ? { hunkLedger: summarizeHunkLedger(ledgerBatches) } : {}),
     ...(escalation ? { escalation } : {}),
@@ -7370,15 +7431,17 @@ async function gatherEvidence(
   headDir: string,
   files: ReviewFile[],
   dir: string,
+  batchLabel: string,
   run?: EvidenceRun,
   /** Set when the context graph was built: the files it covers keep only their channel strings (`graphCoversCalls`). */
   channelOnly?: (filename: string) => boolean,
-): Promise<string> {
+): Promise<{ slice: string; trace: EvidenceTrace }> {
   const batchFiles = files.map((f) => f.filename);
   const now = deps.now ?? Date.now;
   const started = now();
   let plan: ReturnType<typeof planEvidence> = { symbols: [], omitted: [] };
   let doc = emptyEvidence(batchFiles, "No symbols to search.");
+  let collected = false;
   try {
     plan = planEvidence(
       files.map((f) => ({ filename: f.filename, addedLines: addedLinesOf(f.patch) })),
@@ -7407,20 +7470,22 @@ async function gatherEvidence(
         run.tally.ms += now() - searchStarted;
       }
       doc = found.doc;
+      collected = true;
       for (const w of found.warnings) deps.warn(w);
     }
     const text = fitEvidence(doc, EVIDENCE_CAPS.fileBytes);
     writeFileSync(join(dir, "evidence.json"), text);
     deps.log(evidenceLogLine(plan, doc, Buffer.byteLength(text), now() - started));
-    return renderEvidenceSlice(doc, dir);
+    return { slice: renderEvidenceSlice(doc, dir), trace: buildEvidenceTrace(batchLabel, plan, doc, { collected }) };
   } catch (error) {
     deps.warn(`Call-site evidence skipped: ${error}`);
+    const failedDoc = emptyEvidence(batchFiles, `Evidence failed: ${error}`);
     try {
-      writeFileSync(join(dir, "evidence.json"), fitEvidence(emptyEvidence(batchFiles, `Evidence failed: ${error}`)));
+      writeFileSync(join(dir, "evidence.json"), fitEvidence(failedDoc));
     } catch {
       // The run dir is unwritable: the prompt does not mention the file when there is no slice.
     }
-    return "";
+    return { slice: "", trace: buildEvidenceTrace(batchLabel, plan, failedDoc, { collected: false }) };
   }
 }
 
@@ -7465,15 +7530,22 @@ async function reviewBatch(
   try {
     writeFileSync(join(dir, "pr.json"), JSON.stringify({ title: ctx.meta.title, body: ctx.meta.body, author: ctx.meta.author }, null, 2));
     writeFileSync(join(dir, "threads.json"), JSON.stringify(threads, null, 2));
-    const evidence = await gatherEvidence(
+    const label = `batch ${part.index}/${part.total}${part.retry ? " retry" : ""}`;
+    const { slice: evidence, trace: evidenceTrace } = await gatherEvidence(
       deps,
       ctx.headDir,
       files,
       dir,
+      label,
       ctx.evidenceRun,
       ctx.contextGraph ? graphCoversCalls(ctx.contextGraph) : undefined,
     );
     const questions = selectQuestions(files);
+    const obligationInputs = questions.map((q) => ({
+      questionId: q.id,
+      obligationId: q.id,
+      locations: files.filter((f) => q.applies(addedLinesOf(f.patch), f.filename)).map((f) => f.filename),
+    }));
     deps.log(`Data-path questions for part ${part.index} of ${part.total}: ${questions.map((q) => q.id).join(", ") || "none"}`);
     // The sibling snapshots and their section, only when a file of this call triggered a contract.
     const siblings = batchDistributed(limits.distributed, files);
@@ -7487,7 +7559,6 @@ async function reviewBatch(
         deps.log(`context graph: could not write context-graph.json: ${String(error)}`);
       }
     }
-    const label = `batch ${part.index}/${part.total}${part.retry ? " retry" : ""}`;
     // Why: docs/research/2026-12-12-k9-units-record.md, "How the K9 hook handles failure, time and cost".
     const units =
       part.retry || part.skipK9 ? [] : k9UnitsForBatch(files, ctx.k9Units ?? []).filter((unit) => !carried?.settled.has(unit.id));
@@ -7663,6 +7734,9 @@ async function reviewBatch(
         k9,
         own: own.settled,
         hunkLedgerBatch: undefined,
+        evidenceTrace,
+        obligationTraces: classifyObligationDispositions(label, obligationInputs, { findings: [] }),
+        questionIds: questions.map((q) => q.id),
       };
     }
     const result = call.value;
@@ -7721,6 +7795,9 @@ async function reviewBatch(
       k9,
       own: own.settled,
       hunkLedgerBatch,
+      evidenceTrace,
+      obligationTraces: classifyObligationDispositions(label, obligationInputs, checked ?? { findings: [] }),
+      questionIds: questions.map((q) => q.id),
     };
   } finally {
     rmSync(dir, { recursive: true, force: true });

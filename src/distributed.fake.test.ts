@@ -613,6 +613,7 @@ describe("the result of a distributed-repo run", () => {
     expect(result.findings[0]).not.toHaveProperty("references");
     expect(Object.keys(JSON.parse(JSON.stringify(result))).sort()).toEqual(
       [
+        "attribution",
         "batches",
         "change",
         "contracts",

@@ -7,10 +7,12 @@
  * (docs/features/review-core.md, decision "Verification and origin need result `/2`").
  */
 import { UsageError } from "./config";
+import type { RunAttribution } from "./attribution";
 import type { Contract } from "./contracts";
 import type { TokenUsage } from "./cost";
 import type { DistributedResultFields, SiblingReference } from "./distributed";
 import type { Fidelity } from "./fidelity/types";
+import type { FindingSource } from "./finding-sources";
 import type { HunkLedgerSummary } from "./hunk-ledger";
 import type { MemoryRecord } from "./memory/load";
 import type { MutedFinding } from "./memory/mute";
@@ -304,6 +306,8 @@ export interface VerificationEntryV2 {
   outcome: "dropped" | "kept" | "degraded" | "moved";
   /** For `moved`: the severity the finding is posted at. */
   severityAfter?: Severity;
+  /** The stage(s) that originated this candidate finding (patrol-v2, squad:specialist, etc.). */
+  sources?: FindingSource[];
 }
 
 /** Why the verifier call ended before it answered everything. */
@@ -430,6 +434,11 @@ export interface ReviewResultV2 extends Partial<DistributedResultFields> {
   /** Absent when verification was off. */
   verification?: ResultVerificationV2;
   /**
+   * Privacy-conscious stage attribution, obligation dispositions, evidence accounting, and verifier
+   * reconciliation. Only `/2` has it: `toResultV1` leaves it out.
+   */
+  attribution?: RunAttribution;
+  /**
    * The trial arm of this pull request (docs/features/finding-priority.md, "Modes & flags"): `word` renders today's Important/Nit
    * word, `priority` the priority row. Only a pull request review under `WACHIMAN_PRIORITY_TRIAL=1`
    * has it; `toResultV1` leaves it out.
@@ -513,6 +522,7 @@ export function toResultV1(result: ReviewResultV2): ReviewResultV1 {
     arm: _arm,
     memory: _memory,
     muted: _muted,
+    attribution: _attribution,
     ...rest
   } = result;
   return {
