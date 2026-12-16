@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { rmSync } from "node:fs";
 import { readHeadLines } from "../evidence.ts";
 import { buildIndex } from "../syntax/index.ts";
-import { buildContextGraph, type ContextGraphInput, EXTERNAL_TYPE, goLocalTypes } from "./build.ts";
+import { buildContextGraph, type ContextGraphInput, EXTERNAL_TYPE, goLocalTypes, skeletonOf } from "./build.ts";
 import type { Resolver } from "./resolve.ts";
 import { GO_DIFF, GO_FILES, TS_DIFF, TS_FILES, writeRepo } from "./testing.ts";
 
@@ -1102,5 +1102,212 @@ describe("lock-guarded fields the changed method uses", () => {
     expect(attachTs.uses.some((u) => u.file === "src/bus/pair.ts" && u.name === "subscribeTopic")).toBe(true);
     expect(attachTs.uses.some((u) => u.file === "src/bus/short.ts" && u.name === "subscribeTopic")).toBe(true);
     expect(attachTs.uses.some((u) => u.file === "src/bus/extra.ts")).toBe(false);
+  });
+});
+
+describe("a callee longer than the body cap is shown as a skeleton", () => {
+  const long = (inner: string[]) => ["func (s *Store) Flush(id string) error {", ...inner, "}"];
+  const filler = (n: number) => Array.from({ length: n }, (_, i) => `\tlocal${i} := ${i}`);
+
+  test("skeletonOf keeps the signature, the lock, write, store and error lines in order, and marks the gaps", () => {
+    const lines = long([
+      ...filler(10),
+      "\ts.mu.Lock()",
+      ...filler(10),
+      "\ts.count = s.count + 1",
+      ...filler(10),
+      "\tif err := tx.Commit(); err != nil {",
+      "\t\treturn err",
+      "\t}",
+      ...filler(10),
+    ]);
+    const skeleton = skeletonOf(lines)!;
+    expect(skeleton.length).toBeLessThanOrEqual(25);
+    expect(skeleton[0]).toBe(lines[0]!);
+    expect(skeleton.at(-1)).toBe("}");
+    expect(skeleton.filter((l) => !l.trimStart().startsWith("// …"))).toEqual([
+      lines[0]!,
+      "\ts.mu.Lock()",
+      "\ts.count = s.count + 1",
+      "\tif err := tx.Commit(); err != nil {",
+      "\t\treturn err",
+      "}",
+    ]);
+    expect(skeleton).toContain("\t// … 10 lines");
+  });
+
+  test("skeletonOf keeps the most important lines when more than the cap qualify, and leaves a short or shapeless body to the cut", () => {
+    const many = long(Array.from({ length: 60 }, (_, i) => (i % 2 === 0 ? `\ts.mu.Lock() // ${i}` : `\thelper${i}()`)));
+    const skeleton = skeletonOf(many)!;
+    expect(skeleton.length).toBeLessThanOrEqual(25);
+    expect(skeleton.filter((l) => l.includes("s.mu.Lock()")).length).toBeGreaterThan(5);
+    expect(skeletonOf(long(filler(5)))).toBeNull();
+    const pointers = long(Array.from({ length: 40 }, (_, i) => `\t*p.n${i} = ${i}`));
+    expect(skeletonOf(pointers)).not.toBeNull();
+    expect(skeletonOf(long(filler(60)))).toBeNull();
+  });
+
+  test("a body with no closing line says how many lines follow the last one shown", () => {
+    const python = ["def flush(self):", ...Array.from({ length: 50 }, (_, i) => `    self.v${i} = ${i}`), "    return 1"];
+    const skeleton = skeletonOf(python)!;
+    expect(skeleton.length).toBeLessThanOrEqual(25);
+    expect(skeleton.at(-1)).toMatch(/^ *\/\/ … \d+ lines$/);
+  });
+
+  const store = (inner: string[]) => ({
+    "pkg/store/util.go": ["package store", "", ...long(inner), ""].join("\n"),
+    "pkg/store/store.go": [
+      "package store",
+      "type Store struct{ count int }",
+      "func (s *Store) Run(id string) error {",
+      "\treturn s.Flush(id)",
+      "}",
+      "",
+    ].join("\n"),
+  });
+  const runDiff = "+++ b/pkg/store/store.go\n@@ -4,1 +4,1 @@\n-\treturn nil\n+\treturn s.Flush(id)";
+
+  test("a used body over 40 lines carries its skeleton, flagged, instead of its first 40 lines", async () => {
+    const files = store([
+      ...filler(20),
+      "\ts.count = s.count + 1",
+      ...filler(30),
+      "\tif err := tx.Commit(); err != nil {",
+      "\t\treturn err",
+      "\t}",
+    ]);
+    const run = (await graphOf(files, runDiff)).symbols.find((s) => s.name === "Run")!;
+    const use = run.uses.find((u) => u.name === "Flush")!;
+    expect(use.skeleton).toBe(true);
+    expect(use.bodyCut).toBe(true);
+    expect(use.body.length).toBeLessThanOrEqual(25);
+    expect(use.body.some((l) => l.includes("tx.Commit()"))).toBe(true);
+  });
+
+  test("a used body of 40 lines or fewer, or one with no shape to keep, is not a skeleton", async () => {
+    const short = (await graphOf(store([...filler(10), "\ts.count = s.count + 1"]), runDiff)).symbols.find((s) => s.name === "Run")!;
+    expect(short.uses.find((u) => u.name === "Flush")!.skeleton).toBeUndefined();
+    const shapeless = (await graphOf(store(filler(60)), runDiff)).symbols.find((s) => s.name === "Run")!;
+    const use = shapeless.uses.find((u) => u.name === "Flush")!;
+    expect(use.skeleton).toBeUndefined();
+    expect(use.body).toHaveLength(40);
+    expect(use.bodyCut).toBe(true);
+  });
+});
+
+describe("interface resolution skips test doubles", () => {
+  const files = (doubles: Record<string, string>) => ({
+    "pkg/mgr/mgr.go": [
+      "package mgr",
+      "type Launcher interface { StartChat(id string) error }",
+      "type Manager struct { chat Launcher }",
+      "func (m *Manager) Run(id string) error {",
+      "\treturn m.chat.StartChat(id)",
+      "}",
+    ].join("\n"),
+    "pkg/chat/service.go": [
+      "package chat",
+      "type Service struct{}",
+      "func (s *Service) StartChat(id string) error {",
+      "\treturn nil",
+      "}",
+    ].join("\n"),
+    ...doubles,
+  });
+  const double = (type: string) =>
+    ["package chat", `type ${type} struct{}`, `func (s *${type}) StartChat(id string) error {`, "\treturn nil", "}"].join("\n");
+  const diff = ["+++ b/pkg/mgr/mgr.go", "@@ -5,1 +5,1 @@", "-\treturn nil", "+\treturn m.chat.StartChat(id)"].join("\n");
+
+  test("mock, fake and stub types and files are not implementations, so the one real type is found and labelled", async () => {
+    const graph = await graphOf(
+      files({
+        "pkg/chat/mock_service.go": double("MockService"),
+        "pkg/chat/fakes.go": double("FakeLauncher"),
+        "pkg/chat/spy.go": double("StubLauncher"),
+      }),
+      diff,
+    );
+    const uses = graph.symbols.find((s) => s.name === "Run")!.uses.filter((u) => u.name === "StartChat");
+    expect(uses.map((u) => [u.file, u.implementationOf])).toEqual([["pkg/chat/service.go", "Launcher.StartChat"]]);
+  });
+
+  test("a mock directory is a double, and a type or path that only contains the word is not", async () => {
+    const graph = await graphOf(files({ "pkg/mocks/chat.go": double("Chat"), "pkg/ab-testing/assign.go": double("Assigner") }), diff);
+    const uses = graph.symbols.find((s) => s.name === "Run")!.uses.filter((u) => u.name === "StartChat");
+    expect(uses.map((u) => u.file).sort()).toEqual(["pkg/ab-testing/assign.go", "pkg/chat/service.go"]);
+    const bird = await graphOf(files({ "pkg/chat/mockingbird.go": double("Mockingbird") }), diff);
+    const birds = bird.symbols.find((s) => s.name === "Run")!.uses.filter((u) => u.name === "StartChat");
+    expect(birds.map((u) => u.file).sort()).toEqual(["pkg/chat/mockingbird.go", "pkg/chat/service.go"]);
+  });
+
+  test("type patterns: Spy and test prefixes and Mock, Fake, Spy suffixes are doubles; a gRPC Stub client is not", async () => {
+    const doubles = ["SpyLauncher", "testLauncher", "LauncherSpy", "LauncherFake"];
+    const extra = Object.fromEntries(doubles.map((t, i) => [`pkg/chat/d${i}.go`, double(t)]));
+    const graph = await graphOf(files({ ...extra, "pkg/chat/grpc.go": double("LauncherBlockingStub") }), diff);
+    const uses = graph.symbols.find((s) => s.name === "Run")!.uses.filter((u) => u.name === "StartChat");
+    expect(uses.map((u) => u.file).sort()).toEqual(["pkg/chat/grpc.go", "pkg/chat/service.go"]);
+  });
+
+  test("a language server answer is filtered before it is capped, and a plain call carries no implementationOf", async () => {
+    const resolver: Resolver = {
+      definition: async () => null,
+      implementation: async () => [
+        { file: "pkg/chat/mock_service.go", line: 3 },
+        { file: "pkg/chat/fakes.go", line: 3 },
+        { file: "pkg/chat/service.go", line: 3 },
+      ],
+    };
+    const graph = await graphOf(
+      files({ "pkg/chat/mock_service.go": double("MockService"), "pkg/chat/fakes.go": double("FakeLauncher") }),
+      diff,
+      {
+        resolver,
+      },
+    );
+    const uses = graph.symbols.find((s) => s.name === "Run")!.uses.filter((u) => u.name === "StartChat");
+    expect(uses.map((u) => [u.file, u.provenance, u.implementationOf])).toEqual([["pkg/chat/service.go", "lsp", "Launcher.StartChat"]]);
+    const plain = (await graphOf(GO_FILES, GO_DIFF)).symbols[0]!.uses[0]!;
+    expect(plain.implementationOf).toBeUndefined();
+  });
+});
+
+describe("state writers are not searched for a field with too many references", () => {
+  const lines = (rows: string[]) => `${rows.join("\n")}\n`;
+  const repo = (readers: number) => ({
+    "pkg/rec/rec.go": lines([
+      "package rec",
+      "",
+      "type Record struct {",
+      "\tStaleBinary *int",
+      "}",
+      "",
+      "func check(w *Record) bool {",
+      "\tif w.StaleBinary == nil {",
+      "\t\treturn true",
+      "\t}",
+      "\treturn false",
+      "}",
+      "",
+      "func clear(r *Record) {",
+      "\tr.StaleBinary = nil",
+      "}",
+    ]),
+    "pkg/rec/readers.go": lines([
+      "package rec",
+      "func readers(r *Record) {",
+      ...Array.from({ length: readers }, () => "\t_ = r.StaleBinary"),
+      "}",
+    ]),
+  });
+  const diff = ["+++ b/pkg/rec/rec.go", "@@ -8,1 +8,1 @@", "-\tif w.StaleBinary != nil {", "+\tif w.StaleBinary == nil {"].join("\n");
+
+  test("a field referenced fewer than 1000 times still finds its writer", async () => {
+    const check = (await graphOf(repo(500), diff)).symbols.find((s) => s.name === "check")!;
+    expect(check.stateWriters.map((w) => [w.field, w.enclosingName])).toEqual([["StaleBinary", "clear"]]);
+  });
+
+  test("a field referenced 1000 times or more is skipped without a search", async () => {
+    const check = (await graphOf(repo(1100), diff)).symbols.find((s) => s.name === "check")!;
+    expect(check.stateWriters).toEqual([]);
   });
 });

@@ -33,7 +33,9 @@ the [record](../research/2026-12-12-context-graph-record.md).
    added, then line); then the rest of production; then tests.
 3. For each changed symbol, in this order: the symbol, the bodies of what its changed lines use (including
    concrete production implementations of `interface_method` targets — via LSP `textDocument/implementation`
-   when available, else up to 2 concrete production methods by name in the syntax index — and any
+   when available, else up to 2 concrete production methods by name in the syntax index; types and files of mocks,
+   fakes, stubs and spies, and test files, are not implementations (`isMockImplementation`), and a followed implementation is
+   marked `(implements Interface.Method)` — and any
    `interface_method` call on the line immediately following an edited guard/stage line), the receiver's
    fields and, for a lock-type field (`sync.Mutex`, `sync.RWMutex`, `Mutex`), which methods lock it and
    whether the changed one does; callers that are not noise, production first; tests that name it (files
@@ -41,13 +43,23 @@ the [record](../research/2026-12-12-context-graph-record.md).
    (`build.ts`): what a used wrapper of 12 lines or fewer calls; for a repository field or module-level
    mutable variable (`let`/`var`) a changed condition tests, up to two production function/method writers
    per field — capped by distinct production write sites (`MAX_STATE_WRITE_SITES = 25`) rather than
-   repo-wide reads/tests and ranked by fewest write sites first so core domain fields are not starved; and
+   repo-wide reads/tests and ranked by fewest write sites first so core domain fields are not starved, and not
+   searched at all for a field with 1000 or more references (`WRITER_REF_CEILING`) (a latency guard: unlike the write-site cap, it counts reads and tests); and
    for a repository-defined settling call (`delete`, `close`, `release`, `complete`, `forget`, ... in
    `SETTLE_CALLEE`, excluding tautological self-wrappers) on or within 12 lines of a changed line in the
    modified symbol, up to 4 other production call sites with the 6 lines before each, sorted with
    guard-asymmetric siblings first and marked `[GUARD ASYMMETRY]`, so a missing guard stands out. A used
    symbol the diff adds wholesale is marked `(in diff)` with no body, and a body already printed shows
-   `(body shown above)`.
+   `(body shown above)`. A used body longer than 40 lines is shown as a skeleton of at most 25 lines
+   (`skeletonOf`: the first line, then the lines that lock, spawn, write state, store, fail or call, in source
+   order, with `// … N lines` for the gaps) marked `(skeleton)`; a body with no such line is still cut at 40.
+   The tiers rank what locks, spawns, writes or stores first, then what fails, then any call, because those
+   are the lines a review of a guard or a race needs and a 40-line prefix often misses. A whole skeleton
+   ends without the `...` cut marker because it marks its own gaps; a smaller render shape (20 lines or
+   fewer) cuts it again and the marker returns. Test doubles are matched by whole path segments (`mocks/`,
+   `fakes/`, `testing/`, `testdata/`, `mock_x`, `x_mock.go`) so `ab-testing/` stays production, and by type
+   name: `MockX`, `FakeX`, `StubX`, `SpyX`, `testX`, `XMock`, `XFake`, `XSpy`. `XStub` is not matched: a
+   generated gRPC client stub is a real implementation.
 4. Resolve a name in the same file, then the same package or directory (Go) or the imported module
    (TypeScript: relative and workspace imports, workspace package names and tsconfig `paths`, then directory
    name), then a unique global definition. An ambiguous name goes to the language server, else is listed with

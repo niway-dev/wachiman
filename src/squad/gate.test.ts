@@ -340,6 +340,35 @@ describe("the exhaustive tier: a change that can put the product in danger", () 
     expect(result.signals).toEqual(["path rule critical: src/pay/charge.ts matches `src/pay/**` (moves money)"]);
   });
 
+  test("a generated file is no production signal, so a generated-only change stays light", () => {
+    const only = [file("internal/db/query.sql.go", plain(5)), file("api/v1/service.pb.go", plain(5))];
+    expect(gate(only, undefined, [], [], { pathRules: [{ match: "internal/**", severity: "critical", reason: "db" }] }).tier).toBe(
+      "exhaustive",
+    );
+    expect(gate(only, undefined, [], [], { pathRules: [{ match: "docs/**", severity: "critical", reason: "docs" }] }).tier).toBe("light");
+  });
+
+  test("a generated file does not count towards the changed lines or the token and boundary signals", () => {
+    const generated = file("src/auth/token_generated.ts", [...plain(SMALL_CHANGE_LINES), "const x = parse(input);"]);
+    expect(gate([generated, file("src/ui/button.ts", plain(3))]).tier).toBe("light");
+    expect(gate([file("src/ui/button.ts", plain(3)), file("x.min.js", plain(LARGE_CHANGE_LINES))]).tier).toBe("light");
+  });
+
+  test("a path rule the maintainers wrote still fires on a generated file they named", () => {
+    const rules: PathRule[] = [{ match: "internal/db/**", severity: "critical", reason: "schema" }];
+    const result = gate([file("internal/db/query.sql.go", plain(3))], undefined, [], [], { pathRules: rules });
+    expect(result.tier).toBe("exhaustive");
+    expect(result.signals).toEqual(["path rule critical: internal/db/query.sql.go matches `internal/db/**` (schema)"]);
+  });
+
+  test("an identical signal line is recorded once", () => {
+    const rules: PathRule[] = [{ match: "src/pay/**", severity: "critical", reason: "moves money" }];
+    const twice = [file("src/pay/charge.ts", plain(3)), file("src/pay/charge.ts", plain(3))];
+    const result = gate(twice, undefined, [], [], { pathRules: rules });
+    expect(result.signals).toEqual(["path rule critical: src/pay/charge.ts matches `src/pay/**` (moves money)"]);
+    expect(result.reason).toBe("1 danger signal");
+  });
+
   test("a file under a high path rule", () => {
     expect(gate([file("src/jobs/run.ts", plain(3))], undefined, [], [], { pathRules: pay }).tier).toBe("exhaustive");
   });

@@ -347,6 +347,9 @@ describe("fileKind", () => {
     expect(fileKind("apps/api/src/renderer/src/features/thread/test-thread-render.tsx")).toBe("test");
     expect(fileKind("backend/internal/daemon/remote_host_directory_test.go")).toBe("test");
     expect(fileKind("scripts/test_helper.py")).toBe("test");
+    expect(fileKind("web/e2e/login.ts")).toBe("test");
+    expect(fileKind("e2e/login.ts")).toBe("test");
+    expect(fileKind("web/src/e2eutil.ts")).toBe("code");
     expect(fileKind("docs/adr/0081-export-format.md")).toBe("docs");
     expect(fileKind("apps/documentation/src/content/docs/api/flow/home.mdx")).toBe("docs");
     expect(fileKind("apps/api/src/renderer/src/features/home/home.module.css")).toBe("docs");

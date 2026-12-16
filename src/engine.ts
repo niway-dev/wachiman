@@ -830,7 +830,7 @@ export function splitUnreviewable(files: ReviewFile[], headDir: string) {
 export type FileKind = "code" | "test" | "docs";
 
 const TEST_PATH = [
-  /(^|\/)(__tests__|tests?|fixtures)\//,
+  /(^|\/)(__tests__|tests?|e2e|fixtures)\//,
   /\.(test|spec)\.[cm]?[jt]sx?$/,
   /_test\.go$/,
   /(^|\/)test-[^/]*$/,

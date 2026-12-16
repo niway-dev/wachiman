@@ -15,6 +15,7 @@
  */
 import type { Contract } from "../contracts";
 import type { ContextGraph, SymbolFact } from "../context-graph/build";
+import { isGeneratedFile } from "../context-graph/indexable";
 import type { FileKind, ReviewFile } from "../engine";
 import type { HunkLedgerCheckResult, HunkRef } from "../hunk-ledger";
 import type { DataPathQuestion } from "../questions/types";
@@ -441,6 +442,8 @@ export interface Escalation {
   reason: string;
 }
 
+const dedupe = (lines: readonly string[]): string[] => [...new Set(lines)];
+
 const light = (reason: string): Escalation => ({ run: false, tier: "light", maxTasks: TIER_MAX_TASKS.light, signals: [], reason });
 
 /**
@@ -449,16 +452,19 @@ const light = (reason: string): Escalation => ({ run: false, tier: "light", maxT
  * other structural signal makes it `standard`; none makes it `light`, however many lines it touches.
  */
 export function assessEscalation(input: EscalationInput): Escalation {
-  const production = input.files.filter((f) => input.kindOf(f.filename) === "code");
-  if (production.length === 0) return light("no production code changed");
+  const code = input.files.filter((f) => input.kindOf(f.filename) === "code");
+  const production = code.filter((f) => !isGeneratedFile(f.filename));
+  // A generated file and a maintainer's path rule: docs/features/adaptive-squad.md.
+  const ruleDanger = pathRuleDanger(code, input.pathRules);
+  if (production.length === 0 && ruleDanger.length === 0) return light("no production code changed");
   const names = new Set(production.map((f) => f.filename));
   const changedLines = production.reduce((sum, f) => sum + f.additions + f.deletions, 0);
   const unproven = input.unproven ?? [];
   const contracts = input.patrol.contracts ?? [];
   const openContracts = contracts.filter((c) => c.status === "open").length;
 
-  const danger = [
-    ...pathRuleDanger(production, input.pathRules),
+  const danger = dedupe([
+    ...ruleDanger,
     ...graphDanger(input.graph, names),
     ...sensitiveBoundaries(production, input.graph),
     ...(changedLines >= LARGE_CHANGE_LINES && (openContracts > 0 || unproven.length >= 2)
@@ -466,8 +472,8 @@ export function assessEscalation(input: EscalationInput): Escalation {
           `large change with open questions: ${changedLines} production lines, ${openContracts} open contract${openContracts === 1 ? "" : "s"}, ${unproven.length} unproven claim${unproven.length === 1 ? "" : "s"}`,
         ]
       : []),
-  ];
-  const standard = [
+  ]);
+  const standard = dedupe([
     ...unproven.map(
       (u) =>
         `unproven ${u.severity} claim (${u.hunk}, ${u.path}:${u.line}): ${u.claim.replace(/\s+/g, " ").slice(0, 160)}${u.downgraded ? " [safe dismissal without a citation]" : ""}`,
@@ -477,8 +483,8 @@ export function assessEscalation(input: EscalationInput): Escalation {
     ...graphCallers(input.graph, names),
     // A word match on a handful of lines is not evidence of a parser: below the small-change line it is not asked.
     ...(changedLines >= SMALL_CHANGE_LINES ? tokenSignals(production) : []),
-  ];
-  const signals = [...danger, ...standard];
+  ]);
+  const signals = dedupe([...danger, ...standard]);
   if (danger.length > 0) {
     return {
       run: true,

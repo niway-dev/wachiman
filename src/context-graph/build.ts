@@ -80,6 +80,8 @@ export type UseFact = Span & {
   provenance: Provenance;
   /** The diff added this definition whole: the reviewer has its body in the diff, so it is not repeated. */
   inDiff?: boolean;
+  skeleton?: true;
+  implementationOf?: string;
 };
 
 /** A definition two steps away: what a short used definition, or a state writer, calls. */
@@ -186,8 +188,55 @@ const SIBLING_CONTEXT_LINES = 6;
 /** Maximum distance from a changed line inside a modified symbol to consider an unchanged settling call. */
 const SIBLING_PROXIMITY_LINES = 12;
 const UNHELD_SHARE = 0.2;
+// Skeletons, tier order, test-double matching and the Stub asymmetry: docs/features/context-graph.md.
+const SKELETON_LINES = 25;
+const SKELETON_TIERS: RegExp[] = [
+  /\.(?:R?Lock|R?Unlock|TryLock)\(|(?:^|[\s;{(])go\s+\S|\bawait\b|\basync\b|\bsetTimeout\(|\bPromise\.|\.then\(|<-|\b\w+(?:\.\w+|\[[^\]]+\])+\s*(?:[+\-*/%&|^]?=(?![=>])|\+\+|--)|\b(?:db|tx|store|repo|repository|conn|cache|queries|sql)\w*\.\w+\(|\.(?:Exec|Query|QueryRow|Begin|Commit|Rollback|Save|Put|Upsert|Insert|Update|Delete|Remove|Set|Store|Write)\w*\(/,
+  /\bif\s+err\s*(?:!=|:=)|\breturn\b[^\n]*\berr\b|\bthrow\b|\bpanic\(|\bfmt\.Errorf\(|\berrors\.(?:New|Wrap)|\bcatch\b|\.catch\(/,
+  /(?<![\w$])(?!(?:if|for|switch|while|func|return|select|catch)\b)[A-Za-z_$][\w$]*\(/,
+];
+const MOCK_FILE = /(?:^|\/)(?:mocks?|fakes?|testing|testdata)\/|(?:^|\/)(?:mocks?|fakes?)[_.-][^/]*$|[_.-](?:mocks?|fakes?)\.[^/.]+$/i;
+const MOCK_TYPE = /^(?:[Mm]ock|[Ff]ake|[Ss]tub|[Ss]py|test)(?=[A-Z_]|$)|(?:Mock|Fake|Spy)$/;
+
+export function skeletonOf(lines: readonly string[], cap = SKELETON_LINES): string[] | null {
+  if (lines.length <= cap) return null;
+  const last = lines.length - 1;
+  const closes = /^\s*[})\]]+[;,]?\s*$/.test(lines[last]!);
+  const ranked: { index: number; tier: number }[] = [];
+  for (let i = 1; i < (closes ? last : lines.length); i++) {
+    const text = lines[i]!;
+    if (/^\s*(?:\/\/|\/\*|\*(?:\s|\/|$)|#(?:\s|!|$))/.test(text)) continue;
+    const tier = SKELETON_TIERS.findIndex((re) => re.test(text));
+    if (tier >= 0) ranked.push({ index: i, tier });
+  }
+  if (ranked.length === 0) return null;
+  ranked.sort((a, b) => a.tier - b.tier || a.index - b.index);
+  const render = (take: number) => {
+    const picked = ranked
+      .slice(0, take)
+      .map((r) => r.index)
+      .sort((a, b) => a - b);
+    const out = [lines[0]!];
+    let previous = 0;
+    for (const i of [...picked, ...(closes ? [last] : [])]) {
+      if (i - previous > 1) out.push(`${/^\s*/.exec(lines[i]!)![0]}// … ${i - previous - 1} lines`);
+      out.push(lines[i]!);
+      previous = i;
+    }
+    if (!closes && last > previous) out.push(`${/^\s*/.exec(lines[previous]!)![0]}// … ${last - previous} lines`);
+    return out;
+  };
+  for (let take = Math.min(ranked.length, cap); take > 0; take--) {
+    const out = render(take);
+    if (out.length <= cap) return out;
+  }
+  return null;
+}
+
 /** Files searched for the writers of one field. */
 const WRITER_FILES = 1500;
+// WRITER_REF_CEILING: docs/features/context-graph.md.
+const WRITER_REF_CEILING = 1000;
 /**
  * Maximum distinct production write sites for a guarded field before treating it as too ubiquitous
  * (e.g. generic `ID`/`Name`). Scoping to production writes instead of all repo-wide references keeps
@@ -469,6 +518,8 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
     return (linesOf(file) ?? []).some((line) => re.test(line));
   };
 
+  const isMockImplementation = (d: Def) => isTestFile(d.file) || MOCK_FILE.test(d.file) || MOCK_TYPE.test(d.container ?? "");
+
   /**
    * When a call resolves to an `interface_method` (e.g. `ChatLauncher.StartChat`), try to follow it to its concrete
    * production implementation (via LSP `textDocument/implementation` when available, else bounded AST lookup
@@ -483,9 +534,10 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
       try {
         const locs = await input.resolver.implementation(ref.file, ref.line, ref.column);
         const defs: { def: Def; provenance: Provenance }[] = [];
-        for (const loc of locs.slice(0, MAX_INTERFACE_IMPLS)) {
+        for (const loc of locs) {
+          if (defs.length >= MAX_INTERFACE_IMPLS) break;
           const d = defAtLocation(ifaceMethod.name, loc.file, loc.line);
-          if (d && d.kind !== "interface_method" && !isTestFile(d.file)) defs.push({ def: d, provenance: "lsp" });
+          if (d && d.kind !== "interface_method" && !isMockImplementation(d)) defs.push({ def: d, provenance: "lsp" });
         }
         if (defs.length > 0) return defs;
       } catch {
@@ -497,7 +549,7 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
     const genericName = GENERIC_INTERFACE_METHODS.has(ifaceMethod.name.toLowerCase());
     const ifaceDir = dirOf(ifaceMethod.file);
     const candidates = (index.defsByName.get(ifaceMethod.name) ?? []).filter((d) => {
-      if (d.kind !== "method" || isTestFile(d.file) || keyOf(d) === keyOf(ifaceMethod)) return false;
+      if (d.kind !== "method" || isMockImplementation(d) || keyOf(d) === keyOf(ifaceMethod)) return false;
       if (langFamily(d.file) !== ifaceLang) return false;
       if (ifaceArity !== null) {
         const candArity = paramCountOf(d);
@@ -640,16 +692,20 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
         const impls = await concreteImplementations(target, ref);
         resolvedTargets.push(...(impls.length > 0 ? impls : [{ def: target, provenance }]));
       }
+      const implementing = target.kind === "interface_method" && resolvedTargets.some((r) => r.def.kind !== "interface_method");
+      const label = `${target.container ?? "interface"}.${target.name}`;
       for (const item of resolvedTargets) {
         if (inside(item.def) || keyOf(item.def) === keyOf(def)) continue;
         const key = keyOf(item.def);
         if (seenUse.has(key)) continue;
         seenUse.add(key);
         if (wholesaleKeys.has(key)) {
-          uses.push({ ...useOf(item.def, 0, item.provenance), body: [], bodyCut: false, inDiff: true });
+          const whole = { ...useOf(item.def, 0, item.provenance), body: [], bodyCut: false, inDiff: true };
+          uses.push(implementing && item.def.kind !== "interface_method" ? { ...whole, implementationOf: label } : whole);
           continue;
         }
-        uses.push(useOf(item.def, caps.bodyLines, item.provenance));
+        const use = useOf(item.def, caps.bodyLines, item.provenance, true);
+        uses.push(implementing && item.def.kind !== "interface_method" ? { ...use, implementationOf: label } : use);
       }
     }
     uses.sort((a, b) => byPlace({ file: a.file, line: a.startLine }, { file: b.file, line: b.startLine }));
@@ -677,17 +733,14 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
     };
   }
 
-  function useOf(target: Def, bodyLines: number, provenance: Provenance): UseFact {
+  function useOf(target: Def, bodyLines: number, provenance: Provenance, compress = false): UseFact {
     const all = (linesOf(target.file) ?? []).slice(target.startLine - 1, target.endLine);
-    return {
-      name: target.name,
-      kind: target.kind,
-      ...span(target),
-      signature: signatureOf(target),
-      body: all.slice(0, bodyLines).map(clip),
-      bodyCut: all.length > bodyLines,
-      provenance,
-    };
+    const base = { name: target.name, kind: target.kind, ...span(target), signature: signatureOf(target), provenance };
+    if (compress && all.length > bodyLines) {
+      const skeleton = skeletonOf(all.map(clip));
+      if (skeleton) return { ...base, body: skeleton, bodyCut: true, skeleton: true };
+    }
+    return { ...base, body: all.slice(0, bodyLines).map(clip), bodyCut: all.length > bodyLines };
   }
 
   /** The repository definition a call names, by the syntax index alone (no language server), or null. */
@@ -849,6 +902,7 @@ export async function buildContextGraph(input: ContextGraphInput): Promise<Conte
       const containers = new Set(decls.map((d) => d.container));
       if (decls.length === 0 || (typed.length === 0 && containers.size > 1)) continue;
       const refs = index.refsByName.get(field) ?? [];
+      if (refs.length >= WRITER_REF_CEILING) continue;
       // Scope frequency cap to actual production write sites below, not total reads+tests (which dropped core domain fields like StaleBinary).
       const only = containers.size === 1 ? [...containers][0]! : null;
       const write = new RegExp(`(?:\\.|^|[\\s{,(])${escapeRe(field)}\\s*(?::(?!=)|=(?!=))`);

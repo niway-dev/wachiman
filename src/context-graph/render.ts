@@ -112,7 +112,8 @@ function fieldLines(symbol: SymbolFact, printed: Printed): string[] {
 }
 
 function useLines(use: UseFact, bodyLines: number, printed: Printed, suffix = ""): string[] {
-  const head = `    ${use.signature}   ${where(use)}${tag(use.provenance)}${suffix}`;
+  const implementing = use.implementationOf ? `  (implements ${use.implementationOf})` : "";
+  const head = `    ${use.signature}   ${where(use)}${tag(use.provenance)}${suffix}${implementing}${use.skeleton ? "  (skeleton)" : ""}`;
   if (use.inDiff) return [`${head}  (in diff)`];
   if (bodyLines <= 0 || use.body.length === 0) return [head];
   const key = where(use);
@@ -120,7 +121,8 @@ function useLines(use: UseFact, bodyLines: number, printed: Printed, suffix = ""
   printed.add(key);
   const out = [head];
   for (const line of use.body.slice(0, bodyLines)) out.push(`      | ${line}`);
-  if (use.body.length > bodyLines || use.bodyCut) out.push("      | ...");
+  // Skeleton cut markers: docs/features/context-graph.md.
+  if (use.body.length > bodyLines || (use.bodyCut && !use.skeleton)) out.push("      | ...");
   return out;
 }
 
