@@ -810,6 +810,9 @@
     },
     "verification": {
       "$ref": "#/$defs/ResultVerification"
+    },
+    "attribution": {
+      "$ref": "#/$defs/RunAttribution"
     }
   },
   "$defs": {
@@ -1340,6 +1343,125 @@
         },
         "severityAfter": {
           "enum": ["blocker", "fix", "consider", "info"]
+        },
+        "sources": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FindingSource"
+          }
+        }
+      }
+    },
+    "RunAttribution": {
+      "description": "Stage attribution, obligation dispositions, evidence accounting, and verifier reconciliation.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["triggers", "obligations", "evidence", "squadTasks", "candidates", "verificationReconciliation"],
+      "properties": {
+        "triggers": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "obligations": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["batch", "questionId", "obligationId", "patrolDisposition"],
+            "properties": {
+              "batch": { "type": "string" },
+              "questionId": { "type": "string" },
+              "obligationId": { "type": "string" },
+              "patrolDisposition": {
+                "enum": ["finding", "contract_closed", "contract_open", "unproven", "unresolved"]
+              }
+            }
+          }
+        },
+        "evidence": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "batch",
+              "status",
+              "selectedSymbols",
+              "omittedSymbols",
+              "noOtherMatches",
+              "callSites",
+              "truncatedEntries",
+              "truncatedByCap"
+            ],
+            "properties": {
+              "batch": { "type": "string" },
+              "status": { "enum": ["complete", "truncated"] },
+              "selectedSymbols": { "type": "integer", "minimum": 0 },
+              "omittedSymbols": { "type": "integer", "minimum": 0 },
+              "noOtherMatches": { "type": "integer", "minimum": 0 },
+              "callSites": { "type": "integer", "minimum": 0 },
+              "truncatedEntries": { "type": "integer", "minimum": 0 },
+              "truncatedByCap": { "type": "boolean" }
+            }
+          }
+        },
+        "squadTasks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["index", "playbook", "source", "routingReason", "verdict"],
+            "properties": {
+              "index": { "type": "integer", "minimum": 1 },
+              "playbook": { "type": "string" },
+              "source": { "enum": ["direct", "pinned", "lead"] },
+              "routingReason": { "type": "string" },
+              "verdict": { "enum": ["break", "safe", "cannot_tell", "failed"] }
+            }
+          }
+        },
+        "candidates": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "stages", "severity", "topic", "verificationStatus", "verificationOutcome", "publicationDisposition"],
+            "properties": {
+              "id": { "type": "string" },
+              "stages": { "type": "array", "items": { "type": "string" } },
+              "severity": { "enum": ["blocker", "fix", "consider", "info"] },
+              "topic": {
+                "enum": ["bug", "security", "rules", "adr", "docs", "tests", "perf", "cleanup", "question"]
+              },
+              "verificationStatus": { "enum": ["supported", "refuted", "inconclusive", "unverified"] },
+              "verificationOutcome": { "enum": ["dropped", "kept", "degraded", "moved", "unverified"] },
+              "publicationDisposition": {
+                "enum": ["published", "dropped_refuted", "muted", "deduped", "inconclusive_section", "pre_existing_section"]
+              }
+            }
+          }
+        },
+        "verificationReconciliation": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "checked",
+            "droppedFromEntries",
+            "droppedReported",
+            "inconclusiveFromEntries",
+            "inconclusiveReported",
+            "publishedCandidates",
+            "consistent"
+          ],
+          "properties": {
+            "checked": { "type": "integer", "minimum": 0 },
+            "droppedFromEntries": { "type": "integer", "minimum": 0 },
+            "droppedReported": { "type": "integer", "minimum": 0 },
+            "inconclusiveFromEntries": { "type": "integer", "minimum": 0 },
+            "inconclusiveReported": { "type": "integer", "minimum": 0 },
+            "publishedCandidates": { "type": "integer", "minimum": 0 },
+            "consistent": { "type": "boolean" }
+          }
         }
       }
     },

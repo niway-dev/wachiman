@@ -56,6 +56,12 @@ export interface StateFindings {
   unthreaded_blocking: number;
 }
 
+export interface StateVerification {
+  checked: number;
+  dropped: number;
+  inconclusive: number;
+}
+
 export interface ReviewStateBlock {
   format: typeof REVIEW_STATE_FORMAT;
   engine: string;
@@ -69,6 +75,8 @@ export interface ReviewStateBlock {
   /** `binary_only` on the all-binary notice; the number of paths on a scoped review. */
   scope?: "binary_only" | number;
   findings: StateFindings;
+  /** Reconciled verifier counts when verification ran on at least one candidate. */
+  verification?: StateVerification;
 }
 
 /**
@@ -89,6 +97,8 @@ export interface ReviewStateDraft {
    * they are counted under `body` and, if blocking, under `unthreaded_blocking`.
    */
   threaded?: { inline: number; blocking: number };
+  /** Reconciled verifier counts when verification ran on at least one candidate. */
+  verification?: StateVerification;
 }
 
 export const noFindings = (): StateFindings => ({
@@ -155,6 +165,7 @@ export function buildStateBlock(
     ...(draft.carriedFrom ? { carried_from: idOf(draft.carriedFrom) } : {}),
     ...(draft.scope !== undefined ? { scope: draft.scope } : {}),
     findings: settleFindings(draft, postedInline),
+    ...(draft.verification ? { verification: { ...draft.verification } } : {}),
   };
 }
 
@@ -169,7 +180,7 @@ export function encodeStateBlock(block: ReviewStateBlock): string {
   const full = encodeJson(block);
   if (full.length <= MAX_STATE_BLOCK_CHARS) return full;
   // The optional fields go, the ids are clipped and the version is dropped; the status and the counts stay.
-  const { carried_from: _carried, scope: _scope, ...lean } = block;
+  const { carried_from: _carried, scope: _scope, verification: _verification, ...lean } = block;
   return encodeJson({ ...lean, engine: "unknown", head: clip(block.head, 64), attempt: clip(block.attempt, 64) });
 }
 
@@ -231,6 +242,14 @@ export function decodeStateBlock(encoded: string): ReviewStateBlock | null {
   }
   const findings = readFindings(data.findings);
   if (!findings) return null;
+  let verification: StateVerification | undefined;
+  if (data.verification !== undefined) {
+    if (typeof data.verification !== "object" || data.verification === null || Array.isArray(data.verification)) return null;
+    const v = data.verification as Record<string, unknown>;
+    if (!isCount(v.checked) || !isCount(v.dropped) || !isCount(v.inconclusive)) return null;
+    if (v.dropped + v.inconclusive > v.checked) return null;
+    verification = { checked: v.checked, dropped: v.dropped, inconclusive: v.inconclusive };
+  }
   return {
     format: REVIEW_STATE_FORMAT,
     engine: data.engine,
@@ -241,5 +260,6 @@ export function decodeStateBlock(encoded: string): ReviewStateBlock | null {
     ...(carried !== undefined ? { carried_from: carried as string } : {}),
     ...(scope !== undefined ? { scope: scope as "binary_only" | number } : {}),
     findings,
+    ...(verification !== undefined ? { verification } : {}),
   };
 }

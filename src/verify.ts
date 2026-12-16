@@ -459,7 +459,15 @@ export function applyVerdicts(
     const given = byId.get(id) ?? [];
     const v = given.length === 1 ? given[0] : undefined;
     const known = v !== undefined && (VERDICTS as readonly string[]).includes(v.verdict) ? v.verdict : undefined;
-    const base = { id, path: f.path, line: f.line, title: f.title, topic: f.topic, severity: f.severity };
+    const base = {
+      id,
+      path: f.path,
+      line: f.line,
+      title: f.title,
+      topic: f.topic,
+      severity: f.severity,
+      ...(f.sources?.length ? { sources: f.sources } : {}),
+    };
     const settle = (
       status: VerificationEntryV2["status"],
       reason: string,

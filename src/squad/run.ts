@@ -6,6 +6,7 @@
  * The module never imports the engine's values: the engine hands it a `call` that wraps `runProvider`, and merges the
  * findings it returns. A failed call is a warning, never a failed review.
  */
+import type { SquadTaskSource, SquadTaskTrace } from "../attribution";
 import { repoLineCounter, type LineCounter } from "../contracts";
 import type { Contract } from "../contracts";
 import type { TokenUsage } from "../cost";
@@ -93,6 +94,8 @@ export interface LeadSquadResult {
   cannotTell: number;
   /** The playbook each specialist that ran was given, in order. */
   playbooks: TaskPlaybook[];
+  /** Per-task stage attribution for W1 telemetry (no code or paths). */
+  taskTraces?: SquadTaskTrace[];
 }
 
 const none = (status: string, tier: Exclude<EscalationTier, "light">): LeadSquadResult => ({
@@ -109,6 +112,7 @@ const none = (status: string, tier: Exclude<EscalationTier, "light">): LeadSquad
   safe: 0,
   cannotTell: 0,
   playbooks: [],
+  taskTraces: [],
 });
 
 const isString = (v: unknown): v is string => typeof v === "string";
@@ -192,10 +196,13 @@ export async function runLeadSquad(input: LeadSquadInput): Promise<LeadSquadResu
     return false;
   };
 
-  let tasks: LeadTask[];
+  let tasks: { task: LeadTask; source: SquadTaskSource; routingReason: string }[];
   if (input.bypassLead && input.directTasks && input.directTasks.length > 0) {
     // Deterministic direct dispatch: skip the $0.20 Lead LLM call completely.
-    tasks = input.directTasks.filter((t) => isValidStart(t, "Direct squad")).slice(0, cap);
+    tasks = input.directTasks
+      .filter((t) => isValidStart(t, "Direct squad"))
+      .slice(0, cap)
+      .map((task) => ({ task, source: "direct" as const, routingReason: "direct_dispatch" }));
     if (tasks.length === 0) {
       total.status = "no task started at a file of the head";
       input.log(`adaptive squad: ${signalText}, direct dispatch skipped (no valid head file), $0.00`);
@@ -254,16 +261,16 @@ export async function runLeadSquad(input: LeadSquadInput): Promise<LeadSquadResu
     // A task starts where the diff says it does: a file that is not in the head is a question about nothing.
     const valid = lead.escalate ? lead.tasks.filter((t) => isValidStart(t, "Lead squad")) : [];
     // Merge pinned guard-asymmetry / unheld-lock tasks first so high-precision graph hazards are never crowded out.
-    const merged: LeadTask[] = [];
+    const merged: { task: LeadTask; source: SquadTaskSource; routingReason: string }[] = [];
     for (const p of pinnedValid) {
       const startFile = splitLocation(p.start, input.headDir).path;
       const alreadyCovered = valid.some((v) => v.playbook === p.playbook && splitLocation(v.start, input.headDir).path === startFile);
       if (!alreadyCovered) {
-        merged.push(p);
+        merged.push({ task: p, source: "pinned", routingReason: "pinned_hazard" });
       }
     }
     for (const v of valid) {
-      merged.push(v);
+      merged.push({ task: v, source: "lead", routingReason: "lead_selected" });
     }
     tasks = merged.slice(0, cap);
     if (merged.length > cap) {
@@ -291,10 +298,10 @@ export async function runLeadSquad(input: LeadSquadInput): Promise<LeadSquadResu
   const running = tasks.slice(0, affordable);
   const each = Math.min(input.callBudgetUsd, room / running.length);
   const answers = await Promise.all(
-    running.map((task, i) =>
+    running.map((item, i) =>
       input.call({
         label: `specialist ${i + 1}`,
-        prompt: buildSpecialistPrompt({ ...input.framing, task }),
+        prompt: buildSpecialistPrompt({ ...input.framing, task: item.task }),
         schema: SPECIALIST_SCHEMA,
         budgetUsd: each,
         maxTurns: SPECIALIST_MAX_TURNS,
@@ -304,11 +311,21 @@ export async function runLeadSquad(input: LeadSquadInput): Promise<LeadSquadResu
 
   total.escalated = true;
   total.calls += running.length;
+  const taskTraces: SquadTaskTrace[] = [];
+  total.taskTraces = taskTraces;
   const source: FindingSource = { call: "squad:specialist", ...input.source };
   for (const [i, answer] of answers.entries()) {
     const name = `specialist ${i + 1}`;
+    const item = running[i]!;
     if (!answer.ok) {
       total.costUsd += answer.costUsd;
+      taskTraces.push({
+        index: i + 1,
+        playbook: item.task.playbook,
+        source: item.source,
+        routingReason: item.routingReason,
+        verdict: "failed",
+      });
       input.warn(`The lead squad's ${name} failed and is dropped: ${answer.error}`);
       continue;
     }
@@ -317,26 +334,63 @@ export async function runLeadSquad(input: LeadSquadInput): Promise<LeadSquadResu
     total.usage = addUsage(total.usage, answer.value.usage ?? NO_USAGE);
     const read = parseSpecialist(usable(answer.value));
     if (!read) {
+      taskTraces.push({
+        index: i + 1,
+        playbook: item.task.playbook,
+        source: item.source,
+        routingReason: item.routingReason,
+        verdict: "failed",
+      });
       input.warn(`The lead squad's ${name} returned no usable output (${answer.value.terminalReason}) and is dropped.`);
       continue;
     }
     total.specialists++;
-    total.playbooks.push(running[i]!.playbook);
-    if (read.verdict === "safe") total.safe++;
-    else if (read.verdict === "cannot_tell") total.cannotTell++;
-    else {
+    total.playbooks.push(item.task.playbook);
+    if (read.verdict === "safe") {
+      total.safe++;
+      taskTraces.push({
+        index: i + 1,
+        playbook: item.task.playbook,
+        source: item.source,
+        routingReason: item.routingReason,
+        verdict: "safe",
+      });
+    } else if (read.verdict === "cannot_tell") {
+      total.cannotTell++;
+      taskTraces.push({
+        index: i + 1,
+        playbook: item.task.playbook,
+        source: item.source,
+        routingReason: item.routingReason,
+        verdict: "cannot_tell",
+      });
+    } else {
       total.breaks++;
       const where = splitLocation(read.location, input.headDir);
       const count = lines(where.path);
       if (count === null || where.line === undefined || where.line < 1 || where.line > count) {
         total.breaks--;
+        taskTraces.push({
+          index: i + 1,
+          playbook: item.task.playbook,
+          source: item.source,
+          routingReason: item.routingReason,
+          verdict: "failed",
+        });
         input.warn(
           `The lead squad's ${name} said "breaks" at "${read.location}", which is not a line of the head; the finding is dropped.`,
         );
         continue;
       }
+      taskTraces.push({
+        index: i + 1,
+        playbook: item.task.playbook,
+        source: item.source,
+        routingReason: item.routingReason,
+        verdict: "break",
+      });
       const severity: Severity = read.severity;
-      const task = running[i]!;
+      const task = item.task;
       const body = [
         read.summary.trim(),
         read.steps.length > 0 ? `How it breaks:\n${numbered(read.steps)}` : "",
