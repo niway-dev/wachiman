@@ -37,7 +37,8 @@ hunk against these invariants, whichever apply to the code:
   (URL-encoded \`%XX\`, base64url, escaped JSON) the path can carry.
 Never merge two distinct defects into one finding, whether they sit in different hunks or in the
 same one. Each confirmed defect gets its own entry in \`findings\` and its own "finding" claim in
-\`hunk_ledger\`.`;
+\`hunk_ledger\`. For a changed default, guard, parser, error boundary or state mutation, a finding on
+one consumer or outcome settles only that one—keep checking the rest.`;
 
 /** What "safe" requires, and the dismissals that never qualify. */
 export const LEDGER_SAFE = `Disposition "safe" means you verified from the code that the claim cannot happen. Every "safe"
@@ -55,7 +56,10 @@ The engine checks the citations; a "safe" claim with a missing or invalid one is
   a type that prevents the failure.
 - "The error is logged" or "another path retries later", when the failure branch still returns a
   success value (\`true\`, \`nil\`, \`ok\`, \`200\`) to a caller that branches on or reports that result
-  as success. Check the caller before marking the branch safe.`;
+  as success. Check the caller before marking the branch safe.
+Before marking a non-trivial hunk "safe", test the strongest counterexample (encoded/boundary input,
+permitted callback outcome, terminal transition, or downstream preset) and cite the head line ruling
+it out, or leave it "unproven".`;
 
 /** What to do with a doubt that cannot be settled by reading. */
 export const LEDGER_UNPROVEN = `Use "unproven" when you could neither prove the bug nor prove it safe from the code you read. Do
@@ -79,14 +83,15 @@ that as \`missing_evidence\`, and name only what that read could not settle.`;
 
 /**
  * The section for one batch. `hunkList` has one line per hunk, `H1`..`Hn`; it is printed as is,
- * so the IDs the reviewer must cover are the ones it sees.
+ * so the IDs the reviewer must cover are the ones it sees. `obligations` optionally lists compact
+ * deterministic obligations triggered by the batch's diff.
  */
-export function buildPatrolV2Section(hunkList: string, verifyEvidence = false): string {
+export function buildPatrolV2Section(hunkList: string, obligations?: string, verifyEvidence = false): string {
   return `## Hunk ledger
 
 This batch has these hunks:
 
-${hunkList}
+${hunkList}${obligations ? `\n\n${obligations}` : ""}
 
 ${LEDGER_COVERAGE}
 
