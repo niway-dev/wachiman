@@ -28,6 +28,7 @@ import {
 } from "./config";
 import { PER_BATCH_USD } from "./estimate";
 import { DEFAULT_MODELS } from "./providers";
+import { baseModel as antigravityBaseModel, PRICES as ANTIGRAVITY_PRICES } from "./providers/antigravity";
 import { DEFAULT_MODE, REVIEW_MODES, parseMode, retiredModeNotice, type ReviewMode } from "./lenses";
 import { DEFAULT_EFFORT, EFFORTS, type Effort } from "./providers/types";
 import { DEFAULT_OWN_PROMPT_ROLE, OWN_PROMPT_ROLES, type OwnPromptSetting } from "./own-prompt";
@@ -482,10 +483,21 @@ const CLAUDE_ID = new RegExp(`^(claude-)?(${FAMILIES.join("|")})(-|$)`);
  */
 export const isKnownClaudeModel = (model: string) => CLAUDE_ID.test(model.toLowerCase());
 
+/** Whether `model` is a Gemini model accepted by the Antigravity adapter. */
+export const isKnownAntigravityModel = (model: string) => {
+  const lower = model.toLowerCase();
+  return Object.hasOwn(ANTIGRAVITY_PRICES, antigravityBaseModel(lower)) || lower.startsWith("gemini-");
+};
+
 /** Why a file model is skipped on this provider, or undefined when it applies. Shared by runs and `wachiman doctor`. */
 export function skippedFileModel(provider: string, model: string): string | undefined {
-  if (provider !== "claude-code" || isKnownClaudeModel(model)) return undefined;
-  return `not a Claude model Wachiman knows (its id is not claude-<${FAMILIES.join("|")}>-...)`;
+  if (provider === "claude-code") {
+    return isKnownClaudeModel(model) ? undefined : `not a Claude model Wachiman knows (its id is not claude-<${FAMILIES.join("|")}>-...)`;
+  }
+  if (provider === "antigravity") {
+    return isKnownAntigravityModel(model) ? undefined : "not a Gemini model for Antigravity (its id does not start with gemini-)";
+  }
+  return undefined;
 }
 
 /**

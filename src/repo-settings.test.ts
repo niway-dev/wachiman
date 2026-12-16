@@ -942,4 +942,29 @@ describe("effort: auto in .wachiman.yml", () => {
     expect(config).toMatchObject({ effort: "high", effortSource: "file" });
     expect(config.effortAuto).toBeUndefined();
   });
+
+  test("Antigravity skips Claude and Codex models from .wachiman.yml and keeps its Gemini defaults", () => {
+    const base = loadConfig({ WACHIMAN_PROVIDER: "antigravity" }, () => {}, { local: true });
+    for (const bad of ["claude-opus-5-5", "sonnet", "gpt-6.1-sol", "o3"]) {
+      warnings.length = 0;
+      const config = applyRepoSettings(base, { model: bad, verifierModel: bad }, { ...opts(), local: true });
+      expect(config).toMatchObject({
+        model: "gemini-4-neon",
+        modelSource: "default",
+        verifierModel: "gemini-4-neon",
+        verifierModelSource: "default",
+      });
+      expect(warnings).toHaveLength(2);
+      expect(warnings[0]).toContain("not a Gemini model");
+    }
+    warnings.length = 0;
+    const gemini = applyRepoSettings(base, { model: "gemini-4-hydrogen", verifierModel: "gemini-4-carbon" }, { ...opts(), local: true });
+    expect(gemini).toMatchObject({
+      model: "gemini-4-hydrogen",
+      modelSource: "file",
+      verifierModel: "gemini-4-carbon",
+      verifierModelSource: "file",
+    });
+    expect(warnings).toEqual([]);
+  });
 });

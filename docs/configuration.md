@@ -269,7 +269,7 @@ How it is read:
   `WACHIMAN_EFFORT must be one of low, medium, high, xhigh, max, got "…".` and exit 2. There
   is no silent fallback to `high`. Case matters: `High` is rejected.
 - A set but empty variable counts as unset, so an empty `effort` input means the file's `effort`, else `high`.
-- `auto` is also accepted, by `WACHIMAN_EFFORT` and by `effort` in `.wachiman.yml`, in `wachiman local` only: the effort is then picked from the size and risk of the change (`low`, `medium` or `high`, and the verifier's) and logged on stderr. The Antigravity provider uses it when nothing else is set. Outside `wachiman local` it falls back to `high` with a warning. See [Antigravity](providers/antigravity.md#adaptive-effort-effort-auto).
+- `auto` is also accepted, by `WACHIMAN_EFFORT` and by `effort` in `.wachiman.yml`, in `wachiman local` (and `wachiman loop`) only: the effort is then picked from the size and risk of the change (`low`, `medium` or `high`, and the verifier's) and logged on stderr. The Antigravity provider uses it when nothing else is set. `wachiman ask` keeps `medium` silently; in CI / non-local runs `auto` falls back to `high` with a warning. See [Antigravity](providers/antigravity.md#adaptive-effort-effort-auto).
 - Claude Code accepts `--effort` from version 2.1.72 (per a comment in the adapter). The workflow's
   pinned `claude_code_version` is newer; if you run the CLI yourself, use at least that version.
 

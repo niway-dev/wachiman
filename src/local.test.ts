@@ -1239,11 +1239,10 @@ JSON
     test("the effort is picked from the size of the change and logged, and the model slug carries it", () => {
       const { out, read } = run();
       expect(out.code).toBe(0);
-      // The fixture branch changes four tiny production files: more than three files is a medium change.
-      expect(out.stderr).toContain("effort: medium (auto: medium PR, 4 production lines in 4 files)");
+      expect(out.stderr).toContain("effort: low (auto: small PR, 4 production lines)");
       for (const call of (read("calls") ?? "").split("\n").filter(Boolean)) {
-        expect(call).toContain("--model gemini-4-neon-medium");
-        expect(call).toContain("--effort medium");
+        expect(call).toContain("--model gemini-4-neon-low");
+        expect(call).toContain("--effort low");
       }
     }, 60_000);
 
@@ -1267,8 +1266,11 @@ JSON
         WACHIMAN_EFFORT: "auto",
       });
       expect(out.code).toBe(0);
-      expect(out.stderr).toContain("effort: medium (auto: medium PR, 4 production lines in 4 files)");
-      expect(s.read("args")).toContain("medium");
+      expect(out.stderr).toContain("effort: low (auto: small PR, 4 production lines)");
+      const argv = (s.read("args") ?? "").split("\n").filter(Boolean);
+      const effortIdx = argv.indexOf("--effort");
+      expect(effortIdx).toBeGreaterThanOrEqual(0);
+      expect(argv[effortIdx + 1]).toBe("low");
     }, 60_000);
 
     test("--profile is refused, and a Claude or OpenAI verifier model is refused with --verify, before any call", () => {
@@ -1276,10 +1278,12 @@ JSON
       expect(profile.out.code).toBe(2);
       expect(profile.out.stderr).toContain("takes no profile");
       expect(profile.read("calls")).toBeUndefined();
-      const verify = run({ WACHIMAN_VERIFIER_MODEL: "claude-opus-5-5" }, ["--verify"]);
-      expect(verify.out.code).toBe(2);
-      expect(verify.out.stderr).toContain("claude-opus-5-5");
-      expect(verify.read("calls")).toBeUndefined();
+      for (const bad of ["claude-opus-5-5", "sonnet", "gpt-6.1-sol", "o3"]) {
+        const verify = run({ WACHIMAN_VERIFIER_MODEL: bad }, ["--verify"]);
+        expect(verify.out.code).toBe(2);
+        expect(verify.out.stderr).toContain(bad);
+        expect(verify.read("calls")).toBeUndefined();
+      }
     }, 30_000);
 
     test("an agy that is not signed in stops the run before any review call", () => {

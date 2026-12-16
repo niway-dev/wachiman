@@ -43,6 +43,8 @@ const BINARY = "agy";
 const KEY_SHAPE = /AIza[0-9A-Za-z_-]{35}/;
 /** The three neutral tools are all reads, and reading is all the settings file allows. */
 const READ_TOOLS: readonly NeutralTool[] = ["read", "glob", "grep"];
+/** How long `agy --version` may take in `preflight`. */
+const VERSION_PROBE_TIMEOUT_MS = 10_000;
 /** How long `agy models` may take in `preflight`: it asks the network which models the account has. */
 const MODELS_PROBE_TIMEOUT_MS = 30_000;
 /** `agy` stops itself this many seconds after the adapter's own kill would, so the kill is the one that decides. */
@@ -172,10 +174,11 @@ export function buildChildEnv(env: Record<string, string | undefined>, platform:
   const child: Record<string, string> = {};
   for (const [name, value] of Object.entries(env)) {
     if (value === undefined) continue;
+    const key = platform === "win32" ? name.toUpperCase() : name;
     const passed =
-      (PASSED_THROUGH as readonly string[]).includes(name) ||
-      name.startsWith(LOCALE_PREFIX) ||
-      (platform === "win32" && (WINDOWS_BASICS as readonly string[]).includes(name.toUpperCase()));
+      (PASSED_THROUGH as readonly string[]).includes(key) ||
+      key.startsWith(LOCALE_PREFIX) ||
+      (platform === "win32" && (WINDOWS_BASICS as readonly string[]).includes(key));
     if (passed) child[name] = value;
   }
   return child;
@@ -366,22 +369,37 @@ export class AntigravityProvider implements ProviderAdapter {
       );
     }
     const env = buildChildEnv(process.env);
-    const probe = spawnSync(this.binary, ["--version"], { encoding: "utf8", env });
-    if (probe.error || probe.status !== 0) {
-      throw new Error(`The Antigravity binary "${this.binary}" did not run (--version): ${probe.error ?? probe.stderr}`);
-    }
-    this.version = probe.stdout.match(/\d+\.\d+\.\d+/)?.[0] ?? null;
-    // `agy models` needs the sign-in, so it is also the sign-in check: signed out, it exits non-zero.
-    const models = spawnSync(this.binary, ["models"], { encoding: "utf8", env, timeout: MODELS_PROBE_TIMEOUT_MS });
-    if (models.error || models.status !== 0) {
-      const why = `${models.error?.message ?? ""}${models.stdout ?? ""}${models.stderr ?? ""}`.trim().slice(-500);
-      throw new Error(`agy is not signed in or cannot list its models${why ? `: ${why}` : ""}. Run \`agy\` and sign in first.`);
-    }
-    const { model } = agyModelAndEffort(this.opts.model, this.effort);
-    if (!models.stdout.includes(model)) {
-      (this.opts.warn ?? ((line: string) => process.stderr.write(`${line}\n`)))(
-        `antigravity: \`agy models\` does not list "${model}"; the call will fail if agy does not know it.`,
-      );
+    const scratch = mkdtempSync(join(tmpdir(), "wachiman-preflight-agy-"));
+    try {
+      const probe = spawnSync(this.binary, ["--version"], {
+        encoding: "utf8",
+        env,
+        cwd: scratch,
+        timeout: VERSION_PROBE_TIMEOUT_MS,
+      });
+      if (probe.error || probe.status !== 0) {
+        throw new Error(`The Antigravity binary "${this.binary}" did not run (--version): ${probe.error ?? probe.stderr}`);
+      }
+      this.version = probe.stdout.match(/\d+\.\d+\.\d+/)?.[0] ?? null;
+      // docs/providers/antigravity.md: `agy models` is also the sign-in check.
+      const models = spawnSync(this.binary, ["models"], {
+        encoding: "utf8",
+        env,
+        cwd: scratch,
+        timeout: MODELS_PROBE_TIMEOUT_MS,
+      });
+      if (models.error || models.status !== 0) {
+        const why = `${models.error?.message ?? ""}${models.stdout ?? ""}${models.stderr ?? ""}`.trim().slice(-500);
+        throw new Error(`agy is not signed in or cannot list its models${why ? `: ${why}` : ""}. Run \`agy\` and sign in first.`);
+      }
+      const { model } = agyModelAndEffort(this.opts.model, this.effort);
+      if (!models.stdout.includes(model)) {
+        (this.opts.warn ?? ((line: string) => process.stderr.write(`${line}\n`)))(
+          `antigravity: \`agy models\` does not list "${model}"; the call will fail if agy does not know it.`,
+        );
+      }
+    } finally {
+      rmSync(scratch, { recursive: true, force: true });
     }
   }
 
@@ -435,7 +453,7 @@ export class AntigravityProvider implements ProviderAdapter {
         },
       );
       const durationMs = Date.now() - started;
-      const timedOut = run.signal === "SIGKILL" || run.error?.code === "ETIMEDOUT";
+      const timedOut = run.error?.code === "ETIMEDOUT";
       if (!timedOut && (run.error || !run.stdout)) {
         throw new Error(`agy did not run (status ${run.status}): ${run.error ?? run.stderr}`);
       }

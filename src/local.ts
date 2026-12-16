@@ -73,6 +73,7 @@ import {
   applyRepoSettings,
   fileSettingsNote,
   ignoredSettingsNote,
+  isKnownClaudeModel,
   normalizeAdrDir,
   parsePathRules,
   wantsRepoSettings,
@@ -768,7 +769,7 @@ function openLocalAntigravitySession(
   stderr: (line: string) => void,
   deps: LocalDeps,
 ): LocalSession {
-  if (config.verify && /^(claude|gpt)/.test(config.verifierModel)) {
+  if (config.verify && (isKnownClaudeModel(config.verifierModel) || /^(gpt|o[1-9])(-|$)/i.test(config.verifierModel))) {
     throw new UsageError(
       `--verify on Antigravity needs WACHIMAN_VERIFIER_MODEL set to a Gemini model, such as gemini-4-neon: the verifier model is ${config.verifierModel}.`,
     );
@@ -1075,7 +1076,9 @@ export async function runLocal(
     );
     io.stderr(`files: ${kept.length} (${dropped.length} excluded)`);
     io.stderr(`batches: ${batches.length}`);
-    config = applyAdaptiveEffort(config, kept, input.pathRules, { provider, verifier, k9Providers }, io.stderr);
+    // Strip binaries before sizing the change and before selecting memory, as the Actions path does (docs/features/repository-memory.md).
+    const reviewable = splitUnreviewable(kept, input.headDir).reviewable;
+    config = applyAdaptiveEffort(config, reviewable, input.pathRules, { provider, verifier, k9Providers }, io.stderr);
     io.stderr(
       config.verify
         ? `verify: on (${config.verifierModel}, reserve $${Math.min(config.verifyBudgetUsd, config.budgetUsd / 2).toFixed(2)})`
@@ -1099,9 +1102,6 @@ export async function runLocal(
       for (const line of distributedLines(prepared.context)) io.stderr(line);
     }
 
-    // The memory of the commit the diff starts at (the merge-base), selected by the files this run reviews, binaries
-    // excluded as the Actions path does (docs/features/repository-memory.md).
-    const reviewable = splitUnreviewable(kept, input.headDir).reviewable;
     if (args.noMemory) io.stderr("memory: off (--no-memory)");
     // The developer's personal memory for this repository (keyed by `origin`) is loaded after it, on the laptop only.
     const memory = args.noMemory

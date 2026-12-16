@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { chmodSync, existsSync, mkdtempSync as mkdtempRaw, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync as mkdtempRaw, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import {
   AntigravityProvider,
   agyModelAndEffort,
@@ -180,7 +180,9 @@ describe("the child environment", () => {
     });
   });
 
-  test("adds the Windows basics on win32 only", () => {
+  test("adds the Windows basics and matches Path case-insensitively on win32 only", () => {
+    const winEnv = { Path: "C:\\Windows\\System32", SystemRoot: "C:\\Windows", GEMINI_API_KEY: "AIza" + "a".repeat(35) };
+    expect(buildChildEnv(winEnv, "win32")).toEqual({ Path: "C:\\Windows\\System32", SystemRoot: "C:\\Windows" });
     expect(buildChildEnv(env, "win32").SYSTEMROOT).toBe("C:\\Windows");
     expect(buildChildEnv(env, "linux").SYSTEMROOT).toBeUndefined();
   });
@@ -390,7 +392,7 @@ echo '${SUCCESS_LINE()}'`);
   });
 
   test("without tool steps the turns are the result's own count, or one", async () => {
-    const one = stubBinary(`cat >/dev/null\necho '${SUCCESS_LINE()}'`);
+    const one = stubBinary(`cat >/dev/null\necho '${SUCCESS_LINE().replace('"num_turns":1,', "")}'`);
     expect((await new AntigravityProvider({ model: "gemini-4-neon", effort: "high", binary: one }).run(request)).turns).toBe(1);
     const four = stubBinary(`cat >/dev/null\necho '${SUCCESS_LINE().replace('"num_turns":1', '"num_turns":4')}'`);
     expect((await new AntigravityProvider({ model: "gemini-4-neon", effort: "high", binary: four }).run(request)).turns).toBe(4);
@@ -570,10 +572,11 @@ echo '${SUCCESS_LINE()}'`);
   });
 
   test("removes its scratch directory when the call ends", async () => {
-    const before = readdirSync(tmpdir()).filter((n) => n.startsWith("wachiman-review-agy-")).length;
-    const binary = stubBinary(`cat >/dev/null\necho '${SUCCESS_LINE()}'`);
+    const log = mkdtempSync(join(tmpdir(), "agy-scratch-"));
+    const binary = stubBinary(`cat >/dev/null\npwd -P > "${log}/cwd"\necho '${SUCCESS_LINE()}'`);
     await new AntigravityProvider({ model: "gemini-4-neon", effort: "high", binary }).run(request);
-    expect(readdirSync(tmpdir()).filter((n) => n.startsWith("wachiman-review-agy-")).length).toBe(before);
+    const workDir = readFileSync(join(log, "cwd"), "utf8").trim();
+    expect(existsSync(dirname(workDir))).toBe(false);
   });
 
   test("setEffort changes the effort of the next call", async () => {
@@ -622,6 +625,21 @@ if [ "$1" = "--version" ]; then echo "1.5.25"; exit 0; fi
 echo "Error: Please sign in to view available models." >&2; exit 1`);
     expect(() => new AntigravityProvider({ model: "gemini-4-neon", effort: "high", binary }).preflight()).toThrow("not signed in");
     expect(() => new AntigravityProvider({ model: "gemini-4-neon", effort: "high", binary }).preflight()).toThrow("Please sign in");
+  });
+
+  test("runs preflight probes in a fresh empty scratch directory outside process.cwd()", () => {
+    const log = mkdtempSync(join(tmpdir(), "agy-preflight-"));
+    const binary = stubBinary(`
+pwd -P >> "${log}/cwds"
+if [ "$1" = "--version" ]; then echo "1.5.32"; exit 0; fi
+if [ "$1" = "models" ]; then echo "gemini-4-neon-high"; exit 0; fi
+exit 9`);
+    new AntigravityProvider({ model: "gemini-4-neon", effort: "high", binary }).preflight();
+    const cwds = readFileSync(join(log, "cwds"), "utf8").trim().split("\n");
+    expect(cwds).toHaveLength(2);
+    expect(cwds[0]).toBe(cwds[1]);
+    expect(cwds[0]).not.toBe(process.cwd());
+    expect(existsSync(cwds[0])).toBe(false);
   });
 
   test("warns when agy does not list the slug it will be asked for, and stays quiet when it does", () => {
