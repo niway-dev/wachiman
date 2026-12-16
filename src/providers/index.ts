@@ -1,3 +1,4 @@
+import { AntigravityProvider } from "./antigravity";
 import { ClaudeCodeProvider, resolveClaudeAuth, type ClaudeAuth } from "./claude-code";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -6,13 +7,14 @@ import type { Effort, ProviderAdapter } from "./types";
 
 export type { NeutralTool, ProviderAdapter, ProviderRequest, ProviderResult } from "./types";
 
-export const PROVIDER_NAMES = ["claude-code", "codex"] as const;
+export const PROVIDER_NAMES = ["claude-code", "codex", "antigravity"] as const;
 export const DEFAULT_PROVIDER = "claude-code";
 
 /** The model each provider uses when `WACHIMAN_MODEL` is not set. */
 export const DEFAULT_MODELS: Record<(typeof PROVIDER_NAMES)[number], string> = {
   "claude-code": "claude-sonnet-5-5",
   codex: "gpt-6.1-sol",
+  antigravity: "gemini-4-neon",
 };
 
 /** Where the signed-in `codex` keeps its sign-in: `CODEX_HOME`, else `~/.codex`. */
@@ -29,7 +31,7 @@ export function getProvider(
     dryRun: boolean;
     pricePerMTok?: string;
     effort: Effort;
-    /** `subscription`: the local command, on the signed-in `claude` or (docs/features/local-codex.md) the signed-in `codex`. */
+    /** `subscription`: the local command, on the signed-in `claude`, (docs/features/local-codex.md) the signed-in `codex` or (docs/providers/antigravity.md) the signed-in `agy`. */
     auth?: ClaudeAuth;
     configDir?: string;
     /** Claude Code, subscription mode: the stored path of an external profile's binary. */
@@ -61,6 +63,15 @@ export function getProvider(
       // A dry run uses the machine's own Codex login, like the Claude Code adapter's dry run.
       codexHome: options.dryRun ? (process.env.CODEX_HOME ?? `${process.env.HOME}/.codex`) : undefined,
     });
+  }
+  if (name === "antigravity") {
+    // The name is the CLI's: a direct Gemini API provider for CI would be its own adapter (docs/providers/antigravity.md).
+    if (options.auth !== "subscription") {
+      throw new UnknownProviderError(
+        "The antigravity provider runs only in `wachiman local`, on your signed-in `agy`: there is no Gemini API key route in CI.",
+      );
+    }
+    return new AntigravityProvider({ model: options.model, effort: options.effort, priceOverride: options.pricePerMTok });
   }
   throw new UnknownProviderError(`Unknown provider "${name}". Accepted values: ${PROVIDER_NAMES.join(", ")}.`);
 }

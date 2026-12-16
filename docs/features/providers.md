@@ -1,7 +1,7 @@
 ---
 title: Model providers
-description: The adapter boundary behind every review, and the two CLI adapters that do the reading: Claude Code and Codex.
-lastVerified: 2026-12-12
+description: The adapter boundary behind every review, and the CLI adapters that do the reading: Claude Code, Codex and Antigravity (Gemini, local only).
+lastVerified: 2026-12-16
 paths:
   - src/providers
   - src/local.ts
@@ -10,10 +10,11 @@ paths:
 ## What it does
 
 Every review hands its reading work to one agent CLI, chosen with `WACHIMAN_PROVIDER`. `claude-code`
-(the default) runs `claude -p`. `codex` runs `codex exec` and is the only other choice. Filtering,
+(the default) runs `claude -p`. `codex` runs `codex exec`. `antigravity` runs `agy` on your Gemini
+subscription and works in `wachiman local` and `ask` only. Filtering,
 risk, batches, retries, budgets and posting do not change with the provider. The hardening, the
 cost rules and the setup of each adapter are in [Claude Code](../providers/claude-code.md) and
-[Codex](../providers/codex.md); this page keeps the rules that hold across both and the Claude Code
+[Codex](../providers/codex.md) and [Antigravity](../providers/antigravity.md); this page keeps the rules that hold across both and the Claude Code
 CI credential. What only Codex does is in [Codex provider](codex-provider.md). Codex exists because a
 reviewer from the author's model family shares its blind spots ([record](../research/2026-12-11-providers-record.md#why-a-second-provider-2026-10-26)).
 Two providers combined on one pull request, and other OpenAI-compatible or local models, are non-goals.
@@ -52,9 +53,9 @@ Two providers combined on one pull request, and other OpenAI-compatible or local
 
 | Flag / Mode | Default | Precedence & scope | What changes when ON | Retire when |
 | --- | --- | --- | --- | --- |
-| `WACHIMAN_PROVIDER` | `claude-code` | Environment. The reusable workflows pass their `provider` input through | `codex` selects the Codex adapter and its default model, `gpt-6.1-sol` | Not retired: it is the selector |
-| `WACHIMAN_MODEL` | `claude-sonnet-5-5` (Claude Code), `gpt-6.1-sol` (Codex) | Environment, then the per-provider default in `DEFAULT_MODELS` | Sets the model the call runs on and the footer names | Not retired |
-| `WACHIMAN_EFFORT` | `high` | Environment. Passed to the CLI unchanged | Reasoning effort; nothing translates it between providers | Not retired |
+| `WACHIMAN_PROVIDER` | `claude-code` | Environment. The reusable workflows pass their `provider` input through | `codex` selects the Codex adapter and its default model, `gpt-6.1-sol`; `antigravity` selects `agy` and `gemini-4-neon` (local only) | Not retired: it is the selector |
+| `WACHIMAN_MODEL` | `claude-sonnet-5-5` (Claude Code), `gpt-6.1-sol` (Codex), `gemini-4-neon` (Antigravity) | Environment, then the per-provider default in `DEFAULT_MODELS` | Sets the model the call runs on and the footer names | Not retired |
+| `WACHIMAN_EFFORT` | `high`; `auto` on Antigravity in a local run | Environment. Passed to the CLI, except that the Antigravity adapter clamps it to what the model family accepts | Reasoning effort. `auto` (also `effort: auto` in `.wachiman.yml`) picks it from the size and risk of the change in `wachiman local`; see [Antigravity](../providers/antigravity.md#adaptive-effort-effort-auto) | Not retired |
 | `CLAUDE_CODE_OAUTH_TOKEN` | unset | Claude Code only. Wins over `ANTHROPIC_API_KEY` when set | Bills the call to a subscription token from `claude setup-token` | Not retired |
 
 Codex-only flags (`WACHIMAN_PRICE_PER_MTOK`, the Codex dry run, `WACHIMAN_K9_PROVIDERS`) are in
@@ -63,7 +64,7 @@ Codex-only flags (`WACHIMAN_PRICE_PER_MTOK`, the Codex dry run, `WACHIMAN_K9_PRO
 ## Contracts
 
 - **The engine sees one interface:** `ProviderAdapter` in `src/providers/types.ts` (`preflight`,
-  `modelLabel`, `leaksSecret`, `run`). Sandbox rules, output parsing and cost accounting stay inside
+  `modelLabel`, `leaksSecret`, `run`, and an optional `setEffort`). Sandbox rules, output parsing and cost accounting stay inside
   each adapter.
 - **A Claude Code CI run with no credential fails naming both:** with neither `ANTHROPIC_API_KEY` nor
   `CLAUDE_CODE_OAUTH_TOKEN` set, `preflight` stops before any call and names both variables.
@@ -75,6 +76,18 @@ Codex-only flags (`WACHIMAN_PRICE_PER_MTOK`, the Codex dry run, `WACHIMAN_K9_PRO
 
 ## Decisions
 
+- **Adaptive effort is resolved in `wachiman local`, after the diff is read, through `setEffort`.** The
+  adapters are built before the diff exists, so `auto` starts at a provisional `medium` and
+  `applyAdaptiveEffort` (`src/local.ts`) sets the real effort on the provider, the verifier and the K9
+  providers once the files are known. The rule (`src/adaptive-effort.ts`) is deterministic: size of
+  the production lines and files, and the squad gate's sensitive-boundary words, never a model call.
+  Antigravity defaults to it because a subscription's limit is what a fixed `high` spends fastest.
+  *Rejected:* a model call to size the change (spends what it saves); resolving it in CI (no local
+  diff, and the workflow does not run Gemini). *Reopen when:* a measured run shows a tier's effort
+  misses findings the next one finds, or CI gains a Gemini provider.
+- **Antigravity is local only, and named for the CLI.** `agy` has no API-key mode here, and a direct
+  Gemini API adapter would need its own isolation and key handling. *Rejected:* a `gemini` provider
+  that later changes meaning. *Reopen when:* the owner wants Gemini reviews in CI.
 - **One adapter interface with one method, `run`.** The engine keeps every review rule and each
   adapter brings its own sandbox, output path and cost. *Rejected:* a plugin system (more surface than
   two adapters need) and an engine-owned agent loop over the OpenAI Responses API (the engine would

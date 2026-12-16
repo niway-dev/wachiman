@@ -1174,6 +1174,134 @@ echo '{"type":"turn.completed","usage":{"input_tokens":1000,"cached_input_tokens
     }, 30_000);
   });
 
+  describe("on the signed-in agy (Antigravity, Gemini)", () => {
+    const AGY_ANSWER = JSON.stringify(JSON.parse(OK_RESULT).structured_output);
+    const agyStub = (bin: string, opts: { signedIn?: boolean } = {}) => {
+      const log = join(bin, "agy-log");
+      writeFileSync(
+        join(bin, "agy"),
+        `#!/bin/sh
+if [ "$1" = "--version" ]; then echo "1.5.25"; exit 0; fi
+if [ "$1" = "models" ]; then
+  ${opts.signedIn === false ? 'echo "Error: Please sign in to view available models." >&2; exit 1' : 'echo "gemini-4-neon-low"; echo "gemini-4-neon-medium"; echo "gemini-4-neon-high"; echo "gemini-4-neon-xhigh"; exit 0'}
+fi
+echo "$*" >> "${log}.calls"
+env | sort > "${log}.env"
+cat > "${log}.stdin"
+cat <<'JSON'
+{"event":"result","result":{"status":"SUCCESS","response":"done","num_turns":1,"structured_output":${AGY_ANSWER},"usage":{"input_tokens":1000,"output_tokens":100,"cache_read_tokens":0,"total_tokens":1100}}}
+JSON
+`,
+      );
+      chmodSync(join(bin, "agy"), 0o755);
+      return (suffix: string) => (existsSync(`${log}.${suffix}`) ? readFileSync(`${log}.${suffix}`, "utf8") : undefined);
+    };
+    const run = (extra: Record<string, string> = {}, args: string[] = []) => {
+      const repo = branchRepo();
+      const s = stubs("ok", repo.dir);
+      const read = agyStub(s.bin);
+      const out = runCli(["local", "--repo-dir", repo.dir, "--format", "json", ...args], {
+        PATH: `${s.bin}:${process.env.PATH ?? ""}`,
+        HOME: temp("wachiman-home-"),
+        USER: "dev",
+        WACHIMAN_VERIFY: "0",
+        WACHIMAN_EXP_PROMPT: "v1",
+        WACHIMAN_CONTEXT_GRAPH: "0",
+        WACHIMAN_PROVIDER: "antigravity",
+        ...extra,
+      });
+      return { out, read, s };
+    };
+
+    test("every call goes to agy, on its stream-json protocol, with no key, and never to claude or gh", () => {
+      const { out, read, s } = run({ GEMINI_API_KEY: "AIza" + "k".repeat(35), GOOGLE_API_KEY: "AIza" + "j".repeat(35) });
+      expect(out.code).toBe(0);
+      expect(out.stderr).toContain("provider: antigravity, on your signed-in `agy`");
+      expect(out.stderr).toContain("GEMINI_API_KEY");
+      expect(out.stderr).toContain("is not used");
+      const calls = (read("calls") ?? "").split("\n").filter(Boolean);
+      expect(calls.length).toBeGreaterThanOrEqual(1);
+      for (const call of calls) {
+        expect(call).toContain("--input-format stream-json");
+        expect(call).toContain("--output-format stream-json");
+        expect(call).toContain("--sandbox");
+        expect(call).not.toContain(" -p ");
+      }
+      const env = read("env") ?? "";
+      expect(env).not.toContain("GEMINI_API_KEY");
+      expect(env).not.toContain("GOOGLE_API_KEY");
+      expect(JSON.parse((read("stdin") ?? "").trim()).event).toBe("user");
+      expect(s.calls()).toEqual([]);
+      expect(existsSync(s.canary)).toBe(false);
+      expect(JSON.parse(out.stdout).findings.length).toBeGreaterThan(0);
+    }, 60_000);
+
+    test("the effort is picked from the size of the change and logged, and the model slug carries it", () => {
+      const { out, read } = run();
+      expect(out.code).toBe(0);
+      // The fixture branch changes four tiny production files: more than three files is a medium change.
+      expect(out.stderr).toContain("effort: medium (auto: medium PR, 4 production lines in 4 files)");
+      for (const call of (read("calls") ?? "").split("\n").filter(Boolean)) {
+        expect(call).toContain("--model gemini-4-neon-medium");
+        expect(call).toContain("--effort medium");
+      }
+    }, 60_000);
+
+    test("a concrete WACHIMAN_EFFORT turns the automatic effort off", () => {
+      const { out, read } = run({ WACHIMAN_EFFORT: "xhigh" });
+      expect(out.code).toBe(0);
+      expect(out.stderr).not.toContain("effort: xhigh (auto");
+      for (const call of (read("calls") ?? "").split("\n").filter(Boolean)) expect(call).toContain("--model gemini-4-neon-xhigh");
+    }, 60_000);
+
+    test("WACHIMAN_EFFORT=auto works on Claude Code too: the effort is logged and decided by the change", () => {
+      const repo = branchRepo();
+      const s = stubs("ok", repo.dir);
+      const out = runCli(["local", "--repo-dir", repo.dir, "--format", "json"], {
+        PATH: `${s.bin}:${process.env.PATH ?? ""}`,
+        HOME: temp("wachiman-home-"),
+        USER: "dev",
+        WACHIMAN_VERIFY: "0",
+        WACHIMAN_EXP_PROMPT: "v1",
+        WACHIMAN_CONTEXT_GRAPH: "0",
+        WACHIMAN_EFFORT: "auto",
+      });
+      expect(out.code).toBe(0);
+      expect(out.stderr).toContain("effort: medium (auto: medium PR, 4 production lines in 4 files)");
+      expect(s.read("args")).toContain("medium");
+    }, 60_000);
+
+    test("--profile is refused, and a Claude or OpenAI verifier model is refused with --verify, before any call", () => {
+      const profile = run({}, ["--profile", "default"]);
+      expect(profile.out.code).toBe(2);
+      expect(profile.out.stderr).toContain("takes no profile");
+      expect(profile.read("calls")).toBeUndefined();
+      const verify = run({ WACHIMAN_VERIFIER_MODEL: "claude-opus-5-5" }, ["--verify"]);
+      expect(verify.out.code).toBe(2);
+      expect(verify.out.stderr).toContain("claude-opus-5-5");
+      expect(verify.read("calls")).toBeUndefined();
+    }, 30_000);
+
+    test("an agy that is not signed in stops the run before any review call", () => {
+      const repo = branchRepo();
+      const s = stubs("ok", repo.dir);
+      const read = agyStub(s.bin, { signedIn: false });
+      const out = runCli(["local", "--repo-dir", repo.dir], {
+        PATH: `${s.bin}:${process.env.PATH ?? ""}`,
+        HOME: temp("wachiman-home-"),
+        USER: "dev",
+        WACHIMAN_VERIFY: "0",
+        WACHIMAN_EXP_PROMPT: "v1",
+        WACHIMAN_CONTEXT_GRAPH: "0",
+        WACHIMAN_PROVIDER: "antigravity",
+      });
+      expect(out.code).not.toBe(0);
+      expect(out.stderr).toContain("not signed in");
+      expect(read("calls")).toBeUndefined();
+      expect(s.calls()).toEqual([]);
+    }, 30_000);
+  });
+
   test("local has its own help and --setup-profile stays out of the root help; GH_TOKEN is not required for them", () => {
     const help = runCli(["local", "--help"], { PATH: process.env.PATH ?? "" });
     expect(help.stdout).toContain("wachiman local [paths…]");

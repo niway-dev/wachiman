@@ -337,6 +337,11 @@ export class ClaudeCodeProvider implements ProviderAdapter {
     return this.opts.auth === "subscription";
   }
 
+  /** Changes the effort of every later call (`effort: auto`, src/adaptive-effort.ts). */
+  setEffort(effort: Effort) {
+    this.opts.effort = effort;
+  }
+
   /** What pays for the calls (`api-key` unless the constructor said otherwise). */
   get auth(): ProviderAuth {
     return this.opts.auth ?? "api-key";

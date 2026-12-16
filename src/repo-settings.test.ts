@@ -911,3 +911,35 @@ describe("context_graph (docs/features/context-graph.md)", () => {
     expect(wantsRepoSettings(explicitConfig({ ...explicit, WACHIMAN_CONTEXT_GRAPH: "0" }))).toBe(false);
   });
 });
+
+describe("effort: auto in .wachiman.yml", () => {
+  test("is accepted by the parser", () => {
+    expect(parseRepoSettings("effort: auto\n").effort).toBe("auto");
+  });
+
+  test("a local run applies it: the provisional effort, the auto flag and the file as its source", () => {
+    const config = applyRepoSettings(explicitConfig({ WACHIMAN_PROVIDER: "claude-code" }), { effort: "auto" }, { ...opts(), local: true });
+    expect(config).toMatchObject({ effort: "medium", effortSource: "file", effortAuto: true });
+    expect(warnings).toEqual([]);
+  });
+
+  test("outside a local run it is ignored with a warning and the effort stays as it was", () => {
+    const config = applyRepoSettings(explicitConfig({}), { effort: "auto" }, opts());
+    expect(config).toMatchObject({ effort: "high", effortSource: "default" });
+    expect(config.effortAuto).toBeUndefined();
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain("resolved by wachiman local only");
+  });
+
+  test("an effort from the environment wins over the file", () => {
+    const config = applyRepoSettings(explicitConfig({ WACHIMAN_EFFORT: "low" }), { effort: "auto" }, { ...opts(), local: true });
+    expect(config).toMatchObject({ effort: "low", effortSource: "env" });
+    expect(config.effortAuto).toBeUndefined();
+  });
+
+  test("a concrete file effort replaces an auto the Antigravity default had turned on", () => {
+    const config = applyRepoSettings(explicitConfig({ WACHIMAN_PROVIDER: "antigravity" }), { effort: "high" }, { ...opts(), local: true });
+    expect(config).toMatchObject({ effort: "high", effortSource: "file" });
+    expect(config.effortAuto).toBeUndefined();
+  });
+});

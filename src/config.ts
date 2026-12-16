@@ -107,6 +107,12 @@ export interface EngineConfig {
   /** Where `effort` came from, as for `modelSource`. */
   effortSource?: SettingSource;
   /**
+   * Set when the effort is `auto` (`WACHIMAN_EFFORT=auto`, `effort: auto` in `.wachiman.yml`, or no setting at all
+   * with the Antigravity provider): `wachiman local` then picks `effort` and `verifierEffort` from the size and
+   * risk of the diff (src/adaptive-effort.ts) once it has read it. Until then `effort` is `AUTO_PROVISIONAL_EFFORT`.
+   */
+  effortAuto?: true;
+  /**
    * `WACHIMAN_MODE`, else `mode` of the repository's `.wachiman.yml` (`applyRepoSettings`), else
    * `patrol`. A command on one pull request (`/wachiman detective`) replaces it for that run.
    */
@@ -181,6 +187,8 @@ export interface EngineConfig {
   verifyRiskGate: boolean;
   /** `WACHIMAN_VERIFIER_EFFORT`: reasoning effort for the verifier call (default `medium`, matching Opus high at ~22% lower cost). */
   verifierEffort: Effort;
+  /** Set when `WACHIMAN_VERIFIER_EFFORT` named the verifier's effort: an `auto` effort then leaves it alone. */
+  verifierEffortExplicit?: true;
   /**
    * `WACHIMAN_CONFIDENCE`: PR Confidence (docs/features/pr-confidence.md). A full review of a pull request lists the
    * claims in its title and body with one more small call, grades the change against them and
@@ -315,6 +323,17 @@ export const DEFAULT_VERIFY_MIN_SEVERITY: VerifyMinSeverity = "consider";
 
 /** The verifier's model when `WACHIMAN_VERIFIER_MODEL` is unset (Claude Code only). */
 export const DEFAULT_VERIFIER_MODEL = "claude-sonnet-5-5";
+/** The provider whose default verifier is not the Claude one. Codex has none: the verifier needs an explicit model there. */
+export const DEFAULT_VERIFIER_MODELS: Partial<Record<(typeof PROVIDER_NAMES)[number], string>> = {
+  "claude-code": DEFAULT_VERIFIER_MODEL,
+  antigravity: "gemini-4-neon",
+};
+/** What `effort` holds before an `auto` effort is resolved against the diff; never what a call runs on unless nothing resolved it. */
+export const AUTO_PROVISIONAL_EFFORT: Effort = "medium";
+/** `WACHIMAN_EFFORT` and `effort:` in `.wachiman.yml` take this besides the efforts: pick the effort from the diff (src/adaptive-effort.ts). */
+export const EFFORT_AUTO = "auto";
+/** The providers whose effort is `auto` when nothing sets it. */
+export const AUTO_EFFORT_PROVIDERS: readonly string[] = ["antigravity"];
 /** The verifier's reasoning effort when `WACHIMAN_VERIFIER_EFFORT` is unset. */
 export const DEFAULT_VERIFIER_EFFORT: Effort = "medium";
 
@@ -327,16 +346,33 @@ export function readSetting(env: Env, name: string) {
 }
 
 /**
- * `WACHIMAN_EFFORT`, else the default. An unknown value is a configuration error: a silent fallback
- * would run the review at an effort nobody chose.
+ * `WACHIMAN_EFFORT`, else the default (`auto` for the providers in `AUTO_EFFORT_PROVIDERS`). An unknown value is a
+ * configuration error: a silent fallback would run the review at an effort nobody chose. `auto` is resolved only by
+ * `wachiman local`; any other command keeps `DEFAULT_EFFORT` and says so when `auto` was asked for.
  */
-function readEffort(env: Env): { value: Effort; source: SettingSource } {
+function readEffort(
+  env: Env,
+  provider: string,
+  local: boolean,
+  warn: (line: string) => void,
+): { value: Effort; source: SettingSource; auto: boolean } {
   const raw = readSetting(env, "EFFORT");
-  if (raw === undefined) return { value: DEFAULT_EFFORT, source: "default" };
-  if (!(EFFORTS as readonly string[]).includes(raw)) {
-    throw new UsageError(`WACHIMAN_EFFORT must be one of ${EFFORTS.join(", ")}, got "${raw}".`);
+  if (raw === undefined) {
+    return AUTO_EFFORT_PROVIDERS.includes(provider) && local
+      ? { value: AUTO_PROVISIONAL_EFFORT, source: "default", auto: true }
+      : { value: DEFAULT_EFFORT, source: "default", auto: false };
   }
-  return { value: raw as Effort, source: "env" };
+  if (raw === EFFORT_AUTO) {
+    if (!local) {
+      warn(`WACHIMAN_EFFORT=auto is resolved by wachiman local only; this run uses ${DEFAULT_EFFORT}.`);
+      return { value: DEFAULT_EFFORT, source: "env", auto: false };
+    }
+    return { value: AUTO_PROVISIONAL_EFFORT, source: "env", auto: true };
+  }
+  if (!(EFFORTS as readonly string[]).includes(raw)) {
+    throw new UsageError(`WACHIMAN_EFFORT must be one of ${EFFORTS.join(", ")} or ${EFFORT_AUTO}, got "${raw}".`);
+  }
+  return { value: raw as Effort, source: "env", auto: false };
 }
 
 /** `WACHIMAN_MODE`, else the default; an unknown value warns and runs as patrol, and a retired one (`detective`, `patrol-v2`) says so. */
@@ -431,14 +467,14 @@ export function loadConfig(env: Env, warn: (line: string) => void = console.erro
     }
     return value;
   };
-  const effort = readEffort(env);
+  const provider = get("PROVIDER") ?? "claude-code";
+  const effort = readEffort(env, provider, options.local === true, warn);
   const mode = readMode(env, warn);
   const ranker = readRanker(env, warn);
   const onProviderUnavailable = get("ON_PROVIDER_UNAVAILABLE") ?? "warn";
   if (onProviderUnavailable !== "warn" && onProviderUnavailable !== "fail") {
     throw new UsageError(`WACHIMAN_ON_PROVIDER_UNAVAILABLE must be warn or fail, got "${onProviderUnavailable}".`);
   }
-  const provider = get("PROVIDER") ?? "claude-code";
   const modelFromEnv = get("MODEL");
   const dryRun = get("DRY_RUN") === "1";
   const fullReview = get("FULL_REVIEW") === "1";
@@ -466,7 +502,7 @@ export function loadConfig(env: Env, warn: (line: string) => void = console.erro
     throw new UsageError(`WACHIMAN_VERIFIER_EFFORT must be one of ${EFFORTS.join(", ")}, got "${verifierEffortRaw}".`);
   }
   const verifierModelFromEnv = get("VERIFIER_MODEL");
-  const verifierModel = verifierModelFromEnv ?? (provider === "claude-code" ? DEFAULT_VERIFIER_MODEL : undefined);
+  const verifierModel = verifierModelFromEnv ?? DEFAULT_VERIFIER_MODELS[provider as keyof typeof DEFAULT_VERIFIER_MODELS];
   const verifyAsked = verifyRaw === "1" || verifyRaw === "true";
   const verify = verifyRaw === undefined ? verifierModel !== undefined : verifyAsked;
   if (verifyRaw === undefined && verifierModel === undefined) {
@@ -578,6 +614,7 @@ export function loadConfig(env: Env, warn: (line: string) => void = console.erro
     pricePerMTok: get("PRICE_PER_MTOK"),
     effort: effort.value,
     effortSource: effort.source,
+    ...(effort.auto ? { effortAuto: true as const } : {}),
     mode: mode.value,
     ...(get("LENSES") !== undefined ? { lenses: get("LENSES")! } : {}),
     modeSource: mode.source,
@@ -596,6 +633,7 @@ export function loadConfig(env: Env, warn: (line: string) => void = console.erro
     verifyMinSeverity: verifyMinSeverity as VerifyMinSeverity,
     verifyRiskGate,
     verifierEffort: verifierEffortRaw as Effort,
+    ...(get("VERIFIER_EFFORT") !== undefined ? { verifierEffortExplicit: true as const } : {}),
     confidence: confidenceRaw === "1" || confidenceRaw === "true",
     priorityTrial: get("PRIORITY_TRIAL") === "1",
     memoryProposals: memoryProposalsRaw === undefined || memoryProposalsRaw === "1" || memoryProposalsRaw === "true",
