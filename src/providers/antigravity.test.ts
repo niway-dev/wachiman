@@ -236,6 +236,20 @@ describe("the event stream", () => {
     expect(result).toBeUndefined();
     expect(toolSteps).toBe(2);
   });
+
+  test("reads tool steps nested under the step_update payload key emitted by agy", () => {
+    const nested = [
+      '{"event":"init","conversation_id":"c2"}',
+      '{"event":"step_update","step_update":{"step_index":2,"state":"ACTIVE","step_type":"tool","tool_name":"read_file"}}',
+      '{"event":"step_update","step_update":{"step_index":2,"state":"DONE","step_type":"tool","tool_name":"read_file"}}',
+      '{"event":"step_update","step_update":{"step_index":3,"state":"DONE","step_type":"agent_response"}}',
+      '{"event":"step_update","step_update":{"step_index":4,"state":"DONE","step_type":"tool","tool_name":"grep"}}',
+      '{"event":"result","result":{"status":"SUCCESS","response":"ok","usage":{"input_tokens":10,"output_tokens":5}}}',
+    ].join("\n");
+    const { result, toolSteps } = readEvents(nested);
+    expect(toolSteps).toBe(2);
+    expect(result?.status).toBe("SUCCESS");
+  });
 });
 
 describe("the prompt", () => {

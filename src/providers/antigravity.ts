@@ -259,6 +259,7 @@ export function readEvents(stdout: string) {
       step_type?: string;
       state?: string;
       step_index?: unknown;
+      step_update?: Record<string, unknown>;
       step?: Record<string, unknown>;
     };
     try {
@@ -269,7 +270,7 @@ export function readEvents(stdout: string) {
     }
     if (event.event === "result" && event.result && typeof event.result === "object") result = event.result;
     if (event.event === "step_update") {
-      const step = { ...event, ...(event.step ?? {}) };
+      const step = { ...event, ...(event.step ?? {}), ...(event.step_update ?? {}) };
       if (step.step_type === "tool" && step.state === "DONE") {
         toolSteps.add(step.step_index ?? `unnumbered-${unnumbered++}`);
       }
