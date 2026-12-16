@@ -45,10 +45,9 @@ const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "obj
 const ESC = "\\u001b";
 /** CSI (`ESC [ ... final`), OSC (`ESC ] ... BEL|ST`), and any other two-character `ESC x` sequence. */
 const ANSI = new RegExp(`${ESC}\\[[0-?]*[ -/]*[@-~]|${ESC}\\][^\\u0007${ESC}]*(?:\\u0007|${ESC}\\\\)?|${ESC}[@-Z\\\\-_]`, "g");
-/** C0, DEL, C1, and the bidirectional and zero-width controls that can reorder or hide text. */
-const INVISIBLE = "\\u200b-\\u200f\\u202a-\\u202e\\u2066-\\u2069\\ufeff";
-const CONTROL = new RegExp(`[\\u0000-\\u001f\\u007f-\\u009f${INVISIBLE}]`, "g");
-const HAS_CONTROL = new RegExp(`[\\u0000-\\u0020\\u007f-\\u009f${INVISIBLE}]`);
+/** C0, DEL, C1 (`\p{Cc}`), and Unicode Default_Ignorable_Code_Point (invisible, tag, and bidirectional controls). */
+const CONTROL = /\p{Cc}|\p{Default_Ignorable_Code_Point}/gu;
+const HAS_CONTROL = /[\p{Cc} ]|\p{Default_Ignorable_Code_Point}/u;
 
 /** One printable line of at most 140 characters, or undefined when nothing printable is left. */
 export function sanitizeHeadline(value: unknown): string | undefined {
@@ -72,8 +71,8 @@ export function validateReleaseUrl(value: unknown): string | undefined {
   }
   if (url.protocol !== "https:" || url.username !== "" || url.password !== "" || url.port !== "") return undefined;
   const host = url.hostname;
-  const allowed =
-    host === "wachiman.dev" || host === "www.wachiman.dev" || (host === "github.com" && url.pathname.startsWith("/niway-dev/wachiman/"));
+  const encodedSlash = /%2f|%5c/i.test(url.pathname);
+  const allowed = host === "wachiman.dev" || (host === "github.com" && !encodedSlash && url.pathname.startsWith("/niway-dev/wachiman/"));
   return allowed ? url.href : undefined;
 }
 

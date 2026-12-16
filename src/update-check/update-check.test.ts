@@ -57,7 +57,7 @@ const rich = (version: string, extra: Record<string, unknown> = {}) => ({
   headline: "Reviews cost 30% less",
   releaseUrl: `https://github.com/niway-dev/wachiman/releases/tag/v${version}`,
   benchmarkUrl: "https://wachiman.dev/benchmarks",
-  postUrl: "https://www.wachiman.dev/blog/beta-5",
+  postUrl: "https://wachiman.dev/blog/beta-5",
   ...extra,
 });
 
@@ -71,8 +71,8 @@ const snapshot = (
 });
 
 describe("sanitizeHeadline", () => {
-  test("strips ANSI and OSC sequences, control and bidi characters, and collapses whitespace", () => {
-    const dirty = `${ESC}[31mRed${ESC}[0m  and\n\ttabs ${ESC}]8;;https://evil.example${BEL}click${ESC}]8;;${BEL} ‮evil\u0007\u009b`;
+  test("strips ANSI and OSC sequences, control, invisible, tag, and bidi characters, and collapses whitespace", () => {
+    const dirty = `${ESC}[31mRed${ESC}[0m  and\n\ttabs ${ESC}]8;;https://evil.example${BEL}click${ESC}]8;;${BEL} \u061c\u2060\u00ad\u034f\u180e\u{e0041}‮evil\u0007\u009b`;
     expect(sanitizeHeadline(dirty)).toBe("Red and tabs click evil");
   });
 
@@ -94,7 +94,7 @@ describe("sanitizeHeadline", () => {
 describe("validateReleaseUrl", () => {
   test("accepts https on wachiman.dev and under github.com/niway-dev/wachiman/", () => {
     expect(validateReleaseUrl("https://wachiman.dev/benchmarks")).toBe("https://wachiman.dev/benchmarks");
-    expect(validateReleaseUrl("https://www.wachiman.dev/blog/x")).toBe("https://www.wachiman.dev/blog/x");
+    expect(validateReleaseUrl("https://wachiman.dev/blog/x")).toBe("https://wachiman.dev/blog/x");
     expect(validateReleaseUrl("https://github.com/niway-dev/wachiman/releases/tag/v2.0.0")).toBe(
       "https://github.com/niway-dev/wachiman/releases/tag/v2.0.0",
     );
@@ -103,6 +103,7 @@ describe("validateReleaseUrl", () => {
   test.each([
     "http://wachiman.dev/x",
     "javascript:alert(1)",
+    "https://www.wachiman.dev/blog/x",
     "https://evil.example/wachiman.dev",
     "https://wachiman.dev.evil.example/x",
     "https://evilwachiman.dev/x",
@@ -110,6 +111,8 @@ describe("validateReleaseUrl", () => {
     "https://github.com/niway-dev/wachiman-extras/x",
     "https://github.com/niway-dev/wachiman",
     "https://github.com/niway-dev/wachiman/../evil/repo",
+    "https://github.com/niway-dev/wachiman/%2F..%2Fother",
+    "https://github.com/niway-dev/wachiman/%5c..%5cother",
     "https://user:pw@wachiman.dev/x",
     "https://wachiman.dev:8443/x",
     "https://wachiman.dev/x y",
@@ -135,7 +138,7 @@ describe("parseReleaseMetadata", () => {
       headline: "Reviews cost 30% less",
       releaseUrl: "https://github.com/niway-dev/wachiman/releases/tag/v2.0.0-beta.5",
       benchmarkUrl: "https://wachiman.dev/benchmarks",
-      postUrl: "https://www.wachiman.dev/blog/beta-5",
+      postUrl: "https://wachiman.dev/blog/beta-5",
     });
   });
 
@@ -423,7 +426,7 @@ describe("formatUpdateNotice", () => {
         "│ Reviews cost 30% less",
         "│",
         "│   Benchmarks:  https://wachiman.dev/benchmarks",
-        "│   Blog post:   https://www.wachiman.dev/blog/beta-5",
+        "│   Blog post:   https://wachiman.dev/blog/beta-5",
         "│   Release:     https://github.com/niway-dev/wachiman/releases/tag/v2.0.0-beta.5",
         "│",
         "│   Upgrade:     wachiman upgrade",
@@ -505,6 +508,8 @@ describe("shouldCheckUpdates", () => {
     ["GITHUB_ACTIONS", { env: { GITHUB_ACTIONS: "true" } }],
     ["stdout not a TTY", { streams: { stdout: {}, stderr: tty } }],
     ["stderr not a TTY", { streams: { stdout: tty, stderr: { isTTY: false } } }],
+    ["--help", { command: "doctor", argv: ["doctor", "--help"] }],
+    ["-h", { command: "status", argv: ["status", "-h"] }],
     ["--json", { argv: ["--json"] }],
     ["--format json", { command: "local", argv: ["--base", "main", "--format", "json"] }],
     ["--format=json", { command: "local", argv: ["--format=json"] }],
@@ -524,8 +529,9 @@ describe("shouldCheckUpdates", () => {
     expect(shouldCheckUpdates(base({ env: { CI: "" } }))).toBe(true);
   });
 
-  test("--format json after -- is not a flag", () => {
+  test("--format json and --help after -- are not flags", () => {
     expect(shouldCheckUpdates(base({ command: "local", argv: ["--", "--json"] }))).toBe(true);
+    expect(shouldCheckUpdates(base({ command: "local", argv: ["--", "--help"] }))).toBe(true);
   });
 });
 

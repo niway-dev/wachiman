@@ -50,11 +50,14 @@ export interface CheckEligibility {
 
 const COMMANDS = new Set(["local", "doctor", "status"]);
 
-/** Machine-readable output: `--json`, `--format json` or `--format=json`. */
-function wantsJson(argv: readonly string[]): boolean {
+/** Machine-readable output (`--json`, `--format json`, `--format=json`) or help (`--help`, `-h`), before `--`. */
+function suppressesOutput(argv: readonly string[]): boolean {
   const end = argv.indexOf("--");
   const args = end === -1 ? argv : argv.slice(0, end);
-  return args.some((arg, i) => arg === "--json" || arg === "--format=json" || (arg === "--format" && args[i + 1] === "json"));
+  return args.some(
+    (arg, i) =>
+      arg === "--help" || arg === "-h" || arg === "--json" || arg === "--format=json" || (arg === "--format" && args[i + 1] === "json"),
+  );
 }
 
 /** Whether this run may ask the registry and print a notice: an interactive terminal on a released, installed CLI. */
@@ -64,7 +67,7 @@ export function shouldCheckUpdates(opts: CheckEligibility): boolean {
   if (opts.noUpdateCheck || isEnvDisabled(env.WACHIMAN_NO_UPDATE_CHECK) || doNotTrack(env)) return false;
   if ((env.CI ?? "") !== "" || (env.GITHUB_ACTIONS ?? "") !== "") return false;
   if (opts.streams.stderr.isTTY !== true || opts.streams.stdout.isTTY !== true) return false;
-  if (wantsJson(opts.argv)) return false;
+  if (suppressesOutput(opts.argv)) return false;
   // A clone or a `-dev-` build has no release to compare with; `parseTag` also rejects a version that is not one.
   if (opts.install.kind === "source" || opts.version === "unknown" || /-dev-/.test(opts.version) || parseTag(opts.version) === undefined) {
     return false;
