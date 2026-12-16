@@ -54,6 +54,14 @@ const DO_NOT_TRACK_ENV: Row = [
   "DO_NOT_TRACK",
   "Honored: when set to anything but empty, 0 or false, no usage data is sent, whatever the stored opt-in says",
 ];
+const NO_UPDATE_CHECK: Row = [
+  "--no-update-check",
+  "Do not ask the npm registry whether a notable release is out, and print no update notice. Default: off (see WACHIMAN_NO_UPDATE_CHECK)",
+];
+const NO_UPDATE_CHECK_ENV: Row = [
+  "WACHIMAN_NO_UPDATE_CHECK",
+  "Set to anything but empty, 0 or false: the same as --no-update-check. The notice is also off with DO_NOT_TRACK, CI, GITHUB_ACTIONS, piped output and --json or --format json",
+];
 const HOME_ENV: Row = ["WACHIMAN_HOME", "The Wachiman home, an absolute path. Default: ~/.wachiman"];
 const PROFILE_ENV: Row = ["WACHIMAN_PROFILE", "The profile used when there is no --profile and no project binding"];
 const KEY_ENV: Row = ["ANTHROPIC_API_KEY", "Must be unset: the run refuses to start (exit 2) so the call goes to your subscription"];
@@ -244,12 +252,14 @@ const localPage: Page = {
       "--allow-web-fetch",
       "Let the patrol and K9 calls of each batch read official library and command documentation with WebFetch, at most 3 pages a call, read-only. Local only: refused in CI, and with the Codex provider. Prints a banner line while on. Default: off. See SECURITY.md",
     ],
+    NO_UPDATE_CHECK,
     REPO_DIR,
   ],
   env: [
     KEY_ENV,
     HOME_ENV,
     PROFILE_ENV,
+    NO_UPDATE_CHECK_ENV,
     ["WACHIMAN_HISTORY", "1 saves the run, as --history"],
     ["WACHIMAN_MODE", "patrol, as --mode (the flag wins)"],
     ["WACHIMAN_VERIFY, WACHIMAN_VERIFIER_MODEL", "Turn verification off (0) or on (1), and pick the verifier's model. Default: on"],
@@ -392,7 +402,7 @@ const LEDGER_ENV: Row = ["WACHIMAN_LEDGER_URL, WACHIMAN_LEDGER_TOKEN", "Override
 const statusPage: Page = {
   usage: statusUsage,
   summary:
-    "Show what this laptop kept of its local runs and their estimated cost; after `ledger pull`, GitHub Actions runs too. Reads local files only unless --refresh is given.",
+    "Show what this laptop kept of its local runs and their estimated cost; after `ledger pull`, GitHub Actions runs too. Reads local files only unless --refresh is given. On a terminal it may also ask the npm registry, at most once a day, whether a notable release is out (--no-update-check turns it off).",
   options: [
     ["--since <n>d", "Only runs from the last n days"],
     ["--all-repos", "Every repository in the history"],
@@ -403,9 +413,10 @@ const statusPage: Page = {
     ["--source laptop|actions|all", "Only laptop runs, only Actions runs from the pulled ledger, or both. Default: all"],
     REFRESH,
     ["--json", "wachiman.status/1: the filters, totals, groups and every run"],
+    NO_UPDATE_CHECK,
     REPO_DIR,
   ],
-  env: [HOME_ENV, ["WACHIMAN_HISTORY_DAYS", "How long a --history run is kept. Default: 30; 0 keeps all"], LEDGER_ENV],
+  env: [HOME_ENV, ["WACHIMAN_HISTORY_DAYS", "How long a --history run is kept. Default: 30; 0 keeps all"], LEDGER_ENV, NO_UPDATE_CHECK_ENV],
   exit: [
     ["0", "Printed (with no run kept it says how to start)"],
     ["2", "Usage error, or --refresh or --source actions with no ledger connected"],
@@ -604,15 +615,22 @@ const initPage: Page = {
 
 const doctorPage: Page = {
   usage: doctorUsage,
-  summary: "Explain what a local run would use and what would fail. Makes no model call and no request.",
+  summary:
+    "Explain what a local run would use and what would fail. Makes no model call. On a terminal it may ask the npm registry, at most once a day, whether a notable release is out (--no-update-check turns it off); it makes no other request.",
   options: [
     ["--json", "Print wachiman.doctor/1"],
     ["--profile <name>", "Check this profile instead of the resolved one"],
     ["--all-profiles", "Repeat the profile, auth and isolation rows for every profile. Excludes --profile"],
     ["--redact-paths", "Swap paths and URLs for placeholders so the output can be shared"],
+    NO_UPDATE_CHECK,
     REPO_DIR,
   ],
-  env: [HOME_ENV, PROFILE_ENV, ["ANTHROPIC_API_KEY", "When set, the environment row fails, because `local` would refuse to start"]],
+  env: [
+    HOME_ENV,
+    PROFILE_ENV,
+    ["ANTHROPIC_API_KEY", "When set, the environment row fails, because `local` would refuse to start"],
+    NO_UPDATE_CHECK_ENV,
+  ],
   exit: [
     ["0", "Every required check passed"],
     ["1", "A required check failed"],

@@ -78,6 +78,8 @@ import { runPrTemplate } from "./pr-template/run";
 import { runMemoryWithAssists } from "./memory/command";
 import { runSeedCommand } from "./memory/seed-command";
 import { parseUpgradeArgs, runUpgrade } from "./upgrade/command";
+import { detectInstall } from "./install-kind";
+import { cancelUpdateCheck, finishUpdateCheck, startUpdateCheck } from "./update-check";
 import { parseDoctorArgs, runDoctor } from "./doctor/run";
 import { ghLogin } from "./init/github-login";
 import { DEFAULT_WORKFLOW_REF } from "./init/options";
@@ -370,7 +372,76 @@ async function refreshLedger(env: Record<string, string | undefined>) {
   }
 }
 
+/** The commands that may print the update notice (src/update-check/): `--no-update-check` is a flag of these only. */
+const UPDATE_CHECK_COMMANDS = ["local", "doctor", "status"];
+
+/**
+ * Takes `--no-update-check` out of the arguments before `--`. It is a bare switch: `--no-update-check=1` is a usage
+ * error, like any other flag that takes no value.
+ */
+export function extractNoUpdateCheck(argv: string[]): { rest: string[]; noUpdateCheck: boolean } {
+  const rest: string[] = [];
+  let noUpdateCheck = false;
+  const end = argv.indexOf("--");
+  argv.forEach((arg, i) => {
+    if (end !== -1 && i >= end) rest.push(arg);
+    else if (arg === "--no-update-check") noUpdateCheck = true;
+    else if (arg.startsWith("--no-update-check=")) throw new UsageError("--no-update-check takes no value.");
+    else rest.push(arg);
+  });
+  return { rest, noUpdateCheck };
+}
+
+/**
+ * Runs the command. For `local`, `doctor` and `status` on an interactive terminal it also asks the npm registry
+ * whether a notable release is out, while the command runs, and prints one notice on stderr afterwards. It never
+ * changes the command's output or exit code (src/update-check/).
+ */
 export async function main(argv: string[], env: Record<string, string | undefined>): Promise<number> {
+  const mode = argv[0];
+  if (mode === undefined || !UPDATE_CHECK_COMMANDS.includes(mode)) return dispatch(argv, env);
+  let extracted: ReturnType<typeof extractNoUpdateCheck>;
+  try {
+    extracted = extractNoUpdateCheck(argv);
+  } catch (error) {
+    if (error instanceof UsageError) return usageError(error.message, mode);
+    throw error;
+  }
+  const version = readVersion();
+  let check: ReturnType<typeof startUpdateCheck>;
+  try {
+    check = startUpdateCheck({
+      command: mode,
+      argv: extracted.rest,
+      env,
+      streams: { stdout: process.stdout, stderr: process.stderr },
+      version,
+      install: detectInstall(version),
+      noUpdateCheck: extracted.noUpdateCheck,
+      home: wachimanHome(env),
+    });
+  } catch {
+    // An unusable `WACHIMAN_HOME` is the command's own error to report; the check just does not run.
+    check = { active: false };
+  }
+  let code: number;
+  try {
+    code = await dispatch(extracted.rest, env);
+  } catch (error) {
+    cancelUpdateCheck(check);
+    throw error;
+  }
+  await finishUpdateCheck(check, {
+    exitCode: code,
+    fastCommand: mode !== "local",
+    paint: check.active ? await paintFor(process.stderr, env).catch(() => plain) : plain,
+    env,
+    writeStderr: (text) => writeAll(2, text),
+  });
+  return code;
+}
+
+async function dispatch(argv: string[], env: Record<string, string | undefined>): Promise<number> {
   const mode = argv[0];
   if (argv.length === 0) {
     // A command picked in the launcher goes through `main` again and handles its own errors; this

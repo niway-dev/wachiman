@@ -26,6 +26,16 @@ wachiman upgrade --next         # from a stable install, follow the next channel
 ```
 
 If a workflow file cannot be read, `upgrade` names it and exits 1, because that file keeps its old pin.
+
+### The update notice
+
+When a release the maintainers marked notable (a benchmark jump, a new major version) is out, `wachiman local`,
+`wachiman doctor` and `wachiman status` print a short notice on stderr after they finish, with the release link and
+the command to run. It appears at most once a day per release, only on a terminal, and never installs anything.
+`wachiman upgrade --check` shows every newer release, notable or not. To silence the notice, pass
+`--no-update-check` or set `WACHIMAN_NO_UPDATE_CHECK=1` (`DO_NOT_TRACK`, `CI` and `GITHUB_ACTIONS` turn it off too).
+What it asks, and when: [cli.md](cli.md#update-notice) and [on-your-machine.md](on-your-machine.md#who-it-talks-to).
+
 The steps below are the manual route, and the way to review what a new release changes before you commit
 the pin.
 

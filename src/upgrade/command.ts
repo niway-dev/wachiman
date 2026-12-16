@@ -28,6 +28,12 @@ import {
   type PinOutcome,
   type SemVer,
 } from "./pin";
+import { selectChannelTarget } from "./channel";
+import { wachimanHome } from "../accounts/config";
+import { clearNotifiedCache } from "../update-check/cache";
+import { parseReleaseMetadata, type ReleaseMetadata } from "../update-check/metadata";
+
+export { selectChannelTarget, type ChannelTarget, type UpgradeChannel } from "./channel";
 
 export interface UpgradeOptions {
   repoDir: string;
@@ -80,6 +86,13 @@ export interface UpgradeDeps {
    * request with `latest`.
    */
   dataCollection?: (spec: string) => unknown;
+  /**
+   * The `wachimanRelease` metadata of the release `spec` (`latest`, `next` or `1.2.3`), already validated, or
+   * undefined when it cannot be read. The default shares the one `npm view` request with `latest` and `next`.
+   */
+  releaseMeta?: (spec: string) => ReleaseMetadata | undefined;
+  /** Called after the CLI was installed. The default forgets the last update notice (`~/.wachiman/update-check.json`). */
+  onUpgraded?: () => void;
   git?: GitRunner;
   fs?: PinFs & { write: (path: string, text: string) => void };
   /** `process.env`, for `BUN_INSTALL`. */
@@ -99,10 +112,12 @@ export function makeRun(platform: NodeJS.Platform = process.platform, spawn: Spa
 
 const defaultRun = makeRun();
 
-/** What `npm view wachiman version wachimanDataCollection --json` printed: an object, or a bare version string when the field is absent. */
+/** What `npm view wachiman version wachimanDataCollection wachimanRelease --json` printed: an object, or a bare version string when both fields are absent. */
 export interface RegistryView {
   version?: string;
   dataCollection?: unknown;
+  /** The release's `wachimanRelease`, validated against that version. */
+  release?: ReleaseMetadata;
   /** The request itself failed (non-zero exit, timeout, unparseable output), as opposed to the field being absent. */
   lookupFailed?: true;
 }
@@ -112,19 +127,23 @@ export function parseRegistryView(stdout: string): RegistryView {
     const body: unknown = JSON.parse(stdout);
     const object = typeof body === "object" && body !== null && !Array.isArray(body) ? (body as Record<string, unknown>) : {};
     const version = typeof body === "string" ? body : object.version;
-    return { ...(typeof version === "string" && parseTag(version) ? { version } : {}), dataCollection: object.wachimanDataCollection };
+    const valid = typeof version === "string" && parseTag(version) ? version : undefined;
+    return {
+      ...(valid !== undefined ? { version: valid, release: parseReleaseMetadata(valid, object.wachimanRelease) } : {}),
+      dataCollection: object.wachimanDataCollection,
+    };
   } catch {
     return { lookupFailed: true };
   }
 }
 
-/** The one registry request: `npm view wachiman[@spec] version wachimanDataCollection --json`, asked once per spec. */
+/** The one registry request: `npm view wachiman[@spec] version wachimanDataCollection wachimanRelease --json`, asked once per spec. */
 const viewed = new Map<string, RegistryView>();
 const registryView = (spec: string) => {
   const cached = viewed.get(spec);
   if (cached) return cached;
   const name = spec === "latest" ? "wachiman" : `wachiman@${spec}`;
-  const run = spawnSync("npm", ["view", name, "version", "wachimanDataCollection", "--json"], {
+  const run = spawnSync("npm", ["view", name, "version", "wachimanDataCollection", "wachimanRelease", "--json"], {
     encoding: "utf8",
     timeout: 30_000,
     ...spawnShell(process.platform),
@@ -142,6 +161,35 @@ const defaultDataCollection = (spec: string) => {
   if (view.lookupFailed) throw new Error("the registry request failed");
   return view.dataCollection;
 };
+
+/** Not a failure: a lookup that fails or has no metadata simply shows no extra lines. */
+const defaultReleaseMeta = (spec: string): ReleaseMetadata | undefined => {
+  const view = registryView(spec);
+  return view.lookupFailed ? undefined : view.release;
+};
+
+/** Forgets the last update notice, so the new CLI does not hear about the release it just installed. */
+function forgetUpdateNotice(deps: UpgradeDeps): void {
+  if (deps.onUpgraded !== undefined) return deps.onUpgraded();
+  // Only the real package manager gets here with the real home; a test that injects `run` injects `onUpgraded` too.
+  if (deps.run !== undefined) return;
+  try {
+    clearNotifiedCache(wachimanHome(deps.env ?? process.env));
+  } catch {
+    // An unusable WACHIMAN_HOME has nothing cached to forget.
+  }
+}
+
+/** The headline and links of the release `spec`, as the lines `upgrade --check` prints. */
+export function releaseLines(release: ReleaseMetadata | undefined): string[] {
+  if (release === undefined) return [];
+  return [
+    ...(release.headline !== undefined ? [`  ${release.headline}`] : []),
+    ...(release.benchmarkUrl !== undefined ? [`  Benchmarks: ${release.benchmarkUrl}`] : []),
+    ...(release.postUrl !== undefined ? [`  Blog post:  ${release.postUrl}`] : []),
+    `  Release:    ${release.releaseUrl}`,
+  ];
+}
 
 /**
  * The notices of every release after `installed` up to `target`, oldest first. `field` maps a release version to a
@@ -169,6 +217,14 @@ export function dataNotices(field: unknown, installed: string, target: string): 
 }
 
 const NOTICES_URL = "https://github.com/niway-dev/wachiman/blob/main/docs/on-your-machine.md";
+
+function releaseMetaFor(deps: UpgradeDeps, spec: string): ReleaseMetadata | undefined {
+  try {
+    return (deps.releaseMeta ?? defaultReleaseMeta)(spec);
+  } catch {
+    return undefined;
+  }
+}
 
 /**
  * The notice text for the step from `installed` to `target`. An absent or empty field gives nothing; a failed lookup
@@ -257,55 +313,6 @@ export function planCliUpgrade(
 
 type Io = { stdout: (text: string) => void; stderr: (line: string) => void };
 
-export type UpgradeChannel = "latest" | "next";
-
-/** The release an upgrade moves to, and the npm dist-tag it is installed from. */
-export interface ChannelTarget {
-  channel: UpgradeChannel;
-  /** `2.0.0-beta.5`, without the `v`. */
-  version: string;
-  /** A pre-release install is moving to a stable release. */
-  graduated: boolean;
-}
-
-const stableVersion = (version: string | undefined): SemVer | undefined => {
-  const v = version === undefined ? undefined : parseTag(version);
-  return v !== undefined && !isPrerelease(v) ? v : undefined;
-};
-
-/**
- * Which dist-tag an upgrade follows. Without `useNext` it is `latest`. With it, `next` is followed unless the stable
- * `latest` is at least as new as `next`, or is the stable release of the pre-release line installed (`2.0.0` for
- * `2.0.0-beta.4`) even while `next` has moved on to another line: that is how a beta tester graduates to `2.0.0`
- * and is never left on `next`. Whatever cannot be read or parsed is skipped; undefined when no release is left.
- */
-export function selectChannelTarget(
-  installed: SemVer | undefined,
-  latest: string | undefined,
-  next: string | undefined,
-  useNext: boolean,
-): ChannelTarget | undefined {
-  const stable = stableVersion(latest);
-  if (!useNext) return stable !== undefined ? { channel: "latest", version: latest!, graduated: false } : undefined;
-  const nextV = next === undefined ? undefined : parseTag(next);
-  const graduated = installed !== undefined && isPrerelease(installed);
-  const sameLine =
-    installed !== undefined &&
-    graduated &&
-    stable !== undefined &&
-    compareVersions(stable, installed) > 0 &&
-    stable.major === installed.major &&
-    stable.minor === installed.minor &&
-    stable.patch === installed.patch;
-  if (stable !== undefined && (sameLine || (nextV !== undefined && compareVersions(stable, nextV) >= 0)))
-    return { channel: "latest", version: latest!, graduated };
-  if (nextV !== undefined) return { channel: "next", version: next!, graduated: false };
-  // `next` could not be read: only graduate when a newer stable release already superseded this pre-release.
-  if (graduated && stable !== undefined && installed !== undefined && compareVersions(stable, installed) > 0)
-    return { channel: "latest", version: latest!, graduated: true };
-  return undefined;
-}
-
 /** The package spec is the last argument of the install command, whichever package manager runs it. */
 const withSpec = <P extends { args: string[] }>(plan: P, spec: string): P => ({
   ...plan,
@@ -351,7 +358,12 @@ export function runUpgrade(opts: UpgradeOptions, io: Io, deps: UpgradeDeps): num
     else if (chosen.graduated)
       io.stdout(`Stable v${chosen.version} has replaced the pre-release you are on. Run \`${command}\` to move to it.\n`);
     else io.stdout(`Run \`${command}\` to update.\n`);
-    if (newer) io.stdout(noticesFor(deps, io, chosen.channel, deps.version, chosen.version));
+    if (newer) {
+      // Every newer release is shown here, whatever its importance; the passive notice shows only notable ones.
+      const lines = releaseLines(releaseMetaFor(deps, chosen.channel));
+      if (lines.length > 0) io.stdout(`${lines.join("\n")}\n`);
+      io.stdout(noticesFor(deps, io, chosen.channel, deps.version, chosen.version));
+    }
     return 0;
   }
 
@@ -404,6 +416,9 @@ export function runUpgrade(opts: UpgradeOptions, io: Io, deps: UpgradeDeps): num
         if (status === 0) {
           target ??= `v${found}`;
           io.stdout(`The CLI is now v${found}.\n`);
+          // The new CLI must not hear about the release it just installed. Only the real package manager gets here
+          // with the real home; a test that injects `run` injects `onUpgraded` too, or touches nothing.
+          forgetUpdateNotice(deps);
         } else {
           io.stderr(`wachiman: ${command} ${status === null ? "could not start" : `failed with exit ${status}`}; the CLI is unchanged.`);
           // The pins would name a release the CLI could not install (with --to it may not exist).

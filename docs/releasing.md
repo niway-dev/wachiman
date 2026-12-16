@@ -151,6 +151,33 @@ request: release-please regenerates the pull request when new commits land on `m
 manual edits can be overwritten. The same pass is where to remove duplicate entries: the 1.3.0 section of
 `CHANGELOG.md` lists each of its features twice.
 
+## Announcing a notable release
+
+Every released CLI can show a one-line update notice on a terminal ([cli.md](cli.md#update-notice)), but only for a
+release that says it deserves one. The release says so with `wachimanRelease` in `package.json`, read from the npm
+registry's manifest of the `latest` and `next` dist-tags:
+
+```json
+"wachimanRelease": {
+  "version": "2.0.0-beta.5",
+  "importance": "notable",
+  "headline": "One line, at most 140 characters, plain text",
+  "releaseUrl": "https://github.com/niway-dev/wachiman/releases/tag/v2.0.0-beta.5",
+  "benchmarkUrl": "https://wachiman.dev/...",
+  "postUrl": "https://wachiman.dev/..."
+}
+```
+
+- Add it in the release pull request, last (release-please regenerates the pull request), and only for a `notable`
+  release (a benchmark jump, a pre-release a tester should move to) or a `major` one (a new major version). Everything
+  except `version` and `importance` is optional; `releaseUrl` defaults to the GitHub release of that version.
+- `version` must equal the package `version` of the release. A routine release needs **no edit**: release-please bumps
+  `version` and leaves the old object behind, the versions differ, and the object is ignored (the release counts as
+  `routine`, with the generated GitHub link), so a stale headline never reaches the next release.
+- Links must be `https` on `wachiman.dev` or under `github.com/niway-dev/wachiman/`; any other link is dropped. The
+  headline loses control characters and is cut at 140 characters.
+- A `routine` release shows in `wachiman upgrade --check` and never in the passive notice.
+
 ## The alias step
 
 After a stable release of `1.x.y` the workflow runs, with `RELEASE_TAG_TOKEN` or, when that is not

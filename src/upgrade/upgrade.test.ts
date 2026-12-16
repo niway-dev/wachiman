@@ -16,6 +16,7 @@ import {
   type UpgradeDeps,
   type UpgradeOptions,
 } from "./command";
+import type { ReleaseMetadata } from "../update-check/metadata";
 import { classifyRef, compareVersions, formatTag, formatVersion, isPrerelease, parseTag, rewritePins, type SemVer } from "./pin";
 
 const scratch: string[] = [];
@@ -629,18 +630,33 @@ describe("data collection notices", () => {
   });
 });
 
+const routine = (version: string): ReleaseMetadata => ({
+  version,
+  importance: "routine",
+  releaseUrl: `https://github.com/niway-dev/wachiman/releases/tag/v${version}`,
+});
+
 describe("parseRegistryView", () => {
   test("reads an object with both fields", () => {
     expect(parseRegistryView('{"version":"1.3.0","wachimanDataCollection":{"1.3.0":"x"}}')).toEqual({
       version: "1.3.0",
       dataCollection: { "1.3.0": "x" },
+      release: routine("1.3.0"),
     });
   });
   test("a bare version string (no field published) still gives the version", () => {
-    expect(parseRegistryView('"1.3.0"')).toEqual({ version: "1.3.0", dataCollection: undefined });
+    expect(parseRegistryView('"1.3.0"')).toEqual({ version: "1.3.0", dataCollection: undefined, release: routine("1.3.0") });
   });
   test("an object without the field still gives the version", () => {
-    expect(parseRegistryView('{"version":"1.3.0"}')).toEqual({ version: "1.3.0", dataCollection: undefined });
+    expect(parseRegistryView('{"version":"1.3.0"}')).toEqual({ version: "1.3.0", dataCollection: undefined, release: routine("1.3.0") });
+  });
+  test("reads wachimanRelease, and degrades it when it describes another version", () => {
+    const meta = { version: "1.3.0", importance: "notable", headline: "Faster", releaseUrl: "https://wachiman.dev/r" };
+    expect(parseRegistryView(JSON.stringify({ version: "1.3.0", wachimanRelease: meta })).release).toMatchObject({
+      importance: "notable",
+      headline: "Faster",
+    });
+    expect(parseRegistryView(JSON.stringify({ version: "1.3.1", wachimanRelease: meta })).release).toEqual(routine("1.3.1"));
   });
   test("malformed JSON and non-release versions give no version", () => {
     expect(parseRegistryView("not json")).toEqual({ lookupFailed: true });
@@ -693,6 +709,55 @@ describe("selectChannelTarget", () => {
     expect(pick("1.20.0", "1.20.0", undefined)).toBeUndefined();
     expect(pick("2.0.0-beta.4", undefined, undefined)).toBeUndefined();
     expect(pick(undefined, "1.3.0", "2.0.0-beta.1")?.channel).toBe("next");
+  });
+});
+
+describe("release announcements and the update-notice hook", () => {
+  const notable = (version: string): ReleaseMetadata => ({
+    version,
+    importance: "notable",
+    headline: "Reviews cost 30% less",
+    releaseUrl: `https://github.com/niway-dev/wachiman/releases/tag/v${version}`,
+    benchmarkUrl: "https://wachiman.dev/benchmarks",
+    postUrl: "https://www.wachiman.dev/blog/v1-3",
+  });
+
+  test("--check prints the headline and the links of the release it would install, and asks for the channel's spec", () => {
+    const specs: string[] = [];
+    const r = rig({});
+    expect(r.go({ check: true }, { releaseMeta: (spec) => (specs.push(spec), notable("1.3.0")) })).toBe(0);
+    const text = r.out.join("");
+    expect(specs).toEqual(["latest"]);
+    expect(text).toContain("  Reviews cost 30% less");
+    expect(text).toContain("  Benchmarks: https://wachiman.dev/benchmarks");
+    expect(text).toContain("  Blog post:  https://www.wachiman.dev/blog/v1-3");
+    expect(text).toContain("  Release:    https://github.com/niway-dev/wachiman/releases/tag/v1.3.0");
+  });
+
+  test("--check prints nothing about a release when the install is up to date or there is no metadata", () => {
+    const current = rig({});
+    current.go({ check: true }, { latest: () => "1.2.0", releaseMeta: () => notable("1.2.0") });
+    expect(current.out.join("")).not.toContain("Reviews cost 30% less");
+    const bare = rig({});
+    bare.go({ check: true }, { releaseMeta: () => undefined });
+    expect(bare.out.join("")).not.toContain("Release:");
+  });
+
+  test("onUpgraded runs once after a successful install, and not after a failed one", () => {
+    const ok = rig({});
+    let called = 0;
+    expect(ok.go({}, { onUpgraded: () => called++ })).toBe(0);
+    expect(called).toBe(1);
+    const failed = rig({});
+    failed.go({}, { run: () => 1, onUpgraded: () => called++ });
+    expect(called).toBe(1);
+  });
+
+  test("--repo-only and --check never call onUpgraded", () => {
+    let called = 0;
+    rig({ "a.yml": caller("v1.2.0") }).go({ repoOnly: true }, { onUpgraded: () => called++ });
+    rig({}).go({ check: true }, { onUpgraded: () => called++ });
+    expect(called).toBe(0);
   });
 });
 

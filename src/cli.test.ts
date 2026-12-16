@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadConfig } from "./config";
 import { applyRepoSettings } from "./repo-settings";
-import { canAskOnTerminal, envWithLocalFlags, envWithMode, extractRepoDir, runResetConfidence } from "./cli";
+import { canAskOnTerminal, envWithLocalFlags, envWithMode, extractNoUpdateCheck, extractRepoDir, runResetConfidence } from "./cli";
 import { UsageError } from "./config";
 import type { GhFn } from "./engine";
 
@@ -327,6 +327,26 @@ describe("--repo-dir", () => {
     expect(() => extractRepoDir(["review", "7", "--repo-dir"])).toThrow("needs a directory");
     expect(() => extractRepoDir(["review", "7", "--repo-dir=/nonexistent/head"])).toThrow("not a directory");
     expect(run(["review", "7", "--repo-dir", "/nonexistent/head"]).code).toBe(2);
+  });
+});
+
+describe("--no-update-check", () => {
+  test("is taken out of the arguments before --, and only there", () => {
+    expect(extractNoUpdateCheck(["doctor", "--no-update-check"])).toEqual({ rest: ["doctor"], noUpdateCheck: true });
+    expect(extractNoUpdateCheck(["local", "--base", "main", "--no-update-check", "--json"])).toEqual({
+      rest: ["local", "--base", "main", "--json"],
+      noUpdateCheck: true,
+    });
+    expect(extractNoUpdateCheck(["status"])).toEqual({ rest: ["status"], noUpdateCheck: false });
+    expect(extractNoUpdateCheck(["local", "--", "--no-update-check"])).toEqual({
+      rest: ["local", "--", "--no-update-check"],
+      noUpdateCheck: false,
+    });
+  });
+
+  test("a value is a usage error, in the parser and from the binary", () => {
+    expect(() => extractNoUpdateCheck(["doctor", "--no-update-check=x"])).toThrow("takes no value");
+    expect(run(["doctor", "--no-update-check=x"]).code).toBe(2);
   });
 });
 
