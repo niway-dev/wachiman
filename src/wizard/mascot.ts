@@ -106,7 +106,7 @@ export function mascotScene({ paint, ascii, columns, message }: MascotOptions): 
 /** The first line of the session: the chip, "On watch." and the version. */
 export function chipTitle(version: string, output: { isTTY?: boolean }, env: Record<string, string | undefined>): string {
   const c = makeChalk(output, env);
-  const chip = colorLevel(output, env) === 0 ? "wachiman" : c.bgHex(BRAND_HEX).hex("#0b1020").bold(" wachiman ");
+  const chip = colorLevel(output, env) === 0 ? "wachiman" : c.bgHex(BRAND_HEX).hex("#0A0A0A").bold(" wachiman ");
   return `${chip}  On watch. ${terminalStyle(output, env)(`v${version}`, "muted")}`;
 }
 

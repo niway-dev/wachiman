@@ -12,8 +12,8 @@ import type { Paint, Tone } from "./tone";
 
 export type { Paint, Tone } from "./tone";
 
-/** The brand color: the blue of the guard's uniform. */
-export const BRAND_HEX = "#4d8dff";
+/** The brand color: Wachiman signal yellow. */
+export const BRAND_HEX = "#FFE600";
 
 /**
  * 0 means no color: the output is not a terminal, `TERM` is `dumb`, or `NO_COLOR` is set and not
