@@ -1,6 +1,6 @@
 # Wachiman
 
-<img src="docs/assets/wachi.png" alt="Wachiman, a cartoon watchman with a cap and a whistle" width="96" align="right">
+<img src="docs/assets/wachi.png" alt="Wachiman, a watchman with a cap, dark sunglasses and a smile" width="96" align="right">
 
 Advisory code reviews by an agent CLI. Review a branch on your laptop with your own Claude
 subscription, or review every pull request inside your own GitHub Actions with your own API key or Claude subscription token.

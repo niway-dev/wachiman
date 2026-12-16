@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="1100" viewBox="0 0 1100 1100">
+  <title>Wachiman — editable vector logo</title>
+  <g id="Badge">
+    <rect id="Hard-shadow" x="80" y="80" width="1000" height="1000" rx="185" fill="#0A0A0A"/>
+    <rect id="Yellow-background" x="25" y="25" width="1000" height="1000" rx="185" fill="#FFE600" stroke="#0A0A0A" stroke-width="30"/>
+  </g>
+  <g id="Mascot" transform="translate(-95 -74)">
+    <g id="Ears" fill="#F7F6F2" stroke="#0A0A0A" stroke-width="36">
+      <ellipse cx="321" cy="745" rx="79" ry="76"/>
+      <ellipse cx="919" cy="745" rx="79" ry="76"/>
+    </g>
+    <path id="Face" d="M346 590 H894 V755 C894 893 774 998 620 998 C466 998 346 893 346 755 Z" fill="#F7F6F2" stroke="#0A0A0A" stroke-width="38"/>
+    <path id="Smile" d="M568 840 Q620 894 672 840" fill="none" stroke="#0A0A0A" stroke-width="38" stroke-linecap="round"/>
+    <g id="Sunglasses" fill="#0A0A0A">
+      <path d="M346 638 H894 V682 H878 Q858 682 852 707 L842 741 Q826 786 776 786 H724 Q672 786 653 740 L640 697 Q636 682 620 682 Q604 682 600 697 L587 740 Q568 786 516 786 H464 Q414 786 398 741 L388 707 Q382 682 362 682 H346 Z"/>
+    </g>
+    <g id="Cap">
+      <ellipse id="Cap-button" cx="620" cy="241" rx="86" ry="60" fill="#0A0A0A"/>
+      <path id="Cap-crown" d="M270 580 L275 437 Q275 421 288 408 L395 298 Q408 284 431 276 Q620 207 809 276 Q832 284 845 298 L952 408 Q965 421 965 437 L970 580 Z" fill="#0A0A0A"/>
+      <path id="W-monogram" d="M466 320 H535 L565 393 L594 320 H646 L675 393 L705 320 H774 L710 481 H653 L620 409 L587 481 H530 Z" fill="#FFE600" stroke="#FFE600" stroke-width="3" stroke-linejoin="round"/>
+      <path id="Cap-brim" d="M270 554 Q620 500 970 554 Q1020 577 1020 618 Q1020 668 970 668 H270 Q220 668 220 618 Q220 577 270 554 Z" fill="#0A0A0A"/>
+      <path id="Brim-highlight" d="M358 602 Q620 546 882 602 Q892 604 892 613 V615 Q892 622 882 622 H358 Q348 622 348 615 V613 Q348 604 358 602 Z" fill="#F7F6F2"/>
+    </g>
+  </g>
+</svg>

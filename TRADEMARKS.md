@@ -24,9 +24,9 @@ Lima), used as Wachiman™. They are not registered. This policy applies to them
 are registered anywhere.
 
 - **The name "Wachiman".**
-- **The Wachiman logo:** the cartoon watchman's head with a dark cap marked with a "W", dark
-  sunglasses and a whistle, in every version published in this repository and on wachiman.dev,
-  including the social preview image.
+- **The Wachiman logo:** the watchman's head with a dark cap marked with a "W" and dark
+  sunglasses (including earlier versions with a whistle), in every version published in this
+  repository and on wachiman.dev, including the social preview image.
 - **The domain name `wachiman.dev`.**
 
 Not covered: ordinary words such as "watchman", and the technical names listed in section 4 that
