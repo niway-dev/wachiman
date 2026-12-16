@@ -7441,6 +7441,7 @@ async function gatherEvidence(
   const started = now();
   let plan: ReturnType<typeof planEvidence> = { symbols: [], omitted: [] };
   let doc = emptyEvidence(batchFiles, "No symbols to search.");
+  let collected = false;
   try {
     plan = planEvidence(
       files.map((f) => ({ filename: f.filename, addedLines: addedLinesOf(f.patch) })),
@@ -7469,12 +7470,13 @@ async function gatherEvidence(
         run.tally.ms += now() - searchStarted;
       }
       doc = found.doc;
+      collected = true;
       for (const w of found.warnings) deps.warn(w);
     }
     const text = fitEvidence(doc, EVIDENCE_CAPS.fileBytes);
     writeFileSync(join(dir, "evidence.json"), text);
     deps.log(evidenceLogLine(plan, doc, Buffer.byteLength(text), now() - started));
-    return { slice: renderEvidenceSlice(doc, dir), trace: buildEvidenceTrace(batchLabel, plan, doc) };
+    return { slice: renderEvidenceSlice(doc, dir), trace: buildEvidenceTrace(batchLabel, plan, doc, { collected }) };
   } catch (error) {
     deps.warn(`Call-site evidence skipped: ${error}`);
     const failedDoc = emptyEvidence(batchFiles, `Evidence failed: ${error}`);
@@ -7483,7 +7485,7 @@ async function gatherEvidence(
     } catch {
       // The run dir is unwritable: the prompt does not mention the file when there is no slice.
     }
-    return { slice: "", trace: buildEvidenceTrace(batchLabel, plan, failedDoc) };
+    return { slice: "", trace: buildEvidenceTrace(batchLabel, plan, failedDoc, { collected: false }) };
   }
 }
 
@@ -7539,7 +7541,11 @@ async function reviewBatch(
       ctx.contextGraph ? graphCoversCalls(ctx.contextGraph) : undefined,
     );
     const questions = selectQuestions(files);
-    const obligationInputs = questions.map((q) => ({ questionId: q.id, obligationId: q.id }));
+    const obligationInputs = questions.map((q) => ({
+      questionId: q.id,
+      obligationId: q.id,
+      locations: files.filter((f) => q.applies(addedLinesOf(f.patch), f.filename)).map((f) => f.filename),
+    }));
     deps.log(`Data-path questions for part ${part.index} of ${part.total}: ${questions.map((q) => q.id).join(", ") || "none"}`);
     // The sibling snapshots and their section, only when a file of this call triggered a contract.
     const siblings = batchDistributed(limits.distributed, files);

@@ -303,11 +303,36 @@ describe("W1 attribution helpers", () => {
       ["secret-redaction:traversal", "unresolved"],
       ["secret-redaction:representation", "unresolved"],
     ]);
+
+    // Regression: built-in question ids without explicit keywords use curated domain keywords + file locations
+    // (e.g., "scrub"/"mask" settles secret-redaction; an unrelated finding mentioning "success" in another file does not settle log-error-return-success).
+    const builtIn = classifyObligationDispositions(
+      "batch 1/1",
+      [
+        { questionId: "secret-redaction", obligationId: "secret-redaction", locations: ["src/scrub.py"] },
+        { questionId: "log-error-return-success", obligationId: "log-error-return-success", locations: ["src/worker.ts"] },
+      ],
+      {
+        findings: [
+          { path: "src/scrub.py", title: "Scrubber leaves tokens unmasked", body: "Masking skips nested keys." },
+          { path: "src/other.ts", title: "Returns success message with wrong casing", body: "Formatting nit." },
+        ],
+        contracts: [],
+        hunk_ledger: [],
+      },
+    );
+    expect(builtIn.map((o) => [o.obligationId, o.patrolDisposition])).toEqual([
+      ["secret-redaction", "finding"],
+      ["log-error-return-success", "unresolved"],
+    ]);
   });
 
   test("attributionLogLine is privacy-safe: never leaks paths, titles, or code snippets", () => {
     const doc = emptyEvidence(["src/private/secret_handler.ts"], "No symbols to search.");
-    const evidence = buildEvidenceTrace("batch 1/1", { symbols: [], omitted: ["secretHelper"] }, doc);
+    const emptyTrace = buildEvidenceTrace("batch 1/1", { symbols: [], omitted: [] }, doc, { collected: false });
+    expect(emptyTrace.truncatedByCap).toBe(false);
+    const evidence = buildEvidenceTrace("batch 1/1", { symbols: [], omitted: ["secretHelper"] }, doc, { collected: true });
+    expect(evidence.truncatedByCap).toBe(true);
     const line = attributionLogLine({
       triggers: ["secret-redaction"],
       obligations: [

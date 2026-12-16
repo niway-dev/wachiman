@@ -127,10 +127,16 @@ export function buildVerificationReconciliation(
 }
 
 /** Summarizes evidence selection, omission, and truncation for one batch without leaking code or names. */
-export function buildEvidenceTrace(batch: string, plan: Pick<EvidencePlan, "symbols" | "omitted">, doc: EvidenceDoc): EvidenceTrace {
+export function buildEvidenceTrace(
+  batch: string,
+  plan: Pick<EvidencePlan, "symbols" | "omitted">,
+  doc: EvidenceDoc,
+  opts?: { collected?: boolean },
+): EvidenceTrace {
   const callSites = doc.symbols.reduce((sum, e) => sum + e.call_sites.length, 0);
   const truncatedEntries = doc.symbols.filter((e) => e.status === "truncated").length;
-  const truncatedByCap = doc.status === "truncated";
+  const collected = opts?.collected ?? true;
+  const truncatedByCap = collected && doc.status === "truncated";
   return {
     batch,
     status: doc.status,
@@ -150,22 +156,89 @@ export interface TriggeredObligationInput {
   keywords?: readonly string[];
 }
 
-const GENERIC_OBLIGATION_WORDS = new Set([
-  "secret",
-  "error",
-  "errors",
-  "read",
-  "write",
-  "check",
-  "value",
-  "values",
-  "change",
-  "changed",
-  "update",
-  "updated",
-  "return",
-  "returns",
-]);
+/** Curated domain keywords for built-in data-path questions when the caller passes no explicit keywords. */
+const DEFAULT_QUESTION_KEYWORDS: Readonly<Record<string, readonly string[]>> = {
+  "log-error-return-success": ["swallow", "swallowed", "swallows", "catch", "caught", "fallback", "silently", "rethrow", "propagate"],
+  "read-error-as-empty": [
+    "enoent",
+    "missing",
+    "absent",
+    "corrupt",
+    "unreadable",
+    "permission",
+    "empty",
+    "fallback",
+    "swallow",
+    "swallowed",
+  ],
+  "stale-write-back": ["stale", "overwrite", "overwrites", "overwritten", "concurrent", "clobber", "race", "atomic", "lock"],
+  "overlapping-calls": [
+    "overlap",
+    "overlapping",
+    "concurrent",
+    "reentrant",
+    "inflight",
+    "in-flight",
+    "debounce",
+    "throttle",
+    "race",
+    "stale",
+    "cancel",
+    "abort",
+  ],
+  "secret-redaction": [
+    "redact",
+    "redaction",
+    "redactor",
+    "scrub",
+    "scrubber",
+    "scrubs",
+    "mask",
+    "masked",
+    "masks",
+    "sanitize",
+    "sanitizer",
+    "sanitise",
+    "secret",
+    "secrets",
+    "token",
+    "tokens",
+    "regex",
+    "encoded",
+    "percent",
+  ],
+  "bounded-wait": [
+    "timeout",
+    "deadline",
+    "bounded",
+    "unbounded",
+    "hang",
+    "hangs",
+    "forever",
+    "infinite",
+    "backoff",
+    "retry",
+    "retries",
+    "abort",
+    "cancel",
+  ],
+  "destructive-step": [
+    "delete",
+    "deletes",
+    "deleted",
+    "unlink",
+    "remove",
+    "removes",
+    "truncate",
+    "truncates",
+    "drop",
+    "drops",
+    "destructive",
+    "rollback",
+    "cleanup",
+    "irreversible",
+  ],
+};
 
 const escapeRe = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
@@ -180,12 +253,8 @@ function tokenMatchesText(text: string, tokens: readonly string[]): boolean {
   });
 }
 
-function defaultKeywordsOf(questionId: string, obligationId: string): string[] {
-  const raw = `${questionId} ${obligationId}`
-    .split(/[^a-z0-9]+/i)
-    .map((w) => w.toLowerCase())
-    .filter((w) => w.length >= 5 && !GENERIC_OBLIGATION_WORDS.has(w));
-  return [...new Set(raw)];
+function defaultKeywordsOf(questionId: string, obligationId: string): readonly string[] {
+  return DEFAULT_QUESTION_KEYWORDS[obligationId] ?? DEFAULT_QUESTION_KEYWORDS[questionId] ?? [];
 }
 
 /**
@@ -206,17 +275,18 @@ export function classifyObligationDispositions(
   return triggered.map((item) => {
     const files = new Set((item.locations ?? []).map((loc) => loc.replace(/:\d+(?:-\d+)?$/, "")));
     const kw = item.keywords?.length ? item.keywords : defaultKeywordsOf(item.questionId, item.obligationId);
+    const findingTokens = kw.length > 0 ? kw : [item.obligationId];
     const matchesFile = (path: string) => files.size === 0 || files.has(path);
+    const matchesContractLocation = (loc?: string) => files.size === 0 || !loc || [...files].some((p) => loc.includes(p));
 
-    const hasFinding = output.findings.some(
-      (f) => matchesFile(f.path) && (kw.length === 0 || tokenMatchesText(`${f.title} ${f.body}`, kw)),
-    );
+    const hasFinding = output.findings.some((f) => matchesFile(f.path) && tokenMatchesText(`${f.title} ${f.body}`, findingTokens));
     if (hasFinding) {
       return { batch, questionId: item.questionId, obligationId: item.obligationId, patrolDisposition: "finding" };
     }
 
     const contractTokens = item.obligationId !== item.questionId ? [item.obligationId, ...kw] : [item.obligationId, item.questionId, ...kw];
     const matchingContracts = contracts.filter((c) => {
+      if (!matchesContractLocation(c.location)) return false;
       const text = [c.action, c.location, c.before_after, c.visible_effect, c.failure_mode, c.open_question]
         .filter((v): v is string => typeof v === "string")
         .join(" ");
@@ -229,9 +299,9 @@ export function classifyObligationDispositions(
       return { batch, questionId: item.questionId, obligationId: item.obligationId, patrolDisposition: "contract_closed" };
     }
 
-    const hasUnproven = ledgerClaims.some(
-      (c) => c.disposition === "unproven" && tokenMatchesText(`${c.claim} ${c.why} ${c.missing_evidence}`, kw),
-    );
+    const hasUnproven =
+      kw.length > 0 &&
+      ledgerClaims.some((c) => c.disposition === "unproven" && tokenMatchesText(`${c.claim} ${c.why} ${c.missing_evidence}`, kw));
     if (hasUnproven) {
       return { batch, questionId: item.questionId, obligationId: item.obligationId, patrolDisposition: "unproven" };
     }
