@@ -237,6 +237,7 @@ builds, with the `local-git` connector, and sends the same prompt
 | `--working-tree staged\|all` | none | Explicitly review tracked local changes against `HEAD`: the index (`staged`) or index plus unstaged tracked edits/deletions (`all`). Excludes all untracked and ignored files. Cannot combine with `--base`, `--from`, `--commit` or `--input`. Paths are allowed. |
 | `--max-depth <n>` | `250` | The most commits from the start commit (the merge-base, or `--from`'s parent) to `HEAD`. A deeper range exits 2 before any call; a positive integer, for this run only. Size (files, lines, batches) never blocks a run. With no `--base`, a `HEAD` on the base branch itself is refused; `--base <commit>` names the start instead. Not checked for `--input` |
 | `[paths…]` | the whole change | Only the changed files under these paths; a word that names no changed file is ignored with a line on stderr |
+| `--no-update-check` | off | Do not ask the npm registry whether a notable release is out, and print no [update notice](#update-notice). Same as `WACHIMAN_NO_UPDATE_CHECK=1` |
 | `--input <file>` | none | A `wachiman.review-input/1` or `/2` file ([formats](formats/README.md)) instead of the local diff; its `change.head.sha` is snapshotted from `--repo-dir`. Takes no `--base`, `--from`, `--commit` or paths |
 | `--format terminal\|markdown\|json` | `terminal` | Plain text; a Markdown report with every finding and the prompt for your agent; or the `ReviewResult` JSON |
 | `--output <file>` | stdout | Write the report to a file; its path is printed on stderr |
@@ -463,8 +464,9 @@ unknown flag or a scope that has no kept file; 130 after Ctrl-C.
 
 ### `setup`, `doctor`, `profile` and `project`
 
-None of these starts a review, calls a model or makes a request of its own. Results go to stdout
-and confirmations to stderr; `--json` prints the document named below.
+None of these starts a review or calls a model. `doctor` is the one that can make a request: on a terminal,
+without `--json`, it may ask the npm registry whether a notable release is out (see [Update notice](#update-notice);
+`--no-update-check` turns it off). Results go to stdout and confirmations to stderr; `--json` prints the document named below.
 
 | Command | What it does |
 | --- | --- |
@@ -477,7 +479,7 @@ and confirmations to stderr; `--json` prints the document named below.
 | `project show [--json] [--repo-dir <dir>]` | The repository's key, its binding, and what `local` would use here now, with the rule and any ignored values. `--json` prints `wachiman.project/1` |
 | `project unbind [--repo-dir <dir>] [--yes]` | Removes this repository's binding |
 | `setup [--profile <name>] [--repo-dir <dir>] [--yes] [--json]` | Installs ripgrep 15.2.0 for the call-site evidence when no usable one is found (it prints `Installing ripgrep 15.2.0 (fast search for call-site evidence) into <dir>...` first, and a failed download only warns), binds this repository to a profile, prints what it saved and where, then runs the `doctor` summary. A ripgrep download that does not match its pinned SHA-256 makes `setup` exit 1 (the binding is still written). On a terminal without `--profile` it is a wizard: see below |
-| `doctor [--json] [--profile <name> \| --all-profiles] [--repo-dir <dir>] [--redact-paths]` | One row per check: `wachiman`, `bun`, `git`, `tar`, `ripgrep`, `config`, `profile`, `auth`, `environment`, `project`, `settings`, `workflow-pin`, `history`, `skills`, `isolation`. The `bun` row reports the Bun running this command: for an npm install, the package's own Bun when it works, otherwise the one the launcher found; from source, the `bun` that started it. A `bun` on PATH that the command does not run on is not checked, and a compiled executable skips the row. The `workflow-pin` row reads the `uses: niway-dev/wachiman/.github/workflows/<name>.yml@<ref>` lines in `.github/workflows` (read-only): a release tag older than the installed CLI is a warning with the fix `wachiman upgrade --repo-only`, a tag that is not older is ok, a commit SHA or a branch is shown and never compared, a workflow file it cannot read is named in a warning, and no Wachiman workflow (or no git repository) is skipped. It is optional. The `ripgrep` row (optional) reports the `rg` the call-site evidence would use and its version, or that none was found and the evidence falls back to `git grep`; fix: `wachiman setup`. The `settings` row reads `.wachiman.yml` in the working tree (read-only: it never writes or moves anything) and reports its `kind`, `model` and `effort` and where the effective model and effort of a run come from (the environment, the file or the default); an invalid working copy is a warning, never a failure (runs read the file at the base commit or merge-base and ignore a broken one with a warning, so the fix takes effect once committed and merged), and an old `.github/wachiman.yml` is a warning: its fix is `mv .github/wachiman.yml .wachiman.yml`, or, when a root `.wachiman.yml` also exists, to merge the old file into it and remove the old one. `isolation` and the platform tier (`supported` for darwin arm64/x64 and linux x64, `built-and-smoke-tested` for win32 x64, `built-untested` otherwise) are reported with the platform. `--all-profiles` repeats `profile`, `auth` and `isolation` for every profile. `--redact-paths` swaps paths for `<home-path-N>` and `<external-path-N>` and URLs for `<remote>`, so the output can be shared. `--json` prints `wachiman.doctor/1` |
+| `doctor [--json] [--profile <name> \| --all-profiles] [--repo-dir <dir>] [--redact-paths] [--no-update-check]` | One row per check: `wachiman`, `bun`, `git`, `tar`, `ripgrep`, `config`, `profile`, `auth`, `environment`, `project`, `settings`, `workflow-pin`, `history`, `skills`, `isolation`. The `bun` row reports the Bun running this command: for an npm install, the package's own Bun when it works, otherwise the one the launcher found; from source, the `bun` that started it. A `bun` on PATH that the command does not run on is not checked, and a compiled executable skips the row. The `workflow-pin` row reads the `uses: niway-dev/wachiman/.github/workflows/<name>.yml@<ref>` lines in `.github/workflows` (read-only): a release tag older than the installed CLI is a warning with the fix `wachiman upgrade --repo-only`, a tag that is not older is ok, a commit SHA or a branch is shown and never compared, a workflow file it cannot read is named in a warning, and no Wachiman workflow (or no git repository) is skipped. It is optional. The `ripgrep` row (optional) reports the `rg` the call-site evidence would use and its version, or that none was found and the evidence falls back to `git grep`; fix: `wachiman setup`. The `settings` row reads `.wachiman.yml` in the working tree (read-only: it never writes or moves anything) and reports its `kind`, `model` and `effort` and where the effective model and effort of a run come from (the environment, the file or the default); an invalid working copy is a warning, never a failure (runs read the file at the base commit or merge-base and ignore a broken one with a warning, so the fix takes effect once committed and merged), and an old `.github/wachiman.yml` is a warning: its fix is `mv .github/wachiman.yml .wachiman.yml`, or, when a root `.wachiman.yml` also exists, to merge the old file into it and remove the old one. `isolation` and the platform tier (`supported` for darwin arm64/x64 and linux x64, `built-and-smoke-tested` for win32 x64, `built-untested` otherwise) are reported with the platform. `--all-profiles` repeats `profile`, `auth` and `isolation` for every profile. `--redact-paths` swaps paths for `<home-path-N>` and `<external-path-N>` and URLs for `<remote>`, so the output can be shared. `--json` prints `wachiman.doctor/1` |
 
 `remove` and `unbind` ask before writing. Without a terminal (or with `CI` set) they need `--yes`;
 without it they exit 2. `setup` needs `--profile <name>` when it cannot ask (no terminal, `CI` is `true` or `1`
@@ -735,7 +737,7 @@ receives every stable 1.x release in CI, so `upgrade` leaves it alone and report
 an exact release (`@v1.26.0`) never gets a new release without a change you review. <!-- x-release-please-version -->
 `upgrade` makes that change one command, in two steps.
 
-1. **The CLI.** It reads the latest version with `npm view wachiman version wachimanDataCollection --json` (one request), then installs it with the package manager
+1. **The CLI.** It reads the latest version with `npm view wachiman version wachimanDataCollection wachimanRelease --json` (one request), then installs it with the package manager
    that owns the global install: `bun add -g wachiman@latest` when the package sits under `~/.bun/install/global`,
    `npm install -g wachiman@latest` when it sits under npm's global prefix (`npm prefix -g`). A custom Bun home
    (`$BUN_INSTALL/install/global`) counts as bun. An install made with pnpm, yarn or volta is not driven: the command
@@ -764,7 +766,9 @@ When a pin moves across a major version, the output asks you to read the release
 
 - `--check` prints the installed and the latest version and changes nothing. On a pre-release install, or with `--next`,
   it also prints the `next` version, says when the stable release has replaced the pre-release you are on, and reads the
-  data-collection notices of the channel it would install.
+  data-collection notices of the channel it would install. For a newer release it also prints that release's headline,
+  `Benchmarks`, `Blog post` and `Release` links when its `wachimanRelease` metadata has them, whatever its importance
+  (the passive [update notice](#update-notice) shows only `notable` and `major` releases).
 - `--next` follows the `next` dist-tag from a stable install: `bun add -g wachiman@next` or `npm install -g wachiman@next`.
   It works with `--check`, moves to the stable `latest` instead when that is at least as new as `next`, and cannot be
   combined with `--to` or `--repo-only`.
@@ -782,6 +786,47 @@ cannot be compared.
 
 Exit codes: 0 done, nothing to do, or a clone that was not upgraded; 1 the package manager failed, a version could not
 be read, or a workflow file could not be read or written; 2 a usage error.
+
+After a successful CLI install, `upgrade` forgets the last update notice in `~/.wachiman/update-check.json`, so the new
+version asks the registry afresh.
+
+#### Update notice
+
+After an interactive `local`, `doctor` or `status`, Wachiman prints one notice on stderr when a release the
+maintainers marked `notable` or `major` is out (the headline and links below are illustrative):
+
+```
+│ Wachiman update available: v2.0.0-beta.4 → v2.0.0-beta.5 (next)
+│ Cheaper reviews, 31% fewer tokens at the same recall
+│
+│   Benchmarks:  https://wachiman.dev/benchmarks
+│   Blog post:   https://wachiman.dev/blog/beta-5
+│   Release:     https://github.com/niway-dev/wachiman/releases/tag/v2.0.0-beta.5
+│
+│   Upgrade:     wachiman upgrade
+│   Silence:     WACHIMAN_NO_UPDATE_CHECK=1 (or --no-update-check)
+```
+
+The bar is the brand color; with `TERM=dumb` it is `|` and the arrow `->`, and `NO_COLOR` removes the color. A release
+with no headline or extra links prints the first line, `Release`, `Upgrade` and `Silence`. The notice is shown once
+per release per 24 hours, and never auto-updates anything: `wachiman upgrade` is yours to run.
+
+- **What it asks.** `GET https://registry.npmjs.org/wachiman/latest` and, on a pre-release install, `/wachiman/next`: the
+  manifest of that dist-tag, read for its `version` and `wachimanRelease` fields. Nothing about you, the repository or
+  the machine is sent. The answer is kept in `~/.wachiman/update-check.json` (mode `0600`) for 24 hours; a failed
+  request is not retried for an hour. There is no background process: the request runs inside the command, is cut off
+  at 1.5 seconds, and `doctor` and `status` wait at most 300 ms for it at exit, once a day. Errors are ignored.
+- **When it is off.** Nothing is requested and nothing is printed with `--no-update-check`, `WACHIMAN_NO_UPDATE_CHECK`
+  set to anything but empty, `0` or `false`, `DO_NOT_TRACK`, a non-empty `CI` or `GITHUB_ACTIONS`, output that is not a
+  terminal (stdout or stderr piped), `--json` or `--format json`, a clone or a `wachiman-dev` build, and for every other
+  command.
+- **What marks a release.** A maintainer adds `wachimanRelease` to `package.json` for a notable release
+  ([releasing](releasing.md#announcing-a-notable-release)). It counts only when its `version` is the release's own, its
+  `importance` is `routine`, `notable` or `major`, and its links are `https` on `wachiman.dev` or under
+  `github.com/niway-dev/wachiman/`; the headline is cut at 140 characters and stripped of control characters.
+  Anything else is ignored and the release is `routine`, which `upgrade --check` shows and the notice does not.
+- **Testing.** `WACHIMAN_UPDATE_CHECK_URL` replaces the registry address (an `https` URL, or `http` on `localhost`,
+  `127.0.0.1` or `[::1]`; any other value makes no request).
 
 ### `lsp`
 
@@ -1483,7 +1528,7 @@ could not be opened or written, or an unfinished forget blocks it; 2 usage error
 `wachiman status` shows what this laptop kept of its local runs and what they cost, so you can see
 where the spend goes. It reads the history files under `~/.wachiman/history` and, without
 `--all-repos` or `--repo`, runs `git rev-parse` and `git remote get-url` in `--repo-dir` to find the
-repository's key. It runs no `claude`, calls no GitHub and sends nothing; the only request it can make is the explicit `--refresh`, which downloads the spend ledger. Damaged history files
+repository's key. It runs no `claude`, calls no GitHub and sends nothing. Its requests are the explicit `--refresh`, which downloads the spend ledger, and, on a terminal, the passive [update check](#update-notice) (`--no-update-check` turns it off). Damaged history files
 are moved aside with an `.unreadable-<timestamp>` suffix and a warning on stderr.
 
 **What it covers.** Runs saved by `wachiman local --history` (or `WACHIMAN_HISTORY=1`) and, once
@@ -1502,7 +1547,8 @@ API-equivalent estimate, not a bill. A new `--history` run deletes runs older th
 | `--profile <name>` | Only runs made with that named account; older records without an account use the execution profile (`default`, `isolated` or `ci`) |
 | `--by day\|week\|repo\|pr\|model\|profile\|source` | How the table groups runs (default `day`); repositories are grouped by their unique key; weeks start on Monday, UTC; `pr` groups ledger runs by pull request and laptop runs by "local branch" |
 | `--source laptop\|actions\|all` | Only laptop runs, only GitHub Actions runs from the pulled ledger, or both (default `all`). `--profile` leaves out Actions runs, which have no profile |
-| `--refresh` | Run [`ledger pull`](#ledger) first (the only request `status` can make); without it no request is made. A failed download warns and keeps the entries already on disk. With no ledger connected it exits 2 |
+| `--no-update-check` | Do not ask the npm registry whether a notable release is out. Same as `WACHIMAN_NO_UPDATE_CHECK=1` |
+| `--refresh` | Run [`ledger pull`](#ledger) first (the only ledger request `status` can make); without it no ledger request is made. A failed download warns and keeps the entries already on disk. With no ledger connected it exits 2 |
 | `--json` | `wachiman.status/1`: the filters, totals, groups and every run with its attributes; with a pulled ledger also `report`, the one spend report with every figure split by source and credential, and `limitUse`, the day's and week's figure against the ledger limit. With a ledger `totals.costUsdEstimate` and `groups[].costUsdEstimate` are the sum of billed (API key) and estimated dollars, not an estimate alone: read `report.totals.byCredential` for the split |
 
 Each run in the JSON carries `at`, `repositoryKey`, `repository`, `change`, `head`, `model`,
@@ -1661,6 +1707,8 @@ Read by the account commands and `local`:
 | --- | --- |
 | `WACHIMAN_HOME` | The Wachiman home, an absolute path. Default `~/.wachiman` |
 | `WACHIMAN_PROFILE` | The profile `local` uses when there is no `--profile` and no project binding |
+| `WACHIMAN_NO_UPDATE_CHECK` | Anything but empty, `0` or `false` turns off the [update notice](#update-notice) and its registry request, as `--no-update-check` does on `local`, `doctor` and `status` |
+| `WACHIMAN_UPDATE_CHECK_URL` | For tests: replaces `https://registry.npmjs.org/wachiman`. Only an `https` URL, or `http` on `localhost`, `127.0.0.1` or `[::1]`; anything else makes no request |
 
 `WACHIMAN_NO_ANIMATION` (any non-empty value) is read only by the intro of `init`, `setup` and the launcher: it
 turns the typing off and prints Wachi's scene at once. `NO_COLOR` (non-empty) turns every color off in the help,
