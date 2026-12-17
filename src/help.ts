@@ -183,6 +183,31 @@ const resetConfidencePage: Page = {
   docs: `${DOCS}/pr-confidence.md`,
 };
 
+const checkDailyLimitPage: Page = {
+  usage: "wachiman check-daily-limit <pr> --commit <sha>",
+  summary:
+    "Check whether today's automatic runs reached max_daily_runs before waiting or installing tools. Posts the once-per-day notice and writes reached=true to GITHUB_OUTPUT.",
+  options: [
+    ["<pr>", "The pull request number"],
+    ["--commit <sha>", "The head commit SHA to attach the daily-limit notice to"],
+  ],
+  env: [
+    ["GH_TOKEN, GITHUB_REPOSITORY", "Required when max_daily_runs is non-zero in GitHub Actions"],
+    ["GITHUB_ACTIONS, GITHUB_RUN_ID", "Identifies the running Actions workflow; outside Actions the check is a no-op"],
+    ["GITHUB_OUTPUT", "Receives reached=true when the limit is reached"],
+    ["WACHIMAN_MAX_DAILY_RUNS, WACHIMAN_TRIGGER, WACHIMAN_MENTION", "Daily limit settings for this automatic run"],
+  ],
+  exit: [
+    ["0", "Checked (below limit, reached, or failed open with one warning)"],
+    [
+      "2",
+      "Usage or configuration error: a bad pull request number or flag, an invalid WACHIMAN_* value, or a missing GH_TOKEN or GITHUB_REPOSITORY",
+    ],
+  ],
+  examples: ["wachiman check-daily-limit 42 --commit 1a2b3c4"],
+  docs: `${DOCS}/costs.md#the-daily-run-limit`,
+};
+
 const localPage: Page = {
   usage: localUsage,
   summary: "Review the committed branch of a clone on your signed-in claude and print it. Nothing is posted and no GitHub call is made.",
@@ -1168,7 +1193,7 @@ const prStatePage: Page = {
 };
 
 /** The commands a GitHub Actions run uses; they are not in the root help. */
-export const CI_COMMANDS = ["review", "comment", "threads", "reset-confidence"] as const;
+export const CI_COMMANDS = ["review", "comment", "threads", "reset-confidence", "check-daily-limit"] as const;
 
 const PAGES: Readonly<Record<string, Page>> = {
   local: localPage,
@@ -1195,6 +1220,7 @@ const PAGES: Readonly<Record<string, Page>> = {
   comment: commentPage,
   threads: threadsPage,
   "reset-confidence": resetConfidencePage,
+  "check-daily-limit": checkDailyLimitPage,
 };
 
 export const COMMANDS = Object.keys(PAGES);
@@ -1328,6 +1354,7 @@ export function ciHelp(paint: Paint = plain): string {
       ...COMMENT_ENV,
       ...GH_ENV.slice(2),
       ["WACHIMAN_CONFIDENCE", "reset-confidence: 1 enables the PR Confidence block"],
+      ["WACHIMAN_MAX_DAILY_RUNS", "check-daily-limit, review: automatic runs allowed per UTC day (0 unlimited)"],
     ]),
   );
   out.push("", paint("Exit codes", "strong"));

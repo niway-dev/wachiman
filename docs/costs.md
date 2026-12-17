@@ -74,15 +74,18 @@ there is no measurement that separates light batches from code batches, so it st
 **New in v2.0.0.** `max_daily_runs` (the workflow input, or `WACHIMAN_MAX_DAILY_RUNS`) is the most automatic review runs that
 may start in one repository on one UTC day. The default is 20, and `0` is unlimited.
 
-- **What it counts.** The `pull_request` workflow runs created since 00:00 UTC, other than the current one. Every such run
-  counts, including one that is then skipped, because a run that starts is a run that can cost money. The count is read from
-  the GitHub API with the job's own token. The reusable workflow's jobs declare `actions: read`, and GitHub lets a called
-  workflow keep or reduce the caller's token permissions but never raise them, so **the caller must grant `actions: read`**
-  (the templates do) or the workflow does not start on `@v2`. No other service is called.
+- **What it counts.** The `pull_request` workflow runs created since 00:00 UTC, excluding the current run and runs that
+  ended as `skipped`, `cancelled`, or `stale` (so draft pull requests, fork pull requests, Dependabot, and cancelled runs
+  do not consume the quota). The count is read from the GitHub API with the job's own token. The reusable workflow's jobs
+  declare `actions: read`, and GitHub lets a called workflow keep or reduce the caller's token permissions but never raise
+  them, so **the caller must grant `actions: read`** (the templates do) or the workflow does not start on `@v2`. No other
+  service is called.
 - **What it limits.** Automatic runs only: the first review and push reviews. An operator's `/wachiman review` comment and
   `--force` bypass it, and so does a review run outside GitHub Actions.
-- **What happens at the limit.** The run posts one short notice on the pull request (once per day per pull request) and
-  stops before any model call. The next automatic run after 00:00 UTC reviews normally.
+- **What happens at the limit.** The reusable workflow checks the limit before the push debounce wait and tool installs
+  (and the engine checks again before any model call). At the limit, the run posts one short notice on the pull request
+  (once per day per pull request) and stops without waiting or calling a model. The next automatic run after 00:00 UTC
+  reviews normally.
 - **When it cannot count.** It fails open. A read that fails or an unreadable answer logs one
   warning and the review runs, so a GitHub error never silently stops reviews. A missing `actions: read` grant is not this
   case: the workflow fails to start before the engine runs (see above).

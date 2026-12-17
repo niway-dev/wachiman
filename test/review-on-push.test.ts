@@ -60,7 +60,9 @@ describe("push debounce", () => {
     const steps = job.slice(job.indexOf("\n    steps:"));
     const start = steps.indexOf("- name: Wait for further pushes");
     const wait = steps.slice(start, steps.indexOf("\n      - name:", start + 1));
-    expect(wait).toContain("if: steps.gate.outputs.skip != 'true' && github.event.action == 'synchronize'");
+    expect(wait).toContain(
+      "if: steps.gate.outputs.skip != 'true' && steps.daily_limit.outputs.reached != 'true' && github.event.action == 'synchronize'",
+    );
     expect(wait).toContain("DEBOUNCE: ${{ inputs.push_debounce_seconds }}");
     expect(wait).toContain('sleep "$seconds"');
     expect(wait).toContain("-gt 0");
@@ -113,7 +115,7 @@ describe("push debounce", () => {
     const steps = review.slice(review.indexOf("\n    steps:"));
     const start = steps.indexOf("- name: Wait for further pushes");
     const wait = steps.slice(start, steps.indexOf("\n      - name:", start + 1));
-    expect(wait).toContain("if: github.event.action == 'synchronize'");
+    expect(wait).toContain("if: steps.daily_limit.outputs.reached != 'true' && github.event.action == 'synchronize'");
     expect(wait).toContain('sleep "$seconds"');
     expect(wait).toContain("-gt 0");
     expect(start).toBeLessThan(steps.indexOf("- name: Install Claude Code"));
@@ -298,8 +300,28 @@ describe("thread replies without a push (docs/features/thread-replies.md)", () =
       expect(input("max_daily_runs")).toMatch(/type: number/);
       expect(input("max_daily_runs")).toMatch(/default: 20\b/);
       expect(text.match(/WACHIMAN_APPROVE_MAX_USD: \$\{\{ inputs\.approve_max_usd \}\}/g)).toHaveLength(2);
-      // Only the automatic review job counts runs; an on-demand review is never limited.
-      expect(text.match(/WACHIMAN_MAX_DAILY_RUNS: \$\{\{ inputs\.max_daily_runs \}\}/g)).toHaveLength(1);
+      // Only the automatic review job counts runs (early check before debounce/installs + review step);
+      // threads and on-demand reviews are never limited.
+      expect(jobOf(text, "review").match(/WACHIMAN_MAX_DAILY_RUNS: \$\{\{ inputs\.max_daily_runs \}\}/g)).toHaveLength(2);
+      expect(jobOf(text, "threads")).not.toContain("WACHIMAN_MAX_DAILY_RUNS");
+      expect(jobOf(text, "on-demand")).not.toContain("WACHIMAN_MAX_DAILY_RUNS");
+    }
+  });
+
+  test("the daily run limit check runs before the push wait and tool installs in reusable workflows and the copy template", () => {
+    for (const [file, command] of [
+      [".github/workflows/review.yml", 'src/cli.ts check-daily-limit "$PR" --commit "$HEAD_SHA"'],
+      [".github/workflows/review-platform.yml", 'src/cli.ts check-daily-limit "$PR" --commit "$HEAD_SHA"'],
+      [".github/workflows/wachiman-platform.yml", 'src/cli.ts check-daily-limit "$PR" --commit "$HEAD_SHA"'],
+      ["templates/caller-workflow.yml", 'scripts/wachiman/cli.ts check-daily-limit "$PR" --commit "$HEAD_SHA"'],
+    ] as const) {
+      const reviewJob = jobOf(read(file), "review");
+      const checkAt = reviewJob.indexOf("- name: Check the daily run limit");
+      expect(checkAt).toBeGreaterThan(-1);
+      expect(reviewJob).toContain(command);
+      expect(checkAt).toBeLessThan(reviewJob.indexOf("- name: Wait for further pushes"));
+      expect(checkAt).toBeLessThan(reviewJob.indexOf("- name: Install Claude Code"));
+      expect(checkAt).toBeLessThan(reviewJob.indexOf("- name: Review the pull request"));
     }
   });
 });
