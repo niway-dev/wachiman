@@ -1063,25 +1063,154 @@ function sourceSpecificity(sources: FindingSource[] | undefined): number {
   return 3;
 }
 
+const DEDUPE_STOP_WORDS = new Set([
+  "about",
+  "after",
+  "again",
+  "against",
+  "also",
+  "another",
+  "before",
+  "being",
+  "between",
+  "both",
+  "cannot",
+  "check",
+  "checks",
+  "code",
+  "confirm",
+  "could",
+  "does",
+  "each",
+  "either",
+  "file",
+  "files",
+  "from",
+  "have",
+  "here",
+  "into",
+  "just",
+  "line",
+  "lines",
+  "might",
+  "more",
+  "must",
+  "need",
+  "needs",
+  "only",
+  "other",
+  "same",
+  "should",
+  "some",
+  "such",
+  "than",
+  "that",
+  "their",
+  "them",
+  "then",
+  "there",
+  "these",
+  "they",
+  "this",
+  "through",
+  "under",
+  "verify",
+  "were",
+  "what",
+  "when",
+  "where",
+  "whether",
+  "which",
+  "while",
+  "will",
+  "with",
+  "without",
+  "would",
+]);
+
+/** Strips repository `path:line` references so two files citing their own locations compare by concern. */
+function stripLocationTokens(text: string): string {
+  return text.replace(/`?[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)+(?::\d+(?:-\d+)?)?`?/g, " ").replace(/:\d+(?:-\d+)?\b/g, " ");
+}
+
+function stemConcernToken(token: string): string {
+  if (token.length >= 6 && token.endsWith("ing")) return token.slice(0, -3);
+  if (token.length >= 5 && token.endsWith("ed")) return token.slice(0, -2);
+  if (token.length >= 5 && token.endsWith("es")) return token.slice(0, -2);
+  if (token.length >= 5 && token.endsWith("s") && !token.endsWith("ss")) return token.slice(0, -1);
+  if (token.length >= 5 && token.endsWith("e")) return token.slice(0, -1);
+  return token;
+}
+
+function concernTokens(text: string): Set<string> {
+  const cleaned = stripLocationTokens(text).toLowerCase();
+  const tokens = new Set<string>();
+  for (const match of cleaned.matchAll(/[a-z0-9]+/g)) {
+    const raw = match[0];
+    if (raw.length < 3 || /^\d+$/.test(raw) || DEDUPE_STOP_WORDS.has(raw)) continue;
+    const stemmed = stemConcernToken(raw);
+    if (stemmed.length >= 3 && !DEDUPE_STOP_WORDS.has(stemmed)) tokens.add(stemmed);
+  }
+  return tokens;
+}
+
+function tokenJaccard(a: ReadonlySet<string>, b: ReadonlySet<string>): { score: number; shared: number } {
+  let shared = 0;
+  for (const t of a) if (b.has(t)) shared++;
+  const union = a.size + b.size - shared;
+  return { score: union === 0 ? 0 : shared / union, shared };
+}
+
+const isEngineFinding = (f: Finding) => (f.sources?.length ?? 0) > 0 && f.sources!.every((s) => s.call === "engine");
+
+const isSpeculativeOrAdvisory = (f: Finding) => f.topic === "question" || f.confidence === "low" || f.severity === "consider";
+
 /**
- * One finding per path, line and topic: two reports of the same defect (from two batches, or the
- * model and the engine's ADR notice) are kept once. The text kept is the higher severity's; on a
- * tie, the higher confidence's (a finding without one counts as medium, as `priorityOf` reads it),
- * so a low-confidence finding that `enforceConfidenceRule` will turn into a question never
- * replaces a surer one. An engine notice states a fact the engine checked, so it counts as high:
- * no model's confidence displaces it, and the order is one lexicographic key, so the kept finding
- * never depends on arrival order. On a tie of both, the narrower call's (`sourceSpecificity`: a K9 unit's
- * over the patrol call's, whose text on the same line is usually the shallower one), judged by the
- * sources of the finding itself, never by those it gathered from the findings it beat; then the
- * first. The kept finding carries every merged finding's sources in the order they arrived
- * (docs/features/finding-sources.md), and no input is changed. Two findings on one line with different topics (a bug and a
- * rule violation on one statement) are two defects and both stay.
+ * Whether two speculative or advisory findings at different locations restate the same underlying
+ * concern (for example, the same external-runtime question repeated on two files). Engine-owned
+ * notices, `info` findings, and independent high-confidence `blocker`/`fix` defects never match.
+ */
+export function isCrossFileDuplicateConcern(a: Finding, b: Finding): boolean {
+  if (a.path === b.path && a.line === b.line) return false;
+  if (a.severity === "info" || b.severity === "info") return false;
+  if (isEngineFinding(a) || isEngineFinding(b)) return false;
+  if (!isSpeculativeOrAdvisory(a) || !isSpeculativeOrAdvisory(b)) return false;
+  if (a.topic !== b.topic && a.topic !== "question" && b.topic !== "question") return false;
+  const titleA = concernTokens(a.title);
+  const titleB = concernTokens(b.title);
+  if (titleA.size < 3 || titleB.size < 3) return false;
+  const bodyA = concernTokens(a.body);
+  const bodyB = concernTokens(b.body);
+  const allA = new Set([...titleA, ...bodyA]);
+  const allB = new Set([...titleB, ...bodyB]);
+  if (allA.size < 6 || allB.size < 6) return false;
+  const titleSim = tokenJaccard(titleA, titleB);
+  const bodySim = tokenJaccard(bodyA, bodyB);
+  if (titleSim.score >= 0.55 && bodyA.size >= 4 && bodyB.size >= 4 && bodySim.score >= 0.45) return true;
+  const allSim = tokenJaccard(allA, allB);
+  return allSim.score >= 0.55 && titleSim.score >= 0.35 && allSim.shared >= 6;
+}
+
+/**
+ * One finding per path, line and topic, plus a second pass that collapses cross-file / cross-line
+ * duplicates of the same speculative or advisory concern (`isCrossFileDuplicateConcern`): two reports
+ * of the same defect (from two batches, or the model and the engine's ADR notice) are kept once. The
+ * text kept is the higher severity's; on a tie, the higher confidence's (a finding without one counts
+ * as medium, as `priorityOf` reads it), so a low-confidence finding that `enforceConfidenceRule` will
+ * turn into a question never replaces a surer one. An engine notice states a fact the engine checked,
+ * so it counts as high: no model's confidence displaces it, and the order is one lexicographic key, so
+ * the kept finding never depends on arrival order. On a tie of both, the narrower call's
+ * (`sourceSpecificity`: a K9 unit's over the patrol call's, whose text on the same line is usually the
+ * shallower one), judged by the sources of the finding itself, never by those it gathered from the
+ * findings it beat; then the first. The kept finding carries every merged finding's sources in the
+ * order they arrived (docs/features/finding-sources.md), and no input is changed. Two findings on one
+ * line with different topics (a bug and a rule violation on one statement) are two defects and both
+ * stay.
  */
 export function dedupeFindings<T extends Finding>(findings: T[]): T[] {
   const rank = (f: Finding) => SEVERITIES.indexOf(f.severity);
-  const fromEngine = (f: Finding) => (f.sources?.length ?? 0) > 0 && f.sources!.every((s) => s.call === "engine");
   // An engine notice ranks as "high" confidence, so no model's confidence displaces it.
-  const sure = (f: Finding) => CONFIDENCE.indexOf(fromEngine(f) ? "high" : (f.confidence ?? "medium"));
+  const sure = (f: Finding) => CONFIDENCE.indexOf(isEngineFinding(f) ? "high" : (f.confidence ?? "medium"));
   const beats = (f: Finding, old: Finding) => {
     if (rank(f) !== rank(old)) return rank(f) < rank(old);
     if (sure(f) !== sure(old)) return sure(f) < sure(old);
@@ -1098,7 +1227,18 @@ export function dedupeFindings<T extends Finding>(findings: T[]): T[] {
     }
     kept.set(key, { best: beats(f, old.best) ? f : old.best, all: unionSources(old.all, f.sources), merged: true });
   }
-  return [...kept.values()].map(({ best, all, merged }) => (merged && all ? { ...best, sources: all } : best));
+  const groups: { best: T; all: FindingSource[] | undefined; merged: boolean }[] = [];
+  for (const group of kept.values()) {
+    const match = groups.find((existing) => isCrossFileDuplicateConcern(existing.best, group.best));
+    if (!match) {
+      groups.push(group);
+      continue;
+    }
+    match.best = beats(group.best, match.best) ? group.best : match.best;
+    match.all = unionSources(match.all, group.all);
+    match.merged = true;
+  }
+  return groups.map(({ best, all, merged }) => (merged && all ? { ...best, sources: all } : best));
 }
 
 /**
@@ -5433,18 +5573,24 @@ async function verifyFindings(
   try {
     // Every sibling snapshot of a distributed-repo run, whichever batch it came from: the premise of a finding may be in one.
     const siblings = verifierDistributed(options.distributed);
+    dir = mkdtempSync(join(tmpdir(), "agent-verify-"));
+    const runDir = dir;
+    let prMetaPath: string | undefined;
+    if (ctx.meta.title?.trim() || ctx.meta.body?.trim()) {
+      prMetaPath = join(runDir, "pr.json");
+      writeFileSync(prMetaPath, JSON.stringify({ title: ctx.meta.title, body: ctx.meta.body, author: ctx.meta.author }, null, 2));
+    }
     const prompt =
       buildVerifyPrompt({
         describe: ctx.describe,
         headSha: ctx.headSha,
         headDir: ctx.headDir,
         baseDir: baseSnap?.dir,
+        ...(prMetaPath ? { prMetaPath } : {}),
         candidates,
         files,
         contextGraph: ctx.contextGraph?.block,
       }) + siblings.section;
-    dir = mkdtempSync(join(tmpdir(), "agent-verify-"));
-    const runDir = dir;
     // Best effort, as in `reviewBatch`: the file is for whoever reads the run directory, the prompt already carries the block.
     if (ctx.contextGraph?.json) {
       try {

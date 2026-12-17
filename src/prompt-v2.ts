@@ -40,7 +40,7 @@ Before any "blocker" or "fix", cite the file and line of every premise: read the
 fact. Suggest a fix only for the failure you showed, and read why another path exists before extending the fix to it. For a shared
 contract or default, search all its callers and state the real scope. No escape clauses such as "unless this is deliberate, ignore
 this".
-Skip praise, style a formatter would catch and speculation you cannot tie to the diff. Do not pad or restate the diff. Write in
+Skip praise, formatter style, external-runtime speculation, intentional walkthroughs and cross-file repeats. Write in
 English.`;
 
 /** Sits right before the context graph block. Says what the outline covers and what its gaps mean. */
@@ -61,7 +61,7 @@ export const GAP_KIND_PROMPTS = [
 ] as const;
 
 /** What a finding must name before it is reported. */
-export const PROOF_DISCIPLINE_V2 = `Before you report a finding, name (a) the concrete input or state sequence, with values, (b) the observable consequence, (c) the exact path:line of each step, read from the code, and (d) the guard, validation or caller you checked to try to disprove it. If you cannot, ask it as a "question" or leave it out.`;
+export const PROOF_DISCIPLINE_V2 = `Before you report a finding, name (a) the concrete input or state sequence, with values, (b) the observable consequence, (c) the exact path:line of each step, read from the code, and (d) the guard, validation or caller you checked to try to disprove it. Otherwise leave it out.`;
 
 /**
  * The review task of a part. `graph` says whether this review carries a context graph block; with none

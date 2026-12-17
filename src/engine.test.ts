@@ -11,6 +11,7 @@ import {
   CONTRACTS_SUMMARY,
   countLine,
   dedupeFindings,
+  isCrossFileDuplicateConcern,
   enforceConfidenceRule,
   FLOW_QUESTIONS,
   label,
@@ -789,6 +790,84 @@ describe("dedupeFindings", () => {
       const first = from("fix", "First", patrol);
       dedupeFindings([first, from("fix", "Second", k9)]);
       expect(first.sources).toEqual([patrol]);
+    });
+
+    test("collapses cross-file duplicate speculative questions while preserving winner precedence and sources", () => {
+      const first: Finding = {
+        path: "backend/src/db/instance.ts",
+        line: 42,
+        severity: "consider",
+        topic: "question",
+        confidence: "low",
+        title: "Verify CockroachDB startup options search_path double-quote handling",
+        body: 'In backend/src/db/instance.ts:42, startup options sets -c search_path="app". Does CockroachDB parse double-quoted identifiers in startup options search_path?',
+        sources: [patrol],
+      };
+      const second: Finding = {
+        path: "backend/src/services/kms/db.ts",
+        line: 88,
+        severity: "fix",
+        topic: "question",
+        confidence: "medium",
+        title: "CockroachDB startup options search_path with double-quoted identifiers",
+        body: 'In backend/src/services/kms/db.ts:88, passing -c search_path="app" in startup options assumes CockroachDB accepts double-quoted identifiers in search_path.',
+        sources: [k9],
+      };
+      expect(isCrossFileDuplicateConcern(first, second)).toBe(true);
+      const kept = dedupeFindings([first, second]);
+      expect(kept).toHaveLength(1);
+      expect(kept[0].path).toBe("backend/src/services/kms/db.ts");
+      expect(kept[0].severity).toBe("fix");
+      expect(kept[0].sources).toEqual([patrol, k9]);
+      expect(first.sources).toEqual([patrol]);
+      expect(second.sources).toEqual([k9]);
+    });
+
+    test("does not collapse distinct speculative questions, independent high-confidence fix bugs, or engine ADR notices across files", () => {
+      const q1: Finding = {
+        path: "src/db/instance.ts",
+        line: 42,
+        severity: "consider",
+        topic: "question",
+        confidence: "low",
+        title: "Verify CockroachDB startup options search_path double-quote handling",
+        body: 'Does CockroachDB parse double-quoted identifiers in startup options search_path="app"?',
+      };
+      const q2: Finding = {
+        path: "src/db/pool.ts",
+        line: 15,
+        severity: "consider",
+        topic: "question",
+        confidence: "low",
+        title: "Connection pool idle timeout units milliseconds vs seconds",
+        body: "Verify whether pgPool idleTimeout expects milliseconds or seconds when evicting idle sockets.",
+      };
+      expect(isCrossFileDuplicateConcern(q1, q2)).toBe(false);
+      expect(dedupeFindings([q1, q2])).toHaveLength(2);
+
+      const bugA: Finding = {
+        path: "src/routes/users.ts",
+        line: 10,
+        severity: "fix",
+        topic: "security",
+        confidence: "high",
+        title: "Missing authorization check in deleteUser",
+        body: "deleteUser does not check req.user.isAdmin before deleting user records from the users table.",
+      };
+      const bugB: Finding = {
+        path: "src/routes/orgs.ts",
+        line: 20,
+        severity: "fix",
+        topic: "security",
+        confidence: "high",
+        title: "Missing authorization check in deleteOrg",
+        body: "deleteOrg does not check req.user.isAdmin before deleting org records from the orgs table.",
+      };
+      expect(isCrossFileDuplicateConcern(bugA, bugB)).toBe(false);
+      expect(dedupeFindings([bugA, bugB])).toHaveLength(2);
+
+      const adrs = adrNotices(["docs/adr/0001-a.md", "docs/adr/0002-b.md"]);
+      expect(dedupeFindings(adrs)).toHaveLength(2);
     });
   });
 });

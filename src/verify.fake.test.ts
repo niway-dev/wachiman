@@ -585,4 +585,93 @@ describe("the verifier through the review core", () => {
     expect(result.findings.every((f) => f.verification.status === "unverified" && f.origin === "unknown")).toBe(true);
     expect(validate(resultSchema, JSON.parse(JSON.stringify(result)))).toEqual([]);
   });
+
+  test("writes pr.json for the verifier, collapses cross-file duplicate speculative questions before verification, and drops refuted walkthroughs", async () => {
+    const input = branchInput();
+    input.files.push({
+      filename: "src/b.ts",
+      additions: 2,
+      deletions: 0,
+      patch: "@@ -0,0 +1,2 @@\n+export const d = 4;\n+export const e = 5;",
+    });
+    input.change.title = "Scope replay keys per root org";
+    input.change.description = "Upgrade note: replay keys are intentionally scoped per root org.";
+    input.change.author = "octocat";
+    const dupA = finding({
+      path: "src/a.ts",
+      line: 2,
+      severity: "consider",
+      topic: "question",
+      confidence: "medium",
+      title: "Verify CockroachDB startup options search_path double-quote handling",
+      body: 'In src/a.ts:2, passing -c search_path="app" relies on CockroachDB parsing double-quoted identifiers in startup options.',
+    });
+    const dupB = finding({
+      path: "src/b.ts",
+      line: 1,
+      severity: "consider",
+      topic: "question",
+      confidence: "low",
+      title: "CockroachDB startup options search_path with double-quoted identifiers",
+      body: 'In src/b.ts:1, passing -c search_path="app" in startup options assumes CockroachDB accepts double-quoted identifiers in search_path.',
+    });
+    const walkthrough = finding({
+      path: "src/a.ts",
+      line: 3,
+      severity: "consider",
+      topic: "cleanup",
+      confidence: "high",
+      title: "Per-root-org replay key scoping walkthrough",
+      body: "Walking through src/a.ts:3 confirms per-root-org scoping is intended and already documented in the PR upgrade note.",
+    });
+    const provider = new FakeProvider([
+      () => ({
+        costUsd: 0.2,
+        structuredOutput: out({ files_reviewed: ["src/a.ts", "src/b.ts"], findings: [dupA, dupB, walkthrough], summary: "s" }),
+      }),
+    ]);
+    let prJsonContent = "";
+    const verifier = new FakeProvider([
+      (req) => {
+        const prompt = req.prompt ?? "";
+        const match = prompt.match(/(\S+\/pr\.json)/);
+        if (match) prJsonContent = readFileSync(match[1], "utf8");
+        return {
+          costUsd: 0.1,
+          structuredOutput: {
+            verdicts: [
+              {
+                id: "c1",
+                verdict: "refuted",
+                reason: "Unproven speculative question about external CockroachDB option parsing.",
+                checked: [{ snapshot: "head", path: "src/a.ts", line: 2 }],
+                disproof: { snapshot: "head", path: "src/a.ts", line: 2 },
+              },
+              {
+                id: "c2",
+                verdict: "refuted",
+                reason: "Self-conceded intentional walkthrough already documented in pr.json upgrade note.",
+                checked: [{ snapshot: "head", path: "src/a.ts", line: 3 }],
+                disproof: { snapshot: "head", path: "src/a.ts", line: 3 },
+              },
+            ],
+          },
+        };
+      },
+    ]);
+    const { deps: d } = deps(provider, verifier);
+    const result = await reviewChange(input, options(), d);
+
+    // Cross-file duplicate collapsed to 1 before verification; walkthrough still reached verifier under riskGate.
+    expect(verifier.requests).toHaveLength(1);
+    const verifierPrompt = verifier.requests[0]?.prompt ?? "";
+    expect(verifierPrompt.match(/<candidate /g)).toHaveLength(2);
+    expect(verifierPrompt).toContain("pr.json");
+    expect(JSON.parse(prJsonContent)).toMatchObject({
+      title: "Scope replay keys per root org",
+      body: "Upgrade note: replay keys are intentionally scoped per root org.",
+    });
+    expect(result.findings).toEqual([]);
+    expect(result.verification).toMatchObject({ status: "verified", dropped: 2, inconclusive: 0 });
+  });
 });

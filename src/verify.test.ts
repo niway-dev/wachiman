@@ -106,6 +106,34 @@ describe("selectCandidates minSeverity", () => {
     const five = Array.from({ length: 5 }, (_, i) => f({ severity: "consider", confidence: "high", path: "a.ts", title: `n${i}` }));
     expect(selectCandidates(five, "consider", { riskGate: true, changedPaths: changed })).toHaveLength(5);
   });
+
+  test("riskGate still verifies high-confidence consider questions, speculative external-runtime checks, and intentional walkthroughs", () => {
+    const changed = new Set(["a.ts"]);
+    const routine = f({ severity: "consider", confidence: "high", path: "a.ts", topic: "bug", title: "minor edge", body: "plain note" });
+    const question = f({ severity: "consider", confidence: "high", path: "a.ts", topic: "question", title: "q", body: "b" });
+    const speculative = f({
+      severity: "consider",
+      confidence: "high",
+      path: "a.ts",
+      topic: "bug",
+      title: "Verify whether Bun.build emits cwd-relative paths",
+      body: "Does Bun.build emit metafile keys relative to cwd or root?",
+    });
+    const walkthrough = f({
+      severity: "consider",
+      confidence: "high",
+      path: "a.ts",
+      topic: "cleanup",
+      title: "Per-root-org replay key scoping",
+      body: "Tracing the key prefix shows this is intended and already documented in the PR upgrade note.",
+    });
+    expect(
+      selectCandidates([routine, question, speculative, walkthrough], "consider", {
+        riskGate: true,
+        changedPaths: changed,
+      }).map((c) => c.finding.title),
+    ).toEqual(["q", "Verify whether Bun.build emits cwd-relative paths", "Per-root-org replay key scoping"]);
+  });
 });
 
 describe("the verdict vocabulary", () => {
@@ -634,6 +662,33 @@ describe("the prompt", () => {
     expect(prompt).toContain("working code/test itself for a non-defect style nit");
     expect(prompt).toContain("calling a `blocker` or `fix` candidate a style nit, or dismissing a real minor defect");
     expect(prompt).toContain("do not downgrade a concrete bug from `fix` to `consider` merely because its trigger is rare or");
+  });
+
+  test("instructs the verifier to refute speculative external-runtime questions, intentional walkthroughs, and duplicates while protecting real bugs", () => {
+    const dir = mkdtempSync(join(tmpdir(), "verify-fp-rules-"));
+    try {
+      writeFileSync(join(dir, "a.ts"), "x\n");
+      const prompt = buildVerifyPrompt({
+        describe: "branch x",
+        headSha: "1234567890abcdef",
+        headDir: dir,
+        prMetaPath: "/tmp/verify/pr.json",
+        candidates: selectCandidates([f({ severity: "fix", topic: "question", line: 1 })]),
+        files: [],
+      });
+      expect(prompt).toContain("/tmp/verify/pr.json");
+      expect(prompt).toContain("never as proof that a concrete defect is harmless");
+      expect(prompt).toContain("unproven speculative question about how an external runtime");
+      expect(prompt).toContain("concedes the");
+      expect(prompt).toContain("behavior is intentional, working as designed, or already documented in the diff or PR notes");
+      expect(prompt).toContain("duplicates another candidate in `<candidates>`");
+      expect(prompt).toContain("keep the strongest candidate — the lowest");
+      expect(prompt).toContain("do not answer `inconclusive` for an unproven speculative external-runtime question");
+      expect(prompt).toContain("dismissing a concrete bug involving an external API");
+      expect(prompt).toContain("dropping two independent sites that each have a concrete defect requiring its own fix as duplicates");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   describe("the context graph", () => {
