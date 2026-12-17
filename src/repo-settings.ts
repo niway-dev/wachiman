@@ -15,9 +15,20 @@
  * a spend choice.
  */
 import { posix } from "node:path";
-import { parseRanker, RANKER_SETTINGS, UsageError, type EngineConfig, type RankerSetting, type SettingSource } from "./config";
+import {
+  AUTO_EFFORT_PROVIDERS,
+  AUTO_PROVISIONAL_EFFORT,
+  EFFORT_AUTO,
+  parseRanker,
+  RANKER_SETTINGS,
+  UsageError,
+  type EngineConfig,
+  type RankerSetting,
+  type SettingSource,
+} from "./config";
 import { PER_BATCH_USD } from "./estimate";
 import { DEFAULT_MODELS } from "./providers";
+import { baseModel as antigravityBaseModel, PRICES as ANTIGRAVITY_PRICES } from "./providers/antigravity";
 import { DEFAULT_MODE, REVIEW_MODES, parseMode, retiredModeNotice, type ReviewMode } from "./lenses";
 import { DEFAULT_EFFORT, EFFORTS, type Effort } from "./providers/types";
 import { DEFAULT_OWN_PROMPT_ROLE, OWN_PROMPT_ROLES, type OwnPromptSetting } from "./own-prompt";
@@ -91,7 +102,8 @@ export interface RepoSettings {
   model?: string;
   /** The verifier's model, `WACHIMAN_VERIFIER_MODEL`'s file counterpart; it has no effect unless verification is on. */
   verifierModel?: string;
-  effort?: Effort;
+  /** `auto`: `wachiman local` picks the effort from the diff (src/adaptive-effort.ts). */
+  effort?: Effort | typeof EFFORT_AUTO;
   /** `patrol`; absent when the file sets none or sets one that is not a mode. A retired `detective` or `patrol-v2` reads as `patrol`, with a notice. */
   mode?: ReviewMode;
   /** Why `mode` was ignored, said once by `applyRepoSettings` when the file's mode would have counted. */
@@ -255,10 +267,10 @@ export function parseRepoSettings(content: string): RepoSettings {
   }
   const effort = map.effort;
   if (effort !== undefined && effort !== null) {
-    if (typeof effort !== "string" || !(EFFORTS as readonly string[]).includes(effort)) {
-      throw new UsageError(`${SETTINGS_PATH}: effort must be one of ${EFFORTS.join(", ")}, got "${String(effort)}".`);
+    if (typeof effort !== "string" || (effort !== EFFORT_AUTO && !(EFFORTS as readonly string[]).includes(effort))) {
+      throw new UsageError(`${SETTINGS_PATH}: effort must be one of ${EFFORTS.join(", ")}, ${EFFORT_AUTO}, got "${String(effort)}".`);
     }
-    settings.effort = effort as Effort;
+    settings.effort = effort as Effort | typeof EFFORT_AUTO;
   }
   const mode = map.mode;
   if (mode !== undefined && mode !== null) {
@@ -471,10 +483,21 @@ const CLAUDE_ID = new RegExp(`^(claude-)?(${FAMILIES.join("|")})(-|$)`);
  */
 export const isKnownClaudeModel = (model: string) => CLAUDE_ID.test(model.toLowerCase());
 
+/** Whether `model` is a Gemini model accepted by the Antigravity adapter. */
+export const isKnownAntigravityModel = (model: string) => {
+  const lower = model.toLowerCase();
+  return Object.hasOwn(ANTIGRAVITY_PRICES, antigravityBaseModel(lower)) || lower.startsWith("gemini-");
+};
+
 /** Why a file model is skipped on this provider, or undefined when it applies. Shared by runs and `wachiman doctor`. */
 export function skippedFileModel(provider: string, model: string): string | undefined {
-  if (provider !== "claude-code" || isKnownClaudeModel(model)) return undefined;
-  return `not a Claude model Wachiman knows (its id is not claude-<${FAMILIES.join("|")}>-...)`;
+  if (provider === "claude-code") {
+    return isKnownClaudeModel(model) ? undefined : `not a Claude model Wachiman knows (its id is not claude-<${FAMILIES.join("|")}>-...)`;
+  }
+  if (provider === "antigravity") {
+    return isKnownAntigravityModel(model) ? undefined : "not a Gemini model for Antigravity (its id does not start with gemini-)";
+  }
+  return undefined;
 }
 
 /**
@@ -506,7 +529,7 @@ export function applyRepoSettings(
    * `ranker: true` only for a read of the pull request's base commit (`withBaseSettings`): the file's `ranker` sends
    * code to a third party, so a local read never applies it (docs/features/ranker-service.md).
    */
-  opts: { where: string; warn: (line: string) => void; ranker?: boolean },
+  opts: { where: string; warn: (line: string) => void; ranker?: boolean; local?: boolean },
 ): EngineConfig {
   const next = { ...config };
   if (config.modelSource === "default" && settings.model !== undefined) {
@@ -529,8 +552,20 @@ export function applyRepoSettings(
       next.verifierModelSource = "file";
     }
   }
-  if (config.effortSource === "default" && settings.effort !== undefined) {
+  if (config.effortSource === "default" && settings.effort === EFFORT_AUTO) {
+    // Only a local run reads the diff before it calls a model; anywhere else the setting changes nothing.
+    if (opts.local) {
+      next.effort = AUTO_PROVISIONAL_EFFORT;
+      next.effortAuto = true;
+      next.effortSource = "file";
+    } else {
+      opts.warn(
+        `ignored effort "auto" from ${SETTINGS_PATH} at ${opts.where}: it is resolved by wachiman local only; using ${config.effort}`,
+      );
+    }
+  } else if (config.effortSource === "default" && settings.effort !== undefined && settings.effort !== EFFORT_AUTO) {
     next.effort = settings.effort;
+    delete next.effortAuto;
     next.effortSource = "file";
   }
   if (config.modeSource === "default") {
@@ -578,6 +613,7 @@ export const wantsRepoSettings = (
 /** `model`, `verifier_model`, `effort` and `mode` that came from the file, for a log line; undefined when none did. */
 export function fileSettingsNote(
   config: Pick<EngineConfig, "model" | "modelSource" | "effort" | "effortSource" | "mode" | "modeSource"> &
+    Partial<Pick<EngineConfig, "effortAuto">> &
     Partial<
       Pick<EngineConfig, "ranker" | "rankerSource" | "contextGraph" | "contextGraphSource" | "verifierModel" | "verifierModelSource">
     >,
@@ -586,7 +622,7 @@ export function fileSettingsNote(
   const parts = [
     ...(config.modelSource === "file" ? [`model ${config.model}`] : []),
     ...(config.verifierModelSource === "file" ? [`verifier_model ${config.verifierModel}`] : []),
-    ...(config.effortSource === "file" ? [`effort ${config.effort}`] : []),
+    ...(config.effortSource === "file" ? [`effort ${config.effortAuto ? EFFORT_AUTO : config.effort}`] : []),
     ...(config.modeSource === "file" ? [`mode ${config.mode}`] : []),
     ...(config.rankerSource === "file" ? [`ranker ${config.ranker}`] : []),
     ...(config.contextGraphSource === "file" ? [`context_graph ${config.contextGraph}`] : []),
@@ -627,6 +663,8 @@ export function effectiveSettings(
         ? { value: effort, source: "env" }
         : settings?.effort !== undefined
           ? { value: settings.effort, source: "file" }
-          : { value: DEFAULT_EFFORT, source: "default" },
+          : AUTO_EFFORT_PROVIDERS.includes(provider)
+            ? { value: EFFORT_AUTO, source: "default" }
+            : { value: DEFAULT_EFFORT, source: "default" },
   };
 }

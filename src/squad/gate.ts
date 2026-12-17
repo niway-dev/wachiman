@@ -378,7 +378,7 @@ function tokenSignals(files: readonly ReviewFile[]): string[] {
 }
 
 /** Path rules the maintainers marked critical or high: the file's own reason is quoted. */
-function pathRuleDanger(files: readonly ReviewFile[], rules: readonly PathRule[] | undefined): string[] {
+export function pathRuleDanger(files: readonly ReviewFile[], rules: readonly PathRule[] | undefined): string[] {
   const signals: string[] = [];
   for (const file of files) {
     const rule = matchPathRule(file.filename, rules, file.previous_filename);
@@ -390,7 +390,7 @@ function pathRuleDanger(files: readonly ReviewFile[], rules: readonly PathRule[]
 }
 
 /** A security, billing, cryptography, migration, permission or persistence boundary, from a path, a symbol name or an added line. */
-function sensitiveBoundaries(files: readonly ReviewFile[], graph: ContextGraph | undefined): string[] {
+export function sensitiveBoundaries(files: readonly ReviewFile[], graph: ContextGraph | undefined): string[] {
   const signals: string[] = [];
   const reported = new Set<string>();
   for (const file of files) {

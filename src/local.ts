@@ -59,9 +59,11 @@ import {
   reviewOptionsOf,
   splitUnreviewable,
   type CallLimits,
+  type ReviewFile,
   type ReviewInput,
   type ReviewResult,
 } from "./engine";
+import { resolveAdaptiveEffort } from "./adaptive-effort";
 import type { ReviewEstimate } from "./estimate";
 import { spawnGit } from "./evidence";
 import { checkExecConsent, EXEC_ALLOWED_BASH_PATTERNS } from "./exec/sandbox";
@@ -71,9 +73,11 @@ import {
   applyRepoSettings,
   fileSettingsNote,
   ignoredSettingsNote,
+  isKnownClaudeModel,
   normalizeAdrDir,
   parsePathRules,
   wantsRepoSettings,
+  type PathRule,
   type RepoSettings,
 } from "./repo-settings";
 import { workingTreeInput, snapshotWorkingTree } from "./connectors/working-tree";
@@ -88,6 +92,7 @@ import { repositoryKey } from "./history/store";
 import { entriesUsed, recordMemoryUse } from "./memory/hygiene";
 import { inspectIsolatedProfile, parseProfile, populatedProfileError, profileDir } from "./profiles";
 import { codexSignInHome, getProvider as defaultGetProvider, type ProviderAdapter } from "./providers";
+import type { Effort } from "./providers/types";
 import { InterruptedError, SUBSCRIPTION_KEY_REFUSAL } from "./providers/claude-code";
 import { sinceLastRunText, thisRunText, type HistoryAnnotation } from "./sinks/common";
 import { renderJson } from "./sinks/json";
@@ -454,6 +459,7 @@ export function interruptible(provider: ProviderAdapter, state: { interrupted: b
     preflight: () => provider.preflight(),
     modelLabel: () => provider.modelLabel(),
     leaksSecret: (texts) => provider.leaksSecret(texts),
+    ...(provider.setEffort ? { setEffort: (effort: Effort) => provider.setEffort!(effort) } : {}),
     run: async (request) => {
       if (state.interrupted) throw new InterruptedError("the review was interrupted");
       try {
@@ -518,7 +524,7 @@ export function withLocalSettings(
     return config;
   }
   if (!settings) return config;
-  const next = applyRepoSettings(config, settings, { where, warn: stderr });
+  const next = applyRepoSettings(config, settings, { where, warn: stderr, local: true });
   const note = fileSettingsNote(next, where);
   if (note) stderr(`settings: ${note}`);
   return next;
@@ -551,7 +557,7 @@ export function openLocalSession(p: {
   const fromEnv = loadConfig(env, p.stderr, { local: true });
   // `--verify` / `--no-verify` before the file is read: the file's `verifier_model` is read only for a run that verifies.
   const loadedEnv = p.verify === undefined ? fromEnv : { ...fromEnv, verify: p.verify };
-  const codex = localCodexAllowed(loadedEnv.provider, env, p);
+  const kind = localProviderAllowed(loadedEnv.provider, env, p);
   const loaded = withRankerFlag(
     withLocalSettings(withContextGraphFlag(loadedEnv, p.contextGraph), repoDir, p.scope ?? {}, p.stderr, p.resolved),
     p.ranker,
@@ -565,8 +571,9 @@ export function openLocalSession(p: {
   if (!p.k9 && loaded.k9Providers) {
     p.stderr("note: WACHIMAN_K9_PROVIDERS is not used here: K9 units run only in wachiman local.");
   }
-  if (codex) {
-    const session = openLocalCodexSession(config, env, p.stderr, deps);
+  if (kind !== "claude-code") {
+    const session =
+      kind === "codex" ? openLocalCodexSession(config, env, p.stderr, deps) : openLocalAntigravitySession(config, env, p.stderr, deps);
     return { ...session, k9Providers: p.k9 ? openK9Providers(config, env, p.stderr, deps, session.state) : undefined };
   }
   // Before the provider exists; the adapter's own check in preflight() is the second line.
@@ -688,20 +695,33 @@ function openK9Providers(
  */
 export const LOCAL_CODEX_SWITCH = "WACHIMAN_EXP_LOCAL_CODEX";
 
-/** True when this local run uses Codex; a refused provider throws (docs/features/local-codex.md). */
-export function localCodexAllowed(provider: string, _env: Record<string, string | undefined>, p: { profile?: string }): boolean {
-  if (provider === "claude-code") return false;
-  if (provider !== "codex") {
+/**
+ * Which adapter this local run uses; a refused provider, or a `--profile` on an adapter that has none, throws
+ * (docs/features/local-codex.md, docs/providers/antigravity.md).
+ */
+export function localProviderAllowed(
+  provider: string,
+  _env: Record<string, string | undefined>,
+  p: { profile?: string },
+): "claude-code" | "codex" | "antigravity" {
+  if (provider === "claude-code") return "claude-code";
+  if (provider !== "codex" && provider !== "antigravity") {
     throw new UsageError(
-      `WACHIMAN_PROVIDER=${provider}: the local review runs on Claude Code, your signed-in \`claude\`, or on Codex, your signed-in \`codex\`.`,
+      `WACHIMAN_PROVIDER=${provider}: the local review runs on Claude Code, your signed-in \`claude\`, or on Codex, your signed-in \`codex\`, or on Antigravity, your signed-in \`agy\`.`,
     );
   }
   if (p.profile !== undefined) {
+    const [signedIn, cli] = provider === "codex" ? ["Codex", "codex"] : ["Antigravity", "agy"];
     throw new UsageError(
-      `--profile names a Claude Code account; the local review on Codex runs on your signed-in \`codex\` and takes no profile.`,
+      `--profile names a Claude Code account; the local review on ${signedIn} runs on your signed-in \`${cli}\` and takes no profile.`,
     );
   }
-  return true;
+  return provider;
+}
+
+/** True when this local run uses Codex; a refused provider throws (docs/features/local-codex.md). */
+export function localCodexAllowed(provider: string, env: Record<string, string | undefined>, p: { profile?: string }): boolean {
+  return localProviderAllowed(provider, env, p) === "codex";
 }
 
 /** The Codex half of `openLocalSession` (docs/features/local-codex.md). */
@@ -740,6 +760,63 @@ function openLocalCodexSession(
   verifier?.preflight();
   const profileNote = "your signed-in `codex` (its sign-in only, lent to a fresh Codex home for each call)";
   return { config, profile: { kind: "default" }, profileNote, provider, verifier, state };
+}
+
+/** The Antigravity half of `openLocalSession` (docs/providers/antigravity.md). */
+function openLocalAntigravitySession(
+  config: EngineConfig,
+  env: Record<string, string | undefined>,
+  stderr: (line: string) => void,
+  deps: LocalDeps,
+): LocalSession {
+  if (config.verify && (isKnownClaudeModel(config.verifierModel) || /^(gpt|o[1-9])(-|$)/i.test(config.verifierModel))) {
+    throw new UsageError(
+      `--verify on Antigravity needs WACHIMAN_VERIFIER_MODEL set to a Gemini model, such as gemini-4-neon: the verifier model is ${config.verifierModel}.`,
+    );
+  }
+  if (env.GEMINI_API_KEY || env.GOOGLE_API_KEY) {
+    stderr("note: GEMINI_API_KEY or GOOGLE_API_KEY is set and is not used: the local review runs on your signed-in `agy`.");
+  }
+  stderr("provider: antigravity, on your signed-in `agy`");
+  const state = { interrupted: false };
+  const make = (model: string, effort: EngineConfig["effort"]) =>
+    interruptible(
+      (deps.getProvider ?? defaultGetProvider)("antigravity", { ...config, model, effort, dryRun: false, auth: "subscription" }),
+      state,
+    );
+  const provider = make(config.model, config.effort);
+  provider.preflight();
+  const verifier = config.verify ? make(config.verifierModel, config.verifierEffort) : undefined;
+  verifier?.preflight();
+  const profileNote = "your signed-in `agy` (its sign-in only: no API key is read from the environment)";
+  return { config, profile: { kind: "default" }, profileNote, provider, verifier, state };
+}
+
+/**
+ * `effort: auto` (src/adaptive-effort.ts): picks the effort of the review and of the verifier from the files the
+ * review reads, tells the adapters already built, and logs the choice. A config that is not `auto` is returned as it was.
+ * The verifier keeps an effort `WACHIMAN_VERIFIER_EFFORT` named.
+ */
+export function applyAdaptiveEffort(
+  config: EngineConfig,
+  files: readonly ReviewFile[],
+  pathRules: readonly PathRule[] | undefined,
+  adapters: { provider: ProviderAdapter; verifier?: ProviderAdapter; k9Providers?: LocalSession["k9Providers"] },
+  stderr: (line: string) => void,
+): EngineConfig {
+  if (!config.effortAuto) return config;
+  const decision = resolveAdaptiveEffort(files, pathRules);
+  const { effortAuto: _resolved, ...rest } = config;
+  const next: EngineConfig = {
+    ...rest,
+    effort: decision.effort,
+    verifierEffort: config.verifierEffortExplicit ? config.verifierEffort : decision.verifierEffort,
+  };
+  adapters.provider.setEffort?.(next.effort);
+  adapters.verifier?.setEffort?.(next.verifierEffort);
+  for (const { provider } of adapters.k9Providers?.values() ?? []) provider.setEffort?.(next.effort);
+  stderr(`effort: ${next.effort} (auto: ${decision.reason})${config.verify ? `; verifier effort: ${next.verifierEffort}` : ""}`);
+  return next;
 }
 
 /**
@@ -905,7 +982,7 @@ export async function runLocal(
   if (refusal !== undefined) throw new UsageError(refusal);
   if (args.allowWebFetch) io.stderr("web fetch: enabled (--allow-web-fetch; read-only spec lookups, local only)");
   // `--exec` is the only way to set `config.exec`; the CI entry point never parses the flag.
-  const config = args.exec ? { ...loadedConfig, exec: true as const } : loadedConfig;
+  let config = args.exec ? { ...loadedConfig, exec: true as const } : loadedConfig;
   if (args.exec && config.provider !== "claude-code") {
     throw new UsageError(`--exec needs the claude-code provider: ${config.provider} cannot limit the commands it runs.`);
   }
@@ -999,6 +1076,9 @@ export async function runLocal(
     );
     io.stderr(`files: ${kept.length} (${dropped.length} excluded)`);
     io.stderr(`batches: ${batches.length}`);
+    // Strip binaries before sizing the change and before selecting memory, as the Actions path does (docs/features/repository-memory.md).
+    const reviewable = splitUnreviewable(kept, input.headDir).reviewable;
+    config = applyAdaptiveEffort(config, reviewable, input.pathRules, { provider, verifier, k9Providers }, io.stderr);
     io.stderr(
       config.verify
         ? `verify: on (${config.verifierModel}, reserve $${Math.min(config.verifyBudgetUsd, config.budgetUsd / 2).toFixed(2)})`
@@ -1022,9 +1102,6 @@ export async function runLocal(
       for (const line of distributedLines(prepared.context)) io.stderr(line);
     }
 
-    // The memory of the commit the diff starts at (the merge-base), selected by the files this run reviews, binaries
-    // excluded as the Actions path does (docs/features/repository-memory.md).
-    const reviewable = splitUnreviewable(kept, input.headDir).reviewable;
     if (args.noMemory) io.stderr("memory: off (--no-memory)");
     // The developer's personal memory for this repository (keyed by `origin`) is loaded after it, on the laptop only.
     const memory = args.noMemory

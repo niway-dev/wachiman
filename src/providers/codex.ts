@@ -27,6 +27,7 @@ import { containsSecretValue } from "../secrets";
 import {
   DEFAULT_CALL_TIMEOUT_S,
   isSplitPromptRequest,
+  type Effort,
   type NeutralTool,
   type ProviderAdapter,
   type ProviderAuth,
@@ -395,6 +396,11 @@ export class CodexProvider implements ProviderAdapter {
   }
 
   readonly auth?: ProviderAuth;
+
+  /** Changes the effort of every later call (`effort: auto`, src/adaptive-effort.ts). */
+  setEffort(effort: Effort) {
+    this.opts.reasoningEffort = effort;
+  }
 
   preflight() {
     if (!this.price) {

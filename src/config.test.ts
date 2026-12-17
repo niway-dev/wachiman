@@ -598,3 +598,51 @@ describe("WACHIMAN_K9_PROVIDERS (local only)", () => {
     expect(parseK9Providers(" outside = codex:gpt-6.1-sol , ")).toEqual({ outside: { provider: "codex", model: "gpt-6.1-sol" } });
   });
 });
+
+describe("effort: auto", () => {
+  const local = (env: Record<string, string>) => {
+    const warnings: string[] = [];
+    return { config: loadConfig(env, (l) => warnings.push(l), { local: true }), warnings };
+  };
+
+  test("WACHIMAN_EFFORT=auto in a local run asks for the size-based effort, with a provisional medium until the diff is read", () => {
+    const { config, warnings } = local({ WACHIMAN_EFFORT: "auto" });
+    expect(config).toMatchObject({ effort: "medium", effortSource: "env", effortAuto: true });
+    expect(warnings).toEqual([]);
+  });
+
+  test("the Antigravity provider defaults to auto in a local run, and the other providers keep high", () => {
+    expect(local({ WACHIMAN_PROVIDER: "antigravity" }).config).toMatchObject({
+      effortAuto: true,
+      model: "gemini-4-neon",
+      verifierModel: "gemini-4-neon",
+    });
+    expect(local({}).config).toMatchObject({ effort: "high", effortSource: "default" });
+    expect(local({}).config.effortAuto).toBeUndefined();
+    expect(local({ WACHIMAN_PROVIDER: "codex" }).config).toMatchObject({ effort: "high" });
+  });
+
+  test("a concrete WACHIMAN_EFFORT turns the Antigravity default off", () => {
+    const { config } = local({ WACHIMAN_PROVIDER: "antigravity", WACHIMAN_EFFORT: "xhigh" });
+    expect(config).toMatchObject({ effort: "xhigh", effortSource: "env" });
+    expect(config.effortAuto).toBeUndefined();
+  });
+
+  test("outside wachiman local auto falls back to high with a warning; there is no diff size to read", () => {
+    const { config, warnings } = load({ WACHIMAN_EFFORT: "auto" });
+    expect(config).toMatchObject({ effort: "high" });
+    expect(config.effortAuto).toBeUndefined();
+    expect(warnings.join("\n")).toContain("resolved by wachiman local only");
+  });
+
+  test("a verifier effort that was named is remembered, and a bad effort lists auto among the values", () => {
+    expect(local({ WACHIMAN_VERIFIER_EFFORT: "low" }).config.verifierEffortExplicit).toBe(true);
+    expect(local({}).config.verifierEffortExplicit).toBeUndefined();
+    expect(() => load({ WACHIMAN_EFFORT: "turbo" })).toThrow("or auto");
+  });
+
+  test("the verifier model default follows the provider", () => {
+    expect(local({ WACHIMAN_PROVIDER: "antigravity" }).config.verifierModel).toBe("gemini-4-neon");
+    expect(local({}).config.verifierModel).toBe("claude-sonnet-5-5");
+  });
+});

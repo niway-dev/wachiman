@@ -158,6 +158,11 @@ export interface ProviderAdapter {
   readonly auth?: ProviderAuth;
   /** Throws when the call would fail anyway: missing binary, settings file or credential. */
   preflight(): void;
+  /**
+   * Changes the reasoning effort of every later call. Optional: a local run with `effort: auto` reads the
+   * diff before it knows the effort, so the adapter built first is told afterwards (src/adaptive-effort.ts).
+   */
+  setEffort?(effort: Effort): void;
   /** For the review footer, e.g. "Claude Sonnet 5.5 via Claude Code 2.1.304". */
   modelLabel(): string;
   /**

@@ -124,7 +124,7 @@ describe("parseRepoSettings", () => {
   });
 
   test.each([
-    ["effort: turbo\n", 'effort must be one of low, medium, high, xhigh, max, got "turbo"'],
+    ["effort: turbo\n", 'effort must be one of low, medium, high, xhigh, max, auto, got "turbo"'],
     ["effort: High\n", 'got "High"'],
     ["effort: 3\n", 'got "3"'],
     ["model: 5\n", "model must be a model name"],
@@ -909,5 +909,62 @@ describe("context_graph (docs/features/context-graph.md)", () => {
     // `explicitConfig` pins the graph, so the pin is lifted to leave the graph at its default.
     expect(wantsRepoSettings(explicitConfig({ ...explicit, WACHIMAN_CONTEXT_GRAPH: undefined }))).toBe(true);
     expect(wantsRepoSettings(explicitConfig({ ...explicit, WACHIMAN_CONTEXT_GRAPH: "0" }))).toBe(false);
+  });
+});
+
+describe("effort: auto in .wachiman.yml", () => {
+  test("is accepted by the parser", () => {
+    expect(parseRepoSettings("effort: auto\n").effort).toBe("auto");
+  });
+
+  test("a local run applies it: the provisional effort, the auto flag and the file as its source", () => {
+    const config = applyRepoSettings(explicitConfig({ WACHIMAN_PROVIDER: "claude-code" }), { effort: "auto" }, { ...opts(), local: true });
+    expect(config).toMatchObject({ effort: "medium", effortSource: "file", effortAuto: true });
+    expect(warnings).toEqual([]);
+  });
+
+  test("outside a local run it is ignored with a warning and the effort stays as it was", () => {
+    const config = applyRepoSettings(explicitConfig({}), { effort: "auto" }, opts());
+    expect(config).toMatchObject({ effort: "high", effortSource: "default" });
+    expect(config.effortAuto).toBeUndefined();
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain("resolved by wachiman local only");
+  });
+
+  test("an effort from the environment wins over the file", () => {
+    const config = applyRepoSettings(explicitConfig({ WACHIMAN_EFFORT: "low" }), { effort: "auto" }, { ...opts(), local: true });
+    expect(config).toMatchObject({ effort: "low", effortSource: "env" });
+    expect(config.effortAuto).toBeUndefined();
+  });
+
+  test("a concrete file effort replaces an auto the Antigravity default had turned on", () => {
+    const config = applyRepoSettings(explicitConfig({ WACHIMAN_PROVIDER: "antigravity" }), { effort: "high" }, { ...opts(), local: true });
+    expect(config).toMatchObject({ effort: "high", effortSource: "file" });
+    expect(config.effortAuto).toBeUndefined();
+  });
+
+  test("Antigravity skips Claude and Codex models from .wachiman.yml and keeps its Gemini defaults", () => {
+    const base = loadConfig({ WACHIMAN_PROVIDER: "antigravity" }, () => {}, { local: true });
+    for (const bad of ["claude-opus-5-5", "sonnet", "gpt-6.1-sol", "o3"]) {
+      warnings.length = 0;
+      const config = applyRepoSettings(base, { model: bad, verifierModel: bad }, { ...opts(), local: true });
+      expect(config).toMatchObject({
+        model: "gemini-4-neon",
+        modelSource: "default",
+        verifierModel: "gemini-4-neon",
+        verifierModelSource: "default",
+      });
+      expect(warnings).toHaveLength(2);
+      expect(warnings[0]).toContain("not a Gemini model");
+    }
+    warnings.length = 0;
+    const gemini = applyRepoSettings(base, { model: "gemini-4-hydrogen", verifierModel: "gemini-4-carbon" }, { ...opts(), local: true });
+    expect(gemini).toMatchObject({
+      model: "gemini-4-hydrogen",
+      modelSource: "file",
+      verifierModel: "gemini-4-carbon",
+      verifierModelSource: "file",
+    });
+    expect(warnings).toEqual([]);
   });
 });
