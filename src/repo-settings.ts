@@ -268,7 +268,7 @@ export function parseRepoSettings(content: string): RepoSettings {
   const effort = map.effort;
   if (effort !== undefined && effort !== null) {
     if (typeof effort !== "string" || (effort !== EFFORT_AUTO && !(EFFORTS as readonly string[]).includes(effort))) {
-      throw new UsageError(`${SETTINGS_PATH}: effort must be one of ${EFFORTS.join(", ")}, got "${String(effort)}".`);
+      throw new UsageError(`${SETTINGS_PATH}: effort must be one of ${EFFORTS.join(", ")}, ${EFFORT_AUTO}, got "${String(effort)}".`);
     }
     settings.effort = effort as Effort | typeof EFFORT_AUTO;
   }

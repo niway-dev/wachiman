@@ -410,13 +410,13 @@ echo '${SUCCESS_LINE()}'`);
 
   test("the answer may be JSON text in the response, in a code fence or not, when no structured output came", async () => {
     const plain = stubBinary(
-      `cat >/dev/null\necho '{"event":"result","result":{"status":"SUCCESS","response":"{\\"a\\":1}","usage":{"input_tokens":1,"output_tokens":1}}}'`,
+      `cat >/dev/null\nprintf '%s\\n' '{"event":"result","result":{"status":"SUCCESS","response":"{\\"a\\":1}","usage":{"input_tokens":1,"output_tokens":1}}}'`,
     );
     expect(
       (await new AntigravityProvider({ model: "gemini-4-neon", effort: "high", binary: plain }).run(request)).structuredOutput,
     ).toEqual({ a: 1 });
     const fenced = stubBinary(
-      `cat >/dev/null\necho '{"event":"result","result":{"status":"SUCCESS","response":"\`\`\`json\\n{\\"a\\":2}\\n\`\`\`","usage":{"input_tokens":1,"output_tokens":1}}}'`,
+      `cat >/dev/null\nprintf '%s\\n' '{"event":"result","result":{"status":"SUCCESS","response":"\`\`\`json\\n{\\"a\\":2}\\n\`\`\`","usage":{"input_tokens":1,"output_tokens":1}}}'`,
     );
     expect(
       (await new AntigravityProvider({ model: "gemini-4-neon", effort: "high", binary: fenced }).run(request)).structuredOutput,

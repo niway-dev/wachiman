@@ -124,7 +124,7 @@ describe("parseRepoSettings", () => {
   });
 
   test.each([
-    ["effort: turbo\n", 'effort must be one of low, medium, high, xhigh, max, got "turbo"'],
+    ["effort: turbo\n", 'effort must be one of low, medium, high, xhigh, max, auto, got "turbo"'],
     ["effort: High\n", 'got "High"'],
     ["effort: 3\n", 'got "3"'],
     ["model: 5\n", "model must be a model name"],
