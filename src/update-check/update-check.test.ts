@@ -742,8 +742,14 @@ describe("startUpdateCheck and finishUpdateCheck", () => {
       expect(took).toBeLessThan(FAST_EXIT_WAIT_MS + 700);
       expect(out).toEqual([]);
       expect(readUpdateCache(home)?.failedAt).toBe(new Date(NOW).toISOString());
-      // The backoff keeps the next run from paying again.
-      expect(startUpdateCheck(eligible(home, { env, now: () => NOW + 1000 })).active).toBe(true);
+      // The backoff keeps the next run from paying again: active from cache, with no pending fetch.
+      const next = startUpdateCheck(eligible(home, { env, now: () => NOW + 1000 }));
+      try {
+        expect(next.active).toBe(true);
+        expect(next.active ? next.pending : "inactive").toBeUndefined();
+      } finally {
+        cancelUpdateCheck(next);
+      }
     } finally {
       void server.stop(true);
     }
