@@ -285,11 +285,10 @@ export function selectChannelTarget(
   next: string | undefined,
   useNext: boolean,
 ): ChannelTarget | undefined {
-  const latestV = latest === undefined ? undefined : parseTag(latest);
-  if (!useNext) return latest !== undefined && latestV ? { channel: "latest", version: latest, graduated: false } : undefined;
+  const stable = stableVersion(latest);
+  if (!useNext) return stable !== undefined ? { channel: "latest", version: latest!, graduated: false } : undefined;
   const nextV = next === undefined ? undefined : parseTag(next);
   const graduated = installed !== undefined && isPrerelease(installed);
-  const stable = stableVersion(latest);
   const sameLine =
     installed !== undefined &&
     graduated &&

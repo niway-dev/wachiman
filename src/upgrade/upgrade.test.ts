@@ -656,8 +656,9 @@ describe("selectChannelTarget", () => {
   const pick = (installed: string | undefined, latest: string | undefined, next: string | undefined, useNext = true) =>
     selectChannelTarget(installed === undefined ? undefined : v(installed), latest, next, useNext);
 
-  test("without useNext it is latest, and nothing else is read", () => {
+  test("without useNext it is latest (stable only), and nothing else is read", () => {
     expect(pick("1.2.0", "1.3.0", "2.0.0-beta.5", false)).toEqual({ channel: "latest", version: "1.3.0", graduated: false });
+    expect(pick("1.2.0", "2.0.0-beta.5", "2.0.0-beta.5", false)).toBeUndefined();
     expect(pick("1.2.0", undefined, "2.0.0-beta.5", false)).toBeUndefined();
   });
 
