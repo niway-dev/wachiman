@@ -67,12 +67,18 @@ contract in [ledger-api.md](../ledger-api.md); this page keeps the rules behind 
   are followed by an operator review within minutes; the default is then wrong.
 - **Automatic runs are limited by a daily count, not by a per-run guess.** `max_daily_runs` counts the
   pull request runs this workflow started since 00:00 UTC through the GitHub API with the job's own token
-  (`dailyRunsReached`, `src/engine.ts`); the notice carries a `wachi:daily-runs:<date>` marker so it is
-  posted once. It needs `actions: read`, which the caller templates grant. It fails open: a failed read
-  posts one warning and the review runs. *Rejected:* counting in the hosted ledger (a service call per
-  run, while GitHub already knows the count and it is the consumer's own data); failing closed (a GitHub
-  outage would stop every review). *Reopen when:* the count proves wrong in practice, for example reruns
-  or forks block a team; replace the count, keep the limit.
+  (`dailyRunsReached`, `src/engine.ts`), excluding the current run and runs whose conclusion is `skipped`,
+  `cancelled`, or `stale` so drafts, filtered branches, and cancelled runs do not consume the quota. The
+  reusable workflow checks the limit (`wachiman check-daily-limit`) before the push debounce wait and tool
+  installs, and the engine checks again before any model call. The notice names the configured
+  `max_daily_runs` cap rather than the raw workflow-run count (so runs stopped after the limit do not show
+  a rising number) and carries a `wachi:daily-runs:<date>` marker so it is posted once per pull request
+  and day. It needs `actions: read`, which the caller templates grant. It fails open: a failed read posts
+  one warning and the review runs. *Rejected:* counting in the hosted ledger (a service call per run,
+  while GitHub already knows the count and it is the consumer's own data); querying per-run job details
+  (N API calls per run would risk `GITHUB_TOKEN` rate limits on busy repositories); failing closed (a
+  GitHub outage would stop every review). *Reopen when:* runs stopped after the limit or skipped by
+  `skip_branch_prefixes` meaningfully skew quota recovery after raising `max_daily_runs` mid-day.
 - **The per-run budgets are fuses, and the cost model is "measure everything".** Since v2 `budget_usd` is
   10, `auto_budget_usd` 20 and `batch_budget_usd` 1.5, so a runaway is bounded and a normal pull request is
   never skipped for cost; a team controls spend with the daily limits and sees it in the usage log and the

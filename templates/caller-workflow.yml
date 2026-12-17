@@ -172,12 +172,24 @@ jobs:
         with:
           bun-version: 1.4.5
 
+      # Daily run limit: stop before the push wait and tool installs when the repository has
+      # already reached WACHIMAN_MAX_DAILY_RUNS today (UTC). The engine still checks again before
+      # any model call in case the limit is reached during the wait.
+      - name: Check the daily run limit
+        id: daily_limit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          WACHIMAN_TRIGGER: ${{ github.event.action }}
+        run: bun --no-env-file --config=scripts/wachiman/bunfig.toml scripts/wachiman/cli.ts check-daily-limit "$PR" --commit "$HEAD_SHA"
+
       # PR Confidence: before the push wait and with no model call, the description block becomes
       # "cannot say" for the commit under review, so a run that fails later leaves no grade of an
       # older commit. The command does nothing when WACHIMAN_CONFIDENCE is
       # off, so no condition on it is needed here. Best-effort: it never stops the review.
       - name: Reset PR Confidence for this commit
-        if: github.event.action == 'synchronize'
+        if: steps.daily_limit.outputs.reached != 'true' && github.event.action == 'synchronize'
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
@@ -188,7 +200,7 @@ jobs:
       # Why: docs/features/review-on-push.md.
       - name: Wait for further pushes
         id: wait
-        if: github.event.action == 'synchronize'
+        if: steps.daily_limit.outputs.reached != 'true' && github.event.action == 'synchronize'
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
@@ -214,7 +226,7 @@ jobs:
           fi
 
       - name: Install Claude Code
-        if: steps.wait.outputs.superseded != 'true'
+        if: steps.daily_limit.outputs.reached != 'true' && steps.wait.outputs.superseded != 'true'
         env:
           CLAUDE_INSTALL_DIR: ${{ runner.temp }}/claude-bin
           # Optional: pin the binary's SHA-256 yourself. Empty means the publisher's manifest.
@@ -224,7 +236,7 @@ jobs:
           echo "$CLAUDE_INSTALL_DIR" >> "$GITHUB_PATH"
 
       - name: Install ripgrep
-        if: steps.wait.outputs.superseded != 'true'
+        if: steps.daily_limit.outputs.reached != 'true' && steps.wait.outputs.superseded != 'true'
         # The fast search behind the call-site evidence: the pinned release, checked against the
         # SHA-256 in scripts/wachiman/ripgrep.ts. A mismatch fails the job; a download that
         # cannot be made only warns, and the review searches with `git grep`. A copy of src/ that
@@ -239,7 +251,7 @@ jobs:
       # Why: docs/features/review-on-push.md.
       - name: Look for a run of a newer head
         id: newer
-        if: steps.wait.outputs.superseded != 'true' && github.event.action != 'synchronize'
+        if: steps.daily_limit.outputs.reached != 'true' && steps.wait.outputs.superseded != 'true' && github.event.action != 'synchronize'
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
@@ -267,7 +279,7 @@ jobs:
           fi
 
       - name: Review the pull request
-        if: steps.wait.outputs.superseded != 'true'
+        if: steps.daily_limit.outputs.reached != 'true' && steps.wait.outputs.superseded != 'true'
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           # To review on a Claude subscription, use this line instead (docs/install.md): the token wins when both are set.

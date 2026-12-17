@@ -4,7 +4,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadConfig } from "./config";
 import { applyRepoSettings } from "./repo-settings";
-import { canAskOnTerminal, envWithLocalFlags, envWithMode, extractNoUpdateCheck, extractRepoDir, runResetConfidence } from "./cli";
+import {
+  canAskOnTerminal,
+  envWithLocalFlags,
+  envWithMode,
+  extractNoUpdateCheck,
+  extractRepoDir,
+  runCheckDailyLimit,
+  runResetConfidence,
+} from "./cli";
 import { UsageError } from "./config";
 import type { GhFn } from "./engine";
 
@@ -428,6 +436,91 @@ describe("reset-confidence", () => {
     }
     expect(error).toBeInstanceOf(UsageError);
     expect((error as UsageError).message).toContain("--commit <sha>");
+  });
+});
+
+describe("check-daily-limit", () => {
+  const HEAD = "a".repeat(40);
+  const NOW = () => Date.parse("2026-12-05T10:30:00Z");
+  const BASE_ENV = {
+    GH_TOKEN: "t",
+    GITHUB_REPOSITORY: "o/r",
+    GITHUB_ACTIONS: "true",
+    GITHUB_RUN_ID: "999",
+    WACHIMAN_TRIGGER: "synchronize",
+    WACHIMAN_MAX_DAILY_RUNS: "2",
+  };
+
+  function fakeGh(priorCount: number) {
+    const calls: string[][] = [];
+    const posted: string[] = [];
+    const gh: GhFn = (args, input) => {
+      calls.push(args);
+      const path = args.find((a) => a.startsWith("repos/")) ?? "";
+      if (path === "repos/o/r/actions/runs/999") return "4242\n";
+      if (path.startsWith("repos/o/r/actions/workflows/")) {
+        const rows = [
+          ...Array.from({ length: priorCount }, (_, i) => ({ id: 1000 + i, conclusion: "success" })),
+          { id: 999, conclusion: null },
+        ];
+        return rows.map((r) => JSON.stringify(r)).join("\n");
+      }
+      if (path === "repos/o/r/pulls/7/reviews" && input === undefined) return "";
+      if (path === "repos/o/r/pulls/7/reviews") {
+        posted.push((JSON.parse(input ?? "{}") as { body: string }).body);
+        return JSON.stringify({ html_url: "https://example.test/review/1" });
+      }
+      throw new Error(`unexpected gh call: ${args.join(" ")}`);
+    };
+    return { gh, calls, posted };
+  }
+
+  test("below the limit writes nothing to GITHUB_OUTPUT and posts no notice", () => {
+    const dir = mkdtempSync(join(tmpdir(), "wachiman-daily-limit-"));
+    const outFile = join(dir, "output");
+    writeFileSync(outFile, "");
+    try {
+      const { gh, posted } = fakeGh(1);
+      expect(runCheckDailyLimit(["7", "--commit", HEAD], { ...BASE_ENV, GITHUB_OUTPUT: outFile }, gh, NOW)).toBe(0);
+      expect(posted).toEqual([]);
+      expect(readFileSync(outFile, "utf8")).toBe("");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("at the limit posts the once-per-day notice and writes reached=true to GITHUB_OUTPUT", () => {
+    const dir = mkdtempSync(join(tmpdir(), "wachiman-daily-limit-"));
+    const outFile = join(dir, "output");
+    writeFileSync(outFile, "");
+    try {
+      const { gh, posted } = fakeGh(2);
+      expect(runCheckDailyLimit(["7", "--commit", HEAD], { ...BASE_ENV, GITHUB_OUTPUT: outFile }, gh, NOW)).toBe(0);
+      expect(posted).toHaveLength(1);
+      expect(posted[0]).toContain("**Daily run limit reached.**");
+      expect(posted[0]).toContain("daily limit of 2 automatic Wachiman runs today (UTC)");
+      expect(readFileSync(outFile, "utf8")).toBe("reached=true\n");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("unlimited (0), non-automatic trigger, or outside GitHub Actions makes no GitHub call", () => {
+    for (const env of [
+      { ...BASE_ENV, WACHIMAN_MAX_DAILY_RUNS: "0" },
+      { ...BASE_ENV, WACHIMAN_TRIGGER: "comment" },
+      { ...BASE_ENV, GITHUB_ACTIONS: "false" },
+    ]) {
+      const { gh, calls } = fakeGh(99);
+      expect(runCheckDailyLimit(["7", "--commit", HEAD], env, gh, NOW)).toBe(0);
+      expect(calls).toEqual([]);
+    }
+  });
+
+  test("validates pull request number, required --commit, and unknown flags", () => {
+    expect(() => runCheckDailyLimit([], BASE_ENV, fakeGh(0).gh, NOW)).toThrow(UsageError);
+    expect(() => runCheckDailyLimit(["7"], BASE_ENV, fakeGh(0).gh, NOW)).toThrow("--commit <sha>");
+    expect(() => runCheckDailyLimit(["7", "--bogus"], BASE_ENV, fakeGh(0).gh, NOW)).toThrow("unexpected");
   });
 });
 

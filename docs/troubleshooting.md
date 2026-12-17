@@ -373,8 +373,8 @@ posted and the job is red. Narrow the question, or raise `answer_budget_usd`.
 ### "Daily run limit reached"
 
 **New in v2.0.0.** The pull request got one comment that starts `Daily run limit reached` and no review. The repository has
-already started `max_daily_runs` automatic runs today (UTC), 20 by default, so this one stopped before any model call. It
-counts every `pull_request` run of the day, including runs that were themselves skipped.
+already reached `max_daily_runs` automatic runs today (UTC), 20 by default, so this one stopped before the push wait,
+tool installs, and any model call. Runs that ended as `skipped`, `cancelled`, or `stale` do not count toward the limit.
 
 - To review this pull request now, the operator comments `/wachiman review`: a comment is never limited.
 - Automatic reviews resume at 00:00 UTC. To change the number, set the `max_daily_runs` input (`0` is unlimited).

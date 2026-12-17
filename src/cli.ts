@@ -39,11 +39,11 @@
  * 130 cancelled (`local`, `loop`, `setup`, `init`); `loop` also exits 10 and 11 (see its help).
  * The settings are documented in docs/cli.md.
  */
-import { existsSync, readFileSync, statSync, writeSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, statSync, writeSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { missingSettingsNotice, wantsRepoSettings, withoutFileModelAndEffort } from "./repo-settings";
 import { writeStepSummary, type CallCost } from "./cost";
-import { loadConfig, UsageError } from "./config";
+import { isAutomatic, loadConfig, UsageError } from "./config";
 import { runTelemetry } from "./telemetry/command";
 import { runForget, runUsage } from "./usage-admin";
 import { parseHistoryArgs, runHistory } from "./history/command";
@@ -57,6 +57,7 @@ import {
   LedgerStopped,
   SpendLimitReached,
   comment,
+  dailyRunsReached,
   defaultGh,
   isThreadQuestion,
   review,
@@ -322,6 +323,49 @@ export function runResetConfidence(args: string[], env: Record<string, string | 
   required(env, "GH_TOKEN");
   const repo = required(env, "GITHUB_REPOSITORY");
   resetConfidence({ gh, dryRun: config.dryRun, log: (line) => console.log(line), warn: (line) => console.error(line) }, repo, pr, commit);
+  return 0;
+}
+
+/**
+ * `wachiman check-daily-limit <pr> --commit <sha>`: runs in the reusable workflow before the push
+ * debounce wait and tool installs (docs/features/spend-limits.md). When this repository has already
+ * reached `max_daily_runs` today (UTC), it posts the once-per-day notice on the pull request and
+ * writes `reached=true` to `$GITHUB_OUTPUT`, so every later step in the job is skipped. No model,
+ * no provider. A count lookup that fails warns and lets the run continue (fail open).
+ */
+export function runCheckDailyLimit(
+  args: string[],
+  env: Record<string, string | undefined>,
+  gh: GhFn = defaultGh,
+  now?: () => number,
+): number {
+  const [prArg, ...flags] = args;
+  const pr = Number(prArg);
+  if (!/^\d+$/.test(prArg ?? "") || pr <= 0) throw new UsageError("check-daily-limit needs a pull request number.");
+  let commit: string | undefined;
+  for (let i = 0; i < flags.length; i++) {
+    if (flags[i] !== "--commit" || !flags[i + 1])
+      throw new UsageError(`check-daily-limit: unexpected "${flags[i]}". Accepted form: --commit <sha>.`);
+    commit = flags[++i];
+  }
+  if (!commit) throw new UsageError("check-daily-limit needs --commit <sha>.");
+  const config = loadConfig(env);
+  if (!isAutomatic(config.trigger) || config.maxDailyRuns === 0) return 0;
+  if (env.GITHUB_ACTIONS !== "true" || !env.GITHUB_RUN_ID) return 0;
+  required(env, "GH_TOKEN");
+  const repo = required(env, "GITHUB_REPOSITORY");
+  const deps = {
+    gh,
+    config,
+    log: (line: string) => console.log(line),
+    warn: (line: string) => console.error(line),
+    runEnv: env,
+    engineVersion: readVersion(),
+    ...(now ? { now } : {}),
+  } as Deps;
+  if (dailyRunsReached(deps, repo, pr, commit) && env.GITHUB_OUTPUT) {
+    appendFileSync(env.GITHUB_OUTPUT, "reached=true\n");
+  }
   return 0;
 }
 
@@ -597,6 +641,7 @@ async function dispatch(argv: string[], env: Record<string, string | undefined>)
       return parsed.forget ? await runForget(parsed, repoDir, env, io) : runHistory(parsed, repoDir, env, io);
     }
     if (mode === "reset-confidence") return runResetConfidence(args.slice(1), env);
+    if (mode === "check-daily-limit") return runCheckDailyLimit(args.slice(1), env);
     const [, prArg, ...rest] = args;
     if (mode !== "review" && mode !== "comment" && mode !== "threads") {
       throw new UsageError(`Unknown command "${mode}".`);

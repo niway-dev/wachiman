@@ -3328,21 +3328,33 @@ function postLimitNotice(deps: Deps, repo: string, pr: number, headSha: string, 
 // ---------------------------------------------------------------------------------------------
 // The daily run limit (docs/features/spend-limits.md): how many automatic runs one repository may start per UTC day.
 
-/** How many runs of the workflow that is running now started today (UTC) for pull request events, this one excluded. `null` when GitHub does not say. */
+/** Workflow run conclusions that did not start a review run and must not consume `max_daily_runs`. */
+const NON_COUNTED_RUN_CONCLUSIONS = new Set(["skipped", "cancelled", "stale"]);
+
+/** How many runs of the workflow that is running now started today (UTC) for pull request events, excluding this run and skipped/cancelled/stale runs. `null` when GitHub does not say. */
 export function runsStartedToday(deps: Deps, repo: string, runId: string, day: string): number | null {
   try {
+    if (!/^\d+$/.test(runId)) return null;
+    const currentId = Number(runId);
     const workflowId = deps.gh(["api", `repos/${repo}/actions/runs/${runId}`, "--jq", ".workflow_id"]).trim();
     if (!/^\d+$/.test(workflowId)) return null;
-    const total = deps
-      .gh([
-        "api",
-        `repos/${repo}/actions/workflows/${workflowId}/runs?event=pull_request&created=%3E%3D${day}&per_page=1`,
-        "--jq",
-        ".total_count",
-      ])
-      .trim();
-    if (!/^\d+$/.test(total)) return null;
-    return Math.max(0, Number(total) - 1);
+    const raw = deps.gh([
+      "api",
+      "--paginate",
+      `repos/${repo}/actions/workflows/${workflowId}/runs?event=pull_request&created=%3E%3D${day}&per_page=100&exclude_pull_requests=true`,
+      "--jq",
+      ".workflow_runs[] | {id, conclusion} | @json",
+    ]);
+    const rows = jsonLines<{ id?: unknown; conclusion?: unknown }>(raw);
+    const counted = new Set<number>();
+    for (const row of rows) {
+      if (row === null || typeof row !== "object" || typeof row.id !== "number" || !Number.isInteger(row.id)) return null;
+      if (row.conclusion !== null && row.conclusion !== undefined && typeof row.conclusion !== "string") return null;
+      if (row.id === currentId) continue;
+      if (typeof row.conclusion === "string" && NON_COUNTED_RUN_CONCLUSIONS.has(row.conclusion)) continue;
+      counted.add(row.id);
+    }
+    return counted.size;
   } catch {
     return null;
   }
@@ -3367,7 +3379,7 @@ export function dailyRunsReached(deps: Deps, repo: string, pr: number, headSha: 
     return false;
   }
   if (before < config.maxDailyRuns) return false;
-  deps.log(`${before} automatic runs already started today (UTC); max_daily_runs is ${config.maxDailyRuns}. Not starting one.`);
+  deps.log(`${before} automatic runs already counted today (UTC); max_daily_runs is ${config.maxDailyRuns}. Not starting one.`);
   const jq = '.[] | select(.user.login == "github-actions[bot]") | {body} | @json';
   const told = jsonLines<{ body: string | null }>(deps.gh(["api", "--paginate", `repos/${repo}/pulls/${pr}/reviews`, "--jq", jq])).some(
     (r) => readDailyRunsNotice(r.body ?? "") === day,
@@ -3376,7 +3388,7 @@ export function dailyRunsReached(deps: Deps, repo: string, pr: number, headSha: 
   postReview(deps, repo, pr, headSha, {
     body: [
       branded(
-        `**Daily run limit reached.** This repository has already started ${before} automatic Wachiman runs today (UTC), the limit set by \`max_daily_runs\` (${config.maxDailyRuns}). Automatic reviews resume at 00:00 UTC. To review this pull request now, comment \`${config.mention} review\`.`,
+        `**Daily run limit reached.** This repository has reached its daily limit of ${config.maxDailyRuns} automatic Wachiman runs today (UTC) (\`max_daily_runs\`). Automatic reviews resume at 00:00 UTC. To review this pull request now, comment \`${config.mention} review\`.`,
       ),
       SIGNATURE.review,
       dailyRunsMarker(day),

@@ -367,12 +367,28 @@ jobs:
         with:
           bun-version: ${{ inputs.bun_version }}
 
+      # Daily run limit (docs/features/spend-limits.md): stop before the push wait and tool
+      # installs when the repository has already reached `max_daily_runs` today (UTC). The engine
+      # still checks again before any model call in case the limit is reached during the wait.
+      - name: Check the daily run limit
+        id: daily_limit
+        if: steps.gate.outputs.skip != 'true' && inputs.max_daily_runs != 0
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          WACHIMAN_MAX_DAILY_RUNS: ${{ inputs.max_daily_runs }}
+          WACHIMAN_MENTION: ${{ inputs.mention }}
+          WACHIMAN_TRIGGER: ${{ github.event.action }}
+        working-directory: engine
+        run: bun --no-env-file --config=bunfig.toml src/cli.ts check-daily-limit "$PR" --commit "$HEAD_SHA"
+
       # PR Confidence (docs/features/pr-confidence.md, decision "The review body is the record"): before the push wait and with no model call, the
       # description block becomes "cannot say" for the commit under review. A run that fails later
       # leaves no grade of an older commit.
       # It is best-effort: a failure is a warning and never stops the review.
       - name: Reset PR Confidence for this commit
-        if: steps.gate.outputs.skip != 'true' && inputs.pr_confidence && github.event.action == 'synchronize'
+        if: steps.gate.outputs.skip != 'true' && steps.daily_limit.outputs.reached != 'true' && inputs.pr_confidence && github.event.action == 'synchronize'
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
@@ -385,7 +401,7 @@ jobs:
       # Why: docs/features/review-on-push.md.
       - name: Wait for further pushes
         id: wait
-        if: steps.gate.outputs.skip != 'true' && github.event.action == 'synchronize'
+        if: steps.gate.outputs.skip != 'true' && steps.daily_limit.outputs.reached != 'true' && github.event.action == 'synchronize'
         env:
           DEBOUNCE: ${{ inputs.push_debounce_seconds }}
           GH_TOKEN: ${{ github.token }}
@@ -416,7 +432,7 @@ jobs:
       # its .git, and the engine never runs with it as its working directory, so Bun reads no
       # `bunfig.toml` or `.env` from it.
       - name: Checkout the pull request head
-        if: steps.gate.outputs.skip != 'true' && steps.wait.outputs.superseded != 'true'
+        if: steps.gate.outputs.skip != 'true' && steps.daily_limit.outputs.reached != 'true' && steps.wait.outputs.superseded != 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.pull_request.head.sha }}
@@ -425,7 +441,7 @@ jobs:
           persist-credentials: false
 
       - name: Record the engine version
-        if: steps.gate.outputs.skip != 'true' && steps.wait.outputs.superseded != 'true'
+        if: steps.gate.outputs.skip != 'true' && steps.daily_limit.outputs.reached != 'true' && steps.wait.outputs.superseded != 'true'
         env:
           ENGINE_REPO: ${{ job.workflow_repository }}
           ENGINE_SHA: ${{ job.workflow_sha }}
@@ -434,7 +450,7 @@ jobs:
           echo "The reviewed head is in head/ and is read as data: its bunfig.toml and .env are never loaded." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Install Claude Code
-        if: steps.gate.outputs.skip != 'true' && steps.wait.outputs.superseded != 'true'
+        if: steps.gate.outputs.skip != 'true' && steps.daily_limit.outputs.reached != 'true' && steps.wait.outputs.superseded != 'true'
         env:
           CLAUDE_CODE_VERSION: ${{ inputs.claude_code_version }}
           CLAUDE_CODE_SHA256: ${{ inputs.claude_code_sha256 }}
@@ -448,7 +464,7 @@ jobs:
           echo "$CLAUDE_INSTALL_DIR" >> "$GITHUB_PATH"
 
       - name: Install ripgrep
-        if: steps.gate.outputs.skip != 'true' && steps.wait.outputs.superseded != 'true'
+        if: steps.gate.outputs.skip != 'true' && steps.daily_limit.outputs.reached != 'true' && steps.wait.outputs.superseded != 'true'
         # The fast search behind the call-site evidence. The release is pinned and its SHA-256
         # is committed in src/ripgrep.ts, so a download that does not match fails the job; a
         # download that cannot be made only warns, and the review searches with `git grep`.
@@ -457,7 +473,7 @@ jobs:
 
       - name: Restore TypeScript LSP cache
         id: lsp-cache
-        if: inputs.context_lsp == 'on' && steps.gate.outputs.skip != 'true' && steps.wait.outputs.superseded != 'true'
+        if: inputs.context_lsp == 'on' && steps.gate.outputs.skip != 'true' && steps.daily_limit.outputs.reached != 'true' && steps.wait.outputs.superseded != 'true'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.wachiman/tools/lsp
@@ -465,14 +481,14 @@ jobs:
 
       - name: Install TypeScript LSP
         id: lsp
-        if: inputs.context_lsp == 'on' && steps.gate.outputs.skip != 'true' && steps.wait.outputs.superseded != 'true'
+        if: inputs.context_lsp == 'on' && steps.gate.outputs.skip != 'true' && steps.daily_limit.outputs.reached != 'true' && steps.wait.outputs.superseded != 'true'
         # Why: docs/features/context-graph-lsp.md.
         working-directory: engine
         run: bun --no-env-file --config=bunfig.toml src/install-ts-lsp.ts
 
       # Why here and not in a post-job hook: docs/features/context-graph-lsp.md.
       - name: Save TypeScript LSP cache
-        if: inputs.context_lsp == 'on' && steps.gate.outputs.skip != 'true' && steps.wait.outputs.superseded != 'true' && steps.lsp.outputs.installed == 'true' && steps.lsp-cache.outputs.cache-hit != 'true'
+        if: inputs.context_lsp == 'on' && steps.gate.outputs.skip != 'true' && steps.daily_limit.outputs.reached != 'true' && steps.wait.outputs.superseded != 'true' && steps.lsp.outputs.installed == 'true' && steps.lsp-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.wachiman/tools/lsp
@@ -481,7 +497,7 @@ jobs:
       # Why: docs/features/review-on-push.md.
       - name: Look for a run of a newer head
         id: newer
-        if: steps.gate.outputs.skip != 'true' && steps.wait.outputs.superseded != 'true' && github.event.action != 'synchronize' && inputs.review_on_push
+        if: steps.gate.outputs.skip != 'true' && steps.daily_limit.outputs.reached != 'true' && steps.wait.outputs.superseded != 'true' && github.event.action != 'synchronize' && inputs.review_on_push
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
@@ -509,7 +525,7 @@ jobs:
           fi
 
       - name: Review the pull request
-        if: steps.gate.outputs.skip != 'true' && steps.wait.outputs.superseded != 'true'
+        if: steps.gate.outputs.skip != 'true' && steps.daily_limit.outputs.reached != 'true' && steps.wait.outputs.superseded != 'true'
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
