@@ -7,6 +7,27 @@
 > source license. The `LICENSE` file in each release tag says which applies. See the README and
 > [the license rationale](https://github.com/niway-dev/wachiman/blob/main/README.md#why-this-license).
 
+## [2.0.0-beta.5](https://github.com/niway-dev/wachiman/compare/v2.0.0-beta.4...v2.0.0-beta.5) (2026-12-18)
+
+
+### Features
+
+* **brand:** refresh logo to 3-ink mark and align CLI brand color to #FFE600 ([#487](https://github.com/niway-dev/wachiman/issues/487)) ([a6da987](https://github.com/niway-dev/wachiman/commit/a6da9878d410418d806e84bd09fc63ed16d5a993))
+* **context-graph,squad:** skip generated files in the gate, show long callees as skeletons ([#477](https://github.com/niway-dev/wachiman/issues/477)) ([3718b2a](https://github.com/niway-dev/wachiman/commit/3718b2ab18e9528a162f2309a823c42c5ce2a26f))
+* **init:** record a review prompt in .wachiman.yml with --prompt ([#480](https://github.com/niway-dev/wachiman/issues/480)) ([484d26d](https://github.com/niway-dev/wachiman/commit/484d26d73ccc6d379dbbbae84262ec5cfbf3bed9))
+* **ledger:** send a job key and review counts to the spend ledger ([#484](https://github.com/niway-dev/wachiman/issues/484)) ([66b7c55](https://github.com/niway-dev/wachiman/commit/66b7c55f35cd541c4a0ea141fe1a19a235e541fd))
+* **providers:** add local Antigravity (Gemini) provider and adaptive effort ([#496](https://github.com/niway-dev/wachiman/issues/496)) ([c9edc4a](https://github.com/niway-dev/wachiman/commit/c9edc4a32faee15ccf5cd60ffeff8bf89f12c9bd))
+* **review:** add stage attribution, trace telemetry, and verifier count reconciliation ([#492](https://github.com/niway-dev/wachiman/issues/492)) ([e661fe2](https://github.com/niway-dev/wachiman/commit/e661fe28a06bf05f2b3fef064927d8392f791d21))
+* **update-check:** add passive CLI update-notice banner and wachimanRelease metadata ([#490](https://github.com/niway-dev/wachiman/issues/490)) ([7a4c1a2](https://github.com/niway-dev/wachiman/commit/7a4c1a22517115790aac0c3399f6b2f9934d1cb9))
+* **upgrade:** support v2 pre-releases and --next channel ([#489](https://github.com/niway-dev/wachiman/issues/489)) ([04ecd5b](https://github.com/niway-dev/wachiman/commit/04ecd5b13fa4b1083dd53d013eee9161708eec50))
+* **workflow:** add a runs_on input to run the review on any Linux runner ([#500](https://github.com/niway-dev/wachiman/issues/500)) ([6fce3f4](https://github.com/niway-dev/wachiman/commit/6fce3f4619ad89df3685791b6066f648a910938c))
+
+
+### Bug Fixes
+
+* **review:** include hunk ledger section in v2 prompts for instead own prompts ([#476](https://github.com/niway-dev/wachiman/issues/476)) ([0cf4e6d](https://github.com/niway-dev/wachiman/commit/0cf4e6da64e4121beeb705e244456e3d764ad4de))
+* **spend-limits:** exclude skipped/cancelled runs from daily count and check limit before push wait ([#498](https://github.com/niway-dev/wachiman/issues/498)) ([9a5bfc4](https://github.com/niway-dev/wachiman/commit/9a5bfc4df90598adfa2e882a142494167cc5b710))
+
 ## [2.0.0-beta.4](https://github.com/niway-dev/wachiman/compare/v2.0.0-beta.3...v2.0.0-beta.4) (2026-12-12)
 
 
