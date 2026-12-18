@@ -14,7 +14,8 @@ version 2.1.304), and `ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN` in the en
 The reusable workflow does not pipe the official install script into a shell. It runs
 `src/install-claude-code.sh`, which downloads the pinned version directly:
 
-1. It reads the expected SHA-256 for the runner's platform (`linux-x64` on `ubuntu-latest`) from
+1. It reads the expected SHA-256 for the runner's platform (`linux-x64` on `ubuntu-latest`,
+   `linux-arm64` on an arm64 runner) from
    `https://downloads.claude.ai/claude-code-releases/<version>/manifest.json`
    (`.platforms["<platform>"].checksum`). This is the same manifest the official installer uses.
 2. It downloads `.../<version>/<platform>/claude` and computes its SHA-256.
@@ -32,7 +33,8 @@ in the caller file. When it is set, the manifest is not used:
       claude_code_sha256: ea0f135784631619a7a409d07322ecec964f9cc4fd377508ed1ba3f141f27912 # linux-x64
 ```
 
-The hash is for one platform; GitHub's `ubuntu-latest` runners are `linux-x64`. When the version
+The hash is for one platform; GitHub's `ubuntu-latest` runners are `linux-x64`, and an arm64
+runner set through `runs_on` is `linux-arm64`. When the version
 moves, the hash must move with it: download the binary once, run `sha256sum claude`, and compare
 it with the manifest before committing the new value. Known values for 2.1.304:
 

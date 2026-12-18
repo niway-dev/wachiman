@@ -263,7 +263,7 @@ The "Install Claude Code" step runs `src/install-claude-code.sh`. Its messages:
 | --- | --- | --- |
 | `CLAUDE_CODE_VERSION must be an exact version such as 2.1.304 (got '<value>').` | `claude_code_version` is not `x.y.z`. `latest`, a range and a leading `v` are refused. | Set an exact version, or remove the input to use the default. |
 | `CLAUDE_CODE_SHA256 must be 64 lowercase hex characters.` | `claude_code_sha256` is uppercase, short or has extra characters. | Paste the 64 lowercase hex characters, or leave it empty. |
-| `Unsupported operating system: <os>` or `Unsupported architecture: <arch>` | The runner is not Linux or macOS on x64 or arm64. | Use `ubuntu-latest` (the reusable workflow's runner). |
+| `Unsupported operating system: <os>` or `Unsupported architecture: <arch>` | The runner is not Linux or macOS on x64 or arm64. | Use a Linux runner, x64 or arm64: the default `ubuntu-latest`, or a label you pass in `runs_on`. |
 | `jq is required to read the manifest.` | No `jq`, and no `claude_code_sha256` was given. | Install `jq`, or pass `claude_code_sha256`. |
 | `No SHA-256 for platform <platform> in the manifest of <version>.` | The publisher's manifest has no entry for this version and platform. | Pick a version that publishes your platform. |
 | `curl: (<code>) The requested URL returned error: 404` (from `curl -fsSL --retry 3`) | The version does not exist at the download site. The code is curl's and varies by curl version. | Check the version number. |
@@ -271,7 +271,7 @@ The "Install Claude Code" step runs `src/install-claude-code.sh`. Its messages:
 
 On a hash mismatch the install stops before the binary becomes executable, and that is the point.
 If you set `claude_code_sha256`, check that it belongs to the same version and the same platform
-(`linux-x64` on `ubuntu-latest`). If you did not set it, re-run once. If it still fails, do not work
+(`linux-x64` on `ubuntu-latest`, `linux-arm64` on an arm64 runner). If you did not set it, re-run once. If it still fails, do not work
 around it: open an issue with the version and both hashes. A persistent mismatch can mean a corrupt
 download or something worse, and this page cannot tell which. See
 [providers/claude-code.md](providers/claude-code.md).

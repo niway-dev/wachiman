@@ -131,13 +131,15 @@ model can run the branch's code inside Codex's sandbox). See
 
 ### Can it run on self-hosted runners?
 
-Not through the reusable workflow as it stands. Both of its jobs use `runs-on: ubuntu-latest`, and
-there is no input to change that. You can copy the files and edit `runs-on`
-([setup-copy.md](setup-copy.md)), but the copy cannot separate the engine from the reviewed
-head, and a self-hosted setup has not been tested or reviewed for security here. The Claude Code
-installer script supports Linux and macOS on x64 and arm64
-([providers/claude-code.md](providers/claude-code.md)). A runner that persists between jobs keeps
-the temporary files described above.
+Yes, on Linux, x64 or arm64. Set the reusable workflow's `runs_on` input to the runner's label,
+or to the label a relay job in your workflow hands over; it applies to all three jobs, and it
+defaults to `ubuntu-latest` ([configuration.md](configuration.md)). The Claude Code and ripgrep
+installers pick the binary for the runner's architecture
+([providers/claude-code.md](providers/claude-code.md)). The review job has run on an ephemeral
+Linux arm64 VM; self-hosted runners have not been reviewed for security here. The job holds your
+Anthropic credential and the engine next to the pull request's head, so prefer a runner that
+starts each job in a fresh VM or container: a runner that persists between jobs keeps the
+temporary files described above, and anything else on that machine can reach them.
 
 ## Using it
 
