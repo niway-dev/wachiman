@@ -28,11 +28,14 @@ the 2026-11-07 Martian bench Wachiman posted 1.5 wrong findings per right one ([
 2. `selectCandidates` (`src/verify.ts`) takes each finding at or above `WACHIMAN_VERIFY_MIN_SEVERITY`
    that is not `info`. When `WACHIMAN_VERIFY_RISK_GATE` is on (default) and `WACHIMAN_VERIFY_MIN_SEVERITY`
    is `consider`, if the pull request has 4 or fewer eligible findings (`VERIFY_RISK_GATE_VOLUME`), it skips
-   high-confidence `consider` findings on changed files while still verifying every `blocker`, `fix`,
-   `low`/`medium`-confidence finding, `outside`-file finding, and every finding on larger-volume PRs (> 4).
+   routine high-confidence `consider` findings on changed files while still verifying every `blocker`, `fix`,
+   `low`/`medium`-confidence finding, `question` finding, finding whose phrasing signals a speculative external
+   check or intentional walkthrough, `outside`-file finding, and every finding on larger-volume PRs (> 4).
    Skipped findings stay posted as written (`unverified`). No candidates, no call.
 3. Each candidate goes in with an id (`c1`, `c2`, ...), its title and body, 15 lines of head code on
    each side of the cited line, and the diff hunks of the cited files, capped at 60,000 characters.
+   When the change carries a PR title or body, `pr.json` is written to the verifier's scratch directory
+   (untrusted data, used only to spot walkthroughs that restate documented intent, never to excuse concrete bugs).
    The verifier never gets the whole diff or a batch summary, and it has read-only tools.
 4. The answer must match a JSON schema: per candidate a verdict (`supported`, `refuted` or
    `inconclusive`), a reason, the lines it checked, a disproof line for `refuted`, and optionally a
@@ -55,7 +58,7 @@ the 2026-11-07 Martian bench Wachiman posted 1.5 wrong findings per right one ([
 | `WACHIMAN_VERIFIER_MODEL` | `claude-sonnet-5-5` for Claude Code, none for Codex | Environment, then `verifier_model` in `.wachiman.yml` read at the base, then the default | The call runs on this model at `WACHIMAN_VERIFIER_EFFORT` (default `medium`), whatever `effort` says | Not retired |
 | `WACHIMAN_VERIFIER_EFFORT` | `medium` | Environment (`low`, `medium`, `high`, `xhigh`, `max`) | Reasoning effort passed to the verifier adapter | Not retired |
 | `WACHIMAN_VERIFY_MIN_SEVERITY` | `consider` | Environment | `fix` leaves `consider` findings unverified; `blocker` verifies only blockers. Unverified findings are posted as written. Blockers stay in: nothing shows they are less often wrong ([record](../research/2026-12-11-verify-record.md#why-every-severity-above-info-blockers-included)) | Not retired |
-| `WACHIMAN_VERIFY_RISK_GATE` | On | Environment (`1`, `true`, `0`, `false`) | With `WACHIMAN_VERIFY_MIN_SEVERITY=consider`, skips high-confidence `consider` findings on changed files when there are 4 or fewer non-`info` findings; always verifies `blocker`, `fix`, `low`/`medium` confidence, `outside` findings, and PRs with > 4 findings | Not retired |
+| `WACHIMAN_VERIFY_RISK_GATE` | On | Environment (`1`, `true`, `0`, `false`) | With `WACHIMAN_VERIFY_MIN_SEVERITY=consider`, skips routine high-confidence `consider` findings on changed files when there are 4 or fewer non-`info` findings; always verifies `blocker`, `fix`, `low`/`medium` confidence, `question` / speculative / intentional-walkthrough findings, `outside` findings, and PRs with > 4 findings | Not retired |
 
 ## Contracts
 
@@ -116,19 +119,27 @@ the 2026-11-07 Martian bench Wachiman posted 1.5 wrong findings per right one ([
   opt-in until the gate passes. *Reopen when:* two runs of an Opus reviewer with the verifier on the
   Martian bench cut false positives by less than 30%, or lose more than three High or Critical goldens.
   No such run is recorded. Evidence and protocol: [record](../research/2026-12-11-verify-record.md#the-measured-verified-run-and-the-default-since-then).
-- **Non-defect `consider` style nits may be refuted; four grounds never refute.** A `consider`
-  candidate whose cited code works as intended today and objects purely to style, naming,
-  formatting, or test-implementation coupling / hypothetical future refactors may be `refuted` with
-  a checked head line of the working code or test as `disproof`. Four grounds never refute a claim:
-  a sibling with the same code being fine (it may share the bug), a test that does not exercise the
-  trigger, restating the premise without naming a blocking guard, caller or type in the head, or
-  calling a `blocker`/`fix` candidate or a real minor defect (wrong runtime/log output, unsound
-  type, performance/ReDoS/unbounded growth, accidental vendored/build-input change, deleted test
-  assertion, or unexercised error/escaping path or dead mock hook) a style nit. Severity stays
-  unchanged unless clearly wrong by one step (do not downgrade a concrete bug from `fix` to
-  `consider` merely because its trigger is rare or UI-only). Prompt rules the engine cannot check
-  (`src/verify.ts`); the checked head `disproof` requirement is unchanged. *Reopen when:* real
-  minor defects are dropped as style nits.
+- **Non-defect `consider` style nits, speculative external-runtime questions, self-conceded walkthroughs, and duplicates may be refuted; concrete defects stay protected.** Four non-defect classes may be `refuted` with a checked head line as `disproof`:
+  (1) a `consider` candidate whose cited code works as intended today and objects purely to style, naming,
+  formatting, or test-implementation coupling / hypothetical future refactors;
+  (2) at any severity, an unproven speculative question about external runtime, database, CLI, framework,
+  or library behavior with no concrete defect proven from repository code, types, tests, or docs (citing
+  the questioned head line);
+  (3) at any severity, an advisory walkthrough whose own reasoning concedes the behavior is intentional
+  or already documented in the diff or PR notes (citing the working/documented head line);
+  (4) at any severity, a cross-file or cross-line duplicate restating the same underlying concern already
+  covered by another candidate (keeping the strongest candidate — lowest id on a tie — and citing its head
+  line).
+  Six grounds never refute a claim: a sibling with the same code being fine (it may share the bug), a test
+  that does not exercise the trigger, restating the premise without naming a blocking guard, caller or type
+  in the head, calling a `blocker`/`fix` candidate or a real minor defect (wrong runtime/log output, unsound
+  type, performance/ReDoS/unbounded growth, accidental vendored/build-input change, deleted test assertion,
+  or unexercised error/escaping path or dead mock hook) a style nit, dismissing a concrete external-API bug
+  as speculative or using a PR description to excuse an unintended bug, or dropping two independent sites
+  that each need their own fix as duplicates. Severity stays unchanged unless clearly wrong by one step (do
+  not downgrade a concrete bug from `fix` to `consider` merely because its trigger is rare or UI-only).
+  Prompt rules the engine cannot check (`src/verify.ts`); the checked head `disproof` requirement is
+  unchanged. *Reopen when:* real minor defects or independent bugs are dropped.
   [Record](../research/2026-12-11-verify-record.md#three-grounds-that-never-refute).
 
 ## Gotchas

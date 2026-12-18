@@ -269,7 +269,7 @@ private vulnerability reporting (see [SECURITY.md](SECURITY.md)).
 
 ## License
 
-Wachiman is **open source**. Starting with v2.0.0 it is licensed under the
+Wachiman is **open source**. Starting with v2.0.0-beta.4 (and v2.0.0 onward) it is licensed under the
 [Apache License, Version 2.0](LICENSE) (`Apache-2.0`), an
 [OSI-approved](https://opensource.org/license/apache-2-0) license. Copyright 2026 Niway S.A.C.
 
@@ -325,13 +325,13 @@ granted are never withdrawn.
 | Versions | License |
 | --- | --- |
 | v1.0.0 – v1.3.0, and every commit before the 2026-11-01 license change | GNU AGPL version 3 or any later version |
-| v1.4.0 – v1.27.0, every later 1.x release, and the v2.0.0 beta prereleases | [Functional Source License 1.1, ALv2 Future License](https://fsl.software/) (`FSL-1.1-ALv2`); each of those versions also becomes available under Apache 2.0 two years after it was made available |
-| v2.0.0 and later, and the current `main` | **Apache License, Version 2.0** (`Apache-2.0`) |
+| v1.4.0 – v1.27.0, every later 1.x release, and v2.0.0-beta.1 – v2.0.0-beta.3 | [Functional Source License 1.1, ALv2 Future License](https://fsl.software/) (`FSL-1.1-ALv2`); each of those versions also becomes available under Apache 2.0 two years after it was made available |
+| v2.0.0-beta.4, v2.0.0 and later, and the current `main` | **Apache License, Version 2.0** (`Apache-2.0`) |
 
 The `LICENSE` file inside each release tag is the authority for that release. The AGPL releases said
 "version 3 … or any later version" in `LICENSE` while their `package.json` said `AGPL-3.0-only`. The
 FSL releases keep their two-year conversion to Apache 2.0, which is now moot for anyone who takes
-v2.0.0 or later instead.
+v2.0.0-beta.4 or later instead.
 
 When the license changed to Apache 2.0, every pull request in the repository's history was the
 maintainer's own apart from three Dependabot bumps of workflow actions, so the change needed nobody

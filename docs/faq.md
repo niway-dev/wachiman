@@ -100,14 +100,14 @@ gives no typical price: it depends on the size of the change and the model. See
 
 ### Can my company use it? Can I sell it?
 
-Yes to both. From v2.0.0 on, Wachiman is open source under the Apache License, Version 2.0, so
+Yes to both. From v2.0.0-beta.4 (and v2.0.0) on, Wachiman is open source under the Apache License, Version 2.0, so
 every use is allowed: running it on your own repositories, inside your company, forking it,
 redistributing it, giving professional services with it, and selling a product or a hosted service
 built on it. Nothing has to be bought from NIWAY (Niway S.A.C.) and nothing has to be asked for.
 When you redistribute it you keep the license, the copyright notices and the attribution notices,
 and you state what you changed (section 4), and the name and logo stay ours (section 6; see
 [TRADEMARKS.md](../TRADEMARKS.md)). Earlier releases keep the license they were published under:
-v1.0.0 through v1.3.0 are AGPL v3 or later, and v1.4.0 through v1.x are `FSL-1.1-ALv2`, which
+v1.0.0 through v1.3.0 are AGPL v3 or later, and v1.4.0 through v1.x (plus v2.0.0-beta.1 through v2.0.0-beta.3) are `FSL-1.1-ALv2`, which
 limited competing use. The `LICENSE` file in a release tag is the authority for that release; this
 answer summarizes it. For a specific case, write to contact@niway.com.
 
