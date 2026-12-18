@@ -82,6 +82,15 @@ reasons and the import boundaries.
   second implementation language for adapters. *Reopen when:* a provider adapter needs a runtime Bun
   cannot drive.
 
+- **The runner is one input, `runs_on`, defaulting to `ubuntu-latest`.** A caller with no hosted
+  minutes, or with its own machines, routes the review there without forking the workflow, and a
+  caller that sets nothing keeps GitHub's runner. One string serves the three jobs because each
+  event starts at most one of them, so one relay label in the caller covers the run. *Rejected:* a
+  JSON label list per job (more quoting for every caller, and no caller needs a label set);
+  hardcoding `ubuntu-latest` (the review cannot run where the caller's other jobs run). *Reopen
+  when:* a caller needs a label set such as `[self-hosted, linux, arm64]`, or a job needs a
+  different runner from the other two.
+
 ## Gotchas
 
 - `chalk` does not read `NO_COLOR` on its own (checked on 5.6.2 and 6.0.1); `src/wizard/style.ts` must
