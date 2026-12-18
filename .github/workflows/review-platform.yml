@@ -188,7 +188,8 @@ on:
       claude_code_sha256:
         description: >-
           Optional SHA-256 of the Claude Code binary for the runner's platform (linux-x64 on
-          ubuntu-latest). Empty means the hash is read from the publisher's manifest.
+          ubuntu-latest, linux-arm64 on an arm64 runner). Empty means the hash is read from the
+          publisher's manifest.
         type: string
         default: ""
       bun_version:
@@ -199,6 +200,12 @@ on:
         description: Comma-separated head branch prefixes whose pull requests are not reviewed
         type: string
         default: release-please--
+      runs_on:
+        description: >-
+          The runner label every job runs on. Set it to route the review to a self-hosted or
+          routed runner, for example the label a relay job hands over. Linux, x64 or arm64.
+        type: string
+        default: ubuntu-latest
       review_on_push:
         description: >-
           Review every push to an open pull request, only the new commits (the caller must list
@@ -306,7 +313,7 @@ jobs:
       github.event.pull_request.draft == false &&
       github.event.pull_request.head.repo.full_name == github.repository &&
       github.actor != 'dependabot[bot]'
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.runs_on }}
     timeout-minutes: 30 # batches run one after another
     concurrency:
       group: wachiman-review-${{ github.event.pull_request.number }}
@@ -594,7 +601,7 @@ jobs:
          (inputs.askers == 'write' &&
           contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association))))) &&
       github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.runs_on }}
     timeout-minutes: 30
     # Its own group, never cancelling: a reply must not cancel the review of a push that arrived
     # seconds before. GitHub keeps one pending run per group, and a run handles every pending
@@ -723,7 +730,7 @@ jobs:
       (contains(github.event.comment.body, inputs.mention) ||
        contains(github.event.comment.body, '/wachi') ||
        contains(github.event.comment.body, '@claude'))
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.runs_on }}
     timeout-minutes: 30 # batches run one after another
     # The operator's runs keep the group they always had and cancel one another. A collaborator's
     # question gets its own group that never cancels, so it cannot cancel the operator's review of
