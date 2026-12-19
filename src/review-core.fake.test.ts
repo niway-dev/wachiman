@@ -294,11 +294,11 @@ describe("a pure rename, a real binary and an unreadable file without a patch", 
   test("reads the rename as a rename and is complete when the model reviews it", async () => {
     const provider = new FakeProvider([
       (request) => {
-        const listed = partFiles(request.prompt);
+        const listed = partFiles(requestPromptText(request));
         expect(listed).toContain(ROUTE);
-        expect(request.prompt).toContain(`- ${ROUTE} +0 −0 (renamed from ${OLD_ROUTE})`);
-        expect(request.prompt).toContain(`(renamed from ${OLD_ROUTE}; no line changed.`);
-        expect(request.prompt).not.toContain("no diff from GitHub");
+        expect(requestPromptText(request)).toContain(`- ${ROUTE} +0 −0 (renamed from ${OLD_ROUTE})`);
+        expect(requestPromptText(request)).toContain(`(renamed from ${OLD_ROUTE}; no line changed.`);
+        expect(requestPromptText(request)).not.toContain("no diff from GitHub");
         return {
           structuredOutput: out({
             files_reviewed: [...listed.filter((f) => f !== "db/gone.sql")],
@@ -320,12 +320,12 @@ describe("a pure rename, a real binary and an unreadable file without a patch", 
     const provider = new FakeProvider([
       (request) => ({
         structuredOutput: out({
-          files_reviewed: partFiles(request.prompt).filter((f) => f === "src/a.ts"),
+          files_reviewed: partFiles(requestPromptText(request)).filter((f) => f === "src/a.ts"),
           files_skipped: [{ path: ROUTE, reason: "binary" }],
         }),
       }),
       (request) => {
-        expect(partFiles(request.prompt)).toEqual([ROUTE]);
+        expect(partFiles(requestPromptText(request))).toEqual([ROUTE]);
         return { structuredOutput: out({ files_reviewed: [ROUTE] }) };
       },
     ]);
