@@ -1478,17 +1478,19 @@ describe("reviewMetricsOf", () => {
     expect(reviewMetricsOf(result({ coverage: { ...base.coverage, reviewed: ["a.ts"] } }), true).status).toBe("scoped");
   });
 
-  test("the verifier's outcomes and the squad's tier are counted, never described", () => {
+  test("the verifier's outcomes and the squad's tier are counted as mutually exclusive buckets, never described", () => {
     const m = reviewMetricsOf(
       result({
         verification: {
           status: "verified",
           dropped: 1,
-          inconclusive: 2,
+          inconclusive: 3,
           entries: [
             { outcome: "kept", title: "secret title" },
             { outcome: "kept" },
             { outcome: "dropped" },
+            { outcome: "degraded", claimed: "refuted" },
+            { outcome: "degraded" },
             { outcome: "degraded" },
             { outcome: "moved" },
             { outcome: "moved" },
@@ -1511,10 +1513,10 @@ describe("reviewMetricsOf", () => {
     for (const leak of ["secret title", "src/auth.ts", "auth"]) expect(json).not.toContain(leak);
   });
 
-  test("a verifier that did not answer is null, and its unreached candidates are never counted as kept", () => {
+  test("a verifier that did not answer is null, and its unreached candidates are excluded from all five counts", () => {
     const unreached = [
       { outcome: "kept", unreached: true },
-      { outcome: "kept", unreached: true },
+      { outcome: "degraded", claimed: "none", unreached: true },
     ];
     for (const status of ["nothing", "skipped", "failed"])
       expect(
@@ -1522,10 +1524,17 @@ describe("reviewMetricsOf", () => {
           .verifier,
       ).toBeNull();
     const partial = reviewMetricsOf(
-      result({ verification: { status: "partial", dropped: 0, inconclusive: 2, entries: [{ outcome: "kept" }, ...unreached] } }),
+      result({
+        verification: {
+          status: "partial",
+          dropped: 0,
+          inconclusive: 3,
+          entries: [{ outcome: "kept" }, { outcome: "degraded" }, ...unreached],
+        },
+      }),
       false,
     );
-    expect(partial.verifier).toEqual({ kept: 1, dropped: 0, degraded: 0, moved: 0, inconclusive: 2 });
+    expect(partial.verifier).toEqual({ kept: 1, dropped: 0, degraded: 0, moved: 0, inconclusive: 1 });
   });
 
   test("a light change has a squad of its tier alone", () => {

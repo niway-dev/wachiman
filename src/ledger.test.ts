@@ -562,6 +562,10 @@ describe("the job key and the review metrics", () => {
     expect(odd).toBeDefined();
     expect(odd).not.toHaveProperty("engineVersion");
     expect(odd).not.toHaveProperty("effort");
+    const leadingPunct = cleanReview({ ...metrics, engineVersion: "-2.4.1", effort: "_high" });
+    expect(leadingPunct).toBeDefined();
+    expect(leadingPunct).not.toHaveProperty("engineVersion");
+    expect(leadingPunct).not.toHaveProperty("effort");
   });
 
   test("an invalid review is left out of the request, and the request still goes", () => {
