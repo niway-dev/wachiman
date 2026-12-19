@@ -87,6 +87,16 @@ describe("auth-trust-boundary question", () => {
       expect(applies(["/* credentialsRequired: false */"], "src/oauth.ts")).toBe(false);
     });
 
+    test("a spec, a block comment or a docstring", () => {
+      const lines = ["  const userId = req.body.userId;"];
+      expect(applies(lines, "spec/requests/auth_spec.rb")).toBe(false);
+      expect(applies(lines, "src/test/java/AuthTest.java")).toBe(false);
+      expect(applies(["/*", "  const userId = req.body.userId;", "*/"], "src/routes/orders.ts")).toBe(false);
+      expect(applies(["  /**", "   * if (verifier) checkPkce(c, verifier);", "   */"], "src/oauth.ts")).toBe(false);
+      expect(applies(['    """', "    userId = request.json['user_id']", '    """'], "app/views.py")).toBe(false);
+      expect(applies(["/* note */", "  const userId = req.body.userId;"], "src/routes/orders.ts")).toBe(true);
+    });
+
     test("a line over 500 characters", () => {
       const long = `  if (verifier) await checkPkce(challenge, verifier); ${"x".repeat(520)}`;
       expect(applies([long])).toBe(false);

@@ -149,9 +149,10 @@ shows the answers in a collapsed "What the change connects to" block. The prompt
   `authenticat`) within 5 added lines; a guard whose check lives in unchanged code is missed. A
   credential write needs a flow word (exchange, callback, logout, revoke, rotate, refresh, login)
   within 40 added lines. Identity is read only from `body`, `query` and `headers`, not from route
-  params. Added lines over 500 characters and comment lines are ignored.
+  params. Added lines over 500 characters, comment lines, block comments and docstrings are ignored (`src/questions/source-lines.ts`, shared with `per-item-work.ts`, which also skips `spec/` and `_spec` files).
 - `src/questions/per-item-work.ts` needs the I/O call within 12 added lines of the loop header and
-  indented deeper than it, so a loop whose body is unchanged context is missed. An awaited call
+  indented deeper than it, before the first line back at the header's depth, so a loop whose body is
+  unchanged context is missed. An awaited call
   counts only when its name says I/O (`get`, `load`, `read`, `query`, `save` and similar), and a
   diagnostic counts only when its argument serializes (`JSON.stringify`, `join`, `map`, `.stack`,
-  `json.dumps`) with no debug guard in the 3 lines before.
+  `json.dumps`) outside the block of a debug guard (`if (debug) {`, `isEnabledFor`): the first line back at the guard's depth ends it.

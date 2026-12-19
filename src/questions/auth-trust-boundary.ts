@@ -1,3 +1,4 @@
+import { CODE_FILE, codeLines, TEST_FILE } from "./source-lines";
 import type { DataPathQuestion } from "./types";
 
 /**
@@ -26,12 +27,6 @@ Report a finding only with the exact line and a concrete request that passes.`;
 
 const WINDOW = 40;
 const GUARD_WINDOW = 5;
-const MAX_LINE = 500;
-
-const CODE_FILE = /\.(?:[cm]?[jt]sx?|vue|svelte|py|rb|go|rs|java|kt|cs|swift|php)$/i;
-const TEST_FILE =
-  /(?:\.(?:test|spec|stories)\.|(?:^|\/)(?:__tests__|tests?|e2e|fixtures?|__mocks__)\/|_test\.(?:go|py)$|(?:^|\/)test_[^/]*\.py$)/i;
-const COMMENT_LINE = /^\s*(?:\/\/|\/\*|\*|#|--)/;
 
 const PROOF = "(?:verifier|challenge|signature|nonce|csrf|xsrf|hmac|token|secret|otp|auth\\w*|credentials?|bearer|apikey|api_?key)";
 // `if (verifier)`, `if (!!sig && ...)`, `if (req.headers.authorization)`, `if verifier:`, `if verifier is not None`, `if token != ""`, `sig && verify(`
@@ -82,7 +77,7 @@ export const QUESTION: DataPathQuestion = {
   text: TEXT,
   applies(addedLines, filename) {
     if (!CODE_FILE.test(filename) || TEST_FILE.test(filename)) return false;
-    const lines = addedLines.map((line) => (line.length > MAX_LINE || COMMENT_LINE.test(line) ? "" : line));
+    const lines = codeLines(addedLines);
     if (lines.every((line) => line === "")) return false;
 
     const live = (test: (line: string) => boolean) => lines.map((line) => line !== "" && test(line));
