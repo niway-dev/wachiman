@@ -1753,6 +1753,18 @@ describe("buildBatchPrompt", () => {
     expect(suffix).toContain("only when you could not read it");
   });
 
+  test("a part with no rename says nothing about renames when it tells the model what it may skip", () => {
+    for (const exp of [undefined, "v2" as const]) {
+      const text = prompt(false, { index: 1, total: 1 });
+      const own = buildBatchPrompt({ ...ctx, expPrompt: exp }, files, false, { index: 1, total: 1 }, "/tmp/d", ctx.instructions);
+      for (const t of [text, own]) {
+        expect(t).toContain(`says there is none: reason "binary" for a binary file`);
+        expect(t).not.toMatch(/pure rename|renamed from/);
+      }
+    }
+    expect(buildBatchTaskSuffix({ ...ctx }, files, false, { index: 1, total: 2 }, "/tmp/d")).not.toMatch(/pure rename|renamed from/);
+  });
+
   test("without the sibling-conventions setting the prompt does not mention siblings and is the one before the setting existed (repository-settings opt-in rule)", () => {
     const text = prompt();
     expect(text).not.toContain(SIBLING_CONVENTIONS_PARAGRAPH);

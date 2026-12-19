@@ -1248,9 +1248,9 @@ export const isPureRename = (file: Pick<ReviewFile, "filename" | "additions" | "
   !file.patch && renamedFrom(file) !== undefined && file.additions === 0 && file.deletions === 0;
 
 /**
- * What the prompt says in place of a diff the file does not have. It names no source: the file may be a binary,
- * too large for a patch, or a rename, and a local run has no GitHub. "No line changed" is said only for a pure
- * rename; a rename that counted lines but has no patch never claims the bytes are the same.
+ * What the prompt says in place of a diff the file does not have. It names no source (a local run has no GitHub)
+ * and lists what the file may be ("binary or too large"), since nothing here says which. "No line changed" is said
+ * only for a pure rename; a rename that counted lines but has no patch never claims the bytes are the same.
  */
 function noPatchNotice(file: ReviewFile): string {
   const from = renamedFrom(file);
@@ -1267,12 +1267,17 @@ const fileListEntry = (f: ReviewFile): string => {
 };
 
 /**
- * What a prompt tells the model about `files_skipped`. A pure rename is read at its new path, so it is skipped
- * only when that read fails; `batchGaps` holds the engine to the same rule. `diffRef` is where the prompt says the
- * diff sits.
+ * What a prompt tells the model about `files_skipped`. `diffRef` is where the prompt says the diff sits. A part
+ * with a pure rename adds that a rename is read at its new path, not skipped as a binary: the engine already read
+ * it at the head, so only a failed read lets it be skipped, and `batchGaps` holds the engine to the same rule. A
+ * part with none says nothing about renames.
  */
-const skipRule = (diffRef: string): string =>
-  `files_skipped is only for a file whose ${diffRef} says there is none: reason "binary" for a binary file, "no_diff_and_unreadable" when you could not read it in the repository either. A pure rename (listed as "renamed from", with no changed line) is not skipped as a binary: read it at its new path and skip it only when you could not read it, with reason "no_diff_and_unreadable".`;
+const skipRule = (diffRef: string, files: readonly ReviewFile[]): string =>
+  `files_skipped is only for a file whose ${diffRef} says there is none: reason "binary" for a binary file, "no_diff_and_unreadable" when you could not read it in the repository either.${
+    files.some(isPureRename)
+      ? ` A pure rename (listed as "renamed from", with no changed line) is not skipped as a binary: read it at its new path and skip it only when you could not read it, with reason "no_diff_and_unreadable".`
+      : ""
+  }`;
 
 /**
  * The diff the agent reads, with each line's number in the file at the head commit on the left
@@ -5021,6 +5026,10 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
       recordEnd(core, recordBegin(core, { operation: row.operation, label: row.label, model: row.model }), row);
     }
   }
+  // A pure rename is text the engine read at the head, so a "binary" skip of it states a reason the file does not have: the
+  // file stays not reviewed, with no reason, instead of carrying that one into the result.
+  const pureRenames = new Set(kept.filter(isPureRename).map((f) => f.filename));
+  if (pureRenames.size > 0) merged.files_skipped = merged.files_skipped.filter((s) => !(s.reason === "binary" && pureRenames.has(s.path)));
   for (const path of notRun) merged.files_skipped.push({ path, reason: "not reached: the pull request's budget was spent" });
   // A file the model listed itself, with a reason of its own, is replaced: the run's own cause comes first.
   for (const [paths, reason] of [
@@ -7144,7 +7153,7 @@ Each diff line starts with its line number in the file at the head commit (blank
 
 ${reviewTask}
 
-A file you examined, through its hunks and the code around them, and found nothing worth flagging in goes in files_reviewed. ${skipRule("diff")}
+A file you examined, through its hunks and the code around them, and found nothing worth flagging in goes in files_reviewed. ${skipRule("diff", files)}
 ${evidence ? `\n${EVIDENCE_PARAGRAPH_V2}\n${evidence}\n` : ""}${hasThreads ? `\n${threadsParagraphV2(dir)}\n` : ""}
 ${sections}`;
 }
@@ -7250,7 +7259,7 @@ in the list above.
 
 ${reviewTask} A file you read and found nothing worth flagging in
 goes in files_reviewed.
-${skipRule("diff in <diff> above")}
+${skipRule("diff in <diff> above", files)}
 ${evidence ? `\n${EVIDENCE_PARAGRAPH}\n${evidence}\n` : ""}${
     hasThreads
       ? `
@@ -7349,7 +7358,7 @@ in the list above.
 
 ${reviewTask} A file you read and found nothing worth flagging in
 goes in files_reviewed.
-${skipRule("diff below")}
+${skipRule("diff below", files)}
 ${evidence ? `\n${EVIDENCE_PARAGRAPH}\n${evidence}\n` : ""}${
     hasThreads
       ? `

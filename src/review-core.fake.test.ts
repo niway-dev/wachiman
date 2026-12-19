@@ -337,6 +337,25 @@ describe("a pure rename, a real binary and an unreadable file without a patch", 
     expect(result.coverage.partial).toBe(false);
     expect(result.coverage.reviewed).toEqual(["src/a.ts", ROUTE]);
   });
+
+  test("a rename the model skips as binary twice stays not reviewed, with no reason the file does not have", async () => {
+    const skipAsBinary = (request: ProviderRequest) => ({
+      structuredOutput: out({
+        files_reviewed: partFiles(requestPromptText(request)).filter((f) => f !== ROUTE),
+        files_skipped: [{ path: ROUTE, reason: "binary" }],
+      }),
+    });
+    const provider = new FakeProvider([skipAsBinary, skipAsBinary]);
+    const input = renameInput();
+    input.files = input.files.filter((f) => f.filename !== "db/gone.sql");
+    const { deps } = coreDeps(provider);
+    const result = await reviewChange(input, options(), deps);
+    expect(provider.requests).toHaveLength(2);
+    expect(result.coverage.partial).toBe(true);
+    expect(result.coverage.reviewed).toEqual(["src/a.ts"]);
+    expect(result.coverage.skipped).toEqual([]);
+    expect(result.coverage.unreviewable).toEqual([{ path: "assets/icon.png", reason: "binary" }]);
+  });
 });
 
 describe("reviewChange from a ReviewInput", () => {
