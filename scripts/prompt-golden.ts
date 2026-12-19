@@ -1,8 +1,11 @@
-// Prints the batch prompts the golden test pins. Usage: bun scripts/prompt-golden.ts [repoDir] > src/questions/fixtures/prompt-before-questions.txt
+// Prints the batch prompts the golden test pins. Usage: bun scripts/prompt-golden.ts [repoDir] [on] > src/questions/fixtures/prompt-before-questions.txt
+// `on` sets the switch `WACHIMAN_EXP_QUESTIONS` on the context: these batches show none of the patterns, so the prompts must not change.
 // The fixture was generated from origin/main 47933f0, before the data-path questions existed. Regenerate it only when
 // a prompt change is intended, and say so in the commit.
 const { buildBatchPrompt } = await import(`${process.argv[2] ?? "."}/src/engine.ts`);
+const switchOn = process.argv[3] === "on";
 const ctx = {
+  ...(switchOn ? { dataPathQuestions: true } : {}),
   describe: "pull request #7 in o/r",
   headSha: "a".repeat(40),
   headDir: "/tmp/head",

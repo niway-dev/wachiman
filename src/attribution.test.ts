@@ -327,6 +327,28 @@ describe("W1 attribution helpers", () => {
     ]);
   });
 
+  test("the experimental questions have curated keywords: a finding that names the risk settles the obligation, an unrelated one does not", () => {
+    const traced = classifyObligationDispositions(
+      "batch 1/1",
+      [
+        { questionId: "auth-trust-boundary", obligationId: "auth-trust-boundary", locations: ["src/auth/oauth.ts"] },
+        { questionId: "per-item-work", obligationId: "per-item-work", locations: ["src/sync/export.ts"] },
+      ],
+      {
+        findings: [
+          { path: "src/auth/oauth.ts", title: "PKCE verifier is optional", body: "A request without a verifier skips the check." },
+          { path: "src/sync/export.ts", title: "Typo in a variable name", body: "Rename it." },
+        ],
+        contracts: [],
+        hunk_ledger: [],
+      },
+    );
+    expect(traced.map((o) => [o.obligationId, o.patrolDisposition])).toEqual([
+      ["auth-trust-boundary", "finding"],
+      ["per-item-work", "unresolved"],
+    ]);
+  });
+
   test("attributionLogLine is privacy-safe: never leaks paths, titles, or code snippets", () => {
     const doc = emptyEvidence(["src/private/secret_handler.ts"], "No symbols to search.");
     const emptyTrace = buildEvidenceTrace("batch 1/1", { symbols: [], omitted: [] }, doc, { collected: false });

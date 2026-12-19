@@ -4322,6 +4322,11 @@ export interface ReviewOptions {
    */
   verifyEvidence?: boolean;
   /**
+   * `WACHIMAN_EXP_QUESTIONS` (experimental, operator environment): the batches and the squad gate also select the
+   * `auth-trust-boundary` and `per-item-work` data-path questions. Absent: off, and every prompt is what it was.
+   */
+  dataPathQuestions?: boolean;
+  /**
    * `WACHIMAN_READ_DEPS` (repository-settings opt-in rule), `wachiman local` only: the installed packages the diff imports are read from the
    * checkout's `node_modules` and the Go module cache, read-only. Absent: no package is read and the prompt is unchanged.
    */
@@ -4368,6 +4373,7 @@ export function reviewOptionsOf(config: EngineConfig, totalBudgetUsd: number, pr
     ...(config.k9Coverage ? { k9Coverage: true } : {}),
     ...(config.expContractHints ? { contractHints: true } : {}),
     ...(config.expVerifyEvidence ? { verifyEvidence: true } : {}),
+    ...(config.expQuestions ? { dataPathQuestions: true } : {}),
     ...(config.dumpPrompts ? { dumpPrompts: config.dumpPrompts } : {}),
     ...(local && config.provider === "claude-code" && config.expStaticSystemPrompt ? { staticSystemPrompt: true } : {}),
     ...(config.expPrompt === "v1" ? {} : { expPrompt: "v2" as const, patrolV2: true as const }),
@@ -4576,6 +4582,7 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
     ...(options.k9Coverage ? { k9Coverage: true } : {}),
     ...(options.contractHints ? { contractHints: true as const } : {}),
     ...(options.verifyEvidence ? { verifyEvidence: true as const } : {}),
+    ...(options.dataPathQuestions ? { dataPathQuestions: true as const } : {}),
     ...(options.exec ? { exec: true as const } : {}),
     ...(input.ownPrompt ? { ownPrompt: input.ownPrompt } : {}),
     ...(options.patrolV2 ? { patrolV2: true as const } : {}),
@@ -5299,7 +5306,7 @@ async function adaptiveSquadStep(
     files: kept,
     graph,
     patrol,
-    questions: selectQuestions(kept),
+    questions: selectQuestions(kept, options.dataPathQuestions === true),
     kindOf: fileKind,
     pathRules,
     unproven,
@@ -6966,6 +6973,8 @@ export interface ReviewContext {
   contractHints?: true;
   /** `WACHIMAN_EXP_VERIFY_EVIDENCE`: the Patrol v2 ledger prompt says other parts' files are readable. Absent: it does not. */
   verifyEvidence?: true;
+  /** `WACHIMAN_EXP_QUESTIONS`: the batch selects the `auth-trust-boundary` and `per-item-work` questions too. Absent: it does not. */
+  dataPathQuestions?: true;
   /** `local --exec`: the `repro` unit's call gets the bounded shell; no other call does. */
   exec?: true;
   ownPrompt?: OwnPrompt;
@@ -7258,7 +7267,7 @@ export function buildBatchTaskSuffix(
   part: { index: number; total: number; retry?: boolean },
   dir: string,
   evidence = "",
-  questions: readonly DataPathQuestion[] = selectQuestions(files),
+  questions: readonly DataPathQuestion[] = selectQuestions(files, ctx.dataPathQuestions === true),
   /** The `<manifest-hints>` block (`WACHIMAN_EXP_CONTRACT_HINTS`), or empty: nothing is added. */
   manifestHints = "",
 ): string {
@@ -7340,7 +7349,7 @@ export function buildBatchPrompt(
   dir: string,
   instructions: string,
   evidence = "",
-  questions: readonly DataPathQuestion[] = selectQuestions(files),
+  questions: readonly DataPathQuestion[] = selectQuestions(files, ctx.dataPathQuestions === true),
   /** The rendered context graph of the whole change, or empty: the same text goes before every part's blocks. */
   graph = "",
   /** The `<manifest-hints>` block (`WACHIMAN_EXP_CONTRACT_HINTS`), or empty: nothing is added. */
@@ -7709,7 +7718,7 @@ async function reviewBatch(
       ctx.contextGraph ? graphCoversCalls(ctx.contextGraph) : undefined,
       ctx.contractHints,
     );
-    const questions = selectQuestions(files);
+    const questions = selectQuestions(files, ctx.dataPathQuestions === true);
     const obligationInputs = questions.map((q) => ({
       questionId: q.id,
       obligationId: q.id,
