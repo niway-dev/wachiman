@@ -46,7 +46,7 @@ const IO_CALL = new RegExp(
 // Upper-case SQL only, in its full shape: "Select all" or 'Update profile' in a UI string is not a query. The first
 // line of a multi-line statement (`SELECT id, name` at the end of a template line) counts too.
 const SQL_STRING =
-  /["'\x60]\s*(?:SELECT\s[^"'\x60]*\bFROM\b|SELECT\s[\w*.,\s"]*$|INSERT\s+INTO\b|UPDATE\s+[\w."\x60]+\s+SET\b|DELETE\s+FROM\b)/;
+  /["'\x60]\s*(?:SELECT\s[^"'\x60]*\bFROM\b|SELECT\s[\w*.,\s]*$|INSERT\s+INTO\b|UPDATE\s+[\w."\x60]+\s+SET\b|DELETE\s+FROM\b)/;
 const isIo = (line: string) => IO_CALL.test(line) || SQL_STRING.test(line);
 
 const DEBUG_LOG = /\b(?:logger|log|console|logging|slog|tracing|debug)\.(?:debug|trace|verbose|silly)\s*\(|\b(?:debug|trace|verbose)\s*\(/i;
@@ -56,31 +56,38 @@ const DIAG_VAR =
 const GUARD_WORD = /\b(?:isDebug\w*|debug\w*|trace\w*|verbose\w*|DEBUG\w*|is\w*Enabled\w*|isEnabledFor)\b/;
 const OTHER_GUARD = /\b(?:debug\w*|isDebug\w*|DEBUG\w*)\s*&&|process\.env\.\w*DEBUG\w*/;
 
+/** At most this many `if` words of one line are read, so a hostile line of repeated `if` stays linear. */
+const MAX_IFS = 4;
+
 /**
- * The condition of the first `if` on the line: the balanced parentheses that follow it, or, with none (Python,
- * Ruby), the text up to the first colon outside any parenthesis. One pass, so a guard word that follows a call
+ * The condition that follows the `if` word at `at`: the balanced parentheses, or, with none (Python, Ruby), the
+ * text up to the first colon outside any parenthesis. One pass, so a guard word that follows a call
  * (`if (getLevel() === DEBUG)`) is found, and the `debug` of `if (ok) logger.debug(...)` is not.
  */
-function ifCondition(line: string): string | undefined {
-  const at = line.search(/\bif\b/);
-  if (at < 0) return undefined;
+function conditionAfter(line: string, at: number): string {
   const rest = line.slice(at + 2);
+  const parenthesised = /^\s*\(/.test(rest);
   let depth = 0;
   for (let i = 0; i < rest.length; i++) {
     const c = rest[i];
     if (c === "(") depth++;
     else if (c === ")") {
       depth--;
-      if (depth === 0 && /^\s*\(/.test(rest)) return rest.slice(0, i + 1);
+      if (depth === 0 && parenthesised) return rest.slice(0, i + 1);
     } else if (c === ":" && depth === 0) return rest.slice(0, i);
   }
   return rest;
 }
 
-/** A line whose `if` condition names a log level, or that gates on a debug flag with `&&` or the environment. */
+/** A line with an `if` whose condition names a log level, or that gates on a debug flag with `&&` or the environment. */
 function isLevelGuard(line: string): boolean {
-  const condition = ifCondition(line);
-  return (condition !== undefined && GUARD_WORD.test(condition)) || OTHER_GUARD.test(line);
+  if (OTHER_GUARD.test(line)) return true;
+  let seen = 0;
+  for (const m of line.matchAll(/\bif\b/g)) {
+    if (seen++ >= MAX_IFS) break;
+    if (GUARD_WORD.test(conditionAfter(line, m.index))) return true;
+  }
+  return false;
 }
 
 export const QUESTION: DataPathQuestion = {

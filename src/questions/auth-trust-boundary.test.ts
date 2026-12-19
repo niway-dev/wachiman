@@ -39,6 +39,21 @@ describe("auth-trust-boundary question", () => {
       expect(applies(['\tif token != "" {', "\t\tvalidateToken(token)", "\t}"], "internal/auth/auth.go")).toBe(true);
     });
 
+    test("Express req.param, which also reads the body and the query", () => {
+      expect(applies(['  const userId = req.param("userId");'], "src/routes/orders.ts")).toBe(true);
+    });
+
+    test("a docstring whose prose holds brackets, commas and equals signs", () => {
+      const doc = ['"""Look up the caller', 'Example: request.args.get("user_id")', 'Returns the row (or None)."""'];
+      expect(applies(doc, "app/views.py")).toBe(false);
+      expect(
+        applies(
+          ['    """', "    note, with (brackets) = and {braces}.", '    """', "    userId = request.json['user_id']"],
+          "app/views.py",
+        ),
+      ).toBe(true);
+    });
+
     test("a guard whose check call is inside the 5-line window", () => {
       const near = Array.from({ length: 4 }, (_, i) => `  const v${i} = ${i};`);
       expect(applies(["  if (token) setBanner(token);", ...near, "  verifyJwt(token);"], "src/ui.ts")).toBe(true);
@@ -153,8 +168,9 @@ describe("auth-trust-boundary question", () => {
       expect(applies(["  if (token) setBanner(token);", "  validateInput(form);"], "src/ui.ts")).toBe(false);
     });
 
-    test("an identity read from a route param", () => {
+    test("an identity read from a route-only param", () => {
       expect(applies(['  const userId = c.req.param("userId");'], "src/routes/orders.ts")).toBe(false);
+      expect(applies(['  const userId = ctx.req.param("userId");'], "src/routes/orders.ts")).toBe(false);
     });
 
     test("a terminator inside a line comment or a glob does not hide the code before it", () => {

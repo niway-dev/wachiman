@@ -19,7 +19,8 @@ const closesBlock = (line: string) => !LINE_COMMENT.test(line) && line.trimEnd()
 
 function closesTriple(line: string, delimiter: string): boolean {
   const end = line.trimEnd();
-  return end.endsWith(delimiter) && !/[=(){},]/.test(end.slice(0, -3));
+  // A string that starts here (`y = """`, `f(""" `, `x, """`) is an opener, not a closer; docstring prose may hold any other character.
+  return end.endsWith(delimiter) && !/[=(,]\s*[rRbBfFuU]{0,2}$/.test(end.slice(0, -3));
 }
 
 /**
@@ -32,7 +33,7 @@ function closesTriple(line: string, delimiter: string): boolean {
  * opener whose closer is an unchanged line is never closed here. A block comment or docstring therefore starts
  * only when an added line later in the list holds a plausible closer; an opener with no closer blanks its own
  * line only. Without that rule one added `/**` would blank every later hunk of the file. A plausible closer
- * ends its line (the block-comment terminator, or a triple quote with no assignment or call before it) and is
+ * ends its line (the block-comment terminator, or a triple quote that does not start a string, as `y = """` does) and is
  * not a line comment, so a glob pattern, a terminator inside a `//` comment and `y = """` are not closers. Two
  * limits remain, because the list has no
  * hunk boundaries: a lone docstring closer whose opener is an unchanged line is read as an opener when a later
