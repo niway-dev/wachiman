@@ -28,6 +28,8 @@ import {
   renderQuestionEvidence,
   SNIPPET_BYTES,
   SNIPPET_WINDOW,
+  SYMBOL_BUDGET_MS,
+  SYMBOL_SEARCH_MS,
   windowOf,
   type VerifyEvidence,
 } from "./verify-evidence";
@@ -71,7 +73,7 @@ function headWith(files: Record<string, string>): string {
 
 const lines = (n: number, prefix: string) => Array.from({ length: n }, (_, i) => `${prefix} ${i + 1}`).join("\n");
 
-/** Every prompt this layer's switch can reach, in the released layouts. Recorded before the layer and never regenerated. */
+/** Every prompt this layer's switch can reach, in the released layouts. Recorded before the layer: a change to what the switch leaves off shows as a diff against the fixture. */
 function prompts(): string {
   const out: string[] = [];
   for (const expPrompt of [undefined, "v2" as const]) {
@@ -238,6 +240,25 @@ describe("verify evidence: resolution", () => {
     expect(ev.byCandidate.get("c1")!.unresolved).toBe(1);
   });
 
+  test("the symbol searches of one review share a time budget, and past it a name is not searched", () => {
+    const calls: number[] = [];
+    let clock = 0;
+    const io = {
+      now: () => clock,
+      git: (_args: string[], opts: { timeoutMs: number }) => {
+        calls.push(opts.timeoutMs);
+        clock += opts.timeoutMs;
+        return { status: 1, stdout: "" };
+      },
+    };
+    const head = gitHead({ "src/a.ts": "x\n" });
+    const names = Array.from({ length: 8 }, (_, i) => `symbolName${i}`);
+    const ev = gatherVerifyEvidence({ headDir: head, io, questions: [question("c1", "src/a.ts", names.map((n) => `\`${n}\``).join(" "))] });
+    expect(ev.snippets).toEqual([]);
+    expect(calls.reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(SYMBOL_BUDGET_MS);
+    expect(calls).toEqual([SYMBOL_SEARCH_MS, SYMBOL_SEARCH_MS, SYMBOL_SEARCH_MS, SYMBOL_SEARCH_MS]);
+  });
+
   test("a tracked file name that holds colons is not read as a path and a line", () => {
     const head = gitHead({
       "src/guard.ts": numbered(5),
@@ -315,7 +336,7 @@ describe("verify evidence: resolution", () => {
 
 describe("verify evidence: caps", () => {
   const wide = (n: number) => Array.from({ length: n }, (_, i) => `${i}: é日本語 ${"ñ".repeat(300)}`).join("\n");
-  /** Lines of about 110 UTF-8 bytes: a 25-line window is about 2.8 KB, so three of them nearly fill the 8 KB cap. */
+  /** Lines of about 125 UTF-8 bytes: a 25-line window is about 3.3 KB, so two fill about 6.6 KB of the 8 KB cap and a third is cut. */
   const mid = (n: number) => Array.from({ length: n }, (_, i) => `${i}: é日本語 ${"ñ".repeat(55)}`).join("\n");
 
   test("at most two snippets per question, 25 lines each", () => {
