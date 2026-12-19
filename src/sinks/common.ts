@@ -172,12 +172,7 @@ const STOP_REASONS: Record<Exclude<ReviewResult["execution"]["stop"], "complete"
 
 const files = (n: number) => (n === 1 ? "1 file" : `${n} files`);
 
-/**
- * A run can end `complete` with files left out, for three different reasons, and the line says which: the review skipped
- * them for a stated reason (`skipped`), the budget kept the run from reaching them (`not reached, the budget was spent`),
- * or no call accounted for them, such as a timeout or a refused call (`not reviewed`). Only the first is a skip:
- * `stop: complete, 2 files skipped: a (generated), b; 1 file not reached, the budget was spent: c`.
- */
+/** `stop: complete`, then the files left out in up to three clauses: skipped (a stated reason), not reached (the budget), not reviewed (no call accounted for them). */
 function completeLine(result: ReviewResult) {
   const missing = notReviewed(result);
   const notReached = (f: { reason?: string }) => f.reason?.startsWith("not reached") === true;

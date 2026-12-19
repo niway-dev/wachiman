@@ -331,7 +331,6 @@ describe("standard: a claim the hunk ledger could not prove sends the lead, and 
     expect(e?.leadCostUsd).toBeCloseTo(0.4, 9);
     expect(e?.specialistsCostUsd).toBe(0);
     expect(e?.costUsd).toBeCloseTo(0.4, 9);
-    // A call that threw is counted at its cap, since what it spent is unknown: that is still the lead's cost.
     const died = new SquadProvider({
       patrol: patrolAnswer({ hunk_ledger: unprovenLedger() }),
       lead: () => {
