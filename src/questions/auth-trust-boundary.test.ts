@@ -54,6 +54,11 @@ describe("auth-trust-boundary question", () => {
       ).toBe(true);
     });
 
+    test("a dict or list that opens a docstring-like string is an opener, not a closer", () => {
+      const lines = ['    d = {"""', "    request.json['user_id']", '    """}'];
+      expect(applies(lines, "app/views.py")).toBe(true);
+    });
+
     test("a guard whose check call is inside the 5-line window", () => {
       const near = Array.from({ length: 4 }, (_, i) => `  const v${i} = ${i};`);
       expect(applies(["  if (token) setBanner(token);", ...near, "  verifyJwt(token);"], "src/ui.ts")).toBe(true);

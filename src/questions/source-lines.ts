@@ -19,8 +19,8 @@ const closesBlock = (line: string) => !LINE_COMMENT.test(line) && line.trimEnd()
 
 function closesTriple(line: string, delimiter: string): boolean {
   const end = line.trimEnd();
-  // A string that starts here (`y = """`, `f(""" `, `x, """`) is an opener, not a closer; docstring prose may hold any other character.
-  return end.endsWith(delimiter) && !/[=(,]\s*[rRbBfFuU]{0,2}$/.test(end.slice(0, -3));
+  // A string that starts here (`y = """`, `f(""" `, `x, """`, `{"k": """`) is an opener, not a closer; docstring prose may hold any other character.
+  return end.endsWith(delimiter) && !/[=(,{[:]\s*[rRbBfFuU]{0,2}$/.test(end.slice(0, -3));
 }
 
 /**

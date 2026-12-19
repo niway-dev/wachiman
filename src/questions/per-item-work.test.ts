@@ -60,6 +60,17 @@ describe("per-item-work question", () => {
     test("an opener whose closer is an unchanged line does not hide the code after it", () => {
       expect(applies(["/**", " * Export every item.", "  for (const id of ids) {", "    await fetch(id);", "  }"])).toBe(true);
     });
+
+    test("a multi-line SELECT with quoted identifiers", () => {
+      expect(applies(["  for (const id of ids) {", '    const q = `SELECT "id", "name"', "  }"])).toBe(true);
+    });
+
+    test("a debug call after an if with a brace, a semicolon or a string, not a guard", () => {
+      const loop = (line: string) => applies([line], "src/handler.ts");
+      expect(loop("  if ok { log.debug(JSON.stringify(x)) }")).toBe(true);
+      expect(loop('  x("if debug on"); log.debug(JSON.stringify(s))')).toBe(true);
+      expect(loop("  if (a) run(); else if b { log.debug(JSON.stringify(s)) }")).toBe(true);
+    });
   });
 
   describe("does not fire on", () => {

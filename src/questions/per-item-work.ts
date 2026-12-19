@@ -44,9 +44,10 @@ const IO_CALL = new RegExp(
 );
 
 // Upper-case SQL only, in its full shape: "Select all" or 'Update profile' in a UI string is not a query. The first
-// line of a multi-line statement (`SELECT id, name` at the end of a template line) counts too.
+// line of a multi-line statement (`SELECT id, "name"` at the end of a template line) counts too, with quoted
+// identifiers but not a quoted word that ends the string (`"SELECT ALL",`).
 const SQL_STRING =
-  /["'\x60]\s*(?:SELECT\s[^"'\x60]*\bFROM\b|SELECT\s[\w*.,\s]*$|INSERT\s+INTO\b|UPDATE\s+[\w."\x60]+\s+SET\b|DELETE\s+FROM\b)/;
+  /["'\x60]\s*(?:SELECT\s[^"'\x60]*\bFROM\b|SELECT\s(?:[\w*.,\s]|"[\w.]+")*$|INSERT\s+INTO\b|UPDATE\s+[\w."\x60]+\s+SET\b|DELETE\s+FROM\b)/;
 const isIo = (line: string) => IO_CALL.test(line) || SQL_STRING.test(line);
 
 const DEBUG_LOG = /\b(?:logger|log|console|logging|slog|tracing|debug)\.(?:debug|trace|verbose|silly)\s*\(|\b(?:debug|trace|verbose)\s*\(/i;
@@ -60,9 +61,10 @@ const OTHER_GUARD = /\b(?:debug\w*|isDebug\w*|DEBUG\w*)\s*&&|process\.env\.\w*DE
 const MAX_IFS = 4;
 
 /**
- * The condition that follows the `if` word at `at`: the balanced parentheses, or, with none (Python, Ruby), the
- * text up to the first colon outside any parenthesis. One pass, so a guard word that follows a call
- * (`if (getLevel() === DEBUG)`) is found, and the `debug` of `if (ok) logger.debug(...)` is not.
+ * The condition that follows the `if` word at `at`: the balanced parentheses, or, with none (Python, Go, Rust,
+ * Ruby), the text up to the first colon, brace or semicolon outside any parenthesis, or an unbalanced closing
+ * parenthesis. One pass, so a guard word that follows a call (`if (getLevel() === DEBUG)`) is found, and the
+ * `debug` of `if (ok) logger.debug(...)` or of `if ok { log.debug(...) }` is not.
  */
 function conditionAfter(line: string, at: number): string {
   const rest = line.slice(at + 2);
@@ -74,9 +76,16 @@ function conditionAfter(line: string, at: number): string {
     else if (c === ")") {
       depth--;
       if (depth === 0 && parenthesised) return rest.slice(0, i + 1);
-    } else if (c === ":" && depth === 0) return rest.slice(0, i);
+      if (depth < 0) return rest.slice(0, i);
+    } else if (depth === 0 && !parenthesised && (c === ":" || c === "{" || c === ";")) return rest.slice(0, i);
   }
   return rest;
+}
+
+/** Whether `at` sits inside a string literal of its line: an odd number of one quote kind before it. */
+function insideString(line: string, at: number): boolean {
+  const before = line.slice(0, at);
+  return ['"', "'", "\x60"].some((q) => before.split(q).length % 2 === 0);
 }
 
 /** A line with an `if` whose condition names a log level, or that gates on a debug flag with `&&` or the environment. */
@@ -85,6 +94,7 @@ function isLevelGuard(line: string): boolean {
   let seen = 0;
   for (const m of line.matchAll(/\bif\b/g)) {
     if (seen++ >= MAX_IFS) break;
+    if (insideString(line, m.index)) continue;
     if (GUARD_WORD.test(conditionAfter(line, m.index))) return true;
   }
   return false;
