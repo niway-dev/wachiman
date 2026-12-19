@@ -1,9 +1,10 @@
+import { codeLines, maskLiterals } from "./source-lines";
 import type { DataPathQuestion, QuestionFileInput, QuestionObligation } from "./types";
 
 /**
  * Error-channel preservation trigger.
- * Fires when a catch/recovery boundary wraps, replaces, or remaps an error so Patrol compares
- * propagation, observability (spans/metrics/logs), and cleanup channels against prior behaviour.
+ * Fires when a catch/recovery boundary wraps, replaces, or remaps an error in a block that also feeds an
+ * independent channel (span, metric, error hook, cleanup), so Patrol compares those channels against prior behaviour.
  */
 const TEXT = `These lines catch, wrap, or replace an error in an error-handling boundary. Compare the previous and new behaviour across each independent channel:
 1. Propagation: is the error type, status, and \`cause\` preserved for callers?
@@ -12,11 +13,8 @@ const TEXT = `These lines catch, wrap, or replace an error in an error-handling 
 Report a finding only when an existing channel was lost and no outer handler restores it.`;
 
 const WINDOW = 30;
-const MAX_LINE = 500;
-
 const CODE_FILE = /\.(?:[cm]?[jt]sx?|vue|svelte|py|rb|go|rs|java|kt|cs|swift|php|lua)$/i;
 const TEST_FILE = /(?:\.(?:test|spec)\.|(?:^|\/)(?:__tests__|tests?|e2e|fixtures?|__mocks__)\/|_test\.(?:go|py)$|(?:^|\/)test_[^/]*\.py$)/i;
-const COMMENT_LINE = /^\s*(?:\/\/|\/\*|\*|#|--)/;
 
 /** Catch, recovery, or error-remapping boundary. */
 const CATCH_BOUNDARY =
@@ -24,34 +22,35 @@ const CATCH_BOUNDARY =
 
 /** Error wrapping, replacement, or re-throw with a new error object or cause. */
 const ERROR_REPLACEMENT =
-  /\bnew\s+\w*Error\s*\(|\bcause\s*:|\bthrow\s+new\b|\bfmt\.Errorf\s*\(|\bEffect\.fail\s*\(|\bErr\s*\(|\bwrapError\b|\btoError\b/i;
+  /\bnew\s+\w*Error\s*\(|\bcause\s*:|\bthrow\s+new\b|\braise\s+\w+\s*\([^\n]*\)\s+from\b|\bfmt\.Errorf\s*\(|\bEffect\.fail\s*\(|\bErr\s*\(|\bwrapError\b|\btoError\b/i;
 
-function prefixCounts(marks: boolean[]): number[] {
-  const prefix = [0];
-  for (const m of marks) prefix.push(prefix[prefix.length - 1]! + (m ? 1 : 0));
-  return prefix;
-}
+/** A channel independent of propagation: span or trace recording, a metric, an error hook, or cleanup. */
+const INDEPENDENT_CHANNEL =
+  /\b(?:(?:span|trace)\.(?:recordException|recordError|setStatus|end)|(?:metrics?|\w+Counter)\.(?:add|inc|increment|record)|onError|rollback|release|dispose|cleanup|unlock|close)\s*\(/i;
 
-function near(prefix: number[], at: number): boolean {
-  const lo = Math.max(0, at - WINDOW);
-  const hi = Math.min(prefix.length - 1, at + WINDOW + 1);
-  return prefix[hi]! - prefix[lo]! > 0;
-}
+/** A line that closes the catch block (`}`, but not `} finally {`). */
+const BLOCK_END = /^\s*}(?!\s*finally\b)/;
 
-function cleanLines(addedLines: readonly string[]): string[] {
-  return addedLines.map((line) => (line.length > MAX_LINE || COMMENT_LINE.test(line) ? "" : line));
-}
-
+/**
+ * Fires when a catch boundary replaces or wraps the error and the same block also runs an independent channel
+ * (a span, a metric, an error hook, cleanup), so the replacement can change what that channel sees. The block
+ * runs from the boundary to the first closing brace, at most `WINDOW` lines. A plain wrap that keeps `cause`
+ * and touches no other channel selects nothing.
+ */
 function matchesFile(addedLines: readonly string[]): boolean {
-  const lines = cleanLines(addedLines);
-  if (lines.every((l) => l === "")) return false;
-  const caught = lines.map((l) => l !== "" && CATCH_BOUNDARY.test(l));
-  const replaced = lines.map((l) => l !== "" && ERROR_REPLACEMENT.test(l));
-  const replacedNear = prefixCounts(replaced);
-  for (let i = 0; i < lines.length; i++) {
-    if (caught[i] && near(replacedNear, i)) return true;
-  }
-  return false;
+  const lines = codeLines(addedLines).map((line) => maskLiterals(line));
+  return lines.some((line, i) => {
+    const boundary = CATCH_BOUNDARY.exec(line);
+    if (!boundary) return false;
+    const block = lines.slice(i, i + WINDOW + 1);
+    const end = block.findIndex((t, j) => j > 0 && BLOCK_END.test(t));
+    if (end >= 0) block.length = end;
+    block[0] = line.slice(boundary.index + boundary[0].length);
+    return (
+      block.some((t) => ERROR_REPLACEMENT.test(t)) &&
+      block.some((t, j) => INDEPENDENT_CHANNEL.test(t) && (j === 0 || !CATCH_BOUNDARY.test(t)))
+    );
+  });
 }
 
 export const QUESTION: DataPathQuestion = {

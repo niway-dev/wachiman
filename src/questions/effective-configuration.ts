@@ -1,3 +1,4 @@
+import { codeLines, maskLiterals } from "./source-lines";
 import type { DataPathQuestion, QuestionFileInput, QuestionObligation } from "./types";
 
 /**
@@ -12,11 +13,8 @@ const TEXT = `When these lines change a default mode, policy, preset, or discrim
 Report a finding only with the exact downstream consumer or backing-source lines.`;
 
 const WINDOW = 35;
-const MAX_LINE = 500;
-
 const CODE_FILE = /\.(?:[cm]?[jt]sx?|vue|svelte|py|rb|go|rs|java|kt|cs|swift|php|lua)$/i;
 const TEST_FILE = /(?:\.(?:test|spec)\.|(?:^|\/)(?:__tests__|tests?|e2e|fixtures?|__mocks__)\/|_test\.(?:go|py)$|(?:^|\/)test_[^/]*\.py$)/i;
-const COMMENT_LINE = /^\s*(?:\/\/|\/\*|\*|#|--)/;
 
 /** Default/mode/preset/policy/profile/strategy discriminator assignment or fallback to a string/enum literal. */
 const DISCRIMINATOR_ASSIGN =
@@ -26,10 +24,14 @@ const DISCRIMINATOR_ASSIGN =
 const CONFIG_HANDOFF =
   /\b(?:config|options|opts|settings|preset|presets|capabilities|features|permissions|flags|tools|profile|policy)\b|\.(?:mode|preset|policy|profile|strategy)\b|\benable[A-Z]\w*|\bdisable[A-Z]\w*|\ballow[A-Z]\w*/;
 
-/** Negated capability/availability lookup (`!hasX(...)`, `!supportsX(...)`, `canX(...) === false`), case-sensitive for camelCase. */
+/**
+ * Negated capability lookup (`!hasX(...)`, `!supportsX(...)`, `canX(...) === false`), case-sensitive for camelCase.
+ * `isX` is left out: `!isEmpty`, `!isValid` and `isReady(x) === false` are ordinary predicates, not capability
+ * lookups, and a support predicate spelled `isSupported` is caught by the flag form below.
+ */
 const NEGATIVE_LOOKUP_CAMEL =
-  /(?:!\s*(?:has|supports|can|allows|is(?!NaN\b|Finite\b|Array\b|Integer\b|SafeInteger\b))[A-Z]\w*\s*\(|\b(?:has|supports|can|allows|is(?!NaN\b|Finite\b|Array\b|Integer\b|SafeInteger\b))[A-Z]\w*\s*\([^)]{0,120}\)\s*===?\s*false)/;
-/** Boolean capability/support flag check (`if (!is_supported)`, `if (modelSupportsX === false)`). */
+  /!\s*(?:has|supports|can|allows)[A-Z]\w*\s*\(|\b(?:has|supports|can|allows)[A-Z]\w*\s*\([^)]{0,120}\)\s*===?\s*false\b/;
+/** Boolean capability/support flag check (`if (!is_supported)`, `if (!isSupported(x))`, `if (modelSupportsX === false)`). */
 const NEGATIVE_LOOKUP_FLAG =
   /\bif\s*\([^)\n]{0,120}(?:!\s*\w*(?:capable|support(?:s|ed)?|capability|available)\w*\b|\b\w*(?:capable|support(?:s|ed)?|capability|available)\w*\s*===?\s*false\b)/i;
 const NEGATIVE_LOOKUP = (line: string) => NEGATIVE_LOOKUP_CAMEL.test(line) || NEGATIVE_LOOKUP_FLAG.test(line);
@@ -50,12 +52,14 @@ function near(prefix: number[], at: number): boolean {
   return prefix[hi]! - prefix[lo]! > 0;
 }
 
-function cleanLines(addedLines: readonly string[]): string[] {
-  return addedLines.map((line) => (line.length > MAX_LINE || COMMENT_LINE.test(line) ? "" : line));
+/** Whether a mark lies on line `at` or within `WINDOW` lines after it. */
+function after(prefix: number[], at: number): boolean {
+  const hi = Math.min(prefix.length - 1, at + WINDOW + 1);
+  return prefix[hi]! - prefix[at]! > 0;
 }
 
 function fileSignals(addedLines: readonly string[]): { discriminator: boolean; negativeLookup: boolean } {
-  const lines = cleanLines(addedLines);
+  const lines = codeLines(addedLines).map((line) => maskLiterals(line));
   if (lines.every((l) => l === "")) return { discriminator: false, negativeLookup: false };
 
   const assign = lines.map((l) => l !== "" && DISCRIMINATOR_ASSIGN.test(l));
@@ -70,7 +74,7 @@ function fileSignals(addedLines: readonly string[]): { discriminator: boolean; n
   let negativeLookup = false;
   for (let i = 0; i < lines.length; i++) {
     if (assign[i] && near(handoffNear, i)) discriminator = true;
-    if (neg[i] && near(mutateNear, i)) negativeLookup = true;
+    if (neg[i] && after(mutateNear, i)) negativeLookup = true;
     if (discriminator && negativeLookup) break;
   }
   return { discriminator, negativeLookup };

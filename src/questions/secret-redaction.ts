@@ -101,6 +101,30 @@ function rangeIncludesPercent(inner: string): boolean {
   return false;
 }
 
+/**
+ * Whether a class body (without its brackets or a leading `^`) admits a literal `-`: an escaped `\-`, or a `-` that is
+ * not between the two ends of a range (first, last, or right after a range or another dash). `!-#` is a range, not a dash.
+ */
+function classHasLiteralDash(inner: string): boolean {
+  let i = 0;
+  while (i < inner.length) {
+    const c = inner[i]!;
+    if (c === "\\") {
+      if (inner[i + 1] === "-") return true;
+      i += 2;
+      continue;
+    }
+    if (c === "-") return true;
+    // `c-x` is a range when a non-`]` character follows the dash; skip its three characters (an escaped end counts as one atom).
+    if (inner[i + 1] === "-" && i + 2 < inner.length) {
+      i += inner[i + 2] === "\\" ? 4 : 3;
+      continue;
+    }
+    i += 1;
+  }
+  return false;
+}
+
 /** Parses whether a single character class body `[...]` permits specific literal punctuation characters. */
 function charClassFeatures(body: string): {
   negated: boolean;
@@ -122,9 +146,7 @@ function charClassFeatures(body: string): {
   // Unescape `\/`, `\+`, `\-`, `\_`, `\%`, `\=` for membership inspection
   const flat = withoutPercentEscapes.replace(/\\([/+\-_%=\w])/g, "$1");
   const hasAlphaNum = /A-Z/.test(inner) && /a-z/.test(inner) && /0-9/.test(inner);
-  // A literal `-` is any `-` remaining after stripping alphanumeric ranges (`A-Z`, `a-z`, `0-9`), or escaped `\-`.
-  const withoutAlphaNumRanges = inner.replace(/A-Z|a-z|0-9/g, "");
-  const hasDash = withoutAlphaNumRanges.includes("-") || /\\-/.test(inner);
+  const hasDash = classHasLiteralDash(inner);
   return {
     negated,
     hasAlphaNum,
@@ -152,8 +174,11 @@ function firstConcretePrefix(rawPrefix: string): string {
   return token && /^[A-Za-z0-9_-]+$/.test(token) ? token : "tok_";
 }
 
-function buildBody(minLength: number, punct1: string, punct2: string, suffix: string): string {
-  const target = Math.max(minLength, 16);
+/** Shortest body `buildBody` can make: `AAAA`, two punctuation marks, `BBBB`, four pad characters and a `=` tail. */
+const MIN_BODY = 15;
+
+function buildBody(minLength: number, punct1: string, punct2: string, suffix: string, maxLength?: number): string {
+  const target = Math.min(Math.max(minLength, 16), maxLength ?? Number.POSITIVE_INFINITY);
   const head = "AAAA";
   const mid = "BBBB";
   const padLen = Math.max(4, target - head.length - mid.length - punct1.length - punct2.length - suffix.length);
@@ -163,7 +188,28 @@ function buildBody(minLength: number, punct1: string, punct2: string, suffix: st
 const KNOWN_PREFIX_RE =
   /^(?:whsec_|bucdp_|gh[pous]_|glpat-|xox[baprs]-|AKIA|AIza|sk-(?:live_|test_)?|sk_(?:live|test)_|pk_(?:live|test)_|eyJ)/;
 const TOKEN_CLASS_RE =
-  /((?:\(\?:)?(?:whsec_|bucdp_|gh[pous]_|glpat-|xox[baprs]-|AKIA|AIza|sk-(?:live_|test_)?|sk_(?:live|test)_|pk_(?:live|test)_|eyJ|[A-Za-z0-9_-]{3,16}[_-])(?:\|[A-Za-z0-9_-]{3,16}[_-])*\)?)\[([^\n\]]{3,80})\](?:\{(\d+)(?:,\d*)?\}|\+)/g;
+  /((?:\(\?:)?(?:whsec_|bucdp_|gh[pous]_|glpat-|xox[baprs]-|AKIA|AIza|sk-(?:live_|test_)?|sk_(?:live|test)_|pk_(?:live|test)_|eyJ|[A-Za-z0-9_-]{3,16}[_-])(?:\|[A-Za-z0-9_-]{3,16}[_-])*\)?)\[([^\n\]]{3,80})\](?:\{(\d+)(?:(,)(\d*))?\}|(\+))/g;
+
+/** The repetition after the class as the regex writes it, and the lengths it allows (`max` undefined: unbounded). */
+interface Quantifier {
+  text: string;
+  min: number;
+  max?: number;
+}
+
+function quantifierOf(m: RegExpMatchArray): Quantifier {
+  if (m[6]) return { text: "+", min: 1 };
+  const min = Number(m[3]);
+  if (!m[4]) return { text: `{${m[3]}}`, min, max: min };
+  return m[5] ? { text: `{${m[3]},${m[5]}}`, min, max: Number(m[5]) } : { text: `{${m[3]},}`, min };
+}
+
+/** What happens to a token whose body stops matching after `stopAt` characters, given the regex's minimum length. */
+function stopConsequence(stopAt: number, min: number): string {
+  return min > stopAt
+    ? `the ${stopAt} body characters before it are fewer than the minimum ${min}, so the token is not matched at all`
+    : `only the ${stopAt} body characters before it are matched, and the rest of the token is left unredacted`;
+}
 
 /** Strict allowlist for character-class bodies interpolated into witness summaries (no whitespace, newlines, or prose). */
 const SAFE_CHAR_CLASS_RE = /^[A-Za-z0-9+/=_\\.%^&|!~:@#*?,-]{3,40}$/;
@@ -180,7 +226,10 @@ function witnessesForPattern(filename: string, pat: string, lineHasSecretContext
     if (!KNOWN_PREFIX_RE.test(prefix) && !lineHasSecretContext) continue;
     const charClass = m[2]!;
     if (!SAFE_CHAR_CLASS_RE.test(charClass)) continue;
-    const minLength = m[3] ? Math.min(64, Math.max(1, Number(m[3]))) : 8;
+    const quant = quantifierOf(m);
+    const minLength = Math.min(64, Math.max(1, quant.min));
+    // A bounded class too short to hold a sample with two punctuation marks gets no witness rather than a wrong one.
+    if (quant.max !== undefined && quant.max < MIN_BODY) continue;
     const feat = charClassFeatures(charClass);
     if (feat.negated || !feat.hasAlphaNum || feat.hasOpaqueEscape) continue;
 
@@ -195,7 +244,7 @@ function witnessesForPattern(filename: string, pat: string, lineHasSecretContext
       const p1 = feat.hasPlus ? "+" : feat.hasSlash ? "/" : "=";
       const p2 = feat.hasSlash ? "/" : feat.hasPlus ? "+" : "=";
       const tail = feat.hasEquals ? "=" : "";
-      const rawBody = buildBody(minLength, p1, p2, tail);
+      const rawBody = buildBody(minLength, p1, p2, tail, quant.max);
       const encodedBody = rawBody.replaceAll("+", "%2B").replaceAll("/", "%2F").replaceAll("=", "%3D");
       const rawSample = `${prefix}${rawBody}`;
       const encodedSample = `${prefix}${encodedBody}`;
@@ -207,7 +256,7 @@ function witnessesForPattern(filename: string, pat: string, lineHasSecretContext
         variant: "url-encoded",
         rawSample,
         encodedSample,
-        summary: `${safeFile}: regex for \`${safePrefix}[${safeClass}]{${minLength},}\` matches raw \`${rawSample}\` but excludes \`%\`, so URL-encoded \`${encodedSample}\` stops at the first \`%2B\`/\`%2F\`/\`%3D\` (before minimum length ${minLength} when punctuation appears early).`,
+        summary: `${safeFile}: regex \`${safePrefix}[${safeClass}]${quant.text}\` matches raw \`${rawSample}\` but excludes \`%\`, so in URL-encoded \`${encodedSample}\` the match stops at the first \`%\`: ${stopConsequence(rawBody.indexOf(p1), quant.min)}.`,
       });
     }
 
@@ -215,9 +264,11 @@ function witnessesForPattern(filename: string, pat: string, lineHasSecretContext
     const b64Key = `${filename}:${prefix}:base64url`;
     if (feat.hasPlus && feat.hasSlash && (!feat.hasDash || !feat.hasUnderscore) && !seen.has(b64Key)) {
       seen.add(b64Key);
-      const rawSample = `${prefix}${buildBody(minLength, "+", "/", "")}`;
-      const encodedSample = `${prefix}${buildBody(minLength, "-", "_", "")}`;
+      const rawSample = `${prefix}${buildBody(minLength, "+", "/", "", quant.max)}`;
+      const encodedBody = buildBody(minLength, "-", "_", "", quant.max);
+      const encodedSample = `${prefix}${encodedBody}`;
       const missing = !feat.hasDash && !feat.hasUnderscore ? "-_" : !feat.hasDash ? "-" : "_";
+      const stopAt = encodedBody.indexOf(feat.hasDash ? "_" : "-");
       found.push({
         file: filename,
         prefix,
@@ -226,7 +277,7 @@ function witnessesForPattern(filename: string, pat: string, lineHasSecretContext
         variant: "base64url",
         rawSample,
         encodedSample,
-        summary: `${safeFile}: regex for \`${safePrefix}[${safeClass}]{${minLength},}\` accepts \`+/\` but omits base64url \`${missing}\`, so \`${encodedSample}\` breaks early.`,
+        summary: `${safeFile}: regex \`${safePrefix}[${safeClass}]${quant.text}\` accepts \`+/\` but omits base64url \`${missing}\`, so in \`${encodedSample}\` the match stops at the first \`${missing[0]}\`: ${stopConsequence(stopAt, quant.min)}.`,
       });
     }
   }
@@ -266,34 +317,37 @@ export function extractSecretRegexWitnesses(files: readonly QuestionFileInput[])
   return witnesses;
 }
 
+/** True when this file's added lines show a redactor, sanitizer or secret/token regex near a sensitive cue. */
+function applies(addedLines: string[], filename: string): boolean {
+  if (!CODE_FILE.test(filename) || TEST_FILE.test(filename)) return false;
+  const lines = cleanLines(addedLines);
+  if (lines.every((line) => line === "")) return false;
+
+  const strongRedact = lines.map((line) => line !== "" && STRONG_REDACT_VERB.test(line));
+  const sanitize = lines.map((line) => line !== "" && SANITIZE_VERB.test(line));
+  const sensitive = lines.map((line) => line !== "" && SENSITIVE_CONTEXT.test(line));
+  const traversal = lines.map((line) => line !== "" && CONTAINER_TRAVERSAL.test(line));
+  const regex = lines.map((line) => line !== "" && REGEX_OP.test(line));
+  const secretCue = lines.map((line) => line !== "" && (SECRET_PREFIX.test(line) || SECRET_REGEX_ASSIGN.test(line)));
+
+  const sensitiveNear = prefixCounts(sensitive);
+  const traversalNear = prefixCounts(traversal);
+  const regexNear = prefixCounts(regex);
+  const secretCueNear = prefixCounts(secretCue);
+
+  for (let i = 0; i < lines.length; i++) {
+    if (strongRedact[i] && (near(sensitiveNear, i) || near(traversalNear, i) || near(regexNear, i))) return true;
+    if (sanitize[i] && (near(sensitiveNear, i) || near(traversalNear, i))) return true;
+    if (regex[i] && near(secretCueNear, i)) return true;
+  }
+  return false;
+}
+
 export const QUESTION: DataPathQuestion = {
   id: "secret-redaction",
   title: "Secret redaction coverage and encoded-token matching",
   text: TEXT,
-  applies(addedLines, filename) {
-    if (!CODE_FILE.test(filename) || TEST_FILE.test(filename)) return false;
-    const lines = cleanLines(addedLines);
-    if (lines.every((line) => line === "")) return false;
-
-    const strongRedact = lines.map((line) => line !== "" && STRONG_REDACT_VERB.test(line));
-    const sanitize = lines.map((line) => line !== "" && SANITIZE_VERB.test(line));
-    const sensitive = lines.map((line) => line !== "" && SENSITIVE_CONTEXT.test(line));
-    const traversal = lines.map((line) => line !== "" && CONTAINER_TRAVERSAL.test(line));
-    const regex = lines.map((line) => line !== "" && REGEX_OP.test(line));
-    const secretCue = lines.map((line) => line !== "" && (SECRET_PREFIX.test(line) || SECRET_REGEX_ASSIGN.test(line)));
-
-    const sensitiveNear = prefixCounts(sensitive);
-    const traversalNear = prefixCounts(traversal);
-    const regexNear = prefixCounts(regex);
-    const secretCueNear = prefixCounts(secretCue);
-
-    for (let i = 0; i < lines.length; i++) {
-      if (strongRedact[i] && (near(sensitiveNear, i) || near(traversalNear, i) || near(regexNear, i))) return true;
-      if (sanitize[i] && (near(sensitiveNear, i) || near(traversalNear, i))) return true;
-      if (regex[i] && near(secretCueNear, i)) return true;
-    }
-    return false;
-  },
+  applies,
   obligations(files) {
     const out: QuestionObligation[] = [];
     const traversalFiles: string[] = [];
@@ -318,6 +372,11 @@ export const QUESTION: DataPathQuestion = {
     // If only hook registration matched (no traversal or regex lines), return [] so callers fall back
     // to the full generic TEXT rather than dropping key/value and encoded-token checks.
     if (traversalFiles.length === 0 && representationFiles.length === 0) return [];
+
+    // A file the question applies to that neither split obligation covers keeps the whole generic check: splitting
+    // replaces TEXT in the prompt, so without this it would drop out of the question entirely.
+    const covered = new Set([...traversalFiles, ...representationFiles]);
+    const otherFiles = files.filter((f) => !covered.has(f.filename) && applies(f.addedLines, f.filename)).map((f) => f.filename);
 
     if (traversalFiles.length > 0) {
       out.push({
@@ -354,6 +413,15 @@ export const QUESTION: DataPathQuestion = {
           "truncates",
           "truncation",
         ],
+      });
+    }
+
+    if (otherFiles.length > 0) {
+      out.push({
+        id: "secret-redaction:other",
+        title: "Other redaction and token-regex lines",
+        check: TEXT,
+        locations: otherFiles,
       });
     }
 

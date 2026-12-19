@@ -1,56 +1,48 @@
+import { codeLines, maskLiterals } from "./source-lines";
 import type { DataPathQuestion, QuestionFileInput, QuestionObligation } from "./types";
 
 /**
  * Snapshot freshness & ownership alignment trigger.
- * Fires when a persisted/stored/snapshotted field participates in a new guard alongside
- * lifecycle transitions or multi-actor/session ownership lookups.
+ * Fires when a guard on a stored record compares its own lifecycle state or owner, or a SQL predicate filters
+ * on such a column.
  */
 const TEXT = `These lines guard behaviour using a persisted or snapshotted field alongside lifecycle or ownership checks. Check from the code:
 1. Snapshot freshness: compare where the persisted field is initialized vs refreshed across every terminal path (completed, failed, cancelled, aborted, expired). If live state changes after creation, can a non-completed terminal branch leave the snapshot stale and skip or trap eligible work forever?
 2. Ownership alignment: verify whether the live check, storage query, and database trigger/predicate all resolve the same logical owner identity (e.g. requester vs worker, caller vs target) rather than two distinct IDs.
 Report a finding only with the exact read, write, and query/trigger lines.`;
 
-const WINDOW = 40;
-const MAX_LINE = 500;
-
 const CODE_FILE = /\.(?:[cm]?[jt]sx?|vue|svelte|py|rb|go|rs|java|kt|cs|swift|php|lua|sql)$/i;
 const TEST_FILE = /(?:\.(?:test|spec)\.|(?:^|\/)(?:__tests__|tests?|e2e|fixtures?|__mocks__)\/|_test\.(?:go|py)$|(?:^|\/)test_[^/]*\.py$)/i;
-const COMMENT_LINE = /^\s*(?:\/\/|\/\*|\*|#|--)/;
 
-/** Guard testing a field on a stored record, row, run, job, task, or snapshot. */
-const STORED_FIELD_GUARD =
-  /\bif\s*\(?\s*!?\s*\w*(?:run|row|record|job|task|item|entry|snapshot|persisted|stored|db|model)\w*\.[A-Za-z_]\w*|\b(?:WHERE|CASE\s+WHEN|COALESCE\s*\(|TRIGGER)\b/i;
+const TERMINAL_STATE = /^(?:completed|failed|cancelled|canceled|aborted|pending|delivered|expired)$/i;
 
-/** Lifecycle / terminal transition / refresh / multi-owner identity cue. */
-const LIFECYCLE_OR_OWNER_CUE =
-  /\b(?:completed|failed|cancelled|canceled|aborted|pending|delivered|expired|terminal|snapshot|refresh|requeue|requester|worker|owner|session_?id|SessionID|actor_?id|ActorID|policy|enabled)\b/i;
+/** A guard on a field of a stored record: `if (run.x`, `if !job.y`. The record's name is captured. */
+const STORED_GUARD = /\bif\s*\(?\s*!?\s*(run|row|record|job|task|item|entry|snapshot|persisted|stored|model)\.(?!length\b|size\b)\w+/i;
 
-function prefixCounts(marks: boolean[]): number[] {
-  const prefix = [0];
-  for (const m of marks) prefix.push(prefix[prefix.length - 1]! + (m ? 1 : 0));
-  return prefix;
-}
+/**
+ * On a record, a lifecycle comparison against a terminal state or an enum member (`run.status !== "failed"`,
+ * `job.state === JobState.Done`) or an owner comparison (`task.ownerId !== actorId`). The record's name is captured.
+ */
+const LIFECYCLE_OR_OWNER_FIELD =
+  /\b(\w+)\.(?:(?:status|state)\s*(?:[!=]==?|[<>])\s*(?:"terminal"|[A-Za-z_]\w*\.)|(?:owner|worker|actor|requester|session)_?id\s*[!=]=)/gi;
 
-function near(prefix: number[], at: number): boolean {
-  const lo = Math.max(0, at - WINDOW);
-  const hi = Math.min(prefix.length - 1, at + WINDOW + 1);
-  return prefix[hi]! - prefix[lo]! > 0;
-}
+/** A SQL predicate on a lifecycle or owner column. */
+const SQL_PREDICATE =
+  /\b(?:WHERE|CASE\s+WHEN|WHEN)\s+(?:\w+\.)?(?:status|state|(?:owner|worker|actor|requester|session)_?id)\s*(?:[=<>!]|IN\b|IS\b)/i;
+const SQL_STATEMENT = /\b(?:SELECT|UPDATE|DELETE|CREATE\s+TRIGGER)\b/i;
 
-function cleanLines(addedLines: readonly string[]): string[] {
-  return addedLines.map((line) => (line.length > MAX_LINE || COMMENT_LINE.test(line) ? "" : line));
-}
-
+/**
+ * Fires on one added code line that guards a stored record on its own lifecycle or owner field, or on a SQL
+ * predicate on such a column (in a SQL file, or in a string that holds a SQL statement).
+ */
 function matchesFile(addedLines: readonly string[]): boolean {
-  const lines = cleanLines(addedLines);
-  if (lines.every((l) => l === "")) return false;
-  const guard = lines.map((l) => l !== "" && STORED_FIELD_GUARD.test(l));
-  const cue = lines.map((l) => l !== "" && LIFECYCLE_OR_OWNER_CUE.test(l));
-  const cueNear = prefixCounts(cue);
-  for (let i = 0; i < lines.length; i++) {
-    if (guard[i] && near(cueNear, i)) return true;
-  }
-  return false;
+  return codeLines(addedLines).some((raw) => {
+    if (raw === "") return false;
+    const line = maskLiterals(raw, (content) => (TERMINAL_STATE.test(content) ? "terminal" : undefined));
+    const record = STORED_GUARD.exec(line)?.[1]?.toLowerCase();
+    if (record && [...line.matchAll(LIFECYCLE_OR_OWNER_FIELD)].some((m) => m[1]!.toLowerCase() === record)) return true;
+    return SQL_PREDICATE.test(line) || (SQL_STATEMENT.test(raw) && SQL_PREDICATE.test(raw));
+  });
 }
 
 export const QUESTION: DataPathQuestion = {
