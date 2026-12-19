@@ -20,11 +20,22 @@ const TRIPLE = /^\s*(?:"""|''')/;
  * `MAX_LINE` characters replaced by an empty string, so positions are kept. A comment is recognised at the start
  * of a line (`//`, `#`, `--`, `/*`, `*`, a triple-quoted string): code that follows a block comment on its own
  * line is not looked at.
+ *
+ * The added lines of every hunk of a file arrive as one flat list, without the context lines between them, so an
+ * opener whose closer is an unchanged line is never closed here. A block comment or docstring therefore starts
+ * only when an added line later in the list holds its closer; an opener with no closer blanks its own line only,
+ * and a lone closer is a comment line by itself. Without that rule one added `/**` would blank every later
+ * hunk of the file.
  */
 export function codeLines(lines: readonly string[]): string[] {
+  const lastBlockClose = lines.findLastIndex((line) => line.includes("*/"));
+  const lastTriple: Record<string, number> = {
+    '"""': lines.findLastIndex((line) => line.includes('"""')),
+    "'''": lines.findLastIndex((line) => line.includes("'''")),
+  };
   let block = false;
   let triple: string | undefined;
-  return lines.map((line) => {
+  return lines.map((line, i) => {
     let comment = false;
     if (block) {
       comment = true;
@@ -34,11 +45,11 @@ export function codeLines(lines: readonly string[]): string[] {
       if (line.includes(triple)) triple = undefined;
     } else if (/^\s*\/\*/.test(line)) {
       comment = true;
-      if (!line.includes("*/", line.indexOf("/*") + 2)) block = true;
+      if (!line.includes("*/", line.indexOf("/*") + 2) && lastBlockClose > i) block = true;
     } else if (TRIPLE.test(line)) {
       comment = true;
       const delimiter = line.trimStart().slice(0, 3);
-      if (line.indexOf(delimiter, line.indexOf(delimiter) + 3) === -1) triple = delimiter;
+      if (line.indexOf(delimiter, line.indexOf(delimiter) + 3) === -1 && (lastTriple[delimiter] ?? -1) > i) triple = delimiter;
     } else if (LINE_COMMENT.test(line) || /^\s*\*/.test(line)) {
       comment = true;
     }

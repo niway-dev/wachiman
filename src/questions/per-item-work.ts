@@ -38,18 +38,23 @@ const IO_CALL = new RegExp(
     String.raw`\.(?:query|execute|executemany|queryRow|queryOne|findOne|findFirst|findUnique|findMany|findById|fetchOne|fetchAll|fetch_one|fetch_all|getById|\$queryRaw|\$executeRaw)\s*\(`,
     String.raw`\b(?:readFile|readFileSync|writeFile|writeFileSync|appendFile|readdir|readdirSync|readlink|statSync|lstat|openSync|createReadStream|unlink|rename|mkdir)\s*\(`,
     String.raw`\bexec\.Command\w*\s*\(|\b(?:spawn|spawnSync|execSync|execFile|execFileSync|check_output|check_call|Popen)\s*\(|\bsubprocess\.\w+\s*\(|\bos\.system\s*\(`,
-    String.raw`["'\x60]\s*(?:SELECT|INSERT|UPDATE|DELETE)\s`,
     String.raw`\bawait\s+(?:[\w$]+\.)*[\w$]*(?:fetch|load|read|write|get|find|query|request|call|send|download|upload|lookup|resolve|save|insert|update|delete|stat|exec|run|list)[\w$]*\s*\(`,
   ].join("|"),
   "i",
 );
 
+// Upper-case SQL only, in its full shape: "Select all" or 'Update profile' in a UI string is not a query.
+const SQL_STRING = /["'\x60]\s*(?:SELECT\s[^"'\x60]*\bFROM\b|INSERT\s+INTO\b|UPDATE\s+\w+\s+SET\b|DELETE\s+FROM\b)/;
+const isIo = (line: string) => IO_CALL.test(line) || SQL_STRING.test(line);
+
 const DEBUG_LOG = /\b(?:logger|log|console|logging|slog|tracing|debug)\.(?:debug|trace|verbose|silly)\s*\(|\b(?:debug|trace|verbose)\s*\(/i;
 const EAGER_ARG = /JSON\.stringify\s*\(|util\.inspect\s*\(|\.join\s*\(|\.stack\b|\.map\s*\(|json\.dumps\s*\(|pformat\s*\(/;
 const DIAG_VAR =
   /\b(?:const|let|var)\s+\w*(?:diagnostic|debugInfo|debugData|trace|dump|snapshot)\w*\s*=\s*(?:JSON\.stringify\s*\(|util\.inspect\s*\(|structuredClone\s*\(|new\s+Error\s*\(\s*\)\s*\.stack|[\w$.]+\.map\s*\()/i;
+// The guard word must sit in the `if` condition, before its first closing parenthesis or colon: the `debug` of
+// `if (items.length) logger.debug(...)` is the log call, not a level check.
 const LEVEL_GUARD =
-  /\bif\b[^\n]*\b(?:isDebug\w*|debug\w*|trace\w*|verbose\w*|DEBUG\w*|is\w*Enabled\w*|isEnabledFor)\b|\b(?:debug\w*|isDebug\w*|DEBUG\w*)\s*&&|process\.env\.\w*DEBUG\w*/;
+  /\bif\s*\(?[^()\n:]*\b(?:isDebug\w*|debug\w*|trace\w*|verbose\w*|DEBUG\w*|is\w*Enabled\w*|isEnabledFor)\b|\b(?:debug\w*|isDebug\w*|DEBUG\w*)\s*&&|process\.env\.\w*DEBUG\w*/;
 
 export const QUESTION: DataPathQuestion = {
   id: "per-item-work",
@@ -71,13 +76,13 @@ export const QUESTION: DataPathQuestion = {
       if (guardLine) guardIndent = indent;
       if (ASYNC_CALLBACK.test(line)) return true;
       if (LOOP_HEADER.test(line)) {
-        if (IO_CALL.test(line)) return true;
+        if (isIo(line)) return true;
         // The body ends at the first line back at the header's depth (a closing brace, a dedent).
         for (let j = i + 1; j < lines.length && j <= i + WINDOW; j++) {
           const body = lines[j]!;
           if (body === "") continue;
           if (indentOf(body) <= indent) break;
-          if (IO_CALL.test(body)) return true;
+          if (isIo(body)) return true;
         }
       }
       const guarded = guardLine || guardIndent >= 0;

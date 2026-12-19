@@ -48,6 +48,16 @@ describe("per-item-work question", () => {
       expect(applies(["  console.trace(new Error().stack);"], "src/handler.ts")).toBe(true);
       expect(applies(["    logger.debug('state: %s', json.dumps(state))"], "app/handler.py")).toBe(true);
     });
+
+    test("a SQL string in a loop, and a condition that is not a level check", () => {
+      expect(applies(["  for (const id of ids) {", "    await run(`SELECT * FROM items WHERE id = ${id}`);", "  }"])).toBe(true);
+      expect(applies(["  for (const id of ids) {", '    await run("DELETE FROM items WHERE id = ?", id);', "  }"])).toBe(true);
+      expect(applies(["  if (items.length) logger.debug(JSON.stringify(items));"], "src/handler.ts")).toBe(true);
+    });
+
+    test("an opener whose closer is an unchanged line does not hide the code after it", () => {
+      expect(applies(["/**", " * Export every item.", "  for (const id of ids) {", "    await fetch(id);", "  }"])).toBe(true);
+    });
   });
 
   describe("does not fire on", () => {
@@ -59,6 +69,24 @@ describe("per-item-work question", () => {
       expect(applies(lines, "docs/sync.md")).toBe(false);
       expect(applies(lines, "web/list.css")).toBe(false);
       expect(applies(lines, ".github/workflows/ci.yml")).toBe(false);
+    });
+
+    test("ordinary UI text that starts with a SQL word", () => {
+      expect(applies(["  const opts = countries.map((c) => <option>{t('Select a country')}</option>);"], "web/Form.tsx")).toBe(false);
+      expect(
+        applies(
+          ["  items.map((i) => <button>{'Update profile'}</button>);", '  rows.map((r) => <li>{"Delete item"}</li>);'],
+          "web/List.tsx",
+        ),
+      ).toBe(false);
+    });
+
+    test("a debug call under a real level guard", () => {
+      expect(applies(["  if (logger.isDebugEnabled()) logger.debug(JSON.stringify(state));"], "src/handler.ts")).toBe(false);
+      expect(applies(["  if (config.debug) {", "    logger.debug(JSON.stringify(state));", "  }"], "src/handler.ts")).toBe(false);
+      expect(applies(["    if logger.isEnabledFor(logging.DEBUG):", "        logger.debug(json.dumps(state))"], "app/handler.py")).toBe(
+        false,
+      );
     });
 
     test("small loops over memory", () => {
@@ -140,7 +168,8 @@ describe("per-item-work question", () => {
   });
 
   test("is linear: hostile long lines stay fast", () => {
-    const line = `for (${"a, ".repeat(160)}of in) ${"fetch".repeat(10)}`;
+    const line = `for (${"a, ".repeat(140)}of in) ${"fetch".repeat(10)}`;
+    expect(line.length).toBeLessThan(500); // a longer line is blanked before any pattern runs
     const started = performance.now();
     for (let i = 0; i < 200; i++) applies(Array.from({ length: 50 }, () => line));
     expect(performance.now() - started).toBeLessThan(2000);
