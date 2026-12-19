@@ -3645,8 +3645,14 @@ export function reviewMetricsOf(result: ReviewResult, scoped: boolean): ReviewMe
   // candidates stay `kept` as unreached, which would read as findings it supported.
   const v = result.verification;
   if (v?.status === "verified" || v?.status === "partial") {
-    const n = (outcome: string) => v.entries.filter((e) => e.outcome === outcome && !e.unreached).length;
-    metrics.verifier = { kept: n("kept"), dropped: n("dropped"), degraded: n("degraded"), moved: n("moved"), inconclusive: v.inconclusive };
+    const reached = v.entries.filter((e) => !e.unreached);
+    const n = (outcome: string) => reached.filter((e) => e.outcome === outcome).length;
+    // Answered inconclusive verdicts and evidence-rejected downgrades both carry `outcome: "degraded"` and
+    // `status: "inconclusive"`; split them by `claimed` so the five buckets are mutually exclusive and never
+    // double-count a finding or leak unreached candidates into `inconclusive`.
+    const degraded = reached.filter((e) => e.outcome === "degraded" && e.claimed !== undefined).length;
+    const inconclusive = reached.filter((e) => e.outcome === "degraded" && e.claimed === undefined).length;
+    metrics.verifier = { kept: n("kept"), dropped: n("dropped"), degraded, moved: n("moved"), inconclusive };
   } else if (v) metrics.verifier = null;
   const e = result.escalation;
   if (e) {
@@ -4960,6 +4966,7 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
   let escalation: ResultEscalation | undefined;
   let squadTasks: SquadTaskTrace[] = [];
   if (options.lead && parts.length > 0 && !refused) {
+    const beforeSquad = costs.length;
     let step: Awaited<ReturnType<typeof adaptiveSquadStep>> | undefined;
     try {
       step = await adaptiveSquadStep(
@@ -4975,6 +4982,12 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
         batchTotal - spent,
       );
     } catch (e) {
+      // Account for any model call `adaptiveSquadStep` already recorded before throwing, so `spentUsd`
+      // matches the `calls` array sent to the spend ledger.
+      for (const c of costs.slice(beforeSquad)) {
+        spent += c.costUsd;
+        usage = addUsage(usage, c.usage);
+      }
       core.warn(`The adaptive squad failed and is skipped: ${e instanceof Error ? e.message : String(e)}`);
     }
     escalation = step?.escalation;
@@ -5053,7 +5066,7 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
         label: `${rankerRun.calls} finding${rankerRun.calls === 1 ? "" : "s"}`,
         model: RANKER_MODEL,
         turns: rankerRun.calls,
-        durationMs: Date.now() - rankerStarted,
+        durationMs: Math.max(0, Date.now() - rankerStarted),
         usage: { ...NO_USAGE, input: rankerRun.inputTokens },
         costUsd: rankerRun.usd,
         terminalReason: rankerRun.status,
@@ -5273,7 +5286,7 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
       calls: costs.length - callsBefore - jevRows,
       callsWithOutput: parts.length,
       turns: reports.reduce((sum, r) => sum + r.turns, 0) + squadTurns,
-      durationMs: Date.now() - started,
+      durationMs: Math.max(0, Date.now() - started),
       stop,
       ...(firstRejection ? { rejection: firstRejection } : {}),
       notices,
@@ -8318,7 +8331,7 @@ export async function runProvider(
       ...(deps.provider.auth ? { auth: deps.provider.auth } : {}),
       model: limits.model,
       turns: 0,
-      durationMs: Date.now() - started,
+      durationMs: Math.max(0, Date.now() - started),
       usage: NO_USAGE,
       costUsd: budgetUsd,
       costKnown: false,
@@ -8352,7 +8365,7 @@ export async function runProvider(
       terminalReason: result.terminalReason,
       turns: result.turns,
       costUsd: result.costUsd,
-      durationMs: result.durationMs,
+      durationMs: Math.max(0, result.durationMs),
       providerError: result.providerError,
       errorText: result.errorText,
       credential: deps.provider.auth,
@@ -8363,7 +8376,7 @@ export async function runProvider(
     ...(deps.provider.auth ? { auth: deps.provider.auth } : {}),
     model: result.model ?? limits.model,
     turns: result.turns,
-    durationMs: result.durationMs,
+    durationMs: Math.max(0, result.durationMs),
     usage: result.usage ?? NO_USAGE,
     costUsd: result.costUsd,
     ...(result.costKnown === false ? { costKnown: false } : {}),

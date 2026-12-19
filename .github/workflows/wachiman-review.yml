@@ -1,5 +1,5 @@
 name: Wachiman review
-# Wachiman reviews its own pull requests with the latest v2 beta engine (pinned to v2.0.0-beta.4
+# Wachiman reviews its own pull requests with the latest v2 beta engine (pinned to v2.0.0-beta.5
 # until the stable @v2 tag exists) via wachiman-platform.yml and the spend ledger.
 # Uses v2 defaults (Patrol v2, Context Graph, Adaptive Squad, Verifier on, memory proposals on,
 # safety fuses $10/$20) with max_daily_runs: 100 and the managed TypeScript LSP.
@@ -11,7 +11,7 @@ on:
 permissions: { contents: read, pull-requests: write, issues: read, actions: read, id-token: write }
 jobs:
   review:
-    uses: niway-dev/wachiman/.github/workflows/wachiman-platform.yml@v2.0.0-beta.4
+    uses: niway-dev/wachiman/.github/workflows/wachiman-platform.yml@v2.0.0-beta.5
     with:
       operator: csdev19
       context_lsp: "on"

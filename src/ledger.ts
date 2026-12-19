@@ -150,8 +150,8 @@ export interface ReviewMetrics {
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const isCount = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v) && v >= 0 && v <= REVIEW_COUNT_MAX;
 const oneOf = <T extends string>(set: readonly T[], v: unknown): v is T => typeof v === "string" && (set as readonly string[]).includes(v);
-const VERSION = /^[A-Za-z0-9._+-]{1,40}$/;
-const EFFORT = /^[A-Za-z0-9_-]{1,20}$/;
+const VERSION = /^[A-Za-z0-9][A-Za-z0-9._+-]{0,39}$/;
+const EFFORT = /^[A-Za-z0-9][A-Za-z0-9_-]{0,19}$/;
 
 /** The counts named by `keys`, or undefined when any is missing or is not a non-negative integer of at most `REVIEW_COUNT_MAX`. */
 function countsOf<K extends string>(raw: unknown, keys: readonly K[]): Record<K, number> | undefined {
