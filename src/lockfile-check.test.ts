@@ -107,7 +107,7 @@ describe("parseBunLock", () => {
     ]);
     const telemetry = parsed.packages.find((p) => p.name === "telemetry-helper");
     expect(telemetry?.line).toBe(lineOf(BUN_LOCK, '"telemetry-helper": ["telemetry-helper@2.3.1"'));
-    expect(parsed.packages.find((p) => p.name === "@types/node")?.dependencies).toEqual(["undici-types"]);
+    expect(parsed.packages.find((p) => p.name === "@types/node")?.dependencies).toEqual([{ name: "undici-types", spec: "~6.0.0" }]);
     expect([...parsed.declared].sort()).toEqual(["@shop/web", "@types/node", "chalk", "left-pad", "shop"]);
     expect(parsed.trusted).toEqual([{ name: "telemetry-helper", line: lineOf(BUN_LOCK, '    "telemetry-helper",') }]);
   });
@@ -187,7 +187,7 @@ describe("lockfileFindings on bun.lock", () => {
     );
   });
 
-  test("a package that is only reachable through an undeclared one is still flagged", () => {
+  test("a package that is only reachable through an undeclared one is flagged once, with the package that reaches it", () => {
     const text = BUN_LOCK.replace(
       '"telemetry-helper": ["telemetry-helper@2.3.1", "", { "bin"',
       '"telemetry-helper": ["telemetry-helper@2.3.1", "", { "dependencies": { "evil-dep": "1.0.0" }, "bin"',
@@ -196,7 +196,9 @@ describe("lockfileFindings on bun.lock", () => {
     const tel = lineOf(text, '"telemetry-helper": ["telemetry-helper@2.3.1"');
     const patch = `@@ -1,0 +${evil},1 @@\n+    "evil-dep": ["evil-dep@1.0.0", "", {}, "sha512-f"],\n@@ -1,0 +${tel},1 @@\n+    "telemetry-helper": [],`;
     const { findings } = lockfileFindings([{ filename: "bun.lock", patch }], read({ "bun.lock": text }));
-    expect(findings.map((f) => f.line)).toEqual([evil, tel]);
+    expect(findings.map((f) => f.line)).toEqual([tel]);
+    expect(findings[0]?.body).toContain("`evil-dep`");
+    expect(evil).toBeLessThan(tel);
   });
 
   test("a trusted entry that is removed and added back (a reorder) is not new", () => {
@@ -215,12 +217,13 @@ describe("lockfileFindings on bun.lock", () => {
     expect(findings.map((f) => f.title)).toEqual([LOCKFILE_MESSAGES.trusted.title]);
   });
 
-  test("a package.json that dropped a dependency makes it undeclared even if the lockfile still lists it", () => {
+  test("a package.json that dropped a dependency makes it a manifest root even if the lockfile still lists it", () => {
     const files = { "bun.lock": BUN_LOCK, "package.json": JSON.stringify({ dependencies: {} }), "apps/web/package.json": "{}" };
     const line = lineOf(BUN_LOCK, '"left-pad": ["left-pad@1.3.0"');
     const patch = `@@ -1,0 +${line},1 @@\n+    "left-pad": ["left-pad@1.3.0", "", {}, "sha512-c"],`;
     const { findings } = lockfileFindings([{ filename: "bun.lock", patch }], read(files));
-    expect(findings.map((f) => f.title)).toEqual([LOCKFILE_MESSAGES.undeclared.title]);
+    expect(findings.map((f) => f.title)).toEqual([LOCKFILE_MESSAGES.manifestRoot.title]);
+    expect(findings[0]?.body).toContain("Workspace manifest: `package.json`. Root: `left-pad`.");
   });
 
   test("a lockfile with no patch cannot be checked and is reported as unchecked", () => {
