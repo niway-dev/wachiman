@@ -137,8 +137,9 @@ the 2026-11-07 Martian bench Wachiman posted 1.5 wrong findings per right one ([
   snippets per question and 8 KB of UTF-8 in all, one snippet per question before any gets two, a snippet two
   questions share shown once. The engine resolves them deterministically from the head: a repo-relative path
   or one relative to the question's file (never outside the head, symlinks that leave it refused, files over
-  256 KB or binary not read), a basename only when exactly one tracked file has it, a symbol only when
-  one bounded `git grep` finds exactly one definition; any ambiguity is final, the reference stays unresolved
+  256 KB or binary not read; a bare file name is tried at the root and beside the question's file first), a
+  basename only when exactly one tracked file has it, a symbol only when one bounded `git grep` finds exactly one
+  definition match; any ambiguity is final, the reference stays unresolved
   and nothing is guessed. The verifier may refute a question on a checked head line, as for any candidate, and
   the prompt says to check the trigger and its consequence before calling a claim supported, and to stay
   `inconclusive` when the evidence is insufficient. A note in the prompt states a reason (unread by size or
