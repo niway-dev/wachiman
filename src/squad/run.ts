@@ -79,7 +79,12 @@ export interface LeadSquadResult {
   /** The tier the squad ran at. */
   tier: Exclude<EscalationTier, "light">;
   findings: Finding[];
+  /** The lead and the specialists together: `leadCostUsd + specialistsCostUsd`. */
   costUsd: number;
+  /** The lead call alone, failed or not; 0 when no lead call ran. */
+  leadCostUsd: number;
+  /** The specialist calls, failed ones included. */
+  specialistsCostUsd: number;
   turns: number;
   usage: TokenUsage;
   /** Model calls made, failed ones included. */
@@ -102,6 +107,8 @@ const none = (status: string, tier: Exclude<EscalationTier, "light">): LeadSquad
   tier,
   findings: [],
   costUsd: 0,
+  leadCostUsd: 0,
+  specialistsCostUsd: 0,
   turns: 0,
   usage: NO_USAGE,
   calls: 0,
@@ -236,11 +243,13 @@ export async function runLeadSquad(input: LeadSquadInput): Promise<LeadSquadResu
     total.calls = 1;
     if (!leadCall.ok) {
       total.costUsd = leadCall.costUsd;
+      total.leadCostUsd = leadCall.costUsd;
       total.status = "the lead call failed";
       input.warn(`The lead squad's lead call failed and the squad is dropped: ${leadCall.error}`);
       return total;
     }
     total.costUsd = leadCall.value.costUsd;
+    total.leadCostUsd = leadCall.value.costUsd;
     total.turns = leadCall.value.turns;
     total.usage = leadCall.value.usage ?? NO_USAGE;
     const lead = parseLead(usable(leadCall.value), input.warn);
@@ -319,6 +328,7 @@ export async function runLeadSquad(input: LeadSquadInput): Promise<LeadSquadResu
     const item = running[i]!;
     if (!answer.ok) {
       total.costUsd += answer.costUsd;
+      total.specialistsCostUsd += answer.costUsd;
       taskTraces.push({
         index: i + 1,
         playbook: item.task.playbook,
@@ -330,6 +340,7 @@ export async function runLeadSquad(input: LeadSquadInput): Promise<LeadSquadResu
       continue;
     }
     total.costUsd += answer.value.costUsd;
+    total.specialistsCostUsd += answer.value.costUsd;
     total.turns += answer.value.turns;
     total.usage = addUsage(total.usage, answer.value.usage ?? NO_USAGE);
     const read = parseSpecialist(usable(answer.value));

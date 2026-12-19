@@ -364,8 +364,12 @@ export interface ResultEscalation {
   cannotTell?: number;
   /** The playbook each specialist was given, in order. */
   playbooks?: string[];
-  /** What the lead and the specialists cost together. */
+  /** What the lead and the specialists cost together: `leadCostUsd + specialistsCostUsd`. */
   costUsd?: number;
+  /** What the lead call cost; 0 when no lead call ran (a direct dispatch) or it failed unpaid. Set with `costUsd`, only when the squad ran. */
+  leadCostUsd?: number;
+  /** What the specialists cost, failed calls included. Set with `costUsd`, only when the squad ran. */
+  specialistsCostUsd?: number;
   /** In a few words, how the squad ended. */
   status?: string;
 }

@@ -170,13 +170,35 @@ const STOP_REASONS: Record<Exclude<ReviewResult["execution"]["stop"], "complete"
   error: "no call returned a review",
 };
 
+const files = (n: number) => (n === 1 ? "1 file" : `${n} files`);
+
+/**
+ * A run can end `complete` with files left out: the review skipped some for a stated reason, or the budget kept the run
+ * from reaching them (`not reached: ... budget`). Both are said apart, so a complete review with skips is not read as a
+ * budget stop: `stop: complete, 2 files skipped: a (generated), b; 1 file not reached, the budget was spent: c`.
+ */
+function completeLine(result: ReviewResult) {
+  const missing = notReviewed(result);
+  if (missing.length === 0) return "stop: complete";
+  const byBudget = (f: { reason?: string }) => f.reason?.startsWith("not reached") === true && /budget/.test(f.reason);
+  const skipped = missing.filter((f) => !byBudget(f));
+  const cut = missing.filter(byBudget);
+  let line = "stop: complete";
+  if (skipped.length > 0) line += `, ${files(skipped.length)} skipped: ${skipped.map(withReason).join(", ")}`;
+  if (cut.length > 0) {
+    const named = `${files(cut.length)} not reached, the budget was spent: ${cut.map((f) => neutralise(f.path)).join(", ")}`;
+    line += skipped.length > 0 ? `; ${named}` : `, ${named}`;
+  }
+  return line;
+}
+
 /**
  * `stop: complete`, or why the run ended early and every file it did not review. A refused call
  * quotes the provider's own text, on one line.
  */
 export function stopLine(result: ReviewResult) {
   const { stop, rejection } = result.execution;
-  if (stop === "complete") return "stop: complete";
+  if (stop === "complete") return completeLine(result);
   let why = STOP_REASONS[stop];
   if (stop === "quota" && rejection?.kind === "rate_limit") why = "the provider kept rate-limiting the calls";
   if (stop === "error" && rejection) why = `the provider refused the call (${rejection.kind}): ${oneLine(rejection.text)}`;

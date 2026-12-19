@@ -6,6 +6,7 @@ import { REVIEW_RESULT_V2, toResultV1 } from "../formats";
 import { annotateUnverified } from "../verify";
 import { AGENT_PROMPT_INTRO, agentPrompt } from "./agent-prompt";
 import { renderJson } from "./json";
+import { stopLine } from "./common";
 import { renderMarkdown } from "./markdown";
 import { renderTerminal } from "./terminal";
 
@@ -267,6 +268,58 @@ describe("a run that stopped early", () => {
       "stop: error — the provider refused the call (auth): Not logged in · Please run /login &lt;!-- x --&gt;; 3 file(s) not reviewed:";
     expect(renderTerminal(r, { agentPrompt: false })).toContain(line);
     expect(renderMarkdown(r, {})).toContain(line);
+  });
+});
+
+describe("a complete run that skipped files, and one a budget cut short", () => {
+  const withSkips = (skipped: { path: string; reason: string }[]): ReviewResult => {
+    const r = local();
+    r.coverage.reviewed = ["apps/api/src/main/session/store.ts"];
+    r.coverage.skipped = skipped;
+    r.coverage.partial = true;
+    r.execution.stop = "complete";
+    return r;
+  };
+
+  test("stop: complete with skipped files says how many were skipped, in both renderings", () => {
+    const r = withSkips([
+      { path: "assets/logo.png", reason: "generated" },
+      { path: "docs/guides/2026-01-01-export-format.md", reason: "too large" },
+    ]);
+    r.coverage.expected = ["apps/api/src/main/session/store.ts", "assets/logo.png", "docs/guides/2026-01-01-export-format.md"];
+    const line = "stop: complete, 2 files skipped: assets/logo.png (generated), docs/guides/2026-01-01-export-format.md (too large)";
+    expect(renderTerminal(r, { agentPrompt: false })).toContain(line);
+    expect(renderMarkdown(r, {})).toContain(line);
+  });
+
+  test("one skipped file is singular, and a complete run with nothing skipped keeps the plain line", () => {
+    const r = withSkips([{ path: "assets/logo.png", reason: "generated" }]);
+    r.coverage.expected = ["apps/api/src/main/session/store.ts", "assets/logo.png"];
+    expect(stopLine(r)).toBe("stop: complete, 1 file skipped: assets/logo.png (generated)");
+    const clean = local();
+    clean.execution.stop = "complete";
+    expect(stopLine(clean)).toBe("stop: complete");
+  });
+
+  test("files the budget kept the run from reaching are named apart from the ones the review skipped", () => {
+    const r = withSkips([
+      { path: "assets/logo.png", reason: "generated" },
+      { path: "src/late.ts", reason: "not reached: the pull request's budget was spent" },
+      { path: "src/cut.ts", reason: "not reached: the call ran out of its budget" },
+    ]);
+    r.coverage.expected = ["apps/api/src/main/session/store.ts", "assets/logo.png", "src/late.ts", "src/cut.ts"];
+    expect(stopLine(r)).toBe(
+      "stop: complete, 1 file skipped: assets/logo.png (generated); 2 files not reached, the budget was spent: src/late.ts, src/cut.ts",
+    );
+  });
+
+  test("a run that stopped on its budget keeps its own stop line", () => {
+    const r = withSkips([{ path: "src/late.ts", reason: "not reached: the pull request's budget was spent" }]);
+    r.coverage.expected = ["apps/api/src/main/session/store.ts", "src/late.ts"];
+    r.execution.stop = "budget";
+    expect(stopLine(r)).toBe(
+      "stop: budget — the run's estimate guard (WACHIMAN_BUDGET_USD) was spent; 1 file(s) not reviewed: src/late.ts",
+    );
   });
 });
 

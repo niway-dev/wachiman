@@ -424,7 +424,21 @@
           "items": { "enum": ["between", "outside", "twice", "settle", "custom"] },
           "description": "The playbook each specialist was given, in order."
         },
-        "costUsd": { "type": "number", "minimum": 0, "description": "What the lead and the specialists cost together." },
+        "costUsd": {
+          "type": "number",
+          "minimum": 0,
+          "description": "What the lead and the specialists cost together: `leadCostUsd + specialistsCostUsd`."
+        },
+        "leadCostUsd": {
+          "type": "number",
+          "minimum": 0,
+          "description": "What the lead call cost; 0 when no lead call ran (a direct dispatch). Present whenever `costUsd` is."
+        },
+        "specialistsCostUsd": {
+          "type": "number",
+          "minimum": 0,
+          "description": "What the specialist calls cost, failed ones included. Present whenever `costUsd` is."
+        },
         "status": { "type": "string", "description": "In a few words, how the squad ended." }
       }
     },
@@ -1136,6 +1150,21 @@
         "costUsd": {
           "type": "number",
           "minimum": 0
+        },
+        "initialCostUsd": {
+          "type": "number",
+          "minimum": 0,
+          "description": "A batch that was retried only: what its first call cost. `initialCostUsd + retryCostUsd` equals `costUsd`."
+        },
+        "retryCostUsd": {
+          "type": "number",
+          "minimum": 0,
+          "description": "A batch that was retried only: what the retry call cost."
+        },
+        "retryTurns": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "A batch that was retried only: the turns the retry call took. `turns` counts both calls."
         }
       }
     },

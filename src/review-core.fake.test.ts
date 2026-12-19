@@ -427,6 +427,41 @@ describe("reviewChange from a ReviewInput", () => {
     expect(capped.requests).toHaveLength(2);
   });
 
+  test("a retried batch splits its spend into the first call and the retry, and the two add up to the batch total", async () => {
+    const input = branchInput({
+      files: [{ filename: "src/a.ts", additions: 2, deletions: 0, patch: "@@ -1,1 +1,3 @@\n const a = 1;\n+const b = 2;\n+const c = 3;" }],
+    });
+    const provider = new FakeProvider([
+      () => ({ costUsd: 0.3, turns: 4, terminalReason: "turns", isError: true }),
+      (request) => ({
+        costUsd: 0.1,
+        turns: 2,
+        structuredOutput: out({ files_reviewed: partFiles(requestPromptText(request)), summary: "ok" }),
+      }),
+    ]);
+    const result = await reviewChange(input, options(), coreDeps(provider).deps);
+    const [batch] = result.batches;
+    expect(batch?.status).toBe("reviewed after a retry");
+    expect(batch?.initialCostUsd).toBeCloseTo(0.3, 9);
+    expect(batch?.retryCostUsd).toBeCloseTo(0.1, 9);
+    expect(batch?.retryTurns).toBe(2);
+    expect((batch?.initialCostUsd ?? 0) + (batch?.retryCostUsd ?? 0)).toBeCloseTo(batch?.costUsd ?? -1, 9);
+    expect(batch?.turns).toBe(6);
+    expect(validate(resultSchema, JSON.parse(JSON.stringify(result)))).toEqual([]);
+  });
+
+  test("a batch with no retry leaves the split fields unset", async () => {
+    const provider = new FakeProvider([
+      (request) => ({ costUsd: 0.2, structuredOutput: out({ files_reviewed: partFiles(requestPromptText(request)), summary: "ok" }) }),
+    ]);
+    const result = await reviewChange(branchInput(), options(), coreDeps(provider).deps);
+    const [batch] = result.batches;
+    expect(batch?.status).toBe("reviewed");
+    expect(batch).not.toHaveProperty("initialCostUsd");
+    expect(batch).not.toHaveProperty("retryCostUsd");
+    expect(batch).not.toHaveProperty("retryTurns");
+  });
+
   test("a run whose room is below the start floor makes no call and stops on its budget", async () => {
     const provider = new FakeProvider([]);
     const result = await reviewChange(branchInput(), options({ totalBudgetUsd: 0.1 }), coreDeps(provider).deps);
