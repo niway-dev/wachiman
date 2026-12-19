@@ -69,6 +69,9 @@ const REQUEST_IDENTITY = new RegExp(
     String.raw`\b(?:req|request|ctx|c)\.(?:request\.|req\.)?(?:body|query|headers)(?:\??\.|\??\.?\[\s*["'])\s*${IDENTITY_FIELD}`,
     // c.req.query("userId"), req.header("x-tenant-id")
     String.raw`\b(?:req|request|ctx|c)\.(?:request\.|req\.)?(?:query|header|cookie)\(\s*["']${IDENTITY_FIELD}`,
+    // Express `req.param("userId")` reads the route, then the body, then the query: the client can set it. A
+    // framework that reads only the route (`c.req.param`, `ctx.req.param`) is not matched.
+    String.raw`(?<![\w$.])(?:req|request)\.param\(\s*["']${IDENTITY_FIELD}`,
     // request.json["tenant_id"], request.args.get("user_id")
     String.raw`\brequest\.(?:json|args|form|data|GET|POST|headers)(?:\.get\(|\[)\s*["']${IDENTITY_FIELD}`,
     // const { userId } = req.body

@@ -44,9 +44,10 @@ const IO_CALL = new RegExp(
 );
 
 // Upper-case SQL only, in its full shape: "Select all" or 'Update profile' in a UI string is not a query. The first
-// line of a multi-line statement (`SELECT id, name` at the end of a template line) counts too.
+// line of a multi-line statement (`SELECT id, "name"` at the end of a template line) counts too, with quoted
+// identifiers but not a quoted word that ends the string (`"SELECT ALL",`).
 const SQL_STRING =
-  /["'\x60]\s*(?:SELECT\s[^"'\x60]*\bFROM\b|SELECT\s[\w*.,\s"]*$|INSERT\s+INTO\b|UPDATE\s+[\w."\x60]+\s+SET\b|DELETE\s+FROM\b)/;
+  /["'\x60]\s*(?:SELECT\s[^"'\x60]*\bFROM\b|SELECT\s(?:[\w*.,\s]|"[\w.]+")*$|INSERT\s+INTO\b|UPDATE\s+[\w."\x60]+\s+SET\b|DELETE\s+FROM\b)/;
 const isIo = (line: string) => IO_CALL.test(line) || SQL_STRING.test(line);
 
 const DEBUG_LOG = /\b(?:logger|log|console|logging|slog|tracing|debug)\.(?:debug|trace|verbose|silly)\s*\(|\b(?:debug|trace|verbose)\s*\(/i;
@@ -56,31 +57,62 @@ const DIAG_VAR =
 const GUARD_WORD = /\b(?:isDebug\w*|debug\w*|trace\w*|verbose\w*|DEBUG\w*|is\w*Enabled\w*|isEnabledFor)\b/;
 const OTHER_GUARD = /\b(?:debug\w*|isDebug\w*|DEBUG\w*)\s*&&|process\.env\.\w*DEBUG\w*/;
 
+/** At most this many `if` words of one line are read, so a hostile line of repeated `if` stays linear. */
+const MAX_IFS = 4;
+
 /**
- * The condition of the first `if` on the line: the balanced parentheses that follow it, or, with none (Python,
- * Ruby), the text up to the first colon outside any parenthesis. One pass, so a guard word that follows a call
- * (`if (getLevel() === DEBUG)`) is found, and the `debug` of `if (ok) logger.debug(...)` is not.
+ * The condition that follows the `if` word at `at`: the balanced parentheses, or, with none (Python, Go, Rust,
+ * Ruby), the text up to the first colon, brace or semicolon outside any parenthesis, or an unbalanced closing
+ * parenthesis. One pass, so a guard word that follows a call (`if (getLevel() === DEBUG)`) is found, and the
+ * `debug` of `if (ok) logger.debug(...)` or of `if ok { log.debug(...) }` is not.
  */
-function ifCondition(line: string): string | undefined {
-  const at = line.search(/\bif\b/);
-  if (at < 0) return undefined;
+function conditionAfter(line: string, at: number): string {
   const rest = line.slice(at + 2);
+  const parenthesised = /^\s*\(/.test(rest);
   let depth = 0;
   for (let i = 0; i < rest.length; i++) {
     const c = rest[i];
     if (c === "(") depth++;
     else if (c === ")") {
       depth--;
-      if (depth === 0 && /^\s*\(/.test(rest)) return rest.slice(0, i + 1);
-    } else if (c === ":" && depth === 0) return rest.slice(0, i);
+      if (depth === 0 && parenthesised) return rest.slice(0, i + 1);
+      if (depth < 0) return rest.slice(0, i);
+    } else if (depth === 0 && !parenthesised && (c === ":" || c === "{" || c === ";")) return rest.slice(0, i);
   }
   return rest;
 }
 
-/** A line whose `if` condition names a log level, or that gates on a debug flag with `&&` or the environment. */
+const STRING_PREFIX = /(?:^|[^\w])[rRbBfFuU]{1,2}$/;
+
+/**
+ * Whether `at` sits inside a string literal of its line. One left-to-right scan that remembers which quote opened
+ * the string and skips escaped characters, so an apostrophe inside `"it's"` or an escaped `\"` does not flip the
+ * state. A `'` right after a word character, `&` or `<` is an apostrophe or a Rust lifetime (`it's`, `&'a`,
+ * `<'a>`), not a quote, unless that word is a Python string prefix (`f'`, `rb'`).
+ */
+function insideString(line: string, at: number): boolean {
+  let open = "";
+  for (let i = 0; i < at; i++) {
+    const c = line[i];
+    if (open) {
+      if (c === "\\") i++;
+      else if (c === open) open = "";
+    } else if (c === '"' || c === "\x60") open = c;
+    else if (c === "'" && (!/[\w&<]/.test(line[i - 1] ?? "") || STRING_PREFIX.test(line.slice(Math.max(0, i - 3), i)))) open = c;
+  }
+  return open !== "";
+}
+
+/** A line with an `if` whose condition names a log level, or that gates on a debug flag with `&&` or the environment. */
 function isLevelGuard(line: string): boolean {
-  const condition = ifCondition(line);
-  return (condition !== undefined && GUARD_WORD.test(condition)) || OTHER_GUARD.test(line);
+  if (OTHER_GUARD.test(line)) return true;
+  let seen = 0;
+  for (const m of line.matchAll(/\bif\b/g)) {
+    if (seen++ >= MAX_IFS) break;
+    if (insideString(line, m.index)) continue;
+    if (GUARD_WORD.test(conditionAfter(line, m.index))) return true;
+  }
+  return false;
 }
 
 export const QUESTION: DataPathQuestion = {
