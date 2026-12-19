@@ -220,6 +220,7 @@ import { containsSecretValue, envSecrets, redactGenericSecrets } from "./secrets
 import { renderReviewBody } from "./review-format/render";
 import { buildView, refusedView, type OwnPromptNotice, type ReviewView } from "./review-format/view";
 import { batchDistributed, distributedResultFields, plainText, verifierDistributed, type DistributedContext } from "./distributed";
+import { gatherVerifyEvidence, type VerifyEvidence } from "./verify-evidence";
 import { isCheckedLockfile, lockfileCheckOf } from "./lockfile-check";
 import { resolveLocalDeps } from "./deps/resolve-local";
 import { countable, settleModelText } from "./sibling-references";
@@ -235,6 +236,7 @@ import {
   verifySchema,
   verificationSegment,
   sectionOf,
+  type Candidate as VerifyCandidate,
   type Snapshots,
   type VerifiedFinding,
   type VerifierVerdict,
@@ -365,6 +367,11 @@ export interface Finding {
   confidence?: Confidence;
   title: string;
   body: string;
+  /**
+   * Set only on a question the hunk ledger promoted: what the claim said the review could not check, as the model wrote it.
+   * It travels to the verifier as data (`WACHIMAN_EXP_VERIFY_EVIDENCE`) and is never posted or recorded.
+   */
+  missingEvidence?: string;
   sources?: FindingSource[];
 }
 
@@ -4309,6 +4316,12 @@ export interface ReviewOptions {
    */
   contractHints?: boolean;
   /**
+   * `WACHIMAN_EXP_VERIFY_EVIDENCE` (experimental, operator environment): the verifier gets bounded head snippets of what a promoted
+   * question names as unchecked and may refute it on a checked head line, and the Patrol v2 ledger prompt says other parts' files are
+   * readable. Absent: off, and every prompt is what it was.
+   */
+  verifyEvidence?: boolean;
+  /**
    * `WACHIMAN_READ_DEPS` (repository-settings opt-in rule), `wachiman local` only: the installed packages the diff imports are read from the
    * checkout's `node_modules` and the Go module cache, read-only. Absent: no package is read and the prompt is unchanged.
    */
@@ -4354,6 +4367,7 @@ export function reviewOptionsOf(config: EngineConfig, totalBudgetUsd: number, pr
     ...(config.contextGraph ? { contextGraph: { bytes: config.contextGraphBytes, lsp: config.contextLsp, local } } : {}),
     ...(config.k9Coverage ? { k9Coverage: true } : {}),
     ...(config.expContractHints ? { contractHints: true } : {}),
+    ...(config.expVerifyEvidence ? { verifyEvidence: true } : {}),
     ...(config.dumpPrompts ? { dumpPrompts: config.dumpPrompts } : {}),
     ...(local && config.provider === "claude-code" && config.expStaticSystemPrompt ? { staticSystemPrompt: true } : {}),
     ...(config.expPrompt === "v1" ? {} : { expPrompt: "v2" as const, patrolV2: true as const }),
@@ -4561,6 +4575,7 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
     ...(k9Units.length > 0 ? { k9Units } : {}),
     ...(options.k9Coverage ? { k9Coverage: true } : {}),
     ...(options.contractHints ? { contractHints: true as const } : {}),
+    ...(options.verifyEvidence ? { verifyEvidence: true as const } : {}),
     ...(options.exec ? { exec: true as const } : {}),
     ...(input.ownPrompt ? { ownPrompt: input.ownPrompt } : {}),
     ...(options.patrolV2 ? { patrolV2: true as const } : {}),
@@ -5080,7 +5095,8 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
     core.log(
       `Sibling references: ${settled.removed} removed: the member was not read, the commit is not its snapshot's, or the line does not exist there.`,
     );
-  const findings: ResultFinding[] = (settled?.findings ?? checked).map((f) => ({
+  // `missingEvidence` is for the verifier's prompt only (WACHIMAN_EXP_VERIFY_EVIDENCE); the result format has no field for it.
+  const findings: ResultFinding[] = (settled?.findings ?? checked).map(({ missingEvidence: _unchecked, ...f }) => ({
     ...f,
     anchor: commentable.get(f.path)?.has(f.line) ? "diff" : "outside",
   }));
@@ -5520,6 +5536,8 @@ async function verifyFindings(
   try {
     // Every sibling snapshot of a distributed-repo run, whichever batch it came from: the premise of a finding may be in one.
     const siblings = verifierDistributed(options.distributed);
+    // `WACHIMAN_EXP_VERIFY_EVIDENCE`: the snippets a promoted question's unchecked text names, resolved from the head and bounded.
+    const evidence = options.verifyEvidence ? verifyEvidenceOf(deps, ctx.headDir, candidates) : undefined;
     const prompt =
       buildVerifyPrompt({
         describe: ctx.describe,
@@ -5529,6 +5547,7 @@ async function verifyFindings(
         candidates,
         files,
         contextGraph: ctx.contextGraph?.block,
+        ...(evidence ? { evidence } : {}),
       }) + siblings.section;
     dir = mkdtempSync(join(tmpdir(), "agent-verify-"));
     const runDir = dir;
@@ -5593,6 +5612,25 @@ async function verifyFindings(
 
 /** The most the matching call may spend (docs/features/repository-memory.md): a small call, since it compares a few findings with a few entries. */
 export const MEMORY_MATCH_BUDGET_USD = 0.25;
+
+/** The snippets for the promoted questions among the verifier's candidates, with one log line; a failure costs only the snippets. */
+function verifyEvidenceOf(deps: CoreDeps, headDir: string, candidates: VerifyCandidate[]): VerifyEvidence | undefined {
+  const questions = candidates.flatMap((c) =>
+    c.finding.missingEvidence ? [{ id: c.id, path: c.finding.path, missingEvidence: c.finding.missingEvidence }] : [],
+  );
+  try {
+    const evidence = gatherVerifyEvidence({ headDir, questions, ...(deps.git ? { io: { git: deps.git } } : {}) });
+    const unresolved = [...evidence.byCandidate.values()].reduce((n, q) => n + q.unresolved, 0);
+    if (questions.length > 0)
+      deps.log(
+        `Verifier evidence: ${evidence.snippets.length} snippet(s) for ${questions.length} question(s), ${evidence.bytes} bytes, ${unresolved} reference(s) unresolved${evidence.omitted > 0 ? `, ${evidence.omitted} left out by the cap` : ""}.`,
+      );
+    return evidence;
+  } catch (error) {
+    deps.warn(`Verifier evidence: skipped (${oneLine(String(error), 160)}); the questions are verified without snippets.`);
+    return undefined;
+  }
+}
 
 /**
  * The matching step of docs/features/repository-memory.md: one call, after discovery and verification, that says which
@@ -6926,6 +6964,8 @@ export interface ReviewContext {
   k9Coverage?: boolean;
   /** `WACHIMAN_EXP_CONTRACT_HINTS`: bridge and channel hints in the evidence, and `<manifest-hints>` in the batch prompt. Absent: neither. */
   contractHints?: true;
+  /** `WACHIMAN_EXP_VERIFY_EVIDENCE`: the Patrol v2 ledger prompt says other parts' files are readable. Absent: it does not. */
+  verifyEvidence?: true;
   /** `local --exec`: the `repro` unit's call gets the bounded shell; no other call does. */
   exec?: true;
   ownPrompt?: OwnPrompt;
@@ -7309,7 +7349,7 @@ export function buildBatchPrompt(
   if (ctx.expPrompt === "v2") {
     // Why: docs/features/patrol.md. Also works with an own prompt that runs instead: the ledger is engine tooling, not patrol's task.
     const ledgerHunks = ctx.patrolV2 ? enumerateHunks(files) : [];
-    const ledger = ledgerHunks.length > 0 ? `\n\n${buildPatrolV2Section(renderHunkList(ledgerHunks))}` : "";
+    const ledger = ledgerHunks.length > 0 ? `\n\n${buildPatrolV2Section(renderHunkList(ledgerHunks), ctx.verifyEvidence === true)}` : "";
     const body = partSectionV2(ctx, files, hasThreads, part, dir, evidence, questions, {
       diffWhere: "at the end of this prompt",
       graph: graph !== "",
@@ -7352,7 +7392,7 @@ Report findings only on this part's files.`
   // Why: docs/features/patrol.md. Off only with `WACHIMAN_EXP_PROMPT=v1`. It also works with an own prompt that
   // runs instead: the ledger is engine tooling, not patrol's task.
   const ledgerHunks = ctx.patrolV2 ? enumerateHunks(files) : [];
-  const patrolV2Section = ledgerHunks.length > 0 ? buildPatrolV2Section(renderHunkList(ledgerHunks)) : "";
+  const patrolV2Section = ledgerHunks.length > 0 ? buildPatrolV2Section(renderHunkList(ledgerHunks), ctx.verifyEvidence === true) : "";
   // `instead` owns the task: see the own-prompt spec, layer 4.
   const promptSections = instead
     ? [ctx.claims ? claimsParagraph(ctx.claims) : "", patrolV2Section].filter(Boolean).join("\n\n")

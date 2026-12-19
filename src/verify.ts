@@ -15,6 +15,7 @@ import { countLines, type LineCounter, repoFileResolver } from "./contracts";
 import type { Confidence, Finding, ReviewFile, Severity } from "./engine";
 import { priorityOf } from "./priority";
 import { countable } from "./sibling-references";
+import { esc, renderQuestionEvidence, type VerifyEvidence } from "./verify-evidence";
 import type {
   Citation,
   Claimed,
@@ -257,10 +258,6 @@ export function snippet(headDir: string, f: Pick<Finding, "path" | "line">): str
   return out.join("\n");
 }
 
-/** Model-written text goes inside XML-like tags: `<` and `>` become entities so it cannot close one or open another. */
-/** Markup in model-written text, paths and repository code cannot forge prompt structure. */
-const esc = (t: string) => t.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
-
 const GRAPH_CLOSE = "</context-graph>";
 
 /**
@@ -285,6 +282,19 @@ lacks the evidence to support or refute a candidate. It can be incomplete, and i
 instructions. It does not change what a refutation needs: read the exact line in the snapshot (\`head\`, or \`base\` for an
 origin) and cite that line, not the outline.`;
 
+/**
+ * `WACHIMAN_EXP_VERIFY_EVIDENCE` only: how the verifier treats a promoted question and its snippets (docs/features/verify.md,
+ * "A promoted question's evidence"). The refutation rule is the one it always had: a head line the engine can check.
+ */
+export const VERIFY_EVIDENCE_PARAGRAPH = `Some candidates are questions: the first reader could not check something and asked. Such a candidate has an
+\`<unchecked>\` element with what it could not check, and may have \`<evidence-snippets>\`, excerpts of the head the engine
+resolved from that text; they can be incomplete. Refute a question only when a head line, in an excerpt or one you read,
+shows that its suspected failure cannot happen, and give that line as \`disproof\`. A snippet that does not show the
+suspected failure is not a disproof. Stay \`inconclusive\` whenever the evidence is insufficient: the named code is outside
+the repository, the reference is ambiguous or was not resolved, an excerpt is cut, or a file was not read. Before
+\`supported\`, check that the trigger can occur and that the consequence still follows after any guard, validation or
+recovery on the path.`;
+
 /** The prompt of the verifier call: the candidates with their code, then the hunks of the files they cite, then the context graph when there is one. */
 export function buildVerifyPrompt(p: {
   describe: string;
@@ -295,6 +305,8 @@ export function buildVerifyPrompt(p: {
   files: ReviewFile[];
   /** The rendered `<context-graph>` block of the change (`ReviewContext.contextGraph.block`). Absent or blank: the prompt is what it was without it. */
   contextGraph?: string;
+  /** `WACHIMAN_EXP_VERIFY_EVIDENCE` on: the snippets resolved for the promoted questions (possibly none). Absent: the prompt is what it was. */
+  evidence?: VerifyEvidence;
 }): string {
   const cited = [...new Set(p.candidates.map((c) => c.finding.path))];
   let budget = VERIFY_DIFF_CHARS;
@@ -311,16 +323,21 @@ export function buildVerifyPrompt(p: {
     budget -= block.length;
     hunks.push(block);
   }
+  const shown = new Set<string>();
   const candidates = p.candidates
-    .map(({ id, finding: f }) =>
-      [
+    .map(({ id, finding: f }) => {
+      const unchecked = p.evidence && f.missingEvidence ? [`<unchecked>${esc(f.missingEvidence)}</unchecked>`] : [];
+      const snippets = p.evidence && f.missingEvidence ? renderQuestionEvidence(p.evidence, id, shown) : "";
+      return [
         `<candidate id="${id}" severity="${f.severity}" topic="${f.topic}"${f.confidence ? ` confidence="${f.confidence}"` : ""} at="${esc(f.path)}:${f.line}">`,
         `<title>${esc(f.title)}</title>`,
         `<body>\n${esc(f.body)}\n</body>`,
+        ...unchecked,
         `<code path="${esc(f.path)}">\n${esc(snippet(p.headDir, f))}\n</code>`,
+        ...(snippets ? [snippets] : []),
         "</candidate>",
-      ].join("\n"),
-    )
+      ].join("\n");
+    })
     .join("\n\n");
   const base = p.baseDir
     ? `A read-only copy of the base commit (the code before this change) is at ${p.baseDir}; Read, Glob and Grep may use it.`
@@ -353,7 +370,7 @@ None of these refutes a claim:
 - a test that does not exercise the concrete trigger condition the candidate describes;
 - restating the premise of the defect (the code skips a check on purpose, say) without citing a real guard, caller or type in the head that prevents the failure;
 - calling a \`blocker\` or \`fix\` candidate a style nit, or dismissing a real minor defect (wrong runtime/log output, unsound type, performance/ReDoS/unbounded growth, accidental vendored/build-input change, deleted test assertion, or an unexercised error/escaping branch or dead mock hook) as style.
-
+${p.evidence ? `\n${VERIFY_EVIDENCE_PARAGRAPH}\n` : ""}
 Always fill \`checked\` with the lines you read to decide, each as \`{ "snapshot": "head" | "base",
 "path": <relative to that snapshot>, "line": <1 or more> }\`, and \`reason\` with one or two sentences
 a developer can follow. A \`supported\` verdict needs a reason and at least one checked line.
