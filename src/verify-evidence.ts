@@ -26,6 +26,8 @@ export const MAX_FILE_BYTES = 256 * 1024;
 /** The most definitions the symbol search looks at, and the longest it may run. */
 export const SYMBOL_RESULTS = 20;
 export const SYMBOL_SEARCH_MS = 2000;
+/** All definition searches of one review together: the engine waits on `git grep`, so the step has its own deadline. */
+export const SYMBOL_BUDGET_MS = 8000;
 /** A line longer than this is cut, so one minified line cannot fill the cap. */
 const MAX_LINE_CHARS = 200;
 /** Characters of `missing_evidence` read, and references taken from it. */
@@ -124,6 +126,8 @@ function definitionPattern(name: string): string {
 
 export interface ResolveIo {
   git: GitRunner;
+  /** The clock for the symbol budget; `Date.now` by default. */
+  now?: () => number;
 }
 
 /**
@@ -135,6 +139,7 @@ export class HeadResolver {
   private readonly resolveFile: (path: string) => string | null;
   private byBase: Map<string, string[]> | null | undefined;
   private readonly symbols = new Map<string, Resolved>();
+  private spentMs = 0;
 
   constructor(
     private readonly headDir: string,
@@ -202,13 +207,19 @@ export class HeadResolver {
   }
 
   private search(name: string): Resolved {
+    // Out of the review's symbol budget a name is not searched: it resolves to nothing, like an ambiguous one.
+    const left = SYMBOL_BUDGET_MS - this.spentMs;
+    if (left <= 0) return { unresolved: true };
+    const now = this.io.now ?? Date.now;
+    const started = now();
     // `-o` prints one row per match, so two definitions on one line are two rows; `--null` ends the file name with a NUL,
     // so a name that holds `:` cannot be read as a path and a line number.
     const run = this.io.git(["grep", "--null", "-n", "-o", "-I", "-E", "--no-recurse-submodules", "-e", definitionPattern(name)], {
       cwd: this.headDir,
-      timeoutMs: SYMBOL_SEARCH_MS,
+      timeoutMs: Math.min(SYMBOL_SEARCH_MS, left),
       maxBytes: 64 * 1024,
     });
+    this.spentMs += Math.max(0, now() - started);
     if (run.timedOut || run.outputCut || run.error || (run.status !== 0 && run.status !== 1)) return { unresolved: true };
     const rows = run.stdout
       .split("\n")
