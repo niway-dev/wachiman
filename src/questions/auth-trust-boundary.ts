@@ -67,8 +67,8 @@ const REQUEST_IDENTITY = new RegExp(
   [
     // req.body.userId, req.query['role'], req.body?.userId, c.req.body.role, ctx.request.headers["x-tenant-id"]
     String.raw`\b(?:req|request|ctx|c)\.(?:request\.|req\.)?(?:body|query|headers)(?:\??\.|\??\.?\[\s*["'])\s*${IDENTITY_FIELD}`,
-    // c.req.query("userId"), req.header("x-tenant-id"), req.param("role")
-    String.raw`\b(?:req|request|ctx|c)\.(?:request\.|req\.)?(?:query|header|param|cookie)\(\s*["']${IDENTITY_FIELD}`,
+    // c.req.query("userId"), req.header("x-tenant-id")
+    String.raw`\b(?:req|request|ctx|c)\.(?:request\.|req\.)?(?:query|header|cookie)\(\s*["']${IDENTITY_FIELD}`,
     // request.json["tenant_id"], request.args.get("user_id")
     String.raw`\brequest\.(?:json|args|form|data|GET|POST|headers)(?:\.get\(|\[)\s*["']${IDENTITY_FIELD}`,
     // const { userId } = req.body

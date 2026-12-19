@@ -39,6 +39,11 @@ describe("auth-trust-boundary question", () => {
       expect(applies(['\tif token != "" {', "\t\tvalidateToken(token)", "\t}"], "internal/auth/auth.go")).toBe(true);
     });
 
+    test("a guard whose check call is inside the 5-line window", () => {
+      const near = Array.from({ length: 4 }, (_, i) => `  const v${i} = ${i};`);
+      expect(applies(["  if (token) setBanner(token);", ...near, "  verifyJwt(token);"], "src/ui.ts")).toBe(true);
+    });
+
     test("bypass shapes beyond the plain `if (proof)`", () => {
       expect(applies(["  if (req.headers.get('authorization')) verifyBearer(req);"], "src/mw.ts")).toBe(true);
       expect(applies(['    if request.headers.get("Authorization"):', "        verify_bearer(request)"], "app/mw.py")).toBe(true);
@@ -139,10 +144,23 @@ describe("auth-trust-boundary question", () => {
     });
 
     test("an unrelated guard, far from any check", () => {
-      // The check call is 5 lines after the guard (inside the window) or 6 lines after it (outside).
+      // The check call is 6 lines after the guard: outside the 5-line window.
       const near = Array.from({ length: 4 }, (_, i) => `  const v${i} = ${i};`);
-      expect(applies(["  if (token) setBanner(token);", ...near, "  verifyJwt(token);"], "src/ui.ts")).toBe(true);
       expect(applies(["  if (token) setBanner(token);", ...near, "  const w = 0;", "  verifyJwt(token);"], "src/ui.ts")).toBe(false);
+    });
+
+    test("a guard beside a check call that names no auth word", () => {
+      expect(applies(["  if (token) setBanner(token);", "  validateInput(form);"], "src/ui.ts")).toBe(false);
+    });
+
+    test("an identity read from a route param", () => {
+      expect(applies(['  const userId = c.req.param("userId");'], "src/routes/orders.ts")).toBe(false);
+    });
+
+    test("a terminator inside a line comment or a glob does not hide the code before it", () => {
+      expect(applies(["/* note", "const userId = req.body.userId;", "// see foo */"], "src/routes/orders.ts")).toBe(true);
+      expect(applies(["/* note", "const userId = req.body.userId;", "const glob = 'src/**/*.ts';"], "src/routes/orders.ts")).toBe(true);
+      expect(applies(['    """', "    userId = request.json['user_id']", '    y = """'], "app/views.py")).toBe(true);
     });
 
     test("a credential write with no flow nearby", () => {

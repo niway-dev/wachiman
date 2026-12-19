@@ -160,15 +160,21 @@ shows the answers in a collapsed "What the change connects to" block. The prompt
 - Both questions share `src/questions/source-lines.ts`: they skip test and spec files (`spec/`,
   `_spec`, `*Test.java` and similar), added lines over 500 characters and comment lines. The added
   lines of all hunks of a file arrive as one list without the context lines, so a block comment or
-  docstring counts only when a later added line holds its closer; an opener with no closer in the
-  added lines hides only its own line, and the code of the next hunks stays visible.
+  docstring counts only when a later added line holds a plausible closer (a line that ends with the
+  terminator, is not a `//` or `#` comment and, for a triple quote, has no `=`, `(` or `{` before it); an
+  opener with no closer in the added lines hides only its own line, and the code of the next hunks
+  stays visible. Two limits remain without hunk boundaries: a lone docstring closer whose opener is an
+  unchanged line is read as an opener when a later added line holds a closer, and a closer that
+  belongs to another comment closes the wrong one. Both only hide code from the hint.
 - `src/questions/per-item-work.ts` needs the I/O call within 12 added lines of the loop header and
   indented deeper than it, before the first line back at the header's depth, so a loop whose body is
   unchanged context is missed. Two shapes fire without a body: an async callback passed to the loop
   (`items.map(async`), and an I/O call on the loop header line itself. An awaited call
   counts only when its name says I/O (`get`, `load`, `read`, `query`, `save` and similar), and a
-  SQL string counts only in upper case and in its full shape (`SELECT ... FROM`, `INSERT INTO`,
-  `UPDATE x SET`, `DELETE FROM`), so UI text such as `'Select all'` does not. A
+  SQL string counts only in upper case and in its full shape (`SELECT ... FROM`, the first line of a
+  multi-line `SELECT`, `INSERT INTO`, `UPDATE x SET`, `DELETE FROM`), so UI text such as `'Select all'`
+  does not; lower-case SQL in a string is missed unless a call such as `.query(` surrounds it. A
   diagnostic counts only when its argument serializes (`JSON.stringify`, `join`, `map`, `.stack`,
   `json.dumps`) outside the block of a debug guard (`if (debug) {`, `isEnabledFor`): the guard word
-  must be in the `if` condition, and the first line back at the guard's depth ends the guard.
+  must be in the `if` condition (its balanced parentheses, or the text before the colon), after a
+  call too (`if (getLevel() === DEBUG)`), and the first line back at the guard's depth ends the guard.
