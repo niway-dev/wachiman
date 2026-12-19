@@ -312,8 +312,9 @@ symbol definitions and references across the whole repository plus files that co
 history, and gives the model definition files, reference files and related files. Nineteen
 languages (TS, TSX, JS, Go, Rust, Java, Kotlin, Swift, Python, Ruby, C, C++, C#, PHP, Scala,
 Elixir, Lua, Bash, CSS); Lite tier and above. That is the risk map of the flow-questions design,
-hosted. Wachi's version runs in the consumer's runner at review time; the model gets a similar
-slice, the code never leaves the consumer's infrastructure. Sources:
+hosted. The Wachiman design builds the index on the consumer's runner at review time and keeps
+it there. The configured model provider receives the code selected for the review. See the
+[architecture's code-sharing rule](../architecture.md#invariants) for current behavior. Sources:
 [docs](https://docs.coderabbit.ai/integrations/code-graph-analysis),
 [changelog](https://docs.coderabbit.ai/changelog/code-graph-analysis); the per-review rebuild
 detail is from a [secondary source](https://theaiengineer.substack.com/p/how-coderabbit-actually-works).
