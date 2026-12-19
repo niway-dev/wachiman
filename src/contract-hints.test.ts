@@ -81,7 +81,7 @@ const CTX: ReviewContext = {
 const PART = { index: 1, total: 2 };
 
 /** Every batch prompt the evidence step can reach, in the released layouts, for the saturating batch. */
-function prompts(options: { contractHints?: boolean } = {}): string {
+function prompts(): string {
   const plan = planEvidence(
     FILES.map((f) => ({ filename: f.filename, addedLines: addedLinesOf(f.patch) })),
     {},
@@ -231,11 +231,52 @@ describe("contract hints: the unmatched line of the slice", () => {
     expect(off.doc.unmatched_bridges_or_channels).toBeUndefined();
   });
 
+  test("collect: a name the batch itself defines, or a search that was cut, is not unmatched", () => {
+    const run = (matches: { file: string; line: number; text: string }[], outputCut = false) => {
+      const files = [
+        {
+          filename: "src/renderer/app.ts",
+          addedLines: ['  ipcRenderer.invoke("save-file", d);', "  window.api.getUser(id);", "  window.api.openCart(id);"],
+        },
+        { filename: "src/main/ipc.ts", addedLines: ['  ipcMain.handle("save-file", save);'] },
+      ];
+      const search: SymbolSearch = (symbol) => {
+        const own = matches.filter((m) => m.text.includes(symbol));
+        return { matches: own, ...(outputCut ? { outputCut: true } : {}) };
+      };
+      const io = { git: () => ({ status: 1, stdout: "" }), readLines: () => [], now: () => 0 };
+      const { doc } = collectEvidence(
+        planEvidence(files, { contractHints: true }),
+        { repoDir: "/h", batchFiles: files.map((f) => f.filename), contractHints: true },
+        io,
+        undefined,
+        search,
+      );
+      return doc.unmatched_bridges_or_channels ?? [];
+    };
+    const own = [
+      { file: "src/renderer/app.ts", line: 1, text: '  ipcRenderer.invoke("save-file", d);' },
+      { file: "src/renderer/app.ts", line: 2, text: "  window.api.getUser(id);" },
+      { file: "src/renderer/app.ts", line: 3, text: "  window.api.openCart(id);" },
+    ];
+    // Only the calling lines: all three are unmatched.
+    expect(run(own).sort()).toEqual(["save-file", "window.api.getUser", "window.api.openCart"]);
+    // The batch's other file also defines two of them, in a shape no line-start pattern sees.
+    const defined = [
+      ...own,
+      { file: "src/main/ipc.ts", line: 1, text: '  ipcMain.handle("save-file", save);' },
+      { file: "src/main/ipc.ts", line: 9, text: '  exposeInMainWorld("api", { getUser: (id) => load(id) });' },
+    ];
+    expect(run(defined)).toEqual(["window.api.openCart"]);
+    // A cut search list is partial: nothing is claimed.
+    expect(run(own, true)).toEqual([]);
+  });
+
   test("render: the line leads the slice and names its limit", () => {
     const slice = renderEvidenceSlice(doc(["window.electronAPI.startFileDrag", "save-file"], true), "/run");
     const lines = slice.split("\n");
     expect(lines[0]).toStartWith("<evidence ");
-    expect(lines[1]).toStartWith("unmatched_bridges_or_channels (a text search found no match");
+    expect(lines[1]).toStartWith("unmatched_bridges_or_channels (a text search found no code line");
     expect(lines[1]).toEndWith("window.electronAPI.startFileDrag, save-file");
     expect(slice.indexOf("unmatched_bridges_or_channels")).toBeLessThan(slice.indexOf("load"));
   });

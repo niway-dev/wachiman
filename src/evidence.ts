@@ -125,7 +125,7 @@ const CHANNEL_CALLEES = words(`
 const PLATFORM_OBJECTS = words(`
   location document history navigator localStorage sessionStorage console performance crypto screen JSON Math Intl
   indexedDB caches self top parent frames opener visualViewport customElements speechSynthesis scheduler Notification
-  Reflect Atomics WebAssembly Object Array Promise Date Number String Symbol URL URLSearchParams Buffer process
+  CSS Reflect Atomics WebAssembly Object Array Promise Date Number String Symbol URL URLSearchParams Buffer process
 `);
 
 // ---------------------------------------------------------------------------------------------
@@ -579,6 +579,14 @@ function definitionPattern(symbol: string) {
   );
 }
 
+/** Whether `text` mentions `name` anywhere but as the argument of a bridge call or an `ipcRenderer` channel call. */
+function mentionsBeyondBridgeCall(text: string, name: string): boolean {
+  const rest = text
+    .replace(BRIDGE_RE, (m, _api: string, method: string) => (method === name ? "" : m))
+    .replace(IPC_CHANNEL_RE, (m, _quote: string, channel: string) => (channel === name ? "" : m));
+  return rest.includes(name);
+}
+
 const IMPORT_LINE = /^\s*(?:import\b|export\s*(?:\*|\{[^}]*\})\s*from\b|from\s+\S+\s+import\b|use\s+\S+;)/;
 
 const clip = (text: string) => text.trimEnd().slice(0, EVIDENCE_CAPS.lineChars);
@@ -651,7 +659,16 @@ export function collectEvidence(
     const others = all.filter((m) => !own.has(m.file) && m !== defMatch && !IMPORT_LINE.test(m.text) && !isCommentLine(m.text));
     if (others.length === 0 && !defMatch) {
       noOther.push(planned.name);
-      if (ctx.contractHints && planned.bridge) unmatched.push(planned.qualifier ?? planned.name);
+      // A cut search list is partial, and a line of the batch that mentions the name other than as the bridge call defines it
+      // (`ipcMain.handle("save-file", …)`, `exposeInMainWorld("api", { getUser })`): neither is an unmatched name.
+      if (
+        ctx.contractHints &&
+        planned.bridge &&
+        !run.outputCut &&
+        !all.some((m) => own.has(m.file) && mentionsBeyondBridgeCall(m.text, planned.name))
+      ) {
+        unmatched.push(planned.qualifier ?? planned.name);
+      }
       continue;
     }
     const callRe = new RegExp(`${escapeRe(planned.name)}\\s*\\(`);
@@ -832,7 +849,7 @@ export function renderEvidenceSlice(doc: EvidenceDoc, dir: string, maxBytes: num
 }
 
 const UNMATCHED_LEAD =
-  "unmatched_bridges_or_channels (a text search found no match outside this part and no definition in it; check that the other side exists before you trust the call):";
+  "unmatched_bridges_or_channels (a text search found no code line outside this part that mentions them, and this part defines none; check that the other side exists before you trust the call):";
 
 /** The line naming bridges and channels nothing else mentions, cut by name to `maxBytes` with the count of the names left out; empty when not even the lead fits. */
 function fitUnmatchedLine(names: string[], maxBytes: number): string {

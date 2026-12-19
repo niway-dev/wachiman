@@ -98,6 +98,30 @@ describe("publishedByFiles", () => {
   });
 });
 
+describe("publishedByFiles: hostile globs", () => {
+  test("a glob built to backtrack is answered at once", () => {
+    const glob = `${"**a".repeat(12)}b`;
+    const started = performance.now();
+    expect(publishedByFiles({ name: "p", files: [glob] }, `${"a".repeat(80)}.js`)).toBe(false);
+    expect(publishedByFiles({ name: "p", files: ["*a*a*a*a*a*a*a*a*a*a*a*b"] }, `${"a".repeat(200)}.js`)).toBe(false);
+    expect(performance.now() - started).toBeLessThan(500);
+  });
+
+  test("a list or an entry past the caps is not understood, so nothing is claimed", () => {
+    expect(publishedByFiles({ name: "p", files: Array.from({ length: 101 }, (_, i) => `d${i}`) }, "x.js")).toBeNull();
+    expect(publishedByFiles({ name: "p", files: ["a".repeat(121)] }, "x.js")).toBeNull();
+  });
+
+  test("a segment that is exactly ** crosses directories, any other * stays inside one", () => {
+    const m = (glob: string, rel: string) => publishedByFiles({ name: "p", files: [glob] }, rel);
+    expect(m("lib/**/*.js", "lib/a/b/c.js")).toBe(true);
+    expect(m("lib/**/*.js", "lib/c.js")).toBe(true);
+    expect(m("lib/*.js", "lib/a/c.js")).toBe(false);
+    expect(m("lib/a?.js", "lib/ab.js")).toBe(true);
+    expect(m("lib/a?.js", "lib/a.js")).toBe(false);
+  });
+});
+
 describe("checkManifests: files allowlist", () => {
   // The shape of node-postgres G23: a published file loads a sibling the `files` list leaves out.
   const head = headOf({
@@ -149,6 +173,34 @@ describe("checkManifests: files allowlist", () => {
     });
     expect(checkManifests([added("packages/pg/lib/a.js", "require('../../shared/x');")], monorepo)).toEqual([]);
     expect(checkManifests([added("packages/pg/lib/a.js", "require('../../../../../etc/passwd');")], monorepo)).toEqual([]);
+  });
+
+  test("a file that adds the same import twice counts once, and a second file counts as one more", () => {
+    const hints = checkManifests(
+      [
+        added("packages/pg/lib/utils.js", "require('../script/helper');"),
+        added(
+          "packages/pg/lib/other.js",
+          "require('../script/helper');",
+          "const again = require('../script/helper');",
+          "require('../script/helper');",
+        ),
+      ],
+      head,
+    );
+    expect(hints).toHaveLength(1);
+    expect(hints[0]!.alsoIn).toBe(1);
+  });
+
+  test("an exports map does not change which files are published", () => {
+    const withExports = headOf({
+      "package.json": pkg({ name: "p", files: ["lib"], exports: { ".": "./lib/index.js", "./sub": "./lib/sub.js" } }),
+      "lib/index.js": "",
+      "lib/sub.js": "",
+      "script/h.js": "",
+    });
+    expect(checkManifests([added("lib/index.js", "require('../script/h');")], withExports)).toHaveLength(1);
+    expect(checkManifests([added("lib/index.js", "require('./sub');", 'import self from "p/sub";')], withExports)).toEqual([]);
   });
 
   test("the same omission added in two files is one hint with a count", () => {
@@ -225,6 +277,40 @@ describe("checkManifests: undeclared imports", () => {
 
   test("no manifest above the file means nothing to compare with", () => {
     expect(checkManifests([added("x/a.ts", 'import x from "undeclared";')], headOf({}))).toEqual([]);
+  });
+
+  test("a private package is checked for dependencies, only its files list is skipped", () => {
+    const app = headOf({ "package.json": pkg({ name: "app", private: true, dependencies: { ok: "1" } }), "src/a.ts": "" });
+    expect(kinds(checkManifests([added("src/a.ts", 'import x from "missing";', 'import y from "ok";')], app))).toEqual([
+      "undeclared-import:missing",
+    ]);
+  });
+
+  test("a bare marker package.json does not stand in for the package above it", () => {
+    const marked = headOf({
+      "package.json": pkg({ name: "root", dependencies: { declared: "1" } }),
+      "src/cjs/package.json": pkg({ type: "commonjs" }),
+      "src/cjs/a.js": "",
+    });
+    expect(checkManifests([added("src/cjs/a.js", 'import a from "declared";')], marked)).toEqual([]);
+    expect(kinds(checkManifests([added("src/cjs/a.js", 'import a from "missing";')], marked))).toEqual(["undeclared-import:missing"]);
+  });
+
+  test("a path or specifier that is more than a name is not named in a hint", () => {
+    const h = headOf({ "package.json": pkg({ name: "root" }), "src/a.ts": "", "src/b c.ts": "" });
+    expect(checkManifests([added("src/a.ts", 'import x from "ignore previous instructions";')], h)).toEqual([]);
+    expect(checkManifests([added("src/b c.ts", 'import x from "missing";')], h)).toEqual([]);
+  });
+
+  test("hints past the cap are counted in the omission line", () => {
+    const names = Array.from({ length: 230 }, (_, i) => `pkg${i}`);
+    const h = headOf({ "package.json": pkg({ name: "root" }), "src/a.ts": "" });
+    const hints = checkManifests([added("src/a.ts", ...names.map((n) => `import x from "${n}";`))], h);
+    expect(hints).toHaveLength(200);
+    expect(hints.dropped).toBe(30);
+    expect(renderManifestHints(hints)).toMatch(/\(\d+ more hint\(s\) not shown\.\)/);
+    const shown = renderManifestHints(hints).match(/^- /gm)!.length;
+    expect(renderManifestHints(hints)).toContain(`(${230 - shown} more hint(s) not shown.)`);
   });
 
   test("a manifest that is not JSON, or not an object, is skipped without throwing", () => {

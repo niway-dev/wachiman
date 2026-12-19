@@ -88,15 +88,15 @@ verifier ([pilot fixes spec](../specs/2026-12-18-reviewbench-pilot-fixes-design.
 
 - **Bridge and channel names with no other side.** The evidence step also extracts `window.<api>.<method>(` and
   `globalThis.<api>.<method>(` calls (DOM and Web builtins such as `window.location` are excluded) and
-  `ipcRenderer` channels of any shape. When a text search finds one outside the batch and no line defines it, the
-  slice starts with an `unmatched_bridges_or_channels` line, inside the same 6 KB cap. Too many names are cut by
+  `ipcRenderer` channels of any shape. When a text search finds none of them outside the batch and no line of the batch defines
+  them, the slice starts with an `unmatched_bridges_or_channels` line, inside the same 6 KB cap. Too many names are cut by
   name, with the count of the ones left out. The search is textual: an alias or a generated file can hide the
   other side.
 - **`<manifest-hints>`.** A pure check (`src/manifest-check.ts`) reads the `package.json` files at the head and
   lists, for imports the batch adds: a relative `require` or `import` of a file the importing package's explicit
   `files` allowlist does not publish, and a bare import no dependency field of the package or of the workspace
-  root declares. Test files, type-only imports, Node builtins, aliases, dynamic requires and private packages are
-  left out. At most 10 hints and 1 KB (UTF-8 bytes), then a count of the rest.
+  root declares. Test files, type-only imports, Node builtins, aliases and dynamic requires are left out, and a private
+  package is checked for dependencies only (it is never published, so its `files` list decides nothing). At most 10 hints and 1 KB (UTF-8 bytes), then a count of the rest.
 
 ## Modes & flags
 
