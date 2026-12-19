@@ -353,12 +353,20 @@ answer with one verdict:
   works as intended today and the finding is purely a style, naming, formatting, or test-implementation
   preference / hypothetical future-refactor concern (such as a passing test that inspects internals or
   asserts source text, or a preference for a cleaner idiom) with no current bug, regression, wrong
-  output/type/build input, performance/security issue, or unexercised failure/edge-case path.
+  output/type/build input, performance/security issue, or unexercised failure/edge-case path — or, for
+  a \`question\` candidate whose sole basis is unverified third-party SDK/dependency internals (asking
+  whether an external package's hook, signature, or runtime behavior works), when in-repo code, types,
+  or tests exercise the integration and show no concrete mismatch (note: a concrete in-repo code path
+  where partial/uninitialized local data returns false or drops state, or a secret/token redaction regex
+  that omits encoded punctuation without an in-repo decoder/re-scrubber, is NOT external-SDK speculation).
   Give \`disproof\`: the head snapshot, path and line of the code that shows it (a guard, a type, a caller,
-  or the working code/test itself for a non-defect style nit). A refutation without a line that exists
-  in the head is not accepted; a base line cannot refute a claim about the head. A claim that is true
-  but was already there before this change is not refuted: see \`supported\` and \`origin\`.
-- \`supported\`: you checked and the claim holds. Leave \`severity\` out unless it is clearly wrong by one
+  or the working code/test itself for a non-defect style nit or verified integration). A refutation without
+  a line that exists in the head is not accepted; a base line cannot refute a claim about the head. A claim
+  that is true but was already there before this change is not refuted: see \`supported\` and \`origin\`.
+- \`supported\`: you checked and the claim holds: there is a concrete changed anchor, reachable trigger,
+  and observable consequence, any claimed alternative callback/config outcome is permitted by the code,
+  and no upstream normalizer/decoder, outer error/span handler, subsequent refresh, or proven identity
+  alias defeats it. Leave \`severity\` out unless it is clearly wrong by one
   step (do not downgrade a concrete bug from \`fix\` to \`consider\` merely because its trigger is rare or
   UI-only). A bug that is true but was already there before this change (the same defect in the base,
   which this change neither causes nor makes reachable or worse) is still \`supported\`, with

@@ -12,7 +12,7 @@ const file = (filename: string, ...added: string[]): ReviewFile => ({
 const ids = (files: ReviewFile[]) => selectQuestions(files).map((q) => q.id);
 
 describe("the registry", () => {
-  test("holds the seven questions once each, in a fixed order", () => {
+  test("holds the eleven questions once each, in a fixed order", () => {
     expect(QUESTIONS.map((q) => q.id)).toEqual([
       "destructive-step",
       "read-error-as-empty",
@@ -21,6 +21,10 @@ describe("the registry", () => {
       "stale-write-back",
       "secret-redaction",
       "log-error-return-success",
+      "effective-configuration",
+      "outcome-accounting",
+      "snapshot-freshness",
+      "error-channel-preservation",
     ]);
   });
 
@@ -85,6 +89,10 @@ describe("selectQuestions", () => {
       "stale-write-back": file("src/main/e.ts", "  await writeIdentity(dir, pendingName);"),
       "secret-redaction": file("src/main/f.py", "SECRETS = re.compile(r'(whsec_)[A-Za-z0-9+/=_-]{32,}')"),
       "log-error-return-success": file("src/main/f.ts", '  logger.error("init failed", err);', "  return true;"),
+      "effective-configuration": file("src/main/g.ts", '  const effectiveMode = opts.mode ?? "fast";', "  config.mode = effectiveMode;"),
+      "outcome-accounting": file("src/main/h.go", "  usedSlots--", "  return cfg.reject(ctx)"),
+      "snapshot-freshness": file("src/main/i.go", '  if !run.AutoDeliver && run.Status != "cancelled" {', "    continue", "  }"),
+      "error-channel-preservation": file("src/main/j.ts", "  } catch (err) {", '    throw new AppError("failed", { cause: err });', "  }"),
     };
     for (const [id, f] of Object.entries(shown)) expect(ids([f])).toContain(id);
   });

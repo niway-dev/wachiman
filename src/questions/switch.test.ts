@@ -51,8 +51,8 @@ const LOOP = file(
 const PLAIN = file("src/a.ts", "export const a = 1;");
 
 describe("the selection, switched on and off", () => {
-  test("the two questions are registered apart from the seven and keep their order", () => {
-    expect(QUESTIONS).toHaveLength(7);
+  test("the two questions are registered apart from the registered ones and keep their order", () => {
+    expect(QUESTIONS).toHaveLength(11);
     expect(EXPERIMENTAL_QUESTIONS.map((q) => q.id)).toEqual(["auth-trust-boundary", "per-item-work"]);
     for (const q of EXPERIMENTAL_QUESTIONS) expect(QUESTIONS.map((r) => r.id)).not.toContain(q.id);
   });
