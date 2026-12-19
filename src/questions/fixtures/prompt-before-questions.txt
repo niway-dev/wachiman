@@ -27,8 +27,7 @@ finding that crosses them. Report findings only on this
 part's files. You do not manage a budget: the harness that runs you enforces its own limits, so
 never shorten your reading to save effort. A file you read and found nothing worth flagging in
 goes in files_reviewed.
-files_skipped is only for a file whose diff below says GitHub sent none: reason "binary" for a
-binary file, "no_diff_and_unreadable" when you could not read it in the repository either.
+files_skipped is only for a file whose diff below says there is none: reason "binary" for a binary file, "no_diff_and_unreadable" when you could not read it in the repository either.
 
 ## Risk facts and judgement
 
@@ -173,8 +172,7 @@ finding that crosses them. Report findings only on this
 part's files. You do not manage a budget: the harness that runs you enforces its own limits, so
 never shorten your reading to save effort. A file you read and found nothing worth flagging in
 goes in files_reviewed.
-files_skipped is only for a file whose diff below says GitHub sent none: reason "binary" for a
-binary file, "no_diff_and_unreadable" when you could not read it in the repository either.
+files_skipped is only for a file whose diff below says there is none: reason "binary" for a binary file, "no_diff_and_unreadable" when you could not read it in the repository either.
 
 /tmp/d/threads.json lists the review threads on this part's files that wait for an answer: the
 owner wrote last. wachi_replies is how many replies Wachiman already wrote in a thread; when it is
@@ -325,8 +323,7 @@ finding that crosses them. Report findings only on this
 part's files. You do not manage a budget: the harness that runs you enforces its own limits, so
 never shorten your reading to save effort. A file you read and found nothing worth flagging in
 goes in files_reviewed.
-files_skipped is only for a file whose diff below says GitHub sent none: reason "binary" for a
-binary file, "no_diff_and_unreadable" when you could not read it in the repository either.
+files_skipped is only for a file whose diff below says there is none: reason "binary" for a binary file, "no_diff_and_unreadable" when you could not read it in the repository either.
 
 ## Risk facts and judgement
 
@@ -465,8 +462,7 @@ finding that crosses them. Report findings only on this
 part's files. You do not manage a budget: the harness that runs you enforces its own limits, so
 never shorten your reading to save effort. A file you read and found nothing worth flagging in
 goes in files_reviewed.
-files_skipped is only for a file whose diff below says GitHub sent none: reason "binary" for a
-binary file, "no_diff_and_unreadable" when you could not read it in the repository either.
+files_skipped is only for a file whose diff below says there is none: reason "binary" for a binary file, "no_diff_and_unreadable" when you could not read it in the repository either.
 
 /tmp/d/threads.json lists the review threads on this part's files that wait for an answer: the
 owner wrote last. wachi_replies is how many replies Wachiman already wrote in a thread; when it is
@@ -612,8 +608,7 @@ finding that crosses them. Report findings only on this
 part's files. You do not manage a budget: the harness that runs you enforces its own limits, so
 never shorten your reading to save effort. A file you read and found nothing worth flagging in
 goes in files_reviewed.
-files_skipped is only for a file whose diff below says GitHub sent none: reason "binary" for a
-binary file, "no_diff_and_unreadable" when you could not read it in the repository either.
+files_skipped is only for a file whose diff below says there is none: reason "binary" for a binary file, "no_diff_and_unreadable" when you could not read it in the repository either.
 
 ## Risk facts and judgement
 
@@ -752,8 +747,7 @@ finding that crosses them. Report findings only on this
 part's files. You do not manage a budget: the harness that runs you enforces its own limits, so
 never shorten your reading to save effort. A file you read and found nothing worth flagging in
 goes in files_reviewed.
-files_skipped is only for a file whose diff below says GitHub sent none: reason "binary" for a
-binary file, "no_diff_and_unreadable" when you could not read it in the repository either.
+files_skipped is only for a file whose diff below says there is none: reason "binary" for a binary file, "no_diff_and_unreadable" when you could not read it in the repository either.
 
 /tmp/d/threads.json lists the review threads on this part's files that wait for an answer: the
 owner wrote last. wachi_replies is how many replies Wachiman already wrote in a thread; when it is

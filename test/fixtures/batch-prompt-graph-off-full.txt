@@ -26,8 +26,7 @@ finding that crosses them. Report findings only on this
 part's files. You do not manage a budget: the harness that runs you enforces its own limits, so
 never shorten your reading to save effort. A file you read and found nothing worth flagging in
 goes in files_reviewed.
-files_skipped is only for a file whose diff below says GitHub sent none: reason "binary" for a
-binary file, "no_diff_and_unreadable" when you could not read it in the repository either.
+files_skipped is only for a file whose diff below says there is none: reason "binary" for a binary file, "no_diff_and_unreadable" when you could not read it in the repository either.
 
 The engine searched the repository head for the symbols this part's added lines call, and lists
 below where else they are used. For every new call into code this part does not change, compare
