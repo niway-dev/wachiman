@@ -4259,8 +4259,9 @@ export interface ReviewOptions {
   /**
    * PR Confidence (docs/features/pr-confidence.md): for a pull request, one small call first lists the claims in its
    * title and body, every batch says which claim each of its files serves, and the engine computes
-   * the grade into `result.fidelity`. Set by the pull request review for a full review only, never
-   * by `reviewOptionsOf`: a local review and an incremental or scoped one have no grade.
+   * the grade into `result.fidelity`. Set by the pull request review for a full review only, and by
+   * `wachiman local --confidence <file>`, which gives a committed change the pull request's title and
+   * body; never by `reviewOptionsOf`. An incremental, scoped or working-tree review has no grade.
    */
   confidence?: { budgetUsd: number };
   /**
@@ -4617,10 +4618,12 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
   const notRun: string[] = [];
   let spent = 0;
   let usage = NO_USAGE;
-  // PR Confidence (docs/features/pr-confidence.md): only a pull request, only when the caller asked. The claims call
-  // comes first so that every batch can say which claim each of its files serves; what it spends
-  // is spent before the batches, so they cannot overspend the pull request's budget.
-  const confidence = change.kind === "pull-request" ? options.confidence : undefined;
+  // PR Confidence (docs/features/pr-confidence.md): only a committed change, only when the caller asked: the pull
+  // request review, or `wachiman local --confidence`, which keeps the change a `branch` (so `ask` finds its stored
+  // run) and gives it the pull request's title and body. The claims call comes first so that every batch can say
+  // which claim each of its files serves; what it spends is spent before the batches, so they cannot overspend the
+  // pull request's budget.
+  const confidence = change.kind !== "working-tree" ? options.confidence : undefined;
   const claimsStep = confidence ? await listClaims(core, options, context, Math.min(confidence.budgetUsd, batchTotal / 4)) : undefined;
   if (claimsStep) {
     spent += claimsStep.costUsd;
