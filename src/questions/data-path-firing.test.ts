@@ -26,6 +26,17 @@ describe("firing on UI, documentation and CI files", () => {
     }
   }
 
+  // Most docs, CI and style files are rejected by their extension before any pattern runs, so the tests above
+  // cannot see what the patterns do with their text. Read the same lines as if every file were source code.
+  const asSource = (files: CorpusFile[]): CorpusFile[] => files.map((f) => ({ filename: "src/corpus.ts", added: f.added }));
+  for (const question of [authTrustBoundary, perItemWork]) {
+    for (const [kind, files] of kinds) {
+      test(`${question.id} fires on under 20% of the ${kind} files even when their text is read as source`, () => {
+        expect(rate(question, asSource(files))).toBeLessThan(0.2);
+      });
+    }
+  }
+
   test("the corpus is large enough for the rate to mean something", () => {
     expect(UI.length).toBeGreaterThanOrEqual(10);
     expect(DOCS.length).toBeGreaterThanOrEqual(10);

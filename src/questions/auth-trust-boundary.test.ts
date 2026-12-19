@@ -39,6 +39,14 @@ describe("auth-trust-boundary question", () => {
       expect(applies(['\tif token != "" {', "\t\tvalidateToken(token)", "\t}"], "internal/auth/auth.go")).toBe(true);
     });
 
+    test("bypass shapes beyond the plain `if (proof)`", () => {
+      expect(applies(["  if (req.headers.get('authorization')) verifyBearer(req);"], "src/mw.ts")).toBe(true);
+      expect(applies(['    if request.headers.get("Authorization"):', "        verify_bearer(request)"], "app/mw.py")).toBe(true);
+      expect(applies(['\tif r.Header.Get("Authorization") != "" {', "\t\tverifyBearer(r)", "\t}"], "internal/mw.go")).toBe(true);
+      expect(applies(["  const ok = !sig || verifySig(sig);"], "src/hook.ts")).toBe(true);
+      expect(applies(["  return verifier ? checkPkce(challenge, verifier) : true;"], "src/oauth.ts")).toBe(true);
+    });
+
     test("a flag that makes authentication optional", () => {
       expect(applies(["  jwt({ secret, credentialsRequired: false })"], "src/server.ts")).toBe(true);
       expect(applies(["const opts = { skipAuth: true };"], "src/server.ts")).toBe(true);
@@ -65,6 +73,22 @@ describe("auth-trust-boundary question", () => {
       expect(applies(["  const isAdmin = ctx.req.headers['x-admin'] ? true : req.query.isAdmin;"], "src/routes/admin.ts")).toBe(true);
       expect(applies(["  tenant = request.json['tenant_id']"], "app/views.py")).toBe(true);
       expect(applies(["  const role = c.req.body.role;"], "src/routes/users.ts")).toBe(true);
+    });
+
+    test("an identity read through a call, a destructuring, `?.` or a header name", () => {
+      expect(applies(['  const userId = c.req.query("userId");'], "src/routes/orders.ts")).toBe(true);
+      expect(applies(['  const tenant = req.header("x-tenant-id");'], "src/routes/orders.ts")).toBe(true);
+      expect(applies(["  const { userId, page } = req.body;"], "src/routes/orders.ts")).toBe(true);
+      expect(applies(["  const role = req.body?.role;"], "src/routes/users.ts")).toBe(true);
+      expect(applies(["  const tenant = req.headers['x-tenant-id'];"], "src/routes/users.ts")).toBe(true);
+      expect(applies(['\tuser := r.Header.Get("X-User-Id")'], "internal/routes/orders.go")).toBe(true);
+      expect(applies(['\tuser := r.URL.Query().Get("user_id")'], "internal/routes/orders.go")).toBe(true);
+    });
+
+    test("a block comment or docstring opened here whose closer is an unchanged line", () => {
+      // The closer is a context line, so the added lines never hold it; the code of the next hunk must still be seen.
+      expect(applies(["/**", " * Verify the proof.", "  if (verifier) await checkPkce(challenge, verifier);"], "src/oauth.ts")).toBe(true);
+      expect(applies(['    """', "    if token is not None:", "        verify_token(token)"], "app/auth.py")).toBe(true);
     });
   });
 
@@ -108,14 +132,17 @@ describe("auth-trust-boundary question", () => {
         false,
       );
       expect(applies(["  if (!token) return reply.code(401).send();", "  await verifyJwt(token);"], "src/mw.ts")).toBe(false);
+      expect(applies(["    if not token:", "        raise Unauthorized()", "    claims = verify_token(token)"], "app/auth.py")).toBe(false);
       expect(applies(["  const [token, setToken] = useState('');", "  if (token) setHeader(token);"], "web/Login.tsx")).toBe(false);
       expect(applies(["  const user = await getUser(session.userId);"], "src/routes/orders.ts")).toBe(false);
       expect(applies(["  const id = req.params.id;", "  const page = req.query.page;"], "src/routes/orders.ts")).toBe(false);
     });
 
     test("an unrelated guard, far from any check", () => {
-      const filler = Array.from({ length: 12 }, (_, i) => `  const v${i} = ${i};`);
-      expect(applies(["  if (token) setCookieBanner(token);", ...filler, "  validateInput(form);"], "src/ui.ts")).toBe(false);
+      // The check call is 5 lines after the guard (inside the window) or 6 lines after it (outside).
+      const near = Array.from({ length: 4 }, (_, i) => `  const v${i} = ${i};`);
+      expect(applies(["  if (token) setBanner(token);", ...near, "  verifyJwt(token);"], "src/ui.ts")).toBe(true);
+      expect(applies(["  if (token) setBanner(token);", ...near, "  const w = 0;", "  verifyJwt(token);"], "src/ui.ts")).toBe(false);
     });
 
     test("a credential write with no flow nearby", () => {

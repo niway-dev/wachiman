@@ -145,14 +145,30 @@ shows the answers in a collapsed "What the change connects to" block. The prompt
 - Tests for the selection and the byte-identical prompt: `src/questions/index.test.ts` and
   `src/questions/prompt-unchanged.test.ts`.
 - `src/questions/auth-trust-boundary.ts` only reads non-test source files. Its presence-only check
-  needs a check call (a name with `verif`, `valid`, `check`, `compar`, `authori[sz]` or
-  `authenticat`) within 5 added lines; a guard whose check lives in unchanged code is missed. A
-  credential write needs a flow word (exchange, callback, logout, revoke, rotate, refresh, login)
-  within 40 added lines. Identity is read only from `body`, `query` and `headers`, not from route
-  params. Added lines over 500 characters, comment lines, block comments and docstrings are ignored (`src/questions/source-lines.ts`, shared with `per-item-work.ts`, which also skips `spec/` and `_spec` files).
+  needs a check call on a line that also names an auth word (`pkce`, `token`, `sig`, `jwt`, `session`
+  and similar): a name with `verif`, `valid`, `check`, `compar`, `authori[sz]`, `authenticat` or
+  `assert`, `timingSafeEqual`, `compare_digest`, `jwt.verify` or `constructEvent`, within 5 added lines.
+  So `if (token)` beside `validateInput(form)` stays silent. It recognises `if (proof)`, `proof &&
+  check(`, `!proof || check(`, `proof ? check(...) : ...`, a header read through `get`/`header` and the
+  Python and Go forms of `if proof:` and `proof != ""`; a mandatory guard (`if (!token)`, `if not
+  token:`) is not a presence-only check. A guard whose check lives in unchanged code is missed, and a
+  proof that is only passed on (`if (verifier) exchange(code, verifier)`, no check call) is not a
+  check. A credential write needs a flow word (exchange, callback, logout, revoke, rotate, refresh,
+  login) within 40 added lines. Identity is read from `body`, `query` and `headers` as a property,
+  a subscript, a call (`c.req.query("userId")`, `req.header("x-tenant-id")`), a destructuring from
+  `req.body` or a Go accessor (`r.Header.Get`, `r.URL.Query().Get`), not from route params.
+- Both questions share `src/questions/source-lines.ts`: they skip test and spec files (`spec/`,
+  `_spec`, `*Test.java` and similar), added lines over 500 characters and comment lines. The added
+  lines of all hunks of a file arrive as one list without the context lines, so a block comment or
+  docstring counts only when a later added line holds its closer; an opener with no closer in the
+  added lines hides only its own line, and the code of the next hunks stays visible.
 - `src/questions/per-item-work.ts` needs the I/O call within 12 added lines of the loop header and
   indented deeper than it, before the first line back at the header's depth, so a loop whose body is
-  unchanged context is missed. An awaited call
+  unchanged context is missed. Two shapes fire without a body: an async callback passed to the loop
+  (`items.map(async`), and an I/O call on the loop header line itself. An awaited call
   counts only when its name says I/O (`get`, `load`, `read`, `query`, `save` and similar), and a
+  SQL string counts only in upper case and in its full shape (`SELECT ... FROM`, `INSERT INTO`,
+  `UPDATE x SET`, `DELETE FROM`), so UI text such as `'Select all'` does not. A
   diagnostic counts only when its argument serializes (`JSON.stringify`, `join`, `map`, `.stack`,
-  `json.dumps`) outside the block of a debug guard (`if (debug) {`, `isEnabledFor`): the first line back at the guard's depth ends it.
+  `json.dumps`) outside the block of a debug guard (`if (debug) {`, `isEnabledFor`): the guard word
+  must be in the `if` condition, and the first line back at the guard's depth ends the guard.

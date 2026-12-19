@@ -28,14 +28,22 @@ Report a finding only with the exact line and a concrete request that passes.`;
 const WINDOW = 40;
 const GUARD_WINDOW = 5;
 
-const PROOF = "(?:verifier|challenge|signature|nonce|csrf|xsrf|hmac|token|secret|otp|auth\\w*|credentials?|bearer|apikey|api_?key)";
-// `if (verifier)`, `if (!!sig && ...)`, `if (req.headers.authorization)`, `if verifier:`, `if verifier is not None`, `if token != ""`, `sig && verify(`
+const PROOF =
+  "(?:verifier|challenge|sig(?![a-z])|signature|nonce|csrf|xsrf|hmac|token|secret|otp|auth\\w*|credentials?|bearer|apikey|api_?key)";
+// `if (verifier)`, `if (!!sig && ...)`, `if (req.headers.authorization)`, `if (req.headers.get("authorization"))`,
+// `if verifier:`, `if verifier is not None`, `if token != ""`, `sig && verify(`, `!sig || verify(sig)`,
+// `verifier ? checkPkce(verifier) : true`. A name starts a match only at the start of its dotted run, so every
+// alternative is one pass over a run, not one per position inside it.
+const CHECK_NAME = "(?:verif|check|valid|compar|authori[sz]|authenticat)";
 const PRESENT_ONLY = new RegExp(
   [
     `\\bif\\s*\\(\\s*(?:!!)?\\s*[\\w$.?\\[\\]'"]*${PROOF}\\w*(?:\\])?\\s*(?:\\)|&&|!==?\\s*(?:undefined|null|""|''))`,
-    `\\bif\\s+(?:not\\s+)?[\\w.]*${PROOF}\\w*\\s*(?::|\\bis\\s+not\\s+None\\b|\\band\\b|!=\\s*(?:""|''|nil|None))`,
+    `\\bif\\s*\\(?\\s*[\\w$.]*\\.(?:get|header|getheader|get_header)\\(\\s*["'][\\w-]*${PROOF}[\\w-]*["']\\s*\\)\\s*(?:\\)|&&|:|\\{|!==?\\s*(?:undefined|null|nil|None|""|''))`,
+    `\\bif\\s+[\\w.]*${PROOF}\\w*\\s*(?::|\\bis\\s+not\\s+None\\b|\\band\\b|!=\\s*(?:""|''|nil|None))`,
     `\\bif\\s+[\\w.]*${PROOF}\\w*\\s*!=\\s*(?:""|nil)\\s*\\{`,
-    `\\b[\\w$.]*${PROOF}\\w*\\s*&&\\s*(?:await\\s+)?[\\w$.]*(?:verif|check|valid|compar|authori[sz]|authenticat)`,
+    `(?<![\\w$.])[\\w$.]*${PROOF}\\w*\\s*&&\\s*(?:await\\s+)?[\\w$.]*${CHECK_NAME}`,
+    `!\\s*[\\w$.]*${PROOF}\\w*\\s*\\|\\|\\s*(?:await\\s+)?[\\w$.]*${CHECK_NAME}`,
+    `(?<![\\w$.])[\\w$.]*${PROOF}\\w*\\s*\\?\\s*(?:await\\s+)?[\\w$.]*${CHECK_NAME}\\w*\\(`,
   ].join("|"),
   "i",
 );
@@ -45,7 +53,8 @@ const VERIFY_OFF =
   /\b(?:verify|verify_ssl|rejectUnauthorized|strictSSL)\s*[:=]\s*(?:false|False)\b|\binsecureSkipVerify\s*[:=]\s*(?:true|True)\b/i;
 const CHECK_CALL =
   /\b\w*(?:verif|validat|check|compar|authori[sz]|authenticat|assert)\w*\s*\(|\btimingSafeEqual\b|\bcompare_digest\b|\bjwt\.verify\b|\bconstructEvent\b/i;
-const CHECK_AUTH_WORD = /pkce|verifier|challenge|signature|nonce|csrf|xsrf|hmac|token|secret|otp|auth|credential|bearer|session/i;
+const CHECK_AUTH_WORD =
+  /pkce|verifier|challenge|sig(?![a-z])|signature|jwt|nonce|csrf|xsrf|hmac|token|secret|otp|auth|credential|bearer|session/i;
 
 const PERSIST =
   /\b(?:writeFile\w*|appendFile\w*|write_text|Bun\.write|setItem|set_cookie|setCookie|res\.cookie|cookies?\.set|save|persist\w*|store\w*|put|insert\w*)\s*\(|\bprocess\.env\.\w+\s*=|\bos\.environ\[[^\]]+\]\s*=|\bset-cookie\b/i;
@@ -53,9 +62,20 @@ const SECRET_NAME = /(?:token|secret|passw(?:or)?d|verifier|credential|api_?key|
 const FLOW_END =
   /\b(?:exchange\w*|callback|log_?out|sign_?out|revoke\w*|rotate\w*|refresh\w*|expire\w*|login|log_?in|authori[sz]e\w*|redeem\w*|consume\w*|single_?use|one_?time|invalidate\w*)\b/i;
 
-const IDENTITY_FIELD = String.raw`(?:user_?id|account_?id|tenant\w*|org_?id|owner\w*|role\w*|is_?admin|admin|permissions?|scopes?)\b`;
+const IDENTITY_FIELD = String.raw`(?:x-)?(?:user[_-]?id|account[_-]?id|tenant\w*|org[_-]?id|owner\w*|role\w*|is[_-]?admin|admin|permissions?|scopes?)\b`;
 const REQUEST_IDENTITY = new RegExp(
-  String.raw`\b(?:req|request|ctx|c)\.(?:req\.)?(?:body|query|headers)(?:\.|\[\s*["'])\s*${IDENTITY_FIELD}|\brequest\.(?:json|args|form|data|GET|POST)(?:\.get\(|\[)\s*["']${IDENTITY_FIELD}`,
+  [
+    // req.body.userId, req.query['role'], req.body?.userId, c.req.body.role, ctx.request.headers["x-tenant-id"]
+    String.raw`\b(?:req|request|ctx|c)\.(?:request\.|req\.)?(?:body|query|headers)(?:\??\.|\??\.?\[\s*["'])\s*${IDENTITY_FIELD}`,
+    // c.req.query("userId"), req.header("x-tenant-id"), req.param("role")
+    String.raw`\b(?:req|request|ctx|c)\.(?:request\.|req\.)?(?:query|header|param|cookie)\(\s*["']${IDENTITY_FIELD}`,
+    // request.json["tenant_id"], request.args.get("user_id")
+    String.raw`\brequest\.(?:json|args|form|data|GET|POST|headers)(?:\.get\(|\[)\s*["']${IDENTITY_FIELD}`,
+    // const { userId } = req.body
+    String.raw`\{[\w$,\s:]{0,100}\b${IDENTITY_FIELD}[\w$,\s:]{0,100}\}\s*=\s*(?:req|request|ctx\.request)\.(?:body|query|headers)\b`,
+    // Go: r.Header.Get("X-User-Id"), r.URL.Query().Get("user_id"), r.FormValue("role")
+    String.raw`\b(?:r|req|request)\.(?:Header\.Get|URL\.Query\(\)\.Get|FormValue|PostFormValue)\(\s*"${IDENTITY_FIELD}`,
+  ].join("|"),
   "i",
 );
 
