@@ -271,7 +271,7 @@ export function checkManifests(files: readonly ManifestFile[], io: ManifestIo): 
   };
 
   const found = new Map<string, ManifestHint>();
-  let dropped = 0;
+  const droppedKeys = new Set<string>();
   const filesOf = new Map<string, Set<string>>();
   const seen = new Map<string, ManifestHint | null>();
   /** One hint per (kind, manifest, target); the other files that add it are counted once each. */
@@ -279,7 +279,7 @@ export function checkManifests(files: readonly ManifestFile[], io: ManifestIo): 
     const key = `${hint.kind}\u0000${hint.manifest}\u0000${hint.target}`;
     const known = found.get(key);
     if (!known) {
-      if (found.size >= MAX_HINTS) dropped++;
+      if (found.size >= MAX_HINTS) droppedKeys.add(key);
       else {
         found.set(key, { ...hint, file: filename });
         filesOf.set(key, new Set([filename]));
@@ -307,7 +307,7 @@ export function checkManifests(files: readonly ManifestFile[], io: ManifestIo): 
     if (hint) record(hint, filename);
   }
   const hints: ManifestHints = [...found.values()];
-  if (dropped > 0) hints.dropped = dropped;
+  if (droppedKeys.size > 0) hints.dropped = droppedKeys.size;
   return hints;
 }
 
