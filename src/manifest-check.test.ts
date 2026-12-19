@@ -313,6 +313,17 @@ describe("checkManifests: undeclared imports", () => {
     expect(renderManifestHints(hints)).toContain(`(${230 - shown} more hint(s) not shown.)`);
   });
 
+  test("a hint past the cap that repeats is counted once", () => {
+    const names = Array.from({ length: 205 }, (_, i) => `pkg${i}`);
+    const files: Record<string, string> = { "package.json": pkg({ name: "root" }) };
+    for (let i = 0; i < 40; i++) files[`src/f${i}.ts`] = "";
+    const lines = names.map((n) => `import x from "${n}";`);
+    const repeated = Array.from({ length: 40 }, (_, i) => added(`src/f${i}.ts`, ...lines, `import y from "${names[204]}";`));
+    const hints = checkManifests(repeated.flat(), headOf(files));
+    expect(hints).toHaveLength(200);
+    expect(hints.dropped).toBe(5);
+  });
+
   test("a manifest that is not JSON, or not an object, is skipped without throwing", () => {
     expect(checkManifests([added("a.ts", 'import x from "undeclared";')], headOf({ "package.json": "{ not json" }))).toEqual([]);
     expect(checkManifests([added("a.ts", 'import x from "undeclared";')], headOf({ "package.json": "[1]" }))).toEqual([]);
