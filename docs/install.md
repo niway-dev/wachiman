@@ -215,7 +215,7 @@ Only the operator's comments count, unless `askers` allows collaborators to ask 
 
 | You write | What happens |
 | --- | --- |
-| `/wachiman review` | Reviews what changed since the last complete, unscoped review. With no such review yet, it reviews the whole pull request. |
+| `/wachiman review` | Reviews what changed since the last unscoped review, plus the files a partial one did not reach. With no such review yet, it reviews the whole pull request. |
 | `/wachiman review --mode patrol` | A full review of the current head, not only what is new since the last review, and it runs even when the head was already reviewed. It changes no file. `/wachiman detective` is a retired word that does the same, with a notice ([review modes](configuration.md#review-modes)). |
 | `/wachiman review src/auth docs/notes.md` | Reviews only those changed files or directories (an exact path or a directory prefix, not a glob). |
 | `/wachiman` followed by a question | Answers it as one pull request comment. One model call over the diff and the latest review, capped by `answer_budget_usd`. Each file and line reference it makes is checked against the head and linked there. |
@@ -230,7 +230,7 @@ pull request from then on, including ones opened earlier.
 
 - **A push starts a review of the new commits.** The template lists `synchronize`, and the
   `review_on_push` input is `true` by default, so each push to an open pull request is reviewed
-  (only the commits new since the last complete review), and each push can spend up to
+  (only the commits new since the last review, plus the files a partial review did not reach), and each push can spend up to
   `budget_usd`. A caller written before [review on every push](features/review-on-push.md) lists only `opened` and `ready_for_review`:
   bumping the pin does not add `synchronize`, so edit the caller. To review only on request,
   remove `synchronize` or pass `review_on_push: false` ([reviews.md](reviews.md#reviews-on-push)).

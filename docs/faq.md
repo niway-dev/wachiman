@@ -67,8 +67,8 @@ and the pull request, except the optional spend ledger (only when you set `ledge
 [on-your-machine.md](on-your-machine.md#the-spend-ledger)), the settings and profiles you create under the Wachiman home, the [usage log](usage-log.md) that `wachiman local`, `loop`, `ask` and the drafting call of `memory seed` always write (figures, file paths and branch names, no code, kept on your machine only), and the optional local history: off by default for `wachiman local`, where you enable it with `--history`, and always written by `wachiman loop`. The history
 is saved under the Wachiman home (`~/.wachiman/history`) on your machine only, with a rebuildable SQLite index beside the run files. What persists between runs is:
 
-- Each complete review ends with a hidden line recording the commit it covered; the next review
-  reads it from the pull request's own review history.
+- Each unscoped review ends with a hidden line recording the commit it covered (a partial one also records
+  the files it did not reach); the next review reads it from the pull request's own review history.
 - Threads and replies are ordinary GitHub review comments.
 - An optional memory that you write and keep in your repository: Markdown files in `.wachiman/memory/`,
   read from the base commit on every review. A convention in it is added to the review prompt; an

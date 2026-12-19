@@ -110,9 +110,9 @@ are in [costs.md](costs.md).
 
 | When | What happens |
 | --- | --- |
-| A pull request opens ready for review, or leaves draft | A review in batches; after a complete, unscoped review, later requests cover only what changed since it |
+| A pull request opens ready for review, or leaves draft | A review in batches; after an unscoped review, later requests cover only what changed since it, plus the files a partial one did not reach |
 | A push to an open pull request (`synchronize`) | Review of only the commits new since the last review; a rebase with no change in the pull request's lines posts one line and calls no model. Each push can spend up to `WACHIMAN_BUDGET_USD`; remove `synchronize` from the trigger to opt out |
-| The operator comments `/wachiman review` | A review of what changed since the last complete, unscoped review; when it has work to do, it also answers the replies in its open threads |
+| The operator comments `/wachiman review` | A review of what changed since the last unscoped review, plus the files a partial one did not reach; when it has work to do, it also answers the replies in its open threads |
 | `/wachiman review <path>…` | A review of those paths only; words that name no changed file are ignored |
 | Any other `/wachiman …` by the operator | The question is answered as a comment |
 | A batch hits its limit, or the pull request's budget is spent | The review posts what ran; batches that did not run are listed as not reviewed and the review is "partial" |

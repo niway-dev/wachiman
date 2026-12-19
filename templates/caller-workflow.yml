@@ -25,7 +25,7 @@ name: Wachiman review
 #     that asks a question after the command word is answered under itself. Remove the
 #     `pull_request_review_comment` trigger below to turn it off.
 #   - `on-demand`: when the repository owner comments on a pull request:
-#     `/wachiman review` re-reviews what changed since the last complete, unscoped review and,
+#     `/wachiman review` re-reviews what changed since the last unscoped review (plus the files a partial one did not reach) and,
 #     when that review has work to do, answers the owner's replies in the open threads;
 #     `/wachiman review <path>…` reviews only those paths; any other `/wachiman …` comment is a
 #     question, answered as a comment.
