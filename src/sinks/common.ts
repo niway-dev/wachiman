@@ -170,13 +170,33 @@ const STOP_REASONS: Record<Exclude<ReviewResult["execution"]["stop"], "complete"
   error: "no call returned a review",
 };
 
+const files = (n: number) => (n === 1 ? "1 file" : `${n} files`);
+
+/** `stop: complete`, then the files left out in up to three clauses: skipped (a stated reason), not reached (the budget), not reviewed (no call accounted for them). */
+function completeLine(result: ReviewResult) {
+  const missing = notReviewed(result);
+  const notReached = (f: { reason?: string }) => f.reason?.startsWith("not reached") === true;
+  const budget = (f: { reason?: string }) => notReached(f) && /budget/.test(f.reason ?? "");
+  const skipped = missing.filter((f) => f.reason !== undefined && !notReached(f));
+  const cut = missing.filter(budget);
+  const lost = missing.filter((f) => !skipped.includes(f) && !cut.includes(f));
+  const named = (list: typeof missing, plain: boolean) => list.map((f) => (plain ? neutralise(f.path) : withReason(f))).join(", ");
+  const clauses = [
+    skipped.length > 0 ? `${files(skipped.length)} skipped: ${named(skipped, false)}` : "",
+    cut.length > 0 ? `${files(cut.length)} not reached, the budget was spent: ${named(cut, true)}` : "",
+    lost.length > 0 ? `${files(lost.length)} not reviewed: ${named(lost, false)}` : "",
+  ].filter((c) => c !== "");
+  if (clauses.length === 0) return "stop: complete";
+  return `stop: complete, ${clauses.join("; ")}`;
+}
+
 /**
  * `stop: complete`, or why the run ended early and every file it did not review. A refused call
  * quotes the provider's own text, on one line.
  */
 export function stopLine(result: ReviewResult) {
   const { stop, rejection } = result.execution;
-  if (stop === "complete") return "stop: complete";
+  if (stop === "complete") return completeLine(result);
   let why = STOP_REASONS[stop];
   if (stop === "quota" && rejection?.kind === "rate_limit") why = "the provider kept rate-limiting the calls";
   if (stop === "error" && rejection) why = `the provider refused the call (${rejection.kind}): ${oneLine(rejection.text)}`;

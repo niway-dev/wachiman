@@ -308,6 +308,48 @@ describe("standard: a claim the hunk ledger could not prove sends the lead, and 
     expect(validate(resultSchema, JSON.parse(JSON.stringify(result)))).toEqual([]);
   });
 
+  test("the result splits the squad's spend into the lead and the specialists, and the two add up to the squad's cost", async () => {
+    const provider = new SquadProvider({
+      patrol: patrolAnswer({ hunk_ledger: unprovenLedger() }),
+      lead: () => ({ structuredOutput: { escalate: true, reason: "worth a look", tasks: [task()] }, costUsd: 0.2 }),
+      specialist: () => ({ structuredOutput: breaks(), costUsd: 0.3 }),
+    });
+    const result = await reviewChange(input(), options(), coreDeps(provider).deps);
+    const e = result.escalation;
+    expect(e?.leadCostUsd).toBeCloseTo(0.2, 9);
+    expect(e?.specialistsCostUsd).toBeCloseTo(0.3, 9);
+    expect((e?.leadCostUsd ?? 0) + (e?.specialistsCostUsd ?? 0)).toBeCloseTo(e?.costUsd ?? -1, 9);
+    expect(validate(resultSchema, JSON.parse(JSON.stringify(result)))).toEqual([]);
+  });
+
+  test("a lead that gave no usable answer, or whose call died, is the whole squad's cost, and a light change records no split", async () => {
+    const unusable = new SquadProvider({
+      patrol: patrolAnswer({ hunk_ledger: unprovenLedger() }),
+      lead: () => ({ costUsd: 0.4, isError: true, terminalReason: "error" }),
+    });
+    const e = (await reviewChange(input(), options(), coreDeps(unusable).deps)).escalation;
+    expect(e?.leadCostUsd).toBeCloseTo(0.4, 9);
+    expect(e?.specialistsCostUsd).toBe(0);
+    expect(e?.costUsd).toBeCloseTo(0.4, 9);
+    const died = new SquadProvider({
+      patrol: patrolAnswer({ hunk_ledger: unprovenLedger() }),
+      lead: () => {
+        throw new Error("the lead call crashed");
+      },
+    });
+    const gone = (await reviewChange(input(), options(), coreDeps(died).deps)).escalation;
+    expect(gone?.leadCostUsd).toBeGreaterThan(0);
+    expect(gone?.specialistsCostUsd).toBe(0);
+    expect(gone?.costUsd).toBeCloseTo(gone?.leadCostUsd ?? -1, 9);
+    const light = new SquadProvider({ patrol: patrolAnswer() });
+    const files: FileSpec[] = [
+      { filename: "docs/guide.md", patch: "@@ -1,1 +1,2 @@\n # Guide\n+More words.", text: "# Guide\nMore words.\n" },
+    ];
+    const docs = (await reviewChange(input(files), options(), coreDeps(light).deps)).escalation;
+    expect(docs).not.toHaveProperty("leadCostUsd");
+    expect(docs).not.toHaveProperty("specialistsCostUsd");
+  });
+
   test("a lead that finds nothing to ask costs one call and starts no specialist", async () => {
     const provider = new SquadProvider({
       patrol: patrolAnswer({ hunk_ledger: unprovenLedger() }),

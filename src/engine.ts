@@ -1205,6 +1205,12 @@ export interface BatchReport {
   status: string;
   turns: number;
   costUsd: number;
+  /** A retried batch only: what its first call cost; `initialCostUsd + retryCostUsd` is `costUsd`. */
+  initialCostUsd?: number;
+  /** A retried batch only: what the retry call cost. */
+  retryCostUsd?: number;
+  /** A retried batch only: the turns the retry call took; `turns` counts both calls. */
+  retryTurns?: number;
 }
 
 /** The new-side line numbers a review comment can target: added and context lines. */
@@ -4704,6 +4710,7 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
                 : "returned no review";
     let turns = first.turns;
     let cost = first.costUsd;
+    let split: Pick<BatchReport, "initialCostUsd" | "retryCostUsd" | "retryTurns"> | undefined;
 
     // One retry with only the files the first pass left unaccounted for, in the same slot.
     const gaps = callGaps(batch.files, first);
@@ -4735,6 +4742,7 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
       out.usage = addUsage(out.usage, retry.usage);
       turns += retry.turns;
       cost += retry.costUsd;
+      split = { initialCostUsd: first.costUsd, retryCostUsd: retry.costUsd, retryTurns: retry.turns };
       noteRejection(retry.rejection);
       if (retry.rejection) out.rejections.push(retry.rejection);
       if (retry.budget || retry.stopped) out.anyLimit = true;
@@ -4761,7 +4769,7 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
       if (refused) out.rejectedFiles.push(...firstFileGaps.map((f) => f.filename));
       else if (first.stopped !== "timeout") out.budgetCut.push(...firstFileGaps.map((f) => f.filename));
     }
-    out.report = { ...out.report, status, turns, costUsd: cost };
+    out.report = { ...out.report, status, turns, costUsd: cost, ...split };
     return out;
   };
 
@@ -5303,6 +5311,8 @@ function escalationRecord(gate: Escalation, squad?: LeadSquadResult): ResultEsca
           cannotTell: squad.cannotTell,
           playbooks: squad.playbooks,
           costUsd: squad.costUsd,
+          leadCostUsd: squad.leadCostUsd,
+          specialistsCostUsd: squad.specialistsCostUsd,
           status: squad.status,
         }
       : {}),
