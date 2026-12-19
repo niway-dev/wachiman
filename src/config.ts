@@ -284,6 +284,13 @@ export interface EngineConfig {
    */
   expVerifyEvidence: boolean;
   /**
+   * `WACHIMAN_EXP_QUESTIONS` (`1`, `true`, `0`, `false`; unset means off): experimental. Two more data-path questions
+   * (`auth-trust-boundary`, `per-item-work`) are asked of batches whose added lines show their patterns
+   * (docs/features/review-questions.md). Off, selection and every prompt are what they were.
+   * Operator environment only; never read from `.wachiman.yml`. Any other value leaves it off.
+   */
+  expQuestions: boolean;
+  /**
    * `WACHIMAN_EXP_PROMPT` (`v1` or `v2`; unset or empty means `v2`): Patrol v2 is the lean adversarial prompt plus the
    * checked hunk ledger. `v1` is the rollback to the pre-2.0 prompt without the ledger. Operator environment only; never
    * read from `.wachiman.yml`. Any other value is a usage error.
@@ -552,6 +559,7 @@ export function loadConfig(env: Env, warn: (line: string) => void = console.erro
   const expStaticRaw = env.WACHIMAN_EXP_STATIC_SYSTEM_PROMPT;
   const expContractHintsRaw = env.WACHIMAN_EXP_CONTRACT_HINTS?.trim();
   const expVerifyEvidenceRaw = env.WACHIMAN_EXP_VERIFY_EVIDENCE?.trim();
+  const expQuestionsRaw = env.WACHIMAN_EXP_QUESTIONS?.trim();
   const adaptiveSquadRaw = get("ADAPTIVE_SQUAD");
   if (adaptiveSquadRaw !== undefined && !["0", "1", "true", "false"].includes(adaptiveSquadRaw)) {
     throw new UsageError(`WACHIMAN_ADAPTIVE_SQUAD must be 1, true, 0 or false (unset means on), got "${adaptiveSquadRaw}".`);
@@ -668,6 +676,7 @@ export function loadConfig(env: Env, warn: (line: string) => void = console.erro
     expStaticSystemPrompt: expStaticRaw === "1" || expStaticRaw === "true",
     expContractHints: expContractHintsRaw === "1" || expContractHintsRaw === "true",
     expVerifyEvidence: expVerifyEvidenceRaw === "1" || expVerifyEvidenceRaw === "true",
+    expQuestions: expQuestionsRaw === "1" || expQuestionsRaw === "true",
     ...(expPromptRaw ? { expPrompt: expPromptRaw as ExpPromptVersion } : {}),
     ledgerUrl,
     dailyBudgetUsd: get("DAILY_BUDGET_USD") === undefined ? undefined : number("DAILY_BUDGET_USD", 0),
