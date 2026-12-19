@@ -57,6 +57,22 @@ function report(output: string, exitCode: number): number {
   return kept.length > 0 ? 1 : exitCode !== 0 && !/error TS/.test(output) ? exitCode : 0;
 }
 
+/**
+ * The store migrates through Reylo's synchronous storage runner, which never loads the WebAssembly deploy engine
+ * that a client `migrate()` uses. Reylo's default build of `#deploy-module` inlines that engine (about 1.2 MB), so
+ * resolve it to the stand-in Reylo ships for Workers, which holds none (docs/features/usage-store-build.md).
+ */
+function noDeployEngine(): Bun.BunPlugin {
+  return {
+    name: "reylo-no-deploy-engine",
+    setup(b) {
+      b.onResolve({ filter: /^#deploy-module$/ }, () => ({
+        path: join(root, "node_modules", "reylo", "src", "migrate-module-worker.js"),
+      }));
+    },
+  };
+}
+
 async function build() {
   const result = await Bun.build({
     entrypoints: [join(usage, "store-entry.ts")],
@@ -65,7 +81,8 @@ async function build() {
     target: "bun",
     minify: false,
     sourcemap: "none",
-    plugins: [reylo()],
+    // Reylo types its plugin for esbuild only since 0.12; Bun.build runs the same esbuild-shaped plugin API.
+    plugins: [reylo() as unknown as Bun.BunPlugin, noDeployEngine()],
   });
   if (!result.success) throw new Error(result.logs.map(String).join("\n"));
   const store = readFileSync(join(scratch, "store.js"));
