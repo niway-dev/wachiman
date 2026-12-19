@@ -356,14 +356,27 @@ history turned on, result `/2` and a stop rule. The CLI never edits code: an age
 wachiman loop --base main --repo-dir ~/src/app   # starts a loop; round 1 reviews the whole range
 wachiman loop --repo-dir ~/src/app               # continues it: reviews only the commits since the last round
 wachiman loop --max-rounds 5 --format json
+wachiman loop --summary --publish                # prints the loop's summary and posts it on the branch's pull request
 ```
 
-- **State** is kept per branch beside the history (`~/.wachiman/history/<repo>/loops/`): the base,
-  the head of each round and the findings seen. `--base` always starts a new loop; `--history
-  --forget` removes the state with the history.
-- **Flags:** `--base`, `--max-rounds <n>` (default 3), `--max-depth`, `--format terminal|json`,
-  `--profile`, `--verify|--no-verify`, `--distributed-repo|--no-distributed-repo`, `--sibling <dir>`,
-  `--repo-dir`. It takes no paths, `--commit` or `--from`.
+- **State** is kept per branch beside the history (`~/.wachiman/history/<repo>/loops/`), as
+  `wachiman.loop-state/2`: the base, the findings seen with the round that first reported each, and per
+  round its head and what its review reported about itself (the range it read, the Wachiman version,
+  the reviewer and verifier models with their effort, the API-equivalent cost, the time, how many
+  findings and how many new). A verifier that was skipped or failed is recorded as such, never as the
+  verifier that ran. A `/1` state from an earlier version still reads; its rounds say `not recorded`.
+  `--history --forget` removes the state with the history.
+- **Continuing:** a call continues the branch's loop when the loop has the same base (compared as the
+  commit the branch forked from) and its last round's head is still in the history of HEAD, with or
+  without `--base`, and even after the loop converged: the next round reviews the commits since that
+  head and the totals carry over. `--max-rounds` limits one pass, the rounds since the loop last
+  converged or started. Another base, or a rebase or forced push that dropped the last round, starts a
+  fresh loop with `--base` and says why; without `--base` it is a usage error. A converged loop with no
+  commit since is reported again with no review call and no new round.
+- **Flags:** `--base`, `--max-rounds <n>` (default 3, per pass), `--max-depth`,
+  `--format terminal|json|markdown`, `--profile`, `--verify|--no-verify`,
+  `--distributed-repo|--no-distributed-repo`, `--sibling <dir>`, `--summary`,
+  `--publish|--no-publish`, `--agent <name>`, `--repo-dir`. It takes no paths, `--commit` or `--from`.
 - **Distributed-repo mode:** the three mode flags mean what they mean in `local` and follow its exit-2
   rules; each round passes them to its review exactly as `local` would, so the per-user default in
   `~/.wachiman/workspaces.json` applies the same way. With no flag and no default, no sibling is read. A
@@ -380,13 +393,31 @@ wachiman loop --max-rounds 5 --format json
   so any edit to the file releases the finding. 🟡 and ⚪ are listed and never count. A call with no new commit makes no review call and still counts as a round.
 - **Output:** the round, what keeps the loop open (with ids), what no longer does and why
   (`probably-fixed`, `refuted`, `judged wrong`), the notes, and the outcome. `--format json` prints
-  `wachiman.loop-round/1`.
+  `wachiman.loop-round/1`, which carries `passRound`, the call's place in the current pass, beside
+  `round`.
+- **Summary:** `--format markdown` runs the round and prints the "Review summary — local" comment
+  instead of the report (the outcome goes to stderr; the exit code is the round's). `--summary` prints
+  it for the loop as it stands, with no round, no model call and nothing written; it takes no round
+  option. The comment is rendered by code from the loop state and the verdicts, never typed by an
+  agent, so the rounds, the ranges and the cost cannot be miscounted: the reviewer and models per
+  round, the findings and what became of each, what needs the developer's judgment, and the total
+  cost and time, with `not recorded` (never zero) for a round that has no data. Text a model or a
+  person wrote is escaped: no tag, mention, live link, image or `#123` cross-reference. `--agent`
+  (or `WACHIMAN_AGENT`) names the agent that posts it; otherwise it says the user did.
+- **Publishing** is opt-in. `--publish`, or `publish_loop_summary: true` in `.wachiman.yml` read at
+  the merge-base (never from the head under review), posts the summary with `gh` on the branch's one
+  open pull request after each call, or edits in place the comment the signed-in account posted
+  before. It never edits another account's comment and never targets a pull request from a fork that
+  shares the branch name. A summary whose findings came from a review that read a non-public sibling
+  is never published. `--no-publish` overrides the setting. A failed publish is said on stderr and
+  never changes a round's exit code.
 - A converged loop has read the whole range once and the fix commits after it; the outcome says so.
   A stop is never an approval.
 
 Exit codes: 0 converged; 10 findings still open; 11 stopped without converging (`round cap`, or
-`review failed` after the review call failed twice); 2 a usage error (no loop open, detached HEAD, an
-unknown flag); 130 after Ctrl-C.
+`review failed` after the review call failed twice); 2 a usage error (no loop open, a loop that
+cannot continue, detached HEAD, an unknown flag); 130 after Ctrl-C. With `--summary`: 0 printed (and
+published when asked), 1 printed but the publish failed.
 
 ### `ask`
 
