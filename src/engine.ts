@@ -4710,7 +4710,6 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
                 : "returned no review";
     let turns = first.turns;
     let cost = first.costUsd;
-    // Set only when a retry call ran: a batch with no retry has no split to report.
     let split: Pick<BatchReport, "initialCostUsd" | "retryCostUsd" | "retryTurns"> | undefined;
 
     // One retry with only the files the first pass left unaccounted for, in the same slot.
