@@ -7370,7 +7370,10 @@ export function buildBatchPrompt(
     const ledgerHunks = ctx.patrolV2 ? enumerateHunks(files) : [];
     const obligationSummary =
       ledgerHunks.length > 0 && ctx.ownPrompt?.runs !== "instead" ? renderLedgerObligations(resolveObligations(questions, files)) : "";
-    const ledger = ledgerHunks.length > 0 ? `\n\n${buildPatrolV2Section(renderHunkList(ledgerHunks), obligationSummary, ctx.verifyEvidence === true)}` : "";
+    const ledger =
+      ledgerHunks.length > 0
+        ? `\n\n${buildPatrolV2Section(renderHunkList(ledgerHunks), obligationSummary, ctx.verifyEvidence === true)}`
+        : "";
     const body = partSectionV2(ctx, files, hasThreads, part, dir, evidence, questions, {
       diffWhere: "at the end of this prompt",
       graph: graph !== "",
@@ -7414,7 +7417,8 @@ Report findings only on this part's files.`
   // runs instead: the ledger is engine tooling, not patrol's task.
   const ledgerHunks = ctx.patrolV2 ? enumerateHunks(files) : [];
   const obligationSummary = ledgerHunks.length > 0 && !instead ? renderLedgerObligations(resolveObligations(questions, files)) : "";
-  const patrolV2Section = ledgerHunks.length > 0 ? buildPatrolV2Section(renderHunkList(ledgerHunks), obligationSummary, ctx.verifyEvidence === true) : "";
+  const patrolV2Section =
+    ledgerHunks.length > 0 ? buildPatrolV2Section(renderHunkList(ledgerHunks), obligationSummary, ctx.verifyEvidence === true) : "";
   // `instead` owns the task: see the own-prompt spec, layer 4.
   const promptSections = instead
     ? [ctx.claims ? claimsParagraph(ctx.claims) : "", patrolV2Section].filter(Boolean).join("\n\n")
