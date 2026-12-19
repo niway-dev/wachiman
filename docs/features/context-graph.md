@@ -1,11 +1,12 @@
 ---
 title: Context graph
 description: An outline built once per review from the parsed head, going from each changed symbol to what its changed lines use, the receiver's fields and locks, callers and tests, placed before every batch's prompt; on by default.
-lastVerified: 2026-12-12
+lastVerified: 2026-12-18
 paths:
   - src/context-graph/
   - src/syntax/
   - src/evidence.ts
+  - src/manifest-check.ts
   - src/prompt-dump.ts
 ---
 
@@ -79,6 +80,24 @@ the [record](../research/2026-12-12-context-graph-record.md).
 8. The same syntax index serves `memory check`, which asks whether an entry's named symbols exist
    (`src/memory/ast-assist.ts`).
 
+## Contract hints
+
+Behind `WACHIMAN_EXP_CONTRACT_HINTS` (off by default), two hints name where a change meets something its own diff
+cannot show. Both are hints in the batch prompt; neither is a finding, because an engine-authored finding skips the
+verifier ([pilot fixes spec](../specs/2026-12-18-reviewbench-pilot-fixes-design.md#decisions), decision 3).
+
+- **Bridge and channel names with no other side.** The evidence step also extracts `window.<api>.<method>(` and
+  `globalThis.<api>.<method>(` calls (DOM and Web builtins such as `window.location` are excluded) and
+  `ipcRenderer` channels of any shape. When a text search finds none of them outside the batch and no line of the batch defines
+  them, the slice starts with an `unmatched_bridges_or_channels` line, inside the same 6 KB cap. Too many names are cut by
+  name, with the count of the ones left out. The search is textual: an alias or a generated file can hide the
+  other side.
+- **`<manifest-hints>`.** A pure check (`src/manifest-check.ts`) reads the `package.json` files at the head and
+  lists, for imports the batch adds: a relative `require` or `import` of a file the importing package's explicit
+  `files` allowlist does not publish, and a bare import no dependency field of the package or of the workspace
+  root declares. Test files, type-only imports, Node builtins, aliases and dynamic requires are left out, and a private
+  package is checked for dependencies only (it is never published, so its `files` list decides nothing). At most 10 hints and 1 KB (UTF-8 bytes), then a count of the rest.
+
 ## Modes & flags
 
 | Flag / Mode | Default | Precedence & scope | What changes when ON | Retire when |
@@ -86,6 +105,7 @@ the [record](../research/2026-12-12-context-graph-record.md).
 | `WACHIMAN_CONTEXT_GRAPH` / `context_graph` | on | `local --context-graph` / `--no-context-graph`, then the variable, then `context_graph` in `.wachiman.yml`, then on. Both modes | The outline is built and added; evidence is trimmed for covered files | When its gate fails (see Decisions) |
 | `WACHIMAN_CONTEXT_GRAPH_BYTES` | `24576` | Environment; only with the graph on | The byte budget of the rendered block | Not planned |
 | `WACHIMAN_CONTEXT_LSP` | `auto` | Environment; only with the graph on | See [context graph language server](context-graph-lsp.md) | Not planned |
+| `WACHIMAN_EXP_CONTRACT_HINTS` | off | Operator environment only, never `.wachiman.yml`; `1`/`true` on, any other value off. Both modes | The slice leads with unmatched bridges and channels, and the batch prompt gains `<manifest-hints>` | When a matched-base measurement promotes or rejects it |
 | `WACHIMAN_DUMP_PROMPTS` | unset | Environment, both modes | Every prompt sent is written to the directory (`src/prompt-dump.ts`) | Not planned |
 
 ## Contracts
@@ -122,6 +142,12 @@ the [record](../research/2026-12-12-context-graph-record.md).
   decision 5). *Reopen when:* a language without a vendored grammar becomes most of the reviewed pull requests,
   or, after the contract-trace measurement, at least three uncredited high-severity findings in Python, Java or
   Rust PRs needed a used definition the graph would have supplied (add those grammars).
+- **Contract hints are hints, behind a switch, and start from names the batch calls.** The pilot's misses at the edge of
+  a change (an unregistered bridge method, a file the `files` list leaves out) are hard to see in a diff and cheap to
+  check by text. *Rejected:* an engine-authored finding (it skips the verifier, and monorepo hoisting, aliases and
+  optional plugins make a manifest an incomplete witness); running the extraction with the switch off (the
+  12-symbol cap would then drop a name it used to keep, so the off state stays byte for byte). *Reopen when:* a
+  matched-base measurement shows the hints misleading the review more often than they help.
 - **Names with 50 or more references are dropped, not capped:** 420 of 625 listed sites were under such names.
 - **On by default before its gate ran.** The owner turned it on on 2026-12-06; the gate is a check on the
   default, not a condition for it, as for the [verifier](verify.md). *Reopen when:* the gate fails twice on

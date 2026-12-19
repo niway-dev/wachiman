@@ -118,6 +118,16 @@ const CHANNEL_CALLEES = words(`
   removeAllListeners postMessage publish subscribe listen dispatchEvent
 `);
 
+/**
+ * DOM and Web objects a `window.<name>.<method>(` or `globalThis.<name>.<method>(` call reaches: platform builtins, never a
+ * bridge the application exposes (`WACHIMAN_EXP_CONTRACT_HINTS`, docs/features/context-graph.md).
+ */
+const PLATFORM_OBJECTS = words(`
+  location document history navigator localStorage sessionStorage console performance crypto screen JSON Math Intl
+  indexedDB caches self top parent frames opener visualViewport customElements speechSynthesis scheduler Notification
+  CSS Reflect Atomics WebAssembly Object Array Promise Date Number String Symbol URL URLSearchParams Buffer process
+`);
+
 // ---------------------------------------------------------------------------------------------
 // Step 1: symbols
 // ---------------------------------------------------------------------------------------------
@@ -132,6 +142,11 @@ export interface CalledSymbol {
   qualifier?: string;
   /** Occurrences in the lines given. */
   count: number;
+  /**
+   * Set only with `contractHints`: a `window.<api>.<method>` or `globalThis.<api>.<method>` host-bridge call, or an
+   * `ipcRenderer` channel. With none of them found, or with the switch off, it is absent.
+   */
+  bridge?: true;
 }
 
 const IDENT = "[A-Za-z_$][\\w$]*";
@@ -142,6 +157,11 @@ const CHANNEL_SHAPE = "[A-Za-z][\\w]*(?:[-:.][\\w]+)+";
 const CHANNEL_ARG_RE = new RegExp(`(${IDENT})\\s*\\(\\s*(["'])(${CHANNEL_SHAPE})\\2`, "g");
 const CHANNEL_CONST_RE = new RegExp(`\\b\\w*(?:channel|event)\\w*\\s*[:=]\\s*(["'])(${CHANNEL_SHAPE})\\1`, "gi");
 const STRING_RE = /"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'/g;
+/** `window.electronAPI.startFileDrag(`, `globalThis.bridge?.open(`: the host exposes `electronAPI` to the page. */
+const BRIDGE_RE = new RegExp(`(?<![\\w$.])(?:window|globalThis)\\.(${IDENT})(?:\\?\\.|\\.)(${IDENT})\\s*\\(`, "g");
+/** `ipcRenderer.invoke("save-file"`, `window.electron.ipcRenderer.send('ping'`: any plain channel name, not only the `a-b:c` shape. */
+const IPC_CHANNEL_RE =
+  /\bipcRenderer\s*\.\s*(?:invoke|send|sendSync|sendTo|on|once|off|addListener|removeListener|removeAllListeners)\s*\(\s*(["'])([\w:.\-/]{2,64})\1/g;
 
 const isCommentLine = (line: string) => /^\s*(?:\/\/|\/\*|\*|#)/.test(line);
 
@@ -190,7 +210,7 @@ export function definedSymbols(addedLines: string[]): Set<string> {
  * The call-like names in `addedLines`, minus keywords, builtins and names those lines define.
  * Order of first appearance; counts are per name.
  */
-export function extractCalledSymbols(addedLines: string[]): CalledSymbol[] {
+export function extractCalledSymbols(addedLines: string[], opts: { contractHints?: boolean } = {}): CalledSymbol[] {
   const defined = definedSymbols(addedLines);
   const found = new Map<string, CalledSymbol>();
   const note = (symbol: Omit<CalledSymbol, "count">) => {
@@ -205,6 +225,7 @@ export function extractCalledSymbols(addedLines: string[]): CalledSymbol[] {
       known.qualified = true;
       known.qualifier = symbol.qualifier;
     }
+    if (symbol.bridge) known.bridge = true;
   };
 
   for (const raw of addedLines) {
@@ -237,6 +258,28 @@ export function extractCalledSymbols(addedLines: string[]): CalledSymbol[] {
       const qualified = dots > 0 && !own;
       note({ name, kind: "call", qualified, qualifier: qualified ? chain : undefined });
     }
+
+    // Behind `WACHIMAN_EXP_CONTRACT_HINTS` only: a name the existing pass drops (`globalThis` is a builtin head) or cannot call
+    // a bridge, and the plain channels of `ipcRenderer`. Off, nothing below runs, so extraction and the 12-symbol cap are unchanged.
+    if (!opts.contractHints) continue;
+    for (const m of line.matchAll(BRIDGE_RE)) {
+      const [, api, method] = m;
+      if (PLATFORM_OBJECTS.has(api) || KEYWORDS.has(method) || BUILTIN_METHODS.has(method) || CHANNEL_CALLEES.has(method)) continue;
+      if (method.length < 3 || method.length > 64 || defined.has(method) || /^to[A-Z]/.test(method)) continue;
+      const head = m[0].match(/^(window|globalThis)/)![1];
+      const key = `call:${method}`;
+      const known = found.get(key);
+      if (known) {
+        known.bridge = true;
+        continue;
+      }
+      note({ name: method, kind: "call", qualified: true, qualifier: `${head}.${api}.${method}`, bridge: true });
+    }
+    for (const m of raw.matchAll(IPC_CHANNEL_RE)) {
+      const known = found.get(`channel:${m[2]}`);
+      if (known) known.bridge = true;
+      else note({ name: m[2], kind: "channel", qualified: true, bridge: true });
+    }
   }
   return [...found.values()];
 }
@@ -266,6 +309,8 @@ export interface PlannedSymbol {
   /** The batch's files whose added lines use it. */
   files: string[];
   occurrences: number;
+  /** A host-bridge call or an `ipcRenderer` channel (`extractCalledSymbols`, `contractHints` only). */
+  bridge?: true;
 }
 
 export interface EvidencePlan {
@@ -285,7 +330,7 @@ export interface EvidencePlan {
  */
 export function planEvidence(
   files: EvidenceFileInput[],
-  opts: { maxSymbols?: number; channelOnly?: (filename: string) => boolean } = {},
+  opts: { maxSymbols?: number; channelOnly?: (filename: string) => boolean; contractHints?: boolean } = {},
 ): EvidencePlan {
   const max = opts.maxSymbols ?? EVIDENCE_CAPS.symbols;
   const sources = files.filter((f) => isSourceFile(f.filename));
@@ -293,8 +338,9 @@ export function planEvidence(
   const merged = new Map<string, PlannedSymbol>();
   for (const file of sources) {
     const channelsOnly = opts.channelOnly?.(file.filename) === true;
-    for (const s of extractCalledSymbols(file.addedLines)) {
-      if (channelsOnly && s.kind !== "channel") continue;
+    for (const s of extractCalledSymbols(file.addedLines, { contractHints: opts.contractHints })) {
+      // A bridge call is not in the graph's call links either: it is searched whatever the graph covers.
+      if (channelsOnly && s.kind !== "channel" && !s.bridge) continue;
       if (s.kind === "call" && defined.has(s.name)) continue;
       const key = `${s.kind}:${s.name}`;
       const known = merged.get(key);
@@ -306,11 +352,13 @@ export function planEvidence(
           qualifier: s.qualifier,
           files: [file.filename],
           occurrences: s.count,
+          ...(s.bridge ? { bridge: true as const } : {}),
         });
         continue;
       }
       known.files.push(file.filename);
       known.occurrences += s.count;
+      if (s.bridge) known.bridge = true;
       if (s.qualified && !known.qualified) {
         known.qualified = true;
         known.qualifier = s.qualifier;
@@ -430,6 +478,11 @@ export interface EvidenceDoc {
   no_other_matches: string[];
   /** Candidates not searched: over the symbol cap, over the time box, or dropped to fit the file cap. */
   not_searched: string[];
+  /**
+   * Only with `contractHints`: host-bridge calls and `ipcRenderer` channels the batch's added lines use that no other file
+   * mentions and no line defines (a text search; it can miss an alias or a generated file). Absent when none, or with the switch off.
+   */
+  unmatched_bridges_or_channels?: string[];
   /** Why `status` is `truncated`, or what went wrong, in words. */
   notes: string[];
 }
@@ -526,6 +579,14 @@ function definitionPattern(symbol: string) {
   );
 }
 
+/** Whether `text` mentions `name` anywhere but as the argument of a bridge call or an `ipcRenderer` channel call. */
+function mentionsBeyondBridgeCall(text: string, name: string): boolean {
+  const rest = text
+    .replace(BRIDGE_RE, (m, _api: string, method: string) => (method === name ? "" : m))
+    .replace(IPC_CHANNEL_RE, (m, _quote: string, channel: string) => (channel === name ? "" : m));
+  return rest.includes(name);
+}
+
 const IMPORT_LINE = /^\s*(?:import\b|export\s*(?:\*|\{[^}]*\})\s*from\b|from\s+\S+\s+import\b|use\s+\S+;)/;
 
 const clip = (text: string) => text.trimEnd().slice(0, EVIDENCE_CAPS.lineChars);
@@ -546,7 +607,7 @@ function excerptOf(lines: string[], line: number): string[] {
  */
 export function collectEvidence(
   plan: EvidencePlan,
-  ctx: { repoDir: string; batchFiles: string[] },
+  ctx: { repoDir: string; batchFiles: string[]; contractHints?: boolean },
   io: EvidenceIo = defaultEvidenceIo,
   caps: { wallClockMs?: number; callSites?: number } = {},
   search: SymbolSearch = gitSymbolSearch(io, ctx.repoDir),
@@ -560,6 +621,7 @@ export function collectEvidence(
   const warnings: string[] = [];
   const entries: EvidenceEntry[] = [];
   const noOther: string[] = [];
+  const unmatched: string[] = [];
   const notSearched = [...plan.omitted];
   if (plan.omitted.length > 0) notes.push(`${plan.omitted.length} more candidate symbol(s) beyond the cap of ${EVIDENCE_CAPS.symbols}.`);
   const lineCache = new Map<string, string[] | null>();
@@ -597,6 +659,16 @@ export function collectEvidence(
     const others = all.filter((m) => !own.has(m.file) && m !== defMatch && !IMPORT_LINE.test(m.text) && !isCommentLine(m.text));
     if (others.length === 0 && !defMatch) {
       noOther.push(planned.name);
+      // A cut search list is partial, and a line of the batch that mentions the name other than as the bridge call defines it
+      // (`ipcMain.handle("save-file", …)`, `exposeInMainWorld("api", { getUser })`): neither is an unmatched name.
+      if (
+        ctx.contractHints &&
+        planned.bridge &&
+        !run.outputCut &&
+        !all.some((m) => own.has(m.file) && mentionsBeyondBridgeCall(m.text, planned.name))
+      ) {
+        unmatched.push(planned.qualifier ?? planned.name);
+      }
       continue;
     }
     const callRe = new RegExp(`${escapeRe(planned.name)}\\s*\\(`);
@@ -648,6 +720,7 @@ export function collectEvidence(
     no_other_matches: noOther,
     not_searched: notSearched,
     notes,
+    ...(unmatched.length > 0 ? { unmatched_bridges_or_channels: unmatched } : {}),
   };
   return { doc, warnings };
 }
@@ -737,7 +810,8 @@ const SLICE_SITES = 2;
 export function renderEvidenceSlice(doc: EvidenceDoc, dir: string, maxBytes: number = EVIDENCE_CAPS.sliceBytes): string {
   // A symbol with no other call site (its definition sits in the batch) adds nothing to compare.
   const listed = doc.symbols.filter((e) => e.call_sites.length > 0);
-  if (listed.length === 0) return "";
+  const unmatched = doc.unmatched_bridges_or_channels ?? [];
+  if (listed.length === 0 && unmatched.length === 0) return "";
   const head = `<evidence provenance="text_match" status="${doc.status}">\n`;
   const tail = (omitted: number) =>
     `${omitted > 0 ? `(${omitted} more symbol(s) not shown here.) ` : ""}Full list: ${dir}/evidence.json\n</evidence>`;
@@ -759,6 +833,10 @@ export function renderEvidenceSlice(doc: EvidenceDoc, dir: string, maxBytes: num
     blocks.push(defang(lines.join("\n")));
   }
   let used = bytesOf(head) + bytesOf(tail(blocks.length));
+  // The unmatched names go first, inside the same cap: when they do not fit whole, the last names are left out and counted.
+  const unmatchedLine = unmatched.length > 0 ? fitUnmatchedLine(unmatched, maxBytes - used - 1) : "";
+  const lead = unmatchedLine ? `${defang(unmatchedLine)}\n` : "";
+  used += bytesOf(lead);
   const kept: string[] = [];
   for (const block of blocks) {
     const cost = bytesOf(block) + 1;
@@ -766,8 +844,24 @@ export function renderEvidenceSlice(doc: EvidenceDoc, dir: string, maxBytes: num
     kept.push(block);
     used += cost;
   }
-  if (kept.length === 0) return "";
-  return `${head}${kept.join("\n")}\n${tail(blocks.length - kept.length)}`;
+  if (kept.length === 0 && !lead) return "";
+  return `${head}${lead}${kept.join("\n")}${kept.length > 0 ? "\n" : ""}${tail(blocks.length - kept.length)}`;
+}
+
+const UNMATCHED_LEAD =
+  "unmatched_bridges_or_channels (a text search found no code line outside this part that mentions them, and this part defines none; check that the other side exists before you trust the call):";
+
+/** The line naming bridges and channels nothing else mentions, cut by name to `maxBytes` with the count of the names left out; empty when not even the lead fits. */
+function fitUnmatchedLine(names: string[], maxBytes: number): string {
+  const shown = names.map((n) => (n.length > 96 ? `${n.slice(0, 96)}…` : n));
+  for (let keep = shown.length; keep >= 0; keep--) {
+    const left = shown.length - keep;
+    let line = UNMATCHED_LEAD;
+    for (let i = 0; i < keep; i++) line += `${i === 0 ? " " : ", "}${shown[i]}`;
+    if (left > 0) line += ` (${left} more not shown)`;
+    if (bytesOf(line) <= maxBytes) return line;
+  }
+  return "";
 }
 
 /** One line for the run log: symbols found, call sites kept, bytes of the file, milliseconds. */

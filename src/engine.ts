@@ -187,6 +187,7 @@ import {
   type GitRunner,
   type SymbolSearch,
 } from "./evidence";
+import { checkManifests, headManifestIo, renderManifestHints } from "./manifest-check";
 import {
   attributionLogLine,
   buildCandidateTraces,
@@ -4302,6 +4303,12 @@ export interface ReviewOptions {
   /** `WACHIMAN_K9_COVERAGE`: every K9 call returns `checked_sites` and its prompt asks for them. Absent: off, and the K9 calls are what they were. */
   k9Coverage?: boolean;
   /**
+   * `WACHIMAN_EXP_CONTRACT_HINTS` (experimental, operator environment): the evidence names host-bridge calls and IPC channels
+   * that nothing else mentions, and a pure manifest check adds `<manifest-hints>` to the batch prompt. Absent: off, and the
+   * extraction, the selection and every prompt are what they were.
+   */
+  contractHints?: boolean;
+  /**
    * `WACHIMAN_READ_DEPS` (repository-settings opt-in rule), `wachiman local` only: the installed packages the diff imports are read from the
    * checkout's `node_modules` and the Go module cache, read-only. Absent: no package is read and the prompt is unchanged.
    */
@@ -4346,6 +4353,7 @@ export function reviewOptionsOf(config: EngineConfig, totalBudgetUsd: number, pr
     ...(config.ranker === "jev" ? { ranker: "jev" as const } : {}),
     ...(config.contextGraph ? { contextGraph: { bytes: config.contextGraphBytes, lsp: config.contextLsp, local } } : {}),
     ...(config.k9Coverage ? { k9Coverage: true } : {}),
+    ...(config.expContractHints ? { contractHints: true } : {}),
     ...(config.dumpPrompts ? { dumpPrompts: config.dumpPrompts } : {}),
     ...(local && config.provider === "claude-code" && config.expStaticSystemPrompt ? { staticSystemPrompt: true } : {}),
     ...(config.expPrompt === "v1" ? {} : { expPrompt: "v2" as const, patrolV2: true as const }),
@@ -4502,6 +4510,7 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
     ripgrep: () => deps.ripgrep ?? resolveRipgrep(process.env),
     log: core.log,
     ...(contextGraph ? { channelOnly: graphCoversCalls(contextGraph) } : {}),
+    ...(options.contractHints ? { contractHints: true } : {}),
   });
   let readDeps: ReviewContext["readDeps"];
   if (options.readDeps) {
@@ -4551,6 +4560,7 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
     costTags: { repo: change.repository.name, ...(number ? { pr: Number(number) } : {}) },
     ...(k9Units.length > 0 ? { k9Units } : {}),
     ...(options.k9Coverage ? { k9Coverage: true } : {}),
+    ...(options.contractHints ? { contractHints: true as const } : {}),
     ...(options.exec ? { exec: true as const } : {}),
     ...(input.ownPrompt ? { ownPrompt: input.ownPrompt } : {}),
     ...(options.patrolV2 ? { patrolV2: true as const } : {}),
@@ -6914,6 +6924,8 @@ export interface ReviewContext {
   k9Units?: readonly K9Unit[];
   /** The K9 calls ask for `checked_sites` (`WACHIMAN_K9_COVERAGE`). Absent: they do not. */
   k9Coverage?: boolean;
+  /** `WACHIMAN_EXP_CONTRACT_HINTS`: bridge and channel hints in the evidence, and `<manifest-hints>` in the batch prompt. Absent: neither. */
+  contractHints?: true;
   /** `local --exec`: the `repro` unit's call gets the bounded shell; no other call does. */
   exec?: true;
   ownPrompt?: OwnPrompt;
@@ -7107,7 +7119,7 @@ function partSectionV2(
   dir: string,
   evidence: string,
   questions: readonly DataPathQuestion[],
-  o: { diffWhere: string; graph: boolean; ledger: string },
+  o: { diffWhere: string; graph: boolean; ledger: string; manifestHints?: string },
 ): string {
   const carried = new Set(ctx.carried ?? []);
   const list = files
@@ -7154,7 +7166,7 @@ Each diff line starts with its line number in the file at the head commit (blank
 ${reviewTask}
 
 A file you examined, through its hunks and the code around them, and found nothing worth flagging in goes in files_reviewed. ${skipRule("diff", files)}
-${evidence ? `\n${EVIDENCE_PARAGRAPH_V2}\n${evidence}\n` : ""}${hasThreads ? `\n${threadsParagraphV2(dir)}\n` : ""}
+${evidence ? `\n${EVIDENCE_PARAGRAPH_V2}\n${evidence}\n` : ""}${o.manifestHints ? `\n${MANIFEST_HINTS_PARAGRAPH}\n${o.manifestHints}\n` : ""}${hasThreads ? `\n${threadsParagraphV2(dir)}\n` : ""}
 ${sections}`;
 }
 
@@ -7207,12 +7219,15 @@ export function buildBatchTaskSuffix(
   dir: string,
   evidence = "",
   questions: readonly DataPathQuestion[] = selectQuestions(files),
+  /** The `<manifest-hints>` block (`WACHIMAN_EXP_CONTRACT_HINTS`), or empty: nothing is added. */
+  manifestHints = "",
 ): string {
   if (ctx.expPrompt === "v2") {
     return partSectionV2(ctx, files, hasThreads, part, dir, evidence, questions, {
       diffWhere: "in <diff> above",
       graph: ctx.contextGraph !== undefined,
       ledger: "",
+      manifestHints,
     });
   }
   const carried = new Set(ctx.carried ?? []);
@@ -7260,7 +7275,7 @@ in the list above.
 ${reviewTask} A file you read and found nothing worth flagging in
 goes in files_reviewed.
 ${skipRule("diff in <diff> above", files)}
-${evidence ? `\n${EVIDENCE_PARAGRAPH}\n${evidence}\n` : ""}${
+${evidence ? `\n${EVIDENCE_PARAGRAPH}\n${evidence}\n` : ""}${manifestHints ? `\n${MANIFEST_HINTS_PARAGRAPH}\n${manifestHints}\n` : ""}${
     hasThreads
       ? `
 ${dir}/threads.json lists the review threads on this part's files that wait for an answer: the
@@ -7288,6 +7303,8 @@ export function buildBatchPrompt(
   questions: readonly DataPathQuestion[] = selectQuestions(files),
   /** The rendered context graph of the whole change, or empty: the same text goes before every part's blocks. */
   graph = "",
+  /** The `<manifest-hints>` block (`WACHIMAN_EXP_CONTRACT_HINTS`), or empty: nothing is added. */
+  manifestHints = "",
 ) {
   if (ctx.expPrompt === "v2") {
     // Why: docs/features/patrol.md. Also works with an own prompt that runs instead: the ledger is engine tooling, not patrol's task.
@@ -7297,6 +7314,7 @@ export function buildBatchPrompt(
       diffWhere: "at the end of this prompt",
       graph: graph !== "",
       ledger,
+      manifestHints,
     });
     return [
       `You are reviewing ${ctx.describe}, checked out at its head commit ${ctx.headSha}.\nThe repository's rules are in the "Repository instructions" section below; the ADRs in ${adrDirsText(ctx.adrDirs)} hold its decisions.`,
@@ -7359,7 +7377,7 @@ in the list above.
 ${reviewTask} A file you read and found nothing worth flagging in
 goes in files_reviewed.
 ${skipRule("diff below", files)}
-${evidence ? `\n${EVIDENCE_PARAGRAPH}\n${evidence}\n` : ""}${
+${evidence ? `\n${EVIDENCE_PARAGRAPH}\n${evidence}\n` : ""}${manifestHints ? `\n${MANIFEST_HINTS_PARAGRAPH}\n${manifestHints}\n` : ""}${
     hasThreads
       ? `
 ${dir}/threads.json lists the review threads on this part's files that wait for an answer: the
@@ -7510,17 +7528,20 @@ async function gatherEvidence(
   run?: EvidenceRun,
   /** Set when the context graph was built: the files it covers keep only their channel strings (`graphCoversCalls`). */
   channelOnly?: (filename: string) => boolean,
-): Promise<{ slice: string; trace: EvidenceTrace }> {
+  /** `WACHIMAN_EXP_CONTRACT_HINTS`: bridge and channel names in the slice, and the `<manifest-hints>` block. */
+  contractHints?: boolean,
+): Promise<{ slice: string; trace: EvidenceTrace; manifestHints: string }> {
   const batchFiles = files.map((f) => f.filename);
   const now = deps.now ?? Date.now;
   const started = now();
+  const manifestHints = contractHints ? gatherManifestHints(deps, headDir, files) : "";
   let plan: ReturnType<typeof planEvidence> = { symbols: [], omitted: [] };
   let doc = emptyEvidence(batchFiles, "No symbols to search.");
   let collected = false;
   try {
     plan = planEvidence(
       files.map((f) => ({ filename: f.filename, addedLines: addedLinesOf(f.patch) })),
-      { channelOnly },
+      { channelOnly, ...(contractHints ? { contractHints: true } : {}) },
     );
     if (plan.symbols.length > 0) {
       // ripgrep's answer is in memory already; a name it has not searched (a retry batch plans a
@@ -7538,7 +7559,13 @@ async function gatherEvidence(
           ? searcher.search
           : searcher.withFallback(viaGit, () => (gitSearches += 1));
       const searchStarted = now();
-      const found = collectEvidence(plan, { repoDir: headDir, batchFiles }, io, undefined, search);
+      const found = collectEvidence(
+        plan,
+        { repoDir: headDir, batchFiles, ...(contractHints ? { contractHints: true } : {}) },
+        io,
+        undefined,
+        search,
+      );
       if (run && !searcher?.usable && (searcher ? gitSearches > 0 : true)) {
         run.tally.backend = "git grep";
         run.tally.searches += searcher ? gitSearches : plan.symbols.length;
@@ -7551,7 +7578,7 @@ async function gatherEvidence(
     const text = fitEvidence(doc, EVIDENCE_CAPS.fileBytes);
     writeFileSync(join(dir, "evidence.json"), text);
     deps.log(evidenceLogLine(plan, doc, Buffer.byteLength(text), now() - started));
-    return { slice: renderEvidenceSlice(doc, dir), trace: buildEvidenceTrace(batchLabel, plan, doc, { collected }) };
+    return { slice: renderEvidenceSlice(doc, dir), trace: buildEvidenceTrace(batchLabel, plan, doc, { collected }), manifestHints };
   } catch (error) {
     deps.warn(`Call-site evidence skipped: ${error}`);
     const failedDoc = emptyEvidence(batchFiles, `Evidence failed: ${error}`);
@@ -7560,7 +7587,29 @@ async function gatherEvidence(
     } catch {
       // The run dir is unwritable: the prompt does not mention the file when there is no slice.
     }
-    return { slice: "", trace: buildEvidenceTrace(batchLabel, plan, failedDoc, { collected: false }) };
+    return { slice: "", trace: buildEvidenceTrace(batchLabel, plan, failedDoc, { collected: false }), manifestHints };
+  }
+}
+
+/** Placed before the `<manifest-hints>` block: what it is and how far to trust it. */
+export const MANIFEST_HINTS_PARAGRAPH = `The engine read the package manifests at the head and lists below imports this part adds that a manifest
+does not account for. They are hints from a static check, not findings: read the manifest and the
+importing file before you rely on one, and report it only when a consumer of the package would hit a
+missing file or a missing dependency. A monorepo, an alias or an optional plugin can explain one.`;
+
+/** The `<manifest-hints>` block of a batch (`manifest-check.ts`), or empty. A failed check is a warning: hints are help, never a condition. */
+function gatherManifestHints(deps: CoreDeps, headDir: string, files: ReviewFile[]): string {
+  try {
+    const hints = checkManifests(
+      files.map((f) => ({ filename: f.filename, addedLines: addedLinesOf(f.patch) })),
+      headManifestIo(headDir),
+    );
+    const block = renderManifestHints(hints);
+    if (block) deps.log(`manifest hints: ${hints.length} hint(s), ${Buffer.byteLength(block)} bytes`);
+    return block;
+  } catch (error) {
+    deps.warn(`Manifest hints skipped: ${error}`);
+    return "";
   }
 }
 
@@ -7606,7 +7655,11 @@ async function reviewBatch(
     writeFileSync(join(dir, "pr.json"), JSON.stringify({ title: ctx.meta.title, body: ctx.meta.body, author: ctx.meta.author }, null, 2));
     writeFileSync(join(dir, "threads.json"), JSON.stringify(threads, null, 2));
     const label = `batch ${part.index}/${part.total}${part.retry ? " retry" : ""}`;
-    const { slice: evidence, trace: evidenceTrace } = await gatherEvidence(
+    const {
+      slice: evidence,
+      trace: evidenceTrace,
+      manifestHints,
+    } = await gatherEvidence(
       deps,
       ctx.headDir,
       files,
@@ -7614,6 +7667,7 @@ async function reviewBatch(
       label,
       ctx.evidenceRun,
       ctx.contextGraph ? graphCoversCalls(ctx.contextGraph) : undefined,
+      ctx.contractHints,
     );
     const questions = selectQuestions(files);
     const obligationInputs = questions.map((q) => ({
@@ -7654,9 +7708,23 @@ async function reviewBatch(
           systemPrompt: STATIC_REVIEW_SYSTEM_PROMPT,
           sharedPrefix,
           taskSuffix:
-            buildBatchTaskSuffix(ctx, files, threads.length > 0, part, dir, evidence, questions) + siblings.section + readNote + webSection,
+            buildBatchTaskSuffix(ctx, files, threads.length > 0, part, dir, evidence, questions, manifestHints) +
+            siblings.section +
+            readNote +
+            webSection,
         }
-      : buildBatchPrompt(ctx, files, threads.length > 0, part, dir, ctx.instructions, evidence, questions, ctx.contextGraph?.block) +
+      : buildBatchPrompt(
+          ctx,
+          files,
+          threads.length > 0,
+          part,
+          dir,
+          ctx.instructions,
+          evidence,
+          questions,
+          ctx.contextGraph?.block,
+          manifestHints,
+        ) +
         siblings.section +
         readNote +
         webSection;
