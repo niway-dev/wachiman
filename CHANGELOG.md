@@ -7,6 +7,24 @@
 > source license. The `LICENSE` file in each release tag says which applies. See the README and
 > [the license rationale](https://github.com/niway-dev/wachiman/blob/main/README.md#why-this-license).
 
+## [2.0.0-beta.6](https://github.com/niway-dev/wachiman/compare/v2.0.0-beta.5...v2.0.0-beta.6) (2026-12-19)
+
+
+### Features
+
+* **evidence:** name unmatched bridges and channels and add manifest hints behind WACHIMAN_EXP_CONTRACT_HINTS ([#509](https://github.com/niway-dev/wachiman/issues/509)) ([e56f8d2](https://github.com/niway-dev/wachiman/commit/e56f8d2c0ade064d5bf6f144e98f9dccbeb4a39f))
+* **patrol:** trace one value, check mocks and list sibling callers behind WACHIMAN_EXP_CONTRACT_TRACE ([#512](https://github.com/niway-dev/wachiman/issues/512)) ([b74664a](https://github.com/niway-dev/wachiman/commit/b74664adea0a643317a4c8b875541f060659bdf6))
+* **questions:** ask about trust boundaries and per-item work behind WACHIMAN_EXP_QUESTIONS ([#511](https://github.com/niway-dev/wachiman/issues/511)) ([9fb18c4](https://github.com/niway-dev/wachiman/commit/9fb18c44ed4dad6f9960d856252291241fd7329c))
+* **verify:** give the verifier the evidence a promoted question names ([#510](https://github.com/niway-dev/wachiman/issues/510)) ([d142986](https://github.com/niway-dev/wachiman/commit/d142986c3478be1e4c26bb1b7d5a6cf45b9bc221))
+
+
+### Bug Fixes
+
+* **lockfile-check:** report a missing manifest root once instead of every package it brings in ([#504](https://github.com/niway-dev/wachiman/issues/504)) ([d38fae4](https://github.com/niway-dev/wachiman/commit/d38fae441b94b198812e6214f9881ea970dcc8dc))
+* read the hunk label the prompt shows as a hunk ID ([#501](https://github.com/niway-dev/wachiman/issues/501)) ([0c738d7](https://github.com/niway-dev/wachiman/commit/0c738d7a97acc124dd26f65fa1a8997fdf2976a4))
+* **result:** split batch and squad spend in the result and say what a complete review left out ([#507](https://github.com/niway-dev/wachiman/issues/507)) ([2caa4de](https://github.com/niway-dev/wachiman/commit/2caa4de0b70a25d229d7ca5b0de5fd76e31dc490))
+* **review:** show a pure rename as a rename, with a routing check ([#508](https://github.com/niway-dev/wachiman/issues/508)) ([5077153](https://github.com/niway-dev/wachiman/commit/5077153f12053a4e2d651e2b57a0f899b310eeb6))
+
 ## [2.0.0-beta.5](https://github.com/niway-dev/wachiman/compare/v2.0.0-beta.4...v2.0.0-beta.5) (2026-12-18)
 
 
