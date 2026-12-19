@@ -1934,7 +1934,7 @@ describe("path rules come from the base commit", () => {
     }));
     const r = await run({ ".wachiman.yml": RULES }, {}, false, renamed);
     expect(r.order).toEqual([MOVED, SCRIPT, OTHER]);
-    expect(r.prompt).toContain(`${MOVED} +2 −0 — path rule high (docs/billing.md): prices customers see`);
+    expect(r.prompt).toContain(`${MOVED} +2 −0 (renamed from ${BILLING}) — path rule high (docs/billing.md): prices customers see`);
     expect(r.posted.review!.body).toContain(
       `path rule high ("docs/billing.md"): prices customers see — a person should approve this change`,
     );

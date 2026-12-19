@@ -266,9 +266,10 @@ Read the number as "files in this run", not "files in the pull request":
   and the count is the number of scoped files that ran.
 - **Coverage is reported by the model.** The engine asks the model to list the files it reviewed
   and checks that each file of the batch is listed. It cannot measure which lines were actually
-  read. A file with a diff may not be skipped; only a file GitHub sent no diff for and the engine
-  could not classify as binary (a text file too large for GitHub's diff) may be skipped, and only
-  with the reason `binary` or `no_diff_and_unreadable`.
+  read. A file with a diff may not be skipped; only a file with no diff that the engine could not
+  classify as binary (a text file too large for a patch, or a pure rename) may be skipped, and only
+  with the reason `binary` or `no_diff_and_unreadable`; a pure rename may be skipped only as
+  `no_diff_and_unreadable`, when its read fails.
 - **A file that is unaccounted for gets one retry**, in a second call with only those files, if
   budget remains. What is still missing after that is listed under "Not reviewed". A file the
   budget never reached is listed with the reason "not reached: the pull request's budget was
