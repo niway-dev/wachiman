@@ -328,6 +328,38 @@ describe.each(KINDS)("lockfile grouping on %s", (kind) => {
     expect(findings[0]?.body).toContain("It brings in 19999 other new packages");
   });
 
+  test("many missing roots over one shared tail stay linear, and every root still alerts", () => {
+    const n = 30000;
+    const names = Array.from({ length: n }, (_, i) => `p${i}`);
+    const packages: Pkg[] = names.map((name, i) => ({ path: [name], ...(i + 1 < n ? { deps: [names[i + 1] as string] } : {}) }));
+    const started = performance.now();
+    const { findings } = run(kind, { declared: [], listed: names, packages }, { entries: packages.map((p) => p.path) });
+    expect(performance.now() - started).toBeLessThan(10_000);
+    expect(findings).toHaveLength(n);
+    expect(new Set(titles(findings))).toEqual(new Set([LOCKFILE_MESSAGES.manifestRoot.title]));
+  });
+
+  test("one huge cycle of new packages is one alert and does not overflow the argument stack", () => {
+    const n = 150000;
+    const packages: Pkg[] = Array.from({ length: n }, (_, i) => ({ path: [`c${i}`], deps: [`c${(i + 1) % n}`] }));
+    const { findings } = run(kind, { declared: [], packages }, { entries: packages.map((p) => p.path) });
+    expect(titles(findings)).toEqual([LOCKFILE_MESSAGES.undeclared.title]);
+    expect(findings[0]?.body).toContain("and 149995 more");
+  });
+
+  test("many separate orphans each alert, and the findings are returned whole", () => {
+    const n = 150000;
+    const packages: Pkg[] = Array.from({ length: n }, (_, i) => ({ path: [`o${i}`] }));
+    const { findings } = run(kind, { declared: [], packages }, { entries: packages.map((p) => p.path) });
+    expect(findings).toHaveLength(n);
+  });
+
+  test("the root workspace resolves from the top level, not from beneath the project's own name", () => {
+    // A package named like the project has its own nested `x`; the root's `x` is the top-level one.
+    const graph: Graph = { declared: ["x"], packages: [{ path: ["shop"] }, { path: ["shop", "x"] }, { path: ["x"] }] };
+    expect(run(kind, graph, { entries: [["x"]] }).findings).toEqual([]);
+  });
+
   test("no message says nothing in the lockfile depends on the package, or promises an install failure", () => {
     for (const message of Object.values(LOCKFILE_MESSAGES)) {
       expect(message.body).not.toMatch(/no other package in the lockfile|nothing (else )?(in the lockfile )?depends/i);

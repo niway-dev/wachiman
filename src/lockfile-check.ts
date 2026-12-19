@@ -230,7 +230,8 @@ export function parseBunLock(text: string): ParsedLockfile | null {
     const wsName = isRecord(ws) && typeof ws.name === "string" ? ws.name : undefined;
     return {
       path,
-      scope: wsName ?? "",
+      // The root workspace resolves from the top level; a member's own nested keys are `<name>/<dep>`.
+      scope: path === "" ? "" : (wsName ?? ""),
       line: workspaceLines.get(path) ?? 0,
       declared: [...(wsName !== undefined ? [wsName] : []), ...namesIn(ws, DEPENDENCY_FIELDS)],
       dependencies: namesIn(ws, DEPENDENCY_FIELDS),
@@ -410,13 +411,25 @@ function resolverFor(kind: LockfileKind, packages: LockPackage[]): Resolve {
   };
 }
 
-/** Every entry reachable from `starts` (themselves included) through `edges`. Iterative: the head is untrusted and may chain deeply. */
-function closure(starts: Iterable<LockPackage>, edges: (p: LockPackage) => LockPackage[]): Set<LockPackage> {
+/** How many entries the grouping may visit in one lockfile: a hostile head must not turn many roots over a shared tail into quadratic work. */
+const GROUPING_BUDGET = 2_000_000;
+
+/**
+ * Every entry reachable from `starts` (themselves included) through `edges`, or null once `budget` is spent
+ * (each visit costs one; the budget is shared by every call that is given it). Iterative: the head is untrusted
+ * and may chain deeply.
+ */
+function closure(
+  starts: Iterable<LockPackage>,
+  edges: (p: LockPackage) => LockPackage[],
+  budget?: { left: number },
+): Set<LockPackage> | null {
   const seen = new Set<LockPackage>();
   const stack = [...starts];
   while (stack.length > 0) {
     const next = stack.pop() as LockPackage;
     if (seen.has(next)) continue;
+    if (budget && --budget.left < 0) return null;
     seen.add(next);
     for (const to of edges(next)) if (!seen.has(to)) stack.push(to);
   }
@@ -502,22 +515,35 @@ const quoted = (names: string[]): string => names.map((n) => `\`${n}\``).join(",
 /** "12 new packages it brings in (`a`, `b`, `c`, `d`, `e` and 7 more)", or "" when there are none. */
 function bringsIn(names: string[]): string {
   if (names.length === 0) return "";
-  const shown = names.slice(0, MAX_NAMED);
-  const more = names.length - shown.length;
-  return `It brings in ${names.length} other new package${names.length === 1 ? "" : "s"}: ${quoted(shown)}${more > 0 ? ` and ${more} more` : ""}.`;
+  return `It brings in ${names.length} other new package${names.length === 1 ? "" : "s"}: ${namedSample(names)}.`;
 }
 
-/** The 1-based line of the dependency `name` inside a workspace entry, or 0 when the entry does not list it. */
-function dependencyLine(body: string[], workspace: LockWorkspace, name: string): number {
-  if (workspace.line === 0) return 0;
+/** The 1-based line of each quoted key inside a workspace entry, read once (the first row that opens with it wins). */
+function workspaceKeyLines(body: string[], workspace: LockWorkspace): Map<string, number> {
+  const out = new Map<string, number>();
+  if (workspace.line === 0) return out;
   const indent = (body[workspace.line - 1] as string).search(/\S/);
-  const wanted = `${JSON.stringify(name)}`;
   for (let i = workspace.line; i < body.length; i++) {
     const row = body[i] as string;
-    if (/^\s*[}\]]/.test(row) && row.search(/\S/) <= indent) return 0;
-    if (row.trimStart().startsWith(`${wanted}:`)) return i + 1;
+    if (/^\s*[}\]]/.test(row) && row.search(/\S/) <= indent) break;
+    const key = row.match(/^\s*("(?:[^"\\]|\\.)*")\s*:/)?.[1];
+    if (key !== undefined && !out.has(key)) out.set(key, i + 1);
   }
-  return 0;
+  return out;
+}
+
+/** The smallest line of `lines`, or `fallback` when there are none (a spread of a big list would overflow the argument stack). */
+function lowest(lines: Iterable<number>, fallback: number): number {
+  let min = fallback;
+  for (const line of lines) if (line < min) min = line;
+  return min;
+}
+
+/** At most `MAX_NAMED` names of `names`, and how many were left out. */
+function namedSample(names: string[]): string {
+  const shown = names.slice(0, MAX_NAMED);
+  const more = names.length - shown.length;
+  return `${quoted(shown)}${more > 0 ? ` and ${more} more` : ""}`;
 }
 
 /**
@@ -565,7 +591,7 @@ export function lockfileFindings(files: Pick<ReviewFile, "filename" | "patch">[]
       ...parsed.packages.filter((p) => p.workspace),
       ...workspaces.flatMap((w) => w.names.map((name) => resolve(w.workspace.scope, { name })).filter((e): e is LockPackage => e !== null)),
     ];
-    const reach = closure(roots, edges);
+    const reach = closure(roots, edges) as Set<LockPackage>;
 
     // A removed install-script line means a moved block already ran its script; none means it gained one.
     const hadScript = diff.removed.some((row) => /^\s*"hasInstallScript"\s*:\s*true/.test(row));
@@ -581,10 +607,12 @@ export function lockfileFindings(files: Pick<ReviewFile, "filename" | "patch">[]
 
     // Missing manifest roots: names the lockfile records for a workspace whose package.json (read at the head) does not declare them.
     const missing = new Map<LockPackage, { manifests: string[]; workspace: LockWorkspace; name: string }>();
+    const budget = { left: GROUPING_BUDGET };
     for (const w of workspaces) {
       if (!w.fromHead) continue;
+      const declared = new Set(w.names);
       for (const name of w.workspace.dependencies) {
-        if (w.names.includes(name)) continue;
+        if (declared.has(name)) continue;
         const root = resolve(w.workspace.scope, { name });
         if (!root || root.workspace || reach.has(root)) continue;
         const known = missing.get(root);
@@ -592,21 +620,32 @@ export function lockfileFindings(files: Pick<ReviewFile, "filename" | "patch">[]
         else missing.set(root, { manifests: [w.manifest], workspace: w.workspace, name });
       }
     }
+    const keyLines = new Map<LockWorkspace, Map<string, number>>();
     for (const [root, info] of missing) {
-      const brought = [...closure([root], edges)].filter((p) => p !== root && freshSet.has(p));
-      if (!freshSet.has(root) && brought.length === 0) continue;
+      // Null when the budget ran out: what the root brings in is then neither counted nor covered, so it is judged on its own.
+      const reached = closure([root], edges, budget);
+      const brought = reached === null ? null : [...reached].filter((p) => p !== root && freshSet.has(p));
+      if (!freshSet.has(root) && brought?.length === 0) continue;
       covered.add(root);
-      for (const p of brought) covered.add(p);
+      for (const p of brought ?? []) covered.add(p);
       // The root's added entry line; else the added line that lists it in its workspace entry, else the workspace entry line
       // (the lowest line of what it brings in when the lockfile has no line for the workspace).
-      const listed = dependencyLine(body, info.workspace, info.name);
+      let wsKeys = keyLines.get(info.workspace);
+      if (!wsKeys) keyLines.set(info.workspace, (wsKeys = workspaceKeyLines(body, info.workspace)));
+      const listed = wsKeys.get(JSON.stringify(info.name)) ?? 0;
       const line = diff.added.has(root.line)
         ? root.line
         : diff.added.has(listed)
           ? listed
-          : info.workspace.line || Math.min(root.line, ...brought.map((p) => p.line));
+          : info.workspace.line ||
+            lowest(
+              (brought ?? []).map((p) => p.line),
+              root.line,
+            );
       const where = `${info.manifests.length === 1 ? "Workspace manifest" : "Workspace manifests"}: ${quoted(info.manifests)}. Root: \`${root.name}\`.`;
-      alerts.push(finding(file.filename, line, "manifestRoot", [where, bringsIn(namesOf(brought))].filter((x) => x !== "").join(" ")));
+      alerts.push(
+        finding(file.filename, line, "manifestRoot", [where, bringsIn(namesOf(brought ?? []))].filter((x) => x !== "").join(" ")),
+      );
     }
 
     // The rest: one alert per strongly connected component of new unreachable entries that no other such component depends on.
@@ -621,14 +660,18 @@ export function lockfileFindings(files: Pick<ReviewFile, "filename" | "patch">[]
     comps.forEach((comp, i) => {
       if (depended.has(i)) return;
       const members = new Set(comp);
-      const brought = [...closure(comp, restEdges)].filter((p) => !members.has(p));
-      const line = Math.min(...comp.map((p) => p.line));
+      const reached = closure(comp, restEdges, budget);
+      const brought = reached === null ? [] : [...reached].filter((p) => !members.has(p));
+      const line = lowest(
+        comp.map((p) => p.line),
+        Infinity,
+      );
       alerts.push(
         finding(
           file.filename,
           line,
           "undeclared",
-          comp.length > 1 ? `Together: ${quoted(namesOf(comp))}. ${bringsIn(namesOf(brought))}`.trim() : bringsIn(namesOf(brought)),
+          comp.length > 1 ? `Together: ${namedSample(namesOf(comp))}. ${bringsIn(namesOf(brought))}`.trim() : bringsIn(namesOf(brought)),
         ),
       );
     });
@@ -645,7 +688,7 @@ export function lockfileFindings(files: Pick<ReviewFile, "filename" | "patch">[]
       )
         alerts.push(finding(file.filename, pkg.installScriptLine, "installScript"));
     }
-    findings.push(...alerts.sort((a, b) => a.line - b.line));
+    for (const alert of alerts.sort((a, b) => a.line - b.line)) findings.push(alert);
 
     const removedTrusted = new Set(
       diff.removed.map((row) => row.match(/^\s*"((?:[^"\\]|\\.)*)",?\s*$/)?.[1]).filter((n): n is string => n !== undefined),
