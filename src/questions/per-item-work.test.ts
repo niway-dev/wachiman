@@ -103,6 +103,13 @@ describe("per-item-work question", () => {
       expect(applies(["  if (!x) return; if (debug) {", "    log.debug(JSON.stringify(state));", "  }"], "src/handler.ts")).toBe(false);
     });
 
+    test("a guard after an apostrophe, a lifetime or an escaped quote", () => {
+      const guarded = (first: string) => applies([first, "    logger.debug(JSON.stringify(x));", "  }"], "src/handler.ts");
+      expect(guarded('  const m = "it\'s"; if (isDebugEnabled()) {')).toBe(false);
+      expect(guarded("  fn f<'a>(s: &'a str) { if debug {")).toBe(false);
+      expect(guarded('  x = "a\\" b"; if (debug) {')).toBe(false);
+    });
+
     test("a debug call whose guard word follows a call", () => {
       expect(applies(["  if (getLevel() === LogLevel.DEBUG) logger.debug(JSON.stringify(state));"], "src/handler.ts")).toBe(false);
       expect(applies(["  if (a.b(x) && debug) logger.debug(JSON.stringify(state));"], "src/handler.ts")).toBe(false);

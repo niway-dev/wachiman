@@ -82,10 +82,23 @@ function conditionAfter(line: string, at: number): string {
   return rest;
 }
 
-/** Whether `at` sits inside a string literal of its line: an odd number of one quote kind before it. */
+/**
+ * Whether `at` sits inside a string literal of its line. One left-to-right scan that remembers which quote opened
+ * the string and skips escaped characters, so an apostrophe inside `"it's"` or an escaped `\"` does not flip the
+ * state. A `'` right after a word character, `&` or `<` is an apostrophe or a Rust lifetime (`it's`, `&'a`,
+ * `<'a>`), not a quote.
+ */
 function insideString(line: string, at: number): boolean {
-  const before = line.slice(0, at);
-  return ['"', "'", "\x60"].some((q) => before.split(q).length % 2 === 0);
+  let open = "";
+  for (let i = 0; i < at; i++) {
+    const c = line[i];
+    if (open) {
+      if (c === "\\") i++;
+      else if (c === open) open = "";
+    } else if (c === '"' || c === "\x60") open = c;
+    else if (c === "'" && !/[\w&<]/.test(line[i - 1] ?? "")) open = c;
+  }
+  return open !== "";
 }
 
 /** A line with an `if` whose condition names a log level, or that gates on a debug flag with `&&` or the environment. */
