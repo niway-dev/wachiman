@@ -449,7 +449,7 @@ describe("the claims call", () => {
   });
 });
 
-describe("what is not a full pull request review gets no grade and no extra call", () => {
+describe("which reviews get a grade and the extra call", () => {
   test("without the option, a pull request review makes no claims call and has no fidelity", async () => {
     const paths = ["src/upload.ts"];
     const provider = new FakeProvider([() => ({ structuredOutput: out({ files_reviewed: paths, summary: "Reviewed." }) })]);
@@ -461,14 +461,37 @@ describe("what is not a full pull request review gets no grade and no extra call
     expect(result.fidelity).toBeUndefined();
   });
 
-  test("a local branch review never produces fidelity, even when the option is passed", async () => {
+  const branchHead = () => {
     const headDir = mkdtempSync(join(tmpdir(), "conf-branch-"));
     mkdirSync(join(headDir, "src"));
     writeFileSync(join(headDir, "src/a.ts"), "const a = 1;\nconst b = 2;\nconst c = 3;\n");
+    return headDir;
+  };
+
+  test("a working-tree review never produces fidelity, even when the option is passed: a tree is not a commit", async () => {
+    const input = { ...structuredClone(branchFixture), headDir: branchHead() };
+    input.change = {
+      ...input.change,
+      kind: "working-tree",
+      workingTree: { mode: "all", baseCommit: input.change.base.sha, tree: input.change.head.sha },
+    };
     const provider = new FakeProvider([() => ({ structuredOutput: out({ files_reviewed: ["src/a.ts"], summary: "Fine." }) })]);
-    const result = await reviewChange({ ...structuredClone(branchFixture), headDir }, graded(), deps(provider));
-    expect(provider.requests).toHaveLength(1);
+    const result = await reviewChange(input, graded(), deps(provider));
+    expect(provider.requests.some((r) => r.outputSchema === CLAIMS_SCHEMA)).toBe(false);
     expect(result.fidelity).toBeUndefined();
+  });
+
+  test("a local branch review is graded only when its caller passes the option (wachiman local --confidence)", async () => {
+    const plain = new FakeProvider([() => ({ structuredOutput: out({ files_reviewed: ["src/a.ts"], summary: "Fine." }) })]);
+    const ungraded = await reviewChange({ ...structuredClone(branchFixture), headDir: branchHead() }, base(), deps(plain));
+    expect(plain.requests.some((r) => r.outputSchema === CLAIMS_SCHEMA)).toBe(false);
+    expect(ungraded.fidelity).toBeUndefined();
+
+    const asked = new FakeProvider([TWO_CLAIMS, () => ({ structuredOutput: out({ files_reviewed: ["src/a.ts"], summary: "Fine." }) })]);
+    const withGrade = await reviewChange({ ...structuredClone(branchFixture), headDir: branchHead() }, graded(), deps(asked));
+    expect(asked.requests[0]?.outputSchema).toBe(CLAIMS_SCHEMA);
+    expect(withGrade.change.kind).toBe("branch");
+    expect(withGrade.fidelity).toBeDefined();
   });
 });
 

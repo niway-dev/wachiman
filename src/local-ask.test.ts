@@ -41,6 +41,9 @@ const REVIEW_OUTPUT = {
   summary: "one finding",
 };
 
+/** The claims call of `local --confidence`: one checkable claim. */
+const CLAIMS_OUTPUT = { claims: [{ text: "Retries with a budget.", vague: false }] };
+
 /** An answer with one good reference, one to a missing file and one that escapes the repository. */
 const ANSWER_OUTPUT = {
   sections: [
@@ -100,6 +103,12 @@ done
 for f in ask.diff ask.json review.md; do
   if [ -n "$material" ] && [ -f "$material/$f" ]; then cat "$material/$f" > "${log}.$f"; fi
 done
+if grep -q "You list the claims a pull request makes" "${log}.prompt"; then
+  cat <<'JSON'
+${envelope(CLAIMS_OUTPUT)}
+JSON
+  exit 0
+fi
 if grep -q "Rules for every answer" "${log}.prompt"; then
   ${garbage ? `echo 'not json at all'; exit 3` : `cat <<'JSON'\n${envelope(ANSWER_OUTPUT)}\nJSON\nexit 0`}
 fi
@@ -299,6 +308,29 @@ describe("wachiman ask", () => {
     expect(r.read("prompt")).toContain("review.md holds the review Wachiman already ran on this change");
     expect(json(r.stdout).hasReview).toBe(true);
   }, 90_000);
+
+  test("a stored `local --history --confidence` review grounds ask too: the graded run stays a review of the branch", () => {
+    const repo = branchRepo();
+    const home = temp("wachiman-ask-home-");
+    const pr = join(temp("wachiman-ask-pr-"), "pr.json");
+    writeFileSync(
+      pr,
+      JSON.stringify({ title: "Retry uploads", body: "Retries with a budget.", number: 7, url: "https://github.com/o/r/pull/7" }),
+    );
+    const graded = run(["local", "--history", "--confidence", pr, "--format", "json"], { repo, home });
+    expect(graded.code).toBe(0);
+    const stored = json(graded.stdout);
+    expect(stored.change.kind).toBe("branch");
+    expect(stored.fidelity).toBeDefined();
+    // The stored run carries the grade, so the dashboard can count it.
+    const runFiles = [...new Bun.Glob("**/*.json").scanSync({ cwd: join(home, ".wachiman", "history") })];
+    expect(runFiles.some((f) => readFileSync(join(home, ".wachiman", "history", f), "utf8").includes('"fidelity"'))).toBe(true);
+    const r = run(["ask", "Is the retry safe?", "--format", "json"], { repo, home });
+    expect(r.code).toBe(0);
+    expect(r.stderr).not.toContain(NO_REVIEW_NOTICE);
+    expect(r.read("review.md")).toContain("Retry ignores the budget");
+    expect(json(r.stdout).hasReview).toBe(true);
+  }, 120_000);
 
   test("a stored review of an older head is not this change: notice on stderr, hasReview false", () => {
     const repo = branchRepo();

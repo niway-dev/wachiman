@@ -405,7 +405,7 @@ export interface ReviewResultV2 extends Partial<DistributedResultFields> {
   riskMap?: RiskMap;
   /**
    * PR Confidence (docs/features/pr-confidence.md): the claims, the unexplained files and the grade. Only the `/2` result
-   * of a GitHub pull request review has it; a local review never does, and `toResultV1` leaves it out.
+   * of a GitHub pull request review, or of `wachiman local --confidence <file>`, has it; `toResultV1` leaves it out.
    */
   fidelity?: Fidelity;
   /** `patrol-v2` only: how many changed hunks the model accounted for, and what the engine did with its safe and unproven claims. Only `/2` has it: `toResultV1` leaves it out. */
