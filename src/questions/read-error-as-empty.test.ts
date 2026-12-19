@@ -310,6 +310,117 @@ describe("read-error-as-empty: applies (synthetic, illustrative)", () => {
   });
 });
 
+describe("read-error-as-empty: logging calls are scanned as code", () => {
+  const write = ["await writeFile(path, JSON.stringify(cache));"];
+  const head = ["try {", "  b = await readFile(p);", "} catch (e) {"];
+  const around = (...body: string[]) => [...head, ...body.map((l) => `  ${l}`), "}", ...write];
+  // Every case is a pair: the same logging call followed by a fallback (selects the question) and
+  // by a real exit (does not).
+  const fallback = "b = {};";
+  const rethrow = "throw e;";
+
+  test("structured logging that names the error is not handling", () => {
+    expect(applies(around("logger.error({ error: e }, 'read failed');", fallback))).toBe(true);
+    expect(applies(around("logger.error({ error: String(e) }, 'read failed');", fallback))).toBe(true);
+    expect(applies(around("logger.error({ error: e }, 'read failed');", rethrow))).toBe(false);
+    expect(applies(around("logger.error({ error: e }, 'read failed');", "return { ok: false, error: String(e) };"))).toBe(false);
+  });
+
+  test("a logging call alone, with an error key, is still only logging", () => {
+    expect(applies(around("console.warn({ error: e });"))).toBe(true);
+    expect(applies(["const v = await readFile(p).catch((e) => logger.error({ error: e }));", ...write])).toBe(true);
+    expect(applies(["const v = await readFile(p).catch((e) => { throw e; });", ...write])).toBe(false);
+  });
+
+  test("nested calls inside the arguments do not end the call early", () => {
+    expect(applies(around("logger.error({ error: String(e) }, fmt(a, g(b)));", fallback))).toBe(true);
+    expect(applies(around("logger.error({ error: err.toString() }, fmt(a, g(b)));", rethrow))).toBe(false);
+    // The old `[^)]*` stopped at the first `)` and left `, fmt(...));` behind as code.
+    expect(applies(around("console.error(String(e), `x ${a(b)}`);"))).toBe(true);
+  });
+
+  test("a parenthesis inside a string does not swallow the next statement", () => {
+    expect(applies(around('logger.error("read failed (", { error: e });', fallback))).toBe(true);
+    expect(applies(around('logger.error("read failed (", { error: e });', rethrow))).toBe(false);
+    expect(applies(around("logger.error('read failed )', { error: e });", fallback))).toBe(true);
+    expect(applies(around("logger.error('read failed )', { error: e });", rethrow))).toBe(false);
+    expect(applies(around('logger.error("read failed (", { error: e }); throw new Error("failed)");'))).toBe(false);
+    expect(applies(around("console.warn(`gave up :)`, e);", fallback))).toBe(true);
+    expect(applies(around("console.warn(`gave up :)`, e);", rethrow))).toBe(false);
+  });
+
+  test("an escaped quote does not end the string", () => {
+    expect(applies(around('logger.error("say \\"(\\" now", e);', fallback))).toBe(true);
+    expect(applies(around('logger.error("say \\"(\\" now", e);', rethrow))).toBe(false);
+    expect(applies(around("logger.error('it\\'s (', e);", fallback))).toBe(true);
+    expect(applies(around("logger.error('it\\'s (', e);", rethrow))).toBe(false);
+  });
+
+  test("a quote or parenthesis inside a regex literal does not open a string or a call", () => {
+    expect(applies(around("logger.error(/\"/.test(message), { error: e });", fallback))).toBe(true);
+    expect(applies(around("logger.error(/\"/.test(message), { error: e });", rethrow))).toBe(false);
+    expect(applies(around("logger.error(/[')]/.test(message), { error: e });", fallback))).toBe(true);
+    expect(applies(around("logger.error(/[')]/.test(message), { error: e });", rethrow))).toBe(false);
+    expect(applies(around("logger.error(/\\)/g.test(m), { error: e });", fallback))).toBe(true);
+    expect(applies(around("logger.error(/[/)]/.test(m), { error: e });", rethrow))).toBe(false);
+    expect(applies(around('logger.error(/"/.test(message), { error: e }); throw new Error("failed)");'))).toBe(false);
+  });
+
+  test("a regex after a keyword is a regex, and a division after an operand is a division", () => {
+    expect(applies(around("logger.error(typeof /'/.source, { error: e });", fallback))).toBe(true);
+    expect(applies(around("logger.error(typeof /'/.source, { error: e });", rethrow))).toBe(false);
+    expect(applies(around("logger.error(total / 2, \"(\", { error: e });", fallback))).toBe(true);
+    expect(applies(around("logger.error(total / 2, \"(\", { error: e });", rethrow))).toBe(false);
+    // Two divisions in one call must not read as a regex literal that swallows the `)` between them.
+    expect(applies(around("logger.error(a / b, (c) / d, { error: e });", fallback))).toBe(true);
+    expect(applies(around("logger.error(a / b, (c) / d, { error: e });", rethrow))).toBe(false);
+    expect(applies(around("logger.error(arr[0] / 2, { error: e });", rethrow))).toBe(false);
+  });
+
+  test("a comment with a quote or parenthesis inside the call does not open a string", () => {
+    expect(applies(around("logger.error(/* don't (log) secrets */ message, { error: e });", fallback))).toBe(true);
+    expect(applies(around("logger.error(/* don't (log) secrets */ message, { error: e });", rethrow))).toBe(false);
+    expect(applies(around("logger.error(message, // don't ) log", "  { error: e });", fallback))).toBe(true);
+    expect(applies(around("logger.error(message, // don't ) log", "  { error: e });", rethrow))).toBe(false);
+  });
+
+  test("a keyword inside a comment is not handling", () => {
+    expect(applies(around("logger.warn(e); /* TODO throw e */", fallback))).toBe(true);
+  });
+
+  test("nested template literals keep their parentheses and quotes to themselves", () => {
+    const call = "logger.error(`failed ${fmt(`inner ) ${a} '`)} (`, { error: e });";
+    expect(applies(around(call, fallback))).toBe(true);
+    expect(applies(around(call, rethrow))).toBe(false);
+    const object = "logger.error(`x ${{ a: 1 }.a} )`, { error: e });";
+    expect(applies(around(object, fallback))).toBe(true);
+    expect(applies(around(object, rethrow))).toBe(false);
+  });
+
+  test("a logging call on a receiver is removed whole", () => {
+    expect(applies(around("this.logger.warn('read failed');"))).toBe(true);
+    expect(applies(around("await this.deps.log.error({ error: e });"))).toBe(true);
+    expect(applies(around("this.logger.warn('read failed');", rethrow))).toBe(false);
+  });
+
+  test("a name that only ends in log is not a logging call", () => {
+    expect(applies(around("catalog.error({ error: e });", fallback))).toBe(false);
+    expect(applies(around("catalog.error({ error: e });"))).toBe(false);
+  });
+
+  test("an unclosed call is left alone", () => {
+    expect(applies(around("logger.error('x', { error: e }", rethrow))).toBe(false);
+    expect(applies(around("logger.error('x', { error: e }", fallback))).toBe(false);
+  });
+
+  test("an unterminated string or regex stops at its line and does not hide the next statement", () => {
+    expect(applies(around('logger.error("oops, { error: e });', fallback))).toBe(true);
+    expect(applies(around('logger.error("oops, { error: e });', rethrow))).toBe(false);
+    expect(applies(around("logger.error(/oops, { error: e });", fallback))).toBe(true);
+    expect(applies(around("logger.error(/oops, { error: e });", rethrow))).toBe(false);
+  });
+});
+
 describe("read-error-as-empty: never matches", () => {
   const write = ["await writeFile(path, JSON.stringify(cache));"];
 
