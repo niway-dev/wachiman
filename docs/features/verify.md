@@ -131,6 +131,29 @@ the 2026-11-07 Martian bench Wachiman posted 1.5 wrong findings per right one ([
   minor defects are dropped as style nits.
   [Record](../research/2026-12-11-verify-record.md#three-grounds-that-never-refute).
 
+- **A promoted question reaches the verifier with what the first reader could not check, and head snippets
+  the engine resolved itself, behind `WACHIMAN_EXP_VERIFY_EVIDENCE`.** The first reader writes the open
+  question as `missing_evidence`; the verifier gets it as `<unchecked>` text, plus at most two 25-line head
+  snippets per question and 8 KB of UTF-8 in all, one snippet per question before any gets two, a snippet two
+  questions share shown once. The engine resolves them deterministically from the head: a repo-relative path
+  or one relative to the question's file (never outside the head, symlinks that leave it refused, files over
+  256 KB or binary not read), a basename only when exactly one tracked file has it, a symbol only when
+  one bounded `git grep` finds exactly one definition; any ambiguity is final, the reference stays unresolved
+  and nothing is guessed. The verifier may refute a question on a checked head line, as for any candidate, and
+  the prompt says to check the trigger and its consequence before calling a claim supported, and to stay
+  `inconclusive` when the evidence is insufficient. A note in the prompt states a reason (unread by size or
+  binary, per-question limit, the byte cap) only when the data holds it. Patrol, in the same switch, may read
+  other parts of the review's head before calling a claim unproven. It came from a pilot where 4 of 5
+  templated questions were false positives the named file disproved, while dropping every inconclusive
+  finding would also have dropped 15 true positives. *Rejected:* stop promoting questions (breaks the checked
+  promotion decision in patrol); a separate pre-verifier call (a second model stage the one verifier call
+  already covers); forcing a verdict whenever the evidence is in the repository (an ambiguous symbol or a cut
+  snippet is still insufficient); a snippet from a path or symbol the model wrote without resolving it
+  (untrusted text would pick the files read). *Reopen when:* questions refuted this way are judged correct
+  less often than the ones kept
+  ([pilot fixes spec](../specs/2026-12-18-reviewbench-pilot-fixes-design.md#decisions), decision 6). Off, every
+  prompt is byte for byte what it was (`src/verify-evidence.ts`, `test/fixtures/verify-evidence-off.txt`).
+
 ## Gotchas
 
 - A finding dropped by the verifier is still in the JSON `verification` block. A consumer that reads only

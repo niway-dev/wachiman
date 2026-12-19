@@ -69,10 +69,18 @@ trigger and a named \`missing_evidence\` as a lower-severity question to the aut
 dropped. Be exact: a vague doubt wastes the author's time, a precise one gets answered.`;
 
 /**
+ * `WACHIMAN_EXP_VERIFY_EVIDENCE` only: a claim is not "unproven" for want of code that sits in another part of the change.
+ * The files of every part are in the head, so a ranged read settles it; what stays missing is named exactly.
+ */
+export const LEDGER_OTHER_PARTS = `Files of the other parts of this review are in the head and can be read: a claim is not "unproven" because its
+code is "in another part" or "not shown here". Read the range you need (Read with offset and limit) before you give
+that as \`missing_evidence\`, and name only what that read could not settle.`;
+
+/**
  * The section for one batch. `hunkList` has one line per hunk, `H1`..`Hn`; it is printed as is,
  * so the IDs the reviewer must cover are the ones it sees.
  */
-export function buildPatrolV2Section(hunkList: string): string {
+export function buildPatrolV2Section(hunkList: string, verifyEvidence = false): string {
   return `## Hunk ledger
 
 This batch has these hunks:
@@ -85,5 +93,5 @@ ${LEDGER_CLAIMS}
 
 ${LEDGER_SAFE}
 
-${LEDGER_UNPROVEN}`;
+${LEDGER_UNPROVEN}${verifyEvidence ? `\n\n${LEDGER_OTHER_PARTS}` : ""}`;
 }
