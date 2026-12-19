@@ -270,6 +270,13 @@ export interface EngineConfig {
    */
   expStaticSystemPrompt: boolean;
   /**
+   * `WACHIMAN_EXP_CONTRACT_HINTS` (`1`, `true`, `0`, `false`; unset means off): experimental. The batch evidence names
+   * host-bridge calls and IPC channels with no match outside the batch, and a pure manifest check adds `<manifest-hints>`
+   * (docs/features/context-graph.md, "Contract hints"). Off, extraction, selection and every prompt are what they were.
+   * Operator environment only; never read from `.wachiman.yml`. Any other value leaves it off.
+   */
+  expContractHints: boolean;
+  /**
    * `WACHIMAN_EXP_PROMPT` (`v1` or `v2`; unset or empty means `v2`): Patrol v2 is the lean adversarial prompt plus the
    * checked hunk ledger. `v1` is the rollback to the pre-2.0 prompt without the ledger. Operator environment only; never
    * read from `.wachiman.yml`. Any other value is a usage error.
@@ -536,6 +543,7 @@ export function loadConfig(env: Env, warn: (line: string) => void = console.erro
     throw new UsageError(`WACHIMAN_READ_DEPS must be 1, true, 0 or false (unset means on), got "${readDepsRaw}".`);
   }
   const expStaticRaw = env.WACHIMAN_EXP_STATIC_SYSTEM_PROMPT;
+  const expContractHintsRaw = env.WACHIMAN_EXP_CONTRACT_HINTS?.trim();
   const adaptiveSquadRaw = get("ADAPTIVE_SQUAD");
   if (adaptiveSquadRaw !== undefined && !["0", "1", "true", "false"].includes(adaptiveSquadRaw)) {
     throw new UsageError(`WACHIMAN_ADAPTIVE_SQUAD must be 1, true, 0 or false (unset means on), got "${adaptiveSquadRaw}".`);
@@ -650,6 +658,7 @@ export function loadConfig(env: Env, warn: (line: string) => void = console.erro
     leadMaxTasks: Math.min(number("LEAD_MAX_TASKS", DEFAULT_LEAD_MAX_TASKS, true), DEFAULT_LEAD_MAX_TASKS),
     dumpPrompts: get("DUMP_PROMPTS")?.trim() || undefined,
     expStaticSystemPrompt: expStaticRaw === "1" || expStaticRaw === "true",
+    expContractHints: expContractHintsRaw === "1" || expContractHintsRaw === "true",
     ...(expPromptRaw ? { expPrompt: expPromptRaw as ExpPromptVersion } : {}),
     ledgerUrl,
     dailyBudgetUsd: get("DAILY_BUDGET_USD") === undefined ? undefined : number("DAILY_BUDGET_USD", 0),
