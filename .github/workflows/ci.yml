@@ -26,7 +26,7 @@ jobs:
           fetch-depth: 0
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.5
+          bun-version: 1.5.0
       - name: Install dependencies
         run: scripts/ci-install.sh
       # The differential test (src/evidence-search.test.ts) compares ripgrep with `git grep`, so it
@@ -75,7 +75,7 @@ jobs:
           persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.5
+          bun-version: 1.5.0
       - name: Check the formatting
         run: bun run fmt:check
   lint:
@@ -87,7 +87,7 @@ jobs:
           persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.5
+          bun-version: 1.5.0
       - name: Lint, and compare with the baseline
         run: bun run lint
   typecheck:
@@ -99,7 +99,7 @@ jobs:
           persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.5
+          bun-version: 1.5.0
       - name: Install dependencies
         run: scripts/ci-install.sh
       - name: Typecheck, and compare with the baseline
@@ -114,7 +114,7 @@ jobs:
           persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          bun-version: 1.4.5
+          bun-version: 1.5.0
       - name: Install dependencies
         run: scripts/ci-install.sh
       - name: Rebuild the usage store, and fail if the committed file differs
@@ -175,7 +175,7 @@ jobs:
       - name: The bundled Bun, from the registry, with only node on PATH
         run: scripts/verify-package.sh --bundled-bun
       - name: Install Bun
-        run: npm install --global bun@1.4.5
+        run: npm install --global bun@1.5.0
       # The default check copies chalk and Clack from this checkout's node_modules.
       - name: Install the terminal-screen packages
         run: scripts/ci-install.sh --ignore-scripts

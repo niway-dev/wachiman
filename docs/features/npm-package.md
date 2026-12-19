@@ -18,14 +18,14 @@ releases) is in [distribution](distribution.md); setup is in [local-review.md](.
 
 ## How it works
 
-1. The package depends on the `bun` package at exactly `1.4.5`, the version CI tests.
+1. The package depends on the `bun` package at exactly `1.5.0`, the version CI tests.
    `bin/wachiman.js` runs the engine's `src/cli.ts` with the Bun that `bin/launcher-args.js` finds.
 2. The launcher tries the bundled `bin/bun.exe` first, then a Bun on `PATH` with absolute entries only. A
-   candidate counts only if `--version` exits 0 within 15 seconds and reports 1.4.5 or later.
+   candidate counts only if `--version` exits 0 within 15 seconds and reports 1.5.0 or later.
 3. The launcher runs `--no-env-file --config=<package>/bunfig.toml`, changes no environment variable,
    translates none into a flag, forwards SIGTERM and SIGHUP, and exits with the child's code (128+n for
    signal n). With no usable Bun it prints one of three messages (no Bun found, a Bun that did not run,
-   a Bun older than 1.4.5 named by version), each with the install commands, and exits 2.
+   a Bun older than 1.5.0 named by version), each with the install commands, and exits 2.
 4. `npm i -g wachiman`, `bun add -g wachiman` and `npx wachiman` are the install paths, written to work
    in Git Bash and in PowerShell.
 5. Before publishing, the release workflow runs the tagged commit's tests, packs the tarball and installs
@@ -81,11 +81,12 @@ releases) is in [distribution](distribution.md); setup is in [local-review.md](.
   nothing tests it. *Rejected:* a `windows-latest` job, which failed for runner-speed reasons unrelated to
   the product. *Reopen when:* the owner approves a Windows job again; WSL is an interim option, not a
   silent replacement of scope. Evidence: [record](../research/2026-12-11-npm-package-record.md#the-windows-executable-that-was-abandoned).
-- **The Bun floor is 1.4.5 everywhere.** The same value is the launcher's minimum, the `bun` pin, the
+- **The Bun floor is 1.5.0 everywhere.** The same value is the launcher's minimum, the `bun` pin, the
   `engines` field and CI's `bun-version` (`test/launcher.test.ts`). A Bun upgrade is a deliberate commit
   and needs a package release to ship. *Rejected:* 1.3: on a Mac with Bun 1.3.14, three SQLite write-lock
   tests and the notice lock test failed (a second process wrote while the first held the lock; 1.4
-  returns busy). *Reopen when:* the cause inside Bun 1.3 is confirmed and 1.3 passes the same tests.
+  returns busy). Moved from 1.4.5 to 1.5.0 with CI, so the floor stays the version CI tests.
+  *Reopen when:* the cause inside Bun 1.3 is confirmed and 1.3 passes the same tests.
   Evidence: [record](../research/2026-12-11-npm-package-record.md#the-bun-floor-13-to-145).
 
 ## Gotchas

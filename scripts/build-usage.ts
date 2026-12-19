@@ -37,7 +37,7 @@ try {
     const tsc = Bun.spawnSync([join(root, "node_modules", "typescript", "bin", "tsc"), "-p", usage, "--noEmit", "--runExternalCode"], {
       env: { ...process.env },
     });
-    process.exitCode = report(tsc.stdout.toString() + tsc.stderr.toString(), tsc.exitCode);
+    process.exitCode = report(tsc.stdout.toString() + tsc.stderr.toString(), tsc.exitCode ?? 1);
   } else await build();
 } finally {
   rmSync(scratch, { recursive: true, force: true });

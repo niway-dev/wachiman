@@ -207,9 +207,9 @@ describe("the toolchain pins", () => {
   };
   const ci = readFileSync(join(repo, ".github/workflows/ci.yml"), "utf8");
 
-  test("fmt and check use one exact stable Bun, lint an exact canary until a stable release has `bun lint`", () => {
+  test("fmt, check and lint use one exact stable Bun", () => {
     expect(CHECK_BUN).toMatch(/^\d+\.\d+\.\d+$/);
-    expect(LINT_BUN).toMatch(/^\d+\.\d+\.\d+-canary\.\d+\.\d+$/);
+    expect(LINT_BUN).toBe(CHECK_BUN);
   });
 
   test("the package scripts name the same versions the ratchet runs", () => {
@@ -228,8 +228,8 @@ describe("the toolchain pins", () => {
     for (const command of ["bun run fmt:check", "bun run lint", "bun run check"]) expect(ci).toContain(command);
   });
 
-  test("the consumer runtime stays on Bun 1.4.5", () => {
-    expect(pkg.dependencies["bun"]).toBe("1.4.5");
+  test("the consumer runtime is on Bun 1.5.0", () => {
+    expect(pkg.dependencies["bun"]).toBe("1.5.0");
   });
 
   test("the typecheck's and the usage build's inputs are exact pins: bun-types asks for any @types/node, so an unpinned one would move the baseline", () => {

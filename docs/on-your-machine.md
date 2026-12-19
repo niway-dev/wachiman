@@ -22,7 +22,7 @@ folder. Its `package.json` declares three runtime dependencies and no `postinsta
 
 | Dependency | Version | What it is for |
 | --- | --- | --- |
-| `bun` | 1.4.5 | The runtime that runs Wachiman's TypeScript (`bin/launcher-args.js` starts it) |
+| `bun` | 1.5.0 | The runtime that runs Wachiman's TypeScript (`bin/launcher-args.js` starts it) |
 | `chalk` | 5.6.2 | Terminal colors |
 | `@clack/prompts` | 1.9.0 | Terminal prompts |
 
@@ -37,8 +37,8 @@ transitive version drift causes a reproducible installation or compatibility pro
 
 **The `bun` dependency runs an install script.** The npm package `bun` has a `postinstall`
 (`node install.js`). It is not code from this repository. According to its `install.js` (read it
-with `npm pack bun@1.4.5`), it first looks for the platform package `@oven/bun-<platform>` that npm installs as an optional dependency. If that
-is missing, it runs `npm install @oven/bun-<platform>@1.4.5` in a temporary folder, and if that fails
+with `npm pack bun@1.5.0`), it first looks for the platform package `@oven/bun-<platform>` that npm installs as an optional dependency. If that
+is missing, it runs `npm install @oven/bun-<platform>@1.5.0` in a temporary folder, and if that fails
 it downloads the same package's tarball from `registry.npmjs.org`. Treat it as install-time tooling
 that contacts the npm registry. With `--ignore-scripts`, npm skips it and Wachiman uses a Bun that
 is already on your `PATH` (`bin/launcher-args.js`, function `findBun`). Wachiman never runs
@@ -115,7 +115,7 @@ or when a URL host in the source is not named in this section. The test scans `s
 | `registry.npmjs.org`, the npm registry, for the passive update check | On by default: `wachiman local`, `wachiman doctor` and `wachiman status` on a terminal (stdout and stderr both), at most once every 24 hours (a failure is not retried for an hour). Never with `--no-update-check`, `WACHIMAN_NO_UPDATE_CHECK` set to anything but empty, `0` or `false`, `DO_NOT_TRACK`, a non-empty `CI` or `GITHUB_ACTIONS`, `--json` or `--format json`, a clone or a `wachiman-dev` build, or for any other command. It runs inside the command (no background process), is cut off after 1.5 seconds, and `doctor` and `status` wait at most 300 ms for it at exit. Redirects are refused and every error is ignored. It never installs anything | Two anonymous `GET` requests: `https://registry.npmjs.org/wachiman/latest` and, on a pre-release install, `https://registry.npmjs.org/wachiman/next`. No query, no body, no identifier, nothing about you, the repository or the machine; the registry sees your network address and the request headers (`accept: application/json`). The answer is read for `version` and `wachimanRelease` only, and kept in `~/.wachiman/update-check.json`. `WACHIMAN_UPDATE_CHECK_URL` replaces the address (for tests; only an https URL or http on `localhost`, `127.0.0.1` or `[::1]` is accepted) | `src/update-check/fetch.ts`, `src/update-check/index.ts` |
 | `registry.npmjs.org`, the npm registry | Only `wachiman lsp install`, and the `Install TypeScript LSP` step of the Actions workflow when `context_lsp` is `on` (`src/install-ts-lsp.ts`), through `bun add --exact --ignore-scripts`: no package runs a lifecycle script. Never during a review, `local`, `ask` or `doctor` | The names and exact versions of `typescript-language-server` and `typescript`; the registry's answer is written under `<WACHIMAN_HOME>/tools/lsp` | `src/context-graph/lsp/install.ts`, `src/install-ts-lsp.ts` |
 | `downloads.claude.ai` | Only in the Actions workflow, to install the pinned Claude Code binary, which is checked against a SHA-256 before it is installed | The version and platform in the URL | `src/install-claude-code.sh` (run by `.github/workflows/review.yml`) |
-| `registry.npmjs.org` and the npm registry | At `npm i -g wachiman`, by the `bun` package's install script | Package names and versions | Not in this repository: `bun@1.4.5`'s `install.js`. See above |
+| `registry.npmjs.org` and the npm registry | At `npm i -g wachiman`, by the `bun` package's install script | Package names and versions | Not in this repository: `bun@1.5.0`'s `install.js`. See above |
 | GitHub, for `actions/checkout`, and the host `oven-sh/setup-bun` downloads Bun from | Only in the Actions workflow | Not verified: both are third-party actions pinned by commit SHA | `.github/workflows/review.yml`, `templates/caller-workflow.yml` |
 | The npm registry, through `npm` | Developer scripts only: `scripts/dev-build.sh`, `scripts/verify-package.sh` (not in the npm package) | Package names | `scripts/dev-build.sh`, `scripts/verify-package.sh` |
 | None: the vendored tree-sitter runtime | It parses source files for the context graph. Its loader has `fetch(` calls, but they belong to its browser branch: Wachiman gives it local file paths for the runtime and the grammar `.wasm` files, which Bun reads from disk. `src/syntax/parser.test.ts` replaces `fetch` and fails if parsing calls it | Nothing | `src/vendor/tree-sitter/web-tree-sitter.js` |

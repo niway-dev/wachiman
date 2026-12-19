@@ -64,7 +64,7 @@ ok "tarball contains the usage store bundle and the Reylo license, and the licen
 nobun="$work/node-only"
 mkdir "$nobun"
 ln -s "$(command -v node)" "$nobun/node"
-BUN_LINE="wachiman needs Bun 1.4.5 or later: https://bun.sh"
+BUN_LINE="wachiman needs Bun 1.5.0 or later: https://bun.sh"
 
 # The packages of the terminal screens, with what they need (the closure of the two dependencies).
 UI_PACKAGES=("@clack/core" "@clack/prompts" chalk fast-string-truncated-width fast-string-width fast-wrap-ansi sisteransi)
@@ -144,7 +144,7 @@ fi
 # What `npm i -g wachiman --ignore-scripts` leaves: the bun package with a stub bin/bun.exe.
 stub_bun() {
   mkdir -p "$installed/node_modules/bun/bin"
-  echo '{"name":"bun","version":"1.4.5"}' >"$installed/node_modules/bun/package.json"
+  echo '{"name":"bun","version":"1.5.0"}' >"$installed/node_modules/bun/package.json"
   printf '#!/bin/sh\necho "stub: bun postinstall did not run" >&2\nexit 1\n' >"$installed/node_modules/bun/bin/bun.exe"
   chmod +x "$installed/node_modules/bun/bin/bun.exe"
 }

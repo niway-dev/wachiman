@@ -361,7 +361,7 @@ author changed it meanwhile.
 | `skip_label` | string | `skip-pr-template` | Label that skips checking and auto-formatting (empty disables) |
 | `operator` | string | `""` | GitHub login allowed to run `/format-pr` (required only for the comment trigger) |
 | `allow_breaking` | boolean | `false` | Pass `--allow-breaking` to `wachiman pr-template check` |
-| `bun_version` | string | `1.4.5` | Pinned Bun version |
+| `bun_version` | string | `1.5.0` | Pinned Bun version |
 
 ## Using it from a coding agent
 

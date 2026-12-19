@@ -27,8 +27,8 @@ although the code already had lint diagnostics and type errors. The runtime cons
 - **Config.** `bunfig.toml` holds `[fmt]`, `[lint]` and `[lint.rules]`; the root `tsconfig.json`
   sets `strict` over `src/`, `scripts/` and `test/`, with exact dev dependencies `@types/bun` and
   `@types/node` (without them `bun check` cannot see `Bun`, `bun:test` or `node:` modules).
-- **Pinned versions through `bunx`.** `fmt` and `check` run on `bunx bun@1.4.5`; `lint` runs on the
-  canary `bunx bun@1.4.5-canary.20261121.1`, because no stable Bun ships `bun lint` yet.
+- **Pinned versions through `bunx`.** `fmt`, `check` and `lint` run on `bunx bun@1.5.0`, the first
+  stable Bun that ships `bun lint`.
   `package.json` and `scripts/ratchet.ts` name the versions and a test fails if they disagree, so
   neither the developer's Bun nor CI's changes the result.
 - **Formatter scope.** JavaScript, TypeScript, JSON and YAML at print width 140, no import sorting.
@@ -75,11 +75,11 @@ although the code already had lint diagnostics and type errors. The runtime cons
   Prettier (a large package tree in an engine that avoids dependencies, two config files, slower;
   Bun accepts ESLint plugins and Prettier options anyway). *Reopen when:* `bun fmt` and Prettier
   diverge on a file in a way that matters to a contributor's editor.
-- **Exact pins, run through `bunx`; lint on one canary.** A moving version changes results with no
-  change in the repository. *Rejected:* the latest canary for lint. *Reopen when:* a stable Bun
-  ships `bun lint` (move the pin, drop the canary), or the canary pin breaks (the build is removed or
-  its rules change under the same version). The `bunx` indirection for `fmt` and `check` can go now
-  that the runtime is on the same 1.4.5.
+- **Exact pins, run through `bunx`, one stable release for all three tools.** A moving version changes
+  results with no change in the repository. Lint ran on a canary until Bun 1.5.0 shipped `bun lint` in
+  a stable release. *Rejected:* the latest canary for lint. *Reopen when:* a Bun upgrade changes a
+  tool's counts with no change in the repository. The `bunx` indirection can go while the runtime is on
+  the same version.
 - **Exact `@types/*` pins.** `@types/bun` depends on `bun-types`, which takes any `@types/node`, and
   `bun.lock` is not committed, so an unpinned release could change type errors with no change here.
   A test requires every dev dependency to be exact. *Rejected:* ranges. *Reopen when:* (proposed)
@@ -105,11 +105,9 @@ although the code already had lint diagnostics and type errors. The runtime cons
 - Renaming or moving a file with a baseline entry looks like a rise at the new path: update the
   baseline in that pull request.
 - A fall is not a failure, so until the baseline is updated a fixed count can come back unseen.
-- The lint job runs a canary. If that build disappears or changes, the job fails until the pin
-  moves; that is a tooling failure, not a code failure.
 - The first `bunx bun@<version>` run needs network; Bun caches it afterwards.
 - A formatting commit is hidden from `git blame` through `.git-blame-ignore-revs`, and its SHA
   survives only a merge commit: merge such a pull request with "Create a merge commit". Locally,
   `git config blame.ignoreRevsFile .git-blame-ignore-revs` turns it on.
-- `scripts/test-shard.ts` exists because Bun 1.3.4 had no `--shard`. Bun 1.4.5 has `--shard` with
+- `scripts/test-shard.ts` exists because Bun 1.3.4 had no `--shard`. Bun 1.5.0 has `--shard` with
   `--timings`; sharding was not refactored onto it.

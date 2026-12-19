@@ -51,7 +51,7 @@ describe("pr-template.yml (reusable)", () => {
     expect(inputs.operator).toMatchObject({ type: "string", default: "" });
     expect(inputs.mention).toBeUndefined();
     expect(inputs.allow_breaking).toMatchObject({ type: "boolean", default: false });
-    expect(inputs.bun_version).toMatchObject({ type: "string", default: "1.4.5" });
+    expect(inputs.bun_version).toMatchObject({ type: "string", default: "1.5.0" });
   });
 
   test("makes zero LLM calls, takes no secrets, and never checks out pull request code", () => {

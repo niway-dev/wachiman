@@ -63,7 +63,7 @@ function machine(tools: Tools = {}, extra: Partial<DoctorDeps> = {}): Machine {
     arch: "arm64",
     userHome,
     which: () => null,
-    runtime: { version: "1.4.5", path: "/opt/bun/bin/bun" },
+    runtime: { version: "1.5.0", path: "/opt/bun/bin/bun" },
     // The fake machine has an `rg` on PATH only as an absolute `/usr/bin/rg`; nothing else exists.
     fs: { ...realDoctorFs, exists: (p) => p === "/usr/bin/rg" || realDoctorFs.exists(p) },
     ...extra,
@@ -213,9 +213,9 @@ describe("required checks that fail turn the exit code to 1", () => {
   });
 
   test("the bun row reports the Bun running Wachiman, so an older bun on PATH does not fail it", () => {
-    const m = machine({ bun: "1.4.2" }, { runtime: { version: "1.4.5", path: "/pkg/node_modules/bun/bin/bun.exe" } });
+    const m = machine({ bun: "1.4.2" }, { runtime: { version: "1.5.0", path: "/pkg/node_modules/bun/bin/bun.exe" } });
     const report = m.report();
-    expect(row(report, "bun")).toMatchObject({ status: "ok", detail: { version: "1.4.5", path: "/pkg/node_modules/bun/bin/bun.exe" } });
+    expect(row(report, "bun")).toMatchObject({ status: "ok", detail: { version: "1.5.0", path: "/pkg/node_modules/bun/bin/bun.exe" } });
     expect(row(report, "bun").evidence).toContain("the Bun running Wachiman");
     expect(m.calls.some((c) => c.binary === "bun")).toBe(false);
     expect(report.exitCode).toBe(0);

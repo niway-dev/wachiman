@@ -30,8 +30,8 @@ describe("package.json", () => {
     expect(pkg.type).toBe("module");
   });
 
-  test("requires Bun 1.4.5 and a Node that can run the launcher", () => {
-    expect(pkg.engines).toEqual({ bun: ">=1.4.5", node: ">=20" });
+  test("requires Bun 1.5.0 and a Node that can run the launcher", () => {
+    expect(pkg.engines).toEqual({ bun: ">=1.5.0", node: ">=20" });
   });
 
   test("depends on bun (docs/features/npm-package.md), chalk and @clack/prompts (docs/features/runtime-and-dependencies.md), each at one exact version, and on nothing else", () => {
