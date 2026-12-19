@@ -19,9 +19,8 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 
-/** `fmt` and `check` run on this stable release. */
+/** `fmt`, `check` and `lint` share one pin: docs/features/development-toolchain.md. */
 export const CHECK_BUN = "1.5.0";
-/** `bun lint` runs on the same stable release: 1.5.0 is the first stable Bun that ships it. */
 export const LINT_BUN = CHECK_BUN;
 
 export type Tool = "lint" | "check";
