@@ -294,6 +294,25 @@ describe("patrol-v2: through the review core", () => {
     expect(result.batches[0].status).toBe("reviewed after a retry");
   });
 
+  test("a ledger that copies the rendered label instead of the bare ID covers its hunks without a retry", async () => {
+    const provider = new FakeProvider([
+      (r) => {
+        const labels = requestPromptText(r)
+          .split("\n")
+          .filter((l) => /^- H\d+: /.test(l))
+          .map((l) => l.slice(2));
+        return { structuredOutput: reviewed({ hunk_ledger: labels.map((label) => ({ ...trivial("H1"), hunk: label })) }) };
+      },
+    ]);
+    const { deps, logs } = coreDeps(provider);
+    const result = await reviewChange(input(), v2(), deps);
+    expect(provider.requests).toHaveLength(1);
+    expect(result.hunkLedger).toMatchObject({ totalHunks: 2, coveredHunks: 2, missingHunks: [] });
+    expect(result.hunkLedger?.entries.map((e) => e.hunk)).toEqual(["H1", "H2"]);
+    expect(logs.some((l) => l.includes("2 rendered label(s) read as hunk IDs"))).toBe(true);
+    expect(result.batches[0].status).not.toBe("reviewed after a retry");
+  });
+
   test("head-prefixed citations in hunk_ledger are relativised before checking", async () => {
     const inp = input();
     const ledger: HunkLedgerEntry[] = [

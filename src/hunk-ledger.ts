@@ -50,6 +50,8 @@ export interface HunkLedgerCheckResult {
   coveredIds: string[];
   missingHunks: HunkRef[];
   downgradedSafe: number;
+  /** Entries whose `hunk` was the exact rendered label for a hunk of this call, resolved to its bare ID. Not drops. */
+  normalizedLabels: number;
 }
 
 export interface HunkLedgerSummary {
@@ -127,16 +129,47 @@ export function enumerateHunks(files: readonly { filename: string; patch?: strin
   return out;
 }
 
+/** The new-side range a hunk renders as: `+10`, `+10-24`, and `+10` for the position of a pure deletion. */
+function renderNewRange(h: HunkRef): string {
+  return h.newLines > 1 ? `+${h.newStart}-${h.newStart + h.newLines - 1}` : `+${h.newStart}`;
+}
+
+/** The label before the optional header: `H1: path:+10-24`, or `H1: path:+10 (deletion)`. */
+function renderHunkLabelBase(h: HunkRef): string {
+  return h.newLines === 0 ? `${h.id}: ${h.path}:+${h.newStart} (deletion)` : `${h.id}: ${h.path}:${renderNewRange(h)}`;
+}
+
+/**
+ * How one hunk is named in the prompt, without the list dash. The prompt renderer and the ledger
+ * parser both use it, so the label the reviewer sees is always one the engine accepts back.
+ */
+export function renderHunkLabel(h: HunkRef): string {
+  const base = renderHunkLabelBase(h);
+  if (!h.header) return base;
+  return h.newLines === 0 ? `${base} — ${h.header}` : `${base} (${h.header})`;
+}
+
 /** One concise line per hunk for the prompt; empty when there are none. */
 export function renderHunkList(hunks: readonly HunkRef[]): string {
-  return hunks
-    .map((h) => {
-      const header = h.header ? h.header : "";
-      if (h.newLines === 0) return `- ${h.id}: ${h.path}:+${h.newStart} (deletion)${header ? ` — ${header}` : ""}`;
-      const range = h.newLines > 1 ? `+${h.newStart}-${h.newStart + h.newLines - 1}` : `+${h.newStart}`;
-      return `- ${h.id}: ${h.path}:${range}${header ? ` (${header})` : ""}`;
-    })
-    .join("\n");
+  return hunks.map((h) => `- ${renderHunkLabel(h)}`).join("\n");
+}
+
+/**
+ * Exact rendered label -> bare ID, for this call's hunks only: the label as the prompt shows it, plus
+ * the same label without its header, an extra shape the prompt never shows. IDs are unique within a
+ * call, so a string naming two hunks cannot happen today; as a guard, one that would is left out, so
+ * an ambiguous label is rejected instead of guessed.
+ */
+function labelLookup(hunks: readonly HunkRef[]): Map<string, string> {
+  const seen = new Map<string, string | null>();
+  for (const h of hunks) {
+    for (const label of new Set([renderHunkLabel(h), renderHunkLabelBase(h)])) {
+      seen.set(label, seen.has(label) ? null : h.id);
+    }
+  }
+  const out = new Map<string, string>();
+  for (const [label, id] of seen) if (id !== null) out.set(label, id);
+  return out;
 }
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -176,6 +209,9 @@ function validHeadCitation(citation: string, lines: LineCounter): boolean {
 /**
  * Parses and checks a batch's ledger. Never throws: malformed entries and claims are dropped with a
  * warning; an unknown hunk id is dropped; a hunk listed twice has its claims merged in order.
+ * `hunk` is the bare ID (`H1`). The exact label the prompt rendered for a hunk of this call (with or
+ * without its list dash) is also accepted and resolved to that ID; nothing looser is: a wrong path,
+ * range, header or suffix, or a label from another call's numbering, is an unknown hunk.
  * A `safe` claim without a valid head citation is downgraded to `unproven` and flagged.
  */
 export function checkHunkLedger(
@@ -185,6 +221,8 @@ export function checkHunkLedger(
   warn: (line: string) => void,
 ): HunkLedgerCheckResult {
   const known = new Set(expectedHunks.map((h) => h.id));
+  const labelToId = labelLookup(expectedHunks);
+  let normalizedLabels = 0;
   const byId = new Map<string, HunkClaim[]>();
   let downgradedSafe = 0;
 
@@ -195,10 +233,17 @@ export function checkHunkLedger(
       warn(`Dropped hunk ledger entry #${i + 1}: not { hunk, claims }.`);
       continue;
     }
-    const id = item.hunk.trim();
+    const written = item.hunk.trim();
+    let id = written;
     if (!known.has(id)) {
-      warn(`Dropped hunk ledger entry for unknown hunk ${JSON.stringify(id)}.`);
-      continue;
+      // Only a full label may carry the list dash; a dashed bare ID ("- H1") stays unknown.
+      const resolved = labelToId.get(written.replace(/^-\s+/, ""));
+      if (resolved === undefined) {
+        warn(`Dropped hunk ledger entry for unknown hunk ${JSON.stringify(written)}.`);
+        continue;
+      }
+      id = resolved;
+      normalizedLabels++;
     }
     if (byId.has(id)) warn(`Hunk ${id} appears more than once in the ledger; claims merged.`);
     const claims = byId.get(id) ?? [];
@@ -223,7 +268,7 @@ export function checkHunkLedger(
   const entries = [...byId].map(([hunk, claims]) => ({ hunk, claims }));
   const coveredIds = expectedHunks.filter((h) => (byId.get(h.id)?.length ?? 0) >= 1).map((h) => h.id);
   const covered = new Set(coveredIds);
-  return { entries, coveredIds, missingHunks: expectedHunks.filter((h) => !covered.has(h.id)), downgradedSafe };
+  return { entries, coveredIds, missingHunks: expectedHunks.filter((h) => !covered.has(h.id)), downgradedSafe, normalizedLabels };
 }
 
 /** The files, in order and once each, that own at least one hunk the ledger did not cover. */
