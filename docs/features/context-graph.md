@@ -98,6 +98,23 @@ verifier ([pilot fixes spec](../specs/2026-12-18-reviewbench-pilot-fixes-design.
   root declares. Test files, type-only imports, Node builtins, aliases and dynamic requires are left out, and a private
   package is checked for dependencies only (it is never published, so its `files` list decides nothing). At most 10 hints and 1 KB (UTF-8 bytes), then a count of the rest.
 
+## Contract trace
+
+Behind `WACHIMAN_EXP_CONTRACT_TRACE` (off by default), the Patrol v2 prompt gains three bounded rules, 150 words at most in all.
+The engine adds no search and no finding: the rules only change what the model is asked to read and report.
+
+- **Trace one value.** In the flow questions, as item 5: for a new mutation, adapter, bridge call, config field or parser stage,
+  follow one representative value from its writer through each guard to its reader, and cite both ends.
+- **Check a mock against the real thing.** In the review task: when a test casts a mock (`as any`, `as unknown as`), read the real
+  declaration it stands for.
+- **Anchor on code, list the siblings.** In the review task: anchor a finding on the code line, not on a document that describes
+  it, and list the sibling callers with the same defect in its body. The model finds them with `Grep`; the context graph is not
+  widened.
+
+Each rule asks for a reachable failure before it reports, so a create with no delete by design is not a finding. The rules reach
+every Patrol v2 batch prompt in both layouts (one string, and the split prompt's task suffix); the pre-2.0 prompt, the squad and
+K9 are unchanged. A repository's own `instead` prompt replaces the review task, so it keeps only the flow-question rule.
+
 ## Modes & flags
 
 | Flag / Mode | Default | Precedence & scope | What changes when ON | Retire when |
@@ -106,6 +123,7 @@ verifier ([pilot fixes spec](../specs/2026-12-18-reviewbench-pilot-fixes-design.
 | `WACHIMAN_CONTEXT_GRAPH_BYTES` | `24576` | Environment; only with the graph on | The byte budget of the rendered block | Not planned |
 | `WACHIMAN_CONTEXT_LSP` | `auto` | Environment; only with the graph on | See [context graph language server](context-graph-lsp.md) | Not planned |
 | `WACHIMAN_EXP_CONTRACT_HINTS` | off | Operator environment only, never `.wachiman.yml`; `1`/`true` on, any other value off. Both modes | The slice leads with unmatched bridges and channels, and the batch prompt gains `<manifest-hints>` | When a matched-base measurement promotes or rejects it |
+| `WACHIMAN_EXP_CONTRACT_TRACE` | off | Operator environment only, never `.wachiman.yml`; `1`/`true` on, any other value off. Patrol v2 prompt, both modes | The flow questions gain a trace of one value from writer to reader, and the review task gains the mock-cast and anchor-and-siblings rules | When a matched-base measurement promotes or rejects it |
 | `WACHIMAN_DUMP_PROMPTS` | unset | Environment, both modes | Every prompt sent is written to the directory (`src/prompt-dump.ts`) | Not planned |
 
 ## Contracts
@@ -148,6 +166,14 @@ verifier ([pilot fixes spec](../specs/2026-12-18-reviewbench-pilot-fixes-design.
   optional plugins make a manifest an incomplete witness); running the extraction with the switch off (the
   12-symbol cap would then drop a name it used to keep, so the off state stays byte for byte). *Reopen when:* a
   matched-base measurement shows the hints misleading the review more often than they help.
+- **Sibling callers come from a Patrol prompt rule, not from a wider graph.** The pilot's contract misses (a value written on
+  one side and read on the other, a mock that hid a changed declaration, a defect repeated at sibling callers) are found by
+  reading, and Patrol already has `Grep`. The rule keeps the "what it uses, not its consumers" decision above untouched: the
+  engine adds no consumer sweep. *Rejected:* extending `siblingCallers` past the callees of a settle call (graph bytes grow on a
+  large PR and the cap trims deep facts first); a dedicated consumer pass (rejected by this page and by [patrol](patrol.md#decisions));
+  engine findings for the traced pairs (they would skip the verifier). *Reopen when:* the contract-trace measurement leaves at
+  least three uncredited high-severity findings that a sibling-caller fact in the graph would have shown
+  ([pilot fixes spec](../specs/2026-12-18-reviewbench-pilot-fixes-design.md#decisions), decision 4).
 - **Names with 50 or more references are dropped, not capped:** 420 of 625 listed sites were under such names.
 - **On by default before its gate ran.** The owner turned it on on 2026-12-06; the gate is a check on the
   default, not a condition for it, as for the [verifier](verify.md). *Reopen when:* the gate fails twice on
