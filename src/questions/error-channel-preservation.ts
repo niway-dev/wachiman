@@ -1,4 +1,4 @@
-import { codeLines, maskLiterals } from "./source-lines";
+import { codeLines, indentOf, maskLiterals } from "./source-lines";
 import type { DataPathQuestion, QuestionFileInput, QuestionObligation } from "./types";
 
 /**
@@ -28,13 +28,14 @@ const ERROR_REPLACEMENT =
 const INDEPENDENT_CHANNEL =
   /\b(?:(?:span|trace)\.(?:recordException|recordError|setStatus|end)|(?:metrics?|\w+Counter)\.(?:add|inc|increment|record)|onError|rollback|release|dispose|cleanup|unlock|close)\s*\(/i;
 
-/** A line that closes the catch block (`}`, but not `} finally {`). */
+/** A line that starts with a closing brace (`}`, but not `} finally {`); it closes the catch block at the catch's indent. */
 const BLOCK_END = /^\s*}(?!\s*finally\b)/;
 
 /**
  * Fires when a catch boundary replaces or wraps the error and the same block also runs an independent channel
  * (a span, a metric, an error hook, cleanup), so the replacement can change what that channel sees. The block
- * runs from the boundary to the first closing brace, at most `WINDOW` lines. A plain wrap that keeps `cause`
+ * runs from the boundary to the first closing brace indented no deeper than the boundary line, so a nested
+ * `if { }` does not end it, and spans at most `WINDOW` lines. A plain wrap that keeps `cause`
  * and touches no other channel selects nothing.
  */
 function matchesFile(addedLines: readonly string[]): boolean {
@@ -43,7 +44,8 @@ function matchesFile(addedLines: readonly string[]): boolean {
     const boundary = CATCH_BOUNDARY.exec(line);
     if (!boundary) return false;
     const block = lines.slice(i, i + WINDOW + 1);
-    const end = block.findIndex((t, j) => j > 0 && BLOCK_END.test(t));
+    const depth = indentOf(line);
+    const end = block.findIndex((t, j) => j > 0 && BLOCK_END.test(t) && indentOf(t) <= depth);
     if (end >= 0) block.length = end;
     block[0] = line.slice(boundary.index + boundary[0].length);
     return (

@@ -196,6 +196,29 @@ describe("W2 secret-redaction obligation splitting and boundary witnesses", () =
     expect(b64!.variant).toBe("base64url");
     expect(b64!.summary).toContain("omits base64url `-`,");
   });
+
+  test("a range that spans `-` or `_` admits it, so neither is reported missing", () => {
+    // `+-/` covers `+ , - . /`, and `A-Za-z0-9_` already has `_`: the class accepts base64url.
+    const spansDash = extractSecretRegexWitnesses([
+      { filename: "src/s.ts", addedLines: ["const SECRET_RE = /(ghp_)[A-Za-z0-9_+-/=%]{20,}/;"] },
+    ]);
+    expect(spansDash).toEqual([]);
+    // `?-a` covers `_` (0x5F); only `-` is missing.
+    const [b64] = extractSecretRegexWitnesses([
+      { filename: "src/s.ts", addedLines: ["const SECRET_RE = /(ghp_)[A-Za-z0-9+/=%?-a]{20,}/;"] },
+    ]);
+    expect(b64!.variant).toBe("base64url");
+    expect(b64!.summary).toContain("omits base64url `-`,");
+  });
+
+  test("a regex whose minimum is longer than a witness sample gets no witness rather than one it does not match", () => {
+    expect(
+      extractSecretRegexWitnesses([{ filename: "src/s.ts", addedLines: ["const SECRET_RE = /(whsec_)[A-Za-z0-9+/=]{100,}/;"] }]),
+    ).toEqual([]);
+    const atCap = extractSecretRegexWitnesses([{ filename: "src/s.ts", addedLines: ["const SECRET_RE = /(whsec_)[A-Za-z0-9+/=]{64,}/;"] }]);
+    expect(atCap.length).toBeGreaterThan(0);
+    for (const w of atCap) expect(new RegExp("whsec_[A-Za-z0-9+/=]{64,}").test(w.rawSample)).toBe(true);
+  });
 });
 
 describe("W2 four new focused data-path questions", () => {
@@ -329,6 +352,21 @@ describe("W2 four new focused data-path questions", () => {
         "src/server/handler.ts",
       ),
     ).toBe(false);
+    // A nested block inside the catch does not end it: the span call after the inner `}` is still in the catch.
+    expect(
+      errorChannelPreservation.applies(
+        [
+          "} catch (err) {",
+          "  if (err instanceof HttpError) {",
+          '    throw new ServiceError("x", { cause: err });',
+          "  }",
+          "  span.recordException(err);",
+          "  throw err;",
+          "}",
+        ],
+        "src/server/handler.ts",
+      ),
+    ).toBe(true);
     expect(errorChannelPreservation.escalates).toBe(false);
   });
 

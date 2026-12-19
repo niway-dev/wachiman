@@ -92,11 +92,12 @@ const PERCENT_ESCAPE_RE = /(?:\\x25|\\u0025|\\u\{0*25\}|\\0?45(?![0-7]))/gi;
 const OPAQUE_ESCAPE_RE = /\\x[0-9a-f]{2}|\\u[0-9a-f]{4}|\\u\{[0-9a-f]+\}|\\[0-7]{2,3}/i;
 const SAFE_RANGE_RE = /([^\\])-([^\\])/g;
 
-function rangeIncludesPercent(inner: string): boolean {
+/** Whether an unescaped range `x-y` in a class body covers the character with this code (for example `+-/` covers `-`). */
+function rangeIncludes(inner: string, code: number): boolean {
   for (const m of inner.matchAll(SAFE_RANGE_RE)) {
     const lo = m[1]!.charCodeAt(0);
     const hi = m[2]!.charCodeAt(0);
-    if (lo <= 0x25 && 0x25 <= hi) return true;
+    if (lo <= code && code <= hi) return true;
   }
   return false;
 }
@@ -146,17 +147,17 @@ function charClassFeatures(body: string): {
   // Unescape `\/`, `\+`, `\-`, `\_`, `\%`, `\=` for membership inspection
   const flat = withoutPercentEscapes.replace(/\\([/+\-_%=\w])/g, "$1");
   const hasAlphaNum = /A-Z/.test(inner) && /a-z/.test(inner) && /0-9/.test(inner);
-  const hasDash = classHasLiteralDash(inner);
+  const hasDash = classHasLiteralDash(inner) || rangeIncludes(inner, 0x2d);
   return {
     negated,
     hasAlphaNum,
     hasOpaqueEscape,
-    hasPlus: flat.includes("+"),
-    hasSlash: flat.includes("/"),
-    hasEquals: flat.includes("="),
-    hasPercent: hasEscapedPercent || flat.includes("%") || rangeIncludesPercent(withoutPercentEscapes),
+    hasPlus: flat.includes("+") || rangeIncludes(inner, 0x2b),
+    hasSlash: flat.includes("/") || rangeIncludes(inner, 0x2f),
+    hasEquals: flat.includes("=") || rangeIncludes(inner, 0x3d),
+    hasPercent: hasEscapedPercent || flat.includes("%") || rangeIncludes(withoutPercentEscapes, 0x25),
     hasDash,
-    hasUnderscore: flat.includes("_") || /\\w/.test(inner),
+    hasUnderscore: flat.includes("_") || /\\w/.test(inner) || rangeIncludes(inner, 0x5f),
   };
 }
 
@@ -176,6 +177,8 @@ function firstConcretePrefix(rawPrefix: string): string {
 
 /** Shortest body `buildBody` can make: `AAAA`, two punctuation marks, `BBBB`, four pad characters and a `=` tail. */
 const MIN_BODY = 15;
+/** Longest body a witness sample may have, to keep the prompt short. */
+const MAX_SAMPLE = 64;
 
 function buildBody(minLength: number, punct1: string, punct2: string, suffix: string, maxLength?: number): string {
   const target = Math.min(Math.max(minLength, 16), maxLength ?? Number.POSITIVE_INFINITY);
@@ -227,7 +230,9 @@ function witnessesForPattern(filename: string, pat: string, lineHasSecretContext
     const charClass = m[2]!;
     if (!SAFE_CHAR_CLASS_RE.test(charClass)) continue;
     const quant = quantifierOf(m);
-    const minLength = Math.min(64, Math.max(1, quant.min));
+    // A sample is at most MAX_SAMPLE body characters: a longer minimum gets no witness rather than one the regex does not match.
+    if (quant.min > MAX_SAMPLE) continue;
+    const minLength = Math.max(1, quant.min);
     // A bounded class too short to hold a sample with two punctuation marks gets no witness rather than a wrong one.
     if (quant.max !== undefined && quant.max < MIN_BODY) continue;
     const feat = charClassFeatures(charClass);
