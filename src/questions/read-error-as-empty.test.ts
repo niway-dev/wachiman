@@ -357,8 +357,8 @@ describe("read-error-as-empty: logging calls are scanned as code", () => {
   });
 
   test("a quote or parenthesis inside a regex literal does not open a string or a call", () => {
-    expect(applies(around("logger.error(/\"/.test(message), { error: e });", fallback))).toBe(true);
-    expect(applies(around("logger.error(/\"/.test(message), { error: e });", rethrow))).toBe(false);
+    expect(applies(around('logger.error(/"/.test(message), { error: e });', fallback))).toBe(true);
+    expect(applies(around('logger.error(/"/.test(message), { error: e });', rethrow))).toBe(false);
     expect(applies(around("logger.error(/[')]/.test(message), { error: e });", fallback))).toBe(true);
     expect(applies(around("logger.error(/[')]/.test(message), { error: e });", rethrow))).toBe(false);
     expect(applies(around("logger.error(/\\)/g.test(m), { error: e });", fallback))).toBe(true);
@@ -369,8 +369,8 @@ describe("read-error-as-empty: logging calls are scanned as code", () => {
   test("a regex after a keyword is a regex, and a division after an operand is a division", () => {
     expect(applies(around("logger.error(typeof /'/.source, { error: e });", fallback))).toBe(true);
     expect(applies(around("logger.error(typeof /'/.source, { error: e });", rethrow))).toBe(false);
-    expect(applies(around("logger.error(total / 2, \"(\", { error: e });", fallback))).toBe(true);
-    expect(applies(around("logger.error(total / 2, \"(\", { error: e });", rethrow))).toBe(false);
+    expect(applies(around('logger.error(total / 2, "(", { error: e });', fallback))).toBe(true);
+    expect(applies(around('logger.error(total / 2, "(", { error: e });', rethrow))).toBe(false);
     // Two divisions in one call must not read as a regex literal that swallows the `)` between them.
     expect(applies(around("logger.error(a / b, (c) / d, { error: e });", fallback))).toBe(true);
     expect(applies(around("logger.error(a / b, (c) / d, { error: e });", rethrow))).toBe(false);

@@ -62,10 +62,23 @@ interface Token {
 }
 
 /** A `/` after one of these punctuation characters begins a regex literal; after an operand it divides. */
-const REGEX_AFTER_PUNCT = "(,=:[!&|?{};+-*%<>~^";  // `}` ends a block far more often than an object
+const REGEX_AFTER_PUNCT = "(,=:[!&|?{};+-*%<>~^"; // `}` ends a block far more often than an object
 /** A `/` after one of these keywords begins a regex literal too (`return /x/.test(s)`). */
 const REGEX_AFTER_WORD = new Set([
-  "return", "typeof", "instanceof", "in", "of", "new", "delete", "void", "throw", "case", "do", "else", "yield", "await",
+  "return",
+  "typeof",
+  "instanceof",
+  "in",
+  "of",
+  "new",
+  "delete",
+  "void",
+  "throw",
+  "case",
+  "do",
+  "else",
+  "yield",
+  "await",
 ]);
 const WORD = /[A-Za-z0-9_$]+/y;
 const SPACE = /\s+/y;
@@ -148,7 +161,7 @@ function readToken(text: string, i: number, prev: string): Token {
  */
 function* tokens(text: string, from = 0): Generator<Token> {
   let prev = "";
-  for (let i = from; i < text.length; ) {
+  for (let i = from; i < text.length;) {
     const token = readToken(text, i, prev);
     if (token.kind === "word") prev = text.slice(token.start, token.end);
     else if (token.kind === "string") prev = ")";
