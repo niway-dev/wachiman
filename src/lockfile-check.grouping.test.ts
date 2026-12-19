@@ -364,11 +364,19 @@ describe.each(KINDS)("lockfile grouping on %s", (kind) => {
   });
 
   test("a deep but plausible key with a flood of dependencies stops at the resolve budget", () => {
-    const deps = Array.from({ length: 60000 }, (_, i) => `d${i}`);
-    const packages: Pkg[] = [{ path: Array.from({ length: 40 }, () => "abcdef"), deps }];
+    // The last dependency is a real new entry; once the budget is spent it no longer resolves, so it keeps its own alert.
+    const deps = [...Array.from({ length: 250000 }, (_, i) => `d${i}`), "target"];
+    const packages: Pkg[] = [{ path: Array.from({ length: 40 }, () => "abcdef"), deps }, { path: ["target"] }];
     const started = performance.now();
     const { findings } = run(kind, { declared: [], packages }, { entries: packages.map((p) => p.path) });
     expect(performance.now() - started).toBeLessThan(15_000);
+    expect(titles(findings)).toEqual([LOCKFILE_MESSAGES.undeclared.title, LOCKFILE_MESSAGES.undeclared.title]);
+  }, 30_000);
+
+  test("a dependency list within the resolve budget still groups what it reaches", () => {
+    const deps = [...Array.from({ length: 1000 }, (_, i) => `d${i}`), "target"];
+    const packages: Pkg[] = [{ path: Array.from({ length: 40 }, () => "abcdef"), deps }, { path: ["target"] }];
+    const { findings } = run(kind, { declared: [], packages }, { entries: packages.map((p) => p.path) });
     expect(titles(findings)).toEqual([LOCKFILE_MESSAGES.undeclared.title]);
   });
 
