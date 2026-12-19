@@ -33,10 +33,6 @@ export const QUESTIONS: readonly DataPathQuestion[] = [
   staleWriteBack,
   secretRedaction,
   logErrorReturnSuccess,
-  effectiveConfiguration,
-  outcomeAccounting,
-  snapshotFreshness,
-  errorChannelPreservation,
 ];
 
 export interface ResolvedObligation extends QuestionObligation {
@@ -52,31 +48,56 @@ export interface ResolvedObligation extends QuestionObligation {
 export const EXPERIMENTAL_QUESTIONS: readonly DataPathQuestion[] = [authTrustBoundary, perItemWork];
 
 /**
- * The questions that apply to at least one of `files`, each once, in registry order, then (with `experimental`) the
- * ones behind `WACHIMAN_EXP_QUESTIONS`. A file with no patch (binary, or too large for GitHub to send) has no added
- * lines and selects nothing.
+ * The questions behind `WACHIMAN_EXP_OBLIGATIONS`, measured with the rest of that switch as one intervention
+ * (docs/features/review-questions.md, "Obligations"). Asked only when the switch is on, after the registered ones and
+ * before the `WACHIMAN_EXP_QUESTIONS` pair, in this order. None escalates the squad gate on its own.
  */
-export function selectQuestions(files: ReviewFile[], experimental = false): DataPathQuestion[] {
+export const OBLIGATION_QUESTIONS: readonly DataPathQuestion[] = [
+  effectiveConfiguration,
+  outcomeAccounting,
+  snapshotFreshness,
+  errorChannelPreservation,
+];
+
+/**
+ * The questions that apply to at least one of `files`, each once, in registry order, then (with `obligations`) the
+ * ones behind `WACHIMAN_EXP_OBLIGATIONS`, then (with `experimental`) the ones behind `WACHIMAN_EXP_QUESTIONS`. A file
+ * with no patch (binary, or too large for GitHub to send) has no added lines and selects nothing.
+ */
+export function selectQuestions(files: ReviewFile[], experimental = false, obligations = false): DataPathQuestion[] {
   const added = files.map((f) => ({ filename: f.filename, lines: addedLinesOf(f.patch) }));
-  const pool = experimental ? [...QUESTIONS, ...EXPERIMENTAL_QUESTIONS] : QUESTIONS;
+  const pool = [...QUESTIONS, ...(obligations ? OBLIGATION_QUESTIONS : []), ...(experimental ? EXPERIMENTAL_QUESTIONS : [])];
   return pool.filter((q) => added.some((f) => f.lines.length > 0 && q.applies(f.lines, f.filename)));
 }
 
-/**
- * Expands selected questions into independently checkable obligations for `files`.
- * A question without `obligations()` yields one obligation using its own `id`, `title`, and `text`.
- */
-export function resolveObligations(questions: readonly DataPathQuestion[], files: readonly ReviewFile[]): ResolvedObligation[] {
-  const inputs: QuestionFileInput[] = files.map((f) => ({
+/** What a question's `obligations()` reads of each file. */
+function questionInputs(files: readonly ReviewFile[]): QuestionFileInput[] {
+  return files.map((f) => ({
     filename: f.filename,
     addedLines: addedLinesOf(f.patch),
     ...(f.patch !== undefined ? { patch: f.patch } : {}),
   }));
+}
+
+/** A path or `path:line` as it may appear in a prompt bullet: no line breaks, backticks or angle brackets. */
+const promptPath = (text: string) => text.replace(/[\r\n`<>]/g, "");
+
+/**
+ * Expands selected questions into independently checkable obligations for `files`. With `split` off
+ * (`WACHIMAN_EXP_OBLIGATIONS` off) or for a question without `obligations()`, each question yields one obligation
+ * with its own `id`, `title` and `text`, which is what the engine recorded before obligations existed.
+ */
+export function resolveObligations(
+  questions: readonly DataPathQuestion[],
+  files: readonly ReviewFile[],
+  split = false,
+): ResolvedObligation[] {
+  const inputs = split ? questionInputs(files) : [];
   const out: ResolvedObligation[] = [];
   for (const q of questions) {
-    const split = q.obligations?.(inputs) ?? [];
-    if (split.length > 0) {
-      for (const ob of split) out.push({ ...ob, questionId: q.id, isSplit: true });
+    const parts = (split ? q.obligations?.(inputs) : undefined) ?? [];
+    if (parts.length > 0) {
+      for (const ob of parts) out.push({ ...ob, questionId: q.id, isSplit: true });
     } else {
       out.push({ questionId: q.id, id: q.id, title: q.title, check: q.text, isSplit: false });
     }
@@ -89,7 +110,7 @@ export function renderLedgerObligations(obligations: readonly ResolvedObligation
   const split = obligations.filter((ob) => ob.isSplit);
   if (split.length === 0) return "";
   const lines = split.map((ob) => {
-    const where = ob.locations?.length ? ` (${ob.locations.join(", ")})` : "";
+    const where = ob.locations?.length ? ` (${ob.locations.map(promptPath).join(", ")})` : "";
     return `- [${ob.id}] ${ob.title}${where}`;
   });
   return `Active obligations triggered by this batch's diff (account for each independently—a finding or safe dismissal for one does not settle another):\n${lines.join("\n")}`;
@@ -105,11 +126,7 @@ export function renderLedgerObligations(obligations: readonly ResolvedObligation
  */
 export function renderDataPathQuestions(questions: readonly DataPathQuestion[], files?: readonly ReviewFile[]): string {
   if (questions.length === 0) return "";
-  const inputs: QuestionFileInput[] | undefined = files?.map((f) => ({
-    filename: f.filename,
-    addedLines: addedLinesOf(f.patch),
-    ...(f.patch !== undefined ? { patch: f.patch } : {}),
-  }));
+  const inputs = files ? questionInputs(files) : undefined;
   let hasSplitObligations = false;
   const body = questions
     .map((q) => {
@@ -117,7 +134,7 @@ export function renderDataPathQuestions(questions: readonly DataPathQuestion[], 
       if (split.length === 0) return `### ${q.title}\n\n${q.text}`;
       hasSplitObligations = true;
       const items = split.map((ob) => {
-        const where = ob.locations?.length ? ` (${ob.locations.join(", ")})` : "";
+        const where = ob.locations?.length ? ` (${ob.locations.map(promptPath).join(", ")})` : "";
         const witnessBlock =
           ob.witnesses && ob.witnesses.length > 0
             ? `\n  Boundary witness(es) to verify against the code:\n${ob.witnesses.map((w) => `  - ${w}`).join("\n")}`

@@ -37,8 +37,7 @@ hunk against these invariants, whichever apply to the code:
   (URL-encoded \`%XX\`, base64url, escaped JSON) the path can carry.
 Never merge two distinct defects into one finding, whether they sit in different hunks or in the
 same one. Each confirmed defect gets its own entry in \`findings\` and its own "finding" claim in
-\`hunk_ledger\`. For a changed default, guard, parser, error boundary or state mutation, a finding on
-one consumer or outcome settles only that one—keep checking the rest.`;
+\`hunk_ledger\`.`;
 
 /** What "safe" requires, and the dismissals that never qualify. */
 export const LEDGER_SAFE = `Disposition "safe" means you verified from the code that the claim cannot happen. Every "safe"
@@ -56,10 +55,7 @@ The engine checks the citations; a "safe" claim with a missing or invalid one is
   a type that prevents the failure.
 - "The error is logged" or "another path retries later", when the failure branch still returns a
   success value (\`true\`, \`nil\`, \`ok\`, \`200\`) to a caller that branches on or reports that result
-  as success. Check the caller before marking the branch safe.
-Before marking a non-trivial hunk "safe", test the strongest counterexample (encoded/boundary input,
-permitted callback outcome, terminal transition, or downstream preset) and cite the head line ruling
-it out, or leave it "unproven".`;
+  as success. Check the caller before marking the branch safe.`;
 
 /** What to do with a doubt that cannot be settled by reading. */
 export const LEDGER_UNPROVEN = `Use "unproven" when you could neither prove the bug nor prove it safe from the code you read. Do
@@ -82,11 +78,25 @@ code is "in another part" or "not shown here". Read the range you need (Read wit
 that as \`missing_evidence\`, and name only what that read could not settle.`;
 
 /**
- * The section for one batch. `hunkList` has one line per hunk, `H1`..`Hn`; it is printed as is,
- * so the IDs the reviewer must cover are the ones it sees. `obligations` optionally lists compact
- * deterministic obligations triggered by the batch's diff.
+ * `WACHIMAN_EXP_OBLIGATIONS`: appended to `LEDGER_CLAIMS`. A finding on one consumer of a changed default, guard,
+ * parser, error boundary or state mutation does not close the others.
  */
-export function buildPatrolV2Section(hunkList: string, obligations?: string, verifyEvidence = false): string {
+export const LEDGER_CLAIMS_EXHAUST = `For a changed default, guard, parser, error boundary or state mutation, a finding on
+one consumer or outcome settles only that one: keep checking the rest.`;
+
+/** `WACHIMAN_EXP_OBLIGATIONS`: appended to `LEDGER_SAFE`. A "safe" claim must rule out the strongest counterexample. */
+export const LEDGER_SAFE_COUNTEREXAMPLE = `Before marking a non-trivial hunk "safe", test the strongest counterexample (encoded or boundary input,
+permitted callback outcome, terminal transition, or downstream preset) and cite the head line ruling
+it out, or leave it "unproven".`;
+
+/**
+ * The section for one batch. `hunkList` has one line per hunk, `H1`..`Hn`; it is printed as is,
+ * so the IDs the reviewer must cover are the ones it sees. `obligations` is set only with
+ * `WACHIMAN_EXP_OBLIGATIONS`: the "Active obligations" list of the batch (possibly empty), and the
+ * two claim rules above. Undefined, the section is what it was before that switch.
+ */
+export function buildPatrolV2Section(hunkList: string, verifyEvidence = false, obligations?: string): string {
+  const on = obligations !== undefined;
   return `## Hunk ledger
 
 This batch has these hunks:
@@ -95,9 +105,9 @@ ${hunkList}${obligations ? `\n\n${obligations}` : ""}
 
 ${LEDGER_COVERAGE}
 
-${LEDGER_CLAIMS}
+${LEDGER_CLAIMS}${on ? `\n${LEDGER_CLAIMS_EXHAUST}` : ""}
 
-${LEDGER_SAFE}
+${LEDGER_SAFE}${on ? `\n${LEDGER_SAFE_COUNTEREXAMPLE}` : ""}
 
 ${LEDGER_UNPROVEN}${verifyEvidence ? `\n\n${LEDGER_OTHER_PARTS}` : ""}`;
 }

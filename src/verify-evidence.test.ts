@@ -488,10 +488,10 @@ describe("verify evidence: the prompts", () => {
 
   test("the ledger section says other parts are readable only with the switch on", () => {
     const hunks = renderHunkList(enumerateHunks(FILES));
-    expect(buildPatrolV2Section(hunks, undefined, true)).toContain(LEDGER_OTHER_PARTS);
-    expect(buildPatrolV2Section(hunks, undefined, true)).toContain("offset and limit");
+    expect(buildPatrolV2Section(hunks, true)).toContain(LEDGER_OTHER_PARTS);
+    expect(buildPatrolV2Section(hunks, true)).toContain("offset and limit");
     expect(buildPatrolV2Section(hunks)).not.toContain("other parts");
-    expect(buildPatrolV2Section(hunks, undefined, false)).toBe(buildPatrolV2Section(hunks));
+    expect(buildPatrolV2Section(hunks, false)).toBe(buildPatrolV2Section(hunks));
   });
 
   test("the switch reaches the options, and the batch prompt carries the rule only when it is on", async () => {

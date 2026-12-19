@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { ReviewFile } from "../engine";
-import { QUESTIONS, renderDataPathQuestions, selectQuestions } from "./index";
+import { EXPERIMENTAL_QUESTIONS, OBLIGATION_QUESTIONS, QUESTIONS, renderDataPathQuestions, selectQuestions } from "./index";
 
 const file = (filename: string, ...added: string[]): ReviewFile => ({
   filename,
@@ -12,7 +12,7 @@ const file = (filename: string, ...added: string[]): ReviewFile => ({
 const ids = (files: ReviewFile[]) => selectQuestions(files).map((q) => q.id);
 
 describe("the registry", () => {
-  test("holds the eleven questions once each, in a fixed order", () => {
+  test("holds the seven questions once each, in a fixed order", () => {
     expect(QUESTIONS.map((q) => q.id)).toEqual([
       "destructive-step",
       "read-error-as-empty",
@@ -21,10 +21,6 @@ describe("the registry", () => {
       "stale-write-back",
       "secret-redaction",
       "log-error-return-success",
-      "effective-configuration",
-      "outcome-accounting",
-      "snapshot-freshness",
-      "error-channel-preservation",
     ]);
   });
 
@@ -89,10 +85,6 @@ describe("selectQuestions", () => {
       "stale-write-back": file("src/main/e.ts", "  await writeIdentity(dir, pendingName);"),
       "secret-redaction": file("src/main/f.py", "SECRETS = re.compile(r'(whsec_)[A-Za-z0-9+/=_-]{32,}')"),
       "log-error-return-success": file("src/main/f.ts", '  logger.error("init failed", err);', "  return true;"),
-      "effective-configuration": file("src/main/g.ts", '  const effectiveMode = opts.mode ?? "fast";', "  config.mode = effectiveMode;"),
-      "outcome-accounting": file("src/main/h.go", "  usedSlots--", "  return cfg.reject(ctx)"),
-      "snapshot-freshness": file("src/main/i.go", '  if !run.AutoDeliver && run.Status != "cancelled" {', "    continue", "  }"),
-      "error-channel-preservation": file("src/main/j.ts", "  } catch (err) {", '    throw new AppError("failed", { cause: err });', "  }"),
     };
     for (const [id, f] of Object.entries(shown)) expect(ids([f])).toContain(id);
   });
@@ -107,5 +99,51 @@ describe("renderDataPathQuestions", () => {
     expect(text).not.toContain(QUESTIONS[2]!.title);
     expect(text).toContain("`contracts`");
     expect(text).toContain("finding");
+  });
+});
+
+describe("the questions behind WACHIMAN_EXP_OBLIGATIONS", () => {
+  const shown: Record<string, ReviewFile> = {
+    "effective-configuration": file("src/main/g.ts", '  const effectiveMode = opts.mode ?? "fast";', "  config.mode = effectiveMode;"),
+    "outcome-accounting": file("src/main/h.go", "  usedSlots--", "  return cfg.reject(ctx)"),
+    "snapshot-freshness": file("src/main/i.go", '  if !run.AutoDeliver && run.Status != "cancelled" {', "    continue", "  }"),
+    "error-channel-preservation": file(
+      "src/main/j.ts",
+      "  } catch (err) {",
+      "    span.recordException(err);",
+      '    throw new AppError("failed", { cause: err });',
+      "  }",
+    ),
+  };
+
+  test("are four, in a fixed order, apart from the registered and the experimental ones, and none escalates", () => {
+    expect(OBLIGATION_QUESTIONS.map((q) => q.id)).toEqual([
+      "effective-configuration",
+      "outcome-accounting",
+      "snapshot-freshness",
+      "error-channel-preservation",
+    ]);
+    const others = [...QUESTIONS, ...EXPERIMENTAL_QUESTIONS].map((q) => q.id);
+    for (const q of OBLIGATION_QUESTIONS) {
+      expect(others).not.toContain(q.id);
+      expect(q.escalates).toBe(false);
+      expect(q.title).not.toContain("\n");
+      expect(q.text.trim().split(/\s+/).length).toBeLessThanOrEqual(120);
+      expect(q.text).not.toMatch(/^#/m);
+    }
+  });
+
+  test("off, none is selected even when its pattern is shown; on, each is, after the registered ones", () => {
+    for (const [id, f] of Object.entries(shown)) {
+      expect(ids([f])).not.toContain(id);
+      expect(selectQuestions([f], true).map((q) => q.id)).not.toContain(id);
+      expect(selectQuestions([f], false, true).map((q) => q.id)).toContain(id);
+    }
+    const both = selectQuestions(
+      [shown["outcome-accounting"]!, file("src/main/f.py", "SECRETS = re.compile(r'(whsec_)[A-Za-z0-9+/=_-]{32,}')")],
+      false,
+      true,
+    );
+    expect(both.map((q) => q.id)).toEqual(["secret-redaction", "outcome-accounting"]);
   });
 });

@@ -38,8 +38,9 @@ export interface DataPathQuestion {
   /** True when this batch's added lines (without the leading "+") in `filename` show the pattern. */
   applies(addedLines: string[], filename: string): boolean;
   /**
-   * Optional: split this question into independently checkable obligations for the batch's files.
-   * Only applicable obligations are rendered, each with optional synthetic witnesses.
+   * Optional: split this question into independently checkable obligations for the batch's files. Read only with
+   * `WACHIMAN_EXP_OBLIGATIONS`; `[]` keeps the whole `text`. Only applicable obligations are rendered, each with
+   * optional synthetic witnesses.
    */
   obligations?(files: readonly QuestionFileInput[]): QuestionObligation[];
   /**
