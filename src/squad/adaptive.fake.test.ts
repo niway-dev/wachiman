@@ -322,15 +322,26 @@ describe("standard: a claim the hunk ledger could not prove sends the lead, and 
     expect(validate(resultSchema, JSON.parse(JSON.stringify(result)))).toEqual([]);
   });
 
-  test("a lead that failed is the whole squad's cost, and a light change records no split", async () => {
-    const failed = new SquadProvider({
+  test("a lead that gave no usable answer, or whose call died, is the whole squad's cost, and a light change records no split", async () => {
+    const unusable = new SquadProvider({
       patrol: patrolAnswer({ hunk_ledger: unprovenLedger() }),
       lead: () => ({ costUsd: 0.4, isError: true, terminalReason: "error" }),
     });
-    const e = (await reviewChange(input(), options(), coreDeps(failed).deps)).escalation;
+    const e = (await reviewChange(input(), options(), coreDeps(unusable).deps)).escalation;
     expect(e?.leadCostUsd).toBeCloseTo(0.4, 9);
     expect(e?.specialistsCostUsd).toBe(0);
     expect(e?.costUsd).toBeCloseTo(0.4, 9);
+    // A call that threw is counted at its cap, since what it spent is unknown: that is still the lead's cost.
+    const died = new SquadProvider({
+      patrol: patrolAnswer({ hunk_ledger: unprovenLedger() }),
+      lead: () => {
+        throw new Error("the lead call crashed");
+      },
+    });
+    const gone = (await reviewChange(input(), options(), coreDeps(died).deps)).escalation;
+    expect(gone?.leadCostUsd).toBeGreaterThan(0);
+    expect(gone?.specialistsCostUsd).toBe(0);
+    expect(gone?.costUsd).toBeCloseTo(gone?.leadCostUsd ?? -1, 9);
     const light = new SquadProvider({ patrol: patrolAnswer() });
     const files: FileSpec[] = [
       { filename: "docs/guide.md", patch: "@@ -1,1 +1,2 @@\n # Guide\n+More words.", text: "# Guide\nMore words.\n" },

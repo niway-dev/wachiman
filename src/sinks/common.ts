@@ -173,23 +173,26 @@ const STOP_REASONS: Record<Exclude<ReviewResult["execution"]["stop"], "complete"
 const files = (n: number) => (n === 1 ? "1 file" : `${n} files`);
 
 /**
- * A run can end `complete` with files left out: the review skipped some for a stated reason, or the budget kept the run
- * from reaching them (`not reached: ... budget`). Both are said apart, so a complete review with skips is not read as a
- * budget stop: `stop: complete, 2 files skipped: a (generated), b; 1 file not reached, the budget was spent: c`.
+ * A run can end `complete` with files left out, for three different reasons, and the line says which: the review skipped
+ * them for a stated reason (`skipped`), the budget kept the run from reaching them (`not reached, the budget was spent`),
+ * or no call accounted for them, such as a timeout or a refused call (`not reviewed`). Only the first is a skip:
+ * `stop: complete, 2 files skipped: a (generated), b; 1 file not reached, the budget was spent: c`.
  */
 function completeLine(result: ReviewResult) {
   const missing = notReviewed(result);
-  if (missing.length === 0) return "stop: complete";
-  const byBudget = (f: { reason?: string }) => f.reason?.startsWith("not reached") === true && /budget/.test(f.reason);
-  const skipped = missing.filter((f) => !byBudget(f));
-  const cut = missing.filter(byBudget);
-  let line = "stop: complete";
-  if (skipped.length > 0) line += `, ${files(skipped.length)} skipped: ${skipped.map(withReason).join(", ")}`;
-  if (cut.length > 0) {
-    const named = `${files(cut.length)} not reached, the budget was spent: ${cut.map((f) => neutralise(f.path)).join(", ")}`;
-    line += skipped.length > 0 ? `; ${named}` : `, ${named}`;
-  }
-  return line;
+  const notReached = (f: { reason?: string }) => f.reason?.startsWith("not reached") === true;
+  const budget = (f: { reason?: string }) => notReached(f) && /budget/.test(f.reason ?? "");
+  const skipped = missing.filter((f) => f.reason !== undefined && !notReached(f));
+  const cut = missing.filter(budget);
+  const lost = missing.filter((f) => !skipped.includes(f) && !cut.includes(f));
+  const named = (list: typeof missing, plain: boolean) => list.map((f) => (plain ? neutralise(f.path) : withReason(f))).join(", ");
+  const clauses = [
+    skipped.length > 0 ? `${files(skipped.length)} skipped: ${named(skipped, false)}` : "",
+    cut.length > 0 ? `${files(cut.length)} not reached, the budget was spent: ${named(cut, true)}` : "",
+    lost.length > 0 ? `${files(lost.length)} not reviewed: ${named(lost, false)}` : "",
+  ].filter((c) => c !== "");
+  if (clauses.length === 0) return "stop: complete";
+  return `stop: complete, ${clauses.join("; ")}`;
 }
 
 /**
