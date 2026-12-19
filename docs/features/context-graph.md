@@ -115,9 +115,13 @@ the [record](../research/2026-12-12-context-graph-record.md).
   no `node_modules`; asked for by the owner on 2026-12-05 ([runtime and dependencies](runtime-and-dependencies.md)).
   *Rejected:* the ast-grep binary (about 9 MB per platform and a binary to download per runner; worth it only
   past about four languages); embeddings or a hosted index (a service would hold the consumer's code, and the
-  consumer runs Wachiman with their own key and nothing else). *Reopen when:* a language without a vendored
-  grammar becomes most of the reviewed pull requests, or a PR in Python, Java or Rust enters a benchmark set
-  (add its grammar).
+  consumer runs Wachiman with their own key and nothing else). The earlier signal, a Python, Java or Rust PR in
+  a benchmark set, was met by the ReviewBench test-set pilot of 2026-12-18 (Java, Python and Rust PRs); grammars
+  stay deferred until the language-agnostic contract hints and trace rule are measured, since they may recover
+  those misses without a grammar per language ([pilot fixes spec](../specs/2026-12-18-reviewbench-pilot-fixes-design.md#decisions),
+  decision 5). *Reopen when:* a language without a vendored grammar becomes most of the reviewed pull requests,
+  or, after the contract-trace measurement, at least three uncredited high-severity findings in Python, Java or
+  Rust PRs needed a used definition the graph would have supplied (add those grammars).
 - **Names with 50 or more references are dropped, not capped:** 420 of 625 listed sites were under such names.
 - **On by default before its gate ran.** The owner turned it on on 2026-12-06; the gate is a check on the
   default, not a condition for it, as for the [verifier](verify.md). *Reopen when:* the gate fails twice on
