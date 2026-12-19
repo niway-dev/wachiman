@@ -397,13 +397,13 @@ was and how many findings it had, so a ledger can report outcomes next to dollar
 | Field | Type | Meaning |
 | --- | --- | --- |
 | `schema` | `1`, required | The version of this object. |
-| `engineVersion` | string, optional | The engine's version, at most 40 characters of `A-Z a-z 0-9 . _ + -`. |
+| `engineVersion` | string, optional | The engine's version, starting with `A-Z a-z 0-9` and at most 40 characters of `A-Z a-z 0-9 . _ + -`. |
 | `mode` | string, optional | The review mode: `patrol`. |
-| `effort` | string, optional | The effort setting, at most 20 characters of `A-Z a-z 0-9 _ -`. |
+| `effort` | string, optional | The effort setting, starting with `A-Z a-z 0-9` and at most 20 characters of `A-Z a-z 0-9 _ -`. |
 | `status` | string, required | `complete`, `partial`, `scoped` or `not-reviewed`. |
 | `notReviewedReason` | string or `null`, optional | With `not-reviewed`: `billing`, `auth`, `rate_limit`, `ceiling`, `limit`, `size_gate`, `turn_limit`, `timeout` or `budget`. |
 | `findings` | object, required | Counts of `blocker`, `fix`, `consider`, `info` and `muted` (hidden by a memory exception). All five are present. |
-| `verifier` | object or `null`, optional | Counts of the verifier's outcomes: `kept`, `dropped`, `degraded`, `moved`, `inconclusive`. `null` when the verifier was on but did not answer (nothing to check, skipped for budget, or failed): its unreached candidates are not counted as kept. Absent when verification is off. |
+| `verifier` | object or `null`, optional | Mutually exclusive counts of the verifier's answered outcomes: `kept` (supported at its severity), `moved` (supported with a 1-step severity change), `dropped` (refuted with valid disproof), `degraded` (claimed supported or refuted without valid evidence, downgraded to inconclusive) and `inconclusive` (answered inconclusive). Unreached candidates are excluded from all five. `null` when the verifier was on but did not answer (nothing to check, skipped for budget, or failed). Absent when verification is off. |
 | `squad` | object or `null`, optional | The adaptive squad: `tier` (`light`, `standard` or `exhaustive`), and optionally `specialists` (a count) and `escalated` (boolean). |
 
 **What the engine sends.** Only a review that produced output sends `review`, on the settle (or on the
