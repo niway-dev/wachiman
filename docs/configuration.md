@@ -999,12 +999,13 @@ It applies from the next review after the merge, because the file is read at the
 pull request that turns it on is not reviewed under it, and one that turns it off still is.
 
 When on, Wachiman reads the diff of each changed `bun.lock` and `package-lock.json`, with **no model
-call and no cost**, and reports two kinds of thing, in three findings, each a `Fix` finding with fixed wording on the
+call and no cost**, and reports two kinds of thing, in four findings, each a `Fix` finding with fixed wording on the
 lockfile line that caused it:
 
 | Finding | What triggers it |
 | --- | --- |
-| Lockfile adds a package that no package.json declares | A package the diff adds that no `package.json` of the workspace lists as a dependency and that no declared package reaches through the dependencies the lockfile records. A version bump of a package already in the lockfile is not new. |
+| Lockfile lists a dependency that its package.json does not declare | A name the lockfile records as a dependency of a workspace (its workspace entry) that the workspace's `package.json` at the head does not list, when the diff adds that package or a package it brings in. One finding per such root, on the root's added entry line (else the line that lists it in the workspace entry, else the workspace entry), naming the manifest, the root and the count and first names of the new packages it brings in. The wording does not claim an install would fail. |
+| Lockfile adds a package that no package.json declares | A new package that no `package.json` of the workspace lists and that no declared package reaches through the dependencies the lockfile records, and that is not under a root of the first row. One finding per group of such packages that nothing else new depends on, on the lowest added line of its first package, naming the packages it brings in. A version bump of a package already in the lockfile is not new. |
 | Lockfile lets a new package run install scripts | `bun.lock`: a new entry in `trustedDependencies`. |
 | Lockfile adds a package that runs an install script | `package-lock.json`: an added `"hasInstallScript": true` line, reported on that line even when the package is declared. A bump to a version that newly gains the line is reported too; an entry npm only moved (hoisted or deduped) is not. |
 
@@ -1013,7 +1014,7 @@ The findings cannot be muted by [memory](features/repository-memory.md)
 purpose, is answered by a person in the review thread; the only way to stop the check is to turn
 `review.lockfile_check` off.
 
-"Reaches" is judged from the dependencies the lockfile itself records, which the pull request can also edit: a change that adds a package and lists it as a dependency of one already reachable looks the same as a real transitive dependency, so this check narrows what a person must look at and does not replace reading the dependency change.
+"Reaches" is judged on resolved edges: each dependency an entry records is matched to one entry by the format's own rules (npm: the nearest `node_modules` ancestor that holds the name; Bun: the nearest nested key, then the top level; an `npm:` alias only to the package it names), never by name alone, so a nested copy, a hoisted copy and an injected package that reuses a common name are told apart. A dependency that matches no single entry proves nothing, and a package reached only through one keeps its own finding. An install-script finding and a new `trustedDependencies` entry are always their own findings, whatever grouped the package. The dependencies are the ones the lockfile itself records, which the pull request can also edit: a change that adds a package and lists it as a dependency of one already reachable looks the same as a real transitive dependency, so this check narrows what a person must look at and does not replace reading the dependency change.
 
 The declared names come from the `package.json` of each workspace at the head; a workspace whose
 file cannot be read falls back to the names the lockfile records for it. `yarn.lock`,

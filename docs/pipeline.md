@@ -79,7 +79,8 @@ All names are in `src/engine.ts` unless a file is given.
    generated files) plus `WACHIMAN_EXCLUDE`. *Why:* paying a model to read a lockfile buys
    nothing, and re-reading commits it already saw buys less. The dropped `bun.lock` and
    `package-lock.json` still get a deterministic check, with no model call, when the repository turns
-   on `review.lockfile_check` (`src/lockfile-check.ts`): an added package nothing declares, and a new
+   on `review.lockfile_check` (`src/lockfile-check.ts`): an added package nothing declares (one finding per
+   missing manifest root or per group of new packages, not one per package), and a new
    install-script allowance. Binary and very large files are not
    dropped here: GitHub sends no patch for them, and the prompt tells the model to read the file
    itself or record a closed skip reason (`SKIP_REASONS`). The list of changed files comes from
