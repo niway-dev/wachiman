@@ -130,8 +130,9 @@ deduplication breaks a severity tie, is in [finding sources](finding-sources.md)
   the file itself)", and a rename that counted lines but has no patch keeps that wording after its old name,
   never "no line changed". Batch file lists show `(renamed from <old>)`. A pure rename may be skipped only when
   its read fails (`no_diff_and_unreadable`), never as `binary`: the engine already read it at the head, and
-  `batchGaps` retries a rename skipped as binary. A rename can break routing with the same bytes (the pilot's
-  `[key].ts` to `[...key].ts`), and the pilot's one unreviewed file of 406 was such a rename. This closes the
-  open item that the old notice named GitHub in local runs too. *Rejected:* excluding renames from coverage like
+  `batchGaps` retries a rename skipped as binary, and one still skipped that way after the retry stays not
+  reviewed with no reason. A rename can break routing with the same bytes (the pilot's `[key].ts` to
+  `[...key].ts`), and the pilot's one unreviewed file of 406 was such a rename. This closes the open item that
+  the old notice named GitHub in local runs too. *Rejected:* excluding renames from coverage like
   binaries (hides routing breaks). *Reopen when:* a rename note leads to no finding over the confirmation runs
   and adds measurable turns.
