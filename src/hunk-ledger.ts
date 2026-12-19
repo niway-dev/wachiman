@@ -141,7 +141,7 @@ function renderHunkLabelBase(h: HunkRef): string {
 
 /**
  * How one hunk is named in the prompt, without the list dash. The prompt renderer and the ledger
- * parser both use it, so what the reviewer sees and what the engine accepts back cannot drift.
+ * parser both use it, so the label the reviewer sees is always one the engine accepts back.
  */
 export function renderHunkLabel(h: HunkRef): string {
   const base = renderHunkLabelBase(h);
@@ -155,9 +155,10 @@ export function renderHunkList(hunks: readonly HunkRef[]): string {
 }
 
 /**
- * Exact rendered label -> bare ID, for this call's hunks only: the label as the prompt shows it, and
- * the same label without its header. A string that would name more than one hunk is left out, so an
- * ambiguous label is rejected instead of guessed.
+ * Exact rendered label -> bare ID, for this call's hunks only: the label as the prompt shows it, plus
+ * the same label without its header, an extra shape the prompt never shows. IDs are unique within a
+ * call, so a string naming two hunks cannot happen today; as a guard, one that would is left out, so
+ * an ambiguous label is rejected instead of guessed.
  */
 function labelLookup(hunks: readonly HunkRef[]): Map<string, string> {
   const seen = new Map<string, string | null>();
@@ -232,12 +233,13 @@ export function checkHunkLedger(
       warn(`Dropped hunk ledger entry #${i + 1}: not { hunk, claims }.`);
       continue;
     }
-    const written = item.hunk.trim().replace(/^-\s+/, "");
+    const written = item.hunk.trim();
     let id = written;
     if (!known.has(id)) {
-      const resolved = labelToId.get(written);
+      // Only a full label may carry the list dash; a dashed bare ID ("- H1") stays unknown.
+      const resolved = labelToId.get(written.replace(/^-\s+/, ""));
       if (resolved === undefined) {
-        warn(`Dropped hunk ledger entry for unknown hunk ${JSON.stringify(item.hunk.trim())}.`);
+        warn(`Dropped hunk ledger entry for unknown hunk ${JSON.stringify(written)}.`);
         continue;
       }
       id = resolved;

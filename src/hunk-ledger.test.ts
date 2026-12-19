@@ -329,6 +329,9 @@ describe("checkHunkLedger with rendered labels", () => {
     ["a different case in the path", "H1: SRC/a.ts:+10-14"],
     ["a doubled dash", "-- H1: src/a.ts:+10-14"],
     ["a dash with no space", "-H1: src/a.ts:+10-14"],
+    ["a dashed bare ID", "- H1"],
+    ["an empty string", ""],
+    ["an ID and a colon with nothing after it", "H1: "],
   ])("rejects %s", (_name, written) => {
     const { result, warnings } = run([entry(written)]);
     expect(result.entries).toEqual([]);
