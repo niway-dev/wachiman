@@ -189,10 +189,28 @@ describe("verify evidence: resolution", () => {
   });
 
   test("a basename resolves only when exactly one tracked file has it", () => {
-    const head = gitHead({ "lib/deep/guard.ts": numbered(5), "src/index.ts": "a\n", "lib/index.ts": "b\n", "src/a.ts": "x\n" });
-    const ev = gatherVerifyEvidence({ headDir: head, questions: [question("c1", "src/a.ts", "guard.ts and index.ts")] });
+    const head = gitHead({ "lib/deep/guard.ts": numbered(5), "src/index.ts": "a\n", "lib/index.ts": "b\n", "other/a.ts": "x\n" });
+    const ev = gatherVerifyEvidence({ headDir: head, questions: [question("c1", "other/a.ts", "guard.ts and index.ts")] });
     expect(ev.snippets.map((s) => s.path)).toEqual(["lib/deep/guard.ts"]);
     expect(ev.byCandidate.get("c1")!.unresolved).toBe(1);
+  });
+
+  test("a bare file name is tried at the root, then beside the question's file, before any basename", () => {
+    const head = gitHead({
+      "guard.ts": "root\n",
+      "lib/guard.ts": "lib\n",
+      "src/guard.ts": "src\n",
+      "src/a.ts": "x\n",
+      "src/only.ts": "only\n",
+      "pkg/only.ts": "other\n",
+    });
+    const ev = gatherVerifyEvidence({ headDir: head, questions: [question("c1", "src/a.ts", "guard.ts:1")] });
+    expect(only(ev).path).toBe("guard.ts");
+    const sibling = gatherVerifyEvidence({ headDir: head, questions: [question("c1", "src/a.ts", "only.ts:1")] });
+    expect(only(sibling).path).toBe("src/only.ts");
+    const none = gatherVerifyEvidence({ headDir: head, questions: [question("c1", "lib/x.ts", "only.ts:1")] });
+    expect(none.snippets).toEqual([]);
+    expect(none.byCandidate.get("c1")!.unresolved).toBe(1);
   });
 
   test("a symbol resolves only with exactly one definition", () => {
@@ -207,6 +225,42 @@ describe("verify evidence: resolution", () => {
     expect([snippet.path, snippet.from]).toEqual(["src/keys.ts", 1]);
     expect(snippet.block).toContain("export function buildKey");
     expect(ev.byCandidate.get("c1")!.unresolved).toBe(2);
+  });
+
+  test("two definitions of a name on one line, or in nested scopes, are two definitions", () => {
+    const head = gitHead({
+      "src/nested.ts": "function outer() { function buildKey() {} } function other() { function buildKey() {} }\n",
+      "src/one.ts": "export function loneKey() {}\n",
+      "src/a.ts": "x\n",
+    });
+    const ev = gatherVerifyEvidence({ headDir: head, questions: [question("c1", "src/a.ts", "`buildKey` and `loneKey`")] });
+    expect(ev.snippets.map((s) => s.path)).toEqual(["src/one.ts"]);
+    expect(ev.byCandidate.get("c1")!.unresolved).toBe(1);
+  });
+
+  test("a tracked file name that holds colons is not read as a path and a line", () => {
+    const head = gitHead({
+      "src/guard.ts": numbered(5),
+      "src/guard.ts:2:other.ts": "export function lonelyKey() {}\n",
+      "src/a.ts": "x\n",
+    });
+    const ev = gatherVerifyEvidence({ headDir: head, questions: [question("c1", "src/a.ts", "`lonelyKey`")] });
+    expect(ev.snippets.map((s) => s.path)).toEqual(["src/guard.ts:2:other.ts"]);
+  });
+
+  test("two spellings of one file and window are one snippet", () => {
+    const head = gitHead({ "src/guard.ts": numbered(30), "src/a.ts": "x\n", "lib/b.ts": "y\n" });
+    symlinkSync(join(head, "src/guard.ts"), join(head, "src/alias.ts"));
+    const ev = gatherVerifyEvidence({
+      headDir: head,
+      questions: [
+        question("c1", "src/a.ts", "src/guard.ts:10 src//guard.ts:10 ./alias.ts:10 lib/b.ts:1"),
+        question("c2", "src/a.ts", "src/alias.ts:10"),
+      ],
+    });
+    expect(ev.snippets.map((s) => s.path)).toEqual(["src/guard.ts", "lib/b.ts"]);
+    expect(ev.byCandidate.get("c1")!.snippets).toEqual(["s1", "s2"]);
+    expect(ev.byCandidate.get("c2")!.snippets).toEqual(["s1"]);
   });
 
   test("a path outside the head, a symlink that leaves it, a big file and a binary one are not read", () => {

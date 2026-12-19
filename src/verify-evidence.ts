@@ -159,20 +159,18 @@ export class HeadResolver {
     const line = ref.line ?? 1;
     const token = ref.path;
     const relative = token.startsWith("./") || token.startsWith("../");
-    // 1. A repo-relative path, with an optional `:line`.
-    if (!relative && token.includes("/")) {
+    // 1. A repo-relative path, with an optional `:line`; a bare file name is one too, at the root.
+    if (!relative) {
       const hit = this.place(token, line);
       if ("place" in hit) return hit;
     }
-    // 2. A path relative to the file the question is about.
-    if (token.includes("/") || relative) {
-      const joined = posix.normalize(posix.join(posix.dirname(candidatePath), token));
-      if (!joined.startsWith("../") && joined !== ".." && !posix.isAbsolute(joined)) {
-        const hit = this.place(joined, line);
-        if ("place" in hit) return hit;
-      }
-      return { unresolved: true };
+    // 2. A path relative to the file the question is about; a bare file name is a sibling.
+    const joined = posix.normalize(posix.join(posix.dirname(candidatePath), token));
+    if (!joined.startsWith("../") && joined !== ".." && !posix.isAbsolute(joined)) {
+      const hit = this.place(joined, line);
+      if ("place" in hit) return hit;
     }
+    if (token.includes("/") || relative) return { unresolved: true };
     // 3. A basename that matches exactly one tracked file.
     const matches = this.basenames()?.get(token);
     if (matches === undefined || matches.length !== 1) return { unresolved: true };
@@ -204,7 +202,9 @@ export class HeadResolver {
   }
 
   private search(name: string): Resolved {
-    const run = this.io.git(["grep", "-n", "-I", "-E", "--no-recurse-submodules", "-e", definitionPattern(name)], {
+    // `-o` prints one row per match, so two definitions on one line are two rows; `--null` ends the file name with a NUL,
+    // so a name that holds `:` cannot be read as a path and a line number.
+    const run = this.io.git(["grep", "--null", "-n", "-o", "-I", "-E", "--no-recurse-submodules", "-e", definitionPattern(name)], {
       cwd: this.headDir,
       timeoutMs: SYMBOL_SEARCH_MS,
       maxBytes: 64 * 1024,
@@ -215,7 +215,7 @@ export class HeadResolver {
       .filter((r) => r !== "")
       .slice(0, SYMBOL_RESULTS);
     if (rows.length !== 1) return { unresolved: true };
-    const m = /^(.+?):(\d+):/.exec(rows[0]!);
+    const m = /^([^\0]+)\0(\d+)\0/.exec(rows[0]!);
     if (!m) return { unresolved: true };
     return this.place(m[1]!, Number(m[2]));
   }
@@ -332,7 +332,7 @@ export function gatherVerifyEvidence(p: {
       }
       const win = windowOf(got.lines.length, hit.place.line);
       if (win === null) continue;
-      const key = `${hit.place.path}\0${win[0]}`;
+      const key = `${hit.place.real}\0${win[0]}`;
       if (taken.has(key)) continue;
       taken.add(key);
       if (mine.length >= SNIPPETS_PER_QUESTION) {
@@ -354,7 +354,7 @@ export function gatherVerifyEvidence(p: {
       const pick = picks.get(q.id)?.[round];
       if (pick === undefined) continue;
       const evidence = byCandidate.get(q.id)!;
-      const key = `${pick.place.path}\0${pick.from}`;
+      const key = `${pick.place.real}\0${pick.from}`;
       const shared = byKey.get(key);
       if (shared !== undefined) {
         evidence.snippets.push(shared.id);
