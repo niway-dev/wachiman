@@ -157,7 +157,8 @@ shows the answers in a collapsed "What the change connects to" block. The prompt
   check. A credential write needs a flow word (exchange, callback, logout, revoke, rotate, refresh,
   login) within 40 added lines. Identity is read from `body`, `query` and `headers` as a property,
   a subscript, a call (`c.req.query("userId")`, `req.header("x-tenant-id")`), a destructuring from
-  `req.body` or a Go accessor (`r.Header.Get`, `r.URL.Query().Get`), not from route params.
+  `req.body`, a Go accessor (`r.Header.Get`, `r.URL.Query().Get`) or Express `req.param(...)`, which also
+  reads the body and the query. Route params read as `req.params.x` or `c.req.param(...)` are not.
 - Both questions share `src/questions/source-lines.ts`: they skip test and spec files (`spec/`,
   `_spec`, `*Test.java` and similar), added lines over 500 characters and comment lines. The added
   lines of all hunks of a file arrive as one list without the context lines, so a block comment or
