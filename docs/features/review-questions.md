@@ -43,6 +43,7 @@ shows the answers in a collapsed "What the change connects to" block. The prompt
 | Flag / Mode | Default | Precedence & scope | What changes when ON | Retire when |
 | --- | --- | --- | --- | --- |
 | `WACHIMAN_EXP_QUESTIONS` | off (unset) | Operator environment only; `.wachiman.yml` cannot set it. `1` or `true` turns it on, any other value leaves it off | `selectQuestions` also considers `auth-trust-boundary` and `per-item-work` (`EXPERIMENTAL_QUESTIONS`), after the seven registered questions. The batch prompts, the squad gate and the firing log see them like any other question | Remove the switch when the measurement report turns the questions on by default (then move them into `QUESTIONS`) or removes them |
+| `WACHIMAN_EXP_CONTRACT_TRACE` | off (unset) | Operator environment only; `.wachiman.yml` cannot set it. `1` or `true` turns it on, any other value leaves it off | `v2` adds item 5 to the flow questions (`flowQuestionsV2`): follow one value from writer to reader and cite both ends. The review task gains the other two rules ([context graph](context-graph.md#contract-trace)). `v1` is unchanged | Remove the switch when the measurement report turns the rules on by default or removes them |
 | `WACHIMAN_EXP_PROMPT` | `v2` (unset) | Operator environment only; `.wachiman.yml` cannot set it | `v1` uses the older flow-question text and prompt layout. `v2` uses `FLOW_QUESTIONS_V2`. Both add the data-path section | No retirement rule is in code. Remove `v1` when no run still needs it for comparison |
 
 ## Contracts

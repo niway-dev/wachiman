@@ -67,7 +67,7 @@ export const PROOF_DISCIPLINE_V2 = `Before you report a finding, name (a) the co
  * The review task of a part. `graph` says whether this review carries a context graph block; with none
  * (off, failed or skipped) the prompt does not mention it, and targeted reading is the only route.
  */
-export function reviewTaskV2(graph: boolean): string {
+export function reviewTaskV2(graph: boolean, contractTrace = false): string {
   const start = graph
     ? "Start from each changed hunk and the function or block around it. Use the <context-graph> where it covers the callee or shared state a hunk depends on; where it does not, or it is partial or truncated, or the language is not covered, do not assume the code is fine. Treat <context-graph> as a shortcut for reading callees, never as an exhaustive list of what can break: still trace repeated-call state, error and uncached paths, and lock waits inside the changed code."
     : "Start from each changed hunk and the function or block around it. No outline of what the changed code uses was supplied, so take every premise from the code.";
@@ -76,8 +76,15 @@ export function reviewTaskV2(graph: boolean): string {
 ${PROOF_DISCIPLINE_V2}
 
 Where defects hide; check each that applies:
-${GAP_KIND_PROMPTS.map((line) => `- ${line}`).join("\n")}`;
+${GAP_KIND_PROMPTS.map((line) => `- ${line}`).join("\n")}${contractTrace ? `\n\n${CONTRACT_TRACE_TASK_V2}` : ""}`;
 }
+
+/**
+ * The contract-trace rules (`WACHIMAN_EXP_CONTRACT_TRACE`, docs/features/context-graph.md): one in the flow questions, two in the
+ * review task, 150 words at most in all. Each says what a report needs, so none invites a complaint without a reachable failure.
+ */
+export const CONTRACT_TRACE_FLOW_V2 = `5. For a new mutation, adapter, bridge call, config field or parser stage, follow one representative value from its writer through each guard to its reader, and cite both ends. Report a break only if you can name an input that reaches it.`;
+export const CONTRACT_TRACE_TASK_V2 = `When a test casts a mock (\`as any\`, \`as unknown as\`), read the real declaration it stands for, and report a mismatch only if a real call would fail on it. Anchor a finding on the code line, not on a document that describes it, and list the sibling callers with the same defect in its body; report one only if its failure is reachable.`;
 
 /** The paragraph that asks each batch for its risk facts and judgement items (docs/features/risk-map.md), evidence-only. */
 export const RISK_PARAGRAPH_V2 = `## Risk facts and judgement
@@ -85,7 +92,7 @@ export const RISK_PARAGRAPH_V2 = `## Risk facts and judgement
 Report \`risk_facts\` only for a line of this batch that you read and that makes the change dangerous to ship: data-migration (stored data or its shape), irreversible (deletes data or sends something outside the system), auth, money, concurrency (locks, queues, ordering, retries), public-contract (a shape something outside this change consumes), config-or-ci, dependency. Name the file and line and say in one sentence what happens there. In \`judgement\`, report at most three places where a person must decide because the code cannot settle it: direction, pattern-others-will-copy, tradeoff. Both lists are empty for most changes: add an entry only when concrete evidence supports it, never to summarise unchanged behaviour. Do not state a risk level.`;
 
 /** The flow questions (docs/features/review-questions.md) in short form; they drive `contracts`. */
-export const FLOW_QUESTIONS_V2 = `## What the change does to the running product
+const FLOW_QUESTIONS_V2_LIST = `## What the change does to the running product
 
 The title and body are the author's claim, not a summary: check each statement against the code ("reused unchanged" and "same as X" are where bugs hide).
 
@@ -93,9 +100,15 @@ For each new user action, screen state or call into code this part does not chan
 1. What does it change, and which existing path does the same thing? Does the new path do what that one does before and after? Start from the call sites listed above, if any.
 2. How does the result reach what the user sees? If state is loaded once or by background work: what happens when the work finishes, when the user leaves and returns, and on Back (a remount under the same history entry)?
 3. What does the platform do by default for an event this code does not handle (a dropped file, a clicked link, a submitted form)?
-4. For every new async call, IPC handler, window or process creation or file read: what happens on rejection, timeout, no delivery or an unexpected sender, is the failure visible, and what is the feature left doing?
+4. For every new async call, IPC handler, window or process creation or file read: what happens on rejection, timeout, no delivery or an unexpected sender, is the failure visible, and what is the feature left doing?`;
+const FLOW_QUESTIONS_V2_ENTRY = `An entry has \`action\`, \`location\` (path:line), the \`equivalent_path\`, \`before_after\`, \`visible_effect\` and \`failure_mode\` that apply (an empty string or list if none), \`evidence\` (repository-relative path:line or path:from-to for every claim) and a \`status\`: "closed" only when you read the code that answers every part that applies, otherwise "open" with an \`open_question\` and the files you would read as \`candidates\`. Cite only lines you read: the engine checks that each line exists, not that your answer is true. Add an entry only when the change has something new to answer; an empty list is normal. When an answer shows a defect, report it as a finding too.`;
 
-An entry has \`action\`, \`location\` (path:line), the \`equivalent_path\`, \`before_after\`, \`visible_effect\` and \`failure_mode\` that apply (an empty string or list if none), \`evidence\` (repository-relative path:line or path:from-to for every claim) and a \`status\`: "closed" only when you read the code that answers every part that applies, otherwise "open" with an \`open_question\` and the files you would read as \`candidates\`. Cite only lines you read: the engine checks that each line exists, not that your answer is true. Add an entry only when the change has something new to answer; an empty list is normal. When an answer shows a defect, report it as a finding too.`;
+/** The flow questions of Patrol v2 (docs/features/review-questions.md), with the contract-trace question when `contractTrace` is on. */
+export function flowQuestionsV2(contractTrace = false): string {
+  return `${FLOW_QUESTIONS_V2_LIST}${contractTrace ? `\n${CONTRACT_TRACE_FLOW_V2}` : ""}\n\n${FLOW_QUESTIONS_V2_ENTRY}`;
+}
+
+export const FLOW_QUESTIONS_V2 = flowQuestionsV2();
 
 /** The thread paragraph, when threads wait for an answer on this part's files. */
 export const threadsParagraphV2 = (dir: string) =>
