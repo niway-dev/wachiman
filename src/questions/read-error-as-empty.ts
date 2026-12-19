@@ -48,8 +48,169 @@ function stripComments(line: string): string {
   return line.replace(/(?:^|\s)\/\/.*$/, "");
 }
 
+// --- A small lexical scanner -------------------------------------------------------------------
+// A logging call is removed by finding the `)` that closes it, and a parenthesis or quote inside a
+// string, template, regex literal or comment must not count. This is a scanner for those shapes,
+// not a parser: nothing else in the syntax is interpreted, and anything it cannot close is left
+// alone, so a wrong guess keeps the text (the conservative answer: "handled").
+
+type TokenKind = "space" | "word" | "punct" | "string" | "comment";
+interface Token {
+  kind: TokenKind;
+  start: number;
+  end: number;
+}
+
+/** A `/` after one of these punctuation characters begins a regex literal; after an operand it divides. */
+const REGEX_AFTER_PUNCT = "(,=:[!&|?{};+-*%<>~^"; // `}` ends a block far more often than an object
+/** A `/` after one of these keywords begins a regex literal too (`return /x/.test(s)`). */
+const REGEX_AFTER_WORD = new Set([
+  "return",
+  "typeof",
+  "instanceof",
+  "in",
+  "of",
+  "new",
+  "delete",
+  "void",
+  "throw",
+  "case",
+  "do",
+  "else",
+  "yield",
+  "await",
+]);
+const WORD = /[A-Za-z0-9_$]+/y;
+const SPACE = /\s+/y;
+
+function matchAt(re: RegExp, text: string, i: number): number {
+  re.lastIndex = i;
+  const m = re.exec(text);
+  return m ? i + m[0].length : -1;
+}
+
+/** End of the quoted string that opens at `i`; -1 when the line ends first. */
+function endOfQuoted(text: string, i: number): number {
+  const quote = text[i];
+  for (let n = i + 1; n < text.length; n++) {
+    if (text[n] === "\\") n++;
+    else if (text[n] === quote) return n + 1;
+    else if (text[n] === "\n") return -1;
+  }
+  return -1;
+}
+
+/** End of the template literal that opens at `i`. Its `${ }` holds code, which may nest templates. */
+function endOfTemplate(text: string, i: number): number {
+  for (let n = i + 1; n < text.length; n++) {
+    if (text[n] === "\\") n++;
+    else if (text[n] === "`") return n + 1;
+    else if (text[n] === "$" && text[n + 1] === "{") {
+      const close = endOfGroup(text, n + 2, "{", "}");
+      if (close === -1) return -1;
+      n = close - 1;
+    }
+  }
+  return -1;
+}
+
+/** End of the regex literal (and its flags) that opens at `i`; -1 when the line ends first. */
+function endOfRegex(text: string, i: number): number {
+  let inClass = false;
+  for (let n = i + 1; n < text.length; n++) {
+    const c = text[n];
+    if (c === "\n") return -1;
+    if (c === "\\") n++;
+    else if (c === "[") inClass = true;
+    else if (c === "]") inClass = false;
+    else if (c === "/" && !inClass) return matchAt(/[A-Za-z]*/y, text, n + 1);
+  }
+  return -1;
+}
+
+function regexCanFollow(prev: string): boolean {
+  if (prev === "" || REGEX_AFTER_WORD.has(prev)) return true;
+  return prev.length === 1 && REGEX_AFTER_PUNCT.includes(prev);
+}
+
+function readToken(text: string, i: number, prev: string): Token {
+  const punct = (): Token => ({ kind: "punct", start: i, end: i + 1 });
+  const ch = text[i];
+  let end = matchAt(SPACE, text, i);
+  if (end !== -1) return { kind: "space", start: i, end };
+  end = matchAt(WORD, text, i);
+  if (end !== -1) return { kind: "word", start: i, end };
+  if (ch === "'" || ch === '"') end = endOfQuoted(text, i);
+  else if (ch === "`") end = endOfTemplate(text, i);
+  else if (ch === "/" && text[i + 1] === "/") {
+    const eol = text.indexOf("\n", i);
+    return { kind: "comment", start: i, end: eol === -1 ? text.length : eol };
+  } else if (ch === "/" && text[i + 1] === "*") {
+    const close = text.indexOf("*/", i + 2);
+    return { kind: "comment", start: i, end: close === -1 ? text.length : close + 2 };
+  } else if (ch === "/" && regexCanFollow(prev)) {
+    end = endOfRegex(text, i);
+  }
+  return end === -1 ? punct() : { kind: "string", start: i, end };
+}
+
+/**
+ * The tokens of `text` from `from`. `prev` is the last significant token (a word, a single
+ * punctuation character, or `")"` after a literal, which is an operand), which is what tells a
+ * regex literal from a division.
+ */
+function* tokens(text: string, from = 0): Generator<Token> {
+  let prev = "";
+  for (let i = from; i < text.length;) {
+    const token = readToken(text, i, prev);
+    if (token.kind === "word") prev = text.slice(token.start, token.end);
+    else if (token.kind === "string") prev = ")";
+    else if (token.kind === "punct") prev = text[token.start];
+    yield token;
+    i = token.end;
+  }
+}
+
+/** Index just past the `close` that matches an `open` already consumed before `from`; -1 if none. */
+function endOfGroup(text: string, from: number, open: string, close: string): number {
+  let depth = 1;
+  for (const token of tokens(text, from)) {
+    if (token.kind !== "punct") continue;
+    const ch = text[token.start];
+    if (ch === open) depth++;
+    else if (ch === close && --depth === 0) return token.end;
+  }
+  return -1;
+}
+
+const LOG_RECEIVER = /\b(?:console|logger|log)$/;
+const LOG_CALL = /\s*\.\s*[\w$]+\s*\(/y;
+/** What precedes a logging call and belongs to it: `await this.deps.`, an optional chain, a `void`. */
+const RECEIVER_PREFIX = /(?:\b(?:await|void)\s+)?(?:[\w$]+\s*\??\.\s*)*$/;
+
+/**
+ * `body` without its logging calls (`console.x(...)`, `logger.x(...)`, `log.x(...)`, with any
+ * receiver in front and a trailing `;`) and without comments, so that neither counts as handling.
+ * Strings stay, because `= ""` is a default. An unclosed call stays as it is.
+ */
 function removeLogging(body: string): string {
-  return body.replace(/\b(?:console|logger|log)\.\w+\s*\([^)]*\)\s*;?/g, "");
+  let out = "";
+  let skipTo = 0;
+  for (const token of tokens(body)) {
+    if (token.end <= skipTo) continue;
+    if (token.kind === "comment") {
+      out += " ";
+      continue;
+    }
+    out += body.slice(token.start, token.end);
+    if (token.kind !== "word" || !LOG_RECEIVER.test(out)) continue;
+    const call = matchAt(LOG_CALL, body, token.end);
+    const close = call === -1 ? -1 : endOfGroup(body, call, "(", ")");
+    if (close === -1) continue;
+    out = out.replace(LOG_RECEIVER, "").replace(RECEIVER_PREFIX, "");
+    skipTo = close + matchAt(/\s*;?/y, body, close) - close;
+  }
+  return out;
 }
 
 /** Text from `start` of line `i` to the brace that closes the block opened at `start`. */
@@ -75,11 +236,13 @@ function blockBody(lines: string[], i: number, start: number): string {
 
 /** True when a catch body falls back to a value instead of reporting the failure. */
 function defaultsOnError(body: string, expression = false): boolean {
-  if (HANDLED.test(body)) return false;
+  // Logging is not handling: `logger.error({ error })` names the error and the value is still empty.
+  const quiet = removeLogging(body);
+  if (HANDLED.test(quiet)) return false;
   // `.catch(() => value)`: whatever the arrow evaluates to replaces the read, unless it exits.
-  if (expression) return body.trim() !== "" && !/\b(?:exit|abort)\b/.test(body);
-  const rest = removeLogging(body).replace(/[\s;{}]/g, "");
-  return rest === "" || /\breturn\b/.test(body) || EMPTY_DEFAULT.test(body);
+  if (expression) return body.trim() !== "" && !/\b(?:exit|abort)\b/.test(quiet);
+  const rest = quiet.replace(/[\s;{}]/g, "");
+  return rest === "" || /\breturn\b/.test(quiet) || EMPTY_DEFAULT.test(quiet);
 }
 
 /** The lines that make up the try (or the call chain) a catch at line `c` belongs to. */
