@@ -354,6 +354,35 @@ describe.each(KINDS)("lockfile grouping on %s", (kind) => {
     expect(findings).toHaveLength(n);
   });
 
+  test("an entry with a huge key and thousands of dependencies resolves nothing and costs little", () => {
+    const deps = Array.from({ length: 5000 }, (_, i) => `d${i}`);
+    const packages: Pkg[] = [{ path: Array.from({ length: 6600 }, () => "a"), deps }];
+    const started = performance.now();
+    const { findings } = run(kind, { declared: [], packages }, { entries: packages.map((p) => p.path) });
+    expect(performance.now() - started).toBeLessThan(10_000);
+    expect(titles(findings)).toEqual([LOCKFILE_MESSAGES.undeclared.title]);
+  });
+
+  test("a deep but plausible key with a flood of dependencies stops at the resolve budget", () => {
+    const deps = Array.from({ length: 60000 }, (_, i) => `d${i}`);
+    const packages: Pkg[] = [{ path: Array.from({ length: 40 }, () => "abcdef"), deps }];
+    const started = performance.now();
+    const { findings } = run(kind, { declared: [], packages }, { entries: packages.map((p) => p.path) });
+    expect(performance.now() - started).toBeLessThan(15_000);
+    expect(titles(findings)).toEqual([LOCKFILE_MESSAGES.undeclared.title]);
+  });
+
+  test("past the grouping budget, a root the diff does not touch stays quiet", () => {
+    const n = 30000;
+    const names = Array.from({ length: n }, (_, i) => `p${i}`);
+    const packages: Pkg[] = names.map((name, i) => ({ path: [name], ...(i + 1 < n ? { deps: [names[i + 1] as string] } : {}) }));
+    // Odd packages are old: their entries are not in the diff, and they are listed in the workspace entry already.
+    const entries = packages.filter((_, i) => i % 2 === 0).map((p) => p.path);
+    const { findings } = run(kind, { declared: [], listed: names, packages }, { entries });
+    expect(findings.length).toBeGreaterThanOrEqual(n / 2);
+    expect(findings.length).toBeLessThan(n / 2 + 1000);
+  });
+
   test("the root workspace resolves from the top level, not from beneath the project's own name", () => {
     // A package named like the project has its own nested `x`; the root's `x` is the top-level one.
     const graph: Graph = { declared: ["x"], packages: [{ path: ["shop"] }, { path: ["shop", "x"] }, { path: ["x"] }] };

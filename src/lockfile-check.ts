@@ -43,7 +43,7 @@ export const LOCKFILE_MESSAGES = {
   },
   manifestRoot: {
     title: "Lockfile lists a dependency that its package.json does not declare",
-    body: "The lockfile records this package as a direct dependency of a workspace whose package.json does not list it, and this change adds it. A dependency change should start in a package.json. It may be a package.json edit that was left out or a lockfile edited by hand. This check does not show that an install would fail; run one to find out. No model read this file: the check compares the lockfile with the workspace's package.json files.",
+    body: "The lockfile records this package as a direct dependency of a workspace whose package.json does not list it, and this change adds it or a package that depends on it. A dependency change should start in a package.json. It may be a package.json edit that was left out or a lockfile edited by hand. This check does not show that an install would fail; run one to find out. No model read this file: the check compares the lockfile with the workspace's package.json files.",
   },
   trusted: {
     title: "Lockfile lets a new package run install scripts",
@@ -399,17 +399,26 @@ function meetsSpec(entry: LockPackage, dep: { name: string; spec?: string }): bo
  * manager would use, so an alias it does not match is unresolved, never matched further out.
  */
 type Resolve = (scope: string, dep: { name: string; spec?: string }) => LockPackage | null;
-function resolverFor(kind: LockfileKind, packages: LockPackage[]): Resolve {
+function resolverFor(kind: LockfileKind, packages: LockPackage[], budget: { left: number }): Resolve {
   const byKey = new Map(packages.map((p) => [p.key, p]));
   const candidates = kind === "npm" ? npmCandidates : bunCandidates;
   return (scope, dep) => {
+    // A key no real tree has, or work past the budget, resolves nothing: the entry then keeps its own alert.
+    if (scope.length > MAX_SCOPE_LENGTH) return null;
     for (const key of candidates(scope, dep.name)) {
+      if ((budget.left -= 1 + (key.length >> 6)) < 0) return null;
       const hit = byKey.get(key);
       if (hit) return meetsSpec(hit, dep) ? hit : null;
     }
     return null;
   };
 }
+
+/** The longest lockfile key whose dependencies are resolved: real keys are far shorter, and each level of a key costs a rescan of it. */
+const MAX_SCOPE_LENGTH = 1024;
+
+/** What resolving dependencies may cost in one lockfile, one unit per candidate key plus one per 64 characters of it. */
+const RESOLVE_BUDGET = 20_000_000;
 
 /** How many entries the grouping may visit in one lockfile: a hostile head must not turn many roots over a shared tail into quadratic work. */
 const GROUPING_BUDGET = 2_000_000;
@@ -576,7 +585,7 @@ export function lockfileFindings(files: Pick<ReviewFile, "filename" | "patch">[]
     const body = text.split("\n");
 
     // Edges, resolved by identity: what each entry depends on, as the entries themselves.
-    const resolve = resolverFor(kind, parsed.packages);
+    const resolve = resolverFor(kind, parsed.packages, { left: RESOLVE_BUDGET });
     const edgeCache = new Map<LockPackage, LockPackage[]>();
     const edges = (p: LockPackage): LockPackage[] => {
       let got = edgeCache.get(p);
@@ -625,14 +634,16 @@ export function lockfileFindings(files: Pick<ReviewFile, "filename" | "patch">[]
       // Null when the budget ran out: what the root brings in is then neither counted nor covered, so it is judged on its own.
       const reached = closure([root], edges, budget);
       const brought = reached === null ? null : [...reached].filter((p) => p !== root && freshSet.has(p));
-      if (!freshSet.has(root) && brought?.length === 0) continue;
+      let wsKeys = keyLines.get(info.workspace);
+      if (!wsKeys) keyLines.set(info.workspace, (wsKeys = workspaceKeyLines(body, info.workspace)));
+      const listed = wsKeys.get(JSON.stringify(info.name)) ?? 0;
+      // An unchanged root has a verdict only through what it brings in; with that unknown, only a line the diff adds speaks for it.
+      if (!freshSet.has(root) && (brought === null ? !diff.added.has(root.line) && !diff.added.has(listed) : brought.length === 0))
+        continue;
       covered.add(root);
       for (const p of brought ?? []) covered.add(p);
       // The root's added entry line; else the added line that lists it in its workspace entry, else the workspace entry line
       // (the lowest line of what it brings in when the lockfile has no line for the workspace).
-      let wsKeys = keyLines.get(info.workspace);
-      if (!wsKeys) keyLines.set(info.workspace, (wsKeys = workspaceKeyLines(body, info.workspace)));
-      const listed = wsKeys.get(JSON.stringify(info.name)) ?? 0;
       const line = diff.added.has(root.line)
         ? root.line
         : diff.added.has(listed)
