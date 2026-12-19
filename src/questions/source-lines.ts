@@ -1,0 +1,53 @@
+/**
+ * What the questions behind `WACHIMAN_EXP_QUESTIONS` share: which files are production source, and which added
+ * lines are code. Every step is a linear scan; `applies` runs over untrusted added lines.
+ */
+
+/** Added lines longer than this are minified or generated code: they select nothing. */
+export const MAX_LINE = 500;
+
+export const CODE_FILE = /\.(?:[cm]?[jt]sx?|vue|svelte|py|rb|go|rs|java|kt|cs|swift|php)$/i;
+
+/** Tests, specs, fixtures and mocks, in the layouts of JS, Python, Ruby, Go, Java and C# projects. */
+export const TEST_FILE =
+  /(?:\.(?:test|spec|stories)\.|(?:^|\/)(?:__tests__|__spec__|tests?|specs?|e2e|fixtures?|__mocks__|testdata|src\/test)\/|_(?:test|spec)\.[a-z]+$|(?:^|\/)test_[^/]*\.py$|(?:Tests?|IT)\.(?:java|kt|cs|swift)$)/i;
+
+const LINE_COMMENT = /^\s*(?:\/\/|#|--)/;
+const TRIPLE = /^\s*(?:"""|''')/;
+
+/**
+ * `lines` with every comment line, every line inside a block comment or a docstring, and every line over
+ * `MAX_LINE` characters replaced by an empty string, so positions are kept. A comment is recognised at the start
+ * of a line (`//`, `#`, `--`, `/*`, `*`, a triple-quoted string): code that follows a block comment on its own
+ * line is not looked at.
+ */
+export function codeLines(lines: readonly string[]): string[] {
+  let block = false;
+  let triple: string | undefined;
+  return lines.map((line) => {
+    let comment = false;
+    if (block) {
+      comment = true;
+      if (line.includes("*/")) block = false;
+    } else if (triple) {
+      comment = true;
+      if (line.includes(triple)) triple = undefined;
+    } else if (/^\s*\/\*/.test(line)) {
+      comment = true;
+      if (!line.includes("*/", line.indexOf("/*") + 2)) block = true;
+    } else if (TRIPLE.test(line)) {
+      comment = true;
+      const delimiter = line.trimStart().slice(0, 3);
+      if (line.indexOf(delimiter, line.indexOf(delimiter) + 3) === -1) triple = delimiter;
+    } else if (LINE_COMMENT.test(line) || /^\s*\*/.test(line)) {
+      comment = true;
+    }
+    return comment || line.length > MAX_LINE ? "" : line;
+  });
+}
+
+export function indentOf(line: string): number {
+  let n = 0;
+  while (n < line.length && (line[n] === " " || line[n] === "\t")) n++;
+  return n;
+}

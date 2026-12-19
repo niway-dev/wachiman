@@ -80,6 +80,20 @@ describe("per-item-work question", () => {
       expect(applies(["  # for user in users: cur.execute(...)"], "app/report.py")).toBe(false);
     });
 
+    test("a request after the loop has ended, in a deeper block of its own", () => {
+      expect(applies(["  for (const x of xs) {", "    out.push(x);", "  }", "  if (refresh) {", "    await fetch(url);", "  }"])).toBe(
+        false,
+      );
+      expect(applies(["for x in xs:", "    out.append(x)", "if refresh:", "    requests.get(url)"], "app/sync.py")).toBe(false);
+    });
+
+    test("a spec, a block comment or a docstring", () => {
+      expect(applies(["  logger.debug(JSON.stringify(payload));"], "spec/requests/sync_spec.rb")).toBe(false);
+      expect(applies(["/*", "  logger.debug(JSON.stringify(payload));", "*/"], "src/handler.ts")).toBe(false);
+      expect(applies(["  /**", "   * for (const id of ids) { await db.query(id); }", "   */"], "src/handler.ts")).toBe(false);
+      expect(applies(['    """', "    for u in users: cur.execute(u)", '    """'], "app/report.py")).toBe(false);
+    });
+
     test("a line over 500 characters", () => {
       const long = `  const rows = ids.map((id) => fetch(id)); ${"x".repeat(520)}`;
       expect(applies([long])).toBe(false);
@@ -92,6 +106,31 @@ describe("per-item-work question", () => {
       expect(applies(["  if (logger.isLevelEnabled('debug')) logger.debug(JSON.stringify(payload));"], "src/handler.ts")).toBe(false);
       expect(applies(["  if (debug) {", "    logger.debug(JSON.stringify(payload));", "  }"], "src/handler.ts")).toBe(false);
       expect(applies(["  if logger.isEnabledFor(logging.DEBUG):", "      logger.debug(json.dumps(state))"], "app/handler.py")).toBe(false);
+    });
+
+    test("a guard covers its own block only", () => {
+      expect(
+        applies(
+          [
+            "  if (debug) {",
+            "    log.debug('start');",
+            "    log.debug('again');",
+            "    log.debug('more');",
+            "    log.debug(JSON.stringify(payload));",
+            "  }",
+          ],
+          "src/handler.ts",
+        ),
+      ).toBe(false);
+      expect(applies(["  if (debug) {", "    log.debug('start');", "  }", "  log.debug(JSON.stringify(payload));"], "src/handler.ts")).toBe(
+        true,
+      );
+      expect(
+        applies(
+          ["  if (debug) {", "    log.debug('start');", "  } else {", "    log.debug(JSON.stringify(payload));", "  }"],
+          "src/handler.ts",
+        ),
+      ).toBe(true);
     });
 
     test("a loop whose I/O is more than 12 added lines away", () => {

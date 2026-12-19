@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { buildBatchPrompt, buildBatchSharedPrefix, buildBatchTaskSuffix, type ReviewContext, type ReviewFile } from "../engine";
 
@@ -53,7 +53,6 @@ function prompts(): string {
 
 test("data-path questions switched off: a batch with the trust-boundary and per-item patterns keeps every byte (frozen before the layer)", () => {
   const text = prompts();
-  if (!existsSync(FIXTURE) || process.env.WACHI_UPDATE_GOLDEN === "1") writeFileSync(FIXTURE, text);
   expect(text).toBe(readFileSync(FIXTURE, "utf8"));
   expect(text).toContain("## Hunk ledger");
 });
