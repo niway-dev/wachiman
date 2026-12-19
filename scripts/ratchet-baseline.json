@@ -65,7 +65,6 @@
       "src/workflow-askers.test.ts": 4
     },
     "no-useless-assignment": {
-      "src/engine.ts": 1,
       "src/memory/report.ts": 1,
       "src/pr-template/check-run.ts": 1,
       "src/profiles.ts": 1

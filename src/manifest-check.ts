@@ -255,58 +255,68 @@ export function checkManifests(files: readonly ManifestFile[], io: ManifestIo): 
     if (!manifests.has(path)) manifests.set(path, parseManifest(io, path));
     return manifests.get(path)!;
   };
+  const nearestMemo = new Map<string, Manifest | null>();
   /** The nearest `package.json` at or above `dir` that describes a package: a bare `{"type": "commonjs"}` marker does not. */
   const nearest = (dir: string): Manifest | null => {
-    for (let d = dir; ; d = dirname(d)) {
+    const known = nearestMemo.get(dir);
+    if (known !== undefined) return known;
+    let at: Manifest | null = null;
+    for (let d = dir; at === null; d = dirname(d)) {
       const m = manifestAt(d);
-      if (m && describesPackage(m)) return m;
-      if (d === "") return null;
+      if (m && describesPackage(m)) at = m;
+      else if (d === "") break;
     }
+    nearestMemo.set(dir, at);
+    return at;
   };
 
   const found = new Map<string, ManifestHint>();
   let dropped = 0;
   const filesOf = new Map<string, Set<string>>();
   const seen = new Map<string, ManifestHint | null>();
-  for (const file of files) {
-    if (!JS_SOURCE.test(file.filename) || file.filename.endsWith(".d.ts") || isTestFile(file.filename)) continue;
-    const dir = dirname(file.filename);
-    let pkg: Manifest | null | undefined;
-    for (const line of file.addedLines) {
-      for (const { value } of specifiersOf(line)) {
-        if (pkg === undefined) pkg = nearest(dir);
-        if (!pkg || !SAFE_TEXT.test(value) || !SAFE_TEXT.test(file.filename)) continue;
-        const relative = value.startsWith("./") || value.startsWith("../");
-        // A private package is never published, so its `files` list decides nothing; its dependencies still do.
-        if (relative && pkg.json.private === true) continue;
-        const memo = `${file.filename}\u0000${value}`;
-        let hint = seen.get(memo);
-        if (hint === undefined) {
-          hint =
-            (relative ? filesOmission(file.filename, dir, value, pkg, io) : undeclared(file.filename, value, pkg, io, manifestAt)) ?? null;
-          seen.set(memo, hint);
-        }
-        if (!hint) continue;
-        const key = `${hint.kind}\u0000${hint.manifest}\u0000${hint.target}`;
-        const known = found.get(key);
-        if (!known) {
-          if (found.size < MAX_HINTS) {
-            found.set(key, { ...hint, file: file.filename });
-            filesOf.set(key, new Set([file.filename]));
-          } else dropped++;
-        } else {
-          const set = filesOf.get(key)!;
-          if (!set.has(file.filename)) {
-            set.add(file.filename);
-            known.alsoIn = set.size - 1;
-          }
-        }
+  /** One hint per (kind, manifest, target); the other files that add it are counted once each. */
+  const record = (hint: ManifestHint, filename: string) => {
+    const key = `${hint.kind}\u0000${hint.manifest}\u0000${hint.target}`;
+    const known = found.get(key);
+    if (!known) {
+      if (found.size >= MAX_HINTS) dropped++;
+      else {
+        found.set(key, { ...hint, file: filename });
+        filesOf.set(key, new Set([filename]));
       }
+      return;
     }
+    const set = filesOf.get(key)!;
+    if (set.has(filename)) return;
+    set.add(filename);
+    known.alsoIn = set.size - 1;
+  };
+  for (const { filename, value } of addedSpecifiers(files)) {
+    const dir = dirname(filename);
+    const pkg = nearest(dir);
+    if (!pkg || !SAFE_TEXT.test(value) || !SAFE_TEXT.test(filename)) continue;
+    const relative = value.startsWith("./") || value.startsWith("../");
+    // A private package is never published, so its `files` list decides nothing; its dependencies still do.
+    if (relative && pkg.json.private === true) continue;
+    const memo = `${filename}\u0000${value}`;
+    let hint = seen.get(memo);
+    if (hint === undefined) {
+      hint = (relative ? filesOmission(filename, dir, value, pkg, io) : undeclared(filename, value, pkg, io, manifestAt)) ?? null;
+      seen.set(memo, hint);
+    }
+    if (hint) record(hint, filename);
   }
   const hints: ManifestHints = [...found.values()];
   if (dropped > 0) hints.dropped = dropped;
   return hints;
+}
+
+/** The specifiers the added lines of the batch's JavaScript and TypeScript source files load, test files and declarations left out. */
+function* addedSpecifiers(files: readonly ManifestFile[]): Generator<{ filename: string; value: string }> {
+  for (const file of files) {
+    if (!JS_SOURCE.test(file.filename) || file.filename.endsWith(".d.ts") || isTestFile(file.filename)) continue;
+    for (const line of file.addedLines) for (const { value } of specifiersOf(line)) yield { filename: file.filename, value };
+  }
 }
 
 /** A `package.json` that names a package or declares dependencies; a marker such as `{"type": "module"}` belongs to its parent. */
@@ -370,7 +380,7 @@ export const MANIFEST_HINT_CAPS = { bytes: 1024, hints: 10, lineBytes: 200 } as 
 const bytesOf = (text: string) => Buffer.byteLength(text, "utf8");
 
 /** Repository text must not close the wrapper or break the line: control characters and angle brackets become `?`. */
-const safe = (text: string) => text.replace(/[\u0000-\u001f\u007f<>]/g, "?");
+const safe = (text: string) => Array.from(text, (ch) => (ch < " " || ch === "\u007f" || ch === "<" || ch === ">" ? "?" : ch)).join("");
 
 /** `text` cut to at most `max` UTF-8 bytes on a character boundary, with an ellipsis when it was cut. */
 function clipBytes(text: string, max: number): string {
