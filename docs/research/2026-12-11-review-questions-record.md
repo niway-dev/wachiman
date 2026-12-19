@@ -215,8 +215,11 @@ Breadth stays; depth is added where the model shows it is needed, paid for from 
   Rust, 12.3 MB with Kotlin and Swift) is the AST layer, TS/TSX first; ast-grep only as a dev-time
   check. Pullfrog's own impact tool is regex plus one `git grep` (parity for the floor). Measured: grep
   alone misses aliased consumers (`libraryChanged` → `onLibraryChanged`, 0 of 2) and property-named
-  handlers; tree-sitter resolves them and returns member calls with positions. This reopened the
-  zero-dependency rule (below).
+  handlers. Tree-sitter identifies member calls and their positions. Its by-name scan also found
+  zero of the two aliased consumers. Project-specific bridge logic followed the preload mapping
+  from `libraryChanged` to `onLibraryChanged`, and a scan of that name found both consumers.
+  See the [mapping experiment](2026-10-31-multi-language-mapping-deep.md#31-tstsx-output-real-kaipu-files).
+  This reopened the zero-dependency rule (below).
 
 ### Open questions it left
 
@@ -256,10 +259,11 @@ benchmark pull requests.
 }
 ```
 
-The engine resolves every `evidence` path and line against the head (a missing line turns the entry
-`open` with reason `evidence_not_found`); links closed entries that produced a finding; lists open ones
-under a "Contracts the review could not close" section; counts `needs_investigation` requests in the
-footer.
+As implemented, the engine checks the cited paths and line ranges against the reviewed head.
+An unresolved citation preserves the entry's status, sets `evidence_checked: false`, and logs a
+warning. The review groups open and closed entries in the collapsed “What the change connects to”
+block and flags displayed entries whose evidence failed the check. The October draft proposed
+counting `needs_investigation` requests in the footer. That feature remains unimplemented.
 
 ### The `risk-map.json` design
 
