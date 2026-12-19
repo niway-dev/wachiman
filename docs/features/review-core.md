@@ -1,7 +1,7 @@
 ---
 title: Review core and formats
 description: One source-neutral review core, reviewChange, behind a versioned input and result format, fed by the GitHub and local-git connectors and rendered by the GitHub, terminal, Markdown and JSON sinks.
-lastVerified: 2026-12-12
+lastVerified: 2026-12-18
 paths:
   - src/engine.ts
   - src/formats.ts
@@ -123,7 +123,16 @@ deduplication breaks a severity tie, is in [finding sources](finding-sources.md)
   and origin stays `unknown`. Open item: build base evidence there, or keep it unknown
   ([record](../research/2026-12-12-review-core-record.md#open-items)).
 
-- **The no-patch notice names GitHub in local runs too.** `annotateDiff` (`src/engine.ts`) prints
-  "(no diff from GitHub: binary or too large; …)", although a local file without a patch is binary, a
-  pure rename or a mode change, never too large. Open item: a source-neutral wording needs the golden
-  prompts re-recorded ([record](../research/2026-12-11-review-core-record.md#open-item-the-no-diff-from-github-notice)).
+- **A pure rename is shown as a rename, and the no-patch notice names no source.** A file with no patch, a
+  different `previous_filename` and no counted addition or deletion (`isPureRename`, `src/engine.ts`) is
+  rendered with both names, "no line changed", and a request to check the imports, routing, globs and config
+  references that name either path. Every other file without a patch gets "(no diff: binary or too large; read
+  the file itself)", and a rename that counted lines but has no patch keeps that wording after its old name,
+  never "no line changed". Batch file lists show `(renamed from <old>)`. A pure rename may be skipped only when
+  its read fails (`no_diff_and_unreadable`), never as `binary`: the engine already read it at the head, and
+  `batchGaps` retries a rename skipped as binary, and one still skipped that way after the retry stays not
+  reviewed with no reason. A rename can break routing with the same bytes (the pilot's `[key].ts` to
+  `[...key].ts`), and the pilot's one unreviewed file of 406 was such a rename. This closes the open item that
+  the old notice named GitHub in local runs too. *Rejected:* excluding renames from coverage like
+  binaries (hides routing breaks). *Reopen when:* a rename note leads to no finding over the confirmation runs
+  and adds measurable turns.

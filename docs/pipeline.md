@@ -182,7 +182,8 @@ All names are in `src/engine.ts` unless a file is given.
 
 6. **Coverage check and retry.** `batchGaps` returns the files of the batch the model did not list in
    `files_reviewed`. A skip counts only with one of two closed reasons (`binary`,
-   `no_diff_and_unreadable`) and only for a file GitHub sent no patch for. If there are gaps and at
+   `no_diff_and_unreadable`) and only for a file that has no patch. A pure rename is skipped only as
+   `no_diff_and_unreadable`, never as `binary`. If there are gaps and at
    least `MIN_BATCH_USD` remains, the batch runs once more with only those files (`retry: true` in
    the prompt); a batch whose first call returned nothing usable has all its files as gaps, so it
    is retried the same way. A call that ended on its budget when that budget was the run's

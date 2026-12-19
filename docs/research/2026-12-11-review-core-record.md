@@ -91,6 +91,9 @@ guessed threshold reproduces neither GitHub nor the truth.
 
 ## Open item: the "no diff from GitHub" notice
 
+**Closed on 2026-12-18.** The notice is source-neutral and a pure rename has its own wording
+([review core](../features/review-core.md#decisions)). What follows is the item as it stood.
+
 `annotateDiff` in `src/engine.ts` (line 1177 on 2026-12-11) prints "(no diff from GitHub: binary or
 too large; read the file itself)" for a file with no patch, in local runs too. The design recommended
 a source-neutral wording ("no diff: binary or too large") changed together with a re-record of the

@@ -25,6 +25,7 @@ import {
   COMMENT_PARAGRAPH,
   SIBLING_CONVENTIONS_PARAGRAPH,
   buildBatchPrompt,
+  buildBatchTaskSuffix,
   type ReviewContext,
   resolveScope,
   type Finding,
@@ -41,6 +42,7 @@ import {
   MAX_BODY_CHARS,
   assignThreads,
   batchGaps,
+  isPureRename,
   fileKind,
   mergeOutputs,
   planBatches,
@@ -334,8 +336,70 @@ describe("annotateDiff", () => {
     expect(text.split("\n")).toEqual(["### src/a.ts", "@@ -10,2 +10,2 @@", "   10  keep", "      -gone", "   11 +new"]);
   });
 
-  test("says when GitHub gave no diff for a file", () => {
-    expect(annotateDiff([file("img.png", 0)])).toContain("no diff from GitHub");
+  test("says a file has no diff without naming where the diff should have come from", () => {
+    const text = annotateDiff([file("img.png", 0)]);
+    expect(text).toBe("### img.png\n(no diff: binary or too large; read the file itself)");
+    expect(text).not.toContain("GitHub");
+  });
+
+  const rename = (filename: string, from: string, additions = 0, deletions = 0, patch = ""): ReviewFile => ({
+    ...file(filename, additions, deletions, patch),
+    previous_filename: from,
+  });
+
+  test("renders a pure rename with both names and asks for a routing, import and glob check", () => {
+    const text = annotateDiff([rename("emdash/routes/[...key].ts", "emdash/routes/[key].ts")]);
+    expect(text).toContain("### emdash/routes/[...key].ts");
+    expect(text).toContain("renamed from emdash/routes/[key].ts");
+    expect(text).toContain("no line changed");
+    expect(text).toMatch(/imports?, routing, globs? and config/);
+    expect(text).not.toContain("binary");
+    expect(text).not.toContain("too large");
+    expect(text).not.toContain("GitHub");
+  });
+
+  test("keeps glob characters in a pure rename's paths as they are", () => {
+    const text = annotateDiff([rename("app/(group)/[...slug]/page.tsx", "app/(group)/[slug]/page.tsx")]);
+    expect(text).toContain("### app/(group)/[...slug]/page.tsx");
+    expect(text).toContain("renamed from app/(group)/[slug]/page.tsx");
+  });
+
+  test("a modified rename without a patch never says the bytes are identical", () => {
+    const text = annotateDiff([rename("src/new.ts", "src/old.ts", 3, 1)]);
+    expect(text).toContain("renamed from src/old.ts");
+    expect(text).toContain("read the file itself");
+    expect(text).not.toMatch(/identical|no line changed/);
+    expect(text).not.toContain("GitHub");
+  });
+
+  test("a rename that has a patch is shown as its hunks", () => {
+    const text = annotateDiff([rename("src/new.ts", "src/old.ts", 1, 1, "@@ -1 +1 @@\n-a\n+b")]);
+    expect(text.split("\n")).toEqual(["### src/new.ts", "@@ -1 +1 @@", "      -a", "    1 +b"]);
+  });
+
+  test("a file whose previous name is its own name is not a rename", () => {
+    expect(annotateDiff([rename("src/a.ts", "src/a.ts")])).toBe("### src/a.ts\n(no diff: binary or too large; read the file itself)");
+  });
+});
+
+describe("isPureRename", () => {
+  const rename = (additions: number, deletions: number, patch?: string): ReviewFile => ({
+    filename: "b.ts",
+    additions,
+    deletions,
+    ...(patch === undefined ? {} : { patch }),
+    previous_filename: "a.ts",
+  });
+
+  test("needs a previous name, no patch and no counted line", () => {
+    expect(isPureRename(rename(0, 0))).toBe(true);
+    expect(isPureRename(rename(0, 0, ""))).toBe(true);
+    expect(isPureRename(rename(1, 0))).toBe(false);
+    expect(isPureRename(rename(0, 2))).toBe(false);
+    expect(isPureRename(rename(0, 0, "@@ -1 +1 @@\n-a\n+b"))).toBe(false);
+    expect(isPureRename({ filename: "b.ts", additions: 0, deletions: 0 })).toBe(false);
+    expect(isPureRename({ filename: "b.ts", additions: 0, deletions: 0, previous_filename: null })).toBe(false);
+    expect(isPureRename({ filename: "b.ts", additions: 0, deletions: 0, previous_filename: "b.ts" })).toBe(false);
   });
 });
 
@@ -516,6 +580,20 @@ describe("batchGaps", () => {
       }),
     );
     expect(gaps.map((f) => f.filename)).toEqual(["src/b.ts"]);
+  });
+
+  test("a pure rename is a text file at the head: skipping it as binary leaves it unaccounted for", () => {
+    const renamed: ReviewFile = { ...file("b.ts", 0), previous_filename: "a.ts" };
+    const binarySkip = batchGaps([renamed], output({ files_skipped: [{ path: "b.ts", reason: "binary" }] }));
+    expect(binarySkip.map((f) => f.filename)).toEqual(["b.ts"]);
+    const unreadable = batchGaps([renamed], output({ files_skipped: [{ path: "b.ts", reason: "no_diff_and_unreadable" }] }));
+    expect(unreadable).toEqual([]);
+    expect(batchGaps([renamed], output({ files_reviewed: ["b.ts"] }))).toEqual([]);
+  });
+
+  test("a binary renamed with a change still accepts a binary skip", () => {
+    const renamed: ReviewFile = { ...file("b.png", 2), previous_filename: "a.png" };
+    expect(batchGaps([renamed], output({ files_skipped: [{ path: "b.png", reason: "binary" }] }))).toEqual([]);
   });
 
   test("rejects a skip whose reason is not one of the closed list", () => {
@@ -1658,6 +1736,33 @@ describe("buildBatchPrompt", () => {
     expect(text).toContain("- a.ts +1 −0");
     expect(text.indexOf("<diff>")).toBeGreaterThan(text.indexOf("Review every file of this part"));
     expect(text.trimEnd().endsWith("</diff>")).toBe(true);
+  });
+
+  test("a renamed file shows its old name in the list, and only a failed read lets a rename be skipped", () => {
+    const renamed: ReviewFile[] = [{ ...file("src/[...key].ts", 0), previous_filename: "src/[key].ts" }, ...files];
+    for (const exp of [undefined, "v2" as const]) {
+      const text = buildBatchPrompt({ ...ctx, expPrompt: exp }, renamed, false, { index: 1, total: 1 }, "/tmp/d", ctx.instructions);
+      expect(text).toContain("- src/[...key].ts +0 −0 (renamed from src/[key].ts)");
+      expect(text).toContain("- a.ts +1 −0\n");
+      expect(text).not.toContain("GitHub sent none");
+      expect(text).toMatch(/pure rename[^.]*is not skipped as a binary/i);
+      expect(text).toContain("only when you could not read it");
+    }
+    const suffix = buildBatchTaskSuffix({ ...ctx }, renamed, false, { index: 1, total: 2 }, "/tmp/d");
+    expect(suffix).toContain("- src/[...key].ts +0 −0 (renamed from src/[key].ts)");
+    expect(suffix).toContain("only when you could not read it");
+  });
+
+  test("a part with no rename says nothing about renames when it tells the model what it may skip", () => {
+    for (const exp of [undefined, "v2" as const]) {
+      const text = prompt(false, { index: 1, total: 1 });
+      const own = buildBatchPrompt({ ...ctx, expPrompt: exp }, files, false, { index: 1, total: 1 }, "/tmp/d", ctx.instructions);
+      for (const t of [text, own]) {
+        expect(t).toContain(`says there is none: reason "binary" for a binary file`);
+        expect(t).not.toMatch(/pure rename|renamed from/);
+      }
+    }
+    expect(buildBatchTaskSuffix({ ...ctx }, files, false, { index: 1, total: 2 }, "/tmp/d")).not.toMatch(/pure rename|renamed from/);
   });
 
   test("without the sibling-conventions setting the prompt does not mention siblings and is the one before the setting existed (repository-settings opt-in rule)", () => {
