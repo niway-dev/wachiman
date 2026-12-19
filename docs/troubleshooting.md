@@ -307,7 +307,7 @@ file left over. This is read from the code, not observed in a run. The failure i
 log: `A batch call failed: ...`, or a JSON line with `"is_error":true`.
 
 A file in the "Not reviewed" list can carry a reason in parentheses: `binary` or
-`no_diff_and_unreadable` (GitHub sent no diff and the agent could not read it), or
+`no_diff_and_unreadable` (the file had no diff and the agent could not read it), or
 `not reached: the pull request's budget was spent`, `not reached: the call ran out of its budget` or
 `not reached: the provider rejected the call`. A "not reached" file was never read by a model. A
 file with no reason is one the agent did not account for after the retry: it was sent to a model and

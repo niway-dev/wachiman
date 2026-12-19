@@ -273,6 +273,72 @@ describe("the priority changes nothing the review decides (AC15)", () => {
   });
 });
 
+describe("a pure rename, a real binary and an unreadable file without a patch", () => {
+  const ROUTE = "src/routes/[...key].ts";
+  const OLD_ROUTE = "src/routes/[key].ts";
+
+  /** The branch input with the routes renamed (R100), a binary beside it and a removed file too large for a patch. */
+  function renameInput() {
+    const input = branchInput();
+    mkdirSync(join(input.headDir, "src/routes"), { recursive: true });
+    writeFileSync(join(input.headDir, ROUTE), "export const key = 1;\n");
+    input.files = [
+      { filename: "src/a.ts", additions: 2, deletions: 0, patch: "@@ -0,0 +1,2 @@\n+const a = 1;\n+const b = 2;" },
+      { filename: ROUTE, additions: 0, deletions: 0, previous_filename: OLD_ROUTE },
+      { filename: "assets/icon.png", additions: 0, deletions: 0 },
+      { filename: "db/gone.sql", additions: 0, deletions: 40 },
+    ];
+    return input;
+  }
+
+  test("reads the rename as a rename and is complete when the model reviews it", async () => {
+    const provider = new FakeProvider([
+      (request) => {
+        const listed = partFiles(request.prompt);
+        expect(listed).toContain(ROUTE);
+        expect(request.prompt).toContain(`- ${ROUTE} +0 −0 (renamed from ${OLD_ROUTE})`);
+        expect(request.prompt).toContain(`(renamed from ${OLD_ROUTE}; no line changed.`);
+        expect(request.prompt).not.toContain("no diff from GitHub");
+        return {
+          structuredOutput: out({
+            files_reviewed: [...listed.filter((f) => f !== "db/gone.sql")],
+            files_skipped: [{ path: "db/gone.sql", reason: "no_diff_and_unreadable" }],
+          }),
+        };
+      },
+    ]);
+    const { deps } = coreDeps(provider);
+    const result = await reviewChange(renameInput(), options(), deps);
+    // The binary is the engine's to set aside; the rename was reviewed; only the unreadable file is left.
+    expect(result.coverage.unreviewable).toEqual([{ path: "assets/icon.png", reason: "binary" }]);
+    expect(result.coverage.reviewed).toEqual(["src/a.ts", ROUTE]);
+    expect(result.coverage.skipped.map((f) => f.path)).toEqual(["db/gone.sql"]);
+    expect(result.coverage.partial).toBe(true);
+  });
+
+  test("a rename the model skips as binary is asked for again, and a read that works completes the review", async () => {
+    const provider = new FakeProvider([
+      (request) => ({
+        structuredOutput: out({
+          files_reviewed: partFiles(request.prompt).filter((f) => f === "src/a.ts"),
+          files_skipped: [{ path: ROUTE, reason: "binary" }],
+        }),
+      }),
+      (request) => {
+        expect(partFiles(request.prompt)).toEqual([ROUTE]);
+        return { structuredOutput: out({ files_reviewed: [ROUTE] }) };
+      },
+    ]);
+    const input = renameInput();
+    input.files = input.files.filter((f) => f.filename !== "db/gone.sql");
+    const { deps } = coreDeps(provider);
+    const result = await reviewChange(input, options(), deps);
+    expect(provider.requests).toHaveLength(2);
+    expect(result.coverage.partial).toBe(false);
+    expect(result.coverage.reviewed).toEqual(["src/a.ts", ROUTE]);
+  });
+});
+
 describe("reviewChange from a ReviewInput", () => {
   test("reviews a branch input end to end and never touches gh", async () => {
     const provider = new FakeProvider([

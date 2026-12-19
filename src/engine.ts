@@ -1029,12 +1029,19 @@ export function planBatches(
 
 /**
  * The files of a batch the model left unaccounted for. A skip counts only with a closed reason
- * and only for a file GitHub sent no diff for: a file with a diff in the prompt can always be read.
+ * and only for a file that has no diff in the prompt: a file with a diff can always be read. A pure rename
+ * is a text file the engine already read at the head (`splitUnreviewable`), so "binary" is not a reason to
+ * skip it; only a failed read is.
  */
 export function batchGaps(files: ReviewFile[], output: ReviewOutput | undefined): ReviewFile[] {
   if (!output) return files;
   const reviewed = new Set(output.files_reviewed);
-  const skipped = new Set(output.files_skipped.filter((s) => (SKIP_REASONS as readonly string[]).includes(s.reason)).map((s) => s.path));
+  const pureRenames = new Set(files.filter(isPureRename).map((f) => f.filename));
+  const skipped = new Set(
+    output.files_skipped
+      .filter((s) => (SKIP_REASONS as readonly string[]).includes(s.reason) && !(s.reason === "binary" && pureRenames.has(s.path)))
+      .map((s) => s.path),
+  );
   return files.filter((f) => !reviewed.has(f.filename) && !(skipped.has(f.filename) && !f.patch));
 }
 
@@ -1228,6 +1235,45 @@ export function commentableLines(patch: string): Set<number> {
   return lines;
 }
 
+/** The name a file had before the change renamed it, or undefined for a file that kept its name. */
+const renamedFrom = (file: Pick<ReviewFile, "filename" | "previous_filename">): string | undefined =>
+  file.previous_filename && file.previous_filename !== file.filename ? file.previous_filename : undefined;
+
+/**
+ * A rename that changed no line: no patch, a different previous name, and no addition or deletion counted.
+ * The bytes did not change, but the path did, and routing, imports, globs and config references go by path
+ * (docs/features/review-core.md, Decisions). A rename that counted a line is not pure, patch or no patch.
+ */
+export const isPureRename = (file: Pick<ReviewFile, "filename" | "additions" | "deletions" | "patch" | "previous_filename">): boolean =>
+  !file.patch && renamedFrom(file) !== undefined && file.additions === 0 && file.deletions === 0;
+
+/**
+ * What the prompt says in place of a diff the file does not have. It names no source: the file may be a binary,
+ * too large for a patch, or a rename, and a local run has no GitHub. "No line changed" is said only for a pure
+ * rename; a rename that counted lines but has no patch never claims the bytes are the same.
+ */
+function noPatchNotice(file: ReviewFile): string {
+  const from = renamedFrom(file);
+  if (from === undefined) return "(no diff: binary or too large; read the file itself)";
+  if (isPureRename(file))
+    return `(renamed from ${from}; no line changed. Check the imports, routing, globs and config references that name either path, and read the file at its new path)`;
+  return `(renamed from ${from}; no diff: binary or too large; read the file itself)`;
+}
+
+/** One line of a batch's file list: the counts, and the old name of a renamed file. */
+const fileListEntry = (f: ReviewFile): string => {
+  const from = renamedFrom(f);
+  return `- ${f.filename} +${f.additions} −${f.deletions}${from === undefined ? "" : ` (renamed from ${from})`}`;
+};
+
+/**
+ * What a prompt tells the model about `files_skipped`. A pure rename is read at its new path, so it is skipped
+ * only when that read fails; `batchGaps` holds the engine to the same rule. `diffRef` is where the prompt says the
+ * diff sits.
+ */
+const skipRule = (diffRef: string): string =>
+  `files_skipped is only for a file whose ${diffRef} says there is none: reason "binary" for a binary file, "no_diff_and_unreadable" when you could not read it in the repository either. A pure rename (listed as "renamed from", with no changed line) is not skipped as a binary: read it at its new path and skip it only when you could not read it, with reason "no_diff_and_unreadable".`;
+
 /**
  * The diff the agent reads, with each line's number in the file at the head commit on the left
  * (blank for removed lines), so the `line` it reports is one GitHub can anchor a thread to.
@@ -1237,7 +1283,7 @@ export function annotateDiff(files: ReviewFile[]) {
   for (const f of files) {
     out.push(`### ${f.filename}`);
     if (!f.patch) {
-      out.push("(no diff from GitHub: binary or too large; read the file itself)");
+      out.push(noPatchNotice(f));
       continue;
     }
     let next = 0;
@@ -7059,7 +7105,7 @@ function partSectionV2(
     .map((f) => {
       const rule = matchPathRule(f.filename, ctx.pathRules, f.previous_filename);
       const ruleNote = rule ? ` — ${neutralise(`path rule ${rule.severity} (${rule.match}): ${rule.reason}`)}` : "";
-      return `- ${f.filename} +${f.additions} −${f.deletions}${carried.has(f.filename) ? NOT_REACHED_MARK : ""}${ruleNote}`;
+      return `${fileListEntry(f)}${carried.has(f.filename) ? NOT_REACHED_MARK : ""}${ruleNote}`;
     })
     .join("\n");
   const rewrittenHint = ctx.rewrittenAssertions ? renderRewrittenAssertionHint(files) : "";
@@ -7098,7 +7144,7 @@ Each diff line starts with its line number in the file at the head commit (blank
 
 ${reviewTask}
 
-A file you examined, through its hunks and the code around them, and found nothing worth flagging in goes in files_reviewed. files_skipped is only for a file whose diff says GitHub sent none: reason "binary" for a binary file, "no_diff_and_unreadable" when you could not read it in the repository either.
+A file you examined, through its hunks and the code around them, and found nothing worth flagging in goes in files_reviewed. ${skipRule("diff")}
 ${evidence ? `\n${EVIDENCE_PARAGRAPH_V2}\n${evidence}\n` : ""}${hasThreads ? `\n${threadsParagraphV2(dir)}\n` : ""}
 ${sections}`;
 }
@@ -7165,7 +7211,7 @@ export function buildBatchTaskSuffix(
     .map((f) => {
       const rule = matchPathRule(f.filename, ctx.pathRules, f.previous_filename);
       const ruleNote = rule ? ` — ${neutralise(`path rule ${rule.severity} (${rule.match}): ${rule.reason}`)}` : "";
-      return `- ${f.filename} +${f.additions} −${f.deletions}${carried.has(f.filename) ? NOT_REACHED_MARK : ""}${ruleNote}`;
+      return `${fileListEntry(f)}${carried.has(f.filename) ? NOT_REACHED_MARK : ""}${ruleNote}`;
     })
     .join("\n");
   const scope = scopeOf(ctx);
@@ -7204,8 +7250,7 @@ in the list above.
 
 ${reviewTask} A file you read and found nothing worth flagging in
 goes in files_reviewed.
-files_skipped is only for a file whose diff in <diff> above says GitHub sent none: reason "binary" for a
-binary file, "no_diff_and_unreadable" when you could not read it in the repository either.
+${skipRule("diff in <diff> above")}
 ${evidence ? `\n${EVIDENCE_PARAGRAPH}\n${evidence}\n` : ""}${
     hasThreads
       ? `
@@ -7258,7 +7303,7 @@ export function buildBatchPrompt(
     .map((f) => {
       const rule = matchPathRule(f.filename, ctx.pathRules, f.previous_filename);
       const ruleNote = rule ? ` — ${neutralise(`path rule ${rule.severity} (${rule.match}): ${rule.reason}`)}` : "";
-      return `- ${f.filename} +${f.additions} −${f.deletions}${carried.has(f.filename) ? NOT_REACHED_MARK : ""}${ruleNote}`;
+      return `${fileListEntry(f)}${carried.has(f.filename) ? NOT_REACHED_MARK : ""}${ruleNote}`;
     })
     .join("\n");
   const scope = scopeOf(ctx);
@@ -7304,8 +7349,7 @@ in the list above.
 
 ${reviewTask} A file you read and found nothing worth flagging in
 goes in files_reviewed.
-files_skipped is only for a file whose diff below says GitHub sent none: reason "binary" for a
-binary file, "no_diff_and_unreadable" when you could not read it in the repository either.
+${skipRule("diff below")}
 ${evidence ? `\n${EVIDENCE_PARAGRAPH}\n${evidence}\n` : ""}${
     hasThreads
       ? `
@@ -7592,9 +7636,7 @@ async function reviewBatch(
     // See docs/features/own-prompt.md, "How it works": when the call is skipped and when a retry repeats it.
     const ownRuns =
       ctx.ownPrompt?.runs === "beside" && ownPromptRunsOn(ctx.ownPrompt, files) && !part.retry && !part.skipK9 && carriedOwn === undefined;
-    const fileList = files
-      .map((f) => `- ${f.filename} +${f.additions} −${f.deletions}${carriedFiles.has(f.filename) ? NOT_REACHED_MARK : ""}`)
-      .join("\n");
+    const fileList = files.map((f) => `${fileListEntry(f)}${carriedFiles.has(f.filename) ? NOT_REACHED_MARK : ""}`).join("\n");
     const splitMode = ctx.staticSystemPrompt === true;
     const webSection = ctx.allowWebFetch ? `\n\n${WEB_FETCH_PARAGRAPH}` : "";
     const sharedPrefix = splitMode ? buildBatchSharedPrefix(ctx, files, ctx.contextGraph?.block ?? "") : "";
