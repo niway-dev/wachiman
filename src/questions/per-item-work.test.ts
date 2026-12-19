@@ -83,6 +83,15 @@ describe("per-item-work question", () => {
       ).toBe(false);
     });
 
+    test("a UI label in upper case that ends its line", () => {
+      expect(applies(["  for (const o of opts) {", '    labels.push("SELECT ALL",', "  }"])).toBe(false);
+    });
+
+    test("a debug call under a guard that is not the first if of the line", () => {
+      expect(applies(["  if (ready) { if (log.isDebugEnabled()) { log.debug(JSON.stringify(state)); } }"], "src/handler.ts")).toBe(false);
+      expect(applies(["  if (!x) return; if (debug) {", "    log.debug(JSON.stringify(state));", "  }"], "src/handler.ts")).toBe(false);
+    });
+
     test("a debug call whose guard word follows a call", () => {
       expect(applies(["  if (getLevel() === LogLevel.DEBUG) logger.debug(JSON.stringify(state));"], "src/handler.ts")).toBe(false);
       expect(applies(["  if (a.b(x) && debug) logger.debug(JSON.stringify(state));"], "src/handler.ts")).toBe(false);
