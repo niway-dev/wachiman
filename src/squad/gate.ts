@@ -479,7 +479,7 @@ export function assessEscalation(input: EscalationInput): Escalation {
         `unproven ${u.severity} claim (${u.hunk}, ${u.path}:${u.line}): ${u.claim.replace(/\s+/g, " ").slice(0, 160)}${u.downgraded ? " [safe dismissal without a citation]" : ""}`,
     ),
     ...contractSignals(input.patrol.contracts),
-    ...input.questions.map((q) => `data-path question fired: ${q.id}`),
+    ...input.questions.filter((q) => q.escalates !== false).map((q) => `data-path question fired: ${q.id}`),
     ...graphCallers(input.graph, names),
     // A word match on a handful of lines is not evidence of a parser: below the small-change line it is not asked.
     ...(changedLines >= SMALL_CHANGE_LINES ? tokenSignals(production) : []),

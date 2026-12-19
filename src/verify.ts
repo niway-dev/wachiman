@@ -295,6 +295,24 @@ the repository, the reference is ambiguous or was not resolved, an excerpt is cu
 \`supported\`, check that the trigger can occur and that the consequence still follows after any guard, validation or
 recovery on the path.`;
 
+/**
+ * `WACHIMAN_EXP_OBLIGATIONS`: a `question` candidate that only speculates about a third-party package's internals is
+ * refuted when in-repo code exercises the integration with no concrete mismatch. The two carve-outs keep the defects the
+ * obligation questions target from being read as that speculation.
+ */
+const VERIFY_REFUTED_SPECULATION = `
+  Also \`refuted\`: a \`question\` candidate whose sole basis is unverified third-party SDK or dependency
+  internals (whether an external package's hook, signature or runtime behavior works), when in-repo code,
+  types or tests exercise the integration and show no concrete mismatch. A concrete in-repo path where
+  partial or uninitialized local data returns false or drops state, or a secret/token regex that omits
+  encoded punctuation with no in-repo decoder or re-scrubber, is not such speculation.`;
+
+/** `WACHIMAN_EXP_OBLIGATIONS`: what `supported` requires beyond "the claim holds". */
+const VERIFY_SUPPORTED_STRICT = ` There is a concrete changed anchor, a reachable trigger and an
+  observable consequence; any alternative callback or config outcome the claim relies on is permitted by
+  the code; and no upstream normalizer or decoder, outer error or span handler, later refresh, or proven
+  identity alias defeats it.`;
+
 /** The prompt of the verifier call: the candidates with their code, then the hunks of the files they cite, then the context graph when there is one. */
 export function buildVerifyPrompt(p: {
   describe: string;
@@ -307,6 +325,8 @@ export function buildVerifyPrompt(p: {
   contextGraph?: string;
   /** `WACHIMAN_EXP_VERIFY_EVIDENCE` on: the snippets resolved for the promoted questions (possibly none). Absent: the prompt is what it was. */
   evidence?: VerifyEvidence;
+  /** `WACHIMAN_EXP_OBLIGATIONS` on: the third-party speculation refutation and the stricter \`supported\`. Absent: the prompt is what it was. */
+  obligations?: boolean;
 }): string {
   const cited = [...new Set(p.candidates.map((c) => c.finding.path))];
   let budget = VERIFY_DIFF_CHARS;
@@ -353,12 +373,12 @@ answer with one verdict:
   works as intended today and the finding is purely a style, naming, formatting, or test-implementation
   preference / hypothetical future-refactor concern (such as a passing test that inspects internals or
   asserts source text, or a preference for a cleaner idiom) with no current bug, regression, wrong
-  output/type/build input, performance/security issue, or unexercised failure/edge-case path.
+  output/type/build input, performance/security issue, or unexercised failure/edge-case path.${p.obligations ? VERIFY_REFUTED_SPECULATION : ""}
   Give \`disproof\`: the head snapshot, path and line of the code that shows it (a guard, a type, a caller,
-  or the working code/test itself for a non-defect style nit). A refutation without a line that exists
+  or the working code/test itself for a non-defect style nit${p.obligations ? " or a verified integration" : ""}). A refutation without a line that exists
   in the head is not accepted; a base line cannot refute a claim about the head. A claim that is true
   but was already there before this change is not refuted: see \`supported\` and \`origin\`.
-- \`supported\`: you checked and the claim holds. Leave \`severity\` out unless it is clearly wrong by one
+- \`supported\`: you checked and the claim holds.${p.obligations ? VERIFY_SUPPORTED_STRICT : ""} Leave \`severity\` out unless it is clearly wrong by one
   step (do not downgrade a concrete bug from \`fix\` to \`consider\` merely because its trigger is rare or
   UI-only). A bug that is true but was already there before this change (the same defect in the base,
   which this change neither causes nor makes reachable or worse) is still \`supported\`, with

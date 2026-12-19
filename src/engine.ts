@@ -273,7 +273,7 @@ import {
   threadsParagraphV2,
   type ExpPromptVersion,
 } from "./prompt-v2";
-import { renderDataPathQuestions, selectQuestions, type DataPathQuestion } from "./questions";
+import { renderDataPathQuestions, renderLedgerObligations, resolveObligations, selectQuestions, type DataPathQuestion } from "./questions";
 import { buildRiskMap, wellFormed, type JudgementItem, type RiskFact, type RiskMap } from "./risk";
 import { ASK_SCHEMA, buildAskPrompt, checkRefs, isAskAnswer, renderAnswer } from "./ask";
 
@@ -4339,6 +4339,12 @@ export interface ReviewOptions {
    */
   contractTrace?: boolean;
   /**
+   * `WACHIMAN_EXP_OBLIGATIONS` (experimental, operator environment): the batches and the squad gate also select the four obligation
+   * questions, `secret-redaction` is asked as split obligations with boundary witnesses, the Patrol v2 ledger lists the active
+   * obligations and two more claim rules, and the verifier gets two more rules. Absent: off, and every prompt is what it was.
+   */
+  obligations?: boolean;
+  /**
    * `WACHIMAN_READ_DEPS` (repository-settings opt-in rule), `wachiman local` only: the installed packages the diff imports are read from the
    * checkout's `node_modules` and the Go module cache, read-only. Absent: no package is read and the prompt is unchanged.
    */
@@ -4387,6 +4393,7 @@ export function reviewOptionsOf(config: EngineConfig, totalBudgetUsd: number, pr
     ...(config.expVerifyEvidence ? { verifyEvidence: true } : {}),
     ...(config.expQuestions ? { dataPathQuestions: true } : {}),
     ...(config.expContractTrace ? { contractTrace: true } : {}),
+    ...(config.expObligations ? { obligations: true } : {}),
     ...(config.dumpPrompts ? { dumpPrompts: config.dumpPrompts } : {}),
     ...(local && config.provider === "claude-code" && config.expStaticSystemPrompt ? { staticSystemPrompt: true } : {}),
     ...(config.expPrompt === "v1" ? {} : { expPrompt: "v2" as const, patrolV2: true as const }),
@@ -4597,6 +4604,7 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
     ...(options.verifyEvidence ? { verifyEvidence: true as const } : {}),
     ...(options.dataPathQuestions ? { dataPathQuestions: true as const } : {}),
     ...(options.contractTrace ? { contractTrace: true as const } : {}),
+    ...(options.obligations ? { obligations: true as const } : {}),
     ...(options.exec ? { exec: true as const } : {}),
     ...(input.ownPrompt ? { ownPrompt: input.ownPrompt } : {}),
     ...(options.patrolV2 ? { patrolV2: true as const } : {}),
@@ -5327,7 +5335,7 @@ async function adaptiveSquadStep(
     files: kept,
     graph,
     patrol,
-    questions: selectQuestions(kept, options.dataPathQuestions === true),
+    questions: selectQuestions(kept, options.dataPathQuestions === true, options.obligations === true),
     kindOf: fileKind,
     pathRules,
     unproven,
@@ -5576,6 +5584,7 @@ async function verifyFindings(
         files,
         contextGraph: ctx.contextGraph?.block,
         ...(evidence ? { evidence } : {}),
+        ...(options.obligations ? { obligations: true } : {}),
       }) + siblings.section;
     dir = mkdtempSync(join(tmpdir(), "agent-verify-"));
     const runDir = dir;
@@ -6998,6 +7007,8 @@ export interface ReviewContext {
   dataPathQuestions?: true;
   /** `WACHIMAN_EXP_CONTRACT_TRACE`: the Patrol v2 task and flow questions add the contract-trace rules. Absent: they do not. */
   contractTrace?: true;
+  /** `WACHIMAN_EXP_OBLIGATIONS`: the obligation questions, split obligations, and the extra ledger rules. Absent: none of them. */
+  obligations?: true;
   /** `local --exec`: the `repro` unit's call gets the bounded shell; no other call does. */
   exec?: true;
   ownPrompt?: OwnPrompt;
@@ -7228,7 +7239,7 @@ Report findings only on this part's files.`
     : `This part holds exactly these files, and their diff is ${o.diffWhere}:\n${list}`;
   const sections = `${RISK_PARAGRAPH_V2}${instead || !ctx.siblingConventions ? "" : `\n\n${SIBLING_CONVENTIONS_PARAGRAPH}`}${ctx.claims ? `\n\n${claimsParagraph(ctx.claims)}` : ""}${instead || !ctx.commentsPointToDocs ? "" : `\n\n${COMMENT_PARAGRAPH}`}${instead ? "" : rewrittenParagraph}
 
-${flowQuestionsV2(ctx.contractTrace === true)}${renderDataPathQuestions(questions)}${o.ledger}`;
+${flowQuestionsV2(ctx.contractTrace === true)}${renderDataPathQuestions(questions, ctx.obligations ? files : undefined)}${o.ledger}`;
   return `${meta}
 
 ${filesBlock}
@@ -7290,7 +7301,7 @@ export function buildBatchTaskSuffix(
   part: { index: number; total: number; retry?: boolean },
   dir: string,
   evidence = "",
-  questions: readonly DataPathQuestion[] = selectQuestions(files, ctx.dataPathQuestions === true),
+  questions: readonly DataPathQuestion[] = selectQuestions(files, ctx.dataPathQuestions === true, ctx.obligations === true),
   /** The `<manifest-hints>` block (`WACHIMAN_EXP_CONTRACT_HINTS`), or empty: nothing is added. */
   manifestHints = "",
 ): string {
@@ -7332,7 +7343,7 @@ Report findings only on this part's files.`
       : ""
     : `${RISK_PARAGRAPH}${!ctx.siblingConventions ? "" : `\n\n${SIBLING_CONVENTIONS_PARAGRAPH}`}${ctx.claims ? `\n\n${claimsParagraph(ctx.claims)}` : ""}${!ctx.commentsPointToDocs ? "" : `\n\n${COMMENT_PARAGRAPH}`}${rewrittenParagraph}
 
-${FLOW_QUESTIONS}${renderDataPathQuestions(questions)}`;
+${FLOW_QUESTIONS}${renderDataPathQuestions(questions, ctx.obligations ? files : undefined)}`;
   const meta = `The pull request's title, body and author are in ${dir}/pr.json. The review covers ${scope}${ctx.paths.length ? `, limited to ${ctx.paths.join(", ")}` : ""}.
 It is split into parts that are reviewed separately; this is part ${part.index} of ${part.total}${part.retry ? ", a second pass over files the first pass did not account for" : ""}.`;
   const partBody = `This part holds exactly these files, and their diff is in <diff> above:
@@ -7363,6 +7374,21 @@ ${promptSections}`;
   return `${meta}\n${partBody}`;
 }
 
+/**
+ * The Patrol v2 hunk-ledger section of one batch. With `WACHIMAN_EXP_OBLIGATIONS` it adds the two obligation claim rules and,
+ * unless an own prompt runs instead, the batch's active obligations; without it, the section is what it was before that switch.
+ */
+function patrolV2SectionOf(
+  ctx: ReviewContext,
+  hunks: readonly HunkRef[],
+  files: readonly ReviewFile[],
+  questions: readonly DataPathQuestion[],
+  instead: boolean,
+): string {
+  const obligations = ctx.obligations ? (instead ? "" : renderLedgerObligations(resolveObligations(questions, files, true))) : undefined;
+  return buildPatrolV2Section(renderHunkList(hunks), ctx.verifyEvidence === true, obligations);
+}
+
 /** The prompt for one batch: its framing, the rules, the repository's instructions and its diff last. */
 export function buildBatchPrompt(
   ctx: ReviewContext,
@@ -7372,7 +7398,7 @@ export function buildBatchPrompt(
   dir: string,
   instructions: string,
   evidence = "",
-  questions: readonly DataPathQuestion[] = selectQuestions(files, ctx.dataPathQuestions === true),
+  questions: readonly DataPathQuestion[] = selectQuestions(files, ctx.dataPathQuestions === true, ctx.obligations === true),
   /** The rendered context graph of the whole change, or empty: the same text goes before every part's blocks. */
   graph = "",
   /** The `<manifest-hints>` block (`WACHIMAN_EXP_CONTRACT_HINTS`), or empty: nothing is added. */
@@ -7381,7 +7407,8 @@ export function buildBatchPrompt(
   if (ctx.expPrompt === "v2") {
     // Why: docs/features/patrol.md. Also works with an own prompt that runs instead: the ledger is engine tooling, not patrol's task.
     const ledgerHunks = ctx.patrolV2 ? enumerateHunks(files) : [];
-    const ledger = ledgerHunks.length > 0 ? `\n\n${buildPatrolV2Section(renderHunkList(ledgerHunks), ctx.verifyEvidence === true)}` : "";
+    const ledger =
+      ledgerHunks.length > 0 ? `\n\n${patrolV2SectionOf(ctx, ledgerHunks, files, questions, ctx.ownPrompt?.runs === "instead")}` : "";
     const body = partSectionV2(ctx, files, hasThreads, part, dir, evidence, questions, {
       diffWhere: "at the end of this prompt",
       graph: graph !== "",
@@ -7424,13 +7451,13 @@ Report findings only on this part's files.`
   // Why: docs/features/patrol.md. Off only with `WACHIMAN_EXP_PROMPT=v1`. It also works with an own prompt that
   // runs instead: the ledger is engine tooling, not patrol's task.
   const ledgerHunks = ctx.patrolV2 ? enumerateHunks(files) : [];
-  const patrolV2Section = ledgerHunks.length > 0 ? buildPatrolV2Section(renderHunkList(ledgerHunks), ctx.verifyEvidence === true) : "";
+  const patrolV2Section = ledgerHunks.length > 0 ? patrolV2SectionOf(ctx, ledgerHunks, files, questions, instead !== undefined) : "";
   // `instead` owns the task: see the own-prompt spec, layer 4.
   const promptSections = instead
     ? [ctx.claims ? claimsParagraph(ctx.claims) : "", patrolV2Section].filter(Boolean).join("\n\n")
     : `${RISK_PARAGRAPH}${!ctx.siblingConventions ? "" : `\n\n${SIBLING_CONVENTIONS_PARAGRAPH}`}${ctx.claims ? `\n\n${claimsParagraph(ctx.claims)}` : ""}${!ctx.commentsPointToDocs ? "" : `\n\n${COMMENT_PARAGRAPH}`}${rewrittenParagraph}
 
-${FLOW_QUESTIONS}${renderDataPathQuestions(questions)}${patrolV2Section ? `\n\n${patrolV2Section}` : ""}`;
+${FLOW_QUESTIONS}${renderDataPathQuestions(questions, ctx.obligations ? files : undefined)}${patrolV2Section ? `\n\n${patrolV2Section}` : ""}`;
   const framing = `You are reviewing ${ctx.describe}, checked out at its head commit ${ctx.headSha}.
 The repository's rules are in the "Repository instructions" section below; the ADRs in ${adrDirsText(ctx.adrDirs)} hold its decisions.`;
   const meta = `The pull request's title, body and author are in ${dir}/pr.json. The review covers ${scope}${ctx.paths.length ? `, limited to ${ctx.paths.join(", ")}` : ""}.
@@ -7741,12 +7768,20 @@ async function reviewBatch(
       ctx.contextGraph ? graphCoversCalls(ctx.contextGraph) : undefined,
       ctx.contractHints,
     );
-    const questions = selectQuestions(files, ctx.dataPathQuestions === true);
-    const obligationInputs = questions.map((q) => ({
-      questionId: q.id,
-      obligationId: q.id,
-      locations: files.filter((f) => q.applies(addedLinesOf(f.patch), f.filename)).map((f) => f.filename),
-    }));
+    const questions = selectQuestions(files, ctx.dataPathQuestions === true, ctx.obligations === true);
+    const obligations = resolveObligations(questions, files, ctx.obligations === true);
+    const obligationInputs = obligations.map((ob) => {
+      const question = questions.find((q) => q.id === ob.questionId);
+      const locations =
+        ob.locations ??
+        (question ? files.filter((f) => question.applies(addedLinesOf(f.patch), f.filename)).map((f) => f.filename) : undefined);
+      return {
+        questionId: ob.questionId,
+        obligationId: ob.id,
+        ...(locations ? { locations } : {}),
+        ...(ob.keywords ? { keywords: ob.keywords } : {}),
+      };
+    });
     deps.log(`Data-path questions for part ${part.index} of ${part.total}: ${questions.map((q) => q.id).join(", ") || "none"}`);
     // The sibling snapshots and their section, only when a file of this call triggered a contract.
     const siblings = batchDistributed(limits.distributed, files);
