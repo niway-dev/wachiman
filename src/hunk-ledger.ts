@@ -71,6 +71,8 @@ export interface PromotedFinding {
   confidence: "low";
   title: string;
   body: string;
+  /** What the claim said the review could not check, as written, for the verifier (`WACHIMAN_EXP_VERIFY_EVIDENCE`); the body quotes it. */
+  missingEvidence: string;
 }
 
 /**
@@ -344,6 +346,7 @@ export function promoteUnprovenClaims(
         confidence: "low",
         title: oneLine(claim.claim, TITLE_MAX),
         body: `Could this be a problem? ${claim.claim.trim()} It would matter when ${claim.why.trim()} The review could not verify: ${claim.missing_evidence.trim()} Can you confirm?`,
+        missingEvidence: claim.missing_evidence.trim(),
       });
     }
   }
