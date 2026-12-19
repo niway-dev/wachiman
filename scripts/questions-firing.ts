@@ -15,7 +15,10 @@
 import { loadConfig } from "../src/config";
 import { DEFAULT_EXCLUDE, buildBatchPrompt, filterFiles, planBatches, type ReviewFile, type ReviewContext } from "../src/engine";
 import { addedLinesOf } from "../src/evidence";
-import { QUESTIONS, selectQuestions } from "../src/questions";
+import { EXPERIMENTAL_QUESTIONS, QUESTIONS, selectQuestions } from "../src/questions";
+
+/** Every question, the ones behind `WACHIMAN_EXP_QUESTIONS` included: the script measures them before they are trusted. */
+const ALL_QUESTIONS = [...QUESTIONS, ...EXPERIMENTAL_QUESTIONS];
 
 const words = (text: string) => text.trim().split(/\s+/).filter(Boolean).length;
 
@@ -54,12 +57,12 @@ export interface PrReport {
 export function measure(pr: number, all: ReviewFile[]): PrReport {
   const config = loadConfig({});
   const { kept } = filterFiles(all, [...DEFAULT_EXCLUDE, ...config.exclude], []);
-  const fires: Record<string, string[]> = Object.fromEntries(QUESTIONS.map((q) => [q.id, [] as string[]]));
+  const fires: Record<string, string[]> = Object.fromEntries(ALL_QUESTIONS.map((q) => [q.id, [] as string[]]));
   const any = new Set<string>();
   for (const f of kept) {
     const added = addedLinesOf(f.patch);
     if (added.length === 0) continue;
-    for (const q of QUESTIONS) {
+    for (const q of ALL_QUESTIONS) {
       if (q.applies(added, f.filename)) {
         fires[q.id]!.push(f.filename);
         any.add(f.filename);
@@ -86,7 +89,7 @@ export function measure(pr: number, all: ReviewFile[]): PrReport {
   batches.forEach((b, i) => {
     const part = { index: i + 1, total: batches.length };
     const bare = buildBatchPrompt(ctx, b.files, false, part, "/tmp/d", "", "", []);
-    const full = buildBatchPrompt(ctx, b.files, false, part, "/tmp/d", "", "", selectQuestions(b.files));
+    const full = buildBatchPrompt(ctx, b.files, false, part, "/tmp/d", "", "", selectQuestions(b.files, true));
     promptChars += bare.length;
     if (full !== bare) {
       batchesWithAny++;
@@ -124,7 +127,7 @@ function main() {
   for (const [name, prs] of Object.entries(sets)) out[name] = prs.map((n) => measure(n, fetchFiles(repo, n)));
   if (json) return console.log(JSON.stringify(out, null, 2));
 
-  const ids = QUESTIONS.map((q) => q.id);
+  const ids = ALL_QUESTIONS.map((q) => q.id);
   for (const [name, reports] of Object.entries(out)) {
     console.log(`\n## ${name} set\n`);
     console.log(`| PR | files | files with any | ${ids.join(" | ")} | batches paying | words added (total / largest batch) |`);

@@ -61,6 +61,7 @@ describe("loadConfig", () => {
       expStaticSystemPrompt: false,
       expContractHints: false,
       expVerifyEvidence: false,
+      expQuestions: false,
       adaptiveSquad: true,
       leadMaxTasks: 3,
       limitMode: "fail",
@@ -194,6 +195,24 @@ describe("loadConfig", () => {
     for (const off of ["", "0", "false", " 0 "]) expect(load({ WACHIMAN_EXP_VERIFY_EVIDENCE: off }).config.expVerifyEvidence).toBe(false);
     for (const on of ["1", "true", " 1 "]) expect(load({ WACHIMAN_EXP_VERIFY_EVIDENCE: on }).config.expVerifyEvidence).toBe(true);
     for (const bad of ["yes", "on", "2", "TRUE"]) expect(load({ WACHIMAN_EXP_VERIFY_EVIDENCE: bad }).config.expVerifyEvidence).toBe(false);
+  });
+
+  test("a .wachiman.yml cannot turn the experimental questions on, and does not turn the operator's choice off", () => {
+    const yml = parseRepoSettings("model: claude-sonnet-5-5\nexp_questions: true\nexpQuestions: true\n");
+    const off = applyRepoSettings(loadConfig({}), yml, { where: "base", warn: () => {} });
+    expect(off.expQuestions).toBe(false);
+    const on = applyRepoSettings(loadConfig({ WACHIMAN_EXP_QUESTIONS: "1" }), parseRepoSettings("model: claude-sonnet-5-5\n"), {
+      where: "base",
+      warn: () => {},
+    });
+    expect(on.expQuestions).toBe(true);
+  });
+
+  test("the experimental questions are off unless the operator opts in", () => {
+    expect(load({}).config.expQuestions).toBe(false);
+    for (const off of ["", "0", "false", " 0 "]) expect(load({ WACHIMAN_EXP_QUESTIONS: off }).config.expQuestions).toBe(false);
+    for (const on of ["1", "true", " 1 "]) expect(load({ WACHIMAN_EXP_QUESTIONS: on }).config.expQuestions).toBe(true);
+    for (const bad of ["yes", "on", "2", "TRUE"]) expect(load({ WACHIMAN_EXP_QUESTIONS: bad }).config.expQuestions).toBe(false);
   });
 
   test("WACHIMAN_EXP_PROMPT: unset leaves the config to the Patrol v2 default, and v1 is the rollback", () => {

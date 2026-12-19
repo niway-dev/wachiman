@@ -7,10 +7,12 @@
  */
 import type { ReviewFile } from "../engine";
 import { addedLinesOf } from "../evidence";
+import { QUESTION as authTrustBoundary } from "./auth-trust-boundary";
 import { QUESTION as boundedWait } from "./bounded-wait";
 import { QUESTION as destructiveStep } from "./destructive-step";
 import { QUESTION as logErrorReturnSuccess } from "./log-error-return-success";
 import { QUESTION as overlappingCalls } from "./overlapping-calls";
+import { QUESTION as perItemWork } from "./per-item-work";
 import { QUESTION as readErrorAsEmpty } from "./read-error-as-empty";
 import { QUESTION as secretRedaction } from "./secret-redaction";
 import { QUESTION as staleWriteBack } from "./stale-write-back";
@@ -30,12 +32,20 @@ export const QUESTIONS: readonly DataPathQuestion[] = [
 ];
 
 /**
- * The questions that apply to at least one of `files`, each once, in registry order. A file with
- * no patch (binary, or too large for GitHub to send) has no added lines and selects nothing.
+ * The questions behind `WACHIMAN_EXP_QUESTIONS`, measured as one intervention (docs/features/review-questions.md).
+ * They are asked only when the switch is on, after the registered ones, in this order. Off, they are never selected.
  */
-export function selectQuestions(files: ReviewFile[]): DataPathQuestion[] {
+export const EXPERIMENTAL_QUESTIONS: readonly DataPathQuestion[] = [authTrustBoundary, perItemWork];
+
+/**
+ * The questions that apply to at least one of `files`, each once, in registry order, then (with `experimental`) the
+ * ones behind `WACHIMAN_EXP_QUESTIONS`. A file with no patch (binary, or too large for GitHub to send) has no added
+ * lines and selects nothing.
+ */
+export function selectQuestions(files: ReviewFile[], experimental = false): DataPathQuestion[] {
   const added = files.map((f) => ({ filename: f.filename, lines: addedLinesOf(f.patch) }));
-  return QUESTIONS.filter((q) => added.some((f) => f.lines.length > 0 && q.applies(f.lines, f.filename)));
+  const pool = experimental ? [...QUESTIONS, ...EXPERIMENTAL_QUESTIONS] : QUESTIONS;
+  return pool.filter((q) => added.some((f) => f.lines.length > 0 && q.applies(f.lines, f.filename)));
 }
 
 /**
