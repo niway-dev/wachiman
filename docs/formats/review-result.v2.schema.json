@@ -432,12 +432,12 @@
         "leadCostUsd": {
           "type": "number",
           "minimum": 0,
-          "description": "What the lead call cost; 0 when no lead call ran (a direct dispatch). Present whenever `costUsd` is."
+          "description": "What the lead call cost; 0 when no lead call ran (a direct dispatch). Present with `costUsd` from the version that added it on; a result written before has `costUsd` alone."
         },
         "specialistsCostUsd": {
           "type": "number",
           "minimum": 0,
-          "description": "What the specialist calls cost, failed ones included. Present whenever `costUsd` is."
+          "description": "What the specialist calls cost, failed ones included. Present with `costUsd` from the version that added it on; a result written before has `costUsd` alone."
         },
         "status": { "type": "string", "description": "In a few words, how the squad ended." }
       }

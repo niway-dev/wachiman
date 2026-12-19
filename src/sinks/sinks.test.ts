@@ -313,6 +313,14 @@ describe("a complete run that skipped files, and one a budget cut short", () => 
     );
   });
 
+  test("files no call accounted for are not called skipped: a timeout leaves no reason, a refusal leaves its own", () => {
+    const r = withSkips([{ path: "src/refused.ts", reason: "not reached: the provider rejected the call" }]);
+    r.coverage.expected = ["apps/api/src/main/session/store.ts", "src/refused.ts", "src/timed-out.ts"];
+    expect(stopLine(r)).toBe(
+      "stop: complete, 2 files not reviewed: src/refused.ts (not reached: the provider rejected the call), src/timed-out.ts",
+    );
+  });
+
   test("a run that stopped on its budget keeps its own stop line", () => {
     const r = withSkips([{ path: "src/late.ts", reason: "not reached: the pull request's budget was spent" }]);
     r.coverage.expected = ["apps/api/src/main/session/store.ts", "src/late.ts"];
