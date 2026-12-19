@@ -599,6 +599,8 @@ async function startEvidenceRunUnguarded(args: {
   timeoutMs?: number;
   /** The files whose plain calls the context graph already carries: only their channel strings are searched (`planEvidence`). */
   channelOnly?: (filename: string) => boolean;
+  /** `WACHIMAN_EXP_CONTRACT_HINTS`: the batches plan bridge calls and channels too, so their names are searched with the rest. */
+  contractHints?: boolean;
 }): Promise<EvidenceRun> {
   const git: EvidenceRun = { tally: { backend: "git grep", searches: 0, ms: 0 } };
   if (args.customGit) return git;
@@ -606,7 +608,9 @@ async function startEvidenceRunUnguarded(args: {
   for (const batch of args.batches) {
     try {
       const inputs: EvidenceFileInput[] = batch.map((f) => ({ filename: f.filename, addedLines: addedLinesOf(f.patch) }));
-      for (const symbol of planEvidence(inputs, { channelOnly: args.channelOnly }).symbols) names.add(symbol.name);
+      for (const symbol of planEvidence(inputs, { channelOnly: args.channelOnly, ...(args.contractHints ? { contractHints: true } : {}) })
+        .symbols)
+        names.add(symbol.name);
     } catch {
       // The batch plans again when it runs, and reports the failure there.
     }
