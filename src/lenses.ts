@@ -143,7 +143,11 @@ For each, ask what happens when the answer is valid but not the one the code exp
   replaces or hides the other; deduplication done on a derived value before the real value is read;
 - the same item present in two locations or roots, where one part of the code takes it from one
   location and another part takes it from the other, so what is shown and what is used differ;
-- one malformed field that makes the code drop everything else it could have kept.
+- one malformed field that makes the code drop everything else it could have kept;
+- a lookup by name whose meaning depends on the session or the environment (a search path, a
+  default schema or namespace, a working directory, a current branch, a locale), so the name can
+  resolve to another entity than the one the code was built or tested against, while the source
+  already supplied an exact identifier (an oid, an id, a full path, a commit) that the code dropped.
 
 Work out which entity the code ends up using or showing, and report it when it is the wrong one or
 when something the user expects silently disappears.`,
@@ -156,6 +160,12 @@ both enforce: a limit or count, an allowed state, a permission, an availability 
 in-between states the change introduces (something in flight, being sent, queued, being restored)
 and compute both checks with concrete numbers. Report when they disagree: one place accepts what the
 other then rejects, or one counts items the other does not.
+
+Also take every new way an operation can end that the change adds (an abort, a timeout, a cancel, a
+close, a limit reached) and follow it to what the caller finally receives: the error, value or event.
+Compare it with what the same cause produces on the paths that already existed. Report when the new
+path hands back what another cause produces (the previous failure, a stale value, a generic error),
+so the caller cannot tell this cause apart. A test that asserts that value does not make it right.
 
 Second, for every new feature path, take the case where a dependency or capability is absent: no
 bridge or host API, unsupported environment, empty result, permission missing. Report when the user
