@@ -29,7 +29,8 @@ them. It is on by default and is not a mode: it runs inside [patrol](patrol.md).
    stateful, async or destructive boundary (`BOUNDARY_CLAIM_WORDS`); an open contract, or a closed one worded
    as a window, race or silent loss (`brief`, `narrow`, `window` but not "window object", `race`,
    `best-effort`, `silently`; a denial such as "no race" or "closes the window" does not count, "does not
-   close the window" does); a fired data-path question; a destructive-looking name called from outside the
+   close the window" does); a fired data-path question, unless it sets `escalates: false` (the questions behind `WACHIMAN_EXP_OBLIGATIONS`,
+   [review questions](review-questions.md#obligations)); a destructive-looking name called from outside the
    change (`DESTRUCTIVE_NAME`, aligned with the context graph's settling calls); parser, regex, state-machine
    code, or an `await` followed by a destructive call in added lines, asked only at 20 changed production
    lines or more (`SMALL_CHANGE_LINES`).

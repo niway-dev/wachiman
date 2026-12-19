@@ -45,9 +45,9 @@ as their own lines, not as spend, and a period the downloaded days do not cover 
 - **The reason a loop stopped.** The loop state keeps only `open` or `converged`. The round cap and a
   failed review are printed by `wachiman loop` and not saved, so the dashboard writes
   `not recorded` for the exit reason of every loop.
-- **PR Confidence grades, today.** The grade is computed for GitHub pull request reviews only
-  (`wachiman local` and `wachiman loop` never produce it), and those never write the local history.
-  So the dashboard normally says `not recorded`. If a run file carries `fidelity.grade`, the
+- **PR Confidence grades, today.** A grade comes from a GitHub pull request review, which never
+  writes the local history, or from `wachiman local --confidence <file>`, which writes it only with
+  `--history` (`wachiman loop` never grades). So the dashboard normally says `not recorded`. If a run file carries `fidelity.grade`, the
   dashboard counts it by grade; it does not guess one for a run that has none, and it does not read
   GitHub for the owner's judgement of a grade.
 - **Anything older than the history's retention.** A new `--history` run deletes runs older than 30

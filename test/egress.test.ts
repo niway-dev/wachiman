@@ -60,6 +60,12 @@ const NOT_A_CALL: { file: string; rules: string[]; reason: string }[] = [
     reason: 'Prints "git push" as a next step for the person to run; `init` itself runs no git network command.',
   },
   {
+    file: "src/help.ts",
+    rules: ["gh or git network command in a script"],
+    reason:
+      'The `local --confidence` help names "gh pr view <n> --json title,body,number,url" as one way to write the file; `local` never runs gh.',
+  },
+  {
     file: "src/context-graph/resolve.ts",
     rules: ["git network verb"],
     reason: 'Lists "push" among the Array members a receiver of unknown type most likely means; it spawns nothing.',

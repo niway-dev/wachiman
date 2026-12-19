@@ -2,7 +2,7 @@
 
 A trial feature of the GitHub review. After a full review of a pull request, Wachiman writes a
 grade into the pull request description: does the diff do what the title and body say? It is
-off by default. Design: [PR Confidence feature doc](features/pr-confidence.md#decisions). `wachiman local` does not produce it.
+off by default. Design: [PR Confidence feature doc](features/pr-confidence.md#decisions). `wachiman local` produces it only when given `--confidence <file>` ([Grade a pull request on your laptop](#grade-a-pull-request-on-your-laptop)).
 
 In one paragraph: one extra small model call lists the claims in the title and body ("Retries
 failed uploads"). The review batches say which claim each changed file serves and cite the lines
@@ -74,6 +74,29 @@ not measure code quality. It is a line in the description for the person reading
 
 Cost: one extra model call per full review, capped at $0.15 and counted in the review's cost and
 footer. The title, body and diff are untrusted data in every prompt.
+
+## Grade a pull request on your laptop
+
+```sh
+gh pr view 12 --json title,body,number,url > pr.json
+wachiman local --base main --confidence pr.json
+```
+
+`wachiman local --confidence <file>` grades a committed change with your own signed-in `claude`.
+The file is `{ "title": string, "body": string, "number"?: number, "url"?: string }`, the shape the
+`gh pr view` line above writes: the pull request's title and description. The change is graded
+against that text with the same claims call and the same $0.15 cap as the GitHub review, and
+nothing is posted. Wachiman's own block is removed from the body first, as on GitHub. With `url`,
+the block links to files at the reviewed commit; without it, the block has no links.
+
+It works with `--base`, `--from` and `--commit`. It is refused with `--working-tree` (a tree is not a
+commit), with `--input`, with paths (a partial review cannot grade the whole change) and with
+`--result-version 1`. `wachiman ask` does not take it.
+
+With `--format json` the grade is the `fidelity` field of the `/2` result. With `terminal` or
+`markdown`, the block the pull request would get follows the report. The run stays a review of the
+branch: with `--history` it is stored like any other local run, so `wachiman ask` on the same range
+uses it, and the [dashboard](local-dashboard.md) counts its grade.
 
 ## Not built yet
 

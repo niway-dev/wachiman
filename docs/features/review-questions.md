@@ -1,7 +1,7 @@
 ---
 title: Review questions
 description: The questions each batch prompt asks, the contracts answers and their citation check, and the data-path questions the engine picks from added lines.
-lastVerified: 2026-12-18
+lastVerified: 2026-12-19
 paths:
   - src/questions
   - src/contracts.ts
@@ -14,7 +14,8 @@ paths:
 Every batch of a review answers the same flow questions: what the change does to the running
 product, and which existing path it resembles. Each answer is one `contracts` entry with `file:line`
 citations. A batch whose added lines show one of seven known defect patterns also gets a question
-about that pattern; with `WACHIMAN_EXP_QUESTIONS` on, two more patterns (trust boundaries, per-item work) are asked too. The engine checks that each entry has the right shape and that its citations
+about that pattern; with `WACHIMAN_EXP_QUESTIONS` on, two more patterns (trust boundaries, per-item work) are asked too,
+and with `WACHIMAN_EXP_OBLIGATIONS` on, four more and the split checks described under [Obligations](#obligations). The engine checks that each entry has the right shape and that its citations
 point at real lines in the checked-out head. It never checks that an answer is true. The review
 shows the answers in a collapsed "What the change connects to" block. The prompt switch is in
 [configuration.md](../configuration.md); this page keeps the rules behind the questions.
@@ -38,11 +39,38 @@ shows the answers in a collapsed "What the change connects to" block. The prompt
 8. The engine logs the selected question ids for each part, for example
    `Data-path questions for part 1 of 3: bounded-wait`.
 
+## Obligations
+
+`WACHIMAN_EXP_OBLIGATIONS` (operator environment only, off by default) turns on four layers, measured together as one
+intervention. Off, selection and every prompt are byte for byte what they were (`src/questions/obligations-switch.test.ts`
+and the frozen fixtures of the other switches).
+
+1. **Four more questions** (`OBLIGATION_QUESTIONS`, after the registered ones and before the `WACHIMAN_EXP_QUESTIONS`
+   pair): `effective-configuration` (a changed default or mode handed to a downstream config, or a negative capability
+   lookup that clears or persists state), `outcome-accounting` (a counter mutated before a configurable callback that
+   decides the outcome, or under a skip-on-outcome policy), `snapshot-freshness` (a stored record guarded on its own
+   lifecycle state or owner, or a SQL predicate on such a column) and `error-channel-preservation` (a catch that replaces
+   the error in a block that also feeds a span, metric, error hook or cleanup). Each sets `escalates: false`: it guides
+   Patrol but does not move the squad gate out of `light` on its own ([adaptive squad](adaptive-squad.md)).
+2. **Split obligations.** A question with `obligations()` is asked as independently accountable checks, each with a
+   stable id, the files it fired on and, for `secret-redaction`, synthetic boundary witnesses (a sample token the regex
+   matches raw, and its URL-encoded or base64url form it does not). A file the question applies to that no split check
+   covers keeps the question's whole text (`secret-redaction:other`). Attribution traces each obligation by its id.
+3. **Ledger rules.** The Patrol v2 hunk ledger lists the batch's active obligations after its hunks and adds two claim
+   rules: a finding on one consumer settles only that one (`LEDGER_CLAIMS_EXHAUST`), and a non-trivial hunk is "safe" only
+   after its strongest counterexample is ruled out (`LEDGER_SAFE_COUNTEREXAMPLE`). With an own prompt that runs instead,
+   the rules are added but the list is not.
+4. **Verifier rules.** A `question` candidate whose only basis is unverified third-party SDK internals is `refuted` when
+   in-repo code exercises the integration with no concrete mismatch, with two carve-outs (partial local data that drops
+   state, a secret regex that omits encoded punctuation); `supported` needs a changed anchor, a reachable trigger, an
+   observable consequence and no upstream normalizer, outer handler, refresh or identity alias that defeats it.
+
 ## Modes & flags
 
 | Flag / Mode | Default | Precedence & scope | What changes when ON | Retire when |
 | --- | --- | --- | --- | --- |
-| `WACHIMAN_EXP_QUESTIONS` | off (unset) | Operator environment only; `.wachiman.yml` cannot set it. `1` or `true` turns it on, any other value leaves it off | `selectQuestions` also considers `auth-trust-boundary` and `per-item-work` (`EXPERIMENTAL_QUESTIONS`), after the seven registered questions. The batch prompts, the squad gate and the firing log see them like any other question | Remove the switch when the measurement report turns the questions on by default (then move them into `QUESTIONS`) or removes them |
+| `WACHIMAN_EXP_QUESTIONS` | off (unset) | Operator environment only; `.wachiman.yml` cannot set it. `1` or `true` turns it on, any other value leaves it off | `selectQuestions` also considers `auth-trust-boundary` and `per-item-work` (`EXPERIMENTAL_QUESTIONS`), after the registered questions (and after `OBLIGATION_QUESTIONS` when `WACHIMAN_EXP_OBLIGATIONS` is on). The batch prompts, the squad gate and the firing log see them like any other question | Remove the switch when the measurement report turns the questions on by default (then move them into `QUESTIONS`) or removes them |
+| `WACHIMAN_EXP_OBLIGATIONS` | off (unset) | Operator environment only; `.wachiman.yml` cannot set it. `1` or `true` turns it on, any other value leaves it off | The four layers under [Obligations](#obligations): `OBLIGATION_QUESTIONS` are selected, split questions render as obligations with witnesses, the Patrol v2 ledger lists them with two more claim rules, and the verifier gets two more rules. Independent of `WACHIMAN_EXP_QUESTIONS` | Remove the switch when the held-out measurement turns the layers on by default (then move the questions into `QUESTIONS`) or removes them |
 | `WACHIMAN_EXP_CONTRACT_TRACE` | off (unset) | Operator environment only; `.wachiman.yml` cannot set it. `1` or `true` turns it on, any other value leaves it off | `v2` adds item 5 to the flow questions (`flowQuestionsV2`): follow one value from writer to reader and cite both ends. The review task gains the other two rules ([context graph](context-graph.md#contract-trace)). `v1` is unchanged | Remove the switch when the measurement report turns the rules on by default or removes them |
 | `WACHIMAN_EXP_PROMPT` | `v2` (unset) | Operator environment only; `.wachiman.yml` cannot set it | `v1` uses the older flow-question text and prompt layout. `v2` uses `FLOW_QUESTIONS_V2`. Both add the data-path section | No retirement rule is in code. Remove `v1` when no run still needs it for comparison |
 
@@ -66,7 +94,10 @@ shows the answers in a collapsed "What the change connects to" block. The prompt
   `applies(addedLines, filename)`, where the lines have their leading `+` removed
   (`src/questions/types.ts`). It must be added to `QUESTIONS` in `src/questions/index.ts`; that
   array's order sets the prompt order and the log order. A question behind `WACHIMAN_EXP_QUESTIONS`
-  goes to `EXPERIMENTAL_QUESTIONS` instead and is selected only with the switch on.
+  goes to `EXPERIMENTAL_QUESTIONS` instead and is selected only with the switch on; one behind
+  `WACHIMAN_EXP_OBLIGATIONS` goes to `OBLIGATION_QUESTIONS`. Two optional fields: `obligations(files)`
+  splits the question into checks (read only with `WACHIMAN_EXP_OBLIGATIONS`; returning `[]` keeps the
+  whole text), and `escalates: false` keeps a fired question from escalating the squad gate on its own.
 
 ## Decisions
 
@@ -110,6 +141,15 @@ shows the answers in a collapsed "What the change connects to" block. The prompt
   arm. *Reopen when:* the intervention passes but one question never fires or never leads to a
   finding, then measure them in separate arms before keeping both. The 20 % firing signal above is
   tested on a corpus of UI, docs and CI files (`src/questions/data-path-firing.test.ts`).
+
+- **The obligation layers ship behind `WACHIMAN_EXP_OBLIGATIONS`, off, as one intervention.** They were
+  written from missed bugs and their held-out gate (51 pull requests not used to write them) has no result
+  yet, and before their triggers were narrowed `snapshot-freshness` alone fired on 6 of this repository's
+  last 39 commits (now none of the four does). *Rejected:* turning them on by default before the gate,
+  which changes every user's prompts on unmeasured evidence; waiting for the gate before merging, which
+  blocks the measurement itself; one switch per layer, which multiplies arms the benchmark cannot afford. *Reopen when:* the held-out run reports
+  (pass: turn them on by default; fail: remove the layers that found nothing), or a layer fires on over 20 %
+  of UI, docs or CI files (`src/questions/data-path-firing.test.ts`).
 
 ## Gotchas
 
@@ -157,7 +197,8 @@ shows the answers in a collapsed "What the change connects to" block. The prompt
   check. A credential write needs a flow word (exchange, callback, logout, revoke, rotate, refresh,
   login) within 40 added lines. Identity is read from `body`, `query` and `headers` as a property,
   a subscript, a call (`c.req.query("userId")`, `req.header("x-tenant-id")`), a destructuring from
-  `req.body` or a Go accessor (`r.Header.Get`, `r.URL.Query().Get`), not from route params.
+  `req.body`, a Go accessor (`r.Header.Get`, `r.URL.Query().Get`) or Express `req.param(...)`, which also
+  reads the body and the query. Route params read as `req.params.x` or `c.req.param(...)` are not.
 - Both questions share `src/questions/source-lines.ts`: they skip test and spec files (`spec/`,
   `_spec`, `*Test.java` and similar), added lines over 500 characters and comment lines. The added
   lines of all hunks of a file arrive as one list without the context lines, so a block comment or
@@ -179,3 +220,11 @@ shows the answers in a collapsed "What the change connects to" block. The prompt
   `json.dumps`) outside the block of a debug guard (`if (debug) {`, `isEnabledFor`): the guard word
   must be in the `if` condition (its balanced parentheses, or the text before the colon), after a
   call too (`if (getLevel() === DEBUG)`), and the first line back at the guard's depth ends the guard.
+- The four `OBLIGATION_QUESTIONS` read one added line at a time with string literals and trailing
+  comments masked (`maskLiterals`, `src/questions/source-lines.ts`), so a pattern split over lines or
+  written inside a string is missed. `snapshot-freshness` needs the guard and the comparison on the same
+  record and line, and an enum member with a dot (`Status.Failed`), so Go's bare constants
+  (`run.Status != StatusFailed`) are missed. `outcome-accounting` looks for the callback only in the 40
+  lines after the mutation. `error-channel-preservation` needs the independent channel inside the new
+  catch block, so a channel the change removed from another place is not a trigger. `effective-configuration`
+  leaves out `isX` predicates (`!isEmpty`, `!isValid`); `!isSupported(x)` is caught by the flag form.

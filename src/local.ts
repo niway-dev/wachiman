@@ -46,6 +46,9 @@ import {
   warnSnapshotDifferences,
 } from "./connectors/local-git";
 import { planExceptions } from "./memory/mute";
+import { renderBlock } from "./fidelity/block";
+import { CLAIMS_BUDGET_USD } from "./fidelity/claims-call";
+import { stripBlock } from "./fidelity/digest";
 import { parseMode, retiredModeNotice, REVIEW_MODES, type ReviewMode } from "./lenses";
 import {
   DEFAULT_EXCLUDE,
@@ -153,6 +156,8 @@ export interface LocalArgs {
   ranker?: RankerSetting;
   /** `--allow-web-fetch`: the review calls may fetch documentation pages, read-only. Local only; off by default (SECURITY.md). */
   allowWebFetch?: boolean;
+  /** `--confidence <file>`: the title and body of the pull request this committed change is graded as (see `readConfidenceFile`). */
+  confidence?: string;
 }
 
 export const localUsage = `wachiman local [paths…] [--base <ref> | --from <commit> | --commit <commit>] [--max-depth <n>] [--repo-dir <dir>]
@@ -162,7 +167,7 @@ export const localUsage = `wachiman local [paths…] [--base <ref> | --from <com
                [--verifier-model <model>] [--verify-min-severity consider|fix|blocker]
                [--result-version 1|2] [--working-tree staged|all] [--mode patrol] [--ranker jev|off]
                [--prompt <file> [--prompt-runs beside|instead]] [--distributed-repo | --no-distributed-repo] [--sibling <dir>]…
-               [--allow-web-fetch] [--exec [--trust-head]]`;
+               [--allow-web-fetch] [--exec [--trust-head]] [--confidence <file>]`;
 
 /** Every flag `local` takes. `ask` takes the subset it names in `ask-command`. */
 export const LOCAL_FLAGS = [
@@ -195,6 +200,7 @@ export const LOCAL_FLAGS = [
   "--allow-web-fetch",
   "--exec",
   "--trust-head",
+  "--confidence",
 ] as const;
 
 /** `config` with the `--ranker` flag applied over `WACHIMAN_RANKER`; no flag leaves it as the environment set it. */
@@ -349,6 +355,10 @@ export function parseFlags(argv: string[], command: string, accepted: readonly s
       const v = value();
       if (!existsSync(v)) throw new UsageError(`--input ${v} does not exist.`);
       args.input = v;
+    } else if (name === "--confidence") {
+      const v = value();
+      if (!existsSync(v)) throw new UsageError(`--confidence ${v} does not exist.`);
+      args.confidence = v;
     } else throw new UsageError(`Unknown option ${name} for ${command}.`);
   }
   if (args.trustHead && !args.exec) throw new UsageError("--trust-head only means something with --exec.");
@@ -365,6 +375,13 @@ export function parseFlags(argv: string[], command: string, accepted: readonly s
   if (base !== undefined) args.base = base;
   if (args.input !== undefined && (picked.length > 0 || args.paths.length > 0)) {
     throw new UsageError("--input reviews the file's change as it is: it takes no --base, --from or --commit, and no paths.");
+  }
+  if (args.confidence !== undefined) {
+    if (args.workingTree) throw new UsageError("--confidence grades a committed change: it cannot be used with --working-tree.");
+    if (args.input !== undefined)
+      throw new UsageError("--confidence grades the change --base, --from or --commit selects: it cannot be used with --input.");
+    if (args.paths.length > 0) throw new UsageError("--confidence grades the whole change: it takes no paths.");
+    if (args.resultVersion === 1) throw new UsageError("--confidence needs result /2: the grade is not part of result /1.");
   }
   if (args.workingTree && args.resultVersion === 1) throw new UsageError("Working-tree reviews require --result-version 2.");
   return args;
@@ -440,6 +457,86 @@ export function readInputFile(path: string): Omit<ReviewInput, "headDir"> {
   if ("headDir" in input) throw new UsageError(`--input ${path} carries headDir, which a review input file never holds.`);
   if ("ownPrompt" in input) throw new UsageError(`--input ${path} carries ownPrompt, which a review input file never holds: use --prompt.`);
   return input as Omit<ReviewInput, "headDir">;
+}
+
+/** A pull request's address: `https://<host>/<owner>/<repo>/pull/<n>`, maybe with a path, query or fragment after it. */
+const PULL_URL = /^https:\/\/[^\s<>]+\/pull\/\d+(?:[/?#][^\s<>]*)?$/;
+
+/** What `--confidence <file>` reads: the title and description of the pull request being graded. */
+export interface ConfidenceText {
+  title: string;
+  body: string;
+  number?: number;
+  url?: string;
+}
+
+/**
+ * The `--confidence` file: `{ "title": string, "body": string, "number"?: number, "url"?: string }`,
+ * the shape `gh pr view <n> --json title,body,number,url` prints (`url` is the pull request's
+ * `https://…/pull/<n>` address). The body loses Wachiman's own block, as the pull request review's does.
+ */
+export function readConfidenceFile(path: string): ConfidenceText {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(readFileSync(path, "utf8"));
+  } catch (error) {
+    throw new UsageError(`--confidence ${path} is not JSON: ${error instanceof Error ? error.message : error}`);
+  }
+  const problems: string[] = [];
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) problems.push("the file is not an object");
+  else {
+    const f = parsed as Record<string, unknown>;
+    if (!isString(f.title)) problems.push("title");
+    if (!isString(f.body)) problems.push("body");
+    if (f.number !== undefined && !(typeof f.number === "number" && Number.isSafeInteger(f.number) && f.number > 0))
+      problems.push("number");
+    if (f.url !== undefined && !(isString(f.url) && PULL_URL.test(f.url))) problems.push("url");
+  }
+  if (problems.length > 0) throw new UsageError(`--confidence ${path} is missing or mistypes: ${problems.join(", ")}.`);
+  const f = parsed as { title: string; body: string; number?: number; url?: string };
+  return {
+    title: f.title,
+    body: stripBlock(f.body),
+    ...(f.number !== undefined ? { number: f.number } : {}),
+    ...(f.url !== undefined ? { url: f.url } : {}),
+  };
+}
+
+/**
+ * The committed change, given the pull request's text so the review can grade it. It stays a
+ * `branch`: the stored run of `--history` must match the change `wachiman ask` rebuilds from git,
+ * and only the title, body, number and repository address are what grading and its links read.
+ */
+export function withPullRequestText(input: ReviewInput, text: ConfidenceText): ReviewInput {
+  const change = input.change;
+  if (change.kind === "working-tree") throw new UsageError("--confidence grades a committed change, not a working tree.");
+  const repoUrl = text.url?.replace(/\/pull\/\d+.*$/, "");
+  return {
+    ...input,
+    change: {
+      ...change,
+      repository: { ...change.repository, ...(repoUrl ? { url: repoUrl } : {}) },
+      title: text.title,
+      description: text.body,
+      ...(text.number !== undefined ? { identifier: `#${text.number}` } : {}),
+    },
+  };
+}
+
+/**
+ * The PR Confidence block under a terminal or Markdown report; nothing when the run has no grade.
+ * Its claims and reasons are model text, so every control character but the line break goes: a
+ * terminal escape in a claim must not reach the developer's terminal.
+ */
+export function confidenceBlockOf(result: ReviewResult, today: string): string {
+  if (!result.fidelity) return "";
+  const url = result.change.repository.url;
+  const block = renderBlock(result.fidelity, {
+    reviewedCommit: result.change.head.sha,
+    date: today,
+    ...(url ? { permalinkBase: url } : {}),
+  });
+  return `\n${block.split("\n").map(withoutControl).join("\n")}\n`;
 }
 
 /** Exit code for a finished review (decision 8). */
@@ -923,6 +1020,8 @@ export async function runLocal(
 ): Promise<number> {
   if (args.modeNotice !== undefined) io.stderr(`warning: --mode: ${args.modeNotice}.`);
   const fileInput = args.input === undefined ? undefined : readInputFile(args.input);
+  // Read before any session is opened, so a malformed file stops the run before anything is paid for.
+  const confidenceText = args.confidence === undefined ? undefined : readConfidenceFile(args.confidence);
   if ((args.workingTree || fileInput?.change.kind === "working-tree") && args.resultVersion === 1) {
     throw new UsageError("Working-tree reviews require --result-version 2; a tree is not a commit.");
   }
@@ -1058,6 +1157,12 @@ export async function runLocal(
       };
       io.stderr(`head: ${short(head)}`);
     }
+    if (confidenceText) {
+      input = withPullRequestText(input, confidenceText);
+      io.stderr(
+        `confidence: on (graded against ${confidenceText.number !== undefined ? `pull request #${confidenceText.number}` : "the pull request"} in ${args.confidence})`,
+      );
+    }
     if (args.exec) {
       // The consent rule (docs/features/local-review.md), before any model call: the commands run code from these commits.
       checkExecConsent(repoDir, input.change.base.sha, input.change.head.sha, args.trustHead === true, spawnGit);
@@ -1147,6 +1252,8 @@ export async function runLocal(
         ...(memory ? { memory } : {}),
         ...(siblingContext ? { distributed: siblingContext } : {}),
         ...(args.allowWebFetch ? { allowWebFetch: true } : {}),
+        // PR Confidence: only with `--confidence`, and with the claims budget the pull request review uses. Nothing is posted.
+        ...(confidenceText ? { confidence: { budgetUsd: CLAIMS_BUDGET_USD } } : {}),
       },
       {
         provider,
@@ -1239,11 +1346,13 @@ export async function runLocal(
               agentPrompt: args.agentPrompt,
               history: annotation,
             });
+    // JSON carries the grade as `fidelity`; the other formats show the block the pull request would get.
+    const shown = args.format === "json" ? text : text + confidenceBlockOf(result, new Date().toISOString().slice(0, 10));
     if (args.output !== undefined) {
       const path = resolve(args.output);
-      writeFileSync(path, text);
+      writeFileSync(path, shown);
       io.stderr(`report: ${path}`);
-    } else io.stdout(text);
+    } else io.stdout(shown);
     // Only with a stored yes (src/telemetry/), never for an interrupted run; sent in `finally`, after the report is
     // written, so it can neither change it nor the exit code.
     if (!state.interrupted) report = () => runOfReview(result, kept);

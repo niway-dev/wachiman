@@ -60,6 +60,20 @@ describe("per-item-work question", () => {
     test("an opener whose closer is an unchanged line does not hide the code after it", () => {
       expect(applies(["/**", " * Export every item.", "  for (const id of ids) {", "    await fetch(id);", "  }"])).toBe(true);
     });
+
+    test("a multi-line SELECT with quoted identifiers", () => {
+      expect(applies(["  for (const id of ids) {", '    const q = `SELECT "id", "name"', "  }"])).toBe(true);
+    });
+
+    test("a debug call after an if with a brace, a semicolon or a string, not a guard", () => {
+      const loop = (line: string) => applies([line], "src/handler.ts");
+      expect(loop("  if ok { log.debug(JSON.stringify(x)) }")).toBe(true);
+      expect(loop('  x("if debug on"); log.debug(JSON.stringify(s))')).toBe(true);
+      expect(loop("  if (a) run(); else if b { log.debug(JSON.stringify(s)) }")).toBe(true);
+    });
+    test("an if inside a Python prefixed string does not count as a guard", () => {
+      expect(applies(["  msg = f'x if debug'; log.debug(json.dumps(state))"], "app/views.py")).toBe(true);
+    });
   });
 
   describe("does not fire on", () => {
@@ -81,6 +95,23 @@ describe("per-item-work question", () => {
           "web/List.tsx",
         ),
       ).toBe(false);
+    });
+
+    test("a UI label in upper case that ends its line", () => {
+      expect(applies(["  for (const o of opts) {", '    labels.push("SELECT ALL",', "  }"])).toBe(false);
+    });
+
+    test("a debug call under a guard that is not the first if of the line", () => {
+      expect(applies(["  if (ready) { if (log.isDebugEnabled()) { log.debug(JSON.stringify(state)); } }"], "src/handler.ts")).toBe(false);
+      expect(applies(["  if (!x) return; if (debug) {", "    log.debug(JSON.stringify(state));", "  }"], "src/handler.ts")).toBe(false);
+    });
+
+    test("a guard after an apostrophe, a lifetime or an escaped quote", () => {
+      const guarded = (first: string) => applies([first, "    logger.debug(JSON.stringify(x));", "  }"], "src/handler.ts");
+      expect(guarded('  const m = "it\'s"; if (isDebugEnabled()) {')).toBe(false);
+      expect(guarded("  fn f<'a>(s: &'a str) { if debug {")).toBe(false);
+      expect(guarded('  x = "a\\" b"; if (debug) {')).toBe(false);
+      expect(guarded("  y = f'{x} ' if level else ''; if (debug) {")).toBe(false);
     });
 
     test("a debug call whose guard word follows a call", () => {

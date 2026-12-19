@@ -19,7 +19,8 @@ const closesBlock = (line: string) => !LINE_COMMENT.test(line) && line.trimEnd()
 
 function closesTriple(line: string, delimiter: string): boolean {
   const end = line.trimEnd();
-  return end.endsWith(delimiter) && !/[=(){},]/.test(end.slice(0, -3));
+  // A string that starts here (`y = """`, `f(""" `, `x, """`, `{"k": """`) is an opener, not a closer; docstring prose may hold any other character.
+  return end.endsWith(delimiter) && !/[=(,{[:]\s*[rRbBfFuU]{0,2}$/.test(end.slice(0, -3));
 }
 
 /**
@@ -32,7 +33,7 @@ function closesTriple(line: string, delimiter: string): boolean {
  * opener whose closer is an unchanged line is never closed here. A block comment or docstring therefore starts
  * only when an added line later in the list holds a plausible closer; an opener with no closer blanks its own
  * line only. Without that rule one added `/**` would blank every later hunk of the file. A plausible closer
- * ends its line (the block-comment terminator, or a triple quote with no assignment or call before it) and is
+ * ends its line (the block-comment terminator, or a triple quote that does not start a string, as `y = """` does) and is
  * not a line comment, so a glob pattern, a terminator inside a `//` comment and `y = """` are not closers. Two
  * limits remain, because the list has no
  * hunk boundaries: a lone docstring closer whose opener is an unchanged line is read as an opener when a later
@@ -73,4 +74,22 @@ export function indentOf(line: string): number {
   let n = 0;
   while (n < line.length && (line[n] === " " || line[n] === "\t")) n++;
   return n;
+}
+
+const LITERAL_OR_COMMENT = /"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`|\/\/.*|\/\*.*?(?:\*\/|$)/g;
+
+/**
+ * `line` with every trailing `//` or `/*` comment blanked and every string literal that opens and closes on the
+ * line replaced by `""` when empty, by `"<label>"` when `label` names its content, and by `"x"` otherwise. A
+ * question can then match code without matching words inside strings or comments, and still tell an empty value
+ * from a set one. It works one line at a time, so a literal spread over lines is left as it is.
+ */
+export function maskLiterals(line: string, label?: (content: string) => string | undefined): string {
+  return line.replace(LITERAL_OR_COMMENT, (token) => {
+    if (token.startsWith("/")) return " ";
+    const content = token.slice(1, -1);
+    if (content === "") return '""';
+    const named = label?.(content);
+    return named === undefined ? '"x"' : `"${named}"`;
+  });
 }
