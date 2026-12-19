@@ -35,6 +35,9 @@ export interface ManifestHint {
 }
 
 /** What the check reads of the head. A `null` text is a file that is absent, unreadable or not a regular file inside the head. */
+/** The hints found; `dropped` counts the ones past the list cap, set only when there are some. */
+export type ManifestHints = ManifestHint[] & { dropped?: number };
+
 export interface ManifestIo {
   readText: (path: string) => string | null;
   exists: (path: string) => boolean;
@@ -51,6 +54,8 @@ const MAX_MANIFEST_BYTES = 256 * 1024;
 const MAX_LINE_CHARS = 500;
 /** Every hint list is cut here, before rendering cuts it again to fit its bytes. */
 const MAX_HINTS = 200;
+/** Text safe to name in a hint: no spaces, quotes or angle brackets, so a path or specifier cannot carry a sentence. */
+const SAFE_TEXT = /^[\p{L}\p{N}_@./$+~()[\]-]+$/u;
 
 const NODE_BUILTINS = new Set([...builtinModules.filter((m) => !m.startsWith("_")), "bun"]);
 /** The files whose imports this check reads: JavaScript and TypeScript, and the single-file components that carry them. */
@@ -133,23 +138,53 @@ function parseManifest(io: ManifestIo, path: string): Manifest | null {
   }
 }
 
-/** One glob of a `files` entry as a regular expression: `*` stays in a segment, `**` crosses them, `?` is one character. */
-function globToRegExp(glob: string): RegExp {
-  let source = "";
-  for (let i = 0; i < glob.length; i++) {
-    const c = glob[i];
-    if (c === "*") {
-      if (glob[i + 1] === "*") {
-        i++;
-        if (glob[i + 1] === "/") {
-          i++;
-          source += "(?:.*/)?";
-        } else source += ".*";
-      } else source += "[^/]*";
-    } else if (c === "?") source += "[^/]";
-    else source += c.replace(/[.+^${}()|[\]\\]/g, "\\$&");
+/** Longest `files` entry and most entries read; past either the allowlist is not understood and nothing is claimed about it. */
+const MAX_GLOB_CHARS = 120;
+const MAX_FILES_ENTRIES = 100;
+
+/** One path segment against a segment glob: `*` is any run of characters, `?` one. Greedy with one resume point, never backtracking exponentially. */
+function segmentMatches(glob: string, text: string): boolean {
+  let g = 0;
+  let t = 0;
+  let starG = -1;
+  let starT = 0;
+  while (t < text.length) {
+    if (g < glob.length && (glob[g] === "?" || glob[g] === text[t]) && glob[g] !== "*") {
+      g++;
+      t++;
+    } else if (g < glob.length && glob[g] === "*") {
+      starG = g++;
+      starT = t;
+    } else if (starG >= 0) {
+      g = starG + 1;
+      t = ++starT;
+    } else return false;
   }
-  return new RegExp(`^${source}$`);
+  while (g < glob.length && glob[g] === "*") g++;
+  return g === glob.length;
+}
+
+/**
+ * Whether the glob of a `files` entry matches `path` or a directory above it. As in npm's matcher, a segment that is exactly `**` crosses
+ * directories and any other `*` stays inside one. A table over (glob segments, path segments) in at most their product of steps: a head
+ * file cannot make it blow up.
+ */
+function globCovers(glob: string, path: string): boolean {
+  const ps = glob.split("/").filter((seg, i, all) => !(seg === "**" && all[i - 1] === "**"));
+  const ss = path.split("/");
+  let prev = new Array<boolean>(ss.length + 1).fill(false);
+  prev[0] = true;
+  for (const seg of ps) {
+    const row = new Array<boolean>(ss.length + 1).fill(false);
+    if (seg === "**") {
+      for (let j = 0; j <= ss.length; j++) row[j] = prev[j] || (j > 0 && row[j - 1]);
+    } else {
+      for (let j = 1; j <= ss.length; j++) row[j] = prev[j - 1] && segmentMatches(seg, ss[j - 1]);
+    }
+    prev = row;
+  }
+  for (let j = 1; j <= ss.length; j++) if (prev[j]) return true;
+  return false;
 }
 
 /** The path a `files` entry (or `main`, `bin`) names, relative to the package root, without `./` or a trailing slash. */
@@ -162,7 +197,8 @@ const cleanEntry = (entry: string) => entry.replace(/^\.\//, "").replace(/\/+$/,
  */
 export function publishedByFiles(manifest: Record<string, unknown>, rel: string): boolean | null {
   const files = manifest.files;
-  if (!Array.isArray(files) || !files.every((f) => typeof f === "string")) return null;
+  if (!Array.isArray(files) || files.length > MAX_FILES_ENTRIES || !files.every((f) => typeof f === "string" && f.length <= MAX_GLOB_CHARS))
+    return null;
   if (rel === "package.json" || /^(?:readme|licen[sc]e|changelog)(?:\.[^/]*)?$/i.test(rel)) return true;
   const always: string[] = [];
   if (typeof manifest.main === "string") always.push(cleanEntry(manifest.main));
@@ -173,11 +209,7 @@ export function publishedByFiles(manifest: Record<string, unknown>, rel: string)
   const matches = (entry: string) => {
     const glob = cleanEntry(entry);
     if (glob === "") return false;
-    const re = globToRegExp(glob);
-    const parts = rel.split("/");
-    // The path itself, or any directory above it.
-    for (let n = parts.length; n >= 1; n--) if (re.test(parts.slice(0, n).join("/"))) return true;
-    return false;
+    return glob.length <= MAX_GLOB_CHARS && globCovers(glob, rel);
   };
   if (always.some((a) => a === rel || matches(a))) return true;
   let published = false;
@@ -216,23 +248,26 @@ function declaredNames(manifest: Manifest): Set<string> {
 }
 
 /** Hints for the added imports of a batch. The same specifier added in several files is one hint. */
-export function checkManifests(files: readonly ManifestFile[], io: ManifestIo): ManifestHint[] {
+export function checkManifests(files: readonly ManifestFile[], io: ManifestIo): ManifestHints {
   const manifests = new Map<string, Manifest | null>();
   const manifestAt = (dir: string) => {
     const path = join(dir, "package.json");
     if (!manifests.has(path)) manifests.set(path, parseManifest(io, path));
     return manifests.get(path)!;
   };
-  /** The nearest `package.json` at or above `dir`. */
+  /** The nearest `package.json` at or above `dir` that describes a package: a bare `{"type": "commonjs"}` marker does not. */
   const nearest = (dir: string): Manifest | null => {
     for (let d = dir; ; d = dirname(d)) {
       const m = manifestAt(d);
-      if (m) return m;
+      if (m && describesPackage(m)) return m;
       if (d === "") return null;
     }
   };
 
   const found = new Map<string, ManifestHint>();
+  let dropped = 0;
+  const filesOf = new Map<string, Set<string>>();
+  const seen = new Map<string, ManifestHint | null>();
   for (const file of files) {
     if (!JS_SOURCE.test(file.filename) || file.filename.endsWith(".d.ts") || isTestFile(file.filename)) continue;
     const dir = dirname(file.filename);
@@ -240,20 +275,43 @@ export function checkManifests(files: readonly ManifestFile[], io: ManifestIo): 
     for (const line of file.addedLines) {
       for (const { value } of specifiersOf(line)) {
         if (pkg === undefined) pkg = nearest(dir);
-        if (!pkg || pkg.json.private === true) continue;
-        let hint: ManifestHint | undefined;
-        if (value.startsWith("./") || value.startsWith("../")) hint = filesOmission(file.filename, dir, value, pkg, io);
-        else hint = undeclared(file.filename, value, pkg, io, manifestAt);
+        if (!pkg || !SAFE_TEXT.test(value) || !SAFE_TEXT.test(file.filename)) continue;
+        const relative = value.startsWith("./") || value.startsWith("../");
+        // A private package is never published, so its `files` list decides nothing; its dependencies still do.
+        if (relative && pkg.json.private === true) continue;
+        const memo = `${file.filename}\u0000${value}`;
+        let hint = seen.get(memo);
+        if (hint === undefined) {
+          hint =
+            (relative ? filesOmission(file.filename, dir, value, pkg, io) : undeclared(file.filename, value, pkg, io, manifestAt)) ?? null;
+          seen.set(memo, hint);
+        }
         if (!hint) continue;
         const key = `${hint.kind}\u0000${hint.manifest}\u0000${hint.target}`;
         const known = found.get(key);
         if (!known) {
-          if (found.size < MAX_HINTS) found.set(key, hint);
-        } else if (known.file !== hint.file) known.alsoIn++;
+          if (found.size < MAX_HINTS) {
+            found.set(key, { ...hint, file: file.filename });
+            filesOf.set(key, new Set([file.filename]));
+          } else dropped++;
+        } else {
+          const set = filesOf.get(key)!;
+          if (!set.has(file.filename)) {
+            set.add(file.filename);
+            known.alsoIn = set.size - 1;
+          }
+        }
       }
     }
   }
-  return [...found.values()];
+  const hints: ManifestHints = [...found.values()];
+  if (dropped > 0) hints.dropped = dropped;
+  return hints;
+}
+
+/** A `package.json` that names a package or declares dependencies; a marker such as `{"type": "module"}` belongs to its parent. */
+function describesPackage(manifest: Manifest): boolean {
+  return typeof manifest.json.name === "string" || DEP_FIELDS.some((f) => manifest.json[f] !== undefined) || isWorkspaceRoot(manifest);
 }
 
 function filesOmission(file: string, dir: string, specifier: string, pkg: Manifest, io: ManifestIo): ManifestHint | undefined {
@@ -341,13 +399,14 @@ function lineOf(hint: ManifestHint): string {
  * The `<manifest-hints>` block for a batch, or an empty string when nothing fired. At most 10 hints and 1 KB in UTF-8 bytes;
  * what does not fit is counted, never cut mid-hint. Same input, same bytes.
  */
-export function renderManifestHints(hints: readonly ManifestHint[]): string {
+export function renderManifestHints(hints: readonly ManifestHint[] & { dropped?: number }): string {
   if (hints.length === 0) return "";
+  const total = hints.length + (hints.dropped ?? 0);
   const open = '<manifest-hints provenance="static_check">\n';
   const close = "</manifest-hints>";
   const candidates = hints.slice(0, MANIFEST_HINT_CAPS.hints).map(lineOf);
   for (let keep = candidates.length; keep >= 0; keep--) {
-    const left = hints.length - keep;
+    const left = total - keep;
     const body = candidates.slice(0, keep).join("\n");
     const omitted = left > 0 ? `(${left} more hint(s) not shown.)\n` : "";
     const text = `${open}${body}${body ? "\n" : ""}${omitted}${close}`;
