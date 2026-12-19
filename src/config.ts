@@ -298,6 +298,15 @@ export interface EngineConfig {
    */
   expContractTrace: boolean;
   /**
+   * `WACHIMAN_EXP_OBLIGATIONS` (`1`, `true`, `0`, `false`; unset means off): experimental. Four more data-path questions
+   * (`effective-configuration`, `outcome-accounting`, `snapshot-freshness`, `error-channel-preservation`) that never escalate
+   * the squad gate on their own, the `secret-redaction` question split into obligations with synthetic boundary witnesses,
+   * an "Active obligations" list and two more claim rules in the Patrol v2 hunk ledger, and two more verifier rules
+   * (docs/features/review-questions.md, "Obligations"). Off, selection and every prompt are what they were.
+   * Operator environment only; never read from `.wachiman.yml`. Any other value leaves it off.
+   */
+  expObligations: boolean;
+  /**
    * `WACHIMAN_EXP_PROMPT` (`v1` or `v2`; unset or empty means `v2`): Patrol v2 is the lean adversarial prompt plus the
    * checked hunk ledger. `v1` is the rollback to the pre-2.0 prompt without the ledger. Operator environment only; never
    * read from `.wachiman.yml`. Any other value is a usage error.
@@ -568,6 +577,7 @@ export function loadConfig(env: Env, warn: (line: string) => void = console.erro
   const expVerifyEvidenceRaw = env.WACHIMAN_EXP_VERIFY_EVIDENCE?.trim();
   const expQuestionsRaw = env.WACHIMAN_EXP_QUESTIONS?.trim();
   const expContractTraceRaw = env.WACHIMAN_EXP_CONTRACT_TRACE?.trim();
+  const expObligationsRaw = env.WACHIMAN_EXP_OBLIGATIONS?.trim();
   const adaptiveSquadRaw = get("ADAPTIVE_SQUAD");
   if (adaptiveSquadRaw !== undefined && !["0", "1", "true", "false"].includes(adaptiveSquadRaw)) {
     throw new UsageError(`WACHIMAN_ADAPTIVE_SQUAD must be 1, true, 0 or false (unset means on), got "${adaptiveSquadRaw}".`);
@@ -686,6 +696,7 @@ export function loadConfig(env: Env, warn: (line: string) => void = console.erro
     expVerifyEvidence: expVerifyEvidenceRaw === "1" || expVerifyEvidenceRaw === "true",
     expQuestions: expQuestionsRaw === "1" || expQuestionsRaw === "true",
     expContractTrace: expContractTraceRaw === "1" || expContractTraceRaw === "true",
+    expObligations: expObligationsRaw === "1" || expObligationsRaw === "true",
     ...(expPromptRaw ? { expPrompt: expPromptRaw as ExpPromptVersion } : {}),
     ledgerUrl,
     dailyBudgetUsd: get("DAILY_BUDGET_USD") === undefined ? undefined : number("DAILY_BUDGET_USD", 0),

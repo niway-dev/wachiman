@@ -75,3 +75,21 @@ export function indentOf(line: string): number {
   while (n < line.length && (line[n] === " " || line[n] === "\t")) n++;
   return n;
 }
+
+const LITERAL_OR_COMMENT = /"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`|\/\/.*|\/\*.*?(?:\*\/|$)/g;
+
+/**
+ * `line` with every trailing `//` or `/*` comment blanked and every string literal that opens and closes on the
+ * line replaced by `""` when empty, by `"<label>"` when `label` names its content, and by `"x"` otherwise. A
+ * question can then match code without matching words inside strings or comments, and still tell an empty value
+ * from a set one. It works one line at a time, so a literal spread over lines is left as it is.
+ */
+export function maskLiterals(line: string, label?: (content: string) => string | undefined): string {
+  return line.replace(LITERAL_OR_COMMENT, (token) => {
+    if (token.startsWith("/")) return " ";
+    const content = token.slice(1, -1);
+    if (content === "") return '""';
+    const named = label?.(content);
+    return named === undefined ? '"x"' : `"${named}"`;
+  });
+}
