@@ -71,6 +71,9 @@ describe("per-item-work question", () => {
       expect(loop('  x("if debug on"); log.debug(JSON.stringify(s))')).toBe(true);
       expect(loop("  if (a) run(); else if b { log.debug(JSON.stringify(s)) }")).toBe(true);
     });
+    test("an if inside a Python prefixed string does not count as a guard", () => {
+      expect(applies(["  msg = f'x if debug'; log.debug(json.dumps(state))"], "app/views.py")).toBe(true);
+    });
   });
 
   describe("does not fire on", () => {
@@ -108,6 +111,7 @@ describe("per-item-work question", () => {
       expect(guarded('  const m = "it\'s"; if (isDebugEnabled()) {')).toBe(false);
       expect(guarded("  fn f<'a>(s: &'a str) { if debug {")).toBe(false);
       expect(guarded('  x = "a\\" b"; if (debug) {')).toBe(false);
+      expect(guarded("  y = f'{x} ' if level else ''; if (debug) {")).toBe(false);
     });
 
     test("a debug call whose guard word follows a call", () => {

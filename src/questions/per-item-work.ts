@@ -86,8 +86,11 @@ function conditionAfter(line: string, at: number): string {
  * Whether `at` sits inside a string literal of its line. One left-to-right scan that remembers which quote opened
  * the string and skips escaped characters, so an apostrophe inside `"it's"` or an escaped `\"` does not flip the
  * state. A `'` right after a word character, `&` or `<` is an apostrophe or a Rust lifetime (`it's`, `&'a`,
- * `<'a>`), not a quote.
+ * `<'a>`), not a quote, unless that word is a Python string prefix (`f'`, `rb'`).
  */
+/** A Python string prefix (`f`, `r`, `b`, `rb`, ...) that starts a word: the `'` after it opens a string. */
+const STRING_PREFIX = /(?:^|[^\w])[rRbBfFuU]{1,2}$/;
+
 function insideString(line: string, at: number): boolean {
   let open = "";
   for (let i = 0; i < at; i++) {
@@ -96,7 +99,7 @@ function insideString(line: string, at: number): boolean {
       if (c === "\\") i++;
       else if (c === open) open = "";
     } else if (c === '"' || c === "\x60") open = c;
-    else if (c === "'" && !/[\w&<]/.test(line[i - 1] ?? "")) open = c;
+    else if (c === "'" && (!/[\w&<]/.test(line[i - 1] ?? "") || STRING_PREFIX.test(line.slice(Math.max(0, i - 3), i)))) open = c;
   }
   return open !== "";
 }
