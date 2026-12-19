@@ -29,11 +29,11 @@
   ],
   "dependencies": {
     "@clack/prompts": "1.9.0",
-    "bun": "1.4.5",
+    "bun": "1.5.0",
     "chalk": "5.6.2"
   },
   "engines": {
-    "bun": ">=1.4.5",
+    "bun": ">=1.5.0",
     "node": ">=20"
   },
   "publishConfig": {
@@ -43,19 +43,19 @@
   "scripts": {
     "test": "bun test",
     "bench:cli": "bun scripts/cli-bench.ts",
-    "fmt": "bunx bun@1.4.5 fmt --no-script",
-    "fmt:check": "bunx bun@1.4.5 fmt --check --no-script",
+    "fmt": "bunx bun@1.5.0 fmt --no-script",
+    "fmt:check": "bunx bun@1.5.0 fmt --check --no-script",
     "lint": "bun scripts/ratchet.ts lint",
-    "lint:raw": "bunx bun@1.4.5-canary.20261121.1 lint --no-script",
+    "lint:raw": "bunx bun@1.5.0 lint --no-script",
     "check": "bun scripts/ratchet.ts check",
-    "check:raw": "bunx bun@1.4.5 check --all --no-script",
+    "check:raw": "bunx bun@1.5.0 check --all --no-script",
     "build:usage": "bun scripts/build-usage.ts",
     "check:usage": "bun scripts/build-usage.ts --check-types",
     "ratchet": "bun scripts/ratchet.ts",
     "ratchet:update": "bun scripts/ratchet.ts --update"
   },
   "devDependencies": {
-    "@types/bun": "1.4.5",
+    "@types/bun": "1.5.0",
     "@types/node": "26.6.6",
     "reylo": "0.9.0",
     "typescript": "7.1.0-beta"

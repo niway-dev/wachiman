@@ -96,7 +96,7 @@ engine through the environment variable in the third column; those variables are
 | `provider` | string | `WACHIMAN_PROVIDER` | `claude-code` | Selects the adapter. The workflow installs only Claude Code and passes only `ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN`, so `claude-code` is the only value that can work in it. Setting `codex` fails before any call (the default `model` has no Codex price, and the Codex binary and key are not provided). Codex is available from the CLI only: [providers/codex.md](providers/codex.md). |
 | `claude_code_version` | string | installer `CLAUDE_CODE_VERSION` | `2.1.304` | The exact Claude Code version downloaded. See [Claude Code installer](#claude-code-installer). |
 | `claude_code_sha256` | string | installer `CLAUDE_CODE_SHA256` | empty | SHA-256 of the Claude Code binary for the runner's platform (`linux-x64` on `ubuntu-latest`, `linux-arm64` on an arm64 runner). Empty means the installer reads the expected hash from the publisher's manifest. |
-| `bun_version` | string | `oven-sh/setup-bun` | `1.4.5` | The Bun version the engine runs on. Not an engine setting. CI in this repository pins Bun separately. |
+| `bun_version` | string | `oven-sh/setup-bun` | `1.5.0` | The Bun version the engine runs on. Not an engine setting. CI in this repository pins Bun separately. |
 | `skip_branch_prefixes` | string | the automatic job's first gate step | `release-please--` | Comma-separated head-branch prefixes whose pull requests the automatic job does not review. Spaces are removed; empty entries are ignored, so an empty value skips nothing. It has no effect on the on-demand job. |
 | `runs_on` | string | every job's `runs-on` | `ubuntu-latest` | The runner label the three jobs run on. Set it to run the review on a self-hosted or routed runner: a machine label, or the label a relay job in the caller hands over (`runs_on: ${{ needs.relay.outputs.runner }}`). The runner must be Linux, x64 or arm64; the Claude Code and ripgrep installers pick the binary for its architecture. One label serves all three jobs, because each event starts at most one of them. See [runtime and dependencies](features/runtime-and-dependencies.md#decisions). |
 | `review_on_push` | boolean | the automatic job's `if:` condition | `true` | Review each push (`synchronize`) to an open pull request, only the commits new since the last complete review ([reviews on push](features/review-on-push.md)). **New in v1.4.0.** It needs `synchronize` in the caller's `pull_request` types (the templates have it); the workflow cannot add a trigger. Each push can spend up to `budget_usd`. Set `false` to review only on open, ready for review and `/wachiman review`. It has no effect on the on-demand job or the thread-reply job. From v1.5.0 each push also counts against `auto_budget_usd`. See [reviews.md](reviews.md#reviews-on-push). |
@@ -466,7 +466,7 @@ Proxy and base-URL variables are deliberately not on those lists, so they cannot
 redirect the key; there is no configuration for routing provider traffic through a proxy.
 
 The `gh` CLI and the provider's binary (`claude`, or `codex`) must be on the `PATH`. The engine runs
-on Bun 1.4.5 or later (`package.json`).
+on Bun 1.5.0 or later (`package.json`).
 
 ## Mentions and commands
 

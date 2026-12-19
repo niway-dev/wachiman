@@ -19,10 +19,9 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 
-/** `fmt` and `check` run on this stable release. */
-export const CHECK_BUN = "1.4.5";
-/** `bun lint` is not in a stable release yet (1.4.5 has none): this canary is the first with it. Move to the stable release that ships it. */
-export const LINT_BUN = "1.4.5-canary.20261121.1";
+/** `fmt`, `check` and `lint` share one pin: docs/features/development-toolchain.md. */
+export const CHECK_BUN = "1.5.0";
+export const LINT_BUN = CHECK_BUN;
 
 export type Tool = "lint" | "check";
 /** Count by rule (lint) or error code (check), then by file. */

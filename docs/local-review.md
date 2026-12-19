@@ -58,7 +58,7 @@ else, no transcript is kept on disk, no review text is stored unless I turn the 
 
 ## 3. Install
 
-- [Bun](https://bun.sh) 1.4.5 or later. The npm package installs it for you (next section); a clone
+- [Bun](https://bun.sh) 1.5.0 or later. The npm package installs it for you (next section); a clone
   runs with a Bun you installed yourself.
 - Claude Code (`claude` on your `PATH`), signed in. The local mode was exercised with Claude Code
   2.1.311 (see section 7).
@@ -86,20 +86,20 @@ interactive screens (a few small packages, loaded only when a terminal screen op
 official npm package [`bun`](https://www.npmjs.com/package/bun) (published by oven-sh, maintainers
 jarred and robobun, source [oven-sh/bun](https://github.com/oven-sh/bun)), pinned to an exact
 version. Installing `wachiman` therefore downloads Bun: measured for Bun 1.3.4, 23 MB (macOS arm64)
-to 42 MB (Windows x64) compressed and 60 to 115 MB unpacked (Windows 115 MB). Those sizes were measured on Bun 1.3.4; the package now pins 1.4.5 and they were not measured again. Its `bin` is a Node
+to 42 MB (Windows x64) compressed and 60 to 115 MB unpacked (Windows 115 MB). Those sizes were measured on Bun 1.3.4; the package now pins 1.5.0 and they were not measured again. Its `bin` is a Node
 script that runs the package's own `src/cli.ts` with the two isolation flags described below, using
 that Bun first and a Bun on your `PATH` second.
 
 How the launcher picks a Bun:
 
 1. The Bun that npm installed next to `wachiman`, found from the package's own location (never
-   from the directory you run it in). It is used only if `bun --version` answers with 1.4.5 or later.
+   from the directory you run it in). It is used only if `bun --version` answers with 1.5.0 or later.
 2. Otherwise a Bun on your `PATH`, judged the same way. Only absolute `PATH` entries count, so a
    `bun` inside the repository you are reviewing never runs.
-3. Otherwise it prints one of three messages and exits 2: `wachiman needs Bun 1.4.5 or later:
+3. Otherwise it prints one of three messages and exits 2: `wachiman needs Bun 1.5.0 or later:
    https://bun.sh` followed by a line saying the `bun` package is missing and no Bun is on `PATH`;
    a line naming the Bun it found (with its path) that did not run; or a line naming the version
-   when one runs but is older than 1.4.5. All list `npm install -g bun`, https://bun.sh and, on Windows,
+   when one runs but is older than 1.5.0. All list `npm install -g bun`, https://bun.sh and, on Windows,
    `powershell -c "irm bun.sh/install.ps1|iex"` (open a new terminal afterwards).
 
 The launcher changes no environment variable and downloads and installs nothing itself.

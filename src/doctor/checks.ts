@@ -175,7 +175,7 @@ const atLeast = (v: [number, number, number], min: number[]) => {
   return true;
 };
 
-const BUN_MIN: number[] = [1, 4, 5];
+const BUN_MIN: number[] = [1, 5, 0];
 const GIT_MIN: number[] = [2, 30];
 
 /** Runs `<tool> --version` from a neutral directory with the allowlisted environment. */
