@@ -7,7 +7,8 @@
 
 /** Coverage: every hunk ID appears, trivial hunks included. */
 export const LEDGER_COVERAGE = `Every hunk ID listed above (H1..Hn) must appear in \`hunk_ledger\` with at least one claim. Each
-item has the shape { hunk, claims }, and each claim has the shape
+item has the shape { hunk, claims }, where \`hunk\` is the bare hunk ID only (for example "H1"), never
+the file path, line range or header. Each claim has the shape
 { claim, disposition, evidence, why, if_true_severity, missing_evidence }. \`disposition\` is one
 of "finding", "safe", "trivial" or "unproven". If a hunk is genuinely mechanical (formatting, a
 comment typo, an import sort), record one claim with disposition "trivial" and a brief \`why\`.

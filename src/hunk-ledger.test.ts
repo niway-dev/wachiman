@@ -5,6 +5,7 @@ import {
   enumerateHunks,
   hunkGapFiles,
   promoteUnprovenClaims,
+  renderHunkLabel,
   renderHunkList,
   summarizeHunkLedger,
   type HunkClaim,
@@ -99,6 +100,16 @@ describe("renderHunkList", () => {
 
   test("is empty for no hunks", () => {
     expect(renderHunkList([])).toBe("");
+  });
+
+  test("every line is the dash, a space, then the hunk's label", () => {
+    const hunks = [
+      hunk({ id: "H1", newLines: 15, header: "fn()" }),
+      hunk({ id: "H2", newLines: 1 }),
+      hunk({ id: "H3", newLines: 0, header: "gone" }),
+      hunk({ id: "H4", newLines: 0 }),
+    ];
+    expect(renderHunkList(hunks).split("\n")).toEqual(hunks.map((h) => `- ${renderHunkLabel(h)}`));
   });
 });
 
@@ -208,6 +219,140 @@ describe("checkHunkLedger", () => {
     expect(result.entries).toHaveLength(1);
     expect(result.entries[0].claims.map((c) => c.claim)).toEqual(["first", "second"]);
     expect(warnings).toHaveLength(1);
+  });
+});
+
+describe("checkHunkLedger with rendered labels", () => {
+  const hunks = [
+    hunk({ id: "H1", path: "src/a.ts", newStart: 10, newLines: 5 }),
+    hunk({ id: "H2", path: "src/a.ts", newStart: 40, newLines: 1 }),
+    hunk({ id: "H3", path: "src/a.ts", newStart: 50, newLines: 8, header: "fn()" }),
+    hunk({ id: "H4", path: "src/b.ts", newStart: 3, newLines: 0 }),
+    hunk({ id: "H5", path: "src/b.ts", newStart: 4, newLines: 0, header: "gone" }),
+    hunk({ id: "H6", path: "src/dir:with:colons/c.ts", newStart: 1, newLines: 2 }),
+  ];
+  const run = (raw: unknown, expected: readonly HunkRef[] = hunks) => {
+    const warnings: string[] = [];
+    return { result: checkHunkLedger(raw, expected, lines, (w) => warnings.push(w)), warnings };
+  };
+  const entry = (hunkLabel: string) => ({ hunk: hunkLabel, claims: [rawClaim()] });
+
+  test("renderHunkLabel renders the shapes the prompt shows", () => {
+    expect(hunks.map(renderHunkLabel)).toEqual([
+      "H1: src/a.ts:+10-14",
+      "H2: src/a.ts:+40",
+      "H3: src/a.ts:+50-57 (fn())",
+      "H4: src/b.ts:+3 (deletion)",
+      "H5: src/b.ts:+4 (deletion) — gone",
+      "H6: src/dir:with:colons/c.ts:+1-2",
+    ]);
+  });
+
+  test("an exact rendered label resolves to the bare ID, with or without the list dash", () => {
+    for (const h of hunks) {
+      const label = renderHunkLabel(h);
+      for (const written of [label, `- ${label}`, `  -   ${label}  `]) {
+        const { result, warnings } = run([entry(written)]);
+        expect(result.entries.map((e) => e.hunk)).toEqual([h.id]);
+        expect(result.coveredIds).toEqual([h.id]);
+        expect(result.normalizedLabels).toBe(1);
+        expect(warnings).toEqual([]);
+      }
+    }
+  });
+
+  test("a bare ID is not counted as normalized", () => {
+    const { result } = run([entry("H1"), entry(" H2 ")]);
+    expect(result.coveredIds).toEqual(["H1", "H2"]);
+    expect(result.normalizedLabels).toBe(0);
+  });
+
+  test("the headerless form of a labelled hunk is accepted when it is unambiguous", () => {
+    const { result, warnings } = run([
+      entry("H3: src/a.ts:+50-57"),
+      entry("H4: src/b.ts:+3 (deletion)"),
+      entry("H5: src/b.ts:+4 (deletion)"),
+    ]);
+    expect(result.coveredIds).toEqual(["H3", "H4", "H5"]);
+    expect(result.normalizedLabels).toBe(3);
+    expect(warnings).toEqual([]);
+  });
+
+  test("a label and a bare ID for one hunk merge their claims in order", () => {
+    const { result, warnings } = run([
+      { hunk: "H1", claims: [rawClaim({ claim: "first" })] },
+      { hunk: "- H1: src/a.ts:+10-14", claims: [rawClaim({ claim: "second" })] },
+    ]);
+    expect(result.entries).toHaveLength(1);
+    expect(result.entries[0].hunk).toBe("H1");
+    expect(result.entries[0].claims.map((c) => c.claim)).toEqual(["first", "second"]);
+    expect(result.normalizedLabels).toBe(1);
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain("more than once");
+  });
+
+  test("a normalized entry still goes through citation validation", () => {
+    const { result, warnings } = run([{ hunk: "H1: src/a.ts:+10-14", claims: [rawClaim({ evidence: ["src/a.ts:999"] })] }]);
+    expect(result.downgradedSafe).toBe(1);
+    expect(result.entries[0].claims[0]).toMatchObject({ disposition: "unproven", downgraded: true });
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain("Hunk H1:");
+  });
+
+  test("a label from another call's numbering is rejected: retry-local IDs name this call's hunks", () => {
+    const firstPass = renderHunkLabel(hunk({ id: "H1", path: "src/a.ts", newStart: 10, newLines: 5 }));
+    const retry = [hunk({ id: "H1", path: "src/b.ts", newStart: 3, newLines: 2 })];
+    const { result, warnings } = run([entry(firstPass)], retry);
+    expect(result.entries).toEqual([]);
+    expect(result.normalizedLabels).toBe(0);
+    expect(result.missingHunks.map((h) => h.id)).toEqual(["H1"]);
+    expect(warnings).toHaveLength(1);
+    const { result: ok } = run([entry("H1: src/b.ts:+3-4")], retry);
+    expect(ok.coveredIds).toEqual(["H1"]);
+  });
+
+  test.each([
+    ["wrong path", "H1: src/z.ts:+10-14"],
+    ["wrong range", "H1: src/a.ts:+10-15"],
+    ["old-side range", "H1: src/a.ts:-10,3"],
+    ["a range on a single-line hunk", "H2: src/a.ts:+40-41"],
+    ["wrong header", "H3: src/a.ts:+50-57 (other())"],
+    ["a missing header on a deletion hunk", "H5: src/b.ts:+4 (deletion) — "],
+    ["a different header on a deletion hunk", "H5: src/b.ts:+4 (deletion) — nope"],
+    ["an ID matching a different hunk's label", "H2: src/a.ts:+10-14"],
+    ["an arbitrary suffix", "H1: src/a.ts:+10-14 extra"],
+    ["an arbitrary prefix", "see H1: src/a.ts:+10-14"],
+    ["only the ID and a colon", "H1:"],
+    ["an ID and a path with no range", "H1: src/a.ts"],
+    ["an unknown ID with a label shape", "H9: src/a.ts:+10-14"],
+    ["a lower-case ID", "h1: src/a.ts:+10-14"],
+    ["a different case in the path", "H1: SRC/a.ts:+10-14"],
+    ["a doubled dash", "-- H1: src/a.ts:+10-14"],
+    ["a dash with no space", "-H1: src/a.ts:+10-14"],
+  ])("rejects %s", (_name, written) => {
+    const { result, warnings } = run([entry(written)]);
+    expect(result.entries).toEqual([]);
+    expect(result.coveredIds).toEqual([]);
+    expect(result.normalizedLabels).toBe(0);
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain("unknown hunk");
+  });
+
+  test("a label that would name two hunks is rejected, not guessed", () => {
+    const twins = [hunk({ id: "H1" }), hunk({ id: "H1" })];
+    const { result, warnings } = run([entry("H1: src/a.ts:+10-14")], twins);
+    expect(result.normalizedLabels).toBe(0);
+    expect(result.entries).toEqual([]);
+    expect(warnings).toHaveLength(1);
+  });
+
+  test("a label shared by two hunks is not accepted", () => {
+    const pair = [
+      hunk({ id: "H1", header: "a()", newStart: 10, newLines: 2 }),
+      hunk({ id: "H1", header: "b()", newStart: 10, newLines: 2 }),
+    ];
+    const { result } = run([entry("H1: src/a.ts:+10-11")], pair);
+    expect(result.entries).toEqual([]);
   });
 });
 

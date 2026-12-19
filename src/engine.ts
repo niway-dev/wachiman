@@ -7774,7 +7774,7 @@ async function reviewBatch(
       promotedFindings = promoteUnprovenClaims(check.entries, expectedHunks, read.findings);
       hunkLedgerBatch = { expectedHunks, check, promoted: promotedFindings.length };
       deps.log(
-        `Hunk ledger: ${check.coveredIds.length}/${expectedHunks.length} hunks covered${check.downgradedSafe > 0 ? `, ${check.downgradedSafe} safe claim(s) downgraded` : ""}${promotedFindings.length > 0 ? `, ${promotedFindings.length} unproven claim(s) raised as questions` : ""}`,
+        `Hunk ledger: ${check.coveredIds.length}/${expectedHunks.length} hunks covered${check.normalizedLabels > 0 ? `, ${check.normalizedLabels} rendered label(s) read as hunk IDs` : ""}${check.downgradedSafe > 0 ? `, ${check.downgradedSafe} safe claim(s) downgraded` : ""}${promotedFindings.length > 0 ? `, ${promotedFindings.length} unproven claim(s) raised as questions` : ""}`,
       );
     }
     const checked = read && {
