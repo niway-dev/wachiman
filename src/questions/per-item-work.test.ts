@@ -50,8 +50,10 @@ describe("per-item-work question", () => {
     });
 
     test("a SQL string in a loop, and a condition that is not a level check", () => {
-      expect(applies(["  for (const id of ids) {", "    await run(`SELECT * FROM items WHERE id = ${id}`);", "  }"])).toBe(true);
-      expect(applies(["  for (const id of ids) {", '    await run("DELETE FROM items WHERE id = ?", id);', "  }"])).toBe(true);
+      expect(applies(["  for (const id of ids) {", '    rows.push(db.raw("SELECT * FROM items WHERE id = ?", id));', "  }"])).toBe(true);
+      expect(applies(["  for (const id of ids) {", '    const q = "DELETE FROM items WHERE id = ?";', "  }"])).toBe(true);
+      expect(applies(["  for (const id of ids) {", '    const q = "UPDATE public.users SET seen = 1";', "  }"])).toBe(true);
+      expect(applies(["  for (const id of ids) {", "    const q = `SELECT id, name", "      FROM items`;", "  }"])).toBe(true);
       expect(applies(["  if (items.length) logger.debug(JSON.stringify(items));"], "src/handler.ts")).toBe(true);
     });
 
@@ -78,6 +80,14 @@ describe("per-item-work question", () => {
           ["  items.map((i) => <button>{'Update profile'}</button>);", '  rows.map((r) => <li>{"Delete item"}</li>);'],
           "web/List.tsx",
         ),
+      ).toBe(false);
+    });
+
+    test("a debug call whose guard word follows a call", () => {
+      expect(applies(["  if (getLevel() === LogLevel.DEBUG) logger.debug(JSON.stringify(state));"], "src/handler.ts")).toBe(false);
+      expect(applies(["  if (a.b(x) && debug) logger.debug(JSON.stringify(state));"], "src/handler.ts")).toBe(false);
+      expect(
+        applies(["    if logging.getLogger().isEnabledFor(logging.DEBUG):", "        logger.debug(json.dumps(state))"], "app/handler.py"),
       ).toBe(false);
     });
 
