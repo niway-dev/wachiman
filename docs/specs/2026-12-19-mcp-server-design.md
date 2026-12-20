@@ -1,6 +1,6 @@
 # A Wachiman MCP server, so any agentic development environment can run local reviews
 
-- **Status:** proposed (2026-12-19). Not implemented. Written against `main` at `945859cc`
+- **Status:** proposed (2026-12-19). Not implemented. Written against `main` at `246b4192`
   (2.0.0-beta.5). Tracker: none yet.
 - **Replaces:** the closed [#223](https://github.com/niway-dev/wachiman/pull/223), which was 311 commits
   behind `main`. Its four review findings are fixed here; its design is kept where it still holds on v2.
@@ -74,7 +74,7 @@ plan stops after phase 2 and measures before it builds installers for every host
 - GitHub modes (`review <pr>`, `comment`, `threads`), `setup`, `init`, `profile`, `project`, `memory`,
   `upgrade`: they change accounts or write to a remote.
 - Flags that widen what a run reads or runs, as tool inputs: `--exec`, `--trust-head`,
-  `--allow-web-fetch`, `--sibling`, `--prompt`, `--input`, `--output`, `--max-depth`, `--history`,
+  `--allow-web-fetch`, `--sibling`, `--prompt`, `--confidence`, `--input`, `--output`, `--max-depth`, `--history`,
   `--forget`, `--verdict`.
 - `loop` and `history --verdict` as tools (phase 4); MCP Tasks, elicitation and prompts (section 9 names
   what reopens each).
@@ -86,7 +86,7 @@ plan stops after phase 2 and measures before it builds installers for every host
 
 ## 1. What `main` already has, and this design reuses
 
-Checked on `main` at `945859cc` (2.0.0-beta.5):
+Checked on `main` at `246b4192` (2.0.0-beta.5):
 
 - **Three local providers.** `wachiman local` and `ask` run on the developer's signed-in `claude`
   (default), `codex` (`WACHIMAN_PROVIDER=codex`) or `agy`, Gemini on Antigravity
