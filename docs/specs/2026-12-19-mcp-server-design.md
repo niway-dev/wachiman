@@ -317,7 +317,9 @@ The model decides when to call and the subscription pays. The controls:
   (`WACHIMAN_ANSWER_BUDGET_USD`, default $1) for an `ask`. The server never leaves a `review` on the
   CLI's own $10 default, which is a safety fuse and would make the first reserve pass the $9 cap.
   `--run-usd` above `--max-usd` fails at start. After the call, `spent` adds the
-  result's `costUsdEstimate`, or the whole reserve when no result came back (cancelled or killed). On a
+  result's `costUsdEstimate` when the run finished. A run that was stopped (cancelled, killed or
+  `lock_lost`) adds the whole reserve, even when it carries a `partial` result, because what the child
+  spent after its last report is unknown. On a
   subscription the figure is an API-equivalent estimate, not a bill.
 - **An optional daily cap.** `--daily-usd` (default off). The server appends each paid call's estimate
   to a per-UTC-day file under `mcp/` in the Wachiman home, shared by every server on the machine, and
@@ -368,7 +370,7 @@ on Linux and `ps -o lstart= -p <pid>` on macOS. The owner rewrites `heartbeatAt`
 - **A mutex left by a crash mid-takeover** (older than 10 seconds) is never removed automatically,
   because removing it reopens the same race. A `busy` refusal names it and tells the developer to
   delete it, as for the lock itself.
-- **Every write to the lock file holds the mutex.** The owner's heartbeat takes
+- **Every write to the lock file holds the mutex.** That includes the removal at exit (below). The owner's heartbeat takes
   `mcp/paid.lock.takeover` too, re-reads the file, and only if it still holds the owner's own record
   writes the new heartbeat to a temporary file and renames it over the lock. So a heartbeat cannot
   overwrite a taker's record, and `heartbeatAt` cannot change between a taker's re-read and its
@@ -378,14 +380,17 @@ on Linux and `ps -o lstart= -p <pid>` on macOS. The owner rewrites `heartbeatAt`
   6.3). The child runs on its own while the owner is stalled, so two paid runs can overlap for at most
   the stall plus one heartbeat interval (15 seconds). That is the stated limit; nothing claims they
   never overlap. The call ends with `status: "refused"`, `reason: "lock_lost"`, and carries what the
-  run reported before it stopped as a `partial` result when there is one. Its reserve stays counted,
-  as for a cancelled run. The hint says the run was stopped because another server took over the
+  run reported before it stopped as a `partial` result when there is one. It adds its whole reserve to
+  `spent`, as any stopped run does (section 6.1), and it does not remove the lock, which is no longer
+  its own. The hint says the run was stopped because another server took over the
   lock after this one stalled, and that a retry is safe once that server is done.
 - **A live lock** returns `status: "refused"`, `reason: "busy"`, with the running job's repository and
   age, the lock file's path and the recovery hint: "another Wachiman review is running; if none is,
   delete `<path>` and retry". The developer can always clear it from the host.
-- The owner removes the lock on normal exit and on cancellation (section 6.3). A killed owner leaves it
-  to the staleness rule.
+- The owner removes the lock on normal exit and on cancellation (section 6.3), under the same mutex:
+  it re-reads the file and deletes it only if it still holds the owner's own record. A record that is
+  not its own is left alone, so an owner that stalled and was taken over cannot delete the new
+  owner's lock. A killed owner leaves it to the staleness rule.
 
 ### 6.3 Cancellation
 
@@ -501,7 +506,8 @@ badges are phase 3 and are verified in a browser before they are committed.
    the same stale record with exactly one winning, a record replaced between the staleness check and
    the takeover, a leftover takeover mutex, a heartbeat that finds the mutex busy and
    never overwrites a taker's record, an owner whose lock was replaced stopping its child with
-   `reason: "lock_lost"` and its reserve counted, and the `busy` message naming the lock path)**, dedupe with a `partial` result
+   `reason: "lock_lost"`, its whole reserve counted even with a `partial` result, and the lock
+   left in place, an exit-time removal that finds another server's record and leaves it, and the `busy` message naming the lock path)**, dedupe with a `partial` result
    excluded, cancellation (SIGINT then escalation), the soft deadline returning `running`, and
    `review_job` wait and cancel.
 3. **Official SDK client, test-only** (only if open question 1 is approved): connects, lists and calls
