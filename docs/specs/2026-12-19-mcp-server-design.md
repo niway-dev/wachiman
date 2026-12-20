@@ -40,7 +40,7 @@ plan stops after phase 2 and measures before it builds installers for every host
 | 4 | Six tools: `review`, `review_job`, `ask`, `history`, `status`, `doctor`. `loop` and verdicts wait for phase 4 | One loop round per call fits MCP, but the rules that keep the loop honest live in the `wachiman-loop` skill, and a bare tool drops them ([review loop](../features/review-loop.md#contracts)) | `loop` rules can ride in the tool descriptions and an MCP prompt, and phase 2 shows the review tool is used | `mcp-server.md` |
 | 5 | Long reviews: a **blocking call with a soft deadline**, then a job id. Progress notifications when the call carries a token | Host tool timeouts differ (Codex 60 s, Gemini CLI 10 min, Claude Code about 28 h; others undocumented). One call serves the 34-second case everywhere | Two target hosts document MCP Tasks support | `mcp-server.md` |
 | 6 | Spend safety is **server arguments**: one paid operation per machine, `--max-calls`, `--max-usd`, optional `--daily-usd`, and no repeat of an identical review. None is a tool input | A tool call is cheap for the model and costly for the subscription. A cap the agent could raise is not a cap. Rejected: caps as tool inputs; reading `status` for the daily figure (it counts kept history files, not every run) | `ask` reads `WACHIMAN_LOCAL_DAILY_BUDGET_USD` itself, or a laptop spend ledger exists, and the server's own counters become redundant | `mcp-server.md` |
-| 7 | The paid-operation lock stores **PID, process start time, host, repository, job id and a heartbeat**; a lock is stale when the process is gone, its start time differs, or its heartbeat is older than 45 seconds. A `busy` refusal names the lock file and how to clear it | A bare PID check is fooled by PID reuse after a crash and would block every paid call on the machine with no hint (finding 4 of #223) | A host reports false stale takeovers, or a platform cannot read process start time and heartbeat alone proves too slow | `mcp-server.md` |
+| 7 | The paid-operation lock stores **PID, process start time, host, repository, job id and a heartbeat**; a lock is stale when the process is gone, its start time differs, or its heartbeat is older than 45 seconds. A stale lock is taken over only under a `mkdir` mutex, after re-reading that the record is unchanged. A `busy` refusal names the lock file and how to clear it | A bare PID check is fooled by PID reuse after a crash and would block every paid call on the machine with no hint (finding 4 of #223) | A host reports false stale takeovers, or a platform cannot read process start time and heartbeat alone proves too slow | `mcp-server.md` |
 | 8 | Repository: `repoDir` input, else `--repo-dir`, else the host's project directory, else an error; it must be the same repository as the server's start directory when that is a repository. Provider and profile are never tool inputs: the server uses `--provider` and `--profile` arguments or the CLI's own resolution | An agent must not send an unrelated repository to a model, or switch which account pays. Same rule as the `wachiman-review` skill | A user-level install needs a stricter or looser rule (open question 5) | `mcp-server.md`, [accounts](../features/accounts.md#decisions) |
 | 9 | Results: `structuredContent` holds the full result; `content` holds a compact text rendering | Claude Code caps tool output at 25,000 tokens by default and a result with a dozen findings is large. This deviates from the MCP SHOULD to repeat the JSON in text (section 8) | A target host reads only `content` and loses information the agent needs | `mcp-server.md` |
 | 10 | Annotations: `review` and `ask` are **not** read-only; `history`, `status` and `doctor` are | A host may skip confirmation for a read-only tool, and a paid call should not be skipped | A host documents that it ignores the hints | `mcp-server.md` |
@@ -53,8 +53,10 @@ plan stops after phase 2 and measures before it builds installers for every host
    small client written in the test file. Approving it adds an approval row (section 3).
 2. **Which hosts speak which protocol era?** The latest revision removed the `initialize` handshake. The
    server answers both eras; the phase 1 smoke test records the answer per host.
-3. **Default caps.** Default: 6 paid calls and $9 estimated per session, which is three runs at the
-   default $3 run budget. The owner may want lower numbers or a daily cap on by default.
+3. **Default caps.** Default: 6 paid calls and $9 estimated per session, which is three reviews at the
+   $3 run budget the server gives each child (`--run-usd`). The CLI's own default run budget is $10, a
+   safety fuse, so without `--run-usd` a single review's reserve would already pass a $9 cap. The owner
+   may want lower numbers or a daily cap on by default.
 4. **One paid operation per machine or per server process?** Default: per machine, with the lock of
    section 6.2, because several hosts can each start their own server.
 5. **May `repoDir` name a different repository?** Default: only the repository the server started in; a
@@ -184,7 +186,7 @@ the old one).
 
 ```text
 wachiman mcp [--repo-dir <dir>] [--provider claude-code|codex|antigravity] [--profile <name>]
-             [--max-calls <n>] [--max-usd <n>] [--daily-usd <n>] [--wait <seconds>]
+             [--max-calls <n>] [--max-usd <n>] [--run-usd <n>] [--daily-usd <n>] [--wait <seconds>]
              [--job-timeout <seconds>] [--history | --no-history]
 wachiman mcp install [--host <name>|--all] [--scope user|project] [--dry-run] [--print] [...same limits]
 ```
@@ -198,8 +200,9 @@ wachiman mcp install [--host <name>|--all] [--scope user|project] [--dry-run] [-
 - **Each paid call** spawns `process.execPath` with the launcher's isolation flags (`--no-env-file`,
   `--config=<pkg>/bunfig.toml`, `<pkg>/src/cli.ts`), working directory set to the Wachiman home (not the
   reviewed clone, as the `wachiman-review` skill requires). The child's environment is the server's minus
-  `ANTHROPIC_API_KEY`, plus `WACHIMAN_PROVIDER` when `--provider` is given and
-  `WACHIMAN_LOCAL_DAILY_BUDGET_USD` when `--daily-usd` is. The result carries `auth: "subscription"` and
+  `ANTHROPIC_API_KEY`, plus `WACHIMAN_BUDGET_USD` set to `--run-usd` for a `review` child,
+  `WACHIMAN_PROVIDER` when `--provider` is given and `WACHIMAN_LOCAL_DAILY_BUDGET_USD` when
+  `--daily-usd` is. The result carries `auth: "subscription"` and
   the provider that ran.
 - **`--provider` and `--profile` are server arguments, never tool inputs** (decision 8). With neither,
   the CLI's own order applies: project binding, `WACHIMAN_PROFILE`, the stored default
@@ -309,7 +312,11 @@ The model decides when to call and the subscription pays. The controls:
 
 - **Per-session caps, set by the owner.** `--max-calls` (default 6 paid calls) and `--max-usd` (default
   $9 estimated). Before a call starts, the server refuses if `calls >= maxCalls` or
-  `spent + reserve > maxUsd`, where `reserve` is the run's budget. After the call, `spent` adds the
+  `spent + reserve > maxUsd`, where `reserve` is the budget the server gives that child: `--run-usd`
+  (default $3, passed as `WACHIMAN_BUDGET_USD`) for a `review`, and the CLI's answer budget
+  (`WACHIMAN_ANSWER_BUDGET_USD`, default $1) for an `ask`. The server never leaves a `review` on the
+  CLI's own $10 default, which is a safety fuse and would make the first reserve pass the $9 cap.
+  `--run-usd` above `--max-usd` fails at start. After the call, `spent` adds the
   result's `costUsdEstimate`, or the whole reserve when no result came back (cancelled or killed). On a
   subscription the figure is an API-equivalent estimate, not a bill.
 - **An optional daily cap.** `--daily-usd` (default off). The server appends each paid call's estimate
@@ -349,9 +356,21 @@ on Linux and `ps -o lstart= -p <pid>` on macOS. The owner rewrites `heartbeatAt`
   server or another host's, sees the file and checks it.
 - **A lock is stale** when any of these holds: the PID is not running; the PID is running but its
   current start time differs from `procStart` (the PID was reused); the heartbeat is older than 45
-  seconds (three missed beats, which also covers a platform where start time cannot be read). A stale
-  lock is taken over by renaming it to a unique name before creating the new one, so two servers
-  clearing it at once cannot both win.
+  seconds (three missed beats, which also covers a platform where start time cannot be read).
+- **Taking over a stale lock is serialised.** A rename alone is not enough: it acts on the path, so a
+  server that judged an old record stale could rename away a lock another server created a moment
+  later. The takeover therefore runs under a second, short-lived mutex, the directory
+  `mcp/paid.lock.takeover`, created with `mkdir` (atomic; it fails if the directory exists). Holding
+  it, the server re-reads `mcp/paid.lock`, and only if the record is still the same stale one (same
+  `pid`, `procStart` and `heartbeatAt`) removes it, creates its own with `O_EXCL` and removes the
+  mutex. If the record changed, it releases the mutex and treats the lock as live. A server that fails
+  to create the mutex does not wait for it: it answers `busy`.
+- **A mutex left by a crash mid-takeover** (older than 10 seconds) is never removed automatically,
+  because removing it reopens the same race. A `busy` refusal names it and tells the developer to
+  delete it, as for the lock itself.
+- **The owner checks it still holds the lock.** Each heartbeat rewrite first reads the file; if it no
+  longer holds the owner's own record, the owner stops its child (as in section 6.3) and the call ends
+  with `refused`, so two paid runs never continue side by side.
 - **A live lock** returns `status: "refused"`, `reason: "busy"`, with the running job's repository and
   age, the lock file's path and the recovery hint: "another Wachiman review is running; if none is,
   delete `<path>` and retry". The developer can always clear it from the host.
@@ -469,7 +488,9 @@ badges are phase 3 and are verified in a browser before they are committed.
 2. **Spend tests.** The call cap, the dollar cap with its reserve, the daily cap through the server's counter
    on `review` and `ask`, and the child's exit 3 on `review`, `busy` across two servers, **lock staleness (dead
    PID, reused PID with a different start time, expired heartbeat, two servers racing to take over
-   a stale lock, and the `busy` message naming the lock path)**, dedupe with a `partial` result
+   the same stale record with exactly one winning, a record replaced between the staleness check and
+   the takeover, a leftover takeover mutex, an owner whose lock was replaced stopping its child, and
+   the `busy` message naming the lock path)**, dedupe with a `partial` result
    excluded, cancellation (SIGINT then escalation), the soft deadline returning `running`, and
    `review_job` wait and cancel.
 3. **Official SDK client, test-only** (only if open question 1 is approved): connects, lists and calls
