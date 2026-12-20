@@ -368,9 +368,19 @@ on Linux and `ps -o lstart= -p <pid>` on macOS. The owner rewrites `heartbeatAt`
 - **A mutex left by a crash mid-takeover** (older than 10 seconds) is never removed automatically,
   because removing it reopens the same race. A `busy` refusal names it and tells the developer to
   delete it, as for the lock itself.
-- **The owner checks it still holds the lock.** Each heartbeat rewrite first reads the file; if it no
-  longer holds the owner's own record, the owner stops its child (as in section 6.3) and the call ends
-  with `refused`, so two paid runs never continue side by side.
+- **Every write to the lock file holds the mutex.** The owner's heartbeat takes
+  `mcp/paid.lock.takeover` too, re-reads the file, and only if it still holds the owner's own record
+  writes the new heartbeat to a temporary file and renames it over the lock. So a heartbeat cannot
+  overwrite a taker's record, and `heartbeatAt` cannot change between a taker's re-read and its
+  remove. If the mutex is busy, the owner retries within a second; the beat is late, not lost.
+- **A lost lock stops the run, with a bounded overlap.** If the owner's re-read shows a record that
+  is not its own (it stalled past 45 seconds and was taken over), it stops its child (as in section
+  6.3). The child runs on its own while the owner is stalled, so two paid runs can overlap for at most
+  the stall plus one heartbeat interval (15 seconds). That is the stated limit; nothing claims they
+  never overlap. The call ends with `status: "refused"`, `reason: "lock_lost"`, and carries what the
+  run reported before it stopped as a `partial` result when there is one. Its reserve stays counted,
+  as for a cancelled run. The hint says the run was stopped because another server took over the
+  lock after this one stalled, and that a retry is safe once that server is done.
 - **A live lock** returns `status: "refused"`, `reason: "busy"`, with the running job's repository and
   age, the lock file's path and the recovery hint: "another Wachiman review is running; if none is,
   delete `<path>` and retry". The developer can always clear it from the host.
@@ -489,8 +499,9 @@ badges are phase 3 and are verified in a browser before they are committed.
    on `review` and `ask`, and the child's exit 3 on `review`, `busy` across two servers, **lock staleness (dead
    PID, reused PID with a different start time, expired heartbeat, two servers racing to take over
    the same stale record with exactly one winning, a record replaced between the staleness check and
-   the takeover, a leftover takeover mutex, an owner whose lock was replaced stopping its child, and
-   the `busy` message naming the lock path)**, dedupe with a `partial` result
+   the takeover, a leftover takeover mutex, a heartbeat that finds the mutex busy and
+   never overwrites a taker's record, an owner whose lock was replaced stopping its child with
+   `reason: "lock_lost"` and its reserve counted, and the `busy` message naming the lock path)**, dedupe with a `partial` result
    excluded, cancellation (SIGINT then escalation), the soft deadline returning `running`, and
    `review_job` wait and cancel.
 3. **Official SDK client, test-only** (only if open question 1 is approved): connects, lists and calls
