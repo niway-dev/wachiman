@@ -1,7 +1,7 @@
 ---
 title: PR Confidence
 description: A trial grade, written into the pull request description, of how much checked proof there is that the diff does what the title and body say and nothing else; the engine computes it and the model never states it.
-lastVerified: 2026-12-12
+lastVerified: 2026-12-19
 paths:
   - src/fidelity/
 ---
@@ -40,6 +40,7 @@ Wachiman rewards. The grade table, explained files and the write rules for users
 | Flag / Mode | Default | Precedence & scope | What changes when ON | Retire when |
 | --- | --- | --- | --- | --- |
 | `pr_confidence` / `WACHIMAN_CONFIDENCE` | off | Reusable-workflow input, or env in a copied workflow or CLI | Claims call, grade, description block and the reset step | The trial ends and the owner turns it on by default |
+| `wachiman local --confidence <file>` | off | One local run of a committed change (`--base`, `--from`, `--commit`); ignores `WACHIMAN_CONFIDENCE` | Claims call and grade against the file's title and body; `fidelity` in result `/2`, or the block after a terminal or Markdown report; nothing posted | The trial ends |
 
 ## Contracts
 
@@ -53,7 +54,11 @@ Wachiman rewards. The grade table, explained files and the write rules for users
   before claims are read. The write is best-effort and never fails the review.
 - **A verdict on nothing:** no approval, change request, check status or merge gate; it does not
   judge code quality. The README's "never approves" stays literally true.
-- **Not in `wachiman local`:** local mode reads only commit subjects, too little to grade.
+- **Local only with the pull request's text:** plain `wachiman local` reads only commit subjects,
+  too little to grade, so it never grades. `--confidence <file>` supplies the title and body; the
+  change stays `kind: branch` (`withPullRequestText` in `src/local.ts`), so a `--history` run is the
+  stored review `wachiman ask` looks up. The engine grades any committed change whose caller asks;
+  a working tree never.
 
 ## Decisions
 
@@ -86,6 +91,16 @@ Wachiman rewards. The grade table, explained files and the write rules for users
   human check; running on `edited` (a workflow change in every consumer and a run per edit), so a
   text edit with no push keeps the old letter and only the digest shows it. *Reopen when:* (proposed)
   stale letters after text-only edits mislead a reader in practice.
+- **The laptop grades only when handed the pull request's text, and the change stays a branch.**
+  `wachiman local --confidence <file>` reads the title and body from a file (`gh pr view --json
+  title,body,number,url`), never from GitHub, so local mode still makes no GitHub call. The engine's
+  gate is "a committed change whose caller set `confidence`", not "`kind: pull-request`": relabelling
+  the change as a pull request made `--history` store a run `wachiman ask` never matched.
+  *Rejected:* deriving claims from commit messages (too thin, the reason local never graded);
+  fetching the pull request with `gh` (breaks local mode's no-GitHub contract); relabelling the
+  change `pull-request` and matching either kind in `ask` (two kinds for one range). *Reopen when:*
+  local grades are wanted without a pull request (commit messages or a spec file as the intent), or
+  `ask` must tell a graded run from an ungraded one.
 - **Every A and A- is a trial; reading never stops.** The block states what A means and how many
   A-graded pull requests the owner judged, with the miss-rate bound that count supports; 0 misses in
   30 only bounds it below about 9.5%. The code marks A- as trial too, wider than the original "every

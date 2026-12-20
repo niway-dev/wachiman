@@ -130,7 +130,7 @@ export function readFigures(indexPath: string): Figures {
     if (grades.length === 0) {
       prConfidence = {
         status: NOT_RECORDED,
-        note: "not recorded: only GitHub pull request reviews compute a grade, and they do not write the local review history, so no run file here carries one.",
+        note: "not recorded: a grade comes from a GitHub pull request review, which does not write the local review history, or from `wachiman local --confidence <file>`, which writes it only with --history; no run file here carries one.",
       };
     } else {
       const byGrade = Object.fromEntries(GRADES.map((g) => [g, 0])) as Record<Grade, number>;

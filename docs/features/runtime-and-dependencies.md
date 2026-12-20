@@ -35,7 +35,7 @@ reasons and the import boundaries.
 | `@clack/prompts` | 1.9.0 | The prompt screens of the launcher, `init` and `setup`, instead of hand-rolled arrow keys. Its own packages resolve within its version ranges; `bun.lock` is not committed | `src/wizard/` only (`ui.ts`, by dynamic `import()`) |
 | `web-tree-sitter`, `tree-sitter-typescript` and `tree-sitter-go` grammars (vendored, not in `package.json`) | 0.25.10, 0.23.2, 0.25.0 | The parser for the context graph; runtime, types, WASM and licence under `src/vendor/tree-sitter/`, each file's sha256 in `MANIFEST.json` | `src/syntax/` only |
 | `reylo` (dev) | 0.9.0 | Typed `.sql` queries and migrations for the usage log; the owner's choice. MIT; its licence ships beside the built module | `src/usage/` and the build script; reaches users only inside the built store |
-| `typescript` (dev) | 7.1.0-beta | `bun check` cannot type a `.sql` import, and only TypeScript 7.1 runs Reylo's content mapper; it checks `src/usage/` alone (`bun run check:usage`) | `scripts/build-usage.ts` only |
+| `typescript` (dev) | 7.1.2 | `bun check` cannot type a `.sql` import, and only TypeScript 7.1 runs Reylo's content mapper; it checks `src/usage/` alone (`bun run check:usage`) | `scripts/build-usage.ts` only |
 | `@types/bun`, `@types/node` (dev) | 1.5.0, 26.6.6 | Type declarations for the checker | Type checking only |
 
 - **Boundaries.** The engine, the providers and every module outside `src/wizard/` never import

@@ -193,7 +193,8 @@ export interface EngineConfig {
    * `WACHIMAN_CONFIDENCE`: PR Confidence (docs/features/pr-confidence.md). A full review of a pull request lists the
    * claims in its title and body with one more small call, grades the change against them and
    * writes the grade into the description. Off by default; enabled only by `1` or `true`. Read by
-   * the pull request review only: `wachiman local` never grades.
+   * the pull request review only: `wachiman local` ignores it, and grades a change only when
+   * `--confidence <file>` gives it the pull request's title and body.
    */
   confidence: boolean;
   /**

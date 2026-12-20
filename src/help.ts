@@ -277,6 +277,10 @@ const localPage: Page = {
       "--allow-web-fetch",
       "Let the patrol and K9 calls of each batch read official library and command documentation with WebFetch, at most 3 pages a call, read-only. Local only: refused in CI, and with the Codex provider. Prints a banner line while on. Default: off. See SECURITY.md",
     ],
+    [
+      "--confidence <file>",
+      "Grade the committed change against a pull request's title and body (PR Confidence), from a JSON file { title, body, number?, url? } such as gh pr view <n> --json title,body,number,url writes. One more small call, capped at $0.15; nothing is posted. The grade is fidelity in the JSON result, or a block after the terminal or Markdown report. Not with --working-tree, --input, paths or --result-version 1. Default: off (see docs/pr-confidence.md)",
+    ],
     NO_UPDATE_CHECK,
     REPO_DIR,
   ],
@@ -305,7 +309,7 @@ const localPage: Page = {
     ["1", "No call returned a review, or the claude binary did not run"],
     [
       "2",
-      "Usage error: an unknown option, ANTHROPIC_API_KEY set, a profile that cannot be resolved, a detached HEAD, a range deeper than --max-depth, no merge-base, conflicting --distributed-repo flags, --distributed-repo outside a workspace, --allow-web-fetch in CI or with the Codex provider, a --sibling that is not a member or has no distributed-repo mode, --result-version 1 with a distributed-repo run that lists a sibling (read or not) or applied a contract",
+      "Usage error: an unknown option, ANTHROPIC_API_KEY set, a profile that cannot be resolved, a detached HEAD, a range deeper than --max-depth, no merge-base, conflicting --distributed-repo flags, --distributed-repo outside a workspace, --allow-web-fetch in CI or with the Codex provider, a --sibling that is not a member or has no distributed-repo mode, --result-version 1 with a distributed-repo run that lists a sibling (read or not) or applied a contract, a --confidence file that is missing or malformed",
     ],
     ["3", "WACHIMAN_LOCAL_DAILY_BUDGET_USD was already spent today; nothing ran"],
     ["130", "Interrupted (Ctrl-C); the snapshot was removed"],
