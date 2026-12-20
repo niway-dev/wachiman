@@ -317,9 +317,10 @@ The model decides when to call and the subscription pays. The controls:
   (`WACHIMAN_ANSWER_BUDGET_USD`, default $1) for an `ask`. The server never leaves a `review` on the
   CLI's own $10 default, which is a safety fuse and would make the first reserve pass the $9 cap.
   `--run-usd` above `--max-usd` fails at start. After the call, `spent` adds the
-  result's `costUsdEstimate` when the run finished. A run that was stopped (cancelled, killed or
-  `lock_lost`) adds the whole reserve, even when it carries a `partial` result, because what the child
-  spent after its last report is unknown. On a
+  result's `costUsdEstimate` when the child exited on its own, including a `partial` it reported
+  itself (a usage limit or a timeout ended it). A run the server stopped (cancelled, killed or
+  `lock_lost`) adds the whole reserve, even when the server returns what the run reported so far as
+  `partial`, because what the child spent after that report is unknown. On a
   subscription the figure is an API-equivalent estimate, not a bill.
 - **An optional daily cap.** `--daily-usd` (default off). The server appends each paid call's estimate
   to a per-UTC-day file under `mcp/` in the Wachiman home, shared by every server on the machine, and
