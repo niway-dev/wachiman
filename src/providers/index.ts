@@ -3,11 +3,12 @@ import { ClaudeCodeProvider, resolveClaudeAuth, type ClaudeAuth } from "./claude
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { CodexProvider } from "./codex";
+import { OpencodeProvider } from "./opencode";
 import type { Effort, ProviderAdapter } from "./types";
 
 export type { NeutralTool, ProviderAdapter, ProviderRequest, ProviderResult } from "./types";
 
-export const PROVIDER_NAMES = ["claude-code", "codex", "antigravity"] as const;
+export const PROVIDER_NAMES = ["claude-code", "codex", "antigravity", "opencode"] as const;
 export const DEFAULT_PROVIDER = "claude-code";
 
 /** The model each provider uses when `WACHIMAN_MODEL` is not set. */
@@ -15,6 +16,7 @@ export const DEFAULT_MODELS: Record<(typeof PROVIDER_NAMES)[number], string> = {
   "claude-code": "claude-sonnet-5-5",
   codex: "gpt-6.1-sol",
   antigravity: "gemini-4-neon",
+  opencode: "opencode-go/deepseek-v4.1-flash",
 };
 
 /** Where the signed-in `codex` keeps its sign-in: `CODEX_HOME`, else `~/.codex`. */
@@ -31,7 +33,7 @@ export function getProvider(
     dryRun: boolean;
     pricePerMTok?: string;
     effort: Effort;
-    /** `subscription`: the local command, on the signed-in `claude`, (docs/features/local-codex.md) the signed-in `codex` or (docs/providers/antigravity.md) the signed-in `agy`. */
+    /** `subscription`: the local command, on the signed-in `claude`, (docs/features/local-codex.md) the signed-in `codex`, (docs/providers/antigravity.md) the signed-in `agy` or (docs/providers/opencode.md) the signed-in `opencode`. */
     auth?: ClaudeAuth;
     configDir?: string;
     /** Claude Code, subscription mode: the stored path of an external profile's binary. */
@@ -72,6 +74,14 @@ export function getProvider(
       );
     }
     return new AntigravityProvider({ model: options.model, effort: options.effort, priceOverride: options.pricePerMTok });
+  }
+  if (name === "opencode") {
+    if (options.auth !== "subscription") {
+      throw new UnknownProviderError(
+        "The opencode provider runs only in `wachiman local` and `wachiman ask`, on your signed-in `opencode`: there is no CI route.",
+      );
+    }
+    return new OpencodeProvider({ model: options.model, effort: options.effort, priceOverride: options.pricePerMTok });
   }
   throw new UnknownProviderError(`Unknown provider "${name}". Accepted values: ${PROVIDER_NAMES.join(", ")}.`);
 }

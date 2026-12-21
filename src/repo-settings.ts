@@ -29,6 +29,7 @@ import {
 import { PER_BATCH_USD } from "./estimate";
 import { DEFAULT_MODELS } from "./providers";
 import { baseModel as antigravityBaseModel, PRICES as ANTIGRAVITY_PRICES } from "./providers/antigravity";
+import { baseModel as opencodeBaseModel, PRICES as OPENCODE_PRICES } from "./providers/opencode";
 import { DEFAULT_MODE, REVIEW_MODES, parseMode, retiredModeNotice, type ReviewMode } from "./lenses";
 import { DEFAULT_EFFORT, EFFORTS, type Effort } from "./providers/types";
 import { DEFAULT_OWN_PROMPT_ROLE, OWN_PROMPT_ROLES, type OwnPromptSetting } from "./own-prompt";
@@ -489,6 +490,12 @@ export const isKnownAntigravityModel = (model: string) => {
   return Object.hasOwn(ANTIGRAVITY_PRICES, antigravityBaseModel(lower)) || lower.startsWith("gemini-");
 };
 
+/** Whether `model` is an OpenCode model accepted by the OpenCode adapter. */
+export const isKnownOpencodeModel = (model: string) => {
+  const lower = model.trim().toLowerCase();
+  return lower.startsWith("opencode-go/") || lower.startsWith("opencode/") || Object.hasOwn(OPENCODE_PRICES, opencodeBaseModel(lower));
+};
+
 /** Why a file model is skipped on this provider, or undefined when it applies. Shared by runs and `wachiman doctor`. */
 export function skippedFileModel(provider: string, model: string): string | undefined {
   if (provider === "claude-code") {
@@ -496,6 +503,11 @@ export function skippedFileModel(provider: string, model: string): string | unde
   }
   if (provider === "antigravity") {
     return isKnownAntigravityModel(model) ? undefined : "not a Gemini model for Antigravity (its id does not start with gemini-)";
+  }
+  if (provider === "opencode") {
+    return isKnownOpencodeModel(model)
+      ? undefined
+      : "not an OpenCode model Wachiman knows (use opencode-go/<model> or a known OpenCode Go model)";
   }
   return undefined;
 }

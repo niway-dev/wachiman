@@ -670,7 +670,11 @@ export function openLocalSession(p: {
   }
   if (kind !== "claude-code") {
     const session =
-      kind === "codex" ? openLocalCodexSession(config, env, p.stderr, deps) : openLocalAntigravitySession(config, env, p.stderr, deps);
+      kind === "codex"
+        ? openLocalCodexSession(config, env, p.stderr, deps)
+        : kind === "antigravity"
+          ? openLocalAntigravitySession(config, env, p.stderr, deps)
+          : openLocalOpencodeSession(config, env, p.stderr, deps);
     return { ...session, k9Providers: p.k9 ? openK9Providers(config, env, p.stderr, deps, session.state) : undefined };
   }
   // Before the provider exists; the adapter's own check in preflight() is the second line.
@@ -800,15 +804,16 @@ export function localProviderAllowed(
   provider: string,
   _env: Record<string, string | undefined>,
   p: { profile?: string },
-): "claude-code" | "codex" | "antigravity" {
+): "claude-code" | "codex" | "antigravity" | "opencode" {
   if (provider === "claude-code") return "claude-code";
-  if (provider !== "codex" && provider !== "antigravity") {
+  if (provider !== "codex" && provider !== "antigravity" && provider !== "opencode") {
     throw new UsageError(
-      `WACHIMAN_PROVIDER=${provider}: the local review runs on Claude Code, your signed-in \`claude\`, or on Codex, your signed-in \`codex\`, or on Antigravity, your signed-in \`agy\`.`,
+      `WACHIMAN_PROVIDER=${provider}: the local review runs on Claude Code, your signed-in \`claude\`, or on Codex, your signed-in \`codex\`, or on Antigravity, your signed-in \`agy\`, or on OpenCode, your signed-in \`opencode\`.`,
     );
   }
   if (p.profile !== undefined) {
-    const [signedIn, cli] = provider === "codex" ? ["Codex", "codex"] : ["Antigravity", "agy"];
+    const [signedIn, cli] =
+      provider === "codex" ? ["Codex", "codex"] : provider === "antigravity" ? ["Antigravity", "agy"] : ["OpenCode", "opencode"];
     throw new UsageError(
       `--profile names a Claude Code account; the local review on ${signedIn} runs on your signed-in \`${cli}\` and takes no profile.`,
     );
@@ -886,6 +891,40 @@ function openLocalAntigravitySession(
   const verifier = config.verify ? make(config.verifierModel, config.verifierEffort) : undefined;
   verifier?.preflight();
   const profileNote = "your signed-in `agy` (its sign-in only: no API key is read from the environment)";
+  return { config, profile: { kind: "default" }, profileNote, provider, verifier, state };
+}
+
+/** The OpenCode half of `openLocalSession` (docs/providers/opencode.md). */
+function openLocalOpencodeSession(
+  config: EngineConfig,
+  env: Record<string, string | undefined>,
+  stderr: (line: string) => void,
+  deps: LocalDeps,
+): LocalSession {
+  if (
+    config.verify &&
+    !config.verifierModel.includes("/") &&
+    (isKnownClaudeModel(config.verifierModel) || /^(gpt|o[1-9])(-|$)/i.test(config.verifierModel))
+  ) {
+    throw new UsageError(
+      `--verify on OpenCode needs WACHIMAN_VERIFIER_MODEL set to an OpenCode model, such as opencode-go/deepseek-v4.1-flash: the verifier model is ${config.verifierModel}.`,
+    );
+  }
+  if (env.OPENCODE_API_KEY) {
+    stderr("note: OPENCODE_API_KEY is set and is not used: the local review runs on your signed-in `opencode`.");
+  }
+  stderr("provider: opencode, on your signed-in `opencode`");
+  const state = { interrupted: false };
+  const make = (model: string, effort: EngineConfig["effort"]) =>
+    interruptible(
+      (deps.getProvider ?? defaultGetProvider)("opencode", { ...config, model, effort, dryRun: false, auth: "subscription" }),
+      state,
+    );
+  const provider = make(config.model, config.effort);
+  provider.preflight();
+  const verifier = config.verify ? make(config.verifierModel, config.verifierEffort) : undefined;
+  verifier?.preflight();
+  const profileNote = "your signed-in `opencode` (its sign-in only: no API key is read from the environment)";
   return { config, profile: { kind: "default" }, profileNote, provider, verifier, state };
 }
 
