@@ -37,6 +37,7 @@ const PATTERNS: { class: Exclude<ProviderErrorClass, "other">; patterns: RegExp[
       /authentication_error/i,
       /invalid x-api-key/i,
       /invalid api key/i,
+      /invalid credential/i,
       /permission_error/i,
       // A signed-out `claude` on a subscription: "Not logged in · Please run /login".
       /not logged in/i,

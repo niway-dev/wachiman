@@ -1,0 +1,621 @@
+/**
+ * The OpenCode CLI adapter (`opencode`), for local reviews on an OpenCode Go subscription.
+ * Everything specific to that CLI lives here; its hardening, and what was verified about it, is
+ * documented in docs/providers/opencode.md.
+ *
+ * It is a local-only adapter: it runs on the developer's signed-in `opencode` (`auth: "subscription"`)
+ * and never passes an OpenCode API key. It is named after the CLI rather than one billing plan.
+ *
+ * The model reads through `opencode`'s own file tools, so the adapter leans on isolation and on a
+ * deny list instead of a tool list:
+ *   - Every call starts in an empty scratch directory, never in the pull request's head. `opencode`
+ *     discovers project config, skills and `AGENTS.md` from its working directory and config home;
+ *     started in the head, a planted file would be loaded when the session opened.
+ *   - `XDG_CONFIG_HOME` points at an empty scratch directory (keeping `HOME`/`XDG_DATA_HOME` for the
+ *     OAuth sign-in database), and the project, Claude Code and autoupdate loaders are disabled.
+ *   - `OPENCODE_CONFIG_CONTENT` carries a session-only agent that denies everything by default,
+ *     allows `read`/`glob`/`grep` and `external_directory` on the scratch folders and the head only,
+ *     and denies `/proc/*`.
+ *   - The child gets an environment built from an allowlist.
+ */
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { TokenUsage } from "../cost";
+import { containsSecretValue } from "../secrets";
+import { classifyProviderError } from "./errors";
+import { CACHE_WRITE_MULTIPLIER, parsePrice, type Price } from "./codex";
+import { locatePrompt as locate } from "./locate";
+import { spawnCapture } from "./spawn";
+import {
+  DEFAULT_CALL_TIMEOUT_S,
+  EFFORTS,
+  isSplitPromptRequest,
+  type Effort,
+  type NeutralTool,
+  type ProviderAdapter,
+  type ProviderAuth,
+  type ProviderRequest,
+  type ProviderResult,
+} from "./types";
+
+export const BINARY = "opencode";
+/** Bare model names belong to the OpenCode Go subscription unless another provider is named. */
+export const DEFAULT_OPENCODE_PREFIX = "opencode-go/";
+/** The session-only agent whose permissions `OPENCODE_CONFIG_CONTENT` defines. */
+export const AGENT_NAME = "wachiman-reviewer";
+/** The three neutral tools are all reads, and reading is all the session agent allows. */
+const READ_TOOLS: readonly NeutralTool[] = ["read", "glob", "grep"];
+/** How long `opencode --version` may take in `preflight`. */
+const VERSION_PROBE_TIMEOUT_MS = 10_000;
+/** How long `opencode auth list` may take in `preflight`. */
+const AUTH_PROBE_TIMEOUT_MS = 15_000;
+/** How long `opencode models` may take in `preflight`: it asks the network which models the account has. */
+const MODELS_PROBE_TIMEOUT_MS = 30_000;
+
+/**
+ * USD per million tokens of the models this adapter has been set up for. Cached input is read at
+ * `cachedInput`. A model not listed here needs `WACHIMAN_PRICE_PER_MTOK`: the engine's budgets are in
+ * dollars, and `opencode` reports tokens. These are API-equivalent figures: on a subscription nothing is billed.
+ */
+export const PRICES: Record<string, Price> = {
+  "opencode-go/deepseek-v4.1-flash": { input: 0.12, cachedInput: 0.012, output: 0.48 },
+  "opencode-go/deepseek-v4.1-flash-fast": { input: 0.6, cachedInput: 0.06, output: 2.4 },
+  "opencode-go/deepseek-v4-pro": { input: 1.74, cachedInput: 0.174, output: 3.48 },
+  "opencode-go/gemini-4-argon": { input: 4.0, cachedInput: 0.4, output: 20.0 },
+  "opencode-go/glm-5.3": { input: 0.56, cachedInput: 0.056, output: 1.76 },
+  "opencode-go/glm-5.3-fast": { input: 2.8, cachedInput: 0.28, output: 8.8 },
+  "opencode-go/glm-5.3-flash": { input: 0.15, cachedInput: 0.015, output: 0.5 },
+  "opencode-go/gpt-6-luna": { input: 0.1, cachedInput: 0.01, output: 0.5 },
+  "opencode-go/gpt-5.6-luna": { input: 0.2, cachedInput: 0.02, output: 1.2 },
+  "opencode-go/claude-haiku-5-5": { input: 0.1, cachedInput: 0.01, output: 0.5 },
+  "opencode-go/grok-4.7": { input: 2.0, cachedInput: 0.2, output: 6.0 },
+  "opencode-go/kimi-k3.1-pro": { input: 2.0, cachedInput: 0.2, output: 10.0 },
+  "opencode-go/kimi-k3.1-pro-fast": { input: 4.0, cachedInput: 0.4, output: 20.0 },
+  "opencode-go/qwen3.8-max": { input: 2.0, cachedInput: 0.2, output: 6.0 },
+  "opencode-go/qwen3.8-flash": { input: 0.15, cachedInput: 0.015, output: 0.47 },
+  "opencode-go/muse-ember-1.1": { input: 0.07, cachedInput: 0.007, output: 0.35 },
+  "opencode-go/minimax-m3": { input: 0.3, cachedInput: 0.03, output: 1.2 },
+};
+
+/**
+ * The models whose `opencode` slugs carry the effort as a `#variant` suffix, and the efforts each
+ * accepts. Anything else is passed to `opencode` without a suffix so an unsupported variant never
+ * fails with `provider.no-route`.
+ */
+export const MODEL_VARIANTS: Readonly<Record<string, readonly Effort[]>> = {
+  "opencode-go/deepseek-v4.1-flash": ["low", "high", "max"],
+  "opencode-go/deepseek-v4.1-flash-fast": ["low", "high", "max"],
+  "opencode-go/deepseek-v4-pro": ["high", "max"],
+  "opencode-go/gemini-4-argon": ["low", "medium", "high"],
+  "opencode-go/glm-5.3": ["low", "high", "max"],
+  "opencode-go/glm-5.3-fast": ["low", "high", "max"],
+  "opencode-go/glm-5.3-flash": ["low", "high", "max"],
+  "opencode-go/grok-4.7": ["low", "medium", "high", "xhigh"],
+  "opencode-go/kimi-k3.1-pro": ["low", "high", "max"],
+  "opencode-go/kimi-k3.1-pro-fast": ["low", "high", "max"],
+  "opencode-go/qwen3.8-max": ["low", "medium", "xhigh"],
+  "opencode-go/qwen3.8-flash": ["low", "medium", "xhigh"],
+  "opencode-go/muse-ember-1.1": ["low", "medium", "high", "xhigh", "max"],
+  "opencode-go/claude-haiku-5-5": ["low", "medium", "high", "xhigh", "max"],
+  "opencode-go/beam-contributor": ["low", "medium", "high", "xhigh", "max"],
+};
+
+/** Bare names are qualified with the OpenCode Go prefix; an explicit `<provider>/<model>` is kept. */
+export function normalizeModel(model: string): string {
+  const trimmed = model.trim();
+  return trimmed.includes("/") ? trimmed : `${DEFAULT_OPENCODE_PREFIX}${trimmed}`;
+}
+
+/** The model without a `#variant` suffix, with bare names qualified. */
+export function baseModel(model: string): string {
+  return normalizeModel(model).split("#", 1)[0];
+}
+
+/** The highest effort `supported` has that is not above `effort`; the lowest when every one is above it. */
+function clampEffort(effort: Effort, supported: readonly Effort[]): Effort {
+  const rank = (e: Effort) => EFFORTS.indexOf(e);
+  const allowed = supported.filter((e) => rank(e) <= rank(effort));
+  return allowed.length > 0 ? allowed[allowed.length - 1] : supported[0];
+}
+
+/**
+ * The `-m` argument of one call. A known model (`deepseek-v4.1-flash`) becomes the slug that carries
+ * the effort (`opencode-go/deepseek-v4.1-flash#high`), with the effort clamped to what it accepts
+ * (`medium` is `low` on DeepSeek V4.1 Flash, `low` is `high` on DeepSeek V4 Pro). A slug that already
+ * carries a `#variant` is passed untouched, and any model this adapter does not know is passed without
+ * a suffix.
+ */
+export function opencodeModelArg(model: string, effort: Effort): string {
+  const normalized = normalizeModel(model);
+  if (normalized.includes("#")) return normalized;
+  if (Object.hasOwn(MODEL_VARIANTS, normalized)) {
+    const clamped = clampEffort(effort, MODEL_VARIANTS[normalized]);
+    return `${normalized}#${clamped}`;
+  }
+  return normalized;
+}
+
+/** "opencode-go/deepseek-v4.1-flash" becomes "Deepseek V4.1 Flash"; other names are capitalised the same way. */
+export function prettyModel(model: string): string {
+  return baseModel(model)
+    .replace(/^[^/]+\//, "")
+    .split("-")
+    .filter(Boolean)
+    .map((word) => word[0].toUpperCase() + word.slice(1))
+    .join(" ");
+}
+
+/** `LC_ALL`, `LC_CTYPE`, … along with the exact names below. */
+const LOCALE_PREFIX = "LC_";
+/**
+ * `HOME` and `XDG_DATA_HOME` are the developer's own: `opencode` keeps its OAuth sign-in database
+ * there. `XDG_CONFIG_HOME` is not passed through — each call gets an empty scratch one. The
+ * remaining `XDG_*` names and `DBUS_SESSION_BUS_ADDRESS` let `opencode` run its desktop and cache
+ * paths on Linux, and `SSH_CONNECTION`/`SSH_CLIENT`/`SSH_TTY` are harmless terminal context (never
+ * `SSH_AUTH_SOCK`). Nothing that carries a credential, a proxy or a loader (`OPENCODE_API_KEY`,
+ * `OPENCODE_CONFIG`, `OPENCODE_CONFIG_DIR`, `GH_TOKEN`, `HTTPS_PROXY`, `NODE_OPTIONS`) is passed.
+ */
+const PASSED_THROUGH = [
+  "PATH",
+  "HOME",
+  "TMPDIR",
+  "TERM",
+  "LANG",
+  "CI",
+  "GITHUB_ACTIONS",
+  "XDG_DATA_HOME",
+  "XDG_STATE_HOME",
+  "XDG_CACHE_HOME",
+  "XDG_RUNTIME_DIR",
+  "DBUS_SESSION_BUS_ADDRESS",
+  "SSH_CONNECTION",
+  "SSH_CLIENT",
+  "SSH_TTY",
+] as const;
+/** What a process needs to start on Windows. */
+const WINDOWS_BASICS = ["SYSTEMROOT", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "TEMP", "TMP", "COMSPEC", "PATHEXT"] as const;
+
+export function buildChildEnv(
+  env: Record<string, string | undefined>,
+  opts: { xdgConfigHome: string; configContent?: string },
+  platform: NodeJS.Platform = process.platform,
+) {
+  const child: Record<string, string> = {};
+  for (const [name, value] of Object.entries(env)) {
+    if (value === undefined) continue;
+    const key = platform === "win32" ? name.toUpperCase() : name;
+    const passed =
+      (PASSED_THROUGH as readonly string[]).includes(key) ||
+      key.startsWith(LOCALE_PREFIX) ||
+      (platform === "win32" && (WINDOWS_BASICS as readonly string[]).includes(key));
+    if (passed) child[name] = value;
+  }
+  child.XDG_CONFIG_HOME = opts.xdgConfigHome;
+  child.OPENCODE_DISABLE_PROJECT_CONFIG = "1";
+  child.OPENCODE_CONFIG_PROJECT_DISABLE = "1";
+  child.OPENCODE_DISABLE_CLAUDE_CODE = "1";
+  child.OPENCODE_DISABLE_CLAUDE_CODE_PROMPT = "1";
+  child.OPENCODE_DISABLE_CLAUDE_CODE_SKILLS = "1";
+  child.OPENCODE_DISABLE_AUTOUPDATE = "1";
+  if (opts.configContent !== undefined) child.OPENCODE_CONFIG_CONTENT = opts.configContent;
+  return child;
+}
+
+/**
+ * The session-only config (`OPENCODE_CONFIG_CONTENT`). The default is deny-all, reads are allowed,
+ * `/proc/*` is denied again after the read allow (the last match wins in OpenCode), and
+ * `external_directory` is granted only for the head and the scratch folders with a trailing `/*`
+ * so a similarly named sibling directory is not included.
+ */
+export function buildOpencodeConfig(opts: { readDirs: readonly string[]; maxTurns?: number; systemPrompt?: string }) {
+  const dirs = [...new Set(opts.readDirs.map((dir) => dir.replace(/\/+$/, "") || "/"))];
+  const permissions = [
+    { action: "*", resource: "*", effect: "deny" },
+    { action: "read", resource: "*", effect: "allow" },
+    { action: "glob", resource: "*", effect: "allow" },
+    { action: "grep", resource: "*", effect: "allow" },
+    { action: "read", resource: "/proc/*", effect: "deny" },
+    { action: "glob", resource: "/proc/*", effect: "deny" },
+    { action: "grep", resource: "/proc/*", effect: "deny" },
+    ...dirs.map((dir) => ({ action: "external_directory", resource: dir === "/" ? "/*" : `${dir}/*`, effect: "allow" })),
+  ];
+  const steps = opts.maxTurns !== undefined && Number.isInteger(opts.maxTurns) && opts.maxTurns > 0 ? opts.maxTurns : undefined;
+  return {
+    update: "disable",
+    share: "disabled",
+    snapshots: false,
+    permissions,
+    agents: {
+      [AGENT_NAME]: {
+        mode: "primary",
+        ...(opts.systemPrompt ? { system: opts.systemPrompt } : {}),
+        ...(steps !== undefined ? { steps } : {}),
+        permissions,
+      },
+    },
+  };
+}
+
+/**
+ * The `opencode run` arguments. The prompt goes through stdin (no positional argument), so a large
+ * diff never exceeds argv. `--standalone` keeps opencode from talking to a background service that
+ * would ignore the environment and config overrides.
+ */
+export function buildOpencodeArgs(opts: { model: string; effort: Effort }) {
+  return ["run", "--standalone", "--archived", "--format", "json", "--agent", AGENT_NAME, "-m", opencodeModelArg(opts.model, opts.effort)];
+}
+
+/** See `locatePrompt` in locate.ts; the model has no shell here, so it reads by absolute path. */
+export const locatePrompt = (prompt: string, repoDir: string, addDirs: string[]) => locate(prompt, repoDir, addDirs, { shell: false });
+
+/** Appends the JSON Schema contract to a prompt when structured output is asked for. */
+export function schemaPrompt(prompt: string, outputSchema?: object): string {
+  if (!outputSchema) return prompt;
+  return `${prompt}\n\nReturn ONLY a single valid JSON object conforming to this JSON Schema. Do not include markdown fences or commentary outside the JSON object:\n\n${JSON.stringify(outputSchema)}`;
+}
+
+interface OpencodeTokens {
+  input?: unknown;
+  output?: unknown;
+  reasoning?: unknown;
+  cache?: { read?: unknown; write?: unknown };
+}
+
+interface OpencodeEvent {
+  type?: string;
+  part?: {
+    text?: unknown;
+    reason?: string;
+    tokens?: OpencodeTokens;
+  };
+  error?: { type?: unknown; message?: unknown } | string;
+}
+
+const num = (value: unknown): number => (typeof value === "number" && Number.isFinite(value) ? value : 0);
+
+/**
+ * Folds the NDJSON stream into the final step's text, the tool uses, the steps and the summed
+ * token usage. `step_start` resets the per-step text so intermediate tool narration cannot break
+ * structured output extraction; `tokens.output` excludes `tokens.reasoning`, which is billed as
+ * output too.
+ */
+export function readEvents(stdout: string) {
+  let currentStepTexts: string[] = [];
+  const allTexts: string[] = [];
+  let lastTextEvent: string | undefined;
+  let lastStepText: string | undefined;
+  let toolUses = 0;
+  let stepFinishes = 0;
+  let lastStepFinishReason: string | undefined;
+  let hasUsage = false;
+  const usage: TokenUsage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
+  const errors: string[] = [];
+  for (const line of stdout.split("\n")) {
+    if (!line.trim().startsWith("{")) continue;
+    let event: OpencodeEvent;
+    try {
+      event = JSON.parse(line) as OpencodeEvent;
+    } catch {
+      // A line cut by a kill: whatever came before it still counts.
+      continue;
+    }
+    if (event.type === "step_start") {
+      currentStepTexts = [];
+    } else if (event.type === "text" && typeof event.part?.text === "string") {
+      const text = event.part.text;
+      currentStepTexts.push(text);
+      allTexts.push(text);
+      lastTextEvent = text;
+      lastStepText = currentStepTexts.join("");
+    } else if (event.type === "tool_use") {
+      toolUses++;
+    } else if (event.type === "step_finish") {
+      stepFinishes++;
+      lastStepFinishReason = event.part?.reason;
+      const tokens = event.part?.tokens;
+      if (tokens && typeof tokens === "object") {
+        hasUsage = true;
+        usage.input += num(tokens.input);
+        usage.output += num(tokens.output) + num(tokens.reasoning);
+        usage.cacheRead += num(tokens.cache?.read);
+        usage.cacheWrite += num(tokens.cache?.write);
+      }
+    } else if (event.type === "error") {
+      const err = event.error;
+      const detail =
+        typeof err === "string"
+          ? err
+          : err && typeof err === "object"
+            ? [err.type, err.message].filter((v): v is string => typeof v === "string" && v.length > 0).join(": ")
+            : "";
+      errors.push(detail || "opencode error");
+    }
+  }
+  return {
+    text: lastStepText || allTexts.join("") || undefined,
+    lastStepText: lastStepText || undefined,
+    lastTextEvent: lastTextEvent || undefined,
+    allText: allTexts.join("") || undefined,
+    usage,
+    hasUsage,
+    stepFinishes,
+    lastStepFinishReason,
+    toolUses,
+    errors,
+  };
+}
+
+/**
+ * The answer as a JSON value when the model returned it as text. Tries the whole text, then the
+ * last valid fenced block, then the last valid balanced `{ ... }` object after prose.
+ */
+export function parseJsonText(text: string | undefined): unknown {
+  if (!text) return undefined;
+  const trimmed = text.trim();
+  if (!trimmed) return undefined;
+  try {
+    return JSON.parse(trimmed);
+  } catch {
+    // Try a fence or a JSON object inside prose.
+  }
+  const fenced: string[] = [];
+  for (const match of trimmed.matchAll(/```(?:json)?\s*([\s\S]*?)\s*```/g)) {
+    if (match[1] !== undefined) fenced.push(match[1]);
+  }
+  for (let i = fenced.length - 1; i >= 0; i--) {
+    try {
+      return JSON.parse(fenced[i]!);
+    } catch {
+      // Keep looking at the previous fence.
+    }
+  }
+  const objects: string[] = [];
+  let depth = 0;
+  let start = -1;
+  let inString = false;
+  let escaped = false;
+  for (let i = 0; i < trimmed.length; i++) {
+    const ch = trimmed[i]!;
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (ch === "\\") escaped = true;
+      else if (ch === '"') inString = false;
+      continue;
+    }
+    if (ch === '"') {
+      inString = true;
+    } else if (ch === "{") {
+      if (depth === 0) start = i;
+      depth++;
+    } else if (ch === "}") {
+      if (depth > 0) {
+        depth--;
+        if (depth === 0 && start >= 0) {
+          objects.push(trimmed.slice(start, i + 1));
+          start = -1;
+        }
+      }
+    }
+  }
+  for (let i = objects.length - 1; i >= 0; i--) {
+    try {
+      return JSON.parse(objects[i]!);
+    } catch {
+      // Keep looking at the previous object.
+    }
+  }
+  return undefined;
+}
+
+export function costOf(usage: TokenUsage | undefined, price: Price): number {
+  if (!usage) return 0;
+  const writeRate = price.cacheWrite ?? price.input * CACHE_WRITE_MULTIPLIER;
+  return (
+    (usage.input * price.input + usage.cacheRead * price.cachedInput + usage.output * price.output + usage.cacheWrite * writeRate) /
+    1_000_000
+  );
+}
+
+export function leaksKey(texts: string[], secrets: readonly string[] = []) {
+  return containsSecretValue(texts, secrets);
+}
+
+export class OpencodeProvider implements ProviderAdapter {
+  readonly name = "opencode";
+  /** Always the developer's own sign-in: no key is read from the environment (docs/providers/opencode.md). */
+  readonly auth: ProviderAuth = "subscription";
+  private version: string | null = null;
+  private readonly binary: string;
+  private readonly price: Price | undefined;
+  private effort: Effort;
+
+  constructor(
+    private readonly opts: {
+      model: string;
+      effort: Effort;
+      /** `WACHIMAN_PRICE_PER_MTOK`, for a model not in `PRICES`. */
+      priceOverride?: string;
+      /** The most one call may run when the request names none. Default `DEFAULT_CALL_TIMEOUT_S`. */
+      timeoutMs?: number;
+      /** For tests: another executable. */
+      binary?: string;
+      warn?: (line: string) => void;
+    },
+  ) {
+    this.binary = opts.binary ?? BINARY;
+    this.price = opts.priceOverride ? parsePrice(opts.priceOverride) : PRICES[baseModel(opts.model)];
+    this.effort = opts.effort;
+  }
+
+  /** Changes the effort of every later call: the adaptive effort of a local run is known only once the diff is read. */
+  setEffort(effort: Effort) {
+    this.effort = effort;
+  }
+
+  preflight() {
+    if (!this.price) {
+      throw new Error(
+        `No price is known for model "${this.opts.model}". Set WACHIMAN_PRICE_PER_MTOK="input,cached_input,output" (USD per million tokens).`,
+      );
+    }
+    const scratch = mkdtempSync(join(tmpdir(), "wachiman-preflight-opencode-"));
+    try {
+      const xdgConfigHome = join(scratch, "xdg-config");
+      mkdirSync(xdgConfigHome, { recursive: true });
+      const env = buildChildEnv(process.env, { xdgConfigHome });
+      const probe = spawnSync(this.binary, ["--version"], {
+        encoding: "utf8",
+        env,
+        cwd: scratch,
+        timeout: VERSION_PROBE_TIMEOUT_MS,
+      });
+      if (probe.error || probe.status !== 0) {
+        throw new Error(`The OpenCode binary "${this.binary}" did not run (--version): ${probe.error ?? probe.stderr}`);
+      }
+      this.version = probe.stdout.match(/\d+\.\d+\.\d+/)?.[0] ?? null;
+      // `opencode auth list` checks the sign-in without needing the model list to succeed.
+      const auth = spawnSync(this.binary, ["auth", "list", "--standalone", "--format", "json"], {
+        encoding: "utf8",
+        env,
+        cwd: scratch,
+        timeout: AUTH_PROBE_TIMEOUT_MS,
+      });
+      if (auth.error || auth.status !== 0) {
+        const why = `${auth.error?.message ?? ""}${auth.stdout ?? ""}${auth.stderr ?? ""}`.trim().slice(-500);
+        throw new Error(`Cannot check opencode sign-in${why ? `: ${why}` : ""}. Run \`opencode auth login\` first.`);
+      }
+      let entries: unknown = [];
+      try {
+        entries = JSON.parse(auth.stdout);
+      } catch {
+        entries = [];
+      }
+      const signedIn =
+        Array.isArray(entries) &&
+        entries.some((entry) => {
+          if (!entry || typeof entry !== "object") return false;
+          const { id, connections } = entry as { id?: unknown; connections?: unknown };
+          return (id === "opencode" || id === "opencode-go") && Array.isArray(connections) && connections.length > 0;
+        });
+      if (!signedIn) {
+        throw new Error("opencode is not signed in. Run `opencode auth login` first.");
+      }
+      const models = spawnSync(this.binary, ["models", "--standalone"], {
+        encoding: "utf8",
+        env,
+        cwd: scratch,
+        timeout: MODELS_PROBE_TIMEOUT_MS,
+      });
+      if (models.error || models.status !== 0) {
+        const why = `${models.error?.message ?? ""}${models.stdout ?? ""}${models.stderr ?? ""}`.trim().slice(-500);
+        throw new Error(`opencode could not list its models${why ? `: ${why}` : ""}.`);
+      }
+      const lines = (models.stdout ?? "")
+        .split("\n")
+        .map((line) => line.trim())
+        .filter(Boolean);
+      const listed = new Set(lines);
+      const target = baseModel(this.opts.model);
+      if (target.startsWith("opencode-go/") && !lines.some((line) => line.startsWith("opencode-go/"))) {
+        throw new Error("The signed-in opencode account has no opencode-go models available; check your OpenCode Go subscription.");
+      }
+      if (!listed.has(target)) {
+        (this.opts.warn ?? ((line: string) => process.stderr.write(`${line}\n`)))(
+          `opencode: \`opencode models --standalone\` does not list "${target}"; the call will fail if opencode does not know it.`,
+        );
+      }
+    } finally {
+      rmSync(scratch, { recursive: true, force: true });
+    }
+  }
+
+  modelLabel() {
+    return `${prettyModel(this.opts.model)} via OpenCode${this.version ? ` ${this.version}` : ""}`;
+  }
+
+  leaksSecret(texts: string[]) {
+    return leaksKey(texts, [process.env.OPENCODE_API_KEY ?? ""]);
+  }
+
+  async run(request: ProviderRequest): Promise<ProviderResult> {
+    if (isSplitPromptRequest(request)) {
+      throw new Error("The OpenCode adapter does not support split system/prefix requests.");
+    }
+    if (request.allowedTools.includes("webfetch")) {
+      throw new Error("The OpenCode adapter has no web fetch; use the Claude Code provider for --allow-web-fetch.");
+    }
+    const unknown = request.allowedTools.filter((t) => !READ_TOOLS.includes(t));
+    if (unknown.length > 0) throw new Error(`The OpenCode adapter only grants reads; asked for ${unknown.join(", ")}.`);
+    const scratch = mkdtempSync(join(tmpdir(), "wachiman-review-opencode-"));
+    try {
+      const workDir = join(scratch, "work");
+      const xdgConfigHome = join(scratch, "xdg-config");
+      mkdirSync(workDir, { recursive: true });
+      mkdirSync(xdgConfigHome, { recursive: true });
+      const configContent = JSON.stringify(
+        buildOpencodeConfig({
+          readDirs: [request.cwd, ...request.addDirs],
+          maxTurns: request.maxTurns,
+          systemPrompt: request.outputSchema ? "Respond with only a single valid JSON object matching the requested schema." : undefined,
+        }),
+      );
+      const timeoutMs = request.timeoutMs ?? this.opts.timeoutMs ?? DEFAULT_CALL_TIMEOUT_S * 1000;
+      const started = Date.now();
+      const run = await spawnCapture(this.binary, buildOpencodeArgs({ model: this.opts.model, effort: this.effort }), {
+        cwd: workDir,
+        input: schemaPrompt(locatePrompt(request.prompt, request.cwd, request.addDirs), request.outputSchema),
+        env: buildChildEnv(process.env, { xdgConfigHome, configContent }),
+        maxBuffer: 256 * 1024 * 1024,
+        timeoutMs,
+        killSignal: "SIGKILL",
+      });
+      const durationMs = Date.now() - started;
+      const timedOut = run.error?.code === "ETIMEDOUT";
+      if (!timedOut && (run.error || !run.stdout)) {
+        throw new Error(`opencode did not run (status ${run.status}): ${run.error ?? run.stderr}`);
+      }
+      const events = readEvents(run.stdout ?? "");
+      const succeeded = !timedOut && run.status === 0 && events.errors.length === 0 && events.stepFinishes > 0;
+      let structuredOutput: unknown;
+      if (request.outputSchema && succeeded) {
+        structuredOutput = parseJsonText(events.lastStepText) ?? parseJsonText(events.lastTextEvent) ?? parseJsonText(events.allText);
+      }
+      const isError = !succeeded || (request.outputSchema !== undefined && structuredOutput === undefined);
+      const errorText =
+        isError && !timedOut
+          ? [
+              ...events.errors,
+              events.stepFinishes === 0 && events.errors.length === 0 ? "opencode ended without a step_finish event" : undefined,
+              succeeded && request.outputSchema && structuredOutput === undefined
+                ? "opencode did not return valid JSON matching the requested schema"
+                : undefined,
+              run.stderr?.trim(),
+            ]
+              .filter((s): s is string => Boolean(s))
+              .join("\n")
+              .slice(-2000) || undefined
+          : undefined;
+      const providerError = errorText ? classifyProviderError(errorText) : undefined;
+      return {
+        structuredOutput,
+        text: events.text,
+        costUsd: costOf(events.hasUsage ? events.usage : undefined, this.price ?? { input: 0, cachedInput: 0, output: 0 }),
+        // A killed call, or a stream that never reached a step_finish with tokens, has no complete usage report.
+        costKnown: !timedOut && events.hasUsage,
+        model: baseModel(this.opts.model),
+        usage: events.usage,
+        turns: events.stepFinishes > 0 ? events.stepFinishes : Math.max(1, events.toolUses),
+        durationMs,
+        terminalReason: timedOut ? "timeout" : isError ? "error" : "success",
+        isError,
+        ...(errorText ? { errorText } : {}),
+        ...(providerError ? { providerError } : {}),
+        raw: { status: run.status, timedOut, events, stderr: run.stderr?.slice(-2000) },
+      };
+    } finally {
+      rmSync(scratch, { recursive: true, force: true });
+    }
+  }
+}

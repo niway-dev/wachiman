@@ -26,6 +26,8 @@ describe("classifyProviderError", () => {
   test.each([
     'API Error: 401 {"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"}}',
     "Invalid API key · Please run /login",
+    "401 Invalid credential",
+    "Invalid credential",
     'API Error: 403 {"error":{"type":"permission_error","message":"nope"}}',
     "request failed with status 401",
     "HTTP 403 Forbidden",

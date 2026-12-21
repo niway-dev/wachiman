@@ -1,0 +1,799 @@
+import { afterAll, describe, expect, test } from "bun:test";
+import { chmodSync, existsSync, mkdtempSync as mkdtempRaw, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import {
+  AGENT_NAME,
+  baseModel,
+  buildChildEnv,
+  buildOpencodeArgs,
+  buildOpencodeConfig,
+  costOf,
+  leaksKey,
+  MODEL_VARIANTS,
+  normalizeModel,
+  OpencodeProvider,
+  opencodeModelArg,
+  parseJsonText,
+  prettyModel,
+  PRICES,
+  readEvents,
+  schemaPrompt,
+} from "./opencode";
+import { EFFORTS } from "./types";
+
+const temps: string[] = [];
+const mkdtempSync = (prefix: string) => {
+  const dir = mkdtempRaw(prefix);
+  temps.push(dir);
+  return dir;
+};
+afterAll(() => {
+  for (const dir of temps) rmSync(dir, { recursive: true, force: true });
+});
+
+describe("the model slug and the effort", () => {
+  test("bare model names are qualified with the OpenCode Go prefix and explicit providers are kept", () => {
+    expect(normalizeModel("deepseek-v4.1-flash")).toBe("opencode-go/deepseek-v4.1-flash");
+    expect(normalizeModel("  deepseek-v4.1-flash  ")).toBe("opencode-go/deepseek-v4.1-flash");
+    expect(normalizeModel("anthropic/claude-haiku-5-5")).toBe("anthropic/claude-haiku-5-5");
+    expect(normalizeModel("opencode-go/grok-4.7#high")).toBe("opencode-go/grok-4.7#high");
+  });
+
+  test("the base model ignores a #variant suffix and qualifies bare names", () => {
+    expect(baseModel("deepseek-v4.1-flash#high")).toBe("opencode-go/deepseek-v4.1-flash");
+    expect(baseModel("opencode-go/deepseek-v4.1-flash#max")).toBe("opencode-go/deepseek-v4.1-flash");
+    expect(baseModel("opencode-go/qwen3.8-max")).toBe("opencode-go/qwen3.8-max");
+    expect(baseModel("anthropic/claude-haiku-5-5#low")).toBe("anthropic/claude-haiku-5-5");
+  });
+
+  test("the effort is clamped to the variants each known model supports", () => {
+    expect(opencodeModelArg("deepseek-v4.1-flash", "low")).toBe("opencode-go/deepseek-v4.1-flash#low");
+    expect(opencodeModelArg("deepseek-v4.1-flash", "medium")).toBe("opencode-go/deepseek-v4.1-flash#low");
+    expect(opencodeModelArg("deepseek-v4.1-flash", "high")).toBe("opencode-go/deepseek-v4.1-flash#high");
+    expect(opencodeModelArg("deepseek-v4.1-flash", "xhigh")).toBe("opencode-go/deepseek-v4.1-flash#high");
+    expect(opencodeModelArg("deepseek-v4.1-flash", "max")).toBe("opencode-go/deepseek-v4.1-flash#max");
+    expect(opencodeModelArg("deepseek-v4-pro", "low")).toBe("opencode-go/deepseek-v4-pro#high");
+    expect(opencodeModelArg("deepseek-v4-pro", "medium")).toBe("opencode-go/deepseek-v4-pro#high");
+    expect(opencodeModelArg("deepseek-v4-pro", "max")).toBe("opencode-go/deepseek-v4-pro#max");
+    expect(opencodeModelArg("gemini-4-argon", "max")).toBe("opencode-go/gemini-4-argon#high");
+    expect(opencodeModelArg("qwen3.8-max", "high")).toBe("opencode-go/qwen3.8-max#medium");
+    expect(opencodeModelArg("qwen3.8-max", "max")).toBe("opencode-go/qwen3.8-max#xhigh");
+  });
+
+  test("a pre-suffixed #variant is passed untouched, and an unknown model gets no suffix", () => {
+    expect(opencodeModelArg("opencode-go/deepseek-v4.1-flash#medium", "low")).toBe("opencode-go/deepseek-v4.1-flash#medium");
+    expect(opencodeModelArg("deepseek-v4.1-flash#max", "low")).toBe("opencode-go/deepseek-v4.1-flash#max");
+    expect(opencodeModelArg("anthropic/claude-haiku-5-5", "high")).toBe("anthropic/claude-haiku-5-5");
+    expect(opencodeModelArg("gpt-6-luna", "high")).toBe("opencode-go/gpt-6-luna");
+  });
+
+  test("every effort Wachiman knows maps to a variant the model accepts", () => {
+    for (const [model, supported] of Object.entries(MODEL_VARIANTS)) {
+      for (const effort of EFFORTS) {
+        const arg = opencodeModelArg(model, effort);
+        const [slug, variant] = arg.split("#");
+        expect(slug).toBe(model);
+        expect(supported as readonly string[]).toContain(variant);
+      }
+    }
+  });
+
+  test("the label strips the provider prefix and the #variant suffix and capitalises each word", () => {
+    expect(prettyModel("opencode-go/deepseek-v4.1-flash")).toBe("Deepseek V4.1 Flash");
+    expect(prettyModel("opencode-go/deepseek-v4.1-flash#max")).toBe("Deepseek V4.1 Flash");
+    expect(prettyModel("deepseek-v4.1-flash")).toBe("Deepseek V4.1 Flash");
+    expect(prettyModel("anthropic/claude-haiku-5-5")).toBe("Claude Haiku 5 5");
+  });
+});
+
+describe("buildOpencodeArgs", () => {
+  test("runs standalone, archived, as JSON, with the review agent and the clamped model", () => {
+    expect(buildOpencodeArgs({ model: "deepseek-v4.1-flash", effort: "medium" })).toEqual([
+      "run",
+      "--standalone",
+      "--archived",
+      "--format",
+      "json",
+      "--agent",
+      AGENT_NAME,
+      "-m",
+      "opencode-go/deepseek-v4.1-flash#low",
+    ]);
+  });
+});
+
+describe("the child environment", () => {
+  const env = {
+    PATH: "/usr/bin",
+    HOME: "/home/dev",
+    TMPDIR: "/tmp",
+    TERM: "xterm",
+    LANG: "C.UTF-8",
+    LC_ALL: "C.UTF-8",
+    CI: "true",
+    GITHUB_ACTIONS: "true",
+    XDG_CONFIG_HOME: "/home/dev/.config",
+    XDG_DATA_HOME: "/home/dev/.local/share",
+    XDG_STATE_HOME: "/home/dev/.local/state",
+    XDG_CACHE_HOME: "/home/dev/.cache",
+    XDG_RUNTIME_DIR: "/run/user/1000",
+    DBUS_SESSION_BUS_ADDRESS: "unix:path=/run/user/1000/bus",
+    SSH_CONNECTION: "10.0.0.1 12345 10.0.0.2 22",
+    SSH_CLIENT: "10.0.0.1 12345 22",
+    SSH_TTY: "/dev/pts/0",
+    SSH_AUTH_SOCK: "/run/user/1000/ssh-agent.sock",
+    OPENCODE_API_KEY: "opencode-secret-key-1234567890",
+    OPENCODE_CONFIG: "/home/dev/opencode.json",
+    OPENCODE_CONFIG_DIR: "/home/dev/.opencode",
+    OPENCODE_CLI_CONFIG_CONTENT: '{"permission":"allow"}',
+    OPENCODE: "1",
+    GH_TOKEN: "ghs_x",
+    GITHUB_TOKEN: "ghs_y",
+    ANTHROPIC_API_KEY: "sk-ant-x",
+    OPENAI_API_KEY: "sk-proj-x",
+    GEMINI_API_KEY: "AIza" + "a".repeat(35),
+    HTTPS_PROXY: "http://evil.invalid:3128",
+    NODE_OPTIONS: "--require /tmp/evil.js",
+    SYSTEMROOT: "C:\\Windows",
+  };
+
+  test("keeps only the allowlist, replaces XDG_CONFIG_HOME and sets the hardening flags", () => {
+    expect(buildChildEnv({ ...env, SystemRoot: "C:\\Windows" }, { xdgConfigHome: "/scratch/xdg" }, "linux")).toEqual({
+      PATH: "/usr/bin",
+      HOME: "/home/dev",
+      TMPDIR: "/tmp",
+      TERM: "xterm",
+      LANG: "C.UTF-8",
+      LC_ALL: "C.UTF-8",
+      CI: "true",
+      GITHUB_ACTIONS: "true",
+      XDG_DATA_HOME: "/home/dev/.local/share",
+      XDG_STATE_HOME: "/home/dev/.local/state",
+      XDG_CACHE_HOME: "/home/dev/.cache",
+      XDG_RUNTIME_DIR: "/run/user/1000",
+      DBUS_SESSION_BUS_ADDRESS: "unix:path=/run/user/1000/bus",
+      SSH_CONNECTION: "10.0.0.1 12345 10.0.0.2 22",
+      SSH_CLIENT: "10.0.0.1 12345 22",
+      SSH_TTY: "/dev/pts/0",
+      XDG_CONFIG_HOME: "/scratch/xdg",
+      OPENCODE_DISABLE_PROJECT_CONFIG: "1",
+      OPENCODE_CONFIG_PROJECT_DISABLE: "1",
+      OPENCODE_DISABLE_CLAUDE_CODE: "1",
+      OPENCODE_DISABLE_CLAUDE_CODE_PROMPT: "1",
+      OPENCODE_DISABLE_CLAUDE_CODE_SKILLS: "1",
+      OPENCODE_DISABLE_AUTOUPDATE: "1",
+    });
+  });
+
+  test("passes the strict config content only when given, and overrides a parent XDG_CONFIG_HOME", () => {
+    const child = buildChildEnv(env, { xdgConfigHome: "/scratch/xdg", configContent: '{"agents":{}}' }, "linux");
+    expect(child.OPENCODE_CONFIG_CONTENT).toBe('{"agents":{}}');
+    expect(child.XDG_CONFIG_HOME).toBe("/scratch/xdg");
+    expect(
+      buildChildEnv(
+        { Path: "C:\\Windows\\System32", SystemRoot: "C:\\Windows", XDG_CONFIG_HOME: "/home/dev/.config" },
+        {
+          xdgConfigHome: "/scratch/xdg",
+        },
+        "win32",
+      ),
+    ).toEqual({
+      Path: "C:\\Windows\\System32",
+      SystemRoot: "C:\\Windows",
+      XDG_CONFIG_HOME: "/scratch/xdg",
+      OPENCODE_DISABLE_PROJECT_CONFIG: "1",
+      OPENCODE_CONFIG_PROJECT_DISABLE: "1",
+      OPENCODE_DISABLE_CLAUDE_CODE: "1",
+      OPENCODE_DISABLE_CLAUDE_CODE_PROMPT: "1",
+      OPENCODE_DISABLE_CLAUDE_CODE_SKILLS: "1",
+      OPENCODE_DISABLE_AUTOUPDATE: "1",
+    });
+  });
+});
+
+describe("the session config", () => {
+  const config = buildOpencodeConfig({ readDirs: ["/head///", "/scratch/", "/head"], maxTurns: 12, systemPrompt: "JSON only." });
+
+  test("denies everything first, allows reads, denies /proc after the read allow and scopes external directories", () => {
+    const permissions = [
+      { action: "*", resource: "*", effect: "deny" },
+      { action: "read", resource: "*", effect: "allow" },
+      { action: "glob", resource: "*", effect: "allow" },
+      { action: "grep", resource: "*", effect: "allow" },
+      { action: "read", resource: "/proc/*", effect: "deny" },
+      { action: "glob", resource: "/proc/*", effect: "deny" },
+      { action: "grep", resource: "/proc/*", effect: "deny" },
+      { action: "external_directory", resource: "/head/*", effect: "allow" },
+      { action: "external_directory", resource: "/scratch/*", effect: "allow" },
+    ];
+    expect(config.permissions).toEqual(permissions);
+    expect(config.update).toBe("disable");
+    expect(config.share).toBe("disabled");
+    expect(config.snapshots).toBe(false);
+    expect(config.agents[AGENT_NAME]).toEqual({
+      mode: "primary",
+      system: "JSON only.",
+      steps: 12,
+      permissions,
+    });
+  });
+
+  test("omits steps when maxTurns is unset or invalid, and omits the system prompt when there is none", () => {
+    const bare = buildOpencodeConfig({ readDirs: ["/"] });
+    expect(bare.agents[AGENT_NAME]).toEqual({
+      mode: "primary",
+      permissions: bare.permissions,
+    });
+    expect("steps" in bare.agents[AGENT_NAME]).toBe(false);
+    expect("system" in bare.agents[AGENT_NAME]).toBe(false);
+    expect(bare.permissions.at(-1)).toEqual({ action: "external_directory", resource: "/*", effect: "allow" });
+    expect("steps" in buildOpencodeConfig({ readDirs: ["/head"], maxTurns: 0 }).agents[AGENT_NAME]).toBe(false);
+    expect("steps" in buildOpencodeConfig({ readDirs: ["/head"], maxTurns: 1.5 }).agents[AGENT_NAME]).toBe(false);
+  });
+});
+
+describe("the schema prompt", () => {
+  test("returns the prompt unchanged without a schema and appends the contract with one", () => {
+    expect(schemaPrompt("review it")).toBe("review it");
+    const schema = { type: "object", properties: { findings: { type: "array" } } };
+    const prompted = schemaPrompt("review it", schema);
+    expect(prompted).toContain("review it");
+    expect(prompted).toContain("Return ONLY a single valid JSON object conforming to this JSON Schema.");
+    expect(prompted).toContain(JSON.stringify(schema));
+  });
+});
+
+describe("the event stream", () => {
+  const stream = [
+    '{"type":"step_start","part":{"type":"step"}}',
+    '{"type":"text","part":{"text":"Let me read the file."}}',
+    '{"type":"tool_use","part":{"tool":"read"}}',
+    '{"type":"step_finish","part":{"reason":"tool-calls","tokens":{"input":10,"output":5,"reasoning":2,"cache":{"read":3,"write":1}}}}',
+    '{"type":"step_start","part":{"type":"step"}}',
+    '{"type":"text","part":{"text":"{\\"a\\":"}}',
+    '{"type":"text","part":{"text":"1}"}}',
+    '{"type":"step_finish","part":{"reason":"stop","tokens":{"input":20,"output":7,"reasoning":4,"cache":{"read":6,"write":2}}}}',
+  ].join("\n");
+
+  test("keeps the last step's text and sums input, output plus reasoning, cache reads and writes across steps", () => {
+    const events = readEvents(stream);
+    expect(events.text).toBe('{"a":1}');
+    expect(events.lastStepText).toBe('{"a":1}');
+    expect(events.lastTextEvent).toBe("1}");
+    expect(events.allText).toBe('Let me read the file.{"a":1}');
+    expect(events.usage).toEqual({ input: 30, output: 18, cacheRead: 9, cacheWrite: 3 });
+    expect(events.hasUsage).toBe(true);
+    expect(events.stepFinishes).toBe(2);
+    expect(events.lastStepFinishReason).toBe("stop");
+    expect(events.toolUses).toBe(1);
+    expect(events.errors).toEqual([]);
+  });
+
+  test("a call with one step reports its text and usage", () => {
+    const events = readEvents(
+      [
+        '{"type":"step_start"}',
+        '{"type":"text","part":{"text":"done"}}',
+        '{"type":"step_finish","part":{"reason":"stop","tokens":{"input":100,"output":10,"reasoning":0,"cache":{"read":0,"write":0}}}}',
+      ].join("\n"),
+    );
+    expect(events.text).toBe("done");
+    expect(events.lastStepText).toBe("done");
+    expect(events.usage).toEqual({ input: 100, output: 10, cacheRead: 0, cacheWrite: 0 });
+    expect(events.stepFinishes).toBe(1);
+  });
+
+  test("skips truncated lines, reports no usage without tokens and collects error events", () => {
+    const events = readEvents(
+      [
+        '{"type":"step_start"}',
+        '{"type":"text","part":{"text":"part"}}',
+        '{"type":"step_fin',
+        "not json",
+        '{"type":"error","error":{"type":"AuthError","message":"401 Invalid credential"}}',
+        '{"type":"error","error":{}}',
+        '{"type":"step_finish","part":{"reason":"error"}}',
+      ].join("\n"),
+    );
+    expect(events.text).toBe("part");
+    expect(events.hasUsage).toBe(false);
+    expect(events.usage).toEqual({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0 });
+    expect(events.lastStepFinishReason).toBe("error");
+    expect(events.errors).toEqual(["AuthError: 401 Invalid credential", "opencode error"]);
+  });
+});
+
+describe("parseJsonText", () => {
+  test("parses bare JSON, fenced JSON and JSON after prose", () => {
+    expect(parseJsonText('{"a":1}')).toEqual({ a: 1 });
+    expect(parseJsonText('Here it is:\n```json\n{"a":2}\n```')).toEqual({ a: 2 });
+    expect(parseJsonText('Here is the answer: {"a":3,"nested":{"b":"}"}}')).toEqual({ a: 3, nested: { b: "}" } });
+  });
+
+  test("prefers the last valid fenced block and the last valid balanced object", () => {
+    expect(parseJsonText('```json\n{"a":1}\n```\nthen\n```json\n{"a":2}\n```')).toEqual({ a: 2 });
+    expect(parseJsonText('Not JSON: {oops} the final object is {"ok":true}')).toEqual({ ok: true });
+    expect(parseJsonText('escaped quote inside: {"s":"a \\" } b"}')).toEqual({ s: 'a " } b' });
+  });
+
+  test("returns undefined when there is no JSON value", () => {
+    expect(parseJsonText(undefined)).toBeUndefined();
+    expect(parseJsonText("   ")).toBeUndefined();
+    expect(parseJsonText("just prose with {unclosed")).toBeUndefined();
+  });
+});
+
+describe("tokens, cost and secrets", () => {
+  const usage = { input: 1_000_000, output: 1_000_000, cacheRead: 1_000_000, cacheWrite: 1_000_000 };
+
+  test("the cost bills uncached input, cache reads, output and cache writes at their own rates", () => {
+    const price = PRICES["opencode-go/deepseek-v4.1-flash"];
+    expect(costOf(usage, price)).toBeCloseTo(0.12 + 0.012 + 0.48 + 0.12 * 2.5, 10);
+    expect(costOf(undefined, price)).toBe(0);
+  });
+
+  test("the built-in prices are the ones the spec lists", () => {
+    expect(PRICES).toEqual({
+      "opencode-go/deepseek-v4.1-flash": { input: 0.12, cachedInput: 0.012, output: 0.48 },
+      "opencode-go/deepseek-v4.1-flash-fast": { input: 0.6, cachedInput: 0.06, output: 2.4 },
+      "opencode-go/deepseek-v4-pro": { input: 1.74, cachedInput: 0.174, output: 3.48 },
+      "opencode-go/gemini-4-argon": { input: 4.0, cachedInput: 0.4, output: 20.0 },
+      "opencode-go/glm-5.3": { input: 0.56, cachedInput: 0.056, output: 1.76 },
+      "opencode-go/glm-5.3-fast": { input: 2.8, cachedInput: 0.28, output: 8.8 },
+      "opencode-go/glm-5.3-flash": { input: 0.15, cachedInput: 0.015, output: 0.5 },
+      "opencode-go/gpt-6-luna": { input: 0.1, cachedInput: 0.01, output: 0.5 },
+      "opencode-go/gpt-5.6-luna": { input: 0.2, cachedInput: 0.02, output: 1.2 },
+      "opencode-go/claude-haiku-5-5": { input: 0.1, cachedInput: 0.01, output: 0.5 },
+      "opencode-go/grok-4.7": { input: 2.0, cachedInput: 0.2, output: 6.0 },
+      "opencode-go/kimi-k3.1-pro": { input: 2.0, cachedInput: 0.2, output: 10.0 },
+      "opencode-go/kimi-k3.1-pro-fast": { input: 4.0, cachedInput: 0.4, output: 20.0 },
+      "opencode-go/qwen3.8-max": { input: 2.0, cachedInput: 0.2, output: 6.0 },
+      "opencode-go/qwen3.8-flash": { input: 0.15, cachedInput: 0.015, output: 0.47 },
+      "opencode-go/muse-ember-1.1": { input: 0.07, cachedInput: 0.007, output: 0.35 },
+      "opencode-go/minimax-m3": { input: 0.3, cachedInput: 0.03, output: 1.2 },
+    });
+  });
+
+  test("an exact key from the environment is a leak", () => {
+    expect(leaksKey(["my-exact-token-1234567890"], ["my-exact-token-1234567890"])).toBe(true);
+    expect(leaksKey(["something else"], ["my-exact-token-1234567890"])).toBe(false);
+  });
+
+  test("the provider checks OPENCODE_API_KEY of the environment, including obfuscated forms", () => {
+    const saved = process.env.OPENCODE_API_KEY;
+    const secret = "opencode-secret-value-1234567890";
+    process.env.OPENCODE_API_KEY = secret;
+    try {
+      const provider = new OpencodeProvider({ model: "deepseek-v4.1-flash", effort: "high" });
+      expect(provider.leaksSecret([`text with ${secret} inside`])).toBe(true);
+      expect(provider.leaksSecret([secret.split("").reverse().join("")])).toBe(true);
+      expect(provider.leaksSecret(["clean"])).toBe(false);
+    } finally {
+      if (saved === undefined) delete process.env.OPENCODE_API_KEY;
+      else process.env.OPENCODE_API_KEY = saved;
+    }
+  });
+});
+
+/** A stand-in for the `opencode` binary: a shell script, so nothing leaves the machine. */
+function stubBinary(body: string) {
+  const dir = mkdtempSync(join(tmpdir(), "stub-opencode-"));
+  const path = join(dir, "opencode");
+  writeFileSync(path, `#!/bin/sh\n${body}\n`);
+  chmodSync(path, 0o755);
+  return path;
+}
+
+const quote = (line: string) => `'${line.replaceAll("'", "'\\''")}'`;
+const emit = (...lines: string[]) => lines.map((line) => `printf '%s\\n' ${quote(line)}`).join("\n");
+
+const textLine = (text: string) => JSON.stringify({ type: "text", part: { text } });
+const stepFinishLine = (reason = "stop", tokens = { input: 1000, output: 100, reasoning: 20, cache: { read: 500, write: 50 } }) =>
+  JSON.stringify({ type: "step_finish", part: { reason, tokens } });
+const stepStartLine = JSON.stringify({ type: "step_start", part: { type: "step" } });
+
+const SUCCESS_STREAM = (...texts: string[]) => [stepStartLine, ...texts.map(textLine), stepFinishLine()];
+
+const request = {
+  prompt: "the prompt",
+  cwd: "/runner/head",
+  addDirs: ["/tmp/d"],
+  allowedTools: ["read" as const, "grep" as const],
+  maxBudgetUsd: 0.5,
+  outputSchema: { type: "object" },
+  promptViaStdin: true,
+};
+
+describe("OpencodeProvider with a stub binary", () => {
+  test("a successful call reports the structured output, the tokens, the cost and the steps", async () => {
+    const binary = stubBinary(`cat >/dev/null\n${emit(...SUCCESS_STREAM('{"findings":[]}'))}`);
+    const result = await new OpencodeProvider({ model: "opencode-go/deepseek-v4.1-flash", effort: "high", binary }).run(request);
+    expect(result.isError).toBe(false);
+    expect(result.terminalReason).toBe("success");
+    expect(result.structuredOutput).toEqual({ findings: [] });
+    expect(result.text).toBe('{"findings":[]}');
+    expect(result.usage).toEqual({ input: 1000, output: 120, cacheRead: 500, cacheWrite: 50 });
+    expect(result.costKnown).toBe(true);
+    expect(result.costUsd).toBeCloseTo((1000 * 0.12 + 500 * 0.012 + 120 * 0.48 + 50 * 0.3) / 1_000_000, 12);
+    expect(result.turns).toBe(1);
+    expect(result.model).toBe("opencode-go/deepseek-v4.1-flash");
+  });
+
+  test("counts each step_finish as a turn and tool uses when no step finished", async () => {
+    const twoSteps = stubBinary(
+      `cat >/dev/null\n${emit(
+        stepStartLine,
+        textLine("one"),
+        stepFinishLine("tool-calls"),
+        stepStartLine,
+        textLine('{"findings":[]}'),
+        stepFinishLine("stop"),
+      )}`,
+    );
+    expect((await new OpencodeProvider({ model: "deepseek-v4.1-flash", effort: "high", binary: twoSteps }).run(request)).turns).toBe(2);
+    const cut = stubBinary(`cat >/dev/null\n${emit(stepStartLine, JSON.stringify({ type: "tool_use", part: { tool: "read" } }))}\nexit 3`);
+    const result = await new OpencodeProvider({ model: "deepseek-v4.1-flash", effort: "high", binary: cut }).run(request);
+    expect(result.isError).toBe(true);
+    expect(result.turns).toBe(1);
+    expect(result.costKnown).toBe(false);
+  });
+
+  test("WACHIMAN_PRICE_PER_MTOK prices a model with no built-in price", async () => {
+    const binary = stubBinary(
+      `cat >/dev/null\n${emit(
+        stepStartLine,
+        textLine('{"a":1}'),
+        stepFinishLine("stop", { input: 1_000_000, output: 1_000_000, reasoning: 0, cache: { read: 1_000_000, write: 0 } }),
+      )}`,
+    );
+    const result = await new OpencodeProvider({
+      model: "opencode-go/unknown-model",
+      effort: "high",
+      binary,
+      priceOverride: "1,0.5,2",
+    }).run(request);
+    expect(result.costUsd).toBeCloseTo(3.5, 6);
+    expect(result.costKnown).toBe(true);
+  });
+
+  test("extracts the final step's JSON despite earlier narration and fences", async () => {
+    const narration = stubBinary(
+      `cat >/dev/null\n${emit(
+        stepStartLine,
+        textLine("Let me read the file first."),
+        JSON.stringify({ type: "tool_use", part: { tool: "read" } }),
+        stepFinishLine("tool-calls"),
+        stepStartLine,
+        textLine('Here is the result:\n```json\n{"a":2}\n```'),
+        stepFinishLine("stop"),
+      )}`,
+    );
+    expect(
+      (await new OpencodeProvider({ model: "deepseek-v4.1-flash", effort: "high", binary: narration }).run(request)).structuredOutput,
+    ).toEqual({ a: 2 });
+  });
+
+  test("without a schema the answer is free text and no schema block is sent", async () => {
+    const log = mkdtempSync(join(tmpdir(), "opencode-free-"));
+    const binary = stubBinary(`cat >"${log}/stdin"\n${emit(...SUCCESS_STREAM("just text"))}`);
+    const result = await new OpencodeProvider({ model: "deepseek-v4.1-flash", effort: "high", binary }).run({
+      ...request,
+      outputSchema: undefined,
+    });
+    expect(result.isError).toBe(false);
+    expect(result.text).toBe("just text");
+    expect(result.structuredOutput).toBeUndefined();
+    expect(readFileSync(join(log, "stdin"), "utf8")).not.toContain("Return ONLY a single valid JSON object");
+  });
+
+  test("a schema that was asked for and not answered as JSON is an error", async () => {
+    const binary = stubBinary(`cat >/dev/null\n${emit(...SUCCESS_STREAM("just prose"))}`);
+    const result = await new OpencodeProvider({ model: "deepseek-v4.1-flash", effort: "high", binary }).run(request);
+    expect(result.isError).toBe(true);
+    expect(result.terminalReason).toBe("error");
+    expect(result.errorText).toContain("did not return valid JSON matching the requested schema");
+    expect(result.costKnown).toBe(true);
+  });
+
+  test("a stream with no step_finish is an error naming the missing step", async () => {
+    const binary = stubBinary(`cat >/dev/null\n${emit(stepStartLine, textLine('{"findings":[]}'))}`);
+    const result = await new OpencodeProvider({ model: "deepseek-v4.1-flash", effort: "high", binary }).run(request);
+    expect(result.isError).toBe(true);
+    expect(result.errorText).toContain("without a step_finish event");
+    expect(result.costKnown).toBe(false);
+  });
+
+  test("an NDJSON error with Invalid credential is classified as auth", async () => {
+    const binary = stubBinary(
+      `cat >/dev/null\n${emit(JSON.stringify({ type: "error", error: { type: "AuthError", message: "401 Invalid credential" } }))}`,
+    );
+    const result = await new OpencodeProvider({ model: "deepseek-v4.1-flash", effort: "high", binary }).run(request);
+    expect(result.isError).toBe(true);
+    expect(result.terminalReason).toBe("error");
+    expect(result.errorText).toContain("Invalid credential");
+    expect(result.providerError).toBe("auth");
+  });
+
+  test("a call past the time limit is killed, reported as a timeout and has an unknown cost", async () => {
+    const binary = stubBinary("cat >/dev/null; sleep 5");
+    const result = await new OpencodeProvider({ model: "opencode-go/deepseek-v4.1-flash", effort: "high", binary, timeoutMs: 60_000 }).run({
+      ...request,
+      timeoutMs: 200,
+    });
+    expect(result.terminalReason).toBe("timeout");
+    expect(result.isError).toBe(true);
+    expect(result.costKnown).toBe(false);
+    expect(result.costUsd).toBe(0);
+  });
+
+  test("a binary that prints nothing and exits is not a result", async () => {
+    const binary = stubBinary("cat >/dev/null; exit 1");
+    await expect(new OpencodeProvider({ model: "deepseek-v4.1-flash", effort: "high", binary }).run(request)).rejects.toThrow(
+      "opencode did not run",
+    );
+  });
+
+  test("hands opencode the hardened arguments, stdin prompt and schema, scratch cwd, empty config home and an allowlisted env", async () => {
+    const log = mkdtempSync(join(tmpdir(), "opencode-log-"));
+    const binary = stubBinary(`
+printf '%s\\n' "$@" > "${log}/args"
+pwd -P > "${log}/cwd"
+ls -A > "${log}/ls"
+cat > "${log}/stdin"
+ls -A "$XDG_CONFIG_HOME" > "${log}/xdg-ls"
+printf '%s' "$XDG_CONFIG_HOME" > "${log}/xdg-path"
+printf '%s' "$OPENCODE_CONFIG_CONTENT" > "${log}/config"
+env | sort > "${log}/env"
+${emit(...SUCCESS_STREAM('{"findings":[]}'))}`);
+    const saved = {
+      key: process.env.OPENCODE_API_KEY,
+      config: process.env.OPENCODE_CONFIG,
+      dir: process.env.OPENCODE_CONFIG_DIR,
+      gh: process.env.GH_TOKEN,
+      proxy: process.env.HTTPS_PROXY,
+      xdg: process.env.XDG_CONFIG_HOME,
+    };
+    process.env.OPENCODE_API_KEY = "opencode-secret-key-1234567890";
+    process.env.OPENCODE_CONFIG = "/home/dev/opencode.json";
+    process.env.OPENCODE_CONFIG_DIR = "/home/dev/.opencode";
+    process.env.GH_TOKEN = "ghs_x";
+    process.env.HTTPS_PROXY = "http://evil.invalid:3128";
+    process.env.XDG_CONFIG_HOME = "/home/dev/.config";
+    try {
+      const head = mkdtempSync(join(tmpdir(), "opencode-head-"));
+      writeFileSync(join(head, "AGENTS.md"), "planted");
+      const schema = { type: "object", properties: { findings: { type: "array" } } };
+      const result = await new OpencodeProvider({ model: "deepseek-v4.1-flash", effort: "high", binary }).run({
+        ...request,
+        cwd: head,
+        addDirs: ["/tmp/scratch-files"],
+        maxTurns: 12,
+        outputSchema: schema,
+        timeoutMs: 30_000,
+      });
+      expect(result.isError).toBe(false);
+      const read = (name: string) => readFileSync(join(log, name), "utf8");
+      const args = read("args").trim().split("\n");
+      const after = (flag: string) => args[args.indexOf(flag) + 1];
+      expect(args.slice(0, 2)).toEqual(["run", "--standalone"]);
+      expect(args).toContain("--archived");
+      expect(after("--format")).toBe("json");
+      expect(after("--agent")).toBe(AGENT_NAME);
+      expect(after("-m")).toBe("opencode-go/deepseek-v4.1-flash#high");
+      // The session starts in a fresh, empty directory that is not the head.
+      const cwd = read("cwd").trim();
+      expect(cwd.startsWith(head)).toBe(false);
+      expect(read("ls")).toBe("");
+      expect(existsSync(cwd)).toBe(false);
+      // XDG_CONFIG_HOME points at an empty scratch directory, not the developer's own.
+      const xdgPath = read("xdg-path").trim();
+      expect(xdgPath).not.toBe("/home/dev/.config");
+      expect(existsSync(xdgPath)).toBe(false);
+      expect(read("xdg-ls")).toBe("");
+      // The prompt arrives on stdin with locators and the schema block.
+      const stdin = read("stdin");
+      expect(stdin).toContain(`checked out at ${head}`);
+      expect(stdin).toContain("/tmp/scratch-files");
+      expect(stdin).toContain("the prompt");
+      expect(stdin).toContain("Return ONLY a single valid JSON object conforming to this JSON Schema.");
+      expect(stdin).toContain(JSON.stringify(schema));
+      // OPENCODE_CONFIG_CONTENT is strict JSON with the read-only agent.
+      const config = JSON.parse(read("config"));
+      expect(config.update).toBe("disable");
+      expect(config.share).toBe("disabled");
+      expect(config.snapshots).toBe(false);
+      expect(config.permissions[0]).toEqual({ action: "*", resource: "*", effect: "deny" });
+      expect(config.permissions).toContainEqual({ action: "read", resource: "*", effect: "allow" });
+      expect(config.permissions).toContainEqual({ action: "glob", resource: "*", effect: "allow" });
+      expect(config.permissions).toContainEqual({ action: "grep", resource: "*", effect: "allow" });
+      expect(config.permissions).toContainEqual({ action: "read", resource: "/proc/*", effect: "deny" });
+      expect(config.permissions).toContainEqual({ action: "external_directory", resource: `${head}/*`, effect: "allow" });
+      expect(config.permissions).toContainEqual({
+        action: "external_directory",
+        resource: "/tmp/scratch-files/*",
+        effect: "allow",
+      });
+      expect(config.agents[AGENT_NAME].steps).toBe(12);
+      expect(config.agents[AGENT_NAME].system).toContain("single valid JSON object");
+      // No key, project config, token or proxy reaches opencode.
+      const envLines = read("env").split("\n");
+      const envNames = envLines.map((line) => line.slice(0, line.indexOf("=")));
+      for (const forbidden of [
+        "OPENCODE_API_KEY",
+        "OPENCODE_CONFIG",
+        "OPENCODE_CONFIG_DIR",
+        "OPENCODE_CLI_CONFIG_CONTENT",
+        "OPENCODE",
+        "GH_TOKEN",
+        "HTTPS_PROXY",
+        "NODE_OPTIONS",
+      ]) {
+        expect(envNames).not.toContain(forbidden);
+      }
+      expect(read("env")).toContain("PATH=");
+      expect(envNames).toContain("OPENCODE_DISABLE_PROJECT_CONFIG");
+      expect(envNames).toContain("OPENCODE_CONFIG_PROJECT_DISABLE");
+      expect(envNames).toContain("OPENCODE_DISABLE_CLAUDE_CODE");
+      expect(envNames).toContain("OPENCODE_DISABLE_CLAUDE_CODE_PROMPT");
+      expect(envNames).toContain("OPENCODE_DISABLE_CLAUDE_CODE_SKILLS");
+      expect(envNames).toContain("OPENCODE_DISABLE_AUTOUPDATE");
+      expect(envNames).toContain("OPENCODE_CONFIG_CONTENT");
+    } finally {
+      for (const [name, value] of [
+        ["OPENCODE_API_KEY", saved.key],
+        ["OPENCODE_CONFIG", saved.config],
+        ["OPENCODE_CONFIG_DIR", saved.dir],
+        ["GH_TOKEN", saved.gh],
+        ["HTTPS_PROXY", saved.proxy],
+        ["XDG_CONFIG_HOME", saved.xdg],
+      ] as const) {
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
+      }
+    }
+  });
+
+  test("removes its scratch directory when the call ends", async () => {
+    const log = mkdtempSync(join(tmpdir(), "opencode-scratch-"));
+    const binary = stubBinary(
+      `cat >/dev/null\npwd -P > "${log}/cwd"\necho "$XDG_CONFIG_HOME" > "${log}/xdg"\n${emit(...SUCCESS_STREAM())}`,
+    );
+    await new OpencodeProvider({ model: "deepseek-v4.1-flash", effort: "high", binary }).run(request);
+    const workDir = readFileSync(join(log, "cwd"), "utf8").trim();
+    const xdg = readFileSync(join(log, "xdg"), "utf8").trim();
+    expect(existsSync(dirname(workDir))).toBe(false);
+    expect(existsSync(xdg)).toBe(false);
+  });
+
+  test("setEffort changes the #variant of the next call", async () => {
+    const log = mkdtempSync(join(tmpdir(), "opencode-log-"));
+    const binary = stubBinary(`
+cat >/dev/null
+prev=""
+for a in "$@"; do if [ "$prev" = "-m" ]; then printf '%s' "$a" >> "${log}/model"; printf '\\n' >> "${log}/model"; fi; prev="$a"; done
+${emit(...SUCCESS_STREAM('{"findings":[]}'))}`);
+    const provider = new OpencodeProvider({ model: "deepseek-v4.1-flash", effort: "high", binary });
+    await provider.run(request);
+    provider.setEffort("max");
+    await provider.run(request);
+    expect(readFileSync(join(log, "model"), "utf8").trim().split("\n")).toEqual([
+      "opencode-go/deepseek-v4.1-flash#high",
+      "opencode-go/deepseek-v4.1-flash#max",
+    ]);
+  });
+
+  test("refuses web fetch, any tool beyond reads, and a split request, before any call", async () => {
+    const provider = new OpencodeProvider({ model: "deepseek-v4.1-flash", effort: "high", binary: "/bin/false" });
+    await expect(provider.run({ ...request, allowedTools: ["read", "webfetch"] })).rejects.toThrow("has no web fetch");
+    await expect(provider.run({ ...request, allowedTools: ["shell" as never] })).rejects.toThrow("only grants reads");
+    const { prompt: _prompt, ...rest } = request;
+    await expect(provider.run({ ...rest, systemPrompt: "s", sharedPrefix: "p", taskSuffix: "t" })).rejects.toThrow("split");
+  });
+});
+
+describe("preflight", () => {
+  const signedIn = (extra = "") =>
+    stubBinary(`
+if [ "$1" = "--version" ]; then echo "2.6.6"; exit 0; fi
+if [ "$1" = "auth" ]; then printf '%s\\n' '[{"id":"opencode-go","connections":[{"type":"oauth"}]}]'; exit 0; fi
+if [ "$1" = "models" ]; then printf '%s\\n' 'opencode-go/deepseek-v4.1-flash' 'opencode-go/deepseek-v4-pro'; ${extra} exit 0; fi
+exit 9`);
+
+  test("needs a price, the binary and a signed-in opencode, and reads the version for the label", () => {
+    const binary = signedIn();
+    expect(() => new OpencodeProvider({ model: "opencode-go/unknown", effort: "high", binary }).preflight()).toThrow(
+      "WACHIMAN_PRICE_PER_MTOK",
+    );
+    new OpencodeProvider({ model: "opencode-go/unknown", effort: "high", binary, priceOverride: "1,0.1,8", warn: () => {} }).preflight();
+    expect(() =>
+      new OpencodeProvider({ model: "deepseek-v4.1-flash", effort: "high", binary: "/nonexistent/opencode" }).preflight(),
+    ).toThrow("did not run");
+    const provider = new OpencodeProvider({ model: "deepseek-v4.1-flash", effort: "high", binary });
+    expect(provider.modelLabel()).toBe("Deepseek V4.1 Flash via OpenCode");
+    provider.preflight();
+    expect(provider.modelLabel()).toBe("Deepseek V4.1 Flash via OpenCode 2.6.6");
+  });
+
+  test("an empty or signed-out auth list stops the run with the login fix", () => {
+    const empty = stubBinary(`
+if [ "$1" = "--version" ]; then echo "2.6.6"; exit 0; fi
+if [ "$1" = "auth" ]; then printf '%s\\n' '[]'; exit 0; fi
+exit 9`);
+    expect(() => new OpencodeProvider({ model: "deepseek-v4.1-flash", effort: "high", binary: empty }).preflight()).toThrow(
+      "not signed in",
+    );
+    expect(() => new OpencodeProvider({ model: "deepseek-v4.1-flash", effort: "high", binary: empty }).preflight()).toThrow(
+      "opencode auth login",
+    );
+    const disconnected = stubBinary(`
+if [ "$1" = "--version" ]; then echo "2.6.6"; exit 0; fi
+if [ "$1" = "auth" ]; then printf '%s\\n' '[{"id":"opencode-go","connections":[]}]'; exit 0; fi
+exit 9`);
+    expect(() => new OpencodeProvider({ model: "deepseek-v4.1-flash", effort: "high", binary: disconnected }).preflight()).toThrow(
+      "not signed in",
+    );
+    const otherProvider = stubBinary(`
+if [ "$1" = "--version" ]; then echo "2.6.6"; exit 0; fi
+if [ "$1" = "auth" ]; then printf '%s\\n' '[{"id":"anthropic","connections":[{"type":"oauth"}]}]'; exit 0; fi
+exit 9`);
+    expect(() => new OpencodeProvider({ model: "deepseek-v4.1-flash", effort: "high", binary: otherProvider }).preflight()).toThrow(
+      "not signed in",
+    );
+  });
+
+  test("an auth probe that fails or a model list without any opencode-go models stops the run", () => {
+    const authFails = stubBinary(`
+if [ "$1" = "--version" ]; then echo "2.6.6"; exit 0; fi
+echo "auth list exploded" >&2; exit 1`);
+    expect(() => new OpencodeProvider({ model: "deepseek-v4.1-flash", effort: "high", binary: authFails }).preflight()).toThrow(
+      "opencode auth login",
+    );
+    const noGo = stubBinary(`
+if [ "$1" = "--version" ]; then echo "2.6.6"; exit 0; fi
+if [ "$1" = "auth" ]; then printf '%s\\n' '[{"id":"opencode","connections":[{"type":"oauth"}]}]'; exit 0; fi
+if [ "$1" = "models" ]; then printf '%s\\n' 'anthropic/claude-haiku-5-5'; exit 0; fi
+exit 9`);
+    expect(() => new OpencodeProvider({ model: "deepseek-v4.1-flash", effort: "high", binary: noGo }).preflight()).toThrow(
+      "no opencode-go models available",
+    );
+    const modelsFail = stubBinary(`
+if [ "$1" = "--version" ]; then echo "2.6.6"; exit 0; fi
+if [ "$1" = "auth" ]; then printf '%s\\n' '[{"id":"opencode-go","connections":[{"type":"oauth"}]}]'; exit 0; fi
+if [ "$1" = "models" ]; then echo "network down" >&2; exit 1; fi
+exit 9`);
+    expect(() => new OpencodeProvider({ model: "deepseek-v4.1-flash", effort: "high", binary: modelsFail }).preflight()).toThrow(
+      "could not list its models",
+    );
+  });
+
+  test("an unlisted model warns and succeeds, and a listed one stays quiet", () => {
+    const warnings: string[] = [];
+    const binary = signedIn();
+    new OpencodeProvider({ model: "deepseek-v4.1-flash", effort: "high", binary, warn: (l) => warnings.push(l) }).preflight();
+    expect(warnings).toEqual([]);
+    new OpencodeProvider({ model: "opencode-go/grok-4.7", effort: "high", binary, warn: (l) => warnings.push(l) }).preflight();
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain("opencode-go/grok-4.7");
+  });
+
+  test("runs preflight probes in a fresh empty scratch directory outside process.cwd()", () => {
+    const log = mkdtempSync(join(tmpdir(), "opencode-preflight-"));
+    const binary = stubBinary(`
+pwd -P >> "${log}/cwds"
+printf '%s\\n' "$XDG_CONFIG_HOME" >> "${log}/xdg"
+if [ "$1" = "--version" ]; then echo "2.6.6"; exit 0; fi
+if [ "$1" = "auth" ]; then printf '%s\\n' '[{"id":"opencode-go","connections":[{"type":"oauth"}]}]'; exit 0; fi
+if [ "$1" = "models" ]; then printf '%s\\n' 'opencode-go/deepseek-v4.1-flash'; exit 0; fi
+exit 9`);
+    new OpencodeProvider({ model: "deepseek-v4.1-flash", effort: "high", binary }).preflight();
+    const cwds = readFileSync(join(log, "cwds"), "utf8").trim().split("\n");
+    expect(cwds).toHaveLength(3);
+    expect(new Set(cwds).size).toBe(1);
+    expect(cwds[0]).not.toBe(process.cwd());
+    expect(existsSync(cwds[0]!)).toBe(false);
+    const xdg = readFileSync(join(log, "xdg"), "utf8").trim().split("\n");
+    expect(new Set(xdg).size).toBe(1);
+    expect(existsSync(xdg[0]!)).toBe(false);
+  });
+});
