@@ -1,0 +1,141 @@
+# OpenCode adapter (OpenCode Go)
+
+`WACHIMAN_PROVIDER=opencode`. Implemented in `src/providers/opencode.ts`. It runs the OpenCode CLI
+(`opencode`) once per batch, so a model on your OpenCode Go subscription reads the change. Default
+model: `opencode-go/deepseek-v4.1-flash`; default verifier: `opencode-go/deepseek-v4.1-flash`.
+Decision record: [providers](../features/providers.md).
+
+> **`wachiman local` and `wachiman ask` only.** The adapter runs on your signed-in `opencode` (an
+> OpenCode Go subscription, `auth: "subscription"`). There is no API-key route yet:
+> `getProvider("opencode")` outside a local run stops with a usage error, and the reusable workflow
+> installs neither `opencode` nor a key. A direct OpenCode API provider is a separate, later
+> adapter; that is why this one is named for the CLI and not for one billing plan.
+
+> **Verified against opencode v2.6.6 on Linux.** `opencode auth list --standalone --format json`,
+> `opencode models --standalone`, `opencode run --standalone --archived --format json`, the stdin
+> prompt transport, the `step_start`/`text`/`tool_use`/`step_finish`/`error` NDJSON stream,
+> per-step text extraction for `outputSchema`, `#variant` model slugs, token and API-equivalent cost
+> accounting, the version in `modelLabel`, and end-to-end `wachiman local` and `wachiman ask`
+> reviews were exercised on a signed-in `opencode` session.
+
+Requirements: the `opencode` binary on the `PATH`, a signed-in session (`opencode auth login`), and
+an active OpenCode Go subscription. `preflight()` stops the run before any call if the model has no
+known price, `opencode --version` does not answer, `opencode auth list --standalone --format json`
+fails or lists no signed-in `opencode`/`opencode-go` connection, or `opencode models --standalone`
+fails or (for an `opencode-go/` model) lists no `opencode-go/` models. It warns, and goes on, when
+`opencode models --standalone` does not list the exact slug the run will ask for.
+
+## How a call runs
+
+```
+opencode run --standalone --archived --format json --agent wachiman-reviewer -m <model>
+```
+
+- The prompt goes through stdin, never a positional argument, so a large diff never exceeds argv.
+  Stdout is NDJSON: `step_start`, `text`, `tool_use`, `step_finish` (with `reason` and `tokens`),
+  and `error`. Only exit 0 with no error events and at least one `step_finish` is a success. A
+  stream that ends before a `step_finish` is an error with an unknown cost.
+- `--standalone` runs a private server instead of the background service, which would ignore the
+  environment and config overrides. `--archived` keeps the session out of session lists.
+- The CLI has no `--json-schema` flag in v2.6.6. When `outputSchema` is set, the JSON Schema
+  contract is appended to the prompt and the agent's system line asks for only a JSON object. The
+  answer is read from the last step's text: the adapter resets the per-step text on each
+  `step_start`, so intermediate tool narration cannot break extraction, then tries the whole step
+  text, the last fenced block, and the last balanced `{ ... }` object. A schema that was asked for
+  and not answered is an error.
+- `WACHIMAN_MAX_TURNS` becomes the session agent's `steps` cap
+  (`agents.wachiman-reviewer.steps`). Turns are the finished `step_finish` events, else the tool
+  uses (at least 1).
+
+## Why it is hardened differently
+
+Like Antigravity, `opencode` reads through its own file tools; the session config denies everything
+else and the adapter pins what stays reachable.
+
+| Measure | How | What it stops |
+| --- | --- | --- |
+| Standalone mode | `--standalone --archived --format json --agent wachiman-reviewer` | A background service that would ignore environment and config overrides; session clutter |
+| Empty scratch config home | `XDG_CONFIG_HOME` points at a fresh empty scratch directory; `HOME` and `XDG_DATA_HOME` are kept so `opencode` finds the OAuth sign-in database (`opencode.db`) | User config, plugins and instructions; losing the sign-in |
+| No project loading | `OPENCODE_DISABLE_PROJECT_CONFIG`, `OPENCODE_CONFIG_PROJECT_DISABLE`, `OPENCODE_DISABLE_CLAUDE_CODE`, `OPENCODE_DISABLE_CLAUDE_CODE_PROMPT`, `OPENCODE_DISABLE_CLAUDE_CODE_SKILLS` and `OPENCODE_DISABLE_AUTOUPDATE` set to `1` | Project config, skills, `AGENTS.md`, Claude Code rules and auto-updates |
+| Session config | Strict JSON `OPENCODE_CONFIG_CONTENT` denies everything by default, allows `read`/`glob`/`grep`, denies `/proc/*` after the read allow, and allows `external_directory` only for the head and the extra readable directories with a trailing `/*` (`${dir}/*`), plus each directory's real path when it differs (symlinks such as macOS `/tmp` -> `/private/tmp`) | Shell, writes, MCP tools, the network and similarly named sibling directories |
+| Start outside the head | The working directory is a fresh empty scratch directory; the prompt names the head's absolute path | Project config, skills and `AGENTS.md` loading from the reviewed branch |
+| Allowlisted environment | `PATH`, `HOME`, `TMPDIR`, `TERM`, `LANG`, `LC_*`, `CI`, `GITHUB_ACTIONS`, the `XDG_*` data/state/cache/runtime directories, `DBUS_SESSION_BUS_ADDRESS`, `SSH_CONNECTION`/`SSH_CLIENT`/`SSH_TTY`, and the Windows basics on Windows | `OPENCODE_API_KEY`, `OPENCODE_CONFIG`, `OPENCODE_CONFIG_DIR`, `GH_TOKEN`, `SSH_AUTH_SOCK`, proxies, `NODE_OPTIONS` |
+| No web fetch | A request for `webfetch` is refused before the call, as in Codex | Network |
+| Key in output | `leaksSecret`: the exact `OPENCODE_API_KEY` value (and its obfuscated forms) | Posting a key |
+| Time limit | `WACHIMAN_CALL_TIMEOUT_S` per call, then `SIGKILL` | A call that never ends; there is no dollar cap |
+
+If `OPENCODE_API_KEY` is set in the environment, `wachiman local` prints a note that it is not used.
+
+## Models, variants, effort and cost
+
+A bare model name is qualified with the OpenCode Go prefix: `deepseek-v4.1-flash` becomes
+`opencode-go/deepseek-v4.1-flash`. An explicit `<provider>/<model>` is kept as written.
+
+For models the adapter knows, the effort is appended as a `#variant` suffix and clamped to the
+variants the model accepts, so an unsupported variant never fails with `provider.no-route`. A slug
+that already carries a `#variant` is passed untouched, and a model the adapter does not know is
+passed without a suffix.
+
+| Model | Accepted `#variant` values | Example for `high` / `medium` |
+| --- | --- | --- |
+| `opencode-go/deepseek-v4.1-flash` | `low`, `high`, `max` | `#high` / `#low` |
+| `opencode-go/deepseek-v4.1-flash-fast` | `low`, `high`, `max` | `#high` / `#low` |
+| `opencode-go/deepseek-v4-pro` | `high`, `max` | `#high` / `#high` |
+| `opencode-go/gemini-4-argon` | `low`, `medium`, `high` | `#high` / `#medium` |
+| `opencode-go/glm-5.3`, `opencode-go/glm-5.3-fast`, `opencode-go/glm-5.3-flash` | `low`, `high`, `max` | `#high` / `#low` |
+| `opencode-go/grok-4.7` | `low`, `medium`, `high`, `xhigh` | `#high` / `#medium` |
+| `opencode-go/kimi-k3.1-pro`, `opencode-go/kimi-k3.1-pro-fast` | `low`, `high`, `max` | `#high` / `#low` |
+| `opencode-go/qwen3.8-max`, `opencode-go/qwen3.8-flash` | `low`, `medium`, `xhigh` | `#medium` / `#medium` |
+| `opencode-go/muse-ember-1.1`, `opencode-go/claude-haiku-5-5`, `opencode-go/beam-contributor` | `low`, `medium`, `high`, `xhigh`, `max` | `#high` / `#medium` |
+| Any other model | none | no suffix |
+
+`medium` clamps to `low` on `deepseek-v4.1-flash` (and `deepseek-v4.1-flash-fast`), because that
+model accepts no `medium` variant. `low` clamps to `high` on `deepseek-v4-pro`.
+
+The effort defaults to `high`. `WACHIMAN_EFFORT=auto` or `effort: auto` in `.wachiman.yml` is an
+opt-in that works in `wachiman local` through `setEffort`, with the same rule as every provider
+([Antigravity](antigravity.md#adaptive-effort-effort-auto)); unlike Antigravity, OpenCode does not
+default to `auto`.
+
+Tokens are priced after the call from the table in `src/providers/opencode.ts` (USD per million
+tokens: input, cached input, output). `tokens.input` is the uncached input count, `tokens.output`
+and `tokens.reasoning` are combined as billable output, `cache.read` is priced as cached input and
+`cache.write` at its own rate, summed across `step_finish` events.
+
+| Model | Input | Cached input | Output |
+| --- | --- | --- | --- |
+| `opencode-go/deepseek-v4.1-flash` | 0.12 | 0.012 | 0.48 |
+| `opencode-go/deepseek-v4.1-flash-fast` | 0.60 | 0.06 | 2.40 |
+| `opencode-go/deepseek-v4-pro` | 1.74 | 0.174 | 3.48 |
+| `opencode-go/gemini-4-argon` | 4.00 | 0.40 | 20.00 |
+| `opencode-go/glm-5.3` | 0.56 | 0.056 | 1.76 |
+| `opencode-go/glm-5.3-fast` | 2.80 | 0.28 | 8.80 |
+| `opencode-go/glm-5.3-flash` | 0.15 | 0.015 | 0.50 |
+| `opencode-go/gpt-6-luna` | 0.10 | 0.01 | 0.50 |
+| `opencode-go/gpt-5.6-luna` | 0.20 | 0.02 | 1.20 |
+| `opencode-go/claude-haiku-5-5` | 0.10 | 0.01 | 0.50 |
+| `opencode-go/grok-4.7` | 2.00 | 0.20 | 6.00 |
+| `opencode-go/kimi-k3.1-pro` | 2.00 | 0.20 | 10.00 |
+| `opencode-go/kimi-k3.1-pro-fast` | 4.00 | 0.40 | 20.00 |
+| `opencode-go/qwen3.8-max` | 2.00 | 0.20 | 6.00 |
+| `opencode-go/qwen3.8-flash` | 0.15 | 0.015 | 0.47 |
+| `opencode-go/muse-ember-1.1` | 0.07 | 0.007 | 0.35 |
+| `opencode-go/minimax-m3` | 0.30 | 0.03 | 1.20 |
+
+Another model needs `WACHIMAN_PRICE_PER_MTOK=<input>,<cached>,<output>`, the same override Codex and
+Antigravity use. The figure is an API-price estimate, not a bill; a call that timed out or ended
+without a `step_finish` with tokens reports an unknown cost.
+
+## What is not covered
+
+- The footer's estimate note still reads "Claude subscription"; the wording is shared across
+  subscription providers.
+- `--archived` keeps sessions out of session lists, but `opencode` v2.6.6 has no no-persistence flag,
+  so archived session metadata is still recorded in `opencode.db`.
+- `opencode` may have more tools than the deny list names. The session config denies everything by
+  default, so a new tool is denied until it is explicitly allowed; reads are the only grants.
+- There is no CI route yet: no workflow installer and no `OPENCODE_API_KEY` credential handling.
+- `wachiman doctor` still checks the Claude profile even when `WACHIMAN_PROVIDER=opencode` is set
+  (settings prints the OpenCode model/effort default, while `profile`/`auth` check `claude`).
+- Web fetch (`--allow-web-fetch`), `--exec`, the split static system prompt and
+  `WACHIMAN_K9_PROVIDERS` are not supported on OpenCode.

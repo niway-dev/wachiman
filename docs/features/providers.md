@@ -1,7 +1,7 @@
 ---
 title: Model providers
-description: The adapter boundary behind every review, and the CLI adapters that do the reading: Claude Code, Codex and Antigravity (Gemini, local only).
-lastVerified: 2026-12-16
+description: The adapter boundary behind every review, and the CLI adapters that do the reading: Claude Code, Codex, Antigravity (Gemini, local only) and OpenCode (OpenCode Go, local only).
+lastVerified: 2026-12-20
 paths:
   - src/providers
   - src/local.ts
@@ -11,10 +11,12 @@ paths:
 
 Every review hands its reading work to one agent CLI, chosen with `WACHIMAN_PROVIDER`. `claude-code`
 (the default) runs `claude -p`. `codex` runs `codex exec`. `antigravity` runs `agy` on your Gemini
-subscription and works in `wachiman local` and `ask` only. Filtering,
+subscription and works in `wachiman local` and `ask` only. `opencode` runs `opencode` on your
+OpenCode Go subscription and works in `wachiman local` and `ask` only. Filtering,
 risk, batches, retries, budgets and posting do not change with the provider. The hardening, the
 cost rules and the setup of each adapter are in [Claude Code](../providers/claude-code.md) and
-[Codex](../providers/codex.md) and [Antigravity](../providers/antigravity.md); this page keeps the rules that hold across both and the Claude Code
+[Codex](../providers/codex.md) and [Antigravity](../providers/antigravity.md) and
+[OpenCode](../providers/opencode.md); this page keeps the rules that hold across all four and the Claude Code
 CI credential. What only Codex does is in [Codex provider](codex-provider.md). Codex exists because a
 reviewer from the author's model family shares its blind spots ([record](../research/2026-12-11-providers-record.md#why-a-second-provider-2026-10-26)).
 Two providers combined on one pull request, and other OpenAI-compatible or local models, are non-goals.
@@ -33,7 +35,9 @@ Two providers combined on one pull request, and other OpenAI-compatible or local
    asks for `webfetch`. The output schema goes in as `--output-schema`, and the answer is read from
    `--output-last-message`; when a schema is set, the answer must parse as JSON or the call fails.
    The session starts in an empty scratch directory (`--cd`), so the prompt gives the head's
-   absolute path for the model to read by.
+   absolute path for the model to read by. Antigravity and OpenCode also refuse `webfetch`, carry
+   the read-only rules in their session settings, and take the schema in the prompt because their
+   CLIs have no schema flag here.
 5. The adapter returns a `ProviderResult`: the parsed answer or text, cost, token usage, and a
    `terminalReason` of `success`, `budget`, `turns`, `timeout` or `error`.
 6. Before posting, the engine runs a two-layer credential guard (`src/secrets.ts`): `leaksSecret` plus
@@ -46,20 +50,21 @@ Two providers combined on one pull request, and other OpenAI-compatible or local
    `review.yml` declares both secrets with `required: false` and passes the token wherever it passes
    the key. `templates/wachiman-review-caller.yml` passes both; `templates/caller-workflow.yml` carries
    the token as a commented alternative line.
-8. `wachiman local` uses the signed-in CLI (`auth: "subscription"`) in place of an API key. K9 units
-   can also run on Codex, but only in local mode.
+8. `wachiman local` uses the signed-in CLI (`auth: "subscription"`) in place of an API key for
+   Codex, Antigravity and OpenCode. K9 units can also run on Codex, but only in local mode.
 
 ## Modes & flags
 
 | Flag / Mode | Default | Precedence & scope | What changes when ON | Retire when |
 | --- | --- | --- | --- | --- |
-| `WACHIMAN_PROVIDER` | `claude-code` | Environment. The reusable workflows pass their `provider` input through | `codex` selects the Codex adapter and its default model, `gpt-6.1-sol`; `antigravity` selects `agy` and `gemini-4-neon` (local only) | Not retired: it is the selector |
-| `WACHIMAN_MODEL` | `claude-sonnet-5-5` (Claude Code), `gpt-6.1-sol` (Codex), `gemini-4-neon` (Antigravity) | Environment, then the per-provider default in `DEFAULT_MODELS` | Sets the model the call runs on and the footer names | Not retired |
-| `WACHIMAN_EFFORT` | `high`; `auto` on Antigravity in a local run | Environment. Passed to the CLI, except that the Antigravity adapter clamps it to what the model family accepts | Reasoning effort. `auto` (also `effort: auto` in `.wachiman.yml`) picks it from the size and risk of the change in `wachiman local`; see [Antigravity](../providers/antigravity.md#adaptive-effort-effort-auto) | Not retired |
+| `WACHIMAN_PROVIDER` | `claude-code` | Environment. The reusable workflows pass their `provider` input through | `codex` selects the Codex adapter and its default model, `gpt-6.1-sol`; `antigravity` selects `agy` and `gemini-4-neon` (local only); `opencode` selects `opencode` and `opencode-go/deepseek-v4.1-flash` (local only) | Not retired: it is the selector |
+| `WACHIMAN_MODEL` | `claude-sonnet-5-5` (Claude Code), `gpt-6.1-sol` (Codex), `gemini-4-neon` (Antigravity), `opencode-go/deepseek-v4.1-flash` (OpenCode) | Environment, then the per-provider default in `DEFAULT_MODELS` | Sets the model the call runs on and the footer names | Not retired |
+| `WACHIMAN_EFFORT` | `high`; `auto` on Antigravity in a local run | Environment. Passed to the CLI, except that the Antigravity and OpenCode adapters clamp it to what the model family accepts (OpenCode appends a `#variant` suffix) | Reasoning effort. `auto` (also `effort: auto` in `.wachiman.yml`) picks it from the size and risk of the change in `wachiman local`; see [Antigravity](../providers/antigravity.md#adaptive-effort-effort-auto) and [OpenCode](../providers/opencode.md#models-variants-effort-and-cost) | Not retired |
 | `CLAUDE_CODE_OAUTH_TOKEN` | unset | Claude Code only. Wins over `ANTHROPIC_API_KEY` when set | Bills the call to a subscription token from `claude setup-token` | Not retired |
 
 Codex-only flags (`WACHIMAN_PRICE_PER_MTOK`, the Codex dry run, `WACHIMAN_K9_PROVIDERS`) are in
 [Codex provider](codex-provider.md#modes--flags); local Codex is in [local review on Codex](local-codex.md#modes--flags).
+`WACHIMAN_PRICE_PER_MTOK` also prices Antigravity and OpenCode models that have no built-in price.
 
 ## Contracts
 
@@ -88,6 +93,34 @@ Codex-only flags (`WACHIMAN_PRICE_PER_MTOK`, the Codex dry run, `WACHIMAN_K9_PRO
 - **Antigravity is local only, and named for the CLI.** `agy` has no API-key mode here, and a direct
   Gemini API adapter would need its own isolation and key handling. *Rejected:* a `gemini` provider
   that later changes meaning. *Reopen when:* the owner wants Gemini reviews in CI.
+- **OpenCode is local only, and named for the CLI.** The adapter runs on the signed-in `opencode`
+  on an OpenCode Go subscription (`auth: "subscription"`), in `wachiman local` and `wachiman ask`
+  only; there is no CI route yet. Naming it `opencode` rather than for one billing plan leaves room
+  for another subscription plan on the same CLI. *Rejected:* an `opencode-go` provider name that
+  couples the selector to one plan, or adding the workflow installer and `OPENCODE_API_KEY` route
+  in the same change. *Reopen when:* the owner wants OpenCode reviews in CI.
+- **OpenCode defaults to `opencode-go/deepseek-v4.1-flash` for the review and the verifier, with
+  `high` effort and clamped `#variant` suffixes.** Bare model names are qualified with the
+  `opencode-go/` prefix; an explicit `<provider>/<model>` or pre-suffixed `#variant` is kept. A
+  known model's effort is clamped to the variants it accepts (`medium` becomes `low` on
+  `deepseek-v4.1-flash`), and an unknown model is passed without a suffix so an unsupported
+  variant never fails with `provider.no-route`. `auto` works through `setEffort` when opted in but
+  is not the default, because DeepSeek V4.1 Flash has no `medium` variant and auto would clamp
+  medium changes to `low`. A `.wachiman.yml` model that is not an OpenCode model is skipped, as
+  with Antigravity. *Rejected:* defaulting OpenCode to `auto`, or passing an unclamped `#medium`.
+  *Reopen when:* the default OpenCode Go model changes, DeepSeek V4.1 Flash gains a `medium`
+  variant, or quota pressure calls for an `auto` default.
+- **OpenCode hardening relies on `--standalone`, a scratch config home and strict
+  `OPENCODE_CONFIG_CONTENT`.** Each call starts in an empty scratch `cwd` with an empty scratch
+  `XDG_CONFIG_HOME` (keeping `HOME`/`XDG_DATA_HOME` for the OAuth `opencode.db`), disables project,
+  Claude Code and auto-update loaders, and passes a deny-all session config that allows only
+  `read`/`glob`/`grep`, denies `/proc/*`, and scopes `external_directory` to `${dir}/*` for the head
+  and extra readable directories plus each directory's real path for symlinks. The child gets an
+  allowlisted environment without `OPENCODE_API_KEY`, `GH_TOKEN`, `SSH_AUTH_SOCK`, proxies or
+  `NODE_OPTIONS`; `webfetch` is refused; `leaksSecret` checks the exact `OPENCODE_API_KEY` value
+  (and obfuscated forms); a timeout kills the child with `SIGKILL`. *Rejected:* running in the
+  pull request's head `cwd` or using `--agent plan` (which allows shell and web fetch). *Reopen
+  when:* OpenCode adds a native read-only sandbox flag or a no-session-persistence mode.
 - **One adapter interface with one method, `run`.** The engine keeps every review rule and each
   adapter brings its own sandbox, output path and cost. *Rejected:* a plugin system (more surface than
   two adapters need) and an engine-owned agent loop over the OpenAI Responses API (the engine would

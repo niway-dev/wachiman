@@ -92,7 +92,7 @@ call: it fails when a source file with a network call site is not cited in the t
 or when a URL host in the source is not named in this section. The test scans `src`, `bin`,
 `scripts` and `templates`; the rows for `.github/workflows` are kept by hand.
 
-`wachiman local --allow-web-fetch` also uses the web row below, and `wachiman local` and `wachiman ask` on your laptop otherwise use only the first two rows below (or the `codex` row instead of the first, with `WACHIMAN_PROVIDER=codex`; with `WACHIMAN_K9_PROVIDERS` set, `wachiman local` also uses the `codex` row for the K9 units it names, and the rest still use the first), plus the usage-summary row if you opted in. `wachiman local` will also use the TypeSafe row, after you opt in to the ranker. They never call the GitHub API, `gh` or the ledger. `wachiman setup` (not `local` or `ask`) can download ripgrep from github.com, see the ripgrep row below.
+`wachiman local --allow-web-fetch` also uses the web row below, and `wachiman local` and `wachiman ask` on your laptop otherwise use only the first two rows below (or the `codex` row instead of the first, with `WACHIMAN_PROVIDER=codex`, or the `agy` row with `WACHIMAN_PROVIDER=antigravity`, or the `opencode` row with `WACHIMAN_PROVIDER=opencode`; with `WACHIMAN_K9_PROVIDERS` set, `wachiman local` also uses the `codex` row for the K9 units it names, and the rest still use the first), plus the usage-summary row if you opted in. `wachiman local` will also use the TypeSafe row, after you opt in to the ranker. They never call the GitHub API, `gh` or the ledger. `wachiman setup` (not `local` or `ask`) can download ripgrep from github.com, see the ripgrep row below.
 
 | Destination | When | What is sent | Where in the code |
 | --- | --- | --- | --- |
@@ -101,6 +101,7 @@ or when a URL host in the source is not named in this section. The test scans `s
 | `claude` run for checks, not reviews | `wachiman doctor`, `setup`, `profile create`, `profile login`, `profile add` | `claude --version` and `claude auth status`; `claude auth login` only when you run a sign-in command. What `claude` itself contacts is **not verified** | `src/accounts/confirm.ts`, `src/accounts/commands.ts`, `src/doctor/checks.ts`, `src/doctor/run.ts`, `src/setup/run.ts`, `src/profiles.ts` |
 | OpenAI, through the `codex` CLI | Only when `WACHIMAN_PROVIDER=codex` is set (`src/config.ts`). The reusable workflow does not use it. `wachiman local` and `ask` use it when you set `WACHIMAN_PROVIDER=codex` (`src/local.ts`; before v2.0.0 it also needed `WACHIMAN_EXP_LOCAL_CODEX=1`) | The prompt. In the GitHub mode `OPENAI_API_KEY` is passed to `codex` as `CODEX_API_KEY`; in local mode no key is passed, and a copy of your `codex` sign-in (`auth.json`) is lent to a fresh Codex home for the call | `src/providers/codex.ts`, `src/local.ts` |
 | Google, through the `agy` CLI | Only when `WACHIMAN_PROVIDER=antigravity` is set, in `wachiman local`, `wachiman loop` and `wachiman ask`. The reusable workflow never uses it | `agy models` during preflight (checks sign-in and available models), then the prompt. No key is passed: `agy` uses your own sign-in, and `GEMINI_API_KEY` and `GOOGLE_API_KEY` are stripped from its environment | `src/providers/antigravity.ts`, `src/local.ts` |
+| OpenCode, through the `opencode` CLI (OpenCode Go) | Only when `WACHIMAN_PROVIDER=opencode` is set, in `wachiman local` and `wachiman ask`. The reusable workflow never uses it | `opencode --version`, `opencode auth list --standalone --format json` and `opencode models --standalone` during preflight (checks the binary, sign-in and available models), then the prompt. No key is passed: `opencode` uses your own sign-in, and `OPENCODE_API_KEY` is stripped from its environment | `src/providers/opencode.ts`, `src/local.ts` |
 | GitHub, through the `gh` CLI | Actions jobs (the job's own token); `wachiman pr-state` and `--wait`; `wachiman pr-template check --pr` and `risk`; the reusable `pr-template.yml` workflow, which runs the same reads and, only when the caller opts into formatting, one `gh pr edit --body-file` of the pull request description; `wachiman init` (one optional `gh api user`); `wachiman memory seed` (below); `wachiman reset-confidence`; the accuracy script `src/precision.ts` and the developer script `scripts/questions-firing.ts` | Reads of pull request data (diff, metadata, threads, reviews, check runs). In Actions, posts the review, comments and thread replies, and edits its own posts in place: an earlier $0 "not reviewed" notice, replaced in place (`PUT`), the size-gate comment (`PATCH`), and the PR Confidence section of the description when that opt-in is on. The `pr-template.yml` format paths (`auto_format`, `mode: format`, the operator's `/format-pr`) replace the whole pull request description with the reordered one (`gh pr edit --body-file`), only when the caller grants `pull-requests: write` and opts in | `src/engine.ts` (`defaultGh`, `runGh`), `src/pr-state-wait.ts`, `src/pr-template/gh.ts`, `src/pr-template/workflow.ts`, `src/init/github-login.ts`, `src/memory/seed-command.ts`, `src/memory/seed-collect.ts`, `src/precision.ts`, `scripts/questions-firing.ts`, `templates/caller-workflow.yml` (one `gh api` read of the pull request's head repository) |
 | GitHub, through the `gh` CLI, for the memory seed | Only `wachiman memory seed` without `--accept` and without `--write-remote` (that form has its own row below), and only after the entry-count gate lets it run (with 5 or more entries loaded and no `--force` it makes no call) | Reads only, of the repository named by your `origin` remote (a github.com remote as it is; an SSH host alias is confirmed with one `gh repo view <owner>/<name> --json nameWithOwner`, which resolves the host `gh` is signed in to, then one `gh api repos/<owner>/<name>/commits/<sha>` for your clone's first commit, so a GitHub Enterprise host `gh` does not know, or a same-named repository that lacks that commit, is refused): `gh pr list --state merged` for up to `--limit-prs` (default 100) pull requests merged before the base commit's date; one or more `gh api graphql` queries per pull request for its review threads (100 threads per page, the first 30 comments of each) (path, whether the cited lines changed, each comment's author login, author type, association and text); and `gh api user` for the login you are signed in as (in Actions it is replaced by the workflow's `operator` input). The reads share a budget of 10 minutes. It writes nothing to GitHub, to your repository or to the remote. It stores drafts under `~/.wachiman/memory-seed/` and, with `--output`, the result in the file you name; nothing reaches your memory until `memory seed --accept`. In Actions it never opens the usage log, because the runner is thrown away after the job | `src/memory/seed-command.ts`, `src/memory/seed-collect.ts` |
 | Your git remote `origin`, through `git` and `gh` | Only `wachiman memory propose` (without `--personal`), and `wachiman memory remember`, which the opt-in `wachiman-memory.yml` workflow runs when the operator comments `/wachiman remember <id>` (it uses the same write path and also replies in the thread through `gh`) | `git ls-remote` and `git fetch` to learn whether the team has memory; `git push origin HEAD:refs/heads/wachiman/memory` with one commit holding the memory entry, and a draft pull request. Your own git credentials | `src/memory/propose.ts`, `src/memory/remember.ts` |
@@ -198,8 +199,9 @@ the `WACHIMAN_*` settings are read by name in `src/config.ts`
 - **Credentials:** `ANTHROPIC_API_KEY`, `CLAUDE_CODE_OAUTH_TOKEN`, `OPENAI_API_KEY`, `GH_TOKEN`,
   `TYPESAFE_API_KEY` (the ranker's key, sent only to the ranker's address),
   `WACHIMAN_LEDGER_TOKEN` (the ledger read token) and `ACTIONS_ID_TOKEN_REQUEST_TOKEN` (GitHub's
-  token request secret). Which child process gets which one is described under "What the model's
-  child process gets" below.
+  token request secret). `OPENCODE_API_KEY` is never used as a credential: it is read only to
+  check output for a leak and to note that it is unused, and is never passed to `opencode`. Which
+  child process gets which one is described under "What the model's child process gets" below.
 - **Provider and ledger settings:** `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `WACHIMAN_LEDGER_URL`,
   `ACTIONS_ID_TOKEN_REQUEST_URL`.
 - **Where it runs:** `GITHUB_ACTIONS`, `GITHUB_REPOSITORY`, `GITHUB_STEP_SUMMARY`, `CI`.
@@ -222,7 +224,14 @@ and sets six switches to `1`: `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`, `DISAB
 those switches in Actions. Codex gets only `PATH`, `TMPDIR`, `TERM`, `LANG`, `LC_*`, `CI`,
 `GITHUB_ACTIONS`, its own `HOME` and `CODEX_HOME`, and the key as `CODEX_API_KEY`
 (`src/providers/codex.ts`); in local mode (experimental) no key, and its fresh `CODEX_HOME` holds
-only a copy of your `auth.json` ([providers/codex.md](providers/codex.md#in-local-mode)). Details: [providers/claude-code.md](providers/claude-code.md).
+only a copy of your `auth.json` ([providers/codex.md](providers/codex.md#in-local-mode)). Antigravity
+gets an allowlisted environment with `XDG_*` and terminal context, keeping the settings in a
+per-call file ([providers/antigravity.md](providers/antigravity.md)). OpenCode gets an allowlisted
+environment with `HOME` and `XDG_DATA_HOME` for its OAuth database, an empty scratch
+`XDG_CONFIG_HOME`, the project/Claude-Code/auto-update disable flags, and its session config in
+`OPENCODE_CONFIG_CONTENT`; it never gets `OPENCODE_API_KEY`, `OPENCODE_CONFIG`,
+`OPENCODE_CONFIG_DIR`, `GH_TOKEN`, `SSH_AUTH_SOCK`, proxies or `NODE_OPTIONS`
+([providers/opencode.md](providers/opencode.md)). Details: [providers/claude-code.md](providers/claude-code.md).
 
 **Files it reads.** From your repository: the committed or staged files of the change under review;
 the instruction files `CLAUDE.md`, `AGENTS.md` and `.github/wachiman.md`, read at the base commit,
@@ -241,8 +250,8 @@ token you give to `wachiman ledger connect`.
 
 ## What runs
 
-- **The provider CLI as a child process.** `claude` (or `codex`) runs in an empty scratch folder with
-  the repository as a readable directory. For Claude Code, `Bash` is denied in
+- **The provider CLI as a child process.** `claude` (or `codex`, `agy`, or `opencode`) runs in an
+  empty scratch folder with the repository as a readable directory. For Claude Code, `Bash` is denied in
   `src/providers/claude-code.settings.json`, and the call uses `--restricted`,
   `--strict-mcp-config` and `--tools Read,Glob,Grep` (`buildClaudeArgs` in
   `src/providers/claude-code.ts`). `src/providers/claude-code.test.ts` pins these arguments. It is not a
