@@ -38,7 +38,7 @@ jobs:
     # required reviewers to it, or every release cut would wait for a manual approval.
     environment: production
     steps:
-      - uses: googleapis/release-please-action@668c1de704f17c706ec89857d41bc761a4835d9a # v5.0.2
+      - uses: googleapis/release-please-action@551209b7dd10cb61b2fbcdce28aa097d1e689759 # v5.0.3
         id: rp
         with:
           # A PAT lets the release PR trigger CI (GITHUB_TOKEN events do not start workflows).
