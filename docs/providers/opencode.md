@@ -41,8 +41,13 @@ opencode run --standalone --archived --format json --agent wachiman-reviewer -m 
   contract is appended to the prompt and the agent's system line asks for only a JSON object. The
   answer is read from the last step's text: the adapter resets the per-step text on each
   `step_start`, so intermediate tool narration cannot break extraction, then tries the whole step
-  text, the last fenced block, and the last balanced `{ ... }` object. A schema that was asked for
-  and not answered is an error.
+  text, the last fenced block, and the last balanced `{ ... }` object. Each parsed candidate
+  (`lastStepText`, `lastTextEvent`, `allText`) is validated locally against `outputSchema`
+  (`matchesSchema`), and only the first candidate that matches is accepted; a schema that was
+  asked for and not answered by a matching value is an error.
+- A non-zero exit with empty stdout and non-empty stderr is reported as a `ProviderResult` error
+  carrying the stderr text and its `providerError` class (`auth`, `rate_limit`, `billing` or
+  `other`), instead of throwing, so CLI auth and rate-limit failures are classified.
 - `WACHIMAN_MAX_TURNS` becomes the session agent's `steps` cap
   (`agents.wachiman-reviewer.steps`). Turns are the finished `step_finish` events, else the tool
   uses (at least 1).
@@ -58,6 +63,8 @@ else and the adapter pins what stays reachable.
 | Empty scratch config home | `XDG_CONFIG_HOME` points at a fresh empty scratch directory; `HOME` and `XDG_DATA_HOME` are kept so `opencode` finds the OAuth sign-in database (`opencode.db`) | User config, plugins and instructions; losing the sign-in |
 | No project loading | `OPENCODE_DISABLE_PROJECT_CONFIG`, `OPENCODE_CONFIG_PROJECT_DISABLE`, `OPENCODE_DISABLE_CLAUDE_CODE`, `OPENCODE_DISABLE_CLAUDE_CODE_PROMPT`, `OPENCODE_DISABLE_CLAUDE_CODE_SKILLS` and `OPENCODE_DISABLE_AUTOUPDATE` set to `1` | Project config, skills, `AGENTS.md`, Claude Code rules and auto-updates |
 | Session config | Strict JSON `OPENCODE_CONFIG_CONTENT` denies everything by default, allows `read`/`glob`/`grep`, denies `/proc/*` after the read allow, and allows `external_directory` only for the head and the extra readable directories with a trailing `/*` (`${dir}/*`), plus each directory's real path when it differs (symlinks such as macOS `/tmp` -> `/private/tmp`) | Shell, writes, MCP tools, the network and similarly named sibling directories |
+| Escaping symlinks | `findEscapingSymlinks` walks the readable directories without following symlinks and refuses the call before spawning `opencode` if any symlink resolves outside the readable directories and their real paths; dangling links are resolved through their nearest existing ancestor | Reading files outside the reviewed head through a planted symlink (OpenCode authorizes lexical paths before following symlinks) |
+| Wildcard paths | Every normalized readable directory is checked for `*` and `?` and refused before the call | OpenCode permission rules treat `*` and `?` as wildcards across separators, so such a directory name would widen `external_directory` |
 | Start outside the head | The working directory is a fresh empty scratch directory; the prompt names the head's absolute path | Project config, skills and `AGENTS.md` loading from the reviewed branch |
 | Allowlisted environment | `PATH`, `HOME`, `TMPDIR`, `TERM`, `LANG`, `LC_*`, `CI`, `GITHUB_ACTIONS`, the `XDG_*` data/state/cache/runtime directories, `DBUS_SESSION_BUS_ADDRESS`, `SSH_CONNECTION`/`SSH_CLIENT`/`SSH_TTY`, and the Windows basics on Windows | `OPENCODE_API_KEY`, `OPENCODE_CONFIG`, `OPENCODE_CONFIG_DIR`, `GH_TOKEN`, `SSH_AUTH_SOCK`, proxies, `NODE_OPTIONS` |
 | No web fetch | A request for `webfetch` is refused before the call, as in Codex | Network |

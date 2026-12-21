@@ -20,7 +20,9 @@ import {
   buildOpencodeConfig,
   costOf,
   expandReadDirs,
+  findEscapingSymlinks,
   leaksKey,
+  matchesSchema,
   MODEL_VARIANTS,
   normalizeModel,
   OpencodeProvider,
@@ -267,6 +269,15 @@ describe("the session config", () => {
     });
   });
 
+  test("refuses readable directories with wildcard characters that OpenCode cannot match literally", () => {
+    expect(() => buildOpencodeConfig({ readDirs: ["/head/*"] })).toThrow(
+      'readable directory "/head/*" contains wildcard characters (* or ?)',
+    );
+    expect(() => buildOpencodeConfig({ readDirs: ["/head/a?b"] })).toThrow(
+      'readable directory "/head/a?b" contains wildcard characters (* or ?)',
+    );
+  });
+
   test("omits steps when maxTurns is unset or invalid, and omits the system prompt when there is none", () => {
     const bare = buildOpencodeConfig({ readDirs: ["/"] });
     expect(bare.agents[AGENT_NAME]).toEqual({
@@ -349,6 +360,153 @@ describe("the event stream", () => {
     expect(events.usage).toEqual({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0 });
     expect(events.lastStepFinishReason).toBe("error");
     expect(events.errors).toEqual(["AuthError: 401 Invalid credential", "opencode error"]);
+  });
+});
+
+describe("findEscapingSymlinks", () => {
+  const makeHead = (prefix = "opencode-escape-") => {
+    const root = mkdtempSync(join(tmpdir(), prefix));
+    const head = join(root, "head");
+    mkdirSync(join(head, "src"), { recursive: true });
+    writeFileSync(join(head, "src", "a.ts"), "export const a = 1;\n");
+    return head;
+  };
+  const makeOutside = () => {
+    const outside = mkdtempSync(join(tmpdir(), "opencode-outside-"));
+    writeFileSync(join(outside, "secret"), "secret\n");
+    return outside;
+  };
+
+  test("reports symlinks pointing outside the allowed roots, including nested and directory links", () => {
+    const head = makeHead();
+    const outside = makeOutside();
+    symlinkSync(join(outside, "secret"), join(head, "escape"));
+    mkdirSync(join(head, "nested", "deep"), { recursive: true });
+    symlinkSync(outside, join(head, "nested", "deep", "escape-dir"));
+    symlinkSync("/", join(head, "root-link"));
+    expect(findEscapingSymlinks([head])).toEqual([
+      join(head, "escape"),
+      join(head, "nested", "deep", "escape-dir"),
+      join(head, "root-link"),
+    ]);
+  });
+
+  test("allows symlinks inside the readable directories, including into another readable directory", () => {
+    const head = makeHead();
+    const outside = makeOutside();
+    symlinkSync("src/a.ts", join(head, "alias.ts"));
+    symlinkSync(join(outside, "secret"), join(head, "to-extra"));
+    expect(findEscapingSymlinks([head])).toEqual([join(head, "to-extra")]);
+    expect(findEscapingSymlinks([head, outside])).toEqual([]);
+  });
+
+  test("reports a dangling symlink pointing outside and allows one pointing inside", () => {
+    const head = makeHead();
+    symlinkSync("/nonexistent/wachiman-outside-target", join(head, "dangling-outside"));
+    expect(findEscapingSymlinks([head])).toEqual([join(head, "dangling-outside")]);
+    rmSync(join(head, "dangling-outside"));
+    symlinkSync("src/missing.ts", join(head, "dangling-inside"));
+    expect(findEscapingSymlinks([head])).toEqual([]);
+  });
+
+  test("ignores missing directories and walking never follows symlinks into subdirectories", () => {
+    const head = makeHead();
+    const outside = makeOutside();
+    mkdirSync(join(outside, "nested"));
+    symlinkSync(join(outside, "secret"), join(outside, "nested", "inside-outside"));
+    symlinkSync(outside, join(head, "linked-dir"));
+    expect(findEscapingSymlinks([head, join(head, "missing")])).toEqual([join(head, "linked-dir")]);
+  });
+});
+
+describe("matchesSchema", () => {
+  const reviewSchema = {
+    type: "object",
+    required: ["files_reviewed", "findings"],
+    additionalProperties: false,
+    properties: {
+      files_reviewed: { type: "array", items: { type: "string" }, minItems: 1, maxItems: 5 },
+      findings: {
+        type: "array",
+        items: {
+          type: "object",
+          required: ["file", "severity", "message"],
+          additionalProperties: false,
+          properties: {
+            file: { type: "string", minLength: 1 },
+            line: { type: ["integer", "null"], minimum: 1 },
+            severity: { enum: ["blocker", "should", "nit"] },
+            message: { type: "string", minLength: 1, maxLength: 20 },
+          },
+        },
+      },
+      verdict: { type: "string", enum: ["approve", "request_changes"] },
+    },
+  };
+
+  test("non-object and empty schemas accept anything", () => {
+    expect(matchesSchema(1, null)).toBe(true);
+    expect(matchesSchema("x", undefined)).toBe(true);
+    expect(matchesSchema({ a: 1 }, {})).toBe(true);
+  });
+
+  test("checks primitive, array and object types, including a list of types", () => {
+    expect(matchesSchema(null, { type: "null" })).toBe(true);
+    expect(matchesSchema(true, { type: "boolean" })).toBe(true);
+    expect(matchesSchema(1.5, { type: "number" })).toBe(true);
+    expect(matchesSchema(1.5, { type: "integer" })).toBe(false);
+    expect(matchesSchema(2, { type: "integer" })).toBe(true);
+    expect(matchesSchema("s", { type: "string" })).toBe(true);
+    expect(matchesSchema([], { type: "array" })).toBe(true);
+    expect(matchesSchema({}, { type: "object" })).toBe(true);
+    expect(matchesSchema([], { type: "object" })).toBe(false);
+    expect(matchesSchema(null, { type: "string" })).toBe(false);
+    expect(matchesSchema(null, { type: ["string", "null"] })).toBe(true);
+    expect(matchesSchema(3, { type: ["string", "null"] })).toBe(false);
+    expect(matchesSchema(1, { type: "unknown" })).toBe(false);
+  });
+
+  test("checks const, enum and the combinators", () => {
+    expect(matchesSchema({ a: 1 }, { const: { a: 1 } })).toBe(true);
+    expect(matchesSchema({ a: 1 }, { const: { a: 2 } })).toBe(false);
+    expect(matchesSchema([1, 2], { enum: [[1, 2], "x"] })).toBe(true);
+    expect(matchesSchema([1, 3], { enum: [[1, 2], "x"] })).toBe(false);
+    expect(matchesSchema(4, { allOf: [{ type: "number" }, { minimum: 3 }] })).toBe(true);
+    expect(matchesSchema(2, { allOf: [{ type: "number" }, { minimum: 3 }] })).toBe(false);
+    expect(matchesSchema("x", { anyOf: [{ type: "number" }, { type: "string" }] })).toBe(true);
+    expect(matchesSchema(true, { anyOf: [{ type: "number" }, { type: "string" }] })).toBe(false);
+    expect(matchesSchema(1, { oneOf: [{ type: "number" }, { type: "integer" }] })).toBe(false);
+    expect(matchesSchema(1.5, { oneOf: [{ type: "number" }, { type: "integer" }] })).toBe(true);
+    expect(matchesSchema("x", { oneOf: [{ type: "number" }, { type: "integer" }] })).toBe(false);
+  });
+
+  test("checks object required, properties, additionalProperties and nested items", () => {
+    const valid = {
+      files_reviewed: ["src/a.ts"],
+      findings: [{ file: "src/a.ts", line: 3, severity: "blocker", message: "bug" }],
+    };
+    expect(matchesSchema(valid, reviewSchema)).toBe(true);
+    expect(matchesSchema({ ...valid, findings: [{ ...valid.findings[0], line: null }] }, reviewSchema)).toBe(true);
+    expect(matchesSchema({ ...valid, files_reviewed: [] }, reviewSchema)).toBe(false);
+    expect(matchesSchema({ ...valid, files_reviewed: ["a", "b", "c", "d", "e", "f"] }, reviewSchema)).toBe(false);
+    expect(matchesSchema({ ...valid, findings: [{ file: "src/a.ts", severity: "blocker" }] }, reviewSchema)).toBe(false);
+    expect(matchesSchema({ ...valid, findings: [{ ...valid.findings[0], line: 0 }] }, reviewSchema)).toBe(false);
+    expect(matchesSchema({ ...valid, findings: [{ ...valid.findings[0], severity: "major" }] }, reviewSchema)).toBe(false);
+    expect(matchesSchema({ ...valid, findings: [{ ...valid.findings[0], message: "" }] }, reviewSchema)).toBe(false);
+    expect(matchesSchema({ ...valid, findings: [{ ...valid.findings[0], message: "x".repeat(21) }] }, reviewSchema)).toBe(false);
+    expect(matchesSchema({ ...valid, findings: [{ ...valid.findings[0], extra: 1 }] }, reviewSchema)).toBe(false);
+    expect(matchesSchema({ files_reviewed: ["src/a.ts"] }, reviewSchema)).toBe(false);
+    expect(matchesSchema({}, reviewSchema)).toBe(false);
+    expect(matchesSchema([], reviewSchema)).toBe(false);
+    expect(matchesSchema({ ...valid, verdict: "maybe" }, reviewSchema)).toBe(false);
+    expect(matchesSchema({ ...valid, verdict: "approve" }, reviewSchema)).toBe(true);
+  });
+
+  test("applies a schema as additionalProperties when one is given", () => {
+    const schema = { type: "object", properties: { known: { type: "string" } }, additionalProperties: { type: "number" } };
+    expect(matchesSchema({ known: "a", extra: 1 }, schema)).toBe(true);
+    expect(matchesSchema({ known: "a", extra: "x" }, schema)).toBe(false);
+    expect(matchesSchema({ extra: 1 }, { type: "object", additionalProperties: true })).toBe(true);
   });
 });
 
@@ -544,6 +702,100 @@ describe("OpencodeProvider with a stub binary", () => {
     expect(result.costKnown).toBe(true);
   });
 
+  test("structured output is validated against outputSchema, not just parsed", async () => {
+    const schema = {
+      type: "object",
+      required: ["files_reviewed", "findings"],
+      additionalProperties: false,
+      properties: {
+        files_reviewed: { type: "array", items: { type: "string" }, minItems: 1 },
+        findings: { type: "array" },
+      },
+    };
+    const provider = (binary: string) => new OpencodeProvider({ model: "deepseek-v4.1-flash", effort: "high", binary });
+    for (const invalid of [
+      "{}",
+      "[]",
+      '{"files_reviewed":"src/a.ts","findings":[]}',
+      '{"files_reviewed":[],"findings":[]}',
+      '{"files_reviewed":["a"],"findings":[],"extra":1}',
+    ]) {
+      const binary = stubBinary(`cat >/dev/null\n${emit(...SUCCESS_STREAM(invalid))}`);
+      const result = await provider(binary).run({ ...request, outputSchema: schema });
+      expect(result.isError).toBe(true);
+      expect(result.terminalReason).toBe("error");
+      expect(result.structuredOutput).toBeUndefined();
+      expect(result.errorText).toContain("did not return valid JSON matching the requested schema");
+    }
+    const valid = stubBinary(`cat >/dev/null\n${emit(...SUCCESS_STREAM('{"files_reviewed":["src/a.ts"],"findings":[]}'))}`);
+    const result = await provider(valid).run({ ...request, outputSchema: schema });
+    expect(result.isError).toBe(false);
+    expect(result.terminalReason).toBe("success");
+    expect(result.structuredOutput).toEqual({ files_reviewed: ["src/a.ts"], findings: [] });
+  });
+
+  test("a final step that returns a schema-invalid object fails even when an earlier step matched", async () => {
+    const schema = {
+      type: "object",
+      required: ["files_reviewed", "findings"],
+      additionalProperties: false,
+      properties: { files_reviewed: { type: "array", items: { type: "string" }, minItems: 1 }, findings: { type: "array" } },
+    };
+    const binary = stubBinary(
+      `cat >/dev/null\n${emit(
+        stepStartLine,
+        textLine('{"files_reviewed":["src/a.ts"],"findings":[]}'),
+        stepFinishLine("tool-calls"),
+        stepStartLine,
+        textLine("{}"),
+        stepFinishLine("stop"),
+      )}`,
+    );
+    const result = await new OpencodeProvider({ model: "deepseek-v4.1-flash", effort: "high", binary }).run({
+      ...request,
+      outputSchema: schema,
+    });
+    expect(result.isError).toBe(true);
+    expect(result.terminalReason).toBe("error");
+    expect(result.structuredOutput).toBeUndefined();
+    expect(result.errorText).toContain("did not return valid JSON matching the requested schema");
+  });
+
+  test("refuses an escaping symlink or wildcard path before spawning opencode, while allowing an in-repo symlink", async () => {
+    const root = mkdtempSync(join(tmpdir(), "opencode-guard-"));
+    const head = join(root, "head");
+    mkdirSync(join(head, "src"), { recursive: true });
+    writeFileSync(join(head, "src", "a.ts"), "export const a = 1;\n");
+    const outside = mkdtempSync(join(tmpdir(), "opencode-guard-outside-"));
+    writeFileSync(join(outside, "secret"), "secret\n");
+    const marker = join(root, "spawned");
+    const binary = stubBinary(`touch "${marker}"\ncat >/dev/null\n${emit(...SUCCESS_STREAM('{"findings":[]}'))}`);
+    const provider = new OpencodeProvider({ model: "deepseek-v4.1-flash", effort: "high", binary });
+
+    symlinkSync(join(outside, "secret"), join(head, "escape"));
+    await expect(provider.run({ ...request, cwd: head, addDirs: [] })).rejects.toThrow(
+      "readable directory contains symlink(s) pointing outside the allowed roots",
+    );
+    await expect(provider.run({ ...request, cwd: head, addDirs: [] })).rejects.toThrow(join(head, "escape"));
+    expect(existsSync(marker)).toBe(false);
+
+    rmSync(join(head, "escape"));
+    symlinkSync("/nonexistent/outside-target", join(head, "dangling"));
+    await expect(provider.run({ ...request, cwd: head, addDirs: [] })).rejects.toThrow(join(head, "dangling"));
+    expect(existsSync(marker)).toBe(false);
+
+    rmSync(join(head, "dangling"));
+    await expect(provider.run({ ...request, cwd: join(root, "wild*card"), addDirs: [] })).rejects.toThrow(
+      "contains wildcard characters (* or ?)",
+    );
+    expect(existsSync(marker)).toBe(false);
+
+    symlinkSync("src/a.ts", join(head, "alias.ts"));
+    const result = await provider.run({ ...request, cwd: head, addDirs: [] });
+    expect(result.isError).toBe(false);
+    expect(existsSync(marker)).toBe(true);
+  });
+
   test("a stream with no step_finish is an error naming the missing step", async () => {
     const binary = stubBinary(`cat >/dev/null\n${emit(stepStartLine, textLine('{"findings":[]}'))}`);
     const result = await new OpencodeProvider({ model: "deepseek-v4.1-flash", effort: "high", binary }).run(request);
@@ -580,6 +832,32 @@ describe("OpencodeProvider with a stub binary", () => {
     await expect(new OpencodeProvider({ model: "deepseek-v4.1-flash", effort: "high", binary }).run(request)).rejects.toThrow(
       "opencode did not run",
     );
+  });
+
+  test("a nonexistent binary throws a spawn error", async () => {
+    await expect(
+      new OpencodeProvider({ model: "deepseek-v4.1-flash", effort: "high", binary: "/nonexistent/opencode-binary" }).run(request),
+    ).rejects.toThrow("opencode did not run");
+  });
+
+  test("stderr-only failures with empty stdout are classified instead of thrown", async () => {
+    const auth = stubBinary(`cat >/dev/null\necho "401 Invalid credential" >&2\nexit 1`);
+    const authResult = await new OpencodeProvider({ model: "deepseek-v4.1-flash", effort: "high", binary: auth }).run(request);
+    expect(authResult.isError).toBe(true);
+    expect(authResult.terminalReason).toBe("error");
+    expect(authResult.providerError).toBe("auth");
+    expect(authResult.costKnown).toBe(false);
+    expect(authResult.errorText).toContain("401 Invalid credential");
+    expect(authResult.errorText).not.toContain("without a step_finish");
+
+    const rate = stubBinary(`cat >/dev/null\necho "HTTP 429 rate limit exceeded" >&2\nexit 1`);
+    const rateResult = await new OpencodeProvider({ model: "deepseek-v4.1-flash", effort: "high", binary: rate }).run(request);
+    expect(rateResult.isError).toBe(true);
+    expect(rateResult.terminalReason).toBe("error");
+    expect(rateResult.providerError).toBe("rate_limit");
+    expect(rateResult.costKnown).toBe(false);
+    expect(rateResult.errorText).toContain("HTTP 429 rate limit exceeded");
+    expect(rateResult.errorText).not.toContain("without a step_finish");
   });
 
   test("hands opencode the hardened arguments, stdin prompt and schema, scratch cwd, empty config home and an allowlisted env", async () => {

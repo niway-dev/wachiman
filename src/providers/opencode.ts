@@ -19,9 +19,9 @@
  *   - The child gets an environment built from an allowlist.
  */
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readlinkSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join, relative, resolve, sep } from "node:path";
 import type { TokenUsage } from "../cost";
 import { containsSecretValue } from "../secrets";
 import { classifyProviderError } from "./errors";
@@ -222,6 +222,82 @@ export function expandReadDirs(dirs: readonly string[]): string[] {
 }
 
 /**
+ * Whether `target` is `root` itself or a descendant of it, using the platform's path separator so
+ * `/head2` is not mistaken for a child of `/head`.
+ */
+function isWithinRoot(target: string, root: string): boolean {
+  return target === root || target.startsWith(root === "/" ? "/" : `${root}${sep}`);
+}
+
+/** The physical path a dangling symlink points at, resolved through its nearest existing ancestor. */
+function resolveDanglingTarget(entryPath: string): string {
+  const linkTarget = readlinkSync(entryPath);
+  const lexical = resolve(dirname(entryPath), linkTarget);
+  let ancestor = dirname(lexical);
+  for (;;) {
+    try {
+      return resolve(realpathSync(ancestor), relative(ancestor, lexical));
+    } catch {
+      const parent = dirname(ancestor);
+      if (parent === ancestor) return lexical;
+      ancestor = parent;
+    }
+  }
+}
+
+/** The physical path a symlink points at, or undefined when its target cannot be resolved. */
+function resolveSymlinkTarget(entryPath: string): string | undefined {
+  try {
+    return resolve(realpathSync(entryPath));
+  } catch {
+    try {
+      return resolveDanglingTarget(entryPath);
+    } catch {
+      return undefined;
+    }
+  }
+}
+
+/**
+ * Symlinks inside the readable directories that resolve outside every allowed root (each readable
+ * directory and its real path). OpenCode authorizes the lexical path (`<head>/*`) and then follows
+ * symlinks on disk, so a symlink planted in the head could read any file. Walks real directories
+ * only and never follows a symlink into a subdirectory.
+ */
+export function findEscapingSymlinks(dirs: readonly string[]): string[] {
+  const allowedRoots: string[] = [];
+  for (const dir of dirs) {
+    allowedRoots.push(resolve(dir));
+    try {
+      allowedRoots.push(resolve(realpathSync(dir)));
+    } catch {
+      // A missing directory has no real path to add.
+    }
+  }
+  const isAllowed = (target: string) => allowedRoots.some((root) => isWithinRoot(target, root));
+  const escaping: string[] = [];
+  const walk = (current: string) => {
+    let entries;
+    try {
+      entries = readdirSync(current, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      const entryPath = join(current, entry.name);
+      if (entry.isSymbolicLink()) {
+        const target = resolveSymlinkTarget(entryPath);
+        if (target === undefined || !isAllowed(target)) escaping.push(entryPath);
+      } else if (entry.isDirectory()) {
+        walk(entryPath);
+      }
+    }
+  };
+  for (const dir of dirs) walk(dir);
+  return escaping.sort();
+}
+
+/**
  * The session-only config (`OPENCODE_CONFIG_CONTENT`). The default is deny-all, reads are allowed,
  * `/proc/*` is denied again after the read allow (the last match wins in OpenCode), and
  * `external_directory` is granted only for the head and the scratch folders with a trailing `/*`
@@ -229,6 +305,13 @@ export function expandReadDirs(dirs: readonly string[]): string[] {
  */
 export function buildOpencodeConfig(opts: { readDirs: readonly string[]; maxTurns?: number; systemPrompt?: string }) {
   const dirs = [...new Set(opts.readDirs.map((dir) => dir.replace(/\/+$/, "") || "/"))];
+  for (const dir of dirs) {
+    if (/[*?]/.test(dir)) {
+      throw new Error(
+        `Refusing to run opencode: readable directory "${dir}" contains wildcard characters (* or ?), which OpenCode permission rules cannot match literally.`,
+      );
+    }
+  }
   const permissions = [
     { action: "*", resource: "*", effect: "deny" },
     { action: "read", resource: "*", effect: "allow" },
@@ -427,6 +510,106 @@ export function parseJsonText(text: string | undefined): unknown {
   return undefined;
 }
 
+function deepEqual(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (typeof a !== typeof b || a === null || b === null) return false;
+  if (Array.isArray(a) || Array.isArray(b)) {
+    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+    return a.every((item, index) => deepEqual(item, b[index]));
+  }
+  if (typeof a === "object" && typeof b === "object") {
+    const ao = a as Record<string, unknown>;
+    const bo = b as Record<string, unknown>;
+    const keys = Object.keys(ao);
+    if (keys.length !== Object.keys(bo).length) return false;
+    return keys.every((key) => Object.hasOwn(bo, key) && deepEqual(ao[key], bo[key]));
+  }
+  return false;
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function matchesType(value: unknown, type: string): boolean {
+  switch (type) {
+    case "null":
+      return value === null;
+    case "boolean":
+      return typeof value === "boolean";
+    case "number":
+      return typeof value === "number" && Number.isFinite(value);
+    case "integer":
+      return typeof value === "number" && Number.isInteger(value);
+    case "string":
+      return typeof value === "string";
+    case "array":
+      return Array.isArray(value);
+    case "object":
+      return isPlainObject(value);
+    default:
+      return false;
+  }
+}
+
+/**
+ * A local JSON Schema check for structured answers (no external dependency). Supports the subset
+ * the review schemas use: `const`, `enum`, `allOf`, `anyOf`, `oneOf`, `type` (string or list),
+ * object `required`/`properties`/`additionalProperties`, array `items`/`minItems`/`maxItems`,
+ * string `minLength`/`maxLength` and number `minimum`/`maximum`.
+ */
+export function matchesSchema(value: unknown, schema: unknown): boolean {
+  if (!isPlainObject(schema)) return true;
+  if (Object.hasOwn(schema, "const") && !deepEqual(value, schema.const)) return false;
+  if (Array.isArray(schema.enum) && !schema.enum.some((entry) => deepEqual(value, entry))) return false;
+  if (Array.isArray(schema.allOf) && !schema.allOf.every((sub) => matchesSchema(value, sub))) return false;
+  if (Array.isArray(schema.anyOf) && !schema.anyOf.some((sub) => matchesSchema(value, sub))) return false;
+  if (Array.isArray(schema.oneOf)) {
+    let matched = 0;
+    for (const sub of schema.oneOf) if (matchesSchema(value, sub)) matched++;
+    if (matched !== 1) return false;
+  }
+  if (schema.type !== undefined) {
+    const types = Array.isArray(schema.type) ? schema.type : [schema.type];
+    if (!types.some((type) => typeof type === "string" && matchesType(value, type))) return false;
+  }
+  if (isPlainObject(value)) {
+    if (Array.isArray(schema.required)) {
+      for (const key of schema.required) {
+        if (typeof key === "string" && !Object.hasOwn(value, key)) return false;
+      }
+    }
+    const properties = isPlainObject(schema.properties) ? schema.properties : undefined;
+    if (properties) {
+      for (const [key, sub] of Object.entries(properties)) {
+        if (Object.hasOwn(value, key) && !matchesSchema(value[key], sub)) return false;
+      }
+    }
+    if (schema.additionalProperties !== undefined && schema.additionalProperties !== true) {
+      const extraKeys = Object.keys(value).filter((key) => !properties || !Object.hasOwn(properties, key));
+      if (schema.additionalProperties === false) {
+        if (extraKeys.length > 0) return false;
+      } else if (isPlainObject(schema.additionalProperties)) {
+        if (extraKeys.some((key) => !matchesSchema(value[key], schema.additionalProperties))) return false;
+      }
+    }
+  }
+  if (Array.isArray(value)) {
+    if (typeof schema.minItems === "number" && value.length < schema.minItems) return false;
+    if (typeof schema.maxItems === "number" && value.length > schema.maxItems) return false;
+    if (schema.items !== undefined && !value.every((item) => matchesSchema(item, schema.items))) return false;
+  }
+  if (typeof value === "string") {
+    if (typeof schema.minLength === "number" && value.length < schema.minLength) return false;
+    if (typeof schema.maxLength === "number" && value.length > schema.maxLength) return false;
+  }
+  if (typeof value === "number") {
+    if (typeof schema.minimum === "number" && value < schema.minimum) return false;
+    if (typeof schema.maximum === "number" && value > schema.maximum) return false;
+  }
+  return true;
+}
+
 export function costOf(usage: TokenUsage | undefined, price: Price): number {
   if (!usage) return 0;
   const writeRate = price.cacheWrite ?? price.input * CACHE_WRITE_MULTIPLIER;
@@ -566,6 +749,14 @@ export class OpencodeProvider implements ProviderAdapter {
     }
     const unknown = request.allowedTools.filter((t) => !READ_TOOLS.includes(t));
     if (unknown.length > 0) throw new Error(`The OpenCode adapter only grants reads; asked for ${unknown.join(", ")}.`);
+    const readDirs = [request.cwd, ...request.addDirs];
+    const escaping = findEscapingSymlinks(readDirs);
+    if (escaping.length > 0) {
+      const preview = escaping.length > 3 ? `${escaping.slice(0, 3).join(", ")} (+${escaping.length - 3} more)` : escaping.join(", ");
+      throw new Error(
+        `Refusing to run opencode: readable directory contains symlink(s) pointing outside the allowed roots (${preview}). OpenCode authorizes lexical paths before following symlinks.`,
+      );
+    }
     const scratch = mkdtempSync(join(tmpdir(), "wachiman-review-opencode-"));
     try {
       const workDir = join(scratch, "work");
@@ -574,7 +765,7 @@ export class OpencodeProvider implements ProviderAdapter {
       mkdirSync(xdgConfigHome, { recursive: true });
       const configContent = JSON.stringify(
         buildOpencodeConfig({
-          readDirs: expandReadDirs([request.cwd, ...request.addDirs]),
+          readDirs: expandReadDirs(readDirs),
           maxTurns: request.maxTurns,
           systemPrompt: request.outputSchema ? "Respond with only a single valid JSON object matching the requested schema." : undefined,
         }),
@@ -591,21 +782,32 @@ export class OpencodeProvider implements ProviderAdapter {
       });
       const durationMs = Date.now() - started;
       const timedOut = run.error?.code === "ETIMEDOUT";
-      if (!timedOut && (run.error || !run.stdout)) {
-        throw new Error(`opencode did not run (status ${run.status}): ${run.error ?? run.stderr}`);
+      if (!timedOut && run.error) {
+        throw new Error(`opencode did not run (status ${run.status}): ${run.error}`);
+      }
+      if (!timedOut && !run.stdout && !run.stderr?.trim()) {
+        throw new Error(`opencode did not run (status ${run.status}): no output`);
       }
       const events = readEvents(run.stdout ?? "");
       const succeeded = !timedOut && run.status === 0 && events.errors.length === 0 && events.stepFinishes > 0;
       let structuredOutput: unknown;
       if (request.outputSchema && succeeded) {
-        structuredOutput = parseJsonText(events.lastStepText) ?? parseJsonText(events.lastTextEvent) ?? parseJsonText(events.allText);
+        for (const candidate of [events.lastStepText, events.lastTextEvent, events.allText]) {
+          const parsed = parseJsonText(candidate);
+          if (parsed !== undefined && matchesSchema(parsed, request.outputSchema)) {
+            structuredOutput = parsed;
+            break;
+          }
+        }
       }
       const isError = !succeeded || (request.outputSchema !== undefined && structuredOutput === undefined);
       const errorText =
         isError && !timedOut
           ? [
               ...events.errors,
-              events.stepFinishes === 0 && events.errors.length === 0 ? "opencode ended without a step_finish event" : undefined,
+              events.stepFinishes === 0 && events.errors.length === 0 && (run.status === 0 || !run.stderr?.trim())
+                ? "opencode ended without a step_finish event"
+                : undefined,
               succeeded && request.outputSchema && structuredOutput === undefined
                 ? "opencode did not return valid JSON matching the requested schema"
                 : undefined,
