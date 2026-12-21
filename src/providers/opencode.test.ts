@@ -1,5 +1,15 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { chmodSync, existsSync, mkdtempSync as mkdtempRaw, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync as mkdtempRaw,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import {
@@ -9,6 +19,7 @@ import {
   buildOpencodeArgs,
   buildOpencodeConfig,
   costOf,
+  expandReadDirs,
   leaksKey,
   MODEL_VARIANTS,
   normalizeModel,
@@ -217,6 +228,42 @@ describe("the session config", () => {
       system: "JSON only.",
       steps: 12,
       permissions,
+    });
+  });
+
+  test("expandReadDirs keeps each path, adds its real path when symlinked, and ignores missing paths", () => {
+    const root = mkdtempSync(join(tmpdir(), "opencode-real-"));
+    const real = join(root, "real");
+    const link = join(root, "link");
+    mkdirSync(real);
+    symlinkSync(real, link);
+    const expanded = expandReadDirs([link, join(root, "missing")]);
+    expect(expanded).toContain(link);
+    expect(expanded).toContain(realpathSync(real));
+    expect(expanded).toContain(join(root, "missing"));
+  });
+
+  test("a symlinked head grants external_directory on both the link and its real path", async () => {
+    const root = mkdtempSync(join(tmpdir(), "opencode-symlink-"));
+    const realHead = join(root, "real-head");
+    const linkHead = join(root, "link-head");
+    mkdirSync(realHead);
+    symlinkSync(realHead, linkHead);
+    const log = mkdtempSync(join(tmpdir(), "opencode-log-"));
+    const binary = stubBinary(
+      `cat >/dev/null\nprintf '%s' "$OPENCODE_CONFIG_CONTENT" > "${log}/config"\n${emit(...SUCCESS_STREAM('{"findings":[]}'))}`,
+    );
+    const result = await new OpencodeProvider({ model: "deepseek-v4.1-flash", effort: "high", binary }).run({
+      ...request,
+      cwd: linkHead,
+    });
+    expect(result.isError).toBe(false);
+    const config = JSON.parse(readFileSync(join(log, "config"), "utf8"));
+    expect(config.permissions).toContainEqual({ action: "external_directory", resource: `${linkHead}/*`, effect: "allow" });
+    expect(config.permissions).toContainEqual({
+      action: "external_directory",
+      resource: `${realpathSync(realHead)}/*`,
+      effect: "allow",
     });
   });
 

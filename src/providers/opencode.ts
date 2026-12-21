@@ -19,7 +19,7 @@
  *   - The child gets an environment built from an allowlist.
  */
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { TokenUsage } from "../cost";
@@ -201,6 +201,24 @@ export function buildChildEnv(
   child.OPENCODE_DISABLE_AUTOUPDATE = "1";
   if (opts.configContent !== undefined) child.OPENCODE_CONFIG_CONTENT = opts.configContent;
   return child;
+}
+
+/**
+ * Each readable directory plus its real path when the two differ (for example macOS `/tmp` ->
+ * `/private/tmp`), because `opencode` checks `external_directory` against the resolved path.
+ */
+export function expandReadDirs(dirs: readonly string[]): string[] {
+  const out: string[] = [];
+  for (const dir of dirs) {
+    out.push(dir);
+    try {
+      const real = realpathSync(dir);
+      if (real !== dir) out.push(real);
+    } catch {
+      // A missing directory has no real path to add.
+    }
+  }
+  return out;
 }
 
 /**
@@ -556,7 +574,7 @@ export class OpencodeProvider implements ProviderAdapter {
       mkdirSync(xdgConfigHome, { recursive: true });
       const configContent = JSON.stringify(
         buildOpencodeConfig({
-          readDirs: [request.cwd, ...request.addDirs],
+          readDirs: expandReadDirs([request.cwd, ...request.addDirs]),
           maxTurns: request.maxTurns,
           systemPrompt: request.outputSchema ? "Respond with only a single valid JSON object matching the requested schema." : undefined,
         }),
