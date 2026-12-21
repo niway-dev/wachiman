@@ -739,6 +739,47 @@ describe("effort: auto", () => {
 
   test("the verifier model default follows the provider", () => {
     expect(local({ WACHIMAN_PROVIDER: "antigravity" }).config.verifierModel).toBe("gemini-4-neon");
+    expect(local({ WACHIMAN_PROVIDER: "opencode" }).config.verifierModel).toBe("opencode-go/deepseek-v4.1-flash");
     expect(local({}).config.verifierModel).toBe("claude-sonnet-5-5");
+  });
+});
+
+describe("the opencode provider defaults", () => {
+  const local = (env: Record<string, string>) => {
+    const warnings: string[] = [];
+    return { config: loadConfig(env, (l) => warnings.push(l), { local: true }), warnings };
+  };
+
+  test("WACHIMAN_PROVIDER=opencode selects the OpenCode Go default model and verifier model", () => {
+    expect(local({ WACHIMAN_PROVIDER: "opencode" }).config).toMatchObject({
+      provider: "opencode",
+      model: "opencode-go/deepseek-v4.1-flash",
+      modelSource: "default",
+      verifierModel: "opencode-go/deepseek-v4.1-flash",
+      verifierModelSource: "default",
+      verify: true,
+    });
+  });
+
+  test("the effort defaults to high, not auto, and WACHIMAN_EFFORT=auto still opts in locally", () => {
+    const { config, warnings } = local({ WACHIMAN_PROVIDER: "opencode" });
+    expect(config).toMatchObject({ effort: "high", effortSource: "default" });
+    expect(config.effortAuto).toBeUndefined();
+    expect(warnings).toEqual([]);
+    const auto = local({ WACHIMAN_PROVIDER: "opencode", WACHIMAN_EFFORT: "auto" });
+    expect(auto.config).toMatchObject({ effort: "medium", effortSource: "env", effortAuto: true });
+    expect(auto.warnings).toEqual([]);
+  });
+
+  test("explicit WACHIMAN_MODEL and WACHIMAN_VERIFIER_MODEL win, and CI loads the same defaults", () => {
+    const { config } = load({ WACHIMAN_PROVIDER: "opencode" });
+    expect(config).toMatchObject({ model: "opencode-go/deepseek-v4.1-flash", verifierModel: "opencode-go/deepseek-v4.1-flash" });
+    expect(
+      local({
+        WACHIMAN_PROVIDER: "opencode",
+        WACHIMAN_MODEL: "opencode-go/claude-haiku-5-5",
+        WACHIMAN_VERIFIER_MODEL: "opencode-go/gpt-6-luna",
+      }).config,
+    ).toMatchObject({ model: "opencode-go/claude-haiku-5-5", verifierModel: "opencode-go/gpt-6-luna" });
   });
 });

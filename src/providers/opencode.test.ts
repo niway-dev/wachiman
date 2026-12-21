@@ -20,6 +20,7 @@ import {
   readEvents,
   schemaPrompt,
 } from "./opencode";
+import { DEFAULT_MODELS, getProvider, PROVIDER_NAMES, UnknownProviderError } from "./index";
 import { EFFORTS } from "./types";
 
 const temps: string[] = [];
@@ -795,5 +796,26 @@ exit 9`);
     const xdg = readFileSync(join(log, "xdg"), "utf8").trim().split("\n");
     expect(new Set(xdg).size).toBe(1);
     expect(existsSync(xdg[0]!)).toBe(false);
+  });
+});
+
+describe("registry and getProvider", () => {
+  test("the provider is registered with its OpenCode Go default model", () => {
+    expect(PROVIDER_NAMES).toContain("opencode");
+    expect(DEFAULT_MODELS.opencode).toBe("opencode-go/deepseek-v4.1-flash");
+  });
+
+  test("builds the adapter for a local (subscription) run, which is always the signed-in opencode", () => {
+    const provider = getProvider("opencode", { model: "deepseek-v4.1-flash", dryRun: false, effort: "high", auth: "subscription" });
+    expect(provider.name).toBe("opencode");
+    expect(provider.auth).toBe("subscription");
+    expect(typeof provider.setEffort).toBe("function");
+  });
+
+  test("refuses a run outside wachiman local: there is no CI route", () => {
+    expect(() => getProvider("opencode", { model: "deepseek-v4.1-flash", dryRun: false, effort: "high" })).toThrow(UnknownProviderError);
+    expect(() => getProvider("opencode", { model: "deepseek-v4.1-flash", dryRun: false, effort: "high" })).toThrow(
+      "runs only in `wachiman local` and `wachiman ask`",
+    );
   });
 });

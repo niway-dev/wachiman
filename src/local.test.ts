@@ -20,8 +20,12 @@ import type { WachimanConfigV1 } from "./accounts/config";
 import { toResultV1 } from "./formats";
 import { DEFAULT_MAX_DEPTH, localFiles } from "./connectors/local-git";
 import {
+  applyAdaptiveEffort,
+  interruptible,
   LOCAL_FLAGS,
+  localProviderAllowed,
   localUsage,
+  openLocalSession,
   parseLocalArgs,
   readInputFile,
   runLocal,
@@ -29,6 +33,8 @@ import {
   webFetchRefusal,
   withContextGraphFlag,
 } from "./local";
+import { getProvider, UnknownProviderError } from "./providers";
+import type { Effort, ProviderAdapter } from "./providers/types";
 import { parseAskArgs } from "./local-ask";
 import { parseLoopArgs } from "./loop/command";
 import { entryId } from "./memory/entries";
@@ -1302,6 +1308,133 @@ JSON
       expect(out.code).not.toBe(0);
       expect(out.stderr).toContain("not signed in");
       expect(read("calls")).toBeUndefined();
+      expect(s.calls()).toEqual([]);
+    }, 30_000);
+  });
+
+  describe("on the signed-in opencode (OpenCode Go)", () => {
+    const OPENCODE_ANSWER = JSON.stringify(JSON.parse(OK_RESULT).structured_output);
+    const opencodeStub = (bin: string) => {
+      const log = join(bin, "opencode-log");
+      const event = (text: string) => JSON.stringify({ type: "text", part: { text } });
+      const stepStart = JSON.stringify({ type: "step_start", part: { type: "step" } });
+      const finish = JSON.stringify({
+        type: "step_finish",
+        part: { reason: "stop", tokens: { input: 1000, output: 100, reasoning: 20, cache: { read: 500, write: 50 } } },
+      });
+      const stream = (text: string) => [stepStart, event(text), finish].join("\n");
+      writeFileSync(
+        join(bin, "opencode"),
+        `#!/bin/sh
+if [ "$1" = "--version" ]; then echo "2.6.6"; exit 0; fi
+if [ "$1" = "auth" ]; then printf '%s\\n' '[{"id":"opencode-go","connections":[{"type":"oauth"}]}]'; exit 0; fi
+if [ "$1" = "models" ]; then printf '%s\\n' 'opencode-go/deepseek-v4.1-flash' 'opencode-go/deepseek-v4-pro' 'opencode-go/claude-haiku-5-5'; exit 0; fi
+echo "$*" >> "${log}.calls"
+env | sort > "${log}.env"
+cat > "${log}.stdin"
+case "$*" in
+  *claude-haiku-5-5*)
+    cat <<'JSON'
+${stream('{"verdicts":[]}')}
+JSON
+    ;;
+  *)
+    cat <<'JSON'
+${stream(OPENCODE_ANSWER)}
+JSON
+    ;;
+esac
+`,
+      );
+      chmodSync(join(bin, "opencode"), 0o755);
+      return (suffix: string) => (existsSync(`${log}.${suffix}`) ? readFileSync(`${log}.${suffix}`, "utf8") : undefined);
+    };
+    const run = (extra: Record<string, string> = {}, args: string[] = []) => {
+      const repo = branchRepo();
+      const s = stubs("ok", repo.dir);
+      const read = opencodeStub(s.bin);
+      const out = runCli(["local", "--repo-dir", repo.dir, "--format", "json", ...args], {
+        PATH: `${s.bin}:${process.env.PATH ?? ""}`,
+        HOME: temp("wachiman-home-"),
+        USER: "dev",
+        WACHIMAN_VERIFY: "0",
+        WACHIMAN_EXP_PROMPT: "v1",
+        WACHIMAN_CONTEXT_GRAPH: "0",
+        WACHIMAN_PROVIDER: "opencode",
+        ...extra,
+      });
+      return { out, read, s };
+    };
+
+    test("every call goes to opencode, on its standalone JSON protocol, with no key, and never to claude or gh", () => {
+      const { out, read, s } = run({ OPENCODE_API_KEY: "opencode-secret-key-" + "k".repeat(20) });
+      expect(out.code).toBe(0);
+      expect(out.stderr).toContain("provider: opencode, on your signed-in `opencode`");
+      expect(out.stderr).toContain("OPENCODE_API_KEY is set and is not used");
+      const calls = (read("calls") ?? "").split("\n").filter(Boolean);
+      expect(calls.length).toBeGreaterThanOrEqual(1);
+      for (const call of calls) {
+        expect(call).toContain("--standalone");
+        expect(call).toContain("--archived");
+        expect(call).toContain("--format json");
+        expect(call).toContain("--agent wachiman-reviewer");
+        expect(call).toContain("-m opencode-go/deepseek-v4.1-flash#high");
+      }
+      const env = read("env") ?? "";
+      expect(env).not.toContain("OPENCODE_API_KEY");
+      expect(env).not.toContain("ANTHROPIC_API_KEY");
+      expect(read("stdin") ?? "").toContain("src/a.ts");
+      expect(s.calls()).toEqual([]);
+      expect(existsSync(s.canary)).toBe(false);
+      expect(JSON.parse(out.stdout).findings.length).toBeGreaterThan(0);
+    }, 60_000);
+
+    test("--profile is refused, and a bare Claude or OpenAI verifier model is refused with --verify, before any call", () => {
+      const profile = run({}, ["--profile", "default"]);
+      expect(profile.out.code).toBe(2);
+      expect(profile.out.stderr).toContain("takes no profile");
+      expect(profile.out.stderr).toContain("OpenCode");
+      expect(profile.read("calls")).toBeUndefined();
+      for (const bad of ["claude-sonnet-5-5", "claude-opus-5-5", "sonnet", "gpt-6.1-sol", "o3"]) {
+        const verify = run({ WACHIMAN_VERIFIER_MODEL: bad }, ["--verify"]);
+        expect(verify.out.code).toBe(2);
+        expect(verify.out.stderr).toContain("--verify on OpenCode needs WACHIMAN_VERIFIER_MODEL");
+        expect(verify.out.stderr).toContain(bad);
+        expect(verify.read("calls")).toBeUndefined();
+      }
+    }, 30_000);
+
+    test("a qualified OpenCode Go verifier model is accepted with --verify and runs a second call on its model", () => {
+      const { out, read } = run({ WACHIMAN_VERIFIER_MODEL: "opencode-go/claude-haiku-5-5" }, ["--verify"]);
+      expect(out.code).toBe(0);
+      expect(out.stderr).toContain("verify: on (opencode-go/claude-haiku-5-5");
+      const calls = (read("calls") ?? "").split("\n").filter(Boolean);
+      expect(calls.some((c) => c.includes("-m opencode-go/deepseek-v4.1-flash#high"))).toBe(true);
+      expect(calls.some((c) => c.includes("-m opencode-go/claude-haiku-5-5#medium"))).toBe(true);
+    }, 60_000);
+
+    test("an opencode that is not signed in stops the run before any review call", () => {
+      const repo = branchRepo();
+      const s = stubs("ok", repo.dir);
+      writeFileSync(
+        join(s.bin, "opencode"),
+        `#!/bin/sh
+if [ "$1" = "--version" ]; then echo "2.6.6"; exit 0; fi
+echo '[]'
+`,
+      );
+      chmodSync(join(s.bin, "opencode"), 0o755);
+      const out = runCli(["local", "--repo-dir", repo.dir], {
+        PATH: `${s.bin}:${process.env.PATH ?? ""}`,
+        HOME: temp("wachiman-home-"),
+        USER: "dev",
+        WACHIMAN_VERIFY: "0",
+        WACHIMAN_EXP_PROMPT: "v1",
+        WACHIMAN_CONTEXT_GRAPH: "0",
+        WACHIMAN_PROVIDER: "opencode",
+      });
+      expect(out.code).not.toBe(0);
+      expect(out.stderr).toContain("not signed in");
       expect(s.calls()).toEqual([]);
     }, 30_000);
   });
@@ -2622,6 +2755,192 @@ describe("the usage log of wachiman local (always on, never on stdout)", () => {
   }, 30_000);
 });
 
+describe("opencode local wiring", () => {
+  const fakeProvider = (name: string) => {
+    const state = { preflights: 0, efforts: [] as Effort[] };
+    const provider: ProviderAdapter = {
+      name,
+      auth: "subscription",
+      preflight: () => void state.preflights++,
+      setEffort: (e) => void state.efforts.push(e),
+      modelLabel: () => name,
+      leaksSecret: () => false,
+      run: async () => {
+        throw new Error("not called");
+      },
+    };
+    return { provider, state };
+  };
+
+  test("localProviderAllowed accepts opencode and refuses --profile with its CLI name", () => {
+    expect(localProviderAllowed("opencode", {}, {})).toBe("opencode");
+    expect(localProviderAllowed("claude-code", {}, {})).toBe("claude-code");
+    expect(localProviderAllowed("codex", {}, {})).toBe("codex");
+    expect(localProviderAllowed("antigravity", {}, {})).toBe("antigravity");
+    expect(() => localProviderAllowed("opencode", {}, { profile: "default" })).toThrow(UsageError);
+    expect(() => localProviderAllowed("opencode", {}, { profile: "default" })).toThrow(
+      "the local review on OpenCode runs on your signed-in `opencode` and takes no profile",
+    );
+    expect(() => localProviderAllowed("other", {}, {})).toThrow("or on OpenCode, your signed-in `opencode`");
+  });
+
+  test("getProvider refuses opencode outside subscription mode", () => {
+    expect(() => getProvider("opencode", { model: "opencode-go/deepseek-v4.1-flash", dryRun: false, effort: "high" })).toThrow(
+      UnknownProviderError,
+    );
+    expect(() => getProvider("opencode", { model: "opencode-go/deepseek-v4.1-flash", dryRun: false, effort: "high" })).toThrow(
+      "The opencode provider runs only in `wachiman local` and `wachiman ask`, on your signed-in `opencode`: there is no CI route.",
+    );
+  });
+
+  test("openLocalSession opens opencode in subscription mode, notes an unused key, and preflights the provider", () => {
+    const repo = branchRepo();
+    const stderr: string[] = [];
+    const seen: { name: string; auth?: string; model: string; effort: string }[] = [];
+    const fake = fakeProvider("opencode");
+    const session = openLocalSession({
+      verify: false,
+      repoDir: repo.dir,
+      env: { WACHIMAN_PROVIDER: "opencode", WACHIMAN_VERIFY: "0", OPENCODE_API_KEY: "opencode-secret-key-1234567890" },
+      stderr: (line) => stderr.push(line),
+      deps: {
+        getProvider: (name, options) => {
+          seen.push({ name, auth: options.auth, model: options.model, effort: options.effort });
+          return fake.provider;
+        },
+      },
+    });
+    expect(seen).toEqual([{ name: "opencode", auth: "subscription", model: "opencode-go/deepseek-v4.1-flash", effort: "high" }]);
+    expect(fake.state.preflights).toBe(1);
+    expect(session.provider.name).toBe("opencode");
+    expect(session.verifier).toBeUndefined();
+    expect(session.profile).toEqual({ kind: "default" });
+    expect(session.profileNote).toBe("your signed-in `opencode` (its sign-in only: no API key is read from the environment)");
+    expect(stderr).toContain("note: OPENCODE_API_KEY is set and is not used: the local review runs on your signed-in `opencode`.");
+    expect(stderr).toContain("provider: opencode, on your signed-in `opencode`");
+  });
+
+  test("openLocalSession defaults verify on with the OpenCode Go verifier model and preflights both adapters", () => {
+    const repo = branchRepo();
+    const seen: { model: string; effort: string }[] = [];
+    const main = fakeProvider("opencode");
+    const verifier = fakeProvider("opencode");
+    let first = true;
+    const session = openLocalSession({
+      verify: undefined,
+      repoDir: repo.dir,
+      env: { WACHIMAN_PROVIDER: "opencode" },
+      stderr: () => {},
+      deps: {
+        getProvider: (_name, options) => {
+          seen.push({ model: options.model, effort: options.effort });
+          const next = first ? main : verifier;
+          first = false;
+          return next.provider;
+        },
+      },
+    });
+    expect(seen).toEqual([
+      { model: "opencode-go/deepseek-v4.1-flash", effort: "high" },
+      { model: "opencode-go/deepseek-v4.1-flash", effort: "medium" },
+    ]);
+    expect(main.state.preflights).toBe(1);
+    expect(verifier.state.preflights).toBe(1);
+    expect(session.config.verify).toBe(true);
+    expect(session.verifier?.name).toBe("opencode");
+  });
+
+  test("openLocalSession accepts a qualified OpenCode Go verifier model and refuses bare Claude or OpenAI ones before any provider is built", () => {
+    const repo = branchRepo();
+    for (const bad of ["claude-sonnet-5-5", "claude-opus-5-5", "sonnet", "gpt-6.1-sol", "o3"]) {
+      const touched: string[] = [];
+      expect(() =>
+        openLocalSession({
+          verify: undefined,
+          repoDir: repo.dir,
+          env: { WACHIMAN_PROVIDER: "opencode", WACHIMAN_VERIFY: "1", WACHIMAN_VERIFIER_MODEL: bad },
+          stderr: () => {},
+          deps: {
+            getProvider: (name) => {
+              touched.push(`${name}:${bad}`);
+              return fakeProvider(name).provider;
+            },
+          },
+        }),
+      ).toThrow("--verify on OpenCode needs WACHIMAN_VERIFIER_MODEL set to an OpenCode model");
+      expect(touched).toEqual([]);
+    }
+    const seen: string[] = [];
+    const main = fakeProvider("opencode");
+    const verifier = fakeProvider("opencode");
+    let first = true;
+    const session = openLocalSession({
+      verify: undefined,
+      repoDir: repo.dir,
+      env: { WACHIMAN_PROVIDER: "opencode", WACHIMAN_VERIFIER_MODEL: "opencode-go/claude-haiku-5-5" },
+      stderr: () => {},
+      deps: {
+        getProvider: (_name, options) => {
+          seen.push(options.model);
+          const next = first ? main : verifier;
+          first = false;
+          return next.provider;
+        },
+      },
+    });
+    expect(seen).toEqual(["opencode-go/deepseek-v4.1-flash", "opencode-go/claude-haiku-5-5"]);
+    expect(session.verifier?.name).toBe("opencode");
+  });
+
+  test("a --profile on opencode is a usage error and builds no provider", () => {
+    const repo = branchRepo();
+    let built = 0;
+    expect(() =>
+      openLocalSession({
+        profile: "default",
+        verify: false,
+        repoDir: repo.dir,
+        env: { WACHIMAN_PROVIDER: "opencode", WACHIMAN_VERIFY: "0" },
+        stderr: () => {},
+        deps: {
+          getProvider: (name) => {
+            built++;
+            return fakeProvider(name).provider;
+          },
+        },
+      }),
+    ).toThrow("the local review on OpenCode runs on your signed-in `opencode` and takes no profile");
+    expect(built).toBe(0);
+  });
+
+  test("applyAdaptiveEffort sets the resolved effort on the opencode adapter when effort is auto", () => {
+    const real = getProvider("opencode", {
+      model: "opencode-go/deepseek-v4.1-flash",
+      dryRun: false,
+      effort: "high",
+      auth: "subscription",
+    });
+    const base = interruptible(real, { interrupted: false });
+    const seen: Effort[] = [];
+    const provider: ProviderAdapter = {
+      ...base,
+      setEffort: (effort) => {
+        seen.push(effort);
+        base.setEffort?.(effort);
+      },
+    };
+    const config = loadConfig({ WACHIMAN_PROVIDER: "opencode", WACHIMAN_EFFORT: "auto" }, () => {}, { local: true });
+    const lines: string[] = [];
+    const next = applyAdaptiveEffort(config, [{ filename: "src/a.ts", additions: 4, deletions: 0 }], undefined, { provider }, (line) =>
+      lines.push(line),
+    );
+    expect(next).toMatchObject({ effort: "low" });
+    expect(next.effortAuto).toBeUndefined();
+    expect(seen).toEqual(["low"]);
+    expect(lines).toEqual(["effort: low (auto: small PR, 4 production lines); verifier effort: low"]);
+  });
+});
+
 describe("wachiman local --allow-web-fetch (spec 7B phase 2)", () => {
   test("is a boolean flag, off by default, and takes no value", () => {
     expect(parseLocalArgs([]).allowWebFetch).toBeUndefined();
@@ -2641,6 +2960,7 @@ describe("wachiman local --allow-web-fetch (spec 7B phase 2)", () => {
     );
     expect(webFetchRefusal({ allowWebFetch: true }, "claude-code", { GITHUB_ACTIONS: "true" })).toContain("refused in CI");
     expect(webFetchRefusal({ allowWebFetch: true }, "codex", {})).toContain("the codex adapter has no web fetch");
+    expect(webFetchRefusal({ allowWebFetch: true }, "opencode", {})).toContain("the opencode adapter has no web fetch");
   });
 
   test("on: the banner names it, and every review call of the run may ask for WebFetch", () => {

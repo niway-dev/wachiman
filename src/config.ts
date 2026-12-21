@@ -365,6 +365,7 @@ export const DEFAULT_VERIFIER_MODEL = "claude-sonnet-5-5";
 export const DEFAULT_VERIFIER_MODELS: Partial<Record<(typeof PROVIDER_NAMES)[number], string>> = {
   "claude-code": DEFAULT_VERIFIER_MODEL,
   antigravity: "gemini-4-neon",
+  opencode: "opencode-go/deepseek-v4.1-flash",
 };
 /** What `effort` holds before an `auto` effort is resolved against the diff; never what a call runs on unless nothing resolved it. */
 export const AUTO_PROVISIONAL_EFFORT: Effort = "medium";
