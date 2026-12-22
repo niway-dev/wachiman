@@ -168,6 +168,7 @@ interface PushSummary {
   runs: number;
   calls: number;
   skipped: number;
+  droppedCalls: number;
   accepted: number;
   updated: number;
   duplicate: number;
@@ -178,10 +179,11 @@ function pushSummary(result: PushSummary): string {
   const noun = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
   const counts = `${noun(result.runs, "run")} (${noun(result.calls, "call")})`;
   const skipped = result.skipped > 0 ? `, ${result.skipped} skipped` : "";
+  const dropped = result.droppedCalls > 0 ? `, ${result.droppedCalls} call(s) past the per-run limit skipped` : "";
   if (result.dryRun)
-    return `Dry run: ${counts} from ${noun(result.projects, "project")} would be sent in ${noun(result.batches, "batch")}${skipped}; nothing was sent.\n`;
+    return `Dry run: ${counts} from ${noun(result.projects, "project")} would be sent in ${noun(result.batches, "batch")}${skipped}${dropped}; nothing was sent.\n`;
   if (result.batches === 0) return "Nothing to push: no finished local runs match the selected projects.\n";
-  return `Pushed ${result.confirmed} of ${counts} in ${noun(result.batches, "batch")} to account ${result.account ?? "unknown"}: ${result.accepted} accepted, ${result.updated} updated, ${result.duplicate} duplicate${skipped}.\n`;
+  return `Pushed ${result.confirmed} of ${counts} in ${noun(result.batches, "batch")} to account ${result.account ?? "unknown"}: ${result.accepted} accepted, ${result.updated} updated, ${result.duplicate} duplicate${skipped}${dropped}.\n`;
 }
 
 async function runSyncConfig(args: Extract<LedgerArgs, { action: "sync-config" }>, home: string, io: LedgerIo): Promise<number> {
@@ -206,12 +208,7 @@ async function runSyncConfig(args: Extract<LedgerArgs, { action: "sync-config" }
     next.auto = args.auto;
     changed = true;
   }
-  if (changed) writeSyncConfig(home, next);
   let toggled = "";
-  if (args.allProjects) {
-    const { setAllProjectsSend } = await import("../ledger-sync/push.ts");
-    await setAllProjectsSend(home, true);
-  }
   if (args.enableProject || args.disableProject) {
     const { setProjectSend } = await import("../ledger-sync/push.ts");
     const key = repositoryKey(process.cwd()).key;
@@ -220,7 +217,8 @@ async function runSyncConfig(args: Extract<LedgerArgs, { action: "sync-config" }
     if (rows === 0) throw new Error(`no project for ${key} in ${home}/usage.sqlite; run \`wachiman local\` first.`);
     toggled = `Project ${key}: send ${send ? "on" : "off"} (${rows} row${rows === 1 ? "" : "s"}).\n`;
   }
-  const final = readSyncConfig(home);
+  if (changed) writeSyncConfig(home, next);
+  const final = changed ? readSyncConfig(home) : current;
   io.stdout(
     `Ledger sync: mode ${final.mode}, auto ${final.auto ? "on" : "off"}, machine label ${final.machineLabel ?? "(none)"}.\n${toggled}`,
   );

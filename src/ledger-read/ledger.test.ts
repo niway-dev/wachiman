@@ -781,7 +781,7 @@ describe("small review fixes", () => {
   test("the help says uploads happen only through an explicit push or opt-in auto sync", async () => {
     const { commandHelp } = await import("../help");
     expect(commandHelp(["ledger"])).not.toMatch(/nothing is ever sent/);
-    expect(commandHelp(["ledger"])).toMatch(/uploads happen only through an explicit push or opt-in auto sync/);
+    expect(commandHelp(["ledger"])).toMatch(/uploads\s+happen\s+only\s+through\s+an\s+explicit\s+push\s+or\s+opt-in\s+auto\s+sync/);
   });
   test("the docs say what status --json totals mean with a ledger", () => {
     const doc = readFileSync(join(import.meta.dir, "..", "..", "docs", "cli.md"), "utf8");

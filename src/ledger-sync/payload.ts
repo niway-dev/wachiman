@@ -8,6 +8,7 @@ import { PROVIDER_AUTHS } from "../providers/types";
 export const INGEST_SCHEMA = 1;
 export const MAX_RUNS_PER_BATCH = 50;
 export const MAX_CALLS_PER_RUN = 200;
+export const MAX_BODY_BYTES = 512 * 1024;
 export const MAX_USD = 1000;
 
 export const RUN_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
@@ -230,7 +231,7 @@ function ingestCall(run: RunSource, raw: CallSource): IngestCall {
 
 function ingestCalls(run: RunSource, calls: readonly CallSource[]): IngestCall[] {
   return [...calls]
-    .sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0))
+    .sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0) || String(a.id ?? "").localeCompare(String(b.id ?? "")))
     .slice(0, MAX_CALLS_PER_RUN)
     .map((call) => ingestCall(run, call));
 }
@@ -292,7 +293,15 @@ export function toIngestRun(input: RunForIngest): IngestRun | undefined {
   };
 }
 
-/** Split valid runs into `POST /v1/ingest` batches of at most 50 runs. */
+const encoder = new TextEncoder();
+const bodyBytes = (request: IngestRequest): number => encoder.encode(JSON.stringify(request)).length;
+const requestOf = (machine: { id: string; label?: string }, runs: IngestRun[]): IngestRequest => ({
+  schema: INGEST_SCHEMA,
+  machine,
+  runs,
+});
+
+/** Split valid runs into `POST /v1/ingest` batches of at most 50 runs and at most 512 KiB of JSON. */
 export function buildIngestBatches(input: { machine: MachineSource; label?: string; runs: readonly RunForIngest[] }): {
   requests: IngestRequest[];
   skipped: number;
@@ -302,12 +311,26 @@ export function buildIngestBatches(input: { machine: MachineSource; label?: stri
   const id = input.machine.id;
   if (!RUN_ID_PATTERN.test(id)) throw new Error("the usage log machine id is not a valid ingest id.");
   const label = input.label !== undefined && MACHINE_LABEL_PATTERN.test(input.label) ? input.label : undefined;
+  const machine = { id, ...(label === undefined ? {} : { label }) };
   const mapped = input.runs.map(toIngestRun).filter((run): run is IngestRun => run !== undefined);
   const requests: IngestRequest[] = [];
-  for (let i = 0; i < mapped.length; i += MAX_RUNS_PER_BATCH) {
-    const chunk = mapped.slice(i, i + MAX_RUNS_PER_BATCH);
-    requests.push({ schema: INGEST_SCHEMA, machine: { id, ...(label === undefined ? {} : { label }) }, runs: chunk });
+  let current: IngestRun[] = [];
+  const flush = () => {
+    if (current.length === 0) return;
+    requests.push(requestOf(machine, current));
+    current = [];
+  };
+  for (const run of mapped) {
+    if (current.length >= MAX_RUNS_PER_BATCH) flush();
+    current.push(run);
+    if (bodyBytes(requestOf(machine, current)) > MAX_BODY_BYTES) {
+      if (current.length === 1) throw new Error(`run ${run.id} exceeds the ${MAX_BODY_BYTES}-byte ingest body limit.`);
+      current.pop();
+      flush();
+      current = [run];
+    }
   }
+  flush();
   return {
     requests,
     skipped: input.runs.length - mapped.length,

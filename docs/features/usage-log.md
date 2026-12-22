@@ -55,13 +55,16 @@ user page, with every stored and never-stored field, is [usage-log.md](../usage-
 6. **Opt-in sync from `usage.sqlite`.** `wachiman ledger push` (alias `wachiman sync`) selects
    finished `complete`/`failed` runs with `uploaded_at IS NULL` whose project has `send` enabled
    (or all with mode `all`/`--all`), maps them through the allowlist in
-   `src/ledger-sync/payload.ts` and posts batches to `POST /v1/ingest` (`src/ledger-sync/push.ts`).
-   Only run ids confirmed in `accepted`/`updated`/`duplicate` get `runs.uploaded_at` and
-   `calls.uploaded_at` set; `wachiman ledger sync-config` stores `mode`, `auto` and an optional
-   `machineLabel` in `<home>/ledger/sync.json` (mode 0600) and toggles `projects.send`. With
-   `auto: true` and credentials present, outside `CI`/`GITHUB_ACTIONS`, `local` and `ask` trigger a
-   best-effort sync after closing the usage run; every failure is swallowed or logged once and
-   never changes their output or exit code.
+   `src/ledger-sync/payload.ts` and posts batches split by 50 runs and 512 KiB of JSON to
+   `POST /v1/ingest` (`src/ledger-sync/push.ts`). Only run ids confirmed in
+   `accepted`/`updated`/`duplicate` get `runs.uploaded_at` and the sent calls' `calls.uploaded_at`
+   set; calls past 200 per run are dropped from the body, counted and left unmarked.
+   `wachiman ledger sync-config` stores `mode`, `auto` and an optional `machineLabel` in
+   `<home>/ledger/sync.json` (mode 0600) and toggles `projects.send`. With `auto: true` and
+   credentials present, outside `CI`/`GITHUB_ACTIONS`/`DO_NOT_TRACK`, `local` and `ask` trigger a
+   best-effort sync after closing the usage run, bounded to 10 s; every failure is swallowed or
+   logged once and never changes stdout, the review result or exit code. Explicit push is also
+   suppressed when `DO_NOT_TRACK` is set.
 7. `wachiman usage import` (`src/usage-admin.ts`, `src/usage/admin.ts`) adds each run file under
    `<home>/history/` once, marked imported, with what the file lacks left empty; running it again adds
    nothing. It applies the spill files first, skips a file whose `usageRunId` (the live run's id, written
@@ -73,8 +76,8 @@ user page, with every stored and never-stored field, is [usage-log.md](../usage-
 
 - **Nothing reaches the review:** every store call is wrapped so a throw costs one stderr warning and a
   fallback; no path reaches the review's output or exit code, and the log prints nothing to stdout.
-  The opt-in auto-sync hook after `local` and `ask` is likewise best-effort and never changes output
-  or exit code.
+  The opt-in auto-sync hook after `local` and `ask` is likewise best-effort, bounded to 10 s, and
+  never changes stdout, the review result or exit code (it may add one stderr line on failure).
 - **Actions never loads it:** `test/dependencies.test.ts` keeps `src/usage/` out of the static import
   closure of the engine and providers. The build of the store module is in
   [usage store build](usage-store-build.md).
@@ -142,9 +145,10 @@ user page, with every stored and never-stored field, is [usage-log.md](../usage-
 - **Local by default; opt-in sync sends figures only.** The log sends nothing unless the developer
   connects a sync-scoped token and runs `wachiman ledger push`/`sync`, enables a project, or turns
   on `auto`; even then only the allowlisted figures leave the laptop (destination is the ledger the
-  user connected, not Niway telemetry). Not goals: sending to Niway or a team; recording Actions
-  runs (a runner keeps no disk); logging plain Claude Code sessions outside Wachiman. *Reopen
-  when:* self-serve OAuth device flow ships, or local runs need finding-level verdicts synced.
+  user connected, not Niway telemetry), and `DO_NOT_TRACK` blocks all uploads. Not goals: sending
+  to Niway or a team; recording Actions runs (a runner keeps no disk); logging plain Claude Code
+  sessions outside Wachiman. *Reopen when:* self-serve OAuth device flow ships, or local runs need
+  finding-level verdicts synced.
 
 ## Gotchas
 

@@ -44,24 +44,30 @@ Commands for users: [`ledger`](../cli.md#ledger) and
    finished runs (`complete`/`failed`) from `<home>/usage.sqlite` whose `uploaded_at` is null and
    whose project is selected by `<home>/ledger/sync.json` (mode `0600`: `per-project` with
    `projects.send`, or `all`) or by `--all`. `src/ledger-sync/payload.ts` maps them through a strict
-   allowlist into `POST /v1/ingest` batches of at most 50 runs, deriving an optional GitHub
-   `owner/repo` only from a GitHub `origin`. `src/ledger-sync/push.ts` refuses redirects, times out
-   after 30 s, honors `Retry-After` on 429/503, and marks `runs.uploaded_at` and `calls.uploaded_at`
-   only for ids the ledger confirmed. `--dry-run` prints counts without credentials or network;
-   `--machine` sets the label stored in `sync.json`.
+   allowlist into `POST /v1/ingest` batches split by both 50 runs and the 512 KiB body limit,
+   deriving an optional GitHub `owner/repo` only from a GitHub `origin`; calls past the 200-per-run
+   cap are dropped from the batch, reported in `droppedCalls` and never marked uploaded.
+   `src/ledger-sync/push.ts` refuses redirects, times out after 30 s, honors `Retry-After` on
+   429/503, and marks `runs.uploaded_at` and `calls.uploaded_at` only for ids the ledger confirmed.
+   `--dry-run` prints counts without credentials or network; `--machine` overrides the label for
+   that push only (`sync-config --machine` stores it persistently), and `DO_NOT_TRACK` suppresses
+   the upload.
 7. **Sync configuration and opt-in auto.** `wachiman ledger sync-config` writes `sync.json` and
-   toggles `projects.send` in `usage.sqlite`: `--all-projects`/`--per-project`, `--auto on|off`,
-   `--machine <label>`, `--enable-project`/`--disable-project` (current repository) and `--status`.
-   With `auto: true` and credentials present, outside `CI` and `GITHUB_ACTIONS`, `local` and `ask`
-   trigger a best-effort sync after closing the usage run; any failure is swallowed or logged once
-   on stderr and never changes output or exit code.
+   toggles `projects.send` in `usage.sqlite`: `--all-projects`/`--per-project` (mode only; per-project
+   `send` flags stay as they are), `--auto on|off`, `--machine <label>`,
+   `--enable-project`/`--disable-project` (current repository) and `--status`. With `auto: true`,
+   credentials present, and no `CI`, `GITHUB_ACTIONS` or `DO_NOT_TRACK`, `local` and `ask` trigger
+   a best-effort sync after closing the usage run, bounded to 10 s in total for the post-run hook
+   (each explicit push keeps the full per-request timeout and backoff). Any failure is swallowed or
+   logged once on stderr; stdout, the review result and the exit code never change.
 
 ## Contracts
 
 - **Requests only on demand:** `ledger pull`, `ledger push`/`sync`, and `--refresh` (or opt-in
   auto sync after `local`/`ask`) are the only laptop requests to the ledger, to the connected URL
   only. The read side uses `GET /v1/entries`; push uses `POST /v1/ingest`; both refuse redirects.
-  Without them nothing is requested. `--dry-run` makes no request and needs no credentials.
+  Without them nothing is requested. `--dry-run` makes no request and needs no credentials;
+  `DO_NOT_TRACK` stops every upload (explicit push fails as a usage error, auto sync is a no-op).
 - **The token stays in one file:** never printed, logged, put in an error, the page or the index.
   The URL must be https, or http only for `localhost`, `127.0.0.1` or `[::1]`, with no user info.
   A read token can call only `GET /v1/entries` and is refused (403) on upload; a sync-scoped token
@@ -121,8 +127,10 @@ Commands for users: [`ledger`](../cli.md#ledger) and
   `WACHIMAN_OPENCODE_AUTH=api-key`) are therefore estimates of the API-key charge, not the
   provider's final bill.
 - **Sync failures never reach the review:** an explicit push reports its error and exit code, but
-  the auto hook after `local` or `ask` swallows failures (or logs one stderr line); no output or
-  exit code changes. Only confirmed ids are watermarked, so a retry resends the rest idempotently.
+  the auto hook after `local` or `ask` is bounded to 10 s, swallows failures (or logs one stderr
+  line), and never changes stdout, the review result or the exit code. Only confirmed ids are
+  watermarked, so a retry resends the rest idempotently. Calls past 200 per run are dropped from
+  the wire body, counted in the summary (and warned once by auto sync), and left unmarked.
 - **Mixed-credential laptop runs land in `unknown`:** when active roles of one local run use
   different credentials, history stores the single label `mixed` and has no per-role dollar split,
   so `status` and the dashboard show the run's dollars as unknown credential rather than guessing a

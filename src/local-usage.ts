@@ -255,8 +255,8 @@ export async function triggerAutoSync(env: Record<string, string | undefined>, w
   } catch (error) {
     try {
       warn(`wachiman: ledger auto-sync failed: ${error instanceof Error ? error.message : String(error)}`);
-    } catch {
-      // A warning that itself fails still never changes the run.
+    } catch (warnError) {
+      void warnError;
     }
   }
 }

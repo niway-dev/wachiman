@@ -449,7 +449,8 @@ account that may receive the runs.
 | 400 `{"reason":"bad_request","detail":"…"}` | malformed JSON, wrong content type, or a limit or field outside the rules below |
 
 **Limits.** `Content-Type: application/json`; at most 512 KiB of body; 1 to 50 runs per batch; 0 to
-200 calls per run; amounts in USD from 0 to 1000; no redirects; a 30-second client timeout.
+200 calls per run; amounts in USD from 0 to 1000; no redirects; a 30-second client timeout. The
+client splits a batch when either the run count or the serialized body would pass a limit.
 
 **Request body:**
 

@@ -1,7 +1,7 @@
 # The usage log
 
 Every `wachiman local`, `wachiman loop`, `wachiman ask` and `wachiman memory seed` (its drafting call) records what the run cost and how big it
-was, in one SQLite file on your machine. You do not turn it on. Nothing in it is sent anywhere unless you connect a sync-scoped ledger token and explicitly run `wachiman ledger push` (or `wachiman sync`) or opt in to auto sync; even then only the allowlisted figures leave your machine.
+was, in one SQLite file on your machine. You do not turn it on. Nothing in it is sent anywhere unless you connect a sync-scoped ledger token and explicitly run `wachiman ledger push` (or `wachiman sync`) or opt in to auto sync (unless `DO_NOT_TRACK` is set); even then only the allowlisted figures leave your machine.
 
 The decisions are in [the usage log feature doc](features/usage-log.md#decisions).
 The design is the [stage 1 design in the usage log record](research/2026-12-12-usage-log-record.md#the-stage-1-design-section-by-section).

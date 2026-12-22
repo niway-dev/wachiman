@@ -9,8 +9,8 @@ export async function triggerAfterRunSync(env: Record<string, string | undefined
   } catch (error) {
     try {
       warn(`wachiman: ledger auto-sync failed: ${error instanceof Error ? error.message : String(error)}`);
-    } catch {
-      // Never let a warning change a run.
+    } catch (warnError) {
+      void warnError;
     }
   }
 }

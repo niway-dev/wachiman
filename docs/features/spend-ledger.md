@@ -39,11 +39,11 @@ contract in [ledger-api.md](../ledger-api.md). Evidence: [record](../research/20
 6. After the last call, `spendSettle` sends the spent amount and the per-call numbers. The ledger's
    signed receipt goes into the footer.
 7. **Laptop runs are uploaded separately and never count against a limit.** A developer may connect
-   a sync-scoped token and run `wachiman ledger push`/`sync` (or opt in to auto sync after `local`/`ask`)
-   to send finished laptop runs from `usage.sqlite` to `POST /v1/ingest`. The ledger stores them as
-   `source: "local"`; they never count against the daily or weekly CI spend limits, and
-   `GET /v1/entries` may return them beside Actions entries with the additive `source` field
-   ([ledger-api.md](../ledger-api.md#post-v1ingest)).
+   a sync-scoped token and run `wachiman ledger push`/`sync` (or opt in to auto sync after `local`/`ask`
+   when `DO_NOT_TRACK` is unset) to send finished laptop runs from `usage.sqlite` to `POST /v1/ingest`.
+   The ledger stores them as `source: "local"`; they never count against the daily or weekly CI spend
+   limits, and `GET /v1/entries` may return them beside Actions entries with the additive `source`
+   field ([ledger-api.md](../ledger-api.md#post-v1ingest)).
 
 ## Modes & flags
 
@@ -136,5 +136,6 @@ contract in [ledger-api.md](../ledger-api.md). Evidence: [record](../research/20
 - No receipt without a settle: if the settle call fails, the review is still posted, with no receipt, and
   the job summary says the reservation stays counted (`spendSettle`).
 - A cancelled run's reservation stays counted until a later attempt settles it: the ceiling's opposite bias.
-- Laptop ingest is explicit and opt-in: a read-only token is refused with 403, and the auto hook
-  never changes a laptop run's output or exit code (failures are swallowed or logged once).
+- Laptop ingest is explicit and opt-in: a read-only token is refused with 403, `DO_NOT_TRACK`
+  blocks uploads, and the bounded 10 s auto hook never changes stdout, the review result or exit
+  code (failures are swallowed or logged once on stderr).

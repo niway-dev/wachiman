@@ -88,7 +88,7 @@ function query(home: string, sql: string, ...params: (string | number | null)[])
 interface SeenRequest {
   url: string;
   init: RequestInit | undefined;
-  body: { schema: number; machine: { id: string; label?: string }; runs: { id: string }[] } | undefined;
+  body: { schema: number; machine: { id: string; label?: string }; runs: { id: string; calls?: unknown[] }[] } | undefined;
 }
 function fakeFetch(respond: (request: SeenRequest, call: number) => Response | Promise<Response>) {
   const requests: SeenRequest[] = [];
@@ -163,6 +163,47 @@ describe("ledger push", () => {
     const second = fakeFetch((req) => ok(req.body!.runs.map((r) => r.id)));
     await pushUsage(home, {}, {}, deps(second.fn));
     expect(second.requests.map((r) => r.body!.runs.map((x) => x.id))).toEqual([["r-failed"]]);
+  });
+
+  test("calls past the 200-call cap are reported and never marked uploaded", async () => {
+    const { home } = fixture();
+    const db = new Database(join(home, "usage.sqlite"));
+    for (let i = 2; i <= 205; i++)
+      db.run(
+        `insert into calls (id, run_id, seq, operation, label, model, state, turns, duration_ms, input_tokens, output_tokens,
+                            cache_read_tokens, cache_write_tokens, cost_usd, cost_known, terminal_reason, started_at, ended_at)
+         values (?, 'r-1', ?, 'review', 'b', 'm', 'complete', 1, 1, 1, 1, 0, 0, 0.01, 1, 'completed', ?, ?)`,
+        [`c-extra-${i}`, i, AT, AT],
+      );
+    db.close();
+    const f = fakeFetch((req) => ok(req.body!.runs.map((r) => r.id)));
+    const result = await pushUsage(home, {}, {}, deps(f.fn));
+    expect(result.droppedCalls).toBe(5);
+    const sent = f.requests[0]!.body!.runs.find((r) => r.id === "r-1")!;
+    expect(sent.calls).toHaveLength(200);
+    expect(query(home, "select count(*) as n from calls where run_id = 'r-1' and uploaded_at is not null")[0]!.n).toBe(200);
+    expect(query(home, "select count(*) as n from calls where run_id = 'r-1' and uploaded_at is null")[0]!.n).toBe(5);
+  });
+
+  test("DO_NOT_TRACK stops explicit pushes unless dry-run", async () => {
+    const { home } = fixture();
+    const f = fakeFetch(() => ok(["r-1", "r-failed"]));
+    await expect(pushUsage(home, { DO_NOT_TRACK: "1" }, {}, deps(f.fn))).rejects.toBeInstanceOf(UsageError);
+    expect(f.requests).toHaveLength(0);
+    expect(query(home, "select count(*) as n from runs where uploaded_at is not null")[0]!.n).toBe(0);
+    const dry = await pushUsage(home, { DO_NOT_TRACK: "1" }, { dryRun: true }, deps(f.fn));
+    expect(dry).toMatchObject({ dryRun: true, runs: 2 });
+    expect(f.requests).toHaveLength(0);
+  });
+
+  test("a push with a time budget stops before sleeping past it and leaves rows unmarked", async () => {
+    const { home } = fixture();
+    const slept: number[] = [];
+    const f = fakeFetch(() => new Response(null, { status: 429, headers: { "retry-after": "300" } }));
+    const error = (await pushUsage(home, {}, { deadlineMs: 1000 }, deps(f.fn, slept)).catch((e) => e)) as Error;
+    expect(error.message).toMatch(/time budget/);
+    expect(slept).toEqual([]);
+    expect(query(home, "select count(*) as n from runs where uploaded_at is not null")[0]!.n).toBe(0);
   });
 
   test("chunks more than 50 runs into batches of at most 50", async () => {
@@ -329,10 +370,25 @@ describe("CLI push, sync-config and auto sync", () => {
     expect(query(home, "select send from projects where id = 'p-cur'")[0]!.send).toBe(0);
     await runLedger({ action: "sync-config", allProjects: true }, { WACHIMAN_HOME: home }, { stdout: () => {}, stderr: () => {} });
     expect(JSON.parse(readFileSync(syncConfigPath(home), "utf8")).mode).toBe("all");
-    expect(query(home, "select count(*) as n from projects where send = 1")[0]!.n).toBe(3);
+    // --all-projects selects all projects in mode all without rewriting per-project send flags.
+    expect(query(home, "select send from projects where id = 'p-cur'")[0]!.send).toBe(0);
+    expect(query(home, "select count(*) as n from projects where send = 1")[0]!.n).toBe(1);
   });
 
-  test("auto sync runs only when opted in with credentials outside CI and swallows failures", async () => {
+  test("a failed project toggle does not persist the sync config changes", async () => {
+    const { home } = fixture();
+    await expect(
+      runLedger(
+        { action: "sync-config", auto: true, enableProject: true },
+        { WACHIMAN_HOME: home },
+        { stdout: () => {}, stderr: () => {} },
+      ),
+    ).rejects.toThrow(/no project/);
+    expect(existsSync(syncConfigPath(home))).toBe(false);
+    expect(readSyncConfig(home)).toEqual({ mode: "per-project", auto: false });
+  });
+
+  test("auto sync runs only when opted in with credentials outside CI and DO_NOT_TRACK", async () => {
     const { home } = fixture({ auto: true });
     const warn: string[] = [];
     let requests = 0;
@@ -342,18 +398,28 @@ describe("CLI push, sync-config and auto sync", () => {
     });
     await autoSyncAfterRun({ WACHIMAN_HOME: home, CI: "true" }, (l) => warn.push(l), deps(f.fn));
     await autoSyncAfterRun({ WACHIMAN_HOME: home, GITHUB_ACTIONS: "true" }, (l) => warn.push(l), deps(f.fn));
+    await autoSyncAfterRun({ WACHIMAN_HOME: home, DO_NOT_TRACK: "1" }, (l) => warn.push(l), deps(f.fn));
     expect(requests).toBe(0);
     expect(warn).toEqual([]);
     await autoSyncAfterRun({ WACHIMAN_HOME: home }, (l) => warn.push(l), deps(f.fn));
     expect(requests).toBe(1);
     expect(query(home, "select count(*) as n from runs where uploaded_at is not null")[0]!.n).toBe(2);
-    const failing = fakeFetch(() => new Response(null, { status: 500 }));
-    await autoSyncAfterRun({ WACHIMAN_HOME: home }, (l) => warn.push(l), deps(failing.fn));
-    expect(warn).toEqual([]);
     const off = fixture({ auto: false });
     const f2 = fakeFetch(() => ok([]));
     await autoSyncAfterRun({ WACHIMAN_HOME: off.home }, (l) => warn.push(l), deps(f2.fn));
     expect(f2.requests).toHaveLength(0);
+  });
+
+  test("auto sync can drop a run backlog without holding the run past its budget, logging once", async () => {
+    const { home } = fixture({ auto: true });
+    const warn: string[] = [];
+    const slept: number[] = [];
+    const f = fakeFetch(() => new Response(null, { status: 503, headers: { "retry-after": "300" } }));
+    await expect(autoSyncAfterRun({ WACHIMAN_HOME: home }, (l) => warn.push(l), deps(f.fn, slept))).resolves.toBeUndefined();
+    expect(slept).toEqual([]);
+    expect(warn).toHaveLength(1);
+    expect(warn[0]).toMatch(/time budget/);
+    expect(warn[0]).not.toContain(TOKEN);
   });
 
   test("auto sync logs one line on failure and never throws", async () => {
@@ -367,7 +433,7 @@ describe("CLI push, sync-config and auto sync", () => {
     expect(existsSync(credentialsPath(home))).toBe(true);
   });
 
-  test("toggling project send on a missing project fails clearly", async () => {
+  test("setProjectSend returns 0 when no project row matches", async () => {
     const home = tempHome();
     await expect(setProjectSend(home, "missing-key", true)).resolves.toBe(0);
   });

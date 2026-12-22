@@ -4,6 +4,7 @@ import {
   extractGithubRepository,
   INGEST_SCHEMA,
   MAX_CALLS_PER_RUN,
+  MAX_BODY_BYTES,
   MAX_RUNS_PER_BATCH,
   toIngestRun,
   type CallSource,
@@ -241,6 +242,17 @@ describe("allowlisted payload mapper", () => {
     expect(built.requests.map((r) => r.runs.length)).toEqual([50, 1]);
     expect(built.requests.every((r) => r.schema === INGEST_SCHEMA && r.machine.id === "m-1")).toBe(true);
     expect(built.runs).toBe(51);
+  });
+
+  test("chunks runs by both the 50-run cap and the 512 KiB body limit", () => {
+    const long = "x".repeat(200);
+    const calls = Array.from({ length: 200 }, (_, i) => call(i + 1, { label: long, model: long, terminal_reason: long }));
+    const heavy = Array.from({ length: 4 }, (_, i) => input({ run: { ...run, id: `big-${i + 1}` }, calls, findings: [] }));
+    const built = buildIngestBatches({ machine: { id: "m-1" }, runs: heavy });
+    expect(built.requests.length).toBeGreaterThan(1);
+    for (const request of built.requests)
+      expect(new TextEncoder().encode(JSON.stringify(request)).length).toBeLessThanOrEqual(MAX_BODY_BYTES);
+    expect(built.requests.flatMap((r) => r.runs.map((x) => x.id)).sort()).toEqual(["big-1", "big-2", "big-3", "big-4"]);
   });
 
   test("rejects an invalid machine id and drops an unsafely shaped machine label", () => {

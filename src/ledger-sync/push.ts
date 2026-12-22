@@ -4,27 +4,19 @@
  * honors `Retry-After` on 429/503, and marks uploaded_at only for run ids the ledger confirmed.
  * SQLite and the usage modules are loaded dynamically so Actions never imports them.
  */
-import type { Database } from "bun:sqlite";
-import { existsSync } from "node:fs";
-import { join } from "node:path";
 import { wachimanHome } from "../accounts/config";
 import { UsageError } from "../config";
-import { spawnGit } from "../evidence";
-import { repositoryKey } from "../history/store";
 import { resolveCredentials } from "../ledger-read/credentials";
-import { readSyncConfig, validateMachineLabel, type SyncConfig } from "./config";
-import {
-  buildIngestBatches,
-  type CallSource,
-  type FindingSource,
-  type IngestRequest,
-  type ProjectSource,
-  type RunForIngest,
-  type RunSource,
-} from "./payload";
+import { usageDataAllowed } from "../tracking";
+import { readSyncConfig, validateMachineLabel } from "./config";
+import { defaultOriginForProject, markUploaded, readUsage, setProjectSend, usagePath } from "./db";
+import { buildIngestBatches, MAX_CALLS_PER_RUN, type CallSource, type IngestRequest } from "./payload";
+
+export { setProjectSend };
 
 export const INGEST_PATH = "/v1/ingest";
 export const INGEST_TIMEOUT_MS = 30_000;
+export const AUTO_SYNC_BUDGET_MS = 10_000;
 const MAX_RETRIES = 2;
 const MAX_RETRY_WAIT_MS = 300_000;
 const REDIRECT_MESSAGE = (url: string) =>
@@ -54,6 +46,8 @@ export interface PushOptions {
   dryRun?: boolean;
   /** Overrides the stored machine label for this run. */
   machine?: string;
+  /** Whole-push time budget in milliseconds; auto sync uses it so a run is never held open for minutes. */
+  deadlineMs?: number;
 }
 
 export interface PushResult {
@@ -64,6 +58,7 @@ export interface PushResult {
   runs: number;
   calls: number;
   skipped: number;
+  droppedCalls: number;
   accepted: number;
   updated: number;
   duplicate: number;
@@ -77,87 +72,7 @@ interface IngestResponse {
   duplicate: string[];
 }
 
-interface LoadedUsage {
-  machineId?: string;
-  runs: RunForIngest[];
-}
-
-const usagePath = (home: string) => join(home, "usage.sqlite");
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
-
-function defaultOriginForProject(repoKey: string): string | undefined {
-  try {
-    const cwd = process.cwd();
-    if (repositoryKey(cwd).key !== repoKey) return undefined;
-    const remote = spawnGit(["remote", "get-url", "origin"], { cwd, timeoutMs: 2000 });
-    return remote.status === 0 ? remote.stdout.trim() : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-function projectMap(db: Database, all: boolean): Map<string, ProjectSource> {
-  const rows = db.query("select id, repo_key, name, send from projects").all() as {
-    id: string;
-    repo_key: string;
-    name: string;
-    send: number;
-  }[];
-  const allowed = new Map<string, ProjectSource>();
-  for (const row of rows) {
-    if (all || row.send === 1) allowed.set(row.id, { id: row.id, repo_key: row.repo_key, name: row.name, send: row.send });
-  }
-  return allowed;
-}
-
-function callsOf(db: Database, runId: string): CallSource[] {
-  return db
-    .query(
-      `select id, run_id, seq, operation, label, model, turns, duration_ms, input_tokens, output_tokens,
-              cache_read_tokens, cache_write_tokens, cost_usd, cost_known, terminal_reason
-       from calls where run_id = ? order by seq, id`,
-    )
-    .all(runId) as CallSource[];
-}
-
-function findingsOf(db: Database, runId: string): FindingSource[] {
-  return db.query("select severity, topic, count from run_findings where run_id = ?").all(runId) as FindingSource[];
-}
-
-async function readUsage(home: string, config: SyncConfig, options: PushOptions, deps: PushDeps): Promise<LoadedUsage> {
-  const path = usagePath(home);
-  if (!existsSync(path)) return { runs: [] };
-  const { Database } = await import("bun:sqlite");
-  const db = new Database(path, { readonly: true });
-  try {
-    const machine = db.query("select id from machines where one = 1").get() as { id: string } | null;
-    if (!machine) return { runs: [] };
-    const selectAll = options.all === true || config.mode === "all";
-    const allowed = projectMap(db, selectAll);
-    const origin = deps.originForProject ?? defaultOriginForProject;
-    for (const project of allowed.values()) {
-      const found = origin(project.repo_key);
-      if (found !== undefined) project.origin = found;
-    }
-    const rows = db
-      .query(
-        `select id, project_id, command, target_kind, wachiman_version, effort, state, stop,
-                started_at, ended_at, cost_usd, credential
-         from runs where state in ('complete', 'failed') and uploaded_at is null
-         order by started_at, id`,
-      )
-      .all() as RunSource[];
-    const runs: RunForIngest[] = [];
-    for (const run of rows) {
-      const project = allowed.get(run.project_id);
-      if (!project) continue;
-      runs.push({ run, project, calls: callsOf(db, run.id), findings: findingsOf(db, run.id) });
-    }
-    return { machineId: machine.id, runs };
-  } finally {
-    db.close();
-  }
-}
 
 function parseIngestResponse(body: unknown): IngestResponse {
   if (!isObject(body) || typeof body.account !== "string" || body.account === "") {
@@ -181,9 +96,17 @@ function retryAfterMs(value: string | null, now: Date): number | undefined {
   return Math.max(0, Math.min(time - now.getTime(), MAX_RETRY_WAIT_MS));
 }
 
-async function postBatch(credentials: { url: string; token: string }, request: IngestRequest, deps: PushDeps): Promise<IngestResponse> {
+async function postBatch(
+  credentials: { url: string; token: string },
+  request: IngestRequest,
+  deps: PushDeps,
+  deadlineAt?: number,
+): Promise<IngestResponse> {
   const body = JSON.stringify(request);
   for (let attempt = 0; ; attempt++) {
+    const left = deadlineAt === undefined ? undefined : deadlineAt - deps.now().getTime();
+    if (left !== undefined && left <= 0) throw new Error("the auto-sync time budget ran out before the batch was sent.");
+    const timeout = Math.max(1, Math.min(INGEST_TIMEOUT_MS, left ?? INGEST_TIMEOUT_MS));
     let response: Response;
     try {
       response = await deps.fetch(`${credentials.url}${INGEST_PATH}`, {
@@ -195,7 +118,7 @@ async function postBatch(credentials: { url: string; token: string }, request: I
         },
         body,
         redirect: "error",
-        signal: AbortSignal.timeout(INGEST_TIMEOUT_MS),
+        signal: AbortSignal.timeout(timeout),
       });
     } catch (error) {
       if (error instanceof Error && /redirect/i.test(error.message)) throw new Error(REDIRECT_MESSAGE(credentials.url), { cause: error });
@@ -220,6 +143,8 @@ async function postBatch(credentials: { url: string; token: string }, request: I
     const wait =
       response.status === 429 || response.status === 503 ? retryAfterMs(response.headers.get("retry-after"), deps.now()) : undefined;
     if (wait !== undefined && attempt < MAX_RETRIES) {
+      if (deadlineAt !== undefined && wait >= deadlineAt - deps.now().getTime())
+        throw new Error("the ledger asked to retry after the auto-sync time budget.");
       await deps.sleep(wait);
       continue;
     }
@@ -229,54 +154,19 @@ async function postBatch(credentials: { url: string; token: string }, request: I
   }
 }
 
-async function markUploaded(path: string, ids: readonly string[], at: string): Promise<void> {
-  if (ids.length === 0) return;
-  const { Database } = await import("bun:sqlite");
-  const db = new Database(path);
-  try {
-    db.transaction(() => {
-      const run = db.prepare("update runs set uploaded_at = ? where id = ? and uploaded_at is null");
-      const call = db.prepare("update calls set uploaded_at = ? where run_id = ? and uploaded_at is null");
-      for (const id of ids) {
-        run.run(at, id);
-        call.run(at, id);
-      }
-    })();
-  } finally {
-    db.close();
-  }
-}
-
-/** Toggle `projects.send` for every project row of `repoKey`; returns the rows changed. */
-export async function setProjectSend(home: string, repoKey: string, send: boolean): Promise<number> {
-  const path = usagePath(home);
-  if (!existsSync(path)) return 0;
-  const { Database } = await import("bun:sqlite");
-  const db = new Database(path);
-  try {
-    return db.query("update projects set send = ? where repo_key = ?").run(send ? 1 : 0, repoKey).changes;
-  } finally {
-    db.close();
-  }
-}
-
-/** Toggle `projects.send` for every project row; returns the rows changed. */
-export async function setAllProjectsSend(home: string, send: boolean): Promise<number> {
-  const path = usagePath(home);
-  if (!existsSync(path)) return 0;
-  const { Database } = await import("bun:sqlite");
-  const db = new Database(path);
-  try {
-    return db.query("update projects set send = ?").run(send ? 1 : 0).changes;
-  } finally {
-    db.close();
-  }
-}
-
 function confirmedIds(response: IngestResponse, request: IngestRequest): string[] {
   const sent = new Set(request.runs.map((run) => run.id));
   const ids = new Set([...response.accepted, ...response.updated, ...response.duplicate]);
   return [...ids].filter((id) => sent.has(id));
+}
+
+function sentCalls(calls: readonly CallSource[]): { ids: string[]; dropped: number } {
+  const ordered = [...calls].sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0) || String(a.id ?? "").localeCompare(String(b.id ?? "")));
+  const sent = ordered.slice(0, MAX_CALLS_PER_RUN);
+  return {
+    ids: sent.map((call) => call.id).filter((id): id is string => typeof id === "string"),
+    dropped: Math.max(0, ordered.length - sent.length),
+  };
 }
 
 export async function pushUsage(
@@ -287,11 +177,20 @@ export async function pushUsage(
 ): Promise<PushResult> {
   if (options.machine !== undefined) validateMachineLabel(options.machine);
   const config = readSyncConfig(home);
-  const loaded = await readUsage(home, config, options, deps);
+  const loaded = await readUsage(home, config, options.all === true, deps.originForProject ?? defaultOriginForProject);
   const label = options.machine ?? config.machineLabel;
   const plan = loaded.machineId
     ? buildIngestBatches({ machine: { id: loaded.machineId }, ...(label === undefined ? {} : { label }), runs: loaded.runs })
     : { requests: [], skipped: 0, runs: 0, calls: 0 };
+  const planned = new Set(plan.requests.flatMap((request) => request.runs.map((run) => run.id)));
+  const callIds = new Map<string, string[]>();
+  let droppedCalls = 0;
+  for (const item of loaded.runs) {
+    if (!planned.has(item.run.id)) continue;
+    const sent = sentCalls(item.calls);
+    callIds.set(item.run.id, sent.ids);
+    droppedCalls += sent.dropped;
+  }
   const projects = new Set(loaded.runs.map((item) => item.project.id)).size;
   const result: PushResult = {
     dryRun: options.dryRun === true,
@@ -300,32 +199,39 @@ export async function pushUsage(
     runs: plan.runs,
     calls: plan.calls,
     skipped: plan.skipped,
+    droppedCalls,
     accepted: 0,
     updated: 0,
     duplicate: 0,
     confirmed: 0,
   };
   if (options.dryRun === true) return result;
+  if (!usageDataAllowed(env)) throw new UsageError("DO_NOT_TRACK is set: no local run data is sent. Unset DO_NOT_TRACK to push.");
   const credentials = resolveCredentials(home, env);
   if (!credentials) throw new UsageError("No ledger is connected: run `wachiman ledger connect <url>` first.");
   if (plan.requests.length === 0) return result;
   const path = usagePath(home);
+  const deadlineAt = options.deadlineMs === undefined ? undefined : deps.now().getTime() + options.deadlineMs;
   const confirmed = new Set<string>();
   for (const request of plan.requests) {
-    const response = await postBatch(credentials, request, deps);
+    const response = await postBatch(credentials, request, deps, deadlineAt);
     result.account = response.account;
     result.accepted += response.accepted.length;
     result.updated += response.updated.length;
     result.duplicate += response.duplicate.length;
     const ids = confirmedIds(response, request);
-    await markUploaded(path, ids, deps.now().toISOString());
+    await markUploaded(
+      path,
+      ids.map((id) => ({ id, callIds: callIds.get(id) ?? [] })),
+      deps.now().toISOString(),
+    );
     for (const id of ids) confirmed.add(id);
   }
   result.confirmed = confirmed.size;
   return result;
 }
 
-/** Best-effort auto sync after a laptop run: only outside CI, only when opted in, and every failure is swallowed. */
+/** Best-effort auto sync after a laptop run: only outside CI, only when opted in, bounded, and every failure is swallowed. */
 export async function autoSyncAfterRun(
   env: Record<string, string | undefined>,
   warn: (line: string) => void,
@@ -333,16 +239,19 @@ export async function autoSyncAfterRun(
 ): Promise<void> {
   try {
     if (CI_NAMES.some((name) => (env[name] ?? "").trim() !== "")) return;
+    if (!usageDataAllowed(env)) return;
     const home = wachimanHome(env);
     const config = readSyncConfig(home);
     if (!config.auto) return;
     if (!resolveCredentials(home, env)) return;
-    await pushUsage(home, env, {}, deps);
+    const result = await pushUsage(home, env, { deadlineMs: AUTO_SYNC_BUDGET_MS }, deps);
+    if (result.droppedCalls > 0)
+      warn(`wachiman: ledger auto-sync skipped ${result.droppedCalls} call(s) past the ${MAX_CALLS_PER_RUN}-call per-run ingest limit.`);
   } catch (error) {
     try {
       warn(`wachiman: ledger auto-sync failed: ${error instanceof Error ? error.message : String(error)}`);
-    } catch {
-      // A warning that itself fails still never changes the run.
+    } catch (warnError) {
+      void warnError;
     }
   }
 }
