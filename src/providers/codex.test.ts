@@ -812,13 +812,28 @@ if ! mkdir "${log}/first" 2>/dev/null; then role=B; fi
 cp "$CODEX_HOME/auth.json" "${log}/lent-$role"
 touch "${log}/started-$role"
 i=0
-while [ "$(ls "${log}"/started-* 2>/dev/null | wc -l)" -lt 2 ] && [ "$i" -lt 300 ]; do sleep 0.02; i=$((i+1)); done
+while [ "$(ls "${log}"/started-* 2>/dev/null | wc -l)" -lt 2 ]; do
+  if [ "$i" -ge 300 ]; then
+    echo "barrier timeout waiting for both calls to start" >&2
+    exit 1
+  fi
+  sleep 0.02
+  i=$((i+1))
+done
 if [ "$role" = "A" ]; then token="${tokenA}"; else token="${tokenB}"; fi
 printf '{"refresh_token":"%s"}' "$token" > "$CODEX_HOME/auth.json"
 printf '%s\\n' "$token" >> "${log}/tokens"
 if [ "$role" = "B" ]; then
   i=0
-  while ! grep -q '${tokenA}' "${signIn}/auth.json" 2>/dev/null && [ "$i" -lt 300 ]; do sleep 0.02; i=$((i+1)); done
+  while ! grep -q '${tokenA}' "${signIn}/auth.json" 2>/dev/null; do
+    if [ "$i" -ge 300 ]; then
+      echo "barrier timeout waiting for A to commit its token to auth.json" >&2
+      exit 1
+    fi
+    sleep 0.02
+    i=$((i+1))
+  done
+  cp "${signIn}/auth.json" "${log}/b-observed-auth"
 fi
 echo '{}' > "$out"
 echo '{"type":"turn.completed","usage":{"input_tokens":10,"output_tokens":1}}'`);
@@ -830,10 +845,14 @@ echo '{"type":"turn.completed","usage":{"input_tokens":10,"output_tokens":1}}'`)
       signInHome: signIn,
       warn: (line) => warned.push(line),
     });
-    const [a, b] = await Promise.all([provider.run(request), provider.run(request)]);
-    expect(a).toMatchObject({ isError: false, terminalReason: "success" });
-    expect(b).toMatchObject({ isError: false, terminalReason: "success" });
+    const [resA, resB] = await Promise.all([provider.run(request), provider.run(request)]);
+    expect(resA.isError).toBe(false);
+    expect(resB.isError).toBe(false);
+    expect(resA.terminalReason).toBe("success");
+    expect(resB.terminalReason).toBe("success");
     expect(warned).toEqual([]);
+    const observed = JSON.parse(readFileSync(join(log, "b-observed-auth"), "utf8")) as { refresh_token?: string };
+    expect(observed.refresh_token).toBe(tokenA);
     const lent0 = JSON.stringify({ refresh_token: oldToken });
     expect(readFileSync(join(log, "lent-A"), "utf8").trim()).toBe(lent0);
     expect(readFileSync(join(log, "lent-B"), "utf8").trim()).toBe(lent0);
