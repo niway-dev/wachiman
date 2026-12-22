@@ -323,6 +323,8 @@ export interface EngineConfig {
   verifierProvider?: ProviderName;
   /** `WACHIMAN_SQUAD_SPECIALIST_*`, local only: the adaptive squad's specialist provider, model and effort. */
   squadSpecialist?: RoleProviderSetting;
+  /** Set when `WACHIMAN_SQUAD_SPECIALIST_MODEL` named the specialist's model: a same-provider specialist otherwise follows the primary. */
+  squadSpecialistModelExplicit?: true;
   /** Set when `WACHIMAN_SQUAD_SPECIALIST_EFFORT` named the specialist's effort: an `auto` effort then leaves it alone. */
   squadSpecialistEffortExplicit?: true;
   /** `WACHIMAN_EXP_SQUAD_WITH_LENSES`: the adaptive squad runs beside `WACHIMAN_LENSES` K9 units when set. */
@@ -485,7 +487,7 @@ function readRoleProvider(name: string, raw: string): ProviderName {
 }
 
 /** A role's model slug: `/`, `_`, `.`, `-` and `#` are accepted, with `#variant` only for OpenCode. */
-function checkRoleModel(name: string, provider: ProviderName, model: string): void {
+export function checkRoleModel(name: string, provider: ProviderName, model: string): void {
   if (!MODEL_SLUG_PATTERN.test(model)) {
     throw new UsageError(`${name} must be a model slug such as opencode-go/deepseek-v4.1-flash, got "${model}".`);
   }
@@ -568,6 +570,7 @@ export function loadConfig(env: Env, warn: (line: string) => void = console.erro
     verifierProviderRaw === undefined ? undefined : readRoleProvider("WACHIMAN_VERIFIER_PROVIDER", verifierProviderRaw);
   const effectiveVerifierProvider = verifierProvider ?? (provider as ProviderName);
   let squadSpecialist: RoleProviderSetting | undefined;
+  let squadSpecialistModelExplicit: true | undefined;
   let squadSpecialistEffortExplicit: true | undefined;
   if (squadProviderRaw !== undefined || squadModelRaw !== undefined || squadEffortRaw !== undefined) {
     const specialistProvider =
@@ -575,7 +578,13 @@ export function loadConfig(env: Env, warn: (line: string) => void = console.erro
         ? readRoleProvider("WACHIMAN_PROVIDER", provider)
         : readRoleProvider("WACHIMAN_SQUAD_SPECIALIST_PROVIDER", squadProviderRaw);
     if (squadModelRaw !== undefined) checkRoleModel("WACHIMAN_SQUAD_SPECIALIST_MODEL", specialistProvider, squadModelRaw);
-    const specialistModel = squadModelRaw ?? (specialistProvider === provider ? primaryModel : DEFAULT_MODELS[specialistProvider]);
+    const inherited = squadModelRaw === undefined && specialistProvider === provider;
+    const inheritedModel = inherited ? primaryModel : DEFAULT_MODELS[specialistProvider];
+    // An inherited primary model carrying a #variant would fix the effort; when the specialist names
+    // its effort, use the base model so that explicit effort applies instead of rejecting the run.
+    const specialistModel =
+      squadModelRaw ??
+      (inherited && squadEffortRaw !== undefined && inheritedModel.includes("#") ? inheritedModel.split("#", 1)[0]! : inheritedModel);
     let specialistEffort = effort.value;
     if (squadEffortRaw !== undefined) {
       if (!(EFFORTS as readonly string[]).includes(squadEffortRaw)) {
@@ -589,6 +598,7 @@ export function loadConfig(env: Env, warn: (line: string) => void = console.erro
       specialistEffort = squadEffortRaw as Effort;
       squadSpecialistEffortExplicit = true;
     }
+    if (squadModelRaw !== undefined) squadSpecialistModelExplicit = true;
     squadSpecialist = { provider: specialistProvider, model: specialistModel, effort: specialistEffort };
   }
   const mode = readMode(env, warn);
@@ -622,8 +632,9 @@ export function loadConfig(env: Env, warn: (line: string) => void = console.erro
   if (!(EFFORTS as readonly string[]).includes(verifierEffortRaw)) {
     throw new UsageError(`WACHIMAN_VERIFIER_EFFORT must be one of ${EFFORTS.join(", ")}, got "${verifierEffortRaw}".`);
   }
-  const verifierModelFromEnv = get("VERIFIER_MODEL")?.trim() || undefined;
-  if (verifierModelFromEnv !== undefined) {
+  const verifierModelRaw = get("VERIFIER_MODEL");
+  const verifierModelFromEnv = options.local ? verifierModelRaw?.trim() || undefined : verifierModelRaw;
+  if (options.local && verifierModelFromEnv !== undefined) {
     checkRoleModel("WACHIMAN_VERIFIER_MODEL", effectiveVerifierProvider as ProviderName, verifierModelFromEnv);
   }
   const verifierModel = verifierModelFromEnv ?? (DEFAULT_VERIFIER_MODELS as Partial<Record<string, string>>)[effectiveVerifierProvider];
@@ -799,6 +810,7 @@ export function loadConfig(env: Env, warn: (line: string) => void = console.erro
     k9Providers: k9ProvidersRaw === undefined ? undefined : parseK9Providers(k9ProvidersRaw),
     ...(verifierProvider !== undefined ? { verifierProvider } : {}),
     ...(squadSpecialist !== undefined ? { squadSpecialist } : {}),
+    ...(squadSpecialistModelExplicit ? { squadSpecialistModelExplicit } : {}),
     ...(squadSpecialistEffortExplicit ? { squadSpecialistEffortExplicit } : {}),
   };
 }

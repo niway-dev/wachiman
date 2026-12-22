@@ -349,6 +349,25 @@ describe("precedence: an explicit value beats the file, the file beats the defau
     });
   });
 
+  test("a same-provider specialist follows the file model and effort unless it set its own", () => {
+    const local = (env: Record<string, string>) => loadConfig(env, () => {}, { local: true });
+    const inherited = applyRepoSettings(local({ WACHIMAN_PROVIDER: "claude-code", WACHIMAN_SQUAD_SPECIALIST_EFFORT: "low" }), file, opts());
+    expect(inherited).toMatchObject({ model: "claude-opus-5-5", effort: "low" });
+    expect(inherited.squadSpecialist).toEqual({ provider: "claude-code", model: "claude-opus-5-5", effort: "low" });
+    const followsEffort = applyRepoSettings(local({ WACHIMAN_SQUAD_SPECIALIST_PROVIDER: "claude-code" }), file, opts());
+    expect(followsEffort.squadSpecialist).toEqual({ provider: "claude-code", model: "claude-opus-5-5", effort: "low" });
+    const explicit = applyRepoSettings(
+      local({
+        WACHIMAN_SQUAD_SPECIALIST_PROVIDER: "claude-code",
+        WACHIMAN_SQUAD_SPECIALIST_MODEL: "claude-haiku-5-5",
+        WACHIMAN_SQUAD_SPECIALIST_EFFORT: "high",
+      }),
+      file,
+      opts(),
+    );
+    expect(explicit.squadSpecialist).toEqual({ provider: "claude-code", model: "claude-haiku-5-5", effort: "high" });
+  });
+
   test("doctor's view of the same rule", () => {
     expect(effectiveSettings({}, file)).toEqual({
       model: { value: "claude-opus-5-5", source: "file" },

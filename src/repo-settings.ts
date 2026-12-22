@@ -580,6 +580,19 @@ export function applyRepoSettings(
     delete next.effortAuto;
     next.effortSource = "file";
   }
+  if (next.squadSpecialist && next.squadSpecialist.provider === next.provider) {
+    const modelExplicit = next.squadSpecialistModelExplicit === true;
+    const effortExplicit = next.squadSpecialistEffortExplicit === true;
+    let model = modelExplicit ? next.squadSpecialist.model : next.model;
+    if (!modelExplicit && effortExplicit && next.squadSpecialist.provider === "opencode" && model.includes("#")) {
+      model = model.split("#", 1)[0]!;
+    }
+    next.squadSpecialist = {
+      ...next.squadSpecialist,
+      model,
+      effort: effortExplicit ? next.squadSpecialist.effort : next.effort,
+    };
+  }
   if (config.modeSource === "default") {
     if (settings.mode !== undefined) {
       next.mode = settings.mode;

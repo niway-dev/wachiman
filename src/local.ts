@@ -14,9 +14,9 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import {
+  checkRoleModel,
   DEFAULT_VERIFIER_MODELS,
   loadConfig,
-  MODEL_SLUG_PATTERN,
   parseRanker,
   UsageError,
   VERIFY_MIN_SEVERITIES,
@@ -759,7 +759,7 @@ function providerLine(provider: ProviderName, env: Record<string, string | undef
 function assertVerifierModel(provider: ProviderName, config: EngineConfig): void {
   if (!config.verify) return;
   const model = config.verifierModel;
-  assertModelShape("WACHIMAN_VERIFIER_MODEL", provider, model);
+  checkRoleModel("WACHIMAN_VERIFIER_MODEL", provider, model);
   if (provider === "codex" && model.startsWith("claude")) {
     throw new UsageError(
       `--verify on Codex needs WACHIMAN_VERIFIER_MODEL set to a Codex model, such as gpt-6.1-sol: the verifier model is ${model}.`,
@@ -778,29 +778,15 @@ function assertVerifierModel(provider: ProviderName, config: EngineConfig): void
   assertModelUsable("WACHIMAN_VERIFIER_MODEL", provider, model);
 }
 
-/**
- * Whether an explicit role model fits its provider. Claude Code is skipped because its preflight
- * never checks the model, and `skippedFileModel`'s family list only covers the measured cost-table
- * families: a user's own env model may name a newer Claude family that `.wachiman.yml` settings
- * must still skip.
- */
+/** Explicit role models fit their provider; the Claude Code exception is documented in docs/configuration.md (`verifier_model`). */
 function assertModelUsable(role: string, provider: ProviderName, model: string): void {
   if (provider === "claude-code") return;
   const skipped = skippedFileModel(provider, model);
   if (skipped !== undefined) throw new UsageError(`${role} "${model}" is not usable with ${provider}: ${skipped}.`);
 }
 
-function assertModelShape(role: string, provider: ProviderName, model: string): void {
-  if (!MODEL_SLUG_PATTERN.test(model)) {
-    throw new UsageError(`${role} must be a model slug such as opencode-go/deepseek-v4.1-flash, got "${model}".`);
-  }
-  if (provider !== "opencode" && model.includes("#")) {
-    throw new UsageError(`${role}: "${model}" carries a #variant, which only opencode accepts.`);
-  }
-}
-
 function assertRoleModel(role: string, provider: ProviderName, model: string): void {
-  assertModelShape(role, provider, model);
+  checkRoleModel(role, provider, model);
   assertModelUsable(role, provider, model);
 }
 
@@ -1430,7 +1416,12 @@ export async function runLocal(
     const result = await reviewChange(
       input,
       {
-        ...reviewOptionsOf(config, config.budgetUsd, profile.kind === "managed" ? "isolated" : "default", true),
+        ...reviewOptionsOf(
+          config,
+          config.budgetUsd,
+          config.provider === "claude-code" && profile.kind === "managed" ? "isolated" : "default",
+          true,
+        ),
         ...(config.readDeps ? { readDeps: { localRepoDir: repoDir, goModCache: goModCacheOf(env) } } : {}),
         ...(memory ? { memory } : {}),
         ...(siblingContext ? { distributed: siblingContext } : {}),

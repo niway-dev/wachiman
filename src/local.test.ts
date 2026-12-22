@@ -1056,6 +1056,28 @@ echo '{"type":"turn.completed","usage":{"input_tokens":1000,"cached_input_tokens
       expect(s.calls().length).toBeGreaterThan(1);
     }, 60_000);
 
+    test("a codex primary with a managed Claude verifier keeps the default profile label", () => {
+      const repo = branchRepo();
+      const s = stubs("ok", repo.dir);
+      codexStub(s.bin);
+      const home = temp("wachiman-home-");
+      mkdirSync(join(home, ".wachiman", "claude-isolated"), { recursive: true });
+      const out = runCli(["local", "--repo-dir", repo.dir, "--format", "json", "--profile", "isolated"], {
+        PATH: `${s.bin}:${process.env.PATH ?? ""}`,
+        HOME: home,
+        USER: "dev",
+        WACHIMAN_PROVIDER: "codex",
+        WACHIMAN_VERIFY: "1",
+        WACHIMAN_VERIFIER_PROVIDER: "claude-code",
+        WACHIMAN_EXP_PROMPT: "v1",
+        WACHIMAN_CONTEXT_GRAPH: "0",
+        CODEX_HOME: signedIn(),
+      });
+      expect(out.code).toBe(0);
+      expect(out.stderr).toContain("roles: verifier on claude-code (claude-sonnet-5-5)");
+      expect(JSON.parse(out.stdout).provider.profile).toBe("default");
+    }, 60_000);
+
     test("WACHIMAN_K9_PROVIDERS without a signed-in codex degrades the unit to primary in warn mode", () => {
       const repo = branchRepo();
       const s = stubs("ok", repo.dir);

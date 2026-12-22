@@ -778,6 +778,28 @@ describe("cross-provider role settings (local only)", () => {
       WACHIMAN_SQUAD_SPECIALIST_PROVIDER: "opencode",
     });
     expect(cross.config.squadSpecialist?.model).toBe("opencode-go/deepseek-v4.1-flash");
+    const inheritedVariant = local({
+      WACHIMAN_PROVIDER: "opencode",
+      WACHIMAN_MODEL: "opencode-go/deepseek-v4.1-flash#high",
+      WACHIMAN_SQUAD_SPECIALIST_EFFORT: "low",
+    });
+    expect(inheritedVariant.config.squadSpecialist).toEqual({
+      provider: "opencode",
+      model: "opencode-go/deepseek-v4.1-flash",
+      effort: "low",
+    });
+    expect(() =>
+      local({
+        WACHIMAN_PROVIDER: "opencode",
+        WACHIMAN_SQUAD_SPECIALIST_MODEL: "opencode-go/deepseek-v4.1-flash#high",
+        WACHIMAN_SQUAD_SPECIALIST_EFFORT: "low",
+      }),
+    ).toThrow(/#variant/);
+  });
+
+  test("non-local config keeps an accepted verifier model string unchanged", () => {
+    const loaded = load({ WACHIMAN_PROVIDER: "opencode", WACHIMAN_VERIFIER_MODEL: " opencode-go/example:tag#v " });
+    expect(loaded.config.verifierModel).toBe(" opencode-go/example:tag#v ");
   });
 
   test("every cross-provider role variable is refused outside wachiman local", () => {
