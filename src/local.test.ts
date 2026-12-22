@@ -3340,6 +3340,73 @@ describe("cross-provider local roles (AC1-AC5)", () => {
     expect(session.squadSpecialist?.model).toBe("claude-fable-5-2");
     expect(session.k9Providers?.get("outside")?.limits.model).toBe("claude-fable-5-3");
   });
+
+  test("a same-provider verifier model keeps the old permissive check", () => {
+    const repo = branchRepo();
+    const seen: string[] = [];
+    const session = openLocalSession({
+      verify: undefined,
+      repoDir: repo.dir,
+      reviewRoles: true,
+      env: { WACHIMAN_PROVIDER: "opencode", WACHIMAN_VERIFIER_MODEL: "openrouter/foo" },
+      stderr: () => {},
+      deps: {
+        getProvider: (name, options) => {
+          seen.push(options.model);
+          return roleStub(name).provider;
+        },
+      },
+    });
+    expect(session.verifier?.name).toBe("opencode");
+    expect(seen).toEqual(["opencode-go/deepseek-v4.1-flash", "openrouter/foo"]);
+  });
+
+  test("a squad specialist is not opened when K9 lenses skip the squad without the experiment flag", () => {
+    const repo = branchRepo();
+    const seen: string[] = [];
+    const skipped = openLocalSession({
+      verify: false,
+      repoDir: repo.dir,
+      reviewRoles: true,
+      env: {
+        WACHIMAN_PROVIDER: "opencode",
+        WACHIMAN_VERIFY: "0",
+        WACHIMAN_LENSES: "all",
+        WACHIMAN_SQUAD_SPECIALIST_PROVIDER: "codex",
+      },
+      stderr: () => {},
+      deps: {
+        getProvider: (name) => {
+          seen.push(name);
+          return roleStub(name).provider;
+        },
+      },
+    });
+    expect(skipped.squadSpecialist).toBeUndefined();
+    expect(seen).toEqual(["opencode"]);
+    const ranSeen: string[] = [];
+    const ran = openLocalSession({
+      verify: false,
+      repoDir: repo.dir,
+      reviewRoles: true,
+      env: {
+        WACHIMAN_PROVIDER: "opencode",
+        WACHIMAN_VERIFY: "0",
+        WACHIMAN_LENSES: "all",
+        WACHIMAN_EXP_SQUAD_WITH_LENSES: "1",
+        WACHIMAN_SQUAD_SPECIALIST_PROVIDER: "codex",
+      },
+      stderr: () => {},
+      deps: {
+        getProvider: (name) => {
+          ranSeen.push(name);
+          return roleStub(name).provider;
+        },
+      },
+    });
+    expect(ran.squadSpecialist?.model).toBe("gpt-6.1-sol");
+    expect(ranSeen).toEqual(["opencode", "codex"]);
+  });
 });
 
 describe("wachiman local --allow-web-fetch (spec 7B phase 2)", () => {

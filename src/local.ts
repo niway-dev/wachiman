@@ -53,7 +53,7 @@ import { planExceptions } from "./memory/mute";
 import { renderBlock } from "./fidelity/block";
 import { CLAIMS_BUDGET_USD } from "./fidelity/claims-call";
 import { stripBlock } from "./fidelity/digest";
-import { parseMode, retiredModeNotice, REVIEW_MODES, type ReviewMode } from "./lenses";
+import { k9UnitsFor, parseMode, retiredModeNotice, REVIEW_MODES, type ReviewMode } from "./lenses";
 import {
   DEFAULT_EXCLUDE,
   batchRoom,
@@ -759,7 +759,8 @@ function providerLine(provider: ProviderName, env: Record<string, string | undef
 function assertVerifierModel(provider: ProviderName, config: EngineConfig): void {
   if (!config.verify) return;
   const model = config.verifierModel;
-  checkRoleModel("WACHIMAN_VERIFIER_MODEL", provider, model);
+  const crossProvider = config.verifierProvider !== undefined;
+  if (crossProvider) checkRoleModel("WACHIMAN_VERIFIER_MODEL", provider, model);
   if (provider === "codex" && model.startsWith("claude")) {
     throw new UsageError(
       `--verify on Codex needs WACHIMAN_VERIFIER_MODEL set to a Codex model, such as gpt-6.1-sol: the verifier model is ${model}.`,
@@ -775,7 +776,7 @@ function assertVerifierModel(provider: ProviderName, config: EngineConfig): void
       `--verify on OpenCode needs WACHIMAN_VERIFIER_MODEL set to an OpenCode model, such as opencode-go/deepseek-v4.1-flash: the verifier model is ${model}.`,
     );
   }
-  assertModelUsable("WACHIMAN_VERIFIER_MODEL", provider, model);
+  if (crossProvider) assertModelUsable("WACHIMAN_VERIFIER_MODEL", provider, model);
 }
 
 /** Explicit role models fit their provider; the Claude Code exception is documented in docs/configuration.md (`verifier_model`). */
@@ -815,11 +816,15 @@ function k9Limits(config: EngineConfig, setting: K9ProviderSetting): CallLimits 
   };
 }
 
+function squadRuns(config: EngineConfig): boolean {
+  return config.adaptiveSquad && (k9UnitsFor(config.lenses).length === 0 || config.expSquadWithLenses);
+}
+
 function roleProvidersOf(config: EngineConfig, reviewRoles: boolean): ProviderName[] {
   if (!reviewRoles) return [];
   const providers: ProviderName[] = [];
   if (config.verify) providers.push((config.verifierProvider ?? config.provider) as ProviderName);
-  if (config.adaptiveSquad && config.squadSpecialist) providers.push(config.squadSpecialist.provider);
+  if (squadRuns(config) && config.squadSpecialist) providers.push(config.squadSpecialist.provider);
   for (const setting of Object.values(config.k9Providers ?? {})) providers.push(setting.provider);
   return providers;
 }
@@ -880,7 +885,7 @@ export function openLocalSession(p: {
   const verifierRoleProvider: ProviderName | undefined = config.verify
     ? ((config.verifierProvider ?? config.provider) as ProviderName)
     : undefined;
-  const squadRole = config.adaptiveSquad ? config.squadSpecialist : undefined;
+  const squadRole = squadRuns(config) ? config.squadSpecialist : undefined;
   const k9Role = config.k9Providers;
   if (verifierRoleProvider) assertVerifierModel(verifierRoleProvider, config);
   if (squadRole) assertRoleModel("WACHIMAN_SQUAD_SPECIALIST_MODEL", squadRole.provider, squadRole.model);

@@ -5599,10 +5599,10 @@ function verdictsOf(structured: unknown, schema: object = VERIFY_SCHEMA): Verifi
   return (structured as { verdicts: VerifierVerdict[] }).verdicts;
 }
 
-function primaryVerificationTarget(deps: CoreDeps, options: ReviewOptions) {
+function primaryVerificationBase(deps: CoreDeps, options: ReviewOptions) {
   const model = options.model;
   const effort = options.effort;
-  return { ran: { model, effort }, base: { model, effort, label: deps.provider.modelLabel() } };
+  return { model, effort, label: deps.provider.modelLabel() };
 }
 
 /**
@@ -5627,7 +5627,7 @@ async function verifyFindings(
   const verifier = deps.verifier ?? deps.provider;
   const crossProvider = verifier.name !== deps.provider.name;
   // Without its own adapter the call runs on the reviewer's, whose model and effort are fixed at construction.
-  let ran: { model: string; effort: Effort } = deps.verifier
+  const ran: { model: string; effort: Effort } = deps.verifier
     ? { model: options.verify.model, effort: options.verify.effort ?? "high" }
     : { model: options.model, effort: options.effort };
   let base = { ...ran, label: verifier.modelLabel() };
@@ -5734,9 +5734,7 @@ async function verifyFindings(
           const failedCost = totalCost;
           const failedUsage = totalUsage;
           const fallback = await runAttempt(deps.provider, options.model, remaining);
-          const primary = primaryVerificationTarget(deps, options);
-          ran = primary.ran;
-          base = primary.base;
+          base = primaryVerificationBase(deps, options);
           totalCost = failedCost + (fallback.ok ? fallback.value.costUsd : fallback.costUsd);
           totalUsage = addUsage(failedUsage, fallback.ok ? (fallback.value.usage ?? NO_USAGE) : NO_USAGE);
           call = fallback;

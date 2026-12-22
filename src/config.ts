@@ -632,7 +632,8 @@ export function loadConfig(env: Env, warn: (line: string) => void = console.erro
     throw new UsageError(`WACHIMAN_VERIFIER_EFFORT must be one of ${EFFORTS.join(", ")}, got "${verifierEffortRaw}".`);
   }
   const verifierModelFromEnv = get("VERIFIER_MODEL")?.trim() || undefined;
-  if (options.local && verifierModelFromEnv !== undefined) {
+  // The slug check is for the new cross-provider role routing; an existing same-provider verifier model keeps its old shape rules.
+  if (options.local && verifierProvider !== undefined && verifierModelFromEnv !== undefined) {
     checkRoleModel("WACHIMAN_VERIFIER_MODEL", effectiveVerifierProvider as ProviderName, verifierModelFromEnv);
   }
   const verifierModel = verifierModelFromEnv ?? (DEFAULT_VERIFIER_MODELS as Partial<Record<string, string>>)[effectiveVerifierProvider];
