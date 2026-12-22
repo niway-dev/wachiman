@@ -48,6 +48,8 @@ describe("classifyProviderError", () => {
   test.each([
     'API Error: 429 {"type":"error","error":{"type":"rate_limit_error","message":"slow down"}}',
     "Rate limit reached for requests",
+    "FreeUsageLimitError: Free usage limit reached",
+    "Free usage limit exceeded for today",
     '{"error":{"type":"overloaded_error","message":"Overloaded"}}',
     "API Error: 529 overloaded",
     "Too Many Requests",

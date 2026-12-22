@@ -1,5 +1,6 @@
 /** The `WACHIMAN_*` settings, read once. */
 import { DEFAULT_MODELS, PROVIDER_NAMES, type OpencodeAuth } from "./providers";
+import { DEFAULT_OPENCODE_FREE_MODEL, OPENCODE_FREE_DEFAULT_TIMEOUT_S } from "./providers/opencode-free";
 import { DEFAULT_MODE, K9_UNITS, REVIEW_MODES, parseMode, retiredModeNotice, type ReviewMode } from "./lenses";
 import { EXP_PROMPT_VERSIONS, type ExpPromptVersion } from "./prompt-v2";
 import { DEFAULT_CALL_TIMEOUT_S, DEFAULT_EFFORT, DEFAULT_MAX_TURNS, EFFORTS, type Effort } from "./providers/types";
@@ -400,16 +401,18 @@ export const DEFAULT_VERIFIER_MODELS: Partial<Record<(typeof PROVIDER_NAMES)[num
   codex: "gpt-6.1-sol",
   antigravity: "gemini-4-neon",
   opencode: "opencode-go/deepseek-v4.1-flash",
+  "opencode-free": DEFAULT_OPENCODE_FREE_MODEL,
 };
 /** What `effort` holds before an `auto` effort is resolved against the diff; never what a call runs on unless nothing resolved it. */
 export const AUTO_PROVISIONAL_EFFORT: Effort = "medium";
 /** `WACHIMAN_EFFORT` and `effort:` in `.wachiman.yml` take this besides the efforts: pick the effort from the diff (src/adaptive-effort.ts). */
 export const EFFORT_AUTO = "auto";
 /** The providers whose effort is `auto` when nothing sets it. */
-export const AUTO_EFFORT_PROVIDERS: readonly string[] = ["codex", "antigravity", "opencode"];
+export const AUTO_EFFORT_PROVIDERS: readonly string[] = ["codex", "antigravity", "opencode", "opencode-free"];
 /** Providers that need a longer default per-call wall-clock limit than `DEFAULT_CALL_TIMEOUT_S`. */
 export const DEFAULT_CALL_TIMEOUTS_S: Partial<Record<(typeof PROVIDER_NAMES)[number], number>> = {
   opencode: 1800,
+  "opencode-free": OPENCODE_FREE_DEFAULT_TIMEOUT_S,
 };
 
 /** The per-call timeout for a role running on `provider`: explicit `WACHIMAN_CALL_TIMEOUT_S` wins, else that provider's own default. */

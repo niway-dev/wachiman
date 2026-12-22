@@ -617,7 +617,7 @@ interface OpencodeEvent {
     reason?: string;
     tokens?: OpencodeTokens;
   };
-  error?: { type?: unknown; message?: unknown } | string;
+  error?: { type?: unknown; message?: unknown; retryAfterMs?: unknown } | string;
 }
 
 const num = (value: unknown): number => (typeof value === "number" && Number.isFinite(value) && value > 0 ? value : 0);
@@ -687,12 +687,21 @@ export function readEvents(stdout: string) {
     } else if (event.type === "error") {
       const err = event.error;
       if (err && typeof err === "object" && typeof err.type === "string") errorTypes.push(err.type);
-      const detail =
-        typeof err === "string"
-          ? err
-          : err && typeof err === "object"
-            ? [err.type, err.message].filter((v): v is string => typeof v === "string" && v.length > 0).join(": ")
+      let detail = "";
+      if (typeof err === "string") {
+        detail = err;
+      } else if (err && typeof err === "object") {
+        const base = [err.type, err.message].filter((v): v is string => typeof v === "string" && v.length > 0).join(": ");
+        const retryMs =
+          typeof err.retryAfterMs === "number" && Number.isFinite(err.retryAfterMs) && err.retryAfterMs > 0 ? err.retryAfterMs : undefined;
+        const retryNote =
+          retryMs !== undefined
+            ? retryMs >= 60_000
+              ? ` (retry after ${Math.ceil(retryMs / 60_000)}m)`
+              : ` (retry after ${Math.ceil(retryMs / 1000)}s)`
             : "";
+        detail = base ? `${base}${retryNote}` : "";
+      }
       errors.push(detail || "opencode error");
     }
   }

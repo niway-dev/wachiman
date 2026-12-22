@@ -27,7 +27,7 @@ const PATTERNS: { class: Exclude<ProviderErrorClass, "other">; patterns: RegExp[
     patterns: [
       /credit balance/i, // "Your credit balance is too low to access the Anthropic API."
       /spend limit/i,
-      /usage limit/i,
+      /(?<!free[\s_-])usage limit/i,
       /usage_limit_reached/i,
       /purchase credits/i,
     ],
@@ -54,6 +54,8 @@ const PATTERNS: { class: Exclude<ProviderErrorClass, "other">; patterns: RegExp[
   {
     class: "rate_limit",
     patterns: [
+      /provider\.free-limit/i,
+      /free[\s_-]?usage[\s_-]?limit/i,
       /rate_limit_error/i,
       /\brate[-_ ]limit\b/i,
       /rate limit/i,

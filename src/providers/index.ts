@@ -10,12 +10,13 @@ import {
   resolveOpencodeAuth,
   type OpencodePreflightCache,
 } from "./opencode";
+import { DEFAULT_OPENCODE_FREE_MODEL, OpencodeFreeProvider } from "./opencode-free";
 import type { Effort, ProviderAdapter } from "./types";
 
 export type { NeutralTool, ProviderAdapter, ProviderRequest, ProviderResult } from "./types";
 export type { OpencodeAuth } from "./opencode";
 
-export const PROVIDER_NAMES = ["claude-code", "codex", "antigravity", "opencode"] as const;
+export const PROVIDER_NAMES = ["claude-code", "codex", "antigravity", "opencode", "opencode-free"] as const;
 export const DEFAULT_PROVIDER = "claude-code";
 
 /** The model each provider uses when `WACHIMAN_MODEL` is not set. */
@@ -24,6 +25,7 @@ export const DEFAULT_MODELS: Record<(typeof PROVIDER_NAMES)[number], string> = {
   codex: "gpt-6.1-sol",
   antigravity: "gemini-4-neon",
   opencode: "opencode-go/deepseek-v4.1-flash",
+  "opencode-free": DEFAULT_OPENCODE_FREE_MODEL,
 };
 
 /** Where the signed-in `codex` keeps its sign-in: `CODEX_HOME`, else `~/.codex`. */
@@ -101,6 +103,14 @@ export function getProvider(
       preflightCache: options.opencodePreflightCache,
       ci,
     });
+  }
+  if (name === "opencode-free") {
+    if (options.auth !== "subscription") {
+      throw new UnknownProviderError(
+        "The opencode-free provider runs only in `wachiman local` and `wachiman ask`, on OpenCode's free tier: there is no CI route.",
+      );
+    }
+    return new OpencodeFreeProvider({ model: options.model, effort: options.effort, priceOverride: options.pricePerMTok });
   }
   throw new UnknownProviderError(`Unknown provider "${name}". Accepted values: ${PROVIDER_NAMES.join(", ")}.`);
 }
