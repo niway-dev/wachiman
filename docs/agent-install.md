@@ -77,6 +77,12 @@ For a local-only install, the first command is enough. The second needs `gh` (se
 and cross-checks the release tag: it is `v<version>`, the npm version with a `v`. If the two do not
 match, report both and **Ask** which to use. Call the result `<tag>` and `<version>` below.
 
+**Exception: the person explicitly asks for the v2 beta.** Then use
+`npm view wachiman dist-tags.next` instead to resolve the beta version, install it with
+`npm i -g wachiman@next` (or `bun add -g wachiman@next`), and read the docs at its tag. Never choose
+a prerelease unless the person asks for it; [Try the v2 beta](local-review.md#try-the-v2-beta)
+covers the beta install.
+
 ## 3. Look at what exists first
 
 These commands change nothing:

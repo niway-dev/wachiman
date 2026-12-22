@@ -30,6 +30,10 @@ If `wachiman` is not found, ask the person before installing it globally. It nee
 npm i -g wachiman      # or: bun add -g wachiman
 ```
 
+To install the v2 beta instead, use `npm i -g wachiman@next` (or `bun add -g wachiman@next`);
+plain `wachiman` installs the stable 1.x line. The beta needs Node 20 or later, Git, and a
+signed-in agent CLI; see [Try the v2 beta](local-review.md#try-the-v2-beta).
+
 Then run `wachiman --version` again. For the prerequisites of the GitHub side (the `gh` CLI, a secret, permissions, trust), read [agent-install.md](agent-install.md#what-you-need) and [install.md](install.md#before-you-start), and tell the person what applies.
 
 ## From each question to a flag

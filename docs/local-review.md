@@ -121,6 +121,72 @@ not that binary download. If your policy does not allow it, install with `--igno
 a Bun you installed from a source you trust. The package is published by the release workflow
 (see [releasing](releasing.md#publishing-to-npm)). Install the optional agent skills separately with `wachiman skills install`; it preserves unmarked or edited copies. See [`skills`](cli.md#skills).
 
+### Try the v2 beta
+
+The v2 line ships as `2.0.0-beta.N` on npm's `next` tag; plain `npm i -g wachiman` installs the
+stable 1.x line. [upgrading.md](upgrading.md) covers what changes in v2.
+
+Requirements: Node 20 or later, Git, and one signed-in agent CLI (`claude` by default).
+
+1. Install and check the version:
+
+   ```sh
+   npm i -g wachiman@next      # or: bun add -g wachiman@next
+   wachiman --version          # expect 2.0.0-beta.N, not 1.x
+   ```
+
+2. Already on 1.x, or without a global install:
+
+   - On 1.x, install the beta with `npm i -g wachiman@next` (or `bun add -g wachiman@next`).
+     The 1.x `upgrade` (checked on 1.26.0) has no `--next` flag; `wachiman upgrade --next` works
+     from a CLI whose `wachiman upgrade --help` lists it (2.0.0-beta.5 and later) and follows
+     `next` from there. See [upgrading.md](upgrading.md).
+   - Without a global install: `npx wachiman@next doctor` or `npx wachiman@next local`.
+
+3. Check the machine with `wachiman doctor`. It makes no model call and reports what a local run
+   would use and what would fail.
+
+4. Set up the repository from inside it:
+
+   ```sh
+   wachiman init --mode local   # writes the repository files, then hands over to setup
+   # or, to write nothing in the repository:
+   wachiman setup
+   ```
+
+   `init` also writes a pointer block in `AGENTS.md` or `CLAUDE.md`, writes `.wachiman.yml` when
+   you give `--project-kind`, and asks about the PR template; `--no-agent-pointer --no-pr-template`
+   skips those. `setup` binds this repository to a Claude account in `~/.wachiman` and writes
+   nothing in the repository.
+
+5. Run the first review on a branch with a committed change. It spends your Claude plan and posts
+   nothing:
+
+   ```sh
+   wachiman local
+   ```
+
+   The default range is the current branch against `origin/HEAD`, else `main`; [cli.md](cli.md#local)
+   lists the flags.
+
+**Providers.** Claude Code (`claude`) is the default. For a local review on Codex, sign in to
+`codex` and set `WACHIMAN_PROVIDER=codex` ([providers/codex.md](providers/codex.md)). For a local
+review on Antigravity (Gemini), sign in to `agy` and set `WACHIMAN_PROVIDER=antigravity`
+([providers/antigravity.md](providers/antigravity.md)). Both are local only: `wachiman local` and
+`wachiman ask`, never the reusable workflow.
+
+**Troubleshooting:**
+
+- `wachiman --version` still shows 1.x: plain `npm i -g wachiman` installs the stable 1.x line from
+  `latest`. Install `npm i -g wachiman@next` and check which copy your shell runs (`which -a wachiman`).
+- `npm i -g` fails with `EACCES`: npm's global prefix is not writable by your user. Point npm's
+  prefix at a directory you own or use a version manager; do not run the install with `sudo`.
+- The launcher says it needs Bun 1.5.0 or later after an `--ignore-scripts` install: that flag
+  skipped the bundled Bun binary. Install Bun from https://bun.sh (or put it on `PATH`), or
+  reinstall without `--ignore-scripts`.
+
+To go back to stable 1.x, run `npm i -g wachiman@latest` (or `bun add -g wachiman@latest`).
+
 ### From a clone (unreleased source, and the agent skills)
 
 Install the global `wachiman` command, and the `wachiman-review`, `wachiman-loop` and `wachiman-audit` agent

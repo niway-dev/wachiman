@@ -22,7 +22,7 @@ by hand, because the floating `@v2` tag does not exist until the stable release.
 wachiman upgrade --check        # compare the installed and the latest version, change nothing
 wachiman upgrade                # install the latest CLI, then move the pins and print the commit commands
 wachiman upgrade --repo-only    # only move the pins, to the installed version
-wachiman upgrade --next         # from a stable install, follow the next channel (pre-releases)
+wachiman upgrade --next         # from a CLI with --next, follow the next channel (pre-releases)
 ```
 
 If a workflow file cannot be read, `upgrade` names it and exits 1, because that file keeps its old pin.
@@ -51,7 +51,8 @@ A caller on `@v1` keeps the 1.x behavior until you edit its pin; nothing here re
 `@v1` and never becomes the default of `wachiman init` or of the caller template, and the floating `@v2`
 tag does not exist until the stable release. To try a beta, pin its exact tag, and read the
 [Releases page](https://github.com/niway-dev/wachiman/releases) for the newest one. The CLI of a beta is on
-the npm tag `next`: `npm install -g wachiman@next`, or `wachiman upgrade --next` from a stable install. Once on a
+the npm tag `next`: `npm install -g wachiman@next` (the 1.x `upgrade` has no `--next` flag; a CLI whose
+`upgrade --help` lists `--next`, 2.0.0-beta.5 and later, can run `wachiman upgrade --next`). Once on a
 beta, plain `wachiman upgrade` follows `next` (`beta.4`, then `beta.5`), moves your exact beta pin with it, and
 graduates to `latest` and to the pin `v2.0.0` when the stable release ships. A caller still on `@v1` is told to
 edit the line by hand to pin the beta tag, never to `@v2`. Do not point a repository you depend on at a beta.
