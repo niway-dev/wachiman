@@ -3563,6 +3563,118 @@ describe("local provider registry and run-level quota fallback (AC6-AC8)", () =>
     expect(stderr.filter((line) => line === note)).toHaveLength(1);
   });
 
+  test("a dangling Claude profile reference does not block a non-Claude local run", () => {
+    const repo = branchRepo();
+    const home = configHome({ defaultProfile: "ghost" });
+    const session = openLocalSession({
+      verify: false,
+      reviewRoles: true,
+      repoDir: repo.dir,
+      env: baseEnv(home),
+      stderr: () => {},
+      deps: { getProvider: (name) => adapter(name, () => OK) },
+    });
+    expect(session.provider.name).toBe("opencode");
+    expect(() =>
+      openLocalSession({
+        verify: false,
+        reviewRoles: true,
+        repoDir: repo.dir,
+        env: baseEnv(home, { WACHIMAN_PROVIDER: "claude-code" }),
+        stderr: () => {},
+        deps: { getProvider: (name) => adapter(name, () => OK) },
+      }),
+    ).toThrow("config.json");
+  });
+
+  test("WACHIMAN_VERIFY=1 with a codex primary resolves the stored verifier, and still throws without one", () => {
+    const repo = branchRepo();
+    const home = configHome({
+      providers: ["opencode"],
+      roles: { verifier: { provider: "opencode", model: "opencode-go/deepseek-v4.1-flash" } },
+    });
+    const env = baseEnv(home, { WACHIMAN_PROVIDER: "codex", WACHIMAN_VERIFY: "1" });
+    const seen: string[] = [];
+    const session = openLocalSession({
+      verify: undefined,
+      reviewRoles: true,
+      repoDir: repo.dir,
+      env,
+      stderr: () => {},
+      deps: {
+        getProvider: (name) => {
+          seen.push(name);
+          return adapter(name, () => OK);
+        },
+      },
+    });
+    expect(seen).toEqual(["codex", "opencode"]);
+    expect(session.verifier?.name).toBe("opencode");
+    expect(session.config).toMatchObject({ verify: true, verifierProvider: "opencode", verifierModelSource: "home" });
+    const empty = configHome({});
+    expect(() =>
+      openLocalSession({
+        verify: undefined,
+        reviewRoles: true,
+        repoDir: repo.dir,
+        env: baseEnv(empty, { WACHIMAN_PROVIDER: "codex", WACHIMAN_VERIFY: "1" }),
+        stderr: () => {},
+        deps: { getProvider: (name) => adapter(name, () => OK) },
+      }),
+    ).toThrow("WACHIMAN_VERIFY needs WACHIMAN_VERIFIER_MODEL with the codex provider");
+  });
+
+  test("a stored K9 unit effort is used and is not overwritten by adaptive effort", () => {
+    const repo = branchRepo();
+    const home = configHome({
+      providers: ["codex"],
+      roles: { k9: { outside: { provider: "codex", model: "gpt-6.1-sol", effort: "low" } } },
+    });
+    const built: { name: string; effort: string }[] = [];
+    const session = openLocalSession({
+      verify: false,
+      reviewRoles: true,
+      repoDir: repo.dir,
+      env: baseEnv(home),
+      stderr: () => {},
+      deps: {
+        getProvider: (name, options) => {
+          built.push({ name, effort: options.effort });
+          return adapter(name, () => OK);
+        },
+      },
+    });
+    expect(built).toEqual([
+      { name: "opencode", effort: "high" },
+      { name: "codex", effort: "low" },
+    ]);
+    expect(session.k9Providers?.get("outside")?.effortExplicit).toBe(true);
+    const pushed: Effort[] = [];
+    const k9 = { ...adapter("codex", () => OK), setEffort: (effort: Effort) => void pushed.push(effort) };
+    const auto = loadConfig({ WACHIMAN_PROVIDER: "opencode", WACHIMAN_EFFORT: "auto" }, () => {}, { local: true });
+    const next = applyAdaptiveEffort(
+      auto,
+      [{ filename: "src/a.ts", additions: 4, deletions: 0 }],
+      undefined,
+      {
+        provider: adapter("opencode", () => OK),
+        k9Providers: new Map([
+          [
+            "outside",
+            {
+              provider: k9,
+              limits: { maxTurns: 40, callTimeoutS: 60, model: "gpt-6.1-sol", trigger: undefined },
+              effortExplicit: true as const,
+            },
+          ],
+        ]),
+      },
+      () => {},
+    );
+    expect(next.effort).toBe("low");
+    expect(pushed).toEqual([]);
+  });
+
   test("runLocal reruns once on the configured fallback after a primary quota stop, with recomputed defaults", async () => {
     const repo = branchRepo();
     const home = configHome({ providers: ["codex"], fallback: { provider: "codex" } });

@@ -94,7 +94,7 @@ import { openUsageRun, runEndOf, runStartOf, spentTodayUsd, type UsageContext } 
 import { codexSignInHome, DEFAULT_MODELS, getProvider as defaultGetProvider, type ProviderAdapter } from "./providers";
 import type { Effort } from "./providers/types";
 import { readConfig, wachimanHome, type StoredFallback } from "./accounts/config";
-import { envRoleOverrides, resolveLocalRoles, type ResolvedLocalRoles } from "./accounts/roles";
+import { envRoleOverrides, resolveLocalRoles, verifierRoleInEnv, type ResolvedLocalRoles } from "./accounts/roles";
 import { plainText, withoutControl, type DistributedContext, type ResolvedSibling } from "./distributed";
 import { decideDistributed, homeRelative, prepareDistributed } from "./workspace/run";
 import { confirmProfile, type SpawnFn } from "./accounts/confirm";
@@ -597,7 +597,7 @@ export interface LocalSession {
   /** Configured run-level quota fallback, absent on a fallback rerun or when not configured. */
   fallback?: StoredFallback;
   squadSpecialist?: { provider: ProviderAdapter; model: string };
-  k9Providers?: ReadonlyMap<string, { provider: ProviderAdapter; limits: CallLimits }>;
+  k9Providers?: ReadonlyMap<string, { provider: ProviderAdapter; limits: CallLimits; effortExplicit?: true }>;
   /** Set by Ctrl-C: every later call then fails at once. */
   state: { interrupted: boolean };
 }
@@ -868,7 +868,8 @@ export function openLocalSession(p: {
   const { env, repoDir, deps } = p;
   const reviewRoles = p.reviewRoles === true;
   const home = wachimanHome(env);
-  const stored = readConfig(home);
+  // Structural only: role routing reads shape, not Claude profile references, which `resolveLocalClaudeAccount` checks when needed.
+  const stored = readConfig(home, undefined, { structural: true });
   // Only `wachiman local` reads stored roles and fallback; `ask`/`seed` keep working on a corrupt file.
   if (reviewRoles && stored.kind === "corrupt") throw new UsageError(`${stored.path} is corrupt (${stored.problem}); fix or remove it.`);
   const storedConfig = stored.kind === "ok" ? stored.config : undefined;
@@ -901,7 +902,11 @@ export function openLocalSession(p: {
       ? fallbackEnv
       : { ...fallbackEnv, WACHIMAN_PROVIDER: fallbackRun.provider, WACHIMAN_MODEL: fallbackRun.model, WACHIMAN_EFFORT: fallbackRun.effort };
   const warnings: string[] = [];
-  const fromEnv = loadConfig(loadEnv, (line) => warnings.push(line), { local: true });
+  const verifierFromConfig = reviewRoles && !verifierRoleInEnv(loadEnv) && storedConfig?.roles?.verifier !== undefined;
+  const fromEnv = loadConfig(loadEnv, (line) => warnings.push(line), {
+    local: true,
+    ...(verifierFromConfig ? { verifierFromConfig: true } : {}),
+  });
   const rolesStoredConfig =
     fallbackRun !== undefined && fallbackRun.previousProvider !== fallbackRun.provider && storedConfig !== undefined
       ? { ...storedConfig, providers: [...new Set([...(storedConfig.providers ?? []), fallbackRun.previousProvider])] }
@@ -1029,17 +1034,22 @@ export function openLocalSession(p: {
 
   let k9Providers: LocalSession["k9Providers"];
   if (k9Role) {
-    const map = new Map<string, { provider: ProviderAdapter; limits: CallLimits }>();
+    const map = new Map<string, { provider: ProviderAdapter; limits: CallLimits; effortExplicit?: true }>();
     for (const [unit, setting] of Object.entries(k9Role)) {
       try {
         const built = buildLocalProviderAdapter(
-          adapterSpec(setting.provider, setting.model, config.effort, env, claude),
+          adapterSpec(setting.provider, setting.model, setting.effort ?? config.effort, env, claude),
           config,
           deps,
           state,
         );
         built.preflight();
-        map.set(unit, { provider: built, limits: k9Limits(config, setting) });
+        const entry: { provider: ProviderAdapter; limits: CallLimits; effortExplicit?: true } = {
+          provider: built,
+          limits: k9Limits(config, setting),
+        };
+        if (setting.effort !== undefined) entry.effortExplicit = true;
+        map.set(unit, entry);
       } catch (error) {
         reportAuxiliaryUnavailable(`k9 unit ${unit}`, setting.provider, error, config, `it runs on ${primaryProvider}`, p.stderr);
       }
@@ -1149,7 +1159,9 @@ export function applyAdaptiveEffort(
   adapters.provider.setEffort?.(next.effort);
   adapters.verifier?.setEffort?.(next.verifierEffort);
   if (!specialistEffortExplicit) adapters.squadSpecialist?.provider.setEffort?.(next.effort);
-  for (const { provider } of adapters.k9Providers?.values() ?? []) provider.setEffort?.(next.effort);
+  for (const { provider, effortExplicit } of adapters.k9Providers?.values() ?? []) {
+    if (!effortExplicit) provider.setEffort?.(next.effort);
+  }
   stderr(`effort: ${next.effort} (auto: ${decision.reason})${config.verify ? `; verifier effort: ${next.verifierEffort}` : ""}`);
   return next;
 }

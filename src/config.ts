@@ -351,6 +351,8 @@ export function roleModelAllowed(provider: ProviderName, model: string): boolean
 export interface K9ProviderSetting {
   provider: ProviderName;
   model: string;
+  /** An explicit K9 unit effort from `config.json roles.k9`; absent for env units. */
+  effort?: Effort;
 }
 
 export const K9_PROVIDERS_ENV = "WACHIMAN_K9_PROVIDERS";
@@ -536,7 +538,11 @@ export function parseK9Providers(raw: string): Record<string, K9ProviderSetting>
 }
 
 /** `options.local` is true only from `openLocalSession`; any other caller refuses cross-provider role variables. */
-export function loadConfig(env: Env, warn: (line: string) => void = console.error, options: { local?: boolean } = {}): EngineConfig {
+export function loadConfig(
+  env: Env,
+  warn: (line: string) => void = console.error,
+  options: { local?: boolean; verifierFromConfig?: boolean } = {},
+): EngineConfig {
   for (const notice of removedSettingNotices(env)) warn(notice);
   const get = (name: string) => readSetting(env, name);
   const roleEnv = (name: string) => get(name)?.trim() || undefined;
@@ -651,7 +657,7 @@ export function loadConfig(env: Env, warn: (line: string) => void = console.erro
       `Verification stays off: the ${effectiveVerifierProvider} provider has no default verifier model. Set WACHIMAN_VERIFIER_MODEL to turn it on, or WACHIMAN_VERIFY=0 to silence this notice.`,
     );
   }
-  if (verifyAsked && verifierModel === undefined) {
+  if (verifyAsked && verifierModel === undefined && options.verifierFromConfig !== true) {
     throw new UsageError(
       `WACHIMAN_VERIFY needs WACHIMAN_VERIFIER_MODEL with the ${effectiveVerifierProvider} provider: the default verifier is a Claude model.`,
     );

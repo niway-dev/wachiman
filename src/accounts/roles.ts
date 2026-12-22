@@ -23,6 +23,13 @@ export interface ResolvedLocalRoles {
   fallback?: StoredFallback;
 }
 
+/** Whether the environment named any verifier role field, which outranks the stored verifier role whole. */
+export function verifierRoleInEnv(env: Record<string, string | undefined>): boolean {
+  return ["WACHIMAN_VERIFIER_PROVIDER", "WACHIMAN_VERIFIER_MODEL", "WACHIMAN_VERIFIER_EFFORT"].some(
+    (name) => (env[name] ?? "").trim() !== "",
+  );
+}
+
 export interface EnvRoleOverrides {
   verifier: boolean;
   squadSpecialist: boolean;
@@ -97,7 +104,9 @@ export function resolveLocalRoles(input: ResolveLocalRolesInput): ResolvedLocalR
   // K9 units: env > stored roles > primary (each unit runs on primary unless mapped).
   if (!fromEnv.k9 && roles?.k9) {
     const k9: Record<string, K9ProviderSetting> = {};
-    for (const [unit, role] of Object.entries(roles.k9)) k9[unit] = { provider: role.provider, model: role.model };
+    for (const [unit, role] of Object.entries(roles.k9)) {
+      k9[unit] = { provider: role.provider, model: role.model, ...(role.effort !== undefined ? { effort: role.effort } : {}) };
+    }
     next.k9Providers = k9;
   }
 

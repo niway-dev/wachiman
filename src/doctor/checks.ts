@@ -7,11 +7,12 @@
  * inside an external profile's directory. Codex sign-in is checked by `auth.json` existence only;
  * what each provider CLI itself does on the network is not observed, and the `auth` row says so.
  */
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ConfigRead } from "../accounts/config";
 import type { Confirmation, Env, SpawnFn } from "../accounts/confirm";
-import { envRoleOverrides, resolveLocalRoles } from "../accounts/roles";
+import { envRoleOverrides, resolveLocalRoles, verifierRoleInEnv } from "../accounts/roles";
 import { failureText, RUNG_LABEL, type ProfileRef, type ResolveFailure, type ResolvedProfile } from "../accounts/resolve";
 import type { HistoryRepository } from "../history/types";
 import { detectInstall, type InstallKind } from "../install-kind";
@@ -258,12 +259,13 @@ function providersToProbe(config: ConfigRead, env: Env): ProviderTargets {
 /** The active local role and fallback summary, resolved by the same code a local run uses. */
 function activeRoleSummary(config: ConfigRead, env: Env): { roles: string[]; problem?: string } {
   let envConfig: EngineConfig;
+  const storedConfig = config.kind === "ok" ? config.config : undefined;
+  const verifierFromConfig = !verifierRoleInEnv(env) && storedConfig?.roles?.verifier !== undefined;
   try {
-    envConfig = loadConfig(env, () => {}, { local: true });
+    envConfig = loadConfig(env, () => {}, { local: true, ...(verifierFromConfig ? { verifierFromConfig: true } : {}) });
   } catch (error) {
     return { roles: [], problem: error instanceof Error ? error.message : String(error) };
   }
-  const storedConfig = config.kind === "ok" ? config.config : undefined;
   let resolved: ReturnType<typeof resolveLocalRoles>;
   try {
     resolved = resolveLocalRoles({ envConfig, storedConfig });
@@ -317,18 +319,20 @@ const LOGIN_FIX: Record<NonClaudeProvider, string> = {
 
 const codexSignInDir = (ctx: DoctorContext) => codexSignInHome({ ...ctx.env, HOME: ctx.env.HOME ?? ctx.userHome });
 
-function providerProbeEnv(ctx: DoctorContext, provider: NonClaudeProvider): Record<string, string> {
+function providerProbeEnv(ctx: DoctorContext, provider: NonClaudeProvider, scratch: string): Record<string, string> {
   if (provider === "codex") {
     return codexChildEnv(ctx.env, { home: ctx.env.HOME ?? ctx.userHome, codexHome: codexSignInDir(ctx) }, { auth: "subscription" });
   }
   if (provider === "antigravity") return agyChildEnv(ctx.env);
-  return opencodeChildEnv(ctx.env, { xdgConfigHome: ctx.neutralDir });
+  const xdgConfigHome = join(scratch, "xdg-config");
+  mkdirSync(xdgConfigHome, { recursive: true });
+  return opencodeChildEnv(ctx.env, { xdgConfigHome });
 }
 
-function probeProviderCli(ctx: DoctorContext, provider: NonClaudeProvider, args: string[]) {
+function probeProviderCli(ctx: DoctorContext, provider: NonClaudeProvider, args: string[], scratch: string) {
   return ctx.spawn(PROVIDER_BINARY[provider], args, {
-    cwd: ctx.neutralDir,
-    env: providerProbeEnv(ctx, provider),
+    cwd: scratch,
+    env: providerProbeEnv(ctx, provider, scratch),
     timeout: TIMEOUT_MS,
     maxBuffer: MAX_BUFFER,
     shell: false,
@@ -336,34 +340,40 @@ function probeProviderCli(ctx: DoctorContext, provider: NonClaudeProvider, args:
   });
 }
 
+/** Each provider probe gets its own private scratch directory for cwd and OpenCode's config home. */
 function probeProvider(ctx: DoctorContext, provider: NonClaudeProvider): ProviderProbeResult {
-  const version = probeProviderCli(ctx, provider, ["--version"]);
-  if (version.error || version.status !== 0) {
-    return {
-      provider,
-      status: "missing",
-      evidence: `${provider}: binary not found or did not answer --version`,
-      fix: `install the ${provider} CLI`,
-    };
-  }
-  const versionText = version.stdout.match(/\d+\.\d+\.\d+/)?.[0] ?? "version unknown";
-  if (provider === "codex") {
-    const signedIn = ctx.fs.exists(join(codexSignInDir(ctx), SIGN_IN_FILE));
+  const scratch = mkdtempSync(join(tmpdir(), "wachiman-doctor-provider-"));
+  try {
+    const version = probeProviderCli(ctx, provider, ["--version"], scratch);
+    if (version.error || version.status !== 0) {
+      return {
+        provider,
+        status: "missing",
+        evidence: `${provider}: binary not found or did not answer --version`,
+        fix: `install the ${provider} CLI`,
+      };
+    }
+    const versionText = version.stdout.match(/\d+\.\d+\.\d+/)?.[0] ?? "version unknown";
+    if (provider === "codex") {
+      const signedIn = ctx.fs.exists(join(codexSignInDir(ctx), SIGN_IN_FILE));
+      return signedIn
+        ? { provider, status: "ok", evidence: `${provider} ${versionText}, signed in` }
+        : { provider, status: "not-signed-in", evidence: `${provider} ${versionText}, not signed in`, fix: LOGIN_FIX.codex };
+    }
+    if (provider === "antigravity") {
+      const auth = probeProviderCli(ctx, provider, ["models"], scratch);
+      return auth.error || auth.status !== 0
+        ? { provider, status: "not-signed-in", evidence: `${provider} ${versionText}, not signed in`, fix: LOGIN_FIX.antigravity }
+        : { provider, status: "ok", evidence: `${provider} ${versionText}, signed in` };
+    }
+    const auth = probeProviderCli(ctx, provider, ["auth", "list", "--standalone", "--format", "json"], scratch);
+    const signedIn = !auth.error && auth.status === 0 && signedInAuthList(auth.stdout);
     return signedIn
       ? { provider, status: "ok", evidence: `${provider} ${versionText}, signed in` }
-      : { provider, status: "not-signed-in", evidence: `${provider} ${versionText}, not signed in`, fix: LOGIN_FIX.codex };
+      : { provider, status: "not-signed-in", evidence: `${provider} ${versionText}, not signed in`, fix: LOGIN_FIX.opencode };
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
   }
-  if (provider === "antigravity") {
-    const auth = probeProviderCli(ctx, provider, ["models"]);
-    return auth.error || auth.status !== 0
-      ? { provider, status: "not-signed-in", evidence: `${provider} ${versionText}, not signed in`, fix: LOGIN_FIX.antigravity }
-      : { provider, status: "ok", evidence: `${provider} ${versionText}, signed in` };
-  }
-  const auth = probeProviderCli(ctx, provider, ["auth", "list", "--standalone", "--format", "json"]);
-  const signedIn = !auth.error && auth.status === 0 && signedInAuthList(auth.stdout);
-  return signedIn
-    ? { provider, status: "ok", evidence: `${provider} ${versionText}, signed in` }
-    : { provider, status: "not-signed-in", evidence: `${provider} ${versionText}, not signed in`, fix: LOGIN_FIX.opencode };
 }
 
 // Why not the `bun` on PATH: docs/cli.md, `doctor`.

@@ -155,10 +155,10 @@ describe("resolveLocalRoles whole-role precedence", () => {
       envConfig: before,
       storedConfig: stored({
         providers: ["codex"],
-        roles: { k9: { outside: { provider: "codex", model: "gpt-6.1-sol" } } },
+        roles: { k9: { outside: { provider: "codex", model: "gpt-6.1-sol", effort: "low" } } },
       }),
     });
-    expect(config.k9Providers).toEqual({ outside: { provider: "codex", model: "gpt-6.1-sol" } });
+    expect(config.k9Providers).toEqual({ outside: { provider: "codex", model: "gpt-6.1-sol", effort: "low" } });
 
     const fromEnv = env({ WACHIMAN_K9_PROVIDERS: "outside=opencode:opencode-go/deepseek-v4.1-flash" });
     const envWins = resolveLocalRoles({

@@ -517,7 +517,12 @@ describe("providers row: local provider registry and role summary", () => {
     expect(ok.exitCode).toBe(0);
     const opencodeCalls = okM.calls.filter((c) => c.binary === "opencode");
     expect(opencodeCalls.map((c) => c.args)).toEqual([["--version"], ["auth", "list", "--standalone", "--format", "json"]]);
-    for (const call of opencodeCalls) expect(call.env.OPENCODE_API_KEY).toBeUndefined();
+    for (const call of opencodeCalls) {
+      expect(call.env.OPENCODE_API_KEY).toBeUndefined();
+      expect(call.cwd).not.toBe(tmpdir());
+      expect(call.env.XDG_CONFIG_HOME).toBe(join(call.cwd, "xdg-config"));
+      expect(existsSync(call.cwd)).toBe(false);
+    }
 
     const missingM = machine({ opencodeVersion: null });
     seed(missingM, { providers: ["opencode"] });
@@ -596,6 +601,22 @@ describe("providers row: local provider registry and role summary", () => {
     const r = row(report, "providers");
     expect(r.evidence).toContain("verifier=opencode:opencode-go/glm-5.3 (env)");
     expect(r.evidence).not.toContain("verifier=opencode:opencode-go/deepseek-v4.1-flash (config.json)");
+  });
+
+  test("a stored verifier resolves under WACHIMAN_VERIFY=1 on a codex primary", () => {
+    const m = machine({ codexVersion: "0.153.4", opencodeVersion: "2.6.6", opencodeSignedIn: true });
+    mkdirSync(join(m.userHome, ".codex"), { recursive: true });
+    writeFileSync(join(m.userHome, ".codex", "auth.json"), "{}");
+    seed(m, {
+      providers: ["opencode"],
+      roles: { verifier: { provider: "opencode", model: "opencode-go/deepseek-v4.1-flash" } },
+    });
+    const report = m.report({}, { WACHIMAN_PROVIDER: "codex", WACHIMAN_VERIFY: "1" });
+    expect(row(report, "providers")).toMatchObject({
+      status: "ok",
+      detail: { providers: "opencode,codex", ok: 2 },
+    });
+    expect(row(report, "providers").evidence).toContain("verifier=opencode:opencode-go/deepseek-v4.1-flash (config.json)");
   });
 
   test("an invalid WACHIMAN_K9_PROVIDERS is reported in the row instead of throwing", () => {

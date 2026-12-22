@@ -91,7 +91,7 @@ export interface WachimanConfigV1 {
   profiles: Record<ProfileName, ProfileEntry>;
   /** Keyed by `HistoryRepository.key`. */
   projects: Record<RepositoryKey, ProjectBinding>;
-  /** Local non-Claude providers registered for role routing and quota fallback; never read from `.wachiman.yml`. */
+  /** Local providers registered for role routing and quota fallback; never read from `.wachiman.yml`. */
   providers?: ProviderName[];
   /** Local role bindings applied when the environment names no role; never read from `.wachiman.yml`. */
   roles?: StoredRoleRouting;
