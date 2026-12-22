@@ -446,6 +446,7 @@ account that may receive the runs.
 | --- | --- |
 | 401 `{"reason":"unauthorized","detail":"…"}` | the token is missing, invalid, revoked or expired |
 | 403 `{"reason":"forbidden","detail":"…"}` | the token is valid but read-only; a read token cannot upload |
+| 403 `{"reason":"not_linked","detail":"…"}` | a run's `project.repository` is missing or is not linked and approved on the token's account; nothing in the batch is stored |
 | 400 `{"reason":"bad_request","detail":"…"}` | malformed JSON, wrong content type, or a limit or field outside the rules below |
 
 **Limits.** `Content-Type: application/json`; at most 512 KiB of body; 1 to 50 runs per batch; 0 to
@@ -461,7 +462,7 @@ client splits a batch when either the run count or the serialized body would pas
   "runs": [
     {
       "id": "<run uuid, 1..64 [A-Za-z0-9_-]>",
-      "project": { "key": "<repo_key>", "name": "<display name>", "repository": "<optional owner/repo>" },
+      "project": { "key": "<repo_key>", "name": "<display name>", "repository": "<owner/repo>" },
       "command": "local | loop | ask | seed",
       "targetKind": "branch | commit | range | working-tree | pull-request",
       "pr": null,
@@ -479,13 +480,14 @@ client splits a batch when either the run count or the serialized body would pas
 }
 ```
 
-`calls` uses the fields of [Calls](#calls). `project.repository` is an optional normalized GitHub
-`owner/repo`; the client omits it when the project's `origin` is not a GitHub remote. `machine`
-carries one random id per laptop database and an optional user-chosen label of 1 to 64 safe
-characters.
+`calls` uses the fields of [Calls](#calls). `project.repository` is a required normalized GitHub
+`owner/repo` slug; the client refuses to send when the current repository has no GitHub `origin`
+remote, and the ledger refuses any run whose repository is missing or not linked and approved on the
+account with `403 {"reason":"not_linked","detail":"…"}` and stores nothing. `machine` carries one
+random id per laptop database and an optional user-chosen label of 1 to 64 safe characters.
 
-**Zero-code guarantee.** A run body is rebuilt from an allowlist: run id, project key and display
-name, optional GitHub `owner/repo`, closed-list command and target kind, `pr: null`, closed-list
+**Zero-code guarantee.** A run body is rebuilt from an allowlist: run id, project key, display
+name and normalized GitHub `owner/repo`, closed-list command and target kind, `pr: null`, closed-list
 state and stop, version, effort, UTC timestamps, the spent amount, finding counts by severity and
 the closed call shape. It never carries a file path, branch name, commit SHA, diff, prompt, finding
 title or text, email or credential/token. The ledger must not accept or store other fields from

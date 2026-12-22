@@ -1,17 +1,21 @@
 /**
- * The usage.sqlite side of `wachiman ledger push`: reads finished local runs, marks confirmed
- * upload watermarks and toggles project send flags. Loaded only by the sync client (never by
- * Actions), and opens SQLite with a busy timeout because a review may be writing concurrently.
+ * SQLite reader/watermark helper for `wachiman ledger push` (docs/features/spend-report.md).
+ * Loaded dynamically only by the sync client so Actions never imports `bun:sqlite`.
  */
 import type { Database } from "bun:sqlite";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { spawnGit } from "../evidence";
+import { spawnGit, type GitRunner } from "../evidence";
 import { repositoryKey } from "../history/store";
-import type { SyncConfig } from "./config";
 import type { CallSource, FindingSource, ProjectSource, RunForIngest, RunSource } from "./payload";
 
 const BUSY_TIMEOUT_MS = 2000;
+const GIT_TIMEOUT_MS = 2000;
+
+export interface CurrentCheckout {
+  repoKey: string;
+  origin?: string;
+}
 
 export interface LoadedUsage {
   machineId?: string;
@@ -38,43 +42,13 @@ export async function openUsage(path: string, readonly = false): Promise<Databas
   }
 }
 
-/**
- * Resolve the current checkout's GitHub origin once, for projects whose key matches it.
- * Returns undefined for every other project (and when git fails or times out).
- */
-export function currentCheckoutOrigin(): (repoKey: string) => string | undefined {
-  let computed = false;
-  let key: string | undefined;
-  let origin: string | undefined;
-  return (repoKey: string) => {
-    if (!computed) {
-      computed = true;
-      try {
-        const cwd = process.cwd();
-        key = repositoryKey(cwd).key;
-        const remote = spawnGit(["remote", "get-url", "origin"], { cwd, timeoutMs: 2000 });
-        if (remote.status === 0) origin = remote.stdout.trim();
-      } catch {
-        key = undefined;
-        origin = undefined;
-      }
-    }
-    return key === repoKey ? origin : undefined;
-  };
-}
-
-function projectMap(db: Database, all: boolean): Map<string, ProjectSource> {
-  const rows = db.query("select id, repo_key, name, send from projects").all() as {
-    id: string;
-    repo_key: string;
-    name: string;
-    send: number;
-  }[];
-  const allowed = new Map<string, ProjectSource>();
-  for (const row of rows) {
-    if (all || row.send === 1) allowed.set(row.id, { id: row.id, repo_key: row.repo_key, name: row.name, send: row.send });
-  }
-  return allowed;
+export function resolveCurrentCheckout(cwd: string = process.cwd(), git: GitRunner = spawnGit): CurrentCheckout {
+  const repo = repositoryKey(cwd, git);
+  // Read the raw `origin` URL instead of `repo.remote`: `normaliseRemote` strips SCP userinfo
+  // aggressively and can turn a non-GitHub remote containing `@github.com:` into `ssh://github.com/...`.
+  const remote = git(["remote", "get-url", "origin"], { cwd, timeoutMs: GIT_TIMEOUT_MS });
+  const raw = remote.status === 0 ? remote.stdout.trim() : "";
+  return { repoKey: repo.key, ...(raw === "" ? {} : { origin: raw }) };
 }
 
 function callsOf(db: Database, runId: string): CallSource[] {
@@ -91,31 +65,31 @@ function findingsOf(db: Database, runId: string): FindingSource[] {
   return db.query("select severity, topic, count from run_findings where run_id = ?").all(runId) as FindingSource[];
 }
 
-export async function readUsage(
-  home: string,
-  config: SyncConfig,
-  all: boolean,
-  originForProject: (repoKey: string) => string | undefined,
-): Promise<LoadedUsage> {
+export async function readUsage(home: string, checkout: { repoKey: string; origin: string }): Promise<LoadedUsage> {
   const path = usagePath(home);
   if (!existsSync(path)) return { runs: [] };
   const db = await openUsage(path, true);
   try {
     const machine = db.query("select id from machines where one = 1").get() as { id: string } | null;
     if (!machine) return { runs: [] };
-    const allowed = projectMap(db, all || config.mode === "all");
-    for (const project of allowed.values()) {
-      const found = originForProject(project.repo_key);
-      if (found !== undefined) project.origin = found;
-    }
+    const projectRows = db.query("select id, repo_key, name from projects where repo_key = ?").all(checkout.repoKey) as {
+      id: string;
+      repo_key: string;
+      name: string;
+    }[];
+    if (projectRows.length === 0) return { machineId: machine.id, runs: [] };
+    const allowed = new Map<string, ProjectSource>(
+      projectRows.map((row) => [row.id, { id: row.id, repo_key: row.repo_key, name: row.name, origin: checkout.origin }]),
+    );
+    const placeholders = projectRows.map(() => "?").join(", ");
     const rows = db
       .query(
         `select id, project_id, command, target_kind, wachiman_version, effort, state, stop,
                 started_at, ended_at, cost_usd, credential
-         from runs where state in ('complete', 'failed') and uploaded_at is null
+         from runs where project_id in (${placeholders}) and state in ('complete', 'failed') and uploaded_at is null
          order by started_at, id`,
       )
-      .all() as RunSource[];
+      .all(...projectRows.map((project) => project.id)) as RunSource[];
     const runs: RunForIngest[] = [];
     for (const run of rows) {
       const project = allowed.get(run.project_id);
@@ -140,18 +114,6 @@ export async function markUploaded(path: string, confirmed: readonly ConfirmedRu
         for (const callId of item.callIds) call.run(at, callId);
       }
     })();
-  } finally {
-    db.close();
-  }
-}
-
-/** Toggle `projects.send` for every project row of `repoKey`; returns the rows changed. */
-export async function setProjectSend(home: string, repoKey: string, send: boolean): Promise<number> {
-  const path = usagePath(home);
-  if (!existsSync(path)) return 0;
-  const db = await openUsage(path);
-  try {
-    return db.query("update projects set send = ? where repo_key = ?").run(send ? 1 : 0, repoKey).changes;
   } finally {
     db.close();
   }

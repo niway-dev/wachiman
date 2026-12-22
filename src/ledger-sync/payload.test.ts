@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { UsageError } from "../config";
 import {
   buildIngestBatches,
   extractGithubRepository,
@@ -6,6 +7,7 @@ import {
   MAX_CALLS_PER_RUN,
   MAX_BODY_BYTES,
   MAX_RUNS_PER_BATCH,
+  requireGithubRepository,
   toIngestRun,
   type CallSource,
   type ProjectSource,
@@ -55,19 +57,26 @@ const input = (over: Partial<RunForIngest> = {}): RunForIngest => ({
 });
 
 describe("GitHub owner/repo extraction", () => {
-  test("supports HTTPS, SSH and scp-like GitHub origins without credentials", () => {
+  test("supports HTTPS, SSH and scp-like GitHub origins without credentials, including dot-prefixed repos", () => {
     expect(extractGithubRepository("https://github.com/acme/shop.git")).toBe("acme/shop");
     expect(extractGithubRepository("https://user:token@github.com/acme/shop")).toBe("acme/shop");
     expect(extractGithubRepository("ssh://git@github.com/acme/shop.git")).toBe("acme/shop");
     expect(extractGithubRepository("git@github.com:acme/shop.git")).toBe("acme/shop");
+    expect(extractGithubRepository("https://github.com/acme/.github")).toBe("acme/.github");
+    expect(extractGithubRepository("git@github.com:acme/.github.git")).toBe("acme/.github");
   });
 
-  test("rejects other hosts, extra path segments and local paths", () => {
+  test("rejects other hosts, SCP host spoofing, extra path segments, dot segments and local paths", () => {
     expect(extractGithubRepository("https://gitlab.com/acme/shop.git")).toBeUndefined();
+    expect(extractGithubRepository("mirror.example:git@github.com:acme/shop.git")).toBeUndefined();
     expect(extractGithubRepository("git@github.com:acme/shop/extra.git")).toBeUndefined();
+    expect(extractGithubRepository("https://github.com/acme/.")).toBeUndefined();
+    expect(extractGithubRepository("https://github.com/acme/..")).toBeUndefined();
+    expect(extractGithubRepository("https://github.com/acme/.git")).toBeUndefined();
     expect(extractGithubRepository("/home/dev/shop")).toBeUndefined();
     expect(extractGithubRepository("https://github.com.evil.test/acme/shop")).toBeUndefined();
     expect(extractGithubRepository("")).toBeUndefined();
+    expect(() => requireGithubRepository("mirror.example:git@github.com:acme/shop.git")).toThrow(UsageError);
   });
 });
 
@@ -135,11 +144,20 @@ describe("allowlisted payload mapper", () => {
     expect(mapped.findings.blocker).toBe(100_000);
   });
 
-  test("skips pending runs and unsafe ids or keys", () => {
+  test("skips pending runs and unsafe ids or keys, and throws UsageError when a project lacks a GitHub origin", () => {
     expect(toIngestRun(input({ run: { ...run, state: "pending" } }))).toBeUndefined();
     expect(toIngestRun(input({ run: { ...run, id: "bad id/path" } }))).toBeUndefined();
     expect(toIngestRun(input({ project: { ...project, repo_key: "bad key" } }))).toBeUndefined();
     expect(toIngestRun(input({ run: { ...run, started_at: "yesterday" } }))).toBeUndefined();
+    expect(() => toIngestRun(input({ project: { id: "p-1", repo_key: "shop-12345678", name: "shop" } }))).toThrow(UsageError);
+    expect(() => toIngestRun(input({ project: { ...project, origin: "https://gitlab.com/acme/shop.git" } }))).toThrow(UsageError);
+    expect(() => toIngestRun(input({ project: { ...project, origin: "/home/dev/shop" } }))).toThrow(UsageError);
+    expect(() =>
+      buildIngestBatches({
+        machine: { id: "m-1" },
+        runs: [input(), input({ run: { ...run, id: "run-2" }, project: { ...project, origin: "https://gitlab.com/acme/shop.git" } })],
+      }),
+    ).toThrow(UsageError);
   });
 
   test("never leaks paths, branches, SHAs, finding text, emails, credentials or tokens", () => {

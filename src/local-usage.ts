@@ -246,17 +246,3 @@ export function runEndOf(result: ReviewResult, input: ReviewInput, exitCode: num
     findingCounts: [...counts.values()],
   };
 }
-
-/** Opt-in post-run sync; loaded dynamically after the usage run closes so Actions never imports the sync client. */
-export async function triggerAutoSync(env: Record<string, string | undefined>, warn: (line: string) => void): Promise<void> {
-  try {
-    const { autoSyncAfterRun } = await import("./ledger-sync/push.ts");
-    await autoSyncAfterRun(env, warn);
-  } catch (error) {
-    try {
-      warn(`wachiman: ledger auto-sync failed: ${error instanceof Error ? error.message : String(error)}`);
-    } catch (warnError) {
-      void warnError;
-    }
-  }
-}
