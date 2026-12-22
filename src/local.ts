@@ -82,6 +82,7 @@ import {
   fileSettingsNote,
   ignoredSettingsNote,
   isKnownClaudeModel,
+  isKnownCodexModel,
   normalizeAdrDir,
   parsePathRules,
   skippedFileModel,
@@ -105,6 +106,7 @@ import { entriesUsed, recordMemoryUse } from "./memory/hygiene";
 import { inspectIsolatedProfile, parseProfile, populatedProfileError, profileDir } from "./profiles";
 import { InterruptedError, SUBSCRIPTION_KEY_REFUSAL } from "./providers/claude-code";
 import { baseModel as opencodeBaseModel, PRICES as OPENCODE_PRICES, type OpencodePreflightCache } from "./providers/opencode";
+import { PRICES as CODEX_PRICES } from "./providers/codex";
 import { sinceLastRunText, thisRunText, type HistoryAnnotation } from "./sinks/common";
 import { renderJson } from "./sinks/json";
 import { renderMarkdown } from "./sinks/markdown";
@@ -658,13 +660,17 @@ export function buildLocalProviderAdapter(
 ): ProviderAdapter {
   const make = deps.getProvider ?? defaultGetProvider;
   const auth: OpencodeAuth = spec.provider === "opencode" ? (spec.opencodeAuth ?? "subscription") : "subscription";
-  const opencodeNeedsPriceOverride =
-    spec.provider !== "opencode" || spec.model === config.model || !Object.hasOwn(OPENCODE_PRICES, opencodeBaseModel(spec.model, auth));
+  const priceOverrideNeeded =
+    spec.provider === "opencode"
+      ? spec.model === config.model || !Object.hasOwn(OPENCODE_PRICES, opencodeBaseModel(spec.model, auth))
+      : spec.provider === "codex"
+        ? spec.model === config.model || !Object.hasOwn(CODEX_PRICES, spec.model)
+        : true;
   const common = {
     ...config,
     model: spec.model,
     effort: spec.effort,
-    pricePerMTok: opencodeNeedsPriceOverride ? config.pricePerMTok : undefined,
+    pricePerMTok: priceOverrideNeeded ? config.pricePerMTok : undefined,
     dryRun: false,
     auth,
     ...(spec.provider === "opencode" && opencodePreflightCache ? { opencodePreflightCache } : {}),
@@ -825,7 +831,7 @@ function assertVerifierModel(provider: ProviderName, config: EngineConfig): void
   const label = config.verifierModelSource === "home" ? "config.json roles.verifier.model" : "WACHIMAN_VERIFIER_MODEL";
   const crossProvider = config.verifierProvider !== undefined;
   if (crossProvider) checkRoleModel(label, provider, model);
-  if (provider === "codex" && model.startsWith("claude")) {
+  if (provider === "codex" && !isKnownCodexModel(model)) {
     throw new UsageError(`--verify on Codex needs ${label} set to a Codex model, such as gpt-6.1-sol: the verifier model is ${model}.`);
   }
   if (provider === "antigravity" && (isKnownClaudeModel(model) || /^(gpt|o[1-9])(-|$)/i.test(model))) {

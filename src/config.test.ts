@@ -422,24 +422,31 @@ describe("loadConfig", () => {
     expect(load({ WACHIMAN_VERIFY: "false" }).config.verify).toBe(false);
     expect(load({ WACHIMAN_VERIFY: "" }).config.verify).toBe(true);
     expect(load({}).config.verify).toBe(true);
+    expect(load({ WACHIMAN_PROVIDER: "codex" }).config).toMatchObject({
+      verify: true,
+      verifierModel: "gpt-6.1-sol",
+      verifierModelSource: "default",
+    });
     // A provider with no verifier model runs without verification and does not fail, unless it was asked for.
-    expect(load({ WACHIMAN_PROVIDER: "codex" }).config.verify).toBe(false);
-    expect(load({ WACHIMAN_PROVIDER: "codex", WACHIMAN_VERIFIER_MODEL: "claude-opus-5-5" }).config.verify).toBe(true);
+    expect(load({ WACHIMAN_PROVIDER: "custom-provider" }).config.verify).toBe(false);
+    expect(load({ WACHIMAN_PROVIDER: "custom-provider", WACHIMAN_VERIFIER_MODEL: "claude-opus-5-5" }).config.verify).toBe(true);
     expect(() => load({ WACHIMAN_VERIFY: "yes" })).toThrow(/WACHIMAN_VERIFY must be/);
-    expect(() => load({ WACHIMAN_VERIFY: "1", WACHIMAN_PROVIDER: "codex" })).toThrow(/WACHIMAN_VERIFIER_MODEL/);
+    expect(() => load({ WACHIMAN_VERIFY: "1", WACHIMAN_PROVIDER: "custom-provider" })).toThrow(/WACHIMAN_VERIFIER_MODEL/);
   });
 
   test("unset WACHIMAN_VERIFY on a provider with no verifier model keeps verification off and says so", () => {
-    const silent = load({ WACHIMAN_PROVIDER: "codex", WACHIMAN_VERIFY: "0" });
+    const silent = load({ WACHIMAN_PROVIDER: "custom-provider", WACHIMAN_VERIFY: "0" });
     expect(silent.config.verify).toBe(false);
     expect(silent.warnings).toEqual([]);
-    const unset = load({ WACHIMAN_PROVIDER: "codex" });
+    const unset = load({ WACHIMAN_PROVIDER: "custom-provider" });
     expect(unset.config.verify).toBe(false);
     expect(unset.warnings).toEqual([
-      "Verification stays off: the codex provider has no default verifier model. Set WACHIMAN_VERIFIER_MODEL to turn it on, or WACHIMAN_VERIFY=0 to silence this notice.",
+      "Verification stays off: the custom-provider provider has no default verifier model. Set WACHIMAN_VERIFIER_MODEL to turn it on, or WACHIMAN_VERIFY=0 to silence this notice.",
     ]);
-    // With a verifier model, or on the default provider, verification is on and nothing is said.
-    expect(load({ WACHIMAN_PROVIDER: "codex", WACHIMAN_VERIFIER_MODEL: "claude-opus-5-5" }).warnings).toEqual([]);
+    // With a verifier model, with Codex's default, or on the default provider, verification is on and nothing is said.
+    expect(load({ WACHIMAN_PROVIDER: "custom-provider", WACHIMAN_VERIFIER_MODEL: "claude-opus-5-5" }).warnings).toEqual([]);
+    expect(load({ WACHIMAN_PROVIDER: "codex" }).config).toMatchObject({ verify: true, verifierModel: "gpt-6.1-sol" });
+    expect(load({ WACHIMAN_PROVIDER: "codex" }).warnings).toEqual([]);
     expect(load({}).warnings).toEqual([]);
   });
 
@@ -726,11 +733,13 @@ describe("cross-provider role settings (local only)", () => {
     });
     expect(cross.warnings).toEqual([]);
     const codex = local({ WACHIMAN_PROVIDER: "opencode", WACHIMAN_VERIFIER_PROVIDER: "codex" });
-    expect(codex.config.verify).toBe(false);
-    expect(codex.warnings[0]).toContain("the codex provider has no default verifier model");
-    expect(() => local({ WACHIMAN_PROVIDER: "opencode", WACHIMAN_VERIFIER_PROVIDER: "codex", WACHIMAN_VERIFY: "1" })).toThrow(
-      /WACHIMAN_VERIFIER_MODEL with the codex provider/,
-    );
+    expect(codex.config).toMatchObject({
+      verifierProvider: "codex",
+      verifierModel: "gpt-6.1-sol",
+      verifierModelSource: "default",
+      verify: true,
+    });
+    expect(codex.warnings).toEqual([]);
     expect(() => local({ WACHIMAN_VERIFIER_PROVIDER: "nope" })).toThrow(UsageError);
     expect(() => local({ WACHIMAN_VERIFIER_PROVIDER: "claude-code", WACHIMAN_VERIFIER_MODEL: "claude-opus-5-5#high" })).toThrow(/#variant/);
     expect(local({ WACHIMAN_VERIFIER_MODEL: " claude-sonnet-5-5 " }).config.verifierModel).toBe("claude-sonnet-5-5");
@@ -850,7 +859,7 @@ describe("effort: auto", () => {
     expect(warnings).toEqual([]);
   });
 
-  test("the Antigravity provider defaults to auto in a local run, and the other providers keep high", () => {
+  test("the Antigravity, OpenCode and Codex providers default to auto in a local run, and Claude Code keeps high", () => {
     expect(local({ WACHIMAN_PROVIDER: "antigravity" }).config).toMatchObject({
       effortAuto: true,
       model: "gemini-4-neon",
@@ -858,7 +867,12 @@ describe("effort: auto", () => {
     });
     expect(local({}).config).toMatchObject({ effort: "high", effortSource: "default" });
     expect(local({}).config.effortAuto).toBeUndefined();
-    expect(local({ WACHIMAN_PROVIDER: "codex" }).config).toMatchObject({ effort: "high" });
+    expect(local({ WACHIMAN_PROVIDER: "codex" }).config).toMatchObject({
+      effort: "medium",
+      effortSource: "default",
+      effortAuto: true,
+      verifierModel: "gpt-6.1-sol",
+    });
   });
 
   test("a concrete WACHIMAN_EFFORT turns the Antigravity default off", () => {
@@ -883,6 +897,7 @@ describe("effort: auto", () => {
   test("the verifier model default follows the provider", () => {
     expect(local({ WACHIMAN_PROVIDER: "antigravity" }).config.verifierModel).toBe("gemini-4-neon");
     expect(local({ WACHIMAN_PROVIDER: "opencode" }).config.verifierModel).toBe("opencode-go/deepseek-v4.1-flash");
+    expect(local({ WACHIMAN_PROVIDER: "codex" }).config.verifierModel).toBe("gpt-6.1-sol");
     expect(local({}).config.verifierModel).toBe("claude-sonnet-5-5");
   });
 });
@@ -961,5 +976,50 @@ describe("the opencode provider defaults", () => {
     expect(() => load({ WACHIMAN_OPENCODE_AUTH: "api-key" })).toThrow(UsageError);
     expect(() => load({ WACHIMAN_OPENCODE_AUTH: "subscription" })).toThrow(UsageError);
     expect(() => load({ WACHIMAN_OPENCODE_AUTH: "api-key" })).toThrow("in CI use OPENCODE_AUTH_JSON or OPENCODE_API_KEY");
+  });
+});
+
+describe("the codex provider defaults", () => {
+  const local = (env: Record<string, string>) => {
+    const warnings: string[] = [];
+    return { config: loadConfig(env, (l) => warnings.push(l), { local: true }), warnings };
+  };
+
+  test("WACHIMAN_PROVIDER=codex defaults verify on with gpt-6.1-sol and effort auto locally", () => {
+    expect(local({ WACHIMAN_PROVIDER: "codex" }).config).toMatchObject({
+      provider: "codex",
+      model: "gpt-6.1-sol",
+      modelSource: "default",
+      verifierModel: "gpt-6.1-sol",
+      verifierModelSource: "default",
+      verify: true,
+      effort: "medium",
+      effortAuto: true,
+      effortSource: "default",
+    });
+    const ci = load({ WACHIMAN_PROVIDER: "codex" });
+    expect(ci.config).toMatchObject({
+      model: "gpt-6.1-sol",
+      verifierModel: "gpt-6.1-sol",
+      verify: true,
+      effort: "high",
+      effortSource: "default",
+    });
+    expect(ci.config.effortAuto).toBeUndefined();
+  });
+
+  test("same-provider verifierModel inherits WACHIMAN_MODEL, and explicit values win", () => {
+    expect(local({ WACHIMAN_PROVIDER: "codex", WACHIMAN_MODEL: "gpt-6.2-sol" }).config).toMatchObject({
+      model: "gpt-6.2-sol",
+      verifierModel: "gpt-6.2-sol",
+      verifierModelSource: "default",
+    });
+    expect(
+      local({
+        WACHIMAN_PROVIDER: "codex",
+        WACHIMAN_MODEL: "gpt-6.2-sol",
+        WACHIMAN_VERIFIER_MODEL: "gpt-6.3-astra",
+      }).config,
+    ).toMatchObject({ model: "gpt-6.2-sol", verifierModel: "gpt-6.3-astra", verifierModelSource: "env" });
   });
 });

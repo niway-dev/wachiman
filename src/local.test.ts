@@ -1162,7 +1162,7 @@ echo '{"type":"turn.completed","usage":{"input_tokens":1000,"cached_input_tokens
       expect(result.findings.length).toBeGreaterThan(0);
     }, 60_000);
 
-    test("with WACHIMAN_VERIFY unset and no verifier model, verification stays off, says so once, and every call is the review's", () => {
+    test("with WACHIMAN_VERIFY unset, verification defaults on with the Codex verifier model and runs a verifier call", () => {
       const repo = branchRepo();
       const s = stubs("ok", repo.dir);
       const readCodex = codexStub(s.bin);
@@ -1177,35 +1177,35 @@ echo '{"type":"turn.completed","usage":{"input_tokens":1000,"cached_input_tokens
       });
       expect(out.code).toBe(0);
       const lines = out.stderr.split("\n");
-      expect(lines).toContain("verify: off");
-      expect(lines.some((l) => l.startsWith("verify: on"))).toBe(false);
-      expect(lines.filter((l) => l.startsWith("Verification stays off: the codex provider has no default verifier model."))).toHaveLength(
-        1,
-      );
-      expect((readCodex("calls") ?? "").split("\n").filter(Boolean)).toHaveLength(1);
+      expect(lines).toContain("verify: on (gpt-6.1-sol, reserve $1.00)");
+      expect(lines.some((l) => l.startsWith("verify: off"))).toBe(false);
+      expect(lines.some((l) => l.startsWith("Verification stays off:"))).toBe(false);
+      const calls = (readCodex("calls") ?? "").split("\n").filter(Boolean);
+      expect(calls).toHaveLength(2);
+      for (const call of calls) expect(call).toContain("--model gpt-6.1-sol");
       expect(s.calls()).toEqual([]);
     }, 60_000);
 
-    test("--profile and a --verify with no Codex verifier model are refused before any call", () => {
+    test("--profile and an incompatible Codex verifier model are refused before any call", () => {
       const r = local("ok", ["--profile", "default"], {
         WACHIMAN_PROVIDER: "codex",
         CODEX_HOME: signedIn(),
       });
       expect(r.code).toBe(2);
       expect(r.stderr).toContain("takes no profile");
-      const v = local("ok", ["--verify"], { WACHIMAN_PROVIDER: "codex", CODEX_HOME: signedIn() });
-      expect(v.code).toBe(2);
-      expect(v.stderr).toContain("WACHIMAN_VERIFIER_MODEL");
-      const c = local("ok", ["--verify"], {
-        WACHIMAN_PROVIDER: "codex",
-        CODEX_HOME: signedIn(),
-        WACHIMAN_VERIFIER_MODEL: "claude-opus-5-5",
-      });
-      expect(c.code).toBe(2);
-      expect(c.stderr).toContain("the verifier model is claude-opus-5-5");
+      for (const bad of ["claude-opus-5-5", "gemini-4-neon", "sonnet"]) {
+        const c = local("ok", ["--verify"], {
+          WACHIMAN_PROVIDER: "codex",
+          CODEX_HOME: signedIn(),
+          WACHIMAN_VERIFY: "1",
+          WACHIMAN_VERIFIER_MODEL: bad,
+        });
+        expect(c.code).toBe(2);
+        expect(c.stderr).toContain("--verify on Codex needs WACHIMAN_VERIFIER_MODEL");
+        expect(c.stderr).toContain(`the verifier model is ${bad}`);
+        expect(c.calls()).toEqual([]);
+      }
       expect(r.calls()).toEqual([]);
-      expect(v.calls()).toEqual([]);
-      expect(c.calls()).toEqual([]);
     }, 30_000);
 
     test("a codex that is not signed in stops the run before any call", () => {
@@ -3665,7 +3665,7 @@ describe("local provider registry and run-level quota fallback (AC6-AC8)", () =>
     ).toThrow("config.json");
   });
 
-  test("WACHIMAN_VERIFY=1 with a codex primary resolves the stored verifier, and still throws without one", () => {
+  test("WACHIMAN_VERIFY=1 with a codex primary resolves the stored verifier, and defaults to gpt-6.1-sol without one", () => {
     const repo = branchRepo();
     const home = configHome({
       providers: ["opencode"],
@@ -3690,16 +3690,20 @@ describe("local provider registry and run-level quota fallback (AC6-AC8)", () =>
     expect(session.verifier?.name).toBe("opencode");
     expect(session.config).toMatchObject({ verify: true, verifierProvider: "opencode", verifierModelSource: "home" });
     const empty = configHome({});
-    expect(() =>
-      openLocalSession({
-        verify: undefined,
-        reviewRoles: true,
-        repoDir: repo.dir,
-        env: baseEnv(empty, { WACHIMAN_PROVIDER: "codex", WACHIMAN_VERIFY: "1" }),
-        stderr: () => {},
-        deps: { getProvider: (name) => adapter(name, () => OK) },
-      }),
-    ).toThrow("WACHIMAN_VERIFY needs WACHIMAN_VERIFIER_MODEL with the codex provider");
+    const defaulted = openLocalSession({
+      verify: undefined,
+      reviewRoles: true,
+      repoDir: repo.dir,
+      env: baseEnv(empty, { WACHIMAN_PROVIDER: "codex", WACHIMAN_VERIFY: "1" }),
+      stderr: () => {},
+      deps: { getProvider: (name) => adapter(name, () => OK) },
+    });
+    expect(defaulted.verifier?.name).toBe("codex");
+    expect(defaulted.config).toMatchObject({
+      verify: true,
+      verifierModel: "gpt-6.1-sol",
+      verifierModelSource: "default",
+    });
   });
 
   test("a stored K9 unit effort is used and is not overwritten by adaptive effort", () => {
@@ -3875,6 +3879,33 @@ describe("local provider registry and run-level quota fallback (AC6-AC8)", () =>
     );
     expect(code).toBe(0);
     expect(prices).toEqual(["1,0.1,4", undefined]);
+  });
+
+  test("a Codex verifier on a priced built-in model ignores the primary's WACHIMAN_PRICE_PER_MTOK", async () => {
+    const repo = branchRepo();
+    const home = configHome({ providers: ["codex"] });
+    const built: { model: string; pricePerMTok?: string }[] = [];
+    const code = await runLocal(
+      parseLocalArgs([]),
+      repo.dir,
+      baseEnv(home, {
+        WACHIMAN_PROVIDER: "codex",
+        WACHIMAN_MODEL: "gpt-6.2-sol",
+        WACHIMAN_PRICE_PER_MTOK: "1,0.1,4",
+        WACHIMAN_VERIFY: "1",
+        WACHIMAN_VERIFIER_MODEL: "gpt-6.1-sol",
+      }),
+      { stdout: () => {}, stderr: () => {}, engineVersion: "0" },
+      {
+        getProvider: (name, options) => {
+          built.push({ model: options.model, pricePerMTok: options.pricePerMTok });
+          return adapter(name, () => OK);
+        },
+      },
+    );
+    expect(code).toBe(0);
+    expect(built.find((b) => b.model === "gpt-6.2-sol")?.pricePerMTok).toBe("1,0.1,4");
+    expect(built.find((b) => b.model === "gpt-6.1-sol")?.pricePerMTok).toBeUndefined();
   });
 
   test("a quota failover drops primary-scoped verifier and specialist models before loading the fallback", async () => {

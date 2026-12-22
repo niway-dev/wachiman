@@ -26,6 +26,7 @@ import { locatePrompt as locate } from "./locate";
 import { containsSecretValue } from "../secrets";
 import {
   DEFAULT_CALL_TIMEOUT_S,
+  EFFORTS,
   isSplitPromptRequest,
   type Effort,
   type NeutralTool,
@@ -52,17 +53,23 @@ export const DISABLED_FEATURES = [
   "browser_use_external",
   "browser_use_full_cdp_access",
   "computer_use",
+  "daemon_auto_start",
+  "daemon_updates",
   "hooks",
   "image_generation",
   "in_app_browser",
+  "mcp_connection_sharing",
   "multi_agent",
+  "plugin_sharing",
   "plugins",
   "remote_plugin",
   "skill_mcp_dependency_install",
   // Without these two, `shell_environment_policy.inherit = "none"` did not stop a variable from
   // reaching the model's shell (verified with Codex 0.153.4).
   "shell_snapshot",
+  "system_proxy_fallback",
   "unified_exec",
+  "unified_exec_tty",
 ] as const;
 
 /** USD per million tokens. Cached input is part of input; reasoning tokens are part of output. */
@@ -90,9 +97,42 @@ export const CACHE_WRITE_MULTIPLIER = 2.5;
  * `WACHIMAN_PRICE_PER_MTOK`: the engine's budgets are in dollars, and Codex reports tokens.
  */
 export const PRICES: Record<string, Price> = {
+  "gpt-6.2-sol": { input: 2, cachedInput: 0.1, output: 10, cacheWrite: 5 },
   "gpt-6.1-sol": { input: 2, cachedInput: 0.1, output: 10, cacheWrite: 5 },
   "gpt-6-sol": { input: 2, cachedInput: 0.1, output: 10, cacheWrite: 5 },
+  "gpt-5.6-sol": { input: 2, cachedInput: 0.1, output: 10, cacheWrite: 5 },
+  "gpt-5.4": { input: 2, cachedInput: 0.1, output: 10, cacheWrite: 5 },
+  "gpt-5.3-codex": { input: 2, cachedInput: 0.1, output: 10, cacheWrite: 5 },
+  "gpt-5.2-codex": { input: 2, cachedInput: 0.1, output: 10, cacheWrite: 5 },
+  "gpt-5.1-codex": { input: 2, cachedInput: 0.1, output: 10, cacheWrite: 5 },
+  "gpt-6.3-astra": { input: 2, cachedInput: 0.1, output: 10, cacheWrite: 5 },
+  "gpt-6.2-astra": { input: 2, cachedInput: 0.1, output: 10, cacheWrite: 5 },
+  "gpt-6-astra": { input: 2, cachedInput: 0.1, output: 10, cacheWrite: 5 },
 };
+
+/**
+ * The efforts each model family accepts. Sol and Codex models reject `max`, so it clamps to
+ * `xhigh`; Astra models accept `max`. A model outside these families is passed through unchanged.
+ */
+export const EFFORT_FAMILIES: Readonly<Record<string, readonly Effort[]>> = {
+  sol: ["low", "medium", "high", "xhigh"],
+  codex: ["low", "medium", "high", "xhigh"],
+  astra: ["low", "medium", "high", "xhigh", "max"],
+};
+
+const EFFORT_FAMILY_SUFFIX = /-(sol|codex|astra)$/i;
+
+function clampEffort(effort: Effort, supported: readonly Effort[]): Effort {
+  const rank = (e: Effort) => EFFORTS.indexOf(e);
+  const allowed = supported.filter((e) => rank(e) <= rank(effort));
+  return allowed.length > 0 ? allowed[allowed.length - 1] : supported[0];
+}
+
+/** The effort passed to Codex for `model`, clamped to what its family accepts. */
+export function codexEffort(model: string, effort: Effort): Effort {
+  const family = EFFORT_FAMILY_SUFFIX.exec(model)?.[1]?.toLowerCase();
+  return family && Object.hasOwn(EFFORT_FAMILIES, family) ? clampEffort(effort, EFFORT_FAMILIES[family]) : effort;
+}
 
 /** `"2,0.1,10"` or `"2,0.1,10,5"` (input, cached input, output[, cache write]) as a price, or a usage error. */
 export function parsePrice(raw: string): Price {
@@ -270,9 +310,10 @@ export function buildCodexArgs(opts: {
   workDir: string;
   schemaFile?: string;
   lastMessageFile: string;
-  reasoningEffort?: string;
+  reasoningEffort?: Effort;
   local?: boolean;
 }) {
+  const effort = opts.reasoningEffort ? codexEffort(opts.model, opts.reasoningEffort) : undefined;
   return [
     "exec",
     "--json",
@@ -286,7 +327,9 @@ export function buildCodexArgs(opts: {
     'web_search="disabled"',
     "-c",
     'shell_environment_policy.inherit="none"',
-    ...(opts.reasoningEffort ? ["-c", `model_reasoning_effort="${opts.reasoningEffort}"`] : []),
+    "-c",
+    "agents.enabled=false",
+    ...(effort ? ["-c", `model_reasoning_effort="${effort}"`] : []),
     ...(opts.local ? LOCAL_CONFIG.flatMap((c) => ["-c", c]) : []),
     "--ignore-user-config",
     "--ignore-rules",
@@ -363,6 +406,7 @@ export class CodexProvider implements ProviderAdapter {
   private version: string | null = null;
   private readonly binary: string;
   private readonly price: Price | undefined;
+  private priceWarned = false;
 
   constructor(
     private readonly opts: {
@@ -370,7 +414,7 @@ export class CodexProvider implements ProviderAdapter {
       requireApiKey: boolean;
       /** `WACHIMAN_PRICE_PER_MTOK`, for a model not in `PRICES`. */
       priceOverride?: string;
-      reasoningEffort?: string;
+      reasoningEffort?: Effort;
       /**
        * The most one call may run when the request names none. Codex has no spend cap and no turn
        * cap, so time is the only hard bound on a call; reaching it is reported as "timeout".
@@ -404,9 +448,17 @@ export class CodexProvider implements ProviderAdapter {
 
   preflight() {
     if (!this.price) {
-      throw new Error(
-        `No price is known for model "${this.opts.model}". Set WACHIMAN_PRICE_PER_MTOK="input,cached_input,output[,cache_write]" (USD per million tokens).`,
-      );
+      if (this.opts.signInHome === undefined) {
+        throw new Error(
+          `No price is known for model "${this.opts.model}". Set WACHIMAN_PRICE_PER_MTOK="input,cached_input,output[,cache_write]" (USD per million tokens).`,
+        );
+      }
+      if (!this.priceWarned) {
+        this.priceWarned = true;
+        (this.opts.warn ?? ((line: string) => process.stderr.write(`${line}\n`)))(
+          `codex: no price is known for model "${this.opts.model}"; reporting costUsd 0 and costKnown false. Set WACHIMAN_PRICE_PER_MTOK="input,cached_input,output[,cache_write]" to price it.`,
+        );
+      }
     }
     const probe = spawnSync(this.binary, ["--version"], { encoding: "utf8", env: { PATH: process.env.PATH ?? "" } });
     if (probe.error || probe.status !== 0) {
@@ -532,13 +584,13 @@ export class CodexProvider implements ProviderAdapter {
               .slice(-2000) || undefined
           : undefined;
       const providerError = errorText ? classifyProviderError(errorText) : undefined;
-      const costUsd = costOf(usage, this.price ?? { input: 0, cachedInput: 0, output: 0 });
+      const costUsd = this.price ? costOf(usage, this.price) : 0;
       return {
         structuredOutput,
         text,
         costUsd,
-        // A killed call, or one that never completed a turn, has no complete usage report.
-        costKnown: !timedOut && completedTurns > 0,
+        // A killed call, a call that never completed a turn, or an unpriced subscription model has no complete usage report.
+        costKnown: this.price !== undefined && !timedOut && completedTurns > 0,
         model: this.opts.model,
         usage: tokenUsageOf(usage),
         turns: commands + 1,
