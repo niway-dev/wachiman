@@ -12,18 +12,19 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import type { ConfigRead } from "../accounts/config";
 import type { Confirmation, Env, SpawnFn } from "../accounts/confirm";
+import { envRoleOverrides, resolveLocalRoles } from "../accounts/roles";
 import { failureText, RUNG_LABEL, type ProfileRef, type ResolveFailure, type ResolvedProfile } from "../accounts/resolve";
 import type { HistoryRepository } from "../history/types";
 import { detectInstall, type InstallKind } from "../install-kind";
 import { inspectIsolatedProfile } from "../profiles";
 import { buildChildEnv } from "../providers/claude-code";
 import { buildChildEnv as agyChildEnv, BINARY as AGY_BINARY } from "../providers/antigravity";
-import { BINARY as CODEX_BINARY, SIGN_IN_FILE } from "../providers/codex";
+import { buildChildEnv as codexChildEnv, BINARY as CODEX_BINARY, SIGN_IN_FILE } from "../providers/codex";
 import { codexSignInHome } from "../providers";
 import { BINARY as OPENCODE_BINARY, buildChildEnv as opencodeChildEnv, signedInAuthList } from "../providers/opencode";
 import { effectiveSettings, OLD_SETTINGS_PATH, parseRepoSettings, SETTINGS_PATH } from "../repo-settings";
 import { resolveLspBinary } from "../context-graph/lsp/install";
-import { parseK9Providers, UsageError, type ProviderName } from "../config";
+import { loadConfig, parseK9Providers, UsageError, type EngineConfig, type ProviderName } from "../config";
 import { RIPGREP_MIN_MAJOR, RIPGREP_VERSION, rejectionReasons, resolveRipgrep } from "../ripgrep";
 import { classifyRef, compareVersions, isPrerelease, parseMajor, parseTag, scanWorkflows } from "../upgrade/pin";
 
@@ -255,29 +256,45 @@ function providersToProbe(config: ConfigRead, env: Env): ProviderTargets {
   return { providers: found };
 }
 
-/** The active local role and fallback summary: env roles override stored roles whole, as in `resolveLocalRoles`. */
-function activeRoleSummary(config: ConfigRead, env: Env): string[] {
-  const stored = config.kind === "ok" ? config.config : undefined;
+/** The active local role and fallback summary, resolved by the same code a local run uses. */
+function activeRoleSummary(config: ConfigRead, env: Env): { roles: string[]; problem?: string } {
+  let envConfig: EngineConfig;
+  try {
+    envConfig = loadConfig(env, () => {}, { local: true });
+  } catch (error) {
+    return { roles: [], problem: error instanceof Error ? error.message : String(error) };
+  }
+  const storedConfig = config.kind === "ok" ? config.config : undefined;
+  let resolved: ReturnType<typeof resolveLocalRoles>;
+  try {
+    resolved = resolveLocalRoles({ envConfig, storedConfig });
+  } catch (error) {
+    return { roles: [], problem: error instanceof Error ? error.message : String(error) };
+  }
+  const fromEnv = envRoleOverrides(envConfig);
+  const active = resolved.config;
   const roles: string[] = [];
-  if (env.WACHIMAN_VERIFIER_PROVIDER) roles.push(`verifier=${env.WACHIMAN_VERIFIER_PROVIDER} (env)`);
-  else if (stored?.roles?.verifier) {
-    roles.push(`verifier=${stored.roles.verifier.provider}:${stored.roles.verifier.model} (config.json)`);
+  const verifierConfigured = fromEnv.verifier || storedConfig?.roles?.verifier !== undefined;
+  if (active.verify && verifierConfigured) {
+    const provider = active.verifierProvider ?? active.provider;
+    const source = active.verifierModelSource === "home" ? "config.json" : fromEnv.verifier ? "env" : "primary";
+    roles.push(`verifier=${provider}:${active.verifierModel} (${source})`);
   }
-  if (env.WACHIMAN_SQUAD_SPECIALIST_PROVIDER) roles.push(`squadSpecialist=${env.WACHIMAN_SQUAD_SPECIALIST_PROVIDER} (env)`);
-  else if (stored?.roles?.squadSpecialist) {
-    roles.push(`squadSpecialist=${stored.roles.squadSpecialist.provider}:${stored.roles.squadSpecialist.model} (config.json)`);
+  if (active.squadSpecialist) {
+    const source = fromEnv.squadSpecialist ? "env" : "config.json";
+    roles.push(`squadSpecialist=${active.squadSpecialist.provider}:${active.squadSpecialist.model} (${source})`);
   }
-  const k9Env = env.WACHIMAN_K9_PROVIDERS?.trim();
-  if (k9Env) roles.push(`k9=${k9Env} (env)`);
-  else if (stored?.roles?.k9 && Object.keys(stored.roles.k9).length > 0) {
-    const k9 = Object.entries(stored.roles.k9).map(([unit, role]) => `${unit}=${role.provider}:${role.model}`);
-    roles.push(`k9=${k9.join(",")} (config.json)`);
+  const k9Entries = Object.entries(active.k9Providers ?? {});
+  if (k9Entries.length > 0) {
+    const source = fromEnv.k9 ? "env" : "config.json";
+    const k9 = k9Entries.map(([unit, role]) => `${unit}=${role.provider}:${role.model}`);
+    roles.push(`k9=${k9.join(",")} (${source})`);
   }
-  if (stored?.fallback) {
-    const { provider, model } = stored.fallback;
+  if (resolved.fallback) {
+    const { provider, model } = resolved.fallback;
     roles.push(`fallback=${provider}${model ? `:${model}` : ""} (config.json)`);
   }
-  return roles;
+  return { roles };
 }
 
 interface ProviderProbeResult {
@@ -300,7 +317,9 @@ const LOGIN_FIX: Record<NonClaudeProvider, string> = {
 };
 
 function providerProbeEnv(ctx: DoctorContext, provider: NonClaudeProvider): Record<string, string> {
-  if (provider === "codex") return buildChildEnv(ctx.env, { auth: "subscription" });
+  if (provider === "codex") {
+    return codexChildEnv(ctx.env, { home: ctx.env.HOME ?? ctx.userHome, codexHome: codexSignInHome(ctx.env) }, { auth: "subscription" });
+  }
   if (provider === "antigravity") return agyChildEnv(ctx.env);
   return opencodeChildEnv(ctx.env, { xdgConfigHome: ctx.neutralDir });
 }
@@ -510,18 +529,22 @@ export const CHECKS: DoctorCheck[] = [
     level: "optional",
     run: (ctx): DoctorRow => {
       const { providers, problem } = providersToProbe(ctx.config, ctx.env);
-      const roles = activeRoleSummary(ctx.config, ctx.env);
+      const roleInfo = activeRoleSummary(ctx.config, ctx.env);
+      const roles = roleInfo.roles;
       const summary = roles.length > 0 ? `active roles: ${roles.join(", ")}` : undefined;
       const k9Problem = problem === undefined ? undefined : `WACHIMAN_K9_PROVIDERS could not be read: ${problem}`;
+      const roleProblem =
+        problem === undefined && roleInfo.problem !== undefined ? `active roles could not be read: ${roleInfo.problem}` : undefined;
+      const problems = [k9Problem, roleProblem].filter((part): part is string => part !== undefined);
       if (providers.length === 0) {
-        if (summary === undefined && k9Problem === undefined) {
+        if (summary === undefined && problems.length === 0) {
           return { id: "providers", level: "optional", status: "skip", evidence: "no non-Claude local providers registered or active" };
         }
-        const evidence = [summary, k9Problem].filter((part): part is string => part !== undefined).join("; ");
+        const evidence = [summary, ...problems].filter((part): part is string => part !== undefined).join("; ");
         return {
           id: "providers",
           level: "optional",
-          status: k9Problem === undefined ? "ok" : "warn",
+          status: problems.length === 0 ? "ok" : "warn",
           evidence,
           detail: { providers: "", ok: 0, missing: 0, notSignedIn: 0, roles: roles.join(", ") },
         };
@@ -529,13 +552,11 @@ export const CHECKS: DoctorCheck[] = [
       const results = providers.map((provider) => probeProvider(ctx, provider));
       const bad = results.filter((result) => result.status !== "ok");
       const fixes = [...new Set(bad.flatMap((result) => (result.fix ? [result.fix] : [])))];
-      const parts = results.map((result) => result.evidence);
-      if (summary !== undefined) parts.push(summary);
-      if (k9Problem !== undefined) parts.push(k9Problem);
+      const parts = [...results.map((result) => result.evidence), ...(summary !== undefined ? [summary] : []), ...problems];
       return {
         id: "providers",
         level: "optional",
-        status: bad.length === 0 && k9Problem === undefined ? "ok" : "warn",
+        status: bad.length === 0 && problems.length === 0 ? "ok" : "warn",
         evidence: parts.join("; "),
         ...(fixes.length > 0 ? { fix: fixes.join("; ") } : {}),
         detail: {

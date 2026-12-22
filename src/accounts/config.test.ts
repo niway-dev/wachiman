@@ -226,7 +226,7 @@ describe("readConfig", () => {
     }
   });
 
-  test("provider membership of stored roles is checked at resolution, not at read time", () => {
+  test("a provider not listed in providers is structurally valid at read time", () => {
     const config = valid(home);
     config.roles = { verifier: { provider: "codex", model: "gpt-6.1-sol" } };
     config.fallback = { provider: "antigravity", model: "gemini-4-neon" };

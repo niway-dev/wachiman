@@ -586,6 +586,18 @@ describe("providers row: local provider registry and role summary", () => {
     });
   });
 
+  test("an env verifier model alone suppresses the stored verifier role in the summary", () => {
+    const m = machine({ opencodeVersion: "2.6.6", opencodeSignedIn: true });
+    seed(m, {
+      providers: ["opencode"],
+      roles: { verifier: { provider: "opencode", model: "opencode-go/deepseek-v4.1-flash" } },
+    });
+    const report = m.report({}, { WACHIMAN_PROVIDER: "opencode", WACHIMAN_VERIFIER_MODEL: "opencode-go/glm-5.3" });
+    const r = row(report, "providers");
+    expect(r.evidence).toContain("verifier=opencode:opencode-go/glm-5.3 (env)");
+    expect(r.evidence).not.toContain("verifier=opencode:opencode-go/deepseek-v4.1-flash (config.json)");
+  });
+
   test("an invalid WACHIMAN_K9_PROVIDERS is reported in the row instead of throwing", () => {
     const report = machine().report({}, { WACHIMAN_K9_PROVIDERS: "outside=codex" });
     expect(row(report, "providers")).toMatchObject({ level: "optional", status: "warn" });
@@ -617,7 +629,7 @@ describe("providers row: local provider registry and role summary", () => {
         roles: expect.stringContaining("fallback=opencode (config.json)"),
       },
     });
-    expect(r.evidence).toContain("verifier=opencode (env)");
+    expect(r.evidence).toContain("verifier=opencode:opencode-go/deepseek-v4.1-flash (env)");
     expect(r.evidence).toContain("squadSpecialist=opencode:opencode-go/deepseek-v4.1-flash (config.json)");
     expect(r.evidence).toContain("fallback=opencode (config.json)");
     const json = JSON.parse(renderJson(report));

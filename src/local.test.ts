@@ -3607,6 +3607,54 @@ describe("local provider registry and run-level quota fallback (AC6-AC8)", () =>
     expect(stderr.filter((line) => line.startsWith("warning: ") && line.includes("fallback codex"))).toHaveLength(1);
   });
 
+  test("a fallback rerun keeps a stored role pinned to the original primary registered", async () => {
+    const repo = branchRepo();
+    const home = configHome({
+      providers: ["codex"],
+      roles: { verifier: { provider: "opencode", model: "opencode-go/deepseek-v4.1-flash" } },
+      fallback: { provider: "codex" },
+    });
+    const built: string[] = [];
+    const code = await runLocal(
+      parseLocalArgs([]),
+      repo.dir,
+      baseEnv(home),
+      { stdout: () => {}, stderr: () => {}, engineVersion: "0" },
+      {
+        getProvider: (name) => {
+          built.push(name);
+          return adapter(name, () => (name === "opencode" ? QUOTA : OK));
+        },
+      },
+    );
+    expect(code).toBe(0);
+    expect(built).toEqual(["opencode", "codex"]);
+  });
+
+  test("a fallback rerun that cannot start returns the buffered partial primary review with a warning", async () => {
+    const repo = branchRepo();
+    const home = configHome({ providers: ["codex"], fallback: { provider: "codex" } });
+    const stdout: string[] = [];
+    const stderr: string[] = [];
+    const code = await runLocal(
+      parseLocalArgs([]),
+      repo.dir,
+      baseEnv(home),
+      { stdout: (text) => stdout.push(text), stderr: (line) => stderr.push(line), engineVersion: "0" },
+      {
+        getProvider: (name) => {
+          if (name === "codex") throw new Error("codex is not signed in");
+          return adapter(name, () => QUOTA);
+        },
+      },
+    );
+    expect(code).toBe(0);
+    expect(stdout.join("")).toContain("stop: quota");
+    const joined = stderr.join("\n");
+    expect(joined).toMatch(/warning: the fallback codex could not run \(codex is not signed in\)/);
+    expect(joined).toContain("returning the partial opencode review instead");
+  });
+
   test("without a configured fallback, a quota stop returns the partial review unchanged", async () => {
     const repo = branchRepo();
     const home = configHome({});

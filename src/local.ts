@@ -695,6 +695,8 @@ export interface LocalFallbackRun {
   provider: ProviderName;
   model: string;
   effort: Effort;
+  /** The failed primary provider: a stored role pinned to it stays registered for this rerun. */
+  previousProvider: ProviderName;
 }
 
 export interface LocalClaudeAccount {
@@ -890,7 +892,13 @@ export function openLocalSession(p: {
       : { ...configEnv, WACHIMAN_PROVIDER: fallbackRun.provider, WACHIMAN_MODEL: fallbackRun.model, WACHIMAN_EFFORT: fallbackRun.effort };
   const warnings: string[] = [];
   const fromEnv = loadConfig(loadEnv, (line) => warnings.push(line), { local: true });
-  const resolvedRoles: ResolvedLocalRoles = reviewRoles ? resolveLocalRoles({ envConfig: fromEnv, storedConfig }) : { config: fromEnv };
+  const rolesStoredConfig =
+    fallbackRun !== undefined && fallbackRun.previousProvider !== fallbackRun.provider && storedConfig !== undefined
+      ? { ...storedConfig, providers: [...new Set([...(storedConfig.providers ?? []), fallbackRun.previousProvider])] }
+      : storedConfig;
+  const resolvedRoles: ResolvedLocalRoles = reviewRoles
+    ? resolveLocalRoles({ envConfig: fromEnv, storedConfig: rolesStoredConfig })
+    : { config: fromEnv };
   for (const line of warnings) {
     if (resolvedRoles.config.verify && line.startsWith("Verification stays off:")) continue;
     p.stderr(line);
@@ -1604,8 +1612,10 @@ async function runLocalAttempt(
 
 /**
  * `wachiman local` with at most one run-level quota failover: when the primary stops at its usage
- * limit and `~/.wachiman/config.json` names a different `fallback`, the partial report is withheld
- * and the review reruns once on a fresh session for the fallback provider with recomputed defaults.
+ * limit and `~/.wachiman/config.json` names a different `fallback`, the primary attempt's stdout
+ * report is withheld (its usage and history stay recorded) and the review reruns once on a fresh
+ * session for the fallback provider with recomputed defaults. If the fallback rerun cannot run,
+ * the buffered primary report is printed instead with a warning naming the failure.
  */
 export async function runLocal(
   args: LocalArgs,
@@ -1641,7 +1651,24 @@ export async function runLocal(
     io.stderr(
       `warning: ${primary} stopped at its usage limit (quota); rerunning this review once on the configured fallback ${fallback.provider} (${model}, effort ${effort}) from ~/.wachiman/config.json.`,
     );
-    return await runLocalAttempt(args, repoDir, env, io, deps, context, { provider: fallback.provider, model, effort }, {});
+    try {
+      return await runLocalAttempt(
+        args,
+        repoDir,
+        env,
+        io,
+        deps,
+        context,
+        { provider: fallback.provider, model, effort, previousProvider: primary },
+        {},
+      );
+    } catch (error) {
+      io.stderr(
+        `warning: the fallback ${fallback.provider} could not run (${error instanceof Error ? error.message : String(error)}); returning the partial ${primary} review instead.`,
+      );
+      for (const text of buffered) io.stdout(text);
+      return code;
+    }
   }
   for (const text of buffered) io.stdout(text);
   return code;

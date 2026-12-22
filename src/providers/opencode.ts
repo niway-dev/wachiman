@@ -137,7 +137,6 @@ export function opencodeModelArg(model: string, effort: Effort): string {
   return normalized;
 }
 
-/** "opencode-go/deepseek-v4.1-flash" becomes "Deepseek V4.1 Flash"; other names are capitalised the same way. */
 /** Whether `opencode auth list --standalone --format json` reports a signed-in OpenCode connection. */
 export function signedInAuthList(stdout: string): boolean {
   let entries: unknown;
@@ -156,6 +155,7 @@ export function signedInAuthList(stdout: string): boolean {
   );
 }
 
+/** "opencode-go/deepseek-v4.1-flash" becomes "Deepseek V4.1 Flash"; other names are capitalised the same way. */
 export function prettyModel(model: string): string {
   return baseModel(model)
     .replace(/^[^/]+\//, "")

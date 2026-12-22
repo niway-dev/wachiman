@@ -1,7 +1,7 @@
 /**
- * A fake toolchain for the account and doctor tests: answers `bun`, `git`, `tar`, `rg` and `claude` the
- * way their version and `auth status` probes do, and records every call. No real `claude` (or
- * `bun`, `git`, `tar`) is started by anything that uses it.
+ * A fake toolchain for the account and doctor tests: answers `bun`, `git`, `tar`, `rg`, `claude`,
+ * `opencode`, `agy` and `codex` the way their version and auth probes do, and records every call.
+ * No real CLI is started by anything that uses it.
  */
 import type { SpawnFn } from "../../src/accounts/confirm";
 

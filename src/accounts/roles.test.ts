@@ -36,7 +36,7 @@ describe("resolveLocalRoles whole-role precedence", () => {
   });
 
   test("stored verifier without effort keeps the primary verifier effort", () => {
-    const before = env({ WACHIMAN_VERIFIER_EFFORT: "xhigh" });
+    const before = env();
     const { config } = resolveLocalRoles({
       envConfig: before,
       storedConfig: stored({
@@ -44,8 +44,11 @@ describe("resolveLocalRoles whole-role precedence", () => {
         roles: { verifier: { provider: "codex", model: "gpt-6.1-sol" } },
       }),
     });
-    expect(config.verifierEffort).toBe("xhigh");
-    expect(config.verifierEffortExplicit).toBe(true);
+    expect(config.verifierProvider).toBe("codex");
+    expect(config.verifierModel).toBe("gpt-6.1-sol");
+    expect(config.verifierModelSource).toBe("home");
+    expect(config.verifierEffort).toBe("medium");
+    expect(config.verifierEffortExplicit).toBeUndefined();
   });
 
   test("stored verifier turns the codex-primary default-off verification on unless WACHIMAN_VERIFY disabled it", () => {

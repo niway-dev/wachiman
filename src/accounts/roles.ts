@@ -22,9 +22,20 @@ export interface ResolvedLocalRoles {
   fallback?: StoredFallback;
 }
 
-/** Whether the environment supplied the verifier role; if so, stored `roles.verifier` is ignored whole. */
-const envSetsVerifier = (config: EngineConfig): boolean =>
-  config.verifierProvider !== undefined || config.verifierModelSource === "env" || config.verifierEffortExplicit === true;
+export interface EnvRoleOverrides {
+  verifier: boolean;
+  squadSpecialist: boolean;
+  k9: boolean;
+}
+
+/** Which roles the environment supplied, so their stored `config.json` roles are ignored whole. */
+export function envRoleOverrides(config: EngineConfig): EnvRoleOverrides {
+  return {
+    verifier: config.verifierProvider !== undefined || config.verifierModelSource === "env" || config.verifierEffortExplicit === true,
+    squadSpecialist: config.squadSpecialist !== undefined,
+    k9: config.k9Providers !== undefined,
+  };
+}
 
 function requireRegistered(primary: string, registered: ReadonlySet<string>, field: string, provider: ProviderName): void {
   if (!registered.has(provider)) {
@@ -58,9 +69,10 @@ export function resolveLocalRoles(input: ResolveLocalRolesInput): ResolvedLocalR
   checkMembership(envConfig.provider, storedConfig);
   const next: EngineConfig = { ...envConfig };
   const roles = storedConfig?.roles;
+  const fromEnv = envRoleOverrides(envConfig);
 
   // Verifier: env > stored roles > primary (the env config already carries the primary default).
-  if (!envSetsVerifier(envConfig) && roles?.verifier) {
+  if (!fromEnv.verifier && roles?.verifier) {
     const role = roles.verifier;
     next.verifierProvider = role.provider;
     next.verifierModel = role.model;
@@ -73,7 +85,7 @@ export function resolveLocalRoles(input: ResolveLocalRolesInput): ResolvedLocalR
   }
 
   // Specialist: env > stored roles > primary (undefined means specialists run on primary).
-  if (envConfig.squadSpecialist === undefined && roles?.squadSpecialist) {
+  if (!fromEnv.squadSpecialist && roles?.squadSpecialist) {
     const role = roles.squadSpecialist;
     next.squadSpecialist = { provider: role.provider, model: role.model, effort: role.effort ?? envConfig.effort };
     if (role.effort !== undefined) next.squadSpecialistEffortExplicit = true;
@@ -81,7 +93,7 @@ export function resolveLocalRoles(input: ResolveLocalRolesInput): ResolvedLocalR
   }
 
   // K9 units: env > stored roles > primary (each unit runs on primary unless mapped).
-  if (envConfig.k9Providers === undefined && roles?.k9) {
+  if (!fromEnv.k9 && roles?.k9) {
     const k9: Record<string, K9ProviderSetting> = {};
     for (const [unit, role] of Object.entries(roles.k9)) k9[unit] = { provider: role.provider, model: role.model };
     next.k9Providers = k9;
