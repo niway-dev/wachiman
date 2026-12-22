@@ -83,6 +83,7 @@ import {
   ignoredSettingsNote,
   isKnownClaudeModel,
   isKnownCodexModel,
+  isIncompatibleCodexModel,
   normalizeAdrDir,
   parsePathRules,
   skippedFileModel,
@@ -831,8 +832,8 @@ function assertVerifierModel(provider: ProviderName, config: EngineConfig): void
   const label = config.verifierModelSource === "home" ? "config.json roles.verifier.model" : "WACHIMAN_VERIFIER_MODEL";
   const crossProvider = config.verifierProvider !== undefined;
   if (crossProvider) checkRoleModel(label, provider, model);
-  // A default verifier follows the primary model (accepted as written) or the provider default; an explicit verifier model must be a Codex model.
-  if (provider === "codex" && config.verifierModelSource !== "default" && !isKnownCodexModel(model)) {
+  // A default verifier follows the primary model (accepted as written) or the provider default; an explicit verifier model must not be another provider's model.
+  if (provider === "codex" && config.verifierModelSource !== "default" && !isKnownCodexModel(model) && isIncompatibleCodexModel(model)) {
     throw new UsageError(`--verify on Codex needs ${label} set to a Codex model, such as gpt-6.1-sol: the verifier model is ${model}.`);
   }
   if (provider === "antigravity" && (isKnownClaudeModel(model) || /^(gpt|o[1-9])(-|$)/i.test(model))) {
@@ -851,6 +852,13 @@ function assertVerifierModel(provider: ProviderName, config: EngineConfig): void
 /** Explicit role models fit their provider; the Claude Code exception is documented in docs/configuration.md (`verifier_model`). */
 function assertModelUsable(role: string, provider: ProviderName, model: string, opencodeAuth?: OpencodeAuth): void {
   if (provider === "claude-code") return;
+  if (provider === "codex") {
+    if (!isKnownCodexModel(model) && isIncompatibleCodexModel(model)) {
+      const skipped = skippedFileModel(provider, model, opencodeAuth);
+      throw new UsageError(`${role} "${model}" is not usable with ${provider}: ${skipped}.`);
+    }
+    return;
+  }
   const skipped = skippedFileModel(provider, model, opencodeAuth);
   if (skipped !== undefined) throw new UsageError(`${role} "${model}" is not usable with ${provider}: ${skipped}.`);
 }

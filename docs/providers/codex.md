@@ -159,12 +159,15 @@ invoice. See [costs.md](../costs.md).
 | `gpt-6.2-astra` | $2 | $0.10 | $10 | GPT-6.1 Sol list price, provisional |
 | `gpt-6-astra` | $2 | $0.10 | $10 | GPT-6.1 Sol list price, provisional |
 
+The other Sol, Codex and Astra ids reuse the GPT-6.1 Sol list figures provisionally: they are
+API-equivalent estimates, not a quote, and `run()` reports them as known cost like any other table
+entry. Check OpenAI's pricing page before relying on a budget.
+
 In API-key mode, any model not in this table needs
 `WACHIMAN_PRICE_PER_MTOK="input,cached_input,output"` and fails `preflight()` without it. In local
 subscription mode an unlisted model warns once and returns `costUsd: 0, costKnown: false` instead
-of failing (the engine counts an unknown-cost call at its per-call cap), so it is never assigned a
-fabricated price. These prices are what the code holds, not a current quote: check them against
-OpenAI's pricing page before relying on a budget.
+of failing (the engine counts an unknown-cost call at its per-call cap), so it is never assigned an
+invented table price.
 
 The model ID is pinned, not "the latest Sol": a review that silently changes model breaks the
 precision comparisons in `docs/precision.md`. A ChatGPT login does not serve every model to Codex:

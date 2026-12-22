@@ -1209,6 +1209,30 @@ echo '{"type":"turn.completed","usage":{"input_tokens":1000,"cached_input_tokens
       expect(s.calls()).toEqual([]);
     }, 60_000);
 
+    test("an explicit custom Codex verifier model is accepted with --verify", () => {
+      const repo = branchRepo();
+      const s = stubs("ok", repo.dir);
+      const readCodex = codexStub(s.bin);
+      const out = runCli(["local", "--repo-dir", repo.dir, "--format", "json"], {
+        PATH: `${s.bin}:${process.env.PATH ?? ""}`,
+        HOME: temp("wachiman-home-"),
+        USER: "dev",
+        WACHIMAN_EXP_PROMPT: "v1",
+        WACHIMAN_CONTEXT_GRAPH: "0",
+        WACHIMAN_PROVIDER: "codex",
+        WACHIMAN_VERIFIER_MODEL: "my-proxy-model",
+        WACHIMAN_PRICE_PER_MTOK: "1,0.1,4",
+        CODEX_HOME: signedIn(),
+      });
+      expect(out.code).toBe(0);
+      expect(out.stderr).toContain("verify: on (my-proxy-model, reserve $1.00)");
+      const calls = (readCodex("calls") ?? "").split("\n").filter(Boolean);
+      expect(calls).toHaveLength(2);
+      expect(calls.some((call) => call.includes("--model gpt-6.1-sol"))).toBe(true);
+      expect(calls.some((call) => call.includes("--model my-proxy-model"))).toBe(true);
+      expect(s.calls()).toEqual([]);
+    }, 60_000);
+
     test("--profile and an incompatible Codex verifier model are refused before any call", () => {
       const r = local("ok", ["--profile", "default"], {
         WACHIMAN_PROVIDER: "codex",
@@ -3686,6 +3710,33 @@ describe("local provider registry and run-level quota fallback (AC6-AC8)", () =>
         deps: { getProvider: (name) => adapter(name, () => OK) },
       }),
     ).toThrow("config.json");
+  });
+
+  test("a custom Codex verifier model is accepted across providers", () => {
+    const repo = branchRepo();
+    const home = configHome({ providers: ["codex"] });
+    const seen: { name: string; model: string }[] = [];
+    const session = openLocalSession({
+      verify: undefined,
+      reviewRoles: true,
+      repoDir: repo.dir,
+      env: baseEnv(home, {
+        WACHIMAN_PROVIDER: "opencode",
+        WACHIMAN_VERIFIER_PROVIDER: "codex",
+        WACHIMAN_VERIFIER_MODEL: "my-proxy-model",
+        WACHIMAN_VERIFY: "1",
+        WACHIMAN_PRICE_PER_MTOK: "1,0.1,4",
+      }),
+      stderr: () => {},
+      deps: {
+        getProvider: (name, options) => {
+          seen.push({ name, model: options.model });
+          return adapter(name, () => OK);
+        },
+      },
+    });
+    expect(session.verifier?.name).toBe("codex");
+    expect(seen).toContainEqual({ name: "codex", model: "my-proxy-model" });
   });
 
   test("WACHIMAN_VERIFY=1 with a codex primary resolves the stored verifier, and defaults to gpt-6.1-sol without one", () => {

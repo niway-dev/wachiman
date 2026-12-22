@@ -485,6 +485,18 @@ const CLAUDE_ID = new RegExp(`^(claude-)?(${FAMILIES.join("|")})(-|$)`);
  */
 export const isKnownClaudeModel = (model: string) => CLAUDE_ID.test(model.toLowerCase());
 
+/** Whether `model` is clearly not an OpenAI Codex model: another provider's family, an OpenCode route or a `#variant`. A custom proxy id is left to Codex. */
+export const isIncompatibleCodexModel = (model: string): boolean => {
+  const lower = model.trim().toLowerCase();
+  return (
+    model.includes("#") ||
+    isKnownClaudeModel(lower) ||
+    isKnownAntigravityModel(lower) ||
+    lower.startsWith("opencode-go/") ||
+    lower.startsWith("opencode/")
+  );
+};
+
 /** Whether `model` is an OpenAI model accepted by the Codex adapter: a priced id, or a gpt-/o<n>/codex- id without a `#variant`. */
 export const isKnownCodexModel = (model: string): boolean => {
   if (model.includes("#")) return false;
