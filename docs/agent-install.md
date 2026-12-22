@@ -81,8 +81,9 @@ match, report both and **Ask** which to use. Call the result `<tag>` and `<versi
 `npm view wachiman dist-tags.next` instead to resolve the beta version, install it with
 `npm i -g wachiman@next` (or `bun add -g wachiman@next`), and read the docs at its tag: `<version>`
 is what the command prints and `<tag>` is `v<version>`, for example `v2.0.0-beta.5`. For an Actions
-install, the caller must pin that exact tag, never `@v1` or `@v2`: add `--version <tag>` to the
-`init` commands in step 5b. Never choose a prerelease unless the person asks for it;
+install, the caller must pin that exact tag, never `@v1` or `@v2`. `init --version` refuses a beta
+tag, so in step 5b run `init` without it and then change `@v1` to `@<tag>` on the `uses:` line by
+hand. Never choose a prerelease unless the person asks for it;
 [Try the v2 beta](local-review.md#try-the-v2-beta) covers the beta install.
 
 ## 3. Look at what exists first
@@ -194,7 +195,7 @@ wachiman init --mode github --operator <login> --no-agent-pointer --no-pr-templa
 ```
 
 - [ ] Check that **exactly one** workflow file calls `niway-dev/wachiman`, and that its `uses:` line
-      ends in `@v1` (or in the `--version` value).
+      ends in `@v1` (or in the `--version` value, or in the beta tag you wrote by hand).
 
 ### Optional extras
 
