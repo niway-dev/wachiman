@@ -4210,11 +4210,17 @@ export async function attempt<T>(
   }
 }
 
-function leaksAnySecret(deps: Deps, texts: string[]) {
-  return deps.provider.leaksSecret(texts) || containsSecretValue(texts, envSecrets());
+function leaksAnySecret(deps: CoreDeps, texts: string[]) {
+  if (deps.provider.leaksSecret(texts)) return true;
+  if (deps.verifier?.leaksSecret(texts)) return true;
+  if (deps.squadSpecialist?.provider.leaksSecret(texts)) return true;
+  for (const entry of deps.k9Providers?.values() ?? []) {
+    if (entry.provider.leaksSecret(texts)) return true;
+  }
+  return containsSecretValue(texts, envSecrets());
 }
 
-function refuseLeak(deps: Deps, texts: string[]) {
+function refuseLeak(deps: CoreDeps, texts: string[]) {
   if (leaksAnySecret(deps, texts)) {
     throw new Error("The output contains something shaped like a provider credential; not posting it.");
   }
@@ -5593,6 +5599,12 @@ function verdictsOf(structured: unknown, schema: object = VERIFY_SCHEMA): Verifi
   return (structured as { verdicts: VerifierVerdict[] }).verdicts;
 }
 
+function primaryVerificationTarget(deps: CoreDeps, options: ReviewOptions) {
+  const model = options.model;
+  const effort = options.effort;
+  return { ran: { model, effort }, base: { model, effort, label: deps.provider.modelLabel() } };
+}
+
 /**
  * The verifier call (docs/features/verify.md): every finding above `info`, with the head code it cites
  * and the hunks of the cited files, goes to one call that tries to refute each. The call reads the
@@ -5603,12 +5615,6 @@ function verdictsOf(structured: unknown, schema: object = VERIFY_SCHEMA): Verifi
  * `inconclusive` with the stop as their reason. Findings it left at low confidence go through the
  * confidence rule again.
  */
-function primaryVerificationTarget(deps: CoreDeps, options: ReviewOptions) {
-  const model = options.model;
-  const effort = options.effort;
-  return { ran: { model, effort }, base: { model, effort, label: deps.provider.modelLabel() } };
-}
-
 async function verifyFindings(
   deps: CoreDeps,
   options: ReviewOptions & { verify: NonNullable<ReviewOptions["verify"]> },
