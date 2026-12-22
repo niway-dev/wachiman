@@ -14,11 +14,15 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import {
+  DEFAULT_VERIFIER_MODELS,
   loadConfig,
+  MODEL_SLUG_PATTERN,
   parseRanker,
   UsageError,
   VERIFY_MIN_SEVERITIES,
   type EngineConfig,
+  type K9ProviderSetting,
+  type ProviderName,
   type RankerSetting,
   type VerifyMinSeverity,
 } from "./config";
@@ -79,6 +83,7 @@ import {
   isKnownClaudeModel,
   normalizeAdrDir,
   parsePathRules,
+  skippedFileModel,
   wantsRepoSettings,
   type PathRule,
   type RepoSettings,
@@ -588,6 +593,7 @@ export interface LocalSession {
   profileNote?: string;
   provider: ProviderAdapter;
   verifier?: ProviderAdapter;
+  squadSpecialist?: { provider: ProviderAdapter; model: string };
   k9Providers?: ReadonlyMap<string, { provider: ProviderAdapter; limits: CallLimits }>;
   /** Set by Ctrl-C: every later call then fails at once. */
   state: { interrupted: boolean };
@@ -627,6 +633,203 @@ export function withLocalSettings(
   return next;
 }
 
+/** How one adapter is built for the primary role or an auxiliary one. */
+export interface LocalAdapterSpec {
+  provider: ProviderName;
+  model: string;
+  effort: Effort;
+  claude?: { configDir?: string; binary?: string };
+  signInHome?: string;
+}
+
+/** Strictly typed construction of any local provider adapter; notes and model-family checks stay in the session opener. */
+export function buildLocalProviderAdapter(
+  spec: LocalAdapterSpec,
+  config: EngineConfig,
+  deps: LocalDeps,
+  state: { interrupted: boolean },
+): ProviderAdapter {
+  const make = deps.getProvider ?? defaultGetProvider;
+  const common = { ...config, model: spec.model, effort: spec.effort, dryRun: false, auth: "subscription" as const };
+  const adapter =
+    spec.provider === "claude-code"
+      ? make("claude-code", {
+          ...common,
+          ...(spec.claude?.configDir !== undefined ? { configDir: spec.claude.configDir } : {}),
+          ...(spec.claude?.binary !== undefined ? { binary: spec.claude.binary } : {}),
+        })
+      : spec.provider === "codex"
+        ? make("codex", { ...common, ...(spec.signInHome !== undefined ? { signInHome: spec.signInHome } : {}) })
+        : make(spec.provider, common);
+  return interruptible(adapter, state);
+}
+
+function adapterSpec(
+  provider: ProviderName,
+  model: string,
+  effort: Effort,
+  env: Record<string, string | undefined>,
+  claude: LocalClaudeAccount | undefined,
+): LocalAdapterSpec {
+  return {
+    provider,
+    model,
+    effort,
+    ...(provider === "claude-code" && claude
+      ? {
+          claude: {
+            ...(claude.configDir !== undefined ? { configDir: claude.configDir } : {}),
+            ...(claude.binary !== undefined ? { binary: claude.binary } : {}),
+          },
+        }
+      : {}),
+    ...(provider === "codex" ? { signInHome: codexSignInHome(env) } : {}),
+  };
+}
+
+export interface LocalClaudeAccount {
+  profile: ResolvedProfile["profile"];
+  profileNote?: string;
+  configDir?: string;
+  binary?: string;
+}
+
+/** The Claude Code account checks: nothing in the reviewed repository takes part; a refusal or bad profile is exit 2. */
+export function resolveLocalClaudeAccount(
+  p: { profile?: string; stderr: (line: string) => void },
+  env: Record<string, string | undefined>,
+  repoDir: string,
+  deps: LocalDeps,
+): LocalClaudeAccount {
+  if (env.ANTHROPIC_API_KEY) throw new UsageError(SUBSCRIPTION_KEY_REFUSAL);
+  const home = wachimanHome(env);
+  const stored = readConfig(home);
+  if (stored.kind === "corrupt") throw new UsageError(`${stored.path} is corrupt (${stored.problem}); fix or remove it.`);
+  const accounts = stored.kind === "ok" ? stored.config : undefined;
+  const bindingKey = accounts && Object.keys(accounts.projects).length > 0 ? repositoryKey(repoDir).key : undefined;
+  const resolution = resolveProfile({
+    flag: p.profile,
+    binding: bindingKey !== undefined && Object.hasOwn(accounts!.projects, bindingKey) ? accounts!.projects[bindingKey] : undefined,
+    env: { WACHIMAN_PROFILE: env.WACHIMAN_PROFILE },
+    config: accounts,
+    managedDirExists: (name) => existsSync(profileDir(name, home)),
+    home,
+  });
+  if (!resolution.ok) throw new UsageError(failureText(resolution.failure));
+  const { resolved } = resolution;
+  p.stderr(profileLine(resolved));
+  const { profile } = resolved;
+  let configDir: string | undefined;
+  let profileNote: string | undefined;
+  if (profile.kind === "managed") {
+    configDir = profile.configDir;
+    const found = inspectIsolatedProfile(configDir);
+    if (found.length > 0) throw populatedProfileError(configDir, found);
+    profileNote = `${configDir}, a Claude Code profile that holds only a sign-in`;
+  } else if (profile.kind === "external") {
+    configDir = profile.configDir;
+    profileNote = `${profile.name}, an external Claude Code profile (${configDir}); its plugins are untested and could reach the review`;
+  }
+  const confirmation = confirmProfile(resolved, env, deps.spawn);
+  if (!confirmation.ok) throw new UsageError(`${confirmation.problem} Fix: ${confirmation.fix}.`);
+  return {
+    profile,
+    ...(profileNote !== undefined ? { profileNote } : {}),
+    ...(configDir !== undefined ? { configDir } : {}),
+    ...(profile.kind === "external" && profile.binary !== undefined ? { binary: profile.binary } : {}),
+  };
+}
+
+function providerKeyNote(provider: ProviderName, env: Record<string, string | undefined>, stderr: (line: string) => void): void {
+  if (provider === "codex" && (env.OPENAI_API_KEY || env.CODEX_API_KEY)) {
+    stderr("note: OPENAI_API_KEY or CODEX_API_KEY is set and is not used: the local review runs on your signed-in `codex`.");
+  } else if (provider === "antigravity" && (env.GEMINI_API_KEY || env.GOOGLE_API_KEY)) {
+    stderr("note: GEMINI_API_KEY or GOOGLE_API_KEY is set and is not used: the local review runs on your signed-in `agy`.");
+  } else if (provider === "opencode" && env.OPENCODE_API_KEY) {
+    stderr("note: OPENCODE_API_KEY is set and is not used: the local review runs on your signed-in `opencode`.");
+  }
+}
+
+function providerLine(provider: ProviderName, env: Record<string, string | undefined>, stderr: (line: string) => void): void {
+  if (provider === "codex") stderr(`provider: codex, signed in through ${codexSignInHome(env)}/auth.json`);
+  else if (provider === "antigravity") stderr("provider: antigravity, on your signed-in `agy`");
+  else if (provider === "opencode") stderr("provider: opencode, on your signed-in `opencode`");
+}
+
+function assertVerifierModel(provider: ProviderName, config: EngineConfig): void {
+  if (!config.verify) return;
+  const model = config.verifierModel;
+  assertModelShape("WACHIMAN_VERIFIER_MODEL", provider, model);
+  if (provider === "codex" && model.startsWith("claude")) {
+    throw new UsageError(
+      `--verify on Codex needs WACHIMAN_VERIFIER_MODEL set to a Codex model, such as gpt-6.1-sol: the verifier model is ${model}.`,
+    );
+  }
+  if (provider === "antigravity" && (isKnownClaudeModel(model) || /^(gpt|o[1-9])(-|$)/i.test(model))) {
+    throw new UsageError(
+      `--verify on Antigravity needs WACHIMAN_VERIFIER_MODEL set to a Gemini model, such as gemini-4-neon: the verifier model is ${model}.`,
+    );
+  }
+  if (provider === "opencode" && !model.includes("/") && (isKnownClaudeModel(model) || /^(gpt|o[1-9])(-|$)/i.test(model))) {
+    throw new UsageError(
+      `--verify on OpenCode needs WACHIMAN_VERIFIER_MODEL set to an OpenCode model, such as opencode-go/deepseek-v4.1-flash: the verifier model is ${model}.`,
+    );
+  }
+  const skipped = skippedFileModel(provider, model);
+  if (skipped !== undefined) {
+    throw new UsageError(`WACHIMAN_VERIFIER_MODEL "${model}" is not usable with ${provider}: ${skipped}.`);
+  }
+}
+
+function assertModelShape(role: string, provider: ProviderName, model: string): void {
+  if (!MODEL_SLUG_PATTERN.test(model)) {
+    throw new UsageError(`${role} must be a model slug such as opencode-go/deepseek-v4.1-flash, got "${model}".`);
+  }
+  if (provider !== "opencode" && model.includes("#")) {
+    throw new UsageError(`${role}: "${model}" carries a #variant, which only opencode accepts.`);
+  }
+}
+
+function assertRoleModel(role: string, provider: ProviderName, model: string): void {
+  assertModelShape(role, provider, model);
+  const skipped = skippedFileModel(provider, model);
+  if (skipped !== undefined) throw new UsageError(`${role} "${model}" is not usable with ${provider}: ${skipped}.`);
+}
+
+function reportAuxiliaryUnavailable(
+  role: string,
+  provider: ProviderName,
+  error: unknown,
+  config: EngineConfig,
+  degradeText: string,
+  stderr: (line: string) => void,
+): void {
+  if (error instanceof UsageError) throw error;
+  const detail = error instanceof Error ? error.message : String(error);
+  if (config.onProviderUnavailable === "fail") {
+    throw new UsageError(`${role} on ${provider} is unavailable: ${detail}.`);
+  }
+  stderr(`warning: ${role} on ${provider} is unavailable (${detail}); ${degradeText}.`);
+}
+
+function k9Limits(config: EngineConfig, setting: K9ProviderSetting): CallLimits {
+  return {
+    maxTurns: config.maxTurns,
+    callTimeoutS: setting.provider === "codex" ? Math.min(config.callTimeoutS, K9_CODEX_CALL_TIMEOUT_S) : config.callTimeoutS,
+    model: setting.model,
+    trigger: config.trigger,
+  };
+}
+
+function roleProvidersOf(config: EngineConfig, reviewRoles: boolean): ProviderName[] {
+  if (!reviewRoles) return [];
+  const providers: ProviderName[] = [];
+  if (config.verify) providers.push((config.verifierProvider ?? config.provider) as ProviderName);
+  if (config.adaptiveSquad && config.squadSpecialist) providers.push(config.squadSpecialist.provider);
+  for (const setting of Object.values(config.k9Providers ?? {})) providers.push(setting.provider);
+  return providers;
+}
+
 /**
  * The settings, the account (docs/features/accounts.md), the subscription-mode provider and, with `--verify`, the
  * verifier, all checked before any call. Nothing in the reviewed repository takes part: a corrupt
@@ -647,148 +850,166 @@ export function openLocalSession(p: {
   scope?: SettingsScope;
   /** Receives the refs the settings commit was resolved from; pass the same box to `localScopeInput` as `refs`. */
   resolved?: ResolvedRefs;
-  /** Only `wachiman local` runs K9 units, so only it opens `WACHIMAN_K9_PROVIDERS`. */
-  k9?: boolean;
+  /** Only `wachiman local` runs auxiliary review roles, so only it opens cross-provider verifier, squad and K9 roles. */
+  reviewRoles?: boolean;
 }): LocalSession {
   const { env, repoDir, deps } = p;
   const fromEnv = loadConfig(env, p.stderr, { local: true });
   // `--verify` / `--no-verify` before the file is read: the file's `verifier_model` is read only for a run that verifies.
   const loadedEnv = p.verify === undefined ? fromEnv : { ...fromEnv, verify: p.verify };
-  const kind = localProviderAllowed(loadedEnv.provider, env, p);
+  const reviewRoles = p.reviewRoles === true;
+  if (
+    !reviewRoles &&
+    (loadedEnv.verifierProvider !== undefined || loadedEnv.squadSpecialist !== undefined || loadedEnv.k9Providers !== undefined)
+  ) {
+    p.stderr("note: cross-provider review roles are not used here: they run only in wachiman local.");
+  }
+  const baseConfig: EngineConfig = reviewRoles
+    ? loadedEnv
+    : {
+        ...loadedEnv,
+        verifierProvider: undefined,
+        squadSpecialist: undefined,
+        squadSpecialistEffortExplicit: undefined,
+        k9Providers: undefined,
+      };
+  const kind = localProviderAllowed(baseConfig.provider, env, { ...p, roleProviders: roleProvidersOf(baseConfig, reviewRoles) });
   const loaded = withRankerFlag(
-    withLocalSettings(withContextGraphFlag(loadedEnv, p.contextGraph), repoDir, p.scope ?? {}, p.stderr, p.resolved),
+    withLocalSettings(withContextGraphFlag(baseConfig, p.contextGraph), repoDir, p.scope ?? {}, p.stderr, p.resolved),
     p.ranker,
   );
   // A person ran it: no automatic ceiling (decision 14).
-  const config = {
+  let config: EngineConfig = {
     ...loaded,
     trigger: undefined,
     verify: p.verify ?? loaded.verify,
   };
-  if (!p.k9 && loaded.k9Providers) {
-    p.stderr("note: WACHIMAN_K9_PROVIDERS is not used here: K9 units run only in wachiman local.");
-  }
-  if (kind !== "claude-code") {
-    const session =
-      kind === "codex"
-        ? openLocalCodexSession(config, env, p.stderr, deps)
-        : kind === "antigravity"
-          ? openLocalAntigravitySession(config, env, p.stderr, deps)
-          : openLocalOpencodeSession(config, env, p.stderr, deps);
-    return { ...session, k9Providers: p.k9 ? openK9Providers(config, env, p.stderr, deps, session.state) : undefined };
-  }
-  // Before the provider exists; the adapter's own check in preflight() is the second line.
-  if (env.ANTHROPIC_API_KEY) throw new UsageError(SUBSCRIPTION_KEY_REFUSAL);
-
-  // Which account (docs/features/accounts.md): nothing in the reviewed repository takes part. A corrupt store, a
-  // value that resolves to nothing, or a profile that does not confirm is exit 2 before any call.
-  const home = wachimanHome(env);
-  const stored = readConfig(home);
-  if (stored.kind === "corrupt") throw new UsageError(`${stored.path} is corrupt (${stored.problem}); fix or remove it.`);
-  const accounts = stored.kind === "ok" ? stored.config : undefined;
-  const bindingKey = accounts && Object.keys(accounts.projects).length > 0 ? repositoryKey(repoDir).key : undefined;
-  const resolution = resolveProfile({
-    flag: p.profile,
-    binding: bindingKey !== undefined && Object.hasOwn(accounts!.projects, bindingKey) ? accounts!.projects[bindingKey] : undefined,
-    env: { WACHIMAN_PROFILE: env.WACHIMAN_PROFILE },
-    config: accounts,
-    managedDirExists: (name) => existsSync(profileDir(name, home)),
-    home,
-  });
-  if (!resolution.ok) throw new UsageError(failureText(resolution.failure));
-  const { resolved } = resolution;
-  p.stderr(profileLine(resolved));
-  const { profile } = resolved;
-
-  let configDir: string | undefined;
-  let profileNote: string | undefined;
-  if (profile.kind === "managed") {
-    configDir = profile.configDir;
-    const found = inspectIsolatedProfile(configDir);
-    if (found.length > 0) throw populatedProfileError(configDir, found);
-    profileNote = `${configDir}, a Claude Code profile that holds only a sign-in`;
-  } else if (profile.kind === "external") {
-    configDir = profile.configDir;
-    profileNote = `${profile.name}, an external Claude Code profile (${configDir}); its plugins are untested and could reach the review`;
-  }
-  const confirmation = confirmProfile(resolved, env, deps.spawn);
-  if (!confirmation.ok) throw new UsageError(`${confirmation.problem} Fix: ${confirmation.fix}.`);
-
-  const state = { interrupted: false };
-  const provider = interruptible(
-    (deps.getProvider ?? defaultGetProvider)("claude-code", {
-      ...config,
-      dryRun: false,
-      auth: "subscription",
-      configDir,
-      binary: profile.kind === "external" ? profile.binary : undefined,
-    }),
-    state,
-  );
-  provider.preflight();
-  // The verifier is its own adapter on its own model and effort (default medium; override with WACHIMAN_VERIFIER_EFFORT).
-  const verifier = config.verify
-    ? interruptible(
-        (deps.getProvider ?? defaultGetProvider)("claude-code", {
-          ...config,
-          model: config.verifierModel,
-          effort: config.verifierEffort,
-          dryRun: false,
-          auth: "subscription",
-          configDir,
-          binary: profile.kind === "external" ? profile.binary : undefined,
-        }),
-        state,
-      )
+  const primaryProvider = config.provider as ProviderName;
+  const verifierRoleProvider: ProviderName | undefined = config.verify
+    ? ((config.verifierProvider ?? config.provider) as ProviderName)
     : undefined;
-  verifier?.preflight();
-  const k9Providers = p.k9 ? openK9Providers(config, env, p.stderr, deps, state) : undefined;
-  return { config, profile, profileNote, provider, verifier, k9Providers, state };
+  const squadRole = config.adaptiveSquad ? config.squadSpecialist : undefined;
+  const k9Role = config.k9Providers;
+  if (verifierRoleProvider) assertVerifierModel(verifierRoleProvider, config);
+  if (squadRole) assertRoleModel("WACHIMAN_SQUAD_SPECIALIST_MODEL", squadRole.provider, squadRole.model);
+  for (const [unit, setting] of Object.entries(k9Role ?? {})) {
+    assertRoleModel(`WACHIMAN_K9_PROVIDERS unit "${unit}"`, setting.provider, setting.model);
+  }
+  const claudeNeeded =
+    primaryProvider === "claude-code" ||
+    verifierRoleProvider === "claude-code" ||
+    squadRole?.provider === "claude-code" ||
+    Object.values(k9Role ?? {}).some((setting) => setting.provider === "claude-code");
+  const claude = claudeNeeded ? resolveLocalClaudeAccount(p, env, repoDir, deps) : undefined;
+  const state = { interrupted: false };
+  const usedProviders = new Set<ProviderName>([primaryProvider]);
+  if (verifierRoleProvider) usedProviders.add(verifierRoleProvider);
+  if (squadRole) usedProviders.add(squadRole.provider);
+  for (const setting of Object.values(k9Role ?? {})) usedProviders.add(setting.provider);
+  for (const providerName of usedProviders) providerKeyNote(providerName, env, p.stderr);
+  providerLine(primaryProvider, env, p.stderr);
+  const profile = claude?.profile ?? { kind: "default" as const };
+  const profileNote =
+    kind === "claude-code"
+      ? claude?.profileNote
+      : kind === "codex"
+        ? "your signed-in `codex` (its sign-in only, lent to a fresh Codex home for each call)"
+        : kind === "antigravity"
+          ? "your signed-in `agy` (its sign-in only: no API key is read from the environment)"
+          : "your signed-in `opencode` (its sign-in only: no API key is read from the environment)";
+
+  const provider = buildLocalProviderAdapter(adapterSpec(primaryProvider, config.model, config.effort, env, claude), config, deps, state);
+  provider.preflight();
+
+  // The verifier is its own adapter on its own model and effort (default medium; override with WACHIMAN_VERIFIER_EFFORT).
+  let verifier: ProviderAdapter | undefined;
+  let actualVerifierProvider = verifierRoleProvider;
+  if (verifierRoleProvider) {
+    try {
+      const built = buildLocalProviderAdapter(
+        adapterSpec(verifierRoleProvider, config.verifierModel, config.verifierEffort, env, claude),
+        config,
+        deps,
+        state,
+      );
+      built.preflight();
+      verifier = built;
+    } catch (error) {
+      reportAuxiliaryUnavailable("verifier", verifierRoleProvider, error, config, `running the verifier on ${primaryProvider}`, p.stderr);
+      const fallbackModel = DEFAULT_VERIFIER_MODELS[primaryProvider] ?? config.model;
+      const rebuilt = buildLocalProviderAdapter(
+        adapterSpec(primaryProvider, fallbackModel, config.verifierEffort, env, claude),
+        config,
+        deps,
+        state,
+      );
+      rebuilt.preflight();
+      verifier = rebuilt;
+      actualVerifierProvider = primaryProvider;
+      config = { ...config, verifierModel: fallbackModel, verifierModelSource: "default" };
+    }
+  }
+
+  let squadSpecialist: LocalSession["squadSpecialist"];
+  if (squadRole) {
+    try {
+      const built = buildLocalProviderAdapter(
+        adapterSpec(squadRole.provider, squadRole.model, squadRole.effort ?? config.effort, env, claude),
+        config,
+        deps,
+        state,
+      );
+      built.preflight();
+      squadSpecialist = { provider: built, model: squadRole.model };
+    } catch (error) {
+      reportAuxiliaryUnavailable("squad specialist", squadRole.provider, error, config, `specialists run on ${primaryProvider}`, p.stderr);
+      config = { ...config, squadSpecialist: undefined, squadSpecialistEffortExplicit: undefined };
+    }
+  }
+
+  let k9Providers: LocalSession["k9Providers"];
+  if (k9Role) {
+    const map = new Map<string, { provider: ProviderAdapter; limits: CallLimits }>();
+    for (const [unit, setting] of Object.entries(k9Role)) {
+      try {
+        const built = buildLocalProviderAdapter(
+          adapterSpec(setting.provider, setting.model, config.effort, env, claude),
+          config,
+          deps,
+          state,
+        );
+        built.preflight();
+        map.set(unit, { provider: built, limits: k9Limits(config, setting) });
+      } catch (error) {
+        reportAuxiliaryUnavailable(`k9 unit ${unit}`, setting.provider, error, config, `it runs on ${primaryProvider}`, p.stderr);
+      }
+    }
+    k9Providers = map;
+    if (map.size > 0) {
+      const summary = [...map.entries()].map(([unit, entry]) => `${unit} on ${entry.provider.name} (${entry.limits.model})`).join(", ");
+      p.stderr(`k9 providers: ${summary}${config.lenses === undefined ? "; they run only when WACHIMAN_LENSES selects K9 units" : ""}`);
+    }
+  }
+
+  const roleNotes: string[] = [];
+  if (verifier && actualVerifierProvider && actualVerifierProvider !== primaryProvider) {
+    roleNotes.push(`verifier on ${actualVerifierProvider} (${config.verifierModel})`);
+  }
+  if (squadSpecialist && squadRole && squadRole.provider !== primaryProvider) {
+    roleNotes.push(`squad specialist on ${squadRole.provider} (${squadSpecialist.model})`);
+  }
+  for (const [unit, setting] of Object.entries(k9Role ?? {})) {
+    if (k9Providers?.has(unit) && setting.provider !== primaryProvider) {
+      roleNotes.push(`k9 ${unit} on ${setting.provider} (${setting.model})`);
+    }
+  }
+  if (roleNotes.length > 0) p.stderr(`roles: ${roleNotes.join(", ")}`);
+
+  return { config, profile, profileNote, provider, verifier, squadSpecialist, k9Providers, state };
 }
 
 /** The most seconds one K9 call on Codex may take (docs/features/codex-provider.md). A lower `WACHIMAN_CALL_TIMEOUT_S` still wins. */
 export const K9_CODEX_CALL_TIMEOUT_S = 300;
-
-/** The adapters of `WACHIMAN_K9_PROVIDERS`, built and preflighted before any call (docs/features/codex-provider.md). */
-function openK9Providers(
-  config: EngineConfig,
-  env: Record<string, string | undefined>,
-  stderr: (line: string) => void,
-  deps: LocalDeps,
-  state: { interrupted: boolean },
-): LocalSession["k9Providers"] {
-  const setting = config.k9Providers;
-  if (!setting) return undefined;
-  const entries = Object.entries(setting);
-  const signIn = codexSignInHome(env);
-  const map = new Map<string, { provider: ProviderAdapter; limits: CallLimits }>();
-  for (const [unit, { model }] of entries) {
-    const provider = interruptible(
-      (deps.getProvider ?? defaultGetProvider)("codex", {
-        ...config,
-        model,
-        effort: config.effort,
-        dryRun: false,
-        auth: "subscription",
-        signInHome: signIn,
-      }),
-      state,
-    );
-    provider.preflight();
-    map.set(unit, {
-      provider,
-      limits: {
-        maxTurns: config.maxTurns,
-        callTimeoutS: Math.min(config.callTimeoutS, K9_CODEX_CALL_TIMEOUT_S),
-        model,
-        trigger: config.trigger,
-      },
-    });
-  }
-  const summary = entries.map(([unit, s]) => `${unit} on ${s.provider} (${s.model})`).join(", ");
-  stderr(`k9 providers: ${summary}${config.lenses === undefined ? "; they run only when WACHIMAN_LENSES selects K9 units" : ""}`);
-  return map;
-}
 
 /**
  * The switch that opened `local` on the signed-in `codex` while it was experimental (docs/features/local-codex.md). Since v2.0.0
@@ -803,7 +1024,7 @@ export const LOCAL_CODEX_SWITCH = "WACHIMAN_EXP_LOCAL_CODEX";
 export function localProviderAllowed(
   provider: string,
   _env: Record<string, string | undefined>,
-  p: { profile?: string },
+  p: { profile?: string; roleProviders?: readonly string[] },
 ): "claude-code" | "codex" | "antigravity" | "opencode" {
   if (provider === "claude-code") return "claude-code";
   if (provider !== "codex" && provider !== "antigravity" && provider !== "opencode") {
@@ -811,7 +1032,7 @@ export function localProviderAllowed(
       `WACHIMAN_PROVIDER=${provider}: the local review runs on Claude Code, your signed-in \`claude\`, or on Codex, your signed-in \`codex\`, or on Antigravity, your signed-in \`agy\`, or on OpenCode, your signed-in \`opencode\`.`,
     );
   }
-  if (p.profile !== undefined) {
+  if (p.profile !== undefined && !p.roleProviders?.includes("claude-code")) {
     const [signedIn, cli] =
       provider === "codex" ? ["Codex", "codex"] : provider === "antigravity" ? ["Antigravity", "agy"] : ["OpenCode", "opencode"];
     throw new UsageError(
@@ -826,108 +1047,6 @@ export function localCodexAllowed(provider: string, env: Record<string, string |
   return localProviderAllowed(provider, env, p) === "codex";
 }
 
-/** The Codex half of `openLocalSession` (docs/features/local-codex.md). */
-function openLocalCodexSession(
-  config: EngineConfig,
-  env: Record<string, string | undefined>,
-  stderr: (line: string) => void,
-  deps: LocalDeps,
-): LocalSession {
-  if (config.verify && config.verifierModel.startsWith("claude")) {
-    throw new UsageError(
-      `--verify on Codex needs WACHIMAN_VERIFIER_MODEL set to a Codex model, such as gpt-6.1-sol: the verifier model is ${config.verifierModel}.`,
-    );
-  }
-  if (env.OPENAI_API_KEY || env.CODEX_API_KEY) {
-    stderr("note: OPENAI_API_KEY or CODEX_API_KEY is set and is not used: the local review runs on your signed-in `codex`.");
-  }
-  const signIn = codexSignInHome(env);
-  stderr(`provider: codex, signed in through ${signIn}/auth.json`);
-  const state = { interrupted: false };
-  const make = (model: string, effort: EngineConfig["effort"]) =>
-    interruptible(
-      (deps.getProvider ?? defaultGetProvider)("codex", {
-        ...config,
-        model,
-        effort,
-        dryRun: false,
-        auth: "subscription",
-        signInHome: signIn,
-      }),
-      state,
-    );
-  const provider = make(config.model, config.effort);
-  provider.preflight();
-  const verifier = config.verify ? make(config.verifierModel, config.verifierEffort) : undefined;
-  verifier?.preflight();
-  const profileNote = "your signed-in `codex` (its sign-in only, lent to a fresh Codex home for each call)";
-  return { config, profile: { kind: "default" }, profileNote, provider, verifier, state };
-}
-
-/** The Antigravity half of `openLocalSession` (docs/providers/antigravity.md). */
-function openLocalAntigravitySession(
-  config: EngineConfig,
-  env: Record<string, string | undefined>,
-  stderr: (line: string) => void,
-  deps: LocalDeps,
-): LocalSession {
-  if (config.verify && (isKnownClaudeModel(config.verifierModel) || /^(gpt|o[1-9])(-|$)/i.test(config.verifierModel))) {
-    throw new UsageError(
-      `--verify on Antigravity needs WACHIMAN_VERIFIER_MODEL set to a Gemini model, such as gemini-4-neon: the verifier model is ${config.verifierModel}.`,
-    );
-  }
-  if (env.GEMINI_API_KEY || env.GOOGLE_API_KEY) {
-    stderr("note: GEMINI_API_KEY or GOOGLE_API_KEY is set and is not used: the local review runs on your signed-in `agy`.");
-  }
-  stderr("provider: antigravity, on your signed-in `agy`");
-  const state = { interrupted: false };
-  const make = (model: string, effort: EngineConfig["effort"]) =>
-    interruptible(
-      (deps.getProvider ?? defaultGetProvider)("antigravity", { ...config, model, effort, dryRun: false, auth: "subscription" }),
-      state,
-    );
-  const provider = make(config.model, config.effort);
-  provider.preflight();
-  const verifier = config.verify ? make(config.verifierModel, config.verifierEffort) : undefined;
-  verifier?.preflight();
-  const profileNote = "your signed-in `agy` (its sign-in only: no API key is read from the environment)";
-  return { config, profile: { kind: "default" }, profileNote, provider, verifier, state };
-}
-
-/** The OpenCode half of `openLocalSession` (docs/providers/opencode.md). */
-function openLocalOpencodeSession(
-  config: EngineConfig,
-  env: Record<string, string | undefined>,
-  stderr: (line: string) => void,
-  deps: LocalDeps,
-): LocalSession {
-  if (
-    config.verify &&
-    !config.verifierModel.includes("/") &&
-    (isKnownClaudeModel(config.verifierModel) || /^(gpt|o[1-9])(-|$)/i.test(config.verifierModel))
-  ) {
-    throw new UsageError(
-      `--verify on OpenCode needs WACHIMAN_VERIFIER_MODEL set to an OpenCode model, such as opencode-go/deepseek-v4.1-flash: the verifier model is ${config.verifierModel}.`,
-    );
-  }
-  if (env.OPENCODE_API_KEY) {
-    stderr("note: OPENCODE_API_KEY is set and is not used: the local review runs on your signed-in `opencode`.");
-  }
-  stderr("provider: opencode, on your signed-in `opencode`");
-  const state = { interrupted: false };
-  const make = (model: string, effort: EngineConfig["effort"]) =>
-    interruptible(
-      (deps.getProvider ?? defaultGetProvider)("opencode", { ...config, model, effort, dryRun: false, auth: "subscription" }),
-      state,
-    );
-  const provider = make(config.model, config.effort);
-  provider.preflight();
-  const verifier = config.verify ? make(config.verifierModel, config.verifierEffort) : undefined;
-  verifier?.preflight();
-  const profileNote = "your signed-in `opencode` (its sign-in only: no API key is read from the environment)";
-  return { config, profile: { kind: "default" }, profileNote, provider, verifier, state };
-}
-
 /**
  * `effort: auto` (src/adaptive-effort.ts): picks the effort of the review and of the verifier from the files the
  * review reads, tells the adapters already built, and logs the choice. A config that is not `auto` is returned as it was.
@@ -937,19 +1056,29 @@ export function applyAdaptiveEffort(
   config: EngineConfig,
   files: readonly ReviewFile[],
   pathRules: readonly PathRule[] | undefined,
-  adapters: { provider: ProviderAdapter; verifier?: ProviderAdapter; k9Providers?: LocalSession["k9Providers"] },
+  adapters: {
+    provider: ProviderAdapter;
+    verifier?: ProviderAdapter;
+    squadSpecialist?: LocalSession["squadSpecialist"];
+    k9Providers?: LocalSession["k9Providers"];
+  },
   stderr: (line: string) => void,
 ): EngineConfig {
   if (!config.effortAuto) return config;
   const decision = resolveAdaptiveEffort(files, pathRules);
   const { effortAuto: _resolved, ...rest } = config;
+  const specialistEffortExplicit = config.squadSpecialistEffortExplicit === true;
+  const squadSpecialist =
+    config.squadSpecialist && !specialistEffortExplicit ? { ...config.squadSpecialist, effort: decision.effort } : config.squadSpecialist;
   const next: EngineConfig = {
     ...rest,
     effort: decision.effort,
     verifierEffort: config.verifierEffortExplicit ? config.verifierEffort : decision.verifierEffort,
+    ...(squadSpecialist !== undefined ? { squadSpecialist } : {}),
   };
   adapters.provider.setEffort?.(next.effort);
   adapters.verifier?.setEffort?.(next.verifierEffort);
+  if (!specialistEffortExplicit) adapters.squadSpecialist?.provider.setEffort?.(next.effort);
   for (const { provider } of adapters.k9Providers?.values() ?? []) provider.setEffort?.(next.effort);
   stderr(`effort: ${next.effort} (auto: ${decision.reason})${config.verify ? `; verifier effort: ${next.verifierEffort}` : ""}`);
   return next;
@@ -1093,6 +1222,7 @@ export async function runLocal(
     profileNote,
     provider,
     verifier,
+    squadSpecialist,
     k9Providers,
     state,
   } = openLocalSession({
@@ -1105,7 +1235,7 @@ export async function runLocal(
     stderr: io.stderr,
     deps,
     resolved,
-    k9: true,
+    reviewRoles: true,
     scope: {
       workingTree: args.workingTree,
       base: args.base,
@@ -1222,7 +1352,13 @@ export async function runLocal(
     io.stderr(`batches: ${batches.length}`);
     // Strip binaries before sizing the change and before selecting memory, as the Actions path does (docs/features/repository-memory.md).
     const reviewable = splitUnreviewable(kept, input.headDir).reviewable;
-    config = applyAdaptiveEffort(config, reviewable, input.pathRules, { provider, verifier, k9Providers }, io.stderr);
+    config = applyAdaptiveEffort(
+      config,
+      reviewable,
+      input.pathRules,
+      { provider, verifier, ...(squadSpecialist ? { squadSpecialist } : {}), k9Providers },
+      io.stderr,
+    );
     io.stderr(
       config.verify
         ? `verify: on (${config.verifierModel}, reserve $${Math.min(config.verifyBudgetUsd, config.budgetUsd / 2).toFixed(2)})`
@@ -1297,6 +1433,7 @@ export async function runLocal(
       {
         provider,
         ...(verifier ? { verifier } : {}),
+        ...(squadSpecialist ? { squadSpecialist } : {}),
         ...(k9Providers ? { k9Providers } : {}),
         // The verifier reads the code before the change too; made once, only when there is something to check.
         ...(verifier

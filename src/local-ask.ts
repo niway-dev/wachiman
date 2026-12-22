@@ -165,6 +165,7 @@ export async function runAsk(
     stderr: io.stderr,
     deps,
     resolved,
+    reviewRoles: false,
     scope: { workingTree: args.workingTree, base: args.base, commit: args.commit, from: args.from, maxDepth: args.maxDepth },
   });
   const usage = await openUsageRun(env, io.stderr);

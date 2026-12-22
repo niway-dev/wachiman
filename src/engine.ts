@@ -5603,6 +5603,12 @@ function verdictsOf(structured: unknown, schema: object = VERIFY_SCHEMA): Verifi
  * `inconclusive` with the stop as their reason. Findings it left at low confidence go through the
  * confidence rule again.
  */
+function primaryVerificationTarget(deps: CoreDeps, options: ReviewOptions) {
+  const model = options.model;
+  const effort = options.effort;
+  return { ran: { model, effort }, base: { model, effort, label: deps.provider.modelLabel() } };
+}
+
 async function verifyFindings(
   deps: CoreDeps,
   options: ReviewOptions & { verify: NonNullable<ReviewOptions["verify"]> },
@@ -5722,8 +5728,9 @@ async function verifyFindings(
           const failedCost = totalCost;
           const failedUsage = totalUsage;
           const fallback = await runAttempt(deps.provider, options.model, remaining);
-          ran = { model: options.model, effort: options.effort };
-          base = { ...ran, label: deps.provider.modelLabel() };
+          const primary = primaryVerificationTarget(deps, options);
+          ran = primary.ran;
+          base = primary.base;
           totalCost = failedCost + (fallback.ok ? fallback.value.costUsd : fallback.costUsd);
           totalUsage = addUsage(failedUsage, fallback.ok ? (fallback.value.usage ?? NO_USAGE) : NO_USAGE);
           call = fallback;
