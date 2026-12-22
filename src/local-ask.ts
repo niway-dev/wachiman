@@ -379,7 +379,7 @@ export async function runAsk(
             renderAnswer(answer, { removed: removedRefs, style: args.format === "markdown" ? "markdown" : "plain" }),
             ...notes,
             ...(label ? [label] : []),
-          ].join("\n\n")}\n\n${costSentence(cost)}\n`;
+          ].join("\n\n")}\n\n${costSentence(cost, provider.auth)}\n`;
     usage.end({ state: "complete", stop: "complete" });
     if (args.output !== undefined) {
       const path = resolve(args.output);

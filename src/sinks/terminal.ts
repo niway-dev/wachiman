@@ -33,7 +33,7 @@ import {
 
 export function renderTerminal(
   result: ReviewResult,
-  opts: { profileNote?: string; agentPrompt: boolean; history?: HistoryAnnotation; settingsFrom?: SettingsFrom },
+  opts: { profileNote?: string; agentPrompt: boolean; history?: HistoryAnnotation; settingsFrom?: SettingsFrom; auth?: string },
 ): string {
   const blocks: string[] = [];
   blocks.push(
@@ -77,7 +77,9 @@ export function renderTerminal(
     );
   }
   if (result.summary) blocks.push(`Summary:\n${indent(neutralise(result.summary), "    ")}`);
-  blocks.push([estimateLine(result), ...rankerLines(result), stopLine(result), providerLine(result, opts.settingsFrom)].join("\n"));
+  blocks.push(
+    [estimateLine(result, opts.auth), ...rankerLines(result), stopLine(result), providerLine(result, opts.settingsFrom)].join("\n"),
+  );
   if (opts.agentPrompt) blocks.push(agentPrompt(result));
   return `${blocks.join("\n\n")}\n`;
 }

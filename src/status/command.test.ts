@@ -143,6 +143,18 @@ describe("runStatus", () => {
       credential: "api-key",
     });
   });
+  test("a mixed credential is reported as unknown rather than subscription estimated", () => {
+    const home = mkdtempSync(join(tmpdir(), "wachiman-status-mixed-"));
+    temps.push(home);
+    const repo = emptyRepo();
+    git(repo, "remote", "add", "origin", "https://github.com/o/alpha.git");
+    const key = repositoryKey(repo);
+    writeRun(join(home, "history"), run(key, "2026-11-10T08:00:00.000Z", 0.25, "opencode-go/deepseek-v4.1-flash", "isolated", "mixed"));
+    const text = capture();
+    runStatus(args(), repo, { WACHIMAN_HOME: home }, text.io);
+    expect(text.out.join("")).toContain("1 run, $0.25 unknown credential");
+    expect(text.out.join("")).not.toContain("estimated");
+  });
   test("text says what it covers and totals the cost", () => {
     const { repo, env } = seeded();
     const { out, io } = capture();

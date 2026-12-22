@@ -710,6 +710,24 @@ export interface LocalClaudeAccount {
   binary?: string;
 }
 
+/** The credential of a local run: the single active provider auth, `mixed` when active roles differ, or undefined when none records one. */
+export function runCredentialOf(parts: {
+  provider: { auth?: string };
+  verifier?: { auth?: string };
+  squadSpecialist?: { provider: { auth?: string } };
+  k9Providers?: ReadonlyMap<string, { provider: { auth?: string } }>;
+}): string | undefined {
+  const auths = new Set<string>();
+  for (const auth of [parts.provider.auth, parts.verifier?.auth, parts.squadSpecialist?.provider.auth]) {
+    if (auth !== undefined) auths.add(auth);
+  }
+  for (const entry of parts.k9Providers?.values() ?? []) {
+    if (entry.provider.auth !== undefined) auths.add(entry.provider.auth);
+  }
+  if (auths.size === 0) return undefined;
+  return auths.size === 1 ? [...auths][0] : "mixed";
+}
+
 /** The Claude Code account checks: nothing in the reviewed repository takes part; a refusal or bad profile is exit 2. */
 export function resolveLocalClaudeAccount(
   p: { profile?: string; stderr: (line: string) => void },
@@ -807,19 +825,19 @@ function assertVerifierModel(provider: ProviderName, config: EngineConfig): void
       `--verify on OpenCode needs ${label} set to an OpenCode model, such as opencode-go/deepseek-v4.1-flash: the verifier model is ${model}.`,
     );
   }
-  if (crossProvider) assertModelUsable(label, provider, model);
+  if (crossProvider) assertModelUsable(label, provider, model, config.opencodeAuth);
 }
 
 /** Explicit role models fit their provider; the Claude Code exception is documented in docs/configuration.md (`verifier_model`). */
-function assertModelUsable(role: string, provider: ProviderName, model: string): void {
+function assertModelUsable(role: string, provider: ProviderName, model: string, opencodeAuth?: OpencodeAuth): void {
   if (provider === "claude-code") return;
-  const skipped = skippedFileModel(provider, model);
+  const skipped = skippedFileModel(provider, model, opencodeAuth);
   if (skipped !== undefined) throw new UsageError(`${role} "${model}" is not usable with ${provider}: ${skipped}.`);
 }
 
-function assertRoleModel(role: string, provider: ProviderName, model: string): void {
+function assertRoleModel(role: string, provider: ProviderName, model: string, opencodeAuth?: OpencodeAuth): void {
   checkRoleModel(role, provider, model);
-  assertModelUsable(role, provider, model);
+  assertModelUsable(role, provider, model, opencodeAuth);
 }
 
 function reportAuxiliaryUnavailable(
@@ -976,14 +994,14 @@ export function openLocalSession(p: {
       : storedConfig?.roles?.squadSpecialist
         ? "config.json roles.squadSpecialist.model"
         : "WACHIMAN_SQUAD_SPECIALIST_MODEL";
-    assertRoleModel(label, squadRole.provider, squadRole.model);
+    assertRoleModel(label, squadRole.provider, squadRole.model, config.opencodeAuth);
   }
   for (const [unit, setting] of Object.entries(k9Role ?? {})) {
     const label =
       !envOverrides.k9 && storedConfig?.roles?.k9 && Object.hasOwn(storedConfig.roles.k9, unit)
         ? `config.json roles.k9.${unit}.model`
         : `WACHIMAN_K9_PROVIDERS unit "${unit}"`;
-    assertRoleModel(label, setting.provider, setting.model);
+    assertRoleModel(label, setting.provider, setting.model, config.opencodeAuth);
   }
   const claudeNeeded =
     primaryProvider === "claude-code" ||
@@ -1378,6 +1396,7 @@ async function runLocalAttempt(
       inputBase: fileInput?.change.base.sha,
     },
   });
+  const credential = runCredentialOf({ provider, verifier, squadSpecialist, k9Providers });
 
   const refusal = webFetchRefusal(args, provider.name, env);
   if (refusal !== undefined) throw new UsageError(refusal);
@@ -1633,7 +1652,7 @@ async function runLocalAttempt(
           engineVersion: io.engineVersion,
           days: history.days,
           ...(usage.runId() !== undefined ? { usageRunId: usage.runId() } : {}),
-          credential: provider.auth,
+          credential,
           warn: io.stderr,
         });
       } catch (error) {
@@ -1658,12 +1677,13 @@ async function runLocalAttempt(
             annotation ? result.findings.map((_, i) => annotation!.byIndex.get(i)?.id) : undefined,
           )
         : args.format === "markdown"
-          ? renderMarkdown(result, { profileNote, history: annotation, settingsFrom })
+          ? renderMarkdown(result, { profileNote, history: annotation, settingsFrom, auth: credential })
           : renderTerminal(result, {
               profileNote,
               settingsFrom,
               agentPrompt: args.agentPrompt,
               history: annotation,
+              auth: credential,
             });
     // JSON carries the grade as `fidelity`; the other formats show the block the pull request would get.
     const shown = args.format === "json" ? text : text + confidenceBlockOf(result, new Date().toISOString().slice(0, 10));

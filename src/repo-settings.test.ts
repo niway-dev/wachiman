@@ -1024,6 +1024,11 @@ describe("effort: auto in .wachiman.yml", () => {
     expect(skippedFileModel("opencode", "opencode-go/deepseek-v4.1-flash")).toBeUndefined();
     expect(skippedFileModel("opencode", "opencode-go/new-model")).toBeUndefined();
     expect(skippedFileModel("opencode", "deepseek-v4.1-flash")).toBeUndefined();
+    expect(isKnownOpencodeModel("deepseek-v4.1-flash", "api-key")).toBe(false);
+    expect(isKnownOpencodeModel("opencode-go/deepseek-v4.1-flash", "api-key")).toBe(true);
+    expect(isKnownOpencodeModel("opencode/some-model", "api-key")).toBe(true);
+    expect(skippedFileModel("opencode", "deepseek-v4.1-flash", "api-key")).toContain("full OpenCode model id");
+    expect(skippedFileModel("opencode", "opencode-go/deepseek-v4.1-flash", "api-key")).toBeUndefined();
 
     const base = loadConfig({ WACHIMAN_PROVIDER: "opencode" }, () => {}, { local: true });
     for (const bad of ["claude-sonnet-5-5", "gpt-6.1-sol", "gemini-4-neon"]) {
@@ -1051,6 +1056,11 @@ describe("effort: auto in .wachiman.yml", () => {
       verifierModelSource: "file",
     });
     expect(warnings).toEqual([]);
+    warnings.length = 0;
+    const apiKey = loadConfig({ WACHIMAN_PROVIDER: "opencode", WACHIMAN_OPENCODE_AUTH: "api-key" }, () => {}, { local: true });
+    const skipped = applyRepoSettings(apiKey, { model: "deepseek-v4.1-flash" }, { ...opts(), local: true });
+    expect(skipped).toMatchObject({ model: "opencode-go/deepseek-v4.1-flash", modelSource: "default" });
+    expect(warnings[0]).toContain("full OpenCode model id");
   });
 
   test("doctor's view of the OpenCode defaults and skipped models", () => {
@@ -1062,6 +1072,13 @@ describe("effort: auto in .wachiman.yml", () => {
       value: "opencode-go/deepseek-v4.1-flash",
       source: "default",
       skipped: expect.stringContaining("not an OpenCode model"),
+    });
+    expect(
+      effectiveSettings({ WACHIMAN_PROVIDER: "opencode", WACHIMAN_OPENCODE_AUTH: "api-key" }, { model: "deepseek-v4.1-flash" }).model,
+    ).toMatchObject({
+      value: "opencode-go/deepseek-v4.1-flash",
+      source: "default",
+      skipped: expect.stringContaining("full OpenCode model id"),
     });
   });
 });

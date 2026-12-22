@@ -367,9 +367,9 @@ export function runStatus(args: StatusArgs, repoDir: string, env: Record<string,
     const estimatedUsd = report.totals.byCredential.estimated.usd;
     const unknownUsd = report.totals.byCredential.unknown.usd;
     const summaryCost =
-      billed > 0
+      billed > 0 || unknownUsd > 0
         ? [
-            `${usd(billed)} billed (API key)`,
+            ...(billed > 0 ? [`${usd(billed)} billed (API key)`] : []),
             ...(estimatedUsd > 0 ? [`${usd(estimatedUsd)} estimated (subscription, API-equivalent, not a bill)`] : []),
             ...(unknownUsd > 0 ? [`${usd(unknownUsd)} unknown credential`] : []),
           ].join(" + ")

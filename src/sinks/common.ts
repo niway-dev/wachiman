@@ -150,16 +150,22 @@ const seconds = (ms: number) => {
 export const dollars = (usd: number) => `$${usd > 0 && usd < 0.01 ? usd.toFixed(4) : usd.toFixed(2)}`;
 
 /** The cost, said for what it is (spec D12): the same sentence in every local rendering. */
-export function estimateLine(result: ReviewResult) {
-  return costSentence(result.execution);
+export function estimateLine(result: ReviewResult, auth?: string) {
+  return costSentence(result.execution, auth);
 }
 
 /** The ranker's one line, only when it was on: it follows the cost line in every local rendering. */
 export const rankerLines = (result: ReviewResult) => (result.execution.ranker ? [rankerRunLine(result.execution.ranker)] : []);
 
 /** The cost sentence for any run of calls; `wachiman ask` uses it for one answer. */
-export function costSentence(e: { costUsdEstimate: number; calls: number; turns: number; durationMs: number }) {
-  return `Cost: ${dollars(e.costUsdEstimate)}, an API-equivalent estimate (what these calls would cost at API prices), not a bill. ${e.calls} call(s), ${e.turns} turn(s), ${seconds(e.durationMs)}.`;
+export function costSentence(e: { costUsdEstimate: number; calls: number; turns: number; durationMs: number }, auth?: string) {
+  const basis =
+    auth === "api-key"
+      ? "billed (API key)"
+      : auth === "mixed"
+        ? "mixed credentials (billed API-key calls plus subscription estimates)"
+        : "an API-equivalent estimate (what these calls would cost at API prices), not a bill";
+  return `Cost: ${dollars(e.costUsdEstimate)}, ${basis}. ${e.calls} call(s), ${e.turns} turn(s), ${seconds(e.durationMs)}.`;
 }
 
 const STOP_REASONS: Record<Exclude<ReviewResult["execution"]["stop"], "complete">, string> = {

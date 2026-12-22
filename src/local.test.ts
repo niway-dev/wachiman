@@ -3493,9 +3493,9 @@ describe("local provider registry and run-level quota fallback (AC6-AC8)", () =>
     providerError: "billing",
     raw: {},
   };
-  const adapter = (name: string, result: () => ProviderResult): ProviderAdapter => ({
+  const adapter = (name: string, result: () => ProviderResult, auth: "subscription" | "api-key" = "subscription"): ProviderAdapter => ({
     name,
-    auth: "subscription",
+    auth,
     preflight: () => {},
     modelLabel: () => `${name} model`,
     leaksSecret: () => false,
@@ -3943,6 +3943,34 @@ describe("local provider registry and run-level quota fallback (AC6-AC8)", () =>
     expect(built).toEqual(["opencode"]);
     expect(stdout.join("")).toContain("stop: quota");
     expect(stderr.join("\n")).not.toContain("fallback");
+  });
+
+  test("a run with roles on different credentials records mixed for status and spend labels", async () => {
+    const repo = branchRepo();
+    const home = configHome({
+      providers: ["codex"],
+      roles: { verifier: { provider: "codex", model: "gpt-6.1-sol" } },
+    });
+    const stderr: string[] = [];
+    const code = await runLocal(
+      parseLocalArgs(["--history", "--format", "json"]),
+      repo.dir,
+      baseEnv(home, {
+        WACHIMAN_OPENCODE_AUTH: "api-key",
+        OPENCODE_API_KEY: "opencode-secret-key-1234567890",
+        WACHIMAN_VERIFY: "1",
+      }),
+      { stdout: () => {}, stderr: (line) => stderr.push(line), engineVersion: "0" },
+      { getProvider: (name) => adapter(name, () => OK, name === "opencode" ? "api-key" : "subscription") },
+    );
+    expect(code).toBe(0);
+    const keys = readdirSync(join(home, "history"));
+    expect(keys).toHaveLength(1);
+    const runsDir = join(home, "history", keys[0]!, "runs");
+    const saved = readdirSync(runsDir)
+      .filter((name) => name.endsWith(".json"))
+      .map((name) => JSON.parse(readFileSync(join(runsDir, name), "utf8")) as { credential?: string });
+    expect(saved[0]?.credential).toBe("mixed");
   });
 });
 

@@ -749,8 +749,12 @@ export class OpencodeProvider implements ProviderAdapter {
 
   preflight() {
     if (!this.price) {
+      const modeHint =
+        this.auth === "api-key" && !normalizeModel(this.opts.model, this.auth).includes("/")
+          ? " In api-key mode the model slug is kept as written; use the full <provider>/<model> id from `opencode models --standalone`."
+          : "";
       throw new Error(
-        `No price is known for model "${this.opts.model}". Set WACHIMAN_PRICE_PER_MTOK="input,cached_input,output" (USD per million tokens).`,
+        `No price is known for model "${this.opts.model}".${modeHint} Set WACHIMAN_PRICE_PER_MTOK="input,cached_input,output" (USD per million tokens).`,
       );
     }
     if (this.auth === "api-key" && !(process.env.OPENCODE_API_KEY ?? "").trim()) {

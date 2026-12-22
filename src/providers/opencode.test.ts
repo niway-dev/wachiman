@@ -1289,6 +1289,10 @@ exit 9`);
         new OpencodeProvider({ model: "opencode-go/deepseek-v4.1-flash", effort: "high", auth: "api-key", binary: never }).preflight(),
       ).toThrow("OPENCODE_API_KEY is not set");
       expect(existsSync(join(marker, "spawned"))).toBe(false);
+      expect(() =>
+        new OpencodeProvider({ model: "deepseek-v4.1-flash", effort: "high", auth: "api-key", binary: never }).preflight(),
+      ).toThrow("full <provider>/<model> id");
+      expect(existsSync(join(marker, "spawned"))).toBe(false);
       const secret = "opencode-preflight-secret-1234567890";
       process.env.OPENCODE_API_KEY = secret;
       process.env.XDG_DATA_HOME = "/home/dev/.local/share";

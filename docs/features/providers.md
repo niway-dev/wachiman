@@ -108,8 +108,9 @@ The default stays one provider on every stage.
 | `WACHIMAN_VERIFIER_PROVIDER` / `WACHIMAN_SQUAD_SPECIALIST_PROVIDER` / `WACHIMAN_K9_PROVIDERS` | primary provider | Operator environment, `wachiman local` only; `config.json` `roles` below it | Route the verifier, squad specialists or named K9 units to another local provider; model slugs accept `/` and OpenCode-only `#variant`. Refused in CI; ignored with a note by `ask` and `memory seed` | Not planned |
 | `WACHIMAN_OPENCODE_AUTH` | `subscription` | Operator environment, local commands (`local`, `ask`, `memory seed`'s local form); `subscription` or `api-key` | `api-key` uses `OPENCODE_API_KEY` with isolated scratch data/state homes; unset stays on the signed-in subscription and ignores an ambient key with a note. Refused in CI | When a CI workflow installer and sandbox for `opencode` exist |
 
-Codex-only flags (`WACHIMAN_PRICE_PER_MTOK`, the Codex dry run, `WACHIMAN_K9_PROVIDERS`) are in
+Codex-only flags (`WACHIMAN_PRICE_PER_MTOK` and the Codex dry run) are in
 [Codex provider](codex-provider.md#modes--flags); local Codex is in [local review on Codex](local-codex.md#modes--flags).
+`WACHIMAN_K9_PROVIDERS` and the role selectors above accept every local provider, and
 `WACHIMAN_PRICE_PER_MTOK` also prices Antigravity and OpenCode models that have no built-in price.
 
 ## Contracts

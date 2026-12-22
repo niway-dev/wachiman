@@ -42,7 +42,7 @@ const sentenceCase = (text: string) => `${text[0].toUpperCase()}${text.slice(1)}
 
 export function renderMarkdown(
   result: ReviewResult,
-  opts: { profileNote?: string; history?: HistoryAnnotation; settingsFrom?: SettingsFrom } = {},
+  opts: { profileNote?: string; history?: HistoryAnnotation; settingsFrom?: SettingsFrom; auth?: string } = {},
 ): string {
   const parts: string[] = [];
   parts.push(`# Wachiman review of ${neutralise(result.change.describe)}, at ${sha7(result.change.head.sha)}`);
@@ -111,7 +111,7 @@ export function renderMarkdown(
   if (result.execution.notices.length > 0) {
     parts.push("## Notices", result.execution.notices.map((n) => `- ${neutralise(n)}`).join("\n"));
   }
-  parts.push(estimateLine(result), ...rankerLines(result), stopLine(result), providerLine(result, opts.settingsFrom));
+  parts.push(estimateLine(result, opts.auth), ...rankerLines(result), stopLine(result), providerLine(result, opts.settingsFrom));
   parts.push("## Prompt for your agent", fenced(agentPrompt(result), "text"));
   return `${parts.join("\n\n")}\n`;
 }

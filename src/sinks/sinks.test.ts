@@ -219,6 +219,16 @@ describe("renderTerminal", () => {
     expect(estimate(renderTerminal(r, { agentPrompt: false }))).toBe(estimate(renderMarkdown(r, {})));
   });
 
+  test("billed and mixed credentials are not called an estimate or a non-bill", () => {
+    const r = local();
+    const billed = renderTerminal(r, { agentPrompt: false, auth: "api-key" });
+    expect(billed).toContain("Cost: $0.40, billed (API key).");
+    expect(billed).not.toContain("not a bill");
+    const mixed = renderMarkdown(r, { auth: "mixed" });
+    expect(mixed).toContain("mixed credentials (billed API-key calls plus subscription estimates)");
+    expect(mixed).not.toContain("not a bill");
+  });
+
   test("not-reviewed files are listed, and the agent prompt is appended on request", () => {
     const r = example();
     const out = renderTerminal(r, { agentPrompt: true });
