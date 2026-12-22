@@ -490,13 +490,13 @@ export const isKnownAntigravityModel = (model: string) => {
   return Object.hasOwn(ANTIGRAVITY_PRICES, antigravityBaseModel(lower)) || lower.startsWith("gemini-");
 };
 
-/** Whether `model` is an OpenCode model accepted by the OpenCode adapter in `auth` mode. */
+/** Whether `model` is an OpenCode model accepted by the OpenCode adapter in `auth` mode. Bare Claude/OpenAI ids require an explicit OpenCode prefix so another provider's `.wachiman.yml` is skipped cleanly. */
 export const isKnownOpencodeModel = (model: string, auth: OpencodeAuth = "subscription") => {
   const lower = model.trim().toLowerCase();
   if (auth === "api-key" && !lower.includes("/")) return false;
-  return (
-    lower.startsWith("opencode-go/") || lower.startsWith("opencode/") || Object.hasOwn(OPENCODE_PRICES, opencodeBaseModel(lower, auth))
-  );
+  if (lower.startsWith("opencode-go/") || lower.startsWith("opencode/")) return true;
+  if (isKnownClaudeModel(lower) || /^(gpt|o[1-9])(-|$)/i.test(lower)) return false;
+  return Object.hasOwn(OPENCODE_PRICES, opencodeBaseModel(lower, auth));
 };
 
 /** Why a file model is skipped on this provider, or undefined when it applies. Shared by runs and `wachiman doctor`. */
@@ -558,6 +558,10 @@ export function applyRepoSettings(
     } else {
       next.model = settings.model;
       next.modelSource = "file";
+      // On OpenCode, keep the default verifier aligned with the file's model (e.g. `*-fast`) unless `verifier_model` or `WACHIMAN_VERIFIER_MODEL` named one.
+      if (config.provider === "opencode" && config.verifierModelSource === "default" && settings.verifierModel === undefined) {
+        next.verifierModel = settings.model;
+      }
     }
   }
   if (config.verifierModelSource === "default" && settings.verifierModel !== undefined) {

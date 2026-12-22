@@ -61,6 +61,21 @@ describe("describeCall", () => {
     expect(line).toBe('❌ batch 1/2: the call failed after 3 turns. Error: "boom"');
   });
 
+  test("a refused call on a local CLI subscription names the provider and never ANTHROPIC_API_KEY", () => {
+    const ocAuth = describeCall({
+      ...base,
+      isError: true,
+      terminalReason: "error",
+      providerError: "auth",
+      credential: "subscription",
+      provider: "opencode",
+      errorText: "401",
+    });
+    expect(ocAuth).toContain("OpenCode refused");
+    expect(ocAuth).toContain("opencode auth login");
+    expect(ocAuth).not.toContain("ANTHROPIC_API_KEY");
+  });
+
   test("budget, turn and time limits are named", () => {
     expect(describeCall({ ...base, isError: true, terminalReason: "budget" })).toBe(
       "💸 batch 1/2: stopped at its budget after 3 turns, $0.31.",

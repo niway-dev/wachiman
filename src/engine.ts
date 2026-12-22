@@ -8533,6 +8533,7 @@ export async function runProvider(
       providerError: result.providerError,
       errorText: result.errorText,
       credential: deps.provider.auth,
+      provider: deps.provider.name,
     }),
   );
   const cost: CallCost = {

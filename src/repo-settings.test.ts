@@ -1014,6 +1014,9 @@ describe("effort: auto in .wachiman.yml", () => {
     expect(isKnownOpencodeModel("deepseek-v4.1-flash")).toBe(true);
     expect(isKnownOpencodeModel("opencode-go/deepseek-v4.1-flash#high")).toBe(true);
     expect(isKnownOpencodeModel("claude-sonnet-5-5")).toBe(false);
+    expect(isKnownOpencodeModel("claude-haiku-5-5")).toBe(false);
+    expect(isKnownOpencodeModel("gpt-6-luna")).toBe(false);
+    expect(isKnownOpencodeModel("opencode-go/claude-haiku-5-5")).toBe(true);
     expect(isKnownOpencodeModel("gpt-6.1-sol")).toBe(false);
     expect(isKnownOpencodeModel("gemini-4-neon")).toBe(false);
     expect(skippedFileModel("opencode", "claude-sonnet-5-5")).toBe(
@@ -1061,12 +1064,19 @@ describe("effort: auto in .wachiman.yml", () => {
     const skipped = applyRepoSettings(apiKey, { model: "deepseek-v4.1-flash" }, { ...opts(), local: true });
     expect(skipped).toMatchObject({ model: "opencode-go/deepseek-v4.1-flash", modelSource: "default" });
     expect(warnings[0]).toContain("full OpenCode model id");
+    const fast = applyRepoSettings(base, { model: "opencode-go/deepseek-v4.1-flash-fast" }, { ...opts(), local: true });
+    expect(fast).toMatchObject({
+      model: "opencode-go/deepseek-v4.1-flash-fast",
+      modelSource: "file",
+      verifierModel: "opencode-go/deepseek-v4.1-flash-fast",
+      verifierModelSource: "default",
+    });
   });
 
   test("doctor's view of the OpenCode defaults and skipped models", () => {
     expect(effectiveSettings({ WACHIMAN_PROVIDER: "opencode" }, undefined)).toEqual({
       model: { value: "opencode-go/deepseek-v4.1-flash", source: "default" },
-      effort: { value: "high", source: "default" },
+      effort: { value: "auto", source: "default" },
     });
     expect(effectiveSettings({ WACHIMAN_PROVIDER: "opencode" }, { model: "claude-sonnet-5-5" }).model).toMatchObject({
       value: "opencode-go/deepseek-v4.1-flash",

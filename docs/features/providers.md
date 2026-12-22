@@ -103,7 +103,7 @@ The default stays one provider on every stage.
 | --- | --- | --- | --- | --- |
 | `WACHIMAN_PROVIDER` | `claude-code` | Environment. The reusable workflows pass their `provider` input through | `codex` selects the Codex adapter and its default model, `gpt-6.1-sol`; `antigravity` selects `agy` and `gemini-4-neon` (local only); `opencode` selects `opencode` and `opencode-go/deepseek-v4.1-flash` (local only) | Not retired: it is the selector |
 | `WACHIMAN_MODEL` | `claude-sonnet-5-5` (Claude Code), `gpt-6.1-sol` (Codex), `gemini-4-neon` (Antigravity), `opencode-go/deepseek-v4.1-flash` (OpenCode) | Environment, then the per-provider default in `DEFAULT_MODELS` | Sets the model the call runs on and the footer names | Not retired |
-| `WACHIMAN_EFFORT` | `high`; `auto` on Antigravity in a local run | Environment. Passed to the CLI, except that the Antigravity and OpenCode adapters clamp it to what the model family accepts (OpenCode appends a `#variant` suffix) | Reasoning effort. `auto` (also `effort: auto` in `.wachiman.yml`) picks it from the size and risk of the change in `wachiman local`; see [Antigravity](../providers/antigravity.md#adaptive-effort-effort-auto) and [OpenCode](../providers/opencode.md#models-variants-effort-and-cost) | Not retired |
+| `WACHIMAN_EFFORT` | `high`; `auto` on Antigravity and OpenCode in a local run | Environment. Passed to the CLI, except that the Antigravity and OpenCode adapters clamp it to what the model family accepts (OpenCode appends a `#variant` suffix) | Reasoning effort. `auto` (also `effort: auto` in `.wachiman.yml`) picks it from the size and risk of the change in `wachiman local`; see [Antigravity](../providers/antigravity.md#adaptive-effort-effort-auto) and [OpenCode](../providers/opencode.md#models-variants-effort-and-cost) | Not retired |
 | `CLAUDE_CODE_OAUTH_TOKEN` | unset | Claude Code only. Wins over `ANTHROPIC_API_KEY` when set | Bills the call to a subscription token from `claude setup-token` | Not retired |
 | `WACHIMAN_VERIFIER_PROVIDER` / `WACHIMAN_SQUAD_SPECIALIST_PROVIDER` / `WACHIMAN_K9_PROVIDERS` | primary provider | Operator environment, `wachiman local` only; `config.json` `roles` below it | Route the verifier, squad specialists or named K9 units to another local provider; model slugs accept `/` and OpenCode-only `#variant`. Refused in CI; ignored with a note by `ask` and `memory seed` | Not planned |
 | `WACHIMAN_OPENCODE_AUTH` | `subscription` | Operator environment, local commands (`local`, `ask`, `memory seed`'s local form); `subscription` or `api-key` | `api-key` uses `OPENCODE_API_KEY` with isolated scratch data/state homes; unset stays on the signed-in subscription and ignores an ambient key with a note. Refused in CI | When a CI workflow installer and sandbox for `opencode` exist |
@@ -192,20 +192,22 @@ Codex-only flags (`WACHIMAN_PRICE_PER_MTOK` and the Codex dry run) are in
   subscription to an ambient key; adding a half-built CI route without a pinned binary installer.
   *Reopen when:* the owner wants OpenCode reviews in CI with a verified runner sandbox, or a live
   smoke check with a real Console key changes the model-prefix or pricing assumptions.
-- **OpenCode defaults to `opencode-go/deepseek-v4.1-flash` for the review and the verifier, with
-  `high` effort and clamped `#variant` suffixes.** In subscription mode, bare model names are
-  qualified with the `opencode-go/` prefix; an explicit `<provider>/<model>` or pre-suffixed
-  `#variant` is kept. In `api-key` mode the slug is kept as written (no `opencode-go/` is added)
-  and preflight's `models --standalone` check does not enforce an `opencode-go/` prefix. A known
-  model's effort is clamped to the variants it accepts (`medium` becomes `low` on
-  `deepseek-v4.1-flash`), and an unknown model is passed without a suffix so an unsupported
-  variant never fails with `provider.no-route`. `auto` works through `setEffort` when opted in but
-  is not the default, because DeepSeek V4.1 Flash has no `medium` variant and auto would clamp
-  medium changes to `low`. A `.wachiman.yml` model that is not an OpenCode model is skipped, as
-  with Antigravity. *Rejected:* defaulting OpenCode to `auto`, passing an unclamped `#medium`, or
-  inventing a provider prefix in `api-key` mode. *Reopen when:* the default OpenCode Go model
-  changes, DeepSeek V4.1 Flash gains a `medium` variant, a live Console smoke check confirms the
-  API-key model prefixes, or quota pressure calls for an `auto` default.
+- **OpenCode defaults to `opencode-go/deepseek-v4.1-flash` with `auto` effort locally, `1800s`
+  per-call timeout, and a same-provider verifier matching `WACHIMAN_MODEL`.** In subscription mode,
+  bare model names are qualified with the `opencode-go/` prefix; an explicit `<provider>/<model>`
+  or pre-suffixed `#variant` is kept. In `api-key` mode the slug is kept as written (no
+  `opencode-go/` is added) and preflight's `models --standalone` check does not enforce an
+  `opencode-go/` prefix. A known model's effort is clamped to the variants it accepts (`medium`
+  becomes `low` on `deepseek-v4.1-flash`), and an unknown model is passed without a suffix so an
+  unsupported variant never fails with `provider.no-route`. On the 2026-12-20 15-PR + 3-PR
+  validation, `high` added 0 High bugs on Small/Medium PRs (+6–11 min) while adding +2 High bugs on
+  complex cross-file PRs (`cline-15644`), so `auto` is the local default (Small/Medium run at `low`,
+  Large/Sensitive escalate to `high`, verifier runs at `low`). When `WACHIMAN_VERIFIER_MODEL` is
+  unset on a same-provider OpenCode run, it inherits `WACHIMAN_MODEL` (so `*-fast` models do not
+  bottleneck on the slow default verifier). A `.wachiman.yml` model that is not an OpenCode model
+  (including bare `claude-*`/`gpt-*` slugs) is skipped. *Reopen when:* the default OpenCode Go model
+  changes, DeepSeek V4.1 Flash gains a `medium` variant, or a live Console smoke check confirms the
+  API-key model prefixes.
 - **OpenCode hardening relies on `--standalone`, a scratch config home and strict
   `OPENCODE_CONFIG_CONTENT`.** Each call starts in an empty scratch `cwd` with an empty scratch
   `XDG_CONFIG_HOME`. Subscription mode keeps `HOME`/`XDG_DATA_HOME` for the OAuth `opencode.db`;

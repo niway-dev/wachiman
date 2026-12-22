@@ -72,7 +72,7 @@ else and the adapter pins what stays reachable.
 | Measure | How | What it stops |
 | --- | --- | --- |
 | Standalone mode | `--standalone --archived --format json --agent wachiman-reviewer` | A background service that would ignore environment and config overrides; session clutter |
-| Empty scratch config home | `XDG_CONFIG_HOME` points at a fresh empty scratch directory; subscription mode keeps `HOME` and `XDG_DATA_HOME` so `opencode` finds the OAuth sign-in database (`opencode.db`), while `api-key` mode points `XDG_DATA_HOME` and `XDG_STATE_HOME` at fresh per-call scratch directories too | User config, plugins and instructions; in subscription mode losing the sign-in, in `api-key` mode reaching the OAuth database |
+| Empty scratch config & isolated DB | `XDG_CONFIG_HOME`, `XDG_STATE_HOME`, and `XDG_CACHE_HOME` point at fresh scratch directories; in `subscription` mode, `XDG_DATA_HOME/opencode/opencode.db` (`0o600`) is seeded read-only per call with schema migrations and only the sign-in credential tables (never session history or `env_secret`), while `api-key` mode uses an empty scratch `XDG_DATA_HOME` so it never reads the OAuth database. `OPENCODE_DISABLE_FILEWATCHER=1` disables inotify watchers | User config, plugins, SQLite lock contention (`SQLITE_BUSY`), cross-process `serve --service` doorbell hijacking, session bloat in `~/.local/share/opencode/opencode.db`, and in `api-key` mode reaching the OAuth database |
 | No project loading | `OPENCODE_DISABLE_PROJECT_CONFIG`, `OPENCODE_CONFIG_PROJECT_DISABLE`, `OPENCODE_DISABLE_CLAUDE_CODE`, `OPENCODE_DISABLE_CLAUDE_CODE_PROMPT`, `OPENCODE_DISABLE_CLAUDE_CODE_SKILLS` and `OPENCODE_DISABLE_AUTOUPDATE` set to `1` | Project config, skills, `AGENTS.md`, Claude Code rules and auto-updates |
 | Session config | Strict JSON `OPENCODE_CONFIG_CONTENT` denies everything by default, allows `read`/`glob`/`grep`, denies `/proc/*` after the read allow, and allows `external_directory` only for the head and the extra readable directories with a trailing `/*` (`${dir}/*`), plus each directory's real path when it differs (symlinks such as macOS `/tmp` -> `/private/tmp`) | Shell, writes, MCP tools, the network and similarly named sibling directories |
 | Escaping symlinks | `findEscapingSymlinks` walks the readable directories without following symlinks and refuses the call before spawning `opencode` if any symlink resolves outside the readable directories and their real paths; dangling links are resolved through their nearest existing ancestor | Reading files outside the reviewed head through a planted symlink (OpenCode authorizes lexical paths before following symlinks) |
@@ -118,10 +118,7 @@ passed without a suffix.
 `medium` clamps to `low` on `deepseek-v4.1-flash` (and `deepseek-v4.1-flash-fast`), because that
 model accepts no `medium` variant. `low` clamps to `high` on `deepseek-v4-pro`.
 
-The effort defaults to `high`. `WACHIMAN_EFFORT=auto` or `effort: auto` in `.wachiman.yml` is an
-opt-in that works in `wachiman local` through `setEffort`, with the same rule as every provider
-([Antigravity](antigravity.md#adaptive-effort-effort-auto)); unlike Antigravity, OpenCode does not
-default to `auto`.
+The effort defaults to `auto` in `wachiman local` (just like Antigravity): small and medium diffs run at `low` (since `medium` clamps to `low` on `deepseek-v4.1-flash`), while large (>250 production lines) or sensitive-boundary diffs escalate to `high`, and the verifier stays one step lower (`medium` -> `low`). When `WACHIMAN_VERIFIER_MODEL` is unset, it defaults to the selected `WACHIMAN_MODEL` (for example `deepseek-v4.1-flash-fast` uses a `flash-fast` verifier). The default per-call timeout (`WACHIMAN_CALL_TIMEOUT_S`) is `1800` seconds for OpenCode.
 
 Tokens are priced after the call from the table in `src/providers/opencode.ts` (USD per million
 tokens: input, cached input, output). `tokens.input` is the uncached input count, `tokens.output`
@@ -130,8 +127,8 @@ and `tokens.reasoning` are combined as billable output, `cache.read` is priced a
 
 | Model | Input | Cached input | Output |
 | --- | --- | --- | --- |
-| `opencode-go/deepseek-v4.1-flash` | 0.12 | 0.012 | 0.48 |
-| `opencode-go/deepseek-v4.1-flash-fast` | 0.60 | 0.06 | 2.40 |
+| `opencode-go/deepseek-v4.1-flash` | 0.12 | 0.0024 | 0.48 |
+| `opencode-go/deepseek-v4.1-flash-fast` | 0.60 | 0.012 | 2.40 |
 | `opencode-go/deepseek-v4-pro` | 1.74 | 0.174 | 3.48 |
 | `opencode-go/gemini-4-argon` | 4.00 | 0.40 | 20.00 |
 | `opencode-go/glm-5.3` | 0.56 | 0.056 | 1.76 |

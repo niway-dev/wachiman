@@ -19,6 +19,8 @@ export interface CallSummary {
   errorText?: string;
   /** What paid for the call; absent means `api-key`. */
   credential?: ProviderAuth;
+  /** Which provider ran the call (`claude-code`, `codex`, `antigravity`, `opencode`). */
+  provider?: string;
 }
 
 const MAX_TEXT = 300;
@@ -47,6 +49,35 @@ function describeTokenRefusal(head: string, providerError: ProviderErrorClass | 
   }
 }
 
+/** The messages for a call refused on a signed-in local CLI subscription (not an API key). */
+function describeSubscriptionRefusal(
+  head: string,
+  provider: string | undefined,
+  providerError: ProviderErrorClass | undefined,
+  api: string,
+): string | undefined {
+  const loginHint =
+    provider === "opencode"
+      ? "Run `opencode auth login`."
+      : provider === "codex"
+        ? "Run `codex login`."
+        : provider === "antigravity"
+          ? "Sign in with `agy`."
+          : "Re-authenticate your CLI sign-in.";
+  const label =
+    provider === "opencode" ? "OpenCode" : provider === "codex" ? "Codex" : provider === "antigravity" ? "Antigravity" : "Claude";
+  switch (providerError) {
+    case "auth":
+      return `❌ ${head}: ${label} refused the call: your subscription sign-in was rejected. ${loginHint}${api}`;
+    case "billing":
+      return `❌ ${head}: ${label} refused the call: the subscription's usage limit or plan access stopped it. Wait for the limit to reset, then re-run.${api}`;
+    case "rate_limit":
+      return `⏳ ${head}: ${label} rate-limited the call. This is usually temporary.${api}`;
+    default:
+      return undefined;
+  }
+}
+
 export function describeCall(call: CallSummary): string {
   const head = call.label;
   const estimate = isEstimate(call.credential);
@@ -62,6 +93,10 @@ export function describeCall(call: CallSummary): string {
   const api = said ? ` API said: ${said}` : "";
   if (call.credential === "oauth-token") {
     const line = describeTokenRefusal(head, call.providerError, api);
+    if (line) return line;
+  }
+  if (call.credential === "subscription") {
+    const line = describeSubscriptionRefusal(head, call.provider, call.providerError, api);
     if (line) return line;
   }
   switch (call.providerError) {

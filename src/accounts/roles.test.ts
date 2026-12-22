@@ -121,7 +121,7 @@ describe("resolveLocalRoles whole-role precedence", () => {
         roles: { squadSpecialist: { provider: "codex", model: "gpt-6.1-sol" } },
       }),
     });
-    expect(config.squadSpecialist).toEqual({ provider: "codex", model: "gpt-6.1-sol", effort: "high" });
+    expect(config.squadSpecialist).toEqual({ provider: "codex", model: "gpt-6.1-sol", effort: before.effort });
     expect(config.squadSpecialistModelExplicit).toBe(true);
     expect(config.squadSpecialistEffortExplicit).toBeUndefined();
 
@@ -145,7 +145,7 @@ describe("resolveLocalRoles whole-role precedence", () => {
         roles: { squadSpecialist: { provider: "codex", model: "gpt-6.1-sol", effort: "low" } },
       }),
     });
-    expect(config.squadSpecialist).toEqual({ provider: "antigravity", model: "gemini-4-neon", effort: "high" });
+    expect(config.squadSpecialist).toEqual({ provider: "antigravity", model: "gemini-4-neon", effort: before.effort });
     expect(config.squadSpecialistEffortExplicit).toBeUndefined();
   });
 
