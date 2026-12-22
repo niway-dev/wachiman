@@ -1021,10 +1021,15 @@ function isUsableConnection(conn: unknown): boolean {
   if (!conn || typeof conn !== "object" || Array.isArray(conn)) return false;
   if (!("status" in conn) || (conn as { status?: unknown }).status === undefined) return true;
   const status = (conn as { status?: unknown }).status;
-  if (typeof status === "string") return status.trim().length > 0 && status !== "needs_auth";
+  if (typeof status === "string") {
+    const trimmed = status.trim();
+    return trimmed.length > 0 && trimmed !== "needs_auth";
+  }
   if (status !== null && typeof status === "object" && !Array.isArray(status)) {
     const inner = (status as { status?: unknown }).status;
-    return typeof inner === "string" && inner.trim().length > 0 && inner !== "needs_auth";
+    if (typeof inner !== "string") return false;
+    const trimmed = inner.trim();
+    return trimmed.length > 0 && trimmed !== "needs_auth";
   }
   return false;
 }

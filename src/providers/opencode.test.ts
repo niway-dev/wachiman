@@ -1533,7 +1533,9 @@ exit 9`);
       [{ id: "opencode-go", connections: ["bad"] }],
       [{ id: "opencode-go", connections: [[1]] }],
       [{ id: "opencode-go", connections: [{ status: "needs_auth" }] }],
+      [{ id: "opencode-go", connections: [{ status: " needs_auth " }] }],
       [{ id: "opencode-go", connections: [{ status: { status: "needs_auth" } }] }],
+      [{ id: "opencode-go", connections: [{ status: { status: " needs_auth " } }] }],
       [{ id: "opencode-go", connections: [{ status: null }] }],
       [{ id: "opencode-go", connections: [{ status: 42 }] }],
       [{ id: "opencode-go", connections: [{ status: [] }] }],
@@ -2171,6 +2173,8 @@ exit 9`);
     expect(signedInAuthList('[{"id":"opencode-go","connections":[{"status":"connected"}]}]')).toBe(true);
     expect(signedInAuthList('[{"id":"opencode-go","connections":[{}]}]')).toBe(true);
     expect(signedInAuthList('[{"id":"opencode-go","connections":[{"email":"me@example.com"}]}]')).toBe(true);
+    expect(signedInAuthList('[{"id":"opencode-go","connections":[{"status":{"status":" needs_auth "}}]}]')).toBe(false);
+    expect(signedInAuthList('[{"id":"opencode-go","connections":[{"status":" needs_auth "}]}]')).toBe(false);
     expect(signedInAuthList('[{"id":"opencode-go","connections":[{"status":{"status":"needs_auth"}}]}]')).toBe(false);
     expect(signedInAuthList('[{"id":"opencode-go","connections":[{"status":"needs_auth"}]}]')).toBe(false);
     expect(signedInAuthList('[{"id":"opencode-go","connections":[{"status":null}]}]')).toBe(false);
