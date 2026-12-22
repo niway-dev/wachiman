@@ -574,6 +574,7 @@ export function applyRepoSettings(
   opts: { where: string; warn: (line: string) => void; ranker?: boolean; local?: boolean },
 ): EngineConfig {
   const next = { ...config };
+  const alignsDefaultVerifier = (config.provider === "opencode" || config.provider === "codex") && config.verifierProvider === undefined;
   if (config.modelSource === "default" && settings.model !== undefined) {
     const skipped = skippedFileModel(config.provider, settings.model, config.opencodeAuth);
     if (skipped !== undefined) {
@@ -581,28 +582,27 @@ export function applyRepoSettings(
     } else {
       next.model = settings.model;
       next.modelSource = "file";
-      // On same-provider OpenCode or Codex runs, keep the default verifier aligned with the file's model
-      // unless `verifier_model` or `WACHIMAN_VERIFIER_MODEL` named one.
-      if (
-        (config.provider === "opencode" || config.provider === "codex") &&
-        config.verifierProvider === undefined &&
-        config.verifierModelSource === "default" &&
-        settings.verifierModel === undefined
-      ) {
-        next.verifierModel = settings.model;
-      }
     }
   }
+  let verifierFromFile = false;
   if (config.verifierModelSource === "default" && settings.verifierModel !== undefined) {
     const skipped = skippedFileModel(config.verifierProvider ?? config.provider, settings.verifierModel, config.opencodeAuth);
     if (skipped !== undefined) {
       opts.warn(
-        `ignored verifier_model "${settings.verifierModel}" from ${SETTINGS_PATH} at ${opts.where}: ${skipped}; using ${config.verifierModel}`,
+        `ignored verifier_model "${settings.verifierModel}" from ${SETTINGS_PATH} at ${opts.where}: ${skipped}; using ${
+          alignsDefaultVerifier ? next.model : config.verifierModel
+        }`,
       );
     } else {
       next.verifierModel = settings.verifierModel;
       next.verifierModelSource = "file";
+      verifierFromFile = true;
     }
+  }
+  if (!verifierFromFile && config.verifierModelSource === "default" && alignsDefaultVerifier) {
+    // On same-provider OpenCode or Codex runs, keep the default verifier aligned with the effective
+    // primary model unless `verifier_model` or `WACHIMAN_VERIFIER_MODEL` named one.
+    next.verifierModel = next.model;
   }
   if (config.effortSource === "default" && settings.effort === EFFORT_AUTO) {
     // Only a local run reads the diff before it calls a model; anywhere else the setting changes nothing.

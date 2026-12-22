@@ -69,8 +69,8 @@ history is in the [record](../research/2026-12-12-local-codex-record.md).
   unknown model keeps the effort as written.
 - **Unlisted subscription models report unknown cost:** `preflight` warns once and
   the adapter returns `costUsd: 0, costKnown: false` (the engine counts an unknown-cost call at its
-  per-call cap); API-key mode remains strict and refuses a missing price. Table prices are
-  API-equivalent estimates (new models reuse GPT-6.1 Sol figures provisionally). See
+  per-call cap); API-key mode remains strict and refuses a missing price. Table prices cover only
+  models with verified published list prices (`gpt-6.1-sol`, `gpt-6-sol`). See
   [Codex provider](codex-provider.md#decisions).
 - **`wachiman doctor` probes `codex login status` and requires a lendable `auth.json`** in a scratch
   cwd with the allowlisted environment and the user's `CODEX_HOME`, reading no credential file. Exit

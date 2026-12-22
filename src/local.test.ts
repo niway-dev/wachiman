@@ -3978,8 +3978,12 @@ describe("local provider registry and run-level quota fallback (AC6-AC8)", () =>
       },
     );
     expect(code).toBe(0);
-    expect(built.find((b) => b.model === "gpt-6.2-sol")?.pricePerMTok).toBe("1,0.1,4");
-    expect(built.find((b) => b.model === "gpt-6.1-sol")?.pricePerMTok).toBeUndefined();
+    const primary = built.find((b) => b.model === "gpt-6.2-sol");
+    const verifier = built.find((b) => b.model === "gpt-6.1-sol");
+    expect(primary).toBeDefined();
+    expect(verifier).toBeDefined();
+    expect(primary?.pricePerMTok).toBe("1,0.1,4");
+    expect(verifier?.pricePerMTok).toBeUndefined();
   });
 
   test("a quota failover drops primary-scoped verifier and specialist models before loading the fallback", async () => {

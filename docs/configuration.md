@@ -280,7 +280,8 @@ How values are read:
 How it is read:
 
 - The effort is always explicit. Leaving it unset does not keep a model or CLI default: the engine
-  uses `high` and passes it to the provider on every call.
+  uses `high` (and `auto` in `wachiman local` on Codex, Antigravity and OpenCode) and passes it to
+  the provider on every call.
 - The engine checks only the five names above; each adapter may clamp the value to what its model accepts (Antigravity, OpenCode and Codex do). A value outside the list is a usage error: the run stops before any call with
   `WACHIMAN_EFFORT must be one of low, medium, high, xhigh, max, got "…".` and exit 2. There
   is no silent fallback to `high`. Case matters: `High` is rejected.

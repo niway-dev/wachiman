@@ -93,21 +93,14 @@ export interface Price {
 export const CACHE_WRITE_MULTIPLIER = 2.5;
 
 /**
- * List prices of the models this adapter has been set up for. A model not listed here needs
- * `WACHIMAN_PRICE_PER_MTOK`: the engine's budgets are in dollars, and Codex reports tokens.
+ * List prices of the models with verified, published OpenAI list prices. A model not listed here
+ * needs `WACHIMAN_PRICE_PER_MTOK` in API-key mode; the engine's budgets are in dollars, and Codex
+ * reports tokens. In local subscription mode an unlisted model warns once and reports unknown
+ * cost instead.
  */
 export const PRICES: Record<string, Price> = {
-  "gpt-6.2-sol": { input: 2, cachedInput: 0.1, output: 10, cacheWrite: 5 },
   "gpt-6.1-sol": { input: 2, cachedInput: 0.1, output: 10, cacheWrite: 5 },
   "gpt-6-sol": { input: 2, cachedInput: 0.1, output: 10, cacheWrite: 5 },
-  "gpt-5.6-sol": { input: 2, cachedInput: 0.1, output: 10, cacheWrite: 5 },
-  "gpt-5.4": { input: 2, cachedInput: 0.1, output: 10, cacheWrite: 5 },
-  "gpt-5.3-codex": { input: 2, cachedInput: 0.1, output: 10, cacheWrite: 5 },
-  "gpt-5.2-codex": { input: 2, cachedInput: 0.1, output: 10, cacheWrite: 5 },
-  "gpt-5.1-codex": { input: 2, cachedInput: 0.1, output: 10, cacheWrite: 5 },
-  "gpt-6.3-astra": { input: 2, cachedInput: 0.1, output: 10, cacheWrite: 5 },
-  "gpt-6.2-astra": { input: 2, cachedInput: 0.1, output: 10, cacheWrite: 5 },
-  "gpt-6-astra": { input: 2, cachedInput: 0.1, output: 10, cacheWrite: 5 },
 };
 
 /**
@@ -435,7 +428,7 @@ export class CodexProvider implements ProviderAdapter {
     },
   ) {
     this.binary = opts.binary ?? BINARY;
-    this.price = opts.priceOverride ? parsePrice(opts.priceOverride) : PRICES[opts.model];
+    this.price = opts.priceOverride ? parsePrice(opts.priceOverride) : Object.hasOwn(PRICES, opts.model) ? PRICES[opts.model] : undefined;
     if (opts.signInHome !== undefined) this.auth = "subscription";
   }
 

@@ -99,12 +99,12 @@ WACHIMAN_MODEL=gpt-6.2-sol WACHIMAN_EFFORT=high \
 wachiman local
 ```
 
-`gpt-6.2-sol` is in the price table at the provisional figures above; `WACHIMAN_EFFORT=max` is
-clamped to `xhigh` on Sol/Codex models and kept on Astra models (`gpt-6*-astra`), while an unknown
-model receives the effort unchanged. The local default effort is `auto` (resolved from the diff); a
-plain Codex run defaults to `high`. An unlisted model warns once and the adapter returns
-`costUsd: 0` with `costKnown: false` instead of failing preflight (the engine counts an unknown-cost
-call at its per-call cap); set `WACHIMAN_PRICE_PER_MTOK` to price it.
+`gpt-6.2-sol` is not in the price table; `WACHIMAN_EFFORT=max` is clamped to `xhigh` on Sol/Codex
+models and kept on Astra models (`gpt-6*-astra`), while an unknown model receives the effort
+unchanged. The local default effort is `auto` (resolved from the diff); a plain Codex run defaults
+to `high`. An unlisted model warns once and the adapter returns `costUsd: 0` with `costKnown: false`
+instead of failing preflight (the engine counts an unknown-cost call at its per-call cap); set
+`WACHIMAN_PRICE_PER_MTOK` to price it.
 
 What changes from the GitHub mode, and how it compares with
 [Claude Code's local mode](claude-code.md#in-local-mode-auth-subscription):
@@ -149,21 +149,12 @@ invoice. See [costs.md](../costs.md).
 
 | Model | Input | Cached input | Output | Source |
 | --- | --- | --- | --- | --- |
-| `gpt-6.2-sol` | $2 | $0.10 | $10 | GPT-6.1 Sol list price, provisional |
 | `gpt-6.1-sol` | $2 | $0.10 | $10 | Published list price, October 2026 |
 | `gpt-6-sol` | $2 | $0.10 | $10 | Same list price |
-| `gpt-5.6-sol` | $2 | $0.10 | $10 | GPT-6.1 Sol list price, provisional |
-| `gpt-5.4` | $2 | $0.10 | $10 | GPT-6.1 Sol list price, provisional |
-| `gpt-5.3-codex` | $2 | $0.10 | $10 | GPT-6.1 Sol list price, provisional |
-| `gpt-5.2-codex` | $2 | $0.10 | $10 | GPT-6.1 Sol list price, provisional |
-| `gpt-5.1-codex` | $2 | $0.10 | $10 | GPT-6.1 Sol list price, provisional |
-| `gpt-6.3-astra` | $2 | $0.10 | $10 | GPT-6.1 Sol list price, provisional |
-| `gpt-6.2-astra` | $2 | $0.10 | $10 | GPT-6.1 Sol list price, provisional |
-| `gpt-6-astra` | $2 | $0.10 | $10 | GPT-6.1 Sol list price, provisional |
 
-The other Sol, Codex and Astra ids reuse the GPT-6.1 Sol list figures provisionally: they are
-API-equivalent estimates, not a quote, and `run()` reports them as known cost like any other table
-entry. Check OpenAI's pricing page before relying on a budget.
+Only models with verified published list prices are in the table; other Sol, Codex and Astra ids
+are unlisted and priced only through `WACHIMAN_PRICE_PER_MTOK` (or reported as unknown cost on a
+local subscription). Check OpenAI's pricing page before relying on a budget.
 
 In API-key mode, any model not in this table needs
 `WACHIMAN_PRICE_PER_MTOK="input,cached_input,output"` and fails `preflight()` without it. In local
