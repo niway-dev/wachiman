@@ -35,7 +35,7 @@ import {
   withContextGraphFlag,
 } from "./local";
 import { getProvider, UnknownProviderError } from "./providers";
-import type { Effort, ProviderAdapter } from "./providers/types";
+import type { Effort, ProviderAdapter, ProviderResult } from "./providers/types";
 import { parseAskArgs } from "./local-ask";
 import { parseLoopArgs } from "./loop/command";
 import { entryId } from "./memory/entries";
@@ -3406,6 +3406,229 @@ describe("cross-provider local roles (AC1-AC5)", () => {
     });
     expect(ran.squadSpecialist?.model).toBe("gpt-6.1-sol");
     expect(ranSeen).toEqual(["opencode", "codex"]);
+  });
+});
+
+describe("local provider registry and run-level quota fallback (AC6-AC8)", () => {
+  const OK: ProviderResult = {
+    structuredOutput: {
+      files_reviewed: BRANCH_FILES,
+      files_skipped: [],
+      findings: [],
+      contracts: [],
+      thread_replies: [],
+      summary: "ok",
+    },
+    costUsd: 0.01,
+    costKnown: true,
+    turns: 1,
+    durationMs: 1,
+    terminalReason: "success",
+    isError: false,
+    raw: {},
+  };
+  const QUOTA: ProviderResult = {
+    costUsd: 0,
+    costKnown: false,
+    turns: 0,
+    durationMs: 1,
+    terminalReason: "error",
+    isError: true,
+    errorText: "usage limit reached",
+    providerError: "billing",
+    raw: {},
+  };
+  const adapter = (name: string, result: () => ProviderResult): ProviderAdapter => ({
+    name,
+    auth: "subscription",
+    preflight: () => {},
+    modelLabel: () => `${name} model`,
+    leaksSecret: () => false,
+    run: async () => result(),
+  });
+  const configHome = (config: Record<string, unknown>) => {
+    const home = temp("wachiman-registry-");
+    writeFileSync(join(home, "config.json"), JSON.stringify({ version: 1, profiles: {}, projects: {}, ...config }));
+    return home;
+  };
+  const baseEnv = (home: string, extra: Record<string, string> = {}): Record<string, string> => ({
+    PATH: process.env.PATH ?? "",
+    WACHIMAN_HOME: home,
+    WACHIMAN_PROVIDER: "opencode",
+    WACHIMAN_VERIFY: "0",
+    WACHIMAN_ADAPTIVE_SQUAD: "0",
+    WACHIMAN_CONTEXT_GRAPH: "0",
+    WACHIMAN_BUDGET_USD: "3",
+    WACHIMAN_BATCH_BUDGET_USD: "0.75",
+    ...extra,
+  });
+
+  test("openLocalSession applies stored roles for an opencode primary and logs them", () => {
+    const repo = branchRepo();
+    const home = configHome({
+      providers: ["codex"],
+      roles: { verifier: { provider: "codex", model: "gpt-6.1-sol", effort: "low" } },
+    });
+    const seen: { name: string; model: string; effort: string }[] = [];
+    const stderr: string[] = [];
+    const session = openLocalSession({
+      verify: undefined,
+      reviewRoles: true,
+      repoDir: repo.dir,
+      env: baseEnv(home, { WACHIMAN_VERIFY: "1" }),
+      stderr: (line) => void stderr.push(line),
+      deps: {
+        getProvider: (name, options) => {
+          seen.push({ name, model: options.model, effort: options.effort });
+          return adapter(name, () => OK);
+        },
+      },
+    });
+    expect(seen).toEqual([
+      { name: "opencode", model: "opencode-go/deepseek-v4.1-flash", effort: "high" },
+      { name: "codex", model: "gpt-6.1-sol", effort: "low" },
+    ]);
+    expect(session.verifier?.name).toBe("codex");
+    expect(session.config.verifierModelSource).toBe("home");
+    expect(stderr).toContain("roles: verifier on codex (gpt-6.1-sol)");
+  });
+
+  test("a corrupt config.json stops any local provider, and an unregistered stored role provider is a UsageError naming the field", () => {
+    const repo = branchRepo();
+    const corruptHome = temp("wachiman-registry-bad-");
+    writeFileSync(join(corruptHome, "config.json"), JSON.stringify({ version: 1, profiles: {}, projects: {}, providers: "codex" }));
+    expect(() =>
+      openLocalSession({
+        verify: false,
+        repoDir: repo.dir,
+        env: baseEnv(corruptHome),
+        stderr: () => {},
+        deps: { getProvider: (name) => adapter(name, () => OK) },
+      }),
+    ).toThrow("providers");
+    const unregistered = configHome({ fallback: { provider: "codex" } });
+    expect(() =>
+      openLocalSession({
+        verify: false,
+        reviewRoles: true,
+        repoDir: repo.dir,
+        env: baseEnv(unregistered),
+        stderr: () => {},
+        deps: { getProvider: (name) => adapter(name, () => OK) },
+      }),
+    ).toThrow(UsageError);
+    expect(() =>
+      openLocalSession({
+        verify: false,
+        reviewRoles: true,
+        repoDir: repo.dir,
+        env: baseEnv(unregistered),
+        stderr: () => {},
+        deps: { getProvider: (name) => adapter(name, () => OK) },
+      }),
+    ).toThrow("fallback.provider");
+  });
+
+  test("without reviewRoles, stored roles are ignored with one note", () => {
+    const repo = branchRepo();
+    const home = configHome({ providers: ["codex"], roles: { verifier: { provider: "codex", model: "gpt-6.1-sol" } } });
+    const seen: string[] = [];
+    const stderr: string[] = [];
+    const session = openLocalSession({
+      verify: false,
+      repoDir: repo.dir,
+      env: baseEnv(home),
+      stderr: (line) => void stderr.push(line),
+      deps: {
+        getProvider: (name) => {
+          seen.push(name);
+          return adapter(name, () => OK);
+        },
+      },
+    });
+    expect(seen).toEqual(["opencode"]);
+    expect(session.verifier).toBeUndefined();
+    expect(stderr).toContain("note: cross-provider review roles are not used here: they run only in wachiman local.");
+  });
+
+  test("runLocal reruns once on the configured fallback after a primary quota stop, with recomputed defaults", async () => {
+    const repo = branchRepo();
+    const home = configHome({ providers: ["codex"], fallback: { provider: "codex" } });
+    const built: { name: string; model: string; effort: string }[] = [];
+    const stdout: string[] = [];
+    const stderr: string[] = [];
+    const code = await runLocal(
+      parseLocalArgs([]),
+      repo.dir,
+      baseEnv(home, { WACHIMAN_EFFORT: "medium" }),
+      { stdout: (text) => stdout.push(text), stderr: (line) => stderr.push(line), engineVersion: "0" },
+      {
+        getProvider: (name, options) => {
+          built.push({ name, model: options.model, effort: options.effort });
+          return adapter(name, () => (name === "opencode" ? QUOTA : OK));
+        },
+      },
+    );
+    expect(code).toBe(0);
+    expect(built).toEqual([
+      { name: "opencode", model: "opencode-go/deepseek-v4.1-flash", effort: "medium" },
+      { name: "codex", model: "gpt-6.1-sol", effort: "medium" },
+    ]);
+    expect(stderr.join("\n")).toMatch(/warning: opencode stopped at its usage limit .*fallback codex/);
+    expect(stdout.join("")).not.toContain("stop: quota");
+    expect(stdout.join("")).toContain("Wachiman");
+  });
+
+  test("fallback.model and fallback.effort override the recomputed defaults, and a quota fallback never reruns again", async () => {
+    const repo = branchRepo();
+    const home = configHome({
+      providers: ["codex"],
+      fallback: { provider: "codex", model: "gpt-6.1-sol", effort: "low" },
+    });
+    const built: { name: string; model: string; effort: string }[] = [];
+    const stderr: string[] = [];
+    const code = await runLocal(
+      parseLocalArgs([]),
+      repo.dir,
+      baseEnv(home, { WACHIMAN_EFFORT: "high" }),
+      { stdout: () => {}, stderr: (line) => void stderr.push(line), engineVersion: "0" },
+      {
+        getProvider: (name, options) => {
+          built.push({ name, model: options.model, effort: options.effort });
+          return adapter(name, () => QUOTA);
+        },
+      },
+    );
+    expect(code).toBe(0);
+    expect(built).toEqual([
+      { name: "opencode", model: "opencode-go/deepseek-v4.1-flash", effort: "high" },
+      { name: "codex", model: "gpt-6.1-sol", effort: "low" },
+    ]);
+    expect(stderr.filter((line) => line.startsWith("warning: ") && line.includes("fallback codex"))).toHaveLength(1);
+  });
+
+  test("without a configured fallback, a quota stop returns the partial review unchanged", async () => {
+    const repo = branchRepo();
+    const home = configHome({});
+    const built: string[] = [];
+    const stdout: string[] = [];
+    const stderr: string[] = [];
+    const code = await runLocal(
+      parseLocalArgs([]),
+      repo.dir,
+      baseEnv(home),
+      { stdout: (text) => stdout.push(text), stderr: (line) => stderr.push(line), engineVersion: "0" },
+      {
+        getProvider: (name) => {
+          built.push(name);
+          return adapter(name, () => QUOTA);
+        },
+      },
+    );
+    expect(code).toBe(0);
+    expect(built).toEqual(["opencode"]);
+    expect(stdout.join("")).toContain("stop: quota");
+    expect(stderr.join("\n")).not.toContain("fallback");
   });
 });
 

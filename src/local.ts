@@ -91,7 +91,10 @@ import {
 import { workingTreeInput, snapshotWorkingTree } from "./connectors/working-tree";
 import { historyRoot, historySettings, saveRun } from "./history";
 import { openUsageRun, runEndOf, runStartOf, spentTodayUsd, type UsageContext } from "./local-usage";
-import { readConfig, wachimanHome } from "./accounts/config";
+import { codexSignInHome, DEFAULT_MODELS, getProvider as defaultGetProvider, type ProviderAdapter } from "./providers";
+import type { Effort } from "./providers/types";
+import { readConfig, wachimanHome, type StoredFallback } from "./accounts/config";
+import { resolveLocalRoles, type ResolvedLocalRoles } from "./accounts/roles";
 import { plainText, withoutControl, type DistributedContext, type ResolvedSibling } from "./distributed";
 import { decideDistributed, homeRelative, prepareDistributed } from "./workspace/run";
 import { confirmProfile, type SpawnFn } from "./accounts/confirm";
@@ -99,8 +102,6 @@ import { failureText, profileLine, resolveProfile, type ResolvedProfile } from "
 import { repositoryKey } from "./history/store";
 import { entriesUsed, recordMemoryUse } from "./memory/hygiene";
 import { inspectIsolatedProfile, parseProfile, populatedProfileError, profileDir } from "./profiles";
-import { codexSignInHome, getProvider as defaultGetProvider, type ProviderAdapter } from "./providers";
-import type { Effort } from "./providers/types";
 import { InterruptedError, SUBSCRIPTION_KEY_REFUSAL } from "./providers/claude-code";
 import { sinceLastRunText, thisRunText, type HistoryAnnotation } from "./sinks/common";
 import { renderJson } from "./sinks/json";
@@ -593,6 +594,8 @@ export interface LocalSession {
   profileNote?: string;
   provider: ProviderAdapter;
   verifier?: ProviderAdapter;
+  /** Configured run-level quota fallback, absent on a fallback rerun or when not configured. */
+  fallback?: StoredFallback;
   squadSpecialist?: { provider: ProviderAdapter; model: string };
   k9Providers?: ReadonlyMap<string, { provider: ProviderAdapter; limits: CallLimits }>;
   /** Set by Ctrl-C: every later call then fails at once. */
@@ -687,6 +690,13 @@ function adapterSpec(
   };
 }
 
+/** A fresh primary provider for runLocal's one quota rerun: `fallback` is already resolved to concrete values. */
+export interface LocalFallbackRun {
+  provider: ProviderName;
+  model: string;
+  effort: Effort;
+}
+
 export interface LocalClaudeAccount {
   profile: ResolvedProfile["profile"];
   profileNote?: string;
@@ -759,24 +769,25 @@ function providerLine(provider: ProviderName, env: Record<string, string | undef
 function assertVerifierModel(provider: ProviderName, config: EngineConfig): void {
   if (!config.verify) return;
   const model = config.verifierModel;
+  const label = config.verifierModelSource === "home" ? "config.json roles.verifier.model" : "WACHIMAN_VERIFIER_MODEL";
   const crossProvider = config.verifierProvider !== undefined;
-  if (crossProvider) checkRoleModel("WACHIMAN_VERIFIER_MODEL", provider, model);
+  if (crossProvider) checkRoleModel(label, provider, model);
   if (provider === "codex" && model.startsWith("claude")) {
     throw new UsageError(
-      `--verify on Codex needs WACHIMAN_VERIFIER_MODEL set to a Codex model, such as gpt-6.1-sol: the verifier model is ${model}.`,
+      `--verify on Codex needs ${label} set to a Codex model, such as gpt-6.1-sol: the verifier model is ${model}.`,
     );
   }
   if (provider === "antigravity" && (isKnownClaudeModel(model) || /^(gpt|o[1-9])(-|$)/i.test(model))) {
     throw new UsageError(
-      `--verify on Antigravity needs WACHIMAN_VERIFIER_MODEL set to a Gemini model, such as gemini-4-neon: the verifier model is ${model}.`,
+      `--verify on Antigravity needs ${label} set to a Gemini model, such as gemini-4-neon: the verifier model is ${model}.`,
     );
   }
   if (provider === "opencode" && !model.includes("/") && (isKnownClaudeModel(model) || /^(gpt|o[1-9])(-|$)/i.test(model))) {
     throw new UsageError(
-      `--verify on OpenCode needs WACHIMAN_VERIFIER_MODEL set to an OpenCode model, such as opencode-go/deepseek-v4.1-flash: the verifier model is ${model}.`,
+      `--verify on OpenCode needs ${label} set to an OpenCode model, such as opencode-go/deepseek-v4.1-flash: the verifier model is ${model}.`,
     );
   }
-  if (crossProvider) assertModelUsable("WACHIMAN_VERIFIER_MODEL", provider, model);
+  if (crossProvider) assertModelUsable(label, provider, model);
 }
 
 /** Explicit role models fit their provider; the Claude Code exception is documented in docs/configuration.md (`verifier_model`). */
@@ -851,9 +862,16 @@ export function openLocalSession(p: {
   resolved?: ResolvedRefs;
   /** Only `wachiman local` runs auxiliary review roles, so only it opens cross-provider verifier, squad and K9 roles. */
   reviewRoles?: boolean;
+  /** Set only by runLocal's one quota rerun: this session's primary is the configured fallback, never falling back again. */
+  fallbackRun?: LocalFallbackRun;
 }): LocalSession {
   const { env, repoDir, deps } = p;
   const reviewRoles = p.reviewRoles === true;
+  const home = wachimanHome(env);
+  const stored = readConfig(home);
+  if (stored.kind === "corrupt") throw new UsageError(`${stored.path} is corrupt (${stored.problem}); fix or remove it.`);
+  const storedConfig = stored.kind === "ok" ? stored.config : undefined;
+  const storedRolesPresent = storedConfig?.roles !== undefined && Object.keys(storedConfig.roles).length > 0;
   const roleEnvNames = [
     "WACHIMAN_VERIFIER_PROVIDER",
     "WACHIMAN_SQUAD_SPECIALIST_PROVIDER",
@@ -861,16 +879,33 @@ export function openLocalSession(p: {
     "WACHIMAN_SQUAD_SPECIALIST_EFFORT",
     "WACHIMAN_K9_PROVIDERS",
   ] as const;
-  if (!reviewRoles && roleEnvNames.some((name) => (env[name] ?? "").trim() !== "")) {
+  if (!reviewRoles && (roleEnvNames.some((name) => (env[name] ?? "").trim() !== "") || storedRolesPresent)) {
     p.stderr("note: cross-provider review roles are not used here: they run only in wachiman local.");
   }
   const configEnv = reviewRoles
     ? env
     : Object.fromEntries(Object.entries(env).filter(([name]) => !(roleEnvNames as readonly string[]).includes(name)));
-  const fromEnv = loadConfig(configEnv, p.stderr, { local: true });
+  const fallbackRun = p.fallbackRun;
+  const loadEnv =
+    fallbackRun === undefined
+      ? configEnv
+      : { ...configEnv, WACHIMAN_PROVIDER: fallbackRun.provider, WACHIMAN_MODEL: fallbackRun.model, WACHIMAN_EFFORT: fallbackRun.effort };
+  const warnings: string[] = [];
+  const fromEnv = loadConfig(loadEnv, (line) => warnings.push(line), { local: true });
+  const resolvedRoles: ResolvedLocalRoles = reviewRoles
+    ? resolveLocalRoles({ envConfig: fromEnv, storedConfig })
+    : { config: fromEnv };
+  for (const line of warnings) {
+    if (resolvedRoles.config.verify && line.startsWith("Verification stays off:")) continue;
+    p.stderr(line);
+  }
+  const fallback = fallbackRun === undefined ? resolvedRoles.fallback : undefined;
   // `--verify` / `--no-verify` before the file is read: the file's `verifier_model` is read only for a run that verifies.
-  const baseConfig: EngineConfig = p.verify === undefined ? fromEnv : { ...fromEnv, verify: p.verify };
-  const kind = localProviderAllowed(baseConfig.provider, env, { ...p, roleProviders: roleProvidersOf(baseConfig, reviewRoles) });
+  const baseConfig: EngineConfig = p.verify === undefined ? resolvedRoles.config : { ...resolvedRoles.config, verify: p.verify };
+  const roleProviders = roleProvidersOf(baseConfig, reviewRoles);
+  const profileFlag =
+    fallbackRun !== undefined && fallbackRun.provider !== "claude-code" && !roleProviders.includes("claude-code") ? undefined : p.profile;
+  const kind = localProviderAllowed(baseConfig.provider, env, { ...p, profile: profileFlag, roleProviders });
   const loaded = withRankerFlag(
     withLocalSettings(withContextGraphFlag(baseConfig, p.contextGraph), repoDir, p.scope ?? {}, p.stderr, p.resolved),
     p.ranker,
@@ -1004,7 +1039,17 @@ export function openLocalSession(p: {
   }
   if (roleNotes.length > 0) p.stderr(`roles: ${roleNotes.join(", ")}`);
 
-  return { config, profile, profileNote, provider, verifier, squadSpecialist, k9Providers, state };
+  return {
+    config,
+    profile,
+    profileNote,
+    provider,
+    verifier,
+    ...(fallback !== undefined ? { fallback } : {}),
+    squadSpecialist,
+    k9Providers,
+    state,
+  };
 }
 
 /** The most seconds one K9 call on Codex may take (docs/features/codex-provider.md). A lower `WACHIMAN_CALL_TIMEOUT_S` still wins. */
@@ -1173,7 +1218,14 @@ export function sizeWarning(estimate: ReviewEstimate, budgetUsd: number, model: 
   return `warning: reviewing all of this would cost about $${estimate.usd.toFixed(2)} at API prices (${terms} for ${model}), ${above}. Local runs are never refused; this one continues and stops at that budget, so the review may be partial. Raise WACHIMAN_BUDGET_USD to cover the estimate, or review less.`;
 }
 
-export async function runLocal(
+interface LocalAttemptOutcome {
+  stop?: ReviewResult["execution"]["stop"];
+  fallback?: StoredFallback;
+  primaryProvider?: ProviderName;
+  effort?: Effort;
+}
+
+async function runLocalAttempt(
   args: LocalArgs,
   repoDir: string,
   env: Record<string, string | undefined>,
@@ -1182,8 +1234,10 @@ export async function runLocal(
     stderr: (line: string) => void;
     engineVersion: string;
   },
-  deps: LocalDeps = {},
-  context?: UsageContext,
+  deps: LocalDeps,
+  context: UsageContext | undefined,
+  fallbackRun: LocalFallbackRun | undefined,
+  outcome: LocalAttemptOutcome,
 ): Promise<number> {
   if (args.modeNotice !== undefined) io.stderr(`warning: --mode: ${args.modeNotice}.`);
   const fileInput = args.input === undefined ? undefined : readInputFile(args.input);
@@ -1221,6 +1275,7 @@ export async function runLocal(
     profileNote,
     provider,
     verifier,
+    fallback,
     squadSpecialist,
     k9Providers,
     state,
@@ -1235,6 +1290,7 @@ export async function runLocal(
     deps,
     resolved,
     reviewRoles: true,
+    ...(fallbackRun !== undefined ? { fallbackRun } : {}),
     scope: {
       workingTree: args.workingTree,
       base: args.base,
@@ -1358,6 +1414,9 @@ export async function runLocal(
       { provider, verifier, ...(squadSpecialist ? { squadSpecialist } : {}), k9Providers },
       io.stderr,
     );
+    outcome.primaryProvider = config.provider as ProviderName;
+    outcome.effort = config.effort;
+    outcome.fallback = fallback;
     io.stderr(
       config.verify
         ? `verify: on (${config.verifierModel}, reserve $${Math.min(config.verifyBudgetUsd, config.budgetUsd / 2).toFixed(2)})`
@@ -1461,6 +1520,7 @@ export async function runLocal(
         ...(config.ranker === "jev" ? { ranker: { key: env.TYPESAFE_API_KEY || undefined, url: config.rankerUrl, repoDir } } : {}),
       },
     );
+    if (!state.interrupted) outcome.stop = result.execution.stop;
     usage.end(state.interrupted ? { state: "failed", stop: "interrupted" } : runEndOf(result, input, exitCodeOf(result)));
     if (state.interrupted) {
       io.stderr("Interrupted: the review stopped and its snapshot was removed.");
@@ -1544,6 +1604,42 @@ export async function runLocal(
     (await usageOpening).close();
     if (report !== undefined) await reportRun(report, { env, home: () => wachimanHome(env), version: io.engineVersion });
   }
+}
+
+/**
+ * `wachiman local` with at most one run-level quota failover: when the primary stops at its usage
+ * limit and `~/.wachiman/config.json` names a different `fallback`, the partial report is withheld
+ * and the review reruns once on a fresh session for the fallback provider with recomputed defaults.
+ */
+export async function runLocal(
+  args: LocalArgs,
+  repoDir: string,
+  env: Record<string, string | undefined>,
+  io: { stdout: (text: string) => void; stderr: (line: string) => void; engineVersion: string },
+  deps: LocalDeps = {},
+  context?: UsageContext,
+): Promise<number> {
+  const outcome: LocalAttemptOutcome = {};
+  const buffered: string[] = [];
+  const code = await runLocalAttempt(args, repoDir, env, { ...io, stdout: (text) => buffered.push(text) }, deps, context, undefined, outcome);
+  const fallback = outcome.fallback;
+  const primary = outcome.primaryProvider;
+  const effort = fallback?.effort ?? outcome.effort;
+  if (
+    outcome.stop === "quota" &&
+    fallback !== undefined &&
+    primary !== undefined &&
+    fallback.provider !== primary &&
+    effort !== undefined
+  ) {
+    const model = fallback.model ?? DEFAULT_MODELS[fallback.provider];
+    io.stderr(
+      `warning: ${primary} stopped at its usage limit (quota); rerunning this review once on the configured fallback ${fallback.provider} (${model}, effort ${effort}) from ~/.wachiman/config.json.`,
+    );
+    return await runLocalAttempt(args, repoDir, env, io, deps, context, { provider: fallback.provider, model, effort }, {});
+  }
+  for (const text of buffered) io.stdout(text);
+  return code;
 }
 
 const shortSha = (sha: string) => sha.slice(0, 7);

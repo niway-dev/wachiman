@@ -233,7 +233,7 @@ describe("readConfig", () => {
     expect(readOf(home, config).kind).toBe("ok");
   });
 
-  const routingCorruptions: [string, (c: Record<string, any>) => unknown, string][] = [
+  const routingCorruptions: [string, (c: Record<string, unknown>) => unknown, string][] = [
     ["providers not an array", (c) => ({ ...c, providers: "opencode" }), "providers"],
     ["an invalid provider in providers", (c) => ({ ...c, providers: ["opencode", "nope"] }), "providers[1]"],
     ["a non-string provider in providers", (c) => ({ ...c, providers: [3] }), "providers[0]"],
