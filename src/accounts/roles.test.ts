@@ -122,6 +122,7 @@ describe("resolveLocalRoles whole-role precedence", () => {
       }),
     });
     expect(config.squadSpecialist).toEqual({ provider: "codex", model: "gpt-6.1-sol", effort: "high" });
+    expect(config.squadSpecialistModelExplicit).toBe(true);
     expect(config.squadSpecialistEffortExplicit).toBeUndefined();
 
     const withEffort = resolveLocalRoles({
@@ -214,6 +215,22 @@ describe("resolveLocalRoles provider membership", () => {
 });
 
 describe("resolveLocalRoles with .wachiman.yml", () => {
+  test("a config-sourced same-provider specialist keeps its explicit model when settings are applied", () => {
+    const { config } = resolveLocalRoles({
+      envConfig: env(),
+      storedConfig: stored({
+        roles: { squadSpecialist: { provider: "opencode", model: "opencode-go/glm-5.3" } },
+      }),
+    });
+    expect(config.squadSpecialistModelExplicit).toBe(true);
+    const applied = applyRepoSettings(config, parseRepoSettings("model: opencode-go/deepseek-v4.1-flash\neffort: low\n"), {
+      where: "HEAD",
+      warn: () => {},
+      local: true,
+    });
+    expect(applied.squadSpecialist?.model).toBe("opencode-go/glm-5.3");
+  });
+
   test("a config-sourced verifier model (source home) is never overwritten by verifier_model", () => {
     const { config } = resolveLocalRoles({
       envConfig: env(),

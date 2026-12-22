@@ -89,6 +89,7 @@ export function resolveLocalRoles(input: ResolveLocalRolesInput): ResolvedLocalR
   if (!fromEnv.squadSpecialist && roles?.squadSpecialist) {
     const role = roles.squadSpecialist;
     next.squadSpecialist = { provider: role.provider, model: role.model, effort: role.effort ?? envConfig.effort };
+    next.squadSpecialistModelExplicit = true;
     if (role.effort !== undefined) next.squadSpecialistEffortExplicit = true;
     else delete next.squadSpecialistEffortExplicit;
   }
