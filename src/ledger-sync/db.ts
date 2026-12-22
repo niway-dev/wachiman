@@ -1,19 +1,19 @@
 /**
- * The usage.sqlite side of `wachiman ledger push`: reads finished local runs for the current
- * repository only and marks confirmed upload watermarks. Loaded only by the sync client (never by
- * Actions), and opens SQLite with a busy timeout because a review may be writing concurrently.
+ * SQLite reader/watermark helper for `wachiman ledger push` (docs/features/spend-report.md).
+ * Loaded dynamically only by the sync client so Actions never imports `bun:sqlite`.
  */
 import type { Database } from "bun:sqlite";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
+import { spawnGit, type GitRunner } from "../evidence";
 import { repositoryKey } from "../history/store";
 import type { CallSource, FindingSource, ProjectSource, RunForIngest, RunSource } from "./payload";
 
 const BUSY_TIMEOUT_MS = 2000;
+const GIT_TIMEOUT_MS = 2000;
 
 export interface CurrentCheckout {
   repoKey: string;
-  /** The credential-stripped `origin` remote URL, when the repository has one. */
   origin?: string;
 }
 
@@ -42,13 +42,13 @@ export async function openUsage(path: string, readonly = false): Promise<Databas
   }
 }
 
-/**
- * Identify the repository in `cwd` (default: current working directory) and its `origin` remote.
- * Throws `UsageError` when `cwd` is not a git repository.
- */
-export function resolveCurrentCheckout(cwd: string = process.cwd()): CurrentCheckout {
-  const repo = repositoryKey(cwd);
-  return { repoKey: repo.key, ...(repo.remote === undefined ? {} : { origin: repo.remote }) };
+export function resolveCurrentCheckout(cwd: string = process.cwd(), git: GitRunner = spawnGit): CurrentCheckout {
+  const repo = repositoryKey(cwd, git);
+  // Read the raw `origin` URL instead of `repo.remote`: `normaliseRemote` strips SCP userinfo
+  // aggressively and can turn a non-GitHub remote containing `@github.com:` into `ssh://github.com/...`.
+  const remote = git(["remote", "get-url", "origin"], { cwd, timeoutMs: GIT_TIMEOUT_MS });
+  const raw = remote.status === 0 ? remote.stdout.trim() : "";
+  return { repoKey: repo.key, ...(raw === "" ? {} : { origin: raw }) };
 }
 
 function callsOf(db: Database, runId: string): CallSource[] {

@@ -3,6 +3,7 @@
  * (docs/ledger-api.md). No file, database or network access; every field is rebuilt from closed
  * values or short safe text, so paths, branches, SHAs, finding text and credentials never ride along.
  */
+import { UsageError } from "../config";
 import { PROVIDER_AUTHS } from "../providers/types";
 
 export const INGEST_SCHEMA = 1;
@@ -16,7 +17,8 @@ export const PROJECT_KEY_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 export const MACHINE_LABEL_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const VERSION_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._+-]{0,39}$/;
 const EFFORT_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]{0,19}$/;
-const GITHUB_SEGMENT = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
+const GITHUB_OWNER = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
+const GITHUB_REPO = /^[A-Za-z0-9._-]{1,100}$/;
 const ISO_UTC = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/;
 
 export const FINDING_LEVELS = ["blocker", "fix", "consider", "info", "muted"] as const;
@@ -42,7 +44,7 @@ export interface ProjectSource {
   id: string;
   repo_key: string;
   name: string;
-  /** The repository's git `origin` URL; must normalize to a GitHub `owner/repo` slug. */
+  /** docs/ledger-api.md#local-run-sync-post-v1ingest */
   origin?: string;
 }
 export interface RunSource {
@@ -174,9 +176,9 @@ const isoUtc = (value: unknown): string | undefined => {
   return Number.isNaN(time) ? undefined : new Date(time).toISOString();
 };
 
-const safeSegment = (value: string): string | undefined => {
+const safeSegment = (value: string, pattern: RegExp): string | undefined => {
   const clean = value.replace(/\.git$/i, "");
-  if (clean === "" || clean === "." || clean === ".." || !GITHUB_SEGMENT.test(clean)) return undefined;
+  if (clean === "" || clean === "." || clean === ".." || !pattern.test(clean)) return undefined;
   return clean;
 };
 
@@ -184,7 +186,7 @@ const safeSegment = (value: string): string | undefined => {
 export function extractGithubRepository(origin: string): string | undefined {
   const raw = origin.trim();
   if (raw === "") return undefined;
-  const scp = raw.match(/^(?:[^@\s/]+@)?github\.com:([^?#]+)$/i);
+  const scp = raw.match(/^(?:[^@\s/:]+@)?github\.com:([^?#]+)$/i);
   if (scp) {
     const parts = scp[1]!.replace(/\/+$/, "").split("/");
     return parts.length === 2 ? githubSlug(parts[0]!, parts[1]!) : undefined;
@@ -200,9 +202,19 @@ export function extractGithubRepository(origin: string): string | undefined {
   return parts.length === 2 ? githubSlug(parts[0]!, parts[1]!) : undefined;
 }
 
+export function requireGithubRepository(origin: string | undefined): string {
+  const repository = typeof origin === "string" ? extractGithubRepository(origin) : undefined;
+  if (repository === undefined) {
+    throw new UsageError(
+      "This repository has no GitHub origin remote (owner/repo): only GitHub repositories linked on your ledger account can be synced.",
+    );
+  }
+  return repository;
+}
+
 function githubSlug(owner: string, repo: string): string | undefined {
-  const a = safeSegment(owner);
-  const b = safeSegment(repo);
+  const a = safeSegment(owner, GITHUB_OWNER);
+  const b = safeSegment(repo, GITHUB_REPO);
   return a && b ? `${a}/${b}` : undefined;
 }
 
@@ -246,8 +258,7 @@ function ingestFindings(findings: readonly FindingSource[]): IngestFindings {
 
 function ingestProject(project: ProjectSource): IngestProject | undefined {
   if (!PROJECT_KEY_PATTERN.test(project.repo_key)) return undefined;
-  const repository = typeof project.origin === "string" ? extractGithubRepository(project.origin) : undefined;
-  if (repository === undefined) return undefined;
+  const repository = requireGithubRepository(project.origin);
   return {
     key: project.repo_key,
     name: displayName(project.name ?? project.repo_key),

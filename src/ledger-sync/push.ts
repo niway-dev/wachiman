@@ -1,17 +1,10 @@
-/**
- * `wachiman ledger push` (alias `wachiman sync`): uploads finished local runs for the current
- * linked GitHub repository from `<home>/usage.sqlite` in idempotent `POST /v1/ingest` batches.
- * Strictly on-demand: never called automatically after a review or ask. Refuses non-GitHub
- * repositories locally before any network request, refuses redirects, keeps the token out of
- * errors, honors `Retry-After` on 429/503, and marks `uploaded_at` only for confirmed run ids.
- * SQLite and the usage modules are loaded dynamically so Actions never imports them.
- */
+/** `wachiman ledger push` (alias `wachiman sync`) client for `POST /v1/ingest` (docs/ledger-api.md). */
 import { UsageError } from "../config";
 import { resolveCredentials } from "../ledger-read/credentials";
 import { usageDataAllowed } from "../tracking";
 import { readSyncConfig, validateMachineLabel } from "./config";
 import { markUploaded, readUsage, resolveCurrentCheckout, usagePath, type CurrentCheckout } from "./db";
-import { buildIngestBatches, extractGithubRepository, MAX_CALLS_PER_RUN, type CallSource, type IngestRequest } from "./payload";
+import { buildIngestBatches, MAX_CALLS_PER_RUN, requireGithubRepository, type CallSource, type IngestRequest } from "./payload";
 
 export const INGEST_PATH = "/v1/ingest";
 export const INGEST_TIMEOUT_MS = 30_000;
@@ -26,7 +19,6 @@ export interface PushDeps {
   fetch: FetchFn;
   now: () => Date;
   sleep: (ms: number) => Promise<void>;
-  /** Resolve the current git repository and its `origin` remote; defaults to `process.cwd()`. */
   currentCheckout?: () => CurrentCheckout;
 }
 
@@ -145,7 +137,7 @@ async function postBatch(credentials: { url: string; token: string }, request: I
         throw new Error("the ledger refused the upload (403 forbidden): a read-only token cannot push; connect a sync-scoped token.");
       }
       throw new Error(
-        `the ledger refused the upload (403${reason ? ` ${reason}` : ""}): check that your sync token is valid and this repository is linked and approved on your ledger account.`,
+        "the ledger refused the upload (403): check that your sync token is valid and this repository is linked and approved on your ledger account.",
       );
     }
     if (response.status >= 300 && response.status < 400) throw new Error(REDIRECT_MESSAGE(credentials.url));
@@ -184,12 +176,7 @@ export async function pushUsage(
 ): Promise<PushResult> {
   if (options.machine !== undefined) validateMachineLabel(options.machine);
   const checkout = (deps.currentCheckout ?? resolveCurrentCheckout)();
-  const repository = checkout.origin ? extractGithubRepository(checkout.origin) : undefined;
-  if (!repository) {
-    throw new UsageError(
-      "This repository has no GitHub origin remote (owner/repo): only GitHub repositories linked on your ledger account can be synced.",
-    );
-  }
+  const repository = requireGithubRepository(checkout.origin);
   const config = readSyncConfig(home);
   const loaded = await readUsage(home, { repoKey: checkout.repoKey, origin: checkout.origin! });
   const label = options.machine ?? config.machineLabel;

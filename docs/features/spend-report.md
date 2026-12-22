@@ -91,8 +91,9 @@ Commands for users: [`ledger`](../cli.md#ledger) and
   from `local`/`loop`/`ask`. *Rejected:* sending on connect or by default (contradicts the read-only
   default); post-run auto-sync hooks and `--all` / `--all-projects` sweeps (risk sweeping unapproved
   or personal repositories in the background); accepting repositories without a linked GitHub
-  `owner/repo` (the ledger refuses them with `403 not_linked` and the CLI refuses locally first); a
-  second credential store or OAuth device flow (reuses `~/.wachiman/ledger/credentials.json`, mode
+  `owner/repo` (the CLI refuses missing or non-GitHub `origin` remotes locally before any request,
+  and the ledger refuses unlinked or unapproved GitHub repositories with `403 not_linked`, storing
+  nothing); a second credential store or OAuth device flow (reuses `~/.wachiman/ledger/credentials.json`, mode
   0600, while read-only tokens get `403 forbidden` on write); uploading `history/*.json` run files
   (they quote code; the always-on `usage.sqlite` holds only figures and names); the dashboard
   calling the ledger live (breaks the offline page with no request and no script, and needs network

@@ -161,7 +161,11 @@ function pushSummary(result: PushSummary): string {
   const dropped = result.droppedCalls > 0 ? `, ${result.droppedCalls} call(s) past the per-run limit skipped` : "";
   if (result.dryRun)
     return `Dry run: ${counts} for ${result.repository} would be sent in ${batches}${skipped}${dropped}; nothing was sent.\n`;
-  if (result.batches === 0) return `Nothing to push: no finished local runs for ${result.repository}.\n`;
+  if (result.batches === 0) {
+    if (result.skipped > 0)
+      return `Nothing to push: ${noun(result.skipped, "finished local run")} for ${result.repository} skipped (missing or unsafe ingest fields).\n`;
+    return `Nothing to push: no finished local runs for ${result.repository}.\n`;
+  }
   return `Pushed ${result.confirmed} of ${counts} for ${result.repository} in ${batches} to account ${result.account ?? "unknown"}: ${result.accepted} accepted, ${result.updated} updated, ${result.duplicate} duplicate${skipped}${dropped}.\n`;
 }
 

@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { UsageError } from "../config";
-import { spawnGit } from "../evidence";
+import { spawnGit, type GitRunner } from "../evidence";
 import { credentialsPath, writeCredentials } from "../ledger-read/credentials";
 import { parseLedgerArgs, runLedger } from "../ledger-read/command";
 import { parseLocalArgs, runLocal } from "../local";
@@ -53,7 +53,7 @@ function fixture({ runs = 1, monorepoChild = false }: FixtureOptions = {}) {
     SECRET_PATH,
     AT,
   ]);
-  // A second repository (even with legacy send = 1) must never be swept by a push from `shop`.
+  // docs/features/spend-report.md#decisions
   db.run(
     "insert into projects (id, repo_key, root, name, upload_id, send, created_at) values ('p-other', 'personal-87654321', '', 'personal', 'u-2', 1, ?)",
     [AT],
@@ -139,11 +139,21 @@ const deps = (
   currentCheckout: () => checkout,
 });
 
-function initGitDir(origin?: string): string {
-  const dir = tempDir("wachiman-git-sync-");
-  expect(spawnGit(["init", "-q"], { cwd: dir, timeoutMs: 5000 }).status).toBe(0);
-  if (origin !== undefined) expect(spawnGit(["remote", "add", "origin", origin], { cwd: dir, timeoutMs: 5000 }).status).toBe(0);
-  return dir;
+function fakeGitFor(commonDir: string | null, origin?: string): GitRunner {
+  return (args) => {
+    const key = args.join(" ");
+    if (key === "rev-parse --git-common-dir") {
+      return commonDir === null
+        ? { status: 128, stdout: "", stderr: "not a git repository" }
+        : { status: 0, stdout: `${commonDir}\n`, stderr: "" };
+    }
+    if (key === "remote get-url origin") {
+      return origin === undefined
+        ? { status: 2, stdout: "", stderr: "error: No such remote 'origin'" }
+        : { status: 0, stdout: `${origin}\n`, stderr: "" };
+    }
+    return { status: 1, stdout: "", stderr: `unexpected git args: ${key}` };
+  };
 }
 
 describe("ledger push", () => {
@@ -198,17 +208,16 @@ describe("ledger push", () => {
     expect(f.requests[0]!.body!.runs.map((r) => r.id).sort()).toEqual(["r-1", "r-failed", "r-sub"]);
   });
 
-  test("refuses locally with UsageError before any network call when origin is missing or non-GitHub", async () => {
+  test("refuses locally with UsageError before any network call when origin is missing, non-GitHub, or SCP-spoofed", async () => {
     const { home } = fixture();
-    const noOriginRepo = initGitDir();
-    const gitlabRepo = initGitDir("https://gitlab.com/acme/shop.git");
-    for (const dir of [noOriginRepo, gitlabRepo]) {
+    const dir = tempDir("wachiman-git-sync-");
+    for (const origin of [undefined, "https://gitlab.com/acme/shop.git", "mirror.example:git@github.com:acme/shop.git"]) {
       const f = fakeFetch(() => ok([]));
       const pushDeps: PushDeps = {
         fetch: f.fn,
         now: () => NOW,
         sleep: async () => {},
-        currentCheckout: () => resolveCurrentCheckout(dir),
+        currentCheckout: () => resolveCurrentCheckout(dir, fakeGitFor(dir, origin)),
       };
       await expect(pushUsage(home, {}, {}, pushDeps)).rejects.toBeInstanceOf(UsageError);
       await expect(pushUsage(home, {}, { dryRun: true }, pushDeps)).rejects.toBeInstanceOf(UsageError);
@@ -225,7 +234,7 @@ describe("ledger push", () => {
       fetch: f.fn,
       now: () => NOW,
       sleep: async () => {},
-      currentCheckout: () => resolveCurrentCheckout(nonGitDir),
+      currentCheckout: () => resolveCurrentCheckout(nonGitDir, fakeGitFor(null)),
     };
     await expect(pushUsage(home, {}, {}, pushDeps)).rejects.toBeInstanceOf(UsageError);
     await expect(pushUsage(home, {}, { dryRun: true }, pushDeps)).rejects.toBeInstanceOf(UsageError);
@@ -254,9 +263,31 @@ describe("ledger push", () => {
     );
     expect(code).toBe(0);
     expect(f.requests).toHaveLength(0);
-    expect(out.join("")).toContain("Nothing to push");
-    expect(out.join("")).toContain("acme/other");
+    expect(out.join("")).toContain("Nothing to push: no finished local runs for acme/other.");
     expect(query(home, "select count(*) as n from runs where uploaded_at is not null")[0]!.n).toBe(0);
+  });
+
+  test("reports skipped runs explicitly when every pending run for the current repository fails payload validation", async () => {
+    const { home } = fixture({ runs: 0 });
+    const db = new Database(join(home, "usage.sqlite"));
+    db.run("delete from runs where project_id = 'p-1'");
+    db.run(
+      `insert into runs (id, project_id, machine_id, command, target_kind, wachiman_version, provider, credential,
+                         state, stop, cost_usd, started_at, ended_at)
+       values ('bad id/path', 'p-1', 'm-1', 'local', 'branch', '2.0.0-beta.5', 'claude-code', 'subscription', 'complete', 'complete', 0.1, ?, ?)`,
+      [AT, AT],
+    );
+    db.close();
+    const f = fakeFetch(() => ok([]));
+    const out: string[] = [];
+    const code = await runLedger(
+      { action: "push" },
+      { WACHIMAN_HOME: home },
+      { stdout: (t) => out.push(t), stderr: () => {}, push: deps(f.fn) },
+    );
+    expect(code).toBe(0);
+    expect(f.requests).toHaveLength(0);
+    expect(out.join("")).toContain("1 finished local run for acme/shop skipped");
   });
 
   test("only ids confirmed by the answer are marked, and the rest are sent again", async () => {
@@ -345,7 +376,8 @@ describe("ledger push", () => {
   test("403 forbidden (read-only token) and generic 403 stay distinct from not_linked without leaking the token", async () => {
     for (const [body, mustMatch] of [
       [{ reason: "forbidden", detail: "read-only" }, /403 forbidden.*read-only.*sync-scoped/i],
-      ["plain text", /403.*sync token.*linked and approved/i],
+      [{ reason: TOKEN, detail: TOKEN }, /403\): check that your sync token/i],
+      ["plain text", /403\): check that your sync token.*linked and approved/i],
     ] as const) {
       const { home } = fixture();
       const f = fakeFetch(() =>
@@ -515,7 +547,6 @@ describe("CLI push, sync-config and no auto-sync", () => {
       const url = `http://127.0.0.1:${server.port}`;
       writeCredentials(home, { url, token: TOKEN });
       writeSyncConfig(home, {});
-      // Even a legacy sync.json with auto:true and mode:"all" must never trigger a request from local or ask.
       writeFileSync(syncConfigPath(home), JSON.stringify({ mode: "all", auto: true, machineLabel: "laptop-1" }));
       const provider: ProviderAdapter = {
         name: "claude-code",
@@ -566,7 +597,6 @@ describe("CLI push, sync-config and no auto-sync", () => {
       expect(hits).toEqual([]);
       expect(query(home, "select count(*) as n from runs where state = 'complete'")[0]!.n).toBe(2);
       expect(query(home, "select count(*) as n from runs where uploaded_at is not null")[0]!.n).toBe(0);
-      // Explicit push uploads those 2 runs on demand.
       const pushed = await pushUsage(
         home,
         env,
