@@ -1,7 +1,7 @@
 ---
 title: Spend ledger
 description: The optional daily and weekly dollar limit across an account's repositories, the account model behind it, and how a run reserves and settles with the spend ledger service.
-lastVerified: 2026-12-14
+lastVerified: 2026-12-22
 paths:
   - src/ledger.ts
   - src/cost.ts
@@ -38,6 +38,12 @@ contract in [ledger-api.md](../ledger-api.md). Evidence: [record](../research/20
    or 0 (`notice`) as `limit_mode` says (`src/cli.ts`).
 6. After the last call, `spendSettle` sends the spent amount and the per-call numbers. The ledger's
    signed receipt goes into the footer.
+7. **Laptop runs are uploaded separately and never count against a limit.** A developer may connect
+   a sync-scoped token and run `wachiman ledger push`/`sync` (or opt in to auto sync after `local`/`ask`/`loop` rounds
+   when `DO_NOT_TRACK` is unset) to send finished laptop runs from `usage.sqlite` to `POST /v1/ingest`.
+   The ledger stores them as `source: "local"`; they never count against the daily or weekly CI spend
+   limits, and `GET /v1/entries` may return them beside Actions entries with the additive `source`
+   field ([ledger-api.md](../ledger-api.md#local-run-sync-post-v1ingest)).
 
 ## Modes & flags
 
@@ -107,9 +113,16 @@ contract in [ledger-api.md](../ledger-api.md). Evidence: [record](../research/20
 - **A limit refusal turns the job red by default.** A previous limiter "just passed" unseen. *Rejected:* a
   green job with only a comment; `notice` stays for repositories with a required check. *Reopen when:* the
   owner drops the requirement that an overrun must be visible in the pipeline.
-- **Only GitHub Actions jobs reserve.** A laptop has no OIDC token, and its `WACHIMAN_LEDGER_URL` is
-  the read side (`wachiman ledger`). *Rejected:* reserving from a laptop. *Reopen when:* the ledger can
-  verify a person's identity for a local run.
+- **Only GitHub Actions jobs reserve.** A laptop has no OIDC token; its `WACHIMAN_LEDGER_URL` is
+  used for reading entries and, only when the developer explicitly connects a sync token and enables
+  push, uploading finished runs to `POST /v1/ingest`. Uploaded local runs never count against the
+  limit. *Rejected:* reserving from a laptop; counting uploaded local runs against the CI limit
+  (would mix a laptop's spend into the shared Actions budget). *Reopen when:* the ledger can verify
+  a person's identity for a local run, or a local run needs its own hard limit.
+- **Local runs are marked `source: "local"` and excluded from limits.** The read side can keep
+  laptop and Actions figures side by side without double-counting or shrinking the CI limit.
+  *Rejected:* a separate local-only route or store. *Reopen when:* a ledger needs local spend to
+  enforce a limit, or the dashboard must read remote laptop runs from another machine.
 - **The hosted ledger's source is not in this repository; its contract is.** The service that gates
   reviews stays closed, and [ledger-api.md](../ledger-api.md) is what a consumer audits. *Rejected:* a
   public ledger directory. *Reopen when:* the owner publishes the source, or a second operator needs a
@@ -123,3 +136,6 @@ contract in [ledger-api.md](../ledger-api.md). Evidence: [record](../research/20
 - No receipt without a settle: if the settle call fails, the review is still posted, with no receipt, and
   the job summary says the reservation stays counted (`spendSettle`).
 - A cancelled run's reservation stays counted until a later attempt settles it: the ceiling's opposite bias.
+- Laptop ingest is explicit and opt-in: a read-only token is refused with 403, `DO_NOT_TRACK`
+  blocks uploads, and the bounded 10 s auto hook never changes stdout, the review result or exit
+  code (failures are swallowed or logged once on stderr).

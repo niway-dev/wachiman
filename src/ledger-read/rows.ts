@@ -6,8 +6,9 @@ import { mergeRanges, weekStart, type Limits, type Range, type SpendRow } from "
 import { listLedgerAccounts, readDayFile } from "./files";
 import type { LedgerEntry } from "./types";
 
-/** A finished run keeps its calls and its dollars; a hold (`reserved`, `unsettled`) is not spend and has no calls. */
-export function entryToRow(e: LedgerEntry): SpendRow {
+/** A finished run keeps its calls and its dollars; a hold (`reserved`, `unsettled`) is not spend and has no calls. Local entries are never Actions rows. */
+export function entryToRow(e: LedgerEntry): SpendRow | undefined {
+  if (e.source === "local") return undefined;
   const finished = e.state === "settled" || e.state === "unreserved";
   return {
     source: "actions",
@@ -45,9 +46,10 @@ export function readLedgerFromFiles(home: string, warn: (line: string) => void):
         continue;
       }
       for (const e of entries) {
-        if (seen.has(e.id)) continue;
+        const row = entryToRow(e);
+        if (!row || seen.has(e.id)) continue;
         seen.add(e.id);
-        rows.push(entryToRow(e));
+        rows.push(row);
       }
     }
   }

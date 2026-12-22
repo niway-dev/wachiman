@@ -130,7 +130,7 @@ its own posts in place. Some optional features write more, and
   local review or answer send one usage summary to `usage.wachiman-api.dev`. It never sends from
   GitHub Actions. `wachiman telemetry off` turns it off.
 - **A spend ledger, only if you set `ledger_url`.** The workflow then calls the ledger you
-  connected, and `wachiman ledger connect` stores a read token in `~/.wachiman/ledger/`. Remove
+  connected, and `wachiman ledger connect` stores a ledger token in `~/.wachiman/ledger/`. Remove
   that folder, and the `ledger_url` input, to stop.
 - **No issues, labels or releases.**
 - **No GitHub App, webhook or repository setting.** Comments come from the workflow's own token as
