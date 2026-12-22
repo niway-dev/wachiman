@@ -580,13 +580,16 @@ export function applyRepoSettings(
     delete next.effortAuto;
     next.effortSource = "file";
   }
-  if (next.squadSpecialist && next.squadSpecialist.provider === next.provider) {
-    // Same-provider specialist inheritance: see docs/features/adaptive-squad.md ("Role routing").
+  if (next.squadSpecialist) {
+    // Specialist inheritance across primary and roles: see docs/features/adaptive-squad.md ("Role routing").
     const modelExplicit = next.squadSpecialistModelExplicit === true;
     const effortExplicit = next.squadSpecialistEffortExplicit === true;
-    let model = modelExplicit ? next.squadSpecialist.model : next.model;
-    if (!modelExplicit && effortExplicit && next.squadSpecialist.provider === "opencode" && model.includes("#")) {
-      model = model.split("#", 1)[0]!;
+    let model = next.squadSpecialist.model;
+    if (next.squadSpecialist.provider === next.provider && !modelExplicit) {
+      model = next.model;
+      if (effortExplicit && next.squadSpecialist.provider === "opencode" && model.includes("#")) {
+        model = model.split("#", 1)[0]!;
+      }
     }
     next.squadSpecialist = {
       ...next.squadSpecialist,

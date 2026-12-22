@@ -366,6 +366,14 @@ describe("precedence: an explicit value beats the file, the file beats the defau
       opts(),
     );
     expect(explicit.squadSpecialist).toEqual({ provider: "claude-code", model: "claude-haiku-5-5", effort: "high" });
+    const cross = applyRepoSettings(local({ WACHIMAN_SQUAD_SPECIALIST_PROVIDER: "codex" }), file, opts());
+    expect(cross.squadSpecialist).toEqual({ provider: "codex", model: "gpt-6.1-sol", effort: "low" });
+    const crossExplicit = applyRepoSettings(
+      local({ WACHIMAN_SQUAD_SPECIALIST_PROVIDER: "codex", WACHIMAN_SQUAD_SPECIALIST_EFFORT: "high" }),
+      file,
+      opts(),
+    );
+    expect(crossExplicit.squadSpecialist?.effort).toBe("high");
   });
 
   test("doctor's view of the same rule", () => {
