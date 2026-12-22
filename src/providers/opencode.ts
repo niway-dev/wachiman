@@ -1155,12 +1155,15 @@ export class OpencodeProvider implements ProviderAdapter {
         }
         const version = probe.stdout.match(/\d+\.\d+\.\d+/)?.[0] ?? null;
         if (this.auth === "oauth-token") {
+          let importError: Error | undefined;
           try {
             importOpencodeAuthJson(this.binary, authJson!, { env, cwd: scratch });
           } catch (error) {
             const raw = error instanceof Error ? error.message : String(error);
-            throw new Error(this.leaksSecret([raw]) ? "opencode auth import failed" : raw, { cause: error });
+            // Never keep the secret-bearing original as `cause` when the message was redacted.
+            importError = this.leaksSecret([raw]) ? new Error("opencode auth import failed") : new Error(raw, { cause: error });
           }
+          if (importError !== undefined) throw importError;
         }
         let authEntries: unknown[] = [];
         if (this.auth !== "api-key") {

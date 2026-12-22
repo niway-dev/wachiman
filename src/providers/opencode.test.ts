@@ -1552,6 +1552,7 @@ exit 9`);
       })();
       expect(error?.message).toContain("opencode auth import failed");
       expect(error?.message).not.toContain("refresh-token-1234567890abcdef");
+      expect(error?.cause).toBeInstanceOf(Error);
       const leaking = stubBinary(`
 if [ "$1" = "--version" ]; then echo "2.6.6"; exit 0; fi
 if [ "$1" = "auth" ]; then echo "invalid import refresh-token-1234567890abcdef" >&2; exit 2; fi
@@ -1564,6 +1565,7 @@ exit 9`);
         }
       })();
       expect(leakError?.message).toBe("opencode auth import failed");
+      expect(leakError?.cause).toBeUndefined();
     } finally {
       if (saved === undefined) delete process.env.OPENCODE_AUTH_JSON;
       else process.env.OPENCODE_AUTH_JSON = saved;
