@@ -51,8 +51,8 @@ enough.
 | Features off | `-c agents.enabled=false` plus `--disable` for apps, browser use (three), computer use, daemon auto-start and updates, hooks, image generation, in-app browser, MCP connection sharing, multi-agent, plugin sharing, plugins, remote plugins, skill dependency install, shell snapshot, system proxy fallback, unified exec and unified exec tty | Network paths, other agents, daemons and code the branch controls | Each flag accepted by Codex `0.174.0` with `--strict-config`; each feature's effect not tested one by one |
 | No web search | `web_search="disabled"` | Network | Flag passed |
 | No rules or session files | `--ignore-rules`, `--ephemeral`, `--ignore-user-config` | Execpolicy files; transcripts left on the runner | Flags passed |
-| Time limit and command cap | `WACHIMAN_CALL_TIMEOUT_S` (default 900 s) per call, then `SIGKILL`, reported as `timeout`. `WACHIMAN_MAX_TURNS` (default 40) caps observed `command_execution` items: the adapter watches JSONL stdout incrementally and kills the child at command `maxTurns + 1`, reporting `terminalReason: "turns"` with `costKnown: false` while keeping completed-turn usage | A call that never ends, or one repeating commands past its turn budget; the command cap is a proxy for turns, not a dollar cap | Unit test; opt-in Linux sandbox test |
-| Key in output | `leaksSecret`: the exact key, its obfuscated forms (reversed, base64/base64url, hex, percent-encoded, split), or any `sk-…` shape anywhere in the answer | Posting the key | Unit test |
+| Time limit and command cap | `WACHIMAN_CALL_TIMEOUT_S` (default 900 s) per call, then `SIGKILL`, reported as `timeout`. `WACHIMAN_MAX_TURNS` (default 40) caps observed `command_execution` items: the adapter watches JSONL stdout incrementally and kills the child at command `maxTurns + 1`, reporting `terminalReason: "turns"` with `costKnown: false` while keeping completed-turn usage | A call that never ends, or one repeating commands past its turn budget; the command cap is a proxy for turns, not a dollar cap | Stub/unit tests for the command cap; opt-in Linux sandbox test for read-only isolation (not the command cap) |
+| Key in output | `leaksSecret` through `containsSecretValue`: the exact key or sign-in strings of 20+ characters and their obfuscated forms (reversed, base64/base64url, hex, percent/escaped, split/alphanumeric), or any `sk-…` shape anywhere in the answer | Posting the key | Unit test |
 
 ### Review instructions
 
@@ -81,7 +81,9 @@ shared `locatePrompt` in `src/providers/locate.ts`; Codex was not run for that c
 - **Codex's Linux sandbox was verified on a Linux host with `codex-cli 0.174.0`, not yet on GitHub
   runners.** The opt-in test (`WACHI_CODEX_LINUX_SANDBOX=1 bun test test/codex-sandbox-linux.test.ts`)
   drives the real binary against a local loopback mock (fake key, no external network) and proves
-  writes to the scratch work directory and head are blocked, outbound TCP is blocked, a planted
+  writes to the scratch work directory and head are blocked, TCP connections from the model's shell
+  are blocked (a loopback listener reachable by a control outside the sandbox is unreachable from
+  inside it; external outbound traffic is not separately exercised by this harness), a planted
   environment sentinel and the API key do not reach the model's shell (with `unified_exec_tty`
   disabled), and the head's planted `AGENTS.md` and `.agents/skills/` are not auto-loaded while a
   control started inside the head does load them. The workflow follow-up must still repeat the
@@ -123,7 +125,7 @@ What changes from the GitHub mode, and how it compares with
 | Transcript kept | No (`--no-session-persistence`) | No (`--ephemeral`, `history.persistence="none"`); the fresh home and its logs are removed after the call |
 | Telemetry | `DISABLE_TELEMETRY` and related variables | `analytics.enabled=false`, `feedback.enabled=false`, `otel.exporter="none"`, `otel.log_user_prompt=false`, `check_for_update_on_startup=false` (checked against Codex 0.174.0 with `--strict-config`) |
 | Spend cap per call | `--max-budget-usd` (soft) | **None.** Codex has no USD cap; a call is bounded by `WACHIMAN_CALL_TIMEOUT_S` and the observed command cap (`WACHIMAN_MAX_TURNS`) |
-| Leak check | The key and the Anthropic key shape | The `sk-` shape and every string of 20 characters or more in each `auth.json` lent or written back: the sandbox can read that file, and a ChatGPT token is not key-shaped. An encoded copy would pass |
+| Leak check | The key and the Anthropic key shape | `containsSecretValue` over the exact key and every string of 20 characters or more in each `auth.json` lent or written back (exact, reversed, base64/base64url, hex, percent/escaped, split/alphanumeric forms), plus the `sk-…` shape: the sandbox can read that file, and a ChatGPT token is not key-shaped. A novel encoding (e.g. a custom cipher) could pass |
 | Profiles | `--profile` | Refused: a profile is a Claude Code account |
 | `--verify` | The default verifier model | Defaults to `gpt-6.1-sol` (inheriting `WACHIMAN_MODEL` on same-provider runs, and the `.wachiman.yml` model when one is set); refuses non-Codex verifier models |
 
