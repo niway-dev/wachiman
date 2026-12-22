@@ -867,8 +867,7 @@ export function openLocalSession(p: {
 }): LocalSession {
   const { env, repoDir, deps } = p;
   const reviewRoles = p.reviewRoles === true;
-  // Only `wachiman local` needs stored roles and fallback; `ask`/`seed` keep working on a corrupt
-  // file or an unusable WACHIMAN_HOME, just as they did before role routing read config.json.
+  // Non-review sessions tolerate a bad config home; see docs/features/accounts.md ("Gotchas").
   const storedConfig = (() => {
     try {
       // Structural only: role routing reads shape, not Claude profile references, which `resolveLocalClaudeAccount` checks when needed.
