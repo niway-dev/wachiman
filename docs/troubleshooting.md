@@ -547,7 +547,7 @@ exits 1, not 2. That setting is available only in the CLI.
 
 ## Codex and the reusable workflow
 
-The reusable workflow installs only Claude Code, and it passes only `ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN`. The
+The reusable workflow installs Claude Code or OpenCode (`provider: opencode`) and does not install Codex or pass `OPENAI_API_KEY`. The
 `provider` input accepts any string and does not stop you from writing `codex`, but the run cannot
 work: the workflow never installs Codex and never passes `OPENAI_API_KEY`. If you set
 `provider: codex` and leave the default `model`, you get this first:

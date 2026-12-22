@@ -78,6 +78,37 @@ function describeSubscriptionRefusal(
   }
 }
 
+/** The messages for a call refused by OpenCode in CI (subscription export or API key). */
+function describeOpencodeRefusal(
+  head: string,
+  credential: ProviderAuth | undefined,
+  providerError: ProviderErrorClass | undefined,
+  api: string,
+): string | undefined {
+  if (credential === "oauth-token") {
+    switch (providerError) {
+      case "auth":
+        return `❌ ${head}: OpenCode refused the call: the subscription credentials in OPENCODE_AUTH_JSON were rejected. Replace the OPENCODE_AUTH_JSON secret (\`opencode auth export --standalone opencode\`).${api}`;
+      case "billing":
+        return `❌ ${head}: OpenCode refused the call on the OPENCODE_AUTH_JSON subscription: the subscription's usage limit or plan access stopped it. Wait for the limit to reset, then re-run this job; the review does not fall back to OPENCODE_API_KEY.${api}`;
+      case "rate_limit":
+        return `⏳ ${head}: OpenCode rate-limited the call on the OPENCODE_AUTH_JSON subscription. This is usually temporary.${api}`;
+      default:
+        return undefined;
+    }
+  }
+  switch (providerError) {
+    case "auth":
+      return `❌ ${head}: OpenCode refused the call: the API key was rejected. Check the OPENCODE_API_KEY secret.${api}`;
+    case "billing":
+      return `❌ ${head}: OpenCode refused the call: the account has no credit. Top up, then re-run this job. Check the OPENCODE_API_KEY secret.${api}`;
+    case "rate_limit":
+      return `⏳ ${head}: OpenCode rate-limited the call with the OPENCODE_API_KEY credential. This is usually temporary.${api}`;
+    default:
+      return undefined;
+  }
+}
+
 export function describeCall(call: CallSummary): string {
   const head = call.label;
   const estimate = isEstimate(call.credential);
@@ -91,6 +122,10 @@ export function describeCall(call: CallSummary): string {
 
   const said = quoted(call.errorText);
   const api = said ? ` API said: ${said}` : "";
+  if (call.provider === "opencode" && call.credential !== "subscription") {
+    const line = describeOpencodeRefusal(head, call.credential, call.providerError, api);
+    if (line) return line;
+  }
   if (call.credential === "oauth-token") {
     const line = describeTokenRefusal(head, call.providerError, api);
     if (line) return line;

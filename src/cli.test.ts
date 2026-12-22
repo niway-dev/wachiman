@@ -83,6 +83,54 @@ describe("cli", () => {
     expect(out.stderr).toContain("did not run");
   });
 
+  test("OpenCode CI shares one preflight cache across the primary, verifier and base-settings rebuilds", () => {
+    const bin = mkdtempSync(join(tmpdir(), "wachiman-opencode-bin-"));
+    const log = join(bin, "opencode-calls");
+    const base = "b".repeat(40);
+    const settings = "model: opencode-go/deepseek-v4.1-pro\nverifier_model: opencode-go/deepseek-v4.1-flash-fast\n";
+    const script = (name: string, body: string) => {
+      writeFileSync(join(bin, name), `#!/bin/sh\n${body}\n`);
+      chmodSync(join(bin, name), 0o755);
+    };
+    script(
+      "opencode",
+      `echo "$*" >> "${log}"
+case "$1" in
+  --version) echo "2.6.6"; exit 0;;
+  models) printf '%s\\n' 'opencode-go/deepseek-v4.1-flash' 'opencode-go/deepseek-v4.1-pro' 'opencode-go/deepseek-v4.1-flash-fast'; exit 0;;
+  auth) echo "api-key mode must not probe auth list" >&2; exit 1;;
+esac
+exit 9`,
+    );
+    const encoded = Buffer.from(settings, "utf8").toString("base64");
+    script(
+      "gh",
+      `case "$*" in
+  "api repos/o/r/pulls/1 --jq .base.sha") printf '%s\\n' "${base}"; exit 0;;
+  "api repos/o/r/contents/.wachiman.yml?ref=${base}") printf '%s\\n' '{"type":"file","encoding":"base64","content":"${encoded}"}'; exit 0;;
+esac
+echo "gh stopped after the base settings read" >&2
+exit 1`,
+    );
+    try {
+      const out = run(["review", "1"], {
+        PATH: `${bin}:${process.env.PATH ?? ""}`,
+        GH_TOKEN: "x",
+        GITHUB_REPOSITORY: "o/r",
+        WACHIMAN_PROVIDER: "opencode",
+        WACHIMAN_DRY_RUN: "1",
+        OPENCODE_API_KEY: "opencode-test-key-1234567890",
+      });
+      expect(out.code).not.toBe(0);
+      const calls = existsSync(log) ? readFileSync(log, "utf8").trim().split("\n") : [];
+      expect(calls.filter((line) => line === "--version")).toHaveLength(1);
+      expect(calls.filter((line) => line === "models --standalone")).toHaveLength(1);
+      expect(calls.some((line) => line.startsWith("auth "))).toBe(false);
+    } finally {
+      rmSync(bin, { recursive: true, force: true });
+    }
+  });
+
   test("a GitHub-mode review with a temporary HOME creates nothing under it", () => {
     const home = mkdtempSync(join(tmpdir(), "wachiman-gh-home-"));
     const bin = mkdtempSync(join(tmpdir(), "wachiman-gh-bin-"));

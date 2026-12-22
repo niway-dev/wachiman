@@ -49,8 +49,8 @@ sentence says otherwise. If an assumption does not hold for your repository, do 
   the user, project and local settings of the branch under review, and gives it no GitHub token in
   its environment. **Managed Claude Code settings on the runner still apply**, so a self-hosted
   runner with managed settings is unsupported until it is tested, and the claims stop
-  at the versions and checks listed under "What is unverified". They do not cover Codex (see
-  "Codex is not the workflow's provider" below). Each call has a spend cap, which for Claude Code
+  at the versions and checks listed under "What is unverified". They do not cover Codex or
+  OpenCode (see the sections below). Each call has a spend cap, which for Claude Code
   is soft: a call can overshoot it (see [docs/costs.md](docs/costs.md)).
   The one exception is `wachiman local --allow-web-fetch` on a developer's own machine: it adds
   `WebFetch`, so the agent may read web pages (at most 3 a call, by the prompt's instruction). It is
@@ -59,8 +59,10 @@ sentence says otherwise. If an assumption does not hold for your repository, do 
 - **The CLI holds the credentials.** It posts the review and posts nothing at all (it stops with an
   error) if any text it would post (the review body, its inline comments, thread replies, refusal
   notices and answers) contains any configured credential in the engine's environment
-  (`ANTHROPIC_API_KEY`, `CLAUDE_CODE_OAUTH_TOKEN`, `OPENAI_API_KEY`, `GH_TOKEN`, `GITHUB_TOKEN`,
-  `TYPESAFE_API_KEY`, `WACHIMAN_LEDGER_TOKEN`, `ACTIONS_ID_TOKEN_REQUEST_TOKEN`) — verbatim (for the
+  (`ANTHROPIC_API_KEY`, `CLAUDE_CODE_OAUTH_TOKEN`, `OPENAI_API_KEY`, `OPENCODE_API_KEY`, `GH_TOKEN`,
+  `GITHUB_TOKEN`, `TYPESAFE_API_KEY`, `WACHIMAN_LEDGER_TOKEN`, `ACTIONS_ID_TOKEN_REQUEST_TOKEN`),
+  plus, while an OpenCode adapter is active (provider, verifier, squad specialist or K9 provider),
+  every long secret string extracted from `OPENCODE_AUTH_JSON` — verbatim (for the
   active provider credential of any length, and for other engine environment credentials of at least
   12 characters) or in reversed, base64/base64url, hex, percent-/`\xNN`/`\uXXXX`-encoded, or
   whitespace-/punctuation-split form (for values of at least 12 characters) — or anything shaped like
@@ -104,10 +106,34 @@ sentence says otherwise. If an assumption does not hold for your repository, do 
   pinned version and checked against a SHA-256 before it is installed. By default that hash comes
   from the publisher's own manifest, so the check shows the download is intact, not that the
   publisher is trustworthy; a consumer can pin the hash itself (see
-  [docs/providers/claude-code.md](docs/providers/claude-code.md)).
+  [docs/providers/claude-code.md](docs/providers/claude-code.md)). The OpenCode binary is installed
+  from a pinned npm platform tarball at `registry.npmjs.org`; its integrity is checked against the
+  caller's `OPENCODE_SHA256` when set or npm's `dist.integrity` (SHA-512) otherwise before only
+  `package/bin/opencode` is extracted, and a missing or mismatching hash fails the job closed. As
+  with Claude Code, npm's metadata proves the download matches what was published, not that the
+  publisher is trustworthy (see
+  [docs/providers/opencode.md](docs/providers/opencode.md#ci-authentication-and-the-reusable-workflow)).
 
 This is not a sandbox. Managed Claude Code settings on the runner still apply, and self-hosted
 runners with managed settings are unsupported until tested.
+
+## OpenCode in CI
+
+The reusable workflow supports `provider: opencode` with two optional secrets. `OPENCODE_AUTH_JSON`
+is an OAuth export from `opencode auth export --standalone opencode` that selects
+`auth: "oauth-token"` and wins over `OPENCODE_API_KEY` with no fallback. Wachiman validates it as
+non-empty valid JSON and imports it per call with `opencode auth import --standalone` on stdin into
+a `0o700` scratch `XDG_DATA_HOME`, then deletes that scratch directory after preflight and in each
+call's `finally`; the export never enters child env, argv or error messages. With no export,
+`OPENCODE_API_KEY` selects `auth: "api-key"` and is forwarded only with fresh scratch
+`XDG_DATA_HOME`/`XDG_STATE_HOME`. Both credentials are covered by the outgoing secret guard
+(`OPENCODE_API_KEY`, and every long string extracted from `OPENCODE_AUTH_JSON`, verbatim or
+obfuscated). The hosted `ubuntu-latest` workflow path, including the installer and OpenCode's
+`/proc` deny rules, is **not yet verified**, nor is whether OpenCode rotates refresh tokens on use
+(if it does, a static export could need re-exporting after the first refresh). `wachiman-platform.yml` keeps its OIDC ledger guard:
+with a `ledger_url` and a job OIDC request token, `loadConfig` refuses `opencode` (only
+`claude-code` is accepted there). The footer's `ESTIMATE_NOTE` wording also remains the shared
+Claude wording.
 
 ## Codex is not the workflow's provider
 
