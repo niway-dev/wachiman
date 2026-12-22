@@ -27,6 +27,7 @@ import {
   expandReadDirs,
   extractJsonCandidates,
   findEscapingSymlinks,
+  formatDbSeedWarning,
   leaksKey,
   matchesSchema,
   MODEL_VARIANTS,
@@ -37,6 +38,7 @@ import {
   prettyModel,
   PRICES,
   readEvents,
+  reportSeedDiagnostics,
   schemaPrompt,
   seedIsolatedOpencodeDb,
   signedInAuthList,
@@ -1532,6 +1534,15 @@ exit 9`);
       [{ id: "opencode-go", connections: [[1]] }],
       [{ id: "opencode-go", connections: [{ status: "needs_auth" }] }],
       [{ id: "opencode-go", connections: [{ status: { status: "needs_auth" } }] }],
+      [{ id: "opencode-go", connections: [{ status: null }] }],
+      [{ id: "opencode-go", connections: [{ status: 42 }] }],
+      [{ id: "opencode-go", connections: [{ status: [] }] }],
+      [{ id: "opencode-go", connections: [{ status: {} }] }],
+      [{ id: "opencode-go", connections: [{ status: "" }] }],
+      [{ id: "opencode-go", connections: [{ status: "   " }] }],
+      [{ id: "opencode-go", connections: [{ status: { status: [] } }] }],
+      [{ id: "opencode-go", connections: [{ status: { status: null } }] }],
+      [{ id: "opencode-go", connections: [{ status: { status: "  " } }] }],
     ];
     for (const payload of rejected) {
       expect(() => new OpencodeProvider({ model: "deepseek-v4.1-flash", effort: "high", binary: authStub(payload) }).preflight()).toThrow(
@@ -1792,11 +1803,40 @@ describe("hardening fixes (DB isolation, JSON extraction, optional nulls, maxTur
     src.close();
     const dstDir = join(dstData, "opencode");
     mkdirSync(join(dstDir, "opencode.db-wal"), { recursive: true });
-    const errors: string[] = [];
-    expect(seedIsolatedOpencodeDb({ XDG_DATA_HOME: srcData }, dstData, (detail) => errors.push(detail))).toBe(false);
-    expect(errors).toHaveLength(1);
-    expect(errors[0]).toContain("cleanup also failed");
+    const calls: { detail: string; fellBack: boolean }[] = [];
+    expect(seedIsolatedOpencodeDb({ XDG_DATA_HOME: srcData }, dstData, (detail, fellBack) => calls.push({ detail, fellBack }))).toBe(false);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.fellBack).toBe(true);
+    expect(calls[0]!.detail).not.toContain("source opencode.db");
+    expect(calls[0]!.detail).toContain("cleanup failed");
+    expect(calls[0]!.detail).toContain("opencode.db-wal");
     expect(existsSync(join(dstDir, "opencode.db"))).toBe(false);
+  });
+
+  test("reportSeedDiagnostics emits one combined seed-and-cleanup diagnostic and a non-fallback cleanup-only diagnostic", () => {
+    const failed: { detail: string; fellBack: boolean }[] = [];
+    reportSeedDiagnostics(false, "disk full", ["close dst: EIO", "remove db: EACCES"], (detail, fellBack) =>
+      failed.push({ detail, fellBack }),
+    );
+    expect(failed).toEqual([{ detail: "disk full; cleanup failed: close dst: EIO; remove db: EACCES", fellBack: true }]);
+
+    const cleanupOnly: { detail: string; fellBack: boolean }[] = [];
+    reportSeedDiagnostics(true, undefined, ["close src: EIO"], (detail, fellBack) => cleanupOnly.push({ detail, fellBack }));
+    expect(cleanupOnly).toEqual([{ detail: "cleanup failed: close src: EIO", fellBack: false }]);
+
+    const clean: { detail: string; fellBack: boolean }[] = [];
+    reportSeedDiagnostics(true, undefined, [], (detail, fellBack) => clean.push({ detail, fellBack }));
+    reportSeedDiagnostics(false, "missing source", [], (detail, fellBack) => clean.push({ detail, fellBack }));
+    expect(clean).toEqual([{ detail: "missing source", fellBack: true }]);
+  });
+
+  test("formatDbSeedWarning only claims shared-database fallback when the seed actually fell back", () => {
+    const fellBack = formatDbSeedWarning("disk full", true);
+    expect(fellBack).toBe("opencode: could not seed isolated opencode.db (disk full); falling back to the shared user database.");
+    const cleanupOnly = formatDbSeedWarning("cleanup failed: close src: EIO", false);
+    expect(cleanupOnly).toBe("opencode: isolated opencode.db seeded, but cleanup failed (cleanup failed: close src: EIO).");
+    expect(cleanupOnly).not.toContain("shared user database");
+    expect(cleanupOnly).not.toContain("could not seed");
   });
 
   test("accepts optional nulls in structured output and selects the matching candidate past trailing braces", async () => {
@@ -2133,6 +2173,10 @@ exit 9`);
     expect(signedInAuthList('[{"id":"opencode-go","connections":[{"email":"me@example.com"}]}]')).toBe(true);
     expect(signedInAuthList('[{"id":"opencode-go","connections":[{"status":{"status":"needs_auth"}}]}]')).toBe(false);
     expect(signedInAuthList('[{"id":"opencode-go","connections":[{"status":"needs_auth"}]}]')).toBe(false);
+    expect(signedInAuthList('[{"id":"opencode-go","connections":[{"status":null}]}]')).toBe(false);
+    expect(signedInAuthList('[{"id":"opencode-go","connections":[{"status":42}]}]')).toBe(false);
+    expect(signedInAuthList('[{"id":"opencode-go","connections":[{"status":{"status":[]}}]}]')).toBe(false);
+    expect(signedInAuthList('[{"id":"opencode-go","connections":[{"status":""}]}]')).toBe(false);
     expect(signedInAuthList('[{"id":"opencode-go","connections":[null]}]')).toBe(false);
     expect(signedInAuthList('[{"id":"opencode-go","connections":["bad"]}]')).toBe(false);
     expect(signedInAuthList('[{"id":"opencode-go","connections":[[1]]}]')).toBe(false);

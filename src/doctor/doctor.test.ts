@@ -549,6 +549,9 @@ describe("providers row: local provider registry and role summary", () => {
       [{ id: "opencode-go", connections: [[1]] }],
       [{ id: "opencode-go", connections: [{ status: "needs_auth" }] }],
       [{ id: "opencode-go", connections: [{ status: { status: "needs_auth" } }] }],
+      [{ id: "opencode-go", connections: [{ status: null }] }],
+      [{ id: "opencode-go", connections: [{ status: 42 }] }],
+      [{ id: "opencode-go", connections: [{ status: { status: [] } }] }],
     ];
     for (const payload of rejected) {
       const m = machine({ opencodeVersion: "2.6.6", opencodeAuthList: payload });

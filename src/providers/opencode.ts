@@ -297,17 +297,19 @@ function removeSqliteFiles(dbPath: string, cleanupErrors: string[]): void {
  * through the `doorbell` column (`Agent not found: "wachiman-reviewer"`), and keeps archived review
  * diffs out of the user's database. Loads `bun:sqlite` lazily so GitHub Actions review paths never
  * pull SQLite into their static module closure. Returns `false` when no source database exists or
- * seeding fails, calling `onError` with the reason (and any cleanup failure) so callers can warn.
+ * seeding fails, calling `onError` once with the reason (and any cleanup failures) and whether the
+ * caller fell back to the shared database (`true`) or seeded the isolated database despite a
+ * cleanup failure (`false`) so callers can warn accurately.
  */
 export function seedIsolatedOpencodeDb(
   env: Record<string, string | undefined>,
   targetDataHome: string,
-  onError?: (detail: string) => void,
+  onError?: (detail: string, fellBack: boolean) => void,
 ): boolean {
   const dataRoot = env.XDG_DATA_HOME || join(env.HOME || homedir(), ".local", "share");
   const srcPath = join(dataRoot, "opencode", "opencode.db");
   if (!existsSync(srcPath)) {
-    onError?.(`source opencode.db not found at ${srcPath}`);
+    onError?.(`source opencode.db not found at ${srcPath}`, true);
     return false;
   }
   const dstDir = join(targetDataHome, "opencode");
@@ -318,6 +320,9 @@ export function seedIsolatedOpencodeDb(
   let srcInTransaction = false;
   let dstInTransaction = false;
   let dstStarted = false;
+  let seeded = false;
+  let seedError: string | undefined;
+  const cleanupErrors: string[] = [];
   try {
     const req = createRequire(import.meta.url);
     const { Database } = req("bun:sqlite") as { Database: SqliteDatabaseCtor };
@@ -330,10 +335,7 @@ export function seedIsolatedOpencodeDb(
         "SELECT sql FROM sqlite_master WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%' ORDER BY CASE type WHEN 'table' THEN 1 WHEN 'index' THEN 2 WHEN 'trigger' THEN 3 ELSE 4 END",
       )
       .all() as { sql: string }[];
-    if (ddl.length === 0) {
-      onError?.("source opencode.db has no schema tables");
-      return false;
-    }
+    if (ddl.length === 0) throw new Error("source opencode.db has no schema tables");
     const tables: { table: string; columns: string[]; rows: Record<string, unknown>[] }[] = [];
     for (const table of AUTH_DB_TABLES) {
       const exists = src.query("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(table);
@@ -358,23 +360,46 @@ export function seedIsolatedOpencodeDb(
     }
     dst.exec("COMMIT");
     dstInTransaction = false;
-    return true;
+    seeded = true;
   } catch (error) {
-    const seedError = error instanceof Error ? error.message : String(error);
-    const cleanupErrors: string[] = [];
-    if (dstInTransaction) rollbackSqlite(dst, cleanupErrors);
-    closeSqlite(dst, cleanupErrors);
-    dst = undefined;
-    if (dstStarted) removeSqliteFiles(dstPath, cleanupErrors);
-    onError?.(cleanupErrors.length > 0 ? `${seedError}; cleanup also failed: ${cleanupErrors.join("; ")}` : seedError);
-    return false;
+    seedError = error instanceof Error ? error.message : String(error);
   } finally {
-    const cleanupErrors: string[] = [];
+    if (!seeded && dstInTransaction) rollbackSqlite(dst, cleanupErrors);
+    if (dst) closeSqlite(dst, cleanupErrors);
+    if (!seeded && dstStarted) removeSqliteFiles(dstPath, cleanupErrors);
     if (srcInTransaction) rollbackSqlite(src, cleanupErrors);
-    closeSqlite(dst, cleanupErrors);
     closeSqlite(src, cleanupErrors);
-    if (cleanupErrors.length > 0) onError?.(`cleanup failed: ${cleanupErrors.join("; ")}`);
   }
+  reportSeedDiagnostics(seeded, seedError, cleanupErrors, onError);
+  return seeded;
+}
+
+/**
+ * Emits at most one seed diagnostic after cleanup finishes: a failed seed reports the seed error
+ * plus every cleanup failure with `fellBack = true`; a successful seed with cleanup failures reports
+ * only those failures with `fellBack = false`.
+ */
+export function reportSeedDiagnostics(
+  seeded: boolean,
+  seedError: string | undefined,
+  cleanupErrors: readonly string[],
+  onError?: (detail: string, fellBack: boolean) => void,
+): void {
+  if (!onError) return;
+  if (!seeded) {
+    const cleanup = cleanupErrors.length > 0 ? `cleanup failed: ${cleanupErrors.join("; ")}` : undefined;
+    const detail = [seedError ?? "unknown seed error", cleanup].filter(Boolean).join("; ");
+    onError(detail, true);
+  } else if (cleanupErrors.length > 0) {
+    onError(`cleanup failed: ${cleanupErrors.join("; ")}`, false);
+  }
+}
+
+/** Only a failed seed may claim the shared-database fallback; cleanup-only failures keep the isolated DB. */
+export function formatDbSeedWarning(detail: string, fellBack: boolean): string {
+  return fellBack
+    ? `opencode: could not seed isolated opencode.db (${detail}); falling back to the shared user database.`
+    : `opencode: isolated opencode.db seeded, but cleanup failed (${detail}).`;
 }
 
 /**
@@ -988,13 +1013,18 @@ function spawnSyncRetryTimeout(
   return first;
 }
 
-/** Whether a connection entry is malformed or explicitly reports that it needs authentication. */
-function connectionNeedsAuth(conn: unknown): boolean {
-  if (!conn || typeof conn !== "object" || Array.isArray(conn)) return true;
+/**
+ * Whether a connection entry can be used: malformed entries and explicit `needs_auth` statuses are
+ * rejected, while status-less legacy entries stay accepted.
+ */
+function isUsableConnection(conn: unknown): boolean {
+  if (!conn || typeof conn !== "object" || Array.isArray(conn)) return false;
+  if (!("status" in conn) || (conn as { status?: unknown }).status === undefined) return true;
   const status = (conn as { status?: unknown }).status;
-  if (status === "needs_auth") return true;
-  if (status && typeof status === "object" && !Array.isArray(status)) {
-    return (status as { status?: unknown }).status === "needs_auth";
+  if (typeof status === "string") return status.trim().length > 0 && status !== "needs_auth";
+  if (status !== null && typeof status === "object" && !Array.isArray(status)) {
+    const inner = (status as { status?: unknown }).status;
+    return typeof inner === "string" && inner.trim().length > 0 && inner !== "needs_auth";
   }
   return false;
 }
@@ -1009,7 +1039,7 @@ function isSignedInForProvider(entries: unknown[], targetModel: string): boolean
     if (!entry || typeof entry !== "object") return false;
     const { id, connections } = entry as { id?: unknown; connections?: unknown };
     if (typeof id !== "string" || !accepted.has(id) || !Array.isArray(connections) || connections.length === 0) return false;
-    return connections.some((conn) => !connectionNeedsAuth(conn));
+    return connections.some((conn) => isUsableConnection(conn));
   });
 }
 
@@ -1119,12 +1149,12 @@ export class OpencodeProvider implements ProviderAdapter {
       mkdirSync(xdgDataHome, { recursive: true });
       return { ...base, includeApiKey: true, xdgDataHome, xdgStateHome, xdgCacheHome };
     }
-    const isolated = seedIsolatedOpencodeDb(process.env, xdgDataHome, (detail) => {
-      if (this.warnedDbFallback) return;
-      this.warnedDbFallback = true;
-      (this.opts.warn ?? ((line: string) => process.stderr.write(`${line}\n`)))(
-        `opencode: could not seed isolated opencode.db (${detail}); falling back to the shared user database.`,
-      );
+    const isolated = seedIsolatedOpencodeDb(process.env, xdgDataHome, (detail, fellBack) => {
+      if (fellBack) {
+        if (this.warnedDbFallback) return;
+        this.warnedDbFallback = true;
+      }
+      (this.opts.warn ?? ((line: string) => process.stderr.write(`${line}\n`)))(formatDbSeedWarning(detail, fellBack));
     });
     return isolated ? { ...base, xdgDataHome, xdgStateHome, xdgCacheHome } : { ...base, xdgStateHome, xdgCacheHome };
   }
