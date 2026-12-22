@@ -715,6 +715,23 @@ export class OpencodeProvider implements ProviderAdapter {
     return { ...base, includeApiKey: true, xdgDataHome, xdgStateHome };
   }
 
+  /** Checks the signed-in subscription without needing the model list to succeed. */
+  private requireSubscriptionSignIn(env: Record<string, string>, cwd: string): void {
+    const auth = spawnSync(this.binary, ["auth", "list", "--standalone", "--format", "json"], {
+      encoding: "utf8",
+      env,
+      cwd,
+      timeout: AUTH_PROBE_TIMEOUT_MS,
+    });
+    if (auth.error || auth.status !== 0) {
+      const why = `${auth.error?.message ?? ""}${auth.stdout ?? ""}${auth.stderr ?? ""}`.trim().slice(-500);
+      throw new Error(`Cannot check opencode sign-in${why ? `: ${why}` : ""}. Run \`opencode auth login\` first.`);
+    }
+    if (!signedInAuthList(auth.stdout)) {
+      throw new Error("opencode is not signed in. Run `opencode auth login` first.");
+    }
+  }
+
   /** Changes the effort of every later call: the adaptive effort of a local run is known only once the diff is read. */
   setEffort(effort: Effort) {
     this.effort = effort;
@@ -744,22 +761,7 @@ export class OpencodeProvider implements ProviderAdapter {
         throw new Error(`The OpenCode binary "${this.binary}" did not run (--version): ${probe.error ?? probe.stderr}`);
       }
       this.version = probe.stdout.match(/\d+\.\d+\.\d+/)?.[0] ?? null;
-      if (this.auth === "subscription") {
-        // `opencode auth list` checks the sign-in without needing the model list to succeed.
-        const auth = spawnSync(this.binary, ["auth", "list", "--standalone", "--format", "json"], {
-          encoding: "utf8",
-          env,
-          cwd: scratch,
-          timeout: AUTH_PROBE_TIMEOUT_MS,
-        });
-        if (auth.error || auth.status !== 0) {
-          const why = `${auth.error?.message ?? ""}${auth.stdout ?? ""}${auth.stderr ?? ""}`.trim().slice(-500);
-          throw new Error(`Cannot check opencode sign-in${why ? `: ${why}` : ""}. Run \`opencode auth login\` first.`);
-        }
-        if (!signedInAuthList(auth.stdout)) {
-          throw new Error("opencode is not signed in. Run `opencode auth login` first.");
-        }
-      }
+      if (this.auth === "subscription") this.requireSubscriptionSignIn(env, scratch);
       const models = spawnSync(this.binary, ["models", "--standalone"], {
         encoding: "utf8",
         env,
