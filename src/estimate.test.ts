@@ -23,10 +23,12 @@ describe("estimateReview", () => {
     expect(e.usd).toBeCloseTo(1.28, 10);
   });
 
-  test("a model with no measurement is priced at the per-call cap", () => {
+  test("a model with no measurement is priced at the per-call cap, and DeepSeek models use measured batch averages", () => {
     const e = estimateReview(files, { ...opts, model: "gpt-6.1-sol" });
     expect(e.perBatchUsd).toBe(0.75);
     expect(e.usd).toBe(3);
+    expect(estimateReview(files, { ...opts, model: "opencode-go/deepseek-v4.1-flash" }).perBatchUsd).toBe(0.05);
+    expect(estimateReview(files, { ...opts, model: "opencode-go/deepseek-v4.1-flash-fast" }).perBatchUsd).toBe(0.15);
   });
 
   test("a cap lower than the measured figure wins", () => {

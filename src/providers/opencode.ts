@@ -21,12 +21,14 @@
  *     and denies `/proc/*`.
  *   - The child gets an environment built from an allowlist.
  */
+import { Database } from "bun:sqlite";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readdirSync, readlinkSync, realpathSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readlinkSync, realpathSync, rmSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import type { TokenUsage } from "../cost";
 import { containsSecretValue } from "../secrets";
+import { InterruptedError } from "./claude-code";
 import { classifyProviderError } from "./errors";
 import { CACHE_WRITE_MULTIPLIER, parsePrice, type Price } from "./codex";
 import { locatePrompt as locate } from "./locate";
@@ -52,9 +54,14 @@ const READ_TOOLS: readonly NeutralTool[] = ["read", "glob", "grep"];
 /** How long `opencode --version` may take in `preflight`. */
 const VERSION_PROBE_TIMEOUT_MS = 10_000;
 /** How long `opencode auth list` may take in `preflight`. */
-const AUTH_PROBE_TIMEOUT_MS = 15_000;
+const AUTH_PROBE_TIMEOUT_MS = 30_000;
 /** How long `opencode models` may take in `preflight`: it asks the network which models the account has. */
 const MODELS_PROBE_TIMEOUT_MS = 30_000;
+/** Backoff before retrying a transient OpenCode CLI failure (SQLite lock, empty response, or disappeared session agent). */
+const TRANSIENT_RETRY_DELAY_MS = 2_000;
+const TRANSIENT_ERROR_PATTERN = /failed to execute statement|response remained empty after|agent not found:/i;
+/** Tables copied read-only into each call's isolated SQLite database: schema migrations and sign-in credentials only, never session history or `env_secret`. */
+const AUTH_DB_TABLES = ["migration", "credential", "account", "control_account", "account_state"] as const;
 
 /**
  * USD per million tokens of the models this adapter has been set up for. Cached input is read at
@@ -62,8 +69,8 @@ const MODELS_PROBE_TIMEOUT_MS = 30_000;
  * dollars, and `opencode` reports tokens. These are API-equivalent figures: on a subscription nothing is billed.
  */
 export const PRICES: Record<string, Price> = {
-  "opencode-go/deepseek-v4.1-flash": { input: 0.12, cachedInput: 0.012, output: 0.48 },
-  "opencode-go/deepseek-v4.1-flash-fast": { input: 0.6, cachedInput: 0.06, output: 2.4 },
+  "opencode-go/deepseek-v4.1-flash": { input: 0.12, cachedInput: 0.0024, output: 0.48 },
+  "opencode-go/deepseek-v4.1-flash-fast": { input: 0.6, cachedInput: 0.012, output: 2.4 },
   "opencode-go/deepseek-v4-pro": { input: 1.74, cachedInput: 0.174, output: 3.48 },
   "opencode-go/gemini-4-argon": { input: 4.0, cachedInput: 0.4, output: 20.0 },
   "opencode-go/glm-5.3": { input: 0.56, cachedInput: 0.056, output: 1.76 },
@@ -209,6 +216,7 @@ export function buildChildEnv(
     includeApiKey?: boolean;
     xdgDataHome?: string;
     xdgStateHome?: string;
+    xdgCacheHome?: string;
   },
   platform: NodeJS.Platform = process.platform,
 ) {
@@ -244,14 +252,75 @@ export function buildChildEnv(
     if (apiKey !== undefined) child.OPENCODE_API_KEY = apiKey;
   }
   child.XDG_CONFIG_HOME = opts.xdgConfigHome;
+  if (opts.xdgDataHome !== undefined) child.XDG_DATA_HOME = opts.xdgDataHome;
+  if (opts.xdgStateHome !== undefined) child.XDG_STATE_HOME = opts.xdgStateHome;
+  if (opts.xdgCacheHome !== undefined) child.XDG_CACHE_HOME = opts.xdgCacheHome;
   child.OPENCODE_DISABLE_PROJECT_CONFIG = "1";
   child.OPENCODE_CONFIG_PROJECT_DISABLE = "1";
   child.OPENCODE_DISABLE_CLAUDE_CODE = "1";
   child.OPENCODE_DISABLE_CLAUDE_CODE_PROMPT = "1";
   child.OPENCODE_DISABLE_CLAUDE_CODE_SKILLS = "1";
   child.OPENCODE_DISABLE_AUTOUPDATE = "1";
+  child.OPENCODE_DISABLE_FILEWATCHER = "1";
   if (opts.configContent !== undefined) child.OPENCODE_CONFIG_CONTENT = opts.configContent;
   return child;
+}
+
+/**
+ * Seeds a tiny per-call SQLite database under `targetDataHome/opencode/opencode.db` containing the
+ * schema and only the auth/migration tables read from the user's `opencode.db`. Isolating each call
+ * prevents concurrent `--standalone` runs from colliding on `SQLITE_BUSY` (`Failed to execute
+ * statement`), stops a running `opencode serve --service` from hijacking live standalone sessions
+ * through the `doorbell` column (`Agent not found: "wachiman-reviewer"`), and keeps archived review
+ * diffs out of the user's database. Returns `false` when no readable source database exists.
+ */
+export function seedIsolatedOpencodeDb(env: Record<string, string | undefined>, targetDataHome: string): boolean {
+  const dataRoot = env.XDG_DATA_HOME || join(env.HOME || homedir(), ".local", "share");
+  const srcPath = join(dataRoot, "opencode", "opencode.db");
+  if (!existsSync(srcPath)) return false;
+  const dstDir = join(targetDataHome, "opencode");
+  mkdirSync(dstDir, { recursive: true, mode: 0o700 });
+  const dstPath = join(dstDir, "opencode.db");
+  let src: Database | undefined;
+  let dst: Database | undefined;
+  try {
+    src = new Database(srcPath, { readonly: true });
+    src.exec("PRAGMA busy_timeout = 5000");
+    dst = new Database(dstPath, { create: true });
+    chmodSync(dstPath, 0o600);
+    dst.exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = OFF;");
+    const ddl = src
+      .query(
+        "SELECT sql FROM sqlite_master WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%' ORDER BY CASE type WHEN 'table' THEN 1 WHEN 'index' THEN 2 WHEN 'trigger' THEN 3 ELSE 4 END",
+      )
+      .all() as { sql: string }[];
+    if (ddl.length === 0) return false;
+    for (const row of ddl) dst.exec(row.sql);
+    for (const table of AUTH_DB_TABLES) {
+      const exists = src.query("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(table);
+      if (!exists) continue;
+      const rows = src.query(`SELECT * FROM "${table}"`).all() as Record<string, unknown>[];
+      if (rows.length === 0) continue;
+      const cols = Object.keys(rows[0]!);
+      const placeholders = cols.map(() => "?").join(",");
+      const insert = dst.prepare(`INSERT INTO "${table}" (${cols.map((c) => `"${c}"`).join(",")}) VALUES (${placeholders})`);
+      for (const row of rows) insert.run(...cols.map((c) => row[c] as never));
+    }
+    return true;
+  } catch {
+    return false;
+  } finally {
+    try {
+      dst?.close();
+    } catch {
+      // ignore close errors during cleanup
+    }
+    try {
+      src?.close();
+    } catch {
+      // ignore close errors during cleanup
+    }
+  }
 }
 
 /**
@@ -415,7 +484,7 @@ export const locatePrompt = (prompt: string, repoDir: string, addDirs: string[])
 /** Appends the JSON Schema contract to a prompt when structured output is asked for. */
 export function schemaPrompt(prompt: string, outputSchema?: object): string {
   if (!outputSchema) return prompt;
-  return `${prompt}\n\nReturn ONLY a single valid JSON object conforming to this JSON Schema. Do not include markdown fences or commentary outside the JSON object:\n\n${JSON.stringify(outputSchema)}`;
+  return `${prompt}\n\nReturn ONLY a single valid JSON object conforming to this JSON Schema. Omit optional fields rather than setting them to null, include no extra keys, and do not include markdown fences or commentary outside the JSON object:\n\n${JSON.stringify(outputSchema)}`;
 }
 
 interface OpencodeTokens {
@@ -435,7 +504,7 @@ interface OpencodeEvent {
   error?: { type?: unknown; message?: unknown } | string;
 }
 
-const num = (value: unknown): number => (typeof value === "number" && Number.isFinite(value) ? value : 0);
+const num = (value: unknown): number => (typeof value === "number" && Number.isFinite(value) && value > 0 ? value : 0);
 
 /**
  * Folds the NDJSON stream into the final step's text, the tool uses, the steps and the summed
@@ -448,6 +517,7 @@ export function readEvents(stdout: string) {
   const allTexts: string[] = [];
   let lastTextEvent: string | undefined;
   let lastStepText: string | undefined;
+  let finalStepText: string | undefined;
   let toolUses = 0;
   let stepFinishes = 0;
   let lastStepFinishReason: string | undefined;
@@ -465,12 +535,15 @@ export function readEvents(stdout: string) {
     }
     if (event.type === "step_start") {
       currentStepTexts = [];
+      finalStepText = undefined;
     } else if (event.type === "text" && typeof event.part?.text === "string") {
       const text = event.part.text;
       currentStepTexts.push(text);
       allTexts.push(text);
       lastTextEvent = text;
-      lastStepText = currentStepTexts.join("");
+      const joined = currentStepTexts.join("");
+      lastStepText = joined;
+      finalStepText = joined;
     } else if (event.type === "tool_use") {
       toolUses++;
     } else if (event.type === "step_finish") {
@@ -478,11 +551,17 @@ export function readEvents(stdout: string) {
       lastStepFinishReason = event.part?.reason;
       const tokens = event.part?.tokens;
       if (tokens && typeof tokens === "object") {
-        hasUsage = true;
-        usage.input += num(tokens.input);
-        usage.output += num(tokens.output) + num(tokens.reasoning);
-        usage.cacheRead += num(tokens.cache?.read);
-        usage.cacheWrite += num(tokens.cache?.write);
+        const stepInput = num(tokens.input);
+        const stepOutput = num(tokens.output) + num(tokens.reasoning);
+        const stepCacheRead = num(tokens.cache?.read);
+        const stepCacheWrite = num(tokens.cache?.write);
+        if (stepInput + stepOutput + stepCacheRead + stepCacheWrite > 0) {
+          hasUsage = true;
+          usage.input += stepInput;
+          usage.output += stepOutput;
+          usage.cacheRead += stepCacheRead;
+          usage.cacheWrite += stepCacheWrite;
+        }
       }
     } else if (event.type === "error") {
       const err = event.error;
@@ -498,6 +577,7 @@ export function readEvents(stdout: string) {
   return {
     text: lastStepText || allTexts.join("") || undefined,
     lastStepText: lastStepText || undefined,
+    finalStepText: finalStepText || undefined,
     lastTextEvent: lastTextEvent || undefined,
     allText: allTexts.join("") || undefined,
     usage,
@@ -510,29 +590,36 @@ export function readEvents(stdout: string) {
 }
 
 /**
- * The answer as a JSON value when the model returned it as text. Tries the whole text, then the
- * last valid fenced block, then the last valid balanced `{ ... }` object after prose.
+ * Extracts every candidate JSON value from `text`, ordered from highest to lowest confidence:
+ * the whole trimmed text, line-anchored outermost fenced blocks (so code fences inside JSON strings
+ * do not split the outer fence), standard fenced blocks from last to first, and every top-level
+ * balanced `{ ... }` object from last to first (with quotes tracked only while inside `{ ... }`).
  */
-export function parseJsonText(text: string | undefined): unknown {
-  if (!text) return undefined;
+export function extractJsonCandidates(text: string | undefined): unknown[] {
+  if (!text) return [];
   const trimmed = text.trim();
-  if (!trimmed) return undefined;
-  try {
-    return JSON.parse(trimmed);
-  } catch {
-    // Try a fence or a JSON object inside prose.
-  }
+  if (!trimmed) return [];
+  const candidates: unknown[] = [];
+  const seen = new Set<string>();
+  const tryPush = (raw: string) => {
+    const piece = raw.trim();
+    if (!piece || seen.has(piece)) return;
+    seen.add(piece);
+    try {
+      candidates.push(JSON.parse(piece));
+    } catch {
+      // Not valid JSON.
+    }
+  };
+  tryPush(trimmed);
+  // Outermost line-anchored fence (handles nested ``` inside string fields like code suggestions).
+  const outerFence = trimmed.match(/^```(?:json)?[ \t]*\r?\n([\s\S]*)\r?\n```[ \t]*$/i);
+  if (outerFence?.[1] !== undefined) tryPush(outerFence[1]);
   const fenced: string[] = [];
   for (const match of trimmed.matchAll(/```(?:json)?\s*([\s\S]*?)\s*```/g)) {
     if (match[1] !== undefined) fenced.push(match[1]);
   }
-  for (let i = fenced.length - 1; i >= 0; i--) {
-    try {
-      return JSON.parse(fenced[i]!);
-    } catch {
-      // Keep looking at the previous fence.
-    }
-  }
+  for (let i = fenced.length - 1; i >= 0; i--) tryPush(fenced[i]!);
   const objects: string[] = [];
   let depth = 0;
   let start = -1;
@@ -546,7 +633,7 @@ export function parseJsonText(text: string | undefined): unknown {
       else if (ch === '"') inString = false;
       continue;
     }
-    if (ch === '"') {
+    if (ch === '"' && depth > 0) {
       inString = true;
     } else if (ch === "{") {
       if (depth === 0) start = i;
@@ -561,14 +648,16 @@ export function parseJsonText(text: string | undefined): unknown {
       }
     }
   }
-  for (let i = objects.length - 1; i >= 0; i--) {
-    try {
-      return JSON.parse(objects[i]!);
-    } catch {
-      // Keep looking at the previous object.
-    }
-  }
-  return undefined;
+  for (let i = objects.length - 1; i >= 0; i--) tryPush(objects[i]!);
+  return candidates;
+}
+
+/**
+ * The answer as a JSON value when the model returned it as text. Tries the whole text, then the
+ * last valid fenced block, then the last valid balanced `{ ... }` object after prose.
+ */
+export function parseJsonText(text: string | undefined): unknown {
+  return extractJsonCandidates(text)[0];
 }
 
 function deepEqual(a: unknown, b: unknown): boolean {
@@ -671,6 +760,146 @@ export function matchesSchema(value: unknown, schema: unknown): boolean {
   return true;
 }
 
+function schemaAllowsNull(schema: unknown): boolean {
+  if (!isPlainObject(schema)) return true;
+  if (Object.hasOwn(schema, "const") && schema.const === null) return true;
+  if (Array.isArray(schema.enum) && schema.enum.includes(null)) return true;
+  if (schema.type !== undefined) {
+    const types = Array.isArray(schema.type) ? schema.type : [schema.type];
+    if (types.includes("null")) return true;
+  }
+  if (Array.isArray(schema.anyOf) && schema.anyOf.some((sub) => schemaAllowsNull(sub))) return true;
+  if (Array.isArray(schema.oneOf) && schema.oneOf.some((sub) => schemaAllowsNull(sub))) return true;
+  return false;
+}
+
+/**
+ * Strips `null` values on optional object keys whose schema does not allow `null`. Prompt-driven
+ * models without native constrained decoding often emit `"disproof": null` or `"severity": null`
+ * instead of omitting optional keys; normalizing before validation prevents false rejections.
+ */
+export function stripOptionalNulls(value: unknown, schema: unknown): unknown {
+  if (!isPlainObject(schema)) return value;
+  if (Array.isArray(value)) {
+    if (schema.items === undefined) return value;
+    return value.map((item) => stripOptionalNulls(item, schema.items));
+  }
+  if (isPlainObject(value)) {
+    const required = new Set(Array.isArray(schema.required) ? schema.required.filter((k): k is string => typeof k === "string") : []);
+    const properties = isPlainObject(schema.properties) ? schema.properties : undefined;
+    const out: Record<string, unknown> = {};
+    for (const [key, entry] of Object.entries(value)) {
+      const propSchema = properties && Object.hasOwn(properties, key) ? properties[key] : undefined;
+      if (entry === null && !required.has(key) && propSchema !== undefined && !schemaAllowsNull(propSchema)) {
+        continue;
+      }
+      out[key] = propSchema !== undefined ? stripOptionalNulls(entry, propSchema) : entry;
+    }
+    return out;
+  }
+  return value;
+}
+
+function describeObjectMismatch(value: Record<string, unknown>, schema: Record<string, unknown>, path: string): string | undefined {
+  if (Array.isArray(schema.required)) {
+    for (const key of schema.required) {
+      if (typeof key === "string" && !Object.hasOwn(value, key)) return `${path}: missing required key "${key}"`;
+    }
+  }
+  const properties = isPlainObject(schema.properties) ? schema.properties : undefined;
+  if (properties) {
+    for (const [key, sub] of Object.entries(properties)) {
+      if (!Object.hasOwn(value, key)) continue;
+      const reason = describeSchemaMismatch(value[key], sub, `${path}.${key}`);
+      if (reason) return reason;
+    }
+  }
+  if (schema.additionalProperties === false) {
+    const extra = Object.keys(value).filter((key) => !properties || !Object.hasOwn(properties, key));
+    if (extra.length > 0) return `${path}: unexpected key "${extra[0]}"`;
+  }
+  return undefined;
+}
+
+function describeArrayMismatch(value: unknown[], schema: Record<string, unknown>, path: string): string | undefined {
+  if (typeof schema.minItems === "number" && value.length < schema.minItems) {
+    return `${path}: length ${value.length} < minItems ${schema.minItems}`;
+  }
+  if (typeof schema.maxItems === "number" && value.length > schema.maxItems) {
+    return `${path}: length ${value.length} > maxItems ${schema.maxItems}`;
+  }
+  if (schema.items !== undefined) {
+    for (let i = 0; i < value.length; i++) {
+      const reason = describeSchemaMismatch(value[i], schema.items, `${path}[${i}]`);
+      if (reason) return reason;
+    }
+  }
+  return undefined;
+}
+
+function resolveStructuredOutput(
+  sources: readonly string[],
+  fallbackTail: string | undefined,
+  schema: object,
+): { value?: unknown; diagnostic?: string } {
+  let firstParsed: unknown;
+  let sawCandidate = false;
+  for (const source of sources) {
+    for (const rawCandidate of extractJsonCandidates(source)) {
+      sawCandidate = true;
+      const normalized = stripOptionalNulls(rawCandidate, schema);
+      if (firstParsed === undefined) firstParsed = normalized;
+      if (matchesSchema(normalized, schema)) return { value: normalized };
+    }
+  }
+  if (sawCandidate) return { diagnostic: describeSchemaMismatch(firstParsed, schema) };
+  const tail = (fallbackTail ?? "").replace(/\s+/g, " ").trim().slice(-120);
+  return { diagnostic: tail ? `no JSON object found in final step (tail: "${tail}")` : "final step emitted no text" };
+}
+
+/** First concise schema violation path for diagnostics when `matchesSchema` returns `false`. */
+export function describeSchemaMismatch(value: unknown, schema: unknown, path = "$"): string | undefined {
+  if (!isPlainObject(schema)) return undefined;
+  if (Object.hasOwn(schema, "const") && !deepEqual(value, schema.const)) return `${path}: expected ${JSON.stringify(schema.const)}`;
+  if (Array.isArray(schema.enum) && !schema.enum.some((entry) => deepEqual(value, entry))) {
+    return `${path}: value ${JSON.stringify(value)} not in enum`;
+  }
+  if (schema.type !== undefined) {
+    const types = Array.isArray(schema.type) ? schema.type : [schema.type];
+    if (!types.some((type) => typeof type === "string" && matchesType(value, type))) {
+      const actual = value === null ? "null" : Array.isArray(value) ? "array" : typeof value;
+      return `${path}: expected ${types.join("|")}, got ${actual}`;
+    }
+  }
+  if (isPlainObject(value)) {
+    const reason = describeObjectMismatch(value, schema, path);
+    if (reason) return reason;
+  }
+  if (Array.isArray(value)) {
+    const reason = describeArrayMismatch(value, schema, path);
+    if (reason) return reason;
+  }
+  if (typeof value === "string") {
+    if (typeof schema.minLength === "number" && value.length < schema.minLength)
+      return `${path}: shorter than minLength ${schema.minLength}`;
+    if (typeof schema.maxLength === "number" && value.length > schema.maxLength)
+      return `${path}: longer than maxLength ${schema.maxLength}`;
+  }
+  if (typeof value === "number") {
+    if (typeof schema.minimum === "number" && value < schema.minimum) return `${path}: ${value} < minimum ${schema.minimum}`;
+    if (typeof schema.maximum === "number" && value > schema.maximum) return `${path}: ${value} > maximum ${schema.maximum}`;
+  }
+  if (!matchesSchema(value, schema)) return `${path}: failed schema constraint`;
+  return undefined;
+}
+
+export interface OpencodePreflightCache {
+  auth: OpencodeAuth;
+  version: string | null;
+  authEntries: unknown[];
+  modelLines: string[];
+}
+
 export function costOf(usage: TokenUsage | undefined, price: Price): number {
   if (!usage) return 0;
   const writeRate = price.cacheWrite ?? price.input * CACHE_WRITE_MULTIPLIER;
@@ -683,6 +912,40 @@ export function costOf(usage: TokenUsage | undefined, price: Price): number {
 export function leaksKey(texts: string[], secrets: readonly string[] = []) {
   return containsSecretValue(texts, secrets);
 }
+
+function spawnSyncRetryTimeout(
+  binary: string,
+  args: string[],
+  opts: { encoding: "utf8"; env: Record<string, string>; cwd: string; timeout: number },
+) {
+  const first = spawnSync(binary, args, opts);
+  const code = (first.error as NodeJS.ErrnoException | undefined)?.code;
+  if (code === "ETIMEDOUT") return spawnSync(binary, args, opts);
+  return first;
+}
+
+function isSignedInForProvider(entries: unknown[], targetModel: string): boolean {
+  const targetPrefix = targetModel.includes("/") ? targetModel.split("/", 1)[0] : "opencode-go";
+  const accepted =
+    targetPrefix === "opencode-go" || targetPrefix === "opencode"
+      ? new Set(["opencode", "opencode-go"])
+      : new Set([targetPrefix, "opencode", "opencode-go"]);
+  return entries.some((entry) => {
+    if (!entry || typeof entry !== "object") return false;
+    const { id, connections } = entry as { id?: unknown; connections?: unknown };
+    if (typeof id !== "string" || !accepted.has(id) || !Array.isArray(connections) || connections.length === 0) return false;
+    return connections.some((conn) => {
+      if (!conn || typeof conn !== "object") return true;
+      const status = (conn as { status?: { status?: unknown } }).status?.status;
+      return status !== "needs_auth";
+    });
+  });
+}
+
+const SLEEP = (ms: number) => new Promise<void>((resolvePromise) => setTimeout(resolvePromise, ms));
+
+const JSON_SYSTEM_PROMPT =
+  "You have read-only tools (read, glob, grep). Batch independent file reads and greps in parallel turns when exploring. When finished, respond with ONLY a single valid JSON object matching the requested schema: omit optional keys instead of setting them to null, include no extra keys, and do not wrap JSON in markdown fences.";
 
 export class OpencodeProvider implements ProviderAdapter {
   readonly name = "opencode";
@@ -705,6 +968,10 @@ export class OpencodeProvider implements ProviderAdapter {
       /** For tests: another executable. */
       binary?: string;
       warn?: (line: string) => void;
+      /** Shared probe cache between primary and verifier adapters so a session spawns preflight probes once. */
+      preflightCache?: { value?: OpencodePreflightCache };
+      /** Bounded retries for transient OpenCode CLI errors (SQLite lock, empty response, disappeared agent). Default 1. */
+      transientRetries?: number;
     },
   ) {
     this.auth = opts.auth ?? "subscription";
@@ -718,28 +985,17 @@ export class OpencodeProvider implements ProviderAdapter {
       xdgConfigHome,
       ...(configContent !== undefined ? { configContent } : {}),
     };
-    if (this.auth !== "api-key") return base;
     const xdgDataHome = join(scratch, "xdg-data");
     const xdgStateHome = join(scratch, "xdg-state");
-    mkdirSync(xdgDataHome, { recursive: true });
+    const xdgCacheHome = join(scratch, "xdg-cache");
     mkdirSync(xdgStateHome, { recursive: true });
-    return { ...base, includeApiKey: true, xdgDataHome, xdgStateHome };
-  }
-
-  private requireSubscriptionSignIn(env: Record<string, string>, cwd: string): void {
-    const auth = spawnSync(this.binary, ["auth", "list", "--standalone", "--format", "json"], {
-      encoding: "utf8",
-      env,
-      cwd,
-      timeout: AUTH_PROBE_TIMEOUT_MS,
-    });
-    if (auth.error || auth.status !== 0) {
-      const why = `${auth.error?.message ?? ""}${auth.stdout ?? ""}${auth.stderr ?? ""}`.trim().slice(-500);
-      throw new Error(`Cannot check opencode sign-in${why ? `: ${why}` : ""}. Run \`opencode auth login\` first.`);
+    mkdirSync(xdgCacheHome, { recursive: true });
+    if (this.auth === "api-key") {
+      mkdirSync(xdgDataHome, { recursive: true });
+      return { ...base, includeApiKey: true, xdgDataHome, xdgStateHome, xdgCacheHome };
     }
-    if (!signedInAuthList(auth.stdout)) {
-      throw new Error("opencode is not signed in. Run `opencode auth login` first.");
-    }
+    const isolated = seedIsolatedOpencodeDb(process.env, xdgDataHome);
+    return isolated ? { ...base, xdgDataHome, xdgStateHome, xdgCacheHome } : base;
   }
 
   /** Changes the effort of every later call: the adaptive effort of a local run is known only once the diff is read. */
@@ -760,48 +1016,83 @@ export class OpencodeProvider implements ProviderAdapter {
     if (this.auth === "api-key" && !(process.env.OPENCODE_API_KEY ?? "").trim()) {
       throw new Error("OPENCODE_API_KEY is not set. Set it, or unset WACHIMAN_OPENCODE_AUTH to use the signed-in `opencode` subscription.");
     }
-    const scratch = mkdtempSync(join(tmpdir(), "wachiman-preflight-opencode-"));
-    try {
-      const xdgConfigHome = join(scratch, "xdg-config");
-      mkdirSync(xdgConfigHome, { recursive: true });
-      const env = buildChildEnv(process.env, this.childEnvOpts(scratch, xdgConfigHome));
-      const probe = spawnSync(this.binary, ["--version"], {
-        encoding: "utf8",
-        env,
-        cwd: scratch,
-        timeout: VERSION_PROBE_TIMEOUT_MS,
-      });
-      if (probe.error || probe.status !== 0) {
-        throw new Error(`The OpenCode binary "${this.binary}" did not run (--version): ${probe.error ?? probe.stderr}`);
+    const target = baseModel(this.opts.model, this.auth);
+    let cached = this.opts.preflightCache?.value?.auth === this.auth ? this.opts.preflightCache.value : undefined;
+    if (!cached) {
+      const scratch = mkdtempSync(join(tmpdir(), "wachiman-preflight-opencode-"));
+      try {
+        const xdgConfigHome = join(scratch, "xdg-config");
+        mkdirSync(xdgConfigHome, { recursive: true });
+        const env = buildChildEnv(process.env, this.childEnvOpts(scratch, xdgConfigHome));
+        const probe = spawnSync(this.binary, ["--version"], {
+          encoding: "utf8",
+          env,
+          cwd: scratch,
+          timeout: VERSION_PROBE_TIMEOUT_MS,
+        });
+        if (probe.error || probe.status !== 0) {
+          throw new Error(`The OpenCode binary "${this.binary}" did not run (--version): ${probe.error ?? probe.stderr}`);
+        }
+        const version = probe.stdout.match(/\d+\.\d+\.\d+/)?.[0] ?? null;
+        let authEntries: unknown[] = [];
+        if (this.auth === "subscription") {
+          const auth = spawnSyncRetryTimeout(this.binary, ["auth", "list", "--standalone", "--format", "json"], {
+            encoding: "utf8",
+            env,
+            cwd: scratch,
+            timeout: AUTH_PROBE_TIMEOUT_MS,
+          });
+          if (auth.error || auth.status !== 0) {
+            const why = `${auth.error?.message ?? ""}${auth.stdout ?? ""}${auth.stderr ?? ""}`.trim().slice(-500);
+            throw new Error(`Cannot check opencode sign-in${why ? `: ${why}` : ""}. Run \`opencode auth login\` first.`);
+          }
+          let entries: unknown = [];
+          try {
+            entries = JSON.parse(auth.stdout);
+          } catch {
+            entries = [];
+          }
+          authEntries = Array.isArray(entries) ? entries : [];
+          if (!isSignedInForProvider(authEntries, target)) {
+            throw new Error("opencode is not signed in. Run `opencode auth login` first.");
+          }
+        }
+        const models = spawnSyncRetryTimeout(this.binary, ["models", "--standalone"], {
+          encoding: "utf8",
+          env,
+          cwd: scratch,
+          timeout: MODELS_PROBE_TIMEOUT_MS,
+        });
+        if (models.error || models.status !== 0) {
+          const why = `${models.error?.message ?? ""}${models.stdout ?? ""}${models.stderr ?? ""}`.trim().slice(-500);
+          throw new Error(`opencode could not list its models${why ? `: ${why}` : ""}.`);
+        }
+        const modelLines = (models.stdout ?? "")
+          .split("\n")
+          .map((line) => line.trim())
+          .filter(Boolean);
+        cached = { auth: this.auth, version, authEntries, modelLines };
+        if (this.opts.preflightCache) this.opts.preflightCache.value = cached;
+      } finally {
+        rmSync(scratch, { recursive: true, force: true });
       }
-      this.version = probe.stdout.match(/\d+\.\d+\.\d+/)?.[0] ?? null;
-      if (this.auth === "subscription") this.requireSubscriptionSignIn(env, scratch);
-      const models = spawnSync(this.binary, ["models", "--standalone"], {
-        encoding: "utf8",
-        env,
-        cwd: scratch,
-        timeout: MODELS_PROBE_TIMEOUT_MS,
-      });
-      if (models.error || models.status !== 0) {
-        const why = `${models.error?.message ?? ""}${models.stdout ?? ""}${models.stderr ?? ""}`.trim().slice(-500);
-        throw new Error(`opencode could not list its models${why ? `: ${why}` : ""}.`);
-      }
-      const lines = (models.stdout ?? "")
-        .split("\n")
-        .map((line) => line.trim())
-        .filter(Boolean);
-      const listed = new Set(lines);
-      const target = baseModel(this.opts.model, this.auth);
-      if (this.auth === "subscription" && target.startsWith("opencode-go/") && !lines.some((line) => line.startsWith("opencode-go/"))) {
-        throw new Error("The signed-in opencode account has no opencode-go models available; check your OpenCode Go subscription.");
-      }
-      if (!listed.has(target)) {
-        (this.opts.warn ?? ((line: string) => process.stderr.write(`${line}\n`)))(
-          `opencode: \`opencode models --standalone\` does not list "${target}"; the call will fail if opencode does not know it.`,
-        );
-      }
-    } finally {
-      rmSync(scratch, { recursive: true, force: true });
+    }
+    this.version = cached.version;
+    if (this.auth === "subscription" && !isSignedInForProvider(cached.authEntries, target)) {
+      throw new Error("opencode is not signed in. Run `opencode auth login` first.");
+    }
+    const listed = new Set(cached.modelLines);
+    if (
+      this.auth === "subscription" &&
+      target.startsWith("opencode-go/") &&
+      !cached.modelLines.some((line) => line.startsWith("opencode-go/"))
+    ) {
+      throw new Error("The signed-in opencode account has no opencode-go models available; check your OpenCode Go subscription.");
+    }
+    if (!listed.has(target)) {
+      (this.opts.warn ?? ((line: string) => process.stderr.write(`${line}\n`)))(
+        `opencode: \`opencode models --standalone\` does not list "${target}"; the call will fail if opencode does not know it.`,
+      );
     }
   }
 
@@ -822,7 +1113,22 @@ export class OpencodeProvider implements ProviderAdapter {
     }
     const unknown = request.allowedTools.filter((t) => !READ_TOOLS.includes(t));
     if (unknown.length > 0) throw new Error(`The OpenCode adapter only grants reads; asked for ${unknown.join(", ")}.`);
-    const readDirs = [request.cwd, ...request.addDirs];
+    // Filter out extra directories (e.g. `node_modules` packages from WACHIMAN_READ_DEPS) whose internal
+    // symlinks escape their root, while still hard-refusing any escaping symlink inside the reviewed head.
+    const safeAddDirs: string[] = [];
+    const warn = this.opts.warn ?? ((line: string) => process.stderr.write(`${line}\n`));
+    for (const dir of request.addDirs) {
+      const resolvedDir = resolve(dir);
+      if (
+        findEscapingSymlinks([dir]).length > 0 &&
+        findEscapingSymlinks([request.cwd, ...request.addDirs]).some((p) => isWithinRoot(resolve(p), resolvedDir))
+      ) {
+        warn(`opencode: skipping readable directory "${dir}" because it contains symlink(s) pointing outside allowed roots.`);
+        continue;
+      }
+      safeAddDirs.push(dir);
+    }
+    const readDirs = [request.cwd, ...safeAddDirs];
     const escaping = findEscapingSymlinks(readDirs);
     if (escaping.length > 0) {
       const preview = escaping.length > 3 ? `${escaping.slice(0, 3).join(", ")} (+${escaping.length - 3} more)` : escaping.join(", ");
@@ -830,6 +1136,37 @@ export class OpencodeProvider implements ProviderAdapter {
         `Refusing to run opencode: readable directory contains symlink(s) pointing outside the allowed roots (${preview}). OpenCode authorizes lexical paths before following symlinks.`,
       );
     }
+    const maxRetries = Math.max(0, this.opts.transientRetries ?? 1);
+    const totalTimeoutMs = request.timeoutMs ?? this.opts.timeoutMs ?? DEFAULT_CALL_TIMEOUT_S * 1000;
+    const overallStarted = Date.now();
+    for (let attempt = 0; ; attempt++) {
+      const result = await this.runOnce(
+        request,
+        request.prompt,
+        readDirs,
+        safeAddDirs,
+        Math.max(1000, totalTimeoutMs - (Date.now() - overallStarted)),
+      );
+      const elapsed = Date.now() - overallStarted;
+      const transient =
+        result.isError &&
+        result.terminalReason === "error" &&
+        result.errorText !== undefined &&
+        TRANSIENT_ERROR_PATTERN.test(result.errorText);
+      if (!transient || attempt >= maxRetries || elapsed + TRANSIENT_RETRY_DELAY_MS >= totalTimeoutMs * 0.75) {
+        return result;
+      }
+      await SLEEP(TRANSIENT_RETRY_DELAY_MS);
+    }
+  }
+
+  private async runOnce(
+    request: ProviderRequest,
+    prompt: string,
+    readDirs: string[],
+    safeAddDirs: string[],
+    timeoutMs: number,
+  ): Promise<ProviderResult> {
     const scratch = mkdtempSync(join(tmpdir(), "wachiman-review-opencode-"));
     try {
       const workDir = join(scratch, "work");
@@ -840,14 +1177,13 @@ export class OpencodeProvider implements ProviderAdapter {
         buildOpencodeConfig({
           readDirs: expandReadDirs(readDirs),
           maxTurns: request.maxTurns,
-          systemPrompt: request.outputSchema ? "Respond with only a single valid JSON object matching the requested schema." : undefined,
+          systemPrompt: request.outputSchema ? JSON_SYSTEM_PROMPT : undefined,
         }),
       );
-      const timeoutMs = request.timeoutMs ?? this.opts.timeoutMs ?? DEFAULT_CALL_TIMEOUT_S * 1000;
       const started = Date.now();
       const run = await spawnCapture(this.binary, buildOpencodeArgs({ model: this.opts.model, effort: this.effort, auth: this.auth }), {
         cwd: workDir,
-        input: schemaPrompt(locatePrompt(request.prompt, request.cwd, request.addDirs), request.outputSchema),
+        input: schemaPrompt(locatePrompt(prompt, request.cwd, safeAddDirs), request.outputSchema),
         env: buildChildEnv(process.env, this.childEnvOpts(scratch, xdgConfigHome, configContent)),
         maxBuffer: 256 * 1024 * 1024,
         timeoutMs,
@@ -855,6 +1191,9 @@ export class OpencodeProvider implements ProviderAdapter {
       });
       const durationMs = Date.now() - started;
       const timedOut = run.error?.code === "ETIMEDOUT";
+      if (!timedOut && (run.signal === "SIGINT" || run.signal === "SIGTERM")) {
+        throw new InterruptedError(`opencode was stopped by ${run.signal}`);
+      }
       if (!timedOut && run.error) {
         throw new Error(`opencode did not run (status ${run.status}): ${run.error}`);
       }
@@ -863,34 +1202,47 @@ export class OpencodeProvider implements ProviderAdapter {
       }
       const events = readEvents(run.stdout ?? "");
       const succeeded = !timedOut && run.status === 0 && events.errors.length === 0 && events.stepFinishes > 0;
-      let structuredOutput: unknown;
-      if (request.outputSchema && succeeded) {
-        for (const candidate of [events.lastStepText, events.lastTextEvent, events.allText]) {
-          const parsed = parseJsonText(candidate);
-          if (parsed !== undefined && matchesSchema(parsed, request.outputSchema)) {
-            structuredOutput = parsed;
-            break;
-          }
-        }
-      }
-      const isError = !succeeded || (request.outputSchema !== undefined && structuredOutput === undefined);
+      const resolved =
+        request.outputSchema && succeeded
+          ? resolveStructuredOutput(
+              [events.finalStepText, events.lastTextEvent].filter((s): s is string => Boolean(s)),
+              events.finalStepText ?? events.lastStepText,
+              request.outputSchema,
+            )
+          : undefined;
+      const structuredOutput = resolved?.value;
+      const schemaDiagnostic = resolved?.diagnostic;
+      const hitMaxTurns =
+        !timedOut &&
+        run.status === 0 &&
+        events.errors.length === 0 &&
+        request.maxTurns !== undefined &&
+        events.stepFinishes >= request.maxTurns &&
+        (request.outputSchema ? structuredOutput === undefined : events.lastStepFinishReason === "tool-calls");
+      const isError = !succeeded || hitMaxTurns || (request.outputSchema !== undefined && structuredOutput === undefined);
+      const terminalReason = timedOut ? "timeout" : hitMaxTurns ? "turns" : isError ? "error" : "success";
       const errorText =
-        isError && !timedOut
+        isError && !timedOut && !hitMaxTurns
           ? [
               ...events.errors,
               events.stepFinishes === 0 && events.errors.length === 0 && (run.status === 0 || !run.stderr?.trim())
                 ? "opencode ended without a step_finish event"
                 : undefined,
               succeeded && request.outputSchema && structuredOutput === undefined
-                ? "opencode did not return valid JSON matching the requested schema"
+                ? `opencode did not return valid JSON matching the requested schema${schemaDiagnostic ? ` (${schemaDiagnostic})` : ""}`
                 : undefined,
               run.stderr?.trim(),
+              !succeeded && events.errors.length === 0 && !run.stderr?.trim()
+                ? run.signal
+                  ? `opencode killed by ${run.signal}`
+                  : `opencode exited with status ${run.status}`
+                : undefined,
             ]
               .filter((s): s is string => Boolean(s))
               .join("\n")
               .slice(-2000) || undefined
           : undefined;
-      const providerError = errorText ? classifyProviderError(errorText) : undefined;
+      const providerError = !hitMaxTurns && errorText ? classifyProviderError(errorText) : undefined;
       return {
         structuredOutput,
         text: events.text,
@@ -899,9 +1251,9 @@ export class OpencodeProvider implements ProviderAdapter {
         costKnown: !timedOut && events.hasUsage,
         model: baseModel(this.opts.model, this.auth),
         usage: events.usage,
-        turns: events.stepFinishes > 0 ? events.stepFinishes : Math.max(1, events.toolUses),
+        turns: events.stepFinishes > 0 ? events.stepFinishes : events.toolUses,
         durationMs,
-        terminalReason: timedOut ? "timeout" : isError ? "error" : "success",
+        terminalReason,
         isError,
         ...(errorText ? { errorText } : {}),
         ...(providerError ? { providerError } : {}),

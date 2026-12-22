@@ -403,7 +403,11 @@ export const AUTO_PROVISIONAL_EFFORT: Effort = "medium";
 /** `WACHIMAN_EFFORT` and `effort:` in `.wachiman.yml` take this besides the efforts: pick the effort from the diff (src/adaptive-effort.ts). */
 export const EFFORT_AUTO = "auto";
 /** The providers whose effort is `auto` when nothing sets it. */
-export const AUTO_EFFORT_PROVIDERS: readonly string[] = ["antigravity"];
+export const AUTO_EFFORT_PROVIDERS: readonly string[] = ["antigravity", "opencode"];
+/** Providers that need a longer default per-call wall-clock limit than `DEFAULT_CALL_TIMEOUT_S`. */
+export const DEFAULT_CALL_TIMEOUTS_S: Partial<Record<(typeof PROVIDER_NAMES)[number], number>> = {
+  opencode: 1800,
+};
 /** The verifier's reasoning effort when `WACHIMAN_VERIFIER_EFFORT` is unset. */
 export const DEFAULT_VERIFIER_EFFORT: Effort = "medium";
 
@@ -662,7 +666,11 @@ export function loadConfig(
   if (options.local && verifierProvider !== undefined && verifierModelFromEnv !== undefined) {
     checkRoleModel("WACHIMAN_VERIFIER_MODEL", effectiveVerifierProvider as ProviderName, verifierModelFromEnv);
   }
-  const verifierModel = verifierModelFromEnv ?? (DEFAULT_VERIFIER_MODELS as Partial<Record<string, string>>)[effectiveVerifierProvider];
+  const verifierModel =
+    verifierModelFromEnv ??
+    (effectiveVerifierProvider === "opencode" && verifierProvider === undefined
+      ? (modelFromEnv ?? DEFAULT_VERIFIER_MODELS.opencode)
+      : (DEFAULT_VERIFIER_MODELS as Partial<Record<string, string>>)[effectiveVerifierProvider]);
   const verifyAsked = verifyRaw === "1" || verifyRaw === "true";
   const verify = verifyRaw === undefined ? verifierModel !== undefined : verifyAsked;
   if (verifyRaw === undefined && verifierModel === undefined) {
@@ -788,7 +796,11 @@ export function loadConfig(
     ...(get("LENSES") !== undefined ? { lenses: get("LENSES")! } : {}),
     modeSource: mode.source,
     maxTurns: number("MAX_TURNS", DEFAULT_MAX_TURNS, true),
-    callTimeoutS: number("CALL_TIMEOUT_S", DEFAULT_CALL_TIMEOUT_S, true),
+    callTimeoutS: number(
+      "CALL_TIMEOUT_S",
+      DEFAULT_CALL_TIMEOUTS_S[provider as keyof typeof DEFAULT_CALL_TIMEOUTS_S] ?? DEFAULT_CALL_TIMEOUT_S,
+      true,
+    ),
     onProviderUnavailable,
     mention: get("MENTION") ?? "/wachiman",
     operator: get("OPERATOR") ?? "",

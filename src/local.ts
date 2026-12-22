@@ -103,6 +103,7 @@ import { repositoryKey } from "./history/store";
 import { entriesUsed, recordMemoryUse } from "./memory/hygiene";
 import { inspectIsolatedProfile, parseProfile, populatedProfileError, profileDir } from "./profiles";
 import { InterruptedError, SUBSCRIPTION_KEY_REFUSAL } from "./providers/claude-code";
+import { baseModel as opencodeBaseModel, PRICES as OPENCODE_PRICES, type OpencodePreflightCache } from "./providers/opencode";
 import { sinceLastRunText, thisRunText, type HistoryAnnotation } from "./sinks/common";
 import { renderJson } from "./sinks/json";
 import { renderMarkdown } from "./sinks/markdown";
@@ -652,10 +653,21 @@ export function buildLocalProviderAdapter(
   config: EngineConfig,
   deps: LocalDeps,
   state: { interrupted: boolean },
+  opencodePreflightCache?: { value?: OpencodePreflightCache },
 ): ProviderAdapter {
   const make = deps.getProvider ?? defaultGetProvider;
   const auth: OpencodeAuth = spec.provider === "opencode" ? (spec.opencodeAuth ?? "subscription") : "subscription";
-  const common = { ...config, model: spec.model, effort: spec.effort, dryRun: false, auth };
+  const opencodeNeedsPriceOverride =
+    spec.provider !== "opencode" || spec.model === config.model || !Object.hasOwn(OPENCODE_PRICES, opencodeBaseModel(spec.model, auth));
+  const common = {
+    ...config,
+    model: spec.model,
+    effort: spec.effort,
+    pricePerMTok: opencodeNeedsPriceOverride ? config.pricePerMTok : undefined,
+    dryRun: false,
+    auth,
+    ...(spec.provider === "opencode" && opencodePreflightCache ? { opencodePreflightCache } : {}),
+  };
   const adapter =
     spec.provider === "claude-code"
       ? make("claude-code", {
@@ -1028,11 +1040,13 @@ export function openLocalSession(p: {
             ? "your OPENCODE_API_KEY (api-key mode; isolated scratch data and state directories)"
             : "your signed-in `opencode` (its sign-in only: no API key is read from the environment)";
 
+  const opencodePreflightCache: { value?: OpencodePreflightCache } = {};
   const provider = buildLocalProviderAdapter(
     adapterSpec(primaryProvider, config.model, config.effort, env, claude, config.opencodeAuth),
     config,
     deps,
     state,
+    opencodePreflightCache,
   );
   provider.preflight();
 
@@ -1042,12 +1056,12 @@ export function openLocalSession(p: {
   if (verifierRoleProvider) {
     const spec = adapterSpec(verifierRoleProvider, config.verifierModel, config.verifierEffort, env, claude, config.opencodeAuth);
     if (verifierRoleProvider === primaryProvider) {
-      const built = buildLocalProviderAdapter(spec, config, deps, state);
+      const built = buildLocalProviderAdapter(spec, config, deps, state, opencodePreflightCache);
       built.preflight();
       verifier = built;
     } else {
       try {
-        const built = buildLocalProviderAdapter(spec, config, deps, state);
+        const built = buildLocalProviderAdapter(spec, config, deps, state, opencodePreflightCache);
         built.preflight();
         verifier = built;
       } catch (error) {
@@ -1058,6 +1072,7 @@ export function openLocalSession(p: {
           config,
           deps,
           state,
+          opencodePreflightCache,
         );
         rebuilt.preflight();
         verifier = rebuilt;
@@ -1075,6 +1090,7 @@ export function openLocalSession(p: {
         config,
         deps,
         state,
+        opencodePreflightCache,
       );
       built.preflight();
       squadSpecialist = { provider: built, model: squadRole.model };
@@ -1094,6 +1110,7 @@ export function openLocalSession(p: {
           config,
           deps,
           state,
+          opencodePreflightCache,
         );
         built.preflight();
         const entry: { provider: ProviderAdapter; limits: CallLimits; effortExplicit?: true } = {

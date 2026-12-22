@@ -1,3 +1,4 @@
+import { Database } from "bun:sqlite";
 import { afterAll, describe, expect, test } from "bun:test";
 import {
   chmodSync,
@@ -7,11 +8,13 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
+  statSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { InterruptedError } from "./claude-code";
 import {
   AGENT_NAME,
   baseModel,
@@ -19,7 +22,9 @@ import {
   buildOpencodeArgs,
   buildOpencodeConfig,
   costOf,
+  describeSchemaMismatch,
   expandReadDirs,
+  extractJsonCandidates,
   findEscapingSymlinks,
   leaksKey,
   matchesSchema,
@@ -32,6 +37,8 @@ import {
   PRICES,
   readEvents,
   schemaPrompt,
+  seedIsolatedOpencodeDb,
+  stripOptionalNulls,
 } from "./opencode";
 import { DEFAULT_MODELS, getProvider, PROVIDER_NAMES, UnknownProviderError } from "./index";
 import { EFFORTS } from "./types";
@@ -187,13 +194,19 @@ describe("the child environment", () => {
       OPENCODE_DISABLE_CLAUDE_CODE_PROMPT: "1",
       OPENCODE_DISABLE_CLAUDE_CODE_SKILLS: "1",
       OPENCODE_DISABLE_AUTOUPDATE: "1",
+      OPENCODE_DISABLE_FILEWATCHER: "1",
     });
   });
 
   test("passes the strict config content only when given, and overrides a parent XDG_CONFIG_HOME", () => {
-    const child = buildChildEnv(env, { xdgConfigHome: "/scratch/xdg", configContent: '{"agents":{}}' }, "linux");
+    const child = buildChildEnv(
+      env,
+      { xdgConfigHome: "/scratch/xdg", xdgDataHome: "/scratch/data", configContent: '{"agents":{}}' },
+      "linux",
+    );
     expect(child.OPENCODE_CONFIG_CONTENT).toBe('{"agents":{}}');
     expect(child.XDG_CONFIG_HOME).toBe("/scratch/xdg");
+    expect(child.XDG_DATA_HOME).toBe("/scratch/data");
     expect(
       buildChildEnv(
         { Path: "C:\\Windows\\System32", SystemRoot: "C:\\Windows", XDG_CONFIG_HOME: "/home/dev/.config" },
@@ -212,6 +225,7 @@ describe("the child environment", () => {
       OPENCODE_DISABLE_CLAUDE_CODE_PROMPT: "1",
       OPENCODE_DISABLE_CLAUDE_CODE_SKILLS: "1",
       OPENCODE_DISABLE_AUTOUPDATE: "1",
+      OPENCODE_DISABLE_FILEWATCHER: "1",
     });
   });
 
@@ -608,14 +622,14 @@ describe("tokens, cost and secrets", () => {
 
   test("the cost bills uncached input, cache reads, output and cache writes at their own rates", () => {
     const price = PRICES["opencode-go/deepseek-v4.1-flash"];
-    expect(costOf(usage, price)).toBeCloseTo(0.12 + 0.012 + 0.48 + 0.12 * 2.5, 10);
+    expect(costOf(usage, price)).toBeCloseTo(0.12 + 0.0024 + 0.48 + 0.12 * 2.5, 10);
     expect(costOf(undefined, price)).toBe(0);
   });
 
   test("the built-in prices are the ones the spec lists", () => {
     expect(PRICES).toEqual({
-      "opencode-go/deepseek-v4.1-flash": { input: 0.12, cachedInput: 0.012, output: 0.48 },
-      "opencode-go/deepseek-v4.1-flash-fast": { input: 0.6, cachedInput: 0.06, output: 2.4 },
+      "opencode-go/deepseek-v4.1-flash": { input: 0.12, cachedInput: 0.0024, output: 0.48 },
+      "opencode-go/deepseek-v4.1-flash-fast": { input: 0.6, cachedInput: 0.012, output: 2.4 },
       "opencode-go/deepseek-v4-pro": { input: 1.74, cachedInput: 0.174, output: 3.48 },
       "opencode-go/gemini-4-argon": { input: 4.0, cachedInput: 0.4, output: 20.0 },
       "opencode-go/glm-5.3": { input: 0.56, cachedInput: 0.056, output: 1.76 },
@@ -698,7 +712,7 @@ describe("OpencodeProvider with a stub binary", () => {
     expect(result.text).toBe('{"findings":[]}');
     expect(result.usage).toEqual({ input: 1000, output: 120, cacheRead: 500, cacheWrite: 50 });
     expect(result.costKnown).toBe(true);
-    expect(result.costUsd).toBeCloseTo((1000 * 0.12 + 500 * 0.012 + 120 * 0.48 + 50 * 0.3) / 1_000_000, 12);
+    expect(result.costUsd).toBeCloseTo((1000 * 0.12 + 500 * 0.0024 + 120 * 0.48 + 50 * 0.3) / 1_000_000, 12);
     expect(result.turns).toBe(1);
     expect(result.model).toBe("opencode-go/deepseek-v4.1-flash");
   });
@@ -1367,6 +1381,199 @@ describe("registry and getProvider", () => {
     expect(() => getProvider("opencode", { model: "deepseek-v4.1-flash", dryRun: false, effort: "high" })).toThrow(UnknownProviderError);
     expect(() => getProvider("opencode", { model: "deepseek-v4.1-flash", dryRun: false, effort: "high" })).toThrow(
       "runs only in `wachiman local` and `wachiman ask`",
+    );
+  });
+});
+
+describe("hardening fixes (DB isolation, JSON extraction, optional nulls, maxTurns, retries, preflight cache)", () => {
+  test("seedIsolatedOpencodeDb copies only migrations and auth tables, never sessions or env_secret", () => {
+    const root = mkdtempSync(join(tmpdir(), "opencode-db-seed-"));
+    const srcData = join(root, "src-data");
+    const dstData = join(root, "dst-data");
+    mkdirSync(join(srcData, "opencode"), { recursive: true });
+    const srcPath = join(srcData, "opencode", "opencode.db");
+    const src = new Database(srcPath, { create: true });
+    src.exec(`
+      CREATE TABLE migration (name TEXT PRIMARY KEY);
+      CREATE TABLE credential (id TEXT PRIMARY KEY, value TEXT);
+      CREATE TABLE session_v2 (id TEXT PRIMARY KEY, doorbell INTEGER);
+      CREATE TABLE env_secret (id TEXT PRIMARY KEY, value TEXT);
+      INSERT INTO migration VALUES ('20261218030000_session_doorbell');
+      INSERT INTO credential VALUES ('opencode-go', 'tok');
+      INSERT INTO session_v2 VALUES ('sess-1', 1);
+      INSERT INTO env_secret VALUES ('sec-1', 'do-not-copy');
+    `);
+    src.close();
+
+    expect(seedIsolatedOpencodeDb({ XDG_DATA_HOME: srcData }, dstData)).toBe(true);
+    const dstPath = join(dstData, "opencode", "opencode.db");
+    expect(statSync(dstPath).mode & 0o777).toBe(0o600);
+    const dst = new Database(dstPath, { readonly: true });
+    expect(dst.query("SELECT * FROM migration").all()).toEqual([{ name: "20261218030000_session_doorbell" }]);
+    expect(dst.query("SELECT * FROM credential").all()).toEqual([{ id: "opencode-go", value: "tok" }]);
+    expect(dst.query("SELECT * FROM session_v2").all()).toEqual([]);
+    expect(dst.query("SELECT * FROM env_secret").all()).toEqual([]);
+    dst.close();
+  });
+
+  test("extractJsonCandidates handles nested code fences inside JSON strings, quotes in prose, and trailing braces", () => {
+    const withInnerFence = '```json\n{"findings":[{"body":"Fix:\\n```ts\\nfoo()\\n```"}]}\n```';
+    expect(extractJsonCandidates(withInnerFence)[0]).toEqual({ findings: [{ body: "Fix:\n```ts\nfoo()\n```" }] });
+
+    const withProseQuote = 'The regex misses `"` in strings:\n{"findings":[{"id":"c1"}]}';
+    expect(extractJsonCandidates(withProseQuote)).toContainEqual({ findings: [{ id: "c1" }] });
+
+    const withTrailingNoise = '{"findings":[{"id":"c1"}]}\nNote: empty object {} is ignored.';
+    expect(extractJsonCandidates(withTrailingNoise)).toEqual([{}, { findings: [{ id: "c1" }] }]);
+  });
+
+  test("stripOptionalNulls drops null on optional non-nullable keys while keeping required/nullable nulls", () => {
+    const schema = {
+      type: "object",
+      required: ["verdicts"],
+      additionalProperties: false,
+      properties: {
+        verdicts: {
+          type: "array",
+          items: {
+            type: "object",
+            required: ["id", "verdict"],
+            additionalProperties: false,
+            properties: {
+              id: { type: "string" },
+              verdict: { enum: ["supported", "refuted"] },
+              disproof: { type: "object" },
+              note: { type: ["string", "null"] },
+            },
+          },
+        },
+      },
+    };
+    const raw = { verdicts: [{ id: "c1", verdict: "supported", disproof: null, note: null }] };
+    const normalized = stripOptionalNulls(raw, schema);
+    expect(normalized).toEqual({ verdicts: [{ id: "c1", verdict: "supported", note: null }] });
+    expect(matchesSchema(normalized, schema)).toBe(true);
+    expect(describeSchemaMismatch({ verdicts: "bad" }, schema)).toContain("$.verdicts: expected array, got string");
+  });
+
+  test("accepts optional nulls in structured output and selects the matching candidate past trailing braces", async () => {
+    const schema = {
+      type: "object",
+      required: ["verdicts"],
+      additionalProperties: false,
+      properties: {
+        verdicts: {
+          type: "array",
+          items: {
+            type: "object",
+            required: ["id", "verdict"],
+            additionalProperties: false,
+            properties: {
+              id: { type: "string" },
+              verdict: { enum: ["supported", "refuted"] },
+              disproof: { type: "object" },
+            },
+          },
+        },
+      },
+    };
+    const binary = stubBinary(
+      `cat >/dev/null\n${emit(...SUCCESS_STREAM('{"verdicts":[{"id":"c1","verdict":"supported","disproof":null}]}\nNote: {}'))}`,
+    );
+    const result = await new OpencodeProvider({ model: "deepseek-v4.1-flash", effort: "low", binary }).run({
+      ...request,
+      outputSchema: schema,
+    });
+    expect(result.isError).toBe(false);
+    expect(result.structuredOutput).toEqual({ verdicts: [{ id: "c1", verdict: "supported" }] });
+  });
+
+  test("classifies hitting maxTurns without final JSON as terminalReason turns with no providerError", async () => {
+    const binary = stubBinary(
+      `cat >/dev/null\n${emit(
+        stepStartLine,
+        textLine("Reading files..."),
+        stepFinishLine("tool-calls"),
+        stepStartLine,
+        stepFinishLine("tool-calls"),
+      )}`,
+    );
+    const result = await new OpencodeProvider({ model: "deepseek-v4.1-flash", effort: "low", binary }).run({
+      ...request,
+      maxTurns: 2,
+    });
+    expect(result.isError).toBe(true);
+    expect(result.terminalReason).toBe("turns");
+    expect(result.providerError).toBeUndefined();
+    expect(result.errorText).toBeUndefined();
+  });
+
+  test("retries once on transient SQLite lock error and succeeds", async () => {
+    const counter = join(mkdtempSync(join(tmpdir(), "opencode-retry-")), "n");
+    const binary = stubBinary(`
+cat >/dev/null
+if [ ! -f "${counter}" ]; then
+  echo 1 > "${counter}"
+  ${emit(JSON.stringify({ type: "error", error: { type: "unknown", message: "Failed to execute statement" } }))}
+  exit 0
+fi
+${emit(...SUCCESS_STREAM('{"findings":[]}'))}`);
+    const result = await new OpencodeProvider({ model: "deepseek-v4.1-flash", effort: "low", binary, transientRetries: 1 }).run(request);
+    expect(result.isError).toBe(false);
+    expect(result.structuredOutput).toEqual({ findings: [] });
+  }, 15_000);
+
+  test("throws InterruptedError on SIGTERM", async () => {
+    const binary = stubBinary(`cat >/dev/null; kill -TERM $$`);
+    await expect(new OpencodeProvider({ model: "deepseek-v4.1-flash", effort: "low", binary }).run(request)).rejects.toThrow(
+      InterruptedError,
+    );
+  });
+
+  test("skips an addDir containing escaping symlinks with a warning while still refusing escaping symlinks in cwd", async () => {
+    const root = mkdtempSync(join(tmpdir(), "opencode-adddir-"));
+    const head = join(root, "head");
+    const dep = join(root, "dep");
+    const outside = join(root, "outside");
+    mkdirSync(head);
+    mkdirSync(dep);
+    mkdirSync(outside);
+    writeFileSync(join(outside, "pkg.js"), "export {};");
+    symlinkSync(join(outside, "pkg.js"), join(dep, "linked.js"));
+    const warnings: string[] = [];
+    const binary = stubBinary(`cat >/dev/null\n${emit(...SUCCESS_STREAM('{"findings":[]}'))}`);
+    const result = await new OpencodeProvider({
+      model: "deepseek-v4.1-flash",
+      effort: "low",
+      binary,
+      warn: (l) => warnings.push(l),
+    }).run({ ...request, cwd: head, addDirs: [dep] });
+    expect(result.isError).toBe(false);
+    expect(warnings.some((w) => w.includes("skipping readable directory"))).toBe(true);
+  });
+
+  test("shared preflightCache probes once across primary and verifier and rejects needs_auth connections", () => {
+    const log = mkdtempSync(join(tmpdir(), "opencode-pcache-"));
+    const binary = stubBinary(`
+echo "$1" >> "${log}/calls"
+if [ "$1" = "--version" ]; then echo "2.6.6"; exit 0; fi
+if [ "$1" = "auth" ]; then printf '%s\\n' '[{"id":"opencode-go","connections":[{"status":{"status":"connected"}}]}]'; exit 0; fi
+if [ "$1" = "models" ]; then printf '%s\\n' 'opencode-go/deepseek-v4.1-flash' 'opencode-go/deepseek-v4.1-flash-fast'; exit 0; fi
+exit 9`);
+    const cache = {};
+    const main = new OpencodeProvider({ model: "deepseek-v4.1-flash", effort: "low", binary, preflightCache: cache });
+    const verifier = new OpencodeProvider({ model: "deepseek-v4.1-flash-fast", effort: "low", binary, preflightCache: cache });
+    main.preflight();
+    verifier.preflight();
+    expect(readFileSync(join(log, "calls"), "utf8").trim().split("\n")).toEqual(["--version", "auth", "models"]);
+    expect(verifier.modelLabel()).toBe("Deepseek V4.1 Flash Fast via OpenCode 2.6.6");
+
+    const needsAuth = stubBinary(`
+if [ "$1" = "--version" ]; then echo "2.6.6"; exit 0; fi
+if [ "$1" = "auth" ]; then printf '%s\\n' '[{"id":"opencode-go","connections":[{"status":{"status":"needs_auth"}}]}]'; exit 0; fi
+exit 9`);
+    expect(() => new OpencodeProvider({ model: "deepseek-v4.1-flash", effort: "low", binary: needsAuth }).preflight()).toThrow(
+      "not signed in",
     );
   });
 });

@@ -1426,7 +1426,7 @@ esac
         expect(call).toContain("--archived");
         expect(call).toContain("--format json");
         expect(call).toContain("--agent wachiman-reviewer");
-        expect(call).toContain("-m opencode-go/deepseek-v4.1-flash#high");
+        expect(call).toContain("-m opencode-go/deepseek-v4.1-flash#low");
       }
       const env = read("env") ?? "";
       expect(env).not.toContain("OPENCODE_API_KEY");
@@ -1457,8 +1457,8 @@ esac
       expect(out.code).toBe(0);
       expect(out.stderr).toContain("verify: on (opencode-go/claude-haiku-5-5");
       const calls = (read("calls") ?? "").split("\n").filter(Boolean);
-      expect(calls.some((c) => c.includes("-m opencode-go/deepseek-v4.1-flash#high"))).toBe(true);
-      expect(calls.some((c) => c.includes("-m opencode-go/claude-haiku-5-5#medium"))).toBe(true);
+      expect(calls.some((c) => c.includes("-m opencode-go/deepseek-v4.1-flash#low"))).toBe(true);
+      expect(calls.some((c) => c.includes("-m opencode-go/claude-haiku-5-5#low"))).toBe(true);
     }, 60_000);
 
     test("an opencode that is not signed in stops the run before any review call", () => {
@@ -2863,7 +2863,7 @@ describe("opencode local wiring", () => {
         },
       },
     });
-    expect(seen).toEqual([{ name: "opencode", auth: "api-key", model: "opencode-go/deepseek-v4.1-flash", effort: "high" }]);
+    expect(seen).toEqual([{ name: "opencode", auth: "api-key", model: "opencode-go/deepseek-v4.1-flash", effort: "medium" }]);
     expect(session.provider.name).toBe("opencode");
     expect(session.profileNote).toContain("OPENCODE_API_KEY");
     expect(stderr).toContain("provider: opencode, on OPENCODE_API_KEY (WACHIMAN_OPENCODE_AUTH=api-key)");
@@ -2913,7 +2913,7 @@ describe("opencode local wiring", () => {
         },
       },
     });
-    expect(seen).toEqual([{ name: "opencode", auth: "subscription", model: "opencode-go/deepseek-v4.1-flash", effort: "high" }]);
+    expect(seen).toEqual([{ name: "opencode", auth: "subscription", model: "opencode-go/deepseek-v4.1-flash", effort: "medium" }]);
     expect(fake.state.preflights).toBe(1);
     expect(session.provider.name).toBe("opencode");
     expect(session.verifier).toBeUndefined();
@@ -2944,7 +2944,7 @@ describe("opencode local wiring", () => {
       },
     });
     expect(seen).toEqual([
-      { model: "opencode-go/deepseek-v4.1-flash", effort: "high" },
+      { model: "opencode-go/deepseek-v4.1-flash", effort: "medium" },
       { model: "opencode-go/deepseek-v4.1-flash", effort: "medium" },
     ]);
     expect(main.state.preflights).toBe(1);
@@ -3097,7 +3097,7 @@ describe("cross-provider local roles (AC1-AC5)", () => {
       },
     });
     expect(seen).toEqual([
-      { name: "opencode", model: "opencode-go/deepseek-v4.1-flash", effort: "high", auth: "subscription" },
+      { name: "opencode", model: "opencode-go/deepseek-v4.1-flash", effort: "medium", auth: "subscription" },
       { name: "claude-code", model: "claude-sonnet-5-5", effort: "medium", auth: "subscription" },
     ]);
     expect(spawns).toBe(2);
@@ -3540,7 +3540,7 @@ describe("local provider registry and run-level quota fallback (AC6-AC8)", () =>
       },
     });
     expect(seen).toEqual([
-      { name: "opencode", model: "opencode-go/deepseek-v4.1-flash", effort: "high" },
+      { name: "opencode", model: "opencode-go/deepseek-v4.1-flash", effort: "medium" },
       { name: "codex", model: "gpt-6.1-sol", effort: "low" },
     ]);
     expect(session.verifier?.name).toBe("codex");
@@ -3712,7 +3712,7 @@ describe("local provider registry and run-level quota fallback (AC6-AC8)", () =>
       },
     });
     expect(built).toEqual([
-      { name: "opencode", effort: "high" },
+      { name: "opencode", effort: "medium" },
       { name: "codex", effort: "low" },
     ]);
     expect(session.k9Providers?.get("outside")?.effortExplicit).toBe(true);
@@ -4078,7 +4078,7 @@ JSON
     expect(readFileSync(`${log}.data`, "utf8")).not.toBe(userData);
     expect(readFileSync(`${log}.state`, "utf8")).not.toBe(userState);
     expect(readFileSync(`${log}.data`, "utf8")).not.toBe(readFileSync(`${log}.state`, "utf8"));
-    expect(readFileSync(`${log}.args`, "utf8")).toContain("-m opencode-go/deepseek-v4.1-flash#high");
+    expect(readFileSync(`${log}.args`, "utf8")).toContain("-m opencode-go/deepseek-v4.1-flash#low");
     expect(readFileSync(`${log}.stdin`, "utf8")).toContain("src/a.ts");
     expect(s.calls()).toEqual([]);
     expect(existsSync(s.canary)).toBe(false);

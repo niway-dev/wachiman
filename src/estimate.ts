@@ -11,11 +11,19 @@ import type { ReviewFile } from "./engine";
  */
 export const PER_BATCH_USD = { sonnet: 0.32, opus: 0.5, haiku: 0.28 } as const;
 
+/** Measured batch averages for non-Claude models (kept outside `PER_BATCH_USD`, whose keys define Claude family ids). */
+const OTHER_PER_BATCH_USD: readonly [string, number][] = [
+  ["deepseek-v4.1-flash-fast", 0.15],
+  ["deepseek-v4.1-flash", 0.05],
+];
+
 /** The mean cost of one batch call for `model`, never above the per-call cap. */
 export function perBatchFor(model: string, batchBudgetUsd: number) {
   const id = model.toLowerCase();
   const family = (Object.keys(PER_BATCH_USD) as (keyof typeof PER_BATCH_USD)[]).find((f) => id.includes(f));
-  return family ? Math.min(PER_BATCH_USD[family], batchBudgetUsd) : batchBudgetUsd;
+  if (family) return Math.min(PER_BATCH_USD[family], batchBudgetUsd);
+  const other = OTHER_PER_BATCH_USD.find(([needle]) => id.includes(needle));
+  return other ? Math.min(other[1], batchBudgetUsd) : batchBudgetUsd;
 }
 
 /**

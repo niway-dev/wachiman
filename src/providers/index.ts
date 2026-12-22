@@ -3,7 +3,7 @@ import { ClaudeCodeProvider, resolveClaudeAuth, type ClaudeAuth } from "./claude
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { CodexProvider } from "./codex";
-import { OpencodeProvider } from "./opencode";
+import { OpencodeProvider, type OpencodePreflightCache } from "./opencode";
 import type { Effort, ProviderAdapter } from "./types";
 
 export type { NeutralTool, ProviderAdapter, ProviderRequest, ProviderResult } from "./types";
@@ -41,6 +41,8 @@ export function getProvider(
     binary?: string;
     /** Codex, subscription mode: the Codex home whose sign-in is lent; default `codexSignInHome(process.env)`. */
     signInHome?: string;
+    /** OpenCode: shared preflight probe cache between primary and verifier adapters. */
+    opencodePreflightCache?: { value?: OpencodePreflightCache };
   },
 ): ProviderAdapter {
   if (name === "claude-code") {
@@ -87,6 +89,7 @@ export function getProvider(
       effort: options.effort,
       auth: options.auth,
       priceOverride: options.pricePerMTok,
+      preflightCache: options.opencodePreflightCache,
     });
   }
   throw new UnknownProviderError(`Unknown provider "${name}". Accepted values: ${PROVIDER_NAMES.join(", ")}.`);

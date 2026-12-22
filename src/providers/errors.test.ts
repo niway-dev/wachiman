@@ -16,12 +16,14 @@ describe("classifyProviderError", () => {
     expect(classifyProviderError(CREDIT)).toBe("billing");
   });
 
-  test.each(["You have reached your usage limit", "Your workspace hit its spend limit for this month", "Purchase credits to continue"])(
-    "billing: %s",
-    (text) => {
-      expect(classifyProviderError(text)).toBe("billing");
-    },
-  );
+  test.each([
+    "You have reached your usage limit",
+    "Your workspace hit its spend limit for this month",
+    "Purchase credits to continue",
+    "Quota exceeded for account",
+  ])("billing: %s", (text) => {
+    expect(classifyProviderError(text)).toBe("billing");
+  });
 
   test.each([
     'API Error: 401 {"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"}}',
@@ -42,6 +44,8 @@ describe("classifyProviderError", () => {
     "Rate limit reached for requests",
     '{"error":{"type":"overloaded_error","message":"Overloaded"}}',
     "API Error: 529 overloaded",
+    "Too Many Requests",
+    "provider rate_limit triggered",
   ])("rate_limit: %s", (text) => {
     expect(classifyProviderError(text)).toBe("rate_limit");
   });
