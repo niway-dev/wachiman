@@ -867,12 +867,20 @@ export function openLocalSession(p: {
 }): LocalSession {
   const { env, repoDir, deps } = p;
   const reviewRoles = p.reviewRoles === true;
-  const home = wachimanHome(env);
-  // Structural only: role routing reads shape, not Claude profile references, which `resolveLocalClaudeAccount` checks when needed.
-  const stored = readConfig(home, undefined, { structural: true });
-  // Only `wachiman local` reads stored roles and fallback; `ask`/`seed` keep working on a corrupt file.
-  if (reviewRoles && stored.kind === "corrupt") throw new UsageError(`${stored.path} is corrupt (${stored.problem}); fix or remove it.`);
-  const storedConfig = stored.kind === "ok" ? stored.config : undefined;
+  // Only `wachiman local` needs stored roles and fallback; `ask`/`seed` keep working on a corrupt
+  // file or an unusable WACHIMAN_HOME, just as they did before role routing read config.json.
+  const storedConfig = (() => {
+    try {
+      // Structural only: role routing reads shape, not Claude profile references, which `resolveLocalClaudeAccount` checks when needed.
+      const stored = readConfig(wachimanHome(env), undefined, { structural: true });
+      if (reviewRoles && stored.kind === "corrupt")
+        throw new UsageError(`${stored.path} is corrupt (${stored.problem}); fix or remove it.`);
+      return stored.kind === "ok" ? stored.config : undefined;
+    } catch (error) {
+      if (reviewRoles || !(error instanceof UsageError)) throw error;
+      return undefined;
+    }
+  })();
   const storedRolesPresent = storedConfig?.roles !== undefined && Object.keys(storedConfig.roles).length > 0;
   const roleEnvNames = [
     "WACHIMAN_VERIFIER_PROVIDER",
@@ -1651,9 +1659,10 @@ async function runLocalAttempt(
  * `wachiman local` with at most one run-level quota failover: when the primary stops at its usage
  * limit and `~/.wachiman/config.json` names a different `fallback`, the primary attempt's stdout
  * report is withheld (its usage and history stay recorded) and the review reruns once on a fresh
- * session for the fallback provider with recomputed defaults. If the fallback rerun cannot run
- * or exits without a report (other than an interrupt), the buffered primary report is printed
- * instead with a warning naming the cause.
+ * session for the fallback provider with its default model when unnamed and the primary's effort
+ * unless `fallback.effort` sets one. If the fallback rerun cannot run or exits without a report
+ * (other than an interrupt), the buffered primary report is printed instead with a warning naming
+ * the cause.
  */
 export async function runLocal(
   args: LocalArgs,

@@ -3517,6 +3517,18 @@ describe("local provider registry and run-level quota fallback (AC6-AC8)", () =>
     expect(session.provider.name).toBe("opencode");
   });
 
+  test("without reviewRoles, a relative WACHIMAN_HOME does not stop an ask/seed session", () => {
+    const repo = branchRepo();
+    const session = openLocalSession({
+      verify: false,
+      repoDir: repo.dir,
+      env: baseEnv("relative/home"),
+      stderr: () => {},
+      deps: { getProvider: (name) => adapter(name, () => OK) },
+    });
+    expect(session.provider.name).toBe("opencode");
+  });
+
   test("an unregistered stored role provider is a UsageError naming the field", () => {
     const repo = branchRepo();
     const unregistered = configHome({ fallback: { provider: "codex" } });
