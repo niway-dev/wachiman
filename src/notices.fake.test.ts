@@ -369,6 +369,29 @@ describe("the refusal notice names who acts and what to do", () => {
     expect(rows("rate_limit", undefined)[1]).toBe(`| **Fix** | Re-run later: ${RERUN} |`);
   });
 
+  test("an OpenCode refusal names OpenCode and its CI secrets without altering Claude wording", () => {
+    const base = { detail: "", spentUsd: 0, provider: "opencode" };
+    const oauth = (kind: "billing" | "auth" | "rate_limit") => refusalNotice({ ...base, kind, auth: "oauth-token" });
+    const apiKey = (kind: "billing" | "auth" | "rate_limit") => refusalNotice({ ...base, kind, auth: "api-key" });
+    expect(oauth("auth").headline).toContain("OpenCode subscription");
+    expect(oauth("auth").table).toContain("OPENCODE_AUTH_JSON");
+    expect(oauth("auth").table).toContain("opencode auth export --standalone opencode");
+    expect(oauth("auth").table).not.toContain("CLAUDE_CODE_OAUTH_TOKEN");
+    expect(oauth("auth").table).not.toContain("ANTHROPIC_API_KEY");
+    expect(oauth("billing").headline).toContain("OpenCode subscription");
+    expect(oauth("billing").table).toContain("OPENCODE_API_KEY");
+    expect(oauth("rate_limit").headline).toContain("OpenCode");
+    expect(apiKey("auth").headline).toContain("OpenCode API key");
+    expect(apiKey("auth").table).toContain("OPENCODE_API_KEY");
+    expect(apiKey("auth").table).not.toContain("ANTHROPIC_API_KEY");
+    expect(apiKey("billing").table).toContain("OPENCODE_API_KEY");
+    expect(apiKey("rate_limit").headline).toContain("OpenCode");
+
+    const claude = refusalNotice({ detail: "", spentUsd: 0, kind: "auth", auth: "oauth-token" });
+    expect(claude.table).toContain("CLAUDE_CODE_OAUTH_TOKEN");
+    expect(claude.table).not.toContain("OPENCODE_AUTH_JSON");
+  });
+
   test("the provider's text is escaped for a table cell and cannot forge a marker", () => {
     const { table } = refusalNotice({
       kind: "billing",

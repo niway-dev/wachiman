@@ -565,7 +565,7 @@ export function loadConfig(
   if (opencodeAuthRaw !== undefined) {
     if (!options.local) {
       throw new UsageError(
-        "WACHIMAN_OPENCODE_AUTH works only with `wachiman local` and `wachiman ask`: there is no CI route for opencode yet. Unset it for this run.",
+        "WACHIMAN_OPENCODE_AUTH works only with `wachiman local` and `wachiman ask`: in CI use OPENCODE_AUTH_JSON or OPENCODE_API_KEY instead. Unset it for this run.",
       );
     }
     if (opencodeAuthRaw !== "subscription" && opencodeAuthRaw !== "api-key") {

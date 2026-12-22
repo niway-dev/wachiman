@@ -1607,11 +1607,39 @@ describe("registry and getProvider", () => {
     expect(typeof provider.setEffort).toBe("function");
   });
 
-  test("refuses a run outside wachiman local: there is no CI route", () => {
-    expect(() => getProvider("opencode", { model: "deepseek-v4.1-flash", dryRun: false, effort: "high" })).toThrow(UnknownProviderError);
-    expect(() => getProvider("opencode", { model: "deepseek-v4.1-flash", dryRun: false, effort: "high" })).toThrow(
-      "runs only in `wachiman local` and `wachiman ask`",
-    );
+  test("resolves CI credentials from the environment, preferring OPENCODE_AUTH_JSON and falling back to subscription only on dryRun", () => {
+    const saved = { auth: process.env.OPENCODE_AUTH_JSON, key: process.env.OPENCODE_API_KEY };
+    try {
+      delete process.env.OPENCODE_AUTH_JSON;
+      delete process.env.OPENCODE_API_KEY;
+      expect(getProvider("opencode", { model: "opencode-go/deepseek-v4.1-flash", dryRun: false, effort: "high" }).auth).toBe("api-key");
+      expect(() =>
+        getProvider("opencode", { model: "opencode-go/deepseek-v4.1-flash", dryRun: false, effort: "high" }).preflight(),
+      ).toThrow(/OPENCODE_AUTH_JSON.*OPENCODE_API_KEY/);
+      expect(getProvider("opencode", { model: "opencode-go/deepseek-v4.1-flash", dryRun: true, effort: "high" }).auth).toBe(
+        "subscription",
+      );
+
+      process.env.OPENCODE_API_KEY = "opencode-ci-key-1234567890";
+      expect(getProvider("opencode", { model: "opencode-go/deepseek-v4.1-flash", dryRun: false, effort: "high" }).auth).toBe("api-key");
+      expect(getProvider("opencode", { model: "opencode-go/deepseek-v4.1-flash", dryRun: true, effort: "high" }).auth).toBe("api-key");
+
+      process.env.OPENCODE_AUTH_JSON = "[]";
+      expect(getProvider("opencode", { model: "opencode-go/deepseek-v4.1-flash", dryRun: false, effort: "high" }).auth).toBe("oauth-token");
+      expect(getProvider("opencode", { model: "opencode-go/deepseek-v4.1-flash", dryRun: true, effort: "high" }).auth).toBe("oauth-token");
+      // An explicit local mode is unaffected by ambient CI credentials.
+      expect(
+        getProvider("opencode", { model: "opencode-go/deepseek-v4.1-flash", dryRun: false, effort: "high", auth: "subscription" }).auth,
+      ).toBe("subscription");
+      expect(
+        getProvider("opencode", { model: "opencode-go/deepseek-v4.1-flash", dryRun: false, effort: "high", auth: "api-key" }).auth,
+      ).toBe("api-key");
+    } finally {
+      if (saved.auth === undefined) delete process.env.OPENCODE_AUTH_JSON;
+      else process.env.OPENCODE_AUTH_JSON = saved.auth;
+      if (saved.key === undefined) delete process.env.OPENCODE_API_KEY;
+      else process.env.OPENCODE_API_KEY = saved.key;
+    }
   });
 });
 

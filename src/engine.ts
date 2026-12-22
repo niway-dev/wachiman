@@ -4097,8 +4097,10 @@ const RERUN = 'the "Wachiman review" job in the Actions tab, or push again';
  */
 export function refusalNotice(o: {
   kind: RefusalKind;
-  /** `oauth-token` is a Claude subscription; anything else is an API key. */
+  /** `oauth-token` is a subscription credential; anything else is an API key. */
   auth: ProviderAuth | undefined;
+  /** Which adapter refused the call (`opencode` has its own CI secrets). Omit for Claude Code. */
+  provider?: string;
   /** The provider's own text, if any; it is neutralised and cut here. */
   detail: string;
   /** What this run spent, in dollars. */
@@ -4109,29 +4111,57 @@ export function refusalNotice(o: {
   const owner = (secret: string) => `The repository owner, who holds the \`${secret}\` secret`;
   const subscription = o.auth === "oauth-token";
   const [headline, who, fix] = (
-    subscription
-      ? {
-          billing: [
-            "the Claude subscription refused the call (usage limit or plan access)",
-            owner("CLAUDE_CODE_OAUTH_TOKEN"),
-            `Wait for the usage limit to reset, or check that the plan gives access, then re-run ${RERUN}. Wachiman does not fall back to an API key`,
-          ],
-          auth: [
-            "the Claude subscription token was rejected",
-            owner("CLAUDE_CODE_OAUTH_TOKEN"),
-            `Replace the \`CLAUDE_CODE_OAUTH_TOKEN\` secret (a token lasts a year; \`claude setup-token\` makes a new one), then re-run ${RERUN}`,
-          ],
-          rate_limit: ["Claude kept rate-limiting the reviewer", "Anyone who can re-run workflows", `Re-run later: ${RERUN}`],
-        }
-      : {
-          billing: [
-            "the Anthropic account has no credit",
-            owner("ANTHROPIC_API_KEY"),
-            `Add credit to that Anthropic account, then re-run ${RERUN}`,
-          ],
-          auth: ["the API key was rejected", owner("ANTHROPIC_API_KEY"), `Check the \`ANTHROPIC_API_KEY\` secret, then re-run ${RERUN}`],
-          rate_limit: ["the Anthropic API kept rate-limiting the reviewer", "Anyone who can re-run workflows", `Re-run later: ${RERUN}`],
-        }
+    o.provider === "opencode"
+      ? subscription
+        ? {
+            billing: [
+              "the OpenCode subscription refused the call (usage limit or plan access)",
+              owner("OPENCODE_AUTH_JSON"),
+              `Wait for the usage limit to reset, or check that the plan gives access, then re-run ${RERUN}. Wachiman does not fall back to OPENCODE_API_KEY`,
+            ],
+            auth: [
+              "the OpenCode subscription credentials were rejected",
+              owner("OPENCODE_AUTH_JSON"),
+              `Replace the \`OPENCODE_AUTH_JSON\` secret (export it with \`opencode auth export --standalone opencode\`), then re-run ${RERUN}`,
+            ],
+            rate_limit: ["OpenCode kept rate-limiting the reviewer", "Anyone who can re-run workflows", `Re-run later: ${RERUN}`],
+          }
+        : {
+            billing: [
+              "the OpenCode account has no credit",
+              owner("OPENCODE_API_KEY"),
+              `Add credit to that OpenCode account, then re-run ${RERUN}`,
+            ],
+            auth: [
+              "the OpenCode API key was rejected",
+              owner("OPENCODE_API_KEY"),
+              `Check the \`OPENCODE_API_KEY\` secret, or replace \`OPENCODE_AUTH_JSON\` (\`opencode auth export --standalone opencode\`), then re-run ${RERUN}`,
+            ],
+            rate_limit: ["OpenCode kept rate-limiting the reviewer", "Anyone who can re-run workflows", `Re-run later: ${RERUN}`],
+          }
+      : subscription
+        ? {
+            billing: [
+              "the Claude subscription refused the call (usage limit or plan access)",
+              owner("CLAUDE_CODE_OAUTH_TOKEN"),
+              `Wait for the usage limit to reset, or check that the plan gives access, then re-run ${RERUN}. Wachiman does not fall back to an API key`,
+            ],
+            auth: [
+              "the Claude subscription token was rejected",
+              owner("CLAUDE_CODE_OAUTH_TOKEN"),
+              `Replace the \`CLAUDE_CODE_OAUTH_TOKEN\` secret (a token lasts a year; \`claude setup-token\` makes a new one), then re-run ${RERUN}`,
+            ],
+            rate_limit: ["Claude kept rate-limiting the reviewer", "Anyone who can re-run workflows", `Re-run later: ${RERUN}`],
+          }
+        : {
+            billing: [
+              "the Anthropic account has no credit",
+              owner("ANTHROPIC_API_KEY"),
+              `Add credit to that Anthropic account, then re-run ${RERUN}`,
+            ],
+            auth: ["the API key was rejected", owner("ANTHROPIC_API_KEY"), `Check the \`ANTHROPIC_API_KEY\` secret, then re-run ${RERUN}`],
+            rate_limit: ["the Anthropic API kept rate-limiting the reviewer", "Anyone who can re-run workflows", `Re-run later: ${RERUN}`],
+          }
   )[o.kind];
   const thisRun = o.spentUsd === 0 ? "Nothing this run" : `$${o.spentUsd.toFixed(2)} this run`;
   const total = o.priorSpentUsd === undefined ? "" : ` · PR so far $${(o.priorSpentUsd + o.spentUsd).toFixed(2)}`;
@@ -6660,6 +6690,7 @@ export async function review(
       const { headline, table } = refusalNotice({
         kind: refused.kind,
         auth: deps.provider.auth,
+        provider: deps.provider.name,
         detail,
         spentUsd: spent,
         ...(prior ? { priorSpentUsd: prior.spent } : {}),

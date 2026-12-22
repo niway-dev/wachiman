@@ -960,6 +960,6 @@ describe("the opencode provider defaults", () => {
     expect(() => local({ WACHIMAN_OPENCODE_AUTH: "token" })).toThrow("subscription or api-key");
     expect(() => load({ WACHIMAN_OPENCODE_AUTH: "api-key" })).toThrow(UsageError);
     expect(() => load({ WACHIMAN_OPENCODE_AUTH: "subscription" })).toThrow(UsageError);
-    expect(() => load({ WACHIMAN_OPENCODE_AUTH: "api-key" })).toThrow("no CI route for opencode");
+    expect(() => load({ WACHIMAN_OPENCODE_AUTH: "api-key" })).toThrow("in CI use OPENCODE_AUTH_JSON or OPENCODE_API_KEY");
   });
 });
