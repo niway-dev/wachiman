@@ -1552,6 +1552,18 @@ exit 9`);
       })();
       expect(error?.message).toContain("opencode auth import failed");
       expect(error?.message).not.toContain("refresh-token-1234567890abcdef");
+      const leaking = stubBinary(`
+if [ "$1" = "--version" ]; then echo "2.6.6"; exit 0; fi
+if [ "$1" = "auth" ]; then echo "invalid import refresh-token-1234567890abcdef" >&2; exit 2; fi
+exit 9`);
+      const leakError = (() => {
+        try {
+          new OpencodeProvider({ model: "deepseek-v4.1-flash", effort: "high", auth: "oauth-token", binary: leaking }).preflight();
+        } catch (e) {
+          return e as Error;
+        }
+      })();
+      expect(leakError?.message).toBe("opencode auth import failed");
     } finally {
       if (saved === undefined) delete process.env.OPENCODE_AUTH_JSON;
       else process.env.OPENCODE_AUTH_JSON = saved;
@@ -1576,6 +1588,43 @@ exit 9`);
       expect(result.turns).toBe(0);
       expect(result.providerError).toBe("auth");
       expect(result.errorText).toBe("opencode auth import failed");
+    } finally {
+      if (saved === undefined) delete process.env.OPENCODE_AUTH_JSON;
+      else process.env.OPENCODE_AUTH_JSON = saved;
+    }
+  });
+
+  test("a transient per-call import failure stays other instead of blaming the credential", async () => {
+    const binary = stubBinary(`
+if [ "$1" = "auth" ] && [ "$2" = "import" ]; then
+  echo "Error: ENOSPC: no space left on device, write" >&2
+  exit 1
+fi
+exit 9`);
+    const saved = process.env.OPENCODE_AUTH_JSON;
+    process.env.OPENCODE_AUTH_JSON = authJson;
+    try {
+      const result = await new OpencodeProvider({ model: "deepseek-v4.1-flash", effort: "high", auth: "oauth-token", binary }).run(request);
+      expect(result.isError).toBe(true);
+      expect(result.costUsd).toBe(0);
+      expect(result.providerError).toBe("other");
+      expect(result.errorText).toContain("ENOSPC");
+    } finally {
+      if (saved === undefined) delete process.env.OPENCODE_AUTH_JSON;
+      else process.env.OPENCODE_AUTH_JSON = saved;
+    }
+  });
+
+  test("a malformed auth export fails per call as an auth error without throwing", async () => {
+    const binary = stubBinary(`touch "$1"`);
+    const saved = process.env.OPENCODE_AUTH_JSON;
+    process.env.OPENCODE_AUTH_JSON = "{not-json";
+    try {
+      const result = await new OpencodeProvider({ model: "deepseek-v4.1-flash", effort: "high", auth: "oauth-token", binary }).run(request);
+      expect(result.isError).toBe(true);
+      expect(result.costUsd).toBe(0);
+      expect(result.providerError).toBe("auth");
+      expect(result.errorText).toContain("not valid JSON");
     } finally {
       if (saved === undefined) delete process.env.OPENCODE_AUTH_JSON;
       else process.env.OPENCODE_AUTH_JSON = saved;

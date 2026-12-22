@@ -30,7 +30,7 @@ import { dirname, join, relative, resolve, sep } from "node:path";
 import type { TokenUsage } from "../cost";
 import { containsSecretValue } from "../secrets";
 import { InterruptedError } from "./claude-code";
-import { classifyProviderError } from "./errors";
+import { classifyProviderError, type ProviderErrorClass } from "./errors";
 import { CACHE_WRITE_MULTIPLIER, parsePrice, type Price } from "./codex";
 import { locatePrompt as locate } from "./locate";
 import { spawnCapture } from "./spawn";
@@ -1155,7 +1155,12 @@ export class OpencodeProvider implements ProviderAdapter {
         }
         const version = probe.stdout.match(/\d+\.\d+\.\d+/)?.[0] ?? null;
         if (this.auth === "oauth-token") {
-          importOpencodeAuthJson(this.binary, authJson!, { env, cwd: scratch });
+          try {
+            importOpencodeAuthJson(this.binary, authJson!, { env, cwd: scratch });
+          } catch (error) {
+            const raw = error instanceof Error ? error.message : String(error);
+            throw new Error(this.leaksSecret([raw]) ? "opencode auth import failed" : raw, { cause: error });
+          }
         }
         let authEntries: unknown[] = [];
         if (this.auth !== "api-key") {
@@ -1344,19 +1349,29 @@ export class OpencodeProvider implements ProviderAdapter {
       const remaining = () => Math.max(1, timeoutMs - (Date.now() - started));
       if (this.auth === "oauth-token") {
         let importError: string | undefined;
+        let providerError: ProviderErrorClass = "other";
+        let authJson: string | undefined;
         try {
-          const authJson = parseOpencodeAuthJson(process.env[OPENCODE_AUTH_JSON_VAR]);
-          importOpencodeAuthJson(this.binary, authJson, {
-            env,
-            cwd: workDir,
-            timeoutMs: Math.min(AUTH_PROBE_TIMEOUT_MS, remaining()),
-          });
+          authJson = parseOpencodeAuthJson(process.env[OPENCODE_AUTH_JSON_VAR]);
         } catch (error) {
           const raw = error instanceof Error ? error.message : String(error);
+          providerError = "auth";
           importError = this.leaksSecret([raw]) ? "opencode auth import failed" : raw;
         }
+        if (authJson !== undefined) {
+          try {
+            importOpencodeAuthJson(this.binary, authJson, {
+              env,
+              cwd: workDir,
+              timeoutMs: Math.min(AUTH_PROBE_TIMEOUT_MS, remaining()),
+            });
+          } catch (error) {
+            const raw = error instanceof Error ? error.message : String(error);
+            providerError = classifyProviderError(raw);
+            importError = this.leaksSecret([raw]) ? "opencode auth import failed" : raw;
+          }
+        }
         if (importError !== undefined) {
-          const classified = classifyProviderError(importError);
           return {
             costUsd: 0,
             costKnown: true,
@@ -1366,7 +1381,7 @@ export class OpencodeProvider implements ProviderAdapter {
             terminalReason: "error",
             isError: true,
             errorText: importError,
-            providerError: classified === "other" ? "auth" : classified,
+            providerError,
             raw: { authImportFailed: true },
           };
         }

@@ -58,7 +58,10 @@ passes both CI OpenCode secrets when the caller supplies them:
   imports it with `opencode auth import --standalone` on stdin into a `0o700` scratch
   `XDG_DATA_HOME`, verifies `auth list` and `models`, and removes the scratch directory. Each
   `runOnce()` imports it again into that call's scratch `xdg-data` and removes the scratch
-  directory in `finally`. No persistent credential file is written to `$HOME`.
+  directory in `finally`. No persistent credential file is written to `$HOME`. Import error text
+  goes through `leaksSecret` in preflight and per call; a failed per-call import returns a zero-cost
+  error result instead of throwing, classified `auth` for a malformed or rejected export and `other`
+  for a transient import failure.
 - **`OPENCODE_API_KEY`** (optional secret): with `OPENCODE_AUTH_JSON` unset or empty, selects
   `auth: "api-key"`. The child gets the key and isolated scratch `XDG_DATA_HOME`/`XDG_STATE_HOME`
   directories; preflight checks the key before spawning and still lists models.
