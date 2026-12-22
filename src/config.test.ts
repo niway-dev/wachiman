@@ -759,6 +759,27 @@ describe("cross-provider role settings (local only)", () => {
     expect(() => local({ WACHIMAN_SQUAD_SPECIALIST_EFFORT: "turbo" })).toThrow(UsageError);
   });
 
+  test("a same-provider specialist without an explicit model follows the primary model", () => {
+    const same = local({
+      WACHIMAN_PROVIDER: "codex",
+      WACHIMAN_MODEL: "gpt-6.1-sol-custom",
+      WACHIMAN_SQUAD_SPECIALIST_EFFORT: "low",
+    });
+    expect(same.config.squadSpecialist).toEqual({ provider: "codex", model: "gpt-6.1-sol-custom", effort: "low" });
+    const explicit = local({
+      WACHIMAN_PROVIDER: "codex",
+      WACHIMAN_MODEL: "gpt-6.1-sol-custom",
+      WACHIMAN_SQUAD_SPECIALIST_MODEL: "gpt-6.1-mini",
+    });
+    expect(explicit.config.squadSpecialist?.model).toBe("gpt-6.1-mini");
+    const cross = local({
+      WACHIMAN_PROVIDER: "codex",
+      WACHIMAN_MODEL: "gpt-6.1-sol-custom",
+      WACHIMAN_SQUAD_SPECIALIST_PROVIDER: "opencode",
+    });
+    expect(cross.config.squadSpecialist?.model).toBe("opencode-go/deepseek-v4.1-flash");
+  });
+
   test("every cross-provider role variable is refused outside wachiman local", () => {
     for (const env of [
       { WACHIMAN_VERIFIER_PROVIDER: "codex" },

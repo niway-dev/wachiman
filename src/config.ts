@@ -562,6 +562,8 @@ export function loadConfig(env: Env, warn: (line: string) => void = console.erro
   };
   const provider = get("PROVIDER") ?? "claude-code";
   const effort = readEffort(env, provider, options.local === true, warn);
+  const modelFromEnv = get("MODEL");
+  const primaryModel = modelFromEnv ?? DEFAULT_MODELS[provider as keyof typeof DEFAULT_MODELS] ?? DEFAULT_MODELS["claude-code"];
   const verifierProvider =
     verifierProviderRaw === undefined ? undefined : readRoleProvider("WACHIMAN_VERIFIER_PROVIDER", verifierProviderRaw);
   const effectiveVerifierProvider = verifierProvider ?? (provider as ProviderName);
@@ -573,7 +575,7 @@ export function loadConfig(env: Env, warn: (line: string) => void = console.erro
         ? readRoleProvider("WACHIMAN_PROVIDER", provider)
         : readRoleProvider("WACHIMAN_SQUAD_SPECIALIST_PROVIDER", squadProviderRaw);
     if (squadModelRaw !== undefined) checkRoleModel("WACHIMAN_SQUAD_SPECIALIST_MODEL", specialistProvider, squadModelRaw);
-    const specialistModel = squadModelRaw ?? DEFAULT_MODELS[specialistProvider];
+    const specialistModel = squadModelRaw ?? (specialistProvider === provider ? primaryModel : DEFAULT_MODELS[specialistProvider]);
     let specialistEffort = effort.value;
     if (squadEffortRaw !== undefined) {
       if (!(EFFORTS as readonly string[]).includes(squadEffortRaw)) {
@@ -595,7 +597,6 @@ export function loadConfig(env: Env, warn: (line: string) => void = console.erro
   if (onProviderUnavailable !== "warn" && onProviderUnavailable !== "fail") {
     throw new UsageError(`WACHIMAN_ON_PROVIDER_UNAVAILABLE must be warn or fail, got "${onProviderUnavailable}".`);
   }
-  const modelFromEnv = get("MODEL");
   const dryRun = get("DRY_RUN") === "1";
   const fullReview = get("FULL_REVIEW") === "1";
   if (fullReview && !dryRun) {
@@ -740,7 +741,7 @@ export function loadConfig(env: Env, warn: (line: string) => void = console.erro
     dryRun,
     fullReview,
     expectedHead: get("EXPECTED_HEAD"),
-    model: modelFromEnv ?? DEFAULT_MODELS[provider as keyof typeof DEFAULT_MODELS] ?? DEFAULT_MODELS["claude-code"],
+    model: primaryModel,
     modelSource: modelFromEnv === undefined ? "default" : "env",
     provider,
     pricePerMTok: get("PRICE_PER_MTOK"),
