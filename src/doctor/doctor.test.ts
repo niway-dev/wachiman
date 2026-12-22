@@ -542,16 +542,38 @@ describe("providers row: local provider registry and role summary", () => {
     expect(out.exitCode).toBe(0);
   });
 
-  test("opencode subscription mode rejects a needs_auth connection and uses the 30s auth probe timeout", () => {
-    const m = machine({ opencodeVersion: "2.6.6", opencodeNeedsAuth: true });
-    seed(m, { providers: ["opencode"] });
-    const report = m.report();
-    expect(row(report, "providers")).toMatchObject({ status: "warn" });
-    expect(row(report, "providers").evidence).toContain("opencode 2.6.6, not signed in");
-    expect(row(report, "providers").fix).toContain("opencode auth login");
-    const opencodeCalls = m.calls.filter((c) => c.binary === "opencode");
-    expect(opencodeCalls.map((c) => c.args)).toEqual([["--version"], ["auth", "list", "--standalone", "--format", "json"]]);
-    expect(opencodeCalls.every((c) => c.timeout === 30_000)).toBe(true);
+  test("opencode subscription mode rejects needs_auth, flat needs_auth and malformed connections, accepts connected and legacy entries, and uses the 30s auth probe timeout", () => {
+    const rejected: unknown[] = [
+      [{ id: "opencode-go", connections: [null] }],
+      [{ id: "opencode-go", connections: ["bad"] }],
+      [{ id: "opencode-go", connections: [[1]] }],
+      [{ id: "opencode-go", connections: [{ status: "needs_auth" }] }],
+      [{ id: "opencode-go", connections: [{ status: { status: "needs_auth" } }] }],
+    ];
+    for (const payload of rejected) {
+      const m = machine({ opencodeVersion: "2.6.6", opencodeAuthList: payload });
+      seed(m, { providers: ["opencode"] });
+      const report = m.report();
+      expect(row(report, "providers")).toMatchObject({ status: "warn" });
+      expect(row(report, "providers").evidence).toContain("opencode 2.6.6, not signed in");
+      expect(row(report, "providers").fix).toContain("opencode auth login");
+      const opencodeCalls = m.calls.filter((c) => c.binary === "opencode");
+      expect(opencodeCalls.map((c) => c.args)).toEqual([["--version"], ["auth", "list", "--standalone", "--format", "json"]]);
+      expect(opencodeCalls.every((c) => c.timeout === 30_000)).toBe(true);
+    }
+    const accepted: unknown[] = [
+      [{ id: "opencode-go", connections: [{ status: { status: "connected" } }] }],
+      [{ id: "opencode-go", connections: [{ status: "connected" }] }],
+      [{ id: "opencode-go", connections: [{}] }],
+      [{ id: "opencode-go", connections: [{ email: "me@example.com" }] }],
+    ];
+    for (const payload of accepted) {
+      const m = machine({ opencodeVersion: "2.6.6", opencodeAuthList: payload });
+      seed(m, { providers: ["opencode"] });
+      const report = m.report();
+      expect(row(report, "providers")).toMatchObject({ status: "ok" });
+      expect(row(report, "providers").evidence).toContain("opencode 2.6.6, signed in");
+    }
   });
 
   test("opencode api-key mode requires OPENCODE_API_KEY and probes models --standalone with isolated scratch XDG homes", () => {

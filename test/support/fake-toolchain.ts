@@ -19,6 +19,8 @@ export interface Tools {
   opencodeSignedIn?: boolean;
   /** Makes `opencode auth list` report a connection whose status is `needs_auth`. */
   opencodeNeedsAuth?: boolean;
+  /** Raw JSON payload for `opencode auth list --standalone --format json`. */
+  opencodeAuthList?: unknown;
   /** What `opencode models --standalone` prints; `null` is an error. */
   opencodeModels?: string | null;
   antigravityVersion?: string | null;
@@ -64,11 +66,13 @@ export function fakeToolchain(tools: Tools = {}) {
       if (args[0] === "--version") return answer(tools.opencodeVersion, "2.6.6");
       if (args[0] === "auth" && args[1] === "list") {
         const entries =
-          tools.opencodeSignedIn === false
-            ? []
-            : tools.opencodeNeedsAuth
-              ? [{ id: "opencode-go", connections: [{ type: "oauth", status: { status: "needs_auth" } }] }]
-              : [{ id: "opencode-go", connections: [{ type: "oauth" }] }];
+          tools.opencodeAuthList !== undefined
+            ? tools.opencodeAuthList
+            : tools.opencodeSignedIn === false
+              ? []
+              : tools.opencodeNeedsAuth
+                ? [{ id: "opencode-go", connections: [{ type: "oauth", status: { status: "needs_auth" } }] }]
+                : [{ id: "opencode-go", connections: [{ type: "oauth" }] }];
         return { status: 0, stdout: JSON.stringify(entries), stderr: "" };
       }
       if (args[0] === "models" && args[1] === "--standalone") return answer(tools.opencodeModels, "opencode-go/deepseek-v4.1-flash");

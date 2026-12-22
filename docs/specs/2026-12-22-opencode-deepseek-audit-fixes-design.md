@@ -50,10 +50,18 @@ Tracked in [OpenCode follow-up hardening issue](https://github.com/niway-dev/wac
 Single PR layer divided into **3 sequential implementation units** (each ~80–150 changed production lines):
 
 - **Exemplars (`path:line`):**
-  - `src/providers/opencode.ts:535-610` (NDJSON event folding & explicit error handling)
+  - `src/providers/opencode.ts:302-378` (`seedIsolatedOpencodeDb`: transactional seed, missing-source and cleanup-error reporting)
+  - `src/providers/opencode.ts:441-473` (`findEscapingSymlinks`: fail-closed directory walk)
+  - `src/providers/opencode.ts:570-653` (`readEvents`: NDJSON event folding, step-final text, structured error types)
+  - `src/providers/opencode.ts:661-716` (`extractJsonCandidates`: end-position candidate ranking)
+  - `src/providers/opencode.ts:992-1014` (`connectionNeedsAuth` / `isSignedInForProvider`: sign-in predicate shared with `signedInAuthList` and doctor)
+  - `src/providers/opencode.ts:1239-1324` (`OpencodeProvider.run`: per-attempt symlink validation, retry accumulation, preserved prior usage)
+  - `src/providers/opencode.ts:1326-1442` (`OpencodeProvider.runOnce`: step-final structured output admission, error isolation)
   - `src/providers/errors.ts:24-72` (table-driven error classification)
-  - `src/call-message.ts:52-112` (provider-parameterized refusal formatting)
-  - `src/repo-settings.ts:503-582` (provider-aware file-model gating)
+  - `src/call-message.ts:81-120` (provider-parameterized refusal formatting)
+  - `src/repo-settings.ts:503-594` (provider-aware file-model gating)
+  - `docs/on-your-machine.md:101,104,231-240` (egress table and child-environment description for OpenCode probes, scratch XDG dirs and isolated DB fallback)
+  - `test/egress.test.ts:217-251` (checks that network call sites and hosts stay cited in `docs/on-your-machine.md`)
 - **Module map:**
   - **Unit 1:**
     - `src/providers/opencode.ts` — fix `readEvents` (`lastTextEvent` reset, `stepCompleted`, `errorTypes`), `runOnce` (step-final guard, `cliErrorText` vs `schemaErrorText`, native `provider.*` mapping, transient retry guard), `seedIsolatedOpencodeDb` (SQLite read/write transactions + partial-file cleanup), `childEnvOpts` (keep state/cache isolated), `findEscapingSymlinks` + `run` (fail closed on unreadable dirs, revalidate per attempt), `extractJsonCandidates` (end-position ordering), `stripOptionalNulls` (`Object.fromEntries`), `OpencodePreflightCache` (`binary` in key), export `AUTH_PROBE_TIMEOUT_MS` and align `signedInAuthList` with `needs_auth`.

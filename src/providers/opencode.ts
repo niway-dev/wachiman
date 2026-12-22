@@ -267,26 +267,25 @@ type SqliteDatabase = {
 };
 type SqliteDatabaseCtor = new (path: string, opts?: { readonly?: boolean; create?: boolean }) => SqliteDatabase;
 
-function bestEffortCleanup(action: () => void): void {
+function collectCleanupError(cleanupErrors: string[], action: () => void): void {
   try {
     action();
   } catch (error) {
-    // Cleanup failures must not hide the primary result or error.
-    void error;
+    cleanupErrors.push(error instanceof Error ? error.message : String(error));
   }
 }
 
-function closeSqlite(db: SqliteDatabase | undefined): void {
-  if (db) bestEffortCleanup(() => db.close());
+function closeSqlite(db: SqliteDatabase | undefined, cleanupErrors: string[]): void {
+  if (db) collectCleanupError(cleanupErrors, () => db.close());
 }
 
-function rollbackSqlite(db: SqliteDatabase | undefined): void {
-  if (db) bestEffortCleanup(() => db.exec("ROLLBACK"));
+function rollbackSqlite(db: SqliteDatabase | undefined, cleanupErrors: string[]): void {
+  if (db) collectCleanupError(cleanupErrors, () => db.exec("ROLLBACK"));
 }
 
-function removeSqliteFiles(dbPath: string): void {
+function removeSqliteFiles(dbPath: string, cleanupErrors: string[]): void {
   for (const suffix of ["", "-wal", "-shm"]) {
-    bestEffortCleanup(() => rmSync(`${dbPath}${suffix}`, { force: true }));
+    collectCleanupError(cleanupErrors, () => rmSync(`${dbPath}${suffix}`, { force: true }));
   }
 }
 
@@ -298,7 +297,7 @@ function removeSqliteFiles(dbPath: string): void {
  * through the `doorbell` column (`Agent not found: "wachiman-reviewer"`), and keeps archived review
  * diffs out of the user's database. Loads `bun:sqlite` lazily so GitHub Actions review paths never
  * pull SQLite into their static module closure. Returns `false` when no source database exists or
- * seeding fails (calling `onError` on a failure so callers can warn).
+ * seeding fails, calling `onError` with the reason (and any cleanup failure) so callers can warn.
  */
 export function seedIsolatedOpencodeDb(
   env: Record<string, string | undefined>,
@@ -307,7 +306,10 @@ export function seedIsolatedOpencodeDb(
 ): boolean {
   const dataRoot = env.XDG_DATA_HOME || join(env.HOME || homedir(), ".local", "share");
   const srcPath = join(dataRoot, "opencode", "opencode.db");
-  if (!existsSync(srcPath)) return false;
+  if (!existsSync(srcPath)) {
+    onError?.(`source opencode.db not found at ${srcPath}`);
+    return false;
+  }
   const dstDir = join(targetDataHome, "opencode");
   mkdirSync(dstDir, { recursive: true, mode: 0o700 });
   const dstPath = join(dstDir, "opencode.db");
@@ -358,16 +360,20 @@ export function seedIsolatedOpencodeDb(
     dstInTransaction = false;
     return true;
   } catch (error) {
-    if (dstInTransaction) rollbackSqlite(dst);
-    closeSqlite(dst);
+    const seedError = error instanceof Error ? error.message : String(error);
+    const cleanupErrors: string[] = [];
+    if (dstInTransaction) rollbackSqlite(dst, cleanupErrors);
+    closeSqlite(dst, cleanupErrors);
     dst = undefined;
-    if (dstStarted) removeSqliteFiles(dstPath);
-    onError?.(error instanceof Error ? error.message : String(error));
+    if (dstStarted) removeSqliteFiles(dstPath, cleanupErrors);
+    onError?.(cleanupErrors.length > 0 ? `${seedError}; cleanup also failed: ${cleanupErrors.join("; ")}` : seedError);
     return false;
   } finally {
-    if (srcInTransaction) rollbackSqlite(src);
-    closeSqlite(dst);
-    closeSqlite(src);
+    const cleanupErrors: string[] = [];
+    if (srcInTransaction) rollbackSqlite(src, cleanupErrors);
+    closeSqlite(dst, cleanupErrors);
+    closeSqlite(src, cleanupErrors);
+    if (cleanupErrors.length > 0) onError?.(`cleanup failed: ${cleanupErrors.join("; ")}`);
   }
 }
 
@@ -444,12 +450,11 @@ export function findEscapingSymlinks(dirs: readonly string[]): string[] {
   }
   const isAllowed = (target: string) => allowedRoots.some((root) => isWithinRoot(target, root));
   const escaping: string[] = [];
-  const walk = (current: string, isRoot: boolean) => {
+  const walk = (current: string) => {
     let entries;
     try {
       entries = readdirSync(current, { withFileTypes: true });
-    } catch (error) {
-      if (isRoot && (error as NodeJS.ErrnoException).code === "ENOENT") return;
+    } catch {
       escaping.push(current);
       return;
     }
@@ -459,11 +464,11 @@ export function findEscapingSymlinks(dirs: readonly string[]): string[] {
         const target = resolveSymlinkTarget(entryPath);
         if (target === undefined || !isAllowed(target)) escaping.push(entryPath);
       } else if (entry.isDirectory()) {
-        walk(entryPath, false);
+        walk(entryPath);
       }
     }
   };
-  for (const dir of dirs) walk(dir, true);
+  for (const dir of dirs) walk(dir);
   return escaping.sort();
 }
 
@@ -983,6 +988,17 @@ function spawnSyncRetryTimeout(
   return first;
 }
 
+/** Whether a connection entry is malformed or explicitly reports that it needs authentication. */
+function connectionNeedsAuth(conn: unknown): boolean {
+  if (!conn || typeof conn !== "object" || Array.isArray(conn)) return true;
+  const status = (conn as { status?: unknown }).status;
+  if (status === "needs_auth") return true;
+  if (status && typeof status === "object" && !Array.isArray(status)) {
+    return (status as { status?: unknown }).status === "needs_auth";
+  }
+  return false;
+}
+
 function isSignedInForProvider(entries: unknown[], targetModel: string): boolean {
   const targetPrefix = targetModel.includes("/") ? targetModel.split("/", 1)[0] : "opencode-go";
   const accepted =
@@ -993,11 +1009,7 @@ function isSignedInForProvider(entries: unknown[], targetModel: string): boolean
     if (!entry || typeof entry !== "object") return false;
     const { id, connections } = entry as { id?: unknown; connections?: unknown };
     if (typeof id !== "string" || !accepted.has(id) || !Array.isArray(connections) || connections.length === 0) return false;
-    return connections.some((conn) => {
-      if (!conn || typeof conn !== "object") return true;
-      const status = (conn as { status?: { status?: unknown } }).status?.status;
-      return status !== "needs_auth";
-    });
+    return connections.some((conn) => !connectionNeedsAuth(conn));
   });
 }
 
@@ -1242,7 +1254,29 @@ export class OpencodeProvider implements ProviderAdapter {
     let priorUsage: TokenUsage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
     let priorCostKnown = true;
     for (let attempt = 0; ; attempt++) {
-      const { readDirs, safeAddDirs } = resolveReadableDirs(request.cwd, request.addDirs, warn);
+      let readDirs: string[];
+      let safeAddDirs: string[];
+      try {
+        ({ readDirs, safeAddDirs } = resolveReadableDirs(request.cwd, request.addDirs, warn));
+      } catch (error) {
+        if (attempt === 0) throw error;
+        const errorText = error instanceof Error ? error.message : String(error);
+        return {
+          structuredOutput: undefined,
+          text: undefined,
+          costUsd: priorCostUsd,
+          costKnown: priorCostKnown,
+          model: baseModel(this.opts.model, this.auth),
+          usage: priorUsage,
+          turns: priorTurns,
+          durationMs: Date.now() - overallStarted,
+          terminalReason: "error",
+          isError: true,
+          providerError: "other",
+          errorText,
+          raw: errorText,
+        };
+      }
       const result = await this.runOnce(
         request,
         request.prompt,

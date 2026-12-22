@@ -53,14 +53,16 @@ opencode run --standalone --archived --format json --agent wachiman-reviewer -m 
   contract is appended to the prompt and the agent's system line asks for only a JSON object. The
   answer is read only from a completed final step: the adapter resets the step-local text on each
   `step_start` and admits structured output only when the last step finished (`step_finish`) with a
-  reason other than `tool-calls` or `error`. It tries the whole final step text, the last fenced
-  block, and the last balanced `{ ... }` object. Each parsed candidate (`lastStepText`,
-  `lastTextEvent`, `allText`) is validated locally against `outputSchema` (`matchesSchema`), and
-  only the first candidate that matches is accepted; an intermediate step's JSON followed by an
-  empty, tool-only or unfinished final step is rejected (and counts toward `hitMaxTurns`). A schema
-  that was asked for and not answered by a matching value is an error with `providerError: "other"`:
-  its diagnostic quotes model output and never feeds provider error classification or transient
-  retries.
+  reason other than `tool-calls` or `error`. Candidates come only from the final step's text
+  (`finalStepText`, falling back to `lastTextEvent`; never `allText` or earlier steps). For each
+  source, `extractJsonCandidates` tries the whole trimmed text, then the outermost line-anchored
+  fence, then inner fenced blocks and balanced `{ ... }` objects ranked together by descending end
+  position (so a later bare JSON object wins over an earlier fenced example). Each parsed candidate
+  is validated locally against `outputSchema` (`matchesSchema`), and only the first candidate that
+  matches is accepted; an intermediate step's JSON followed by an empty, tool-only or unfinished
+  final step is rejected (and counts toward `hitMaxTurns`). A schema that was asked for and not
+  answered by a matching value is an error with `providerError: "other"`: its diagnostic quotes model
+  output and never feeds provider error classification or transient retries.
 - A non-zero exit with empty stdout and non-empty stderr is reported as a `ProviderResult` error
   carrying the stderr text and its `providerError` class (`auth`, `rate_limit`, `billing` or
   `other`), instead of throwing, so CLI auth and rate-limit failures are classified. Native OpenCode
