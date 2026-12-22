@@ -56,7 +56,7 @@ Commands for users: [`ledger`](../cli.md#ledger) and
    toggles `projects.send` in `usage.sqlite`: `--all-projects`/`--per-project` (mode only; per-project
    `send` flags stay as they are), `--auto on|off`, `--machine <label>`,
    `--enable-project`/`--disable-project` (current repository) and `--status`. With `auto: true`,
-   credentials present, and no `CI`, `GITHUB_ACTIONS` or `DO_NOT_TRACK`, `local` and `ask` trigger
+   credentials present, and no `CI`, `GITHUB_ACTIONS` or `DO_NOT_TRACK`, `local`, `ask` and `loop` rounds trigger
    a best-effort sync after closing the usage run, bounded to 10 s in total for the post-run hook
    (each explicit push keeps the full per-request timeout and backoff). Any failure is swallowed or
    logged once on stderr; stdout, the review result and the exit code never change.

@@ -1721,8 +1721,8 @@ async function runLocalAttempt(
     releaseSiblings?.();
     release?.();
     (await usageOpening).close();
-    await triggerAutoSync(env, io.stderr);
     if (report !== undefined) await reportRun(report, { env, home: () => wachimanHome(env), version: io.engineVersion });
+    await triggerAutoSync(env, io.stderr);
   }
 }
 

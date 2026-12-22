@@ -41,8 +41,8 @@ function fixture({ runs = 1, send = true, auto = false }: FixtureOptions = {}) {
   db.run(readFileSync(join(import.meta.dir, "..", "usage", "schema", "schema.sql"), "utf8"));
   db.run("insert into machines (id, created_at) values ('m-1', ?)", [AT]);
   db.run(
-    "insert into projects (id, repo_key, root, name, upload_id, send, created_at) values ('p-1', 'shop-12345678', '/home/alice/root', 'shop', 'u-1', ?, ?)",
-    [send ? 1 : 0, AT],
+    "insert into projects (id, repo_key, root, name, upload_id, send, created_at) values ('p-1', 'shop-12345678', ?, 'shop', 'u-1', ?, ?)",
+    [SECRET_PATH, send ? 1 : 0, AT],
   );
   db.run(
     "insert into projects (id, repo_key, root, name, upload_id, send, created_at) values ('p-2', 'disabled-87654321', '', 'disabled', 'u-2', 0, ?)",
@@ -62,6 +62,7 @@ function fixture({ runs = 1, send = true, auto = false }: FixtureOptions = {}) {
       [`c-${id}`, id, AT, AT],
     );
     db.run("insert into run_findings (run_id, severity, topic, count) values (?, 'fix', ?, 1)", [id, SECRET_FINDING]);
+    db.run("insert into run_files (run_id, path, reviewed) values (?, ?, 1)", [id, SECRET_PATH]);
   };
   for (let i = 1; i <= runs; i++) addRun(`r-${i}`, "p-1", "complete");
   addRun("r-failed", "p-1", "failed");
@@ -268,6 +269,8 @@ describe("ledger push", () => {
     expect(error).not.toContain(TOKEN);
     const f302 = fakeFetch(() => new Response(null, { status: 302, headers: { location: "https://elsewhere.test" } }));
     expect(((await pushUsage(home, {}, {}, deps(f302.fn)).catch((e) => e)) as Error).message).toMatch(/redirected/);
+    expect(query(home, "select count(*) as n from runs where uploaded_at is not null")[0]!.n).toBe(0);
+    expect(query(home, "select count(*) as n from calls where uploaded_at is not null")[0]!.n).toBe(0);
   });
 
   test("429 and 503 wait for Retry-After and retry the same batch without losing the rows", async () => {

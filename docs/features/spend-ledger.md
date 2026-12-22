@@ -39,7 +39,7 @@ contract in [ledger-api.md](../ledger-api.md). Evidence: [record](../research/20
 6. After the last call, `spendSettle` sends the spent amount and the per-call numbers. The ledger's
    signed receipt goes into the footer.
 7. **Laptop runs are uploaded separately and never count against a limit.** A developer may connect
-   a sync-scoped token and run `wachiman ledger push`/`sync` (or opt in to auto sync after `local`/`ask`
+   a sync-scoped token and run `wachiman ledger push`/`sync` (or opt in to auto sync after `local`/`ask`/`loop` rounds
    when `DO_NOT_TRACK` is unset) to send finished laptop runs from `usage.sqlite` to `POST /v1/ingest`.
    The ledger stores them as `source: "local"`; they never count against the daily or weekly CI spend
    limits, and `GET /v1/entries` may return them beside Actions entries with the additive `source`

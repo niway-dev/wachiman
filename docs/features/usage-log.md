@@ -61,7 +61,7 @@ user page, with every stored and never-stored field, is [usage-log.md](../usage-
    set; calls past 200 per run are dropped from the body, counted and left unmarked.
    `wachiman ledger sync-config` stores `mode`, `auto` and an optional `machineLabel` in
    `<home>/ledger/sync.json` (mode 0600) and toggles `projects.send`. With `auto: true` and
-   credentials present, outside `CI`/`GITHUB_ACTIONS`/`DO_NOT_TRACK`, `local` and `ask` trigger a
+   credentials present, outside `CI`/`GITHUB_ACTIONS`/`DO_NOT_TRACK`, `local`, `ask` and `loop` rounds trigger a
    best-effort sync after closing the usage run, bounded to 10 s; every failure is swallowed or
    logged once and never changes stdout, the review result or exit code. Explicit push is also
    suppressed when `DO_NOT_TRACK` is set.

@@ -244,7 +244,7 @@ describe("allowlisted payload mapper", () => {
     expect(built.runs).toBe(51);
   });
 
-  test("chunks runs by both the 50-run cap and the 512 KiB body limit", () => {
+  test("chunks heavy runs by the 512 KiB body limit", () => {
     const long = "x".repeat(200);
     const calls = Array.from({ length: 200 }, (_, i) => call(i + 1, { label: long, model: long, terminal_reason: long }));
     const heavy = Array.from({ length: 4 }, (_, i) => input({ run: { ...run, id: `big-${i + 1}` }, calls, findings: [] }));

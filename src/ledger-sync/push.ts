@@ -9,7 +9,7 @@ import { UsageError } from "../config";
 import { resolveCredentials } from "../ledger-read/credentials";
 import { usageDataAllowed } from "../tracking";
 import { readSyncConfig, validateMachineLabel } from "./config";
-import { defaultOriginForProject, markUploaded, readUsage, setProjectSend, usagePath } from "./db";
+import { currentCheckoutOrigin, markUploaded, readUsage, setProjectSend, usagePath } from "./db";
 import { buildIngestBatches, MAX_CALLS_PER_RUN, type CallSource, type IngestRequest } from "./payload";
 
 export { setProjectSend };
@@ -176,8 +176,12 @@ export async function pushUsage(
   deps: PushDeps = realPushDeps,
 ): Promise<PushResult> {
   if (options.machine !== undefined) validateMachineLabel(options.machine);
+  const deadlineAt = options.deadlineMs === undefined ? undefined : deps.now().getTime() + options.deadlineMs;
   const config = readSyncConfig(home);
-  const loaded = await readUsage(home, config, options.all === true, deps.originForProject ?? defaultOriginForProject);
+  // Auto sync skips the current-checkout git lookup so its 10 s budget includes no synchronous spawns;
+  // an explicit push resolves the current origin once and reuses it for every project key.
+  const origin = deps.originForProject ?? (deadlineAt === undefined ? currentCheckoutOrigin() : () => undefined);
+  const loaded = await readUsage(home, config, options.all === true, origin);
   const label = options.machine ?? config.machineLabel;
   const plan = loaded.machineId
     ? buildIngestBatches({ machine: { id: loaded.machineId }, ...(label === undefined ? {} : { label }), runs: loaded.runs })
@@ -211,7 +215,6 @@ export async function pushUsage(
   if (!credentials) throw new UsageError("No ledger is connected: run `wachiman ledger connect <url>` first.");
   if (plan.requests.length === 0) return result;
   const path = usagePath(home);
-  const deadlineAt = options.deadlineMs === undefined ? undefined : deps.now().getTime() + options.deadlineMs;
   const confirmed = new Set<string>();
   for (const request of plan.requests) {
     const response = await postBatch(credentials, request, deps, deadlineAt);

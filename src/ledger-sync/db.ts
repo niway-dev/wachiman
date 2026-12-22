@@ -38,15 +38,29 @@ export async function openUsage(path: string, readonly = false): Promise<Databas
   }
 }
 
-export function defaultOriginForProject(repoKey: string): string | undefined {
-  try {
-    const cwd = process.cwd();
-    if (repositoryKey(cwd).key !== repoKey) return undefined;
-    const remote = spawnGit(["remote", "get-url", "origin"], { cwd, timeoutMs: 2000 });
-    return remote.status === 0 ? remote.stdout.trim() : undefined;
-  } catch {
-    return undefined;
-  }
+/**
+ * Resolve the current checkout's GitHub origin once, for projects whose key matches it.
+ * Returns undefined for every other project (and when git fails or times out).
+ */
+export function currentCheckoutOrigin(): (repoKey: string) => string | undefined {
+  let computed = false;
+  let key: string | undefined;
+  let origin: string | undefined;
+  return (repoKey: string) => {
+    if (!computed) {
+      computed = true;
+      try {
+        const cwd = process.cwd();
+        key = repositoryKey(cwd).key;
+        const remote = spawnGit(["remote", "get-url", "origin"], { cwd, timeoutMs: 2000 });
+        if (remote.status === 0) origin = remote.stdout.trim();
+      } catch {
+        key = undefined;
+        origin = undefined;
+      }
+    }
+    return key === repoKey ? origin : undefined;
+  };
 }
 
 function projectMap(db: Database, all: boolean): Map<string, ProjectSource> {

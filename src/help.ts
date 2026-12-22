@@ -1338,7 +1338,7 @@ export function rootHelp(paint: Paint = plain): string {
       ["history", "Browse findings and record verdicts"],
       ["status", "Show local usage and estimated cost"],
       ["dashboard", "Export a local usage dashboard"],
-      ["ledger", "Download GitHub Actions spend from the ledger"],
+      ["ledger", "Read from or sync with the spend ledger"],
       ["usage", "Import saved runs into the local usage log, or repair duplicates"],
       ["pr-state", "Read what Wachiman needs next on a pull request"],
     ]),

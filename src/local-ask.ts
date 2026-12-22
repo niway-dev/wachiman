@@ -396,7 +396,7 @@ export async function runAsk(
     release?.();
     if (material !== undefined) rmSync(material, { recursive: true, force: true });
     usage.close();
-    await triggerAutoSync(env, io.stderr);
     if (report !== undefined) await reportRun(report, { env, home: () => wachimanHome(env), version: io.engineVersion });
+    await triggerAutoSync(env, io.stderr);
   }
 }

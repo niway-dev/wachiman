@@ -46,11 +46,10 @@ export function readLedgerFromFiles(home: string, warn: (line: string) => void):
         continue;
       }
       for (const e of entries) {
-        if (e.source === "local") continue;
-        if (seen.has(e.id)) continue;
-        seen.add(e.id);
         const row = entryToRow(e);
-        if (row) rows.push(row);
+        if (!row || seen.has(e.id)) continue;
+        seen.add(e.id);
+        rows.push(row);
       }
     }
   }
