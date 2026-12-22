@@ -99,14 +99,22 @@ export function describeCall(call: CallSummary): string {
     const line = describeSubscriptionRefusal(head, call.provider, call.providerError, api);
     if (line) return line;
   }
+  const labels = apiKeyLabels(call.provider);
   switch (call.providerError) {
     case "billing":
-      return `❌ ${head}: the Anthropic API refused the call: the account has no credit. Top up, then re-run this job.${api}`;
+      return `❌ ${head}: ${labels.service} refused the call: the account has no credit. Top up, then re-run this job.${api}`;
     case "auth":
-      return `❌ ${head}: the Anthropic API refused the call: the API key was rejected. Check the ANTHROPIC_API_KEY secret.${api}`;
+      return `❌ ${head}: ${labels.service} refused the call: the API key was rejected. Check the ${labels.envVar} secret.${api}`;
     case "rate_limit":
-      return `⏳ ${head}: the Anthropic API rate-limited the call. This is usually temporary.${api}`;
+      return `⏳ ${head}: ${labels.service} rate-limited the call. This is usually temporary.${api}`;
     default:
       return `❌ ${head}: the call failed after ${turnsText(call.turns)}.${said ? ` Error: ${said}` : ""}`;
   }
+}
+
+/** The API and secret named when an API-key call is refused. */
+function apiKeyLabels(provider: string | undefined): { service: string; envVar: string } {
+  if (provider === "opencode") return { service: "the OpenCode API", envVar: "OPENCODE_API_KEY" };
+  if (provider === "codex") return { service: "the OpenAI API", envVar: "OPENAI_API_KEY" };
+  return { service: "the Anthropic API", envVar: "ANTHROPIC_API_KEY" };
 }

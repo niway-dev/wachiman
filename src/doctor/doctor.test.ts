@@ -518,6 +518,7 @@ describe("providers row: local provider registry and role summary", () => {
     const opencodeCalls = okM.calls.filter((c) => c.binary === "opencode");
     expect(opencodeCalls.map((c) => c.args)).toEqual([["--version"], ["auth", "list", "--standalone", "--format", "json"]]);
     for (const call of opencodeCalls) {
+      expect(call.timeout).toBe(30_000);
       expect(call.env.OPENCODE_API_KEY).toBeUndefined();
       expect(call.cwd).not.toBe(tmpdir());
       expect(call.env.XDG_CONFIG_HOME).toBe(join(call.cwd, "xdg-config"));
@@ -539,6 +540,56 @@ describe("providers row: local provider registry and role summary", () => {
     expect(row(out, "providers").evidence).toContain("opencode 2.6.6, not signed in");
     expect(row(out, "providers").fix).toContain("opencode auth login");
     expect(out.exitCode).toBe(0);
+  });
+
+  test("opencode subscription mode rejects a needs_auth connection and uses the 30s auth probe timeout", () => {
+    const m = machine({ opencodeVersion: "2.6.6", opencodeNeedsAuth: true });
+    seed(m, { providers: ["opencode"] });
+    const report = m.report();
+    expect(row(report, "providers")).toMatchObject({ status: "warn" });
+    expect(row(report, "providers").evidence).toContain("opencode 2.6.6, not signed in");
+    expect(row(report, "providers").fix).toContain("opencode auth login");
+    const opencodeCalls = m.calls.filter((c) => c.binary === "opencode");
+    expect(opencodeCalls.map((c) => c.args)).toEqual([["--version"], ["auth", "list", "--standalone", "--format", "json"]]);
+    expect(opencodeCalls.every((c) => c.timeout === 30_000)).toBe(true);
+  });
+
+  test("opencode api-key mode requires OPENCODE_API_KEY and probes models --standalone with isolated scratch XDG homes", () => {
+    const missing = machine({ opencodeVersion: "2.6.6" });
+    seed(missing, { providers: ["opencode"] });
+    const refused = missing.report({}, { WACHIMAN_OPENCODE_AUTH: "api-key" });
+    expect(row(refused, "providers")).toMatchObject({ status: "warn" });
+    expect(row(refused, "providers").evidence).toContain("opencode 2.6.6, OPENCODE_API_KEY is not set");
+    expect(row(refused, "providers").fix).toContain("set OPENCODE_API_KEY or unset WACHIMAN_OPENCODE_AUTH");
+    expect(missing.calls.filter((c) => c.binary === "opencode").map((c) => c.args)).toEqual([["--version"]]);
+
+    const key = "opencode-secret-key-1234567890";
+    const present = machine({ opencodeVersion: "2.6.6" });
+    seed(present, { providers: ["opencode"] });
+    const report = present.report({}, { WACHIMAN_OPENCODE_AUTH: "api-key", OPENCODE_API_KEY: key });
+    expect(row(report, "providers")).toMatchObject({ status: "ok", detail: { providers: "opencode", ok: 1 } });
+    expect(row(report, "providers").evidence).toContain("opencode 2.6.6, api-key");
+    const calls = present.calls.filter((c) => c.binary === "opencode");
+    expect(calls.map((c) => c.args)).toEqual([["--version"], ["models", "--standalone"]]);
+    for (const call of calls) {
+      expect(call.timeout).toBe(30_000);
+      expect(call.cwd).not.toBe(tmpdir());
+      expect(call.env.OPENCODE_API_KEY).toBe(key);
+      expect(call.env.XDG_CONFIG_HOME).toBe(join(call.cwd, "xdg-config"));
+      expect(call.env.XDG_DATA_HOME).toBe(join(call.cwd, "xdg-data"));
+      expect(call.env.XDG_STATE_HOME).toBe(join(call.cwd, "xdg-state"));
+      expect(call.env.XDG_CACHE_HOME).toBe(join(call.cwd, "xdg-cache"));
+      expect(existsSync(call.cwd)).toBe(false);
+    }
+  });
+
+  test("opencode api-key mode reports not signed in when models --standalone fails or lists nothing", () => {
+    const m = machine({ opencodeVersion: "2.6.6", opencodeModels: "" });
+    seed(m, { providers: ["opencode"] });
+    const report = m.report({}, { WACHIMAN_OPENCODE_AUTH: "api-key", OPENCODE_API_KEY: "opencode-secret-key-1234567890" });
+    expect(row(report, "providers")).toMatchObject({ status: "warn" });
+    expect(row(report, "providers").evidence).toContain("opencode 2.6.6, api-key could not list models");
+    expect(row(report, "providers").fix).toContain("check OPENCODE_API_KEY");
   });
 
   test("Codex sign-in is auth.json existence only: no credential read, no auth probe spawn", () => {

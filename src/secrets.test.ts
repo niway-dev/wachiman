@@ -73,14 +73,17 @@ describe("containsSecretValue", () => {
 
 describe("envSecrets", () => {
   test("collects configured engine and provider secret env vars of length >= 12 and skips short or unset ones", () => {
+    const opencodeKey = ["sk", "opencode", "SyntheticSecretValue_0123456789abcdef"].join("-");
     const found = envSecrets({
       GH_TOKEN: SYNTHETIC_GH,
       TYPESAFE_API_KEY: "ts_live_synthetic_1234567890",
+      OPENCODE_API_KEY: opencodeKey,
       WACHIMAN_LEDGER_TOKEN: "short",
       UNRELATED_VAR: "should-never-be-collected-1234567890",
     });
     expect(found).toContain(SYNTHETIC_GH);
     expect(found).toContain("ts_live_synthetic_1234567890");
+    expect(found).toContain(opencodeKey);
     expect(found).not.toContain("short");
     expect(found).not.toContain("should-never-be-collected-1234567890");
   });

@@ -17,6 +17,10 @@ export interface Tools {
   /** Local non-Claude provider CLIs. */
   opencodeVersion?: string | null;
   opencodeSignedIn?: boolean;
+  /** Makes `opencode auth list` report a connection whose status is `needs_auth`. */
+  opencodeNeedsAuth?: boolean;
+  /** What `opencode models --standalone` prints; `null` is an error. */
+  opencodeModels?: string | null;
   antigravityVersion?: string | null;
   antigravitySignedIn?: boolean;
   codexVersion?: string | null;
@@ -27,6 +31,7 @@ export interface RecordedCall {
   args: string[];
   cwd: string;
   env: Record<string, string>;
+  timeout: number;
 }
 
 /** A signed-in `claude.ai` status with an e-mail address the report must never repeat. */
@@ -44,7 +49,7 @@ export const signedIn = (configDir: string | undefined, extra: Record<string, un
 export function fakeToolchain(tools: Tools = {}) {
   const calls: RecordedCall[] = [];
   const spawn: SpawnFn = (binary, args, options) => {
-    calls.push({ binary, args, cwd: options.cwd, env: options.env });
+    calls.push({ binary, args, cwd: options.cwd, env: options.env, timeout: options.timeout });
     const answer = (value: string | null | undefined, fallback: string) => {
       const text = value === undefined ? fallback : value;
       return text === null
@@ -58,9 +63,15 @@ export function fakeToolchain(tools: Tools = {}) {
     if (binary === "opencode") {
       if (args[0] === "--version") return answer(tools.opencodeVersion, "2.6.6");
       if (args[0] === "auth" && args[1] === "list") {
-        const entries = tools.opencodeSignedIn === false ? [] : [{ id: "opencode-go", connections: [{ type: "oauth" }] }];
+        const entries =
+          tools.opencodeSignedIn === false
+            ? []
+            : tools.opencodeNeedsAuth
+              ? [{ id: "opencode-go", connections: [{ type: "oauth", status: { status: "needs_auth" } }] }]
+              : [{ id: "opencode-go", connections: [{ type: "oauth" }] }];
         return { status: 0, stdout: JSON.stringify(entries), stderr: "" };
       }
+      if (args[0] === "models" && args[1] === "--standalone") return answer(tools.opencodeModels, "opencode-go/deepseek-v4.1-flash");
     }
     if (binary === "agy") {
       if (args[0] === "--version") return answer(tools.antigravityVersion, "1.5.32");

@@ -8,7 +8,7 @@ Decision record: [providers](../features/providers.md).
 > **`wachiman local` and `wachiman ask` only.** By default the adapter runs on your signed-in
 > `opencode` (an OpenCode Go subscription, `auth: "subscription"`). An explicit local opt-in
 > `WACHIMAN_OPENCODE_AUTH=api-key` runs it on `OPENCODE_API_KEY` (pay-as-you-go OpenCode Console
-> credits) with fresh per-call scratch `XDG_DATA_HOME`/`XDG_STATE_HOME`, so the local OAuth
+> credits) with fresh per-call scratch `XDG_DATA_HOME`/`XDG_STATE_HOME`/`XDG_CACHE_HOME`, so the local OAuth
 > `opencode.db` is unreachable. An ambient `OPENCODE_API_KEY` never activates this mode; without
 > `WACHIMAN_OPENCODE_AUTH=api-key` the adapter stays on the subscription and prints a note that the
 > key is not used. There is still no CI route: `getProvider("opencode")` outside a local run stops
@@ -51,15 +51,21 @@ opencode run --standalone --archived --format json --agent wachiman-reviewer -m 
   environment and config overrides. `--archived` keeps the session out of session lists.
 - The CLI has no `--json-schema` flag in v2.6.6. When `outputSchema` is set, the JSON Schema
   contract is appended to the prompt and the agent's system line asks for only a JSON object. The
-  answer is read from the last step's text: the adapter resets the per-step text on each
-  `step_start`, so intermediate tool narration cannot break extraction, then tries the whole step
-  text, the last fenced block, and the last balanced `{ ... }` object. Each parsed candidate
-  (`lastStepText`, `lastTextEvent`, `allText`) is validated locally against `outputSchema`
-  (`matchesSchema`), and only the first candidate that matches is accepted; a schema that was
-  asked for and not answered by a matching value is an error.
+  answer is read only from a completed final step: the adapter resets the step-local text on each
+  `step_start` and admits structured output only when the last step finished (`step_finish`) with a
+  reason other than `tool-calls` or `error`. It tries the whole final step text, the last fenced
+  block, and the last balanced `{ ... }` object. Each parsed candidate (`lastStepText`,
+  `lastTextEvent`, `allText`) is validated locally against `outputSchema` (`matchesSchema`), and
+  only the first candidate that matches is accepted; an intermediate step's JSON followed by an
+  empty, tool-only or unfinished final step is rejected (and counts toward `hitMaxTurns`). A schema
+  that was asked for and not answered by a matching value is an error with `providerError: "other"`:
+  its diagnostic quotes model output and never feeds provider error classification or transient
+  retries.
 - A non-zero exit with empty stdout and non-empty stderr is reported as a `ProviderResult` error
   carrying the stderr text and its `providerError` class (`auth`, `rate_limit`, `billing` or
-  `other`), instead of throwing, so CLI auth and rate-limit failures are classified.
+  `other`), instead of throwing, so CLI auth and rate-limit failures are classified. Native OpenCode
+  `error` events keep their structured error types, mapped directly before text matching:
+  `provider.rate-limit` -> `rate_limit`, `provider.quota` -> `billing`, `provider.auth` -> `auth`.
 - `WACHIMAN_MAX_TURNS` becomes the session agent's `steps` cap
   (`agents.wachiman-reviewer.steps`). Turns are the finished `step_finish` events, else the tool
   uses (at least 1).
@@ -72,20 +78,20 @@ else and the adapter pins what stays reachable.
 | Measure | How | What it stops |
 | --- | --- | --- |
 | Standalone mode | `--standalone --archived --format json --agent wachiman-reviewer` | A background service that would ignore environment and config overrides; session clutter |
-| Empty scratch config & isolated DB | `XDG_CONFIG_HOME`, `XDG_STATE_HOME`, and `XDG_CACHE_HOME` point at fresh scratch directories; in `subscription` mode, `XDG_DATA_HOME/opencode/opencode.db` (`0o600`) is seeded read-only per call with schema migrations and only the sign-in credential tables (never session history or `env_secret`), while `api-key` mode uses an empty scratch `XDG_DATA_HOME` so it never reads the OAuth database. `OPENCODE_DISABLE_FILEWATCHER=1` disables inotify watchers | User config, plugins, SQLite lock contention (`SQLITE_BUSY`), cross-process `serve --service` doorbell hijacking, session bloat in `~/.local/share/opencode/opencode.db`, and in `api-key` mode reaching the OAuth database |
+| Empty scratch config & isolated DB | `XDG_CONFIG_HOME`, `XDG_STATE_HOME`, and `XDG_CACHE_HOME` point at fresh scratch directories; in `subscription` mode, `XDG_DATA_HOME/opencode/opencode.db` (`0o600`) is seeded read-only per call with a transactional copy of schema migrations and only the sign-in credential tables (never session history or `env_secret`). If seeding fails, one warning is logged and the call falls back to the shared user `XDG_DATA_HOME` while `XDG_CONFIG_HOME`/`XDG_STATE_HOME`/`XDG_CACHE_HOME` stay isolated. `api-key` mode uses an empty scratch `XDG_DATA_HOME` so it never reads the OAuth database. `OPENCODE_DISABLE_FILEWATCHER=1` disables inotify watchers | User config, plugins, SQLite lock contention (`SQLITE_BUSY`), cross-process `serve --service` doorbell hijacking, session bloat in `~/.local/share/opencode/opencode.db`, and in `api-key` mode reaching the OAuth database |
 | No project loading | `OPENCODE_DISABLE_PROJECT_CONFIG`, `OPENCODE_CONFIG_PROJECT_DISABLE`, `OPENCODE_DISABLE_CLAUDE_CODE`, `OPENCODE_DISABLE_CLAUDE_CODE_PROMPT`, `OPENCODE_DISABLE_CLAUDE_CODE_SKILLS` and `OPENCODE_DISABLE_AUTOUPDATE` set to `1` | Project config, skills, `AGENTS.md`, Claude Code rules and auto-updates |
 | Session config | Strict JSON `OPENCODE_CONFIG_CONTENT` denies everything by default, allows `read`/`glob`/`grep`, denies `/proc/*` after the read allow, and allows `external_directory` only for the head and the extra readable directories with a trailing `/*` (`${dir}/*`), plus each directory's real path when it differs (symlinks such as macOS `/tmp` -> `/private/tmp`) | Shell, writes, MCP tools, the network and similarly named sibling directories |
 | Escaping symlinks | `findEscapingSymlinks` walks the readable directories without following symlinks and refuses the call before spawning `opencode` if any symlink resolves outside the readable directories and their real paths; dangling links are resolved through their nearest existing ancestor | Reading files outside the reviewed head through a planted symlink (OpenCode authorizes lexical paths before following symlinks) |
 | Wildcard paths | Every normalized readable directory is checked for `*` and `?` and refused before the call | OpenCode permission rules treat `*` and `?` as wildcards across separators, so such a directory name would widen `external_directory` |
 | Start outside the head | The working directory is a fresh empty scratch directory; the prompt names the head's absolute path | Project config, skills and `AGENTS.md` loading from the reviewed branch |
-| Allowlisted environment | `PATH`, `HOME`, `TMPDIR`, `TERM`, `LANG`, `LC_*`, `CI`, `GITHUB_ACTIONS`, the `XDG_*` data/state/cache/runtime directories, `DBUS_SESSION_BUS_ADDRESS`, `SSH_CONNECTION`/`SSH_CLIENT`/`SSH_TTY`, and the Windows basics on Windows; `api-key` mode additionally forwards `OPENCODE_API_KEY` and overrides `XDG_DATA_HOME`/`XDG_STATE_HOME` with scratch directories | `OPENCODE_API_KEY` outside `api-key` mode, `OPENCODE_CONFIG`, `OPENCODE_CONFIG_DIR`, `GH_TOKEN`, `SSH_AUTH_SOCK`, proxies, `NODE_OPTIONS` |
+| Allowlisted environment | `PATH`, `HOME`, `TMPDIR`, `TERM`, `LANG`, `LC_*`, `CI`, `GITHUB_ACTIONS`, the `XDG_*` data/state/cache/runtime directories, `DBUS_SESSION_BUS_ADDRESS`, `SSH_CONNECTION`/`SSH_CLIENT`/`SSH_TTY`, and the Windows basics on Windows; `api-key` mode additionally forwards `OPENCODE_API_KEY` and overrides `XDG_DATA_HOME`/`XDG_STATE_HOME`/`XDG_CACHE_HOME` with scratch directories | `OPENCODE_API_KEY` outside `api-key` mode, `OPENCODE_CONFIG`, `OPENCODE_CONFIG_DIR`, `GH_TOKEN`, `SSH_AUTH_SOCK`, proxies, `NODE_OPTIONS` |
 | No web fetch | A request for `webfetch` is refused before the call, as in Codex | Network |
 | Key in output | `leaksSecret`: the exact `OPENCODE_API_KEY` value (and its obfuscated forms) in both modes | Posting a key |
 | Time limit | `WACHIMAN_CALL_TIMEOUT_S` per call, then `SIGKILL` | A call that never ends; there is no dollar cap |
 
 In subscription mode (`WACHIMAN_OPENCODE_AUTH` unset or `subscription`), if `OPENCODE_API_KEY` is
 set in the environment, `wachiman local` prints a note that it is not used. In `api-key` mode
-(`WACHIMAN_OPENCODE_AUTH=api-key`), the key is forwarded with the isolated data/state homes and
+(`WACHIMAN_OPENCODE_AUTH=api-key`), the key is forwarded with the isolated data/state/cache homes and
 preflight fails if it is empty; `auth` is reported as `"api-key"`, so spend records label the
 calls billed to the API key instead of a subscription estimate (the amount is still the token-price
 estimate below).
@@ -167,8 +173,13 @@ the key, not a subscription estimate); local reports say the same amount is esti
   seed`'s local form); the Actions form and other CI entry points refuse it.
 - `wachiman doctor` adds its optional `providers` row for registered non-Claude providers (binary
   presence and sign-in status, Codex via `auth.json` existence only, never reading credential
-  files), alongside active role/fallback summary. The Claude `profile`/`auth` checks still inspect
-  the Claude account even when `WACHIMAN_PROVIDER=opencode` is set.
+  files), alongside active role/fallback summary. Its OpenCode probe shares the adapter's
+  `signedInAuthList` predicate (rejecting `needs_auth` connections) and the 30-second
+  `AUTH_PROBE_TIMEOUT_MS` timeout; with `WACHIMAN_OPENCODE_AUTH=api-key` it requires
+  `OPENCODE_API_KEY` and runs `opencode models --standalone` with the key forwarded and isolated
+  scratch `XDG_CONFIG_HOME`/`XDG_DATA_HOME`/`XDG_STATE_HOME`/`XDG_CACHE_HOME` instead of
+  `opencode auth list`. The Claude `profile`/`auth` checks still inspect the Claude account even
+  when `WACHIMAN_PROVIDER=opencode` is set.
 - Web fetch (`--allow-web-fetch`), `--exec` and the split static system prompt are not supported on
   OpenCode. `WACHIMAN_K9_PROVIDERS` and the local role selectors accept OpenCode with `opencode/`
   or `opencode-go/` model slugs, and `#variant` suffixes are accepted only for OpenCode.
