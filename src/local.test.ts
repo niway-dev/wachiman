@@ -3866,6 +3866,80 @@ describe("local provider registry and run-level quota fallback (AC6-AC8)", () =>
     expect(prices).toEqual(["1,0.1,4", undefined]);
   });
 
+  test("an OpenCode price override is scoped to matching OpenCode base models and never reaches Codex or Antigravity roles", () => {
+    const repo = branchRepo();
+    const seen: { name: string; model: string; price: string | undefined }[] = [];
+    openLocalSession({
+      verify: undefined,
+      reviewRoles: true,
+      repoDir: repo.dir,
+      env: {
+        WACHIMAN_HOME: temp("wachiman-home-"),
+        WACHIMAN_PROVIDER: "opencode",
+        WACHIMAN_MODEL: "opencode-go/deepseek-v4.1-flash",
+        WACHIMAN_PRICE_PER_MTOK: "1,0.1,4",
+        WACHIMAN_VERIFY: "1",
+        WACHIMAN_VERIFIER_PROVIDER: "codex",
+        WACHIMAN_VERIFIER_MODEL: "gpt-6.1-sol",
+        WACHIMAN_SQUAD_SPECIALIST_PROVIDER: "antigravity",
+        WACHIMAN_SQUAD_SPECIALIST_MODEL: "gemini-4-neon",
+        WACHIMAN_ADAPTIVE_SQUAD: "1",
+      },
+      stderr: () => {},
+      deps: {
+        getProvider: (name, options) => {
+          seen.push({ name, model: options.model, price: options.pricePerMTok });
+          return adapter(name, () => OK);
+        },
+      },
+    });
+    expect(seen).toEqual([
+      { name: "opencode", model: "opencode-go/deepseek-v4.1-flash", price: "1,0.1,4" },
+      { name: "codex", model: "gpt-6.1-sol", price: undefined },
+      { name: "antigravity", model: "gemini-4-neon", price: undefined },
+    ]);
+  });
+
+  test("an OpenCode price override follows normalized OpenCode base models and unknown prices, not a different built-in model", () => {
+    const repo = branchRepo();
+    const verifierPrices = (verifierModel: string) => {
+      const seen: { name: string; model: string; price: string | undefined }[] = [];
+      openLocalSession({
+        verify: undefined,
+        reviewRoles: true,
+        repoDir: repo.dir,
+        env: {
+          WACHIMAN_HOME: temp("wachiman-home-"),
+          WACHIMAN_PROVIDER: "opencode",
+          WACHIMAN_MODEL: "opencode-go/deepseek-v4.1-flash",
+          WACHIMAN_PRICE_PER_MTOK: "1,0.1,4",
+          WACHIMAN_VERIFY: "1",
+          WACHIMAN_VERIFIER_MODEL: verifierModel,
+        },
+        stderr: () => {},
+        deps: {
+          getProvider: (name, options) => {
+            seen.push({ name, model: options.model, price: options.pricePerMTok });
+            return adapter(name, () => OK);
+          },
+        },
+      });
+      return seen;
+    };
+    expect(verifierPrices("deepseek-v4.1-flash#high")).toEqual([
+      { name: "opencode", model: "opencode-go/deepseek-v4.1-flash", price: "1,0.1,4" },
+      { name: "opencode", model: "deepseek-v4.1-flash#high", price: "1,0.1,4" },
+    ]);
+    expect(verifierPrices("opencode-go/unknown-model")).toEqual([
+      { name: "opencode", model: "opencode-go/deepseek-v4.1-flash", price: "1,0.1,4" },
+      { name: "opencode", model: "opencode-go/unknown-model", price: "1,0.1,4" },
+    ]);
+    expect(verifierPrices("opencode-go/deepseek-v4.1-flash-fast")).toEqual([
+      { name: "opencode", model: "opencode-go/deepseek-v4.1-flash", price: "1,0.1,4" },
+      { name: "opencode", model: "opencode-go/deepseek-v4.1-flash-fast", price: undefined },
+    ]);
+  });
+
   test("a quota failover drops primary-scoped verifier and specialist models before loading the fallback", async () => {
     const repo = branchRepo();
     const home = configHome({ providers: ["opencode"], fallback: { provider: "opencode" } });

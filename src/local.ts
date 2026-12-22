@@ -658,13 +658,17 @@ export function buildLocalProviderAdapter(
 ): ProviderAdapter {
   const make = deps.getProvider ?? defaultGetProvider;
   const auth: OpencodeAuth = spec.provider === "opencode" ? (spec.opencodeAuth ?? "subscription") : "subscription";
-  const opencodeNeedsPriceOverride =
-    spec.provider !== "opencode" || spec.model === config.model || !Object.hasOwn(OPENCODE_PRICES, opencodeBaseModel(spec.model, auth));
+  const opencodeModel = spec.provider === "opencode" ? opencodeBaseModel(spec.model, auth) : undefined;
+  const needsPriceOverride =
+    spec.provider === config.provider &&
+    (opencodeModel === undefined ||
+      opencodeModel === opencodeBaseModel(config.model, auth) ||
+      !Object.hasOwn(OPENCODE_PRICES, opencodeModel));
   const common = {
     ...config,
     model: spec.model,
     effort: spec.effort,
-    pricePerMTok: opencodeNeedsPriceOverride ? config.pricePerMTok : undefined,
+    pricePerMTok: needsPriceOverride ? config.pricePerMTok : undefined,
     dryRun: false,
     auth,
     ...(spec.provider === "opencode" && opencodePreflightCache ? { opencodePreflightCache } : {}),

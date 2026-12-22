@@ -516,6 +516,11 @@ export function skippedFileModel(provider: string, model: string, auth?: Opencod
       ? undefined
       : "not an OpenCode model Wachiman knows (use opencode-go/<model> or a known OpenCode Go model)";
   }
+  if (provider === "codex") {
+    return model.includes("/") || isKnownClaudeModel(model) || isKnownAntigravityModel(model)
+      ? "not a Codex model Wachiman knows (use a bare Codex model id such as gpt-6.1-sol)"
+      : undefined;
+  }
   return undefined;
 }
 
@@ -558,27 +563,34 @@ export function applyRepoSettings(
     } else {
       next.model = settings.model;
       next.modelSource = "file";
-      // On same-provider OpenCode runs, keep the default verifier aligned with the file's model (e.g. `*-fast`) unless `verifier_model` or `WACHIMAN_VERIFIER_MODEL` named one.
-      if (
-        config.provider === "opencode" &&
-        config.verifierProvider === undefined &&
-        config.verifierModelSource === "default" &&
-        settings.verifierModel === undefined
-      ) {
-        next.verifierModel = settings.model;
-      }
     }
   }
+  let ignoredVerifier: { value: string; reason: string } | undefined;
   if (config.verifierModelSource === "default" && settings.verifierModel !== undefined) {
     const skipped = skippedFileModel(config.verifierProvider ?? config.provider, settings.verifierModel, config.opencodeAuth);
     if (skipped !== undefined) {
-      opts.warn(
-        `ignored verifier_model "${settings.verifierModel}" from ${SETTINGS_PATH} at ${opts.where}: ${skipped}; using ${config.verifierModel}`,
-      );
+      ignoredVerifier = { value: settings.verifierModel, reason: skipped };
     } else {
       next.verifierModel = settings.verifierModel;
       next.verifierModelSource = "file";
     }
+  }
+  // On same-provider OpenCode runs, keep the default verifier aligned with the file's model (e.g. `*-fast`)
+  // unless `verifier_model` or `WACHIMAN_VERIFIER_MODEL` named one; a skipped `verifier_model` still inherits.
+  if (
+    config.modelSource === "default" &&
+    next.modelSource === "file" &&
+    config.provider === "opencode" &&
+    config.verifierProvider === undefined &&
+    next.verifierModelSource === "default"
+  ) {
+    const inherited = next.model;
+    next.verifierModel = config.verifierEffortExplicit && inherited.includes("#") ? inherited.split("#", 1)[0]! : inherited;
+  }
+  if (ignoredVerifier !== undefined) {
+    opts.warn(
+      `ignored verifier_model "${ignoredVerifier.value}" from ${SETTINGS_PATH} at ${opts.where}: ${ignoredVerifier.reason}; using ${next.verifierModel}`,
+    );
   }
   if (config.effortSource === "default" && settings.effort === EFFORT_AUTO) {
     // Only a local run reads the diff before it calls a model; anywhere else the setting changes nothing.

@@ -299,6 +299,14 @@ describe("an unknown model on Claude Code", () => {
     expect(warnings).toEqual([]);
   });
 
+  test("on Codex provider-qualified, Claude and Gemini file models are skipped while bare Codex slugs apply", () => {
+    for (const bad of ["opencode-go/deepseek-v4.1-flash", "opencode/some-model", "claude-sonnet-5-5", "gemini-4-neon"]) {
+      expect(skippedFileModel("codex", bad)).toContain("not a Codex model Wachiman knows");
+    }
+    expect(skippedFileModel("codex", "gpt-6.1-sol")).toBeUndefined();
+    expect(skippedFileModel("codex", "gpt-x")).toBeUndefined();
+  });
+
   test("doctor reports the default, with the reason, for the same skipped model", () => {
     expect(effectiveSettings({}, { model: "my-sonnet-proxy" }).model).toMatchObject({ value: "claude-sonnet-5-5", source: "default" });
     expect(effectiveSettings({}, { model: "my-sonnet-proxy" }).model.skipped).toContain("not a Claude model");
@@ -1070,6 +1078,31 @@ describe("effort: auto in .wachiman.yml", () => {
       modelSource: "file",
       verifierModel: "opencode-go/deepseek-v4.1-flash-fast",
       verifierModelSource: "default",
+    });
+    warnings.length = 0;
+    const skippedVerifier = applyRepoSettings(
+      base,
+      { model: "opencode-go/deepseek-v4.1-flash-fast", verifierModel: "claude-sonnet-5-5" },
+      { ...opts(), local: true },
+    );
+    expect(skippedVerifier).toMatchObject({
+      model: "opencode-go/deepseek-v4.1-flash-fast",
+      modelSource: "file",
+      verifierModel: "opencode-go/deepseek-v4.1-flash-fast",
+      verifierModelSource: "default",
+    });
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain('ignored verifier_model "claude-sonnet-5-5"');
+    expect(warnings[0]).toContain("using opencode-go/deepseek-v4.1-flash-fast");
+    warnings.length = 0;
+    const fastVariant = applyRepoSettings(
+      { ...base, verifierEffortExplicit: true },
+      { model: "opencode-go/deepseek-v4.1-flash-fast#high" },
+      { ...opts(), local: true },
+    );
+    expect(fastVariant).toMatchObject({
+      model: "opencode-go/deepseek-v4.1-flash-fast#high",
+      verifierModel: "opencode-go/deepseek-v4.1-flash-fast",
     });
     const crossVerifier = loadConfig({ WACHIMAN_PROVIDER: "opencode", WACHIMAN_VERIFIER_PROVIDER: "claude-code" }, () => {}, {
       local: true,

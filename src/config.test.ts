@@ -737,6 +737,25 @@ describe("cross-provider role settings (local only)", () => {
     expect(local({ WACHIMAN_VERIFIER_MODEL: "sonnet[1m]" }).config.verifierModel).toBe("sonnet[1m]");
   });
 
+  test("an inherited OpenCode verifier strips the primary's #variant only when WACHIMAN_VERIFIER_EFFORT is explicit", () => {
+    const explicit = local({
+      WACHIMAN_PROVIDER: "opencode",
+      WACHIMAN_MODEL: "opencode-go/deepseek-v4.1-flash#high",
+      WACHIMAN_VERIFIER_EFFORT: "low",
+    });
+    expect(explicit.config).toMatchObject({
+      verifierModel: "opencode-go/deepseek-v4.1-flash",
+      verifierEffort: "low",
+      verifierEffortExplicit: true,
+    });
+    const inherited = local({
+      WACHIMAN_PROVIDER: "opencode",
+      WACHIMAN_MODEL: "opencode-go/deepseek-v4.1-flash#high",
+    });
+    expect(inherited.config.verifierModel).toBe("opencode-go/deepseek-v4.1-flash#high");
+    expect(inherited.config.verifierEffortExplicit).toBeUndefined();
+  });
+
   test("WACHIMAN_SQUAD_SPECIALIST_* default model and effort and reject a #variant with an explicit effort", () => {
     const defaults = local({ WACHIMAN_SQUAD_SPECIALIST_PROVIDER: "codex" });
     expect(defaults.config.squadSpecialist).toEqual({ provider: "codex", model: "gpt-6.1-sol", effort: "high" });

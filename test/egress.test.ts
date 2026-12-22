@@ -81,6 +81,11 @@ const NOT_A_CALL: { file: string; rules: string[]; reason: string }[] = [
     rules: ["provider CLI"],
     reason: 'Prints CLI sign-in hints ("codex login", "opencode auth login") in subscription error messages; it spawns nothing.',
   },
+  {
+    file: "src/repo-settings.ts",
+    rules: ["provider CLI"],
+    reason: "Compares the configured provider name to the Codex provider; it spawns nothing.",
+  },
 ];
 
 const SITE_RULES: { name: string; pattern: RegExp }[] = [
