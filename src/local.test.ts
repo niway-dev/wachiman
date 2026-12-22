@@ -3282,6 +3282,42 @@ describe("cross-provider local roles (AC1-AC5)", () => {
     ).toThrow(/WACHIMAN_SQUAD_SPECIALIST_MODEL/);
     expect(built).toBe(0);
   });
+
+  test("claude-code roles accept explicit model ids outside the cost-table families", () => {
+    const repo = branchRepo();
+    const seen: { name: string; model: string }[] = [];
+    const session = openLocalSession({
+      verify: undefined,
+      repoDir: repo.dir,
+      reviewRoles: true,
+      env: {
+        WACHIMAN_PROVIDER: "opencode",
+        WACHIMAN_VERIFIER_PROVIDER: "claude-code",
+        WACHIMAN_VERIFIER_MODEL: "claude-fable-5-1",
+        WACHIMAN_SQUAD_SPECIALIST_PROVIDER: "claude-code",
+        WACHIMAN_SQUAD_SPECIALIST_MODEL: "claude-fable-5-2",
+        WACHIMAN_K9_PROVIDERS: "outside=claude-code:claude-fable-5-3",
+        WACHIMAN_HOME: temp("wachiman-home-"),
+      },
+      stderr: () => {},
+      deps: {
+        spawn: (_binary, args) => claudeSpawn(_binary, args),
+        getProvider: (name, options) => {
+          seen.push({ name, model: options.model });
+          return roleStub(name).provider;
+        },
+      },
+    });
+    expect(seen).toEqual([
+      { name: "opencode", model: "opencode-go/deepseek-v4.1-flash" },
+      { name: "claude-code", model: "claude-fable-5-1" },
+      { name: "claude-code", model: "claude-fable-5-2" },
+      { name: "claude-code", model: "claude-fable-5-3" },
+    ]);
+    expect(session.verifier?.name).toBe("claude-code");
+    expect(session.squadSpecialist?.model).toBe("claude-fable-5-2");
+    expect(session.k9Providers?.get("outside")?.limits.model).toBe("claude-fable-5-3");
+  });
 });
 
 describe("wachiman local --allow-web-fetch (spec 7B phase 2)", () => {

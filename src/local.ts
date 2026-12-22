@@ -775,10 +775,19 @@ function assertVerifierModel(provider: ProviderName, config: EngineConfig): void
       `--verify on OpenCode needs WACHIMAN_VERIFIER_MODEL set to an OpenCode model, such as opencode-go/deepseek-v4.1-flash: the verifier model is ${model}.`,
     );
   }
+  assertModelUsable("WACHIMAN_VERIFIER_MODEL", provider, model);
+}
+
+/**
+ * Whether an explicit role model fits its provider. Claude Code is skipped because its preflight
+ * never checks the model, and `skippedFileModel`'s family list only covers the measured cost-table
+ * families: a user's own env model may name a newer Claude family that `.wachiman.yml` settings
+ * must still skip.
+ */
+function assertModelUsable(role: string, provider: ProviderName, model: string): void {
+  if (provider === "claude-code") return;
   const skipped = skippedFileModel(provider, model);
-  if (skipped !== undefined) {
-    throw new UsageError(`WACHIMAN_VERIFIER_MODEL "${model}" is not usable with ${provider}: ${skipped}.`);
-  }
+  if (skipped !== undefined) throw new UsageError(`${role} "${model}" is not usable with ${provider}: ${skipped}.`);
 }
 
 function assertModelShape(role: string, provider: ProviderName, model: string): void {
@@ -792,8 +801,7 @@ function assertModelShape(role: string, provider: ProviderName, model: string): 
 
 function assertRoleModel(role: string, provider: ProviderName, model: string): void {
   assertModelShape(role, provider, model);
-  const skipped = skippedFileModel(provider, model);
-  if (skipped !== undefined) throw new UsageError(`${role} "${model}" is not usable with ${provider}: ${skipped}.`);
+  assertModelUsable(role, provider, model);
 }
 
 function reportAuxiliaryUnavailable(
