@@ -242,6 +242,29 @@ export function lendSignIn(fromHome: string, toHome: string): string {
   return bytes.toString("utf8");
 }
 
+const signInLocks = new Map<string, Promise<void>>();
+
+/**
+ * Serializes in-process lend/write-back work per canonical sign-in home. Parallel local calls
+ * share one `auth.json`; the lock guards only the short copy operations, not the whole call.
+ */
+export async function withSignInLock<T>(key: string, fn: () => T | Promise<T>): Promise<T> {
+  const previous = signInLocks.get(key) ?? Promise.resolve();
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const tail = previous.then(() => gate);
+  signInLocks.set(key, tail);
+  await previous;
+  try {
+    return await fn();
+  } finally {
+    release();
+    if (signInLocks.get(key) === tail) signInLocks.delete(key);
+  }
+}
+
 /**
  * Writes a sign-in Codex refreshed during the call back to the developer's Codex home (docs/features/local-codex.md). A copy that is not JSON (a call killed mid-write) is never written back.
  */
@@ -368,7 +391,7 @@ interface CodexEvent {
   usage?: Usage;
   message?: string;
   error?: { message?: string };
-  item?: { type?: string };
+  item?: { id?: string; type?: string };
 }
 
 /** Folds the JSONL event stream into the totals the engine needs. */
@@ -379,7 +402,13 @@ export function readEvents(stdout: string) {
   let failure: string | null = null;
   for (const line of stdout.split("\n")) {
     if (!line.trim().startsWith("{")) continue;
-    const event = JSON.parse(line) as CodexEvent;
+    let event: CodexEvent;
+    try {
+      event = JSON.parse(line) as CodexEvent;
+    } catch {
+      // A partial trailing line from a killed call; earlier completed events still count.
+      continue;
+    }
     if (event.type === "turn.completed" && event.usage) {
       completedTurns++;
       usage.cache_write_input_tokens = (usage.cache_write_input_tokens ?? 0) + (event.usage.cache_write_input_tokens ?? 0);
@@ -392,6 +421,67 @@ export function readEvents(stdout: string) {
     if (event.type === "error" && !failure) failure = event.message ?? "error";
   }
   return { usage, commands, failure, completedTurns };
+}
+
+export interface CommandCounter {
+  /** Unique command_execution items seen so far. */
+  readonly count: number;
+  /** Feeds a stdout chunk and returns the updated count. */
+  push(chunk: string): number;
+  /** Processes a final line without a trailing newline; returns the final count. */
+  flush(): number;
+}
+
+/**
+ * Incrementally counts unique `command_execution` items in `codex exec --json` stdout across
+ * arbitrary chunk boundaries. `item.started` and `item.completed` of one command share an
+ * `item.id`; commands without an id count on `item.completed` only.
+ */
+export function createCommandCounter(): CommandCounter {
+  let buffer = "";
+  let count = 0;
+  const seen = new Set<string>();
+  const handleLine = (line: string) => {
+    if (!line.trim().startsWith("{")) return;
+    let event: CodexEvent;
+    try {
+      event = JSON.parse(line) as CodexEvent;
+    } catch {
+      return;
+    }
+    if (event.item?.type !== "command_execution") return;
+    if (event.type !== "item.started" && event.type !== "item.completed") return;
+    const id = typeof event.item.id === "string" && event.item.id !== "" ? event.item.id : undefined;
+    if (id !== undefined) {
+      if (seen.has(id)) return;
+      seen.add(id);
+      count++;
+    } else if (event.type === "item.completed") {
+      count++;
+    }
+  };
+  return {
+    get count() {
+      return count;
+    },
+    push(chunk: string) {
+      buffer += chunk;
+      let newline: number;
+      while ((newline = buffer.indexOf("\n")) !== -1) {
+        const line = buffer.slice(0, newline);
+        buffer = buffer.slice(newline + 1);
+        handleLine(line);
+      }
+      return count;
+    },
+    flush() {
+      if (buffer !== "") {
+        handleLine(buffer);
+        buffer = "";
+      }
+      return count;
+    },
+  };
 }
 
 export class CodexProvider implements ProviderAdapter {
@@ -409,9 +499,9 @@ export class CodexProvider implements ProviderAdapter {
       priceOverride?: string;
       reasoningEffort?: Effort;
       /**
-       * The most one call may run when the request names none. Codex has no spend cap and no turn
-       * cap, so time is the only hard bound on a call; reaching it is reported as "timeout".
-       * Default `DEFAULT_CALL_TIMEOUT_S`.
+       * The most one call may run when the request names none. Codex has no spend cap or turn
+       * flag; observed commands are capped by `request.maxTurns`, while time is the hard wall-clock
+       * bound. Default `DEFAULT_CALL_TIMEOUT_S`.
        */
       timeoutMs?: number;
       /** For tests: another executable. */
@@ -503,7 +593,11 @@ export class CodexProvider implements ProviderAdapter {
       const codexHome = this.opts.codexHome ?? join(scratch, "codex-home");
       for (const dir of [workDir, home, codexHome]) mkdirSync(dir, { recursive: true });
       const signInHome = this.opts.signInHome;
-      const lent = signInHome !== undefined ? lendSignIn(signInHome, codexHome) : undefined;
+      const signInKey = signInHome !== undefined ? realpathSync(signInHome) : undefined;
+      const lent =
+        signInHome !== undefined && signInKey !== undefined
+          ? await withSignInLock(signInKey, () => lendSignIn(signInHome, codexHome))
+          : undefined;
       if (lent !== undefined) this.rememberSecrets(lent);
       let schemaFile: string | undefined;
       if (request.outputSchema) {
@@ -511,6 +605,9 @@ export class CodexProvider implements ProviderAdapter {
         writeFileSync(schemaFile, JSON.stringify(strictSchema(request.outputSchema)));
       }
       const lastMessageFile = join(scratch, "last-message.txt");
+      const commandLimit = request.maxTurns !== undefined && request.maxTurns > 0 ? request.maxTurns : undefined;
+      const counter = commandLimit !== undefined ? createCommandCounter() : undefined;
+      let commandCapped = false;
       const started = Date.now();
       const run = await spawnCapture(
         this.binary,
@@ -531,26 +628,44 @@ export class CodexProvider implements ProviderAdapter {
           maxBuffer: 256 * 1024 * 1024,
           timeoutMs: request.timeoutMs ?? this.opts.timeoutMs ?? DEFAULT_CALL_TIMEOUT_S * 1000,
           killSignal: "SIGKILL",
+          ...(counter !== undefined && commandLimit !== undefined
+            ? {
+                onStdoutChunk: (chunk: string, cancel: (code?: string) => void) => {
+                  if (commandCapped || counter.push(chunk) <= commandLimit) return;
+                  commandCapped = true;
+                  cancel("ECOMMANDLIMIT");
+                },
+              }
+            : {}),
         },
       );
       const durationMs = Date.now() - started;
-      const timedOut = run.signal === "SIGKILL";
-      if (signInHome !== undefined && lent !== undefined) {
+      const timedOut = run.error?.code === "ETIMEDOUT";
+      const stoppedByCommandLimit = run.error?.code === "ECOMMANDLIMIT";
+      if (signInHome !== undefined && signInKey !== undefined && lent !== undefined) {
         // docs/features/local-codex.md: the write-back is best effort and never fails a call already paid for.
         let outcome: ReturnType<typeof returnSignIn> | "failed";
         try {
-          outcome = returnSignIn(signInHome, codexHome, lent);
+          outcome = await withSignInLock(signInKey, () => {
+            try {
+              // Register any refreshed token in the call's copy even if another call's newer
+              // sign-in wins the write-back: the model could still have seen that copy.
+              this.rememberSecrets(readFileSync(join(codexHome, SIGN_IN_FILE), "utf8"));
+            } catch {
+              // A missing or damaged copy is handled by returnSignIn below.
+            }
+            return returnSignIn(signInHome, codexHome, lent);
+          });
         } catch {
           outcome = "failed";
         }
-        if (outcome === "returned") this.rememberSecrets(readFileSync(join(signInHome, SIGN_IN_FILE), "utf8"));
         if (outcome === "damaged" || outcome === "failed") {
           (this.opts.warn ?? ((line: string) => process.stderr.write(`${line}\n`)))(
             `codex: the call refreshed its sign-in but it could not be written back to ${join(signInHome, SIGN_IN_FILE)} (${outcome}). If \`codex\` says you are signed out, run \`codex login\`.`,
           );
         }
       }
-      if (!timedOut && (run.error || !run.stdout)) {
+      if (!timedOut && !stoppedByCommandLimit && (run.error || !run.stdout)) {
         throw new Error(`codex did not run (status ${run.status}): ${run.error ?? run.stderr}`);
       }
       const { usage, commands, failure, completedTurns } = readEvents(run.stdout ?? "");
@@ -568,29 +683,37 @@ export class CodexProvider implements ProviderAdapter {
           structuredOutput = undefined;
         }
       }
-      const isError = timedOut || run.status !== 0 || failure !== null || (request.outputSchema !== undefined && !structuredOutput);
-      const errorText =
-        isError && !timedOut
+      const isError =
+        timedOut ||
+        stoppedByCommandLimit ||
+        run.status !== 0 ||
+        failure !== null ||
+        (request.outputSchema !== undefined && !structuredOutput);
+      const errorText = stoppedByCommandLimit
+        ? `command limit reached (${commandLimit})`
+        : isError && !timedOut
           ? [failure, run.stderr?.trim()]
               .filter((s): s is string => Boolean(s))
               .join("\n")
               .slice(-2000) || undefined
           : undefined;
-      const providerError = errorText ? classifyProviderError(errorText) : undefined;
+      const terminalReason = timedOut ? "timeout" : stoppedByCommandLimit ? "turns" : isError ? "error" : "success";
+      const providerError = terminalReason === "error" && errorText ? classifyProviderError(errorText) : undefined;
       const costUsd = this.price ? costOf(usage, this.price) : 0;
       return {
         structuredOutput,
         text,
         costUsd,
-        // A killed call, a call that never completed a turn, or an unpriced subscription model has no complete usage report.
-        costKnown: this.price !== undefined && !timedOut && completedTurns > 0,
+        // A killed call, a call cut short by the command cap, a call that never completed a turn,
+        // or an unpriced subscription model has no complete usage report.
+        costKnown: this.price !== undefined && !timedOut && !stoppedByCommandLimit && completedTurns > 0,
         model: this.opts.model,
         usage: tokenUsageOf(usage),
         turns: commands + 1,
         durationMs,
-        // Codex has no spend or turn cap (`request.maxTurns` is not used: `codex exec` has no such
-        // flag); only the time limit ends a call early. The engine totals what it spent.
-        terminalReason: timedOut ? "timeout" : isError ? "error" : "success",
+        // Codex has no spend or turn flag; `WACHIMAN_MAX_TURNS` is enforced as an observed
+        // command_execution cap, and the independent wall-clock limit ends a stalled call.
+        terminalReason,
         isError,
         ...(errorText ? { errorText } : {}),
         ...(providerError ? { providerError } : {}),

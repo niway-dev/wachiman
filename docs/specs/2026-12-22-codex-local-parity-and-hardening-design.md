@@ -67,7 +67,8 @@ sandbox test (Layer 2). No default provider changes; `claude-code` remains the d
 ## Out of scope
 
 - Changing the default provider from `claude-code`, or adding Codex to the reusable CI workflows.
-- A dollar or turn cap inside Codex itself (it has neither); the command cap is observational.
+- A dollar or turn flag inside Codex itself (it has neither); `WACHIMAN_MAX_TURNS` is enforced as a hard
+  local kill at the observed `maxTurns + 1`-th `command_execution`, not a USD cap.
 - Changing the Node/Bun dependency set or adding third-party locking packages.
 
 ## Failures this must protect against

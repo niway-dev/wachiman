@@ -29,6 +29,11 @@ export function spawnCapture(
     timeoutMs: number;
     maxBuffer: number;
     killSignal?: NodeJS.Signals;
+    /**
+     * Called with each stdout chunk as it arrives. `cancel(code)` kills the child through the same
+     * path as the time limit and makes the outcome carry `error.code` (default `ECANCELLED`).
+     */
+    onStdoutChunk?: (chunk: string, cancel: (code?: string) => void) => void;
   },
 ): Promise<SpawnOutcome> {
   return new Promise((resolve) => {
@@ -47,9 +52,11 @@ export function spawnCapture(
       }
     };
     const fail = (code: string) => {
+      if (settled) return;
       error ??= Object.assign(new Error(`spawn ${binary} ${code}`), { code }) as NodeJS.ErrnoException;
       kill();
     };
+    const cancel = (code?: string) => fail(code ?? "ECANCELLED");
     const timer = setTimeout(() => fail("ETIMEDOUT"), opts.timeoutMs);
     const finish = (status: number | null, signal: NodeJS.Signals | null) => {
       if (settled) return;
@@ -61,13 +68,16 @@ export function spawnCapture(
       resolve({ stdout, stderr, status, signal, ...(error ? { error } : {}) });
     };
     const collect = (sink: "stdout" | "stderr") => (chunk: string) => {
+      if (settled) return;
       bytes[sink] += Buffer.byteLength(chunk);
       if (bytes[sink] > opts.maxBuffer) {
         fail("ENOBUFS");
         return;
       }
-      if (sink === "stdout") stdout += chunk;
-      else stderr += chunk;
+      if (sink === "stdout") {
+        stdout += chunk;
+        if (!error) opts.onStdoutChunk?.(chunk, cancel);
+      } else stderr += chunk;
     };
     child.stdout.setEncoding("utf8");
     child.stderr.setEncoding("utf8");

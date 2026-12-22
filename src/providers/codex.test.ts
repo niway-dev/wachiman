@@ -10,6 +10,7 @@ import {
   codexEffort,
   CodexProvider,
   costOf,
+  createCommandCounter,
   DISABLED_FEATURES,
   EFFORT_FAMILIES,
   leaksKey,
@@ -23,6 +24,7 @@ import {
   prettyModel,
   readEvents,
   tokenUsageOf,
+  withSignInLock,
 } from "./codex";
 import { codexSignInHome, DEFAULT_MODELS, getProvider, PROVIDER_NAMES } from "./index";
 import { explicitConfig } from "../test-config";
@@ -230,6 +232,87 @@ describe("readEvents", () => {
     const failed = '{"type":"error","message":"model not found"}\n{"type":"turn.failed","error":{"message":"The model is not supported"}}';
     expect(readEvents(failed).failure).toBe("The model is not supported");
   });
+
+  test("ignores a truncated trailing JSON line", () => {
+    const truncated = '{"type":"turn.completed","usage":{"input_tokens":10,"output_tokens":2}}\n{"type":"item.started","item":{"id":"c1"';
+    expect(readEvents(truncated)).toMatchObject({ completedTurns: 1, commands: 0, failure: null });
+  });
+});
+
+describe("createCommandCounter", () => {
+  const started = (id?: string) =>
+    JSON.stringify({
+      type: "item.started",
+      item: { ...(id === undefined ? {} : { id }), type: "command_execution", command: "cat a.ts" },
+    });
+  const completed = (id?: string) =>
+    JSON.stringify({
+      type: "item.completed",
+      item: { ...(id === undefined ? {} : { id }), type: "command_execution", command: "cat a.ts", exit_code: 0 },
+    });
+
+  test("counts unique commands across arbitrary chunk splits and dedupes started/completed by item id", () => {
+    const stream = [
+      '{"type":"thread.started","thread_id":"t"}',
+      started("c1"),
+      completed("c1"),
+      started("c2"),
+      completed("c2"),
+      '{"type":"item.completed","item":{"id":"m1","type":"agent_message","text":"{}"}}',
+      '{"type":"turn.completed","usage":{"input_tokens":10,"output_tokens":2}}',
+    ].join("\n");
+    for (const sizes of [[1], [2, 3, 5], [stream.length]]) {
+      const counter = createCommandCounter();
+      let offset = 0;
+      let i = 0;
+      let last = 0;
+      while (offset < stream.length) {
+        const size = sizes[i++ % sizes.length];
+        last = counter.push(stream.slice(offset, offset + size));
+        offset += size;
+      }
+      expect(last).toBe(2);
+      expect(counter.count).toBe(2);
+      expect(counter.flush()).toBe(2);
+    }
+  });
+
+  test("reports the count incrementally on the started event of a new command", () => {
+    const counter = createCommandCounter();
+    expect(counter.push(`${started("c1")}\n`)).toBe(1);
+    expect(counter.push(`${completed("c1")}\n`)).toBe(1);
+    expect(counter.push(`${started("c2")}\n`)).toBe(2);
+    expect(counter.push(`${completed("c2")}\n`)).toBe(2);
+    expect(counter.push(`${started("c3")}\n`)).toBe(3);
+  });
+
+  test("counts commands without an item id on item.completed, never both events", () => {
+    const counter = createCommandCounter();
+    expect(counter.push(`${started()}\n`)).toBe(0);
+    expect(counter.push(`${completed()}\n`)).toBe(1);
+    expect(counter.push(`${completed()}\n`)).toBe(2);
+  });
+
+  test("ignores non-JSON and malformed lines and waits for a partial trailing line", () => {
+    const noise = ["not json", "  plain text", "{broken", "", '{"type":"item.completed","item":{"id":"m","type":"agent_message"}}'];
+    const counter = createCommandCounter();
+    expect(counter.push(`${noise.join("\n")}\n${started("c1")}\n${completed("c1")}\n${started("c2").slice(0, 20)}`)).toBe(1);
+    expect(counter.count).toBe(1);
+    expect(counter.flush()).toBe(1);
+
+    const line = completed("c2");
+    const split = 10;
+    const next = createCommandCounter();
+    expect(next.push(`${started("c1")}\n${line.slice(0, split)}`)).toBe(1);
+    expect(next.push(`${line.slice(split)}\n`)).toBe(2);
+  });
+
+  test("flush processes a complete final line that lacked a newline", () => {
+    const counter = createCommandCounter();
+    expect(counter.push(started("c1"))).toBe(0);
+    expect(counter.flush()).toBe(1);
+    expect(counter.flush()).toBe(1);
+  });
 });
 
 test("locatePrompt points the model at the head and forbids running it", () => {
@@ -389,14 +472,60 @@ echo '{"type":"turn.completed","usage":{"input_tokens":10,"output_tokens":1}}'`)
     expect((k9Res.structuredOutput as Record<string, string>).note).toBe("no");
   });
 
-  test("the request's time limit wins over the adapter's, and a turn cap is accepted but unused", async () => {
+  test("the request's time limit runs first when no command reaches the cap, and a timeout is not a turn stop", async () => {
     const binary = stubBinary("cat >/dev/null; sleep 5");
     const result = await new CodexProvider({ model: "gpt-6.1-sol", requireApiKey: false, binary, timeoutMs: 60_000 }).run({
       ...request,
       timeoutMs: 200,
       maxTurns: 3,
     });
-    expect(result.terminalReason).toBe("timeout");
+    expect(result).toMatchObject({ terminalReason: "timeout", isError: true, costKnown: false });
+    expect(result.errorText).toBeUndefined();
+  });
+
+  test("kills the child at the first command past maxTurns, keeping completed usage with unknown cost", async () => {
+    const binary = stubBinary(`
+if [ "$1" = "--version" ]; then echo "codex-cli 0.174.0"; exit 0; fi
+cat >/dev/null
+echo '{"type":"turn.completed","usage":{"input_tokens":1000,"cached_input_tokens":0,"output_tokens":7}}'
+echo '{"type":"item.started","item":{"id":"c1","type":"command_execution","command":"cat a"}}'
+echo '{"type":"item.completed","item":{"id":"c1","type":"command_execution","command":"cat a","exit_code":0}}'
+echo '{"type":"item.started","item":{"id":"c2","type":"command_execution","command":"cat b"}}'
+echo '{"type":"item.completed","item":{"id":"c2","type":"command_execution","command":"cat b","exit_code":0}}'
+echo '{"type":"item.started","item":{"id":"c3","type":"command_execution","command":"cat c"}}'
+sleep 5`);
+    const result = await new CodexProvider({ model: "gpt-6.1-sol", requireApiKey: false, binary }).run({
+      ...request,
+      maxTurns: 2,
+    });
+    expect(result).toMatchObject({
+      terminalReason: "turns",
+      isError: true,
+      costKnown: false,
+      errorText: "command limit reached (2)",
+    });
+    expect(result.usage).toEqual({ input: 1000, output: 7, cacheRead: 0, cacheWrite: 0 });
+    expect(result.costUsd).toBeGreaterThan(0);
+    expect(result.providerError).toBeUndefined();
+  });
+
+  test("dedupes started and completed events of one command, so two commands fit a maxTurns of two", async () => {
+    const binary = stubBinary(`
+if [ "$1" = "--version" ]; then echo "codex-cli 0.174.0"; exit 0; fi
+out=$(${flagValue("--output-last-message")})
+cat >/dev/null
+echo '{"type":"item.started","item":{"id":"c1","type":"command_execution","command":"cat a"}}'
+echo '{"type":"item.completed","item":{"id":"c1","type":"command_execution","command":"cat a","exit_code":0}}'
+echo '{"type":"item.started","item":{"id":"c2","type":"command_execution","command":"cat b"}}'
+echo '{"type":"item.completed","item":{"id":"c2","type":"command_execution","command":"cat b","exit_code":0}}'
+echo '{}' > "$out"
+echo '{"type":"turn.completed","usage":{"input_tokens":100,"output_tokens":5}}'`);
+    const result = await new CodexProvider({ model: "gpt-6.1-sol", requireApiKey: false, binary }).run({
+      ...request,
+      maxTurns: 2,
+    });
+    expect(result).toMatchObject({ terminalReason: "success", isError: false, costKnown: true, turns: 3 });
+    expect(result.errorText).toBeUndefined();
   });
 
   test("refuses any tool beyond reads", async () => {
@@ -617,12 +746,84 @@ echo '{"type":"turn.completed","usage":{"input_tokens":10,"output_tokens":1}}'`)
     expect(readFileSync(join(from, "auth.json"), "utf8")).toBe('{"token":"A"}');
   });
 
+  test("parallel runs sharing a sign-in home refresh without corrupting auth.json and keep every token checked", async () => {
+    const signIn = mkdtempSync(join(tmpdir(), "codex-signin-"));
+    const log = mkdtempSync(join(tmpdir(), "codex-log-"));
+    const oldToken = "rt_old_abcdefghijklmnopqrstuvwxyz";
+    writeFileSync(join(signIn, "auth.json"), JSON.stringify({ refresh_token: oldToken }));
+    const binary = stubBinary(`
+if [ "$1" = "--version" ]; then echo "codex-cli 0.174.0"; exit 0; fi
+out=$(${flagValue("--output-last-message")})
+cat >/dev/null
+sleep 0.4
+token="rt_new_$$_abcdefghijklmnopqrstuvwxyz"
+printf '{"refresh_token":"%s"}' "$token" > "$CODEX_HOME/auth.json"
+printf '%s\\n' "$token" >> "${log}/tokens"
+echo '{}' > "$out"
+echo '{"type":"turn.completed","usage":{"input_tokens":10,"output_tokens":1}}'`);
+    const warned: string[] = [];
+    const provider = new CodexProvider({
+      model: "gpt-6.1-sol",
+      requireApiKey: false,
+      binary,
+      signInHome: signIn,
+      warn: (line) => warned.push(line),
+    });
+    const [a, b] = await Promise.all([provider.run(request), provider.run(request)]);
+    expect(a).toMatchObject({ isError: false, terminalReason: "success" });
+    expect(b).toMatchObject({ isError: false, terminalReason: "success" });
+    expect(warned).toEqual([]);
+    const current = readFileSync(join(signIn, "auth.json"), "utf8");
+    const parsed = JSON.parse(current) as { refresh_token?: string };
+    const tokens = readFileSync(join(log, "tokens"), "utf8").trim().split("\n");
+    expect(tokens).toHaveLength(2);
+    expect(new Set(tokens).size).toBe(2);
+    expect(parsed.refresh_token).toBeDefined();
+    expect(tokens).toContain(parsed.refresh_token!);
+    expect(parsed.refresh_token).not.toBe(oldToken);
+    expect(provider.leaksSecret([oldToken])).toBe(true);
+    for (const token of tokens) expect(provider.leaksSecret([token])).toBe(true);
+  });
+
   test("the GitHub mode is unchanged: the key is passed and no local switch is added", () => {
     expect(buildChildEnv({ OPENAI_API_KEY: "k" }, { home: "/h", codexHome: "/c" }).CODEX_API_KEY).toBe("k");
     expect(buildChildEnv({ OPENAI_API_KEY: "k" }, { home: "/h", codexHome: "/c" }, { auth: "subscription" }).CODEX_API_KEY).toBeUndefined();
     expect(buildCodexArgs({ model: "m", workDir: "/w", lastMessageFile: "/o" }).join(" ")).not.toContain("analytics");
     expect(getProvider("codex", { model: "gpt-6.1-sol", dryRun: false, effort: "high", auth: "subscription" }).auth).toBe("subscription");
     expect(getProvider("codex", { model: "gpt-6.1-sol", dryRun: false, effort: "high" }).auth).toBeUndefined();
+  });
+});
+
+describe("withSignInLock", () => {
+  test("serializes work per key and releases the queue after a failure", async () => {
+    const key = join(mkdtempSync(join(tmpdir(), "codex-lock-")), "home");
+    const events: string[] = [];
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const first = withSignInLock(key, async () => {
+      events.push("first-start");
+      await gate;
+      events.push("first-end");
+      return 1;
+    });
+    const second = withSignInLock(key, async () => {
+      events.push("second");
+      return 2;
+    });
+    await Promise.resolve();
+    expect(events).toEqual(["first-start"]);
+    release();
+    expect(await first).toBe(1);
+    expect(await second).toBe(2);
+    expect(events).toEqual(["first-start", "first-end", "second"]);
+    await expect(
+      withSignInLock(key, () => {
+        throw new Error("boom");
+      }),
+    ).rejects.toThrow("boom");
+    expect(await withSignInLock(key, () => "after")).toBe("after");
   });
 });
 
