@@ -29,7 +29,6 @@ const PATTERNS: { class: Exclude<ProviderErrorClass, "other">; patterns: RegExp[
       /spend limit/i,
       /usage limit/i,
       /purchase credits/i,
-      /quota exceeded/i,
     ],
   },
   {
@@ -57,6 +56,11 @@ const PATTERNS: { class: Exclude<ProviderErrorClass, "other">; patterns: RegExp[
       /\boverloaded\b/i,
       /\b(?:api error|http|status(?: code)?)\W{0,3}(?:429|529)\b/i,
     ],
+  },
+  // Checked after `rate_limit` so per-minute 429 texts such as "HTTP 429 Too Many Requests: Quota exceeded ... per minute" stay retryable `rate_limit`.
+  {
+    class: "billing",
+    patterns: [/quota exceeded/i],
   },
 ];
 

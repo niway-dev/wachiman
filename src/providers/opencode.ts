@@ -21,9 +21,9 @@
  *     and denies `/proc/*`.
  *   - The child gets an environment built from an allowlist.
  */
-import { Database } from "bun:sqlite";
 import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readlinkSync, realpathSync, rmSync } from "node:fs";
+import { createRequire } from "node:module";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import type { TokenUsage } from "../cost";
@@ -266,24 +266,40 @@ export function buildChildEnv(
   return child;
 }
 
+type SqliteDatabase = {
+  exec(sql: string): unknown;
+  query(sql: string): { all(): unknown[]; get(...params: unknown[]): unknown };
+  prepare(sql: string): { run(...params: unknown[]): unknown };
+  close(): void;
+};
+type SqliteDatabaseCtor = new (path: string, opts?: { readonly?: boolean; create?: boolean }) => SqliteDatabase;
+
 /**
  * Seeds a tiny per-call SQLite database under `targetDataHome/opencode/opencode.db` containing the
  * schema and only the auth/migration tables read from the user's `opencode.db`. Isolating each call
  * prevents concurrent `--standalone` runs from colliding on `SQLITE_BUSY` (`Failed to execute
  * statement`), stops a running `opencode serve --service` from hijacking live standalone sessions
  * through the `doorbell` column (`Agent not found: "wachiman-reviewer"`), and keeps archived review
- * diffs out of the user's database. Returns `false` when no readable source database exists.
+ * diffs out of the user's database. Loads `bun:sqlite` lazily so GitHub Actions review paths never
+ * pull SQLite into their static module closure. Returns `false` when no source database exists or
+ * seeding fails (calling `onError` on a failure so callers can warn).
  */
-export function seedIsolatedOpencodeDb(env: Record<string, string | undefined>, targetDataHome: string): boolean {
+export function seedIsolatedOpencodeDb(
+  env: Record<string, string | undefined>,
+  targetDataHome: string,
+  onError?: (detail: string) => void,
+): boolean {
   const dataRoot = env.XDG_DATA_HOME || join(env.HOME || homedir(), ".local", "share");
   const srcPath = join(dataRoot, "opencode", "opencode.db");
   if (!existsSync(srcPath)) return false;
   const dstDir = join(targetDataHome, "opencode");
   mkdirSync(dstDir, { recursive: true, mode: 0o700 });
   const dstPath = join(dstDir, "opencode.db");
-  let src: Database | undefined;
-  let dst: Database | undefined;
+  let src: SqliteDatabase | undefined;
+  let dst: SqliteDatabase | undefined;
   try {
+    const req = createRequire(import.meta.url);
+    const { Database } = req("bun:sqlite") as { Database: SqliteDatabaseCtor };
     src = new Database(srcPath, { readonly: true });
     src.exec("PRAGMA busy_timeout = 5000");
     dst = new Database(dstPath, { create: true });
@@ -294,7 +310,10 @@ export function seedIsolatedOpencodeDb(env: Record<string, string | undefined>, 
         "SELECT sql FROM sqlite_master WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%' ORDER BY CASE type WHEN 'table' THEN 1 WHEN 'index' THEN 2 WHEN 'trigger' THEN 3 ELSE 4 END",
       )
       .all() as { sql: string }[];
-    if (ddl.length === 0) return false;
+    if (ddl.length === 0) {
+      onError?.("source opencode.db has no schema tables");
+      return false;
+    }
     for (const row of ddl) dst.exec(row.sql);
     for (const table of AUTH_DB_TABLES) {
       const exists = src.query("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(table);
@@ -307,7 +326,8 @@ export function seedIsolatedOpencodeDb(env: Record<string, string | undefined>, 
       for (const row of rows) insert.run(...cols.map((c) => row[c] as never));
     }
     return true;
-  } catch {
+  } catch (error) {
+    onError?.(error instanceof Error ? error.message : String(error));
     return false;
   } finally {
     try {
@@ -952,6 +972,7 @@ export class OpencodeProvider implements ProviderAdapter {
   /** Subscription by default; `api-key` only when explicitly opted in (docs/providers/opencode.md). */
   readonly auth: OpencodeAuth;
   private version: string | null = null;
+  private warnedDbFallback = false;
   private readonly binary: string;
   private readonly price: Price | undefined;
   private effort: Effort;
@@ -994,7 +1015,13 @@ export class OpencodeProvider implements ProviderAdapter {
       mkdirSync(xdgDataHome, { recursive: true });
       return { ...base, includeApiKey: true, xdgDataHome, xdgStateHome, xdgCacheHome };
     }
-    const isolated = seedIsolatedOpencodeDb(process.env, xdgDataHome);
+    const isolated = seedIsolatedOpencodeDb(process.env, xdgDataHome, (detail) => {
+      if (this.warnedDbFallback) return;
+      this.warnedDbFallback = true;
+      (this.opts.warn ?? ((line: string) => process.stderr.write(`${line}\n`)))(
+        `opencode: could not seed isolated opencode.db (${detail}); falling back to the shared user database.`,
+      );
+    });
     return isolated ? { ...base, xdgDataHome, xdgStateHome, xdgCacheHome } : base;
   }
 
@@ -1113,23 +1140,25 @@ export class OpencodeProvider implements ProviderAdapter {
     }
     const unknown = request.allowedTools.filter((t) => !READ_TOOLS.includes(t));
     if (unknown.length > 0) throw new Error(`The OpenCode adapter only grants reads; asked for ${unknown.join(", ")}.`);
-    // Filter out extra directories (e.g. `node_modules` packages from WACHIMAN_READ_DEPS) whose internal
-    // symlinks escape their root, while still hard-refusing any escaping symlink inside the reviewed head.
-    const safeAddDirs: string[] = [];
+    // Single walk across `[cwd, ...addDirs]`: filter out extra directories (e.g. `node_modules`
+    // from WACHIMAN_READ_DEPS) whose internal symlinks escape, while still hard-refusing any
+    // escaping symlink inside the reviewed head. Re-walks only when an extra directory is dropped.
     const warn = this.opts.warn ?? ((line: string) => process.stderr.write(`${line}\n`));
+    const initialEscaping = findEscapingSymlinks([request.cwd, ...request.addDirs]);
+    const resolvedEscaping = initialEscaping.map((p) => resolve(p));
+    const droppedDirs = new Set<string>();
+    const safeAddDirs: string[] = [];
     for (const dir of request.addDirs) {
       const resolvedDir = resolve(dir);
-      if (
-        findEscapingSymlinks([dir]).length > 0 &&
-        findEscapingSymlinks([request.cwd, ...request.addDirs]).some((p) => isWithinRoot(resolve(p), resolvedDir))
-      ) {
+      if (resolvedEscaping.some((p) => isWithinRoot(p, resolvedDir))) {
+        droppedDirs.add(dir);
         warn(`opencode: skipping readable directory "${dir}" because it contains symlink(s) pointing outside allowed roots.`);
-        continue;
+      } else {
+        safeAddDirs.push(dir);
       }
-      safeAddDirs.push(dir);
     }
     const readDirs = [request.cwd, ...safeAddDirs];
-    const escaping = findEscapingSymlinks(readDirs);
+    const escaping = droppedDirs.size > 0 ? findEscapingSymlinks(readDirs) : initialEscaping;
     if (escaping.length > 0) {
       const preview = escaping.length > 3 ? `${escaping.slice(0, 3).join(", ")} (+${escaping.length - 3} more)` : escaping.join(", ");
       throw new Error(
@@ -1139,6 +1168,10 @@ export class OpencodeProvider implements ProviderAdapter {
     const maxRetries = Math.max(0, this.opts.transientRetries ?? 1);
     const totalTimeoutMs = request.timeoutMs ?? this.opts.timeoutMs ?? DEFAULT_CALL_TIMEOUT_S * 1000;
     const overallStarted = Date.now();
+    let priorCostUsd = 0;
+    let priorTurns = 0;
+    let priorUsage: TokenUsage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
+    let priorCostKnown = true;
     for (let attempt = 0; ; attempt++) {
       const result = await this.runOnce(
         request,
@@ -1154,8 +1187,33 @@ export class OpencodeProvider implements ProviderAdapter {
         result.errorText !== undefined &&
         TRANSIENT_ERROR_PATTERN.test(result.errorText);
       if (!transient || attempt >= maxRetries || elapsed + TRANSIENT_RETRY_DELAY_MS >= totalTimeoutMs * 0.75) {
-        return result;
+        if (attempt === 0) return result;
+        const usage = result.usage ?? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
+        return {
+          ...result,
+          costUsd: priorCostUsd + result.costUsd,
+          costKnown: priorCostKnown && result.costKnown !== false,
+          turns: priorTurns + result.turns,
+          durationMs: elapsed,
+          usage: {
+            input: priorUsage.input + usage.input,
+            output: priorUsage.output + usage.output,
+            cacheRead: priorUsage.cacheRead + usage.cacheRead,
+            cacheWrite: priorUsage.cacheWrite + usage.cacheWrite,
+          },
+        };
       }
+      priorCostUsd += result.costUsd;
+      priorTurns += result.turns;
+      if (result.usage) {
+        priorUsage = {
+          input: priorUsage.input + result.usage.input,
+          output: priorUsage.output + result.usage.output,
+          cacheRead: priorUsage.cacheRead + result.usage.cacheRead,
+          cacheWrite: priorUsage.cacheWrite + result.usage.cacheWrite,
+        };
+      }
+      if (result.costKnown === false && result.turns > 0) priorCostKnown = false;
       await SLEEP(TRANSIENT_RETRY_DELAY_MS);
     }
   }

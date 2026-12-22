@@ -46,6 +46,8 @@ describe("classifyProviderError", () => {
     "API Error: 529 overloaded",
     "Too Many Requests",
     "provider rate_limit triggered",
+    "HTTP 429 Too Many Requests: Quota exceeded for quota metric per minute",
+    "Quota exceeded: rate limit reached",
   ])("rate_limit: %s", (text) => {
     expect(classifyProviderError(text)).toBe("rate_limit");
   });

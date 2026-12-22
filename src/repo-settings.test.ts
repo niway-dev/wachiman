@@ -1071,6 +1071,16 @@ describe("effort: auto in .wachiman.yml", () => {
       verifierModel: "opencode-go/deepseek-v4.1-flash-fast",
       verifierModelSource: "default",
     });
+    const crossVerifier = loadConfig({ WACHIMAN_PROVIDER: "opencode", WACHIMAN_VERIFIER_PROVIDER: "claude-code" }, () => {}, {
+      local: true,
+    });
+    const appliedCross = applyRepoSettings(crossVerifier, { model: "opencode-go/deepseek-v4.1-flash-fast" }, { ...opts(), local: true });
+    expect(appliedCross).toMatchObject({
+      model: "opencode-go/deepseek-v4.1-flash-fast",
+      verifierProvider: "claude-code",
+      verifierModel: "claude-sonnet-5-5",
+      verifierModelSource: "default",
+    });
   });
 
   test("doctor's view of the OpenCode defaults and skipped models", () => {

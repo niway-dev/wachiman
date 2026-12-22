@@ -558,8 +558,13 @@ export function applyRepoSettings(
     } else {
       next.model = settings.model;
       next.modelSource = "file";
-      // On OpenCode, keep the default verifier aligned with the file's model (e.g. `*-fast`) unless `verifier_model` or `WACHIMAN_VERIFIER_MODEL` named one.
-      if (config.provider === "opencode" && config.verifierModelSource === "default" && settings.verifierModel === undefined) {
+      // On same-provider OpenCode runs, keep the default verifier aligned with the file's model (e.g. `*-fast`) unless `verifier_model` or `WACHIMAN_VERIFIER_MODEL` named one.
+      if (
+        config.provider === "opencode" &&
+        config.verifierProvider === undefined &&
+        config.verifierModelSource === "default" &&
+        settings.verifierModel === undefined
+      ) {
         next.verifierModel = settings.model;
       }
     }

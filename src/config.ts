@@ -139,6 +139,8 @@ export interface EngineConfig {
    * killed when it passes and ends as `timeout`.
    */
   callTimeoutS: number;
+  /** Set when `WACHIMAN_CALL_TIMEOUT_S` was explicitly provided; cross-provider roles otherwise use their own provider default. */
+  callTimeoutExplicit?: true;
   /**
    * `WACHIMAN_ON_PROVIDER_UNAVAILABLE`: what a run does when the provider rejects every call
    * because the reviewer's own account cannot pay or authenticate (or stays rate-limited). `warn`
@@ -408,6 +410,12 @@ export const AUTO_EFFORT_PROVIDERS: readonly string[] = ["antigravity", "opencod
 export const DEFAULT_CALL_TIMEOUTS_S: Partial<Record<(typeof PROVIDER_NAMES)[number], number>> = {
   opencode: 1800,
 };
+
+/** The per-call timeout for a role running on `provider`: explicit `WACHIMAN_CALL_TIMEOUT_S` wins, else that provider's own default. */
+export function callTimeoutForProvider(config: Pick<EngineConfig, "callTimeoutS" | "callTimeoutExplicit">, provider: string): number {
+  if (config.callTimeoutExplicit) return config.callTimeoutS;
+  return DEFAULT_CALL_TIMEOUTS_S[provider as keyof typeof DEFAULT_CALL_TIMEOUTS_S] ?? DEFAULT_CALL_TIMEOUT_S;
+}
 /** The verifier's reasoning effort when `WACHIMAN_VERIFIER_EFFORT` is unset. */
 export const DEFAULT_VERIFIER_EFFORT: Effort = "medium";
 
@@ -801,6 +809,7 @@ export function loadConfig(
       DEFAULT_CALL_TIMEOUTS_S[provider as keyof typeof DEFAULT_CALL_TIMEOUTS_S] ?? DEFAULT_CALL_TIMEOUT_S,
       true,
     ),
+    ...(get("CALL_TIMEOUT_S") !== undefined ? { callTimeoutExplicit: true as const } : {}),
     onProviderUnavailable,
     mention: get("MENTION") ?? "/wachiman",
     operator: get("OPERATOR") ?? "",

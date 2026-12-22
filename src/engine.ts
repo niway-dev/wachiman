@@ -102,6 +102,7 @@ import {
   UsageError,
   isAutomatic,
   operatorProblem,
+  callTimeoutForProvider,
   type ContextLspSetting,
   type EngineConfig,
   type LimitMode,
@@ -2553,7 +2554,7 @@ export interface CoreDeps {
   /** The verifier's adapter, on its own model (docs/features/verify.md). Default: `provider`. */
   verifier?: ProviderAdapter;
   /** The adaptive squad's specialist adapter (`WACHIMAN_SQUAD_SPECIALIST_*`). Absent: specialists run on `provider`. */
-  squadSpecialist?: { provider: ProviderAdapter; model: string };
+  squadSpecialist?: { provider: ProviderAdapter; model: string; callTimeoutS?: number };
   /** K9 units that run on another provider, keyed by unit id (`WACHIMAN_K9_PROVIDERS`, docs/features/codex-provider.md). */
   k9Providers?: ReadonlyMap<string, { provider: ProviderAdapter; limits: CallLimits }>;
   /**
@@ -4263,7 +4264,14 @@ export interface ReviewOptions {
    * The verifier (docs/features/verify.md): when set, one more call after the batches tries to refute every
    * finding above `info`. Its money is reserved out of `totalBudgetUsd` before the batches run.
    */
-  verify?: { model: string; budgetUsd: number; minSeverity?: VerifyMinSeverity; riskGate?: boolean; effort?: Effort };
+  verify?: {
+    model: string;
+    budgetUsd: number;
+    minSeverity?: VerifyMinSeverity;
+    riskGate?: boolean;
+    effort?: Effort;
+    callTimeoutS?: number;
+  };
   /**
    * PR Confidence (docs/features/pr-confidence.md): for a pull request, one small call first lists the claims in its
    * title and body, every batch says which claim each of its files serves, and the engine computes
@@ -4392,6 +4400,7 @@ export function reviewOptionsOf(config: EngineConfig, totalBudgetUsd: number, pr
             minSeverity: config.verifyMinSeverity,
             riskGate: config.verifyRiskGate,
             effort: config.verifierEffort,
+            callTimeoutS: callTimeoutForProvider(config, config.verifierProvider ?? config.provider),
           },
         }
       : {}),
@@ -5334,7 +5343,12 @@ function specialistCall(core: CoreDeps, options: ReviewOptions, ctx: ReviewConte
       () =>
         runProvider(
           { ...core, provider: specialist.provider },
-          { ...options, model: specialist.model, maxTurns: req.maxTurns ?? options.maxTurns },
+          {
+            ...options,
+            model: specialist.model,
+            maxTurns: req.maxTurns ?? options.maxTurns,
+            callTimeoutS: specialist.callTimeoutS ?? options.callTimeoutS,
+          },
           ctx.headDir,
           { ...what, label: `squad ${req.label}` },
           req.prompt,
@@ -5703,7 +5717,11 @@ async function verifyFindings(
         () =>
           runProvider(
             { ...deps, provider: adapter },
-            { ...options, model },
+            {
+              ...options,
+              model,
+              callTimeoutS: adapter === deps.provider ? options.callTimeoutS : (options.verify.callTimeoutS ?? options.callTimeoutS),
+            },
             ctx.headDir,
             { operation: "verify", label: "verifier", ...ctx.costTags },
             prompt,
