@@ -1,7 +1,7 @@
 ---
 title: Account profiles
-description: Named Claude Code accounts kept in the home config and bound per repository, with a fixed precedence and no fallback when the chosen account fails.
-lastVerified: 2026-12-11
+description: Named Claude Code accounts and the local provider/role registry kept in the home config and bound per repository, with fixed precedence and no fallback when the chosen account fails.
+lastVerified: 2026-12-22
 paths:
   - src/accounts
   - src/profiles.ts
@@ -14,6 +14,14 @@ directory Wachiman creates (`managed`), or a configuration directory you already
 optional `claude` binary (`external`). `wachiman setup` binds a repository to a profile, and
 `wachiman profile` and `wachiman project` manage and inspect them. The commands, flags and the
 account rule for `local` are in [cli.md](../cli.md); this page keeps the rules behind them.
+
+The same `<home>/config.json` (`version: 1`) also holds the additive local provider registry:
+optional `providers` (registered local providers), `roles` (`verifier`, `squadSpecialist`, `k9`)
+and `fallback` (`{ provider, model?, effort? }`). These fields never come from `.wachiman.yml`;
+`local` resolves whole-role precedence (explicit env > `config.json roles` > primary), checks
+provider membership in `resolveLocalRoles`, and reruns a `quota` stop once on an explicitly
+configured different `fallback`. They are described with the provider rules in
+[model providers](providers.md#local-role-routing-and-the-home-provider-registry).
 
 ## How it works
 
@@ -42,10 +50,21 @@ account rule for `local` are in [cli.md](../cli.md); this page keeps the rules b
 ## Contracts
 
 - **Nothing in the reviewed repository chooses an account or a binary.** No committed file is read
-  for either. The root `.wachiman.yml` never selects a profile ([repository settings](repository-settings.md)).
-- **No fallback.** A rung that does not resolve (a missing profile, a refused directory, an
+  for either. The root `.wachiman.yml` never selects a profile, provider, role or fallback
+  ([repository settings](repository-settings.md)).
+- **No account fallback.** A rung that does not resolve (a missing profile, a refused directory, an
   unconfirmed sign-in, or a `configDirectory` that differs from the profile's) stops `local` with
-  exit 2 before any model call. A corrupt config is an error, never an empty store.
+  exit 2 before any model call. A corrupt config is an error, never an empty store. Claude
+  account/key errors (`ANTHROPIC_API_KEY` on Claude Code, bad `--profile`, corrupt `config.json`,
+  failed confirmation) never degrade to another provider. A configured `fallback` in `config.json`
+  is a separate, explicit run-level quota rerun of the primary provider, not an account fallback.
+- **Strict shape, late provider membership.** `providers`, `roles` and `fallback` are optional
+  additive fields of `version: 1`, so existing files are 100% valid. Shape and unknown nested keys
+  are validated in `problemOf`; whether a named provider is registered in `providers` or equals the
+  primary is checked by `resolveLocalRoles` when a local review resolves roles, throwing
+  `UsageError` naming the field so `profile`/`project` recovery commands are never bricked.
+  Config-sourced verifier models carry source `"home"` and config-sourced specialist effort is
+  explicit, so `.wachiman.yml` and adaptive effort never overwrite them.
 - **Credentials are never read.** Wachiman does not open `.credentials.json`, `.claude.json` or the
   keychain. Its only account check is `claude auth status`. Inside a managed directory it reads
   `settings.json` for hooks and MCP servers; inside an external one it reads no file.
@@ -71,6 +90,21 @@ account rule for `local` are in [cli.md](../cli.md); this page keeps the rules b
   an exported variable that is easy to forget. *Rejected:* environment above binding, because an
   exported name could send an employer's code to a personal account. *Reopen when:*
   a real run is blocked by a binding that a user cannot remove from the command line.
+- **The home config is also the local provider registry, outside profile precedence and
+  repository control.** `providers`, `roles` and `fallback` sit beside profiles and bindings with
+  whole-role precedence (explicit env > `config.json roles` > primary); config-sourced verifier
+  models carry source `"home"` so `.wachiman.yml` cannot overwrite them. *Rejected:* provider
+  routing or presets in `.wachiman.yml` (an untrusted repository choosing a provider or binary);
+  membership checks inside `problemOf` (they would block repairs when `primary` is unknown);
+  baking `deep-pair`/`quota-saver` defaults before the 15-PR benchmark. *Reopen when:* benchmark
+  results establish preset defaults or a CLI setup writer is wanted.
+- **Primary quota failover is explicit and one-shot.** When `config.json` names a `fallback`
+  provider different from the primary and `runLocal` stops with `quota`, it warns loudly and
+  reruns once on a fresh session with recomputed defaults and no nested fallback; without
+  `fallback` the partial review is returned unchanged. *Rejected:* automatic failover to an
+  unconfigured provider or key; retrying inside the engine's concurrent batch scheduler; mutating
+  Claude account resolution. *Reopen when:* a user needs failover beyond one quota rerun or on
+  other stop reasons.
 - **A failing rung stops the run.** A silent fallback is exactly how code reaches the wrong account.
   *Rejected:* falling back to `default`. *Reopen when:* a case appears where stopping loses work and a fallback
   is shown to be safe.

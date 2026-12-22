@@ -1,7 +1,7 @@
 ---
 title: Model providers
-description: The adapter boundary behind every review, and the CLI adapters that do the reading: Claude Code, Codex, Antigravity (Gemini, local only) and OpenCode (OpenCode Go, local only).
-lastVerified: 2026-12-20
+description: The adapter boundary behind every review, the CLI adapters that do the reading (Claude Code, Codex, Antigravity and OpenCode), and the opt-in local cross-provider role routing and home provider registry.
+lastVerified: 2026-12-22
 paths:
   - src/providers
   - src/local.ts
@@ -12,14 +12,17 @@ paths:
 Every review hands its reading work to one agent CLI, chosen with `WACHIMAN_PROVIDER`. `claude-code`
 (the default) runs `claude -p`. `codex` runs `codex exec`. `antigravity` runs `agy` on your Gemini
 subscription and works in `wachiman local` and `ask` only. `opencode` runs `opencode` on your
-OpenCode Go subscription and works in `wachiman local` and `ask` only. Filtering,
+OpenCode Go subscription (or, with an explicit local opt-in, `OPENCODE_API_KEY`) and works in
+`wachiman local` and `ask` only. Filtering,
 risk, batches, retries, budgets and posting do not change with the provider. The hardening, the
 cost rules and the setup of each adapter are in [Claude Code](../providers/claude-code.md) and
 [Codex](../providers/codex.md) and [Antigravity](../providers/antigravity.md) and
 [OpenCode](../providers/opencode.md); this page keeps the rules that hold across all four and the Claude Code
 CI credential. What only Codex does is in [Codex provider](codex-provider.md). Codex exists because a
 reviewer from the author's model family shares its blind spots ([record](../research/2026-12-11-providers-record.md#why-a-second-provider-2026-10-26)).
-Two providers combined on one pull request, and other OpenAI-compatible or local models, are non-goals.
+A review defaults to one provider on every stage; local runs may opt into stage-level cross-provider
+role routing below. Two full reviews merged into one, and other OpenAI-compatible or local models,
+remain non-goals.
 
 ## How it works
 
@@ -51,7 +54,48 @@ Two providers combined on one pull request, and other OpenAI-compatible or local
    the key. `templates/wachiman-review-caller.yml` passes both; `templates/caller-workflow.yml` carries
    the token as a commented alternative line.
 8. `wachiman local` uses the signed-in CLI (`auth: "subscription"`) in place of an API key for
-   Codex, Antigravity and OpenCode. K9 units can also run on Codex, but only in local mode.
+   Codex, Antigravity and OpenCode. K9 units can also run on another local provider, but only in
+   local mode. OpenCode additionally has an explicit local `api-key` mode (`WACHIMAN_OPENCODE_AUTH=api-key`).
+
+## Local role routing and the home provider registry
+
+`wachiman local` can send one review stage to another local provider without a second full review.
+The default stays one provider on every stage.
+
+- **Stage selectors (local only):** `WACHIMAN_VERIFIER_PROVIDER`,
+  `WACHIMAN_SQUAD_SPECIALIST_PROVIDER` / `_MODEL` / `_EFFORT`, and the generalized
+  `WACHIMAN_K9_PROVIDERS` accept all four local providers (`claude-code`, `codex`, `antigravity`,
+  `opencode`). Role model slugs accept `/`, `_`, `.`, `-` and `#`; `#variant` is accepted only for
+  `opencode`. Cross-provider role variables are refused outside `wachiman local`; `wachiman ask`
+  and `wachiman memory seed` ignore them with one note.
+- **Home provider registry:** `~/.wachiman/config.json` (`version: 1`, additive) accepts optional
+  `providers` (registered local providers), `roles` (`verifier`, `squadSpecialist`, `k9`) and
+  `fallback` (`{ provider, model?, effort? }`). Shape and unknown keys are validated on read while
+  existing `version: 1` files stay valid. Provider membership is checked by `resolveLocalRoles` when
+  roles resolve, not in `problemOf`, so an unregistered provider never blocks `profile`/`project`
+  recovery. `.wachiman.yml` can never name a provider, role or fallback.
+- **Precedence:** whole-role explicit environment > `config.json` `roles` > primary provider.
+  Config-sourced verifier models carry source `"home"` so `.wachiman.yml` cannot overwrite them;
+  config-sourced specialist model and effort stay explicit for adaptive effort. Named presets
+  (`deep-pair`, `quota-saver`) wait until [wachiman-benchmarks#101](https://github.com/niway-dev/wachiman-benchmarks/issues/101)
+  measures winning defaults.
+- **Auxiliary preflight failures degrade to primary:** with `WACHIMAN_ON_PROVIDER_UNAVAILABLE=warn`
+  an auxiliary role whose adapter preflight fails logs one warning and runs on the primary (the
+  verifier is rebuilt on the primary's default verifier model, the specialist falls back to primary,
+  the affected K9 unit is omitted). `fail` exits 2. Claude account/key errors (`ANTHROPIC_API_KEY`,
+  bad `--profile`, corrupt `config.json`, failed profile confirmation) never degrade and exit 2.
+- **One call-error fallback to primary:** a secondary specialist or cross-provider verifier that
+  fails (or a specialist with no structured output) retries once on the primary when the remaining
+  budget (`budgetUsd - failedCost`) is at least `MIN_BATCH_USD`, never after a budget stop. The
+  failed call's cost and usage are counted, one warning is logged, and findings/verification name
+  the provider and model that actually answered. A cross-provider verifier still runs when the
+  primary account refused an earlier batch, and never falls back to that refused primary.
+- **Run-level quota failover:** the primary changes only in `runLocal`, when `config.json`
+  explicitly sets `fallback` to a provider different from the primary and the run stops with
+  `quota`. It logs a loud warning and reruns once on a fresh fallback session with recomputed
+  defaults (`provider`, `model ?? DEFAULT_MODELS[provider]`, `effort ?? config.effort`) and no
+  nested fallback. Without `fallback` the partial review is returned unchanged. Claude account
+  errors never fail over.
 
 ## Modes & flags
 
@@ -61,6 +105,8 @@ Two providers combined on one pull request, and other OpenAI-compatible or local
 | `WACHIMAN_MODEL` | `claude-sonnet-5-5` (Claude Code), `gpt-6.1-sol` (Codex), `gemini-4-neon` (Antigravity), `opencode-go/deepseek-v4.1-flash` (OpenCode) | Environment, then the per-provider default in `DEFAULT_MODELS` | Sets the model the call runs on and the footer names | Not retired |
 | `WACHIMAN_EFFORT` | `high`; `auto` on Antigravity in a local run | Environment. Passed to the CLI, except that the Antigravity and OpenCode adapters clamp it to what the model family accepts (OpenCode appends a `#variant` suffix) | Reasoning effort. `auto` (also `effort: auto` in `.wachiman.yml`) picks it from the size and risk of the change in `wachiman local`; see [Antigravity](../providers/antigravity.md#adaptive-effort-effort-auto) and [OpenCode](../providers/opencode.md#models-variants-effort-and-cost) | Not retired |
 | `CLAUDE_CODE_OAUTH_TOKEN` | unset | Claude Code only. Wins over `ANTHROPIC_API_KEY` when set | Bills the call to a subscription token from `claude setup-token` | Not retired |
+| `WACHIMAN_VERIFIER_PROVIDER` / `WACHIMAN_SQUAD_SPECIALIST_PROVIDER` / `WACHIMAN_K9_PROVIDERS` | primary provider | Operator environment, `wachiman local` only; `config.json` `roles` below it | Route the verifier, squad specialists or named K9 units to another local provider; model slugs accept `/` and OpenCode-only `#variant`. Refused in CI; ignored with a note by `ask` and `memory seed` | Not planned |
+| `WACHIMAN_OPENCODE_AUTH` | `subscription` | Operator environment, `wachiman local` and `wachiman ask` only; `subscription` or `api-key` | `api-key` uses `OPENCODE_API_KEY` with isolated scratch data/state homes; unset stays on the signed-in subscription and ignores an ambient key with a note. Refused in CI | When a CI workflow installer and sandbox for `opencode` exist |
 
 Codex-only flags (`WACHIMAN_PRICE_PER_MTOK`, the Codex dry run, `WACHIMAN_K9_PROVIDERS`) are in
 [Codex provider](codex-provider.md#modes--flags); local Codex is in [local review on Codex](local-codex.md#modes--flags).
@@ -71,6 +117,12 @@ Codex-only flags (`WACHIMAN_PRICE_PER_MTOK`, the Codex dry run, `WACHIMAN_K9_PRO
 - **The engine sees one interface:** `ProviderAdapter` in `src/providers/types.ts` (`preflight`,
   `modelLabel`, `leaksSecret`, `run`, and an optional `setEffort`). Sandbox rules, output parsing and cost accounting stay inside
   each adapter.
+- **Code leaves the machine only to a service the consumer chose:** primary-provider failover runs
+  only for an explicitly configured `fallback` in `config.json`; auxiliary role failures fall back
+  only to the primary; and an ambient `OPENCODE_API_KEY` never enables OpenCode `api-key` mode.
+- **Billing labels follow the adapter:** OpenCode subscription runs report `auth: "subscription"`
+  (estimated); explicit `api-key` mode reports `auth: "api-key"` (billed), so API-key charges are
+  not labelled a subscription estimate.
 - **A Claude Code CI run with no credential fails naming both:** with neither `ANTHROPIC_API_KEY` nor
   `CLAUDE_CODE_OAUTH_TOKEN` set, `preflight` stops before any call and names both variables.
 - **A subscription run's dollar figure is an estimate, and the note precedes it:** the footer puts
@@ -93,34 +145,80 @@ Codex-only flags (`WACHIMAN_PRICE_PER_MTOK`, the Codex dry run, `WACHIMAN_K9_PRO
 - **Antigravity is local only, and named for the CLI.** `agy` has no API-key mode here, and a direct
   Gemini API adapter would need its own isolation and key handling. *Rejected:* a `gemini` provider
   that later changes meaning. *Reopen when:* the owner wants Gemini reviews in CI.
-- **OpenCode is local only, and named for the CLI.** The adapter runs on the signed-in `opencode`
-  on an OpenCode Go subscription (`auth: "subscription"`), in `wachiman local` and `wachiman ask`
-  only; there is no CI route yet. Naming it `opencode` rather than for one billing plan leaves room
-  for another subscription plan on the same CLI. *Rejected:* an `opencode-go` provider name that
-  couples the selector to one plan, or adding the workflow installer and `OPENCODE_API_KEY` route
-  in the same change. *Reopen when:* the owner wants OpenCode reviews in CI.
+- **Cross-provider review is an opt-in exception to the single-provider non-goal, and only in
+  `wachiman local`.** Stage-level routing (Adaptive Squad specialists, verifier and K9 units)
+  sends only the code of that stage to another local provider the consumer already configured;
+  the default remains one provider on every stage. Preliminary 15-PR runs showed complementary
+  High-severity catches between Claude Sonnet 5.5 and OpenCode DeepSeek V4.1 Flash, while DeepSeek
+  as specialists and Sonnet as verifier fit latency and cost better than a second full review.
+  *Rejected:* two full reviews merged (doubles latency and noise), a slow DeepSeek verifier on
+  interactive Patrol, or enabling cross-provider routing in CI. *Reopen when:* the
+  [wachiman-benchmarks#101](https://github.com/niway-dev/wachiman-benchmarks/issues/101) measurement
+  shows no recall, cost or latency gain on any cross-provider arm.
+- **Asymmetric fallback: auxiliary roles fall back to primary, and primary fails over only at run
+  level.** A secondary auxiliary role degrades to the primary on preflight failure (unless
+  `WACHIMAN_ON_PROVIDER_UNAVAILABLE=fail`) and retries once on the primary on a call error within
+  remaining budget. A primary provider fails over only when `config.json` explicitly configures a
+  different `fallback` and the run stops on `quota`; `runLocal` then reruns once on a fresh session.
+  Claude account/key refusal (`ANTHROPIC_API_KEY`, bad profile, corrupt config) never degrades.
+  *Rejected:* mid-batch adapter swapping in the engine scheduler; silent failover to unapproved
+  CLIs on `PATH`; automatic fallback from a subscription to an API key. *Reopen when:* a run needs
+  strict fail-closed secondary verification beyond `WACHIMAN_ON_PROVIDER_UNAVAILABLE=fail`, or
+  mid-review failover becomes worth the scheduler complexity.
+- **One model-slug grammar across all local role providers.** `WACHIMAN_K9_PROVIDERS` and the
+  role specs accept all four local providers; slugs match `/^[A-Za-z0-9._/#-]+$/` with `#variant`
+  allowed only for `opencode`. Codex K9 calls keep the 300-second cap
+  (`K9_CODEX_CALL_TIMEOUT_S`); every other provider uses `WACHIMAN_CALL_TIMEOUT_S`. *Rejected:* an
+  OpenCode-only K9 variable; allowing `#` on non-OpenCode adapters; applying the Codex quiet cap
+  to other providers (would cause spurious timeouts). *Reopen when:* a provider needs another
+  slug character or its own K9 timeout cap.
+- **Local provider and role bindings live in `~/.wachiman/config.json`, never `.wachiman.yml`.**
+  Additive `providers`, `roles` and `fallback` fields extend the `version: 1` home config with
+  whole-role precedence (explicit env > `config.json roles` > primary); config-sourced verifier
+  models carry source `"home"` so `.wachiman.yml` cannot overwrite them. An untrusted reviewed
+  repository must never choose a provider or binary. *Rejected:* reading routing from
+  `.wachiman.yml`; introducing named presets (`deep-pair`, `quota-saver`) before the 15-PR
+  benchmark measures defaults. *Reopen when:* benchmark results establish preset defaults or the
+  owner asks for CLI setup writers.
+- **OpenCode is local only, named for the CLI, and has an explicit `OPENCODE_API_KEY` opt-in.**
+  By default the adapter runs on the signed-in `opencode` on an OpenCode Go subscription
+  (`auth: "subscription"`). `WACHIMAN_OPENCODE_AUTH=api-key` opts a local run into
+  `OPENCODE_API_KEY` with per-call scratch `XDG_DATA_HOME` and `XDG_STATE_HOME` so it can never
+  silently bill the local OAuth `opencode.db`; an ambient key without the variable is ignored with
+  a note. There is still no CI route (no workflow installer or credential handling). *Rejected:*
+  an `opencode-go` provider name coupling the selector to one plan; auto-falling back from a
+  subscription to an ambient key; adding a half-built CI route without a pinned binary installer.
+  *Reopen when:* the owner wants OpenCode reviews in CI with a verified runner sandbox, or a live
+  smoke check with a real Console key changes the model-prefix or pricing assumptions.
 - **OpenCode defaults to `opencode-go/deepseek-v4.1-flash` for the review and the verifier, with
-  `high` effort and clamped `#variant` suffixes.** Bare model names are qualified with the
-  `opencode-go/` prefix; an explicit `<provider>/<model>` or pre-suffixed `#variant` is kept. A
-  known model's effort is clamped to the variants it accepts (`medium` becomes `low` on
+  `high` effort and clamped `#variant` suffixes.** In subscription mode, bare model names are
+  qualified with the `opencode-go/` prefix; an explicit `<provider>/<model>` or pre-suffixed
+  `#variant` is kept. In `api-key` mode the slug is kept as written (no `opencode-go/` is added)
+  and preflight's `models --standalone` check does not enforce an `opencode-go/` prefix. A known
+  model's effort is clamped to the variants it accepts (`medium` becomes `low` on
   `deepseek-v4.1-flash`), and an unknown model is passed without a suffix so an unsupported
   variant never fails with `provider.no-route`. `auto` works through `setEffort` when opted in but
   is not the default, because DeepSeek V4.1 Flash has no `medium` variant and auto would clamp
   medium changes to `low`. A `.wachiman.yml` model that is not an OpenCode model is skipped, as
-  with Antigravity. *Rejected:* defaulting OpenCode to `auto`, or passing an unclamped `#medium`.
-  *Reopen when:* the default OpenCode Go model changes, DeepSeek V4.1 Flash gains a `medium`
-  variant, or quota pressure calls for an `auto` default.
+  with Antigravity. *Rejected:* defaulting OpenCode to `auto`, passing an unclamped `#medium`, or
+  inventing a provider prefix in `api-key` mode. *Reopen when:* the default OpenCode Go model
+  changes, DeepSeek V4.1 Flash gains a `medium` variant, a live Console smoke check confirms the
+  API-key model prefixes, or quota pressure calls for an `auto` default.
 - **OpenCode hardening relies on `--standalone`, a scratch config home and strict
   `OPENCODE_CONFIG_CONTENT`.** Each call starts in an empty scratch `cwd` with an empty scratch
-  `XDG_CONFIG_HOME` (keeping `HOME`/`XDG_DATA_HOME` for the OAuth `opencode.db`), disables project,
-  Claude Code and auto-update loaders, and passes a deny-all session config that allows only
-  `read`/`glob`/`grep`, denies `/proc/*`, and scopes `external_directory` to `${dir}/*` for the head
-  and extra readable directories plus each directory's real path for symlinks. The child gets an
-  allowlisted environment without `OPENCODE_API_KEY`, `GH_TOKEN`, `SSH_AUTH_SOCK`, proxies or
-  `NODE_OPTIONS`; `webfetch` is refused; `leaksSecret` checks the exact `OPENCODE_API_KEY` value
-  (and obfuscated forms); a timeout kills the child with `SIGKILL`. *Rejected:* running in the
-  pull request's head `cwd` or using `--agent plan` (which allows shell and web fetch). *Reopen
-  when:* OpenCode adds a native read-only sandbox flag or a no-session-persistence mode.
+  `XDG_CONFIG_HOME`. Subscription mode keeps `HOME`/`XDG_DATA_HOME` for the OAuth `opencode.db`;
+  `api-key` mode forwards `OPENCODE_API_KEY` and points `XDG_DATA_HOME`/`XDG_STATE_HOME` at fresh
+  per-call scratch directories, so the session can only see the key and never both the key and the
+  OAuth database. Both modes keep the same read-only rules: project, Claude Code and auto-update
+  loaders disabled; the deny-all session config allows only `read`/`glob`/`grep`, denies `/proc/*`,
+  scopes `external_directory` to `${dir}/*` for the head and extra readable directories plus each
+  directory's real path for symlinks; `webfetch` is refused; the environment is allowlisted
+  (`OPENCODE_API_KEY` excluded unless `api-key` mode, `GH_TOKEN`, `SSH_AUTH_SOCK`, proxies and
+  `NODE_OPTIONS` always excluded); `leaksSecret` checks the exact `OPENCODE_API_KEY` value (and
+  obfuscated forms) in both modes; a timeout kills the child with `SIGKILL`. *Rejected:* running
+  in the pull request's head `cwd`, forwarding both the key and the user's OAuth data home, or
+  using `--agent plan` (which allows shell and web fetch). *Reopen when:* OpenCode adds a native
+  read-only sandbox flag or a no-session-persistence mode.
 - **One adapter interface with one method, `run`.** The engine keeps every review rule and each
   adapter brings its own sandbox, output path and cost. *Rejected:* a plugin system (more surface than
   two adapters need) and an engine-owned agent loop over the OpenAI Responses API (the engine would
