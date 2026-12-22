@@ -13,9 +13,12 @@ and Medium changes, `high` for Large or sensitive changes); default per-call tim
 > onto a paid `opencode-go/*` or metered model by mistake.
 
 > **Free-tier terms and limits.** OpenCode's free models are promotional, rotate over time, enforce
-> dynamic unpublished usage limits (`FreeUsageLimitError` / HTTP 429, classified as `rate_limit`),
-> and carry per-model privacy terms. Treat `opencode-free` as a zero-friction way to evaluate
-> Wachiman locally, not as an unlimited or enterprise production SLA.
+> dynamic unpublished usage limits (`provider.free-limit` / `FreeUsageLimitError` / HTTP 429,
+> classified as `rate_limit`), and carry per-model privacy terms. Note that the gateway's
+> `retryAfterMs` field (~60–75m) is a synthetic hint rather than a guaranteed reset countdown; in
+> practice the free quota behaves as a daily allowance (~5 small/medium/large reviews per window).
+> Treat `opencode-free` as a zero-friction way to evaluate Wachiman locally, not as an unlimited or
+> enterprise production SLA.
 
 ## How it differs from `WACHIMAN_PROVIDER=opencode`
 
