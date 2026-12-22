@@ -136,6 +136,7 @@ describe("account commands through the CLI", () => {
       "ripgrep",
       "lsp",
       "config",
+      "providers",
       "profile",
       "auth",
       "environment",
