@@ -394,20 +394,27 @@ interface CodexEvent {
   item?: { id?: string; type?: string };
 }
 
-/** Folds the JSONL event stream into the totals the engine needs. */
-export function readEvents(stdout: string) {
+/**
+ * Folds the JSONL event stream into the totals the engine needs. A malformed JSON record throws,
+ * as `JSON.parse` did before the streaming cap; only an unnewline-terminated final line on a
+ * stream cut off by a kill/timeout may be ignored, when `allowTruncatedTail` is set.
+ */
+export function readEvents(stdout: string, opts: { allowTruncatedTail?: boolean } = {}) {
   const usage: Usage = { input_tokens: 0, cached_input_tokens: 0, cache_write_input_tokens: 0, output_tokens: 0 };
   let commands = 0;
   let completedTurns = 0;
   let failure: string | null = null;
-  for (const line of stdout.split("\n")) {
+  const lines = stdout.split("\n");
+  for (let index = 0; index < lines.length; index++) {
+    const line = lines[index];
     if (!line.trim().startsWith("{")) continue;
     let event: CodexEvent;
     try {
       event = JSON.parse(line) as CodexEvent;
-    } catch {
-      // A partial trailing line from a killed call; earlier completed events still count.
-      continue;
+    } catch (error) {
+      const truncatedTail = opts.allowTruncatedTail === true && index === lines.length - 1 && !stdout.endsWith("\n");
+      if (truncatedTail) continue;
+      throw error;
     }
     if (event.type === "turn.completed" && event.usage) {
       completedTurns++;
@@ -484,14 +491,30 @@ export function createCommandCounter(): CommandCounter {
   };
 }
 
-/** Cancels the child once unique observed commands pass `limit`, i.e. on command `limit + 1`. */
+/**
+ * Cancels the child once unique observed commands pass `limit`, i.e. on command `limit + 1`.
+ * `flush()` counts a final line without a trailing newline once stdout has ended, and returns
+ * whether the command cap was reached (already or by that final line).
+ */
 function commandCapWatcher(limit: number) {
   const counter = createCommandCounter();
   let capped = false;
-  return (chunk: string, cancel: (code?: string) => void) => {
-    if (capped || counter.push(chunk) <= limit) return;
-    capped = true;
-    cancel("ECOMMANDLIMIT");
+  return {
+    onStdoutChunk(chunk: string, cancel: (code?: string) => void) {
+      if (capped) return;
+      if (counter.push(chunk) > limit) {
+        capped = true;
+        cancel("ECOMMANDLIMIT");
+      }
+    },
+    flush() {
+      if (capped) return true;
+      if (counter.flush() > limit) {
+        capped = true;
+        return true;
+      }
+      return false;
+    },
   };
 }
 
@@ -648,6 +671,7 @@ export class CodexProvider implements ProviderAdapter {
       }
       const lastMessageFile = join(scratch, "last-message.txt");
       const commandLimit = request.maxTurns !== undefined && request.maxTurns > 0 ? request.maxTurns : undefined;
+      const capWatcher = commandLimit !== undefined ? commandCapWatcher(commandLimit) : undefined;
       const started = Date.now();
       const run = await spawnCapture(
         this.binary,
@@ -668,12 +692,15 @@ export class CodexProvider implements ProviderAdapter {
           maxBuffer: 256 * 1024 * 1024,
           timeoutMs: request.timeoutMs ?? this.opts.timeoutMs ?? DEFAULT_CALL_TIMEOUT_S * 1000,
           killSignal: "SIGKILL",
-          ...(commandLimit !== undefined ? { onStdoutChunk: commandCapWatcher(commandLimit) } : {}),
+          ...(capWatcher ? { onStdoutChunk: capWatcher.onStdoutChunk } : {}),
         },
       );
       const durationMs = Date.now() - started;
       const timedOut = run.error?.code === "ETIMEDOUT";
-      const stoppedByCommandLimit = run.error?.code === "ECOMMANDLIMIT";
+      const killed = run.signal !== null;
+      // Flush the final unterminated JSONL line now that stdout ended, so a command there still counts.
+      const stoppedByCommandLimit =
+        !timedOut && (run.error?.code === "ECOMMANDLIMIT" || (run.error === undefined && capWatcher?.flush() === true));
       if (signInHome !== undefined && signInKey !== undefined && lent !== undefined) {
         // docs/features/local-codex.md: the write-back is best effort and never fails a call already paid for.
         const outcome = await this.returnSignInLocked(signInHome, codexHome, signInKey, lent);
@@ -686,7 +713,9 @@ export class CodexProvider implements ProviderAdapter {
       if (!timedOut && !stoppedByCommandLimit && (run.error || !run.stdout)) {
         throw new Error(`codex did not run (status ${run.status}): ${run.error ?? run.stderr}`);
       }
-      const { usage, commands, failure, completedTurns } = readEvents(run.stdout ?? "");
+      const { usage, commands, failure, completedTurns } = readEvents(run.stdout ?? "", {
+        allowTruncatedTail: killed || timedOut || stoppedByCommandLimit,
+      });
       let text: string | undefined;
       try {
         text = readFileSync(lastMessageFile, "utf8");
@@ -704,6 +733,7 @@ export class CodexProvider implements ProviderAdapter {
       const isError =
         timedOut ||
         stoppedByCommandLimit ||
+        killed ||
         run.status !== 0 ||
         failure !== null ||
         (request.outputSchema !== undefined && !structuredOutput);
@@ -722,9 +752,9 @@ export class CodexProvider implements ProviderAdapter {
         structuredOutput,
         text,
         costUsd,
-        // A killed call, a call cut short by the command cap, a call that never completed a turn,
-        // or an unpriced subscription model has no complete usage report.
-        costKnown: this.price !== undefined && !timedOut && !stoppedByCommandLimit && completedTurns > 0,
+        // A killed call (timeout, command cap or external signal), a call that never completed a
+        // turn, or an unpriced subscription model has no complete usage report.
+        costKnown: this.price !== undefined && !timedOut && !stoppedByCommandLimit && !killed && completedTurns > 0,
         model: this.opts.model,
         usage: tokenUsageOf(usage),
         turns: commands + 1,

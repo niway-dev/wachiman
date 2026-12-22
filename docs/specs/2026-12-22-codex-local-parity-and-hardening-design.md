@@ -121,14 +121,26 @@ sandbox test (Layer 2). No default provider changes; `claude-code` remains the d
 
 ### Layer 2 — Streaming command cap, auth refresh coordination, Linux sandbox verification
 
-- **Goal and seams:**
-  - `src/providers/codex.ts` — consume JSONL stdout incrementally (streaming `spawn` path) and terminate the child when observed `command_execution` items exceed `request.maxTurns`, returning `terminalReason: "turns"`, reporting truncated cost as `costKnown: false` while preserving completed-turn usage; keep `readEvents` as the pure parser source of truth.
-  - `src/providers/codex.ts` — coordinate parallel local calls' `auth.json` lend/write-back through an in-process lock and generation guard (`lendSignIn` / `returnSignIn`) so concurrent refreshes do not race or clobber a newer sign-in; no cross-process or new dependency.
-  - `test/provider-isolation.test.ts` (or a dedicated opt-in test) — add an opt-in Linux sandbox verification that proves `codex exec --sandbox read-only` blocks writes, network, and environment leakage with `unified_exec_tty` disabled, skipping unless explicitly enabled and not charging a real key.
+- **Exemplars:**
+  - `src/providers/opencode.ts:1240-1315` (`spawnCapture` streaming path, timeout and kill reporting)
+  - `src/providers/antigravity.ts:280-310` (`readEvents` JSONL folding)
+- **Module map:**
+  - `src/providers/spawn.ts` — stream stdout/stderr through `spawnCapture`, calling `onStdoutChunk(chunk, cancel)` as data arrives and reporting the time limit as `ETIMEDOUT`, the output cap as `ENOBUFS`, and a caller cancel with its own `error.code` (default `ECANCELLED`).
+  - `src/providers/codex.ts` — stream JSONL stdout and incrementally count unique `command_execution` items (`createCommandCounter`, `commandCapWatcher`), killing the child at the `maxTurns + 1`-th command and flushing the final unterminated line after stdout ends; return `terminalReason: "turns"`, `isError: true`, `costKnown: false`, `errorText: "command limit reached (<maxTurns>)"` and preserved completed-turn usage. Keep `readEvents` pure, throwing on malformed complete JSON records and allowing only an unterminated trailing line when the stream was cut off. Serialize `auth.json` lend/write-back per canonical sign-in home with `withSignInLock` and keep the `current === lent` generation guard in `returnSignIn` so an older call never overwrites a newer refresh. Mark any call killed by a signal (`run.signal !== null`) as `costKnown: false` while preserving reported usage.
+  - `src/providers/types.ts` — `ProviderResult` carries `terminalReason: "turns"`, `costKnown`, `isError` and completed `usage` for the capped result.
+  - `src/providers/codex.test.ts` — unit and stub-binary tests for `readEvents` malformed/truncated handling, incremental command counting and final-line flush, deterministic parallel sign-in refresh (both calls lend generation 0, first committed token retained, every token covered by `leaksSecret`), capped and externally signalled calls keeping usage with unknown cost.
+  - `test/codex-sandbox-linux.test.ts` — the dedicated opt-in Linux sandbox verification (`WACHI_CODEX_LINUX_SANDBOX=1`), proving writes, loopback TCP (with a positive control outside the sandbox), environment/API-key leakage, and scratch-directory start against the real `codex` binary and a loopback mock server.
+  - Docs: `docs/providers/codex.md`, `docs/features/codex-provider.md`, `docs/features/local-codex.md`, `docs/configuration.md`, `docs/costs.md`.
+- **Seams / contracts:**
+  - `spawnCapture(..., { onStdoutChunk })` passes `(chunk, cancel)`; `cancel(code)` kills the child and sets `run.error.code` to `code`.
+  - `createCommandCounter()` exposes `push(chunk)` and `flush()`; `CodexProvider.run` flushes after `spawnCapture` resolves so an unterminated final JSONL line still counts toward `request.maxTurns`.
+  - `withSignInLock(key, fn)` serializes lend/write-back per `realpathSync(signInHome)`; `lendSignIn` and `returnSignIn` remain the single copy/write-back primitives.
+  - `CodexProvider.run` checks `killed = run.signal !== null` and `readEvents(stdout, { allowTruncatedTail })` only when the stream was cut off by timeout, command cap or signal.
 - **Structural criteria:**
-  - `SC5` Existing `readEvents` pure behavior and all non-streaming/unit tests stay green; the run result for truncated streams keeps completed usage and marks cost unknown.
+  - `SC5` Existing `readEvents` pure behavior and all non-streaming/unit tests stay green; malformed complete JSON records still throw, while a killed/cancelled truncated final line preserves completed usage and the run result keeps completed usage with `costKnown: false`.
   - `SC6` `auth.json` coordination stays in-process, testable through stubs, leaves the existing single-call lend/write-back behavior intact, and never overwrites a newer generation.
   - `SC7` The Linux sandbox check is opt-in, uses a fake key, cleans up its scratch directories, and fails closed when enabled on Linux.
+  - `SC8` The Linux sandbox verification lives in `test/codex-sandbox-linux.test.ts`, a single opt-in file that drives the real `codex exec --sandbox read-only` against a local loopback mock and proves writes, loopback TCP (after a positive control outside the sandbox), environment/API-key leakage, and scratch-directory isolation, while skipping unless `WACHI_CODEX_LINUX_SANDBOX=1` on Linux.
 
 ## Failures this must protect against (Layer 2)
 

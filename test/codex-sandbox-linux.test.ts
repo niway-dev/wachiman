@@ -1,7 +1,7 @@
 /**
  * Opt-in live harness: drives the real installed `codex` binary on Linux against a local loopback
- * mock OpenAI Responses server (fake key, no external network, zero spend). It proves that
- * `codex exec --sandbox read-only` with the adapter's flags blocks writes and network, keeps the
+ * mock OpenAI Responses server (fake key, loopback-only network, zero spend). It proves that
+ * `codex exec --sandbox read-only` with the adapter's flags blocks writes and TCP connections, keeps the
  * host environment (including a planted sentinel and the API key) out of the model's shell, and
  * starts in the empty scratch directory so the reviewed head's AGENTS.md and skills are not
  * auto-loaded.
@@ -13,6 +13,7 @@
  */
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CodexProvider } from "../src/providers/codex";
@@ -262,7 +263,7 @@ describe.skipIf(!enabled)("Codex Linux sandbox with codex exec --sandbox read-on
     expect(existsSync(target)).toBe(false);
   });
 
-  test("blocks outbound TCP connections from the model's shell", async () => {
+  test("blocks loopback TCP connections from the model's shell", async () => {
     const head = sentinelHead();
     const script = join(tmp("wachi-net-probe-"), "net-probe.js");
     writeFileSync(
@@ -275,15 +276,29 @@ s.on("error", (e) => { console.log("ERR " + host + " " + e.code); process.exit(0
 setTimeout(() => { console.log("TIMEOUT " + host); process.exit(0); }, 3000);
 `,
     );
-    const bun = shellQuote(process.execPath);
-    const { result, outputs } = await runWithCommands(head, [
-      `${bun} ${shellQuote(script)} 127.0.0.1 ${port}; ${bun} ${shellQuote(script)} 1.1.1.1 443`,
-    ]);
-    expect(result).toMatchObject({ isError: false, terminalReason: "success" });
-    const output = outputs.join("\n");
-    expect(output).toContain("ERR 127.0.0.1");
-    expect(output).toContain("ERR 1.1.1.1");
-    expect(output).not.toContain("CONNECTED");
+    const listener = createServer((socket) => socket.resume());
+    await new Promise<void>((resolve, reject) => {
+      listener.once("error", reject);
+      listener.listen(0, "127.0.0.1", () => resolve());
+    });
+    try {
+      const address = listener.address();
+      const probePort = typeof address === "object" && address !== null ? address.port : 0;
+      if (probePort === 0) throw new Error("The loopback probe listener did not bind a port.");
+      // Positive control outside the sandbox: the same probe reaches the local loopback listener.
+      const control = Bun.spawnSync([process.execPath, script, "127.0.0.1", String(probePort)], { timeout: 5000 });
+      expect(control.exitCode).toBe(0);
+      expect(control.stdout.toString()).toContain("CONNECTED 127.0.0.1");
+      const bun = shellQuote(process.execPath);
+      const { result, outputs } = await runWithCommands(head, [`${bun} ${shellQuote(script)} 127.0.0.1 ${probePort}`]);
+      expect(result).toMatchObject({ isError: false, terminalReason: "success" });
+      const output = outputs.join("\n");
+      expect(output).not.toContain("CONNECTED");
+      expect(output).not.toContain("ECONNREFUSED");
+      expect(output).toMatch(/ERR 127\.0\.0\.1 (EPERM|EACCES|ENETUNREACH)/);
+    } finally {
+      await new Promise<void>((resolve) => listener.close(() => resolve()));
+    }
   });
 
   test("keeps a planted environment sentinel and the API key out of the model's shell", async () => {
