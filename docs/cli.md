@@ -296,14 +296,15 @@ environment, `--no-session-persistence` (see
 verifier) goes to your signed-in `codex` instead
 ([local review on Codex](features/local-codex.md#decisions)).
 Only its `auth.json` is lent to a fresh Codex home for each call; no key is read from the
-environment. It refuses, with exit 2, `--profile` (a Claude Code account), and `--verify` unless
-`WACHIMAN_VERIFIER_MODEL` names a Codex model; a `codex` with no `auth.json` stops before any call.
-A model missing from the price table needs `WACHIMAN_PRICE_PER_MTOK`. For example, a review on
-GPT-6.2 Sol at high reasoning:
+environment. It refuses, with exit 2, `--profile` (a Claude Code account) and a non-Codex
+`--verify` model; verification defaults to `gpt-6.1-sol` (or the primary's model). A `.wachiman.yml`
+model that is not a Codex model is skipped with a warning, and a `codex` with no `auth.json` stops
+before any call. The effort defaults to `auto`, and `max` clamps to `xhigh` on Sol/Codex models
+(keeping `max` on Astra). An unlisted model in subscription mode warns once and reports unknown
+`$0` cost; set `WACHIMAN_PRICE_PER_MTOK` to price it. A review on GPT-6.2 Sol at high reasoning:
 
 ```sh
-WACHIMAN_PROVIDER=codex WACHIMAN_MODEL=gpt-6.2-sol WACHIMAN_EFFORT=high \
-WACHIMAN_PRICE_PER_MTOK="2,0.1,10,5" wachiman local
+WACHIMAN_PROVIDER=codex WACHIMAN_MODEL=gpt-6.2-sol WACHIMAN_EFFORT=high wachiman local
 ```
 
 What it keeps out, and the two guarantees Codex cannot give (no per-call spend cap; its sandbox can

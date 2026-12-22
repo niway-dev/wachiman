@@ -29,7 +29,7 @@ remain non-goals.
 1. `loadConfig` in `src/config.ts` reads `WACHIMAN_PROVIDER` and `WACHIMAN_MODEL`. `getProvider` in
    `src/providers/index.ts` builds the adapter. An unknown name stops the run at startup.
 2. The engine calls `preflight()` before any paid call: the binary answers, the key or sign-in
-   exists, and (Codex) the model has a known price.
+   exists, and (Codex, in API-key mode) the model has a known price.
 3. The engine calls `run(request)` once per batch, several at a time. The request holds the working
    directory, extra readable directories, neutral tools (`read`, `glob`, `grep`, `webfetch`), a
    dollar cap, a turn cap, a time limit, an optional output schema and the prompt.
@@ -107,7 +107,7 @@ The default stays one provider on every stage.
 | --- | --- | --- | --- | --- |
 | `WACHIMAN_PROVIDER` | `claude-code` | Environment. The reusable workflows pass their `provider` input through | `codex` selects the Codex adapter and its default model, `gpt-6.1-sol`; `antigravity` selects `agy` and `gemini-4-neon` (local only); `opencode` selects `opencode` and `opencode-go/deepseek-v4.1-flash` (local, or CI with `OPENCODE_AUTH_JSON`/`OPENCODE_API_KEY`) | Not retired: it is the selector |
 | `WACHIMAN_MODEL` | `claude-sonnet-5-5` (Claude Code), `gpt-6.1-sol` (Codex), `gemini-4-neon` (Antigravity), `opencode-go/deepseek-v4.1-flash` (OpenCode) | Environment, then the per-provider default in `DEFAULT_MODELS` | Sets the model the call runs on and the footer names | Not retired |
-| `WACHIMAN_EFFORT` | `high`; `auto` on Antigravity and OpenCode in a local run | Environment. Passed to the CLI, except that the Antigravity and OpenCode adapters clamp it to what the model family accepts (OpenCode appends a `#variant` suffix) | Reasoning effort. `auto` (also `effort: auto` in `.wachiman.yml`) picks it from the size and risk of the change in `wachiman local`; see [Antigravity](../providers/antigravity.md#adaptive-effort-effort-auto) and [OpenCode](../providers/opencode.md#models-variants-effort-and-cost) | Not retired |
+| `WACHIMAN_EFFORT` | `high`; `auto` on Antigravity, OpenCode and Codex in a local run | Environment. Passed to the CLI, except that the Antigravity, OpenCode and Codex adapters clamp it to what the model family accepts (OpenCode appends a `#variant` suffix; Codex clamps `max` to `xhigh` on Sol/Codex models and keeps `max` on Astra) | Reasoning effort. `auto` (also `effort: auto` in `.wachiman.yml`) picks it from the size and risk of the change in `wachiman local`; see [Antigravity](../providers/antigravity.md#adaptive-effort-effort-auto) and [OpenCode](../providers/opencode.md#models-variants-effort-and-cost) | Not retired |
 | `CLAUDE_CODE_OAUTH_TOKEN` | unset | Claude Code only. Wins over `ANTHROPIC_API_KEY` when set | Bills the call to a subscription token from `claude setup-token` | Not retired |
 | `OPENCODE_AUTH_JSON` | unset | OpenCode CI (`provider: opencode`). Wins over `OPENCODE_API_KEY` when non-empty | Imports an `opencode auth export --standalone opencode` export per call into scratch storage for the subscription (`auth: "oauth-token"`) | Not retired |
 | `OPENCODE_API_KEY` | unset | OpenCode CI when `OPENCODE_AUTH_JSON` is empty, or local `WACHIMAN_OPENCODE_AUTH=api-key` | Bills OpenCode calls to a Console API key with scratch data/state homes (`auth: "api-key"`) | Not retired |
@@ -153,9 +153,9 @@ Codex-only flags (`WACHIMAN_PRICE_PER_MTOK` and the Codex dry run) are in
   `applyAdaptiveEffort` (`src/local.ts`) sets the real effort on the provider, the verifier and the K9
   providers once the files are known. The rule (`src/adaptive-effort.ts`) is deterministic: size of
   the production lines and files, and the squad gate's sensitive-boundary words, never a model call.
-  Antigravity defaults to it because a subscription's limit is what a fixed `high` spends fastest.
+  Antigravity, OpenCode and Codex default to it because a subscription's limit is what a fixed `high` spends fastest.
   *Rejected:* a model call to size the change (spends what it saves); resolving it in CI (no local
-  diff, and the workflow does not run Gemini). *Reopen when:* a measured run shows a tier's effort
+  diff, and the workflow does not run Gemini or local CLIs). *Reopen when:* a measured run shows a tier's effort
   misses findings the next one finds, or CI gains a Gemini provider.
 - **Antigravity is local only, and named for the CLI.** `agy` has no API-key mode here, and a direct
   Gemini API adapter would need its own isolation and key handling. *Rejected:* a `gemini` provider
@@ -259,6 +259,16 @@ Codex-only flags (`WACHIMAN_PRICE_PER_MTOK` and the Codex dry run) are in
   `SIGKILL`. *Rejected:* running in the pull request's head `cwd`, forwarding both the key and the
   user's OAuth data home, or using `--agent plan` (which allows shell and web fetch). *Reopen when:*
   OpenCode adds a native read-only sandbox flag or a no-session-persistence mode.
+- **Repository `.wachiman.yml` models are filtered per provider through one helper per family.**
+  `skippedFileModel` skips a non-Codex model on Codex (`isKnownCodexModel`: a `CODEX_PRICES` key or
+  a `gpt-`, `o<n>` or `codex-` id without `#variant`) with a warning, mirroring the Claude,
+  Antigravity and OpenCode checks. The same helper backs local verifier checks. *Rejected:* applying
+  any file model and letting preflight reject it later. *Reopen when:* Codex accepts `#variant`
+  slugs or a repo needs a different model family routed to Codex.
+- **OpenAI underscore error codes share the Anthropic provider-error classes.** `usage_limit_reached`
+  maps to `billing`; `invalid_api_key`, `refresh_token_reused`, `refresh_token_revoked`,
+  `token_expired` and `access token could not be refreshed` map to `auth`. *Rejected:* relying on
+  prose word matches alone. *Reopen when:* Codex renames one of these codes or emits a new one.
 - **One adapter interface with one method, `run`.** The engine keeps every review rule and each
   adapter brings its own sandbox, output path and cost. *Rejected:* a plugin system (more surface than
   two adapters need) and an engine-owned agent loop over the OpenAI Responses API (the engine would

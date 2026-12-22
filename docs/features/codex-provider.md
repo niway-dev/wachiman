@@ -1,7 +1,7 @@
 ---
 title: Codex provider
 description: The second reading adapter, `codex exec`: its read-only sandbox, its time-only bound, its pinned models and why it stays out of CI.
-lastVerified: 2026-12-12
+lastVerified: 2026-12-22
 paths:
   - src/providers/codex.ts
   - src/config.ts
@@ -15,17 +15,20 @@ rule shared with Claude Code (the adapter interface, the output schema, the leak
 [model providers](providers.md); this page keeps what only Codex does. Setup and the price table are
 in the [Codex reference page](../providers/codex.md). Codex exists so a reviewer from another model
 family reads the change ([record](../research/2026-12-11-providers-record.md#why-a-second-provider-2026-10-26)).
-`wachiman local` on the signed-in `codex` (lending only `auth.json`, `--verify` needing a Codex verifier
-model) is [local review on Codex](local-codex.md).
+`wachiman local` on the signed-in `codex` (lending only `auth.json`; the verifier defaults to
+`gpt-6.1-sol`) is [local review on Codex](local-codex.md).
 
 ## How it works
 
-1. `preflight` checks that the binary answers, a sign-in or key exists, and the model has a known
-   price (`PRICES` in `src/providers/codex.ts`, or `WACHIMAN_PRICE_PER_MTOK`).
+1. `preflight` checks that the binary answers and a sign-in or key exists. API-key mode also requires
+   a known model price (`PRICES` in `src/providers/codex.ts`, or `WACHIMAN_PRICE_PER_MTOK`); local
+   subscription mode warns once for an unlisted model and reports `costUsd: 0, costKnown: false`
+   from `run()` instead of failing.
 2. Each call starts in an empty scratch directory with a fresh `CODEX_HOME`, a read-only sandbox,
-   and the features in `DISABLED_FEATURES` turned off. The prompt gives the head's absolute path.
+   `-c agents.enabled=false` and the features in `DISABLED_FEATURES` turned off. The prompt gives
+   the head's absolute path.
 3. The call is bounded by `WACHIMAN_CALL_TIMEOUT_S` only. Its cost is priced from token usage
-   afterwards.
+   afterwards (or `$0` with unknown cost for an unlisted subscription model).
 
 ## Modes & flags
 
@@ -37,9 +40,18 @@ model) is [local review on Codex](local-codex.md).
 
 ## Contracts
 
-- **Codex reads and nothing else:** a read-only sandbox, no web search, and the features listed in
-  `DISABLED_FEATURES` in `src/providers/codex.ts` turned off. The model's shell inherits no
-  environment.
+- **Codex reads and nothing else:** a read-only sandbox, no web search, `-c agents.enabled=false`,
+  and the features listed in `DISABLED_FEATURES` in `src/providers/codex.ts` turned off (verified
+  with `--strict-config` on Codex `0.174.0`). The model's shell inherits no environment.
+- **Only Codex models run, and `max` is clamped per family:** `isKnownCodexModel` accepts a
+  `CODEX_PRICES` key or a `gpt-`, `o<n>` or `codex-` id without `#variant`; `.wachiman.yml` models
+  outside that set are skipped with a warning and `assertVerifierModel` rejects them for Codex
+  roles. `codexEffort` clamps `max` to `xhigh` on Sol/Codex models, keeps `max` on
+  `gpt-6*-astra` models, and leaves unknown models unchanged.
+- **Subscription pricing never fabricates a dollar figure:** an unlisted model in local
+  subscription mode warns once and returns `costUsd: 0, costKnown: false`; API-key mode stays
+  fail-closed on a missing price. `classifyProviderError` maps OpenAI underscore auth and billing
+  codes (`invalid_api_key`, `refresh_token_*`, `token_expired`, `usage_limit_reached`).
 - **Codex calls are bounded by time only:** `codex exec` has no spend cap or turn cap, so the
   adapter ignores the dollar cap and `WACHIMAN_MAX_TURNS`. A killed call still reports the cost it
   has, which can be below what it spent.
@@ -76,6 +88,34 @@ model) is [local review on Codex](local-codex.md).
   makes precision runs incomparable. *Rejected:* the newest Sol at run time, which another consumer
   picks up silently. *Reopen when:* a pinned model is retired or a newer one has been measured for
   [precision](../precision.md).
+- **Codex defaults verification on with `gpt-6.1-sol` and `auto` effort locally.** The default
+  verifier inherits `WACHIMAN_MODEL` (and a same-provider `.wachiman.yml` model) like OpenCode, and
+  `codex` joins `AUTO_EFFORT_PROVIDERS`; small/medium diffs spend less subscription quota. *Rejected:*
+  keeping verification off by default and burning `high` effort on small diffs. *Reopen when:*
+  Codex quota or pricing makes default verification too expensive, or adaptive effort mis-sizes
+  Codex diffs.
+- **Codex model families clamp `max` per family.** Sol and Codex models reject `max`, so
+  `codexEffort` maps it to `xhigh`; Astra models (`gpt-6*-astra`) keep `max`; unknown models pass
+  through unchanged. *Rejected:* clamping every model or passing `max` everywhere. *Reopen when:*
+  Codex adds `max` to Sol/Codex or a new family needs its own clamp.
+- **Codex ships current Sol, Codex and Astra models in `PRICES`, and unlisted subscription models
+  report unknown zero cost.** New prices use the GPT-6.1 Sol list figures provisionally; an unlisted
+  model in local subscription mode warns once and returns `costUsd: 0, costKnown: false`, while
+  API-key mode still fails preflight without a price. *Rejected:* fabricating estimates for unlisted
+  models or failing ChatGPT subscription runs. *Reopen when:* subscription runs need accurate
+  pricing or Codex reports prices in its events.
+- **Codex `0.174.0` hardening disables new default-on features.** `-c agents.enabled=false` joins
+  `--disable multi_agent`, and `DISABLED_FEATURES` adds `unified_exec_tty`, `daemon_auto_start`,
+  `daemon_updates`, `plugin_sharing`, `system_proxy_fallback` and `mcp_connection_sharing`,
+  accepted by Codex `0.174.0` with `--strict-config`. *Rejected:* leaving the new network, daemon
+  and terminal paths enabled. *Reopen when:* Codex removes or renames a feature, or a release adds
+  another default-on path.
+- **`wachiman doctor` probes `codex login status` instead of checking `auth.json` exists.** The
+  probe runs in a scratch cwd with the allowlisted environment and the user's `CODEX_HOME`; exit 0
+  means signed in and any other exit reports `not-signed-in` with fix `codex login`. It reads no
+  credential file. *Rejected:* bare `auth.json` existence (a stale file looks signed in) or reading
+  the credential. *Reopen when:* `codex login status` contacts the network or stops reflecting
+  sign-in state.
 - **Codex is not in the reusable workflows.** Its Linux sandbox on GitHub runners and the
   `CODEX_API_KEY` path have not been checked. *Rejected:* adding a Codex install step now, which
   would offer a provider the CI checks have not run. *Reopen when:* both checks pass on
@@ -110,9 +150,11 @@ model) is [local review on Codex](local-codex.md).
   shell (`buildChildEnv` in `src/providers/codex.ts`).
 - A Codex dry run is not free: it skips posting but still calls the model under the machine's own
   login (`src/providers/codex.ts`).
-- Models missing from the price table fail `preflight` until `WACHIMAN_PRICE_PER_MTOK` is set. The
-  table holds only `gpt-6.1-sol` and `gpt-6-sol` (`PRICES` in `src/providers/codex.ts`). Codex budgets
-  are only as accurate as that table.
+- Models missing from the price table fail `preflight` in API-key mode until `WACHIMAN_PRICE_PER_MTOK`
+  is set. In local subscription mode an unlisted model warns once and reports `costUsd: 0,
+  costKnown: false`. The table holds the current Sol, Codex and Astra ids (`PRICES` in
+  `src/providers/codex.ts`), using GPT-6.1 Sol list figures provisionally where no separate price is
+  confirmed. Codex budgets are only as accurate as that table.
 - A Codex K9 unit sends its prompt's code to OpenAI through the developer's ChatGPT account; the stderr line
   `k9 providers: ...` names each unit's provider before any call (`src/local.ts`). Each unit is one more
   call with no spend cap of its own (only time bounds it), priced by the adapter's estimate; Codex quotas are

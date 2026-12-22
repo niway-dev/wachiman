@@ -28,7 +28,9 @@ Requirements: the `codex` binary on the `PATH`, and `OPENAI_API_KEY` in the envi
 (`WACHIMAN_DRY_RUN=1`) does not require the key and uses the machine's own Codex login
 (`$CODEX_HOME`, else `~/.codex`). A dry run is not free: it skips posting to GitHub but still calls
 Codex, so it spends whatever that login is billed for. `preflight()` fails before any call is paid for if the binary does
-not answer `--version`, the key is unset outside a dry run, or the model has no known price.
+not answer `--version`, the key is unset outside a dry run, or the model has no known price in
+API-key mode. In local subscription mode an unlisted model warns once and reports an unknown cost
+(`$0`) instead of failing.
 
 ## Why it is hardened differently from Claude Code
 
@@ -44,7 +46,7 @@ enough.
 | Fresh homes | `HOME` and `CODEX_HOME` point at new scratch directories (not in a dry run) | The runner's or a developer's global `AGENTS.md`, user skills and config | With the real `CODEX_HOME`, the developer's global instructions loaded; `--ignore-user-config` does not stop that |
 | No inherited environment in the shell | `shell_environment_policy.inherit="none"` **and** `--disable shell_snapshot --disable unified_exec` | The key or a token reaching `env` in the model's shell | With `inherit="none"` alone, a planted variable still reached the shell; with the two features disabled it did not |
 | Allowlisted process environment | `PATH`, `TMPDIR`, `TERM`, `LANG`, `LC_*`, `CI`, `GITHUB_ACTIONS`, the adapter's `HOME`/`CODEX_HOME`, and the key as `CODEX_API_KEY` | `GH_TOKEN`, `OPENAI_BASE_URL`, proxies, `NODE_OPTIONS` | Unit test |
-| Features off | `--disable` for apps, browser use (three), computer use, hooks, image generation, in-app browser, multi-agent, plugins, remote plugins, skill dependency install | Network paths, other agents, and code the branch controls | Flags passed; each feature's effect not tested one by one |
+| Features off | `-c agents.enabled=false` plus `--disable` for apps, browser use (three), computer use, daemon auto-start and updates, hooks, image generation, in-app browser, MCP connection sharing, multi-agent, plugin sharing, plugins, remote plugins, skill dependency install, shell snapshot, system proxy fallback, unified exec and unified exec tty | Network paths, other agents, daemons and code the branch controls | Each flag accepted by Codex `0.174.0` with `--strict-config`; each feature's effect not tested one by one |
 | No web search | `web_search="disabled"` | Network | Flag passed |
 | No rules or session files | `--ignore-rules`, `--ephemeral`, `--ignore-user-config` | Execpolicy files; transcripts left on the runner | Flags passed |
 | Time limit | `WACHIMAN_CALL_TIMEOUT_S` (default 900 s) per call, then `SIGKILL`; reported as `timeout`. There is no turn cap: `codex exec` has no equivalent of `--max-turns`, so `WACHIMAN_MAX_TURNS` is ignored | A call that never ends; Codex has no spend cap | Unit test |
@@ -92,12 +94,15 @@ It exists to compare the two providers on the same changes.
 ```sh
 codex login            # once, with your ChatGPT account (or an API key, through codex itself)
 WACHIMAN_PROVIDER=codex \
-WACHIMAN_MODEL=gpt-6.2-sol WACHIMAN_EFFORT=high WACHIMAN_PRICE_PER_MTOK="2,0.1,10,5" \
+WACHIMAN_MODEL=gpt-6.2-sol WACHIMAN_EFFORT=high \
 wachiman local
 ```
 
-`gpt-6.2-sol` is not in the price table, so it needs `WACHIMAN_PRICE_PER_MTOK`; the figures above
-are `gpt-6.1-sol`'s, not a confirmed quote for 6.2.
+`gpt-6.2-sol` is in the price table at the provisional figures above; `WACHIMAN_EFFORT=max` is
+clamped to `xhigh` on Sol/Codex models and kept on Astra models (`gpt-6*-astra`), while an unknown
+model receives the effort unchanged. The local default effort is `auto` (resolved from the diff); a
+plain Codex run defaults to `high`. An unlisted model warns once and reports `costUsd: 0` with
+`costKnown: false` instead of failing preflight; set `WACHIMAN_PRICE_PER_MTOK` to price it.
 
 What changes from the GitHub mode, and how it compares with
 [Claude Code's local mode](claude-code.md#in-local-mode-auth-subscription):
@@ -112,14 +117,17 @@ What changes from the GitHub mode, and how it compares with
 | Spend cap per call | `--max-budget-usd` (soft) | **None.** Codex has no cap; a call is bounded by `WACHIMAN_CALL_TIMEOUT_S` only |
 | Leak check | The key and the Anthropic key shape | The `sk-` shape and every string of 20 characters or more in each `auth.json` lent or written back: the sandbox can read that file, and a ChatGPT token is not key-shaped. An encoded copy would pass |
 | Profiles | `--profile` | Refused: a profile is a Claude Code account |
-| `--verify` | The default verifier model | Needs `WACHIMAN_VERIFIER_MODEL` set to a Codex model; refused otherwise |
+| `--verify` | The default verifier model | Defaults to `gpt-6.1-sol` (inheriting `WACHIMAN_MODEL` on same-provider runs, and the `.wachiman.yml` model when one is set); refuses non-Codex verifier models |
 
 The verifier runs through the same adapter, so every call of the run is
 Codex. The cost lines are Codex's token counts priced from the table below (or
 `WACHIMAN_PRICE_PER_MTOK`); on a ChatGPT sign-in they are an API-equivalent estimate, not a bill.
 Your code goes to OpenAI through your Codex account; stderr says
-`provider: codex, signed in through <path>/auth.json` before any call. Codex's own traffic
-with these switches off has not been checked with a packet capture.
+`provider: codex, signed in through <path>/auth.json` before any call. A `.wachiman.yml` model that
+is not a Codex model (Claude, Gemini, OpenCode-prefixed) is skipped with a warning; the Codex
+default (`gpt-6.1-sol`) stays. `wachiman doctor` probes sign-in with `codex login status` in a
+scratch directory using your `CODEX_HOME` (offline, no credential read). Codex's own traffic with
+these switches off has not been checked with a packet capture.
 
 ## Models and cost
 
@@ -137,12 +145,23 @@ invoice. See [costs.md](../costs.md).
 
 | Model | Input | Cached input | Output | Source |
 | --- | --- | --- | --- | --- |
+| `gpt-6.2-sol` | $2 | $0.10 | $10 | GPT-6.1 Sol list price, provisional |
 | `gpt-6.1-sol` | $2 | $0.10 | $10 | Published list price, October 2026 |
 | `gpt-6-sol` | $2 | $0.10 | $10 | Same list price |
+| `gpt-5.6-sol` | $2 | $0.10 | $10 | GPT-6.1 Sol list price, provisional |
+| `gpt-5.4` | $2 | $0.10 | $10 | GPT-6.1 Sol list price, provisional |
+| `gpt-5.3-codex` | $2 | $0.10 | $10 | GPT-6.1 Sol list price, provisional |
+| `gpt-5.2-codex` | $2 | $0.10 | $10 | GPT-6.1 Sol list price, provisional |
+| `gpt-5.1-codex` | $2 | $0.10 | $10 | GPT-6.1 Sol list price, provisional |
+| `gpt-6.3-astra` | $2 | $0.10 | $10 | GPT-6.1 Sol list price, provisional |
+| `gpt-6.2-astra` | $2 | $0.10 | $10 | GPT-6.1 Sol list price, provisional |
+| `gpt-6-astra` | $2 | $0.10 | $10 | GPT-6.1 Sol list price, provisional |
 
-Any other model needs `WACHIMAN_PRICE_PER_MTOK="input,cached_input,output"`. These prices are
-what the code holds, not a current quote: check them against OpenAI's pricing page before relying
-on a budget.
+In API-key mode, any model not in this table needs
+`WACHIMAN_PRICE_PER_MTOK="input,cached_input,output"` and fails `preflight()` without it. In local
+subscription mode an unlisted model warns once and reports `costUsd: 0, costKnown: false` instead
+of failing, so it is never assigned a fabricated price. These prices are what the code holds, not a
+current quote: check them against OpenAI's pricing page before relying on a budget.
 
 The model ID is pinned, not "the latest Sol": a review that silently changes model breaks the
 precision comparisons in `docs/precision.md`. A ChatGPT login does not serve every model to Codex:
@@ -152,11 +171,12 @@ serve them; this is part of the CI check above.
 
 `WACHIMAN_EFFORT` sets `model_reasoning_effort`. It is new in v1.4.0 and not in v1.3.0;
 from v1.4.0, the setting works for both providers,
-defaults to `high` and is always passed, so the model's own default no longer applies. It accepts
-`low`, `medium`, `high`, `xhigh` or `max`, and any other value stops the run at startup. A value
-from that list is still passed through as is: Codex may refuse `xhigh` or `max` for some models, so
-choose one the model accepts. `WACHIMAN_REASONING_EFFORT`, the old name, was removed in v2.0.0 and is
-ignored with a notice.
+defaults to `high` outside `wachiman local` and `auto` (resolved from the diff) locally, and is
+always passed, so the model's own default no longer applies. It accepts `low`, `medium`, `high`,
+`xhigh` or `max`, and any other value stops the run at startup. `max` is clamped to `xhigh` for
+Sol and Codex models (which reject it), kept for Astra models (`gpt-6*-astra`), and passed through
+for an unknown model; choose a value the model accepts when it is outside those families.
+`WACHIMAN_REASONING_EFFORT`, the old name, was removed in v2.0.0 and is ignored with a notice.
 
 ## Verified run
 
