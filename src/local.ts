@@ -91,7 +91,7 @@ import {
 } from "./repo-settings";
 import { workingTreeInput, snapshotWorkingTree } from "./connectors/working-tree";
 import { historyRoot, historySettings, saveRun } from "./history";
-import { openUsageRun, runEndOf, runStartOf, spentTodayUsd, type UsageContext } from "./local-usage";
+import { openUsageRun, runEndOf, runStartOf, spentTodayUsd, triggerAutoSync, type UsageContext } from "./local-usage";
 import { codexSignInHome, DEFAULT_MODELS, getProvider as defaultGetProvider, type OpencodeAuth, type ProviderAdapter } from "./providers";
 import type { Effort } from "./providers/types";
 import { readConfig, wachimanHome, type StoredFallback } from "./accounts/config";
@@ -1721,6 +1721,7 @@ async function runLocalAttempt(
     releaseSiblings?.();
     release?.();
     (await usageOpening).close();
+    await triggerAutoSync(env, io.stderr);
     if (report !== undefined) await reportRun(report, { env, home: () => wachimanHome(env), version: io.engineVersion });
   }
 }

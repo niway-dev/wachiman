@@ -72,7 +72,15 @@ describe("GitHub owner/repo extraction", () => {
 
 describe("allowlisted payload mapper", () => {
   test("maps a run, calls and finding counts with the exact wire shape", () => {
-    const mapped = toIngestRun(input({ findings: [{ severity: "Fix", count: 2 }, { severity: "consider", count: 1 }, { severity: "unknown", count: 9 }] }))!;
+    const mapped = toIngestRun(
+      input({
+        findings: [
+          { severity: "Fix", count: 2 },
+          { severity: "consider", count: 1 },
+          { severity: "unknown", count: 9 },
+        ],
+      }),
+    )!;
     expect(mapped).toEqual({
       id: "run-1",
       project: { key: "shop-12345678", name: "shop", repository: "acme/shop" },
@@ -108,7 +116,9 @@ describe("allowlisted payload mapper", () => {
   });
 
   test("clamps amounts and counts, keeps null costs and caps calls at 200", () => {
-    const calls = Array.from({ length: MAX_CALLS_PER_RUN + 5 }, (_, i) => call(i + 1, { cost_usd: i === 0 ? null : 0.5, cost_known: i === 0 ? 0 : 1 }));
+    const calls = Array.from({ length: MAX_CALLS_PER_RUN + 5 }, (_, i) =>
+      call(i + 1, { cost_usd: i === 0 ? null : 0.5, cost_known: i === 0 ? 0 : 1 }),
+    );
     const mapped = toIngestRun(
       input({
         run: { ...run, cost_usd: 5000, effort: "unsafe effort!", wachiman_version: "bad version with spaces" },

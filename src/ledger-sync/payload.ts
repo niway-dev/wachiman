@@ -140,8 +140,7 @@ export interface IngestRequest {
 const COMMANDS = ["local", "loop", "ask", "seed"] as const;
 const TARGET_KINDS = ["branch", "commit", "range", "working-tree", "pull-request"] as const;
 
-const finite = (value: unknown): number | undefined =>
-  typeof value === "number" && Number.isFinite(value) ? value : undefined;
+const finite = (value: unknown): number | undefined => (typeof value === "number" && Number.isFinite(value) ? value : undefined);
 const amount = (value: unknown): number => {
   const n = finite(value) ?? 0;
   return Number(Math.min(MAX_USD, Math.max(0, n)).toFixed(6));
@@ -152,16 +151,20 @@ const count = (value: unknown): number => {
 };
 export const clampFindingCount = (value: unknown): number => Math.min(100_000, count(value));
 
-const cleanText = (value: unknown, max: number): string =>
-  typeof value === "string"
-    ? value
-        .replace(/[\u0000-\u001f\u007f]/g, " ")
-        .trim()
-        .slice(0, max)
-    : "";
+const stripControl = (value: string): string => {
+  let out = "";
+  for (const ch of value) {
+    const code = ch.codePointAt(0) ?? 0;
+    out += code < 32 || code === 127 ? " " : ch;
+  }
+  return out;
+};
+const cleanText = (value: unknown, max: number): string => (typeof value === "string" ? stripControl(value).trim().slice(0, max) : "");
 
 const displayName = (value: unknown): string => {
-  const cleaned = cleanText(value, 200).replace(/[^A-Za-z0-9._ -]+/g, "-").replace(/^[.-]+/, "");
+  const cleaned = cleanText(value, 200)
+    .replace(/[^A-Za-z0-9._ -]+/g, "-")
+    .replace(/^[.-]+/, "");
   return cleaned || "project";
 };
 
@@ -290,11 +293,12 @@ export function toIngestRun(input: RunForIngest): IngestRun | undefined {
 }
 
 /** Split valid runs into `POST /v1/ingest` batches of at most 50 runs. */
-export function buildIngestBatches(input: {
-  machine: MachineSource;
-  label?: string;
-  runs: readonly RunForIngest[];
-}): { requests: IngestRequest[]; skipped: number; runs: number; calls: number } {
+export function buildIngestBatches(input: { machine: MachineSource; label?: string; runs: readonly RunForIngest[] }): {
+  requests: IngestRequest[];
+  skipped: number;
+  runs: number;
+  calls: number;
+} {
   const id = input.machine.id;
   if (!RUN_ID_PATTERN.test(id)) throw new Error("the usage log machine id is not a valid ingest id.");
   const label = input.label !== undefined && MACHINE_LABEL_PATTERN.test(input.label) ? input.label : undefined;

@@ -1,7 +1,7 @@
 ---
 title: Usage log
 description: The always-on SQLite log on the developer's machine that records the cost, tokens and duration of every laptop run, and never touches the review.
-lastVerified: 2026-12-12
+lastVerified: 2026-12-22
 paths:
   - src/local-usage.ts
   - src/usage-admin.ts
@@ -16,6 +16,7 @@ paths:
   - src/usage/rows.ts
   - src/usage/types.ts
   - src/usage/schema/schema.sql
+  - src/ledger-sync/
 ---
 
 ## What it does
@@ -51,7 +52,17 @@ user page, with every stored and never-stored field, is [usage-log.md](../usage-
    `history --forget` also deletes the usage rows of every project of that repository; it bumps a
    `forget_generation` and leaves a `forget_in_progress` marker until it finishes, so an import racing
    it stops and `usage import` refuses to start meanwhile.
-6. `wachiman usage import` (`src/usage-admin.ts`, `src/usage/admin.ts`) adds each run file under
+6. **Opt-in sync from `usage.sqlite`.** `wachiman ledger push` (alias `wachiman sync`) selects
+   finished `complete`/`failed` runs with `uploaded_at IS NULL` whose project has `send` enabled
+   (or all with mode `all`/`--all`), maps them through the allowlist in
+   `src/ledger-sync/payload.ts` and posts batches to `POST /v1/ingest` (`src/ledger-sync/push.ts`).
+   Only run ids confirmed in `accepted`/`updated`/`duplicate` get `runs.uploaded_at` and
+   `calls.uploaded_at` set; `wachiman ledger sync-config` stores `mode`, `auto` and an optional
+   `machineLabel` in `<home>/ledger/sync.json` (mode 0600) and toggles `projects.send`. With
+   `auto: true` and credentials present, outside `CI`/`GITHUB_ACTIONS`, `local` and `ask` trigger a
+   best-effort sync after closing the usage run; every failure is swallowed or logged once and
+   never changes their output or exit code.
+7. `wachiman usage import` (`src/usage-admin.ts`, `src/usage/admin.ts`) adds each run file under
    `<home>/history/` once, marked imported, with what the file lacks left empty; running it again adds
    nothing. It applies the spill files first, skips a file whose `usageRunId` (the live run's id, written
    into the run file by `local` and `loop`) is in `runs`, and skips an older file that is the content
@@ -62,6 +73,8 @@ user page, with every stored and never-stored field, is [usage-log.md](../usage-
 
 - **Nothing reaches the review:** every store call is wrapped so a throw costs one stderr warning and a
   fallback; no path reaches the review's output or exit code, and the log prints nothing to stdout.
+  The opt-in auto-sync hook after `local` and `ask` is likewise best-effort and never changes output
+  or exit code.
 - **Actions never loads it:** `test/dependencies.test.ts` keeps `src/usage/` out of the static import
   closure of the engine and providers. The build of the store module is in
   [usage store build](usage-store-build.md).
@@ -79,6 +92,13 @@ user page, with every stored and never-stored field, is [usage-log.md](../usage-
   extending `index.sqlite` (a cache rebuilt whole from run files cannot hold the only copy of a fact,
   see [local store](local-store.md)). *Reopen when:* one machine's database passes 100 MB in a year of
   normal use, or Bun drops or breaks `bun:sqlite`.
+- **Upload source is `usage.sqlite`, never `history/*.json`.** Run files quote code and finding
+  text; `usage.sqlite` is always on and holds only figures, closed words and names. A run is only
+  sent by an explicit opt-in push or auto sync after a run, through the allowlisted
+  `POST /v1/ingest` body; no branch, path, SHA, diff, finding text, email or token is included.
+  *Rejected:* uploading run files (would send code); making uploads default or implicit on usage-log
+  creation. *Reopen when:* local runs need finding-level verdicts synced, or the log stops holding
+  the run fields a ledger needs.
 - **Always on for the laptop entry points, no flag, no code.** It holds no code and no finding titles or
   bodies; run files stay as they are. It is exempt from the
   [opt-in rule](repository-settings.md#decisions) because it changes no review, nothing on stdout and no
@@ -92,7 +112,9 @@ user page, with every stored and never-stored field, is [usage-log.md](../usage-
   measurably slow a review.
 - **A project is a repository key plus the folder of its `.wachiman.yml`**, the
   [history](history.md) repository key. Each project also gets a random upload id now, so a later
-  upload rewrites no rows (`upload_id`, `shared_id`, `send` and `send_from` exist and are unused).
+  upload rewrites no rows (`upload_id`, `shared_id` and `send_from` exist and are unused;
+  `projects.send` is toggled by `wachiman ledger sync-config`, and `runs.uploaded_at` /
+  `calls.uploaded_at` are the sync watermark).
 - **Retention is 365 days, and forget reaches the log.** Paths and branch names stay up to a year,
   against 30 days for run files; project rows stay until forget.
 - **Import is manual and repeatable**, not the one-time import first planned
@@ -117,10 +139,12 @@ user page, with every stored and never-stored field, is [usage-log.md](../usage-
   cascade. *Rejected:* repairing inside `import` (the import only adds; a silent delete); a one-time
   migration at upgrade (no count shown, runs on every machine). *Reopen when:* users need it more than
   once.
-- **Nothing is sent.** Sending is a later stage and needs its own amendment of the
-  [telemetry](telemetry.md#decisions) decisions. Not goals: sending to Niway or a team; recording
-  Actions runs (a runner keeps no disk); logging plain Claude Code sessions outside Wachiman.
-  *Reopen when:* (proposed) stage 2 is designed.
+- **Local by default; opt-in sync sends figures only.** The log sends nothing unless the developer
+  connects a sync-scoped token and runs `wachiman ledger push`/`sync`, enables a project, or turns
+  on `auto`; even then only the allowlisted figures leave the laptop (destination is the ledger the
+  user connected, not Niway telemetry). Not goals: sending to Niway or a team; recording Actions
+  runs (a runner keeps no disk); logging plain Claude Code sessions outside Wachiman. *Reopen
+  when:* self-serve OAuth device flow ships, or local runs need finding-level verdicts synced.
 
 ## Gotchas
 
@@ -131,3 +155,7 @@ user page, with every stored and never-stored field, is [usage-log.md](../usage-
   2 seconds), the run is not recorded and one warning goes to stderr; the review goes on.
 - The local dashboard still reads run files, not this log, so cross-project spend from one query is
   intended, not built; `WACHIMAN_LOCAL_DAILY_BUDGET_USD` does read it (`src/usage/today.ts`).
+- A local run uploaded to the ledger is marked with `source: "local"` on `GET /v1/entries`; the
+  read side skips it when building Actions rows so it is never double-counted or charged to the
+  CI limit. Only ids confirmed by the ingest answer get their `uploaded_at` watermark, so a
+  failed or interrupted push resends the rest idempotently.

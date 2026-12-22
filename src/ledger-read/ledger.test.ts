@@ -425,8 +425,16 @@ describe("local-source entries never count as Actions rows", () => {
     writeCredentials(home, { url: URL_, token: TOKEN });
     const local = entry("local-1", "2026-11-10", "2026-11-09", "settled", { source: "local", settledUsd: 8 });
     await pullLedger(home, {}, undefined, deps(fakeFetch({ ...RESPONSE, entries: [...ENTRIES, local] })));
-    expect(readDayFile(join(home, "ledger", "acct-1", "2026-11-10.json"))!.map((e) => e.id).sort()).toEqual(["e2", "e4", "local-1"]);
-    expect(readLedgerFromFiles(home, () => {}).rows.map((r) => r.runId).sort()).toEqual(["e1", "e2", "e3", "e4", "e5"]);
+    expect(
+      readDayFile(join(home, "ledger", "acct-1", "2026-11-10.json"))!
+        .map((e) => e.id)
+        .sort(),
+    ).toEqual(["e2", "e4", "local-1"]);
+    expect(
+      readLedgerFromFiles(home, () => {})
+        .rows.map((r) => r.runId)
+        .sort(),
+    ).toEqual(["e1", "e2", "e3", "e4", "e5"]);
     const { wachiman: indexHome, index } = fixtureHome();
     writeCredentials(indexHome, { url: URL_, token: TOKEN });
     await pullLedger(indexHome, {}, undefined, deps(fakeFetch({ ...RESPONSE, entries: [...ENTRIES, local] })));
@@ -770,10 +778,10 @@ describe("small review fixes", () => {
     expect(runs("ALPHA")).toBe(runs("alpha"));
     expect(runs("O/Alpha")).toBe(runs("alpha"));
   });
-  test("the help does not claim that nothing at all is sent from the laptop", async () => {
+  test("the help says uploads happen only through an explicit push or opt-in auto sync", async () => {
     const { commandHelp } = await import("../help");
     expect(commandHelp(["ledger"])).not.toMatch(/nothing is ever sent/);
-    expect(commandHelp(["ledger"])).toMatch(/no\s+run\s+data\s+is\s+ever\s+sent/);
+    expect(commandHelp(["ledger"])).toMatch(/uploads happen only through an explicit push or opt-in auto sync/);
   });
   test("the docs say what status --json totals mean with a ledger", () => {
     const doc = readFileSync(join(import.meta.dir, "..", "..", "docs", "cli.md"), "utf8");

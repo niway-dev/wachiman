@@ -23,7 +23,7 @@ import type { TelemetryRun } from "./telemetry/summary";
 import type { ResolvedRefs } from "./connectors/local-git";
 import { annotateDiff, DEFAULT_EXCLUDE, filterFiles, renderInstructions, runProvider, type ReviewInput, type ReviewResult } from "./engine";
 import { historyRoot, readRuns, repositoryKey } from "./history/store";
-import { openUsageRun, runStartOf } from "./local-usage";
+import { openUsageRun, runStartOf, triggerAutoSync } from "./local-usage";
 import { type LocalArgs, type LocalDeps, localScopeInput, openLocalSession, parseFlags } from "./local";
 import { checkSiblingReferences, countable } from "./sibling-references";
 import { costSentence, manifestText, privateNote } from "./sinks/common";
@@ -396,6 +396,7 @@ export async function runAsk(
     release?.();
     if (material !== undefined) rmSync(material, { recursive: true, force: true });
     usage.close();
+    await triggerAutoSync(env, io.stderr);
     if (report !== undefined) await reportRun(report, { env, home: () => wachimanHome(env), version: io.engineVersion });
   }
 }

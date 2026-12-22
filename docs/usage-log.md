@@ -1,7 +1,7 @@
 # The usage log
 
 Every `wachiman local`, `wachiman loop`, `wachiman ask` and `wachiman memory seed` (its drafting call) records what the run cost and how big it
-was, in one SQLite file on your machine. You do not turn it on. Nothing in it is sent anywhere.
+was, in one SQLite file on your machine. You do not turn it on. Nothing in it is sent anywhere unless you connect a sync-scoped ledger token and explicitly run `wachiman ledger push` (or `wachiman sync`) or opt in to auto sync; even then only the allowlisted figures leave your machine.
 
 The decisions are in [the usage log feature doc](features/usage-log.md#decisions).
 The design is the [stage 1 design in the usage log record](research/2026-12-12-usage-log-record.md#the-stage-1-design-section-by-section).
@@ -15,13 +15,15 @@ The log keeps figures and names, never review text. It has these tables.
 - **`projects`.** One row for each repository and folder of a `.wachiman.yml`: the repository key
   (made from the `origin` URL with credentials removed, or from the git directory when there is no
   remote), the folder of the `.wachiman.yml` relative to the repository, and a display name that
-  starts as the repository's folder name. It also holds a random upload id that nothing uses yet.
+  starts as the repository's folder name. It also holds a random upload id that nothing uses yet and
+  a `send` flag toggled by `wachiman ledger sync-config`.
 - **`runs`.** One row for each run. It holds the command (`local`, `loop`, `ask` or `seed`), the loop round,
   what was reviewed (`branch`, `commit`, `range`, `working-tree` or `pull-request`), the branch name
   and the base and head commit, the commit count, files changed, lines added and removed, files
   reviewed and skipped, the Wachiman version, provider, model and effort, the credential
   (`api-key`, `oauth-token`, `subscription` or `unknown`), the state (`pending`, `complete` or
-  `failed`), the stop reason, the number of findings, the cost, and the start and end times.
+  `failed`), the stop reason, the number of findings, the cost, the start and end times, and the
+  `uploaded_at` watermark set only for ids the ledger confirmed on sync.
 - **`calls`.** One row for each model call: the operation, model, tokens (input, output, cache read
   and cache write), turns, duration, cost, and why the call ended.
 - **`run_files`.** The path of each file in the review, its lines added and removed, and whether it
@@ -167,7 +169,7 @@ output is exactly what it was without the log.
 
 ## What it does not do
 
-- **It sends nothing.** There is no upload, no sync and no network request.
+- **It sends nothing by default.** There is no upload or network request until you connect a sync-scoped token and explicitly run `wachiman ledger push`/`sync` or turn on opt-in auto sync (`wachiman ledger sync-config --auto on`). An uploaded batch contains only allowlisted figures, never code, paths, branches, commits, finding text or tokens; local runs reach the ledger with `source: "local"` and never count against its CI limits.
 - **GitHub Actions never writes it.** The review that runs in a workflow does not load the log and
   creates no file under the Wachiman home. A configured [spend ledger](ledger-api.md) still records
   those runs, as before.

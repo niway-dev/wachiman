@@ -48,7 +48,7 @@ provider binary are needed for local reviews; GitHub commands also need `gh`.
 
 Argument rules, as implemented:
 
-- The command (`review`, `comment`, `threads`, `reset-confidence`, `local`, `loop`, `ask`, `pr-state`, `history`, `status`, `dashboard`, `ledger`, `setup`, `init`, `doctor`, `profile`, `project`, `skills` or `upgrade`) must be the first argument. `--help`/`-h`,
+- The command (`review`, `comment`, `threads`, `reset-confidence`, `local`, `loop`, `ask`, `pr-state`, `history`, `status`, `dashboard`, `ledger`, `sync`, `setup`, `init`, `doctor`, `profile`, `project`, `skills` or `upgrade`) must be the first argument. `--help`/`-h`,
   `--version`/`-v`, `help` and `--setup-profile` are recognised only as the first argument too. `--help` or `-h` after a command prints that command's help and exits 0, before any other argument is checked. It is not a request where it is text or a value: after a `--`, as the value of `--reason`, or anywhere but the first argument of `ask`, whose other words are the question.
 - `<pr>` must be digits only and greater than 0.
 - `--repo-dir` may appear anywhere after the command. It is removed from the arguments before the
@@ -85,7 +85,7 @@ equals sign: `-c <path>` did not replace the working directory's config in Bun 1
 | `loop [--base <ref>]` | One round of a review loop on your own signed-in `claude`: a review with history on, a comparison with the rounds before it, and an exit code to branch on (`0` converged, `10` findings open, `11` stopped). A coding agent fixes between calls; the CLI never edits code. See [`loop`](#loop) below. |
 | `pr-state [<pr>] [--repo <owner/repo>] [--json] [--wait [--timeout <s>] [--interval <s>]]` | Read-only: prints what Wachiman's own review of a pull request needs next as one JSON object (`wachiman.pr-state/1`: `wait`, `act`, `blocked`, `done` or `closed`) and exits 0, 20, 21 or 22 to match. Never posts, resolves or edits. `--wait` re-reads once per interval (default 30 s, at least 20 s) until `next` is not `wait` or the timeout (default 540 s) passes, then exits 21 with `why: timeout`. See [`pr-state`](pr-state.md). |
 | `dashboard [--json] [--out <file>] [--refresh]` | Writes one static HTML page, or prints JSON, with the spend, findings and loop rounds of every repository in the local history, from a rebuildable SQLite index. With a ledger connected it also shows GitHub Actions spend. No model call; a request only with `--refresh`. See [`dashboard`](#dashboard) and [the guide](local-dashboard.md). |
-| `ledger connect <url>`, `ledger disconnect`, `ledger pull [--since <n>d]` | Connect to the spend ledger with a read token, and download its entries to the laptop so `status` and `dashboard` can show Actions runs next to laptop runs. See [`ledger`](#ledger). |
+| `ledger connect <url>`, `ledger disconnect`, `ledger pull [--since <n>d]`, `ledger push [--all] [--dry-run] [--machine <label>]`, `ledger sync-config [--all-projects \| --per-project] [--enable-project \| --disable-project] [--auto on\|off] [--machine <label>] [--status]`, `sync [--all] [--dry-run] [--machine <label>]` | Connect to the spend ledger with a read token, download its entries, and optionally upload finished local runs from `usage.sqlite` with a sync token so `status` and `dashboard` can show Actions runs next to laptop runs without double-counting. `sync` is the top-level alias of `ledger push`. See [`ledger`](#ledger). |
 | `usage import` | Copies every run file under `~/.wachiman/history` into the local [usage log](usage-log.md#import-what-you-already-have), once each, skipping runs the log already recorded live, and prints a count. See [`usage`](#usage). |
 | `usage repair` | Deletes the imported runs of the [usage log](usage-log.md#repair-a-log-that-already-has-duplicates) that a live row already holds, and prints how many. See [`usage`](#usage). |
 | `ask [question…]` | Answers one question about the local change (or walks through it when there is no question), on your own signed-in `claude`; no GitHub call, nothing posted. See [`ask`](#ask) below. |
@@ -1600,25 +1600,30 @@ the page could not be written; 2 usage error.
 
 ### `ledger`
 
-`wachiman ledger` connects the laptop to the spend ledger (the Worker of the daily spend limit) and
-downloads its entries, so `status` and `dashboard` show GitHub Actions runs next to laptop runs
+`wachiman ledger` connects the laptop to the spend ledger (the Worker of the daily spend limit),
+downloads its entries, and can explicitly upload finished local runs from the usage log, so
+`status` and `dashboard` show GitHub Actions runs next to laptop runs
 ([spend report](features/spend-report.md#decisions)).
-The laptop only reads, only when you configured it, and only on an explicit command: local mode
-still sends nothing and makes no GitHub request.
+By default the laptop only reads, only when you configured it, and only on an explicit command:
+local mode makes no GitHub request and sends nothing. Uploads are off unless you connect a
+sync-scoped token and run `ledger push`/`sync`, enable a project, or opt in to `auto` in
+`ledger sync-config`; a read-only token is refused with 403 on push.
 
-This is the read side and is separate from the workflow's own ledger client. The workflow reserves and
+This is the laptop client and is separate from the workflow's own ledger client. The workflow reserves and
 settles dollars with `ledger_url` (`WACHIMAN_LEDGER_URL`) and a GitHub OIDC identity, and exits 3
 when the ledger stops a run ([configuration.md](configuration.md), `src/ledger.ts`). `ledger connect`
-keeps a different credential, a read token that can call only `GET /v1/entries`, in
+keeps a token—read for `GET /v1/entries`, or sync-scoped for `POST /v1/ingest`—in
 `credentials.json` or `WACHIMAN_LEDGER_TOKEN`. Both clients name the same service with
-`WACHIMAN_LEDGER_URL` (the workflow reads it in Actions, the laptop on a command), but the read token
-is never sent by the workflow and the workflow's identity is never used by the laptop. Outside GitHub Actions the engine's spend client does not use `WACHIMAN_LEDGER_URL`: it does not reserve, settle or record, and a review runs with one stderr line saying the ledger is skipped because this is not a GitHub Actions run.
+`WACHIMAN_LEDGER_URL` (the workflow reads it in Actions, the laptop on a command), but the laptop
+token is never sent by the workflow and the workflow's identity is never used by the laptop. Outside GitHub Actions the engine's spend client does not use `WACHIMAN_LEDGER_URL`: it does not reserve, settle or record, and a review runs with one stderr line saying the ledger is skipped because this is not a GitHub Actions run.
 
 | Command | What it does |
 | --- | --- |
-| `ledger connect <url>` | Asks for the read token on standard input without echoing it, and writes `~/.wachiman/ledger/credentials.json` (`{url, token}`) at mode `0600`. The URL must be https (http only for loopback: `localhost`, `127.0.0.1` or `[::1]`) |
+| `ledger connect <url>` | Asks for the ledger token on standard input without echoing it, and writes `~/.wachiman/ledger/credentials.json` (`{url, token}`) at mode `0600`. Use a read token for `pull`/`--refresh`, or a sync-scoped token for `push`. The URL must be https (http only for loopback: `localhost`, `127.0.0.1` or `[::1]`) |
 | `ledger disconnect` | Deletes that file. Entries already downloaded stay on disk |
-| `ledger pull [--since <n>d]` | Calls `GET /v1/entries` for the last `n` days (default 35, at most 92) and writes one file per UTC day under `~/.wachiman/ledger/<account>/<day>.json`, replacing each day as a whole, so a second pull never stores an entry twice. It also stores the limits the ledger reported. Day files outside the pulled range are kept, and the covered days are the union of all pulls that touch or overlap; a day inside the range for which the ledger returns nothing has its file deleted, and the command prints how many. Stale `*.tmp-<pid>` files left by a crash are removed at the start. This and `--refresh` are the only requests |
+| `ledger pull [--since <n>d]` | Calls `GET /v1/entries` for the last `n` days (default 35, at most 92) and writes one file per UTC day under `~/.wachiman/ledger/<account>/<day>.json`, replacing each day as a whole, so a second pull never stores an entry twice. It also stores the limits the ledger reported. Entries with the additive `source: "local"` stay in the files but are skipped when `status` and `dashboard` build Actions rows, so laptop runs are never double-counted or charged to the CI limit. Day files outside the pulled range are kept, and the covered days are the union of all pulls that touch or overlap; a day inside the range for which the ledger returns nothing has its file deleted, and the command prints how many. Stale `*.tmp-<pid>` files left by a crash are removed at the start. This and `--refresh` are read requests |
+| `ledger push [--all] [--dry-run] [--machine <label>]` (alias `sync`) | Uploads finished local runs (`complete`/`failed`, `uploaded_at IS NULL`) from `~/.wachiman/usage.sqlite` to `POST /v1/ingest` in batches of at most 50 runs, refusing redirects with a 30 s timeout and honoring `Retry-After` on 429/503. Selects projects enabled by `projects.send` in `per-project` mode (or every project in `all` mode or with `--all`). Marks `runs.uploaded_at` and `calls.uploaded_at` only for ids confirmed in `accepted`/`updated`/`duplicate`. `--dry-run` prints run, call, project and batch counts without credentials, network or marks; `--machine` overrides the stored machine label. A read-only token is refused (403) |
+| `ledger sync-config [--all-projects \| --per-project] [--enable-project \| --disable-project] [--auto on\|off] [--machine <label>] [--status]` | Reads or changes `<home>/ledger/sync.json` (mode `0600`: `{mode, auto, machineLabel?}`) and toggles `projects.send` in `usage.sqlite`. `--enable-project`/`--disable-project` target the repository in the current directory; `--all-projects` selects all projects and enables them. `--auto on` makes `local` and `ask` trigger a best-effort non-blocking sync after closing the usage run, only outside `CI`/`GITHUB_ACTIONS` and only when credentials exist; every failure is swallowed (or logged once on stderr) and never changes review output or exit code |
 
 `WACHIMAN_LEDGER_URL` and `WACHIMAN_LEDGER_TOKEN` override the file. The token is never printed,
 logged, or written anywhere but the credentials file; it is not in the index or the dashboard page.
@@ -1628,8 +1633,9 @@ keeps entries) and are ignored, so figures and limits never mix two accounts.
 The dashboard's index (`~/.wachiman/index.sqlite`) is rebuilt from the day files like the rest and
 holds nothing the files do not; `status` does not use it.
 
-Exit codes: 0 done; 1 the ledger could not be reached, refused the token or answered something
-unexpected; 2 usage error, or `pull` with no ledger connected.
+Exit codes: 0 done; 1 the ledger could not be reached, refused upload (401/403), stayed busy
+(429/503 after retries), or answered something unexpected; 2 usage error, or `pull`/`push` with no
+ledger connected.
 
 ## What it posts
 
