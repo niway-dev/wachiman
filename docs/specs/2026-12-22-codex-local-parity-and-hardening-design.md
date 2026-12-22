@@ -93,20 +93,20 @@ sandbox test (Layer 2). No default provider changes; `claude-code` remains the d
   - `src/providers/errors.ts:24-66` (`PATTERNS`, `classifyProviderError`)
 - **Module map:**
   - `src/providers/codex.ts` — expand `PRICES`, add `EFFORT_FAMILIES` + `codexEffort(model, effort)` clamping, add `-c agents.enabled=false` + new `0.174.0` flags to `DISABLED_FEATURES`, allow unlisted models in local subscription mode (`signInHome !== undefined`) with one-time `warn` + `costUsd: 0, costKnown: false` while keeping API-key mode strict.
-  - `src/repo-settings.ts` — add `isKnownCodexModel(model)`, handle `provider === "codex"` in `skippedFileModel`, and align default verifier model in `applyRepoSettings` when `config.provider === "codex"` (mirroring `opencode`).
+  - `src/repo-settings.ts` — add `isKnownCodexModel(model)` and `isIncompatibleCodexModel(model)`, handle `provider === "codex"` in `skippedFileModel`, and align default verifier model in `applyRepoSettings` when `config.provider === "codex"` (mirroring `opencode`).
   - `src/config.ts` — add `codex: "gpt-6.1-sol"` to `DEFAULT_VERIFIER_MODELS`, mirror `opencode` same-provider verifier inheritance for `codex`, add `"codex"` to `AUTO_EFFORT_PROVIDERS`.
-  - `src/local.ts` — tighten `assertVerifierModel` for `codex` using `isKnownCodexModel` (matching `antigravity`/`opencode` messaging); ensure `buildLocalProviderAdapter` passes `pricePerMTok` cleanly when `spec.provider === "codex"` and `spec.model` is already in `CODEX_PRICES` (same guard as `opencodeNeedsPriceOverride`).
+  - `src/local.ts` — tighten `assertVerifierModel` for `codex` using `isKnownCodexModel` + `isIncompatibleCodexModel` (matching `antigravity`/`opencode` messaging); ensure `buildLocalProviderAdapter` passes `pricePerMTok` cleanly when `spec.provider === "codex"` and `spec.model` is already in `CODEX_PRICES` (same guard as `opencodeNeedsPriceOverride`).
   - `src/providers/errors.ts` — add Codex/OpenAI underscore billing and OAuth auth patterns.
   - `src/doctor/checks.ts` — probe `codex login status` via `probeProviderCli` for `provider === "codex"` and require the lendable `auth.json` to exist instead of bare `ctx.fs.exists(auth.json)`.
   - Docs: `docs/providers/codex.md`, `docs/features/local-codex.md`, `docs/features/codex-provider.md`, `docs/features/providers.md`, `docs/on-your-machine.md`.
 - **Seams / contracts:**
-  - `isKnownCodexModel(model: string): boolean` exported from `src/repo-settings.ts` and reused by `skippedFileModel` and `assertVerifierModel` in `src/local.ts` (single source of truth).
+  - `isKnownCodexModel(model: string): boolean` exported from `src/repo-settings.ts` is the strict filter for `.wachiman.yml` (`skippedFileModel`) and the recognition check in `assertVerifierModel`/`assertModelUsable` in `src/local.ts`; `isIncompatibleCodexModel(model: string): boolean` marks clearly foreign ids (Claude, Gemini/Antigravity, OpenCode-prefixed, `#variant`) so explicit verifier/role models accept custom proxy ids while files stay strict.
   - `codexEffort(model: string, effort: Effort): Effort` exported from `src/providers/codex.ts` and used in `buildCodexArgs` / `CodexProvider.run`.
   - `CodexProvider.preflight()` throws on missing price ONLY when `this.opts.signInHome === undefined`; when `signInHome !== undefined` and `!this.price`, emits one warning and sets `costKnown: false` + `costUsd: 0` in `run()`.
 - **Helpers to reuse:**
   - Reuse `containsSecretValue` (`src/secrets.ts`), `EFFORTS` (`src/providers/types.ts`), `probeProviderCli` (`src/doctor/checks.ts`), `skippedFileModel` (`src/repo-settings.ts`). Do NOT add speculative layers, shims, or unused options.
 - **Structural criteria:**
-  - `SC1` Single source of truth for Codex model recognition (`isKnownCodexModel` in `src/repo-settings.ts`, reused by `skippedFileModel` and `assertVerifierModel`).
+  - `SC1` Single source of truth for Codex model recognition: `isKnownCodexModel` in `src/repo-settings.ts` is the strict `.wachiman.yml` filter, and explicit Codex verifier/role checks combine `!isKnownCodexModel(model) && isIncompatibleCodexModel(model)` so custom proxy ids are accepted while foreign models are rejected.
   - `SC2` Zero circular imports between `src/repo-settings.ts`, `src/providers/codex.ts`, `src/config.ts`, and `src/local.ts`.
   - `SC3` API-key / CI mode in `CodexProvider` stays strictly fail-closed on missing model price; subscription fallback never fabricates a non-zero dollar figure (`costUsd: 0, costKnown: false`).
   - `SC4` Every new feature flag in `DISABLED_FEATURES` and `-c agents.enabled=false` is verified against the locally installed `codex 0.174.0` with `--strict-config` (using a fake API key, zero spend).
