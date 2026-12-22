@@ -3493,7 +3493,7 @@ describe("local provider registry and run-level quota fallback (AC6-AC8)", () =>
     expect(stderr).toContain("roles: verifier on codex (gpt-6.1-sol)");
   });
 
-  test("a corrupt config.json stops any local provider, and an unregistered stored role provider is a UsageError naming the field", () => {
+  test("a corrupt config.json stops a wachiman local session, while ask/seed sessions ignore it", () => {
     const repo = branchRepo();
     const corruptHome = temp("wachiman-registry-bad-");
     writeFileSync(join(corruptHome, "config.json"), JSON.stringify({ version: 1, profiles: {}, projects: {}, providers: "codex" }));
@@ -3515,8 +3515,12 @@ describe("local provider registry and run-level quota fallback (AC6-AC8)", () =>
       deps: { getProvider: (name) => adapter(name, () => OK) },
     });
     expect(session.provider.name).toBe("opencode");
+  });
+
+  test("an unregistered stored role provider is a UsageError naming the field", () => {
+    const repo = branchRepo();
     const unregistered = configHome({ fallback: { provider: "codex" } });
-    expect(() =>
+    const open = () =>
       openLocalSession({
         verify: false,
         reviewRoles: true,
@@ -3524,29 +3528,26 @@ describe("local provider registry and run-level quota fallback (AC6-AC8)", () =>
         env: baseEnv(unregistered),
         stderr: () => {},
         deps: { getProvider: (name) => adapter(name, () => OK) },
-      }),
-    ).toThrow(UsageError);
-    expect(() =>
-      openLocalSession({
-        verify: false,
-        reviewRoles: true,
-        repoDir: repo.dir,
-        env: baseEnv(unregistered),
-        stderr: () => {},
-        deps: { getProvider: (name) => adapter(name, () => OK) },
-      }),
-    ).toThrow("fallback.provider");
+      });
+    expect(open).toThrow(UsageError);
+    expect(open).toThrow("fallback.provider");
   });
 
   test("without reviewRoles, stored roles are ignored with one note", () => {
     const repo = branchRepo();
-    const home = configHome({ providers: ["codex"], roles: { verifier: { provider: "codex", model: "gpt-6.1-sol" } } });
+    const home = configHome({
+      providers: ["codex"],
+      roles: {
+        verifier: { provider: "codex", model: "gpt-6.1-sol" },
+        squadSpecialist: { provider: "codex", model: "gpt-6.1-sol" },
+      },
+    });
     const seen: string[] = [];
     const stderr: string[] = [];
     const session = openLocalSession({
-      verify: false,
+      verify: undefined,
       repoDir: repo.dir,
-      env: baseEnv(home),
+      env: baseEnv(home, { WACHIMAN_VERIFY: "1", WACHIMAN_ADAPTIVE_SQUAD: "1" }),
       stderr: (line) => void stderr.push(line),
       deps: {
         getProvider: (name) => {
@@ -3555,9 +3556,11 @@ describe("local provider registry and run-level quota fallback (AC6-AC8)", () =>
         },
       },
     });
-    expect(seen).toEqual(["opencode"]);
-    expect(session.verifier).toBeUndefined();
-    expect(stderr).toContain("note: cross-provider review roles are not used here: they run only in wachiman local.");
+    expect(seen).toEqual(["opencode", "opencode"]);
+    expect(session.verifier?.name).toBe("opencode");
+    expect(session.squadSpecialist).toBeUndefined();
+    const note = "note: cross-provider review roles are not used here: they run only in wachiman local.";
+    expect(stderr.filter((line) => line === note)).toHaveLength(1);
   });
 
   test("runLocal reruns once on the configured fallback after a primary quota stop, with recomputed defaults", async () => {
@@ -3682,6 +3685,40 @@ describe("local provider registry and run-level quota fallback (AC6-AC8)", () =>
     );
     expect(code).toBe(0);
     expect(prices).toEqual(["1,0.1,4", undefined]);
+  });
+
+  test("a quota failover drops primary-scoped verifier and specialist models before loading the fallback", async () => {
+    const repo = branchRepo();
+    const home = configHome({ providers: ["opencode"], fallback: { provider: "opencode" } });
+    const env = baseEnv(home, {
+      WACHIMAN_PROVIDER: "claude-code",
+      WACHIMAN_VERIFIER_MODEL: "claude-haiku-5-5",
+      WACHIMAN_SQUAD_SPECIALIST_MODEL: "claude-haiku-5-5",
+      WACHIMAN_ADAPTIVE_SQUAD: "1",
+    });
+    delete env.WACHIMAN_VERIFY;
+    const built: { name: string; model: string }[] = [];
+    const code = await runLocal(
+      parseLocalArgs([]),
+      repo.dir,
+      env,
+      { stdout: () => {}, stderr: () => {}, engineVersion: "0" },
+      {
+        spawn: (_binary, args) => ({
+          status: 0,
+          stdout: args[0] === "--version" ? "2.1.0" : JSON.stringify({ loggedIn: true, authMethod: "claude.ai" }),
+          stderr: "",
+        }),
+        getProvider: (name, options) => {
+          built.push({ name, model: options.model });
+          return adapter(name, () => (name === "claude-code" ? QUOTA : OK));
+        },
+      },
+    );
+    expect(code).toBe(0);
+    const fallback = built.filter((entry) => entry.name === "opencode");
+    expect(fallback.length).toBeGreaterThan(0);
+    expect(fallback.every((entry) => entry.model === "opencode-go/deepseek-v4.1-flash")).toBe(true);
   });
 
   test("a fallback rerun that exits non-zero without a report prints the buffered primary partial review", async () => {

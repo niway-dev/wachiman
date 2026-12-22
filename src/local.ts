@@ -94,7 +94,7 @@ import { openUsageRun, runEndOf, runStartOf, spentTodayUsd, type UsageContext } 
 import { codexSignInHome, DEFAULT_MODELS, getProvider as defaultGetProvider, type ProviderAdapter } from "./providers";
 import type { Effort } from "./providers/types";
 import { readConfig, wachimanHome, type StoredFallback } from "./accounts/config";
-import { resolveLocalRoles, type ResolvedLocalRoles } from "./accounts/roles";
+import { envRoleOverrides, resolveLocalRoles, type ResolvedLocalRoles } from "./accounts/roles";
 import { plainText, withoutControl, type DistributedContext, type ResolvedSibling } from "./distributed";
 import { decideDistributed, homeRelative, prepareDistributed } from "./workspace/run";
 import { confirmProfile, type SpawnFn } from "./accounts/confirm";
@@ -887,10 +887,15 @@ export function openLocalSession(p: {
     ? env
     : Object.fromEntries(Object.entries(env).filter(([name]) => !(roleEnvNames as readonly string[]).includes(name)));
   const fallbackRun = p.fallbackRun;
+  const primaryScopedRoleModel = (name: string) =>
+    (name === "WACHIMAN_VERIFIER_MODEL" && (configEnv.WACHIMAN_VERIFIER_PROVIDER ?? "").trim() === "") ||
+    (name === "WACHIMAN_SQUAD_SPECIALIST_MODEL" && (configEnv.WACHIMAN_SQUAD_SPECIALIST_PROVIDER ?? "").trim() === "");
   const fallbackEnv =
     fallbackRun === undefined
       ? configEnv
-      : Object.fromEntries(Object.entries(configEnv).filter(([name]) => name !== "WACHIMAN_PRICE_PER_MTOK"));
+      : Object.fromEntries(
+          Object.entries(configEnv).filter(([name]) => name !== "WACHIMAN_PRICE_PER_MTOK" && !primaryScopedRoleModel(name)),
+        );
   const loadEnv =
     fallbackRun === undefined
       ? fallbackEnv
@@ -931,10 +936,22 @@ export function openLocalSession(p: {
     : undefined;
   const squadRole = squadRuns(config) ? config.squadSpecialist : undefined;
   const k9Role = config.k9Providers;
+  const envOverrides = envRoleOverrides(fromEnv);
   if (verifierRoleProvider) assertVerifierModel(verifierRoleProvider, config);
-  if (squadRole) assertRoleModel("WACHIMAN_SQUAD_SPECIALIST_MODEL", squadRole.provider, squadRole.model);
+  if (squadRole) {
+    const label = envOverrides.squadSpecialist
+      ? "WACHIMAN_SQUAD_SPECIALIST_MODEL"
+      : storedConfig?.roles?.squadSpecialist
+        ? "config.json roles.squadSpecialist.model"
+        : "WACHIMAN_SQUAD_SPECIALIST_MODEL";
+    assertRoleModel(label, squadRole.provider, squadRole.model);
+  }
   for (const [unit, setting] of Object.entries(k9Role ?? {})) {
-    assertRoleModel(`WACHIMAN_K9_PROVIDERS unit "${unit}"`, setting.provider, setting.model);
+    const label =
+      !envOverrides.k9 && storedConfig?.roles?.k9 && Object.hasOwn(storedConfig.roles.k9, unit)
+        ? `config.json roles.k9.${unit}.model`
+        : `WACHIMAN_K9_PROVIDERS unit "${unit}"`;
+    assertRoleModel(label, setting.provider, setting.model);
   }
   const claudeNeeded =
     primaryProvider === "claude-code" ||
@@ -1622,8 +1639,9 @@ async function runLocalAttempt(
  * `wachiman local` with at most one run-level quota failover: when the primary stops at its usage
  * limit and `~/.wachiman/config.json` names a different `fallback`, the primary attempt's stdout
  * report is withheld (its usage and history stay recorded) and the review reruns once on a fresh
- * session for the fallback provider with recomputed defaults. If the fallback rerun cannot run,
- * the buffered primary report is printed instead with a warning naming the failure.
+ * session for the fallback provider with recomputed defaults. If the fallback rerun cannot run
+ * or exits without a report (other than an interrupt), the buffered primary report is printed
+ * instead with a warning naming the cause.
  */
 export async function runLocal(
   args: LocalArgs,
@@ -1671,7 +1689,7 @@ export async function runLocal(
         { provider: fallback.provider, model, effort, previousProvider: primary },
         rerunOutcome,
       );
-      if (!rerunOutcome.reportWritten) {
+      if (!rerunOutcome.reportWritten && rerunCode !== 130) {
         io.stderr(
           `warning: the fallback ${fallback.provider} produced no report (exit ${rerunCode}); printing the partial ${primary} review.`,
         );

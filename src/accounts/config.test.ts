@@ -275,6 +275,26 @@ describe("readConfig", () => {
       (c) => ({ ...c, roles: { k9: { outside: { provider: "codex", model: "gpt-6.1-sol", extra: true } } } }),
       "roles.k9.outside.extra",
     ],
+    [
+      "a k9 entry for an unknown unit",
+      (c) => ({ ...c, roles: { k9: { outsde: { provider: "codex", model: "gpt-6.1-sol" } } } }),
+      "roles.k9.outsde",
+    ],
+    [
+      "a role with both a #variant and an explicit effort",
+      (c) => ({
+        ...c,
+        roles: {
+          squadSpecialist: { provider: "opencode", model: "opencode-go/deepseek-v4.1-flash#high", effort: "low" },
+        },
+      }),
+      "roles.squadSpecialist",
+    ],
+    [
+      "a fallback with both a #variant and an explicit effort",
+      (c) => ({ ...c, fallback: { provider: "opencode", model: "opencode-go/deepseek-v4.1-flash#high", effort: "low" } }),
+      "fallback",
+    ],
     ["fallback not an object", (c) => ({ ...c, fallback: "codex" }), "fallback"],
     ["fallback without a provider", (c) => ({ ...c, fallback: { model: "gpt-6.1-sol" } }), "fallback.provider"],
     ["fallback with an invalid model", (c) => ({ ...c, fallback: { provider: "opencode", model: "bad slug" } }), "fallback.model"],

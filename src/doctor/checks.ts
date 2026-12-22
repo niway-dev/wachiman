@@ -5,8 +5,7 @@
  * injected, so a test runs every row on a fixture machine. No check installs anything, calls a
  * model or makes a Wachiman-owned network request, and none opens a credential file or anything
  * inside an external profile's directory. Codex sign-in is checked by `auth.json` existence only;
- * what each provider CLI itself does on the network is not observed, and the `auth` and `providers`
- * rows say so.
+ * what each provider CLI itself does on the network is not observed, and the `auth` row says so.
  */
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
@@ -316,9 +315,11 @@ const LOGIN_FIX: Record<NonClaudeProvider, string> = {
   opencode: "opencode auth login",
 };
 
+const codexSignInDir = (ctx: DoctorContext) => codexSignInHome({ ...ctx.env, HOME: ctx.env.HOME ?? ctx.userHome });
+
 function providerProbeEnv(ctx: DoctorContext, provider: NonClaudeProvider): Record<string, string> {
   if (provider === "codex") {
-    return codexChildEnv(ctx.env, { home: ctx.env.HOME ?? ctx.userHome, codexHome: codexSignInHome(ctx.env) }, { auth: "subscription" });
+    return codexChildEnv(ctx.env, { home: ctx.env.HOME ?? ctx.userHome, codexHome: codexSignInDir(ctx) }, { auth: "subscription" });
   }
   if (provider === "antigravity") return agyChildEnv(ctx.env);
   return opencodeChildEnv(ctx.env, { xdgConfigHome: ctx.neutralDir });
@@ -347,7 +348,7 @@ function probeProvider(ctx: DoctorContext, provider: NonClaudeProvider): Provide
   }
   const versionText = version.stdout.match(/\d+\.\d+\.\d+/)?.[0] ?? "version unknown";
   if (provider === "codex") {
-    const signedIn = ctx.fs.exists(join(codexSignInHome(ctx.env), SIGN_IN_FILE));
+    const signedIn = ctx.fs.exists(join(codexSignInDir(ctx), SIGN_IN_FILE));
     return signedIn
       ? { provider, status: "ok", evidence: `${provider} ${versionText}, signed in` }
       : { provider, status: "not-signed-in", evidence: `${provider} ${versionText}, not signed in`, fix: LOGIN_FIX.codex };

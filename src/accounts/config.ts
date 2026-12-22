@@ -26,6 +26,7 @@ import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { roleModelAllowed, UsageError, type ProviderName, type RoleProviderSetting } from "../config";
 import { KEY_PATTERN } from "../history/store";
+import { K9_UNITS } from "../lenses";
 import { EFFORTS, type Effort } from "../providers/types";
 import { PROVIDER_NAMES } from "../providers";
 import { lookupProfileRef, parseProfileRef, PROFILE_NAME } from "./resolve";
@@ -156,6 +157,7 @@ const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "obj
 
 const ROLE_ROUTING_KEYS = new Set(["verifier", "squadSpecialist", "k9"]);
 const ROLE_SETTING_KEYS = new Set(["provider", "model", "effort"]);
+const K9_UNIT_IDS = K9_UNITS.map((unit) => unit.id);
 const PROVIDER_LIST = PROVIDER_NAMES.join(", ");
 
 const isProviderName = (value: unknown): value is ProviderName =>
@@ -177,6 +179,8 @@ function routingEntryProblem(at: string, value: unknown, modelRequired: boolean)
   } else if (!roleModelAllowed(value.provider, value.model)) {
     const hint = value.model.includes("#") && value.provider !== "opencode" ? " (#variant is accepted only for opencode)" : "";
     return `${at}.model "${value.model}" is not a valid slug for ${value.provider}${hint}`;
+  } else if (value.model.includes("#") && value.effort !== undefined) {
+    return `${at}.model "${value.model}" carries a #variant, so ${at}.effort cannot also be set`;
   }
   if (value.effort !== undefined && (typeof value.effort !== "string" || !(EFFORTS as readonly string[]).includes(value.effort))) {
     return `${at}.effort must be one of ${EFFORTS.join(", ")}, got ${JSON.stringify(value.effort)}`;
@@ -208,6 +212,9 @@ function roleRoutingProblem(parsed: Record<string, unknown>): string | undefined
     if (parsed.roles.k9 !== undefined) {
       if (!isRecord(parsed.roles.k9)) return "roles.k9 must be an object keyed by K9 unit id";
       for (const [unit, setting] of Object.entries(parsed.roles.k9)) {
+        if (!K9_UNIT_IDS.includes(unit)) {
+          return `roles.k9.${unit} is not a K9 unit; the units are ${K9_UNIT_IDS.join(", ")}`;
+        }
         const bad = routingEntryProblem(`roles.k9.${unit}`, setting, true);
         if (bad) return bad;
       }
