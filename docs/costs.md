@@ -306,13 +306,13 @@ no batches and no retry.
 
 ## How each provider enforces its cap
 
-| | Claude Code (the reusable workflow's provider) | Codex (CLI only) |
+| | Claude Code (reusable workflow and CLI) | Codex (CLI only) |
 | --- | --- | --- |
 | Per-call dollar cap | `--max-budget-usd`, checked by Claude Code itself. **Soft**: a call can overshoot it | **None.** The adapter receives the cap and does not use it |
 | Turn cap | `--max-turns` (`max_turns`, default 40), checked by Claude Code itself; reaching it ends the call as `turns` | **None.** `codex exec` has no such flag |
 | Wall-clock limit on a call | `call_timeout_s` (default 900), then `SIGKILL`; ends the call as `timeout` | Same limit and signal |
 | Where the reported cost comes from | The cost Claude Code reports for the call (`total_cost_usd`) | Computed by the adapter from token counts times a price table in the code |
-| Available from the reusable workflow | Yes | **No.** The workflow installs only Claude Code and passes only `ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN` |
+| Available from the reusable workflow | Yes | **No.** The workflow installs Claude Code or OpenCode, never Codex, and does not pass `OPENAI_API_KEY` |
 
 Details: [providers/claude-code.md](providers/claude-code.md) and
 [providers/codex.md](providers/codex.md).

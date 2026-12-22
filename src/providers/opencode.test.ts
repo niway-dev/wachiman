@@ -1532,6 +1532,10 @@ exit 9`);
       expect(() =>
         new OpencodeProvider({ model: "deepseek-v4.1-flash", effort: "high", auth: "oauth-token", binary: never }).preflight(),
       ).toThrow("not valid JSON");
+      process.env.OPENCODE_AUTH_JSON = "   ";
+      expect(() =>
+        new OpencodeProvider({ model: "deepseek-v4.1-flash", effort: "high", auth: "oauth-token", binary: never }).preflight(),
+      ).toThrow("OPENCODE_AUTH_JSON is empty");
       expect(existsSync(join(marker, "spawned"))).toBe(false);
 
       process.env.OPENCODE_AUTH_JSON = authJson;

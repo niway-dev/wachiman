@@ -4,8 +4,9 @@
 per batch, so the review can be done by an OpenAI model such as GPT Sol. Default model:
 `gpt-6.1-sol`. Decision record: [providers](../features/providers.md).
 
-> **CLI only. Not available in the reusable workflow.** The reusable workflow installs only Claude
-> Code and accepts only `ANTHROPIC_API_KEY`. The `provider` input is passed through to the engine,
+> **CLI only. Not available in the reusable workflow.** The reusable workflow installs Claude
+> Code or OpenCode (selected by `provider`), never Codex, and passes neither Codex nor an
+> `OPENAI_API_KEY`. The `provider` input is passed through to the engine,
 > but with no `codex` binary and no `OPENAI_API_KEY` in the job, setting it to `codex` can only
 > fail at the engine's preflight check. The only supported way to run this adapter is the command
 > line ([cli.md](../cli.md)), from a machine or job you set up yourself.

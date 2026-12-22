@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -45,6 +45,22 @@ function hasAvx2OnThisLinux() {
   return /(^|\s)avx2(\s|$)/m.test(readFileSync("/proc/cpuinfo", "utf8"));
 }
 
+function hostIsMusl() {
+  if (process.platform !== "linux") return false;
+  if (existsSync("/etc/alpine-release")) return true;
+  try {
+    const ldd = Bun.spawnSync(["ldd", "--version"]);
+    return /musl/i.test(`${ldd.stdout.toString()}${ldd.stderr.toString()}`);
+  } catch {
+    return false;
+  }
+}
+
+const TOOLS_AVAILABLE = ["tar", "jq", "openssl", "install", process.platform === "darwin" ? "shasum" : "sha256sum"].every(
+  (tool) => Bun.which(tool) !== null,
+);
+const testWithTools = test.skipIf(!TOOLS_AVAILABLE);
+
 function stubCurl(opts: { metaUrl: string; tarballUrl: string; metaFixture?: string; tarballFixture: string; log: string }) {
   const dir = mkdtemp("opencode-install-curl-");
   writes(
@@ -86,7 +102,7 @@ function runInstaller(opts: {
   const base = (opts.os ?? "Linux") === "Darwin" ? "darwin" : "linux";
   const arch = (opts.arch ?? "x86_64") === "arm64" ? "arm64" : "x64";
   const baseline = arch === "x64" && (base === "darwin" ? !(opts.avx2 ?? true) : !hasAvx2OnThisLinux());
-  const musl = base === "linux" && (opts.musl ?? false);
+  const musl = base === "linux" && (opts.musl ?? hostIsMusl());
   const target = `${base}-${arch}${baseline ? "-baseline" : ""}${musl ? "-musl" : ""}`;
   const metaUrl = `https://registry.npmjs.org/@opencode/cli-${target}/${version}`;
   const tarballUrl = `https://registry.npmjs.org/@opencode/cli-${target}/-/cli-${target}-${version}.tgz`;
@@ -100,7 +116,10 @@ function runInstaller(opts: {
   if (opts.os === "Darwin") {
     writes(join(bin, "sysctl"), `#!/bin/sh\necho "${(opts.avx2 ?? true) ? "1" : "0"}"\n`);
   }
-  if (opts.musl) writes(join(bin, "ldd"), '#!/bin/sh\necho "musl libc (x86_64)" >&2\nexit 0\n');
+  writes(
+    join(bin, "ldd"),
+    musl ? '#!/bin/sh\necho "musl libc (x86_64)" >&2\nexit 1\n' : '#!/bin/sh\necho "ldd (GNU libc) 2.44" >&2\nexit 0\n',
+  );
   for (const [name, body] of Object.entries(opts.extraScripts ?? {})) writes(join(bin, name), body);
   const curlDir = stubCurl({ metaUrl, tarballUrl, metaFixture, tarballFixture: tarball, log });
   const run = Bun.spawnSync(["bash", SCRIPT], {
@@ -125,7 +144,7 @@ function runInstaller(opts: {
 }
 
 describe("src/install-opencode.sh", () => {
-  test("verifies npm dist.integrity, extracts only package/bin/opencode and installs it 0755", () => {
+  testWithTools("verifies npm dist.integrity, extracts only package/bin/opencode and installs it 0755", () => {
     const tarball = fixtureTarball();
     const result = runInstaller({ meta: { dist: { integrity: integrityOf(tarball) } }, tarball });
     expect(result.stderr).toBe("");
@@ -139,7 +158,7 @@ describe("src/install-opencode.sh", () => {
     expect(existsSync(join(result.installDir, "README.md"))).toBe(false);
   });
 
-  test("accepts the optional OPENCODE_SHA256 for the tarball and skips npm metadata", () => {
+  testWithTools("accepts the optional OPENCODE_SHA256 for the tarball and skips npm metadata", () => {
     const tarball = fixtureTarball();
     const result = runInstaller({ sha256: sha256Of(tarball), tarball });
     expect(result.exitCode).toBe(0);
@@ -148,7 +167,7 @@ describe("src/install-opencode.sh", () => {
     expect(existsSync(join(result.installDir, "opencode"))).toBe(true);
   });
 
-  test("fails closed on a bad version, bad hash, SHA-256 mismatch, missing or mismatched dist.integrity", () => {
+  testWithTools("fails closed on a bad version, bad hash, SHA-256 mismatch, missing or mismatched dist.integrity", () => {
     const tarball = fixtureTarball();
     const goodMeta = { dist: { integrity: integrityOf(tarball) } };
 
@@ -178,7 +197,7 @@ describe("src/install-opencode.sh", () => {
     expect(existsSync(join(mismatchIntegrity.installDir, "opencode"))).toBe(false);
   });
 
-  test("detects darwin baseline, linux musl and arm64 targets in the registry URL", () => {
+  testWithTools("detects darwin baseline, linux musl and arm64 targets in the registry URL", () => {
     const tarball = fixtureTarball();
     const meta = { dist: { integrity: integrityOf(tarball) } };
     const darwinBaseline = runInstaller({ os: "Darwin", arch: "x86_64", avx2: false, meta, tarball });
@@ -196,11 +215,11 @@ describe("src/install-opencode.sh", () => {
     expect(linuxMusl.log).toContain(`cli-${linuxMusl.target}-2.6.6.tgz`);
   });
 
-  test("refuses a tarball whose package/bin/opencode entry is a symlink", () => {
+  testWithTools("refuses a tarball whose package/bin/opencode entry is a symlink", () => {
     const root = mkdtemp("opencode-install-symlink-");
     const pkg = join(root, "package");
     mkdirSync(join(pkg, "bin"), { recursive: true });
-    Bun.spawnSync(["ln", "-s", "/etc/passwd", join(pkg, "bin", "opencode")]);
+    symlinkSync("/etc/passwd", join(pkg, "bin", "opencode"));
     const tar = join(root, "open.tgz");
     expect(Bun.spawnSync(["tar", "-czf", tar, "-C", root, "package"]).exitCode).toBe(0);
     const result = runInstaller({ meta: { dist: { integrity: integrityOf(tar) } }, tarball: tar });

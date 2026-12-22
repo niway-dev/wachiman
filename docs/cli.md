@@ -1896,9 +1896,10 @@ The engine (`src/engine.ts`) is provider-neutral. It asks a `ProviderAdapter`
 duration and a terminal reason. Filtering, risk, batches, retries, coverage, budgets, posting and
 threads stay in the engine.
 
-Two adapters exist: [Claude Code](providers/claude-code.md), the default and the only one the
-reusable workflow installs, and [Codex](providers/codex.md) ([provider decisions](features/providers.md)), which is available from the
-CLI only. Each brings its own sandbox story (what the agent may read or run), its own
+Adapters exist for [Claude Code](providers/claude-code.md) (the default), [OpenCode](providers/opencode.md)
+(each selectable in the reusable workflow with `provider`), [Codex](providers/codex.md) and
+[Antigravity](providers/antigravity.md) ([provider decisions](features/providers.md)), which are
+available from the CLI only. Each brings its own sandbox story (what the agent may read or run), its own
 structured-output path and its own cost accounting; the differences that affect settings are in
 [configuration.md](configuration.md#providers-and-models). There is no plugin system.
 

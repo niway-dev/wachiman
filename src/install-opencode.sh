@@ -42,7 +42,9 @@ esac
 is_musl() {
   [ "$os" = linux ] || return 1
   [ -f /etc/alpine-release ] && return 0
-  ldd --version 2>&1 | grep -qi musl
+  local version
+  version="$(ldd --version 2>&1 || true)"
+  printf '%s' "$version" | grep -qi musl
 }
 supports_avx2() {
   [ "$arch" = x64 ] || return 1

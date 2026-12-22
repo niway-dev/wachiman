@@ -1,11 +1,13 @@
 /**
- * The OpenCode CLI adapter (`opencode`), for local reviews on an OpenCode Go subscription.
- * Everything specific to that CLI lives here; its hardening, and what was verified about it, is
- * documented in docs/providers/opencode.md.
+ * The OpenCode CLI adapter (`opencode`), for local reviews on an OpenCode Go subscription and CI
+ * reviews with `OPENCODE_AUTH_JSON` or `OPENCODE_API_KEY`. Everything specific to that CLI lives
+ * here; its hardening, and what was verified about it, is documented in docs/providers/opencode.md.
  *
- * It is a local-only adapter: by default it runs on the developer's signed-in `opencode`
- * (`auth: "subscription"`), and an explicit `auth: "api-key"` opt-in uses `OPENCODE_API_KEY` with
- * isolated scratch data and state homes. It is named after the CLI rather than one billing plan.
+ * It runs on the developer's signed-in `opencode` (`auth: "subscription"`) or an explicit local
+ * `auth: "api-key"` opt-in with isolated scratch data and state homes; in CI, `auth: "oauth-token"`
+ * imports `OPENCODE_AUTH_JSON` per call into scratch storage and `auth: "api-key"` uses
+ * `OPENCODE_API_KEY` with scratch data and state homes. It is named after the CLI rather than one
+ * billing plan.
  *
  * The model reads through `opencode`'s own file tools, so the adapter leans on isolation and on a
  * deny list instead of a tool list:
@@ -13,9 +15,8 @@
  *     discovers project config, skills and `AGENTS.md` from its working directory and config home;
  *     started in the head, a planted file would be loaded when the session opened.
  *   - `XDG_CONFIG_HOME` points at an empty scratch directory (keeping `HOME`/`XDG_DATA_HOME` for the
- *     OAuth sign-in database in subscription mode; `api-key` mode points `XDG_DATA_HOME` and
- *     `XDG_STATE_HOME` at scratch directories too), and the project, Claude Code and autoupdate
- *     loaders are disabled.
+ *     OAuth sign-in database in subscription mode; `api-key` and `oauth-token` modes use scratch
+ *     data/state homes too), and the project, Claude Code and autoupdate loaders are disabled.
  *   - `OPENCODE_CONFIG_CONTENT` carries a session-only agent that denies everything by default,
  *     allows `read`/`glob`/`grep` and `external_directory` on the scratch folders and the head only,
  *     and denies `/proc/*`.
@@ -968,9 +969,14 @@ export function leaksKey(texts: string[], secrets: readonly string[] = []) {
 
 /** Validates a CI auth export without echoing it; the raw JSON only ever goes to stdin. */
 function parseOpencodeAuthJson(raw: string | undefined): string {
-  if (!raw || !raw.trim()) {
+  if (raw === undefined || raw === "") {
     throw new Error(
       `Neither ${OPENCODE_AUTH_JSON_VAR} nor ${OPENCODE_API_KEY_VAR} is set: export the subscription with \`opencode auth export --standalone opencode\`, or set ${OPENCODE_API_KEY_VAR}.`,
+    );
+  }
+  if (!raw.trim()) {
+    throw new Error(
+      `${OPENCODE_AUTH_JSON_VAR} is empty: export the subscription with \`opencode auth export --standalone opencode\`, or unset ${OPENCODE_AUTH_JSON_VAR} to use ${OPENCODE_API_KEY_VAR}.`,
     );
   }
   try {
@@ -987,11 +993,11 @@ export function importOpencodeAuthJson(
   authJson: string,
   opts: { env: Record<string, string>; cwd: string; timeoutMs?: number },
 ): void {
-  const imported = spawnSyncRetryTimeout(binary, ["auth", "import", "--standalone"], {
+  const imported = spawnSync(binary, ["auth", "import", "--standalone"], {
     encoding: "utf8",
     env: opts.env,
     cwd: opts.cwd,
-    timeout: opts.timeoutMs ?? AUTH_PROBE_TIMEOUT_MS,
+    timeout: Math.max(1, opts.timeoutMs ?? AUTH_PROBE_TIMEOUT_MS),
     input: authJson,
   });
   if (imported.error || imported.status !== 0) {
@@ -1036,7 +1042,7 @@ const JSON_SYSTEM_PROMPT =
 
 export class OpencodeProvider implements ProviderAdapter {
   readonly name = "opencode";
-  /** Subscription by default; `api-key` only when explicitly opted in (docs/providers/opencode.md). */
+  /** Local `subscription` (default), local or CI `api-key`, or CI `oauth-token` (docs/providers/opencode.md). */
   readonly auth: OpencodeAuth;
   private version: string | null = null;
   private warnedDbFallback = false;
@@ -1334,17 +1340,22 @@ export class OpencodeProvider implements ProviderAdapter {
         }),
       );
       const env = buildChildEnv(process.env, this.childEnvOpts(scratch, xdgConfigHome, configContent));
+      const started = Date.now();
+      const remaining = () => Math.max(1, timeoutMs - (Date.now() - started));
       if (this.auth === "oauth-token") {
         const authJson = parseOpencodeAuthJson(process.env[OPENCODE_AUTH_JSON_VAR]);
-        importOpencodeAuthJson(this.binary, authJson, { env, cwd: workDir });
+        importOpencodeAuthJson(this.binary, authJson, {
+          env,
+          cwd: workDir,
+          timeoutMs: Math.min(AUTH_PROBE_TIMEOUT_MS, remaining()),
+        });
       }
-      const started = Date.now();
       const run = await spawnCapture(this.binary, buildOpencodeArgs({ model: this.opts.model, effort: this.effort, auth: this.auth }), {
         cwd: workDir,
         input: schemaPrompt(locatePrompt(prompt, request.cwd, safeAddDirs), request.outputSchema),
         env,
         maxBuffer: 256 * 1024 * 1024,
-        timeoutMs,
+        timeoutMs: remaining(),
         killSignal: "SIGKILL",
       });
       const durationMs = Date.now() - started;
