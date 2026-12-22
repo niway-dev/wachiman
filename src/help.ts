@@ -476,8 +476,8 @@ const dashboardPage: Page = {
 
 const LEDGER_EXIT: readonly Row[] = [
   ["0", "Done"],
-  ["1", "The ledger could not be reached, refused the token or answered something unexpected"],
-  ["2", "Usage error, or pull with no ledger connected"],
+  ["1", "The ledger could not be reached, refused the token or repository, or answered something unexpected"],
+  ["2", "Usage error, no GitHub origin remote on push, DO_NOT_TRACK on push, or pull/push with no ledger connected"],
 ];
 const ledgerPage = (usage: string, summary: string, options: readonly Row[], examples: string[]): Page => ({
   usage,
@@ -490,17 +490,16 @@ const ledgerPage = (usage: string, summary: string, options: readonly Row[], exa
 });
 const ledgerRoot = ledgerPage(
   ledgerUsage,
-  "Connect with a ledger token (not the workflow's `ledger_url`), download the spend ledger's entries, and optionally upload finished local runs from ~/.wachiman/usage.sqlite. `pull` and `push` make a request only when you run them; uploads happen only through an explicit push or opt-in auto sync. Run `wachiman ledger <subcommand> --help` for one of them.",
+  "Connect with a ledger token (not the workflow's `ledger_url`), download the spend ledger's entries, and upload finished local runs for the current GitHub repository from ~/.wachiman/usage.sqlite on demand. `pull` and `push` make a request only when you run them; local reviews never sync automatically. Run `wachiman ledger <subcommand> --help` for one of them.",
   [],
   ["wachiman ledger connect https://ledger.example.com", "wachiman ledger pull --since 14d", "wachiman ledger push --dry-run"],
 );
 const pushOptions: readonly Row[] = [
-  ["--all", "Upload every project, ignoring the mode and each project's send flag. Default: off"],
-  ["--dry-run", "Print how many runs and calls would be sent, without a request or marking rows. Default: off"],
+  ["--dry-run", "Print how many runs and calls for the current repository would be sent, without a request or marking rows. Default: off"],
   ["--machine <label>", "Override the stored machine label for this push (1 to 64 safe characters)"],
 ];
 const pushSummary =
-  "Upload finished local runs from ~/.wachiman/usage.sqlite to the connected ledger in batches of at most 50 (POST /v1/ingest). Marks uploaded_at only for confirmed ids; a read-only token is refused (403).";
+  "Upload finished local runs for the current GitHub repository from ~/.wachiman/usage.sqlite to the connected ledger in batches of at most 50 (POST /v1/ingest). Refuses repositories without a GitHub origin remote before any request; marks uploaded_at only for confirmed ids; refuses read-only tokens (403 forbidden) and unlinked repositories (403 not_linked).";
 const ledgerSubs: Record<string, Page> = {
   connect: ledgerPage(
     "wachiman ledger connect <url>",
@@ -520,21 +519,18 @@ const ledgerSubs: Record<string, Page> = {
     [["--since <n>d", "How many days back. Default: 35; at most 92"]],
     ["wachiman ledger pull", "wachiman ledger pull --since 7d"],
   ),
-  push: ledgerPage("wachiman ledger push [--all] [--dry-run] [--machine <label>]", pushSummary, pushOptions, [
+  push: ledgerPage("wachiman ledger push [--dry-run] [--machine <label>]", pushSummary, pushOptions, [
     "wachiman ledger push",
     "wachiman ledger push --dry-run",
   ]),
   "sync-config": ledgerPage(
-    "wachiman ledger sync-config [--all-projects | --per-project] [--enable-project | --disable-project] [--auto on|off] [--machine <label>] [--status]",
-    "Read or change opt-in local sync settings in ~/.wachiman/ledger/sync.json (mode 0600) and toggle projects.send in usage.sqlite for the current repository.",
+    "wachiman ledger sync-config [--machine <label>] [--status]",
+    "Read or change on-demand local sync settings in ~/.wachiman/ledger/sync.json (mode 0600).",
     [
-      ["--all-projects | --per-project", "Send every project, or only projects enabled with send. Default: per-project"],
-      ["--enable-project | --disable-project", "Set projects.send for the repository in the current directory"],
-      ["--auto on|off", "Trigger a best-effort sync after `local` and `ask` outside CI. Default: off"],
       ["--machine <label>", "Store the machine label sent with each batch (1 to 64 safe characters)"],
       ["--status", "Print the current sync settings"],
     ],
-    ["wachiman ledger sync-config --auto off", "wachiman ledger sync-config --enable-project", "wachiman ledger sync-config --status"],
+    ["wachiman ledger sync-config --machine laptop-1", "wachiman ledger sync-config --status"],
   ),
 };
 const ledgerPageWithSubs: Page = { ...ledgerRoot, options: undefined, subs: ledgerSubs };

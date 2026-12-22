@@ -85,7 +85,7 @@ equals sign: `-c <path>` did not replace the working directory's config in Bun 1
 | `loop [--base <ref>]` | One round of a review loop on your own signed-in `claude`: a review with history on, a comparison with the rounds before it, and an exit code to branch on (`0` converged, `10` findings open, `11` stopped). A coding agent fixes between calls; the CLI never edits code. See [`loop`](#loop) below. |
 | `pr-state [<pr>] [--repo <owner/repo>] [--json] [--wait [--timeout <s>] [--interval <s>]]` | Read-only: prints what Wachiman's own review of a pull request needs next as one JSON object (`wachiman.pr-state/1`: `wait`, `act`, `blocked`, `done` or `closed`) and exits 0, 20, 21 or 22 to match. Never posts, resolves or edits. `--wait` re-reads once per interval (default 30 s, at least 20 s) until `next` is not `wait` or the timeout (default 540 s) passes, then exits 21 with `why: timeout`. See [`pr-state`](pr-state.md). |
 | `dashboard [--json] [--out <file>] [--refresh]` | Writes one static HTML page, or prints JSON, with the spend, findings and loop rounds of every repository in the local history, from a rebuildable SQLite index. With a ledger connected it also shows GitHub Actions spend. No model call; a request only with `--refresh`. See [`dashboard`](#dashboard) and [the guide](local-dashboard.md). |
-| `ledger connect <url>`, `ledger disconnect`, `ledger pull [--since <n>d]`, `ledger push [--all] [--dry-run] [--machine <label>]`, `ledger sync-config [--all-projects \| --per-project] [--enable-project \| --disable-project] [--auto on\|off] [--machine <label>] [--status]`, `sync [--all] [--dry-run] [--machine <label>]` | Connect to the spend ledger with a ledger token, download its entries, and optionally upload finished local runs from `usage.sqlite` with a sync token so `status` and `dashboard` can show Actions runs next to laptop runs without double-counting. `sync` is the top-level alias of `ledger push`. See [`ledger`](#ledger). |
+| `ledger connect <url>`, `ledger disconnect`, `ledger pull [--since <n>d]`, `ledger push [--dry-run] [--machine <label>]`, `ledger sync-config [--machine <label>] [--status]`, `sync [--dry-run] [--machine <label>]` | Connect to the spend ledger with a ledger token, download its entries, and upload finished local runs for the current GitHub repository from `usage.sqlite` on demand with a sync token so `status` and `dashboard` can show Actions runs next to laptop runs without double-counting. `sync` is the top-level alias of `ledger push`. See [`ledger`](#ledger). |
 | `usage import` | Copies every run file under `~/.wachiman/history` into the local [usage log](usage-log.md#import-what-you-already-have), once each, skipping runs the log already recorded live, and prints a count. See [`usage`](#usage). |
 | `usage repair` | Deletes the imported runs of the [usage log](usage-log.md#repair-a-log-that-already-has-duplicates) that a live row already holds, and prints how many. See [`usage`](#usage). |
 | `ask [question…]` | Answers one question about the local change (or walks through it when there is no question), on your own signed-in `claude`; no GitHub call, nothing posted. See [`ask`](#ask) below. |
@@ -1605,9 +1605,11 @@ downloads its entries, and can explicitly upload finished local runs from the us
 `status` and `dashboard` show GitHub Actions runs next to laptop runs
 ([spend report](features/spend-report.md#decisions)).
 By default the laptop only reads, only when you configured it, and only on an explicit command:
-local mode makes no GitHub request and sends nothing. Uploads are off unless you connect a
-sync-scoped token and run `ledger push`/`sync`, enable a project, or opt in to `auto` in
-`ledger sync-config`; a read-only token is refused with 403 on push.
+local mode makes no GitHub request and sends nothing. Uploads happen strictly on demand when you
+connect a sync-scoped token and run `ledger push` (or `sync`) inside a repository whose `origin` is
+a GitHub repository linked and approved on your ledger account; `local`, `loop`, and `ask` never
+sync automatically, and a single push never sweeps other repositories. A read-only token is refused
+with `403 forbidden`, and an unlinked or unapproved repository is refused with `403 not_linked`.
 
 This is the laptop client and is separate from the workflow's own ledger client. The workflow reserves and
 settles dollars with `ledger_url` (`WACHIMAN_LEDGER_URL`) and a GitHub OIDC identity, and exits 3
@@ -1622,8 +1624,8 @@ token is never sent by the workflow and the workflow's identity is never used by
 | `ledger connect <url>` | Asks for the ledger token on standard input without echoing it, and writes `~/.wachiman/ledger/credentials.json` (`{url, token}`) at mode `0600`. Use a read token for `pull`/`--refresh`, or a sync-scoped token for `push`. The URL must be https (http only for loopback: `localhost`, `127.0.0.1` or `[::1]`) |
 | `ledger disconnect` | Deletes that file. Entries already downloaded stay on disk |
 | `ledger pull [--since <n>d]` | Calls `GET /v1/entries` for the last `n` days (default 35, at most 92) and writes one file per UTC day under `~/.wachiman/ledger/<account>/<day>.json`, replacing each day as a whole, so a second pull never stores an entry twice. It also stores the limits the ledger reported. Entries with the additive `source: "local"` stay in the files but are skipped when `status` and `dashboard` build Actions rows, so laptop runs are never double-counted or charged to the CI limit. Day files outside the pulled range are kept, and the covered days are the union of all pulls that touch or overlap; a day inside the range for which the ledger returns nothing has its file deleted, and the command prints how many. Stale `*.tmp-<pid>` files left by a crash are removed at the start. This and `--refresh` are read requests |
-| `ledger push [--all] [--dry-run] [--machine <label>]` (alias `sync`) | Uploads finished local runs (`complete`/`failed`, `uploaded_at IS NULL`) from `~/.wachiman/usage.sqlite` to `POST /v1/ingest` in batches split by at most 50 runs and 512 KiB of JSON, refusing redirects with a 30 s timeout and honoring `Retry-After` on 429/503. Selects projects enabled by `projects.send` in `per-project` mode (or every project in `all` mode or with `--all`). Marks `runs.uploaded_at` and the sent calls' `calls.uploaded_at` only for ids confirmed in `accepted`/`updated`/`duplicate`; calls past 200 per run are dropped from the body, counted in the summary and left unmarked. `--dry-run` prints run, call, project and batch counts without credentials, network or marks; `--machine` overrides the stored machine label for this push only (`sync-config --machine` stores it). `DO_NOT_TRACK` stops the upload; a read-only token is refused (403) |
-| `ledger sync-config [--all-projects \| --per-project] [--enable-project \| --disable-project] [--auto on\|off] [--machine <label>] [--status]` | Reads or changes `<home>/ledger/sync.json` (mode `0600`: `{mode, auto, machineLabel?}`) and toggles `projects.send` in `usage.sqlite`. `--enable-project`/`--disable-project` target the repository in the current directory; `--all-projects` selects all projects in `mode: "all"` without rewriting per-project `send` flags. `--auto on` makes `local`, `ask` and `loop` rounds (which run through `local`) trigger a best-effort sync after closing the usage run, bounded to 10 s total, only outside `CI`/`GITHUB_ACTIONS`/`DO_NOT_TRACK` and only when credentials exist; every failure is swallowed (or logged once on stderr) and never changes stdout, the review result or exit code |
+| `ledger push [--dry-run] [--machine <label>]` (alias `sync`) | Uploads finished local runs (`complete`/`failed`, `uploaded_at IS NULL`) for the **current repository only** from `~/.wachiman/usage.sqlite` to `POST /v1/ingest` in batches split by at most 50 runs and 512 KiB of JSON, refusing redirects with a 30 s timeout and honoring `Retry-After` on 429/503. Refuses locally (exit 2, no network call) when the current directory is not a git repository or has no normalized GitHub `origin` remote (`owner/repo`). Marks `runs.uploaded_at` and the sent calls' `calls.uploaded_at` only for ids confirmed in `accepted`/`updated`/`duplicate`; calls past 200 per run are dropped from the body, counted in the summary and left unmarked. `--dry-run` prints run, call and batch counts for the current repository without credentials, network or marks; `--machine` overrides the stored machine label for this push only (`sync-config --machine` stores it). `DO_NOT_TRACK` stops the upload; a read-only token is refused (`403 forbidden`), and an unlinked or unapproved repository is refused (`403 not_linked`) |
+| `ledger sync-config [--machine <label>] [--status]` | Reads or changes `<home>/ledger/sync.json` (mode `0600`: `{machineLabel?}`) and prints the stored machine label. Makes no network request |
 
 `WACHIMAN_LEDGER_URL` and `WACHIMAN_LEDGER_TOKEN` override the file. The token is never printed,
 logged, or written anywhere but the credentials file; it is not in the index or the dashboard page.
@@ -1633,8 +1635,8 @@ keeps entries) and are ignored, so figures and limits never mix two accounts.
 The dashboard's index (`~/.wachiman/index.sqlite`) is rebuilt from the day files like the rest and
 holds nothing the files do not; `status` does not use it.
 
-Exit codes: 0 done; 1 the ledger could not be reached, refused upload (401/403), stayed busy
-(429/503 after retries), or answered something unexpected; 2 usage error, `DO_NOT_TRACK` on push, or
+Exit codes: 0 done; 1 the ledger could not be reached, refused upload (`401`, `403 forbidden` or `403 not_linked`), stayed busy
+(429/503 after retries), or answered something unexpected; 2 usage error, non-GitHub repository on push, `DO_NOT_TRACK` on push, or
 `pull`/`push` with no ledger connected.
 
 ## What it posts
@@ -1724,7 +1726,7 @@ the menus and the intro, and `TERM=dumb` also switches to ASCII symbols.
 
 `DO_NOT_TRACK` is honored, as [donottrack.sh](https://donottrack.sh/) describes. Wachiman sends usage metrics only after an opt-in
 ([`wachiman telemetry`](#telemetry)); set to `1` (or any value but empty, `0` or `false`), `DO_NOT_TRACK` stops them whatever you chose,
-`init` does not ask the question, `ledger push` fails as a usage error, and opt-in auto sync is a no-op.
+`init` does not ask the question, and `ledger push` (and `sync`) fails as a usage error.
 It does not change what Claude Code, Codex or Bun send. Wachiman never sets it and never passes it on.
 
 All optional settings (`WACHIMAN_BUDGET_USD`, `WACHIMAN_MODEL`, `WACHIMAN_PROVIDER`,

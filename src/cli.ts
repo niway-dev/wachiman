@@ -545,7 +545,7 @@ async function dispatch(argv: string[], env: Record<string, string | undefined>)
       return await runUsage(argv.slice(1), env, { stdout: (text) => writeAll(1, text), stderr: (line) => console.error(line) });
     }
     if (mode === "ledger" || mode === "sync") {
-      // Before extractRepoDir: no repository is read (except sync-config --enable-project/--disable-project).
+      // Before extractRepoDir: only `ledger push` / `sync` reads the current repository checkout.
       const parsed = mode === "sync" ? parseLedgerArgs(["push", ...argv.slice(1)]) : parseLedgerArgs(argv.slice(1));
       if ("help" in parsed) return (writeAll(1, commandHelp([mode])!), 0);
       return await runLedger(parsed, env, { stdout: (text) => writeAll(1, text), stderr: (text) => void process.stderr.write(text) });

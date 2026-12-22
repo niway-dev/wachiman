@@ -42,8 +42,7 @@ export interface ProjectSource {
   id: string;
   repo_key: string;
   name: string;
-  send?: number;
-  /** A git `origin` URL when the caller resolved one; only a GitHub owner/repo is kept. */
+  /** The repository's git `origin` URL; must normalize to a GitHub `owner/repo` slug. */
   origin?: string;
 }
 export interface RunSource {
@@ -107,7 +106,7 @@ export interface IngestCall {
 export interface IngestProject {
   key: string;
   name: string;
-  repository?: string;
+  repository: string;
 }
 export interface IngestFindings {
   blocker: number;
@@ -248,10 +247,11 @@ function ingestFindings(findings: readonly FindingSource[]): IngestFindings {
 function ingestProject(project: ProjectSource): IngestProject | undefined {
   if (!PROJECT_KEY_PATTERN.test(project.repo_key)) return undefined;
   const repository = typeof project.origin === "string" ? extractGithubRepository(project.origin) : undefined;
+  if (repository === undefined) return undefined;
   return {
     key: project.repo_key,
     name: displayName(project.name ?? project.repo_key),
-    ...(repository === undefined ? {} : { repository }),
+    repository,
   };
 }
 

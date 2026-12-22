@@ -16,31 +16,36 @@ const tempHome = () => {
 };
 
 describe("ledger sync config", () => {
-  test("a missing file reads as the off-by-default per-project config", () => {
+  test("a missing file reads as the empty on-demand config", () => {
     const home = tempHome();
     expect(readSyncConfig(home)).toEqual(DEFAULT_SYNC_CONFIG);
-    expect(DEFAULT_SYNC_CONFIG).toEqual({ mode: "per-project", auto: false });
+    expect(DEFAULT_SYNC_CONFIG).toEqual({});
   });
 
   test("writes sync.json atomically at mode 0600 and reads the same settings back", () => {
     const home = tempHome();
-    writeSyncConfig(home, { mode: "all", auto: true, machineLabel: "laptop-1" });
-    expect(JSON.parse(readFileSync(syncConfigPath(home), "utf8"))).toEqual({
-      mode: "all",
-      auto: true,
-      machineLabel: "laptop-1",
-    });
+    writeSyncConfig(home, { machineLabel: "laptop-1" });
+    expect(JSON.parse(readFileSync(syncConfigPath(home), "utf8"))).toEqual({ machineLabel: "laptop-1" });
     expect(statSync(syncConfigPath(home)).mode & 0o777).toBe(0o600);
     expect(statSync(join(home, "ledger")).mode & 0o777).toBe(0o700);
-    expect(readSyncConfig(home)).toEqual({ mode: "all", auto: true, machineLabel: "laptop-1" });
+    expect(readSyncConfig(home)).toEqual({ machineLabel: "laptop-1" });
+  });
+
+  test("ignores removed legacy mode and auto keys when reading an older sync.json", () => {
+    const home = tempHome();
+    writeSyncConfig(home, {});
+    writeFileSync(syncConfigPath(home), JSON.stringify({ mode: "all", auto: true, machineLabel: "laptop-1" }));
+    expect(readSyncConfig(home)).toEqual({ machineLabel: "laptop-1" });
+    writeSyncConfig(home, readSyncConfig(home));
+    expect(JSON.parse(readFileSync(syncConfigPath(home), "utf8"))).toEqual({ machineLabel: "laptop-1" });
   });
 
   test("a corrupt or invalid file is an error, never defaults", () => {
     const home = tempHome();
-    writeSyncConfig(home, { mode: "all", auto: false });
+    writeSyncConfig(home, {});
     writeFileSync(syncConfigPath(home), "{not json");
     expect(() => readSyncConfig(home)).toThrow(UsageError);
-    for (const bad of [{ mode: "some" }, { mode: "all", auto: "yes" }, { mode: "all", auto: false, machineLabel: "bad label" }, []]) {
+    for (const bad of [{ machineLabel: "bad label" }, { machineLabel: 123 }, [], null, "text"]) {
       writeFileSync(syncConfigPath(home), JSON.stringify(bad));
       expect(() => readSyncConfig(home)).toThrow(UsageError);
     }

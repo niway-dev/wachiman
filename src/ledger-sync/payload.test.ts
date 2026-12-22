@@ -135,11 +135,14 @@ describe("allowlisted payload mapper", () => {
     expect(mapped.findings.blocker).toBe(100_000);
   });
 
-  test("skips pending runs and unsafe ids or keys", () => {
+  test("skips pending runs, unsafe ids or keys, and projects without a GitHub repository", () => {
     expect(toIngestRun(input({ run: { ...run, state: "pending" } }))).toBeUndefined();
     expect(toIngestRun(input({ run: { ...run, id: "bad id/path" } }))).toBeUndefined();
     expect(toIngestRun(input({ project: { ...project, repo_key: "bad key" } }))).toBeUndefined();
     expect(toIngestRun(input({ run: { ...run, started_at: "yesterday" } }))).toBeUndefined();
+    expect(toIngestRun(input({ project: { id: "p-1", repo_key: "shop-12345678", name: "shop" } }))).toBeUndefined();
+    expect(toIngestRun(input({ project: { ...project, origin: "https://gitlab.com/acme/shop.git" } }))).toBeUndefined();
+    expect(toIngestRun(input({ project: { ...project, origin: "/home/dev/shop" } }))).toBeUndefined();
   });
 
   test("never leaks paths, branches, SHAs, finding text, emails, credentials or tokens", () => {

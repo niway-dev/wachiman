@@ -40,34 +40,32 @@ Commands for users: [`ledger`](../cli.md#ledger) and
    [local store](local-store.md) index, rebuilt from the day files. Both render the same report.
    `--refresh` on either pulls first; `status --source laptop|actions|all` filters. Entries whose
    additive `source` is `"local"` are skipped when building Actions rows in both surfaces.
-6. **Explicit push.** `wachiman ledger push` (and its top-level alias `wachiman sync`) reads
-   finished runs (`complete`/`failed`) from `<home>/usage.sqlite` whose `uploaded_at` is null and
-   whose project is selected by `<home>/ledger/sync.json` (mode `0600`: `per-project` with
-   `projects.send`, or `all`) or by `--all`. `src/ledger-sync/payload.ts` maps them through a strict
-   allowlist into `POST /v1/ingest` batches split by both 50 runs and the 512 KiB body limit,
-   deriving an optional GitHub `owner/repo` only from a GitHub `origin`; calls past the 200-per-run
-   cap are dropped from the batch, reported in `droppedCalls` and never marked uploaded.
-   `src/ledger-sync/push.ts` refuses redirects, times out after 30 s, honors `Retry-After` on
-   429/503, and marks `runs.uploaded_at` and `calls.uploaded_at` only for ids the ledger confirmed.
-   `--dry-run` prints counts without credentials or network; `--machine` overrides the label for
-   that push only (`sync-config --machine` stores it persistently), and `DO_NOT_TRACK` suppresses
-   the upload.
-7. **Sync configuration and opt-in auto.** `wachiman ledger sync-config` writes `sync.json` and
-   toggles `projects.send` in `usage.sqlite`: `--all-projects`/`--per-project` (mode only; per-project
-   `send` flags stay as they are), `--auto on|off`, `--machine <label>`,
-   `--enable-project`/`--disable-project` (current repository) and `--status`. With `auto: true`,
-   credentials present, and no `CI`, `GITHUB_ACTIONS` or `DO_NOT_TRACK`, `local`, `ask` and `loop` rounds trigger
-   a best-effort sync after closing the usage run, bounded to 10 s in total for the post-run hook
-   (each explicit push keeps the full per-request timeout and backoff). Any failure is swallowed or
-   logged once on stderr; stdout, the review result and the exit code never change.
+6. **Explicit on-demand push (current repository only).** `wachiman ledger push` (and its top-level
+   alias `wachiman sync`) resolves the current git repository and requires a normalized GitHub
+   `origin` remote (`owner/repo`), refusing locally with a `UsageError` before any network call
+   otherwise. It reads finished runs (`complete`/`failed`, `uploaded_at IS NULL`) from
+   `<home>/usage.sqlite` for that repository only — never sweeping other repositories on the
+   machine. `src/ledger-sync/payload.ts` maps them through a strict allowlist into `POST /v1/ingest`
+   batches split by both 50 runs and the 512 KiB body limit, requiring `project.repository`; calls
+   past the 200-per-run cap are dropped from the batch, reported in `droppedCalls` and never marked
+   uploaded. `src/ledger-sync/push.ts` refuses redirects, times out after 30 s, honors `Retry-After`
+   on 429/503, handles `403 not_linked` (repository not linked and approved on the account)
+   distinctly from `403 forbidden` (read-only token), and marks `runs.uploaded_at` and
+   `calls.uploaded_at` only for ids the ledger confirmed. `--dry-run` prints counts for the current
+   repository without credentials or network; `--machine` overrides the label for that push only
+   (`sync-config --machine` stores it persistently), and `DO_NOT_TRACK` stops the upload.
+7. **Sync configuration.** `wachiman ledger sync-config` reads or writes `<home>/ledger/sync.json`
+   (mode `0600`: `{machineLabel?}`) via `--machine <label>` and `--status`. There is no background
+   or post-run auto-sync: `local`, `loop`, and `ask` never contact the spend ledger.
 
 ## Contracts
 
-- **Requests only on demand:** `ledger pull`, `ledger push`/`sync`, and `--refresh` (or opt-in
-  auto sync after `local`/`ask`) are the only laptop requests to the ledger, to the connected URL
-  only. The read side uses `GET /v1/entries`; push uses `POST /v1/ingest`; both refuse redirects.
-  Without them nothing is requested. `--dry-run` makes no request and needs no credentials;
-  `DO_NOT_TRACK` stops every upload (explicit push fails as a usage error, auto sync is a no-op).
+- **Requests only on demand:** `ledger pull`, `ledger push`/`sync`, and `--refresh` are the only
+  laptop requests to the ledger, to the connected URL only. `local`, `loop`, and `ask` never make
+  ledger requests. The read side uses `GET /v1/entries`; push uses `POST /v1/ingest` for the current
+  GitHub repository only; both refuse redirects. Without them nothing is requested. `--dry-run`
+  makes no request and needs no credentials; a non-GitHub repository or `DO_NOT_TRACK` stops push
+  as a usage error before any network call.
 - **The token stays in one file:** never printed, logged, put in an error, the page or the index.
   The URL must be https, or http only for `localhost`, `127.0.0.1` or `[::1]`, with no user info.
   A read token can call only `GET /v1/entries` and is refused (403) on upload; a sync-scoped token
@@ -84,17 +82,22 @@ Commands for users: [`ledger`](../cli.md#ledger) and
 
 ## Decisions
 
-- **Read by default; explicit opt-in push only.** Local mode makes no GitHub request and sends no
-  telemetry unless the developer opted in (`wachiman init` or `wachiman telemetry on`, see
-  [telemetry](telemetry.md)). Uploading local spend stays off unless the user connects a sync-scoped
-  token and runs `wachiman ledger push`/`sync`, enables a project, or turns on `auto` in
-  `sync-config`. *Rejected:* sending on connect or by default (contradicts the read-only default); a
+- **Read by default; strictly on-demand single-repo push only.** Local mode makes no GitHub request
+  and sends no telemetry unless the developer opted in (`wachiman init` or `wachiman telemetry on`,
+  see [telemetry](telemetry.md)). Uploading local spend happens strictly on demand when the
+  developer connects a sync-scoped token and runs `wachiman ledger push` or `wachiman sync` inside a
+  linked GitHub repository; there is no post-run auto-sync and no cross-project `--all` sweep, so a
+  developer can never accidentally upload personal repositories or trigger background network calls
+  from `local`/`loop`/`ask`. *Rejected:* sending on connect or by default (contradicts the read-only
+  default); post-run auto-sync hooks and `--all` / `--all-projects` sweeps (risk sweeping unapproved
+  or personal repositories in the background); accepting repositories without a linked GitHub
+  `owner/repo` (the ledger refuses them with `403 not_linked` and the CLI refuses locally first); a
   second credential store or OAuth device flow (reuses `~/.wachiman/ledger/credentials.json`, mode
-  0600, while read-only tokens get 403 on write); uploading `history/*.json` run files (they quote
-  code; the always-on `usage.sqlite` holds only figures and names); the dashboard calling the
-  ledger live (breaks the offline page with no request and no script, and needs network and token
-  when opened). *Reopen when:* self-serve OAuth device flow (`wachiman login`) ships; users ask for
-  automatic sync on connect without a second step; or local runs need finding-level verdicts synced.
+  0600, while read-only tokens get `403 forbidden` on write); uploading `history/*.json` run files
+  (they quote code; the always-on `usage.sqlite` holds only figures and names); the dashboard
+  calling the ledger live (breaks the offline page with no request and no script, and needs network
+  and token when opened). *Reopen when:* self-serve OAuth device flow (`wachiman login`) ships, or
+  local runs need finding-level verdicts synced.
 - **Read split by source.** `GET /v1/entries` entries carry an additive optional
   `source: "actions" | "local"`; `pull` keeps them, while `status` and `dashboard` skip
   `source === "local"` when building Actions rows. *Rejected:* a second route or filter only for
@@ -126,11 +129,10 @@ Commands for users: [`ledger`](../cli.md#ledger) and
   computed from token counts at configured prices. Local api-key runs (OpenCode
   `WACHIMAN_OPENCODE_AUTH=api-key`) are therefore estimates of the API-key charge, not the
   provider's final bill.
-- **Sync failures never reach the review:** an explicit push reports its error and exit code, but
-  the auto hook after `local` or `ask` is bounded to 10 s, swallows failures (or logs one stderr
-  line), and never changes stdout, the review result or the exit code. Only confirmed ids are
-  watermarked, so a retry resends the rest idempotently. Calls past 200 per run are dropped from
-  the wire body, counted in the summary (and warned once by auto sync), and left unmarked.
+- **Sync is explicit and idempotent:** `local`, `loop`, and `ask` never touch the ledger; an
+  explicit `wachiman ledger push` / `wachiman sync` reports its error and exit code directly. Only
+  confirmed ids are watermarked, so a retry resends the rest idempotently. Calls past 200 per run
+  are dropped from the wire body, counted in the summary, and left unmarked.
 - **Mixed-credential laptop runs land in `unknown`:** when active roles of one local run use
   different credentials, history stores the single label `mixed` and has no per-role dollar split,
   so `status` and the dashboard show the run's dollars as unknown credential rather than guessing a

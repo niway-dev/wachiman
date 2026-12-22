@@ -52,19 +52,16 @@ user page, with every stored and never-stored field, is [usage-log.md](../usage-
    `history --forget` also deletes the usage rows of every project of that repository; it bumps a
    `forget_generation` and leaves a `forget_in_progress` marker until it finishes, so an import racing
    it stops and `usage import` refuses to start meanwhile.
-6. **Opt-in sync from `usage.sqlite`.** `wachiman ledger push` (alias `wachiman sync`) selects
-   finished `complete`/`failed` runs with `uploaded_at IS NULL` whose project has `send` enabled
-   (or all with mode `all`/`--all`), maps them through the allowlist in
-   `src/ledger-sync/payload.ts` and posts batches split by 50 runs and 512 KiB of JSON to
-   `POST /v1/ingest` (`src/ledger-sync/push.ts`). Only run ids confirmed in
-   `accepted`/`updated`/`duplicate` get `runs.uploaded_at` and the sent calls' `calls.uploaded_at`
-   set; calls past 200 per run are dropped from the body, counted and left unmarked.
-   `wachiman ledger sync-config` stores `mode`, `auto` and an optional `machineLabel` in
-   `<home>/ledger/sync.json` (mode 0600) and toggles `projects.send`. With `auto: true` and
-   credentials present, outside `CI`/`GITHUB_ACTIONS`/`DO_NOT_TRACK`, `local`, `ask` and `loop` rounds trigger a
-   best-effort sync after closing the usage run, bounded to 10 s; every failure is swallowed or
-   logged once and never changes stdout, the review result or exit code. Explicit push is also
-   suppressed when `DO_NOT_TRACK` is set.
+6. **On-demand single-repo sync from `usage.sqlite`.** `wachiman ledger push` (alias `wachiman sync`)
+   requires the current directory to be a git checkout with a normalized GitHub `origin` remote
+   (`owner/repo`), selects finished `complete`/`failed` runs with `uploaded_at IS NULL` for that
+   repository only, maps them through the allowlist in `src/ledger-sync/payload.ts` and posts
+   batches split by 50 runs and 512 KiB of JSON to `POST /v1/ingest` (`src/ledger-sync/push.ts`).
+   Only run ids confirmed in `accepted`/`updated`/`duplicate` get `runs.uploaded_at` and the sent
+   calls' `calls.uploaded_at` set; calls past 200 per run are dropped from the body, counted and
+   left unmarked. `wachiman ledger sync-config` stores an optional `machineLabel` in
+   `<home>/ledger/sync.json` (mode 0600). There is no post-run auto-sync and no cross-project sweep;
+   `DO_NOT_TRACK` stops the push locally before any network call.
 7. `wachiman usage import` (`src/usage-admin.ts`, `src/usage/admin.ts`) adds each run file under
    `<home>/history/` once, marked imported, with what the file lacks left empty; running it again adds
    nothing. It applies the spill files first, skips a file whose `usageRunId` (the live run's id, written
@@ -76,8 +73,8 @@ user page, with every stored and never-stored field, is [usage-log.md](../usage-
 
 - **Nothing reaches the review:** every store call is wrapped so a throw costs one stderr warning and a
   fallback; no path reaches the review's output or exit code, and the log prints nothing to stdout.
-  The opt-in auto-sync hook after `local` and `ask` is likewise best-effort, bounded to 10 s, and
-  never changes stdout, the review result or exit code (it may add one stderr line on failure).
+  `local`, `loop`, and `ask` never contact the spend ledger; syncing happens only when the developer
+  explicitly runs `wachiman ledger push` or `wachiman sync`.
 - **Actions never loads it:** `test/dependencies.test.ts` keeps `src/usage/` out of the static import
   closure of the engine and providers. The build of the store module is in
   [usage store build](usage-store-build.md).
@@ -97,11 +94,11 @@ user page, with every stored and never-stored field, is [usage-log.md](../usage-
   normal use, or Bun drops or breaks `bun:sqlite`.
 - **Upload source is `usage.sqlite`, never `history/*.json`.** Run files quote code and finding
   text; `usage.sqlite` is always on and holds only figures, closed words and names. A run is only
-  sent by an explicit opt-in push or auto sync after a run, through the allowlisted
-  `POST /v1/ingest` body; no branch, path, SHA, diff, finding text, email or token is included.
-  *Rejected:* uploading run files (would send code); making uploads default or implicit on usage-log
-  creation. *Reopen when:* local runs need finding-level verdicts synced, or the log stops holding
-  the run fields a ledger needs.
+  sent on demand for the current linked GitHub repository via `wachiman ledger push`/`sync`, through
+  the allowlisted `POST /v1/ingest` body; no branch, path, SHA, diff, finding text, email or token
+  is included. *Rejected:* uploading run files (would send code); making uploads default, automatic
+  after reviews, or multi-project sweeps. *Reopen when:* local runs need finding-level verdicts
+  synced, or the log stops holding the run fields a ledger needs.
 - **Always on for the laptop entry points, no flag, no code.** It holds no code and no finding titles or
   bodies; run files stay as they are. It is exempt from the
   [opt-in rule](repository-settings.md#decisions) because it changes no review, nothing on stdout and no
@@ -115,9 +112,8 @@ user page, with every stored and never-stored field, is [usage-log.md](../usage-
   measurably slow a review.
 - **A project is a repository key plus the folder of its `.wachiman.yml`**, the
   [history](history.md) repository key. Each project also gets a random upload id now, so a later
-  upload rewrites no rows (`upload_id`, `shared_id` and `send_from` exist and are unused;
-  `projects.send` is toggled by `wachiman ledger sync-config`, and `runs.uploaded_at` /
-  `calls.uploaded_at` are the sync watermark).
+  upload rewrites no rows (`upload_id`, `shared_id`, `send` and `send_from` exist and are unused;
+  `runs.uploaded_at` / `calls.uploaded_at` are the sync watermark).
 - **Retention is 365 days, and forget reaches the log.** Paths and branch names stay up to a year,
   against 30 days for run files; project rows stay until forget.
 - **Import is manual and repeatable**, not the one-time import first planned
@@ -142,13 +138,14 @@ user page, with every stored and never-stored field, is [usage-log.md](../usage-
   cascade. *Rejected:* repairing inside `import` (the import only adds; a silent delete); a one-time
   migration at upgrade (no count shown, runs on every machine). *Reopen when:* users need it more than
   once.
-- **Local by default; opt-in sync sends figures only.** The log sends nothing unless the developer
-  connects a sync-scoped token and runs `wachiman ledger push`/`sync`, enables a project, or turns
-  on `auto`; even then only the allowlisted figures leave the laptop (destination is the ledger the
-  user connected, not Niway telemetry), and `DO_NOT_TRACK` blocks all uploads. Not goals: sending
-  to Niway or a team; recording Actions runs (a runner keeps no disk); logging plain Claude Code
-  sessions outside Wachiman. *Reopen when:* self-serve OAuth device flow ships, or local runs need
-  finding-level verdicts synced.
+- **Local by default; on-demand single-repo sync sends figures only.** The log sends nothing unless
+  the developer connects a sync-scoped token and explicitly runs `wachiman ledger push`/`sync`
+  inside a linked GitHub repository; even then only the allowlisted figures for that repository
+  leave the laptop (destination is the ledger the user connected, not Niway telemetry), and
+  `DO_NOT_TRACK` blocks all uploads. Not goals: automatic post-run uploads; cross-project sweeps;
+  sending to Niway or a team; recording Actions runs (a runner keeps no disk); logging plain Claude
+  Code sessions outside Wachiman. *Reopen when:* self-serve OAuth device flow ships, or local runs
+  need finding-level verdicts synced.
 
 ## Gotchas
 
