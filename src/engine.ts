@@ -2552,6 +2552,8 @@ export interface CoreDeps {
   provider: ProviderAdapter;
   /** The verifier's adapter, on its own model (docs/features/verify.md). Default: `provider`. */
   verifier?: ProviderAdapter;
+  /** The adaptive squad's specialist adapter (`WACHIMAN_SQUAD_SPECIALIST_*`). Absent: specialists run on `provider`. */
+  squadSpecialist?: { provider: ProviderAdapter; model: string };
   /** K9 units that run on another provider, keyed by unit id (`WACHIMAN_K9_PROVIDERS`, docs/features/codex-provider.md). */
   k9Providers?: ReadonlyMap<string, { provider: ProviderAdapter; limits: CallLimits }>;
   /**
@@ -4208,11 +4210,17 @@ export async function attempt<T>(
   }
 }
 
-function leaksAnySecret(deps: Deps, texts: string[]) {
-  return deps.provider.leaksSecret(texts) || containsSecretValue(texts, envSecrets());
+function leaksAnySecret(deps: CoreDeps, texts: string[]) {
+  if (deps.provider.leaksSecret(texts)) return true;
+  if (deps.verifier?.leaksSecret(texts)) return true;
+  if (deps.squadSpecialist?.provider.leaksSecret(texts)) return true;
+  for (const entry of deps.k9Providers?.values() ?? []) {
+    if (entry.provider.leaksSecret(texts)) return true;
+  }
+  return containsSecretValue(texts, envSecrets());
 }
 
-function refuseLeak(deps: Deps, texts: string[]) {
+function refuseLeak(deps: CoreDeps, texts: string[]) {
   if (leaksAnySecret(deps, texts)) {
     throw new Error("The output contains something shaped like a provider credential; not posting it.");
   }
@@ -4400,7 +4408,9 @@ export function reviewOptionsOf(config: EngineConfig, totalBudgetUsd: number, pr
     ...(config.expPrompt === "v1" ? {} : { expPrompt: "v2" as const, patrolV2: true as const }),
     // Units chosen with `WACHIMAN_LENSES` already add K9 calls to every batch: the squad is for the review without them.
     // The `repro` unit of `--exec` is not counted on purpose (docs/features/adaptive-squad.md): `exec` is left out of this call.
-    ...(config.adaptiveSquad && k9UnitsOf(config.lenses).length === 0 ? { lead: { maxTasks: config.leadMaxTasks } } : {}),
+    ...(config.adaptiveSquad && (k9UnitsOf(config.lenses).length === 0 || config.expSquadWithLenses)
+      ? { lead: { maxTasks: config.leadMaxTasks } }
+      : {}),
   };
 }
 
@@ -5315,6 +5325,84 @@ export async function reviewChange(input: ReviewInput, options: ReviewOptions, d
 /** The most characters of diff the squad's shared prefix carries: past it the agents read the files themselves. */
 const SQUAD_DIFF_CHARS = 80_000;
 
+/** One specialist call on the configured role provider, with one fallback to the primary provider on an unusable answer. */
+function specialistCall(core: CoreDeps, options: ReviewOptions, ctx: ReviewContext, dir: string): import("./squad/run").SquadCall {
+  const specialist = core.squadSpecialist!;
+  const what = { operation: ctx.since ? ("re-review" as const) : ("review" as const), ...ctx.costTags };
+  return async (req) => {
+    const first = await attempt(
+      () =>
+        runProvider(
+          { ...core, provider: specialist.provider },
+          { ...options, model: specialist.model, maxTurns: req.maxTurns ?? options.maxTurns },
+          ctx.headDir,
+          { ...what, label: `squad ${req.label}` },
+          req.prompt,
+          dir,
+          req.budgetUsd,
+          req.schema,
+        ),
+      req.budgetUsd,
+    );
+    const specialistSource = { provider: specialist.provider.name, model: specialist.model };
+    let failedCost: number;
+    let failedUsage: TokenUsage;
+    let failedTurns: number;
+    let reason: string;
+    if (!first.ok) {
+      failedCost = first.costUsd;
+      failedUsage = NO_USAGE;
+      failedTurns = 0;
+      reason = first.error;
+    } else {
+      const value = first.value;
+      const stoppedForBudget = value.terminalReason === "budget";
+      const failed = !stoppedForBudget && (value.isError || value.structuredOutput === undefined);
+      if (!failed) return { ...first, source: specialistSource };
+      failedCost = value.costUsd;
+      failedUsage = value.usage ?? NO_USAGE;
+      failedTurns = value.turns;
+      reason = value.isError ? (value.errorText ?? value.terminalReason) : `no structured output (${value.terminalReason})`;
+    }
+    const primarySource = { provider: core.provider.name, model: options.model };
+    const remaining = req.budgetUsd - failedCost;
+    if (remaining < MIN_BATCH_USD) {
+      core.warn(
+        `Squad specialist on ${specialist.provider.name} (${specialist.model}) failed (${oneLine(reason, 160)}); no budget left to fall back to ${core.provider.name}.`,
+      );
+      return first.ok ? { ...first, source: specialistSource } : first;
+    }
+    core.warn(
+      `Squad specialist on ${specialist.provider.name} (${specialist.model}) failed (${oneLine(reason, 160)}); falling back to ${core.provider.name}.`,
+    );
+    const second = await attempt(
+      () =>
+        runProvider(
+          core,
+          { ...options, maxTurns: req.maxTurns ?? options.maxTurns },
+          ctx.headDir,
+          { ...what, label: `squad ${req.label}` },
+          req.prompt,
+          dir,
+          remaining,
+          req.schema,
+        ),
+      remaining,
+    );
+    if (!second.ok) return { ok: false as const, error: second.error, costUsd: failedCost + second.costUsd };
+    return {
+      ok: true as const,
+      value: {
+        ...second.value,
+        costUsd: failedCost + second.value.costUsd,
+        usage: addUsage(failedUsage, second.value.usage ?? NO_USAGE),
+        turns: failedTurns + second.value.turns,
+      },
+      source: primarySource,
+    };
+  };
+}
+
 /**
  * The adaptive squad: the gate first, at no cost; then, only for a `standard` or `exhaustive` change, one lead call and up
  * to `min(tier limit, configured limit, 3)` specialist calls for the whole pull request (`squad/run.ts`). The squad runs
@@ -5408,6 +5496,7 @@ async function adaptiveSquadStep(
             ),
           req.budgetUsd,
         ),
+      ...(core.squadSpecialist ? { specialistCall: specialistCall(core, options, ctx, dir) } : {}),
     });
     return { escalation: escalationRecord(gate, squad), squad };
   } finally {
@@ -5510,6 +5599,12 @@ function verdictsOf(structured: unknown, schema: object = VERIFY_SCHEMA): Verifi
   return (structured as { verdicts: VerifierVerdict[] }).verdicts;
 }
 
+function primaryVerificationBase(deps: CoreDeps, options: ReviewOptions) {
+  const model = options.model;
+  const effort = options.effort;
+  return { model, effort, label: deps.provider.modelLabel() };
+}
+
 /**
  * The verifier call (docs/features/verify.md): every finding above `info`, with the head code it cites
  * and the hunks of the cited files, goes to one call that tries to refute each. The call reads the
@@ -5530,11 +5625,12 @@ async function verifyFindings(
   refused?: string,
 ): Promise<{ findings: VerifiedFinding[]; record: ResultVerificationV2; usage: TokenUsage }> {
   const verifier = deps.verifier ?? deps.provider;
+  const crossProvider = verifier.name !== deps.provider.name;
   // Without its own adapter the call runs on the reviewer's, whose model and effort are fixed at construction.
-  const ran = deps.verifier
+  const ran: { model: string; effort: Effort } = deps.verifier
     ? { model: options.verify.model, effort: options.verify.effort ?? "high" }
     : { model: options.model, effort: options.effort };
-  const base = { ...ran, label: verifier.modelLabel() };
+  let base = { ...ran, label: verifier.modelLabel() };
   const candidates = selectCandidates(findings, options.verify.minSeverity, {
     riskGate: options.verify.riskGate,
     changedPaths: new Set(files.map((f) => f.filename)),
@@ -5557,8 +5653,10 @@ async function verifyFindings(
       record: { ...base, status, costUsd, stop, entries: applied.entries, dropped: 0, inconclusive: applied.entries.length },
     };
   };
-  // The same account refused a batch; the verifier would most likely be refused too.
-  if (refused) return unanswered("failed", { kind: "error", detail: `the provider rejected an earlier call: ${refused}` }, 0);
+  // A same-provider verifier would most likely be refused too; a cross-provider verifier still runs.
+  if (refused && verifier.name === deps.provider.name) {
+    return unanswered("failed", { kind: "error", detail: `the provider rejected an earlier call: ${refused}` }, 0);
+  }
   if (budgetUsd < MIN_BATCH_USD) return unanswered("skipped", { kind: "budget", detail: "no budget left for the verifier" }, 0);
   // Made now, once, and released whatever happens next; a snapshot that cannot be made costs only the base evidence.
   let baseSnap: { dir: string; release(): void } | undefined;
@@ -5599,29 +5697,57 @@ async function verifyFindings(
         deps.log(`context graph: could not write context-graph.json for the verifier: ${String(error)}`);
       }
     }
-    const call = await attempt(
-      () =>
-        runProvider(
-          { ...deps, provider: verifier },
-          { ...options, model: ran.model },
-          ctx.headDir,
-          { operation: "verify", label: "verifier", ...ctx.costTags },
-          prompt,
-          runDir,
-          budgetUsd,
-          verifySchema(siblings.snapshots.length > 0),
-          [...(baseSnap ? [baseSnap.dir] : []), ...siblings.dirs],
-        ),
-      budgetUsd,
-    );
-    if (!call.ok) return unanswered("failed", { kind: "error", detail: call.error }, call.costUsd);
+    const schema = verifySchema(siblings.snapshots.length > 0);
+    const runAttempt = (adapter: ProviderAdapter, model: string, attemptBudget: number) =>
+      attempt(
+        () =>
+          runProvider(
+            { ...deps, provider: adapter },
+            { ...options, model },
+            ctx.headDir,
+            { operation: "verify", label: "verifier", ...ctx.costTags },
+            prompt,
+            runDir,
+            attemptBudget,
+            schema,
+            [...(baseSnap ? [baseSnap.dir] : []), ...siblings.dirs],
+          ),
+        attemptBudget,
+      );
+    let call = await runAttempt(verifier, ran.model, budgetUsd);
+    let totalCost = call.ok ? call.value.costUsd : call.costUsd;
+    let totalUsage = call.ok ? (call.value.usage ?? NO_USAGE) : NO_USAGE;
+    if (crossProvider && !refused) {
+      const failureStop = call.ok ? stopOf(call.value) : undefined;
+      const verdicts = call.ok ? verdictsOf(call.value.structuredOutput, schema) : undefined;
+      const failed =
+        !call.ok || ((failureStop?.kind === "quota" || failureStop?.kind === "error") && (verdicts === undefined || verdicts.length === 0));
+      if (failed) {
+        const reason = !call.ok ? call.error : (failureStop?.detail ?? call.value.terminalReason ?? "no usable verdicts");
+        const remaining = budgetUsd - totalCost;
+        if (remaining < MIN_BATCH_USD) {
+          deps.warn(
+            `The verifier on ${verifier.name} failed (${oneLine(reason, 200)}); no budget left to fall back to ${deps.provider.name}.`,
+          );
+        } else {
+          deps.warn(`The verifier on ${verifier.name} failed (${oneLine(reason, 200)}); falling back to ${deps.provider.name}.`);
+          const failedCost = totalCost;
+          const failedUsage = totalUsage;
+          const fallback = await runAttempt(deps.provider, options.model, remaining);
+          base = primaryVerificationBase(deps, options);
+          totalCost = failedCost + (fallback.ok ? fallback.value.costUsd : fallback.costUsd);
+          totalUsage = addUsage(failedUsage, fallback.ok ? (fallback.value.usage ?? NO_USAGE) : NO_USAGE);
+          call = fallback;
+        }
+      }
+    }
+    if (!call.ok) return unanswered("failed", { kind: "error", detail: call.error }, totalCost, totalUsage);
     const result = call.value;
-    const usage = result.usage ?? NO_USAGE;
     const stop = stopOf(result);
     // A complete, well-formed answer is used even when the call also reports a stop; anything else is not salvaged.
-    const verdicts = verdictsOf(result.structuredOutput, verifySchema(siblings.snapshots.length > 0));
+    const verdicts = verdictsOf(result.structuredOutput, schema);
     if (!verdicts)
-      return unanswered("failed", stop ?? { kind: "error", detail: result.terminalReason || "no answer" }, result.costUsd, usage);
+      return unanswered("failed", stop ?? { kind: "error", detail: result.terminalReason || "no answer" }, totalCost, totalUsage);
     const snapshots: Snapshots = {
       ...(baseSnap ? { ...headOnly, baseDir: baseSnap.dir, base: repoLineCounter(baseSnap.dir) } : headOnly),
       // A distributed-repo run: a citation may name a sibling snapshot of the run (docs/features/distributed-repo.md, "Every reader sees the same snapshots").
@@ -5629,7 +5755,7 @@ async function verifyFindings(
     };
     const applied = applyVerdicts(findings, candidates, verdicts, snapshots, stop);
     if (applied.answered === 0) {
-      return unanswered("failed", stop ?? { kind: "error", detail: "the verifier returned no usable verdict" }, result.costUsd, usage);
+      return unanswered("failed", stop ?? { kind: "error", detail: "the verifier returned no usable verdict" }, totalCost, totalUsage);
     }
     const ruled = enforceConfidenceRule(applied.findings);
     // A finding the rule just turned into a question can share its line with another question.
@@ -5641,8 +5767,8 @@ async function verifyFindings(
     );
     return {
       findings: dedupeFindings(ruled.findings),
-      usage,
-      record: { ...base, status, costUsd: result.costUsd, ...(stop ? { stop } : {}), entries: applied.entries, dropped, inconclusive },
+      usage: totalUsage,
+      record: { ...base, status, costUsd: totalCost, ...(stop ? { stop } : {}), entries: applied.entries, dropped, inconclusive },
     };
   } finally {
     baseSnap?.release();

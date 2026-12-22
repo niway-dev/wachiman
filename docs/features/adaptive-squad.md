@@ -65,8 +65,21 @@ them. It is on by default and is not a mode: it runs inside [patrol](patrol.md).
 
 | Flag / Mode | Default | Precedence & scope | What changes when ON | Retire when |
 | --- | --- | --- | --- | --- |
-| `WACHIMAN_ADAPTIVE_SQUAD` | on | Operator environment only (`WACHIMAN_EXP_LEAD` is the older name); no `.wachiman.yml` key. Skipped when `WACHIMAN_LENSES` selects K9 units; the `repro` unit of `--exec` does not count | The gate runs after the batches, and a risky change gets the lead and specialists. `0` or `false` turns it off | Not planned |
+| `WACHIMAN_ADAPTIVE_SQUAD` | on | Operator environment only (`WACHIMAN_EXP_LEAD` is the older name); no `.wachiman.yml` key. Skipped when `WACHIMAN_LENSES` selects K9 units unless `WACHIMAN_EXP_SQUAD_WITH_LENSES=1`; the `repro` unit of `--exec` does not count | The gate runs after the batches, and a risky change gets the lead and specialists. `0` or `false` turns it off | Not planned |
 | `WACHIMAN_LEAD_MAX_TASKS` | `3` | Operator environment. A positive integer, never above 3 | Lowers the most specialists one pull request may use; a tier's own cap is never raised | Not planned |
+| `WACHIMAN_EXP_SQUAD_WITH_LENSES` | off | Operator environment; `1`/`true` keeps Adaptive Squad alongside `WACHIMAN_LENSES` K9 units | Keeps the squad running when K9 lenses are selected; the default K9-lens skip stays unchanged | When the benchmark probe retires the switch |
+| `WACHIMAN_SQUAD_SPECIALIST_PROVIDER` / `_MODEL` / `_EFFORT` | primary provider, primary model and effort | Operator environment, `wachiman local` only | Routes specialists to another local provider; see [Role routing](#role-routing) | Not planned |
+
+## Role routing
+
+`WACHIMAN_SQUAD_SPECIALIST_PROVIDER`, `_MODEL` and `_EFFORT` route adaptive squad specialists to
+another local provider in `wachiman local`. A same-provider specialist follows the primary model and
+effort unless `_MODEL` or `_EFFORT` names its own; an inherited primary model carrying a `#variant`
+is reduced to its base model when `_EFFORT` is explicit, so the requested effort applies.
+Cross-provider specialists default to the other provider's default model. An unavailable provider
+degrades the specialist to the primary under `WACHIMAN_ON_PROVIDER_UNAVAILABLE=warn`; `fail` exits 2.
+The specialist is not opened when `WACHIMAN_LENSES` selects K9 units and
+`WACHIMAN_EXP_SQUAD_WITH_LENSES` is not set.
 
 ## Contracts
 

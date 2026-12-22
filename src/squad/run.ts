@@ -39,7 +39,9 @@ export type SquadCall = (request: {
   schema: object;
   budgetUsd: number;
   maxTurns?: number;
-}) => Promise<{ ok: true; value: ProviderResult } | { ok: false; error: string; costUsd: number }>;
+}) => Promise<
+  { ok: true; value: ProviderResult; source?: Pick<FindingSource, "provider" | "model"> } | { ok: false; error: string; costUsd: number }
+>;
 
 export interface LeadSquadInput {
   /** The tier and signals, already decided: this module does not run the gate. */
@@ -61,6 +63,8 @@ export interface LeadSquadInput {
   /** The most specialists for this review: the tier's limit, lowered by `WACHIMAN_LEAD_MAX_TASKS`; never above `MAX_TASKS`, the pull request's whole cap. */
   maxTasks: number;
   call: SquadCall;
+  /** The call for specialists when they run on another role than the lead; absent: `call`. */
+  specialistCall?: SquadCall;
   /** The provider and model that the findings' `sources` name. */
   source: Pick<FindingSource, "provider" | "model">;
   log: (line: string) => void;
@@ -306,26 +310,28 @@ export async function runLeadSquad(input: LeadSquadInput): Promise<LeadSquadResu
   }
   const running = tasks.slice(0, affordable);
   const each = Math.min(input.callBudgetUsd, room / running.length);
+  const specialistCall = input.specialistCall ?? input.call;
   const answers = await Promise.all(
-    running.map((item, i) =>
-      input.call({
+    running.map(async (item, i) => {
+      const answer = await specialistCall({
         label: `specialist ${i + 1}`,
         prompt: buildSpecialistPrompt({ ...input.framing, task: item.task }),
         schema: SPECIALIST_SCHEMA,
         budgetUsd: each,
         maxTurns: SPECIALIST_MAX_TURNS,
-      }),
-    ),
+      });
+      return { answer, source: answer.ok ? (answer.source ?? input.source) : input.source };
+    }),
   );
 
   total.escalated = true;
   total.calls += running.length;
   const taskTraces: SquadTaskTrace[] = [];
   total.taskTraces = taskTraces;
-  const source: FindingSource = { call: "squad:specialist", ...input.source };
-  for (const [i, answer] of answers.entries()) {
+  for (const [i, { answer, source: answering }] of answers.entries()) {
     const name = `specialist ${i + 1}`;
     const item = running[i]!;
+    const source: FindingSource = { call: "squad:specialist", ...answering };
     if (!answer.ok) {
       total.costUsd += answer.costUsd;
       total.specialistsCostUsd += answer.costUsd;

@@ -63,6 +63,7 @@ describe("loadConfig", () => {
       expVerifyEvidence: false,
       expQuestions: false,
       expContractTrace: false,
+      expSquadWithLenses: false,
       expObligations: false,
       adaptiveSquad: true,
       leadMaxTasks: 3,
@@ -676,10 +677,16 @@ describe("WACHIMAN_K9_PROVIDERS (local only)", () => {
     expect(loadConfig({ WACHIMAN_K9_PROVIDERS: "" }, () => {}, { local: true }).k9Providers).toBeUndefined();
   });
 
-  test("names a K9 unit that exists, once, and a provider that is accepted for K9 units", () => {
+  test("names a K9 unit that exists, once, and accepts every local provider, with #variant only for opencode", () => {
     expect(() => parseK9Providers("nope=codex:gpt-6.1-sol")).toThrow(/"nope" is not a K9 unit/);
-    expect(() => parseK9Providers("outside=claude-code:claude-opus-5-5")).toThrow(/only codex can run a K9 unit/);
-    expect(() => parseK9Providers("outside=openai:gpt-6.1-sol")).toThrow(/only codex/);
+    expect(parseK9Providers("outside=claude-code:claude-opus-5-5")).toEqual({
+      outside: { provider: "claude-code", model: "claude-opus-5-5" },
+    });
+    expect(parseK9Providers("outside=opencode:opencode-go/deepseek-v4.1-flash#high")).toEqual({
+      outside: { provider: "opencode", model: "opencode-go/deepseek-v4.1-flash#high" },
+    });
+    expect(() => parseK9Providers("outside=openai:gpt-6.1-sol")).toThrow(/not one of/);
+    expect(() => parseK9Providers("outside=codex:gpt#high")).toThrow(/#variant/);
     expect(() => parseK9Providers("outside=codex:gpt-6.1-sol,outside=codex:gpt-6.1-sol")).toThrow(/"outside" twice/);
   });
 
@@ -692,6 +699,134 @@ describe("WACHIMAN_K9_PROVIDERS (local only)", () => {
 
   test("tolerates spaces around the pairs and a trailing comma", () => {
     expect(parseK9Providers(" outside = codex:gpt-6.1-sol , ")).toEqual({ outside: { provider: "codex", model: "gpt-6.1-sol" } });
+  });
+});
+
+describe("cross-provider role settings (local only)", () => {
+  const local = (env: Record<string, string>) => {
+    const warnings: string[] = [];
+    return { config: loadConfig(env, (line) => void warnings.push(line), { local: true }), warnings };
+  };
+
+  test("WACHIMAN_VERIFIER_PROVIDER drives the verifier model, verify default and mismatch errors", () => {
+    const cross = local({ WACHIMAN_PROVIDER: "opencode", WACHIMAN_VERIFIER_PROVIDER: "claude-code" });
+    expect(cross.config).toMatchObject({
+      verifierProvider: "claude-code",
+      verifierModel: "claude-sonnet-5-5",
+      verifierModelSource: "default",
+      verify: true,
+    });
+    expect(cross.warnings).toEqual([]);
+    const codex = local({ WACHIMAN_PROVIDER: "opencode", WACHIMAN_VERIFIER_PROVIDER: "codex" });
+    expect(codex.config.verify).toBe(false);
+    expect(codex.warnings[0]).toContain("the codex provider has no default verifier model");
+    expect(() => local({ WACHIMAN_PROVIDER: "opencode", WACHIMAN_VERIFIER_PROVIDER: "codex", WACHIMAN_VERIFY: "1" })).toThrow(
+      /WACHIMAN_VERIFIER_MODEL with the codex provider/,
+    );
+    expect(() => local({ WACHIMAN_VERIFIER_PROVIDER: "nope" })).toThrow(UsageError);
+    expect(() => local({ WACHIMAN_VERIFIER_PROVIDER: "claude-code", WACHIMAN_VERIFIER_MODEL: "claude-opus-5-5#high" })).toThrow(/#variant/);
+    expect(local({ WACHIMAN_VERIFIER_MODEL: " claude-sonnet-5-5 " }).config.verifierModel).toBe("claude-sonnet-5-5");
+    expect(local({ WACHIMAN_VERIFIER_MODEL: "sonnet[1m]" }).config.verifierModel).toBe("sonnet[1m]");
+  });
+
+  test("WACHIMAN_SQUAD_SPECIALIST_* default model and effort and reject a #variant with an explicit effort", () => {
+    const defaults = local({ WACHIMAN_SQUAD_SPECIALIST_PROVIDER: "codex" });
+    expect(defaults.config.squadSpecialist).toEqual({ provider: "codex", model: "gpt-6.1-sol", effort: "high" });
+    expect(defaults.config.squadSpecialistEffortExplicit).toBeUndefined();
+    const explicit = local({
+      WACHIMAN_SQUAD_SPECIALIST_PROVIDER: "opencode",
+      WACHIMAN_SQUAD_SPECIALIST_MODEL: "opencode-go/deepseek-v4.1-flash#high",
+    });
+    expect(explicit.config.squadSpecialist).toEqual({
+      provider: "opencode",
+      model: "opencode-go/deepseek-v4.1-flash#high",
+      effort: "high",
+    });
+    const effort = local({
+      WACHIMAN_SQUAD_SPECIALIST_PROVIDER: "codex",
+      WACHIMAN_SQUAD_SPECIALIST_EFFORT: "low",
+    });
+    expect(effort.config.squadSpecialist?.effort).toBe("low");
+    expect(effort.config.squadSpecialistEffortExplicit).toBe(true);
+    expect(() =>
+      local({
+        WACHIMAN_SQUAD_SPECIALIST_PROVIDER: "opencode",
+        WACHIMAN_SQUAD_SPECIALIST_MODEL: "opencode-go/deepseek-v4.1-flash#high",
+        WACHIMAN_SQUAD_SPECIALIST_EFFORT: "high",
+      }),
+    ).toThrow(/#variant/);
+    expect(() => local({ WACHIMAN_SQUAD_SPECIALIST_PROVIDER: "codex", WACHIMAN_SQUAD_SPECIALIST_MODEL: "gpt#high" })).toThrow(/#variant/);
+    expect(() => local({ WACHIMAN_SQUAD_SPECIALIST_PROVIDER: "nope" })).toThrow(UsageError);
+    expect(() => local({ WACHIMAN_SQUAD_SPECIALIST_EFFORT: "turbo" })).toThrow(UsageError);
+  });
+
+  test("a same-provider specialist without an explicit model follows the primary model", () => {
+    const same = local({
+      WACHIMAN_PROVIDER: "codex",
+      WACHIMAN_MODEL: "gpt-6.1-sol-custom",
+      WACHIMAN_SQUAD_SPECIALIST_EFFORT: "low",
+    });
+    expect(same.config.squadSpecialist).toEqual({ provider: "codex", model: "gpt-6.1-sol-custom", effort: "low" });
+    const explicit = local({
+      WACHIMAN_PROVIDER: "codex",
+      WACHIMAN_MODEL: "gpt-6.1-sol-custom",
+      WACHIMAN_SQUAD_SPECIALIST_MODEL: "gpt-6.1-mini",
+    });
+    expect(explicit.config.squadSpecialist?.model).toBe("gpt-6.1-mini");
+    const cross = local({
+      WACHIMAN_PROVIDER: "codex",
+      WACHIMAN_MODEL: "gpt-6.1-sol-custom",
+      WACHIMAN_SQUAD_SPECIALIST_PROVIDER: "opencode",
+    });
+    expect(cross.config.squadSpecialist?.model).toBe("opencode-go/deepseek-v4.1-flash");
+    const inheritedVariant = local({
+      WACHIMAN_PROVIDER: "opencode",
+      WACHIMAN_MODEL: "opencode-go/deepseek-v4.1-flash#high",
+      WACHIMAN_SQUAD_SPECIALIST_EFFORT: "low",
+    });
+    expect(inheritedVariant.config.squadSpecialist).toEqual({
+      provider: "opencode",
+      model: "opencode-go/deepseek-v4.1-flash",
+      effort: "low",
+    });
+    expect(() =>
+      local({
+        WACHIMAN_PROVIDER: "opencode",
+        WACHIMAN_SQUAD_SPECIALIST_MODEL: "opencode-go/deepseek-v4.1-flash#high",
+        WACHIMAN_SQUAD_SPECIALIST_EFFORT: "low",
+      }),
+    ).toThrow(/#variant/);
+  });
+
+  test("non-local config trims and drops blank verifier models without the local slug check", () => {
+    const trimmed = load({ WACHIMAN_VERIFIER_MODEL: " claude-sonet-5-5:tag#v " });
+    expect(trimmed.config.verifierModel).toBe("claude-sonet-5-5:tag#v");
+    const blank = load({ WACHIMAN_VERIFIER_MODEL: "   " });
+    expect(blank.config.verifierModel).toBe("claude-sonnet-5-5");
+    expect(blank.config.verifierModelSource).toBe("default");
+  });
+
+  test("every cross-provider role variable is refused outside wachiman local", () => {
+    for (const env of [
+      { WACHIMAN_VERIFIER_PROVIDER: "codex" },
+      { WACHIMAN_SQUAD_SPECIALIST_PROVIDER: "codex" },
+      { WACHIMAN_SQUAD_SPECIALIST_MODEL: "gpt-6.1-sol" },
+      { WACHIMAN_SQUAD_SPECIALIST_EFFORT: "low" },
+      { WACHIMAN_K9_PROVIDERS: "outside=codex:gpt-6.1-sol" },
+    ]) {
+      expect(() => loadConfig(env)).toThrow(UsageError);
+      expect(() => loadConfig(env)).toThrow(/works only with `wachiman local`/);
+    }
+  });
+
+  test("WACHIMAN_EXP_SQUAD_WITH_LENSES parses in local and CI mode and rejects any other value", () => {
+    for (const mode of [load, local]) {
+      expect(mode({ WACHIMAN_EXP_SQUAD_WITH_LENSES: "1" }).config.expSquadWithLenses).toBe(true);
+      expect(mode({ WACHIMAN_EXP_SQUAD_WITH_LENSES: "true" }).config.expSquadWithLenses).toBe(true);
+      expect(mode({ WACHIMAN_EXP_SQUAD_WITH_LENSES: "0" }).config.expSquadWithLenses).toBe(false);
+      expect(mode({ WACHIMAN_EXP_SQUAD_WITH_LENSES: "false" }).config.expSquadWithLenses).toBe(false);
+      expect(() => mode({ WACHIMAN_EXP_SQUAD_WITH_LENSES: "yes" })).toThrow(UsageError);
+    }
   });
 });
 

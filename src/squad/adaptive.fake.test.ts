@@ -20,11 +20,11 @@ type Step = (request: ProviderRequest) => Partial<ProviderResult>;
 
 /** Answers by what the call is: the lead and a specialist have their own schema, everything else is a patrol call. */
 class SquadProvider implements ProviderAdapter {
-  readonly name = "fake";
   readonly requests: ProviderRequest[] = [];
   constructor(
     private readonly handlers: { patrol: Step; lead?: Step; specialist?: Step },
     readonly onlyPatrol = false,
+    readonly name = "fake",
   ) {}
   preflight() {}
   modelLabel() {
@@ -221,6 +221,12 @@ describe("the adaptive squad is on by default, off with the switch, and skipped 
     expect(options({ WACHIMAN_LENSES: "settle" }).lead).toBeUndefined();
     expect(options({ WACHIMAN_LENSES: "none" }).lead).toEqual({ maxTasks: 3 });
     expect(options({ WACHIMAN_LENSES: "" }).lead).toEqual({ maxTasks: 3 });
+  });
+
+  test("WACHIMAN_EXP_SQUAD_WITH_LENSES=1 keeps the squad beside the K9 units", () => {
+    expect(options({ WACHIMAN_LENSES: "all", WACHIMAN_EXP_SQUAD_WITH_LENSES: "1" }).lead).toEqual({ maxTasks: 3 });
+    expect(options({ WACHIMAN_LENSES: "all", WACHIMAN_EXP_SQUAD_WITH_LENSES: "true" }).lead).toEqual({ maxTasks: 3 });
+    expect(options({ WACHIMAN_LENSES: "all", WACHIMAN_EXP_SQUAD_WITH_LENSES: "0" }).lead).toBeUndefined();
   });
 
   test("the rollback prompt has no hunk ledger, so the squad runs without claims and does not crash", async () => {
@@ -521,5 +527,108 @@ describe("opting out and failing safe", () => {
     expect(provider.count("specialist")).toBe(2);
     expect(result.findings.filter((f) => f.sources?.[0]?.call === "squad:specialist")).toHaveLength(1);
     expect(result.escalation).toMatchObject({ tier: "exhaustive", escalated: true, specialists: 1, breaks: 1 });
+  });
+});
+
+describe("cross-provider squad specialists", () => {
+  const failingPatrol: Step = () => {
+    throw new Error("the specialist provider must only receive specialist calls");
+  };
+  const specialistOnly = (specialist: Step, name = "deepseek") => new SquadProvider({ patrol: failingPatrol, specialist }, false, name);
+  const fallbackUsage = { input: 100, output: 10, cacheRead: 0, cacheWrite: 0 };
+  const primaryWithSpecialist = (specialist: Step) =>
+    new SquadProvider({
+      patrol: patrolAnswer({ hunk_ledger: unprovenLedger() }),
+      lead: leadAnswer([task()]),
+      specialist,
+    });
+
+  test("runs the specialist call on the configured provider, logs its model and stamps its source", async () => {
+    const primary = new SquadProvider({ patrol: patrolAnswer({ hunk_ledger: unprovenLedger() }), lead: leadAnswer([task()]) });
+    const secondary = specialistOnly(specialistAnswer(breaks()));
+    const { deps } = coreDeps(primary);
+    const costs: NonNullable<CoreDeps["costs"]> = [];
+    deps.costs = costs;
+    deps.squadSpecialist = { provider: secondary, model: "deepseek-v4.1-flash" };
+    const result = await reviewChange(input(), options(), deps);
+    expect(primary.count("specialist")).toBe(0);
+    expect(secondary.count("specialist")).toBe(1);
+    const found = result.findings.find((f) => f.sources?.some((s) => s.call === "squad:specialist"));
+    expect(found?.sources).toEqual([{ call: "squad:specialist", provider: "deepseek", model: "deepseek-v4.1-flash" }]);
+    expect(costs.find((c) => c.label === "squad specialist 1")?.model).toBe("deepseek-v4.1-flash");
+  });
+
+  test.each([
+    [
+      "an error result",
+      () => ({ isError: true, terminalReason: "error", errorText: "down", costUsd: 0.05, turns: 1, usage: fallbackUsage }),
+    ],
+    [
+      "missing structured output",
+      () => ({ isError: false, terminalReason: "success" as const, costUsd: 0.05, turns: 1, usage: fallbackUsage }),
+    ],
+  ])("a secondary specialist with %s falls back once to primary, summing cost, usage and turns", async (_name, step) => {
+    const primary = primaryWithSpecialist(() => ({
+      structuredOutput: breaks({ title: "primary answered" }),
+      costUsd: 0.1,
+      turns: 2,
+      usage: { input: 10, output: 2, cacheRead: 0, cacheWrite: 0 },
+    }));
+    const secondary = specialistOnly(step as Step);
+    const { deps, warnings } = coreDeps(primary);
+    const costs: NonNullable<CoreDeps["costs"]> = [];
+    deps.costs = costs;
+    deps.squadSpecialist = { provider: secondary, model: "deepseek-v4.1-flash" };
+    const result = await reviewChange(input(), options(), deps);
+    expect(secondary.count("specialist")).toBe(1);
+    expect(primary.count("specialist")).toBe(1);
+    const secondaryRequest = secondary.of("specialist")[0];
+    const fallbackRequest = primary.of("specialist")[0];
+    expect(fallbackRequest.maxBudgetUsd).toBeCloseTo((secondaryRequest.maxBudgetUsd ?? 0) - 0.05);
+    expect(result.findings.find((f) => f.title === "primary answered")?.sources).toEqual([
+      { call: "squad:specialist", provider: "fake", model: options().model },
+    ]);
+    expect(result.escalation?.costUsd).toBeCloseTo(0.25);
+    expect(result.execution.usage).toMatchObject({ input: 110, output: 12 });
+    expect(costs.filter((c) => c.label === "squad specialist 1").map((c) => c.model)).toEqual(["deepseek-v4.1-flash", options().model]);
+    expect(warnings.some((w) => w.includes("falling back to fake"))).toBe(true);
+  });
+
+  test("never falls back when the secondary specialist stopped on budget", async () => {
+    const primary = new SquadProvider({ patrol: patrolAnswer({ hunk_ledger: unprovenLedger() }), lead: leadAnswer([task()]) });
+    const secondary = specialistOnly(() => ({ isError: false, terminalReason: "budget", costUsd: 0.05 }));
+    const { deps, warnings } = coreDeps(primary);
+    deps.squadSpecialist = { provider: secondary, model: "deepseek-v4.1-flash" };
+    const result = await reviewChange(input(), options(), deps);
+    expect(secondary.count("specialist")).toBe(1);
+    expect(primary.count("specialist")).toBe(0);
+    expect(result.findings.filter((f) => f.sources?.some((s) => s.call === "squad:specialist"))).toHaveLength(0);
+    expect(warnings.some((w) => w.includes("falling back"))).toBe(false);
+  });
+
+  test("a secondary specialist that throws is charged its full budget and is not retried", async () => {
+    const primary = new SquadProvider({ patrol: patrolAnswer({ hunk_ledger: unprovenLedger() }), lead: leadAnswer([task()]) });
+    const secondary = specialistOnly(() => {
+      throw new Error("the specialist process died");
+    });
+    const { deps, warnings } = coreDeps(primary);
+    deps.squadSpecialist = { provider: secondary, model: "deepseek-v4.1-flash" };
+    const result = await reviewChange(input(), options(), deps);
+    expect(secondary.count("specialist")).toBe(1);
+    expect(primary.count("specialist")).toBe(0);
+    expect(result.findings.filter((f) => f.sources?.some((s) => s.call === "squad:specialist"))).toHaveLength(0);
+    expect(warnings.some((w) => w.includes("no budget left to fall back"))).toBe(true);
+  });
+
+  test("skips the fallback when the failed cost leaves less than the minimum batch budget", async () => {
+    const primary = primaryWithSpecialist(specialistAnswer());
+    const secondary = specialistOnly(() => ({ isError: true, terminalReason: "error", errorText: "down", costUsd: 0.08 }));
+    const { deps, warnings } = coreDeps(primary);
+    deps.squadSpecialist = { provider: secondary, model: "deepseek-v4.1-flash" };
+    const result = await reviewChange(input(), options({}, { totalBudgetUsd: 0.31 }), deps);
+    expect(secondary.count("specialist")).toBe(1);
+    expect(primary.count("specialist")).toBe(0);
+    expect(warnings.some((w) => w.includes("no budget left to fall back"))).toBe(true);
+    expect(result.escalation?.specialists).toBe(0);
   });
 });

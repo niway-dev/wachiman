@@ -22,6 +22,7 @@ import { DEFAULT_MAX_DEPTH, localFiles } from "./connectors/local-git";
 import {
   applyAdaptiveEffort,
   interruptible,
+  K9_CODEX_CALL_TIMEOUT_S,
   LOCAL_FLAGS,
   localProviderAllowed,
   localUsage,
@@ -1055,7 +1056,29 @@ echo '{"type":"turn.completed","usage":{"input_tokens":1000,"cached_input_tokens
       expect(s.calls().length).toBeGreaterThan(1);
     }, 60_000);
 
-    test("WACHIMAN_K9_PROVIDERS without a signed-in codex stops before any review call", () => {
+    test("a codex primary with a managed Claude verifier keeps the default profile label", () => {
+      const repo = branchRepo();
+      const s = stubs("ok", repo.dir);
+      codexStub(s.bin);
+      const home = temp("wachiman-home-");
+      mkdirSync(join(home, ".wachiman", "claude-isolated"), { recursive: true });
+      const out = runCli(["local", "--repo-dir", repo.dir, "--format", "json", "--profile", "isolated"], {
+        PATH: `${s.bin}:${process.env.PATH ?? ""}`,
+        HOME: home,
+        USER: "dev",
+        WACHIMAN_PROVIDER: "codex",
+        WACHIMAN_VERIFY: "1",
+        WACHIMAN_VERIFIER_PROVIDER: "claude-code",
+        WACHIMAN_EXP_PROMPT: "v1",
+        WACHIMAN_CONTEXT_GRAPH: "0",
+        CODEX_HOME: signedIn(),
+      });
+      expect(out.code).toBe(0);
+      expect(out.stderr).toContain("roles: verifier on claude-code (claude-sonnet-5-5)");
+      expect(JSON.parse(out.stdout).provider.profile).toBe("default");
+    }, 60_000);
+
+    test("WACHIMAN_K9_PROVIDERS without a signed-in codex degrades the unit to primary in warn mode", () => {
       const repo = branchRepo();
       const s = stubs("ok", repo.dir);
       const readCodex = codexStub(s.bin);
@@ -1070,7 +1093,32 @@ echo '{"type":"turn.completed","usage":{"input_tokens":1000,"cached_input_tokens
         WACHIMAN_K9_PROVIDERS: "outside=codex:gpt-6.1-sol",
         CODEX_HOME: temp("wachiman-codex-home-"),
       });
-      expect(out.code).not.toBe(0);
+      expect(out.code).toBe(0);
+      expect(out.stderr).toContain("warning: k9 unit outside on codex is unavailable");
+      expect(out.stderr).toContain("it runs on claude-code");
+      expect(out.stderr).not.toContain("k9 providers:");
+      expect(readCodex("calls")).toBeUndefined();
+      expect(s.calls().length).toBeGreaterThan(1);
+    }, 30_000);
+
+    test("WACHIMAN_K9_PROVIDERS without a signed-in codex fails as a usage error when unavailable handling is fail", () => {
+      const repo = branchRepo();
+      const s = stubs("ok", repo.dir);
+      const readCodex = codexStub(s.bin);
+      const out = runCli(["local", "--repo-dir", repo.dir, "--format", "json"], {
+        PATH: `${s.bin}:${process.env.PATH ?? ""}`,
+        HOME: temp("wachiman-home-"),
+        USER: "dev",
+        WACHIMAN_VERIFY: "0",
+        WACHIMAN_EXP_PROMPT: "v1",
+        WACHIMAN_CONTEXT_GRAPH: "0",
+        WACHIMAN_LENSES: "all",
+        WACHIMAN_K9_PROVIDERS: "outside=codex:gpt-6.1-sol",
+        WACHIMAN_ON_PROVIDER_UNAVAILABLE: "fail",
+        CODEX_HOME: temp("wachiman-codex-home-"),
+      });
+      expect(out.code).toBe(2);
+      expect(out.stderr).toContain("k9 unit outside on codex is unavailable");
       expect(out.stderr).toContain("codex is not signed in");
       expect(readCodex("calls")).toBeUndefined();
       expect(s.calls().filter((line) => line !== "--version")).toEqual([]);
@@ -2938,6 +2986,426 @@ describe("opencode local wiring", () => {
     expect(next.effortAuto).toBeUndefined();
     expect(seen).toEqual(["low"]);
     expect(lines).toEqual(["effort: low (auto: small PR, 4 production lines); verifier effort: low"]);
+  });
+});
+
+describe("cross-provider local roles (AC1-AC5)", () => {
+  const roleStub = (name: string, fail = false) => {
+    const state = { preflights: 0, efforts: [] as Effort[] };
+    const provider: ProviderAdapter = {
+      name,
+      auth: "subscription",
+      preflight: () => {
+        state.preflights++;
+        if (fail) throw new Error(`${name} is not signed in`);
+      },
+      setEffort: (effort) => void state.efforts.push(effort),
+      modelLabel: () => `${name} model`,
+      leaksSecret: () => false,
+      run: async () => {
+        throw new Error("not called");
+      },
+    };
+    return { provider, state };
+  };
+  const claudeSpawn = (_binary: string, args: string[]) => ({
+    status: 0,
+    stdout: args[0] === "--version" ? "2.1.0" : JSON.stringify({ authMethod: "claude.ai" }),
+    stderr: "",
+  });
+
+  test("opencode primary with a claude-code verifier resolves the Claude account once and allows --profile", () => {
+    const repo = branchRepo();
+    const seen: { name: string; model: string; effort: string; auth?: string }[] = [];
+    const stderr: string[] = [];
+    let spawns = 0;
+    const session = openLocalSession({
+      profile: "default",
+      verify: undefined,
+      reviewRoles: true,
+      repoDir: repo.dir,
+      env: {
+        WACHIMAN_PROVIDER: "opencode",
+        WACHIMAN_VERIFIER_PROVIDER: "claude-code",
+        WACHIMAN_HOME: temp("wachiman-home-"),
+      },
+      stderr: (line) => void stderr.push(line),
+      deps: {
+        spawn: (_binary, args) => {
+          spawns++;
+          return claudeSpawn(_binary, args);
+        },
+        getProvider: (name, options) => {
+          seen.push({ name, model: options.model, effort: options.effort, auth: options.auth });
+          return roleStub(name).provider;
+        },
+      },
+    });
+    expect(seen).toEqual([
+      { name: "opencode", model: "opencode-go/deepseek-v4.1-flash", effort: "high", auth: "subscription" },
+      { name: "claude-code", model: "claude-sonnet-5-5", effort: "medium", auth: "subscription" },
+    ]);
+    expect(spawns).toBe(2);
+    expect(session.verifier?.name).toBe("claude-code");
+    expect(session.config.verify).toBe(true);
+    expect(stderr).toContain("roles: verifier on claude-code (claude-sonnet-5-5)");
+  });
+
+  test("opencode primary with a claude-code verifier refuses ANTHROPIC_API_KEY before building any adapter", () => {
+    const repo = branchRepo();
+    let built = 0;
+    expect(() =>
+      openLocalSession({
+        verify: undefined,
+        repoDir: repo.dir,
+        reviewRoles: true,
+        env: {
+          WACHIMAN_PROVIDER: "opencode",
+          WACHIMAN_VERIFIER_PROVIDER: "claude-code",
+          ANTHROPIC_API_KEY: "sk-ant-test",
+        },
+        stderr: () => {},
+        deps: {
+          getProvider: (name) => {
+            built++;
+            return roleStub(name).provider;
+          },
+        },
+      }),
+    ).toThrow(SUBSCRIPTION_KEY_REFUSAL);
+    expect(built).toBe(0);
+  });
+
+  test("auxiliary preflight failures degrade per the table in warn mode and exit 2 in fail mode", () => {
+    const repo = branchRepo();
+    const baseEnv = {
+      WACHIMAN_PROVIDER: "opencode",
+      WACHIMAN_VERIFY: "1",
+      WACHIMAN_VERIFIER_PROVIDER: "codex",
+      WACHIMAN_VERIFIER_MODEL: "gpt-6.1-sol",
+      WACHIMAN_SQUAD_SPECIALIST_PROVIDER: "antigravity",
+      WACHIMAN_SQUAD_SPECIALIST_MODEL: "gemini-4-neon",
+      WACHIMAN_K9_PROVIDERS: "outside=codex:gpt-6.1-sol",
+    };
+    const stderr: string[] = [];
+    const failing = new Set(["codex", "antigravity"]);
+    const session = openLocalSession({
+      verify: undefined,
+      repoDir: repo.dir,
+      reviewRoles: true,
+      env: baseEnv,
+      stderr: (line) => void stderr.push(line),
+      deps: { getProvider: (name) => roleStub(name, failing.has(name)).provider },
+    });
+    expect(session.verifier?.name).toBe("opencode");
+    expect(session.config.verifierProvider).toBeUndefined();
+    expect(session.config.verifierModel).toBe("opencode-go/deepseek-v4.1-flash");
+    expect(session.squadSpecialist).toBeUndefined();
+    expect(session.k9Providers?.size).toBe(0);
+    expect(stderr).toContain("warning: verifier on codex is unavailable (codex is not signed in); running the verifier on opencode.");
+    expect(stderr).toContain(
+      "warning: squad specialist on antigravity is unavailable (antigravity is not signed in); specialists run on opencode.",
+    );
+    expect(stderr).toContain("warning: k9 unit outside on codex is unavailable (codex is not signed in); it runs on opencode.");
+    expect(stderr.join("\n")).not.toContain("roles:");
+
+    for (const env of [
+      { ...baseEnv, WACHIMAN_VERIFIER_PROVIDER: "codex", WACHIMAN_K9_PROVIDERS: undefined },
+      { ...baseEnv, WACHIMAN_VERIFIER_PROVIDER: undefined, WACHIMAN_K9_PROVIDERS: undefined },
+      { ...baseEnv, WACHIMAN_VERIFIER_PROVIDER: undefined, WACHIMAN_SQUAD_SPECIALIST_PROVIDER: undefined },
+    ]) {
+      expect(() =>
+        openLocalSession({
+          verify: undefined,
+          repoDir: repo.dir,
+          reviewRoles: true,
+          env: {
+            ...Object.fromEntries(Object.entries(env).filter(([, value]) => value !== undefined)),
+            WACHIMAN_ON_PROVIDER_UNAVAILABLE: "fail",
+          },
+          stderr: () => {},
+          deps: { getProvider: (name) => roleStub(name, failing.has(name)).provider },
+        }),
+      ).toThrow(UsageError);
+    }
+  });
+
+  test("a same-provider verifier preflight failure is not degraded", () => {
+    const repo = branchRepo();
+    const stderr: string[] = [];
+    let built = 0;
+    let failure: unknown;
+    try {
+      openLocalSession({
+        verify: true,
+        repoDir: repo.dir,
+        env: { WACHIMAN_PROVIDER: "opencode", WACHIMAN_VERIFY: "1" },
+        stderr: (line) => void stderr.push(line),
+        deps: {
+          getProvider: (name) => {
+            built++;
+            return roleStub(name, built === 2).provider;
+          },
+        },
+      });
+    } catch (error) {
+      failure = error;
+    }
+    expect(failure).toBeInstanceOf(Error);
+    expect(failure).not.toBeInstanceOf(UsageError);
+    expect((failure as Error).message).toContain("opencode is not signed in");
+    expect(built).toBe(2);
+    expect(stderr.join("\n")).not.toContain("warning: verifier");
+  });
+
+  test("ignoring cross-provider roles keeps verify and the verifier model on the primary", () => {
+    const repo = branchRepo();
+    const seen: { name: string; model: string }[] = [];
+    const session = openLocalSession({
+      verify: undefined,
+      repoDir: repo.dir,
+      env: { WACHIMAN_PROVIDER: "opencode", WACHIMAN_VERIFIER_PROVIDER: "claude-code" },
+      stderr: () => {},
+      deps: {
+        getProvider: (name, options) => {
+          seen.push({ name, model: options.model });
+          return roleStub(name).provider;
+        },
+      },
+    });
+    expect(seen).toEqual([
+      { name: "opencode", model: "opencode-go/deepseek-v4.1-flash" },
+      { name: "opencode", model: "opencode-go/deepseek-v4.1-flash" },
+    ]);
+    expect(session.verifier?.name).toBe("opencode");
+  });
+
+  test("without reviewRoles the auxiliary roles are ignored with one note", () => {
+    const repo = branchRepo();
+    const seen: string[] = [];
+    const stderr: string[] = [];
+    const session = openLocalSession({
+      verify: false,
+      repoDir: repo.dir,
+      env: {
+        WACHIMAN_PROVIDER: "opencode",
+        WACHIMAN_VERIFY: "0",
+        WACHIMAN_VERIFIER_PROVIDER: "codex",
+        WACHIMAN_SQUAD_SPECIALIST_PROVIDER: "antigravity",
+        WACHIMAN_K9_PROVIDERS: "outside=codex:gpt-6.1-sol",
+      },
+      stderr: (line) => void stderr.push(line),
+      deps: {
+        getProvider: (name) => {
+          seen.push(name);
+          return roleStub(name).provider;
+        },
+      },
+    });
+    expect(seen).toEqual(["opencode"]);
+    expect(stderr).toContain("note: cross-provider review roles are not used here: they run only in wachiman local.");
+    expect(session.verifier).toBeUndefined();
+    expect(session.squadSpecialist).toBeUndefined();
+    expect(session.k9Providers).toBeUndefined();
+  });
+
+  test("applyAdaptiveEffort updates the squad specialist effort unless it was explicit", () => {
+    const config = loadConfig(
+      { WACHIMAN_PROVIDER: "opencode", WACHIMAN_EFFORT: "auto", WACHIMAN_SQUAD_SPECIALIST_PROVIDER: "codex" },
+      () => {},
+      { local: true },
+    );
+    const provider = roleStub("opencode");
+    const specialist = roleStub("codex");
+    const next = applyAdaptiveEffort(
+      config,
+      [{ filename: "src/a.ts", additions: 4, deletions: 0 }],
+      undefined,
+      { provider: provider.provider, squadSpecialist: { provider: specialist.provider, model: "gpt-6.1-sol" } },
+      () => {},
+    );
+    expect(next.squadSpecialist?.effort).toBe("low");
+    expect(specialist.state.efforts).toEqual(["low"]);
+
+    const explicit = loadConfig(
+      {
+        WACHIMAN_PROVIDER: "opencode",
+        WACHIMAN_EFFORT: "auto",
+        WACHIMAN_SQUAD_SPECIALIST_PROVIDER: "codex",
+        WACHIMAN_SQUAD_SPECIALIST_EFFORT: "high",
+      },
+      () => {},
+      { local: true },
+    );
+    const explicitProvider = roleStub("opencode");
+    const explicitSpecialist = roleStub("codex");
+    const explicitNext = applyAdaptiveEffort(
+      explicit,
+      [{ filename: "src/a.ts", additions: 4, deletions: 0 }],
+      undefined,
+      { provider: explicitProvider.provider, squadSpecialist: { provider: explicitSpecialist.provider, model: "gpt-6.1-sol" } },
+      () => {},
+    );
+    expect(explicitNext.squadSpecialist?.effort).toBe("high");
+    expect(explicitSpecialist.state.efforts).toEqual([]);
+  });
+
+  test("K9_CODEX_CALL_TIMEOUT_S applies only to codex K9 units", () => {
+    const repo = branchRepo();
+    const seen: string[] = [];
+    const session = openLocalSession({
+      verify: false,
+      repoDir: repo.dir,
+      reviewRoles: true,
+      env: {
+        WACHIMAN_PROVIDER: "opencode",
+        WACHIMAN_VERIFY: "0",
+        WACHIMAN_CALL_TIMEOUT_S: "1000",
+        WACHIMAN_K9_PROVIDERS: "outside=opencode:opencode-go/deepseek-v4.1-flash#high,twice=codex:gpt-6.1-sol",
+      },
+      stderr: () => {},
+      deps: {
+        getProvider: (name) => {
+          seen.push(name);
+          return roleStub(name).provider;
+        },
+      },
+    });
+    expect(session.k9Providers?.get("outside")?.limits).toMatchObject({
+      model: "opencode-go/deepseek-v4.1-flash#high",
+      callTimeoutS: 1000,
+    });
+    expect(session.k9Providers?.get("twice")?.limits.callTimeoutS).toBe(K9_CODEX_CALL_TIMEOUT_S);
+    expect(seen).toEqual(["opencode", "opencode", "codex"]);
+  });
+
+  test("a role model that does not fit its provider is refused before building any adapter", () => {
+    const repo = branchRepo();
+    let built = 0;
+    expect(() =>
+      openLocalSession({
+        verify: false,
+        repoDir: repo.dir,
+        reviewRoles: true,
+        env: {
+          WACHIMAN_PROVIDER: "opencode",
+          WACHIMAN_VERIFY: "0",
+          WACHIMAN_SQUAD_SPECIALIST_PROVIDER: "opencode",
+          WACHIMAN_SQUAD_SPECIALIST_MODEL: "claude-sonnet-5-5",
+        },
+        stderr: () => {},
+        deps: {
+          getProvider: (name) => {
+            built++;
+            return roleStub(name).provider;
+          },
+        },
+      }),
+    ).toThrow(/WACHIMAN_SQUAD_SPECIALIST_MODEL/);
+    expect(built).toBe(0);
+  });
+
+  test("claude-code roles accept explicit model ids outside the cost-table families", () => {
+    const repo = branchRepo();
+    const seen: { name: string; model: string }[] = [];
+    const session = openLocalSession({
+      verify: undefined,
+      repoDir: repo.dir,
+      reviewRoles: true,
+      env: {
+        WACHIMAN_PROVIDER: "opencode",
+        WACHIMAN_VERIFIER_PROVIDER: "claude-code",
+        WACHIMAN_VERIFIER_MODEL: "claude-fable-5-1",
+        WACHIMAN_SQUAD_SPECIALIST_PROVIDER: "claude-code",
+        WACHIMAN_SQUAD_SPECIALIST_MODEL: "claude-fable-5-2",
+        WACHIMAN_K9_PROVIDERS: "outside=claude-code:claude-fable-5-3",
+        WACHIMAN_HOME: temp("wachiman-home-"),
+      },
+      stderr: () => {},
+      deps: {
+        spawn: (_binary, args) => claudeSpawn(_binary, args),
+        getProvider: (name, options) => {
+          seen.push({ name, model: options.model });
+          return roleStub(name).provider;
+        },
+      },
+    });
+    expect(seen).toEqual([
+      { name: "opencode", model: "opencode-go/deepseek-v4.1-flash" },
+      { name: "claude-code", model: "claude-fable-5-1" },
+      { name: "claude-code", model: "claude-fable-5-2" },
+      { name: "claude-code", model: "claude-fable-5-3" },
+    ]);
+    expect(session.verifier?.name).toBe("claude-code");
+    expect(session.squadSpecialist?.model).toBe("claude-fable-5-2");
+    expect(session.k9Providers?.get("outside")?.limits.model).toBe("claude-fable-5-3");
+  });
+
+  test("a same-provider verifier model keeps the old permissive check", () => {
+    const repo = branchRepo();
+    const seen: string[] = [];
+    const session = openLocalSession({
+      verify: undefined,
+      repoDir: repo.dir,
+      reviewRoles: true,
+      env: { WACHIMAN_PROVIDER: "opencode", WACHIMAN_VERIFIER_MODEL: "openrouter/foo" },
+      stderr: () => {},
+      deps: {
+        getProvider: (name, options) => {
+          seen.push(options.model);
+          return roleStub(name).provider;
+        },
+      },
+    });
+    expect(session.verifier?.name).toBe("opencode");
+    expect(seen).toEqual(["opencode-go/deepseek-v4.1-flash", "openrouter/foo"]);
+  });
+
+  test("a squad specialist is not opened when K9 lenses skip the squad without the experiment flag", () => {
+    const repo = branchRepo();
+    const seen: string[] = [];
+    const skipped = openLocalSession({
+      verify: false,
+      repoDir: repo.dir,
+      reviewRoles: true,
+      env: {
+        WACHIMAN_PROVIDER: "opencode",
+        WACHIMAN_VERIFY: "0",
+        WACHIMAN_LENSES: "all",
+        WACHIMAN_SQUAD_SPECIALIST_PROVIDER: "codex",
+      },
+      stderr: () => {},
+      deps: {
+        getProvider: (name) => {
+          seen.push(name);
+          return roleStub(name).provider;
+        },
+      },
+    });
+    expect(skipped.squadSpecialist).toBeUndefined();
+    expect(seen).toEqual(["opencode"]);
+    const ranSeen: string[] = [];
+    const ran = openLocalSession({
+      verify: false,
+      repoDir: repo.dir,
+      reviewRoles: true,
+      env: {
+        WACHIMAN_PROVIDER: "opencode",
+        WACHIMAN_VERIFY: "0",
+        WACHIMAN_LENSES: "all",
+        WACHIMAN_EXP_SQUAD_WITH_LENSES: "1",
+        WACHIMAN_SQUAD_SPECIALIST_PROVIDER: "codex",
+      },
+      stderr: () => {},
+      deps: {
+        getProvider: (name) => {
+          ranSeen.push(name);
+          return roleStub(name).provider;
+        },
+      },
+    });
+    expect(ran.squadSpecialist?.model).toBe("gpt-6.1-sol");
+    expect(ranSeen).toEqual(["opencode", "codex"]);
   });
 });
 

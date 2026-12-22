@@ -319,10 +319,30 @@ export interface EngineConfig {
    * primary provider. Set in a CI run, it is refused.
    */
   k9Providers?: Record<string, K9ProviderSetting>;
+  /** `WACHIMAN_VERIFIER_PROVIDER`, local only: the verifier's provider; absent means the primary provider. */
+  verifierProvider?: ProviderName;
+  /** `WACHIMAN_SQUAD_SPECIALIST_*`, local only: the adaptive squad's specialist provider, model and effort. */
+  squadSpecialist?: RoleProviderSetting;
+  /** Set when `WACHIMAN_SQUAD_SPECIALIST_MODEL` named the specialist's model: a same-provider specialist otherwise follows the primary. */
+  squadSpecialistModelExplicit?: true;
+  /** Set when `WACHIMAN_SQUAD_SPECIALIST_EFFORT` named the specialist's effort: an `auto` effort then leaves it alone. */
+  squadSpecialistEffortExplicit?: true;
+  /** `WACHIMAN_EXP_SQUAD_WITH_LENSES`: the adaptive squad runs beside `WACHIMAN_LENSES` K9 units when set. */
+  expSquadWithLenses: boolean;
 }
 
+export type ProviderName = (typeof PROVIDER_NAMES)[number];
+
+export interface RoleProviderSetting {
+  provider: ProviderName;
+  model: string;
+  effort?: Effort;
+}
+
+export const MODEL_SLUG_PATTERN = /^[A-Za-z0-9._/#-]+$/;
+
 export interface K9ProviderSetting {
-  provider: (typeof PROVIDER_NAMES)[number];
+  provider: ProviderName;
   model: string;
 }
 
@@ -458,10 +478,29 @@ export function removedSettingNotices(env: Env): string[] {
   return notices;
 }
 
+/** A role's provider must be one of the four local providers. */
+function readRoleProvider(name: string, raw: string): ProviderName {
+  if (!(PROVIDER_NAMES as readonly string[]).includes(raw)) {
+    throw new UsageError(`${name} must be one of ${PROVIDER_NAMES.join(", ")}, got "${raw}".`);
+  }
+  return raw as ProviderName;
+}
+
+/** A role's model slug: `/`, `_`, `.`, `-` and `#` are accepted, with `#variant` only for OpenCode. */
+export function checkRoleModel(name: string, provider: ProviderName, model: string): void {
+  if (!MODEL_SLUG_PATTERN.test(model)) {
+    throw new UsageError(`${name} must be a model slug such as opencode-go/deepseek-v4.1-flash, got "${model}".`);
+  }
+  if (provider !== "opencode" && model.includes("#")) {
+    throw new UsageError(`${name}: "${model}" carries a #variant, which only opencode accepts.`);
+  }
+}
+
 /**
  * `WACHIMAN_K9_PROVIDERS`: comma-separated `unit=provider:model` pairs, such as
- * `outside=codex:gpt-6.1-sol,twice=codex:gpt-6.1-sol`. Only `codex` is accepted (docs/features/codex-provider.md). Each unit
- * may appear once; the unit ids are the K9 units of `lenses.ts`.
+ * `outside=codex:gpt-6.1-sol,twice=opencode:opencode-go/deepseek-v4.1-flash#high`. Every local provider is accepted
+ * (docs/features/codex-provider.md); `#variant` is accepted only for `opencode`. Each unit may appear once; the unit ids
+ * are the K9 units of `lenses.ts`.
  */
 export function parseK9Providers(raw: string): Record<string, K9ProviderSetting> {
   const pairs = raw
@@ -472,30 +511,47 @@ export function parseK9Providers(raw: string): Record<string, K9ProviderSetting>
   const unitIds = K9_UNITS.map((unit) => unit.id);
   const out: Record<string, K9ProviderSetting> = {};
   for (const pair of pairs) {
-    const match = /^([a-z]+)\s*=\s*([a-z-]+)\s*:\s*([A-Za-z0-9._-]+)$/.exec(pair);
+    const match = /^([a-z]+)\s*=\s*([a-z-]+)\s*:\s*([A-Za-z0-9._/#-]+)$/.exec(pair);
     if (!match)
       throw new UsageError(`${K9_PROVIDERS_ENV} takes unit=provider:model pairs, such as outside=codex:gpt-6.1-sol; got "${pair}".`);
     const [, unit, provider, model] = match;
     if (!unitIds.includes(unit))
       throw new UsageError(`${K9_PROVIDERS_ENV}: "${unit}" is not a K9 unit; the units are ${unitIds.join(", ")}.`);
-    if (provider !== "codex") {
-      throw new UsageError(`${K9_PROVIDERS_ENV}: only codex can run a K9 unit on another provider; "${provider}" is not supported.`);
+    if (!(PROVIDER_NAMES as readonly string[]).includes(provider)) {
+      throw new UsageError(`${K9_PROVIDERS_ENV}: "${provider}" is not one of ${PROVIDER_NAMES.join(", ")}.`);
     }
+    const roleProvider = provider as ProviderName;
+    checkRoleModel(K9_PROVIDERS_ENV, roleProvider, model);
     if (Object.hasOwn(out, unit)) throw new UsageError(`${K9_PROVIDERS_ENV} names the K9 unit "${unit}" twice.`);
-    out[unit] = { provider, model };
+    out[unit] = { provider: roleProvider, model };
   }
   return out;
 }
 
-/** `options.local` is true only from `openLocalSession`; any other caller refuses `WACHIMAN_K9_PROVIDERS` (docs/features/codex-provider.md). */
+/** `options.local` is true only from `openLocalSession`; any other caller refuses cross-provider role variables. */
 export function loadConfig(env: Env, warn: (line: string) => void = console.error, options: { local?: boolean } = {}): EngineConfig {
   for (const notice of removedSettingNotices(env)) warn(notice);
   const get = (name: string) => readSetting(env, name);
+  const roleEnv = (name: string) => get(name)?.trim() || undefined;
   const k9ProvidersRaw = env[K9_PROVIDERS_ENV]?.trim() || undefined;
-  if (k9ProvidersRaw !== undefined && !options.local) {
-    throw new UsageError(
-      `${K9_PROVIDERS_ENV} works only with \`wachiman local\`: a CI review stays on one provider and one key. Unset it for this run.`,
-    );
+  const verifierProviderRaw = roleEnv("VERIFIER_PROVIDER");
+  const squadProviderRaw = roleEnv("SQUAD_SPECIALIST_PROVIDER");
+  const squadModelRaw = roleEnv("SQUAD_SPECIALIST_MODEL");
+  const squadEffortRaw = roleEnv("SQUAD_SPECIALIST_EFFORT");
+  if (!options.local) {
+    for (const [name, raw] of [
+      [K9_PROVIDERS_ENV, k9ProvidersRaw],
+      ["WACHIMAN_VERIFIER_PROVIDER", verifierProviderRaw],
+      ["WACHIMAN_SQUAD_SPECIALIST_PROVIDER", squadProviderRaw],
+      ["WACHIMAN_SQUAD_SPECIALIST_MODEL", squadModelRaw],
+      ["WACHIMAN_SQUAD_SPECIALIST_EFFORT", squadEffortRaw],
+    ] as const) {
+      if (raw !== undefined) {
+        throw new UsageError(
+          `${name} works only with \`wachiman local\`: a CI review stays on one provider and one key. Unset it for this run.`,
+        );
+      }
+    }
   }
   const number = (name: string, fallback: number, integer = false) => {
     const raw = get(name);
@@ -508,13 +564,48 @@ export function loadConfig(env: Env, warn: (line: string) => void = console.erro
   };
   const provider = get("PROVIDER") ?? "claude-code";
   const effort = readEffort(env, provider, options.local === true, warn);
+  const modelFromEnv = get("MODEL");
+  const primaryModel = modelFromEnv ?? DEFAULT_MODELS[provider as keyof typeof DEFAULT_MODELS] ?? DEFAULT_MODELS["claude-code"];
+  const verifierProvider =
+    verifierProviderRaw === undefined ? undefined : readRoleProvider("WACHIMAN_VERIFIER_PROVIDER", verifierProviderRaw);
+  const effectiveVerifierProvider = verifierProvider ?? (provider as ProviderName);
+  let squadSpecialist: RoleProviderSetting | undefined;
+  let squadSpecialistModelExplicit: true | undefined;
+  let squadSpecialistEffortExplicit: true | undefined;
+  if (squadProviderRaw !== undefined || squadModelRaw !== undefined || squadEffortRaw !== undefined) {
+    const specialistProvider =
+      squadProviderRaw === undefined
+        ? readRoleProvider("WACHIMAN_PROVIDER", provider)
+        : readRoleProvider("WACHIMAN_SQUAD_SPECIALIST_PROVIDER", squadProviderRaw);
+    if (squadModelRaw !== undefined) checkRoleModel("WACHIMAN_SQUAD_SPECIALIST_MODEL", specialistProvider, squadModelRaw);
+    const inherited = squadModelRaw === undefined && specialistProvider === provider;
+    const inheritedModel = inherited ? primaryModel : DEFAULT_MODELS[specialistProvider];
+    // Inherited #variant stripping: see docs/features/adaptive-squad.md ("Role routing").
+    const specialistModel =
+      squadModelRaw ??
+      (inherited && squadEffortRaw !== undefined && inheritedModel.includes("#") ? inheritedModel.split("#", 1)[0]! : inheritedModel);
+    let specialistEffort = effort.value;
+    if (squadEffortRaw !== undefined) {
+      if (!(EFFORTS as readonly string[]).includes(squadEffortRaw)) {
+        throw new UsageError(`WACHIMAN_SQUAD_SPECIALIST_EFFORT must be one of ${EFFORTS.join(", ")}, got "${squadEffortRaw}".`);
+      }
+      if (specialistModel.includes("#")) {
+        throw new UsageError(
+          `WACHIMAN_SQUAD_SPECIALIST_MODEL "${specialistModel}" carries a #variant, so WACHIMAN_SQUAD_SPECIALIST_EFFORT cannot also be set.`,
+        );
+      }
+      specialistEffort = squadEffortRaw as Effort;
+      squadSpecialistEffortExplicit = true;
+    }
+    if (squadModelRaw !== undefined) squadSpecialistModelExplicit = true;
+    squadSpecialist = { provider: specialistProvider, model: specialistModel, effort: specialistEffort };
+  }
   const mode = readMode(env, warn);
   const ranker = readRanker(env, warn);
   const onProviderUnavailable = get("ON_PROVIDER_UNAVAILABLE") ?? "warn";
   if (onProviderUnavailable !== "warn" && onProviderUnavailable !== "fail") {
     throw new UsageError(`WACHIMAN_ON_PROVIDER_UNAVAILABLE must be warn or fail, got "${onProviderUnavailable}".`);
   }
-  const modelFromEnv = get("MODEL");
   const dryRun = get("DRY_RUN") === "1";
   const fullReview = get("FULL_REVIEW") === "1";
   if (fullReview && !dryRun) {
@@ -540,18 +631,22 @@ export function loadConfig(env: Env, warn: (line: string) => void = console.erro
   if (!(EFFORTS as readonly string[]).includes(verifierEffortRaw)) {
     throw new UsageError(`WACHIMAN_VERIFIER_EFFORT must be one of ${EFFORTS.join(", ")}, got "${verifierEffortRaw}".`);
   }
-  const verifierModelFromEnv = get("VERIFIER_MODEL");
-  const verifierModel = verifierModelFromEnv ?? DEFAULT_VERIFIER_MODELS[provider as keyof typeof DEFAULT_VERIFIER_MODELS];
+  const verifierModelFromEnv = get("VERIFIER_MODEL")?.trim() || undefined;
+  // The slug check is for the new cross-provider role routing; an existing same-provider verifier model keeps its old shape rules.
+  if (options.local && verifierProvider !== undefined && verifierModelFromEnv !== undefined) {
+    checkRoleModel("WACHIMAN_VERIFIER_MODEL", effectiveVerifierProvider as ProviderName, verifierModelFromEnv);
+  }
+  const verifierModel = verifierModelFromEnv ?? (DEFAULT_VERIFIER_MODELS as Partial<Record<string, string>>)[effectiveVerifierProvider];
   const verifyAsked = verifyRaw === "1" || verifyRaw === "true";
   const verify = verifyRaw === undefined ? verifierModel !== undefined : verifyAsked;
   if (verifyRaw === undefined && verifierModel === undefined) {
     warn(
-      `Verification stays off: the ${provider} provider has no default verifier model. Set WACHIMAN_VERIFIER_MODEL to turn it on, or WACHIMAN_VERIFY=0 to silence this notice.`,
+      `Verification stays off: the ${effectiveVerifierProvider} provider has no default verifier model. Set WACHIMAN_VERIFIER_MODEL to turn it on, or WACHIMAN_VERIFY=0 to silence this notice.`,
     );
   }
   if (verifyAsked && verifierModel === undefined) {
     throw new UsageError(
-      `WACHIMAN_VERIFY needs WACHIMAN_VERIFIER_MODEL with the ${provider} provider: the default verifier is a Claude model.`,
+      `WACHIMAN_VERIFY needs WACHIMAN_VERIFIER_MODEL with the ${effectiveVerifierProvider} provider: the default verifier is a Claude model.`,
     );
   }
   const memoryProposalsRaw = get("MEMORY_PROPOSALS");
@@ -583,6 +678,10 @@ export function loadConfig(env: Env, warn: (line: string) => void = console.erro
   const adaptiveSquadRaw = get("ADAPTIVE_SQUAD");
   if (adaptiveSquadRaw !== undefined && !["0", "1", "true", "false"].includes(adaptiveSquadRaw)) {
     throw new UsageError(`WACHIMAN_ADAPTIVE_SQUAD must be 1, true, 0 or false (unset means on), got "${adaptiveSquadRaw}".`);
+  }
+  const expSquadWithLensesRaw = get("EXP_SQUAD_WITH_LENSES");
+  if (expSquadWithLensesRaw !== undefined && !["0", "1", "true", "false"].includes(expSquadWithLensesRaw)) {
+    throw new UsageError(`WACHIMAN_EXP_SQUAD_WITH_LENSES must be 1, true, 0 or false (unset means off), got "${expSquadWithLensesRaw}".`);
   }
   // The experiment's first name, honoured when the new variable is unset.
   const expLeadRaw = get("EXP_LEAD");
@@ -652,7 +751,7 @@ export function loadConfig(env: Env, warn: (line: string) => void = console.erro
     dryRun,
     fullReview,
     expectedHead: get("EXPECTED_HEAD"),
-    model: modelFromEnv ?? DEFAULT_MODELS[provider as keyof typeof DEFAULT_MODELS] ?? DEFAULT_MODELS["claude-code"],
+    model: primaryModel,
     modelSource: modelFromEnv === undefined ? "default" : "env",
     provider,
     pricePerMTok: get("PRICE_PER_MTOK"),
@@ -691,6 +790,7 @@ export function loadConfig(env: Env, warn: (line: string) => void = console.erro
     k9Coverage: k9CoverageRaw === "1" || k9CoverageRaw === "true",
     readDeps: readDepsRaw !== "0" && readDepsRaw !== "false",
     adaptiveSquad: squadRaw === undefined || squadRaw === "1" || squadRaw === "true",
+    expSquadWithLenses: expSquadWithLensesRaw === "1" || expSquadWithLensesRaw === "true",
     leadMaxTasks: Math.min(number("LEAD_MAX_TASKS", DEFAULT_LEAD_MAX_TASKS, true), DEFAULT_LEAD_MAX_TASKS),
     dumpPrompts: get("DUMP_PROMPTS")?.trim() || undefined,
     expStaticSystemPrompt: expStaticRaw === "1" || expStaticRaw === "true",
@@ -707,6 +807,10 @@ export function loadConfig(env: Env, warn: (line: string) => void = console.erro
     limitBypass: bypass === "1" || bypass === "true",
     ledgerUnavailable,
     k9Providers: k9ProvidersRaw === undefined ? undefined : parseK9Providers(k9ProvidersRaw),
+    ...(verifierProvider !== undefined ? { verifierProvider } : {}),
+    ...(squadSpecialist !== undefined ? { squadSpecialist } : {}),
+    ...(squadSpecialistModelExplicit ? { squadSpecialistModelExplicit } : {}),
+    ...(squadSpecialistEffortExplicit ? { squadSpecialistEffortExplicit } : {}),
   };
 }
 

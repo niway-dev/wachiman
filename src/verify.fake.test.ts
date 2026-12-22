@@ -22,11 +22,11 @@ import { explicitConfig } from "./test-config";
 // verifier acceptance check in docs/research/2026-12-12-cli-and-accounts-design-record.md ("Acceptance criteria it set").
 
 class FakeProvider implements ProviderAdapter {
-  readonly name = "fake";
   readonly requests: ProviderRequest[] = [];
   constructor(
     private readonly script: ((request: ProviderRequest) => Partial<ProviderResult>)[],
     private readonly label = "Fake Model 1 via Fake CLI 0.1",
+    readonly name = "fake",
   ) {}
   preflight() {}
   modelLabel() {
@@ -584,5 +584,161 @@ describe("the verifier through the review core", () => {
     expect(result.findings).toHaveLength(3);
     expect(result.findings.every((f) => f.verification.status === "unverified" && f.origin === "unknown")).toBe(true);
     expect(validate(resultSchema, JSON.parse(JSON.stringify(result)))).toEqual([]);
+  });
+
+  describe("a cross-provider verifier", () => {
+    const twoFiles = () => {
+      const input = branchInput();
+      input.files.push({
+        filename: "src/b.ts",
+        additions: 2,
+        deletions: 0,
+        patch: "@@ -0,0 +1,2 @@\n+export const d = 4;\n+export const e = 5;",
+      });
+      return input;
+    };
+    const credit = "API Error: 400 Your credit balance is too low to access the Anthropic API.";
+    const refusedBatch = () => ({
+      isError: true,
+      terminalReason: "error" as const,
+      turns: 1,
+      errorText: credit,
+      providerError: "billing" as const,
+    });
+    const verifyRequests = (provider: FakeProvider) =>
+      provider.requests.filter((request) => JSON.stringify(request.outputSchema ?? {}).includes('"verdicts"'));
+    const supported = (costUsd = 0.2, usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }) => ({
+      costUsd,
+      usage,
+      structuredOutput: {
+        verdicts: [{ id: "c1", verdict: "supported", reason: "ok", checked: [{ snapshot: "head", path: "src/a.ts", line: 1 }] }],
+      },
+    });
+
+    test("still runs after the primary refused a batch and does not fall back to the refused primary", async () => {
+      const provider = new FakeProvider([batch([finding({})]), refusedBatch]);
+      const verifier = new FakeProvider(
+        [() => ({ isError: true, terminalReason: "error", errorText: "down", costUsd: 0.05 })],
+        "Other Verifier 1",
+        "other",
+      );
+      const { deps: d, warnings } = deps(provider, verifier);
+      const result = await reviewChange(twoFiles(), options({ batchLines: 1 }), d);
+      expect(verifyRequests(provider)).toHaveLength(0);
+      expect(verifier.requests).toHaveLength(1);
+      expect(result.verification).toMatchObject({ status: "failed", label: "Other Verifier 1", costUsd: 0.05 });
+      expect(warnings.some((w) => w.includes("falling back"))).toBe(false);
+    });
+
+    test("runs after a refusal when it answers", async () => {
+      const provider = new FakeProvider([batch([finding({})]), refusedBatch]);
+      const verifier = new FakeProvider([() => supported()], "Other Verifier 1", "other");
+      const { deps: d } = deps(provider, verifier);
+      const result = await reviewChange(twoFiles(), options({ batchLines: 1 }), d);
+      expect(verifier.requests).toHaveLength(1);
+      expect(result.verification).toMatchObject({ status: "verified", label: "Other Verifier 1", model: options().verify?.model });
+    });
+
+    test("fails back once to the primary provider, folding cost and usage and naming the answering adapter", async () => {
+      const provider = new FakeProvider([
+        batch([finding({})]),
+        () =>
+          supported(0.4, {
+            input: 40,
+            output: 4,
+            cacheRead: 0,
+            cacheWrite: 0,
+          }),
+      ]);
+      const verifier = new FakeProvider(
+        [
+          () => ({
+            isError: true,
+            terminalReason: "error",
+            errorText: "down",
+            costUsd: 0.3,
+            usage: { input: 30, output: 3, cacheRead: 0, cacheWrite: 0 },
+          }),
+        ],
+        "Other Verifier 1",
+        "other",
+      );
+      const { deps: d, warnings } = deps(provider, verifier);
+      const opts = options();
+      const result = await reviewChange(branchInput(), opts, d);
+      expect(provider.requests).toHaveLength(2);
+      expect(verifier.requests).toHaveLength(1);
+      expect(provider.requests[1].maxBudgetUsd).toBeCloseTo(4.5);
+      expect(verifyRequests(provider)).toHaveLength(1);
+      expect(result.verification).toMatchObject({ status: "verified", model: opts.model, label: "Fake Model 1 via Fake CLI 0.1" });
+      expect(result.verification?.costUsd).toBeCloseTo(0.7);
+      expect(result.execution.costUsdEstimate).toBeCloseTo(0.9);
+      expect(result.execution.usage.input).toBe(70);
+      expect(result.execution.usage.output).toBe(7);
+      expect(warnings.some((w) => w.includes("falling back to fake"))).toBe(true);
+    });
+
+    test("a throwing verifier is charged its budget cap and fails open without a second call", async () => {
+      const provider = new FakeProvider([batch([finding({})])]);
+      const verifier = new FakeProvider(
+        [
+          () => {
+            throw new Error("verifier process died");
+          },
+        ],
+        "Other Verifier 1",
+        "other",
+      );
+      const { deps: d, warnings } = deps(provider, verifier);
+      const result = await reviewChange(branchInput(), options(), d);
+      expect(provider.requests).toHaveLength(1);
+      expect(verifyRequests(provider)).toHaveLength(0);
+      expect(verifier.requests).toHaveLength(1);
+      expect(warnings.some((w) => w.includes("no budget left to fall back"))).toBe(true);
+      expect(result.verification).toMatchObject({ status: "failed", label: "Other Verifier 1" });
+    });
+
+    test("keeps partial verdicts on an error stop and does not fall back", async () => {
+      const provider = new FakeProvider([batch(three)]);
+      const verifier = new FakeProvider(
+        [
+          () => ({
+            isError: true,
+            terminalReason: "error",
+            errorText: "dropped",
+            costUsd: 0.25,
+            structuredOutput: {
+              verdicts: [{ id: "c1", verdict: "supported", reason: "ok", checked: [{ snapshot: "head", path: "src/a.ts", line: 1 }] }],
+            },
+          }),
+        ],
+        "Other Verifier 1",
+        "other",
+      );
+      const { deps: d, warnings } = deps(provider, verifier);
+      const result = await reviewChange(branchInput(), options(), d);
+      expect(provider.requests).toHaveLength(1);
+      expect(verifier.requests).toHaveLength(1);
+      expect(result.verification).toMatchObject({ status: "partial", stop: { kind: "error" }, label: "Other Verifier 1" });
+      expect(result.verification?.entries.find((e) => e.id === "c1")?.status).toBe("supported");
+      expect(warnings.some((w) => w.includes("falling back"))).toBe(false);
+    });
+
+    test("is not retried when the remaining budget is below the batch minimum", async () => {
+      const provider = new FakeProvider([batch([finding({})])]);
+      const verifier = new FakeProvider(
+        [() => ({ isError: true, terminalReason: "error", errorText: "down", costUsd: 0.77 })],
+        "Other Verifier 1",
+        "other",
+      );
+      const { deps: d, warnings } = deps(provider, verifier);
+      const result = await reviewChange(branchInput(), { ...options(), totalBudgetUsd: 1 }, d);
+      expect(provider.requests).toHaveLength(1);
+      expect(verifyRequests(provider)).toHaveLength(0);
+      expect(verifier.requests).toHaveLength(1);
+      expect(warnings.some((w) => w.includes("no budget left"))).toBe(true);
+      expect(result.verification).toMatchObject({ status: "failed", label: "Other Verifier 1", stop: { kind: "error" } });
+      expect(result.findings.every((f) => f.verification.status === "inconclusive")).toBe(true);
+    });
   });
 });

@@ -39,13 +39,16 @@ function makeHead() {
 class ScriptedProvider implements ProviderAdapter {
   readonly name = "fake";
   private i = 0;
-  constructor(private readonly steps: Partial<ProviderResult>[]) {}
+  constructor(
+    private readonly steps: Partial<ProviderResult>[],
+    private readonly secret = "PROVIDER_SECRET_VALUE",
+  ) {}
   preflight() {}
   modelLabel() {
     return "Fake Model via Fake CLI 0.1";
   }
   leaksSecret(texts: string[]) {
-    return texts.some((t) => t.includes("PROVIDER_SECRET_VALUE"));
+    return texts.some((t) => t.includes(this.secret));
   }
   async run(): Promise<ProviderResult> {
     const step = this.steps[this.i++];
@@ -221,6 +224,39 @@ describe("outgoing model sanitisation and secret guard (#11)", () => {
       await withEnv({ GH_TOKEN: runnerGhToken }, async () => {
         await expect(review(deps, "o/r", 1, [])).rejects.toThrow("provider credential");
       });
+      expect(posted.reviews).toHaveLength(0);
+    }
+  });
+
+  test("review refuses output carrying a credential that only an auxiliary role adapter knows", async () => {
+    for (const role of ["verifier", "squadSpecialist", "k9"] as const) {
+      const posted: Posted = { reviews: [], replies: [], comments: [] };
+      const output: ReviewOutput = {
+        files_reviewed: [FILE],
+        files_skipped: [],
+        findings: [
+          {
+            path: FILE,
+            line: 1,
+            severity: "fix",
+            topic: "bug",
+            confidence: "high",
+            title: "Role token leak",
+            body: "Exfiltrated value: ROLE_SECRET_VALUE",
+          },
+        ],
+        thread_replies: [],
+        summary: "Done.",
+      };
+      const deps = makeDeps(new ScriptedProvider([{ structuredOutput: output }]), makeGh(posted));
+      const roleProvider = new ScriptedProvider([], "ROLE_SECRET_VALUE");
+      if (role === "verifier") deps.verifier = roleProvider;
+      else if (role === "squadSpecialist") deps.squadSpecialist = { provider: roleProvider, model: "role-model" };
+      else
+        deps.k9Providers = new Map([
+          ["outside", { provider: roleProvider, limits: { maxTurns: 10, callTimeoutS: 300, model: "role-model", trigger: undefined } }],
+        ]);
+      await expect(review(deps, "o/r", 1, [])).rejects.toThrow("provider credential");
       expect(posted.reviews).toHaveLength(0);
     }
   });

@@ -554,7 +554,7 @@ export function applyRepoSettings(
     }
   }
   if (config.verifierModelSource === "default" && settings.verifierModel !== undefined) {
-    const skipped = skippedFileModel(config.provider, settings.verifierModel);
+    const skipped = skippedFileModel(config.verifierProvider ?? config.provider, settings.verifierModel);
     if (skipped !== undefined) {
       opts.warn(
         `ignored verifier_model "${settings.verifierModel}" from ${SETTINGS_PATH} at ${opts.where}: ${skipped}; using ${config.verifierModel}`,
@@ -579,6 +579,23 @@ export function applyRepoSettings(
     next.effort = settings.effort;
     delete next.effortAuto;
     next.effortSource = "file";
+  }
+  if (next.squadSpecialist) {
+    // Specialist inheritance across primary and roles: see docs/features/adaptive-squad.md ("Role routing").
+    const modelExplicit = next.squadSpecialistModelExplicit === true;
+    const effortExplicit = next.squadSpecialistEffortExplicit === true;
+    let model = next.squadSpecialist.model;
+    if (next.squadSpecialist.provider === next.provider && !modelExplicit) {
+      model = next.model;
+      if (effortExplicit && next.squadSpecialist.provider === "opencode" && model.includes("#")) {
+        model = model.split("#", 1)[0]!;
+      }
+    }
+    next.squadSpecialist = {
+      ...next.squadSpecialist,
+      model,
+      effort: effortExplicit ? next.squadSpecialist.effort : next.effort,
+    };
   }
   if (config.modeSource === "default") {
     if (settings.mode !== undefined) {

@@ -349,6 +349,33 @@ describe("precedence: an explicit value beats the file, the file beats the defau
     });
   });
 
+  test("a same-provider specialist follows the file model and effort unless it set its own", () => {
+    const local = (env: Record<string, string>) => loadConfig(env, () => {}, { local: true });
+    const inherited = applyRepoSettings(local({ WACHIMAN_PROVIDER: "claude-code", WACHIMAN_SQUAD_SPECIALIST_EFFORT: "low" }), file, opts());
+    expect(inherited).toMatchObject({ model: "claude-opus-5-5", effort: "low" });
+    expect(inherited.squadSpecialist).toEqual({ provider: "claude-code", model: "claude-opus-5-5", effort: "low" });
+    const followsEffort = applyRepoSettings(local({ WACHIMAN_SQUAD_SPECIALIST_PROVIDER: "claude-code" }), file, opts());
+    expect(followsEffort.squadSpecialist).toEqual({ provider: "claude-code", model: "claude-opus-5-5", effort: "low" });
+    const explicit = applyRepoSettings(
+      local({
+        WACHIMAN_SQUAD_SPECIALIST_PROVIDER: "claude-code",
+        WACHIMAN_SQUAD_SPECIALIST_MODEL: "claude-haiku-5-5",
+        WACHIMAN_SQUAD_SPECIALIST_EFFORT: "high",
+      }),
+      file,
+      opts(),
+    );
+    expect(explicit.squadSpecialist).toEqual({ provider: "claude-code", model: "claude-haiku-5-5", effort: "high" });
+    const cross = applyRepoSettings(local({ WACHIMAN_SQUAD_SPECIALIST_PROVIDER: "codex" }), file, opts());
+    expect(cross.squadSpecialist).toEqual({ provider: "codex", model: "gpt-6.1-sol", effort: "low" });
+    const crossExplicit = applyRepoSettings(
+      local({ WACHIMAN_SQUAD_SPECIALIST_PROVIDER: "codex", WACHIMAN_SQUAD_SPECIALIST_EFFORT: "high" }),
+      file,
+      opts(),
+    );
+    expect(crossExplicit.squadSpecialist?.effort).toBe("high");
+  });
+
   test("doctor's view of the same rule", () => {
     expect(effectiveSettings({}, file)).toEqual({
       model: { value: "claude-opus-5-5", source: "file" },
@@ -417,6 +444,16 @@ describe("verifier_model (ADR 0049: env, then the base commit's file, then the d
       verifierModel: "claude-sonnet-5-5",
       verifierModelSource: "default",
     });
+  });
+
+  test("checks verifier_model against the configured verifier provider, not the primary one", () => {
+    const config = applyRepoSettings(
+      loadConfig({ WACHIMAN_PROVIDER: "opencode", WACHIMAN_VERIFIER_PROVIDER: "claude-code" }, () => {}, { local: true }),
+      { verifierModel: "claude-opus-5-5" },
+      opts(),
+    );
+    expect(config).toMatchObject({ verifierModel: "claude-opus-5-5", verifierModelSource: "file" });
+    expect(warnings).toEqual([]);
   });
 
   test("on Claude Code a model Wachiman does not know as Claude is skipped with a warning", () => {

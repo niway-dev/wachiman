@@ -347,6 +347,7 @@ async function runInvariantsCommand(
                   env,
                   stderr: io.stderr,
                   deps: deps.local ?? {},
+                  reviewRoles: false,
                   scope: { inputBase: base.sha },
                 }));
           const ready = session;
@@ -488,6 +489,7 @@ export async function runSeedCommand(
                   env,
                   stderr: io.stderr,
                   deps: deps.local ?? {},
+                  reviewRoles: false,
                   scope: { inputBase: base.sha },
                 }));
           repository = githubSlug(repoDir, gh, git);

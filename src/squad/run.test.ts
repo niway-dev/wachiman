@@ -107,6 +107,23 @@ function run(call: SquadCall, over: Partial<LeadSquadInput> = {}) {
   return runLeadSquad(input).then((r) => ({ ...r, logs, warnings }));
 }
 
+test("specialistCall runs specialists while call runs the lead, and its source stamps the finding", async () => {
+  const lead: Parameters<SquadCall>[0][] = [];
+  const specialists: Parameters<SquadCall>[0][] = [];
+  const call: SquadCall = async (request) => {
+    lead.push(request);
+    return { ok: true, value: result({ escalate: true, reason: "r", tasks: [task()] }) };
+  };
+  const specialistCall: SquadCall = async (request) => {
+    specialists.push(request);
+    return { ok: true, value: result(answer()), source: { provider: "secondary", model: "other-model" } };
+  };
+  const r = await run(call, { specialistCall });
+  expect(lead.map((q) => q.label)).toEqual(["lead"]);
+  expect(specialists.map((q) => q.label)).toEqual(["specialist 1"]);
+  expect(r.findings[0].sources).toEqual([{ call: "squad:specialist", provider: "secondary", model: "other-model" }]);
+});
+
 describe("the lead squad", () => {
   test("a lead that does not escalate starts no specialist", async () => {
     const { call, requests } = scripted({ escalate: false, reason: "patrol covered the risky paths", tasks: [] }, []);
