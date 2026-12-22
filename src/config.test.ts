@@ -797,9 +797,12 @@ describe("cross-provider role settings (local only)", () => {
     ).toThrow(/#variant/);
   });
 
-  test("non-local config keeps an accepted verifier model string unchanged", () => {
-    const loaded = load({ WACHIMAN_PROVIDER: "opencode", WACHIMAN_VERIFIER_MODEL: " opencode-go/example:tag#v " });
-    expect(loaded.config.verifierModel).toBe(" opencode-go/example:tag#v ");
+  test("non-local config trims and drops blank verifier models without the local slug check", () => {
+    const trimmed = load({ WACHIMAN_VERIFIER_MODEL: " claude-sonet-5-5:tag#v " });
+    expect(trimmed.config.verifierModel).toBe("claude-sonet-5-5:tag#v");
+    const blank = load({ WACHIMAN_VERIFIER_MODEL: "   " });
+    expect(blank.config.verifierModel).toBe("claude-sonnet-5-5");
+    expect(blank.config.verifierModelSource).toBe("default");
   });
 
   test("every cross-provider role variable is refused outside wachiman local", () => {

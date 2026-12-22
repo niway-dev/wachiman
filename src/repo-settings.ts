@@ -581,6 +581,7 @@ export function applyRepoSettings(
     next.effortSource = "file";
   }
   if (next.squadSpecialist && next.squadSpecialist.provider === next.provider) {
+    // Same-provider specialist inheritance: see docs/features/adaptive-squad.md ("Role routing").
     const modelExplicit = next.squadSpecialistModelExplicit === true;
     const effortExplicit = next.squadSpecialistEffortExplicit === true;
     let model = modelExplicit ? next.squadSpecialist.model : next.model;

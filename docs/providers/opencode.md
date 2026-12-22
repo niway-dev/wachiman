@@ -144,5 +144,6 @@ without a `step_finish` with tokens reports an unknown cost.
 - There is no CI route yet: no workflow installer and no `OPENCODE_API_KEY` credential handling.
 - `wachiman doctor` still checks the Claude profile even when `WACHIMAN_PROVIDER=opencode` is set
   (settings prints the OpenCode model/effort default, while `profile`/`auth` check `claude`).
-- Web fetch (`--allow-web-fetch`), `--exec`, the split static system prompt and
-  `WACHIMAN_K9_PROVIDERS` are not supported on OpenCode.
+- Web fetch (`--allow-web-fetch`), `--exec` and the split static system prompt are not supported on
+  OpenCode. `WACHIMAN_K9_PROVIDERS` accepts OpenCode with `opencode/` or `opencode-go/` model slugs,
+  and `#variant` suffixes are accepted only for OpenCode.

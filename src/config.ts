@@ -580,8 +580,7 @@ export function loadConfig(env: Env, warn: (line: string) => void = console.erro
     if (squadModelRaw !== undefined) checkRoleModel("WACHIMAN_SQUAD_SPECIALIST_MODEL", specialistProvider, squadModelRaw);
     const inherited = squadModelRaw === undefined && specialistProvider === provider;
     const inheritedModel = inherited ? primaryModel : DEFAULT_MODELS[specialistProvider];
-    // An inherited primary model carrying a #variant would fix the effort; when the specialist names
-    // its effort, use the base model so that explicit effort applies instead of rejecting the run.
+    // Inherited #variant stripping: see docs/features/adaptive-squad.md ("Role routing").
     const specialistModel =
       squadModelRaw ??
       (inherited && squadEffortRaw !== undefined && inheritedModel.includes("#") ? inheritedModel.split("#", 1)[0]! : inheritedModel);
@@ -632,8 +631,7 @@ export function loadConfig(env: Env, warn: (line: string) => void = console.erro
   if (!(EFFORTS as readonly string[]).includes(verifierEffortRaw)) {
     throw new UsageError(`WACHIMAN_VERIFIER_EFFORT must be one of ${EFFORTS.join(", ")}, got "${verifierEffortRaw}".`);
   }
-  const verifierModelRaw = get("VERIFIER_MODEL");
-  const verifierModelFromEnv = options.local ? verifierModelRaw?.trim() || undefined : verifierModelRaw;
+  const verifierModelFromEnv = get("VERIFIER_MODEL")?.trim() || undefined;
   if (options.local && verifierModelFromEnv !== undefined) {
     checkRoleModel("WACHIMAN_VERIFIER_MODEL", effectiveVerifierProvider as ProviderName, verifierModelFromEnv);
   }
