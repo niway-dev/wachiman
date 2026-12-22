@@ -20,7 +20,7 @@ import { detectInstall, type InstallKind } from "../install-kind";
 import { inspectIsolatedProfile } from "../profiles";
 import { buildChildEnv } from "../providers/claude-code";
 import { buildChildEnv as agyChildEnv, BINARY as AGY_BINARY } from "../providers/antigravity";
-import { buildChildEnv as codexChildEnv, BINARY as CODEX_BINARY } from "../providers/codex";
+import { buildChildEnv as codexChildEnv, BINARY as CODEX_BINARY, SIGN_IN_FILE } from "../providers/codex";
 import { codexSignInHome } from "../providers";
 import { BINARY as OPENCODE_BINARY, buildChildEnv as opencodeChildEnv, signedInAuthList } from "../providers/opencode";
 import { effectiveSettings, OLD_SETTINGS_PATH, parseRepoSettings, SETTINGS_PATH } from "../repo-settings";
@@ -357,9 +357,18 @@ function probeProvider(ctx: DoctorContext, provider: NonClaudeProvider): Provide
     const versionText = version.stdout.match(/\d+\.\d+\.\d+/)?.[0] ?? "version unknown";
     if (provider === "codex") {
       const auth = probeProviderCli(ctx, provider, ["login", "status"], scratch);
-      return auth.error || auth.status !== 0
-        ? { provider, status: "not-signed-in", evidence: `${provider} ${versionText}, not signed in`, fix: LOGIN_FIX.codex }
-        : { provider, status: "ok", evidence: `${provider} ${versionText}, signed in` };
+      if (auth.error || auth.status !== 0) {
+        return { provider, status: "not-signed-in", evidence: `${provider} ${versionText}, not signed in`, fix: LOGIN_FIX.codex };
+      }
+      if (!ctx.fs.exists(join(codexSignInDir(ctx), SIGN_IN_FILE))) {
+        return {
+          provider,
+          status: "not-signed-in",
+          evidence: `${provider} ${versionText}, signed in but no ${SIGN_IN_FILE} to lend for a local run`,
+          fix: LOGIN_FIX.codex,
+        };
+      }
+      return { provider, status: "ok", evidence: `${provider} ${versionText}, signed in` };
     }
     if (provider === "antigravity") {
       const auth = probeProviderCli(ctx, provider, ["models"], scratch);

@@ -44,11 +44,13 @@ family reads the change ([record](../research/2026-12-11-providers-record.md#why
 - **Codex reads and nothing else:** a read-only sandbox, no web search, `-c agents.enabled=false`,
   and the features listed in `DISABLED_FEATURES` in `src/providers/codex.ts` turned off (verified
   with `--strict-config` on Codex `0.174.0`). The model's shell inherits no environment.
-- **Only Codex models run, and `max` is clamped per family:** `isKnownCodexModel` accepts a
+- **Only Codex models run in files, and `max` is clamped per family:** `isKnownCodexModel` accepts a
   `CODEX_PRICES` key or a `gpt-`, `o<n>` or `codex-` id without `#variant`; `.wachiman.yml` models
-  outside that set are skipped with a warning and `assertVerifierModel` rejects them for Codex
-  roles. `codexEffort` clamps `max` to `xhigh` on Sol/Codex models, keeps `max` on
-  `gpt-6*-astra` models, and leaves unknown models unchanged.
+  outside that set are skipped with a warning. Explicit verifier and role models accept custom proxy
+  ids unless they are clearly another provider's (Claude, Gemini, OpenCode-prefixed) or carry
+  `#variant`; a default verifier follows the primary model as written. `codexEffort` clamps `max`
+  to `xhigh` on Sol/Codex models, keeps `max` on `gpt-6*-astra` models, and leaves unknown models
+  unchanged.
 - **Unlisted subscription models report unknown cost instead of inventing a price:** a local
   subscription call with an unlisted model warns once and returns `costUsd: 0, costKnown: false`
   (the engine counts it at the per-call cap); API-key mode stays fail-closed on a missing price.
@@ -114,12 +116,14 @@ family reads the change ([record](../research/2026-12-11-providers-record.md#why
   accepted by Codex `0.174.0` with `--strict-config`. *Rejected:* leaving the new network, daemon
   and terminal paths enabled. *Reopen when:* Codex removes or renames a feature, or a release adds
   another default-on path.
-- **`wachiman doctor` probes `codex login status` instead of checking `auth.json` exists.** The
-  probe runs in a scratch cwd with the allowlisted environment and the user's `CODEX_HOME`; exit 0
-  means signed in and any other exit reports `not-signed-in` with fix `codex login`. It reads no
-  credential file. *Rejected:* bare `auth.json` existence (a stale file looks signed in) or reading
-  the credential. *Reopen when:* `codex login status` contacts the network or stops reflecting
-  sign-in state.
+- **`wachiman doctor` probes `codex login status` and requires a lendable `auth.json`.** The probe
+  runs in a scratch cwd with the allowlisted environment and the user's `CODEX_HOME`; exit 0 then
+  requires `auth.json` to exist so doctor matches local preflight (a keyring-only login reports
+  signed in but no `auth.json` to lend). Exit 0 with the file means signed in; any other result
+  reports `not-signed-in` with fix `codex login`. It reads no credential file. *Rejected:* bare
+  `auth.json` existence (a stale file looks signed in) or reading the credential. *Reopen when:*
+  `codex login status` contacts the network, stops reflecting sign-in state, or local mode stops
+  lending `auth.json`.
 - **Codex is not in the reusable workflows.** Its Linux sandbox on GitHub runners and the
   `CODEX_API_KEY` path have not been checked. *Rejected:* adding a Codex install step now, which
   would offer a provider the CI checks have not run. *Reopen when:* both checks pass on

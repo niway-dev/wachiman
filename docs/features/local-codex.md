@@ -61,18 +61,21 @@ history is in the [record](../research/2026-12-12-local-codex-record.md).
   lent or seen written back, as well as the `sk-` shape.
 - **The write-back is best effort:** a failure never fails a call already paid for; it warns and suggests
   `codex login`.
-- **Codex roles accept only Codex models:** `isKnownCodexModel` (a `CODEX_PRICES` key, or a `gpt-`,
-  `o<n>` or `codex-` id without `#variant`) is the single source of truth for `.wachiman.yml` filtering
-  and verifier-role checks. `max` is clamped to `xhigh` for Sol/Codex models and kept for Astra
-  models; an unknown model keeps the effort as written.
+- **Codex roles accept only compatible models:** `isKnownCodexModel` (a `CODEX_PRICES` key, or a
+  `gpt-`, `o<n>` or `codex-` id without `#variant`) is the strict filter for `.wachiman.yml`.
+  Explicit verifier and role models also accept custom proxy ids, rejecting only clearly foreign
+  models (Claude, Gemini, OpenCode-prefixed) or `#variant`; a default verifier follows the primary
+  model as written. `max` is clamped to `xhigh` for Sol/Codex models and kept for Astra models; an
+  unknown model keeps the effort as written.
 - **Unlisted subscription models report unknown cost:** `preflight` warns once and
   the adapter returns `costUsd: 0, costKnown: false` (the engine counts an unknown-cost call at its
   per-call cap); API-key mode remains strict and refuses a missing price. Table prices are
   API-equivalent estimates (new models reuse GPT-6.1 Sol figures provisionally). See
   [Codex provider](codex-provider.md#decisions).
-- **`wachiman doctor` probes `codex login status`** in a scratch cwd with the allowlisted environment
-  and the user's `CODEX_HOME`, reading no credential file; exit 0 is signed in, any other exit is
-  `not-signed-in` with `fix: "codex login"`.
+- **`wachiman doctor` probes `codex login status` and requires a lendable `auth.json`** in a scratch
+  cwd with the allowlisted environment and the user's `CODEX_HOME`, reading no credential file. Exit
+  0 and an existing `auth.json` is signed in; a non-zero exit or a missing file is `not-signed-in`
+  with `fix: "codex login"`, so a keyring-only login cannot pass doctor while local mode fails.
 
 ## Decisions
 

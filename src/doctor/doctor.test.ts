@@ -570,6 +570,16 @@ describe("providers row: local provider registry and role summary", () => {
     }
     expect(reads.some((p) => p.endsWith("auth.json"))).toBe(false);
 
+    const keyring = machine({ codexVersion: "0.174.0", codexSignedIn: true });
+    seed(keyring, { providers: ["codex"] });
+    const noFile = keyring.report();
+    expect(row(noFile, "providers")).toMatchObject({
+      status: "warn",
+      detail: { providers: "codex", ok: 0, missing: 0, notSignedIn: 1 },
+    });
+    expect(row(noFile, "providers").evidence).toContain("codex 0.174.0, signed in but no auth.json to lend for a local run");
+    expect(row(noFile, "providers").fix).toContain("codex login");
+
     const signed = machine({ codexVersion: "0.174.0", codexSignedIn: true });
     seed(signed, { providers: ["codex"] });
     mkdirSync(join(signed.userHome, ".codex"), { recursive: true });

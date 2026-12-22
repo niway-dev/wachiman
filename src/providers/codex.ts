@@ -456,7 +456,7 @@ export class CodexProvider implements ProviderAdapter {
       if (!this.priceWarned) {
         this.priceWarned = true;
         (this.opts.warn ?? ((line: string) => process.stderr.write(`${line}\n`)))(
-          `codex: no price is known for model "${this.opts.model}"; reporting costUsd 0 and costKnown false. Set WACHIMAN_PRICE_PER_MTOK="input,cached_input,output[,cache_write]" to price it.`,
+          `codex: no price is known for model "${this.opts.model}"; reporting costUsd 0 and costKnown false (the engine counts each unknown-cost call at its per-call cap). Set WACHIMAN_PRICE_PER_MTOK="input,cached_input,output[,cache_write]" to price it.`,
         );
       }
     }

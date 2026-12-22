@@ -127,9 +127,11 @@ Codex. The cost lines are Codex's token counts priced from the table below (or
 Your code goes to OpenAI through your Codex account; stderr says
 `provider: codex, signed in through <path>/auth.json` before any call. A `.wachiman.yml` model that
 is not a Codex model (Claude, Gemini, OpenCode-prefixed) is skipped with a warning; the Codex
-default (`gpt-6.1-sol`) stays. `wachiman doctor` probes sign-in with `codex login status` in a
-scratch directory using your `CODEX_HOME` (offline, no credential read). Codex's own traffic with
-these switches off has not been checked with a packet capture.
+default (`gpt-6.1-sol`) stays. Explicit verifier and role models accept custom proxy ids but reject
+Claude/Gemini/OpenCode-prefixed models and `#variant` slugs. `wachiman doctor` probes sign-in with
+`codex login status` in a scratch directory using your `CODEX_HOME` (offline, no credential read)
+and requires the lendable `auth.json` to exist so doctor matches local preflight. Codex's own
+traffic with these switches off has not been checked with a packet capture.
 
 ## Models and cost
 
