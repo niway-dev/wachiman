@@ -123,7 +123,8 @@ Codex-only flags (`WACHIMAN_PRICE_PER_MTOK` and the Codex dry run) are in
   only to the primary; and an ambient `OPENCODE_API_KEY` never enables OpenCode `api-key` mode.
 - **Billing labels follow the adapter:** OpenCode subscription runs report `auth: "subscription"`
   (estimated); explicit `api-key` mode reports `auth: "api-key"` (billed), so API-key charges are
-  not labelled a subscription estimate.
+  not labelled a subscription estimate. `billed` is the credential category for spend metered to a
+  key; local dollar amounts remain estimates computed from token counts at configured prices.
 - **A Claude Code CI run with no credential fails naming both:** with neither `ANTHROPIC_API_KEY` nor
   `CLAUDE_CODE_OAUTH_TOKEN` set, `preflight` stops before any call and names both variables.
 - **A subscription run's dollar figure is an estimate, and the note precedes it:** the footer puts
@@ -186,7 +187,7 @@ Codex-only flags (`WACHIMAN_PRICE_PER_MTOK` and the Codex dry run) are in
   (`auth: "subscription"`). `WACHIMAN_OPENCODE_AUTH=api-key` opts a local run into
   `OPENCODE_API_KEY` with per-call scratch `XDG_DATA_HOME` and `XDG_STATE_HOME` so it can never
   silently bill the local OAuth `opencode.db`; an ambient key without the variable is ignored with
-  a note. There is still no CI route (no workflow installer or credential handling). *Rejected:*
+  a note. There is still no CI route (no workflow installer or CI credential handling). *Rejected:*
   an `opencode-go` provider name coupling the selector to one plan; auto-falling back from a
   subscription to an ambient key; adding a half-built CI route without a pinned binary installer.
   *Reopen when:* the owner wants OpenCode reviews in CI with a verified runner sandbox, or a live

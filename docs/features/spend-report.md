@@ -83,4 +83,12 @@ the dashboard saying how to connect. Commands for users: [`ledger`](../cli.md#le
 - **The same repository may appear under two identities:** the ledger's `owner/name` and the local
   clone key. Unifying them is undecided
   ([record](../research/2026-12-12-spend-report-record.md#status-unclear-owner-to-confirm)).
-- Laptop dollars are an API-price estimate; Actions dollars on an API key are billed.
+- **Billed is a credential category, not an invoice:** `billed (API key)` means spend metered to an
+  API key, as opposed to `estimated` on a subscription; the dollar amount on both sources is
+  computed from token counts at configured prices. Local api-key runs (OpenCode
+  `WACHIMAN_OPENCODE_AUTH=api-key`) are therefore estimates of the API-key charge, not the
+  provider's final bill.
+- **Mixed-credential laptop runs land in `unknown`:** when active roles of one local run use
+  different credentials, history stores the single label `mixed` and has no per-role dollar split,
+  so `status` and the dashboard show the run's dollars as unknown credential rather than guessing a
+  billed/estimated split; the run's own report names the mixed credentials.

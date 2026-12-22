@@ -161,9 +161,9 @@ export const rankerLines = (result: ReviewResult) => (result.execution.ranker ? 
 export function costSentence(e: { costUsdEstimate: number; calls: number; turns: number; durationMs: number }, auth?: string) {
   const basis =
     auth === "api-key"
-      ? "billed (API key)"
+      ? "billed to the API key (estimated from token counts at configured prices; not the final invoice)"
       : auth === "mixed"
-        ? "mixed credentials (billed API-key calls plus subscription estimates)"
+        ? "mixed credentials (API-key calls billed to the key, subscription calls estimated; amounts estimated from token counts at configured prices)"
         : "an API-equivalent estimate (what these calls would cost at API prices), not a bill";
   return `Cost: ${dollars(e.costUsdEstimate)}, ${basis}. ${e.calls} call(s), ${e.turns} turn(s), ${seconds(e.durationMs)}.`;
 }

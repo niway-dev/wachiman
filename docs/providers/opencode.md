@@ -87,7 +87,8 @@ In subscription mode (`WACHIMAN_OPENCODE_AUTH` unset or `subscription`), if `OPE
 set in the environment, `wachiman local` prints a note that it is not used. In `api-key` mode
 (`WACHIMAN_OPENCODE_AUTH=api-key`), the key is forwarded with the isolated data/state homes and
 preflight fails if it is empty; `auth` is reported as `"api-key"`, so spend records label the
-calls billed instead of a subscription estimate.
+calls billed to the API key instead of a subscription estimate (the amount is still the token-price
+estimate below).
 
 ## Models, variants, effort and cost
 
@@ -148,8 +149,12 @@ and `tokens.reasoning` are combined as billable output, `cache.read` is priced a
 | `opencode-go/minimax-m3` | 0.30 | 0.03 | 1.20 |
 
 Another model needs `WACHIMAN_PRICE_PER_MTOK=<input>,<cached>,<output>`, the same override Codex and
-Antigravity use. The figure is an API-price estimate, not a bill; a call that timed out or ended
-without a `step_finish` with tokens reports an unknown cost.
+Antigravity use. The figure is an estimate of what the API key is charged, computed from token
+counts at these configured prices; match them to the current Console price with
+`WACHIMAN_PRICE_PER_MTOK`. It is not the final invoice, and a call that timed out or ended without a
+`step_finish` with tokens reports an unknown cost. In `api-key` mode `auth` is `"api-key"`, so
+`status` and the dashboard count the run in the **billed (API key)** credential category (metered to
+the key, not a subscription estimate); local reports say the same amount is estimated.
 
 ## What is not covered
 
@@ -160,7 +165,7 @@ without a `step_finish` with tokens reports an unknown cost.
   removed per-call scratch data home in `api-key` mode).
 - `opencode` may have more tools than the deny list names. The session config denies everything by
   default, so a new tool is denied until it is explicitly allowed; reads are the only grants.
-- There is no CI route yet: no workflow installer and no `OPENCODE_API_KEY` credential handling.
+- There is no CI route yet: no workflow installer and no `OPENCODE_API_KEY` handling in CI.
   `WACHIMAN_OPENCODE_AUTH=api-key` is accepted by local commands (`local`, `ask`, and `memory
   seed`'s local form); the Actions form and other CI entry points refuse it.
 - `wachiman doctor` adds its optional `providers` row for registered non-Claude providers (binary
