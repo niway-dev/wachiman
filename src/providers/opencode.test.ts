@@ -84,6 +84,9 @@ describe("the model slug and the effort", () => {
     expect(opencodeModelArg("gemini-4-argon", "max")).toBe("opencode-go/gemini-4-argon#high");
     expect(opencodeModelArg("qwen3.8-max", "high")).toBe("opencode-go/qwen3.8-max#medium");
     expect(opencodeModelArg("qwen3.8-max", "max")).toBe("opencode-go/qwen3.8-max#xhigh");
+    expect(opencodeModelArg("minimax-m4", "low")).toBe("opencode-go/minimax-m4#low");
+    expect(opencodeModelArg("minimax-m4", "medium")).toBe("opencode-go/minimax-m4#medium");
+    expect(opencodeModelArg("minimax-m4", "high")).toBe("opencode-go/minimax-m4#high");
   });
 
   test("a pre-suffixed #variant is passed untouched, and an unknown model gets no suffix", () => {
@@ -733,6 +736,7 @@ describe("tokens, cost and secrets", () => {
       "opencode-go/qwen3.8-flash": { input: 0.15, cachedInput: 0.015, output: 0.47 },
       "opencode-go/muse-ember-1.1": { input: 0.07, cachedInput: 0.007, output: 0.35 },
       "opencode-go/minimax-m3": { input: 0.3, cachedInput: 0.03, output: 1.2 },
+      "opencode-go/minimax-m4": { input: 0.8, cachedInput: 0.05, output: 3.1 },
     });
   });
 

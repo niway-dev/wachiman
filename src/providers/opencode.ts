@@ -90,6 +90,7 @@ export const PRICES: Record<string, Price> = {
   "opencode-go/qwen3.8-flash": { input: 0.15, cachedInput: 0.015, output: 0.47 },
   "opencode-go/muse-ember-1.1": { input: 0.07, cachedInput: 0.007, output: 0.35 },
   "opencode-go/minimax-m3": { input: 0.3, cachedInput: 0.03, output: 1.2 },
+  "opencode-go/minimax-m4": { input: 0.8, cachedInput: 0.05, output: 3.1 },
 };
 
 /**
@@ -113,6 +114,7 @@ export const MODEL_VARIANTS: Readonly<Record<string, readonly Effort[]>> = {
   "opencode-go/muse-ember-1.1": ["low", "medium", "high", "xhigh", "max"],
   "opencode-go/claude-haiku-5-5": ["low", "medium", "high", "xhigh", "max"],
   "opencode-go/beam-contributor": ["low", "medium", "high", "xhigh", "max"],
+  "opencode-go/minimax-m4": ["low", "medium", "high", "xhigh", "max"],
 };
 
 export type OpencodeAuth = ProviderAuth;

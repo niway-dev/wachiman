@@ -175,7 +175,7 @@ passed without a suffix.
 | `opencode-go/grok-4.7` | `low`, `medium`, `high`, `xhigh` | `#high` / `#medium` |
 | `opencode-go/kimi-k3.1-pro`, `opencode-go/kimi-k3.1-pro-fast` | `low`, `high`, `max` | `#high` / `#low` |
 | `opencode-go/qwen3.8-max`, `opencode-go/qwen3.8-flash` | `low`, `medium`, `xhigh` | `#medium` / `#medium` |
-| `opencode-go/muse-ember-1.1`, `opencode-go/claude-haiku-5-5`, `opencode-go/beam-contributor` | `low`, `medium`, `high`, `xhigh`, `max` | `#high` / `#medium` |
+| `opencode-go/muse-ember-1.1`, `opencode-go/claude-haiku-5-5`, `opencode-go/beam-contributor`, `opencode-go/minimax-m4` | `low`, `medium`, `high`, `xhigh`, `max` | `#high` / `#medium` |
 | Any other model | none | no suffix |
 
 `medium` clamps to `low` on `deepseek-v4.1-flash` (and `deepseek-v4.1-flash-fast`), because that
@@ -212,6 +212,7 @@ and `tokens.reasoning` are combined as billable output, `cache.read` is priced a
 | `opencode-go/qwen3.8-flash` | 0.15 | 0.015 | 0.47 |
 | `opencode-go/muse-ember-1.1` | 0.07 | 0.007 | 0.35 |
 | `opencode-go/minimax-m3` | 0.30 | 0.03 | 1.20 |
+| `opencode-go/minimax-m4` | 0.80 | 0.05 | 3.10 |
 
 Another model needs `WACHIMAN_PRICE_PER_MTOK=<input>,<cached>,<output>`, the same override Codex and
 Antigravity use. The figure is an estimate of what the API key is charged, computed from token
