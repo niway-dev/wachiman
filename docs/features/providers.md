@@ -66,8 +66,8 @@ The default stays one provider on every stage.
   `WACHIMAN_SQUAD_SPECIALIST_PROVIDER` / `_MODEL` / `_EFFORT`, and the generalized
   `WACHIMAN_K9_PROVIDERS` accept all four local providers (`claude-code`, `codex`, `antigravity`,
   `opencode`). Role model slugs accept `/`, `_`, `.`, `-` and `#`; `#variant` is accepted only for
-  `opencode`. Cross-provider role variables are refused outside `wachiman local`; `wachiman ask`
-  and `wachiman memory seed` ignore them with one note.
+  `opencode`. Cross-provider role variables are refused by CI and non-local entry points;
+  `wachiman ask` and the local form of `memory seed` ignore them with one note.
 - **Home provider registry:** `~/.wachiman/config.json` (`version: 1`, additive) accepts optional
   `providers` (registered local providers), `roles` (`verifier`, `squadSpecialist`, `k9`) and
   `fallback` (`{ provider, model?, effort? }`). Shape and unknown keys are validated on read while
@@ -106,7 +106,7 @@ The default stays one provider on every stage.
 | `WACHIMAN_EFFORT` | `high`; `auto` on Antigravity in a local run | Environment. Passed to the CLI, except that the Antigravity and OpenCode adapters clamp it to what the model family accepts (OpenCode appends a `#variant` suffix) | Reasoning effort. `auto` (also `effort: auto` in `.wachiman.yml`) picks it from the size and risk of the change in `wachiman local`; see [Antigravity](../providers/antigravity.md#adaptive-effort-effort-auto) and [OpenCode](../providers/opencode.md#models-variants-effort-and-cost) | Not retired |
 | `CLAUDE_CODE_OAUTH_TOKEN` | unset | Claude Code only. Wins over `ANTHROPIC_API_KEY` when set | Bills the call to a subscription token from `claude setup-token` | Not retired |
 | `WACHIMAN_VERIFIER_PROVIDER` / `WACHIMAN_SQUAD_SPECIALIST_PROVIDER` / `WACHIMAN_K9_PROVIDERS` | primary provider | Operator environment, `wachiman local` only; `config.json` `roles` below it | Route the verifier, squad specialists or named K9 units to another local provider; model slugs accept `/` and OpenCode-only `#variant`. Refused in CI; ignored with a note by `ask` and `memory seed` | Not planned |
-| `WACHIMAN_OPENCODE_AUTH` | `subscription` | Operator environment, `wachiman local` and `wachiman ask` only; `subscription` or `api-key` | `api-key` uses `OPENCODE_API_KEY` with isolated scratch data/state homes; unset stays on the signed-in subscription and ignores an ambient key with a note. Refused in CI | When a CI workflow installer and sandbox for `opencode` exist |
+| `WACHIMAN_OPENCODE_AUTH` | `subscription` | Operator environment, local commands (`local`, `ask`, `memory seed`'s local form); `subscription` or `api-key` | `api-key` uses `OPENCODE_API_KEY` with isolated scratch data/state homes; unset stays on the signed-in subscription and ignores an ambient key with a note. Refused in CI | When a CI workflow installer and sandbox for `opencode` exist |
 
 Codex-only flags (`WACHIMAN_PRICE_PER_MTOK`, the Codex dry run, `WACHIMAN_K9_PROVIDERS`) are in
 [Codex provider](codex-provider.md#modes--flags); local Codex is in [local review on Codex](local-codex.md#modes--flags).

@@ -161,7 +161,8 @@ without a `step_finish` with tokens reports an unknown cost.
 - `opencode` may have more tools than the deny list names. The session config denies everything by
   default, so a new tool is denied until it is explicitly allowed; reads are the only grants.
 - There is no CI route yet: no workflow installer and no `OPENCODE_API_KEY` credential handling.
-  `WACHIMAN_OPENCODE_AUTH=api-key` is local-only (`local` and `ask`); any other command refuses it.
+  `WACHIMAN_OPENCODE_AUTH=api-key` is accepted by local commands (`local`, `ask`, and `memory
+  seed`'s local form); the Actions form and other CI entry points refuse it.
 - `wachiman doctor` adds its optional `providers` row for registered non-Claude providers (binary
   presence and sign-in status, Codex via `auth.json` existence only, never reading credential
   files), alongside active role/fallback summary. The Claude `profile`/`auth` checks still inspect

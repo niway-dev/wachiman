@@ -701,7 +701,6 @@ export class OpencodeProvider implements ProviderAdapter {
     this.effort = opts.effort;
   }
 
-  /** The child environment options for one scratch directory, isolating data/state in api-key mode. */
   private childEnvOpts(scratch: string, xdgConfigHome: string, configContent?: string) {
     const base = {
       xdgConfigHome,
@@ -715,7 +714,6 @@ export class OpencodeProvider implements ProviderAdapter {
     return { ...base, includeApiKey: true, xdgDataHome, xdgStateHome };
   }
 
-  /** Checks the signed-in subscription without needing the model list to succeed. */
   private requireSubscriptionSignIn(env: Record<string, string>, cwd: string): void {
     const auth = spawnSync(this.binary, ["auth", "list", "--standalone", "--format", "json"], {
       encoding: "utf8",
