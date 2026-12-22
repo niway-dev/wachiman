@@ -49,7 +49,7 @@ const PATTERNS: { class: Exclude<ProviderErrorClass, "other">; patterns: RegExp[
     class: "rate_limit",
     patterns: [
       /rate_limit_error/i,
-      /\brate_limit\b/i,
+      /\brate[-_ ]limit\b/i,
       /rate limit/i,
       /too many requests/i,
       /overloaded_error/i,

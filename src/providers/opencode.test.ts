@@ -17,6 +17,7 @@ import { dirname, join } from "node:path";
 import { InterruptedError } from "./claude-code";
 import {
   AGENT_NAME,
+  AUTH_PROBE_TIMEOUT_MS,
   baseModel,
   buildChildEnv,
   buildOpencodeArgs,
@@ -38,6 +39,7 @@ import {
   readEvents,
   schemaPrompt,
   seedIsolatedOpencodeDb,
+  signedInAuthList,
   stripOptionalNulls,
 } from "./opencode";
 import { DEFAULT_MODELS, getProvider, PROVIDER_NAMES, UnknownProviderError } from "./index";
@@ -413,6 +415,8 @@ describe("the event stream", () => {
     expect(events.stepFinishes).toBe(2);
     expect(events.lastStepFinishReason).toBe("stop");
     expect(events.toolUses).toBe(1);
+    expect(events.stepCompleted).toBe(true);
+    expect(events.errorTypes).toEqual([]);
     expect(events.errors).toEqual([]);
   });
 
@@ -447,6 +451,22 @@ describe("the event stream", () => {
     expect(events.usage).toEqual({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0 });
     expect(events.lastStepFinishReason).toBe("error");
     expect(events.errors).toEqual(["AuthError: 401 Invalid credential", "opencode error"]);
+    expect(events.errorTypes).toEqual(["AuthError"]);
+  });
+
+  test("resets lastTextEvent on step_start and reports a final step as incomplete until step_finish", () => {
+    const events = readEvents(
+      [
+        '{"type":"step_start"}',
+        '{"type":"text","part":{"text":"{\\"a\\":1}"}}',
+        '{"type":"step_finish","part":{"reason":"stop"}}',
+        '{"type":"step_start"}',
+      ].join("\n"),
+    );
+    expect(events.finalStepText).toBeUndefined();
+    expect(events.lastTextEvent).toBeUndefined();
+    expect(events.stepCompleted).toBe(false);
+    expect(events.lastStepFinishReason).toBe("stop");
   });
 });
 
@@ -503,6 +523,18 @@ describe("findEscapingSymlinks", () => {
     symlinkSync(join(outside, "secret"), join(outside, "nested", "inside-outside"));
     symlinkSync(outside, join(head, "linked-dir"));
     expect(findEscapingSymlinks([head, join(head, "missing")])).toEqual([join(head, "linked-dir")]);
+  });
+
+  test("treats an unreadable directory as an unsafe path instead of ignoring it", () => {
+    const head = makeHead();
+    const locked = join(head, "locked");
+    mkdirSync(locked);
+    chmodSync(locked, 0o000);
+    try {
+      expect(findEscapingSymlinks([head])).toEqual([locked]);
+    } finally {
+      chmodSync(locked, 0o755);
+    }
   });
 });
 
@@ -614,6 +646,10 @@ describe("parseJsonText", () => {
     expect(parseJsonText(undefined)).toBeUndefined();
     expect(parseJsonText("   ")).toBeUndefined();
     expect(parseJsonText("just prose with {unclosed")).toBeUndefined();
+  });
+
+  test("prefers a later bare JSON object over an earlier fenced example", () => {
+    expect(parseJsonText('Example:\n```json\n{"a":1}\n```\nThe answer is: {"b":2}')).toEqual({ b: 2 });
   });
 });
 
@@ -852,6 +888,52 @@ describe("OpencodeProvider with a stub binary", () => {
     expect(result.errorText).toContain("did not return valid JSON matching the requested schema");
   });
 
+  test("rejects an earlier step's valid JSON when the final step is empty, tool-only, or unfinished", async () => {
+    const schema = {
+      type: "object",
+      required: ["findings"],
+      additionalProperties: false,
+      properties: { findings: { type: "array" } },
+    };
+    const valid = textLine('{"findings":[]}');
+    const cases = [
+      {
+        name: "empty",
+        maxTurns: 2,
+        events: [stepStartLine, valid, stepFinishLine("tool-calls"), stepStartLine, stepFinishLine("stop")],
+      },
+      {
+        name: "tool-only",
+        maxTurns: 2,
+        events: [
+          stepStartLine,
+          valid,
+          stepFinishLine("tool-calls"),
+          stepStartLine,
+          JSON.stringify({ type: "tool_use", part: { tool: "read" } }),
+          stepFinishLine("tool-calls"),
+        ],
+      },
+      {
+        name: "unfinished",
+        maxTurns: 1,
+        events: [stepStartLine, valid, stepFinishLine("tool-calls"), stepStartLine, textLine('{"findings":')],
+      },
+    ];
+    for (const { name, maxTurns, events } of cases) {
+      const binary = stubBinary(`cat >/dev/null\n${emit(...events)}`);
+      const result = await new OpencodeProvider({ model: "deepseek-v4.1-flash", effort: "high", binary }).run({
+        ...request,
+        outputSchema: schema,
+        maxTurns,
+      });
+      expect(result.isError, name).toBe(true);
+      expect(result.structuredOutput, name).toBeUndefined();
+      expect(result.terminalReason, name).toBe("turns");
+      expect(result.providerError, name).toBeUndefined();
+    }
+  });
+
   test("refuses an escaping symlink or wildcard path before spawning opencode, while allowing an in-repo symlink", async () => {
     const root = mkdtempSync(join(tmpdir(), "opencode-guard-"));
     const head = join(root, "head");
@@ -887,6 +969,43 @@ describe("OpencodeProvider with a stub binary", () => {
     expect(existsSync(marker)).toBe(true);
   });
 
+  test("refuses an unreadable directory inside cwd and drops an unreadable addDir with a warning", async () => {
+    const root = mkdtempSync(join(tmpdir(), "opencode-unreadable-"));
+    const head = join(root, "head");
+    const lockedInHead = join(head, "locked");
+    const dep = join(root, "dep");
+    mkdirSync(lockedInHead, { recursive: true });
+    mkdirSync(dep);
+    chmodSync(lockedInHead, 0o000);
+    chmodSync(dep, 0o000);
+    const marker = join(root, "spawned");
+    const binary = stubBinary(`touch "${marker}"\ncat >/dev/null\n${emit(...SUCCESS_STREAM('{"findings":[]}'))}`);
+    try {
+      const provider = new OpencodeProvider({
+        model: "deepseek-v4.1-flash",
+        effort: "high",
+        binary,
+        warn: () => {},
+      });
+      await expect(provider.run({ ...request, cwd: head, addDirs: [dep] })).rejects.toThrow(lockedInHead);
+      expect(existsSync(marker)).toBe(false);
+      chmodSync(lockedInHead, 0o755);
+      const warnings: string[] = [];
+      const result = await new OpencodeProvider({
+        model: "deepseek-v4.1-flash",
+        effort: "high",
+        binary,
+        warn: (line) => warnings.push(line),
+      }).run({ ...request, cwd: head, addDirs: [dep] });
+      expect(result.isError).toBe(false);
+      expect(existsSync(marker)).toBe(true);
+      expect(warnings.some((w) => w.includes("skipping readable directory") && w.includes(dep))).toBe(true);
+    } finally {
+      chmodSync(lockedInHead, 0o755);
+      chmodSync(dep, 0o755);
+    }
+  });
+
   test("a stream with no step_finish is an error naming the missing step", async () => {
     const binary = stubBinary(`cat >/dev/null\n${emit(stepStartLine, textLine('{"findings":[]}'))}`);
     const result = await new OpencodeProvider({ model: "deepseek-v4.1-flash", effort: "high", binary }).run(request);
@@ -904,6 +1023,20 @@ describe("OpencodeProvider with a stub binary", () => {
     expect(result.terminalReason).toBe("error");
     expect(result.errorText).toContain("Invalid credential");
     expect(result.providerError).toBe("auth");
+  });
+
+  test("maps native OpenCode provider error types before text classification", async () => {
+    const cases: [string, "rate_limit" | "billing" | "auth"][] = [
+      ["provider.rate-limit", "rate_limit"],
+      ["provider.quota", "billing"],
+      ["provider.auth", "auth"],
+    ];
+    for (const [type, expected] of cases) {
+      const binary = stubBinary(`cat >/dev/null\n${emit(JSON.stringify({ type: "error", error: { type, message: "upstream refused" } }))}`);
+      const result = await new OpencodeProvider({ model: "deepseek-v4.1-flash", effort: "high", binary }).run(request);
+      expect(result.isError, type).toBe(true);
+      expect(result.providerError, type).toBe(expected);
+    }
   });
 
   test("a call past the time limit is killed, reported as a timeout and has an unknown cost", async () => {
@@ -1456,6 +1589,40 @@ describe("hardening fixes (DB isolation, JSON extraction, optional nulls, maxTur
     expect(describeSchemaMismatch({ verdicts: "bad" }, schema)).toContain("$.verdicts: expected array, got string");
   });
 
+  test("stripOptionalNulls keeps a __proto__ key as an own property without mutating prototypes", () => {
+    const raw = JSON.parse('{"__proto__":{"polluted":true},"a":null}') as Record<string, unknown>;
+    const normalized = stripOptionalNulls(raw, {
+      type: "object",
+      properties: { a: { type: "string" } },
+    }) as Record<string, unknown>;
+    expect(Object.hasOwn(normalized, "__proto__")).toBe(true);
+    expect(Object.getPrototypeOf(normalized)).toBe(Object.prototype);
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+    expect(Object.hasOwn(normalized, "a")).toBe(false);
+  });
+
+  test("seedIsolatedOpencodeDb rolls back and removes a partial destination on a mid-seed failure", () => {
+    const root = mkdtempSync(join(tmpdir(), "opencode-db-rollback-"));
+    const srcData = join(root, "src-data");
+    const dstData = join(root, "dst-data");
+    mkdirSync(join(srcData, "opencode"), { recursive: true });
+    const src = new Database(join(srcData, "opencode", "opencode.db"), { create: true });
+    src.exec(`
+      CREATE TABLE migration (name TEXT PRIMARY KEY);
+      CREATE TABLE credential ("bad""name" TEXT);
+      INSERT INTO migration VALUES ('m1');
+      INSERT INTO credential VALUES ('v');
+    `);
+    src.close();
+    const errors: string[] = [];
+    expect(seedIsolatedOpencodeDb({ XDG_DATA_HOME: srcData }, dstData, (detail) => errors.push(detail))).toBe(false);
+    expect(errors).toHaveLength(1);
+    const dstDir = join(dstData, "opencode");
+    expect(existsSync(join(dstDir, "opencode.db"))).toBe(false);
+    expect(existsSync(join(dstDir, "opencode.db-wal"))).toBe(false);
+    expect(existsSync(join(dstDir, "opencode.db-shm"))).toBe(false);
+  });
+
   test("accepts optional nulls in structured output and selects the matching candidate past trailing braces", async () => {
     const schema = {
       type: "object",
@@ -1526,6 +1693,23 @@ ${emit(...SUCCESS_STREAM('{"findings":[]}'))}`);
     expect(result.costUsd).toBeCloseTo(2 * ((1000 * 0.12 + 500 * 0.0024 + 120 * 0.48 + 50 * 0.3) / 1_000_000), 12);
   }, 15_000);
 
+  test("classifies a pure schema failure as other and never retries on model text that looks transient", async () => {
+    const counter = join(mkdtempSync(join(tmpdir(), "opencode-schema-retry-")), "count");
+    const modelText = "Rate limit exceeded; quota exceeded. Failed to execute statement.";
+    const binary = stubBinary(`echo 1 >> "${counter}"\ncat >/dev/null\n${emit(...SUCCESS_STREAM(modelText))}`);
+    const result = await new OpencodeProvider({
+      model: "deepseek-v4.1-flash",
+      effort: "high",
+      binary,
+      transientRetries: 1,
+    }).run(request);
+    expect(result.isError).toBe(true);
+    expect(result.terminalReason).toBe("error");
+    expect(result.providerError).toBe("other");
+    expect(result.errorText).toContain("Failed to execute statement");
+    expect(readFileSync(counter, "utf8").trim().split("\n")).toHaveLength(1);
+  });
+
   test("warns once when an existing opencode.db cannot be seeded into scratch", async () => {
     const root = mkdtempSync(join(tmpdir(), "opencode-corrupt-db-"));
     mkdirSync(join(root, "opencode"), { recursive: true });
@@ -1542,6 +1726,51 @@ ${emit(...SUCCESS_STREAM('{"findings":[]}'))}`);
     } finally {
       if (saved === undefined) delete process.env.XDG_DATA_HOME;
       else process.env.XDG_DATA_HOME = saved;
+    }
+  });
+
+  test("keeps XDG_STATE_HOME and XDG_CACHE_HOME isolated when DB seeding falls back", async () => {
+    const root = mkdtempSync(join(tmpdir(), "opencode-fallback-env-"));
+    mkdirSync(join(root, "data", "opencode"), { recursive: true });
+    writeFileSync(join(root, "data", "opencode", "opencode.db"), "not-a-sqlite-file");
+    const log = mkdtempSync(join(tmpdir(), "opencode-fallback-log-"));
+    const binary = stubBinary(`
+cat >/dev/null
+printf '%s\\n' "$XDG_DATA_HOME" > "${log}/data"
+printf '%s\\n' "$XDG_STATE_HOME" > "${log}/state"
+printf '%s\\n' "$XDG_CACHE_HOME" > "${log}/cache"
+${emit(...SUCCESS_STREAM('{"findings":[]}'))}`);
+    const saved = {
+      data: process.env.XDG_DATA_HOME,
+      state: process.env.XDG_STATE_HOME,
+      cache: process.env.XDG_CACHE_HOME,
+    };
+    const userState = join(root, "state");
+    const userCache = join(root, "cache");
+    process.env.XDG_DATA_HOME = join(root, "data");
+    process.env.XDG_STATE_HOME = userState;
+    process.env.XDG_CACHE_HOME = userCache;
+    try {
+      const provider = new OpencodeProvider({
+        model: "deepseek-v4.1-flash",
+        effort: "low",
+        binary,
+        warn: () => {},
+      });
+      const result = await provider.run(request);
+      expect(result.isError).toBe(false);
+      expect(readFileSync(join(log, "data"), "utf8").trim()).toBe(join(root, "data"));
+      expect(readFileSync(join(log, "state"), "utf8").trim()).not.toBe(userState);
+      expect(readFileSync(join(log, "cache"), "utf8").trim()).not.toBe(userCache);
+    } finally {
+      for (const [name, value] of [
+        ["XDG_DATA_HOME", saved.data],
+        ["XDG_STATE_HOME", saved.state],
+        ["XDG_CACHE_HOME", saved.cache],
+      ] as const) {
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
+      }
     }
   });
 
@@ -1597,5 +1826,44 @@ exit 9`);
     expect(() => new OpencodeProvider({ model: "deepseek-v4.1-flash", effort: "low", binary: needsAuth }).preflight()).toThrow(
       "not signed in",
     );
+  });
+
+  test("shared preflightCache distinguishes different binaries", () => {
+    const makeStub = (version: string, log: string) =>
+      stubBinary(`
+echo "$1" >> "${log}"
+if [ "$1" = "--version" ]; then echo "${version}"; exit 0; fi
+if [ "$1" = "auth" ]; then printf '%s\\n' '[{"id":"opencode-go","connections":[{"status":{"status":"connected"}}]}]'; exit 0; fi
+if [ "$1" = "models" ]; then printf '%s\\n' 'opencode-go/deepseek-v4.1-flash'; exit 0; fi
+exit 9`);
+    const logA = join(mkdtempSync(join(tmpdir(), "opencode-bin-a-")), "calls");
+    const logB = join(mkdtempSync(join(tmpdir(), "opencode-bin-b-")), "calls");
+    const cache = {};
+    const first = new OpencodeProvider({
+      model: "deepseek-v4.1-flash",
+      effort: "low",
+      binary: makeStub("2.6.6", logA),
+      preflightCache: cache,
+    });
+    const second = new OpencodeProvider({
+      model: "deepseek-v4.1-flash",
+      effort: "low",
+      binary: makeStub("9.9.9", logB),
+      preflightCache: cache,
+    });
+    first.preflight();
+    second.preflight();
+    expect(second.modelLabel()).toBe("Deepseek V4.1 Flash via OpenCode 9.9.9");
+    expect(readFileSync(logA, "utf8").trim().split("\n")).toEqual(["--version", "auth", "models"]);
+    expect(readFileSync(logB, "utf8").trim().split("\n")).toEqual(["--version", "auth", "models"]);
+  });
+
+  test("signedInAuthList rejects needs_auth and shares the 30s auth probe timeout", () => {
+    expect(AUTH_PROBE_TIMEOUT_MS).toBe(30_000);
+    expect(signedInAuthList('[{"id":"opencode-go","connections":[{"status":{"status":"connected"}}]}]')).toBe(true);
+    expect(signedInAuthList('[{"id":"opencode-go","connections":[{"status":{"status":"needs_auth"}}]}]')).toBe(false);
+    expect(signedInAuthList("not json")).toBe(false);
+    expect(signedInAuthList('[{"id":"anthropic","connections":[{"type":"oauth"}]}]')).toBe(false);
+    expect(signedInAuthList('[{"id":"anthropic","connections":[{"type":"oauth"}]}]', "anthropic/claude-haiku-5-5")).toBe(true);
   });
 });

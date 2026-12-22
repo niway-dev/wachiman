@@ -29,7 +29,7 @@ import { dirname, join, relative, resolve, sep } from "node:path";
 import type { TokenUsage } from "../cost";
 import { containsSecretValue } from "../secrets";
 import { InterruptedError } from "./claude-code";
-import { classifyProviderError } from "./errors";
+import { classifyProviderError, type ProviderErrorClass } from "./errors";
 import { CACHE_WRITE_MULTIPLIER, parsePrice, type Price } from "./codex";
 import { locatePrompt as locate } from "./locate";
 import { spawnCapture } from "./spawn";
@@ -54,7 +54,7 @@ const READ_TOOLS: readonly NeutralTool[] = ["read", "glob", "grep"];
 /** How long `opencode --version` may take in `preflight`. */
 const VERSION_PROBE_TIMEOUT_MS = 10_000;
 /** How long `opencode auth list` may take in `preflight`. */
-const AUTH_PROBE_TIMEOUT_MS = 30_000;
+export const AUTH_PROBE_TIMEOUT_MS = 30_000;
 /** How long `opencode models` may take in `preflight`: it asks the network which models the account has. */
 const MODELS_PROBE_TIMEOUT_MS = 30_000;
 /** Backoff before retrying a transient OpenCode CLI failure (SQLite lock, empty response, or disappeared session agent). */
@@ -150,21 +150,14 @@ export function opencodeModelArg(model: string, effort: Effort, auth: OpencodeAu
 }
 
 /** Whether `opencode auth list --standalone --format json` reports a signed-in OpenCode connection. */
-export function signedInAuthList(stdout: string): boolean {
+export function signedInAuthList(stdout: string, targetModel = "opencode-go/deepseek-v4.1-flash"): boolean {
   let entries: unknown;
   try {
     entries = JSON.parse(stdout);
   } catch {
     return false;
   }
-  return (
-    Array.isArray(entries) &&
-    entries.some((entry) => {
-      if (!entry || typeof entry !== "object") return false;
-      const { id, connections } = entry as { id?: unknown; connections?: unknown };
-      return (id === "opencode" || id === "opencode-go") && Array.isArray(connections) && connections.length > 0;
-    })
-  );
+  return Array.isArray(entries) && isSignedInForProvider(entries, targetModel);
 }
 
 /** "opencode-go/deepseek-v4.1-flash" becomes "Deepseek V4.1 Flash"; other names are capitalised the same way. */
@@ -274,6 +267,29 @@ type SqliteDatabase = {
 };
 type SqliteDatabaseCtor = new (path: string, opts?: { readonly?: boolean; create?: boolean }) => SqliteDatabase;
 
+function bestEffortCleanup(action: () => void): void {
+  try {
+    action();
+  } catch (error) {
+    // Cleanup failures must not hide the primary result or error.
+    void error;
+  }
+}
+
+function closeSqlite(db: SqliteDatabase | undefined): void {
+  if (db) bestEffortCleanup(() => db.close());
+}
+
+function rollbackSqlite(db: SqliteDatabase | undefined): void {
+  if (db) bestEffortCleanup(() => db.exec("ROLLBACK"));
+}
+
+function removeSqliteFiles(dbPath: string): void {
+  for (const suffix of ["", "-wal", "-shm"]) {
+    bestEffortCleanup(() => rmSync(`${dbPath}${suffix}`, { force: true }));
+  }
+}
+
 /**
  * Seeds a tiny per-call SQLite database under `targetDataHome/opencode/opencode.db` containing the
  * schema and only the auth/migration tables read from the user's `opencode.db`. Isolating each call
@@ -297,14 +313,16 @@ export function seedIsolatedOpencodeDb(
   const dstPath = join(dstDir, "opencode.db");
   let src: SqliteDatabase | undefined;
   let dst: SqliteDatabase | undefined;
+  let srcInTransaction = false;
+  let dstInTransaction = false;
+  let dstStarted = false;
   try {
     const req = createRequire(import.meta.url);
     const { Database } = req("bun:sqlite") as { Database: SqliteDatabaseCtor };
     src = new Database(srcPath, { readonly: true });
     src.exec("PRAGMA busy_timeout = 5000");
-    dst = new Database(dstPath, { create: true });
-    chmodSync(dstPath, 0o600);
-    dst.exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = OFF;");
+    src.exec("BEGIN");
+    srcInTransaction = true;
     const ddl = src
       .query(
         "SELECT sql FROM sqlite_master WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%' ORDER BY CASE type WHEN 'table' THEN 1 WHEN 'index' THEN 2 WHEN 'trigger' THEN 3 ELSE 4 END",
@@ -314,32 +332,42 @@ export function seedIsolatedOpencodeDb(
       onError?.("source opencode.db has no schema tables");
       return false;
     }
-    for (const row of ddl) dst.exec(row.sql);
+    const tables: { table: string; columns: string[]; rows: Record<string, unknown>[] }[] = [];
     for (const table of AUTH_DB_TABLES) {
       const exists = src.query("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(table);
       if (!exists) continue;
       const rows = src.query(`SELECT * FROM "${table}"`).all() as Record<string, unknown>[];
       if (rows.length === 0) continue;
-      const cols = Object.keys(rows[0]!);
-      const placeholders = cols.map(() => "?").join(",");
-      const insert = dst.prepare(`INSERT INTO "${table}" (${cols.map((c) => `"${c}"`).join(",")}) VALUES (${placeholders})`);
-      for (const row of rows) insert.run(...cols.map((c) => row[c] as never));
+      tables.push({ table, columns: Object.keys(rows[0]!), rows });
     }
+    src.exec("COMMIT");
+    srcInTransaction = false;
+    dstStarted = true;
+    dst = new Database(dstPath, { create: true });
+    chmodSync(dstPath, 0o600);
+    dst.exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = OFF;");
+    dst.exec("BEGIN IMMEDIATE");
+    dstInTransaction = true;
+    for (const row of ddl) dst.exec(row.sql);
+    for (const { table, columns, rows } of tables) {
+      const placeholders = columns.map(() => "?").join(",");
+      const insert = dst.prepare(`INSERT INTO "${table}" (${columns.map((c) => `"${c}"`).join(",")}) VALUES (${placeholders})`);
+      for (const row of rows) insert.run(...columns.map((c) => row[c] as never));
+    }
+    dst.exec("COMMIT");
+    dstInTransaction = false;
     return true;
   } catch (error) {
+    if (dstInTransaction) rollbackSqlite(dst);
+    closeSqlite(dst);
+    dst = undefined;
+    if (dstStarted) removeSqliteFiles(dstPath);
     onError?.(error instanceof Error ? error.message : String(error));
     return false;
   } finally {
-    try {
-      dst?.close();
-    } catch {
-      // ignore close errors during cleanup
-    }
-    try {
-      src?.close();
-    } catch {
-      // ignore close errors during cleanup
-    }
+    if (srcInTransaction) rollbackSqlite(src);
+    closeSqlite(dst);
+    closeSqlite(src);
   }
 }
 
@@ -416,11 +444,13 @@ export function findEscapingSymlinks(dirs: readonly string[]): string[] {
   }
   const isAllowed = (target: string) => allowedRoots.some((root) => isWithinRoot(target, root));
   const escaping: string[] = [];
-  const walk = (current: string) => {
+  const walk = (current: string, isRoot: boolean) => {
     let entries;
     try {
       entries = readdirSync(current, { withFileTypes: true });
-    } catch {
+    } catch (error) {
+      if (isRoot && (error as NodeJS.ErrnoException).code === "ENOENT") return;
+      escaping.push(current);
       return;
     }
     for (const entry of entries) {
@@ -429,11 +459,11 @@ export function findEscapingSymlinks(dirs: readonly string[]): string[] {
         const target = resolveSymlinkTarget(entryPath);
         if (target === undefined || !isAllowed(target)) escaping.push(entryPath);
       } else if (entry.isDirectory()) {
-        walk(entryPath);
+        walk(entryPath, false);
       }
     }
   };
-  for (const dir of dirs) walk(dir);
+  for (const dir of dirs) walk(dir, true);
   return escaping.sort();
 }
 
@@ -540,10 +570,12 @@ export function readEvents(stdout: string) {
   let finalStepText: string | undefined;
   let toolUses = 0;
   let stepFinishes = 0;
+  let stepCompleted = false;
   let lastStepFinishReason: string | undefined;
   let hasUsage = false;
   const usage: TokenUsage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
   const errors: string[] = [];
+  const errorTypes: string[] = [];
   for (const line of stdout.split("\n")) {
     if (!line.trim().startsWith("{")) continue;
     let event: OpencodeEvent;
@@ -556,6 +588,8 @@ export function readEvents(stdout: string) {
     if (event.type === "step_start") {
       currentStepTexts = [];
       finalStepText = undefined;
+      lastTextEvent = undefined;
+      stepCompleted = false;
     } else if (event.type === "text" && typeof event.part?.text === "string") {
       const text = event.part.text;
       currentStepTexts.push(text);
@@ -568,6 +602,7 @@ export function readEvents(stdout: string) {
       toolUses++;
     } else if (event.type === "step_finish") {
       stepFinishes++;
+      stepCompleted = true;
       lastStepFinishReason = event.part?.reason;
       const tokens = event.part?.tokens;
       if (tokens && typeof tokens === "object") {
@@ -585,6 +620,7 @@ export function readEvents(stdout: string) {
       }
     } else if (event.type === "error") {
       const err = event.error;
+      if (err && typeof err === "object" && typeof err.type === "string") errorTypes.push(err.type);
       const detail =
         typeof err === "string"
           ? err
@@ -603,9 +639,11 @@ export function readEvents(stdout: string) {
     usage,
     hasUsage,
     stepFinishes,
+    stepCompleted,
     lastStepFinishReason,
     toolUses,
     errors,
+    errorTypes,
   };
 }
 
@@ -633,14 +671,13 @@ export function extractJsonCandidates(text: string | undefined): unknown[] {
   };
   tryPush(trimmed);
   // Outermost line-anchored fence (handles nested ``` inside string fields like code suggestions).
-  const outerFence = trimmed.match(/^```(?:json)?[ \t]*\r?\n([\s\S]*)\r?\n```[ \t]*$/i);
-  if (outerFence?.[1] !== undefined) tryPush(outerFence[1]);
-  const fenced: string[] = [];
+  const fencedExample = trimmed.match(/^```(?:json)?[ \t]*\r?\n([\s\S]*)\r?\n```[ \t]*$/i);
+  if (fencedExample?.[1] !== undefined) tryPush(fencedExample[1]);
+  const ranked: { end: number; value: string }[] = [];
+  const addRanked = (end: number, value: string) => ranked.push({ end, value });
   for (const match of trimmed.matchAll(/```(?:json)?\s*([\s\S]*?)\s*```/g)) {
-    if (match[1] !== undefined) fenced.push(match[1]);
+    if (match[1] !== undefined) addRanked((match.index ?? 0) + match[0].length, match[1]);
   }
-  for (let i = fenced.length - 1; i >= 0; i--) tryPush(fenced[i]!);
-  const objects: string[] = [];
   let depth = 0;
   let start = -1;
   let inString = false;
@@ -662,13 +699,14 @@ export function extractJsonCandidates(text: string | undefined): unknown[] {
       if (depth > 0) {
         depth--;
         if (depth === 0 && start >= 0) {
-          objects.push(trimmed.slice(start, i + 1));
+          addRanked(i + 1, trimmed.slice(start, i + 1));
           start = -1;
         }
       }
     }
   }
-  for (let i = objects.length - 1; i >= 0; i--) tryPush(objects[i]!);
+  ranked.sort((a, b) => b.end - a.end);
+  for (const candidate of ranked) tryPush(candidate.value);
   return candidates;
 }
 
@@ -807,15 +845,15 @@ export function stripOptionalNulls(value: unknown, schema: unknown): unknown {
   if (isPlainObject(value)) {
     const required = new Set(Array.isArray(schema.required) ? schema.required.filter((k): k is string => typeof k === "string") : []);
     const properties = isPlainObject(schema.properties) ? schema.properties : undefined;
-    const out: Record<string, unknown> = {};
+    const entries: [string, unknown][] = [];
     for (const [key, entry] of Object.entries(value)) {
       const propSchema = properties && Object.hasOwn(properties, key) ? properties[key] : undefined;
       if (entry === null && !required.has(key) && propSchema !== undefined && !schemaAllowsNull(propSchema)) {
         continue;
       }
-      out[key] = propSchema !== undefined ? stripOptionalNulls(entry, propSchema) : entry;
+      entries.push([key, propSchema !== undefined ? stripOptionalNulls(entry, propSchema) : entry]);
     }
-    return out;
+    return Object.fromEntries(entries);
   }
   return value;
 }
@@ -915,6 +953,7 @@ export function describeSchemaMismatch(value: unknown, schema: unknown, path = "
 
 export interface OpencodePreflightCache {
   auth: OpencodeAuth;
+  binary: string;
   version: string | null;
   authEntries: unknown[];
   modelLines: string[];
@@ -960,6 +999,59 @@ function isSignedInForProvider(entries: unknown[], targetModel: string): boolean
       return status !== "needs_auth";
     });
   });
+}
+
+const NATIVE_ERROR_CLASSES: Readonly<Record<string, ProviderErrorClass>> = {
+  "provider.rate-limit": "rate_limit",
+  "provider.quota": "billing",
+  "provider.auth": "auth",
+};
+
+function nativeProviderError(types: readonly string[]): ProviderErrorClass | undefined {
+  for (const type of types) {
+    if (Object.hasOwn(NATIVE_ERROR_CLASSES, type)) return NATIVE_ERROR_CLASSES[type];
+  }
+  return undefined;
+}
+
+function isSchemaFailureResult(result: ProviderResult): boolean {
+  const raw = result.raw;
+  return typeof raw === "object" && raw !== null && (raw as { schemaFailure?: unknown }).schemaFailure === true;
+}
+
+/**
+ * Single walk across `[cwd, ...addDirs]`: filter out extra directories (e.g. `node_modules` from
+ * WACHIMAN_READ_DEPS) whose internal symlinks escape or that contain unreadable directories, while
+ * still hard-refusing any escaping or unreadable path inside the reviewed head. Re-walks only when
+ * an extra directory is dropped.
+ */
+function resolveReadableDirs(
+  cwd: string,
+  addDirs: readonly string[],
+  warn: (line: string) => void,
+): { readDirs: string[]; safeAddDirs: string[] } {
+  const initialUnsafe = findEscapingSymlinks([cwd, ...addDirs]);
+  const resolvedUnsafe = initialUnsafe.map((p) => resolve(p));
+  const droppedDirs = new Set<string>();
+  const safeAddDirs: string[] = [];
+  for (const dir of addDirs) {
+    const resolvedDir = resolve(dir);
+    if (resolvedUnsafe.some((p) => isWithinRoot(p, resolvedDir))) {
+      droppedDirs.add(dir);
+      warn(`opencode: skipping readable directory "${dir}" because it contains an escaping symlink or unreadable directory.`);
+    } else {
+      safeAddDirs.push(dir);
+    }
+  }
+  const readDirs = [cwd, ...safeAddDirs];
+  const unsafe = droppedDirs.size > 0 ? findEscapingSymlinks(readDirs) : initialUnsafe;
+  if (unsafe.length > 0) {
+    const preview = unsafe.length > 3 ? `${unsafe.slice(0, 3).join(", ")} (+${unsafe.length - 3} more)` : unsafe.join(", ");
+    throw new Error(
+      `Refusing to run opencode: readable directory contains symlink(s) pointing outside the allowed roots or unreadable directories (${preview}). OpenCode authorizes lexical paths before following symlinks.`,
+    );
+  }
+  return { readDirs, safeAddDirs };
 }
 
 const SLEEP = (ms: number) => new Promise<void>((resolvePromise) => setTimeout(resolvePromise, ms));
@@ -1022,7 +1114,7 @@ export class OpencodeProvider implements ProviderAdapter {
         `opencode: could not seed isolated opencode.db (${detail}); falling back to the shared user database.`,
       );
     });
-    return isolated ? { ...base, xdgDataHome, xdgStateHome, xdgCacheHome } : base;
+    return isolated ? { ...base, xdgDataHome, xdgStateHome, xdgCacheHome } : { ...base, xdgStateHome, xdgCacheHome };
   }
 
   /** Changes the effort of every later call: the adaptive effort of a local run is known only once the diff is read. */
@@ -1044,7 +1136,8 @@ export class OpencodeProvider implements ProviderAdapter {
       throw new Error("OPENCODE_API_KEY is not set. Set it, or unset WACHIMAN_OPENCODE_AUTH to use the signed-in `opencode` subscription.");
     }
     const target = baseModel(this.opts.model, this.auth);
-    let cached = this.opts.preflightCache?.value?.auth === this.auth ? this.opts.preflightCache.value : undefined;
+    const cachedEntry = this.opts.preflightCache?.value;
+    let cached = cachedEntry && cachedEntry.auth === this.auth && cachedEntry.binary === this.binary ? cachedEntry : undefined;
     if (!cached) {
       const scratch = mkdtempSync(join(tmpdir(), "wachiman-preflight-opencode-"));
       try {
@@ -1098,7 +1191,7 @@ export class OpencodeProvider implements ProviderAdapter {
           .split("\n")
           .map((line) => line.trim())
           .filter(Boolean);
-        cached = { auth: this.auth, version, authEntries, modelLines };
+        cached = { auth: this.auth, binary: this.binary, version, authEntries, modelLines };
         if (this.opts.preflightCache) this.opts.preflightCache.value = cached;
       } finally {
         rmSync(scratch, { recursive: true, force: true });
@@ -1140,31 +1233,7 @@ export class OpencodeProvider implements ProviderAdapter {
     }
     const unknown = request.allowedTools.filter((t) => !READ_TOOLS.includes(t));
     if (unknown.length > 0) throw new Error(`The OpenCode adapter only grants reads; asked for ${unknown.join(", ")}.`);
-    // Single walk across `[cwd, ...addDirs]`: filter out extra directories (e.g. `node_modules`
-    // from WACHIMAN_READ_DEPS) whose internal symlinks escape, while still hard-refusing any
-    // escaping symlink inside the reviewed head. Re-walks only when an extra directory is dropped.
     const warn = this.opts.warn ?? ((line: string) => process.stderr.write(`${line}\n`));
-    const initialEscaping = findEscapingSymlinks([request.cwd, ...request.addDirs]);
-    const resolvedEscaping = initialEscaping.map((p) => resolve(p));
-    const droppedDirs = new Set<string>();
-    const safeAddDirs: string[] = [];
-    for (const dir of request.addDirs) {
-      const resolvedDir = resolve(dir);
-      if (resolvedEscaping.some((p) => isWithinRoot(p, resolvedDir))) {
-        droppedDirs.add(dir);
-        warn(`opencode: skipping readable directory "${dir}" because it contains symlink(s) pointing outside allowed roots.`);
-      } else {
-        safeAddDirs.push(dir);
-      }
-    }
-    const readDirs = [request.cwd, ...safeAddDirs];
-    const escaping = droppedDirs.size > 0 ? findEscapingSymlinks(readDirs) : initialEscaping;
-    if (escaping.length > 0) {
-      const preview = escaping.length > 3 ? `${escaping.slice(0, 3).join(", ")} (+${escaping.length - 3} more)` : escaping.join(", ");
-      throw new Error(
-        `Refusing to run opencode: readable directory contains symlink(s) pointing outside the allowed roots (${preview}). OpenCode authorizes lexical paths before following symlinks.`,
-      );
-    }
     const maxRetries = Math.max(0, this.opts.transientRetries ?? 1);
     const totalTimeoutMs = request.timeoutMs ?? this.opts.timeoutMs ?? DEFAULT_CALL_TIMEOUT_S * 1000;
     const overallStarted = Date.now();
@@ -1173,6 +1242,7 @@ export class OpencodeProvider implements ProviderAdapter {
     let priorUsage: TokenUsage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
     let priorCostKnown = true;
     for (let attempt = 0; ; attempt++) {
+      const { readDirs, safeAddDirs } = resolveReadableDirs(request.cwd, request.addDirs, warn);
       const result = await this.runOnce(
         request,
         request.prompt,
@@ -1185,6 +1255,7 @@ export class OpencodeProvider implements ProviderAdapter {
         result.isError &&
         result.terminalReason === "error" &&
         result.errorText !== undefined &&
+        !isSchemaFailureResult(result) &&
         TRANSIENT_ERROR_PATTERN.test(result.errorText);
       if (!transient || attempt >= maxRetries || elapsed + TRANSIENT_RETRY_DELAY_MS >= totalTimeoutMs * 0.75) {
         if (attempt === 0) return result;
@@ -1260,16 +1331,19 @@ export class OpencodeProvider implements ProviderAdapter {
       }
       const events = readEvents(run.stdout ?? "");
       const succeeded = !timedOut && run.status === 0 && events.errors.length === 0 && events.stepFinishes > 0;
+      const finalStepAdmitted =
+        events.stepCompleted && events.lastStepFinishReason !== "tool-calls" && events.lastStepFinishReason !== "error";
       const resolved =
-        request.outputSchema && succeeded
+        request.outputSchema && succeeded && finalStepAdmitted
           ? resolveStructuredOutput(
               [events.finalStepText, events.lastTextEvent].filter((s): s is string => Boolean(s)),
-              events.finalStepText ?? events.lastStepText,
+              events.finalStepText,
               request.outputSchema,
             )
           : undefined;
       const structuredOutput = resolved?.value;
       const schemaDiagnostic = resolved?.diagnostic;
+      const schemaFailure = Boolean(succeeded && request.outputSchema && structuredOutput === undefined);
       const hitMaxTurns =
         !timedOut &&
         run.status === 0 &&
@@ -1279,28 +1353,39 @@ export class OpencodeProvider implements ProviderAdapter {
         (request.outputSchema ? structuredOutput === undefined : events.lastStepFinishReason === "tool-calls");
       const isError = !succeeded || hitMaxTurns || (request.outputSchema !== undefined && structuredOutput === undefined);
       const terminalReason = timedOut ? "timeout" : hitMaxTurns ? "turns" : isError ? "error" : "success";
-      const errorText =
-        isError && !timedOut && !hitMaxTurns
-          ? [
-              ...events.errors,
-              events.stepFinishes === 0 && events.errors.length === 0 && (run.status === 0 || !run.stderr?.trim())
-                ? "opencode ended without a step_finish event"
-                : undefined,
-              succeeded && request.outputSchema && structuredOutput === undefined
-                ? `opencode did not return valid JSON matching the requested schema${schemaDiagnostic ? ` (${schemaDiagnostic})` : ""}`
-                : undefined,
-              run.stderr?.trim(),
-              !succeeded && events.errors.length === 0 && !run.stderr?.trim()
-                ? run.signal
-                  ? `opencode killed by ${run.signal}`
-                  : `opencode exited with status ${run.status}`
-                : undefined,
-            ]
-              .filter((s): s is string => Boolean(s))
-              .join("\n")
-              .slice(-2000) || undefined
+      const errorSource = isError && !timedOut && !hitMaxTurns;
+      const cliErrorText = errorSource
+        ? [
+            ...events.errors,
+            events.stepFinishes === 0 && events.errors.length === 0 && (run.status === 0 || !run.stderr?.trim())
+              ? "opencode ended without a step_finish event"
+              : undefined,
+            run.stderr?.trim(),
+            !succeeded && events.errors.length === 0 && !run.stderr?.trim()
+              ? run.signal
+                ? `opencode killed by ${run.signal}`
+                : `opencode exited with status ${run.status}`
+              : undefined,
+          ]
+            .filter((s): s is string => Boolean(s))
+            .join("\n")
+            .slice(-2000) || undefined
+        : undefined;
+      const schemaErrorText =
+        errorSource && schemaFailure
+          ? `opencode did not return valid JSON matching the requested schema${schemaDiagnostic ? ` (${schemaDiagnostic})` : ""}`
           : undefined;
-      const providerError = !hitMaxTurns && errorText ? classifyProviderError(errorText) : undefined;
+      const errorText =
+        [cliErrorText, schemaErrorText]
+          .filter((s): s is string => Boolean(s))
+          .join("\n")
+          .slice(-2000) || undefined;
+      const providerError =
+        !hitMaxTurns && errorText
+          ? schemaFailure
+            ? "other"
+            : (nativeProviderError(events.errorTypes) ?? classifyProviderError(cliErrorText ?? ""))
+          : undefined;
       return {
         structuredOutput,
         text: events.text,
@@ -1315,7 +1400,7 @@ export class OpencodeProvider implements ProviderAdapter {
         isError,
         ...(errorText ? { errorText } : {}),
         ...(providerError ? { providerError } : {}),
-        raw: { status: run.status, timedOut, events, stderr: run.stderr?.slice(-2000) },
+        raw: { status: run.status, timedOut, events, stderr: run.stderr?.slice(-2000), schemaFailure },
       };
     } finally {
       rmSync(scratch, { recursive: true, force: true });
