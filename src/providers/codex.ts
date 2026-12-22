@@ -484,6 +484,17 @@ export function createCommandCounter(): CommandCounter {
   };
 }
 
+/** Cancels the child once unique observed commands pass `limit`, i.e. on command `limit + 1`. */
+function commandCapWatcher(limit: number) {
+  const counter = createCommandCounter();
+  let capped = false;
+  return (chunk: string, cancel: (code?: string) => void) => {
+    if (capped || counter.push(chunk) <= limit) return;
+    capped = true;
+    cancel("ECOMMANDLIMIT");
+  };
+}
+
 export class CodexProvider implements ProviderAdapter {
   readonly name = "codex";
   private version: string | null = null;
@@ -538,7 +549,7 @@ export class CodexProvider implements ProviderAdapter {
       }
       if (!this.priceWarned) {
         this.priceWarned = true;
-        (this.opts.warn ?? ((line: string) => process.stderr.write(`${line}\n`)))(
+        this.warn(
           `codex: no price is known for model "${this.opts.model}"; reporting costUsd 0 and costKnown false (the engine counts each unknown-cost call at its per-call cap). Set WACHIMAN_PRICE_PER_MTOK="input,cached_input,output[,cache_write]" to price it.`,
         );
       }
@@ -566,6 +577,37 @@ export class CodexProvider implements ProviderAdapter {
 
   private rememberSecrets(text: string) {
     for (const secret of signInSecrets(text)) this.lentSecrets.add(secret);
+  }
+
+  private warn(line: string) {
+    (this.opts.warn ?? ((l: string) => process.stderr.write(`${l}\n`)))(line);
+  }
+
+  /** Registers refreshed tokens from the call's copy even if another call wins the write-back. */
+  private rememberCopySecrets(codexHome: string) {
+    let copy: string;
+    try {
+      copy = readFileSync(join(codexHome, SIGN_IN_FILE), "utf8");
+    } catch {
+      return;
+    }
+    this.rememberSecrets(copy);
+  }
+
+  private async returnSignInLocked(
+    signInHome: string,
+    codexHome: string,
+    signInKey: string,
+    lent: string,
+  ): Promise<ReturnType<typeof returnSignIn> | "failed"> {
+    try {
+      return await withSignInLock(signInKey, () => {
+        this.rememberCopySecrets(codexHome);
+        return returnSignIn(signInHome, codexHome, lent);
+      });
+    } catch {
+      return "failed";
+    }
   }
 
   leaksSecret(texts: string[]) {
@@ -606,8 +648,6 @@ export class CodexProvider implements ProviderAdapter {
       }
       const lastMessageFile = join(scratch, "last-message.txt");
       const commandLimit = request.maxTurns !== undefined && request.maxTurns > 0 ? request.maxTurns : undefined;
-      const counter = commandLimit !== undefined ? createCommandCounter() : undefined;
-      let commandCapped = false;
       const started = Date.now();
       const run = await spawnCapture(
         this.binary,
@@ -628,15 +668,7 @@ export class CodexProvider implements ProviderAdapter {
           maxBuffer: 256 * 1024 * 1024,
           timeoutMs: request.timeoutMs ?? this.opts.timeoutMs ?? DEFAULT_CALL_TIMEOUT_S * 1000,
           killSignal: "SIGKILL",
-          ...(counter !== undefined && commandLimit !== undefined
-            ? {
-                onStdoutChunk: (chunk: string, cancel: (code?: string) => void) => {
-                  if (commandCapped || counter.push(chunk) <= commandLimit) return;
-                  commandCapped = true;
-                  cancel("ECOMMANDLIMIT");
-                },
-              }
-            : {}),
+          ...(commandLimit !== undefined ? { onStdoutChunk: commandCapWatcher(commandLimit) } : {}),
         },
       );
       const durationMs = Date.now() - started;
@@ -644,23 +676,9 @@ export class CodexProvider implements ProviderAdapter {
       const stoppedByCommandLimit = run.error?.code === "ECOMMANDLIMIT";
       if (signInHome !== undefined && signInKey !== undefined && lent !== undefined) {
         // docs/features/local-codex.md: the write-back is best effort and never fails a call already paid for.
-        let outcome: ReturnType<typeof returnSignIn> | "failed";
-        try {
-          outcome = await withSignInLock(signInKey, () => {
-            try {
-              // Register any refreshed token in the call's copy even if another call's newer
-              // sign-in wins the write-back: the model could still have seen that copy.
-              this.rememberSecrets(readFileSync(join(codexHome, SIGN_IN_FILE), "utf8"));
-            } catch {
-              // A missing or damaged copy is handled by returnSignIn below.
-            }
-            return returnSignIn(signInHome, codexHome, lent);
-          });
-        } catch {
-          outcome = "failed";
-        }
+        const outcome = await this.returnSignInLocked(signInHome, codexHome, signInKey, lent);
         if (outcome === "damaged" || outcome === "failed") {
-          (this.opts.warn ?? ((line: string) => process.stderr.write(`${line}\n`)))(
+          this.warn(
             `codex: the call refreshed its sign-in but it could not be written back to ${join(signInHome, SIGN_IN_FILE)} (${outcome}). If \`codex\` says you are signed out, run \`codex login\`.`,
           );
         }
