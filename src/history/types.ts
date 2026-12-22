@@ -54,6 +54,8 @@ export interface HistoryRun {
   engine: { version: string };
   repository: HistoryRepository;
   result: ReviewResult;
+  /** The provider credential of this run when recorded; absent in old runs (readers default to subscription). */
+  credential?: string;
   /** One per `result.findings[i]`, same order. */
   tracking: Tracking[];
   settled: Settled[];

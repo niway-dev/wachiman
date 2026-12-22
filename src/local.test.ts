@@ -2837,7 +2837,7 @@ describe("opencode local wiring", () => {
       UnknownProviderError,
     );
     expect(() => getProvider("opencode", { model: "opencode-go/deepseek-v4.1-flash", dryRun: false, effort: "high" })).toThrow(
-      "runs only in `wachiman local` and `wachiman ask`",
+      "The opencode provider runs only in `wachiman local` and `wachiman ask`, on your signed-in `opencode` or an explicit OPENCODE_API_KEY opt-in (WACHIMAN_OPENCODE_AUTH=api-key): there is no CI route.",
     );
   });
 
@@ -4028,10 +4028,11 @@ JSON
     chmodSync(join(s.bin, "opencode"), 0o755);
     const userData = temp("opencode-user-data-");
     const userState = temp("opencode-user-state-");
+    const home = temp("wachiman-home-");
     const secret = "opencode-secret-key-" + "k".repeat(20);
-    const out = runCli(["local", "--repo-dir", repo.dir, "--format", "json"], {
+    const out = runCli(["local", "--repo-dir", repo.dir, "--format", "json", "--history"], {
       PATH: `${s.bin}:${process.env.PATH ?? ""}`,
-      HOME: temp("wachiman-home-"),
+      HOME: home,
       USER: "dev",
       WACHIMAN_VERIFY: "0",
       WACHIMAN_EXP_PROMPT: "v1",
@@ -4054,5 +4055,14 @@ JSON
     expect(s.calls()).toEqual([]);
     expect(existsSync(s.canary)).toBe(false);
     expect(JSON.parse(out.stdout).findings.length).toBeGreaterThan(0);
+    const historyDir = join(home, ".wachiman", "history");
+    const historyKeys = readdirSync(historyDir);
+    expect(historyKeys).toHaveLength(1);
+    const runsDir = join(historyDir, historyKeys[0]!, "runs");
+    const saved = readdirSync(runsDir)
+      .filter((name) => name.endsWith(".json"))
+      .map((name) => JSON.parse(readFileSync(join(runsDir, name), "utf8")) as { credential?: string });
+    expect(saved).toHaveLength(1);
+    expect(saved[0]?.credential).toBe("api-key");
   }, 60_000);
 });

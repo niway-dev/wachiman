@@ -6,7 +6,7 @@ import { UsageError } from "../config";
 import { emptyRepo, git, removeTempRepos } from "../../test/support/temp-repo";
 import { HISTORY_RUN_FORMAT, type HistoryRun } from "../history/types";
 import { repositoryKey, writeRun } from "../history/store";
-import { filterRuns, flatten, group, parseStatusArgs, runStatus, type StatusArgs } from "./command";
+import { filterRuns, flatten, group, parseStatusArgs, runStatus, toRow, type StatusArgs } from "./command";
 
 const temps: string[] = [];
 afterAll(() => {
@@ -25,12 +25,20 @@ const args = (over: Partial<StatusArgs> = {}): StatusArgs => ({
 });
 
 /** Illustrative run: only the fields `status` reads are filled in. */
-function run(repository: ReturnType<typeof repositoryKey>, savedAt: string, cost: number, model: string, profile: string): HistoryRun {
+function run(
+  repository: ReturnType<typeof repositoryKey>,
+  savedAt: string,
+  cost: number,
+  model: string,
+  profile: string,
+  credential?: string,
+): HistoryRun {
   return {
     format: HISTORY_RUN_FORMAT,
     savedAt,
     engine: { version: "1.10.0" },
     repository,
+    ...(credential ? { credential } : {}),
     result: {
       format: profile === "work" ? "wachiman.review-result/2" : "wachiman.review-result/1",
       change: { head: { sha: "a".repeat(40), ref: "feat/x" }, title: "feat/x" },
@@ -106,9 +114,35 @@ describe("filter and group", () => {
   test("by model orders by cost and names the effort", () => {
     expect(group(runs, "model").map((g) => g.key)).toEqual(["claude-sonnet-5-5 (high)", "claude-haiku-5-5 (high)"]);
   });
+  test("api-key history rows stay billed; old rows default to subscription", () => {
+    const apiRun = flatten(run(key, "2026-11-10T08:00:00.000Z", 0.5, "opencode-go/deepseek-v4.1-flash", "isolated", "api-key"));
+    const oldRun = flatten(run(key, "2026-11-10T09:00:00.000Z", 0.25, "claude-sonnet-5-5", "isolated"));
+    expect(apiRun.credential).toBe("api-key");
+    expect(oldRun.credential).toBe("subscription");
+    expect(toRow(apiRun).calls[0]?.auth).toBe("api-key");
+    expect(toRow(oldRun).calls[0]?.auth).toBe("subscription");
+  });
 });
 
 describe("runStatus", () => {
+  test("an api-key history run is reported as billed, not estimated", () => {
+    const home = mkdtempSync(join(tmpdir(), "wachiman-status-api-key-"));
+    temps.push(home);
+    const repo = emptyRepo();
+    git(repo, "remote", "add", "origin", "https://github.com/o/alpha.git");
+    const key = repositoryKey(repo);
+    writeRun(join(home, "history"), run(key, "2026-11-10T08:00:00.000Z", 0.4, "opencode-go/deepseek-v4.1-flash", "isolated", "api-key"));
+    const text = capture();
+    runStatus(args(), repo, { WACHIMAN_HOME: home }, text.io);
+    expect(text.out.join("")).toContain("1 run, $0.40 billed (API key)");
+    expect(text.out.join("")).not.toContain("$0.40 estimated");
+    const json = capture();
+    runStatus(args({ json: true }), repo, { WACHIMAN_HOME: home }, json.io);
+    expect(JSON.parse(json.out.join("")).runs[0]).toMatchObject({
+      model: "opencode-go/deepseek-v4.1-flash",
+      credential: "api-key",
+    });
+  });
   test("text says what it covers and totals the cost", () => {
     const { repo, env } = seeded();
     const { out, io } = capture();

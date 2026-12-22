@@ -206,7 +206,6 @@ export function buildChildEnv(
   opts: {
     xdgConfigHome: string;
     configContent?: string;
-    /** API-key mode: forward `OPENCODE_API_KEY` and isolate data/state in per-call scratch directories. */
     includeApiKey?: boolean;
     xdgDataHome?: string;
     xdgStateHome?: string;
@@ -214,6 +213,11 @@ export function buildChildEnv(
   platform: NodeJS.Platform = process.platform,
 ) {
   const child: Record<string, string> = {};
+  const overridden = new Set(["XDG_CONFIG_HOME"]);
+  if (opts.includeApiKey) {
+    overridden.add("XDG_DATA_HOME");
+    overridden.add("XDG_STATE_HOME");
+  }
   for (const [name, value] of Object.entries(env)) {
     if (value === undefined) continue;
     const key = platform === "win32" ? name.toUpperCase() : name;
@@ -221,15 +225,23 @@ export function buildChildEnv(
       (PASSED_THROUGH as readonly string[]).includes(key) ||
       key.startsWith(LOCALE_PREFIX) ||
       (platform === "win32" && (WINDOWS_BASICS as readonly string[]).includes(key));
-    if (passed) child[name] = value;
+    if (passed && !overridden.has(key)) child[name] = value;
   }
   if (opts.includeApiKey) {
-    if (opts.xdgDataHome === undefined || opts.xdgStateHome === undefined) {
+    const xdgDataHome = opts.xdgDataHome?.trim();
+    const xdgStateHome = opts.xdgStateHome?.trim();
+    if (!xdgDataHome || !xdgStateHome) {
       throw new Error("buildChildEnv: api-key mode needs scratch XDG_DATA_HOME and XDG_STATE_HOME directories.");
     }
-    child.XDG_DATA_HOME = opts.xdgDataHome;
-    child.XDG_STATE_HOME = opts.xdgStateHome;
-    if (env.OPENCODE_API_KEY !== undefined) child.OPENCODE_API_KEY = env.OPENCODE_API_KEY;
+    const readEnv = (name: string): string | undefined => {
+      if (platform !== "win32") return env[name];
+      for (const [key, value] of Object.entries(env)) if (key.toUpperCase() === name) return value;
+      return undefined;
+    };
+    child.XDG_DATA_HOME = xdgDataHome;
+    child.XDG_STATE_HOME = xdgStateHome;
+    const apiKey = readEnv("OPENCODE_API_KEY");
+    if (apiKey !== undefined) child.OPENCODE_API_KEY = apiKey;
   }
   child.XDG_CONFIG_HOME = opts.xdgConfigHome;
   child.OPENCODE_DISABLE_PROJECT_CONFIG = "1";

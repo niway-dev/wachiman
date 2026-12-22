@@ -239,6 +239,43 @@ describe("the child environment", () => {
     expect(() => buildChildEnv(env, { xdgConfigHome: "/scratch/xdg", includeApiKey: true }, "linux")).toThrow(
       "scratch XDG_DATA_HOME and XDG_STATE_HOME",
     );
+    expect(() =>
+      buildChildEnv(
+        env,
+        { xdgConfigHome: "/scratch/xdg", includeApiKey: true, xdgDataHome: "  ", xdgStateHome: "/scratch/state" },
+        "linux",
+      ),
+    ).toThrow("scratch XDG_DATA_HOME and XDG_STATE_HOME");
+    expect(() =>
+      buildChildEnv(env, { xdgConfigHome: "/scratch/xdg", includeApiKey: true, xdgDataHome: "/scratch/data", xdgStateHome: "" }, "linux"),
+    ).toThrow("scratch XDG_DATA_HOME and XDG_STATE_HOME");
+  });
+
+  test("on Windows, api-key mode overrides case-insensitive XDG keys and finds OPENCODE_API_KEY regardless of case", () => {
+    const child = buildChildEnv(
+      {
+        Path: "C:\\Windows\\System32",
+        xdg_config_home: "C:\\Users\\dev\\config",
+        xdg_data_home: "C:\\Users\\dev\\data",
+        xdg_state_home: "C:\\Users\\dev\\state",
+        opencode_api_key: "lowercase-secret-key",
+      },
+      {
+        xdgConfigHome: "C:\\scratch\\config",
+        includeApiKey: true,
+        xdgDataHome: "C:\\scratch\\data",
+        xdgStateHome: "C:\\scratch\\state",
+      },
+      "win32",
+    );
+    expect(child.XDG_CONFIG_HOME).toBe("C:\\scratch\\config");
+    expect(child.XDG_DATA_HOME).toBe("C:\\scratch\\data");
+    expect(child.XDG_STATE_HOME).toBe("C:\\scratch\\state");
+    expect(child.OPENCODE_API_KEY).toBe("lowercase-secret-key");
+    expect(child).not.toHaveProperty("xdg_config_home");
+    expect(child).not.toHaveProperty("xdg_data_home");
+    expect(child).not.toHaveProperty("xdg_state_home");
+    expect(child).not.toHaveProperty("opencode_api_key");
   });
 });
 

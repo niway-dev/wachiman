@@ -1149,8 +1149,12 @@ export function localProviderAllowed(
   if (p.profile !== undefined && !p.roleProviders?.includes("claude-code")) {
     const [signedIn, cli] =
       provider === "codex" ? ["Codex", "codex"] : provider === "antigravity" ? ["Antigravity", "agy"] : ["OpenCode", "opencode"];
+    const modeNote =
+      provider === "opencode"
+        ? "; WACHIMAN_OPENCODE_AUTH=api-key uses OPENCODE_API_KEY instead of a sign-in and also takes no profile"
+        : "";
     throw new UsageError(
-      `--profile names a Claude Code account; the local review on ${signedIn} runs on your signed-in \`${cli}\` and takes no profile.`,
+      `--profile names a Claude Code account; the local review on ${signedIn} runs on your signed-in \`${cli}\` and takes no profile${modeNote}.`,
     );
   }
   return provider;
@@ -1629,6 +1633,7 @@ async function runLocalAttempt(
           engineVersion: io.engineVersion,
           days: history.days,
           ...(usage.runId() !== undefined ? { usageRunId: usage.runId() } : {}),
+          credential: provider.auth,
           warn: io.stderr,
         });
       } catch (error) {

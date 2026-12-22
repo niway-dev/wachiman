@@ -14,10 +14,11 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { appendVerdict, historyRoot, writeLoopFile, writeRun } from "../history/store";
-import type { HistoryRun } from "../history/types";
+import { HISTORY_RUN_FORMAT, type HistoryRun } from "../history/types";
 import { ALPHA, BETA, EXPECTED, fixtureHome, removeFixtureHomes } from "../../test/support/dashboard-fixture";
 import { INDEX_SCHEMA_VERSION, refreshIndex } from "./index";
 import { readFigures } from "./figures";
+import { readSpendRows } from "./rows";
 
 afterAll(removeFixtureHomes);
 
@@ -52,6 +53,33 @@ describe("the local index", () => {
       total: 1,
       byStatus: { new: 0, open: 0, "probably-fixed": 1, "not-repeated": 0, unknown: 0 },
     });
+  });
+
+  test("laptop spend rows keep a recorded api-key credential and default old runs to subscription", () => {
+    const { wachiman, index, root } = fixtureHome();
+    writeRun(root, {
+      format: HISTORY_RUN_FORMAT,
+      savedAt: "2026-11-03T10:00:00.000Z",
+      engine: { version: "1.12.0" },
+      repository: { key: ALPHA.key, name: ALPHA.name, keyedBy: "remote", path: "/work/alpha" },
+      credential: "api-key",
+      result: {
+        format: "wachiman.review-result/2",
+        change: { head: { sha: "c".repeat(40), ref: "feat/x" }, title: "feat/x" },
+        provider: { label: "L", model: "opencode-go/deepseek-v4.1-flash", effort: "high", profile: "isolated" },
+        execution: { costUsdEstimate: 0.4, usage: { input: 1, output: 2, cacheRead: 3, cacheWrite: 4 } },
+        coverage: { expected: [], reviewed: [], skipped: [] },
+        findings: [],
+      },
+      tracking: [],
+      settled: [],
+      unknown: 0,
+      unknownIds: [],
+    } as unknown as HistoryRun);
+    refreshIndex(wachiman, warn);
+    const laptop = readSpendRows(index).rows.filter((r) => r.source === "laptop");
+    expect(laptop.find((r) => r.runId.includes("2026-11-03"))?.calls[0]?.auth).toBe("api-key");
+    expect(laptop.find((r) => !r.runId.includes("2026-11-03"))?.calls[0]?.auth).toBe("subscription");
   });
 
   test("is one file, 0600, written through a temporary name that is gone afterwards", () => {

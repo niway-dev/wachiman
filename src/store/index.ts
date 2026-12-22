@@ -27,7 +27,7 @@ import { replay } from "../history/match";
 import { listLedgerAccounts, readDayFile } from "../ledger-read/files";
 
 /** Bump when a table or a column changes: an index of another version is rebuilt, never read. */
-export const INDEX_SCHEMA_VERSION = 4;
+export const INDEX_SCHEMA_VERSION = 5;
 
 export const INDEX_FILE = "index.sqlite";
 export const indexPath = (wachimanHome: string) => join(wachimanHome, INDEX_FILE);
@@ -43,6 +43,7 @@ CREATE TABLE runs (
   model TEXT NOT NULL,
   effort TEXT NOT NULL DEFAULT '',
   profile TEXT NOT NULL DEFAULT '',
+  credential TEXT NOT NULL DEFAULT 'subscription',
   cost_usd REAL NOT NULL,
   findings INTEGER NOT NULL,
   grade TEXT
@@ -138,7 +139,7 @@ function sourceSignature(root: string, afterListing?: () => void): string {
 const PROBES = [
   "SELECT key, value FROM meta LIMIT 0",
   "SELECT key, name FROM repositories LIMIT 0",
-  "SELECT repo_key, saved_at, day, head_sha, model, effort, profile, cost_usd, findings, grade FROM runs LIMIT 0",
+  "SELECT repo_key, saved_at, day, head_sha, model, effort, profile, credential, cost_usd, findings, grade FROM runs LIMIT 0",
   "SELECT repo_key, first_id, severity, topic, status, verdict, last_seen_at FROM findings LIMIT 0",
   "SELECT repo_key, first_id, call, provider, model FROM finding_sources LIMIT 0",
   "SELECT repo_key, first_id, at, verdict FROM verdicts LIMIT 0",
@@ -208,7 +209,7 @@ function fill(db: Database, root: string, warn: (line: string) => void): number 
   let skipped = 0;
   const repo = db.prepare("INSERT INTO repositories (key, name) VALUES (?, ?)");
   const run = db.prepare(
-    "INSERT INTO runs (repo_key, saved_at, day, head_sha, model, effort, profile, cost_usd, findings, grade) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    "INSERT INTO runs (repo_key, saved_at, day, head_sha, model, effort, profile, credential, cost_usd, findings, grade) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
   );
   const finding = db.prepare(
     "INSERT INTO findings (repo_key, first_id, severity, topic, status, verdict, last_seen_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
@@ -244,6 +245,7 @@ function fill(db: Database, root: string, warn: (line: string) => void): number 
         r.result.provider?.model ?? "",
         r.result.provider?.effort ?? "",
         (r.result.format === "wachiman.review-result/2" ? r.result.provider.account?.name : undefined) ?? r.result.provider?.profile ?? "",
+        r.credential ?? "subscription",
         typeof cost === "number" && Number.isFinite(cost) ? cost : 0,
         r.result.findings.length,
         typeof grade === "string" && (GRADES as readonly string[]).includes(grade) ? grade : null,
