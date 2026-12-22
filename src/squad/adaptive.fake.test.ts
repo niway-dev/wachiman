@@ -606,6 +606,20 @@ describe("cross-provider squad specialists", () => {
     expect(warnings.some((w) => w.includes("falling back"))).toBe(false);
   });
 
+  test("a secondary specialist that throws is charged its full budget and is not retried", async () => {
+    const primary = new SquadProvider({ patrol: patrolAnswer({ hunk_ledger: unprovenLedger() }), lead: leadAnswer([task()]) });
+    const secondary = specialistOnly(() => {
+      throw new Error("the specialist process died");
+    });
+    const { deps, warnings } = coreDeps(primary);
+    deps.squadSpecialist = { provider: secondary, model: "deepseek-v4.1-flash" };
+    const result = await reviewChange(input(), options(), deps);
+    expect(secondary.count("specialist")).toBe(1);
+    expect(primary.count("specialist")).toBe(0);
+    expect(result.findings.filter((f) => f.sources?.some((s) => s.call === "squad:specialist"))).toHaveLength(0);
+    expect(warnings.some((w) => w.includes("no budget left to fall back"))).toBe(true);
+  });
+
   test("skips the fallback when the failed cost leaves less than the minimum batch budget", async () => {
     const primary = primaryWithSpecialist(specialistAnswer());
     const secondary = specialistOnly(() => ({ isError: true, terminalReason: "error", errorText: "down", costUsd: 0.08 }));

@@ -621,9 +621,9 @@ export function loadConfig(env: Env, warn: (line: string) => void = console.erro
   if (!(EFFORTS as readonly string[]).includes(verifierEffortRaw)) {
     throw new UsageError(`WACHIMAN_VERIFIER_EFFORT must be one of ${EFFORTS.join(", ")}, got "${verifierEffortRaw}".`);
   }
-  const verifierModelFromEnv = get("VERIFIER_MODEL");
+  const verifierModelFromEnv = get("VERIFIER_MODEL")?.trim() || undefined;
   if (verifierModelFromEnv !== undefined) {
-    checkRoleModel("WACHIMAN_VERIFIER_MODEL", effectiveVerifierProvider as ProviderName, verifierModelFromEnv.trim());
+    checkRoleModel("WACHIMAN_VERIFIER_MODEL", effectiveVerifierProvider as ProviderName, verifierModelFromEnv);
   }
   const verifierModel = verifierModelFromEnv ?? (DEFAULT_VERIFIER_MODELS as Partial<Record<string, string>>)[effectiveVerifierProvider];
   const verifyAsked = verifyRaw === "1" || verifyRaw === "true";

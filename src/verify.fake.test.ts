@@ -678,6 +678,26 @@ describe("the verifier through the review core", () => {
       expect(warnings.some((w) => w.includes("falling back to fake"))).toBe(true);
     });
 
+    test("a throwing verifier is charged its budget cap and fails open without a second call", async () => {
+      const provider = new FakeProvider([batch([finding({})])]);
+      const verifier = new FakeProvider(
+        [
+          () => {
+            throw new Error("verifier process died");
+          },
+        ],
+        "Other Verifier 1",
+        "other",
+      );
+      const { deps: d, warnings } = deps(provider, verifier);
+      const result = await reviewChange(branchInput(), options(), d);
+      expect(provider.requests).toHaveLength(1);
+      expect(verifyRequests(provider)).toHaveLength(0);
+      expect(verifier.requests).toHaveLength(1);
+      expect(warnings.some((w) => w.includes("no budget left to fall back"))).toBe(true);
+      expect(result.verification).toMatchObject({ status: "failed", label: "Other Verifier 1" });
+    });
+
     test("keeps partial verdicts on an error stop and does not fall back", async () => {
       const provider = new FakeProvider([batch(three)]);
       const verifier = new FakeProvider(

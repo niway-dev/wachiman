@@ -854,25 +854,23 @@ export function openLocalSession(p: {
   reviewRoles?: boolean;
 }): LocalSession {
   const { env, repoDir, deps } = p;
-  const fromEnv = loadConfig(env, p.stderr, { local: true });
-  // `--verify` / `--no-verify` before the file is read: the file's `verifier_model` is read only for a run that verifies.
-  const loadedEnv = p.verify === undefined ? fromEnv : { ...fromEnv, verify: p.verify };
   const reviewRoles = p.reviewRoles === true;
-  if (
-    !reviewRoles &&
-    (loadedEnv.verifierProvider !== undefined || loadedEnv.squadSpecialist !== undefined || loadedEnv.k9Providers !== undefined)
-  ) {
+  const roleEnvNames = [
+    "WACHIMAN_VERIFIER_PROVIDER",
+    "WACHIMAN_SQUAD_SPECIALIST_PROVIDER",
+    "WACHIMAN_SQUAD_SPECIALIST_MODEL",
+    "WACHIMAN_SQUAD_SPECIALIST_EFFORT",
+    "WACHIMAN_K9_PROVIDERS",
+  ] as const;
+  if (!reviewRoles && roleEnvNames.some((name) => (env[name] ?? "").trim() !== "")) {
     p.stderr("note: cross-provider review roles are not used here: they run only in wachiman local.");
   }
-  const baseConfig: EngineConfig = reviewRoles
-    ? loadedEnv
-    : {
-        ...loadedEnv,
-        verifierProvider: undefined,
-        squadSpecialist: undefined,
-        squadSpecialistEffortExplicit: undefined,
-        k9Providers: undefined,
-      };
+  const configEnv = reviewRoles
+    ? env
+    : Object.fromEntries(Object.entries(env).filter(([name]) => !(roleEnvNames as readonly string[]).includes(name)));
+  const fromEnv = loadConfig(configEnv, p.stderr, { local: true });
+  // `--verify` / `--no-verify` before the file is read: the file's `verifier_model` is read only for a run that verifies.
+  const baseConfig: EngineConfig = p.verify === undefined ? fromEnv : { ...fromEnv, verify: p.verify };
   const kind = localProviderAllowed(baseConfig.provider, env, { ...p, roleProviders: roleProvidersOf(baseConfig, reviewRoles) });
   const loaded = withRankerFlag(
     withLocalSettings(withContextGraphFlag(baseConfig, p.contextGraph), repoDir, p.scope ?? {}, p.stderr, p.resolved),
@@ -925,28 +923,30 @@ export function openLocalSession(p: {
   let verifier: ProviderAdapter | undefined;
   let actualVerifierProvider = verifierRoleProvider;
   if (verifierRoleProvider) {
-    try {
-      const built = buildLocalProviderAdapter(
-        adapterSpec(verifierRoleProvider, config.verifierModel, config.verifierEffort, env, claude),
-        config,
-        deps,
-        state,
-      );
+    const spec = adapterSpec(verifierRoleProvider, config.verifierModel, config.verifierEffort, env, claude);
+    if (verifierRoleProvider === primaryProvider) {
+      const built = buildLocalProviderAdapter(spec, config, deps, state);
       built.preflight();
       verifier = built;
-    } catch (error) {
-      reportAuxiliaryUnavailable("verifier", verifierRoleProvider, error, config, `running the verifier on ${primaryProvider}`, p.stderr);
-      const fallbackModel = DEFAULT_VERIFIER_MODELS[primaryProvider] ?? config.model;
-      const rebuilt = buildLocalProviderAdapter(
-        adapterSpec(primaryProvider, fallbackModel, config.verifierEffort, env, claude),
-        config,
-        deps,
-        state,
-      );
-      rebuilt.preflight();
-      verifier = rebuilt;
-      actualVerifierProvider = primaryProvider;
-      config = { ...config, verifierModel: fallbackModel, verifierModelSource: "default" };
+    } else {
+      try {
+        const built = buildLocalProviderAdapter(spec, config, deps, state);
+        built.preflight();
+        verifier = built;
+      } catch (error) {
+        reportAuxiliaryUnavailable("verifier", verifierRoleProvider, error, config, `running the verifier on ${primaryProvider}`, p.stderr);
+        const fallbackModel = DEFAULT_VERIFIER_MODELS[primaryProvider] ?? config.model;
+        const rebuilt = buildLocalProviderAdapter(
+          adapterSpec(primaryProvider, fallbackModel, config.verifierEffort, env, claude),
+          config,
+          deps,
+          state,
+        );
+        rebuilt.preflight();
+        verifier = rebuilt;
+        actualVerifierProvider = primaryProvider;
+        config = { ...config, verifierProvider: undefined, verifierModel: fallbackModel, verifierModelSource: "default" };
+      }
     }
   }
 

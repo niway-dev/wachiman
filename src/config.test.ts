@@ -725,6 +725,7 @@ describe("cross-provider role settings (local only)", () => {
     );
     expect(() => local({ WACHIMAN_VERIFIER_PROVIDER: "nope" })).toThrow(UsageError);
     expect(() => local({ WACHIMAN_VERIFIER_MODEL: "claude-opus-5-5#high" })).toThrow(/#variant/);
+    expect(local({ WACHIMAN_VERIFIER_MODEL: " claude-sonnet-5-5 " }).config.verifierModel).toBe("claude-sonnet-5-5");
   });
 
   test("WACHIMAN_SQUAD_SPECIALIST_* default model and effort and reject a #variant with an explicit effort", () => {

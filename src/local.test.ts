@@ -3076,6 +3076,7 @@ describe("cross-provider local roles (AC1-AC5)", () => {
       deps: { getProvider: (name) => roleStub(name, failing.has(name)).provider },
     });
     expect(session.verifier?.name).toBe("opencode");
+    expect(session.config.verifierProvider).toBeUndefined();
     expect(session.config.verifierModel).toBe("opencode-go/deepseek-v4.1-flash");
     expect(session.squadSpecialist).toBeUndefined();
     expect(session.k9Providers?.size).toBe(0);
@@ -3105,6 +3106,56 @@ describe("cross-provider local roles (AC1-AC5)", () => {
         }),
       ).toThrow(UsageError);
     }
+  });
+
+  test("a same-provider verifier preflight failure is not degraded", () => {
+    const repo = branchRepo();
+    const stderr: string[] = [];
+    let built = 0;
+    let failure: unknown;
+    try {
+      openLocalSession({
+        verify: true,
+        repoDir: repo.dir,
+        env: { WACHIMAN_PROVIDER: "opencode", WACHIMAN_VERIFY: "1" },
+        stderr: (line) => void stderr.push(line),
+        deps: {
+          getProvider: (name) => {
+            built++;
+            return roleStub(name, built === 2).provider;
+          },
+        },
+      });
+    } catch (error) {
+      failure = error;
+    }
+    expect(failure).toBeInstanceOf(Error);
+    expect(failure).not.toBeInstanceOf(UsageError);
+    expect((failure as Error).message).toContain("opencode is not signed in");
+    expect(built).toBe(2);
+    expect(stderr.join("\n")).not.toContain("warning: verifier");
+  });
+
+  test("ignoring cross-provider roles keeps verify and the verifier model on the primary", () => {
+    const repo = branchRepo();
+    const seen: { name: string; model: string }[] = [];
+    const session = openLocalSession({
+      verify: undefined,
+      repoDir: repo.dir,
+      env: { WACHIMAN_PROVIDER: "opencode", WACHIMAN_VERIFIER_PROVIDER: "claude-code" },
+      stderr: () => {},
+      deps: {
+        getProvider: (name, options) => {
+          seen.push({ name, model: options.model });
+          return roleStub(name).provider;
+        },
+      },
+    });
+    expect(seen).toEqual([
+      { name: "opencode", model: "opencode-go/deepseek-v4.1-flash" },
+      { name: "opencode", model: "opencode-go/deepseek-v4.1-flash" },
+    ]);
+    expect(session.verifier?.name).toBe("opencode");
   });
 
   test("without reviewRoles the auxiliary roles are ignored with one note", () => {
